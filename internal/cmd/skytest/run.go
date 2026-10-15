@@ -570,6 +570,11 @@ func runWatchMode(
 	}
 	defer func() { _ = watcher.Close() }()
 
+	// Preludes run before every test, so editing one reruns them all.
+	if err := watcher.SetPreludes(opts.Preludes); err != nil {
+		writef(stderr, "skytest: watching preludes: %v\n", err)
+	}
+
 	// Add all test files to the watcher
 	for _, file := range files {
 		if err := watcher.Add(file); err != nil {
