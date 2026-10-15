@@ -184,7 +184,16 @@ All tools support CI-friendly output formats and exit codes:
 ```yaml
 # GitHub Actions example
 - name: Lint
-  run: skylint --format=sarif src/ > results.sarif
+  # Exits non-zero on findings, after writing the report.
+  run: skylint --format=sarif --sarif-root=. src/ > results.sarif
+
+- name: Upload lint results
+  # Needs `security-events: write` (and `actions: read` in a private
+  # repository); runs even when Lint found problems.
+  if: always() && hashFiles('results.sarif') != ''
+  uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+  with:
+    sarif_file: results.sarif
 
 - name: Format check
   run: skyfmt --check src/

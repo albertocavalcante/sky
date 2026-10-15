@@ -2,13 +2,18 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "skycheck",
-    srcs = ["run.go"],
+    srcs = [
+        "run.go",
+        "sarif.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skycheck",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/sarifexport",
         "//internal/starlark/checker",
         "//internal/starlark/filekind",
         "//internal/version",
+        "@com_github_albertocavalcante_sarif_go//:sarif-go",
     ],
 )
 
@@ -17,6 +22,7 @@ go_test(
     srcs = [
         "fifo_unix_test.go",
         "run_test.go",
+        "sarif_test.go",
         "symlink_test.go",
     ],
     embed = [":skycheck"],

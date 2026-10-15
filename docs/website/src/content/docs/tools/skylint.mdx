@@ -38,6 +38,9 @@ skylint --format=json .
 
 # GitHub Actions format
 skylint --format=github .
+
+# SARIF 2.1.0 for code scanning
+skylint --format=sarif --sarif-root=. src/ > findings.sarif
 ```
 
 ## Output Formats
@@ -46,8 +49,39 @@ skylint --format=github .
 |--------|-------------|
 | `text` | Human-readable output (default) |
 | `compact` | Single line per issue |
+| `sarif` | SARIF 2.1.0 with rule metadata, UTF-16 locations, and suggested fixes |
 | `json` | Machine-readable JSON |
 | `github` | GitHub Actions annotations |
+
+`--sarif-root` selects the checkout root for SARIF paths and defaults to the
+current directory. Input paths are resolved from the working directory. SARIF
+mode always writes a report, keeps the normal lint exit codes, and records
+processing failures as unsuccessful invocations. `--format=sarif` cannot be
+combined with `--diff`; `--fix` reports the remaining findings after applying
+fixes.
+
+A finding is never dropped silently:
+
+- If its column cannot be mapped, for example because the file is not valid
+  UTF-8, the result keeps only its line.
+- If its suggested fix cannot be expressed in SARIF, for example because the
+  file is not valid UTF-8, the result is kept without the fix and a tool
+  execution notification names the file and line.
+- If its file is outside `--sarif-root`, or the file name contains `:` (or `\`
+  outside Windows), it becomes a tool execution notification that names the
+  file and line.
+
+Every tool execution notification sets `executionSuccessful: false` on the run:
+processing failures (including parse errors), omitted fixes, and findings
+exported as notifications. Code scanning does not show notifications as alerts,
+so run the scan from the checkout root and pass `--sarif-root` for that root.
+
+Symlinks are resolved when the paths disagree, so `--sarif-root=$(pwd -P)`
+works from a symlinked directory. Input paths are cleaned before symlinks are
+resolved, as `filepath.Abs` does. So in `link/../x.star`, where `link` is a
+symlink to a directory elsewhere, the result is reported as `x.star` next to
+`link`, although the file read was `x.star` in the parent of the link's
+target. Avoid `..` after a symlink in input paths.
 
 ## Rules
 
@@ -266,6 +300,34 @@ Multiple rules can be suppressed with commas:
 ```yaml
 - name: Lint Starlark
   run: skylint --format=github ./...
+```
+
+### GitHub code scanning (SARIF)
+
+The lint step exits non-zero when it finds problems, so the upload step must
+run anyway. In a private repository the job also needs the `actions: read`
+permission.
+
+```yaml
+jobs:
+  skylint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      # Install skylint here.
+      - name: skylint (SARIF)
+        # Exits 1 on errors and 2 on warnings, after writing the report.
+        run: skylint --format=sarif --sarif-root=. . > skylint.sarif
+      - name: Upload to code scanning
+        # Upload even when the scan step failed because it found problems.
+        if: always() && hashFiles('skylint.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: skylint.sarif
+          category: skylint
 ```
 
 ### Pre-commit

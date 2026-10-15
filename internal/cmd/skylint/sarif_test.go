@@ -1,0 +1,297 @@
+package skylint
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestSARIFCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "main.star")
+	if err := os.WriteFile(path, []byte("load(\"a.star\", \"unused\")\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--format=sarif", "--sarif-root=" + filepath.Dir(path), path}, nil, &out, &stderr)
+	if code != exitWarning {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	var report struct {
+		Version string
+		Runs    []struct{ Results []json.RawMessage }
+	}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Version != "2.1.0" || len(report.Runs) != 1 || len(report.Runs[0].Results) == 0 {
+		t.Fatal("lost findings")
+	}
+}
+
+// TestSARIFEmptyDirectory checks that an empty input directory exits as in
+// text mode while still writing a valid, empty, successful report.
+func TestSARIFEmptyDirectory(t *testing.T) {
+	root := t.TempDir()
+	var text bytes.Buffer
+	want := RunWithIO(context.Background(), []string{root}, nil, &text, &text)
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--format=sarif", "--sarif-root=" + root, root}, nil, &out, &stderr)
+	if code != want || code != exitOK {
+		t.Fatalf("SARIF exit %d, text exit %d, want %d; stderr: %s", code, want, exitOK, stderr.String())
+	}
+	got := parseSARIF(t, out.Bytes())
+	if len(got.results) != 0 || len(got.notes) != 0 || !got.success {
+		t.Fatalf("empty directory report: %+v", got)
+	}
+}
+
+// unusedLoad has a fixable "load" warning at 1:17 and no errors.
+const unusedLoad = "load(\"a.star\", \"unused\")\n"
+
+// TestSARIFDegradedInputs covers inputs that sarif-go cannot represent
+// directly. The report must stay valid, keep every other finding, name the
+// affected file in a notification, and exit as text mode does.
+func TestSARIFDegradedInputs(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		// setup may skip the test or adjust the tree; it returns the
+		// --sarif-root value and the paths to lint.
+		setup       func(t *testing.T, dir string) (root string, args []string)
+		wantResults []string // "uri:line:column rule"; column 0 means line-only
+		wantNotes   []string // one substring per expected notification
+	}{
+		{
+			name:        "non-UTF-8 source keeps line-only results",
+			files:       map[string]string{"ok.star": unusedLoad, "latin1.star": "# caf\xe9\n" + unusedLoad},
+			wantResults: []string{"latin1.star:2:0 load", "ok.star:1:17 load"},
+			wantNotes:   []string{"latin1.star:2: suggested fix for load omitted from SARIF: source is not valid UTF-8"},
+		},
+		{
+			name:  "file outside the root becomes a notification",
+			files: map[string]string{"root/ok.star": unusedLoad, "other/x.star": unusedLoad},
+			setup: func(*testing.T, string) (string, []string) {
+				return "root", []string{"root/ok.star", "other/x.star"}
+			},
+			wantResults: []string{"ok.star:1:17 load"},
+			wantNotes:   []string{"other/x.star:1: warning load not exported as a SARIF result (file is outside --sarif-root"},
+		},
+		{
+			name:  "root through a symlink",
+			files: map[string]string{"real/ok.star": unusedLoad},
+			setup: func(t *testing.T, dir string) (string, []string) {
+				link := filepath.Join(dir, "link")
+				if err := os.Symlink(filepath.Join(dir, "real"), link); err != nil {
+					t.Skipf("cannot create symlink: %v", err)
+				}
+				t.Chdir(filepath.Join(dir, "real"))
+				return link, []string{"ok.star"}
+			},
+			wantResults: []string{"ok.star:1:17 load"},
+		},
+		{
+			// Like --sarif-root=$(pwd -P) under macOS /var -> /private/var.
+			name:  "physical root with a logical working directory",
+			files: map[string]string{"real/ok.star": unusedLoad},
+			setup: func(t *testing.T, dir string) (string, []string) {
+				link := filepath.Join(dir, "link")
+				if err := os.Symlink(filepath.Join(dir, "real"), link); err != nil {
+					t.Skipf("cannot create symlink: %v", err)
+				}
+				t.Chdir(link)
+				physical, err := filepath.EvalSymlinks(link)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return physical, []string{"ok.star"}
+			},
+			wantResults: []string{"ok.star:1:17 load"},
+		},
+		{
+			name:        "lone carriage return is a SARIF line break",
+			files:       map[string]string{"cr.star": "load(\"a.star\",\r\"unused\")\n"},
+			wantResults: []string{"cr.star:2:2 load"},
+		},
+		{
+			name:        "colon in a file name",
+			files:       map[string]string{"ok.star": unusedLoad, "col/a:b.star": unusedLoad},
+			setup:       skipOnWindows,
+			wantResults: []string{"ok.star:1:17 load"},
+			wantNotes:   []string{`col/a:b.star:1: warning load not exported as a SARIF result (file name contains ":"`},
+		},
+		{
+			name:        "backslash in a file name",
+			files:       map[string]string{"ok.star": unusedLoad, `bs/a\b.star`: unusedLoad},
+			setup:       skipOnWindows,
+			wantResults: []string{"ok.star:1:17 load"},
+			wantNotes:   []string{`bs/a\b.star:1: warning load not exported as a SARIF result (file name contains "\"`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			writeTree(t, dir, tt.files)
+			root, args := ".", []string{"."}
+			if tt.setup != nil {
+				root, args = tt.setup(t, dir)
+			}
+			// Leave only the load rule, so results are exact.
+			base := []string{"--disable=module-docstring"}
+			var text bytes.Buffer
+			want := RunWithIO(context.Background(), append(slices.Clone(base), args...), nil, &text, &text)
+
+			var out, stderr bytes.Buffer
+			code := RunWithIO(context.Background(), append(append(slices.Clone(base), "--format=sarif", "--sarif-root="+root), args...), nil, &out, &stderr)
+			if code != want || code != exitWarning {
+				t.Fatalf("SARIF exit %d, text exit %d, want %d; stderr: %s\ntext: %s", code, want, exitWarning, stderr.String(), text.String())
+			}
+			got := parseSARIF(t, out.Bytes())
+			if !slices.Equal(got.results, tt.wantResults) {
+				t.Errorf("results = %q, want %q", got.results, tt.wantResults)
+			}
+			if len(got.notes) != len(tt.wantNotes) {
+				t.Fatalf("notifications = %q, want %d", got.notes, len(tt.wantNotes))
+			}
+			for i, want := range tt.wantNotes {
+				if !strings.Contains(got.notes[i], want) {
+					t.Errorf("notification %d = %q, want it to contain %q", i, got.notes[i], want)
+				}
+			}
+			if got.success != (len(tt.wantNotes) == 0) {
+				t.Errorf("executionSuccessful = %v with %d notifications", got.success, len(got.notes))
+			}
+		})
+	}
+}
+
+func TestSARIFFixReportsRemainingFindings(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	writeTree(t, dir, map[string]string{"main.star": unusedLoad + "x = 1\n"})
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--fix", "--format=sarif", "main.star"}, nil, &out, &stderr)
+	if code != exitWarning {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	got := parseSARIF(t, out.Bytes())
+	if !slices.Equal(got.results, []string{"main.star:2:1 module-docstring"}) || len(got.notes) != 0 {
+		t.Fatalf("after --fix: results %q notes %q", got.results, got.notes)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "main.star"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(content), "unused") {
+		t.Fatalf("fix not applied: %q", content)
+	}
+}
+
+func TestSARIFFlagErrors(t *testing.T) {
+	tests := []struct {
+		name, stderr string
+		args         []string
+	}{
+		{"diff conflicts with SARIF", "--format=sarif cannot be combined with --diff", []string{"--format=sarif", "--fix", "--diff", "."}},
+		{"unknown format", "unknown format: sarif2", []string{"--format=sarif2", "."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			code := RunWithIO(context.Background(), tt.args, nil, &out, &stderr)
+			if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), tt.stderr) {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
+			}
+		})
+	}
+}
+
+func TestSARIFMissingPathIsNotification(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--format=sarif", "missing.star"}, nil, &out, &stderr)
+	got := parseSARIF(t, out.Bytes())
+	if code != exitError || got.success || len(got.notes) != 1 || !strings.Contains(got.notes[0], "missing.star") {
+		t.Fatalf("exit %d, report %+v, stderr %q", code, got, stderr.String())
+	}
+}
+
+func skipOnWindows(t *testing.T, _ string) (string, []string) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file name cannot be created on Windows")
+	}
+	return ".", []string{"."}
+}
+
+func writeTree(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Skipf("cannot create %q here: %v", name, err)
+		}
+	}
+}
+
+type sarifSummary struct {
+	results []string
+	notes   []string
+	success bool
+}
+
+func parseSARIF(t *testing.T, data []byte) sarifSummary {
+	t.Helper()
+	var log struct {
+		Version string `json:"version"`
+		Runs    []struct {
+			Results []struct {
+				RuleID    string `json:"ruleId"`
+				Locations []struct {
+					PhysicalLocation struct {
+						ArtifactLocation struct {
+							URI string `json:"uri"`
+						} `json:"artifactLocation"`
+						Region struct {
+							StartLine   int `json:"startLine"`
+							StartColumn int `json:"startColumn"`
+						} `json:"region"`
+					} `json:"physicalLocation"`
+				} `json:"locations"`
+			} `json:"results"`
+			Invocations []struct {
+				ExecutionSuccessful        bool `json:"executionSuccessful"`
+				ToolExecutionNotifications []struct {
+					Message struct {
+						Text string `json:"text"`
+					} `json:"message"`
+				} `json:"toolExecutionNotifications"`
+			} `json:"invocations"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(data, &log); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, data)
+	}
+	if log.Version != "2.1.0" || len(log.Runs) != 1 || len(log.Runs[0].Invocations) != 1 {
+		t.Fatalf("not a single-run SARIF 2.1.0 log:\n%s", data)
+	}
+	run := log.Runs[0]
+	s := sarifSummary{results: []string{}, success: run.Invocations[0].ExecutionSuccessful}
+	for _, r := range run.Results {
+		loc := r.Locations[0].PhysicalLocation
+		s.results = append(s.results, fmt.Sprintf("%s:%d:%d %s", loc.ArtifactLocation.URI, loc.Region.StartLine, loc.Region.StartColumn, r.RuleID))
+	}
+	for _, n := range run.Invocations[0].ToolExecutionNotifications {
+		s.notes = append(s.notes, n.Message.Text)
+	}
+	return s
+}

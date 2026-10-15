@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "sarifexport",
+    srcs = ["sarifexport.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/sarifexport",
+    visibility = ["//:__subpackages__"],
+    deps = ["@com_github_albertocavalcante_sarif_go//:sarif-go"],
+)
+
+go_test(
+    name = "sarifexport_test",
+    srcs = [
+        "sarifexport_bench_test.go",
+        "sarifexport_test.go",
+    ],
+    embed = [":sarifexport"],
+    deps = ["@com_github_albertocavalcante_sarif_go//:sarif-go"],
+)
