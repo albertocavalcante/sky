@@ -219,6 +219,30 @@ func isOrdered(req *Request) bool {
 	return false
 }
 
+// requestKey compares decoded string IDs without converting numeric IDs to
+// floating point. The prefix keeps "7" distinct from 7. Raw input has
+// already been validated by the JSON decoder.
+func requestKey(id json.RawMessage) string {
+	if len(id) == 0 {
+		return ""
+	}
+	switch id[0] {
+	case '"':
+		var value string
+		if json.Unmarshal(id, &value) == nil {
+			return "s" + value
+		}
+	case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		if string(id) == "-0" {
+			return "0"
+		}
+		return string(id)
+	}
+	return ""
+}
+
+var errClientCancelled = errors.New("request cancelled by client")
+
 // Run reads and handles messages until EOF, error or ctx cancellation.
 // Notifications and lifecycle messages are handled in order on the read loop;
 // other requests run concurrently. On return Run cancels the context passed
@@ -278,6 +302,10 @@ func (c *Conn) Run(parent context.Context) (err error) {
 		}
 	}()
 
+	// Register on the read loop before dispatch so a following cancellation
+	// cannot overtake its request. Completion retires the ID before replying.
+	var pendingMu sync.Mutex
+	pending := make(map[string]context.CancelCauseFunc)
 	for {
 		select {
 		case <-ctx.Done():
@@ -303,17 +331,57 @@ func (c *Conn) Run(parent context.Context) (err error) {
 				return fmt.Errorf("reading request: %w", res.err)
 			}
 			req := res.req
-			if isOrdered(req) {
-				c.handleRequest(ctx, req)
+			if req.ID == nil && req.Method == "$/cancelRequest" {
+				var params struct {
+					ID json.RawMessage `json:"id"`
+				}
+				if json.Unmarshal(req.Params, &params) == nil {
+					key := requestKey(params.ID)
+					pendingMu.Lock()
+					if stopRequest := pending[key]; stopRequest != nil {
+						stopRequest(errClientCancelled)
+					}
+					pendingMu.Unlock()
+				}
 				continue
 			}
+			if req.ID == nil {
+				_, _ = c.safeHandle(ctx, req)
+				continue
+			}
+			key := requestKey(*req.ID)
+			pendingMu.Lock()
+			if _, exists := pending[key]; exists {
+				pendingMu.Unlock()
+				c.respond(req, nil, &ResponseError{Code: CodeInvalidRequest, Message: "request ID already in use"})
+				continue
+			}
+			if isOrdered(req) {
+				// Lifecycle transitions run synchronously. The read loop cannot
+				// dispatch a later cancel or reuse this ID until they finish.
+				pendingMu.Unlock()
+				result, err := c.safeHandle(ctx, req)
+				c.respond(req, result, err)
+				continue
+			}
+			requestCtx, stopRequest := context.WithCancelCause(ctx)
+			pending[key] = stopRequest
+			pendingMu.Unlock()
 			if p, ok := c.handler.(requestPreparer); ok {
 				p.PrepareRequest(req)
 			}
 			c.wg.Add(1)
 			go func() {
 				defer c.wg.Done()
-				c.handleRequest(ctx, req)
+				defer stopRequest(nil)
+				result, err := c.safeHandle(requestCtx, req)
+				pendingMu.Lock()
+				delete(pending, key)
+				pendingMu.Unlock()
+				if errors.Is(context.Cause(requestCtx), errClientCancelled) {
+					err = &ResponseError{Code: CodeRequestCancelled, Message: errClientCancelled.Error()}
+				}
+				c.respond(req, result, err)
 			}()
 		}
 	}
@@ -442,14 +510,7 @@ func (c *Conn) safeHandle(ctx context.Context, req *Request) (result any, err er
 	return c.handler.Handle(ctx, req)
 }
 
-func (c *Conn) handleRequest(ctx context.Context, req *Request) {
-	result, err := c.safeHandle(ctx, req)
-
-	// Notifications don't get responses
-	if req.ID == nil {
-		return
-	}
-
+func (c *Conn) respond(req *Request, result any, err error) {
 	resp := Response{
 		JSONRPC: "2.0",
 		ID:      req.ID,

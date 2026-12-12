@@ -13,29 +13,29 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
-func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage) (any, error) {
+func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
 	if ctx.Err() != nil {
 		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "definition request cancelled"}
 	}
-	result, err := s.definition(params)
+	result, err := s.definition(params, snap)
 	if ctx.Err() != nil {
 		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "definition request cancelled"}
 	}
 	return result, err
 }
 
-func (s *Server) definition(params json.RawMessage) (any, error) {
+func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (any, error) {
 	var p protocol.DefinitionParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, err
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	workspace := s.workspace
-	s.mu.RUnlock()
-
-	if !ok {
+	if snap == nil {
+		// Direct callers may bypass the transport's PrepareRequest.
+		snap = s.captureDefinition(p.TextDocument.Uri)
+	}
+	doc := snap.caller
+	if doc == nil {
 		return nil, nil
 	}
 
@@ -72,7 +72,7 @@ func (s *Server) definition(params json.RawMessage) (any, error) {
 				continue
 			}
 			if load, loaded := target.(*build.LoadStmt); loaded {
-				alias, loc, err := s.loadedDefinition(load, word, path, workspace)
+				alias, loc, err := s.loadedDefinition(load, word, path, snap)
 				if err != nil {
 					return nil, err
 				}
@@ -104,7 +104,8 @@ func definitionRange(lines *lineIndex, node build.Expr) protocol.Range {
 
 // loadedDefinition uses the current request's syntax tree even when a
 // subsequent edit has already changed the server's open document.
-func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, workspace *WorkspaceIndex) (*build.Ident, *protocol.Location, error) {
+func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap *definitionSnapshot) (*build.Ident, *protocol.Location, error) {
+	workspace := snap.workspace
 	for i, id := range load.To {
 		if id.Name != word {
 			continue
@@ -122,21 +123,20 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, works
 			return nil, nil, nil
 		}
 		name := load.From[i].Name
-		doc, unique := s.loadTarget(source)
-		if !unique {
-			return nil, nil, nil
-		}
+		doc, unique := loadTarget(snap.documents, source)
 		var loc *protocol.Location
-		if doc == nil {
+		switch {
+		case !unique:
+			// Multiple buffers for one path leave no reliable target.
+			id = nil
+		case doc == nil:
 			loc = workspace.FindDefinitionInFile(name, source)
-		} else {
-			// An open document shadows even a valid disk declaration when an
-			// edit removes it or leaves the target temporarily unparseable.
+		default:
+			// An open document shadows the disk, even if unparseable.
 			loc = openDefinition(doc, source, name)
 			id = nil
 		}
-		current, unique := s.loadTarget(source)
-		if !unique || current != doc {
+		if s.targetChanged(source, snap, doc, unique) {
 			return nil, nil, &ResponseError{Code: CodeContentModified, Message: "loaded document changed during definition lookup"}
 		}
 		return id, loc, nil
@@ -174,14 +174,10 @@ func openDefinition(doc *Document, path, name string) *protocol.Location {
 	return &protocol.Location{Uri: doc.URI, Range: definitionRange(newLineIndex(doc.Content), match)}
 }
 
-// loadTarget matches decoded paths while preserving the client's URI in replies.
-// Two open buffers for the same path leave no unique navigation target.
-func (s *Server) loadTarget(path string) (*Document, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	path = filepath.Clean(path)
+// loadTarget compares decoded paths while preserving the client's URI.
+func loadTarget(documents map[string]*Document, path string) (*Document, bool) {
 	var target *Document
-	for uri, doc := range s.documents {
+	for uri, doc := range documents {
 		if filepath.Clean(uriToPath(uri)) == path {
 			if target != nil {
 				return nil, false
@@ -190,4 +186,22 @@ func (s *Server) loadTarget(path string) (*Document, bool) {
 		}
 	}
 	return target, true
+}
+
+// Check only this import. An unrelated edit cannot invalidate the answer.
+// A save followed by close leaves no open document but advances the index.
+func (s *Server) targetChanged(path string, snap *definitionSnapshot, doc *Document, unique bool) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	current, ok := loadTarget(s.documents, path)
+	if ok != unique || current != doc || s.workspace != snap.workspace {
+		return true
+	}
+	if doc != nil || !unique {
+		return false
+	}
+	w := snap.workspace
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.clearGeneration > snap.indexGeneration || w.fileGeneration[path] > snap.indexGeneration
 }

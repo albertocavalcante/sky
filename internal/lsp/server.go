@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -103,6 +104,15 @@ func (s *Server) ExitStatus() (code int, exited bool) {
 	return s.exitCode, s.exited
 }
 
+// definitionSnapshot retains document pointers, not document contents. The index
+// generation lets a worker detect a save to a target that was closed again.
+type definitionSnapshot struct {
+	caller          *Document
+	documents       map[string]*Document
+	workspace       *WorkspaceIndex
+	indexGeneration uint64
+}
+
 // PrepareRequest implements requestPreparer. Requests are dispatched to
 // goroutines, so a didChange that follows a request on the wire can replace
 // the document before the handler reads it. Capturing the document here, on
@@ -116,6 +126,10 @@ func (s *Server) PrepareRequest(req *Request) {
 	if len(req.Params) == 0 || json.Unmarshal(req.Params, &p) != nil || p.TextDocument.URI == "" {
 		return
 	}
+	if req.Method == "textDocument/definition" {
+		req.snapshot = s.captureDefinition(p.TextDocument.URI)
+		return
+	}
 	s.mu.RLock()
 	doc := s.documents[p.TextDocument.URI]
 	s.mu.RUnlock()
@@ -124,13 +138,30 @@ func (s *Server) PrepareRequest(req *Request) {
 	}
 }
 
+func (s *Server) captureDefinition(uri string) *definitionSnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	snap := &definitionSnapshot{caller: s.documents[uri], workspace: s.workspace}
+	if snap.caller != nil && snap.workspace != nil {
+		snap.documents = maps.Clone(s.documents)
+		snap.workspace.mu.RLock()
+		snap.indexGeneration = snap.workspace.generation
+		snap.workspace.mu.RUnlock()
+	}
+	return snap
+}
+
 // Handle implements Handler interface - routes requests to methods. When the
 // request carries a document snapshot (see PrepareRequest) and the document
 // was changed or closed before the handler finished, the answer would
 // describe a stale or mixed state, so ContentModified is returned instead.
 func (s *Server) Handle(ctx context.Context, req *Request) (any, error) {
 	res, err := s.route(ctx, req)
-	if snap, ok := req.snapshot.(*Document); ok {
+	snap, ok := req.snapshot.(*Document)
+	if definition, isDefinition := req.snapshot.(*definitionSnapshot); isDefinition {
+		snap, ok = definition.caller, definition.caller != nil
+	}
+	if ok {
 		s.mu.RLock()
 		cur := s.documents[snap.URI]
 		s.mu.RUnlock()
@@ -197,7 +228,8 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 	case "textDocument/hover":
 		return s.handleHover(ctx, req.Params)
 	case "textDocument/definition":
-		return s.handleDefinition(ctx, req.Params)
+		snap, _ := req.snapshot.(*definitionSnapshot)
+		return s.handleDefinition(ctx, req.Params, snap)
 	case "textDocument/completion":
 		return s.handleCompletion(ctx, req.Params)
 	case "textDocument/formatting":

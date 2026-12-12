@@ -764,3 +764,105 @@ func TestStartupPublishesCompleteFiles(t *testing.T) {
 		t.Fatal("startup lost a save or skipped a separate file")
 	}
 }
+
+func TestDefinitionTargetAtDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		initial  bool
+		change   string
+		local    bool
+		modified bool
+	}{
+		{"target edited", true, "edit", false, true},
+		{"target reopened", true, "reopen", false, true},
+		{"target opened", false, "open", false, true},
+		{"target saved and closed", false, "saveclose", false, true},
+		{"target opened and discarded", false, "discard", false, false},
+		{"alias opened", true, "alias", false, true},
+		{"unrelated edit", true, "unrelated", false, false},
+		{"local definition", true, "edit", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			createTestFile(t, root, "my lib.bzl", "answer = 1\n")
+			s := NewServer(nil)
+			s.rootURI = pathToURI(root)
+			s.buildWorkspaceIndexSync()
+			main := pathToURI(filepath.Join(root, "main.bzl"))
+			target := pathToURI(filepath.Join(root, "my lib.bzl"))
+			content := "load(':my lib.bzl', 'answer')\nx = answer\n"
+			if tc.local {
+				content = "answer = 1\nx = answer\n"
+			}
+			openDoc(s, main, content)
+			if tc.initial {
+				openDoc(s, target, "answer = 1\n")
+			}
+			params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: main}, Position: protocol.Position{Line: 1, Character: 5},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: params}
+			s.PrepareRequest(req)
+			switch tc.change {
+			case "edit":
+				sendDidChange(t, s, target, 2, `[{"text":"\nanswer = 2\n"}]`)
+			case "reopen":
+				closeParams, err := json.Marshal(protocol.DidCloseTextDocumentParams{TextDocument: protocol.TextDocumentIdentifier{Uri: target}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didClose", Params: closeParams}); err != nil {
+					t.Fatal(err)
+				}
+				openDoc(s, target, "answer = 1\n")
+			case "open":
+				openDoc(s, target, "\nanswer = 2\n")
+			case "saveclose", "discard":
+				openDoc(s, target, "\nanswer = 2\n")
+				if tc.change == "saveclose" {
+					saveParams, err := json.Marshal(protocol.DidSaveTextDocumentParams{TextDocument: protocol.TextDocumentIdentifier{Uri: target}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didSave", Params: saveParams}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				closeParams, err := json.Marshal(protocol.DidCloseTextDocumentParams{TextDocument: protocol.TextDocumentIdentifier{Uri: target}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didClose", Params: closeParams}); err != nil {
+					t.Fatal(err)
+				}
+			case "alias":
+				openDoc(s, strings.Replace(target, "file://", "file://localhost", 1), "answer = 2\n")
+			case "unrelated":
+				openDoc(s, pathToURI(filepath.Join(root, "other.bzl")), "other = 1\n")
+			}
+			got, err := s.Handle(t.Context(), req)
+			if tc.modified {
+				if re, ok := err.(*ResponseError); !ok || re.Code != CodeContentModified || got != nil {
+					t.Fatalf("got %v, %v; want ContentModified", got, err)
+				}
+			} else if err != nil || got == nil {
+				t.Fatalf("got %v, %v; want definition", got, err)
+			}
+		})
+	}
+}
+
+func TestDefinitionBeforeCallerOpened(t *testing.T) {
+	s := NewServer(nil)
+	s.initialized = true
+	req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: json.RawMessage(`{"textDocument":{"uri":"file:///later.bzl"},"position":{"line":1,"character":5}}`)}
+	s.PrepareRequest(req)
+	openDoc(s, "file:///later.bzl", "answer = 1\nx = answer\n")
+	got, err := s.Handle(t.Context(), req)
+	if got != nil {
+		t.Fatalf("request observed a future document: %v, %v", got, err)
+	}
+}
