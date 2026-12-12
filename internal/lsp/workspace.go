@@ -128,7 +128,7 @@ func readSymbols(root *os.Root, path, rel string) ([]SymbolDef, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, err
@@ -154,7 +154,7 @@ func diskSymbols(dir, path, rel string) func() []SymbolDef {
 			if err != nil {
 				return nil
 			}
-			defer root.Close()
+			defer func() { _ = root.Close() }()
 			defs, err = readSymbols(root, path, rel)
 			loaded = err == nil
 		}
@@ -306,7 +306,7 @@ func (s *Server) buildWorkspaceIndexSync() {
 		log.Printf("opening workspace: %v", err)
 		return
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	paths, err := index.Discover("//...", wsIndex.root)
 	if err != nil {
 		log.Printf("workspace discovery error: %v", err)
