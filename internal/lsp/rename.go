@@ -232,18 +232,9 @@ func isBuiltin(word string) bool {
 	return starlarkBuiltinSet[word]
 }
 
-// renameCapture reports (as a non-empty message) when renaming oldName to
-// newName could change what a name refers to: newName is already bound in a
-// scope between a use of oldName and the scope that binds oldName (the
-// rename would merge two variables or make the inner binding shadow it), or
-// newName is used in the scope that binds oldName and would start resolving
-// to the renamed variable. The check is name-based and conservative: it never
-// resolves which of several same-named variables a use belongs to.
-func renameCapture(file *build.File, oldName, newName string) string {
-	_, skip := classifyIdents(file)
-
-	// Parameters with a default, so evaluatedOutside is a map lookup rather
-	// than a scan of the parameter list for every identifier.
+// parameterDefaults distinguishes default arguments from assignment
+// statements. Both can be direct children of a DefStmt.
+func parameterDefaults(file *build.File) map[build.Expr]bool {
 	withDefault := map[build.Expr]bool{}
 	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
 		var params []build.Expr
@@ -259,6 +250,23 @@ func renameCapture(file *build.File, oldName, newName string) string {
 			}
 		}
 	})
+
+	return withDefault
+}
+
+type lexicalOccurrence struct {
+	name  string
+	node  build.Expr
+	scope []any
+}
+
+// lexicalBindings records declarations and the evaluation scope of each
+// requested name. Definition and rename must agree on when a binding is
+// visible, including inside defaults and comprehension iterables.
+func lexicalBindings(file *build.File, first, second string) (map[any]map[string]build.Expr, []lexicalOccurrence) {
+	_, skip := classifyIdents(file)
+
+	withDefault := parameterDefaults(file)
 
 	isScope := func(e build.Expr) bool {
 		switch e.(type) {
@@ -293,18 +301,21 @@ func renameCapture(file *build.File, oldName, newName string) string {
 		return append(out, file)
 	}
 
-	binds := map[any]map[string]bool{}
-	bind := func(scope any, name string) {
+	binds := map[any]map[string]build.Expr{}
+	bind := func(scope any, name string, node build.Expr) {
 		if binds[scope] == nil {
-			binds[scope] = map[string]bool{}
+			binds[scope] = map[string]build.Expr{}
 		}
-		binds[scope][name] = true
+		// Reassignments refer to the same lexical name.
+		if binds[scope][name] == nil {
+			binds[scope][name] = node
+		}
 	}
 	var bindPattern func(scope any, e build.Expr)
 	bindPattern = func(scope any, e build.Expr) {
 		switch v := e.(type) {
 		case *build.Ident:
-			bind(scope, v.Name)
+			bind(scope, v.Name, v)
 		case *build.ListExpr:
 			for _, x := range v.List {
 				bindPattern(scope, x)
@@ -322,14 +333,10 @@ func renameCapture(file *build.File, oldName, newName string) string {
 		}
 	}
 
-	type occurrence struct {
-		name  string
-		scope []any
-	}
-	var occs []occurrence
+	var occs []lexicalOccurrence
 	note := func(name string, stack []build.Expr, node build.Expr) {
-		if name == oldName || name == newName {
-			occs = append(occs, occurrence{name, useChain(append(stack[:len(stack):len(stack)], node))})
+		if name == first || name == second {
+			occs = append(occs, lexicalOccurrence{name, node, useChain(append(stack[:len(stack):len(stack)], node))})
 		}
 	}
 
@@ -345,7 +352,7 @@ func renameCapture(file *build.File, oldName, newName string) string {
 				note(e.Name, stack, e)
 			}
 		case *build.DefStmt:
-			bind(outer, e.Name)
+			bind(outer, e.Name, e)
 			note(e.Name, stack, e)
 			for _, p := range e.Params {
 				bindPattern(e, p)
@@ -355,8 +362,7 @@ func renameCapture(file *build.File, oldName, newName string) string {
 				bindPattern(e, p)
 			}
 		case *build.AssignExpr:
-			switch parent.(type) {
-			case *build.CallExpr, *build.DefStmt, *build.LambdaExpr:
+			if _, keyword := parent.(*build.CallExpr); keyword || withDefault[e] {
 				return
 			}
 			if strings.HasSuffix(e.Op, "=") {
@@ -368,11 +374,23 @@ func renameCapture(file *build.File, oldName, newName string) string {
 			bindPattern(outer, e.Vars)
 		case *build.LoadStmt:
 			for _, id := range e.To {
-				bind(outer, id.Name)
+				bind(outer, id.Name, e)
 			}
 		}
 	})
 
+	return binds, occs
+}
+
+// renameCapture reports (as a non-empty message) when renaming oldName to
+// newName could change what a name refers to: newName is already bound in a
+// scope between a use of oldName and the scope that binds oldName (the
+// rename would merge two variables or make the inner binding shadow it), or
+// newName is used in the scope that binds oldName and would start resolving
+// to the renamed variable. The check is name-based and conservative: it never
+// resolves which of several same-named variables a use belongs to.
+func renameCapture(file *build.File, oldName, newName string) string {
+	binds, occs := lexicalBindings(file, oldName, newName)
 	// Scopes whose binding of oldName the rename moves to newName: the
 	// innermost binder of each use, or the module for a free name.
 	owners := map[any]bool{}
@@ -382,14 +400,14 @@ func renameCapture(file *build.File, oldName, newName string) string {
 		}
 		owner := any(file)
 		for _, sc := range o.scope {
-			if binds[sc][oldName] {
+			if binds[sc][oldName] != nil {
 				owner = sc
 				break
 			}
 		}
 		owners[owner] = true
 		for _, sc := range o.scope {
-			if binds[sc][newName] {
+			if binds[sc][newName] != nil {
 				return fmt.Sprintf("cannot rename %q to %q: %q is already bound in a scope where %q is used, so the rename would change which variable a name refers to", oldName, newName, newName, oldName)
 			}
 			if sc == owner {
@@ -402,7 +420,7 @@ func renameCapture(file *build.File, oldName, newName string) string {
 			continue
 		}
 		for _, sc := range o.scope {
-			if binds[sc][newName] {
+			if binds[sc][newName] != nil {
 				break // resolves to its own binding, unaffected
 			}
 			if owners[sc] {

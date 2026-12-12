@@ -134,14 +134,11 @@ func classifyIdents(file *build.File) (decl, skip map[*build.Ident]bool) {
 		}
 		switch e := expr.(type) {
 		case *build.AssignExpr:
-			switch parent.(type) {
-			case *build.CallExpr:
+			if _, keyword := parent.(*build.CallExpr); keyword {
 				if id, ok := e.LHS.(*build.Ident); ok {
 					skip[id] = true // keyword argument name
 				}
 				return
-			case *build.DefStmt, *build.LambdaExpr:
-				return // handled with the parameters below
 			}
 			if e.Op == "=" {
 				markDecl(e.LHS)
@@ -292,6 +289,7 @@ type bindingInfo struct {
 // deliberately scope-insensitive: any second binding of a name makes the
 // name ambiguous for callee resolution.
 func collectBindings(file *build.File) map[string]*bindingInfo {
+	withDefault := parameterDefaults(file)
 	info := map[string]*bindingInfo{}
 	get := func(n string) *bindingInfo {
 		if info[n] == nil {
@@ -327,8 +325,7 @@ func collectBindings(file *build.File) map[string]*bindingInfo {
 		}
 		switch e := expr.(type) {
 		case *build.AssignExpr:
-			switch parent.(type) {
-			case *build.CallExpr, *build.DefStmt, *build.LambdaExpr:
+			if _, keyword := parent.(*build.CallExpr); keyword || withDefault[e] {
 				return
 			}
 			if strings.HasSuffix(e.Op, "=") {

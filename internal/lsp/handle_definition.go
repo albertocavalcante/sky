@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"log"
 
+	"github.com/bazelbuild/buildtools/build"
+
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
-	"github.com/albertocavalcante/sky/internal/starlark/query/index"
 )
 
 func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage) (any, error) {
@@ -19,6 +20,7 @@ func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage) (
 
 	s.mu.RLock()
 	doc, ok := s.documents[p.TextDocument.Uri]
+	workspace := s.workspace
 	s.mu.RUnlock()
 
 	if !ok {
@@ -48,72 +50,65 @@ func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage) (
 		return nil, nil
 	}
 
-	// Extract symbols
-	indexed := index.ExtractFile(file, path, classification.FileKind)
-
-	// Look for definition
-	var defLine int
-
-	// Check function definitions
-	for _, def := range indexed.Defs {
-		if def.Name == word {
-			defLine = def.Line
-			break
+	binds, uses := lexicalBindings(file, word, "")
+	lines := newLineIndex(doc.Content)
+	for _, use := range uses {
+		start, _ := use.node.Span()
+		if start.Line != int(p.Position.Line)+1 {
+			continue
 		}
-	}
-
-	// Check assignments if not found
-	if defLine == 0 {
-		for _, assign := range indexed.Assigns {
-			if assign.Name == word {
-				defLine = assign.Line
-				break
+		r := definitionRange(doc.Content, lines, use.node)
+		if r.Start.Line != p.Position.Line || p.Position.Character < r.Start.Character || p.Position.Character > r.End.Character {
+			continue
+		}
+		for _, scope := range use.scope {
+			target := binds[scope][word]
+			if target == nil {
+				continue
 			}
-		}
-	}
-
-	// Check load statements for imported symbols - try cross-file resolution
-	if defLine == 0 {
-		for _, load := range indexed.Loads {
-			for localName, exportedName := range load.Symbols {
-				if localName == word {
-					// Try to resolve to actual definition via workspace index
-					if loc := s.resolveLoadedSymbol(word, p.TextDocument.Uri); loc != nil {
-						return []protocol.Location{*loc}, nil
-					}
-					// Fall back to the load statement line if we can't resolve
-					// Try to resolve the module path
-					s.mu.RLock()
-					wsIndex := s.workspace
-					s.mu.RUnlock()
-					if wsIndex != nil {
-						resolvedPath := wsIndex.ResolveLoadPath(load.Module, path)
-						if resolvedPath != "" {
-							// Look up the exported symbol in that file
-							if loc := wsIndex.FindDefinitionInFile(exportedName, resolvedPath); loc != nil {
-								return []protocol.Location{*loc}, nil
-							}
-						}
-					}
-					defLine = load.Line
-					break
+			if load, loaded := target.(*build.LoadStmt); loaded {
+				alias, loc := loadedDefinition(load, word, path, workspace)
+				if loc != nil {
+					return []protocol.Location{*loc}, nil
 				}
+				if alias == nil {
+					return nil, nil
+				}
+				target = alias
 			}
-			if defLine > 0 {
-				break
-			}
+			return []protocol.Location{{Uri: p.TextDocument.Uri, Range: definitionRange(doc.Content, lines, target)}}, nil
 		}
+		break
 	}
+	return nil, nil
+}
 
-	if defLine == 0 {
-		return nil, nil // Not found
+func definitionRange(content string, lines *lineIndex, node build.Expr) protocol.Range {
+	start, end := node.Span()
+	if def, ok := node.(*build.DefStmt); ok {
+		start, end = defNamePosition(content, def)
 	}
+	pos := func(p build.Position) protocol.Position {
+		return protocol.Position{Line: uint32(p.Line - 1), Character: uint32(lines.utf16Col(p.Line-1, p.LineRune-1))}
+	}
+	return protocol.Range{Start: pos(start), End: pos(end)}
+}
 
-	// Return location (same file for now)
-	return []protocol.Location{
-		{
-			Uri:   p.TextDocument.Uri,
-			Range: lineToRange(defLine),
-		},
-	}, nil
+// loadedDefinition uses the current request's syntax tree even when a
+// subsequent edit has already changed the server's open document.
+func loadedDefinition(load *build.LoadStmt, word, path string, workspace *WorkspaceIndex) (*build.Ident, *protocol.Location) {
+	for i, id := range load.To {
+		if id.Name != word {
+			continue
+		}
+		if workspace == nil || i >= len(load.From) {
+			return id, nil
+		}
+		source := workspace.ResolveLoadPath(load.Module.Value, path)
+		if source == "" {
+			return id, nil
+		}
+		return id, workspace.FindDefinitionInFile(load.From[i].Name, source)
+	}
+	return nil, nil
 }

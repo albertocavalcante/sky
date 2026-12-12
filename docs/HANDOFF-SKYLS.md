@@ -45,7 +45,7 @@ internal/lsp/
 | **Formatting**                         | ✅                     | `internal/starlark/formatter`          |
 | **Diagnostics**                        | `publishDiagnostics`   | `internal/starlark/linter` + `checker` |
 | **Hover**                              | `handleHover`          | `internal/starlark/docgen`             |
-| **Go to Definition**                   | `handleDefinition`     | `internal/starlark/query/index`        |
+| **Go to Definition**                   | `handleDefinition`     | Lexical bindings and workspace index  |
 | **Document Symbols**                   | `handleDocumentSymbol` | `internal/starlark/query/index`        |
 
 ### Stubbed (TODO) 🚧
@@ -79,9 +79,15 @@ internal/lsp/
 2. **Code Actions** - Integrate skylint --fix
    - Return `CodeAction` with `WorkspaceEdit` for auto-fixes
 
-3. **Cross-file Go to Definition**
-   - Build workspace index on initialization
-   - Follow load statements to resolve imported symbols
+### Go to Definition
+
+Same-file navigation selects the binding's identifier in UTF-16 coordinates.
+Defaults and the first iterable in a comprehension use the enclosing scope.
+The cursor may sit immediately after an identifier. Keyword labels, attributes,
+strings and comments do not resolve to unrelated same-named variables.
+
+Loaded names use the workspace index when available and fall back to the local
+load binding. Cross-file destinations still use the index's line ranges.
 
 ## Testing
 
