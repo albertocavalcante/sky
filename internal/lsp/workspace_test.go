@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -519,4 +520,107 @@ func createTestFile(t *testing.T, dir, relPath, content string) {
 	if err := os.WriteFile(fullPath, []byte(content), 0644); err != nil {
 		t.Fatalf("failed to write file: %v", err)
 	}
+}
+
+func TestDefinitionOpenLoadTarget(t *testing.T) {
+	root := t.TempDir()
+	createTestFile(t, root, "my lib.bzl", "answer = 42\n")
+	s := NewServer(nil)
+	s.rootURI = pathToURI(root)
+	s.buildWorkspaceIndexSync()
+	main := pathToURI(filepath.Join(root, "main.bzl"))
+	target := pathToURI(filepath.Join(root, "my lib.bzl"))
+	openDoc(s, main, "load(':my lib.bzl', alias = 'answer')\nx = alias\n")
+	params, err := json.Marshal(protocol.DefinitionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: main},
+			Position:     protocol.Position{Line: 1, Character: 5},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(stage string, want *protocol.Range) {
+		t.Helper()
+		req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: params}
+		s.PrepareRequest(req)
+		got, err := s.Handle(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == nil {
+			if got != nil {
+				t.Errorf("%s: got %+v, want no target", stage, got)
+			}
+			return
+		}
+		loc, ok := got.([]protocol.Location)
+		if !ok || len(loc) != 1 || loc[0].Uri != target || loc[0].Range != *want {
+			t.Errorf("%s: got %+v, want %s %+v", stage, got, target, *want)
+		}
+	}
+	disk := protocol.Range{End: protocol.Position{Character: 6}}
+	check("disk", &disk)
+	openDoc(s, target, "\nlabel = \"💡\"; answer = 42\n")
+	check("open", &protocol.Range{Start: protocol.Position{Line: 1, Character: 14}, End: protocol.Position{Line: 1, Character: 20}})
+	sendDidChange(t, s, target, 2, `[{"text":"renamed = 42\n"}]`)
+	check("removed", nil)
+	sendDidChange(t, s, target, 3, `[{"text":"def answer("}]`)
+	check("incomplete", nil)
+	sendDidChange(t, s, target, 4, `[{"text":"\n\ndef answer():\n    pass\n"}]`)
+	check("restored", &protocol.Range{Start: protocol.Position{Line: 2, Character: 4}, End: protocol.Position{Line: 2, Character: 10}})
+	closeParams, err := json.Marshal(protocol.DidCloseTextDocumentParams{TextDocument: protocol.TextDocumentIdentifier{Uri: target}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didClose", Params: closeParams}); err != nil {
+		t.Fatal(err)
+	}
+	check("discarded", &disk)
+
+	// Equivalent file URIs may differ from the index's serialization.
+	target = strings.Replace(target, "file://", "file://localhost", 1)
+	target = strings.Replace(target, "/my%20lib.bzl", "/pkg/../my%20lib.bzl", 1)
+	openDoc(s, target, "answer = 1\nanswer = 2\n")
+	check("ambiguous", nil)
+	sendDidChange(t, s, target, 2, `[{"text":"\nanswer = 2\n"}]`)
+	check("alternate URI", &protocol.Range{Start: protocol.Position{Line: 1}, End: protocol.Position{Line: 1, Character: 6}})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	result, err := s.Handle(ctx, &Request{Method: "textDocument/definition", ID: rawID(2), Params: params})
+	if re, ok := err.(*ResponseError); !ok || re.Code != CodeRequestCancelled || result != nil {
+		t.Errorf("cancelled lookup: got %+v, %v", result, err)
+	}
+
+	openDoc(s, pathToURI(filepath.Join(root, "my lib.bzl")), "answer = 3\n")
+	check("conflicting buffers", nil)
+	if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didClose", Params: closeParams}); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 50; i++ {
+			openDoc(s, target, "answer = 0\n")
+			openDoc(s, target, "\nanswer = 1\n")
+		}
+	}()
+	for range 50 {
+		got, err := s.Handle(t.Context(), &Request{Method: "textDocument/definition", ID: rawID(3), Params: params})
+		if re, ok := err.(*ResponseError); ok && re.Code == CodeContentModified && got == nil {
+			continue
+		}
+		loc, ok := got.([]protocol.Location)
+		if err != nil || !ok || len(loc) != 1 || loc[0].Uri != target || loc[0].Range.Start.Line > 1 {
+			t.Errorf("concurrent edit: got %+v, %v", got, err)
+			break
+		}
+	}
+	<-done
+
+	openDoc(s, main, "load('../outside.bzl', alias = 'answer')\nx = alias\n")
+	openDoc(s, pathToURI(filepath.Join(root, "..", "outside.bzl")), "answer = 1\n")
+	check("outside workspace", nil)
 }
