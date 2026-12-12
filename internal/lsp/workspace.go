@@ -21,6 +21,12 @@ import (
 type WorkspaceIndex struct {
 	mu sync.RWMutex
 
+	// generation records index publications; fileGeneration identifies which
+	// paths changed after a request was dispatched.
+	generation      uint64
+	clearGeneration uint64
+	fileGeneration  map[string]uint64
+
 	// root is the workspace root directory
 	root string
 
@@ -48,10 +54,11 @@ type SymbolDef struct {
 // NewWorkspaceIndex creates a new workspace index.
 func NewWorkspaceIndex(root string) *WorkspaceIndex {
 	return &WorkspaceIndex{
-		root:      root,
-		symbols:   make(map[string][]SymbolDef),
-		exports:   make(map[string][]string),
-		loadCache: make(map[string]string),
+		root:           root,
+		fileGeneration: make(map[string]uint64),
+		symbols:        make(map[string][]SymbolDef),
+		exports:        make(map[string][]string),
+		loadCache:      make(map[string]string),
 	}
 }
 
@@ -60,6 +67,9 @@ func (w *WorkspaceIndex) Clear() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
+	w.generation++
+	w.clearGeneration = w.generation
+	w.fileGeneration = make(map[string]uint64)
 	w.symbols = make(map[string][]SymbolDef)
 	w.exports = make(map[string][]string)
 	w.loadCache = make(map[string]string)
@@ -92,6 +102,8 @@ func (w *WorkspaceIndex) publishFile(path string, defs []SymbolDef, fromScan boo
 	if fromScan && exists {
 		return
 	}
+	w.generation++
+	w.fileGeneration[path] = w.generation
 	for _, name := range old {
 		remaining := slices.DeleteFunc(w.symbols[name], func(d SymbolDef) bool { return d.File == path })
 		if len(remaining) == 0 {

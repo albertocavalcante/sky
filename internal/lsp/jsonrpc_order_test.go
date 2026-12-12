@@ -153,3 +153,141 @@ func TestRunCancelsHandlersOnEOF(t *testing.T) {
 		t.Fatal("handler never ran")
 	}
 }
+
+// The final notification holds the read loop open so EOF cannot stand in for
+// cancellation. The handlers cannot complete before the cancel frames arrive.
+func TestCancelRequestByID(t *testing.T) {
+	for _, tc := range []struct{ name, id, cancel, other string }{
+		{"integer", "7", "7", `"7"`},
+		{"escaped string", `"\u0037"`, `"7"`, "7"},
+		{"empty string", `""`, `""`, "0"},
+		{"negative", "-2", "-2", "2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out syncBuffer
+			release := make(chan struct{})
+			done := make(chan struct{}, 2)
+			h := HandlerFunc(func(ctx context.Context, r *Request) (any, error) {
+				switch r.Method {
+				case "finish":
+					close(release)
+					for range 2 {
+						select {
+						case <-done:
+						case <-time.After(3 * time.Second):
+							t.Error("request did not complete")
+							return nil, nil
+						}
+					}
+				case "cancelled", "kept":
+					defer func() { done <- struct{}{} }()
+					<-release
+					if (ctx.Err() != nil) != (r.Method == "cancelled") {
+						t.Errorf("%s: context error %v", r.Method, ctx.Err())
+					}
+					// Even a handler ignoring cancellation must not send stale data.
+					return "answer", nil
+				default:
+					t.Errorf("unexpected handler invocation: %s", r.Method)
+				}
+				return nil, nil
+			})
+			request := func(id, method string) string {
+				return frame(`{"jsonrpc":"2.0","id":` + id + `,"method":"` + method + `"}`)
+			}
+			cancel := func(id string) string {
+				return frame(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":` + id + `}}`)
+			}
+			in := cancel(tc.other) + request(tc.id, "cancelled") + request(tc.other, "kept") + cancel("null") + cancel("{}") + cancel(tc.cancel) + cancel(tc.cancel) + frame(`{"jsonrpc":"2.0","method":"finish"}`)
+			conn := NewConn(&mockConn{Reader: strings.NewReader(in), Writer: &out}, h)
+			if err := conn.Run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			resps := decodeResponses(t, out.String())
+			if len(resps) != 2 {
+				t.Fatalf("responses: %s", out.String())
+			}
+			seen := map[string]bool{}
+			for _, resp := range resps {
+				id := string(resp["id"])
+				if seen[id] {
+					t.Fatalf("duplicate response: %s", id)
+				}
+				seen[id] = true
+				switch id {
+				case tc.id:
+					var e ResponseError
+					if json.Unmarshal(resp["error"], &e) != nil || e.Code != CodeRequestCancelled || resp["result"] != nil {
+						t.Errorf("expected cancellation: %s", resp)
+					}
+				case tc.other:
+					if string(resp["result"]) != `"answer"` || resp["error"] != nil {
+						t.Errorf("expected normal response: %s", resp)
+					}
+				default:
+					t.Errorf("unexpected response id: %s", id)
+				}
+			}
+		})
+	}
+}
+
+type responseFrames chan string
+
+func (frames responseFrames) Write(p []byte) (int, error) {
+	frames <- string(p)
+	return len(p), nil
+}
+
+func TestCancelRequestIDReuse(t *testing.T) {
+	frames := make(responseFrames, 4)
+	var first []map[string]json.RawMessage
+	handler := HandlerFunc(func(ctx context.Context, r *Request) (any, error) {
+		switch r.Method {
+		case "wait":
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(3 * time.Second):
+				t.Error("request was not interrupted")
+			}
+		case "barrier":
+			for range 2 {
+				select {
+				case data := <-frames:
+					first = append(first, decodeResponses(t, data)...)
+				case <-time.After(3 * time.Second):
+					t.Error("missing response before reuse")
+					return nil, nil
+				}
+			}
+		case "reuse":
+			return "fresh", nil
+		default:
+			t.Errorf("unexpected dispatch %s", r.Method)
+		}
+		return nil, nil
+	})
+	in := frame(`{"jsonrpc":"2.0","id":1,"method":"wait"}`) +
+		frame(`{"jsonrpc":"2.0","id":1,"method":"shutdown"}`) +
+		frame(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":1}}`) +
+		frame(`{"jsonrpc":"2.0","method":"barrier"}`) +
+		frame(`{"jsonrpc":"2.0","id":1,"method":"reuse"}`)
+	conn := NewConn(&mockConn{Reader: strings.NewReader(in), Writer: frames}, handler)
+	if err := conn.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 2 || len(frames) != 1 {
+		t.Fatalf("first responses %v, remaining %d", first, len(frames))
+	}
+	for i, code := range []int{CodeInvalidRequest, CodeRequestCancelled} {
+		var e ResponseError
+		if json.Unmarshal(first[i]["error"], &e) != nil || e.Code != code {
+			t.Errorf("response %d: %s", i, first[i])
+		}
+	}
+	got := decodeResponses(t, <-frames)
+	if len(got) != 1 || string(got[0]["result"]) != `"fresh"` {
+		t.Errorf("reuse: %v", got)
+	}
+}
