@@ -373,9 +373,15 @@ func TestCrossFileDefinition(t *testing.T) {
 
 	// Create a file that exports a function
 	createTestFile(t, tmpDir, "lib/utils.bzl", `
-def exported_helper(arg):
+def  exported_helper(arg):
     """Helper function to be loaded elsewhere."""
     return arg + 1
+(first,
+    second) = (1, 2)
+label = "💡"; third = 3
+def \
+    continued():
+    pass
 `)
 
 	// Create a file that loads and uses the function
@@ -460,9 +466,9 @@ def main():
 		t.Errorf("expected URI %q, got %q", expectedURI, locations[0].Uri)
 	}
 
-	// Should point to line 1 (0-indexed) where "def exported_helper" is
-	if locations[0].Range.Start.Line != 1 {
-		t.Errorf("expected line 1, got %d", locations[0].Range.Start.Line)
+	want := protocol.Range{Start: protocol.Position{Line: 1, Character: 5}, End: protocol.Position{Line: 1, Character: 20}}
+	if locations[0].Range != want {
+		t.Errorf("loaded function: got %+v, want %+v", locations[0].Range, want)
 	}
 	// The second import is aliased in the unsaved buffer. Resolving the
 	// local name or the first exported name would miss the actual target.
@@ -479,10 +485,28 @@ def main():
 	}
 	result, err = server.Handle(t.Context(), &Request{Method: "textDocument/definition", ID: rawID(3), Params: query})
 	locations, ok = result.([]protocol.Location)
-	if err != nil || !ok || len(locations) != 1 || locations[0].Uri != expectedURI || locations[0].Range.Start.Line != 1 {
-		t.Fatalf("second alias: expected exported_helper in %s on line 1, got %+v, %v", expectedURI, result, err)
+	if err != nil || !ok || len(locations) != 1 || locations[0].Uri != expectedURI || locations[0].Range != want {
+		t.Errorf("second alias: expected exported_helper in %s on line 1, got %+v, %v", expectedURI, result, err)
 	}
 
+	server.mu.RLock()
+	ws := server.workspace
+	server.mu.RUnlock()
+	for _, tc := range []struct {
+		name           string
+		line, col, end uint32
+	}{
+		{"first", 4, 1, 6},
+		{"second", 5, 4, 10},
+		{"third", 6, 14, 19},
+		{"continued", 8, 4, 13},
+	} {
+		got := ws.FindDefinitionInFile(tc.name, filepath.Join(tmpDir, "lib/utils.bzl"))
+		target := protocol.Range{Start: protocol.Position{Line: tc.line, Character: tc.col}, End: protocol.Position{Line: tc.line, Character: tc.end}}
+		if got == nil || got.Uri != expectedURI || got.Range != target {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, target)
+		}
+	}
 }
 
 // createTestFile creates a test file in the given directory.

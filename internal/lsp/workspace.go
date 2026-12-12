@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/bazelbuild/buildtools/build"
+
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
 )
@@ -60,43 +62,32 @@ func (w *WorkspaceIndex) Clear() {
 	w.loadCache = make(map[string]string)
 }
 
-// AddFile indexes a single file and adds its symbols to the index.
-func (w *WorkspaceIndex) AddFile(indexedFile *index.File, absPath string) {
+// addFile records exact selections while the source and tree are available.
+// Only the compact symbol records survive workspace construction.
+func (w *WorkspaceIndex) addFile(src *index.Source) {
+	absPath := filepath.Join(w.root, src.Path)
+	uri := pathToURI(absPath)
+	lines := newLineIndex(string(src.Content))
 	w.mu.Lock()
 	defer w.mu.Unlock()
-
 	var exportedNames []string
-
-	// Index function definitions
-	for _, def := range indexedFile.Defs {
-		symbolDef := SymbolDef{
-			Name: def.Name,
-			Kind: protocol.SymbolKindFunction,
-			Location: protocol.Location{
-				Uri:   pathToURI(absPath),
-				Range: lineToRange(def.Line),
-			},
-			File: absPath,
-		}
-		w.symbols[def.Name] = append(w.symbols[def.Name], symbolDef)
-		exportedNames = append(exportedNames, def.Name)
+	add := func(name string, kind protocol.SymbolKind, node build.Expr) {
+		w.symbols[name] = append(w.symbols[name], SymbolDef{
+			Name: name, Kind: kind, File: absPath,
+			Location: protocol.Location{Uri: uri, Range: definitionRange(lines, node)},
+		})
+		exportedNames = append(exportedNames, name)
 	}
-
-	// Index top-level assignments (variables/constants)
-	for _, assign := range indexedFile.Assigns {
-		symbolDef := SymbolDef{
-			Name: assign.Name,
-			Kind: protocol.SymbolKindVariable,
-			Location: protocol.Location{
-				Uri:   pathToURI(absPath),
-				Range: lineToRange(assign.Line),
-			},
-			File: absPath,
+	for _, stmt := range src.Tree.Stmt {
+		switch v := stmt.(type) {
+		case *build.DefStmt:
+			add(v.Name, protocol.SymbolKindFunction, v)
+		case *build.AssignExpr:
+			for _, id := range index.AssignmentIdentifiers(v.LHS) {
+				add(id.Name, protocol.SymbolKindVariable, id)
+			}
 		}
-		w.symbols[assign.Name] = append(w.symbols[assign.Name], symbolDef)
-		exportedNames = append(exportedNames, assign.Name)
 	}
-
 	w.exports[absPath] = exportedNames
 }
 
@@ -230,23 +221,25 @@ func (s *Server) buildWorkspaceIndexSync() {
 	// Create the index
 	idx := index.New(root)
 
-	// Discover and add all Starlark files
-	count, errs := idx.AddPattern("//...")
-	if len(errs) > 0 {
-		for _, err := range errs {
-			log.Printf("workspace index error: %v", err)
+	// Stream one parsed file at a time. The query summary loses the
+	// individual target spans of multiline destructuring assignments.
+	wsIndex := NewWorkspaceIndex(idx.Root())
+	paths, err := index.Discover("//...", idx.Root())
+	if err != nil {
+		log.Printf("workspace discovery error: %v", err)
+		return
+	}
+	count := 0
+	for _, path := range paths {
+		src, err := idx.Read(path)
+		if err != nil {
+			log.Printf("workspace index error: %s: %v", path, err)
+			continue
 		}
+		wsIndex.addFile(src)
+		count++
 	}
-
 	log.Printf("indexed %d files", count)
-
-	// Build workspace index from the file index
-	wsIndex := NewWorkspaceIndex(root)
-
-	for _, file := range idx.Files() {
-		absPath := filepath.Join(root, file.Path)
-		wsIndex.AddFile(file, absPath)
-	}
 
 	// Store the workspace index
 	s.mu.Lock()

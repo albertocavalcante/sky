@@ -207,7 +207,7 @@ func collectIdentRefs(content string, file *build.File, targetName string) []ide
 		switch e := expr.(type) {
 		case *build.DefStmt:
 			if e.Name == targetName {
-				start, end := defNamePosition(content, e)
+				start, end := defNamePosition(li, e)
 				add(start, end, true)
 			}
 		case *build.Ident:
@@ -555,16 +555,25 @@ func paramName(e build.Expr) string {
 
 // defNamePosition locates the name of a def statement. DefStmt.Name is a
 // plain string, so the position is derived from the "def" keyword position.
-func defNamePosition(content string, def *build.DefStmt) (start, end build.Position) {
+func defNamePosition(lines *lineIndex, def *build.DefStmt) (start, end build.Position) {
 	kw, _ := def.Span()
 	i := kw.LineRune - 1 + len("def") // 0-based rune index just after "def"
-	if content == "" {
-		i++ // no text available: assume a single space
-	} else {
-		runes := []rune(lineOf(content, kw.Line-1))
+	// A backslash can continue the declaration onto another physical line.
+	for {
+		line := lines.line(kw.Line - 1)
+		if line == "" {
+			i++ // No text available, assume a single space.
+			break
+		}
+		runes := []rune(line)
 		for i < len(runes) && (runes[i] == ' ' || runes[i] == '\t') {
 			i++
 		}
+		if i+1 != len(runes) || runes[i] != '\\' || kw.Line >= len(lines.lines) {
+			break
+		}
+		kw.Line++
+		i = 0
 	}
 	nameLen := len([]rune(def.Name))
 	start = build.Position{Line: kw.Line, LineRune: i + 1}

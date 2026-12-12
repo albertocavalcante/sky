@@ -57,7 +57,7 @@ func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage) (
 		if start.Line != int(p.Position.Line)+1 {
 			continue
 		}
-		r := definitionRange(doc.Content, lines, use.node)
+		r := definitionRange(lines, use.node)
 		if r.Start.Line != p.Position.Line || p.Position.Character < r.Start.Character || p.Position.Character > r.End.Character {
 			continue
 		}
@@ -76,17 +76,17 @@ func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage) (
 				}
 				target = alias
 			}
-			return []protocol.Location{{Uri: p.TextDocument.Uri, Range: definitionRange(doc.Content, lines, target)}}, nil
+			return []protocol.Location{{Uri: p.TextDocument.Uri, Range: definitionRange(lines, target)}}, nil
 		}
 		break
 	}
 	return nil, nil
 }
 
-func definitionRange(content string, lines *lineIndex, node build.Expr) protocol.Range {
+func definitionRange(lines *lineIndex, node build.Expr) protocol.Range {
 	start, end := node.Span()
 	if def, ok := node.(*build.DefStmt); ok {
-		start, end = defNamePosition(content, def)
+		start, end = defNamePosition(lines, def)
 	}
 	pos := func(p build.Position) protocol.Position {
 		return protocol.Position{Line: uint32(p.Line - 1), Character: uint32(lines.utf16Col(p.Line-1, p.LineRune-1))}

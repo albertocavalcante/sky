@@ -253,10 +253,9 @@ func extractAssigns(f *build.File, path string) []Assign {
 
 		// Extract the assigned name(s)
 		start, _ := assignExpr.Span()
-		names := extractAssignNames(assignExpr.LHS)
-		for _, name := range names {
+		for _, id := range AssignmentIdentifiers(assignExpr.LHS) {
 			assigns = append(assigns, Assign{
-				Name: name,
+				Name: id.Name,
 				File: path,
 				Line: start.Line,
 			})
@@ -266,23 +265,23 @@ func extractAssigns(f *build.File, path string) []Assign {
 	return assigns
 }
 
-// extractAssignNames extracts variable names from the left-hand side of an assignment.
-func extractAssignNames(expr build.Expr) []string {
+// AssignmentIdentifiers returns binding identifiers from the left-hand side of an assignment.
+func AssignmentIdentifiers(expr build.Expr) []*build.Ident {
 	switch e := expr.(type) {
 	case *build.Ident:
-		return []string{e.Name}
+		return []*build.Ident{e}
 	case *build.TupleExpr:
 		// Tuple unpacking: a, b = ...
-		var names []string
+		var names []*build.Ident
 		for _, item := range e.List {
-			names = append(names, extractAssignNames(item)...)
+			names = append(names, AssignmentIdentifiers(item)...)
 		}
 		return names
 	case *build.ListExpr:
 		// List unpacking: [a, b] = ...
-		var names []string
+		var names []*build.Ident
 		for _, item := range e.List {
-			names = append(names, extractAssignNames(item)...)
+			names = append(names, AssignmentIdentifiers(item)...)
 		}
 		return names
 	}
