@@ -37,20 +37,28 @@ func New(root string) *Index {
 	}
 }
 
-// Add parses and adds a file to the index.
-// Returns an error if the file cannot be read or parsed.
-func (idx *Index) Add(path string) error {
+// Source pairs a syntax tree with the bytes used to parse it. Consumers
+// can extract positions without retaining either in the query index.
+type Source struct {
+	Path    string // slash-separated, relative to the root
+	Kind    filekind.Kind
+	Content []byte
+	Tree    *build.File
+}
+
+// Read parses a file without adding it to the index.
+func (idx *Index) Read(path string) (*Source, error) {
 	// Make path relative to root if it's absolute
 	relPath, err := idx.relativePath(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// Read file content
 	absPath := idx.absolutePath(relPath)
 	content, err := os.ReadFile(absPath)
 	if err != nil {
-		return fmt.Errorf("reading file: %w", err)
+		return nil, fmt.Errorf("reading file: %w", err)
 	}
 
 	// Classify the file
@@ -65,15 +73,25 @@ func (idx *Index) Add(path string) error {
 	// Parse the file
 	file, err := parseFile(content, relPath, classification.FileKind)
 	if err != nil {
-		return fmt.Errorf("parsing file: %w", err)
+		return nil, fmt.Errorf("parsing file: %w", err)
 	}
 
+	return &Source{Path: relPath, Kind: classification.FileKind, Content: content, Tree: file}, nil
+}
+
+// Add parses and adds a file to the index.
+// Returns an error if the file cannot be read or parsed.
+func (idx *Index) Add(path string) error {
+	src, err := idx.Read(path)
+	if err != nil {
+		return err
+	}
 	// Extract index data
-	indexedFile := ExtractFile(file, relPath, classification.FileKind)
+	indexedFile := ExtractFile(src.Tree, src.Path, src.Kind)
 
 	// Add to index
 	idx.mu.Lock()
-	idx.files[relPath] = indexedFile
+	idx.files[src.Path] = indexedFile
 	idx.mu.Unlock()
 
 	return nil

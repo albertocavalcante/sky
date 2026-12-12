@@ -87,7 +87,9 @@ The cursor may sit immediately after an identifier. Keyword labels, attributes,
 strings and comments do not resolve to unrelated same-named variables.
 
 Loaded names use the workspace index when available and fall back to the local
-load binding. Cross-file destinations still use the index's line ranges.
+load binding. Cross-file destinations select the exported name in the indexed
+source, including individual targets in unpacking assignments. The index
+represents the last workspace scan and can lag unsaved edits in the target file.
 
 ## Testing
 
