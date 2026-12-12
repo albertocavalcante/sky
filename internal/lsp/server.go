@@ -252,6 +252,8 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 		return s.handlePrepareRename(ctx, req.Params)
 
 	// Workspace features
+	case "workspace/didChangeWatchedFiles":
+		return s.handleWatchedFiles(req.Params)
 	case "workspace/symbol":
 		return s.handleWorkspaceSymbol(ctx, req.Params)
 

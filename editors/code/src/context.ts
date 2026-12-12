@@ -10,6 +10,7 @@ type ServerStatus = "starting" | "ready" | "error" | "stopped";
 export class ExtensionContext {
   client: LanguageClient | undefined;
   serverVersion: string | undefined;
+  readonly fileWatcher: vscode.FileSystemWatcher;
 
   private readonly disposables: vscode.Disposable[] = [];
   private readonly statusBarItem: vscode.StatusBarItem;
@@ -18,6 +19,11 @@ export class ExtensionContext {
     readonly extensionContext: vscode.ExtensionContext,
     readonly outputChannel: vscode.LogOutputChannel
   ) {
+    // Keep in sync with internal/starlark/query/index/discovery.go.
+    this.fileWatcher = vscode.workspace.createFileSystemWatcher(
+      "**/{*.bzl,*.bxl,*.star,*.starlark,*.sky,*.skyi,*.axl,*.ipd,*.plz,*.pconf,*.pinc,*.mpconf,BUILD,BUILD.bazel,WORKSPACE,WORKSPACE.bazel,MODULE.bazel,BUCK,Tiltfile}"
+    );
+    this.disposables.push(this.fileWatcher);
     this.statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     this.statusBarItem.name = "Sky - Starlark";
     this.disposables.push(this.statusBarItem);
@@ -52,11 +58,14 @@ export class ExtensionContext {
   }
 
   async dispose(): Promise<void> {
-    if (this.client !== undefined) {
-      await this.client.stop();
-    }
-    for (const d of this.disposables) {
-      d.dispose();
+    try {
+      if (this.client !== undefined) {
+        await this.client.stop();
+      }
+    } finally {
+      for (const d of this.disposables) {
+        d.dispose();
+      }
     }
   }
 }

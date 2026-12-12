@@ -113,7 +113,7 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 		if workspace == nil || i >= len(load.From) {
 			return id, nil, nil
 		}
-		source := workspace.ResolveLoadPath(load.Module.Value, path)
+		source := resolveLoadPath(load.Module.Value, path, workspace.root)
 		if source == "" {
 			return id, nil, nil
 		}
@@ -203,5 +203,5 @@ func (s *Server) targetChanged(path string, snap *definitionSnapshot, doc *Docum
 	w := snap.workspace
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	return w.clearGeneration > snap.indexGeneration || w.fileGeneration[path] > snap.indexGeneration
+	return w.clearGeneration > snap.indexGeneration || w.files[path].generation > snap.indexGeneration
 }
