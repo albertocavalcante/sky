@@ -71,14 +71,19 @@ func (w *WorkspaceIndex) addFile(src *index.Source) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var exportedNames []string
-	add := func(name string, kind protocol.SymbolKind, node build.Expr) {
+	eachDeclaration(src.Tree, func(name string, kind protocol.SymbolKind, node build.Expr) {
 		w.symbols[name] = append(w.symbols[name], SymbolDef{
 			Name: name, Kind: kind, File: absPath,
 			Location: protocol.Location{Uri: uri, Range: definitionRange(lines, node)},
 		})
 		exportedNames = append(exportedNames, name)
-	}
-	for _, stmt := range src.Tree.Stmt {
+	})
+	w.exports[absPath] = exportedNames
+}
+
+// eachDeclaration keeps indexing and open-buffer navigation in agreement.
+func eachDeclaration(tree *build.File, add func(string, protocol.SymbolKind, build.Expr)) {
+	for _, stmt := range tree.Stmt {
 		switch v := stmt.(type) {
 		case *build.DefStmt:
 			add(v.Name, protocol.SymbolKindFunction, v)
@@ -88,7 +93,6 @@ func (w *WorkspaceIndex) addFile(src *index.Source) {
 			}
 		}
 	}
-	w.exports[absPath] = exportedNames
 }
 
 // Search searches for symbols matching the query.
