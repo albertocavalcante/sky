@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -1000,4 +1001,29 @@ func TestWatchedFileRetryAndContainment(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+}
+
+// Use a miss to isolate snapshot costs from the size of the result set.
+func BenchmarkWorkspaceSearchMiss(b *testing.B) {
+	w := NewWorkspaceIndex("/workspace")
+	defs := []SymbolDef{{Name: "value"}}
+	for i := range 10_000 {
+		w.publishFile(strconv.Itoa(i), defs, false)
+	}
+	if got := len(w.Search("value")); got != 10_000 {
+		b.Fatalf("indexed %d symbols, want 10000", got)
+	}
+	for _, name := range []string{"steady", "after-edit"} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if name == "after-edit" {
+					w.publishFile("0", defs, false)
+				}
+				if len(w.Search("absent")) != 0 {
+					b.Fatal("unexpected match")
+				}
+			}
+		})
+	}
 }

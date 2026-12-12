@@ -212,16 +212,16 @@ func (w *WorkspaceIndex) Search(query string) []SymbolDef {
 		return nil
 	}
 	w.mu.RLock()
-	files := make([]indexedFile, 0, len(w.files))
+	providers := make([]func() []SymbolDef, 0, len(w.files))
 	for _, file := range w.files {
-		files = append(files, file)
+		providers = append(providers, file.symbols)
 	}
 	w.mu.RUnlock()
 
 	query = strings.ToLower(query)
 	var results []SymbolDef
-	for _, file := range files {
-		for _, def := range file.symbols() {
+	for _, symbols := range providers {
+		for _, def := range symbols() {
 			if strings.Contains(strings.ToLower(def.Name), query) {
 				results = append(results, def)
 			}
