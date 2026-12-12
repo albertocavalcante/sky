@@ -624,3 +624,143 @@ func TestDefinitionOpenLoadTarget(t *testing.T) {
 	openDoc(s, pathToURI(filepath.Join(root, "..", "outside.bzl")), "answer = 1\n")
 	check("outside workspace", nil)
 }
+
+func TestSavedWorkspaceDeclarations(t *testing.T) {
+	root := t.TempDir()
+	createTestFile(t, root, "defs.bzl", "answer = 1\nold = 0\n")
+	createTestFile(t, root, "other.bzl", "answer = 2\n")
+	s := NewServer(nil)
+	s.rootURI = pathToURI(root)
+	s.buildWorkspaceIndexSync()
+	path := filepath.Join(root, "defs.bzl")
+	uri := pathToURI(path)
+	main := pathToURI(filepath.Join(root, "main.bzl"))
+	openDoc(s, main, "load(':defs.bzl', 'answer')\nx = answer\n")
+	save := func(content string, include bool) {
+		t.Helper()
+		openDoc(s, uri, content)
+		createTestFile(t, root, "defs.bzl", content)
+		p := map[string]any{"textDocument": protocol.TextDocumentIdentifier{Uri: uri}}
+		if include {
+			p["text"] = content
+		}
+		for _, method := range []string{"textDocument/didSave", "textDocument/didClose"} {
+			params, err := json.Marshal(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Handle(t.Context(), &Request{Method: method, Params: params}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ws := s.workspace
+	old := ws.FindDefinition("answer")
+	if old == nil {
+		t.Fatal("missing initial definition")
+	}
+	before := *old
+	for i := range 2 {
+		save("\n\ndef answer():\n    pass\nnew_name = 1\n", i == 0)
+		params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: main}, Position: protocol.Position{Line: 1, Character: 5},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Handle(t.Context(), &Request{Method: "textDocument/definition", ID: rawID(7), Params: params})
+		loc, ok := got.([]protocol.Location)
+		want := protocol.Range{Start: protocol.Position{Line: 2, Character: 4}, End: protocol.Position{Line: 2, Character: 10}}
+		if err != nil || !ok || len(loc) != 1 || loc[0].Uri != uri || loc[0].Range != want {
+			t.Errorf("saved target: %+v %v", got, err)
+		}
+		if len(ws.Search("old")) != 0 || len(ws.Search("new_name")) != 1 || len(ws.Search("answer")) != 2 {
+			t.Errorf("stale or duplicate exports: %+v", ws.Search("answer"))
+		}
+		if *old != before {
+			t.Errorf("previous result mutated: %+v", old)
+		}
+	}
+	for _, content := range []string{"def incomplete(", ""} {
+		save(content, true)
+		if ws.FindDefinitionInFile("answer", path) != nil || len(ws.Search("answer")) != 1 || len(ws.Search("new_name")) != 0 {
+			t.Errorf("stale exports after saving %q", content)
+		}
+	}
+}
+
+func TestSaveWinsAgainstStartupScan(t *testing.T) {
+	root := t.TempDir()
+	s := NewServer(nil)
+	s.rootURI = pathToURI(root)
+	path := filepath.Join(root, "defs.bzl")
+	uri := pathToURI(path)
+	openDoc(s, uri, "stale = 1\n")
+	// The scan may have read old bytes before the first save was dispatched.
+	createTestFile(t, root, "defs.bzl", "stale = 1\n")
+	params, err := json.Marshal(map[string]any{"textDocument": protocol.TextDocumentIdentifier{Uri: uri}, "text": ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didSave", Params: params}); err != nil {
+		t.Fatal(err)
+	}
+	s.buildWorkspaceIndexSync()
+	ws := s.workspace
+	if ws == nil || len(ws.Search("stale")) != 0 {
+		t.Fatal("late scan restored stale declaration after empty save")
+	}
+	for _, name := range []string{"../outside.bzl", ".hidden/file.bzl", "other.txt"} {
+		s.indexSavedDocument(pathToURI(filepath.Join(root, name)), "ignored = 1\n")
+	}
+	if len(ws.Search("ignored")) != 0 {
+		t.Fatal("save bypassed workspace discovery restrictions")
+	}
+	s.indexSavedDocument(uri, "answer = 1\n")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 50 {
+			s.indexSavedDocument(uri, "\nanswer = 1\n")
+			s.indexSavedDocument(uri, "answer = 2\n")
+		}
+	}()
+	for range 100 {
+		if len(ws.Search("answer")) != 1 {
+			t.Error("partial file update")
+			break
+		}
+		if loc := ws.FindDefinition("answer"); loc == nil || loc.Uri != uri || loc.Range.Start.Line > 1 {
+			t.Errorf("invalid concurrent lookup: %+v", loc)
+			break
+		}
+	}
+	<-done
+}
+
+func TestStartupPublishesCompleteFiles(t *testing.T) {
+	root := t.TempDir()
+	s := NewServer(nil)
+	s.rootURI = pathToURI(root)
+	path := filepath.Join(root, "edited.bzl")
+	uri := pathToURI(path)
+	createTestFile(t, root, "other.bzl", "other = 1\n")
+	createTestFile(t, root, "edited.bzl", "from_disk = 1\n")
+	s.indexSavedDocument(uri, "from_save = 1\n")
+	w := s.workspace
+	if w == nil || len(w.Search("from_save")) != 1 || len(w.Search("other")) != 0 {
+		t.Fatal("expected only the complete saved file before discovery")
+	}
+	// Race the startup scan with another save. Whichever publishes first,
+	// the final view must reflect the save and the independent disk file.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.buildWorkspaceIndexSync()
+	}()
+	s.indexSavedDocument(uri, "updated = 1\n")
+	<-done
+	if len(w.Search("from_")) != 0 || len(w.Search("updated")) != 1 || len(w.Search("other")) != 1 {
+		t.Fatal("startup lost a save or skipped a separate file")
+	}
+}
