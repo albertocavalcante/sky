@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
 )
 
@@ -263,47 +262,4 @@ func (s *Server) buildWorkspaceIndexSync() {
 	wsIndex.mu.RUnlock()
 
 	log.Printf("workspace index complete: %d symbols", totalSymbols)
-}
-
-// resolveLoadedSymbol attempts to resolve a symbol that was loaded from another file.
-// It checks load statements in the current file and looks up the definition in the workspace index.
-func (s *Server) resolveLoadedSymbol(word string, docURI string) *protocol.Location {
-	s.mu.RLock()
-	doc, ok := s.documents[docURI]
-	wsIndex := s.workspace
-	s.mu.RUnlock()
-
-	if !ok || wsIndex == nil {
-		return nil
-	}
-
-	path := uriToPath(docURI)
-
-	// Parse the current file to find load statements
-	file, err := parseStarlarkFile([]byte(doc.Content), path, filekind.KindStarlark)
-	if err != nil {
-		return nil
-	}
-
-	// Extract load statements using the index
-	indexed := index.ExtractFile(file, path, filekind.KindStarlark)
-
-	// Check each load statement for the symbol
-	for _, load := range indexed.Loads {
-		// Check if this load imports the symbol we're looking for
-		for localName, exportedName := range load.Symbols {
-			if localName == word {
-				// Found the import - resolve the module path
-				resolvedPath := wsIndex.ResolveLoadPath(load.Module, path)
-				if resolvedPath == "" {
-					return nil
-				}
-
-				// Look up the exported symbol in that file
-				return wsIndex.FindDefinitionInFile(exportedName, resolvedPath)
-			}
-		}
-	}
-
-	return nil
 }

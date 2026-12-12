@@ -464,6 +464,25 @@ def main():
 	if locations[0].Range.Start.Line != 1 {
 		t.Errorf("expected line 1, got %d", locations[0].Range.Start.Line)
 	}
+	// The second import is aliased in the unsaved buffer. Resolving the
+	// local name or the first exported name would miss the actual target.
+	uri := pathToURI(filepath.Join(tmpDir, "main.bzl"))
+	sendDidChange(t, server, uri, 2, `[{"text":"load('//lib:utils.bzl', 'other', alias = 'exported_helper')\nvalue = alias(42)\n"}]`)
+	query, err := json.Marshal(protocol.DefinitionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+			Position:     protocol.Position{Line: 1, Character: 9},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err = server.Handle(t.Context(), &Request{Method: "textDocument/definition", ID: rawID(3), Params: query})
+	locations, ok = result.([]protocol.Location)
+	if err != nil || !ok || len(locations) != 1 || locations[0].Uri != expectedURI || locations[0].Range.Start.Line != 1 {
+		t.Fatalf("second alias: expected exported_helper in %s on line 1, got %+v, %v", expectedURI, result, err)
+	}
+
 }
 
 // createTestFile creates a test file in the given directory.

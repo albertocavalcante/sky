@@ -219,3 +219,9 @@ func TestWordAtPosition_Unicode(t *testing.T) {
 		t.Errorf("references to π = %+v, want 2", res)
 	}
 }
+
+func TestRename_LocalAssignmentShadowsCallee(t *testing.T) {
+	code := "def f(name):\n    return name\n\ndef invoke():\n    f = other\n    return f(name = 1)\n"
+	lines, err := renameLines(t, code, 0, 7, "label")
+	requireRequestFailed(t, err, lines)
+}

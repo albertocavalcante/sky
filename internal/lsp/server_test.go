@@ -738,3 +738,86 @@ func TestCheckerDiagnosticToLSP(t *testing.T) {
 func posAt(line, col int) syntax.Position {
 	return syntax.MakePosition(nil, int32(line), int32(col))
 }
+
+func checkDefinition(t *testing.T, s *Server, line, col int, wantLine, wantCol int) {
+	t.Helper()
+	const uri = "file:///defs.bzl"
+	params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: uint32(line), Character: uint32(col)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Handle(t.Context(), &Request{Method: "textDocument/definition", ID: rawID(2), Params: params})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantLine < 0 {
+		if got != nil {
+			t.Errorf("at %d:%d expected no location, got %+v", line, col, got)
+		}
+		return
+	}
+	want := protocol.Range{Start: protocol.Position{Line: uint32(wantLine), Character: uint32(wantCol)}, End: protocol.Position{Line: uint32(wantLine), Character: uint32(wantCol + 1)}}
+	locs, ok := got.([]protocol.Location)
+	if !ok || len(locs) != 1 || locs[0].Uri != uri || locs[0].Range != want {
+		t.Errorf("at %d:%d want %+v, got %+v", line, col, want, got)
+	}
+}
+
+func TestDefinitionDefaultEditUndo(t *testing.T) {
+	const uri = "file:///defs.bzl"
+	const original = "x = 1\ndef f(x = x):\n    return x\n"
+	const edited = "x = 1\ndef f():\n    return x\n"
+	s := NewServer(nil)
+	initializeServer(t, s)
+	openDocument(t, s, uri, original)
+	checkDefinition(t, s, 1, 10, 0, 0)
+	checkDefinition(t, s, 2, 11, 1, 6)
+	for i, src := range []string{edited, original} {
+		data, err := json.Marshal([]map[string]string{{"text": src}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendDidChange(t, s, uri, i+2, string(data))
+		if i == 0 {
+			checkDefinition(t, s, 2, 11, 0, 0)
+		} else {
+			checkDefinition(t, s, 2, 11, 1, 6)
+		}
+	}
+	fresh := NewServer(nil)
+	initializeServer(t, fresh)
+	openDocument(t, fresh, uri, edited)
+	checkDefinition(t, fresh, 2, 11, 0, 0)
+}
+
+func TestDefinitionLexicalPositions(t *testing.T) {
+	for _, tc := range []struct {
+		name, src                    string
+		line, col, wantLine, wantCol int
+	}{
+		{"cursor after name", "x = 1\ny = x\n", 1, 5, 0, 0},
+		{"before punctuation", "x = 1\nf(x)\n", 1, 3, 0, 0},
+		{"past end", "x = 1\ny = x\n", 1, 6, -1, 0},
+		{"loaded name", "load(':lib.bzl', 'x')\ny = x\n", 1, 4, 0, 18},
+		{"loaded alias", "load(':lib.bzl', x = 'z')\ny = x\n", 1, 4, 0, 17},
+		{"lambda default", "x = 1\nf = lambda x=x: x\n", 1, 13, 0, 0},
+		{"lambda body", "x = 1\nf = lambda x=x: x\n", 1, 16, 1, 11},
+		{"undefined default", "def f(x = x):\n    return x\n", 0, 10, -1, 0},
+		{"comprehension outer", "x = [1]\na = [x for x in x]\n", 1, 16, 0, 0},
+		{"comprehension inner", "x = [1]\na = [x for x in x]\n", 1, 5, 1, 11},
+		{"local", "x = 1\ndef f():\n    x = 2\n    return x\n", 3, 11, 2, 4},
+		{"keyword", "x = 1\nf(x=2)\n", 1, 2, -1, 0},
+		{"attribute", "x = 1\na.x\n", 1, 2, -1, 0},
+		{"comment", "x = 1\n# x\n", 1, 2, -1, 0},
+		{"string", "x = 1\ny = 'x'\n", 1, 5, -1, 0},
+		{"unicode", "def f(a='💡', x=2):\n    return x\n", 1, 11, 0, 14},
+		{"malformed", "x = 1\nf(x\n", 1, 2, -1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := NewServer(nil)
+			initializeServer(t, s)
+			openDocument(t, s, "file:///defs.bzl", tc.src)
+			checkDefinition(t, s, tc.line, tc.col, tc.wantLine, tc.wantCol)
+		})
+	}
+}
