@@ -12,6 +12,16 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 )
 
+// buildWorkspaceIndexSync fills missing files during startup. Clear the
+// index first if a full rescan is needed.
+func (s *Server) buildWorkspaceIndexSync() {
+	wsIndex := s.ensureWorkspace()
+	if wsIndex == nil {
+		return
+	}
+	wsIndex.build(wsIndex.startScan())
+}
+
 // TestWorkspaceSymbol_FindFunction tests searching for a function by exact name.
 func TestWorkspaceSymbol_FindFunction(t *testing.T) {
 	// Create temp workspace with test files
@@ -774,6 +784,8 @@ func TestDefinitionTargetAtDispatch(t *testing.T) {
 		local    bool
 		modified bool
 	}{
+		{"target deleted", false, "delete", false, true},
+		{"other deleted", false, "delete-other", false, false},
 		{"target edited", true, "edit", false, true},
 		{"target reopened", true, "reopen", false, true},
 		{"target opened", false, "open", false, true},
@@ -808,6 +820,18 @@ func TestDefinitionTargetAtDispatch(t *testing.T) {
 			req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: params}
 			s.PrepareRequest(req)
 			switch tc.change {
+			case "delete", "delete-other":
+				uri := target
+				if tc.change == "delete-other" {
+					uri = pathToURI(filepath.Join(root, "other.bzl"))
+				}
+				params, err := json.Marshal(map[string]any{"changes": []map[string]any{{"uri": uri, "type": 3}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.handleWatchedFiles(params); err != nil {
+					t.Fatal(err)
+				}
 			case "edit":
 				sendDidChange(t, s, target, 2, `[{"text":"\nanswer = 2\n"}]`)
 			case "reopen":
@@ -950,8 +974,9 @@ func TestWatchedFilesRefreshWorkspace(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
+	scan := w.startScan()
 	notify(uri, 3)
-	w.publishFile(path, []SymbolDef{{Name: "answer"}}, true)
+	w.publishFile(path, []SymbolDef{{Name: "answer"}}, scan)
 	if w.FindDefinitionInFile("answer", path) != nil || len(w.Search("answer")) != 1 {
 		t.Fatal("late startup scan resurrected deleted symbol")
 	}
@@ -1008,7 +1033,7 @@ func BenchmarkWorkspaceSearchMiss(b *testing.B) {
 	w := NewWorkspaceIndex("/workspace")
 	defs := []SymbolDef{{Name: "value"}}
 	for i := range 10_000 {
-		w.publishFile(strconv.Itoa(i), defs, false)
+		w.publishFile(strconv.Itoa(i), defs, nil)
 	}
 	if got := len(w.Search("value")); got != 10_000 {
 		b.Fatalf("indexed %d symbols, want 10000", got)
@@ -1018,12 +1043,95 @@ func BenchmarkWorkspaceSearchMiss(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				if name == "after-edit" {
-					w.publishFile("0", defs, false)
+					w.publishFile("0", defs, nil)
 				}
 				if len(w.Search("absent")) != 0 {
 					b.Fatal("unexpected match")
 				}
 			}
 		})
+	}
+}
+
+func TestWatchedDeleteChurn(t *testing.T) {
+	root := t.TempDir()
+	s := NewServer(nil)
+	s.rootURI = pathToURI(root)
+	s.buildWorkspaceIndexSync()
+	w := s.workspace
+	keep := filepath.Join(root, "keep.bzl")
+	s.indexSavedDocument(pathToURI(keep), "keep = 1\n")
+	var changes []map[string]any
+	for i := range 10000 {
+		uri := pathToURI(filepath.Join(root, strconv.Itoa(i)+".bzl"))
+		for _, kind := range []int{1, 3} {
+			changes = append(changes, map[string]any{"uri": uri, "type": kind})
+		}
+	}
+	params, err := json.Marshal(map[string]any{"changes": changes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.handleWatchedFiles(params); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(w.files); got != 1 {
+		t.Fatalf("retained %d index entries, want only the live file", got)
+	}
+	if w.FindDefinitionInFile("keep", keep) == nil {
+		t.Fatal("lost unrelated file")
+	}
+}
+
+func TestWorkspaceDeletionSnapshots(t *testing.T) {
+	w := NewWorkspaceIndex(t.TempDir())
+	before := w.snapshot()
+	first := w.startScan()
+	w.remove("a")
+	after := w.snapshot()
+	second := w.startScan()
+	w.remove("b")
+	if !w.changedSince("a", before) || w.changedSince("a", after) || !w.changedSince("b", after) {
+		t.Fatal("deletion history crossed a snapshot boundary")
+	}
+	w.publishFile("other", nil, first)
+	w.publishFile("a", nil, first)
+	w.publishFile("b", nil, second)
+	if len(w.files) != 1 {
+		t.Fatal("a delayed scan restored a deleted file")
+	}
+	w.publishFile("a", nil, second)
+	if len(w.files) != 2 || !w.changedSince("a", after) {
+		t.Fatal("fresh scan could not publish a recreated file")
+	}
+	w.Clear()
+	w.publishFile("c", nil, second)
+	if len(w.files) != 0 || !w.changedSince("other", before) {
+		t.Fatal("clear did not invalidate old scans and requests")
+	}
+}
+
+func TestWorkspaceConcurrentDeletes(t *testing.T) {
+	w := NewWorkspaceIndex(t.TempDir())
+	scan := w.startScan()
+	before := w.snapshot()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 500 {
+			w.remove(strconv.Itoa(i))
+		}
+	}()
+	for i := range 500 {
+		path := strconv.Itoa(i)
+		w.publishFile(path, nil, scan)
+		if w.changedSince("other", before) {
+			t.Error("unrelated deletion changed target")
+			break
+		}
+	}
+	<-done
+	if len(w.files) != 0 || !w.changedSince("499", before) {
+		t.Fatal("missed a concurrent deletion")
 	}
 }

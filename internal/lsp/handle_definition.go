@@ -192,16 +192,14 @@ func loadTarget(documents map[string]*Document, path string) (*Document, bool) {
 // A save followed by close leaves no open document but advances the index.
 func (s *Server) targetChanged(path string, snap *definitionSnapshot, doc *Document, unique bool) bool {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	current, ok := loadTarget(s.documents, path)
-	if ok != unique || current != doc || s.workspace != snap.workspace {
+	workspace := s.workspace
+	s.mu.RUnlock()
+	if ok != unique || current != doc || workspace != snap.workspace {
 		return true
 	}
 	if doc != nil || !unique {
 		return false
 	}
-	w := snap.workspace
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-	return w.clearGeneration > snap.indexGeneration || w.files[path].generation > snap.indexGeneration
+	return snap.workspace.changedSince(path, snap.index)
 }

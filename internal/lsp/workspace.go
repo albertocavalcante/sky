@@ -26,6 +26,53 @@ type WorkspaceIndex struct {
 	root                        string
 	generation, clearGeneration uint64
 	files                       map[string]indexedFile
+	deletions                   *deletion
+}
+
+// A snapshot points at the empty tail at dispatch. Deletes fill that node
+// and append a new empty tail. Only earlier snapshots can reach old paths,
+// so cancellation and completion need no explicit cleanup. Protected by mu.
+type deletion struct {
+	path string
+	next *deletion
+}
+
+type indexSnapshot struct {
+	generation uint64
+	deletions  *deletion
+}
+
+func (w *WorkspaceIndex) snapshot() indexSnapshot {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return indexSnapshot{generation: w.generation, deletions: w.deletions}
+}
+
+func (w *WorkspaceIndex) changedSince(path string, snap indexSnapshot) bool {
+	w.mu.RLock()
+	changed := w.clearGeneration > snap.generation || w.files[path].generation > snap.generation
+	end := w.deletions
+	w.mu.RUnlock()
+	if changed {
+		return true
+	}
+	// Only the tail can change. Stop before reading it so a large batch
+	// of unrelated deletions cannot stall writers during this walk.
+	for d := snap.deletions; d != end; d = d.next {
+		if d.path == path {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *WorkspaceIndex) remove(path string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.files, path)
+	w.deletions.path = path
+	w.deletions.next = &deletion{}
+	w.deletions = w.deletions.next
 }
 
 // Each publication replaces an entire file. Disk events defer reads to the
@@ -44,7 +91,7 @@ type SymbolDef struct {
 
 // NewWorkspaceIndex creates a new workspace index.
 func NewWorkspaceIndex(root string) *WorkspaceIndex {
-	return &WorkspaceIndex{root: root, files: make(map[string]indexedFile)}
+	return &WorkspaceIndex{root: root, deletions: &deletion{}, files: make(map[string]indexedFile)}
 }
 
 // Clear removes all indexed data.
@@ -54,6 +101,7 @@ func (w *WorkspaceIndex) Clear() {
 
 	w.generation++
 	w.clearGeneration = w.generation
+	w.deletions = &deletion{}
 	clear(w.files)
 }
 
@@ -76,17 +124,37 @@ func fileSymbols(path, content string) []SymbolDef {
 	return defs
 }
 
-// publishFile atomically replaces one file. Background discovery can only
-// fill gaps. Even a save with no declarations shadows a late scan result.
-func (w *WorkspaceIndex) publishFile(path string, defs []SymbolDef, fromScan bool) {
-	w.publish(path, func() []SymbolDef { return defs }, fromScan)
+// A scan may publish thousands of files. Consume each intervening delete
+// once and keep its path only until this scan finishes.
+type workspaceScan struct {
+	indexSnapshot
+	deleted map[string]bool
 }
 
-func (w *WorkspaceIndex) publish(path string, symbols func() []SymbolDef, fromScan bool) {
+func (w *WorkspaceIndex) startScan() *workspaceScan {
+	return &workspaceScan{indexSnapshot: w.snapshot(), deleted: make(map[string]bool)}
+}
+
+// publishFile atomically replaces one file. Background discovery can only
+// fill gaps. Even a save with no declarations shadows a late scan result.
+func (w *WorkspaceIndex) publishFile(path string, defs []SymbolDef, scan *workspaceScan) {
+	w.publish(path, func() []SymbolDef { return defs }, scan)
+}
+
+func (w *WorkspaceIndex) publish(path string, symbols func() []SymbolDef, scan *workspaceScan) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if _, exists := w.files[path]; fromScan && exists {
-		return
+	if scan != nil {
+		if w.clearGeneration > scan.generation {
+			return
+		}
+		for scan.deletions.next != nil {
+			scan.deleted[scan.deletions.path] = true
+			scan.deletions = scan.deletions.next
+		}
+		if _, exists := w.files[path]; exists || scan.deleted[path] {
+			return
+		}
 	}
 	w.generation++
 	w.files[path] = indexedFile{generation: w.generation, symbols: symbols}
@@ -117,7 +185,7 @@ func (s *Server) indexSavedDocument(uri, content string) {
 	}
 	path, _ := w.workspacePath(uri)
 	if path != "" {
-		w.publishFile(path, fileSymbols(path, content), false)
+		w.publishFile(path, fileSymbols(path, content), nil)
 	}
 }
 
@@ -183,9 +251,9 @@ func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
 		}
 		switch change.Type {
 		case 1, 2: // Created or changed
-			w.publish(path, diskSymbols(w.root, path, rel), false)
-		case 3: // Deleted. Keep an empty entry to supersede a late startup scan.
-			w.publishFile(path, nil, false)
+			w.publish(path, diskSymbols(w.root, path, rel), nil)
+		case 3: // Deleted
+			w.remove(path)
 		}
 	}
 	return nil, nil
@@ -278,11 +346,6 @@ func (s *Server) handleWorkspaceSymbol(ctx context.Context, params json.RawMessa
 	return symbols, nil
 }
 
-// buildWorkspaceIndex scans the workspace and builds the symbol index.
-func (s *Server) buildWorkspaceIndex() {
-	s.buildWorkspaceIndexSync()
-}
-
 // Saves and the startup scan share one index, including when a save is
 // received before the background goroutine starts.
 func (s *Server) ensureWorkspace() *WorkspaceIndex {
@@ -294,26 +357,20 @@ func (s *Server) ensureWorkspace() *WorkspaceIndex {
 	return s.workspace
 }
 
-// buildWorkspaceIndexSync fills missing files during startup. Clear the
-// index first if a full rescan is needed.
-func (s *Server) buildWorkspaceIndexSync() {
-	wsIndex := s.ensureWorkspace()
-	if wsIndex == nil {
-		return
-	}
-	root, err := os.OpenRoot(wsIndex.root)
+func (w *WorkspaceIndex) build(scan *workspaceScan) {
+	root, err := os.OpenRoot(w.root)
 	if err != nil {
 		log.Printf("opening workspace: %v", err)
 		return
 	}
 	defer func() { _ = root.Close() }()
-	paths, err := index.Discover("//...", wsIndex.root)
+	paths, err := index.Discover("//...", w.root)
 	if err != nil {
 		log.Printf("workspace discovery error: %v", err)
 		return
 	}
 	for _, path := range paths {
-		rel, err := filepath.Rel(wsIndex.root, path)
+		rel, err := filepath.Rel(w.root, path)
 		if err != nil {
 			continue
 		}
@@ -322,7 +379,7 @@ func (s *Server) buildWorkspaceIndexSync() {
 			log.Printf("workspace index error: %s: %v", path, err)
 			continue
 		}
-		wsIndex.publishFile(path, defs, true)
+		w.publishFile(path, defs, scan)
 	}
 	log.Printf("workspace scan complete: %d files", len(paths))
 }
