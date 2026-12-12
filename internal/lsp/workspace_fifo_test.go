@@ -31,7 +31,7 @@ func TestWatchedFileReplacedByFIFO(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		// Release a regressed blocking open before leaving the test.
 		if f, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
-			f.Close()
+			_ = f.Close()
 		}
 		t.Fatal("waiting for a FIFO writer")
 	}
