@@ -655,7 +655,7 @@ func TestSavedWorkspaceDeclarations(t *testing.T) {
 		}
 	}
 	ws := s.workspace
-	old := ws.FindDefinition("answer")
+	old := ws.FindDefinitionInFile("answer", path)
 	if old == nil {
 		t.Fatal("missing initial definition")
 	}
@@ -730,7 +730,7 @@ func TestSaveWinsAgainstStartupScan(t *testing.T) {
 			t.Error("partial file update")
 			break
 		}
-		if loc := ws.FindDefinition("answer"); loc == nil || loc.Uri != uri || loc.Range.Start.Line > 1 {
+		if loc := ws.FindDefinitionInFile("answer", path); loc == nil || loc.Uri != uri || loc.Range.Start.Line > 1 {
 			t.Errorf("invalid concurrent lookup: %+v", loc)
 			break
 		}
@@ -865,4 +865,139 @@ func TestDefinitionBeforeCallerOpened(t *testing.T) {
 	if got != nil {
 		t.Fatalf("request observed a future document: %v, %v", got, err)
 	}
+}
+
+func TestWatchedFilesRefreshWorkspace(t *testing.T) {
+	root := t.TempDir()
+	s := NewServer(nil)
+	s.initialized = true
+	s.rootURI = pathToURI(root)
+	path := filepath.Join(root, "my lib.bzl")
+	uri := pathToURI(path)
+	main := pathToURI(filepath.Join(root, "main.bzl"))
+	openDoc(s, main, "load(':my lib.bzl', 'answer')\nx = answer\n")
+	createTestFile(t, root, "other.bzl", "answer = 0\n")
+	s.buildWorkspaceIndexSync()
+	w := s.workspace
+	notify := func(uri string, kinds ...int) {
+		t.Helper()
+		var changes []map[string]any
+		for _, kind := range kinds {
+			changes = append(changes, map[string]any{"uri": uri, "type": kind})
+		}
+		params, err := json.Marshal(map[string]any{"changes": changes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Handle(t.Context(), &Request{Method: "workspace/didChangeWatchedFiles", Params: params}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query := func() *Request {
+		t.Helper()
+		params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: main}, Position: protocol.Position{Line: 1, Character: 5},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: params}
+		s.PrepareRequest(req)
+		return req
+	}
+	check := func(req *Request, line uint32) {
+		t.Helper()
+		got, err := s.Handle(t.Context(), req)
+		loc, ok := got.([]protocol.Location)
+		if err != nil || !ok || len(loc) != 1 || loc[0].Uri != uri || loc[0].Range.Start.Line != line || loc[0].Range.End.Character != 6 {
+			t.Errorf("want answer at %s line %d, got %v, %v", uri, line, got, err)
+		}
+	}
+	createTestFile(t, root, "my lib.bzl", "answer = 1\n")
+	notify(uri, 1)
+	check(query(), 0)
+	stale := query()
+	createTestFile(t, root, "my lib.bzl", "\nanswer = 2\n")
+	notify(uri, 2)
+	if got, err := s.Handle(t.Context(), stale); err == nil || got != nil {
+		t.Errorf("stale reply: %v, %v", got, err)
+	} else if re, ok := err.(*ResponseError); !ok || re.Code != CodeContentModified {
+		t.Error(err)
+	}
+	check(query(), 1)
+	openDoc(s, uri, "\n\nanswer = 3\n")
+	live := query()
+	createTestFile(t, root, "my lib.bzl", "\n\n\nanswer = 4\n")
+	notify(uri, 3, 1, 2)
+	check(live, 2)
+	closeParams, _ := json.Marshal(protocol.DidCloseTextDocumentParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}})
+	if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didClose", Params: closeParams}); err != nil {
+		t.Fatal(err)
+	}
+	check(query(), 3)
+	if len(w.Search("answer")) != 2 {
+		t.Error("replacement duplicated or lost a symbol")
+	}
+	createTestFile(t, root, "my lib.bzl", "def broken(")
+	notify(uri, 2)
+	if len(w.Search("answer")) != 1 {
+		t.Error("malformed file retained a stale symbol")
+	}
+	createTestFile(t, root, "my lib.bzl", "answer = 5\n")
+	notify(uri, 2)
+	check(query(), 0)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	notify(uri, 3)
+	w.publishFile(path, []SymbolDef{{Name: "answer"}}, true)
+	if w.FindDefinitionInFile("answer", path) != nil || len(w.Search("answer")) != 1 {
+		t.Fatal("late startup scan resurrected deleted symbol")
+	}
+}
+
+func TestWatchedFileRetryAndContainment(t *testing.T) {
+	root := t.TempDir()
+	s := NewServer(nil)
+	s.rootURI = pathToURI(root)
+	w := s.ensureWorkspace()
+	changed := func(path string) {
+		t.Helper()
+		params, err := json.Marshal(map[string]any{"changes": []map[string]any{{"uri": pathToURI(path), "type": 2}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.handleWatchedFiles(params); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(root, "busy.bzl")
+	changed(path)
+	if got := w.Search("ready"); len(got) != 0 {
+		t.Fatal(got)
+	}
+	createTestFile(t, root, "busy.bzl", "ready = 1\n")
+	if w.FindDefinitionInFile("ready", path) == nil {
+		t.Error("missing file at first lookup poisoned future reads")
+	}
+	for _, name := range []string{".cache/private.bzl", "notes.txt"} {
+		createTestFile(t, root, name, "ignored = 1\n")
+		changed(filepath.Join(root, name))
+	}
+	outside := t.TempDir()
+	createTestFile(t, outside, "outside.bzl", "ignored = 1\n")
+	changed(filepath.Join(outside, "outside.bzl"))
+	if got := w.Search("ignored"); len(got) != 0 {
+		t.Fatal(got)
+	}
+	t.Run("symlink", func(t *testing.T) {
+		link := filepath.Join(root, "link.bzl")
+		if err := os.Symlink(filepath.Join(outside, "outside.bzl"), link); err != nil {
+			t.Skip(err)
+		}
+		changed(link)
+		if got := w.Search("ignored"); len(got) != 0 {
+			t.Fatal(got)
+		}
+	})
 }

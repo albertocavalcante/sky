@@ -38,6 +38,7 @@ export async function activateLanguageServer(ctx: ExtensionContext): Promise<voi
       { scheme: "file", language: "starlark" },
       { scheme: "untitled", language: "starlark" },
     ],
+    synchronize: { fileEvents: ctx.fileWatcher },
     outputChannel: ctx.outputChannel,
     traceOutputChannel: ctx.outputChannel,
   };
