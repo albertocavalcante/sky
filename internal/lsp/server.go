@@ -107,10 +107,10 @@ func (s *Server) ExitStatus() (code int, exited bool) {
 // definitionSnapshot retains document pointers, not document contents. The index
 // generation lets a worker detect a save to a target that was closed again.
 type definitionSnapshot struct {
-	caller          *Document
-	documents       map[string]*Document
-	workspace       *WorkspaceIndex
-	indexGeneration uint64
+	caller    *Document
+	documents map[string]*Document
+	workspace *WorkspaceIndex
+	index     indexSnapshot
 }
 
 // PrepareRequest implements requestPreparer. Requests are dispatched to
@@ -144,9 +144,7 @@ func (s *Server) captureDefinition(uri string) *definitionSnapshot {
 	snap := &definitionSnapshot{caller: s.documents[uri], workspace: s.workspace}
 	if snap.caller != nil && snap.workspace != nil {
 		snap.documents = maps.Clone(s.documents)
-		snap.workspace.mu.RLock()
-		snap.indexGeneration = snap.workspace.generation
-		snap.workspace.mu.RUnlock()
+		snap.index = snap.workspace.snapshot()
 	}
 	return snap
 }
@@ -349,8 +347,10 @@ func (s *Server) handleInitialized(ctx context.Context, params json.RawMessage) 
 
 	log.Printf("initialized")
 
-	// Build workspace index in background
-	go s.buildWorkspaceIndex()
+	// Capture the scan before a subsequent notification can delete a file.
+	if w := s.ensureWorkspace(); w != nil {
+		go w.build(w.startScan())
+	}
 
 	return nil, nil
 }
