@@ -122,7 +122,12 @@ func (s *Server) handleDidClose(ctx context.Context, params json.RawMessage) (an
 }
 
 func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any, error) {
-	var p protocol.DidSaveTextDocumentParams
+	// The generated string field cannot distinguish an empty save from
+	// omitted content. Only the latter should use the current buffer.
+	var p struct {
+		TextDocument protocol.TextDocumentIdentifier `json:"textDocument"`
+		Text         *string                         `json:"text"`
+	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, err
 	}
@@ -132,8 +137,8 @@ func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any
 	// Get document content (either from save params or our cache)
 	var content string
 	var known bool
-	if p.Text != "" {
-		content = p.Text
+	if p.Text != nil {
+		content = *p.Text
 		known = true
 	} else {
 		s.mu.RLock()
@@ -147,6 +152,7 @@ func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any
 	// Always publish for a known document, even when empty, so stale
 	// diagnostics are replaced (an emptied file must clear them).
 	if known {
+		s.indexSavedDocument(p.TextDocument.Uri, content)
 		s.publishDiagnostics(ctx, p.TextDocument.Uri, content)
 	}
 

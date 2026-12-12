@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -15,6 +16,8 @@ import (
 )
 
 // WorkspaceIndex holds indexed symbols across the workspace for fast lookup.
+// During startup, searches see complete files as they arrive. Saved files
+// are immediately visible even while discovery is still in progress.
 type WorkspaceIndex struct {
 	mu sync.RWMutex
 
@@ -62,23 +65,72 @@ func (w *WorkspaceIndex) Clear() {
 	w.loadCache = make(map[string]string)
 }
 
-// addFile records exact selections while the source and tree are available.
-// Only the compact symbol records survive workspace construction.
-func (w *WorkspaceIndex) addFile(src *index.Source) {
-	absPath := filepath.Join(w.root, src.Path)
-	uri := pathToURI(absPath)
-	lines := newLineIndex(string(src.Content))
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	var exportedNames []string
-	eachDeclaration(src.Tree, func(name string, kind protocol.SymbolKind, node build.Expr) {
-		w.symbols[name] = append(w.symbols[name], SymbolDef{
-			Name: name, Kind: kind, File: absPath,
+// fileSymbols retains only compact selections from a parsed source. A failed
+// parse replaces any previous declarations with an empty set.
+func fileSymbols(path, content string, tree *build.File) []SymbolDef {
+	if tree == nil {
+		return nil
+	}
+	uri := pathToURI(path)
+	lines := newLineIndex(content)
+	var defs []SymbolDef
+	eachDeclaration(tree, func(name string, kind protocol.SymbolKind, node build.Expr) {
+		defs = append(defs, SymbolDef{
+			Name: name, Kind: kind, File: path,
 			Location: protocol.Location{Uri: uri, Range: definitionRange(lines, node)},
 		})
-		exportedNames = append(exportedNames, name)
 	})
-	w.exports[absPath] = exportedNames
+	return defs
+}
+
+// publishFile atomically replaces one file. Background discovery can only
+// fill gaps. Even a save with no declarations shadows a late scan result.
+func (w *WorkspaceIndex) publishFile(path string, defs []SymbolDef, fromScan bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	old, exists := w.exports[path]
+	if fromScan && exists {
+		return
+	}
+	for _, name := range old {
+		remaining := slices.DeleteFunc(w.symbols[name], func(d SymbolDef) bool { return d.File == path })
+		if len(remaining) == 0 {
+			delete(w.symbols, name)
+		} else {
+			w.symbols[name] = remaining
+		}
+	}
+	names := make([]string, 0, len(defs))
+	for _, d := range defs {
+		w.symbols[d.Name] = append(w.symbols[d.Name], d)
+		names = append(names, d.Name)
+	}
+	w.exports[path] = names
+}
+
+func (s *Server) indexSavedDocument(uri, content string) {
+	if !strings.HasPrefix(uri, "file://") {
+		return
+	}
+	w := s.ensureWorkspace()
+	if w == nil {
+		return
+	}
+	path := filepath.Clean(uriToPath(uri))
+	rel, err := filepath.Rel(w.root, path)
+	if err != nil || !filepath.IsLocal(rel) || !index.IsStarlarkFile(filepath.Base(path)) {
+		return
+	}
+	for _, dir := range strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/") {
+		if dir != "." && strings.HasPrefix(dir, ".") {
+			return
+		}
+	}
+	tree, err := parseDefinitionFile(path, content)
+	if err != nil {
+		tree = nil
+	}
+	w.publishFile(path, fileSymbols(path, content, tree), false)
 }
 
 // eachDeclaration keeps indexing and open-buffer navigation in agreement.
@@ -125,7 +177,8 @@ func (w *WorkspaceIndex) FindDefinition(name string) *protocol.Location {
 	defer w.mu.RUnlock()
 
 	if defs, ok := w.symbols[name]; ok && len(defs) > 0 {
-		return &defs[0].Location
+		loc := defs[0].Location
+		return &loc
 	}
 	return nil
 }
@@ -208,26 +261,26 @@ func (s *Server) buildWorkspaceIndex() {
 	s.buildWorkspaceIndexSync()
 }
 
-// buildWorkspaceIndexSync synchronously builds the workspace index.
-// Exposed for testing purposes.
-func (s *Server) buildWorkspaceIndexSync() {
-	s.mu.RLock()
-	rootURI := s.rootURI
-	s.mu.RUnlock()
+// Saves and the startup scan share one index, including when a save is
+// received before the background goroutine starts.
+func (s *Server) ensureWorkspace() *WorkspaceIndex {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.workspace == nil && s.rootURI != "" {
+		s.workspace = NewWorkspaceIndex(index.New(uriToPath(s.rootURI)).Root())
+	}
+	return s.workspace
+}
 
-	if rootURI == "" {
+// buildWorkspaceIndexSync fills missing files during startup. Clear the
+// index first if a full rescan is needed.
+func (s *Server) buildWorkspaceIndexSync() {
+	wsIndex := s.ensureWorkspace()
+	if wsIndex == nil {
 		return
 	}
-
-	root := uriToPath(rootURI)
-	log.Printf("building workspace index for: %s", root)
-
-	// Create the index
-	idx := index.New(root)
-
-	// Stream one parsed file at a time. The query summary loses the
-	// individual target spans of multiline destructuring assignments.
-	wsIndex := NewWorkspaceIndex(idx.Root())
+	idx := index.New(wsIndex.root)
+	log.Printf("building workspace index for: %s", idx.Root())
 	paths, err := index.Discover("//...", idx.Root())
 	if err != nil {
 		log.Printf("workspace discovery error: %v", err)
@@ -240,15 +293,11 @@ func (s *Server) buildWorkspaceIndexSync() {
 			log.Printf("workspace index error: %s: %v", path, err)
 			continue
 		}
-		wsIndex.addFile(src)
+		absPath := filepath.Join(wsIndex.root, src.Path)
+		wsIndex.publishFile(absPath, fileSymbols(absPath, string(src.Content), src.Tree), true)
 		count++
 	}
 	log.Printf("indexed %d files", count)
-
-	// Store the workspace index
-	s.mu.Lock()
-	s.workspace = wsIndex
-	s.mu.Unlock()
 
 	// Count total symbols
 	wsIndex.mu.RLock()
