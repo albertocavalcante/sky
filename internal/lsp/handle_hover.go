@@ -43,8 +43,8 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 		return nil, nil
 	}
 
-	target, local, found := bindingAt(file, newLineIndex(doc.Content), word, p.Position)
-	if !found {
+	target, local, occurrence := bindingAt(file, newLineIndex(doc.Content), word, p.Position)
+	if occurrence == nil {
 		return nil, nil
 	}
 
@@ -90,6 +90,7 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 	}
 
 	return &protocol.Hover{
+		Range: *occurrence,
 		Contents: protocol.Or_ArrMarkedString_MarkedString_MarkupContent{Value: protocol.MarkupContent{
 			Kind:  protocol.MarkupKindMarkdown,
 			Value: markdown},

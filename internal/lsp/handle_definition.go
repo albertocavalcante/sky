@@ -76,13 +76,14 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 	return []protocol.Location{{Uri: p.TextDocument.Uri, Range: definitionRange(lines, target)}}, nil
 }
 
-// bindingAt distinguishes an unbound identifier (nil target, found) from
-// text that is not a lexical occurrence, such as a comment or keyword label.
-func bindingAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (target build.Expr, local, found bool) {
+// bindingAt returns the range of the identifier at pos even if it has no
+// binding. A nil occurrence means the cursor is outside lexical lookup.
+func bindingAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (target build.Expr, local bool, occurrence *protocol.Range) {
 	binds, uses := lexicalBindings(file, word, "")
 	for _, use := range uses {
-		start, _ := use.node.Span()
-		if start.Line != int(pos.Line)+1 {
+		start, end := use.node.Span()
+		// A continued def can put the name on a later line than the keyword.
+		if line := int(pos.Line) + 1; line < start.Line || line > end.Line {
 			continue
 		}
 		r := definitionRange(lines, use.node)
@@ -94,11 +95,11 @@ func bindingAt(file *build.File, lines *lineIndex, word string, pos protocol.Pos
 			if target == nil {
 				continue
 			}
-			return target, scope != file, true
+			return target, scope != file, &r
 		}
-		return nil, false, true
+		return nil, false, &r
 	}
-	return nil, false, false
+	return nil, false, nil
 }
 
 func definitionRange(lines *lineIndex, node build.Expr) protocol.Range {

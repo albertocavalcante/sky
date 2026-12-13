@@ -795,6 +795,7 @@ func TestDefinitionLexicalPositions(t *testing.T) {
 		name, src                    string
 		line, col, wantLine, wantCol int
 	}{
+		{"continued declaration", "def \\\n    x():\n    pass\n", 1, 4, 1, 4},
 		{"cursor after name", "x = 1\ny = x\n", 1, 5, 0, 0},
 		{"before punctuation", "x = 1\nf(x)\n", 1, 3, 0, 0},
 		{"past end", "x = 1\ny = x\n", 1, 6, -1, 0},
