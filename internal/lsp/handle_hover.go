@@ -43,15 +43,21 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 		return nil, nil
 	}
 
+	target, local, found := bindingAt(file, newLineIndex(doc.Content), word, p.Position)
+	if !found {
+		return nil, nil
+	}
+
 	var markdown string
-	if target, local := bindingAt(file, newLineIndex(doc.Content), word, p.Position); local {
+	if local {
 		markdown = localBindingHover(file, target, word)
 	}
-	if markdown == "" && s.builtins != nil {
+	// Even undocumented bindings (for example, imports) shadow builtins.
+	if target == nil && s.builtins != nil {
 		markdown = s.getBuiltinHover(word, p.TextDocument.Uri)
 	}
 
-	// Fall back to document-defined symbols if not a builtin
+	// Look up module documentation for functions and globals.
 	if markdown == "" {
 		// Extract documentation
 		moduleDoc, err := docgen.ExtractFile(path, []byte(doc.Content), docgen.Options{IncludePrivate: true})

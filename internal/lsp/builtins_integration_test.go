@@ -631,3 +631,54 @@ func TestHoverUnresolvedScope(t *testing.T) {
 		t.Fatalf("hover with unresolved scope: got %v, %v", result, err)
 	}
 }
+
+func TestHoverModuleBinding(t *testing.T) {
+	const uri = "file:///main.star"
+	for _, tc := range []struct {
+		name, code, want string
+	}{
+		{"builtin", "value = len", "sequence"},
+		{"assignment", "len = 42\nvalue = len", "42"},
+		{"function", "def len(x):\n    \"\"\"ModuleFact\"\"\"\n    return x\nvalue = len", "ModuleFact"},
+		{"default", "len = 42\ndef f(len = len):\n    pass", "42"},
+		{"load", "load(\"other.star\", \"len\")\nvalue = len", ""},
+		{"alias", "load(\"other.star\", len = \"size\")\nvalue = len", ""},
+		{"tuple", "len, size = (1, 2)\nvalue = len", ""},
+		{"attribute", "value = obj.len", ""},
+		{"keyword", "f(len = 1)", ""},
+		{"foreign name", "load(\"other.star\", size = \"len\")", ""},
+		{"comment", "# len", ""},
+		{"string", "len = 42\nvalue = \"len\"", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := NewServer(nil)
+			server.documents[uri] = &Document{URI: uri, Content: tc.code}
+			line, col := offsetToPosition(tc.code, strings.LastIndex(tc.code, "len")+1)
+			params, err := json.Marshal(protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+				Position:     protocol.Position{Line: line, Character: col},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := server.handleHover(t.Context(), params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if result != nil {
+					t.Fatalf("unexpected hover: %v", result)
+				}
+				return
+			}
+			hover, ok := result.(*protocol.Hover)
+			if !ok || hover == nil {
+				t.Fatalf("missing hover: %v", result)
+			}
+			content, ok := hover.Contents.Value.(protocol.MarkupContent)
+			if !ok || !strings.Contains(content.Value, tc.want) {
+				t.Fatalf("unexpected hover %q, want %q", content.Value, tc.want)
+			}
+		})
+	}
+}
