@@ -638,6 +638,9 @@ func TestHoverModuleBinding(t *testing.T) {
 		name, code, want string
 	}{
 		{"builtin", "value = len", "sequence"},
+		{"continued declaration", "def \\\n    len(x):\n    \"\"\"ModuleFact\"\"\"\n    return x", "ModuleFact"},
+		{"builtin after emoji", "value = (\"🌊é\", len)", "sequence"},
+		{"local after emoji", "def f(len):\n    return (\"🌊é\", len)", "Local binding"},
 		{"assignment", "len = 42\nvalue = len", "42"},
 		{"function", "def len(x):\n    \"\"\"ModuleFact\"\"\"\n    return x\nvalue = len", "ModuleFact"},
 		{"default", "len = 42\ndef f(len = len):\n    pass", "42"},
@@ -674,6 +677,14 @@ func TestHoverModuleBinding(t *testing.T) {
 			hover, ok := result.(*protocol.Hover)
 			if !ok || hover == nil {
 				t.Fatalf("missing hover: %v", result)
+			}
+			// Each probe is one UTF-16 unit inside the final three-letter name.
+			wantRange := protocol.Range{
+				Start: protocol.Position{Line: line, Character: col - 1},
+				End:   protocol.Position{Line: line, Character: col + 2},
+			}
+			if hover.Range != wantRange {
+				t.Errorf("hover range = %v, want %v", hover.Range, wantRange)
 			}
 			content, ok := hover.Contents.Value.(protocol.MarkupContent)
 			if !ok || !strings.Contains(content.Value, tc.want) {
