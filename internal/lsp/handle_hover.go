@@ -6,6 +6,8 @@ import (
 	"log"
 	"strings"
 
+	"github.com/bazelbuild/buildtools/build"
+
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
@@ -35,10 +37,17 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 
 	log.Printf("hover: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
-	var markdown string
+	file, err := parseDefinitionFile(path, doc.Content)
+	if err != nil {
+		// An incomplete buffer can hide a local binding that shadows a builtin.
+		return nil, nil
+	}
 
-	// First, check builtins from provider
-	if s.builtins != nil {
+	var markdown string
+	if target, local := bindingAt(file, newLineIndex(doc.Content), word, p.Position); local {
+		markdown = localBindingHover(file, target, word)
+	}
+	if markdown == "" && s.builtins != nil {
 		markdown = s.getBuiltinHover(word, p.TextDocument.Uri)
 	}
 
@@ -82,7 +91,20 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 	}, nil
 }
 
-// --- Hover helpers ---
+// A declaration describes the binding, not its value after reassignment.
+func localBindingHover(file *build.File, target build.Expr, word string) string {
+	text := "Local binding `" + word + "`"
+	build.Walk(file, func(node build.Expr, _ []build.Expr) {
+		assign, ok := node.(*build.AssignExpr)
+		if !ok || assign.LHS != target || assign.Op != "=" {
+			return
+		}
+		if _, ok := assign.RHS.(*build.StringExpr); ok {
+			text += " declared with a string literal"
+		}
+	})
+	return text
+}
 
 // formatFunctionHover formats a FunctionDoc as Markdown for hover display.
 func formatFunctionHover(fn docgen.FunctionDoc) string {
