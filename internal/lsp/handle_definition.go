@@ -55,15 +55,36 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 		return nil, nil
 	}
 
-	binds, uses := lexicalBindings(file, word, "")
 	lines := newLineIndex(doc.Content)
+	target, _ := bindingAt(file, lines, word, p.Position)
+	if target == nil {
+		return nil, nil
+	}
+	if load, loaded := target.(*build.LoadStmt); loaded {
+		alias, loc, err := s.loadedDefinition(load, word, path, snap)
+		if err != nil {
+			return nil, err
+		}
+		if loc != nil {
+			return []protocol.Location{*loc}, nil
+		}
+		if alias == nil {
+			return nil, nil
+		}
+		target = alias
+	}
+	return []protocol.Location{{Uri: p.TextDocument.Uri, Range: definitionRange(lines, target)}}, nil
+}
+
+func bindingAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (target build.Expr, local bool) {
+	binds, uses := lexicalBindings(file, word, "")
 	for _, use := range uses {
 		start, _ := use.node.Span()
-		if start.Line != int(p.Position.Line)+1 {
+		if start.Line != int(pos.Line)+1 {
 			continue
 		}
 		r := definitionRange(lines, use.node)
-		if r.Start.Line != p.Position.Line || p.Position.Character < r.Start.Character || p.Position.Character > r.End.Character {
+		if r.Start.Line != pos.Line || pos.Character < r.Start.Character || pos.Character > r.End.Character {
 			continue
 		}
 		for _, scope := range use.scope {
@@ -71,24 +92,11 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 			if target == nil {
 				continue
 			}
-			if load, loaded := target.(*build.LoadStmt); loaded {
-				alias, loc, err := s.loadedDefinition(load, word, path, snap)
-				if err != nil {
-					return nil, err
-				}
-				if loc != nil {
-					return []protocol.Location{*loc}, nil
-				}
-				if alias == nil {
-					return nil, nil
-				}
-				target = alias
-			}
-			return []protocol.Location{{Uri: p.TextDocument.Uri, Range: definitionRange(lines, target)}}, nil
+			return target, scope != file
 		}
 		break
 	}
-	return nil, nil
+	return nil, false
 }
 
 func definitionRange(lines *lineIndex, node build.Expr) protocol.Range {

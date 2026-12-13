@@ -583,3 +583,51 @@ func TestCompletion_WithEmptyProvider(t *testing.T) {
 		t.Error("handleCompletion() should still return keywords even with empty provider")
 	}
 }
+
+func TestHoverLocalBinding(t *testing.T) {
+	const uri = "file:///main.bzl"
+	const code = "def probe(arg):\n    \"\"\"GlobalFact\"\"\"\n    return arg\ndef outer():\n    probe = \"LocalFact\"\n    return probe\ndef use(probe = probe):\n    return probe\ndef use_len(len):\n    return len\n"
+	server := NewServerWithProvider(nil, &mockProvider{builtins: testBuiltins(), dialects: []string{"starlark"}})
+	server.documents[uri] = &Document{URI: uri, Content: code}
+	for _, tc := range []struct {
+		name      string
+		line, col uint32
+		want, ban string
+	}{
+		{"assignment", 4, 5, "string", "GlobalFact"},
+		{"local reference", 5, 12, "string", "GlobalFact"},
+		{"parameter", 7, 12, "Local binding", "GlobalFact"},
+		{"shadowed builtin", 9, 12, "Local binding", "sequence"},
+		{"default sees module", 6, 17, "GlobalFact", "Local binding"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params, err := json.Marshal(protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: tc.line, Character: tc.col}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := server.handleHover(t.Context(), params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hover, ok := result.(*protocol.Hover)
+			if !ok || hover == nil {
+				t.Fatalf("missing hover: %v", result)
+			}
+			content, ok := hover.Contents.Value.(protocol.MarkupContent)
+			if !ok || !strings.Contains(content.Value, tc.want) || strings.Contains(content.Value, tc.ban) {
+				t.Fatalf("unexpected hover %q", content.Value)
+			}
+		})
+	}
+}
+
+func TestHoverUnresolvedScope(t *testing.T) {
+	const uri = "file:///broken.star"
+	server := NewServerWithProvider(nil, &mockProvider{builtins: testBuiltins(), dialects: []string{"starlark"}})
+	server.documents[uri] = &Document{URI: uri, Content: "def f(len):\n    return len\n\nx = ("}
+	params := json.RawMessage(`{"textDocument":{"uri":"file:///broken.star"},"position":{"line":1,"character":12}}`)
+	result, err := server.handleHover(t.Context(), params)
+	if err != nil || result != nil {
+		t.Fatalf("hover with unresolved scope: got %v, %v", result, err)
+	}
+}
