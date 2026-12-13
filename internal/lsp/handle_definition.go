@@ -56,7 +56,7 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 	}
 
 	lines := newLineIndex(doc.Content)
-	target, _ := bindingAt(file, lines, word, p.Position)
+	target, _, _ := bindingAt(file, lines, word, p.Position)
 	if target == nil {
 		return nil, nil
 	}
@@ -76,7 +76,9 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 	return []protocol.Location{{Uri: p.TextDocument.Uri, Range: definitionRange(lines, target)}}, nil
 }
 
-func bindingAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (target build.Expr, local bool) {
+// bindingAt distinguishes an unbound identifier (nil target, found) from
+// text that is not a lexical occurrence, such as a comment or keyword label.
+func bindingAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (target build.Expr, local, found bool) {
 	binds, uses := lexicalBindings(file, word, "")
 	for _, use := range uses {
 		start, _ := use.node.Span()
@@ -92,11 +94,11 @@ func bindingAt(file *build.File, lines *lineIndex, word string, pos protocol.Pos
 			if target == nil {
 				continue
 			}
-			return target, scope != file
+			return target, scope != file, true
 		}
-		break
+		return nil, false, true
 	}
-	return nil, false
+	return nil, false, false
 }
 
 func definitionRange(lines *lineIndex, node build.Expr) protocol.Range {
