@@ -1135,3 +1135,44 @@ func TestWorkspaceConcurrentDeletes(t *testing.T) {
 		t.Fatal("missed a concurrent deletion")
 	}
 }
+
+// VS Code can deliver two events for one write, including create + change
+// for an atomic replacement. Preserve transitions and notification boundaries.
+func TestWatchedFileBatches(t *testing.T) {
+	root := t.TempDir()
+	s := NewServer(nil)
+	s.rootURI = pathToURI(root)
+	w := s.ensureWorkspace()
+	a := pathToURI(filepath.Join(root, "a.bzl"))
+	b := pathToURI(filepath.Join(root, "b.bzl"))
+	type event struct {
+		URI  string `json:"uri"`
+		Type int    `json:"type"`
+	}
+	check := func(writes uint64, deletes int, events ...event) {
+		t.Helper()
+		params, err := json.Marshal(map[string]any{"changes": events})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := w.snapshot()
+		if _, err := s.handleWatchedFiles(params); err != nil {
+			t.Fatal(err)
+		}
+		after := w.snapshot()
+		n := 0
+		for d := before.deletions; d != after.deletions; d = d.next {
+			n++
+		}
+		if got := after.generation - before.generation; got != writes || n != deletes {
+			t.Errorf("%v produced %d publications and %d deletions, want %d and %d", events, got, n, writes, deletes)
+		}
+	}
+	check(1, 0, event{a, 1}, event{a, 1})
+	check(1, 0, event{a, 2}, event{a, 2})
+	check(1, 0, event{a, 1}, event{a, 2})
+	check(0, 1, event{a, 3}, event{a, 3})
+	check(0, 1, event{a, 3})
+	check(2, 0, event{a, 2}, event{b, 2})
+	check(1, 2, event{a, 3}, event{a, 1}, event{a, 3})
+}

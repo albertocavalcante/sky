@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -231,6 +232,7 @@ func diskSymbols(dir, path, rel string) func() []SymbolDef {
 }
 
 func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
+	const created, changed, deleted = 1, 2, 3 // LSP FileChangeType
 	var p struct {
 		Changes []struct {
 			URI  string `json:"uri"`
@@ -244,15 +246,23 @@ func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
 	if w == nil {
 		return nil, nil
 	}
-	for _, change := range p.Changes {
+	// A single editor write can report both creation and modification.
+	// Both invalidate the disk view. Collapse adjacent equivalents only,
+	// keeping deletes and recreations in their original order.
+	for i := range p.Changes {
+		if p.Changes[i].Type == created {
+			p.Changes[i].Type = changed
+		}
+	}
+	for _, change := range slices.Compact(p.Changes) {
 		path, rel := w.workspacePath(change.URI)
 		if path == "" {
 			continue
 		}
 		switch change.Type {
-		case 1, 2: // Created or changed
+		case changed:
 			w.publish(path, diskSymbols(w.root, path, rel), nil)
-		case 3: // Deleted
+		case deleted:
 			w.remove(path)
 		}
 	}
