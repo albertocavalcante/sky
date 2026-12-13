@@ -226,6 +226,9 @@ func (s *Server) getBuiltinHover(word string, uri string) string {
 		}
 	}
 
+	if p, ok := s.builtins.(defaultProvider); ok && dialect == "bazel" {
+		return p.bazelCoreHover(word)
+	}
 	return ""
 }
 

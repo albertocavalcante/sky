@@ -693,3 +693,55 @@ func TestHoverModuleBinding(t *testing.T) {
 		})
 	}
 }
+
+func TestBazelCoreHover(t *testing.T) {
+	server := NewServer(nil)
+	for _, file := range []string{"main.bzl", "BUILD.bazel", "WORKSPACE", "MODULE.bazel"} {
+		uri := "file:///workspace/" + file
+		if got := server.getBuiltinHover("len", uri); !strings.Contains(got, "len(") || !strings.Contains(got, "int") {
+			t.Errorf("%s len hover = %q", file, got)
+		}
+	}
+
+	const uri = "file:///workspace/main.bzl"
+	for name, want := range map[string]string{
+		"dict": "pairs = []", "range": "stop = unbound", "list": "x = []",
+		"print": "debug", "bool": "False", "abs": "abs(", "str": "str(", "True": "True",
+	} {
+		if got := server.getBuiltinHover(name, uri); !strings.Contains(got, want) {
+			t.Errorf("%s hover = %q, want %q", name, got, want)
+		}
+	}
+	if got := server.getBuiltinHover("string", uri); got != "" {
+		t.Errorf("unexpected type constructor: %q", got)
+	}
+	if got := server.getBuiltinHover("filegroup", "file:///workspace/BUILD.bazel"); !strings.Contains(got, "filegroup") {
+		t.Errorf("missing BUILD rule: %q", got)
+	}
+	if got := server.getBuiltinHover("len", "file:///workspace/BUCK"); got != "" {
+		t.Errorf("Bazel fallback leaked into BUCK: %q", got)
+	}
+	if got := server.getBuiltinHover("print", "file:///workspace/main.star"); !strings.Contains(got, "standard output") {
+		t.Errorf("generic print docs changed: %q", got)
+	}
+	custom := NewServerWithProvider(nil, &mockProvider{})
+	if got := custom.getBuiltinHover("len", uri); got != "" {
+		t.Errorf("unexpected fallback for custom provider: %q", got)
+	}
+}
+
+func TestBazelHoverRespectsModuleBinding(t *testing.T) {
+	const uri = "file:///main.bzl"
+	server := NewServer(nil)
+	server.documents[uri] = &Document{URI: uri, Content: "len = 42\nvalue = len\n"}
+	params := json.RawMessage(`{"textDocument":{"uri":"file:///main.bzl"},"position":{"line":1,"character":9}}`)
+	result, err := server.handleHover(t.Context(), params)
+	hover, ok := result.(*protocol.Hover)
+	if err != nil || !ok || hover == nil {
+		t.Fatalf("missing hover: %v, %v", result, err)
+	}
+	content, ok := hover.Contents.Value.(protocol.MarkupContent)
+	if !ok || !strings.Contains(content.Value, "len = 42") {
+		t.Fatalf("unexpected module hover %q", content.Value)
+	}
+}

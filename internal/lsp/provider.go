@@ -19,7 +19,49 @@ func NewDefaultProvider() builtins.Provider {
 	json := loader.NewJSONProvider()
 
 	// Chain providers: proto first (more specific), JSON second (fallback)
-	return builtins.NewChainProvider(proto, json)
+	return defaultProvider{builtins.NewChainProvider(proto, json)}
+}
+
+type defaultProvider struct {
+	*builtins.ChainProvider
+}
+
+// bazelCoreHover supplements missing documentation only. Other consumers
+// (completion and signature help) have different shadowing rules.
+func (p defaultProvider) bazelCoreHover(word string) string {
+	core, err := p.Builtins("starlark", filekind.KindStarlark)
+	if err != nil {
+		return ""
+	}
+	// Only expose global names documented for all Bazel files.
+	// https://bazel.build/rules/lib/globals/all
+	for _, fn := range core.Functions {
+		if fn.Name != word {
+			continue
+		}
+		// Adapt a copy without modifying the provider's cached parameters.
+		switch word {
+		case "abs", "bool", "len", "str":
+		case "dict":
+			fn.Params = []builtins.Param{{Name: "pairs", Default: "[]"}, {Name: "kwargs", KWArgs: true}}
+		case "list":
+			fn.Params = []builtins.Param{{Name: "x", Default: "[]"}}
+		case "print":
+			fn.Doc = "Prints a debug message during Bazel evaluation."
+		case "range":
+			fn.Params = []builtins.Param{{Name: "start_or_stop"}, {Name: "stop", Default: "unbound"}, {Name: "step", Default: "1"}}
+			fn.ReturnType = "sequence"
+		default:
+			return ""
+		}
+		return formatBuiltinFunctionHover(fn)
+	}
+	for _, g := range core.Globals {
+		if g.Name == word && (word == "True" || word == "False" || word == "None") {
+			return formatBuiltinGlobalHover(g)
+		}
+	}
+	return ""
 }
 
 // getDialectAndKind determines the dialect and file kind based on the document URI.
