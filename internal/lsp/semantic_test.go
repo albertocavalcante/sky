@@ -509,3 +509,46 @@ func filterByTypeAndMod(tokens []SemanticToken, typ uint32, mod uint32) []Semant
 	}
 	return result
 }
+
+func TestSemanticTokensBindingPrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		name, source         string
+		line, col, typ, mods uint32
+	}{
+		{"builtin", "x = len([])", 0, 4, TokenFunction, ModDefaultLibrary},
+		{"module", "len = 1\nx = len", 1, 4, TokenVariable, 0},
+		{"forward", "def f():\n    return len\nlen = 1", 1, 11, TokenVariable, 0},
+		{"parameter", "def f(len):\n    return len", 1, 11, TokenParameter, 0},
+		{"default", "def f(len = len):\n    return len", 0, 12, TokenFunction, ModDefaultLibrary},
+		{"lambda", "f = lambda len: len", 0, 16, TokenParameter, 0},
+		{"function", "def len(x):\n    return x\nx = len(1)", 2, 4, TokenFunction, 0},
+		{"import", "load('lib.star', 'len')\nx = len(1)", 1, 4, TokenFunction, 0},
+		{"alias", "load('lib.star', len = 'size')\nx = len", 1, 4, TokenVariable, 0},
+		{"tuple target", "len, y = pair", 0, 0, TokenVariable, ModDeclaration},
+		{"list target", "[len, y] = pair", 0, 1, TokenVariable, ModDeclaration},
+		{"parenthesized", "len = 1\nx = (len)", 1, 5, TokenVariable, 0},
+		{"unpack", "len, y = pair\nx = len", 1, 4, TokenVariable, 0},
+		{"comprehension", "x = [len for len in xs]", 0, 5, TokenVariable, 0},
+		{"outer iterable", "x = [len for len in len(xs)]", 0, 20, TokenFunction, ModDefaultLibrary},
+		{"later iterable", "x = [y for len in xs for y in len]", 0, 30, TokenVariable, 0},
+		{"loop parameter", "def f(len):\n    for len in []:\n        x = len\n    return len", 2, 12, TokenParameter, 0},
+		{"parameter after loop", "def f(len):\n    for len in []:\n        pass\n    return len", 3, 11, TokenParameter, 0},
+		{"function after loop", "def len(x):\n    return x\nfor len in []:\n    pass\nx = len", 4, 4, TokenFunction, 0},
+		{"after loop", "def f(xs):\n    for len in xs:\n        pass\n    return len", 3, 11, TokenVariable, 0},
+		{"local declaration", "len = 1\ndef f():\n    len = 2", 2, 4, TokenVariable, ModDeclaration},
+		{"sibling", "def f(len):\n    return len\nx = len", 2, 4, TokenFunction, ModDefaultLibrary},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tokens := tokenizeContent(tc.source)
+			for _, tok := range tokens {
+				if tok.Line == tc.line && tok.StartChar == tc.col {
+					if tok.Length != 3 || tok.Type != tc.typ || tok.Modifiers != tc.mods {
+						t.Errorf("got %+v, want length 3, type %d, modifiers %d", tok, tc.typ, tc.mods)
+					}
+					return
+				}
+			}
+			t.Fatalf("missing token at %d:%d in %+v", tc.line, tc.col, tokens)
+		})
+	}
+}

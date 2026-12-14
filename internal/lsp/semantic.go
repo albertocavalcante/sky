@@ -127,18 +127,8 @@ func tokenizeContentWith(content string, overlapping bool) []SemanticToken {
 	// Build global scope
 	globalScope := NewScope(nil)
 
-	// First pass: collect function definitions and imports (not assignments)
-	// We don't pre-define assignments so we can mark first occurrence as declaration
-	for _, stmt := range file.Stmt {
-		switch s := stmt.(type) {
-		case *build.DefStmt:
-			globalScope.Define(s.Name, SymbolGlobal)
-		case *build.LoadStmt:
-			for _, to := range s.To {
-				globalScope.Define(to.Name, SymbolImported)
-			}
-		}
-	}
+	globalScope.bindings, _ = lexicalBindings(file)
+	globalScope.declarations = globalScope.bindings[file]
 
 	// Collect comments from all statements
 	tokens = append(tokens, collectComments(file.Stmt)...)
@@ -347,7 +337,7 @@ func tokenizeDefStmt(def *build.DefStmt, parentScope *Scope, content string) []S
 	}
 
 	// Create function scope
-	funcScope := NewScope(parentScope)
+	funcScope := parentScope.child(def)
 
 	// Parameters
 	for _, param := range def.Params {
@@ -392,7 +382,7 @@ func tokenizeParameter(param build.Expr, scope *Scope, content string) []Semanti
 			})
 		}
 		// Tokenize default value
-		tokens = append(tokens, tokenizeExpr(p.RHS, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(p.RHS, scope.parent, content)...)
 
 	case *build.UnaryExpr:
 		// *args or **kwargs
@@ -476,11 +466,8 @@ func tokenizeForStmt(f *build.ForStmt, parentScope *Scope, content string) []Sem
 		Modifiers: 0,
 	})
 
-	// Loop scope
-	loopScope := NewScope(parentScope)
-
 	// Loop variable(s)
-	tokens = append(tokens, tokenizeLoopVars(f.Vars, loopScope, content)...)
+	tokens = append(tokens, tokenizeExpr(f.Vars, parentScope, content)...)
 
 	// "in" keyword - find it between vars and iterable
 	_, varsEnd := f.Vars.Span()
@@ -500,37 +487,7 @@ func tokenizeForStmt(f *build.ForStmt, parentScope *Scope, content string) []Sem
 
 	// Body
 	for _, stmt := range f.Body {
-		tokens = append(tokens, tokenizeStmt(stmt, loopScope, content)...)
-	}
-
-	return tokens
-}
-
-// tokenizeLoopVars tokenizes loop variables (handles tuple unpacking).
-func tokenizeLoopVars(vars build.Expr, scope *Scope, content string) []SemanticToken {
-	var tokens []SemanticToken
-
-	switch v := vars.(type) {
-	case *build.Ident:
-		scope.Define(v.Name, SymbolLocal)
-		start, _ := v.Span()
-		tokens = append(tokens, SemanticToken{
-			Line:      uint32(start.Line - 1),
-			StartChar: uint32(start.LineRune - 1),
-			Length:    uint32(utf8.RuneCountInString(v.Name)),
-			Type:      TokenVariable,
-			Modifiers: ModDeclaration,
-		})
-
-	case *build.TupleExpr:
-		for _, elem := range v.List {
-			tokens = append(tokens, tokenizeLoopVars(elem, scope, content)...)
-		}
-
-	case *build.ListExpr:
-		for _, elem := range v.List {
-			tokens = append(tokens, tokenizeLoopVars(elem, scope, content)...)
-		}
+		tokens = append(tokens, tokenizeStmt(stmt, parentScope, content)...)
 	}
 
 	return tokens
@@ -610,30 +567,7 @@ func tokenizeReturnStmt(r *build.ReturnStmt, scope *Scope, content string) []Sem
 func tokenizeAssignExpr(a *build.AssignExpr, scope *Scope, content string) []SemanticToken {
 	var tokens []SemanticToken
 
-	// LHS
-	switch lhs := a.LHS.(type) {
-	case *build.Ident:
-		// Check if this is a new declaration
-		_, exists := scope.Lookup(lhs.Name)
-		mods := uint32(0)
-		if !exists {
-			scope.Define(lhs.Name, SymbolLocal)
-			mods = ModDeclaration
-		}
-
-		start, _ := lhs.Span()
-		tokens = append(tokens, SemanticToken{
-			Line:      uint32(start.Line - 1),
-			StartChar: uint32(start.LineRune - 1),
-			Length:    uint32(utf8.RuneCountInString(lhs.Name)),
-			Type:      TokenVariable,
-			Modifiers: mods,
-		})
-
-	default:
-		tokens = append(tokens, tokenizeExpr(a.LHS, scope, content)...)
-	}
-
+	tokens = append(tokens, tokenizeExpr(a.LHS, scope, content)...)
 	// RHS
 	tokens = append(tokens, tokenizeExpr(a.RHS, scope, content)...)
 
@@ -701,10 +635,10 @@ func tokenizeIdentInCallContext(ident *build.Ident, scope *Scope) []SemanticToke
 	typ := TokenFunction
 	mods := uint32(0)
 
-	// Check if it's a builtin
-	if IsStarlarkBuiltinFunc(name) {
+	_, bound := scope.Lookup(name)
+	if !bound && IsStarlarkBuiltinFunc(name) {
 		mods |= ModDefaultLibrary
-	} else if name == "native" {
+	} else if !bound && name == "native" {
 		typ = TokenNamespace
 		mods |= ModDefaultLibrary | ModReadonly
 	}
@@ -727,6 +661,8 @@ func tokenizeExpr(expr build.Expr, scope *Scope, content string) []SemanticToken
 	switch e := expr.(type) {
 	case *build.Ident:
 		tokens = append(tokens, tokenizeIdent(e, scope)...)
+	case *build.ParenExpr:
+		tokens = append(tokens, tokenizeExpr(e.X, scope, content)...)
 
 	case *build.StringExpr:
 		tokens = append(tokens, tokenizeString(e)...)
@@ -796,7 +732,7 @@ func tokenizeExpr(expr build.Expr, scope *Scope, content string) []SemanticToken
 		}
 
 	case *build.LambdaExpr:
-		lambdaScope := NewScope(scope)
+		lambdaScope := scope.child(e)
 		for _, param := range e.Function.Params {
 			tokens = append(tokens, tokenizeParameter(param, lambdaScope, content)...)
 		}
@@ -805,12 +741,16 @@ func tokenizeExpr(expr build.Expr, scope *Scope, content string) []SemanticToken
 		}
 
 	case *build.Comprehension:
-		compScope := NewScope(scope)
+		compScope := scope.child(e)
 		tokens = append(tokens, tokenizeExpr(e.Body, compScope, content)...)
-		for _, clause := range e.Clauses {
+		for i, clause := range e.Clauses {
 			if fc, ok := clause.(*build.ForClause); ok {
-				tokens = append(tokens, tokenizeLoopVars(fc.Vars, compScope, content)...)
-				tokens = append(tokens, tokenizeExpr(fc.X, scope, content)...)
+				tokens = append(tokens, tokenizeExpr(fc.Vars, compScope, content)...)
+				iterScope := compScope
+				if i == 0 {
+					iterScope = scope
+				}
+				tokens = append(tokens, tokenizeExpr(fc.X, iterScope, content)...)
 			}
 			if ic, ok := clause.(*build.IfClause); ok {
 				tokens = append(tokens, tokenizeExpr(ic.Cond, compScope, content)...)
@@ -836,24 +776,23 @@ func tokenizeIdent(ident *build.Ident, scope *Scope) []SemanticToken {
 	typ := TokenVariable
 	mods := uint32(0)
 
-	// Check constants
-	if IsStarlarkConstant(name) {
-		mods |= ModReadonly | ModDefaultLibrary
-	} else if IsStarlarkBuiltinFunc(name) {
-		typ = TokenFunction
-		mods |= ModDefaultLibrary
+	if scope.declarations[name] == ident {
+		mods = ModDeclaration
 	} else if kind, ok := scope.Lookup(name); ok {
 		switch kind {
 		case SymbolParameter:
 			typ = TokenParameter
-		case SymbolLocal, SymbolGlobal:
-			typ = TokenVariable
-		case SymbolImported:
-			typ = TokenVariable
+		case SymbolFunction:
+			typ = TokenFunction
 		case SymbolBuiltin:
 			typ = TokenFunction
 			mods |= ModDefaultLibrary
 		}
+	} else if IsStarlarkConstant(name) {
+		mods |= ModReadonly | ModDefaultLibrary
+	} else if IsStarlarkBuiltinFunc(name) {
+		typ = TokenFunction
+		mods |= ModDefaultLibrary
 	} else if name == "native" {
 		typ = TokenNamespace
 		mods |= ModDefaultLibrary | ModReadonly
