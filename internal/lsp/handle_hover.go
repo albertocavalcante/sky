@@ -205,6 +205,16 @@ func (s *Server) getBuiltinHover(word string, uri string) string {
 		return ""
 	}
 
+	if hover := formatBuiltinHover(b, word); hover != "" {
+		return hover
+	}
+	if fallback, ok := s.builtins.(builtins.HoverFallback); ok {
+		return formatBuiltinHover(fallback.HoverFallback(dialect, kind, word), word)
+	}
+	return ""
+}
+
+func formatBuiltinHover(b builtins.Builtins, word string) string {
 	// Check builtin functions
 	for _, fn := range b.Functions {
 		if fn.Name == word {
@@ -226,9 +236,6 @@ func (s *Server) getBuiltinHover(word string, uri string) string {
 		}
 	}
 
-	if p, ok := s.builtins.(defaultProvider); ok && dialect == "bazel" {
-		return p.bazelCoreHover(word)
-	}
 	return ""
 }
 

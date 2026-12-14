@@ -43,6 +43,27 @@ make gazelle # Generate/update BUILD.bazel files
 5. Never edit generated code by hand; change the generator and regenerate.
 6. Do not push or open a PR unless the user asked. Never `git push --force`.
 
+## Keep the Starlark core independent of applications
+
+Sky's reusable language features follow the core Starlark specification.
+A new host application should be able to reuse them without changing a
+shared LSP handler.
+
+- Keep scope resolution, positions, protocol handling and rendering generic.
+  Do not branch on an application name, file convention or concrete provider
+  in shared feature code.
+- Classify files at the boundary. Keep host rules, labels, signatures and
+  documentation in dialect data or adapters. Compose the bundled providers
+  under `internal/starlark/dialects`. Return language metadata and let the
+  LSP render it. Prefer existing contracts over new extension machinery.
+- Preserve plain Starlark and custom provider behavior. Check a dialect case,
+  an unrelated dialect and a plain file. Test new capabilities with a small
+  synthetic provider. Verify that a hover change does not silently change
+  completion or signature help.
+
+Existing host-specific logic in shared code is migration work, not a pattern
+for new features. Move it in focused changes with behavior tests.
+
 ## READ BEFORE ACTING
 
 | IF task involves...           | THEN read                       |

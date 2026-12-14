@@ -745,3 +745,29 @@ func TestBazelHoverRespectsModuleBinding(t *testing.T) {
 		t.Fatalf("unexpected module hover %q", content.Value)
 	}
 }
+
+type recipeProvider struct{ mockProvider }
+
+func (p *recipeProvider) HoverFallback(dialect string, kind filekind.Kind, name string) builtins.Builtins {
+	if dialect != "starlark" || kind != filekind.KindStarlark {
+		return builtins.Builtins{}
+	}
+	return builtins.Builtins{Functions: []builtins.Signature{{Name: name, Doc: "recipe documentation"}}}
+}
+
+func TestHoverProviderFallback(t *testing.T) {
+	const uri = "file:///recipe.star"
+	s := NewServerWithProvider(nil, &recipeProvider{mockProvider{builtins: testBuiltins()}})
+	if got := s.getBuiltinHover("simmer", uri); !strings.Contains(got, "recipe documentation") {
+		t.Errorf("custom hover missing: %q", got)
+	}
+	if got := s.getBuiltinHover("print", uri); !strings.Contains(got, "standard output") {
+		t.Errorf("fallback displaced primary builtin: %q", got)
+	}
+	if got := s.getProviderBuiltinCompletions("simmer", uri); len(got) != 0 {
+		t.Errorf("hover leaked into completion: %v", got)
+	}
+	if got := s.getBuiltinSignature("simmer", uri); got != nil {
+		t.Errorf("hover leaked into signature help: %v", got)
+	}
+}
