@@ -27,6 +27,9 @@ skycheck *.star
 # Check with JSON output
 skycheck --json file.star
 
+# SARIF 2.1.0 for code scanning
+skycheck --format=sarif --sarif-root=. file.star > findings.sarif
+
 # Quiet mode (errors only)
 skycheck --quiet file.star
 ```
@@ -36,8 +39,36 @@ skycheck --quiet file.star
 | Flag | Description |
 |------|-------------|
 | `--json` | Output diagnostics as JSON |
+| `--format` | Output format: `text`, `json`, or `sarif`; conflicts with `--json` unless set to `json` |
+| `--sarif-root` | Checkout root for SARIF source URIs; defaults to the current directory |
 | `--quiet` | Only output errors, suppress warnings |
 | `--version` | Print version and exit |
+
+SARIF mode always writes a report and retains the normal exit codes and any
+diagnostics collected before a processing failure. Processing failures produce
+unsuccessful invocations. Input paths are resolved from the working directory,
+then made relative to `--sarif-root` for the report.
+
+A diagnostic is never dropped silently:
+
+- If its column cannot be mapped, for example because the file is not valid
+  UTF-8, the result keeps only its line.
+- If its file is outside `--sarif-root`, or the file name contains `:` (or `\`
+  outside Windows), it becomes a tool execution notification that names the
+  file and line.
+
+Every tool execution notification sets `executionSuccessful: false` on the run:
+processing failures and diagnostics exported as notifications. skycheck does
+not suggest fixes, so it never omits one. Code scanning does not show
+notifications as alerts, so run the scan from the checkout root and pass
+`--sarif-root` for that root.
+
+Symlinks are resolved when the paths disagree, so `--sarif-root=$(pwd -P)`
+works from a symlinked directory. Input paths are cleaned before symlinks are
+resolved, as `filepath.Abs` does. So in `link/../x.star`, where `link` is a
+symlink to a directory elsewhere, the result is reported as `x.star` next to
+`link`, although the file read was `x.star` in the parent of the link's
+target. Avoid `..` after a symlink in input paths.
 
 ## What skycheck Detects
 
@@ -138,6 +169,34 @@ $ skycheck --json lib.star
   run: |
     go install github.com/albertocavalcante/sky/cmd/skycheck@latest
     skycheck *.star
+```
+
+### GitHub code scanning (SARIF)
+
+The check step exits non-zero when it finds problems, so the upload step must
+run anyway. In a private repository the job also needs the `actions: read`
+permission.
+
+```yaml
+jobs:
+  skycheck:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      # Install skycheck here.
+      - name: skycheck (SARIF)
+        # Exits 1 on errors and 2 on warnings, after writing the report.
+        run: skycheck --format=sarif --sarif-root=. . > skycheck.sarif
+      - name: Upload to code scanning
+        # Upload even when the scan step failed because it found problems.
+        if: always() && hashFiles('skycheck.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: skycheck.sarif
+          category: skycheck
 ```
 
 ### Pre-commit

@@ -15,8 +15,10 @@ import (
 
 // Driver executes lint rules on files.
 type Driver struct {
-	registry   *Registry
-	classifier classifier.Classifier
+	// CaptureSources retains source snapshots for findings that need rich export.
+	CaptureSources bool
+	registry       *Registry
+	classifier     classifier.Classifier
 }
 
 // NewDriver creates a new driver with the given registry.
@@ -37,6 +39,7 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 	}
 
 	result := &Result{
+		Sources:  make(map[string][]byte),
 		Files:    len(files),
 		Findings: []Finding{},
 		Errors:   []FileError{},
@@ -51,7 +54,16 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 		default:
 		}
 
-		findings, err := d.RunFile(path)
+		var findings []Finding
+		content, err := os.ReadFile(path)
+		if err != nil {
+			err = fmt.Errorf("reading file: %w", err)
+		} else {
+			findings, err = d.RunContent(path, content)
+			if d.CaptureSources && len(findings) > 0 {
+				result.Sources[path] = content
+			}
+		}
 		if err != nil {
 			result.Errors = append(result.Errors, FileError{
 				Path: path,
@@ -64,16 +76,6 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 	}
 
 	return result, nil
-}
-
-// RunFile executes all enabled rules on a single file.
-func (d *Driver) RunFile(path string) ([]Finding, error) {
-	// Read file content
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("reading file: %w", err)
-	}
-	return d.RunContent(path, content)
 }
 
 // RunContent executes all enabled rules on content as if it were the file at

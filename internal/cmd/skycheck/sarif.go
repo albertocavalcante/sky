@@ -1,0 +1,55 @@
+package skycheck
+
+import (
+	"io"
+
+	sarif "github.com/albertocavalcante/sarif-go"
+
+	"github.com/albertocavalcante/sky/internal/sarifexport"
+	"github.com/albertocavalcante/sky/internal/starlark/checker"
+	"github.com/albertocavalcante/sky/internal/version"
+)
+
+// outputSARIF always writes a SARIF report. Diagnostics it cannot place
+// precisely keep a coarser region; those it cannot represent at all become
+// tool execution notifications naming the file and line. Processing failures
+// and diagnostics decide the exit code exactly as in text and JSON mode.
+func outputSARIF(w, stderr io.Writer, root string, result checker.Result, contents map[string][]byte, failures []string) int {
+	report, err := sarifexport.New(root, sarifexport.UniversalLines)
+	if err != nil {
+		writef(stderr, "skycheck: %v\n", err)
+		return exitError
+	}
+	for file, content := range contents {
+		report.AddSource(file, content)
+	}
+	for _, d := range result.Diagnostics {
+		level := d.Severity.String()
+		if level == "info" {
+			level = "note"
+		}
+		report.Add(sarifexport.Finding{
+			File: d.Pos.Filename(), RuleID: d.Code, Message: d.Message, Level: level,
+			Line: int(d.Pos.Line), Column: int(d.Pos.Col), EndLine: int(d.End.Line), EndColumn: int(d.End.Col),
+		})
+	}
+	for _, failure := range failures {
+		report.Fail(failure)
+	}
+	rules := []sarif.Rule{{ID: "parse-error", Description: "Starlark syntax error"}, {ID: "undefined", Description: "Reference to an undefined name"}, {ID: "unused", Description: "Unused local binding"}}
+	for i := range rules {
+		rules[i].HelpURI = "https://albertocavalcante.github.io/sky/tools/skycheck/"
+	}
+	tool := sarif.Tool{Name: "skycheck", Version: version.String(), InformationURI: "https://github.com/albertocavalcante/sky", Rules: rules}
+	if err := report.Write(w, tool); err != nil {
+		writef(stderr, "skycheck: SARIF: %v\n", err)
+		return exitError
+	}
+	if len(failures) > 0 || result.HasErrors() {
+		return exitError
+	}
+	if result.WarningCount() > 0 {
+		return exitWarning
+	}
+	return exitOK
+}
