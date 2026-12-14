@@ -41,7 +41,7 @@ make gazelle # Generate/update BUILD.bazel files
 3. Lint: run `just lint` (Go) and `just lint-sh` (shell) before commit.
 4. Bug fixes: write the failing regression test first and confirm it fails.
 5. Never edit generated code by hand; change the generator and regenerate.
-6. Do not push or open a PR unless the user asked. Never `git push --force`.
+6. Push your branch and open the PR without asking when the work is in scope; merge under the review tiers in `.agent/rules/pull-requests.md`. Never `git push --force`.
 
 ## Keep the Starlark core independent of applications
 

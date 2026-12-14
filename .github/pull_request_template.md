@@ -16,6 +16,10 @@
 - [ ] Reviewed `git diff main...HEAD`, not just the last commit
 - [ ] Docs/help text updated for user-visible changes
 
+## Review
+
+<!-- Tier (A, B or C). For tier A: reviewed head SHA and where the independent review is posted. -->
+
 ## Risk
 
 <!-- Public API, config, concurrency, build or protocol changes. Anything intentionally left out, and why. -->
