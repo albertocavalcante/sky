@@ -1,4 +1,4 @@
-package linter
+package sarifreport
 
 import (
 	"bytes"
@@ -6,13 +6,15 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
 func TestSARIFSourceSnapshotAndFix(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "src", "space #.star")
-	r := &SARIFReporter{Root: root, Rules: []*Rule{{Name: "rule", Doc: "Stable description", URL: "https://example.com/rule"}}}
-	result := &Result{Files: 1, Sources: map[string][]byte{path: []byte("é😀x\n")}, Findings: []Finding{{FilePath: path, Rule: "rule", Message: "message", Severity: SeverityWarning, Line: 1, Column: 3, EndLine: 1, EndColumn: 4, Replacement: &Replacement{Start: 2, End: 6, Content: "replacement"}}}}
+	r := &Reporter{Root: root, Rules: []*linter.Rule{{Name: "rule", Doc: "Stable description", URL: "https://example.com/rule"}}}
+	result := &linter.Result{Files: 1, Sources: map[string][]byte{path: []byte("é😀x\n")}, Findings: []linter.Finding{{FilePath: path, Rule: "rule", Message: "message", Severity: linter.SeverityWarning, Line: 1, Column: 3, EndLine: 1, EndColumn: 4, Replacement: &linter.Replacement{Start: 2, End: 6, Content: "replacement"}}}}
 	var out bytes.Buffer
 	if err := r.Report(&out, result); err != nil {
 		t.Fatal(err)
