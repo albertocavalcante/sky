@@ -58,6 +58,11 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 		)
 	}
 
+	// CompletionList.items must encode as a JSON array even when nothing matches.
+	if items == nil {
+		items = []protocol.CompletionItem{}
+	}
+
 	return &protocol.CompletionList{
 		IsIncomplete: false,
 		Items:        items,

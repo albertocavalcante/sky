@@ -8,8 +8,41 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 )
 
-// These tests document expected LSP completion behavior.
-// Currently FAILING because completion is not implemented (returns empty list).
+func TestCompletion_EmptyItemsJSON(t *testing.T) {
+	for _, prefix := range []string{"zzzz", "json.zzzz", "unknown."} {
+		t.Run(prefix, func(t *testing.T) {
+			const uri = "file:///test.star"
+			s := NewServer(nil)
+			s.documents[uri] = &Document{URI: uri, Content: prefix}
+			params, err := json.Marshal(protocol.CompletionParams{
+				TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+					TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+					Position:     protocol.Position{Character: uint32(len(prefix))},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := s.handleCompletion(t.Context(), params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var list struct {
+				Items json.RawMessage `json:"items"`
+			}
+			if err := json.Unmarshal(data, &list); err != nil {
+				t.Fatal(err)
+			}
+			if string(list.Items) != "[]" {
+				t.Fatalf("want empty items array, got %s", data)
+			}
+		})
+	}
+}
 
 func TestCompletion_BuiltinFunctions(t *testing.T) {
 	s := NewServer(nil)
