@@ -22,3 +22,14 @@ func (p provider) HoverFallback(dialect string, _ filekind.Kind, name string) bu
 	}
 	return builtins.Builtins{}
 }
+
+func (provider) SemanticRules(dialect string, kind filekind.Kind) builtins.SemanticRules {
+	var rules builtins.SemanticRules
+	if dialect == "bazel" || dialect == "buck2" {
+		rules.LabelPrefixes = []string{"//", ":", "@"}
+	}
+	if dialect == "bazel" && (kind == filekind.KindBzl || kind == filekind.KindBzlmod) {
+		rules.Namespaces = []string{"native"}
+	}
+	return rules
+}

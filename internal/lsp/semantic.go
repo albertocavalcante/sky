@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/bazelbuild/buildtools/build"
 )
 
@@ -36,7 +38,7 @@ func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMe
 	log.Printf("semanticTokens/full: %s", p.TextDocument.Uri)
 
 	// Tokenize the content
-	tokens := tokenizeContentWith(content, overlapping)
+	tokens := s.tokenizeDocument(p.TextDocument.Uri, content, overlapping)
 
 	// Encode to LSP format
 	encoded := encodeTokens(tokens)
@@ -73,7 +75,7 @@ func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawM
 		p.Range.End.Line, p.Range.End.Character)
 
 	// Tokenize the content
-	tokens := tokenizeContentWith(content, overlapping)
+	tokens := s.tokenizeDocument(p.TextDocument.Uri, content, overlapping)
 
 	// Filter to range
 	filtered := filterTokensInRange(tokens, p.Range)
@@ -86,10 +88,13 @@ func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawM
 	}, nil
 }
 
-// tokenizeContent parses Starlark content and returns semantic tokens for a
-// client that does not support overlapping tokens.
-func tokenizeContent(content string) []SemanticToken {
-	return tokenizeContentWith(content, false)
+func (s *Server) tokenizeDocument(uri, content string, overlapping bool) []SemanticToken {
+	var rules builtins.SemanticRules
+	if provider, ok := s.builtins.(builtins.SemanticProvider); ok {
+		dialect, kind := s.getDialectAndKind(uri)
+		rules = provider.SemanticRules(dialect, kind)
+	}
+	return tokenizeContentWith(content, overlapping, rules)
 }
 
 // dropDuplicateRanges keeps one token per exact range. Tokens must be sorted.
@@ -112,7 +117,7 @@ func dropDuplicateRanges(tokens []SemanticToken) []SemanticToken {
 // tokenizeContentWith parses Starlark content and returns semantic tokens.
 // Unless the client advertised overlappingTokenSupport, no two tokens share a
 // range.
-func tokenizeContentWith(content string, overlapping bool) []SemanticToken {
+func tokenizeContentWith(content string, overlapping bool, rules builtins.SemanticRules) []SemanticToken {
 	var tokens []SemanticToken
 
 	// Parse the file
@@ -126,6 +131,7 @@ func tokenizeContentWith(content string, overlapping bool) []SemanticToken {
 
 	// Build global scope
 	globalScope := NewScope(nil)
+	globalScope.rules = rules
 
 	globalScope.bindings, _ = lexicalBindings(file)
 	globalScope.declarations = globalScope.bindings[file]
@@ -638,7 +644,7 @@ func tokenizeIdentInCallContext(ident *build.Ident, scope *Scope) []SemanticToke
 	_, bound := scope.Lookup(name)
 	if !bound && IsStarlarkBuiltinFunc(name) {
 		mods |= ModDefaultLibrary
-	} else if !bound && name == "native" {
+	} else if !bound && slices.Contains(scope.rules.Namespaces, name) {
 		typ = TokenNamespace
 		mods |= ModDefaultLibrary | ModReadonly
 	}
@@ -665,7 +671,7 @@ func tokenizeExpr(expr build.Expr, scope *Scope, content string) []SemanticToken
 		tokens = append(tokens, tokenizeExpr(e.X, scope, content)...)
 
 	case *build.StringExpr:
-		tokens = append(tokens, tokenizeString(e)...)
+		tokens = append(tokens, tokenizeString(e, scope.rules)...)
 
 	case *build.LiteralExpr:
 		start, end := e.Span()
@@ -793,7 +799,7 @@ func tokenizeIdent(ident *build.Ident, scope *Scope) []SemanticToken {
 	} else if IsStarlarkBuiltinFunc(name) {
 		typ = TokenFunction
 		mods |= ModDefaultLibrary
-	} else if name == "native" {
+	} else if slices.Contains(scope.rules.Namespaces, name) {
 		typ = TokenNamespace
 		mods |= ModDefaultLibrary | ModReadonly
 	}
@@ -811,16 +817,16 @@ func tokenizeIdent(ident *build.Ident, scope *Scope) []SemanticToken {
 
 // tokenizeString tokenizes a string literal.
 // For multi-line strings, we create separate tokens per line to avoid LSP issues.
-func tokenizeString(s *build.StringExpr) []SemanticToken {
+func tokenizeString(s *build.StringExpr, rules builtins.SemanticRules) []SemanticToken {
 	var tokens []SemanticToken
 
 	start, end := s.Span()
-	value := s.Value
-
-	// Check if it's a Bazel label
 	typ := TokenString
-	if isLabel(value) {
-		typ = TokenLabel
+	for _, prefix := range rules.LabelPrefixes {
+		if strings.HasPrefix(s.Value, prefix) {
+			typ = TokenLabel
+			break
+		}
 	}
 
 	// Handle multi-line strings: LSP expects each token to be on a single line
@@ -851,13 +857,6 @@ func tokenizeString(s *build.StringExpr) []SemanticToken {
 	}
 
 	return tokens
-}
-
-// isLabel checks if a string looks like a Bazel label.
-func isLabel(s string) bool {
-	return strings.HasPrefix(s, "//") ||
-		strings.HasPrefix(s, ":") ||
-		strings.HasPrefix(s, "@")
 }
 
 // encodeTokens encodes semantic tokens to LSP delta format.

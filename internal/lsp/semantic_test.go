@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // =============================================================================
@@ -266,38 +268,6 @@ func TestSemanticTokens_LoadStatement(t *testing.T) {
 	}
 }
 
-func TestSemanticTokens_BazelLabels(t *testing.T) {
-	content := `deps = [
-    "//pkg:target",
-    ":local_target",
-    "@repo//pkg:target",
-]`
-
-	tokens := tokenizeContent(content)
-
-	// Labels should be TokenLabel
-	labels := filterByType(tokens, TokenLabel)
-
-	if len(labels) < 3 {
-		t.Errorf("expected at least 3 label tokens, got %d", len(labels))
-	}
-}
-
-func TestSemanticTokens_NativeModule(t *testing.T) {
-	content := `native.cc_library(
-    name = "foo",
-)`
-
-	tokens := tokenizeContent(content)
-
-	// "native" should be namespace with defaultLibrary
-	namespaces := filterByTypeAndMod(tokens, TokenNamespace, ModDefaultLibrary)
-
-	if len(namespaces) < 1 {
-		t.Error("expected 'native' as namespace with defaultLibrary modifier")
-	}
-}
-
 func TestSemanticTokens_Constants(t *testing.T) {
 	content := `x = True
 y = False
@@ -550,5 +520,87 @@ func TestSemanticTokensBindingPrecedence(t *testing.T) {
 			}
 			t.Fatalf("missing token at %d:%d in %+v", tc.line, tc.col, tokens)
 		})
+	}
+}
+
+func TestSemanticTokensDialect(t *testing.T) {
+	const source = `def read():
+    return [native.rule(), native(), "//pkg:target", ":local", "@repo//pkg:target", "plain"]
+def shadow(native):
+    return native
+`
+	core, bundled := NewServer(nil), newBundledServer()
+	for _, server := range []*Server{core, bundled} {
+		initializeServerWithResult(t, server, "file:///test")
+	}
+	for _, tc := range []struct {
+		server             *Server
+		path               string
+		labels, namespaces int
+	}{
+		{core, "BUILD", 0, 0},
+		{core, "lib.bzl", 0, 0},
+		{bundled, "lib.bzl", 3, 2},
+		{bundled, "main.star", 0, 0},
+		{bundled, "BUILD", 3, 0},
+		{bundled, "BUCK", 3, 0},
+		{bundled, "Tiltfile", 0, 0},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			uri := "file:///test/" + tc.path
+			openDocumentForSemantic(t, tc.server, uri, source)
+			full := requestSemanticTokensFull(t, tc.server, uri)
+			params, err := json.Marshal(protocol.SemanticTokensRangeParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+				Range:        protocol.Range{End: protocol.Position{Line: 4}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := tc.server.Handle(context.Background(), &Request{
+				Method: "textDocument/semanticTokens/range", ID: rawID(3), Params: params,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(full, result) {
+				t.Fatal("full and whole-buffer range disagree")
+			}
+			counts := map[uint32]int{}
+			for i := 0; i < len(full.Data); i += 5 {
+				kind := full.Data[i+3]
+				counts[kind]++
+				if kind == TokenNamespace && full.Data[i+4] != ModDefaultLibrary|ModReadonly {
+					t.Errorf("unexpected namespace modifiers %d", full.Data[i+4])
+				}
+			}
+			for kind, want := range map[uint32]int{
+				TokenLabel: tc.labels, TokenString: 4 - tc.labels, TokenNamespace: tc.namespaces, TokenParameter: 2,
+			} {
+				if got := counts[kind]; got != want {
+					t.Errorf("%s count = %d, want %d", TokenTypeNames[kind], got, want)
+				}
+			}
+		})
+	}
+}
+
+func tokenizeContent(content string) []SemanticToken {
+	return tokenizeContentWith(content, false, builtins.SemanticRules{})
+}
+
+type customHighlights struct{ builtins.Provider }
+
+func (customHighlights) SemanticRules(_ string, _ filekind.Kind) builtins.SemanticRules {
+	return builtins.SemanticRules{LabelPrefixes: []string{"!"}, Namespaces: []string{"tools"}}
+}
+
+func TestSemanticTokensCustomRules(t *testing.T) {
+	server := NewServerWithProvider(nil, customHighlights{NewDefaultProvider()})
+	tokens := server.tokenizeDocument("file:///BUILD", `items = [tools, native, "!ok", ":plain"]`, false)
+	namespaces := filterByTypeAndMod(tokens, TokenNamespace, ModDefaultLibrary)
+	labels := filterByType(tokens, TokenLabel)
+	if len(namespaces) != 1 || namespaces[0].StartChar != 9 || len(labels) != 1 || labels[0].StartChar != 24 {
+		t.Fatalf("expected tools and !ok to be highlighted, got %+v", tokens)
 	}
 }

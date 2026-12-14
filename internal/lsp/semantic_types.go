@@ -4,13 +4,14 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 )
 
 // Semantic token types - indices into the legend.
 // Order matters! These are encoded as integers in LSP responses.
 const (
 	TokenNamespace uint32 = iota // module names in load()
-	TokenType                    // type names (depset, Target, etc.)
+	TokenType                    // type names
 	TokenClass                   // rule definitions
 	TokenFunction                // function/macro definitions
 	TokenMethod                  // methods on objects
@@ -22,9 +23,9 @@ const (
 	TokenNumber                  // numeric literals
 	TokenOperator                // +, -, *, /, etc.
 	TokenComment                 // # comments
-	TokenMacro                   // macro invocations (Bazel rules)
+	TokenMacro                   // macro invocations
 	TokenDecorator               // @decorator (if applicable)
-	TokenLabel                   // Bazel labels "//pkg:target"
+	TokenLabel                   // host labels
 )
 
 // TokenTypeNames maps token types to their LSP legend names (protocol types).
@@ -44,7 +45,7 @@ var TokenTypeNames = []string{
 	string(protocol.SemanticTokenTypesComment),
 	string(protocol.SemanticTokenTypesMacro),
 	"decorator", // Custom - not in protocol
-	"label",     // Custom type for Bazel labels
+	"label",     // Custom type for host labels
 }
 
 // Semantic token modifiers - bit flags that can be combined.
@@ -94,6 +95,7 @@ const (
 
 // Scope tracks symbol definitions within a lexical scope.
 type Scope struct {
+	rules   builtins.SemanticRules
 	parent  *Scope
 	symbols map[string]SymbolKind
 	// All scopes share the file's bindings. Declarations are visible even
@@ -112,6 +114,7 @@ func NewScope(parent *Scope) *Scope {
 
 func (s *Scope) child(node build.Expr) *Scope {
 	child := NewScope(s)
+	child.rules = s.rules
 	child.bindings = s.bindings
 	child.declarations = s.bindings[node]
 	return child
