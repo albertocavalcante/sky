@@ -19,7 +19,8 @@ If you already provide custom builtins, replace `dialects.NewProvider()` in
 that call with your provider. Use a custom `classifier.Classifier` to select
 other dialects. It receives a decoded path and returns the dialect and file
 kind. A nil classifier or a classification error selects standard Starlark.
-A nil provider keeps the existing hardcoded completion fallback.
+A nil provider keeps the existing hardcoded keyword and builtin function
+completions.
 
 The classifier and provider are shared across requests. Use concurrency-safe
 implementations and keep classification fast and deterministic. Workspace
@@ -38,5 +39,21 @@ Bazel and Buck2 files. This is a highlighting heuristic. It does not validate
 or resolve labels. Only Bazel extension files get the `native` namespace.
 The default classifier currently treats all `.bzl` files as Bazel.
 
-Module suggestions, load paths and lint rules still have their own host
-assumptions.
+## Module suggestions
+
+The plain server suggests no predeclared modules such as `json`, `math` or
+`time`. An optional `builtins.ModuleProvider` can supply modules for each
+document as `builtins.TypeDef` values. Completion offers each module name and,
+after a dot, its methods as functions and its fields as constants. Providers
+without this capability, and a nil provider, offer no modules.
+
+A binding of the same name in the document hides the module, including
+parameters, local and loaded names. While the user is typing, the server
+replaces the dotted prefix with its first name before parsing. When the rest
+of the buffer still does not parse, it parses only the text before the cursor
+and then closes one open call. If that also fails, the module is suggested.
+
+The bundled provider keeps suggesting `json`, `math` and `time` in every file,
+as before. Which hosts predeclare which of these modules is not yet modeled.
+
+Load paths and lint rules still have their own host assumptions.

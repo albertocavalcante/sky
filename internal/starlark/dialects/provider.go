@@ -33,3 +33,27 @@ func (provider) SemanticRules(dialect string, kind filekind.Kind) builtins.Seman
 	}
 	return rules
 }
+
+// Modules preserves the modules the bundled server has always suggested in
+// every file. Hosts differ in which of them they predeclare.
+func (provider) Modules(string, filekind.Kind) []builtins.TypeDef {
+	return bundledModules
+}
+
+var bundledModules = []builtins.TypeDef{
+	{Name: "json", Methods: methods("decode", "encode", "indent")},
+	{
+		Name:    "math",
+		Methods: methods("ceil", "floor", "round", "sqrt", "pow", "log", "exp"),
+		Fields:  []builtins.Field{{Name: "pi"}, {Name: "e"}, {Name: "inf"}},
+	},
+	{Name: "time", Methods: methods("now", "parse_time", "parse_duration", "time", "from_timestamp")},
+}
+
+func methods(names ...string) []builtins.Signature {
+	out := make([]builtins.Signature, len(names))
+	for i, name := range names {
+		out[i] = builtins.Signature{Name: name}
+	}
+	return out
+}

@@ -95,7 +95,8 @@ func TestCompletion_BuiltinFunctions(t *testing.T) {
 }
 
 func TestCompletion_BuiltinModules(t *testing.T) {
-	s := NewServer(nil)
+	// The bundled provider supplies modules; plain Starlark has none.
+	s := newBundledServer()
 
 	uri := string("file:///test.star")
 	s.mu.Lock()
@@ -136,7 +137,8 @@ func TestCompletion_BuiltinModules(t *testing.T) {
 }
 
 func TestCompletion_ModuleMembers(t *testing.T) {
-	s := NewServer(nil)
+	// The bundled provider supplies modules; plain Starlark has none.
+	s := newBundledServer()
 
 	uri := string("file:///test.star")
 	s.mu.Lock()

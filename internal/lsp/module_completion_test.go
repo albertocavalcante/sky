@@ -1,0 +1,270 @@
+package lsp
+
+import (
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+)
+
+// complete opens content and requests completion at the end of its last line.
+func complete(t *testing.T, s *Server, uri, content string) []protocol.CompletionItem {
+	t.Helper()
+	s.documents[uri] = &Document{URI: uri, Content: content}
+	lines := strings.Split(content, "\n")
+	last := lines[len(lines)-1]
+	params, err := json.Marshal(protocol.CompletionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+			Position:     protocol.Position{Line: uint32(len(lines) - 1), Character: uint32(utf16Len(last))},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.handleCompletion(t.Context(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result.(*protocol.CompletionList).Items
+}
+
+func labelsOfKind(items []protocol.CompletionItem, kind protocol.CompletionItemKind) []string {
+	var labels []string
+	for _, item := range items {
+		if item.Kind == kind {
+			labels = append(labels, item.Label)
+		}
+	}
+	return labels
+}
+
+func labels(items []protocol.CompletionItem) []string {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		out = append(out, item.Label)
+	}
+	return out
+}
+
+func TestPlainCompletionHasNoImplicitModules(t *testing.T) {
+	for _, s := range []*Server{NewServer(nil), NewServerWithProvider(nil, nil)} {
+		for _, content := range []string{"", "js", "ma", "ti", "json.", "json.en", "math.", "math.p", "time.n", "x = json."} {
+			for _, uri := range []string{"file:///main.star", "file:///BUILD.bazel", "file:///main.bzl"} {
+				items := complete(t, s, uri, content)
+				if mods := labelsOfKind(items, protocol.CompletionItemKindModule); len(mods) != 0 {
+					t.Errorf("%s %q offered modules %v", uri, content, mods)
+				}
+				if strings.Contains(content, ".") && len(items) != 0 {
+					t.Errorf("%s %q offered members %v", uri, content, labels(items))
+				}
+			}
+		}
+	}
+}
+
+func TestPlainCompletionKeepsCoreItems(t *testing.T) {
+	s := NewServer(nil)
+	if got := labels(complete(t, s, "file:///main.star", "my_value = 1\npri")); !slices.Contains(got, "print") {
+		t.Errorf("missing print in %v", got)
+	}
+	if got := labels(complete(t, s, "file:///main.star", "my_value = 1\nmy_")); !slices.Equal(got, []string{"my_value"}) {
+		t.Errorf("document symbols = %v", got)
+	}
+}
+
+// recipeModules is a synthetic host that advertises one module for its own
+// file kind and nothing for other documents.
+type recipeModules struct{ builtins.Provider }
+
+func (recipeModules) Modules(dialect string, kind filekind.Kind) []builtins.TypeDef {
+	if dialect != "recipe" || kind != "menu" {
+		return nil
+	}
+	return []builtins.TypeDef{{
+		Name:    "kitchen",
+		Doc:     "Kitchen helpers.",
+		Methods: []builtins.Signature{{Name: "bake"}, {Name: "boil"}},
+		Fields:  []builtins.Field{{Name: "oven_temp", Type: "int"}},
+	}}
+}
+
+func newRecipeServer() *Server {
+	cls := classifier.ClassifierFunc(func(path string) (classifier.Classification, error) {
+		if filepath.Ext(path) == ".menu" {
+			return classifier.Classification{Dialect: "recipe", FileKind: "menu"}, nil
+		}
+		return classifier.Classification{}, errors.New("unknown file")
+	})
+	return NewServerWithDialect(nil, cls, recipeModules{NewDefaultProvider()})
+}
+
+func TestSyntheticModuleProvider(t *testing.T) {
+	s := newRecipeServer()
+	const menu, plain = "file:///dinner.menu", "file:///main.star"
+
+	if got := labelsOfKind(complete(t, s, menu, "kit"), protocol.CompletionItemKindModule); !slices.Equal(got, []string{"kitchen"}) {
+		t.Errorf("module items = %v", got)
+	}
+	members := complete(t, s, menu, "x = kitchen.b")
+	if got := labels(members); !slices.Equal(got, []string{"bake", "boil"}) {
+		t.Fatalf("members = %v", got)
+	}
+	if bake := members[0]; bake.Kind != protocol.CompletionItemKindFunction || bake.InsertText != "bake($0)" ||
+		bake.InsertTextFormat != protocol.InsertTextFormatSnippet || bake.Detail != "kitchen.bake" {
+		t.Errorf("bake item = %+v", bake)
+	}
+	fields := complete(t, s, menu, "kitchen.o")
+	if len(fields) != 1 || fields[0].Label != "oven_temp" || fields[0].Kind != protocol.CompletionItemKindConstant ||
+		fields[0].InsertText != "" || fields[0].Detail != "kitchen.oven_temp" {
+		t.Errorf("field items = %+v", fields)
+	}
+	// Host metadata replaces the standard table rather than adding to it.
+	if got := complete(t, s, menu, "json.en"); len(got) != 0 {
+		t.Errorf("json members in host document = %v", labels(got))
+	}
+	// A plain buffer open in the same server keeps plain behavior.
+	for _, content := range []string{"kit", "kitchen.b", "js"} {
+		if got := labelsOfKind(complete(t, s, plain, content), protocol.CompletionItemKindModule); len(got) != 0 {
+			t.Errorf("plain %q offered modules %v", content, got)
+		}
+		if strings.Contains(content, ".") {
+			if got := complete(t, s, plain, content); len(got) != 0 {
+				t.Errorf("plain %q offered members %v", content, labels(got))
+			}
+		}
+	}
+}
+
+func TestBundledModuleCompletionsPreserved(t *testing.T) {
+	s := newBundledServer()
+	uris := []string{
+		"file:///ws/main.star", "file:///ws/BUILD.bazel", "file:///ws/defs.bzl",
+		"file:///ws/MODULE.bazel", "file:///ws/BUCK", "file:///ws/Tiltfile",
+	}
+	for _, uri := range uris {
+		if got := labelsOfKind(complete(t, s, uri, ""), protocol.CompletionItemKindModule); !slices.Equal(got, []string{"json", "math", "time"}) {
+			t.Errorf("%s modules = %v", uri, got)
+		}
+		if got := labels(complete(t, s, uri, "json.en")); !slices.Equal(got, []string{"encode"}) {
+			t.Errorf("%s json.en = %v", uri, got)
+		}
+		if got := labels(complete(t, s, uri, "time.")); !slices.Equal(got, []string{"now", "parse_time", "parse_duration", "time", "from_timestamp"}) {
+			t.Errorf("%s time. = %v", uri, got)
+		}
+		pi := complete(t, s, uri, "math.p")
+		if got := labels(pi); !slices.Equal(got, []string{"pow", "pi"}) {
+			t.Fatalf("%s math.p = %v", uri, got)
+		}
+		if pi[0].InsertText != "pow($0)" || pi[1].Kind != protocol.CompletionItemKindConstant || pi[1].InsertText != "" {
+			t.Errorf("%s math.p items = %+v", uri, pi)
+		}
+	}
+}
+
+func TestModuleCompletionShadowing(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		want    []string // nil means the module must not be offered
+	}{
+		{"unbound", "x = 1\njson.en", []string{"encode"}},
+		{"global assignment", "json = {}\njson.en", nil},
+		{"later global assignment", "def f():\n    return json.en\njson = {}", nil},
+		{"parameter", "def f(json):\n    return json.en", nil},
+		{"local assignment", "def f():\n    json = {}\n    return json.en", nil},
+		{"other function local", "def f():\n    json = {}\n\ndef g():\n    return json.en", []string{"encode"}},
+		{"loaded alias", "load(\"//tools:defs.bzl\", \"json\")\njson.en", nil},
+		{"loop variable", "for json in []:\n    json.en", nil},
+		{"comprehension", "x = [json.en for json in []]", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newBundledServer()
+			content := tc.content
+			// Complete after the "json.en" occurrence, not at the end of the buffer.
+			before, _, _ := strings.Cut(content, "json.en")
+			prefixContent := before + "json.en"
+			items := completeAt(t, s, "file:///main.star", content, prefixContent)
+			if got := labels(items); !slices.Equal(got, tc.want) && (len(got) != 0 || tc.want != nil) {
+				t.Errorf("members = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// completeAt opens content and completes at the end of upTo, a prefix of content.
+func completeAt(t *testing.T, s *Server, uri, content, upTo string) []protocol.CompletionItem {
+	t.Helper()
+	s.documents[uri] = &Document{URI: uri, Content: content}
+	lines := strings.Split(upTo, "\n")
+	params, err := json.Marshal(protocol.CompletionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+			Position:     protocol.Position{Line: uint32(len(lines) - 1), Character: uint32(utf16Len(lines[len(lines)-1]))},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.handleCompletion(t.Context(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result.(*protocol.CompletionList).Items
+}
+
+func TestModuleNameCompletionShadowing(t *testing.T) {
+	s := newBundledServer()
+	items := complete(t, s, "file:///main.star", "json = {}\njs")
+	if got := labels(items); !slices.Equal(got, []string{"json"}) || items[0].Kind != protocol.CompletionItemKindVariable {
+		t.Errorf("items = %+v, want only the variable", items)
+	}
+	// A function local does not hide the module at module level.
+	items = complete(t, s, "file:///main.star", "def f():\n    time = 1\nti")
+	if got := labelsOfKind(items, protocol.CompletionItemKindModule); !slices.Equal(got, []string{"time"}) {
+		t.Errorf("modules = %v", got)
+	}
+	// Synthetic host modules follow the same precedence.
+	r := newRecipeServer()
+	if got := labels(complete(t, r, "file:///dinner.menu", "def f(kitchen):\n    kitchen.b")); len(got) != 0 {
+		t.Errorf("parameter kitchen offered %v", got)
+	}
+}
+
+func TestModuleCompletionIncompleteEdits(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		want    []string
+	}{
+		{"trailing dot", "x = json.", []string{"decode", "encode", "indent"}},
+		{"bound trailing dot", "json = {}\nx = json.", nil},
+		{"open call", "print(json.en", []string{"encode"}},
+		{"bound open call", "json = {}\nprint(json.en", nil},
+		{"parameter in open call", "def f(json):\n    return str(json.", nil},
+		{"broken later line", "json = {}\njson.en\ndef broken(:", nil},
+		{"unicode before prefix", "s = \"é😀\"; json.en", []string{"encode"}},
+		{"cursor inside name", "json = {}\njson.en|code(1)", nil},
+		{"cursor inside unbound name", "json.en|code(1)", []string{"encode"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newBundledServer()
+			before, _, _ := strings.Cut(tc.content, "\ndef broken")
+			before, _, _ = strings.Cut(before, "|")
+			content := strings.Replace(tc.content, "|", "", 1)
+			got := labels(completeAt(t, s, "file:///main.star", content, before))
+			if !slices.Equal(got, tc.want) && (len(got) != 0 || tc.want != nil) {
+				t.Errorf("members = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
