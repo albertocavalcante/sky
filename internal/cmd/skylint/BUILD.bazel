@@ -12,6 +12,7 @@ go_library(
         "//internal/ci",
         "//internal/starlark/linter",
         "//internal/starlark/linter/buildtools",
+        "//internal/starlark/linter/sarifreport",
         "//internal/starlark/sortutil",
         "//internal/version",
     ],

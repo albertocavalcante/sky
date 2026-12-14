@@ -1,0 +1,20 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "sarifreport",
+    srcs = ["sarifreport.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/linter/sarifreport",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/sarifexport",
+        "//internal/starlark/linter",
+        "@com_github_albertocavalcante_sarif_go//:sarif-go",
+    ],
+)
+
+go_test(
+    name = "sarifreport_test",
+    srcs = ["sarifreport_test.go"],
+    embed = [":sarifreport"],
+    deps = ["//internal/starlark/linter"],
+)

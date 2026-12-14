@@ -1,4 +1,4 @@
-package linter
+package sarifreport
 
 import (
 	"io"
@@ -6,18 +6,19 @@ import (
 	sarif "github.com/albertocavalcante/sarif-go"
 
 	"github.com/albertocavalcante/sky/internal/sarifexport"
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
-// SARIFReporter adapts lint results and source snapshots to SARIF 2.1.0.
+// Reporter adapts lint results and source snapshots to SARIF 2.1.0.
 // It always writes a report: findings it cannot place precisely keep a coarser
 // region, and findings or files it cannot represent at all become tool
 // execution notifications that name the file and line.
-type SARIFReporter struct {
+type Reporter struct {
 	Root, Version string
-	Rules         []*Rule
+	Rules         []*linter.Rule
 }
 
-func (r *SARIFReporter) Report(w io.Writer, result *Result) error {
+func (r *Reporter) Report(w io.Writer, result *linter.Result) error {
 	report, err := sarifexport.New(r.Root, sarifexport.LFLines)
 	if err != nil {
 		return err
@@ -32,9 +33,9 @@ func (r *SARIFReporter) Report(w io.Writer, result *Result) error {
 	for _, f := range result.Findings {
 		level := "note"
 		switch f.Severity {
-		case SeverityError:
+		case linter.SeverityError:
 			level = "error"
-		case SeverityWarning:
+		case linter.SeverityWarning:
 			level = "warning"
 		}
 		finding := sarifexport.Finding{

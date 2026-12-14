@@ -10,6 +10,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
+	"github.com/albertocavalcante/sky/internal/starlark/linter/sarifreport"
 	"github.com/albertocavalcante/sky/internal/version"
 )
 
@@ -159,7 +160,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	case "github":
 		reporter = githubReporter{}
 	case "sarif":
-		reporter = &linter.SARIFReporter{Root: sarifRoot, Version: version.String(), Rules: registry.AllRules()}
+		reporter = &sarifreport.Reporter{Root: sarifRoot, Version: version.String(), Rules: registry.AllRules()}
 	default:
 		writef(stderr, "skylint: unknown format: %s\n", formatFlag)
 		return exitError
