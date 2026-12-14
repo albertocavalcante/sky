@@ -64,7 +64,7 @@ git branch -D <branch>          # squash merges fail -d; the merged PR is the pr
 git worktree remove <path>      # every worktree you created
 ```
 
-- Merge with `gh pr merge --squash --delete-branch`. The repo also deletes head branches on merge.
+- Squash merge, pinned to the reviewed head SHA, with a handwritten subject and body. The repo also deletes head branches on merge.
 - Agents and review tooling use disposable worktrees outside the repo tree and remove them when done. Never leave one registered.
-- A branch is safe to delete only when its tip is an ancestor of `main` or exactly the head of a merged PR. Keep anything with an open PR, commits added after its PR merged, or no PR, and ask its owner.
+- A branch is safe to delete only when its tip is an ancestor of `main` or exactly the head of a merged PR. Keep anything with an open PR, commits added after its PR merged, or no PR, and ask its author.
 - Before force-removing a dirty worktree, look at what is dirty. Archive anything worth keeping first.

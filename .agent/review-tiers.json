@@ -10,7 +10,16 @@
     "internal/ci/*",
     "internal/atomicfile/*",
     "internal/starlark/tester/snapshot*.go",
-    "sky-action/*"
+    "sky-action/*",
+    ".github/workflows/*",
+    ".github/actions/*",
+    "go.mod",
+    "go.sum",
+    "MODULE.bazel",
+    "MODULE.bazel.lock",
+    ".agent/*",
+    "AGENTS.md",
+    ".github/pull_request_template.md"
   ],
   "max_b_lines": 400
 }
