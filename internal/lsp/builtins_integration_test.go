@@ -695,7 +695,7 @@ func TestHoverModuleBinding(t *testing.T) {
 }
 
 func TestBazelCoreHover(t *testing.T) {
-	server := NewServer(nil)
+	server := newBundledServer()
 	for _, file := range []string{"main.bzl", "BUILD.bazel", "WORKSPACE", "MODULE.bazel"} {
 		uri := "file:///workspace/" + file
 		if got := server.getBuiltinHover("len", uri); !strings.Contains(got, "len(") || !strings.Contains(got, "int") {
@@ -732,7 +732,7 @@ func TestBazelCoreHover(t *testing.T) {
 
 func TestBazelHoverRespectsModuleBinding(t *testing.T) {
 	const uri = "file:///main.bzl"
-	server := NewServer(nil)
+	server := newBundledServer()
 	server.documents[uri] = &Document{URI: uri, Content: "len = 42\nvalue = len\n"}
 	params := json.RawMessage(`{"textDocument":{"uri":"file:///main.bzl"},"position":{"line":1,"character":9}}`)
 	result, err := server.handleHover(t.Context(), params)

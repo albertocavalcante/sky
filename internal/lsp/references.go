@@ -11,8 +11,6 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
-	"github.com/albertocavalcante/sky/internal/starlark/classifier"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // handleReferences returns all references to the symbol at the given position.
@@ -45,12 +43,7 @@ func (s *Server) handleReferences(ctx context.Context, params json.RawMessage) (
 
 	log.Printf("references: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
-	// Classify and parse the file
-	cls := classifier.NewDefaultClassifier()
-	classification, err := cls.Classify(path)
-	if err != nil {
-		classification.FileKind = filekind.KindStarlark
-	}
+	classification := classify(s.classifier, path)
 
 	file, err := parseStarlarkFile([]byte(doc.Content), path, classification.FileKind)
 	if err != nil {

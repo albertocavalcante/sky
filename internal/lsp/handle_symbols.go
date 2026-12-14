@@ -7,8 +7,6 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
-	"github.com/albertocavalcante/sky/internal/starlark/classifier"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
 )
 
@@ -29,12 +27,7 @@ func (s *Server) handleDocumentSymbol(ctx context.Context, params json.RawMessag
 	path := uriToPath(p.TextDocument.Uri)
 	log.Printf("documentSymbol: %s", path)
 
-	// Classify the file to determine its kind
-	cls := classifier.NewDefaultClassifier()
-	classification, err := cls.Classify(path)
-	if err != nil {
-		classification.FileKind = filekind.KindStarlark
-	}
+	classification := classify(s.classifier, path)
 
 	// Parse the document
 	file, err := parseStarlarkFile([]byte(doc.Content), path, classification.FileKind)

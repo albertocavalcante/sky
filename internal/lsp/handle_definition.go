@@ -10,7 +10,6 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
@@ -49,7 +48,7 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 
 	log.Printf("definition: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
-	file, err := parseDefinitionFile(path, doc.Content)
+	file, err := parseDefinitionFile(s.classifier, path, doc.Content)
 	if err != nil {
 		log.Printf("definition: parse error: %v", err)
 		return nil, nil
@@ -144,7 +143,7 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 			loc = workspace.FindDefinitionInFile(name, source)
 		default:
 			// An open document shadows the disk, even if unparseable.
-			loc = openDefinition(doc, source, name)
+			loc = s.openDefinition(doc, source, name)
 			id = nil
 		}
 		if s.targetChanged(source, snap, doc, unique) {
@@ -155,19 +154,12 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 	return nil, nil, nil
 }
 
-func parseDefinitionFile(path, content string) (*build.File, error) {
-	// Classify and parse the file
-	cls := classifier.NewDefaultClassifier()
-	classification, err := cls.Classify(path)
-	if err != nil {
-		classification.FileKind = filekind.KindStarlark
-	}
-
-	return parseStarlarkFile([]byte(content), path, classification.FileKind)
+func parseDefinitionFile(cls classifier.Classifier, path, content string) (*build.File, error) {
+	return parseStarlarkFile([]byte(content), path, classify(cls, path).FileKind)
 }
 
-func openDefinition(doc *Document, path, name string) *protocol.Location {
-	tree, err := parseDefinitionFile(path, doc.Content)
+func (s *Server) openDefinition(doc *Document, path, name string) *protocol.Location {
+	tree, err := parseDefinitionFile(s.classifier, path, doc.Content)
 	if err != nil {
 		return nil
 	}

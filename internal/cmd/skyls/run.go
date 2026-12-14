@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/lsp"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects"
 	"github.com/albertocavalcante/sky/internal/version"
 )
 
@@ -87,7 +89,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	defer cancel()
 
 	// Create server
-	server := lsp.NewServer(cancel)
+	server := lsp.NewServerWithDialect(cancel, classifier.NewDefaultClassifier(), dialects.NewProvider())
 
 	// Create stdio connection
 	rwc := &stdioConn{
