@@ -271,9 +271,9 @@ func getModuleMemberCompletions(mod builtins.TypeDef, prefix string) []protocol.
 
 // bindingsAtCompletion returns the names with a lexical binding visible where
 // the completion prefix starts. The prefix may leave the buffer incomplete,
-// so it is replaced by an identifier before parsing. If the buffer still does
-// not parse, the text after the identifier is dropped and an open call is
-// closed. A buffer that cannot be repaired yields no bindings.
+// so it is replaced by a placeholder identifier before parsing. If the buffer
+// still does not parse, the text after the placeholder is dropped and an open
+// call is closed. A buffer that cannot be repaired yields no bindings.
 func (s *Server) bindingsAtCompletion(uri, content string, pos protocol.Position, prefix string) map[string]bool {
 	lineStart := 0
 	for range pos.Line {
@@ -289,10 +289,9 @@ func (s *Server) bindingsAtCompletion(uri, content string, pos protocol.Position
 	if start < lineStart {
 		return nil
 	}
-	ident, _, _ := strings.Cut(prefix, ".")
-	if ident == "" {
-		ident = "_"
-	}
+	// Any identifier works: its scope chain, not its name, is what matters.
+	// A fixed one avoids prefixes such as "in" that parse as keywords.
+	const ident = "_"
 	head := content[:start] + ident
 	path := uriToPath(uri)
 	for _, candidate := range []string{head + content[cursor:], head, head + ")"} {
@@ -313,7 +312,7 @@ func (s *Server) bindingsAtCompletion(uri, content string, pos protocol.Position
 			}
 			return visible
 		}
-		// Text after the cursor can extend the identifier, as in json.en|code.
+		// Text after the cursor can extend the placeholder, as in json.en|code.
 	}
 	return nil
 }

@@ -49,9 +49,10 @@ without this capability, and a nil provider, offer no modules.
 
 A binding of the same name in the document hides the module, including
 parameters, local and loaded names. While the user is typing, the server
-replaces the dotted prefix with its first name before parsing. When the rest
+replaces the dotted prefix with a placeholder name before parsing. When the rest
 of the buffer still does not parse, it parses only the text before the cursor
 and then closes one open call. If that also fails, the module is suggested.
+Other unclosed brackets and unfinished blocks are not repaired yet.
 
 The bundled provider keeps suggesting `json`, `math` and `time` in every file,
 as before. Which hosts predeclare which of these modules is not yet modeled.

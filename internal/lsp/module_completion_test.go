@@ -93,7 +93,7 @@ func (recipeModules) Modules(dialect string, kind filekind.Kind) []builtins.Type
 		Doc:     "Kitchen helpers.",
 		Methods: []builtins.Signature{{Name: "bake"}, {Name: "boil"}},
 		Fields:  []builtins.Field{{Name: "oven_temp", Type: "int"}},
-	}}
+	}, {Name: "input"}}
 }
 
 func newRecipeServer() *Server {
@@ -193,7 +193,7 @@ func TestModuleCompletionShadowing(t *testing.T) {
 			before, _, _ := strings.Cut(content, "json.en")
 			prefixContent := before + "json.en"
 			items := completeAt(t, s, "file:///main.star", content, prefixContent)
-			if got := labels(items); !slices.Equal(got, tc.want) && (len(got) != 0 || tc.want != nil) {
+			if got := labels(items); !slices.Equal(got, tc.want) {
 				t.Errorf("members = %v, want %v", got, tc.want)
 			}
 		})
@@ -234,6 +234,13 @@ func TestModuleNameCompletionShadowing(t *testing.T) {
 	}
 	// Synthetic host modules follow the same precedence.
 	r := newRecipeServer()
+	// A prefix that is also a keyword must not defeat shadowing.
+	if got := labelsOfKind(complete(t, r, "file:///dinner.menu", "in"), protocol.CompletionItemKindModule); !slices.Equal(got, []string{"input"}) {
+		t.Errorf("unbound in offered modules %v", got)
+	}
+	if got := labelsOfKind(complete(t, r, "file:///dinner.menu", "input = 1\nin"), protocol.CompletionItemKindModule); len(got) != 0 {
+		t.Errorf("bound input offered module %v", got)
+	}
 	if got := labels(complete(t, r, "file:///dinner.menu", "def f(kitchen):\n    kitchen.b")); len(got) != 0 {
 		t.Errorf("parameter kitchen offered %v", got)
 	}
@@ -252,6 +259,8 @@ func TestModuleCompletionIncompleteEdits(t *testing.T) {
 		{"parameter in open call", "def f(json):\n    return str(json.", nil},
 		{"broken later line", "json = {}\njson.en\ndef broken(:", nil},
 		{"unicode before prefix", "s = \"é😀\"; json.en", []string{"encode"}},
+		{"bound unicode before prefix", "json = {}\ns = \"é😀\"; json.en", nil},
+		{"bound with CRLF", "json = {}\r\nx = 1\r\njson.en", nil},
 		{"cursor inside name", "json = {}\njson.en|code(1)", nil},
 		{"cursor inside unbound name", "json.en|code(1)", []string{"encode"}},
 	}
@@ -262,7 +271,7 @@ func TestModuleCompletionIncompleteEdits(t *testing.T) {
 			before, _, _ = strings.Cut(before, "|")
 			content := strings.Replace(tc.content, "|", "", 1)
 			got := labels(completeAt(t, s, "file:///main.star", content, before))
-			if !slices.Equal(got, tc.want) && (len(got) != 0 || tc.want != nil) {
+			if !slices.Equal(got, tc.want) {
 				t.Errorf("members = %v, want %v", got, tc.want)
 			}
 		})
