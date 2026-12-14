@@ -14,7 +14,7 @@ func TestWatchedFileReplacedByFIFO(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "defs.bzl")
 	createTestFile(t, root, "defs.bzl", "old = 1\n")
-	load := diskSymbols(root, path, "defs.bzl")
+	load := NewWorkspaceIndex(root).diskSymbols(path, "defs.bzl")
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}

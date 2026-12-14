@@ -15,6 +15,7 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
 )
 
@@ -22,7 +23,8 @@ import (
 // During startup, searches see complete files as they arrive. Saved files
 // are immediately visible even while discovery is still in progress.
 type WorkspaceIndex struct {
-	mu sync.RWMutex
+	classifier classifier.Classifier
+	mu         sync.RWMutex
 
 	root                        string
 	generation, clearGeneration uint64
@@ -108,8 +110,8 @@ func (w *WorkspaceIndex) Clear() {
 
 // fileSymbols retains only compact selections from a parsed source. A failed
 // parse replaces any previous declarations with an empty set.
-func fileSymbols(path, content string) []SymbolDef {
-	tree, err := parseDefinitionFile(path, content)
+func (w *WorkspaceIndex) fileSymbols(path, content string) []SymbolDef {
+	tree, err := parseDefinitionFile(w.classifier, path, content)
 	if err != nil {
 		return nil
 	}
@@ -186,13 +188,13 @@ func (s *Server) indexSavedDocument(uri, content string) {
 	}
 	path, _ := w.workspacePath(uri)
 	if path != "" {
-		w.publishFile(path, fileSymbols(path, content), nil)
+		w.publishFile(path, w.fileSymbols(path, content), nil)
 	}
 }
 
 // Open beneath the workspace root. A nonblocking open lets us inspect the
 // actual descriptor even when a regular file has been replaced by a FIFO.
-func readSymbols(root *os.Root, path, rel string) ([]SymbolDef, error) {
+func (w *WorkspaceIndex) readSymbols(root *os.Root, path, rel string) ([]SymbolDef, error) {
 	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
@@ -206,12 +208,12 @@ func readSymbols(root *os.Root, path, rel string) ([]SymbolDef, error) {
 	if err != nil {
 		return nil, err
 	}
-	return fileSymbols(path, string(data)), nil
+	return w.fileSymbols(path, string(data)), nil
 }
 
 // A query may arrive midway through a replacement. Retry transient read
 // errors, but cache a successful read even when the file declares no names.
-func diskSymbols(dir, path, rel string) func() []SymbolDef {
+func (w *WorkspaceIndex) diskSymbols(path, rel string) func() []SymbolDef {
 	var mu sync.Mutex
 	var defs []SymbolDef
 	var loaded bool
@@ -219,12 +221,12 @@ func diskSymbols(dir, path, rel string) func() []SymbolDef {
 		mu.Lock()
 		defer mu.Unlock()
 		if !loaded {
-			root, err := os.OpenRoot(dir)
+			root, err := os.OpenRoot(w.root)
 			if err != nil {
 				return nil
 			}
 			defer func() { _ = root.Close() }()
-			defs, err = readSymbols(root, path, rel)
+			defs, err = w.readSymbols(root, path, rel)
 			loaded = err == nil
 		}
 		return defs
@@ -261,7 +263,7 @@ func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
 		}
 		switch change.Type {
 		case changed:
-			w.publish(path, diskSymbols(w.root, path, rel), nil)
+			w.publish(path, w.diskSymbols(path, rel), nil)
 		case deleted:
 			w.remove(path)
 		}
@@ -363,6 +365,7 @@ func (s *Server) ensureWorkspace() *WorkspaceIndex {
 	defer s.mu.Unlock()
 	if s.workspace == nil && s.rootURI != "" {
 		s.workspace = NewWorkspaceIndex(index.New(uriToPath(s.rootURI)).Root())
+		s.workspace.classifier = s.classifier
 	}
 	return s.workspace
 }
@@ -384,7 +387,7 @@ func (w *WorkspaceIndex) build(scan *workspaceScan) {
 		if err != nil {
 			continue
 		}
-		defs, err := readSymbols(root, path, rel)
+		defs, err := w.readSymbols(root, path, rel)
 		if err != nil {
 			log.Printf("workspace index error: %s: %v", path, err)
 			continue

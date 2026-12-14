@@ -16,6 +16,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
@@ -42,8 +43,9 @@ type Server struct {
 	lintDriver *linter.Driver
 	checker    *checker.Checker
 
-	// Builtins provider for completion and hover
-	builtins builtins.Provider
+	// Language services are fixed at construction and shared by requests.
+	builtins   builtins.Provider
+	classifier classifier.Classifier
 
 	// Workspace index for cross-file features
 	workspace *WorkspaceIndex
@@ -59,16 +61,21 @@ type Document struct {
 	Content string
 }
 
-// NewServer creates a new LSP server with default configuration.
-// It initializes a default builtins provider from proto/JSON data
-// to provide completion and hover for Bazel and Starlark builtins.
+// NewServer uses standard Starlark builtins regardless of the document name.
 func NewServer(onExit func()) *Server {
 	return NewServerWithProvider(onExit, NewDefaultProvider())
 }
 
-// NewServerWithProvider creates a new LSP server with a custom builtins provider.
-// If provider is nil, the server will use hardcoded fallback builtins.
+// NewServerWithProvider uses plain Starlark classification with a custom provider.
+// A nil provider retains the hardcoded completion fallback.
 func NewServerWithProvider(onExit func(), provider builtins.Provider) *Server {
+	return NewServerWithDialect(onExit, nil, provider)
+}
+
+// NewServerWithDialect uses the supplied file classifier and builtin provider.
+// Both must support concurrent requests and workspace indexing. A nil classifier
+// selects standard Starlark for every file.
+func NewServerWithDialect(onExit func(), cls classifier.Classifier, provider builtins.Provider) *Server {
 	// Set up linter with buildtools rules
 	registry := linter.NewRegistry()
 	_ = registry.Register(buildtools.AllRules()...)
@@ -82,6 +89,7 @@ func NewServerWithProvider(onExit func(), provider builtins.Provider) *Server {
 		lintDriver: lintDriver,
 		checker:    chk,
 		builtins:   provider,
+		classifier: cls,
 		onExit:     onExit,
 	}
 }

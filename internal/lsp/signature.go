@@ -11,8 +11,6 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
-	"github.com/albertocavalcante/sky/internal/starlark/classifier"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // handleSignatureHelp returns signature information for the function call at the cursor position.
@@ -239,12 +237,7 @@ func (s *Server) getBuiltinSignature(name string, uri string) *builtins.Signatur
 func (s *Server) getDocumentFunctionSignature(content, name string, uri string) *builtins.Signature {
 	path := uriToPath(uri)
 
-	// Classify the file
-	cls := classifier.NewDefaultClassifier()
-	classification, err := cls.Classify(path)
-	if err != nil {
-		classification.FileKind = filekind.KindStarlark
-	}
+	classification := classify(s.classifier, path)
 
 	// For signature help, we need to handle incomplete code gracefully.
 	// If parse fails, try parsing just the portion before the cursor position.

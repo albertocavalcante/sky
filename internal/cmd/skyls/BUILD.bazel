@@ -7,6 +7,8 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/lsp",
+        "//internal/starlark/classifier",
+        "//internal/starlark/dialects",
         "//internal/version",
     ],
 )

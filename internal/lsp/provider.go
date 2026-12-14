@@ -2,29 +2,43 @@
 package lsp
 
 import (
+	"fmt"
+
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
-	"github.com/albertocavalcante/sky/internal/starlark/dialects"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
-// NewDefaultProvider supplies the builtin sources shipped with Sky.
+// NewDefaultProvider supplies the standard Starlark documentation.
 func NewDefaultProvider() builtins.Provider {
-	return dialects.NewProvider()
+	return standardProvider{loader.NewJSONProvider()}
 }
 
-// getDialectAndKind determines the dialect and file kind based on the document URI.
-// Uses the classifier to determine file type from the path.
-func (s *Server) getDialectAndKind(uri string) (string, filekind.Kind) {
-	path := uriToPath(uri)
+type standardProvider struct {
+	data *loader.JSONProvider
+}
 
-	// Use the default classifier to determine dialect and kind from path
-	cls := classifier.NewDefaultClassifier()
-	classification, err := cls.Classify(path)
-	if err != nil {
-		// Fallback to generic starlark if classification fails
-		return "starlark", filekind.KindUnknown
+func (standardProvider) SupportedDialects() []string { return []string{"starlark"} }
+
+func (p standardProvider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtins, error) {
+	if dialect != "starlark" || kind != filekind.KindStarlark {
+		return builtins.Builtins{}, fmt.Errorf("unsupported Starlark dialect or file kind: %s/%s", dialect, kind)
 	}
+	return p.data.Builtins(dialect, kind)
+}
 
-	return classification.Dialect, classification.FileKind
+// Use the same fallback for parsing and builtin lookup.
+func classify(cls classifier.Classifier, path string) classifier.Classification {
+	if cls != nil {
+		if c, err := cls.Classify(path); err == nil {
+			return c
+		}
+	}
+	return classifier.Classification{Dialect: "starlark", FileKind: filekind.KindStarlark}
+}
+
+func (s *Server) getDialectAndKind(uri string) (string, filekind.Kind) {
+	c := classify(s.classifier, uriToPath(uri))
+	return c.Dialect, c.FileKind
 }
