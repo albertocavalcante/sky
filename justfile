@@ -61,6 +61,18 @@ lint-sh:
     shellcheck $(find . -name '*.sh' -not -path './vendor/*' -not -path './bazel-*')
     shfmt -d -i 2 -ci $(find . -name '*.sh' -not -path './vendor/*' -not -path './bazel-*')
 
+# Build every CLI (linux/amd64, release flags) and print its size in bytes
+size:
+    tools/binary-size/binary-size.sh measure
+
+# Fail if a binary grew past its budget in .binary-size.json
+size-check:
+    tools/binary-size/binary-size.sh check
+
+# Rewrite .binary-size.json from a fresh measurement (explain it in the PR)
+size-update:
+    tools/binary-size/binary-size.sh update
+
 # Test the GitHub Action install script (offline)
 test-action-install:
     bash sky-action/install_test.sh
