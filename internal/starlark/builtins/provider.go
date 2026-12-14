@@ -100,6 +100,13 @@ type Provider interface {
 	SupportedDialects() []string
 }
 
+// HoverFallback is an optional provider capability for documentation that
+// should only be consulted after a successful lookup has no matching name.
+// These declarations do not participate in completion or signature help.
+type HoverFallback interface {
+	HoverFallback(dialect string, kind filekind.Kind, name string) Builtins
+}
+
 // ProviderFunc is a function type that implements Provider.
 type ProviderFunc func(dialect string, kind filekind.Kind) (Builtins, error)
 
