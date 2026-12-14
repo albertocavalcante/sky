@@ -1,6 +1,10 @@
 package lsp
 
-import "github.com/albertocavalcante/sky/internal/protocol"
+import (
+	"github.com/bazelbuild/buildtools/build"
+
+	"github.com/albertocavalcante/sky/internal/protocol"
+)
 
 // Semantic token types - indices into the legend.
 // Order matters! These are encoded as integers in LSP responses.
@@ -84,6 +88,7 @@ const (
 	SymbolParameter                   // function parameter
 	SymbolGlobal                      // module-level variable
 	SymbolImported                    // imported via load()
+	SymbolFunction                    // declared with def
 	SymbolBuiltin                     // builtin function/type
 )
 
@@ -91,6 +96,10 @@ const (
 type Scope struct {
 	parent  *Scope
 	symbols map[string]SymbolKind
+	// All scopes share the file's bindings. Declarations are visible even
+	// before their first textual occurrence.
+	bindings     map[any]map[string]build.Expr
+	declarations map[string]build.Expr
 }
 
 // NewScope creates a new scope, optionally with a parent.
@@ -99,6 +108,13 @@ func NewScope(parent *Scope) *Scope {
 		parent:  parent,
 		symbols: make(map[string]SymbolKind),
 	}
+}
+
+func (s *Scope) child(node build.Expr) *Scope {
+	child := NewScope(s)
+	child.bindings = s.bindings
+	child.declarations = s.bindings[node]
+	return child
 }
 
 // Define adds a symbol to the current scope.
@@ -110,6 +126,16 @@ func (s *Scope) Define(name string, kind SymbolKind) {
 func (s *Scope) Lookup(name string) (SymbolKind, bool) {
 	if kind, ok := s.symbols[name]; ok {
 		return kind, true
+	}
+	if decl := s.declarations[name]; decl != nil {
+		switch decl.(type) {
+		case *build.DefStmt:
+			return SymbolFunction, true
+		case *build.LoadStmt:
+			return SymbolImported, true
+		default:
+			return SymbolLocal, true
+		}
 	}
 	if s.parent != nil {
 		return s.parent.Lookup(name)

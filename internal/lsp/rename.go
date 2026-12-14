@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -263,8 +264,12 @@ type lexicalOccurrence struct {
 // lexicalBindings records declarations and the evaluation scope of each
 // requested name. Definition and rename must agree on when a binding is
 // visible, including inside defaults and comprehension iterables.
-func lexicalBindings(file *build.File, first, second string) (map[any]map[string]build.Expr, []lexicalOccurrence) {
-	_, skip := classifyIdents(file)
+// With no requested names it collects just the declarations for highlighting.
+func lexicalBindings(file *build.File, names ...string) (map[any]map[string]build.Expr, []lexicalOccurrence) {
+	var skip map[*build.Ident]bool
+	if len(names) != 0 {
+		_, skip = classifyIdents(file)
+	}
 
 	withDefault := parameterDefaults(file)
 
@@ -275,18 +280,17 @@ func lexicalBindings(file *build.File, first, second string) (map[any]map[string
 		}
 		return false
 	}
-	// chain returns the scopes enclosing a node, innermost first, ending
-	// with the module (the file).
-	chain := func(stack []build.Expr) []any {
-		out := []any{}
+	// Find only the nearest declaring scope. Avoid allocating a chain for
+	// every expression when collecting declarations for the whole file.
+	owner := func(stack []build.Expr) any {
 		for i := len(stack) - 1; i >= 0; i-- {
 			if isScope(stack[i]) {
-				out = append(out, stack[i])
+				return stack[i]
 			}
 		}
-		return append(out, file)
+		return file
 	}
-	// useChain is chain for a use: path is the ancestors of the node followed
+	// useChain returns scopes innermost first. The path contains ancestors followed
 	// by the node itself. A parameter default and the first iterable of a
 	// comprehension are evaluated in the scope enclosing the def, lambda or
 	// comprehension, so that scope is left out of their chain.
@@ -335,13 +339,13 @@ func lexicalBindings(file *build.File, first, second string) (map[any]map[string
 
 	var occs []lexicalOccurrence
 	note := func(name string, stack []build.Expr, node build.Expr) {
-		if name == first || name == second {
+		if slices.Contains(names, name) {
 			occs = append(occs, lexicalOccurrence{name, node, useChain(append(stack[:len(stack):len(stack)], node))})
 		}
 	}
 
 	build.Walk(file, func(expr build.Expr, stack []build.Expr) {
-		outer := chain(stack)[0]
+		outer := owner(stack)
 		var parent build.Expr
 		if len(stack) > 0 {
 			parent = stack[len(stack)-1]
