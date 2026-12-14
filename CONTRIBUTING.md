@@ -11,6 +11,9 @@ just lint
 just test
 ```
 
+Binary sizes are budgeted per CLI (`just size-check`; see
+[docs/binary-size.md](docs/binary-size.md)).
+
 Go-only iteration is also supported:
 
 ```bash
