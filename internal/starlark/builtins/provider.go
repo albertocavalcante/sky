@@ -157,3 +157,15 @@ func (c *ChainProvider) SupportedDialects() []string {
 	}
 	return result
 }
+
+// SemanticRules describes host-specific highlights. The zero value uses
+// standard Starlark. Callers treat both slices as read-only.
+type SemanticRules struct {
+	LabelPrefixes []string
+	Namespaces    []string
+}
+
+// SemanticProvider optionally supplies highlighting rules for a document.
+type SemanticProvider interface {
+	SemanticRules(dialect string, kind filekind.Kind) SemanticRules
+}

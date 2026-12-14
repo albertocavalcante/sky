@@ -26,6 +26,17 @@ implementations and keep classification fast and deterministic. Workspace
 indexing uses the same classifier for files it already discovers. Classifying
 a new extension does not add that extension to workspace discovery.
 
-This separation covers builtin lookup and the existing classifier-driven
-parsing paths. Semantic tokens, module suggestions, load paths and lint rules
-still have their own host assumptions.
+## Semantic highlighting
+
+The plain server treats label-shaped strings as strings and gives no special
+meaning to `native`. An optional `builtins.SemanticProvider` can supply label
+prefixes and namespace names for each document. Lexical bindings take
+precedence over namespace names. Full and range requests use the same rules.
+
+The bundled provider recognizes strings starting with `//`, `:` or `@` in
+Bazel and Buck2 files. This is a highlighting heuristic. It does not validate
+or resolve labels. Only Bazel extension files get the `native` namespace.
+The default classifier currently treats all `.bzl` files as Bazel.
+
+Module suggestions, load paths and lint rules still have their own host
+assumptions.

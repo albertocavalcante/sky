@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 )
 
 func sameRangeCount(tokens []SemanticToken) int {
@@ -23,12 +25,12 @@ func TestSemanticTokens_LoadWithoutAliasDoesNotOverlap(t *testing.T) {
 	if n := sameRangeCount(tokenizeContent(content)); n != 0 {
 		t.Errorf("%d token pairs share a range without overlappingTokenSupport", n)
 	}
-	if n := sameRangeCount(tokenizeContentWith(content, true)); n != 1 {
+	if n := sameRangeCount(tokenizeContentWith(content, true, builtins.SemanticRules{})); n != 1 {
 		t.Errorf("with overlappingTokenSupport the string and variable tokens are both kept, got %d overlapping pairs", n)
 	}
 	// An alias gives the two names different ranges: nothing to merge.
 	aliased := "load(\":f.bzl\", a = \"foo\")\n"
-	if len(tokenizeContent(aliased)) != len(tokenizeContentWith(aliased, true)) {
+	if len(tokenizeContent(aliased)) != len(tokenizeContentWith(aliased, true, builtins.SemanticRules{})) {
 		t.Error("aliased load tokens must not be dropped")
 	}
 }
