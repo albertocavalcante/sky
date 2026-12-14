@@ -81,8 +81,8 @@ gh pr create --fill-first --web=false   # then edit title/body to the format abo
 gh pr checks <PR_NUMBER> --watch
 ```
 
-Pushing and opening a PR are outward-facing. An agent does them only when the
-user has asked for it in the current task.
+An agent pushes its branch and opens the PR without asking when the work is in
+the scope of its task. See "Agent autonomy" below.
 
 ## CI failures
 
@@ -107,10 +107,37 @@ Every change is reviewed. The tier decides when.
 
 | Tier | What | Rule |
 |---|---|---|
-| A: review first | Paths listed in `.agent/review-tiers.json` (transport, install and store code, protocol, CLI `run.go`, CI, snapshots, the action, workflows, manifests, lockfiles), diffs over 400 lines, or the `review:first` label | An independent review is read, and the owner approves, before merge |
+| A: review first | Paths listed in `.agent/review-tiers.json` (transport, install and store code, protocol, CLI `run.go`, CI, snapshots, the action, workflows, manifests, lockfiles), diffs over 400 lines, or the `review:first` label | An independent review of the exact head reports merge-ready, the verdict is recorded on the PR, and CI is green, before merge |
 | B: merge, then review | Small and isolated, new tests fail without the fix | Merge when CI is green; review the merged commit right after |
 | C: docs or tests only | Nothing runs differently | Merge when CI is green |
 
 - If unsure, treat it as A. The labels `review:first` and `review:after` override the computed tier for one PR.
 - Anything found after a merge becomes a tracked follow-up issue (a checklist item with a link to the comment), never a lost comment.
 - A green CI run is evidence, not review. Tests must be shown to fail without the fix (run them against the base) before a PR is tier B.
+
+## Agent autonomy
+
+Agents finish the work without waiting for the owner. Review and CI are the
+gates, not owner approval.
+
+- **Merge.** An agent merges its own PR once the tier rule is met. For tier A
+  the reviewer is a different agent from the author, reviews the complete final
+  diff, and re-reviews after every change. The PR records the reviewed head SHA,
+  the findings and what was not verified. Merge that exact head.
+- **Decide.** When a design choice is open, pick the option that best fits the
+  rules in this directory, state the choice and the tradeoff that would reverse
+  it in the PR body, and continue. The owner can reverse it afterwards.
+- **Follow up.** Anything left unfixed becomes an issue with its impact, next
+  action and acceptance criteria.
+- **Stale work.** Close a Dependabot or agent PR that is superseded or
+  conflicting, with a comment that says why.
+
+Only these need the owner first:
+
+| Action | Why |
+|---|---|
+| Publishing a release or tag, or changing what a release ships | Users install it; it cannot be recalled |
+| Changing secrets, repository visibility, the license or branch rulesets | Access and legal boundaries |
+| Merging over a failing technical check | CI is the gate that replaces approval |
+| Deleting unmerged work that another person or agent created | It may be the only copy |
+| Removing a shipped command, flag or output format | It breaks existing users |
