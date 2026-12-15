@@ -24,8 +24,10 @@ import (
 //   - input that parses: formatting succeeds, the output parses, and
 //     formatting the output again returns it unchanged
 //
-// A failing input that is tracked by an issue belongs in testdata/fuzz/<target>
-// with a comment naming the issue, and in knownFailures.
+// A failing input that is tracked by an issue belongs in knownFailures and in
+// testdata/fuzz/<target>. Go's corpus file format cannot carry comments, so the
+// corpus file name carries the issue number (for example
+// lone-single-quote-issue-157).
 
 // fuzzKind maps a fuzz-provided byte onto one of propertyKinds.
 func fuzzKind(i uint8) filekind.Kind {
@@ -51,7 +53,7 @@ func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
 		if isKnownFailure(e, kind, "no-panic", data) {
 			return
 		}
-		out, err, p := safeFormat(e, data, path, kind)
+		out, p, err := safeFormat(e, data, path, kind)
 		if p != nil && isKnownPanic(p) {
 			return
 		}
