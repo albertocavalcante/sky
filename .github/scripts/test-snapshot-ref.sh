@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Copyright 2026 Alberto Cavalcante. See LICENSE for licensing terms.
-# Fixture tests for resolve-snapshot.sh and check-snapshot-action-pins.sh.
+# Fixture tests for resolve-snapshot.sh.
 # Must stay runnable under macOS /bin/bash 3.2 as well as modern bash.
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 resolver=${RESOLVER:-$script_dir/resolve-snapshot.sh}
-pin_checker=$script_dir/check-snapshot-action-pins.sh
 fixture_dir=$(mktemp -d)
+done_ok=0
 cleanup() {
   local rc=$?
+  # A fatal expansion error can exit 0 under bash 3.2; require the sentinel.
+  [[ $rc != 0 || $done_ok == 1 ]] || rc=1
   rm -rf "$fixture_dir"
   exit "$rc"
 }
@@ -114,7 +116,10 @@ reject 'use main or a full' INPUT_REF="${trusted:0:12}"
 reject 'use main or a full' INPUT_REF="${trusted}0"
 # Deliberately test literal shell syntax as data, with an absolute sentinel.
 reject 'use main or a full' INPUT_REF="\$(touch '$fixture_dir/should-not-exist')"
-[[ ! -e "$fixture_dir/should-not-exist" ]]
+[[ ! -e "$fixture_dir/should-not-exist" ]] || {
+  echo 'shell syntax in INPUT_REF was executed' >&2
+  exit 1
+}
 # The checkout must be the captured SHA, and must have full history.
 reject 'checkout differs from captured main' GITHUB_SHA="$ancestor"
 reject_in "$fixture_dir/shallow" 'full history required' GITHUB_SHA="$merged"
@@ -132,46 +137,16 @@ accept "$trusted"
 # A later source checkout consumes the selected object, not the mutable branch.
 selected=$(invoke INPUT_REF="$ancestor")
 git -C "$repo" checkout -q --detach "$selected"
-[[ $(git -C "$repo" rev-parse HEAD) == "$ancestor" ]]
+[[ $(git -C "$repo" rev-parse HEAD) == "$ancestor" ]] || {
+  echo 'checkout did not land on the selected commit' >&2
+  exit 1
+}
 
-# Pin-drift checker: a pinned local action must match its current source.
-pins=$fixture_dir/pins
-mkdir -p "$pins/.github/actions/a" "$pins/.github/actions/b" "$pins/.github/workflows"
-git init -q -b main "$pins"
-git -C "$pins" config user.name 'Snapshot fixture'
-git -C "$pins" config user.email 'fixture@example.invalid'
-echo one >"$pins/.github/actions/a/action.yml"
-echo one >"$pins/.github/actions/b/action.yml"
-git -C "$pins" add .
-git -C "$pins" -c commit.gpgsign=false commit -qm actions
-pinned=$(git -C "$pins" rev-parse HEAD)
-write_workflow() {
-  {
-    echo 'jobs:'
-    for pin in "$@"; do echo "  - uses: albertocavalcante/sky/.github/actions/$pin # no corresponding tag"; done
-  } >"$pins/.github/workflows/release.yml"
-}
-check_pins() { "$pin_checker" "$pins/.github/workflows/release.yml" "$pins" >"$fixture_dir/output" 2>"$fixture_dir/error"; }
-expect_pin_failure() {
-  if check_pins; then
-    echo "pin checker accepted: $1" >&2
-    exit 1
-  fi
-  grep -Fq -- "$1" "$fixture_dir/error" || {
-    echo "pin checker failed for the wrong reason (want '$1'): $(cat "$fixture_dir/error")" >&2
-    exit 1
-  }
-}
-write_workflow "a@$pinned" "b@$pinned"
-check_pins
-write_workflow "a@$pinned"
-expect_pin_failure 'expected exactly 2 pinned'
-write_workflow "a@$pinned" "b@$pinned" "b@$pinned"
-expect_pin_failure 'expected exactly 2 pinned'
-write_workflow "a@$pinned" "b@${untrusted}"
-expect_pin_failure 'not an ancestor'
-echo two >"$pins/.github/actions/b/action.yml"
-git -C "$pins" -c commit.gpgsign=false commit -qam 'change b'
-write_workflow "a@$pinned" "b@$pinned"
-expect_pin_failure 'b changed after pinned'
+# A graft file must not make an outside commit look like main history.
+mkdir -p "$repo/.git/info"
+git -C "$repo" checkout -q --detach "$trusted"
+printf '%s %s\n' "$trusted" "$untrusted" >"$repo/.git/info/grafts"
+reject 'outside captured main history' INPUT_REF="$untrusted"
+rm -f "$repo/.git/info/grafts"
+done_ok=1
 echo 'Snapshot trust/selection fixtures pass.'

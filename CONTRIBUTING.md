@@ -70,11 +70,11 @@ outside that history are refused before authentication or builds.
 
 A selected SHA must be on `main`'s first-parent line, so a commit that entered
 only through a merge commit's second parent is refused, as is a shallow checkout.
-Builds run on GitHub-hosted runners with the Go build cache and module cache in a
-private scratch directory that is deleted afterwards. The auth and Go setup
-actions are pinned by SHA in `release.yml`; a pull request check fails when
-`.github/actions/` changes after the pinned commit, and the fix is to bump the
-pin.
+The build job loads the auth and Go setup actions from the workflow's own
+trusted commit (protected `main`) and checks the selected commit out into `src/`
+as sources only, so the selected commit cannot supply action code. Builds run on
+GitHub-hosted runners with the Go build and module caches in a private scratch
+directory that is deleted afterwards.
 
 Every platform build and its summary use the same validated commit and version.
 Snapshot builds fetch private modules with short-lived authentication into a

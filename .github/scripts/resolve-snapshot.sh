@@ -15,7 +15,7 @@ fail() {
 
 repo=$1
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=file GIT_NO_LAZY_FETCH=1
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=file GIT_NO_LAZY_FETCH=1 GIT_GRAFT_FILE=/dev/null
 read_git() { git --no-replace-objects -C "$repo" -c core.hooksPath=/dev/null "$@"; }
 [[ $(read_git rev-parse --is-shallow-repository) == false ]] || fail 'full history required'
 [[ $(read_git cat-file -t "$GITHUB_SHA") == commit ]] || fail 'captured main is not a commit'

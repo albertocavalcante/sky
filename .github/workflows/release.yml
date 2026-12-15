@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release.yml'
-      - '.github/actions/**'
       - '.github/scripts/*snapshot*.sh'
   workflow_dispatch:
     inputs:
@@ -21,13 +20,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
     name: Snapshot selection tests
-    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     timeout-minutes: 5
@@ -45,14 +44,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: bash .github/scripts/test-snapshot-ref.sh
-      - name: Check pinned action sources are current
-        run: bash .github/scripts/check-snapshot-action-pins.sh
 
   resolve:
     name: Resolve trusted snapshot
     if: github.event_name != 'pull_request'
     needs: validate
-    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     timeout-minutes: 5
@@ -80,7 +77,7 @@ jobs:
           INPUT_REF: ${{ inputs.ref }}
         shell: bash
         run: |
-          read_git() { git --no-replace-objects -C "$GITHUB_WORKSPACE" -c core.hooksPath=/dev/null "$@"; }
+          read_git() { GIT_GRAFT_FILE=/dev/null git --no-replace-objects -C "$GITHUB_WORKSPACE" -c core.hooksPath=/dev/null "$@"; }
           commit=$(.github/scripts/resolve-snapshot.sh "$GITHUB_WORKSPACE")
           commit_date=$(read_git show -s --format=%cI "$commit")
           timestamp=$(date -u -d "$commit_date" +%Y%m%d%H%M%S)
@@ -133,19 +130,30 @@ jobs:
             printf 'GOCACHE=%s/build\n' "$scratch"
           } >>"$GITHUB_ENV"
           printf 'dir=%s\n' "$scratch" >>"$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Actions always come from the workflow's own trusted commit (protected
+      # main); the selected commit below only supplies sources.
+      - name: Check out trusted workflow actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Check out selected sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve.outputs.commit }}
+          path: src
           fetch-depth: 1
           persist-credentials: false
 
-      # No tag exists for this source pin. Never load auth from the selected checkout.
-      - name: Authenticate private modules using reviewed action source
-        uses: albertocavalcante/sky/.github/actions/setup-cst-private-auth@423ef04490b88c60b3d6639550716984464eda1b # no corresponding tag
+      - name: Authenticate private modules
+        uses: ./.github/actions/setup-cst-private-auth
       - name: Setup Go
-        uses: albertocavalcante/sky/.github/actions/setup-go-verified@22b20f1f5abe8e9a1441d518b7da038bb5e8c9aa # no corresponding tag
+        uses: ./.github/actions/setup-go-verified
 
       - name: Build sky minimal
+        working-directory: src
         env:
           SNAPSHOT_VERSION: ${{ needs.resolve.outputs.version }}
           SNAPSHOT_COMMIT: ${{ needs.resolve.outputs.commit }}
@@ -163,6 +171,7 @@ jobs:
             ./cmd/sky
 
       - name: Build sky full
+        working-directory: src
         env:
           SNAPSHOT_VERSION: ${{ needs.resolve.outputs.version }}
           SNAPSHOT_COMMIT: ${{ needs.resolve.outputs.commit }}
@@ -179,6 +188,7 @@ jobs:
             ./cmd/sky
 
       - name: Build standalone tools
+        working-directory: src
         env:
           SNAPSHOT_VERSION: ${{ needs.resolve.outputs.version }}
           SNAPSHOT_COMMIT: ${{ needs.resolve.outputs.commit }}
@@ -197,14 +207,14 @@ jobs:
           done
 
       - name: Create checksums
-        working-directory: dist
+        working-directory: src/dist
         run: sha256sum ./* > checksums-${{ matrix.goos }}-${{ matrix.goarch }}.txt
 
       - name: Upload snapshot artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sky-${{ needs.resolve.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/
+          path: src/dist/
           retention-days: 30
       - name: Remove private build scratch
         if: always() && steps.scratch.outcome == 'success'
