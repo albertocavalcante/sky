@@ -25,32 +25,37 @@ and other build systems.
 
 ## Installation
 
-### From source (Go)
+See the [installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/)
+for the full instructions. In short:
+
+### Release binaries
+
+The latest release is
+[`v0.1.0-rc.1`](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.1)
+(2026-02-06). It predates the current `main` branch. Each release asset is
+verified by `checksums.txt`.
+
+`go install` by module path with a version suffix (`@latest`, `@main`) does
+not work, because `go.mod` has a `replace` directive.
+
+### From source
+
+Building from a clone is meant for contributors. It needs Go 1.26.2 or later
+(`go.mod` also sets `toolchain go1.26.9`) and read access to the private CST
+modules listed in `go.mod`.
 
 ```bash
-# Install individual tools from a branch or commit
-go install github.com/albertocavalcante/sky/cmd/sky@main
-go install github.com/albertocavalcante/sky/cmd/skylint@main
-go install github.com/albertocavalcante/sky/cmd/skyfmt@main
-# ... etc
-
-# Or build the fat binary with all tools embedded
-go install -tags=sky_full github.com/albertocavalcante/sky/cmd/sky@main
+git clone https://github.com/albertocavalcante/sky.git
+cd sky
+go build -o bin/ ./cmd/...
 ```
 
-For reproducible installs, replace `main` with a full commit hash.
+Add `-tags=sky_full` to build the fat `sky` binary with all tools embedded.
 
-### Snapshots
+### Tags
 
-No tags yet. Snapshot builds use this form:
-
-```text
-v0.0.0-YYYYMMDDHHMMSS-<commit12>
-```
-
-The timestamp is the UTC commit time. The suffix is the commit hash. Snapshot
-binaries are attached to Snapshot workflow runs. See
-[docs/RELEASES.md](docs/RELEASES.md).
+Two release candidates are tagged: `v0.1.0-rc.0` and `v0.1.0-rc.1`. Builds that
+are not tagged use the version scheme in [docs/RELEASES.md](docs/RELEASES.md).
 
 ## Usage
 
@@ -102,7 +107,7 @@ Rename, references, and code actions are experimental.
 
 ```json
 {
-  "starlark.lsp.path": "/path/to/skyls"
+  "sky-starlark.server.path": "/path/to/skyls"
 }
 ```
 
@@ -153,21 +158,21 @@ examples/      Example plugins
 
 ### Prerequisites
 
-- Go 1.25+
-- Bazel 7+ (optional, for hermetic builds)
+- Go 1.26.2 or later (see `go.mod`)
+- Bazel 7+ (only for the Bazel-backed `just build`, `just test` and `just lint` recipes and `bazel` commands; plain `go build` and `go test` do not need it)
 - [just](https://github.com/casey/just) (optional, for task runner)
 - [lefthook](https://github.com/evilmartians/lefthook) (optional, for git hooks)
 
 ### Quick Start
 
 ```bash
-# Using just (recommended)
-just build      # Build all targets
-just test       # Run all tests
-just lint       # Run linter
+# Using just (build, test and lint run Bazel; format does not)
+just build      # Build all targets (Bazel)
+just test       # Run all tests (Bazel)
+just lint       # Run linter (Bazel nogo)
 just format     # Format code
 
-# Using Go directly
+# Using Go directly (no Bazel needed)
 go build ./...
 go test ./...
 

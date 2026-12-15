@@ -11,9 +11,7 @@ A static analysis tool for Starlark files that checks for undefined names, unuse
 
 ## Installation
 
-```bash
-go install github.com/albertocavalcante/sky/cmd/skycheck@latest
-```
+See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
 
 ## Usage
 
@@ -167,7 +165,7 @@ $ skycheck --json lib.star
 ```yaml
 - name: Check Starlark files
   run: |
-    go install github.com/albertocavalcante/sky/cmd/skycheck@latest
+    # Install skycheck: see https://albertocavalcante.github.io/sky/getting-started/installation/#use-in-ci
     skycheck *.star
 ```
 

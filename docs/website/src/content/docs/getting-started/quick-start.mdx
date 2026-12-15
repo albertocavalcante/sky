@@ -9,13 +9,15 @@ Get up and running with Sky in 5 minutes.
 
 ## 1. Install
 
-```bash
-go install github.com/albertocavalcante/sky/cmd/...@latest
-```
+Install `skyfmt`, `skylint` and `skytest` from the
+[release binaries](/sky/getting-started/installation/). This page uses only
+those three tools.
 
 ## 2. Create a Starlark File
 
 ```starlark title="hello.star"
+"""Greeting helpers."""
+
 def greet(name):
     """Greet someone by name."""
     return "Hello, " + name + "!"
@@ -27,8 +29,12 @@ print(message)
 ## 3. Format It
 
 ```bash
-skyfmt hello.star
+skyfmt -check hello.star
 ```
+
+`skyfmt` prints nothing and exits with status 0 when the file is already
+formatted. Use `skyfmt -d hello.star` to see a diff, or `skyfmt -w hello.star`
+to rewrite the file in place.
 
 ## 4. Lint It
 
@@ -36,11 +42,16 @@ skyfmt hello.star
 skylint hello.star
 ```
 
+`skylint` prints nothing and exits with status 0 when it finds no problems.
+
 ## 5. Create a Test
 
-```starlark title="hello_test.star"
-load("hello.star", "greet")
+`skytest` does not implement `load()` for other files yet (it fails with
+`load not implemented by this application`). Instead, it runs a prelude
+file first and makes its top-level names available to the tests. Use
+`hello.star` as the prelude.
 
+```starlark title="hello_test.star"
 def test_greet():
     assert.eq(greet("World"), "Hello, World!")
     assert.eq(greet("Sky"), "Hello, Sky!")
@@ -52,31 +63,20 @@ def test_greet_empty():
 ## 6. Run Tests
 
 ```bash
-skytest hello_test.star
+skytest --prelude=hello.star hello_test.star
 ```
 
 Output:
 ```
+Hello, World!
 PASS  test_greet
 PASS  test_greet_empty
 
-Results: 2 passed, 0 failed
+Results: 2 passed, 0 failed, 2 total in 1 file(s)
 ```
 
-## 7. Collect Coverage
-
-```bash
-skytest --coverage hello_test.star
-skycov coverage.json
-```
-
-Output:
-```
-Coverage Report
-===============
-hello.star    100.0% (3/3 lines)
-Total: 100.0% (3/3 lines)
-```
+The first line is the `print(message)` call at the end of `hello.star`, which
+runs when the prelude loads.
 
 ## Next Steps
 

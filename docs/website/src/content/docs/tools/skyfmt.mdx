@@ -11,9 +11,7 @@ A Starlark code formatter that wraps [buildtools](https://github.com/bazelbuild/
 
 ## Installation
 
-```bash
-go install github.com/albertocavalcante/sky/cmd/skyfmt@latest
-```
+See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
 
 ## Usage
 
@@ -103,7 +101,7 @@ Hidden directories (starting with `.`) are automatically skipped.
 ```yaml
 - name: Check Starlark formatting
   run: |
-    go install github.com/albertocavalcante/sky/cmd/skyfmt@latest
+    # Install skyfmt: see https://albertocavalcante.github.io/sky/getting-started/installation/#use-in-ci
     skyfmt --check .
 ```
 

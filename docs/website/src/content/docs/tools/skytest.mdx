@@ -11,9 +11,7 @@ A Starlark test runner that discovers and executes test functions, provides a bu
 
 ## Installation
 
-```bash
-go install github.com/albertocavalcante/sky/cmd/skytest@latest
-```
+See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
 
 ## Usage
 
@@ -266,7 +264,7 @@ Failed tests appear in collapsible `<details>` blocks with error messages.
 ```yaml
 - name: Run Starlark tests
   run: |
-    go install github.com/albertocavalcante/sky/cmd/skytest@latest
+    # Install skytest: see https://albertocavalcante.github.io/sky/getting-started/installation/#use-in-ci
     skytest -r .
 ```
 
@@ -277,7 +275,7 @@ Use [dorny/test-reporter](https://github.com/marketplace/actions/test-reporter) 
 ```yaml
 - name: Run tests
   run: |
-    go install github.com/albertocavalcante/sky/cmd/skytest@latest
+    # Install skytest: see https://albertocavalcante.github.io/sky/getting-started/installation/#use-in-ci
     skytest -junit -r . > test-results.xml
 
 - name: Test Report
@@ -312,7 +310,7 @@ This produces a formatted summary with pass/fail counts, emoji indicators, and c
 ```yaml
 test:
   script:
-    - go install github.com/albertocavalcante/sky/cmd/skytest@latest
+    # Install skytest: see https://albertocavalcante.github.io/sky/getting-started/installation/#use-in-ci
     - skytest -junit -r . > report.xml
   artifacts:
     reports:
