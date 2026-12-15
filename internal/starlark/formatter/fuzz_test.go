@@ -1,0 +1,91 @@
+package formatter_test
+
+import (
+	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/formatter"
+)
+
+// Fuzz targets, one per engine. In a normal `go test` run each target runs
+// its seed corpus (the seeds from properties_test.go plus anything under
+// testdata/fuzz) as regular tests, so CI covers the seeds without -fuzz.
+//
+// Run one locally with, for example:
+//
+//	go test ./internal/starlark/formatter -run='^$' -fuzz=FuzzFormatBuildtools -fuzztime=90s -parallel=2
+//
+// Properties, with "parses" meaning the buildtools parser accepts the input as
+// the selected kind:
+//
+//   - the engine never panics, for any input
+//   - input that does not parse: buildtools returns an error (it uses the same
+//     parser); the CST engine is error-tolerant, so it only must not panic
+//   - input that parses: formatting succeeds, the output parses, and
+//     formatting the output again returns it unchanged
+//
+// A failing input that is tracked by an issue belongs in testdata/fuzz/<target>
+// with a comment naming the issue, and in knownFailures.
+
+// fuzzKind maps a fuzz-provided byte onto one of propertyKinds.
+func fuzzKind(i uint8) filekind.Kind {
+	return propertyKinds[int(i)%len(propertyKinds)].kind
+}
+
+func addFuzzSeeds(f *testing.F) {
+	kindIndex := map[filekind.Kind]uint8{}
+	for i, k := range propertyKinds {
+		kindIndex[k.kind] = uint8(i)
+	}
+	for _, s := range allSeeds(f) {
+		f.Add(kindIndex[s.kind], []byte(s.src))
+	}
+}
+
+func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
+	kind := fuzzKind(ki)
+	path := kindPath(kind)
+	_, perr := oracleParse(data, path, kind)
+
+	if perr != nil {
+		if isKnownFailure(e, kind, "no-panic", data) {
+			return
+		}
+		out, err, p := safeFormat(e, data, path, kind)
+		if p != nil && isKnownPanic(p) {
+			return
+		}
+		if p != nil {
+			t.Fatalf("%s/%s: panic on unparsable input: %v\ninput: %q", e.Name(), kind, p, data)
+		}
+		if e == formatter.Buildtools && err == nil {
+			t.Fatalf("%s/%s: accepted input the parser rejects (%v)\ninput: %q\noutput: %q", e.Name(), kind, perr, data, out)
+		}
+		return
+	}
+
+	if isKnownFailure(e, kind, "idempotent", data) {
+		return
+	}
+	out, ok := checkIdempotent(t, e, data, kind)
+	if !ok {
+		t.Fatalf("%s/%s: rejected input that parses\ninput: %q", e.Name(), kind, data)
+	}
+	if !isKnownFailure(e, kind, "parses", data) {
+		checkOutputParses(t, e, data, out, kind)
+	}
+}
+
+func FuzzFormatBuildtools(f *testing.F) {
+	addFuzzSeeds(f)
+	f.Fuzz(func(t *testing.T, ki uint8, data []byte) {
+		fuzzFormat(t, formatter.Buildtools, ki, data)
+	})
+}
+
+func FuzzFormatCST(f *testing.F) {
+	addFuzzSeeds(f)
+	f.Fuzz(func(t *testing.T, ki uint8, data []byte) {
+		fuzzFormat(t, formatter.CST, ki, data)
+	})
+}
