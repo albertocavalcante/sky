@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/bazelbuild/buildtools/build"
 
@@ -41,19 +42,26 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 	prefix := getCompletionPrefix(content, int(p.Position.Line), int(p.Position.Character))
 
 	var items []protocol.CompletionItem
+	modules := s.documentModules(docURI)
+	visible := sync.OnceValue(func() map[string]bool {
+		return s.bindingsAtCompletion(docURI, content, p.Position, prefix)
+	})
+	bound := func(name string) bool { return visible()[name] }
 
 	// Check if we're completing a module member (e.g., "json.")
 	if dotIdx := strings.LastIndex(prefix, "."); dotIdx >= 0 {
 		moduleName := prefix[:dotIdx]
 		memberPrefix := prefix[dotIdx+1:]
-		items = getModuleMemberCompletions(moduleName, memberPrefix)
+		if i := slices.IndexFunc(modules, func(m builtins.TypeDef) bool { return m.Name == moduleName }); i >= 0 && !bound(moduleName) {
+			items = getModuleMemberCompletions(modules[i], memberPrefix)
+		}
 	} else {
 		// Complete keywords, builtins, and document symbols
 		// Use provider-aware keyword completions to avoid duplicates
 		items = slices.Concat(
 			s.getKeywordCompletionsFiltered(prefix),
 			s.getProviderBuiltinCompletions(prefix, p.TextDocument.Uri),
-			getModuleCompletions(prefix),
+			getModuleCompletions(modules, prefix, bound),
 			s.getDocumentSymbolCompletions(docSnapshot, prefix, int(p.Position.Line)),
 		)
 	}
@@ -105,13 +113,6 @@ var starlarkBuiltins = []string{
 	"fail", "float", "getattr", "hasattr", "hash", "int", "len", "list",
 	"max", "min", "print", "range", "repr", "reversed", "sorted", "str",
 	"tuple", "type", "zip",
-}
-
-// Common Starlark modules
-var starlarkModules = map[string][]string{
-	"json": {"decode", "encode", "indent"},
-	"math": {"ceil", "floor", "round", "sqrt", "pow", "log", "exp", "pi", "e", "inf"},
-	"time": {"now", "parse_time", "parse_duration", "time", "from_timestamp"},
 }
 
 // completionItem creates a completion item with optional snippet support.
@@ -233,28 +234,87 @@ func formatFunctionDetail(fn builtins.Signature) string {
 	return sig
 }
 
-func getModuleCompletions(prefix string) []protocol.CompletionItem {
-	items := make([]protocol.CompletionItem, 0, len(starlarkModules))
-	for mod := range starlarkModules {
-		if strings.HasPrefix(mod, prefix) {
-			items = append(items, completionItem(mod, protocol.CompletionItemKindModule, "module", false))
+// documentModules returns the modules the provider predeclares for uri.
+func (s *Server) documentModules(uri string) []builtins.TypeDef {
+	provider, ok := s.builtins.(builtins.ModuleProvider)
+	if !ok {
+		return nil
+	}
+	dialect, kind := s.getDialectAndKind(uri)
+	return provider.Modules(dialect, kind)
+}
+
+func getModuleCompletions(modules []builtins.TypeDef, prefix string, bound func(string) bool) []protocol.CompletionItem {
+	var items []protocol.CompletionItem
+	for _, mod := range modules {
+		if strings.HasPrefix(mod.Name, prefix) && !bound(mod.Name) {
+			items = append(items, completionItem(mod.Name, protocol.CompletionItemKindModule, "module", false))
 		}
 	}
 	return items
 }
 
-func getModuleMemberCompletions(moduleName, prefix string) []protocol.CompletionItem {
-	members, ok := starlarkModules[moduleName]
-	if !ok {
-		return nil
+func getModuleMemberCompletions(mod builtins.TypeDef, prefix string) []protocol.CompletionItem {
+	var items []protocol.CompletionItem
+	for _, fn := range mod.Methods {
+		if strings.HasPrefix(fn.Name, prefix) {
+			items = append(items, completionItem(fn.Name, protocol.CompletionItemKindFunction, mod.Name+"."+fn.Name, true))
+		}
 	}
-	items := make([]protocol.CompletionItem, 0, len(members))
-	for _, member := range members {
-		if strings.HasPrefix(member, prefix) {
-			items = append(items, completionItem(member, protocol.CompletionItemKindFunction, moduleName+"."+member, true))
+	for _, field := range mod.Fields {
+		if strings.HasPrefix(field.Name, prefix) {
+			items = append(items, completionItem(field.Name, protocol.CompletionItemKindConstant, mod.Name+"."+field.Name, false))
 		}
 	}
 	return items
+}
+
+// bindingsAtCompletion returns the names with a lexical binding visible where
+// the completion prefix starts. The prefix may leave the buffer incomplete,
+// so it is replaced by a placeholder identifier before parsing. If the buffer
+// still does not parse, the text after the placeholder is dropped and an open
+// call is closed. A buffer that cannot be repaired yields no bindings.
+func (s *Server) bindingsAtCompletion(uri, content string, pos protocol.Position, prefix string) map[string]bool {
+	lineStart := 0
+	for range pos.Line {
+		i := strings.IndexByte(content[lineStart:], '\n')
+		if i < 0 {
+			return nil
+		}
+		lineStart += i + 1
+	}
+	line, _, _ := strings.Cut(content[lineStart:], "\n")
+	cursor := lineStart + utf16ColToByte(strings.TrimSuffix(line, "\r"), int(pos.Character))
+	start := cursor - len(prefix)
+	if start < lineStart {
+		return nil
+	}
+	// Any identifier works: its scope chain, not its name, is what matters.
+	// A fixed one avoids prefixes such as "in" that parse as keywords.
+	const ident = "_"
+	head := content[:start] + ident
+	path := uriToPath(uri)
+	for _, candidate := range []string{head + content[cursor:], head, head + ")"} {
+		file, err := parseDefinitionFile(s.classifier, path, candidate)
+		if err != nil {
+			continue
+		}
+		binds, uses := lexicalBindings(file, ident)
+		for _, use := range uses {
+			if at, _ := use.node.Span(); at.Byte != start {
+				continue
+			}
+			visible := map[string]bool{}
+			for _, scope := range use.scope {
+				for name := range binds[scope] {
+					visible[name] = true
+				}
+			}
+			return visible
+		}
+		// Text after the cursor can extend the placeholder, as in json.en|code.
+	}
+	return nil
 }
 
 // getDocumentSymbolCompletions extracts symbols defined in the document,

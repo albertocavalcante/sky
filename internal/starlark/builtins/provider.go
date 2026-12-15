@@ -169,3 +169,11 @@ type SemanticRules struct {
 type SemanticProvider interface {
 	SemanticRules(dialect string, kind filekind.Kind) SemanticRules
 }
+
+// ModuleProvider optionally supplies predeclared modules for a document.
+// Completion offers each module name and, after a dot, its methods as
+// functions and its fields as constants. Without this capability no modules
+// are offered. Callers treat the result as read-only.
+type ModuleProvider interface {
+	Modules(dialect string, kind filekind.Kind) []TypeDef
+}
