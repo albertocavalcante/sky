@@ -35,7 +35,10 @@ func (s *Server) handleDidOpen(ctx context.Context, params json.RawMessage) (any
 // contentChange is a single textDocument/didChange content change. It is
 // decoded locally (rather than via the generated protocol union) so that a
 // missing "range" (full-document replacement) can be told apart from an
-// explicit zero range.
+// explicit zero range. It is deliberately lenient: an explicit "range":null is
+// treated as a whole-document replacement, whereas the generated
+// protocol.TextDocumentContentChangeEvent rejects it (the spec does not allow
+// null there). No server params currently decode through that strict union.
 type contentChange struct {
 	Range *protocol.Range `json:"range"`
 	Text  string          `json:"text"`
