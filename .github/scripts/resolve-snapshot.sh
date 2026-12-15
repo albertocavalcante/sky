@@ -17,6 +17,7 @@ repo=$1
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=file GIT_NO_LAZY_FETCH=1
 read_git() { git --no-replace-objects -C "$repo" -c core.hooksPath=/dev/null "$@"; }
+[[ $(read_git rev-parse --is-shallow-repository) == false ]] || fail 'full history required'
 [[ $(read_git cat-file -t "$GITHUB_SHA") == commit ]] || fail 'captured main is not a commit'
 [[ $(read_git rev-parse HEAD) == "$GITHUB_SHA" ]] || fail 'checkout differs from captured main'
 selected=${INPUT_REF:-main}
@@ -24,4 +25,7 @@ if [[ "$selected" == main ]]; then selected=$GITHUB_SHA; fi
 [[ "$selected" =~ ^[0-9a-f]{40}$ ]] || fail 'use main or a full lowercase commit SHA'
 [[ $(read_git cat-file -t "$selected") == commit ]] || fail 'selected object is not a commit'
 read_git merge-base --is-ancestor "$selected" "$GITHUB_SHA" || fail 'selected commit is outside captured main history'
+# Capture first: grep -q exiting early would SIGPIPE the producer under pipefail.
+mainline=$(read_git rev-list --first-parent "$GITHUB_SHA")
+grep -Fxq -- "$selected" <<<"$mainline" || fail 'selected commit is not on the first-parent mainline'
 printf '%s\n' "$selected"

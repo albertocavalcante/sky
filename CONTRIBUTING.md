@@ -68,6 +68,14 @@ the commit captured by that workflow event, or enter a full lowercase commit SHA
 already in that commit's history. Branch names, tags, SHA expressions and commits
 outside that history are refused before authentication or builds.
 
+A selected SHA must be on `main`'s first-parent line, so a commit that entered
+only through a merge commit's second parent is refused, as is a shallow checkout.
+Builds run on GitHub-hosted runners with the Go build cache and module cache in a
+private scratch directory that is deleted afterwards. The auth and Go setup
+actions are pinned by SHA in `release.yml`; a pull request check fails when
+`.github/actions/` changes after the pinned commit, and the fix is to bump the
+pin.
+
 Every platform build and its summary use the same validated commit and version.
 Snapshot builds fetch private modules with short-lived authentication into a
 fresh module cache; they do not depend on a previous runner's cached sources.
