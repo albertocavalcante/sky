@@ -72,6 +72,38 @@ func main() {
 			}
 		}
 	}
+	// nullable reports whether a Go type can hold JSON null without loss:
+	// anything but a struct or a basic scalar, resolving named types and
+	// aliases. Unknown types count as nullable (lenient).
+	named := map[string]ast.Expr{}
+	for _, d := range f.Decls {
+		if gd, ok := d.(*ast.GenDecl); ok {
+			for _, sp := range gd.Specs {
+				if ts, ok := sp.(*ast.TypeSpec); ok {
+					named[ts.Name.Name] = ts.Type
+				}
+			}
+		}
+	}
+	basic := map[string]bool{"string": true, "bool": true, "int": true, "int32": true, "int64": true, "uint": true, "uint32": true, "uint64": true, "float32": true, "float64": true}
+	var nullable func(e ast.Expr, depth int) bool
+	nullable = func(e ast.Expr, depth int) bool {
+		switch e := e.(type) {
+		case *ast.StructType:
+			return false
+		case *ast.Ident:
+			if basic[e.Name] {
+				return false
+			}
+			if _, isAlias := aliases[e.Name]; isAlias || strings.HasPrefix(e.Name, "Or_") {
+				return true
+			}
+			if t, ok := named[e.Name]; ok && depth < 8 {
+				return nullable(t, depth+1)
+			}
+		}
+		return true
+	}
 	// keys collects the required and optional JSON keys of a struct,
 	// following embedded structs.
 	var keys func(name string, seen map[string]bool) (req, opt, nonNull []string)
@@ -102,12 +134,11 @@ func main() {
 			} else {
 				req = append(req, parts[0])
 				// A required field of a plain scalar or struct type is not
-				// nullable: pointers, slices, maps, any and union types are
-				// how lspls spells "T | null", so only those may be null.
-				if id, ok := fld.Type.(*ast.Ident); ok && id.Name != "any" && !strings.HasPrefix(id.Name, "Or_") {
-					if _, isAlias := aliases[id.Name]; !isAlias {
-						nonNull = append(nonNull, parts[0])
-					}
+				// nullable; pointers, slices, maps, any and union types (and
+				// named types or aliases of them) are how lspls spells
+				// "T | null".
+				if !nullable(fld.Type, 0) {
+					nonNull = append(nonNull, parts[0])
 				}
 			}
 		}
@@ -198,33 +229,35 @@ func main() {
 		// input that the key discrimination rejected.
 		strict := len(cands) == len(variants[name])
 		// A variant whose required keys are all present but one of them is
-		// null is malformed input, not a cue to fall back to a less specific
-		// variant (which would silently drop the null field).
-		var all []string
-		for _, c := range cands {
-			all = append(all, c.sets...)
-		}
-		fmt.Fprintf(&b, "\tif unionNullRequired(x, %s) {\n\t\treturn fmt.Errorf(\"unmarshal failed: null for a required field of one of [%s]\")\n\t}\n", strings.Join(all, ", "), strings.Join(variants[name], " "))
-		b.WriteString("\t{\n\t\tbestScore := -1\n\t\tvar best any\n")
+		// null is excluded from ranking (unionRank). If such a variant would
+		// have outranked every valid one, the input is malformed and is
+		// rejected rather than decoded as a less specific variant, which would
+		// silently drop the null field.
+		b.WriteString("\t{\n\t\tm := unionObject(x)\n\t\tbestScore, nullRank := -1, -1\n\t\tvar best any\n\t\tvar nullKey, nullVar string\n")
 		if strict {
 			b.WriteString("\t\tfailScore := -1\n\t\tvar failErr error\n")
 		}
 		for _, c := range cands {
+			sets := strings.Join(c.sets, ", ")
+			fmt.Fprintf(&b, "\t\tif r, k := unionNull(m, %s); r > nullRank {\n\t\t\tnullRank, nullKey, nullVar = r, k, %q\n\t\t}\n", sets, c.typ)
 			if strict {
-				fmt.Fprintf(&b, "\t\tif s := unionRank(x, %s); s >= 0 {\n\t\t\tvar v %s\n\t\t\tif err := json.Unmarshal(x, &v); err != nil {\n\t\t\t\tif s > failScore {\n\t\t\t\t\tfailScore, failErr = s, err\n\t\t\t\t}\n\t\t\t} else if s > bestScore {\n\t\t\t\tbest, bestScore = v, s\n\t\t\t}\n\t\t}\n", strings.Join(c.sets, ", "), c.typ)
+				fmt.Fprintf(&b, "\t\tif s := unionRank(m, %s); s > bestScore {\n\t\t\tvar v %s\n\t\t\tif err := json.Unmarshal(x, &v); err != nil {\n\t\t\t\tif s > failScore {\n\t\t\t\t\tfailScore, failErr = s, err\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\tbest, bestScore = v, s\n\t\t\t}\n\t\t}\n", sets, c.typ)
 				continue
 			}
-			fmt.Fprintf(&b, "\t\tif s := unionRank(x, %s); s > bestScore {\n\t\t\tvar v %s\n\t\t\tif json.Unmarshal(x, &v) == nil {\n\t\t\t\tbest, bestScore = v, s\n\t\t\t}\n\t\t}\n", strings.Join(c.sets, ", "), c.typ)
+			fmt.Fprintf(&b, "\t\tif s := unionRank(m, %s); s > bestScore {\n\t\t\tvar v %s\n\t\t\tif json.Unmarshal(x, &v) == nil {\n\t\t\t\tbest, bestScore = v, s\n\t\t\t}\n\t\t}\n", sets, c.typ)
 		}
+		b.WriteString("\t\tif nullRank > bestScore {\n\t\t\treturn fmt.Errorf(\"unmarshal %s: %q is null\", nullVar, nullKey)\n\t\t}\n")
 		if strict {
 			// A more specific variant matched the keys but failed to decode.
 			b.WriteString("\t\tif failScore > bestScore {\n\t\t\treturn failErr\n\t\t}\n")
 		}
 		b.WriteString("\t\tif bestScore >= 0 {\n\t\t\tt.Value = best\n\t\t\treturn nil\n\t\t}\n\t}\n")
 		if strict {
-			// len(x) > 0 always holds; it keeps the fallbacks below reachable
-			// for go vet while rejecting input the keys did not match.
-			fmt.Fprintf(&b, "\tif len(x) > 0 {\n\t\treturn fmt.Errorf(\"unmarshal failed to match one of [%s]\")\n\t}\n", strings.Join(variants[name], " "))
+			// len(x) > 0 always holds. The try-each-variant fallbacks that
+			// lspls emitted below must stay in the file, because a later run
+			// reads the variant list from them, and the guard keeps them
+			// compilable and vet-clean while making them unreachable.
+			fmt.Fprintf(&b, "\t// Every variant is a struct: input the keys did not match is rejected.\n\t// The always-true guard keeps the unreachable lspls fallbacks below\n\t// vet-clean; gen_unions.go re-reads the variants from them.\n\tif len(x) > 0 {\n\t\treturn fmt.Errorf(\"unmarshal failed to match one of [%s]\")\n\t}\n", strings.Join(variants[name], " "))
 		}
 		sb.WriteString(text[last:m[1]])
 		sb.WriteString(b.String())

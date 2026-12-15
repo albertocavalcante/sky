@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -255,10 +256,58 @@ func TestUnionContentChangeValidForms(t *testing.T) {
 	}
 }
 
-// A nullable required field (lspls spells it as a pointer) must still accept null.
+// A nullable required field (lspls spells it as a pointer) must still accept
+// null. documentSelector is a required *DocumentSelector in the registration
+// variant, so this goes through the generated keySet path.
 func TestUnionNullableRequiredFieldAccepted(t *testing.T) {
-	var v OptionalVersionedTextDocumentIdentifier
-	if err := json.Unmarshal([]byte(`{"uri":"file:///a","version":null}`), &v); err != nil {
+	var u Or_DiagnosticOptions_DiagnosticRegistrationOptions
+	in := `{"documentSelector":null,"interFileDependencies":true,"workspaceDiagnostics":false}`
+	if err := json.Unmarshal([]byte(in), &u); err != nil {
 		t.Fatal(err)
+	}
+	if _, ok := u.Value.(DiagnosticRegistrationOptions); !ok {
+		t.Errorf("got %T, want DiagnosticRegistrationOptions", u.Value)
+	}
+}
+
+// A null that poisons one variant must not reject input another variant
+// decodes cleanly and at least as specifically (serializers that write null
+// for optional fields).
+func TestUnionNullDoesNotMaskValidVariant(t *testing.T) {
+	var u Or_TextDocumentFilterLanguage_TextDocumentFilterPattern_TextDocumentFilterScheme
+	if err := json.Unmarshal([]byte(`{"language":"starlark","scheme":null}`), &u); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := u.Value.(TextDocumentFilterLanguage); !ok || v.Language != "starlark" {
+		t.Errorf("got %#v, want TextDocumentFilterLanguage", u.Value)
+	}
+	var sel DocumentSelector
+	if err := json.Unmarshal([]byte(`[{"language":"starlark","scheme":null}]`), &sel); err != nil {
+		t.Fatal(err)
+	}
+	u = Or_TextDocumentFilterLanguage_TextDocumentFilterPattern_TextDocumentFilterScheme{}
+	if err := json.Unmarshal([]byte(`{"pattern":"*.bzl","language":null}`), &u); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := u.Value.(TextDocumentFilterPattern); !ok {
+		t.Errorf("got %T, want TextDocumentFilterPattern", u.Value)
+	}
+}
+
+// Null for a required key of a variant that would otherwise win is rejected,
+// and the error names the variant and the key. Rejecting {"range":null,...}
+// instead of treating it as a whole-document change is deliberate: the spec
+// does not allow null there, and the live didChange path decodes its own
+// lenient contentChange type.
+func TestUnionNullErrorNamesVariantAndKey(t *testing.T) {
+	var c TextDocumentContentChangeEvent
+	err := json.Unmarshal([]byte(`{"range":null,"rangeLength":null,"text":"x"}`), &c)
+	if err == nil {
+		t.Fatalf("accepted as %#v, want error", c.Value)
+	}
+	for _, want := range []string{"TextDocumentContentChangePartial", `"range"`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
 	}
 }
