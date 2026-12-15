@@ -34,5 +34,6 @@ go_test(
     deps = [
         "//internal/starlark/filekind",
         "@com_github_bazelbuild_buildtools//build",
+        "@com_github_bazelbuild_buildtools//tables",
     ],
 )
