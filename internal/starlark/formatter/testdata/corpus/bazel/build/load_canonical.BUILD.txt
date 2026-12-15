@@ -1,0 +1,15 @@
+load("@bazel_skylib//lib:paths.bzl", "paths")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools:defs.bzl", "my_macro")
+load(":local.bzl", "local_rule")
+
+go_library(
+    name = "lib",
+    srcs = ["lib.go"],
+)
+
+go_test(
+    name = "lib_test",
+    srcs = ["lib_test.go"],
+    embed = [":lib"],
+)

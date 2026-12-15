@@ -1,0 +1,19 @@
+cc_binary(
+    name = "server",
+    srcs = [
+        "handler.cc",
+        "main.cc",
+        "server.cc",
+    ],
+    copts = [
+        "-O2",
+        "-Wall",
+        "-Werror",
+    ],
+    linkopts = ["-lpthread"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//net:http",
+        "//util:logging",
+    ],
+)

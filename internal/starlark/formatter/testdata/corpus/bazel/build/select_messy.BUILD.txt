@@ -1,0 +1,13 @@
+cc_library(
+    name = "plat",
+    srcs = ["common.cc"] + select({
+        "//conditions:default": ["other.cc"],
+        ":windows": ["win.cc"],
+        ":linux": ["linux.cc", "common2.cc"],
+    }),
+    deps = select({":opt": ["//opt"], "//conditions:default": []}) + ["//base"],
+    copts = select({
+        ":a": ["-a"],
+        ":b": ["-b"],
+    }) + select({":c": ["-c"], "//conditions:default": []}),
+)

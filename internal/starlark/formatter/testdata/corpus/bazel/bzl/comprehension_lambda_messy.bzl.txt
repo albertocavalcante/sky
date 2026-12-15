@@ -1,0 +1,5 @@
+def f(xs):
+    ys = [x*2 for x in xs if x>1]
+    d = {k:v for k,v in zip(xs,xs)}
+    g = lambda a,b: a+b
+    return sorted(ys,key=lambda y:-y), d, g, xs[1:], xs[::2], not xs, -xs[0]

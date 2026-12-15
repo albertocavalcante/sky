@@ -1,0 +1,21 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+
+go_library(
+    name = "formatdiff_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/albertocavalcante/sky/tools/formatdiff",
+    visibility = ["//visibility:private"],
+    deps = ["@com_github_pmezard_go_difflib//difflib"],
+)
+
+go_binary(
+    name = "formatdiff",
+    embed = [":formatdiff_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "formatdiff_test",
+    srcs = ["main_test.go"],
+    embed = [":formatdiff_lib"],
+)

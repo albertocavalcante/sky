@@ -1,0 +1,7 @@
+def f(name, n):
+    a = 'hello %s' % name
+    b = "%d items" % (n,)
+    c = "{} and {}".format(name, n)
+    d = 'it\'s "quoted"'
+    e = "tab\there"
+    return a, b, c, d, e
