@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "skyfmt",
+    srcs = [
+        "compare.go",
+        "run.go",
+    ],
+    importpath = "github.com/albertocavalcante/sky/internal/cmd/skyfmt",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/starlark/filekind",
+        "//internal/starlark/formatter",
+        "//internal/version",
+        "@com_github_pmezard_go_difflib//difflib",
+    ],
+)
+
+go_test(
+    name = "skyfmt_test",
+    srcs = [
+        "compare_test.go",
+        "fifo_unix_test.go",
+        "run_test.go",
+        "symlink_test.go",
+    ],
+    embed = [":skyfmt"],
+)

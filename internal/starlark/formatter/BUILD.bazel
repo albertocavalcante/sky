@@ -26,7 +26,14 @@ go_test(
     srcs = [
         "engine_test.go",
         "formatter_test.go",
+        "fuzz_test.go",
+        "properties_test.go",
     ],
+    data = glob(["testdata/properties/**"]),
     embed = [":formatter"],
-    deps = ["//internal/starlark/filekind"],
+    deps = [
+        "//internal/starlark/filekind",
+        "@com_github_bazelbuild_buildtools//build",
+        "@com_github_bazelbuild_buildtools//tables",
+    ],
 )

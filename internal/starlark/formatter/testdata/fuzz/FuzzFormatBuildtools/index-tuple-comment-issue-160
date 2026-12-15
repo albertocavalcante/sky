@@ -1,0 +1,3 @@
+go test fuzz v1
+uint8(0)
+[]byte("x[1, # d\n2]\n")

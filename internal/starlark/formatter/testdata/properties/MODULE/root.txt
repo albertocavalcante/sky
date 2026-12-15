@@ -1,0 +1,76 @@
+"""
+Sky - Starlark tooling monorepo.
+"""
+
+module(
+    name = "sky",
+    version = "0.0.0",
+)
+
+bazel_dep(name = "platforms", version = "1.0.0")
+
+# rules_cc before 0.2.15 misreads an lld warning as the linker name and emits
+# "-fuse-ld=ld64.lld:" when Homebrew lld is installed; fixed by rules_cc commit
+# d0fa9b7ad627 (imported from bazelbuild/rules_cc#516). The transitive version
+# was 0.2.14. rules_cc 0.2.28 also brings apple_support 2.9.1, and macOS then
+# resolves @apple_support//toolchain rather than the Unix autodetection.
+bazel_dep(name = "rules_cc", version = "0.2.28")
+bazel_dep(name = "rules_go", version = "0.59.0")
+bazel_dep(name = "rules_proto", version = "7.1.0")
+bazel_dep(name = "protobuf", version = "33.0")
+bazel_dep(name = "toolchains_protoc", version = "0.4.0")
+bazel_dep(name = "gazelle", version = "0.47.0")
+bazel_dep(name = "aspect_rules_lint", version = "2.0.0-beta.1")
+
+bazel_dep(name = "buildifier_prebuilt", version = "8.0.3", dev_dependency = True)
+
+# Override rules_foreign_cc for Bazel 9.x compatibility (transitive dep from aspect_rules_lint)
+bazel_dep(name = "rules_foreign_cc", version = "0.14.0")
+
+# Copybara rules (dogfooding)
+bazel_dep(name = "rules_copybara", version = "0.0.0", dev_dependency = True)
+git_override(
+    module_name = "rules_copybara",
+    remote = "https://github.com/albertocavalcante/rules_copybara.git",
+    commit = "9bb866b94fbe2dbc1b69a937b1e0af5e70f2d386",
+)
+
+go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+
+# The SDK version comes from go.mod (its `toolchain` directive, else `go`), the
+# same source the CI workflows use, so there is one place to bump. gazelle's
+# go_repository fetch refuses modules whose required Go exceeds the SDK.
+go_sdk.from_file(go_mod = "//:go.mod")
+go_sdk.nogo(nogo = "//tools/nogo:sky_nogo")
+
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.from_file(go_mod = "//:go.mod")
+
+# keep sorted
+use_repo(
+    go_deps,
+    "com_github_albertocavalcante_bazel_cst_go",
+    "com_github_albertocavalcante_buck2_cst_go",
+    "com_github_albertocavalcante_sarif_go",
+    "com_github_albertocavalcante_starlark_cst_go",
+    "com_github_albertocavalcante_starlark_format_go",
+    "com_github_albertocavalcante_starlark_refactor_go",
+    "com_github_bazelbuild_buildtools",
+    "com_github_burntsushi_toml",
+    "com_github_fsnotify_fsnotify",
+    "com_github_gofrs_flock",
+    "com_github_google_go_cmp",
+    "com_github_kisielk_errcheck",
+    "com_github_pmezard_go_difflib",
+    "com_github_rogpeppe_go_internal",
+    "com_github_tetratelabs_wazero",
+    "com_github_timakin_bodyclose",
+    "net_starlark_go",
+    "org_golang_google_protobuf",
+    "org_golang_x_term",
+    "org_golang_x_tools",
+)
+
+keep_sorted_deps = use_extension("@gazelle//:extensions.bzl", "go_deps", isolate = True)
+keep_sorted_deps.from_file(go_mod = "@aspect_rules_lint//lint/keep-sorted:go.mod")
+use_repo(keep_sorted_deps, "com_github_google_keep_sorted")
