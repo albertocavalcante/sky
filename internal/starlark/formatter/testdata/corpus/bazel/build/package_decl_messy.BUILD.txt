@@ -1,0 +1,4 @@
+package(default_visibility = ["//visibility:public"], features = ["layering_check", "-parse_headers"])
+licenses(["notice"])
+exports_files(["z.txt", "a.txt", "m.txt"])
+filegroup(name = "all", srcs = glob(["*.txt"]))

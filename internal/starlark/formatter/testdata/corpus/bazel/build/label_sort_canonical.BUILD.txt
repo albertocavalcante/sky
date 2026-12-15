@@ -1,0 +1,25 @@
+cc_library(
+    name = "core",
+    srcs = [
+        "a.cc",
+        "m.cc",
+        "z.cc",
+    ],
+    hdrs = [
+        "a.h",
+        "z.h",
+    ],
+    visibility = [
+        "//app:__pkg__",
+        "//lib:__subpackages__",
+        "//visibility:public",
+    ],
+    deps = [
+        ":another",
+        ":local",
+        "//pkg/alpha",
+        "//pkg/alpha:other",
+        "//pkg/zeta",
+        "@abseil//absl/strings",
+    ],
+)

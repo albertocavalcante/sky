@@ -1,0 +1,4 @@
+load(":z.bzl", "zz", "aa")
+load("//a:b.bzl", "c",  "d")
+load("@repo//:defs.bzl", z_alias = "z", a_alias = "a")
+x = zz

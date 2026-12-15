@@ -1,0 +1,10 @@
+genrule(
+    name = 'single',
+    outs = ['o.txt'],
+    cmd = 'echo "hi" > $@',
+    message = 'it\'s',
+    tags = ["a", 'b', r'raw\d'],
+    doc = """triple
+quoted""",
+    other = '''triple single''',
+)

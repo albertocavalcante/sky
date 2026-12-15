@@ -1,0 +1,22 @@
+load("//a:b.bzl", "c")
+
+
+
+cc_library(
+    name = "one",
+)
+cc_library(
+    name = "two",
+)
+
+
+# comment after two blanks
+cc_library(
+
+    name = "three",
+
+    srcs = ["x.cc"],
+
+)
+x = 1
+y = 2

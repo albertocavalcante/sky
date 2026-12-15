@@ -1,0 +1,10 @@
+my_rule(
+    name = "cfg",
+    env = {"B": "2", "A": "1", "NESTED": {"y": [1,2,3], "x": {"deep": True}}},
+    attrs = {
+        "k": "v",
+          "k2":   "v2",
+    },
+    values = {},
+    items = [{"a": 1}, {"b": 2}],
+)

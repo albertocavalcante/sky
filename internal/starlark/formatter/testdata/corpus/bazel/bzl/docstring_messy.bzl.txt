@@ -1,0 +1,9 @@
+"""   Module docstring with spaces.   """
+def f():
+    '''Single-quoted docstring.'''
+    pass
+def g(x):
+    """Multi
+      line
+        docstring."""
+    return x

@@ -181,3 +181,47 @@ cat BUILD.bazel | skyfmt > BUILD.bazel.formatted
 # Use with explicit type for stdin
 cat script.star | skyfmt -type=default
 ```
+
+## Compatibility profiles and the buildifier oracle test
+
+skyfmt takes no style options, like `gofmt`. The file type picks a fixed profile, and each profile is a compatibility target with a reference tool as its oracle:
+
+| Files | Profile | Oracle |
+|-------|---------|--------|
+| `BUILD`, `BUILD.bazel`, `*.bzl`, `WORKSPACE`, `MODULE.bazel` | `bazel` | `buildifier` |
+| `BUCK`, `TARGETS`, Buck2 `*.bzl` | `buck2` | `starlark_fmt` |
+| Plain `*.star`, `*.sky` | `starlark` | skyfmt's own golden files |
+
+Byte-for-byte agreement with both `buildifier` and Buck2's `starlark_fmt` on the same file is impossible by design: `buildifier` has no width limit and applies semantic rewrites (sorting, load ordering, per-file-type fix-ups), while `starlark_fmt` reflows to a fixed width. A new need that neither oracle serves becomes a new named profile, not an option. The decision is recorded on [issue #140](https://github.com/albertocavalcante/sky/issues/140).
+
+### Running the oracle test
+
+The `bazel` profile is checked by a differential test. For each file in `internal/starlark/formatter/testdata/corpus/` (a mix of canonical and deliberately unformatted BUILD, `.bzl`, `MODULE.bazel` and `WORKSPACE` inputs) it runs `skyfmt -engine=buildtools`, `skyfmt -engine=cst` and a pinned `buildifier`, with the file type passed explicitly to every tool, and compares the output byte for byte.
+
+```bash
+just formatdiff        # download and verify buildifier, build skyfmt, run the comparison
+just formatdiff-clean  # remove the downloaded binary and build outputs
+```
+
+The harness is `tools/formatdiff`. `tools/formatdiff/fetch-buildifier.sh` downloads the release binary named in the script, checks its SHA-256 against the pinned value and refuses to use it on any mismatch. Update the version and the checksums together, taking the checksums from the official release assets. The run prints a per-file, per-engine table and a unified diff for every unexpected mismatch, and exits non-zero when:
+
+- a (file, engine) pair differs from `buildifier` and is not in the allowlist, or
+- an allowlisted pair now matches, or names a file that no longer exists (a stale entry).
+
+The second rule keeps the allowlist honest: fixing a difference forces its entry to be deleted in the same change.
+
+### Adding an allowlist entry
+
+Corpus files live at `<dialect>/<type>/<file>`; the `<type>` directory (`build`, `bzl`, `module` or `workspace`) selects the file type. To record an intentional difference, add an object to `internal/starlark/formatter/testdata/corpus/allowlist.json`:
+
+```json
+{
+  "file": "bazel/build/select_messy.BUILD.txt",
+  "engine": "cst",
+  "oracle": "buildifier",
+  "reason": "Lists inside select() are neither sorted nor expanded",
+  "issue": "#152"
+}
+```
+
+`reason` is required and must say what differs. Add `issue` for a difference that is a known gap rather than a deliberate choice, and open the issue first. Never add an entry to silence a new, unexplained difference.

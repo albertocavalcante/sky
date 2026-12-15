@@ -1,0 +1,8 @@
+workspace(name='demo')
+load("@bazel_tools//tools/build_defs/repo:http.bzl","http_archive")
+http_archive(name="rules_go",sha256="abc123",urls=["https://example.com/rules_go.tar.gz","https://mirror.example.com/rules_go.tar.gz"])
+http_archive(
+  name = "bazel_skylib",
+  urls = ["https://example.com/skylib.tar.gz"],
+  sha256 = "def456",
+)

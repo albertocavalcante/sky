@@ -1,0 +1,163 @@
+[
+  {
+    "file": "bazel/build/blank_lines_messy.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Blank lines between top-level statements are not inserted, and blank lines after '(' and before ')' of a call are kept",
+    "issue": "#150"
+  },
+  {
+    "file": "bazel/build/comments_messy.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "A comment after '[' stays on the bracket line; buildifier moves it onto its own line inside the list",
+    "issue": "#152"
+  },
+  {
+    "file": "bazel/build/label_sort_messy.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Short lists are kept on one line (buildifier expands lists with several elements) and //pkg/zeta:zeta is not shortened to //pkg/zeta",
+    "issue": "#148, #152"
+  },
+  {
+    "file": "bazel/build/load_order_messy.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Spacing in load(\"x\",\"y\") is kept, no blank line is inserted after the load block or between rules, and compact calls are not expanded",
+    "issue": "#148, #149, #150"
+  },
+  {
+    "file": "bazel/build/long_args_messy.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Single-line calls and lists are not expanded to one element per line",
+    "issue": "#148"
+  },
+  {
+    "file": "bazel/build/nested_dict_messy.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Single-line dicts and lists are not expanded, and odd indentation inside the dict is kept",
+    "issue": "#148, #149"
+  },
+  {
+    "file": "bazel/build/package_decl_messy.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Compact top-level calls and lists are not expanded and no blank line is inserted between them",
+    "issue": "#148, #150"
+  },
+  {
+    "file": "bazel/build/select_messy.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Lists inside select() are neither sorted nor expanded, and one-line select() dicts are kept",
+    "issue": "#148, #152"
+  },
+  {
+    "file": "bazel/build/string_styles.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Triple-single-quoted strings are not rewritten to triple double quotes and short lists are not expanded",
+    "issue": "#148, #151"
+  },
+  {
+    "file": "bazel/build/trailing_commas_messy.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Trailing commas are not added or removed, compact lists stay on one line and spacing such as foo(a, b,) is kept",
+    "issue": "#148, #149"
+  },
+  {
+    "file": "bazel/build/whitespace_messy.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Tab indentation is kept (buildifier re-indents with four spaces) and trailing blank lines at end of file are not removed",
+    "issue": "#149"
+  },
+  {
+    "file": "bazel/bzl/blank_lines_messy.bzl.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "No blank line is inserted after the module docstring, after load, or around def, and blank lines between statements are not normalised",
+    "issue": "#150"
+  },
+  {
+    "file": "bazel/bzl/comprehension_lambda_messy.bzl.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Operator, comma, colon and keyword-argument spacing is kept as written (x*2, k:v, key=lambda)",
+    "issue": "#149"
+  },
+  {
+    "file": "bazel/bzl/control_flow_messy.bzl.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "One-line elif and for bodies are not moved onto their own lines",
+    "issue": "#149"
+  },
+  {
+    "file": "bazel/bzl/docstring_messy.bzl.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "A single-quoted triple-quoted docstring is not rewritten to triple double quotes and no blank line is inserted before def",
+    "issue": "#150, #151"
+  },
+  {
+    "file": "bazel/bzl/load_bzl_messy.bzl.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Extra spaces between load arguments are kept and no blank line is inserted after the load block",
+    "issue": "#149, #150"
+  },
+  {
+    "file": "bazel/bzl/macro_messy.bzl.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Two-space indentation and compact parameter spacing (deps=[]) are kept and no blank line is inserted before def",
+    "issue": "#149, #150"
+  },
+  {
+    "file": "bazel/bzl/rule_def_messy.bzl.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "No blank line is inserted between the def and the following top-level assignment",
+    "issue": "#150"
+  },
+  {
+    "file": "bazel/module/bazel_dep_messy.MODULE.bazel.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Keyword spacing in bazel_dep(name=\"x\",version=\"y\") is kept",
+    "issue": "#149"
+  },
+  {
+    "file": "bazel/module/overrides_messy.MODULE.bazel.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Compact kwarg spacing and one-line lists in overrides are kept, and positional-only register_toolchains(...) is expanded although buildifier keeps it compact",
+    "issue": "#148, #149, #153"
+  },
+  {
+    "file": "bazel/workspace/comments_messy.WORKSPACE.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "A one-line local_repository(...) call is not expanded to one argument per line",
+    "issue": "#148"
+  },
+  {
+    "file": "bazel/workspace/http_archive_messy.WORKSPACE.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "Compact http_archive calls and urls lists are not expanded, kwarg spacing is kept and no blank lines are inserted between statements",
+    "issue": "#148, #149, #150"
+  },
+  {
+    "file": "bazel/workspace/loads_midfile_messy.WORKSPACE.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "No blank lines between statements, compact calls are not expanded and foo_init(  ) keeps its inner spaces",
+    "issue": "#148, #149, #150"
+  }
+]

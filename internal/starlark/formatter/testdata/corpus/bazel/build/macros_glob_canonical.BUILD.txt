@@ -1,0 +1,11 @@
+load("//tools:defs.bzl", "my_macro")
+
+my_macro(
+    name = "generated",
+    srcs = glob(
+        ["**/*.txt"],
+        exclude = ["skip/**"],
+    ),
+)
+
+exports_files(["config.yaml"])

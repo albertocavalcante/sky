@@ -1,0 +1,9 @@
+def _impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".out")
+    ctx.actions.write(out, "x")
+    return [DefaultInfo(files = depset([out]))]
+my_rule = rule(implementation = _impl, attrs = {
+    "srcs": attr.label_list(allow_files = [".txt"], doc = "inputs"),
+    "mode": attr.string(values = ["a", "b"], default = "a"),
+    "out": attr.output(),
+}, outputs = {"o": "%{name}.o"})
