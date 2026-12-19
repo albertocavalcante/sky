@@ -202,7 +202,7 @@ func TestWriteHelper(t *testing.T) {
 	if code == exitError && strings.Contains(errb.String(), "file too large") {
 		os.Exit(3) // the write failed with EFBIG, as the size limit demands
 	}
-	os.Stderr.WriteString("unexpected result: code " + strconv.Itoa(code) + ": " + errb.String())
+	_, _ = os.Stderr.WriteString("unexpected result: code " + strconv.Itoa(code) + ": " + errb.String())
 	os.Exit(4)
 }
 

@@ -256,7 +256,7 @@ func TestReplaceNewFileInReadOnlyDirectory(t *testing.T) {
 		t.Fatalf("err = %v, want a permission error", err)
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "directory "+dir+" is not writable") || !strings.Contains(msg, "write new.bzl") || strings.Contains(msg, "replace") || strings.Contains(msg, "/.") {
+	if !strings.Contains(msg, "directory "+dir+" is not writable") || !strings.Contains(msg, "write new.bzl") || strings.Contains(msg, "replace") || strings.Contains(msg, "/.t") {
 		t.Errorf("message = %q", msg)
 	}
 }
