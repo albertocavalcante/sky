@@ -27,19 +27,75 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
 
 env:
   BENCHMARK_COUNT: 5
 
 jobs:
   # ===========================================================================
-  # Job 1: Benchmark starlark-go-x
+  # Job 1a: Benchmark external starlark-go-x (unprivileged, no CST auth/OIDC)
   # ===========================================================================
   benchmark-starlark-go-x:
     name: Benchmark starlark-go-x
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go-verified
+
+      - name: Verify Go version
+        run: go version
+
+      - name: Clone starlark-go-x
+        run: |
+          git clone --depth=1 --branch trunk https://github.com/albertocavalcante/starlark-go-x.git "$RUNNER_TEMP/starlark-go-x"
+
+      - name: Run starlark-go-x benchmarks
+        working-directory: ${{ runner.temp }}/starlark-go-x
+        run: |
+          echo "=== Benchmarking starlark-go-x trunk (hooks=nil) ==="
+          go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/starlark-bench.txt"
+          go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/starlark-bench.txt"
+
+      - name: Upload starlark-go-x benchmark results
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: benchmark-results-starlark-go-x
+          path: ${{ runner.temp }}/starlark-bench.txt
+          retention-days: 30
+
+      - name: Display starlark-go-x benchmark summary
+        run: |
+          {
+            echo "## Benchmark Results: starlark-go-x"
+            echo ""
+            echo '```'
+            cat "$RUNNER_TEMP/starlark-bench.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ===========================================================================
+  # Job 1b: Benchmark Sky internal/starlark (authenticated for private CST mods)
+  # ===========================================================================
+  benchmark-sky-internal:
+    name: Benchmark Sky internal/starlark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Fork PRs cannot request OIDC tokens for private CST modules.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       id-token: write # OIDC federation for octo-sts (private module auth)
@@ -60,51 +116,23 @@ jobs:
       - name: Verify Go version
         run: go version
 
-      # Clone starlark-go-x trunk for direct benchmarking
-      - name: Clone starlark-go-x
-        run: |
-          git clone --depth=1 --branch trunk https://github.com/albertocavalcante/starlark-go-x.git "$RUNNER_TEMP/starlark-go-x"
-
-      # ----------------------------------------------------------------------
-      # Benchmark starlark-go-x trunk
-      # ----------------------------------------------------------------------
-      - name: Run starlark-go-x benchmarks
-        working-directory: ${{ runner.temp }}/starlark-go-x
-        run: |
-          echo "=== Benchmarking starlark-go-x trunk (hooks=nil) ==="
-          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/starlark-bench.txt"
-          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/starlark-bench.txt"
-
       - name: Run Sky internal benchmarks
-        shell: bash
         run: |
-          set -euo pipefail
           echo "=== Benchmarking Sky internal/starlark ==="
-          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./internal/starlark/... | tee "$RUNNER_TEMP/sky-bench.txt"
+          go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./internal/starlark/... | tee "$RUNNER_TEMP/sky-bench.txt"
 
-      # ----------------------------------------------------------------------
-      # Upload results
-      # ----------------------------------------------------------------------
-      - name: Upload benchmark results
+      - name: Upload Sky benchmark results
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: benchmark-results
-          path: |
-            ${{ runner.temp }}/starlark-bench.txt
-            ${{ runner.temp }}/sky-bench.txt
+          name: benchmark-results-sky
+          path: ${{ runner.temp }}/sky-bench.txt
           retention-days: 30
 
-      - name: Display benchmark summary
+      - name: Display Sky benchmark summary
         run: |
           {
-            echo "## Benchmark Results"
+            echo "## Benchmark Results: Sky internal/starlark"
             echo ""
-            echo "### starlark-go-x"
-            echo '```'
-            cat "$RUNNER_TEMP/starlark-bench.txt"
-            echo '```'
-            echo ""
-            echo "### Sky internal/starlark"
             echo '```'
             cat "$RUNNER_TEMP/sky-bench.txt"
             echo '```'
@@ -148,8 +176,8 @@ jobs:
         working-directory: ${{ runner.temp }}/upstream-starlark
         run: |
           echo "=== Benchmarking upstream google/starlark-go ==="
-          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/upstream.txt"
-          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/upstream.txt"
+          go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/upstream.txt"
+          go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/upstream.txt"
 
       # ----------------------------------------------------------------------
       # Clone and benchmark starlark-go-x
@@ -162,8 +190,8 @@ jobs:
         working-directory: ${{ runner.temp }}/starlark-go-x
         run: |
           echo "=== Benchmarking starlark-go-x trunk (hooks=nil) ==="
-          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/starlark-go-x.txt"
-          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/starlark-go-x.txt"
+          go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/starlark-go-x.txt"
+          go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/starlark-go-x.txt"
 
       # ----------------------------------------------------------------------
       # Compare with benchstat and generate report
@@ -225,7 +253,7 @@ jobs:
       - name: Run benchmarks
         working-directory: ${{ runner.temp }}/starlark-go-x
         run: |
-          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/bench.txt"
+          go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/bench.txt"
 
       - name: Store benchmark result
         uses: benchmark-action/github-action-benchmark@4bdcce38c94cec68da58d012ac24b7b1155efe8b # v1.20.7
