@@ -437,17 +437,9 @@ FAIL: Coverage 75.5% is below threshold 80.0%
 
 ## Excluding Files
 
-Exclude test helpers and generated code from coverage:
-
-```toml
-[test.coverage]
-enabled = true
-output = "coverage.lcov"
-exclude = [
-    "test/helpers.star",
-    "generated/*.star",
-]
-```
+> **Not implemented.** There is no `exclude` option under `[test.coverage]`, and the
+> config loader rejects unknown keys, so adding one makes `skytest` fail with
+> `unknown key "test.coverage.exclude"`. Coverage includes every file that runs.
 
 ## Troubleshooting
 

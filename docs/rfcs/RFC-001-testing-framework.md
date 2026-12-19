@@ -538,6 +538,8 @@ sky test --watch --affected-only
 
 #### 4.1 Configuration File
 
+> **Proposal.** `markers` is not a supported key: the config loader rejects unknown keys, so this exact file fails to load today. See the configuration reference for the supported keys.
+
 ```toml
 # sky.toml
 [test]

@@ -31,6 +31,7 @@ Measure which lines of your Starlark code execute during tests. Track coverage o
 
    Output:
    ```
+   FILE  tests/math_test.star
    PASS  test_add (0.002s)
    PASS  test_subtract (0.001s)
 
@@ -100,6 +101,7 @@ Run with coverage:
 
 ```bash
 $ skytest --coverage math_test.star
+FILE  math_test.star
 PASS  test_add (0.001s)
 PASS  test_divide (0.001s)
 
@@ -212,6 +214,7 @@ When coverage drops below the threshold:
 
 ```bash
 $ skytest tests/
+FILE  tests/math_test.star
 PASS  test_add (0.001s)
 
 Results: 1 passed, 0 failed

@@ -62,7 +62,7 @@ func TestDiscoverFilesSkipsHiddenAndVendoredDirs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "a_test.star,sub/b_test.star"; rel(got) != want {
+	if want := "a_test.star,sub/b_test.star,sub/vendor/e_test.star"; rel(got) != want {
 		t.Errorf("recursive = %s, want %s", rel(got), want)
 	}
 
@@ -73,5 +73,37 @@ func TestDiscoverFilesSkipsHiddenAndVendoredDirs(t *testing.T) {
 	}
 	if want := "node_modules/pkg/d_test.star"; rel(got) != want {
 		t.Errorf("explicit = %s, want %s", rel(got), want)
+	}
+}
+
+func TestMarkdownReporterEscapesNamesAndReasons(t *testing.T) {
+	name := "test_<b>|`x`\nnext"
+	result := &RunResult{Files: []FileResult{{
+		File: "a_test.star",
+		Tests: []TestResult{
+			{Name: name, Error: &testError{msg: "boom"}},
+			{Name: name, Passed: true, Skipped: true, SkipReason: "<script>\nwhy"},
+		},
+	}}}
+	var buf strings.Builder
+	(&MarkdownReporter{}).ReportSummary(&buf, result)
+	out := buf.String()
+	if strings.Contains(out, "<script>") {
+		t.Errorf("raw HTML leaked:\n%s", out)
+	}
+	if !strings.Contains(out, "<summary><code>a_test.star::test_&lt;b&gt;|`x` next</code></summary>") {
+		t.Errorf("summary line not escaped on one line:\n%s", out)
+	}
+	if !strings.Contains(out, "- ``a_test.star::test_<b>|`x` next`` - &lt;script&gt; why") {
+		t.Errorf("skipped line not quoted safely:\n%s", out)
+	}
+}
+
+func TestTextReporterShowsRelativePath(t *testing.T) {
+	cwd, _ := os.Getwd()
+	var buf strings.Builder
+	_ = (&TextReporter{}).Report(&buf, &FileResult{File: filepath.Join(cwd, "pkg", "a_test.star"), Tests: []TestResult{{Name: "t", Passed: true}}})
+	if !strings.Contains(buf.String(), "FILE  "+filepath.Join("pkg", "a_test.star")+"\n") {
+		t.Errorf("got %q", buf.String())
 	}
 }

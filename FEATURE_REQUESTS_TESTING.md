@@ -574,6 +574,8 @@ Repeating CLI flags is tedious.
 
 ### Proposal: `sky.toml` or `.sky/config.star`
 
+> **Proposal, not implemented.** The keys below are not read by any sky tool, and the config loader rejects unknown keys, so this block fails to load today.
+
 ```toml
 # sky.toml
 [test]

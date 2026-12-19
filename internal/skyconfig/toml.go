@@ -22,12 +22,15 @@ func LoadTOMLConfig(path string) (*Config, error) {
 
 	// An unknown key is almost always a typo of a real one (fail_unde for
 	// fail_under) and would silently disable what the user meant to configure.
-	if undecoded := md.Undecoded(); len(undecoded) > 0 {
-		keys := make([]string, len(undecoded))
-		for i, k := range undecoded {
-			keys[i] = k.String()
-		}
-		return nil, unknownKeysError(path, keys, knownKeyPaths())
+	// BurntSushi matches keys case-insensitively, so check the keys as written
+	// against the exact-case key set instead of relying on Undecoded.
+	known := knownKeyPaths()
+	var keys []string
+	for _, k := range md.Keys() {
+		keys = append(keys, k.String())
+	}
+	if unknown := unknownKeys(keys, known); len(unknown) > 0 {
+		return nil, unknownKeysError(path, unknown, known)
 	}
 
 	if err := ValidateCoverageThreshold(cfg.Test.Coverage.FailUnder); err != nil {

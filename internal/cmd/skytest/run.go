@@ -76,6 +76,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		parallelFlag        string
 		configFlag          string
 		configTimeoutFlag   time.Duration
+		allowEmptyFlag      bool
 	)
 
 	fs := flag.NewFlagSet("skytest", flag.ContinueOnError)
@@ -89,6 +90,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	fs.BoolVar(&recursiveFlag, "r", false, "search directories recursively")
 	fs.StringVar(&prefixFlag, "prefix", "", "test function prefix (default: from config or test_)")
 	fs.BoolVar(&durationFlag, "duration", false, "show test durations")
+	fs.BoolVar(&allowEmptyFlag, "allow-empty", false, "do not fail when -k/-m matches no test (for example in a CI shard)")
 	fs.StringVar(&filterFlag, "k", "", "filter tests by name pattern (supports 'not' prefix)")
 	fs.StringVar(&markerFilter, "m", "", "filter tests by marker (supports 'not' prefix, e.g., '-m slow', '-m \"not slow\"')")
 	fs.Var(&preludeFlags, "prelude", "prelude file to load before tests (can be specified multiple times)")
@@ -215,7 +217,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 			cfg, err = skyconfig.LoadConfig(configFlag)
 		}
 		if err != nil {
-			writef(stderr, "skytest: loading config %s: %v\n", configFlag, err)
+			writef(stderr, "skytest: %v\n", err)
 			return exitError
 		}
 	} else {
@@ -302,7 +304,11 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	}
 
 	// Discover test files
-	files, err := tester.ExpandPaths(cleanPaths, nil, recursiveFlag)
+	var onSkip func(string)
+	if effectiveVerbose {
+		onSkip = func(dir string) { writef(stderr, "skytest: skipping directory %s\n", dir) }
+	}
+	files, err := tester.ExpandPathsFunc(cleanPaths, nil, recursiveFlag, onSkip)
 	if err != nil {
 		writef(stderr, "skytest: %v\n", err)
 		return exitError
@@ -380,9 +386,14 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		}
 	}
 
+	selection := selectionInput{
+		Files: files, Selectors: selectors, Filter: filterFlag, Marker: markerFilter,
+		Recursive: recursiveFlag, AllowEmpty: allowEmptyFlag,
+	}
+
 	// Watch mode
 	if watchFlag {
-		return runWatchMode(files, opts, selectors, reporter, affectedOnlyFlag, stdout, stderr)
+		return runWatchMode(files, opts, selection, reporter, affectedOnlyFlag, stdout, stderr)
 	}
 
 	// Determine parallelism level
@@ -424,7 +435,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 
 	// A requested selection that ran nothing is an error, not a pass: a typo
 	// in a test name or -k pattern must not look like a green run.
-	selectionErr := checkSelection(result, selectors, filterFlag != "" || markerFilter != "", stderr)
+	selectionErr := reportSelection(result, selection, stderr)
 
 	// Enforce coverage.fail_under after the report is on disk, with the same
 	// contract as sky-ci --coverage-threshold: exit 2 when the threshold
@@ -447,21 +458,17 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	return gateCode
 }
 
-// checkSelection reports (on stderr) every requested selection that ran no
-// test and returns true if there was one. filtered says whether -k or -m was
-// given; a run with neither a filter nor a selector may legitimately contain
-// no tests (a file without test functions passes).
-func checkSelection(result *tester.RunResult, selectors []selector, filtered bool, stderr io.Writer) bool {
-	bad := false
-	for _, s := range unmatchedSelectors(result, selectors) {
-		writef(stderr, "skytest: no test named %q found in %s\n", s.name, s.path)
-		bad = true
+// reportSelection prints the problems and notes from checkSelection and
+// returns true if there was a problem.
+func reportSelection(result *tester.RunResult, in selectionInput, stderr io.Writer) bool {
+	problems, notes := checkSelection(result, in)
+	for _, n := range notes {
+		writef(stderr, "skytest: %s\n", n)
 	}
-	if filtered && len(selectors) == 0 && countTests(result) == 0 {
-		writeln(stderr, "skytest: no tests matched the -k/-m filter")
-		bad = true
+	for _, p := range problems {
+		writef(stderr, "skytest: %s\n", p)
 	}
-	return bad
+	return len(problems) > 0
 }
 
 // checkCoverageThreshold compares measured coverage with coverage.fail_under.
@@ -569,7 +576,7 @@ func writeln(w io.Writer, args ...any) {
 func runWatchMode(
 	files []string,
 	opts tester.Options,
-	selectors []selector,
+	sel selectionInput,
 	reporter tester.Reporter,
 	affectedOnly bool,
 	stdout, stderr io.Writer,
@@ -605,7 +612,7 @@ func runWatchMode(
 	writef(stdout, "   Press Ctrl+C to stop.\n\n")
 
 	// Run initial tests
-	runTests(files, opts, selectors, reporter, stdout, stderr)
+	runTests(files, opts, sel, reporter, stdout, stderr)
 
 	// Set up signal handling for graceful shutdown
 	sigCh := make(chan os.Signal, 1)
@@ -642,7 +649,7 @@ func runWatchMode(
 				writef(stderr, "skytest: refreshing dependencies: %v\n", err)
 			}
 
-			runTests(filesToRun, opts, selectors, reporter, stdout, stderr)
+			runTests(filesToRun, opts, sel, reporter, stdout, stderr)
 
 			writef(stdout, "\n🔍 Watching for changes...\n")
 
@@ -656,7 +663,7 @@ func runWatchMode(
 func runTests(
 	files []string,
 	opts tester.Options,
-	selectors []selector,
+	sel selectionInput,
 	reporter tester.Reporter,
 	stdout, stderr io.Writer,
 ) {
@@ -684,7 +691,7 @@ func runTests(
 
 		// Create a runner with the appropriate test names for this file
 		fileOpts := opts
-		fileOpts.TestNames = testNamesFor(file, selectors)
+		fileOpts.TestNames = testNamesFor(file, sel.Selectors)
 		fileRunner := tester.New(fileOpts)
 
 		fileResult, err := fileRunner.RunFile(absPath, src)
@@ -713,6 +720,10 @@ func runTests(
 
 	// Report summary
 	reporter.ReportSummary(stdout, result)
+
+	// Watch mode never exits on a bad selection, but must still say so.
+	sel.Files = files
+	reportSelection(result, sel, stderr)
 }
 
 // parseParallelism parses the -j flag value and returns the number of workers.

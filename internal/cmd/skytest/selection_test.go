@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/tester"
 )
 
 const selectionTestFile = `def test_one():
@@ -42,9 +44,10 @@ func TestRun_SelectionMatchingNothingIsAnError(t *testing.T) {
 	}{
 		{"unknown :: name", []string{file + "::nonexistent"}, `no test named "nonexistent"`},
 		{"one of two names unknown", []string{file + "::test_one", file + "::nope"}, `no test named "nope"`},
-		{"-k matches nothing", []string{"-k", "nomatch", file}, "-k/-m filter"},
-		{"-m matches nothing", []string{"-m", "slow", file}, "-k/-m filter"},
+		{"-k matches nothing", []string{"-k", "nomatch", file}, "-allow-empty"},
+		{"-m matches nothing", []string{"-m", "slow", file}, "-allow-empty"},
 		{"directory selector, unknown name", []string{dir + "::nope"}, `no test named "nope"`},
+		{"glob in selector path", []string{filepath.Join(dir, "*_sel.star") + "::test_one"}, "glob patterns are not supported"},
 		{"empty name", []string{file + "::"}, "missing test name"},
 	}
 	for _, tc := range tests {
@@ -107,5 +110,109 @@ func TestParseSelectors(t *testing.T) {
 	}
 	if len(sels) != 3 || sels[1] != (selector{".", "t2"}) {
 		t.Errorf("selectors = %+v", sels)
+	}
+}
+
+func TestRun_AllowEmptyAcceptsEmptyFilter(t *testing.T) {
+	_, file := writeSelectionFile(t)
+	code, _, stderr := runSkytest(t, "-allow-empty", "-k", "nomatch", file)
+	if code != exitOK || !strings.Contains(stderr, "allowed by -allow-empty") {
+		t.Errorf("exit = %d, stderr = %q; want 0 with a note", code, stderr)
+	}
+	// It does not excuse a typo in a ::name selector.
+	if code, _, _ := runSkytest(t, "-allow-empty", file+"::nope"); code != exitError {
+		t.Errorf("exit = %d, want %d for an unknown ::name", code, exitError)
+	}
+}
+
+// Fail-fast stops before a.star runs; its selector must not be judged.
+func TestRun_FailFastDoesNotFalselyReportUnrunSelector(t *testing.T) {
+	dir := t.TempDir()
+	fail := filepath.Join(dir, "fail_test.star")
+	a := filepath.Join(dir, "z_test.star")
+	if err := os.WriteFile(fail, []byte("def test_f():\n    assert.eq(1, 2)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(a, []byte("def test_a():\n    assert.eq(1, 1)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := runSkytest(t, "-x", fail, a+"::test_a")
+	if code != exitFailed {
+		t.Errorf("exit = %d, want %d", code, exitFailed)
+	}
+	if strings.Contains(stderr, "no test named") {
+		t.Errorf("false selection error: %s", stderr)
+	}
+}
+
+func TestRun_FilterAndSelectorBothApply(t *testing.T) {
+	_, file := writeSelectionFile(t)
+	code, _, stderr := runSkytest(t, "-k", "two", file+"::test_one")
+	if code != exitError || !strings.Contains(stderr, "filter also applies") {
+		t.Errorf("exit = %d, stderr = %q", code, stderr)
+	}
+	if code, _, stderr := runSkytest(t, "-k", "one", file+"::test_one"); code != exitOK {
+		t.Errorf("exit = %d, stderr = %s", code, stderr)
+	}
+}
+
+func TestRun_DirectorySelectorHintsAtRecursive(t *testing.T) {
+	dir, _ := writeSelectionFile(t)
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "test_deep.star"), []byte("def test_deep():\n    pass\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := runSkytest(t, dir+"::test_deep")
+	if code != exitError || !strings.Contains(stderr, "use -r") {
+		t.Errorf("exit = %d, stderr = %q", code, stderr)
+	}
+	if code, _, stderr := runSkytest(t, "-r", dir+"::test_deep"); code != exitOK {
+		t.Errorf("with -r: exit = %d, stderr = %s", code, stderr)
+	}
+}
+
+func TestRun_VerbosePrintsSkippedDirectories(t *testing.T) {
+	dir, _ := writeSelectionFile(t)
+	for _, d := range []string{".git", "node_modules", "vendor"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, d, "test_x.star"), []byte("def test_x():\n    pass\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, stdout, stderr := runSkytest(t, "-v", "-r", dir)
+	for _, want := range []string{".git", "node_modules"} {
+		if !strings.Contains(stderr, "skipping directory "+filepath.Join(dir, want)) {
+			t.Errorf("stderr lacks skip notice for %s: %s", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "vendor") {
+		t.Errorf("vendor must not be skipped: %s", stderr)
+	}
+	if strings.Count(stdout, "FILE  ") != 2 { // the file in dir and vendor/test_x.star
+		t.Errorf("expected 2 files (incl. vendor):\n%s", stdout)
+	}
+}
+
+func TestRun_FilePathIsRelativeToCwd(t *testing.T) {
+	dir, _ := writeSelectionFile(t)
+	t.Chdir(dir)
+	_, stdout, _ := runSkytest(t, "test_sel.star")
+	if !strings.Contains(stdout, "FILE  test_sel.star\n") {
+		t.Errorf("stdout = %q", stdout)
+	}
+}
+
+func TestRunTests_WatchReportsBadSelection(t *testing.T) {
+	_, file := writeSelectionFile(t)
+	var out, errb bytes.Buffer
+	sel := selectionInput{Selectors: []selector{{path: file, name: "nope"}}}
+	runTests([]string{file}, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &errb)
+	if !strings.Contains(errb.String(), `no test named "nope"`) {
+		t.Errorf("stderr = %q", errb.String())
 	}
 }

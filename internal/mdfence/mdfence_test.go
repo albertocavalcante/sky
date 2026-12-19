@@ -18,3 +18,15 @@ func TestFence(t *testing.T) {
 		}
 	}
 }
+
+func TestCodeAndHTMLText(t *testing.T) {
+	if got := Code("a`b\nc"); got != "``a`b c``" {
+		t.Errorf("Code = %q", got)
+	}
+	if got := Code("`x`"); got != "`` `x` ``" {
+		t.Errorf("Code = %q", got)
+	}
+	if got := HTMLText("<a>&\n|"); got != "&lt;a&gt;&amp; |" {
+		t.Errorf("HTMLText = %q", got)
+	}
+}

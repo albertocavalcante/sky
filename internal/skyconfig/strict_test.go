@@ -39,6 +39,26 @@ func TestUnknownKeysAreRejected(t *testing.T) {
 			[]string{`unknown key "tests"`, `did you mean "test"`},
 		},
 		{
+			"suggests the full path of a key in another table", "sky.toml",
+			"[test]\nfail_unde = 1\n",
+			[]string{`unknown key "test.fail_unde"`, `did you mean "test.coverage.fail_under"`},
+		},
+		{
+			"toml keys are exact-case", "sky.toml",
+			"[test]\nTimeout = \"1s\"\n",
+			[]string{`unknown key "test.Timeout"`, `did you mean "test.timeout"`},
+		},
+		{
+			"toml table names are exact-case", "sky.toml",
+			"[Test]\nverbose = true\n",
+			[]string{`unknown key "Test"`, `did you mean "test"`},
+		},
+		{
+			"starlark keys are exact-case", "config.sky",
+			"def configure():\n    return {\"Test\": {}}\n",
+			[]string{`unknown key "Test"`, `did you mean "test"`},
+		},
+		{
 			"legacy sky.star", "sky.star",
 			"def configure():\n    return {\"lint\": {\"enabel\": []}}\n",
 			[]string{`unknown key "lint.enabel"`, `did you mean "lint.enable"`},
@@ -125,5 +145,42 @@ func TestKnownKeyPathsCoverEveryConfigField(t *testing.T) {
 	}
 	if strings.Contains(got, "test.timeout.") {
 		t.Errorf("Duration must be a leaf, got %s", got)
+	}
+}
+
+func TestUnknownKeyMessageQuality(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sky.toml")
+	if err := os.WriteFile(path, []byte("[tests]\nverbose = true\n[tests.sub]\nx = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadConfig(path)
+	if err == nil {
+		t.Fatal("want error")
+	}
+	msg := err.Error()
+	if strings.Count(msg, `unknown key "`) != 1 || strings.Contains(msg, "tests.verbose") {
+		t.Errorf("only the top-most unknown key should be reported: %s", msg)
+	}
+	if strings.Count(msg, "config "+path) != 1 {
+		t.Errorf("file named more than once: %s", msg)
+	}
+	if !strings.Contains(msg, "newer sky") {
+		t.Errorf("message should say unknown keys are always rejected: %s", msg)
+	}
+}
+
+func TestSuggestKeyThreshold(t *testing.T) {
+	known := knownKeyPaths()
+	for key, want := range map[string]string{
+		"test.coverage.fail_unde": "test.coverage.fail_under",
+		"test.verbos":             "test.verbose",
+		"test.zzzzzzzz":           "",
+		"x":                       "",
+		"test.parallelism_level":  "",
+	} {
+		if got := suggestKey(key, known); got != want {
+			t.Errorf("suggestKey(%q) = %q, want %q", key, got, want)
+		}
 	}
 }

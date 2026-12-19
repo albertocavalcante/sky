@@ -361,7 +361,7 @@ func unknownDictKeys(d *starlark.Dict, prefix string, known []string) []string {
 	for _, kv := range items {
 		name, ok := starlark.AsString(kv[0])
 		if !ok {
-			unknown = append(unknown, prefix+kv[0].String())
+			unknown = append(unknown, fmt.Sprintf("%s<%s key %s>", prefix, kv[0].Type(), kv[0].String()))
 			continue
 		}
 		path := prefix + name

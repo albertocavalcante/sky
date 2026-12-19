@@ -2,6 +2,7 @@ package skytest
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -30,6 +31,9 @@ func parseSelectors(args []string) (paths []string, selectors []selector, err er
 		}
 		if path == "" {
 			path = "."
+		}
+		if strings.ContainsAny(path, "*?[") {
+			return nil, nil, fmt.Errorf("invalid test selector %q: glob patterns are not supported before \"::\"; name the file or directory", arg)
 		}
 		selectors = append(selectors, selector{path: path, name: name})
 		paths = append(paths, path)
@@ -64,17 +68,83 @@ func testNamesFor(file string, selectors []selector) []string {
 	return names
 }
 
-// unmatchedSelectors returns the selectors that did not run any test: either
-// no discovered file is covered by the selector, or none of those files has a
-// test with that name (a parametrized test_x[case] satisfies test_x).
-func unmatchedSelectors(result *tester.RunResult, selectors []selector) []selector {
-	var missing []selector
-	for _, s := range selectors {
-		if !selectorMatched(result, s) {
-			missing = append(missing, s)
+// selectionInput is what checkSelection needs to judge a run.
+type selectionInput struct {
+	Files      []string // every test file that was meant to run
+	Selectors  []selector
+	Filter     string // -k
+	Marker     string // -m
+	Recursive  bool   // -r
+	AllowEmpty bool   // -allow-empty: a -k/-m filter matching nothing is fine
+}
+
+// checkSelection returns one message for every requested selection that ran
+// no test, and whether the run is an error. A run with neither a filter nor a
+// selector may legitimately contain no tests (a file without test functions
+// passes). A selector is only judged when every file it covers actually ran:
+// fail-fast may have stopped before reaching them.
+func checkSelection(result *tester.RunResult, in selectionInput) (problems, notes []string) {
+	for _, s := range in.Selectors {
+		covered := coveredFiles(s, in.Files)
+		if len(covered) == 0 {
+			problems = append(problems, fmt.Sprintf("no test files found for selector %s::%s", s.path, s.name))
+			continue
+		}
+		if !allRan(result, covered) || selectorMatched(result, s) {
+			continue
+		}
+		msg := fmt.Sprintf("no test named %q found in %s", s.name, s.path)
+		if in.Filter != "" || in.Marker != "" {
+			msg += " (the -k/-m filter also applies and may have excluded it)"
+		}
+		if info, err := os.Stat(s.path); err == nil && info.IsDir() && !in.Recursive {
+			msg += "; only the directory itself was searched, use -r to include subdirectories"
+		}
+		problems = append(problems, msg)
+	}
+	if (in.Filter != "" || in.Marker != "") && len(in.Selectors) == 0 && countTests(result) == 0 {
+		if in.AllowEmpty {
+			notes = append(notes, "no tests matched the -k/-m filter (allowed by -allow-empty)")
+		} else {
+			problems = append(problems, "no tests matched the -k/-m filter (use -allow-empty if an empty selection is expected, for example in a CI shard)")
 		}
 	}
-	return missing
+	return problems, notes
+}
+
+func coveredFiles(s selector, files []string) []string {
+	var out []string
+	for _, f := range files {
+		if s.covers(f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func allRan(result *tester.RunResult, files []string) bool {
+	for _, f := range files {
+		ran := false
+		for _, fr := range result.Files {
+			if sameFile(fr.File, f) {
+				ran = true
+				break
+			}
+		}
+		if !ran {
+			return false
+		}
+	}
+	return true
+}
+
+func sameFile(a, b string) bool {
+	aa, err1 := filepath.Abs(a)
+	bb, err2 := filepath.Abs(b)
+	if err1 != nil || err2 != nil {
+		return a == b
+	}
+	return aa == bb
 }
 
 func selectorMatched(result *tester.RunResult, s selector) bool {

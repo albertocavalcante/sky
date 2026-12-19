@@ -36,8 +36,36 @@ func knownKeyPaths() []string {
 	return out
 }
 
+// unknownKeys filters keys (dotted paths in file order) down to the unknown
+// ones, reporting only the top-most: a key below an unknown table is not
+// listed separately.
+func unknownKeys(keys, known []string) []string {
+	isKnown := make(map[string]bool, len(known))
+	for _, k := range known {
+		isKnown[k] = true
+	}
+	var unknown []string
+	for _, key := range keys {
+		if isKnown[key] || underAny(key, unknown) {
+			continue
+		}
+		unknown = append(unknown, key)
+	}
+	return unknown
+}
+
+func underAny(key string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(key, p+".") {
+			return true
+		}
+	}
+	return false
+}
+
 // unknownKeysError reports the unknown dotted key paths found in file, adding
-// a "did you mean" for the closest valid sibling of each.
+// a "did you mean" for the closest valid key of each. The message names the
+// file itself, so callers must not wrap it with the file name again.
 func unknownKeysError(file string, unknown, known []string) error {
 	msgs := make([]string, 0, len(unknown))
 	for _, key := range unknown {
@@ -47,21 +75,25 @@ func unknownKeysError(file string, unknown, known []string) error {
 		}
 		msgs = append(msgs, msg)
 	}
-	return fmt.Errorf("config %s: %s", file, strings.Join(msgs, "; "))
+	return fmt.Errorf("config %s: %s (unknown keys are always rejected, so a config written for a newer sky fails on an older one)", file, strings.Join(msgs, "; "))
 }
 
-// suggestKey returns the known key closest to key among those sharing its
-// parent table, or "" if nothing is near enough to be a plausible typo.
+// suggestKey returns the full dotted path of the known key whose last
+// component is closest to that of key, or "" if nothing is plausibly a typo:
+// at most 2 edits and fewer than the length of the name. Keys in the same
+// table win ties.
 func suggestKey(key string, known []string) string {
 	parent, leaf := splitKey(key)
-	best, bestDist := "", len(leaf)/2+1 // at most ~half the name may differ
+	best, bestDist, bestSibling := "", 3, false
 	for _, k := range known {
 		p, l := splitKey(k)
-		if p != parent {
+		d := editDistance(leaf, l)
+		if d > 2 || d >= len(leaf) {
 			continue
 		}
-		if d := editDistance(leaf, l); d < bestDist {
-			best, bestDist = k, d
+		sibling := p == parent
+		if best == "" || d < bestDist || (d == bestDist && sibling && !bestSibling) {
+			best, bestDist, bestSibling = k, d, sibling
 		}
 	}
 	return best

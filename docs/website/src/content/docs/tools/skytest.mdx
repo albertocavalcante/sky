@@ -45,7 +45,7 @@ skytest -prefix="check_" .
 
 | Flag | Description |
 |------|-------------|
-| `-r` | Search directories recursively (skips hidden, `node_modules` and `vendor` directories unless named explicitly) |
+| `-r` | Search directories recursively (skips hidden directories and `node_modules` unless named explicitly; `-v` lists them) |
 | `-v` | Verbose output |
 | `-json` | Output results as JSON |
 | `-junit` | Output results as JUnit XML |
@@ -54,6 +54,7 @@ skytest -prefix="check_" .
 | `-duration` | Show test durations |
 | `-coverage` | Collect coverage data (EXPERIMENTAL) |
 | `-coverprofile` | Coverage output file (default: `coverage.json`) |
+| `-allow-empty` | Do not fail when `-k` / `-m` match no test (for CI shards) |
 | `-version` | Print version and exit |
 
 ## Test File Discovery
@@ -379,7 +380,7 @@ skycov coverage.json
 
 A selection that matches nothing is an error (exit 2), not a pass: a
 `file::test_name` or `.::test_name` selector naming a test that does not exist,
-or `-k` / `-m` filters that match no test. A requested coverage report
+or `-k` / `-m` filters that match no test (pass `-allow-empty` to accept an empty filter result, for example in a CI shard; a bad `::name` is always an error). `-k` applies on top of a `::name` selector. A glob before `::` is rejected, and `dir::name` searches only that directory unless `-r` is given. A requested coverage report
 (`-coverage`, `-coverprofile`) that cannot be written also exits 2. Failed tests
 still take precedence and exit 1. A test file that simply contains no tests,
 run without a selector or filter, passes.

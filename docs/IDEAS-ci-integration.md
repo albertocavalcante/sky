@@ -183,6 +183,8 @@ Plus stdout:
 
 **Configuration via sky.toml:**
 
+> **Proposal, not implemented.** The keys below are not read by any sky tool, and the config loader rejects unknown keys, so this block fails to load today.
+
 ```toml
 [test.ci]
 test_output = "test-results.xml"
