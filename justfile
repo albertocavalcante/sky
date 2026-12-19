@@ -77,6 +77,10 @@ size-update:
 test-action-install:
     bash sky-action/install_test.sh
 
+# Test the sky-action publisher against throwaway local repositories (offline)
+test-action-sync:
+    bash tools/sky-action-sync/sync_test.sh
+
 # Update BUILD.bazel files via Gazelle
 gazelle:
     bazel run //:gazelle

@@ -32,14 +32,6 @@ bazel_dep(name = "buildifier_prebuilt", version = "8.0.3", dev_dependency = True
 # Override rules_foreign_cc for Bazel 9.x compatibility (transitive dep from aspect_rules_lint)
 bazel_dep(name = "rules_foreign_cc", version = "0.14.0")
 
-# Copybara rules (dogfooding)
-bazel_dep(name = "rules_copybara", version = "0.0.0", dev_dependency = True)
-git_override(
-    module_name = "rules_copybara",
-    remote = "https://github.com/albertocavalcante/rules_copybara.git",
-    commit = "9bb866b94fbe2dbc1b69a937b1e0af5e70f2d386",
-)
-
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 
 # The SDK version comes from go.mod (its `toolchain` directive, else `go`), the

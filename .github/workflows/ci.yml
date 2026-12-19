@@ -384,6 +384,8 @@ jobs:
           "$SKY_CI_BIN/shellcheck" --version
       - name: Test verified Go installer
         run: bash .github/actions/setup-go-verified/test-install.sh
+      - name: Test sky-action publisher
+        run: bash tools/sky-action-sync/sync_test.sh
       - name: Run shellcheck
         run: |
           mapfile -d '' sky_shell_files < <(find . -name '*.sh' -not -path './vendor/*' -not -path './bazel-*' -print0)
