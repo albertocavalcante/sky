@@ -1,0 +1,14 @@
+cc_library(
+    name = "t",
+    srcs = ["a.cc",
+            "b.cc"],
+    deps = ["//a"],
+    copts = ["-x"
+    ],
+    data = [
+        "d.txt",],
+    tags = ["one", "two",]
+)
+foo(a, b,)
+foo(a, b,
+)

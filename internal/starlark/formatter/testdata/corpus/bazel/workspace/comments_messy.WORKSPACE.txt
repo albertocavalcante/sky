@@ -1,0 +1,9 @@
+#comment at top
+workspace(name = "demo") # trailing
+
+# Section: toolchains
+register_toolchains(
+    "//toolchains:b",   # second
+    "//toolchains:a",
+)
+local_repository(name = "local", path = "../local")

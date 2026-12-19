@@ -1,0 +1,9 @@
+"""Root module."""
+
+module(name = "demo")
+
+# Core deps.
+bazel_dep(name = "rules_cc", version = "0.0.9")  # pinned for CI
+
+# Dev-only deps.
+bazel_dep(name = "googletest", version = "1.14.0", dev_dependency = True)

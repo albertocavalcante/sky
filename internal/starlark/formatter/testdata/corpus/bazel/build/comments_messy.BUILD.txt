@@ -1,0 +1,18 @@
+#top comment without space
+# Second line
+
+# buildifier: disable=unsorted-dict-items
+cc_library(
+    name = "c", # trailing name comment
+    # comment before srcs
+    srcs = [
+        "b.cc",  #why b
+        # standalone in list
+        "a.cc",
+    ],
+    deps = [ # opening comment
+        "//x",
+    ],
+)
+
+# dangling comment at end of file

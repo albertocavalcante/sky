@@ -1,0 +1,11 @@
+"""Doc."""
+load("//a:b.bzl", "c")
+X = 1
+def f():
+    pass
+def g():
+    pass
+
+
+
+Y = 2

@@ -1,0 +1,5 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+def my_macro(name, srcs = [], deps=[], **kwargs):
+  """Creates a library."""
+  cc_library(name = name, srcs = srcs, deps = deps + ["//base"], **kwargs)
+  native.filegroup(name = name + "_files", srcs = srcs)
