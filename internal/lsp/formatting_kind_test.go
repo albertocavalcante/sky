@@ -60,7 +60,7 @@ func TestFormattingMatchesSkyfmtForEveryFileKind(t *testing.T) {
 		{"rules.bxl", bzl, filekind.KindBzlBuck},
 		{"plain.star", bzl, filekind.KindStarlark},
 		{"Tiltfile", bzl, filekind.KindStarlark},
-		{"types.skyi", "def f(x: int) -> int: ...\n", filekind.KindSkyI},
+		{"types.skyi", bzl, filekind.KindSkyI},
 		{"notes.txt", bzl, filekind.KindUnknown},
 	}
 	dir := t.TempDir()

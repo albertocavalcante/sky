@@ -282,6 +282,36 @@ func TestFormattingTabIndentedExplainsLimit(t *testing.T) {
 	}
 }
 
+// The explanation must not depend on how deeply the body is nested.
+func TestFormattingTabIndentedNestedExplainsLimit(t *testing.T) {
+	const uri = "file:///tmp/does-not-exist-sky/tabs.star"
+	for _, src := range []string{
+		"def f(a):\n\t    if a:\n\t\treturn 1\n",
+		"def f(a):\n\tif a:\n\t\treturn 1\n",
+	} {
+		s := tabTestServer(t, uri, src)
+		_, err := lspCall(t, s, "textDocument/formatting", protocol.DocumentFormattingParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+		})
+		if err == nil || !strings.Contains(err.Error(), "tab") {
+			t.Errorf("%q: formatting error = %v, want one explaining tab indentation", src, err)
+		}
+	}
+}
+
+// Style findings come from the buildtools-based linter, which used to fail on
+// the whole file and publish nothing.
+func TestTabIndentedFileGetsLintFindings(t *testing.T) {
+	s := NewServer(nil)
+	findings, err := s.lintBuffer("/tmp/does-not-exist-sky/a.star", "def f(a):\n\treturn a\n")
+	if err != nil {
+		t.Fatalf("lint failed: %v", err)
+	}
+	if len(findings) == 0 {
+		t.Error("no findings; the module-docstring rule should fire on a file without a docstring")
+	}
+}
+
 // Tabs outside indentation are formatted exactly like skyfmt does.
 func TestFormattingTabsInsideBracketsMatchesCLI(t *testing.T) {
 	const uri = "file:///tmp/does-not-exist-sky/tabs.star"

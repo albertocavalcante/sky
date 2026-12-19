@@ -93,7 +93,7 @@ func indentationFormattingError(content, path string) string {
 		return "cannot format: the file mixes tab and space indentation (line " + strconv.Itoa(ind.Line+1) +
 			"); the formatter needs consistent indentation, use spaces"
 	case ind.HasTabs:
-		if _, err := parseStarlarkFile(ind.Source, path, formatter.DetectKind(path)); err == nil {
+		if _, err := parseStarlarkFile([]byte(content), path, formatter.DetectKind(path)); err == nil {
 			return "cannot format: the formatter does not accept tab indentation (skyfmt rejects it too); " +
 				"indent with spaces to format this file"
 		}

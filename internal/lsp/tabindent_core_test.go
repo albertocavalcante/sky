@@ -1,9 +1,12 @@
 package lsp
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/bazelbuild/buildtools/build"
+	"go.starlark.net/syntax"
 )
 
 func TestAnalyzeIndentation(t *testing.T) {
@@ -27,6 +30,8 @@ func TestAnalyzeIndentation(t *testing.T) {
 		{name: "tab then spaces", src: "def f(a):\n\tif a:\n\t    return 1\n", want: "def f(a):\n if a:\n  \t\t\treturn 1\n", hasTabs: true},
 		// Two spaces and a tab reach column 8, one level deep.
 		{name: "spaces then tab", src: "def f():\n  \treturn 1\n", want: "def f():\n \t\treturn 1\n", hasTabs: true},
+		// Each block is consistent; only the file as a whole uses both styles.
+		{name: "blocks with different styles", src: "def a():\n\treturn 1\ndef b():\n    return 2\n", want: "def a():\n return 1\ndef b():\n \t\t\treturn 2\n", hasTabs: true},
 		{name: "four spaces then a tab cannot be rewritten", src: "def f(a):\n    if a:\n\treturn 1\n", want: "def f(a):\n    if a:\n\treturn 1\n", hasTabs: true, unsupported: true, line: 2},
 	}
 	for _, tt := range tests {
@@ -47,5 +52,80 @@ func TestAnalyzeIndentation(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// shape renders the nesting of statements so trees from the two parsers can
+// be compared.
+func shapeBuildtools(stmts []build.Expr) string {
+	var b strings.Builder
+	for _, st := range stmts {
+		switch n := st.(type) {
+		case *build.DefStmt:
+			fmt.Fprintf(&b, "def(%s)", shapeBuildtools(n.Body))
+		case *build.IfStmt:
+			fmt.Fprintf(&b, "if(%s)", shapeBuildtools(n.True))
+			if len(n.False) > 0 {
+				fmt.Fprintf(&b, "else(%s)", shapeBuildtools(n.False))
+			}
+		default:
+			b.WriteString("s;")
+		}
+	}
+	return b.String()
+}
+
+func shapeStarlark(stmts []syntax.Stmt) string {
+	var b strings.Builder
+	for _, st := range stmts {
+		switch n := st.(type) {
+		case *syntax.DefStmt:
+			fmt.Fprintf(&b, "def(%s)", shapeStarlark(n.Body))
+		case *syntax.IfStmt:
+			fmt.Fprintf(&b, "if(%s)", shapeStarlark(n.True))
+			if len(n.False) > 0 {
+				fmt.Fprintf(&b, "else(%s)", shapeStarlark(n.False))
+			}
+		default:
+			b.WriteString("s;")
+		}
+	}
+	return b.String()
+}
+
+// The shadow must give buildtools the nesting that go.starlark.net, which
+// accepts tabs, computes. Programs are generated from every combination of
+// indentation styles for the first two block levels.
+func TestShadowNestingMatchesStarlark(t *testing.T) {
+	styles := []string{"\t", " ", "  ", "    ", "\t    ", "  \t"}
+	compared := 0
+	for _, outer := range styles {
+		for _, inner := range styles {
+			for _, second := range styles {
+				// Two sibling functions with their own styles, and a nested if.
+				src := "def a(x):\n" + outer + "if x:\n" + outer + inner + "y = 1\n" + outer + "z = 2\n" +
+					"def b(x):\n" + second + "if x:\n" + second + inner + "y = 1\n" + "w = 3\n"
+				want, err := syntax.Parse("g.star", src, 0)
+				if err != nil {
+					continue // go.starlark.net rejects this mix itself
+				}
+				got := analyzeIndentation([]byte(src))
+				if got.Unsupported {
+					continue // reported with a diagnostic
+				}
+				file, err := build.ParseDefault("g.star", got.Source)
+				if err != nil {
+					t.Errorf("styles %q %q %q: shadow does not parse: %v\nsource: %q", outer, inner, second, err, src)
+					continue
+				}
+				compared++
+				if g, w := shapeBuildtools(file.Stmt), shapeStarlark(want.Stmts); g != w {
+					t.Errorf("styles %q %q %q: nesting %s, want %s\nsource: %q", outer, inner, second, g, w, src)
+				}
+			}
+		}
+	}
+	if compared < 50 {
+		t.Errorf("only %d combinations were compared; the generator is too restrictive", compared)
 	}
 }

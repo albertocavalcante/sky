@@ -1,9 +1,6 @@
 package lsp
 
-import (
-	"bytes"
-	"sort"
-)
+import "bytes"
 
 // Tab-indented Starlark.
 //
@@ -20,13 +17,12 @@ import (
 // the original text unchanged, and nothing has to be mapped back.
 //
 // buildtools counts only spaces in leading whitespace, ignoring tabs. A line
-// of leading whitespace of length n and Starlark indentation width w becomes
-// r spaces followed by n-r tabs, where r is the rank of w among the distinct
-// widths used in the file (0 for no indentation, 1 for the next deeper level,
-// and so on). Ranks keep the nesting that Starlark sees. A rewrite is possible
-// when r <= n for every line; it is not when a file mixes widths such as four
-// spaces and one tab, because one tab cannot be rewritten to two or more
-// spaces without changing the line length. Such files are reported with a
+// of leading whitespace of length n becomes r spaces followed by n-r tabs,
+// where r is the line's nesting depth (0 for no indentation, 1 for the first
+// level, and so on). Each level needs at least one character, so r <= n holds
+// unless one block of lines mixes styles, for example four spaces for one
+// level and a single tab, which Starlark counts as eight columns, for the
+// next: the tab cannot become two spaces without changing the line length. Such files are reported with a
 // diagnostic instead of being silently dropped.
 
 // indentLine is the leading whitespace of a logical line that carries code.
@@ -70,34 +66,34 @@ func analyzeIndentation(src []byte) indentAnalysis {
 		return res // tabs only inside brackets, strings or comments
 	}
 
-	// Rank the distinct widths.
-	seen := map[int]bool{}
-	var widths []int
-	for _, l := range lines {
-		if !seen[l.width] {
-			seen[l.width] = true
-			widths = append(widths, l.width)
+	// A line's rank is its depth in the indentation stack, as the Starlark
+	// scanner computes it: deeper than the line above pushes a level, a
+	// shallower one pops back to the level of equal width.
+	ranks := make([]int, len(lines))
+	stack := []int{0}
+	for i, l := range lines {
+		for len(stack) > 1 && stack[len(stack)-1] > l.width {
+			stack = stack[:len(stack)-1]
 		}
-	}
-	sort.Ints(widths)
-	rank := make(map[int]int, len(widths))
-	for i, w := range widths {
-		rank[w] = i
-	}
-	for _, l := range lines {
-		if rank[l.width] > l.end-l.start {
+		if stack[len(stack)-1] < l.width {
+			stack = append(stack, l.width)
+		}
+		ranks[i] = len(stack) - 1
+		if ranks[i] > l.end-l.start && !res.Unsupported {
 			// The first such line in file order.
 			res.Unsupported = true
 			res.Line = l.line
 			res.EndCol = l.end - l.start
-			return res
 		}
+	}
+	if res.Unsupported {
+		return res
 	}
 
 	shadow := make([]byte, len(src))
 	copy(shadow, src)
-	for _, l := range lines {
-		r := rank[l.width]
+	for k, l := range lines {
+		r := ranks[k]
 		for i := l.start; i < l.end; i++ {
 			if i-l.start < r {
 				shadow[i] = ' '
