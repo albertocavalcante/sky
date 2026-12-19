@@ -169,7 +169,7 @@ func TestNativeRulesMatchBuiltinData(t *testing.T) {
 	}
 }
 
-// Callers may append to the names they receive without changing the data.
+// Callers may modify the names they receive without changing the data.
 func TestEnvironmentReturnsCopies(t *testing.T) {
 	for _, dialect := range []string{"bazel", "buck2"} {
 		kind := filekind.KindBUILD

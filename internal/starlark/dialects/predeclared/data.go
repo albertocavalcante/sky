@@ -20,15 +20,15 @@ import (
 // the pages omit, such as json and licenses in BUILD files. WORKSPACE names
 // come from the Bazel 8 reference and Bazel 8's WorkspaceFactory, as Bazel 9
 // no longer reads WORKSPACE files; a WORKSPACE file also sees every native
-// rule a BUILD file does. Names that Bazel has since removed or moved behind autoloads, such
-// as JavaInfo, stay listed so files written for older versions still check
-// cleanly. To refresh, compare the lists with the pages of a new release and
-// repeat the probe.
+// rule a BUILD file does. Names that Bazel has since removed or moved behind
+// autoloads, such as JavaInfo, stay listed so files written for older
+// versions still check cleanly. To refresh, compare the lists with the pages
+// of a new release and repeat the probe.
 //
 // Buck2 names come from https://buck2.build/docs/api/build/ and were checked
 // with `buck2 uquery` in a cell without a prelude; the BXL additions come
-// from Buck2's bxl starlark_defs sources. BUCK, .bzl and PACKAGE
-// files share them. The prelude adds `native` and, in BUCK files, each rule.
+// from Buck2's bxl starlark_defs sources. BUCK, .bzl and PACKAGE files share
+// them. The prelude adds `native` and, in BUCK files, each rule.
 //
 // Kinds whose host binds names no list can pin down are open: Bazel BUILD
 // and WORKSPACE files get the native rules of whatever Bazel version runs
