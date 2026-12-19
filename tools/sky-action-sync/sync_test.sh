@@ -33,13 +33,30 @@ commit_as() {
     GIT_COMMITTER_DATE="$3" git -C "$src" commit --quiet -m "$4"
 }
 
-# run_sync NAME [ARGS...]: runs sync.sh in $src; sets out and status.
+# run_sync NAME [ARGS...]: runs sync.sh in $src against ${sync_dest:-$dest};
+# sets out and status.
 run_sync() {
   local name="$1"
   shift
   status=0
-  out="$(cd "$src" && bash "$sync_sh" --prefix sky-action --dest "$dest" "$@" 2>&1)" || status=$?
+  out="$(cd "$src" && bash "$sync_sh" --prefix sky-action --dest "${sync_dest:-$dest}" "$@" 2>&1)" || status=$?
   printf '%s\n' "$out" >"$tmp/out-$name"
+}
+
+# forge_child REPO PARENT TREE AUTHOR_LINE MESSAGE: write a commit object on
+# top of PARENT in REPO, point main at it and print its ID.
+forge_child() {
+  local repo="$1" parent="$2" tree="$3" author="$4" message="$5" id
+  id="$(printf 'tree %s\nparent %s\n%s\ncommitter x <x@example.com> 1700009999 +0000\n\n%s\n' \
+    "$tree" "$parent" "$author" "$message" | git -C "$repo" hash-object -t commit -w --stdin)"
+  git -C "$repo" update-ref refs/heads/main "$id"
+  printf '%s\n' "$id"
+}
+
+# tamper_copy NAME: a bare copy of the destination to tamper with.
+tamper_copy() {
+  git clone --quiet --bare "$dest" "$tmp/$1.git"
+  printf '%s\n' "$tmp/$1.git"
 }
 
 # raw_message REPO REV: the commit message bytes (minus trailing newlines).
@@ -169,6 +186,77 @@ elif [ "$(dest_head)" != "$second" ]; then
   fail "older: destination moved"
 fi
 
+# 6b. The destination has an extra commit on top of the mirror: an error that
+#     names the unexpected tip, never "nothing to do".
+dan="$(git -C "$src" rev-parse HEAD~1)"
+bob="$(git -C "$src" rev-parse HEAD~3)"
+sync_dest="$(tamper_copy extra)"
+tip="$(forge_child "$sync_dest" "$second" "$(git -C "$src" rev-parse "$dan:sky-action")" \
+  'author x <x@example.com> 1700009999 +0000' 'chore: pushed by hand')"
+run_sync extra
+if [ "$status" -eq 0 ] || ! grep -q "unexpected destination tip $tip" <<<"$out"; then
+  fail "extra: expected an error naming $tip, got exit $status: $out"
+fi
+
+# 6c. A forged Source-Commit naming a newer source commit, but whose tree is
+#     not that commit's sky-action/: an error.
+sync_dest="$(tamper_copy forged-tree)"
+empty_tree="$(git -C "$sync_dest" hash-object -t tree -w --stdin </dev/null)"
+tip="$(forge_child "$sync_dest" "$first" "$empty_tree" 'author Dan <dan@example.com> 1700000200 +0000' \
+  "refactor(action): rename and delete
+
+Source-Commit: albertocavalcante/sky@$dan")"
+run_sync forged-tree --source-ref HEAD~2
+if [ "$status" -eq 0 ] || ! grep -q "unexpected destination tip $tip" <<<"$out"; then
+  fail "forged-tree: expected an error naming $tip, got exit $status: $out"
+fi
+
+# 6d. The right tree, but not the commit the mirror would have made: an error.
+sync_dest="$(tamper_copy forged-meta)"
+tip="$(forge_child "$sync_dest" "$first" "$(git -C "$src" rev-parse "$dan:sky-action")" \
+  'author Mallory <m@example.com> 1700000200 +0000' "refactor(action): rename and delete
+
+Source-Commit: albertocavalcante/sky@$dan")"
+run_sync forged-meta --source-ref HEAD~2
+if [ "$status" -eq 0 ] || ! grep -q "unexpected destination tip $tip" <<<"$out"; then
+  fail "forged-meta: expected an error naming $tip, got exit $status: $out"
+fi
+
+# 6e. Source-Commit names a commit that is not newer than the source: an error.
+sync_dest="$(tamper_copy forged-older)"
+tip="$(forge_child "$sync_dest" "$second" "$(git -C "$src" rev-parse "$bob:sky-action")" \
+  'author Bob <bob@example.com> 1700000100 +0100' "feat(action): add the action (#7)
+
+Source-Commit: albertocavalcante/sky@$bob")"
+run_sync forged-older
+if [ "$status" -eq 0 ] || ! grep -q "unexpected destination tip $tip" <<<"$out"; then
+  fail "forged-older: expected an error naming $tip, got exit $status: $out"
+fi
+
+# 6f. The destination is the exact mirror of a commit on another branch that
+#     forked before the source commit: not a newer main, so an error.
+git -C "$src" checkout --quiet -b side "$dan"
+echo side >>"$src/sky-action/install.sh"
+git -C "$src" commit --quiet -am 'feat(action): side branch'
+git -C "$src" checkout --quiet main
+sync_dest="$(tamper_copy side)"
+run_sync side-publish --source-ref side
+tip="$(git -C "$sync_dest" rev-parse main)"
+run_sync side
+if [ "$status" -eq 0 ] || ! grep -q "unexpected destination tip $tip" <<<"$out"; then
+  fail "side: expected an error naming $tip, got exit $status: $out"
+fi
+git -C "$src" branch --quiet -D side
+
+# 6g. In GitHub Actions the error is also a workflow ::error:: annotation.
+sync_dest="$tmp/extra.git"
+status=0
+out="$(cd "$src" && GITHUB_ACTIONS=true bash "$sync_sh" --prefix sky-action --dest "$sync_dest" 2>&1)" || status=$?
+if [ "$status" -eq 0 ] || ! grep -q '^::error::.*unexpected destination tip' <<<"$out"; then
+  fail "annotation: expected ::error::, got exit $status: $out"
+fi
+unset sync_dest
+
 # 7. Determinism: a fresh full clone computes the same mirrored head.
 git clone --quiet "$src" "$tmp/clone"
 status=0
@@ -214,12 +302,24 @@ elif [ "$(dest_head)" != "$second" ]; then
 fi
 git -C "$src" reset --quiet --hard HEAD~1
 
-# 11. The token never reaches argv or output. A git shim on PATH records argv.
+# 11. The token never reaches argv, output, traces or the environment of git,
+#     and the header only matches the destination URL. A git shim on PATH
+#     records argv, the token variable and what git would send where.
 mkdir -p "$tmp/shim"
 real_git="$(command -v git)"
+https_dest='https://127.0.0.1:9/never/sky-action.git'
 cat >"$tmp/shim/git" <<SHIM
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >>"$tmp/argv.log"
+if [ -n "\${SKY_ACTION_SYNC_TOKEN+set}" ]; then
+  printf '%s\n' "\$1" >>"$tmp/env.log"
+fi
+if [ "\$1" = ls-remote ]; then
+  for url in "$https_dest/info/refs" "${https_dest}-evil/info/refs" \\
+    https://github.com/albertocavalcante/sky/info/refs; do
+    printf '%s=%s\n' "\$url" "\$("$real_git" config --get-urlmatch http.extraheader "\$url")"
+  done >>"$tmp/header.log"
+fi
 exec "$real_git" "\$@"
 SHIM
 chmod +x "$tmp/shim/git"
@@ -227,8 +327,22 @@ token='ghs_testtoken0123456789'
 encoded="$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')"
 status=0
 out="$(cd "$src" && PATH="$tmp/shim:$PATH" SKY_ACTION_SYNC_TOKEN="$token" GITHUB_ACTIONS=true \
-  bash "$sync_sh" --dry-run --prefix sky-action \
-  --dest https://127.0.0.1:9/never/sky-action.git 2>&1)" || status=$?
+  GIT_TRACE="$tmp/trace-plain" GIT_TRACE_CURL="$tmp/trace-curl" GIT_CURL_VERBOSE=1 \
+  GIT_TRACE2="$tmp/trace2" GIT_TRACE2_EVENT="$tmp/trace2-event" GIT_TRACE2_PERF="$tmp/trace2-perf" \
+  GIT_TRACE2_CONFIG_PARAMS='http.*' GIT_TRACE2_ENV_VARS=SKY_ACTION_SYNC_TOKEN \
+  bash "$sync_sh" --dry-run --prefix sky-action --dest "$https_dest" 2>&1)" || status=$?
+expected_headers="$https_dest/info/refs=AUTHORIZATION: basic $encoded
+${https_dest}-evil/info/refs=
+https://github.com/albertocavalcante/sky/info/refs="
+if [ "$(cat "$tmp/header.log" 2>/dev/null)" != "$expected_headers" ]; then
+  fail "token: header not scoped to the destination: $(cat "$tmp/header.log" 2>/dev/null)"
+fi
+if [ -s "$tmp/env.log" ]; then
+  fail "token: SKY_ACTION_SYNC_TOKEN reached git: $(tr '\n' ' ' <"$tmp/env.log")"
+fi
+if grep -qsF -e "$token" -e "$encoded" "$tmp"/trace*; then
+  fail "token: token written to a git trace"
+fi
 if ! grep -q 'cannot read https://127.0.0.1:9/never/sky-action.git' <<<"$out"; then
   fail "token: expected an unreachable-destination error, got exit $status: $out"
 fi
@@ -280,6 +394,22 @@ elif [ "$(dest_head)" != "$foreign" ]; then
 fi
 git -C "$dest" update-ref refs/heads/main "$second" "$foreign"
 
+# 14b. A push that reports success without moving the branch is caught by the
+#      post-push check.
+cat >"$tmp/shim/git" <<SHIM
+#!/usr/bin/env bash
+if [ "\$1" = push ]; then
+  exit 0
+fi
+exec "$real_git" "\$@"
+SHIM
+run_sync_race
+if [ "$status" -eq 0 ] || ! grep -q 'after the push' <<<"$out"; then
+  fail "silent push: expected a post-push error, got exit $status: $out"
+elif [ "$(dest_head)" != "$second" ]; then
+  fail "silent push: destination moved"
+fi
+
 # 15. Without the race, the pending change publishes as a fast-forward.
 run_sync third
 if [ "$status" -ne 0 ] || ! grep -q 'plan:        fast-forward' <<<"$out"; then
@@ -287,6 +417,64 @@ if [ "$status" -ne 0 ] || ! grep -q 'plan:        fast-forward' <<<"$out"; then
 else
   assert_mirror third HEAD
   [ "$(git -C "$dest" rev-parse main~1)" = "$second" ] || fail "third: not a fast-forward of $second"
+fi
+
+# 16. Author lines are copied byte for byte, including ones git would refuse or
+#     normalise when building a commit from an identity (an empty name, a name
+#     with leading punctuation and spaces). The result passes git fsck --strict.
+src2="$tmp/src2"
+dest2="$tmp/dest2.git"
+git init --quiet -b main "$src2"
+git init --quiet --bare -b main "$dest2"
+mkdir -p "$src2/sky-action"
+echo a >"$src2/sky-action/f"
+git -C "$src2" add sky-action
+tree1="$(git -C "$src2" write-tree)"
+c1="$(printf 'tree %s\nauthor  <empty@example.com> 1700000400 +0000\ncommitter c <c@example.com> 1700000400 +0000\n\nfeat: empty author name\n' \
+  "$tree1" | git -C "$src2" hash-object -t commit -w --stdin)"
+echo b >>"$src2/sky-action/f"
+git -C "$src2" add sky-action
+tree2="$(git -C "$src2" write-tree)"
+c2="$(printf 'tree %s\nparent %s\nauthor . Weird.  <weird@example.com> 1700000500 -0330\ncommitter c <c@example.com> 1700000500 +0000\n\nfix: odd author name\n' \
+  "$tree2" "$c1" | git -C "$src2" hash-object -t commit -w --stdin)"
+git -C "$src2" update-ref refs/heads/main "$c2"
+git -C "$src2" reset --quiet --hard main
+status=0
+out="$(cd "$src2" && bash "$sync_sh" --prefix sky-action --dest "$dest2" 2>&1)" || status=$?
+author_line() { git -C "$1" cat-file commit "$2" | sed -n '/^$/q; /^author /p'; }
+if [ "$status" -ne 0 ]; then
+  fail "authors: exit $status: $out"
+else
+  [ "$(author_line "$dest2" main~1)" = "$(author_line "$src2" "$c1")" ] ||
+    fail "authors: empty name not copied: $(author_line "$dest2" main~1)"
+  [ "$(author_line "$dest2" main)" = "$(author_line "$src2" "$c2")" ] ||
+    fail "authors: odd name not copied: $(author_line "$dest2" main)"
+  git -C "$dest2" fsck --strict --no-dangling --no-progress >/dev/null 2>&1 ||
+    fail "authors: git fsck --strict failed: $(git -C "$dest2" fsck --strict --no-dangling 2>&1)"
+fi
+
+# 17. Too-old git is refused with a clear message.
+cat >"$tmp/shim/git" <<SHIM
+#!/usr/bin/env bash
+if [ "\$1" = --version ]; then
+  echo 'git version 2.30.9'
+  exit 0
+fi
+exec "$real_git" "\$@"
+SHIM
+status=0
+out="$(cd "$src" && PATH="$tmp/shim:$PATH" bash "$sync_sh" --dry-run --prefix sky-action --dest "$dest" 2>&1)" || status=$?
+if [ "$status" -eq 0 ] || ! grep -q 'git >= 2.31 is required' <<<"$out"; then
+  fail "old git: expected refusal, got exit $status: $out"
+fi
+
+# 18. Too-old bash is refused (only where an old bash exists, e.g. macOS).
+if [ -x /bin/bash ] && /bin/bash -c '[ "${BASH_VERSINFO[0]}" -lt 4 ]'; then
+  status=0
+  out="$(cd "$src" && /bin/bash "$sync_sh" --dry-run --prefix sky-action --dest "$dest" 2>&1)" || status=$?
+  if [ "$status" -eq 0 ] || ! grep -q 'bash >= 4.4 is required' <<<"$out"; then
+    fail "old bash: expected refusal, got exit $status: $out"
+  fi
 fi
 
 if [ "$failures" -ne 0 ]; then

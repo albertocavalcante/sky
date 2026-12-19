@@ -7,38 +7,56 @@
 #   - Walk the first-parent history of the source ref, oldest first.
 #   - Every commit that changes the prefix directory becomes one commit whose
 #     tree is <commit>:<prefix>, on top of the previous mirrored commit.
-#   - Author name, email and date, and the message, are copied. The committer
-#     is Eukia[bot] with the source commit's committer date. A final trailer
-#     "Source-Commit: <label>@<full sha>" links each commit to its origin; it
-#     joins the message's last paragraph when that is already a trailer block.
+#   - The author line is copied byte for byte, and the message is copied. The
+#     committer is Eukia[bot] with the source commit's committer date. A final
+#     line "Source-Commit: <label>@<full sha>" links each commit to its origin;
+#     it joins the message's last paragraph when that is already a trailer
+#     block.
 #
 # Publishing never rewrites the destination branch:
 #   - branch missing (empty repository): create it
 #   - branch at the mirrored head: nothing to do
 #   - branch behind (an ancestor): fast-forward push
-#   - branch ahead (a newer source commit is already published): nothing to do
-#   - anything else (diverged): stop with an error for a human to resolve
+#   - branch ahead: nothing to do only when its tip is exactly the mirror of a
+#     newer first-parent source commit that this clone has (an older run that
+#     finished after a newer one); otherwise an error
+#   - anything else (diverged): an error for a human to resolve
 #
 # Usage:
 #   sync.sh [--dry-run] --prefix DIR --dest URL [--branch NAME]
 #           [--source-ref REF] [--source-label OWNER/REPO]
 #
 # Run it from the root of a full (non-shallow) clone of the source repository.
+# Needs bash >= 4.4 and git >= 2.31.
 #
 # Environment:
 #   SKY_ACTION_SYNC_TOKEN  token for an https:// destination; not needed for a
-#                          local path or file:// URL. Git receives it only as an
-#                          HTTP header in GIT_CONFIG_* environment variables
-#                          scoped to the destination URL: never in argv, a
-#                          remote URL, a credential store or the log.
+#                          local path or file:// URL. It is removed from the
+#                          environment before any command runs. Git receives it
+#                          only as an HTTP header in GIT_CONFIG_* environment
+#                          variables scoped to the destination URL: never in
+#                          argv, a remote URL, a credential store, a trace or
+#                          the log.
 set -euo pipefail
 set +x
+
+# Take the token out of the environment first, so no child process inherits it.
+token="${SKY_ACTION_SYNC_TOKEN:-}"
+unset SKY_ACTION_SYNC_TOKEN
+# Git tracing (GIT_TRACE, GIT_TRACE2_EVENT with config parameters, curl
+# tracing) can write request headers to a file or stderr.
+unset "${!GIT_TRACE@}" GIT_CURL_VERBOSE
+# Byte-oriented text processing, English messages.
+export LC_ALL=C
 
 readonly COMMITTER_NAME='Eukia[bot]'
 readonly COMMITTER_EMAIL='eukia[bot]@users.noreply.github.com'
 readonly EMPTY_TREE='4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
 die() {
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    echo "::error::$*"
+  fi
   echo "error: $*" >&2
   exit 1
 }
@@ -47,6 +65,18 @@ usage() {
   sed -n 's/^#   sync.sh/sync.sh/p; s/^#           \[/        [/p' "$0" >&2
   exit 2
 }
+
+if [ "${BASH_VERSINFO[0]}" -lt 4 ] ||
+  { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
+  die "bash >= 4.4 is required (found $BASH_VERSION)"
+fi
+git_version="$(git --version)" || die "git is not available"
+[[ "$git_version" =~ ^git\ version\ ([0-9]+)\.([0-9]+) ]] || die "cannot parse '$git_version'"
+if [ "${BASH_REMATCH[1]}" -lt 2 ] ||
+  { [ "${BASH_REMATCH[1]}" -eq 2 ] && [ "${BASH_REMATCH[2]}" -lt 31 ]; }; then
+  # GIT_CONFIG_COUNT/KEY/VALUE environment variables arrived in git 2.31.
+  die "git >= 2.31 is required (found $git_version)"
+fi
 
 dry_run=false
 prefix=''
@@ -93,33 +123,32 @@ git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "invalid --branch
 [[ "$source_label" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
   die "--source-label must look like owner/repo: $source_label"
 
-# No prompts and no tracing that could log request headers.
-unset GIT_TRACE GIT_TRACE_CURL GIT_TRACE_PACKET GIT_TRACE_SETUP GIT_CURL_VERBOSE
 export GIT_TERMINAL_PROMPT=0
 
 # add_git_config KEY VALUE: config for every git child through the
-# environment (git >= 2.31), never through argv or a config file.
+# environment, never through argv or a config file.
 add_git_config() {
   local i="${GIT_CONFIG_COUNT:-0}"
   export "GIT_CONFIG_KEY_$i=$1" "GIT_CONFIG_VALUE_$i=$2"
   export GIT_CONFIG_COUNT=$((i + 1))
 }
 
-# Commit objects must not depend on the caller's git config.
-add_git_config commit.gpgSign false
+# Reading and writing commit objects must not depend on the caller's config.
 add_git_config i18n.commitEncoding UTF-8
+add_git_config i18n.logOutputEncoding UTF-8
 
 case "$dest" in
   https://*)
     # No credential helper: nothing looked up, nothing stored.
     add_git_config credential.helper ''
-    if [ -n "${SKY_ACTION_SYNC_TOKEN:-}" ]; then
+    if [ -n "$token" ]; then
       # printf is a builtin, so the token reaches base64 on stdin, not argv.
-      auth="$(printf 'x-access-token:%s' "$SKY_ACTION_SYNC_TOKEN" | base64 | tr -d '\n')"
+      auth="$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')"
       if [ "${GITHUB_ACTIONS:-}" = true ]; then
         # A workflow command: the runner consumes it and masks the value.
         echo "::add-mask::$auth"
       fi
+      # Scoped to the destination URL: git sends it nowhere else.
       add_git_config "http.$dest.extraheader" "AUTHORIZATION: basic $auth"
       unset auth
     elif [ "$dry_run" = false ]; then
@@ -127,7 +156,7 @@ case "$dest" in
     fi
     ;;
 esac
-unset SKY_ACTION_SYNC_TOKEN
+unset token
 
 [ "$(git rev-parse --is-shallow-repository)" = false ] ||
   die "the source clone is shallow; the mirror needs full history (fetch-depth: 0)"
@@ -141,67 +170,110 @@ git cat-file -e "$source_commit:$prefix" 2>/dev/null ||
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# 1. Map the source history to mirrored commits. One line per first-parent
-#    commit: "<commit> tree <oid>", or "<commit> <commit>:<prefix> missing".
-git rev-list --reverse --first-parent "$source_commit" >"$work/commits"
-sed "s|\$|:$prefix|" "$work/commits" |
-  git cat-file --batch-check='%(objecttype) %(objectname)' >"$work/trees"
-paste -d ' ' "$work/commits" "$work/trees" >"$work/history"
-
 # is_trailer_block TEXT: every line is "Key: value" or a continuation line.
 is_trailer_block() {
   ! grep -qvE '^([A-Za-z0-9][A-Za-z0-9-]*: .*|[[:space:]]+.*)$' <<<"$1"
 }
 
-head=''
-previous_tree=''
-count=0
-while read -r commit kind tree <&3; do
-  if [ "$tree" = missing ]; then
-    [ -n "$head" ] || continue # the directory does not exist yet
-    tree="$EMPTY_TREE"         # the directory was deleted at this commit
-  elif [ "$kind" != tree ]; then
-    die "$prefix is a $kind, not a directory, at $commit"
-  fi
-  [ "$tree" != "$previous_tree" ] || continue
+# header_line FILE KEY: the first "KEY ..." line of a raw commit's header.
+header_line() {
+  awk -v key="$2" '/^$/ { exit } index($0, key " ") == 1 { print; exit }' "$1"
+}
 
-  meta=()
-  mapfile -d '' -t meta < <(
-    git show -s --no-show-signature --date=raw \
-      --pretty='format:%an%x00%ae%x00%ad%x00%cd%x00' "$commit"
-  )
-  [ "${#meta[@]}" -eq 4 ] || die "cannot read the metadata of $commit"
-  # The raw message (everything after the first empty line of the object),
-  # without trailing newlines, plus the trailer. Built here rather than with
-  # git interpret-trailers, whose output can change between git versions.
-  body="$(git cat-file commit "$commit" | sed '1,/^$/d')"
-  trailer="Source-Commit: $source_label@$commit"
-  if [ -z "$body" ]; then
-    printf '%s\n' "$trailer" >"$work/message"
-  else
-    # Join an existing final trailer block (Co-authored-by: ...), else start one.
-    last="${body##*$'\n\n'}"
-    separator=$'\n\n'
-    if [ "$last" != "$body" ] && is_trailer_block "$last"; then
-      separator=$'\n'
+# map_history COMMIT: compute the mirror of COMMIT's first-parent history.
+# Sets mapped (the mirrored head) and mapped_count. Writes commit objects only.
+map_history() {
+  local target="$1" commit kind tree previous_tree='' author committer date encoding
+  local body last separator trailer
+  mapped=''
+  mapped_count=0
+  # One line per first-parent commit: "<commit> tree <oid>", or
+  # "<commit> <commit>:<prefix> missing".
+  git rev-list --reverse --first-parent "$target" >"$work/commits" ||
+    die "cannot list the history of $target"
+  sed "s|\$|:$prefix|" "$work/commits" |
+    git cat-file --batch-check='%(objecttype) %(objectname)' >"$work/trees" ||
+    die "cannot read the $prefix trees of $target"
+  paste -d ' ' "$work/commits" "$work/trees" >"$work/history"
+
+  while read -r commit kind tree <&3; do
+    if [ "$tree" = missing ]; then
+      [ -n "$mapped" ] || continue # the directory does not exist yet
+      tree="$EMPTY_TREE"           # the directory was deleted at this commit
+    elif [ "$kind" != tree ]; then
+      die "$prefix is a $kind, not a directory, at $commit"
     fi
-    printf '%s%s%s\n' "$body" "$separator" "$trailer" >"$work/message"
-  fi
+    [ "$tree" != "$previous_tree" ] || continue
 
-  parent=()
-  [ -z "$head" ] || parent=(-p "$head")
-  head="$(
-    GIT_AUTHOR_NAME="${meta[0]}" GIT_AUTHOR_EMAIL="${meta[1]}" \
-      GIT_AUTHOR_DATE="${meta[2]}" GIT_COMMITTER_NAME="$COMMITTER_NAME" \
-      GIT_COMMITTER_EMAIL="$COMMITTER_EMAIL" GIT_COMMITTER_DATE="${meta[3]}" \
-      git commit-tree --no-gpg-sign "$tree" "${parent[@]}" -F "$work/message" </dev/null
-  )"
-  previous_tree="$tree"
-  count=$((count + 1))
-done 3<"$work/history" </dev/null
+    git cat-file commit "$commit" >"$work/raw" || die "cannot read $commit"
+    author="$(header_line "$work/raw" author)"
+    committer="$(header_line "$work/raw" committer)"
+    encoding="$(header_line "$work/raw" encoding)"
+    date="${committer##*> }"
+    [ -n "$author" ] && [[ "$date" =~ ^[0-9]+\ [+-][0-9]{4}$ ]] ||
+      die "cannot read the author or committer date of $commit"
 
-[ "$(git rev-parse "$head^{tree}")" = "$(git rev-parse "$source_commit:$prefix")" ] ||
-  die "internal error: the mirrored head's tree differs from $source_commit:$prefix"
+    # The raw message (everything after the first empty line of the object),
+    # without trailing newlines, plus the trailer. Built here rather than with
+    # git interpret-trailers, whose output can change between git versions.
+    body="$(sed '1,/^$/d' "$work/raw")"
+    trailer="Source-Commit: $source_label@$commit"
+    if [ -z "$body" ]; then
+      printf '%s\n' "$trailer" >"$work/message"
+    else
+      # Join an existing final trailer block (Co-authored-by: ...), else start one.
+      last="${body##*$'\n\n'}"
+      separator=$'\n\n'
+      if [ "$last" != "$body" ] && is_trailer_block "$last"; then
+        separator=$'\n'
+      fi
+      printf '%s%s%s\n' "$body" "$separator" "$trailer" >"$work/message"
+    fi
+
+    # Written as a raw object so the author line stays byte-exact: building
+    # it from an identity would normalise names and refuse an empty one.
+    {
+      printf 'tree %s\n' "$tree"
+      [ -z "$mapped" ] || printf 'parent %s\n' "$mapped"
+      printf '%s\n' "$author"
+      printf 'committer %s <%s> %s\n' "$COMMITTER_NAME" "$COMMITTER_EMAIL" "$date"
+      [ -z "$encoding" ] || printf '%s\n' "$encoding"
+      printf '\n'
+      cat "$work/message"
+    } >"$work/object"
+    # hash-object checks the object (as fsck does) before writing it.
+    mapped="$(git hash-object -t commit -w --stdin <"$work/object")" ||
+      die "cannot write the mirror of $commit"
+    previous_tree="$tree"
+    mapped_count=$((mapped_count + 1))
+  done 3<"$work/history" </dev/null
+
+  [ -n "$mapped" ] || die "no commit of $target contains $prefix"
+  [ "$(git rev-parse "$mapped^{tree}")" = "$(git rev-parse "$target:$prefix")" ] ||
+    die "internal error: the mirror's tree differs from $target:$prefix"
+}
+
+# is_newer_mirror TIP: TIP is exactly the mirror of a source commit that this
+# clone has and that is a first-parent descendant of source_commit.
+is_newer_mirror() {
+  local tip="$1" last newer
+  last="$(git cat-file commit "$tip" | tail -n 1)" || return 1
+  [[ "$last" =~ ^Source-Commit:\ ([^@]+)@([0-9a-f]{40})$ ]] || return 1
+  [ "${BASH_REMATCH[1]}" = "$source_label" ] || return 1
+  newer="${BASH_REMATCH[2]}"
+  git cat-file -e "$newer^{commit}" 2>/dev/null || return 1
+  # A file, not a pipe into grep -q: an early grep exit would fail the pipe.
+  git rev-list --first-parent "$newer" >"$work/newer-history" || return 1
+  [ "$newer" != "$source_commit" ] && grep -qx "$source_commit" "$work/newer-history" ||
+    return 1
+  map_history "$newer"
+  [ "$mapped" = "$tip" ]
+}
+
+# 1. Map the source history to mirrored commits.
+map_history "$source_commit"
+head="$mapped"
+count="$mapped_count"
 
 # 2. Compare with the destination branch.
 remote_ref="refs/heads/$branch"
@@ -216,12 +288,17 @@ else
   git fetch --quiet --no-tags --no-write-fetch-head "$dest" \
     "+$remote_ref:refs/sky-action-sync/destination" </dev/null ||
     die "cannot fetch $remote_ref from $dest"
-  fetched="$(git rev-parse refs/sky-action-sync/destination)"
+  fetched="$(git rev-parse refs/sky-action-sync/destination)" ||
+    die "cannot resolve the fetched destination"
   git update-ref -d refs/sky-action-sync/destination
   if git merge-base --is-ancestor "$fetched" "$head"; then
     plan=fast-forward
   elif git merge-base --is-ancestor "$head" "$fetched"; then
-    plan=destination-ahead
+    if is_newer_mirror "$fetched"; then
+      plan=destination-ahead
+    else
+      plan=unexpected
+    fi
   else
     plan=diverged
   fi
@@ -249,9 +326,13 @@ case "$plan" in
     echo "nothing to publish"
     exit 0
     ;;
+  unexpected)
+    summary "unexpected destination tip: not published"
+    die "unexpected destination tip $fetched on $dest $remote_ref: it contains the mirror of $source_commit plus commits that are not the mirror of a newer source commit; refusing to continue. Inspect the destination and repair it by hand."
+    ;;
   diverged)
     summary "diverged: not published"
-    die "$dest $remote_ref ($remote) is not part of the mirrored history of $source_commit; refusing to overwrite it. Compare both histories and repair the destination by hand."
+    die "$dest $remote_ref ($fetched) is not part of the mirrored history of $source_commit; refusing to overwrite it. Compare both histories and repair the destination by hand."
     ;;
 esac
 
@@ -264,7 +345,8 @@ fi
 # 3. Publish. A plain push: the server rejects anything but a fast-forward.
 git push --quiet --no-verify "$dest" "$head:$remote_ref" </dev/null ||
   die "push to $dest $remote_ref was rejected"
-after="$(git ls-remote "$dest" "$remote_ref" | awk -v ref="$remote_ref" '$2 == ref { print $1 }')"
+after="$(git ls-remote "$dest" "$remote_ref" | awk -v ref="$remote_ref" '$2 == ref { print $1 }')" ||
+  die "cannot read $dest after the push"
 [ "$after" = "$head" ] || die "$dest $remote_ref is at ${after:-<missing>} after the push, expected $head"
 summary "published ($plan)"
 echo "published $head to $dest $remote_ref"
