@@ -19,8 +19,11 @@ on:
 permissions:
   contents: read
 
+# Pull requests: a newer push cancels the superseded fixture run. Snapshots: the
+# group is per commit (and per dispatch selection), so every push to main gets
+# its own run and only an identical request waits for, or replaces, a pending one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.sha, inputs.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -43,9 +46,9 @@ jobs:
           [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || fail 'wrong event'
           [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]] || fail 'protected main required'
           [[ "$GITHUB_WORKFLOW_REF" == albertocavalcante/sky/.github/workflows/release.yml@refs/heads/main ]] || fail 'trusted workflow required'
+      # The fixtures build their own repositories; no history is needed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - run: bash .github/scripts/test-snapshot-ref.sh
 
@@ -143,15 +146,18 @@ jobs:
             printf 'GOTMPDIR=%s/tmp\n' "$scratch"
             printf 'TMPDIR=%s/tmp\n' "$scratch"
             printf 'GOCACHE=%s/build\n' "$scratch"
+            printf 'GOWORK=off\n'
             printf 'SNAPSHOT_DIST=%s/dist\n' "$scratch"
           } >>"$GITHUB_ENV"
           printf 'dir=%s\n' "$scratch" >>"$GITHUB_OUTPUT"
       # Actions always come from the workflow's own trusted commit (protected
-      # main); the selected commit below only supplies sources.
+      # main); the selected commit below only supplies sources. The two trees
+      # are siblings, so no trusted go.mod or go.work sits above src/.
       - name: Check out trusted workflow actions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          path: .trusted
           fetch-depth: 1
           sparse-checkout: .github/actions
           persist-credentials: false
@@ -164,9 +170,18 @@ jobs:
           persist-credentials: false
 
       - name: Authenticate private modules
-        uses: ./.github/actions/setup-cst-private-auth
+        uses: ./.trusted/.github/actions/setup-cst-private-auth
       - name: Setup Go
-        uses: ./.github/actions/setup-go-verified
+        uses: ./.trusted/.github/actions/setup-go-verified
+      - name: Require the selected commit's own module
+        working-directory: src
+        run: |
+          gomod=$(go env GOMOD)
+          gowork=$(go env GOWORK)
+          if [[ "$gomod" != "$PWD/go.mod" || "$gowork" != off ]]; then
+            echo "::error::Snapshot refused: build must use src/go.mod without a workspace (GOMOD=$gomod, GOWORK=$gowork)"
+            exit 1
+          fi
 
       - name: Build sky minimal
         working-directory: src
