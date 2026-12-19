@@ -16,12 +16,13 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/starlark/linter",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/atomicfile",
+        "//internal/diffutil",
         "//internal/starlark/classifier",
         "//internal/starlark/filekind",
         "//internal/starlark/sortutil",
         "//internal/starlark/validator",
         "@com_github_bazelbuild_buildtools//build",
-        "@com_github_pmezard_go_difflib//difflib",
     ],
 )
 
@@ -31,6 +32,7 @@ go_test(
         "config_test.go",
         "driver_test.go",
         "fix_test.go",
+        "fix_write_unix_test.go",
         "registry_topo_test.go",
         "reporter_github_test.go",
         "reporter_json_test.go",

@@ -12,7 +12,8 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/pmezard/go-difflib/difflib"
+	"github.com/albertocavalcante/sky/internal/atomicfile"
+	"github.com/albertocavalcante/sky/internal/diffutil"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
@@ -215,7 +216,7 @@ func (sm *SnapshotManager) writeSnapshot(path, content string) error {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(content), 0644)
+	return atomicfile.Replace(path, []byte(content), 0o644)
 }
 
 // Updates returns the list of snapshots that were created or updated.
@@ -454,20 +455,7 @@ func sortStarlarkValues(values []starlark.Value) {
 
 // formatDiff creates a unified diff between expected and actual strings.
 func formatDiff(expected, actual string) string {
-	diff := difflib.UnifiedDiff{
-		A:        difflib.SplitLines(expected),
-		B:        difflib.SplitLines(actual),
-		FromFile: "Expected",
-		ToFile:   "Actual",
-		Context:  3,
-	}
-
-	result, err := difflib.GetUnifiedDiffString(diff)
-	if err != nil {
-		// Fallback to simple comparison if diff fails
-		return fmt.Sprintf("--- Expected\n%s\n+++ Actual\n%s", expected, actual)
-	}
-	return result
+	return diffutil.Unified("Expected", "Actual", []byte(expected), []byte(actual))
 }
 
 // maxSnapshotFileName bounds the snapshot file name length in bytes.

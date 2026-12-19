@@ -9,10 +9,11 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skyfmt",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/atomicfile",
+        "//internal/diffutil",
         "//internal/starlark/filekind",
         "//internal/starlark/formatter",
         "//internal/version",
-        "@com_github_pmezard_go_difflib//difflib",
     ],
 )
 
@@ -21,6 +22,7 @@ go_test(
     srcs = [
         "compare_test.go",
         "fifo_unix_test.go",
+        "inplace_unix_test.go",
         "run_test.go",
         "symlink_test.go",
     ],

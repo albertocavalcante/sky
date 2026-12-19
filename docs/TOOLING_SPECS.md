@@ -97,7 +97,7 @@ type Edit struct {
 CLI:
 
 ```bash
-skylint --fix path/to/file.bzl      # Apply fixes
+skylint --fix path/to/file.bzl      # Apply fixes (atomic; the file's directory must be writable)
 skylint --fix --diff path/...       # Show diff without applying
 skylint --fix --unsafe path/...     # Apply unsafe fixes too
 ```
