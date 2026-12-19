@@ -24,16 +24,6 @@ var starlarkKeywordSet = map[string]bool{
 	"while": true, "True": true, "False": true, "None": true,
 }
 
-// Starlark builtins that cannot be renamed
-var starlarkBuiltinSet = map[string]bool{
-	"abs": true, "all": true, "any": true, "bool": true, "bytes": true,
-	"dict": true, "dir": true, "enumerate": true, "fail": true, "float": true,
-	"getattr": true, "hasattr": true, "hash": true, "int": true, "len": true,
-	"list": true, "max": true, "min": true, "print": true, "range": true,
-	"repr": true, "reversed": true, "sorted": true, "str": true, "tuple": true,
-	"type": true, "zip": true,
-}
-
 // handlePrepareRename validates that a symbol at the given position can be renamed.
 // Returns a Range if the symbol can be renamed, or nil if not.
 func (s *Server) handlePrepareRename(ctx context.Context, params json.RawMessage) (any, error) {
@@ -63,16 +53,23 @@ func (s *Server) handlePrepareRename(ctx context.Context, params json.RawMessage
 		return nil, nil
 	}
 
-	// Can't rename builtins
-	if isBuiltin(word) {
-		log.Printf("prepareRename: %q is a builtin, cannot rename", word)
+	file, err := parseStarlarkFile([]byte(doc.Content), uriToPath(p.TextDocument.Uri), filekind.KindStarlark)
+	if err != nil {
+		return &wordRange, nil // rename itself reports the syntax error
+	}
+	// Only a binding defined in this file can be renamed: not a builtin or
+	// other free name, and not a string, comment or attribute name.
+	if target, ok := targetAt(file, newLineIndex(doc.Content), word, p.Position); !ok || target.scope == nil {
+		log.Printf("prepareRename: %q is not a binding of this file, cannot rename", word)
 		return nil, nil
 	}
 
 	return &wordRange, nil
 }
 
-// handleRename finds all references to a symbol and returns a WorkspaceEdit to rename them.
+// handleRename renames the binding under the cursor and returns a
+// WorkspaceEdit. Only occurrences that resolve to that binding are edited;
+// same-named variables in other scopes are left alone.
 func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.RenameParams
 	if err := json.Unmarshal(params, &p); err != nil {
@@ -94,8 +91,8 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 
 	log.Printf("rename: word=%q to %q", word, p.NewName)
 
-	// Can't rename keywords or builtins
-	if isKeyword(word) || isBuiltin(word) {
+	// Can't rename keywords
+	if isKeyword(word) {
 		return nil, nil
 	}
 
@@ -106,9 +103,9 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 		}
 	}
 
-	// Find all references using the syntax tree, so occurrences inside
-	// strings and comments, keyword-argument names and attribute names are
-	// never touched.
+	// Resolve the binding using the syntax tree, so occurrences inside
+	// strings and comments, keyword-argument names, attribute names and
+	// same-named variables of other scopes are never touched.
 	path := uriToPath(p.TextDocument.Uri)
 	file, err := parseStarlarkFile([]byte(doc.Content), path, filekind.KindStarlark)
 	if err != nil {
@@ -117,26 +114,23 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 			Message: "cannot rename: file has syntax errors",
 		}
 	}
-	refs, err := collectRenameRefs(doc.Content, file, word, p.NewName)
+	lines := newLineIndex(doc.Content)
+	target, ok := targetAt(file, lines, word, p.Position)
+	if !ok {
+		if isKeywordLabelAt(file, lines, word, p.Position) {
+			return nil, &ResponseError{Code: CodeRequestFailed, Message: fmt.Sprintf("cannot rename %q here: it is a keyword argument of a call that does not resolve to a function of this file declaring that parameter", word)}
+		}
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: fmt.Sprintf("cannot rename %q: the cursor is not on a variable, function or parameter of this file", word)}
+	}
+	if target.scope == nil {
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: fmt.Sprintf("cannot rename %q: it is not defined in this file (a builtin, predeclared or undefined name)", word)}
+	}
+	edits, err := renameEdits(lines, file, target, p.NewName)
 	if err != nil {
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: err.Error()}
 	}
-	if len(refs) == 0 {
+	if len(edits) == 0 {
 		return nil, nil
-	}
-	if p.NewName != word {
-		if msg := renameCapture(file, word, p.NewName); msg != "" {
-			return nil, &ResponseError{Code: CodeRequestFailed, Message: msg}
-		}
-	}
-
-	// Create text edits for each reference
-	edits := make([]protocol.TextEdit, 0, len(refs))
-	for _, ref := range refs {
-		edits = append(edits, protocol.TextEdit{
-			Range:   ref.Range,
-			NewText: p.NewName,
-		})
 	}
 
 	return &protocol.WorkspaceEdit{
@@ -228,11 +222,6 @@ func isKeyword(word string) bool {
 	return starlarkKeywordSet[word]
 }
 
-// isBuiltin returns true if the word is a Starlark builtin function.
-func isBuiltin(word string) bool {
-	return starlarkBuiltinSet[word]
-}
-
 // parameterDefaults distinguishes default arguments from assignment
 // statements. Both can be direct children of a DefStmt.
 func parameterDefaults(file *build.File) map[build.Expr]bool {
@@ -261,13 +250,45 @@ type lexicalOccurrence struct {
 	scope []any
 }
 
+// lexicalScan is one pass of lexical resolution over a file: the first
+// binding node of every name in every scope, how many times each scope binds
+// the name, and the occurrences of the requested names with their scope
+// chains (innermost first, ending with the file).
+type lexicalScan struct {
+	binds  map[any]map[string]build.Expr
+	counts map[any]map[string]int
+	occs   []lexicalOccurrence
+}
+
+// resolve returns the scope whose binding the occurrence refers to, or nil
+// when the name is free (a builtin, a predeclared or an undefined name).
+func (s *lexicalScan) resolve(o lexicalOccurrence) any {
+	for _, sc := range o.scope {
+		if s.binds[sc][o.name] != nil {
+			return sc
+		}
+	}
+	return nil
+}
+
 // lexicalBindings records declarations and the evaluation scope of each
 // requested name. Definition and rename must agree on when a binding is
 // visible, including inside defaults and comprehension iterables.
 // With no requested names it collects just the declarations for highlighting.
 func lexicalBindings(file *build.File, names ...string) (map[any]map[string]build.Expr, []lexicalOccurrence) {
-	var skip map[*build.Ident]bool
+	var want func(string) bool
 	if len(names) != 0 {
+		want = func(name string) bool { return slices.Contains(names, name) }
+	}
+	scan := scanLexical(file, want)
+	return scan.binds, scan.occs
+}
+
+// scanLexical resolves file in one walk. Occurrences are recorded only for
+// names accepted by want; a nil want records none.
+func scanLexical(file *build.File, want func(string) bool) *lexicalScan {
+	var skip map[*build.Ident]bool
+	if want != nil {
 		_, skip = classifyIdents(file)
 	}
 
@@ -305,21 +326,25 @@ func lexicalBindings(file *build.File, names ...string) (map[any]map[string]buil
 		return append(out, file)
 	}
 
-	binds := map[any]map[string]build.Expr{}
+	scan := &lexicalScan{binds: map[any]map[string]build.Expr{}, counts: map[any]map[string]int{}}
 	bind := func(scope any, name string, node build.Expr) {
-		if binds[scope] == nil {
-			binds[scope] = map[string]build.Expr{}
+		if scan.binds[scope] == nil {
+			scan.binds[scope] = map[string]build.Expr{}
+			scan.counts[scope] = map[string]int{}
 		}
 		// Reassignments refer to the same lexical name.
-		if binds[scope][name] == nil {
-			binds[scope][name] = node
+		if scan.binds[scope][name] == nil {
+			scan.binds[scope][name] = node
 		}
+		scan.counts[scope][name]++
 	}
 	var bindPattern func(scope any, e build.Expr)
 	bindPattern = func(scope any, e build.Expr) {
 		switch v := e.(type) {
 		case *build.Ident:
 			bind(scope, v.Name, v)
+		case *build.TypedIdent: // annotated parameter
+			bindPattern(scope, v.Ident)
 		case *build.ListExpr:
 			for _, x := range v.List {
 				bindPattern(scope, x)
@@ -337,10 +362,9 @@ func lexicalBindings(file *build.File, names ...string) (map[any]map[string]buil
 		}
 	}
 
-	var occs []lexicalOccurrence
 	note := func(name string, stack []build.Expr, node build.Expr) {
-		if slices.Contains(names, name) {
-			occs = append(occs, lexicalOccurrence{name, node, useChain(append(stack[:len(stack):len(stack)], node))})
+		if want != nil && want(name) {
+			scan.occs = append(scan.occs, lexicalOccurrence{name, node, useChain(append(stack[:len(stack):len(stack)], node))})
 		}
 	}
 
@@ -355,6 +379,9 @@ func lexicalBindings(file *build.File, names ...string) (map[any]map[string]buil
 			if !skip[e] {
 				note(e.Name, stack, e)
 			}
+		case *build.TypedIdent:
+			// Walk does not descend into an annotated parameter.
+			note(e.Ident.Name, append(stack[:len(stack):len(stack)], e), e.Ident)
 		case *build.DefStmt:
 			bind(outer, e.Name, e)
 			note(e.Name, stack, e)
@@ -383,52 +410,40 @@ func lexicalBindings(file *build.File, names ...string) (map[any]map[string]buil
 		}
 	})
 
-	return binds, occs
+	return scan
 }
 
-// renameCapture reports (as a non-empty message) when renaming oldName to
+// renameCapture reports (as a non-empty message) when renaming target to
 // newName could change what a name refers to: newName is already bound in a
-// scope between a use of oldName and the scope that binds oldName (the
-// rename would merge two variables or make the inner binding shadow it), or
-// newName is used in the scope that binds oldName and would start resolving
-// to the renamed variable. The check is name-based and conservative: it never
-// resolves which of several same-named variables a use belongs to.
-func renameCapture(file *build.File, oldName, newName string) string {
-	binds, occs := lexicalBindings(file, oldName, newName)
-	// Scopes whose binding of oldName the rename moves to newName: the
-	// innermost binder of each use, or the module for a free name.
-	owners := map[any]bool{}
-	for _, o := range occs {
-		if o.name != oldName {
+// scope between a use of the target and the scope that binds it (the rename
+// would merge two variables or make the inner binding shadow it), or newName
+// is used where it would start resolving to the renamed binding. scan must
+// hold the occurrences of both names. Only occurrences that resolve to the
+// target binding are judged, so same-named variables elsewhere do not matter.
+func renameCapture(scan *lexicalScan, target symbolTarget, newName string) string {
+	for _, o := range scan.occs {
+		if o.name != target.name || scan.resolve(o) != target.scope {
 			continue
 		}
-		owner := any(file)
 		for _, sc := range o.scope {
-			if binds[sc][oldName] != nil {
-				owner = sc
-				break
+			if scan.binds[sc][newName] != nil {
+				return fmt.Sprintf("cannot rename %q to %q: %q is already bound in a scope where %q is used, so the rename would change which variable a name refers to", target.name, newName, newName, target.name)
 			}
-		}
-		owners[owner] = true
-		for _, sc := range o.scope {
-			if binds[sc][newName] != nil {
-				return fmt.Sprintf("cannot rename %q to %q: %q is already bound in a scope where %q is used, so the rename would change which variable a name refers to", oldName, newName, newName, oldName)
-			}
-			if sc == owner {
+			if sc == target.scope {
 				break
 			}
 		}
 	}
-	for _, o := range occs {
+	for _, o := range scan.occs {
 		if o.name != newName {
 			continue
 		}
 		for _, sc := range o.scope {
-			if binds[sc][newName] != nil {
+			if scan.binds[sc][newName] != nil {
 				break // resolves to its own binding, unaffected
 			}
-			if owners[sc] {
-				return fmt.Sprintf("cannot rename %q to %q: %q is already used where %q is bound, so the renamed variable would capture it", oldName, newName, newName, oldName)
+			if sc == target.scope {
+				return fmt.Sprintf("cannot rename %q to %q: %q is already used where %q is bound, so the renamed variable would capture it", target.name, newName, newName, target.name)
 			}
 		}
 	}
