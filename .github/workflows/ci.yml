@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
 
       # Configure GOPRIVATE + git insteadOf via short-lived octo-sts
-      # tokens so `go mod download` can fetch the 3 private CST library
+      # tokens so `go mod download` can fetch the private CST module
       # deps without a PAT. See action.yml for the full rationale.
       - uses: ./.github/actions/setup-cst-private-auth
 
@@ -149,7 +149,7 @@ jobs:
 
       # Same composite as the Go jobs: configures GOPRIVATE and per-repo
       # `git insteadOf` so gazelle's go_repository fetcher can pull the
-      # 3 private CST libs declared in go.mod via short-lived octo-sts
+      # private CST modules in go.mod via short-lived octo-sts
       # tokens. Bazel reads go.mod via the go_deps extension, then
       # invokes git internally for each module fetch — the same
       # url.insteadOf rules transparently authenticate those fetches.
