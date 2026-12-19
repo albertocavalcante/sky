@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,6 +12,8 @@ import (
 	"testing"
 	"time"
 )
+
+const goodHash = "0000000000000000000000000000000000000000000000000000000000000000"
 
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
@@ -20,14 +25,19 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+func hashOf(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+func entry(file string) AllowEntry {
+	return AllowEntry{File: file, Engine: "cst", Oracle: oracleName, Reason: "r", Issue: "#1", OutputSHA256: goodHash}
+}
+
 func TestEvaluate(t *testing.T) {
-	allow := []AllowEntry{
-		{File: "a/build/x", Engine: "cst", Oracle: oracleName, Reason: "r"},
-		{File: "a/build/stale", Engine: "cst", Oracle: oracleName, Reason: "r"},
-		{File: "a/build/gone", Engine: "cst", Oracle: oracleName, Reason: "r"},
-	}
+	allow := []AllowEntry{entry("a/build/x"), entry("a/build/stale"), entry("a/build/gone")}
 	results := []Result{
-		{File: "a/build/x", Engine: "cst", Status: statusDiff},
+		{File: "a/build/x", Engine: "cst", Status: statusDiff, Hash: goodHash},
 		{File: "a/build/x", Engine: "buildtools", Status: statusMatch},
 		{File: "a/build/stale", Engine: "cst", Status: statusMatch},
 		{File: "a/build/new", Engine: "cst", Status: statusDiff},
@@ -52,28 +62,49 @@ func TestEvaluate(t *testing.T) {
 }
 
 func TestEvaluateCleanRun(t *testing.T) {
-	allow := []AllowEntry{{File: "f", Engine: "cst", Oracle: oracleName, Reason: "r"}}
 	results := []Result{
-		{File: "f", Engine: "cst", Status: statusDiff},
+		{File: "f", Engine: "cst", Status: statusDiff, Hash: goodHash},
 		{File: "f", Engine: "buildtools", Status: statusMatch},
 	}
-	if got := evaluate(results, allow); len(got) != 0 {
+	if got := evaluate(results, []AllowEntry{entry("f")}); len(got) != 0 {
 		t.Fatalf("want no problems, got %+v", got)
 	}
 }
 
+func TestEvaluateChangedHashFails(t *testing.T) {
+	other := strings.Repeat("a", 64)
+	got := evaluate([]Result{{File: "f", Engine: "cst", Status: statusDiff, Hash: other}}, []AllowEntry{entry("f")})
+	if len(got) != 1 || !strings.Contains(got[0].Message, "allowlisted output changed") || !strings.Contains(got[0].Message, other) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestEvaluateAllowlistedErrorFails(t *testing.T) {
+	got := evaluate([]Result{{File: "f", Engine: "cst", Status: statusError, Detail: "panic"}}, []AllowEntry{entry("f")})
+	if len(got) != 1 || !strings.Contains(got[0].Message, "now errors") {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestLoadAllowlistValidation(t *testing.T) {
+	h := goodHash
 	tests := []struct {
 		name, json, wantErr string
 	}{
-		{"ok", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1"}]`, ""},
-		{"missing reason", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":" "}]`, "needs file, engine and reason"},
-		{"bad oracle", `[{"file":"f","engine":"cst","oracle":"other","reason":"r"}]`, "oracle must be"},
-		{"bad engine", `[{"file":"f","engine":"x","oracle":"buildifier","reason":"r"}]`, "unknown engine"},
-		{"duplicate", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r"},{"file":"f","engine":"cst","oracle":"buildifier","reason":"r"}]`, "duplicate"},
-		{"bad issue", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"148"}]`, "must look like"},
-		{"issue list", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#148, #152"}]`, ""},
-		{"unknown field", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","extra":1}]`, "unknown field"},
+		{"ok", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"` + h + `"}]`, ""},
+		{"empty list", `[]`, ""},
+		{"issue list", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#148, #152","output_sha256":"` + h + `"}]`, ""},
+		{"missing reason", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":" ","issue":"#1","output_sha256":"` + h + `"}]`, "needs file, engine and reason"},
+		{"missing issue", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","output_sha256":"` + h + `"}]`, "issue"},
+		{"bad issue", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"148","output_sha256":"` + h + `"}]`, "must look like"},
+		{"missing hash", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1"}]`, "output_sha256 is required"},
+		{"bad hash", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"xyz"}]`, "output_sha256 is required"},
+		{"bad oracle", `[{"file":"f","engine":"cst","oracle":"other","reason":"r","issue":"#1","output_sha256":"` + h + `"}]`, "oracle must be"},
+		{"bad engine", `[{"file":"f","engine":"x","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"` + h + `"}]`, "unknown engine"},
+		{"duplicate", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"` + h + `"},{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"` + h + `"}]`, "duplicate"},
+		{"unknown field", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"` + h + `","extra":1}]`, "unknown field"},
+		{"trailing garbage", `[] garbage`, "unexpected data after"},
+		{"second value", `[] []`, "unexpected data after"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -103,59 +134,116 @@ func TestLoadCorpusRejectsBadLayout(t *testing.T) {
 	}
 }
 
-// TestRealMainWithFakeTools drives the whole harness with stand-in binaries:
-// the oracle upper-cases its input, the fake skyfmt upper-cases except for the
-// cst engine, which returns its input unchanged.
-func TestRealMainWithFakeTools(t *testing.T) {
+// fakeEnv sets up stand-in binaries: the oracle upper-cases its input, the
+// fake skyfmt upper-cases except for the cst engine, which returns its input
+// unchanged.
+type fakeEnv struct {
+	t                  *testing.T
+	oracle, sky, allow string
+	corpus             string
+}
+
+func newFakeEnv(t *testing.T) *fakeEnv {
 	dir := t.TempDir()
-	oracle := filepath.Join(dir, "oracle")
-	writeFile(t, oracle, "#!/bin/sh\ntr a-z A-Z\n")
-	sky := filepath.Join(dir, "sky")
-	writeFile(t, sky, "#!/bin/sh\ncase \"$1\" in -engine=cst) cat ;; *) tr a-z A-Z ;; esac\n")
-	corpus := filepath.Join(dir, "corpus")
-	writeFile(t, filepath.Join(corpus, "bazel", "build", "one.txt"), "abc\n")
-	allow := filepath.Join(corpus, "allowlist.json")
+	e := &fakeEnv{t: t, oracle: filepath.Join(dir, "oracle"), sky: filepath.Join(dir, "sky"), corpus: filepath.Join(dir, "corpus")}
+	writeFile(t, e.oracle, "#!/bin/sh\ntr a-z A-Z\n")
+	writeFile(t, e.sky, "#!/bin/sh\ncase \"$1\" in -engine=cst) cat ;; *) tr a-z A-Z ;; esac\n")
+	writeFile(t, filepath.Join(e.corpus, "bazel", "build", "one.txt"), "abc\n")
+	e.allow = filepath.Join(e.corpus, "allowlist.json")
+	return e
+}
 
-	run := func(allowJSON string) (int, string) {
-		writeFile(t, allow, allowJSON)
-		var out, errb bytes.Buffer
-		code := realMain([]string{"-skyfmt", sky, "-buildifier", oracle, "-corpus", corpus}, &out, &errb)
-		return code, out.String() + errb.String()
-	}
+func (e *fakeEnv) run(allowJSON string, extra ...string) (int, string) {
+	e.t.Helper()
+	writeFile(e.t, e.allow, allowJSON)
+	var out, errb bytes.Buffer
+	args := append([]string{"-skyfmt", e.sky, "-buildifier", e.oracle, "-corpus", e.corpus}, extra...)
+	code := realMain(args, &out, &errb)
+	return code, out.String() + errb.String()
+}
 
-	if code, out := run(`[]`); code != exitMismatch || !strings.Contains(out, "unexpected diff") || !strings.Contains(out, "-ABC") {
+func allowJSON(hash string) string {
+	return `[{"file":"bazel/build/one.txt","engine":"cst","oracle":"buildifier","reason":"fake","issue":"#1","output_sha256":"` + hash + `"}]`
+}
+
+func TestRealMainWithFakeTools(t *testing.T) {
+	e := newFakeEnv(t)
+	cstHash := hashOf("abc\n")
+
+	if code, out := e.run(`[]`); code != exitMismatch || !strings.Contains(out, "unexpected diff") || !strings.Contains(out, "-ABC") {
 		t.Fatalf("empty allowlist: code %d, output:\n%s", code, out)
 	}
-	entry := `[{"file":"bazel/build/one.txt","engine":"cst","oracle":"buildifier","reason":"fake"}]`
-	if code, out := run(entry); code != 0 {
+	if code, out := e.run(allowJSON(cstHash)); code != 0 {
 		t.Fatalf("allowlisted: code %d, output:\n%s", code, out)
 	}
+	// The cst engine now produces different output: the pinned hash no longer
+	// matches, even though the pair still "differs".
+	writeFile(t, e.sky, "#!/bin/sh\ncase \"$1\" in -engine=cst) echo garbled ;; *) tr a-z A-Z ;; esac\n")
+	if code, out := e.run(allowJSON(cstHash)); code != exitMismatch || !strings.Contains(out, "allowlisted output changed") {
+		t.Fatalf("changed output: code %d, output:\n%s", code, out)
+	}
+	// An engine that prints nothing is an error, not an allowed difference.
+	writeFile(t, e.sky, "#!/bin/sh\ncase \"$1\" in -engine=cst) : ;; *) tr a-z A-Z ;; esac\n")
+	if code, out := e.run(allowJSON(cstHash)); code != exitMismatch || !strings.Contains(out, "empty output") {
+		t.Fatalf("empty output: code %d, output:\n%s", code, out)
+	}
+	// Output the oracle cannot parse is an error too.
+	writeFile(t, e.oracle, "#!/bin/sh\ninput=$(cat)\ncase \"$input\" in *BAD*) echo syntax >&2; exit 4 ;; esac\nprintf '%s\\n' \"$input\" | tr a-z A-Z\n")
+	writeFile(t, e.sky, "#!/bin/sh\ncase \"$1\" in -engine=cst) echo BAD ;; *) tr a-z A-Z ;; esac\n")
+	if code, out := e.run(allowJSON(cstHash)); code != exitMismatch || !strings.Contains(out, "does not re-parse") {
+		t.Fatalf("unparseable output: code %d, output:\n%s", code, out)
+	}
+	writeFile(t, e.oracle, "#!/bin/sh\ntr a-z A-Z\n")
 	// Once the cst fake agrees, the entry is stale and must fail.
-	writeFile(t, sky, "#!/bin/sh\ntr a-z A-Z\n")
-	if code, out := run(entry); code != exitMismatch || !strings.Contains(out, "stale allowlist entry") {
+	writeFile(t, e.sky, "#!/bin/sh\ntr a-z A-Z\n")
+	if code, out := e.run(allowJSON(cstHash)); code != exitMismatch || !strings.Contains(out, "stale allowlist entry") {
 		t.Fatalf("stale entry: code %d, output:\n%s", code, out)
 	}
-	// A skyfmt crash is never an allowed difference, even for an allowlisted
-	// pair: it fails with exit 1 and names the error.
-	writeFile(t, sky, "#!/bin/sh\necho boom >&2\nexit 7\n")
-	if code, out := run(entry); code != exitMismatch || !strings.Contains(out, "allowlisted pair now errors") || !strings.Contains(out, "boom") {
+	// A skyfmt crash is never an allowed difference, even for an allowlisted pair.
+	writeFile(t, e.sky, "#!/bin/sh\necho boom >&2\nexit 7\n")
+	if code, out := e.run(allowJSON(cstHash)); code != exitMismatch || !strings.Contains(out, "allowlisted pair now errors") || !strings.Contains(out, "boom") {
 		t.Fatalf("crash with allowlisted entry: code %d, output:\n%s", code, out)
 	}
-	if code, out := run(`[]`); code != exitMismatch || !strings.Contains(out, "unexpected error") || !strings.Contains(out, "0 allowed mismatch, 1 unexpected") {
+	if code, out := e.run(`[]`); code != exitMismatch || !strings.Contains(out, "unexpected error") || !strings.Contains(out, "0 allowed mismatch, 1 unexpected") {
 		t.Fatalf("crash: code %d, output:\n%s", code, out)
 	}
 	// An oracle failure is a usage error, not a mismatch.
-	writeFile(t, oracle, "#!/bin/sh\nexit 3\n")
-	if code, _ := run(`[]`); code != exitUsage {
+	writeFile(t, e.oracle, "#!/bin/sh\nexit 3\n")
+	if code, _ := e.run(`[]`); code != exitUsage {
 		t.Fatalf("oracle failure: code %d, want %d", code, exitUsage)
 	}
 }
 
-func TestEvaluateAllowlistedErrorFails(t *testing.T) {
-	allow := []AllowEntry{{File: "f", Engine: "cst", Oracle: oracleName, Reason: "r"}}
-	got := evaluate([]Result{{File: "f", Engine: "cst", Status: statusError, Detail: "panic"}}, allow)
-	if len(got) != 1 || !strings.Contains(got[0].Message, "now errors") {
-		t.Fatalf("got %+v", got)
+func TestUpdateRepinsHashes(t *testing.T) {
+	e := newFakeEnv(t)
+	stale := strings.Repeat("b", 64)
+	// Wrong pinned hash fails...
+	if code, _ := e.run(allowJSON(stale)); code != exitMismatch {
+		t.Fatalf("code %d, want %d", code, exitMismatch)
+	}
+	// ...-update re-pins it and the run passes, keeping reason and issue.
+	if code, out := e.run(allowJSON(stale), "-update"); code != 0 || !strings.Contains(out, "re-pinned 1") {
+		t.Fatalf("update: code %d, output:\n%s", code, out)
+	}
+	data, err := os.ReadFile(e.allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{hashOf("abc\n"), `"reason": "fake"`, `"issue": "#1"`} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("allowlist after update lacks %q:\n%s", want, data)
+		}
+	}
+	if _, err := loadAllowlist(e.allow); err != nil {
+		t.Fatalf("updated allowlist does not load: %v", err)
+	}
+	// A second plain run is clean and -update with nothing to do changes nothing.
+	if code, out := e.run(string(data)); code != 0 {
+		t.Fatalf("after update: code %d, output:\n%s", code, out)
+	}
+	// -update never hides an unexpected difference or an error.
+	if code, _ := e.run(`[]`, "-update"); code != exitMismatch {
+		t.Fatalf("update with empty allowlist: code %d, want %d", code, exitMismatch)
 	}
 }
 
@@ -166,12 +254,47 @@ func TestRunTimeout(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "slow")
 	writeFile(t, script, "#!/bin/sh\nexec sleep 30\n")
 	start := time.Now()
-	_, err := run(script, nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "timed out") {
+	_, err := run(context.Background(), script, nil, nil)
+	if !errors.Is(err, errTimeout) || !strings.Contains(err.Error(), "timed out after") {
 		t.Fatalf("error = %v, want timed out", err)
 	}
 	if time.Since(start) > 10*time.Second {
 		t.Fatalf("run did not stop at the timeout")
+	}
+}
+
+func TestHungToolAbortsWholeRun(t *testing.T) {
+	old := commandTimeout
+	commandTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { commandTimeout = old })
+	e := newFakeEnv(t)
+	for _, n := range []string{"two", "three", "four"} {
+		writeFile(t, filepath.Join(e.corpus, "bazel", "build", n+".txt"), "x\n")
+	}
+	writeFile(t, e.sky, "#!/bin/sh\nexec sleep 30\n")
+	start := time.Now()
+	code, out := e.run(`[]`)
+	if code != exitUsage || !strings.Contains(out, "aborting: bazel/build/four.txt [buildtools]") || !strings.Contains(out, "timed out") {
+		t.Fatalf("code %d, output:\n%s", code, out)
+	}
+	// Four files x two engines would take 8 timeouts if the run did not abort.
+	if time.Since(start) > 3*time.Second {
+		t.Fatalf("run took %s; it should abort on the first timeout", time.Since(start))
+	}
+}
+
+func TestTotalDeadline(t *testing.T) {
+	old := totalTimeout
+	t.Cleanup(func() { totalTimeout = old })
+	e := newFakeEnv(t)
+	writeFile(t, e.sky, "#!/bin/sh\nexec sleep 30\n")
+	start := time.Now()
+	code, out := e.run(`[]`, "-timeout", "300ms")
+	if code != exitUsage || !strings.Contains(out, "total deadline") {
+		t.Fatalf("code %d, output:\n%s", code, out)
+	}
+	if time.Since(start) > 10*time.Second {
+		t.Fatalf("run ignored the total deadline")
 	}
 }
 

@@ -4,8 +4,11 @@
 // For every corpus file it runs skyfmt with -engine=buildtools and
 // -engine=cst, runs a pinned buildifier with the matching --type, and
 // compares the outputs byte for byte. A mismatch must be listed in the
-// allowlist with a reason; an allowlist entry whose pair now matches is
-// stale and also fails, so the list stays honest.
+// allowlist with a reason, an issue and the SHA-256 of the engine's actual
+// output, so a known difference cannot silently turn into a different (or
+// empty) one. An allowlist entry whose pair now matches is stale and also
+// fails, so the list stays honest. Run with -update to re-pin the hashes
+// after inspecting the new output.
 //
 // Corpus layout: <corpus>/<dialect>/<type>/<file>, where <type> is one of
 // build, bzl, module or workspace. The directory, not the file name, picks
@@ -15,7 +18,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -29,7 +35,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/pmezard/go-difflib/difflib"
+	"github.com/albertocavalcante/sky/internal/diffutil"
 )
 
 const (
@@ -53,6 +59,17 @@ var fileTypes = map[string]string{
 	"workspace": "workspace",
 }
 
+// totalTimeout bounds the whole run; commandTimeout bounds one tool call.
+// Both are variables so tests can shorten them.
+var totalTimeout = 10 * time.Minute
+
+// errTimeout marks a tool call that hit a deadline. It aborts the whole run:
+// a hung tool would otherwise cost one timeout per remaining file.
+var errTimeout = errors.New("timed out")
+
+// sha256Ref matches a hex SHA-256 digest.
+var sha256Ref = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 // issueRef matches a comma-separated list of issue numbers such as "#148, #152".
 var issueRef = regexp.MustCompile(`^#[0-9]+(, #[0-9]+)*$`)
 
@@ -71,7 +88,10 @@ type AllowEntry struct {
 	Engine string `json:"engine"`
 	Oracle string `json:"oracle"`
 	Reason string `json:"reason"`
-	Issue  string `json:"issue,omitempty"`
+	Issue  string `json:"issue"`
+	// OutputSHA256 pins the engine's actual output for this file. The entry
+	// only covers that exact output; any other output fails the run.
+	OutputSHA256 string `json:"output_sha256"`
 }
 
 // Result is the comparison of one engine against the oracle on one file.
@@ -81,6 +101,8 @@ type Result struct {
 	Status Status
 	// Detail is a unified diff for statusDiff and the error text for statusError.
 	Detail string
+	// Hash is the SHA-256 of the engine output for statusDiff.
+	Hash string
 }
 
 func (r Result) key() string { return r.File + "\x00" + r.Engine }
@@ -102,13 +124,18 @@ func loadAllowlist(path string) ([]AllowEntry, error) {
 	if err := dec.Decode(&entries); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("parsing %s: unexpected data after the JSON array", path)
+	}
 	seen := map[string]bool{}
 	for i, e := range entries {
 		switch {
 		case e.File == "" || e.Engine == "" || strings.TrimSpace(e.Reason) == "":
 			return nil, fmt.Errorf("%s: entry %d needs file, engine and reason", path, i)
-		case e.Issue != "" && !issueRef.MatchString(e.Issue):
-			return nil, fmt.Errorf("%s: entry %d (%s): issue %q must look like \"#123\" or \"#12, #34\"", path, i, e.File, e.Issue)
+		case !issueRef.MatchString(e.Issue):
+			return nil, fmt.Errorf("%s: entry %d (%s): issue %q is required and must look like \"#123\" or \"#12, #34\"", path, i, e.File, e.Issue)
+		case !sha256Ref.MatchString(e.OutputSHA256):
+			return nil, fmt.Errorf("%s: entry %d (%s): output_sha256 is required (run `just formatdiff-update` after inspecting the output)", path, i, e.File)
 		case e.Oracle != oracleName:
 			return nil, fmt.Errorf("%s: entry %d (%s): oracle must be %q", path, i, e.File, oracleName)
 		case !isEngine(e.Engine):
@@ -144,7 +171,7 @@ func evaluate(results []Result, allow []AllowEntry) []Problem {
 	present := map[string]bool{}
 	for _, r := range results {
 		present[r.key()] = true
-		_, ok := allowed[r.key()]
+		entry, ok := allowed[r.key()]
 		switch {
 		case r.Status == statusError:
 			// A crash, timeout or non-zero exit is never an "intentional
@@ -156,6 +183,10 @@ func evaluate(results []Result, allow []AllowEntry) []Problem {
 			problems = append(problems, Problem{r.File, r.Engine, msg})
 		case r.Status != statusMatch && !ok:
 			problems = append(problems, Problem{r.File, r.Engine, "unexpected " + string(r.Status) + " (fix skyfmt or add an allowlist entry with a reason)"})
+		case r.Status == statusDiff && ok && r.Hash != entry.OutputSHA256:
+			problems = append(problems, Problem{r.File, r.Engine, fmt.Sprintf(
+				"allowlisted output changed (sha256 %s, pinned %s): inspect the diff above, then re-pin with `just formatdiff-update` and re-check the issue reference deliberately",
+				r.Hash, entry.OutputSHA256)})
 		case r.Status == statusMatch && ok:
 			problems = append(problems, Problem{r.File, r.Engine, "stale allowlist entry: outputs now match (remove it)"})
 		}
@@ -218,19 +249,24 @@ func loadCorpus(root string) ([]corpusFile, error) {
 	return files, nil
 }
 
-// run executes a tool with src on stdin and returns stdout.
-func run(bin string, args []string, src []byte) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+// run executes a tool with src on stdin and returns stdout. It fails with
+// errTimeout when the call or the whole run exceeds its deadline.
+func run(ctx context.Context, bin string, args []string, src []byte) ([]byte, error) {
+	callCtx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := exec.CommandContext(callCtx, bin, args...)
+	configureProcessGroup(cmd)
 	cmd.WaitDelay = 5 * time.Second // do not hang on grandchildren holding the pipes
 	cmd.Stdin = bytes.NewReader(src)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			err = fmt.Errorf("timed out after %s", commandTimeout)
+		switch {
+		case ctx.Err() != nil:
+			err = fmt.Errorf("%w: total deadline of %s exceeded", errTimeout, totalTimeout)
+		case callCtx.Err() == context.DeadlineExceeded:
+			err = fmt.Errorf("%w after %s", errTimeout, commandTimeout)
 		}
 		return nil, fmt.Errorf("%s %s: %w: %s", filepath.Base(bin), strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
@@ -238,43 +274,79 @@ func run(bin string, args []string, src []byte) ([]byte, error) {
 }
 
 func unifiedDiff(file, engine string, want, got []byte) string {
-	text, err := difflib.GetUnifiedDiffString(difflib.UnifiedDiff{
-		A:        difflib.SplitLines(string(want)),
-		B:        difflib.SplitLines(string(got)),
-		FromFile: file + " [buildifier]",
-		ToFile:   file + " [skyfmt " + engine + "]",
-		Context:  3,
-	})
-	if err != nil {
-		return "diff failed: " + err.Error()
-	}
-	return text
+	return diffutil.Unified(file+" [buildifier]", file+" [skyfmt "+engine+"]", want, got)
 }
 
-// compareAll runs every engine against the oracle for every file.
-func compareAll(files []corpusFile, skyfmt, buildifier string) ([]Result, error) {
+// compareAll runs every engine against the oracle for every file. A
+// timeout aborts the run and names the file and tool that hung.
+func compareAll(ctx context.Context, files []corpusFile, skyfmt, buildifier string) ([]Result, error) {
 	var results []Result
 	for _, f := range files {
-		want, err := run(buildifier, []string{"--type=" + f.typ, "--lint=off"}, f.data)
+		oracleArgs := []string{"--type=" + f.typ, "--lint=off"}
+		want, err := run(ctx, buildifier, oracleArgs, f.data)
 		if err != nil {
 			// The oracle must accept every corpus file; this is a corpus bug.
 			return nil, fmt.Errorf("oracle rejected %s: %w", f.rel, err)
 		}
 		for _, engine := range engines {
-			got, err := run(skyfmt, []string{"-engine=" + engine, "-type=" + f.typ}, f.data)
+			got, err := run(ctx, skyfmt, []string{"-engine=" + engine, "-type=" + f.typ}, f.data)
+			if errors.Is(err, errTimeout) {
+				return nil, fmt.Errorf("aborting: %s [%s]: %w", f.rel, engine, err)
+			}
 			r := Result{File: f.rel, Engine: engine}
 			switch {
 			case err != nil:
 				r.Status, r.Detail = statusError, err.Error()
 			case bytes.Equal(want, got):
 				r.Status = statusMatch
+			case len(got) == 0:
+				r.Status, r.Detail = statusError, "engine produced empty output for a non-empty oracle result"
 			default:
-				r.Status, r.Detail = statusDiff, unifiedDiff(f.rel, engine, want, got)
+				// The output must still be valid input for the oracle's parser.
+				if _, perr := run(ctx, buildifier, oracleArgs, got); perr != nil {
+					if errors.Is(perr, errTimeout) {
+						return nil, fmt.Errorf("aborting: %s [%s] re-parse: %w", f.rel, engine, perr)
+					}
+					r.Status, r.Detail = statusError, "engine output does not re-parse: "+perr.Error()
+					break
+				}
+				sum := sha256.Sum256(got)
+				r.Status, r.Hash = statusDiff, hex.EncodeToString(sum[:])
+				r.Detail = unifiedDiff(f.rel, engine, want, got)
 			}
 			results = append(results, r)
 		}
 	}
 	return results, nil
+}
+
+// updateHashes re-pins output_sha256 for every allowlisted pair whose output
+// still differs from the oracle, and writes the allowlist back. It never adds,
+// removes or re-justifies entries. It returns the number of changed hashes.
+func updateHashes(path string, allow []AllowEntry, results []Result) (int, error) {
+	byKey := map[string]Result{}
+	for _, r := range results {
+		byKey[r.key()] = r
+	}
+	changed := 0
+	for i, e := range allow {
+		r, ok := byKey[e.File+"\x00"+e.Engine]
+		if ok && r.Status == statusDiff && r.Hash != e.OutputSHA256 {
+			allow[i].OutputSHA256 = r.Hash
+			changed++
+		}
+	}
+	if changed == 0 {
+		return 0, nil
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(allow); err != nil {
+		return 0, err
+	}
+	return changed, os.WriteFile(path, buf.Bytes(), 0o644)
 }
 
 // printer writes formatted text and remembers the first write error, so the
@@ -381,12 +453,15 @@ func fail(stderr io.Writer, format string, args ...any) int {
 
 func realMain(args []string, stdout, stderr io.Writer) int {
 	var skyfmt, buildifier, corpus, allowPath string
+	var update bool
 	fset := flag.NewFlagSet("formatdiff", flag.ContinueOnError)
 	fset.SetOutput(stderr)
 	fset.StringVar(&skyfmt, "skyfmt", "", "path to a built skyfmt binary")
 	fset.StringVar(&buildifier, "buildifier", "", "path to the pinned buildifier binary")
 	fset.StringVar(&corpus, "corpus", "internal/starlark/formatter/testdata/corpus", "corpus root")
 	fset.StringVar(&allowPath, "allowlist", "", "allowlist JSON (default <corpus>/allowlist.json)")
+	fset.BoolVar(&update, "update", false, "re-pin output_sha256 of allowlisted differences (inspect the diffs first)")
+	fset.DurationVar(&totalTimeout, "timeout", totalTimeout, "deadline for the whole run")
 	if err := fset.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -407,9 +482,20 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 	if len(files) == 0 {
 		return fail(stderr, "no corpus files under %s", corpus)
 	}
-	results, err := compareAll(files, skyfmt, buildifier)
+	ctx, cancel := context.WithTimeout(context.Background(), totalTimeout)
+	defer cancel()
+	results, err := compareAll(ctx, files, skyfmt, buildifier)
 	if err != nil {
 		return fail(stderr, "%v", err)
+	}
+	if update {
+		n, err := updateHashes(allowPath, allow, results)
+		if err != nil {
+			return fail(stderr, "updating %s: %v", allowPath, err)
+		}
+		if _, err := fmt.Fprintf(stderr, "formatdiff: re-pinned %d allowlist hash(es) in %s\n", n, allowPath); err != nil {
+			return exitUsage
+		}
 	}
 	problems := evaluate(results, allow)
 	if err := report(stdout, files, results, allow, problems); err != nil {

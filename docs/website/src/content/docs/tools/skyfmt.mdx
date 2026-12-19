@@ -43,6 +43,7 @@ cat BUILD.bazel | skyfmt
 | `-d` | Display diff instead of formatted output |
 | `--check` | Exit with non-zero status if files need formatting |
 | `-type` | Explicit file type: `build`, `bzl`, `workspace`, `module`, `default` |
+| `-engine` | Format engine: `buildtools` (default, the upstream bazelbuild/buildtools library), `cst` (the native engine, opt-in while it is migrated) or `compare` (run both, report divergence, write nothing; cannot be combined with `-w`) |
 | `-version` | Print version and exit |
 
 <Aside type="note">
@@ -180,33 +181,30 @@ cat BUILD.bazel | skyfmt > BUILD.bazel.formatted
 cat script.star | skyfmt -type=default
 ```
 
-## Compatibility profiles and the buildifier oracle test
+## Compatibility with buildifier
 
-skyfmt takes no style options, like `gofmt`. The file type picks a fixed profile, and each profile is a compatibility target with a reference tool as its oracle. Only the `bazel` profile is checked against its oracle today; the `buck2` oracle test is still open on [issue #140](https://github.com/albertocavalcante/sky/issues/140):
+skyfmt has no style options, like `gofmt`. The reference for Bazel files (`BUILD`, `BUILD.bazel`, `*.bzl`, `WORKSPACE`, `MODULE.bazel`) is `buildifier`, and that is the only comparison that is automated today: a differential test checks both engines against a pinned `buildifier` (see below).
 
-| Files | Profile | Target oracle |
-|-------|---------|---------------|
-| `BUILD`, `BUILD.bazel`, `*.bzl`, `WORKSPACE`, `MODULE.bazel` | `bazel` | `buildifier` |
-| `BUCK`, `TARGETS`, Buck2 `*.bzl` | `buck2` | `starlark_fmt` |
-| Plain `*.star`, `*.sky` | `starlark` | skyfmt's own golden files |
-
-Byte-for-byte agreement with both `buildifier` and Buck2's `starlark_fmt` on the same file is impossible by design: `buildifier` has no width limit and applies semantic rewrites (sorting, load ordering, per-file-type fix-ups), while `starlark_fmt` reflows to a fixed width. A new need that neither oracle serves becomes a new named profile, not an option. The decision is recorded on [issue #140](https://github.com/albertocavalcante/sky/issues/140).
+Planned, not implemented: separate compatibility targets for Buck2 files (compared with Buck2's `starlark_fmt`) and plain Starlark. Today skyfmt has no separate Buck2 or plain-Starlark profile and no `starlark_fmt` comparison. The proposal, including why one output is unlikely to satisfy both `buildifier` and `starlark_fmt`, is tracked on [issue #140](https://github.com/albertocavalcante/sky/issues/140).
 
 ### Running the oracle test
 
 The `bazel` profile is checked by a differential test. For each file in `internal/starlark/formatter/testdata/corpus/` (a mix of canonical and deliberately unformatted BUILD, `.bzl`, `MODULE.bazel` and `WORKSPACE` inputs) it runs `skyfmt -engine=buildtools`, `skyfmt -engine=cst` and a pinned `buildifier`, with the file type passed explicitly to every tool, and compares the output byte for byte.
 
 ```bash
-just formatdiff        # download and verify buildifier, build skyfmt, run the comparison
-just formatdiff-clean  # remove the downloaded binary and build outputs
+just formatdiff         # download and verify buildifier, build skyfmt, run the comparison
+just formatdiff-update  # re-pin the output hashes of allowlisted differences (read the diffs first)
+just formatdiff-clean   # remove the downloaded binary and build outputs
 ```
 
 The harness is `tools/formatdiff`. `tools/formatdiff/fetch-buildifier.sh` downloads the release binary named in the script, checks its SHA-256 against the pinned value and refuses to use it on any mismatch. Update the version and the checksums together, taking the checksums from the official release assets. The run prints a per-file, per-engine table and a unified diff for every unexpected mismatch, and exits non-zero when:
 
 - a (file, engine) pair differs from `buildifier` and is not in the allowlist, or
-- an allowlisted pair now matches, or names a file that no longer exists (a stale entry).
+- an allowlisted pair now matches, or names a file that no longer exists (a stale entry),
+- an allowlisted pair's output is not the output pinned in the entry (`output_sha256`), or
+- a tool fails: a skyfmt crash, a timeout or a non-zero exit is never an allowed difference, and neither is empty output or output that `buildifier` cannot parse.
 
-The second rule keeps the allowlist honest: fixing a difference forces its entry to be deleted in the same change.
+The stale-entry rule keeps the allowlist honest: fixing a difference forces its entry to be deleted in the same change. The pinned hash means an entry covers exactly the known difference, not any difference: if the engine's output for that file changes in any way, the run fails until someone has read the new diff and run `just formatdiff-update`, then re-checked the entry's reason and issue. A hung tool aborts the whole run (per-call limit 60 s, whole run 10 min, `-timeout` to change it) and its process group is killed.
 
 ### Adding an allowlist entry
 
@@ -218,8 +216,9 @@ Corpus files live at `<dialect>/<type>/<file>`; the `<type>` directory (`build`,
   "engine": "cst",
   "oracle": "buildifier",
   "reason": "Lists inside select() are neither sorted nor expanded",
-  "issue": "#152"
+  "issue": "#152",
+  "output_sha256": "<run just formatdiff-update to fill this in>"
 }
 ```
 
-`reason` is required and must say what differs. Add `issue` for a difference that is a known gap rather than a deliberate choice, and open the issue first. Never add an entry to silence a new, unexplained difference.
+`reason` must say what differs, `issue` (for example `#152` or `#148, #152`) must name the open tracking issue, so open it first, and `output_sha256` is filled in by `just formatdiff-update`. All three are required. Never add an entry to silence a new, unexplained difference.

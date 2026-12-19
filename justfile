@@ -130,13 +130,19 @@ compare-corpus:
 # internal/starlark/formatter/testdata/corpus, including unformatted input.
 # Fails on any mismatch missing from corpus/allowlist.json and on stale
 # allowlist entries. See docs/website/src/content/docs/tools/skyfmt.mdx.
-formatdiff:
+formatdiff *args:
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p build/formatdiff
     buildifier=$(tools/formatdiff/fetch-buildifier.sh build/formatdiff)
     go build -o build/formatdiff/skyfmt ./cmd/skyfmt
-    go run ./tools/formatdiff -skyfmt build/formatdiff/skyfmt -buildifier "$buildifier"
+    go run ./tools/formatdiff -skyfmt build/formatdiff/skyfmt -buildifier "$buildifier" {{args}}
+
+# Re-pin output_sha256 for every allowlisted difference in corpus/allowlist.json.
+# Run `just formatdiff` first and read the diffs: re-pinning accepts the engine's
+# current output for those files, so also re-check each entry's reason and issue.
+formatdiff-update:
+    @just formatdiff -update
 
 # Remove the downloaded buildifier and the build outputs of `just formatdiff`.
 formatdiff-clean:
