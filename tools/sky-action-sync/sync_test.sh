@@ -529,6 +529,29 @@ if [ "$elapsed" -gt 30 ]; then
   fail "huge: took ${elapsed}s for a 2 MB message"
 fi
 
+# 16d. A NUL byte in a message (git refuses to write one; it needs
+#      hash-object --literally) is dropped, so every awk gives the same mirror.
+src4="$tmp/src4"
+dest4="$tmp/dest4.git"
+git init --quiet -b main "$src4"
+git init --quiet --bare -b main "$dest4"
+mkdir -p "$src4/sky-action"
+echo a >"$src4/sky-action/f"
+git -C "$src4" add sky-action
+c4="$(printf 'tree %s\nauthor N <n@example.com> 1700000800 +0000\ncommitter c <c@example.com> 1700000800 +0000\n\nfeat: nul\000here\nbody\n' \
+  "$(git -C "$src4" write-tree)" | git -C "$src4" hash-object -t commit -w --literally --stdin)"
+git -C "$src4" update-ref refs/heads/main "$c4"
+git -C "$src4" reset --quiet --hard main
+status=0
+out="$(cd "$src4" && bash "$sync_sh" --prefix sky-action --dest "$dest4" 2>&1)" || status=$?
+if [ "$status" -ne 0 ]; then
+  fail "nul: exit $status: $out"
+else
+  expected_bytes="$(printf 'feat: nulhere\nbody\n\nSource-Commit: albertocavalcante/sky@%s\n' "$c4" | od -An -tx1)"
+  [ "$(raw_message "$dest4" main | od -An -tx1)" = "$expected_bytes" ] ||
+    fail "nul: unexpected message: $(raw_message "$dest4" main | od -c | head -3)"
+fi
+
 # 17. Too-old git is refused with a clear message.
 cat >"$tmp/shim/git" <<SHIM
 #!/usr/bin/env bash

@@ -227,7 +227,9 @@ map_history() {
     fi
     [ "$tree" != "$previous_tree" ] || continue
 
-    git cat-file commit "$commit" >"$work/raw" || die "cannot read $commit"
+    # NUL bytes are dropped: awk implementations disagree on them (some cut
+    # the line, some keep it), and git refuses to write them in a commit.
+    git cat-file commit "$commit" | tr -d '\000' >"$work/raw" || die "cannot read $commit"
     author="$(header_line "$work/raw" author)"
     encoding="$(header_line "$work/raw" encoding)"
     # The committer line ends with "<timestamp> <zone>".
