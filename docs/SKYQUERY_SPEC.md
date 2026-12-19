@@ -215,7 +215,7 @@ Default. No build-system-specific queries. Just core Starlark analysis.
 # Core queries (any Starlark)
 skyquery 'defs(//...)'                    # All function definitions
 skyquery 'loads(//lib/...)'               # All loads in lib/
-skyquery 'calls(load, //...)'             # All load() calls
+skyquery 'loads(//...)'                   # All load() statements (not calls)
 skyquery 'loadedby("//lib:common.star")' # What loads common.star?
 
 # With dialect for build-system-specific queries

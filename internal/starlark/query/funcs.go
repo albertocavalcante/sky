@@ -253,17 +253,21 @@ func (e *Engine) evalAllLoads(args []Expr) (*Result, error) {
 	// Get the load graph
 	graph := e.getLoadGraph()
 
-	// Collect all transitive loads from all matching files
-	seen := make(map[string]bool)
+	// Collect all transitive loads from all matching files. Two files that
+	// load the same module are both reported, so deduplicate per (file,
+	// module); files arrive in path order, which keeps the output stable.
+	type loadKey struct{ file, module string }
+	seen := make(map[loadKey]bool)
 	var items []Item
 
 	for _, f := range files {
 		loads := graph.AllLoads(f.Path)
 		for _, module := range loads {
-			if seen[module] {
+			key := loadKey{f.Path, module}
+			if seen[key] {
 				continue
 			}
-			seen[module] = true
+			seen[key] = true
 
 			// Find the line number of the load statement if it's a direct load
 			line := graph.LoadLine(f.Path, module)

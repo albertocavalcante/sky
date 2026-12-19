@@ -1,0 +1,142 @@
+package skyquery
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// writeFixture writes a multi-file workspace in which several files load the
+// same module, so any dependence on map iteration order changes the output.
+func writeFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{
+		"lib/defs.bzl":  "def helper(name):\n    pass\n\nCONST = 1\n",
+		"lib/base.bzl":  "load(\"//lib:defs.bzl\", \"helper\")\n\ndef base():\n    helper(\"b\")\n",
+		"app/BUILD":     "load(\"//lib:defs.bzl\", \"helper\")\n\nhelper(name = \"app\")\ncc_library(name = \"lib\")\n",
+		"x.bzl":         "load(\"//lib:defs.bzl\", \"helper\", \"CONST\")\n\ndef x():\n    helper(\"x\")\n",
+		"tools/y.bzl":   "load(\"//lib:base.bzl\", \"base\")\nload(\"//lib:defs.bzl\", \"helper\")\n\ndef y():\n    base()\n",
+		"tools/BUILD":   "load(\"//tools:y.bzl\", \"y\")\n\ny()\n",
+		"pkg/a/a.bzl":   "load(\"//lib:defs.bzl\", \"helper\")\nA = 1\n",
+		"pkg/b/b.bzl":   "load(\"//lib:defs.bzl\", \"helper\")\nB = 2\n",
+		"pkg/c/c.bzl":   "load(\"//lib:defs.bzl\", \"helper\")\nC = 3\n",
+		"pkg/d/d.bzl":   "load(\"//pkg/a:a.bzl\", \"A\")\nload(\"//lib:defs.bzl\", \"helper\")\n",
+		"pkg/e/e.bzl":   "load(\"//pkg/b:b.bzl\", \"B\")\nload(\"//lib:base.bzl\", \"base\")\n",
+		"pkg/cyc/p.bzl": "load(\"//pkg/cyc:q.bzl\", \"q\")\np = 1\n",
+		"pkg/cyc/q.bzl": "load(\"//pkg/cyc:p.bzl\", \"p\")\nq = 1\n",
+	}
+	for rel, content := range files {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func runQuery(t *testing.T, dir, format, q string) string {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"-workspace", dir, "-output", format, q}, nil, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("query %q (%s) exited %d: %s", q, format, code, stderr.String())
+	}
+	return stdout.String()
+}
+
+func TestRun_AllLoadsKeepsEveryLoadingFile(t *testing.T) {
+	dir := writeFixture(t)
+	out := runQuery(t, dir, "location", "allloads(//...)")
+	for _, want := range []string{"//app/BUILD:1: //lib:defs.bzl", "//x.bzl:1: //lib:defs.bzl"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("allloads(//...) missing %q\noutput:\n%s", want, out)
+		}
+	}
+}
+
+func TestRun_OutputIsDeterministic(t *testing.T) {
+	dir := writeFixture(t)
+	queries := []string{
+		"files(//...)",
+		"//...",
+		"//pkg/...",
+		"defs(//...)",
+		"loads(//...)",
+		"calls(helper, //...)",
+		"calls(*, //...)",
+		"assigns(//...)",
+		"filter(\"^[a-z]\", defs(//...))",
+		"loadedby(\"//lib:defs.bzl\")",
+		"loadedby(\"//lib:base.bzl\")",
+		"allloads(//...)",
+		"allloads(//pkg/...)",
+		"allloads(//...) + loads(//...)",
+		"loads(//...) - loads(//pkg/...)",
+		"loads(//...) ^ loads(//tools/...)",
+	}
+	const runs = 25
+	for _, q := range queries {
+		for _, format := range []string{"name", "location", "json", "count"} {
+			t.Run(fmt.Sprintf("%s/%s", format, q), func(t *testing.T) {
+				first := runQuery(t, dir, format, q)
+				for i := 1; i < runs; i++ {
+					if got := runQuery(t, dir, format, q); got != first {
+						t.Fatalf("run %d differs from run 0\nfirst:\n%s\ngot:\n%s", i, first, got)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestRun_HelpExamplesRunAndReturnResults(t *testing.T) {
+	dir := writeFixture(t)
+	var stdout, stderr bytes.Buffer
+	RunWithIO(context.Background(), []string{"-help"}, nil, &stdout, &stderr)
+	help := stderr.String() + stdout.String()
+	for _, line := range strings.Split(help, "\n") {
+		_, rest, ok := strings.Cut(line, "skyquery ")
+		if !ok || !strings.Contains(rest, "'") {
+			continue
+		}
+		start := strings.Index(rest, "'")
+		end := strings.LastIndex(rest, "'")
+		q := rest[start+1 : end]
+		flags := strings.Fields(rest[:start])
+		args := []string{"-workspace", dir}
+		args = append(args, flags...)
+		args = append(args, q)
+		stdout.Reset()
+		stderr.Reset()
+		if code := RunWithIO(context.Background(), args, nil, &stdout, &stderr); code != 0 {
+			t.Errorf("help example %q exited %d: %s", q, code, stderr.String())
+			continue
+		}
+		if len(flags) > 0 && strings.Contains(strings.Join(flags, " "), "count") {
+			continue
+		}
+		if strings.TrimSpace(stdout.String()) == "" && !strings.Contains(q, "internal/") && !strings.Contains(q, "^test_") {
+			t.Errorf("help example %q returned no results", q)
+		}
+	}
+}
+
+// load() is a statement, not a call: calls(load, ...) is empty by design and
+// loads() is the documented way to list load statements.
+func TestRun_LoadIsNotACall(t *testing.T) {
+	dir := writeFixture(t)
+	if out := runQuery(t, dir, "name", "calls(load, //...)"); strings.TrimSpace(out) != "" {
+		t.Errorf("calls(load, //...) = %q, want empty", out)
+	}
+	if out := runQuery(t, dir, "count", "loads(//...)"); strings.TrimSpace(out) == "0" {
+		t.Error("loads(//...) found no load statements")
+	}
+}

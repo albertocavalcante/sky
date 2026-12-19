@@ -89,12 +89,15 @@ skyquery 'loads(//...)'
 Find function calls:
 
 ```bash
-# Find all calls to 'load'
-skyquery 'calls(load, //...)'
+# Find all calls to 'cc_library'
+skyquery 'calls(cc_library, //...)'
 
 # Find all calls to 'rule'
 skyquery 'calls(rule, //...)'
 ```
+
+`load()` is a statement, not a function call, so `calls(load, //...)` returns
+nothing. Use `loads(//...)` to list load statements.
 
 #### files(pattern)
 
