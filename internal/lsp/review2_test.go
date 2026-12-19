@@ -104,7 +104,7 @@ func TestRename_ParameterRenamesKeywordArgs(t *testing.T) {
 	}
 }
 
-func TestCollectIdentRefs_Linear(t *testing.T) {
+func TestCollectBindingRefs_Linear(t *testing.T) {
 	var b strings.Builder
 	for i := 0; i < 20000; i++ {
 		b.WriteString("x = x + 1\n")
@@ -115,12 +115,12 @@ func TestCollectIdentRefs_Linear(t *testing.T) {
 		t.Skip(err)
 	}
 	start := time.Now()
-	refs := collectIdentRefs(content, file, "x")
+	refs := collectBindingRefs(content, file, symbolTarget{name: "x", scope: file})
 	if len(refs) != 40000 {
 		t.Fatalf("refs = %d", len(refs))
 	}
 	if d := time.Since(start); d > 2*time.Second {
-		t.Errorf("collectIdentRefs took %v (quadratic)", d)
+		t.Errorf("collectBindingRefs took %v (quadratic)", d)
 	}
 }
 

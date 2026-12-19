@@ -66,6 +66,7 @@ go_test(
         "rename_exec_test.go",
         "rename_refs_regression_test.go",
         "rename_safety_test.go",
+        "rename_scope_test.go",
         "rename_test.go",
         "review2_test.go",
         "semantic_overlap_test.go",
