@@ -129,7 +129,11 @@ func TestTypeRef_Equal(t *testing.T) {
 		{"list[int] == list[int]", List(Int()), List(Int()), true},
 		{"list[int] != list[str]", List(Int()), List(Str()), false},
 		{"dict[str,int] == dict[str,int]", Dict(Str(), Int()), Dict(Str(), Int()), true},
-		{"union order matters", Union(Int(), Str()), Union(Str(), Int()), false},
+		{"union order independent", Union(Int(), Str()), Union(Str(), Int()), true},
+		{"union 3-way order independent", Union(Int(), Str(), None()), Union(None(), Int(), Str()), true},
+		{"union mismatch length", Union(Int(), Str()), Union(Int(), Str(), Bool()), false},
+		{"union duplicates equal", &UnionType{Types: []TypeRef{Int(), Int(), Str()}}, Union(Str(), Int()), true},
+		{"union nested equal", &UnionType{Types: []TypeRef{&UnionType{Types: []TypeRef{Int(), Str()}}, Bool()}}, Union(Bool(), Str(), Int()), true},
 		{"None == None", None(), None(), true},
 		{"Any == Any", Any(), Any(), true},
 		{"Unknown == Unknown", Unknown(), Unknown(), true},
@@ -299,6 +303,91 @@ func TestContainsUnknown(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := ContainsUnknown(tt.typ); got != tt.contains {
 				t.Errorf("ContainsUnknown() = %v, want %v", got, tt.contains)
+			}
+		})
+	}
+}
+
+func TestNilSafety(t *testing.T) {
+	if ContainsUnknown(nil) {
+		t.Error("ContainsUnknown(nil) = true, want false")
+	}
+	if ContainsUnknown(&NamedType{Name: "list", Args: []TypeRef{nil}}) {
+		t.Error("ContainsUnknown(list[nil]) = true, want false")
+	}
+	if ContainsUnknown(&UnionType{Types: []TypeRef{nil, Int()}}) {
+		t.Error("ContainsUnknown(nil | int) = true, want false")
+	}
+
+	if got := Union(nil, Int()); !got.Equal(Int()) {
+		t.Errorf("Union(nil, Int()) = %v, want int", got)
+	}
+	if got := Union(Int(), nil, Str()); !got.Equal(Union(Int(), Str())) {
+		t.Errorf("Union(Int(), nil, Str()) = %v, want int | str", got)
+	}
+	if got := Union(nil); !got.IsUnknown() {
+		t.Errorf("Union(nil) = %v, want Unknown", got)
+	}
+	if got := Union(nil, nil); !got.IsUnknown() {
+		t.Errorf("Union(nil, nil) = %v, want Unknown", got)
+	}
+	if got := Simplify(nil); got != nil {
+		t.Errorf("Simplify(nil) = %v, want nil", got)
+	}
+}
+
+func TestSimplify_Recursive(t *testing.T) {
+	dupUnion := &UnionType{Types: []TypeRef{Int(), Int()}}
+	nestedUnion := &UnionType{Types: []TypeRef{&UnionType{Types: []TypeRef{Int(), Str()}}, Int()}}
+
+	tests := []struct {
+		name string
+		in   TypeRef
+		want TypeRef
+	}{
+		{
+			name: "top-level union",
+			in:   dupUnion,
+			want: Int(),
+		},
+		{
+			name: "nested NamedType.Args",
+			in:   List(dupUnion),
+			want: List(Int()),
+		},
+		{
+			name: "deeply nested NamedType.Args",
+			in:   Dict(Str(), List(nestedUnion)),
+			want: Dict(Str(), List(Union(Int(), Str()))),
+		},
+		{
+			name: "FunctionType params and return",
+			in: Func(
+				[]ParamType{{Name: "x", Type: dupUnion, Optional: true}},
+				nestedUnion,
+			),
+			want: Func(
+				[]ParamType{{Name: "x", Type: Int(), Optional: true}},
+				Union(Int(), Str()),
+			),
+		},
+		{
+			name: "FunctionType AnyParams preserved",
+			in:   &FunctionType{AnyParams: true, Return: dupUnion},
+			want: &FunctionType{AnyParams: true, Return: Int()},
+		},
+		{
+			name: "Union deduplicates after simplifying members",
+			in:   &UnionType{Types: []TypeRef{List(dupUnion), List(Int())}},
+			want: List(Int()),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Simplify(tc.in)
+			if !got.Equal(tc.want) {
+				t.Errorf("Simplify(%s) = %s, want %s", tc.in.String(), got.String(), tc.want.String())
 			}
 		})
 	}

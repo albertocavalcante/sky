@@ -64,11 +64,14 @@ func (t *NamedType) Equal(other TypeRef) bool {
 	if !ok {
 		return false
 	}
+	if t == nil || o == nil {
+		return t == o
+	}
 	if t.Name != o.Name || len(t.Args) != len(o.Args) {
 		return false
 	}
 	for i, arg := range t.Args {
-		if !arg.Equal(o.Args[i]) {
+		if !typesEqual(arg, o.Args[i]) {
 			return false
 		}
 	}
@@ -100,16 +103,28 @@ func (t *UnionType) Equal(other TypeRef) bool {
 	if !ok {
 		return false
 	}
-	if len(t.Types) != len(o.Types) {
-		return false
+	if t == nil || o == nil {
+		return t == o
 	}
-	// Order matters for equality (could normalize later)
-	for i, typ := range t.Types {
-		if !typ.Equal(o.Types[i]) {
+	tFlat := flattenUnionTypes(t.Types, make([]TypeRef, 0, len(t.Types)))
+	oFlat := flattenUnionTypes(o.Types, make([]TypeRef, 0, len(o.Types)))
+	return unionSubset(tFlat, oFlat) && unionSubset(oFlat, tFlat)
+}
+
+func unionSubset(a, b []TypeRef) bool {
+	for _, ta := range a {
+		if !slices.ContainsFunc(b, func(tb TypeRef) bool { return ta.Equal(tb) }) {
 			return false
 		}
 	}
 	return true
+}
+
+func typesEqual(a, b TypeRef) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(b)
 }
 
 func (t *UnionType) IsUnknown() bool { return false }
@@ -117,8 +132,9 @@ func (t *UnionType) IsUnknown() bool { return false }
 // FunctionType represents a callable type like "(int, str) -> bool".
 // Used for function signatures from type comments.
 type FunctionType struct {
-	Params []ParamType // Parameter types
-	Return TypeRef     // Return type (nil means None)
+	Params    []ParamType // Parameter types
+	AnyParams bool        // True for Callable[..., R] / (...) -> R (unspecified parameters)
+	Return    TypeRef     // Return type (nil means None)
 }
 
 // ParamType represents a function parameter with optional type and metadata.
@@ -133,6 +149,14 @@ type ParamType struct {
 func (*FunctionType) typeRef() {}
 
 func (t *FunctionType) String() string {
+	ret := "None"
+	if t.Return != nil {
+		ret = t.Return.String()
+	}
+	if t.AnyParams {
+		return fmt.Sprintf("(...) -> %s", ret)
+	}
+
 	params := make([]string, len(t.Params))
 	for i, p := range t.Params {
 		if p.Name != "" && p.Type != nil {
@@ -152,10 +176,6 @@ func (t *FunctionType) String() string {
 		}
 	}
 
-	ret := "None"
-	if t.Return != nil {
-		ret = t.Return.String()
-	}
 	return fmt.Sprintf("(%s) -> %s", strings.Join(params, ", "), ret)
 }
 
@@ -164,7 +184,10 @@ func (t *FunctionType) Equal(other TypeRef) bool {
 	if !ok {
 		return false
 	}
-	if len(t.Params) != len(o.Params) {
+	if t == nil || o == nil {
+		return t == o
+	}
+	if t.AnyParams != o.AnyParams || len(t.Params) != len(o.Params) {
 		return false
 	}
 	for i, p := range t.Params {
@@ -173,20 +196,11 @@ func (t *FunctionType) Equal(other TypeRef) bool {
 			p.IsArgs != op.IsArgs || p.IsKwargs != op.IsKwargs {
 			return false
 		}
-		if (p.Type == nil) != (op.Type == nil) {
-			return false
-		}
-		if p.Type != nil && !p.Type.Equal(op.Type) {
+		if !typesEqual(p.Type, op.Type) {
 			return false
 		}
 	}
-	if (t.Return == nil) != (o.Return == nil) {
-		return false
-	}
-	if t.Return != nil && !t.Return.Equal(o.Return) {
-		return false
-	}
-	return true
+	return typesEqual(t.Return, o.Return)
 }
 
 func (t *FunctionType) IsUnknown() bool { return false }
@@ -275,24 +289,12 @@ func Tuple(elems ...TypeRef) TypeRef {
 // Union type constructors.
 
 // Union creates a union of multiple types.
-// If only one type is provided, returns that type directly.
-// Flattens nested unions.
+// Ignores nil elements, flattens nested unions, deduplicates structurally,
+// and unwraps single-element unions. Returns Unknown if no non-nil types remain.
 func Union(types ...TypeRef) TypeRef {
-	if len(types) == 0 {
+	flat := flattenUnionTypes(types, make([]TypeRef, 0, len(types)))
+	if len(flat) == 0 {
 		return Unknown()
-	}
-	if len(types) == 1 {
-		return types[0]
-	}
-
-	// Flatten nested unions
-	flat := make([]TypeRef, 0, len(types))
-	for _, t := range types {
-		if u, ok := t.(*UnionType); ok {
-			flat = append(flat, u.Types...)
-		} else {
-			flat = append(flat, t)
-		}
 	}
 
 	// Remove duplicates structurally. Comparing with Equal rather than
@@ -316,6 +318,23 @@ func Union(types ...TypeRef) TypeRef {
 		return deduped[0]
 	}
 	return &UnionType{Types: deduped}
+}
+
+func flattenUnionTypes(types []TypeRef, out []TypeRef) []TypeRef {
+	for _, t := range types {
+		if t == nil {
+			continue
+		}
+		if u, ok := t.(*UnionType); ok {
+			if u == nil {
+				continue
+			}
+			out = flattenUnionTypes(u.Types, out)
+		} else {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // Optional creates a T | None union type.
@@ -424,15 +443,27 @@ func IterElementType(t TypeRef) TypeRef {
 
 // ContainsUnknown returns true if the type or any nested type is Unknown.
 func ContainsUnknown(t TypeRef) bool {
+	if t == nil {
+		return false
+	}
 	if t.IsUnknown() {
 		return true
 	}
 	switch typ := t.(type) {
 	case *NamedType:
+		if typ == nil {
+			return false
+		}
 		return slices.ContainsFunc(typ.Args, ContainsUnknown)
 	case *UnionType:
+		if typ == nil {
+			return false
+		}
 		return slices.ContainsFunc(typ.Types, ContainsUnknown)
 	case *FunctionType:
+		if typ == nil {
+			return false
+		}
 		for _, p := range typ.Params {
 			if p.Type != nil && ContainsUnknown(p.Type) {
 				return true
@@ -445,14 +476,54 @@ func ContainsUnknown(t TypeRef) bool {
 	return false
 }
 
-// Simplify reduces a type to its canonical form.
+// Simplify reduces a type and its nested components to canonical form.
 // - Flattens nested unions
 // - Removes duplicate union members
 // - Unwraps single-element unions
+// - Recursively simplifies generic arguments and function parameter/return types
 func Simplify(t TypeRef) TypeRef {
+	if t == nil {
+		return nil
+	}
 	switch typ := t.(type) {
 	case *UnionType:
-		return Union(typ.Types...)
+		if typ == nil {
+			return nil
+		}
+		simplified := make([]TypeRef, 0, len(typ.Types))
+		for _, member := range typ.Types {
+			if member == nil {
+				continue
+			}
+			simplified = append(simplified, Simplify(member))
+		}
+		return Union(simplified...)
+	case *NamedType:
+		if typ == nil || len(typ.Args) == 0 {
+			return t
+		}
+		args := make([]TypeRef, len(typ.Args))
+		for i, arg := range typ.Args {
+			args[i] = Simplify(arg)
+		}
+		return &NamedType{Name: typ.Name, Args: args}
+	case *FunctionType:
+		if typ == nil {
+			return nil
+		}
+		var params []ParamType
+		if len(typ.Params) > 0 {
+			params = make([]ParamType, len(typ.Params))
+			for i, p := range typ.Params {
+				p.Type = Simplify(p.Type)
+				params[i] = p
+			}
+		}
+		return &FunctionType{
+			Params:    params,
+			AnyParams: typ.AnyParams,
+			Return:    Simplify(typ.Return),
+		}
 	default:
 		return t
 	}

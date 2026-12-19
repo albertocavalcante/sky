@@ -1,6 +1,7 @@
 package types
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -166,7 +167,8 @@ func TestParseTypeComment_Callable(t *testing.T) {
 		{"# type: Callable[[], None]", "() -> None"},
 		{"# type: Callable[[int], str]", "(int) -> str"},
 		{"# type: Callable[[int, str], bool]", "(int, str) -> bool"},
-		{"# type: Callable[..., int]", "() -> int"}, // variadic
+		{"# type: Callable[..., int]", "(...) -> int"}, // variadic
+		{"# type: (...) -> int", "(...) -> int"},       // round-trip form
 	}
 
 	for _, tt := range tests {
@@ -345,6 +347,247 @@ func TestParseFunctionTypeComment_NotFunction(t *testing.T) {
 	_, err := ParseFunctionTypeComment("# type: int")
 	if err == nil {
 		t.Error("expected error for non-function type")
+	}
+}
+
+func TestParseTypeString_DepthLimit(t *testing.T) {
+	// Exactly at maxParseDepth (63 nested list[...] + innermost int = 64 parseType calls) should succeed.
+	atCap := strings.Repeat("list[", maxParseDepth-1) + "int" + strings.Repeat("]", maxParseDepth-1)
+	if _, err := ParseTypeString(atCap); err != nil {
+		t.Fatalf("ParseTypeString(depth %d) unexpected error: %v", maxParseDepth, err)
+	}
+
+	// Flat unions with many members should not hit the nesting cap.
+	flatUnion := strings.Repeat("int | ", 100) + "str"
+	if _, err := ParseTypeString(flatUnion); err != nil {
+		t.Fatalf("ParseTypeString(flat union) unexpected error: %v", err)
+	}
+
+	// Deeply nested expressions exceeding max depth must fail cleanly.
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{
+			name:  "one over cap",
+			input: strings.Repeat("list[", maxParseDepth) + "int" + strings.Repeat("]", maxParseDepth),
+		},
+		{
+			name:  "nested generics",
+			input: strings.Repeat("list[", 100) + "int" + strings.Repeat("]", 100),
+		},
+		{
+			name:  "huge unclosed nested generics",
+			input: strings.Repeat("list[", 10000),
+		},
+		{
+			name:  "nested parens",
+			input: strings.Repeat("(", 100) + "int" + strings.Repeat(")", 100),
+		},
+		{
+			name:  "nested optional",
+			input: strings.Repeat("Optional[", 100) + "int" + strings.Repeat("]", 100),
+		},
+		{
+			name:  "nested union",
+			input: strings.Repeat("Union[int, ", 100) + "str" + strings.Repeat("]", 100),
+		},
+		{
+			name:  "nested function returns",
+			input: strings.Repeat("() -> ", 100) + "int",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseTypeString(tc.input)
+			if err == nil {
+				t.Fatalf("ParseTypeString(%s) succeeded, want max depth error", tc.name)
+			}
+			if !strings.Contains(err.Error(), "depth") {
+				t.Errorf("ParseTypeString(%s) error = %q, want error mentioning depth", tc.name, err.Error())
+			}
+		})
+	}
+}
+
+func TestParseTypeString_UTF8AndDottedNames(t *testing.T) {
+	valid := []struct {
+		input string
+		want  string
+	}{
+		{"α", "α"},
+		{"list[α]", "list[α]"},
+		{"модуль.Тип", "модуль.Тип"},
+		{"α | β", "α | β"},
+		{"int\u00a0|\u00a0str", "int | str"}, // non-breaking space
+		{"_priv.Type_1", "_priv.Type_1"},
+	}
+
+	for _, tc := range valid {
+		t.Run("valid/"+tc.input, func(t *testing.T) {
+			got, err := ParseTypeString(tc.input)
+			if err != nil {
+				t.Fatalf("ParseTypeString(%q) error: %v", tc.input, err)
+			}
+			if got.String() != tc.want {
+				t.Errorf("ParseTypeString(%q) = %q, want %q", tc.input, got.String(), tc.want)
+			}
+		})
+	}
+
+	invalid := []string{
+		"int.",
+		"a..b",
+		"a.b.",
+		".a",
+		"a.1",
+		"list[int.]",
+		"int. | str",
+		"§",
+		"\xff",
+		"a.\xff",
+	}
+
+	for _, input := range invalid {
+		t.Run("invalid/"+input, func(t *testing.T) {
+			got, err := ParseTypeString(input)
+			if err == nil {
+				t.Errorf("ParseTypeString(%q) = %q, want error", input, got.String())
+			}
+		})
+	}
+}
+
+func TestParseType_UnionSyntax(t *testing.T) {
+	got, err := ParseTypeString("Union[int, str]")
+	if err != nil {
+		t.Fatalf("ParseTypeString(Union[int, str]) error: %v", err)
+	}
+	u, ok := got.(*UnionType)
+	if !ok {
+		t.Fatalf("ParseTypeString(Union[int, str]) type = %T, want *UnionType", got)
+	}
+	if !u.Equal(Union(Int(), Str())) {
+		t.Errorf("got %q, want %q", u.String(), "int | str")
+	}
+
+	// Single-arg Union unwraps
+	single, err := ParseTypeString("Union[int]")
+	if err != nil {
+		t.Fatalf("ParseTypeString(Union[int]) error: %v", err)
+	}
+	if !single.Equal(Int()) {
+		t.Errorf("ParseTypeString(Union[int]) = %q, want int", single.String())
+	}
+
+	// Nested Union flattens
+	nested, err := ParseTypeString("Union[int, Union[str, None]]")
+	if err != nil {
+		t.Fatalf("ParseTypeString(nested Union) error: %v", err)
+	}
+	if !nested.Equal(Union(Int(), Str(), None())) {
+		t.Errorf("got %q, want int | str | None", nested.String())
+	}
+
+	// Empty Union is an error
+	if _, err := ParseTypeString("Union[]"); err == nil {
+		t.Error("ParseTypeString(Union[]) succeeded, want error")
+	}
+}
+
+func TestParseType_CallableEllipsisDistinct(t *testing.T) {
+	variadic, err := ParseTypeString("Callable[..., int]")
+	if err != nil {
+		t.Fatalf("ParseTypeString(Callable[..., int]) error: %v", err)
+	}
+	zeroArg, err := ParseTypeString("Callable[[], int]")
+	if err != nil {
+		t.Fatalf("ParseTypeString(Callable[[], int]) error: %v", err)
+	}
+	if variadic.Equal(zeroArg) {
+		t.Errorf("Callable[..., int] should not equal Callable[[], int] (both %q)", variadic.String())
+	}
+	if variadic.String() == zeroArg.String() {
+		t.Errorf("Callable[..., int].String() == Callable[[], int].String() == %q", variadic.String())
+	}
+
+	// Round-trip String() back through ParseTypeString
+	roundTripped, err := ParseTypeString(variadic.String())
+	if err != nil {
+		t.Fatalf("ParseTypeString(%q) round-trip error: %v", variadic.String(), err)
+	}
+	if !variadic.Equal(roundTripped) {
+		t.Errorf("round-trip mismatch: got %q, want %q", roundTripped.String(), variadic.String())
+	}
+}
+
+func TestParseType_ParenthesizedTypes(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"(int)", "int"},
+		{"(int | str)", "int | str"},
+		{"((int | str))", "int | str"},
+		{"(int | str) | None", "int | str | None"},
+		{"list[(int | str)]", "list[int | str]"},
+		{"(int | str) -> bool", "(int | str) -> bool"},
+		{"((int) -> str) | None", "(int) -> str | None"},
+		{"((int) -> str) -> bool", "((int) -> str) -> bool"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.input, func(t *testing.T) {
+			got, err := ParseTypeString(tc.input)
+			if err != nil {
+				t.Fatalf("ParseTypeString(%q) error: %v", tc.input, err)
+			}
+			if got.String() != tc.want {
+				t.Errorf("ParseTypeString(%q) = %q, want %q", tc.input, got.String(), tc.want)
+			}
+		})
+	}
+
+	invalid := []string{
+		"()",
+		"(...)",
+		"(int, str)",
+	}
+	for _, input := range invalid {
+		t.Run("invalid/"+input, func(t *testing.T) {
+			if got, err := ParseTypeString(input); err == nil {
+				t.Errorf("ParseTypeString(%q) = %q, want error", input, got.String())
+			}
+		})
+	}
+}
+
+func TestParseTypeComment_TrailingComment(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"# type: int  # count", "int"},
+		{"# type: list[str] # list of names", "list[str]"},
+		{"# type: (int, str) -> bool  # predicate", "(int, str) -> bool"},
+		{"# type: int#no-space", "int"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.input, func(t *testing.T) {
+			got, err := ParseTypeComment(tc.input)
+			if err != nil {
+				t.Fatalf("ParseTypeComment(%q) error: %v", tc.input, err)
+			}
+			if got.String() != tc.want {
+				t.Errorf("ParseTypeComment(%q) = %q, want %q", tc.input, got.String(), tc.want)
+			}
+		})
+	}
+
+	if _, err := ParseTypeComment("# type: # empty"); err == nil {
+		t.Error("ParseTypeComment(\"# type: # empty\") succeeded, want error")
 	}
 }
 
