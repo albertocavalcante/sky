@@ -4,34 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
-
-// starlarkExtensions is the set of recognized Starlark file extensions.
-var starlarkExtensions = map[string]bool{
-	".bzl":      true,
-	".bxl":      true,
-	".star":     true,
-	".starlark": true,
-	".sky":      true,
-	".skyi":     true,
-	".axl":      true,
-	".ipd":      true,
-	".plz":      true,
-	".pconf":    true,
-	".pinc":     true,
-	".mpconf":   true,
-}
-
-// starlarkFilenames is the set of recognized Starlark filenames (without extension).
-var starlarkFilenames = map[string]bool{
-	"BUILD":           true,
-	"BUILD.bazel":     true,
-	"WORKSPACE":       true,
-	"WORKSPACE.bazel": true,
-	"MODULE.bazel":    true,
-	"BUCK":            true,
-	"Tiltfile":        true,
-}
 
 // Discover finds all Starlark files matching a pattern.
 // Supported patterns:
@@ -227,14 +202,8 @@ func isFileCandidate(path string) bool {
 	return st.Mode().IsRegular()
 }
 
-// IsStarlarkFile checks if a filename is a Starlark file.
+// IsStarlarkFile checks if a filename is a Starlark file. It delegates to
+// filekind so that every tool agrees on what counts as Starlark.
 func IsStarlarkFile(name string) bool {
-	// Check exact filename matches
-	if starlarkFilenames[name] {
-		return true
-	}
-
-	// Check extension matches
-	ext := filepath.Ext(name)
-	return starlarkExtensions[ext]
+	return filekind.IsStarlarkFile(name)
 }

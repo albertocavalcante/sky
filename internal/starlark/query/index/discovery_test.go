@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"sort"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 func TestIsStarlarkFile(t *testing.T) {
@@ -347,5 +349,19 @@ func TestDiscoverGlobExcludesDirectories(t *testing.T) {
 	sort.Strings(names)
 	if len(names) != 2 || names[0] != "link.bzl" || names[1] != "real.bzl" {
 		t.Errorf("got %v", names)
+	}
+}
+
+// TestIsStarlarkFileAgreesWithFilekind guards against a second name table
+// drifting away from filekind, which is the single source of truth.
+func TestIsStarlarkFileAgreesWithFilekind(t *testing.T) {
+	for _, name := range []string{
+		"BUILD", "BUILD.bazel", "zlib.BUILD", "deps.MODULE.bazel", "WORKSPACE.bzlmod",
+		"BUILD.foo.oss", "REPO.bazel", "BUCK", "Tiltfile", "a.bzl", "a.star", "a.skyi",
+		"README.BUILD.md", "BUILD.md", "main.go", ".BUILD", "",
+	} {
+		if got, want := IsStarlarkFile(name), filekind.IsStarlarkFile(name); got != want {
+			t.Errorf("index.IsStarlarkFile(%q) = %v, filekind says %v", name, got, want)
+		}
 	}
 }
