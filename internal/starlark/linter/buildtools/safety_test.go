@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazelbuild/buildtools/warn"
 
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
@@ -155,11 +156,13 @@ func TestFixNeverDeletesComments(t *testing.T) {
 				"# SPDX-License-Identifier: Apache-2.0\n\nX = 1\n",
 		},
 		{
+			// Kept above the next statement, the directive could change what
+			// is suppressed there, so the fix is withheld.
 			name: "suppression comment for another rule above an unused load",
 			path: "BUILD",
 			src:  "# skylint: disable=print\nload(\"//x:y.bzl\", \"unused\")\n\nX = 1\n",
 			rule: "load",
-			want: "# skylint: disable=print\n\nX = 1\n",
+			want: "", // withheld
 		},
 		{
 			name: "comment on an argument the fix removes",
@@ -223,6 +226,32 @@ func TestSharedLoadInsertedOnce(t *testing.T) {
 	}
 }
 
+// Follow-up review A: deleting a statement keeps its leading comments, which
+// then precede the next statement. A suppression directive among them would
+// start suppressing that statement, so such a fix is withheld; ordinary
+// comments are kept and separated from the next statement by a blank line.
+func TestDeletionDoesNotMoveCommentsOntoNextStatement(t *testing.T) {
+	d := allRulesDriver(t)
+	for _, directive := range []string{"# skylint: disable=print", "# buildifier: disable=print", "# buildozer: disable=print"} {
+		src := "\"\"\"D.\"\"\"\n\n" + directive + "\nload(\"//x:y.bzl\", \"unused\")\nprint(1)\n"
+		fixes := fixesOf(t, d, "defs.bzl", src, "load")
+		if len(fixes) != 1 || fixes[0] != nil {
+			t.Errorf("%s: load fixes = %v, want one withheld", directive, fixes)
+		}
+		if len(fixesOf(t, d, "defs.bzl", src, "print")) != 1 {
+			t.Errorf("%s: print is not reported", directive)
+		}
+	}
+	src := "\"\"\"D.\"\"\"\n\n# About the load.\nload(\"//x:y.bzl\", \"unused\")\nprint(1)\n"
+	fixes := fixesOf(t, d, "defs.bzl", src, "load")
+	if len(fixes) != 1 || fixes[0] == nil {
+		t.Fatalf("load fixes = %v, want one", fixes)
+	}
+	if got, want := applyOne(src, fixes[0]), "\"\"\"D.\"\"\"\n\n# About the load.\n\nprint(1)\n"; got != want {
+		t.Errorf("fixed =\n%q\nwant\n%q", got, want)
+	}
+}
+
 // Review finding 4: an unused-load removal and a native.* rewrite that
 // starts using the same symbol must not be applied in one pass, or a single
 // --fix run leaves cc_library undefined.
@@ -281,29 +310,70 @@ func TestFixDoesNotReformatStatementsBetweenChanges(t *testing.T) {
 }
 
 // Review finding 7: cost grew quadratically with the number of findings.
+// The work is checked by counting parses and fix computations, which do
+// not depend on the machine; the wall-clock bound only catches a gross
+// regression and is skipped with -short.
 func TestManyFindingsStayFast(t *testing.T) {
-	if testing.Short() {
-		t.Skip("timing test")
-	}
 	var b strings.Builder
 	for i := 0; i < 5000; i++ {
 		fmt.Fprintf(&b, "cc_library(name = \"l%d\")\n\n", i)
 	}
+	rules := DefaultRules()
 	registry := linter.NewRegistry()
-	if err := registry.Register(DefaultRules()...); err != nil {
+	if err := registry.Register(rules...); err != nil {
 		t.Fatal(err)
 	}
 	d := linter.NewDriver(registry)
+	before := opCounts()
 	start := time.Now()
 	findings, err := d.RunContent("BUILD", []byte(b.String()))
+	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Errorf("5,000 findings took %v, want well under 5s", elapsed)
-	}
 	if len(findings) < 5000 {
 		t.Errorf("findings = %d, want at least 5000", len(findings))
+	}
+	ops := opCounts().minus(before)
+	// One parse for the file; a check that changed its tree forces another.
+	if ops.parses > 5 {
+		t.Errorf("%d parses for %d rules, want the tree reused", ops.parses, len(rules))
+	}
+	// The 5,000 findings share one load insertion.
+	if ops.fixes > 5 {
+		t.Errorf("%d fix computations for 5,000 findings with one shared fix", ops.fixes)
+	}
+	if !testing.Short() && elapsed > 20*time.Second {
+		t.Errorf("5,000 findings took %v", elapsed)
+	}
+}
+
+// Follow-up review E: a check that edits a name in place, without touching
+// an expression slot, must not leak the edit into a later check's findings.
+func TestTreeReuseSeesInPlaceEdits(t *testing.T) {
+	src := []byte("cc_library(name = \"x\")\n")
+	f, err := build.ParseBuild("BUILD", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := &treeCache{}
+	mutate := func(f *build.File) []*warn.LinterFinding {
+		f.Stmt[0].(*build.CallExpr).X.(*build.Ident).Name = "mutated"
+		return nil
+	}
+	report := func(f *build.File) []*warn.LinterFinding {
+		name := f.Stmt[0].(*build.CallExpr).X.(*build.Ident).Name
+		return []*warn.LinterFinding{{Message: name}}
+	}
+	if _, err := runWarning(cache, f, src, "mutator", mutate); err != nil {
+		t.Fatal(err)
+	}
+	findings, err := runWarning(cache, f, src, "reporter", report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || findings[0].Message != "cc_library" {
+		t.Errorf("later check saw %+v, want the parsed name cc_library", findings)
 	}
 }
 
@@ -420,3 +490,9 @@ func TestTreeCacheConcurrentUse(t *testing.T) {
 		}
 	}
 }
+
+type ops struct{ parses, fixes int64 }
+
+func opCounts() ops { return ops{stats.parses.Load(), stats.fixes.Load()} }
+
+func (a ops) minus(b ops) ops { return ops{a.parses - b.parses, a.fixes - b.fixes} }

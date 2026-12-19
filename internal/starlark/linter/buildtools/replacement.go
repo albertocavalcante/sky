@@ -128,6 +128,7 @@ func cloneReplacement(r *linter.Replacement) *linter.Replacement {
 }
 
 func (s *fixSynthesizer) compute(repls []warn.LinterReplacement) *linter.Replacement {
+	stats.fixes.Add(1)
 	s.index()
 	if len(s.facts.pristine.Stmt) != len(s.orig) {
 		return nil
@@ -432,8 +433,8 @@ func (s *fixSynthesizer) window(before build.Expr, stmts []build.Expr, after bui
 func (s *fixSynthesizer) sourceEdit(p, q int, win window, old []build.Expr, bound []string) (textEdit, bool) {
 	removed := subtract(loadBindings(old), bound)
 	if win.run() == "" && q > p {
-		start, end, ok := deletionRange(s.content, s.orig, p, q)
-		return textEdit{start: start, end: end, removed: removed}, ok
+		start, end, text, ok := deletion(s.content, s.orig, p, q)
+		return textEdit{start: start, end: end, text: matchLineEndings(text, s.content), removed: removed}, ok
 	}
 	start, end, ok := sourceRange(s.content, s.orig, p, q)
 	if !ok {
@@ -532,15 +533,18 @@ func sourceRange(content []byte, stmts []build.Expr, p, q int) (start, end int, 
 	return start, end, 0 <= start && start <= end && end <= len(content)
 }
 
-// deletionRange returns the lines that hold stmts[p:q], without the leading
-// comments of stmts[p]. The blank lines after them go too when the line
-// before them is blank (or they start the file), so the remaining
-// statements keep one separating blank line.
-func deletionRange(content []byte, stmts []build.Expr, p, q int) (start, end int, ok bool) {
+// deletion returns the edit that deletes the lines holding stmts[p:q] but
+// keeps the leading comments of stmts[p]. Kept comments would then precede
+// the next statement, so they are followed by a blank line to stay detached
+// from it; if they hold a suppression directive, which would start applying
+// to the next statement, there is no safe edit. Without kept comments, the
+// blank lines after the statements go too when the line before them is
+// blank (or they start the file), so one separating blank line remains.
+func deletion(content []byte, stmts []build.Expr, p, q int) (start, end int, text string, ok bool) {
 	first, _ := stmts[p].Span()
 	start = lineStartOf(content, first.Byte)
 	if len(bytes.TrimSpace(content[start:first.Byte])) != 0 {
-		return 0, 0, false
+		return 0, 0, "", false
 	}
 	last := stmts[q-1]
 	_, stop := last.Span()
@@ -551,22 +555,39 @@ func deletionRange(content []byte, stmts []build.Expr, p, q int) (start, end int
 		}
 	}
 	if e > len(content) {
-		return 0, 0, false
+		return 0, 0, "", false
 	}
 	end = nextLine(content, e)
 	if len(bytes.TrimSpace(content[e:end])) != 0 {
-		return 0, 0, false
+		return 0, 0, "", false
 	}
-	if start == 0 || isBlank(content[lineStartOf(content, start-1):start]) {
-		for end < len(content) {
-			next := nextLine(content, end)
-			if !isBlank(content[end:next]) {
-				break
-			}
-			end = next
+	kept := stmts[p].Comment().Before
+	for _, c := range kept {
+		if isDirective(c.Token) {
+			return 0, 0, "", false
 		}
 	}
-	return start, end, true
+	if len(kept) == 0 && start != 0 && !isBlank(content[lineStartOf(content, start-1):start]) {
+		return start, end, "", true
+	}
+	for end < len(content) {
+		next := nextLine(content, end)
+		if !isBlank(content[end:next]) {
+			break
+		}
+		end = next
+	}
+	if len(kept) > 0 && end < len(content) {
+		text = "\n"
+	}
+	return start, end, text, true
+}
+
+// isDirective reports whether a comment holds a suppression directive of
+// skylint, buildifier or buildozer.
+func isDirective(comment string) bool {
+	c := strings.ToLower(comment)
+	return strings.Contains(c, "skylint:") || strings.Contains(c, "buildifier:") || strings.Contains(c, "buildozer:")
 }
 
 func lineStartOf(content []byte, offset int) int {

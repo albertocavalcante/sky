@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/bazelbuild/buildtools/build"
 	"github.com/bazelbuild/buildtools/warn"
@@ -157,9 +158,10 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 
 // treeCache hands each check a private parse of the file. A check that
 // leaves its tree as parsed passes it on to the next check, which saves a
-// parse per check. Every expression slot of the tree is recorded when it is
-// parsed; a check that changed one (attr-cfg does) causes a fresh parse for
-// the next check. Fixes do not rely on this: the statements a fix replaces
+// parse per check. Every expression slot of the tree and its formatted text
+// are recorded when it is parsed; a check that changed a slot (attr-cfg
+// does) or anything that formatting shows causes a fresh parse for the next
+// check. Fixes do not rely on this: the statements a fix replaces
 // are compared with the shared tree's.
 //
 // A nil cache parses for every check. The cache is safe for concurrent use:
@@ -171,10 +173,18 @@ type treeCache struct {
 }
 
 type scratchTree struct {
-	file    *build.File
-	content []byte
-	stmts   []build.Expr // the statement list as parsed
-	slots   []slotValue
+	file      *build.File
+	content   []byte
+	stmts     []build.Expr // the statement list as parsed
+	slots     []slotValue
+	formatted []byte // the tree formatted as parsed
+}
+
+// stats counts the adapter's expensive operations, so tests can check that
+// the work grows linearly without relying on wall-clock time.
+var stats struct {
+	parses atomic.Int64 // parses of a file for a check
+	fixes  atomic.Int64 // fix computations (findings that share an edit list share one)
 }
 
 type slotValue struct {
@@ -194,10 +204,12 @@ func (c *treeCache) get(pristine *build.File, content []byte) (*scratchTree, err
 		if err != nil {
 			return nil, err
 		}
+		stats.parses.Add(1)
 		e = &scratchTree{file: tree, content: content, stmts: tree.Stmt}
 		build.WalkPointers(tree, func(x *build.Expr, _ []build.Expr) {
 			e.slots = append(e.slots, slotValue{x, *x})
 		})
+		e.formatted = build.FormatWithoutRewriting(tree)
 	}
 	e.file.Pkg, e.file.Label, e.file.WorkspaceRoot = pristine.Pkg, pristine.Label, pristine.WorkspaceRoot
 	return e, nil
@@ -215,6 +227,11 @@ func (c *treeCache) put(e *scratchTree) {
 		if *s.slot != s.value {
 			return
 		}
+	}
+	// An edit that leaves every slot in place (a name, a string value, a
+	// comment or a load symbol changed in place) shows in the formatted text.
+	if !bytes.Equal(build.FormatWithoutRewriting(e.file), e.formatted) {
+		return
 	}
 	c.mu.Lock()
 	c.entry = e
