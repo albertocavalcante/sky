@@ -17,8 +17,13 @@ bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "rules_cc", version = "0.2.28")
 bazel_dep(name = "rules_go", version = "0.59.0")
 bazel_dep(name = "rules_proto", version = "7.1.0")
-bazel_dep(name = "protobuf", version = "33.0")
-bazel_dep(name = "toolchains_protoc", version = "0.4.0")
+
+# protoc comes prebuilt from protobuf's GitHub release (sha256-pinned in the
+# module) instead of compiling protoc, abseil-cpp and zlib from C++ source:
+# see --@protobuf//bazel/toolchains:prefer_prebuilt_protoc in .bazelrc. That
+# flag needs protobuf 33.4 or later; Bazel 9.0.0's bazel_tools already
+# resolves protobuf to 33.4, so this pin changes no resolved version.
+bazel_dep(name = "protobuf", version = "33.4")
 bazel_dep(name = "gazelle", version = "0.47.0")
 bazel_dep(name = "aspect_rules_lint", version = "2.0.0-beta.1")
 

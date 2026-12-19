@@ -1,2 +1,9 @@
 common --enable_bzlmod
 common --experimental_isolated_extension_usages
+
+# Use protobuf's prebuilt protoc (downloaded from its GitHub release and
+# sha256-checked) for proto_library and go_proto_library instead of building
+# protoc from C++ source. The flag is available from protobuf 33.4 and relies
+# on proto toolchain resolution, which Bazel 9 enables by default. Platforms
+# without a prebuilt release fall back to the from-source toolchain.
+common --@protobuf//bazel/toolchains:prefer_prebuilt_protoc
