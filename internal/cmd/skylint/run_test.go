@@ -235,3 +235,96 @@ func TestRun_GitHubFormatEscapesWorkflowCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestRun_ConfigSeverityErrorOverride(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.bzl")
+	if err := os.WriteFile(file, []byte("print(\"hi\")\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(dir, "c.json")
+	if err := os.WriteFile(cfg, []byte(`{"enable":["print"],"disable":["all"],"rules":{"print":{"severity":"error"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--config", cfg, "--enable=print", file}, nil, &stdout, &stderr)
+	if code != exitError {
+		t.Errorf("exit = %d, want %d (error severity)\nstdout: %s", code, exitError, stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "error:") {
+		t.Errorf("output lacks an error finding: %s", stdout.String())
+	}
+}
+
+func TestRun_ConfigUnknownSeverityFails(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.bzl")
+	if err := os.WriteFile(file, []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(dir, "c.json")
+	if err := os.WriteFile(cfg, []byte(`{"rules":{"print":{"severity":"fatal"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--config", cfg, file}, nil, &stdout, &stderr)
+	if code != exitError || !strings.Contains(stderr.String(), "fatal") {
+		t.Errorf("exit = %d, stderr = %q; want exit %d naming the severity", code, stderr.String(), exitError)
+	}
+}
+
+func TestRun_EllipsisPattern(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "pkg", "deep")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := []byte("print(\"hi\")\n")
+	for _, p := range []string{filepath.Join(root, "top.bzl"), filepath.Join(sub, "deep.bzl")} {
+		if err := os.WriteFile(p, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	for _, arg := range []string{"./...", "...", "pkg/...", "./pkg/...", filepath.Join(root, "pkg") + "/..."} {
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), []string{"--format=compact", arg}, nil, &stdout, &stderr)
+		if code != exitWarning {
+			t.Errorf("%s: exit = %d, want %d\nstderr: %s", arg, code, exitWarning, stderr.String())
+		}
+		wantTop := arg == "./..." || arg == "..."
+		if got := strings.Contains(stdout.String(), "top.bzl"); got != wantTop {
+			t.Errorf("%s: top.bzl linted = %v, want %v", arg, got, wantTop)
+		}
+		if !strings.Contains(stdout.String(), "deep.bzl") {
+			t.Errorf("%s: deep.bzl not linted: %s", arg, stdout.String())
+		}
+	}
+}
+
+func TestRun_UnknownRuleNamesInFlags(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.bzl")
+	if err := os.WriteFile(file, []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, flagName := range []string{"--enable", "--disable"} {
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), []string{flagName + "=print,bogus-one,bogus-two", file}, nil, &stdout, &stderr)
+		if code != exitError {
+			t.Errorf("%s: exit = %d, want %d", flagName, code, exitError)
+		}
+		if !strings.Contains(stderr.String(), "bogus-one") || !strings.Contains(stderr.String(), "bogus-two") {
+			t.Errorf("%s: stderr does not list the unknown names: %q", flagName, stderr.String())
+		}
+		if strings.Contains(stderr.String(), "print") {
+			t.Errorf("%s: known rule reported as unknown: %q", flagName, stderr.String())
+		}
+	}
+	// Categories, "all" and globs still work.
+	for _, v := range []string{"all", "correctness", "native-*"} {
+		var stdout, stderr bytes.Buffer
+		if code := RunWithIO(context.Background(), []string{"--disable=" + v, file}, nil, &stdout, &stderr); code == exitError {
+			t.Errorf("--disable=%s: exit = %d, stderr %q", v, code, stderr.String())
+		}
+	}
+}

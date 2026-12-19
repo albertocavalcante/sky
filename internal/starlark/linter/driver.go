@@ -136,7 +136,7 @@ func (d *Driver) RunContent(path string, content []byte) ([]Finding, error) {
 				// Set the file path
 				f.FilePath = path
 				// Apply config severity override if set
-				if config.Severity != 0 {
+				if config.SeverityOverride {
 					f.Severity = config.Severity
 				}
 				findings = append(findings, f)
@@ -211,6 +211,7 @@ func (d *Driver) expandPaths(paths []string) ([]string, error) {
 
 // expandPath expands a single path into files.
 func (d *Driver) expandPath(path string) ([]string, error) {
+	path = trimEllipsis(path)
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, fmt.Errorf("stat %s: %w", path, err)
@@ -247,6 +248,25 @@ func (d *Driver) expandPath(path string) ([]string, error) {
 	})
 
 	return files, err
+}
+
+// trimEllipsis resolves the recursive "..." pattern: "...", "./..." and
+// "dir/..." name the directory itself, which expandPath already walks
+// recursively. Other paths are returned unchanged.
+func trimEllipsis(path string) string {
+	if path == "..." {
+		return "."
+	}
+	if dir, ok := strings.CutSuffix(path, string(filepath.Separator)+"..."); ok {
+		if dir == "" {
+			return string(filepath.Separator)
+		}
+		return dir
+	}
+	if dir, ok := strings.CutSuffix(path, "/..."); ok && dir != "" {
+		return dir
+	}
+	return path
 }
 
 // parseFile parses a Starlark file based on its kind.

@@ -99,11 +99,11 @@ func findConfigFile() (string, error) {
 // ApplyToRegistry applies the configuration to a registry.
 func (c *Config) ApplyToRegistry(registry *Registry) error {
 	// Apply enable/disable settings
-	if len(c.Enable) > 0 {
-		registry.Enable(c.Enable...)
+	if err := registry.Enable(c.Enable...); err != nil {
+		return fmt.Errorf("config enable: %w", err)
 	}
-	if len(c.Disable) > 0 {
-		registry.Disable(c.Disable...)
+	if err := registry.Disable(c.Disable...); err != nil {
+		return fmt.Errorf("config disable: %w", err)
 	}
 
 	// Apply per-rule configuration
@@ -115,7 +115,8 @@ func (c *Config) ApplyToRegistry(registry *Registry) error {
 
 		// Parse severity override
 		var severity Severity
-		if override.Severity != "" {
+		hasSeverity := override.Severity != ""
+		if hasSeverity {
 			sev, err := parseSeverity(override.Severity)
 			if err != nil {
 				return fmt.Errorf("invalid severity for rule %s: %w", ruleName, err)
@@ -125,8 +126,9 @@ func (c *Config) ApplyToRegistry(registry *Registry) error {
 
 		// Set the config
 		if err := registry.SetConfig(ruleName, RuleConfig{
-			Severity: severity,
-			Options:  override.Options,
+			Severity:         severity,
+			SeverityOverride: hasSeverity,
+			Options:          override.Options,
 		}); err != nil {
 			return fmt.Errorf("setting config for rule %s: %w", ruleName, err)
 		}

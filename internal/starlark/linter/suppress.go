@@ -40,6 +40,11 @@ type Suppression struct {
 
 	// Line is the 1-based line number where the suppression appears.
 	Line int
+
+	// TargetStart and TargetEnd are the 1-based first and last lines of the
+	// statement an own-line "disable=" comment applies to. Zero when the
+	// directive has no target (other types, or no statement follows).
+	TargetStart, TargetEnd int
 }
 
 // SuppressionParser parses suppression comments from source code.
@@ -53,6 +58,10 @@ type SuppressionParser struct {
 	// commentStarts holds, per line index, the offset of the comment-starting
 	// "#" outside any string literal, or -1.
 	commentStarts []int
+
+	// continues reports, per line index, whether the logical line goes on
+	// in the next physical line (open bracket, open string or backslash).
+	continues []bool
 }
 
 // NewSuppressionParser creates a new parser for the given source content.
@@ -65,19 +74,22 @@ func NewSuppressionParser(content []byte) *SuppressionParser {
 		suppressions: make(map[int][]Suppression),
 	}
 
-	parser.commentStarts = findCommentStarts(lines)
+	parser.commentStarts, parser.continues = scanLines(lines)
 	parser.parse()
 	return parser
 }
 
-// findCommentStarts returns, per line index, the byte offset of the "#" that
-// starts a comment, or -1 when the line has none. A "#" inside a single-,
-// double- or triple-quoted string literal (including one continued from an
-// earlier line) is not a comment.
-func findCommentStarts(lines []string) []int {
-	starts := make([]int, len(lines))
+// scanLines returns, per line index, the byte offset of the "#" that starts
+// a comment (or -1 when the line has none), and whether the logical line
+// continues onto the next physical line. A "#" inside a single-, double- or
+// triple-quoted string literal (including one continued from an earlier
+// line) is not a comment, and brackets inside strings are not counted.
+func scanLines(lines []string) (starts []int, continues []bool) {
+	starts = make([]int, len(lines))
+	continues = make([]bool, len(lines))
 	var quote byte // active quote character, 0 when outside a string
 	triple := false
+	depth := 0 // open ( [ { outside strings
 	for n, line := range lines {
 		starts[n] = -1
 		continued := false // line ends in a backslash that escapes the newline
@@ -88,6 +100,16 @@ func findCommentStarts(lines []string) []int {
 				case '#':
 					starts[n] = i
 					i = len(line)
+				case '(', '[', '{':
+					depth++
+				case ')', ']', '}':
+					if depth > 0 {
+						depth--
+					}
+				case '\\':
+					if i == len(line)-1 {
+						continued = true
+					}
 				case '"', '\'':
 					quote = c
 					triple = strings.HasPrefix(line[i:], strings.Repeat(string(c), 3))
@@ -120,8 +142,9 @@ func findCommentStarts(lines []string) []int {
 			// a trailing backslash escapes it (the string continues).
 			quote = 0
 		}
+		continues[n] = quote != 0 || depth > 0 || continued
 	}
-	return starts
+	return starts, continues
 }
 
 // parse scans all lines for suppression comments.
@@ -132,10 +155,39 @@ func (p *SuppressionParser) parse() {
 
 		// Look for skylint comments
 		suppressions := p.parseLineForSuppressions(line, p.commentStarts[lineNum], currentLine)
+		for i := range suppressions {
+			if suppressions[i].Type == SuppressionLine {
+				suppressions[i].TargetStart, suppressions[i].TargetEnd = p.nextStatement(lineNum)
+			}
+		}
 		if len(suppressions) > 0 {
 			p.suppressions[currentLine] = suppressions
 		}
 	}
+}
+
+// nextStatement returns the 1-based first and last lines of the statement
+// that an own-line comment at line index n applies to: the next line that is
+// neither blank nor a comment, extended over its continuation lines (open
+// brackets, multi-line strings, backslashes). Further comment-only lines may
+// sit in between, but a blank line detaches the comment. Returns 0, 0 when
+// no statement follows.
+func (p *SuppressionParser) nextStatement(n int) (start, end int) {
+	for j := n + 1; j < len(p.lines); j++ {
+		trimmed := strings.TrimSpace(p.lines[j])
+		if trimmed == "" {
+			return 0, 0
+		}
+		if c := p.commentStarts[j]; c != -1 && strings.TrimSpace(p.lines[j][:c]) == "" {
+			continue
+		}
+		last := j
+		for last < len(p.lines)-1 && p.continues[last] {
+			last++
+		}
+		return j + 1, last + 1
+	}
+	return 0, 0
 }
 
 // parseLineForSuppressions extracts all suppression directives from a line.
@@ -295,6 +347,17 @@ func (p *SuppressionParser) IsSuppressed(finding Finding) bool {
 				if matchesSuppressionRules(finding, supp.Rules) {
 					return true
 				}
+			}
+		}
+	}
+
+	// An own-line "disable=" comment covers the statement that follows it.
+	for _, suppressions := range p.suppressions {
+		for _, supp := range suppressions {
+			if supp.Type == SuppressionLine && supp.TargetStart > 0 &&
+				line >= supp.TargetStart && line <= supp.TargetEnd &&
+				matchesSuppressionRules(finding, supp.Rules) {
+				return true
 			}
 		}
 	}

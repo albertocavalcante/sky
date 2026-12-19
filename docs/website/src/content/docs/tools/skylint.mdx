@@ -21,7 +21,7 @@ go install github.com/albertocavalcante/sky/cmd/skylint@latest
 # Lint a single file
 skylint BUILD.bazel
 
-# Lint all files recursively
+# Lint all files recursively (also `dir/...`)
 skylint ./...
 
 # Enable all rules
@@ -232,6 +232,11 @@ Create a `.skylint.json` file in your project root:
 | `disable` | Rules to disable (supports glob patterns like `native-*`) |
 | `warnings_as_errors` | Treat warnings as errors |
 
+A rule, category or pattern in `enable`, `disable`, `rules`, `--enable` or
+`--disable` that matches nothing is an error that lists the offending names.
+A `severity` of `error`, `warning`, `info` or `hint` in `rules` overrides the
+rule's default; any other value is an error.
+
 ## Auto-fix
 
 Many rules support automatic fixing:
@@ -275,7 +280,7 @@ Documentation:
 Suppress warnings with comments:
 
 ```starlark
-# Suppress on the current line (comment-only line)
+# An own-line comment applies to the statement that follows it
 # skylint: disable=print
 print("Debug output")
 
@@ -286,6 +291,17 @@ unused = compute_value()
 # Inline suppression (same line as code)
 print("Debug")  # skylint: disable=print
 ```
+
+How each form is scoped:
+
+- A `disable=` comment on its own line applies to the next statement. A
+  statement that spans several lines (open brackets, a multi-line string or a
+  trailing backslash) is covered from its first to its last line. Other
+  comment lines may sit in between, but a blank line detaches the comment, so
+  it suppresses nothing.
+- A `disable=` comment after code applies to that line only.
+- `disable-next-line=` applies to the single line after the comment.
+- `disable=all`, or `disable=` with no names, covers every rule.
 
 Multiple rules can be suppressed with commas:
 

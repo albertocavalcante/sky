@@ -127,14 +127,13 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	// Apply enable/disable flags (these override config file)
-	if enableFlag != "" {
-		rules := parseCommaSeparated(enableFlag)
-		registry.Enable(rules...)
+	if err := registry.Enable(parseCommaSeparated(enableFlag)...); err != nil {
+		writef(stderr, "skylint: --enable: %v\n", err)
+		return exitError
 	}
-
-	if disableFlag != "" {
-		rules := parseCommaSeparated(disableFlag)
-		registry.Disable(rules...)
+	if err := registry.Disable(parseCommaSeparated(disableFlag)...); err != nil {
+		writef(stderr, "skylint: --disable: %v\n", err)
+		return exitError
 	}
 
 	// Apply warnings-as-errors flag (overrides config file)

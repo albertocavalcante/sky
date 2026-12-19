@@ -2,7 +2,9 @@ package linter
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -74,90 +76,59 @@ func (r *Registry) Rule(name string) (*Rule, bool) {
 	return rule, ok
 }
 
-// Enable enables the specified rules by name or category.
-// Names can be exact rule names, category names, or "all".
+// Enable enables the specified rules by name, category, glob pattern or "all".
 // If a name matches both a rule and a category, the rule takes precedence.
-func (r *Registry) Enable(names ...string) {
+// Every name that resolves is applied; names that match nothing are reported
+// together in the returned error.
+func (r *Registry) Enable(names ...string) error {
+	return r.setEnabled(true, names)
+}
+
+// Disable disables the specified rules by name, category, glob pattern or
+// "all", with the same resolution and error behaviour as Enable.
+func (r *Registry) Disable(names ...string) error {
+	return r.setEnabled(false, names)
+}
+
+func (r *Registry) setEnabled(enabled bool, names []string) error {
+	var unknown []string
 	for _, name := range names {
-		if name == "all" {
-			// Enable all rules
-			for ruleName := range r.rules {
-				r.enabled[ruleName] = true
-			}
+		matched := r.resolve(name)
+		if len(matched) == 0 && name != "all" {
+			unknown = append(unknown, name)
 			continue
 		}
-
-		// Check if it's a specific rule
-		if _, exists := r.rules[name]; exists {
-			r.enabled[name] = true
-			continue
-		}
-
-		// Check if it's a category
-		if rules, exists := r.categories[name]; exists {
-			for _, ruleName := range rules {
-				r.enabled[ruleName] = true
-			}
-			continue
-		}
-
-		// Check if it's a glob pattern (e.g., "native-*")
-		if strings.Contains(name, "*") {
-			r.enablePattern(name)
+		for _, ruleName := range matched {
+			r.enabled[ruleName] = enabled
 		}
 	}
+	if len(unknown) > 0 {
+		return fmt.Errorf("unknown rule, category or pattern: %s", strings.Join(unknown, ", "))
+	}
+	return nil
 }
 
-// Disable disables the specified rules by name or category.
-// Names can be exact rule names, category names, or "all".
-// If a name matches both a rule and a category, the rule takes precedence.
-func (r *Registry) Disable(names ...string) {
-	for _, name := range names {
-		if name == "all" {
-			// Disable all rules
-			for ruleName := range r.rules {
-				r.enabled[ruleName] = false
+// resolve returns the rule names selected by name: "all", an exact rule, a
+// category, or a glob pattern, in that order of precedence.
+func (r *Registry) resolve(name string) []string {
+	if name == "all" {
+		return slices.Collect(maps.Keys(r.rules))
+	}
+	if _, exists := r.rules[name]; exists {
+		return []string{name}
+	}
+	if rules, exists := r.categories[name]; exists {
+		return rules
+	}
+	var matched []string
+	if strings.Contains(name, "*") {
+		for ruleName := range r.rules {
+			if matchGlob(name, ruleName) {
+				matched = append(matched, ruleName)
 			}
-			continue
-		}
-
-		// Check if it's a specific rule
-		if _, exists := r.rules[name]; exists {
-			r.enabled[name] = false
-			continue
-		}
-
-		// Check if it's a category
-		if rules, exists := r.categories[name]; exists {
-			for _, ruleName := range rules {
-				r.enabled[ruleName] = false
-			}
-			continue
-		}
-
-		// Check if it's a glob pattern (e.g., "native-*")
-		if strings.Contains(name, "*") {
-			r.disablePattern(name)
 		}
 	}
-}
-
-// enablePattern enables all rules matching a glob pattern.
-func (r *Registry) enablePattern(pattern string) {
-	for ruleName := range r.rules {
-		if matchGlob(pattern, ruleName) {
-			r.enabled[ruleName] = true
-		}
-	}
-}
-
-// disablePattern disables all rules matching a glob pattern.
-func (r *Registry) disablePattern(pattern string) {
-	for ruleName := range r.rules {
-		if matchGlob(pattern, ruleName) {
-			r.enabled[ruleName] = false
-		}
-	}
+	return matched
 }
 
 // SetConfig sets the configuration for a specific rule.

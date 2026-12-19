@@ -3,6 +3,7 @@ package linter
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -304,4 +305,36 @@ func TestConfig_ApplyToRegistry(t *testing.T) {
 	// This would require the Registry type to be available.
 	// For now, we test the logic through the main binary's integration tests.
 	t.Skip("Requires Registry implementation - tested via integration tests")
+}
+
+func TestApplyToRegistry_SeverityErrorOverride(t *testing.T) {
+	reg := NewRegistry()
+	rule := &Rule{Name: "r", Severity: SeverityWarning, Run: func(*Pass) (any, error) { return nil, nil }}
+	if err := reg.Register(rule); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &Config{Rules: map[string]RuleConfigOverride{"r": {Severity: "error"}}}
+	if err := cfg.ApplyToRegistry(reg); err != nil {
+		t.Fatal(err)
+	}
+	got := reg.GetConfig("r")
+	if !got.SeverityOverride || got.Severity != SeverityError {
+		t.Errorf("GetConfig = %+v, want an explicit error override", got)
+	}
+
+	bad := &Config{Rules: map[string]RuleConfigOverride{"r": {Severity: "fatal"}}}
+	if err := bad.ApplyToRegistry(reg); err == nil || !strings.Contains(err.Error(), "fatal") {
+		t.Errorf("unknown severity error = %v", err)
+	}
+	for _, c := range []struct {
+		cfg  *Config
+		want string
+	}{
+		{&Config{Enable: []string{"nope"}}, "nope"},
+		{&Config{Disable: []string{"nada"}}, "nada"},
+	} {
+		if err := c.cfg.ApplyToRegistry(reg); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("unknown name %q error = %v", c.want, err)
+		}
+	}
 }
