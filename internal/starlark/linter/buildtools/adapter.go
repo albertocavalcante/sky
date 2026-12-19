@@ -68,28 +68,57 @@ func DefaultRules() []*linter.Rule {
 // wrapFileWarning wraps a single-file buildtools warning as a linter.Rule.
 func wrapFileWarning(name string) *linter.Rule {
 	fn := warn.FileWarningMap[name]
-
-	return &linter.Rule{
-		Name:     name,
-		Doc:      getWarningDoc(name),
-		URL:      getWarningURL(name),
-		Category: categorizeWarning(name),
-		Severity: linter.SeverityWarning,
-		AutoFix:  true, // Buildtools rules may provide fixes
-		Run: func(pass *linter.Pass) (any, error) {
-			findings := fn(pass.File)
-			for _, f := range findings {
-				pass.Report(convertFinding(f, name, pass.FilePath))
-			}
-			return nil, nil
-		},
-	}
+	return newRule(name, fn)
 }
 
 // wrapMultiFileWarning wraps a multi-file buildtools warning as a linter.Rule.
 func wrapMultiFileWarning(name string) *linter.Rule {
 	fn := warn.MultiFileWarningMap[name]
+	return newRule(name, func(f *build.File) []*warn.LinterFinding {
+		// Read dependencies from the filesystem.
+		fileReader := warn.NewFileReader(func(path string) ([]byte, error) {
+			return os.ReadFile(path)
+		})
+		return fn(f, fileReader)
+	})
+}
 
+// wrapRuleWarning wraps a rule-level buildtools warning as a linter.Rule.
+func wrapRuleWarning(name string) *linter.Rule {
+	fn := warn.RuleWarningMap[name]
+	return newRule(name, func(f *build.File) []*warn.LinterFinding {
+		var findings []*warn.LinterFinding
+		for _, call := range ruleCalls(f) {
+			if finding := fn(call, f.Pkg); finding != nil {
+				findings = append(findings, finding)
+			}
+		}
+		return findings
+	})
+}
+
+// ruleCalls returns the rule calls that buildtools checks with rule-level
+// warnings: top-level calls and calls in top-level comprehensions, in BUILD
+// files only (see ruleWarningWrapper in buildtools).
+func ruleCalls(f *build.File) []*build.CallExpr {
+	if f.Type != build.TypeBuild {
+		return nil
+	}
+	var calls []*build.CallExpr
+	for _, stmt := range f.Stmt {
+		switch stmt := stmt.(type) {
+		case *build.CallExpr:
+			calls = append(calls, stmt)
+		case *build.Comprehension:
+			if call, ok := stmt.Body.(*build.CallExpr); ok {
+				calls = append(calls, call)
+			}
+		}
+	}
+	return calls
+}
+
+func newRule(name string, check func(*build.File) []*warn.LinterFinding) *linter.Rule {
 	return &linter.Rule{
 		Name:     name,
 		Doc:      getWarningDoc(name),
@@ -98,54 +127,44 @@ func wrapMultiFileWarning(name string) *linter.Rule {
 		Severity: linter.SeverityWarning,
 		AutoFix:  true, // Buildtools rules may provide fixes
 		Run: func(pass *linter.Pass) (any, error) {
-			// Create a FileReader that reads from the filesystem
-			fileReader := warn.NewFileReader(func(path string) ([]byte, error) {
-				return os.ReadFile(path)
-			})
-
-			findings := fn(pass.File, fileReader)
-			for _, f := range findings {
-				pass.Report(convertFinding(f, name, pass.FilePath))
+			for _, f := range runWarning(pass.File, pass.Content, name, check) {
+				pass.Report(f)
 			}
 			return nil, nil
 		},
 	}
 }
 
-// wrapRuleWarning wraps a rule-level buildtools warning as a linter.Rule.
-func wrapRuleWarning(name string) *linter.Rule {
-	fn := warn.RuleWarningMap[name]
+// runWarning runs one buildtools check on the shared syntax tree and converts
+// its findings. Like buildifier, it drops findings disabled by a
+// "# buildifier: disable=<name>" comment.
+//
+// Buildtools checks may insert nil placeholder statements into f.Stmt while
+// preparing a fix (insertLoad). The statement list is restored before
+// returning, so later rules see the tree exactly as parsed.
+func runWarning(f *build.File, content []byte, name string, check func(*build.File) []*warn.LinterFinding) []linter.Finding {
+	orig := f.Stmt
+	found := check(f)
+	mutated := f.Stmt
+	f.Stmt = orig
 
-	return &linter.Rule{
-		Name:     name,
-		Doc:      getWarningDoc(name),
-		URL:      getWarningURL(name),
-		Category: categorizeWarning(name),
-		Severity: linter.SeverityWarning,
-		AutoFix:  true, // Buildtools rules may provide fixes
-		Run: func(pass *linter.Pass) (any, error) {
-			// Walk through all rule calls in the file
-			build.Walk(pass.File, func(expr build.Expr, stack []build.Expr) {
-				call, ok := expr.(*build.CallExpr)
-				if !ok {
-					return
-				}
-
-				// Determine package context (empty for now)
-				pkg := ""
-
-				if finding := fn(call, pkg); finding != nil {
-					pass.Report(convertFinding(finding, name, pass.FilePath))
-				}
-			})
-			return nil, nil
-		},
+	fixes := newFixSynthesizer(f, content, orig, mutated)
+	var findings []linter.Finding
+	for _, lf := range found {
+		if lf == nil || warn.DisabledWarning(f, lf.Start.Line, name) {
+			continue
+		}
+		finding := convertFinding(lf, name)
+		finding.Replacement = fixes.replacement(lf.Replacement)
+		findings = append(findings, finding)
 	}
+	return findings
 }
 
-// convertFinding converts a buildtools LinterFinding to a linter.Finding.
-func convertFinding(f *warn.LinterFinding, ruleName, filePath string) linter.Finding {
-	finding := linter.Finding{
+// convertFinding converts a buildtools LinterFinding to a linter.Finding,
+// without its fix (see fixSynthesizer).
+func convertFinding(f *warn.LinterFinding, ruleName string) linter.Finding {
+	return linter.Finding{
 		Severity:  linter.SeverityWarning,
 		Message:   f.Message,
 		Line:      f.Start.Line,
@@ -155,29 +174,6 @@ func convertFinding(f *warn.LinterFinding, ruleName, filePath string) linter.Fin
 		Rule:      ruleName,
 		Category:  categorizeWarning(ruleName),
 	}
-
-	// Convert replacement if present
-	if len(f.Replacement) > 0 {
-		// Extract the first replacement (most common case)
-		// Multiple replacements are rare and usually represent alternatives
-		repl := f.Replacement[0]
-
-		if repl.Old != nil {
-			// Get byte positions from the Old expression
-			start, end := (*repl.Old).Span()
-
-			// Format the New expression as text
-			newText := build.FormatString(repl.New)
-
-			finding.Replacement = &linter.Replacement{
-				Content: newText,
-				Start:   start.Byte,
-				End:     end.Byte,
-			}
-		}
-	}
-
-	return finding
 }
 
 // categorizeWarning assigns a category to a buildtools warning based on its name.

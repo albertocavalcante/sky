@@ -182,7 +182,8 @@ func TestSARIFFixReportsRemainingFindings(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	got := parseSARIF(t, out.Bytes())
-	if !slices.Equal(got.results, []string{"main.star:2:1 module-docstring"}) || len(got.notes) != 0 {
+	// The fix deletes the whole load statement line, as buildifier does.
+	if !slices.Equal(got.results, []string{"main.star:1:1 module-docstring"}) || len(got.notes) != 0 {
 		t.Fatalf("after --fix: results %q notes %q", got.results, got.notes)
 	}
 	content, err := os.ReadFile(filepath.Join(dir, "main.star"))
