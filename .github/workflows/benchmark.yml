@@ -25,6 +25,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   BENCHMARK_COUNT: 5
 
@@ -38,53 +42,49 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      id-token: write # OIDC federation for octo-sts (private module auth)
 
     steps:
-      # actions/checkout v6.0.1
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
           persist-credentials: false
-          path: sky
+
+      # Private CST module sources are fetched here, so this job must not
+      # use any Go or module cache (the repository is public).
+      - uses: ./.github/actions/setup-cst-private-auth
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go-verified
+
+      - name: Verify Go version
+        run: go version
 
       # Clone starlark-go-x trunk for direct benchmarking
       - name: Clone starlark-go-x
         run: |
-          git clone --depth=1 --branch trunk https://github.com/albertocavalcante/starlark-go-x.git starlark-go-x
-
-      # actions/setup-go v6.2.0
-      - name: Setup Go
-        uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
-        with:
-          go-version-file: sky/go.mod
-          cache: true
-          cache-dependency-path: |
-            sky/go.sum
-            starlark-go-x/go.sum
-
-      - name: Verify Go version
-        run: go version
+          git clone --depth=1 --branch trunk https://github.com/albertocavalcante/starlark-go-x.git "$RUNNER_TEMP/starlark-go-x"
 
       # ----------------------------------------------------------------------
       # Benchmark starlark-go-x trunk
       # ----------------------------------------------------------------------
       - name: Run starlark-go-x benchmarks
-        working-directory: starlark-go-x
+        working-directory: ${{ runner.temp }}/starlark-go-x
         run: |
           echo "=== Benchmarking starlark-go-x trunk (hooks=nil) ==="
-          go test -bench=. -benchmem -count=${{ env.BENCHMARK_COUNT }} ./starlark/... | tee ${{ runner.temp }}/starlark-bench.txt
-          go test -bench=. -benchmem -count=${{ env.BENCHMARK_COUNT }} ./syntax/... | tee -a ${{ runner.temp }}/starlark-bench.txt
+          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/starlark-bench.txt"
+          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/starlark-bench.txt"
 
       - name: Run Sky internal benchmarks
-        working-directory: sky
+        shell: bash
         run: |
+          set -euo pipefail
           echo "=== Benchmarking Sky internal/starlark ==="
-          go test -bench=. -benchmem -count=${{ env.BENCHMARK_COUNT }} ./internal/starlark/... | tee ${{ runner.temp }}/sky-bench.txt
+          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./internal/starlark/... | tee "$RUNNER_TEMP/sky-bench.txt"
 
       # ----------------------------------------------------------------------
       # Upload results
       # ----------------------------------------------------------------------
-      # actions/upload-artifact v4.6.0
       - name: Upload benchmark results
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -96,17 +96,19 @@ jobs:
 
       - name: Display benchmark summary
         run: |
-          echo "## Benchmark Results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### starlark-go-x" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          cat ${{ runner.temp }}/starlark-bench.txt >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Sky internal/starlark" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          cat ${{ runner.temp }}/sky-bench.txt >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## Benchmark Results"
+            echo ""
+            echo "### starlark-go-x"
+            echo '```'
+            cat "$RUNNER_TEMP/starlark-bench.txt"
+            echo '```'
+            echo ""
+            echo "### Sky internal/starlark"
+            echo '```'
+            cat "$RUNNER_TEMP/sky-bench.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # ===========================================================================
   # Job 2: Compare with upstream (manual trigger only)
@@ -120,49 +122,48 @@ jobs:
       contents: read
 
     steps:
-      # actions/checkout v6.0.1 (not needed for compare, but keep for consistency)
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
           persist-credentials: false
 
-      # actions/setup-go v6.2.0
       - name: Setup Go
-        uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
-        with:
-          go-version-file: go.mod
-          cache: true
+        uses: ./.github/actions/setup-go-verified
 
       - name: Install benchstat
-        run: go install golang.org/x/perf/cmd/benchstat@latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
+          printf '%s/bin\n' "$(go env GOPATH)" >> "$GITHUB_PATH"
 
       # ----------------------------------------------------------------------
       # Clone and benchmark upstream
       # ----------------------------------------------------------------------
       - name: Clone upstream google/starlark-go
         run: |
-          git clone --depth=1 https://github.com/google/starlark-go.git ${{ runner.temp }}/upstream-starlark
+          git clone --depth=1 https://github.com/google/starlark-go.git "$RUNNER_TEMP/upstream-starlark"
 
       - name: Benchmark upstream
         working-directory: ${{ runner.temp }}/upstream-starlark
         run: |
           echo "=== Benchmarking upstream google/starlark-go ==="
-          go test -bench=. -benchmem -count=${{ env.BENCHMARK_COUNT }} ./starlark/... | tee ${{ runner.temp }}/upstream.txt
-          go test -bench=. -benchmem -count=${{ env.BENCHMARK_COUNT }} ./syntax/... | tee -a ${{ runner.temp }}/upstream.txt
+          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/upstream.txt"
+          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/upstream.txt"
 
       # ----------------------------------------------------------------------
       # Clone and benchmark starlark-go-x
       # ----------------------------------------------------------------------
       - name: Clone starlark-go-x
         run: |
-          git clone --depth=1 --branch trunk https://github.com/albertocavalcante/starlark-go-x.git ${{ runner.temp }}/starlark-go-x
+          git clone --depth=1 --branch trunk https://github.com/albertocavalcante/starlark-go-x.git "$RUNNER_TEMP/starlark-go-x"
 
       - name: Benchmark starlark-go-x
         working-directory: ${{ runner.temp }}/starlark-go-x
         run: |
           echo "=== Benchmarking starlark-go-x trunk (hooks=nil) ==="
-          go test -bench=. -benchmem -count=${{ env.BENCHMARK_COUNT }} ./starlark/... | tee ${{ runner.temp }}/starlark-go-x.txt
-          go test -bench=. -benchmem -count=${{ env.BENCHMARK_COUNT }} ./syntax/... | tee -a ${{ runner.temp }}/starlark-go-x.txt
+          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/starlark-go-x.txt"
+          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/starlark-go-x.txt"
 
       # ----------------------------------------------------------------------
       # Compare with benchstat and generate report
@@ -170,15 +171,15 @@ jobs:
       - name: Compare benchmarks
         run: |
           echo "=== Comparison: upstream vs starlark-go-x ==="
-          benchstat ${{ runner.temp }}/upstream.txt ${{ runner.temp }}/starlark-go-x.txt | tee ${{ runner.temp }}/comparison.txt
+          benchstat "$RUNNER_TEMP/upstream.txt" "$RUNNER_TEMP/starlark-go-x.txt" | tee "$RUNNER_TEMP/comparison.txt"
 
       - name: Generate markdown report
         run: |
           chmod +x ./tools/benchmark/generate-benchmark-report.sh
           ./tools/benchmark/generate-benchmark-report.sh \
-            ${{ runner.temp }}/upstream.txt \
-            ${{ runner.temp }}/starlark-go-x.txt \
-            ${{ runner.temp }}/benchmark-report.md
+            "$RUNNER_TEMP/upstream.txt" \
+            "$RUNNER_TEMP/starlark-go-x.txt" \
+            "$RUNNER_TEMP/benchmark-report.md"
 
       - name: Upload comparison results
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -193,7 +194,7 @@ jobs:
 
       - name: Display report in summary
         run: |
-          cat ${{ runner.temp }}/benchmark-report.md >> $GITHUB_STEP_SUMMARY
+          cat "$RUNNER_TEMP/benchmark-report.md" >> "$GITHUB_STEP_SUMMARY"
 
   # ===========================================================================
   # Job 3: PR Performance Regression Check
@@ -208,33 +209,24 @@ jobs:
       pull-requests: write
 
     steps:
-      # actions/checkout v6.0.1
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Setup Go
+        uses: ./.github/actions/setup-go-verified
+
       # Clone starlark-go-x for benchmarking
       - name: Clone starlark-go-x
         run: |
-          git clone --depth=1 --branch trunk https://github.com/albertocavalcante/starlark-go-x.git ${{ runner.temp }}/starlark-go-x
-
-      # actions/setup-go v6.2.0
-      - name: Setup Go
-        uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            ${{ runner.temp }}/starlark-go-x/go.sum
+          git clone --depth=1 --branch trunk https://github.com/albertocavalcante/starlark-go-x.git "$RUNNER_TEMP/starlark-go-x"
 
       - name: Run benchmarks
         working-directory: ${{ runner.temp }}/starlark-go-x
         run: |
-          go test -bench=. -benchmem -count=${{ env.BENCHMARK_COUNT }} ./starlark/... | tee ${{ runner.temp }}/bench.txt
+          go test -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/bench.txt"
 
-      # benchmark-action/github-action-benchmark v1.20.7
       - name: Store benchmark result
         uses: benchmark-action/github-action-benchmark@4bdcce38c94cec68da58d012ac24b7b1155efe8b # v1.20.7
         with:
