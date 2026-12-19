@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -32,11 +33,13 @@ import (
 )
 
 const (
-	oracleName     = "buildifier"
-	commandTimeout = 60 * time.Second
-	exitMismatch   = 1
-	exitUsage      = 2
+	oracleName   = "buildifier"
+	exitMismatch = 1
+	exitUsage    = 2
 )
+
+// commandTimeout bounds every tool invocation; a variable so tests can shorten it.
+var commandTimeout = 60 * time.Second
 
 // engines are the skyfmt engines compared against the oracle.
 var engines = []string{"buildtools", "cst"}
@@ -49,6 +52,9 @@ var fileTypes = map[string]string{
 	"module":    "module",
 	"workspace": "workspace",
 }
+
+// issueRef matches a comma-separated list of issue numbers such as "#148, #152".
+var issueRef = regexp.MustCompile(`^#[0-9]+(, #[0-9]+)*$`)
 
 // Status is the outcome of one (file, engine) pair.
 type Status string
@@ -101,6 +107,8 @@ func loadAllowlist(path string) ([]AllowEntry, error) {
 		switch {
 		case e.File == "" || e.Engine == "" || strings.TrimSpace(e.Reason) == "":
 			return nil, fmt.Errorf("%s: entry %d needs file, engine and reason", path, i)
+		case e.Issue != "" && !issueRef.MatchString(e.Issue):
+			return nil, fmt.Errorf("%s: entry %d (%s): issue %q must look like \"#123\" or \"#12, #34\"", path, i, e.File, e.Issue)
 		case e.Oracle != oracleName:
 			return nil, fmt.Errorf("%s: entry %d (%s): oracle must be %q", path, i, e.File, oracleName)
 		case !isEngine(e.Engine):
@@ -124,8 +132,8 @@ func isEngine(name string) bool {
 	return false
 }
 
-// evaluate decides which results fail the run. A non-matching pair fails
-// unless it is allowlisted. An allowlisted pair that matches, or that has no
+// evaluate decides which results fail the run. An error always fails. A
+// differing pair fails unless it is allowlisted. An allowlisted pair that matches, or that has no
 // corpus file, is stale and fails.
 func evaluate(results []Result, allow []AllowEntry) []Problem {
 	allowed := map[string]AllowEntry{}
@@ -138,6 +146,14 @@ func evaluate(results []Result, allow []AllowEntry) []Problem {
 		present[r.key()] = true
 		_, ok := allowed[r.key()]
 		switch {
+		case r.Status == statusError:
+			// A crash, timeout or non-zero exit is never an "intentional
+			// difference": the allowlist only covers differing output.
+			msg := "unexpected error (a tool failed; the allowlist cannot cover errors)"
+			if ok {
+				msg = "allowlisted pair now errors instead of differing: " + r.Detail
+			}
+			problems = append(problems, Problem{r.File, r.Engine, msg})
 		case r.Status != statusMatch && !ok:
 			problems = append(problems, Problem{r.File, r.Engine, "unexpected " + string(r.Status) + " (fix skyfmt or add an allowlist entry with a reason)"})
 		case r.Status == statusMatch && ok:
@@ -207,11 +223,15 @@ func run(bin string, args []string, src []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.WaitDelay = 5 * time.Second // do not hang on grandchildren holding the pipes
 	cmd.Stdin = bytes.NewReader(src)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			err = fmt.Errorf("timed out after %s", commandTimeout)
+		}
 		return nil, fmt.Errorf("%s %s: %w: %s", filepath.Base(bin), strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.Bytes(), nil
@@ -257,32 +277,56 @@ func compareAll(files []corpusFile, skyfmt, buildifier string) ([]Result, error)
 	return results, nil
 }
 
-func report(w io.Writer, files []corpusFile, results []Result, allow []AllowEntry, problems []Problem) {
+// printer writes formatted text and remembers the first write error, so the
+// report code does not have to check every call.
+type printer struct {
+	w   io.Writer
+	err error
+}
+
+func (p *printer) printf(format string, args ...any) {
+	if p.err == nil {
+		_, p.err = fmt.Fprintf(p.w, format, args...)
+	}
+}
+
+func report(w io.Writer, files []corpusFile, results []Result, allow []AllowEntry, problems []Problem) error {
 	allowed := map[string]bool{}
 	for _, e := range allow {
 		allowed[e.File+"\x00"+e.Engine] = true
 	}
+	// covered reports whether a result is an allowlisted difference; errors
+	// are never covered.
+	covered := func(r Result) bool { return r.Status == statusDiff && allowed[r.key()] }
 	byKey := map[string]Result{}
 	for _, r := range results {
 		byKey[r.key()] = r
 	}
-	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintf(tw, "FILE\t%s\t%s\n", strings.ToUpper(engines[0]), strings.ToUpper(engines[1]))
+
+	var rows, table strings.Builder
+	fmt.Fprintf(&rows, "FILE\t%s\t%s\n", strings.ToUpper(engines[0]), strings.ToUpper(engines[1]))
 	for _, f := range files {
-		fmt.Fprint(tw, f.rel)
+		rows.WriteString(f.rel)
 		for _, e := range engines {
 			r := byKey[f.rel+"\x00"+e]
 			cell := string(r.Status)
-			if r.Status != statusMatch && allowed[r.key()] {
+			if r.Status != statusMatch && covered(r) {
 				cell += " (allowed)"
 			}
-			fmt.Fprintf(tw, "\t%s", cell)
+			rows.WriteString("\t" + cell)
 		}
-		fmt.Fprintln(tw)
+		rows.WriteString("\n")
 	}
-	_ = tw.Flush()
+	tw := tabwriter.NewWriter(&table, 0, 4, 2, ' ', 0)
+	if _, err := io.WriteString(tw, rows.String()); err != nil {
+		return err
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
 
-	fmt.Fprintln(w)
+	p := &printer{w: w}
+	p.printf("%s\n", table.String())
 	for _, e := range engines {
 		var match, allowedN, unexpected int
 		for _, r := range results {
@@ -292,39 +336,48 @@ func report(w io.Writer, files []corpusFile, results []Result, allow []AllowEntr
 			switch {
 			case r.Status == statusMatch:
 				match++
-			case allowed[r.key()]:
+			case covered(r):
 				allowedN++
 			default:
 				unexpected++
 			}
 		}
-		fmt.Fprintf(w, "engine %-10s %d files: %d match, %d allowed mismatch, %d unexpected\n",
+		p.printf("engine %-10s %d files: %d match, %d allowed mismatch, %d unexpected\n",
 			e, match+allowedN+unexpected, match, allowedN, unexpected)
 	}
 
 	failing := map[string]bool{}
-	for _, p := range problems {
-		failing[p.File+"\x00"+p.Engine] = true
+	for _, pr := range problems {
+		failing[pr.File+"\x00"+pr.Engine] = true
 	}
 	for _, r := range results {
 		if r.Status != statusMatch && failing[r.key()] {
-			fmt.Fprintf(w, "\n--- %s [%s]: %s\n%s", r.File, r.Engine, r.Status, r.Detail)
+			p.printf("\n--- %s [%s]: %s\n%s", r.File, r.Engine, r.Status, r.Detail)
 			if !strings.HasSuffix(r.Detail, "\n") {
-				fmt.Fprintln(w)
+				p.printf("\n")
 			}
 		}
 	}
 	if len(problems) > 0 {
-		fmt.Fprintln(w, "\nFAIL:")
-		for _, p := range problems {
-			fmt.Fprintf(w, "  %s [%s]: %s\n", p.File, p.Engine, p.Message)
+		p.printf("\nFAIL:\n")
+		for _, pr := range problems {
+			p.printf("  %s [%s]: %s\n", pr.File, pr.Engine, pr.Message)
 		}
 	} else {
-		fmt.Fprintln(w, "\nOK: every mismatch is allowlisted and every allowlist entry is still needed")
+		p.printf("\nOK: every mismatch is allowlisted and every allowlist entry is still needed\n")
 	}
+	return p.err
 }
 
 func main() { os.Exit(realMain(os.Args[1:], os.Stdout, os.Stderr)) }
+
+// fail reports a harness error (as opposed to a comparison failure) and
+// returns the usage exit status.
+func fail(stderr io.Writer, format string, args ...any) int {
+	// Nothing useful can be done if stderr itself is unwritable.
+	_, _ = fmt.Fprintf(stderr, "formatdiff: "+format+"\n", args...)
+	return exitUsage
+}
 
 func realMain(args []string, stdout, stderr io.Writer) int {
 	var skyfmt, buildifier, corpus, allowPath string
@@ -338,33 +391,30 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	if skyfmt == "" || buildifier == "" {
-		fmt.Fprintln(stderr, "formatdiff: -skyfmt and -buildifier are required")
-		return exitUsage
+		return fail(stderr, "-skyfmt and -buildifier are required")
 	}
 	if allowPath == "" {
 		allowPath = filepath.Join(corpus, "allowlist.json")
 	}
 	allow, err := loadAllowlist(allowPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "formatdiff: %v\n", err)
-		return exitUsage
+		return fail(stderr, "%v", err)
 	}
 	files, err := loadCorpus(corpus)
 	if err != nil {
-		fmt.Fprintf(stderr, "formatdiff: %v\n", err)
-		return exitUsage
+		return fail(stderr, "%v", err)
 	}
 	if len(files) == 0 {
-		fmt.Fprintf(stderr, "formatdiff: no corpus files under %s\n", corpus)
-		return exitUsage
+		return fail(stderr, "no corpus files under %s", corpus)
 	}
 	results, err := compareAll(files, skyfmt, buildifier)
 	if err != nil {
-		fmt.Fprintf(stderr, "formatdiff: %v\n", err)
-		return exitUsage
+		return fail(stderr, "%v", err)
 	}
 	problems := evaluate(results, allow)
-	report(stdout, files, results, allow, problems)
+	if err := report(stdout, files, results, allow, problems); err != nil {
+		return fail(stderr, "writing report: %v", err)
+	}
 	if len(problems) > 0 {
 		return exitMismatch
 	}

@@ -1,0 +1,3 @@
+# Corpus files are fixtures: keep bytes exactly as committed (they contain
+# deliberate trailing whitespace, tabs and missing final newlines).
+* -text -whitespace
