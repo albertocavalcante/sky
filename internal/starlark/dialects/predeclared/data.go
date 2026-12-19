@@ -14,16 +14,18 @@ import (
 // Bazel names follow the API reference generated from Bazel's sources,
 // https://bazel.build/rules/lib/globals (one page per file kind),
 // https://bazel.build/rules/lib/toplevel and
-// https://bazel.build/rules/lib/providers. They were checked against Bazel
-// 9.0.0 by referencing every candidate in a probe workspace and reading the
-// "name is not defined" errors of `bazel query //...`; that found a few names
-// the pages omit, such as json and licenses in BUILD files. WORKSPACE names
-// come from the Bazel 8 reference and Bazel 8's WorkspaceFactory, as Bazel 9
-// no longer reads WORKSPACE files; a WORKSPACE file also sees every native
-// rule a BUILD file does. Names that Bazel has since removed or moved behind
-// autoloads, such as JavaInfo, stay listed so files written for older
-// versions still check cleanly. To refresh, compare the lists with the pages
-// of a new release and repeat the probe.
+// https://bazel.build/rules/lib/providers. The BUILD, .bzl, MODULE.bazel,
+// REPO.bazel and VENDOR.bazel names were checked with Bazel 9.0.0: each
+// candidate was referenced in a probe workspace and `bazel query //...` (or
+// `bazel vendor` for VENDOR.bazel) reported the ones that are not defined.
+// That found names the pages omit, such as json and licenses in BUILD files.
+// Names marked legacy below are not Bazel 9.0.0 globals; they stay listed,
+// like the autoloaded providers, so files written for older versions still
+// check cleanly. WORKSPACE names were not probed, as Bazel 9 no longer reads
+// WORKSPACE files: they come from the Bazel 8 reference and Bazel 8's
+// WorkspaceFactory, and a WORKSPACE file also sees every native rule a BUILD
+// file does. To refresh, compare the lists with the pages of a new release
+// and repeat the probe.
 //
 // Buck2 names come from https://buck2.build/docs/api/build/ and were checked
 // with `buck2 uquery` in a cell without a prelude; the BXL additions come
@@ -42,16 +44,18 @@ import (
 var bazelEnvironments = map[filekind.Kind]builtins.Environment{
 	filekind.KindBUILD: {Openness: builtins.OpenCallees, Names: []string{
 		"depset", "environment_group", "existing_rule", "existing_rules",
-		"distribs", "exports_files", "glob", "json", "licenses", "module_name",
+		"exports_files", "glob", "json", "licenses", "module_name",
 		"module_version", "package", "package_default_visibility",
 		"package_group", "package_name", "package_relative_label", "proto",
 		"repo_name", "repository_name", "select", "subpackages",
 		// Native rules of Bazel 9.0.0 that the generated rule data predates.
 		"cc_shared_library", "cc_static_library", "java_plugins_flag_alias",
 		"memprof_profile", "propeller_optimize", "starlark_doc_extract",
+		// Legacy: removed in Bazel 8.0.
+		"distribs",
 	}},
-	filekind.KindBzl:    {Openness: builtins.Open, Names: bzlGlobals},
-	filekind.KindBzlmod: {Openness: builtins.Open, Names: bzlGlobals},
+	// filekind never classifies a file as KindBzlmod, so it has no entry.
+	filekind.KindBzl: {Openness: builtins.Open, Names: bzlGlobals},
 	filekind.KindWORKSPACE: {Openness: builtins.OpenCallees, Names: []string{
 		"DEFAULT_SYSTEM_JAVABASE", "__embedded_dir__", "__workspace_dir__", "bind",
 		"depset", "json", "proto", "register_execution_platforms",
@@ -78,12 +82,16 @@ var bzlGlobals = []string{
 	"config_common", "coverage_common", "java_common", "json", "native",
 	"platform_common", "proto", "testing",
 	// Providers.
-	"AnalysisTestResultInfo", "CcInfo", "CcSharedLibraryHintInfo",
-	"CcSharedLibraryInfo", "CcToolchainConfigInfo", "DebugPackageInfo",
-	"Actions", "DefaultInfo", "InstrumentedFilesInfo", "MaterializedDepsInfo",
-	"OutputGroupInfo", "PackageSpecificationInfo", "RunEnvironmentInfo",
+	"Actions", "AnalysisFailureInfo", "AnalysisTestResultInfo", "CcInfo",
+	"CcSharedLibraryHintInfo", "CcSharedLibraryInfo", "CcToolchainConfigInfo",
+	"DebugPackageInfo", "DefaultInfo", "InstrumentedFilesInfo",
+	"MaterializedDepsInfo", "OutputGroupInfo", "PackageSpecificationInfo",
+	"RunEnvironmentInfo",
 	// Providers that Bazel 9 only predeclares through autoloads.
 	"JavaInfo", "JavaPluginInfo", "ProtoInfo", "PyInfo", "PyRuntimeInfo",
+	// Not listed: py_internal and proto_common_do_not_use, which Bazel binds
+	// only in .bzl files of the few repositories allowlisted to use them, so a
+	// reference elsewhere is a real error.
 }
 
 var buck2Globals = []string{

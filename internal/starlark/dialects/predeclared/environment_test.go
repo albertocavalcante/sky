@@ -34,8 +34,8 @@ func TestEnvironment(t *testing.T) {
 		},
 		{
 			file:      "defs.bzl",
-			defined:   []string{"rule", "attr", "provider", "struct", "depset", "select", "native", "aspect", "macro", "repository_rule", "module_extension", "tag_class", "transition", "Label", "visibility", "json", "proto", "DefaultInfo", "OutputGroupInfo", "CcInfo", "CcSharedLibraryInfo", "JavaInfo", "config_common", "platform_common", "testing"},
-			undefined: []string{"glob", "package", "cc_library", "http_archive", "local_repository", "module", "bazel_dep", "ToolchainInfo", "strcut"},
+			defined:   []string{"rule", "attr", "provider", "struct", "depset", "select", "native", "aspect", "macro", "repository_rule", "module_extension", "tag_class", "transition", "Label", "visibility", "json", "proto", "DefaultInfo", "OutputGroupInfo", "CcInfo", "CcSharedLibraryInfo", "JavaInfo", "AnalysisFailureInfo", "config_common", "platform_common", "testing"},
+			undefined: []string{"glob", "package", "cc_library", "http_archive", "local_repository", "module", "bazel_dep", "ToolchainInfo", "py_internal", "proto_common_do_not_use", "strcut"},
 			openness:  builtins.Open,
 		},
 		{
