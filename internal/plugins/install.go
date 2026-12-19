@@ -17,22 +17,31 @@ import (
 
 // InstallFromPath installs a plugin binary from a local path.
 func (s *Store) InstallFromPath(name, path, version string, pluginType PluginType) (Plugin, error) {
+	return s.installFromPath(name, path, version, pluginType, maxDownloadBytes)
+}
+
+func (s *Store) installFromPath(name, path, version string, pluginType PluginType, limit int64) (Plugin, error) {
 	if err := ValidateName(name); err != nil {
 		return Plugin{}, err
 	}
 	if pluginType == "" {
 		pluginType = TypeExecutable
 	}
+	if pluginType != TypeExecutable && pluginType != TypeWasm {
+		return Plugin{}, fmt.Errorf("invalid plugin type %q", pluginType)
+	}
 	if path == "" {
 		return Plugin{}, fmt.Errorf("install path is required")
 	}
-	info, err := os.Stat(path)
+	if limit <= 0 {
+		limit = maxDownloadBytes
+	}
+
+	src, err := openRegularFile(path)
 	if err != nil {
-		return Plugin{}, fmt.Errorf("stat plugin: %w", err)
+		return Plugin{}, fmt.Errorf("open plugin: %w", err)
 	}
-	if info.IsDir() {
-		return Plugin{}, fmt.Errorf("plugin path %q is a directory", path)
-	}
+	defer func() { _ = src.Close() }()
 
 	if err := s.Ensure(); err != nil {
 		return Plugin{}, err
@@ -44,9 +53,26 @@ func (s *Store) InstallFromPath(name, path, version string, pluginType PluginTyp
 		return Plugin{}, fmt.Errorf("create temp: %w", err)
 	}
 	tmpName := tmp.Name()
-	_ = tmp.Close()
-	defer func() { _ = os.Remove(tmpName) }() // no-op after a successful rename
-	if err := copyFile(path, tmpName, 0o755); err != nil {
+	closed := false
+	cleaned := false
+	defer func() {
+		if !closed {
+			_ = tmp.Close()
+		}
+		if cleaned {
+			return
+		}
+		_ = os.Remove(tmpName)
+	}()
+
+	if err := copyLimited(tmp, src, limit); err != nil {
+		return Plugin{}, fmt.Errorf("install plugin: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return Plugin{}, fmt.Errorf("install plugin: %w", err)
+	}
+	closed = true
+	if err := tmp.Close(); err != nil {
 		return Plugin{}, fmt.Errorf("install plugin: %w", err)
 	}
 
@@ -58,10 +84,47 @@ func (s *Store) InstallFromPath(name, path, version string, pluginType PluginTyp
 		Path:        dest,
 		Type:        pluginType,
 	}
+	cleaned = true // commitInstall owns the staged file from here on
 	if err := s.commitInstall(tmpName, plugin); err != nil {
+		_ = os.Remove(tmpName)
 		return Plugin{}, err
 	}
 	return plugin, nil
+}
+
+// isHTTPURL reports whether raw uses an http:// or https:// scheme.
+func isHTTPURL(raw string) bool {
+	lower := strings.ToLower(raw)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+}
+
+// openRegularFile checks that path refers to a regular file both before and
+// after opening so FIFOs cannot hang os.Open and devices cannot be read.
+func openRegularFile(path string) (*os.File, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, fmt.Errorf("path %q is a directory", path)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("path %q is not a regular file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	finfo, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if !finfo.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, fmt.Errorf("path %q is not a regular file", path)
+	}
+	return f, nil
 }
 
 // commitInstall moves the staged binary into place, records the plugin and
@@ -272,9 +335,10 @@ func copyLimited(dst io.Writer, src io.Reader, limit int64) error {
 
 // installOptions carries internal install parameters.
 type installOptions struct {
-	source     string
-	requireSHA bool
-	limit      int64
+	source      string
+	requireSHA  bool
+	requireHTTP bool
+	limit       int64
 }
 
 // InstallFromURL installs a plugin binary from a URL.
@@ -294,6 +358,9 @@ func (s *Store) installFromURL(ctx context.Context, name, url, expectedSHA, vers
 	}
 	if url == "" {
 		return Plugin{}, fmt.Errorf("install url is required")
+	}
+	if opts.requireHTTP && !isHTTPURL(url) {
+		return Plugin{}, fmt.Errorf("plugin %q from remote marketplace must use an http:// or https:// url", name)
 	}
 	if opts.requireSHA && expectedSHA == "" {
 		return Plugin{}, fmt.Errorf("plugin %q has no sha256 checksum in marketplace entry; refusing to install", name)
@@ -326,12 +393,13 @@ func (s *Store) installFromURL(ctx context.Context, name, url, expectedSHA, vers
 	hasher := sha256.New()
 	writer := io.MultiWriter(tmp, hasher)
 
-	if strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") {
+	if isHTTPURL(url) {
 		client := newDownloadClient()
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		// Cover the header phase too; the idle reader takes over for the body.
 		hdrTimer := time.AfterFunc(downloadIdleTimeout, cancel)
+		defer hdrTimer.Stop()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return Plugin{}, fmt.Errorf("build request: %w", err)
@@ -352,7 +420,7 @@ func (s *Store) installFromURL(ctx context.Context, name, url, expectedSHA, vers
 		}
 	} else {
 		path := strings.TrimPrefix(url, "file://")
-		src, err := os.Open(path)
+		src, err := openRegularFile(path)
 		if err != nil {
 			return Plugin{}, fmt.Errorf("open plugin: %w", err)
 		}
@@ -410,8 +478,9 @@ func (s *Store) InstallFromMarketplace(ctx context.Context, name, marketplaceNam
 	}
 
 	return s.installFromURL(ctx, name, entry.URL, entry.SHA256, entry.Version, entry.Description, pluginType, installOptions{
-		source:     fmt.Sprintf("%s (%s)", marketplace.Name, entry.URL),
-		requireSHA: true,
+		source:      fmt.Sprintf("%s (%s)", marketplace.Name, entry.URL),
+		requireSHA:  true,
+		requireHTTP: isHTTPURL(marketplace.URL),
 	})
 }
 

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 )
 
@@ -173,5 +175,133 @@ func TestStoreConcurrentUpsert(t *testing.T) {
 	}
 	if len(plugins) != 1 {
 		t.Fatalf("expected 1 plugin, got %d", len(plugins))
+	}
+}
+
+func TestStore_ConcurrentUpsertAndLoadMarketplaces(t *testing.T) {
+	store := NewStore(t.TempDir())
+	if err := store.UpsertMarketplace(Marketplace{Name: "m", URL: "https://example.com/v0.json"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Warm the cache so readers and writers contend on the cached slice.
+	if _, err := store.LoadMarketplaces(); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	errc := make(chan error, 64)
+
+	for r := 0; r < 8; r++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 50; i++ {
+				list, err := store.LoadMarketplaces()
+				if err != nil {
+					errc <- err
+					return
+				}
+				for _, m := range list {
+					_ = m.URL
+				}
+			}
+		}()
+	}
+
+	for w := 0; w < 4; w++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 20; i++ {
+				err := store.UpsertMarketplace(Marketplace{
+					Name: "m",
+					URL:  fmt.Sprintf("https://example.com/w%d-v%d.json", id, i),
+				})
+				if err != nil {
+					errc <- err
+					return
+				}
+			}
+		}(w)
+	}
+
+	wg.Wait()
+	close(errc)
+	for err := range errc {
+		t.Fatalf("concurrent marketplace access failed: %v", err)
+	}
+}
+
+func TestStore_LoadSlicesAreIsolated(t *testing.T) {
+	store := NewStore(t.TempDir())
+	if err := store.UpsertPlugin(Plugin{Name: "demo", Version: "1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertMarketplace(Marketplace{Name: "m", URL: "https://example.com/index.json"}); err != nil {
+		t.Fatal(err)
+	}
+
+	plugins, err := store.LoadPlugins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins[0].Version = "mutated"
+
+	pluginsAgain, err := store.LoadPlugins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pluginsAgain[0].Version != "1.0.0" {
+		t.Fatalf("LoadPlugins returned live cached slice; version=%q", pluginsAgain[0].Version)
+	}
+
+	markets, err := store.LoadMarketplaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	markets[0].URL = "https://mutated.invalid"
+
+	marketsAgain, err := store.LoadMarketplaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marketsAgain[0].URL != "https://example.com/index.json" {
+		t.Fatalf("LoadMarketplaces returned live cached slice; url=%q", marketsAgain[0].URL)
+	}
+}
+
+func TestStore_UpsertMarketplace_FailedSavePreservesCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permission bits do not restrict writes on Windows")
+	}
+	root := filepath.Join(t.TempDir(), "root")
+	store := NewStore(root)
+	if err := store.UpsertMarketplace(Marketplace{Name: "m", URL: "https://example.com/v1.json"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.LoadMarketplaces(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+	if f, err := os.CreateTemp(root, "probe-"); err == nil {
+		_ = f.Close()
+		t.Skip("read-only directory is still writable (running as root?)")
+	}
+
+	if err := store.UpsertMarketplace(Marketplace{Name: "m", URL: "https://example.com/v2.json"}); err == nil {
+		t.Fatal("expected UpsertMarketplace to fail on read-only store")
+	}
+
+	markets, err := store.LoadMarketplaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(markets) != 1 || markets[0].URL != "https://example.com/v1.json" {
+		t.Fatalf("failed UpsertMarketplace corrupted cache: %+v", markets)
 	}
 }

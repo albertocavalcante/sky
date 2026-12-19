@@ -3,6 +3,7 @@ package testing
 
 import (
 	"os"
+	"strconv"
 )
 
 // EnvConfig holds configuration for mocking plugin environment.
@@ -89,7 +90,7 @@ func MockEnvFull(cfg EnvConfig) func() {
 		_ = os.Unsetenv("SKY_NO_COLOR")
 	}
 	if cfg.Verbose > 0 {
-		_ = os.Setenv("SKY_VERBOSE", string(rune('0'+cfg.Verbose)))
+		_ = os.Setenv("SKY_VERBOSE", strconv.Itoa(cfg.Verbose))
 	} else {
 		_ = os.Unsetenv("SKY_VERBOSE")
 	}

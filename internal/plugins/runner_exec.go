@@ -61,8 +61,8 @@ func pluginEnv(name, mode string) []string {
 		env = append(env, EnvOutputFormat+"="+format)
 	}
 
-	// Propagate no color if set
-	if os.Getenv(EnvNoColor) != "" || os.Getenv("NO_COLOR") != "" {
+	// Propagate no color if enabled (SKY_NO_COLOR=1 or non-empty NO_COLOR per no-color.org).
+	if os.Getenv(EnvNoColor) == "1" || os.Getenv("NO_COLOR") != "" {
 		env = append(env, EnvNoColor+"=1")
 	}
 

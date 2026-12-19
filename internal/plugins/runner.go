@@ -9,6 +9,35 @@ import (
 	"strings"
 )
 
+// maxMetadataOutputBytes caps stdout/stderr buffered during Runner.Metadata.
+const maxMetadataOutputBytes = 1 << 20
+
+type limitedBuffer struct {
+	buf      bytes.Buffer
+	limit    int
+	exceeded bool
+	onExceed func()
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if b.exceeded {
+		return len(p), nil
+	}
+	remaining := b.limit - b.buf.Len()
+	if len(p) > remaining {
+		if remaining > 0 {
+			_, _ = b.buf.Write(p[:remaining])
+		}
+		b.exceeded = true
+		if b.onExceed != nil {
+			b.onExceed()
+		}
+		return len(p), nil
+	}
+	_, _ = b.buf.Write(p)
+	return len(p), nil
+}
+
 // Runner executes plugins based on their type.
 type Runner struct{}
 
@@ -18,9 +47,15 @@ func (Runner) Metadata(ctx context.Context, plugin Plugin) (Metadata, error) {
 		return Metadata{}, fmt.Errorf("plugin %q has no path", plugin.Name)
 	}
 
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	exitCode, err := runWithMode(ctx, plugin, ModeMetadata, nil, strings.NewReader(""), &stdout, &stderr)
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	stdout := limitedBuffer{limit: maxMetadataOutputBytes, onExceed: cancel}
+	stderr := limitedBuffer{limit: maxMetadataOutputBytes}
+	exitCode, err := runWithMode(runCtx, plugin, ModeMetadata, nil, strings.NewReader(""), &stdout, &stderr)
+	if stdout.exceeded {
+		return Metadata{}, fmt.Errorf("plugin %q metadata output exceeds maximum size of %d bytes", plugin.Name, maxMetadataOutputBytes)
+	}
 	if err != nil {
 		return Metadata{}, err
 	}
@@ -29,12 +64,15 @@ func (Runner) Metadata(ctx context.Context, plugin Plugin) (Metadata, error) {
 	}
 
 	var metadata Metadata
-	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &metadata); err != nil {
-		message := strings.TrimSpace(stderr.String())
+	if err := json.Unmarshal(bytes.TrimSpace(stdout.buf.Bytes()), &metadata); err != nil {
+		message := strings.TrimSpace(stderr.buf.String())
 		if message == "" {
-			message = strings.TrimSpace(stdout.String())
+			message = strings.TrimSpace(stdout.buf.String())
 		}
-		return Metadata{}, fmt.Errorf("plugin %q metadata parse failed: %v", plugin.Name, message)
+		if message != "" {
+			return Metadata{}, fmt.Errorf("plugin %q metadata parse failed (%s): %w", plugin.Name, message, err)
+		}
+		return Metadata{}, fmt.Errorf("plugin %q metadata parse failed: %w", plugin.Name, err)
 	}
 
 	if metadata.APIVersion != MetadataAPIVersion {

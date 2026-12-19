@@ -1,4 +1,4 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "skyplugin",
@@ -11,4 +11,10 @@ go_library(
     ],
     importpath = "github.com/albertocavalcante/sky/pkg/skyplugin",
     visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "skyplugin_test",
+    srcs = ["env_test.go"],
+    embed = [":skyplugin"],
 )

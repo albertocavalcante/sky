@@ -3,11 +3,15 @@ package plugins
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParsePluginType(t *testing.T) {
@@ -133,3 +137,166 @@ func TestRunExec_SignalExitCode(t *testing.T) {
 		t.Fatalf("exit code = %d, want 143", code)
 	}
 }
+
+// wasmInfiniteLoop is a minimal WASI module exporting `_start` with an infinite
+// loop: (module (func (export "_start") (loop (br 0))))
+var wasmInfiniteLoop = []byte{
+	0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // magic + version
+	0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // type section: () -> ()
+	0x03, 0x02, 0x01, 0x00, // function section: func 0 has type 0
+	0x07, 0x0a, 0x01, 0x06, '_', 's', 't', 'a', 'r', 't', 0x00, 0x00, // export "_start"
+	0x0a, 0x09, 0x01, 0x07, 0x00, 0x03, 0x40, 0x0c, 0x00, 0x0b, 0x0b, // code: loop br 0 end
+}
+
+// wasmLargeMemory is a minimal WASI module declaring 5000 memory pages (320 MiB),
+// exceeding the 256 MiB (4096 pages) WASI runtime memory cap.
+var wasmLargeMemory = []byte{
+	0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // magic + version
+	0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // type section: () -> ()
+	0x03, 0x02, 0x01, 0x00, // function section: func 0 has type 0
+	0x05, 0x04, 0x01, 0x00, 0x88, 0x27, // memory section: min=5000 pages (320 MiB)
+	0x07, 0x0a, 0x01, 0x06, '_', 's', 't', 'a', 'r', 't', 0x00, 0x00, // export "_start"
+	0x0a, 0x04, 0x01, 0x02, 0x00, 0x0b, // code: empty func
+}
+
+func TestRunWasm_CancelsOnContextDone(t *testing.T) {
+	wasmPath := filepath.Join(t.TempDir(), "hang.wasm")
+	if err := os.WriteFile(wasmPath, wasmInfiniteLoop, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plugin := Plugin{Name: "hang", Path: wasmPath, Type: TypeWasm}
+
+	t.Run("timeout", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+
+		type res struct {
+			code int
+			err  error
+		}
+		done := make(chan res, 1)
+		go func() {
+			code, err := Runner{}.Run(ctx, plugin, nil, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+			done <- res{code, err}
+		}()
+
+		select {
+		case r := <-done:
+			if !errors.Is(r.err, context.DeadlineExceeded) {
+				t.Fatalf("want DeadlineExceeded, got code=%d err=%v", r.code, r.err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("WASI plugin ignored context timeout")
+		}
+	})
+
+	t.Run("cancel", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(100*time.Millisecond, cancel)
+
+		type res struct {
+			code int
+			err  error
+		}
+		done := make(chan res, 1)
+		go func() {
+			code, err := Runner{}.Run(ctx, plugin, nil, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+			done <- res{code, err}
+		}()
+
+		select {
+		case r := <-done:
+			if !errors.Is(r.err, context.Canceled) {
+				t.Fatalf("want Canceled, got code=%d err=%v", r.code, r.err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("WASI plugin ignored context cancel")
+		}
+	})
+}
+
+func TestRunWasm_MemoryLimitEnforced(t *testing.T) {
+	wasmPath := filepath.Join(t.TempDir(), "bigmem.wasm")
+	if err := os.WriteFile(wasmPath, wasmLargeMemory, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plugin := Plugin{Name: "bigmem", Path: wasmPath, Type: TypeWasm}
+
+	_, err := Runner{}.Run(context.Background(), plugin, nil, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	if err == nil {
+		t.Fatal("expected error for WASM plugin exceeding memory limit")
+	}
+}
+
+func TestRunnerMetadata_WrapsJSONError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script plugins are not supported on windows")
+	}
+	script := filepath.Join(t.TempDir(), "badjson")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho 'not-valid-json'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Runner{}.Metadata(context.Background(), Plugin{Name: "badjson", Path: script, Type: TypeExecutable})
+	if err == nil {
+		t.Fatal("expected parse error")
+	}
+	var syntaxErr *json.SyntaxError
+	if !errors.As(err, &syntaxErr) {
+		t.Fatalf("expected wrapped *json.SyntaxError, got: %v", err)
+	}
+}
+
+func TestRunnerMetadata_BoundedOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script plugins are not supported on windows")
+	}
+	// Emit >1 MiB of spaces followed by valid JSON metadata.
+	script := filepath.Join(t.TempDir(), "huge")
+	body := "#!/bin/sh\ndd if=/dev/zero bs=1024 count=1200 2>/dev/null | tr '\\0' ' '\necho '{\"api_version\":1,\"name\":\"huge\"}'\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Runner{}.Metadata(context.Background(), Plugin{Name: "huge", Path: script, Type: TypeExecutable})
+	if err == nil {
+		t.Fatal("expected error when metadata output exceeds limit")
+	}
+}
+
+func TestPluginEnv_NoColor(t *testing.T) {
+	tests := []struct {
+		name      string
+		skyNoCol  *string
+		noCol     *string
+		wantNoCol bool
+	}{
+		{name: "unset", wantNoCol: false},
+		{name: "sky_zero", skyNoCol: strPtr("0"), wantNoCol: false},
+		{name: "sky_one", skyNoCol: strPtr("1"), wantNoCol: true},
+		{name: "no_color_empty", noCol: strPtr(""), wantNoCol: false},
+		{name: "no_color_nonempty", noCol: strPtr("1"), wantNoCol: true},
+		{name: "sky_zero_and_no_color_empty", skyNoCol: strPtr("0"), noCol: strPtr(""), wantNoCol: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(EnvNoColor, "")
+			t.Setenv("NO_COLOR", "")
+			_ = os.Unsetenv(EnvNoColor)
+			_ = os.Unsetenv("NO_COLOR")
+			if tc.skyNoCol != nil {
+				t.Setenv(EnvNoColor, *tc.skyNoCol)
+			}
+			if tc.noCol != nil {
+				t.Setenv("NO_COLOR", *tc.noCol)
+			}
+
+			env := pluginEnv("demo", ModeExec)
+			got := slices.Contains(env, EnvNoColor+"=1")
+			if got != tc.wantNoCol {
+				t.Fatalf("pluginEnv SKY_NO_COLOR=1 present = %v, want %v (env=%v)", got, tc.wantNoCol, env)
+			}
+		})
+	}
+}
+
+func strPtr(s string) *string { return &s }

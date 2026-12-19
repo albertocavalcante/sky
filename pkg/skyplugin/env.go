@@ -3,7 +3,6 @@ package skyplugin
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 )
 
@@ -48,9 +47,8 @@ func WorkspaceRoot() string {
 }
 
 // ConfigDir returns the Sky configuration directory.
-// If SKY_CONFIG_DIR is not set, it returns the platform-appropriate default:
-//   - Linux/macOS: ~/.config/sky
-//   - Windows: %APPDATA%\sky
+// If SKY_CONFIG_DIR is not set, it returns filepath.Join(os.UserConfigDir(), "sky")
+// (matching internal/plugins.DefaultStore), falling back to ~/.config/sky.
 func ConfigDir() string {
 	if dir := os.Getenv(EnvConfigDir); dir != "" {
 		return dir
@@ -78,11 +76,8 @@ func NoColor() bool {
 	if os.Getenv(EnvNoColor) == "1" {
 		return true
 	}
-	// Also respect the NO_COLOR standard
-	if _, ok := os.LookupEnv("NO_COLOR"); ok {
-		return true
-	}
-	return false
+	// Also respect the NO_COLOR standard (non-empty value disables color).
+	return os.Getenv("NO_COLOR") != ""
 }
 
 // Verbose returns the verbosity level (0-3).
@@ -102,21 +97,15 @@ func Verbose() int {
 	return level
 }
 
-// defaultConfigDir returns the platform-appropriate config directory.
+// defaultConfigDir returns the platform-appropriate config directory,
+// matching os.UserConfigDir() used by internal/plugins.DefaultStore.
 func defaultConfigDir() string {
-	switch runtime.GOOS {
-	case "windows":
-		if appdata := os.Getenv("APPDATA"); appdata != "" {
-			return filepath.Join(appdata, "sky")
-		}
-		home, _ := os.UserHomeDir()
-		return filepath.Join(home, "AppData", "Roaming", "sky")
-	default:
-		// Linux, macOS, etc.
-		if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-			return filepath.Join(xdg, "sky")
-		}
-		home, _ := os.UserHomeDir()
-		return filepath.Join(home, ".config", "sky")
+	if base, err := os.UserConfigDir(); err == nil && base != "" {
+		return filepath.Join(base, "sky")
 	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "sky")
 }

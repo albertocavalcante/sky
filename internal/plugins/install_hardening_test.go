@@ -818,3 +818,112 @@ func TestInstall_ReinstallOverSymlinkToDevZero(t *testing.T) {
 	s, dest, err := reinstallOverSymlink(t, "/dev/zero")
 	checkReplacedSymlink(t, s, dest, err)
 }
+
+func TestInstallFromMarketplace_RemoteRejectsLocalPaths(t *testing.T) {
+	dir := t.TempDir()
+	secret := filepath.Join(dir, "secret.txt")
+	writeTestFile(t, secret, "top-secret-local-file")
+	secretSum := sha256.Sum256([]byte("top-secret-local-file"))
+	secretHex := hex.EncodeToString(secretSum[:])
+
+	remoteBin := []byte("remote-plugin-binary")
+	remoteSum := sha256.Sum256(remoteBin)
+	remoteHex := hex.EncodeToString(remoteSum[:])
+
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index.json":
+			_, _ = w.Write([]byte(marketplaceJSON(t,
+				map[string]any{"name": "abs-local", "url": secret, "sha256": strings.Repeat("0", 64)},
+				map[string]any{"name": "file-scheme", "url": "file://" + secret, "sha256": strings.Repeat("0", 64)},
+				map[string]any{"name": "rel-local", "url": "relative/path", "sha256": strings.Repeat("0", 64)},
+				map[string]any{"name": "good-http", "url": srvURL + "/bin", "sha256": remoteHex},
+			)))
+		case "/bin":
+			_, _ = w.Write(remoteBin)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	srvURL = srv.URL
+
+	s := NewStore(filepath.Join(dir, "root"))
+	if err := s.UpsertMarketplace(Marketplace{Name: "remote", URL: srv.URL + "/index.json"}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	for _, name := range []string{"abs-local", "file-scheme", "rel-local"} {
+		t.Run(name, func(t *testing.T) {
+			_, err := s.InstallFromMarketplace(ctx, name, "remote")
+			if err == nil {
+				t.Fatalf("remote marketplace plugin %q with local path must be rejected", name)
+			}
+			if strings.Contains(err.Error(), secretHex) {
+				t.Fatalf("error leaked local file sha256: %v", err)
+			}
+		})
+	}
+
+	if _, err := s.InstallFromMarketplace(ctx, "good-http", "remote"); err != nil {
+		t.Fatalf("remote marketplace plugin with http URL should succeed: %v", err)
+	}
+}
+
+func TestFetchMarketplaceIndex_ExceedsLimit(t *testing.T) {
+	// Serve a valid JSON index larger than 10 MiB to verify bounding.
+	const payloadSize = 11 << 20
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"plugins":[`))
+		chunk := []byte(strings.Repeat(" ", 64*1024))
+		for written := 0; written < payloadSize; written += len(chunk) {
+			_, _ = w.Write(chunk)
+		}
+		_, _ = w.Write([]byte(`]}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := fetchMarketplaceIndex(context.Background(), Marketplace{Name: "huge", URL: srv.URL})
+	if err == nil {
+		t.Fatal("expected error for oversized marketplace index")
+	}
+}
+
+func TestInstallFromPath_InvalidTypeRejected(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	writeTestFile(t, bin, "x")
+	s := NewStore(filepath.Join(dir, "root"))
+	if _, err := s.InstallFromPath("foo", bin, "1.0", "bogus"); err == nil {
+		t.Fatal("expected invalid plugin type error from InstallFromPath")
+	}
+}
+
+func TestInstallFromPath_TooLarge(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	writeTestFile(t, bin, "123456")
+	s := NewStore(filepath.Join(dir, "root"))
+	if _, err := s.installFromPath("foo", bin, "1.0", TypeExecutable, 5); err == nil {
+		t.Fatal("expected size error from installFromPath")
+	}
+	entries, _ := os.ReadDir(s.PluginsDir())
+	if len(entries) != 0 {
+		t.Fatalf("temp files left behind: %v", entries)
+	}
+}
+
+func TestInstall_RejectsNonRegularDevice(t *testing.T) {
+	if _, err := os.Stat("/dev/null"); err != nil {
+		t.Skip("no /dev/null")
+	}
+	s := NewStore(filepath.Join(t.TempDir(), "root"))
+	if _, err := s.InstallFromPath("foo", "/dev/null", "1.0", TypeExecutable); err == nil {
+		t.Fatal("InstallFromPath must reject non-regular file /dev/null")
+	}
+	if _, err := s.InstallFromURL(context.Background(), "foo", "file:///dev/null", "", "1.0", "", TypeExecutable); err == nil {
+		t.Fatal("InstallFromURL must reject non-regular file /dev/null")
+	}
+}

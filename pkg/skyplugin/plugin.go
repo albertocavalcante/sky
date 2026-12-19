@@ -56,8 +56,17 @@ func Serve(p Plugin) {
 	defer cancel()
 
 	// Run the plugin
-	args := os.Args[1:]
+	if p.Run == nil {
+		cancel()
+		fmt.Fprintln(os.Stderr, "plugin Run function is not configured")
+		os.Exit(1)
+	}
+	var args []string
+	if len(os.Args) > 1 {
+		args = os.Args[1:]
+	}
 	if err := p.Run(ctx, args); err != nil {
+		cancel()
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
