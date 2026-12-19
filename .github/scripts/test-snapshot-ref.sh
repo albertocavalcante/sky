@@ -148,5 +148,17 @@ git -C "$repo" checkout -q --detach "$trusted"
 printf '%s %s\n' "$trusted" "$untrusted" >"$repo/.git/info/grafts"
 reject 'outside captured main history' INPUT_REF="$untrusted"
 rm -f "$repo/.git/info/grafts"
+# Nor may a replace ref.
+git -C "$repo" replace --graft "$trusted" "$untrusted"
+reject 'outside captured main history' INPUT_REF="$untrusted"
+git -C "$repo" replace -d "$trusted" >/dev/null
+
+# Inherited git environment must not redirect or reconfigure the reads.
+git clone -q "file://$repo" "$fixture_dir/other"
+git -C "$fixture_dir/other" checkout -q --detach "$ancestor"
+reject_in "$fixture_dir/other" 'checkout differs from captured main' GIT_DIR="$repo/.git"
+accept "$trusted" GIT_CONFIG_COUNT=1
+accept "$trusted" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=not-a-bool
+accept "$trusted" GIT_CONFIG_PARAMETERS="'core.bare'='not-a-bool'"
 done_ok=1
 echo 'Snapshot trust/selection fixtures pass.'

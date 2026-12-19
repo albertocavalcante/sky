@@ -3,7 +3,11 @@
 # Select data only. Authentication and execution belong to dependent jobs.
 set -euo pipefail
 fail() {
-  echo "Snapshot refused: $*" >&2
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    echo "::error::Snapshot refused: $*" >&2
+  else
+    echo "Snapshot refused: $*" >&2
+  fi
   exit 1
 }
 [[ $# == 1 ]] || fail 'repository required'
@@ -16,12 +20,17 @@ fail() {
 repo=$1
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=file GIT_NO_LAZY_FETCH=1 GIT_GRAFT_FILE=/dev/null
+# Read-only commands run no hooks; the hooksPath override keeps it that way if
+# a hook-running command is ever added.
 read_git() { git --no-replace-objects -C "$repo" -c core.hooksPath=/dev/null -c advice.graftFileDeprecated=false "$@"; }
 [[ $(read_git rev-parse --is-shallow-repository) == false ]] || fail 'full history required'
 [[ $(read_git cat-file -t "$GITHUB_SHA") == commit ]] || fail 'captured main is not a commit'
 [[ $(read_git rev-parse HEAD) == "$GITHUB_SHA" ]] || fail 'checkout differs from captured main'
 selected=${INPUT_REF:-main}
 if [[ "$selected" == main ]]; then selected=$GITHUB_SHA; fi
+# Defence in depth: the exact first-parent match below also refuses anything
+# that is not a full lowercase SHA, and implies ancestry. These two earlier
+# checks give a precise refusal reason and stay correct if that match changes.
 [[ "$selected" =~ ^[0-9a-f]{40}$ ]] || fail 'use main or a full lowercase commit SHA'
 [[ $(read_git cat-file -t "$selected") == commit ]] || fail 'selected object is not a commit'
 read_git merge-base --is-ancestor "$selected" "$GITHUB_SHA" || fail 'selected commit is outside captured main history'
