@@ -150,12 +150,12 @@ func main() {
 
 	text := string(src)
 	// encoding/json never treats a struct as empty, so an absent optional
-	// union field tagged omitempty re-marshals as null. omitzero omits it
-	// while the union's Value is nil.
-	fre := regexp.MustCompile("(?m)^(\\t\\w+ (\\w+)) `json:\"(\\w+),omitempty\"`$")
+	// struct or union field tagged omitempty re-marshals as a zero object or
+	// null. omitzero omits it when the struct (or union's Value) is zero.
+	fre := regexp.MustCompile("(?m)^(\\t\\w+[ \\t]+(\\w+)[ \\t]+)`json:\"(\\w+),omitempty\"`$")
 	text = fre.ReplaceAllStringFunc(text, func(line string) string {
 		typ := fre.FindStringSubmatch(line)[2]
-		if _, isAlias := aliases[typ]; !isAlias && !strings.HasPrefix(typ, "Or_") {
+		if _, isAlias := aliases[typ]; !isAlias && !strings.HasPrefix(typ, "Or_") && structs[typ] == nil {
 			return line
 		}
 		return strings.Replace(line, ",omitempty", ",omitzero", 1)

@@ -12,6 +12,9 @@ go_library(
 
 go_test(
     name = "protocol_test",
-    srcs = ["union_test.go"],
+    srcs = [
+        "omitzero_test.go",
+        "union_test.go",
+    ],
     embed = [":protocol"],
 )
