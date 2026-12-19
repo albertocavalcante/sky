@@ -209,9 +209,17 @@ func TestSharedLoadInsertedOnce(t *testing.T) {
 			t.Errorf("%s appears %d times in\n%s", load, n, got)
 		}
 	}
-	first, _ := fixPass(t, d, "BUILD", src)
-	if n := strings.Count(first, "load("); n != 1 {
-		t.Errorf("first pass inserted %d loads, want 1 (distinct insertions at one offset conflict):\n%s", n, first)
+	// Follow-up review C: the two different load insertions at one offset
+	// are merged in sorted order in the first pass; a second pass changes
+	// nothing.
+	first, applied := fixPass(t, d, "BUILD", src)
+	want := "load(\"@rules_cc//cc:cc_library.bzl\", \"cc_library\")\n\n" +
+		"load(\"@rules_cc//cc:cc_test.bzl\", \"cc_test\")\n\n" + src
+	if first != want || applied != 2 {
+		t.Errorf("first pass applied %d fixes:\n%s\nwant\n%s", applied, first, want)
+	}
+	if second, applied := fixPass(t, d, "BUILD", first); applied != 0 {
+		t.Errorf("second pass applied %d fixes:\n%s", applied, second)
 	}
 }
 

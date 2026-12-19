@@ -40,3 +40,26 @@ func TestApplyFixesSameStartIsDeterministic(t *testing.T) {
 		}
 	}
 }
+
+// Different insertions at the same line start, such as two load statements
+// needed by different findings, are applied together in Content order.
+func TestApplyFixesMergesInsertionsAtLineStart(t *testing.T) {
+	content := []byte("a()\n\nb()\n")
+	loadB := &Replacement{Start: 0, End: 0, Content: "load(\":b.bzl\", \"b\")\n\n"}
+	loadA := &Replacement{Start: 0, End: 0, Content: "load(\":a.bzl\", \"a\")\n\n"}
+	for _, fixes := range [][]*Replacement{{loadB, loadA}, {loadA, loadB}} {
+		fixed, applied, skipped := ApplyFixes(content, fixes)
+		want := "load(\":a.bzl\", \"a\")\n\nload(\":b.bzl\", \"b\")\n\na()\n\nb()\n"
+		if string(fixed) != want || applied != 2 || skipped != 0 {
+			t.Errorf("got %q applied %d skipped %d; want %q, 2, 0", fixed, applied, skipped, want)
+		}
+	}
+	// Mid-line insertions, or ones without a final newline, still conflict.
+	_, applied, skipped := ApplyFixes(content, []*Replacement{
+		{Start: 1, End: 1, Content: "x\n"},
+		{Start: 1, End: 1, Content: "y\n"},
+	})
+	if applied != 1 || skipped != 1 {
+		t.Errorf("mid-line insertions: applied %d skipped %d; want 1, 1", applied, skipped)
+	}
+}

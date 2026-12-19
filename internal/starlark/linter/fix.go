@@ -43,10 +43,11 @@ func (r *FixResult) Diff() string {
 
 // ApplyFixes applies the given fixes to the content.
 // Fixes are applied in reverse order (from end to start) to preserve byte offsets.
-// Identical fixes (same Start, End and Content) are applied once. Of fixes
-// that overlap or start at the same offset, the first in (Start, End,
-// Content) order wins and the others are skipped, so the result does not
-// depend on the order of fixes.
+// Identical fixes (same Start, End and Content) are applied once. Insertions
+// of whole lines at the same line start (such as two load statements) are
+// applied together, in Content order. Of other fixes that overlap or start
+// at the same offset, the first in (Start, End, Content) order wins and the
+// others are skipped, so the result does not depend on the order of fixes.
 func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
 	// Filter out nil fixes and validate
 	var validFixes []*Replacement
@@ -60,16 +61,25 @@ func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
 	})
 
 	var accepted []*Replacement
-	skipped := 0
+	applied, skipped := 0, 0
 	for i, fix := range validFixes {
 		if i > 0 && *fix == *validFixes[i-1] {
 			continue // a duplicate of the previous fix
 		}
-		if n := len(accepted); n > 0 && (fix.Start < accepted[n-1].End || fix.Start == accepted[n-1].Start) {
-			skipped++
-			continue
+		if n := len(accepted); n > 0 {
+			last := accepted[n-1]
+			if fix.Start == last.Start && insertsLines(content, fix) && insertsLines(content, last) {
+				accepted[n-1] = &Replacement{Start: last.Start, End: last.End, Content: last.Content + fix.Content}
+				applied++
+				continue
+			}
+			if fix.Start < last.End || fix.Start == last.Start {
+				skipped++
+				continue
+			}
 		}
 		accepted = append(accepted, fix)
+		applied++
 	}
 
 	// Accepted fixes start at strictly increasing offsets; apply from the end.
@@ -77,7 +87,14 @@ func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
 	for i := len(accepted) - 1; i >= 0; i-- {
 		result = applyFix(result, accepted[i])
 	}
-	return result, len(accepted), skipped
+	return result, applied, skipped
+}
+
+// insertsLines reports whether fix inserts whole lines: it replaces nothing,
+// starts at a line start and ends with a newline.
+func insertsLines(content []byte, fix *Replacement) bool {
+	return fix.Start == fix.End && strings.HasSuffix(fix.Content, "\n") &&
+		(fix.Start == 0 || content[fix.Start-1] == '\n')
 }
 
 // applyFix applies a single fix to content.
