@@ -4,8 +4,9 @@
 # never-rewrite rules; its offline tests run in CI (Shell Lint job).
 #
 # Trust boundary: only this job reads the Eukia private key, and only from
-# main, because the key lives in the sky-action-sync environment whose
-# deployment branch policy admits main alone. The key goes to GitHub's own
+# main. The control is the sky-action-sync environment, which holds the key
+# and whose deployment branch policy admits main alone; the job's `if:` is
+# only a second line. The key goes to GitHub's own
 # token action, which mints a one-hour token for sky-action only with
 # contents: write and revokes it when the job ends. No third-party action,
 # container image or JVM runs in this job.
@@ -24,7 +25,10 @@ on:
 
 permissions: {}
 
-# Publish runs one at a time, in order; a run never cancels another mid-push.
+# One publish at a time, and a running publish is never cancelled mid-push.
+# GitHub keeps at most one pending run per group: a newer pending run replaces
+# an older pending one, which is harmless because every run publishes the
+# main it sees at checkout.
 concurrency:
   group: sky-action-sync
   cancel-in-progress: false
@@ -32,7 +36,7 @@ concurrency:
 jobs:
   publish:
     name: Publish sky-action
-    # Defence in depth on top of the environment's branch policy.
+    # Second line only; the environment's branch policy is the control.
     if: github.repository == 'albertocavalcante/sky' && github.ref == 'refs/heads/main'
     # GitHub-hosted and ephemeral: this job holds a write token.
     runs-on: ubuntu-24.04
@@ -51,6 +55,8 @@ jobs:
           fi
 
       # Full history: the mirror maps every commit that touched sky-action/.
+      # fetch-depth: 0 also fetches every branch, so origin/main below is the
+      # tip of main when this step ran, even for an old run being re-run.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
@@ -74,5 +80,5 @@ jobs:
           --prefix sky-action
           --dest https://github.com/albertocavalcante/sky-action.git
           --branch main
-          --source-ref "$GITHUB_SHA"
+          --source-ref refs/remotes/origin/main
           --source-label albertocavalcante/sky
