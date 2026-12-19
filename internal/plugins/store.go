@@ -153,7 +153,7 @@ func (s *Store) loadPluginsNL() ([]Plugin, error) {
 	}
 
 	if s.cachedPlugins != nil && info.ModTime().Equal(s.pluginsModTime) {
-		return s.cachedPlugins, nil
+		return clonePlugins(s.cachedPlugins), nil
 	}
 
 	var plugins []Plugin
@@ -180,7 +180,19 @@ func (s *Store) loadPluginsNL() ([]Plugin, error) {
 
 	s.cachedPlugins = plugins
 	s.pluginsModTime = info.ModTime()
-	return plugins, nil
+	return clonePlugins(plugins), nil
+}
+
+func clonePlugins(src []Plugin) []Plugin {
+	out := make([]Plugin, len(src))
+	copy(out, src)
+	return out
+}
+
+func cloneMarketplaces(src []Marketplace) []Marketplace {
+	out := make([]Marketplace, len(src))
+	copy(out, src)
+	return out
 }
 
 // savePlugins persists the plugin list and invalidates the cache.
@@ -324,7 +336,7 @@ func (s *Store) loadMarketplacesNL() ([]Marketplace, error) {
 	}
 
 	if s.cachedMarketplaces != nil && info.ModTime().Equal(s.marketplacesModTime) {
-		return s.cachedMarketplaces, nil
+		return cloneMarketplaces(s.cachedMarketplaces), nil
 	}
 
 	var marketplaces []Marketplace
@@ -340,7 +352,7 @@ func (s *Store) loadMarketplacesNL() ([]Marketplace, error) {
 
 	s.cachedMarketplaces = marketplaces
 	s.marketplacesModTime = info.ModTime()
-	return marketplaces, nil
+	return cloneMarketplaces(marketplaces), nil
 }
 
 // saveMarketplaces persists the marketplace list and invalidates the cache.
@@ -373,6 +385,8 @@ func (s *Store) UpsertMarketplace(marketplace Marketplace) error {
 			return err
 		}
 
+		// Work on a copy so a failed save never mutates cached state.
+		marketplaces = cloneMarketplaces(marketplaces)
 		replaced := false
 		for i := range marketplaces {
 			if marketplaces[i].Name == marketplace.Name {

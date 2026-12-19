@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
+
+// maxMarketplaceIndexBytes caps the size of a fetched marketplace index JSON.
+const maxMarketplaceIndexBytes = 10 << 20
 
 // SearchMarketplaces returns plugins matching the query across marketplaces.
 func (s *Store) SearchMarketplaces(ctx context.Context, query, marketplaceName string) ([]SearchResult, error) {
@@ -98,6 +101,9 @@ func (s *Store) ResolveMarketplacePlugin(ctx context.Context, name, marketplaceN
 				if plugin.Type != "" && plugin.Type != TypeExecutable && plugin.Type != TypeWasm {
 					return Marketplace{}, MarketplacePlugin{}, fmt.Errorf("plugin %q in marketplace %q has invalid type %q", name, marketplace.Name, plugin.Type)
 				}
+				if isHTTPURL(marketplace.URL) && !isHTTPURL(plugin.URL) {
+					return Marketplace{}, MarketplacePlugin{}, fmt.Errorf("plugin %q in remote marketplace %q must use an http:// or https:// url", name, marketplace.Name)
+				}
 				return marketplace, plugin, nil
 			}
 		}
@@ -117,9 +123,9 @@ func (s *Store) ResolveMarketplacePlugin(ctx context.Context, name, marketplaceN
 
 func fetchMarketplaceIndex(ctx context.Context, marketplace Marketplace) (MarketplaceIndex, error) {
 	source := marketplace.URL
-	var decoder *json.Decoder
+	var reader io.Reader
 
-	if strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://") {
+	if isHTTPURL(source) {
 		client := &http.Client{Timeout: 10 * time.Second}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 		if err != nil {
@@ -133,19 +139,27 @@ func fetchMarketplaceIndex(ctx context.Context, marketplace Marketplace) (Market
 		if resp.StatusCode != http.StatusOK {
 			return MarketplaceIndex{}, fmt.Errorf("marketplace %q: unexpected status %s", marketplace.Name, resp.Status)
 		}
-		decoder = json.NewDecoder(resp.Body)
+		reader = resp.Body
 	} else {
 		path := strings.TrimPrefix(source, "file://")
-		file, err := os.Open(path)
+		file, err := openRegularFile(path)
 		if err != nil {
 			return MarketplaceIndex{}, fmt.Errorf("marketplace %q: %w", marketplace.Name, err)
 		}
 		defer func() { _ = file.Close() }()
-		decoder = json.NewDecoder(file)
+		reader = file
+	}
+
+	data, err := io.ReadAll(io.LimitReader(reader, maxMarketplaceIndexBytes+1))
+	if err != nil {
+		return MarketplaceIndex{}, fmt.Errorf("marketplace %q: %w", marketplace.Name, err)
+	}
+	if int64(len(data)) > maxMarketplaceIndexBytes {
+		return MarketplaceIndex{}, fmt.Errorf("marketplace %q: index exceeds maximum size of %d bytes", marketplace.Name, maxMarketplaceIndexBytes)
 	}
 
 	var index MarketplaceIndex
-	if err := decoder.Decode(&index); err != nil {
+	if err := json.Unmarshal(data, &index); err != nil {
 		return MarketplaceIndex{}, fmt.Errorf("marketplace %q: %w", marketplace.Name, err)
 	}
 	return index, nil
