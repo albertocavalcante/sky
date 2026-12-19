@@ -35,10 +35,14 @@ jobs:
         if: github.event_name != 'pull_request'
         shell: bash
         run: |
-          [[ "$GITHUB_REPOSITORY" == albertocavalcante/sky ]]
-          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
-          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]]
-          [[ "$GITHUB_WORKFLOW_REF" == albertocavalcante/sky/.github/workflows/release.yml@refs/heads/main ]]
+          fail() {
+            echo "::error::Snapshot refused: $*"
+            exit 1
+          }
+          [[ "$GITHUB_REPOSITORY" == albertocavalcante/sky ]] || fail 'wrong repository'
+          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || fail 'wrong event'
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]] || fail 'protected main required'
+          [[ "$GITHUB_WORKFLOW_REF" == albertocavalcante/sky/.github/workflows/release.yml@refs/heads/main ]] || fail 'trusted workflow required'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -62,10 +66,14 @@ jobs:
       - name: Require the protected main workflow
         shell: bash
         run: |
-          [[ "$GITHUB_REPOSITORY" == albertocavalcante/sky ]]
-          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
-          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]]
-          [[ "$GITHUB_WORKFLOW_REF" == albertocavalcante/sky/.github/workflows/release.yml@refs/heads/main ]]
+          fail() {
+            echo "::error::Snapshot refused: $*"
+            exit 1
+          }
+          [[ "$GITHUB_REPOSITORY" == albertocavalcante/sky ]] || fail 'wrong repository'
+          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || fail 'wrong event'
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]] || fail 'protected main required'
+          [[ "$GITHUB_WORKFLOW_REF" == albertocavalcante/sky/.github/workflows/release.yml@refs/heads/main ]] || fail 'trusted workflow required'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -77,7 +85,7 @@ jobs:
           INPUT_REF: ${{ inputs.ref }}
         shell: bash
         run: |
-          read_git() { GIT_GRAFT_FILE=/dev/null git --no-replace-objects -C "$GITHUB_WORKSPACE" -c core.hooksPath=/dev/null "$@"; }
+          read_git() { GIT_GRAFT_FILE=/dev/null git --no-replace-objects -C "$GITHUB_WORKSPACE" -c core.hooksPath=/dev/null -c advice.graftFileDeprecated=false "$@"; }
           commit=$(.github/scripts/resolve-snapshot.sh "$GITHUB_WORKSPACE")
           commit_date=$(read_git show -s --format=%cI "$commit")
           timestamp=$(date -u -d "$commit_date" +%Y%m%d%H%M%S)
@@ -95,7 +103,13 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write
+      id-token: write # OIDC federation for octo-sts (private module auth)
+    env:
+      SNAPSHOT_VERSION: ${{ needs.resolve.outputs.version }}
+      SNAPSHOT_COMMIT: ${{ needs.resolve.outputs.commit }}
+      SNAPSHOT_DATE: ${{ needs.resolve.outputs.date }}
+      SNAPSHOT_PLATFORM: ${{ matrix.goos }}-${{ matrix.goarch }}
+      SNAPSHOT_SUFFIX: ${{ matrix.suffix }}
 
     strategy:
       fail-fast: false
@@ -122,12 +136,14 @@ jobs:
         id: scratch
         run: |
           scratch=$(mktemp -d "$RUNNER_TEMP/snapshot.XXXXXX")
-          mkdir "$scratch/mod" "$scratch/tmp" "$scratch/build"
+          # dist/ lives outside src/ so the source tree cannot shape the artifact.
+          mkdir "$scratch/mod" "$scratch/tmp" "$scratch/build" "$scratch/dist"
           {
             printf 'GOMODCACHE=%s/mod\n' "$scratch"
             printf 'GOTMPDIR=%s/tmp\n' "$scratch"
             printf 'TMPDIR=%s/tmp\n' "$scratch"
             printf 'GOCACHE=%s/build\n' "$scratch"
+            printf 'SNAPSHOT_DIST=%s/dist\n' "$scratch"
           } >>"$GITHUB_ENV"
           printf 'dir=%s\n' "$scratch" >>"$GITHUB_OUTPUT"
       # Actions always come from the workflow's own trusted commit (protected
@@ -155,27 +171,20 @@ jobs:
       - name: Build sky minimal
         working-directory: src
         env:
-          SNAPSHOT_VERSION: ${{ needs.resolve.outputs.version }}
-          SNAPSHOT_COMMIT: ${{ needs.resolve.outputs.commit }}
-          SNAPSHOT_DATE: ${{ needs.resolve.outputs.date }}
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: 0
         run: |
-          mkdir -p dist
           go build -trimpath -ldflags="-s -w \
             -X github.com/albertocavalcante/sky/internal/version.version=$SNAPSHOT_VERSION \
             -X github.com/albertocavalcante/sky/internal/version.commit=$SNAPSHOT_COMMIT \
             -X github.com/albertocavalcante/sky/internal/version.date=$SNAPSHOT_DATE" \
-            -o dist/sky-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }} \
+            -o "$SNAPSHOT_DIST/sky-$SNAPSHOT_PLATFORM$SNAPSHOT_SUFFIX" \
             ./cmd/sky
 
       - name: Build sky full
         working-directory: src
         env:
-          SNAPSHOT_VERSION: ${{ needs.resolve.outputs.version }}
-          SNAPSHOT_COMMIT: ${{ needs.resolve.outputs.commit }}
-          SNAPSHOT_DATE: ${{ needs.resolve.outputs.date }}
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: 0
@@ -184,15 +193,12 @@ jobs:
             -X github.com/albertocavalcante/sky/internal/version.version=$SNAPSHOT_VERSION \
             -X github.com/albertocavalcante/sky/internal/version.commit=$SNAPSHOT_COMMIT \
             -X github.com/albertocavalcante/sky/internal/version.date=$SNAPSHOT_DATE" \
-            -o dist/sky_full-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }} \
+            -o "$SNAPSHOT_DIST/sky_full-$SNAPSHOT_PLATFORM$SNAPSHOT_SUFFIX" \
             ./cmd/sky
 
       - name: Build standalone tools
         working-directory: src
         env:
-          SNAPSHOT_VERSION: ${{ needs.resolve.outputs.version }}
-          SNAPSHOT_COMMIT: ${{ needs.resolve.outputs.commit }}
-          SNAPSHOT_DATE: ${{ needs.resolve.outputs.date }}
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: 0
@@ -202,19 +208,21 @@ jobs:
               -X github.com/albertocavalcante/sky/internal/version.version=$SNAPSHOT_VERSION \
               -X github.com/albertocavalcante/sky/internal/version.commit=$SNAPSHOT_COMMIT \
               -X github.com/albertocavalcante/sky/internal/version.date=$SNAPSHOT_DATE" \
-              -o dist/${tool}-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }} \
-              ./cmd/${tool}
+              -o "$SNAPSHOT_DIST/$tool-$SNAPSHOT_PLATFORM$SNAPSHOT_SUFFIX" \
+              "./cmd/$tool"
           done
 
       - name: Create checksums
-        working-directory: src/dist
-        run: sha256sum ./* > checksums-${{ matrix.goos }}-${{ matrix.goarch }}.txt
+        run: |
+          cd "$SNAPSHOT_DIST"
+          sha256sum ./* >"checksums-$SNAPSHOT_PLATFORM.txt"
 
       - name: Upload snapshot artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sky-${{ needs.resolve.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: src/dist/
+          path: ${{ steps.scratch.outputs.dir }}/dist/
+          if-no-files-found: error
           retention-days: 30
       - name: Remove private build scratch
         if: always() && steps.scratch.outcome == 'success'
@@ -227,7 +235,7 @@ jobs:
 
   summary:
     name: Snapshot Summary
-    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     needs: [resolve, build]
     if: always() && needs.resolve.result == 'success'
     timeout-minutes: 5

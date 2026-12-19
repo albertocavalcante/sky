@@ -74,7 +74,13 @@ The build job loads the auth and Go setup actions from the workflow's own
 trusted commit (protected `main`) and checks the selected commit out into `src/`
 as sources only, so the selected commit cannot supply action code. Builds run on
 GitHub-hosted runners with the Go build and module caches in a private scratch
-directory that is deleted afterwards.
+directory that is deleted afterwards. Binaries and checksums are written to that
+scratch directory too, outside `src/`, so only files the build produced are
+uploaded.
+
+These checks decide what the Snapshot workflow on `main` builds with
+credentials. They do not decide which sky workflows can obtain credentials; the
+octo-sts trust policies in the private module repositories do.
 
 Every platform build and its summary use the same validated commit and version.
 Snapshot builds fetch private modules with short-lived authentication into a
