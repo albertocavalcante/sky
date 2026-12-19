@@ -13,6 +13,7 @@ go_test(
         "atomicfile_longpath_unix_test.go",
         "atomicfile_test.go",
         "atomicfile_unix_test.go",
+        "replace_unix_test.go",
     ],
     embed = [":atomicfile"],
 )

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/pmezard/go-difflib/difflib"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
@@ -215,7 +216,7 @@ func (sm *SnapshotManager) writeSnapshot(path, content string) error {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(content), 0644)
+	return atomicfile.Replace(path, []byte(content), 0o644)
 }
 
 // Updates returns the list of snapshots that were created or updated.

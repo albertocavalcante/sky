@@ -1,0 +1,15 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "diffutil",
+    srcs = ["diffutil.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/diffutil",
+    visibility = ["//:__subpackages__"],
+    deps = ["@com_github_pmezard_go_difflib//difflib"],
+)
+
+go_test(
+    name = "diffutil_test",
+    srcs = ["diffutil_test.go"],
+    embed = [":diffutil"],
+)

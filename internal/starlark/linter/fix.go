@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/albertocavalcante/sky/internal/atomicfile"
+	"github.com/albertocavalcante/sky/internal/diffutil"
 	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
-	"github.com/pmezard/go-difflib/difflib"
 )
 
 // FixResult represents the result of applying fixes to a file.
@@ -35,15 +36,7 @@ func (r *FixResult) HasChanges() bool {
 
 // Diff returns a unified diff between original and fixed content.
 func (r *FixResult) Diff() string {
-	diff := difflib.UnifiedDiff{
-		A:        difflib.SplitLines(string(r.OriginalContent)),
-		B:        difflib.SplitLines(string(r.FixedContent)),
-		FromFile: r.Path,
-		ToFile:   r.Path,
-		Context:  3,
-	}
-	text, _ := difflib.GetUnifiedDiffString(diff)
-	return text
+	return diffutil.Unified(r.Path, r.Path, r.OriginalContent, r.FixedContent)
 }
 
 // ApplyFixes applies the given fixes to the content.
@@ -165,7 +158,7 @@ func fixFile(path string, findings []Finding) (FixResult, error) {
 func WriteFixResults(results []FixResult) error {
 	for _, r := range results {
 		if r.HasChanges() {
-			if err := os.WriteFile(r.Path, r.FixedContent, 0644); err != nil {
+			if err := atomicfile.Replace(r.Path, r.FixedContent, 0o644); err != nil {
 				return fmt.Errorf("writing %s: %w", r.Path, err)
 			}
 		}

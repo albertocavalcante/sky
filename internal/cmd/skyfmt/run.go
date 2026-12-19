@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/atomicfile"
+	"github.com/albertocavalcante/sky/internal/diffutil"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/version"
@@ -246,7 +248,7 @@ func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.
 		}
 
 		if writeFlag {
-			if err := os.WriteFile(path, result.Formatted, 0644); err != nil {
+			if err := atomicfile.Replace(path, result.Formatted, 0o644); err != nil {
 				writef(stderr, "skyfmt: %s: %v\n", path, err)
 				hasError = true
 				continue
@@ -336,31 +338,17 @@ func isRegularEntry(path string, d os.DirEntry) bool {
 	return st.Mode().IsRegular()
 }
 
-// computeDiff returns a unified diff between original and formatted content.
-// This is a simple line-by-line diff.
+// computeDiff returns a unified diff between original and formatted content,
+// or "" when they are equal. A relative path gets git's a/ and b/ prefixes so
+// the output applies with a plain "git apply" (or "patch -p1") from the
+// directory skyfmt ran in; an absolute path or stdin keeps its name as is.
 func computeDiff(path string, original, formatted []byte) string {
-	if bytes.Equal(original, formatted) {
-		return ""
+	from, to := path, path
+	if !filepath.IsAbs(path) && !strings.HasPrefix(path, "<") {
+		slashed := filepath.ToSlash(filepath.Clean(path))
+		from, to = "a/"+slashed, "b/"+slashed
 	}
-
-	var buf strings.Builder
-	_, _ = buf.WriteString(fmt.Sprintf("--- %s\n", path))
-	_, _ = buf.WriteString(fmt.Sprintf("+++ %s\n", path))
-
-	origLines := strings.Split(string(original), "\n")
-	fmtLines := strings.Split(string(formatted), "\n")
-
-	// Simple diff: show all changes
-	// For a production tool, we'd use a proper diff algorithm
-	_, _ = buf.WriteString("@@ -1 +1 @@\n")
-	for _, line := range origLines {
-		_, _ = buf.WriteString("-" + line + "\n")
-	}
-	for _, line := range fmtLines {
-		_, _ = buf.WriteString("+" + line + "\n")
-	}
-
-	return buf.String()
+	return diffutil.Unified(from, to, original, formatted)
 }
 
 // Helper functions for writing output.
@@ -370,7 +358,7 @@ func computeDiff(path string, original, formatted []byte) string {
 //  2. If we can't write error messages, we can't report the write failure either
 //  3. The exit code still reflects the actual operation status
 //
-// Note: File output (-w flag) uses os.WriteFile which handles errors properly.
+// Note: File output (-w flag) goes through atomicfile.Replace, which reports errors.
 func writef(w io.Writer, format string, args ...any) {
 	_, _ = fmt.Fprintf(w, format, args...)
 }

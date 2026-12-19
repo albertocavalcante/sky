@@ -3,7 +3,9 @@
 package atomicfile
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -20,6 +22,28 @@ func Write(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return WriteExact(path, data, mode)
+}
+
+// Replace is Write for files that are edited in place: it follows symlinks, so
+// a symlinked path stays a symlink and its target receives the new content.
+// The original bytes survive any failure, because nothing is truncated: the
+// content is written to a temporary file in the target's directory and renamed
+// over the target. That directory must therefore be writable; when it is not,
+// Replace fails with the underlying error and leaves the file untouched. A
+// dangling symlink is an error rather than being replaced by a regular file.
+// The replacement is a new inode, so extra hard links to the old file keep the
+// old content.
+func Replace(path string, data []byte, perm os.FileMode) error {
+	target, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		if _, lerr := os.Lstat(path); lerr == nil {
+			return fmt.Errorf("%s is a dangling symlink: %w", path, err)
+		}
+		target = path // no such file yet: create it
+	} else if err != nil {
+		return err
+	}
+	return Write(target, data, perm)
 }
 
 // WriteExact atomically replaces path with data and gives the new file
@@ -45,6 +69,11 @@ func WriteExact(path string, data []byte, mode os.FileMode) error {
 		return fail(err)
 	}
 	if _, err := tmp.Write(data); err != nil {
+		return fail(err)
+	}
+	// Flush to disk before the rename so a crash cannot leave the new name
+	// pointing at empty or partial content.
+	if err := tmp.Sync(); err != nil {
 		return fail(err)
 	}
 	if err := tmp.Close(); err != nil {

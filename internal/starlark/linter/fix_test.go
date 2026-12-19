@@ -195,3 +195,13 @@ func findSubstring(s, substr string) bool {
 	}
 	return false
 }
+
+// A final line without a newline must stay distinguishable from one with it,
+// and carry git's marker so the diff stays applicable.
+func TestFixResult_DiffNoTrailingNewline(t *testing.T) {
+	r := FixResult{Path: "f.bzl", OriginalContent: []byte("a\nb"), FixedContent: []byte("a\nb\n")}
+	want := "--- f.bzl\n+++ f.bzl\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+b\n"
+	if got := r.Diff(); got != want {
+		t.Errorf("Diff() =\n%q\nwant\n%q", got, want)
+	}
+}
