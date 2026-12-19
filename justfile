@@ -138,10 +138,18 @@ formatdiff *args:
     go build -o build/formatdiff/skyfmt ./cmd/skyfmt
     go run ./tools/formatdiff -skyfmt build/formatdiff/skyfmt -buildifier "$buildifier" {{args}}
 
-# Re-pin output_sha256 for every allowlisted difference in corpus/allowlist.json.
-# Run `just formatdiff` first and read the diffs: re-pinning accepts the engine's
-# current output for those files, so also re-check each entry's reason and issue.
-formatdiff-update:
+# Re-pin output_sha256 for the allowlist entries of ONE corpus file, given as a
+# path relative to the corpus root (for example bazel/build/select_messy.BUILD.txt).
+# Run `just formatdiff` first and read that file's diff: re-pinning accepts the
+# engine's current output for it, so also re-check the entry's reason and issue.
+# A new entry is added to corpus/allowlist.json with "output_sha256": "pending".
+formatdiff-update file:
+    @just formatdiff -update-file={{file}}
+
+# Re-pin EVERY allowlisted difference at once. This can hide a regression among
+# intended changes; prefer `just formatdiff-update FILE` and review the diff of
+# each file you re-pin.
+formatdiff-update-all:
     @just formatdiff -update
 
 # Remove the downloaded buildifier and the build outputs of `just formatdiff`.

@@ -195,8 +195,9 @@ The `bazel` profile is checked by a differential test. For each file in `interna
 
 ```bash
 just formatdiff         # download and verify buildifier, build skyfmt, run the comparison
-just formatdiff-update  # re-pin the output hashes of allowlisted differences (read the diffs first)
-just formatdiff-clean   # remove the downloaded binary and build outputs
+just formatdiff-update FILE  # re-pin the output hash of one allowlisted file (read its diff first)
+just formatdiff-update-all   # re-pin every allowlisted difference at once (can hide a regression)
+just formatdiff-clean        # remove the downloaded binary and build outputs
 ```
 
 The harness is `tools/formatdiff`. `tools/formatdiff/fetch-buildifier.sh` downloads the release binary named in the script, checks its SHA-256 against the pinned value and refuses to use it on any mismatch. Update the version and the checksums together, taking the checksums from the official release assets. The run prints a per-file, per-engine table and a unified diff for every unexpected mismatch, and exits non-zero when:
@@ -206,7 +207,11 @@ The harness is `tools/formatdiff`. `tools/formatdiff/fetch-buildifier.sh` downlo
 - an allowlisted pair's output is not the output pinned in the entry (`output_sha256`), or
 - a tool fails: a skyfmt crash, a timeout or a non-zero exit is never an allowed difference, and neither is empty output or output that `buildifier` cannot parse.
 
-The stale-entry rule keeps the allowlist honest: fixing a difference forces its entry to be deleted in the same change. The pinned hash means an entry covers exactly the known difference, not any difference: if the engine's output for that file changes in any way, the run fails until someone has read the new diff and run `just formatdiff-update`, then re-checked the entry's reason and issue. A hung tool aborts the whole run (per-call limit 60 s, whole run 10 min, `-timeout` to change it) and its process group is killed.
+The stale-entry rule keeps the allowlist honest: fixing a difference forces its entry to be deleted in the same change. The pinned hash means an entry covers exactly the known difference, not any difference: if the engine's output for that file changes in any way, the run fails until someone has read the new diff and run `just formatdiff-update FILE`, then re-checked the entry's reason and issue. Re-pin one file at a time (`just formatdiff-update FILE`, with FILE relative to the corpus root); `just formatdiff-update-all` exists but re-pins every entry together, which can hide a regression among intended changes. A hung tool aborts the whole run (per-call limit 60 s, whole run 10 min, `-timeout` to change it) and its process group is killed.
+
+### Reading the table
+
+The `buildtools` column runs the same `bazelbuild/buildtools` library that `buildifier` is built from, so a full match is expected. It mainly detects version drift between the buildtools module pinned in `go.mod` and the pinned `buildifier` release (v8.5.1). The `cst` column is the real signal.
 
 ### Adding an allowlist entry
 
@@ -219,8 +224,8 @@ Corpus files live at `<dialect>/<type>/<file>`; the `<type>` directory (`build`,
   "oracle": "buildifier",
   "reason": "Lists inside select() are neither sorted nor expanded",
   "issue": "#152",
-  "output_sha256": "<run just formatdiff-update to fill this in>"
+  "output_sha256": "pending"
 }
 ```
 
-`reason` must say what differs, `issue` (for example `#152` or `#148, #152`) must name the open tracking issue, so open it first, and `output_sha256` is filled in by `just formatdiff-update`. All three are required. Never add an entry to silence a new, unexplained difference.
+`reason` must say what differs, `issue` (for example `#152` or `#148, #152`) must name the open tracking issue, so open it first, and `output_sha256` starts as the literal `pending`. Read the file's diff first (the failing `just formatdiff` run prints it), add the entry, then `just formatdiff-update bazel/build/select_messy.BUILD.txt` pins the real digest. Only an update run accepts `pending`; a normal run rejects it. All three fields are required. Never add an entry to silence a new, unexplained difference.

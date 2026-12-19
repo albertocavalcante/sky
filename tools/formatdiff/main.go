@@ -7,8 +7,14 @@
 // allowlist with a reason, an issue and the SHA-256 of the engine's actual
 // output, so a known difference cannot silently turn into a different (or
 // empty) one. An allowlist entry whose pair now matches is stale and also
-// fails, so the list stays honest. Run with -update to re-pin the hashes
-// after inspecting the new output.
+// fails, so the list stays honest. Re-pin a hash after inspecting the new
+// output with -update-file=<corpus path> (one entry; repeatable) or -update
+// (all entries).
+//
+// Reading the table: the buildtools column runs the same bazelbuild/buildtools
+// library the oracle is built from, so a full match is expected. It mainly
+// detects version drift between the buildtools module pinned in go.mod and the
+// pinned buildifier release. The cst column is the real signal.
 //
 // Corpus layout: <corpus>/<dialect>/<type>/<file>, where <type> is one of
 // build, bzl, module or workspace. The directory, not the file name, picks
@@ -112,8 +118,14 @@ type Problem struct {
 	File, Engine, Message string
 }
 
-// loadAllowlist reads and validates the allowlist.
-func loadAllowlist(path string) ([]AllowEntry, error) {
+// pendingHash is the placeholder for the output_sha256 of a newly added entry.
+// Only an -update run accepts it, and only for the files it re-pins.
+const pendingHash = "pending"
+
+// loadAllowlist reads and validates the allowlist. With allowPending, an
+// output_sha256 of pendingHash is accepted (update runs only); every other run
+// requires a real digest.
+func loadAllowlist(path string, allowPending bool) ([]AllowEntry, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -134,8 +146,8 @@ func loadAllowlist(path string) ([]AllowEntry, error) {
 			return nil, fmt.Errorf("%s: entry %d needs file, engine and reason", path, i)
 		case !issueRef.MatchString(e.Issue):
 			return nil, fmt.Errorf("%s: entry %d (%s): issue %q is required and must look like \"#123\" or \"#12, #34\"", path, i, e.File, e.Issue)
-		case !sha256Ref.MatchString(e.OutputSHA256):
-			return nil, fmt.Errorf("%s: entry %d (%s): output_sha256 is required (run `just formatdiff-update` after inspecting the output)", path, i, e.File)
+		case !sha256Ref.MatchString(e.OutputSHA256) && !(allowPending && e.OutputSHA256 == pendingHash):
+			return nil, fmt.Errorf("%s: entry %d (%s): output_sha256 must be a SHA-256 digest (for a new entry write %q and run `just formatdiff-update FILE` after inspecting the output)", path, i, e.File, pendingHash)
 		case e.Oracle != oracleName:
 			return nil, fmt.Errorf("%s: entry %d (%s): oracle must be %q", path, i, e.File, oracleName)
 		case !isEngine(e.Engine):
@@ -185,7 +197,7 @@ func evaluate(results []Result, allow []AllowEntry) []Problem {
 			problems = append(problems, Problem{r.File, r.Engine, "unexpected " + string(r.Status) + " (fix skyfmt or add an allowlist entry with a reason)"})
 		case r.Status == statusDiff && ok && r.Hash != entry.OutputSHA256:
 			problems = append(problems, Problem{r.File, r.Engine, fmt.Sprintf(
-				"allowlisted output changed (sha256 %s, pinned %s): inspect the diff above, then re-pin with `just formatdiff-update` and re-check the issue reference deliberately",
+				"allowlisted output changed (sha256 %s, pinned %s): inspect the diff above, then re-pin with `just formatdiff-update FILE` and re-check the issue reference deliberately",
 				r.Hash, entry.OutputSHA256)})
 		case r.Status == statusMatch && ok:
 			problems = append(problems, Problem{r.File, r.Engine, "stale allowlist entry: outputs now match (remove it)"})
@@ -284,6 +296,9 @@ func compareAll(ctx context.Context, files []corpusFile, skyfmt, buildifier stri
 	for _, f := range files {
 		oracleArgs := []string{"--type=" + f.typ, "--lint=off"}
 		want, err := run(ctx, buildifier, oracleArgs, f.data)
+		if errors.Is(err, errTimeout) {
+			return nil, fmt.Errorf("aborting: oracle on %s: %w", f.rel, err)
+		}
 		if err != nil {
 			// The oracle must accept every corpus file; this is a corpus bug.
 			return nil, fmt.Errorf("oracle rejected %s: %w", f.rel, err)
@@ -320,16 +335,20 @@ func compareAll(ctx context.Context, files []corpusFile, skyfmt, buildifier stri
 	return results, nil
 }
 
-// updateHashes re-pins output_sha256 for every allowlisted pair whose output
-// still differs from the oracle, and writes the allowlist back. It never adds,
-// removes or re-justifies entries. It returns the number of changed hashes.
-func updateHashes(path string, allow []AllowEntry, results []Result) (int, error) {
+// updateHashes re-pins output_sha256 for allowlisted pairs whose output still
+// differs from the oracle, and writes the allowlist back. Only files in only
+// are touched; a nil only means every entry. It never adds, removes or
+// re-justifies entries. It returns the number of changed hashes.
+func updateHashes(path string, allow []AllowEntry, results []Result, only map[string]bool) (int, error) {
 	byKey := map[string]Result{}
 	for _, r := range results {
 		byKey[r.key()] = r
 	}
 	changed := 0
 	for i, e := range allow {
+		if only != nil && !only[e.File] {
+			continue
+		}
 		r, ok := byKey[e.File+"\x00"+e.Engine]
 		if ok && r.Status == statusDiff && r.Hash != e.OutputSHA256 {
 			allow[i].OutputSHA256 = r.Hash
@@ -451,16 +470,28 @@ func fail(stderr io.Writer, format string, args ...any) int {
 	return exitUsage
 }
 
+// stringList is a repeatable string flag.
+type stringList []string
+
+func (l *stringList) String() string { return strings.Join(*l, ",") }
+
+func (l *stringList) Set(v string) error {
+	*l = append(*l, v)
+	return nil
+}
+
 func realMain(args []string, stdout, stderr io.Writer) int {
 	var skyfmt, buildifier, corpus, allowPath string
 	var update bool
+	var updateFiles stringList
 	fset := flag.NewFlagSet("formatdiff", flag.ContinueOnError)
 	fset.SetOutput(stderr)
 	fset.StringVar(&skyfmt, "skyfmt", "", "path to a built skyfmt binary")
 	fset.StringVar(&buildifier, "buildifier", "", "path to the pinned buildifier binary")
 	fset.StringVar(&corpus, "corpus", "internal/starlark/formatter/testdata/corpus", "corpus root")
 	fset.StringVar(&allowPath, "allowlist", "", "allowlist JSON (default <corpus>/allowlist.json)")
-	fset.BoolVar(&update, "update", false, "re-pin output_sha256 of allowlisted differences (inspect the diffs first)")
+	fset.BoolVar(&update, "update", false, "re-pin output_sha256 of ALL allowlisted differences (prefer -update-file; inspect the diffs first)")
+	fset.Var(&updateFiles, "update-file", "re-pin output_sha256 of the allowlist entries for this corpus path (repeatable; inspect its diff first)")
 	fset.DurationVar(&totalTimeout, "timeout", totalTimeout, "deadline for the whole run")
 	if err := fset.Parse(args); err != nil {
 		return exitUsage
@@ -471,7 +502,11 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 	if allowPath == "" {
 		allowPath = filepath.Join(corpus, "allowlist.json")
 	}
-	allow, err := loadAllowlist(allowPath)
+	if update && len(updateFiles) > 0 {
+		return fail(stderr, "-update and -update-file are mutually exclusive")
+	}
+	updating := update || len(updateFiles) > 0
+	allow, err := loadAllowlist(allowPath, updating)
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
@@ -488,8 +523,25 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
-	if update {
-		n, err := updateHashes(allowPath, allow, results)
+	if updating {
+		var only map[string]bool
+		if len(updateFiles) > 0 {
+			only = map[string]bool{}
+			for _, f := range updateFiles {
+				only[f] = false
+			}
+			for _, e := range allow {
+				if _, ok := only[e.File]; ok {
+					only[e.File] = true
+				}
+			}
+			for _, f := range updateFiles {
+				if !only[f] {
+					return fail(stderr, "-update-file %s: no allowlist entry for that corpus path (add one with output_sha256 %q first)", f, pendingHash)
+				}
+			}
+		}
+		n, err := updateHashes(allowPath, allow, results, only)
 		if err != nil {
 			return fail(stderr, "updating %s: %v", allowPath, err)
 		}

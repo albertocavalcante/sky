@@ -12,6 +12,10 @@
 # Checksums are the sha256 digests GitHub records for the official release
 # assets of https://github.com/bazelbuild/buildtools/releases/tag/v8.5.1
 # (gh api repos/bazelbuild/buildtools/releases/tags/v8.5.1).
+#
+# The harness's buildtools column shares this oracle's library, so a full match
+# is expected there; it mainly detects version drift between go.mod's buildtools
+# and this pin. The cst column is the real signal.
 set -euo pipefail
 umask 077
 

@@ -97,12 +97,13 @@ func TestLoadAllowlistValidation(t *testing.T) {
 		{"missing reason", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":" ","issue":"#1","output_sha256":"` + h + `"}]`, "needs file, engine and reason"},
 		{"missing issue", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","output_sha256":"` + h + `"}]`, "issue"},
 		{"bad issue", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"148","output_sha256":"` + h + `"}]`, "must look like"},
-		{"missing hash", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1"}]`, "output_sha256 is required"},
-		{"bad hash", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"xyz"}]`, "output_sha256 is required"},
+		{"missing hash", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1"}]`, "must be a SHA-256 digest"},
+		{"bad hash", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"xyz"}]`, "must be a SHA-256 digest"},
 		{"bad oracle", `[{"file":"f","engine":"cst","oracle":"other","reason":"r","issue":"#1","output_sha256":"` + h + `"}]`, "oracle must be"},
 		{"bad engine", `[{"file":"f","engine":"x","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"` + h + `"}]`, "unknown engine"},
 		{"duplicate", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"` + h + `"},{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"` + h + `"}]`, "duplicate"},
 		{"unknown field", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"` + h + `","extra":1}]`, "unknown field"},
+		{"pending rejected in a normal run", `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"pending"}]`, "must be a SHA-256 digest"},
 		{"trailing garbage", `[] garbage`, "unexpected data after"},
 		{"second value", `[] []`, "unexpected data after"},
 	}
@@ -110,7 +111,7 @@ func TestLoadAllowlistValidation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "allowlist.json")
 			writeFile(t, path, tt.json)
-			_, err := loadAllowlist(path)
+			_, err := loadAllowlist(path, false)
 			switch {
 			case tt.wantErr == "" && err != nil:
 				t.Fatalf("unexpected error: %v", err)
@@ -234,7 +235,7 @@ func TestUpdateRepinsHashes(t *testing.T) {
 			t.Fatalf("allowlist after update lacks %q:\n%s", want, data)
 		}
 	}
-	if _, err := loadAllowlist(e.allow); err != nil {
+	if _, err := loadAllowlist(e.allow, false); err != nil {
 		t.Fatalf("updated allowlist does not load: %v", err)
 	}
 	// A second plain run is clean and -update with nothing to do changes nothing.
@@ -265,7 +266,7 @@ func TestRunTimeout(t *testing.T) {
 
 func TestHungToolAbortsWholeRun(t *testing.T) {
 	old := commandTimeout
-	commandTimeout = time.Second
+	commandTimeout = 3 * time.Second
 	t.Cleanup(func() { commandTimeout = old })
 	e := newFakeEnv(t)
 	for _, n := range []string{"two", "three", "four"} {
@@ -278,7 +279,7 @@ func TestHungToolAbortsWholeRun(t *testing.T) {
 		t.Fatalf("code %d, output:\n%s", code, out)
 	}
 	// Four files x two engines would take 8 timeouts if the run did not abort.
-	if time.Since(start) > 6*time.Second {
+	if time.Since(start) > 10*time.Second {
 		t.Fatalf("run took %s; it should abort on the first timeout", time.Since(start))
 	}
 }
@@ -317,5 +318,75 @@ func TestRealMainUsageErrors(t *testing.T) {
 	code := realMain([]string{"-skyfmt", "x", "-buildifier", "y", "-corpus", t.TempDir()}, &out, &errb)
 	if code != exitUsage {
 		t.Fatalf("empty corpus: code %d, stderr %q", code, errb.String())
+	}
+}
+
+func TestLoadAllowlistPendingOnlyForUpdate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "allowlist.json")
+	entry := func(h string) string {
+		return `[{"file":"f","engine":"cst","oracle":"buildifier","reason":"r","issue":"#1","output_sha256":"` + h + `"}]`
+	}
+	writeFile(t, path, entry(pendingHash))
+	if _, err := loadAllowlist(path, true); err != nil {
+		t.Fatalf("update run must accept the placeholder: %v", err)
+	}
+	if _, err := loadAllowlist(path, false); err == nil {
+		t.Fatal("a normal run must reject the placeholder")
+	}
+	writeFile(t, path, entry("junk"))
+	if _, err := loadAllowlist(path, true); err == nil {
+		t.Fatal("update runs accept only the placeholder, not arbitrary text")
+	}
+}
+
+// TestDocumentedAddEntryFlow follows the docs: add an entry with the
+// placeholder hash, see a normal run refuse it, pin it with -update-file.
+func TestDocumentedAddEntryFlow(t *testing.T) {
+	e := newFakeEnv(t)
+	pending := allowJSON(pendingHash)
+	if code, out := e.run(pending); code != exitUsage || !strings.Contains(out, "must be a SHA-256 digest") {
+		t.Fatalf("normal run with placeholder: code %d, output:\n%s", code, out)
+	}
+	if code, out := e.run(pending, "-update-file", "bazel/build/one.txt"); code != 0 || !strings.Contains(out, "re-pinned 1") {
+		t.Fatalf("-update-file: code %d, output:\n%s", code, out)
+	}
+	data, err := os.ReadFile(e.allow)
+	if err != nil || !strings.Contains(string(data), hashOf("abc\n")) || strings.Contains(string(data), pendingHash) {
+		t.Fatalf("allowlist not pinned (err %v):\n%s", err, data)
+	}
+	if code, out := e.run(string(data)); code != 0 {
+		t.Fatalf("normal run after pinning: code %d, output:\n%s", code, out)
+	}
+}
+
+func TestUpdateFileRepinsOnlyThatEntry(t *testing.T) {
+	e := newFakeEnv(t)
+	writeFile(t, filepath.Join(e.corpus, "bazel", "build", "two.txt"), "def\n")
+	stale := strings.Repeat("c", 64)
+	two := func(a, b string) string {
+		return `[{"file":"bazel/build/one.txt","engine":"cst","oracle":"buildifier","reason":"fake","issue":"#1","output_sha256":"` + a + `"},` +
+			`{"file":"bazel/build/two.txt","engine":"cst","oracle":"buildifier","reason":"fake","issue":"#1","output_sha256":"` + b + `"}]`
+	}
+	// Both pins are wrong; re-pin only one.
+	code, out := e.run(two(stale, stale), "-update-file", "bazel/build/one.txt")
+	if code != exitMismatch || !strings.Contains(out, "re-pinned 1") || !strings.Contains(out, "bazel/build/two.txt [cst]: allowlisted output changed") {
+		t.Fatalf("code %d, output:\n%s", code, out)
+	}
+	data, err := os.ReadFile(e.allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), hashOf("abc\n")) || strings.Contains(string(data), hashOf("def\n")) || !strings.Contains(string(data), stale) {
+		t.Fatalf("only one.txt should be re-pinned:\n%s", data)
+	}
+}
+
+func TestUpdateFileErrors(t *testing.T) {
+	e := newFakeEnv(t)
+	if code, out := e.run(allowJSON(goodHash), "-update-file", "bazel/build/missing.txt"); code != exitUsage || !strings.Contains(out, "no allowlist entry") {
+		t.Fatalf("unknown path: code %d, output:\n%s", code, out)
+	}
+	if code, out := e.run(allowJSON(goodHash), "-update", "-update-file", "bazel/build/one.txt"); code != exitUsage || !strings.Contains(out, "mutually exclusive") {
+		t.Fatalf("both flags: code %d, output:\n%s", code, out)
 	}
 }
