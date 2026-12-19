@@ -109,19 +109,19 @@ type ChangeAnnotationsSupportOptions struct {
 // Defines the capabilities provided by the client.
 type ClientCapabilities struct {
 	// Workspace specific client capabilities.
-	Workspace WorkspaceClientCapabilities `json:"workspace,omitempty"`
+	Workspace WorkspaceClientCapabilities `json:"workspace,omitzero"`
 	// Text document specific client capabilities.
-	TextDocument TextDocumentClientCapabilities `json:"textDocument,omitempty"`
+	TextDocument TextDocumentClientCapabilities `json:"textDocument,omitzero"`
 	// Capabilities specific to the notebook document support.
 	//
 	// @since 3.17.0
-	NotebookDocument NotebookDocumentClientCapabilities `json:"notebookDocument,omitempty"`
+	NotebookDocument NotebookDocumentClientCapabilities `json:"notebookDocument,omitzero"`
 	// Window specific client capabilities.
-	Window WindowClientCapabilities `json:"window,omitempty"`
+	Window WindowClientCapabilities `json:"window,omitzero"`
 	// General client capabilities.
 	//
 	// @since 3.16.0
-	General GeneralClientCapabilities `json:"general,omitempty"`
+	General GeneralClientCapabilities `json:"general,omitzero"`
 	// Experimental client capabilities.
 	Experimental LSPAny `json:"experimental,omitzero"`
 }
@@ -195,7 +195,7 @@ type ClientCompletionItemOptions struct {
 	// a resolve call.
 	//
 	// @since 3.15.0
-	TagSupport CompletionItemTagOptions `json:"tagSupport,omitempty"`
+	TagSupport CompletionItemTagOptions `json:"tagSupport,omitzero"`
 	// Client support insert replace edit to control different behavior if a
 	// completion item is inserted in the text or should replace text.
 	//
@@ -206,13 +206,13 @@ type ClientCompletionItemOptions struct {
 	// and `details` could be resolved lazily.
 	//
 	// @since 3.16.0
-	ResolveSupport ClientCompletionItemResolveOptions `json:"resolveSupport,omitempty"`
+	ResolveSupport ClientCompletionItemResolveOptions `json:"resolveSupport,omitzero"`
 	// The client supports the `insertTextMode` property on
 	// a completion item to override the whitespace handling mode
 	// as defined by the client (see `insertTextMode`).
 	//
 	// @since 3.16.0
-	InsertTextModeSupport ClientCompletionItemInsertTextModeOptions `json:"insertTextModeSupport,omitempty"`
+	InsertTextModeSupport ClientCompletionItemInsertTextModeOptions `json:"insertTextModeSupport,omitzero"`
 	// The client has support for completion item label
 	// details (see also `CompletionItemLabelDetails`).
 	//
@@ -333,7 +333,7 @@ type ClientSignatureInformationOptions struct {
 	// property. The order describes the preferred format of the client.
 	DocumentationFormat []MarkupKind `json:"documentationFormat,omitempty"`
 	// Client capabilities specific to parameter information.
-	ParameterInformation ClientSignatureParameterInformationOptions `json:"parameterInformation,omitempty"`
+	ParameterInformation ClientSignatureParameterInformationOptions `json:"parameterInformation,omitzero"`
 	// The client supports the `activeParameter` property on `SignatureInformation`
 	// literal.
 	//
@@ -427,13 +427,13 @@ type CodeAction struct {
 	//     error message with `reason` in the editor.
 	//
 	// @since 3.16.0
-	Disabled CodeActionDisabled `json:"disabled,omitempty"`
+	Disabled CodeActionDisabled `json:"disabled,omitzero"`
 	// The workspace edit this code action performs.
-	Edit WorkspaceEdit `json:"edit,omitempty"`
+	Edit WorkspaceEdit `json:"edit,omitzero"`
 	// A command this code action executes. If a code action
 	// provides an edit and a command, first the edit is
 	// executed and then the command.
-	Command Command `json:"command,omitempty"`
+	Command Command `json:"command,omitzero"`
 	// A data entry field that is preserved on a code action between
 	// a `textDocument/codeAction` and a `codeAction/resolve` request.
 	//
@@ -454,7 +454,7 @@ type CodeActionClientCapabilities struct {
 	// set the request can only return `Command` literals.
 	//
 	// @since 3.8.0
-	CodeActionLiteralSupport ClientCodeActionLiteralOptions `json:"codeActionLiteralSupport,omitempty"`
+	CodeActionLiteralSupport ClientCodeActionLiteralOptions `json:"codeActionLiteralSupport,omitzero"`
 	// Whether code action supports the `isPreferred` property.
 	//
 	// @since 3.15.0
@@ -473,7 +473,7 @@ type CodeActionClientCapabilities struct {
 	// properties via a separate `codeAction/resolve` request.
 	//
 	// @since 3.16.0
-	ResolveSupport ClientCodeActionResolveOptions `json:"resolveSupport,omitempty"`
+	ResolveSupport ClientCodeActionResolveOptions `json:"resolveSupport,omitzero"`
 	// Whether the client honors the change annotations in
 	// text edits and resource operations returned via the
 	// `CodeAction#edit` property by for example presenting
@@ -492,7 +492,7 @@ type CodeActionClientCapabilities struct {
 	// supporting tags have to handle unknown tags gracefully.
 	//
 	// @since 3.18.0 - proposed
-	TagSupport CodeActionTagOptions `json:"tagSupport,omitempty"`
+	TagSupport CodeActionTagOptions `json:"tagSupport,omitzero"`
 }
 
 // Contains additional diagnostic information about the context in which
@@ -632,7 +632,7 @@ type CodeLensClientCapabilities struct {
 	// properties via a separate `codeLens/resolve` request.
 	//
 	// @since 3.18.0
-	ResolveSupport ClientCodeLensResolveOptions `json:"resolveSupport,omitempty"`
+	ResolveSupport ClientCodeLensResolveOptions `json:"resolveSupport,omitzero"`
 }
 
 // Code Lens provider options of a {@link CodeLensRequest}.
@@ -681,8 +681,8 @@ type CompletionClientCapabilities struct {
 	DynamicRegistration bool `json:"dynamicRegistration,omitempty"`
 	// The client supports the following `CompletionItem` specific
 	// capabilities.
-	CompletionItem     ClientCompletionItemOptions     `json:"completionItem,omitempty"`
-	CompletionItemKind ClientCompletionItemOptionsKind `json:"completionItemKind,omitempty"`
+	CompletionItem     ClientCompletionItemOptions     `json:"completionItem,omitzero"`
+	CompletionItemKind ClientCompletionItemOptionsKind `json:"completionItemKind,omitzero"`
 	// Defines how the client handles whitespace and indentation
 	// when accepting a completion item that uses multi line
 	// text in either `insertText` or `textEdit`.
@@ -696,7 +696,7 @@ type CompletionClientCapabilities struct {
 	// capabilities.
 	//
 	// @since 3.17.0
-	CompletionList CompletionListCapabilities `json:"completionList,omitempty"`
+	CompletionList CompletionListCapabilities `json:"completionList,omitzero"`
 }
 
 // Contains additional information about the context in which a completion request is triggered.
@@ -722,7 +722,7 @@ type CompletionItem struct {
 	// Additional details for the label
 	//
 	// @since 3.17.0
-	LabelDetails CompletionItemLabelDetails `json:"labelDetails,omitempty"`
+	LabelDetails CompletionItemLabelDetails `json:"labelDetails,omitzero"`
 	// The kind of this completion item. Based of the kind
 	// an icon is chosen by the editor.
 	Kind CompletionItemKind `json:"kind,omitempty"`
@@ -824,7 +824,7 @@ type CompletionItem struct {
 	// An optional {@link Command command} that is executed *after* inserting this completion. *Note* that
 	// additional modifications to the current document should be described with the
 	// {@link CompletionItem.additionalTextEdits additionalTextEdits}-property.
-	Command Command `json:"command,omitempty"`
+	Command Command `json:"command,omitzero"`
 	// A data entry field that is preserved on a completion item between a
 	// {@link CompletionRequest} and a {@link CompletionResolveRequest}.
 	Data LSPAny `json:"data,omitzero"`
@@ -987,7 +987,7 @@ type CompletionList struct {
 	// capability.
 	//
 	// @since 3.17.0
-	ItemDefaults CompletionItemDefaults `json:"itemDefaults,omitempty"`
+	ItemDefaults CompletionItemDefaults `json:"itemDefaults,omitzero"`
 	// Specifies how fields from a completion item should be combined with those
 	// from `completionList.itemDefaults`.
 	//
@@ -1005,7 +1005,7 @@ type CompletionList struct {
 	// capability.
 	//
 	// @since 3.18.0
-	ApplyKind CompletionItemApplyKinds `json:"applyKind,omitempty"`
+	ApplyKind CompletionItemApplyKinds `json:"applyKind,omitzero"`
 	// The completion items.
 	Items []CompletionItem `json:"items"`
 }
@@ -1068,7 +1068,7 @@ type CompletionOptions struct {
 	// capabilities.
 	//
 	// @since 3.17.0
-	CompletionItem ServerCompletionItemOptions `json:"completionItem,omitempty"`
+	CompletionItem ServerCompletionItemOptions `json:"completionItem,omitzero"`
 }
 
 // Completion parameters
@@ -1078,7 +1078,7 @@ type CompletionParams struct {
 	PartialResultParams
 	// The completion context. This is only available it the client specifies
 	// to send this using the client capability `textDocument.completion.contextSupport === true`
-	Context CompletionContext `json:"context,omitempty"`
+	Context CompletionContext `json:"context,omitzero"`
 }
 
 // How a completion was triggered
@@ -1092,7 +1092,7 @@ type CreateFile struct {
 	// The resource to create.
 	Uri string `json:"uri"`
 	// Additional options
-	Options CreateFileOptions `json:"options,omitempty"`
+	Options CreateFileOptions `json:"options,omitzero"`
 }
 
 // Options to create a file.
@@ -1155,7 +1155,7 @@ type DeleteFile struct {
 	// The file to delete.
 	Uri string `json:"uri"`
 	// Delete options.
-	Options DeleteFileOptions `json:"options,omitempty"`
+	Options DeleteFileOptions `json:"options,omitzero"`
 }
 
 // Delete file options
@@ -1181,7 +1181,7 @@ type Diagnostic struct {
 	// Requires the code field (above) to be present/not null.
 	//
 	// @since 3.16.0
-	CodeDescription CodeDescription `json:"codeDescription,omitempty"`
+	CodeDescription CodeDescription `json:"codeDescription,omitzero"`
 	// A human-readable string describing the source of this
 	// diagnostic, e.g. 'typescript' or 'super lint'. It usually
 	// appears in the user interface.
@@ -1291,7 +1291,7 @@ type DiagnosticsCapabilities struct {
 	// Clients supporting tags have to handle unknown tags gracefully.
 	//
 	// @since 3.15.0
-	TagSupport ClientDiagnosticsTagOptions `json:"tagSupport,omitempty"`
+	TagSupport ClientDiagnosticsTagOptions `json:"tagSupport,omitzero"`
 	// Client supports a codeDescription property
 	//
 	// @since 3.16.0
@@ -1544,7 +1544,7 @@ type DocumentSymbolClientCapabilities struct {
 	DynamicRegistration bool `json:"dynamicRegistration,omitempty"`
 	// Specific capabilities for the `SymbolKind` in the
 	// `textDocument/documentSymbol` request.
-	SymbolKind ClientSymbolKindOptions `json:"symbolKind,omitempty"`
+	SymbolKind ClientSymbolKindOptions `json:"symbolKind,omitzero"`
 	// The client supports hierarchical document symbols.
 	HierarchicalDocumentSymbolSupport bool `json:"hierarchicalDocumentSymbolSupport,omitempty"`
 	// The client supports tags on `SymbolInformation`. Tags are supported on
@@ -1552,7 +1552,7 @@ type DocumentSymbolClientCapabilities struct {
 	// Clients supporting tags have to handle unknown tags gracefully.
 	//
 	// @since 3.16.0
-	TagSupport ClientSymbolTagOptions `json:"tagSupport,omitempty"`
+	TagSupport ClientSymbolTagOptions `json:"tagSupport,omitzero"`
 	// The client supports an additional label presented in the UI when
 	// registering a document symbol provider.
 	//
@@ -1648,17 +1648,17 @@ type FileOperationFilter struct {
 // @since 3.16.0
 type FileOperationOptions struct {
 	// The server is interested in receiving didCreateFiles notifications.
-	DidCreate FileOperationRegistrationOptions `json:"didCreate,omitempty"`
+	DidCreate FileOperationRegistrationOptions `json:"didCreate,omitzero"`
 	// The server is interested in receiving willCreateFiles requests.
-	WillCreate FileOperationRegistrationOptions `json:"willCreate,omitempty"`
+	WillCreate FileOperationRegistrationOptions `json:"willCreate,omitzero"`
 	// The server is interested in receiving didRenameFiles notifications.
-	DidRename FileOperationRegistrationOptions `json:"didRename,omitempty"`
+	DidRename FileOperationRegistrationOptions `json:"didRename,omitzero"`
 	// The server is interested in receiving willRenameFiles requests.
-	WillRename FileOperationRegistrationOptions `json:"willRename,omitempty"`
+	WillRename FileOperationRegistrationOptions `json:"willRename,omitzero"`
 	// The server is interested in receiving didDeleteFiles file notifications.
-	DidDelete FileOperationRegistrationOptions `json:"didDelete,omitempty"`
+	DidDelete FileOperationRegistrationOptions `json:"didDelete,omitzero"`
 	// The server is interested in receiving willDeleteFiles file requests.
-	WillDelete FileOperationRegistrationOptions `json:"willDelete,omitempty"`
+	WillDelete FileOperationRegistrationOptions `json:"willDelete,omitzero"`
 }
 
 // A pattern to describe in which file operation requests or notifications
@@ -1681,7 +1681,7 @@ type FileOperationPattern struct {
 	// Matches both if undefined.
 	Matches FileOperationPatternKind `json:"matches,omitempty"`
 	// Additional options used during matching.
-	Options FileOperationPatternOptions `json:"options,omitempty"`
+	Options FileOperationPatternOptions `json:"options,omitzero"`
 }
 
 // A pattern kind describing if a glob pattern matches a file a folder or
@@ -1754,11 +1754,11 @@ type FoldingRangeClientCapabilities struct {
 	// Specific options for the folding range kind.
 	//
 	// @since 3.17.0
-	FoldingRangeKind ClientFoldingRangeKindOptions `json:"foldingRangeKind,omitempty"`
+	FoldingRangeKind ClientFoldingRangeKindOptions `json:"foldingRangeKind,omitzero"`
 	// Specific options for the folding range.
 	//
 	// @since 3.17.0
-	FoldingRange ClientFoldingRangeOptions `json:"foldingRange,omitempty"`
+	FoldingRange ClientFoldingRangeOptions `json:"foldingRange,omitzero"`
 }
 
 // A set of predefined range kinds.
@@ -1834,15 +1834,15 @@ type GeneralClientCapabilities struct {
 	// anymore since the information is outdated).
 	//
 	// @since 3.17.0
-	StaleRequestSupport StaleRequestSupportOptions `json:"staleRequestSupport,omitempty"`
+	StaleRequestSupport StaleRequestSupportOptions `json:"staleRequestSupport,omitzero"`
 	// Client capabilities specific to regular expressions.
 	//
 	// @since 3.16.0
-	RegularExpressions RegularExpressionsClientCapabilities `json:"regularExpressions,omitempty"`
+	RegularExpressions RegularExpressionsClientCapabilities `json:"regularExpressions,omitzero"`
 	// Client capabilities specific to the client's markdown parser.
 	//
 	// @since 3.16.0
-	Markdown MarkdownClientCapabilities `json:"markdown,omitempty"`
+	Markdown MarkdownClientCapabilities `json:"markdown,omitzero"`
 	// The position encodings supported by the client. Client and server
 	// have to agree on the same position encoding to ensure that offsets
 	// (e.g. character position in a line) are interpreted the same on both
@@ -1877,7 +1877,7 @@ type Hover struct {
 	Contents Or_ArrMarkedString_MarkedString_MarkupContent `json:"contents"`
 	// An optional range inside the text document that is used to
 	// visualize the hover, e.g. by changing the background color.
-	Range Range `json:"range,omitempty"`
+	Range Range `json:"range,omitzero"`
 }
 
 type HoverClientCapabilities struct {
@@ -1935,7 +1935,7 @@ type InitializeResult struct {
 	// Information about the server.
 	//
 	// @since 3.15.0
-	ServerInfo ServerInfo `json:"serverInfo,omitempty"`
+	ServerInfo ServerInfo `json:"serverInfo,omitzero"`
 }
 
 // Inlay hint information.
@@ -1992,7 +1992,7 @@ type InlayHintClientCapabilities struct {
 	DynamicRegistration bool `json:"dynamicRegistration,omitempty"`
 	// Indicates which properties a client can resolve lazily on an inlay
 	// hint.
-	ResolveSupport ClientInlayHintResolveOptions `json:"resolveSupport,omitempty"`
+	ResolveSupport ClientInlayHintResolveOptions `json:"resolveSupport,omitzero"`
 }
 
 // Inlay hint kinds.
@@ -2026,12 +2026,12 @@ type InlayHintLabelPart struct {
 	//
 	// Depending on the client capability `inlayHint.resolveSupport` clients
 	// might resolve this property late using the resolve request.
-	Location Location `json:"location,omitempty"`
+	Location Location `json:"location,omitzero"`
 	// An optional command for this label part.
 	//
 	// Depending on the client capability `inlayHint.resolveSupport` clients
 	// might resolve this property late using the resolve request.
-	Command Command `json:"command,omitempty"`
+	Command Command `json:"command,omitzero"`
 }
 
 // Inlay hint options used during static registration.
@@ -2736,7 +2736,7 @@ type RenameFile struct {
 	// The new location.
 	NewUri string `json:"newUri"`
 	// Rename options.
-	Options RenameFileOptions `json:"options,omitempty"`
+	Options RenameFileOptions `json:"options,omitzero"`
 }
 
 // Rename file options
@@ -2983,11 +2983,11 @@ type ServerCapabilities struct {
 	// @since 3.17.0
 	NotebookDocumentSync Or_NotebookDocumentSyncOptions_NotebookDocumentSyncRegistrationOptions `json:"notebookDocumentSync,omitzero"`
 	// The server provides completion support.
-	CompletionProvider CompletionOptions `json:"completionProvider,omitempty"`
+	CompletionProvider CompletionOptions `json:"completionProvider,omitzero"`
 	// The server provides hover support.
 	HoverProvider Or_HoverOptions_bool `json:"hoverProvider,omitzero"`
 	// The server provides signature help support.
-	SignatureHelpProvider SignatureHelpOptions `json:"signatureHelpProvider,omitempty"`
+	SignatureHelpProvider SignatureHelpOptions `json:"signatureHelpProvider,omitzero"`
 	// The server provides Goto Declaration support.
 	DeclarationProvider Or_DeclarationOptions_DeclarationRegistrationOptions_bool `json:"declarationProvider,omitzero"`
 	// The server provides goto definition support.
@@ -3007,9 +3007,9 @@ type ServerCapabilities struct {
 	// `codeActionLiteralSupport` in its initial `initialize` request.
 	CodeActionProvider Or_CodeActionOptions_bool `json:"codeActionProvider,omitzero"`
 	// The server provides code lens.
-	CodeLensProvider CodeLensOptions `json:"codeLensProvider,omitempty"`
+	CodeLensProvider CodeLensOptions `json:"codeLensProvider,omitzero"`
 	// The server provides document link support.
-	DocumentLinkProvider DocumentLinkOptions `json:"documentLinkProvider,omitempty"`
+	DocumentLinkProvider DocumentLinkOptions `json:"documentLinkProvider,omitzero"`
 	// The server provides color provider support.
 	ColorProvider Or_DocumentColorOptions_DocumentColorRegistrationOptions_bool `json:"colorProvider,omitzero"`
 	// The server provides workspace symbol support.
@@ -3019,7 +3019,7 @@ type ServerCapabilities struct {
 	// The server provides document range formatting.
 	DocumentRangeFormattingProvider Or_DocumentRangeFormattingOptions_bool `json:"documentRangeFormattingProvider,omitzero"`
 	// The server provides document formatting on typing.
-	DocumentOnTypeFormattingProvider DocumentOnTypeFormattingOptions `json:"documentOnTypeFormattingProvider,omitempty"`
+	DocumentOnTypeFormattingProvider DocumentOnTypeFormattingOptions `json:"documentOnTypeFormattingProvider,omitzero"`
 	// The server provides rename support. RenameOptions may only be
 	// specified if the client states that it supports
 	// `prepareSupport` in its initial `initialize` request.
@@ -3029,7 +3029,7 @@ type ServerCapabilities struct {
 	// The server provides selection range support.
 	SelectionRangeProvider Or_SelectionRangeOptions_SelectionRangeRegistrationOptions_bool `json:"selectionRangeProvider,omitzero"`
 	// The server provides execute command support.
-	ExecuteCommandProvider ExecuteCommandOptions `json:"executeCommandProvider,omitempty"`
+	ExecuteCommandProvider ExecuteCommandOptions `json:"executeCommandProvider,omitzero"`
 	// The server provides call hierarchy support.
 	//
 	// @since 3.16.0
@@ -3068,7 +3068,7 @@ type ServerCapabilities struct {
 	// @proposed
 	InlineCompletionProvider Or_InlineCompletionOptions_bool `json:"inlineCompletionProvider,omitzero"`
 	// Workspace specific server capabilities.
-	Workspace WorkspaceOptions `json:"workspace,omitempty"`
+	Workspace WorkspaceOptions `json:"workspace,omitzero"`
 	// Experimental server capabilities.
 	Experimental LSPAny `json:"experimental,omitzero"`
 }
@@ -3112,7 +3112,7 @@ type ShowDocumentClientCapabilities struct {
 // Show message request client capabilities
 type ShowMessageRequestClientCapabilities struct {
 	// Capabilities specific to the `MessageActionItem` type.
-	MessageActionItem ClientShowMessageActionItemOptions `json:"messageActionItem,omitempty"`
+	MessageActionItem ClientShowMessageActionItemOptions `json:"messageActionItem,omitzero"`
 }
 
 // Signature help represents the signature of something
@@ -3156,7 +3156,7 @@ type SignatureHelpClientCapabilities struct {
 	DynamicRegistration bool `json:"dynamicRegistration,omitempty"`
 	// The client supports the following `SignatureInformation`
 	// specific properties.
-	SignatureInformation ClientSignatureInformationOptions `json:"signatureInformation,omitempty"`
+	SignatureInformation ClientSignatureInformationOptions `json:"signatureInformation,omitzero"`
 	// The client supports to send additional context information for a
 	// `textDocument/signatureHelp` request. A client that opts into
 	// contextSupport will also support the `retriggerCharacters` on
@@ -3187,7 +3187,7 @@ type SignatureHelpContext struct {
 	//
 	// The `activeSignatureHelp` has its `SignatureHelp.activeSignature` field updated based on
 	// the user navigating through available signatures.
-	ActiveSignatureHelp SignatureHelp `json:"activeSignatureHelp,omitempty"`
+	ActiveSignatureHelp SignatureHelp `json:"activeSignatureHelp,omitzero"`
 }
 
 // Server Capabilities for a {@link SignatureHelpRequest}.
@@ -3212,7 +3212,7 @@ type SignatureHelpParams struct {
 	// to send this using the client capability `textDocument.signatureHelp.contextSupport === true`
 	//
 	// @since 3.15.0
-	Context SignatureHelpContext `json:"context,omitempty"`
+	Context SignatureHelpContext `json:"context,omitzero"`
 }
 
 // How a signature help was triggered.
@@ -3335,103 +3335,103 @@ type SymbolTag uint32
 // Text document specific client capabilities.
 type TextDocumentClientCapabilities struct {
 	// Defines which synchronization capabilities the client supports.
-	Synchronization TextDocumentSyncClientCapabilities `json:"synchronization,omitempty"`
+	Synchronization TextDocumentSyncClientCapabilities `json:"synchronization,omitzero"`
 	// Defines which filters the client supports.
 	//
 	// @since 3.18.0
-	Filters TextDocumentFilterClientCapabilities `json:"filters,omitempty"`
+	Filters TextDocumentFilterClientCapabilities `json:"filters,omitzero"`
 	// Capabilities specific to the `textDocument/completion` request.
-	Completion CompletionClientCapabilities `json:"completion,omitempty"`
+	Completion CompletionClientCapabilities `json:"completion,omitzero"`
 	// Capabilities specific to the `textDocument/hover` request.
-	Hover HoverClientCapabilities `json:"hover,omitempty"`
+	Hover HoverClientCapabilities `json:"hover,omitzero"`
 	// Capabilities specific to the `textDocument/signatureHelp` request.
-	SignatureHelp SignatureHelpClientCapabilities `json:"signatureHelp,omitempty"`
+	SignatureHelp SignatureHelpClientCapabilities `json:"signatureHelp,omitzero"`
 	// Capabilities specific to the `textDocument/declaration` request.
 	//
 	// @since 3.14.0
-	Declaration DeclarationClientCapabilities `json:"declaration,omitempty"`
+	Declaration DeclarationClientCapabilities `json:"declaration,omitzero"`
 	// Capabilities specific to the `textDocument/definition` request.
-	Definition DefinitionClientCapabilities `json:"definition,omitempty"`
+	Definition DefinitionClientCapabilities `json:"definition,omitzero"`
 	// Capabilities specific to the `textDocument/typeDefinition` request.
 	//
 	// @since 3.6.0
-	TypeDefinition TypeDefinitionClientCapabilities `json:"typeDefinition,omitempty"`
+	TypeDefinition TypeDefinitionClientCapabilities `json:"typeDefinition,omitzero"`
 	// Capabilities specific to the `textDocument/implementation` request.
 	//
 	// @since 3.6.0
-	Implementation ImplementationClientCapabilities `json:"implementation,omitempty"`
+	Implementation ImplementationClientCapabilities `json:"implementation,omitzero"`
 	// Capabilities specific to the `textDocument/references` request.
-	References ReferenceClientCapabilities `json:"references,omitempty"`
+	References ReferenceClientCapabilities `json:"references,omitzero"`
 	// Capabilities specific to the `textDocument/documentHighlight` request.
-	DocumentHighlight DocumentHighlightClientCapabilities `json:"documentHighlight,omitempty"`
+	DocumentHighlight DocumentHighlightClientCapabilities `json:"documentHighlight,omitzero"`
 	// Capabilities specific to the `textDocument/documentSymbol` request.
-	DocumentSymbol DocumentSymbolClientCapabilities `json:"documentSymbol,omitempty"`
+	DocumentSymbol DocumentSymbolClientCapabilities `json:"documentSymbol,omitzero"`
 	// Capabilities specific to the `textDocument/codeAction` request.
-	CodeAction CodeActionClientCapabilities `json:"codeAction,omitempty"`
+	CodeAction CodeActionClientCapabilities `json:"codeAction,omitzero"`
 	// Capabilities specific to the `textDocument/codeLens` request.
-	CodeLens CodeLensClientCapabilities `json:"codeLens,omitempty"`
+	CodeLens CodeLensClientCapabilities `json:"codeLens,omitzero"`
 	// Capabilities specific to the `textDocument/documentLink` request.
-	DocumentLink DocumentLinkClientCapabilities `json:"documentLink,omitempty"`
+	DocumentLink DocumentLinkClientCapabilities `json:"documentLink,omitzero"`
 	// Capabilities specific to the `textDocument/documentColor` and the
 	// `textDocument/colorPresentation` request.
 	//
 	// @since 3.6.0
-	ColorProvider DocumentColorClientCapabilities `json:"colorProvider,omitempty"`
+	ColorProvider DocumentColorClientCapabilities `json:"colorProvider,omitzero"`
 	// Capabilities specific to the `textDocument/formatting` request.
-	Formatting DocumentFormattingClientCapabilities `json:"formatting,omitempty"`
+	Formatting DocumentFormattingClientCapabilities `json:"formatting,omitzero"`
 	// Capabilities specific to the `textDocument/rangeFormatting` request.
-	RangeFormatting DocumentRangeFormattingClientCapabilities `json:"rangeFormatting,omitempty"`
+	RangeFormatting DocumentRangeFormattingClientCapabilities `json:"rangeFormatting,omitzero"`
 	// Capabilities specific to the `textDocument/onTypeFormatting` request.
-	OnTypeFormatting DocumentOnTypeFormattingClientCapabilities `json:"onTypeFormatting,omitempty"`
+	OnTypeFormatting DocumentOnTypeFormattingClientCapabilities `json:"onTypeFormatting,omitzero"`
 	// Capabilities specific to the `textDocument/rename` request.
-	Rename RenameClientCapabilities `json:"rename,omitempty"`
+	Rename RenameClientCapabilities `json:"rename,omitzero"`
 	// Capabilities specific to the `textDocument/foldingRange` request.
 	//
 	// @since 3.10.0
-	FoldingRange FoldingRangeClientCapabilities `json:"foldingRange,omitempty"`
+	FoldingRange FoldingRangeClientCapabilities `json:"foldingRange,omitzero"`
 	// Capabilities specific to the `textDocument/selectionRange` request.
 	//
 	// @since 3.15.0
-	SelectionRange SelectionRangeClientCapabilities `json:"selectionRange,omitempty"`
+	SelectionRange SelectionRangeClientCapabilities `json:"selectionRange,omitzero"`
 	// Capabilities specific to the `textDocument/publishDiagnostics` notification.
-	PublishDiagnostics PublishDiagnosticsClientCapabilities `json:"publishDiagnostics,omitempty"`
+	PublishDiagnostics PublishDiagnosticsClientCapabilities `json:"publishDiagnostics,omitzero"`
 	// Capabilities specific to the various call hierarchy requests.
 	//
 	// @since 3.16.0
-	CallHierarchy CallHierarchyClientCapabilities `json:"callHierarchy,omitempty"`
+	CallHierarchy CallHierarchyClientCapabilities `json:"callHierarchy,omitzero"`
 	// Capabilities specific to the various semantic token request.
 	//
 	// @since 3.16.0
-	SemanticTokens SemanticTokensClientCapabilities `json:"semanticTokens,omitempty"`
+	SemanticTokens SemanticTokensClientCapabilities `json:"semanticTokens,omitzero"`
 	// Capabilities specific to the `textDocument/linkedEditingRange` request.
 	//
 	// @since 3.16.0
-	LinkedEditingRange LinkedEditingRangeClientCapabilities `json:"linkedEditingRange,omitempty"`
+	LinkedEditingRange LinkedEditingRangeClientCapabilities `json:"linkedEditingRange,omitzero"`
 	// Client capabilities specific to the `textDocument/moniker` request.
 	//
 	// @since 3.16.0
-	Moniker MonikerClientCapabilities `json:"moniker,omitempty"`
+	Moniker MonikerClientCapabilities `json:"moniker,omitzero"`
 	// Capabilities specific to the various type hierarchy requests.
 	//
 	// @since 3.17.0
-	TypeHierarchy TypeHierarchyClientCapabilities `json:"typeHierarchy,omitempty"`
+	TypeHierarchy TypeHierarchyClientCapabilities `json:"typeHierarchy,omitzero"`
 	// Capabilities specific to the `textDocument/inlineValue` request.
 	//
 	// @since 3.17.0
-	InlineValue InlineValueClientCapabilities `json:"inlineValue,omitempty"`
+	InlineValue InlineValueClientCapabilities `json:"inlineValue,omitzero"`
 	// Capabilities specific to the `textDocument/inlayHint` request.
 	//
 	// @since 3.17.0
-	InlayHint InlayHintClientCapabilities `json:"inlayHint,omitempty"`
+	InlayHint InlayHintClientCapabilities `json:"inlayHint,omitzero"`
 	// Capabilities specific to the diagnostic pull model.
 	//
 	// @since 3.17.0
-	Diagnostic DiagnosticClientCapabilities `json:"diagnostic,omitempty"`
+	Diagnostic DiagnosticClientCapabilities `json:"diagnostic,omitzero"`
 	// Client capabilities specific to inline completions.
 	//
 	// @since 3.18.0
 	// @proposed
-	InlineCompletion InlineCompletionClientCapabilities `json:"inlineCompletion,omitempty"`
+	InlineCompletion InlineCompletionClientCapabilities `json:"inlineCompletion,omitzero"`
 }
 
 // An event describing a change to a text document. If only a text is provided
@@ -3749,11 +3749,11 @@ type WindowClientCapabilities struct {
 	// Capabilities specific to the showMessage request.
 	//
 	// @since 3.16.0
-	ShowMessage ShowMessageRequestClientCapabilities `json:"showMessage,omitempty"`
+	ShowMessage ShowMessageRequestClientCapabilities `json:"showMessage,omitzero"`
 	// Capabilities specific to the showDocument request.
 	//
 	// @since 3.16.0
-	ShowDocument ShowDocumentClientCapabilities `json:"showDocument,omitempty"`
+	ShowDocument ShowDocumentClientCapabilities `json:"showDocument,omitzero"`
 }
 
 type WorkDoneProgressOptions struct {
@@ -3772,15 +3772,15 @@ type WorkspaceClientCapabilities struct {
 	// 'workspace/applyEdit'
 	ApplyEdit bool `json:"applyEdit,omitempty"`
 	// Capabilities specific to `WorkspaceEdit`s.
-	WorkspaceEdit WorkspaceEditClientCapabilities `json:"workspaceEdit,omitempty"`
+	WorkspaceEdit WorkspaceEditClientCapabilities `json:"workspaceEdit,omitzero"`
 	// Capabilities specific to the `workspace/didChangeConfiguration` notification.
-	DidChangeConfiguration DidChangeConfigurationClientCapabilities `json:"didChangeConfiguration,omitempty"`
+	DidChangeConfiguration DidChangeConfigurationClientCapabilities `json:"didChangeConfiguration,omitzero"`
 	// Capabilities specific to the `workspace/didChangeWatchedFiles` notification.
-	DidChangeWatchedFiles DidChangeWatchedFilesClientCapabilities `json:"didChangeWatchedFiles,omitempty"`
+	DidChangeWatchedFiles DidChangeWatchedFilesClientCapabilities `json:"didChangeWatchedFiles,omitzero"`
 	// Capabilities specific to the `workspace/symbol` request.
-	Symbol WorkspaceSymbolClientCapabilities `json:"symbol,omitempty"`
+	Symbol WorkspaceSymbolClientCapabilities `json:"symbol,omitzero"`
 	// Capabilities specific to the `workspace/executeCommand` request.
-	ExecuteCommand ExecuteCommandClientCapabilities `json:"executeCommand,omitempty"`
+	ExecuteCommand ExecuteCommandClientCapabilities `json:"executeCommand,omitzero"`
 	// The client has support for workspace folders.
 	//
 	// @since 3.6.0
@@ -3793,41 +3793,41 @@ type WorkspaceClientCapabilities struct {
 	// workspace.
 	//
 	// @since 3.16.0.
-	SemanticTokens SemanticTokensWorkspaceClientCapabilities `json:"semanticTokens,omitempty"`
+	SemanticTokens SemanticTokensWorkspaceClientCapabilities `json:"semanticTokens,omitzero"`
 	// Capabilities specific to the code lens requests scoped to the
 	// workspace.
 	//
 	// @since 3.16.0.
-	CodeLens CodeLensWorkspaceClientCapabilities `json:"codeLens,omitempty"`
+	CodeLens CodeLensWorkspaceClientCapabilities `json:"codeLens,omitzero"`
 	// The client has support for file notifications/requests for user operations on files.
 	//
 	// Since 3.16.0
-	FileOperations FileOperationClientCapabilities `json:"fileOperations,omitempty"`
+	FileOperations FileOperationClientCapabilities `json:"fileOperations,omitzero"`
 	// Capabilities specific to the inline values requests scoped to the
 	// workspace.
 	//
 	// @since 3.17.0.
-	InlineValue InlineValueWorkspaceClientCapabilities `json:"inlineValue,omitempty"`
+	InlineValue InlineValueWorkspaceClientCapabilities `json:"inlineValue,omitzero"`
 	// Capabilities specific to the inlay hint requests scoped to the
 	// workspace.
 	//
 	// @since 3.17.0.
-	InlayHint InlayHintWorkspaceClientCapabilities `json:"inlayHint,omitempty"`
+	InlayHint InlayHintWorkspaceClientCapabilities `json:"inlayHint,omitzero"`
 	// Capabilities specific to the diagnostic requests scoped to the
 	// workspace.
 	//
 	// @since 3.17.0.
-	Diagnostics DiagnosticWorkspaceClientCapabilities `json:"diagnostics,omitempty"`
+	Diagnostics DiagnosticWorkspaceClientCapabilities `json:"diagnostics,omitzero"`
 	// Capabilities specific to the folding range requests scoped to the workspace.
 	//
 	// @since 3.18.0
 	// @proposed
-	FoldingRange FoldingRangeWorkspaceClientCapabilities `json:"foldingRange,omitempty"`
+	FoldingRange FoldingRangeWorkspaceClientCapabilities `json:"foldingRange,omitzero"`
 	// Capabilities specific to the `workspace/textDocumentContent` request.
 	//
 	// @since 3.18.0
 	// @proposed
-	TextDocumentContent TextDocumentContentClientCapabilities `json:"textDocumentContent,omitempty"`
+	TextDocumentContent TextDocumentContentClientCapabilities `json:"textDocumentContent,omitzero"`
 }
 
 // A workspace edit represents changes to many resources managed in the workspace. The edit
@@ -3890,7 +3890,7 @@ type WorkspaceEditClientCapabilities struct {
 	// create file, rename file and delete file changes.
 	//
 	// @since 3.16.0
-	ChangeAnnotationSupport ChangeAnnotationsSupportOptions `json:"changeAnnotationSupport,omitempty"`
+	ChangeAnnotationSupport ChangeAnnotationsSupportOptions `json:"changeAnnotationSupport,omitzero"`
 	// Whether the client supports `WorkspaceEditMetadata` in `WorkspaceEdit`s.
 	//
 	// @since 3.18.0
@@ -3945,11 +3945,11 @@ type WorkspaceOptions struct {
 	// The server supports workspace folder.
 	//
 	// @since 3.6.0
-	WorkspaceFolders WorkspaceFoldersServerCapabilities `json:"workspaceFolders,omitempty"`
+	WorkspaceFolders WorkspaceFoldersServerCapabilities `json:"workspaceFolders,omitzero"`
 	// The server is interested in notifications/requests for operations on files.
 	//
 	// @since 3.16.0
-	FileOperations FileOperationOptions `json:"fileOperations,omitempty"`
+	FileOperations FileOperationOptions `json:"fileOperations,omitzero"`
 	// The server supports the `workspace/textDocumentContent` request.
 	//
 	// @since 3.18.0
@@ -3962,18 +3962,18 @@ type WorkspaceSymbolClientCapabilities struct {
 	// Symbol request supports dynamic registration.
 	DynamicRegistration bool `json:"dynamicRegistration,omitempty"`
 	// Specific capabilities for the `SymbolKind` in the `workspace/symbol` request.
-	SymbolKind ClientSymbolKindOptions `json:"symbolKind,omitempty"`
+	SymbolKind ClientSymbolKindOptions `json:"symbolKind,omitzero"`
 	// The client supports tags on `SymbolInformation`.
 	// Clients supporting tags have to handle unknown tags gracefully.
 	//
 	// @since 3.16.0
-	TagSupport ClientSymbolTagOptions `json:"tagSupport,omitempty"`
+	TagSupport ClientSymbolTagOptions `json:"tagSupport,omitzero"`
 	// The client support partial workspace symbols. The client will send the
 	// request `workspaceSymbol/resolve` to the server to resolve additional
 	// properties.
 	//
 	// @since 3.17.0
-	ResolveSupport ClientSymbolResolveOptions `json:"resolveSupport,omitempty"`
+	ResolveSupport ClientSymbolResolveOptions `json:"resolveSupport,omitzero"`
 }
 
 // Server capabilities for a {@link WorkspaceSymbolRequest}.
@@ -4013,7 +4013,7 @@ type XInitializeParams struct {
 	// Information about the client
 	//
 	// @since 3.15.0
-	ClientInfo ClientInfo `json:"clientInfo,omitempty"`
+	ClientInfo ClientInfo `json:"clientInfo,omitzero"`
 	// The locale the client is currently showing the user interface
 	// in. This must not necessarily be the locale of the operating
 	// system.
