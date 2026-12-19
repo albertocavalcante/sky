@@ -1,6 +1,7 @@
 package index
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -192,5 +193,53 @@ def base():
 	sort.Strings(loaders)
 	if len(loaders) != 1 || loaders[0] != "a.bzl" {
 		t.Errorf("//lib:utils.bzl loaded by %v, want [a.bzl]", loaders)
+	}
+}
+
+// Files, MatchFiles, the reverse load lists and cycle reports must not depend
+// on map iteration order.
+func TestIndexOrderIsDeterministic(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+		src := "load(\"//:shared.bzl\", \"s\")\nload(\"//:" + name + "2.bzl\", \"x\")\n"
+		if err := os.WriteFile(filepath.Join(dir, name+".bzl"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+"2.bzl"), []byte("load(\"//:"+name+".bzl\", \"y\")\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "shared.bzl"), []byte("s = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	idx := New(dir)
+	if _, errs := idx.AddPattern("//..."); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+
+	snapshot := func() string {
+		var out []string
+		for _, f := range idx.Files() {
+			out = append(out, "file:"+f.Path)
+		}
+		for _, f := range idx.MatchFiles("//...") {
+			out = append(out, "match:"+f.Path)
+		}
+		g := idx.BuildLoadGraph()
+		out = append(out, g.LoadedBy("//:shared.bzl")...)
+		for _, c := range g.DetectCycles() {
+			out = append(out, "cycle:"+fmt.Sprint(c))
+		}
+		return fmt.Sprint(out)
+	}
+	first := snapshot()
+	for i := 0; i < 30; i++ {
+		if got := snapshot(); got != first {
+			t.Fatalf("iteration %d differs:\nfirst: %s\ngot:   %s", i, first, got)
+		}
+	}
+	files := idx.Files()
+	if !sort.SliceIsSorted(files, func(i, j int) bool { return files[i].Path < files[j].Path }) {
+		t.Error("Files() is not sorted by path")
 	}
 }

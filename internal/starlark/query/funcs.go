@@ -95,6 +95,10 @@ func (e *Engine) evalCalls(args []Expr) (*Result, error) {
 		return nil, fmt.Errorf("calls(): %w", err)
 	}
 
+	if fnPattern == "load" {
+		e.warnings = append(e.warnings, "load is a statement, not a call; use loads(...)")
+	}
+
 	files, err := e.getFilesFromExpr(args[1])
 	if err != nil {
 		return nil, fmt.Errorf("calls(): %w", err)
@@ -253,18 +257,15 @@ func (e *Engine) evalAllLoads(args []Expr) (*Result, error) {
 	// Get the load graph
 	graph := e.getLoadGraph()
 
-	// Collect all transitive loads from all matching files
-	seen := make(map[string]bool)
+	// One item per (root file, loaded module). Uniqueness needs no extra set:
+	// getFilesFromExpr yields each file once and graph.AllLoads yields each
+	// module once per file. Two files loading the same module are therefore
+	// both reported, and the path-ordered files keep the output stable.
 	var items []Item
 
 	for _, f := range files {
 		loads := graph.AllLoads(f.Path)
 		for _, module := range loads {
-			if seen[module] {
-				continue
-			}
-			seen[module] = true
-
 			// Find the line number of the load statement if it's a direct load
 			line := graph.LoadLine(f.Path, module)
 			if line == 0 {

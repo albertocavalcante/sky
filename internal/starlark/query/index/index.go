@@ -1,9 +1,11 @@
 package index
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -120,15 +122,25 @@ func (idx *Index) AddPattern(pattern string) (int, []error) {
 	return count, errors
 }
 
-// Files returns all indexed files.
+// Files returns all indexed files, sorted by path so every caller sees the
+// same order regardless of map iteration.
 func (idx *Index) Files() []*File {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 
+	return idx.sortedFiles(nil)
+}
+
+// sortedFiles returns the indexed files for which keep reports true (all
+// files when keep is nil), sorted by path. The caller must hold idx.mu.
+func (idx *Index) sortedFiles(keep func(*File) bool) []*File {
 	files := make([]*File, 0, len(idx.files))
 	for _, f := range idx.files {
-		files = append(files, f)
+		if keep == nil || keep(f) {
+			files = append(files, f)
+		}
 	}
+	slices.SortFunc(files, func(a, b *File) int { return cmp.Compare(a.Path, b.Path) })
 	return files
 }
 
@@ -167,7 +179,7 @@ func (idx *Index) Clear() {
 	idx.files = make(map[string]*File)
 }
 
-// MatchFiles returns files matching a pattern.
+// MatchFiles returns files matching a pattern, sorted by path.
 // Patterns are matched against the indexed file paths.
 // Supported patterns:
 //   - "//..."          - all files
@@ -184,10 +196,7 @@ func (idx *Index) MatchFiles(pattern string) []*File {
 
 	// Handle //... pattern (all files)
 	if pattern == "//..." {
-		for _, f := range idx.files {
-			result = append(result, f)
-		}
-		return result
+		return idx.sortedFiles(nil)
 	}
 
 	// Handle //path/... pattern (files under path)
@@ -196,17 +205,11 @@ func (idx *Index) MatchFiles(pattern string) []*File {
 		prefix = strings.TrimSuffix(prefix, "/...")
 		if prefix == "" {
 			// //... case already handled above
-			for _, f := range idx.files {
-				result = append(result, f)
-			}
-			return result
+			return idx.sortedFiles(nil)
 		}
-		for _, f := range idx.files {
-			if strings.HasPrefix(f.Path, prefix+"/") || f.Path == prefix {
-				result = append(result, f)
-			}
-		}
-		return result
+		return idx.sortedFiles(func(f *File) bool {
+			return strings.HasPrefix(f.Path, prefix+"/") || f.Path == prefix
+		})
 	}
 
 	// Handle //path:file pattern (label-style specific file)
@@ -230,12 +233,7 @@ func (idx *Index) MatchFiles(pattern string) []*File {
 
 	// Handle glob patterns
 	if hasGlobMeta(pattern) {
-		for _, f := range idx.files {
-			if matchGlob(pattern, f.Path) {
-				result = append(result, f)
-			}
-		}
-		return result
+		return idx.sortedFiles(func(f *File) bool { return matchGlob(pattern, f.Path) })
 	}
 
 	// Direct path match

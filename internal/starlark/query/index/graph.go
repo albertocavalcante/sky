@@ -1,9 +1,11 @@
 package index
 
 import (
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -42,7 +44,9 @@ func (idx *Index) BuildLoadGraph() *LoadGraph {
 		lines:         make(map[string]map[string]int),
 	}
 
-	for _, f := range idx.files {
+	// Visit files in path order so the per-module loader lists in Reverse are
+	// deterministic.
+	for _, f := range idx.sortedFiles(nil) {
 		var modules []string
 		for _, load := range f.Loads {
 			// Resolve package-relative labels (":x.bzl") against the loading
@@ -287,8 +291,9 @@ func (g *LoadGraph) DetectCycles() [][]string {
 		visited[file] = 2
 	}
 
-	// Start DFS from all files in the graph
-	for file := range g.Forward {
+	// Start DFS from all files in the graph, in path order so the reported
+	// cycles and their rotation are deterministic.
+	for _, file := range slices.Sorted(maps.Keys(g.Forward)) {
 		if visited[file] == 0 {
 			dfs(file)
 		}

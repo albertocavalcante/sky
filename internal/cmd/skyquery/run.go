@@ -101,7 +101,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		writeln(stderr, "  skyquery 'loads(//internal/...)'           # List all loads in internal/")
 		writeln(stderr, "  skyquery 'filter(\"^test_\", defs(//...))'   # Filter by pattern")
 		writeln(stderr, "  skyquery --output=json 'defs(//...)'       # JSON output")
-		writeln(stderr, "  skyquery --output=location 'calls(load, //...)'  # Location format")
+		writeln(stderr, "  skyquery --output=location 'calls(cc_library, //...)'  # Location format")
 		writeln(stderr, "  skyquery --output=count 'files(//...)'     # Count only")
 	}
 
@@ -172,6 +172,10 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	if err != nil {
 		writef(stderr, "skyquery: %v\n", err)
 		return exitError
+	}
+
+	for _, w := range engine.Warnings() {
+		writef(stderr, "skyquery: warning: %s\n", w)
 	}
 
 	// Wrap result for output formatting
