@@ -1,0 +1,12 @@
+"""Providers."""
+
+MyInfo = provider(
+    doc = "Carries info.",
+    fields = {
+        "files": "depset of files",
+        "name": "string name",
+    },
+)
+
+def make_info(files, name):
+    return MyInfo(files = files, name = name)

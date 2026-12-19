@@ -101,10 +101,12 @@ check: format format-sh lint lint-sh test
 
 # Run the buildtools-vs-cst formatter compare across sky's own Bazel files.
 # Prints a summary to stderr (e.g. "76 agreed, 1 diverged"). Diffs go to
-# stdout. Always exits 0 — wrap with a threshold check in CI if needed.
+# stdout. Exits non-zero when any file diverges or errors; the summary line
+# is printed either way.
 #
 # Used by CI (.github/workflows/format-compare.yml) as the regression
-# guard for the CST formatter migration.
+# guard for the CST formatter migration. The differential test against
+# buildifier on unformatted input is `just formatdiff`.
 compare-corpus:
     @mkdir -p build/compare
     @go build -o build/compare/skyfmt-cmp ./cmd/skyfmt
@@ -116,9 +118,43 @@ compare-corpus:
         -not -path "*/testdata/*" \
         > build/compare/corpus.txt
     @echo "Comparing $(wc -l < build/compare/corpus.txt | tr -d ' ') files..." >&2
-    @xargs build/compare/skyfmt-cmp -engine=compare < build/compare/corpus.txt 1>build/compare/diffs.txt 2>&1; true
-    @tail -1 build/compare/diffs.txt
-    @echo "Full diffs (if any) in build/compare/diffs.txt" >&2
+    @status=0; \
+        xargs build/compare/skyfmt-cmp -engine=compare < build/compare/corpus.txt 1>build/compare/diffs.txt 2>&1 || status=$?; \
+        tail -1 build/compare/diffs.txt; \
+        if [ "$status" -ne 0 ]; then head -n 200 build/compare/diffs.txt >&2; fi; \
+        echo "Full diffs (if any) in build/compare/diffs.txt" >&2; \
+        exit "$status"
+
+# Differential test: compare skyfmt (-engine=buildtools and -engine=cst)
+# against a pinned, checksum-verified buildifier on the corpus in
+# internal/starlark/formatter/testdata/corpus, including unformatted input.
+# Fails on any mismatch missing from corpus/allowlist.json and on stale
+# allowlist entries. See docs/website/src/content/docs/tools/skyfmt.mdx.
+formatdiff *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p build/formatdiff
+    buildifier=$(tools/formatdiff/fetch-buildifier.sh build/formatdiff)
+    go build -o build/formatdiff/skyfmt ./cmd/skyfmt
+    go run ./tools/formatdiff -skyfmt build/formatdiff/skyfmt -buildifier "$buildifier" {{args}}
+
+# Re-pin output_sha256 for the allowlist entries of ONE corpus file, given as a
+# path relative to the corpus root (for example bazel/build/select_messy.BUILD.txt).
+# Run `just formatdiff` first and read that file's diff: re-pinning accepts the
+# engine's current output for it, so also re-check the entry's reason and issue.
+# A new entry is added to corpus/allowlist.json with "output_sha256": "pending".
+formatdiff-update file:
+    @just formatdiff -update-file={{file}}
+
+# Re-pin EVERY allowlisted difference at once. This can hide a regression among
+# intended changes; prefer `just formatdiff-update FILE` and review the diff of
+# each file you re-pin.
+formatdiff-update-all:
+    @just formatdiff -update
+
+# Remove the downloaded buildifier and the build outputs of `just formatdiff`.
+formatdiff-clean:
+    rm -rf build/formatdiff
 
 # Install git hooks via lefthook
 hooks:

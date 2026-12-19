@@ -1,0 +1,19 @@
+"""Macros for building C++ libraries."""
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+def my_macro(name, srcs = [], deps = [], **kwargs):
+    """Creates a library.
+
+    Args:
+      name: target name.
+      srcs: sources.
+      deps: dependencies.
+      **kwargs: forwarded to cc_library.
+    """
+    cc_library(
+        name = name,
+        srcs = srcs,
+        deps = deps + ["//base"],
+        **kwargs
+    )

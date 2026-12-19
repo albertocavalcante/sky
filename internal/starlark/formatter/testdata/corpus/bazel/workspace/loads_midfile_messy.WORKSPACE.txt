@@ -1,0 +1,6 @@
+workspace(name = "demo")
+load("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
+git_repository(name = "foo", remote = "https://example.com/foo.git", commit = "deadbeef")
+load("@foo//:deps.bzl", "foo_deps", "foo_init")
+foo_deps()
+foo_init(  )

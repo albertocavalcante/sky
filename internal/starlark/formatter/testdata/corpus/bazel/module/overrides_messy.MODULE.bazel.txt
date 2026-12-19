@@ -1,0 +1,7 @@
+# Overrides for local development.
+single_version_override(module_name = "rules_go", version = "0.50.1", patches = ["//patches:b.patch", "//patches:a.patch"], patch_strip = 1)
+git_override(
+    module_name="foo", remote="https://example.com/foo.git",
+    commit="deadbeef"
+)
+register_toolchains("//toolchains:z", "//toolchains:a")

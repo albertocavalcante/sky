@@ -1,0 +1,2 @@
+cc_binary(name = "server", srcs = ["main.cc", "server.cc", "handler.cc"], deps = ["//net:http", "//util:logging"], copts = ["-Wall", "-Werror", "-O2"], linkopts = ["-lpthread"], visibility = ["//visibility:public"])
+genrule(name="gen", srcs=["in.txt"], outs=["out.txt"], cmd="cat $(SRCS) > $@", tags=["manual"])

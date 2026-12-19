@@ -1,0 +1,9 @@
+def f(a, b):
+    if a:
+        return 1
+    elif b:   return 2
+    else:
+        pass
+    for i in range(10): print(i)
+    x = 1 if a else 2
+    return (a and b) or (not a)

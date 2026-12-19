@@ -1,0 +1,4 @@
+def _impl(ctx):
+    ctx.actions.run(executable = ctx.executable.tool, arguments = [ctx.actions.args()], inputs = ctx.files.srcs, outputs = [ctx.outputs.out], mnemonic = "Gen", progress_message = "Generating %s" % ctx.label)
+    msg = "a very long string " + "concatenated with another very long string " + "and a third long string to force wrapping of the expression"
+    return msg
