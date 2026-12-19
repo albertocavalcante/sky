@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"sort"
 	"time"
 
 	"go.starlark.net/starlark"
@@ -76,6 +77,10 @@ func LoadStarlarkConfig(path string, timeout time.Duration) (*Config, error) {
 	dict, ok := result.(*starlark.Dict)
 	if !ok {
 		return nil, fmt.Errorf("%s: %w, got %s", path, ErrConfigureReturnType, result.Type())
+	}
+
+	if unknown := unknownDictKeys(dict, "", knownKeyPaths()); len(unknown) > 0 {
+		return nil, unknownKeysError(path, unknown, knownKeyPaths())
 	}
 
 	return dictToConfig(dict)
@@ -340,4 +345,34 @@ func parseLintConfig(d *starlark.Dict, cfg *LintConfig) error {
 	}
 
 	return nil
+}
+
+// unknownDictKeys returns the dotted paths of keys in d (a table at prefix)
+// that are not valid configuration keys, in a stable order. Non-string keys
+// are reported too.
+func unknownDictKeys(d *starlark.Dict, prefix string, known []string) []string {
+	isKnown := make(map[string]bool, len(known))
+	for _, k := range known {
+		isKnown[k] = true
+	}
+	var unknown []string
+	items := d.Items()
+	sort.Slice(items, func(i, j int) bool { return items[i][0].String() < items[j][0].String() })
+	for _, kv := range items {
+		name, ok := starlark.AsString(kv[0])
+		if !ok {
+			unknown = append(unknown, prefix+kv[0].String())
+			continue
+		}
+		path := prefix + name
+		if !isKnown[path] {
+			unknown = append(unknown, path)
+			continue
+		}
+		// Descend into tables so nested typos (test.coverage.fail_unde) are found.
+		if sub, ok := kv[1].(*starlark.Dict); ok {
+			unknown = append(unknown, unknownDictKeys(sub, path+".", known)...)
+		}
+	}
+	return unknown
 }

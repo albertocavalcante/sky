@@ -28,9 +28,13 @@ func DiscoverFiles(dir string, patterns []string, recursive bool) ([]string, err
 			return err
 		}
 
-		// Skip directories (unless at root in non-recursive mode)
+		// Skip directories (unless at root in non-recursive mode). The root
+		// is never skipped: naming a directory explicitly always searches it.
 		if info.IsDir() {
-			if !recursive && path != dir {
+			if path == dir {
+				return nil
+			}
+			if !recursive || skipDirName(info.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -58,6 +62,17 @@ func DiscoverFiles(dir string, patterns []string, recursive bool) ([]string, err
 	}
 
 	return files, nil
+}
+
+// vendoredDirs are directory names never searched during a walk: they hold
+// third-party code, whose own test files are not this project's tests.
+var vendoredDirs = map[string]bool{"node_modules": true, "vendor": true}
+
+// skipDirName reports whether a directory found while walking is skipped:
+// hidden directories (.git, .cache, ...), as in the other sky tools, and
+// vendored dependency directories.
+func skipDirName(name string) bool {
+	return strings.HasPrefix(name, ".") || vendoredDirs[name]
 }
 
 // IsTestFile checks if a filename matches test file patterns.

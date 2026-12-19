@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/albertocavalcante/sky/internal/mdfence"
 )
 
 // Reporter formats test results for output.
@@ -34,6 +36,12 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 			return err
 		}
 		return nil
+	}
+
+	if len(result.Tests) > 0 {
+		if _, err := fmt.Fprintf(w, "FILE  %s\n", result.File); err != nil {
+			return err
+		}
 	}
 
 	for _, t := range result.Tests {
@@ -310,15 +318,16 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 				_, _ = fmt.Fprintf(w, "<details>\n")
 				_, _ = fmt.Fprintf(w, "<summary><code>%s::%s</code></summary>\n", fr.File, t.Name)
 				_, _ = fmt.Fprintln(w)
-				_, _ = fmt.Fprintln(w, "```")
+				var errStr string
 				if t.Error != nil {
-					// Indent error message for readability
-					errStr := t.Error.Error()
-					for _, line := range strings.Split(errStr, "\n") {
-						_, _ = fmt.Fprintln(w, line)
-					}
+					errStr = t.Error.Error()
 				}
-				_, _ = fmt.Fprintln(w, "```")
+				fence := mdfence.Fence(errStr)
+				_, _ = fmt.Fprintln(w, fence)
+				if errStr != "" {
+					_, _ = fmt.Fprintln(w, errStr)
+				}
+				_, _ = fmt.Fprintln(w, fence)
 				_, _ = fmt.Fprintln(w)
 				_, _ = fmt.Fprintln(w, "</details>")
 				_, _ = fmt.Fprintln(w)

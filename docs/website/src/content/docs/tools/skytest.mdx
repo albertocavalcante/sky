@@ -45,7 +45,7 @@ skytest -prefix="check_" .
 
 | Flag | Description |
 |------|-------------|
-| `-r` | Search directories recursively |
+| `-r` | Search directories recursively (skips hidden, `node_modules` and `vendor` directories unless named explicitly) |
 | `-v` | Verbose output |
 | `-json` | Output results as JSON |
 | `-junit` | Output results as JUnit XML |
@@ -375,7 +375,14 @@ skycov coverage.json
 |------|---------|
 | 0 | All tests passed |
 | 1 | One or more tests failed |
-| 2 | Error occurred (file not found, parse error, etc.) |
+| 2 | Error occurred (file not found, parse error, no test files found, etc.) |
+
+A selection that matches nothing is an error (exit 2), not a pass: a
+`file::test_name` or `.::test_name` selector naming a test that does not exist,
+or `-k` / `-m` filters that match no test. A requested coverage report
+(`-coverage`, `-coverprofile`) that cannot be written also exits 2. Failed tests
+still take precedence and exit 1. A test file that simply contains no tests,
+run without a selector or filter, passes.
 
 ## Examples
 
