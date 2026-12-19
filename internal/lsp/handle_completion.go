@@ -323,7 +323,7 @@ func (s *Server) getDocumentSymbolCompletions(doc *Document, prefix string, line
 	var items []protocol.CompletionItem
 
 	// Parse the document to find defined symbols
-	f, err := build.ParseDefault(string(doc.URI), []byte(doc.Content))
+	f, err := parseDefault(string(doc.URI), []byte(doc.Content))
 	if err != nil {
 		return items
 	}

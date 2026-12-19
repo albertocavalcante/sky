@@ -347,6 +347,30 @@ skyls automatically detects the file type based on filename patterns:
 | `Tiltfile` | Starlark | Generic |
 | `*.star`, `*.sky` | Starlark | Generic |
 
+Formatting uses the same classifier as `skyfmt`, so formatting a document in
+the editor gives the same bytes as `skyfmt FILE`: a `BUILD` file is formatted
+as a BUILD file (arguments one per line, `deps` sorted), not as plain Starlark.
+The kind comes from the last path segment of the document URI, also for
+non-`file:` URIs such as `vscode-vfs://host/pkg/BUILD`. An untitled buffer, or
+any name without a known kind, is formatted as plain Starlark, like `skyfmt`
+reading standard input.
+
+## Tab indentation
+
+Starlark allows tabs for indentation, and skyls analyzes tab-indented files:
+
+| Feature | Tab-indented file |
+|---------|-------------------|
+| Hover, definition, references, document symbols, folding, rename, completion (including module shadowing), signature help, semantic tokens, inlay hints, document links | Work as for space-indented files. Positions are exact, in UTF-16 columns, also with CRLF line endings. |
+| Diagnostics | Published as for any file. |
+| Formatting | Returns an error that says why, and changes nothing. The formatter is the one `skyfmt` uses, and it rejects tab indentation; indent with spaces to format the file. Tabs inside brackets, strings and comments do not matter. |
+
+A file that mixes tabs and spaces in a way skyls cannot map, for example four
+spaces for one level and a tab for the next, gets a `mixed-indentation`
+warning on the first such line. Hover, definition, references, symbols,
+folding and rename are unavailable for it until the indentation is consistent;
+rename and formatting say so in their error message.
+
 ## Current Limitations
 
 <Aside type="caution">

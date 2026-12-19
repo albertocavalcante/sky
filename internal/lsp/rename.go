@@ -109,10 +109,11 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 	path := uriToPath(p.TextDocument.Uri)
 	file, err := parseStarlarkFile([]byte(doc.Content), path, filekind.KindStarlark)
 	if err != nil {
-		return nil, &ResponseError{
-			Code:    CodeRequestFailed,
-			Message: "cannot rename: file has syntax errors",
+		msg := "cannot rename: file has syntax errors"
+		if ind := analyzeIndentation([]byte(doc.Content)); ind.Unsupported {
+			msg = fmt.Sprintf("cannot rename: line %d mixes tab and space indentation in a way the language server cannot analyze; use spaces or tabs consistently", ind.Line+1)
 		}
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: msg}
 	}
 	lines := newLineIndex(doc.Content)
 	target, ok := targetAt(file, lines, word, p.Position)

@@ -436,7 +436,11 @@ func isIdentChar(ch byte) bool {
 }
 
 // parseStarlarkFile parses content into a build.File based on file kind.
+//
+// Tab-indented sources are parsed through a same-length shadow copy (see
+// tabindent.go), so positions in the tree are positions in content.
 func parseStarlarkFile(content []byte, path string, kind filekind.Kind) (*build.File, error) {
+	content = parseableSource(content)
 	switch kind {
 	case filekind.KindBUILD, filekind.KindBUCK:
 		return build.ParseBuild(path, content)
@@ -449,6 +453,12 @@ func parseStarlarkFile(content []byte, path string, kind filekind.Kind) (*build.
 	default:
 		return build.ParseDefault(path, content)
 	}
+}
+
+// parseDefault parses content as plain Starlark, tolerating tab indentation
+// like parseStarlarkFile.
+func parseDefault(path string, content []byte) (*build.File, error) {
+	return parseStarlarkFile(content, path, filekind.KindStarlark)
 }
 
 // lineToRange creates a Range for a line number (1-based input, 0-based output).

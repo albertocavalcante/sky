@@ -1,0 +1,351 @@
+package lsp
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/albertocavalcante/sky/internal/protocol"
+)
+
+// lspCall sends one request through Handle and returns the raw result and error.
+func lspCall(t *testing.T, s *Server, method string, params any) (any, error) {
+	t.Helper()
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.Handle(context.Background(), &Request{Method: method, ID: rawID(7), Params: raw})
+}
+
+// asJSON normalises a handler result so results can be compared structurally.
+func asJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func tabTestServer(t *testing.T, uri, content string) *Server {
+	t.Helper()
+	s := NewServer(nil)
+	openDoc(s, uri, content)
+	return s
+}
+
+// posParams builds textDocument/position request params (the generated
+// protocol structs embed their position fields).
+func posParams(d protocol.TextDocumentIdentifier, p protocol.Position, extra map[string]any) map[string]any {
+	m := map[string]any{"textDocument": d, "position": p}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return m
+}
+
+func docAndPos(uri string, line, char uint32) (protocol.TextDocumentIdentifier, protocol.Position) {
+	return protocol.TextDocumentIdentifier{Uri: uri}, protocol.Position{Line: line, Character: char}
+}
+
+// Each tab-indented document has a space-indented oracle in which every
+// indentation tab became a single space. The two have identical byte offsets
+// and UTF-16 columns, so every position-bearing answer must be identical.
+type tabCase struct {
+	name   string
+	tabbed string
+	oracle string
+	// Cursor on the parameter or variable `a` used on the second line group.
+	line, char uint32
+}
+
+var tabCases = []tabCase{
+	{"tabs", "def f(a):\n\treturn a\n", "def f(a):\n return a\n", 1, 8},
+	{"nested tabs", "def f(a):\n\tif a:\n\t\treturn a\n\treturn 0\n", "def f(a):\n if a:\n  return a\n return 0\n", 2, 9},
+	{"tab then spaces", "def f(a):\n\tif a:\n\t    return a\n\treturn 0\n", "def f(a):\n if a:\n     return a\n return 0\n", 2, 12},
+	{"spaces then tab", "def f(a):\n  \treturn a\n", "def f(a):\n   return a\n", 1, 9},
+	{"crlf", "def f(a):\r\n\treturn a\r\n", "def f(a):\r\n return a\r\n", 1, 8},
+	// "😀" is two UTF-16 units: the `a` after it is at column 12, not 11.
+	{"utf16", "def f(a):\n\tx = \"😀\" + a\n\treturn x\n", "def f(a):\n x = \"😀\" + a\n return x\n", 1, 12},
+	{"tab inside brackets", "x = [\n\t1,\n]\ndef f(a):\n\treturn a\n", "x = [\n 1,\n]\ndef f(a):\n return a\n", 4, 8},
+}
+
+func TestTabIndentedFeaturesMatchOracle(t *testing.T) {
+	features := map[string]func(uri string, c tabCase) (string, any){
+		"textDocument/hover": func(uri string, c tabCase) (string, any) {
+			d, p := docAndPos(uri, c.line, c.char)
+			return "textDocument/hover", posParams(d, p, nil)
+		},
+		"textDocument/definition": func(uri string, c tabCase) (string, any) {
+			d, p := docAndPos(uri, c.line, c.char)
+			return "textDocument/definition", posParams(d, p, nil)
+		},
+		"textDocument/references": func(uri string, c tabCase) (string, any) {
+			d, p := docAndPos(uri, c.line, c.char)
+			return "textDocument/references", posParams(d, p, map[string]any{"context": map[string]any{"includeDeclaration": true}})
+		},
+		"textDocument/documentSymbol": func(uri string, c tabCase) (string, any) {
+			return "textDocument/documentSymbol", protocol.DocumentSymbolParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}}
+		},
+		"textDocument/foldingRange": func(uri string, c tabCase) (string, any) {
+			return "textDocument/foldingRange", protocol.FoldingRangeParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}}
+		},
+		"textDocument/rename": func(uri string, c tabCase) (string, any) {
+			d, p := docAndPos(uri, c.line, c.char)
+			return "textDocument/rename", posParams(d, p, map[string]any{"newName": "renamed"})
+		},
+		"textDocument/prepareRename": func(uri string, c tabCase) (string, any) {
+			d, p := docAndPos(uri, c.line, c.char)
+			return "textDocument/prepareRename", posParams(d, p, nil)
+		},
+		"textDocument/semanticTokens/full": func(uri string, c tabCase) (string, any) {
+			return "textDocument/semanticTokens/full", protocol.SemanticTokensParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}}
+		},
+	}
+	const uri = "file:///tmp/does-not-exist-sky/tabs.star"
+	for _, c := range tabCases {
+		for name, build := range features {
+			t.Run(c.name+"/"+name, func(t *testing.T) {
+				method, params := build(uri, c)
+				got, gotErr := lspCall(t, tabTestServer(t, uri, c.tabbed), method, params)
+				want, wantErr := lspCall(t, tabTestServer(t, uri, c.oracle), method, params)
+				if (gotErr == nil) != (wantErr == nil) {
+					t.Fatalf("tab err = %v, oracle err = %v", gotErr, wantErr)
+				}
+				if g, w := asJSON(t, got), asJSON(t, want); g != w {
+					t.Errorf("tab-indented result differs from the space-indented oracle\n got: %s\nwant: %s", g, w)
+				}
+			})
+		}
+	}
+}
+
+// The oracle comparison would pass if both sides were empty, so pin exact
+// UTF-16 positions for the answers that matter.
+func TestTabIndentedExactPositions(t *testing.T) {
+	const uri = "file:///tmp/does-not-exist-sky/tabs.star"
+	src := "def f(a):\n\tx = \"😀\" + a\n\treturn x\n"
+	s := tabTestServer(t, uri, src)
+	d, p := docAndPos(uri, 1, 12) // the `a` after the emoji
+
+	t.Run("definition", func(t *testing.T) {
+		res, err := lspCall(t, s, "textDocument/definition", posParams(d, p, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		locs, _ := res.([]protocol.Location)
+		want := []protocol.Location{{Uri: uri, Range: protocol.Range{
+			Start: protocol.Position{Line: 0, Character: 6}, End: protocol.Position{Line: 0, Character: 7},
+		}}}
+		if !reflect.DeepEqual(locs, want) {
+			t.Errorf("definition = %+v, want %+v", res, want)
+		}
+	})
+
+	t.Run("references", func(t *testing.T) {
+		res, err := lspCall(t, s, "textDocument/references", posParams(d, p, map[string]any{"context": map[string]any{"includeDeclaration": true}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		locs, _ := res.([]protocol.Location)
+		got := []protocol.Range{}
+		for _, l := range locs {
+			got = append(got, l.Range)
+		}
+		want := []protocol.Range{
+			{Start: protocol.Position{Line: 0, Character: 6}, End: protocol.Position{Line: 0, Character: 7}},
+			{Start: protocol.Position{Line: 1, Character: 12}, End: protocol.Position{Line: 1, Character: 13}},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("references = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("rename", func(t *testing.T) {
+		res, err := lspCall(t, s, "textDocument/rename", posParams(d, p, map[string]any{"newName": "b"}))
+		if err != nil {
+			t.Fatalf("rename failed: %v", err)
+		}
+		edit, ok := res.(*protocol.WorkspaceEdit)
+		if !ok || edit == nil {
+			t.Fatalf("rename result = %T %v", res, res)
+		}
+		got := []protocol.Range{}
+		for _, e := range edit.Changes[uri] {
+			got = append(got, e.Range)
+		}
+		want := []protocol.Range{
+			{Start: protocol.Position{Line: 0, Character: 6}, End: protocol.Position{Line: 0, Character: 7}},
+			{Start: protocol.Position{Line: 1, Character: 12}, End: protocol.Position{Line: 1, Character: 13}},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("rename edits = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("symbols and folding", func(t *testing.T) {
+		res, err := lspCall(t, s, "textDocument/documentSymbol", protocol.DocumentSymbolParams{TextDocument: d})
+		if err != nil {
+			t.Fatal(err)
+		}
+		syms, _ := res.([]protocol.DocumentSymbol)
+		if len(syms) != 1 || syms[0].Name != "f" {
+			t.Errorf("symbols = %+v, want [f]", res)
+		}
+		res, err = lspCall(t, s, "textDocument/foldingRange", protocol.FoldingRangeParams{TextDocument: d})
+		if err != nil {
+			t.Fatal(err)
+		}
+		folds, _ := res.([]protocol.FoldingRange)
+		if len(folds) != 1 || folds[0].StartLine != 0 || folds[0].EndLine != 2 {
+			t.Errorf("folding = %+v, want one range 0-2", res)
+		}
+	})
+
+	t.Run("hover", func(t *testing.T) {
+		res, err := lspCall(t, s, "textDocument/hover", posParams(d, p, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res == nil || reflect.ValueOf(res).IsNil() {
+			t.Fatal("hover on a tab-indented parameter use returned nothing")
+		}
+	})
+}
+
+// A tab-indented file that cannot be analysed must say so: the unsupported
+// mixture is reported as a diagnostic, never as silent emptiness.
+func TestUnanalysableIndentationIsDiagnosed(t *testing.T) {
+	const uri = "file:///tmp/does-not-exist-sky/mixed.star"
+	// 4 spaces, then a tab one level deeper: no same-length rewrite exists.
+	src := "def f(a):\n    if a:\n\treturn a\n"
+	s, out := publishRecorder(t)
+	openDoc(s, uri, src)
+	s.publishDiagnostics(context.Background(), uri, src)
+
+	var found *protocol.Diagnostic
+	for _, m := range decodeResponses(t, out.String()) {
+		if string(m["method"]) != `"textDocument/publishDiagnostics"` {
+			continue
+		}
+		var p protocol.PublishDiagnosticsParams
+		if err := json.Unmarshal(m["params"], &p); err != nil {
+			t.Fatal(err)
+		}
+		for i, d := range p.Diagnostics {
+			if raw, _ := json.Marshal(d.Code); strings.Contains(string(raw), "mixed-indentation") {
+				found = &p.Diagnostics[i]
+			}
+		}
+	}
+	if found == nil {
+		t.Fatalf("no mixed-indentation diagnostic published; output: %s", out.String())
+	}
+	if found.Range.Start.Line != 2 {
+		t.Errorf("diagnostic line = %d, want 2 (the tab-indented line)", found.Range.Start.Line)
+	}
+
+	// Rename must explain, not just say "syntax errors".
+	d, p := docAndPos(uri, 2, 8)
+	_, err := lspCall(t, s, "textDocument/rename", posParams(d, p, map[string]any{"newName": "b"}))
+	if err == nil || !strings.Contains(err.Error(), "indentation") {
+		t.Errorf("rename error = %v, want one mentioning indentation", err)
+	}
+}
+
+func TestSpaceIndentedFilesGetNoIndentationDiagnostic(t *testing.T) {
+	const uri = "file:///tmp/does-not-exist-sky/spaces.star"
+	src := "def f(a):\n    if a:\n        return a\n"
+	s, out := publishRecorder(t)
+	openDoc(s, uri, src)
+	s.publishDiagnostics(context.Background(), uri, src)
+	if strings.Contains(out.String(), "mixed-indentation") {
+		t.Errorf("space-indented file got an indentation diagnostic: %s", out.String())
+	}
+}
+
+// Formatting a tab-indented def body fails in skyfmt (the buildtools parser
+// does not count tabs). The language server must report the same limit with
+// an explanation instead of returning no edits.
+func TestFormattingTabIndentedExplainsLimit(t *testing.T) {
+	const uri = "file:///tmp/does-not-exist-sky/tabs.star"
+	s := tabTestServer(t, uri, "def f(a):\n\treturn a\n")
+	_, err := lspCall(t, s, "textDocument/formatting", protocol.DocumentFormattingParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+	})
+	if err == nil || !strings.Contains(err.Error(), "tab") {
+		t.Fatalf("formatting error = %v, want one explaining tab indentation", err)
+	}
+}
+
+// Tabs outside indentation are formatted exactly like skyfmt does.
+func TestFormattingTabsInsideBracketsMatchesCLI(t *testing.T) {
+	const uri = "file:///tmp/does-not-exist-sky/tabs.star"
+	s := tabTestServer(t, uri, "x = [\n\t1,\n]\n")
+	res, err := lspCall(t, s, "textDocument/formatting", protocol.DocumentFormattingParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edits, _ := res.([]protocol.TextEdit)
+	if len(edits) != 1 || edits[0].NewText != "x = [\n    1,\n]\n" {
+		t.Errorf("edits = %+v", res)
+	}
+}
+
+// A parameter named like a module shadows the module in completions, also
+// when the enclosing block is tab-indented (#155).
+func TestModuleShadowingInTabIndentedBuffer(t *testing.T) {
+	s := newBundledServer()
+	const uri = "file:///ws/main.star"
+	for _, c := range []struct {
+		name, content string
+		wantEncode    bool
+	}{
+		{"spaces", "def f(json):\n    return json.en", false},
+		{"tab", "def f(json):\n\treturn json.en", false},
+		{"tab, nothing shadows", "def f(x):\n\treturn json.en", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := slices.Contains(labels(complete(t, s, uri, c.content)), "encode")
+			if got != c.wantEncode {
+				t.Errorf("encode offered = %v, want %v", got, c.wantEncode)
+			}
+		})
+	}
+}
+
+// Signature help and completion read the call under the cursor; both must see
+// the same tree for a tab-indented body as for the space-indented oracle.
+func TestTabIndentedSignatureHelpAndCompletion(t *testing.T) {
+	const uri = "file:///tmp/does-not-exist-sky/sig.star"
+	tabbed := "def g(x, y):\n\treturn x\ndef f(a):\n\treturn g(a, )\n"
+	oracle := "def g(x, y):\n return x\ndef f(a):\n return g(a, )\n"
+	d, p := docAndPos(uri, 3, 12) // after "a, " inside g( )
+	for _, method := range []string{"textDocument/signatureHelp", "textDocument/completion"} {
+		t.Run(method, func(t *testing.T) {
+			got, err := lspCall(t, tabTestServer(t, uri, tabbed), method, posParams(d, p, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := lspCall(t, tabTestServer(t, uri, oracle), method, posParams(d, p, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if g, w := asJSON(t, got), asJSON(t, want); g != w {
+				t.Errorf("tab-indented result differs from the oracle\n got: %s\nwant: %s", g, w)
+			}
+			if method == "textDocument/signatureHelp" {
+				if sh, _ := got.(*protocol.SignatureHelp); sh == nil || len(sh.Signatures) == 0 ||
+					sh.ActiveParameter == nil || *sh.ActiveParameter != 1 {
+					t.Errorf("signature help = %s, want g(x, y) with y active", asJSON(t, got))
+				}
+			}
+		})
+	}
+}

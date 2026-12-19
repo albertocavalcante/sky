@@ -54,7 +54,7 @@ func (s *Server) handleInlayHint(ctx context.Context, params json.RawMessage) (a
 		p.Range.End.Line, p.Range.End.Character)
 
 	// Parse the file
-	file, err := build.ParseDefault("", []byte(content))
+	file, err := parseDefault("", []byte(content))
 	if err != nil {
 		log.Printf("inlayHint parse error: %v", err)
 		return []protocol.InlayHint{}, nil

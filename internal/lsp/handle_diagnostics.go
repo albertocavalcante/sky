@@ -38,6 +38,10 @@ func (s *Server) publishDiagnostics(ctx context.Context, uri string, content str
 		log.Printf("checker error: %v", err)
 	}
 
+	if d, ok := indentationDiagnostic(content); ok {
+		diagnostics = append(diagnostics, d)
+	}
+
 	// Publish diagnostics to client
 	if diagnostics == nil {
 		diagnostics = []protocol.Diagnostic{}
@@ -182,4 +186,28 @@ func checkerSeverityToLSP(s checker.Severity) protocol.DiagnosticSeverity {
 	default:
 		return protocol.DiagnosticSeverityWarning
 	}
+}
+
+// indentationDiagnostic reports tab/space indentation that the language
+// server cannot analyze. Without it the buildtools parser fails, and hover,
+// definition, references, symbols, folding and rename return nothing without
+// saying why. Plain tab indentation is handled and needs no diagnostic.
+func indentationDiagnostic(content string) (protocol.Diagnostic, bool) {
+	ind := analyzeIndentation([]byte(content))
+	if !ind.Unsupported {
+		return protocol.Diagnostic{}, false
+	}
+	line := uint32(ind.Line)
+	return protocol.Diagnostic{
+		Range: protocol.Range{
+			Start: protocol.Position{Line: line, Character: 0},
+			End:   protocol.Position{Line: line, Character: uint32(ind.EndCol)},
+		},
+		Severity: protocol.DiagnosticSeverityWarning,
+		Code:     protocol.Or_int32_string{Value: "mixed-indentation"},
+		Source:   "skyls",
+		Message: "This line mixes tab and space indentation in a way the language server cannot analyze. " +
+			"Hover, go to definition, references, symbols, folding and rename are unavailable for this file " +
+			"until the file indents consistently with spaces or tabs.",
+	}, true
 }

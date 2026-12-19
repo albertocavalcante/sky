@@ -1,0 +1,222 @@
+package lsp
+
+import (
+	"bytes"
+	"sort"
+)
+
+// Tab-indented Starlark.
+//
+// Starlark allows tabs for indentation (go.starlark.net treats a tab as a jump
+// to the next multiple of 8 columns), but the buildtools parser behind most
+// language features does not count a tab at all: in `def f(a):\n\treturn a` the
+// body is indented by zero columns and the parse fails.
+//
+// parseableSource gives the buildtools parser a shadow copy of the buffer in
+// which only the indentation of each logical line is rewritten. The rewrite
+// keeps every line's byte length and the number of characters in its leading
+// whitespace, so every byte offset, line number and UTF-16 column in the shadow
+// is the same as in the document: syntax trees from the shadow can be used with
+// the original text unchanged, and nothing has to be mapped back.
+//
+// buildtools counts only spaces in leading whitespace, ignoring tabs. A line
+// of leading whitespace of length n and Starlark indentation width w becomes
+// r spaces followed by n-r tabs, where r is the rank of w among the distinct
+// widths used in the file (0 for no indentation, 1 for the next deeper level,
+// and so on). Ranks keep the nesting that Starlark sees. A rewrite is possible
+// when r <= n for every line; it is not when a file mixes widths such as four
+// spaces and one tab, because one tab cannot be rewritten to two or more
+// spaces without changing the line length. Such files are reported with a
+// diagnostic instead of being silently dropped.
+
+// indentLine is the leading whitespace of a logical line that carries code.
+type indentLine struct {
+	line       int // 0-based line number
+	start, end int // byte range of the leading whitespace
+	width      int // Starlark indentation width (tabs advance to a multiple of 8)
+	hasTab     bool
+}
+
+// indentAnalysis is the result of analysing a buffer's indentation.
+type indentAnalysis struct {
+	// Source is what to hand to the buildtools parser: the input itself unless
+	// the file is tab-indented and can be rewritten.
+	Source []byte
+	// HasTabs reports that some line is indented with a tab.
+	HasTabs bool
+	// Unsupported reports that the indentation mixes tabs and spaces in a way
+	// that cannot be rewritten (see above); Line and EndCol locate the first
+	// line that cannot be represented.
+	Unsupported bool
+	Line        int // 0-based
+	EndCol      int // length in characters of that line's leading whitespace
+}
+
+// analyzeIndentation inspects the indentation of src. Files without a tab in
+// their indentation are returned as is.
+func analyzeIndentation(src []byte) indentAnalysis {
+	res := indentAnalysis{Source: src}
+	if bytes.IndexByte(src, '\t') < 0 {
+		return res
+	}
+	lines := indentLines(src)
+	for _, l := range lines {
+		if l.hasTab {
+			res.HasTabs = true
+			break
+		}
+	}
+	if !res.HasTabs {
+		return res // tabs only inside brackets, strings or comments
+	}
+
+	// Rank the distinct widths.
+	seen := map[int]bool{}
+	var widths []int
+	for _, l := range lines {
+		if !seen[l.width] {
+			seen[l.width] = true
+			widths = append(widths, l.width)
+		}
+	}
+	sort.Ints(widths)
+	rank := make(map[int]int, len(widths))
+	for i, w := range widths {
+		rank[w] = i
+	}
+	for _, l := range lines {
+		if rank[l.width] > l.end-l.start {
+			// The first such line in file order.
+			res.Unsupported = true
+			res.Line = l.line
+			res.EndCol = l.end - l.start
+			return res
+		}
+	}
+
+	shadow := make([]byte, len(src))
+	copy(shadow, src)
+	for _, l := range lines {
+		r := rank[l.width]
+		for i := l.start; i < l.end; i++ {
+			if i-l.start < r {
+				shadow[i] = ' '
+			} else {
+				shadow[i] = '\t'
+			}
+		}
+	}
+	res.Source = shadow
+	return res
+}
+
+// parseableSource returns src with tab indentation rewritten so that the
+// buildtools parser sees the nesting Starlark sees. See the comment above.
+func parseableSource(src []byte) []byte {
+	return analyzeIndentation(src).Source
+}
+
+// indentLines returns the leading whitespace of every logical line of src that
+// contains code. Lines that continue inside brackets, inside a triple-quoted
+// string or after a backslash, blank lines and comment-only lines do not take
+// part in indentation.
+func indentLines(src []byte) []indentLine {
+	var lines []indentLine
+	n := len(src)
+	depth, lineNo := 0, 0
+	atStart := true
+	for i := 0; i < n; {
+		if atStart {
+			atStart = false
+			l := indentLine{line: lineNo, start: i}
+			j := i
+			for j < n && (src[j] == ' ' || src[j] == '\t') {
+				if src[j] == '\t' {
+					l.hasTab = true
+					l.width = (l.width/8 + 1) * 8
+				} else {
+					l.width++
+				}
+				j++
+			}
+			if j < n && src[j] != '\n' && src[j] != '\r' && src[j] != '#' {
+				l.end = j
+				lines = append(lines, l)
+			}
+			i = j
+			continue
+		}
+		switch c := src[i]; c {
+		case '\n':
+			lineNo++
+			i++
+			atStart = depth == 0
+		case '\\':
+			// A backslash before the line break joins the next line.
+			switch {
+			case i+1 < n && src[i+1] == '\n':
+				lineNo++
+				i += 2
+			case i+2 < n && src[i+1] == '\r' && src[i+2] == '\n':
+				lineNo++
+				i += 3
+			default:
+				i++
+			}
+		case '#':
+			for i < n && src[i] != '\n' {
+				i++
+			}
+		case '"', '\'':
+			var newlines int
+			i, newlines = skipString(src, i)
+			lineNo += newlines
+		case '(', '[', '{':
+			depth++
+			i++
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+			i++
+		default:
+			i++
+		}
+	}
+	return lines
+}
+
+// skipString returns the offset just past the string literal that opens at
+// src[i] and the number of line breaks inside it. An unterminated
+// single-quoted string ends at the line break; it is not consumed.
+func skipString(src []byte, i int) (end, newlines int) {
+	q := src[i]
+	triple := i+2 < len(src) && src[i+1] == q && src[i+2] == q
+	if triple {
+		i += 3
+	} else {
+		i++
+	}
+	for i < len(src) {
+		switch c := src[i]; {
+		case c == '\\' && i+1 < len(src):
+			if src[i+1] == '\n' {
+				newlines++
+			}
+			i += 2
+		case c == '\n':
+			if !triple {
+				return i, newlines
+			}
+			newlines++
+			i++
+		case c == q && !triple:
+			return i + 1, newlines
+		case c == q && i+2 < len(src) && src[i+1] == q && src[i+2] == q:
+			return i + 3, newlines
+		default:
+			i++
+		}
+	}
+	return len(src), newlines
+}
