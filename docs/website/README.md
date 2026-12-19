@@ -31,6 +31,21 @@ Images can be added to `src/assets/` and embedded in Markdown with a relative li
 
 Static assets, like favicons, can be placed in the `public/` directory.
 
+## Requirements
+
+- [Bun](https://bun.sh) to install dependencies and run the scripts.
+- The [D2](https://d2lang.com/tour/install) diagram compiler (`d2`) on your
+  `PATH`. The `astro-d2` integration runs it during `bun run build` and
+  `bun dev` to render the diagrams into `public/d2/` (git-ignored), and the
+  build fails with `Could not find D2` if it is missing. Install it with
+  `brew install d2` or see the D2 install guide.
+  CI installs a pinned, checksum-verified release through
+  `.github/actions/setup-d2-verified`.
+
+Set `SKIP_D2=true` to skip diagram generation, for example to preview text
+changes without D2. Diagrams are then missing from the built site, so do not use
+it for a build you intend to publish.
+
 ## 🧞 Commands
 
 All commands are run from the root of the project, from a terminal:

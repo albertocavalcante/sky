@@ -1,0 +1,10 @@
+name: Setup verified D2
+description: Install a checksum-verified D2 diagram compiler for Linux and put it on PATH.
+runs:
+  using: composite
+  steps:
+    - name: Install pinned D2
+      shell: bash
+      env:
+        SKY_D2_ACTION_PATH: ${{ github.action_path }}
+      run: bash "$SKY_D2_ACTION_PATH/install.sh"

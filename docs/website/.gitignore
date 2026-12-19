@@ -3,6 +3,9 @@ dist/
 # generated types
 .astro/
 
+# diagrams generated from D2 sources by astro-d2 at build time
+public/d2/
+
 # dependencies
 node_modules/
 
