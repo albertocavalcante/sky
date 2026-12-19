@@ -68,7 +68,10 @@ jobs:
         run: |
           echo "=== Benchmarking starlark-go-x trunk (hooks=nil) ==="
           go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/starlark-bench.txt"
-          go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/starlark-bench.txt"
+          gopath="$RUNNER_TEMP/gopath-starlark-go-x"
+          mkdir -p "$gopath/src"
+          ln -sfn "$RUNNER_TEMP/starlark-go-x" "$gopath/src/go.starlark.net"
+          GOPATH="$gopath" go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/starlark-bench.txt"
 
       - name: Upload starlark-go-x benchmark results
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -177,7 +180,10 @@ jobs:
         run: |
           echo "=== Benchmarking upstream google/starlark-go ==="
           go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/upstream.txt"
-          go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/upstream.txt"
+          gopath="$RUNNER_TEMP/gopath-upstream"
+          mkdir -p "$gopath/src"
+          ln -sfn "$RUNNER_TEMP/upstream-starlark" "$gopath/src/go.starlark.net"
+          GOPATH="$gopath" go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/upstream.txt"
 
       # ----------------------------------------------------------------------
       # Clone and benchmark starlark-go-x
@@ -191,7 +197,10 @@ jobs:
         run: |
           echo "=== Benchmarking starlark-go-x trunk (hooks=nil) ==="
           go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/starlark-go-x.txt"
-          go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/starlark-go-x.txt"
+          gopath="$RUNNER_TEMP/gopath-starlark-go-x"
+          mkdir -p "$gopath/src"
+          ln -sfn "$RUNNER_TEMP/starlark-go-x" "$gopath/src/go.starlark.net"
+          GOPATH="$gopath" go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/starlark-go-x.txt"
 
       # ----------------------------------------------------------------------
       # Compare with benchstat and generate report
