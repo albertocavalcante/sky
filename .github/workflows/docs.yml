@@ -7,17 +7,26 @@ on:
     paths:
       - "docs/website/**"
       - ".github/workflows/docs.yml"
+      - ".github/actions/setup-d2-verified/**"
+  # Build-only check (no deploy, no secrets, read-only token), safe for forks.
+  pull_request:
+    paths:
+      - "docs/website/**"
+      - ".github/workflows/docs.yml"
+      - ".github/actions/setup-d2-verified/**"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  # Deploys queue behind each other; pull request checks cancel when superseded.
+  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.event.pull_request.number) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    # Also the PR check: a PR that breaks the docs build fails here.
     runs-on: ubuntu-24.04
     name: Build Documentation
     timeout-minutes: 10
@@ -33,7 +42,10 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
+          bun-version: "1.5.0" # version the docs build was verified with; bump deliberately
+
+      - name: Setup D2
+        uses: ./.github/actions/setup-d2-verified
 
       - name: Install dependencies
         working-directory: docs/website
@@ -44,6 +56,7 @@ jobs:
         run: bun run build
 
       - name: Upload artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:
           path: docs/website/dist
@@ -56,6 +69,7 @@ jobs:
     name: Deploy to GitHub Pages
     timeout-minutes: 10
     needs: build
+    if: github.event_name != 'pull_request'
     permissions:
       pages: write
       id-token: write
