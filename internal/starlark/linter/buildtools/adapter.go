@@ -2,8 +2,13 @@
 package buildtools
 
 import (
+	"bytes"
+	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/bazelbuild/buildtools/build"
 	"github.com/bazelbuild/buildtools/warn"
@@ -11,82 +16,56 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
-// AllRules returns all buildtools lint rules wrapped as linter.Rule instances.
+// AllRules returns all buildtools lint rules wrapped as linter.Rule
+// instances, sorted by name.
 func AllRules() []*linter.Rule {
-	var rules []*linter.Rule
-
-	// Wrap file-level warnings (single file analysis)
-	for name := range warn.FileWarningMap {
-		rules = append(rules, wrapFileWarning(name))
-	}
-
-	// Wrap multi-file warnings (require cross-file context)
-	for name := range warn.MultiFileWarningMap {
-		rules = append(rules, wrapMultiFileWarning(name))
-	}
-
-	// Wrap rule-level warnings (analyze individual rule calls)
-	for name := range warn.RuleWarningMap {
-		rules = append(rules, wrapRuleWarning(name))
-	}
-
-	return rules
+	return wrapRules(func(string) bool { return true })
 }
 
-// DefaultRules returns the default set of buildtools rules (those enabled by default).
+// DefaultRules returns the default set of buildtools rules (those enabled by
+// default), sorted by name.
 func DefaultRules() []*linter.Rule {
-	var rules []*linter.Rule
 	defaultSet := make(map[string]bool)
 	for _, name := range warn.DefaultWarnings {
 		defaultSet[name] = true
 	}
+	return wrapRules(func(name string) bool { return defaultSet[name] })
+}
 
-	// Wrap file-level warnings
-	for name := range warn.FileWarningMap {
-		if defaultSet[name] {
-			rules = append(rules, wrapFileWarning(name))
+func wrapRules(keep func(string) bool) []*linter.Rule {
+	names := slices.Concat(
+		slices.Collect(maps.Keys(warn.FileWarningMap)),
+		slices.Collect(maps.Keys(warn.MultiFileWarningMap)),
+		slices.Collect(maps.Keys(warn.RuleWarningMap)),
+	)
+	slices.Sort(names)
+	cache := &treeCache{}
+	var rules []*linter.Rule
+	for _, name := range slices.Compact(names) {
+		if keep(name) {
+			rules = append(rules, newRule(name, buildtoolsCheck(name), cache))
 		}
 	}
-
-	// Wrap multi-file warnings
-	for name := range warn.MultiFileWarningMap {
-		if defaultSet[name] {
-			rules = append(rules, wrapMultiFileWarning(name))
-		}
-	}
-
-	// Wrap rule-level warnings
-	for name := range warn.RuleWarningMap {
-		if defaultSet[name] {
-			rules = append(rules, wrapRuleWarning(name))
-		}
-	}
-
 	return rules
 }
 
-// wrapFileWarning wraps a single-file buildtools warning as a linter.Rule.
-func wrapFileWarning(name string) *linter.Rule {
-	fn := warn.FileWarningMap[name]
-	return newRule(name, fn)
-}
-
-// wrapMultiFileWarning wraps a multi-file buildtools warning as a linter.Rule.
-func wrapMultiFileWarning(name string) *linter.Rule {
-	fn := warn.MultiFileWarningMap[name]
-	return newRule(name, func(f *build.File) []*warn.LinterFinding {
-		// Read dependencies from the filesystem.
-		fileReader := warn.NewFileReader(func(path string) ([]byte, error) {
-			return os.ReadFile(path)
-		})
-		return fn(f, fileReader)
-	})
-}
-
-// wrapRuleWarning wraps a rule-level buildtools warning as a linter.Rule.
-func wrapRuleWarning(name string) *linter.Rule {
+// buildtoolsCheck returns the buildtools check named name as a function of
+// the file.
+func buildtoolsCheck(name string) func(*build.File) []*warn.LinterFinding {
+	if fn, ok := warn.FileWarningMap[name]; ok {
+		return fn
+	}
+	if fn, ok := warn.MultiFileWarningMap[name]; ok {
+		return func(f *build.File) []*warn.LinterFinding {
+			// Read dependencies from the filesystem.
+			fileReader := warn.NewFileReader(func(path string) ([]byte, error) {
+				return os.ReadFile(path)
+			})
+			return fn(f, fileReader)
+		}
+	}
 	fn := warn.RuleWarningMap[name]
-	return newRule(name, func(f *build.File) []*warn.LinterFinding {
+	return func(f *build.File) []*warn.LinterFinding {
 		var findings []*warn.LinterFinding
 		for _, call := range ruleCalls(f) {
 			if finding := fn(call, f.Pkg); finding != nil {
@@ -94,7 +73,7 @@ func wrapRuleWarning(name string) *linter.Rule {
 			}
 		}
 		return findings
-	})
+	}
 }
 
 // ruleCalls returns the rule calls that buildtools checks with rule-level
@@ -118,7 +97,7 @@ func ruleCalls(f *build.File) []*build.CallExpr {
 	return calls
 }
 
-func newRule(name string, check func(*build.File) []*warn.LinterFinding) *linter.Rule {
+func newRule(name string, check func(*build.File) []*warn.LinterFinding, cache *treeCache) *linter.Rule {
 	return &linter.Rule{
 		Name:     name,
 		Doc:      getWarningDoc(name),
@@ -127,7 +106,11 @@ func newRule(name string, check func(*build.File) []*warn.LinterFinding) *linter
 		Severity: linter.SeverityWarning,
 		AutoFix:  true, // Buildtools rules may provide fixes
 		Run: func(pass *linter.Pass) (any, error) {
-			for _, f := range runWarning(pass.File, pass.Content, name, check) {
+			findings, err := runWarning(cache, pass.File, pass.Content, name, check)
+			if err != nil {
+				return nil, err
+			}
+			for _, f := range findings {
 				pass.Report(f)
 			}
 			return nil, nil
@@ -135,30 +118,199 @@ func newRule(name string, check func(*build.File) []*warn.LinterFinding) *linter
 	}
 }
 
-// runWarning runs one buildtools check on the shared syntax tree and converts
-// its findings. Like buildifier, it drops findings disabled by a
-// "# buildifier: disable=<name>" comment.
+// runWarning runs one buildtools check and converts its findings. Like
+// buildifier, it drops findings disabled by a "# buildifier: disable=<name>"
+// comment.
 //
-// Buildtools checks may insert nil placeholder statements into f.Stmt while
-// preparing a fix (insertLoad). The statement list is restored before
-// returning, so later rules see the tree exactly as parsed.
-func runWarning(f *build.File, content []byte, name string, check func(*build.File) []*warn.LinterFinding) []linter.Finding {
-	orig := f.Stmt
-	found := check(f)
-	mutated := f.Stmt
-	f.Stmt = orig
+// The check runs on a private parse of content, never on the shared tree
+// (pristine): buildtools checks edit the tree they are given while
+// detecting findings. Load insertion adds a nil placeholder statement, and
+// attr-cfg shifts a call's arguments in place.
+func runWarning(cache *treeCache, pristine *build.File, content []byte, name string, check func(*build.File) []*warn.LinterFinding) ([]linter.Finding, error) {
+	scratch, err := cache.get(pristine, content)
+	if err != nil {
+		return nil, fmt.Errorf("parsing for %s: %w", name, err)
+	}
+	defer cache.put(scratch)
+	tree := scratch.file
+	orig := slices.Clone(tree.Stmt)
+	found := check(tree)
 
-	fixes := newFixSynthesizer(f, content, orig, mutated)
+	facts := newFileFacts(pristine, content, name)
+	var fixes *fixSynthesizer
 	var findings []linter.Finding
 	for _, lf := range found {
-		if lf == nil || warn.DisabledWarning(f, lf.Start.Line, name) {
+		if lf == nil || facts.disabledAt(lf.Start.Line) {
 			continue
 		}
 		finding := convertFinding(lf, name)
-		finding.Replacement = fixes.replacement(lf.Replacement)
+		if len(lf.Replacement) > 0 {
+			if fixes == nil {
+				fixes = newFixSynthesizer(tree, facts, orig, tree.Stmt)
+			}
+			finding.Replacement = fixes.replacement(lf.Replacement)
+		}
 		findings = append(findings, finding)
 	}
-	return findings
+	return findings, nil
+}
+
+// treeCache hands each check a private parse of the file. A check that
+// leaves its tree as parsed passes it on to the next check, which saves a
+// parse per check. Every expression slot of the tree is recorded when it is
+// parsed; a check that changed one (attr-cfg does) causes a fresh parse for
+// the next check. Fixes do not rely on this: the statements a fix replaces
+// are compared with the shared tree's.
+//
+// A nil cache parses for every check. The cache is safe for concurrent use:
+// a check takes the tree out of the cache, so checks running at the same
+// time never share one.
+type treeCache struct {
+	mu    sync.Mutex
+	entry *scratchTree
+}
+
+type scratchTree struct {
+	file    *build.File
+	content []byte
+	stmts   []build.Expr // the statement list as parsed
+	slots   []slotValue
+}
+
+type slotValue struct {
+	slot  *build.Expr
+	value build.Expr
+}
+
+func (c *treeCache) get(pristine *build.File, content []byte) (*scratchTree, error) {
+	var e *scratchTree
+	if c != nil {
+		c.mu.Lock()
+		e, c.entry = c.entry, nil
+		c.mu.Unlock()
+	}
+	if e == nil || e.file.Type != pristine.Type || e.file.Path != pristine.Path || !bytes.Equal(e.content, content) {
+		tree, err := parseAs(pristine.Type, pristine.Path, content)
+		if err != nil {
+			return nil, err
+		}
+		e = &scratchTree{file: tree, content: content, stmts: tree.Stmt}
+		build.WalkPointers(tree, func(x *build.Expr, _ []build.Expr) {
+			e.slots = append(e.slots, slotValue{x, *x})
+		})
+	}
+	e.file.Pkg, e.file.Label, e.file.WorkspaceRoot = pristine.Pkg, pristine.Label, pristine.WorkspaceRoot
+	return e, nil
+}
+
+// put keeps e for the next check if the last check left it as parsed. The
+// nil placeholder statements of load insertion live in a new statement list
+// and are dropped by restoring the parsed one.
+func (c *treeCache) put(e *scratchTree) {
+	if c == nil {
+		return
+	}
+	e.file.Stmt = e.stmts
+	for _, s := range e.slots {
+		if *s.slot != s.value {
+			return
+		}
+	}
+	c.mu.Lock()
+	c.entry = e
+	c.mu.Unlock()
+}
+
+// fileFacts holds what one rule's findings need to know about the file,
+// computed once per rule and only when needed.
+type fileFacts struct {
+	pristine *build.File
+	content  []byte
+	rule     string
+
+	disabled   [][2]int // line ranges where a buildifier comment disables rule
+	suppressor *linter.SuppressionParser
+	natives    map[string]bool
+}
+
+func newFileFacts(pristine *build.File, content []byte, rule string) *fileFacts {
+	return &fileFacts{
+		pristine: pristine,
+		content:  content,
+		rule:     rule,
+		disabled: disabledLines(pristine, content, rule),
+	}
+}
+
+// disabledLines returns the line ranges of the nodes whose comments disable
+// rule, with the same matching and extent as warn.DisabledWarning, which
+// buildifier calls once per finding.
+func disabledLines(f *build.File, content []byte, rule string) [][2]int {
+	if !bytes.Contains(bytes.ToLower(content), []byte("disable=")) {
+		return nil
+	}
+	var ranges [][2]int
+	build.Walk(f, func(expr build.Expr, _ []build.Expr) {
+		if expr == nil || !warn.HasDisablingComment(expr, rule) {
+			return
+		}
+		start, end := expr.Span()
+		comments := expr.Comment()
+		if len(comments.Before) > 0 {
+			start, _ = comments.Before[0].Span()
+		}
+		if len(comments.After) > 0 {
+			_, end = comments.After[len(comments.After)-1].Span()
+		}
+		ranges = append(ranges, [2]int{start.Line, end.Line})
+	})
+	return ranges
+}
+
+func (f *fileFacts) disabledAt(line int) bool {
+	for _, r := range f.disabled {
+		if r[0] <= line && line <= r[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// suppressedIn reports whether the rule is suppressed on any line in
+// [from, to], by a buildifier comment or a skylint suppression comment.
+func (f *fileFacts) suppressedIn(from, to int) bool {
+	if f.suppressor == nil {
+		f.suppressor = linter.NewSuppressionParserForFile(f.content, f.pristine)
+	}
+	for line := from; line <= to; line++ {
+		if f.disabledAt(line) || f.suppressor.IsSuppressed(linter.Finding{Line: line, Rule: f.rule}) {
+			return true
+		}
+	}
+	return false
+}
+
+// nativeRefs returns the names used as native.<name> in the file. The
+// native-* fixes rewrite native.<name> to <name>, which then needs a load.
+func (f *fileFacts) nativeRefs() map[string]bool {
+	if f.natives == nil {
+		f.natives = make(map[string]bool)
+		build.Walk(f.pristine, func(expr build.Expr, _ []build.Expr) {
+			if dot, ok := expr.(*build.DotExpr); ok {
+				if x, ok := dot.X.(*build.Ident); ok && x.Name == "native" {
+					f.natives[dot.Name] = true
+				}
+			}
+		})
+	}
+	return f.natives
+}
+
+// rewritesComments reports whether the rule's fixes reword comments
+// (skylark-comment replaces "Skylark" with "Starlark"), so the comment
+// check only requires that no comment disappears.
+func (f *fileFacts) rewritesComments() bool {
+	return f.rule == "skylark-comment"
 }
 
 // convertFinding converts a buildtools LinterFinding to a linter.Finding,

@@ -69,22 +69,38 @@ func TestRuleWithLoadInsertionOnPlainBuildFile(t *testing.T) {
 	}
 }
 
-// TestLoadPlaceholderDoesNotLeakIntoSharedTree checks that the statement list
-// seen by later rules is the one that was parsed.
-func TestLoadPlaceholderDoesNotLeakIntoSharedTree(t *testing.T) {
-	src := []byte("\"\"\"Doc.\"\"\"\n\ncc_library(name = \"x\")\n\ncc_binary(name = \"y\")\n")
-	f, err := build.ParseBuild("BUILD", src)
+// TestChecksDoNotEditTheSharedTree checks that the tree seen by later rules
+// is the one that was parsed: buildtools' load insertion adds a placeholder
+// statement to the tree it checks.
+func TestChecksDoNotEditTheSharedTree(t *testing.T) {
+	src := []byte("\"\"\"Doc.\"\"\"\n\ncc_library(name = \"x\")\n\ncc_binary(name = \"y\")\n" +
+		"\nX = attr.label_list(non_empty = True, cfg = \"data\", allow_files = True)\n")
+	f, err := build.ParseBzl("defs.bzl", src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stmts := append([]build.Expr(nil), f.Stmt...)
 	before := string(build.FormatWithoutRewriting(f))
 
-	for _, name := range []string{"native-cc-library", "native-cc-binary"} {
-		check := warn.MultiFileWarningMap[name]
-		findings := runWarning(f, src, name, func(f *build.File) []*warn.LinterFinding { return check(f, nil) })
+	// One cache for all checks, as AllRules uses: attr-cfg damages its tree,
+	// so attr-non-empty must get a fresh one.
+	cache := &treeCache{}
+	for _, name := range []string{"native-cc-library", "native-cc-binary", "attr-cfg", "attr-non-empty"} {
+		findings, err := runWarning(cache, f, src, name, checkFor(t, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == "attr-cfg" {
+			continue
+		}
 		if len(findings) != 1 || findings[0].Replacement == nil {
 			t.Fatalf("%s: findings = %+v, want one with a fix", name, findings)
+		}
+		if name == "attr-non-empty" {
+			fixed, _, _ := linter.ApplyFixes(src, []*linter.Replacement{findings[0].Replacement})
+			if !strings.Contains(string(fixed), "X = attr.label_list(allow_empty = False, cfg = \"data\", allow_files = True)") {
+				t.Errorf("attr-non-empty fix after attr-cfg:\n%s", fixed)
+			}
 		}
 	}
 
@@ -99,6 +115,24 @@ func TestLoadPlaceholderDoesNotLeakIntoSharedTree(t *testing.T) {
 	if after := string(build.FormatWithoutRewriting(f)); after != before {
 		t.Errorf("tree changed:\n%s\nwant\n%s", after, before)
 	}
+}
+
+// synthFor parses src twice (the check's tree and the shared one) and
+// returns a fix synthesizer for the check's tree after running check.
+func synthFor(t *testing.T, path, src, rule string, check func(*build.File) []*warn.LinterFinding) (*build.File, *fixSynthesizer, []*warn.LinterFinding) {
+	t.Helper()
+	tree, err := build.Parse(path, []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pristine, _ := build.Parse(path, []byte(src))
+	orig := slices.Clone(tree.Stmt)
+	var found []*warn.LinterFinding
+	if check != nil {
+		found = check(tree)
+	}
+	facts := newFileFacts(pristine, []byte(src), rule)
+	return tree, newFixSynthesizer(tree, facts, orig, tree.Stmt), found
 }
 
 // fixCases are fixes made of several tree edits, or of edits that insert,
@@ -361,26 +395,19 @@ func TestLocalAndFullEditsAgree(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.rule+"/"+c.path, func(t *testing.T) {
-			f, err := build.Parse(c.path, []byte(c.src))
-			if err != nil {
-				t.Fatal(err)
-			}
-			orig := f.Stmt
-			found := checkFor(t, c.rule)(f)
-			mutated := f.Stmt
-			f.Stmt = orig
-			s := newFixSynthesizer(f, []byte(c.src), orig, mutated)
+			_, s, found := synthFor(t, c.path, c.src, c.rule, checkFor(t, c.rule))
 			for _, lf := range found {
 				if len(lf.Replacement) == 0 {
 					continue
 				}
-				local, ok := s.localEdit(lf.Replacement)
-				if !ok {
-					t.Errorf("%q: local edit not found", lf.Message)
+				s.index()
+				local, status := s.localEdit(lf.Replacement)
+				if status != editReady {
+					t.Errorf("%q: local edit status %d", lf.Message, status)
 					continue
 				}
-				full, ok := s.fullEdit(lf.Replacement)
-				if !ok {
+				full, status := s.fullEdit(lf.Replacement)
+				if status != editReady {
 					t.Errorf("%q: full edit not found", lf.Message)
 					continue
 				}
@@ -398,18 +425,15 @@ func TestLocalAndFullEditsAgree(t *testing.T) {
 // which the local way cannot place.
 func TestFallbackToFullEdit(t *testing.T) {
 	src := []byte("x = 1\n\ny = 2\n")
-	f, err := build.ParseBzl("defs.bzl", src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := newFixSynthesizer(f, src, f.Stmt, f.Stmt)
+	f, s, _ := synthFor(t, "defs.bzl", string(src), "test", nil)
 	fresh := *f.Stmt[1].(*build.AssignExpr)
 	repls := []warn.LinterReplacement{
 		{Old: &f.Stmt[1], New: &fresh},
 		{Old: &fresh.RHS, New: &build.LiteralExpr{Token: "3"}},
 	}
-	if _, ok := s.localEdit(repls); ok {
-		t.Fatal("local edit found for a slot outside the parsed tree")
+	s.index()
+	if _, status := s.localEdit(repls); status != editNotPlaced {
+		t.Fatalf("local edit status %d for a slot outside the parsed tree", status)
 	}
 	r := s.replacement(repls)
 	if r == nil {
@@ -432,7 +456,9 @@ func TestEveryFixParses(t *testing.T) {
 	if err := registry.Register(AllRules()...); err != nil {
 		t.Fatal(err)
 	}
-	registry.Enable("all")
+	if err := registry.Enable("all"); err != nil {
+		t.Fatal(err)
+	}
 	driver := linter.NewDriver(registry)
 	sources := map[string]string{}
 	for _, c := range oracleCorpus {
@@ -491,11 +517,7 @@ func TestBuildifierDisableComment(t *testing.T) {
 
 func TestReplacementWithheld(t *testing.T) {
 	src := []byte("x = 1\n")
-	f, err := build.ParseBzl("defs.bzl", src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := newFixSynthesizer(f, src, f.Stmt, f.Stmt)
+	f, s, _ := synthFor(t, "defs.bzl", string(src), "test", nil)
 
 	if r := s.replacement(nil); r != nil {
 		t.Errorf("no edits: got %+v", r)
