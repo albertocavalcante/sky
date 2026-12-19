@@ -117,12 +117,12 @@ skycov --min-coverage=80 coverage.json     # Threshold check
 
 ### skydoc
 
-Generate documentation from Starlark docstrings in Markdown or HTML.
+Generate documentation from the docstrings of one Starlark file, as Markdown or JSON.
 
 ```bash
-skydoc src/                      # Generate docs
-skydoc --output=docs src/        # Specify output directory
-skydoc --format=html src/        # HTML output
+skydoc lib.star                  # Markdown to stdout
+skydoc -o docs/lib.md lib.star   # Write to a file
+skydoc -format json lib.star     # JSON output
 ```
 
 [Full documentation](/sky/tools/skydoc/)

@@ -4,13 +4,15 @@ go_library(
     name = "docgen",
     srcs = [
         "docgen.go",
+        "escape.go",
+        "expr.go",
         "markdown.go",
         "parser.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/docgen",
     visibility = ["//:__subpackages__"],
     deps = [
-        "//internal/starlark/sortutil",
+        "//internal/mdfence",
         "@net_starlark_go//syntax",
     ],
 )
@@ -20,6 +22,7 @@ go_test(
     srcs = [
         "docgen_test.go",
         "regress_test.go",
+        "render_test.go",
     ],
     embed = [":docgen"],
 )

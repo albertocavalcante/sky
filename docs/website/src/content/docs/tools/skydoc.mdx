@@ -7,7 +7,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 # skydoc
 
-A documentation generator that extracts docstrings from Starlark files and generates formatted documentation in Markdown or JSON format. Supports Python-style docstrings with `Args:`, `Returns:`, and other sections.
+A documentation generator that extracts docstrings from a Starlark file and generates formatted documentation in Markdown or JSON format. It documents one file per run. Supports Python-style docstrings with `Args:`, `Returns:`, and other sections.
 
 ## Installation
 
@@ -81,7 +81,15 @@ def my_function(name, count=1):
 | `Raises:` | Exceptions that may be raised |
 | `Example:` | Usage examples |
 | `Note:` | Additional notes |
+| `Warning:` | Warnings |
+| `Todo:` | Outstanding work |
+| `See Also:` | Related symbols |
 | `Deprecated:` | Deprecation notice |
+
+Docstrings are dedented the way PEP 257 describes before they are parsed, so
+indentation inside the triple quotes does not turn a paragraph into a code
+block. Names in `Args:` may be written with or without the stars of
+`*args` and `**kwargs`, and may carry a type, as in `count (int): ...`.
 
 ## Output Formats
 
@@ -91,35 +99,50 @@ def my_function(name, count=1):
 skydoc lib.star
 ```
 
-Generates:
+Generates (abridged):
 
-```markdown
+`````markdown
 # lib.star
 
-## Table of Contents
+## Contents
+
+### Functions
 
 - [my_function](#my_function)
-- [helper](#helper)
+
+---
 
 ## Functions
 
 ### my_function
 
-```starlark
-my_function(name, count=1)
+```python
+def my_function(name, count=1)
 ```
 
 Short one-line description.
 
 Longer description that can span multiple lines.
 
-**Args:**
-- `name`: The name parameter description.
-- `count`: How many times to repeat (default: 1).
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `name` | The name parameter description. |
+| `count` | How many times to repeat (default: 1). (default: `1`) |
 
 **Returns:**
+
 A formatted string result.
-```
+
+---
+`````
+
+Default values are rendered from the parsed source, so negative numbers,
+tuples, lists, dictionaries, calls and strings appear as written (normalized
+spacing and double quotes). Characters that Markdown would misread are escaped
+in prose and table cells: `|`, `<` and `&`, and unbalanced backticks. Code
+fences are always longer than any backtick run they contain.
 
 ### JSON Output
 
@@ -129,26 +152,39 @@ skydoc -format json lib.star
 
 ```json
 {
-  "name": "lib.star",
-  "module_doc": "Module-level documentation.",
-  "functions": [
+  "File": "lib.star",
+  "Docstring": "Module-level documentation.",
+  "Functions": [
     {
-      "name": "my_function",
-      "signature": "my_function(name, count=1)",
-      "doc": {
-        "summary": "Short one-line description.",
-        "description": "Longer description...",
-        "args": [
-          {"name": "name", "doc": "The name parameter description."},
-          {"name": "count", "doc": "How many times to repeat (default: 1)."}
-        ],
-        "returns": "A formatted string result."
-      }
+      "Name": "my_function",
+      "Docstring": "Short one-line description.\n\nLonger description...",
+      "Parsed": {
+        "Summary": "Short one-line description.",
+        "Description": "Longer description...",
+        "Args": {
+          "name": "The name parameter description.",
+          "count": "How many times to repeat (default: 1)."
+        },
+        "Returns": "A formatted string result.",
+        "Raises": {}
+      },
+      "Params": [
+        {"Name": "name", "Default": "", "HasDefault": false},
+        {"Name": "count", "Default": "1", "HasDefault": true}
+      ],
+      "Line": 1,
+      "IsPrivate": false
     }
   ],
-  "variables": []
+  "Globals": []
 }
 ```
+
+The JSON is the extracted `ModuleDoc` as is (field names are capitalized, and
+sections not present in a docstring appear as empty values; the full
+`Parsed` object is abridged above). Docstrings are dedented, and `Default` and global
+`Value` fields hold source text. Global values longer than 50 characters are
+truncated with `...`.
 
 ## Documenting Different Elements
 
@@ -205,19 +241,16 @@ def create_target(name, srcs, deps=None, visibility=None):
 
 ### Variables and Constants
 
+Top-level `NAME = value` assignments are listed under Variables with their
+value, shortened to 50 characters. Comments and strings after an assignment
+are not attached to it.
+
 ```starlark
 """Configuration module."""
 
-# Public constant with inline comment documentation
-DEFAULT_TIMEOUT = 30  # Default timeout in seconds
+DEFAULT_TIMEOUT = 30
 
-# Documented via module docstring
-SUPPORTED_PLATFORMS = [
-    "linux",
-    "darwin",
-    "windows",
-]
-"""List of supported platform identifiers."""
+SUPPORTED_PLATFORMS = ["linux", "darwin", "windows"]
 ```
 
 ## Private Symbols
@@ -358,7 +391,7 @@ done
 
 2. **Use the standard sections** - `Args:`, `Returns:`, `Raises:` are recognized and formatted specially.
 
-3. **Keep the first line short** - It's used as a summary in listings and search results.
+3. **Keep the first line short** - The first paragraph is rendered as the summary above the description.
 
 4. **Include examples** - Concrete examples help users understand how to use your API.
 
