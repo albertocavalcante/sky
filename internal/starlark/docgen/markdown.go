@@ -54,9 +54,9 @@ func RenderMarkdown(w io.Writer, doc *ModuleDoc, opts MarkdownOptions) error {
 
 		if len(doc.Functions) > 0 {
 			writeln(w, "### Functions\n")
+			seen := make(map[string]int)
 			for _, fn := range doc.Functions {
-				anchor := toAnchor(fn.Name)
-				writef(w, "- [%s](#%s)\n", fn.Name, anchor)
+				writef(w, "- [%s](#%s)\n", fn.Name, uniqueAnchor(fn.Name, seen))
 			}
 			writeln(w, "")
 		}
@@ -248,6 +248,18 @@ func sortedKeys(m map[string]string) []string {
 func writeCode(w io.Writer, content string) {
 	fence := mdfence.Fence(content)
 	writef(w, "%spython\n%s\n%s\n\n", fence, content, fence)
+}
+
+// uniqueAnchor returns the heading anchor for name; as on GitHub, the nth
+// repeat of a heading gets the suffix -(n-1).
+func uniqueAnchor(name string, seen map[string]int) string {
+	anchor := toAnchor(name)
+	n := seen[anchor]
+	seen[anchor]++
+	if n == 0 {
+		return anchor
+	}
+	return fmt.Sprintf("%s-%d", anchor, n)
 }
 
 // toAnchor converts a name to a markdown anchor. GitHub keeps underscores.

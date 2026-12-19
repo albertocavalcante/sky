@@ -61,7 +61,7 @@ def my_function(name, count=1):
 
     Args:
         name: The name parameter description.
-        count: How many times to repeat (default: 1).
+        count: How many times to repeat.
 
     Returns:
         A formatted string result.
@@ -129,7 +129,7 @@ Longer description that can span multiple lines.
 | Name | Description |
 |------|-------------|
 | `name` | The name parameter description. |
-| `count` | How many times to repeat (default: 1). (default: `1`) |
+| `count` | How many times to repeat. (default: `1`) |
 
 **Returns:**
 
@@ -163,7 +163,7 @@ skydoc -format json lib.star
         "Description": "Longer description...",
         "Args": {
           "name": "The name parameter description.",
-          "count": "How many times to repeat (default: 1)."
+          "count": "How many times to repeat."
         },
         "Returns": "A formatted string result.",
         "Raises": {}
@@ -395,7 +395,7 @@ done
 
 4. **Include examples** - Concrete examples help users understand how to use your API.
 
-5. **Document default values** - Mention defaults in the Args section for optional parameters.
+5. **Skip restating defaults** - skydoc prints each parameter's default next to its description, so describe what the parameter does instead.
 
 ```starlark
 def good_example(required_param, optional_param=None):
@@ -407,7 +407,7 @@ def good_example(required_param, optional_param=None):
     Args:
         required_param: What this parameter represents.
         optional_param: Description of optional behavior
-            (default: None, which means X).
+            (None means X).
 
     Returns:
         Description of the return value.

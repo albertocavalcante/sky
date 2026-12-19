@@ -177,7 +177,7 @@ func TestTableCellEscaping(t *testing.T) {
 			t.Errorf("row has %d unescaped pipes, want 3: %s", cells, r)
 		}
 	}
-	for _, want := range []string{`x \| y`, "`p\\|q`", "List&lt;T>", "&lt;name>", "&amp;", "\\`unbalanced"} {
+	for _, want := range []string{`x \| y`, "`p\\|q`", "List&lt;T>", "&lt;name>", " & ", "\\`unbalanced"} {
 		if !strings.Contains(rows[0], want) {
 			t.Errorf("row missing %q: %s", want, rows[0])
 		}
@@ -234,5 +234,85 @@ func TestRenderDeterministic(t *testing.T) {
 	}
 	if strings.Index(first, "### `Z`") > strings.Index(first, "### `A`") {
 		t.Errorf("globals not in source order:\n%s", first)
+	}
+}
+
+func TestIndentedContinuationLinesAreEscaped(t *testing.T) {
+	const evil = "<script>alert(2)</script> continued"
+	for _, section := range []string{"Returns", "Note", "Deprecated", "Warning", "Todo", "See Also"} {
+		src := "def f():\n    \"\"\"S.\n\n    " + section + ":\n        Value\n            " + evil + "\n    \"\"\"\n"
+		out := render(t, extract(t, src))
+		if strings.Contains(out, "<script>") {
+			t.Errorf("%s: live HTML:\n%s", section, out)
+		}
+	}
+	// Description paragraph, list item continuation, and Args continuation.
+	srcs := []string{
+		"def f():\n    \"\"\"S.\n\n    Text\n        " + evil + "\n    \"\"\"\n",
+		"def f():\n    \"\"\"S.\n\n    - item\n        " + evil + "\n    \"\"\"\n",
+		"def f():\n    \"\"\"S.\n\n    - item\n\n        " + evil + "\n    \"\"\"\n",
+		"def f(a):\n    \"\"\"S.\n\n    Args:\n        a: first\n            " + evil + "\n    \"\"\"\n",
+		"def f():\n    \"\"\"S.\n\n    Text\n\t" + evil + "\n    \"\"\"\n",
+	}
+	for _, src := range srcs {
+		if out := render(t, extract(t, src)); strings.Contains(out, "<script>") {
+			t.Errorf("live HTML for %q:\n%s", src, out)
+		}
+	}
+}
+
+func TestIndentedCodeBlockAfterBlankKept(t *testing.T) {
+	const in = "Intro\n\n    <raw> code\n\nMore"
+	if got := escapeBlock(in); got != in {
+		t.Errorf("code block escaped: %q", got)
+	}
+}
+
+func TestAutolinksAndURLsKept(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"see <https://example.com>.", "see <https://example.com>."},
+		{"mail <a.b@example.com>", "mail <a.b@example.com>"},
+		{"https://e.com/?a=1&b=2 ok", "https://e.com/?a=1&b=2 ok"},
+		{"a & b", "a & b"},
+		{"&lt; and &#60; and &amp;", "&amp;lt; and &amp;#60; and &amp;amp;"},
+		{"<name> and <b>", "&lt;name> and &lt;b>"},
+	}
+	for _, tc := range tests {
+		if got := escapeInline(tc.in, false); got != tc.want {
+			t.Errorf("escapeInline(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestSectionBodiesDedented(t *testing.T) {
+	src := "def f():\n    \"\"\"S.\n\n    Example:\n        foo(\n            x = 1,\n        )\n        bar()\n    \"\"\"\n"
+	doc := extract(t, src)
+	if want := "foo(\n    x = 1,\n)\nbar()"; doc.Functions[0].Parsed.Example != want {
+		t.Errorf("Example = %q, want %q", doc.Functions[0].Parsed.Example, want)
+	}
+	out := render(t, doc)
+	if !strings.Contains(out, "```python\nfoo(\n    x = 1,\n)\nbar()\n```") {
+		t.Errorf("example block:\n%s", out)
+	}
+}
+
+func TestBackslashBeforePipeInCell(t *testing.T) {
+	if got, want := escapeInline(`a\|b`, true), `a\\\|b`; got != want {
+		t.Errorf("text: %q, want %q", got, want)
+	}
+	if got, want := escapeInline("`a\\|b`", true), "`a\\\\|b`"; got != want {
+		t.Errorf("code span: %q, want %q", got, want)
+	}
+	if got, want := escapeInline(`a|b`, true), `a\|b`; got != want {
+		t.Errorf("plain: %q, want %q", got, want)
+	}
+}
+
+func TestDuplicateFunctionAnchors(t *testing.T) {
+	out := render(t, extract(t, "def f(): pass\ndef f(): pass\ndef g(): pass\n"))
+	for _, want := range []string{"- [f](#f)\n", "- [f](#f-1)\n", "- [g](#g)\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
 	}
 }
