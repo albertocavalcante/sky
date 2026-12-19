@@ -1,10 +1,16 @@
 package types
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
+
+const maxParseDepth = 64
+
+var errMaxParseDepth = fmt.Errorf("type expression exceeds maximum nesting depth of %d", maxParseDepth)
 
 // ParseTypeComment parses a "# type: T" comment into a TypeRef.
 // Returns an error if the comment is not a valid type comment.
@@ -12,10 +18,12 @@ import (
 // Supported syntax:
 //   - Simple types: int, str, bool, None, Any
 //   - Generic types: list[str], dict[str, int]
-//   - Union types: int | None, str | int | bool
+//   - Union types: int | None, str | int | bool, Union[int, str]
 //   - Optional sugar: Optional[int] -> int | None
-//   - Function types: (int, str) -> bool
+//   - Parenthesized types: (int | str)
+//   - Function types: (int, str) -> bool, (...) -> bool, Callable[..., bool]
 //   - Nested types: list[dict[str, int]]
+//   - Trailing inline comments: # type: int  # count
 func ParseTypeComment(comment string) (TypeRef, error) {
 	// Strip comment prefix
 	comment = strings.TrimSpace(comment)
@@ -31,6 +39,11 @@ func ParseTypeComment(comment string) (TypeRef, error) {
 		typeStr = strings.TrimPrefix(comment, "# type :")
 	default:
 		return nil, fmt.Errorf("not a type comment: %q", comment)
+	}
+
+	// Strip any trailing inline comment (e.g. "# type: int  # count")
+	if idx := strings.IndexByte(typeStr, '#'); idx >= 0 {
+		typeStr = typeStr[:idx]
 	}
 
 	typeStr = strings.TrimSpace(typeStr)
@@ -93,10 +106,18 @@ func ParseFunctionTypeComment(comment string) (*FunctionType, error) {
 type typeParser struct {
 	input string
 	pos   int
+	depth int
 }
 
 // parseType is the entry point - parses a complete type expression.
 func (p *typeParser) parseType() (TypeRef, error) {
+	p.depth++
+	if p.depth > maxParseDepth {
+		p.depth--
+		return nil, errMaxParseDepth
+	}
+	defer func() { p.depth-- }()
+
 	return p.parseUnion()
 }
 
@@ -132,18 +153,26 @@ func (p *typeParser) parseUnion() (TypeRef, error) {
 func (p *typeParser) parsePrimary() (TypeRef, error) {
 	p.skipWhitespace()
 
-	// Check for function type: (T1, T2) -> R or Callable[[T1, T2], R]
+	// Check for parenthesized type or function type: (T) or (T1, T2) -> R or (...) -> R
 	if p.peek() == '(' {
-		return p.parseFunctionType()
+		return p.parseParenOrFunctionType()
 	}
 
 	// Parse identifier (type name)
-	name := p.parseIdent()
+	name, err := p.parseIdent()
+	if err != nil {
+		return nil, err
+	}
 	if name == "" {
 		if p.pos >= len(p.input) {
 			return nil, fmt.Errorf("unexpected end of type expression")
 		}
-		return nil, fmt.Errorf("expected type name at position %d, got %q", p.pos, string(p.peek()))
+		r, size := utf8.DecodeRuneInString(p.input[p.pos:])
+		got := string(r)
+		if r == utf8.RuneError && size == 1 {
+			got = p.input[p.pos : p.pos+1]
+		}
+		return nil, fmt.Errorf("expected type name at position %d, got %q", p.pos, got)
 	}
 
 	// Handle special types
@@ -165,6 +194,18 @@ func (p *typeParser) parsePrimary() (TypeRef, error) {
 			return nil, fmt.Errorf("expected ']' after Optional type argument")
 		}
 		return Optional(inner), nil
+	case "Union":
+		if !p.match('[') {
+			return nil, fmt.Errorf("expected '[' after Union")
+		}
+		args, err := p.parseTypeArgs()
+		if err != nil {
+			return nil, err
+		}
+		if len(args) == 0 {
+			return nil, fmt.Errorf("Union requires at least one type argument")
+		}
+		return Union(args...), nil
 	case "Callable":
 		return p.parseCallable()
 	}
@@ -182,55 +223,101 @@ func (p *typeParser) parsePrimary() (TypeRef, error) {
 	return &NamedType{Name: name}, nil
 }
 
-// parseFunctionType parses (T1, T2, ...) -> R
-func (p *typeParser) parseFunctionType() (TypeRef, error) {
+// parseParenOrFunctionType parses a parenthesized type (T) or a function type
+// () -> R, (...) -> R, (T) -> R, or (T1, T2, ...) -> R.
+func (p *typeParser) parseParenOrFunctionType() (TypeRef, error) {
 	if !p.match('(') {
 		return nil, fmt.Errorf("expected '(' for function type")
 	}
 
-	// Parse parameter types
-	var params []ParamType
 	p.skipWhitespace()
 
-	if p.peek() != ')' {
-		for {
-			p.skipWhitespace()
-			paramType, err := p.parseType()
-			if err != nil {
-				return nil, fmt.Errorf("error parsing function parameter type: %w", err)
-			}
-			params = append(params, ParamType{Type: paramType})
+	// () -> R
+	if p.match(')') {
+		return p.parseFunctionReturn(nil, false)
+	}
 
-			p.skipWhitespace()
-			if !p.match(',') {
-				break
-			}
+	// (...) -> R
+	if p.matchString("...") {
+		if !p.match(')') {
+			return nil, fmt.Errorf("expected ')' after '...' in function type")
 		}
+		return p.parseFunctionReturn(nil, true)
+	}
+
+	// Parse first type inside parentheses
+	first, err := p.parseType()
+	if err != nil {
+		if errors.Is(err, errMaxParseDepth) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("error parsing function parameter type: %w", err)
+	}
+
+	p.skipWhitespace()
+
+	// Single item inside parentheses: either (T) -> R or parenthesized (T)
+	if p.match(')') {
+		if p.matchString("->") {
+			p.skipWhitespace()
+			retType, err := p.parseType()
+			if err != nil {
+				if errors.Is(err, errMaxParseDepth) {
+					return nil, err
+				}
+				return nil, fmt.Errorf("error parsing function return type: %w", err)
+			}
+			return &FunctionType{
+				Params: []ParamType{{Type: first}},
+				Return: retType,
+			}, nil
+		}
+		return first, nil
+	}
+
+	// Multiple parameter types: (T1, T2, ...) -> R
+	params := []ParamType{{Type: first}}
+	for p.match(',') {
+		p.skipWhitespace()
+		paramType, err := p.parseType()
+		if err != nil {
+			if errors.Is(err, errMaxParseDepth) {
+				return nil, err
+			}
+			return nil, fmt.Errorf("error parsing function parameter type: %w", err)
+		}
+		params = append(params, ParamType{Type: paramType})
+		p.skipWhitespace()
 	}
 
 	if !p.match(')') {
 		return nil, fmt.Errorf("expected ')' in function type")
 	}
 
+	return p.parseFunctionReturn(params, false)
+}
+
+func (p *typeParser) parseFunctionReturn(params []ParamType, anyParams bool) (TypeRef, error) {
 	p.skipWhitespace()
 
-	// Parse arrow
 	if !p.matchString("->") {
 		return nil, fmt.Errorf("expected '->' in function type")
 	}
 
 	p.skipWhitespace()
 
-	// Parse return type
 	retType, err := p.parseType()
 	if err != nil {
+		if errors.Is(err, errMaxParseDepth) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("error parsing function return type: %w", err)
 	}
 
-	return &FunctionType{Params: params, Return: retType}, nil
+	return &FunctionType{Params: params, AnyParams: anyParams, Return: retType}, nil
 }
 
-// parseCallable parses Callable[[T1, T2], R] syntax (typing module style).
+// parseCallable parses Callable[[T1, T2], R] and Callable[..., R] syntax (typing module style).
 func (p *typeParser) parseCallable() (TypeRef, error) {
 	if !p.match('[') {
 		return nil, fmt.Errorf("expected '[' after Callable")
@@ -238,8 +325,9 @@ func (p *typeParser) parseCallable() (TypeRef, error) {
 
 	p.skipWhitespace()
 
-	// Parse parameter types list: [T1, T2, ...]
+	// Parse parameter types list: [T1, T2, ...] or ...
 	var params []ParamType
+	var anyParams bool
 	if p.match('[') {
 		p.skipWhitespace()
 		if p.peek() != ']' {
@@ -247,6 +335,9 @@ func (p *typeParser) parseCallable() (TypeRef, error) {
 				p.skipWhitespace()
 				paramType, err := p.parseType()
 				if err != nil {
+					if errors.Is(err, errMaxParseDepth) {
+						return nil, err
+					}
 					return nil, fmt.Errorf("error parsing Callable parameter type: %w", err)
 				}
 				params = append(params, ParamType{Type: paramType})
@@ -261,9 +352,7 @@ func (p *typeParser) parseCallable() (TypeRef, error) {
 			return nil, fmt.Errorf("expected ']' after Callable parameter types")
 		}
 	} else if p.matchString("...") {
-		// Callable[..., R] - variadic callable
-		// Represented as empty params with a marker
-		// For now, just treat as empty params
+		anyParams = true
 	} else {
 		return nil, fmt.Errorf("expected '[' or '...' for Callable parameters")
 	}
@@ -278,6 +367,9 @@ func (p *typeParser) parseCallable() (TypeRef, error) {
 	// Parse return type
 	retType, err := p.parseType()
 	if err != nil {
+		if errors.Is(err, errMaxParseDepth) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("error parsing Callable return type: %w", err)
 	}
 
@@ -285,7 +377,7 @@ func (p *typeParser) parseCallable() (TypeRef, error) {
 		return nil, fmt.Errorf("expected ']' after Callable")
 	}
 
-	return &FunctionType{Params: params, Return: retType}, nil
+	return &FunctionType{Params: params, AnyParams: anyParams, Return: retType}, nil
 }
 
 // parseTypeArgs parses comma-separated type arguments within brackets.
@@ -321,28 +413,50 @@ func (p *typeParser) parseTypeArgs() ([]TypeRef, error) {
 }
 
 // parseIdent parses an identifier (type name).
-// Supports dotted names like module.Type.
-func (p *typeParser) parseIdent() string {
+// Supports qualified dotted names like module.Type while rejecting trailing or consecutive dots.
+func (p *typeParser) parseIdent() (string, error) {
 	start := p.pos
 
-	// First character must be letter or underscore
-	if p.pos < len(p.input) && (unicode.IsLetter(rune(p.input[p.pos])) || p.input[p.pos] == '_') {
-		p.pos++
-	} else {
-		return ""
+	if !p.consumeIdentSegment() {
+		return "", nil
 	}
 
-	// Subsequent characters can be letters, digits, underscores, or dots (for qualified names)
-	for p.pos < len(p.input) {
-		ch := p.input[p.pos]
-		if unicode.IsLetter(rune(ch)) || unicode.IsDigit(rune(ch)) || ch == '_' || ch == '.' {
-			p.pos++
-		} else {
-			break
+	for p.pos < len(p.input) && p.input[p.pos] == '.' {
+		p.pos++
+		if !p.consumeIdentSegment() {
+			return "", fmt.Errorf("invalid qualified type name %q: expected identifier after '.'", p.input[start:p.pos])
 		}
 	}
 
-	return p.input[start:p.pos]
+	return p.input[start:p.pos], nil
+}
+
+func (p *typeParser) consumeIdentSegment() bool {
+	if p.pos >= len(p.input) {
+		return false
+	}
+	r, size := utf8.DecodeRuneInString(p.input[p.pos:])
+	if !isIdentStart(r) {
+		return false
+	}
+	p.pos += size
+
+	for p.pos < len(p.input) {
+		r, size = utf8.DecodeRuneInString(p.input[p.pos:])
+		if !isIdentContinue(r) {
+			break
+		}
+		p.pos += size
+	}
+	return true
+}
+
+func isIdentStart(r rune) bool {
+	return unicode.IsLetter(r) || r == '_'
+}
+
+func isIdentContinue(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
 }
 
 // Helper methods for parsing
@@ -373,7 +487,11 @@ func (p *typeParser) matchString(s string) bool {
 }
 
 func (p *typeParser) skipWhitespace() {
-	for p.pos < len(p.input) && unicode.IsSpace(rune(p.input[p.pos])) {
-		p.pos++
+	for p.pos < len(p.input) {
+		r, size := utf8.DecodeRuneInString(p.input[p.pos:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		p.pos += size
 	}
 }
