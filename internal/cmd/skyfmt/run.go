@@ -49,7 +49,7 @@ func RunWithIO(_ context.Context, args []string, stdin io.Reader, stdout, stderr
 
 	fs := flag.NewFlagSet("skyfmt", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.BoolVar(&writeFlag, "w", false, "write result to file instead of stdout")
+	fs.BoolVar(&writeFlag, "w", false, "write result to file instead of stdout (atomic: needs a writable directory)")
 	fs.BoolVar(&diffFlag, "d", false, "display diff instead of formatted output")
 	fs.BoolVar(&checkFlag, "check", false, "exit with non-zero status if files need formatting")
 	fs.StringVar(&typeFlag, "type", "", "file type: build, bzl, workspace, module, default")
@@ -339,16 +339,9 @@ func isRegularEntry(path string, d os.DirEntry) bool {
 }
 
 // computeDiff returns a unified diff between original and formatted content,
-// or "" when they are equal. A relative path gets git's a/ and b/ prefixes so
-// the output applies with a plain "git apply" (or "patch -p1") from the
-// directory skyfmt ran in; an absolute path or stdin keeps its name as is.
+// or "" when they are equal. See diffutil.UnifiedFile for how the file is named.
 func computeDiff(path string, original, formatted []byte) string {
-	from, to := path, path
-	if !filepath.IsAbs(path) && !strings.HasPrefix(path, "<") {
-		slashed := filepath.ToSlash(filepath.Clean(path))
-		from, to = "a/"+slashed, "b/"+slashed
-	}
-	return diffutil.Unified(from, to, original, formatted)
+	return diffutil.UnifiedFile(path, original, formatted)
 }
 
 // Helper functions for writing output.

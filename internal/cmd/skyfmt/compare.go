@@ -6,7 +6,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/pmezard/go-difflib/difflib"
+	"github.com/albertocavalcante/sky/internal/diffutil"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
@@ -135,24 +135,13 @@ func reportCompare(stdout, stderr io.Writer, path string, src []byte, kind filek
 	return exitNeedsFormat
 }
 
-// writeUnifiedDiff emits a unified diff with 3 lines of context using
-// pmezard/go-difflib's Myers implementation. Header lines name the two
+// writeUnifiedDiff emits a unified diff with 3 lines of context (see
+// diffutil.Unified). Header lines name the two
 // engines so a reader scanning a batch of diffs can immediately tell
 // which side is which.
 func writeUnifiedDiff(w io.Writer, path, a, b string) error {
-	diff := difflib.UnifiedDiff{
-		A:        difflib.SplitLines(a),
-		B:        difflib.SplitLines(b),
-		FromFile: path + " [buildtools]",
-		ToFile:   path + " [cst]",
-		Context:  3,
-	}
-	text, err := difflib.GetUnifiedDiffString(diff)
-	if err != nil {
-		return err
-	}
-	_, _ = io.WriteString(w, text)
-	return nil
+	_, err := io.WriteString(w, diffutil.Unified(path+" [buildtools]", path+" [cst]", []byte(a), []byte(b)))
+	return err
 }
 
 // (former detectKindForCompare removed: it was buggy — always returned

@@ -57,7 +57,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.BoolVar(&listCategoriesFlag, "list-categories", false, "list all rule categories")
 	fs.StringVar(&explainFlag, "explain", "", "show detailed explanation for a rule")
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
-	fs.BoolVar(&fixFlag, "fix", false, "automatically fix issues where possible")
+	fs.BoolVar(&fixFlag, "fix", false, "automatically fix issues where possible (atomic write: needs a writable directory)")
 	fs.BoolVar(&diffFlag, "diff", false, "show diff of fixes without applying (use with --fix)")
 
 	fs.Usage = func() {

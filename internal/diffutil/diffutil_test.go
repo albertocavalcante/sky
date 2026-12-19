@@ -86,3 +86,100 @@ func TestUnifiedAppliesWithGit(t *testing.T) {
 		})
 	}
 }
+
+func TestHeaderNames(t *testing.T) {
+	wd, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(wd)
+	abs := filepath.Join(wd, "pkg", "f.bzl")
+	outsideAbs := filepath.ToSlash(filepath.Join(filepath.Dir(wd), "other", "f.bzl"))
+	cases := []struct{ name, path, from, to string }{
+		{"relative", "pkg/f.bzl", "a/pkg/f.bzl", "b/pkg/f.bzl"},
+		{"dot-slash", "./pkg/../f.bzl", "a/f.bzl", "b/f.bzl"},
+		{"absolute inside the working directory", abs, "a/pkg/f.bzl", "b/pkg/f.bzl"},
+		{"parent directory", "../f.bzl", "../f.bzl", "../f.bzl"},
+		{"absolute outside", outsideAbs, outsideAbs, outsideAbs},
+		{"stdin", "<stdin>", "<stdin>", "<stdin>"},
+		{"space", "my file.bzl", "a/my file.bzl", "b/my file.bzl"},
+		{"tab", "t\tb.bzl", `"a/t\tb.bzl"`, `"b/t\tb.bzl"`},
+		{"newline", "n\nb.bzl", `"a/n\nb.bzl"`, `"b/n\nb.bzl"`},
+		{"quote and backslash", `q"b\.bzl`, `"a/q\"b\\.bzl"`, `"b/q\"b\\.bzl"`},
+		{"control byte", "c\x01.bzl", `"a/c\001.bzl"`, `"b/c\001.bzl"`},
+	}
+	for _, tc := range cases {
+		from, to := headerNames(tc.path)
+		if from != tc.from || to != tc.to {
+			t.Errorf("%s: headerNames(%q) = %q, %q; want %q, %q", tc.name, tc.path, from, to, tc.from, tc.to)
+		}
+	}
+}
+
+// Files inside the working directory, however they are named on the command
+// line, produce a diff that a plain git apply accepts.
+func TestUnifiedFileAppliesWithGit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	wd, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(wd)
+	if err := os.Mkdir("sub", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"sub/f.bzl", "./sub/../sub/f.bzl", filepath.Join(wd, "sub", "f.bzl"),
+		"sub/my file.bzl", "sub/t\tb.bzl", `sub/q"b.bzl`, `sub/back\slash.bzl`, "sub/n\nl.bzl"}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			real := filepath.Join(wd, "sub", filepath.Base(filepath.Clean(name)))
+			if err := os.WriteFile(real, []byte("a\nb"), 0o644); err != nil {
+				t.Skipf("filesystem rejects the name: %v", err)
+			}
+			if err := os.WriteFile("p.diff", []byte(UnifiedFile(name, []byte("a\nb"), []byte("a\nc\n"))), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.Command("git", "apply", "p.diff").CombinedOutput(); err != nil {
+				t.Fatalf("git apply: %v\n%s", err, out)
+			}
+			if got, _ := os.ReadFile(real); string(got) != "a\nc\n" {
+				t.Errorf("patched = %q", got)
+			}
+		})
+	}
+}
+
+// A file outside the working directory is named as given; patch -p0 applies it.
+func TestUnifiedFileOutsideAppliesWithPatchP0(t *testing.T) {
+	if _, err := exec.LookPath("patch"); err != nil {
+		t.Skip("patch not available")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(root, "work")
+	if err := os.Mkdir(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(work)
+	outside := filepath.Join(root, "f.bzl")
+	if err := os.WriteFile(outside, []byte("a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"../f.bzl", outside} {
+		if err := os.WriteFile(outside, []byte("a\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("patch", "-p0", "-s")
+		cmd.Stdin = strings.NewReader(UnifiedFile(name, []byte("a\n"), []byte("b\n")))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("patch -p0 (%s): %v\n%s", name, err, out)
+		}
+		if got, _ := os.ReadFile(outside); string(got) != "b\n" {
+			t.Errorf("%s: patched = %q", name, got)
+		}
+	}
+}

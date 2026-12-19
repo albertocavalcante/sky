@@ -4,11 +4,14 @@ package atomicfile
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 const helperEnv = "ATOMICFILE_REPLACE_HELPER"
@@ -40,7 +43,9 @@ func TestReplaceFailedWriteKeepsOriginal(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) || ee.ExitCode() != 3 {
-		t.Skipf("file size limit did not make the write fail (err=%v): %s", err, out)
+		// 3 is the child's "Replace returned an error" exit. Anything else
+		// (success, a signal, a crash) means the scenario did not happen.
+		t.Fatalf("child did not fail the write cleanly (err=%v): %s", err, out)
 	}
 	if got, _ := os.ReadFile(path); string(got) != orig {
 		t.Errorf("original damaged: %d bytes, want %d", len(got), len(orig))
@@ -131,14 +136,85 @@ func TestReplaceReadOnlyDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = os.Chmod(dir, 0o755) }()
-	if err := Replace(p, []byte("new"), 0o644); err == nil {
+	err := Replace(p, []byte("new"), 0o644)
+	if err == nil {
 		t.Fatal("expected an error for a read-only directory")
+	}
+	if msg := err.Error(); !strings.Contains(msg, dir) || !strings.Contains(msg, "not writable") || strings.Contains(msg, "/.t") {
+		t.Errorf("error should name the directory and not the temp file: %v", err)
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("error should wrap fs.ErrPermission: %v", err)
 	}
 	if b, _ := os.ReadFile(p); string(b) != "old" {
 		t.Errorf("file changed: %q", b)
 	}
 	if got := mustReadDir(t, dir); len(got) != 1 {
 		t.Errorf("leftover files: %v", got)
+	}
+}
+
+// An in-place write to a read-only file fails (as gofmt -w does); the atomic
+// rename must not bypass that.
+func TestReplaceReadOnlyFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file permissions")
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "ro.bzl")
+	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.bzl")
+	if err := os.Symlink("ro.bzl", link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	for _, path := range []string{p, link} {
+		if err := Replace(path, []byte("new"), 0o644); !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("Replace(%s) = %v, want a permission error", path, err)
+		}
+	}
+	if b, _ := os.ReadFile(p); string(b) != "old" {
+		t.Errorf("file changed: %q", b)
+	}
+	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o444 {
+		t.Errorf("mode = %v", fi.Mode().Perm())
+	}
+	if got := mustReadDir(t, dir); len(got) != 2 {
+		t.Errorf("leftover files: %v", got)
+	}
+}
+
+func TestReplaceRefusesNonRegularFiles(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "pipe.bzl")
+	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+		t.Skipf("mkfifo unavailable: %v", err)
+	}
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	for _, p := range []string{fifo, sub} {
+		go func() { done <- Replace(p, []byte("x"), 0o644) }()
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+				t.Errorf("Replace(%s) = %v, want a not-a-regular-file error", p, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("Replace(%s) blocked", p)
+		}
+	}
+	if fi, err := os.Lstat(fifo); err != nil || fi.Mode()&os.ModeNamedPipe == 0 {
+		t.Errorf("FIFO was replaced (%v)", err)
+	}
+	if fi, err := os.Lstat(sub); err != nil || !fi.IsDir() {
+		t.Errorf("directory was replaced (%v)", err)
 	}
 }
 

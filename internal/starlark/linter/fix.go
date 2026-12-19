@@ -36,7 +36,7 @@ func (r *FixResult) HasChanges() bool {
 
 // Diff returns a unified diff between original and fixed content.
 func (r *FixResult) Diff() string {
-	return diffutil.Unified(r.Path, r.Path, r.OriginalContent, r.FixedContent)
+	return diffutil.UnifiedFile(r.Path, r.OriginalContent, r.FixedContent)
 }
 
 // ApplyFixes applies the given fixes to the content.

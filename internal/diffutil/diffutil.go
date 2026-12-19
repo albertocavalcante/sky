@@ -3,6 +3,8 @@ package diffutil
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/pmezard/go-difflib/difflib"
@@ -12,6 +14,98 @@ const (
 	contextLines = 3
 	noNewline    = "\\ No newline at end of file\n"
 )
+
+// UnifiedFile diffs the contents of the file at path and names it the way git
+// does. Pass the path as the user gave it. A path inside the working directory
+// (relative, or absolute below it) gets git's a/ and b/ prefixes, so the output
+// applies with a plain "git apply" (or "patch -p1") from that directory. git
+// apply rejects absolute and ".."-leading names outright, so a file outside the
+// working directory is named as given, slash-separated and unprefixed; apply
+// that with "patch -p0". Stdin-style names such as "<stdin>" are kept as is.
+// Names with control characters, quotes or backslashes are C-quoted as git does.
+func UnifiedFile(path string, a, b []byte) string {
+	from, to := headerNames(path)
+	return Unified(from, to, a, b)
+}
+
+func headerNames(path string) (from, to string) {
+	if strings.HasPrefix(path, "<") {
+		return path, path
+	}
+	name := filepath.Clean(path)
+	if filepath.IsAbs(name) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return unprefixed(name)
+		}
+		rel, err := filepath.Rel(wd, name)
+		if err != nil || outside(rel) {
+			return unprefixed(name)
+		}
+		name = rel
+	} else if outside(name) {
+		return unprefixed(name)
+	}
+	name = filepath.ToSlash(name)
+	return quote("a/" + name), quote("b/" + name)
+}
+
+func unprefixed(name string) (from, to string) {
+	q := quote(filepath.ToSlash(name))
+	return q, q
+}
+
+// outside reports whether a cleaned relative path leaves its base directory.
+func outside(rel string) bool {
+	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// quote returns name unchanged, or as a C-style double-quoted string when it
+// contains a byte git would quote (control characters, '"' or '\\').
+func quote(name string) string {
+	plain := true
+	for i := 0; i < len(name); i++ {
+		if c := name[i]; c < 0x20 || c == 0x7f || c == '"' || c == '\\' {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return name
+	}
+	var sb strings.Builder
+	sb.WriteByte('"')
+	for i := 0; i < len(name); i++ {
+		switch c := name[i]; c {
+		case '\a':
+			sb.WriteString(`\a`)
+		case '\b':
+			sb.WriteString(`\b`)
+		case '\t':
+			sb.WriteString(`\t`)
+		case '\n':
+			sb.WriteString(`\n`)
+		case '\v':
+			sb.WriteString(`\v`)
+		case '\f':
+			sb.WriteString(`\f`)
+		case '\r':
+			sb.WriteString(`\r`)
+		case '"':
+			sb.WriteString(`\"`)
+		case '\\':
+			sb.WriteString(`\\`)
+		default:
+			if c < 0x20 || c == 0x7f {
+				fmt.Fprintf(&sb, `\%03o`, c)
+			} else {
+				sb.WriteByte(c)
+			}
+		}
+	}
+	sb.WriteByte('"')
+	return sb.String()
+}
 
 // Unified returns a unified diff from a to b with three lines of context, or
 // "" when the contents are equal. fromFile and toFile fill the "---" and "+++"
