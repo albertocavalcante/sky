@@ -143,7 +143,7 @@ func TestReplaceReadOnlyDirectory(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error for a read-only directory")
 	}
-	if msg := err.Error(); !strings.Contains(msg, dir) || !strings.Contains(msg, "not writable") || strings.Contains(msg, "/.t") {
+	if msg := err.Error(); !strings.Contains(msg, dir) || !strings.Contains(msg, "not writable") || strings.Contains(strings.ReplaceAll(msg, dir, ""), "/.t") {
 		t.Errorf("error should name the directory and not the temp file: %v", err)
 	}
 	if !errors.Is(err, fs.ErrPermission) {
@@ -256,7 +256,7 @@ func TestReplaceNewFileInReadOnlyDirectory(t *testing.T) {
 		t.Fatalf("err = %v, want a permission error", err)
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "directory "+dir+" is not writable") || !strings.Contains(msg, "write new.bzl") || strings.Contains(msg, "replace") || strings.Contains(msg, "/.t") {
+	if !strings.Contains(msg, "directory "+dir+" is not writable") || !strings.Contains(msg, "write new.bzl") || strings.Contains(msg, "replace") || strings.Contains(strings.ReplaceAll(msg, dir, ""), "/.t") {
 		t.Errorf("message = %q", msg)
 	}
 }
