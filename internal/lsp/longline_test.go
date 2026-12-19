@@ -8,7 +8,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
-func TestCollectIdentRefs_LongLineLinear(t *testing.T) {
+func TestCollectBindingRefs_LongLineLinear(t *testing.T) {
 	const n = 50000
 	content := "x = [" + strings.Repeat("x, ", n) + "]\n"
 	file, err := parseStarlarkFile([]byte(content), "a.star", filekind.KindStarlark)
@@ -16,12 +16,12 @@ func TestCollectIdentRefs_LongLineLinear(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	refs := collectIdentRefs(content, file, "x")
+	refs := collectBindingRefs(content, file, symbolTarget{name: "x", scope: file})
 	if len(refs) != n+1 {
 		t.Fatalf("refs = %d, want %d", len(refs), n+1)
 	}
 	if d := time.Since(start); d > time.Second {
-		t.Errorf("collectIdentRefs took %v on one long line (quadratic)", d)
+		t.Errorf("collectBindingRefs took %v on one long line (quadratic)", d)
 	}
 }
 

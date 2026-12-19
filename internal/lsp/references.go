@@ -3,8 +3,10 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -51,8 +53,12 @@ func (s *Server) handleReferences(ctx context.Context, params json.RawMessage) (
 		return nil, nil
 	}
 
-	// Find all references to the symbol
-	refs := findReferencesIn(doc.Content, file, word, p.TextDocument.Uri, p.Context.IncludeDeclaration)
+	// Find the references to the binding under the cursor.
+	target, ok := targetAt(file, newLineIndex(doc.Content), word, p.Position)
+	if !ok {
+		return nil, nil
+	}
+	refs := findReferencesIn(doc.Content, file, target, p.TextDocument.Uri, p.Context.IncludeDeclaration)
 
 	log.Printf("references: found %d references to %q", len(refs), word)
 
@@ -77,12 +83,12 @@ type identRef struct {
 	IsDecl bool
 }
 
-// findReferencesIn finds all references to a symbol name in a file, with
-// columns converted to UTF-16 using content. If includeDeclaration is true,
-// the definition site is included as well.
-func findReferencesIn(content string, file *build.File, targetName string, uri string, includeDeclaration bool) []protocol.Location {
+// findReferencesIn returns the occurrences of target in file, with columns
+// converted to UTF-16 using content. If includeDeclaration is true, the
+// declarations of the binding are included as well.
+func findReferencesIn(content string, file *build.File, target symbolTarget, uri string, includeDeclaration bool) []protocol.Location {
 	var refs []protocol.Location
-	for _, r := range collectIdentRefs(content, file, targetName) {
+	for _, r := range collectBindingRefs(content, file, target) {
 		if r.IsDecl && !includeDeclaration {
 			continue
 		}
@@ -103,6 +109,8 @@ func classifyIdents(file *build.File) (decl, skip map[*build.Ident]bool) {
 		switch v := e.(type) {
 		case *build.Ident:
 			decl[v] = true
+		case *build.TypedIdent: // annotated parameter
+			decl[v.Ident] = true
 		case *build.ListExpr:
 			for _, x := range v.List {
 				markDecl(x)
@@ -163,55 +171,118 @@ func classifyIdents(file *build.File) (decl, skip map[*build.Ident]bool) {
 	return decl, skip
 }
 
-// collectIdentRefs returns every identifier occurrence named targetName in
-// file, at any nesting depth. Keyword-argument names in calls and attribute
-// names (x.name) are not references and are excluded. Occurrences are
-// identified by position, so a declaration never hides other uses on the
-// same line.
-func collectIdentRefs(content string, file *build.File, targetName string) []identRef {
-	decl, skip := classifyIdents(file)
+// symbolTarget identifies one binding: name as bound by scope (the file, a
+// def, a lambda or a comprehension). A nil scope stands for a free name, one
+// this file never binds (a builtin, a predeclared or an undefined name).
+type symbolTarget struct {
+	name  string
+	scope any
+}
 
-	// Pass 2: emit occurrences.
-	li := newLineIndex(content)
-	var refs []identRef
-	seen := map[[2]int]bool{}
-	add := func(start, end build.Position, isDecl bool) {
-		key := [2]int{start.Line, start.LineRune}
-		if seen[key] {
+// targetAt resolves the identifier word under the cursor to its binding. It
+// accepts a use or declaration of the name (including the name of an
+// unaliased load) and the keyword label of a call that resolves with
+// certainty to a def or lambda of this file declaring that parameter. ok is
+// false for anything else: strings, comments, attribute names, the exported
+// name of an aliased load and keyword labels of other calls.
+func targetAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (target symbolTarget, ok bool) {
+	scan := scanLexical(file, func(name string) bool { return name == word })
+	for _, o := range scan.occs {
+		if rangeContains(definitionRange(lines, o.node), pos) {
+			return symbolTarget{name: word, scope: scan.resolve(o)}, true
+		}
+	}
+	call := keywordLabelCall(file, lines, word, pos)
+	if call == nil {
+		return symbolTarget{}, false
+	}
+	fn, kind := newCallResolver(file, []*build.CallExpr{call}).callee(call)
+	if kind != calleeFunc || !namedParam(fn, word) {
+		return symbolTarget{}, false
+	}
+	return symbolTarget{name: word, scope: fn}, true
+}
+
+// keywordLabelCall returns the call whose keyword label word= is under the
+// cursor, or nil.
+func keywordLabelCall(file *build.File, lines *lineIndex, word string, pos protocol.Position) *build.CallExpr {
+	var found *build.CallExpr
+	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
+		call, ok := expr.(*build.CallExpr)
+		if !ok || found != nil {
 			return
 		}
-		seen[key] = true
-		refs = append(refs, identRef{
-			Range: protocol.Range{
-				Start: protocol.Position{
-					Line:      uint32(start.Line - 1),
-					Character: uint32(li.utf16Col(start.Line-1, start.LineRune-1)),
-				},
-				End: protocol.Position{
-					Line:      uint32(end.Line - 1),
-					Character: uint32(li.utf16Col(end.Line-1, end.LineRune-1)),
-				},
-			},
-			IsDecl: isDecl,
-		})
-	}
-
-	build.Walk(file, func(expr build.Expr, stack []build.Expr) {
-		switch e := expr.(type) {
-		case *build.DefStmt:
-			if e.Name == targetName {
-				start, end := defNamePosition(li, e)
-				add(start, end, true)
-			}
-		case *build.Ident:
-			if e.Name != targetName || skip[e] {
+		for _, id := range keywordLabels(call, word) {
+			if rangeContains(definitionRange(lines, id), pos) {
+				found = call
 				return
 			}
-			start, end := e.Span()
-			add(start, end, decl[e])
 		}
 	})
+	return found
+}
 
+// isKeywordLabelAt reports whether the cursor is on a keyword label word=.
+func isKeywordLabelAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) bool {
+	return keywordLabelCall(file, lines, word, pos) != nil
+}
+
+// keywordLabels returns the labels of the keyword arguments name= of call.
+func keywordLabels(call *build.CallExpr, name string) []*build.Ident {
+	var labels []*build.Ident
+	for _, arg := range call.List {
+		if a, ok := arg.(*build.AssignExpr); ok {
+			if id, ok := a.LHS.(*build.Ident); ok && id.Name == name {
+				labels = append(labels, id)
+			}
+		}
+	}
+	return labels
+}
+
+// rangeContains reports whether pos lies within the single-line range r,
+// including the position just after its end.
+func rangeContains(r protocol.Range, pos protocol.Position) bool {
+	return r.Start.Line == pos.Line && r.Start.Character <= pos.Character && pos.Character <= r.End.Character
+}
+
+// bindingOccurrences returns the occurrences in scan that resolve to target,
+// in source order.
+func bindingOccurrences(scan *lexicalScan, target symbolTarget) []lexicalOccurrence {
+	var out []lexicalOccurrence
+	for _, o := range scan.occs {
+		if o.name == target.name && scan.resolve(o) == target.scope {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// collectBindingRefs returns every occurrence of target in file, at any
+// nesting depth, in source order. When target is a parameter, the keyword
+// labels of calls that resolve to its function are included, exactly as
+// rename edits them. Other keyword labels, attribute names and same-named
+// variables of other scopes are not references and are excluded.
+func collectBindingRefs(content string, file *build.File, target symbolTarget) []identRef {
+	decl, _ := classifyIdents(file)
+	// A call rename would refuse to edit is simply not a known reference.
+	scan, labels, _ := keywordSites(file, target, "")
+	lines := newLineIndex(content)
+	var refs []identRef
+	for _, o := range bindingOccurrences(scan, target) {
+		_, isDef := o.node.(*build.DefStmt)
+		id, _ := o.node.(*build.Ident)
+		refs = append(refs, identRef{Range: definitionRange(lines, o.node), IsDecl: isDef || decl[id]})
+	}
+	for _, id := range labels {
+		refs = append(refs, identRef{Range: definitionRange(lines, id)})
+	}
+	slices.SortStableFunc(refs, func(a, b identRef) int {
+		if a.Range.Start.Line != b.Range.Start.Line {
+			return int(a.Range.Start.Line) - int(b.Range.Start.Line)
+		}
+		return int(a.Range.Start.Character) - int(b.Range.Start.Character)
+	})
 	return refs
 }
 
@@ -271,86 +342,119 @@ func (li *lineIndex) utf16Col(n, runeCol int) int {
 	return offs[len(offs)-1] + (runeCol - (len(offs) - 1))
 }
 
-// bindingInfo describes every binding of a name in a file.
-type bindingInfo struct {
-	defs   []*build.DefStmt // def statements binding the name
-	others int              // params, assignments, loop variables
-	loads  int              // load() bindings
+// calleeKind classifies what a call may invoke.
+type calleeKind int
+
+const (
+	calleeUnknown   calleeKind = iota // may be any function, including one of this file
+	calleeForeign                     // certainly not a function defined in this file
+	calleeFunc                        // exactly one def or lambda of this file
+	calleeAttribute                   // an attribute of a value this file may build
+)
+
+// callResolver resolves callees lexically, by binding rather than by name.
+type callResolver struct {
+	scan *lexicalScan
+	occ  map[build.Expr]lexicalOccurrence
 }
 
-// collectBindings records, file-wide, how each name is bound. It is
-// deliberately scope-insensitive: any second binding of a name makes the
-// name ambiguous for callee resolution.
-func collectBindings(file *build.File) map[string]*bindingInfo {
-	withDefault := parameterDefaults(file)
-	info := map[string]*bindingInfo{}
-	get := func(n string) *bindingInfo {
-		if info[n] == nil {
-			info[n] = &bindingInfo{}
-		}
-		return info[n]
-	}
-	var bind func(e build.Expr)
-	bind = func(e build.Expr) {
-		switch v := e.(type) {
-		case *build.Ident:
-			get(v.Name).others++
-		case *build.ListExpr:
-			for _, x := range v.List {
-				bind(x)
-			}
-		case *build.TupleExpr:
-			for _, x := range v.List {
-				bind(x)
-			}
-		case *build.ParenExpr:
-			bind(v.X)
-		case *build.UnaryExpr:
-			bind(v.X)
-		case *build.AssignExpr:
-			bind(v.LHS)
+// newCallResolver prepares the resolution of the callees of calls.
+func newCallResolver(file *build.File, calls []*build.CallExpr) *callResolver {
+	names := map[string]bool{}
+	for _, call := range calls {
+		if id, ok := unwrapParens(call.X).(*build.Ident); ok {
+			names[id.Name] = true
 		}
 	}
-	build.Walk(file, func(expr build.Expr, stack []build.Expr) {
-		var parent build.Expr
-		if len(stack) > 0 {
-			parent = stack[len(stack)-1]
+	return newCallResolverScan(scanLexical(file, func(name string) bool { return names[name] }))
+}
+
+// newCallResolverScan uses a scan that holds the occurrences of the callees.
+func newCallResolverScan(scan *lexicalScan) *callResolver {
+	occ := make(map[build.Expr]lexicalOccurrence, len(scan.occs))
+	for _, o := range scan.occs {
+		occ[o.node] = o
+	}
+	return &callResolver{scan: scan, occ: occ}
+}
+
+// callee classifies what call invokes. Policy: a free name (builtin,
+// predeclared or undefined), a loaded name and an attribute path rooted at a
+// free name (native.rule) are foreign. Any other attribute call (s.f, where
+// s is bound here or computed) is an attribute call, which can reach a
+// function of this file only if that function is used as a value. A lambda
+// literal is that lambda. A bare identifier, possibly parenthesized,
+// resolves to a def only when the scope it resolves to binds the name
+// exactly once, by that def. Anything else (a parameter, an assignment, an
+// alias, a rebound name, a computed callee) is unknown. The scan must hold
+// the callee names and attribute roots.
+func (r *callResolver) callee(call *build.CallExpr) (build.Expr, calleeKind) {
+	switch fn := unwrapParens(call.X).(type) {
+	case *build.DotExpr:
+		if root := attributeRoot(fn); root != nil {
+			if o, ok := r.occ[root]; ok && r.scan.resolve(o) == nil {
+				return nil, calleeForeign
+			}
 		}
-		switch e := expr.(type) {
-		case *build.AssignExpr:
-			if _, keyword := parent.(*build.CallExpr); keyword || withDefault[e] {
-				return
-			}
-			if strings.HasSuffix(e.Op, "=") {
-				bind(e.LHS)
-			}
+		return nil, calleeAttribute
+	case *build.LambdaExpr:
+		return fn, calleeFunc
+	case *build.Ident:
+		o, ok := r.occ[fn]
+		if !ok {
+			return nil, calleeUnknown
+		}
+		scope := r.scan.resolve(o)
+		if scope == nil {
+			return nil, calleeForeign
+		}
+		if r.scan.counts[scope][fn.Name] != 1 {
+			return nil, calleeUnknown
+		}
+		switch b := r.scan.binds[scope][fn.Name].(type) {
 		case *build.DefStmt:
-			b := get(e.Name)
-			b.defs = append(b.defs, e)
-			for _, p := range e.Params {
-				bind(p)
-			}
-		case *build.LambdaExpr:
-			for _, p := range e.Params {
-				bind(p)
-			}
-		case *build.ForStmt:
-			bind(e.Vars)
-		case *build.ForClause:
-			bind(e.Vars)
+			return b, calleeFunc
 		case *build.LoadStmt:
-			for _, id := range e.To {
-				get(id.Name).loads++
-			}
+			return nil, calleeForeign
 		}
-	})
-	return info
+	}
+	return nil, calleeUnknown
 }
 
-// hasNamedParam reports whether def has an ordinary (non *args/**kwargs)
-// parameter called name, i.e. one that can be passed by keyword.
-func hasNamedParam(def *build.DefStmt, name string) bool {
-	for _, p := range def.Params {
+// calleeName describes the callee of call for messages.
+func calleeName(call *build.CallExpr) string {
+	return exprName(call.X)
+}
+
+// exprName renders a callee briefly: f, s.f, (lambda ...) or (...).f.
+func exprName(e build.Expr) string {
+	switch x := unwrapParens(e).(type) {
+	case *build.Ident:
+		return x.Name
+	case *build.DotExpr:
+		return exprName(x.X) + "." + x.Name
+	case *build.LambdaExpr:
+		return "(lambda ...)"
+	}
+	return "(...)"
+}
+
+// functionParams returns the parameters of a def or lambda, or nil.
+func functionParams(fn build.Expr) []build.Expr {
+	switch f := fn.(type) {
+	case *build.DefStmt:
+		return f.Params
+	case *build.LambdaExpr:
+		return f.Params
+	}
+	return nil
+}
+
+// namedParam reports whether the def or lambda fn has an ordinary (non
+// *args/**kwargs) parameter called name, i.e. one that can be passed by
+// keyword.
+func namedParam(fn build.Expr, name string) bool {
+	for _, p := range functionParams(fn) {
 		if _, variadic := p.(*build.UnaryExpr); variadic {
 			continue
 		}
@@ -361,154 +465,296 @@ func hasNamedParam(def *build.DefStmt, name string) bool {
 	return false
 }
 
-// collectRenameRefs returns the references to targetName plus, when
-// targetName is an ordinary parameter of a def, the keyword-argument labels
-// (f(name=...)) of calls that resolve to that def with certainty.
-//
-// Policy: a call is resolved only when its callee is a bare identifier
-// (possibly parenthesized) whose name is bound exactly once in the file, by a
-// def. Anything else is never edited. If targetName is a keyword-capable parameter (of a def or a
-// lambda) and some call passes targetName= to a bare-identifier callee that
-// cannot be resolved this way (shadowed, reassigned, aliased, bound to a
-// lambda or a parameter), or through a non-identifier callee other than an
-// attribute (an immediate lambda, a call result), or if a call that may
-// reach the def unpacks **kwargs, the edit could silently break that call, so
-// an error is returned and the caller must refuse the rename. Calls through
-// attributes, loaded names and undefined globals are assumed to be foreign.
-// A rename is also refused when a resolved call already passes newName= as a
-// keyword next to targetName=, or when the callee takes **kwargs and a call
-// passes newName=, since the renamed parameter would then be bound twice. An
-// unresolved callee receiving a newName= label is treated the same way.
-// Calls in other files cannot be seen and are not renamed.
-func collectRenameRefs(content string, file *build.File, targetName, newName string) ([]identRef, error) {
-	refs := collectIdentRefs(content, file, targetName)
+// keywordSites returns a lexical scan holding the occurrences of target and
+// newName, and, when target is an ordinary parameter of a def or lambda, the
+// keyword labels (f(name=...)) of the calls that resolve to that function
+// with certainty. The labels are complete even when err is set: err reports
+// a call the rename cannot handle safely (see renameEdits), which references
+// simply leave out. An empty newName checks no collisions.
+func keywordSites(file *build.File, target symbolTarget, newName string) (*lexicalScan, []*build.Ident, error) {
+	fn, _ := target.scope.(build.Expr) // the def or lambda owning a parameter
+	if !namedParam(fn, target.name) {
+		fn = nil
+	}
+	isLabel := func(name string) bool { return name == target.name || (newName != "" && name == newName) }
+	// Calls that pass name=, newName= or **kwargs can matter to a parameter.
+	var calls []*build.CallExpr
+	callees := map[build.Expr]bool{} // callee identifiers and lambdas of every call
+	names := map[string]bool{}       // names to resolve: callees and receiver roots
+	escapes := false                 // fn is used as a value, not only called
+	if fn != nil {
+		def, _ := fn.(*build.DefStmt)
+		if def != nil {
+			names[def.Name] = true
+		}
+		build.Walk(file, func(expr build.Expr, stack []build.Expr) {
+			if lambda, ok := expr.(*build.LambdaExpr); ok && expr == fn && !isCallee(lambda, stack) {
+				escapes = true
+			}
+			call, ok := expr.(*build.CallExpr)
+			if !ok {
+				return
+			}
+			callee := unwrapParens(call.X)
+			callees[callee] = true
+			for _, arg := range call.List {
+				a, kw := arg.(*build.AssignExpr)
+				u, unpack := arg.(*build.UnaryExpr)
+				if kw && isLabel(labelName(a)) || unpack && u.Op == "**" {
+					calls = append(calls, call)
+					if root := attributeRoot(callee); root != nil {
+						names[root.Name] = true
+					} else if id, ok := callee.(*build.Ident); ok {
+						names[id.Name] = true
+					}
+					return
+				}
+			}
+		})
+	}
+	scan := scanLexical(file, func(name string) bool {
+		return name == target.name || name == newName || names[name]
+	})
+	if def, ok := fn.(*build.DefStmt); ok {
+		// The def's name used other than as a callee lets the function be
+		// stored (struct field, list, dict, assignment) or passed on.
+		for _, o := range scan.occs {
+			if o.name == def.Name && !callees[o.node] && o.node != fn && scan.binds[scan.resolve(o)][def.Name] == fn {
+				escapes = true
+			}
+		}
+	}
 
-	bindings := collectBindings(file)
-	paramOwned := false // targetName is a keyword-capable param of a def or lambda
+	var labels []*build.Ident
+	var unresolved, conflict, escaped string
+	resolver := newCallResolverScan(scan)
+	kwargs := hasKwargsParam(fn)
+	for _, call := range calls {
+		own := keywordLabels(call, target.name)
+		passesNew := newName != "" && len(keywordLabels(call, newName)) > 0
+		kwUnpack := false
+		for _, arg := range call.List {
+			if u, ok := arg.(*build.UnaryExpr); ok && u.Op == "**" {
+				kwUnpack = true
+			}
+		}
+		rewrites := len(own) > 0 || kwUnpack
+		callee, kind := resolver.callee(call)
+		switch {
+		case kind == calleeForeign, kind == calleeFunc && callee != fn:
+			continue // certainly another function
+		case kind == calleeAttribute:
+			// An attribute of a value this file builds can hold fn once
+			// fn is used as a value.
+			if escapes && (rewrites || passesNew) && escaped == "" {
+				escaped = calleeName(call)
+			}
+			continue
+		case kind == calleeUnknown:
+			if unresolved != "" {
+				continue
+			}
+			if rewrites {
+				unresolved = calleeName(call) + "(" + target.name + "=...)"
+			} else if passesNew {
+				unresolved = calleeName(call) + "(" + newName + "=...)"
+			}
+			continue
+		}
+		if kwUnpack {
+			if unresolved == "" {
+				unresolved = calleeName(call) + "(**...)"
+			}
+			continue // the unpacked keys cannot be inspected
+		}
+		// f(name=.., new=..) would pass the keyword twice, and a call passing
+		// new= into **kwargs would, after the rename, also bind the renamed
+		// parameter.
+		if passesNew && (len(own) > 0 || kwargs) && conflict == "" {
+			conflict = fmt.Sprintf("%s(%s=...) passes %q, which would collide with the renamed parameter", calleeName(call), newName, newName)
+		}
+		labels = append(labels, own...)
+	}
+	switch {
+	case conflict != "":
+		return scan, labels, fmt.Errorf("cannot rename parameter %q to %q: the call %s", target.name, newName, conflict)
+	case unresolved != "":
+		return scan, labels, fmt.Errorf("cannot safely rename parameter %q: the call %s cannot be resolved to a single function definition (the callee is shadowed, reassigned, aliased, a lambda or computed, or the call unpacks **kwargs), so its keyword argument could be left stale or wrongly changed", target.name, unresolved)
+	case escaped != "":
+		return scan, labels, fmt.Errorf("cannot safely rename parameter %q: its function is used as a value (stored or passed on), so the attribute call %s(...) may reach it and its keyword argument could be left stale", target.name, escaped)
+	}
+	return scan, labels, nil
+}
+
+// labelName returns the keyword of a call argument name=value, or "".
+func labelName(a *build.AssignExpr) string {
+	if id, ok := a.LHS.(*build.Ident); ok {
+		return id.Name
+	}
+	return ""
+}
+
+// isCallee reports whether lambda, whose ancestors are stack, is called
+// immediately: (lambda ...)(...), possibly parenthesized.
+func isCallee(lambda *build.LambdaExpr, stack []build.Expr) bool {
+	for i := len(stack) - 1; i >= 0; i-- {
+		switch p := stack[i].(type) {
+		case *build.ParenExpr:
+			continue
+		case *build.CallExpr:
+			return unwrapParens(p.X) == lambda
+		}
+		return false
+	}
+	return false
+}
+
+// attributeRoot returns the identifier at the root of a pure attribute path
+// (a.b.c, possibly parenthesized), or nil for anything else.
+func attributeRoot(e build.Expr) *build.Ident {
+	dot, ok := unwrapParens(e).(*build.DotExpr)
+	if !ok {
+		return nil
+	}
+	for {
+		switch x := unwrapParens(dot.X).(type) {
+		case *build.DotExpr:
+			dot = x
+		case *build.Ident:
+			return x
+		default:
+			return nil
+		}
+	}
+}
+
+// renameEdits returns the edits that rename target to newName: every
+// occurrence of the binding, an alias for each unaliased load of it, and,
+// when target is an ordinary parameter of a def or lambda, the keyword labels
+// (f(name=...)) of the calls that resolve to that function with certainty.
+//
+// Policy for parameters (see callResolver.callee): calls to foreign callees
+// and to other functions of this file are never edited. If a call that
+// passes name= may reach the function but cannot be resolved to it (an
+// alias, a lambda held in a variable, a shadowed or rebound name, a computed
+// callee), the edit could silently break that call, so an error is returned
+// and the caller must refuse the rename. The same holds for a call that
+// reaches the function and unpacks **kwargs, whose keys cannot be inspected.
+// A rename is also refused when a resolved call already passes newName= next
+// to name=, or the function takes **kwargs and a call passes newName=, since
+// the renamed parameter would then be bound twice. An unresolved callee
+// receiving a newName= label is treated the same way. Calls in other files
+// cannot be seen and are not renamed.
+func renameEdits(lines *lineIndex, file *build.File, target symbolTarget, newName string) ([]protocol.TextEdit, error) {
+	scan, labels, err := keywordSites(file, target, newName)
+	if err != nil {
+		return nil, err
+	}
+	if newName != target.name {
+		if msg := renameCapture(scan, target, newName); msg != "" {
+			return nil, errors.New(msg)
+		}
+	}
+
+	if annotationMentions(file, target.name, newName) {
+		return nil, fmt.Errorf("cannot rename %q to %q: a type annotation mentions one of these names, and annotations are not analysed", target.name, newName)
+	}
+
+	unaliased := unaliasedLoads(file)
+	var edits []protocol.TextEdit
+	for _, o := range bindingOccurrences(scan, target) {
+		if id, ok := o.node.(*build.Ident); ok && unaliased[id] {
+			if newName == target.name {
+				continue
+			}
+			edit, err := loadAliasEdit(lines, id, newName)
+			if err != nil {
+				return nil, err
+			}
+			edits = append(edits, edit)
+			continue
+		}
+		edits = append(edits, protocol.TextEdit{Range: definitionRange(lines, o.node), NewText: newName})
+	}
+	for _, id := range labels {
+		edits = append(edits, protocol.TextEdit{Range: definitionRange(lines, id), NewText: newName})
+	}
+	return edits, nil
+}
+
+// annotationMentions reports whether a type annotation (def f(x: T) -> R)
+// mentions one of names. buildtools' Walk does not visit annotations, so
+// their names are neither resolved nor renamed.
+func annotationMentions(file *build.File, names ...string) bool {
+	found := false
+	check := func(annotation build.Expr) {
+		if annotation == nil {
+			return
+		}
+		build.Walk(annotation, func(expr build.Expr, _ []build.Expr) {
+			if id, ok := expr.(*build.Ident); ok && slices.Contains(names, id.Name) {
+				found = true
+			}
+		})
+	}
 	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
 		switch e := expr.(type) {
 		case *build.DefStmt:
-			if hasNamedParam(e, targetName) {
-				paramOwned = true
-			}
-		case *build.LambdaExpr:
-			for _, p := range e.Params {
-				if _, variadic := p.(*build.UnaryExpr); !variadic && paramName(p) == targetName {
-					paramOwned = true
-				}
-			}
+			check(e.Type)
+		case *build.TypedIdent:
+			check(e.Type)
 		}
 	})
-	if !paramOwned {
-		return refs, nil
-	}
+	return found
+}
 
-	li := newLineIndex(content)
-	seen := map[[2]int]bool{}
-	for _, r := range refs {
-		seen[[2]int{int(r.Range.Start.Line), int(r.Range.Start.Character)}] = true
-	}
-	var unresolved, conflict string
-	refuse := func(what string) {
-		if unresolved == "" {
-			unresolved = what
-		}
-	}
-	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
-		call, ok := expr.(*build.CallExpr)
+// unaliasedLoads returns the local names bound by load arguments without an
+// alias (load(":f.bzl", "name")). buildtools gives such a name the position
+// of the exported name inside the string literal.
+func unaliasedLoads(file *build.File) map[*build.Ident]bool {
+	out := map[*build.Ident]bool{}
+	for _, stmt := range file.Stmt {
+		load, ok := stmt.(*build.LoadStmt)
 		if !ok {
-			return
+			continue
 		}
-		var labels []*build.Ident
-		passesNew := false // some argument is labelled newName=
-		kwUnpack := false
-		for _, arg := range call.List {
-			switch a := arg.(type) {
-			case *build.AssignExpr:
-				if id, ok := a.LHS.(*build.Ident); ok {
-					switch id.Name {
-					case targetName:
-						labels = append(labels, id)
-					case newName:
-						passesNew = true
-					}
-				}
-			case *build.UnaryExpr:
-				if a.Op == "**" {
-					kwUnpack = true
-				}
+		for i, to := range load.To {
+			if i < len(load.From) && load.From[i].NamePos == to.NamePos {
+				out[to] = true
 			}
 		}
-		rewrites := len(labels) > 0 || kwUnpack
-		if !rewrites && !passesNew {
-			return
-		}
-		switch fn := unwrapParens(call.X).(type) {
-		case *build.DotExpr:
-			return // attribute call: assumed to be foreign
-		case *build.Ident:
-			b := bindings[fn.Name]
-			switch {
-			case b == nil || (len(b.defs) == 0 && b.others == 0):
-				return // builtin, undefined global or loaded name: not a def in this file
-			case len(b.defs) == 1 && b.others == 0 && b.loads == 0:
-				def := b.defs[0]
-				if !hasNamedParam(def, targetName) {
-					return // resolved to a def with a different signature
-				}
-				if kwUnpack {
-					refuse(fn.Name + "(**...)")
-					return // the unpacked keys cannot be inspected
-				}
-				// f(name=.., new=..) would pass the keyword twice, and a
-				// call passing new= into **kwargs would, after the rename,
-				// also bind the renamed parameter.
-				if passesNew && (len(labels) > 0 || hasKwargsParam(def)) && conflict == "" {
-					conflict = fmt.Sprintf("%s(%s=...) passes %q, which would collide with the renamed parameter", fn.Name, newName, newName)
-				}
-			default:
-				// An unresolved callee may be the renamed function
-				// (alias, lambda, shadowing), so a newName= label may
-				// collide with the renamed parameter or its **kwargs.
-				if rewrites {
-					refuse(fn.Name + "(" + targetName + "=...)")
-				} else if passesNew {
-					refuse(fn.Name + "(" + newName + "=...)")
-				}
-				return
-			}
-		default:
-			// Immediate lambdas, call results, subscripts and the like
-			// cannot be resolved statically.
-			if rewrites {
-				refuse("(...)(" + targetName + "=...)")
-			} else if passesNew {
-				refuse("(...)(" + newName + "=...)")
-			}
-			return
-		}
-		for _, id := range labels {
-			start, end := id.Span()
-			sc := uint32(li.utf16Col(start.Line-1, start.LineRune-1))
-			ec := uint32(li.utf16Col(end.Line-1, end.LineRune-1))
-			key := [2]int{start.Line - 1, int(sc)}
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			refs = append(refs, identRef{Range: protocol.Range{
-				Start: protocol.Position{Line: uint32(start.Line - 1), Character: sc},
-				End:   protocol.Position{Line: uint32(end.Line - 1), Character: ec},
-			}})
-		}
-	})
-	if conflict != "" {
-		return nil, fmt.Errorf("cannot rename parameter %q to %q: the call %s", targetName, newName, conflict)
 	}
-	if unresolved != "" {
-		return nil, fmt.Errorf("cannot safely rename parameter %q: the call %s cannot be resolved to a single function definition (the callee is shadowed, reassigned, aliased, a lambda or computed, or the call unpacks **kwargs), so its keyword argument could be left stale or wrongly changed", targetName, unresolved)
+	return out
+}
+
+// loadAliasEdit returns the edit that turns the unaliased load argument
+// "name", whose local name is id, into newName = "name". Editing the string
+// itself would load a different symbol. It fails unless the literal is a
+// plain quoted string spelling exactly the name: buildtools positions a
+// prefixed (r"...") or escaped literal inexactly.
+func loadAliasEdit(lines *lineIndex, id *build.Ident, newName string) (protocol.TextEdit, error) {
+	start, _ := id.Span()
+	line := []rune(lines.line(start.Line - 1))
+	name := []rune(id.Name)
+	i, end := start.LineRune-1, start.LineRune-1+len(name) // the name inside the quotes
+	quotes := 1
+	if i >= 3 && i <= len(line) && isQuote(line[i-1]) && line[i-2] == line[i-1] && line[i-3] == line[i-1] {
+		quotes = 3
 	}
-	return refs, nil
+	open := i - quotes // index of the first opening quote
+	plain := open >= 0 && end+quotes <= len(line) && isQuote(line[i-1]) && string(line[i:end]) == id.Name
+	for k := 0; plain && k < quotes; k++ {
+		plain = line[open+k] == line[i-1] && line[end+k] == line[i-1]
+	}
+	if !plain || (open > 0 && isIdentRune(line[open-1])) {
+		return protocol.TextEdit{}, fmt.Errorf("cannot rename %q: its load() argument is not a plain string literal, so add the alias %s = ... by hand", id.Name, newName)
+	}
+	at := protocol.Position{Line: uint32(start.Line - 1), Character: uint32(lines.utf16Col(start.Line-1, open))}
+	return protocol.TextEdit{Range: protocol.Range{Start: at, End: at}, NewText: newName + " = "}, nil
+}
+
+func isQuote(r rune) bool {
+	return r == '"' || r == '\''
 }
 
 // unwrapParens strips any number of enclosing parentheses from e.
@@ -522,9 +768,10 @@ func unwrapParens(e build.Expr) build.Expr {
 	}
 }
 
-// hasKwargsParam reports whether def has a **kwargs parameter.
-func hasKwargsParam(def *build.DefStmt) bool {
-	for _, p := range def.Params {
+// hasKwargsParam reports whether the def or lambda fn has a **kwargs
+// parameter.
+func hasKwargsParam(fn build.Expr) bool {
+	for _, p := range functionParams(fn) {
 		if u, ok := p.(*build.UnaryExpr); ok && u.Op == "**" {
 			return true
 		}
@@ -538,6 +785,8 @@ func paramName(e build.Expr) string {
 	switch v := e.(type) {
 	case *build.Ident:
 		return v.Name
+	case *build.TypedIdent:
+		return v.Ident.Name
 	case *build.AssignExpr:
 		return paramName(v.LHS)
 	case *build.UnaryExpr:
