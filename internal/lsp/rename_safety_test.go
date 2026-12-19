@@ -62,15 +62,10 @@ func TestRename_ParenthesizedCalleeIsResolved(t *testing.T) {
 func TestRename_ParenthesizedUnresolvedCalleeIsRefused(t *testing.T) {
 	for _, code := range []string{
 		"def f(name):\n    return name\n\ng = f\n(g)(name = 1)\n",
-		"(lambda name: name)(name = 1)\n",
 		"def f(name):\n    return name\n\nfs = [f]\nfs[0](name = 1)\n",
 		"def f(name):\n    return name\n\ndef mk():\n    return f\n\nmk()(name = 1)\n",
 	} {
-		char := uint32(7)
-		if code[0] == '(' {
-			char = 9
-		}
-		lines, err := renameLines(t, code, 0, char, "label")
+		lines, err := renameLines(t, code, 0, 7, "label")
 		requireRequestFailed(t, err, lines)
 	}
 }

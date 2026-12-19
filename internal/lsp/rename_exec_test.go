@@ -47,9 +47,16 @@ func renameCaptureFixture(t testing.TB, n int) *build.File {
 	return file
 }
 
+// globalCapture runs the capture check for renaming the global oldName, as
+// renameEdits does.
+func globalCapture(file *build.File, oldName, newName string) string {
+	scan := scanLexical(file, func(name string) bool { return name == oldName || name == newName })
+	return renameCapture(scan, symbolTarget{name: oldName, scope: file}, newName)
+}
+
 func TestRenameCaptureManyParameters(t *testing.T) {
 	file := renameCaptureFixture(t, 100000)
-	if msg := renameCapture(file, "x", "y"); msg != "" {
+	if msg := globalCapture(file, "x", "y"); msg != "" {
 		t.Fatalf("unexpected refusal: %s", msg)
 	}
 }
@@ -66,7 +73,7 @@ func TestRenameCaptureParameterScanCost(t *testing.T) {
 		}
 		file := renameCaptureFixture(t, n)
 		for range repetitions {
-			if msg := renameCapture(file, "x", "y"); msg != "" {
+			if msg := globalCapture(file, "x", "y"); msg != "" {
 				t.Fatalf("unexpected refusal: %s", msg)
 			}
 		}
@@ -193,7 +200,7 @@ func BenchmarkRenameCaptureParameters(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
-				if msg := renameCapture(file, "x", "y"); msg != "" {
+				if msg := globalCapture(file, "x", "y"); msg != "" {
 					b.Fatalf("unexpected refusal: %s", msg)
 				}
 			}
@@ -329,7 +336,9 @@ func TestRename_KeywordLabelCollisions(t *testing.T) {
 		{"lambda with **kwargs receives the new label", "f = lambda name=1, **kwargs: (name, kwargs)\nr = f(label=2)\n", true},
 		{"alias of a def receives the new label", def + "g = f\nr = g(label=2)\n", true},
 		{"reassigned callee receives the new label", def + "f = lambda name=1, **kw: (name, kw)\nr = f(label=2)\n", true},
-		{"computed callee receives the new label", def + "r = (lambda **kw: kw)(label=2)\n", true},
+		// An immediately called lambda literal is certainly not f (#94).
+		{"immediate lambda receives the new label", def + "r = (lambda **kw: kw)(label=2)\n", false},
+		{"call result receives the new label", def + "def mk():\n    return f\nr = mk()(label=2)\n", true},
 		{"def without **kwargs", "def f(name, other=0):\n    return (name, other)\nr = f(name=1, other=2)\n", false},
 	}
 	for _, tt := range tests {

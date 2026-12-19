@@ -51,19 +51,20 @@ func TestReferences_NestedBodiesAndKwargs(t *testing.T) {
             g(total = total)
     return [total for total in items]
 `
-	// total: assignment (decl), kwarg value use, comprehension body use and var (decl).
+	// total: assignment (decl) and kwarg value use. The comprehension
+	// variable of the same name is a separate binding.
 	incl := doRefs(t, code, 3, 14, true)
 	excl := doRefs(t, code, 3, 14, false)
-	if len(incl) != 4 {
-		t.Errorf("include decl: got %d, want 4: %+v", len(incl), incl)
+	if len(incl) != 2 {
+		t.Errorf("include decl: got %d, want 2: %+v", len(incl), incl)
 	}
 	for _, l := range excl {
 		if l.Range.Start.Line == 4 && l.Range.Start.Character == 14 {
 			t.Errorf("keyword-argument name reported as reference: %+v", l)
 		}
 	}
-	if len(excl) != 2 {
-		t.Errorf("exclude decl: got %d, want 2: %+v", len(excl), excl)
+	if len(excl) != 1 {
+		t.Errorf("exclude decl: got %d, want 1: %+v", len(excl), excl)
 	}
 }
 
