@@ -66,7 +66,8 @@ rm -f -- "$final"
 
 tmp=$(mktemp "$dest/.download.XXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
-curl --fail --silent --show-error --location \
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+  --retry 3 --connect-timeout 20 --max-time 300 \
   "https://github.com/bazelbuild/buildtools/releases/download/$version/$asset" \
   --output "$tmp"
 got=$(sha256_of "$tmp")
