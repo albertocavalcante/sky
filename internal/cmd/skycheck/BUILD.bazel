@@ -10,7 +10,10 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/sarifexport",
+        "//internal/starlark/builtins",
         "//internal/starlark/checker",
+        "//internal/starlark/classifier",
+        "//internal/starlark/dialects/predeclared",
         "//internal/starlark/filekind",
         "//internal/version",
         "@com_github_albertocavalcante_sarif_go//:sarif-go",
@@ -22,6 +25,7 @@ go_test(
     srcs = [
         "discovery_test.go",
         "fifo_unix_test.go",
+        "predeclared_test.go",
         "run_test.go",
         "sarif_test.go",
         "symlink_test.go",

@@ -2,10 +2,15 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "checker",
-    srcs = ["checker.go"],
+    srcs = [
+        "checker.go",
+        "environment.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/checker",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/starlark/builtins",
+        "//internal/starlark/filekind",
         "//internal/starlark/sortutil",
         "@net_starlark_go//resolve",
         "@net_starlark_go//syntax",
@@ -16,7 +21,12 @@ go_test(
     name = "checker_test",
     srcs = [
         "checker_test.go",
+        "environment_test.go",
         "regress_test.go",
     ],
     embed = [":checker"],
+    deps = [
+        "//internal/starlark/builtins",
+        "//internal/starlark/filekind",
+    ],
 )
