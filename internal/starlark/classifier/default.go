@@ -18,82 +18,26 @@ func NewDefaultClassifier() *DefaultClassifier {
 // Classify returns the classification for a file path based on its filename and extension.
 // The path may be absolute or workspace-relative.
 func (c *DefaultClassifier) Classify(path string) (Classification, error) {
-	// Extract the base filename
 	base := filepath.Base(path)
+	kind := filekind.FromFilename(base)
+	return Classification{Dialect: dialectFor(base, kind), FileKind: kind}, nil
+}
 
-	// Check for exact filename matches first (BUILD, WORKSPACE, BUCK, Tiltfile, etc.)
-	switch base {
-	case "BUILD", "BUILD.bazel":
-		return Classification{
-			Dialect:  "bazel",
-			FileKind: filekind.KindBUILD,
-		}, nil
-	case "WORKSPACE", "WORKSPACE.bazel":
-		return Classification{
-			Dialect:  "bazel",
-			FileKind: filekind.KindWORKSPACE,
-		}, nil
-	case "MODULE.bazel":
-		return Classification{
-			Dialect:  "bazel",
-			FileKind: filekind.KindMODULE,
-		}, nil
-	case "BUCK":
-		return Classification{
-			Dialect:  "buck2",
-			FileKind: filekind.KindBUCK,
-		}, nil
-	case "Tiltfile":
-		return Classification{
-			Dialect:  "starlark",
-			FileKind: filekind.KindStarlark,
-		}, nil
+// dialectFor picks the dialect for a file already classified by kind.
+func dialectFor(base string, kind filekind.Kind) string {
+	switch {
+	case base == "REPO.bazel" || base == "VENDOR.bazel":
+		return "bazel"
+	case filepath.Ext(base) == ".plz":
+		// Please Build reuses KindBUILD but is not Bazel.
+		return "starlark"
+	case kind.IsBazel():
+		return "bazel"
+	case kind.IsBuck():
+		return "buck2"
+	default:
+		return "starlark"
 	}
-
-	// Check for extension-based matches
-	ext := filepath.Ext(base)
-	switch ext {
-	case ".bzl":
-		// For now, treat all .bzl files as Bazel
-		// In the future, we could detect Buck2 workspace context
-		return Classification{
-			Dialect:  "bazel",
-			FileKind: filekind.KindBzl,
-		}, nil
-	case ".bxl":
-		// Buck2 BXL (Buck2 Extension Language)
-		return Classification{
-			Dialect:  "buck2",
-			FileKind: filekind.KindBzlBuck,
-		}, nil
-	case ".plz":
-		// Please Build system
-		return Classification{
-			Dialect:  "starlark",
-			FileKind: filekind.KindBUILD, // Similar to BUILD files
-		}, nil
-	case ".star", ".starlark", ".sky", ".axl", ".ipd", ".pconf", ".pinc", ".mpconf":
-		// .star, .starlark - generic Starlark (Kurtosis, Drone CI, Cirrus CI, Qri)
-		// .sky - Skycfg, Copybara (.bara.sky)
-		// .axl - Starlark config files
-		// .ipd - Isopod (Kubernetes)
-		// .pconf, .pinc, .mpconf - Protoconf
-		return Classification{
-			Dialect:  "starlark",
-			FileKind: filekind.KindStarlark,
-		}, nil
-	case ".skyi":
-		return Classification{
-			Dialect:  "starlark",
-			FileKind: filekind.KindSkyI,
-		}, nil
-	}
-
-	// Default to unknown file with starlark dialect
-	return Classification{
-		Dialect:  "starlark",
-		FileKind: filekind.KindUnknown,
-	}, nil
 }
 
 // SupportsDialect returns true if this classifier handles the named dialect.

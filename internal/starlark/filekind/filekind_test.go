@@ -149,6 +149,21 @@ func TestIsStarlarkFile(t *testing.T) {
 		// Tilt files
 		{"Tiltfile", true},
 
+		// Bazel naming variants recognized by buildifier
+		{"zlib.BUILD", true},
+		{"zlib.BUILD.bazel", true},
+		{"BUILD.zlib.bazel", true},
+		{"deps.MODULE.bazel", true},
+		{"WORKSPACE.bzlmod", true},
+		{"WORKSPACE.local.bazel", true},
+		{"BUILD.foo.oss", true},
+		{"BUILD.oss", true},
+		{"WORKSPACE.foo.oss", true},
+		{"XMODULE.bazel", true}, // buildifier discovers any name ending in MODULE.bazel
+		{".MODULE.bazel", true},
+		{"REPO.bazel", true},
+		{"VENDOR.bazel", true},
+
 		// Extension-based matches
 		{"rules.bzl", true},
 		{"defs.bxl", true},
@@ -168,6 +183,20 @@ func TestIsStarlarkFile(t *testing.T) {
 		{"README.md", false},
 		{"Makefile", false},
 		{"BUILD.txt", false},
+		{"README.BUILD.md", false},
+		{"BUILD.md", false},
+		{"BUILD.zlib", false}, // buildifier does not discover bare BUILD.<word> either
+		{".BUILD", false},
+		{".BUILD.bazel", false},
+		{"foo.WORKSPACE", false},
+		{"foo.WORKSPACE.bazel", false},
+		{"MODULE.bazel.oss", false},
+		{"foo.oss", false},
+		{"build", false},
+		{"module.bazel", false},
+		{"deps.MODULE", false},
+		{"WORKSPACE.md", false},
+		{"other.bazel", false},
 		{"config.json", false},
 		{"script.py", false},
 		{".bzl", true}, // Hidden file with .bzl extension is still a Starlark file
@@ -176,6 +205,54 @@ func TestIsStarlarkFile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := IsStarlarkFile(tt.name); got != tt.want {
 				t.Errorf("IsStarlarkFile(%q) = %v, want %v", tt.name, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFromFilename(t *testing.T) {
+	tests := []struct {
+		name string
+		want Kind
+	}{
+		{"BUILD", KindBUILD},
+		{"BUILD.bazel", KindBUILD},
+		{"zlib.BUILD", KindBUILD},
+		{"zlib.BUILD.bazel", KindBUILD},
+		{"BUILD.zlib.bazel", KindBUILD},
+		{"pkg/sub/zlib.BUILD", KindBUILD},
+		{"BUILD.foo.oss", KindBUILD},
+		{"WORKSPACE.foo.oss", KindWORKSPACE},
+		{"XMODULE.bazel", KindMODULE},
+		{".BUILD.bazel", KindUnknown},
+		{"foo.WORKSPACE.bazel", KindUnknown},
+		{"WORKSPACE", KindWORKSPACE},
+		{"WORKSPACE.bazel", KindWORKSPACE},
+		{"WORKSPACE.bzlmod", KindWORKSPACE},
+		{"WORKSPACE.local.bazel", KindWORKSPACE},
+		{"MODULE.bazel", KindMODULE},
+		{"deps.MODULE.bazel", KindMODULE},
+		{"rules.bzl", KindBzl},
+		{"REPO.bazel", KindStarlark},
+		{"VENDOR.bazel", KindStarlark},
+		{"BUCK", KindBUCK},
+		{"defs.bxl", KindBzlBuck},
+		{"x.plz", KindBUILD},
+		{"Tiltfile", KindStarlark},
+		{"main.star", KindStarlark},
+		{"types.skyi", KindSkyI},
+		{"README.BUILD.md", KindUnknown},
+		{"BUILD.md", KindUnknown},
+		{"main.go", KindUnknown},
+		{"", KindUnknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := FromFilename(tt.name); got != tt.want {
+				t.Errorf("FromFilename(%q) = %q, want %q", tt.name, got, tt.want)
+			}
+			if got, want := IsStarlarkFile(tt.name), tt.want != KindUnknown; got != want {
+				t.Errorf("IsStarlarkFile(%q) = %v, want %v (must agree with FromFilename)", tt.name, got, want)
 			}
 		})
 	}

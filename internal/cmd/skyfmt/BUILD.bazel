@@ -21,6 +21,7 @@ go_test(
     name = "skyfmt_test",
     srcs = [
         "compare_test.go",
+        "discovery_test.go",
         "fifo_unix_test.go",
         "inplace_unix_test.go",
         "run_test.go",
