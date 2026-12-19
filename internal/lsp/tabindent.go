@@ -2,6 +2,8 @@ package lsp
 
 import (
 	"bytes"
+	"errors"
+	"strings"
 
 	"go.starlark.net/syntax"
 )
@@ -83,8 +85,11 @@ func analyzeIndentation(src []byte) indentAnalysis {
 		return res // tabs only inside brackets, strings or comments
 	}
 	// Starlark accepts tab indentation but not every use of it. Only rewrite
-	// what Starlark accepts, so features never run on a rejected file.
-	if _, err := syntax.Parse("", src, 0); err != nil {
+	// what Starlark accepts, so features never run on a file whose
+	// indentation Starlark rejects. Any other syntax error is not this
+	// function's business: the file goes through the shadow and buildtools
+	// like a space-indented one.
+	if _, err := oracleOptions.Parse("", src, 0); err != nil && isIndentationError(err) {
 		res.Rejected, res.RejectErr = true, err
 		return res
 	}
@@ -128,6 +133,47 @@ func analyzeIndentation(src []byte) indentAnalysis {
 	}
 	res.Source = shadow
 	return res
+}
+
+// oracleOptions accepts the dialect syntax buildtools accepts (while, sets,
+// top-level control flow, type annotations), so the oracle fails on
+// indentation rather than on syntax it does not know.
+var oracleOptions = &syntax.FileOptions{
+	Set: true, While: true, TopLevelControl: true, GlobalReassign: true, Recursion: true,
+	Types: syntax.TypesParseOnly,
+}
+
+// isIndentationError reports whether err is about indentation. These are the
+// messages go.starlark.net (the starlark-go-x fork) produces: the scanner's
+// "unindent does not match any outer indentation level" (scan.go), and the
+// parser's "got indent, want ..." / "got outdent, want ..." / "got ..., want
+// indent" for an INDENT or OUTDENT token where none fits.
+func isIndentationError(err error) bool {
+	var serr syntax.Error
+	if !errors.As(err, &serr) {
+		return false
+	}
+	msg := serr.Msg
+	return msg == "unindent does not match any outer indentation level" ||
+		strings.HasPrefix(msg, "got indent,") || strings.HasPrefix(msg, "got outdent,") ||
+		strings.HasSuffix(msg, ", want indent") || strings.HasSuffix(msg, ", want outdent")
+}
+
+// replacementSafeOnTabIndented reports whether a linter replacement of
+// content[start:end] may be offered for a tab-indented file. The linter saw
+// the shadow copy, so text it derives from indentation is wrong for the
+// original. A replacement is safe when it does not touch any logical line's
+// indentation and its text has no line break (so it adds no indentation).
+func replacementSafeOnTabIndented(lines []indentLine, start, end int, text string) bool {
+	if strings.Contains(text, "\n") {
+		return false
+	}
+	for _, l := range lines {
+		if start < l.end && end > l.start {
+			return false
+		}
+	}
+	return true
 }
 
 // parseableSource returns src with tab indentation rewritten so that the

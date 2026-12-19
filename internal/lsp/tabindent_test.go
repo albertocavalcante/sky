@@ -74,6 +74,12 @@ var tabCases = []tabCase{
 	{"crlf", "def f(a):\r\n\treturn a\r\n", "def f(a):\r\n return a\r\n", 1, 8},
 	// "😀" is two UTF-16 units: the `a` after it is at column 12, not 11.
 	{"utf16", "def f(a):\n\tx = \"😀\" + a\n\treturn x\n", "def f(a):\n x = \"😀\" + a\n return x\n", 1, 12},
+	// Syntax newer than the legacy Starlark options: buildtools accepts it with
+	// spaces, so tabs must not make the file lose its features.
+	{"type annotations", "def f(x: int) -> str:\n\treturn x\n", "def f(x: int) -> str:\n return x\n", 1, 8},
+	{"list annotation", "def f(x: list[int]):\n\treturn x\n", "def f(x: list[int]):\n return x\n", 1, 8},
+	{"while", "def f(a):\n\twhile a:\n\t\ta = 0\n\treturn a\n", "def f(a):\n while a:\n  a = 0\n return a\n", 3, 8},
+	{"set literal", "def f(a):\n\ts = {1, 2}\n\treturn a\n", "def f(a):\n s = {1, 2}\n return a\n", 2, 8},
 	{"tab inside brackets", "x = [\n\t1,\n]\ndef f(a):\n\treturn a\n", "x = [\n 1,\n]\ndef f(a):\n return a\n", 4, 8},
 }
 
@@ -452,5 +458,71 @@ func TestTabIndentedSignatureHelpAndCompletion(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Dialect syntax in a tab-indented file keeps its features, like its
+// space-indented twin. (buildtools rejects `while` with spaces too, so that
+// case only checks that both twins agree.)
+func TestTabIndentedDialectSyntaxKeepsFeatures(t *testing.T) {
+	const uri = "file:///tmp/does-not-exist-sky/dialect.star"
+	for _, c := range tabCases {
+		switch c.name {
+		case "type annotations", "list annotation", "set literal":
+		default:
+			continue
+		}
+		t.Run(c.name, func(t *testing.T) {
+			s := tabTestServer(t, uri, c.tabbed)
+			res, err := lspCall(t, s, "textDocument/documentSymbol", protocol.DocumentSymbolParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+			})
+			if syms, _ := res.([]protocol.DocumentSymbol); err != nil || len(syms) != 1 || syms[0].Name != "f" {
+				t.Errorf("symbols = %v, %v; want [f]", res, err)
+			}
+			d, p := docAndPos(uri, c.line, c.char)
+			res, err = lspCall(t, s, "textDocument/definition", posParams(d, p, nil))
+			if locs, _ := res.([]protocol.Location); err != nil || len(locs) != 1 {
+				t.Errorf("definition = %v, %v; want one location", res, err)
+			}
+		})
+	}
+}
+
+func TestQuickFixFilterOnTabIndentedFiles(t *testing.T) {
+	content := "x = 1\ndef f():\n\ty = 2  \n\treturn y\n"
+	// byte offsets: line 2 starts at 15, its indentation is [15,16).
+	lines := indentLines([]byte(content))
+	tests := []struct {
+		name       string
+		start, end int
+		text       string
+		want       bool
+	}{
+		{"inside a line, no newline", 18, 19, "3", true},
+		{"covers a tab indentation", 10, 20, "x", false},
+		{"insertion after the indentation", 16, 16, "z", true},
+		{"single line with newline in text", 18, 19, "a\nb", false},
+	}
+	for _, tt := range tests {
+		if got := replacementSafeOnTabIndented(lines, tt.start, tt.end, tt.text); got != tt.want {
+			t.Errorf("%s: safe = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// Only indentation errors mark a file as rejected; any other syntax the
+// oracle does not know takes the same path as in a space-indented file.
+func TestRejectedOnlyForIndentationErrors(t *testing.T) {
+	for _, src := range []string{
+		"def f(x: int) -> str:\n\treturn x\n",
+		"def f(x: list[int]):\n\treturn x\n",
+		"def f(a):\n\twhile a:\n\t\ta = 0\n",
+		"def f(a):\n\ts = {1, 2}\n",
+		"def f(a):\n\treturn a +\n", // a syntax error that is not about indentation
+	} {
+		if analyzeIndentation([]byte(src)).Rejected {
+			t.Errorf("%q: marked Rejected", src)
+		}
 	}
 }

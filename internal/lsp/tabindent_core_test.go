@@ -69,6 +69,8 @@ func shapeBuildtools(stmts []build.Expr) string {
 		switch n := st.(type) {
 		case *build.DefStmt:
 			fmt.Fprintf(&b, "def(%s)", shapeBuildtools(n.Body))
+		case *build.ForStmt:
+			fmt.Fprintf(&b, "for(%s)", shapeBuildtools(n.Body))
 		case *build.IfStmt:
 			fmt.Fprintf(&b, "if(%s)", shapeBuildtools(n.True))
 			if len(n.False) > 0 {
@@ -87,6 +89,8 @@ func shapeStarlark(stmts []syntax.Stmt) string {
 		switch n := st.(type) {
 		case *syntax.DefStmt:
 			fmt.Fprintf(&b, "def(%s)", shapeStarlark(n.Body))
+		case *syntax.ForStmt:
+			fmt.Fprintf(&b, "for(%s)", shapeStarlark(n.Body))
 		case *syntax.IfStmt:
 			fmt.Fprintf(&b, "if(%s)", shapeStarlark(n.True))
 			if len(n.False) > 0 {
@@ -126,12 +130,9 @@ func randomProgram(r *rand.Rand) string {
 		if r.IntN(4) == 0 {
 			ws = randWS()
 		}
-		switch r.IntN(4) {
-		case 0:
-			b.WriteString(ws + "if x:" + nl)
-			depth = min(depth+1, len(styles)-1)
-		case 1:
-			b.WriteString(ws + "def f():" + nl)
+		switch r.IntN(5) {
+		case 0, 1, 2:
+			b.WriteString(ws + []string{"if x:", "def f():", "for i in x:"}[r.IntN(3)] + nl)
 			depth = min(depth+1, len(styles)-1)
 		default:
 			b.WriteString(ws + "y = 1" + nl)
@@ -152,7 +153,7 @@ func TestShadowNestingMatchesStarlark(t *testing.T) {
 	var valid, unsupported, rejected int
 	for range 30000 {
 		src := randomProgram(r)
-		want, serr := syntax.Parse("g.star", src, 0)
+		want, serr := oracleOptions.Parse("g.star", src, 0)
 		got := analyzeIndentation([]byte(src))
 		if !got.HasTabs {
 			continue // space-indented files take the unchanged path

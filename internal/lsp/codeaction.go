@@ -39,9 +39,17 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 	// Convert findings to code actions
 	// The linter saw a rewritten copy of a tab-indented buffer (see
 	// tabindent.go). Replacement text derived from it would re-indent the
-	// original with spaces and break it, so no quick-fix is offered there.
+	// original with spaces and break it, so only replacements that touch no
+	// indentation and add no line break are offered there.
 	if analyzeIndentation([]byte(doc.Content)).HasTabs {
-		return []protocol.CodeAction{}, nil
+		lines := indentLines([]byte(doc.Content))
+		kept := findings[:0:0]
+		for _, f := range findings {
+			if f.Replacement == nil || replacementSafeOnTabIndented(lines, f.Replacement.Start, f.Replacement.End, f.Replacement.Content) {
+				kept = append(kept, f)
+			}
+		}
+		findings = kept
 	}
 	actions := findingsToCodeActions(string(p.TextDocument.Uri), findings, doc.Content)
 
