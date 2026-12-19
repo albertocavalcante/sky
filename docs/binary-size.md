@@ -25,6 +25,13 @@ current-versus-budget table to the job summary.
 | Binary shrinks by more than the same threshold | CI passes with a notice to update the budget |
 | New or removed binary not in the budget | CI fails until the budget is updated |
 
+The job summary also lists the remaining headroom per binary. A binary with
+under 20% of its allowance left is marked `LOW HEADROOM` (and raises a CI
+warning annotation). Pull requests are squash-merged without rebuilding the
+combined result, so PRs that each pass can add up past the budget on `main`;
+treat the warning as a cue to shrink the binary or re-baseline in your PR.
+Tune the cut-off with `SKY_SIZE_LOW_HEADROOM_PERCENT`.
+
 When CI fails, either shrink the binary or run `just size-update` and commit
 the new `.binary-size.json` in the same PR, with the reason in the PR
 description. When a binary shrinks, run `just size-update` to lock in the gain.

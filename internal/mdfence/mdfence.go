@@ -2,12 +2,20 @@
 // that the text cannot terminate early, inline code spans, and HTML-safe text.
 package mdfence
 
-import (
-	"html"
-	"strings"
-)
+import "strings"
 
 var lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
+
+// htmlText escapes the same five characters as html.EscapeString. Importing
+// package html would link its multi-kilobyte entity tables into every binary
+// that renders Markdown (see docs/binary-size.md).
+var htmlText = strings.NewReplacer(
+	"&", "&amp;",
+	"<", "&lt;",
+	">", "&gt;",
+	`"`, "&#34;",
+	"'", "&#39;",
+)
 
 // Fence returns a backtick fence for a fenced code block holding content: one
 // backtick longer than the longest backtick run in content, and at least
@@ -32,7 +40,7 @@ func Code(s string) string {
 // HTMLText returns s safe to place inside an HTML element within Markdown:
 // markup characters are escaped and line breaks become spaces.
 func HTMLText(s string) string {
-	return html.EscapeString(lineBreaks.Replace(s))
+	return htmlText.Replace(lineBreaks.Replace(s))
 }
 
 func longestRun(s string) int {
