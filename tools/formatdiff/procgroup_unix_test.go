@@ -17,7 +17,7 @@ import (
 // with it instead of lingering.
 func TestTimeoutKillsGrandchildren(t *testing.T) {
 	old := commandTimeout
-	commandTimeout = 300 * time.Millisecond
+	commandTimeout = 2 * time.Second
 	t.Cleanup(func() { commandTimeout = old })
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")

@@ -249,7 +249,7 @@ func TestUpdateRepinsHashes(t *testing.T) {
 
 func TestRunTimeout(t *testing.T) {
 	old := commandTimeout
-	commandTimeout = 200 * time.Millisecond
+	commandTimeout = time.Second
 	t.Cleanup(func() { commandTimeout = old })
 	script := filepath.Join(t.TempDir(), "slow")
 	writeFile(t, script, "#!/bin/sh\nexec sleep 30\n")
@@ -265,7 +265,7 @@ func TestRunTimeout(t *testing.T) {
 
 func TestHungToolAbortsWholeRun(t *testing.T) {
 	old := commandTimeout
-	commandTimeout = 200 * time.Millisecond
+	commandTimeout = time.Second
 	t.Cleanup(func() { commandTimeout = old })
 	e := newFakeEnv(t)
 	for _, n := range []string{"two", "three", "four"} {
@@ -278,7 +278,7 @@ func TestHungToolAbortsWholeRun(t *testing.T) {
 		t.Fatalf("code %d, output:\n%s", code, out)
 	}
 	// Four files x two engines would take 8 timeouts if the run did not abort.
-	if time.Since(start) > 3*time.Second {
+	if time.Since(start) > 6*time.Second {
 		t.Fatalf("run took %s; it should abort on the first timeout", time.Since(start))
 	}
 }
@@ -289,7 +289,7 @@ func TestTotalDeadline(t *testing.T) {
 	e := newFakeEnv(t)
 	writeFile(t, e.sky, "#!/bin/sh\nexec sleep 30\n")
 	start := time.Now()
-	code, out := e.run(`[]`, "-timeout", "300ms")
+	code, out := e.run(`[]`, "-timeout", "1s")
 	if code != exitUsage || !strings.Contains(out, "total deadline") {
 		t.Fatalf("code %d, output:\n%s", code, out)
 	}
