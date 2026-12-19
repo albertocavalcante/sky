@@ -91,7 +91,10 @@ if ($Actual -ne $Expected) { throw "Checksum mismatch for $Tool.exe" }
 New-Item -ItemType Directory -Force "$HOME\bin" | Out-Null
 Move-Item -Force ".\$Tool.exe" "$HOME\bin\$Tool.exe"
 # Add the folder to your user PATH (open a new terminal afterwards):
-[Environment]::SetEnvironmentVariable("Path", "$HOME\bin;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+if (($UserPath -split ";") -notcontains "$HOME\bin") {
+    [Environment]::SetEnvironmentVariable("Path", "$HOME\bin;$UserPath", "User")
+}
 ```
 
 ## Use in CI

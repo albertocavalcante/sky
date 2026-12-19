@@ -30,5 +30,5 @@ go build -trimpath -ldflags="-s -w ${ldflags}" -o dist/sky ./cmd/sky
 ## GitHub Artifacts
 
 The Snapshot workflow builds binaries for Linux, macOS, and Windows. It attaches
-artifacts to the workflow run. The Snapshot workflow does not create tags or GitHub Releases; the release
-candidates above were published outside it.
+artifacts to the workflow run. It does not create tags or GitHub Releases; the
+release candidates above were published outside it.
