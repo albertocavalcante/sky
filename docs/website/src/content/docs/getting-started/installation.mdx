@@ -27,37 +27,74 @@ Each tool is published as a plain executable named `<tool>-<os>-<arch>`
 `sky_full`, a single binary with every tool embedded. `skycov` and `sky-ci` are
 not in this release.
 
-Download a tool and verify it against `checksums.txt`. This example uses
-`skyfmt` on Apple silicon; replace the name for other tools and platforms.
+Pick the asset for your machine from the output of `uname -sm`:
+
+| `uname -sm` prints | Asset suffix |
+|---|---|
+| `Darwin arm64` | `darwin-arm64` |
+| `Darwin x86_64` | `darwin-amd64` |
+| `Linux x86_64` | `linux-amd64` |
+| `Linux aarch64` | `linux-arm64` |
+
+The checksums detect a corrupted or incomplete download. The releases are not
+signed, so a checksum from the same release page does not prove who built the
+file.
+
+### macOS and Linux
+
+This example installs `skyfmt` on Apple silicon. Change `TOOL` and `SUFFIX` for
+other tools and platforms. The `&&` chain installs the file only if the checksum
+check prints `OK`; do not continue if it does not.
 
 ```bash
+TOOL=skyfmt
+SUFFIX=darwin-arm64
 BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
-curl -fsSLO "$BASE/skyfmt-darwin-arm64"
-curl -fsSLO "$BASE/checksums.txt"
-
-# macOS
-grep ' skyfmt-darwin-arm64$' checksums.txt | shasum -a 256 -c -
-# Linux: use `sha256sum -c -` instead of `shasum -a 256 -c -`
+curl -fsSLO "$BASE/$TOOL-$SUFFIX" &&
+  curl -fsSLO "$BASE/checksums.txt" &&
+  grep " $TOOL-$SUFFIX\$" checksums.txt | shasum -a 256 -c - &&
+  mkdir -p ~/.local/bin &&
+  install -m 0755 "$TOOL-$SUFFIX" ~/.local/bin/"$TOOL"
 ```
 
-Expected output:
+On Linux, use `sha256sum -c -` instead of `shasum -a 256 -c -`. A passing check
+prints:
 
 ```text
 skyfmt-darwin-arm64: OK
 ```
 
-Then make it executable and put it on your `PATH`:
+A mismatch prints `FAILED`, exits non-zero, and nothing is installed.
+
+`~/.local/bin` may not be on your `PATH`. If `skyfmt` is not found, add it for
+the current shell, and to your shell profile to keep it:
 
 ```bash
-chmod +x skyfmt-darwin-arm64
-mkdir -p ~/.local/bin
-mv skyfmt-darwin-arm64 ~/.local/bin/skyfmt
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-On Windows, compare `Get-FileHash .\skyfmt-windows-amd64.exe` with the matching
-line in `checksums.txt`.
+### Windows (PowerShell)
 
-### Use in CI
+This example installs `skytest`. The script stops with an error if the hash
+does not match the one in `checksums.txt`.
+
+```powershell
+$Tool = "skytest"
+$Base = "https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1"
+Invoke-WebRequest "$Base/$Tool-windows-amd64.exe" -OutFile "$Tool.exe"
+Invoke-WebRequest "$Base/checksums.txt" -OutFile checksums.txt
+
+$Expected = ((Select-String -Path checksums.txt -Pattern " $Tool-windows-amd64\.exe$").Line -split "\s+")[0]
+$Actual = (Get-FileHash ".\$Tool.exe" -Algorithm SHA256).Hash
+if ($Actual -ne $Expected) { throw "Checksum mismatch for $Tool.exe" }
+
+New-Item -ItemType Directory -Force "$HOME\bin" | Out-Null
+Move-Item -Force ".\$Tool.exe" "$HOME\bin\$Tool.exe"
+# Add the folder to your user PATH (open a new terminal afterwards):
+[Environment]::SetEnvironmentVariable("Path", "$HOME\bin;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+```
+
+## Use in CI
 
 The same download works in CI. This GitHub Actions step installs `skytest` on a
 Linux runner:
@@ -82,11 +119,14 @@ Building from source is meant for contributors. It needs:
   `toolchain go1.26.9`. With the default `GOTOOLCHAIN=auto`, a Go older than
   1.26.9 (Go 1.21 or later) downloads and uses `go1.26.9` automatically. A newer
   local Go is used as is.
-- **Read access to private modules.** `go.mod` depends on
+- **Access to private modules.** `go.mod` depends on
   `starlark-cst-go`, `bazel-cst-go`, `buck2-cst-go`, `starlark-format-go` and
-  `starlark-refactor-go`, which are private repositories. Without access,
-  `go build` fails while downloading them. If you do not have access, use the
-  release binaries above.
+  `starlark-refactor-go`, which are private repositories. You need read access
+  to them, Git credentials that work for HTTPS clones of
+  `github.com/albertocavalcante/*`, and
+  `GOPRIVATE=github.com/albertocavalcante/*` in your environment so Go does not
+  use the public module proxy for them. Without these, `go build` fails while
+  downloading them. If you do not have access, use the release binaries above.
 - Git.
 
 ```bash
@@ -121,5 +161,7 @@ Each tool prints a version line and exits. The `v0.1.0-rc.1` binaries print
 
 ## Coverage
 
-Coverage collection is experimental. See
-[Coverage Getting Started](/sky/coverage/getting-started/) for details.
+Coverage collection is experimental and its pages are not yet verified against
+the binaries (see [#135](https://github.com/albertocavalcante/sky/issues/135)).
+[Coverage Getting Started](/sky/coverage/getting-started/) describes the
+intended workflow; do not rely on its commands yet.

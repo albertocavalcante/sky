@@ -163,10 +163,18 @@ $ skycheck --json lib.star
 ### GitHub Actions
 
 ```yaml
-- name: Check Starlark files
+- name: Install skycheck
   run: |
-    # Install skycheck: see https://albertocavalcante.github.io/sky/getting-started/installation/#use-in-ci
-    skycheck *.star
+    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
+    curl -fsSLO "$BASE/skycheck-linux-amd64"
+    curl -fsSLO "$BASE/checksums.txt"
+    grep ' skycheck-linux-amd64$' checksums.txt | sha256sum -c -
+    mkdir -p "$HOME/.local/bin"
+    install -m 0755 skycheck-linux-amd64 "$HOME/.local/bin/skycheck"
+    echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+- name: Check Starlark files
+  run: skycheck *.star
 ```
 
 ### GitHub code scanning (SARIF)

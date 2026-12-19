@@ -262,10 +262,18 @@ Failed tests appear in collapsible `<details>` blocks with error messages.
 #### Basic Test Run
 
 ```yaml
-- name: Run Starlark tests
+- name: Install skytest
   run: |
-    # Install skytest: see https://albertocavalcante.github.io/sky/getting-started/installation/#use-in-ci
-    skytest -r .
+    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
+    curl -fsSLO "$BASE/skytest-linux-amd64"
+    curl -fsSLO "$BASE/checksums.txt"
+    grep ' skytest-linux-amd64$' checksums.txt | sha256sum -c -
+    mkdir -p "$HOME/.local/bin"
+    install -m 0755 skytest-linux-amd64 "$HOME/.local/bin/skytest"
+    echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+- name: Run Starlark tests
+  run: skytest -r .
 ```
 
 #### With PR Annotations (Recommended)
@@ -273,10 +281,18 @@ Failed tests appear in collapsible `<details>` blocks with error messages.
 Use [dorny/test-reporter](https://github.com/marketplace/actions/test-reporter) to show test results in PR checks:
 
 ```yaml
-- name: Run tests
+- name: Install skytest
   run: |
-    # Install skytest: see https://albertocavalcante.github.io/sky/getting-started/installation/#use-in-ci
-    skytest -junit -r . > test-results.xml
+    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
+    curl -fsSLO "$BASE/skytest-linux-amd64"
+    curl -fsSLO "$BASE/checksums.txt"
+    grep ' skytest-linux-amd64$' checksums.txt | sha256sum -c -
+    mkdir -p "$HOME/.local/bin"
+    install -m 0755 skytest-linux-amd64 "$HOME/.local/bin/skytest"
+    echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+- name: Run tests
+  run: skytest -junit -r . > test-results.xml
 
 - name: Test Report
   uses: dorny/test-reporter@v1
@@ -298,6 +314,7 @@ This displays test results directly in the GitHub PR checks tab with:
 Use `-markdown` flag for native GitHub job summaries:
 
 ```yaml
+# After the "Install skytest" step shown above:
 - name: Run tests with summary
   run: |
     skytest -markdown -r . >> $GITHUB_STEP_SUMMARY
@@ -310,7 +327,11 @@ This produces a formatted summary with pass/fail counts, emoji indicators, and c
 ```yaml
 test:
   script:
-    # Install skytest: see https://albertocavalcante.github.io/sky/getting-started/installation/#use-in-ci
+    - BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
+    - curl -fsSLO "$BASE/skytest-linux-amd64"
+    - curl -fsSLO "$BASE/checksums.txt"
+    - grep ' skytest-linux-amd64$' checksums.txt | sha256sum -c -
+    - install -m 0755 skytest-linux-amd64 /usr/local/bin/skytest
     - skytest -junit -r . > report.xml
   artifacts:
     reports:
