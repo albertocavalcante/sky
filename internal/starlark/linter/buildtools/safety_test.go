@@ -1,0 +1,498 @@
+package buildtools
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazelbuild/buildtools/warn"
+
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
+)
+
+// allRulesDriver returns a driver with every buildtools rule enabled.
+func allRulesDriver(t *testing.T) *linter.Driver {
+	t.Helper()
+	registry := linter.NewRegistry()
+	if err := registry.Register(AllRules()...); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Enable("all"); err != nil {
+		t.Fatal(err)
+	}
+	return linter.NewDriver(registry)
+}
+
+// fixesOf lints src and returns the fixes of rule's findings, in order.
+func fixesOf(t *testing.T, d *linter.Driver, path, src, rule string) []*linter.Replacement {
+	t.Helper()
+	findings, err := d.RunContent(path, []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []*linter.Replacement
+	for _, f := range findings {
+		if f.Rule == rule {
+			out = append(out, f.Replacement)
+		}
+	}
+	return out
+}
+
+func applyOne(src string, r *linter.Replacement) string {
+	fixed, _, _ := linter.ApplyFixes([]byte(src), []*linter.Replacement{r})
+	return string(fixed)
+}
+
+// fixPass lints src and applies every fix that ApplyFixes accepts.
+func fixPass(t *testing.T, d *linter.Driver, path, src string) (string, int) {
+	t.Helper()
+	findings, err := d.RunContent(path, []byte(src))
+	if err != nil {
+		t.Fatalf("lint %s: %v\n%s", path, err, src)
+	}
+	var repls []*linter.Replacement
+	for _, f := range findings {
+		if f.Replacement != nil {
+			repls = append(repls, f.Replacement)
+		}
+	}
+	fixed, applied, _ := linter.ApplyFixes([]byte(src), repls)
+	return string(fixed), applied
+}
+
+var commentRE = regexp.MustCompile(`#[^\n]*`)
+
+// fixToFixedPoint applies fix passes until none applies. Every intermediate
+// source must parse and keep every comment of src (test sources have no "#"
+// inside strings; the skylark-comment rule's rewording is normalized).
+func fixToFixedPoint(t *testing.T, d *linter.Driver, path, src string, maxPasses int) string {
+	t.Helper()
+	norm := func(s string) string { return strings.ReplaceAll(s, "Skylark", "Starlark") }
+	comments := commentRE.FindAllString(norm(src), -1)
+	cur := src
+	for pass := 0; pass < maxPasses; pass++ {
+		next, applied := fixPass(t, d, path, cur)
+		if applied == 0 {
+			return cur
+		}
+		if _, err := build.ParseDefault(path, []byte(next)); err != nil {
+			t.Fatalf("pass %d does not parse: %v\nbefore:\n%s\nafter:\n%s", pass+1, err, cur, next)
+		}
+		for _, c := range comments {
+			if !strings.Contains(norm(next), strings.TrimRight(c, " \r")) {
+				t.Fatalf("pass %d lost comment %q\nbefore:\n%s\nafter:\n%s", pass+1, c, cur, next)
+			}
+		}
+		cur = next
+	}
+	t.Fatalf("no fixed point after %d passes:\n%s", maxPasses, cur)
+	return ""
+}
+
+// Review finding 1: attr-cfg shifts the arguments of the parsed call in
+// place while detecting cfg = "data". With a shared tree, a later fix wrote
+// the damage into the file.
+func TestCheckDamageDoesNotReachOtherFixes(t *testing.T) {
+	const src = "X = attr.label_list(non_empty = True, cfg = \"data\", allow_files = True)\n"
+	d := allRulesDriver(t)
+	for i := 0; i < 30; i++ {
+		fixes := fixesOf(t, d, "defs.bzl", src, "attr-non-empty")
+		if len(fixes) != 1 || fixes[0] == nil {
+			t.Fatalf("run %d: attr-non-empty fixes = %v, want one", i, fixes)
+		}
+		got := applyOne(src, fixes[0])
+		want := "X = attr.label_list(allow_empty = False, cfg = \"data\", allow_files = True)\n"
+		if got != want {
+			t.Fatalf("run %d: attr-non-empty fix gave\n%s\nwant\n%s", i, got, want)
+		}
+		for _, r := range fixesOf(t, d, "defs.bzl", src, "attr-cfg") {
+			if r == nil {
+				continue // withheld: the check damaged its own tree
+			}
+			got := applyOne(src, r)
+			want := "X = attr.label_list(non_empty = True, allow_files = True)\n"
+			if got != want {
+				t.Fatalf("run %d: attr-cfg fix gave\n%s\nwant\n%s", i, got, want)
+			}
+		}
+	}
+	// attr-cfg damaged its own tree (cfg is not the last argument), so its
+	// fix is withheld and the finding stays.
+	if got, want := fixToFixedPoint(t, d, "defs.bzl", src, 5),
+		"X = attr.label_list(allow_empty = False, cfg = \"data\", allow_files = True)\n"; !strings.HasSuffix(got, want) {
+		t.Errorf("fixed point =\n%s\nwant suffix\n%s", got, want)
+	}
+	// With cfg last nothing shifts, and attr-cfg's own fix is offered.
+	last := "X = attr.label_list(allow_files = True, cfg = \"data\")\n"
+	fixes := fixesOf(t, d, "defs.bzl", last, "attr-cfg")
+	if len(fixes) != 1 || fixes[0] == nil {
+		t.Fatalf("attr-cfg fixes = %v, want one", fixes)
+	}
+	if got, want := applyOne(last, fixes[0]), "X = attr.label_list(allow_files = True)\n"; got != want {
+		t.Errorf("attr-cfg fix =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Review finding 2: removing an unused load deleted the comments attached
+// above it, such as a licence header or a suppression comment.
+func TestFixNeverDeletesComments(t *testing.T) {
+	d := allRulesDriver(t)
+	tests := []struct {
+		name, path, src, rule, want string
+	}{
+		{
+			name: "licence header above an unused load",
+			path: "BUILD",
+			src: "# Copyright 2026 Example Authors\n" +
+				"# SPDX-License-Identifier: Apache-2.0\n" +
+				"load(\"//x:y.bzl\", \"unused\")\n\nX = 1\n",
+			rule: "load",
+			want: "# Copyright 2026 Example Authors\n" +
+				"# SPDX-License-Identifier: Apache-2.0\n\nX = 1\n",
+		},
+		{
+			// Kept above the next statement, the directive could change what
+			// is suppressed there, so the fix is withheld.
+			name: "suppression comment for another rule above an unused load",
+			path: "BUILD",
+			src:  "# skylint: disable=print\nload(\"//x:y.bzl\", \"unused\")\n\nX = 1\n",
+			rule: "load",
+			want: "", // withheld
+		},
+		{
+			name: "comment on an argument the fix removes",
+			path: "defs.bzl",
+			src: "x = attr.label(\n" +
+				"    allow_files = [\".txt\"],  # TODO: more types\n" +
+				"    single_file = True,\n" +
+				")\n",
+			rule: "attr-single-file",
+			want: "", // withheld
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixes := fixesOf(t, d, tt.path, tt.src, tt.rule)
+			if len(fixes) != 1 {
+				t.Fatalf("%s findings = %d, want 1", tt.rule, len(fixes))
+			}
+			if tt.want == "" {
+				if fixes[0] != nil {
+					t.Fatalf("fix offered, want it withheld; result:\n%s", applyOne(tt.src, fixes[0]))
+				}
+				return
+			}
+			if fixes[0] == nil {
+				t.Fatal("no fix")
+			}
+			if got := applyOne(tt.src, fixes[0]); got != tt.want {
+				t.Errorf("fixed =\n%q\nwant\n%q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Review finding 3 (#178): one load insertion shared by several findings
+// was applied once per finding.
+func TestSharedLoadInsertedOnce(t *testing.T) {
+	src := "cc_library(name = \"a\")\n\ncc_library(name = \"b\")\n\ncc_library(name = \"c\")\n\n" +
+		"cc_test(name = \"t1\")\n\ncc_test(name = \"t2\")\n"
+	d := allRulesDriver(t)
+	got := fixToFixedPoint(t, d, "BUILD", src, 5)
+	for _, load := range []string{
+		"load(\"@rules_cc//cc:cc_library.bzl\", \"cc_library\")",
+		"load(\"@rules_cc//cc:cc_test.bzl\", \"cc_test\")",
+	} {
+		if n := strings.Count(got, load); n != 1 {
+			t.Errorf("%s appears %d times in\n%s", load, n, got)
+		}
+	}
+	// Follow-up review C: the two different load insertions at one offset
+	// are merged in sorted order in the first pass; a second pass changes
+	// nothing.
+	first, applied := fixPass(t, d, "BUILD", src)
+	want := "load(\"@rules_cc//cc:cc_library.bzl\", \"cc_library\")\n\n" +
+		"load(\"@rules_cc//cc:cc_test.bzl\", \"cc_test\")\n\n" + src
+	if first != want || applied != 2 {
+		t.Errorf("first pass applied %d fixes:\n%s\nwant\n%s", applied, first, want)
+	}
+	if second, applied := fixPass(t, d, "BUILD", first); applied != 0 {
+		t.Errorf("second pass applied %d fixes:\n%s", applied, second)
+	}
+}
+
+// Follow-up review A: deleting a statement keeps its leading comments, which
+// then precede the next statement. A suppression directive among them would
+// start suppressing that statement, so such a fix is withheld; ordinary
+// comments are kept and separated from the next statement by a blank line.
+func TestDeletionDoesNotMoveCommentsOntoNextStatement(t *testing.T) {
+	d := allRulesDriver(t)
+	for _, directive := range []string{"# skylint: disable=print", "# buildifier: disable=print", "# buildozer: disable=print"} {
+		src := "\"\"\"D.\"\"\"\n\n" + directive + "\nload(\"//x:y.bzl\", \"unused\")\nprint(1)\n"
+		fixes := fixesOf(t, d, "defs.bzl", src, "load")
+		if len(fixes) != 1 || fixes[0] != nil {
+			t.Errorf("%s: load fixes = %v, want one withheld", directive, fixes)
+		}
+		if len(fixesOf(t, d, "defs.bzl", src, "print")) != 1 {
+			t.Errorf("%s: print is not reported", directive)
+		}
+	}
+	src := "\"\"\"D.\"\"\"\n\n# About the load.\nload(\"//x:y.bzl\", \"unused\")\nprint(1)\n"
+	fixes := fixesOf(t, d, "defs.bzl", src, "load")
+	if len(fixes) != 1 || fixes[0] == nil {
+		t.Fatalf("load fixes = %v, want one", fixes)
+	}
+	if got, want := applyOne(src, fixes[0]), "\"\"\"D.\"\"\"\n\n# About the load.\n\nprint(1)\n"; got != want {
+		t.Errorf("fixed =\n%q\nwant\n%q", got, want)
+	}
+}
+
+// Review finding 4: an unused-load removal and a native.* rewrite that
+// starts using the same symbol must not be applied in one pass, or a single
+// --fix run leaves cc_library undefined.
+func TestLoadRemovalKeptWhenNativeRewriteNeedsIt(t *testing.T) {
+	src := "\"\"\"Macros.\"\"\"\n\n" +
+		"load(\"@rules_cc//cc:cc_library.bzl\", \"cc_library\")\n\n" +
+		"def m(name):\n    native.cc_library(name = name)\n"
+	const load = "load(\"@rules_cc//cc:cc_library.bzl\", \"cc_library\")"
+	d := allRulesDriver(t)
+	once, _ := fixPass(t, d, "defs.bzl", src)
+	if !strings.Contains(once, "native.cc_library") && !strings.Contains(once, load) {
+		t.Errorf("one --fix pass leaves cc_library undefined:\n%s", once)
+	}
+	got := fixToFixedPoint(t, d, "defs.bzl", src, 5)
+	if !strings.Contains(got, load) || !strings.Contains(got, "    cc_library(name = name)") {
+		t.Errorf("fixed point leaves cc_library undefined or native:\n%s", got)
+	}
+}
+
+// Review finding 5: rule order and conflict winners came from map
+// iteration, so --fix output changed between runs.
+func TestFixOutputIsDeterministic(t *testing.T) {
+	src := "load(\":b.bzl\", \"b\", \"unused_b\")\n\n" +
+		"x = attr.label_list(non_empty = True, cfg = \"data\", single_file = True)\n\n" +
+		"y = {\"b\": 1, \"a\": 2}\n\nz = 5 / 2\n"
+	var first string
+	for i := 0; i < 50; i++ {
+		got := fixToFixedPoint(t, allRulesDriver(t), "defs.bzl", src, 6)
+		if i == 0 {
+			first = got
+		} else if got != first {
+			t.Fatalf("run %d differs:\n%s\nfirst run:\n%s", i, got, first)
+		}
+	}
+}
+
+// Review finding 6: a native.* fix in a macro joined the load insertion and
+// the call rewrite into one edit that reformatted the statements between.
+func TestFixDoesNotReformatStatementsBetweenChanges(t *testing.T) {
+	src := "\"\"\"Macros.\"\"\"\n\n" +
+		"load(\"//x:y.bzl\",   \"z\")\n\n" +
+		"A = [1,2,   3]\n\n" +
+		"def m():\n    z()\n    native.cc_library(name = \"x\")\n"
+	d := allRulesDriver(t)
+	for _, r := range fixesOf(t, d, "defs.bzl", src, "native-cc-library") {
+		if r == nil {
+			continue
+		}
+		got := applyOne(src, r)
+		for _, keep := range []string{"load(\"//x:y.bzl\",   \"z\")", "A = [1,2,   3]"} {
+			if !strings.Contains(got, keep) {
+				t.Errorf("fix reformatted %q:\n%s", keep, got)
+			}
+		}
+	}
+}
+
+// Review finding 7: cost grew quadratically with the number of findings.
+// The work is checked by counting parses and fix computations, which do
+// not depend on the machine; the wall-clock bound only catches a gross
+// regression and is skipped with -short.
+func TestManyFindingsStayFast(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 5000; i++ {
+		fmt.Fprintf(&b, "cc_library(name = \"l%d\")\n\n", i)
+	}
+	rules := DefaultRules()
+	registry := linter.NewRegistry()
+	if err := registry.Register(rules...); err != nil {
+		t.Fatal(err)
+	}
+	d := linter.NewDriver(registry)
+	before := opCounts()
+	start := time.Now()
+	findings, err := d.RunContent("BUILD", []byte(b.String()))
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) < 5000 {
+		t.Errorf("findings = %d, want at least 5000", len(findings))
+	}
+	ops := opCounts().minus(before)
+	// One parse for the file; a check that changed its tree forces another.
+	if ops.parses > 5 {
+		t.Errorf("%d parses for %d rules, want the tree reused", ops.parses, len(rules))
+	}
+	// The 5,000 findings share one load insertion.
+	if ops.fixes > 5 {
+		t.Errorf("%d fix computations for 5,000 findings with one shared fix", ops.fixes)
+	}
+	if !testing.Short() && elapsed > 20*time.Second {
+		t.Errorf("5,000 findings took %v", elapsed)
+	}
+}
+
+// Follow-up review E: a check that edits a name in place, without touching
+// an expression slot, must not leak the edit into a later check's findings.
+func TestTreeReuseSeesInPlaceEdits(t *testing.T) {
+	src := []byte("cc_library(name = \"x\")\n")
+	f, err := build.ParseBuild("BUILD", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := &treeCache{}
+	mutate := func(f *build.File) []*warn.LinterFinding {
+		f.Stmt[0].(*build.CallExpr).X.(*build.Ident).Name = "mutated"
+		return nil
+	}
+	report := func(f *build.File) []*warn.LinterFinding {
+		name := f.Stmt[0].(*build.CallExpr).X.(*build.Ident).Name
+		return []*warn.LinterFinding{{Message: name}}
+	}
+	if _, err := runWarning(cache, f, src, "mutator", mutate); err != nil {
+		t.Fatal(err)
+	}
+	findings, err := runWarning(cache, f, src, "reporter", report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || findings[0].Message != "cc_library" {
+		t.Errorf("later check saw %+v, want the parsed name cc_library", findings)
+	}
+}
+
+// Review finding 8: a fix must not edit a line where its rule is suppressed.
+func TestFixDoesNotEditSuppressedLines(t *testing.T) {
+	d := allRulesDriver(t)
+	// The fix moves the filegroup, whose line suppresses package-on-top.
+	src := "filegroup(name = \"x\")  # skylint: disable=package-on-top\n\n" +
+		"package(default_visibility = [\"//visibility:public\"])\n"
+	for _, r := range fixesOf(t, d, "BUILD", src, "package-on-top") {
+		if r != nil {
+			t.Errorf("package-on-top fix moves a suppressed line:\n%s", applyOne(src, r))
+		}
+	}
+	for _, comment := range []string{"# skylint: disable=load", "# buildifier: disable=load"} {
+		src := "load(\n    \":a.bzl\",\n    \"a\",\n    \"b\",  " + comment + "\n)\n\nX = 1\n"
+		for _, r := range fixesOf(t, d, "BUILD", src, "load") {
+			if r != nil {
+				t.Errorf("%s: fix offered over the suppressed line:\n%s", comment, applyOne(src, r))
+			}
+		}
+	}
+}
+
+// Review finding 9: layout damage around a removed load and a re-indented
+// docstring.
+func TestFixLayout(t *testing.T) {
+	d := allRulesDriver(t)
+	src := "load(\":a.bzl\", \"a\")\nload(\":b.bzl\", \"unused\")\n\nX = a()\n"
+	fixes := fixesOf(t, d, "BUILD", src, "load")
+	if len(fixes) != 1 || fixes[0] == nil {
+		t.Fatalf("load fixes = %v", fixes)
+	}
+	if got, want := applyOne(src, fixes[0]), "load(\":a.bzl\", \"a\")\n\nX = a()\n"; got != want {
+		t.Errorf("removing the last load =\n%q\nwant\n%q", got, want)
+	}
+
+	src = "def f():\n  \"\"\"Doc.\n\n  More.\n  \"\"\"\n  return attr.label_list(non_empty = True)\n"
+	for _, r := range fixesOf(t, d, "defs.bzl", src, "attr-non-empty") {
+		if r == nil {
+			continue
+		}
+		got := applyOne(src, r)
+		if !strings.Contains(got, "  \"\"\"Doc.\n") || strings.Contains(got, "    \"\"\"Doc.") {
+			t.Errorf("docstring re-indented only on its first line:\n%s", got)
+		}
+	}
+}
+
+// BenchmarkManyFindings lints BUILD files of n cc_library calls with the
+// default rules; every call has a native-cc-library finding with a fix.
+// Time should grow linearly with n.
+func BenchmarkManyFindings(b *testing.B) {
+	for _, n := range []int{625, 1250, 2500, 5000} {
+		var src strings.Builder
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&src, "cc_library(name = \"l%d\")\n\n", i)
+		}
+		registry := linter.NewRegistry()
+		if err := registry.Register(DefaultRules()...); err != nil {
+			b.Fatal(err)
+		}
+		d := linter.NewDriver(registry)
+		content := []byte(src.String())
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			for b.Loop() {
+				if _, err := d.RunContent("BUILD", content); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// TestTreeCacheConcurrentUse lints different files at the same time with one
+// rule set, which shares one tree cache, and compares with serial results.
+func TestTreeCacheConcurrentUse(t *testing.T) {
+	d := allRulesDriver(t)
+	var sources []string
+	for _, c := range fixableCorpus {
+		if c.path == "defs.bzl" {
+			sources = append(sources, c.src)
+		}
+	}
+	want := make([]string, len(sources))
+	for i, src := range sources {
+		want[i], _ = fixPass(t, d, "defs.bzl", src)
+	}
+	var wg sync.WaitGroup
+	got := make([]string, len(sources)*4)
+	for i := range got {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			findings, err := d.RunContent("defs.bzl", []byte(sources[i%len(sources)]))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			var repls []*linter.Replacement
+			for _, f := range findings {
+				if f.Replacement != nil {
+					repls = append(repls, f.Replacement)
+				}
+			}
+			fixed, _, _ := linter.ApplyFixes([]byte(sources[i%len(sources)]), repls)
+			got[i] = string(fixed)
+		}()
+	}
+	wg.Wait()
+	for i, g := range got {
+		if g != want[i%len(sources)] {
+			t.Errorf("concurrent result %d =\n%s\nwant\n%s", i, g, want[i%len(sources)])
+		}
+	}
+}
+
+type ops struct{ parses, fixes int64 }
+
+func opCounts() ops { return ops{stats.parses.Load(), stats.fixes.Load()} }
+
+func (a ops) minus(b ops) ops { return ops{a.parses - b.parses, a.fixes - b.fixes} }

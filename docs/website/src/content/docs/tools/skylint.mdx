@@ -258,8 +258,36 @@ skylint --fix --diff .
 <Aside type="note">
 Fixes are written atomically: a temporary file is renamed over the original, so the file's directory must be writable (a read-only file or directory is reported as an error and the file is left unchanged). Symlinks are followed.
 
-When fixes conflict (multiple fixes for the same line), skylint applies the first fix and skips conflicting ones. Run `skylint --fix` again to apply remaining fixes.
+When fixes conflict (they overlap or start at the same place), skylint applies the first in file order and skips the others. Identical fixes, such as one `load` needed by several findings, are applied once, and new lines inserted at the same place (such as two different `load` statements) are inserted together, sorted. Run `skylint --fix` again to apply remaining fixes.
 </Aside>
+
+A fix for a buildtools rule makes the same syntax change as
+`buildifier --lint=fix` for that finding, applied as one edit:
+
+- The edit replaces whole top-level statements: those that change, written
+  in buildifier's layout, and any unchanged statements between them, which
+  must already be in buildifier's layout. Statements outside the edit are not
+  touched. The file's line endings are kept.
+- Deleting a statement (an unused `load`) removes its lines and keeps the
+  comments above it, followed by a blank line so they do not attach to the
+  next statement.
+
+A fix is offered only when skylint can show it is safe. Otherwise the finding
+is reported without a fix, and the reason is one of these:
+
+- the edited statements do not parse back to the fixed syntax tree;
+- the edit would delete or change a comment (except for `skylark-comment`,
+  whose fix rewords comments);
+- the edit deletes a statement whose kept comments hold a `skylint:`,
+  `buildifier:` or `buildozer:` directive, which could then apply to the
+  next statement;
+- an unchanged statement inside the edit is not in buildifier's layout;
+- a multi-line string would move to another column;
+- the edit touches a line where the rule is suppressed;
+- the edit removes a `load` binding that a `native.<name>` rewrite in the
+  same run would need;
+- the check edits its own syntax tree while looking for problems (for
+  example `attr-cfg` with `cfg = "data"` before other arguments).
 
 ## Explaining Rules
 
@@ -317,6 +345,19 @@ Multiple rules can be suppressed with commas:
 
 ```starlark
 # skylint: disable=print,unused-variable
+```
+
+Rules that come from buildtools also honor buildifier's own suppression
+comments, with buildifier's matching: `# buildifier: disable=<rule>` (or
+`# buildozer: disable=<rule>`) suppresses findings on the lines of the syntax
+node the comment is attached to, such as the statement it follows on the same
+line or precedes on its own line. The rule name is matched as a substring, so
+`disable=load-on-top` also suppresses `load`. These comments do not affect
+skylint's own rules. Both forms can be used in one file; a finding is
+reported only if neither suppresses it.
+
+```starlark
+print("Debug")  # buildifier: disable=print
 ```
 
 ## CI Integration

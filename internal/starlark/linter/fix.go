@@ -3,12 +3,14 @@ package linter
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/diffutil"
-	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
 )
 
 // FixResult represents the result of applying fixes to a file.
@@ -41,12 +43,12 @@ func (r *FixResult) Diff() string {
 
 // ApplyFixes applies the given fixes to the content.
 // Fixes are applied in reverse order (from end to start) to preserve byte offsets.
-// When fixes overlap, the one with the earlier start position wins.
+// Identical fixes (same Start, End and Content) are applied once. Insertions
+// of whole lines at the same line start (such as two load statements) are
+// applied together, in Content order. Of other fixes that overlap or start
+// at the same offset, the first in (Start, End, Content) order wins and the
+// others are skipped, so the result does not depend on the order of fixes.
 func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
-	if len(fixes) == 0 {
-		return content, 0, 0
-	}
-
 	// Filter out nil fixes and validate
 	var validFixes []*Replacement
 	for _, fix := range fixes {
@@ -54,40 +56,45 @@ func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
 			validFixes = append(validFixes, fix)
 		}
 	}
+	slices.SortFunc(validFixes, func(a, b *Replacement) int {
+		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End), strings.Compare(a.Content, b.Content))
+	})
 
-	if len(validFixes) == 0 {
-		return content, 0, 0
-	}
-
-	// Sort fixes by start position (ascending) to detect overlaps correctly
-	sortutil.Asc(validFixes, func(f *Replacement) int { return f.Start })
-
-	// Detect and skip overlapping fixes (prefer earlier fixes)
-	var nonOverlapping []*Replacement
-	skipped := 0
-	lastEnd := 0
-
-	for _, fix := range validFixes {
-		if fix.Start >= lastEnd {
-			// No overlap with previously accepted fixes
-			nonOverlapping = append(nonOverlapping, fix)
-			lastEnd = fix.End
-		} else {
-			// Overlaps with a previously accepted fix, skip it
-			skipped++
+	var accepted []*Replacement
+	applied, skipped := 0, 0
+	for i, fix := range validFixes {
+		if i > 0 && *fix == *validFixes[i-1] {
+			continue // a duplicate of the previous fix
 		}
+		if n := len(accepted); n > 0 {
+			last := accepted[n-1]
+			if fix.Start == last.Start && insertsLines(content, fix) && insertsLines(content, last) {
+				accepted[n-1] = &Replacement{Start: last.Start, End: last.End, Content: last.Content + fix.Content}
+				applied++
+				continue
+			}
+			if fix.Start < last.End || fix.Start == last.Start {
+				skipped++
+				continue
+			}
+		}
+		accepted = append(accepted, fix)
+		applied++
 	}
 
-	// Sort by start position descending to apply from end to start
-	sortutil.Desc(nonOverlapping, func(f *Replacement) int { return f.Start })
-
-	// Apply fixes
+	// Accepted fixes start at strictly increasing offsets; apply from the end.
 	result := content
-	for _, fix := range nonOverlapping {
-		result = applyFix(result, fix)
+	for i := len(accepted) - 1; i >= 0; i-- {
+		result = applyFix(result, accepted[i])
 	}
+	return result, applied, skipped
+}
 
-	return result, len(nonOverlapping), skipped
+// insertsLines reports whether fix inserts whole lines: it replaces nothing,
+// starts at a line start and ends with a newline.
+func insertsLines(content []byte, fix *Replacement) bool {
+	return fix.Start == fix.End && strings.HasSuffix(fix.Content, "\n") &&
+		(fix.Start == 0 || content[fix.Start-1] == '\n')
 }
 
 // applyFix applies a single fix to content.
