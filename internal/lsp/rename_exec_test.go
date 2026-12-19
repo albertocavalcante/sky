@@ -223,7 +223,7 @@ func runStar(src string) string {
 	return r.String()
 }
 
-// applyEdits applies single-line, ASCII-only edits to src.
+// applyEdits applies single-line edits, whose columns are UTF-16, to src.
 func applyEdits(t *testing.T, src string, edits []protocol.TextEdit) string {
 	t.Helper()
 	lines := strings.Split(src, "\n")
@@ -237,7 +237,8 @@ func applyEdits(t *testing.T, src string, edits []protocol.TextEdit) string {
 	})
 	for _, e := range sorted {
 		l := lines[e.Range.Start.Line]
-		lines[e.Range.Start.Line] = l[:e.Range.Start.Character] + e.NewText + l[e.Range.End.Character:]
+		start, end := utf16ColToByte(l, int(e.Range.Start.Character)), utf16ColToByte(l, int(e.Range.End.Character))
+		lines[e.Range.Start.Line] = l[:start] + e.NewText + l[end:]
 	}
 	return strings.Join(lines, "\n")
 }
