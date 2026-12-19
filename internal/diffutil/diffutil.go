@@ -20,8 +20,9 @@ const (
 // (relative, or absolute below it) gets git's a/ and b/ prefixes, so the output
 // applies with a plain "git apply" (or "patch -p1") from that directory. git
 // apply rejects absolute and ".."-leading names outright, so a file outside the
-// working directory is named as given, slash-separated and unprefixed; apply
-// that with "patch -p0". Stdin-style names such as "<stdin>" are kept as is.
+// working directory is named as given, slash-separated and unprefixed, which
+// is readable but not portably appliable (git apply refuses it, GNU patch
+// refuses ".." names, BSD patch -p0 accepts it). Stdin-style names such as "<stdin>" are kept as is.
 // Names with control characters, quotes or backslashes are C-quoted as git does.
 func UnifiedFile(path string, a, b []byte) string {
 	from, to := headerNames(path)

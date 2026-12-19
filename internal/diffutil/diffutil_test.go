@@ -150,36 +150,3 @@ func TestUnifiedFileAppliesWithGit(t *testing.T) {
 		})
 	}
 }
-
-// A file outside the working directory is named as given; patch -p0 applies it.
-func TestUnifiedFileOutsideAppliesWithPatchP0(t *testing.T) {
-	if _, err := exec.LookPath("patch"); err != nil {
-		t.Skip("patch not available")
-	}
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	work := filepath.Join(root, "work")
-	if err := os.Mkdir(work, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(work)
-	outside := filepath.Join(root, "f.bzl")
-	if err := os.WriteFile(outside, []byte("a\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"../f.bzl", outside} {
-		if err := os.WriteFile(outside, []byte("a\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command("patch", "-p0", "-s")
-		cmd.Stdin = strings.NewReader(UnifiedFile(name, []byte("a\n"), []byte("b\n")))
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("patch -p0 (%s): %v\n%s", name, err, out)
-		}
-		if got, _ := os.ReadFile(outside); string(got) != "b\n" {
-			t.Errorf("%s: patched = %q", name, got)
-		}
-	}
-}
