@@ -1,10 +1,24 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "buildtools",
-    srcs = ["adapter.go"],
+    srcs = [
+        "adapter.go",
+        "replacement.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/linter/buildtools",
     visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/starlark/linter",
+        "@com_github_bazelbuild_buildtools//build",
+        "@com_github_bazelbuild_buildtools//warn",
+    ],
+)
+
+go_test(
+    name = "buildtools_test",
+    srcs = ["adapter_test.go"],
+    embed = [":buildtools"],
     deps = [
         "//internal/starlark/linter",
         "@com_github_bazelbuild_buildtools//build",

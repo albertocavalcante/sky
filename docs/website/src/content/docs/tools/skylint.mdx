@@ -261,6 +261,13 @@ Fixes are written atomically: a temporary file is renamed over the original, so 
 When fixes conflict (multiple fixes for the same line), skylint applies the first fix and skips conflicting ones. Run `skylint --fix` again to apply remaining fixes.
 </Aside>
 
+A fix for a buildtools rule makes the same change as `buildifier --lint=fix`
+for that finding, applied as one edit. The edit rewrites the changed
+top-level statements in buildifier's layout and keeps the file's line endings;
+the rest of the file is left as it is. skylint checks that the edited file
+parses to the fixed syntax tree. When it cannot, the finding is reported
+without a fix.
+
 ## Explaining Rules
 
 Get detailed information about a specific rule:
@@ -317,6 +324,15 @@ Multiple rules can be suppressed with commas:
 
 ```starlark
 # skylint: disable=print,unused-variable
+```
+
+Buildtools rules also honor buildifier's own suppression comments, as
+`buildifier --lint=warn` does: `# buildifier: disable=<rule>` (or
+`# buildozer: disable=<rule>`) on the line of the finding, or on its own line
+before the statement.
+
+```starlark
+print("Debug")  # buildifier: disable=print
 ```
 
 ## CI Integration
