@@ -115,23 +115,34 @@ plus the host globals for its kind:
 
 | File | Classified as | Also predeclared | Unknown names |
 |------|---------------|------------------|---------------|
-| `BUILD`, `BUILD.bazel`, `*.BUILD`, `*.BUILD.bazel`, `BUILD.*.bazel`, `BUILD.oss`, `BUILD.*.oss` | Bazel BUILD | Native rules (`cc_library`, `filegroup`, `genrule`, `config_setting`, ...), `glob`, `select`, `package`, `package_group`, `licenses`, `exports_files`, `package_name`, `repo_name`, `existing_rules`, `subpackages`, `depset`, `json` and the rest of [BUILD globals](https://bazel.build/rules/lib/globals/build). Not `struct` or `native` | `unknown-name` warning |
+| `BUILD`, `BUILD.bazel`, `*.BUILD`, `*.BUILD.bazel`, `BUILD.*.bazel`, `BUILD.oss`, `BUILD.*.oss` | Bazel BUILD | Native rules (`cc_library`, `filegroup`, `genrule`, `config_setting`, ...), `glob`, `select`, `package`, `package_group`, `licenses`, `exports_files`, `package_name`, `repo_name`, `existing_rules`, `subpackages`, `depset`, `json` and the rest of [BUILD globals](https://bazel.build/rules/lib/globals/build). Not `struct` or `native` | `unknown-name` warning when called, `undefined` error otherwise |
 | `*.bzl` | Bazel .bzl | `rule`, `attr`, `provider`, `struct`, `depset`, `select`, `native`, `aspect`, `macro`, `repository_rule`, `module_extension`, `tag_class`, `transition`, `Label`, `visibility`, `json`, top-level modules such as `config_common` and `platform_common`, and providers such as `DefaultInfo`, `OutputGroupInfo` and `CcInfo` ([.bzl globals](https://bazel.build/rules/lib/globals/bzl), [top-level modules](https://bazel.build/rules/lib/toplevel), [providers](https://bazel.build/rules/lib/providers)) | `unknown-name` warning |
 | `MODULE.bazel`, `*.MODULE.bazel` | Bazel MODULE | `module`, `bazel_dep`, `use_extension`, `use_repo`, `use_repo_rule`, `include`, `register_toolchains`, `register_execution_platforms`, `inject_repo`, `override_repo`, `flag_alias` and the `*_override` functions ([MODULE.bazel globals](https://bazel.build/rules/lib/globals/module)) | `undefined` error |
-| `WORKSPACE`, `WORKSPACE.bazel`, `WORKSPACE.*.bazel`, `WORKSPACE.oss`, `WORKSPACE.*.oss`, `WORKSPACE.bzlmod` | Bazel WORKSPACE | `workspace`, `bind`, `register_toolchains`, `register_execution_platforms`, `select`, `depset`, `json`, native repository rules such as `local_repository`, and every native rule a BUILD file sees | `unknown-name` warning |
+| `WORKSPACE`, `WORKSPACE.bazel`, `WORKSPACE.*.bazel`, `WORKSPACE.oss`, `WORKSPACE.*.oss`, `WORKSPACE.bzlmod` | Bazel WORKSPACE | `workspace`, `bind`, `register_toolchains`, `register_execution_platforms`, `select`, `depset`, `json`, native repository rules such as `local_repository`, and every native rule a BUILD file sees | `unknown-name` warning when called, `undefined` error otherwise |
 | `REPO.bazel`, `VENDOR.bazel` | Bazel repository files | `repo` and `ignore_directories` ([REPO.bazel](https://bazel.build/rules/lib/globals/repo)); `ignore` and `pin` ([VENDOR.bazel](https://bazel.build/rules/lib/globals/vendor)). Both files accept all four | `undefined` error |
-| `BUCK`, `*.bxl` | Buck2 | [Build API globals](https://buck2.build/docs/api/build/) such as `glob`, `select`, `read_config`, `package_name`, `host_info`, `load_symbols`, `struct` and `json`, and the prelude's `native`. Not the prelude's rules | `unknown-name` warning |
+| `BUCK` | Buck2 BUCK | [Build API globals](https://buck2.build/docs/api/build/) such as `glob`, `select`, `read_config`, `package_name`, `host_info`, `load_symbols`, `struct` and `json`, and the prelude's `native`. Not the prelude's rules | `unknown-name` warning when called, `undefined` error otherwise |
+| `*.bxl` | Buck2 BXL | The Buck2 globals above plus the BXL API, such as `bxl_main` and `cli_args` | `unknown-name` warning |
 | `*.star`, `*.sky`, `Tiltfile`, Please `*.plz` files and other Starlark files | Plain Starlark | Nothing | `undefined` error |
 
 Bazel's set of native rules depends on the Bazel version and its flags, and
 many rules have moved from Bazel itself into `rules_*` modules. A Buck2
 `BUCK` file sees every rule of the repository's own prelude, such as
-`cxx_library`. skycheck cannot know all of these, so in those files a name
+`cxx_library`. skycheck cannot know all of these. These files only call
+such rules, so in `BUILD`, `WORKSPACE` and `BUCK` files a **called** name
 that is not defined, loaded or known is reported as an `unknown-name`
-**warning** rather than an `undefined` error. A misspelt rule such as `cc_libary` is still reported, and the run
-still exits non-zero, but with 2, not 1, and `--quiet` hides it. `MODULE.bazel`,
-`REPO.bazel` and `VENDOR.bazel` have small fixed APIs, so an unknown name
-there is an error. Plain Starlark files get no host names: hosts such as Tilt
+**warning** rather than an `undefined` error. A misspelt rule such as
+`cc_libary(...)` is still reported, and the run still exits non-zero, but
+with 2, not 1, and `--quiet` hides it. Any other unknown name, such as
+`actual = SRCS_TYPO` or a misspelt local variable, is an `undefined` error.
+
+Bazel `.bzl` and Buck2 `.bxl` files also use version-dependent providers
+and modules as values, such as `CcInfo` or `RunInfo`, so there every unknown
+name is an `unknown-name` warning. `MODULE.bazel`, `REPO.bazel` and
+`VENDOR.bazel` have small fixed APIs, so an unknown name there is an error.
+
+A misspelt name gets a suggestion drawn from the predeclared names, the
+core builtins and the file's own names, such as
+`undefined: cc_libary (did you mean cc_library?)`. Plain Starlark files get no host names: hosts such as Tilt
 or Copybara are not recognized from the file name, so pass their names with
 `--predeclared`.
 
@@ -140,8 +151,8 @@ Bazel `.bzl` file, and Buck2-only names such as `read_config` there are
 `unknown-name` warnings.
 
 <Aside type="caution">
-If CI should fail on a misspelt rule or a missing `load()` in Bazel or Buck2
-files, fail on exit code 2 as well as 1, and do not pass `--quiet`. Before
+If CI should fail on a misspelt rule call or a missing `load()` in Bazel or
+Buck2 files, fail on exit code 2 as well as 1, and do not pass `--quiet`. Before
 skycheck knew these files' predeclared names, every unknown name in them was
 an `undefined` error. In SARIF reports, these findings use the
 `unknown-name` rule.
@@ -234,7 +245,7 @@ $ skycheck --json lib.star
 | Code | Severity | Description |
 |------|----------|-------------|
 | `undefined` | Error | Reference to an undefined name in a file whose predeclared names are fully known, or another name-resolution error |
-| `unknown-name` | Warning | Reference to a name that is not defined, loaded or a known builtin, in a file whose host can predeclare more names (Bazel `BUILD`, `WORKSPACE` and `.bzl` files, Buck2 `BUCK` files) |
+| `unknown-name` | Warning | Reference to a name that is not defined, loaded or a known builtin, where the host may still provide it: a called name in Bazel `BUILD` and `WORKSPACE` files and Buck2 `BUCK` files, any name in Bazel `.bzl` and Buck2 `.bxl` files |
 | `unused` | Warning | Local variable defined but never used |
 | `parse-error` | Error | Syntax error in the file |
 
@@ -320,8 +331,9 @@ Use exit code 2 to distinguish between "has warnings but no errors" and "has err
 </Aside>
 
 <Aside type="caution">
-In Bazel `BUILD`, `WORKSPACE` and `.bzl` files and in Buck2 files, an unknown
-name, such as a misspelt rule, is an `unknown-name` warning, so it exits 2.
+A call to an unknown name in Bazel `BUILD` and `WORKSPACE` files and Buck2
+`BUCK` files, such as a misspelt rule, and any unknown name in `.bzl` and
+`.bxl` files, is an `unknown-name` warning, so it exits 2.
 A pipeline that passes on exit 2 lets it through. See
 [Predeclared names](#predeclared-names).
 </Aside>

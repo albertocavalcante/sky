@@ -180,6 +180,13 @@ func TestRun_PredeclaredNamesPerFileKind(t *testing.T) {
 		{"glob in MODULE.bazel", "MODULE.bazel", "x = glob(['*'])\n", exitError, []string{"MODULE.bazel:1:undefined"}},
 		{"module() in BUILD", "BUILD", "module(name = 'x')\n", exitWarning, []string{"BUILD:1:unknown-name"}},
 		{"rule() in BUILD", "BUILD", "r = rule(implementation = None)\n", exitWarning, []string{"BUILD:1:unknown-name"}},
+		// Only a called name may be a rule the host adds; a misspelt value
+		// in a BUILD file is an error.
+		{"misspelt value in BUILD", "BUILD", "alias(name = 'a', actual = SRCS_TYPO)\n", exitError, []string{"BUILD:1:undefined"}},
+		{"misspelt value in WORKSPACE", "WORKSPACE", "bind(name = 'a', actual = TARGET)\n", exitError, []string{"WORKSPACE:1:undefined"}},
+		{"misspelt value in BUCK", "BUCK", "x = glob(SRCS)\n", exitError, []string{"BUCK:1:undefined"}},
+		// .bzl files use host providers as values, so any unknown name warns.
+		{"unknown provider in .bzl", "defs.bzl", "x = [SomeNewInfo]\n", exitWarning, []string{"defs.bzl:1:unknown-name"}},
 		{"bazel_dep in REPO.bazel", "REPO.bazel", "bazel_dep(name = 'x')\n", exitError, []string{"REPO.bazel:1:undefined"}},
 	}
 	for _, tt := range tests {
@@ -218,6 +225,7 @@ func TestRun_RealisticBazelWorkspace(t *testing.T) {
 		{"BUILD.bazel", "srcs = glob(", "srcs = glb(", []string{"BUILD.bazel:9:unknown-name"}},
 		// The misspelt call also leaves the loaded macro unused.
 		{"pkg/BUILD.bazel", `my_macro(name = "m")`, `my_macr(name = "m")`, []string{"pkg/BUILD.bazel:2:unused", "pkg/BUILD.bazel:6:unknown-name"}},
+		{"pkg/BUILD.bazel", `my_macro(name = "m")`, `my_macro(name = NAME)`, []string{"pkg/BUILD.bazel:6:undefined"}},
 		{"MODULE.bazel", "bazel_dep(name = \"rules_go\"", "bazel_depp(name = \"rules_go\"", []string{"MODULE.bazel:3:undefined"}},
 		{"REPO.bazel", "repo(", "rpo(", []string{"REPO.bazel:1:undefined"}},
 		{"macros.bzl", "MyInfo(x = struct(", "MyInfo(x = strcut(", []string{"macros.bzl:8:unknown-name"}},
@@ -297,5 +305,20 @@ func TestRun_UnknownNameSARIF(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("SARIF report lacks %s:\n%s", want, out.String())
 		}
+	}
+}
+
+// The hint names the predeclared rule, not only names the file defines.
+func TestRun_SuggestsPredeclaredRule(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "BUILD")
+	src := "load(':defs.bzl', 'cc_binary')\ncc_libary(name = 'x')\ncc_binary(name = 'y')\n"
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{file}, nil, &stdout, &stderr)
+	if code != exitWarning || !strings.Contains(stdout.String(), "undefined: cc_libary (did you mean cc_library?) [unknown-name]") {
+		t.Errorf("exit code %d, output:\n%s", code, stdout.String())
 	}
 }

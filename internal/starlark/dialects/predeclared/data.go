@@ -30,15 +30,17 @@ import (
 // from Buck2's bxl starlark_defs sources. BUCK, .bzl and PACKAGE files share
 // them. The prelude adds `native` and, in BUCK files, each rule.
 //
-// Kinds whose host binds names no list can pin down are open: Bazel BUILD
+// Kinds whose host binds names no list can pin down are open. Bazel BUILD
 // and WORKSPACE files get the native rules of whatever Bazel version runs
-// them, .bzl files get version- and flag-dependent providers, and Buck2 files
-// get every rule of the repository's own prelude. Unknown names there are
-// warnings. MODULE.bazel, REPO.bazel and VENDOR.bazel have small fixed APIs,
-// so they are closed and unknown names are errors.
+// them, and Buck2 BUCK files every rule of the repository's own prelude; the
+// files only call these, so those kinds are open to callees only and any
+// other unknown name is an error. Bazel .bzl and Buck2 .bxl files also use
+// version- and flag-dependent providers and modules as values, so they are
+// fully open. MODULE.bazel, REPO.bazel and VENDOR.bazel have small fixed
+// APIs, so they are closed.
 
 var bazelEnvironments = map[filekind.Kind]builtins.Environment{
-	filekind.KindBUILD: {Open: true, Names: []string{
+	filekind.KindBUILD: {Openness: builtins.OpenCallees, Names: []string{
 		"depset", "environment_group", "existing_rule", "existing_rules",
 		"distribs", "exports_files", "glob", "json", "licenses", "module_name",
 		"module_version", "package", "package_default_visibility",
@@ -48,9 +50,9 @@ var bazelEnvironments = map[filekind.Kind]builtins.Environment{
 		"cc_shared_library", "cc_static_library", "java_plugins_flag_alias",
 		"memprof_profile", "propeller_optimize", "starlark_doc_extract",
 	}},
-	filekind.KindBzl:    {Open: true, Names: bzlGlobals},
-	filekind.KindBzlmod: {Open: true, Names: bzlGlobals},
-	filekind.KindWORKSPACE: {Open: true, Names: []string{
+	filekind.KindBzl:    {Openness: builtins.Open, Names: bzlGlobals},
+	filekind.KindBzlmod: {Openness: builtins.Open, Names: bzlGlobals},
+	filekind.KindWORKSPACE: {Openness: builtins.OpenCallees, Names: []string{
 		"DEFAULT_SYSTEM_JAVABASE", "__embedded_dir__", "__workspace_dir__", "bind",
 		"depset", "json", "proto", "register_execution_platforms",
 		"register_toolchains", "select", "workspace",
@@ -109,9 +111,9 @@ var buck2Globals = []string{
 }
 
 var buck2Environments = map[filekind.Kind]builtins.Environment{
-	filekind.KindBUCK: {Open: true, Names: buck2Globals},
+	filekind.KindBUCK: {Openness: builtins.OpenCallees, Names: buck2Globals},
 	// BXL files add the BXL API.
-	filekind.KindBzlBuck: {Open: true, Names: slices.Concat(buck2Globals, []string{
+	filekind.KindBzlBuck: {Openness: builtins.Open, Names: slices.Concat(buck2Globals, []string{
 		"bxl", "bxl_main", "cli_args", "ctarget_set", "fail_no_stacktrace",
 		"get_path_without_materialization", "get_paths_without_materialization",
 		"now", "utarget_set",

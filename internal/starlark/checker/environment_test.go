@@ -42,7 +42,7 @@ func TestChecker_PredeclaredAndOpenEnvironments(t *testing.T) {
 		},
 		{
 			name: "open environment reports unknown names as warnings",
-			env:  builtins.Environment{Names: []string{"glob"}, Open: true},
+			env:  builtins.Environment{Names: []string{"glob"}, Openness: builtins.Open},
 			want: []codeAt{{2, "unknown-name", SeverityWarning}, {3, "unknown-name", SeverityWarning}},
 		},
 		{
@@ -69,7 +69,7 @@ func TestChecker_PredeclaredAndOpenEnvironments(t *testing.T) {
 // An open environment only softens undefined names; other resolver errors
 // keep their severity.
 func TestChecker_OpenEnvironmentKeepsOtherResolveErrors(t *testing.T) {
-	opts := DefaultOptions().WithEnvironment(builtins.Environment{Open: true})
+	opts := DefaultOptions().WithEnvironment(builtins.Environment{Openness: builtins.Open})
 	got := nameDiagnostics(t, opts, "x = 1\nx = 2\n")
 	want := []codeAt{{2, "undefined", SeverityError}}
 	if !slices.Equal(got, want) {
@@ -102,9 +102,9 @@ func TestOptionsFor(t *testing.T) {
 		want     []codeAt
 	}{
 		{"known environment", fakeProvider{builtins.Environment{Names: []string{"rule"}}, true}, nil},
-		{"open environment", fakeProvider{builtins.Environment{Open: true}, true}, []codeAt{{1, "unknown-name", SeverityWarning}}},
+		{"open environment", fakeProvider{builtins.Environment{Openness: builtins.Open}, true}, []codeAt{{1, "unknown-name", SeverityWarning}}},
 		// An unknown dialect must not silently suppress the check.
-		{"unknown dialect", fakeProvider{builtins.Environment{Names: []string{"rule"}, Open: true}, false}, []codeAt{{1, "undefined", SeverityError}}},
+		{"unknown dialect", fakeProvider{builtins.Environment{Names: []string{"rule"}, Openness: builtins.Open}, false}, []codeAt{{1, "undefined", SeverityError}}},
 		{"nil provider", nil, []codeAt{{1, "undefined", SeverityError}}},
 	}
 	for _, tt := range tests {
@@ -120,7 +120,7 @@ func TestOptionsFor(t *testing.T) {
 // A resolver error that is not about an unbound name keeps its severity even
 // when it is reported at the position of an unbound name.
 func TestChecker_OpenEnvironmentKeepsErrorsAtUnknownNames(t *testing.T) {
-	opts := DefaultOptions().WithEnvironment(builtins.Environment{Open: true})
+	opts := DefaultOptions().WithEnvironment(builtins.Environment{Openness: builtins.Open})
 	diags, err := New(opts).CheckFile("BUILD", []byte("f(a = 1, unknown)\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -139,10 +139,89 @@ func TestChecker_OpenEnvironmentKeepsErrorsAtUnknownNames(t *testing.T) {
 // The resolver's spelling hint does not stop an unknown name from being
 // recognised as one.
 func TestChecker_OpenEnvironmentWithSpellingHint(t *testing.T) {
-	opts := DefaultOptions().WithEnvironment(builtins.Environment{Open: true})
+	opts := DefaultOptions().WithEnvironment(builtins.Environment{Openness: builtins.Open})
 	got := nameDiagnostics(t, opts, "foo_rule = 1\nfoo_rul(name = 'x')\n")
 	want := []codeAt{{2, "unknown-name", SeverityWarning}}
 	if !slices.Equal(got, want) {
 		t.Errorf("diagnostics = %v, want %v", got, want)
+	}
+}
+
+// In an environment open only to callees, such as a BUILD file whose host
+// may define more rules, an unknown name is a warning only where it is
+// called. Every other use of an unbound name is an error.
+func TestChecker_OpenCallees(t *testing.T) {
+	env := builtins.Environment{Names: []string{"alias", "glob", "select"}, Openness: builtins.OpenCallees}
+	warn := codeAt{0, "unknown-name", SeverityWarning}
+	fail := codeAt{0, "undefined", SeverityError}
+	tests := []struct {
+		name string
+		src  string
+		want []codeAt
+	}{
+		{"called name", "cc_libary(name = 'x')\n", []codeAt{at(1, warn)}},
+		{"value name", "alias(name = 'a', actual = SRCS_TYPO)\n", []codeAt{at(1, fail)}},
+		{"local typo in a function", "def f(local):\n    return locl\n", []codeAt{at(2, fail)}},
+		{"method call receiver", "x.foo()\n", []codeAt{at(1, fail)}},
+		{"called and used as a value", "my_rule(name = 'a')\nr = my_rule\n", []codeAt{at(1, warn), at(2, fail)}},
+		{"call in a comprehension", "[my_rule(name = n) for n in ['a', 'b']]\n", []codeAt{at(1, warn)}},
+		{"nested call", "glob(helper())\n", []codeAt{at(1, warn)}},
+		{"call in a keyword argument value", "alias(name = 'a', actual = make_label())\n", []codeAt{at(1, warn)}},
+		{"select keys", "alias(name = 'a', actual = select({COND: ':x', '//conditions:default': ':y'}))\n", []codeAt{at(1, fail)}},
+		{"called result", "factory()()\n", []codeAt{at(1, warn)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := nameDiagnostics(t, DefaultOptions().WithEnvironment(env), tt.src)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("diagnostics = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func at(line int32, c codeAt) codeAt {
+	c.line = line
+	return c
+}
+
+// The "did you mean" hint considers predeclared and universal names, not
+// only the names the file defines.
+func TestChecker_SuggestsPredeclaredNames(t *testing.T) {
+	tests := []struct {
+		name string
+		env  builtins.Environment
+		src  string
+		want string
+	}{
+		{
+			"rule next to a loaded rule",
+			builtins.Environment{Names: []string{"cc_library", "cc_test"}, Openness: builtins.OpenCallees},
+			"load(':defs.bzl', 'cc_binary')\ncc_libary(name = 'x')\ncc_binary(name = 'y')\n",
+			"undefined: cc_libary (did you mean cc_library?)",
+		},
+		{"universal name", builtins.Environment{}, "x = lenn([])\n", "undefined: lenn (did you mean len?)"},
+		{"file global", builtins.Environment{}, "helper_value = 1\nx = helper_valu\n", "undefined: helper_valu (did you mean helper_value?)"},
+		{"local in scope", builtins.Environment{}, "def f(counter):\n    return countr\n", "undefined: countr (did you mean counter?)"},
+		{"nothing close", builtins.Environment{Names: []string{"glob"}}, "x = zzzzzz\n", "undefined: zzzzzz"},
+		// Ties go to the alphabetically first candidate.
+		{"tie", builtins.Environment{Names: []string{"abd", "abc"}}, "x = abx\n", "undefined: abx (did you mean abc?)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := DefaultOptions().WithEnvironment(tt.env)
+			opts.ReportUnused = false
+			diags, err := New(opts).CheckFile("BUILD", []byte(tt.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var msgs []string
+			for _, d := range diags {
+				msgs = append(msgs, d.Message)
+			}
+			if !slices.Contains(msgs, tt.want) {
+				t.Errorf("messages = %q, want %q", msgs, tt.want)
+			}
+		})
 	}
 }

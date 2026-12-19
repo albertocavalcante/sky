@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
@@ -17,25 +18,25 @@ func TestEnvironment(t *testing.T) {
 		file      string
 		defined   []string
 		undefined []string // names that do not resolve
-		open      bool     // undefined names are warnings, not errors
+		openness  builtins.Openness
 	}{
 		{
 			file:      "BUILD.bazel",
 			defined:   []string{"glob", "select", "package", "package_group", "licenses", "exports_files", "package_name", "repo_name", "existing_rules", "depset", "json", "proto", "environment_group", "cc_library", "filegroup", "genrule", "config_setting", "test_suite", "alias", "starlark_doc_extract", "py_library"},
 			undefined: []string{"struct", "Label", "DefaultInfo", "module", "bazel_dep", "rule", "attr", "provider", "native", "workspace", "repo", "cc_libary"},
-			open:      true,
+			openness:  builtins.OpenCallees,
 		},
 		{
 			file:      "zlib.BUILD",
 			defined:   []string{"glob", "cc_library"},
 			undefined: []string{"module"},
-			open:      true,
+			openness:  builtins.OpenCallees,
 		},
 		{
 			file:      "defs.bzl",
 			defined:   []string{"rule", "attr", "provider", "struct", "depset", "select", "native", "aspect", "macro", "repository_rule", "module_extension", "tag_class", "transition", "Label", "visibility", "json", "proto", "DefaultInfo", "OutputGroupInfo", "CcInfo", "CcSharedLibraryInfo", "JavaInfo", "config_common", "platform_common", "testing"},
 			undefined: []string{"glob", "package", "cc_library", "http_archive", "local_repository", "module", "bazel_dep", "ToolchainInfo", "strcut"},
-			open:      true,
+			openness:  builtins.Open,
 		},
 		{
 			file:      "MODULE.bazel",
@@ -51,7 +52,7 @@ func TestEnvironment(t *testing.T) {
 			file:      "WORKSPACE",
 			defined:   []string{"workspace", "register_toolchains", "register_execution_platforms", "bind", "local_repository", "new_local_repository", "select", "__workspace_dir__", "filegroup"},
 			undefined: []string{"module", "bazel_dep", "glob", "rule"},
-			open:      true,
+			openness:  builtins.OpenCallees,
 		},
 		{
 			file:      "REPO.bazel",
@@ -62,7 +63,7 @@ func TestEnvironment(t *testing.T) {
 			file:      "BUCK",
 			defined:   []string{"glob", "select", "read_config", "package_name", "host_info", "struct", "load_symbols", "rule_exists", "read_package_value", "oncall", "native"},
 			undefined: []string{"module", "bazel_dep", "attr", "cxx_library"},
-			open:      true,
+			openness:  builtins.OpenCallees,
 		},
 		{
 			file:      "VENDOR.bazel",
@@ -73,7 +74,7 @@ func TestEnvironment(t *testing.T) {
 			file:      "query.bxl",
 			defined:   []string{"bxl", "bxl_main", "cli_args", "ctarget_set", "struct"},
 			undefined: []string{"bazel_dep"},
-			open:      true,
+			openness:  builtins.Open,
 		},
 		{
 			file:      "lib.star",
@@ -103,27 +104,30 @@ func TestEnvironment(t *testing.T) {
 			opts.ReportUnused = false
 			c := checker.New(opts)
 			for _, name := range tt.defined {
-				if diags := check(t, c, tt.file, name); len(diags) != 0 {
+				if diags := check(t, c, tt.file, "_x = "+name+"\n"); len(diags) != 0 {
 					t.Errorf("%s: %s should be predeclared, got %v", tt.file, name, diags)
 				}
 			}
-			wantCode, wantSeverity := "undefined", checker.SeverityError
-			if tt.open {
-				wantCode, wantSeverity = "unknown-name", checker.SeverityWarning
-			}
 			for _, name := range tt.undefined {
-				diags := check(t, c, tt.file, name)
-				if len(diags) != 1 || diags[0].Code != wantCode || diags[0].Severity != wantSeverity {
-					t.Errorf("%s: %s should be reported as %s %s, got %v", tt.file, name, wantSeverity, wantCode, diags)
+				// A value use, then a call.
+				for i, src := range []string{"_x = " + name + "\n", name + "()\n"} {
+					wantCode, wantSeverity := "undefined", checker.SeverityError
+					if tt.openness == builtins.Open || tt.openness == builtins.OpenCallees && i == 1 {
+						wantCode, wantSeverity = "unknown-name", checker.SeverityWarning
+					}
+					diags := check(t, c, tt.file, src)
+					if len(diags) != 1 || diags[0].Code != wantCode || diags[0].Severity != wantSeverity {
+						t.Errorf("%s: %q should be reported as %s %s, got %v", tt.file, src, wantSeverity, wantCode, diags)
+					}
 				}
 			}
 		})
 	}
 }
 
-func check(t *testing.T, c *checker.Checker, file, name string) []checker.Diagnostic {
+func check(t *testing.T, c *checker.Checker, file, src string) []checker.Diagnostic {
 	t.Helper()
-	diags, err := c.CheckFile(file, []byte("_x = "+name+"\n"))
+	diags, err := c.CheckFile(file, []byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}

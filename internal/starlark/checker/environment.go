@@ -24,7 +24,8 @@ func OptionsFor(p builtins.EnvironmentProvider, dialect string, kind filekind.Ki
 }
 
 // WithEnvironment returns a copy of the options whose predeclared names
-// include the environment's names. An open environment makes the copy open.
+// include the environment's names. The copy is as open as the more open of
+// the options and the environment.
 func (o Options) WithEnvironment(env builtins.Environment) Options {
 	predeclared := make(map[string]bool, len(o.Predeclared)+len(env.Names))
 	maps.Copy(predeclared, o.Predeclared)
@@ -32,6 +33,6 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 		predeclared[name] = true
 	}
 	o.Predeclared = predeclared
-	o.Open = o.Open || env.Open
+	o.Openness = max(o.Openness, env.Openness)
 	return o
 }

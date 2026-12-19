@@ -178,12 +178,27 @@ type Environment struct {
 	// Names are the predeclared names. Callers treat the slice as read-only.
 	Names []string
 
-	// Open reports that the host can bind names the data does not list, such
-	// as Bazel native rules, which change between versions and with flags.
-	// A name outside the environment then cannot be called undefined with
-	// certainty.
-	Open bool
+	// Openness says whether the host can bind names that Names does not
+	// list, such as Bazel native rules, which change between versions and
+	// with flags. Such a name cannot be called undefined with certainty.
+	Openness Openness
 }
+
+// Openness says which names outside an [Environment]'s list its host may
+// still bind.
+type Openness int
+
+const (
+	// Closed means the list is complete: any other name is undefined.
+	Closed Openness = iota
+	// OpenCallees means the host may bind more functions that files only
+	// call, such as the rules of a BUILD file. Any other use of a name
+	// outside the list is undefined.
+	OpenCallees
+	// Open means the host may bind more names of any kind, such as the
+	// providers and modules of a Bazel .bzl file.
+	Open
+)
 
 // EnvironmentProvider optionally reports the predeclared environment of a
 // file. It returns false when it does not know the dialect and file kind;

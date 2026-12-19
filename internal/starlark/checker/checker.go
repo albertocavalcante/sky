@@ -10,7 +10,11 @@ package checker
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 
 	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
 	"go.starlark.net/resolve"
@@ -108,10 +112,11 @@ type Options struct {
 	// These are typically core Starlark builtins like 'len', 'str', etc.
 	Universal map[string]bool
 
-	// Open reports that the host may predeclare names that Predeclared does
-	// not list. An undefined name is then a warning with code "unknown-name"
-	// instead of an error with code "undefined".
-	Open bool
+	// Openness says whether the host may predeclare names that Predeclared
+	// does not list. Where it may, an unbound name is a warning with code
+	// "unknown-name" instead of an error with code "undefined": every
+	// unbound name when Open, only a called one when OpenCallees.
+	Openness builtins.Openness
 
 	// ReportUnused enables reporting of unused bindings.
 	ReportUnused bool
@@ -210,10 +215,8 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 	if err := resolve.File(f, isPredeclared, isUniversal); err != nil {
 		// Resolution errors indicate undefined names
 		if errList, ok := err.(resolve.ErrorList); ok {
-			var unbound map[syntax.Position]string
-			if c.opts.Open {
-				unbound = unboundNames(f)
-			}
+			unbound := unboundNames(f)
+			var candidates []string // computed once, on the first unbound name
 			for _, e := range errList {
 				d := Diagnostic{
 					Pos:      e.Pos,
@@ -221,10 +224,18 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 					Code:     "undefined",
 					Message:  e.Msg,
 				}
-				if name, ok := unbound[e.Pos]; ok && isUndefinedNameError(e.Msg, name) {
-					// The host may provide a name the environment lacks.
-					d.Severity = SeverityWarning
-					d.Code = "unknown-name"
+				if u, ok := unbound[e.Pos]; ok && isUndefinedNameError(e.Msg, u.name) {
+					if candidates == nil {
+						candidates = c.knownNames(f)
+					}
+					d.Message = "undefined: " + u.name
+					if hint := nearest(u.name, withHint(candidates, e.Msg, u.name)); hint != "" {
+						d.Message += " (did you mean " + hint + "?)"
+					}
+					if c.mayBeHostName(u) {
+						d.Severity = SeverityWarning
+						d.Code = "unknown-name"
+					}
 				}
 				diagnostics = append(diagnostics, d)
 			}
@@ -248,20 +259,127 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 	return diagnostics, nil
 }
 
+// unboundUse is a use of a name the resolver could not bind.
+type unboundUse struct {
+	name   string
+	called bool // the use is the callee of a call, as in name(...)
+}
+
 // unboundNames maps the position of each identifier the resolver could not
-// bind to its name. Other resolver errors can share such a position, for
+// bind to that use. Other resolver errors can share such a position, for
 // example "positional argument may not follow named" at f(a = 1, unknown).
-func unboundNames(f *syntax.File) map[syntax.Position]string {
-	names := make(map[syntax.Position]string)
+func unboundNames(f *syntax.File) map[syntax.Position]unboundUse {
+	callees := make(map[*syntax.Ident]bool)
+	uses := make(map[syntax.Position]unboundUse)
 	syntax.Walk(f, func(n syntax.Node) bool {
-		if id, ok := n.(*syntax.Ident); ok {
-			if b, ok := id.Binding.(*resolve.Binding); ok && b.Scope == resolve.Undefined {
-				names[id.NamePos] = id.Name
+		switch n := n.(type) {
+		case *syntax.CallExpr:
+			fn := n.Fn
+			for {
+				p, ok := fn.(*syntax.ParenExpr)
+				if !ok {
+					break
+				}
+				fn = p.X
+			}
+			if id, ok := fn.(*syntax.Ident); ok {
+				callees[id] = true
+			}
+		case *syntax.Ident:
+			// A call is visited before its callee, so callees is current.
+			if b, ok := n.Binding.(*resolve.Binding); ok && b.Scope == resolve.Undefined {
+				uses[n.NamePos] = unboundUse{name: n.Name, called: callees[n]}
 			}
 		}
 		return true
 	})
-	return names
+	return uses
+}
+
+// mayBeHostName reports whether an unbound use may be a name the host binds
+// but the options do not list.
+func (c *Checker) mayBeHostName(u unboundUse) bool {
+	switch c.opts.Openness {
+	case builtins.Open:
+		return true
+	case builtins.OpenCallees:
+		return u.called
+	default:
+		return false
+	}
+}
+
+// knownNames returns the sorted names a misspelt name may have meant: the
+// predeclared and universal names and the file's globals.
+func (c *Checker) knownNames(f *syntax.File) []string {
+	seen := make(map[string]bool, len(c.opts.Predeclared)+len(c.opts.Universal))
+	for name := range c.opts.Predeclared {
+		seen[name] = true
+	}
+	for name := range c.opts.Universal {
+		seen[name] = true
+	}
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if id, ok := n.(*syntax.Ident); ok {
+			if b, ok := id.Binding.(*resolve.Binding); ok && b.Scope == resolve.Global {
+				seen[id.Name] = true
+			}
+		}
+		return true
+	})
+	return slices.Sorted(maps.Keys(seen))
+}
+
+// withHint adds the resolver's own suggestion, which knows the local names
+// in scope, to the candidates.
+func withHint(candidates []string, msg, name string) []string {
+	rest, _ := strings.CutPrefix(msg, "undefined: "+name)
+	hint, ok := strings.CutPrefix(rest, " (did you mean ")
+	if !ok {
+		return candidates
+	}
+	hint = strings.TrimSuffix(hint, "?)")
+	return append(slices.Clip(candidates), hint)
+}
+
+// nearest returns the candidate closest to name, ignoring case and
+// underscores, if it is within half of name's length in edits. Ties go to
+// the first candidate, so sorted candidates give a deterministic answer.
+func nearest(name string, candidates []string) string {
+	fold := func(s string) []rune {
+		return []rune(strings.ToLower(strings.ReplaceAll(s, "_", "")))
+	}
+	x := fold(name)
+	best, bestD := "", (len(x)+1)/2
+	for _, c := range candidates {
+		if c == name {
+			continue
+		}
+		if d := editDistance(x, fold(c)); d < bestD {
+			best, bestD = c, d
+		}
+	}
+	return best
+}
+
+// editDistance is the Levenshtein distance between a and b.
+func editDistance(a, b []rune) int {
+	row := make([]int, len(b)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		prev := row[0]
+		row[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			prev, row[j] = row[j], min(row[j]+1, row[j-1]+1, prev+cost)
+		}
+	}
+	return row[len(b)]
 }
 
 // isUndefinedNameError reports whether a resolver message is the
