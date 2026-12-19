@@ -40,6 +40,13 @@ type Engine struct {
 	index       *index.Index
 	loadGraph   *index.LoadGraph          // lazily built
 	regexpCache map[string]*regexp.Regexp // compiled regexp cache
+	warnings    []string                  // non-fatal hints gathered during evaluation
+}
+
+// Warnings returns the non-fatal hints produced by evaluations so far, for
+// example that a query can never match. Callers decide how to show them.
+func (e *Engine) Warnings() []string {
+	return e.warnings
 }
 
 // NewEngine creates a query engine with the given index.

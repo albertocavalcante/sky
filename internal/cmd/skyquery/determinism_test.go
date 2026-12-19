@@ -16,19 +16,21 @@ func writeFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"lib/defs.bzl":  "def helper(name):\n    pass\n\nCONST = 1\n",
-		"lib/base.bzl":  "load(\"//lib:defs.bzl\", \"helper\")\n\ndef base():\n    helper(\"b\")\n",
-		"app/BUILD":     "load(\"//lib:defs.bzl\", \"helper\")\n\nhelper(name = \"app\")\ncc_library(name = \"lib\")\n",
-		"x.bzl":         "load(\"//lib:defs.bzl\", \"helper\", \"CONST\")\n\ndef x():\n    helper(\"x\")\n",
-		"tools/y.bzl":   "load(\"//lib:base.bzl\", \"base\")\nload(\"//lib:defs.bzl\", \"helper\")\n\ndef y():\n    base()\n",
-		"tools/BUILD":   "load(\"//tools:y.bzl\", \"y\")\n\ny()\n",
-		"pkg/a/a.bzl":   "load(\"//lib:defs.bzl\", \"helper\")\nA = 1\n",
-		"pkg/b/b.bzl":   "load(\"//lib:defs.bzl\", \"helper\")\nB = 2\n",
-		"pkg/c/c.bzl":   "load(\"//lib:defs.bzl\", \"helper\")\nC = 3\n",
-		"pkg/d/d.bzl":   "load(\"//pkg/a:a.bzl\", \"A\")\nload(\"//lib:defs.bzl\", \"helper\")\n",
-		"pkg/e/e.bzl":   "load(\"//pkg/b:b.bzl\", \"B\")\nload(\"//lib:base.bzl\", \"base\")\n",
-		"pkg/cyc/p.bzl": "load(\"//pkg/cyc:q.bzl\", \"q\")\np = 1\n",
-		"pkg/cyc/q.bzl": "load(\"//pkg/cyc:p.bzl\", \"p\")\nq = 1\n",
+		"lib/defs.bzl":      "def helper(name):\n    pass\n\nCONST = 1\n",
+		"lib/base.bzl":      "load(\"//lib:defs.bzl\", \"helper\")\n\ndef base():\n    helper(\"b\")\n",
+		"app/BUILD":         "load(\"//lib:defs.bzl\", \"helper\")\n\nhelper(name = \"app\")\ncc_library(name = \"lib\")\n",
+		"x.bzl":             "load(\"//lib:defs.bzl\", \"helper\", \"CONST\")\n\ndef x():\n    helper(\"x\")\n",
+		"tools/y.bzl":       "load(\"//lib:base.bzl\", \"base\")\nload(\"//lib:defs.bzl\", \"helper\")\n\ndef y():\n    base()\n",
+		"tools/BUILD":       "load(\"//tools:y.bzl\", \"y\")\n\ny()\n",
+		"pkg/a/a.bzl":       "load(\"//lib:defs.bzl\", \"helper\")\nA = 1\n",
+		"pkg/b/b.bzl":       "load(\"//lib:defs.bzl\", \"helper\")\nB = 2\n",
+		"pkg/c/c.bzl":       "load(\"//lib:defs.bzl\", \"helper\")\nC = 3\n",
+		"pkg/d/d.bzl":       "load(\"//pkg/a:a.bzl\", \"A\")\nload(\"//lib:defs.bzl\", \"helper\")\n",
+		"pkg/e/e.bzl":       "load(\"//pkg/b:b.bzl\", \"B\")\nload(\"//lib:base.bzl\", \"base\")\n",
+		"internal/util.bzl": "def test_util():\n    pass\n\nload(\"//lib:defs.bzl\", \"helper\")\n",
+		"internal/BUILD":    "load(\"//internal:util.bzl\", \"test_util\")\n\ntest_util()\n",
+		"pkg/cyc/p.bzl":     "load(\"//pkg/cyc:q.bzl\", \"q\")\np = 1\n",
+		"pkg/cyc/q.bzl":     "load(\"//pkg/cyc:p.bzl\", \"p\")\nq = 1\n",
 	}
 	for rel, content := range files {
 		p := filepath.Join(dir, filepath.FromSlash(rel))
@@ -120,10 +122,7 @@ func TestRun_HelpExamplesRunAndReturnResults(t *testing.T) {
 			t.Errorf("help example %q exited %d: %s", q, code, stderr.String())
 			continue
 		}
-		if len(flags) > 0 && strings.Contains(strings.Join(flags, " "), "count") {
-			continue
-		}
-		if strings.TrimSpace(stdout.String()) == "" && !strings.Contains(q, "internal/") && !strings.Contains(q, "^test_") {
+		if strings.TrimSpace(stdout.String()) == "" {
 			t.Errorf("help example %q returned no results", q)
 		}
 	}
@@ -133,8 +132,16 @@ func TestRun_HelpExamplesRunAndReturnResults(t *testing.T) {
 // loads() is the documented way to list load statements.
 func TestRun_LoadIsNotACall(t *testing.T) {
 	dir := writeFixture(t)
-	if out := runQuery(t, dir, "name", "calls(load, //...)"); strings.TrimSpace(out) != "" {
-		t.Errorf("calls(load, //...) = %q, want empty", out)
+	var stdout, stderr bytes.Buffer
+	args := []string{"-workspace", dir, "calls(load, //...)"}
+	if code := RunWithIO(context.Background(), args, nil, &stdout, &stderr); code != 0 {
+		t.Fatalf("calls(load, //...) exited %d, want 0: %s", code, stderr.String())
+	}
+	if strings.TrimSpace(stdout.String()) != "" {
+		t.Errorf("calls(load, //...) stdout = %q, want empty", stdout.String())
+	}
+	if want := "load is a statement, not a call; use loads(...)"; !strings.Contains(stderr.String(), want) {
+		t.Errorf("stderr = %q, want hint %q", stderr.String(), want)
 	}
 	if out := runQuery(t, dir, "count", "loads(//...)"); strings.TrimSpace(out) == "0" {
 		t.Error("loads(//...) found no load statements")

@@ -174,6 +174,10 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		return exitError
 	}
 
+	for _, w := range engine.Warnings() {
+		writef(stderr, "skyquery: warning: %s\n", w)
+	}
+
 	// Wrap result for output formatting
 	wrapped := &queryResultAdapter{
 		query:  queryStr,
