@@ -173,6 +173,19 @@ var fixCases = []struct {
 			")\r\n",
 	},
 	{
+		name: "CRLF inside a multi-line string is not doubled",
+		rule: "attr-non-empty",
+		path: "defs.bzl",
+		src: "x = rule(\r\n" +
+			"    doc = \"\"\"a\r\nb\"\"\",\r\n" +
+			"    attrs = {\"a\": attr.label_list(non_empty = True)},\r\n" +
+			")\r\n",
+		want: "x = rule(\r\n" +
+			"    doc = \"\"\"a\r\nb\"\"\",\r\n" +
+			"    attrs = {\"a\": attr.label_list(allow_empty = False)},\r\n" +
+			")\r\n",
+	},
+	{
 		name: "load inserted after docstring and leading comment",
 		rule: "native-cc-library",
 		path: "BUILD",
