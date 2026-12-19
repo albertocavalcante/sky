@@ -11,9 +11,7 @@ A documentation generator that extracts docstrings from Starlark files and gener
 
 ## Installation
 
-```bash
-go install github.com/albertocavalcante/sky/cmd/skydoc@latest
-```
+See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
 
 ## Usage
 
@@ -264,7 +262,14 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install skydoc
-        run: go install github.com/albertocavalcante/sky/cmd/skydoc@latest
+        run: |
+          BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
+          curl -fsSLO "$BASE/skydoc-linux-amd64"
+          curl -fsSLO "$BASE/checksums.txt"
+          grep ' skydoc-linux-amd64$' checksums.txt | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          install -m 0755 skydoc-linux-amd64 "$HOME/.local/bin/skydoc"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Generate documentation
         run: |

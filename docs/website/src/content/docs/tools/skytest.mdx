@@ -11,9 +11,7 @@ A Starlark test runner that discovers and executes test functions, provides a bu
 
 ## Installation
 
-```bash
-go install github.com/albertocavalcante/sky/cmd/skytest@latest
-```
+See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
 
 ## Usage
 
@@ -264,10 +262,18 @@ Failed tests appear in collapsible `<details>` blocks with error messages.
 #### Basic Test Run
 
 ```yaml
-- name: Run Starlark tests
+- name: Install skytest
   run: |
-    go install github.com/albertocavalcante/sky/cmd/skytest@latest
-    skytest -r .
+    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
+    curl -fsSLO "$BASE/skytest-linux-amd64"
+    curl -fsSLO "$BASE/checksums.txt"
+    grep ' skytest-linux-amd64$' checksums.txt | sha256sum -c -
+    mkdir -p "$HOME/.local/bin"
+    install -m 0755 skytest-linux-amd64 "$HOME/.local/bin/skytest"
+    echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+- name: Run Starlark tests
+  run: skytest -r .
 ```
 
 #### With PR Annotations (Recommended)
@@ -275,10 +281,18 @@ Failed tests appear in collapsible `<details>` blocks with error messages.
 Use [dorny/test-reporter](https://github.com/marketplace/actions/test-reporter) to show test results in PR checks:
 
 ```yaml
-- name: Run tests
+- name: Install skytest
   run: |
-    go install github.com/albertocavalcante/sky/cmd/skytest@latest
-    skytest -junit -r . > test-results.xml
+    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
+    curl -fsSLO "$BASE/skytest-linux-amd64"
+    curl -fsSLO "$BASE/checksums.txt"
+    grep ' skytest-linux-amd64$' checksums.txt | sha256sum -c -
+    mkdir -p "$HOME/.local/bin"
+    install -m 0755 skytest-linux-amd64 "$HOME/.local/bin/skytest"
+    echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+- name: Run tests
+  run: skytest -junit -r . > test-results.xml
 
 - name: Test Report
   uses: dorny/test-reporter@v1
@@ -300,6 +314,7 @@ This displays test results directly in the GitHub PR checks tab with:
 Use `-markdown` flag for native GitHub job summaries:
 
 ```yaml
+# After the "Install skytest" step shown above:
 - name: Run tests with summary
   run: |
     skytest -markdown -r . >> $GITHUB_STEP_SUMMARY
@@ -309,10 +324,18 @@ This produces a formatted summary with pass/fail counts, emoji indicators, and c
 
 ### GitLab CI
 
+The job image needs `curl`, `sha256sum` (GNU coreutils) and `grep`.
+
 ```yaml
 test:
   script:
-    - go install github.com/albertocavalcante/sky/cmd/skytest@latest
+    - BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
+    - curl -fsSLO "$BASE/skytest-linux-amd64"
+    - curl -fsSLO "$BASE/checksums.txt"
+    - grep ' skytest-linux-amd64$' checksums.txt | sha256sum -c -
+    - mkdir -p "$CI_PROJECT_DIR/bin"
+    - install -m 0755 skytest-linux-amd64 "$CI_PROJECT_DIR/bin/skytest"
+    - export PATH="$CI_PROJECT_DIR/bin:$PATH"
     - skytest -junit -r . > report.xml
   artifacts:
     reports:

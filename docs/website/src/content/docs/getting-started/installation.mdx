@@ -5,67 +5,166 @@ description: How to install Sky tools
 
 # Installation
 
-## Prerequisites
+There are two ways to get Sky today: download a release binary, or build from a
+clone of the repository.
 
-- Go 1.21 or later
-- Git
+> **`go install` by module path does not work.** Running `go install` on the
+> `cmd/...` packages with a version suffix such as `@latest` or `@main` fails,
+> because `go.mod` has a `replace` directive and Go refuses to install a module
+> that has one.
 
-## Install All Tools
+## Release binaries
+
+The latest release is
+[`v0.1.0-rc.1`](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.1)
+(2026-02-06). It is a release candidate and **predates the current `main`
+branch**: later fixes and features are not in it.
+
+Each tool is published as a plain executable named `<tool>-<os>-<arch>`
+(`.exe` on Windows) for `darwin-amd64`, `darwin-arm64`, `linux-amd64`,
+`linux-arm64` and `windows-amd64`. The tools are `sky`, `skycheck`, `skydoc`,
+`skyfmt`, `skylint`, `skyls`, `skyquery`, `skyrepl` and `skytest`, plus
+`sky_full`, a single binary with every tool embedded. `skycov` and `sky-ci` are
+not in this release.
+
+Pick the asset for your machine from the output of `uname -sm`:
+
+| `uname -sm` prints | Asset suffix |
+|---|---|
+| `Darwin arm64` | `darwin-arm64` |
+| `Darwin x86_64` | `darwin-amd64` |
+| `Linux x86_64` | `linux-amd64` |
+| `Linux aarch64` | `linux-arm64` |
+
+The checksums detect a corrupted or incomplete download. The releases are not
+signed, so a checksum from the same release page does not prove who built the
+file.
+
+### macOS and Linux
+
+This example installs `skyfmt` on Apple silicon. Change `TOOL` and `SUFFIX` for
+other tools and platforms. The `&&` chain installs the file only if the checksum
+check prints `OK`; do not continue if it does not.
 
 ```bash
-go install github.com/albertocavalcante/sky/cmd/...@latest
+TOOL=skyfmt
+SUFFIX=darwin-arm64
+BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
+curl -fsSLO "$BASE/$TOOL-$SUFFIX" &&
+  curl -fsSLO "$BASE/checksums.txt" &&
+  grep " $TOOL-$SUFFIX\$" checksums.txt | shasum -a 256 -c - &&
+  mkdir -p ~/.local/bin &&
+  install -m 0755 "$TOOL-$SUFFIX" ~/.local/bin/"$TOOL"
 ```
 
-## Install Individual Tools
+On Linux, use `sha256sum -c -` instead of `shasum -a 256 -c -`. A passing check
+prints:
+
+```text
+skyfmt-darwin-arm64: OK
+```
+
+A mismatch prints `FAILED`, exits non-zero, and nothing is installed.
+
+`~/.local/bin` may not be on your `PATH`. If `skyfmt` is not found, add it for
+the current shell, and to your shell profile to keep it:
 
 ```bash
-# Linter
-go install github.com/albertocavalcante/sky/cmd/skylint@latest
-
-# Formatter
-go install github.com/albertocavalcante/sky/cmd/skyfmt@latest
-
-# Test runner
-go install github.com/albertocavalcante/sky/cmd/skytest@latest
-
-# Coverage reporter
-go install github.com/albertocavalcante/sky/cmd/skycov@latest
-
-# Documentation generator
-go install github.com/albertocavalcante/sky/cmd/skydoc@latest
-
-# Static analyzer
-go install github.com/albertocavalcante/sky/cmd/skycheck@latest
-
-# Query tool
-go install github.com/albertocavalcante/sky/cmd/skyquery@latest
-
-# REPL
-go install github.com/albertocavalcante/sky/cmd/skyrepl@latest
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-## Verify Installation
+### Windows (PowerShell)
 
-```bash
-skylint --version
-skytest --version
-skycov --version
+This example installs `skytest`. The script stops with an error if the hash
+does not match the one in `checksums.txt`.
+
+```powershell
+$Tool = "skytest"
+$Base = "https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1"
+Invoke-WebRequest "$Base/$Tool-windows-amd64.exe" -OutFile "$Tool.exe"
+Invoke-WebRequest "$Base/checksums.txt" -OutFile checksums.txt
+
+$Expected = ((Select-String -Path checksums.txt -Pattern " $Tool-windows-amd64\.exe$").Line -split "\s+")[0]
+$Actual = (Get-FileHash ".\$Tool.exe" -Algorithm SHA256).Hash
+if ($Actual -ne $Expected) { throw "Checksum mismatch for $Tool.exe" }
+
+New-Item -ItemType Directory -Force "$HOME\bin" | Out-Null
+Move-Item -Force ".\$Tool.exe" "$HOME\bin\$Tool.exe"
+# Add the folder to your user PATH (open a new terminal afterwards):
+$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+if (($UserPath -split ";") -notcontains "$HOME\bin") {
+    [Environment]::SetEnvironmentVariable("Path", "$HOME\bin;$UserPath", "User")
+}
 ```
 
-## Build from Source
+## Use in CI
+
+The same download works in CI. This GitHub Actions step installs `skytest` on a
+Linux runner:
+
+```yaml
+- name: Install skytest
+  run: |
+    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
+    curl -fsSLO "$BASE/skytest-linux-amd64"
+    curl -fsSLO "$BASE/checksums.txt"
+    grep ' skytest-linux-amd64$' checksums.txt | sha256sum -c -
+    mkdir -p "$HOME/.local/bin"
+    install -m 0755 skytest-linux-amd64 "$HOME/.local/bin/skytest"
+    echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+```
+
+## Build from source
+
+Building from source is meant for contributors. It needs:
+
+- **Go 1.26.2 or later.** `go.mod` declares `go 1.26.2` and
+  `toolchain go1.26.9`. With the default `GOTOOLCHAIN=auto`, a Go older than
+  1.26.9 (Go 1.21 or later) downloads and uses `go1.26.9` automatically. A newer
+  local Go is used as is.
+- **Access to private modules.** `go.mod` depends on
+  `starlark-cst-go`, `bazel-cst-go`, `buck2-cst-go`, `starlark-format-go` and
+  `starlark-refactor-go`, which are private repositories. You need read access
+  to them, Git credentials that work for HTTPS clones of
+  `github.com/albertocavalcante/*`, and
+  `GOPRIVATE=github.com/albertocavalcante/*` in your environment so Go does not
+  use the public module proxy for them. Without these, `go build` fails while
+  downloading them. If you do not have access, use the release binaries above.
+- Git.
 
 ```bash
 git clone https://github.com/albertocavalcante/sky.git
 cd sky
-go build ./cmd/...
+go build -o bin/ ./cmd/...
 ```
 
-## With Coverage Support
+This writes every tool to `bin/`. To install them into `$(go env GOBIN)`
+(default `$(go env GOPATH)/bin`) from the clone instead, run
+`go install ./cmd/...`.
 
-To enable coverage collection, you need [starlark-go-x](https://github.com/albertocavalcante/starlark-go-x):
+To build the single binary with all tools embedded, add `-tags=sky_full`:
 
-1. Clone starlark-go-x next to your sky checkout
-2. Uncomment the `replace` directive in `go.mod`
-3. Rebuild
+```bash
+go build -tags=sky_full -o bin/ ./cmd/sky
+```
 
-See [Coverage Getting Started](/sky/coverage/getting-started/) for details.
+Plain `go build` and `go test` do not need Bazel. The `just build`,
+`just test` and `just lint` recipes run Bazel.
+
+## Verify the installation
+
+```bash
+skyfmt -version
+skytest -version
+```
+
+Each tool prints a version line and exits. The `v0.1.0-rc.1` binaries print
+`dev (commit none, built unknown)`. See the
+[tools overview](/sky/tools/overview/) for what each tool does.
+
+## Coverage
+
+Coverage collection is experimental and its pages are not yet verified against
+the binaries (see [#135](https://github.com/albertocavalcante/sky/issues/135)).
+[Coverage Getting Started](/sky/coverage/getting-started/) describes the
+intended workflow; do not rely on its commands yet.
