@@ -32,7 +32,7 @@ func parseSelectors(args []string) (paths []string, selectors []selector, err er
 		if path == "" {
 			path = "."
 		}
-		if strings.ContainsAny(path, "*?[") {
+		if _, statErr := os.Stat(path); statErr != nil && strings.ContainsAny(path, "*?[") {
 			return nil, nil, fmt.Errorf("invalid test selector %q: glob patterns are not supported before \"::\"; name the file or directory", arg)
 		}
 		selectors = append(selectors, selector{path: path, name: name})

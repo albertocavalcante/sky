@@ -177,6 +177,8 @@ func TestSuggestKeyThreshold(t *testing.T) {
 		"test.verbos":             "test.verbose",
 		"test.zzzzzzzz":           "",
 		"x":                       "",
+		"test.coverage.enable":    "test.coverage.enabled",
+		"test.coverage.enabel":    "test.coverage.enabled",
 		"test.parallelism_level":  "",
 	} {
 		if got := suggestKey(key, known); got != want {

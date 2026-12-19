@@ -722,7 +722,8 @@ func runTests(
 	reporter.ReportSummary(stdout, result)
 
 	// Watch mode never exits on a bad selection, but must still say so.
-	sel.Files = files
+	// sel.Files stays the full discovered list: with --affected-only, files is
+	// only a subset and a selector covering none of it is not an error.
 	reportSelection(result, sel, stderr)
 }
 

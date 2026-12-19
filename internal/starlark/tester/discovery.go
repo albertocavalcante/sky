@@ -110,14 +110,13 @@ func IsTestFile(filename string, patterns []string) bool {
 //   - "dir" if path is a directory
 //   - "glob" if path contains glob characters
 func ClassifyPath(path string) string {
-	// Check for glob characters
-	if strings.ContainsAny(path, "*?[") {
-		return "glob"
-	}
-
 	info, err := os.Stat(path)
 	if err != nil {
-		// Assume it's a file pattern that doesn't exist yet
+		// A path that does not exist is a glob if it looks like one, else a
+		// file that does not exist (yet). An existing path is always literal.
+		if strings.ContainsAny(path, "*?[") {
+			return "glob"
+		}
 		return "file"
 	}
 

@@ -80,11 +80,12 @@ func unknownKeysError(file string, unknown, known []string) error {
 
 // suggestKey returns the full dotted path of the known key whose last
 // component is closest to that of key, or "" if nothing is plausibly a typo:
-// at most 2 edits and fewer than the length of the name. Keys in the same
-// table win ties.
+// at most 2 edits and fewer than the length of the name. A key in the same
+// table always beats one in another table, whatever the distances.
 func suggestKey(key string, known []string) string {
 	parent, leaf := splitKey(key)
-	best, bestDist, bestSibling := "", 3, false
+	var best string
+	bestDist, bestSibling := 3, false
 	for _, k := range known {
 		p, l := splitKey(k)
 		d := editDistance(leaf, l)
@@ -92,7 +93,10 @@ func suggestKey(key string, known []string) string {
 			continue
 		}
 		sibling := p == parent
-		if best == "" || d < bestDist || (d == bestDist && sibling && !bestSibling) {
+		better := best == "" ||
+			(sibling && !bestSibling) ||
+			(sibling == bestSibling && d < bestDist)
+		if better {
 			best, bestDist, bestSibling = k, d, sibling
 		}
 	}

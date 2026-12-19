@@ -210,9 +210,55 @@ func TestRun_FilePathIsRelativeToCwd(t *testing.T) {
 func TestRunTests_WatchReportsBadSelection(t *testing.T) {
 	_, file := writeSelectionFile(t)
 	var out, errb bytes.Buffer
-	sel := selectionInput{Selectors: []selector{{path: file, name: "nope"}}}
+	sel := selectionInput{Files: []string{file}, Selectors: []selector{{path: file, name: "nope"}}}
 	runTests([]string{file}, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &errb)
 	if !strings.Contains(errb.String(), `no test named "nope"`) {
+		t.Errorf("stderr = %q", errb.String())
+	}
+}
+
+func TestParseSelectors_GlobRejectionSkipsExistingPaths(t *testing.T) {
+	dir := t.TempDir()
+	lit := filepath.Join(dir, "tests[1]")
+	if err := os.Mkdir(lit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := parseSelectors([]string{filepath.Join(lit, "x_test.star") + "::test_a"}); err == nil {
+		t.Error("nonexistent path with glob characters should be rejected")
+	}
+	file := filepath.Join(lit, "x_test.star")
+	if err := os.WriteFile(file, []byte("def test_a():\n    pass\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, sels, err := parseSelectors([]string{file + "::test_a"}); err != nil || len(sels) != 1 {
+		t.Errorf("existing literal path rejected: %v", err)
+	}
+	if code, _, stderr := runSkytest(t, file+"::test_a"); code != exitOK {
+		t.Errorf("exit = %d, stderr = %s", code, stderr)
+	}
+}
+
+// Under --affected-only a watch re-run covers a subset of the discovered
+// files; a selector for an unaffected file must not be reported.
+func TestCheckSelection_AffectedSubsetIsNotJudged(t *testing.T) {
+	all := []string{"a_test.star", "b_test.star"}
+	result := &tester.RunResult{Files: []tester.FileResult{{File: "a_test.star", Tests: []tester.TestResult{{Name: "test_a", Passed: true}}}}}
+	problems, _ := checkSelection(result, selectionInput{Files: all, Selectors: []selector{{path: "b_test.star", name: "test_b"}}})
+	if len(problems) != 0 {
+		t.Errorf("problems = %v", problems)
+	}
+}
+
+func TestRunTests_WatchSubsetDoesNotReportUnaffectedSelector(t *testing.T) {
+	dir, a := writeSelectionFile(t)
+	b := filepath.Join(dir, "test_other.star")
+	if err := os.WriteFile(b, []byte("def test_b():\n    pass\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	sel := selectionInput{Files: []string{a, b}, Selectors: []selector{{path: b, name: "test_b"}}}
+	runTests([]string{a}, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &errb)
+	if strings.Contains(errb.String(), "no test") {
 		t.Errorf("stderr = %q", errb.String())
 	}
 }
