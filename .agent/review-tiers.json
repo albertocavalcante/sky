@@ -11,6 +11,7 @@
     "internal/atomicfile/*",
     "internal/starlark/tester/snapshot*.go",
     "sky-action/*",
+    "tools/sky-action-sync/*",
     ".github/workflows/*",
     ".github/actions/*",
     "go.mod",
