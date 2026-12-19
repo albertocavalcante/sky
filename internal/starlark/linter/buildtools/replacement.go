@@ -308,8 +308,8 @@ func changedRange(before, after []string) (p, q, r int) {
 
 // sourceRange returns the source bytes holding stmts[p:q], from the start of
 // stmts[p] (including its leading comments) to the start of stmts[q], or to
-// the end of the source when q is the last index. When p == q it is the
-// empty range where new statements are inserted.
+// the end of the source when q == len(stmts). When p == q it is the empty
+// range where new statements are inserted.
 func sourceRange(content []byte, stmts []build.Expr, p, q int) (start, end int, ok bool) {
 	start, end = len(content), len(content)
 	if p < len(stmts) {
@@ -400,13 +400,14 @@ func nonNil(stmts []build.Expr) []build.Expr {
 }
 
 // matchLineEndings converts the formatter's LF line endings to CRLF when the
-// source uses CRLF (judged by its first line ending).
+// source uses CRLF (judged by its first line ending). String literals keep
+// their source bytes, so a CRLF inside one is not doubled.
 func matchLineEndings(text string, content []byte) string {
 	i := bytes.IndexByte(content, '\n')
 	if i <= 0 || content[i-1] != '\r' {
 		return text
 	}
-	return strings.ReplaceAll(text, "\n", "\r\n")
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
 }
 
 // trimCommon shrinks the edit content[start:end] -> text by the prefix and
