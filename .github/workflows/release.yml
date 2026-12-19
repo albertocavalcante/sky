@@ -1,10 +1,14 @@
 name: Snapshot
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/scripts/*snapshot*.sh'
   workflow_dispatch:
     inputs:
       ref:
-        description: "Branch, commit, or ref to build"
+        description: "main or a full commit SHA already in protected main history"
         required: false
         type: string
         default: "main"
@@ -15,15 +19,103 @@ on:
 permissions:
   contents: read
 
+# Pull requests: a newer push cancels the superseded fixture run. Snapshots: the
+# group is per commit (and per dispatch selection), so every push to main gets
+# its own run and only an identical request waits for, or replaces, a pending one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.sha, inputs.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  validate:
+    name: Snapshot selection tests
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - name: Require protected main for publication events
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          fail() {
+            echo "::error::Snapshot refused: $*"
+            exit 1
+          }
+          [[ "$GITHUB_REPOSITORY" == albertocavalcante/sky ]] || fail 'wrong repository'
+          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || fail 'wrong event'
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]] || fail 'protected main required'
+          [[ "$GITHUB_WORKFLOW_REF" == albertocavalcante/sky/.github/workflows/release.yml@refs/heads/main ]] || fail 'trusted workflow required'
+      # The fixtures build their own repositories; no history is needed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/test-snapshot-ref.sh
+
+  resolve:
+    name: Resolve trusted snapshot
+    if: github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.select.outputs.commit }}
+      version: ${{ steps.select.outputs.version }}
+      date: ${{ steps.select.outputs.date }}
+    steps:
+      # This fence runs before checking out or executing repository code.
+      - name: Require the protected main workflow
+        shell: bash
+        run: |
+          fail() {
+            echo "::error::Snapshot refused: $*"
+            exit 1
+          }
+          [[ "$GITHUB_REPOSITORY" == albertocavalcante/sky ]] || fail 'wrong repository'
+          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || fail 'wrong event'
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]] || fail 'protected main required'
+          [[ "$GITHUB_WORKFLOW_REF" == albertocavalcante/sky/.github/workflows/release.yml@refs/heads/main ]] || fail 'trusted workflow required'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Freeze the selected commit and version
+        id: select
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+        shell: bash
+        run: |
+          read_git() { GIT_GRAFT_FILE=/dev/null git --no-replace-objects -C "$GITHUB_WORKSPACE" -c core.hooksPath=/dev/null -c advice.graftFileDeprecated=false "$@"; }
+          commit=$(.github/scripts/resolve-snapshot.sh "$GITHUB_WORKSPACE")
+          commit_date=$(read_git show -s --format=%cI "$commit")
+          timestamp=$(date -u -d "$commit_date" +%Y%m%d%H%M%S)
+          {
+            printf 'commit=%s\n' "$commit"
+            printf 'date=%s\n' "$commit_date"
+            printf 'version=v0.0.0-%s-%s\n' "$timestamp" "${commit:0:12}"
+          } >>"$GITHUB_OUTPUT"
+
   build:
     name: Build Snapshot
+    needs: resolve
+    # GitHub-hosted only: a shared self-hosted runner could keep poisoned build state.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
+      id-token: write # OIDC federation for octo-sts (private module auth)
+    env:
+      SNAPSHOT_VERSION: ${{ needs.resolve.outputs.version }}
+      SNAPSHOT_COMMIT: ${{ needs.resolve.outputs.commit }}
+      SNAPSHOT_DATE: ${{ needs.resolve.outputs.date }}
+      SNAPSHOT_PLATFORM: ${{ matrix.goos }}-${{ matrix.goarch }}
+      SNAPSHOT_SUFFIX: ${{ matrix.suffix }}
 
     strategy:
+      fail-fast: false
       matrix:
         include:
           - goos: linux
@@ -43,65 +135,89 @@ jobs:
             suffix: ".exe"
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Prepare private executable scratch
+        id: scratch
+        run: |
+          scratch=$(mktemp -d "$RUNNER_TEMP/snapshot.XXXXXX")
+          # dist/ lives outside src/ so the source tree cannot shape the artifact.
+          mkdir "$scratch/mod" "$scratch/tmp" "$scratch/build" "$scratch/dist"
+          {
+            printf 'GOMODCACHE=%s/mod\n' "$scratch"
+            printf 'GOTMPDIR=%s/tmp\n' "$scratch"
+            printf 'TMPDIR=%s/tmp\n' "$scratch"
+            printf 'GOCACHE=%s/build\n' "$scratch"
+            printf 'GOWORK=off\n'
+            printf 'SNAPSHOT_DIST=%s/dist\n' "$scratch"
+          } >>"$GITHUB_ENV"
+          printf 'dir=%s\n' "$scratch" >>"$GITHUB_OUTPUT"
+      # Actions always come from the workflow's own trusted commit (protected
+      # main); the selected commit below only supplies sources. The two trees
+      # are siblings, so no trusted go.mod or go.work sits above src/.
+      - name: Check out trusted workflow actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ github.sha }}
+          path: .trusted
+          fetch-depth: 1
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Check out selected sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          path: src
           fetch-depth: 1
           persist-credentials: false
 
+      # Toolchain and module checks need no credentials, so a refused selection
+      # stops before any token is minted.
       - name: Setup Go
-        uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Compute immutable version
-        id: version
+        uses: ./.trusted/.github/actions/setup-go-verified
+      - name: Require the selected commit's own module
+        working-directory: src
         run: |
-          commit="$(git rev-parse HEAD)"
-          short_commit="$(git rev-parse --short=12 HEAD)"
-          commit_date="$(git show -s --format=%cI HEAD)"
-          timestamp="$(date -u -d "$commit_date" +%Y%m%d%H%M%S)"
-          version="v0.0.0-${timestamp}-${short_commit}"
+          gomod=$(go env GOMOD)
+          gowork=$(go env GOWORK)
+          if [[ "$gomod" != "$PWD/go.mod" || "$gowork" != off ]]; then
+            echo "::error::Snapshot refused: build must use src/go.mod without a workspace (GOMOD=$gomod, GOWORK=$gowork)"
+            exit 1
+          fi
+      - name: Authenticate private modules
+        uses: ./.trusted/.github/actions/setup-cst-private-auth
 
-          {
-            echo "commit=${commit}"
-            echo "short_commit=${short_commit}"
-            echo "date=${commit_date}"
-            echo "timestamp=${timestamp}"
-            echo "version=${version}"
-          } >> "$GITHUB_OUTPUT"
-
-          echo "Building ${version}"
-
+      # Never execute code from the selected commit here (go test, go generate,
+      # scripts from src/): it would run with the tokens and could rewrite
+      # .trusted/ and ~/.gitconfig. Compile only.
       - name: Build sky minimal
+        working-directory: src
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: 0
         run: |
-          mkdir -p dist
           go build -trimpath -ldflags="-s -w \
-            -X github.com/albertocavalcante/sky/internal/version.version=${{ steps.version.outputs.version }} \
-            -X github.com/albertocavalcante/sky/internal/version.commit=${{ steps.version.outputs.commit }} \
-            -X github.com/albertocavalcante/sky/internal/version.date=${{ steps.version.outputs.date }}" \
-            -o dist/sky-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }} \
+            -X github.com/albertocavalcante/sky/internal/version.version=$SNAPSHOT_VERSION \
+            -X github.com/albertocavalcante/sky/internal/version.commit=$SNAPSHOT_COMMIT \
+            -X github.com/albertocavalcante/sky/internal/version.date=$SNAPSHOT_DATE" \
+            -o "$SNAPSHOT_DIST/sky-$SNAPSHOT_PLATFORM$SNAPSHOT_SUFFIX" \
             ./cmd/sky
 
       - name: Build sky full
+        working-directory: src
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: 0
         run: |
           go build -trimpath -tags=sky_full -ldflags="-s -w \
-            -X github.com/albertocavalcante/sky/internal/version.version=${{ steps.version.outputs.version }} \
-            -X github.com/albertocavalcante/sky/internal/version.commit=${{ steps.version.outputs.commit }} \
-            -X github.com/albertocavalcante/sky/internal/version.date=${{ steps.version.outputs.date }}" \
-            -o dist/sky_full-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }} \
+            -X github.com/albertocavalcante/sky/internal/version.version=$SNAPSHOT_VERSION \
+            -X github.com/albertocavalcante/sky/internal/version.commit=$SNAPSHOT_COMMIT \
+            -X github.com/albertocavalcante/sky/internal/version.date=$SNAPSHOT_DATE" \
+            -o "$SNAPSHOT_DIST/sky_full-$SNAPSHOT_PLATFORM$SNAPSHOT_SUFFIX" \
             ./cmd/sky
 
       - name: Build standalone tools
+        working-directory: src
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
@@ -109,52 +225,50 @@ jobs:
         run: |
           for tool in skyfmt skylint skycheck skyquery skydoc skytest skyrepl skyls skycov sky-ci; do
             go build -trimpath -ldflags="-s -w \
-              -X github.com/albertocavalcante/sky/internal/version.version=${{ steps.version.outputs.version }} \
-              -X github.com/albertocavalcante/sky/internal/version.commit=${{ steps.version.outputs.commit }} \
-              -X github.com/albertocavalcante/sky/internal/version.date=${{ steps.version.outputs.date }}" \
-              -o dist/${tool}-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }} \
-              ./cmd/${tool}
+              -X github.com/albertocavalcante/sky/internal/version.version=$SNAPSHOT_VERSION \
+              -X github.com/albertocavalcante/sky/internal/version.commit=$SNAPSHOT_COMMIT \
+              -X github.com/albertocavalcante/sky/internal/version.date=$SNAPSHOT_DATE" \
+              -o "$SNAPSHOT_DIST/$tool-$SNAPSHOT_PLATFORM$SNAPSHOT_SUFFIX" \
+              "./cmd/$tool"
           done
 
       - name: Create checksums
-        working-directory: dist
-        run: sha256sum ./* > checksums-${{ matrix.goos }}-${{ matrix.goarch }}.txt
+        run: |
+          cd "$SNAPSHOT_DIST"
+          sha256sum ./* >"checksums-$SNAPSHOT_PLATFORM.txt"
 
       - name: Upload snapshot artifacts
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sky-${{ steps.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/
+          name: sky-${{ needs.resolve.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ steps.scratch.outputs.dir }}/dist/
+          if-no-files-found: error
           retention-days: 30
+      - name: Remove private build scratch
+        if: always() && steps.scratch.outcome == 'success'
+        env:
+          SNAPSHOT_SCRATCH: ${{ steps.scratch.outputs.dir }}
+        run: |
+          [[ "$SNAPSHOT_SCRATCH" == "$RUNNER_TEMP"/snapshot.* ]]
+          chmod -R u+w "$SNAPSHOT_SCRATCH"
+          rm -rf -- "$SNAPSHOT_SCRATCH"
 
   summary:
     name: Snapshot Summary
     runs-on: ubuntu-24.04
-    needs: build
-    if: always()
-    permissions:
-      contents: read
-
+    needs: [resolve, build]
+    if: always() && needs.resolve.result == 'success'
+    timeout-minutes: 5
+    permissions: {}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Summarize
+      - name: Summarize the same immutable selection
+        env:
+          SNAPSHOT_COMMIT: ${{ needs.resolve.outputs.commit }}
+          SNAPSHOT_VERSION: ${{ needs.resolve.outputs.version }}
+          BUILD_RESULT: ${{ needs.build.result }}
         run: |
-          short_commit="$(git rev-parse --short=12 HEAD)"
-          commit_date="$(git show -s --format=%cI HEAD)"
-          timestamp="$(date -u -d "$commit_date" +%Y%m%d%H%M%S)"
-          version="v0.0.0-${timestamp}-${short_commit}"
-
           {
-            echo "## Snapshot"
-            echo ""
-            echo "- Version: \`${version}\`"
-            echo "- Commit: \`$(git rev-parse HEAD)\`"
-            echo "- Commit date: \`${commit_date}\`"
-            echo ""
-            echo "No tag or GitHub Release was created. Artifacts are attached to this workflow run."
-          } >> "$GITHUB_STEP_SUMMARY"
+            printf '## Snapshot\n\n- Version: %s\n- Commit: %s\n- Build result: %s\n' "$SNAPSHOT_VERSION" "$SNAPSHOT_COMMIT" "$BUILD_RESULT"
+            printf '\nNo tag or GitHub Release was created. Successful artifacts are attached to this run.\n'
+          } >>"$GITHUB_STEP_SUMMARY"
+          test "$BUILD_RESULT" = success

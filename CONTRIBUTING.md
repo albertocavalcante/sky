@@ -60,3 +60,37 @@ git commit -m "fix(scope): describe change"
 
 Review the diff before staging. Stage files explicitly. Keep PRs small and
 focused; they are squash-merged.
+
+## Snapshot builds
+
+Run the Snapshot workflow from protected `main`. Leave `ref` as `main` to build
+the commit captured by that workflow event, or enter a full lowercase commit SHA
+from that commit's first-parent history. Branch names, tags, SHA expressions and
+other commits, including ones that entered `main` only through a merge commit's
+second parent, are refused before authentication or builds. The selection is
+checked against the full history of the captured commit; the check refuses to
+run on a shallow clone.
+
+This guarantees that the selected commit was merged to `main`'s first-parent
+line, not that it was reviewed: the `main` ruleset requires a pull request but
+no approvals, administrators can bypass it, and rebase merges put every commit
+of a pull request on that line.
+
+The build job loads the auth and Go setup actions from the workflow's own
+commit, checked out to `.trusted/`, and checks the selected commit out into
+`src/` as sources only, so the selected commit cannot supply action code. The
+two trees are siblings, workspaces are off (`GOWORK=off`), and the build stops
+unless Go uses `src/go.mod`. Builds run on GitHub-hosted runners with the Go
+build and module caches in a private scratch directory that is deleted
+afterwards. Binaries and checksums are written to that scratch directory too,
+outside `src/`, so only files the build produced are uploaded.
+
+These checks decide what the Snapshot workflow on `main` builds with
+credentials. They do not decide which sky workflows can obtain credentials; the
+octo-sts trust policies in the private module repositories do.
+
+Every platform build and its summary use the same validated commit and version.
+Snapshot builds fetch private modules with short-lived authentication into a
+fresh module cache; they do not depend on a previous runner's cached sources.
+Artifacts include per-platform checksums. Cross-compilation does not establish
+native test coverage for each target platform.
