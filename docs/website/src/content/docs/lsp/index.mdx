@@ -347,6 +347,51 @@ skyls automatically detects the file type based on filename patterns:
 | `Tiltfile` | Starlark | Generic |
 | `*.star`, `*.sky` | Starlark | Generic |
 
+Formatting uses the same classifier as `skyfmt`, so formatting a document in
+the editor gives the same bytes as `skyfmt FILE`: a `BUILD` file is formatted
+as a BUILD file (arguments one per line, `deps` sorted), not as plain Starlark.
+The kind comes from the last path segment of the document URI, also for
+non-`file:` URIs such as `vscode-vfs://host/pkg/BUILD`. An untitled buffer, or
+any name without a known kind, is formatted as plain Starlark, like `skyfmt`
+reading standard input.
+
+## Tab indentation
+
+Starlark allows tabs for indentation, and skyls analyzes tab-indented files
+that go.starlark.net accepts. Indentation is measured as the Starlark scanner
+does: a space is one column and a tab advances by `8 - (index % 8)` columns, where
+*index* is the character's position in the line. So `\t\t` is 15 columns, not 16,
+and a tab followed by eight spaces is 16.
+
+| Feature | Tab-indented file |
+|---------|-------------------|
+| Hover, definition, references, document symbols, folding, rename, completion (including module shadowing), signature help, semantic tokens, inlay hints, document links | Work as for space-indented files. Positions are exact, in UTF-16 columns, also with CRLF line endings. |
+| Diagnostics | skycheck findings are published as for any file. skylint findings are too, except for a file whose indentation Starlark rejects (see below) or that mixes indentation in an unsupported way, where the linter cannot parse the file and publishes nothing. |
+| Quick fixes | Only fixes that touch no indentation and add no line break are offered. Fixes that rewrite whole statements would re-indent with spaces and break the file, so they are not offered; the diagnostics are still shown. |
+| Formatting | **Returns no edits.** The formatter is the one `skyfmt` uses and it does not accept tab indentation yet (tracked in [#237](https://github.com/albertocavalcante/sky/issues/237)). A `tab-indentation` information diagnostic on the first tab-indented line says so. Tabs inside brackets, strings and comments do not matter. |
+
+A file whose indentation Starlark itself rejects, for example a dedent to a
+column that matches no outer level, or an indent without a block, is treated like
+any file with a syntax error: the syntax error is reported and no feature
+analyzes it. Other syntax errors behave the same in tab- and space-indented files.
+
+A valid file that mixes tabs and spaces in one specific way cannot be analyzed:
+when a line's indentation needs more levels than it has characters. Because
+skyls keeps every offset unchanged, a line of *n* characters can represent at
+most *n* nesting levels, so for example this is unsupported:
+
+```text
+def f(a):
+····if a:      four spaces, one level
+→   return a   one tab, which Starlark counts as 8 columns, a second level
+```
+
+Such a file gets a `mixed-indentation` warning on the first such line. Hover,
+definition, references, symbols, folding and rename are unavailable for it until
+the indentation is consistent; rename says so in its error. Consistent use of
+tabs, of spaces, a tab followed by spaces, or different styles in different
+functions is fine.
+
 ## Current Limitations
 
 <Aside type="caution">

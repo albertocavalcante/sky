@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"net/url"
+	"strings"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
 
@@ -24,15 +25,18 @@ func (s *Server) handleFormatting(ctx context.Context, params json.RawMessage) (
 		return nil, nil
 	}
 
-	// Extract filename from URI for kind detection
-	path := uriToPath(p.TextDocument.Uri)
+	// Detect the file kind from the document name with the classifier skyfmt
+	// uses, so a BUILD file is formatted as a BUILD file and the result is
+	// byte-identical to `skyfmt FILE`.
+	path := documentName(p.TextDocument.Uri)
 	log.Printf("formatting: %s", path)
 
-	// Format the document content
-	formatted, err := formatter.Format([]byte(doc.Content), path, filekind.KindUnknown)
+	formatted, err := formatter.Format([]byte(doc.Content), path, formatter.DetectKind(path))
 	if err != nil {
 		log.Printf("formatting error: %v", err)
-		// Return empty edits on error - don't break the editor
+		// A syntax error, or tab indentation the formatter does not accept,
+		// is already published as a diagnostic: return no edits instead of
+		// interrupting the editor with an error on every save.
 		return []protocol.TextEdit{}, nil
 	}
 
@@ -54,4 +58,22 @@ func (s *Server) handleFormatting(ctx context.Context, params json.RawMessage) (
 			NewText: formattedStr,
 		},
 	}, nil
+}
+
+// documentName returns the name used to classify a document. A file URI
+// yields its file path; any other URI (untitled:..., vscode-vfs://...,
+// https://...) yields its path without scheme, host, query or fragment. An
+// untitled buffer has no recognisable name and classifies as plain Starlark.
+func documentName(uri string) string {
+	if strings.HasPrefix(uri, "file://") {
+		return uriToPath(uri)
+	}
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme == "" {
+		return uri
+	}
+	if u.Path != "" {
+		return u.Path
+	}
+	return u.Opaque
 }

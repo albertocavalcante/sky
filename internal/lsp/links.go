@@ -25,7 +25,7 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 	}
 
 	path := uriToPath(p.TextDocument.Uri)
-	file, err := build.ParseDefault(path, []byte(doc.Content))
+	file, err := parseDefault(path, []byte(doc.Content))
 	if err != nil {
 		return []protocol.DocumentLink{}, nil
 	}

@@ -121,7 +121,7 @@ func tokenizeContentWith(content string, overlapping bool, rules builtins.Semant
 	var tokens []SemanticToken
 
 	// Parse the file
-	file, err := build.ParseDefault("", []byte(content))
+	file, err := parseDefault("", []byte(content))
 	if err != nil {
 		// Even with errors, try to tokenize what we can
 		// For now, just return empty

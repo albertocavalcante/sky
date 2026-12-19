@@ -6,6 +6,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
+	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
@@ -38,6 +39,8 @@ func (s *Server) publishDiagnostics(ctx context.Context, uri string, content str
 		log.Printf("checker error: %v", err)
 	}
 
+	diagnostics = append(diagnostics, indentationDiagnostics(content, path)...)
+
 	// Publish diagnostics to client
 	if diagnostics == nil {
 		diagnostics = []protocol.Diagnostic{}
@@ -56,7 +59,9 @@ func (s *Server) publishDiagnostics(ctx context.Context, uri string, content str
 // file describe exactly the given bytes, never the on-disk file; rules that
 // inspect other files (multifile rules) may still read those from disk.
 func (s *Server) lintBuffer(path, content string) ([]linter.Finding, error) {
-	return s.lintDriver.RunContent(path, []byte(content))
+	// The linter parses with buildtools; give it the same-length shadow of a
+	// tab-indented buffer (see tabindent.go), so findings keep their offsets.
+	return s.lintDriver.RunContent(path, parseableSource([]byte(content)))
 }
 
 // lintFindingToDiagnostic converts a linter finding to an LSP diagnostic.
@@ -182,4 +187,48 @@ func checkerSeverityToLSP(s checker.Severity) protocol.DiagnosticSeverity {
 	default:
 		return protocol.DiagnosticSeverityWarning
 	}
+}
+
+// indentationDiagnostics explains what tab indentation limits.
+//
+// Mixed indentation the server cannot analyze is a warning: without it the
+// buildtools parser fails and hover, definition, references, symbols, folding
+// and rename return nothing without saying why.
+//
+// Plain tab indentation is analyzed, but the formatter (buildtools, as in
+// skyfmt) does not accept it: that is an information diagnostic, shown only
+// when Starlark accepts the file and the formatter's parse fails, so a file
+// with a real syntax error gets the syntax error alone.
+func indentationDiagnostics(content, path string) []protocol.Diagnostic {
+	ind := analyzeIndentation([]byte(content))
+	rangeOf := func(line, endCol int) protocol.Range {
+		return protocol.Range{
+			Start: protocol.Position{Line: uint32(line), Character: 0},
+			End:   protocol.Position{Line: uint32(line), Character: uint32(endCol)},
+		}
+	}
+	switch {
+	case ind.Unsupported:
+		return []protocol.Diagnostic{{
+			Range:    rangeOf(ind.Line, ind.EndCol),
+			Severity: protocol.DiagnosticSeverityWarning,
+			Code:     protocol.Or_int32_string{Value: "mixed-indentation"},
+			Source:   "skyls",
+			Message: "This line mixes tab and space indentation in a way the language server cannot analyze. " +
+				"Hover, go to definition, references, symbols, folding and rename are unavailable for this file " +
+				"until the file indents consistently with spaces or tabs.",
+		}}
+	case ind.HasTabs && !ind.Rejected:
+		if _, err := formatter.Format([]byte(content), path, formatter.DetectKind(path)); err != nil {
+			return []protocol.Diagnostic{{
+				Range:    rangeOf(ind.TabLine, ind.TabEndCol),
+				Severity: protocol.DiagnosticSeverityInformation,
+				Code:     protocol.Or_int32_string{Value: "tab-indentation"},
+				Source:   "skyls",
+				Message: "The formatter does not accept tab indentation yet, so formatting this file changes nothing " +
+					"(skyfmt rejects it too). Other language features work.",
+			}}
+		}
+	}
+	return nil
 }
