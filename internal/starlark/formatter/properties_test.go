@@ -457,38 +457,20 @@ type knownFailure struct {
 
 // knownFailures lists every input excluded from a property. Keep it empty
 // unless an issue exists; remove an entry when its issue is fixed.
-var knownFailures = append(cstPanicsOnLoneQuote(), buildtoolsIndexTupleComment()...)
+var knownFailures = buildtoolsIndexTupleComment()
 
-// cstPanicsOnLoneQuote lists issue #157: the CST engine panics on a file
-// that is exactly one single quote, for every Bazel and Buck2 kind.
-//
-// REMOVE these entries, together with the knownPanicSignatures entry for
-// #157 and the corpus file testdata/fuzz/FuzzFormatCST/lone-single-quote-issue-157's
-// exclusion, when sky's CST stack is bumped past starlark-refactor-go
-// 31b0871 (the fix for #157). From then on "no panic" for ' is required.
-func cstPanicsOnLoneQuote() []knownFailure {
-	const issue = "https://github.com/albertocavalcante/sky/issues/157"
-	var out []knownFailure
-	for _, k := range []filekind.Kind{
-		filekind.KindBUILD, filekind.KindBzl, filekind.KindMODULE, filekind.KindWORKSPACE,
-		filekind.KindBzlmod, filekind.KindBUCK, filekind.KindBzlBuck,
-	} {
-		out = append(out, knownFailure{engine: "cst", kind: k, property: "no-panic", input: "'", issue: issue})
-	}
-	return out
-}
-
-// REMOVE the #157 entry below when sky's CST stack is bumped past
-// starlark-refactor-go 31b0871 (issue #157); then every panic is a failure
-// again.
-//
 // knownPanicSignatures attribute a panic to a tracked issue by a frame that
 // must appear in its stack. The fuzzer finds endless sibling inputs for one
 // root cause, so exact-input exclusion alone cannot keep a fuzz run useful;
 // matching the failing frame still lets every other panic fail the target.
-var knownPanicSignatures = []struct{ frame, issue string }{
-	{"starlark-refactor-go.normalizeStringTokenText", "https://github.com/albertocavalcante/sky/issues/157"},
-}
+// Keep it empty unless an issue exists; remove an entry when its issue is
+// fixed.
+//
+// Issue #157 (the CST engine panicked on a file that is exactly one single
+// quote) is fixed by the CST stack bump. Its input is now a hard no-panic
+// case in TestInvalidInputReturnsErrorNotPanic and in the FuzzFormatCST corpus
+// (testdata/fuzz/FuzzFormatCST/lone-single-quote-issue-157).
+var knownPanicSignatures = []struct{ frame, issue string }{}
 
 func isKnownPanic(p any) bool {
 	msg, _ := p.(string)

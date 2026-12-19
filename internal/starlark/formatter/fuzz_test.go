@@ -27,7 +27,8 @@ import (
 // A failing input that is tracked by an issue belongs in knownFailures and in
 // testdata/fuzz/<target>. Go's corpus file format cannot carry comments, so the
 // corpus file name carries the issue number (for example
-// lone-single-quote-issue-157).
+// index-tuple-comment-issue-160). Keep the corpus file after the fix as a
+// regression seed (for example lone-single-quote-issue-157).
 
 // fuzzKind maps a fuzz-provided byte onto one of propertyKinds.
 func fuzzKind(i uint8) filekind.Kind {
