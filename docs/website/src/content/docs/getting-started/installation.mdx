@@ -50,6 +50,7 @@ Then make it executable and put it on your `PATH`:
 
 ```bash
 chmod +x skyfmt-darwin-arm64
+mkdir -p ~/.local/bin
 mv skyfmt-darwin-arm64 ~/.local/bin/skyfmt
 ```
 
@@ -114,7 +115,8 @@ skyfmt -version
 skytest -version
 ```
 
-Each tool prints its version and exits. See the
+Each tool prints a version line and exits. The `v0.1.0-rc.1` binaries print
+`dev (commit none, built unknown)`. See the
 [tools overview](/sky/tools/overview/) for what each tool does.
 
 ## Coverage

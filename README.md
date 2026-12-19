@@ -32,8 +32,9 @@ for the full instructions. In short:
 
 The latest release is
 [`v0.1.0-rc.1`](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.1)
-(2026-02-06). It predates the current `main` branch. Each release asset is
-verified by `checksums.txt`.
+(2026-02-06). It predates the current `main` branch. Every plain binary in the
+release is listed in `checksums.txt`; the installation guide shows how to verify
+it.
 
 `go install` by module path with a version suffix (`@latest`, `@main`) does
 not work, because `go.mod` has a `replace` directive.

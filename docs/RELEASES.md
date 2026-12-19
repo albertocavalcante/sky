@@ -1,6 +1,7 @@
 # Snapshot Releases
 
-Sky does not use release tags yet. A build is identified by commit metadata:
+Sky has tagged two release candidates (`v0.1.0-rc.0` and `v0.1.0-rc.1`). Other
+builds are untagged and are identified by commit metadata:
 
 ```text
 v0.0.0-YYYYMMDDHHMMSS-<commit12>
