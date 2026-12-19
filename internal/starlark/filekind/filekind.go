@@ -117,11 +117,15 @@ func IsStarlarkFile(name string) bool {
 // for names that are not Starlark files, which keeps directory walks from
 // picking up unrelated files such as README.BUILD.md.
 //
-// Names are matched case-sensitively, as Bazel does. The Bazel naming rules
-// follow buildifier: BUILD, WORKSPACE and MODULE files may carry a prefix
-// (zlib.BUILD, deps.MODULE.bazel) or an infix before .bazel (BUILD.foo.bazel),
-// and WORKSPACE.bzlmod is a WORKSPACE file. Bare BUILD.<word> names such as
-// BUILD.zlib are not recognized, matching buildifier's own discovery.
+// Names are matched case-sensitively, as Bazel does. The Bazel rules are a
+// deliberate superset of buildifier's directory discovery. Everything
+// buildifier discovers is recognized: BUILD, WORKSPACE, BUILD.*.bazel,
+// BUILD.*.oss, WORKSPACE.*.bazel, WORKSPACE.*.oss and any name ending in
+// MODULE.bazel (such as deps.MODULE.bazel). On top of that, files that
+// buildifier only handles when named explicitly are also recognized, so that
+// walks reach them: *.BUILD (zlib.BUILD), *.BUILD.bazel and WORKSPACE.bzlmod.
+// REPO.bazel, VENDOR.bazel and BUCK are discovered too. Bare BUILD.<word>
+// names such as BUILD.zlib are not recognized.
 func FromFilename(name string) Kind {
 	name = filepath.Base(name)
 	switch name {
@@ -137,17 +141,21 @@ func FromFilename(name string) Kind {
 		return KindStarlark
 	}
 
+	if strings.HasSuffix(name, "MODULE.bazel") {
+		return KindMODULE
+	}
+
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	switch ext {
-	case ".bazel":
+	case ".bazel", ".oss":
 		switch {
-		case strings.HasPrefix(stem, "BUILD.") || strings.HasSuffix(stem, ".BUILD"):
+		case strings.HasPrefix(name, "BUILD."):
 			return KindBUILD
-		case strings.HasPrefix(stem, "WORKSPACE.") || strings.HasSuffix(stem, ".WORKSPACE"):
+		case strings.HasPrefix(name, "WORKSPACE."):
 			return KindWORKSPACE
-		case strings.HasSuffix(stem, ".MODULE"): // e.g. deps.MODULE.bazel
-			return KindMODULE
+		case ext == ".bazel" && len(stem) > len(".BUILD") && strings.HasSuffix(stem, ".BUILD"):
+			return KindBUILD
 		}
 	case ".BUILD": // Bazel third-party build files, e.g. zlib.BUILD
 		if stem != "" {
