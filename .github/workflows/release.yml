@@ -169,8 +169,8 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Authenticate private modules
-        uses: ./.trusted/.github/actions/setup-cst-private-auth
+      # Toolchain and module checks need no credentials, so a refused selection
+      # stops before any token is minted.
       - name: Setup Go
         uses: ./.trusted/.github/actions/setup-go-verified
       - name: Require the selected commit's own module
@@ -182,7 +182,12 @@ jobs:
             echo "::error::Snapshot refused: build must use src/go.mod without a workspace (GOMOD=$gomod, GOWORK=$gowork)"
             exit 1
           fi
+      - name: Authenticate private modules
+        uses: ./.trusted/.github/actions/setup-cst-private-auth
 
+      # Never execute code from the selected commit here (go test, go generate,
+      # scripts from src/): it would run with the tokens and could rewrite
+      # .trusted/ and ~/.gitconfig. Compile only.
       - name: Build sky minimal
         working-directory: src
         env:

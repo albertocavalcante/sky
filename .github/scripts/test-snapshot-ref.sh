@@ -154,7 +154,7 @@ reject 'outside captured main history' INPUT_REF="$untrusted"
 git -C "$repo" replace -d "$trusted" >/dev/null
 
 # Inherited git environment must not redirect or reconfigure the reads.
-git clone -q "file://$repo" "$fixture_dir/other"
+git -c advice.detachedHead=false clone -q "file://$repo" "$fixture_dir/other"
 git -C "$fixture_dir/other" checkout -q --detach "$ancestor"
 reject_in "$fixture_dir/other" 'checkout differs from captured main' GIT_DIR="$repo/.git"
 accept "$trusted" GIT_CONFIG_COUNT=1
