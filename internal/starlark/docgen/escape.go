@@ -1,0 +1,207 @@
+package docgen
+
+import (
+	"regexp"
+	"strings"
+)
+
+// escapeInline makes docstring text safe to embed in Markdown. Inline code
+// spans are kept verbatim, so documented `code` still renders as code; outside
+// them "<" and "&" are escaped (a docstring mentioning List<T> or <name> would
+// otherwise be read as HTML and vanish), and a backtick run that never closes
+// is backslash-escaped so it cannot swallow the text that follows. With cell
+// set the result is also safe inside a table cell: "|" is escaped (also inside
+// code spans, where GFM still splits cells) and line breaks become spaces.
+func escapeInline(s string, cell bool) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		switch c := s[i]; c {
+		case '`':
+			n := backtickRun(s[i:])
+			if end := closingRun(s[i+n:], n); end >= 0 {
+				span := s[i : i+n+end+n]
+				if cell {
+					span = cellText(span)
+				}
+				b.WriteString(span)
+				i += n + end + n
+			} else {
+				b.WriteString(strings.Repeat("\\`", n))
+				i += n
+			}
+		case '\\':
+			// A backslash-escaped "<" or "&" (or backslash) is literal
+			// text in CommonMark; keep the pair so it stays inert.
+			if i+1 < len(s) && (s[i+1] == '<' || s[i+1] == '&' || s[i+1] == '\\') {
+				b.WriteString(s[i : i+2])
+				i += 2
+			} else {
+				b.WriteByte(c)
+				i++
+			}
+		case '<':
+			if n := autolinkLen(s[i:]); n > 0 {
+				b.WriteString(plainOrCell(s[i:i+n], cell))
+				i += n
+			} else {
+				b.WriteString("&lt;")
+				i++
+			}
+		case '&':
+			if n := characterRefLen(s[i:]); n > 0 {
+				b.WriteString("&amp;")
+			} else {
+				b.WriteByte('&')
+			}
+			i++
+		case 'h', 'w':
+			if n := bareURLLen(s, i); n > 0 {
+				b.WriteString(plainOrCell(s[i:i+n], cell))
+				i += n
+			} else {
+				b.WriteByte(c)
+				i++
+			}
+		case '|', '\n', '\r':
+			switch {
+			case c == '|' && cell:
+				// A backslash before the pipe would pair with the escape
+				// we add, so double the backslashes that precede it.
+				cur := b.String()
+				b.WriteString(strings.Repeat(`\`, len(cur)-len(strings.TrimRight(cur, `\`))))
+				b.WriteString(`\|`)
+			case cell:
+				b.WriteByte(' ')
+			default:
+				b.WriteByte(c)
+			}
+			i++
+			if c == '\r' && i < len(s) && s[i] == '\n' {
+				i++
+			}
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	return b.String()
+}
+
+// cellText escapes pipes and flattens line breaks for a table cell.
+func cellText(s string) string {
+	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s)
+	return strings.ReplaceAll(s, "|", `\|`)
+}
+
+// escapeBlock escapes multi-line docstring prose with escapeInline. Fenced
+// code blocks pass through untouched. A line indented 4+ columns is an indented
+// code block only when it does not continue a paragraph or a list item (that is,
+// after a blank line outside any list); otherwise CommonMark treats it as
+// paragraph text, which must be escaped like any other. Paragraphs are escaped
+// as units so a code span may wrap lines.
+func escapeBlock(s string) string {
+	var out, para []string
+	flush := func() {
+		if len(para) > 0 {
+			out = append(out, escapeInline(strings.Join(para, "\n"), false))
+			para = nil
+		}
+	}
+	fence := ""
+	prevBlank := true // start of input counts as a blank line
+	inCode := false
+	inList := false
+	closedFence := false // the previous line closed a fenced block
+	for _, line := range strings.Split(s, "\n") {
+		trimmed := strings.TrimSpace(line)
+		indented := strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")
+		switch {
+		case fence != "":
+			out = append(out, line)
+			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
+				fence = ""
+				closedFence = true
+			}
+		case strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~"):
+			flush()
+			fence = strings.Repeat(trimmed[:1], len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1])))
+			out = append(out, line)
+			inCode = false
+		case trimmed == "":
+			flush()
+			out = append(out, line)
+		case indented && len(para) == 0 && !inList && (prevBlank || inCode):
+			out = append(out, line)
+			inCode = true
+		default:
+			inCode = false
+			if !indented && len(para) == 0 {
+				inList = listItem.MatchString(line)
+			} else if len(para) == 0 && listItem.MatchString(line) {
+				inList = true
+			}
+			para = append(para, line)
+		}
+		prevBlank = trimmed == "" || closedFence
+		closedFence = false
+	}
+	flush()
+	return strings.Join(out, "\n")
+}
+
+var (
+	listItem     = regexp.MustCompile(`^\s*([-*+]|[0-9]{1,9}[.)])\s`)
+	autolink     = regexp.MustCompile(`^<((?i:https?|mailto):[^\s<>]*|[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)>`)
+	characterRef = regexp.MustCompile(`^&(#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`)
+	bareURL      = regexp.MustCompile(`^(https?://|www\.)[^\s<` + "`" + `]+`)
+)
+
+// autolinkLen returns the length of a <scheme:...> or <email> autolink at the
+// start of s, or 0.
+func autolinkLen(s string) int { return len(autolink.FindString(s)) }
+
+// characterRefLen returns the length of an HTML character reference such as
+// &lt; or &#60; at the start of s, or 0.
+func characterRefLen(s string) int { return len(characterRef.FindString(s)) }
+
+// bareURLLen returns the length of a bare http(s):// or www. URL starting at
+// s[i] when it begins a word, or 0. Its "&" characters are left alone.
+func bareURLLen(s string, i int) int {
+	if i > 0 && s[i-1] != ' ' && s[i-1] != '\n' && s[i-1] != '\t' && s[i-1] != '(' {
+		return 0
+	}
+	return len(bareURL.FindString(s[i:]))
+}
+
+func plainOrCell(s string, cell bool) string {
+	if cell {
+		return cellText(s)
+	}
+	return s
+}
+
+// backtickRun returns the length of the run of backticks at the start of s.
+func backtickRun(s string) int {
+	n := 0
+	for n < len(s) && s[n] == '`' {
+		n++
+	}
+	return n
+}
+
+// closingRun returns the offset in s of the first backtick run of exactly n
+// backticks, or -1.
+func closingRun(s string, n int) int {
+	for i := 0; i < len(s); {
+		if s[i] != '`' {
+			i++
+			continue
+		}
+		run := backtickRun(s[i:])
+		if run == n {
+			return i
+		}
+		i += run
+	}
+	return -1
+}

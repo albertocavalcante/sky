@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/mdfence"
 )
 
 // MarkdownOptions configures markdown rendering.
@@ -39,11 +41,11 @@ func RenderMarkdown(w io.Writer, doc *ModuleDoc, opts MarkdownOptions) error {
 	}
 
 	// Header
-	writef(w, "# %s\n\n", title)
+	writef(w, "# %s\n\n", escapeInline(title, true))
 
 	// Module docstring
 	if doc.Docstring != "" {
-		writef(w, "%s\n\n", doc.Docstring)
+		writef(w, "%s\n\n", escapeBlock(doc.Docstring))
 	}
 
 	// Table of contents
@@ -52,9 +54,15 @@ func RenderMarkdown(w io.Writer, doc *ModuleDoc, opts MarkdownOptions) error {
 
 		if len(doc.Functions) > 0 {
 			writeln(w, "### Functions\n")
+			// The fixed headings above the function headings take their slugs
+			// first: Contents, Functions (twice: here and below) and, with
+			// globals, Variables.
+			seen := map[string]int{"contents": 1, "functions": 2}
+			if len(doc.Globals) > 0 {
+				seen["variables"] = 1
+			}
 			for _, fn := range doc.Functions {
-				anchor := toAnchor(fn.Name)
-				writef(w, "- [%s](#%s)\n", fn.Name, anchor)
+				writef(w, "- [%s](#%s)\n", fn.Name, uniqueAnchor(fn.Name, seen))
 			}
 			writeln(w, "")
 		}
@@ -62,7 +70,7 @@ func RenderMarkdown(w io.Writer, doc *ModuleDoc, opts MarkdownOptions) error {
 		if len(doc.Globals) > 0 {
 			writeln(w, "### Variables\n")
 			for _, g := range doc.Globals {
-				writef(w, "- `%s`\n", g.Name)
+				writef(w, "- %s\n", mdfence.Code(g.Name))
 			}
 			writeln(w, "")
 		}
@@ -84,9 +92,9 @@ func RenderMarkdown(w io.Writer, doc *ModuleDoc, opts MarkdownOptions) error {
 		writeln(w, "## Variables\n")
 
 		for _, g := range doc.Globals {
-			writef(w, "### `%s`\n\n", g.Name)
+			writef(w, "### %s\n\n", mdfence.Code(g.Name))
 			if g.Value != "" && g.Value != "..." {
-				writef(w, "```python\n%s = %s\n```\n\n", g.Name, g.Value)
+				writeCode(w, g.Name+" = "+g.Value)
 			}
 		}
 	}
@@ -101,7 +109,7 @@ func renderFunctionMarkdown(w io.Writer, fn FunctionDoc, opts MarkdownOptions) {
 
 	// Signature
 	sig := buildSignature(fn)
-	writef(w, "```python\n%s\n```\n\n", sig)
+	writeCode(w, sig)
 
 	// Source link
 	if opts.IncludeSourceLinks && opts.SourceBaseURL != "" {
@@ -112,7 +120,7 @@ func renderFunctionMarkdown(w io.Writer, fn FunctionDoc, opts MarkdownOptions) {
 	if fn.Parsed != nil && fn.Parsed.HasDocumentation() {
 		renderParsedDocstring(w, fn)
 	} else if fn.Docstring != "" {
-		writef(w, "%s\n\n", fn.Docstring)
+		writef(w, "%s\n\n", escapeBlock(fn.Docstring))
 	}
 
 	writeln(w, "---\n")
@@ -135,93 +143,39 @@ func buildSignature(fn FunctionDoc) string {
 func renderParsedDocstring(w io.Writer, fn FunctionDoc) {
 	p := fn.Parsed
 
-	// Summary
 	if p.Summary != "" {
-		writef(w, "%s\n\n", p.Summary)
+		writef(w, "%s\n\n", escapeBlock(p.Summary))
 	}
-
-	// Description
 	if p.Description != "" {
-		writef(w, "%s\n\n", p.Description)
+		writef(w, "%s\n\n", escapeBlock(p.Description))
 	}
 
-	// Args
-	if len(p.Args) > 0 || len(fn.Params) > 0 {
+	if rows := argRows(fn); len(rows) > 0 {
 		writeln(w, "**Arguments:**\n")
 		writeln(w, "| Name | Description |")
 		writeln(w, "|------|-------------|")
-
-		// Get all param names in order
-		paramNames := make([]string, 0, len(fn.Params))
-		for _, param := range fn.Params {
-			paramNames = append(paramNames, param.Name)
+		for _, row := range rows {
+			writef(w, "| %s | %s |\n", row.name, row.desc)
 		}
-
-		// Render params that exist in function signature
-		for _, name := range paramNames {
-			desc := p.Args[name]
-			if desc == "" {
-				desc = "*No description*"
-			}
-			// Find default value
-			var defaultStr string
-			for _, param := range fn.Params {
-				if param.Name == name && param.HasDefault {
-					defaultStr = fmt.Sprintf(" (default: `%s`)", param.Default)
-					break
-				}
-			}
-			writef(w, "| `%s` | %s%s |\n", name, desc, defaultStr)
-		}
-
-		// Render any documented params not in signature (rare but possible)
-		extra := make([]string, 0)
-		for name := range p.Args {
-			extra = append(extra, name)
-		}
-		sort.Strings(extra)
-		for _, name := range extra {
-			desc := p.Args[name]
-			found := false
-			for _, pn := range paramNames {
-				if pn == name {
-					found = true
-					break
-				}
-			}
-			if !found {
-				writef(w, "| `%s` | %s |\n", name, desc)
-			}
-		}
-
 		writeln(w, "")
 	}
 
-	// Returns
 	if p.Returns != "" {
 		writeln(w, "**Returns:**\n")
-		writef(w, "%s\n\n", p.Returns)
+		writef(w, "%s\n\n", escapeBlock(p.Returns))
 	}
 
-	// Raises
 	if len(p.Raises) > 0 {
 		writeln(w, "**Raises:**\n")
-		// Sort for consistent output
-		var names []string
-		for name := range p.Raises {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			writef(w, "- `%s`: %s\n", name, p.Raises[name])
+		for _, name := range sortedKeys(p.Raises) {
+			writef(w, "- %s: %s\n", mdfence.Code(name), escapeInline(p.Raises[name], false))
 		}
 		writeln(w, "")
 	}
 
-	// Example
 	if p.Example != "" {
 		writeln(w, "**Example:**\n")
-		writef(w, "```python\n%s\n```\n\n", p.Example)
+		writeCode(w, p.Example)
 	}
 
 	// Note, Warning, Deprecated, Todo, See Also
@@ -234,9 +188,84 @@ func renderParsedDocstring(w io.Writer, fn FunctionDoc) {
 	} {
 		if sec.body != "" {
 			writef(w, "**%s:**\n\n", sec.title)
-			writef(w, "> %s\n\n", strings.ReplaceAll(sec.body, "\n", "\n> "))
+			writef(w, "> %s\n\n", strings.ReplaceAll(escapeBlock(sec.body), "\n", "\n> "))
 		}
 	}
+}
+
+// argRow is one rendered row of the arguments table; both cells are already
+// Markdown-safe.
+type argRow struct{ name, desc string }
+
+// argRows lists the signature parameters in order, then documented arguments
+// that are not parameters, sorted by name. A parameter written *args or
+// **kwargs matches an Args entry named with or without its stars.
+func argRows(fn FunctionDoc) []argRow {
+	var rows []argRow
+	used := make(map[string]bool)
+	for _, param := range fn.Params {
+		if param.Name == "*" { // keyword-only marker, not an argument
+			continue
+		}
+		desc, key, ok := lookupArg(fn.Parsed.Args, param.Name)
+		if ok {
+			used[key] = true
+		}
+		cell := escapeInline(desc, true)
+		if desc == "" {
+			cell = "*No description*"
+		}
+		if param.HasDefault {
+			cell += " (default: " + cellText(mdfence.Code(param.Default)) + ")"
+		}
+		rows = append(rows, argRow{cellText(mdfence.Code(param.Name)), cell})
+	}
+	for _, name := range sortedKeys(fn.Parsed.Args) {
+		if !used[name] {
+			rows = append(rows, argRow{cellText(mdfence.Code(name)), escapeInline(fn.Parsed.Args[name], true)})
+		}
+	}
+	return rows
+}
+
+// lookupArg finds the documentation of a parameter, accepting the documented
+// name with or without the parameter's leading stars. key is the Args key hit.
+func lookupArg(args map[string]string, param string) (desc, key string, ok bool) {
+	bare := strings.TrimLeft(param, "*")
+	for _, k := range []string{param, bare, "*" + bare, "**" + bare} {
+		if d, found := args[k]; found {
+			return d, k, true
+		}
+	}
+	return "", "", false
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// writeCode writes content as a fenced Python code block whose fence is longer
+// than any backtick run in the content.
+func writeCode(w io.Writer, content string) {
+	fence := mdfence.Fence(content)
+	writef(w, "%spython\n%s\n%s\n\n", fence, content, fence)
+}
+
+// uniqueAnchor returns the heading anchor for name; as on GitHub, the nth
+// repeat of a heading gets the suffix -(n-1).
+func uniqueAnchor(name string, seen map[string]int) string {
+	anchor := toAnchor(name)
+	n := seen[anchor]
+	seen[anchor]++
+	if n == 0 {
+		return anchor
+	}
+	return fmt.Sprintf("%s-%d", anchor, n)
 }
 
 // toAnchor converts a name to a markdown anchor. GitHub keeps underscores.

@@ -82,32 +82,32 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 			parsed.Args = parseArgsSection(content)
 
 		case "returns", "return":
-			parsed.Returns = strings.TrimSpace(content)
+			parsed.Returns = dedentDocstring(content)
 
 		case "yields":
-			parsed.Returns = strings.TrimSpace(content) // Treat yields like returns
+			parsed.Returns = dedentDocstring(content) // Treat yields like returns
 
 		case "raises", "throws":
 			// Don't TrimSpace - parseArgsSection needs indentation to detect arg boundaries
 			parsed.Raises = parseArgsSection(content)
 
 		case "example", "examples":
-			parsed.Example = strings.TrimSpace(content)
+			parsed.Example = dedentDocstring(content)
 
 		case "note", "notes":
-			parsed.Note = strings.TrimSpace(content)
+			parsed.Note = dedentDocstring(content)
 
 		case "warning":
-			parsed.Warning = strings.TrimSpace(content)
+			parsed.Warning = dedentDocstring(content)
 
 		case "todo":
-			parsed.Todo = strings.TrimSpace(content)
+			parsed.Todo = dedentDocstring(content)
 
 		case "see also":
-			parsed.SeeAlso = strings.TrimSpace(content)
+			parsed.SeeAlso = dedentDocstring(content)
 
 		case "deprecated":
-			parsed.Deprecated = strings.TrimSpace(content)
+			parsed.Deprecated = dedentDocstring(content)
 		}
 	}
 

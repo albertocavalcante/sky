@@ -6,10 +6,11 @@
 package docgen
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
-	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
 	"go.starlark.net/syntax"
 )
 
@@ -142,8 +143,10 @@ func ExtractFile(filename string, src []byte, opts Options) (*ModuleDoc, error) 
 		}
 	}
 
-	// Sort functions by name
-	sortutil.ByName(doc.Functions, func(f FunctionDoc) string { return f.Name })
+	// Sort functions by name; a redefined function keeps source order.
+	slices.SortStableFunc(doc.Functions, func(a, b FunctionDoc) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Line, b.Line))
+	})
 
 	return doc, nil
 }
@@ -194,7 +197,10 @@ func extractParamDoc(expr syntax.Expr) ParamDoc {
 		}
 
 	case *syntax.UnaryExpr:
-		// *args or **kwargs
+		// *args or **kwargs, or a bare * that starts keyword-only parameters.
+		if p.X == nil && p.Op == syntax.STAR {
+			return ParamDoc{Name: "*"}
+		}
 		if ident, ok := p.X.(*syntax.Ident); ok {
 			prefix := ""
 			if p.Op == syntax.STAR {
@@ -223,46 +229,8 @@ func extractExprDocstring(stmt syntax.Stmt) string {
 
 	// The value is already unquoted by the parser
 	if s, ok := lit.Value.(string); ok {
-		return strings.TrimSpace(s)
+		return dedentDocstring(s)
 	}
 
 	return ""
-}
-
-// exprToString converts an expression to a string representation.
-func exprToString(expr syntax.Expr) string {
-	switch e := expr.(type) {
-	case *syntax.Ident:
-		return e.Name
-	case *syntax.Literal:
-		switch e.Token {
-		case syntax.STRING:
-			if s, ok := e.Value.(string); ok {
-				return `"` + s + `"`
-			}
-		case syntax.INT:
-			return e.Raw
-		case syntax.FLOAT:
-			return e.Raw
-		}
-	case *syntax.ListExpr:
-		return "[...]"
-	case *syntax.DictExpr:
-		return "{...}"
-	case *syntax.CallExpr:
-		if fn, ok := e.Fn.(*syntax.Ident); ok {
-			return fn.Name + "(...)"
-		}
-		return "(...)"
-	}
-	return "..."
-}
-
-// truncateValue returns a string representation of a value, truncated if too long.
-func truncateValue(expr syntax.Expr) string {
-	s := exprToString(expr)
-	if len(s) > 50 {
-		return s[:47] + "..."
-	}
-	return s
 }
