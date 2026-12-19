@@ -182,10 +182,10 @@ cat script.star | skyfmt -type=default
 
 ## Compatibility profiles and the buildifier oracle test
 
-skyfmt takes no style options, like `gofmt`. The file type picks a fixed profile, and each profile is a compatibility target with a reference tool as its oracle:
+skyfmt takes no style options, like `gofmt`. The file type picks a fixed profile, and each profile is a compatibility target with a reference tool as its oracle. Only the `bazel` profile is checked against its oracle today; the `buck2` oracle test is still open on [issue #140](https://github.com/albertocavalcante/sky/issues/140):
 
-| Files | Profile | Oracle |
-|-------|---------|--------|
+| Files | Profile | Target oracle |
+|-------|---------|---------------|
 | `BUILD`, `BUILD.bazel`, `*.bzl`, `WORKSPACE`, `MODULE.bazel` | `bazel` | `buildifier` |
 | `BUCK`, `TARGETS`, Buck2 `*.bzl` | `buck2` | `starlark_fmt` |
 | Plain `*.star`, `*.sky` | `starlark` | skyfmt's own golden files |
