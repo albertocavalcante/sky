@@ -30,8 +30,8 @@ description: |
 
   Cleanup
   -------
-  - Tokens auto-expire after 1h. The git config entries are scoped to
-    the runner's $HOME and disappear when the runner is recycled.
+  - octo-sts/action revokes each token in its post step at job end; an
+    unrevoked token expires after 1h. The git config entries stay in $HOME.
 
 runs:
   using: composite
