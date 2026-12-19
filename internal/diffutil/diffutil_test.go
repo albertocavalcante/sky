@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -109,6 +110,9 @@ func TestHeaderNames(t *testing.T) {
 		{"control byte", "c\x01.bzl", `"a/c\001.bzl"`, `"b/c\001.bzl"`},
 	}
 	for _, tc := range cases {
+		if tc.name == "quote and backslash" && runtime.GOOS == "windows" {
+			continue // backslash is a path separator there
+		}
 		from, to := headerNames(tc.path)
 		if from != tc.from || to != tc.to {
 			t.Errorf("%s: headerNames(%q) = %q, %q; want %q, %q", tc.name, tc.path, from, to, tc.from, tc.to)
@@ -148,5 +152,30 @@ func TestUnifiedFileAppliesWithGit(t *testing.T) {
 				t.Errorf("patched = %q", got)
 			}
 		})
+	}
+}
+
+// An absolute path spelled through a symlinked working directory is still
+// recognised as inside it.
+func TestHeaderNamesSymlinkedWorkingDirectory(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(root, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "f.bzl"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Chdir(link) // PWD is the symlinked spelling
+	from, to := headerNames(filepath.Join(real, "f.bzl"))
+	if from != "a/f.bzl" || to != "b/f.bzl" {
+		t.Errorf("headerNames = %q, %q; want a/f.bzl, b/f.bzl", from, to)
 	}
 }

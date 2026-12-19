@@ -39,8 +39,16 @@ func headerNames(path string) (from, to string) {
 		if err != nil {
 			return unprefixed(name)
 		}
-		rel, err := filepath.Rel(wd, name)
-		if err != nil || outside(rel) {
+		rel, ok := within(wd, name)
+		if !ok {
+			// The working directory or the file may be spelled through a symlink.
+			rwd, err1 := filepath.EvalSymlinks(wd)
+			rname, err2 := filepath.EvalSymlinks(name)
+			if err1 == nil && err2 == nil {
+				rel, ok = within(rwd, rname)
+			}
+		}
+		if !ok {
 			return unprefixed(name)
 		}
 		name = rel
@@ -49,6 +57,15 @@ func headerNames(path string) (from, to string) {
 	}
 	name = filepath.ToSlash(name)
 	return quote("a/" + name), quote("b/" + name)
+}
+
+// within returns name relative to dir, and whether it lies inside dir.
+func within(dir, name string) (string, bool) {
+	rel, err := filepath.Rel(dir, name)
+	if err != nil || outside(rel) {
+		return "", false
+	}
+	return rel, true
 }
 
 func unprefixed(name string) (from, to string) {

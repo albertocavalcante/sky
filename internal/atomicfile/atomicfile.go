@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Write atomically replaces path with data. The temporary file is created
@@ -35,7 +36,7 @@ func Write(path string, data []byte, perm os.FileMode) error {
 // The original bytes survive any failure, because nothing is truncated: the
 // content goes to a temporary file in the target's directory, is fsynced and
 // renamed over the target. The directory must therefore be writable; if it is
-// not, Replace fails naming the file and the directory and leaves everything
+// not, Replace fails naming the directory and leaves everything
 // untouched. The fsync costs a few milliseconds per file (about 5 ms on macOS,
 // which flushes the drive cache) and is what makes a crash leave either the old
 // or the new content.
@@ -45,6 +46,7 @@ func Write(path string, data []byte, perm os.FileMode) error {
 // they differ from the caller's, extended attributes and ACLs, or the
 // setuid/setgid/sticky bits.
 func Replace(path string, data []byte, perm os.FileMode) error {
+	existed := false
 	target, err := filepath.EvalSymlinks(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -60,23 +62,56 @@ func Replace(path string, data []byte, perm os.FileMode) error {
 			return err
 		}
 		if !fi.Mode().IsRegular() {
-			return fmt.Errorf("%s is not a regular file (%s)", path, fi.Mode().Type())
+			return fmt.Errorf("%s is %s, not a regular file", path, kind(fi.Mode()))
 		}
-		// Lstat said regular, so this open cannot block on a FIFO.
-		f, err := os.OpenFile(target, os.O_WRONLY, 0)
+		existed = true
+		// The target could be swapped for a FIFO after the Lstat; O_NONBLOCK
+		// makes that open fail (ENXIO) instead of blocking.
+		f, err := os.OpenFile(target, os.O_WRONLY|openNonblock, 0)
 		if err != nil {
 			return err
 		}
 		_ = f.Close()
 	}
 	if err := Write(target, data, perm); err != nil {
-		if errors.Is(err, fs.ErrPermission) {
-			return fmt.Errorf("directory %s is not writable (a temporary file is needed to replace %s atomically): %w",
-				filepath.Dir(target), filepath.Base(target), fs.ErrPermission)
-		}
-		return err
+		return explainWriteError(err, target, existed)
 	}
 	return nil
+}
+
+// explainWriteError rewrites a failure to create the temporary file in the
+// target's directory, which would otherwise name a hidden temp file. Every
+// other error (rename, write, sync) is returned unchanged.
+func explainWriteError(err error, target string, existed bool) error {
+	dir := filepath.Dir(target)
+	var pe *fs.PathError
+	if !errors.As(err, &pe) || pe.Op != "open" || filepath.Dir(pe.Path) != dir || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	if base := filepath.Base(pe.Path); !strings.HasPrefix(base, ".t") && !strings.HasPrefix(base, ".u") {
+		return err
+	}
+	what := "write " + filepath.Base(target)
+	if existed {
+		what = "replace " + filepath.Base(target)
+	}
+	return fmt.Errorf("directory %s is not writable (a temporary file is needed to %s atomically): %w", dir, what, pe.Err)
+}
+
+// kind names a non-regular file type for error messages.
+func kind(m os.FileMode) string {
+	switch {
+	case m.IsDir():
+		return "a directory"
+	case m&os.ModeNamedPipe != 0:
+		return "a FIFO"
+	case m&os.ModeSocket != 0:
+		return "a socket"
+	case m&os.ModeDevice != 0:
+		return "a device"
+	default:
+		return "a special file"
+	}
 }
 
 // WriteExact atomically replaces path with data and gives the new file

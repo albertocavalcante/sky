@@ -256,6 +256,8 @@ skylint --fix --diff .
 ```
 
 <Aside type="note">
+Fixes are written atomically: a temporary file is renamed over the original, so the file's directory must be writable (a read-only file or directory is reported as an error and the file is left unchanged). Symlinks are followed.
+
 When fixes conflict (multiple fixes for the same line), skylint applies the first fix and skips conflicting ones. Run `skylint --fix` again to apply remaining fixes.
 </Aside>
 

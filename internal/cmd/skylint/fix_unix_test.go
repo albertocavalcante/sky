@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const fixHelperEnv = "SKYLINT_FIX_HELPER"
@@ -36,7 +37,9 @@ func TestFixWriteFailureKeepsOriginal(t *testing.T) {
 	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("sh", "-c", `ulimit -f 1 && exec "$0" -test.run='^TestFixHelper$'`, os.Args[0])
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", `ulimit -f 1 && exec "$0" -test.run='^TestFixHelper$'`, os.Args[0])
 	cmd.Env = append(os.Environ(), fixHelperEnv+"="+file)
 	out, err := cmd.CombinedOutput()
 	var ee *exec.ExitError

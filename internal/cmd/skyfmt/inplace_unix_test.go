@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const unformatted = "def foo():\n  return   1\n"
@@ -196,10 +198,12 @@ func TestWriteHelper(t *testing.T) {
 		t.Skip("child process only")
 	}
 	var out, errb bytes.Buffer
-	if RunWithIO(context.Background(), []string{"-w", file}, nil, &out, &errb) == exitError {
-		os.Exit(3)
+	code := RunWithIO(context.Background(), []string{"-w", file}, nil, &out, &errb)
+	if code == exitError && strings.Contains(errb.String(), "file too large") {
+		os.Exit(3) // the write failed with EFBIG, as the size limit demands
 	}
-	os.Exit(0)
+	os.Stderr.WriteString("unexpected result: code " + strconv.Itoa(code) + ": " + errb.String())
+	os.Exit(4)
 }
 
 // The data-loss repro: a write that fails midway (file size limit) must leave
@@ -210,7 +214,9 @@ func TestWriteFailureKeepsOriginal(t *testing.T) {
 	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("sh", "-c", `ulimit -f 1 && exec "$0" -test.run='^TestWriteHelper$'`, os.Args[0])
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", `ulimit -f 1 && exec "$0" -test.run='^TestWriteHelper$'`, os.Args[0])
 	cmd.Env = append(os.Environ(), writeHelperEnv+"="+file)
 	out, err := cmd.CombinedOutput()
 	var ee *exec.ExitError

@@ -39,7 +39,7 @@ cat BUILD.bazel | skyfmt
 
 | Flag | Description |
 |------|-------------|
-| `-w` | Write result to file instead of stdout |
+| `-w` | Write result to file instead of stdout. The write is atomic (a temporary file is renamed over the original), so the file's directory must be writable; symlinks are followed and read-only files are left alone |
 | `-d` | Display diff instead of formatted output |
 | `--check` | Exit with non-zero status if files need formatting |
 | `-type` | Explicit file type: `build`, `bzl`, `workspace`, `module`, `default` |

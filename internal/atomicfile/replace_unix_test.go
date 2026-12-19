@@ -3,6 +3,7 @@
 package atomicfile
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -38,7 +39,9 @@ func TestReplaceFailedWriteKeepsOriginal(t *testing.T) {
 	if err := os.WriteFile(path, []byte(orig), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("sh", "-c", `ulimit -f 1 && exec "$0" -test.run='^TestReplaceHelper$'`, os.Args[0])
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", `ulimit -f 1 && exec "$0" -test.run='^TestReplaceHelper$'`, os.Args[0])
 	cmd.Env = append(os.Environ(), helperEnv+"="+path)
 	out, err := cmd.CombinedOutput()
 	var ee *exec.ExitError
@@ -203,7 +206,7 @@ func TestReplaceRefusesNonRegularFiles(t *testing.T) {
 		go func() { done <- Replace(p, []byte("x"), 0o644) }()
 		select {
 		case err := <-done:
-			if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			if err == nil || !strings.Contains(err.Error(), "not a regular file") || strings.Contains(err.Error(), "FIFO") != (p == fifo) {
 				t.Errorf("Replace(%s) = %v, want a not-a-regular-file error", p, err)
 			}
 		case <-time.After(5 * time.Second):
@@ -229,4 +232,75 @@ func mustReadDir(t *testing.T, dir string) []string {
 		names = append(names, e.Name())
 	}
 	return names
+}
+
+func TestReplaceMessagesNameTheFileType(t *testing.T) {
+	dir := t.TempDir()
+	err := Replace(dir, []byte("x"), 0o644)
+	if err == nil || !strings.Contains(err.Error(), "is a directory") || strings.Contains(err.Error(), "d---") {
+		t.Errorf("directory target: %v", err)
+	}
+}
+
+func TestReplaceNewFileInReadOnlyDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(dir, 0o755) }()
+	err := Replace(filepath.Join(dir, "new.bzl"), []byte("x"), 0o644)
+	if err == nil || !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("err = %v, want a permission error", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "directory "+dir+" is not writable") || !strings.Contains(msg, "write new.bzl") || strings.Contains(msg, "replace") || strings.Contains(msg, "/.") {
+		t.Errorf("message = %q", msg)
+	}
+}
+
+// Only a failure to create the temporary file means "directory not writable".
+// Other permission errors (for example rename in a sticky directory) keep
+// their own text.
+func TestExplainWriteErrorKeepsOtherErrors(t *testing.T) {
+	rename := &os.LinkError{Op: "rename", Old: "/d/.t1", New: "/d/f.bzl", Err: syscall.EPERM}
+	if got := explainWriteError(rename, "/d/f.bzl", true); got != error(rename) {
+		t.Errorf("rename error rewritten: %v", got)
+	}
+	elsewhere := &fs.PathError{Op: "open", Path: "/other/.t1", Err: syscall.EACCES}
+	if got := explainWriteError(elsewhere, "/d/f.bzl", true); got != error(elsewhere) {
+		t.Errorf("unrelated open error rewritten: %v", got)
+	}
+	tmp := &fs.PathError{Op: "open", Path: "/d/.t1", Err: syscall.EACCES}
+	got := explainWriteError(tmp, "/d/f.bzl", true)
+	if !strings.Contains(got.Error(), "directory /d is not writable") || !errors.Is(got, syscall.EACCES) || strings.Contains(got.Error(), ".t1") {
+		t.Errorf("temp-file error = %v", got)
+	}
+}
+
+// Opening a FIFO without a reader must fail rather than block, which is what
+// protects Replace from a target swapped for a FIFO after its type check.
+func TestOpenNonblockDoesNotBlockOnFIFO(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "p")
+	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+		t.Skipf("mkfifo unavailable: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		f, err := os.OpenFile(fifo, os.O_WRONLY|openNonblock, 0)
+		if err == nil {
+			_ = f.Close()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("open of a reader-less FIFO succeeded")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("open blocked")
+	}
 }

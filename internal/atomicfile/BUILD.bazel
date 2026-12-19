@@ -2,7 +2,11 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "atomicfile",
-    srcs = ["atomicfile.go"],
+    srcs = [
+        "atomicfile.go",
+        "nonblock_other.go",
+        "nonblock_unix.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/atomicfile",
     visibility = ["//:__subpackages__"],
 )
