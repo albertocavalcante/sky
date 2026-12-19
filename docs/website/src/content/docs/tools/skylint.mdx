@@ -258,7 +258,7 @@ skylint --fix --diff .
 <Aside type="note">
 Fixes are written atomically: a temporary file is renamed over the original, so the file's directory must be writable (a read-only file or directory is reported as an error and the file is left unchanged). Symlinks are followed.
 
-When fixes conflict (they overlap or start at the same place), skylint applies the first in file order and skips the others; identical fixes, such as one `load` needed by several findings, are applied once. Run `skylint --fix` again to apply remaining fixes.
+When fixes conflict (they overlap or start at the same place), skylint applies the first in file order and skips the others. Identical fixes, such as one `load` needed by several findings, are applied once, and new lines inserted at the same place (such as two different `load` statements) are inserted together, sorted. Run `skylint --fix` again to apply remaining fixes.
 </Aside>
 
 A fix for a buildtools rule makes the same syntax change as
@@ -269,7 +269,8 @@ A fix for a buildtools rule makes the same syntax change as
   must already be in buildifier's layout. Statements outside the edit are not
   touched. The file's line endings are kept.
 - Deleting a statement (an unused `load`) removes its lines and keeps the
-  comments above it.
+  comments above it, followed by a blank line so they do not attach to the
+  next statement.
 
 A fix is offered only when skylint can show it is safe. Otherwise the finding
 is reported without a fix, and the reason is one of these:
@@ -277,6 +278,9 @@ is reported without a fix, and the reason is one of these:
 - the edited statements do not parse back to the fixed syntax tree;
 - the edit would delete or change a comment (except for `skylark-comment`,
   whose fix rewords comments);
+- the edit deletes a statement whose kept comments hold a `skylint:`,
+  `buildifier:` or `buildozer:` directive, which could then apply to the
+  next statement;
 - an unchanged statement inside the edit is not in buildifier's layout;
 - a multi-line string would move to another column;
 - the edit touches a line where the rule is suppressed;
