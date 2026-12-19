@@ -316,3 +316,73 @@ func TestDuplicateFunctionAnchors(t *testing.T) {
 		}
 	}
 }
+
+func TestAutolinkAllowList(t *testing.T) {
+	kept := []string{"<https://example.com>", "<HTTP://example.com/a?b=1&c=2>", "<mailto:a@b.co>", "<MailTo:a@b.co>", "<a.b@example.com>"}
+	for _, in := range kept {
+		if got := escapeInline(in, false); got != in {
+			t.Errorf("escapeInline(%q) = %q, want unchanged", in, got)
+		}
+	}
+	escaped := map[string]string{
+		"<javascript:alert(1)>":      "&lt;javascript:alert(1)>",
+		"<JAVASCRIPT:alert(1)>":      "&lt;JAVASCRIPT:alert(1)>",
+		"<JavaScript:alert(1)>":      "&lt;JavaScript:alert(1)>",
+		"<data:text/html,x>":         "&lt;data:text/html,x>",
+		"<vbscript:x>":               "&lt;vbscript:x>",
+		"<ftp://example.com>":        "&lt;ftp://example.com>",
+		"<xhttps://example.com>":     "&lt;xhttps://example.com>",
+		"<javascript:x@example.com>": "&lt;javascript:x@example.com>",
+	}
+	for in, want := range escaped {
+		if got := escapeInline(in, false); got != want {
+			t.Errorf("escapeInline(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestFunctionNamedLikeFixedHeading(t *testing.T) {
+	out := render(t, extract(t, "X = 1\ndef contents(): pass\ndef functions(): pass\ndef variables(): pass\n"))
+	for _, want := range []string{"- [contents](#contents-1)\n", "- [functions](#functions-2)\n", "- [variables](#variables-1)\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	// Without globals there is no Variables heading before the functions.
+	out = render(t, extract(t, "def variables(): pass\n"))
+	if !strings.Contains(out, "- [variables](#variables)\n") {
+		t.Errorf("no-globals anchor:\n%s", out)
+	}
+}
+
+func TestBackslashEscapedMarkupStaysInert(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{`a \<b> c`, `a \<b> c`},
+		{`R\&D`, `R\&D`},
+		{`\<script>alert(1)</script>`, `\<script>alert(1)&lt;/script>`},
+		{`\\<script>`, `\\&lt;script>`},
+		{`\\\<b>`, `\\\<b>`},
+	}
+	for _, tc := range tests {
+		if got := escapeInline(tc.in, false); got != tc.want {
+			t.Errorf("escapeInline(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestBacktickEndsBareURL(t *testing.T) {
+	got := escapeInline("see https://e.com/a`b and more", false)
+	if want := "see https://e.com/a\\`b and more"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := escapeInline("https://e.com/`x`", false); got != "https://e.com/`x`" {
+		t.Errorf("balanced span after URL: %q", got)
+	}
+}
+
+func TestIndentedCodeAfterFenceKept(t *testing.T) {
+	in := "```\nx\n```\n    <raw> code"
+	if got := escapeBlock(in); got != in {
+		t.Errorf("got %q", got)
+	}
+}

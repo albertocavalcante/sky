@@ -29,6 +29,16 @@ func escapeInline(s string, cell bool) string {
 				b.WriteString(strings.Repeat("\\`", n))
 				i += n
 			}
+		case '\\':
+			// A backslash-escaped "<" or "&" (or backslash) is literal
+			// text in CommonMark; keep the pair so it stays inert.
+			if i+1 < len(s) && (s[i+1] == '<' || s[i+1] == '&' || s[i+1] == '\\') {
+				b.WriteString(s[i : i+2])
+				i += 2
+			} else {
+				b.WriteByte(c)
+				i++
+			}
 		case '<':
 			if n := autolinkLen(s[i:]); n > 0 {
 				b.WriteString(plainOrCell(s[i:i+n], cell))
@@ -101,6 +111,7 @@ func escapeBlock(s string) string {
 	prevBlank := true // start of input counts as a blank line
 	inCode := false
 	inList := false
+	closedFence := false // the previous line closed a fenced block
 	for _, line := range strings.Split(s, "\n") {
 		trimmed := strings.TrimSpace(line)
 		indented := strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")
@@ -109,6 +120,7 @@ func escapeBlock(s string) string {
 			out = append(out, line)
 			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
 				fence = ""
+				closedFence = true
 			}
 		case strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~"):
 			flush()
@@ -130,7 +142,8 @@ func escapeBlock(s string) string {
 			}
 			para = append(para, line)
 		}
-		prevBlank = trimmed == ""
+		prevBlank = trimmed == "" || closedFence
+		closedFence = false
 	}
 	flush()
 	return strings.Join(out, "\n")
@@ -138,9 +151,9 @@ func escapeBlock(s string) string {
 
 var (
 	listItem     = regexp.MustCompile(`^\s*([-*+]|[0-9]{1,9}[.)])\s`)
-	autolink     = regexp.MustCompile(`^<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*|[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)>`)
+	autolink     = regexp.MustCompile(`^<((?i:https?|mailto):[^\s<>]*|[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)>`)
 	characterRef = regexp.MustCompile(`^&(#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`)
-	bareURL      = regexp.MustCompile(`^(https?://|www\.)[^\s<]+`)
+	bareURL      = regexp.MustCompile(`^(https?://|www\.)[^\s<` + "`" + `]+`)
 )
 
 // autolinkLen returns the length of a <scheme:...> or <email> autolink at the

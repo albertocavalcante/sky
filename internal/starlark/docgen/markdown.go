@@ -54,7 +54,13 @@ func RenderMarkdown(w io.Writer, doc *ModuleDoc, opts MarkdownOptions) error {
 
 		if len(doc.Functions) > 0 {
 			writeln(w, "### Functions\n")
-			seen := make(map[string]int)
+			// The fixed headings above the function headings take their slugs
+			// first: Contents, Functions (twice: here and below) and, with
+			// globals, Variables.
+			seen := map[string]int{"contents": 1, "functions": 2}
+			if len(doc.Globals) > 0 {
+				seen["variables"] = 1
+			}
 			for _, fn := range doc.Functions {
 				writef(w, "- [%s](#%s)\n", fn.Name, uniqueAnchor(fn.Name, seen))
 			}
