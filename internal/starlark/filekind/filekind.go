@@ -1,7 +1,10 @@
 // Package filekind defines the types of Starlark files recognized by the SKY toolchain.
 package filekind
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"strings"
+)
 
 // Kind represents the type of Starlark file.
 type Kind string
@@ -103,30 +106,70 @@ func AllKinds() []Kind {
 // IsStarlarkFile returns true if the filename is a recognized Starlark file.
 // Supports files from: Bazel, Buck2, Pants, Please, Tilt, Copybara, Skycfg,
 // Kurtosis, Drone CI, Isopod, Cirrus CI, and generic Starlark.
+//
+// It is the discovery predicate used by directory walks and is defined in
+// terms of [FromFilename], so every discovered file has a known kind.
 func IsStarlarkFile(name string) bool {
-	// Exact filename matches (no extension)
+	return FromFilename(name) != KindUnknown
+}
+
+// FromFilename classifies a file by its base name. It returns [KindUnknown]
+// for names that are not Starlark files, which keeps directory walks from
+// picking up unrelated files such as README.BUILD.md.
+//
+// Names are matched case-sensitively, as Bazel does. The Bazel naming rules
+// follow buildifier: BUILD, WORKSPACE and MODULE files may carry a prefix
+// (zlib.BUILD, deps.MODULE.bazel) or an infix before .bazel (BUILD.foo.bazel),
+// and WORKSPACE.bzlmod is a WORKSPACE file. Bare BUILD.<word> names such as
+// BUILD.zlib are not recognized, matching buildifier's own discovery.
+func FromFilename(name string) Kind {
+	name = filepath.Base(name)
 	switch name {
-	case "BUILD", "BUILD.bazel", "WORKSPACE", "WORKSPACE.bazel", "MODULE.bazel", // Bazel
-		"BUCK",     // Buck2
-		"Tiltfile": // Tilt (Kubernetes dev)
-		return true
+	case "BUILD", "BUILD.bazel":
+		return KindBUILD
+	case "WORKSPACE", "WORKSPACE.bazel", "WORKSPACE.bzlmod":
+		return KindWORKSPACE
+	case "MODULE.bazel":
+		return KindMODULE
+	case "BUCK":
+		return KindBUCK
+	case "Tiltfile", "REPO.bazel", "VENDOR.bazel":
+		return KindStarlark
 	}
-	// Extension-based matches
+
 	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
 	switch ext {
-	case ".bzl", // Bazel/Buck2 extensions
-		".bxl",      // Buck2 BXL (Buck2 Extension Language)
-		".star",     // Generic Starlark (Kurtosis, Drone CI, Cirrus CI, Qri, etc.)
+	case ".bazel":
+		switch {
+		case strings.HasPrefix(stem, "BUILD.") || strings.HasSuffix(stem, ".BUILD"):
+			return KindBUILD
+		case strings.HasPrefix(stem, "WORKSPACE.") || strings.HasSuffix(stem, ".WORKSPACE"):
+			return KindWORKSPACE
+		case strings.HasSuffix(stem, ".MODULE"): // e.g. deps.MODULE.bazel
+			return KindMODULE
+		}
+	case ".BUILD": // Bazel third-party build files, e.g. zlib.BUILD
+		if stem != "" {
+			return KindBUILD
+		}
+	case ".bzl": // Bazel/Buck2 extensions
+		return KindBzl
+	case ".bxl": // Buck2 BXL (Buck2 Extension Language)
+		return KindBzlBuck
+	case ".plz": // Please Build
+		return KindBUILD
+	case ".skyi": // Type stubs
+		return KindSkyI
+	case ".star", // Generic Starlark (Kurtosis, Drone CI, Cirrus CI, Qri, etc.)
 		".starlark", // Full extension variant
 		".sky",      // Skycfg, Copybara (.bara.sky)
-		".skyi",     // Type stubs
 		".axl",      // Starlark config files
 		".ipd",      // Isopod (Kubernetes)
-		".plz",      // Please Build
 		".pconf",    // Protoconf config
 		".pinc",     // Protoconf include
 		".mpconf":   // Protoconf mutable config
-		return true
+		return KindStarlark
 	}
-	return false
+	return KindUnknown
 }

@@ -78,7 +78,9 @@ skyfmt recognizes and formats a wide variety of Starlark files:
 | `.plz` | Please Build |
 | `.pconf`, `.pinc`, `.mpconf` | Protoconf |
 
-Special files (no extension): `BUILD`, `BUILD.bazel`, `WORKSPACE`, `WORKSPACE.bazel`, `MODULE.bazel`, `BUCK`, `Tiltfile`
+Special files: `BUILD`, `BUILD.bazel`, `WORKSPACE`, `WORKSPACE.bazel`, `WORKSPACE.bzlmod`, `MODULE.bazel`, `REPO.bazel`, `VENDOR.bazel`, `BUCK`, `Tiltfile`
+
+Bazel naming variants, matched case-sensitively like buildifier: `*.BUILD` (for example `zlib.BUILD`), `*.BUILD.bazel`, `BUILD.*.bazel`, `WORKSPACE.*.bazel` and `*.MODULE.bazel` (for example `deps.MODULE.bazel`). Bare `BUILD.<word>` names such as `BUILD.zlib`, and non-Starlark files such as `README.BUILD.md`, are not discovered when walking a directory; pass them explicitly instead.
 
 ## Directory Handling
 

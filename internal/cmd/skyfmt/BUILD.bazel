@@ -20,6 +20,7 @@ go_library(
 go_test(
     name = "skyfmt_test",
     srcs = [
+        "discovery_test.go",
         "compare_test.go",
         "fifo_unix_test.go",
         "inplace_unix_test.go",
