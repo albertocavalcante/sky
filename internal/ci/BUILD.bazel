@@ -11,13 +11,17 @@ go_library(
     ],
     importpath = "github.com/albertocavalcante/sky/internal/ci",
     visibility = ["//:__subpackages__"],
-    deps = ["//internal/skyconfig"],
+    deps = [
+        "//internal/mdfence",
+        "//internal/skyconfig",
+    ],
 )
 
 go_test(
     name = "ci_test",
     srcs = [
         "ci_test.go",
+        "github_summary_test.go",
         "input_test.go",
     ],
     embed = [":ci"],

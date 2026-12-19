@@ -52,6 +52,8 @@ func FindConfigFile(dir string) (string, error)
 
 ### Per-tool config sections:
 
+> **Proposal.** Only `[test]`, `[test.coverage]` and `[lint]` (with the keys in the configuration reference) are supported today; `lint.config`, `lint.fix` and `[format]` below are rejected as unknown keys.
+
 ```toml
 # sky.toml
 [lint]

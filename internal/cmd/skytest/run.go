@@ -76,6 +76,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		parallelFlag        string
 		configFlag          string
 		configTimeoutFlag   time.Duration
+		allowEmptyFlag      bool
 	)
 
 	fs := flag.NewFlagSet("skytest", flag.ContinueOnError)
@@ -89,6 +90,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	fs.BoolVar(&recursiveFlag, "r", false, "search directories recursively")
 	fs.StringVar(&prefixFlag, "prefix", "", "test function prefix (default: from config or test_)")
 	fs.BoolVar(&durationFlag, "duration", false, "show test durations")
+	fs.BoolVar(&allowEmptyFlag, "allow-empty", false, "do not fail when -k/-m matches no test (for example in a CI shard)")
 	fs.StringVar(&filterFlag, "k", "", "filter tests by name pattern (supports 'not' prefix)")
 	fs.StringVar(&markerFilter, "m", "", "filter tests by marker (supports 'not' prefix, e.g., '-m slow', '-m \"not slow\"')")
 	fs.Var(&preludeFlags, "prelude", "prelude file to load before tests (can be specified multiple times)")
@@ -215,7 +217,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 			cfg, err = skyconfig.LoadConfig(configFlag)
 		}
 		if err != nil {
-			writef(stderr, "skytest: loading config %s: %v\n", configFlag, err)
+			writef(stderr, "skytest: %v\n", err)
 			return exitError
 		}
 	} else {
@@ -294,23 +296,19 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		paths = []string{"."}
 	}
 
-	// Parse paths for :: syntax (file::test_name)
-	// fileTestNames maps file paths to specific test names
-	fileTestNames := make(map[string][]string)
-	var cleanPaths []string
-	for _, p := range paths {
-		if idx := strings.Index(p, "::"); idx != -1 {
-			filePath := p[:idx]
-			testName := p[idx+2:]
-			fileTestNames[filePath] = append(fileTestNames[filePath], testName)
-			cleanPaths = append(cleanPaths, filePath)
-		} else {
-			cleanPaths = append(cleanPaths, p)
-		}
+	// Parse paths for :: syntax (path::test_name).
+	cleanPaths, selectors, err := parseSelectors(paths)
+	if err != nil {
+		writef(stderr, "skytest: %v\n", err)
+		return exitError
 	}
 
 	// Discover test files
-	files, err := tester.ExpandPaths(cleanPaths, nil, recursiveFlag)
+	var onSkip func(string)
+	if effectiveVerbose {
+		onSkip = func(dir string) { writef(stderr, "skytest: skipping directory %s\n", dir) }
+	}
+	files, err := tester.ExpandPathsFunc(cleanPaths, nil, recursiveFlag, onSkip)
 	if err != nil {
 		writef(stderr, "skytest: %v\n", err)
 		return exitError
@@ -388,9 +386,14 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		}
 	}
 
+	selection := selectionInput{
+		Files: files, Selectors: selectors, Filter: filterFlag, Marker: markerFilter,
+		Recursive: recursiveFlag, AllowEmpty: allowEmptyFlag,
+	}
+
 	// Watch mode
 	if watchFlag {
-		return runWatchMode(files, opts, fileTestNames, reporter, affectedOnlyFlag, stdout, stderr)
+		return runWatchMode(files, opts, selection, reporter, affectedOnlyFlag, stdout, stderr)
 	}
 
 	// Determine parallelism level
@@ -400,9 +403,9 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	var result *tester.RunResult
 	var runErr error
 	if workers > 1 && len(files) > 1 {
-		result, runErr = runParallel(files, workers, opts, fileTestNames, reporter, stdout, stderr)
+		result, runErr = runParallel(files, workers, opts, selectors, reporter, stdout, stderr)
 	} else {
-		result, runErr = runSequential(files, opts, fileTestNames, reporter, stdout, stderr)
+		result, runErr = runSequential(files, opts, selectors, reporter, stdout, stderr)
 	}
 
 	if runErr != nil {
@@ -415,17 +418,24 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	// file must already be fully on disk by then.
 	// EXPERIMENTAL: Coverage collection requires starlark-go-x with OnExec hook.
 	// TODO(upstream): Remove experimental note once OnExec is merged.
+	coverageErr := false
 	if effectiveCoverage && coverageRunner != nil {
 		// A stale report's exact mode is applied to the temp file before the
 		// rename (no umask, no path-based chmod that could follow a symlink).
 		if err := writeCoverageReport(coverageRunner, effectiveCoverageOut, coverageMode, hadStaleReport, stderr); err != nil {
+			// The report was explicitly requested, so a missing one must
+			// fail the run (after the summary, so test output is not lost).
 			writef(stderr, "skytest: coverage: %v\n", err)
-			// Don't fail the run for coverage errors, just warn
+			coverageErr = true
 		}
 	}
 
 	// Report summary
 	reporter.ReportSummary(stdout, result)
+
+	// A requested selection that ran nothing is an error, not a pass: a typo
+	// in a test name or -k pattern must not look like a green run.
+	selectionErr := reportSelection(result, selection, stderr)
 
 	// Enforce coverage.fail_under after the report is on disk, with the same
 	// contract as sky-ci --coverage-threshold: exit 2 when the threshold
@@ -442,7 +452,23 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	if result.HasFailures() {
 		return exitFailed
 	}
+	if selectionErr || coverageErr {
+		return exitError
+	}
 	return gateCode
+}
+
+// reportSelection prints the problems and notes from checkSelection and
+// returns true if there was a problem.
+func reportSelection(result *tester.RunResult, in selectionInput, stderr io.Writer) bool {
+	problems, notes := checkSelection(result, in)
+	for _, n := range notes {
+		writef(stderr, "skytest: %s\n", n)
+	}
+	for _, p := range problems {
+		writef(stderr, "skytest: %s\n", p)
+	}
+	return len(problems) > 0
 }
 
 // checkCoverageThreshold compares measured coverage with coverage.fail_under.
@@ -550,7 +576,7 @@ func writeln(w io.Writer, args ...any) {
 func runWatchMode(
 	files []string,
 	opts tester.Options,
-	fileTestNames map[string][]string,
+	sel selectionInput,
 	reporter tester.Reporter,
 	affectedOnly bool,
 	stdout, stderr io.Writer,
@@ -586,7 +612,7 @@ func runWatchMode(
 	writef(stdout, "   Press Ctrl+C to stop.\n\n")
 
 	// Run initial tests
-	runTests(files, opts, fileTestNames, reporter, stdout, stderr)
+	runTests(files, opts, sel, reporter, stdout, stderr)
 
 	// Set up signal handling for graceful shutdown
 	sigCh := make(chan os.Signal, 1)
@@ -623,7 +649,7 @@ func runWatchMode(
 				writef(stderr, "skytest: refreshing dependencies: %v\n", err)
 			}
 
-			runTests(filesToRun, opts, fileTestNames, reporter, stdout, stderr)
+			runTests(filesToRun, opts, sel, reporter, stdout, stderr)
 
 			writef(stdout, "\n🔍 Watching for changes...\n")
 
@@ -637,7 +663,7 @@ func runWatchMode(
 func runTests(
 	files []string,
 	opts tester.Options,
-	fileTestNames map[string][]string,
+	sel selectionInput,
 	reporter tester.Reporter,
 	stdout, stderr io.Writer,
 ) {
@@ -663,19 +689,9 @@ func runTests(
 			absPath = file
 		}
 
-		// Check if this file has specific test names from :: syntax
-		var testNames []string
-		for origPath, names := range fileTestNames {
-			origAbs, _ := filepath.Abs(origPath)
-			if origPath == file || origAbs == absPath {
-				testNames = names
-				break
-			}
-		}
-
 		// Create a runner with the appropriate test names for this file
 		fileOpts := opts
-		fileOpts.TestNames = testNames
+		fileOpts.TestNames = testNamesFor(file, sel.Selectors)
 		fileRunner := tester.New(fileOpts)
 
 		fileResult, err := fileRunner.RunFile(absPath, src)
@@ -704,6 +720,11 @@ func runTests(
 
 	// Report summary
 	reporter.ReportSummary(stdout, result)
+
+	// Watch mode never exits on a bad selection, but must still say so.
+	// sel.Files stays the full discovered list: with --affected-only, files is
+	// only a subset and a selector covering none of it is not an error.
+	reportSelection(result, sel, stderr)
 }
 
 // parseParallelism parses the -j flag value and returns the number of workers.
@@ -729,7 +750,7 @@ func parseParallelism(flag string) int {
 func runSequential(
 	files []string,
 	opts tester.Options,
-	fileTestNames map[string][]string,
+	selectors []selector,
 	reporter tester.Reporter,
 	stdout, _ io.Writer,
 ) (*tester.RunResult, error) {
@@ -754,19 +775,9 @@ func runSequential(
 			absPath = file
 		}
 
-		// Check if this file has specific test names from :: syntax
-		var testNames []string
-		for origPath, names := range fileTestNames {
-			origAbs, _ := filepath.Abs(origPath)
-			if origPath == file || origAbs == absPath {
-				testNames = names
-				break
-			}
-		}
-
 		// Create a runner with the appropriate test names for this file
 		fileOpts := opts
-		fileOpts.TestNames = testNames
+		fileOpts.TestNames = testNamesFor(file, selectors)
 		fileRunner := tester.New(fileOpts)
 
 		fileResult, err := fileRunner.RunFile(absPath, src)
@@ -808,7 +819,7 @@ func runParallel(
 	files []string,
 	workers int,
 	opts tester.Options,
-	fileTestNames map[string][]string,
+	selectors []selector,
 	reporter tester.Reporter,
 	stdout, _ io.Writer,
 ) (*tester.RunResult, error) {
@@ -846,7 +857,7 @@ func runParallel(
 					continue // Drain the channel but don't process
 				}
 
-				result := runFileForParallel(file, opts, fileTestNames, reporter)
+				result := runFileForParallel(file, opts, selectors, reporter)
 				results <- result
 
 				// Set stop flag on error or fail-fast failure
@@ -915,7 +926,7 @@ func runParallel(
 func runFileForParallel(
 	file string,
 	opts tester.Options,
-	fileTestNames map[string][]string,
+	selectors []selector,
 	reporter tester.Reporter,
 ) fileRunResult {
 	result := fileRunResult{file: file}
@@ -932,19 +943,9 @@ func runFileForParallel(
 		absPath = file
 	}
 
-	// Check if this file has specific test names from :: syntax
-	var testNames []string
-	for origPath, names := range fileTestNames {
-		origAbs, _ := filepath.Abs(origPath)
-		if origPath == file || origAbs == absPath {
-			testNames = names
-			break
-		}
-	}
-
 	// Create a runner with the appropriate test names for this file
 	fileOpts := opts
-	fileOpts.TestNames = testNames
+	fileOpts.TestNames = testNamesFor(file, selectors)
 	fileRunner := tester.New(fileOpts)
 
 	fileResult, err := fileRunner.RunFile(absPath, src)

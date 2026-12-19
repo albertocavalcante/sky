@@ -105,6 +105,8 @@ CLI flags always override config file settings. The full precedence order is:
 
 ## TOML Configuration Reference
 
+> **Note:** Unknown keys are errors. A misspelled key such as `fail_unde` under `[test.coverage]` is rejected with a message naming the file and the key (and a "did you mean" suggestion), instead of being silently ignored. This applies to `sky.toml`, `config.sky` and `sky.star`. Keys are case-sensitive, and only the `[test]`, `[test.coverage]` and `[lint]` keys listed below are valid. There is no escape hatch for forward compatibility: a config that uses a key added in a newer sky is rejected by an older binary.
+
 ### Complete Example
 
 ```toml

@@ -5,8 +5,12 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/albertocavalcante/sky/internal/mdfence"
 )
 
 // Reporter formats test results for output.
@@ -34,6 +38,12 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 			return err
 		}
 		return nil
+	}
+
+	if len(result.Tests) > 0 {
+		if _, err := fmt.Fprintf(w, "FILE  %s\n", displayPath(result.File)); err != nil {
+			return err
+		}
 	}
 
 	for _, t := range result.Tests {
@@ -308,17 +318,18 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 				}
 
 				_, _ = fmt.Fprintf(w, "<details>\n")
-				_, _ = fmt.Fprintf(w, "<summary><code>%s::%s</code></summary>\n", fr.File, t.Name)
+				_, _ = fmt.Fprintf(w, "<summary><code>%s</code></summary>\n", mdfence.HTMLText(fr.File+"::"+t.Name))
 				_, _ = fmt.Fprintln(w)
-				_, _ = fmt.Fprintln(w, "```")
+				var errStr string
 				if t.Error != nil {
-					// Indent error message for readability
-					errStr := t.Error.Error()
-					for _, line := range strings.Split(errStr, "\n") {
-						_, _ = fmt.Fprintln(w, line)
-					}
+					errStr = t.Error.Error()
 				}
-				_, _ = fmt.Fprintln(w, "```")
+				fence := mdfence.Fence(errStr)
+				_, _ = fmt.Fprintln(w, fence)
+				if errStr != "" {
+					_, _ = fmt.Fprintln(w, errStr)
+				}
+				_, _ = fmt.Fprintln(w, fence)
 				_, _ = fmt.Fprintln(w)
 				_, _ = fmt.Fprintln(w, "</details>")
 				_, _ = fmt.Fprintln(w)
@@ -338,9 +349,9 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 				}
 
 				if t.SkipReason != "" {
-					_, _ = fmt.Fprintf(w, "- `%s::%s` - %s\n", fr.File, t.Name, t.SkipReason)
+					_, _ = fmt.Fprintf(w, "- %s - %s\n", mdfence.Code(fr.File+"::"+t.Name), mdfence.HTMLText(t.SkipReason))
 				} else {
-					_, _ = fmt.Fprintf(w, "- `%s::%s`\n", fr.File, t.Name)
+					_, _ = fmt.Fprintf(w, "- %s\n", mdfence.Code(fr.File+"::"+t.Name))
 				}
 			}
 		}
@@ -619,4 +630,21 @@ func escapeGitHubValue(s string) string {
 	s = strings.ReplaceAll(s, ":", "%3A")
 	s = strings.ReplaceAll(s, ",", "%2C")
 	return s
+}
+
+// displayPath shows file relative to the working directory when it lies below
+// it, so output is stable across checkouts; otherwise it is returned as is.
+func displayPath(file string) string {
+	if !filepath.IsAbs(file) {
+		return file
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return file
+	}
+	rel, err := filepath.Rel(cwd, file)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return file
+	}
+	return rel
 }

@@ -707,18 +707,22 @@ func (r *Runner) matchesMarkerFilter(testMeta TestMeta) bool {
 
 // matchesFilter checks if a test name matches the current filter options.
 func (r *Runner) matchesFilter(name string) bool {
-	// Check TestNames first (from :: syntax)
+	// A ::name selector narrows the run; -k then applies on top of it.
 	if len(r.opts.TestNames) > 0 {
 		base := name
 		if i := strings.IndexByte(name, '['); i >= 0 {
 			base = name[:i] // parametrized: test_x[case] matches test_x
 		}
+		selected := false
 		for _, allowed := range r.opts.TestNames {
 			if name == allowed || base == allowed {
-				return true
+				selected = true
+				break
 			}
 		}
-		return false
+		if !selected {
+			return false
+		}
 	}
 
 	// Check Filter pattern (from -k flag)

@@ -1,10 +1,13 @@
 package ci
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/mdfence"
 )
 
 // GitHubHandler outputs test results in GitHub Actions format.
@@ -101,18 +104,19 @@ func (h *GitHubHandler) writeSummary(results *TestResults) error {
 		println(f, "<details>")
 		println(f, "<summary>❌ Failed Tests</summary>")
 		println(f)
-		println(f, "```")
+		var body strings.Builder
 		for _, file := range results.Results {
 			for _, test := range file.Tests {
 				if !test.Passed {
-					printf(f, "%s::%s\n", filepath.Base(file.File), test.Name)
+					fmt.Fprintf(&body, "%s::%s\n", filepath.Base(file.File), test.Name)
 					if test.Error != "" {
-						printf(f, "  %s\n", test.Error)
+						fmt.Fprintf(&body, "  %s\n", test.Error)
 					}
 				}
 			}
 		}
-		println(f, "```")
+		fence := mdfence.Fence(body.String())
+		printf(f, "%s\n%s%s\n", fence, body.String(), fence)
 		println(f, "</details>")
 	}
 
