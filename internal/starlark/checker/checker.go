@@ -107,6 +107,11 @@ type Options struct {
 	// These are typically core Starlark builtins like 'len', 'str', etc.
 	Universal map[string]bool
 
+	// Open reports that the host may predeclare names that Predeclared does
+	// not list. An undefined name is then a warning with code "unknown-name"
+	// instead of an error with code "undefined".
+	Open bool
+
 	// ReportUnused enables reporting of unused bindings.
 	ReportUnused bool
 }
@@ -204,13 +209,23 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 	if err := resolve.File(f, isPredeclared, isUniversal); err != nil {
 		// Resolution errors indicate undefined names
 		if errList, ok := err.(resolve.ErrorList); ok {
+			var unknown map[syntax.Position]bool
+			if c.opts.Open {
+				unknown = undefinedNamePositions(f)
+			}
 			for _, e := range errList {
-				diagnostics = append(diagnostics, Diagnostic{
+				d := Diagnostic{
 					Pos:      e.Pos,
 					Severity: SeverityError,
 					Code:     "undefined",
 					Message:  e.Msg,
-				})
+				}
+				if unknown[e.Pos] {
+					// The host may provide a name the environment lacks.
+					d.Severity = SeverityWarning
+					d.Code = "unknown-name"
+				}
+				diagnostics = append(diagnostics, d)
 			}
 		} else {
 			return nil, fmt.Errorf("resolving: %w", err)
@@ -230,6 +245,21 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 	)
 
 	return diagnostics, nil
+}
+
+// undefinedNamePositions returns the positions of the identifiers the
+// resolver could not bind. Other resolver errors are not at these positions.
+func undefinedNamePositions(f *syntax.File) map[syntax.Position]bool {
+	positions := make(map[syntax.Position]bool)
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if id, ok := n.(*syntax.Ident); ok {
+			if b, ok := id.Binding.(*resolve.Binding); ok && b.Scope == resolve.Undefined {
+				positions[id.NamePos] = true
+			}
+		}
+		return true
+	})
+	return positions
 }
 
 // findUnusedBindings walks the AST to find unused variable bindings.

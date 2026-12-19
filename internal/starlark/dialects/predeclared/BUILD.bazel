@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "predeclared",
+    srcs = [
+        "data.go",
+        "environment.go",
+        "native_rules.go",
+    ],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/starlark/builtins",
+        "//internal/starlark/filekind",
+    ],
+)
+
+go_test(
+    name = "predeclared_test",
+    srcs = ["environment_test.go"],
+    embed = [":predeclared"],
+    deps = [
+        "//internal/starlark/builtins/loader",
+        "//internal/starlark/checker",
+        "//internal/starlark/classifier",
+        "//internal/starlark/filekind",
+    ],
+)

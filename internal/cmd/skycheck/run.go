@@ -11,8 +11,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/version"
 )
@@ -37,6 +41,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		versionFlag           bool
 		quietFlag             bool
 		formatFlag, sarifRoot string
+		extraNames            []string
 	)
 
 	fs := flag.NewFlagSet("skycheck", flag.ContinueOnError)
@@ -46,6 +51,11 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	fs.StringVar(&sarifRoot, "sarif-root", ".", "checkout root for SARIF source paths")
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 	fs.BoolVar(&quietFlag, "quiet", false, "only output errors, suppress warnings")
+	fs.Func("predeclared", "comma-separated names to treat as predeclared in every file (repeatable)", func(value string) error {
+		names, err := parseNames(value)
+		extraNames = append(extraNames, names...)
+		return err
+	})
 
 	fs.Usage = func() {
 		writeln(stderr, "Usage: skycheck [flags] <files...>")
@@ -53,7 +63,8 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		writeln(stderr, "Static analysis for Starlark files.")
 		writeln(stderr)
 		writeln(stderr, "Checks for:")
-		writeln(stderr, "  - Undefined names")
+		writeln(stderr, "  - Undefined names (each file kind gets its dialect's builtins,")
+		writeln(stderr, "    e.g. Bazel rules in BUILD files and module() in MODULE.bazel)")
 		writeln(stderr, "  - Unused local variables")
 		writeln(stderr, "  - Parse errors")
 		writeln(stderr)
@@ -65,6 +76,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		writeln(stderr, "  skycheck *.star                 # Check multiple files")
 		writeln(stderr, "  skycheck --json file.star       # Output as JSON")
 		writeln(stderr, "  skycheck --format=sarif src/    # Output as SARIF 2.1.0")
+		writeln(stderr, "  skycheck --predeclared=my_rule .  # Accept a host builtin skycheck does not know")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -144,9 +156,8 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		return exitOK
 	}
 
-	// Create checker with default options
-	opts := checker.DefaultOptions()
-	c := checker.New(opts)
+	// Each file gets the predeclared names of its dialect and kind.
+	checkFile := newFileChecker(classifier.NewDefaultClassifier(), predeclared.Provider{}, extraNames)
 
 	// Check all files
 	result.FileCount = len(files)
@@ -163,7 +174,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 			sources[path] = src
 		}
 
-		diags, err := c.CheckFile(path, src)
+		diags, err := checkFile(path, src)
 		if err != nil {
 			if formatFlag == "sarif" {
 				failures = append(failures, err.Error())
@@ -171,7 +182,6 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 			}
 			return failed(err)
 		}
-
 		result.Diagnostics = append(result.Diagnostics, diags...)
 	}
 
@@ -279,6 +289,54 @@ func outputJSON(w io.Writer, result checker.Result) int {
 		return exitWarning
 	}
 	return exitOK
+}
+
+// newFileChecker returns a function that checks a file with the environment
+// the provider reports for the file's dialect and kind, plus the extra names.
+// Files of the same dialect and kind share a checker.
+func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, extra []string) func(path string, src []byte) ([]checker.Diagnostic, error) {
+	type key struct {
+		dialect string
+		kind    filekind.Kind
+	}
+	cache := make(map[key]*checker.Checker)
+	return func(path string, src []byte) ([]checker.Diagnostic, error) {
+		class, err := cl.Classify(path)
+		if err != nil {
+			return nil, fmt.Errorf("classifying %s: %w", path, err)
+		}
+		k := key{class.Dialect, class.FileKind}
+		c, ok := cache[k]
+		if !ok {
+			opts := checker.OptionsFor(p, k.dialect, k.kind).WithEnvironment(builtins.Environment{Names: extra})
+			c = checker.New(opts)
+			cache[k] = c
+		}
+		return c.CheckFile(path, src)
+	}
+}
+
+// parseNames splits a comma-separated list of Starlark identifiers.
+func parseNames(value string) ([]string, error) {
+	names := strings.Split(value, ",")
+	for _, name := range names {
+		if !isIdentifier(name) {
+			return nil, fmt.Errorf("%q is not a Starlark identifier", name)
+		}
+	}
+	return names, nil
+}
+
+func isIdentifier(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i, r := range name {
+		if r != '_' && !unicode.IsLetter(r) && (i == 0 || !unicode.IsDigit(r)) {
+			return false
+		}
+	}
+	return true
 }
 
 // expandPath expands a path to a list of files to check.

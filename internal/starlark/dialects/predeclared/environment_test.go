@@ -1,0 +1,170 @@
+package predeclared
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/builtins/loader"
+	"github.com/albertocavalcante/sky/internal/starlark/checker"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+)
+
+// TestEnvironment checks, per file name, which names resolve and how an
+// unknown name is reported. Files are classified as the tools classify them.
+func TestEnvironment(t *testing.T) {
+	tests := []struct {
+		file      string
+		defined   []string
+		undefined []string // names that do not resolve
+		open      bool     // undefined names are warnings, not errors
+	}{
+		{
+			file:      "BUILD.bazel",
+			defined:   []string{"glob", "select", "package", "package_group", "licenses", "exports_files", "package_name", "repo_name", "existing_rules", "depset", "json", "proto", "environment_group", "cc_library", "filegroup", "genrule", "config_setting", "test_suite", "alias", "starlark_doc_extract", "py_library"},
+			undefined: []string{"struct", "Label", "DefaultInfo", "module", "bazel_dep", "rule", "attr", "provider", "native", "workspace", "repo", "cc_libary"},
+			open:      true,
+		},
+		{
+			file:      "zlib.BUILD",
+			defined:   []string{"glob", "cc_library"},
+			undefined: []string{"module"},
+			open:      true,
+		},
+		{
+			file:      "defs.bzl",
+			defined:   []string{"rule", "attr", "provider", "struct", "depset", "select", "native", "aspect", "macro", "repository_rule", "module_extension", "tag_class", "transition", "Label", "visibility", "json", "proto", "DefaultInfo", "OutputGroupInfo", "CcInfo", "CcSharedLibraryInfo", "JavaInfo", "config_common", "platform_common", "testing"},
+			undefined: []string{"glob", "package", "cc_library", "http_archive", "local_repository", "module", "bazel_dep", "ToolchainInfo", "strcut"},
+			open:      true,
+		},
+		{
+			file:      "MODULE.bazel",
+			defined:   []string{"module", "bazel_dep", "use_extension", "use_repo", "use_repo_rule", "register_toolchains", "register_execution_platforms", "single_version_override", "multiple_version_override", "archive_override", "git_override", "local_path_override", "include", "inject_repo", "override_repo"},
+			undefined: []string{"glob", "select", "rule", "cc_library", "workspace", "load_extension"},
+		},
+		{
+			file:      "deps.MODULE.bazel",
+			defined:   []string{"bazel_dep", "use_repo"},
+			undefined: []string{"glob"},
+		},
+		{
+			file:      "WORKSPACE",
+			defined:   []string{"workspace", "register_toolchains", "register_execution_platforms", "bind", "local_repository", "new_local_repository"},
+			undefined: []string{"module", "bazel_dep", "glob", "rule"},
+			open:      true,
+		},
+		{
+			file:      "REPO.bazel",
+			defined:   []string{"repo", "ignore_directories"},
+			undefined: []string{"module", "glob", "package"},
+		},
+		{
+			file:      "BUCK",
+			defined:   []string{"glob", "select", "read_config", "package_name", "host_info", "struct", "load_symbols", "rule_exists", "read_package_value", "oncall", "native"},
+			undefined: []string{"module", "bazel_dep", "attr", "cxx_library"},
+			open:      true,
+		},
+		{
+			file:      "VENDOR.bazel",
+			defined:   []string{"ignore", "pin"},
+			undefined: []string{"glob", "bazel_dep"},
+		},
+		{
+			file:      "query.bxl",
+			defined:   []string{"bxl", "cli_args", "glob", "struct"},
+			undefined: []string{"bazel_dep"},
+			open:      true,
+		},
+		{
+			file:      "lib.star",
+			defined:   []string{"len", "print", "None"},
+			undefined: []string{"glob", "select", "struct", "rule", "module", "cc_library", "json"},
+		},
+		{
+			file:      "Tiltfile",
+			defined:   []string{"len"},
+			undefined: []string{"glob", "cc_library"},
+		},
+		{
+			// Please Build files are plain Starlark to the classifier.
+			file:      "BUILD.plz",
+			defined:   []string{"len"},
+			undefined: []string{"glob", "cc_library"},
+		},
+	}
+	cl := classifier.NewDefaultClassifier()
+	for _, tt := range tests {
+		t.Run(tt.file, func(t *testing.T) {
+			class, err := cl.Classify(tt.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := checker.OptionsFor(Provider{}, class.Dialect, class.FileKind)
+			opts.ReportUnused = false
+			c := checker.New(opts)
+			for _, name := range tt.defined {
+				if diags := check(t, c, tt.file, name); len(diags) != 0 {
+					t.Errorf("%s: %s should be predeclared, got %v", tt.file, name, diags)
+				}
+			}
+			wantCode, wantSeverity := "undefined", checker.SeverityError
+			if tt.open {
+				wantCode, wantSeverity = "unknown-name", checker.SeverityWarning
+			}
+			for _, name := range tt.undefined {
+				diags := check(t, c, tt.file, name)
+				if len(diags) != 1 || diags[0].Code != wantCode || diags[0].Severity != wantSeverity {
+					t.Errorf("%s: %s should be reported as %s %s, got %v", tt.file, name, wantSeverity, wantCode, diags)
+				}
+			}
+		})
+	}
+}
+
+func check(t *testing.T, c *checker.Checker, file, name string) []checker.Diagnostic {
+	t.Helper()
+	diags, err := c.CheckFile(file, []byte("_x = "+name+"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return diags
+}
+
+// Unsupported dialects and kinds are reported as unknown, so callers do not
+// mistake an empty environment for a complete one.
+func TestEnvironment_Unknown(t *testing.T) {
+	for _, tc := range []struct {
+		dialect string
+		kind    filekind.Kind
+	}{
+		{"tilt", filekind.KindStarlark},
+		{"", filekind.KindBUILD},
+		{"bazel", filekind.KindSkyI},
+		{"buck2", filekind.KindBUILD},
+	} {
+		if env, known := (Provider{}).Environment(tc.dialect, tc.kind); known {
+			t.Errorf("Environment(%q, %q) = %v, true; want unknown", tc.dialect, tc.kind, env)
+		}
+	}
+}
+
+// native_rules.go must match the builtin data it is generated from, so the
+// data stays the single source of native rule names.
+func TestNativeRulesMatchBuiltinData(t *testing.T) {
+	p := loader.NewProtoProvider()
+	for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindWORKSPACE} {
+		documented, err := p.Builtins("bazel", kind)
+		if err != nil || len(documented.Functions) == 0 {
+			t.Fatalf("Builtins(bazel, %s) = %d functions, %v; want rules", kind, len(documented.Functions), err)
+		}
+		var want []string
+		for _, fn := range documented.Functions {
+			want = append(want, fn.Name)
+		}
+		slices.Sort(want)
+		want = slices.Compact(want)
+		if got := bazelNativeRules[kind]; !slices.Equal(got, want) {
+			t.Errorf("native_rules.go for %s is stale; run go generate in this package\ngot  %v\nwant %v", kind, got, want)
+		}
+	}
+}

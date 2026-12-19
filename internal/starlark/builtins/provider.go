@@ -170,6 +170,28 @@ type SemanticProvider interface {
 	SemanticRules(dialect string, kind filekind.Kind) SemanticRules
 }
 
+// Environment lists the names a host binds before a file runs, in addition
+// to the core Starlark universe. Unlike [Builtins], which documents what a
+// file may call, an environment must name every binding it knows, documented
+// or not, because a checker reports any other name as undefined.
+type Environment struct {
+	// Names are the predeclared names. Callers treat the slice as read-only.
+	Names []string
+
+	// Open reports that the host can bind names the data does not list, such
+	// as Bazel native rules, which change between versions and with flags.
+	// A name outside the environment then cannot be called undefined with
+	// certainty.
+	Open bool
+}
+
+// EnvironmentProvider optionally reports the predeclared environment of a
+// file. It returns false when it does not know the dialect and file kind;
+// callers then check the file as plain Starlark rather than accept any name.
+type EnvironmentProvider interface {
+	Environment(dialect string, kind filekind.Kind) (Environment, bool)
+}
+
 // ModuleProvider optionally supplies predeclared modules for a document.
 // Completion offers each module name and, after a dot, its methods as
 // functions and its fields as constants. Without this capability no modules

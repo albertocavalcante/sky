@@ -40,6 +40,7 @@ skycheck --quiet file.star
 | `--format` | Output format: `text`, `json`, or `sarif`; conflicts with `--json` unless set to `json` |
 | `--sarif-root` | Checkout root for SARIF source URIs; defaults to the current directory |
 | `--quiet` | Only output errors, suppress warnings |
+| `--predeclared` | Comma-separated names to treat as predeclared in every file; repeatable. See [Predeclared names](#predeclared-names) |
 | `--version` | Print version and exit |
 
 SARIF mode always writes a report and retains the normal exit codes and any
@@ -81,6 +82,10 @@ def example():
     return undefined_variable  # Error: undefined name
 ```
 
+Names the host predeclares for the file's kind, such as `glob` and
+`cc_library` in a Bazel `BUILD` file, are not undefined. See
+[Predeclared names](#predeclared-names).
+
 ### Unused Local Variables
 
 Variables that are defined but never used:
@@ -100,14 +105,80 @@ def broken(
     # Missing closing parenthesis - parse error
 ```
 
+## Predeclared names
+
+Every file is checked against the names its host binds before the file
+runs. skycheck classifies each file by name, the same way skyls and skylint
+do, and gives it the core Starlark builtins (`len`, `print`, `None` and the
+rest of the [specification](https://github.com/bazelbuild/starlark/blob/master/spec.md#built-in-constants-and-functions))
+plus the host globals for its kind:
+
+| File | Classified as | Also predeclared | Unknown names |
+|------|---------------|------------------|---------------|
+| `BUILD`, `BUILD.bazel`, `*.BUILD`, `BUILD.*.bazel` | Bazel BUILD | Native rules (`cc_library`, `filegroup`, `genrule`, `config_setting`, ...), `glob`, `select`, `package`, `package_group`, `licenses`, `exports_files`, `package_name`, `repo_name`, `existing_rules`, `subpackages`, `depset`, `json` and the rest of [BUILD globals](https://bazel.build/rules/lib/globals/build). Not `struct` or `native` | `unknown-name` warning |
+| `*.bzl` | Bazel .bzl | `rule`, `attr`, `provider`, `struct`, `depset`, `select`, `native`, `aspect`, `macro`, `repository_rule`, `module_extension`, `tag_class`, `transition`, `Label`, `visibility`, `json`, top-level modules such as `config_common` and `platform_common`, and providers such as `DefaultInfo`, `OutputGroupInfo` and `CcInfo` ([.bzl globals](https://bazel.build/rules/lib/globals/bzl), [top-level modules](https://bazel.build/rules/lib/toplevel), [providers](https://bazel.build/rules/lib/providers)) | `unknown-name` warning |
+| `MODULE.bazel`, `*.MODULE.bazel` | Bazel MODULE | `module`, `bazel_dep`, `use_extension`, `use_repo`, `use_repo_rule`, `include`, `register_toolchains`, `register_execution_platforms`, `inject_repo`, `override_repo`, `flag_alias` and the `*_override` functions ([MODULE.bazel globals](https://bazel.build/rules/lib/globals/module)) | `undefined` error |
+| `WORKSPACE`, `WORKSPACE.bazel`, `WORKSPACE.bzlmod` | Bazel WORKSPACE | `workspace`, `bind`, `register_toolchains`, `register_execution_platforms`, and native repository rules such as `local_repository` | `unknown-name` warning |
+| `REPO.bazel`, `VENDOR.bazel` | Bazel repository files | `repo` and `ignore_directories` ([REPO.bazel](https://bazel.build/rules/lib/globals/repo)); `ignore` and `pin` ([VENDOR.bazel](https://bazel.build/rules/lib/globals/vendor)). Both files accept all four | `undefined` error |
+| `BUCK`, `*.bxl` | Buck2 | [Build API globals](https://buck2.build/docs/api/build/) such as `glob`, `select`, `read_config`, `package_name`, `host_info`, `load_symbols`, `struct` and `json`, and the prelude's `native`. Not the prelude's rules | `unknown-name` warning |
+| `*.star`, `*.sky`, `Tiltfile` and other Starlark files | Plain Starlark | Nothing | `undefined` error |
+
+Bazel's set of native rules depends on the Bazel version and its flags, and
+many rules have moved from Bazel itself into `rules_*` modules. A Buck2
+`BUCK` file sees every rule of the repository's own prelude, such as
+`cxx_library`. skycheck cannot know all of these, so in those files a name
+that is not defined, loaded or known is reported as an `unknown-name`
+**warning** rather than an `undefined` error. A misspelt rule such as `cc_libary` is still reported, and the run
+still exits non-zero (2), but `--quiet` hides it. `MODULE.bazel`,
+`REPO.bazel` and `VENDOR.bazel` have small fixed APIs, so an unknown name
+there is an error. Plain Starlark files get no host names: hosts such as Tilt
+or Copybara are not recognized from the file name, so pass their names with
+`--predeclared`.
+
+Files are classified by name only, so a Buck2 `.bzl` file is checked as a
+Bazel `.bzl` file, and Buck2-only names such as `read_config` there are
+`unknown-name` warnings.
+
+### Adding names
+
+Pass names the host provides that skycheck does not know with
+`--predeclared`. They are added to every file:
+
+```bash
+# A native rule from a newer Bazel, and a custom macro injected by a prelude
+skycheck --predeclared=my_native_rule,company_library .
+
+# Tilt's builtins in a Tiltfile
+skycheck --predeclared=docker_build,k8s_yaml,k8s_resource,local_resource Tiltfile
+```
+
+The flag can be repeated. There is no flag to remove a predeclared name.
+
+### Where the names come from
+
+- Native rules come from the builtin data skyls uses for completion and
+  hover, generated from `bazel info build-language` by
+  `tools/extract-bazel-builtins`. `go generate` in
+  `internal/starlark/dialects/predeclared` copies their names into
+  `native_rules.go`, and a test fails when the copy falls behind the data.
+  The few native rules of Bazel 9.0.0 that the data predates, such as
+  `starlark_doc_extract`, are listed with the host globals.
+- The host globals are listed in
+  `internal/starlark/dialects/predeclared/data.go`. Bazel's come from the API
+  reference pages linked above and were checked against Bazel 9.0.0 by
+  referencing each name in a probe workspace; Buck2's come from the Buck2
+  build API reference and were checked the same way. Names that newer Bazel
+  versions removed stay listed, so files written for older versions still
+  check cleanly.
+
 ## Output Formats
 
 ### Text Output (Default)
 
 ```bash
 $ skycheck lib.star
-lib.star:10:5: error: undefined: helper_function [undefined-name]
-lib.star:15:9: warning: local variable 'temp' is unused [unused-variable]
+lib.star:10:5: error: undefined: helper_function [undefined]
+lib.star:15:9: warning: local variable "temp" is assigned but never used [unused]
 
 Found 1 error(s) and 1 warning(s) in 1 file(s)
 ```
@@ -135,7 +206,7 @@ $ skycheck --json lib.star
       "line": 10,
       "column": 5,
       "severity": "error",
-      "code": "undefined-name",
+      "code": "undefined",
       "message": "undefined: helper_function"
     },
     {
@@ -143,8 +214,8 @@ $ skycheck --json lib.star
       "line": 15,
       "column": 9,
       "severity": "warning",
-      "code": "unused-variable",
-      "message": "local variable 'temp' is unused"
+      "code": "unused",
+      "message": "local variable \"temp\" is assigned but never used"
     }
   ]
 }
@@ -154,8 +225,9 @@ $ skycheck --json lib.star
 
 | Code | Severity | Description |
 |------|----------|-------------|
-| `undefined-name` | Error | Reference to undefined variable or function |
-| `unused-variable` | Warning | Local variable defined but never used |
+| `undefined` | Error | Reference to an undefined name in a file whose predeclared names are fully known, or another name-resolution error |
+| `unknown-name` | Warning | Reference to a name that is not defined, loaded or a known builtin, in a file whose host can predeclare more names (Bazel `BUILD`, `WORKSPACE` and `.bzl` files, Buck2 `BUCK` files) |
+| `unused` | Warning | Local variable defined but never used |
 | `parse-error` | Error | Syntax error in the file |
 
 ## CI Integration
