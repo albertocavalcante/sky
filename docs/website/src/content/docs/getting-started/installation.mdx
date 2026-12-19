@@ -123,9 +123,9 @@ Building from source is meant for contributors. It needs:
   1.26.9 (Go 1.21 or later) downloads and uses `go1.26.9` automatically. A newer
   local Go is used as is.
 - **Access to private modules.** `go.mod` depends on
-  `starlark-cst-go`, `bazel-cst-go`, `buck2-cst-go`, `starlark-format-go` and
-  `starlark-refactor-go`, which are private repositories. You need read access
-  to them, Git credentials that work for HTTPS clones of
+  `starlark-cst-go`, `bazel-cst-go`, `buck2-cst-go`, `starlark-format-go`,
+  `starlark-refactor-go` and `cst-go`, which are private repositories. You need
+  read access to them, Git credentials that work for HTTPS clones of
   `github.com/albertocavalcante/*`, and
   `GOPRIVATE=github.com/albertocavalcante/*` in your environment so Go does not
   use the public module proxy for them. Without these, `go build` fails while
