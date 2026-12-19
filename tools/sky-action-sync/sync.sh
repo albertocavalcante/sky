@@ -17,9 +17,10 @@
 #   - branch missing (empty repository): create it
 #   - branch at the mirrored head: nothing to do
 #   - branch behind (an ancestor): fast-forward push
-#   - branch ahead: nothing to do only when its tip is exactly the mirror of a
-#     newer first-parent source commit that this clone has (an older run that
-#     finished after a newer one); otherwise an error
+#   - branch ahead of the mirror: an error. The workflow publishes the tip of
+#     main and runs one at a time, so the destination is never legitimately
+#     ahead; extra commits there were pushed by someone else, even when they
+#     are the exact mirror of an unmerged branch or tag
 #   - anything else (diverged): an error for a human to resolve
 #
 # Usage:
@@ -170,9 +171,31 @@ git cat-file -e "$source_commit:$prefix" 2>/dev/null ||
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# is_trailer_block TEXT: every line is "Key: value" or a continuation line.
-is_trailer_block() {
-  ! grep -qvE '^([A-Za-z0-9][A-Za-z0-9-]*: .*|[[:space:]]+.*)$' <<<"$1"
+# build_message RAW TRAILER: print the message of the raw commit object RAW
+# (everything after the header's empty line, without trailing newlines) with
+# the line TRAILER appended. It joins the message's last paragraph when every
+# line there is "Key: value" or a continuation (an existing trailer block,
+# such as Co-authored-by); otherwise it starts a new paragraph. One awk pass:
+# shell pattern matching on the message is quadratic, and a multi-megabyte
+# message would stall every run. Built here rather than with git
+# interpret-trailers, whose output can change between git versions.
+build_message() {
+  awk -v trailer="$2" '
+    !body { if ($0 == "") body = 1; next }
+    { line[++n] = $0 }
+    END {
+      while (n > 0 && line[n] == "") n--
+      if (n == 0) { print trailer; exit }
+      # The last empty line that follows another line starts the last paragraph.
+      p = 0
+      for (i = n; i >= 2; i--) if (line[i] == "") { p = i; break }
+      join = p > 0
+      for (i = p + 1; join && i <= n; i++)
+        if (line[i] !~ /^([A-Za-z0-9][A-Za-z0-9-]*: .*|[[:space:]]+.*)$/) join = 0
+      for (i = 1; i <= n; i++) print line[i]
+      if (!join) print ""
+      print trailer
+    }' "$1"
 }
 
 # header_line FILE KEY: the first "KEY ..." line of a raw commit's header.
@@ -183,8 +206,7 @@ header_line() {
 # map_history COMMIT: compute the mirror of COMMIT's first-parent history.
 # Sets mapped (the mirrored head) and mapped_count. Writes commit objects only.
 map_history() {
-  local target="$1" commit kind tree previous_tree='' author committer date encoding
-  local body last separator trailer
+  local target="$1" commit kind tree previous_tree='' author date encoding
   mapped=''
   mapped_count=0
   # One line per first-parent commit: "<commit> tree <oid>", or
@@ -207,28 +229,13 @@ map_history() {
 
     git cat-file commit "$commit" >"$work/raw" || die "cannot read $commit"
     author="$(header_line "$work/raw" author)"
-    committer="$(header_line "$work/raw" committer)"
     encoding="$(header_line "$work/raw" encoding)"
-    date="${committer##*> }"
+    # The committer line ends with "<timestamp> <zone>".
+    date="$(header_line "$work/raw" committer | awk '{ print $(NF - 1), $NF }')"
     [ -n "$author" ] && [[ "$date" =~ ^[0-9]+\ [+-][0-9]{4}$ ]] ||
       die "cannot read the author or committer date of $commit"
-
-    # The raw message (everything after the first empty line of the object),
-    # without trailing newlines, plus the trailer. Built here rather than with
-    # git interpret-trailers, whose output can change between git versions.
-    body="$(sed '1,/^$/d' "$work/raw")"
-    trailer="Source-Commit: $source_label@$commit"
-    if [ -z "$body" ]; then
-      printf '%s\n' "$trailer" >"$work/message"
-    else
-      # Join an existing final trailer block (Co-authored-by: ...), else start one.
-      last="${body##*$'\n\n'}"
-      separator=$'\n\n'
-      if [ "$last" != "$body" ] && is_trailer_block "$last"; then
-        separator=$'\n'
-      fi
-      printf '%s%s%s\n' "$body" "$separator" "$trailer" >"$work/message"
-    fi
+    build_message "$work/raw" "Source-Commit: $source_label@$commit" >"$work/message" ||
+      die "cannot build the message of $commit"
 
     # Written as a raw object so the author line stays byte-exact: building
     # it from an identity would normalise names and refuse an empty one.
@@ -251,23 +258,6 @@ map_history() {
   [ -n "$mapped" ] || die "no commit of $target contains $prefix"
   [ "$(git rev-parse "$mapped^{tree}")" = "$(git rev-parse "$target:$prefix")" ] ||
     die "internal error: the mirror's tree differs from $target:$prefix"
-}
-
-# is_newer_mirror TIP: TIP is exactly the mirror of a source commit that this
-# clone has and that is a first-parent descendant of source_commit.
-is_newer_mirror() {
-  local tip="$1" last newer
-  last="$(git cat-file commit "$tip" | tail -n 1)" || return 1
-  [[ "$last" =~ ^Source-Commit:\ ([^@]+)@([0-9a-f]{40})$ ]] || return 1
-  [ "${BASH_REMATCH[1]}" = "$source_label" ] || return 1
-  newer="${BASH_REMATCH[2]}"
-  git cat-file -e "$newer^{commit}" 2>/dev/null || return 1
-  # A file, not a pipe into grep -q: an early grep exit would fail the pipe.
-  git rev-list --first-parent "$newer" >"$work/newer-history" || return 1
-  [ "$newer" != "$source_commit" ] && grep -qx "$source_commit" "$work/newer-history" ||
-    return 1
-  map_history "$newer"
-  [ "$mapped" = "$tip" ]
 }
 
 # 1. Map the source history to mirrored commits.
@@ -294,11 +284,7 @@ else
   if git merge-base --is-ancestor "$fetched" "$head"; then
     plan=fast-forward
   elif git merge-base --is-ancestor "$head" "$fetched"; then
-    if is_newer_mirror "$fetched"; then
-      plan=destination-ahead
-    else
-      plan=unexpected
-    fi
+    plan=unexpected
   else
     plan=diverged
   fi
@@ -321,14 +307,14 @@ summary() {
 }
 
 case "$plan" in
-  up-to-date | destination-ahead)
+  up-to-date)
     summary "nothing to do ($plan)"
     echo "nothing to publish"
     exit 0
     ;;
   unexpected)
     summary "unexpected destination tip: not published"
-    die "unexpected destination tip $fetched on $dest $remote_ref: it contains the mirror of $source_commit plus commits that are not the mirror of a newer source commit; refusing to continue. Inspect the destination and repair it by hand."
+    die "unexpected destination tip $fetched on $dest $remote_ref: it contains the mirror of $source_commit plus commits this publisher did not make from main; refusing to continue. Inspect the destination and repair it by hand."
     ;;
   diverged)
     summary "diverged: not published"
