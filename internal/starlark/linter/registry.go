@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -10,6 +11,10 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
 )
+
+// ErrUnknownRule is returned (wrapped) when a name matches no rule, category
+// or pattern.
+var ErrUnknownRule = errors.New("unknown rule, category or pattern")
 
 // Registry manages a collection of lint rules with enable/disable controls.
 type Registry struct {
@@ -103,7 +108,7 @@ func (r *Registry) setEnabled(enabled bool, names []string) error {
 		}
 	}
 	if len(unknown) > 0 {
-		return fmt.Errorf("unknown rule, category or pattern: %s", strings.Join(unknown, ", "))
+		return fmt.Errorf("%w: %s", ErrUnknownRule, strings.Join(unknown, ", "))
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -597,6 +598,44 @@ func TestSuppressionParser_OwnLineDisableAppliesToNextStatement(t *testing.T) {
 			got := p.IsSuppressed(Finding{Line: tt.line, Rule: rule})
 			if got != tt.want {
 				t.Errorf("IsSuppressed(line %d) = %v, want %v", tt.line, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSuppressionParser_OwnLineCoversCompoundStatements(t *testing.T) {
+	const def = "# skylint: disable=print\ndef f():\n    print(1)\n    if x:\n        print(2)\n\nprint(3)\n"
+	const ifelse = "# skylint: disable=print\nif a:\n    print(1)\nelif b:\n    print(2)\nelse:\n    print(3)\nprint(4)\n"
+	const loop = "# skylint: disable=print\nfor i in x:\n    print(i)\nprint(4)\n"
+	const nested = "def f():\n    # skylint: disable=print\n    def g():\n        print(1)\n    print(2)\n"
+	const element = "x = [\n    # skylint: disable=print\n    print(\"a\"),\n    print(\"b\"),\n]\n"
+	const elementMulti = "x = [\n    # skylint: disable=print\n    print(\n        \"a\",\n    ),\n    print(\"b\"),\n]\n"
+	const call = "foo(\n    # skylint: disable=print\n    a = print(1),\n    b = print(2),\n)\n"
+	tests := []struct {
+		name   string
+		source string
+		want   []int // lines that must be suppressed; every other line must not be
+	}{
+		{"def covers the body", def, []int{1, 2, 3, 4, 5}},
+		{"if/elif/else", ifelse, []int{1, 2, 3, 4, 5, 6, 7}},
+		{"for", loop, []int{1, 2, 3}},
+		{"nested def only covers itself", nested, []int{2, 3, 4}},
+		{"list element only", element, []int{2, 3}},
+		{"multi-line list element", elementMulti, []int{2, 3, 4, 5}},
+		{"keyword argument", call, []int{2, 3}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewSuppressionParser([]byte(tt.source))
+			want := map[int]bool{}
+			for _, l := range tt.want {
+				want[l] = true
+			}
+			n := strings.Count(tt.source, "\n")
+			for line := 1; line <= n; line++ {
+				if got := p.IsSuppressed(Finding{Line: line, Rule: "print"}); got != want[line] {
+					t.Errorf("line %d suppressed = %v, want %v", line, got, want[line])
+				}
 			}
 		})
 	}

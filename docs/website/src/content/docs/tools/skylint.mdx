@@ -21,7 +21,7 @@ go install github.com/albertocavalcante/sky/cmd/skylint@latest
 # Lint a single file
 skylint BUILD.bazel
 
-# Lint all files recursively (also `dir/...`)
+# Lint all files recursively (also `dir/...`; the path must be a directory)
 skylint ./...
 
 # Enable all rules
@@ -231,9 +231,17 @@ Create a `.skylint.json` file in your project root:
 | `enable` | Rules to enable (supports `all` and category names) |
 | `disable` | Rules to disable (supports glob patterns like `native-*`) |
 | `warnings_as_errors` | Treat warnings as errors |
+| `rules` | Per-rule overrides: `severity` and `options` |
+
+Keys other than those above (and `severity` / `options` under a rule) are an
+error that names the key and the file, with a suggestion for near misses such
+as `warnings_as_error`.
 
 A rule, category or pattern in `enable`, `disable`, `rules`, `--enable` or
-`--disable` that matches nothing is an error that lists the offending names.
+`--disable` that matches nothing is an error that lists the offending names
+and exits 1, so a stale name in CI fails the build. `skylint --list-rules`
+and `skylint --list-categories` show the valid names.
+
 A `severity` of `error`, `warning`, `info` or `hint` in `rules` overrides the
 rule's default; any other value is an error.
 
@@ -294,11 +302,13 @@ print("Debug")  # skylint: disable=print
 
 How each form is scoped:
 
-- A `disable=` comment on its own line applies to the next statement. A
-  statement that spans several lines (open brackets, a multi-line string or a
-  trailing backslash) is covered from its first to its last line. Other
-  comment lines may sit in between, but a blank line detaches the comment, so
-  it suppresses nothing.
+- A `disable=` comment on its own line applies to the statement that
+  follows it, in full, as in buildifier: before a `def`, `if` (with its
+  `elif` and `else` branches) or `for` it covers the whole block, and before
+  a multi-line statement it covers every line. Inside brackets or call
+  arguments it covers only the next element. Other comment lines may sit in
+  between, but a blank line detaches the comment, so it suppresses nothing.
+  Placed before a nested `def`, it covers only that function.
 - A `disable=` comment after code applies to that line only.
 - `disable-next-line=` applies to the single line after the comment.
 - `disable=all`, or `disable=` with no names, covers every rule.

@@ -163,29 +163,46 @@ func TestLoadConfig_EmptyFile(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_UnknownFields verifies that unknown fields are ignored.
+// TestLoadConfig_UnknownFields verifies that unknown keys are rejected with a
+// message naming the key and the file, and a hint for near misses.
 func TestLoadConfig_UnknownFields(t *testing.T) {
-	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "unknown-fields.json")
-
-	configJSON := `{
-  "enable": ["all"],
-  "unknown_field": "should be ignored",
-  "another_unknown": 123
-}`
-
-	if err := os.WriteFile(configPath, []byte(configJSON), 0644); err != nil {
-		t.Fatalf("Failed to write config file: %v", err)
+	tests := []struct {
+		name string
+		json string
+		want []string
+	}{
+		{"near miss", `{"warnings_as_error": true}`, []string{`"warnings_as_error"`, "did you mean", `"warnings_as_errors"`}},
+		{"far miss has no hint", `{"zzzzzzzz": 1}`, []string{`"zzzzzzzz"`}},
+		{"several keys", `{"enabel": ["all"], "unknown_field": 1}`, []string{`"enabel"`, `"enable"`, `"unknown_field"`}},
+		{"rule override key", `{"rules": {"print": {"severty": "error"}}}`, []string{`"severty"`, `"severity"`, "print"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			configPath := filepath.Join(t.TempDir(), "bad.json")
+			if err := os.WriteFile(configPath, []byte(tt.json), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := LoadConfig(configPath)
+			if err == nil {
+				t.Fatal("LoadConfig accepted an unknown key")
+			}
+			for _, w := range append(tt.want, configPath) {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q lacks %q", err, w)
+				}
+			}
+		})
 	}
 
-	config, err := LoadConfig(configPath)
-	if err != nil {
-		t.Fatalf("LoadConfig should not fail with unknown fields: %v", err)
-	}
-
-	if len(config.Enable) != 1 || config.Enable[0] != "all" {
-		t.Errorf("Known fields should still be parsed correctly")
-	}
+	t.Run("no hint for far miss", func(t *testing.T) {
+		configPath := filepath.Join(t.TempDir(), "far.json")
+		if err := os.WriteFile(configPath, []byte(`{"zzzzzzzz": 1}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadConfig(configPath); err == nil || strings.Contains(err.Error(), "did you mean") {
+			t.Errorf("error = %v, want no hint", err)
+		}
+	})
 }
 
 // TestLoadConfig_AllFields verifies all config fields are parsed correctly.

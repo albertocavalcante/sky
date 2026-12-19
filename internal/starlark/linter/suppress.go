@@ -3,6 +3,8 @@ package linter
 import (
 	"regexp"
 	"strings"
+
+	"github.com/bazelbuild/buildtools/build"
 )
 
 // ruleListPrefix matches a leading comma-separated rule list such as
@@ -59,13 +61,22 @@ type SuppressionParser struct {
 	// "#" outside any string literal, or -1.
 	commentStarts []int
 
-	// continues reports, per line index, whether the logical line goes on
-	// in the next physical line (open bracket, open string or backslash).
-	continues []bool
+	// spans holds, per start line, the last line of the longest syntax node
+	// starting there. Nil when the source did not parse.
+	spans map[int]int
 }
 
-// NewSuppressionParser creates a new parser for the given source content.
+// NewSuppressionParser creates a new parser for the given source content,
+// parsing it as generic Starlark to learn statement spans.
 func NewSuppressionParser(content []byte) *SuppressionParser {
+	file, _ := build.ParseDefault("", content)
+	return NewSuppressionParserForFile(content, file)
+}
+
+// NewSuppressionParserForFile creates a parser for content using an already
+// parsed syntax tree (which may be nil) to resolve what an own-line comment
+// applies to.
+func NewSuppressionParserForFile(content []byte, file *build.File) *SuppressionParser {
 	source := string(content)
 	lines := strings.Split(source, "\n")
 
@@ -74,22 +85,20 @@ func NewSuppressionParser(content []byte) *SuppressionParser {
 		suppressions: make(map[int][]Suppression),
 	}
 
-	parser.commentStarts, parser.continues = scanLines(lines)
+	parser.commentStarts = findCommentStarts(lines)
+	parser.spans = nodeSpans(file)
 	parser.parse()
 	return parser
 }
 
-// scanLines returns, per line index, the byte offset of the "#" that starts
-// a comment (or -1 when the line has none), and whether the logical line
-// continues onto the next physical line. A "#" inside a single-, double- or
-// triple-quoted string literal (including one continued from an earlier
-// line) is not a comment, and brackets inside strings are not counted.
-func scanLines(lines []string) (starts []int, continues []bool) {
-	starts = make([]int, len(lines))
-	continues = make([]bool, len(lines))
+// findCommentStarts returns, per line index, the byte offset of the "#" that
+// starts a comment, or -1 when the line has none. A "#" inside a single-,
+// double- or triple-quoted string literal (including one continued from an
+// earlier line) is not a comment.
+func findCommentStarts(lines []string) []int {
+	starts := make([]int, len(lines))
 	var quote byte // active quote character, 0 when outside a string
 	triple := false
-	depth := 0 // open ( [ { outside strings
 	for n, line := range lines {
 		starts[n] = -1
 		continued := false // line ends in a backslash that escapes the newline
@@ -100,16 +109,6 @@ func scanLines(lines []string) (starts []int, continues []bool) {
 				case '#':
 					starts[n] = i
 					i = len(line)
-				case '(', '[', '{':
-					depth++
-				case ')', ']', '}':
-					if depth > 0 {
-						depth--
-					}
-				case '\\':
-					if i == len(line)-1 {
-						continued = true
-					}
 				case '"', '\'':
 					quote = c
 					triple = strings.HasPrefix(line[i:], strings.Repeat(string(c), 3))
@@ -142,9 +141,8 @@ func scanLines(lines []string) (starts []int, continues []bool) {
 			// a trailing backslash escapes it (the string continues).
 			quote = 0
 		}
-		continues[n] = quote != 0 || depth > 0 || continued
 	}
-	return starts, continues
+	return starts
 }
 
 // parse scans all lines for suppression comments.
@@ -166,26 +164,42 @@ func (p *SuppressionParser) parse() {
 	}
 }
 
-// nextStatement returns the 1-based first and last lines of the statement
-// that an own-line comment at line index n applies to: the next line that is
-// neither blank nor a comment, extended over its continuation lines (open
-// brackets, multi-line strings, backslashes). Further comment-only lines may
-// sit in between, but a blank line detaches the comment. Returns 0, 0 when
-// no statement follows.
+// nodeSpans maps each line to the last line of the longest syntax node (a
+// statement, or an element of a bracketed expression) that starts on it.
+func nodeSpans(file *build.File) map[int]int {
+	if file == nil {
+		return nil
+	}
+	spans := make(map[int]int)
+	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
+		if expr == nil {
+			return
+		}
+		start, end := expr.Span()
+		if end.Line > spans[start.Line] {
+			spans[start.Line] = end.Line
+		}
+	})
+	return spans
+}
+
+// nextStatement returns the 1-based first and last lines of what an own-line
+// comment at line index n applies to: the node starting on the next line that
+// is neither blank nor a comment, through the end of its span. That matches
+// buildifier, where a comment attached to a node covers everything inside
+// it: a def, if/elif/else or for block in full, a multi-line statement, or a
+// single element when the comment sits inside brackets. Further comment-only
+// lines may sit in between, but a blank line detaches the comment. Returns
+// 0, 0 when nothing follows.
 func (p *SuppressionParser) nextStatement(n int) (start, end int) {
 	for j := n + 1; j < len(p.lines); j++ {
-		trimmed := strings.TrimSpace(p.lines[j])
-		if trimmed == "" {
+		if strings.TrimSpace(p.lines[j]) == "" {
 			return 0, 0
 		}
 		if c := p.commentStarts[j]; c != -1 && strings.TrimSpace(p.lines[j][:c]) == "" {
 			continue
 		}
-		last := j
-		for last < len(p.lines)-1 && p.continues[last] {
-			last++
-		}
-		return j + 1, last + 1
+		return j + 1, max(j+1, p.spans[j+1])
 	}
 	return 0, 0
 }

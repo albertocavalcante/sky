@@ -328,3 +328,40 @@ func TestRun_UnknownRuleNamesInFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestRun_EllipsisOnFileIsAnError(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.bzl")
+	if err := os.WriteFile(file, []byte("print(\"hi\")\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{file + "/..."}, nil, &stdout, &stderr)
+	if code != exitError || !strings.Contains(stderr.String(), "not a directory") {
+		t.Errorf("exit = %d, stderr = %q; want exit %d with \"not a directory\"", code, stderr.String(), exitError)
+	}
+	if strings.Contains(stdout.String(), "print") {
+		t.Errorf("the file was linted: %s", stdout.String())
+	}
+}
+
+func TestRun_UnknownRuleErrorPointsToListRules(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.bzl")
+	if err := os.WriteFile(file, []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(t.TempDir(), "c.json")
+	if err := os.WriteFile(cfg, []byte(`{"disable":["stale-rule"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"--enable=bogus", file},
+		{"--disable=bogus", file},
+		{"--config", cfg, file},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), args, nil, &stdout, &stderr)
+		if code != exitError || !strings.Contains(stderr.String(), "skylint --list-rules") {
+			t.Errorf("%v: exit = %d, stderr = %q", args, code, stderr.String())
+		}
+	}
+}
