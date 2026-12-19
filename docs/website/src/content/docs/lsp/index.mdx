@@ -228,6 +228,8 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | `textDocument/definition` | Same-file definitions |
 | `textDocument/documentSymbol` | Functions and top-level assignments |
 | `textDocument/formatting` | Full document formatting |
+| `textDocument/references` | Same-file references to the binding under the cursor |
+| `textDocument/prepareRename`, `textDocument/rename` | Same-file rename of a binding (see [Rename and references](#rename-and-references)) |
 
 ## Diagnostics
 
@@ -280,6 +282,57 @@ def process(input_data, config):
     # Typing 'co' suggests 'config'
 ```
 
+## Rename and references
+
+Rename and find-references work on the **binding** under the cursor, not on
+every identifier with the same name. They follow Starlark's scoping: a name
+assigned anywhere in a function is local to that whole function, closures see
+the enclosing function's variables, and comprehension and lambda variables are
+local to the comprehension or lambda. Parameter defaults and the first
+comprehension iterable belong to the enclosing scope.
+
+```starlark
+load("//lib:defs.bzl", "helper")
+
+x = 1
+
+def f(a):
+    x = 2          # renaming this x leaves the global x alone
+    return helper(a)
+
+r = f(a = x)
+```
+
+- Renaming parameter `a` of `f` also renames the keyword label `a = ...` at
+  calls that resolve to `f`. Calls to other functions with a parameter of the
+  same name are left alone. References report the same spans that rename
+  edits.
+- Renaming the unaliased loaded name `helper` adds an alias:
+  `load("//lib:defs.bzl", new_name = "helper")`. The exported name inside the
+  string is never changed.
+- A local that shadows a builtin, such as a parameter named `len`, can be
+  renamed. Builtins and names that this file never defines cannot.
+
+Rename refuses, with a message, when it cannot prove the edit is safe:
+
+- The new name would capture or merge with another variable.
+- A call that passes the parameter by keyword may reach the function but
+  cannot be resolved to it. Examples are an alias, a lambda held in a variable,
+  a shadowed or rebound name, a computed callee, or `**kwargs` unpacking. An
+  attribute call such as `s.f(a = 1)` counts too once the function is used as a
+  value (stored in a struct, list or dict, assigned, or passed as an argument).
+- The cursor is on a string, a comment, an attribute name, the exported name
+  of an aliased load, or the keyword label of a call that does not resolve to
+  a function in this file.
+- The load string is not a plain literal, such as `r"foo"` or one with escapes.
+- A type annotation mentions the old or new name.
+
+<Aside type="caution">
+Rename edits only the current file. Files that load the renamed symbol, or
+call the function with the renamed keyword, are not updated. Renaming a
+top-level name to one that starts with `_` also makes it private to the file.
+</Aside>
+
 ## File Kind Detection
 
 skyls automatically detects the file type based on filename patterns:
@@ -305,7 +358,7 @@ The following features are planned but not yet implemented:
 3. **Signature help**: Parameter hints while typing function calls
 4. **Code actions**: Quick fixes for diagnostics
 5. **Workspace symbols**: Find symbols across all files
-6. **Rename**: Refactoring support
+6. **Cross-file rename**: Rename and references cover only the current file
 
 ## Troubleshooting
 
