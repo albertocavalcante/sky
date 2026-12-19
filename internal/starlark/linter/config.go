@@ -4,8 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
 )
 
 // Config represents the skylint configuration file structure.
@@ -64,6 +68,9 @@ func LoadConfig(path string) (*Config, error) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		return nil, fmt.Errorf("parse config file: %w", err)
 	}
+	if err := checkUnknownKeys(data); err != nil {
+		return nil, fmt.Errorf("config file %s: %w", configPath, err)
+	}
 
 	return &config, nil
 }
@@ -99,11 +106,11 @@ func findConfigFile() (string, error) {
 // ApplyToRegistry applies the configuration to a registry.
 func (c *Config) ApplyToRegistry(registry *Registry) error {
 	// Apply enable/disable settings
-	if len(c.Enable) > 0 {
-		registry.Enable(c.Enable...)
+	if err := registry.Enable(c.Enable...); err != nil {
+		return fmt.Errorf("config enable: %w", err)
 	}
-	if len(c.Disable) > 0 {
-		registry.Disable(c.Disable...)
+	if err := registry.Disable(c.Disable...); err != nil {
+		return fmt.Errorf("config disable: %w", err)
 	}
 
 	// Apply per-rule configuration
@@ -115,7 +122,8 @@ func (c *Config) ApplyToRegistry(registry *Registry) error {
 
 		// Parse severity override
 		var severity Severity
-		if override.Severity != "" {
+		hasSeverity := override.Severity != ""
+		if hasSeverity {
 			sev, err := parseSeverity(override.Severity)
 			if err != nil {
 				return fmt.Errorf("invalid severity for rule %s: %w", ruleName, err)
@@ -125,8 +133,9 @@ func (c *Config) ApplyToRegistry(registry *Registry) error {
 
 		// Set the config
 		if err := registry.SetConfig(ruleName, RuleConfig{
-			Severity: severity,
-			Options:  override.Options,
+			Severity:         severity,
+			SeverityOverride: hasSeverity,
+			Options:          override.Options,
 		}); err != nil {
 			return fmt.Errorf("setting config for rule %s: %w", ruleName, err)
 		}
@@ -149,4 +158,89 @@ func parseSeverity(s string) (Severity, error) {
 	default:
 		return 0, fmt.Errorf("unknown severity: %s (must be one of: error, warning, info, hint)", s)
 	}
+}
+
+// checkUnknownKeys rejects keys that Config and RuleConfigOverride do not
+// define, so a misspelled option fails loudly instead of doing nothing. data
+// has already been unmarshalled successfully into a Config.
+func checkUnknownKeys(data []byte) error {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil // not an object; Unmarshal into Config already accepted it (null)
+	}
+	var problems []string
+	problems = append(problems, unknownKeys("", slices.Sorted(maps.Keys(top)), jsonKeys(reflect.TypeFor[Config]()))...)
+
+	var rules map[string]map[string]json.RawMessage
+	if raw, ok := top["rules"]; ok {
+		_ = json.Unmarshal(raw, &rules) // shape already validated
+	}
+	known := jsonKeys(reflect.TypeFor[RuleConfigOverride]())
+	for _, name := range slices.Sorted(maps.Keys(rules)) {
+		problems = append(problems, unknownKeys(fmt.Sprintf(" in rules.%s", name), slices.Sorted(maps.Keys(rules[name])), known)...)
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// unknownKeys describes each of keys that is not in known, with a hint for the
+// closest known key when it is a near miss.
+func unknownKeys(where string, keys, known []string) []string {
+	var out []string
+	for _, key := range keys {
+		if slices.Contains(known, key) {
+			continue
+		}
+		msg := fmt.Sprintf("unknown key %q%s", key, where)
+		if best := closestKey(key, known); best != "" {
+			msg += fmt.Sprintf(" (did you mean %q?)", best)
+		}
+		out = append(out, msg)
+	}
+	return out
+}
+
+// jsonKeys returns the JSON object keys of a struct type.
+func jsonKeys(t reflect.Type) []string {
+	var keys []string
+	for f := range t.Fields() {
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && name != "-" {
+			keys = append(keys, name)
+		}
+	}
+	return keys
+}
+
+// closestKey returns the known key within a small edit distance of key, or "".
+func closestKey(key string, known []string) string {
+	best, bestDist := "", 3
+	for _, k := range known {
+		if d := editDistance(key, k); d < bestDist {
+			best, bestDist = k, d
+		}
+	}
+	return best
+}
+
+// editDistance is the Levenshtein distance between a and b.
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }

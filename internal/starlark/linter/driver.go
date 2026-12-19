@@ -101,7 +101,7 @@ func (d *Driver) RunContent(path string, content []byte) ([]Finding, error) {
 	}
 
 	// Parse suppression comments
-	suppressionParser := NewSuppressionParser(content)
+	suppressionParser := NewSuppressionParserForFile(content, file)
 
 	// Get enabled rules in dependency order
 	rules, err := d.registry.EnabledRules()
@@ -136,7 +136,7 @@ func (d *Driver) RunContent(path string, content []byte) ([]Finding, error) {
 				// Set the file path
 				f.FilePath = path
 				// Apply config severity override if set
-				if config.Severity != 0 {
+				if config.SeverityOverride {
 					f.Severity = config.Severity
 				}
 				findings = append(findings, f)
@@ -211,9 +211,13 @@ func (d *Driver) expandPaths(paths []string) ([]string, error) {
 
 // expandPath expands a single path into files.
 func (d *Driver) expandPath(path string) ([]string, error) {
+	path, recursive := trimEllipsis(path)
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, fmt.Errorf("stat %s: %w", path, err)
+	}
+	if recursive && !info.IsDir() {
+		return nil, fmt.Errorf("%s/...: %s is not a directory", path, path)
 	}
 
 	if !info.IsDir() {
@@ -247,6 +251,25 @@ func (d *Driver) expandPath(path string) ([]string, error) {
 	})
 
 	return files, err
+}
+
+// trimEllipsis resolves the recursive "..." pattern: "...", "./..." and
+// "dir/..." name the directory itself, which expandPath already walks
+// recursively. It reports whether the pattern was used; other paths are
+// returned unchanged.
+func trimEllipsis(path string) (string, bool) {
+	if path == "..." {
+		return ".", true
+	}
+	for _, sep := range []string{string(filepath.Separator), "/"} {
+		if dir, ok := strings.CutSuffix(path, sep+"..."); ok {
+			if dir == "" {
+				dir = sep
+			}
+			return dir, true
+		}
+	}
+	return path, false
 }
 
 // parseFile parses a Starlark file based on its kind.

@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -27,8 +28,14 @@ print("hello")
 		Rule:     "rule-name",
 	}
 
-	if parser.IsSuppressed(finding2) {
-		t.Error("Finding on line 2 should NOT be suppressed")
+	// An own-line comment applies to the next statement (documented form).
+	if !parser.IsSuppressed(finding2) {
+		t.Error("Finding on line 2 should be suppressed by the preceding own-line comment")
+	}
+
+	finding3 := Finding{FilePath: "test.star", Line: 2, Rule: "other-rule"}
+	if parser.IsSuppressed(finding3) {
+		t.Error("A different rule on line 2 should NOT be suppressed")
 	}
 }
 
@@ -552,5 +559,84 @@ func TestSuppressionParser_DisableAllTrailingComma(t *testing.T) {
 		if !parser.IsSuppressed(Finding{FilePath: "t.star", Line: tt.line, Rule: "any-rule"}) {
 			t.Errorf("%q should suppress every rule", tt.src)
 		}
+	}
+}
+
+func TestSuppressionParser_OwnLineDisableAppliesToNextStatement(t *testing.T) {
+	tests := []struct {
+		name   string
+		source string
+		line   int
+		want   bool
+		rule   string
+	}{
+		{"next statement", "# skylint: disable=print\nprint(1)\nprint(2)\n", 2, true, ""},
+		{"not the statement after", "# skylint: disable=print\nprint(1)\nprint(2)\n", 3, false, ""},
+		{"other rule", "# skylint: disable=print\nprint(1)\n", 2, false, "unused"},
+		{"comment line on the comment itself", "# skylint: disable=print\nprint(1)\n", 1, true, ""},
+		{"multi-line first line", "# skylint: disable=print\nprint(\n    1,\n)\nprint(2)\n", 2, true, ""},
+		{"multi-line inner line", "# skylint: disable=print\nprint(\n    1,\n)\nprint(2)\n", 3, true, ""},
+		{"multi-line closing line", "# skylint: disable=print\nprint(\n    1,\n)\nprint(2)\n", 4, true, ""},
+		{"after multi-line", "# skylint: disable=print\nprint(\n    1,\n)\nprint(2)\n", 5, false, ""},
+		{"triple-quoted string spans lines", "# skylint: disable=print\nprint(\"\"\"a\nb\"\"\")\nprint(2)\n", 3, true, ""},
+		{"after triple-quoted string", "# skylint: disable=print\nprint(\"\"\"a\nb\"\"\")\nprint(2)\n", 4, false, ""},
+		{"backslash continuation", "# skylint: disable=print\nprint(1 + \\\n  2)\nprint(3)\n", 3, true, ""},
+		{"blank line detaches", "# skylint: disable=print\n\nprint(1)\n", 3, false, ""},
+		{"stacked comments", "# skylint: disable=print\n# explanation\nprint(1)\n", 3, true, ""},
+		{"indented block", "def f():\n    # skylint: disable=print\n    print(1)\n    print(2)\n", 3, true, ""},
+		{"indented block second", "def f():\n    # skylint: disable=print\n    print(1)\n    print(2)\n", 4, false, ""},
+		{"disable all", "# skylint: disable=all\nprint(1)\n", 2, true, ""},
+		{"trailing comment stays on its line", "x = 1  # skylint: disable=print\nprint(1)\n", 2, false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewSuppressionParser([]byte(tt.source))
+			rule := tt.rule
+			if rule == "" {
+				rule = "print"
+			}
+			got := p.IsSuppressed(Finding{Line: tt.line, Rule: rule})
+			if got != tt.want {
+				t.Errorf("IsSuppressed(line %d) = %v, want %v", tt.line, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSuppressionParser_OwnLineCoversCompoundStatements(t *testing.T) {
+	const def = "# skylint: disable=print\ndef f():\n    print(1)\n    if x:\n        print(2)\n\nprint(3)\n"
+	const ifelse = "# skylint: disable=print\nif a:\n    print(1)\nelif b:\n    print(2)\nelse:\n    print(3)\nprint(4)\n"
+	const loop = "# skylint: disable=print\nfor i in x:\n    print(i)\nprint(4)\n"
+	const nested = "def f():\n    # skylint: disable=print\n    def g():\n        print(1)\n    print(2)\n"
+	const element = "x = [\n    # skylint: disable=print\n    print(\"a\"),\n    print(\"b\"),\n]\n"
+	const elementMulti = "x = [\n    # skylint: disable=print\n    print(\n        \"a\",\n    ),\n    print(\"b\"),\n]\n"
+	const call = "foo(\n    # skylint: disable=print\n    a = print(1),\n    b = print(2),\n)\n"
+	tests := []struct {
+		name   string
+		source string
+		want   []int // lines that must be suppressed; every other line must not be
+	}{
+		{"def covers the body", def, []int{1, 2, 3, 4, 5}},
+		{"if/elif/else", ifelse, []int{1, 2, 3, 4, 5, 6, 7}},
+		{"for", loop, []int{1, 2, 3}},
+		{"nested def only covers itself", nested, []int{2, 3, 4}},
+		{"list element only", element, []int{2, 3}},
+		{"multi-line list element", elementMulti, []int{2, 3, 4, 5}},
+		{"keyword argument", call, []int{2, 3}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewSuppressionParser([]byte(tt.source))
+			want := map[int]bool{}
+			for _, l := range tt.want {
+				want[l] = true
+			}
+			n := strings.Count(tt.source, "\n")
+			for line := 1; line <= n; line++ {
+				if got := p.IsSuppressed(Finding{Line: line, Rule: "print"}); got != want[line] {
+					t.Errorf("line %d suppressed = %v, want %v", line, got, want[line])
+				}
+			}
+		})
 	}
 }

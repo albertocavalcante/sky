@@ -3,6 +3,8 @@ package linter
 import (
 	"regexp"
 	"strings"
+
+	"github.com/bazelbuild/buildtools/build"
 )
 
 // ruleListPrefix matches a leading comma-separated rule list such as
@@ -40,6 +42,11 @@ type Suppression struct {
 
 	// Line is the 1-based line number where the suppression appears.
 	Line int
+
+	// TargetStart and TargetEnd are the 1-based first and last lines of the
+	// statement an own-line "disable=" comment applies to. Zero when the
+	// directive has no target (other types, or no statement follows).
+	TargetStart, TargetEnd int
 }
 
 // SuppressionParser parses suppression comments from source code.
@@ -53,10 +60,23 @@ type SuppressionParser struct {
 	// commentStarts holds, per line index, the offset of the comment-starting
 	// "#" outside any string literal, or -1.
 	commentStarts []int
+
+	// spans holds, per start line, the last line of the longest syntax node
+	// starting there. Nil when the source did not parse.
+	spans map[int]int
 }
 
-// NewSuppressionParser creates a new parser for the given source content.
+// NewSuppressionParser creates a new parser for the given source content,
+// parsing it as generic Starlark to learn statement spans.
 func NewSuppressionParser(content []byte) *SuppressionParser {
+	file, _ := build.ParseDefault("", content)
+	return NewSuppressionParserForFile(content, file)
+}
+
+// NewSuppressionParserForFile creates a parser for content using an already
+// parsed syntax tree (which may be nil) to resolve what an own-line comment
+// applies to.
+func NewSuppressionParserForFile(content []byte, file *build.File) *SuppressionParser {
 	source := string(content)
 	lines := strings.Split(source, "\n")
 
@@ -66,6 +86,7 @@ func NewSuppressionParser(content []byte) *SuppressionParser {
 	}
 
 	parser.commentStarts = findCommentStarts(lines)
+	parser.spans = nodeSpans(file)
 	parser.parse()
 	return parser
 }
@@ -132,10 +153,55 @@ func (p *SuppressionParser) parse() {
 
 		// Look for skylint comments
 		suppressions := p.parseLineForSuppressions(line, p.commentStarts[lineNum], currentLine)
+		for i := range suppressions {
+			if suppressions[i].Type == SuppressionLine {
+				suppressions[i].TargetStart, suppressions[i].TargetEnd = p.nextStatement(lineNum)
+			}
+		}
 		if len(suppressions) > 0 {
 			p.suppressions[currentLine] = suppressions
 		}
 	}
+}
+
+// nodeSpans maps each line to the last line of the longest syntax node (a
+// statement, or an element of a bracketed expression) that starts on it.
+func nodeSpans(file *build.File) map[int]int {
+	if file == nil {
+		return nil
+	}
+	spans := make(map[int]int)
+	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
+		if expr == nil {
+			return
+		}
+		start, end := expr.Span()
+		if end.Line > spans[start.Line] {
+			spans[start.Line] = end.Line
+		}
+	})
+	return spans
+}
+
+// nextStatement returns the 1-based first and last lines of what an own-line
+// comment at line index n applies to: the node starting on the next line that
+// is neither blank nor a comment, through the end of its span. That matches
+// buildifier, where a comment attached to a node covers everything inside
+// it: a def, if/elif/else or for block in full, a multi-line statement, or a
+// single element when the comment sits inside brackets. Further comment-only
+// lines may sit in between, but a blank line detaches the comment. Returns
+// 0, 0 when nothing follows.
+func (p *SuppressionParser) nextStatement(n int) (start, end int) {
+	for j := n + 1; j < len(p.lines); j++ {
+		if strings.TrimSpace(p.lines[j]) == "" {
+			return 0, 0
+		}
+		if c := p.commentStarts[j]; c != -1 && strings.TrimSpace(p.lines[j][:c]) == "" {
+			continue
+		}
+		return j + 1, max(j+1, p.spans[j+1])
+	}
+	return 0, 0
 }
 
 // parseLineForSuppressions extracts all suppression directives from a line.
@@ -295,6 +361,17 @@ func (p *SuppressionParser) IsSuppressed(finding Finding) bool {
 				if matchesSuppressionRules(finding, supp.Rules) {
 					return true
 				}
+			}
+		}
+	}
+
+	// An own-line "disable=" comment covers the statement that follows it.
+	for _, suppressions := range p.suppressions {
+		for _, supp := range suppressions {
+			if supp.Type == SuppressionLine && supp.TargetStart > 0 &&
+				line >= supp.TargetStart && line <= supp.TargetEnd &&
+				matchesSuppressionRules(finding, supp.Rules) {
+				return true
 			}
 		}
 	}

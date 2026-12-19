@@ -2,6 +2,7 @@ package skylint
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -122,19 +123,18 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Apply config to registry
 	if err := config.ApplyToRegistry(registry); err != nil {
-		writef(stderr, "skylint: failed to apply config: %v\n", err)
+		writef(stderr, "skylint: failed to apply config: %v%s\n", err, hintFor(err))
 		return exitError
 	}
 
 	// Apply enable/disable flags (these override config file)
-	if enableFlag != "" {
-		rules := parseCommaSeparated(enableFlag)
-		registry.Enable(rules...)
+	if err := registry.Enable(parseCommaSeparated(enableFlag)...); err != nil {
+		writef(stderr, "skylint: --enable: %v%s\n", err, hintFor(err))
+		return exitError
 	}
-
-	if disableFlag != "" {
-		rules := parseCommaSeparated(disableFlag)
-		registry.Disable(rules...)
+	if err := registry.Disable(parseCommaSeparated(disableFlag)...); err != nil {
+		writef(stderr, "skylint: --disable: %v%s\n", err, hintFor(err))
+		return exitError
 	}
 
 	// Apply warnings-as-errors flag (overrides config file)
@@ -283,6 +283,17 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	return exitCodeFor(result, warningsAsErrors)
+}
+
+// listRulesHint follows errors about rule names.
+const listRulesHint = "\n(run `skylint --list-rules` for rule names and `skylint --list-categories` for categories)"
+
+// hintFor returns listRulesHint for unknown-name errors and "" otherwise.
+func hintFor(err error) string {
+	if errors.Is(err, linter.ErrUnknownRule) {
+		return listRulesHint
+	}
+	return ""
 }
 
 // exitCodeFor maps lint results to a process exit code.

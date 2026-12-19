@@ -84,9 +84,13 @@ type Pass struct {
 
 // RuleConfig holds per-rule configuration options.
 type RuleConfig struct {
-	// Severity overrides the rule's default severity.
-	// Zero value means use the rule's default.
+	// Severity overrides the rule's default severity when SeverityOverride is
+	// set. SeverityError is the zero value, so the flag is what tells an
+	// explicit "error" apart from "not configured".
 	Severity Severity
+
+	// SeverityOverride reports whether Severity was explicitly configured.
+	SeverityOverride bool
 
 	// Options holds rule-specific configuration.
 	Options map[string]any
