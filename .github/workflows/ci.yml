@@ -182,11 +182,110 @@ jobs:
       - name: Bazel version
         run: bazel --version
 
+      # ---------------------------------------------------------------------
+      # Public-only Bazel cache
+      #
+      # This repository is public and its Actions caches are readable by any
+      # pull request, forks included, so a cache must never hold anything
+      # derived from the private CST modules. Only a warm-up build of
+      # public-input targets (protoc and its C++ closure, the Go SDK) is ever
+      # saved, and only from the default branch. The cache is saved BEFORE the
+      # main build runs, so whatever that build later writes into the same
+      # directories (compiled private packages) is discarded with the runner.
+      # Design and threat model: docs/ci-caching.md.
+      # ---------------------------------------------------------------------
+      - name: Prepare Bazel cache directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          # Neither directory is under $HOME/.gitconfig, ~/.netrc or the
+          # Bazel output base, which are the places credentials or fetched
+          # private module sources can live.
+          sky_public="$HOME/.cache/sky-bazel-public"
+          mkdir -p "$sky_public/disk" "$sky_public/repository"
+          printf 'SKY_BAZEL_PUBLIC=%s\n' "$sky_public" >>"$GITHUB_ENV"
+
+      - name: Restore public Bazel cache
+        id: bazel-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/sky-bazel-public/disk
+            ~/.cache/sky-bazel-public/repository
+          key: bazel-public-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion', '.bazelrc', 'MODULE.bazel', 'MODULE.bazel.lock', 'go.mod', 'go.sum') }}
+          restore-keys: |
+            bazel-public-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      # Bound growth: a restore-keys fallback is re-saved under a new key, so
+      # generations would otherwise accumulate. Start over when it is large
+      # (a normal generation is about 600 MB uncompressed).
+      - name: Reset oversized public Bazel cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(du -sm "$SKY_BAZEL_PUBLIC" | cut -f1)" -gt 1536 ]; then
+            rm -rf "$SKY_BAZEL_PUBLIC"
+            mkdir -p "$SKY_BAZEL_PUBLIC/disk" "$SKY_BAZEL_PUBLIC/repository"
+          fi
+
+      # protoc is compiled from source ([for tool] C++ actions) for the one
+      # go_proto_library in the repo. Build exactly that closure so its
+      # actions land in the public cache. Flags other than the cache
+      # locations match the main build.
+      - name: Warm public Bazel cache (protoc)
+        run: >-
+          bazel build --jobs=2
+          --disk_cache="$SKY_BAZEL_PUBLIC/disk"
+          --repository_cache="$SKY_BAZEL_PUBLIC/repository"
+          //internal/starlark/builtins/proto:proto
+
+      - name: Verify public Bazel cache holds no private module material
+        shell: bash
+        run: |
+          set -euo pipefail
+          du -sh "$SKY_BAZEL_PUBLIC/disk" "$SKY_BAZEL_PUBLIC/repository"
+          find "$SKY_BAZEL_PUBLIC" -type f | wc -l
+          # Keep in sync with .github/actions/setup-cst-private-auth.
+          sky_private='(starlark|bazel|buck2)[-_]cst[-_]go|starlark[-_](format|refactor)[-_]go|x-access-token|ghs_[A-Za-z0-9]{20}'
+          if find "$SKY_BAZEL_PUBLIC" | grep -E "$sky_private"; then
+            echo "::error::private module path in the public Bazel cache"
+            exit 1
+          fi
+          if grep -rlaE "$sky_private" "$SKY_BAZEL_PUBLIC"; then
+            echo "::error::private module material in the public Bazel cache"
+            exit 1
+          fi
+
+      # Saved before the main build touches any private source, from the
+      # default branch only (a PR-saved cache is private to that PR ref and
+      # would only consume the 10 GB quota). Exact-key hits are immutable and
+      # are not re-saved.
+      - name: Save public Bazel cache
+        if: >-
+          steps.bazel-cache.outputs.cache-hit != 'true' &&
+          github.event_name != 'pull_request' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/sky-bazel-public/disk
+            ~/.cache/sky-bazel-public/repository
+          key: ${{ steps.bazel-cache.outputs.cache-primary-key }}
+
       - name: Build all targets
-        run: bazel build --jobs=2 //...
+        run: >-
+          bazel build --jobs=2
+          --disk_cache="$SKY_BAZEL_PUBLIC/disk"
+          --repository_cache="$SKY_BAZEL_PUBLIC/repository"
+          //...
 
       - name: Run all tests
-        run: bazel test --jobs=2 --local_test_jobs=1 //... --test_output=errors
+        run: >-
+          bazel test --jobs=2 --local_test_jobs=1
+          --disk_cache="$SKY_BAZEL_PUBLIC/disk"
+          --repository_cache="$SKY_BAZEL_PUBLIC/repository"
+          //... --test_output=errors
 
   # ===========================================================================
   # Job 3: Lint
