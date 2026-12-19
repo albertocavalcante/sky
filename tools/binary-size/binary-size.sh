@@ -23,6 +23,9 @@
 # Environment:
 #   SKY_SIZE_PERCENT      Growth threshold in percent (default: 5).
 #   SKY_SIZE_MIN_BYTES    Minimum threshold in bytes (default: 262144).
+#   SKY_SIZE_LOW_HEADROOM_PERCENT
+#                         Warn when less than this percent of the allowance is
+#                         left (default: 20).
 #
 # Build flags match .github/workflows/release.yml, minus the version -X
 # flags, which do not change the size meaningfully. Use the Go version pinned
@@ -37,6 +40,7 @@ budget="$root/.binary-size.json"
 summary="${GITHUB_STEP_SUMMARY:-}"
 percent="${SKY_SIZE_PERCENT:-5}"
 min_bytes="${SKY_SIZE_MIN_BYTES:-262144}"
+low_room_percent="${SKY_SIZE_LOW_HEADROOM_PERCENT:-20}"
 
 usage() {
   sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -163,8 +167,9 @@ fi
 
 failed=0
 shrunk=0
+lowroom=0
 rows=""
-printf '%-12s %12s %12s %10s %8s  %s\n' BINARY CURRENT BUDGET DELTA PERCENT STATUS
+printf '%-12s %12s %12s %10s %8s %10s  %s\n' BINARY CURRENT BUDGET DELTA PERCENT HEADROOM STATUS
 while read -r name bytes; do
   base=$(jq -r --arg n "$name" '.binaries[$n] // empty' "$budget")
   if [ -z "$base" ]; then
@@ -173,30 +178,38 @@ while read -r name bytes; do
     delta=0
     pct="n/a"
     base="-"
+    headroom="-"
   else
     delta=$((bytes - base))
     pct=$(awk -v d="$delta" -v b="$base" 'BEGIN { printf "%+.2f%%", 100 * d / b }')
     limit=$(awk -v b="$base" -v p="$percent" -v m="$min_bytes" \
       'BEGIN { t = b * p / 100; if (t < m) t = m; printf "%d", t }')
+    headroom=$((limit - delta))
     if [ "$delta" -gt "$limit" ]; then
       status="FAIL (grew past +$limit B)"
       failed=1
     elif [ "$delta" -lt "-$limit" ]; then
       status="SHRUNK (update budget)"
       shrunk=1
+    elif [ $((headroom * 100)) -lt $((limit * low_room_percent)) ]; then
+      status="ok (LOW HEADROOM)"
+      lowroom=1
+      if [ -n "${GITHUB_ACTIONS:-}" ]; then
+        echo "::warning title=Low binary size headroom::$name has $headroom B left of its $limit B allowance; the next growth may fail the check on main."
+      fi
     else
       status="ok"
     fi
   fi
-  printf '%-12s %12s %12s %+10d %8s  %s\n' "$name" "$bytes" "$base" "$delta" "$pct" "$status"
-  rows+="| \`$name\` | $bytes | $base | $(printf '%+d' "$delta") | $pct | $status |"$'\n'
+  printf '%-12s %12s %12s %+10d %8s %10s  %s\n' "$name" "$bytes" "$base" "$delta" "$pct" "$headroom" "$status"
+  rows+="| \`$name\` | $bytes | $base | $(printf '%+d' "$delta") | $pct | $headroom | $status |"$'\n'
 done < <(jq -r 'to_entries[] | "\(.key) \(.value)"' "$sizes")
 
 # Budget entries whose binary no longer exists.
 while read -r name; do
   if ! jq -e --arg n "$name" 'has($n)' "$sizes" >/dev/null; then
     echo "$name is in the budget but is no longer built (run: just size-update)" >&2
-    rows+="| \`$name\` | - | - | - | - | REMOVED (update budget) |"$'\n'
+    rows+="| \`$name\` | - | - | - | - | - | REMOVED (update budget) |"$'\n'
     failed=1
   fi
 done < <(jq -r '.binaries | keys[]' "$budget")
@@ -207,9 +220,11 @@ if [ -n "$summary" ]; then
     echo
     echo "linux/amd64, \`CGO_ENABLED=0 -trimpath -ldflags=\"-s -w\"\`, $go_version. Threshold: max(${percent}%, ${min_bytes} B)."
     echo
-    echo "| Binary | Current (B) | Budget (B) | Delta (B) | Delta | Status |"
-    echo "| --- | ---: | ---: | ---: | ---: | --- |"
+    echo "| Binary | Current (B) | Budget (B) | Delta (B) | Delta | Headroom (B) | Status |"
+    echo "| --- | ---: | ---: | ---: | ---: | ---: | --- |"
     printf '%s' "$rows"
+    echo
+    echo "Headroom is the growth still allowed before the check fails. Squash merges are not rebuilt together, so PRs that each pass can add up past the budget: \`LOW HEADROOM\` means under ${low_room_percent}% of the allowance is left; shrink the binary or re-baseline before merging more growth."
     echo
   } >>"$summary"
 fi
@@ -228,5 +243,8 @@ if [ "$shrunk" -ne 0 ]; then
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
     echo "::notice::A binary shrank past the threshold; run 'just size-update' to lock in the gain."
   fi
+fi
+if [ "$lowroom" -ne 0 ]; then
+  echo "warning: a binary has under ${low_room_percent}% of its growth allowance left; shrink it or re-baseline before more growth lands." >&2
 fi
 echo "Binary size check passed."

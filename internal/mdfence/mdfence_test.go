@@ -1,6 +1,9 @@
 package mdfence
 
-import "testing"
+import (
+	"html"
+	"testing"
+)
 
 func TestFence(t *testing.T) {
 	tests := []struct{ content, want string }{
@@ -28,5 +31,15 @@ func TestCodeAndHTMLText(t *testing.T) {
 	}
 	if got := HTMLText("<a>&\n|"); got != "&lt;a&gt;&amp; |" {
 		t.Errorf("HTMLText = %q", got)
+	}
+}
+
+// TestHTMLTextMatchesStdlib pins HTMLText to html.EscapeString, which it
+// replaces to keep package html (and its entity tables) out of the binaries.
+func TestHTMLTextMatchesStdlib(t *testing.T) {
+	for _, in := range []string{"", "plain", `<a href="x">'&'</a>`, "&amp;&lt;", "é<>日本"} {
+		if got, want := HTMLText(in), html.EscapeString(in); got != want {
+			t.Errorf("HTMLText(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
