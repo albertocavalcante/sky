@@ -17,7 +17,11 @@ go_library(
 
 go_test(
     name = "buildtools_test",
-    srcs = ["adapter_test.go"],
+    srcs = [
+        "adapter_test.go",
+        "property_test.go",
+        "safety_test.go",
+    ],
     embed = [":buildtools"],
     deps = [
         "//internal/starlark/linter",

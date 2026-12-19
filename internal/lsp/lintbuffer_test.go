@@ -27,11 +27,11 @@ func TestLintBuffer_LintsGivenContent(t *testing.T) {
 		}
 		found = true
 		r := f.Replacement
-		if r == nil || r.Start < 0 || r.Start > r.End || r.End > len(buf) {
-			t.Fatalf("replacement = %+v, want offsets within the buffer", r)
+		if r == nil || r.Start != 22 || r.End != 50 {
+			t.Fatalf("replacement = %+v, want offsets 22..50 of the buffer", r)
 		}
-		// Like buildifier, the fix deletes the load with its attached comment.
-		if got, want := buf[:r.Start]+r.Content+buf[r.End:], "def f(a):\n    return a\n"; got != want {
+		// The fix deletes the load line and keeps the comment above it.
+		if got, want := buf[:r.Start]+r.Content+buf[r.End:], "# header comment line\n\ndef f(a):\n    return a\n"; got != want {
 			t.Errorf("fixed buffer = %q, want %q", got, want)
 		}
 	}
