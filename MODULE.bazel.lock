@@ -114,8 +114,6 @@
     "https://bcr.bazel.build/modules/cel-spec/0.15.0/source.json": "ab7dccdf21ea2261c0f809b5a5221a4d7f8b580309f285fdf1444baaca75d44a",
     "https://bcr.bazel.build/modules/civetweb/1.16/MODULE.bazel": "46a38f9daeb57392e3827fce7d40926be0c802bd23cdd6bfd3a96c804de42fae",
     "https://bcr.bazel.build/modules/civetweb/1.16/source.json": "ba8b9585adb8355cb51b999d57172fd05e7a762c56b8d4bac6db42c99de3beb7",
-    "https://bcr.bazel.build/modules/copybara/0.0.0-20250728-6672ce2/MODULE.bazel": "be3a365a0210f502a2173d7b40a2840322eda695e62dba8d4f847f53c36a5634",
-    "https://bcr.bazel.build/modules/copybara/0.0.0-20250728-6672ce2/source.json": "0e0c17c2be8f1bb46bb049e6508374b1af3c9f21ba639e31659b754a904c38b7",
     "https://bcr.bazel.build/modules/curl/8.4.0/MODULE.bazel": "0bc250aa1cb69590049383df7a9537c809591fcf876c620f5f097c58fdc9bc10",
     "https://bcr.bazel.build/modules/curl/8.7.1/MODULE.bazel": "088221c35a2939c555e6e47cb31a81c15f8b59f4daa8009b1e9271a502d33485",
     "https://bcr.bazel.build/modules/curl/8.8.0/MODULE.bazel": "7da3b3e79b0b4ee8f8c95d640bc6ad7b430ce66ef6e9c9d2bc29b3b5ef85f6fe",
@@ -831,85 +829,6 @@
                   ""
                 ]
               }
-            }
-          }
-        }
-      }
-    },
-    "@@copybara+//:repositories.bzl%async_profiler_repos": {
-      "general": {
-        "bzlTransitiveDigest": "nms5A3CPJq5Gzx7F30z8SS7SN9cT2xP7uj6VcmEbiOI=",
-        "usagesDigest": "eFgYcS7P24dg6Ml+7a0XJCV1hTOXFj9OU9Ad6TqWrW8=",
-        "recordedInputs": [
-          "REPO_MAPPING:copybara+,bazel_tools bazel_tools"
-        ],
-        "generatedRepoSpecs": {
-          "async_profiler": {
-            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_file",
-            "attributes": {
-              "downloaded_file_path": "async-profiler.jar",
-              "sha256": "da95a5292fb203966196ecb68a39a8c26ad7276aeef642ec1de872513be1d8b3",
-              "urls": [
-                "https://mirror.bazel.build/github.com/async-profiler/async-profiler/releases/download/nightly/async-profiler.jar"
-              ]
-            }
-          },
-          "async_profiler_linux_arm64": {
-            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
-            "attributes": {
-              "build_file_content": "\nload(\"@bazel_skylib//rules:copy_file.bzl\", \"copy_file\")\ncopy_file(\n    name = \"libasyncProfiler\",\n    src = \"libasyncProfiler.so\",\n    out = \"linux-arm64/libasyncProfiler.so\",\n    visibility = [\"//visibility:public\"],\n)\n",
-              "sha256": "7c6243bb91272a2797acb8cc44acf3e406e0b658a94d90d9391ca375fc961857",
-              "strip_prefix": "async-profiler-3.0-f0ceda6-linux-arm64/lib",
-              "urls": [
-                "https://mirror.bazel.build/github.com/async-profiler/async-profiler/releases/download/nightly/async-profiler-3.0-f0ceda6-linux-arm64.tar.gz"
-              ]
-            }
-          },
-          "async_profiler_linux_x64": {
-            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
-            "attributes": {
-              "build_file_content": "\nload(\"@bazel_skylib//rules:copy_file.bzl\", \"copy_file\")\ncopy_file(\n    name = \"libasyncProfiler\",\n    src = \"libasyncProfiler.so\",\n    out = \"linux-x64/libasyncProfiler.so\",\n    visibility = [\"//visibility:public\"],\n)\n",
-              "sha256": "448a3dc681375860eba2264d6cae7a848bd3f07f81f547a9ce58b742a1541d25",
-              "strip_prefix": "async-profiler-3.0-f0ceda6-linux-x64/lib",
-              "urls": [
-                "https://mirror.bazel.build/github.com/async-profiler/async-profiler/releases/download/nightly/async-profiler-3.0-f0ceda6-linux-x64.tar.gz"
-              ]
-            }
-          },
-          "async_profiler_macos": {
-            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
-            "attributes": {
-              "build_file_content": "\nload(\"@bazel_skylib//rules:copy_file.bzl\", \"copy_file\")\ncopy_file(\n    name = \"libasyncProfiler\",\n    src = \"libasyncProfiler.dylib\",\n    out = \"macos/libasyncProfiler.so\",\n    visibility = [\"//visibility:public\"],\n)\n",
-              "sha256": "0651004c78d080f67763cddde6e1f58cd0d0c4cb0b57034beef80b450ff5adf2",
-              "strip_prefix": "async-profiler-3.0-f0ceda6-macos/lib",
-              "urls": [
-                "https://mirror.bazel.build/github.com/async-profiler/async-profiler/releases/download/nightly/async-profiler-3.0-f0ceda6-macos.zip"
-              ]
-            }
-          }
-        }
-      }
-    },
-    "@@copybara+//:repositories.bzl%non_module_deps": {
-      "general": {
-        "bzlTransitiveDigest": "nms5A3CPJq5Gzx7F30z8SS7SN9cT2xP7uj6VcmEbiOI=",
-        "usagesDigest": "ItMCuo/TS0r0VVoli6YgF75kwJN/W5GEe8DyYqyQpjA=",
-        "recordedInputs": [
-          "REPO_MAPPING:copybara+,bazel_tools bazel_tools"
-        ],
-        "generatedRepoSpecs": {
-          "io_bazel": {
-            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
-            "attributes": {
-              "sha256": "9acfde85bec9df762b7a7e824c0e1654d98530a4bc2e38d464adcdc0beab1b63",
-              "strip_prefix": "bazel-3c81f8b9693c183652383986a032300c16a09df5",
-              "url": "https://github.com/bazelbuild/bazel/archive/3c81f8b9693c183652383986a032300c16a09df5.zip",
-              "patch_args": [
-                "-p1"
-              ],
-              "patches": [
-                "@@copybara+//third_party/bazel:remove_proguard.patch"
-              ]
             }
           }
         }
