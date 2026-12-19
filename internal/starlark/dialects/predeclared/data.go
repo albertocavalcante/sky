@@ -18,14 +18,16 @@ import (
 // 9.0.0 by referencing every candidate in a probe workspace and reading the
 // "name is not defined" errors of `bazel query //...`; that found a few names
 // the pages omit, such as json and licenses in BUILD files. WORKSPACE names
-// come from the Bazel 8 reference, as Bazel 9 no longer reads WORKSPACE
-// files. Names that Bazel has since removed or moved behind autoloads, such
+// come from the Bazel 8 reference and Bazel 8's WorkspaceFactory, as Bazel 9
+// no longer reads WORKSPACE files; a WORKSPACE file also sees every native
+// rule a BUILD file does. Names that Bazel has since removed or moved behind autoloads, such
 // as JavaInfo, stay listed so files written for older versions still check
 // cleanly. To refresh, compare the lists with the pages of a new release and
 // repeat the probe.
 //
 // Buck2 names come from https://buck2.build/docs/api/build/ and were checked
-// with `buck2 uquery` in a cell without a prelude. BUCK, .bzl and PACKAGE
+// with `buck2 uquery` in a cell without a prelude; the BXL additions come
+// from Buck2's bxl starlark_defs sources. BUCK, .bzl and PACKAGE
 // files share them. The prelude adds `native` and, in BUCK files, each rule.
 //
 // Kinds whose host binds names no list can pin down are open: Bazel BUILD
@@ -38,7 +40,7 @@ import (
 var bazelEnvironments = map[filekind.Kind]builtins.Environment{
 	filekind.KindBUILD: {Open: true, Names: []string{
 		"depset", "environment_group", "existing_rule", "existing_rules",
-		"exports_files", "glob", "json", "licenses", "module_name",
+		"distribs", "exports_files", "glob", "json", "licenses", "module_name",
 		"module_version", "package", "package_default_visibility",
 		"package_group", "package_name", "package_relative_label", "proto",
 		"repo_name", "repository_name", "select", "subpackages",
@@ -49,7 +51,9 @@ var bazelEnvironments = map[filekind.Kind]builtins.Environment{
 	filekind.KindBzl:    {Open: true, Names: bzlGlobals},
 	filekind.KindBzlmod: {Open: true, Names: bzlGlobals},
 	filekind.KindWORKSPACE: {Open: true, Names: []string{
-		"bind", "register_execution_platforms", "register_toolchains", "workspace",
+		"DEFAULT_SYSTEM_JAVABASE", "__embedded_dir__", "__workspace_dir__", "bind",
+		"depset", "json", "proto", "register_execution_platforms",
+		"register_toolchains", "select", "workspace",
 	}},
 	filekind.KindMODULE: {Names: []string{
 		"archive_override", "bazel_dep", "flag_alias", "git_override", "include",
@@ -74,7 +78,7 @@ var bzlGlobals = []string{
 	// Providers.
 	"AnalysisTestResultInfo", "CcInfo", "CcSharedLibraryHintInfo",
 	"CcSharedLibraryInfo", "CcToolchainConfigInfo", "DebugPackageInfo",
-	"DefaultInfo", "InstrumentedFilesInfo", "MaterializedDepsInfo",
+	"Actions", "DefaultInfo", "InstrumentedFilesInfo", "MaterializedDepsInfo",
 	"OutputGroupInfo", "PackageSpecificationInfo", "RunEnvironmentInfo",
 	// Providers that Bazel 9 only predeclares through autoloads.
 	"JavaInfo", "JavaPluginInfo", "ProtoInfo", "PyInfo", "PyRuntimeInfo",
@@ -105,6 +109,11 @@ var buck2Globals = []string{
 }
 
 var buck2Environments = map[filekind.Kind]builtins.Environment{
-	filekind.KindBUCK:    {Open: true, Names: buck2Globals},
-	filekind.KindBzlBuck: {Open: true, Names: slices.Concat(buck2Globals, []string{"bxl", "cli_args"})},
+	filekind.KindBUCK: {Open: true, Names: buck2Globals},
+	// BXL files add the BXL API.
+	filekind.KindBzlBuck: {Open: true, Names: slices.Concat(buck2Globals, []string{
+		"bxl", "bxl_main", "cli_args", "ctarget_set", "fail_no_stacktrace",
+		"get_path_without_materialization", "get_paths_without_materialization",
+		"now", "utarget_set",
+	})},
 }

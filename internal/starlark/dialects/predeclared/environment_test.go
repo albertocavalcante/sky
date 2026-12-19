@@ -49,7 +49,7 @@ func TestEnvironment(t *testing.T) {
 		},
 		{
 			file:      "WORKSPACE",
-			defined:   []string{"workspace", "register_toolchains", "register_execution_platforms", "bind", "local_repository", "new_local_repository"},
+			defined:   []string{"workspace", "register_toolchains", "register_execution_platforms", "bind", "local_repository", "new_local_repository", "select", "__workspace_dir__", "filegroup"},
 			undefined: []string{"module", "bazel_dep", "glob", "rule"},
 			open:      true,
 		},
@@ -71,7 +71,7 @@ func TestEnvironment(t *testing.T) {
 		},
 		{
 			file:      "query.bxl",
-			defined:   []string{"bxl", "cli_args", "glob", "struct"},
+			defined:   []string{"bxl", "bxl_main", "cli_args", "ctarget_set", "struct"},
 			undefined: []string{"bazel_dep"},
 			open:      true,
 		},
@@ -165,6 +165,22 @@ func TestNativeRulesMatchBuiltinData(t *testing.T) {
 		want = slices.Compact(want)
 		if got := bazelNativeRules[kind]; !slices.Equal(got, want) {
 			t.Errorf("native_rules.go for %s is stale; run go generate in this package\ngot  %v\nwant %v", kind, got, want)
+		}
+	}
+}
+
+// Callers may append to the names they receive without changing the data.
+func TestEnvironmentReturnsCopies(t *testing.T) {
+	for _, dialect := range []string{"bazel", "buck2"} {
+		kind := filekind.KindBUILD
+		if dialect == "buck2" {
+			kind = filekind.KindBUCK
+		}
+		env, _ := Provider{}.Environment(dialect, kind)
+		env.Names[0] = "clobbered"
+		again, _ := Provider{}.Environment(dialect, kind)
+		if again.Names[0] == "clobbered" {
+			t.Errorf("Environment(%s, %s) shares its names with the caller", dialect, kind)
 		}
 	}
 }

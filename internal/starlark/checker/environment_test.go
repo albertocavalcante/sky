@@ -116,3 +116,33 @@ func TestOptionsFor(t *testing.T) {
 		})
 	}
 }
+
+// A resolver error that is not about an unbound name keeps its severity even
+// when it is reported at the position of an unbound name.
+func TestChecker_OpenEnvironmentKeepsErrorsAtUnknownNames(t *testing.T) {
+	opts := DefaultOptions().WithEnvironment(builtins.Environment{Open: true})
+	diags, err := New(opts).CheckFile("BUILD", []byte("f(a = 1, unknown)\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range diags {
+		got = append(got, d.Severity.String()+" "+d.Code)
+	}
+	slices.Sort(got)
+	want := []string{"error undefined", "warning unknown-name", "warning unknown-name"}
+	if !slices.Equal(got, want) {
+		t.Errorf("diagnostics = %v (%v), want %v", got, diags, want)
+	}
+}
+
+// The resolver's spelling hint does not stop an unknown name from being
+// recognised as one.
+func TestChecker_OpenEnvironmentWithSpellingHint(t *testing.T) {
+	opts := DefaultOptions().WithEnvironment(builtins.Environment{Open: true})
+	got := nameDiagnostics(t, opts, "foo_rule = 1\nfoo_rul(name = 'x')\n")
+	want := []codeAt{{2, "unknown-name", SeverityWarning}}
+	if !slices.Equal(got, want) {
+		t.Errorf("diagnostics = %v, want %v", got, want)
+	}
+}

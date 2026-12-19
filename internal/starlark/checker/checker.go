@@ -10,6 +10,7 @@ package checker
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
 	"go.starlark.net/resolve"
@@ -209,9 +210,9 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 	if err := resolve.File(f, isPredeclared, isUniversal); err != nil {
 		// Resolution errors indicate undefined names
 		if errList, ok := err.(resolve.ErrorList); ok {
-			var unknown map[syntax.Position]bool
+			var unbound map[syntax.Position]string
 			if c.opts.Open {
-				unknown = undefinedNamePositions(f)
+				unbound = unboundNames(f)
 			}
 			for _, e := range errList {
 				d := Diagnostic{
@@ -220,7 +221,7 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 					Code:     "undefined",
 					Message:  e.Msg,
 				}
-				if unknown[e.Pos] {
+				if name, ok := unbound[e.Pos]; ok && isUndefinedNameError(e.Msg, name) {
 					// The host may provide a name the environment lacks.
 					d.Severity = SeverityWarning
 					d.Code = "unknown-name"
@@ -247,19 +248,27 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 	return diagnostics, nil
 }
 
-// undefinedNamePositions returns the positions of the identifiers the
-// resolver could not bind. Other resolver errors are not at these positions.
-func undefinedNamePositions(f *syntax.File) map[syntax.Position]bool {
-	positions := make(map[syntax.Position]bool)
+// unboundNames maps the position of each identifier the resolver could not
+// bind to its name. Other resolver errors can share such a position, for
+// example "positional argument may not follow named" at f(a = 1, unknown).
+func unboundNames(f *syntax.File) map[syntax.Position]string {
+	names := make(map[syntax.Position]string)
 	syntax.Walk(f, func(n syntax.Node) bool {
 		if id, ok := n.(*syntax.Ident); ok {
 			if b, ok := id.Binding.(*resolve.Binding); ok && b.Scope == resolve.Undefined {
-				positions[id.NamePos] = true
+				names[id.NamePos] = id.Name
 			}
 		}
 		return true
 	})
-	return positions
+	return names
+}
+
+// isUndefinedNameError reports whether a resolver message is the
+// "undefined: name" error, with or without a "did you mean" hint.
+func isUndefinedNameError(msg, name string) bool {
+	rest, ok := strings.CutPrefix(msg, "undefined: "+name)
+	return ok && (rest == "" || strings.HasPrefix(rest, " ("))
 }
 
 // findUnusedBindings walks the AST to find unused variable bindings.

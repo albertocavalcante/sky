@@ -249,7 +249,7 @@ func TestRun_PredeclaredFlag(t *testing.T) {
 		"BUILD":     "my_native_rule(name = 'x')\n",
 		"tool.star": "x = docker_build('img', '.')\ny = k8s_yaml\n",
 	}
-	code, got := runJSON(t, files, "--predeclared=my_native_rule,docker_build", "--predeclared", "k8s_yaml")
+	code, got := runJSON(t, files, "--predeclared=my_native_rule, docker_build", "--predeclared", "k8s_yaml")
 	if code != exitOK || len(got) != 0 {
 		t.Errorf("exit code %d, diagnostics %v; want 0 and none", code, got)
 	}
@@ -263,7 +263,7 @@ func TestRun_PredeclaredFlag(t *testing.T) {
 }
 
 func TestRun_PredeclaredFlagRejectsInvalidNames(t *testing.T) {
-	for _, value := range []string{"", "a,,b", "1abc", "a-b", "a b"} {
+	for _, value := range []string{"", "a,,b", "1abc", "a-b", "a b", "if", "a,lambda"} {
 		var stdout, stderr bytes.Buffer
 		code := RunWithIO(context.Background(), []string{"--predeclared=" + value, "x.star"}, nil, &stdout, &stderr)
 		if code != exitError || !strings.Contains(stderr.String(), "predeclared") {

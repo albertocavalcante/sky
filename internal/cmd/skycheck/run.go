@@ -76,7 +76,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		writeln(stderr, "  skycheck *.star                 # Check multiple files")
 		writeln(stderr, "  skycheck --json file.star       # Output as JSON")
 		writeln(stderr, "  skycheck --format=sarif src/    # Output as SARIF 2.1.0")
-		writeln(stderr, "  skycheck --predeclared=my_rule .  # Accept a host builtin skycheck does not know")
+		writeln(stderr, "  skycheck --predeclared=x,y .    # Also accept the names x and y")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -317,18 +317,23 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 }
 
 // parseNames splits a comma-separated list of Starlark identifiers.
+// Spaces around a name are ignored.
 func parseNames(value string) ([]string, error) {
 	names := strings.Split(value, ",")
-	for _, name := range names {
+	for i, name := range names {
+		name = strings.TrimSpace(name)
 		if !isIdentifier(name) {
 			return nil, fmt.Errorf("%q is not a Starlark identifier", name)
 		}
+		names[i] = name
 	}
 	return names, nil
 }
 
+// isIdentifier reports whether name is a Starlark identifier: a letter or
+// underscore, then letters, digits or underscores, and not a keyword.
 func isIdentifier(name string) bool {
-	if name == "" {
+	if name == "" || slices.Contains(starlarkKeywords, name) {
 		return false
 	}
 	for i, r := range name {
@@ -337,6 +342,15 @@ func isIdentifier(name string) bool {
 		}
 	}
 	return true
+}
+
+// starlarkKeywords are the keywords and reserved words of the Starlark
+// specification.
+var starlarkKeywords = []string{
+	"and", "as", "assert", "async", "await", "break", "class", "continue",
+	"def", "del", "elif", "else", "except", "finally", "for", "from", "global",
+	"if", "import", "in", "is", "lambda", "load", "nonlocal", "not", "or",
+	"pass", "raise", "return", "try", "while", "with", "yield",
 }
 
 // expandPath expands a path to a list of files to check.

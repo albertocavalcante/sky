@@ -115,13 +115,13 @@ plus the host globals for its kind:
 
 | File | Classified as | Also predeclared | Unknown names |
 |------|---------------|------------------|---------------|
-| `BUILD`, `BUILD.bazel`, `*.BUILD`, `BUILD.*.bazel` | Bazel BUILD | Native rules (`cc_library`, `filegroup`, `genrule`, `config_setting`, ...), `glob`, `select`, `package`, `package_group`, `licenses`, `exports_files`, `package_name`, `repo_name`, `existing_rules`, `subpackages`, `depset`, `json` and the rest of [BUILD globals](https://bazel.build/rules/lib/globals/build). Not `struct` or `native` | `unknown-name` warning |
+| `BUILD`, `BUILD.bazel`, `*.BUILD`, `*.BUILD.bazel`, `BUILD.*.bazel`, `BUILD.*.oss` | Bazel BUILD | Native rules (`cc_library`, `filegroup`, `genrule`, `config_setting`, ...), `glob`, `select`, `package`, `package_group`, `licenses`, `exports_files`, `package_name`, `repo_name`, `existing_rules`, `subpackages`, `depset`, `json` and the rest of [BUILD globals](https://bazel.build/rules/lib/globals/build). Not `struct` or `native` | `unknown-name` warning |
 | `*.bzl` | Bazel .bzl | `rule`, `attr`, `provider`, `struct`, `depset`, `select`, `native`, `aspect`, `macro`, `repository_rule`, `module_extension`, `tag_class`, `transition`, `Label`, `visibility`, `json`, top-level modules such as `config_common` and `platform_common`, and providers such as `DefaultInfo`, `OutputGroupInfo` and `CcInfo` ([.bzl globals](https://bazel.build/rules/lib/globals/bzl), [top-level modules](https://bazel.build/rules/lib/toplevel), [providers](https://bazel.build/rules/lib/providers)) | `unknown-name` warning |
 | `MODULE.bazel`, `*.MODULE.bazel` | Bazel MODULE | `module`, `bazel_dep`, `use_extension`, `use_repo`, `use_repo_rule`, `include`, `register_toolchains`, `register_execution_platforms`, `inject_repo`, `override_repo`, `flag_alias` and the `*_override` functions ([MODULE.bazel globals](https://bazel.build/rules/lib/globals/module)) | `undefined` error |
-| `WORKSPACE`, `WORKSPACE.bazel`, `WORKSPACE.bzlmod` | Bazel WORKSPACE | `workspace`, `bind`, `register_toolchains`, `register_execution_platforms`, and native repository rules such as `local_repository` | `unknown-name` warning |
+| `WORKSPACE`, `WORKSPACE.bazel`, `WORKSPACE.*.bazel`, `WORKSPACE.*.oss`, `WORKSPACE.bzlmod` | Bazel WORKSPACE | `workspace`, `bind`, `register_toolchains`, `register_execution_platforms`, `select`, `depset`, `json`, native repository rules such as `local_repository`, and every native rule a BUILD file sees | `unknown-name` warning |
 | `REPO.bazel`, `VENDOR.bazel` | Bazel repository files | `repo` and `ignore_directories` ([REPO.bazel](https://bazel.build/rules/lib/globals/repo)); `ignore` and `pin` ([VENDOR.bazel](https://bazel.build/rules/lib/globals/vendor)). Both files accept all four | `undefined` error |
 | `BUCK`, `*.bxl` | Buck2 | [Build API globals](https://buck2.build/docs/api/build/) such as `glob`, `select`, `read_config`, `package_name`, `host_info`, `load_symbols`, `struct` and `json`, and the prelude's `native`. Not the prelude's rules | `unknown-name` warning |
-| `*.star`, `*.sky`, `Tiltfile` and other Starlark files | Plain Starlark | Nothing | `undefined` error |
+| `*.star`, `*.sky`, `Tiltfile`, Please `*.plz` files and other Starlark files | Plain Starlark | Nothing | `undefined` error |
 
 Bazel's set of native rules depends on the Bazel version and its flags, and
 many rules have moved from Bazel itself into `rules_*` modules. A Buck2
@@ -129,7 +129,7 @@ many rules have moved from Bazel itself into `rules_*` modules. A Buck2
 `cxx_library`. skycheck cannot know all of these, so in those files a name
 that is not defined, loaded or known is reported as an `unknown-name`
 **warning** rather than an `undefined` error. A misspelt rule such as `cc_libary` is still reported, and the run
-still exits non-zero (2), but `--quiet` hides it. `MODULE.bazel`,
+still exits non-zero, but with 2, not 1, and `--quiet` hides it. `MODULE.bazel`,
 `REPO.bazel` and `VENDOR.bazel` have small fixed APIs, so an unknown name
 there is an error. Plain Starlark files get no host names: hosts such as Tilt
 or Copybara are not recognized from the file name, so pass their names with
@@ -138,6 +138,14 @@ or Copybara are not recognized from the file name, so pass their names with
 Files are classified by name only, so a Buck2 `.bzl` file is checked as a
 Bazel `.bzl` file, and Buck2-only names such as `read_config` there are
 `unknown-name` warnings.
+
+<Aside type="caution">
+If CI should fail on a misspelt rule or a missing `load()` in Bazel or Buck2
+files, fail on exit code 2 as well as 1, and do not pass `--quiet`. Before
+skycheck knew these files' predeclared names, every unknown name in them was
+an `undefined` error. In SARIF reports, these findings use the
+`unknown-name` rule.
+</Aside>
 
 ### Adding names
 
@@ -311,6 +319,13 @@ check:
 Use exit code 2 to distinguish between "has warnings but no errors" and "has errors". This can be useful in CI pipelines where you want to fail on errors but only warn about warnings.
 </Aside>
 
+<Aside type="caution">
+In Bazel `BUILD`, `WORKSPACE` and `.bzl` files and in Buck2 files, an unknown
+name, such as a misspelt rule, is an `unknown-name` warning, so it exits 2.
+A pipeline that passes on exit 2 lets it through. See
+[Predeclared names](#predeclared-names).
+</Aside>
+
 ## Examples
 
 ### Check All Starlark Files in a Project
@@ -342,6 +357,9 @@ skyfmt --check . && skycheck *.star
 # Only fail on errors, ignore warnings
 skycheck --quiet *.star
 ```
+
+`--quiet` also hides `unknown-name` warnings, including misspelt rules in
+Bazel and Buck2 files.
 
 ### Processing JSON Output
 

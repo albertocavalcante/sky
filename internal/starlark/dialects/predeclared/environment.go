@@ -30,8 +30,13 @@ func (Provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 	case "bazel":
 		env, ok = bazelEnvironments[kind]
 		env.Names = slices.Concat(env.Names, bazelNativeRules[kind])
+		if kind == filekind.KindWORKSPACE {
+			// WORKSPACE files could call every native rule.
+			env.Names = append(env.Names, bazelNativeRules[filekind.KindBUILD]...)
+		}
 	case "buck2":
 		env, ok = buck2Environments[kind]
+		env.Names = slices.Clone(env.Names)
 	}
 	if !ok {
 		return builtins.Environment{}, false
