@@ -1,11 +1,15 @@
 package lsp
 
-import "bytes"
+import (
+	"bytes"
+
+	"go.starlark.net/syntax"
+)
 
 // Tab-indented Starlark.
 //
-// Starlark allows tabs for indentation (go.starlark.net treats a tab as a jump
-// to the next multiple of 8 columns), but the buildtools parser behind most
+// Starlark allows tabs for indentation (go.starlark.net advances a tab to the
+// next multiple of 8 relative to the character's index in the line), but the buildtools parser behind most
 // language features does not count a tab at all: in `def f(a):\n\treturn a` the
 // body is indented by zero columns and the parse fails.
 //
@@ -33,6 +37,11 @@ type indentLine struct {
 	hasTab     bool
 }
 
+// tabColumns advances an indentation width over one tab at character index
+// idx of the line, exactly as the go.starlark.net scanner does: by 8-(idx%8)
+// columns, so "\t\t" is 15 columns wide, not 16.
+func tabColumns(width, idx int) int { return width + 8 - idx%8 }
+
 // indentAnalysis is the result of analysing a buffer's indentation.
 type indentAnalysis struct {
 	// Source is what to hand to the buildtools parser: the input itself unless
@@ -46,6 +55,13 @@ type indentAnalysis struct {
 	Unsupported bool
 	Line        int // 0-based
 	EndCol      int // length in characters of that line's leading whitespace
+	// Rejected reports that go.starlark.net itself rejects the file (RejectErr
+	// says why). Source is then the input and no feature may treat the file
+	// as valid.
+	Rejected  bool
+	RejectErr error
+	// TabLine and TabEndCol locate the first line indented with a tab.
+	TabLine, TabEndCol int
 }
 
 // analyzeIndentation inspects the indentation of src. Files without a tab in
@@ -59,11 +75,18 @@ func analyzeIndentation(src []byte) indentAnalysis {
 	for _, l := range lines {
 		if l.hasTab {
 			res.HasTabs = true
+			res.TabLine, res.TabEndCol = l.line, l.end-l.start
 			break
 		}
 	}
 	if !res.HasTabs {
 		return res // tabs only inside brackets, strings or comments
+	}
+	// Starlark accepts tab indentation but not every use of it. Only rewrite
+	// what Starlark accepts, so features never run on a rejected file.
+	if _, err := syntax.Parse("", src, 0); err != nil {
+		res.Rejected, res.RejectErr = true, err
+		return res
 	}
 
 	// A line's rank is its depth in the indentation stack, as the Starlark
@@ -78,6 +101,7 @@ func analyzeIndentation(src []byte) indentAnalysis {
 		if stack[len(stack)-1] < l.width {
 			stack = append(stack, l.width)
 		}
+		// A dedent between two levels is a Starlark error, caught above.
 		ranks[i] = len(stack) - 1
 		if ranks[i] > l.end-l.start && !res.Unsupported {
 			// The first such line in file order.
@@ -129,7 +153,7 @@ func indentLines(src []byte) []indentLine {
 			for j < n && (src[j] == ' ' || src[j] == '\t') {
 				if src[j] == '\t' {
 					l.hasTab = true
-					l.width = (l.width/8 + 1) * 8
+					l.width = tabColumns(l.width, j-i)
 				} else {
 					l.width++
 				}

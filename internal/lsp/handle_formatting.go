@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"log"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -35,11 +34,9 @@ func (s *Server) handleFormatting(ctx context.Context, params json.RawMessage) (
 	formatted, err := formatter.Format([]byte(doc.Content), path, formatter.DetectKind(path))
 	if err != nil {
 		log.Printf("formatting error: %v", err)
-		if msg := indentationFormattingError(doc.Content, path); msg != "" {
-			return nil, &ResponseError{Code: CodeRequestFailed, Message: msg}
-		}
-		// A syntax error is already published as a diagnostic: return no
-		// edits instead of interrupting the editor with an error.
+		// A syntax error, or tab indentation the formatter does not accept,
+		// is already published as a diagnostic: return no edits instead of
+		// interrupting the editor with an error on every save.
 		return []protocol.TextEdit{}, nil
 	}
 
@@ -79,24 +76,4 @@ func documentName(uri string) string {
 		return u.Path
 	}
 	return u.Opaque
-}
-
-// indentationFormattingError explains a formatting failure caused by tab
-// indentation, or returns "" when indentation is not the cause. The
-// formatter, like skyfmt, uses the buildtools parser, which does not accept
-// tabs as indentation; the file is valid Starlark, so the editor is told why
-// nothing was formatted instead of receiving silent empty edits.
-func indentationFormattingError(content, path string) string {
-	ind := analyzeIndentation([]byte(content))
-	switch {
-	case ind.Unsupported:
-		return "cannot format: the file mixes tab and space indentation (line " + strconv.Itoa(ind.Line+1) +
-			"); the formatter needs consistent indentation, use spaces"
-	case ind.HasTabs:
-		if _, err := parseStarlarkFile([]byte(content), path, formatter.DetectKind(path)); err == nil {
-			return "cannot format: the formatter does not accept tab indentation (skyfmt rejects it too); " +
-				"indent with spaces to format this file"
-		}
-	}
-	return ""
 }

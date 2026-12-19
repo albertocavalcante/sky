@@ -42,6 +42,7 @@ go_library(
         "//internal/starlark/query/index",
         "//internal/types",
         "@com_github_bazelbuild_buildtools//build",
+        "@net_starlark_go//syntax",
     ],
 )
 

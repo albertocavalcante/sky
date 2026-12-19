@@ -440,7 +440,11 @@ func isIdentChar(ch byte) bool {
 // Tab-indented sources are parsed through a same-length shadow copy (see
 // tabindent.go), so positions in the tree are positions in content.
 func parseStarlarkFile(content []byte, path string, kind filekind.Kind) (*build.File, error) {
-	content = parseableSource(content)
+	ind := analyzeIndentation(content)
+	if ind.Rejected {
+		return nil, ind.RejectErr
+	}
+	content = ind.Source
 	switch kind {
 	case filekind.KindBUILD, filekind.KindBUCK:
 		return build.ParseBuild(path, content)

@@ -2,11 +2,14 @@ package lsp
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 
 	"github.com/bazelbuild/buildtools/build"
 	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 func TestAnalyzeIndentation(t *testing.T) {
@@ -30,6 +33,9 @@ func TestAnalyzeIndentation(t *testing.T) {
 		{name: "tab then spaces", src: "def f(a):\n\tif a:\n\t    return 1\n", want: "def f(a):\n if a:\n  \t\t\treturn 1\n", hasTabs: true},
 		// Two spaces and a tab reach column 8, one level deep.
 		{name: "spaces then tab", src: "def f():\n  \treturn 1\n", want: "def f():\n \t\treturn 1\n", hasTabs: true},
+		// go.starlark.net advances a tab by 8-(index%8) columns, indexed by the
+		// character position in the line: "\t\t" is 15 wide, "\t" plus 8 spaces 16.
+		{name: "double tab is 15 wide", src: "def f(a):\n\t\tif a:\n\t        y = 1\n", want: "def f(a):\n \tif a:\n  \t\t\t\t\t\t\ty = 1\n", hasTabs: true},
 		// Each block is consistent; only the file as a whole uses both styles.
 		{name: "blocks with different styles", src: "def a():\n\treturn 1\ndef b():\n    return 2\n", want: "def a():\n return 1\ndef b():\n \t\t\treturn 2\n", hasTabs: true},
 		{name: "four spaces then a tab cannot be rewritten", src: "def f(a):\n    if a:\n\treturn 1\n", want: "def f(a):\n    if a:\n\treturn 1\n", hasTabs: true, unsupported: true, line: 2},
@@ -93,39 +99,107 @@ func shapeStarlark(stmts []syntax.Stmt) string {
 	return b.String()
 }
 
-// The shadow must give buildtools the nesting that go.starlark.net, which
-// accepts tabs, computes. Programs are generated from every combination of
-// indentation styles for the first two block levels.
-func TestShadowNestingMatchesStarlark(t *testing.T) {
-	styles := []string{"\t", " ", "  ", "    ", "\t    ", "  \t"}
-	compared := 0
-	for _, outer := range styles {
-		for _, inner := range styles {
-			for _, second := range styles {
-				// Two sibling functions with their own styles, and a nested if.
-				src := "def a(x):\n" + outer + "if x:\n" + outer + inner + "y = 1\n" + outer + "z = 2\n" +
-					"def b(x):\n" + second + "if x:\n" + second + inner + "y = 1\n" + "w = 3\n"
-				want, err := syntax.Parse("g.star", src, 0)
-				if err != nil {
-					continue // go.starlark.net rejects this mix itself
-				}
-				got := analyzeIndentation([]byte(src))
-				if got.Unsupported {
-					continue // reported with a diagnostic
-				}
-				file, err := build.ParseDefault("g.star", got.Source)
-				if err != nil {
-					t.Errorf("styles %q %q %q: shadow does not parse: %v\nsource: %q", outer, inner, second, err, src)
-					continue
-				}
-				compared++
-				if g, w := shapeBuildtools(file.Stmt), shapeStarlark(want.Stmts); g != w {
-					t.Errorf("styles %q %q %q: nesting %s, want %s\nsource: %q", outer, inner, second, g, w, src)
-				}
+// randomProgram builds a program from block headers and statements. Most
+// lines indent with the style chosen for their depth, some with random
+// tab/space runs, so the corpus has valid mixes, dedents to no level, and
+// indents without a block.
+func randomProgram(r *rand.Rand) string {
+	randWS := func() string {
+		var b strings.Builder
+		for i := r.IntN(6); i > 0; i-- {
+			b.WriteByte(" \t"[r.IntN(2)])
+		}
+		return b.String()
+	}
+	styles := make([]string, 5)
+	for i := 1; i < len(styles); i++ {
+		styles[i] = styles[i-1] + randWS() + " \t"[r.IntN(2):][:1]
+	}
+	nl := "\n"
+	if r.IntN(5) == 0 {
+		nl = "\r\n"
+	}
+	var b strings.Builder
+	depth := 0
+	for n := 2 + r.IntN(8); n > 0; n-- {
+		ws := styles[depth]
+		if r.IntN(4) == 0 {
+			ws = randWS()
+		}
+		switch r.IntN(4) {
+		case 0:
+			b.WriteString(ws + "if x:" + nl)
+			depth = min(depth+1, len(styles)-1)
+		case 1:
+			b.WriteString(ws + "def f():" + nl)
+			depth = min(depth+1, len(styles)-1)
+		default:
+			b.WriteString(ws + "y = 1" + nl)
+			if r.IntN(2) == 0 && depth > 0 {
+				depth -= 1 + r.IntN(depth)
 			}
 		}
 	}
-	if compared < 50 {
-		t.Errorf("only %d combinations were compared; the generator is too restrictive", compared)
+	return b.String()
+}
+
+// The shadow must give buildtools the nesting go.starlark.net computes (it
+// accepts tabs): for a valid program the shadow parses to the same block
+// structure or is reported as unsupported; for an invalid one no feature may
+// accept the file.
+func TestShadowNestingMatchesStarlark(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	var valid, unsupported, rejected int
+	for range 30000 {
+		src := randomProgram(r)
+		want, serr := syntax.Parse("g.star", src, 0)
+		got := analyzeIndentation([]byte(src))
+		if !got.HasTabs {
+			continue // space-indented files take the unchanged path
+		}
+		file, perr := parseStarlarkFile([]byte(src), "g.star", filekind.KindStarlark)
+		switch {
+		case serr != nil:
+			rejected++
+			if perr == nil {
+				t.Fatalf("Starlark rejects %q (%v) but features would run on it", src, serr)
+			}
+			if !got.Rejected {
+				t.Fatalf("Starlark rejects %q but Rejected is false", src)
+			}
+		case got.Unsupported:
+			unsupported++
+			if got.Rejected {
+				t.Fatalf("%q: Unsupported and Rejected together", src)
+			}
+		default:
+			valid++
+			if perr != nil {
+				t.Fatalf("valid Starlark %q does not parse: %v\nshadow: %q", src, perr, got.Source)
+			}
+			if g, w := shapeBuildtools(file.Stmt), shapeStarlark(want.Stmts); g != w {
+				t.Fatalf("%q: nesting %s, want %s\nshadow: %q", src, g, w, got.Source)
+			}
+		}
+	}
+	t.Logf("valid=%d unsupported=%d rejected=%d", valid, unsupported, rejected)
+	if valid < 500 || rejected < 500 || unsupported < 1 {
+		t.Errorf("corpus too narrow: valid=%d unsupported=%d rejected=%d", valid, unsupported, rejected)
+	}
+}
+
+func TestRejectedByStarlark(t *testing.T) {
+	for _, src := range []string{
+		"def f(a):\n\tif a:\n\t\ty = 1\n\t    z = 2\n", // dedent to no outer level
+		"\tx = 1\n",                            // indent without a block
+		"def f():\n\t\treturn 1\n\treturn 2\n", // 15 then 8 columns
+	} {
+		got := analyzeIndentation([]byte(src))
+		if !got.Rejected || got.Unsupported || string(got.Source) != src {
+			t.Errorf("%q: Rejected=%v Unsupported=%v Source=%q", src, got.Rejected, got.Unsupported, got.Source)
+		}
+		if _, err := parseStarlarkFile([]byte(src), "r.star", filekind.KindStarlark); err == nil {
+			t.Errorf("%q: parsed although Starlark rejects it", src)
+		}
 	}
 }

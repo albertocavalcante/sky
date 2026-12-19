@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"go.starlark.net/syntax"
+
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // lspCall sends one request through Handle and returns the raw result and error.
@@ -185,6 +188,15 @@ func TestTabIndentedExactPositions(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("rename edits = %+v, want %+v", got, want)
 		}
+		// Applying the edits to the original buffer keeps it valid Starlark.
+		renamed := src
+		for i := len(edit.Changes[uri]) - 1; i >= 0; i-- {
+			e := edit.Changes[uri][i]
+			renamed = applyContentChange(renamed, contentChange{Range: &e.Range, Text: e.NewText})
+		}
+		if _, err := syntax.Parse("r.star", renamed, 0); err != nil || strings.Count(renamed, "\t") != strings.Count(src, "\t") {
+			t.Errorf("renamed file invalid or lost its tabs: %v\n%q", err, renamed)
+		}
 	})
 
 	t.Run("symbols and folding", func(t *testing.T) {
@@ -269,46 +281,109 @@ func TestSpaceIndentedFilesGetNoIndentationDiagnostic(t *testing.T) {
 }
 
 // Formatting a tab-indented def body fails in skyfmt (the buildtools parser
-// does not count tabs). The language server must report the same limit with
-// an explanation instead of returning no edits.
-func TestFormattingTabIndentedExplainsLimit(t *testing.T) {
-	const uri = "file:///tmp/does-not-exist-sky/tabs.star"
-	s := tabTestServer(t, uri, "def f(a):\n\treturn a\n")
-	_, err := lspCall(t, s, "textDocument/formatting", protocol.DocumentFormattingParams{
-		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
-	})
-	if err == nil || !strings.Contains(err.Error(), "tab") {
-		t.Fatalf("formatting error = %v, want one explaining tab indentation", err)
-	}
-}
-
-// The explanation must not depend on how deeply the body is nested.
-func TestFormattingTabIndentedNestedExplainsLimit(t *testing.T) {
+// does not count tabs). Like a syntax error it returns no edits, never an LSP
+// error, and a diagnostic on the file says why.
+func TestFormattingTabIndentedReturnsNoEditsAndDiagnoses(t *testing.T) {
 	const uri = "file:///tmp/does-not-exist-sky/tabs.star"
 	for _, src := range []string{
+		"def f(a):\n\treturn a\n",
 		"def f(a):\n\t    if a:\n\t\treturn 1\n",
-		"def f(a):\n\tif a:\n\t\treturn 1\n",
 	} {
-		s := tabTestServer(t, uri, src)
-		_, err := lspCall(t, s, "textDocument/formatting", protocol.DocumentFormattingParams{
+		s, out := publishRecorder(t)
+		openDoc(s, uri, src)
+		res, err := lspCall(t, s, "textDocument/formatting", protocol.DocumentFormattingParams{
 			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
 		})
-		if err == nil || !strings.Contains(err.Error(), "tab") {
-			t.Errorf("%q: formatting error = %v, want one explaining tab indentation", src, err)
+		if err != nil {
+			t.Fatalf("%q: formatting returned an error: %v", src, err)
+		}
+		if edits, _ := res.([]protocol.TextEdit); len(edits) != 0 {
+			t.Errorf("%q: edits = %+v, want none", src, edits)
+		}
+		s.publishDiagnostics(context.Background(), uri, src)
+		if d := findDiagnostic(t, out.String(), "tab-indentation"); d == nil {
+			t.Errorf("%q: no tab-indentation diagnostic", src)
+		} else if !strings.Contains(d.Message, "formatter") {
+			t.Errorf("message = %q, want it to mention the formatter", d.Message)
 		}
 	}
 }
 
-// Style findings come from the buildtools-based linter, which used to fail on
-// the whole file and publish nothing.
-func TestTabIndentedFileGetsLintFindings(t *testing.T) {
-	s := NewServer(nil)
-	findings, err := s.lintBuffer("/tmp/does-not-exist-sky/a.star", "def f(a):\n\treturn a\n")
-	if err != nil {
-		t.Fatalf("lint failed: %v", err)
+// A file Starlark itself rejects gets the syntax-error path, not the tab message.
+func TestFormattingInvalidTabFileIsASyntaxError(t *testing.T) {
+	const uri = "file:///tmp/does-not-exist-sky/bad.star"
+	src := "def f(a):\n\tif a:\n\t\ty = 1\n\t    z = 2\n"
+	s, out := publishRecorder(t)
+	openDoc(s, uri, src)
+	res, err := lspCall(t, s, "textDocument/formatting", protocol.DocumentFormattingParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+	})
+	if edits, _ := res.([]protocol.TextEdit); err != nil || len(edits) != 0 {
+		t.Fatalf("formatting = %v, %v; want no edits and no error", res, err)
 	}
-	if len(findings) == 0 {
-		t.Error("no findings; the module-docstring rule should fire on a file without a docstring")
+	s.publishDiagnostics(context.Background(), uri, src)
+	if d := findDiagnostic(t, out.String(), "tab-indentation"); d != nil {
+		t.Errorf("tab-indentation diagnostic on a file Starlark rejects: %+v", d)
+	}
+	if _, err := parseStarlarkFile([]byte(src), "bad.star", filekind.KindStarlark); err == nil {
+		t.Error("features would run on a file go.starlark.net rejects")
+	}
+}
+
+func findDiagnostic(t *testing.T, out, code string) *protocol.Diagnostic {
+	t.Helper()
+	for _, m := range decodeResponses(t, out) {
+		if string(m["method"]) != `"textDocument/publishDiagnostics"` {
+			continue
+		}
+		var p protocol.PublishDiagnosticsParams
+		if err := json.Unmarshal(m["params"], &p); err != nil {
+			t.Fatal(err)
+		}
+		for i, d := range p.Diagnostics {
+			if raw, _ := json.Marshal(d.Code); strings.Contains(string(raw), `"`+code+`"`) {
+				return &p.Diagnostics[i]
+			}
+		}
+	}
+	return nil
+}
+
+// Every edit the server offers for a tab-indented file must leave a file that
+// still parses; quick-fixes derived from the shadow copy would not.
+func TestEditsOnTabIndentedFilesKeepFileValid(t *testing.T) {
+	const uri = "file:///tmp/does-not-exist-sky/fix.star"
+	inputs := []string{
+		"\"\"\"Doc.\"\"\"\n\ndef f(a, b):\n\tx = []\n\tx += [a]\n\tfor i in b:\n\t\tx = x + [i]\n\treturn x\n",
+		"\"\"\"Doc.\"\"\"\n\nd = {\n\t\"b\": 1,\n\t\"a\": 2,\n}\ndef f():\n\treturn d\n",
+		"\"\"\"Doc.\"\"\"\n\ndef f(a):\n\tif a:\n\t\tprint(a)\n\treturn a\n",
+	}
+	for _, src := range inputs {
+		if _, err := syntax.Parse("fix.star", src, 0); err != nil {
+			t.Fatalf("test input is not valid Starlark: %v", err)
+		}
+		s := tabTestServer(t, uri, src)
+		lines := strings.Count(src, "\n")
+		res, err := lspCall(t, s, "textDocument/codeAction", map[string]any{
+			"textDocument": protocol.TextDocumentIdentifier{Uri: uri},
+			"range":        protocol.Range{End: protocol.Position{Line: uint32(lines + 1)}},
+			"context":      map[string]any{"diagnostics": []any{}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		actions, _ := res.([]protocol.CodeAction)
+		for _, a := range actions {
+			for _, edit := range a.Edit.Changes[uri] {
+				got := applyContentChange(src, contentChange{Range: &edit.Range, Text: edit.NewText})
+				if _, err := syntax.Parse("fix.star", got, 0); err != nil {
+					t.Errorf("%s corrupts the file: %v\n%q", a.Title, err, got)
+				}
+			}
+		}
+		if len(actions) != 0 {
+			t.Errorf("got %d quick-fixes on a tab-indented file, want none", len(actions))
+		}
 	}
 }
 

@@ -357,19 +357,36 @@ reading standard input.
 
 ## Tab indentation
 
-Starlark allows tabs for indentation, and skyls analyzes tab-indented files:
+Starlark allows tabs for indentation, and skyls analyzes tab-indented files
+that go.starlark.net accepts (a tab advances to the next multiple of 8 columns):
 
 | Feature | Tab-indented file |
 |---------|-------------------|
 | Hover, definition, references, document symbols, folding, rename, completion (including module shadowing), signature help, semantic tokens, inlay hints, document links | Work as for space-indented files. Positions are exact, in UTF-16 columns, also with CRLF line endings. |
-| Diagnostics | Published as for any file. |
-| Formatting | Returns an error that says why, and changes nothing. The formatter is the one `skyfmt` uses, and it rejects tab indentation; indent with spaces to format the file. Tabs inside brackets, strings and comments do not matter. |
+| Diagnostics | skycheck and skylint findings are published as for any file. |
+| Quick fixes | **Not offered.** The fixes rewrite code with space indentation, which would break the file. The diagnostics are still shown. |
+| Formatting | **Returns no edits.** The formatter is the one `skyfmt` uses and it does not accept tab indentation yet (tracked in [#237](https://github.com/albertocavalcante/sky/issues/237)). A `tab-indentation` information diagnostic on the first tab-indented line says so. Tabs inside brackets, strings and comments do not matter. |
 
-A file that mixes tabs and spaces in a way skyls cannot map, for example four
-spaces for one level and a tab for the next, gets a `mixed-indentation`
-warning on the first such line. Hover, definition, references, symbols,
-folding and rename are unavailable for it until the indentation is consistent;
-rename and formatting say so in their error message.
+A file that Starlark itself rejects, for example a dedent to a column that
+matches no outer level, is treated like any file with a syntax error: the
+syntax error is reported and no feature analyzes it.
+
+A valid file that mixes tabs and spaces in one specific way cannot be analyzed:
+when a line's indentation needs more levels than it has characters. Because
+skyls keeps every offset unchanged, a line of *n* characters can represent at
+most *n* nesting levels, so for example this is unsupported:
+
+```text
+def f(a):
+····if a:      four spaces, one level
+→   return a   one tab, which Starlark counts as 8 columns, a second level
+```
+
+Such a file gets a `mixed-indentation` warning on the first such line. Hover,
+definition, references, symbols, folding and rename are unavailable for it until
+the indentation is consistent; rename says so in its error. Consistent use of
+tabs, of spaces, a tab followed by spaces, or different styles in different
+functions is fine.
 
 ## Current Limitations
 
