@@ -38,6 +38,21 @@ description: |
 runs:
   using: composite
   steps:
+    - name: Verify isolated Git configuration
+      shell: bash
+      run: |
+        if [[ ${SKY_CI_SCRATCH:-} != /* ||
+          "$SKY_CI_SCRATCH" == */ ||
+          -L "$SKY_CI_SCRATCH" ||
+          ! -w "$SKY_CI_SCRATCH" ||
+          ${GIT_CONFIG_GLOBAL:-} != "$SKY_CI_SCRATCH/gitconfig" ||
+          ! -f "$GIT_CONFIG_GLOBAL" ||
+          -L "$GIT_CONFIG_GLOBAL" ||
+          ! -w "$GIT_CONFIG_GLOBAL" ]]; then
+          echo "::error::Run ci-scratch before setup-cst-private-auth to prepare isolated Git configuration."
+          exit 1
+        fi
+
     - name: STS token — starlark-cst-go
       id: sts-starlark-cst-go
       uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
