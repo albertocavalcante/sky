@@ -304,6 +304,8 @@ jobs:
           "$SKY_CI_BIN/shellcheck" --version
       - name: Test private CI scratch lifecycle
         run: node --test .github/actions/ci-scratch/test.cjs
+      - name: Test private CST auth prerequisite
+        run: node --test .github/actions/setup-cst-private-auth/test.cjs
       - name: Test verified Go installer
         run: bash .github/actions/setup-go-verified/test-install.sh
       - name: Test sky-action publisher
