@@ -140,11 +140,9 @@ jobs:
         run: |
           scratch=$(mktemp -d "$RUNNER_TEMP/snapshot.XXXXXX")
           # dist/ lives outside src/ so the source tree cannot shape the artifact.
-          mkdir "$scratch/mod" "$scratch/tmp" "$scratch/build" "$scratch/dist"
+          mkdir "$scratch/mod" "$scratch/build" "$scratch/dist"
           {
             printf 'GOMODCACHE=%s/mod\n' "$scratch"
-            printf 'GOTMPDIR=%s/tmp\n' "$scratch"
-            printf 'TMPDIR=%s/tmp\n' "$scratch"
             printf 'GOCACHE=%s/build\n' "$scratch"
             printf 'GOWORK=off\n'
             printf 'SNAPSHOT_DIST=%s/dist\n' "$scratch"
@@ -169,6 +167,10 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # Keep temporary files and Git credentials in separate job-owned scratch
+      # until the action post steps complete. Always use the trusted action.
+      - uses: ./.trusted/.github/actions/ci-scratch
+
       # Toolchain and module checks need no credentials, so a refused selection
       # stops before any token is minted.
       - name: Setup Go
@@ -187,7 +189,7 @@ jobs:
 
       # Never execute code from the selected commit here (go test, go generate,
       # scripts from src/): it would run with the tokens and could rewrite
-      # .trusted/ and ~/.gitconfig. Compile only.
+      # .trusted/ and the job-local Git config. Compile only.
       - name: Build sky minimal
         working-directory: src
         env:

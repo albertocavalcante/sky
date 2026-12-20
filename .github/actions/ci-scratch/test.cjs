@@ -120,3 +120,34 @@ test('reclaims scratch even when the post-step environment cannot be written', (
   assert.notEqual(result.status, 0);
   assert.ok(!fs.existsSync(dir));
 });
+
+// TODO(#257): Parse workflow YAML to cover quoted and conditional steps.
+test('every private CST auth caller prepares job-local Git configuration first', () => {
+  const workflows = path.join(__dirname, '../../workflows');
+  let callers = 0;
+  for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
+    const contents = fs.readFileSync(path.join(workflows, file), 'utf8');
+    for (const job of contents.split(/^  [\w-]+:[ \t]*(?:#.*)?$/m)) {
+      const uses = [...job.matchAll(/^ +(?:- )?uses: (\.\/(?:\.trusted\/)?\.github\/actions\/)(ci-scratch|setup-cst-private-auth)[ \t]*(?:#.*)?$/gm)];
+      const scratch = new Set();
+      for (const [, checkout, action] of uses) {
+        if (action === 'ci-scratch') {
+          scratch.add(checkout);
+          continue;
+        }
+        callers++;
+        assert.ok(scratch.has(checkout), `${file}: auth must follow scratch from the same checkout`);
+      }
+    }
+  }
+  assert.equal(callers, 10);
+});
+
+// TODO(#257): Check only the parsed permissions mapping.
+test('Security Scan only requests permissions required for its outputs', () => {
+  const ci = fs.readFileSync(path.join(__dirname, '../../workflows/ci.yml'), 'utf8');
+  const security = ci.split(/^  security:\s*$/m)[1].split(/^  [\w-]+:\s*$/m)[0];
+  assert.match(security, /contents: read/);
+  assert.match(security, /id-token: write/);
+  assert.doesNotMatch(security, /^\s*security-events\s*:/m);
+});
