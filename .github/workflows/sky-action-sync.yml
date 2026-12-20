@@ -57,7 +57,7 @@ jobs:
       # Full history: the mirror maps every commit that touched sky-action/.
       # fetch-depth: 0 also fetches every branch, so origin/main below is the
       # tip of main when this step ran, even for an old run being re-run.
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
