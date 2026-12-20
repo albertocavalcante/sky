@@ -30,7 +30,7 @@ test('checks the scratch Git configuration before any STS token is minted', (t) 
 
   function run(vars, expected) {
     const result = spawnSync('bash', ['-euo', 'pipefail', '-c', guard.run], {
-      env: vars, encoding: 'utf8',
+      cwd: home, env: vars, encoding: 'utf8',
     });
     assert.ifError(result.error);
     assert.equal(result.status, expected, result.stderr || result.stdout);
@@ -41,6 +41,11 @@ test('checks the scratch Git configuration before any STS token is minted', (t) 
   run({ ...valid, GIT_CONFIG_GLOBAL: '' }, 1);
   run({ ...env, GIT_CONFIG_GLOBAL: config }, 1);
   run({ ...valid, GIT_CONFIG_GLOBAL: global }, 1);
+  run({ ...valid, SKY_CI_SCRATCH: path.basename(scratch), GIT_CONFIG_GLOBAL: path.relative(home, config) }, 1);
+  if (process.getuid() !== 0) {
+    fs.chmodSync(config, 0o400);
+    run(valid, 1);
+  }
   fs.unlinkSync(config);
   run(valid, 1);
   fs.mkdirSync(config);
@@ -53,5 +58,6 @@ test('checks the scratch Git configuration before any STS token is minted', (t) 
   fs.unlinkSync(config);
   fs.writeFileSync(config, '');
   run({ ...valid, SKY_CI_SCRATCH: link, GIT_CONFIG_GLOBAL: path.join(link, 'gitconfig') }, 1);
+  run({ ...valid, SKY_CI_SCRATCH: link + '/', GIT_CONFIG_GLOBAL: link + '//gitconfig' }, 1);
   assert.equal(fs.readFileSync(global, 'utf8'), '[user]\n\tname = Existing\n');
 });

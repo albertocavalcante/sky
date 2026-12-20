@@ -42,6 +42,7 @@ runs:
       shell: bash
       run: |
         if [[ ${SKY_CI_SCRATCH:-} != /* ||
+          "$SKY_CI_SCRATCH" == */ ||
           -L "$SKY_CI_SCRATCH" ||
           ${GIT_CONFIG_GLOBAL:-} != "$SKY_CI_SCRATCH/gitconfig" ||
           ! -f "$GIT_CONFIG_GLOBAL" ||
