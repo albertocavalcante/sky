@@ -37,7 +37,7 @@ git init -q --bare -b main "$tmp/remote.git"
 cd "$repo"
 git config user.name Fixture
 git config user.email fixture@example.com
-git remote add origin "$tmp/remote.git"
+git remote add upstream "$tmp/remote.git"
 cp "$here/lefthook.yml" .
 mkdir -p docs/website/node_modules internal/pkg tools/lefthook/pre-push
 cp "$here/tools/lefthook/pre-push/check.sh" tools/lefthook/pre-push/
@@ -51,7 +51,7 @@ touch go.sum
 printf 'base\n' >docs/website/README.md
 git add lefthook.yml tools/lefthook/pre-push/check.sh tools/lefthook/pre_push_test.sh internal/pkg/source.go docs/website/README.md go.mod go.sum
 git commit -qm 'test: initial fixture'
-git push -qu origin main
+git push -qu upstream main
 lefthook install >/dev/null
 
 assert_push() {
@@ -60,7 +60,7 @@ assert_push() {
   git add "$@"
   git commit -qm "test: $name"
   : >"$HOOK_LOG"
-  if ! push_output=$(git push -qu origin HEAD 2>&1); then
+  if ! push_output=$(git push -qu upstream HEAD 2>&1); then
     printf '%s\n' "$push_output" >&2
     exit 1
   fi
@@ -112,9 +112,16 @@ expected=$'bazel build //...\nbun run build\ngo test -race ./...\nhook regressio
 
 git switch -q main
 : >"$HOOK_LOG"
-git push -q origin --delete docs-update
+git push -q upstream --delete docs-update
 [[ ! -s "$HOOK_LOG" ]] || {
   echo 'FAIL: branch deletion' >&2
+  exit 1
+}
+mkdir -p docs/website/node_modules
+: >"$HOOK_LOG"
+git push -q upstream main
+[[ ! -s "$HOOK_LOG" ]] || {
+  echo 'FAIL: already-up-to-date push' >&2
   exit 1
 }
 printf 'PASS: path-scoped pre-push hooks\n'

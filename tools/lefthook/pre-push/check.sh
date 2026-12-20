@@ -5,13 +5,11 @@ remote=${1:-origin}
 code=false
 docs=false
 hooks=false
-seen=false
 paths=$(mktemp)
 trap 'rm -f "$paths"' EXIT
 
-if [[ ! -t 0 ]]; then
+if (($# >= 2)); then
   while read -r _local_ref local_oid _remote_ref remote_oid; do
-    seen=true
     # A branch deletion sends no new tree to the remote.
     if [[ "$local_oid" =~ ^0+$ ]]; then
       continue
@@ -36,10 +34,8 @@ if [[ ! -t 0 ]]; then
       esac
     done <"$paths"
   done
-fi
-
-# A manual `lefthook run pre-push` has no ref list and runs all checks.
-if ! "$seen"; then
+else
+  # A manual `lefthook run pre-push` has no Git hook arguments.
   code=true docs=true hooks=true
 fi
 
