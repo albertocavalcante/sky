@@ -171,8 +171,6 @@ export default defineConfig({
 					label: 'Language Server',
 					items: [
 						{ label: 'Overview', slug: 'lsp' },
-						{ label: 'Custom Dialects', slug: 'lsp/custom-dialects' },
-						{ label: 'Builtin Formats', slug: 'lsp/builtin-formats' },
 					],
 				},
 				{

@@ -1,7 +1,8 @@
 ---
-title: Custom Dialects
-description: Configure skyls for Tilt, Copybara, Buck2, and custom Starlark dialects
+title: Custom Dialects (Design proposal)
+description: Design proposal for configuring skyls with custom Starlark dialects
 sidebar:
+  hidden: true
   order: 2
 ---
 
@@ -9,9 +10,13 @@ import { Aside, Tabs, TabItem, FileTree, Steps, Card, CardGrid } from '@astrojs/
 
 # Custom Dialect Support
 
+<Aside type="caution" title="Design proposal (not implemented)">
+Workspace-defined dialect configuration through `.starlark/config.json` is a proposed feature. Current skyls does not read this file or load the custom builtin sources described here. The configuration instructions and examples below describe the proposed design.
+</Aside>
+
 Starlark is a configuration language used by many build systems and tools. Each tool extends Starlark with its own builtin functions, types, and globals. This creates a challenge for tooling: how do you provide accurate completions, hover documentation, and diagnostics when different files use different builtins?
 
-skyls solves this with **custom dialect support**. You can configure which files use which dialect, and provide builtin definitions for each dialect.
+The proposed **custom dialect support** would let users configure which files use which dialect and provide builtin definitions for each dialect.
 
 ## Understanding Starlark Dialects
 
