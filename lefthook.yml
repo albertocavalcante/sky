@@ -49,24 +49,17 @@ pre-commit:
       glob: "*.go"
       run: go test -short ./...
 
+source_dir: tools/lefthook
+
 pre-push:
-  parallel: true
-  commands:
-    # Full test suite before push
-    go-test-full:
-      run: go test -race ./...
-
-    # Bazel build check
-    bazel-build:
-      run: bazel build //...
-
-    # Astro docs build check
-    astro-build:
-      root: "docs/website/"
-      run: bun run build
+  scripts:
+    check.sh:
+      runner: bash
+      use_stdin: true
 
 # Output settings
 output:
   - meta
   - summary
   - success
+  - execution_out

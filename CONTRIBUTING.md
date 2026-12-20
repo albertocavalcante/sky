@@ -20,6 +20,16 @@ Go-only iteration is also supported:
 go test ./...
 ```
 
+The pre-push hook runs Go tests and Bazel for source and fixture changes,
+website builds for changes under `docs/website/`, and an isolated hook test
+for hook changes. If the local website toolchain is absent, the hook prints a
+message and the documentation CI job builds the site.
+
+On hosts with build admission, set `SKY_BAZEL_WRAPPER=build-slot` to run
+Bazel through `build-slot -- bazel build //...`. A custom wrapper must
+accept `--` followed by the command and arguments. Run the hook regression
+with `bash tools/lefthook/pre_push_test.sh`.
+
 ## Versioning
 
 The project is not using release tags yet. Builds are identified by immutable
