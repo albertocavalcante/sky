@@ -1,13 +1,17 @@
 ---
 title: Getting Started with Coverage
-description: Collect line and function coverage from Starlark test runs
+description: Collect line coverage from Starlark test runs
 ---
 
-import { Tabs, TabItem, Aside, Steps, Card, CardGrid } from '@astrojs/starlight/components';
+import { Aside, Steps, Card, CardGrid } from '@astrojs/starlight/components';
 
 # Starlark Code Coverage
 
-Measure which lines of your Starlark code execute during tests. Track coverage over time and enforce minimum thresholds in CI.
+Measure which lines of your Starlark code execute during tests, track coverage over time, and enforce minimum thresholds in CI.
+
+<Aside type="note">
+Coverage collection is experimental and requires the `OnExec` hook in starlark-go-x. Current Sky source uses this fork. These examples target the current source; check your installed version's help before using them.
+</Aside>
 
 ## Quick Start
 
@@ -20,40 +24,37 @@ Measure which lines of your Starlark code execute during tests. Track coverage o
    ```toml
    [test.coverage]
    enabled = true
-   output = "coverage.lcov"
+   output = "coverage.json"
    ```
 
 2. **Run your tests**
 
    ```bash
-   skytest tests/
+   skytest -r tests/
    ```
 
-   Output:
-   ```
-   FILE  tests/math_test.star
-   PASS  test_add (0.002s)
-   PASS  test_subtract (0.001s)
+   Skytest writes the raw coverage profile to `coverage.json`. To see a human-readable summary:
 
-   Results: 2 passed, 0 failed
-   Coverage: 85.0% (17/20 lines)
-   Coverage written to coverage.lcov
+   ```bash
+   skycov coverage.json
    ```
 
 3. **View the report**
 
-   Open in your IDE or generate HTML:
+   Convert the raw JSON profile to LCOV for your IDE, or generate HTML with genhtml:
 
    ```bash
-   genhtml coverage.lcov -o coverage-html/
-   open coverage-html/index.html
+   skycov -format=lcov -o coverage.lcov coverage.json &&
+     genhtml coverage.lcov -o coverage-html/
    ```
+
+   Open `coverage-html/index.html` in a browser.
 
 </Steps>
 
 ## How Coverage Works
 
-Coverage collection uses the `OnExec` hook in [starlark-go-x](/sky/starlark-go-x/hooks/) to track each line executed during test runs.
+Coverage collection uses the `OnExec` hook in [starlark-go-x](/sky/starlark-go-x/hooks/) to track source positions as bytecode executes.
 
 ```
 ┌─────────────────────────┐
@@ -62,71 +63,53 @@ Coverage collection uses the `OnExec` hook in [starlark-go-x](/sky/starlark-go-x
             │
             ▼
 ┌─────────────────────────┐
-│   skytest --coverage    │ ← OnExec hook records each line
+│   skytest -coverage     │
+└───────────┬─────────────┘
+            │ coverage.json
+            ▼
+┌─────────────────────────┐
+│   skycov                │
 └───────────┬─────────────┘
             │
             ▼
 ┌─────────────────────────┐
-│   Coverage Report       │ ← LCOV, Cobertura, JSON, HTML, Text
+│ LCOV, Cobertura, JSON,  │
+│ HTML, or Text           │
 └─────────────────────────┘
 ```
 
 ## Example Workflow
 
-Create a module and test:
-
-```starlark title="math.star"
-def add(a, b):
-    return a + b
-
-def divide(a, b):
-    if b == 0:
-        return None  # This line may not be covered
-    return a / b
-```
+Create a file with an unused function and a test:
 
 ```starlark title="math_test.star"
-load("math.star", "add", "divide")
+def unused():
+    a = len("a")
+    b = len("b")
+    return a + b
 
-def test_add():
-    assert.eq(add(2, 3), 5)
-    assert.eq(add(-1, 1), 0)
-
-def test_divide():
-    assert.eq(divide(10, 2), 5)
-    # Missing: test for divide by zero
+def test_length():
+    assert.eq(len("a"), 1)
 ```
 
-Run with coverage:
+Run the test with coverage and show missing measured lines:
 
 ```bash
-$ skytest --coverage math_test.star
-FILE  math_test.star
-PASS  test_add (0.001s)
-PASS  test_divide (0.001s)
-
-Results: 2 passed, 0 failed
-Coverage: 83.3% (5/6 lines)
+skytest -coverage -coverprofile coverage.json math_test.star &&
+  skycov -v coverage.json
 ```
 
-The report shows line 6 (`return None`) was never executed.
+The report includes source positions attributed to bytecode inside the unused function, with zero hits for unexecuted positions.
 
 ## Coverage Metrics
 
-<CardGrid>
-  <Card title="Line Coverage" icon="document">
-    Tracks how many times each line executed. A line with 0 hits is uncovered.
-  </Card>
-  <Card title="Function Coverage" icon="puzzle">
-    Tracks which functions were called. Inferred from line hits at function entry points.
-  </Card>
-</CardGrid>
-
 | Metric | Status | Description |
 |--------|--------|-------------|
-| Line coverage | ✅ Supported | Which lines executed and how many times |
-| Function coverage | ✅ Supported | Which functions were called |
-| Branch coverage | 🔜 Planned | Which conditional branches were taken |
+| Line coverage | Supported (experimental) | Measured source positions and instruction hits |
+| Function coverage | Not collected | Raw profiles contain per-line hit counts |
+| Branch coverage | Not collected | Conditional branches are not tracked separately |
+
+Line numbers come from the compiler's bytecode position table. Some source lines have no attributed instructions. Functions that never instantiate or execute (such as nested definitions) and positions beyond the bounded registration scan may also be absent. Consequently coverage measures attributed lines rather than every source statement. Hit counts count bytecode instruction hits attributed to a line.
 
 ## Configuration
 
@@ -134,13 +117,8 @@ The report shows line 6 (`return None`) was never executed.
 
 ```toml title="sky.toml"
 [test.coverage]
-# Enable coverage collection
 enabled = true
-
-# Output file path (extension determines format)
-output = "coverage.lcov"
-
-# Fail if coverage falls below threshold (0 = disabled)
+output = "coverage.json"
 fail_under = 80.0
 ```
 
@@ -155,8 +133,8 @@ def configure():
     return {
         "test": {
             "coverage": {
-                "enabled": ci,  # Only collect in CI
-                "output": "coverage.xml" if ci else "coverage.html",
+                "enabled": ci,
+                "output": "coverage.json",
                 "fail_under": 80 if ci else 0,
             },
         },
@@ -165,61 +143,53 @@ def configure():
 
 ### CLI Flags
 
-Override config from the command line:
+Enable coverage and choose the raw profile path from the command line:
 
 ```bash
-# Enable coverage
-skytest --coverage tests/
-
-# Specify output file
-skytest --coverage --coverage-output=coverage.xml tests/
-
-# Set minimum threshold
-skytest --coverage --coverage-fail-under=80 tests/
+skytest -coverage -r tests/
+skytest -coverage -r -coverprofile coverage.json tests/
 ```
+
+The `-coverprofile` flag overrides the configured output path. The default path is `coverage.json`. Set the collection threshold in config, or check a saved profile with `skycov -min`.
 
 ## Output Format Selection
 
-The output format is determined by the file extension:
+Skytest always writes JSON, regardless of the output file extension. Use `skycov -format` to choose the report format. The JSON summary produced by skycov is intended for analysis, while the raw skytest profile is the input to skycov.
 
-| Extension | Format | Best For |
-|-----------|--------|----------|
-| `.txt` | Text | Terminal viewing |
-| `.json` | JSON | Custom tooling |
-| `.xml` | Cobertura | CI systems (Jenkins, GitLab) |
-| `.lcov` | LCOV | IDE extensions, genhtml |
-| `.html` | HTML | Browser viewing, sharing |
+| Format | Extension | Best For |
+|--------|-----------|----------|
+| `text` (default) | `.txt` | Terminal viewing |
+| `json` | `.json` | Custom tooling |
+| `cobertura` | `.xml` | CI systems |
+| `lcov` | `.lcov` | IDE extensions, genhtml |
+| `html` | `.html` | Browser viewing, sharing |
 
-```toml title="sky.toml"
-[test.coverage]
-enabled = true
-# Change extension to change format:
-output = "coverage.html"  # HTML report
-# output = "coverage.xml"   # Cobertura XML
-# output = "coverage.lcov"  # LCOV tracefile
+```bash
+skytest -coverage -r -coverprofile coverage.json tests/
+skycov -format=text -o coverage.txt coverage.json
+skycov -format=json -o coverage-summary.json coverage.json
+skycov -format=cobertura -o coverage.xml coverage.json
+skycov -format=lcov -o coverage.lcov coverage.json
+skycov -format=html -o coverage.html coverage.json
 ```
 
 ## Enforcing Coverage Thresholds
 
-Prevent coverage regressions by setting a minimum threshold:
+To enforce a minimum percentage during a test run, enable collection and set the threshold:
 
 ```toml title="sky.toml"
 [test.coverage]
 enabled = true
-output = "coverage.lcov"
+output = "coverage.json"
 fail_under = 80.0
 ```
 
-When coverage drops below the threshold:
+Run `skytest -r tests/`. A threshold of zero disables the gate. With otherwise successful tests, skytest returns exit code 1 when measured coverage is below the threshold, or exit code 2 when coverage cannot be measured. The threshold is not enforced when collection is disabled, and watch mode cannot be used with an enabled coverage gate.
+
+You can also check a saved raw profile independently:
 
 ```bash
-$ skytest tests/
-FILE  tests/math_test.star
-PASS  test_add (0.001s)
-
-Results: 1 passed, 0 failed
-Coverage: 75.0% (15/20 lines)
-FAIL: Coverage 75.0% is below threshold 80.0%
+skycov -min=80 coverage.json
 ```
 
 <Aside type="tip">
