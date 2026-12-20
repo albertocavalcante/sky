@@ -5,7 +5,9 @@ version: 2
 updates:
   # Go modules
   - package-ecosystem: "gomod"
-    directory: "/"
+    directories:
+      - "/"
+      - "/tools/testsum"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -26,7 +28,9 @@ updates:
 
   # GitHub Actions
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/sky-action"
     schedule:
       interval: "weekly"
       day: "monday"
