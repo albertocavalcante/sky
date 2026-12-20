@@ -20,7 +20,7 @@ Download release binaries or build from a clone. See
   <Card title="Analysis" icon="magnifier">
     **skylint** - Fast linting with configurable rules
 
-    **skycheck** - Deep static analysis
+    **skycheck** - Semantic diagnostics
   </Card>
   <Card title="Formatting" icon="document">
     **skyfmt** - Consistent code formatting
@@ -75,7 +75,7 @@ Code formatter for consistent style across your codebase. Compatible with Buildi
 ```bash
 skyfmt file.star                 # Format and print to stdout
 skyfmt -w src/                   # Format files in place
-skyfmt --check src/              # Check without modifying (CI mode)
+skyfmt -check src/               # Check without modifying (CI mode)
 ```
 
 [Full documentation](/sky/tools/skyfmt/)
@@ -107,8 +107,8 @@ Coverage reporter that converts raw coverage data to industry-standard formats.
 
 ```bash
 skycov coverage.json                       # Text summary
-skycov --format=cobertura coverage.json    # Cobertura XML
-skycov --format=lcov coverage.json         # LCOV format
+skycov -format=cobertura coverage.json    # Cobertura XML
+skycov -format=lcov coverage.json         # LCOV format
 skycov -min=80 coverage.json               # Threshold check
 ```
 
@@ -165,7 +165,7 @@ skyrepl
 | Tool | Purpose | Speed | Output Formats |
 |------|---------|-------|----------------|
 | skylint | Linting | Fast | Text, JSON, SARIF |
-| skycheck | Deep analysis | Slower | Text, JSON, SARIF |
+| skycheck | Semantic checks | Slower | Text, JSON, SARIF |
 | skyfmt | Formatting | Fast | - |
 | skytest | Testing | Medium | Text, JSON, JUnit, Markdown |
 | skycov | Coverage | Fast | Text, JSON, HTML, Cobertura, LCOV |
@@ -190,7 +190,7 @@ Use machine-readable reports and exit codes for linting, formatting, and testing
     sarif_file: results.sarif
 
 - name: Format check
-  run: skyfmt --check src/
+  run: skyfmt -check src/
 
 - name: Test with coverage
   run: |
