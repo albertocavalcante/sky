@@ -48,7 +48,7 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -74,7 +74,7 @@ jobs:
           GOPATH="$gopath" go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./syntax/... | tee -a "$RUNNER_TEMP/starlark-bench.txt"
 
       - name: Upload starlark-go-x benchmark results
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-results-starlark-go-x
           path: ${{ runner.temp }}/starlark-bench.txt
@@ -104,7 +104,7 @@ jobs:
       id-token: write # OIDC federation for octo-sts (private module auth)
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -125,7 +125,7 @@ jobs:
           go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./internal/starlark/... | tee "$RUNNER_TEMP/sky-bench.txt"
 
       - name: Upload Sky benchmark results
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-results-sky
           path: ${{ runner.temp }}/sky-bench.txt
@@ -153,7 +153,7 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -219,7 +219,7 @@ jobs:
             "$RUNNER_TEMP/benchmark-report.md"
 
       - name: Upload comparison results
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-comparison
           path: |
@@ -245,7 +245,7 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -264,7 +264,7 @@ jobs:
           go test -run='^$' -bench=. -benchmem -count="$BENCHMARK_COUNT" ./starlark/... | tee "$RUNNER_TEMP/bench.txt"
 
       - name: Store benchmark result
-        uses: benchmark-action/github-action-benchmark@4bdcce38c94cec68da58d012ac24b7b1155efe8b # v1.20.7
+        uses: benchmark-action/github-action-benchmark@4322e5726e6334590d251fc4f92bec0efafc45dc # v1.22.2
         with:
           tool: "go"
           output-file-path: ${{ runner.temp }}/bench.txt
