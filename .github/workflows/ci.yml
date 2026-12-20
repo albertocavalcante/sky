@@ -29,25 +29,11 @@ jobs:
       id-token: write   # OIDC federation for octo-sts (private module auth)
 
     steps:
-      - name: Prepare private executable scratch
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.cache"
-          sky_scratch=$(mktemp -d "$HOME/.cache/sky-ci.XXXXXX")
-          mkdir -m 700 "$sky_scratch/bin"
-          printf '#!/bin/sh\nexit 0\n' >"$sky_scratch/exec-probe"
-          chmod 700 "$sky_scratch/exec-probe"
-          "$sky_scratch/exec-probe"
-          rm "$sky_scratch/exec-probe"
-          printf 'SKY_CI_SCRATCH=%s\nSKY_CI_BIN=%s/bin\nGOTMPDIR=%s\nTMPDIR=%s\n' \
-            "$sky_scratch" "$sky_scratch" "$sky_scratch" "$sky_scratch" >>"$GITHUB_ENV"
-          printf '%s/bin\n' "$sky_scratch" >>"$GITHUB_PATH"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
           persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
 
       - name: Check generated builtins protobuf
         run: bash .github/scripts/builtins-proto.sh check
@@ -88,25 +74,11 @@ jobs:
       id-token: write   # OIDC federation for octo-sts (private module auth)
 
     steps:
-      - name: Prepare private executable scratch
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.cache"
-          sky_scratch=$(mktemp -d "$HOME/.cache/sky-ci.XXXXXX")
-          mkdir -m 700 "$sky_scratch/bin"
-          printf '#!/bin/sh\nexit 0\n' >"$sky_scratch/exec-probe"
-          chmod 700 "$sky_scratch/exec-probe"
-          "$sky_scratch/exec-probe"
-          rm "$sky_scratch/exec-probe"
-          printf 'SKY_CI_SCRATCH=%s\nSKY_CI_BIN=%s/bin\nGOTMPDIR=%s\nTMPDIR=%s\n' \
-            "$sky_scratch" "$sky_scratch" "$sky_scratch" "$sky_scratch" >>"$GITHUB_ENV"
-          printf '%s/bin\n' "$sky_scratch" >>"$GITHUB_PATH"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
           persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
 
       # Private CST module sources are fetched here, so this job must not
       # use any Go or module cache (the repository is public).
@@ -130,25 +102,11 @@ jobs:
       id-token: write   # OIDC federation for octo-sts (private module auth)
 
     steps:
-      - name: Prepare private executable scratch
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.cache"
-          sky_scratch=$(mktemp -d "$HOME/.cache/sky-ci.XXXXXX")
-          mkdir -m 700 "$sky_scratch/bin"
-          printf '#!/bin/sh\nexit 0\n' >"$sky_scratch/exec-probe"
-          chmod 700 "$sky_scratch/exec-probe"
-          "$sky_scratch/exec-probe"
-          rm "$sky_scratch/exec-probe"
-          printf 'SKY_CI_SCRATCH=%s\nSKY_CI_BIN=%s/bin\nGOTMPDIR=%s\nTMPDIR=%s\n' \
-            "$sky_scratch" "$sky_scratch" "$sky_scratch" "$sky_scratch" >>"$GITHUB_ENV"
-          printf '%s/bin\n' "$sky_scratch" >>"$GITHUB_PATH"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
           persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
 
       # Same composite as the Go jobs: configures GOPRIVATE and per-repo
       # `git insteadOf` so gazelle's go_repository fetcher can pull the
@@ -203,25 +161,11 @@ jobs:
       id-token: write   # OIDC federation for octo-sts (private module auth)
 
     steps:
-      - name: Prepare private executable scratch
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.cache"
-          sky_scratch=$(mktemp -d "$HOME/.cache/sky-ci.XXXXXX")
-          mkdir -m 700 "$sky_scratch/bin"
-          printf '#!/bin/sh\nexit 0\n' >"$sky_scratch/exec-probe"
-          chmod 700 "$sky_scratch/exec-probe"
-          "$sky_scratch/exec-probe"
-          rm "$sky_scratch/exec-probe"
-          printf 'SKY_CI_SCRATCH=%s\nSKY_CI_BIN=%s/bin\nGOTMPDIR=%s\nTMPDIR=%s\n' \
-            "$sky_scratch" "$sky_scratch" "$sky_scratch" "$sky_scratch" >>"$GITHUB_ENV"
-          printf '%s/bin\n' "$sky_scratch" >>"$GITHUB_PATH"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
           persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
 
       - uses: ./.github/actions/setup-cst-private-auth
 
@@ -273,25 +217,11 @@ jobs:
       id-token: write   # OIDC federation for octo-sts (private module auth)
 
     steps:
-      - name: Prepare private executable scratch
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.cache"
-          sky_scratch=$(mktemp -d "$HOME/.cache/sky-ci.XXXXXX")
-          mkdir -m 700 "$sky_scratch/bin"
-          printf '#!/bin/sh\nexit 0\n' >"$sky_scratch/exec-probe"
-          chmod 700 "$sky_scratch/exec-probe"
-          "$sky_scratch/exec-probe"
-          rm "$sky_scratch/exec-probe"
-          printf 'SKY_CI_SCRATCH=%s\nSKY_CI_BIN=%s/bin\nGOTMPDIR=%s\nTMPDIR=%s\n' \
-            "$sky_scratch" "$sky_scratch" "$sky_scratch" "$sky_scratch" >>"$GITHUB_ENV"
-          printf '%s/bin\n' "$sky_scratch" >>"$GITHUB_PATH"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
           persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
 
       - uses: ./.github/actions/setup-cst-private-auth
 
@@ -330,25 +260,11 @@ jobs:
       contents: read
 
     steps:
-      - name: Prepare private executable scratch
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.cache"
-          sky_scratch=$(mktemp -d "$HOME/.cache/sky-ci.XXXXXX")
-          mkdir -m 700 "$sky_scratch/bin"
-          printf '#!/bin/sh\nexit 0\n' >"$sky_scratch/exec-probe"
-          chmod 700 "$sky_scratch/exec-probe"
-          "$sky_scratch/exec-probe"
-          rm "$sky_scratch/exec-probe"
-          printf 'SKY_CI_SCRATCH=%s\nSKY_CI_BIN=%s/bin\nGOTMPDIR=%s\nTMPDIR=%s\n' \
-            "$sky_scratch" "$sky_scratch" "$sky_scratch" "$sky_scratch" >>"$GITHUB_ENV"
-          printf '%s/bin\n' "$sky_scratch" >>"$GITHUB_PATH"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
           persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
 
       - name: Install verified shell tools
         shell: bash
@@ -385,6 +301,8 @@ jobs:
           install -m 755 "$SKY_CI_SCRATCH/shellcheck-v0.11.0/shellcheck" "$SKY_CI_BIN/shellcheck"
           "$SKY_CI_BIN/shfmt" --version
           "$SKY_CI_BIN/shellcheck" --version
+      - name: Test private CI scratch lifecycle
+        run: node --test .github/actions/ci-scratch/test.cjs
       - name: Test verified Go installer
         run: bash .github/actions/setup-go-verified/test-install.sh
       - name: Test sky-action publisher
@@ -416,25 +334,11 @@ jobs:
       id-token: write   # OIDC federation for octo-sts (private module auth)
 
     steps:
-      - name: Prepare private executable scratch
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.cache"
-          sky_scratch=$(mktemp -d "$HOME/.cache/sky-ci.XXXXXX")
-          mkdir -m 700 "$sky_scratch/bin"
-          printf '#!/bin/sh\nexit 0\n' >"$sky_scratch/exec-probe"
-          chmod 700 "$sky_scratch/exec-probe"
-          "$sky_scratch/exec-probe"
-          rm "$sky_scratch/exec-probe"
-          printf 'SKY_CI_SCRATCH=%s\nSKY_CI_BIN=%s/bin\nGOTMPDIR=%s\nTMPDIR=%s\n' \
-            "$sky_scratch" "$sky_scratch" "$sky_scratch" "$sky_scratch" >>"$GITHUB_ENV"
-          printf '%s/bin\n' "$sky_scratch" >>"$GITHUB_PATH"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
           persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
 
       # Private CST module sources are fetched here, so this job must not
       # use any Go or module cache (the repository is public).
@@ -466,25 +370,11 @@ jobs:
       id-token: write   # OIDC federation for octo-sts (private module auth)
 
     steps:
-      - name: Prepare private executable scratch
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.cache"
-          sky_scratch=$(mktemp -d "$HOME/.cache/sky-ci.XXXXXX")
-          mkdir -m 700 "$sky_scratch/bin"
-          printf '#!/bin/sh\nexit 0\n' >"$sky_scratch/exec-probe"
-          chmod 700 "$sky_scratch/exec-probe"
-          "$sky_scratch/exec-probe"
-          rm "$sky_scratch/exec-probe"
-          printf 'SKY_CI_SCRATCH=%s\nSKY_CI_BIN=%s/bin\nGOTMPDIR=%s\nTMPDIR=%s\n' \
-            "$sky_scratch" "$sky_scratch" "$sky_scratch" "$sky_scratch" >>"$GITHUB_ENV"
-          printf '%s/bin\n' "$sky_scratch" >>"$GITHUB_PATH"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
           persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
 
       - uses: ./.github/actions/setup-cst-private-auth
 
