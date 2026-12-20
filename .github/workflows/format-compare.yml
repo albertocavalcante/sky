@@ -42,25 +42,11 @@ jobs:
       contents: read
       id-token: write   # OIDC federation for octo-sts (sibling checkouts)
     steps:
-      - name: Prepare private executable scratch
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.cache"
-          sky_scratch=$(mktemp -d "$HOME/.cache/sky-ci.XXXXXX")
-          mkdir -m 700 "$sky_scratch/bin"
-          printf '#!/bin/sh\nexit 0\n' >"$sky_scratch/exec-probe"
-          chmod 700 "$sky_scratch/exec-probe"
-          "$sky_scratch/exec-probe"
-          rm "$sky_scratch/exec-probe"
-          printf 'SKY_CI_SCRATCH=%s\nSKY_CI_BIN=%s/bin\nGOTMPDIR=%s\nTMPDIR=%s\n' \
-            "$sky_scratch" "$sky_scratch" "$sky_scratch" "$sky_scratch" >>"$GITHUB_ENV"
-          printf '%s/bin\n' "$sky_scratch" >>"$GITHUB_PATH"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
           persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
 
       - uses: ./.github/actions/setup-cst-private-auth
 

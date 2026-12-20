@@ -1,0 +1,7 @@
+name: Prepare private executable scratch
+description: Allocate private executable scratch and Git config, then remove them at job end.
+runs:
+  using: node24
+  main: main.cjs
+  post: cleanup.cjs
+  post-if: always()

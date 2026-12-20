@@ -31,7 +31,9 @@ description: |
   Cleanup
   -------
   - octo-sts/action revokes each token in its post step at job end; an
-    unrevoked token expires after 1h. The git config entries stay in $HOME.
+    unrevoked token expires after 1h. The ci-scratch action isolates and removes
+    the global Git config on CI jobs using it. Other callers use ephemeral
+    hosted runners with their own job lifetime.
 
 runs:
   using: composite
