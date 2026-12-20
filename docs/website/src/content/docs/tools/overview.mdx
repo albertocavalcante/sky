@@ -18,7 +18,7 @@ Download release binaries or build from a clone. See
 
 <CardGrid>
   <Card title="Analysis" icon="magnifier">
-    **skylint** - Fast linting with 20+ rules
+    **skylint** - Fast linting with configurable rules
 
     **skycheck** - Deep static analysis
   </Card>
@@ -43,23 +43,24 @@ Download release binaries or build from a clone. See
 
 ### skylint
 
-Fast static linter with 20+ configurable rules for code quality, style, and correctness.
+Fast static linter with configurable rules for code quality, style, and correctness.
 
 ```bash
 skylint src/
-skylint --format=json src/       # Machine-readable output
-skylint --config=.skylint.yaml   # Custom configuration
+skylint --format=json src/          # Machine-readable output
+skylint --config=.skylint.json src/  # Custom configuration
+skylint --list-rules                # List available rules
 ```
 
 [Full documentation](/sky/tools/skylint/)
 
 ### skycheck
 
-Deep static analyzer with type inference and cross-file analysis.
+Static analysis for syntax, undefined names, and other semantic diagnostics.
 
 ```bash
 skycheck src/
-skycheck --strict src/           # Stricter checking
+skycheck --predeclared=x,y src/  # Accept additional predeclared names
 skycheck --format=sarif src/     # SARIF output for GitHub
 ```
 
@@ -73,7 +74,7 @@ Code formatter for consistent style across your codebase. Compatible with Buildi
 
 ```bash
 skyfmt file.star                 # Format and print to stdout
-skyfmt --write src/              # Format files in place
+skyfmt -w src/                   # Format files in place
 skyfmt --check src/              # Check without modifying (CI mode)
 ```
 
@@ -86,9 +87,9 @@ skyfmt --check src/              # Check without modifying (CI mode)
 Test runner with built-in assertions, fixtures, and coverage collection.
 
 ```bash
-skytest tests/                   # Run all tests
-skytest --coverage tests/        # Collect coverage data
-skytest --filter="test_add*"     # Filter by test name
+skytest tests/                                      # Run all tests
+skytest -coverage -coverprofile coverage.json tests/  # Collect coverage data
+skytest -k test_add tests/                           # Run tests matching the name filter
 ```
 
 Features:
@@ -108,7 +109,7 @@ Coverage reporter that converts raw coverage data to industry-standard formats.
 skycov coverage.json                       # Text summary
 skycov --format=cobertura coverage.json    # Cobertura XML
 skycov --format=lcov coverage.json         # LCOV format
-skycov --min-coverage=80 coverage.json     # Threshold check
+skycov -min=80 coverage.json               # Threshold check
 ```
 
 [Full documentation](/sky/tools/skycov/)
@@ -134,9 +135,9 @@ skydoc -format json lib.star     # JSON output
 Query Starlark codebases to understand dependencies and structure.
 
 ```bash
-skyquery 'deps(//src:lib)'       # Show dependencies
-skyquery 'rdeps(//src:util)'     # Show reverse dependencies
-skyquery 'allpaths(//a, //b)'    # Find paths between targets
+skyquery 'defs(//src/...)'       # Find function definitions
+skyquery 'loads(//src/...)'      # Find load statements
+skyquery 'calls(rule, //...)'    # Find calls to rule
 ```
 
 [Full documentation](/sky/tools/skyquery/)
@@ -166,13 +167,13 @@ skyrepl
 | skylint | Linting | Fast | Text, JSON, SARIF |
 | skycheck | Deep analysis | Slower | Text, JSON, SARIF |
 | skyfmt | Formatting | Fast | - |
-| skytest | Testing | Medium | Text, JSON, JUnit |
-| skycov | Coverage | Fast | Text, JSON, Cobertura, LCOV |
-| skydoc | Documentation | Medium | Markdown, HTML |
+| skytest | Testing | Medium | Text, JSON, JUnit, Markdown |
+| skycov | Coverage | Fast | Text, JSON, HTML, Cobertura, LCOV |
+| skydoc | Documentation | Medium | Markdown, JSON |
 
 ## CI Integration
 
-All tools support CI-friendly output formats and exit codes:
+Use machine-readable reports and exit codes for linting, formatting, and testing in CI:
 
 ```yaml
 # GitHub Actions example
@@ -193,8 +194,8 @@ All tools support CI-friendly output formats and exit codes:
 
 - name: Test with coverage
   run: |
-    skytest --coverage tests/
-    skycov --min-coverage=80 coverage.json
+    skytest -coverage -coverprofile coverage.json tests/
+    skycov -min=80 coverage.json
 ```
 
 See [CI Integration](/sky/coverage/ci-integration/) for complete examples.
