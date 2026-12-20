@@ -415,7 +415,7 @@ functions is fine.
 The following features are planned but not yet implemented:
 </Aside>
 
-1. **Custom dialect configuration**: Custom dialect support is being implemented (see [Custom Dialects](/sky/lsp/custom-dialects/))
+1. **Custom dialect configuration**: skyls does not read workspace `.starlark/config.json` files (see the [Custom Dialects design proposal](/sky/lsp/custom-dialects/)).
 2. **Cross-file rename and references**: Rename and references cover only the current file
 
 ## Troubleshooting
@@ -448,6 +448,6 @@ skyls caches parsed documents and only re-analyzes on changes. If you experience
 
 ## Related Documentation
 
-- [Custom Dialects](/sky/lsp/custom-dialects/) - Configure dialect-specific builtins
-- [Builtin Formats](/sky/lsp/builtin-formats/) - Reference for builtin definition formats
-- [Configuration Reference](/sky/reference/config-schema/) - Full config file schema
+- [Custom Dialects proposal](/sky/lsp/custom-dialects/) - Planned dialect configuration
+- [Builtin Formats proposal](/sky/lsp/builtin-formats/) - Proposed builtin definition formats
+- [Configuration Schema proposal](/sky/reference/config-schema/) - Proposed config file schema

@@ -727,7 +727,11 @@ When sky tools analyze your Starlark files, they need to know:
 
 ### How Dialects Relate to sky.toml
 
-The `sky.toml` configuration focuses on **tool behavior** (timeouts, parallelism, preludes), while dialect configuration in `.starlark/config.json` focuses on **language understanding** (builtins, type definitions).
+The `sky.toml` configuration focuses on **tool behavior** (timeouts, parallelism, preludes). A separate proposal for `.starlark/config.json` focuses on **language understanding** (builtins, type definitions).
+
+<Aside type="caution" title="Design proposal (not implemented)">
+Current skyls does not read `.starlark/config.json`. The JSON examples in this section illustrate the proposed design.
+</Aside>
 
 <Tabs>
 <TabItem label="sky.toml">
@@ -738,7 +742,7 @@ timeout = "60s"
 parallel = "auto"
 ```
 </TabItem>
-<TabItem label=".starlark/config.json">
+<TabItem label=".starlark/config.json (proposal)">
 ```json
 {
   "version": 1,
@@ -755,7 +759,7 @@ parallel = "auto"
 
 **Bazel monorepo** - Default dialect detection usually works. Set lint rules separately in `.skylint.json` as shown in [Lint configuration](#lint-configuration).
 
-**Tilt project** - Need explicit dialect configuration:
+**Tilt project (proposal)** - Example of a future explicit dialect configuration:
 ```json
 // .starlark/config.json
 {
@@ -766,7 +770,7 @@ parallel = "auto"
 }
 ```
 
-**Multi-tool monorepo** - Map files to dialects:
+**Multi-tool monorepo (proposal)** - Example mapping files to dialects:
 ```json
 // .starlark/config.json
 {
@@ -780,11 +784,11 @@ parallel = "auto"
 ```
 
 <Aside type="tip">
-For complete dialect configuration, see the [Custom Dialects Guide](/sky/lsp/custom-dialects/). The dialect system allows you to define custom builtins for any Starlark-based tool.
+For the proposed dialect configuration, see the [Custom Dialects design proposal](/sky/lsp/custom-dialects/).
 </Aside>
 
 ## Related Documentation
 
 - [skytest](/sky/tools/skytest/) - Test runner documentation
-- [Configuration Schema](/sky/reference/config-schema/) - LSP dialect configuration
-- [Custom Dialects](/sky/lsp/custom-dialects/) - Understanding and configuring Starlark dialects
+- [Configuration Schema proposal](/sky/reference/config-schema/) - Planned LSP dialect configuration
+- [Custom Dialects proposal](/sky/lsp/custom-dialects/) - Planned custom dialect support
