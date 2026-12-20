@@ -73,7 +73,7 @@ Coverage collection uses the `OnExec` hook in [starlark-go-x](/sky/starlark-go-x
             │
             ▼
 ┌─────────────────────────┐
-│ LCOV, Cobertura, JSON,   │
+│ LCOV, Cobertura, JSON,  │
 │ HTML, or Text           │
 └─────────────────────────┘
 ```
@@ -146,8 +146,8 @@ def configure():
 Enable coverage and choose the raw profile path from the command line:
 
 ```bash
-skytest -coverage tests/
-skytest -coverage -coverprofile coverage.json tests/
+skytest -coverage -r tests/
+skytest -coverage -r -coverprofile coverage.json tests/
 ```
 
 The `-coverprofile` flag overrides the configured output path. The default path is `coverage.json`. Set the collection threshold in config, or check a saved profile with `skycov -min`.
@@ -165,7 +165,7 @@ Skytest always writes JSON, regardless of the output file extension. Use `skycov
 | `html` | `.html` | Browser viewing, sharing |
 
 ```bash
-skytest -coverage -coverprofile coverage.json tests/
+skytest -coverage -r -coverprofile coverage.json tests/
 skycov -format=text -o coverage.txt coverage.json
 skycov -format=json -o coverage-summary.json coverage.json
 skycov -format=cobertura -o coverage.xml coverage.json
@@ -184,7 +184,7 @@ output = "coverage.json"
 fail_under = 80.0
 ```
 
-Run `skytest tests/`. A threshold of zero disables the gate. With otherwise successful tests, skytest returns exit code 1 when measured coverage is below the threshold, or exit code 2 when coverage cannot be measured. The threshold is not enforced when collection is disabled, and watch mode cannot be used with an enabled coverage gate.
+Run `skytest -r tests/`. A threshold of zero disables the gate. With otherwise successful tests, skytest returns exit code 1 when measured coverage is below the threshold, or exit code 2 when coverage cannot be measured. The threshold is not enforced when collection is disabled, and watch mode cannot be used with an enabled coverage gate.
 
 You can also check a saved raw profile independently:
 
