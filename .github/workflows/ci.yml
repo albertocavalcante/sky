@@ -49,6 +49,9 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Check generated builtins protobuf
+        run: bash .github/scripts/builtins-proto.sh check
+
       # Configure GOPRIVATE + git insteadOf via short-lived octo-sts
       # tokens so `go mod download` can fetch the private CST module
       # deps without a PAT. See action.yml for the full rationale.

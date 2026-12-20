@@ -30,6 +30,20 @@ Bazel through `build-slot -- bazel build //...`. A custom wrapper must
 accept `--` followed by the command and arguments. Run the hook regression
 with `bash tools/lefthook/pre_push_test.sh`.
 
+## Builtins protobuf
+
+After editing `internal/starlark/builtins/proto/builtins.proto`, regenerate
+the checked-in Go source used by plain Go builds:
+
+```bash
+bash .github/scripts/builtins-proto.sh generate
+bash .github/scripts/builtins-proto.sh check
+```
+
+The script downloads checksum-verified protoc 33.4 and protoc-gen-go v1.36.11
+for Linux or macOS on ARM64 or x86-64. CI checks the result, ignoring only the
+two generated version comments. Commit both the schema and regenerated Go file.
+
 ## Versioning
 
 The project is not using release tags yet. Builds are identified by immutable
