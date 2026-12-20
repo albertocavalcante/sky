@@ -120,3 +120,27 @@ test('reclaims scratch even when the post-step environment cannot be written', (
   assert.notEqual(result.status, 0);
   assert.ok(!fs.existsSync(dir));
 });
+
+test('every private CST auth caller prepares job-local Git configuration first', () => {
+  const workflows = path.join(__dirname, '../../workflows');
+  let callers = 0;
+  for (const file of fs.readdirSync(workflows).filter((name) => name.endsWith('.yml'))) {
+    const contents = fs.readFileSync(path.join(workflows, file), 'utf8');
+    for (const job of contents.split(/^  [\w-]+:\s*$/m)) {
+      const auth = job.match(/uses: (\.\/(?:\.trusted\/)?\.github\/actions\/)setup-cst-private-auth/);
+      if (!auth) continue;
+      callers++;
+      const scratch = job.indexOf(`uses: ${auth[1]}ci-scratch`);
+      assert.ok(scratch >= 0 && scratch < auth.index, `${file}: auth must follow scratch from the same checkout`);
+    }
+  }
+  assert.equal(callers, 10);
+});
+
+test('Security Scan only requests permissions required for its outputs', () => {
+  const ci = fs.readFileSync(path.join(__dirname, '../../workflows/ci.yml'), 'utf8');
+  const security = ci.split(/^  security:\s*$/m)[1].split(/^  [\w-]+:\s*$/m)[0];
+  assert.match(security, /contents: read/);
+  assert.match(security, /id-token: write/);
+  assert.doesNotMatch(security, /security-events: write/);
+});

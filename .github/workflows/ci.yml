@@ -367,7 +367,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      security-events: write
       id-token: write   # OIDC federation for octo-sts (private module auth)
 
     steps:

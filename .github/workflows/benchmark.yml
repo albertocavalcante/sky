@@ -109,6 +109,8 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - uses: ./.github/actions/ci-scratch
+
       # Private CST module sources are fetched here, so this job must not
       # use any Go or module cache (the repository is public).
       - uses: ./.github/actions/setup-cst-private-auth
