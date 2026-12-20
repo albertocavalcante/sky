@@ -62,16 +62,42 @@ test('prepares executable private scratch and removes only its own directory', (
   run('cleanup.cjs', env);
 });
 
+// Psych ships with Ruby on the Linux CI runner and macOS. Parse structures
+// instead of matching YAML spelling, indentation or comments. Permit date/time
+// scalars in unrelated job fields, but keep the loader restricted.
+function parseJobs(contents, file) {
+  const result = spawnSync('ruby', ['-ryaml', '-rjson', '-rdate', '-e',
+    'puts JSON.generate(YAML.safe_load(STDIN.read, aliases: true, permitted_classes: [Date, Time]).fetch("jobs"))'], {
+    input: contents, encoding: 'utf8',
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, `${file}: ${result.stderr}`);
+  return JSON.parse(result.stdout);
+}
+
+function unconditional(step) {
+  return step.if === undefined || step.if === true;
+}
+
+function requiredScratch(step) {
+  return unconditional(step) &&
+    (step['continue-on-error'] === undefined || step['continue-on-error'] === false);
+}
+
+function scratchRegistrations(jobs) {
+  return Object.values(jobs).flatMap(job => job.steps || [])
+    .filter(step => step.uses === './.github/actions/ci-scratch' && requiredScratch(step)).length;
+}
+
 test('all nine scratch users register the cleanup action', () => {
   const workflows = path.join(__dirname, '../../workflows');
-  const ci = fs.readFileSync(path.join(workflows, 'ci.yml'), 'utf8');
-  const compare = fs.readFileSync(path.join(workflows, 'format-compare.yml'), 'utf8');
-  assert.equal((ci.match(/uses: \.\/\.github\/actions\/ci-scratch/g) || []).length, 8);
-  assert.equal((compare.match(/uses: \.\/\.github\/actions\/ci-scratch/g) || []).length, 1);
-  assert.ok(!ci.includes('mktemp -d "$HOME/.cache/sky-ci.'));
-  assert.ok(!compare.includes('mktemp -d "$HOME/.cache/sky-ci.'));
+  for (const [file, expected] of [['ci.yml', 8], ['format-compare.yml', 1]]) {
+    const contents = fs.readFileSync(path.join(workflows, file), 'utf8');
+    const jobs = parseJobs(contents, file);
+    assert.equal(scratchRegistrations(jobs), expected, file);
+    assert.ok(!contents.includes('mktemp -d "$HOME/.cache/sky-ci.'));
+  }
 });
-
 
 test('cleanup refuses unexpected paths and setup failures remove scratch', (t) => {
   const env = fixture(t);
@@ -121,33 +147,99 @@ test('reclaims scratch even when the post-step environment cannot be written', (
   assert.ok(!fs.existsSync(dir));
 });
 
-// TODO(#257): Parse workflow YAML to cover quoted and conditional steps.
+function checkAuthOrdering(contents, file) {
+  let callers = 0;
+  for (const [jobName, job] of Object.entries(parseJobs(contents, file))) {
+    const scratch = new Set();
+    for (const step of job.steps || []) {
+      if (typeof step.uses !== 'string') continue;
+      const action = /^(\.\/(?:\.trusted\/)?\.github\/actions\/)(ci-scratch|setup-cst-private-auth)$/.exec(step.uses);
+      if (!action) continue;
+      const [, checkout, name] = action;
+      if (name === 'ci-scratch') {
+        if (requiredScratch(step)) {
+          scratch.add(checkout);
+        }
+        continue;
+      }
+      callers++;
+      // Auth must keep GitHub's implicit success() gate so a failed scratch
+      // setup cannot be followed by authentication against the runner's config.
+      assert.ok(unconditional(step) && scratch.has(checkout),
+        `${file}/${jobName}: auth must follow unconditional scratch from the same checkout`);
+    }
+  }
+  return callers;
+}
+
 test('every private CST auth caller prepares job-local Git configuration first', () => {
   const workflows = path.join(__dirname, '../../workflows');
   let callers = 0;
   for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
-    const contents = fs.readFileSync(path.join(workflows, file), 'utf8');
-    for (const job of contents.split(/^  [\w-]+:[ \t]*(?:#.*)?$/m)) {
-      const uses = [...job.matchAll(/^ +(?:- )?uses: (\.\/(?:\.trusted\/)?\.github\/actions\/)(ci-scratch|setup-cst-private-auth)[ \t]*(?:#.*)?$/gm)];
-      const scratch = new Set();
-      for (const [, checkout, action] of uses) {
-        if (action === 'ci-scratch') {
-          scratch.add(checkout);
-          continue;
-        }
-        callers++;
-        assert.ok(scratch.has(checkout), `${file}: auth must follow scratch from the same checkout`);
-      }
-    }
+    callers += checkAuthOrdering(fs.readFileSync(path.join(workflows, file), 'utf8'), file);
   }
   assert.equal(callers, 10);
 });
 
-// TODO(#257): Check only the parsed permissions mapping.
+function authFixture(steps) {
+  return `jobs:\n  example: # job comment\n    env:\n      RELEASE_DATE: 2026-12-20\n    steps:\n${steps}\n`;
+}
+
+const scratchStep = '      - uses: ./.github/actions/ci-scratch';
+const authStep = '      - uses: ./.github/actions/setup-cst-private-auth';
+
+test('recognizes quoted action references and ignores comments', () => {
+  const workflow = authFixture(`      # uses: ./.github/actions/setup-cst-private-auth
+      - uses: "./.github/actions/ci-scratch" # scratch
+      - uses: './.github/actions/setup-cst-private-auth'`);
+  assert.equal(checkAuthOrdering(workflow, 'fixture.yml'), 1);
+});
+
+test('rejects authentication after a conditionally skipped scratch step', () => {
+  for (const guard of ['if: false', 'if: ${{ inputs.enabled }}', 'continue-on-error: true']) {
+    const workflow = authFixture(`${scratchStep}\n        ${guard}\n${authStep}`);
+    assert.throws(() => checkAuthOrdering(workflow, 'fixture.yml'), /scratch/);
+  }
+  const bypass = authFixture(`${scratchStep}\n${authStep}\n        if: always()`);
+  assert.throws(() => checkAuthOrdering(bypass, 'fixture.yml'), /scratch/);
+});
+
+test('does not count optional scratch registrations outside auth jobs', () => {
+  const workflow = authFixture(`${scratchStep}\n        if: false`);
+  assert.equal(scratchRegistrations(parseJobs(workflow, 'fixture.yml')), 0);
+});
+
+test('rejects authentication before scratch or with a different checkout', () => {
+  for (const steps of [
+    `${authStep}\n${scratchStep}`,
+    `${scratchStep}\n${authStep.replace('./.github', './.trusted/.github')}`,
+    `${scratchStep}\n  other:\n    steps:\n${authStep}`,
+  ]) {
+    assert.throws(() => checkAuthOrdering(authFixture(steps), 'fixture.yml'), /scratch/);
+  }
+});
+
+function checkScanPermissions(ci) {
+  assert.deepEqual(parseJobs(ci, 'ci.yml').security.permissions, {
+    contents: 'read',
+    'id-token': 'write',
+  });
+}
+
 test('Security Scan only requests permissions required for its outputs', () => {
   const ci = fs.readFileSync(path.join(__dirname, '../../workflows/ci.yml'), 'utf8');
-  const security = ci.split(/^  security:\s*$/m)[1].split(/^  [\w-]+:\s*$/m)[0];
-  assert.match(security, /contents: read/);
-  assert.match(security, /id-token: write/);
-  assert.doesNotMatch(security, /^\s*security-events\s*:/m);
+  checkScanPermissions(ci);
+});
+
+test('rejects extra Security Scan permissions', () => {
+  const workflow = `jobs:
+  security:
+    permissions:
+      contents: read
+      id-token: write
+      actions: write
+`;
+  assert.throws(() => checkScanPermissions(workflow), {
+    code: 'ERR_ASSERTION', operator: 'deepStrictEqual',
+  });
 });
