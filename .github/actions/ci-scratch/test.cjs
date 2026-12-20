@@ -63,10 +63,11 @@ test('prepares executable private scratch and removes only its own directory', (
 });
 
 // Psych ships with Ruby on the Linux CI runner and macOS. Parse structures
-// instead of matching YAML spelling, indentation or comments.
+// instead of matching YAML spelling, indentation or comments. Permit date/time
+// scalars in unrelated job fields, but keep the loader restricted.
 function parseJobs(contents, file) {
-  const result = spawnSync('ruby', ['-ryaml', '-rjson', '-e',
-    'puts JSON.generate(YAML.safe_load(STDIN.read, aliases: true).fetch("jobs"))'], {
+  const result = spawnSync('ruby', ['-ryaml', '-rjson', '-rdate', '-e',
+    'puts JSON.generate(YAML.safe_load(STDIN.read, aliases: true, permitted_classes: [Date, Time]).fetch("jobs"))'], {
     input: contents, encoding: 'utf8',
   });
   assert.ifError(result.error);
@@ -139,6 +140,7 @@ function checkAuthOrdering(contents, file) {
   for (const [jobName, job] of Object.entries(parseJobs(contents, file))) {
     const scratch = new Set();
     for (const step of job.steps || []) {
+      if (typeof step.uses !== 'string') continue;
       const action = /^(\.\/(?:\.trusted\/)?\.github\/actions\/)(ci-scratch|setup-cst-private-auth)$/.exec(step.uses);
       if (!action) continue;
       const [, checkout, name] = action;
@@ -169,7 +171,7 @@ test('every private CST auth caller prepares job-local Git configuration first',
 });
 
 function authFixture(steps) {
-  return `jobs:\n  example: # job comment\n    steps:\n${steps}\n`;
+  return `jobs:\n  example: # job comment\n    env:\n      RELEASE_DATE: 2026-12-20\n    steps:\n${steps}\n`;
 }
 
 const scratchStep = '      - uses: ./.github/actions/ci-scratch';
@@ -221,5 +223,7 @@ test('rejects extra Security Scan permissions', () => {
       id-token: write
       actions: write
 `;
-  assert.throws(() => checkScanPermissions(workflow));
+  assert.throws(() => checkScanPermissions(workflow), {
+    code: 'ERR_ASSERTION', operator: 'deepStrictEqual',
+  });
 });
