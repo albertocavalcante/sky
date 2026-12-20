@@ -43,6 +43,13 @@ test('checks the scratch Git configuration before any STS token is minted', (t) 
   run({ ...valid, GIT_CONFIG_GLOBAL: global }, 1);
   run({ ...valid, SKY_CI_SCRATCH: path.basename(scratch), GIT_CONFIG_GLOBAL: path.relative(home, config) }, 1);
   if (process.getuid() !== 0) {
+    // Git creates a lock file beside its global config before an update.
+    fs.chmodSync(scratch, 0o500);
+    try {
+      run(valid, 1);
+    } finally {
+      fs.chmodSync(scratch, 0o700);
+    }
     fs.chmodSync(config, 0o400);
     run(valid, 1);
   }
