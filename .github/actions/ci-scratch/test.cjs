@@ -6,7 +6,10 @@ const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 
 function fixture(t) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sky-scratch-test.'));
+  // Use the same executable cache root as the action, even if /tmp is noexec.
+  const cache = path.join(os.homedir(), '.cache');
+  fs.mkdirSync(cache, { recursive: true });
+  const home = fs.mkdtempSync(path.join(cache, 'sky-scratch-test.'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const env = { ...process.env, HOME: home, RUNNER_TEMP: home };
   for (const name of ['GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_STATE']) {
@@ -82,4 +85,38 @@ test('cleanup refuses unexpected paths and setup failures remove scratch', (t) =
   });
   assert.notEqual(failed.status, 0);
   assert.deepEqual(fs.readdirSync(path.join(env.HOME, '.cache')), []);
+});
+
+test('removes read-only nested directories without following symlinks', (t) => {
+  const env = fixture(t);
+  run('main.cjs', env);
+  const dir = fs.readFileSync(env.GITHUB_STATE, 'utf8').trim().replace(/^scratch=/, '');
+  const modules = path.join(dir, 'readonly', 'nested');
+  fs.mkdirSync(modules, { recursive: true });
+  fs.writeFileSync(path.join(modules, 'module'), 'data');
+  const outside = path.join(env.HOME, 'outside');
+  fs.mkdirSync(outside, { mode: 0o500 });
+  fs.symlinkSync(outside, path.join(modules, 'link'));
+  fs.chmodSync(modules, 0o555);
+  fs.chmodSync(path.dirname(modules), 0o555);
+  try {
+    run('cleanup.cjs', { ...env, STATE_scratch: dir });
+    assert.ok(!fs.existsSync(dir));
+    assert.equal(fs.statSync(outside).mode & 0o777, 0o500);
+  } finally {
+    for (const directory of [path.dirname(modules), modules, outside]) {
+      if (fs.existsSync(directory)) fs.chmodSync(directory, 0o700);
+    }
+  }
+});
+
+test('reclaims scratch even when the post-step environment cannot be written', (t) => {
+  const env = fixture(t);
+  run('main.cjs', env);
+  const dir = fs.readFileSync(env.GITHUB_STATE, 'utf8').trim().replace(/^scratch=/, '');
+  const result = spawnSync(process.execPath, [path.join(__dirname, 'cleanup.cjs')], {
+    env: { ...env, STATE_scratch: dir, GITHUB_ENV: env.HOME }, encoding: 'utf8',
+  });
+  assert.notEqual(result.status, 0);
+  assert.ok(!fs.existsSync(dir));
 });
