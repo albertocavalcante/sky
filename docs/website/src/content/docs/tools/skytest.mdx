@@ -43,6 +43,10 @@ skytest -prefix="check_" .
 
 ## Flags
 
+This table describes current `main`. The release candidate listed on the
+[installation page](/sky/getting-started/installation/) predates some of these
+features. Run `skytest -h` to see the flags your installed version supports.
+
 | Flag | Description |
 |------|-------------|
 | `-r` | Search directories recursively (skips hidden directories and `node_modules` unless named explicitly; `-v` lists them) |
@@ -50,12 +54,41 @@ skytest -prefix="check_" .
 | `-json` | Output results as JSON |
 | `-junit` | Output results as JUnit XML |
 | `-markdown` | Output results as GitHub-flavored Markdown |
-| `-prefix` | Test function prefix (default: `test_`) |
+| `-github` | Output GitHub workflow commands for native annotations |
+| `-prefix` | Test function prefix (default: from config or `test_`) |
 | `-duration` | Show test durations |
 | `-coverage` | Collect coverage data (EXPERIMENTAL) |
-| `-coverprofile` | Coverage output file (default: `coverage.json`) |
+| `-coverprofile` | Coverage output file (default: from config or `coverage.json`) |
+| `-k` | Select test names containing a case-insensitive substring; use `not ` before the substring to exclude matches |
+| `-m` | Select a case-insensitive marker name; use `not ` before the marker to exclude matches |
+| `-j` | Number of parallel test files: `auto` uses available CPUs, a positive integer sets the worker count (default: from config or `1`) |
+| `-bail`, `-x` | Fail fast on test failure |
+| `-timeout` | Timeout per test, such as `10s`; `0` disables it (default: from config or `30s`) |
+| `-prelude` | Load shared Starlark helpers before tests; repeat for multiple files, appended after configured preludes |
+| `-watch`, `-w` | Watch for file changes and rerun tests |
+| `-affected-only` | In watch mode, rerun only tests affected by changes |
+| `-update-snapshots`, `-u` | Update snapshots instead of comparing against existing ones |
+| `-config` | Explicit configuration file path (`config.sky`, `sky.star`, or `sky.toml`) |
+| `-config-timeout` | Execution timeout when loading an explicit Starlark config (default: `5s`) |
 | `-allow-empty` | Do not fail when `-k` / `-m` match no test (for CI shards) |
 | `-version` | Print version and exit |
+
+### Select and run tests
+
+```bash
+# Filter test names or markers
+skytest -k parse tests/
+skytest -m 'not slow' tests/
+
+# Use four workers across test files, including subdirectories
+skytest -r -j 4 tests/
+
+# Rerun affected tests when files change
+skytest -r -watch -affected-only tests/
+```
+
+See [Configuration](/sky/reference/configuration/) for runner defaults and
+configuration discovery.
 
 ## Test File Discovery
 
