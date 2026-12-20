@@ -49,16 +49,30 @@ skyls --version
 
 ### VS Code
 
-Install the [Sky Starlark extension](https://marketplace.visualstudio.com/items?itemName=sky.starlark) from the VS Code marketplace, or configure the generic LSP client:
+Use the [Sky - Starlark extension](https://github.com/albertocavalcante/sky/tree/main/editors/code)
+(extension ID `sky-tools.sky-starlark`) with VS Code 1.85 or later. To build
+the extension from a clone of this repository, use Node.js 22 and pnpm:
 
-1. Install the [vscode-languageclient](https://github.com/AidenNeale/vscode-starlark) extension
-2. Add to your `settings.json`:
+```bash
+cd editors/code
+pnpm install --frozen-lockfile
+pnpm run package
+```
+
+In VS Code, run **Extensions: Install from VSIX...** from the Command Palette
+and select the generated `.vsix` file.
+
+Install `skyls` separately using the [installation guide](/sky/getting-started/installation/).
+The extension looks for the executable on PATH by default. If it is elsewhere,
+add its absolute path to your `settings.json`:
 
 ```json
 {
-  "sky-starlark.server.path": "skyls"
+  "sky-starlark.server.path": "/path/to/skyls"
 }
 ```
+
+Open a `.star` or `.sky` file to activate the extension.
 
 ### Neovim (nvim-lspconfig)
 
@@ -225,11 +239,14 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 |--------|---------|
 | `textDocument/hover` | Functions and globals in current file |
 | `textDocument/completion` | Keywords, builtins, modules, document symbols |
-| `textDocument/definition` | Same-file definitions |
+| `textDocument/definition` | Same-file bindings and resolvable loaded symbols within the workspace |
 | `textDocument/documentSymbol` | Functions and top-level assignments |
 | `textDocument/formatting` | Full document formatting |
 | `textDocument/references` | Same-file references to the binding under the cursor |
 | `textDocument/prepareRename`, `textDocument/rename` | Same-file rename of a binding (see [Rename and references](#rename-and-references)) |
+| `textDocument/signatureHelp` | Parameter hints for builtins and functions defined in the current file |
+| `textDocument/codeAction` | Quick fixes for lint findings with available replacements |
+| `workspace/symbol` | Search declarations in indexed workspace files |
 
 ## Diagnostics
 
@@ -398,12 +415,8 @@ functions is fine.
 The following features are planned but not yet implemented:
 </Aside>
 
-1. **Cross-file navigation**: Go-to-definition only works within the same file
-2. **Dialect-specific builtins**: Custom dialect support is being implemented (see [Custom Dialects](/sky/lsp/custom-dialects/))
-3. **Signature help**: Parameter hints while typing function calls
-4. **Code actions**: Quick fixes for diagnostics
-5. **Workspace symbols**: Find symbols across all files
-6. **Cross-file rename**: Rename and references cover only the current file
+1. **Custom dialect configuration**: Custom dialect support is being implemented (see [Custom Dialects](/sky/lsp/custom-dialects/))
+2. **Cross-file rename and references**: Rename and references cover only the current file
 
 ## Troubleshooting
 
