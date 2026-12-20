@@ -143,6 +143,7 @@ jobs:
       - name: Bazel version
         run: bazel --version
 
+      # TODO(#250): verify persistent Bazel server temp paths on reused runners.
       - name: Build all targets
         run: bazel build --jobs=2 //...
 
