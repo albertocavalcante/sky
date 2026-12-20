@@ -10,7 +10,7 @@ import { Tabs, TabItem, Aside, Steps, Card, CardGrid, LinkCard } from '@astrojs/
 View coverage directly in your editor. Covered lines show green, uncovered lines show red.
 
 <Aside type="tip">
-**No Sky-specific plugin needed.** Sky outputs standard LCOV format, which works with existing coverage viewer extensions.
+**No Sky-specific plugin needed.** Collect JSON coverage with `skytest`, then convert it to standard LCOV format with `skycov` for existing coverage viewer extensions.
 </Aside>
 
 ---
@@ -46,18 +46,11 @@ The **Coverage Gutters** extension is the best way to view LCOV coverage in VS C
 
 2. **Generate LCOV coverage**
 
-   Configure skytest to output LCOV format:
-
-   ```toml title="sky.toml"
-   [test.coverage]
-   enabled = true
-   output = "coverage.lcov"
-   ```
-
-   Run your tests:
+   Run your tests and convert the JSON coverage profile to LCOV:
 
    ```bash
-   skytest tests/
+   skytest -coverage -coverprofile coverage.json tests/ &&
+     skycov -format=lcov -o coverage.lcov coverage.json
    ```
 
 3. **View coverage**
@@ -101,7 +94,7 @@ After enabling coverage display:
 Enable automatic updates when the coverage file changes:
 
 1. Click **Watch** in the VS Code status bar
-2. Run your tests - coverage updates automatically
+2. Repeat the test and LCOV conversion commands from setup. Coverage updates automatically when the LCOV file changes.
 3. No need to manually refresh
 
 ### Configuration
@@ -131,15 +124,10 @@ JetBrains IDEs (IntelliJ, GoLand, WebStorm) do **not** natively support LCOV fil
 
 The simplest approach for JetBrains users is to generate an HTML report:
 
-```toml title="sky.toml"
-[test.coverage]
-enabled = true
-output = "coverage.html"
-```
-
 ```bash
-skytest tests/
-open coverage.html
+skytest -coverage -coverprofile coverage.json tests/ &&
+  skycov -format=html -o coverage.html coverage.json &&
+  open coverage.html
 ```
 
 The HTML report opens in your browser with:
@@ -153,7 +141,8 @@ Generate a browsable HTML report from LCOV:
 
 ```bash
 # Generate LCOV
-skytest --coverage --coverage-output=coverage.lcov tests/
+skytest -coverage -coverprofile coverage.json tests/ &&
+  skycov -format=lcov -o coverage.lcov coverage.json
 
 # Convert to HTML (requires lcov package)
 genhtml coverage.lcov --output-directory coverage-html
@@ -206,6 +195,13 @@ return {
 
 ### Usage
 
+Generate LCOV before loading coverage in Neovim:
+
+```bash
+skytest -coverage -coverprofile coverage.json tests/ &&
+  skycov -format=lcov -o coverage.lcov coverage.json
+```
+
 ```vim
 :CoverageLoad       " Load coverage.lcov
 :CoverageShow       " Show coverage signs
@@ -219,10 +215,9 @@ return {
 
 For editors without LCOV extensions, use the **HTML output**:
 
-```toml title="sky.toml"
-[test.coverage]
-enabled = true
-output = "coverage.html"
+```bash
+skytest -coverage -coverprofile coverage.json tests/ &&
+  skycov -format=html -o coverage.html coverage.json
 ```
 
 The HTML report is self-contained and works in any browser.
@@ -251,7 +246,7 @@ The HTML report is self-contained and works in any browser.
 
 ### Coverage shows wrong lines
 
-1. **Regenerate coverage**: Run tests again after code changes
+1. **Regenerate coverage**: Run tests and repeat the report conversion after code changes
 2. **Check file paths**: Paths in LCOV must match actual file locations
 3. **Clear cache**: In VS Code, run "Coverage Gutters: Remove Coverage"
 
@@ -262,7 +257,7 @@ Coverage Gutters looks for these files by default:
 - `lcov.info`
 - `coverage/lcov.info`
 
-Update your output path to match, or configure the extension:
+Update the `skycov -o` path to match, or configure the extension:
 
 ```json title=".vscode/settings.json"
 {
