@@ -75,14 +75,26 @@ function parseJobs(contents, file) {
   return JSON.parse(result.stdout);
 }
 
+function unconditional(step) {
+  return step.if === undefined || step.if === true;
+}
+
+function requiredScratch(step) {
+  return unconditional(step) &&
+    (step['continue-on-error'] === undefined || step['continue-on-error'] === false);
+}
+
+function scratchRegistrations(jobs) {
+  return Object.values(jobs).flatMap(job => job.steps || [])
+    .filter(step => step.uses === './.github/actions/ci-scratch' && requiredScratch(step)).length;
+}
+
 test('all nine scratch users register the cleanup action', () => {
   const workflows = path.join(__dirname, '../../workflows');
   for (const [file, expected] of [['ci.yml', 8], ['format-compare.yml', 1]]) {
     const contents = fs.readFileSync(path.join(workflows, file), 'utf8');
     const jobs = parseJobs(contents, file);
-    const count = Object.values(jobs).flatMap(job => job.steps || [])
-      .filter(step => step.uses === './.github/actions/ci-scratch').length;
-    assert.equal(count, expected, file);
+    assert.equal(scratchRegistrations(jobs), expected, file);
     assert.ok(!contents.includes('mktemp -d "$HOME/.cache/sky-ci.'));
   }
 });
@@ -144,9 +156,8 @@ function checkAuthOrdering(contents, file) {
       const action = /^(\.\/(?:\.trusted\/)?\.github\/actions\/)(ci-scratch|setup-cst-private-auth)$/.exec(step.uses);
       if (!action) continue;
       const [, checkout, name] = action;
-      const unconditional = step.if === undefined || step.if === true;
       if (name === 'ci-scratch') {
-        if (unconditional && (step['continue-on-error'] === undefined || step['continue-on-error'] === false)) {
+        if (requiredScratch(step)) {
           scratch.add(checkout);
         }
         continue;
@@ -154,7 +165,7 @@ function checkAuthOrdering(contents, file) {
       callers++;
       // Auth must keep GitHub's implicit success() gate so a failed scratch
       // setup cannot be followed by authentication against the runner's config.
-      assert.ok(unconditional && scratch.has(checkout),
+      assert.ok(unconditional(step) && scratch.has(checkout),
         `${file}/${jobName}: auth must follow unconditional scratch from the same checkout`);
     }
   }
@@ -191,6 +202,11 @@ test('rejects authentication after a conditionally skipped scratch step', () => 
   }
   const bypass = authFixture(`${scratchStep}\n${authStep}\n        if: always()`);
   assert.throws(() => checkAuthOrdering(bypass, 'fixture.yml'), /scratch/);
+});
+
+test('does not count optional scratch registrations outside auth jobs', () => {
+  const workflow = authFixture(`${scratchStep}\n        if: false`);
+  assert.equal(scratchRegistrations(parseJobs(workflow, 'fixture.yml')), 0);
 });
 
 test('rejects authentication before scratch or with a different checkout', () => {
