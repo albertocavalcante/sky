@@ -67,9 +67,12 @@ module credentials and the comparison job is skipped.
 
 The validator requires matching package/benchmark names, metrics, architecture,
 and complete numeric samples. A manifest selects packages whose test files and `testdata` match between the
-commits. Changed, added and removed packages are reported separately; candidate
-samples are validated for every package. If no packages match, the comparison
-is inconclusive. It fails if any candidate median ns/op is more
+commits. Changed, added and removed packages are reported separately. The
+candidate's declared top-level benchmarks are listed with `go test -list` and
+must produce complete samples, or an explicit skip makes the result inconclusive.
+This cannot prove that every dynamic subbenchmark ran in a changed package;
+matched packages are checked against the base's observed subbenchmark names.
+If no packages match, the comparison is inconclusive. It fails if any candidate median ns/op is more
 than 30% above the base median. The artifact includes raw samples, source
 commits, Go environment, and module graphs. The manifest does not detect every possible external or generated workload input;
 inspect those changes before interpreting a comparison. A busy hosted runner can give

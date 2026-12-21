@@ -15,6 +15,7 @@ FNR == 1 { pkg = ""; file++ }
   next
 }
 /^pkg: / { pkg = $2; next }
+/^Benchmark/ && NF == 1 { next } # go test -v benchmark heading
 /^Benchmark/ {
   valid = pkg != "" && NF >= 8 && NF % 2 == 0 && $2 ~ /^[1-9][0-9]*$/ && $2 + 0 <= 1e9
   delete units

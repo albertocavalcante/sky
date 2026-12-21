@@ -5,7 +5,8 @@ FILENAME == ARGV[1] {
   next
 }
 /^pkg: / { pkg = $2; next }
-/^Benchmark/ { observed[pkg] = 1 }
+/^Benchmark/ && NF >= 8 { observed[pkg] = 1 }
+/^--- SKIP: Benchmark/ { observed[pkg] = 1 }
 END {
   for (pkg in wanted) if (!observed[pkg]) {
     print "missing candidate benchmark package: " pkg > "/dev/stderr"

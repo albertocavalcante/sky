@@ -98,18 +98,45 @@ jobs:
               (cd "$revision" && go list -m all)
             done
           } > "$RUNNER_TEMP/sky-benchmark/provenance.txt"
+          : > "$RUNNER_TEMP/sky-benchmark/declarations.txt"
+          : > "$RUNNER_TEMP/sky-benchmark/declarations-raw.txt"
+          awk -F '\t' '{print "github.com/albertocavalcante/sky/" $1}' "$RUNNER_TEMP/sky-benchmark/candidate-workloads.txt" | LC_ALL=C sort -u |
+            while IFS= read -r package; do
+              (cd candidate && go test -list '^Benchmark' "$package") > "$SKY_CI_SCRATCH/benchmark-list.txt" 2>&1
+              printf 'pkg: %s\n' "$package" >> "$RUNNER_TEMP/sky-benchmark/declarations-raw.txt"
+              cat "$SKY_CI_SCRATCH/benchmark-list.txt" >> "$RUNNER_TEMP/sky-benchmark/declarations-raw.txt"
+              awk -v pkg="$package" '/^Benchmark[[:alnum:]_]+$/ {print pkg "\t" $0}' "$SKY_CI_SCRATCH/benchmark-list.txt" >> "$RUNNER_TEMP/sky-benchmark/declarations.txt"
+            done
           for revision in base candidate; do
-            (cd "$revision" && go test -run='^$' -bench=. -benchmem -cpu=1 -count="$BENCHMARK_COUNT" ./internal/starlark/... ./internal/types/...) \
+            (cd "$revision" && go test -v -run='^$' -bench=. -benchmem -cpu=1 -count="$BENCHMARK_COUNT" ./internal/starlark/... ./internal/types/...) \
               > "$RUNNER_TEMP/sky-benchmark/$revision.txt" 2>&1
           done
       - name: Validate samples and enforce 30% median threshold
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/sky-benchmark"
-          # All candidate benchmarks must be complete, including changed packages.
+          # Every candidate declaration must emit samples or an explicit skip.
+          skipped=false
+          if awk -f candidate/tools/benchmark/check-declarations.awk "$output/declarations.txt" "$output/candidate.txt" 2> "$output/declaration-validation.txt"; then
+            :
+          else
+            status=$?
+            cat "$output/declaration-validation.txt" >&2
+            if [[ $status != 3 ]]; then exit "$status"; fi
+            skipped=true
+          fi
           awk -f candidate/tools/benchmark/check-package-coverage.awk "$output/candidate-workloads.txt" "$output/candidate.txt"
-          awk -v samples="$BENCHMARK_COUNT" -v threshold=0 -f candidate/tools/benchmark/check-samples.awk \
-            "$output/candidate.txt" "$output/candidate.txt" > "$output/candidate-validation.txt"
+          if grep -Eq '^Benchmark[^[:space:]]+[[:space:]]+[0-9]' "$output/candidate.txt"; then
+            awk -v samples="$BENCHMARK_COUNT" -v threshold=0 -f candidate/tools/benchmark/check-samples.awk \
+              "$output/candidate.txt" "$output/candidate.txt" > "$output/candidate-validation.txt"
+          elif [[ $skipped != true ]]; then
+            echo '::error::No candidate benchmark samples.'
+            exit 1
+          fi
+          if [[ $skipped == true ]]; then
+            echo 'Inconclusive: candidate benchmarks were explicitly skipped; see declaration-validation.txt and raw logs.' | tee "$output/comparison.txt"
+            exit 0
+          fi
           if [[ ! -s "$output/cohort.txt" ]]; then
             echo 'Inconclusive: no packages have comparable benchmark inputs.' | tee "$output/comparison.txt"
             exit 0

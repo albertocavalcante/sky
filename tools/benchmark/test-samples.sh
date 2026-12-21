@@ -111,4 +111,25 @@ awk -f "$here/check-package-coverage.awk" "$tmp/new.manifest" "$tmp/complete-can
 awk -f "$here/check-package-coverage.awk" "$tmp/new.manifest" "$tmp/mixed" >/dev/null 2>&1 && {
   echo 'accepted candidate missing a whole benchmark package' >&2; exit 1
 }
+
+cat >"$tmp/declared" <<'DATA'
+github.com/albertocavalcante/sky/internal/starlark/same	BenchmarkSame
+github.com/albertocavalcante/sky/internal/starlark/new	BenchmarkNew
+DATA
+awk -f "$here/check-declarations.awk" "$tmp/declared" "$tmp/mixed"
+printf '%s\n' 'github.com/albertocavalcante/sky/internal/starlark/new	BenchmarkAbsent' >>"$tmp/declared"
+if awk -f "$here/check-declarations.awk" "$tmp/declared" "$tmp/mixed" >/dev/null 2>&1; then
+  echo 'accepted missing top-level benchmark' >&2; exit 1
+fi
+
+cp "$tmp/mixed" "$tmp/skipped"
+printf '%s\n' '--- SKIP: BenchmarkAbsent (0.00s)' >>"$tmp/skipped"
+if awk -f "$here/check-declarations.awk" "$tmp/declared" "$tmp/skipped" >/dev/null 2>&1; then
+  echo 'skip must be inconclusive' >&2; exit 1
+else
+  status=$?
+  if [ "$status" -ne 3 ]; then
+    echo "unexpected skip status $status" >&2; exit 1
+  fi
+fi
 printf '%s\n' 'benchmark sample checks passed'
