@@ -176,6 +176,9 @@ func formatFunctionHover(fn docgen.FunctionDoc) string {
 		if fn.Parsed.Returns != "" {
 			b.WriteString("\n**Returns:** " + docgen.EscapeInlineMarkdown(fn.Parsed.Returns) + "\n")
 		}
+		if fn.Parsed.Yields != "" {
+			b.WriteString("\n**Yields:** " + docgen.EscapeInlineMarkdown(fn.Parsed.Yields) + "\n")
+		}
 		if fn.Parsed.Example != "" {
 			b.WriteString("\n**Example:**\n" + hoverCodeBlock(fn.Parsed.Example))
 		}
