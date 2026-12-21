@@ -49,6 +49,22 @@ func TestSARIFCommand(t *testing.T) {
 	}
 }
 
+func TestSARIFResolveError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.star")
+	if err := os.WriteFile(path, []byte("x = 1\nx = 2\nprint(missing)\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--format=sarif", "--sarif-root=" + filepath.Dir(path), path}, nil, &out, &stderr); code != exitError {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	for _, want := range []string{`"ruleId": "resolve-error"`, `"id": "resolve-error"`, `"ruleId": "undefined"`} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("SARIF report lacks %s:\n%s", want, out.String())
+		}
+	}
+}
+
 func TestSARIFRootAndPartialFailure(t *testing.T) {
 	root := t.TempDir()
 	sub := filepath.Join(root, "sub")
