@@ -28,6 +28,16 @@ func TestFunctionHoverMarkdownRegression(t *testing.T) {
 	}
 }
 
+// Follow-up to #381: yields text has its own field and must stay visible on hover.
+func TestFunctionHoverShowsReturnsAndYields(t *testing.T) {
+	got := formatFunctionHover(docgen.FunctionDoc{Name: "f", Parsed: docgen.ParseDocstring("Sum.\n\nReturns:\n    total\n\nYields:\n    <item>\n")})
+	for _, want := range []string{"**Returns:** total\n", "**Yields:** &lt;item>\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
+	}
+}
+
 func TestFunctionHoverInlineDescriptionsFlattenBlocks(t *testing.T) {
 	fn := docgen.FunctionDoc{Name: "f", Params: []docgen.ParamDoc{{Name: "arg"}}, Parsed: &docgen.ParsedDocstring{Summary: "Docs", Args: map[string]string{"arg": "    <script>alert(1)</script>\ntext"}, Returns: "```\n<script>alert(1)</script>\n```\n<other>"}}
 	got := formatFunctionHover(fn)
