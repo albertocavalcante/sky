@@ -128,24 +128,84 @@ func WriteExact(path string, data []byte, mode os.FileMode) error {
 	return writeTemp(path, data, mode, false)
 }
 
-func writeTemp(path string, data []byte, mode os.FileMode, applyUmask bool) error {
-	if runtime.GOOS != "windows" {
-		return writeTempRelative(path, data, mode, applyUmask)
-	}
-	return writeTempLegacy(path, data, mode, applyUmask)
+// tempOps contains only the pathname operations that differ between the
+// directory-relative and Windows implementations. File writes, modes, sync,
+// identity lifetime, and failure handling are shared below.
+type tempOps struct {
+	open    func(string, os.FileMode) (*os.File, error)
+	verify  func(string, fs.FileInfo) error
+	cleanup func(string, fs.FileInfo) error
+	rename  func(string) error
 }
 
-func writeTempLegacy(path string, data []byte, mode os.FileMode, applyUmask bool) error {
+func writeTemp(path string, data []byte, mode os.FileMode, applyUmask bool) error {
 	dir := filepath.Dir(path)
+	full := func(name string) string { return filepath.Join(dir, name) }
+	ops := tempOps{
+		open: func(name string, perm os.FileMode) (*os.File, error) {
+			return os.OpenFile(full(name), os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+		},
+		verify:  func(name string, info fs.FileInfo) error { return verifyTempIdentity(full(name), info) },
+		cleanup: func(name string, info fs.FileInfo) error { return cleanupTemp(full(name), info) },
+		rename:  func(name string) error { return os.Rename(full(name), path) },
+	}
+	if runtime.GOOS != "windows" {
+		root, err := os.OpenRoot(dir)
+		if err != nil && !errors.Is(err, fs.ErrPermission) {
+			return err
+		}
+		if err == nil {
+			defer func() { _ = root.Close() }()
+			pathError := func(op, name string, err error) error {
+				var pe *fs.PathError
+				if errors.As(err, &pe) {
+					return &fs.PathError{Op: op, Path: full(name), Err: pe.Err}
+				}
+				return err
+			}
+			ops.open = func(name string, perm os.FileMode) (*os.File, error) {
+				f, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+				return f, pathError("open", name, err)
+			}
+			ops.verify = func(name string, info fs.FileInfo) error {
+				actual, err := root.Lstat(name)
+				if err != nil {
+					return fmt.Errorf("inspect temporary file: %w", pathError("lstat", name, err))
+				}
+				if !actual.Mode().IsRegular() || !os.SameFile(info, actual) {
+					return fmt.Errorf("temporary file %s was replaced", full(name))
+				}
+				return nil
+			}
+			ops.cleanup = func(name string, info fs.FileInfo) error {
+				if err := ops.verify(name, info); err != nil {
+					if errors.Is(err, fs.ErrNotExist) {
+						return nil
+					}
+					return err
+				}
+				return pathError("remove", name, root.Remove(name))
+			}
+			ops.rename = func(name string) error {
+				err := root.Rename(name, filepath.Base(path))
+				var le *os.LinkError
+				if errors.As(err, &le) {
+					return &os.LinkError{Op: "rename", Old: full(name), New: path, Err: le.Err}
+				}
+				return err
+			}
+		}
+		// If opening the directory is denied, its write+search permissions
+		// may still permit a pathname-based atomic replacement.
+	}
 	createMode := os.FileMode(0600)
 	if applyUmask {
 		createMode = mode.Perm() | 0200
 	}
-	tmp, err := createTemp(dir, createMode, rand.Reader)
+	tmp, name, err := createTempWith(createMode, rand.Reader, ops.open)
 	if err != nil {
 		return err
 	}
-	name := tmp.Name()
 	identity, err := tmp.Stat()
 	if err != nil {
 		_ = tmp.Close()
@@ -154,114 +214,10 @@ func writeTempLegacy(path string, data []byte, mode os.FileMode, applyUmask bool
 	releaseIdentity, err := holdTempIdentity(tmp, identity)
 	if err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("hold identity of temporary file %s: %w", name, err)
+		return fmt.Errorf("hold identity of temporary file %s: %w", full(name), err)
 	}
 	defer releaseIdentity()
-	fail := func(err error) error { _ = tmp.Close(); return errors.Join(err, cleanupTemp(name, identity)) }
-	if applyUmask {
-		mode = identity.Mode().Perm() & mode.Perm()
-	}
-	// Set the final permission before any content is exposed.
-	if err := tmp.Chmod(mode); err != nil {
-		return fail(err)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		return fail(err)
-	}
-	if err := tmp.Sync(); err != nil {
-		return fail(err)
-	}
-	if err := verifyTempIdentity(name, identity); err != nil {
-		return fail(err)
-	}
-	if err := tmp.Close(); err != nil {
-		return errors.Join(err, cleanupTemp(name, identity))
-	}
-	if err := os.Rename(name, path); err != nil {
-		return errors.Join(err, cleanupTemp(name, identity))
-	}
-	return nil
-}
-
-// writeTempRelative keeps all temporary operations relative to an open
-// destination directory. This avoids exceeding PATH_MAX for a temporary name
-// when the destination itself is already at that limit. Windows retains the
-// handle-based cleanup implementation below.
-func writeTempRelative(path string, data []byte, mode os.FileMode, applyUmask bool) error {
-	dir := filepath.Dir(path)
-	root, err := os.OpenRoot(dir)
-	if errors.Is(err, fs.ErrPermission) {
-		// Opening a directory requires read permission on some Unix systems;
-		// creating a file only needs write and search permission. Preserve
-		// existing support for such directories with the atomic legacy path.
-		return writeTempLegacy(path, data, mode, applyUmask)
-	}
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	createMode := os.FileMode(0600)
-	if applyUmask {
-		createMode = mode.Perm() | 0200
-	}
-	var tmp *os.File
-	var name string
-	for range 100 {
-		var randomBytes [5]byte
-		if _, err := io.ReadFull(rand.Reader, randomBytes[:]); err != nil {
-			return fmt.Errorf("create temporary file: %w", err)
-		}
-		name = ".t" + hex.EncodeToString(randomBytes[:])
-		tmp, err = root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, createMode)
-		if errors.Is(err, fs.ErrExist) {
-			continue
-		}
-		if err != nil {
-			// Preserve the original full path in the error for callers that
-			// report failures to create the sibling in a read-only directory.
-			var pe *fs.PathError
-			if errors.As(err, &pe) {
-				return &fs.PathError{Op: pe.Op, Path: filepath.Join(dir, name), Err: pe.Err}
-			}
-			return err
-		}
-		break
-	}
-	if tmp == nil {
-		return fmt.Errorf("create temporary file: %w", fs.ErrExist)
-	}
-	identity, err := tmp.Stat()
-	if err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	fullPathError := func(err error) error {
-		var pe *fs.PathError
-		if errors.As(err, &pe) {
-			return &fs.PathError{Op: pe.Op, Path: filepath.Join(dir, name), Err: pe.Err}
-		}
-		return err
-	}
-	verify := func() error {
-		actual, err := root.Lstat(name)
-		if err != nil {
-			return fmt.Errorf("inspect temporary file: %w", fullPathError(err))
-		}
-		if !actual.Mode().IsRegular() || !os.SameFile(identity, actual) {
-			return fmt.Errorf("temporary file %s was replaced", filepath.Join(dir, name))
-		}
-		return nil
-	}
-	cleanup := func() error {
-		if err := verify(); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		return fullPathError(root.Remove(name))
-	}
-	fail := func(err error) error { _ = tmp.Close(); return errors.Join(err, cleanup()) }
+	fail := func(err error) error { _ = tmp.Close(); return errors.Join(err, ops.cleanup(name, identity)) }
 	if applyUmask {
 		mode = identity.Mode().Perm() & mode.Perm()
 	}
@@ -274,18 +230,14 @@ func writeTempRelative(path string, data []byte, mode os.FileMode, applyUmask bo
 	if err := tmp.Sync(); err != nil {
 		return fail(err)
 	}
-	if err := verify(); err != nil {
+	if err := ops.verify(name, identity); err != nil {
 		return fail(err)
 	}
 	if err := tmp.Close(); err != nil {
-		return errors.Join(err, cleanup())
+		return errors.Join(err, ops.cleanup(name, identity))
 	}
-	if err := root.Rename(name, filepath.Base(path)); err != nil {
-		var le *os.LinkError
-		if errors.As(err, &le) {
-			err = &os.LinkError{Op: le.Op, Old: filepath.Join(dir, name), New: path, Err: le.Err}
-		}
-		return errors.Join(err, cleanup())
+	if err := ops.rename(name); err != nil {
+		return errors.Join(err, ops.cleanup(name, identity))
 	}
 	return nil
 }
@@ -303,23 +255,23 @@ func verifyTempIdentity(name string, expected fs.FileInfo) error {
 	return nil
 }
 
-// createTemp opens the actual output exclusively; collisions never modify the
+// createTempWith creates the output exclusively; collisions never modify the
 // colliding entry. The requested mode is filtered by the process umask.
-func createTemp(dir string, mode os.FileMode, random io.Reader) (*os.File, error) {
+func createTempWith(mode os.FileMode, random io.Reader, open func(string, os.FileMode) (*os.File, error)) (*os.File, string, error) {
 	for range 100 {
 		var randomBytes [5]byte
 		if _, err := io.ReadFull(random, randomBytes[:]); err != nil {
-			return nil, fmt.Errorf("create temporary file: %w", err)
+			return nil, "", fmt.Errorf("create temporary file: %w", err)
 		}
-		name := filepath.Join(dir, ".t"+hex.EncodeToString(randomBytes[:]))
-		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, mode.Perm())
+		name := ".t" + hex.EncodeToString(randomBytes[:])
+		f, err := open(name, mode.Perm())
 		if errors.Is(err, fs.ErrExist) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		return f, nil
+		return f, name, nil
 	}
-	return nil, fmt.Errorf("create temporary file: %w", fs.ErrExist)
+	return nil, "", fmt.Errorf("create temporary file: %w", fs.ErrExist)
 }
