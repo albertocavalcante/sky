@@ -26,13 +26,16 @@ type Item struct {
 	// Line is the 1-based line number where this item starts.
 	Line int
 
+	// Root is the queried root file for transitive loads.
+	Root string
+
 	// Data is the original data (index.Def, index.Load, etc.).
 	Data any
 }
 
 // key returns a unique key for this item for deduplication.
 func (i Item) key() string {
-	return fmt.Sprintf("%s:%s:%s:%d", i.Type, i.File, i.Name, i.Line)
+	return fmt.Sprintf("%s:%s:%s:%d:%s", i.Type, i.File, i.Name, i.Line, i.Root)
 }
 
 // Engine evaluates queries against an index.
@@ -43,10 +46,18 @@ type Engine struct {
 	warnings    []string                  // non-fatal hints gathered during evaluation
 }
 
-// Warnings returns the non-fatal hints produced by evaluations so far, for
+// Warnings returns the non-fatal hints produced by the most recent evaluation, for
 // example that a query can never match. Callers decide how to show them.
 func (e *Engine) Warnings() []string {
-	return e.warnings
+	seen := make(map[string]bool)
+	var result []string
+	for _, warning := range e.warnings {
+		if !seen[warning] {
+			seen[warning] = true
+			result = append(result, warning)
+		}
+	}
+	return result
 }
 
 // NewEngine creates a query engine with the given index.
@@ -81,6 +92,12 @@ func (e *Engine) cachedRegexp(pattern string) (*regexp.Regexp, error) {
 
 // Eval evaluates a query expression and returns results.
 func (e *Engine) Eval(expr Expr) (*Result, error) {
+	e.warnings = nil
+	e.loadGraph = nil
+	return e.eval(expr)
+}
+
+func (e *Engine) eval(expr Expr) (*Result, error) {
 	switch ex := expr.(type) {
 	case *LiteralExpr:
 		return e.evalLiteral(ex)
@@ -98,11 +115,13 @@ func (e *Engine) Eval(expr Expr) (*Result, error) {
 
 // EvalString parses and evaluates a query string.
 func (e *Engine) EvalString(query string) (*Result, error) {
+	e.warnings = nil
+	e.loadGraph = nil
 	expr, err := Parse(query)
 	if err != nil {
 		return nil, fmt.Errorf("parse error: %w", err)
 	}
-	return e.Eval(expr)
+	return e.eval(expr)
 }
 
 // evalLiteral evaluates a literal pattern expression.
@@ -148,11 +167,11 @@ func (e *Engine) evalCall(expr *CallExpr) (*Result, error) {
 
 // evalBinary evaluates a binary expression (set operation).
 func (e *Engine) evalBinary(expr *BinaryExpr) (*Result, error) {
-	left, err := e.Eval(expr.Left)
+	left, err := e.eval(expr.Left)
 	if err != nil {
 		return nil, err
 	}
-	right, err := e.Eval(expr.Right)
+	right, err := e.eval(expr.Right)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +192,7 @@ func (e *Engine) evalBinary(expr *BinaryExpr) (*Result, error) {
 // If the expression result contains files, those are returned.
 // If the expression result contains other items, their files are extracted.
 func (e *Engine) getFilesFromExpr(expr Expr) ([]*index.File, error) {
-	result, err := e.Eval(expr)
+	result, err := e.eval(expr)
 	if err != nil {
 		return nil, err
 	}

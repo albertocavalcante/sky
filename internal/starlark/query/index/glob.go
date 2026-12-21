@@ -10,7 +10,7 @@ import (
 // pattern. Each segment is matched with path.Match semantics; a "**" segment
 // matches zero or more whole path segments.
 func matchGlob(pattern, name string) bool {
-	pattern = strings.TrimPrefix(pattern, "./")
+	pattern = strings.TrimPrefix(filepath.ToSlash(pattern), "./")
 	name = strings.TrimPrefix(name, "./")
 	return matchSegments(strings.Split(pattern, "/"), strings.Split(name, "/"))
 }

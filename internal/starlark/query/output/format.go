@@ -58,6 +58,9 @@ type Item interface {
 	Line() int
 }
 
+// RootedItem exposes the queried root of a transitive result.
+type RootedItem interface{ Root() string }
+
 // DefItem represents a function definition result.
 type DefItem interface {
 	Item
@@ -147,12 +150,13 @@ func (f *Formatter) formatName(w io.Writer, result Result) error {
 // formatLocation outputs "file:line: name" format.
 func (f *Formatter) formatLocation(w io.Writer, result Result) error {
 	items := result.Items()
-	// Sort by file, then line
+	// Sort by file, then line and name.
 	sorted := make([]Item, len(items))
 	copy(sorted, items)
-	sortutil.ByFileLine(sorted,
+	sortutil.ByFileLineName(sorted,
 		func(i Item) string { return i.File() },
 		func(i Item) int { return i.Line() },
+		func(i Item) string { return i.Name() },
 	)
 
 	for _, item := range sorted {
@@ -172,6 +176,7 @@ type jsonOutput struct {
 
 // jsonResult represents a single result item in JSON.
 type jsonResult struct {
+	Root      string            `json:"root,omitempty"`
 	Type      string            `json:"type"`
 	Name      string            `json:"name"`
 	File      string            `json:"file"`
@@ -208,6 +213,10 @@ func (f *Formatter) formatJSON(w io.Writer, result Result) error {
 			Name: item.Name(),
 			File: item.File(),
 			Line: item.Line(),
+		}
+
+		if rooted, ok := item.(RootedItem); ok {
+			jr.Root = rooted.Root()
 		}
 
 		// Add type-specific fields

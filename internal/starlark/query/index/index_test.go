@@ -278,6 +278,8 @@ func TestIndex_MatchFiles(t *testing.T) {
 		{"pkg recursive //pkg/...", "//pkg/...", 3},
 		{"other recursive //other/...", "//other/...", 2},
 		{"specific file //defs.bzl", "//defs.bzl", 1},
+		{"root label", "//:defs.bzl", 1},
+		{"dot path", "./defs.bzl", 1},
 		{"label style //pkg:rules.bzl", "//pkg:rules.bzl", 1},
 		{"glob *.bzl", "*.bzl", 1},                   // Only matches root level
 		{"recursive glob **/*.bzl", "**/*.bzl", 3},   // All .bzl files (defs.bzl, pkg/rules.bzl, pkg/utils.bzl)
