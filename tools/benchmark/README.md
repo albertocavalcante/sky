@@ -56,7 +56,7 @@ Generates a markdown report from raw benchmark files.
 
 ## GitHub Actions
 
-The Benchmark workflow runs on changes to the Starlark and type packages,
+The Benchmark workflow runs on changes under `internal/`,
 module manifests, benchmark tools, relevant setup actions, or the workflow.
 For same-repository pull requests it checks out the exact event base and head
 commits and runs the Sky benchmark suite on one Linux x64 runner, using the
@@ -66,9 +66,10 @@ module or build cache is uploaded. Fork pull requests cannot use private
 module credentials and the comparison job is skipped.
 
 The validator requires matching package/benchmark names, metrics, architecture,
-and complete numeric samples. A manifest also requires the same test files and
-`testdata` within benchmark packages; if these change, the comparison fails
-closed until comparable benchmark inputs are available. It fails if any candidate median ns/op is more
+and complete numeric samples. A manifest selects packages whose test files and `testdata` match between the
+commits. Changed, added and removed packages are reported separately; candidate
+samples are validated for every package. If no packages match, the comparison
+is inconclusive. It fails if any candidate median ns/op is more
 than 30% above the base median. The artifact includes raw samples, source
 commits, Go environment, and module graphs. The manifest does not detect every possible external or generated workload input;
 inspect those changes before interpreting a comparison. A busy hosted runner can give

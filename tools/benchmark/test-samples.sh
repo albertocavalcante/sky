@@ -51,4 +51,53 @@ if cmp -s "$tmp/left.manifest" "$tmp/right.manifest"; then
   echo 'missed changed workload fixture' >&2
   exit 1
 fi
+
+# Only unchanged packages are comparable; changed/new/deleted packages are reported.
+cat >"$tmp/base.manifest" <<'DATA'
+internal/starlark/changed	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	internal/starlark/changed/x_test.go
+internal/starlark/deleted	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	internal/starlark/deleted/x_test.go
+internal/starlark/same	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	internal/starlark/same/x_test.go
+DATA
+cat >"$tmp/new.manifest" <<'DATA'
+internal/starlark/changed	bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb	internal/starlark/changed/x_test.go
+internal/starlark/new	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	internal/starlark/new/x_test.go
+internal/starlark/same	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	internal/starlark/same/x_test.go
+DATA
+awk -v report="$tmp/cohort-report" -f "$here/select-cohort.awk" "$tmp/base.manifest" "$tmp/new.manifest" >"$tmp/cohort"
+[ "$(cat "$tmp/cohort")" = 'github.com/albertocavalcante/sky/internal/starlark/same' ]
+for expected in 'changed internal/starlark/changed' 'base-only internal/starlark/deleted' 'candidate-only internal/starlark/new' 'matched internal/starlark/same'; do
+  grep -Fx "$expected" "$tmp/cohort-report" >/dev/null
+done
+
+cat >"$tmp/mixed" <<'DATA'
+goos: linux
+goarch: amd64
+pkg: github.com/albertocavalcante/sky/internal/starlark/same
+BenchmarkSame 10 100 ns/op 8 B/op 1 allocs/op
+BenchmarkSame 10 100 ns/op 8 B/op 1 allocs/op
+BenchmarkSame 10 100 ns/op 8 B/op 1 allocs/op
+pkg: github.com/albertocavalcante/sky/internal/starlark/new
+BenchmarkNew 10 100 ns/op 8 B/op 1 allocs/op
+BenchmarkNew 10 100 ns/op 8 B/op 1 allocs/op
+BenchmarkNew 10 100 ns/op 8 B/op 1 allocs/op
+DATA
+awk -f "$here/filter-samples.awk" "$tmp/cohort" "$tmp/mixed" >"$tmp/filtered"
+if grep -q BenchmarkNew "$tmp/filtered"; then
+  echo 'failed to filter unmatched package' >&2; exit 1
+fi
+awk -v samples=3 -v threshold=1.3 -f "$here/check-samples.awk" "$tmp/filtered" "$tmp/filtered" >/dev/null
+sed '/BenchmarkSame/{x;/./{x;d;};x;h;}' "$tmp/filtered" >"$tmp/partial"
+if awk -v samples=3 -v threshold=1.3 -f "$here/check-samples.awk" "$tmp/filtered" "$tmp/partial" >/dev/null 2>&1; then
+  echo 'accepted partial matched samples' >&2; exit 1
+fi
+
+sed 's/BenchmarkNew 10 100 ns\/op/BenchmarkNew 10 NaN ns\/op/' "$tmp/mixed" >"$tmp/bad-candidate"
+if awk -v samples=3 -v threshold=0 -f "$here/check-samples.awk" "$tmp/bad-candidate" "$tmp/bad-candidate" >/dev/null 2>&1; then
+  echo 'accepted malformed unmatched candidate samples' >&2; exit 1
+fi
+: >"$tmp/empty.manifest"
+awk -v report="$tmp/empty-report" -f "$here/select-cohort.awk" "$tmp/empty.manifest" "$tmp/new.manifest" >"$tmp/empty-cohort"
+if [ -s "$tmp/empty-cohort" ]; then
+  echo 'expected inconclusive empty cohort' >&2; exit 1
+fi
 printf '%s\n' 'benchmark sample checks passed'
