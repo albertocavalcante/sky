@@ -186,14 +186,7 @@ func writeTemp(path string, data []byte, mode os.FileMode, applyUmask bool) erro
 				}
 				return pathError("remove", name, root.Remove(name))
 			}
-			ops.rename = func(name string) error {
-				err := root.Rename(name, filepath.Base(path))
-				var le *os.LinkError
-				if errors.As(err, &le) {
-					return &os.LinkError{Op: "rename", Old: full(name), New: path, Err: le.Err}
-				}
-				return err
-			}
+			ops.rename = func(name string) error { return renameInRoot(root, dir, name, path) }
 		}
 		// If opening the directory is denied, its write+search permissions
 		// may still permit a pathname-based atomic replacement.
@@ -240,6 +233,29 @@ func writeTemp(path string, data []byte, mode os.FileMode, applyUmask bool) erro
 		return errors.Join(err, ops.cleanup(name, identity))
 	}
 	return nil
+}
+
+// renameInRoot detects an observed directory replacement before publication.
+// Another directory writer can still race between this check and rename; the
+// destination directory remains required to be trusted.
+func renameInRoot(root *os.Root, dir, name, path string) error {
+	opened, err := root.Stat(".")
+	if err != nil {
+		return fmt.Errorf("inspect destination directory: %w", err)
+	}
+	current, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("inspect destination directory %s: %w", dir, err)
+	}
+	if !os.SameFile(opened, current) {
+		return fmt.Errorf("destination directory %s was replaced", dir)
+	}
+	err = root.Rename(name, filepath.Base(path))
+	var le *os.LinkError
+	if errors.As(err, &le) {
+		return &os.LinkError{Op: "rename", Old: filepath.Join(dir, name), New: path, Err: le.Err}
+	}
+	return err
 }
 
 // verifyTempIdentity catches an observed substitution before publication. It
