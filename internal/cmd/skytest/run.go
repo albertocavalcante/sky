@@ -702,6 +702,9 @@ func runWatchMode(
 			}
 
 			runTests(watchCtx, filesToRun, opts, sel, reporter, stdout, stderr)
+			if watchCtx.Err() != nil {
+				return exitOK
+			}
 
 			cli.Writef(stdout, "\n🔍 Watching for changes...\n")
 
