@@ -132,7 +132,13 @@ type Finding struct {
 
 	// Replacement is an optional suggested fix.
 	Replacement *Replacement
+
+	// source is captured by the driver for fixes, so byte offsets are never
+	// applied to a different version of the file.
+	source *fixSource
 }
+
+type fixSource struct{ content []byte }
 
 // Replacement represents a suggested fix for a finding.
 type Replacement struct {

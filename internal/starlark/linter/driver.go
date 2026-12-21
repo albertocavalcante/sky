@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -237,7 +238,15 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 	}
 	// Filter out suppressed findings
 	findings = FilterSuppressed(findings, suppressionParser)
-
+	var source *fixSource
+	for i := range findings {
+		if findings[i].Replacement != nil {
+			if source == nil {
+				source = &fixSource{content: bytes.Clone(content)}
+			}
+			findings[i].source = source
+		}
+	}
 	return findings, nil
 }
 

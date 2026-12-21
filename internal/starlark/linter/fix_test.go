@@ -216,7 +216,7 @@ func TestFixFilesOrder(t *testing.T) {
 		if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		findings = append(findings, Finding{FilePath: path, Replacement: &Replacement{Start: 0, End: 1, Content: "y"}})
+		findings = append(findings, Finding{FilePath: path, Replacement: &Replacement{Start: 0, End: 1, Content: "y"}, source: &fixSource{content: []byte("x")}})
 	}
 	got, err := FixFiles(findings)
 	if err != nil {
@@ -224,5 +224,65 @@ func TestFixFilesOrder(t *testing.T) {
 	}
 	if len(got) != 2 || filepath.Base(got[0].Path) != "a.star" || filepath.Base(got[1].Path) != "z.star" {
 		t.Errorf("order = %+v", got)
+	}
+}
+
+func TestFixFilesRejectsStaleFindings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file.star")
+	original := []byte("x = 1\n")
+	if err := os.WriteFile(path, original, 0644); err != nil {
+		t.Fatal(err)
+	}
+	registry := NewRegistry()
+	if err := registry.Register(&Rule{Name: "replace", Run: func(pass *Pass) (any, error) {
+		pass.Report(Finding{Replacement: &Replacement{Start: 4, End: 5, Content: "2"}})
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	findings, err := NewDriver(registry).RunContent(path, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FixFiles(findings); err != nil {
+		t.Fatalf("unchanged snapshot: %v", err)
+	}
+	// The driver owns its snapshot even if a caller reuses the input buffer.
+	original[4] = '8'
+	if _, err := FixFiles(findings); err != nil {
+		t.Fatalf("mutating input changed snapshot: %v", err)
+	}
+	if _, err := FixFiles([]Finding{{FilePath: path, Replacement: &Replacement{Start: 0, End: 1, Content: "y"}}}); err == nil {
+		t.Fatal("accepted a finding without a source snapshot")
+	}
+	if err := os.WriteFile(path, []byte("x = 9\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FixFiles(findings); err == nil {
+		t.Fatal("accepted offsets from stale source")
+	}
+}
+
+func TestWriteFixResultsRejectsChangedFileBeforeAnyWrite(t *testing.T) {
+	root := t.TempDir()
+	first := filepath.Join(root, "a.star")
+	second := filepath.Join(root, "b.star")
+	for _, p := range []string{first, second} {
+		if err := os.WriteFile(p, []byte("original"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	results := []FixResult{{Path: first, OriginalContent: []byte("original"), FixedContent: []byte("fixed")}, {Path: second, OriginalContent: []byte("original"), FixedContent: []byte("fixed")}}
+	if err := os.WriteFile(second, []byte("external"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFixResults(results); err == nil {
+		t.Fatal("overwrote a changed source")
+	}
+	for p, want := range map[string]string{first: "original", second: "external"} {
+		got, err := os.ReadFile(p)
+		if err != nil || string(got) != want {
+			t.Fatalf("%s = %q, %v; want %q", p, got, err, want)
+		}
 	}
 }
