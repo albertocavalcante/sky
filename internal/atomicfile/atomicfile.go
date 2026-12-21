@@ -128,10 +128,20 @@ func WriteExact(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	name := tmp.Name()
+	identity, err := tmp.Stat()
+	if err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	releaseIdentity, err := holdTempIdentity(tmp, identity)
+	if err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("hold identity of temporary file %s: %w", name, err)
+	}
+	defer releaseIdentity()
 	fail := func(err error) error {
 		_ = tmp.Close()
-		_ = os.Remove(name)
-		return err
+		return errors.Join(err, cleanupTemp(name, identity))
 	}
 	// The temp file is 0600 here, so nothing is readable yet. A wider final
 	// mode is applied before the content is written (a narrower one is
@@ -148,12 +158,10 @@ func WriteExact(path string, data []byte, mode os.FileMode) error {
 		return fail(err)
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(name)
-		return err
+		return errors.Join(err, cleanupTemp(name, identity))
 	}
 	if err := os.Rename(name, path); err != nil {
-		_ = os.Remove(name)
-		return err
+		return errors.Join(err, cleanupTemp(name, identity))
 	}
 	return nil
 }

@@ -38,6 +38,21 @@ func TestReadOnlyNewFileLeavesNoProbe(t *testing.T) {
 	}
 }
 
+func TestWriteExactFailureRemovesReadOnlyTemp(t *testing.T) {
+	dir := t.TempDir()
+	destination := filepath.Join(dir, "destination")
+	if err := os.Mkdir(destination, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteExact(destination, []byte("secret"), 0444); err == nil {
+		t.Fatal("expected rename failure")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "destination" {
+		t.Fatalf("temporary file remains: %v, %v", entries, err)
+	}
+}
+
 func TestWriteIgnoresPredictableTmp(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "out.json")
