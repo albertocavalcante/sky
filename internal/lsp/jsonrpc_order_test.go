@@ -372,7 +372,7 @@ func (s *shutdownGateServer) Handle(ctx context.Context, req *Request) (any, err
 
 func TestShutdownDrainsPriorTransportRequest(t *testing.T) {
 	pr, pw := io.Pipe()
-	defer pw.Close()
+	defer func() { _ = pw.Close() }()
 	var output syncBuffer
 	server := &shutdownGateServer{Server: NewServer(nil), started: make(chan struct{}), release: make(chan struct{}), shutdownSeen: make(chan struct{})}
 	server.initialized = true
@@ -426,7 +426,7 @@ func TestShutdownDrainsPriorTransportRequest(t *testing.T) {
 
 func TestExitCancelsRequestAfterShutdownDrainTimeout(t *testing.T) {
 	pr, pw := io.Pipe()
-	defer pw.Close()
+	defer func() { _ = pw.Close() }()
 	var output syncBuffer
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
