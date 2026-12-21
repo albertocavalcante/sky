@@ -96,10 +96,11 @@ func PackageDir(root, file string, indexed func(string) bool) string {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return dir
 	}
-	for d := dir; ; d = filepath.Dir(d) {
+	for current := rel; ; current = filepath.Dir(current) {
+		d := filepath.Join(root, current)
 		for _, name := range []string{"BUILD.bazel", "BUILD"} {
 			candidate := filepath.Join(d, name)
-			r, _ := filepath.Rel(root, candidate)
+			r := filepath.Join(current, name)
 			if indexed != nil && indexed(filepath.ToSlash(r)) {
 				return d
 			}
@@ -107,7 +108,7 @@ func PackageDir(root, file string, indexed func(string) bool) string {
 				return d
 			}
 		}
-		if d == root {
+		if current == "." {
 			break
 		}
 	}
