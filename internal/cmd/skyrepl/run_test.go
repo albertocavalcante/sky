@@ -240,7 +240,28 @@ func TestInteractiveLoadsDoNotReexportModuleImports(t *testing.T) {
 	input := "load('b.star', 'b')\nload('b.star', 'hidden')\nquit()\n"
 	var stdout, stderr bytes.Buffer
 	code := RunWithIO(context.Background(), nil, strings.NewReader(input), &stdout, &stderr)
-	if code != 0 || !strings.Contains(stderr.String(), "hidden") {
+	if code != 1 || !strings.Contains(stderr.String(), "hidden") {
 		t.Fatalf("code=%d out=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestBatchInputCompletesStatementsAndReportsErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, output, diagnostic string
+		code                            int
+	}{
+		{"call after function", "def f():\n  print(\"x\")\nf()\ny = 2\n", "x\nf = <function f>\ny = 2\n", "", 0},
+		{"assignment after function", "def f():\n  print(\"x\")\ny = 2", "f = <function f>\ny = 2\n", "", 0},
+		{"incomplete expression", "x = 1\nprint(", "", "<stdin>", 1},
+		{"undefined name", "x = undefined_name\n", "", "undefined_name", 1},
+		{"last expression without newline", "1 + 2", "3\n", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			code := RunWithIO(context.Background(), []string{"-showenv"}, strings.NewReader(tc.input), &out, &stderr)
+			if code != tc.code || out.String() != tc.output || !strings.Contains(stderr.String(), tc.diagnostic) || (tc.code == 0 && stderr.Len() != 0) {
+				t.Fatalf("code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
+			}
+		})
 	}
 }

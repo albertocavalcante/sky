@@ -1,7 +1,6 @@
 package skyrepl
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -184,63 +183,6 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	if f, ok := stdin.(*os.File); ok {
 		terminal = f == os.Stdin && term.IsTerminal(int(f.Fd()))
 	}
-	if terminal {
-		cli.Writef(stdout, "skyrepl %s (Starlark REPL)\n", version.String())
-		cli.Writeln(stdout, "Type expressions to evaluate. Use Ctrl-D or exit() to exit.")
-	}
-	var rl *readline.Instance
-	var cancelInput *readline.CancelableStdin
-	var closeOnce sync.Once
-	closeTerminal := func() {
-		closeOnce.Do(func() {
-			if cancelInput != nil {
-				_ = cancelInput.Close()
-			}
-			if rl != nil {
-				_ = rl.Close()
-			}
-		})
-	}
-	if terminal {
-		var err error
-		cancelInput = readline.NewCancelableStdin(stdin)
-		rl, err = readline.NewEx(&readline.Config{Prompt: ">>> ", Stdin: cancelInput, Stdout: stdout, Stderr: stderr})
-		if err != nil {
-			_ = cancelInput.Close()
-			printError(stderr, err)
-			return 1
-		}
-		defer closeTerminal()
-		stopClose := context.AfterFunc(ctx, closeTerminal)
-		defer stopClose()
-	}
-	exitRequested := &atomic.Bool{}
-	if terminal {
-		sigChan := make(chan os.Signal, 2)
-		signal.Notify(sigChan, os.Interrupt)
-		signalDone := make(chan struct{})
-		signalExited := make(chan struct{})
-		defer func() { signal.Stop(sigChan); close(signalDone); <-signalExited }()
-		go func() {
-			defer close(signalExited)
-			var last gosystime.Time
-			for {
-				select {
-				case <-signalDone:
-					return
-				case <-sigChan:
-					now := gosystime.Now()
-					if now.Sub(last) < 500*gosystime.Millisecond {
-						exitRequested.Store(true)
-						closeTerminal()
-					}
-					last = now
-					thread.Cancel("interrupted")
-				}
-			}
-		}()
-	}
-
 	exitFn := starlark.NewBuiltin("exit", func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 		if err := starlark.UnpackArgs("exit", args, kwargs); err != nil {
 			return nil, err
@@ -248,50 +190,94 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return nil, errExitREPL
 	})
 	globals["exit"], globals["quit"] = exitFn, exitFn
-	reader := bufio.NewReader(stdin)
-	var lastReadInterrupt gosystime.Time
 	replOpts := *opts
 	replOpts.LoadBindsGlobally = true
 	thread.Name = "REPL"
+	if !terminal {
+		err := runBatch(ctx, &replOpts, thread, globals, stdin, stdout)
+		if err != nil {
+			printError(stderr, err)
+			return 1
+		}
+		if showEnv {
+			printEnv(stdout, globals)
+		}
+		return 0
+	}
+	cli.Writef(stdout, "skyrepl %s (Starlark REPL)\n", version.String())
+	cli.Writeln(stdout, "Type expressions to evaluate. Use Ctrl-D or exit() to exit.")
+	cancelInput := readline.NewCancelableStdin(stdin)
+	rl, err := readline.NewEx(&readline.Config{Prompt: ">>> ", Stdin: cancelInput, Stdout: stdout, Stderr: stderr})
+	if err != nil {
+		_ = cancelInput.Close()
+		printError(stderr, err)
+		return 1
+	}
+	var closeOnce sync.Once
+	closeTerminal := func() {
+		closeOnce.Do(func() {
+			_ = cancelInput.Close()
+			_ = rl.Close()
+		})
+	}
+	defer closeTerminal()
+	stopClose := context.AfterFunc(ctx, closeTerminal)
+	defer stopClose()
+
+	exitRequested := &atomic.Bool{}
+	sigChan := make(chan os.Signal, 2)
+	signal.Notify(sigChan, os.Interrupt)
+	signalDone := make(chan struct{})
+	signalExited := make(chan struct{})
+	defer func() { signal.Stop(sigChan); close(signalDone); <-signalExited }()
+	go func() {
+		defer close(signalExited)
+		var last gosystime.Time
+		for {
+			select {
+			case <-signalDone:
+				return
+			case <-sigChan:
+				now := gosystime.Now()
+				if now.Sub(last) < 500*gosystime.Millisecond {
+					exitRequested.Store(true)
+					closeTerminal()
+				}
+				last = now
+				thread.Cancel("interrupted")
+			}
+		}
+	}()
+
+	var lastReadInterrupt gosystime.Time
 	for !exitRequested.Load() && ctx.Err() == nil {
 		thread.Uncancel()
 		eof := false
 		first := true
 		interrupted := false
 		f, err := replOpts.ParseCompoundStmt("<stdin>", func() ([]byte, error) {
-			if terminal {
-				if first {
-					rl.SetPrompt(">>> ")
-				} else {
-					rl.SetPrompt("... ")
-				}
-				first = false
-				line, readErr := rl.Readline()
-				if errors.Is(readErr, readline.ErrInterrupt) {
-					interrupted = true
-					now := gosystime.Now()
-					if now.Sub(lastReadInterrupt) < 500*gosystime.Millisecond {
-						exitRequested.Store(true)
-					}
-					lastReadInterrupt = now
-				}
-				if readErr == io.EOF {
-					eof = true
-				}
-				if readErr != nil {
-					return nil, readErr
-				}
-				return []byte(line + "\n"), nil
+			if first {
+				rl.SetPrompt(">>> ")
+			} else {
+				rl.SetPrompt("... ")
 			}
 			first = false
-			line, readErr := reader.ReadString('\n')
+			line, readErr := rl.Readline()
+			if errors.Is(readErr, readline.ErrInterrupt) {
+				interrupted = true
+				now := gosystime.Now()
+				if now.Sub(lastReadInterrupt) < 500*gosystime.Millisecond {
+					exitRequested.Store(true)
+				}
+				lastReadInterrupt = now
+			}
 			if readErr == io.EOF {
 				eof = true
-				if line != "" {
-					return []byte(line + "\n"), nil
-				}
 			}
-			return []byte(line), readErr
+			if readErr != nil {
+				return nil, readErr
+			}
+			return []byte(line + "\n"), nil
 		})
 		if interrupted {
 			continue
@@ -307,24 +293,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 			printError(stderr, err)
 			continue
 		}
-		if len(f.Stmts) == 1 {
-			if expr, ok := f.Stmts[0].(*syntax.ExprStmt); ok {
-				v, evalErr := starlark.EvalExprOptions(f.Options, thread, expr.X, globals)
-				if errors.Is(evalErr, errExitREPL) {
-					break
-				}
-				if evalErr != nil {
-					printError(stderr, evalErr)
-				} else {
-					globals["_"] = v
-					if v != starlark.None {
-						cli.Writeln(stdout, v.String())
-					}
-				}
-				continue
-			}
-		}
-		if err := starlark.ExecREPLChunk(f, thread, globals); errors.Is(err, errExitREPL) {
+		if err := runChunk(f, thread, globals, stdout); errors.Is(err, errExitREPL) {
 			break
 		} else if err != nil {
 			printError(stderr, err)
@@ -338,6 +307,45 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return 1
 	}
 	return 0
+}
+
+// runBatch parses the complete stream before executing statements in the REPL
+// environment. Individual top-level expressions retain their REPL value output.
+func runBatch(ctx context.Context, opts *syntax.FileOptions, thread *starlark.Thread, globals starlark.StringDict, stdin io.Reader, stdout io.Writer) error {
+	file, err := opts.Parse("<stdin>", stdin, 0)
+	if err != nil {
+		return err
+	}
+	for _, stmt := range file.Stmts {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		chunk := &syntax.File{Path: file.Path, Options: file.Options, Stmts: []syntax.Stmt{stmt}}
+		if err := runChunk(chunk, thread, globals, stdout); err != nil {
+			if errors.Is(err, errExitREPL) {
+				return nil
+			}
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func runChunk(file *syntax.File, thread *starlark.Thread, globals starlark.StringDict, stdout io.Writer) error {
+	if len(file.Stmts) == 1 {
+		if expr, ok := file.Stmts[0].(*syntax.ExprStmt); ok {
+			value, err := starlark.EvalExprOptions(file.Options, thread, expr.X, globals)
+			if err != nil {
+				return err
+			}
+			globals["_"] = value
+			if value != starlark.None {
+				cli.Writeln(stdout, value.String())
+			}
+			return nil
+		}
+	}
+	return starlark.ExecREPLChunk(file, thread, globals)
 }
 
 // makeLoader keeps module state local to one invocation and propagates IO and cancellation.
