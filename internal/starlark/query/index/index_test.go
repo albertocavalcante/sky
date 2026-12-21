@@ -24,6 +24,24 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func TestReadBOMKeepsContentAndTreeAligned(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "defs.star"), []byte("\xef\xbb\xbfx = \"\ufeff\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	src, err := New(dir).Read("defs.star")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(src.Content) != "x = \"\ufeff\"\n" {
+		t.Fatalf("content = %q", src.Content)
+	}
+	start, _ := src.Tree.Stmt[0].Span()
+	if start.Byte != 0 || src.Content[start.Byte] != 'x' {
+		t.Errorf("tree start = %+v", start)
+	}
+}
+
 func TestIndex_Add(t *testing.T) {
 	tmpDir := t.TempDir()
 

@@ -14,6 +14,8 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
 // defaultPollInterval is how often dependencies are checked for changes.
@@ -290,7 +292,7 @@ func (w *Watcher) extractLoads(file string) ([]string, error) {
 		return nil, err
 	}
 
-	f, err := syntax.Parse(file, src, 0)
+	f, err := syntax.Parse(file, source.WithoutBOM(src), 0)
 	if err != nil {
 		return nil, err
 	}

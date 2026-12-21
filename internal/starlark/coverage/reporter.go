@@ -703,6 +703,23 @@ type LCOVReporter struct{}
 // Report implements Reporter.
 func (r *LCOVReporter) Report(out io.Writer, report *Report) error {
 	report = report.snapshot()
+	// LCOV has no escaping for record delimiters. Reject unsafe fields before
+	// writing anything so filenames or function names cannot forge records.
+	for _, path := range report.FilePaths() {
+		if strings.ContainsAny(path, "\x00\r\n") {
+			return fmt.Errorf("invalid LCOV source path %q: contains a record delimiter", path)
+		}
+		var names []string
+		for name := range report.Files[path].Functions {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if strings.ContainsAny(name, "\x00\r\n") {
+				return fmt.Errorf("invalid LCOV function name %q in %q: contains a record delimiter", name, path)
+			}
+		}
+	}
 	w := &errWriter{w: out}
 
 	for _, path := range report.FilePaths() {

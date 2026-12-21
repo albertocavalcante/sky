@@ -21,6 +21,37 @@ func TestRun_Version(t *testing.T) {
 	}
 }
 
+func TestOutputWritesThroughSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "target"), filepath.Join(dir, "output")
+	if err := os.WriteFile(target, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := writeFileAtomic(link, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("link replaced: %v, %v", info, err)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "new" {
+		t.Fatalf("target = %q, %v", got, err)
+	}
+}
+
+func TestUTF8BOM(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "defs.bzl")
+	if err := os.WriteFile(path, []byte("\xef\xbb\xbfdef f():\n    \"\"\"Doc \ufeff marker.\"\"\"\n    pass\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{path}, nil, &out, &stderr); code != 0 || !strings.Contains(out.String(), "\ufeff") {
+		t.Fatalf("exit %d, output %q, stderr %q", code, out.String(), stderr.String())
+	}
+}
+
 func TestRun_Help(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := RunWithIO(context.Background(), []string{"-help"}, nil, &stdout, &stderr)

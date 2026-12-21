@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "source",
+    srcs = ["bom.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/source",
+    visibility = ["//:__subpackages__"],
+)
+
+go_test(
+    name = "source_test",
+    srcs = ["bom_test.go"],
+    embed = [":source"],
+)
