@@ -29,81 +29,47 @@ func (s *Server) handleFoldingRange(ctx context.Context, params json.RawMessage)
 	}
 
 	var ranges []protocol.FoldingRange
-	collectFoldingRanges(file.Stmt, &ranges)
+	collectFoldingRanges(file, &ranges)
 
 	return ranges, nil
 }
 
-func collectFoldingRanges(stmts []build.Expr, ranges *[]protocol.FoldingRange) {
-	for _, stmt := range stmts {
-		collectFoldingRangesFromExpr(stmt, ranges)
-	}
-}
-
-func collectFoldingRangesFromExpr(expr build.Expr, ranges *[]protocol.FoldingRange) {
-	switch e := expr.(type) {
-	case *build.DefStmt:
-		start, end := e.Span()
-		if end.Line > start.Line {
-			*ranges = append(*ranges, protocol.FoldingRange{
-				StartLine: uint32(start.Line - 1),
-				EndLine:   uint32(end.Line - 1),
-				Kind:      "region",
-			})
+// collectFoldingRanges walks every expression so nested collections and calls
+// are included regardless of the statement containing them.
+func collectFoldingRanges(file *build.File, ranges *[]protocol.FoldingRange) {
+	seen := make(map[[2]uint32]bool)
+	add := func(start, end int) {
+		if start <= 0 || end <= start {
+			return
 		}
-		collectFoldingRanges(e.Body, ranges)
-
-	case *build.ForStmt:
-		start, end := e.Span()
-		if end.Line > start.Line {
-			*ranges = append(*ranges, protocol.FoldingRange{
-				StartLine: uint32(start.Line - 1),
-				EndLine:   uint32(end.Line - 1),
-				Kind:      "region",
-			})
-		}
-		collectFoldingRanges(e.Body, ranges)
-
-	case *build.IfStmt:
-		start, end := e.Span()
-		if end.Line > start.Line {
-			*ranges = append(*ranges, protocol.FoldingRange{
-				StartLine: uint32(start.Line - 1),
-				EndLine:   uint32(end.Line - 1),
-				Kind:      "region",
-			})
-		}
-		collectFoldingRanges(e.True, ranges)
-		collectFoldingRanges(e.False, ranges)
-
-	case *build.CallExpr:
-		start, end := e.Span()
-		if end.Line > start.Line {
-			*ranges = append(*ranges, protocol.FoldingRange{
-				StartLine: uint32(start.Line - 1),
-				EndLine:   uint32(end.Line - 1),
-				Kind:      "region",
-			})
-		}
-
-	case *build.ListExpr:
-		start, end := e.Span()
-		if end.Line > start.Line {
-			*ranges = append(*ranges, protocol.FoldingRange{
-				StartLine: uint32(start.Line - 1),
-				EndLine:   uint32(end.Line - 1),
-				Kind:      "region",
-			})
-		}
-
-	case *build.DictExpr:
-		start, end := e.Span()
-		if end.Line > start.Line {
-			*ranges = append(*ranges, protocol.FoldingRange{
-				StartLine: uint32(start.Line - 1),
-				EndLine:   uint32(end.Line - 1),
-				Kind:      "region",
-			})
+		key := [2]uint32{uint32(start - 1), uint32(end - 1)}
+		if !seen[key] {
+			seen[key] = true
+			*ranges = append(*ranges, protocol.FoldingRange{StartLine: key[0], EndLine: key[1], Kind: "region"})
 		}
 	}
+	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
+		switch node := expr.(type) {
+		case *build.IfStmt:
+			if len(node.True) > 0 {
+				_, end := node.True[len(node.True)-1].Span()
+				add(node.If.Line, end.Line)
+			}
+			if len(node.False) > 0 && node.ElsePos.Pos.Line > 0 {
+				isElif := false
+				if len(node.False) == 1 {
+					if nested, ok := node.False[0].(*build.IfStmt); ok && nested.If == node.ElsePos.Pos {
+						isElif = true
+					}
+				}
+				if !isElif {
+					_, end := node.False[len(node.False)-1].Span()
+					add(node.ElsePos.Pos.Line, end.Line)
+				}
+			}
+		case *build.DefStmt, *build.ForStmt, *build.CallExpr, *build.ListExpr, *build.DictExpr, *build.LoadStmt:
+			start, end := expr.Span()
+			add(start.Line, end.Line)
+		}
+	})
 }
