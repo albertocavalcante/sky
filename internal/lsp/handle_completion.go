@@ -51,10 +51,10 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 
 	var items []protocol.CompletionItem
 	modules := s.documentModules(docURI)
-	visible := sync.OnceValue(func() map[string]bool {
-		return s.bindingsAtCompletion(docURI, content, p.Position, prefix)
+	scope := sync.OnceValue(func() *completionScope {
+		return s.completionScopeAt(docURI, content, p.Position, prefix)
 	})
-	bound := func(name string) bool { return visible()[name] }
+	bound := func(name string) bool { return scope().bound(name) }
 
 	// Check if we're completing a module member (e.g., "json.")
 	if dotIdx := strings.LastIndex(prefix, "."); dotIdx >= 0 {
@@ -71,7 +71,8 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 			keywordCompletionsFiltered(prefix, providerItems),
 			providerItems,
 			getModuleCompletions(modules, prefix, bound),
-			s.getDocumentSymbolCompletions(docSnapshot, prefix, int(p.Position.Line)),
+			getParameterCompletions(scope(), prefix),
+			s.getDocumentSymbolCompletions(docSnapshot, scope(), prefix),
 		)
 	}
 
@@ -283,12 +284,29 @@ func getModuleMemberCompletions(mod builtins.TypeDef, prefix string) []protocol.
 	return items
 }
 
-// bindingsAtCompletion returns the names with a lexical binding visible where
-// the completion prefix starts. The prefix may leave the buffer incomplete,
-// so it is replaced by a placeholder identifier before parsing. If the buffer
-// still does not parse, the text after the placeholder is dropped and an open
-// call is closed. A buffer that cannot be repaired yields no bindings.
-func (s *Server) bindingsAtCompletion(uri, content string, pos protocol.Position, prefix string) map[string]bool {
+// completionScope describes what is lexically visible at a completion.
+type completionScope struct {
+	file  *build.File // the buffer, repaired if it did not parse
+	start int         // byte offset of the placeholder identifier
+	chain []any       // enclosing scopes, innermost first
+	binds map[any]map[string]build.Expr
+}
+
+// bound reports whether name has a visible lexical binding.
+func (c *completionScope) bound(name string) bool {
+	if c == nil {
+		return false
+	}
+	return slices.ContainsFunc(c.chain, func(scope any) bool { return c.binds[scope][name] != nil })
+}
+
+// completionScopeAt resolves the scopes visible where the completion prefix
+// starts. The prefix may leave the buffer incomplete, so it is replaced by a
+// placeholder identifier before parsing. If the buffer still does not parse,
+// the text after the placeholder is dropped, open brackets are closed and, for
+// an unfinished block header, a body is added. It returns nil for a buffer
+// that cannot be repaired.
+func (s *Server) completionScopeAt(uri, content string, pos protocol.Position, prefix string) *completionScope {
 	lineStart := 0
 	for range pos.Line {
 		i := strings.IndexByte(content[lineStart:], '\n')
@@ -307,76 +325,132 @@ func (s *Server) bindingsAtCompletion(uri, content string, pos protocol.Position
 	// A fixed one avoids prefixes such as "in" that parse as keywords.
 	const ident = "_"
 	head := content[:start] + ident
+	closers := missingClosers(content[:start])
+	closed := head + closers
 	path := uriToPath(uri)
-	for _, candidate := range []string{head + content[cursor:], head, head + ")"} {
+	for _, candidate := range []string{
+		// The rest of the word after the cursor is not part of the prefix.
+		head + strings.TrimLeftFunc(content[cursor:], isIdentRune),
+		closed,
+		closed + ": pass",          // block header
+		head + " else _" + closers, // conditional expression
+		head + ": _" + closers,     // dict value, lambda body
+	} {
 		file, err := parseDefinitionFile(s.classifier, path, candidate)
 		if err != nil {
 			continue
 		}
 		binds, uses := lexicalBindings(file, ident)
 		for _, use := range uses {
-			if at, _ := use.node.Span(); at.Byte != start {
-				continue
+			if at, _ := use.node.Span(); at.Byte == start {
+				return &completionScope{file: file, start: start, chain: use.scope, binds: binds}
 			}
-			visible := map[string]bool{}
-			for _, scope := range use.scope {
-				for name := range binds[scope] {
-					visible[name] = true
-				}
-			}
-			return visible
 		}
 		// Text after the cursor can extend the placeholder, as in json.en|code.
 	}
 	return nil
 }
 
-// getDocumentSymbolCompletions extracts symbols defined in the document,
-// including function parameters if the cursor is inside a function.
-func (s *Server) getDocumentSymbolCompletions(doc *Document, prefix string, line int) []protocol.CompletionItem {
+// missingClosers returns the closing brackets that content still needs,
+// ignoring brackets in strings and comments.
+func missingClosers(content string) string {
+	var closers []byte // outermost first
+	for i := 0; i < len(content); {
+		if next, _, trivia := skipCompletionTrivia(content, i, len(content)); trivia {
+			i = next
+			continue
+		}
+		switch ch := content[i]; ch {
+		case '(':
+			closers = append(closers, ')')
+		case '[':
+			closers = append(closers, ']')
+		case '{':
+			closers = append(closers, '}')
+		case ')', ']', '}':
+			if n := len(closers); n > 0 && closers[n-1] == ch {
+				closers = closers[:n-1]
+			}
+		}
+		i++
+	}
+	slices.Reverse(closers)
+	return string(closers)
+}
+
+// getParameterCompletions returns the parameters of the functions and lambdas
+// enclosing the completion, innermost first.
+func getParameterCompletions(scope *completionScope, prefix string) []protocol.CompletionItem {
+	if scope == nil {
+		return nil
+	}
+	var items []protocol.CompletionItem
+	seen := map[string]bool{}
+	for _, enclosing := range scope.chain {
+		var params []build.Expr
+		switch fn := enclosing.(type) {
+		case *build.DefStmt:
+			params = fn.Params
+		case *build.LambdaExpr:
+			params = fn.Params
+		}
+		// The user is naming a new parameter, not using one.
+		if slices.ContainsFunc(params, func(param build.Expr) bool {
+			id := parameterIdent(param)
+			if id == nil {
+				return false
+			}
+			at, _ := id.Span()
+			return at.Byte == scope.start
+		}) {
+			return nil
+		}
+		for _, param := range params {
+			id := parameterIdent(param)
+			if id == nil || seen[id.Name] || id.Name == prefix || !strings.HasPrefix(id.Name, prefix) {
+				continue
+			}
+			seen[id.Name] = true
+			items = append(items, completionItem(id.Name, protocol.CompletionItemKindVariable, "parameter", false))
+		}
+	}
+	return items
+}
+
+// parameterIdent returns the name declared by a parameter, or nil for a bare *.
+func parameterIdent(param build.Expr) *build.Ident {
+	switch p := param.(type) {
+	case *build.Ident:
+		return p
+	case *build.TypedIdent:
+		return p.Ident
+	case *build.AssignExpr: // default value
+		return parameterIdent(p.LHS)
+	case *build.UnaryExpr: // *args or **kwargs
+		return parameterIdent(p.X)
+	}
+	return nil
+}
+
+// getDocumentSymbolCompletions extracts top-level symbols defined in the
+// document. While the document does not parse, it uses the repaired tree.
+func (s *Server) getDocumentSymbolCompletions(doc *Document, scope *completionScope, prefix string) []protocol.CompletionItem {
 	var items []protocol.CompletionItem
 
 	// Parse the document to find defined symbols
 	f, err := doc.parse(uriToPath(doc.URI), filekind.KindStarlark)
 	if err != nil {
-		return items
+		if scope == nil {
+			return items
+		}
+		f = scope.file
 	}
 
 	// Find all assignments and function definitions
 	for _, stmt := range f.Stmt {
 		switch st := stmt.(type) {
 		case *build.DefStmt:
-			// Check if cursor is inside this function (for parameter completions)
-			startPos, endPos := st.Span()
-			defStart := startPos.Line // 1-based
-			defEnd := endPos.Line     // 1-based
-			if line+1 >= defStart && line+1 <= defEnd {
-				// Add function parameters as completions
-				for _, param := range st.Params {
-					var paramName string
-					switch p := param.(type) {
-					case *build.Ident:
-						paramName = p.Name
-					case *build.AssignExpr:
-						if ident, ok := p.LHS.(*build.Ident); ok {
-							paramName = ident.Name
-						}
-					case *build.UnaryExpr: // *args or **kwargs
-						if ident, ok := p.X.(*build.Ident); ok {
-							paramName = ident.Name
-						}
-					}
-					if paramName != "" && strings.HasPrefix(paramName, prefix) && paramName != prefix {
-						items = append(items, protocol.CompletionItem{
-							Label:  paramName,
-							Kind:   protocol.CompletionItemKindVariable,
-							Detail: "parameter",
-						})
-					}
-				}
-			}
-
-			// Also add the function name itself as a completion
+			// Add the function name itself as a completion
 			name := st.Name
 			if strings.HasPrefix(name, prefix) && name != prefix {
 				items = append(items, protocol.CompletionItem{
@@ -389,6 +463,9 @@ func (s *Server) getDocumentSymbolCompletions(doc *Document, prefix string, line
 			}
 		case *build.AssignExpr:
 			if ident, ok := st.LHS.(*build.Ident); ok {
+				if at, _ := ident.Span(); err != nil && at.Byte == scope.start {
+					continue // the placeholder
+				}
 				name := ident.Name
 				if strings.HasPrefix(name, prefix) && name != prefix {
 					items = append(items, protocol.CompletionItem{

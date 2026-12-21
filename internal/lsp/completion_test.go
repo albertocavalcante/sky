@@ -3,6 +3,8 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -379,5 +381,64 @@ func TestCompletion_EmptyFile(t *testing.T) {
 	// Empty file should still get builtins and keywords
 	if len(list.Items) == 0 {
 		t.Error("handleCompletion() returned 0 items for empty file, want builtins/keywords")
+	}
+}
+
+func TestCompletion_ParametersInUnfinishedCode(t *testing.T) {
+	const def = "def process(input_data, config):\n"
+	input := []string{"input_data"}
+	for _, tc := range []struct {
+		name, source string // | marks the cursor
+		want         []string
+	}{
+		{"expression", def + "    inp|", input},
+		{"keyword prefix", def + "    in|", input},
+		{"if header", def + "    if inp|", input},
+		{"for header", def + "    for x in inp|", input},
+		{"open call", def + "    y = foo(inp|", input},
+		{"elif header", def + "    if config:\n        pass\n    elif inp|", input},
+		{"nested brackets", def + "    y = foo([{\"a\": inp|", input},
+		{"brackets in string and comment", def + "    s = \"([\"  # {\n    y = foo(inp|", input},
+		{"code after cursor", def + "    if inp|\n    return config\n\ndef after():\n    pass\n", input},
+		{"tab indented", "def process(input_data, config):\n\tif inp|", input},
+		{"CRLF", "def process(input_data, config):\r\n    if inp|\r\n", input},
+		{"nested function", "def outer(input_data):\n    def inner(input_size):\n        if inp|", []string{"input_size", "input_data"}},
+		{"shadowed parameter", "def outer(input_data):\n    def inner(input_data):\n        if inp|", input},
+		{"annotated and variadic", "def f(input_data: int = 1, *input_args, **input_kwargs):\n    if inp|", []string{"input_data", "input_args", "input_kwargs"}},
+		{"comprehension", def + "    y = [i for i in inp|", input},
+		{"return", def + "    return inp|", input},
+		{"own parameter list", "def f(input_data, inp|", nil},
+		{"mid-word in conditional", def + "    x = config if inp|ut_data else 1", input},
+		{"mid-word in dict key", def + "    x = {\"a\": 1, inp|ut_data: 2}", input},
+		{"conditional without else", def + "    x = config if inp|", input},
+		{"dict key without value", def + "    x = {\"a\": 1, inp|", input},
+		{"lambda default", "def f(input_data):\n    g = lambda a, b=inp|", input},
+		{"nested parameter list", "def outer(input_data):\n    def inner(inp|", nil},
+		{"lambda", "f = lambda input_data: foo(inp|", input},
+		{"other function", "def f(input_data):\n    pass\n\ndef g(config):\n    if inp|", nil},
+		{"own default", "def f(input_data, b=inp|", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before, after, ok := strings.Cut(tc.source, "|")
+			if !ok {
+				t.Fatal("no cursor in source")
+			}
+			var got []string
+			for _, item := range completeAt(t, NewServer(nil), "file:///test.star", before+after, before) {
+				if item.Detail == "parameter" {
+					got = append(got, item.Label)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("parameters = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCompletion_TopLevelSymbolsInUnfinishedCode(t *testing.T) {
+	got := labels(complete(t, NewServer(nil), "file:///test.star", "my_variable = 42\nif my_"))
+	if !slices.Equal(got, []string{"my_variable"}) {
+		t.Errorf("items = %v, want my_variable", got)
 	}
 }
