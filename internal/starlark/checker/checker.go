@@ -197,9 +197,24 @@ func New(opts Options) *Checker {
 }
 
 // CheckFile checks a single file and returns diagnostics.
-func (c *Checker) CheckFile(filename string, src []byte) ([]Diagnostic, error) {
+func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnostic, checkErr error) {
+	parsed := source.WithoutBOM(src)
+	if len(parsed) != len(src) {
+		// Positions are rune columns. The stripped BOM occupies one rune in
+		// the original first line used by editors and SARIF consumers.
+		defer func() {
+			for i := range diagnostics {
+				if diagnostics[i].Pos.Line == 1 && diagnostics[i].Pos.Col > 0 {
+					diagnostics[i].Pos.Col++
+				}
+				if diagnostics[i].End.Line == 1 && diagnostics[i].End.Col > 0 {
+					diagnostics[i].End.Col++
+				}
+			}
+		}()
+	}
 	// Parse the file
-	f, err := c.opts.FileOptions.Parse(filename, source.WithoutBOM(src), syntax.RetainComments)
+	f, err := c.opts.FileOptions.Parse(filename, parsed, syntax.RetainComments)
 	if err != nil {
 		// Parse errors are reported as diagnostics
 		if serr, ok := err.(syntax.Error); ok {

@@ -332,3 +332,19 @@ func TestSARIFIncompleteInputProducesNoReport(t *testing.T) {
 		}
 	}
 }
+
+func TestSARIFBOMFirstLineColumns(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "bom.star")
+	if err := os.WriteFile(path, []byte("\ufeffmissing\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--format=sarif", "--sarif-root=" + root, path}, nil, &out, &stderr); code != exitError {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	got := parseSARIF(t, out.Bytes())
+	if !slices.Contains(got.results, "bom.star:1:2 undefined") {
+		t.Fatalf("results=%v", got.results)
+	}
+}

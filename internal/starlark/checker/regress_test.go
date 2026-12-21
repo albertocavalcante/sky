@@ -150,3 +150,13 @@ func TestCheckFileAcceptsLeadingBOM(t *testing.T) {
 		}
 	}
 }
+
+func TestBOMDiagnosticColumns(t *testing.T) {
+	diags := checkSrc(t, "\ufeffmissing\nother_missing\n")
+	if len(diags) != 2 {
+		t.Fatalf("diagnostics=%+v", diags)
+	}
+	if diags[0].Pos.Col != 2 || diags[0].End.Col != 9 || diags[1].Pos.Col != 1 {
+		t.Fatalf("diagnostics=%+v", diags)
+	}
+}
