@@ -2,6 +2,9 @@
 package validator
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -33,6 +36,35 @@ func (s Severity) String() string {
 	default:
 		return "unknown"
 	}
+}
+
+// MarshalJSON writes a stable human-readable severity.
+func (s Severity) MarshalJSON() ([]byte, error) {
+	if s < SeverityError || s > SeverityHint {
+		return nil, fmt.Errorf("invalid severity %d", s)
+	}
+	return json.Marshal(s.String())
+}
+
+// UnmarshalJSON accepts the documented severity names.
+func (s *Severity) UnmarshalJSON(data []byte) error {
+	var name string
+	if err := json.Unmarshal(data, &name); err != nil {
+		return err
+	}
+	switch name {
+	case "error":
+		*s = SeverityError
+	case "warning":
+		*s = SeverityWarning
+	case "info":
+		*s = SeverityInfo
+	case "hint":
+		*s = SeverityHint
+	default:
+		return fmt.Errorf("invalid severity %q", name)
+	}
+	return nil
 }
 
 // Diagnostic represents a validation finding.

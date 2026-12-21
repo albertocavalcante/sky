@@ -256,6 +256,13 @@ func TestHoverFallbackAfterProviderError(t *testing.T) {
 	}
 }
 
+func TestBuck2CoreHover(t *testing.T) {
+	s := newBundledServer()
+	if got := s.getBuiltinHover("len", "file:///tools.bxl"); !strings.Contains(got, "length") {
+		t.Errorf("missing Buck2 core hover: %q", got)
+	}
+}
+
 func TestDiagnosticsDialectEnvironment(t *testing.T) {
 	server := newBundledServer()
 	for _, tc := range []struct {
