@@ -31,7 +31,7 @@ func (s *Server) handleDocumentSymbol(ctx context.Context, params json.RawMessag
 	classification := classify(s.classifier, path)
 
 	// Parse the document
-	file, err := parseStarlarkFile([]byte(doc.Content), path, classification.FileKind)
+	file, err := doc.parse(path, classification.FileKind)
 	if err != nil {
 		log.Printf("documentSymbol parse error: %v", err)
 		return []protocol.DocumentSymbol{}, nil
@@ -39,7 +39,7 @@ func (s *Server) handleDocumentSymbol(ctx context.Context, params json.RawMessag
 
 	// Keep the index's parameter display while deriving positions from the AST.
 	indexed := index.ExtractFile(file, path, classification.FileKind)
-	lines := newLineIndex(doc.Content)
+	lines := doc.lineIndex()
 	fullRange := func(expr build.Expr) protocol.Range {
 		start, end := expr.Span()
 		pos := func(p build.Position) protocol.Position {

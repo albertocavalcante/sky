@@ -11,6 +11,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/bazelbuild/buildtools/build"
 )
 
@@ -21,14 +22,10 @@ func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMe
 		return nil, err
 	}
 
-	// Copy content while holding lock to avoid data race
+	// Capture the immutable document snapshot.
 	s.mu.RLock()
 	doc, ok := s.documents[p.TextDocument.Uri]
 	overlapping := s.overlappingTokens
-	var content string
-	if ok {
-		content = doc.Content
-	}
 	s.mu.RUnlock()
 
 	if !ok {
@@ -38,7 +35,7 @@ func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMe
 	log.Printf("semanticTokens/full: %s", p.TextDocument.Uri)
 
 	// Tokenize the content
-	tokens := s.tokenizeDocument(p.TextDocument.Uri, content, overlapping)
+	tokens := s.tokenizeSnapshot(doc, overlapping)
 
 	// Encode to LSP format
 	encoded := encodeTokens(tokens)
@@ -55,14 +52,10 @@ func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawM
 		return nil, err
 	}
 
-	// Copy content while holding lock to avoid data race
+	// Capture the immutable document snapshot.
 	s.mu.RLock()
 	doc, ok := s.documents[p.TextDocument.Uri]
 	overlapping := s.overlappingTokens
-	var content string
-	if ok {
-		content = doc.Content
-	}
 	s.mu.RUnlock()
 
 	if !ok {
@@ -75,7 +68,7 @@ func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawM
 		p.Range.End.Line, p.Range.End.Character)
 
 	// Tokenize the content
-	tokens := s.tokenizeDocument(p.TextDocument.Uri, content, overlapping)
+	tokens := s.tokenizeSnapshot(doc, overlapping)
 
 	// Filter to range
 	filtered := filterTokensInRange(tokens, p.Range)
@@ -89,12 +82,17 @@ func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawM
 }
 
 func (s *Server) tokenizeDocument(uri, content string, overlapping bool) []SemanticToken {
+	return s.tokenizeSnapshot(&Document{URI: uri, Content: content}, overlapping)
+}
+
+func (s *Server) tokenizeSnapshot(doc *Document, overlapping bool) []SemanticToken {
 	var rules builtins.SemanticRules
 	if provider, ok := s.builtins.(builtins.SemanticProvider); ok {
-		dialect, kind := s.getDialectAndKind(uri)
+		dialect, kind := s.getDialectAndKind(doc.URI)
 		rules = provider.SemanticRules(dialect, kind)
 	}
-	return tokenizeContentWith(content, overlapping, rules)
+	file, err := doc.parse("", filekind.KindStarlark)
+	return tokenizeParsed(doc.Content, overlapping, rules, file, err, doc.lineIndex())
 }
 
 // dropDuplicateRanges keeps one token per exact range. Tokens must be sorted.
@@ -118,20 +116,22 @@ func dropDuplicateRanges(tokens []SemanticToken) []SemanticToken {
 // Unless the client advertised overlappingTokenSupport, no two tokens share a
 // range.
 func tokenizeContentWith(content string, overlapping bool, rules builtins.SemanticRules) []SemanticToken {
-	var tokens []SemanticToken
-
-	// Parse the file
 	file, err := parseDefault("", []byte(content))
+	return tokenizeParsed(content, overlapping, rules, file, err, newLineIndex(content))
+}
+
+func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRules, file *build.File, err error, lines *lineIndex) []SemanticToken {
+	var tokens []SemanticToken
 	if err != nil {
 		// Preserve only lexically certain tokens while the file is incomplete.
 		log.Printf("semantic tokenize parse error: %v", err)
-		return lexicalSemanticFallback(content)
+		return lexicalSemanticFallbackWithLines(content, lines)
 	}
 
 	// Build global scope
 	globalScope := NewScope(nil)
 	globalScope.rules = rules
-	globalScope.lines = newLineIndex(content)
+	globalScope.lines = lines
 
 	globalScope.bindings, _ = lexicalBindings(file)
 	globalScope.declarations = globalScope.bindings[file]
@@ -155,7 +155,7 @@ func tokenizeContentWith(content string, overlapping bool, rules builtins.Semant
 
 // lexicalSemanticFallback highlights unambiguous lexical categories without
 // guessing bindings in an invalid or incomplete syntax tree.
-func lexicalSemanticFallback(content string) []SemanticToken {
+func lexicalSemanticFallbackWithLines(content string, lines *lineIndex) []SemanticToken {
 	var tokens []SemanticToken
 	line, col := 0, 0
 	advance := func(text string) {
@@ -245,7 +245,7 @@ func lexicalSemanticFallback(content string) []SemanticToken {
 		advance(content[i : i+size])
 		i += size
 	}
-	return tokensToUTF16(tokens, newLineIndex(content))
+	return tokensToUTF16(tokens, lines)
 }
 
 // tokensToUTF16 converts token columns and lengths from rune counts (as

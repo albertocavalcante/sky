@@ -68,6 +68,42 @@ type Document struct {
 	URI     string
 	Version int32
 	Content string
+
+	cacheMu  sync.Mutex
+	parsed   map[documentParseKey]documentParseResult
+	lineOnce sync.Once
+	lines    *lineIndex
+}
+
+type documentParseKey struct {
+	path string
+	kind filekind.Kind
+}
+type documentParseResult struct {
+	file *build.File
+	err  error
+}
+
+// parse returns an immutable tree owned by this document snapshot. Callers
+// must never edit it. Path is part of the key because positions carry it.
+func (d *Document) parse(path string, kind filekind.Kind) (*build.File, error) {
+	d.cacheMu.Lock()
+	defer d.cacheMu.Unlock()
+	key := documentParseKey{path, kind}
+	if cached, ok := d.parsed[key]; ok {
+		return cached.file, cached.err
+	}
+	file, err := parseStarlarkFile([]byte(d.Content), path, kind)
+	if d.parsed == nil {
+		d.parsed = make(map[documentParseKey]documentParseResult)
+	}
+	d.parsed[key] = documentParseResult{file, err}
+	return file, err
+}
+
+func (d *Document) lineIndex() *lineIndex {
+	d.lineOnce.Do(func() { d.lines = newLineIndex(d.Content) })
+	return d.lines
 }
 
 // NewServer uses standard Starlark builtins regardless of the document name.

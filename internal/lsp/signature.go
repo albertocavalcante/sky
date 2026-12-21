@@ -44,7 +44,7 @@ func (s *Server) handleSignatureHelp(ctx context.Context, params json.RawMessage
 	}
 
 	// Local definitions shadow builtins.
-	sig := s.getDocumentFunctionSignature(doc.Content, callCtx.FunctionName, p.TextDocument.Uri, int(p.Position.Line))
+	sig := s.getDocumentSnapshotSignature(doc, callCtx.FunctionName, int(p.Position.Line))
 	if sig == nil {
 		sig = s.getBuiltinSignature(callCtx.FunctionName, p.TextDocument.Uri)
 	}
@@ -244,16 +244,17 @@ func (s *Server) getBuiltinSignature(name string, uri string) *builtins.Signatur
 	return nil
 }
 
-// getDocumentFunctionSignature extracts signature for a function defined in the document.
-func (s *Server) getDocumentFunctionSignature(content, name string, uri string, cursorLine int) *builtins.Signature {
-	path := uriToPath(uri)
+// getDocumentSnapshotSignature extracts a function signature from a snapshot.
+func (s *Server) getDocumentSnapshotSignature(doc *Document, name string, cursorLine int) *builtins.Signature {
+	content := doc.Content
+	path := uriToPath(doc.URI)
 
 	classification := classify(s.classifier, path)
 
 	// For signature help, we need to handle incomplete code gracefully.
 	// If parse fails, try parsing just the portion before the cursor position.
 	// Alternatively, use a regex-based approach to find function definitions.
-	file, err := parseStarlarkFile([]byte(content), path, classification.FileKind)
+	file, err := doc.parse(path, classification.FileKind)
 	if err != nil {
 		// Try to parse a "fixed" version by closing any incomplete function calls
 		fixedContent := content + ")"

@@ -39,13 +39,13 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 
 	log.Printf("hover: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
-	file, err := parseDefinitionFile(s.classifier, path, doc.Content)
+	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		// An incomplete buffer can hide a local binding that shadows a builtin.
 		return nil, nil
 	}
 
-	target, local, occurrence := bindingAt(file, newLineIndex(doc.Content), word, p.Position)
+	target, local, occurrence := bindingAt(file, doc.lineIndex(), word, p.Position)
 	if occurrence == nil {
 		return nil, nil
 	}
