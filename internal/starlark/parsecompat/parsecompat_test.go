@@ -11,6 +11,8 @@ import (
 func TestUnsupportedSyntaxDiagnosis(t *testing.T) {
 	for _, tc := range []struct{ name, path, src, want string }{
 		{"bytes", "x.star", "MAGIC = b\"PK\"\n", "bytes literal"},
+		{"escaped bytes", "x.star", `x = b"\x50\x4b"` + "\n", "bytes literal"},
+		{"raw bytes", "x.star", `x = rb"\path"` + "\n", "bytes literal"},
 		{"float", "x.star", "x = 5.e10\n", "floating-point exponent"},
 		{"multiple", "x.star", "x = b\"A\"\ny = 5.e10\n", "bytes literal"},
 		{"invalid bytes escape", "x.star", "x = b\"\\q\"\n", ""},

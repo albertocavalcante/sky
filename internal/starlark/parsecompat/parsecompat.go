@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/albertocavalcante/starlark-cst-go/lexer"
 	cstsyntax "github.com/albertocavalcante/starlark-cst-go/syntax"
 	"github.com/bazelbuild/buildtools/build"
+	"go.starlark.net/syntax"
 )
 
 // UnsupportedError preserves the original parser error and identifies the
@@ -41,6 +41,7 @@ func Diagnose(path string, src []byte, err error) error {
 		return err
 	}
 	shadow := bytes.Clone(src)
+	opts := syntax.FileOptions{}
 	var kinds []string
 	var first *lexer.Token
 	for i := range tokens {
@@ -48,7 +49,7 @@ func Diagnose(path string, src []byte, err error) error {
 		kind := ""
 		switch tok.Kind {
 		case cstsyntax.KindBytes:
-			if !simpleBytesLiteral(tok.Text) {
+			if _, parseErr := opts.ParseExpr(path, tok.Text, 0); parseErr != nil {
 				continue
 			}
 			kind = "bytes literal"
@@ -69,7 +70,7 @@ func Diagnose(path string, src []byte, err error) error {
 			if !strings.Contains(strings.ToLower(tok.Text), ".e") {
 				continue
 			}
-			if _, floatErr := strconv.ParseFloat(tok.Text, 64); floatErr != nil {
+			if _, parseErr := opts.ParseExpr(path, tok.Text, 0); parseErr != nil {
 				continue
 			}
 			kind = "floating-point exponent without fractional digits"
@@ -114,27 +115,4 @@ func contains(items []string, want string) bool {
 		}
 	}
 	return false
-}
-
-// simpleBytesLiteral accepts only closed ASCII bytes literals without escapes.
-// Ambiguous escape sequences and non-ASCII content keep the original error.
-func simpleBytesLiteral(text string) bool {
-	prefix := strings.IndexAny(text, "\"'")
-	if prefix < 1 || prefix >= len(text) {
-		return false
-	}
-	quote, width := text[prefix], 1
-	if prefix+2 < len(text) && text[prefix+1] == quote && text[prefix+2] == quote {
-		width = 3
-	}
-	if len(text) < prefix+2*width || text[len(text)-width:] != strings.Repeat(string(quote), width) {
-		return false
-	}
-	body := text[prefix+width : len(text)-width]
-	for i := range len(body) {
-		if body[i] == '\\' || body[i] >= utf8.RuneSelf || (width == 1 && (body[i] == '\r' || body[i] == '\n')) {
-			return false
-		}
-	}
-	return true
 }
