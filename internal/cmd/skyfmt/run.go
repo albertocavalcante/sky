@@ -100,20 +100,27 @@ func RunWithIO(_ context.Context, args []string, stdin io.Reader, stdout, stderr
 		writeln(stderr, "skyfmt: cannot use -w and --check together")
 		return exitError
 	}
-	if engineFlag == engineCompare && writeFlag {
-		writeln(stderr, "skyfmt: -engine=compare cannot be combined with -w (compare writes neither output)")
-		return exitError
-	}
-
 	engine, isCompare, err := resolveEngine(engineFlag)
 	if err != nil {
 		writef(stderr, "skyfmt: %v\n", err)
 		return exitError
 	}
 
-	kind := parseTypeFlag(typeFlag)
+	if isCompare && writeFlag {
+		writeln(stderr, "skyfmt: -engine=compare cannot be combined with -w (compare writes neither output)")
+		return exitError
+	}
+	kind, err := parseTypeFlag(typeFlag)
+	if err != nil {
+		writef(stderr, "skyfmt: %v\n", err)
+		return exitError
+	}
 	paths := fs.Args()
 	excludes := strings.Split(excludeFlag, ",")
+	if writeFlag && len(paths) == 0 {
+		writeln(stderr, "skyfmt: -w requires a file path")
+		return exitError
+	}
 
 	// Compare mode runs both engines and reports divergence regardless of
 	// the other flags; it never writes formatted output to stdout (the
@@ -154,20 +161,22 @@ func resolveEngine(name string) (formatter.Engine, bool, error) {
 	return nil, false, fmt.Errorf("unknown engine %q (known: %s)", name, strings.Join(known, ", "))
 }
 
-func parseTypeFlag(t string) filekind.Kind {
+func parseTypeFlag(t string) (filekind.Kind, error) {
 	switch strings.ToLower(t) {
+	case "":
+		return "", nil // auto-detect
 	case "build":
-		return filekind.KindBUILD
+		return filekind.KindBUILD, nil
 	case "bzl":
-		return filekind.KindBzl
+		return filekind.KindBzl, nil
 	case "workspace":
-		return filekind.KindWORKSPACE
+		return filekind.KindWORKSPACE, nil
 	case "module":
-		return filekind.KindMODULE
+		return filekind.KindMODULE, nil
 	case "default", "starlark":
-		return filekind.KindStarlark
+		return filekind.KindStarlark, nil
 	default:
-		return "" // auto-detect
+		return "", fmt.Errorf("unknown file type %q (known: build, bzl, workspace, module, default)", t)
 	}
 }
 
@@ -189,23 +198,22 @@ func formatStdinWith(engine formatter.Engine, stdin io.Reader, stdout, stderr io
 		return exitError
 	}
 
-	if checkFlag {
-		if !bytes.Equal(src, formatted) {
+	changed := !bytes.Equal(src, formatted)
+	switch {
+	case diffFlag:
+		if changed {
+			write(stdout, computeDiff("<stdin>", src, formatted))
+		}
+	case checkFlag:
+		if changed {
 			writeln(stderr, "<stdin>")
-			return exitNeedsFormat
 		}
-		return exitOK
+	default:
+		writeBytes(stdout, formatted)
 	}
-
-	if diffFlag {
-		diff := computeDiff("<stdin>", src, formatted)
-		if diff != "" {
-			write(stdout, diff)
-		}
-		return exitOK
+	if checkFlag && changed {
+		return exitNeedsFormat
 	}
-
-	writeBytes(stdout, formatted)
 	return exitOK
 }
 
@@ -239,38 +247,34 @@ func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.
 			continue
 		}
 
-		if !result.Changed() {
-			continue
-		}
+		changed := result.Changed()
+		needsFormat = needsFormat || changed
 
-		needsFormat = true
-
-		if checkFlag {
-			writeln(stdout, path)
-			continue
-		}
-
-		if writeFlag {
-			if err := atomicfile.Replace(path, result.Formatted, 0o644); err != nil {
-				writef(stderr, "skyfmt: %s: %v\n", path, err)
-				hasError = true
-				continue
+		switch {
+		case diffFlag:
+			if changed {
+				write(stdout, computeDiff(path, result.Original, result.Formatted))
 			}
-			continue
-		}
-
-		if diffFlag {
-			diff := computeDiff(path, result.Original, result.Formatted)
-			if diff != "" {
-				write(stdout, diff)
+		case checkFlag:
+			if changed {
+				writeln(stdout, path)
 			}
-			continue
+		case writeFlag:
+			if changed {
+				if err := atomicfile.Replace(path, result.Formatted, 0o644); err != nil {
+					writef(stderr, "skyfmt: %s: %v\n", path, err)
+					hasError = true
+				}
+			}
+		default:
+			if len(files) > 1 {
+				writef(stdout, "==> %s <==\n", path)
+			}
+			writeBytes(stdout, result.Formatted)
+			if len(files) > 1 {
+				writeln(stdout)
+			}
 		}
-
-		// Default: print formatted output
-		writef(stdout, "==> %s <==\n", path)
-		writeBytes(stdout, result.Formatted)
-		writeln(stdout)
 	}
 
 	if hasError {

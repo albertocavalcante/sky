@@ -28,4 +28,8 @@ go_test(
         "symlink_test.go",
     ],
     embed = [":skyfmt"],
+    deps = [
+        "//internal/starlark/filekind",
+        "//internal/starlark/formatter",
+    ],
 )
