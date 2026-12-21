@@ -556,13 +556,12 @@ func TestRun_ParallelInvalidFlag(t *testing.T) {
 		t.Fatalf("failed to write test file: %v", err)
 	}
 
-	// Invalid -j value should fall back to sequential
+	// Invalid -j values are rejected with a useful diagnostic.
 	var stdout, stderr bytes.Buffer
 	code := RunWithIO(context.Background(), []string{"-j", "invalid", file}, nil, &stdout, &stderr)
 
-	// Should still succeed (falls back to sequential)
-	if code != 0 {
-		t.Errorf("RunWithIO(-j invalid) returned %d, want 0\nstderr: %s", code, stderr.String())
+	if code != exitError || !strings.Contains(stderr.String(), "invalid -j") {
+		t.Errorf("RunWithIO(-j invalid) returned %d, stderr %q; want error and diagnostic", code, stderr.String())
 	}
 }
 
