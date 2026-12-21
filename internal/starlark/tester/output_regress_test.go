@@ -3,6 +3,7 @@ package tester
 import (
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -352,9 +353,6 @@ func TestHumanOutputNeutralizesWorkflowCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range strings.Split(output.String(), "\n") {
-		if strings.Contains(line, "##[") {
-			t.Errorf("unsafe legacy marker: %q", line)
-		}
 		// The reporter's own v2 commands remain intentional. Legacy syntax must
 		// not survive in the separately emitted human status lines.
 		if strings.HasPrefix(line, "PASS") || strings.HasPrefix(line, "SKIP") {
@@ -400,5 +398,48 @@ func TestMachineReadableOutputPreservesWorkflowText(t *testing.T) {
 	}
 	if xmlResult.Suite.Output != raw || xmlResult.Suite.Cases[0].Output != raw {
 		t.Fatal("JUnit changed captured output")
+	}
+}
+
+func TestTextReporterErrorLinesCannotStartCommands(t *testing.T) {
+	for _, result := range []*FileResult{
+		{File: "test.star", SetupError: errors.New("::warning::evil\n##[add-mask]secret")},
+		{File: "test.star", TeardownError: errors.New("::error::evil\n##[add-mask]secret")},
+	} {
+		var out strings.Builder
+		if err := (&TextReporter{}).Report(&out, result); err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(out.String(), "\n") {
+			if runnerCommand(line) {
+				t.Errorf("unsafe error line %q", line)
+			}
+		}
+	}
+}
+
+func TestGitHubV2AnnotationPreservesLegacyMarkerInValue(t *testing.T) {
+	result := &FileResult{File: "dir/##[add-mask]literal.star", SetupError: errors.New("##[add-mask]literal")}
+	var out strings.Builder
+	if err := (&GitHubReporter{}).Report(&out, result); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, line := range strings.Split(out.String(), "\n") {
+		trimmed := strings.TrimLeftFunc(line, unicode.IsSpace)
+		// Actions tries V2 first. A complete V2 command is consumed before the
+		// legacy parser searches for its marker anywhere in the line.
+		v2 := strings.HasPrefix(trimmed, "::") && strings.Contains(trimmed[2:], "::")
+		if strings.HasPrefix(trimmed, "::error ") {
+			found = true
+			if !v2 || !strings.Contains(trimmed, "file=dir/##[add-mask]literal.star") || !strings.HasSuffix(trimmed, "::##[add-mask]literal") {
+				t.Errorf("annotation changed: %q", trimmed)
+			}
+		} else if !v2 && strings.Contains(line, "##[") {
+			t.Errorf("legacy command escaped from data: %q", line)
+		}
+	}
+	if !found {
+		t.Fatal("missing error annotation")
 	}
 }

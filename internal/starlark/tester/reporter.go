@@ -48,7 +48,7 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 		}
 	}
 	if result.SetupError != nil {
-		if _, err := fmt.Fprintf(w, "SETUP FAILED: %s\n  %v\n", safeLogText(result.File), safeLogText(result.SetupError.Error())); err != nil {
+		if _, err := fmt.Fprintf(w, "SETUP FAILED: %s\n  | %v\n", safeLogText(result.File), safeLogText(result.SetupError.Error())); err != nil {
 			return err
 		}
 		return nil
@@ -123,7 +123,7 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 	}
 
 	if result.TeardownError != nil {
-		if _, err := fmt.Fprintf(w, "TEARDOWN FAILED: %s\n  %v\n", safeLogText(result.File), safeLogText(result.TeardownError.Error())); err != nil {
+		if _, err := fmt.Fprintf(w, "TEARDOWN FAILED: %s\n  | %v\n", safeLogText(result.File), safeLogText(result.TeardownError.Error())); err != nil {
 			return err
 		}
 	}
@@ -677,7 +677,6 @@ func safeLogText(s string) string {
 // escapeGitHubMessage escapes a message for GitHub workflow commands.
 // See: https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts
 func escapeGitHubMessage(s string) string {
-	s = strings.ReplaceAll(s, "##[", `#\x23[`)
 	s = strings.ReplaceAll(s, "%", "%25")
 	s = strings.ReplaceAll(s, "\r", "%0D")
 	s = strings.ReplaceAll(s, "\n", "%0A")
@@ -686,7 +685,6 @@ func escapeGitHubMessage(s string) string {
 
 // escapeGitHubValue escapes a value for GitHub workflow command parameters.
 func escapeGitHubValue(s string) string {
-	s = strings.ReplaceAll(s, "##[", `#\x23[`)
 	s = strings.ReplaceAll(s, "%", "%25")
 	s = strings.ReplaceAll(s, "\r", "%0D")
 	s = strings.ReplaceAll(s, "\n", "%0A")
