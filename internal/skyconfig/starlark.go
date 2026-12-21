@@ -186,6 +186,9 @@ func parseTestConfig(d *starlark.Dict, cfg *TestConfig) error {
 		if err != nil {
 			return fmt.Errorf("invalid timeout %q: %w", s, err)
 		}
+		if dur < 0 {
+			return fmt.Errorf("timeout must be nonnegative: %q", s)
+		}
 		cfg.Timeout = Duration{Duration: dur, Set: true}
 	}
 
@@ -195,7 +198,10 @@ func parseTestConfig(d *starlark.Dict, cfg *TestConfig) error {
 		case starlark.String:
 			cfg.Parallel = string(val)
 		case starlark.Int:
-			i, _ := val.Int64()
+			i, ok := val.Int64()
+			if !ok {
+				return fmt.Errorf("parallel integer out of range: %s", val)
+			}
 			cfg.Parallel = fmt.Sprintf("%d", i)
 		default:
 			return fmt.Errorf("parallel must be a string or int, got %s", v.Type())

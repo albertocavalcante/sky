@@ -140,8 +140,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	// Apply warnings-as-errors flag (overrides config file)
-	if warningsAsErrors || config.WarningsAsErrors {
-		warningsAsErrors = true
+	warningsFlagSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "warnings-as-errors" {
+			warningsFlagSet = true
+		}
+	})
+	if !warningsFlagSet {
+		warningsAsErrors = config.WarningsAsErrors
 	}
 
 	// Validate registry

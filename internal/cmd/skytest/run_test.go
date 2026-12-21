@@ -2092,3 +2092,62 @@ func TestRun_SnapshotCollisionAcrossFiles(t *testing.T) {
 		t.Errorf("output does not report the collision:\n%s", stdout.String())
 	}
 }
+
+func TestConfigFalseFlagsOverrideAndInvalidParallel(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "sky.toml")
+	if err := os.WriteFile(config, []byte("[test]\nfail_fast = true\nverbose = true\n[test.coverage]\nenabled = true\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "a_test.star")
+	if err := os.WriteFile(file, []byte("def test_a(): fail('x')\ndef test_b(): pass\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	args := []string{"-config", config, "-bail=false", "-v=false", "-coverage=false", file}
+	if code := RunWithIO(context.Background(), args, nil, &stdout, &stderr); code != exitFailed || !strings.Contains(stdout.String(), "test_b") || strings.Contains(stderr.String(), "coverage unavailable") {
+		t.Fatalf("code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	for _, value := range []string{"0", "-2", "bad", ""} {
+		stdout.Reset()
+		stderr.Reset()
+		if code := RunWithIO(context.Background(), []string{"-config", config, "-j=" + value, file}, nil, &stdout, &stderr); code != exitError || !strings.Contains(stderr.String(), "invalid -j") {
+			t.Errorf("-j=%q code=%d stderr=%s", value, code, stderr.String())
+		}
+	}
+}
+
+func TestNegativeTimeoutFlagsRejected(t *testing.T) {
+	for _, arg := range []string{"-timeout=-1s", "-config-timeout=-1s"} {
+		var stdout, stderr bytes.Buffer
+		if code := RunWithIO(context.Background(), []string{arg}, nil, &stdout, &stderr); code != exitError || !strings.Contains(stderr.String(), "nonnegative") {
+			t.Errorf("%s: code=%d stderr=%s", arg, code, stderr.String())
+		}
+	}
+}
+
+func TestBailAliasesUseLastFlag(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "sky.toml")
+	file := filepath.Join(dir, "x_test.star")
+	if err := os.WriteFile(config, []byte("[test]\nfail_fast = true\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("def test_a(): fail('x')\ndef test_b(): pass\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args  []string
+		wantB bool
+	}{
+		{[]string{"-bail=true", "-x=false"}, true},
+		{[]string{"-x=false", "-bail=true"}, false},
+	} {
+		var out, stderr bytes.Buffer
+		args := append([]string{"-config", config}, tc.args...)
+		args = append(args, file)
+		if code := RunWithIO(context.Background(), args, nil, &out, &stderr); code != exitFailed || strings.Contains(out.String(), "test_b") != tc.wantB {
+			t.Errorf("%v: code %d output %s stderr %s", tc.args, code, out.String(), stderr.String())
+		}
+	}
+}

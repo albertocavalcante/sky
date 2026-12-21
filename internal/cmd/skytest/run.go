@@ -69,7 +69,6 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		preludeFlags        stringSliceFlag
 		timeoutFlag         time.Duration
 		bailFlag            bool
-		bailShortFlag       bool
 		updateSnapshotsFlag bool
 		watchFlag           bool
 		affectedOnlyFlag    bool
@@ -96,7 +95,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	fs.Var(&preludeFlags, "prelude", "prelude file to load before tests (can be specified multiple times)")
 	fs.DurationVar(&timeoutFlag, "timeout", 0, "timeout per test (0 disables; default: from config or 30s)")
 	fs.BoolVar(&bailFlag, "bail", false, "stop on first test failure")
-	fs.BoolVar(&bailShortFlag, "x", false, "stop on first test failure (short for --bail)")
+	fs.BoolVar(&bailFlag, "x", false, "stop on first test failure (short for --bail)")
 	// EXPERIMENTAL: Coverage collection requires starlark-go-x with OnExec hook.
 	// Uncomment the replace directive in go.mod to enable.
 	// TODO(upstream): Remove experimental note once OnExec is merged.
@@ -205,26 +204,24 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		return exitOK
 	}
 
-	// Load configuration (config file provides defaults, CLI overrides)
+	visited := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if timeoutFlag < 0 || configTimeoutFlag < 0 {
+		writeln(stderr, "skytest: timeouts must be nonnegative")
+		return exitError
+	}
 	var cfg *skyconfig.Config
 	if configFlag != "" {
-		// Explicit config file specified
 		var err error
-		ext := filepath.Ext(configFlag)
-		if ext == ".star" || ext == ".sky" {
-			cfg, err = skyconfig.LoadStarlarkConfig(configFlag, configTimeoutFlag)
-		} else {
-			cfg, err = skyconfig.LoadConfig(configFlag)
-		}
+		cfg, err = skyconfig.LoadConfigWithTimeout(configFlag, configTimeoutFlag)
 		if err != nil {
 			writef(stderr, "skytest: %v\n", err)
 			return exitError
 		}
 	} else {
-		// Auto-discover config
 		var configPath string
 		var err error
-		cfg, configPath, err = skyconfig.DiscoverConfig("")
+		cfg, configPath, err = skyconfig.DiscoverConfigWithTimeout("", configTimeoutFlag)
 		if err != nil {
 			writef(stderr, "skytest: %v\n", err)
 			return exitError
@@ -249,8 +246,16 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 
 	// Parallel: CLI > config > default (empty = sequential)
 	effectiveParallel := cfg.Test.Parallel
-	if parallelFlag != "" {
+	if visited["j"] {
 		effectiveParallel = parallelFlag
+		if !validParallelism(parallelFlag) || parallelFlag == "" {
+			writef(stderr, "skytest: invalid -j value %q (expected auto or a positive integer)\n", parallelFlag)
+			return exitError
+		}
+	}
+	if !validParallelism(effectiveParallel) {
+		writef(stderr, "skytest: invalid parallel value %q (expected auto or a positive integer)\n", effectiveParallel)
+		return exitError
 	}
 
 	// Prefix: CLI > config > default (test_)
@@ -267,13 +272,22 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	effectivePreludes = append(effectivePreludes, preludeFlags...)
 
 	// FailFast: CLI > config
-	effectiveFailFast := cfg.Test.FailFast || bailFlag || bailShortFlag
+	effectiveFailFast := cfg.Test.FailFast
+	if visited["bail"] || visited["x"] {
+		effectiveFailFast = bailFlag
+	}
 
 	// Verbose: CLI > config
-	effectiveVerbose := cfg.Test.Verbose || verboseFlag
+	effectiveVerbose := cfg.Test.Verbose
+	if visited["v"] {
+		effectiveVerbose = verboseFlag
+	}
 
 	// Coverage: CLI > config
-	effectiveCoverage := cfg.Test.Coverage.Enabled || coverageFlag
+	effectiveCoverage := cfg.Test.Coverage.Enabled
+	if visited["coverage"] {
+		effectiveCoverage = coverageFlag
+	}
 
 	// Coverage threshold: only from config (there is no flag).
 	failUnder := cfg.Test.Coverage.FailUnder
@@ -725,6 +739,14 @@ func runTests(
 	// sel.Files stays the full discovered list: with --affected-only, files is
 	// only a subset and a selector covering none of it is not an error.
 	reportSelection(result, sel, stderr)
+}
+
+func validParallelism(value string) bool {
+	if value == "" || strings.EqualFold(value, "auto") {
+		return true
+	}
+	n, err := strconv.Atoi(value)
+	return err == nil && n > 0
 }
 
 // parseParallelism parses the -j flag value and returns the number of workers.
