@@ -107,6 +107,7 @@ jobs:
           set -euo pipefail
           output="$RUNNER_TEMP/sky-benchmark"
           # All candidate benchmarks must be complete, including changed packages.
+          awk -f candidate/tools/benchmark/check-package-coverage.awk "$output/candidate-workloads.txt" "$output/candidate.txt"
           awk -v samples="$BENCHMARK_COUNT" -v threshold=0 -f candidate/tools/benchmark/check-samples.awk \
             "$output/candidate.txt" "$output/candidate.txt" > "$output/candidate-validation.txt"
           if [[ ! -s "$output/cohort.txt" ]]; then

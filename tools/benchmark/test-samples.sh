@@ -100,4 +100,15 @@ awk -v report="$tmp/empty-report" -f "$here/select-cohort.awk" "$tmp/empty.manif
 if [ -s "$tmp/empty-cohort" ]; then
   echo 'expected inconclusive empty cohort' >&2; exit 1
 fi
+
+# A candidate package must produce benchmark rows even when excluded from comparison.
+cp "$tmp/mixed" "$tmp/complete-candidate"
+cat >>"$tmp/complete-candidate" <<'DATA'
+pkg: github.com/albertocavalcante/sky/internal/starlark/changed
+BenchmarkChanged 10 100 ns/op 8 B/op 1 allocs/op
+DATA
+awk -f "$here/check-package-coverage.awk" "$tmp/new.manifest" "$tmp/complete-candidate"
+awk -f "$here/check-package-coverage.awk" "$tmp/new.manifest" "$tmp/mixed" >/dev/null 2>&1 && {
+  echo 'accepted candidate missing a whole benchmark package' >&2; exit 1
+}
 printf '%s\n' 'benchmark sample checks passed'
