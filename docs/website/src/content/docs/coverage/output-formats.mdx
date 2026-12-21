@@ -283,13 +283,9 @@ Skytest profiles contain line hits alone, so skycov emits zero function counts (
 ```bash
 # Generate LCOV
 skytest -coverage -coverprofile coverage.json -r tests/ &&
-  skycov -format=lcov -o coverage.lcov coverage.json
-
-# Convert to HTML
-genhtml coverage.lcov --output-directory coverage-html
-
-# Open in browser
-open coverage-html/index.html
+  skycov -format=lcov -o coverage.lcov coverage.json &&
+  genhtml coverage.lcov --output-directory coverage-html &&
+  open coverage-html/index.html
 ```
 
 <Tabs>
@@ -366,10 +362,8 @@ The line details show numbers and hit counts. Source code text is absent from th
 ```bash
 # Generate HTML report
 skytest -coverage -coverprofile coverage.json -r tests/ &&
-  skycov -format=html -o coverage.html coverage.json
-
-# Open in browser
-open coverage.html
+  skycov -format=html -o coverage.html coverage.json &&
+  open coverage.html
 ```
 
 ### When to Use
@@ -393,10 +387,8 @@ skytest -coverage -coverprofile unit.json -r tests/unit/ &&
   skycov -format=lcov -o integration.lcov integration.json || exit $?
 
 # Merge with lcov
-lcov -a unit.lcov -a integration.lcov -o combined.lcov
-
-# Generate combined report
-genhtml combined.lcov -o coverage-html/
+lcov -a unit.lcov -a integration.lcov -o combined.lcov &&
+  genhtml combined.lcov -o coverage-html/
 ```
 
 <Aside type="note">
