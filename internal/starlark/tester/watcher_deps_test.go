@@ -123,6 +123,93 @@ func TestWatcher_ConftestDeletedAndRecreated(t *testing.T) {
 	}
 }
 
+func TestWatcher_QueueCoalescesAndSignalsOverflow(t *testing.T) {
+	w := &Watcher{pending: make(map[string]fsnotify.Op), wake: make(chan struct{}, 1)}
+	w.enqueue(fsnotify.Event{Name: "first", Op: fsnotify.Write})
+	w.enqueue(fsnotify.Event{Name: "first", Op: fsnotify.Remove})
+	for i := 1; i < watchQueueLimit; i++ {
+		w.enqueue(fsnotify.Event{Name: fmt.Sprint(i), Op: fsnotify.Create})
+	}
+	w.enqueue(fsnotify.Event{Name: "overflow", Op: fsnotify.Create})
+	pending, overflow := w.takePending()
+	if !overflow || len(pending) != watchQueueLimit || pending["first"] != fsnotify.Write|fsnotify.Remove {
+		t.Fatalf("pending entries = %d, first = %v, overflow = %v", len(pending), pending["first"], overflow)
+	}
+	if pending, overflow = w.takePending(); overflow || len(pending) != 0 {
+		t.Fatalf("queue did not reset: %v, overflow = %v", pending, overflow)
+	}
+}
+
+func TestWatcher_RearmRecreatedDirectory(t *testing.T) {
+	dir := t.TempDir()
+	testDir := filepath.Join(dir, "tests")
+	if err := os.Mkdir(testDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := newDepsWatcher(t, dir, map[string]string{"tests/test_a.star": "x = 1\n"})
+	tf := filepath.Join(testDir, "test_a.star")
+	if err := w.Add(tf); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(testDir); err != nil {
+		t.Fatal(err)
+	}
+	w.rearmTests(false)
+	if err := os.Mkdir(testDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, tf, "x = 2\n")
+	w.rearmTests(false)
+	for {
+		if ev := waitFor(t, w, tf, tf); ev.Op&fsnotify.Create != 0 {
+			break
+		}
+	}
+	if !w.isTestFile(tf) {
+		t.Fatal("recreated test was not restored to the watched set")
+	}
+}
+
+func TestWatcher_OverflowRerunsWatchedTests(t *testing.T) {
+	dir := t.TempDir()
+	w := newDepsWatcher(t, dir, map[string]string{"test_a.star": "x = 1\n", "test_b.star": "x = 2\n"})
+	a, b := filepath.Join(dir, "test_a.star"), filepath.Join(dir, "test_b.star")
+	for _, file := range []string{a, b} {
+		if err := w.Add(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.rearmTests(true)
+	seen := map[string]bool{}
+	for len(seen) < 2 {
+		ev := recvEvent(t, w)
+		if !sameSet(ev.AffectedTests, []string{ev.File}) {
+			t.Fatalf("unexpected overflow event: %+v", ev)
+		}
+		seen[ev.File] = true
+	}
+	if !seen[a] || !seen[b] {
+		t.Fatalf("overflow reran %v, want %s and %s", seen, a, b)
+	}
+}
+
+func TestWatcher_CloseJoinsWorkers(t *testing.T) {
+	w, err := newWatcher(t.TempDir(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- w.Close() }()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close did not join watcher workers")
+	}
+}
+
 func TestWatcher_MissingLoadCreatedLater(t *testing.T) {
 	dir := t.TempDir()
 	w := newDepsWatcher(t, dir, map[string]string{"test_a.star": "load(\"later.star\", \"v\")\n"})

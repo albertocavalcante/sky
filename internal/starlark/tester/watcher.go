@@ -19,6 +19,8 @@ import (
 // defaultPollInterval is how often dependencies are checked for changes.
 const defaultPollInterval = 500 * time.Millisecond
 
+const watchQueueLimit = 1024
+
 // Watcher watches test files and their dependencies for changes.
 //
 // Test files (and the directories that contain them, so that atomic saves and
@@ -39,11 +41,20 @@ const defaultPollInterval = 500 * time.Millisecond
 type Watcher struct {
 	mu sync.RWMutex
 
+	// watchMu serializes backend watch changes without blocking the event drain.
+	watchMu  sync.Mutex
+	queueMu  sync.Mutex
+	pending  map[string]fsnotify.Op
+	overflow bool
+	wake     chan struct{}
+	workers  sync.WaitGroup
+
 	// fsWatcher is the underlying file watcher.
 	fsWatcher *fsnotify.Watcher
 
 	// testFiles is the set of test files being watched.
-	testFiles map[string]bool
+	testFiles  map[string]bool
+	testStates map[string]fileState
 
 	// dependencies maps a file to the files that depend on it (reverse deps).
 	// If "helper.star" is loaded by "test_foo.star", then dependencies["helper.star"] contains "test_foo.star"
@@ -132,6 +143,7 @@ func newWatcher(rootDir string, pollInterval time.Duration) (*Watcher, error) {
 	w := &Watcher{
 		fsWatcher:    fsWatcher,
 		testFiles:    make(map[string]bool),
+		testStates:   make(map[string]fileState),
 		dependencies: make(map[string]map[string]bool),
 		loads:        make(map[string][]string),
 		gone:         make(map[string]bool),
@@ -141,8 +153,12 @@ func newWatcher(rootDir string, pollInterval time.Duration) (*Watcher, error) {
 		Events:       make(chan WatchEvent, 100),
 		Errors:       make(chan error, 10),
 		done:         make(chan struct{}),
+		pending:      make(map[string]fsnotify.Op),
+		wake:         make(chan struct{}, 1),
 	}
 
+	w.workers.Add(2)
+	go w.drain()
 	go w.run()
 
 	return w, nil
@@ -176,8 +192,8 @@ func (w *Watcher) pollDep(dep string) {
 
 // Add adds a test file to watch, along with its dependencies.
 func (w *Watcher) Add(testFile string) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	w.watchMu.Lock()
+	defer w.watchMu.Unlock()
 
 	absPath, err := filepath.Abs(testFile)
 	if err != nil {
@@ -185,7 +201,7 @@ func (w *Watcher) Add(testFile string) error {
 	}
 
 	// Already watching this file
-	if w.testFiles[absPath] {
+	if w.isTestFile(absPath) {
 		return nil
 	}
 
@@ -193,7 +209,10 @@ func (w *Watcher) Add(testFile string) error {
 	if err := w.watchTestFile(absPath); err != nil {
 		return fmt.Errorf("watching %s: %w", absPath, err)
 	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.testFiles[absPath] = true
+	w.testStates[absPath] = statState(absPath)
 	delete(w.gone, absPath)
 
 	if err := w.trackTest(absPath); err != nil {
@@ -335,23 +354,21 @@ func (w *Watcher) SetPreludes(paths []string) error {
 
 // Remove removes a test file from watching.
 func (w *Watcher) Remove(testFile string) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
+	w.watchMu.Lock()
+	defer w.watchMu.Unlock()
 	absPath, err := filepath.Abs(testFile)
 	if err != nil {
 		return err
 	}
-
+	w.mu.Lock()
 	delete(w.testFiles, absPath)
-
-	// Remove from deps tracking
+	delete(w.testStates, absPath)
+	delete(w.gone, absPath)
 	for dep := range w.dependencies {
 		delete(w.dependencies[dep], absPath)
 	}
-
 	delete(w.loads, absPath)
-
+	w.mu.Unlock()
 	return w.fsWatcher.Remove(absPath)
 }
 
@@ -360,35 +377,140 @@ func (w *Watcher) Close() error {
 	var err error
 	w.closeOnce.Do(func() {
 		close(w.done)
+		// Windows Add checks closed before sending an unbuffered request to
+		// the backend. Exclude an in-flight request while closing the backend.
+		w.watchMu.Lock()
 		err = w.fsWatcher.Close()
+		w.watchMu.Unlock()
+		w.workers.Wait()
 	})
 	return err
 }
 
-// run processes filesystem events and polls dependencies.
+// enqueue never waits for the processor or takes the watcher state lock. If
+// too many distinct paths arrive, a full rescan replaces the dropped detail.
+func (w *Watcher) enqueue(event fsnotify.Event) {
+	w.queueMu.Lock()
+	if _, exists := w.pending[event.Name]; exists || len(w.pending) < watchQueueLimit {
+		w.pending[event.Name] |= event.Op
+	} else {
+		w.overflow = true
+	}
+	w.queueMu.Unlock()
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (w *Watcher) takePending() (map[string]fsnotify.Op, bool) {
+	w.queueMu.Lock()
+	defer w.queueMu.Unlock()
+	pending, overflow := w.pending, w.overflow
+	w.pending = make(map[string]fsnotify.Op)
+	w.overflow = false
+	return pending, overflow
+}
+
+// drain remains active until the backend closes, including while Close waits
+// for a backend operation that needs its event channel drained.
+func (w *Watcher) drain() {
+	defer w.workers.Done()
+	events, errs := w.fsWatcher.Events, w.fsWatcher.Errors
+	for events != nil || errs != nil {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			w.enqueue(event)
+		case err, ok := <-errs:
+			if !ok {
+				errs = nil
+				continue
+			}
+			w.sendErr(err)
+			if errors.Is(err, fsnotify.ErrEventOverflow) {
+				w.queueMu.Lock()
+				w.overflow = true
+				w.queueMu.Unlock()
+				select {
+				case w.wake <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}
+}
+
+// run processes coalesced filesystem events and polls dependencies.
 func (w *Watcher) run() {
+	defer w.workers.Done()
 	ticker := time.NewTicker(w.pollInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-w.done:
 			return
-
 		case <-ticker.C:
 			w.poll()
-
-		case event, ok := <-w.fsWatcher.Events:
-			if !ok {
-				return
+			w.rearmTests(false)
+		case <-w.wake:
+			pending, overflow := w.takePending()
+			for name, op := range pending {
+				w.process(fsnotify.Event{Name: name, Op: op})
 			}
-
-			w.process(event)
-
-		case err, ok := <-w.fsWatcher.Errors:
-			if !ok {
-				return
+			if overflow {
+				w.rearmTests(true)
 			}
-			w.sendErr(err)
+		}
+	}
+}
+
+// rearmTests recovers missed events and watches directories recreated after
+// deletion. Overflow causes every existing watched test to be rerun.
+func (w *Watcher) rearmTests(overflow bool) {
+	w.mu.RLock()
+	files := make(map[string]bool, len(w.testFiles)+len(w.gone))
+	states := make(map[string]fileState, len(w.testStates))
+	for p := range w.testFiles {
+		files[p] = true
+		states[p] = w.testStates[p]
+	}
+	for p := range w.gone {
+		files[p] = false
+	}
+	w.mu.RUnlock()
+	for p, watched := range files {
+		state := statState(p)
+		if !state.exists {
+			if watched {
+				w.process(fsnotify.Event{Name: p, Op: fsnotify.Remove})
+			}
+			continue
+		}
+		if !watched {
+			if err := w.Add(p); err != nil {
+				w.sendErr(err)
+				continue
+			}
+			w.handleEvent(fsnotify.Event{Name: p, Op: fsnotify.Create})
+		} else {
+			w.mu.Lock()
+			if w.testFiles[p] && w.testStates[p] == states[p] {
+				w.testStates[p] = state
+			}
+			w.mu.Unlock()
+			w.watchMu.Lock()
+			err := w.watchTestFile(p)
+			w.watchMu.Unlock()
+			if err != nil {
+				w.sendErr(err)
+			}
+			if overflow || state != states[p] {
+				w.handleEvent(fsnotify.Event{Name: p, Op: fsnotify.Write})
+			}
 		}
 	}
 }
@@ -473,7 +595,9 @@ func (w *Watcher) process(event fsnotify.Event) {
 			// the test file. Nothing else is ever added explicitly, so a
 			// file merely renamed over in a watched directory is left alone.
 			if w.isTestFile(abs) {
+				w.watchMu.Lock()
 				_ = w.fsWatcher.Add(abs)
+				w.watchMu.Unlock()
 			}
 		case errors.Is(err, fs.ErrNotExist):
 			// Really gone: the test file leaves the watched set. Tests that
@@ -505,6 +629,7 @@ func (w *Watcher) forgetTest(abs string) {
 		return
 	}
 	delete(w.testFiles, abs)
+	delete(w.testStates, abs)
 	delete(w.loads, abs)
 	for _, set := range w.dependencies {
 		delete(set, abs)
