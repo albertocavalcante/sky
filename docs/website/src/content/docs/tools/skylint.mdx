@@ -214,7 +214,7 @@ The tables below organize rules by their logical purpose. The actual category as
 
 ## Configuration
 
-Create a `.skylint.json` file in your project root:
+skylint uses `.skylint.json` when present, otherwise the `[lint]` table in the discovered `sky.toml`, `config.sky`, or `sky.star`. JSON takes precedence and produces a notice. An explicit `--config` selects a JSON file. For example:
 
 ```json
 {
@@ -232,6 +232,8 @@ Create a `.skylint.json` file in your project root:
 | `disable` | Rules to disable (supports glob patterns like `native-*`) |
 | `warnings_as_errors` | Treat warnings as errors |
 | `rules` | Per-rule overrides: `severity` and `options` |
+
+The optional top-level `$schema` string is accepted for editor integration and ignored by skylint.
 
 Keys other than those above (and `severity` / `options` under a rule) are an
 error that names the key and the file, with a suggestion for near misses such

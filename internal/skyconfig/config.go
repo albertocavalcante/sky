@@ -83,7 +83,7 @@ type CoverageConfig struct {
 	Output string `json:"output" toml:"output"`
 }
 
-// LintConfig contains linter configuration (for future use).
+// LintConfig contains unified linter configuration.
 type LintConfig struct {
 	// Enable is a list of rules or categories to enable.
 	Enable []string `json:"enable" toml:"enable"`

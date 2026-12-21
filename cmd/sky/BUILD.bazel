@@ -49,6 +49,7 @@ go_test(
     name = "sky_test",
     srcs = ["main_test.go"],
     embed = [":sky_lib"],
+    deps = ["//internal/cmd/skylint"],
 )
 
 # Full build - all tools embedded
