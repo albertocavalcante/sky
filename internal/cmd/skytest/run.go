@@ -430,7 +430,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	}
 
 	if runErr != nil {
-		writef(stderr, "skytest: %v\n", runErr)
+		writeRunError(stderr, runErr)
 		return exitError
 	}
 
@@ -494,6 +494,14 @@ func reportSelection(result *tester.RunResult, in selectionInput, stderr io.Writ
 
 // checkCoverageThreshold compares measured coverage with coverage.fail_under.
 // Like sky-ci, a report with no measured lines is "unavailable", not 100%.
+func writeRunError(w io.Writer, err error) {
+	text := strings.ReplaceAll(tester.FormatError(err), "##[", `#\x23[`)
+	text = strings.ReplaceAll(text, "\r", `\r`)
+	for _, line := range strings.Split(text, "\n") {
+		writef(w, "skytest: %s\n", line)
+	}
+}
+
 func checkCoverageThreshold(report *coverage.Report, threshold float64, enabled bool, stderr io.Writer) int {
 	if !enabled {
 		writef(stderr, "skytest: warning: coverage.fail_under=%.1f is set but coverage is not enabled (use -coverage); threshold not enforced\n", threshold)
@@ -725,7 +733,7 @@ func runTests(
 
 		fileResult, err := fileRunner.RunFile(absPath, src)
 		if err != nil {
-			writef(stderr, "skytest: %s: %v\n", file, err)
+			writeRunError(stderr, fmt.Errorf("%s: %w", file, err))
 			continue
 		}
 

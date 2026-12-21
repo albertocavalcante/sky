@@ -111,3 +111,17 @@ func TestReportersIncludeWrappedStarlarkBacktrace(t *testing.T) {
 		}
 	}
 }
+
+func TestErrorTextIncludesNestedLoadFrames(t *testing.T) {
+	thread := &starlark.Thread{Name: "test"}
+	thread.Load = func(thread *starlark.Thread, _ string) (starlark.StringDict, error) {
+		return starlark.ExecFile(thread, "inner.star", "def inner():\n    fail('boom')\ninner()\n", nil)
+	}
+	_, err := starlark.ExecFile(thread, "outer.star", "load('inner.star', 'x')\n", nil)
+	text := errorText(err)
+	for _, want := range []string{"inner.star", "outer.star", "inner", "boom"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in %s", want, text)
+		}
+	}
+}

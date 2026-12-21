@@ -601,18 +601,40 @@ var errorLocationPattern = regexp.MustCompile(`^([^\n]*\.(?:star|bzl)):([0-9]+)(
 
 // errorText retains wrapped/joined error context while exposing Starlark frames.
 func errorText(err error) string {
+	return FormatError(err)
+}
+
+// FormatError preserves error context and includes the deepest Starlark trace
+// from each branch of a wrapped or joined error.
+func FormatError(err error) string {
 	if err == nil {
 		return ""
 	}
-	var evalErr *starlark.EvalError
-	if errors.As(err, &evalErr) {
-		trace := evalErr.Backtrace()
-		if err == evalErr {
-			return trace
+	var traces []string
+	var visit func(error) bool
+	visit = func(current error) bool {
+		if current == nil {
+			return false
 		}
-		return err.Error() + "\n" + trace
+		found := false
+		if multi, ok := current.(interface{ Unwrap() []error }); ok {
+			for _, child := range multi.Unwrap() {
+				found = visit(child) || found
+			}
+		} else if child := errors.Unwrap(current); child != nil {
+			found = visit(child)
+		}
+		if evalErr, ok := current.(*starlark.EvalError); ok && !found {
+			traces = append(traces, evalErr.Backtrace())
+			return true
+		}
+		return found
 	}
-	return err.Error()
+	visit(err)
+	if len(traces) == 0 {
+		return err.Error()
+	}
+	return err.Error() + "\n" + strings.Join(traces, "\n")
 }
 
 // parseErrorLocation tries to extract file and line number from an error.
