@@ -138,6 +138,9 @@ func TestUnifiedFileAppliesWithGit(t *testing.T) {
 		"sub/my file.bzl", "sub/t\tb.bzl", `sub/q"b.bzl`, `sub/back\slash.bzl`, "sub/n\nl.bzl"}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && name == `sub/back\slash.bzl` {
+				t.Skip("backslash is a path separator on Windows")
+			}
 			real := filepath.Join(wd, "sub", filepath.Base(filepath.Clean(name)))
 			if err := os.WriteFile(real, []byte("a\nb"), 0o644); err != nil {
 				t.Skipf("filesystem rejects the name: %v", err)
