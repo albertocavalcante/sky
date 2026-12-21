@@ -157,8 +157,14 @@ func renderParsedDocstring(w io.Writer, fn FunctionDoc) {
 		writef(w, "%s\n\n", escapeBlock(p.Description))
 	}
 
-	if rows := argRows(fn); len(rows) > 0 {
+	rows := argRows(fn)
+	if len(rows) > 0 || p.ArgsText != "" {
 		writeln(w, "**Arguments:**\n")
+		if p.ArgsText != "" {
+			writef(w, "%s\n\n", escapeBlock(p.ArgsText))
+		}
+	}
+	if len(rows) > 0 {
 		writeln(w, "| Name | Description |")
 		writeln(w, "|------|-------------|")
 		for _, row := range rows {
@@ -177,8 +183,11 @@ func renderParsedDocstring(w io.Writer, fn FunctionDoc) {
 		writef(w, "%s\n\n", escapeBlock(p.Yields))
 	}
 
-	if len(p.Raises) > 0 {
+	if len(p.Raises) > 0 || p.RaisesText != "" {
 		writeln(w, "**Raises:**\n")
+		if p.RaisesText != "" {
+			writef(w, "%s\n\n", escapeBlock(p.RaisesText))
+		}
 		for _, name := range sortedKeys(p.Raises) {
 			writef(w, "- %s: %s\n", mdfence.Code(name), escapeInline(p.Raises[name], false))
 		}

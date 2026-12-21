@@ -165,8 +165,10 @@ skydoc -format json lib.star
           "name": "The name parameter description.",
           "count": "How many times to repeat."
         },
+        "ArgsText": "",
         "Returns": "A formatted string result.",
-        "Raises": {}
+        "Raises": {},
+        "RaisesText": ""
       },
       "Params": [
         {"Name": "name", "Default": "", "HasDefault": false},
@@ -185,6 +187,14 @@ sections not present in a docstring appear as empty values; the full
 `Parsed` object is abridged above). Docstrings are dedented, and `Default` and global
 `Value` fields hold source text. Global values longer than 50 characters are
 truncated with `...`.
+
+Lists are never `null`: a file without globals or functions has `"Globals": []`
+or `"Functions": []`, and a function without parameters has `"Params": []`.
+Text in an `Args:` or `Raises:` section that is not a `name:` entry (lines
+before the first entry) is kept in `ArgsText` and `RaisesText`, and shown above
+the arguments table and the raises list in Markdown. A line before the first
+entry that contains a colon (`See: guide`) is read as an entry named `See`,
+and text after an entry belongs to that entry's description.
 
 ## Documenting Different Elements
 

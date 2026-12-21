@@ -151,8 +151,11 @@ func formatFunctionHover(fn docgen.FunctionDoc) string {
 		if fn.Parsed.Description != "" {
 			b.WriteString("\n" + docgen.EscapeMarkdown(fn.Parsed.Description) + "\n")
 		}
-		if len(fn.Parsed.Args) > 0 {
+		if len(fn.Parsed.Args) > 0 || fn.Parsed.ArgsText != "" {
 			b.WriteString("\n**Args:**\n")
+			if fn.Parsed.ArgsText != "" {
+				b.WriteString(docgen.EscapeMarkdown(fn.Parsed.ArgsText) + "\n")
+			}
 			seen := make(map[string]bool)
 			var names []string
 			for _, p := range fn.Params {
