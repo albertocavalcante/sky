@@ -123,7 +123,7 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 		if workspace == nil || i >= len(load.From) {
 			return id, nil, nil
 		}
-		source := resolveLoadPath(load.Module.Value, path, workspace.root)
+		source := resolveLoadPath(load.Module.Value, path, workspace.root, s.repositoryMarkers(path)...)
 		if source == "" {
 			module := load.Module.Value
 			if strings.HasPrefix(module, "@") && !strings.HasPrefix(module, "@//") && !strings.HasPrefix(module, "@@//") {

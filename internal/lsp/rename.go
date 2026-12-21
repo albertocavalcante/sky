@@ -137,6 +137,14 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 	if exported := externallyRelevantBinding(file, target); exported != "" && !privateImpl && !s.macroWorkspaceSafe(ctx, path, file, target, doc) {
 		importers := s.knownRenameImporters(ctx, path, exported)
 		message := fmt.Sprintf("cannot rename %q: workspace-wide references cannot be verified", word)
+		if def, ok := target.scope.(*build.DefStmt); ok && namedParam(def, target.name) {
+			s.mu.RLock()
+			root := s.rootURI
+			s.mu.RUnlock()
+			if above := s.repositoryAbove(path, root); above != "" {
+				message += fmt.Sprintf("; its repository extends above the opened folder: open %s to check all callers", above)
+			}
+		}
 		if len(importers) > 0 {
 			message += "; possible importers: " + strings.Join(importers, ", ")
 		}
@@ -339,8 +347,8 @@ func (s *Server) knownRenameImporters(ctx context.Context, path, name string) []
 				if from.Name != name {
 					continue
 				}
-				resolved := resolveLoadPath(load.Module.Value, p, root)
-				if resolved == "" || filepath.Clean(resolved) == filepath.Clean(path) {
+				resolved := resolveLoadPath(load.Module.Value, p, root, s.repositoryMarkers(p)...)
+				if resolved == "" || loadMayReach(load.Module.Value, p, path) {
 					found = append(found, p)
 					break
 				}
