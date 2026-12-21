@@ -470,6 +470,14 @@ func TestStore_StaleRelativePathResolvesInStore(t *testing.T) {
 	t.Chdir(other)
 
 	p, err := s.FindPlugin("foo")
+	if runtime.GOOS == "windows" {
+		// Migration must reject the missing managed legacy file, rather than
+		// selecting the lookalike in the working directory or another .exe.
+		if p != nil || !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("find: %v, %v", p, err)
+		}
+		return
+	}
 	if err != nil || p == nil {
 		t.Fatalf("find: %v, %v", p, err)
 	}
