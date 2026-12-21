@@ -76,7 +76,7 @@ func TestAsyncDiagnosticsSuppressesStaleVersion(t *testing.T) {
 }
 
 func TestAsyncDiagnosticsCloseAndShutdownCancel(t *testing.T) {
-	for _, action := range []string{"close", "shutdown"} {
+	for _, action := range []string{"close", "shutdown", "stop"} {
 		t.Run(action, func(t *testing.T) {
 			s, out := publishRecorder(t)
 			s.diagnosticDelay = 0
@@ -94,14 +94,16 @@ func TestAsyncDiagnosticsCloseAndShutdownCancel(t *testing.T) {
 			waitDiagnosticTest(t, started)
 			if action == "close" {
 				_, _ = s.handleDidClose(context.Background(), json.RawMessage(`{"textDocument":{"uri":"`+uri+`"}}`))
-			} else {
+			} else if action == "shutdown" {
 				_, _ = s.handleShutdown(context.Background())
+			} else {
+				s.StopBackground()
 			}
 			unblock()
 			waitDiagnosticTest(t, done)
 			messages := decodeResponses(t, out.String())
-			if action == "shutdown" && len(messages) != 0 {
-				t.Fatalf("publish after shutdown: %v", messages)
+			if action != "close" && len(messages) != 0 {
+				t.Fatalf("publish after %s: %v", action, messages)
 			}
 			if action == "close" {
 				if len(messages) != 1 {
