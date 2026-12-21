@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -91,5 +92,59 @@ func TestRenameWorkspaceProofRejectsAmbiguity(t *testing.T) {
 				t.Fatalf("unsafe rename accepted: %v", result)
 			}
 		})
+	}
+}
+
+func TestRenameWorkspaceProofCaseVariantImporter(t *testing.T) {
+	root := t.TempDir()
+	source := "def macro(name):\n    return name\n"
+	actual := filepath.Join(root, "Defs.bzl")
+	if err := os.WriteFile(actual, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "defs.bzl")
+	if _, err := os.Stat(alias); err != nil {
+		t.Skip("filesystem is case-sensitive")
+	}
+	if err := os.WriteFile(filepath.Join(root, "use.bzl"), []byte("load(\":Defs.bzl\", \"macro\")\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(nil)
+	s.rootURI = pathToURI(root)
+	uri := pathToURI(alias)
+	openDoc(s, uri, source)
+	params, _ := json.Marshal(protocol.RenameParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: 0, Character: 11}, NewName: "label"})
+	if result, err := s.handleRename(context.Background(), params); err == nil && result != nil {
+		t.Fatalf("case-variant importer was ignored: %v", result)
+	}
+}
+
+func TestRenameWorkspaceProofGitMetadataBoundary(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "init", "--quiet", root).CombinedOutput(); err != nil {
+		t.Skipf("git init unavailable: %v: %s", err, out)
+	}
+	// An ordinary repository may contain objects too large to scan as source.
+	if err := os.WriteFile(filepath.Join(root, ".git", "large-object"), make([]byte, (2<<20)+1), 0644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "defs.bzl")
+	source := "def macro(name):\n    return name\n"
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(nil)
+	s.rootURI = pathToURI(root)
+	uri := pathToURI(path)
+	openDoc(s, uri, source)
+	params, _ := json.Marshal(protocol.RenameParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: 0, Character: 11}, NewName: "label"})
+	if result, err := s.handleRename(context.Background(), params); err != nil || result == nil {
+		t.Fatalf("rename in Git checkout: %v, %v", result, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "use.bzl"), []byte("load(\"//.git:defs.bzl\", \"macro\")\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := s.handleRename(context.Background(), params); err == nil && result != nil {
+		t.Fatalf("load into excluded metadata accepted: %v", result)
 	}
 }

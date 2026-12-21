@@ -353,8 +353,9 @@ Rename refuses, with a message, when it cannot prove the edit is safe:
 <Aside type="caution">
 Rename edits only the current file. Cross-file edits are not yet supported, so
 public bindings and escaping file-scope function parameters are refused. The
-workspace scan includes open unsaved buffers, but cannot account for consumers
-outside the workspace or edits made after its snapshot.
+workspace scan includes open unsaved buffers and excludes the root `.git`
+metadata directory. Loads into that directory are refused. The scan cannot
+account for consumers outside the workspace or edits made after its snapshot.
 </Aside>
 
 ## File Kind Detection

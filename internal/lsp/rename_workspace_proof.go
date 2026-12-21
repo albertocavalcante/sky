@@ -54,11 +54,25 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 		docs[uri] = d
 	}
 	s.mu.RUnlock()
+	if len(docs) > 256 {
+		return false
+	}
 	if !strings.HasPrefix(rootURI, "file://") || !strings.HasPrefix(doc.URI, "file://") {
 		return false
 	}
 	root := filepath.Clean(uriToPath(rootURI))
 	path = filepath.Clean(path)
+	inGitMetadata := func(p string) bool {
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return true
+		}
+		first := strings.Split(filepath.ToSlash(rel), "/")[0]
+		return strings.EqualFold(first, ".git")
+	}
+	if inGitMetadata(path) {
+		return false
+	}
 	if !filepath.IsAbs(root) || !withinWorkspace(root, path) || docs[doc.URI] != doc {
 		return false
 	}
@@ -78,7 +92,7 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 			return false
 		}
 		p := filepath.Clean(uriToPath(uri))
-		if !withinWorkspace(root, p) {
+		if !withinWorkspace(root, p) || inGitMetadata(p) {
 			return false
 		}
 		if _, exists := open[p]; exists {
@@ -115,6 +129,14 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 			if !info.IsDir() && !info.Mode().IsRegular() {
 				return os.ErrInvalid
 			}
+			// Root .git is metadata, outside the proof's documented source
+			// boundary; never follow links into it or resolve loads to it.
+			if p == filepath.Join(root, ".git") {
+				if info.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			entries = append(entries, entry{p, info})
 			return nil
 		})
@@ -133,10 +155,18 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 			diskInfo[e.path] = e.info
 		}
 	}
-	// A hard-linked spelling can load the same file through a different label.
-	if sourceInfo := diskInfo[path]; sourceInfo != nil {
-		for p, info := range diskInfo {
-			if p != path && os.SameFile(sourceInfo, info) {
+	// Reject ambiguous path spellings, including case variants and hard links.
+	// This also prevents a differently spelled open buffer from being ignored.
+	for p := range open {
+		info, err := os.Stat(p)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+		for diskPath, disk := range diskInfo {
+			if diskPath != p && os.SameFile(info, disk) {
 				return false
 			}
 		}
@@ -173,7 +203,7 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 				continue
 			}
 			resolved := resolveLoadPath(load.Module.Value, p, rootURI)
-			if resolved == "" || !exists[filepath.Clean(resolved)] {
+			if resolved == "" || inGitMetadata(resolved) || !exists[filepath.Clean(resolved)] {
 				return false
 			}
 			for _, from := range load.From {
