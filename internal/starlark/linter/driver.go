@@ -47,6 +47,9 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 		Errors:   []FileError{},
 	}
 
+	// Workspace discovery is cached only for this run, so later editor changes
+	// to workspace markers are observed by the next operation.
+	locator := newWorkspaceLocator()
 	// Process each file
 	for _, path := range files {
 		// Check for context cancellation
@@ -61,7 +64,7 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 		if err != nil {
 			err = fmt.Errorf("reading file: %w", err)
 		} else {
-			findings, err = d.RunContent(path, content)
+			findings, err = d.runContent(path, content, locator, "", false)
 			if d.CaptureSources && len(findings) > 0 {
 				result.Sources[path] = content
 			}
@@ -87,6 +90,16 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 // (multifile rules, e.g. checks on loaded modules) may still read those
 // dependencies from disk.
 func (d *Driver) RunContent(path string, content []byte) ([]Finding, error) {
+	return d.runContent(path, content, newWorkspaceLocator(), "", false)
+}
+
+// RunContentInWorkspace confines dependency reads to the supplied workspace.
+// An empty root disables dependency reads and ancestor discovery.
+func (d *Driver) RunContentInWorkspace(path string, content []byte, root string) ([]Finding, error) {
+	return d.runContent(path, content, newWorkspaceLocator(), root, true)
+}
+
+func (d *Driver) runContent(path string, content []byte, locator *workspaceLocator, limit string, bounded bool) ([]Finding, error) {
 	// Classify the file to determine its kind
 	classification, err := d.classifier.Classify(path)
 	if err != nil {
@@ -101,6 +114,45 @@ func (d *Driver) RunContent(path string, content []byte) ([]Finding, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parsing file: %w", err)
 	}
+
+	// Populate buildtools' workspace and package context without reading the
+	// primary file again: content remains authoritative for editor buffers.
+	readRoot := ""
+	if !bounded || limit != "" {
+		file.WorkspaceRoot, file.Pkg, file.Label = locator.locate(path, limit)
+		readRoot = file.WorkspaceRoot
+		if readRoot == "" {
+			if bounded {
+				readRoot = limit
+			} else {
+				readRoot, _ = os.Getwd()
+			}
+			abs, err := filepath.Abs(path)
+			rootAbs, rootErr := filepath.Abs(readRoot)
+			if err != nil || rootErr != nil || !withinRoot(rootAbs, abs) {
+				readRoot = ""
+			}
+		}
+	}
+	var rootHandle *os.Root
+	if readRoot != "" {
+		if bounded {
+			boundary, err := os.OpenRoot(limit)
+			if err == nil {
+				rel, relErr := filepath.Rel(limit, readRoot)
+				if relErr == nil && (rel == "." || filepath.IsLocal(rel)) {
+					rootHandle, _ = boundary.OpenRoot(rel)
+				}
+				_ = boundary.Close()
+			}
+		} else {
+			rootHandle, _ = os.OpenRoot(readRoot)
+		}
+	}
+	if rootHandle != nil {
+		defer func() { _ = rootHandle.Close() }()
+	}
+	readFile := workspaceReader(rootHandle)
 
 	// Parse suppression comments
 	suppressionParser := NewSuppressionParserForFile(content, file)
@@ -133,6 +185,7 @@ func (d *Driver) RunContent(path string, content []byte) ([]Finding, error) {
 			FilePath: path,
 			FileKind: classification.FileKind,
 			Content:  content,
+			ReadFile: readFile,
 			Config:   config,
 			Report: func(f Finding) {
 				// Set the file path

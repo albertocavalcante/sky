@@ -12,6 +12,7 @@ go_library(
         "reporter_json.go",
         "rule.go",
         "suppress.go",
+        "workspace.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/linter",
     visibility = ["//:__subpackages__"],
