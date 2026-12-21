@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/bazelbuild/buildtools/build"
@@ -741,5 +742,50 @@ func TestSemanticTokensIfElifElseRanges(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSemanticTokensPreservedOnSyntaxErrorRegression(t *testing.T) {
+	tokens := tokenizeContent("value = 1\nbroken = (\n")
+	if len(tokens) == 0 {
+		t.Fatal("syntax error erased tokens from valid preceding line")
+	}
+}
+
+func TestSemanticFallbackUsesUTF16AndSkipsStringContents(t *testing.T) {
+	content := "if True:\r\n    value = \"😀if\" # 😀 note\r\n    broken = (\r\n"
+	tokens := tokenizeContent(content)
+	foundComment, foundString := false, false
+	for _, token := range tokens {
+		if token.Line == 1 && token.Type == TokenString {
+			foundString = true
+			if token.StartChar != 12 || token.Length != 6 {
+				t.Errorf("string token: %+v", token)
+			}
+		}
+		if token.Line == 1 && token.Type == TokenComment {
+			foundComment = true
+			if token.StartChar != 19 || token.Length != 9 {
+				t.Errorf("comment token: %+v", token)
+			}
+		}
+		if token.Line == 1 && token.Type == TokenKeyword {
+			t.Errorf("keyword inside string: %+v", token)
+		}
+	}
+	if !foundComment || !foundString {
+		t.Fatalf("missing tokens: %+v", tokens)
+	}
+}
+
+func TestSemanticFallbackDoesNotTokenizeNumericSuffixes(t *testing.T) {
+	content := "x = 1.5; y = 1e+5; z = .5; hex = 0x25; okay = 42\nbroken = (\n"
+	numbers := filterByType(tokenizeContent(content), TokenNumber)
+	if len(numbers) != 1 || numbers[0].Length != 2 {
+		t.Fatalf("expected only the complete integer 42, got %+v", numbers)
+	}
+	line := strings.Split(content, "\n")[0]
+	if numbers[0].StartChar != uint32(strings.Index(line, "42")) {
+		t.Fatalf("number starts at %d", numbers[0].StartChar)
 	}
 }

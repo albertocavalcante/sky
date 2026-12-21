@@ -17,7 +17,7 @@ import (
 // handleSemanticTokensFull handles textDocument/semanticTokens/full requests.
 func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.SemanticTokensParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
@@ -51,7 +51,7 @@ func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMe
 // handleSemanticTokensRange handles textDocument/semanticTokens/range requests.
 func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.SemanticTokensRangeParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
@@ -123,10 +123,9 @@ func tokenizeContentWith(content string, overlapping bool, rules builtins.Semant
 	// Parse the file
 	file, err := parseDefault("", []byte(content))
 	if err != nil {
-		// Even with errors, try to tokenize what we can
-		// For now, just return empty
+		// Preserve only lexically certain tokens while the file is incomplete.
 		log.Printf("semantic tokenize parse error: %v", err)
-		return tokens
+		return lexicalSemanticFallback(content)
 	}
 
 	// Build global scope
@@ -152,6 +151,101 @@ func tokenizeContentWith(content string, overlapping bool, rules builtins.Semant
 	}
 
 	return tokensToUTF16(tokens, globalScope.lines)
+}
+
+// lexicalSemanticFallback highlights unambiguous lexical categories without
+// guessing bindings in an invalid or incomplete syntax tree.
+func lexicalSemanticFallback(content string) []SemanticToken {
+	var tokens []SemanticToken
+	line, col := 0, 0
+	advance := func(text string) {
+		for _, r := range text {
+			switch r {
+			case '\n':
+				line++
+				col = 0
+			case '\r':
+			default:
+				col++
+			}
+		}
+	}
+	emit := func(text string, typ uint32) {
+		for n, part := range strings.Split(text, "\n") {
+			part = strings.TrimSuffix(part, "\r")
+			start := 0
+			if n == 0 {
+				start = col
+			}
+			if size := utf8.RuneCountInString(part); size > 0 {
+				tokens = append(tokens, SemanticToken{Line: uint32(line + n), StartChar: uint32(start), Length: uint32(size), Type: typ})
+			}
+		}
+	}
+	for i := 0; i < len(content); {
+		if next, _, trivia := skipCompletionTrivia(content, i, len(content)); trivia {
+			kind := TokenString
+			if content[i] == '#' {
+				kind = TokenComment
+			}
+			emit(content[i:next], kind)
+			advance(content[i:next])
+			i = next
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(content[i:])
+		if r >= '0' && r <= '9' {
+			end := i + size
+			for end < len(content) && content[end] >= '0' && content[end] <= '9' {
+				end++
+			}
+			// Emit only complete standalone decimal integers. A digit run
+			// after '.', an identifier, or an exponent sign is part of a
+			// larger numeric lexeme and must not be highlighted in isolation.
+			standalone := true
+			if i > 0 {
+				prev, _ := utf8.DecodeLastRuneInString(content[:i])
+				if prev == '.' || isIdentRune(prev) {
+					standalone = false
+				}
+				if (prev == '+' || prev == '-') && i >= 2 && (content[i-2] == 'e' || content[i-2] == 'E') {
+					standalone = false
+				}
+			}
+			if end < len(content) {
+				next, _ := utf8.DecodeRuneInString(content[end:])
+				if next == '.' || isIdentRune(next) {
+					standalone = false
+				}
+			}
+			if standalone {
+				emit(content[i:end], TokenNumber)
+			}
+			advance(content[i:end])
+			i = end
+			continue
+		}
+		if isIdentRune(r) {
+			end := i + size
+			for end < len(content) {
+				rr, n := utf8.DecodeRuneInString(content[end:])
+				if !isIdentRune(rr) {
+					break
+				}
+				end += n
+			}
+			word := content[i:end]
+			if isKeyword(word) && word != "True" && word != "False" && word != "None" {
+				emit(word, TokenKeyword)
+			}
+			advance(word)
+			i = end
+			continue
+		}
+		advance(content[i : i+size])
+		i += size
+	}
+	return tokensToUTF16(tokens, newLineIndex(content))
 }
 
 // tokensToUTF16 converts token columns and lengths from rune counts (as

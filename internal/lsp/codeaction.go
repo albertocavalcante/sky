@@ -13,7 +13,7 @@ import (
 // handleCodeAction returns code actions (quick fixes) for diagnostics in the given range.
 func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.CodeActionParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 

@@ -17,7 +17,7 @@ import (
 
 func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.CompletionParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, fmt.Errorf("parsing completion params: %w", err)
 	}
 
@@ -34,6 +34,11 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 	s.mu.RUnlock()
 
 	if !ok {
+		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
+	}
+
+	offset := lineCharToOffset(content, int(p.Position.Line), int(p.Position.Character))
+	if offset >= 0 && completionInCommentOrString(content, offset) {
 		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
 	}
 

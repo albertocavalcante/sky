@@ -26,7 +26,7 @@ func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage, s
 
 func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (any, error) {
 	var p protocol.DefinitionParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 

@@ -574,10 +574,7 @@ func (c *Conn) respond(req *Request, result any, err error) {
 		if errors.As(err, &rpcErr) {
 			resp.Error = rpcErr
 		} else {
-			resp.Error = &ResponseError{
-				Code:    CodeInternalError,
-				Message: err.Error(),
-			}
+			resp.Error = &ResponseError{Code: CodeInternalError, Message: err.Error()}
 		}
 	} else {
 		resp.Result = result

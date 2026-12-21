@@ -31,7 +31,7 @@ var DefaultInlayHintConfig = InlayHintConfig{
 // handleInlayHint handles textDocument/inlayHint requests.
 func (s *Server) handleInlayHint(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.InlayHintParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 

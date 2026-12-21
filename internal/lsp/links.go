@@ -15,7 +15,7 @@ import (
 // handleDocumentLink returns document links for load() statements.
 func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.DocumentLinkParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 

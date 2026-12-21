@@ -114,3 +114,59 @@ func TestInvalidRequestPreservesValidID(t *testing.T) {
 		}
 	}
 }
+
+func TestBadParamsReturnsInvalidParamsRegression(t *testing.T) {
+	server := NewServer(nil)
+	server.initialized = true
+	req := &Request{JSONRPC: "2.0", ID: rawID(9), Method: "textDocument/completion", Params: json.RawMessage(`"wrong-type"`)}
+	result, err := server.Handle(context.Background(), req)
+	var out syncBuffer
+	conn := NewConn(&mockConn{Reader: strings.NewReader(""), Writer: &out}, server)
+	out.conn = conn
+	conn.respond(req, result, err)
+	responses := decodeResponses(t, out.String())
+	if len(responses) != 1 {
+		t.Fatalf("responses: %v", responses)
+	}
+	var responseError ResponseError
+	if err := json.Unmarshal(responses[0]["error"], &responseError); err != nil {
+		t.Fatal(err)
+	}
+	if responseError.Code != CodeInvalidParams {
+		t.Errorf("got code %d, want %d", responseError.Code, CodeInvalidParams)
+	}
+}
+
+func TestInternalJSONErrorRemainsInternal(t *testing.T) {
+	var destination string
+	err := json.Unmarshal([]byte(`42`), &destination)
+	var out syncBuffer
+	conn := NewConn(&mockConn{Reader: strings.NewReader(""), Writer: &out}, HandlerFunc(func(context.Context, *Request) (any, error) { return nil, nil }))
+	out.conn = conn
+	conn.respond(&Request{ID: rawID(1)}, nil, err)
+	responses := decodeResponses(t, out.String())
+	var responseError ResponseError
+	if len(responses) != 1 {
+		t.Fatalf("responses: %v", responses)
+	}
+	if err := json.Unmarshal(responses[0]["error"], &responseError); err != nil {
+		t.Fatal(err)
+	}
+	if responseError.Code != CodeInternalError {
+		t.Errorf("got code %d, want internal error", responseError.Code)
+	}
+}
+
+func TestInvalidParamsErrorIsBounded(t *testing.T) {
+	server := NewServer(nil)
+	server.initialized = true
+	params := json.RawMessage(`{"textDocument":{"uri":"file:///x.star"},"position":{"line":` + strings.Repeat("9", 100000) + `,"character":0}}`)
+	_, err := server.Handle(context.Background(), &Request{Method: "textDocument/completion", Params: params})
+	var response *ResponseError
+	if !errors.As(err, &response) || response.Code != CodeInvalidParams {
+		t.Fatalf("got %v", err)
+	}
+	if len(response.Message) > 200 {
+		t.Fatalf("error message is %d bytes", len(response.Message))
+	}
+}

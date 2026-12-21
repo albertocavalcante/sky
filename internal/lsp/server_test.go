@@ -822,3 +822,30 @@ func TestDefinitionLexicalPositions(t *testing.T) {
 		})
 	}
 }
+
+func TestSecondInitializeRejectedRegression(t *testing.T) {
+	server := NewServer(nil)
+	for _, req := range []*Request{{Method: "initialize", Params: json.RawMessage(`{}`)}, {Method: "initialized", Params: json.RawMessage(`{}`)}} {
+		if _, err := server.Handle(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := server.Handle(context.Background(), &Request{Method: "initialize", Params: json.RawMessage(`{}`)})
+	responseError, ok := err.(*ResponseError)
+	if !ok || responseError.Code != CodeInvalidRequest {
+		t.Fatalf("second initialize: %v", err)
+	}
+}
+
+func TestDuplicateInitializeBeforeInitializedNotification(t *testing.T) {
+	server := NewServer(nil)
+	req := &Request{Method: "initialize", Params: json.RawMessage(`{}`)}
+	if _, err := server.Handle(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	_, err := server.Handle(context.Background(), req)
+	response, ok := err.(*ResponseError)
+	if !ok || response.Code != CodeInvalidRequest {
+		t.Fatalf("duplicate initialize: %v", err)
+	}
+}

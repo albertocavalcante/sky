@@ -27,13 +27,14 @@ type Server struct {
 	conn atomic.Pointer[Conn]
 
 	// State
-	mu          sync.RWMutex
-	initialized bool
-	shutdown    bool
-	exited      bool
-	exitCode    int
-	documents   map[string]*Document
-	rootURI     string
+	mu                sync.RWMutex
+	initialized       bool
+	initializeStarted bool
+	shutdown          bool
+	exited            bool
+	exitCode          int
+	documents         map[string]*Document
+	rootURI           string
 
 	// overlappingTokens is true when the client advertised
 	// textDocument.semanticTokens.overlappingTokenSupport.
@@ -285,15 +286,38 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 	}
 }
 
+// unmarshalParams identifies client parameter decoding errors at the boundary.
+func unmarshalParams(raw json.RawMessage, dst any) error {
+	if err := json.Unmarshal(raw, dst); err != nil {
+		// encoding/json may include an arbitrarily long numeric literal.
+		message := err.Error()
+		const maxMessageBytes = 200
+		if len(message) > maxMessageBytes {
+			message = message[:maxMessageBytes-3]
+			for len(message) > 0 && !utf8.ValidString(message) {
+				message = message[:len(message)-1]
+			}
+			message += "..."
+		}
+		return &ResponseError{Code: CodeInvalidParams, Message: message}
+	}
+	return nil
+}
+
 // --- Lifecycle methods ---
 
 func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.InitializeParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, fmt.Errorf("parsing initialize params: %w", err)
 	}
 
 	s.mu.Lock()
+	if s.initializeStarted || s.initialized {
+		s.mu.Unlock()
+		return nil, &ResponseError{Code: CodeInvalidRequest, Message: "server already initialized"}
+	}
+	s.initializeStarted = true
 	s.overlappingTokens = p.Capabilities.TextDocument.SemanticTokens.OverlappingTokenSupport
 	s.snippetSupport = p.Capabilities.TextDocument.Completion.CompletionItem.SnippetSupport
 	if p.WorkspaceFolders != nil && len(*p.WorkspaceFolders) > 0 {

@@ -18,7 +18,7 @@ import (
 // handleReferences returns all references to the symbol at the given position.
 func (s *Server) handleReferences(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.ReferenceParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 

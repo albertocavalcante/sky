@@ -17,7 +17,7 @@ import (
 
 func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.HoverParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 

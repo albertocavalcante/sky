@@ -27,7 +27,7 @@ var starlarkKeywordSet = map[string]bool{
 // Returns a Range if the symbol can be renamed, or nil if not.
 func (s *Server) handlePrepareRename(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.PrepareRenameParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
@@ -72,7 +72,7 @@ func (s *Server) handlePrepareRename(ctx context.Context, params json.RawMessage
 // same-named variables in other scopes are left alone.
 func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.RenameParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 

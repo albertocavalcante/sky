@@ -12,7 +12,7 @@ import (
 
 func (s *Server) handleDidOpen(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.DidOpenTextDocumentParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
@@ -66,7 +66,7 @@ func applyContentChange(content string, c contentChange) string {
 
 func (s *Server) handleDidChange(ctx context.Context, params json.RawMessage) (any, error) {
 	var p didChangeParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
@@ -101,7 +101,7 @@ func (s *Server) handleDidChange(ctx context.Context, params json.RawMessage) (a
 
 func (s *Server) handleDidClose(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.DidCloseTextDocumentParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
@@ -131,7 +131,7 @@ func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any
 		TextDocument protocol.TextDocumentIdentifier `json:"textDocument"`
 		Text         *string                         `json:"text"`
 	}
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
