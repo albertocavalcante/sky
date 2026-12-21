@@ -1,0 +1,2 @@
+load("//tools:defs.bzl","my_rule")
+my_rule(name="sample",deps=["//z:dep","//a:dep"],srcs=["z.rs","a.rs"])

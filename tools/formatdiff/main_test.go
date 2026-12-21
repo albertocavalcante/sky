@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -133,6 +134,44 @@ func TestLoadCorpusRejectsBadLayout(t *testing.T) {
 	if _, err := loadCorpus(root); err == nil {
 		t.Fatal("want error for a file outside <dialect>/<type>/")
 	}
+	root = t.TempDir()
+	writeFile(t, filepath.Join(root, "bazell", "build", "f.txt"), "x")
+	if _, err := loadCorpus(root); err == nil || !strings.Contains(err.Error(), "unknown dialect") {
+		t.Fatalf("error = %v, want unknown dialect", err)
+	}
+}
+
+func TestBuckOracleUsesItsOwnCorpusAndInvocation(t *testing.T) {
+	requireShellScripts(t)
+	root := t.TempDir()
+	corpus := filepath.Join(root, "corpus")
+	writeFile(t, filepath.Join(corpus, "bazel", "build", "a.txt"), "other\n")
+	writeFile(t, filepath.Join(corpus, "buck2", "build", "b.txt"), "x=1\n")
+	writeFile(t, filepath.Join(corpus, "starlark", "star", "c.txt"), "plain\n")
+	oracle, sky := filepath.Join(root, "oracle"), filepath.Join(root, "sky")
+	writeFile(t, oracle, "#!/bin/sh\n[ \"$1\" = --config ] && [ \"$3\" = stdin ] && [ \"$4\" = --path ] && [ \"$5\" = BUCK ] || exit 9\ncat\n")
+	writeFile(t, sky, "#!/bin/sh\n[ \"$(basename \"$2\")\" = BUCK ] || exit 8\ncat \"$2\"\n")
+	config := filepath.Join(root, "config.json")
+	writeFile(t, config, "{}")
+	files, err := loadCorpusFor(corpus, "buck2")
+	if err != nil || len(files) != 1 || files[0].rel != "buck2/build/b.txt" {
+		t.Fatalf("files=%v err=%v", files, err)
+	}
+	results, err := compareBuck(context.Background(), files, sky, oracle, config)
+	if err != nil || len(results) != 2 || results[0].Status != statusMatch || results[1].Status != statusMatch {
+		t.Fatalf("results=%+v err=%v", results, err)
+	}
+}
+
+func TestAllowlistRequiresSelectedOracle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "allow.json")
+	writeFile(t, path, `[{"file":"buck2/build/x","engine":"cst","oracle":"starlark_fmt","reason":"example","issue":"#140","output_sha256":"`+goodHash+`"}]`)
+	if _, err := loadAllowlistFor(path, false, "starlark_fmt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadAllowlistFor(path, false, "buildifier"); err == nil {
+		t.Fatal("accepted another oracle's entry")
+	}
 }
 
 // fakeEnv sets up stand-in binaries: the oracle upper-cases its input, the
@@ -144,7 +183,15 @@ type fakeEnv struct {
 	corpus             string
 }
 
+func requireShellScripts(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture executables use POSIX shebang scripts; exercised on Unix CI")
+	}
+}
+
 func newFakeEnv(t *testing.T) *fakeEnv {
+	requireShellScripts(t)
 	dir := t.TempDir()
 	e := &fakeEnv{t: t, oracle: filepath.Join(dir, "oracle"), sky: filepath.Join(dir, "sky"), corpus: filepath.Join(dir, "corpus")}
 	writeFile(t, e.oracle, "#!/bin/sh\ntr a-z A-Z\n")
@@ -249,6 +296,7 @@ func TestUpdateRepinsHashes(t *testing.T) {
 }
 
 func TestRunTimeout(t *testing.T) {
+	requireShellScripts(t)
 	old := commandTimeout
 	commandTimeout = time.Second
 	t.Cleanup(func() { commandTimeout = old })
