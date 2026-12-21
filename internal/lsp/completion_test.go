@@ -136,6 +136,47 @@ func TestCompletion_BuiltinModules(t *testing.T) {
 	}
 }
 
+func TestCompletion_SclUniverse(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, prefix, label string
+		want                      bool
+	}{
+		{"core", "defs.scl", "le", "len", true},
+		{"host", "defs.scl", "vis", "visibility", true},
+		{"no json module", "defs.scl", "js", "json", false},
+		{"no json member", "defs.scl", "json.de", "decode", false},
+		{"bzl retains json", "defs.bzl", "js", "json", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newBundledServer()
+			s.initialized = true
+			uri := "file:///" + tc.path
+			s.documents[uri] = &Document{URI: uri, Content: tc.prefix}
+			params, err := json.Marshal(protocol.CompletionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+				Position:     protocol.Position{Character: uint32(len(tc.prefix))},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := s.handleCompletion(t.Context(), params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			list := result.(*protocol.CompletionList)
+			found := false
+			for _, item := range list.Items {
+				if item.Label == tc.label {
+					found = true
+				}
+			}
+			if found != tc.want {
+				t.Errorf("completion %q found=%v, want %v", tc.label, found, tc.want)
+			}
+		})
+	}
+}
+
 func TestCompletion_ModuleMembers(t *testing.T) {
 	// The bundled provider supplies modules; plain Starlark has none.
 	s := newBundledServer()
