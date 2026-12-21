@@ -73,6 +73,8 @@ jobs:
           # Use the system /var path rather than the scratch action's /Users
           # path so the /var -> /private/var regression is actually exercised.
           mac_tmp=$(getconf DARWIN_USER_TEMP_DIR)
+          # Some macOS builds return the resolved spelling.
+          if [[ "$mac_tmp" == /private/var/* ]]; then mac_tmp="/var/${mac_tmp#/private/var/}"; fi
           test_tmp=$(mktemp -d "${mac_tmp%/}/skyfmt.XXXXXX")
           trap 'rm -rf "$test_tmp"' EXIT
           physical_tmp=$(cd "$test_tmp" && pwd -P)
@@ -84,6 +86,7 @@ jobs:
           go version
           go test ./internal/cmd/skyfmt
           bazel --version
-          bazel --output_user_root="$test_tmp/bazel-root" --host_jvm_args=-Xmx2g test \
+          mkdir -p "$test_tmp/bazel-tests"
+          bazel --batch --output_user_root="$test_tmp/bazel-root" --host_jvm_args=-Xmx2g test \
             --test_tmpdir="$test_tmp/bazel-tests" --test_env=TMPDIR="$test_tmp/bazel-tests" \
             //internal/cmd/skyfmt:skyfmt_test
