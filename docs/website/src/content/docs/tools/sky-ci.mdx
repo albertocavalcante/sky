@@ -17,8 +17,9 @@ skytest -json -coverage -coverprofile coverage.json -r tests/ |
 `pipefail` preserves an error from either command. The threshold requires a
 fresh profile with measured lines. A threshold below zero or above 100 is
 invalid; zero disables enforcement. `sky-ci` returns 0 on success, 1 for test
-failures or insufficient coverage, and 2 for input, configuration or reporting
-errors. If flags are omitted, `[test.coverage]` configuration supplies the
+failures or insufficient coverage, and 2 for fatal input, configuration or
+reporting errors. GitHub summary and output file failures produce warnings
+without failing the command. If flags are omitted, `[test.coverage]` configuration supplies the
 profile path and threshold; explicit flags take precedence.
 
 | Flag | Purpose |
