@@ -4,11 +4,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"syscall"
 )
 
-// ReadRegularFile refuses special files. Nonblocking open avoids hanging if a
-// regular file is replaced by a FIFO between stat and open.
+// ReadRegularFile refuses special files. On Unix, nonblocking open also avoids
+// hanging if a regular file is replaced by a FIFO between stat and open.
 func ReadRegularFile(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -17,7 +16,7 @@ func ReadRegularFile(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular file")
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|sourceReadFlags(), 0)
 	if err != nil {
 		return nil, err
 	}
