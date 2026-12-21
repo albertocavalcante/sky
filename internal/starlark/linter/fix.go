@@ -6,15 +6,13 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"io"
 	"maps"
-	"os"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/diffutil"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // FixResult represents the result of applying fixes to a file.
@@ -183,7 +181,7 @@ func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, ma
 	}
 	var results []FixResult
 	for _, path := range slices.Sorted(maps.Keys(byFile)) {
-		content, err := readFixSource(path)
+		content, err := filekind.ReadRegularFile(path)
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", path, err)
 		}
@@ -224,7 +222,7 @@ func FixFiles(findings []Finding) ([]FixResult, error) {
 
 // fixFile applies fixes to a single file.
 func fixFile(path string, findings []Finding) (FixResult, error) {
-	content, err := readFixSource(path)
+	content, err := filekind.ReadRegularFile(path)
 	if err != nil {
 		return FixResult{}, fmt.Errorf("reading file: %w", err)
 	}
@@ -289,7 +287,7 @@ func WriteFixResults(results []FixResult) error {
 // This detects observed edits, but a portable path-based rename cannot be an
 // atomic compare-and-swap against a concurrent writer between check and rename.
 func checkFixSource(r FixResult) error {
-	current, err := readFixSource(r.Path)
+	current, err := filekind.ReadRegularFile(r.Path)
 	if err != nil {
 		return fmt.Errorf("checking %s: %w", r.Path, err)
 	}
@@ -297,22 +295,6 @@ func checkFixSource(r FixResult) error {
 		return fmt.Errorf("checking %s: source changed; re-run lint", r.Path)
 	}
 	return nil
-}
-
-func readFixSource(path string) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("not a regular file")
-	}
-	return io.ReadAll(f)
 }
 
 // FixableCount returns the number of findings that have fixes.
