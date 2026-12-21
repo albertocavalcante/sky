@@ -527,3 +527,31 @@ func TestWatcher_RenameRewatchesOnlyTestFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestPollDeletionOfTestDependencyInEitherOrder(t *testing.T) {
+	for _, pollFirst := range []bool{true, false} {
+		t.Run(fmt.Sprint("poll-first=", pollFirst), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "test_dep.star")
+			writeFile(t, path, "original")
+			w := &Watcher{testFiles: map[string]bool{path: true}, dependencies: map[string]map[string]bool{path: {"dependent": true}}, loads: map[string][]string{}, gone: map[string]bool{}, polled: map[string]fileState{path: statState(path)}}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if pollFirst {
+				if ev := w.pollChanges(); len(ev) != 0 {
+					t.Fatalf("unexpected early event: %v", ev)
+				}
+			}
+			w.forgetTest(path)
+			ev := w.pollChanges()
+			if len(ev) != 1 || ev[0].Name != path || ev[0].Op != fsnotify.Remove {
+				t.Fatalf("deletion events: %v", ev)
+			}
+			writeFile(t, path, "replacement")
+			ev = w.pollChanges()
+			if len(ev) != 1 || ev[0].Name != path || ev[0].Op != fsnotify.Create {
+				t.Fatalf("recreation events: %v", ev)
+			}
+		})
+	}
+}

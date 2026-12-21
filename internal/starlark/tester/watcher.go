@@ -452,11 +452,13 @@ func (w *Watcher) pollChanges() []fsnotify.Event {
 		if st, ok := w.polled[p]; !ok || st != before || now == before {
 			continue
 		}
-		w.polled[p] = now
 		if w.testFiles[p] {
-			// A test file that is also a dependency: fsnotify reports it.
+			// Preserve the last polled state until the fsnotify removal has
+			// removed the test from the watched set. Otherwise a poll that
+			// wins the race hides the deletion from dependent tests.
 			continue
 		}
+		w.polled[p] = now
 		op := fsnotify.Write
 		switch {
 		case !before.exists:
