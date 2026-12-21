@@ -185,3 +185,18 @@ func TestIssue218HTMLBlockInterruptsSpan(t *testing.T) {
 		t.Errorf("unsafe block boundary: %q", got)
 	}
 }
+
+func TestReturnsAndYieldsRemainDistinct(t *testing.T) {
+	doc := "Summary.\n\nReturns:\n    result value\n\nYields:\n    generated values\n"
+	p := ParseDocstring(doc)
+	if p.Returns != "result value" || p.Yields != "generated values" {
+		t.Fatalf("parsed=%+v", p)
+	}
+	var out bytes.Buffer
+	renderParsedDocstring(&out, FunctionDoc{Parsed: p})
+	for _, want := range []string{"**Returns:**", "result value", "**Yields:**", "generated values"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in %s", want, out.String())
+		}
+	}
+}
