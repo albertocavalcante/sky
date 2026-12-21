@@ -77,12 +77,7 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 		// A loaded binding shadows a builtin of the same name. Keep only
 		// the visible local binding, including when it is renamed by load().
 		loaded := getLoadedCompletions(scope(), prefix)
-		for _, item := range loaded {
-			items = slices.DeleteFunc(items, func(existing protocol.CompletionItem) bool {
-				return existing.Label == item.Label
-			})
-		}
-		items = append(items, loaded...)
+		items = mergeLoadedCompletions(items, loaded)
 	}
 
 	if !snippetSupport {
@@ -424,6 +419,23 @@ func getParameterCompletions(scope *completionScope, prefix string) []protocol.C
 		}
 	}
 	return items
+}
+
+// mergeLoadedCompletions gives loaded bindings precedence over builtins and
+// modules of the same name without repeatedly scanning the completion list.
+func mergeLoadedCompletions(items, loaded []protocol.CompletionItem) []protocol.CompletionItem {
+	if len(loaded) == 0 {
+		return items
+	}
+	names := make(map[string]struct{}, len(loaded))
+	for _, item := range loaded {
+		names[item.Label] = struct{}{}
+	}
+	items = slices.DeleteFunc(items, func(item protocol.CompletionItem) bool {
+		_, exists := names[item.Label]
+		return exists
+	})
+	return append(items, loaded...)
 }
 
 // getLoadedCompletions offers local load bindings visible at the cursor.
