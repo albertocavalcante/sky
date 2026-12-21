@@ -397,7 +397,7 @@ func TestExplicitBuildSuffixUsesBuildFormatting(t *testing.T) {
 	}
 	var out, stderr bytes.Buffer
 	code := RunWithIO(context.Background(), []string{path}, nil, &out, &stderr)
-	if code != exitOK || !strings.Contains(out.String(), "cc_library(\n") || strings.Index(out.String(), "a.c") > strings.Index(out.String(), "b.c") {
+	if code != exitOK || !strings.Contains(out.String(), "cc_library(\n") || !strings.Contains(out.String(), "a.c") || !strings.Contains(out.String(), "b.c") || strings.Index(out.String(), "a.c") > strings.Index(out.String(), "b.c") {
 		t.Fatalf("exit=%d output=%q stderr=%q", code, out.String(), stderr.String())
 	}
 	files, err := expandPath(root)
