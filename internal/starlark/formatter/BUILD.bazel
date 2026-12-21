@@ -7,6 +7,7 @@ go_library(
         "engine_buildtools.go",
         "engine_cst.go",
         "formatter.go",
+        "semantic_guard.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/formatter",
     visibility = ["//:__subpackages__"],
@@ -15,10 +16,12 @@ go_library(
         "//internal/starlark/filekind",
         "@com_github_albertocavalcante_bazel_cst_go//format/buildifier",
         "@com_github_albertocavalcante_buck2_cst_go//format/buildifier",
+        "@com_github_albertocavalcante_starlark_cst_go//lexer",
         "@com_github_albertocavalcante_starlark_cst_go//parser",
         "@com_github_albertocavalcante_starlark_cst_go//syntax",
         "@com_github_albertocavalcante_starlark_format_go//:starlark-format-go",
         "@com_github_bazelbuild_buildtools//build",
+        "@net_starlark_go//syntax",
     ],
 )
 
@@ -39,6 +42,7 @@ go_test(
         "//internal/starlark/filekind",
         "@com_github_bazelbuild_buildtools//build",
         "@com_github_bazelbuild_buildtools//tables",
+        "@net_starlark_go//starlark",
         "@net_starlark_go//syntax",
     ],
 )

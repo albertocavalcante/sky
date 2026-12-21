@@ -3,9 +3,9 @@
     "file": "buck2/build/comments_messy.BUCK.txt",
     "engine": "buildtools",
     "oracle": "starlark_fmt",
-    "reason": "Buildtools uses Bazel-style load-block separation and expands a short srcs list that starlark_fmt keeps compact.",
-    "issue": "#140",
-    "output_sha256": "cdbf118f6f2178568ff38a0dcfd2ba367a4babfa39e9ed72197d9669e398bbb8"
+    "reason": "Buildtools preserves original source list order, separates the load block and expands the short list; starlark_fmt sorts sources and keeps the list compact.",
+    "issue": "#140, #412",
+    "output_sha256": "7861211ae0eddda0340909881a5dcc5a44ebfac6325905dc96f85ef4c576e58d"
   },
   {
     "file": "buck2/build/comments_messy.BUCK.txt",
@@ -19,9 +19,9 @@
     "file": "buck2/build/rule_messy.BUCK.txt",
     "engine": "buildtools",
     "oracle": "starlark_fmt",
-    "reason": "Buildtools expands the short rule and lists and inserts a blank line after load; starlark_fmt keeps the rule compact.",
-    "issue": "#140",
-    "output_sha256": "0663a516d21cdabd93fb2e23fcfc7852741ed605524a90a66b9d2598e8909594"
+    "reason": "Buildtools preserves original keyword and string-list order, expands the short rule and lists, and separates the load block; starlark_fmt sorts and keeps the rule compact.",
+    "issue": "#140, #412",
+    "output_sha256": "bd5fa3d78e17be65803602127c36723b7d1a0aa42fe5acc1f300f873323538eb"
   },
   {
     "file": "buck2/build/rule_messy.BUCK.txt",

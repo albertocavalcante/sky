@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
+
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
@@ -282,5 +285,99 @@ func TestCSTUnicodeIdentifiers(t *testing.T) {
 	}
 	if out, err := formatter.CST.Format([]byte("α = 1\n"), "BUILD", filekind.KindBUILD); err != nil || string(out) != "α = 1\n" {
 		t.Fatalf("Unicode letter identifier: got %q, %v", out, err)
+	}
+}
+
+func TestBuckLabelsRetainTargetNames(t *testing.T) {
+	src := []byte(`cxx_library(
+    name = "x",
+    deps = ["//lib/foo:foo", "@cell//lib/foo:foo", "cell//lib/foo:foo"],
+)
+`)
+	for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
+		t.Run(engine.Name(), func(t *testing.T) {
+			out, err := engine.Format(src, "BUCK", filekind.KindBUCK)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, label := range []string{`"//lib/foo:foo"`, `"@cell//lib/foo:foo"`, `"cell//lib/foo:foo"`} {
+				if !strings.Contains(string(out), label) {
+					t.Errorf("Buck target %s missing from %s", label, out)
+				}
+			}
+			if engine.Name() == "buildtools" {
+				// Generic rewrites preserve explicit ordering instead of
+				// assuming Bazel's target attribute sorting semantics.
+				if strings.Index(string(out), `"//lib/foo:foo"`) > strings.Index(string(out), `"@cell//lib/foo:foo"`) {
+					t.Errorf("Buck dependency order changed: %s", out)
+				}
+			}
+		})
+	}
+	out, err := formatter.Buildtools.Format(src, "BUILD", filekind.KindBUILD)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `"//lib/foo"`) || strings.Contains(string(out), `"//lib/foo:foo"`) {
+		t.Fatalf("Bazel label normalization was lost: %s", out)
+	}
+}
+
+func TestFormatterPreservesNotComparisonMeaning(t *testing.T) {
+	for _, tc := range []struct {
+		expr string
+		b    starlark.Value
+	}{
+		{"not not a in b", starlark.NewList([]starlark.Value{starlark.MakeInt(2)})},
+		{"not not a not in b", starlark.NewList([]starlark.Value{starlark.MakeInt(1)})},
+		{"not not a == b", starlark.MakeInt(2)},
+		{"not not a < b", starlark.MakeInt(2)},
+		{"not a in b", starlark.NewList([]starlark.Value{starlark.MakeInt(2)})},
+		{"not (a == b)", starlark.MakeInt(2)},
+	} {
+		for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
+			t.Run(tc.expr+"/"+engine.Name(), func(t *testing.T) {
+				src := []byte("result = " + tc.expr + "\n")
+				eval := func(code []byte) (starlark.Value, error) {
+					globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, &starlark.Thread{}, "test.star", code, starlark.StringDict{"a": starlark.MakeInt(1), "b": tc.b})
+					return globals["result"], err
+				}
+				want, err := eval(src)
+				if err != nil {
+					t.Fatalf("input evaluation: %v", err)
+				}
+				out, err := engine.Format(src, "test.star", filekind.KindStarlark)
+				if err != nil {
+					// A formatter unable to preserve the binding must refuse
+					// to return a writable result.
+					if !errors.Is(err, formatter.ErrInvalidFormattedOutput) || !strings.Contains(err.Error(), "not/comparison binding") || out != nil || !strings.HasPrefix(tc.expr, "not not") {
+						t.Fatalf("unexpected formatting refusal: %q (%v)", out, err)
+					}
+					return
+				}
+				got, err := eval(out)
+				if err != nil {
+					t.Fatalf("output evaluation: %v; source=%s", err, out)
+				}
+				equal, err := starlark.Equal(want, got)
+				if err != nil || !equal {
+					t.Fatalf("formatted %q into %q: %v became %v (%v)", src, out, want, got, err)
+				}
+			})
+		}
+	}
+}
+
+func TestBuildtoolsRefusesUnverifiableComparisonInDialectFile(t *testing.T) {
+	src := []byte("x = {1, 2}\ndef f(a, b):\n    return not not a in b\n")
+	out, err := formatter.Buildtools.Format(src, "test.bzl", filekind.KindBzl)
+	if out != nil || !errors.Is(err, formatter.ErrInvalidFormattedOutput) || !strings.Contains(err.Error(), "cannot verify not/comparison binding") {
+		t.Fatalf("expected explicit refusal, got %q (%v)", out, err)
+	}
+	// The keyword must be an actual token. A string or comment containing
+	// "not" cannot trigger the guard on a dialect-specific file.
+	src = []byte("x={1,2} # not a comparison\ny = \"not\"\n")
+	if _, err := formatter.Buildtools.Format(src, "test.bzl", filekind.KindBzl); err != nil {
+		t.Fatalf("comment/string false positive: %v", err)
 	}
 }

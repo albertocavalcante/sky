@@ -94,6 +94,9 @@ func (cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, er
 	if err != nil {
 		return nil, fmt.Errorf("cst/%s: %w", mode, err)
 	}
+	if err := verifyComparisonBindings(src, out, path); err != nil {
+		return nil, err
+	}
 	if len(out) == 0 {
 		return out, nil
 	}
