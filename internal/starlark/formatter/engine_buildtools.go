@@ -3,6 +3,7 @@ package formatter
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -100,10 +101,9 @@ func formatCommentedConditional(src []byte, path string, kind filekind.Kind) ([]
 	if bytes.Equal(src, out) {
 		return out, nil
 	}
-	// The alternate engine may apply other rewrites to the file. Require
-	// identical syntax tokens, including significant newline/indent/dedent
-	// tokens, and identical comments attached to each token.
-	if !preservesTokensAndTrivia(src, out) {
+	// Prove that each protected conditional retains its tokens and comment
+	// ownership, while allowing unrelated formatter rewrites elsewhere.
+	if !preservesConditionalTrivia(src, out, path, kind) {
 		return nil, fmt.Errorf("%w: %s: cannot preserve conditional comments", ErrInvalidFormattedOutput, path)
 	}
 	formatted, err := parse(out, path, kind)
@@ -112,6 +112,9 @@ func formatCommentedConditional(src []byte, path string, kind filekind.Kind) ([]
 	}
 	if !hasCommentedConditional(formatted) {
 		return nil, fmt.Errorf("%w: %s: conditional comment layout changed", ErrInvalidFormattedOutput, path)
+	}
+	if err := verifyComparisonBindings(src, out, path); err != nil {
+		return nil, err
 	}
 	// Confirm the second default-engine pass would select the same path
 	// and return the same bytes.
@@ -125,22 +128,92 @@ func formatCommentedConditional(src []byte, path string, kind filekind.Kind) ([]
 	return out, nil
 }
 
-func preservesTokensAndTrivia(src, out []byte) bool {
-	// Both parsers accept an implicit final newline. Normalize that single
-	// boundary before comparing the significant layout tokens.
-	if len(src) > 0 && src[len(src)-1] != '\n' {
-		src = append(bytes.Clone(src), '\n')
+// conditionalTokens also records trivia on the first token after the
+// expression: the lexer can attach an end-of-line comment there.
+type conditionalTokens struct {
+	tokens    []lexer.Token
+	following []syntax.Trivia
+}
+
+func preservesConditionalTrivia(src, out []byte, path string, kind filekind.Kind) bool {
+	beforeFile, err := parse(src, path, kind)
+	if err != nil {
+		return false
+	}
+	afterFile, err := parse(out, path, kind)
+	if err != nil {
+		return false
 	}
 	before, beforeDiagnostics := lexer.Lex(src)
 	after, afterDiagnostics := lexer.Lex(out)
-	if len(beforeDiagnostics) != 0 || len(afterDiagnostics) != 0 {
+	if len(beforeDiagnostics) != 0 || len(afterDiagnostics) != 0 || !maps.Equal(commentCounts(before), commentCounts(after)) {
 		return false
 	}
-	return slices.EqualFunc(before, after, func(a, b lexer.Token) bool {
-		return a.Kind == b.Kind && a.Text == b.Text &&
-			slices.Equal(meaningfulTrivia(a.Leading), meaningfulTrivia(b.Leading)) &&
-			slices.Equal(meaningfulTrivia(a.Trailing), meaningfulTrivia(b.Trailing))
+	a, ok := protectedConditionals(beforeFile, before)
+	if !ok {
+		return false
+	}
+	b, ok := protectedConditionals(afterFile, after)
+	return ok && len(a) > 0 && slices.EqualFunc(a, b, func(x, y conditionalTokens) bool {
+		return slices.EqualFunc(x.tokens, y.tokens, equalTokenAndTrivia) && slices.Equal(x.following, y.following)
 	})
+}
+
+func commentCounts(tokens []lexer.Token) map[string]int {
+	counts := make(map[string]int)
+	for _, token := range tokens {
+		for _, list := range [][]syntax.Trivia{token.Leading, token.Trailing} {
+			for _, trivia := range list {
+				if trivia.Kind() == syntax.TriviaComment {
+					counts[trivia.Text()]++
+				}
+			}
+		}
+	}
+	return counts
+}
+
+func protectedConditionals(file *build.File, tokens []lexer.Token) ([]conditionalTokens, bool) {
+	var result []conditionalTokens
+	valid := true
+	build.Walk(file, func(node build.Expr, _ []build.Expr) {
+		conditional, ok := node.(*build.ConditionalExpr)
+		if !ok {
+			return
+		}
+		start, end := conditional.Span()
+		if start.Line == end.Line {
+			return
+		}
+		commented := false
+		build.Walk(conditional, func(child build.Expr, _ []build.Expr) {
+			c := child.Comment()
+			commented = commented || len(c.Before)+len(c.Suffix)+len(c.After) > 0
+		})
+		if !commented {
+			return
+		}
+		var group conditionalTokens
+		for _, token := range tokens {
+			if token.Span.Start >= start.Byte && token.Span.Start < end.Byte {
+				group.tokens = append(group.tokens, token)
+			} else if token.Span.Start >= end.Byte {
+				group.following = meaningfulTrivia(token.Leading)
+				break
+			}
+		}
+		if len(group.tokens) == 0 {
+			valid = false
+		}
+		result = append(result, group)
+	})
+	return result, valid
+}
+
+func equalTokenAndTrivia(a, b lexer.Token) bool {
+	return a.Kind == b.Kind && a.Text == b.Text &&
+		slices.Equal(meaningfulTrivia(a.Leading), meaningfulTrivia(b.Leading)) &&
+		slices.Equal(meaningfulTrivia(a.Trailing), meaningfulTrivia(b.Trailing))
 }
 
 func meaningfulTrivia(trivia []syntax.Trivia) []syntax.Trivia {
