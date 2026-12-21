@@ -22,6 +22,22 @@ func TestEngines_RegistersBothEngines(t *testing.T) {
 	}
 }
 
+func TestEnginesHandleUnicodeAfterBackslash(t *testing.T) {
+	for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
+		t.Run(engine.Name(), func(t *testing.T) {
+			// Invalid escapes must return an error rather than panic.
+			if _, err := engine.Format([]byte("x = \"\\雪\"\n"), "test.bzl", filekind.KindBzl); err == nil {
+				t.Fatal("expected invalid escape to be rejected")
+			}
+			for _, src := range []string{"x = r\"\\雪\"\n", "x = \"\\\\雪\"\n", "x = \"雪\"\n"} {
+				if _, err := engine.Format([]byte(src), "test.bzl", filekind.KindBzl); err != nil {
+					t.Fatalf("valid source %q: %v", src, err)
+				}
+			}
+		})
+	}
+}
+
 func TestEnginesRejectInvalidUTF8(t *testing.T) {
 	for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
 		t.Run(engine.Name(), func(t *testing.T) {
