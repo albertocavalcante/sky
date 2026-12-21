@@ -3,6 +3,9 @@ package formatter_test
 import (
 	"errors"
 	"testing"
+	"unicode/utf8"
+
+	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
@@ -50,7 +53,26 @@ func addFuzzSeeds(f *testing.F) {
 func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
 	kind := fuzzKind(ki)
 	path := kindPath(kind)
+	// Buildtools accepts some invalid UTF-8 byte sequences as identifiers.
+	// They are not valid Starlark source, so its parse result cannot
+	// establish that the CST engine should accept them. Still exercise
+	// the no-panic property with arbitrary bytes.
+	if !utf8.Valid(data) {
+		_, panicked, _ := safeFormat(e, data, path, kind)
+		if panicked != nil && !isKnownPanic(panicked) {
+			t.Fatalf("%s/%s: panic on invalid UTF-8: %v\ninput: %q", e.Name(), kind, panicked, data)
+		}
+		return
+	}
 	_, perr := oracleParse(data, path, kind)
+	if e == formatter.CST && perr == nil {
+		// Buildtools' permissive lexer also accepts invalid Unicode
+		// identifiers, such as a leading combining mark. Independently
+		// validate the Starlark grammar before requiring CST acceptance.
+		// Dialect-specific examples remain covered by the oracle corpus.
+		options := syntax.FileOptions{Types: syntax.TypesParseOnly}
+		_, perr = options.Parse(path, data, 0)
+	}
 
 	if perr != nil {
 		if isKnownFailure(e, kind, "no-panic", data) {

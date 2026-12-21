@@ -39,5 +39,6 @@ go_test(
         "//internal/starlark/filekind",
         "@com_github_bazelbuild_buildtools//build",
         "@com_github_bazelbuild_buildtools//tables",
+        "@net_starlark_go//syntax",
     ],
 )
