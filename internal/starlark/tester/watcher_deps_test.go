@@ -193,6 +193,53 @@ func TestWatcher_OverflowRerunsWatchedTests(t *testing.T) {
 	}
 }
 
+func TestWatcher_RearmsMissingBackendWatches(t *testing.T) {
+	dir := t.TempDir()
+	w := newDepsWatcher(t, dir, map[string]string{"test_a.star": "x = 1\n"})
+	path := filepath.Join(dir, "test_a.star")
+	if err := w.Add(path); err != nil {
+		t.Fatal(err)
+	}
+	w.watchMu.Lock()
+	err := w.fsWatcher.Remove(path)
+	w.watchMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.rearmTests(false)
+	found := false
+	for _, watched := range w.fsWatcher.WatchList() {
+		if filepath.Clean(watched) == filepath.Clean(path) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing file watch was not restored")
+	}
+}
+
+func TestSameWatchIdentity(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	writeFile(t, a, "a")
+	writeFile(t, b, "b")
+	first, err := os.Stat(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := os.Stat(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.Stat(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameWatchIdentity(first, again) || sameWatchIdentity(first, other) || sameWatchIdentity(first, nil) {
+		t.Fatal("watch identity comparison missed same, changed, or missing file")
+	}
+}
+
 func TestWatcher_CloseJoinsWorkers(t *testing.T) {
 	w, err := newWatcher(t.TempDir(), time.Hour)
 	if err != nil {

@@ -55,6 +55,7 @@ type Watcher struct {
 	// testFiles is the set of test files being watched.
 	testFiles  map[string]bool
 	testStates map[string]fileState
+	watchIDs   map[string]watchIdentity
 
 	// dependencies maps a file to the files that depend on it (reverse deps).
 	// If "helper.star" is loaded by "test_foo.star", then dependencies["helper.star"] contains "test_foo.star"
@@ -120,6 +121,21 @@ type fileState struct {
 	ctime int64
 }
 
+type watchIdentity struct {
+	file os.FileInfo
+	dir  os.FileInfo
+}
+
+func sameWatchIdentity(a, b os.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b)
+}
+
+func statWatchIdentity(p string) watchIdentity {
+	file, _ := os.Stat(p)
+	dir, _ := os.Stat(filepath.Dir(p))
+	return watchIdentity{file: file, dir: dir}
+}
+
 func statState(p string) fileState {
 	fi, err := os.Stat(p)
 	if err != nil {
@@ -144,6 +160,7 @@ func newWatcher(rootDir string, pollInterval time.Duration) (*Watcher, error) {
 		fsWatcher:    fsWatcher,
 		testFiles:    make(map[string]bool),
 		testStates:   make(map[string]fileState),
+		watchIDs:     make(map[string]watchIdentity),
 		dependencies: make(map[string]map[string]bool),
 		loads:        make(map[string][]string),
 		gone:         make(map[string]bool),
@@ -213,6 +230,7 @@ func (w *Watcher) Add(testFile string) error {
 	defer w.mu.Unlock()
 	w.testFiles[absPath] = true
 	w.testStates[absPath] = statState(absPath)
+	w.watchIDs[absPath] = statWatchIdentity(absPath)
 	delete(w.gone, absPath)
 
 	if err := w.trackTest(absPath); err != nil {
@@ -363,6 +381,7 @@ func (w *Watcher) Remove(testFile string) error {
 	w.mu.Lock()
 	delete(w.testFiles, absPath)
 	delete(w.testStates, absPath)
+	delete(w.watchIDs, absPath)
 	delete(w.gone, absPath)
 	for dep := range w.dependencies {
 		delete(w.dependencies[dep], absPath)
@@ -474,14 +493,28 @@ func (w *Watcher) rearmTests(overflow bool) {
 	w.mu.RLock()
 	files := make(map[string]bool, len(w.testFiles)+len(w.gone))
 	states := make(map[string]fileState, len(w.testStates))
+	identities := make(map[string]watchIdentity, len(w.watchIDs))
 	for p := range w.testFiles {
 		files[p] = true
 		states[p] = w.testStates[p]
+		identities[p] = w.watchIDs[p]
 	}
 	for p := range w.gone {
 		files[p] = false
 	}
 	w.mu.RUnlock()
+	watching := make(map[string]bool)
+	for _, path := range w.fsWatcher.WatchList() {
+		watching[filepath.Clean(path)] = true
+	}
+	isWatching := func(path string) bool {
+		if watching[filepath.Clean(path)] {
+			return true
+		}
+		// Some backends expose a symlink's resolved spelling.
+		resolved, err := filepath.EvalSymlinks(path)
+		return err == nil && watching[filepath.Clean(resolved)]
+	}
 	for p, watched := range files {
 		state := statState(p)
 		if !state.exists {
@@ -502,11 +535,25 @@ func (w *Watcher) rearmTests(overflow bool) {
 				w.testStates[p] = state
 			}
 			w.mu.Unlock()
-			w.watchMu.Lock()
-			err := w.watchTestFile(p)
-			w.watchMu.Unlock()
-			if err != nil {
-				w.sendErr(err)
+			identity := statWatchIdentity(p)
+			previous := identities[p]
+			if overflow || !sameWatchIdentity(identity.file, previous.file) || !sameWatchIdentity(identity.dir, previous.dir) || !isWatching(p) || !isWatching(filepath.Dir(p)) {
+				w.watchMu.Lock()
+				if !w.isTestFile(p) {
+					w.watchMu.Unlock()
+					continue
+				}
+				err := w.watchTestFile(p)
+				w.watchMu.Unlock()
+				if err != nil {
+					w.sendErr(err)
+				} else {
+					w.mu.Lock()
+					if w.testFiles[p] {
+						w.watchIDs[p] = identity
+					}
+					w.mu.Unlock()
+				}
 			}
 			if overflow || state != states[p] {
 				w.handleEvent(fsnotify.Event{Name: p, Op: fsnotify.Write})
@@ -630,6 +677,7 @@ func (w *Watcher) forgetTest(abs string) {
 	}
 	delete(w.testFiles, abs)
 	delete(w.testStates, abs)
+	delete(w.watchIDs, abs)
 	delete(w.loads, abs)
 	for _, set := range w.dependencies {
 		delete(set, abs)
