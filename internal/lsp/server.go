@@ -511,18 +511,6 @@ func parseDefault(path string, content []byte) (*build.File, error) {
 	return parseStarlarkFile(content, path, filekind.KindStarlark)
 }
 
-// lineToRange creates a Range for a line number (1-based input, 0-based output).
-func lineToRange(line int) protocol.Range {
-	l := uint32(0)
-	if line > 0 {
-		l = uint32(line - 1)
-	}
-	return protocol.Range{
-		Start: protocol.Position{Line: l, Character: 0},
-		End:   protocol.Position{Line: l, Character: 1000}, // End of line approximation
-	}
-}
-
 // ptrInt32 returns a pointer to the given int32 value.
 func ptrInt32(v int32) *int32 {
 	return &v
