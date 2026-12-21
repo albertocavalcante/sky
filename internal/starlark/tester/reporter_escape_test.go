@@ -53,7 +53,7 @@ func TestJSONReporterControlCharactersAreValidJSON(t *testing.T) {
 
 func TestJSONReporterEmptyResultsAreValidJSON(t *testing.T) {
 	var buf strings.Builder
-	(&JSONReporter{}).ReportSummary(&buf, &RunResult{Files: []FileResult{{File: "a.star"}}})
+	(&JSONReporter{}).ReportSummary(&buf, &RunResult{Files: []FileResult{{File: "a\a.star"}}})
 	var v map[string]any
 	if err := json.Unmarshal([]byte(buf.String()), &v); err != nil {
 		t.Fatalf("invalid JSON: %v\n%s", err, buf.String())

@@ -192,3 +192,77 @@ func TestSnapshotOwnersConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestSnapshotOwnersRejectSymlinkDirectoryAliasConcurrently(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	alias := filepath.Join(root, "alias")
+	if err := os.Mkdir(real, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	owners := NewSnapshotOwners()
+	results := make(chan error, 2)
+	for _, dir := range []string{real, alias} {
+		go func(dir string) {
+			sm := NewSnapshotManager(true)
+			sm.owners = owners
+			sm.SetContext(filepath.Join(dir, "suite.star"), "test_a")
+			results <- sm.Compare(starlark.String(dir), "name")
+		}(dir)
+	}
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) {
+		t.Fatalf("want exactly one owner, got %v and %v", first, second)
+	}
+}
+
+func TestSnapshotOwnersDetectCaseAliasWhenFilesystemDoes(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "ProbeCase")
+	if err := os.WriteFile(marker, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	a, errA := os.Stat(marker)
+	b, errB := os.Stat(filepath.Join(root, "probecase"))
+	if errA != nil || errB != nil || !os.SameFile(a, b) {
+		t.Skip("case-sensitive filesystem")
+	}
+	owners := NewSnapshotOwners()
+	sm1 := NewSnapshotManager(true)
+	sm1.owners = owners
+	sm1.SetContext(filepath.Join(root, "suite.star"), "test_A")
+	sm2 := NewSnapshotManager(true)
+	sm2.owners = owners
+	sm2.SetContext(filepath.Join(root, "suite.star"), "test_a")
+	if err := sm1.Compare(starlark.String("first"), "name"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sm2.Compare(starlark.String("second"), "name"); err == nil {
+		t.Fatal("case alias accepted")
+	}
+}
+
+func TestSnapshotOwnersAllowDistinctCaseOnSensitiveFilesystem(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "ProbeCase")
+	if err := os.WriteFile(marker, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "probecase")); err == nil {
+		t.Skip("case-insensitive filesystem")
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	owners := NewSnapshotOwners()
+	for _, testName := range []string{"test_A", "test_a"} {
+		sm := NewSnapshotManager(true)
+		sm.owners = owners
+		sm.SetContext(filepath.Join(root, "suite.star"), testName)
+		if err := sm.Compare(starlark.String(testName), "name"); err != nil {
+			t.Fatalf("%s: %v", testName, err)
+		}
+	}
+}

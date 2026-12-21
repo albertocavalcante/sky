@@ -137,8 +137,15 @@ func (sm *SnapshotManager) Compare(value starlark.Value, name string) error {
 	if err != nil {
 		return fmt.Errorf("cannot snapshot %q: %w", name, err)
 	}
+	// Keep the ownership claim and disk operation together. The first writer
+	// must finish creating the file before another alias can be checked with SameFile.
+	if sm.owners == nil {
+		sm.owners = NewSnapshotOwners()
+	}
+	sm.owners.mu.Lock()
+	defer sm.owners.mu.Unlock()
 	snapPath := sm.snapshotPath(name)
-	if err := sm.claimPath(snapPath, name); err != nil {
+	if err := sm.claimPathLocked(snapPath, name); err != nil {
 		return err
 	}
 
@@ -192,14 +199,36 @@ func (sm *SnapshotManager) claimPath(path, name string) error {
 	if sm.owners == nil {
 		sm.owners = NewSnapshotOwners()
 	}
-	me := snapshotOwner{sm.testFile, sm.testName, name}
 	sm.owners.mu.Lock()
 	defer sm.owners.mu.Unlock()
-	prev, ok := sm.owners.m[path]
+	return sm.claimPathLocked(path, name)
+}
+
+// claimPathLocked expects the owner registry lock; the caller keeps it through IO.
+func (sm *SnapshotManager) claimPathLocked(path, name string) error {
+	me := snapshotOwner{sm.testFile, sm.testName, name}
+	key, err := canonicalSnapshotPath(path)
+	if err != nil {
+		return fmt.Errorf("resolve snapshot path %q: %w", path, err)
+	}
+	prev, ok := sm.owners.m[key]
 	if !ok {
-		sm.owners.m[path] = me
+		// SameFile follows directory/file symlinks and uses filesystem identity,
+		// including case aliases on case-insensitive filesystems.
+		if info, err := os.Stat(key); err == nil {
+			for otherPath, owner := range sm.owners.m {
+				if otherInfo, err := os.Stat(otherPath); err == nil && os.SameFile(info, otherInfo) {
+					prev, ok = owner, true
+					break
+				}
+			}
+		}
+	}
+	if !ok {
+		sm.owners.m[key] = me
 		return nil
 	}
+
 	if prev == me {
 		return nil
 	}
@@ -208,6 +237,35 @@ func (sm *SnapshotManager) claimPath(path, name string) error {
 	}
 	return fmt.Errorf("snapshot %q of test %q in %s and snapshot %q of test %q in %s map to the same file %s; rename one",
 		prev.name, prev.testName, prev.testFile, name, me.testName, me.testFile, path)
+}
+
+// canonicalSnapshotPath resolves the longest existing prefix, including parent
+// symlinks when a snapshot directory has not been created yet.
+func canonicalSnapshotPath(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	current := absolute
+	var suffix []string
+	for {
+		resolved, err := filepath.EvalSymlinks(current)
+		if err == nil {
+			for i := len(suffix) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, suffix[i])
+			}
+			return resolved, nil
+		}
+		if !os.IsNotExist(err) {
+			return "", err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", err
+		}
+		suffix = append(suffix, filepath.Base(current))
+		current = parent
+	}
 }
 
 // writeSnapshot writes a snapshot to disk, creating directories as needed.
