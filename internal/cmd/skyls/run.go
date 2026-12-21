@@ -82,6 +82,10 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		logWriter = stderr
 	}
 	logger := log.New(logWriter, "", log.Ltime|log.Lshortfile)
+	// A canceled diagnostic may still unwind after the connection returns.
+	// SetOutput synchronizes with any in-flight log write and disconnects the
+	// caller-owned stream before RunWithIO returns.
+	defer logger.SetOutput(io.Discard)
 
 	// Create context with cancellation for clean shutdown
 	ctx, cancel := context.WithCancel(ctx)

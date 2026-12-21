@@ -470,10 +470,12 @@ func (s *Server) handleInitialized(ctx context.Context, params json.RawMessage) 
 	return nil, nil
 }
 
-// StopBackground cancels and joins all workspace scans. It should be called
+// StopBackground cancels diagnostics and cancels and joins workspace scans.
+// It should be called
 // after the connection stops before releasing the server's output streams.
 func (s *Server) StopBackground() {
 	s.mu.Lock()
+	s.cancelAllDiagnosticsLocked()
 	s.scanStopped = true
 	if s.scanCancel != nil {
 		s.scanCancel()
