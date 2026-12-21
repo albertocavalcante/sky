@@ -657,3 +657,18 @@ func TestWorkspaceReaderRejectsEscapingSymlink(t *testing.T) {
 	}
 	t.Fatal("regular in-workspace fixture did not produce deprecated-function")
 }
+
+func TestRuleAutoFixMetadata(t *testing.T) {
+	want := map[string]bool{"attr-cfg": true, "native-cc-library": true, "print": false, "bzl-visibility": false, "unused-variable": false}
+	for _, rule := range AllRules() {
+		if fixable, ok := want[rule.Name]; ok {
+			if rule.AutoFix != fixable {
+				t.Errorf("%s: AutoFix = %t, want %t", rule.Name, rule.AutoFix, fixable)
+			}
+			delete(want, rule.Name)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("missing rules: %v", want)
+	}
+}
