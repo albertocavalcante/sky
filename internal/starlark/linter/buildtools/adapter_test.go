@@ -30,6 +30,9 @@ func lintWith(t *testing.T, path, content string, rules ...string) []linter.Find
 			t.Fatal(err)
 		}
 	}
+	if err := registry.Enable(rules...); err != nil {
+		t.Fatal(err)
+	}
 	findings, err := linter.NewDriver(registry).RunContent(path, []byte(content))
 	if err != nil {
 		t.Fatalf("RunContent: %v", err)
@@ -677,5 +680,48 @@ func TestRuleAutoFixMetadata(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Errorf("missing rules: %v", want)
+	}
+}
+
+func TestRegistrationHonorsAllUpstreamDefaults(t *testing.T) {
+	registry := linter.NewRegistry()
+	if err := registry.Register(AllRules()...); err != nil {
+		t.Fatal(err)
+	}
+	enabled, err := registry.EnabledRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]bool, len(enabled))
+	for _, rule := range enabled {
+		got[rule.Name] = true
+	}
+	expected := make(map[string]bool, len(warn.DefaultWarnings))
+	for _, name := range warn.DefaultWarnings {
+		expected[name] = true
+	}
+	for _, rule := range registry.AllRules() {
+		if got[rule.Name] != expected[rule.Name] {
+			t.Errorf("%s enabled=%v; upstream default=%v", rule.Name, got[rule.Name], expected[rule.Name])
+		}
+	}
+	if got["unsorted-dict-items"] {
+		t.Fatal("dictionary sorting is not opt-in")
+	}
+	if err := registry.Enable("unsorted-dict-items"); err != nil {
+		t.Fatal(err)
+	}
+	enabled, err = registry.EnabledRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, rule := range enabled {
+		if rule.Name == "unsorted-dict-items" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("explicit opt-in not enabled")
 	}
 }

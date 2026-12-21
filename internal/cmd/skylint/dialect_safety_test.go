@@ -1,0 +1,184 @@
+package skylint
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/tester"
+)
+
+func TestNativeRuleOnlyRunsForBazel(t *testing.T) {
+	src := "java_library(\n    name = \"a\",\n    srcs = [\"A.java\"],\n)\n"
+	for _, tc := range []struct {
+		name    string
+		wantFix bool
+	}{{"BUILD", true}, {"BUCK", false}, {"x.plz", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "WORKSPACE"), nil, 0644); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(root, tc.name)
+			if err := os.WriteFile(path, []byte(src), 0644); err != nil {
+				t.Fatal(err)
+			}
+			var out, stderr bytes.Buffer
+			if code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=native-java-library", "--fix", path}, nil, &out, &stderr); code != exitOK {
+				t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasLoad := strings.Contains(string(got), "@rules_java//")
+			if hasLoad != tc.wantFix {
+				t.Fatalf("source=%s stdout=%s stderr=%s", got, out.String(), stderr.String())
+			}
+		})
+	}
+}
+
+func assertStarlarkTestPasses(t *testing.T, path string, src []byte) {
+	t.Helper()
+	result, err := tester.New(tester.DefaultOptions()).RunFile(path, src)
+	if err != nil || result == nil || len(result.Tests) != 1 || !result.Tests[0].Passed {
+		t.Fatalf("test result=%+v error=%v", result, err)
+	}
+}
+
+func TestIntegerDivisionFixPreservesGenericSemantics(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m_test.star")
+	src := []byte("def half():\n    return 1 / 2\n\ndef test_half():\n    assert.eq(half(), 0.5)\n")
+	if err := os.WriteFile(path, src, 0644); err != nil {
+		t.Fatal(err)
+	}
+	assertStarlarkTestPasses(t, path, src)
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=integer-division", "--fix", path}, nil, &out, &stderr); code != exitOK {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, src) || strings.Contains(out.String(), "integer-division") {
+		t.Fatalf("source=%s stdout=%s stderr=%s", got, out.String(), stderr.String())
+	}
+	assertStarlarkTestPasses(t, path, got)
+}
+
+func TestDictSortIsOptInAndPreservesOrderByDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "d_test.star")
+	src := []byte("\"\"\"Stage order fixture.\"\"\"\n\nSTAGES = {\"build\": 1, \"test\": 2, \"deploy\": 3}\n\ndef test_order():\n    \"\"\"Keep stage order.\"\"\"\n    assert.eq(STAGES.keys(), [\"build\", \"test\", \"deploy\"])\n")
+	if err := os.WriteFile(path, src, 0644); err != nil {
+		t.Fatal(err)
+	}
+	assertStarlarkTestPasses(t, path, src)
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--fix", path}, nil, &out, &stderr); code != exitOK {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, src) {
+		t.Fatalf("default fix changed dict order: %s", got)
+	}
+	assertStarlarkTestPasses(t, path, got)
+	out.Reset()
+	stderr.Reset()
+	if code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=unsorted-dict-items", "--fix", path}, nil, &out, &stderr); code != exitOK {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
+	got, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(got, src) || !strings.Contains(string(got), "\"deploy\"") || strings.Index(string(got), "\"deploy\"") > strings.Index(string(got), "\"test\"") {
+		t.Fatalf("explicit opt-in did not sort: %s stdout=%s stderr=%s", got, out.String(), stderr.String())
+	}
+}
+
+func TestRuleFlagSelectionFollowsArgumentOrder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "p.bzl")
+	if err := os.WriteFile(path, []byte("def f():\n    print(\"hello\")\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		flags []string
+		want  bool
+	}{
+		{[]string{"--disable=all", "--enable=print"}, true},
+		{[]string{"--enable=print", "--disable=all"}, false},
+		{[]string{"--disable=all", "--enable=print", "--disable=print"}, false},
+	} {
+		var out, stderr bytes.Buffer
+		args := append(append([]string{}, tc.flags...), path)
+		code := RunWithIO(context.Background(), args, nil, &out, &stderr)
+		wantCode := exitOK
+		if tc.want {
+			wantCode = exitWarning
+		}
+		if code != wantCode {
+			t.Errorf("%v: exit=%d want %d stderr=%s", tc.flags, code, wantCode, stderr.String())
+		}
+		if got := strings.Contains(out.String(), "print"); got != tc.want {
+			t.Errorf("%v: stdout=%q stderr=%q", tc.flags, out.String(), stderr.String())
+		}
+	}
+}
+
+func TestPortableUnusedVariableStillReports(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "generic.star")
+	if err := os.WriteFile(path, []byte("def f():\n    unused = 1\n    return 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=unused-variable", path}, nil, &out, &stderr); code != exitWarning {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
+	if !strings.Contains(out.String(), "unused-variable") {
+		t.Fatalf("missing portable warning: stdout=%s stderr=%s", out.String(), stderr.String())
+	}
+}
+
+func TestRuleFlagSelectionsSkipOtherFlagValues(t *testing.T) {
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	fs.String("config", "", "")
+	fs.String("enable", "", "")
+	fs.String("disable", "", "")
+	fs.Bool("fix", false, "")
+	args := []string{"--config", "--enable=not-a-flag", "--disable=all", "--fix", "--enable", "print", "file.star", "--disable=print"}
+	if err := fs.Parse(args); err != nil {
+		t.Fatal(err)
+	}
+	got := ruleFlagSelections(fs, args)
+	if len(got) != 2 || got[0].enable || got[0].value != "all" || !got[1].enable || got[1].value != "print" {
+		t.Fatalf("selections = %+v", got)
+	}
+}
+
+func TestGenericUnusedLoadIsNotAutofixed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "generic.star")
+	src := []byte("load(\"side_effect.star\", \"unused\")\n")
+	if err := os.WriteFile(path, src, 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=load", "--fix", path}, nil, &out, &stderr); code != exitWarning || !strings.Contains(out.String(), "load") {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, src) {
+		t.Fatalf("generic load was removed: %s", got)
+	}
+}

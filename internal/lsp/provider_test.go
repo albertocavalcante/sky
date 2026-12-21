@@ -457,3 +457,35 @@ func TestPublishedDiagnosticsUseDialectEnvironment(t *testing.T) {
 		})
 	}
 }
+
+// The diagnostic linter must honor the host classifier, not just filename.
+func TestLintUsesInjectedDialect(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "BUILD")
+	src := "java_library(name = \"a\", srcs = [\"A.java\"])\n"
+	for _, tc := range []struct {
+		name, dialect string
+		want          bool
+	}{{"bazel", "bazel", true}, {"buck2", "buck2", false}, {"generic", "starlark", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			cls := classifier.ClassifierFunc(func(string) (classifier.Classification, error) {
+				return classifier.Classification{Dialect: tc.dialect, FileKind: filekind.KindBUILD}, nil
+			})
+			s := NewServerWithDialect(nil, cls, nil)
+			s.rootURI = pathToURI(root)
+			findings, err := s.lintBuffer(path, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, f := range findings {
+				if f.Rule == "native-java-library" {
+					found = true
+				}
+			}
+			if found != tc.want {
+				t.Fatalf("native warning=%v, want %v: %+v", found, tc.want, findings)
+			}
+		})
+	}
+}

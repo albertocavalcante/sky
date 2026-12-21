@@ -3,10 +3,12 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 )
 
 // buildtoolsLintSource is an ordinary BUILD file. buildtools' native-cc-library
@@ -14,10 +16,19 @@ import (
 // recovered the panic and published no diagnostics for the file.
 const buildtoolsLintSource = "cc_library(name = \"x\")\n"
 
+func newBazelLintServer() *Server {
+	return NewServerWithDialect(nil, classifier.NewDefaultClassifier(), nil)
+}
+
 func openBuildtoolsLintDoc(t *testing.T, s *Server, uri string) {
 	t.Helper()
+	root := pathToURI(filepath.Dir(uriToPath(uri)))
+	initialize, err := json.Marshal(protocol.InitializeParams{XInitializeParams: protocol.XInitializeParams{RootUri: ptrString(root)}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, req := range []*Request{
-		{Method: "initialize", ID: rawID(1), Params: json.RawMessage("{}")},
+		{Method: "initialize", ID: rawID(1), Params: initialize},
 		{Method: "initialized", Params: json.RawMessage("{}")},
 	} {
 		if _, err := s.Handle(context.Background(), req); err != nil {
@@ -39,8 +50,13 @@ func openBuildtoolsLintDoc(t *testing.T, s *Server, uri string) {
 }
 
 func TestDidOpenBuildFilePublishesBuildtoolsDiagnostics(t *testing.T) {
-	s, out := publishRecorder(t)
-	uri := "file:///tmp/does-not-exist-sky/pkg/BUILD"
+	s := newBazelLintServer()
+	var out syncBuffer
+	s.diagnosticDelay = 0
+	conn := NewConn(&mockConn{Reader: strings.NewReader(""), Writer: &out}, s)
+	out.conn = conn
+	s.SetConn(conn)
+	uri := pathToURI(filepath.Join(t.TempDir(), "BUILD"))
 	openBuildtoolsLintDoc(t, s, uri)
 
 	var codes []string
@@ -69,8 +85,8 @@ func TestDidOpenBuildFilePublishesBuildtoolsDiagnostics(t *testing.T) {
 }
 
 func TestCodeActionInsertsBuildtoolsLoad(t *testing.T) {
-	s := NewServer(nil)
-	uri := "file:///tmp/does-not-exist-sky/pkg/BUILD"
+	s := newBazelLintServer()
+	uri := pathToURI(filepath.Join(t.TempDir(), "BUILD"))
 	openBuildtoolsLintDoc(t, s, uri)
 
 	params, _ := json.Marshal(protocol.CodeActionParams{

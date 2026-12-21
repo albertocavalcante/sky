@@ -10,7 +10,7 @@ import (
 // describe the buffer even when the file on disk is different (here the disk
 // content has no findings at all, and a different length).
 func TestLintBuffer_LintsGivenContent(t *testing.T) {
-	s := NewServer(nil)
+	s := newBazelLintServer()
 	path := filepath.Join(t.TempDir(), "lib.bzl")
 	if err := os.WriteFile(path, []byte("x = 1\n"), 0o644); err != nil {
 		t.Fatal(err)

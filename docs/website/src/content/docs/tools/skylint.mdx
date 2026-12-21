@@ -15,6 +15,8 @@ See [Installation](/sky/getting-started/installation/) for release binaries and 
 
 Recursive discovery skips hidden directories and `node_modules`. Use `--exclude=vendor,third_party` to skip additional directory names. Explicit file and directory paths are processed even if their names are excluded. The default includes `vendor` and `third_party` because they can contain project-owned code.
 
+Buildtools rules follow their upstream default-enabled policy; opt-in rules such as `unsorted-dict-items` remain available with `--enable`. Bazel-specific checks run only for the Bazel dialect; generic and Buck2 files receive a conservative portable subset. In non-Bazel files, the unused-load diagnostic does not offer an autofix because loading may have side effects. Repeated `--enable` and `--disable` flags apply in command-line order after configuration. The standalone filename classifier treats ambiguous `.bzl` files as Bazel, including Buck2 extensions; avoid Bazel-only fixes for those files until their dialect can be identified. An embedding host can supply a Buck2 classifier to the language server.
+
 ## Usage
 
 ```bash

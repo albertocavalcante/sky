@@ -340,7 +340,7 @@ func TestRangesIntersectCollapsedCursor(t *testing.T) {
 }
 
 func TestCodeAction_Only(t *testing.T) {
-	server := NewServer(nil)
+	server := newBazelLintServer()
 	initializeServer(t, server)
 	const uri = "file:///defs.bzl"
 	openDocument(t, server, uri, "X = attr.label(cfg = \"host\")\n")

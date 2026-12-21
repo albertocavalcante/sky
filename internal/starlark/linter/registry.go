@@ -62,8 +62,8 @@ func (r *Registry) Register(rules ...*Rule) error {
 		// Register the rule
 		r.rules[rule.Name] = rule
 
-		// Enable by default
-		r.enabled[rule.Name] = true
+		// The zero value preserves the default-enabled behavior for custom rules.
+		r.enabled[rule.Name] = !rule.DisabledByDefault
 
 		// Add to category index
 		if rule.Category != "" {

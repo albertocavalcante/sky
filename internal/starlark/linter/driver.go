@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bazelbuild/buildtools/build"
@@ -27,10 +28,16 @@ type Driver struct {
 
 // NewDriver creates a new driver with the given registry.
 func NewDriver(registry *Registry) *Driver {
-	return &Driver{
-		registry:   registry,
-		classifier: classifier.NewDefaultClassifier(),
+	return NewDriverWithClassifier(registry, nil)
+}
+
+// NewDriverWithClassifier uses the same dialect classification as the host.
+// A nil classifier retains the standard filename-based classification.
+func NewDriverWithClassifier(registry *Registry, cls classifier.Classifier) *Driver {
+	if cls == nil {
+		cls = classifier.NewDefaultClassifier()
 	}
+	return &Driver{registry: registry, classifier: cls}
 }
 
 // Run executes all enabled rules on the specified files and returns the results.
@@ -127,6 +134,7 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 		// If classification fails, try to parse as generic Starlark
 		classification = classifier.Classification{
 			FileKind: filekind.KindStarlark,
+			Dialect:  "starlark",
 		}
 	}
 
@@ -187,7 +195,7 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 	// Filter rules by file kind
 	var applicableRules []*Rule
 	for _, rule := range rules {
-		if d.isApplicable(rule, classification.FileKind) {
+		if d.isApplicable(rule, classification) {
 			applicableRules = append(applicableRules, rule)
 		}
 	}
@@ -208,6 +216,7 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 			File:     file,
 			FilePath: path,
 			FileKind: classification.FileKind,
+			Dialect:  classification.Dialect,
 			Content:  content,
 			ReadFile: readFile,
 			Config:   config,
@@ -255,20 +264,11 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 }
 
 // isApplicable checks if a rule applies to a given file kind.
-func (d *Driver) isApplicable(rule *Rule, kind filekind.Kind) bool {
-	// If FileKinds is empty, the rule applies to all file kinds
-	if len(rule.FileKinds) == 0 {
-		return true
+func (d *Driver) isApplicable(rule *Rule, class classifier.Classification) bool {
+	if len(rule.Dialects) > 0 && !slices.Contains(rule.Dialects, class.Dialect) {
+		return false
 	}
-
-	// Check if the file kind is in the rule's list
-	for _, k := range rule.FileKinds {
-		if k == kind {
-			return true
-		}
-	}
-
-	return false
+	return len(rule.FileKinds) == 0 || slices.Contains(rule.FileKinds, class.FileKind)
 }
 
 // expandPaths expands a list of paths into individual files.
