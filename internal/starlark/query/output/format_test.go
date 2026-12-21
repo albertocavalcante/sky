@@ -431,3 +431,14 @@ func TestLocationSamePositionSortedByName(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestLocationUsesWorkspaceRelativePath(t *testing.T) {
+	result := &SimpleResult{ResultItems: []Item{&SimpleItem{ItemType: "call", ItemName: "f", ItemFile: "pkg/file.star", ItemLine: 7}}}
+	var out bytes.Buffer
+	if err := NewFormatterWithFormat(FormatLocation).Write(&out, result); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "pkg/file.star:7: f\n"; got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
