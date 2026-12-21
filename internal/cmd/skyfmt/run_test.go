@@ -292,3 +292,37 @@ func TestRun_CompareDirectoryExclusion(t *testing.T) {
 		t.Errorf("exit %d: %s", code, stderr.String())
 	}
 }
+
+func TestRun_StdinFlagValidation(t *testing.T) {
+	for _, args := range [][]string{{"-type=bogus"}, {"-w"}, {"-engine=COMPARE", "-w"}} {
+		var stdout, stderr bytes.Buffer
+		if code := RunWithIO(context.Background(), args, bytes.NewBufferString("x = 1\n"), &stdout, &stderr); code != exitError || stdout.Len() != 0 {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout.String(), stderr.String())
+		}
+	}
+}
+
+func TestRun_UnchangedFilePrintsOutput(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "test.star")
+	if err := os.WriteFile(file, []byte("x = 1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{file}, nil, &stdout, &stderr); code != exitOK || !bytes.Contains(stdout.Bytes(), []byte("x = 1\n")) {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestRun_CheckDiff(t *testing.T) {
+	content := "x=1\n"
+	file := filepath.Join(t.TempDir(), "test.star")
+	if err := os.WriteFile(file, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, paths := range [][]string{nil, {file}} {
+		var stdout, stderr bytes.Buffer
+		if code := RunWithIO(context.Background(), append([]string{"-check", "-d"}, paths...), bytes.NewBufferString(content), &stdout, &stderr); code != exitNeedsFormat || !bytes.Contains(stdout.Bytes(), []byte("+x = 1")) {
+			t.Errorf("paths %v: exit %d, stdout %q, stderr %q", paths, code, stdout.String(), stderr.String())
+		}
+	}
+}

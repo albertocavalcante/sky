@@ -152,6 +152,10 @@ func TestWriteReadOnlyDirectoryMessage(t *testing.T) {
 		t.Skip("root ignores directory permissions")
 	}
 	dir := t.TempDir()
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	file := filepath.Join(dir, "f.bzl")
 	if err := os.WriteFile(file, []byte(unformatted), 0o644); err != nil {
 		t.Fatal(err)
@@ -161,7 +165,7 @@ func TestWriteReadOnlyDirectoryMessage(t *testing.T) {
 	}
 	defer func() { _ = os.Chmod(dir, 0o755) }()
 	_, _, stderr := runSkyfmt(t, "-w", file)
-	if !strings.Contains(stderr, "directory "+dir+" is not writable") || strings.Contains(stderr, "/.t") {
+	if !strings.Contains(stderr, "directory "+resolved+" is not writable") || strings.Contains(stderr, "/.t") {
 		t.Errorf("stderr %q should say the directory is not writable without naming a temp file", stderr)
 	}
 }

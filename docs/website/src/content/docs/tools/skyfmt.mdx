@@ -49,7 +49,7 @@ cat BUILD.bazel | skyfmt
 | `-version` | Print version and exit |
 
 <Aside type="note">
-The `-w` and `-d` flags cannot be used together. Similarly, `-w` and `--check` are mutually exclusive.
+The `-w` and `-d` flags cannot be used together. Similarly, `-w` and `--check` are mutually exclusive. `-w` requires an explicit file or directory path. Combine `--check -d` to display differences and return a nonzero status when formatting is needed.
 </Aside>
 
 ## File Types

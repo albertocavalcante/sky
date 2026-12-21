@@ -26,7 +26,11 @@ func compareStdin(stdin io.Reader, stdout, stderr io.Writer, kind filekind.Kind)
 	if kind == "" {
 		kind = filekind.KindStarlark
 	}
-	return reportCompare(stdout, stderr, "<stdin>", src, kind)
+	status := reportCompare(stdout, stderr, "<stdin>", src, kind)
+	if status == statusUnsupported {
+		return exitOK
+	}
+	return status
 }
 
 // comparePaths walks each path (file or directory) and runs both engines

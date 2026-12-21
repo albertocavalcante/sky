@@ -5,6 +5,9 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
 
 func TestEngineFlag_AcceptsBuildtools(t *testing.T) {
@@ -104,5 +107,23 @@ func TestEngineFlag_DefaultPathStillBuildtools(t *testing.T) {
 	// not. So this output proves we still used buildtools by default.
 	if !strings.Contains(stdout.String(), "    return 1") {
 		t.Errorf("default engine output suggests we didn't run buildtools:\n%s", stdout.String())
+	}
+}
+
+// No currently supported kind triggers abstention, so exercise the engine contract.
+type abstainingEngine struct{}
+
+func (abstainingEngine) Name() string { return "cst" }
+func (abstainingEngine) Format([]byte, string, filekind.Kind) ([]byte, error) {
+	return nil, formatter.ErrEngineDoesNotSupport
+}
+
+func TestCompareMode_StdinAbstentionExitsZero(t *testing.T) {
+	original := formatter.CST
+	formatter.CST = abstainingEngine{}
+	t.Cleanup(func() { formatter.CST = original })
+	var stdout, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"-engine=compare"}, bytes.NewBufferString("x = 1\n"), &stdout, &stderr); code != exitOK {
+		t.Errorf("exit = %d, want %d", code, exitOK)
 	}
 }
