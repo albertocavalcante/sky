@@ -255,6 +255,9 @@ func TestBatchInputCompletesStatementsAndReportsErrors(t *testing.T) {
 		{"incomplete expression", "x = 1\nprint(", "", "<stdin>", 1},
 		{"undefined name", "x = undefined_name\n", "", "undefined_name", 1},
 		{"parse complete input before quit", "quit()\nprint(", "", "<stdin>", 1},
+		{"forward function call", "def f():\n  return g()\ndef g():\n  return 1\nf()\n", "1\nf = <function f>\ng = <function g>\n", "", 0},
+		{"top-level block", "if True:\n  print(\"hi\")\n", "hi\n", "", 0},
+		{"last result", "1 + 2\n_ + 3\n", "3\n6\n", "", 0},
 		{"last expression without newline", "1 + 2", "3\n", "", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

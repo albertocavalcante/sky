@@ -309,24 +309,55 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	return 0
 }
 
-// runBatch parses the complete stream before executing statements in the REPL
-// environment. Individual top-level expressions retain their REPL value output.
+// runBatch parses and resolves the complete stream as one file, allowing
+// forward references and retaining REPL expression output and reassignment.
 func runBatch(ctx context.Context, opts *syntax.FileOptions, thread *starlark.Thread, globals starlark.StringDict, stdin io.Reader, stdout io.Writer) error {
-	file, err := opts.Parse("<stdin>", stdin, 0)
+	batchOpts := *opts
+	batchOpts.GlobalReassign = true
+	file, err := batchOpts.Parse("<stdin>", stdin, 0)
 	if err != nil {
 		return err
 	}
-	for _, stmt := range file.Stmts {
-		if err := ctx.Err(); err != nil {
-			return err
+	// Choose a private helper name that cannot collide with user code.
+	names := make(map[string]bool)
+	syntax.Walk(file, func(node syntax.Node) bool {
+		if ident, ok := node.(*syntax.Ident); ok {
+			names[ident.Name] = true
 		}
-		chunk := &syntax.File{Path: file.Path, Options: file.Options, Stmts: []syntax.Stmt{stmt}}
-		if err := runChunk(chunk, thread, globals, stdout); err != nil {
-			if errors.Is(err, errExitREPL) {
-				return nil
+		return true
+	})
+	emit := "__skyrepl_expression"
+	for names[emit] || globals.Has(emit) {
+		emit += "_"
+	}
+	globals[emit] = starlark.NewBuiltin(emit, func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		value := args[0]
+		if value != starlark.None {
+			cli.Writeln(stdout, value.String())
+		}
+		return value, nil
+	})
+	defer delete(globals, emit)
+	// Replace each top-level expression with an assignment of its displayed
+	// value to _, so later statements see the same last result as in the REPL.
+	for i, stmt := range file.Stmts {
+		if expr, ok := stmt.(*syntax.ExprStmt); ok {
+			start, end := expr.Span()
+			file.Stmts[i] = &syntax.AssignStmt{
+				OpPos: start, Op: syntax.EQ,
+				LHS: &syntax.Ident{NamePos: start, Name: "_"},
+				RHS: &syntax.CallExpr{
+					Fn:     &syntax.Ident{NamePos: start, Name: emit},
+					Lparen: start, Args: []syntax.Expr{expr.X}, Rparen: end,
+				},
 			}
-			return err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := starlark.ExecREPLChunk(file, thread, globals); err != nil && !errors.Is(err, errExitREPL) {
+		return err
 	}
 	return ctx.Err()
 }
