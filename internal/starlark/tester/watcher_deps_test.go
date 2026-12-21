@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"testing"
 	"time"
@@ -561,5 +562,24 @@ func TestPollDeletionOfTestDependencyInEitherOrder(t *testing.T) {
 				t.Fatalf("recreation events: %v", ev)
 			}
 		})
+	}
+}
+
+func TestWatcherConftestCandidatesMatchRunnerBoundary(t *testing.T) {
+	root := t.TempDir()
+	cwd := filepath.Join(root, "work")
+	suite := filepath.Join(cwd, "pkg")
+	if err := os.MkdirAll(suite, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(root, "MODULE.bazel"), filepath.Join(root, "conftest.star"), filepath.Join(cwd, "conftest.star"), filepath.Join(suite, "conftest.star")} {
+		writeFile(t, path, "")
+	}
+	t.Chdir(cwd)
+	file := filepath.Join(suite, "test_a.star")
+	got := (&Watcher{rootDir: cwd}).conftestCandidates(file)
+	want := New(DefaultOptions()).findConftestFiles(file)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("watcher=%v runner=%v", got, want)
 	}
 }

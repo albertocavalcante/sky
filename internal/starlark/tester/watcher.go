@@ -232,28 +232,9 @@ func (w *Watcher) trackTest(testFile string) error {
 	return nil
 }
 
-// conftestCandidates lists the conftest.star paths (existing or not) that the
-// runner may load for testFile: its directory and each ancestor up to rootDir.
-// A test outside rootDir only considers its own directory.
+// conftestCandidates uses the runner's boundaries, including missing files.
 func (w *Watcher) conftestCandidates(testFile string) []string {
-	dir := filepath.Dir(testFile)
-	root, err := filepath.Abs(w.rootDir)
-	if err != nil {
-		root = dir
-	}
-	if rel, err := filepath.Rel(root, dir); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		root = dir
-	}
-
-	var out []string
-	for {
-		out = append(out, filepath.Join(dir, "conftest.star"))
-		parent := filepath.Dir(dir)
-		if dir == root || parent == dir {
-			return out
-		}
-		dir = parent
-	}
+	return conftestCandidates(testFile, w.rootDir)
 }
 
 // trackDep records depPath as a dependency of testFile and recurses into its
