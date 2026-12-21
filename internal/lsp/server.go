@@ -564,10 +564,6 @@ func getWordAtPosition(content string, line, char int) string {
 	return lineContent[start:end]
 }
 
-func isIdentChar(ch byte) bool {
-	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_'
-}
-
 // parseStarlarkFile parses content into a build.File based on file kind.
 //
 // Tab-indented sources are parsed through a same-length shadow copy (see

@@ -83,6 +83,7 @@ go_test(
         "rename_test.go",
         "rename_workspace_proof_test.go",
         "review2_test.go",
+        "semantic_keywords_test.go",
         "semantic_overlap_test.go",
         "semantic_test.go",
         "semantic_unicode_test.go",
