@@ -441,6 +441,7 @@ func (r *CoberturaReporter) relativePath(path string) string {
 	// Resolve existing paths before checking containment, so a symlink
 	// escaping the source directory cannot be reported as an in-tree file.
 	// Fall back to lexical paths when a covered file no longer exists.
+	originalPath := path
 	resolvedSource, sourceErr := filepath.EvalSymlinks(source)
 	resolvedPath, pathErr := filepath.EvalSymlinks(path)
 	if sourceErr == nil && pathErr == nil {
@@ -448,7 +449,7 @@ func (r *CoberturaReporter) relativePath(path string) string {
 	}
 	rel, err := filepath.Rel(source, path)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return path
+		return originalPath
 	}
 	return rel
 }
