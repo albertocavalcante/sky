@@ -11,7 +11,8 @@ import (
 )
 
 // wasiOpenProbe builds a tiny WASI guest that calls path_open on preopen 3
-// and writes the raw four-byte errno to stdout. It needs no external compiler.
+// and writes the raw four-byte errno to stdout. When requesting write access,
+// it also attempts a real fd_write if path_open succeeds. It needs no compiler.
 func wasiOpenProbe(path string, rights byte) []byte {
 	u := func(n int) []byte {
 		var out []byte
@@ -71,12 +72,19 @@ func wasiOpenProbe(path string, rights byte) []byte {
 	add(0x10, 1, 0x1a) // write errno
 	add(c(32)...)
 	add(0x28, 2, 0, 0x45, 0x04, 0x40) // if errno == 0
+	if rights == 64 {
+		add(c(32)...) // store fd_write errno in the result buffer
+	}
 	add(c(40)...)
 	add(0x28, 2, 0) // opened fd
 	add(c(48)...)
 	add(c(1)...)
 	add(c(60)...)
-	add(0x10, 2, 0x1a) // fd_read into buffer at 32
+	if rights == 64 {
+		add(0x10, 1, 0x36, 2, 0) // real fd_write, store errno at 32
+	} else {
+		add(0x10, 2, 0x1a) // fd_read into buffer at 32
+	}
 	add(c(1)...)
 	add(c(48)...)
 	add(c(1)...)
@@ -136,6 +144,18 @@ func TestWASIGuestMountCapabilities(t *testing.T) {
 				t.Fatalf("code=%d err=%v stdout=%x stderr=%q", code, err, out.Bytes(), stderr.String())
 			}
 			errno := binary.LittleEndian.Uint32(out.Bytes())
+			if tc.name == "write" {
+				// Wazero may return a read-only descriptor even when a
+				// guest asks for FD_WRITE. Actual writes must fail.
+				if errno == 0 && (out.Len() != 8 || binary.LittleEndian.Uint32(out.Bytes()[4:]) == 0) {
+					t.Fatalf("write through read-only mount succeeded: %x", out.Bytes())
+				}
+				data, err := os.ReadFile(filepath.Join(dir, "fixture"))
+				if err != nil || string(data) != "data" {
+					t.Fatalf("mounted file changed: %q, %v", data, err)
+				}
+				return
+			}
 			if (errno == 0) != tc.allow {
 				t.Fatalf("errno=%d allow=%v", errno, tc.allow)
 			}
