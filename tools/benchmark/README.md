@@ -4,6 +4,9 @@ Tools for benchmarking starlark-go-x against upstream google/starlark-go.
 
 ## Quick Start
 
+The local `run-comparison.sh` below is a legacy exploratory tool that uses
+moving runtime references; it is not the immutable CI comparison.
+
 ```bash
 # Run full comparison (default: 5 iterations)
 ./tools/benchmark/run-comparison.sh
