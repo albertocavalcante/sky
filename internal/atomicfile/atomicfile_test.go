@@ -8,14 +8,22 @@ import (
 	"testing"
 )
 
-func TestProbeCollisionDoesNotReplaceExistingFile(t *testing.T) {
+func TestTempCollisionDoesNotReplaceExistingFile(t *testing.T) {
 	dir := t.TempDir()
-	victim := filepath.Join(dir, ".u0000000000")
+	victim := filepath.Join(dir, ".t0000000000")
 	if err := os.WriteFile(victim, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	sequence := append(make([]byte, 5), []byte{1, 2, 3, 4, 5}...)
-	if _, err := probeMode(dir, 0444, bytes.NewReader(sequence)); err != nil {
+	temp, err := createTemp(dir, 0644, bytes.NewReader(sequence))
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := temp.Name()
+	if err := temp.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(name); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(victim); err != nil || string(got) != "keep" {
@@ -23,7 +31,7 @@ func TestProbeCollisionDoesNotReplaceExistingFile(t *testing.T) {
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 {
-		t.Fatalf("probe leftovers: %v, %v", entries, err)
+		t.Fatalf("temp leftovers: %v, %v", entries, err)
 	}
 }
 
@@ -90,5 +98,42 @@ func TestWriteMaxLengthBasename(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(dir); len(ents) != 1 {
 		t.Errorf("leftover files: %v", ents)
+	}
+}
+
+func TestVerifyTempIdentityRejectsReplacement(t *testing.T) {
+	dir := t.TempDir()
+	tmp, err := os.CreateTemp(dir, ".t*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := tmp.Name()
+	info, err := tmp.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := holdTempIdentity(tmp, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := tmp.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(name, filepath.Join(dir, "original")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyTempIdentity(name, info); err == nil {
+		t.Fatal("accepted replacement")
+	}
+	if err := cleanupTemp(name, info); err == nil {
+		t.Fatal("accepted replacement cleanup")
+	}
+	data, err := os.ReadFile(name)
+	if err != nil || string(data) != "replacement" {
+		t.Fatalf("replacement=%q err=%v", data, err)
 	}
 }

@@ -16,19 +16,23 @@ func TestFinalModePropagatesStatFailure(t *testing.T) {
 	if err := os.WriteFile(parent, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := finalMode(dir, filepath.Join(parent, "child"), 0644)
+	err := Write(filepath.Join(parent, "child"), nil, 0644)
 	if !errors.Is(err, syscall.ENOTDIR) {
 		t.Fatalf("got %v, want ENOTDIR", err)
 	}
 }
 
-func TestProbeModeHonorsUmaskForReadOnlyFiles(t *testing.T) {
+func TestWriteHonorsUmaskForReadOnlyFiles(t *testing.T) {
 	old := syscall.Umask(0o027)
 	defer syscall.Umask(old)
 	dir := t.TempDir()
-	mode, err := finalMode(dir, filepath.Join(dir, "new"), 0444)
-	if err != nil || mode != 0440 {
-		t.Fatalf("mode = %04o, err %v; want 0440", mode, err)
+	path := filepath.Join(dir, "new")
+	if err := Write(path, []byte("content"), 0444); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0440 {
+		t.Fatalf("info=%v err=%v; want 0440", info, err)
 	}
 }
 
