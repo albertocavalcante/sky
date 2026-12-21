@@ -174,17 +174,6 @@ func (s *Store) loadPluginsNL() ([]Plugin, error) {
 		p := plugins[i].Path
 		if p != "" && !filepath.IsAbs(p) {
 			plugins[i].Path = filepath.Join(s.PluginsDir(), filepath.Base(p))
-		} else if p != "" && !plugins[i].External && !plugins[i].InstalledAt.IsZero() &&
-			plugins[i].Source != "" && ValidateName(plugins[i].Name) == nil {
-			// Legacy installer records had a timestamp, source and absolute
-			// destination. Migrate a missing managed destination after a
-			// store move; explicit external registrations remain absolute.
-			expected := s.PluginPath(plugins[i].Name, plugins[i].EffectiveType())
-			if filepath.Base(filepath.Dir(p)) == "plugins" && filepath.Base(p) == filepath.Base(expected) {
-				if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
-					plugins[i].Path = expected
-				}
-			}
 		}
 	}
 	sort.Slice(plugins, func(i, j int) bool {
@@ -216,13 +205,8 @@ func (s *Store) savePlugins(plugins []Plugin) error {
 	catalog := clonePlugins(plugins)
 	for i := range catalog {
 		p := catalog[i].Path
-		if p == "" || catalog[i].External {
-			continue
-		}
-		if s.ownsBinary(p) && filepath.Base(p) == filepath.Base(s.PluginPath(catalog[i].Name, catalog[i].EffectiveType())) {
+		if p != "" && s.ownsBinary(p) && filepath.Base(p) == filepath.Base(s.PluginPath(catalog[i].Name, catalog[i].EffectiveType())) {
 			catalog[i].Path = filepath.Base(p)
-		} else if filepath.IsAbs(p) {
-			catalog[i].External = true
 		}
 	}
 	if err := writeJSON(s.PluginsFile(), catalog); err != nil {

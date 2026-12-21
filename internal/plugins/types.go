@@ -11,8 +11,6 @@ type Plugin struct {
 	InstalledAt time.Time  `json:"installed_at,omitempty"`
 	Path        string     `json:"path,omitempty"`
 	Type        PluginType `json:"type,omitempty"`
-	// External marks entries explicitly registered outside the managed store.
-	External bool `json:"external,omitempty"`
 }
 
 // Marketplace describes a plugin marketplace source.

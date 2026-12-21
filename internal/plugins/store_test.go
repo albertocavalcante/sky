@@ -329,6 +329,12 @@ func TestStoreMovedManagedPlugin(t *testing.T) {
 				if err := os.WriteFile(old.PluginsFile(), data, 0o644); err != nil {
 					t.Fatal(err)
 				}
+				// A catalog write while the legacy binary is still in its
+				// verified store migrates the path to the portable form.
+				old = NewStore(old.Root)
+				if _, err := old.UpdatePluginMetadata("demo", plugin.InstalledAt, "2", "migrated"); err != nil {
+					t.Fatal(err)
+				}
 			}
 			moved := NewStore(filepath.Join(dir, "moved"))
 			if err := os.Rename(old.Root, moved.Root); err != nil {
@@ -353,7 +359,11 @@ func TestStoreMissingExternalPluginDoesNotReanchor(t *testing.T) {
 	}
 	external := filepath.Join(dir, "other", "plugins", "demo")
 	plugin := Plugin{Name: "demo", Path: external, Source: "external", InstalledAt: time.Now(), Type: TypeExecutable}
-	if err := store.UpsertPlugin(plugin); err != nil {
+	data, err := json.Marshal([]Plugin{plugin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.PluginsFile(), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(store.PluginPath("demo", TypeExecutable), []byte("lookalike"), 0o755); err != nil {

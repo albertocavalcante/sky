@@ -100,6 +100,10 @@ Marketplaces use a JSON index format:
 
 Each entry has one download URL and one SHA256 checksum. For native plugins, publish a separate marketplace index for each supported platform and configure the index for your device. A WASM plugin can use the same entry on all supported platforms.
 
+### Moving an installed plugin store
+
+Managed plugin paths are stored relative to the plugin directory when the catalog is written. If you have already moved a store that still records absolute paths from an earlier version, reinstall the affected plugins in the new location.
+
 ## Hosting Options
 
 ### GitHub Releases
