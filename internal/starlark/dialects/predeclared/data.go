@@ -42,7 +42,10 @@ import (
 // APIs, so they are closed.
 
 var bazelEnvironments = map[filekind.Kind]builtins.Environment{
-	filekind.KindBUILD: {TopLevelControl: true, Openness: builtins.OpenCallees, Names: []string{
+	// Bazel parses BUILD files with loadBindsGlobally(true) and
+	// allowToplevelRebinding(true): PackageFunction.java, 7.7.3 line 1541,
+	// 8.9.0 line 1287 and 9.3.2 line 1361.
+	filekind.KindBUILD: {TopLevelControl: true, GlobalReassign: true, LoadBindsGlobally: true, Openness: builtins.OpenCallees, Names: []string{
 		"depset", "environment_group", "existing_rule", "existing_rules",
 		"exports_files", "glob", "json", "licenses", "module_name",
 		"module_version", "package", "package_default_visibility",
@@ -56,7 +59,9 @@ var bazelEnvironments = map[filekind.Kind]builtins.Environment{
 	// Bazel 9.0.0 StarlarkGlobalsImpl.getSclToplevels:
 	// https://github.com/bazelbuild/bazel/blob/93f38093f8e24875c1d015e67311853756bdb27e/src/main/java/com/google/devtools/build/lib/analysis/starlark/StarlarkGlobalsImpl.java#L111-L126
 	filekind.KindScl: {Names: []string{"struct", "visibility"}},
-	filekind.KindWORKSPACE: {Openness: builtins.OpenCallees, Names: []string{
+	// WORKSPACE files use the same two options: WorkspaceFileFunction.java,
+	// 7.7.3 lines 162-166 and 8.9.0 lines 170-174. Bazel 9 does not read them.
+	filekind.KindWORKSPACE: {GlobalReassign: true, LoadBindsGlobally: true, Openness: builtins.OpenCallees, Names: []string{
 		"DEFAULT_SYSTEM_JAVABASE", "__embedded_dir__", "__workspace_dir__", "bind",
 		"depset", "json", "proto", "register_execution_platforms",
 		"register_toolchains", "select", "workspace",

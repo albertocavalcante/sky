@@ -45,12 +45,14 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 	}
 	o.Predeclared = predeclared
 	o.Openness = max(o.Openness, env.Openness)
-	if env.TopLevelControl {
+	if env.TopLevelControl || env.GlobalReassign || env.LoadBindsGlobally {
 		opts := syntax.FileOptions{Set: true}
 		if o.FileOptions != nil {
 			opts = *o.FileOptions
 		}
-		opts.TopLevelControl = true
+		opts.TopLevelControl = opts.TopLevelControl || env.TopLevelControl
+		opts.GlobalReassign = opts.GlobalReassign || env.GlobalReassign
+		opts.LoadBindsGlobally = opts.LoadBindsGlobally || env.LoadBindsGlobally
 		o.FileOptions = &opts
 	}
 	return o

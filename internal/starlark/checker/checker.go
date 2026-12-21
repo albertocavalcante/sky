@@ -567,8 +567,16 @@ func (c *Checker) findUnusedBindings(f *syntax.File) []Diagnostic {
 				// b.First is the defining identifier in the outer scope.
 				uses[n.Name] = append(uses[n.Name], n)
 			case resolve.Global:
-				// Track uses but don't warn on unused globals
-				if b.First != n {
+				// Track uses but don't warn on unused globals, except a
+				// loaded symbol: with LoadBindsGlobally a load binds a global
+				// name, and an unused load is still dead code.
+				switch {
+				case b.First == n:
+					if loads[n] && !skip[n] {
+						bindings[n] = false
+					}
+				case !stores[n] && !loads[n]:
+					// A rebinding is not a use of the earlier value.
 					uses[n.Name] = append(uses[n.Name], n)
 				}
 			}

@@ -327,3 +327,53 @@ func TestRun_SuggestsPredeclaredRule(t *testing.T) {
 		t.Errorf("exit code %d, output:\n%s", code, stdout.String())
 	}
 }
+
+// Bazel parses BUILD and WORKSPACE files with loadBindsGlobally(true) and
+// allowToplevelRebinding(true), so rebinding a top-level name, including a
+// loaded one, is valid there and still an error in .bzl files (#379).
+func TestRun_TopLevelRebinding(t *testing.T) {
+	const doubleLoad = `load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+http_archive(name = "a", urls = ["u"])
+load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+http_archive(name = "b", urls = ["u"])
+`
+	const reassign = "x = 1\nx = 2\nprint(x)\n"
+	const loadThenAssign = "load(\"//:a.bzl\", \"f\")\nf = 1\nprint(f)\n"
+	tests := []struct {
+		name     string
+		file     string
+		content  string
+		wantCode int
+		want     []string
+	}{
+		{"WORKSPACE repeated load", "WORKSPACE", doubleLoad, exitOK, nil},
+		{"WORKSPACE.bazel repeated load", "WORKSPACE.bazel", doubleLoad, exitOK, nil},
+		{"WORKSPACE.bzlmod repeated load", "WORKSPACE.bzlmod", doubleLoad, exitOK, nil},
+		{"BUILD reassignment", "BUILD", reassign, exitOK, nil},
+		{"BUILD.bazel reassignment", "pkg/BUILD.bazel", reassign, exitOK, nil},
+		{"third-party BUILD reassignment", "zlib.BUILD", reassign, exitOK, nil},
+		{"BUILD repeated load", "BUILD", doubleLoad, exitOK, nil},
+		{"BUILD assignment over a load", "BUILD", loadThenAssign, exitOK, nil},
+		{"WORKSPACE reassignment", "WORKSPACE", reassign, exitOK, nil},
+		{"BUILD loaded name is global", "BUILD", "load(\"//:a.bzl\", \"f\")\nf(name = \"x\")\nf(name = \"y\")\n", exitOK, nil},
+
+		// Other kinds keep the defaults.
+		{".bzl reassignment", "defs.bzl", reassign, exitError, []string{"defs.bzl:2:resolve-error"}},
+		{".bzl repeated load", "defs.bzl", doubleLoad, exitError, []string{"defs.bzl:3:resolve-error"}},
+		{".star reassignment", "lib.star", "x = 1\nx = 2\n", exitError, []string{"lib.star:2:resolve-error"}},
+		{".scl reassignment", "defs.scl", "x = 1\nx = 2\n", exitError, []string{"defs.scl:2:resolve-error"}},
+		{"MODULE.bazel reassignment", "MODULE.bazel", "x = 1\nx = 2\n", exitError, []string{"MODULE.bazel:2:resolve-error"}},
+		{"BUCK reassignment", "BUCK", "x = 1\nx = 2\n", exitError, []string{"BUCK:2:resolve-error"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, got := runJSON(t, map[string]string{tt.file: tt.content})
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d (diagnostics %v)", code, tt.wantCode, findingStrings(got))
+			}
+			if gotS := findingStrings(got); !slices.Equal(gotS, tt.want) {
+				t.Errorf("diagnostics = %v, want %v", gotS, tt.want)
+			}
+		})
+	}
+}
