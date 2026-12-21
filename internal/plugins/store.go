@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -120,6 +120,8 @@ func (s *Store) PluginPath(name string, pluginType PluginType) string {
 	filename := name
 	if pluginType == TypeWasm {
 		filename = name + ".wasm"
+	} else if runtime.GOOS == "windows" && pluginType == TypeExecutable {
+		filename = name + ".exe"
 	}
 	return filepath.Join(s.PluginsDir(), filename)
 }
@@ -260,20 +262,7 @@ func (s *Store) FindPlugin(name string) (*Plugin, error) {
 		return nil, err
 	}
 
-	plugins, err := s.LoadPlugins()
-	if err != nil {
-		return nil, err
-	}
-	for _, plugin := range plugins {
-		if plugin.Name == name {
-			found := plugin
-			if found.Path == "" {
-				found.Path = s.PluginPath(found.Name, found.EffectiveType())
-			}
-			return &found, nil
-		}
-	}
-	return nil, nil
+	return s.findPlugin(name)
 }
 
 // RemovePlugin removes a plugin entry and its binary.
@@ -307,8 +296,13 @@ func (s *Store) RemovePlugin(name string) (*Plugin, error) {
 			return err
 		}
 
-		if err := os.Remove(s.PluginPath(name, removed.EffectiveType())); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove plugin binary: %w", err)
+		path := s.storedPluginPath(*removed)
+		if s.ownsBinary(path) {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				// The failed deletion leaves the binary in place. Restore the
+				// catalog before releasing the lock so a retry can find it.
+				return errors.Join(fmt.Errorf("remove plugin binary: %w", err), s.savePlugins(plugins))
+			}
 		}
 		return nil
 	})
@@ -389,11 +383,15 @@ func (s *Store) UpsertMarketplace(marketplace Marketplace) error {
 			return fmt.Errorf("marketplace url is required")
 		}
 		if !isHTTPURL(marketplace.URL) {
-			path, err := filepath.Abs(strings.TrimPrefix(marketplace.URL, "file://"))
+			path, err := localPath(marketplace.URL)
+			if err != nil {
+				return err
+			}
+			absolute, err := filepath.Abs(path)
 			if err != nil {
 				return fmt.Errorf("marketplace path: %w", err)
 			}
-			marketplace.URL = path
+			marketplace.URL = absolute
 		}
 
 		marketplaces, err := s.loadMarketplacesNL()

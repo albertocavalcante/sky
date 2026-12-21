@@ -370,7 +370,59 @@ func TestStoreMissingExternalPluginDoesNotReanchor(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := NewStore(store.Root).FindPlugin("demo")
+	if runtime.GOOS == "windows" {
+		if got != nil || err == nil {
+			t.Fatalf("ambiguous external path accepted: plugin=%+v err=%v", got, err)
+		}
+		return
+	}
 	if err != nil || got == nil || got.Path != external {
 		t.Fatalf("plugin=%+v err=%v", got, err)
+	}
+}
+
+func TestRemovePluginRetainsCatalogOnDeletionFailure(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(filepath.Join(dir, "store"))
+	src := filepath.Join(dir, "source")
+	if err := os.WriteFile(src, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plugin, err := store.InstallFromPath("demo", src, "", TypeExecutable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A nonempty directory at the plugin path makes deletion fail on every
+	// supported platform (including tests running as privileged users).
+	if err := os.Remove(plugin.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(plugin.Path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(plugin.Path, "held")
+	if err := os.WriteFile(child, []byte("held"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RemovePlugin("demo"); err == nil {
+		t.Fatal("expected deletion to fail")
+	}
+	if got, err := NewStore(store.Root).FindPlugin("demo"); err != nil || got == nil {
+		t.Fatalf("catalog lost plugin: %+v, %v", got, err)
+	}
+	if err := os.Remove(child); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(plugin.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(plugin.Path, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RemovePlugin("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := NewStore(store.Root).FindPlugin("demo"); err != nil || got != nil {
+		t.Fatalf("plugin still registered: %+v, %v", got, err)
 	}
 }

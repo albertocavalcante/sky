@@ -3,6 +3,8 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "plugins",
     srcs = [
+        "find_other.go",
+        "find_windows.go",
         "foreground.go",
         "foreground_other.go",
         "foreground_unix.go",
@@ -64,6 +66,7 @@ go_library(
 go_test(
     name = "plugins_test",
     srcs = [
+        "executable_windows_test.go",
         "foreground_unix_test.go",
         "install_fifo_unix_test.go",
         "install_hardening_test.go",

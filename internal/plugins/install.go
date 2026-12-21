@@ -9,8 +9,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -98,6 +100,30 @@ func isHTTPURL(raw string) bool {
 	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
+// localPath accepts native paths and absolute local file URLs. Native paths
+// are not URL-decoded; nonlocal authorities and URL components are rejected.
+func localPath(source string) (string, error) {
+	if !strings.HasPrefix(strings.ToLower(source), "file://") {
+		return source, nil
+	}
+	u, err := url.Parse(source)
+	if err != nil {
+		return "", fmt.Errorf("invalid file URL: %w", err)
+	}
+	if u.User != nil || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) || u.RawQuery != "" || u.ForceQuery || strings.Contains(source, "#") || u.Opaque != "" {
+		return "", fmt.Errorf("unsupported file URL %q", source)
+	}
+	path := u.Path
+	if runtime.GOOS == "windows" && len(path) >= 3 && path[0] == '/' && path[2] == ':' {
+		path = path[1:]
+	}
+	path = filepath.FromSlash(path)
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("file URL must name an absolute local path")
+	}
+	return path, nil
+}
+
 // openRegularFile checks that path refers to a regular file both before and
 // after opening so FIFOs cannot hang os.Open and devices cannot be read.
 func openRegularFile(path string) (*os.File, error) {
@@ -141,10 +167,7 @@ func (s *Store) commitInstall(tmpName string, plugin Plugin) error {
 		oldPath := ""
 		for _, p := range plugins {
 			if p.Name == plugin.Name {
-				oldPath = p.Path
-				if oldPath == "" {
-					oldPath = s.PluginPath(plugin.Name, p.EffectiveType())
-				}
+				oldPath = s.storedPluginPath(p)
 				break
 			}
 		}
@@ -423,7 +446,10 @@ func (s *Store) installFromURL(ctx context.Context, name, url, expectedSHA, vers
 			return Plugin{}, fmt.Errorf("download plugin: %w", err)
 		}
 	} else {
-		path := strings.TrimPrefix(url, "file://")
+		path, err := localPath(url)
+		if err != nil {
+			return Plugin{}, err
+		}
 		src, err := openRegularFile(path)
 		if err != nil {
 			return Plugin{}, fmt.Errorf("open plugin: %w", err)
