@@ -175,9 +175,18 @@ func assertContains(thread *starlark.Thread, b *starlark.Builtin, args starlark.
 // assertFails asserts that a function raises an error.
 func assertFails(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var fn starlark.Callable
-	var pattern starlark.String
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "fn", &fn, "pattern?", &pattern); err != nil {
+	var patternValue starlark.Value = starlark.None
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "fn", &fn, "pattern?", &patternValue); err != nil {
 		return nil, err
+	}
+
+	var pattern string
+	if patternValue != starlark.None {
+		var ok bool
+		pattern, ok = starlark.AsString(patternValue)
+		if !ok {
+			return nil, fmt.Errorf("assert.fails: pattern must be a string or None, got %s", patternValue.Type())
+		}
 	}
 
 	_, err := starlark.Call(thread, fn, nil, nil)

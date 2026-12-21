@@ -109,12 +109,12 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 
 	// Compute the fixture value
 	// First resolve any dependencies the fixture might have
-	args, err := r.resolveFixtureArgs(thread, fixture.Fn, registry)
+	args, kwargs, err := resolveFunctionArgs(thread, fixture.Fn, registry, 0)
 	if err != nil {
 		return nil, fmt.Errorf("resolving fixture %q dependencies: %w", name, err)
 	}
 
-	val, err := starlark.Call(thread, fixture.Fn, args, nil)
+	val, err := starlark.Call(thread, fixture.Fn, args, kwargs)
 	if err != nil {
 		return nil, fmt.Errorf("calling fixture %q: %w", name, err)
 	}
@@ -124,23 +124,39 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 	return val, nil
 }
 
-// resolveFixtureArgs resolves dependencies for a fixture function.
-func (r *FixtureRegistry) resolveFixtureArgs(thread *starlark.Thread, fn *starlark.Function, registry *FixtureRegistry) (starlark.Tuple, error) {
-	numParams := fn.NumParams()
-	if numParams == 0 {
-		return nil, nil
+// resolveFunctionArgs resolves fixtures and defaults, preserving keyword-only parameters.
+func resolveFunctionArgs(thread *starlark.Thread, fn *starlark.Function, registry *FixtureRegistry, skip int) (starlark.Tuple, []starlark.Tuple, error) {
+	count := fn.NumParams()
+	if fn.HasVarargs() {
+		count--
 	}
-
-	args := make(starlark.Tuple, numParams)
-	for i := 0; i < numParams; i++ {
-		paramName, _ := fn.Param(i)
-		val, err := registry.GetOrCompute(thread, paramName, registry)
-		if err != nil {
-			return nil, err
+	if fn.HasKwargs() {
+		count--
+	}
+	positional := count - fn.NumKwonlyParams()
+	var args starlark.Tuple
+	var kwargs []starlark.Tuple
+	for i := skip; i < count; i++ {
+		name, _ := fn.Param(i)
+		_, fixture := registry.fixtures[name]
+		_, builtin := registry.builtins[name]
+		var value starlark.Value
+		var err error
+		if !fixture && !builtin && fn.ParamDefault(i) != nil {
+			value = fn.ParamDefault(i)
+		} else {
+			value, err = registry.GetOrCompute(thread, name, registry)
 		}
-		args[i] = val
+		if err != nil {
+			return nil, nil, err
+		}
+		if i < positional {
+			args = append(args, value)
+		} else {
+			kwargs = append(kwargs, starlark.Tuple{starlark.String(name), value})
+		}
 	}
-	return args, nil
+	return args, kwargs, nil
 }
 
 // FindFixtures extracts fixture functions from globals.
@@ -186,21 +202,12 @@ func FindFixtures(globals starlark.StringDict) *FixtureRegistry {
 	return registry
 }
 
-// ResolveTestArgs resolves fixture arguments for a test function.
+// ResolveTestArgs resolves positional fixture arguments for a test function.
+// Keyword-only arguments require the runner's internal call path.
 func ResolveTestArgs(thread *starlark.Thread, testFn *starlark.Function, registry *FixtureRegistry) (starlark.Tuple, error) {
-	numParams := testFn.NumParams()
-	if numParams == 0 {
-		return nil, nil
+	args, kwargs, err := resolveFunctionArgs(thread, testFn, registry, 0)
+	if err == nil && len(kwargs) != 0 {
+		return nil, fmt.Errorf("keyword-only fixtures require keyword arguments")
 	}
-
-	args := make(starlark.Tuple, numParams)
-	for i := 0; i < numParams; i++ {
-		paramName, _ := testFn.Param(i)
-		val, err := registry.GetOrCompute(thread, paramName, registry)
-		if err != nil {
-			return nil, err
-		}
-		args[i] = val
-	}
-	return args, nil
+	return args, err
 }

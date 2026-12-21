@@ -85,7 +85,7 @@ func TestGitHubReporterEscapesNamesAndPaths(t *testing.T) {
 			t.Errorf("injected workflow command at start of line: %q\nfull output:\n%s", line, buf.String())
 		}
 	}
-	if !strings.Contains(buf.String(), "case%0A::error::injectedp") {
+	if !strings.Contains(buf.String(), `case\n::error::injectedp`) {
 		t.Errorf("expected escaped name in status line:\n%s", buf.String())
 	}
 }

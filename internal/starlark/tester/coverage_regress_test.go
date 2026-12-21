@@ -75,3 +75,12 @@ func TestCoverageFirstFunctionUntakenBranchIsMissing(t *testing.T) {
 		t.Errorf("untaken branch line 3 not registered with 0 hits: %v", fc.Lines.Hits)
 	}
 }
+
+func TestCoverageDoesNotRecordLineZero(t *testing.T) {
+	r := covRun(t, "", "noop.star", "def test_noop(): pass\n", DefaultOptions())
+	for _, fc := range r.CoverageReport().Files {
+		if _, ok := fc.Lines.Hits[0]; ok {
+			t.Fatalf("line zero in %s: %v", fc.Path, fc.Lines.Hits)
+		}
+	}
+}
