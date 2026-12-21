@@ -7,7 +7,7 @@ import { Tabs, TabItem, Aside, Card, CardGrid } from '@astrojs/starlight/compone
 
 # Output Formats
 
-Skytest collects a JSON profile, regardless of the output filename. Skycov converts that profile into any of the five report formats using `-format`. By default, Skytest writes the legacy path-keyed profile. Pass `--coverage-json-version=2` to write the shared report format.
+Skytest collects a JSON profile, regardless of the output filename. Skycov converts that profile into any of the five report formats using `-format`. By default, Skytest writes the shared version 2 report format. Consumers expecting the older path-keyed profile can use `--coverage-json-version=1` during migration. Skycov and sky-ci accept both formats.
 
 These commands target the current source build. Follow [Installation](/sky/getting-started/installation/) to build both tools, then collect coverage once:
 
