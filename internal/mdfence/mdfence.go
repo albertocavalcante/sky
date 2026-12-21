@@ -30,8 +30,11 @@ func Fence(content string) string {
 // in s, padded with spaces when s starts or ends with a backtick.
 func Code(s string) string {
 	s = lineBreaks.Replace(s)
+	if s == "" {
+		return "<code></code>"
+	}
 	delim := strings.Repeat("`", longestRun(s)+1)
-	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") || (strings.HasPrefix(s, " ") && strings.HasSuffix(s, " ") && strings.Trim(s, " ") != "") {
 		s = " " + s + " "
 	}
 	return delim + s + delim

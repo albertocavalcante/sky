@@ -32,7 +32,7 @@ func escapeInline(s string, cell bool) string {
 		case '\\':
 			// A backslash-escaped "<" or "&" (or backslash) is literal
 			// text in CommonMark; keep the pair so it stays inert.
-			if i+1 < len(s) && (s[i+1] == '<' || s[i+1] == '&' || s[i+1] == '\\') {
+			if i+1 < len(s) && (s[i+1] == '<' || s[i+1] == '&' || s[i+1] == '\\' || s[i+1] == '`') {
 				b.WriteString(s[i : i+2])
 				i += 2
 			} else {
@@ -115,16 +115,32 @@ func escapeBlock(s string) string {
 	for _, line := range strings.Split(s, "\n") {
 		trimmed := strings.TrimSpace(line)
 		indented := strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")
+		if fence == "" {
+			item := listItem.MatchString(line)
+			if item {
+				flush()
+				inList = true
+			} else if inList && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") && trimmed != "" {
+				flush()
+				inList = false
+			}
+		}
 		switch {
 		case fence != "":
 			out = append(out, line)
-			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
+			if fenceClose(line, fence) {
 				fence = ""
 				closedFence = true
 			}
-		case strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~"):
+		case fenceOpen(line) != "" && inList:
+			// List indentation changes fence boundaries. Escape the delimiter so
+			// a later dedent cannot expose unchecked HTML as a new block.
 			flush()
-			fence = strings.Repeat(trimmed[:1], len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1])))
+			out = append(out, strings.NewReplacer("`", "\\`", "~", "\\~").Replace(line))
+			inCode = false
+		case fenceOpen(line) != "":
+			flush()
+			fence = fenceOpen(line)
 			out = append(out, line)
 			inCode = false
 		case trimmed == "":
@@ -133,6 +149,12 @@ func escapeBlock(s string) string {
 		case indented && len(para) == 0 && !inList && (prevBlank || inCode):
 			out = append(out, line)
 			inCode = true
+		case strings.Contains(line, "<"):
+			// HTML blocks can interrupt a paragraph even while an apparent
+			// multiline code span is open. Isolate the line before escaping.
+			flush()
+			out = append(out, escapeInline(line, false))
+			inCode = false
 		default:
 			inCode = false
 			if !indented && len(para) == 0 {
@@ -204,4 +226,40 @@ func closingRun(s string, n int) int {
 		i += run
 	}
 	return -1
+}
+
+// fenceOpen recognizes CommonMark opening fences (at most three spaces,
+// at least three matching markers, and no backticks in a backtick info string).
+func fenceOpen(line string) string {
+	i := 0
+	for i < len(line) && line[i] == ' ' {
+		i++
+	}
+	if i > 3 || i == len(line) || (line[i] != '`' && line[i] != '~') {
+		return ""
+	}
+	marker := line[i]
+	j := i
+	for j < len(line) && line[j] == marker {
+		j++
+	}
+	if j-i < 3 || (marker == '`' && strings.ContainsRune(line[j:], '`')) {
+		return ""
+	}
+	return line[i:j]
+}
+
+func fenceClose(line, fence string) bool {
+	i := 0
+	for i < len(line) && line[i] == ' ' {
+		i++
+	}
+	if i > 3 {
+		return false
+	}
+	j := i
+	for j < len(line) && line[j] == fence[0] {
+		j++
+	}
+	return j-i >= len(fence) && strings.Trim(line[j:], " \t") == ""
 }
