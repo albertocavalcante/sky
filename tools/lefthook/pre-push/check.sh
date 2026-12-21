@@ -39,6 +39,12 @@ else
   code=true docs=true hooks=true
 fi
 
+# Git exports GIT_DIR and related variables to hooks. Tests that run git in a
+# temporary directory would otherwise act on this repository.
+while IFS= read -r name; do
+  unset "$name"
+done < <(git rev-parse --local-env-vars)
+
 if "$hooks"; then
   bash tools/lefthook/pre_push_test.sh
 fi

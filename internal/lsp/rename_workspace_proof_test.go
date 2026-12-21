@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -121,7 +123,11 @@ func TestRenameWorkspaceProofCaseVariantImporter(t *testing.T) {
 
 func TestRenameWorkspaceProofGitMetadataBoundary(t *testing.T) {
 	root := t.TempDir()
-	if out, err := exec.Command("git", "init", "--quiet", root).CombinedOutput(); err != nil {
+	// Git hooks export GIT_DIR. With it, git init would reinitialize the
+	// repository being committed to, and mark it bare, instead of root.
+	gitInit := exec.Command("git", "init", "--quiet", root)
+	gitInit.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") })
+	if out, err := gitInit.CombinedOutput(); err != nil {
 		t.Skipf("git init unavailable: %v: %s", err, out)
 	}
 	// An ordinary repository may contain objects too large to scan as source.
