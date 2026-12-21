@@ -171,7 +171,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		}
 		// Expand each match (handles directories)
 		for _, match := range matches {
-			expanded, err := expandPath(match, excludes...)
+			expanded, err := expandPathWithPolicy(match, formatFlag == "sarif", excludes...)
 			if err != nil {
 				failures = append(failures, err.Error())
 				if formatFlag != "sarif" {
@@ -212,7 +212,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	// Check all files
 	result.FileCount = len(files)
 	for _, path := range files {
-		src, err := os.ReadFile(path)
+		src, err := filekind.ReadRegularFile(path)
 		if err != nil {
 			if formatFlag == "sarif" {
 				failures = append(failures, err.Error())
@@ -449,6 +449,10 @@ var starlarkKeywords = []string{
 // expandPath expands a path to a list of files to check.
 // If path is a directory, it recursively finds all Starlark files.
 func expandPath(path string, excludes ...string) ([]string, error) {
+	return expandPathWithPolicy(path, false, excludes...)
+}
+
+func expandPathWithPolicy(path string, strict bool, excludes ...string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -484,8 +488,12 @@ func expandPath(path string, excludes ...string) ([]string, error) {
 			}
 			return nil
 		}
-		if filekind.IsStarlarkFile(d.Name()) && isRegularEntry(p, d) {
-			files = append(files, p)
+		if filekind.IsStarlarkFile(d.Name()) {
+			if isRegularEntry(p, d) {
+				files = append(files, p)
+			} else if strict {
+				failures = append(failures, fmt.Errorf("%s: not a regular file", p))
+			}
 		}
 		return nil
 	})

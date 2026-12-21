@@ -103,8 +103,8 @@ func TestSARIFNoDiscoveredFiles(t *testing.T) {
 const unusedLoad = "load(\"a.star\", \"unused\")\n"
 
 // TestSARIFDegradedInputs covers inputs that sarif-go cannot represent
-// directly. The report must stay valid, keep every other diagnostic, name the
-// affected file and line in a notification, and exit as text mode does.
+// directly. Omitted findings reject the report; coarser locations remain
+// exportable with the same exit code as text mode.
 func TestSARIFDegradedInputs(t *testing.T) {
 	tests := []struct {
 		name  string

@@ -65,7 +65,7 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 		}
 
 		var findings []Finding
-		content, err := os.ReadFile(path)
+		content, err := filekind.ReadRegularFile(path)
 		if err != nil {
 			err = fmt.Errorf("reading file: %w", err)
 		} else {
