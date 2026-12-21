@@ -7,11 +7,10 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/version",
+        "@com_github_chzyer_readline//:readline",
         "@net_starlark_go//lib/json",
         "@net_starlark_go//lib/math",
         "@net_starlark_go//lib/time",
-        "@net_starlark_go//repl",
-        "@net_starlark_go//resolve",
         "@net_starlark_go//starlark",
         "@net_starlark_go//syntax",
         "@org_golang_x_term//:term",
@@ -22,4 +21,5 @@ go_test(
     name = "skyrepl_test",
     srcs = ["run_test.go"],
     embed = [":skyrepl"],
+    deps = ["@net_starlark_go//starlark"],
 )
