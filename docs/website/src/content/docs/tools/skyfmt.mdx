@@ -191,16 +191,17 @@ cat script.star | skyfmt -type=default
 
 ## Compatibility with buildifier
 
-skyfmt has no style options, like `gofmt`. The reference for Bazel files (`BUILD`, `BUILD.bazel`, `*.bzl`, `WORKSPACE`, `MODULE.bazel`) is `buildifier`, and that is the only comparison that is automated today: a differential test checks both engines against a pinned `buildifier` (see below).
+skyfmt has no style options, like `gofmt`. The Bazel corpus is compared with a pinned `buildifier`. A separate `BUCK` corpus is compared with Buck2's pinned `starlark_fmt` and configuration. Each oracle checks both engines and tracks any approved differences separately.
 
-Planned, not implemented: separate compatibility targets for Buck2 files (compared with Buck2's `starlark_fmt`) and plain Starlark. Today skyfmt has no separate Buck2 or plain-Starlark profile and no `starlark_fmt` comparison. The proposal, including why one output is unlikely to satisfy both `buildifier` and `starlark_fmt`, is tracked on [issue #140](https://github.com/albertocavalcante/sky/issues/140).
+The Buck2 oracle currently covers `BUCK` files. Buck2 `.bzl` files are not covered because skyfmt classifies `.bzl` as Bazel and has no dialect override. Plain `.star` and `.sky` files have parse and idempotence checks, but no host-specific oracle. The distinction between formatter profiles is tracked on [issue #140](https://github.com/albertocavalcante/sky/issues/140).
 
 ### Running the oracle test
 
-The `bazel` profile is checked by a differential test. For each file in `internal/starlark/formatter/testdata/corpus/` (a mix of canonical and deliberately unformatted BUILD, `.bzl`, `MODULE.bazel` and `WORKSPACE` inputs) it runs `skyfmt -engine=buildtools`, `skyfmt -engine=cst` and a pinned `buildifier`, with the file type passed explicitly to every tool, and compares the output byte for byte.
+The `bazel` profile is checked by a differential test. For each file in `internal/starlark/formatter/testdata/corpus/bazel/` (a mix of canonical and deliberately unformatted BUILD, `.bzl`, `MODULE.bazel` and `WORKSPACE` inputs) it runs `skyfmt -engine=buildtools`, `skyfmt -engine=cst` and a pinned `buildifier`, with the file type passed explicitly to every tool, and compares the output byte for byte.
 
 ```bash
-just formatdiff         # download and verify buildifier, build skyfmt, run the comparison
+just formatdiff         # download and verify buildifier, build skyfmt, run the Bazel comparison
+just formatdiff-buck    # compare BUCK files with pinned starlark_fmt
 just formatdiff-update FILE  # re-pin the output hash of one allowlisted file (read its diff first)
 just formatdiff-update-all   # re-pin every allowlisted difference at once (can hide a regression)
 just formatdiff-clean        # remove the downloaded binary and build outputs

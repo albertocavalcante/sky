@@ -47,7 +47,22 @@ require_example docs/website/src/content/docs/tools/skyquery.mdx "jq '.results[]
 require_example docs/website/src/content/docs/tools/skyquery.mdx "jq '.results[] | select((.docstring // \"\") == \"\") | .name'"
 require_example docs/website/src/content/docs/tools/skyrepl.mdx "skyrepl -e '1 + 1'"
 require_example docs/website/src/content/docs/tools/skyrepl.mdx "skyrepl -e 'math.pow(2, 10)'"
+require_example docs/website/src/content/docs/tools/skyrepl.mdx "skyrepl -e 'json.encode({\"a\": 1, \"b\": 2})'"
+require_example docs/website/src/content/docs/tools/skyrepl.mdx '"{\"a\":1,\"b\":2}"'
 require_example docs/website/src/content/docs/tools/skyrepl.mdx 'math.fabs(x)'
+require_example docs/website/src/content/docs/tools/skyrepl.mdx 'skyrepl -preload "lib.star,helpers.star"'
+require_example docs/website/src/content/docs/tools/skyfmt.mdx 'cat BUILD.bazel | skyfmt > BUILD.bazel.formatted'
+require_example docs/website/src/content/docs/tools/skyfmt.mdx '--check -d'
+require_example docs/website/src/content/docs/tools/skyfmt.mdx 'cat script.star | skyfmt -type=default'
+require_example docs/website/src/content/docs/tools/skylint.mdx 'skylint --fix --diff .'
+require_example docs/website/src/content/docs/tools/skylint.mdx 'skylint --fix .'
+require_example docs/website/src/content/docs/tools/skylint.mdx 'skylint --format=json .'
+require_example docs/website/src/content/docs/tools/skylint.mdx 'skylint --format=github .'
+require_example docs/website/src/content/docs/tools/skylint.mdx 'skylint --format=sarif --sarif-root=. src/ > findings.sarif'
+require_example docs/website/src/content/docs/tools/skytest.mdx 'skytest -u'
+require_example docs/website/src/content/docs/tools/skytest.mdx '-allow-empty'
+require_example docs/website/src/content/docs/tools/skyquery.mdx "skyquery --output=location 'defs(//...)' | while IFS= read -r line; do"
+require_example docs/website/src/content/docs/tools/skycheck.mdx "skycheck --json *.star | jq '.errors'"
 require_example docs/website/src/content/docs/tools/skyquery.mdx "skyquery --output=location 'defs(//...)'"
 require_example docs/website/src/content/docs/tools/skydoc.mdx 'skydoc lib.star'
 require_example docs/website/src/content/docs/tools/skydoc.mdx 'skydoc -o docs/lib.md lib.star'
@@ -156,6 +171,23 @@ expect_exit 0 skydoc -format json file.star
 jq -e '.. | strings | select(. == "answer")' "$task_tmp/stdout" >/dev/null
 expect_exit 0 skyfmt -w .
 expect_exit 0 skyfmt --check .
+# Exercise stdin formatting and ensure check+diff never writes.
+mkdir format-stdin
+(
+  cd format-stdin
+  printf 'x=1\n' >BUILD.bazel
+  cp BUILD.bazel original
+  # shellcheck disable=SC2002 # Exercise the pipeline shown in the documentation.
+  cat BUILD.bazel | skyfmt >BUILD.bazel.formatted
+  grep -Fxq 'x = 1' BUILD.bazel.formatted
+  cp BUILD.bazel script.star
+  # shellcheck disable=SC2002 # Exercise the pipeline shown in the documentation.
+  cat script.star | skyfmt -type=default >"$task_tmp/stdin.out"
+  grep -Fxq 'x = 1' "$task_tmp/stdin.out"
+  expect_exit 1 skyfmt --check -d BUILD.bazel
+  grep -Fq '+x = 1' "$task_tmp/stdout"
+  cmp original BUILD.bazel
+)
 printf 'x = 1' >unformatted.star
 expect_exit 1 skyfmt --check .
 rm unformatted.star
@@ -204,6 +236,8 @@ expect_exit 0 skyrepl -e '1 + 1'
 grep -Fxq '2' "$task_tmp/stdout"
 expect_exit 0 skyrepl -e 'math.pow(2, 10)'
 grep -Fxq '1024.0' "$task_tmp/stdout"
+expect_exit 0 skyrepl -e 'json.encode({"a": 1, "b": 2})'
+grep -Fxq '"{\"a\":1,\"b\":2}"' "$task_tmp/stdout"
 expect_exit 0 skyrepl -e 'math.fabs(-3)'
 grep -Fxq '3.0' "$task_tmp/stdout"
 cat >while.star <<'STAR'
@@ -228,6 +262,12 @@ jq -e '.passed == 1 and .failed == 0 and .files == 1 and (.duration_ms | type ==
 cp file.star lib.star
 expect_exit 0 skyrepl -preload lib.star -e 'answer()'
 grep -Fxq '42' "$task_tmp/stdout"
+cat >helpers.star <<'STAR'
+def more():
+    return 1
+STAR
+expect_exit 0 skyrepl -preload "lib.star,helpers.star" -e 'answer() + more()'
+grep -Fxq '43' "$task_tmp/stdout"
 expect_exit 0 skyrepl -showenv script.star
 grep -Fq 'answer = ' "$task_tmp/stdout"
 printf 'value = 2\nvalue + 1\n' | skyrepl >"$task_tmp/repl.out"
@@ -287,6 +327,58 @@ printf '%s\n' '{"files":{"x.star":{"lines":{"1":1,"2":0}}}}' >coverage.json
 expect_exit 1 skycov -min=80 coverage.json
 mv complete-coverage.json coverage.json
 
+# Exercise lint reports and fixes in a private Bazel fixture.
+mkdir -p lint-scope/src
+cat >lint-scope/src/fix.bzl <<'STAR'
+load("//a:b.bzl", "x")
+
+def f(a):
+    return 1
+STAR
+(
+  cd lint-scope
+  cp src/fix.bzl "$task_tmp/lint-original"
+  expect_exit 2 skylint --format=json .
+  jq -e '.summary.total_findings > 0 and any(.files[].findings[]; .rule == "load")' "$task_tmp/stdout" >/dev/null
+  expect_exit 2 skylint --format=github .
+  grep -Fq '::warning' "$task_tmp/stdout"
+  expect_exit 2 skylint --format=sarif --sarif-root=. src/
+  cp "$task_tmp/stdout" findings.sarif
+  jq -e '.version == "2.1.0" and (.runs[0].results | length > 0)' findings.sarif >/dev/null
+  expect_exit 2 skylint --fix --diff .
+  grep -Fq -- '-load(' "$task_tmp/stdout"
+  cmp "$task_tmp/lint-original" src/fix.bzl
+  expect_exit 2 skylint --fix .
+  if grep -Fq 'load(' src/fix.bzl; then exit 1; fi
+  cat >src/print.bzl <<'STAR'
+def f():
+    print("hello")
+STAR
+  expect_exit 2 skylint --disable=all --enable=print src/print.bzl
+  grep -Fq 'print' "$task_tmp/stdout"
+  expect_exit 0 skylint --enable=print --disable=all src/print.bzl
+)
+
+# A checker error remains machine-readable despite its nonzero exit.
+mkdir checker-failure
+printf 'def f():\n    return missing_name\n' >checker-failure/bad.star
+expect_exit 1 skycheck --json checker-failure/bad.star
+jq -e '.errors > 0 and any(.diagnostics[]; .code == "undefined")' "$task_tmp/stdout" >/dev/null
+
+# Run the documented pipeline in a clean workspace, away from parse-error fixtures.
+mkdir query-index
+cp file.star query-index/file.star
+(
+  cd query-index
+  skyquery --output=location 'defs(//...)' | while IFS= read -r line; do
+    file=$(echo "$line" | cut -d: -f1)
+    linenum=$(echo "$line" | cut -d: -f2)
+    name=$(echo "$line" | cut -d: -f3 | tr -d ' ')
+    echo "- [\`${name}\`](${file}#L${linenum})"
+  done >"$task_tmp/function-index.md"
+)
+grep -Eq '^- \[.answer.\]\(file[.]star#L[0-9]+\)$' "$task_tmp/function-index.md"
+
 # Keep selection, prefix, and parallel fixtures separate from the coverage suite.
 mkdir -p selection/tests selection/prefix
 cat >selection/tests/selection_test.star <<'STAR'
@@ -322,11 +414,43 @@ STAR
   if grep -Fq 'test_parse_slow' "$task_tmp/stdout"; then exit 1; fi
   expect_exit 0 skytest -r -j 4 tests/
   grep -Fq 'test_other' "$task_tmp/stdout"
+  expect_exit 2 skytest -k no_such_test tests/
+  expect_exit 0 skytest -allow-empty -k no_such_test tests/
+  cat >conftest.star <<'STAR'
+def fixture_number():
+    return 42
+STAR
+  cat >tests/fixture_test.star <<'STAR'
+def test_fixture(number):
+    assert.eq(number, 42)
+STAR
+  expect_exit 0 skytest tests/fixture_test.star
+  grep -Fq 'PASS  test_fixture' "$task_tmp/stdout"
   expect_exit 0 skytest -markdown tests/
   grep -Fq 'Test Results' "$task_tmp/stdout"
   cd prefix
   expect_exit 0 skytest -prefix="check_" .
   grep -Fq 'check_example' "$task_tmp/stdout"
+)
+
+# Snapshot creation, mismatch, and explicit update in an isolated directory.
+mkdir snapshot-case
+(
+  cd snapshot-case
+  cat >snapshot_test.star <<'STAR'
+def test_value():
+    assert.snapshot("original", "value")
+STAR
+  expect_exit 0 skytest -u
+  expect_exit 0 skytest .
+  cat >snapshot_test.star <<'STAR'
+def test_value():
+    assert.snapshot("changed", "value")
+STAR
+  expect_exit 1 skytest .
+  grep -Fq 'FAIL  test_value' "$task_tmp/stdout"
+  expect_exit 0 skytest -u
+  expect_exit 0 skytest .
 )
 
 # Use a private local marketplace; never inspect or change the user's plugins.
