@@ -80,36 +80,20 @@ func TestSARIFRootAndPartialFailure(t *testing.T) {
 	if code != exitError {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	if !bytes.Contains(out.Bytes(), []byte(`"uri": "sub/main.star"`)) || !bytes.Contains(out.Bytes(), []byte(`"ruleId": "undefined"`)) || !bytes.Contains(out.Bytes(), []byte(`"executionSuccessful": false`)) {
-		t.Fatalf("lost partial result or root: %s", out.String())
+	if out.Len() != 0 || !strings.Contains(stderr.String(), "missing.star") {
+		t.Fatalf("partial scan wrote SARIF: stdout %q stderr %q", out.String(), stderr.String())
 	}
 }
 
-// TestSARIFExitParityWithoutFiles checks inputs that leave nothing to check:
-// SARIF mode exits as text mode does and still writes a valid report.
-func TestSARIFExitParityWithoutFiles(t *testing.T) {
-	tests := []struct {
-		name      string
-		path      string // relative to an empty temporary directory
-		wantExit  int
-		wantNotes int
-	}{
-		{"empty directory", ".", exitOK, 0},
-		{"missing path", "missing.star", exitError, 1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+// An empty discovery must not produce a successful upload that closes old alerts.
+func TestSARIFNoDiscoveredFiles(t *testing.T) {
+	for _, path := range []string{".", "missing.star"} {
+		t.Run(path, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			var text bytes.Buffer
-			want := RunWithIO(context.Background(), []string{tt.path}, nil, &text, &text)
 			var out, stderr bytes.Buffer
-			code := RunWithIO(context.Background(), []string{"--format=sarif", tt.path}, nil, &out, &stderr)
-			if code != want || code != tt.wantExit {
-				t.Fatalf("SARIF exit %d, text exit %d, want %d; stderr: %s", code, want, tt.wantExit, stderr.String())
-			}
-			got := parseSARIF(t, out.Bytes())
-			if len(got.results) != 0 || len(got.notes) != tt.wantNotes || got.success != (tt.wantNotes == 0) {
-				t.Fatalf("report: %+v", got)
+			code := RunWithIO(context.Background(), []string{"--format=sarif", path}, nil, &out, &stderr)
+			if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), "no files") {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 			}
 		})
 	}
@@ -119,8 +103,8 @@ func TestSARIFExitParityWithoutFiles(t *testing.T) {
 const unusedLoad = "load(\"a.star\", \"unused\")\n"
 
 // TestSARIFDegradedInputs covers inputs that sarif-go cannot represent
-// directly. The report must stay valid, keep every other diagnostic, name the
-// affected file and line in a notification, and exit as text mode does.
+// directly. Omitted findings reject the report; coarser locations remain
+// exportable with the same exit code as text mode.
 func TestSARIFDegradedInputs(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -210,6 +194,12 @@ func TestSARIFDegradedInputs(t *testing.T) {
 
 			var out, stderr bytes.Buffer
 			code := RunWithIO(context.Background(), append([]string{"--format=sarif", "--sarif-root=" + root}, args...), nil, &out, &stderr)
+			if len(tt.wantNotes) > 0 && strings.Contains(tt.wantNotes[0], "not exported as a SARIF result") {
+				if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), tt.wantNotes[0]) {
+					t.Fatalf("omitted finding: exit %d stdout %q stderr %q", code, out.String(), stderr.String())
+				}
+				return
+			}
 			if code != want || code != exitWarning {
 				t.Fatalf("SARIF exit %d, text exit %d, want %d; stderr: %s\ntext: %s", code, want, exitWarning, stderr.String(), text.String())
 			}
@@ -322,4 +312,23 @@ func parseSARIF(t *testing.T, data []byte) sarifSummary {
 		s.notes = append(s.notes, n.Message.Text)
 	}
 	return s
+}
+
+func TestSARIFIncompleteInputProducesNoReport(t *testing.T) {
+	root := t.TempDir()
+	good := filepath.Join(root, "good.star")
+	bad := filepath.Join(root, "bad.star")
+	if err := os.WriteFile(good, []byte("x = 1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bad, []byte("def (\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, paths := range [][]string{{good, filepath.Join(root, "missing.star")}, {good, bad}} {
+		var out, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), append([]string{"--format=sarif"}, paths...), nil, &out, &stderr)
+		if code != exitError || out.Len() != 0 || stderr.Len() == 0 {
+			t.Errorf("paths %v: exit %d stdout %q stderr %q", paths, code, out.String(), stderr.String())
+		}
+	}
 }

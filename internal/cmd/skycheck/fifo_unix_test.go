@@ -83,3 +83,31 @@ func TestExplicitFIFOIsRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestSARIFFIFOInputFailsWithoutReport(t *testing.T) {
+	root := t.TempDir()
+	fifo := filepath.Join(root, "blocked.star")
+	if err := syscall.Mkfifo(fifo, 0600); err != nil {
+		t.Skipf("mkfifo unavailable: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "good.star"), []byte("x = 1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{fifo, root} {
+		var out, stderr bytes.Buffer
+		done := make(chan int, 1)
+		go func() { done <- RunWithIO(context.Background(), []string{"--format=sarif", path}, nil, &out, &stderr) }()
+		select {
+		case code := <-done:
+			if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), "not a regular file") {
+				t.Fatalf("path %s: exit %d stdout %q stderr %q", path, code, out.String(), stderr.String())
+			}
+		case <-time.After(2 * time.Second):
+			fd, err := syscall.Open(fifo, syscall.O_WRONLY|syscall.O_NONBLOCK, 0)
+			if err == nil {
+				_ = syscall.Close(fd)
+			}
+			t.Fatal("check blocked on FIFO")
+		}
+	}
+}

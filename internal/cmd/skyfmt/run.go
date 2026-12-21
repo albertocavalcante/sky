@@ -3,6 +3,7 @@ package skyfmt
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -219,24 +220,27 @@ func formatStdinWith(engine formatter.Engine, stdin io.Reader, stdout, stderr io
 
 func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.Writer, kind filekind.Kind, writeFlag, diffFlag, checkFlag bool, excludes ...string) int {
 	var files []string
+	hasError := false
 
 	// Expand paths (including directories)
 	for _, path := range paths {
 		expanded, err := expandPath(path, excludes...)
 		if err != nil {
 			writef(stderr, "skyfmt: %v\n", err)
-			return exitError
+			hasError = true
 		}
 		files = append(files, expanded...)
 	}
 
 	if len(files) == 0 {
 		writeln(stderr, "skyfmt: no files to format")
+		if hasError {
+			return exitError
+		}
 		return exitOK
 	}
 
 	needsFormat := false
-	hasError := false
 
 	for _, path := range files {
 		result := formatter.FormatFileWith(engine, path, kind)
@@ -311,9 +315,11 @@ func expandPath(path string, excludes ...string) ([]string, error) {
 	}
 
 	var files []string
+	var failures []error
 	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
-			return err
+			failures = append(failures, err)
+			return nil
 		}
 		if d.IsDir() {
 			// Explicit roots are always searched.
@@ -327,7 +333,7 @@ func expandPath(path string, excludes ...string) ([]string, error) {
 		}
 		return nil
 	})
-	return files, err
+	return files, errors.Join(append(failures, err)...)
 }
 
 // isRegularEntry reports whether a walked entry is a regular file, following

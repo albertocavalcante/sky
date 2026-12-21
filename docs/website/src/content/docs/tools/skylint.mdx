@@ -54,9 +54,9 @@ skylint --format=sarif --sarif-root=. src/ > findings.sarif
 | `github` | GitHub Actions annotations |
 
 `--sarif-root` selects the checkout root for SARIF paths and defaults to the
-current directory. Input paths are resolved from the working directory. SARIF
-mode always writes a report, keeps the normal lint exit codes, and records
-processing failures as unsuccessful invocations. `--format=sarif` cannot be
+current directory. Input paths are resolved from the working directory. When
+at least one file is discovered, SARIF mode writes a report, keeps the normal
+lint exit codes for complete scans. `--format=sarif` cannot be
 combined with `--diff`; `--fix` reports the remaining findings after applying
 fixes.
 
@@ -67,13 +67,15 @@ A finding is never dropped silently:
 - If its suggested fix cannot be expressed in SARIF, for example because the
   file is not valid UTF-8, the result is kept without the fix and a tool
   execution notification names the file and line.
-- If its file is outside `--sarif-root`, or the file name contains `:` (or `\`
-  outside Windows), it becomes a tool execution notification that names the
-  file and line.
+- If its file is outside `--sarif-root`, or its location cannot be represented,
+  the command reports the problem on stderr and writes no SARIF report.
 
-Every tool execution notification sets `executionSuccessful: false` on the run:
-processing failures (including parse errors), omitted fixes, and findings
-exported as notifications. Code scanning does not show notifications as alerts,
+If discovery finds no files, or a file cannot be read or parsed, the command
+exits with an error and writes no SARIF report. This prevents an incomplete
+upload from resolving existing alerts.
+
+An omitted suggested fix becomes a tool execution notification and sets
+`executionSuccessful: false`; the finding itself remains in the report. Code scanning does not show notifications as alerts,
 so run the scan from the checkout root and pass `--sarif-root` for that root.
 
 The SARIF writer omits redundant default-valued fields and may use different
@@ -394,11 +396,20 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       # Install skylint here.
       - name: skylint (SARIF)
-        # Exits 1 on errors and 2 on warnings, after writing the report.
-        run: skylint --format=sarif --sarif-root=. . > skylint.sarif
+        id: scan
+        shell: bash
+        run: |
+          rm -f skylint.sarif skylint.sarif.tmp
+          status=0
+          skylint --format=sarif --sarif-root=. . > skylint.sarif.tmp || status=$?
+          if [ -s skylint.sarif.tmp ] && jq -e . skylint.sarif.tmp > /dev/null; then
+            mv skylint.sarif.tmp skylint.sarif
+            echo 'report=true' >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: Upload to code scanning
-        # Upload even when the scan step failed because it found problems.
-        if: always() && hashFiles('skylint.sarif') != ''
+        # Upload complete reports even when findings make the scan exit nonzero.
+        if: always() && steps.scan.outputs.report == 'true'
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: skylint.sarif

@@ -339,3 +339,17 @@ func TestReportMessageRoundTrip(t *testing.T) {
 		t.Fatalf("semantic content did not round trip: %+v", got)
 	}
 }
+
+func TestCompleteFindingsRejectsOmissionBeforeWriting(t *testing.T) {
+	root := t.TempDir()
+	r, err := New(root, UniversalLines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.RequireCompleteFindings()
+	r.Add(Finding{File: filepath.Join(root, "..", "outside.star"), RuleID: "r", Message: "outside", Level: "warning", Line: 1})
+	var out bytes.Buffer
+	if err := r.Write(&out, sarif.Tool{Name: "test"}); err == nil || out.Len() != 0 {
+		t.Fatalf("error %v, output %q; want error before output", err, out.String())
+	}
+}

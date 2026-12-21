@@ -201,21 +201,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
-	// fail reports a processing failure. In SARIF mode it becomes a tool
-	// execution notification next to the findings collected so far, so stdout
-	// always carries a SARIF document; other formats report it on stderr.
-	fail := func(result *linter.Result, prefix string, err error) int {
-		if formatFlag != "sarif" {
-			writef(stderr, "skylint: %s%v\n", prefix, err)
-			return exitError
-		}
-		if result == nil {
-			result = &linter.Result{}
-		}
-		result.Errors = append(result.Errors, linter.FileError{Err: fmt.Errorf("%s%w", prefix, err)})
-		if reportErr := reporter.Report(stdout, result); reportErr != nil {
-			writef(stderr, "skylint: failed to report results: %v\n", reportErr)
-		}
+	// Fatal processing failures are reported on stderr without an incomplete
+	// SARIF document that could resolve existing code-scanning alerts.
+	fail := func(_ *linter.Result, prefix string, err error) int {
+		writef(stderr, "skylint: %s%v\n", prefix, err)
 		return exitError
 	}
 
@@ -224,8 +213,26 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	driver.ExcludeDirectories = parseCommaSeparated(excludeFlag)
 	driver.CaptureSources = formatFlag == "sarif"
 	result, err := driver.Run(ctx, paths)
+	if formatFlag == "sarif" && result != nil && result.Files == 0 {
+		if err != nil {
+			writef(stderr, "skylint: %v\n", err)
+		}
+		writeln(stderr, "skylint: no files to lint; SARIF report not written")
+		return exitError
+	}
+	discoveryErr := err
 	if err != nil {
-		return fail(result, "", err)
+		if result == nil || ctx.Err() != nil {
+			return fail(result, "", err)
+		}
+		result.Errors = append(result.Errors, linter.FileError{Err: err})
+		if formatFlag != "sarif" {
+			writef(stderr, "skylint: %v\n", err)
+		}
+	}
+
+	if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, result) {
+		return exitError
 	}
 
 	// Handle --fix mode
@@ -277,8 +284,19 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				// Re-lint so the report and exit code reflect what remains.
 				if filesChanged > 0 {
 					relinted, err := driver.Run(ctx, paths)
-					if err != nil {
+					if err != nil && (relinted == nil || ctx.Err() != nil) {
 						return fail(relinted, "", err)
+					}
+					if formatFlag == "sarif" && relinted.Files == 0 {
+						if err != nil {
+							writef(stderr, "skylint: %v\n", err)
+						}
+						writeln(stderr, "skylint: no files to lint after fixes; SARIF report not written")
+						return exitError
+					}
+					retainDiscoveryFailures(relinted, discoveryErr, err)
+					if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, relinted) {
+						return exitError
 					}
 					result = relinted
 				}
@@ -463,4 +481,33 @@ func writef(w io.Writer, format string, args ...any) {
 
 func writeln(w io.Writer, args ...any) {
 	_, _ = fmt.Fprintln(w, args...)
+}
+
+// retainDiscoveryFailures keeps the first scan's incomplete-coverage error
+// even when a subsequent fix-mode scan succeeds. Identical repeated errors
+// are reported only once.
+func retainDiscoveryFailures(result *linter.Result, first, second error) {
+	if first != nil {
+		result.Errors = append(result.Errors, linter.FileError{Err: first})
+	}
+	if second != nil && (first == nil || second.Error() != first.Error()) {
+		result.Errors = append(result.Errors, linter.FileError{Err: second})
+	}
+}
+
+// An incomplete report can resolve existing code-scanning alerts even when
+// its invocation is marked unsuccessful, so do not emit one for upload.
+func refuseIncompleteSARIF(stderr io.Writer, result *linter.Result) bool {
+	if len(result.Errors) == 0 {
+		return false
+	}
+	for _, failure := range result.Errors {
+		if failure.Path != "" {
+			writef(stderr, "skylint: %s: %v\n", failure.Path, failure.Err)
+		} else {
+			writef(stderr, "skylint: %v\n", failure.Err)
+		}
+	}
+	writeln(stderr, "skylint: incomplete scan; SARIF report not written")
+	return true
 }

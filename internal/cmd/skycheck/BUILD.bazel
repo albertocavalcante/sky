@@ -30,6 +30,7 @@ go_test(
         "run_test.go",
         "sarif_test.go",
         "symlink_test.go",
+        "unreadable_unix_test.go",
     ],
     embed = [":skycheck"],
 )

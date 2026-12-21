@@ -3,6 +3,7 @@ package linter
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -36,9 +37,12 @@ func NewDriver(registry *Registry) *Driver {
 // The files parameter can include individual files or directories (which will be walked).
 func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 	// Expand paths to individual files
-	files, err := d.expandPaths(paths)
-	if err != nil {
-		return nil, fmt.Errorf("expanding paths: %w", err)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	files, discoveryErr := d.expandPaths(ctx, paths)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	result := &Result{
@@ -61,7 +65,7 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 		}
 
 		var findings []Finding
-		content, err := os.ReadFile(path)
+		content, err := filekind.ReadRegularFile(path)
 		if err != nil {
 			err = fmt.Errorf("reading file: %w", err)
 		} else {
@@ -84,7 +88,7 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 		result.Findings = append(result.Findings, findings...)
 	}
 
-	return result, nil
+	return result, discoveryErr
 }
 
 // RunContent executes all enabled rules on content as if it were the file at
@@ -269,14 +273,18 @@ func (d *Driver) isApplicable(rule *Rule, kind filekind.Kind) bool {
 
 // expandPaths expands a list of paths into individual files.
 // Directories are walked recursively to find Starlark files.
-func (d *Driver) expandPaths(paths []string) ([]string, error) {
+func (d *Driver) expandPaths(ctx context.Context, paths []string) ([]string, error) {
 	var files []string
 	seen := make(map[string]bool) // Deduplicate files
+	var failures []error
 
 	for _, path := range paths {
-		expanded, err := d.expandPath(path)
+		if err := ctx.Err(); err != nil {
+			return files, err
+		}
+		expanded, err := d.expandPath(ctx, path)
 		if err != nil {
-			return nil, fmt.Errorf("expanding %s: %w", path, err)
+			failures = append(failures, fmt.Errorf("expanding %s: %w", path, err))
 		}
 
 		for _, f := range expanded {
@@ -292,11 +300,11 @@ func (d *Driver) expandPaths(paths []string) ([]string, error) {
 		}
 	}
 
-	return files, nil
+	return files, errors.Join(failures...)
 }
 
 // expandPath expands a single path into files.
-func (d *Driver) expandPath(path string) ([]string, error) {
+func (d *Driver) expandPath(ctx context.Context, path string) ([]string, error) {
 	path, recursive := trimEllipsis(path)
 	info, err := os.Stat(path)
 	if err != nil {
@@ -317,9 +325,14 @@ func (d *Driver) expandPath(path string) ([]string, error) {
 		root = path + string(os.PathSeparator)
 	}
 	var files []string
+	var failures []error
 	err = filepath.WalkDir(root, func(p string, entry os.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err != nil {
-			return err
+			failures = append(failures, err)
+			return nil
 		}
 
 		// Explicit roots are always searched.
@@ -340,7 +353,7 @@ func (d *Driver) expandPath(path string) ([]string, error) {
 		return nil
 	})
 
-	return files, err
+	return files, errors.Join(append(failures, err)...)
 }
 
 // trimEllipsis resolves the recursive "..." pattern: "...", "./..." and

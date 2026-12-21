@@ -3,6 +3,7 @@ package skycheck
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -140,9 +141,6 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	result := checker.Result{}
 	var failures []string
 	failed := func(err error) int {
-		if formatFlag == "sarif" {
-			return outputSARIF(stdout, stderr, sarifRoot, result, sources, append(failures, err.Error()))
-		}
 		writef(stderr, "skycheck: %v\n", err)
 		return exitError
 	}
@@ -173,13 +171,12 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		}
 		// Expand each match (handles directories)
 		for _, match := range matches {
-			expanded, err := expandPath(match, excludes...)
+			expanded, err := expandPathWithPolicy(match, formatFlag == "sarif", excludes...)
 			if err != nil {
-				if formatFlag == "sarif" {
-					failures = append(failures, err.Error())
-					continue
+				failures = append(failures, err.Error())
+				if formatFlag != "sarif" {
+					writef(stderr, "skycheck: %v\n", err)
 				}
-				return failed(err)
 			}
 			for _, file := range expanded {
 				key, err := filepath.Abs(file)
@@ -195,14 +192,17 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	}
 
 	if len(files) == 0 {
-		if formatFlag == "sarif" && len(failures) > 0 {
-			return outputSARIF(stdout, stderr, sarifRoot, result, sources, failures)
+		if formatFlag == "sarif" {
+			for _, failure := range failures {
+				writef(stderr, "skycheck: %s\n", failure)
+			}
+			writeln(stderr, "skycheck: no files to check; SARIF report not written")
+			return exitError
+		}
+		if len(failures) > 0 {
+			return exitError
 		}
 		writeln(stderr, "skycheck: no files to check")
-		if formatFlag == "sarif" {
-			// Same exit code as text mode, with an empty but valid report.
-			return outputSARIF(stdout, stderr, sarifRoot, result, sources, nil)
-		}
 		return exitOK
 	}
 
@@ -212,8 +212,9 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	// Check all files
 	result.FileCount = len(files)
 	for _, path := range files {
-		src, err := os.ReadFile(path)
+		src, err := filekind.ReadRegularFile(path)
 		if err != nil {
+			err = fmt.Errorf("%s: %w", path, err)
 			if formatFlag == "sarif" {
 				failures = append(failures, err.Error())
 				continue
@@ -231,6 +232,13 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 				continue
 			}
 			return failed(err)
+		}
+		if formatFlag == "sarif" {
+			for _, d := range diags {
+				if d.Code == "parse-error" {
+					failures = append(failures, fmt.Sprintf("%s: %s", path, d.Message))
+				}
+			}
 		}
 		result.Diagnostics = append(result.Diagnostics, diags...)
 	}
@@ -267,12 +275,25 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 
 	// Output results
 	if formatFlag == "sarif" {
-		return outputSARIF(stdout, stderr, sarifRoot, result, sources, failures)
+		if len(failures) > 0 {
+			for _, failure := range failures {
+				writef(stderr, "skycheck: %s\n", failure)
+			}
+			writeln(stderr, "skycheck: incomplete scan; SARIF report not written")
+			return exitError
+		}
+		return outputSARIF(stdout, stderr, sarifRoot, result, sources, nil)
 	}
+	var code int
 	if jsonFlag {
-		return outputJSON(stdout, result)
+		code = outputJSON(stdout, result)
+	} else {
+		code = outputText(stdout, result)
 	}
-	return outputText(stdout, result)
+	if len(failures) > 0 {
+		return exitError
+	}
+	return code
 }
 
 func outputText(w io.Writer, result checker.Result) int {
@@ -429,6 +450,10 @@ var starlarkKeywords = []string{
 // expandPath expands a path to a list of files to check.
 // If path is a directory, it recursively finds all Starlark files.
 func expandPath(path string, excludes ...string) ([]string, error) {
+	return expandPathWithPolicy(path, false, excludes...)
+}
+
+func expandPathWithPolicy(path string, strict bool, excludes ...string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -451,9 +476,11 @@ func expandPath(path string, excludes ...string) ([]string, error) {
 	}
 
 	var files []string
+	var failures []error
 	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
-			return err
+			failures = append(failures, err)
+			return nil
 		}
 		if d.IsDir() {
 			// Skip hidden directories
@@ -462,12 +489,16 @@ func expandPath(path string, excludes ...string) ([]string, error) {
 			}
 			return nil
 		}
-		if filekind.IsStarlarkFile(d.Name()) && isRegularEntry(p, d) {
-			files = append(files, p)
+		if filekind.IsStarlarkFile(d.Name()) {
+			if isRegularEntry(p, d) {
+				files = append(files, p)
+			} else if strict {
+				failures = append(failures, fmt.Errorf("%s: not a regular file", p))
+			}
 		}
 		return nil
 	})
-	return files, err
+	return files, errors.Join(append(failures, err)...)
 }
 
 // isRegularEntry reports whether a walked entry is a regular file, following

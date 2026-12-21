@@ -10,16 +10,16 @@ import (
 	"github.com/albertocavalcante/sky/internal/version"
 )
 
-// outputSARIF always writes a SARIF report. Diagnostics it cannot place
-// precisely keep a coarser region; those it cannot represent at all become
-// tool execution notifications naming the file and line. Processing failures
-// and diagnostics decide the exit code exactly as in text and JSON mode.
+// outputSARIF writes a complete report or returns an error before writing.
+// Diagnostics with unmappable columns retain a coarser location; an
+// unrepresentable finding rejects the report rather than hiding an alert.
 func outputSARIF(w, stderr io.Writer, root string, result checker.Result, contents map[string][]byte, failures []string) int {
 	report, err := sarifexport.New(root, sarifexport.UniversalLines)
 	if err != nil {
 		writef(stderr, "skycheck: %v\n", err)
 		return exitError
 	}
+	report.RequireCompleteFindings()
 	for file, content := range contents {
 		report.AddSource(file, content)
 	}

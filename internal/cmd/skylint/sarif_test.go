@@ -35,20 +35,17 @@ func TestSARIFCommand(t *testing.T) {
 	}
 }
 
-// TestSARIFEmptyDirectory checks that an empty input directory exits as in
-// text mode while still writing a valid, empty, successful report.
+// An empty discovery must not produce a successful upload that closes old alerts.
 func TestSARIFEmptyDirectory(t *testing.T) {
 	root := t.TempDir()
 	var text bytes.Buffer
-	want := RunWithIO(context.Background(), []string{root}, nil, &text, &text)
+	if code := RunWithIO(context.Background(), []string{root}, nil, &text, &text); code != exitOK {
+		t.Fatalf("text exit = %d", code)
+	}
 	var out, stderr bytes.Buffer
 	code := RunWithIO(context.Background(), []string{"--format=sarif", "--sarif-root=" + root, root}, nil, &out, &stderr)
-	if code != want || code != exitOK {
-		t.Fatalf("SARIF exit %d, text exit %d, want %d; stderr: %s", code, want, exitOK, stderr.String())
-	}
-	got := parseSARIF(t, out.Bytes())
-	if len(got.results) != 0 || len(got.notes) != 0 || !got.success {
-		t.Fatalf("empty directory report: %+v", got)
+	if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), "no files") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 	}
 }
 
@@ -56,8 +53,8 @@ func TestSARIFEmptyDirectory(t *testing.T) {
 const unusedLoad = "load(\"a.star\", \"unused\")\n"
 
 // TestSARIFDegradedInputs covers inputs that sarif-go cannot represent
-// directly. The report must stay valid, keep every other finding, name the
-// affected file in a notification, and exit as text mode does.
+// directly. Omitted findings reject the report; omitted fixes remain
+// notifications alongside the finding.
 func TestSARIFDegradedInputs(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -150,6 +147,12 @@ func TestSARIFDegradedInputs(t *testing.T) {
 
 			var out, stderr bytes.Buffer
 			code := RunWithIO(context.Background(), append(append(slices.Clone(base), "--format=sarif", "--sarif-root="+root), args...), nil, &out, &stderr)
+			if len(tt.wantNotes) > 0 && strings.Contains(tt.wantNotes[0], "not exported as a SARIF result") {
+				if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), tt.wantNotes[0]) {
+					t.Fatalf("omitted finding: exit %d stdout %q stderr %q", code, out.String(), stderr.String())
+				}
+				return
+			}
 			if code != want || code != exitWarning {
 				t.Fatalf("SARIF exit %d, text exit %d, want %d; stderr: %s\ntext: %s", code, want, exitWarning, stderr.String(), text.String())
 			}
@@ -214,13 +217,12 @@ func TestSARIFFlagErrors(t *testing.T) {
 	}
 }
 
-func TestSARIFMissingPathIsNotification(t *testing.T) {
+func TestSARIFMissingPathProducesNoReport(t *testing.T) {
 	t.Chdir(t.TempDir())
 	var out, stderr bytes.Buffer
 	code := RunWithIO(context.Background(), []string{"--format=sarif", "missing.star"}, nil, &out, &stderr)
-	got := parseSARIF(t, out.Bytes())
-	if code != exitError || got.success || len(got.notes) != 1 || !strings.Contains(got.notes[0], "missing.star") {
-		t.Fatalf("exit %d, report %+v, stderr %q", code, got, stderr.String())
+	if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), "missing.star") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 	}
 }
 
@@ -295,4 +297,40 @@ func parseSARIF(t *testing.T, data []byte) sarifSummary {
 		s.notes = append(s.notes, n.Message.Text)
 	}
 	return s
+}
+
+func TestSARIFCleanScannedFileStillProducesReport(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "clean.star")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--format=sarif", "--disable=module-docstring", path}, nil, &out, &stderr)
+	if code != exitOK {
+		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
+	got := parseSARIF(t, out.Bytes())
+	if !got.success || len(got.results) != 0 || len(got.notes) != 0 {
+		t.Fatalf("clean scan report: %+v", got)
+	}
+}
+
+func TestSARIFIncompleteInputProducesNoReport(t *testing.T) {
+	root := t.TempDir()
+	good := filepath.Join(root, "good.star")
+	bad := filepath.Join(root, "bad.star")
+	if err := os.WriteFile(good, []byte("x = 1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bad, []byte("def (\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, paths := range [][]string{{good, filepath.Join(root, "missing.star")}, {good, bad}} {
+		var out, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), append([]string{"--format=sarif"}, paths...), nil, &out, &stderr)
+		if code != exitError || out.Len() != 0 || stderr.Len() == 0 {
+			t.Errorf("paths %v: exit %d stdout %q stderr %q", paths, code, out.String(), stderr.String())
+		}
+	}
 }
