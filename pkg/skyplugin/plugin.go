@@ -81,7 +81,7 @@ func ServeWithConfig(p Plugin, cfg ServeConfig) int {
 		cfg.Getenv = os.Getenv
 	}
 	if cfg.Getenv("SKY_PLUGIN") != "1" {
-		fmt.Fprintf(cfg.Stderr, "This is a Sky plugin. Run it with: sky %s\n", p.Metadata.Name)
+		_, _ = fmt.Fprintf(cfg.Stderr, "This is a Sky plugin. Run it with: sky %s\n", p.Metadata.Name)
 		return 1
 	}
 	if cfg.Getenv("SKY_PLUGIN_MODE") == "metadata" {
@@ -97,11 +97,11 @@ func ServeWithConfig(p Plugin, cfg ServeConfig) int {
 	case p.Run != nil:
 		err = p.Run(cfg.Context, cfg.Args)
 	default:
-		fmt.Fprintln(cfg.Stderr, "plugin Run function is not configured")
+		_, _ = fmt.Fprintln(cfg.Stderr, "plugin Run function is not configured")
 		return 1
 	}
 	if err != nil {
-		fmt.Fprintln(cfg.Stderr, err)
+		_, _ = fmt.Fprintln(cfg.Stderr, err)
 		return 1
 	}
 	return 0
