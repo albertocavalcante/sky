@@ -85,31 +85,15 @@ func TestSARIFRootAndPartialFailure(t *testing.T) {
 	}
 }
 
-// TestSARIFExitParityWithoutFiles checks inputs that leave nothing to check:
-// SARIF mode exits as text mode does and still writes a valid report.
-func TestSARIFExitParityWithoutFiles(t *testing.T) {
-	tests := []struct {
-		name      string
-		path      string // relative to an empty temporary directory
-		wantExit  int
-		wantNotes int
-	}{
-		{"empty directory", ".", exitOK, 0},
-		{"missing path", "missing.star", exitError, 1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+// An empty discovery must not produce a successful upload that closes old alerts.
+func TestSARIFNoDiscoveredFiles(t *testing.T) {
+	for _, path := range []string{".", "missing.star"} {
+		t.Run(path, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			var text bytes.Buffer
-			want := RunWithIO(context.Background(), []string{tt.path}, nil, &text, &text)
 			var out, stderr bytes.Buffer
-			code := RunWithIO(context.Background(), []string{"--format=sarif", tt.path}, nil, &out, &stderr)
-			if code != want || code != tt.wantExit {
-				t.Fatalf("SARIF exit %d, text exit %d, want %d; stderr: %s", code, want, tt.wantExit, stderr.String())
-			}
-			got := parseSARIF(t, out.Bytes())
-			if len(got.results) != 0 || len(got.notes) != tt.wantNotes || got.success != (tt.wantNotes == 0) {
-				t.Fatalf("report: %+v", got)
+			code := RunWithIO(context.Background(), []string{"--format=sarif", path}, nil, &out, &stderr)
+			if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), "no files") {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 			}
 		})
 	}

@@ -35,20 +35,17 @@ func TestSARIFCommand(t *testing.T) {
 	}
 }
 
-// TestSARIFEmptyDirectory checks that an empty input directory exits as in
-// text mode while still writing a valid, empty, successful report.
+// An empty discovery must not produce a successful upload that closes old alerts.
 func TestSARIFEmptyDirectory(t *testing.T) {
 	root := t.TempDir()
 	var text bytes.Buffer
-	want := RunWithIO(context.Background(), []string{root}, nil, &text, &text)
+	if code := RunWithIO(context.Background(), []string{root}, nil, &text, &text); code != exitOK {
+		t.Fatalf("text exit = %d", code)
+	}
 	var out, stderr bytes.Buffer
 	code := RunWithIO(context.Background(), []string{"--format=sarif", "--sarif-root=" + root, root}, nil, &out, &stderr)
-	if code != want || code != exitOK {
-		t.Fatalf("SARIF exit %d, text exit %d, want %d; stderr: %s", code, want, exitOK, stderr.String())
-	}
-	got := parseSARIF(t, out.Bytes())
-	if len(got.results) != 0 || len(got.notes) != 0 || !got.success {
-		t.Fatalf("empty directory report: %+v", got)
+	if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), "no files") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 	}
 }
 
@@ -214,13 +211,12 @@ func TestSARIFFlagErrors(t *testing.T) {
 	}
 }
 
-func TestSARIFMissingPathIsNotification(t *testing.T) {
+func TestSARIFMissingPathProducesNoReport(t *testing.T) {
 	t.Chdir(t.TempDir())
 	var out, stderr bytes.Buffer
 	code := RunWithIO(context.Background(), []string{"--format=sarif", "missing.star"}, nil, &out, &stderr)
-	got := parseSARIF(t, out.Bytes())
-	if code != exitError || got.success || len(got.notes) != 1 || !strings.Contains(got.notes[0], "missing.star") {
-		t.Fatalf("exit %d, report %+v, stderr %q", code, got, stderr.String())
+	if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), "missing.star") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 	}
 }
 
