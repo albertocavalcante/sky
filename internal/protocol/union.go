@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strings"
+	"unicode/utf8"
 )
 
 //go:generate go run gen_unions.go
@@ -18,11 +20,61 @@ func unionScore(x []byte, required ...string) int {
 		return -1
 	}
 	for _, k := range required {
-		if _, ok := m[k]; !ok {
+		if _, ok := unionLookup(m, k); !ok {
 			return -1
 		}
 	}
 	return len(required)
+}
+
+// unionLookup mirrors encoding/json's case-insensitive fallback for special
+// discriminators. Exact keys take priority.
+func unionLookup(m map[string]json.RawMessage, key string) (json.RawMessage, bool) {
+	if v, ok := m[key]; ok {
+		return v, true
+	}
+	for k, v := range m {
+		if strings.EqualFold(k, key) {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
+// unionCaseMismatch rejects alternate casing for fields in ranked variants.
+// It avoids ambiguous combinations of differently cased keys and never
+// silently drops a field that encoding/json would otherwise recognize.
+func unionCaseMismatch(m map[string]json.RawMessage, sets ...keySet) string {
+	for key := range m {
+		for _, set := range sets {
+			for _, names := range [][]string{set.required, set.optional} {
+				for _, name := range names {
+					if key != name && strings.EqualFold(key, name) {
+						return key
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// boundedUnionError retains useful error context without echoing arbitrarily
+// long numeric literals from encoding/json.
+func boundedUnionError(err error) error {
+	if err == nil {
+		return nil
+	}
+	const limit = 200
+	msg := err.Error()
+	if len(msg) <= limit {
+		return err
+	}
+	msg = msg[:limit-3]
+	for len(msg) > 0 && !utf8.ValidString(msg) {
+		msg = msg[:len(msg)-1]
+	}
+	return errors.New(msg + "...")
 }
 
 // keySet describes the required and optional JSON keys of one struct variant.
@@ -68,7 +120,7 @@ func (s keySet) nullKey(m map[string]json.RawMessage) string {
 func (s keySet) rank(m map[string]json.RawMessage) int {
 	r := len(s.required) * 1024
 	for _, k := range s.optional {
-		if _, ok := m[k]; ok {
+		if value, ok := m[k]; ok && string(bytes.TrimSpace(value)) != "null" {
 			r++
 		}
 	}

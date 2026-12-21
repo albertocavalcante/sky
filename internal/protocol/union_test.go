@@ -368,3 +368,100 @@ func BenchmarkLSPAnyDecode(b *testing.B) {
 		})
 	}
 }
+
+func TestUnionCaseVariantCannotDropRange(t *testing.T) {
+	var v TextDocumentContentChangeEvent
+	input := `{"text":"x","Range":{"start":{"line":1,"character":2},"end":{"line":1,"character":3}}}`
+	err := json.Unmarshal([]byte(input), &v)
+	if err == nil {
+		partial, ok := v.Value.(TextDocumentContentChangePartial)
+		if !ok || partial.Range.End.Character != 3 {
+			t.Fatalf("case variant dropped range: %#v", v.Value)
+		}
+	}
+}
+
+func TestUnionRejectsRequiredUnionNull(t *testing.T) {
+	var value TextDocumentFilter
+	if err := json.Unmarshal([]byte(`{"pattern":null}`), &value); err == nil {
+		t.Fatalf("accepted null pattern: %#v", value.Value)
+	}
+}
+
+func TestUnionRejectsMalformedRegistrationInsteadOfFallback(t *testing.T) {
+	var value Or_CallHierarchyOptions_CallHierarchyRegistrationOptions_bool
+	if err := json.Unmarshal([]byte(`{"documentSelector":7}`), &value); err == nil {
+		t.Fatalf("accepted invalid selector: %#v", value.Value)
+	}
+	for _, input := range []string{"true", "false"} {
+		if err := json.Unmarshal([]byte(input), &value); err != nil {
+			t.Errorf("%s: %v", input, err)
+		} else if _, ok := value.Value.(bool); !ok {
+			t.Errorf("%s decoded as %T", input, value.Value)
+		}
+	}
+}
+
+func TestUnionNullOptionalDoesNotOutrankSpecificVariant(t *testing.T) {
+	var value DocumentFilter
+	if err := json.Unmarshal([]byte(`{"notebook":"nb","pattern":"*.bzl","scheme":null}`), &value); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := value.Value.(NotebookCellTextDocumentFilter); !ok {
+		t.Fatalf("got %T", value.Value)
+	}
+	var selector DocumentSelector
+	if err := json.Unmarshal([]byte(`[{"notebook":"nb","pattern":"*.bzl","scheme":null}]`), &selector); err != nil {
+		t.Fatal(err)
+	}
+	if len(selector) != 1 {
+		t.Fatalf("selector length = %d", len(selector))
+	}
+	if _, ok := selector[0].Value.(NotebookCellTextDocumentFilter); !ok {
+		t.Fatalf("selector variant = %T", selector[0].Value)
+	}
+	var opts Or_TextDocumentContentOptions_TextDocumentContentRegistrationOptions
+	if err := json.Unmarshal([]byte(`{"schemes":null,"id":null}`), &opts); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := opts.Value.(TextDocumentContentOptions); !ok {
+		t.Fatalf("got %T", opts.Value)
+	}
+	data, err := json.Marshal(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != `{"schemes":null}` {
+		t.Fatalf("round trip = %s", data)
+	}
+}
+
+func TestUnionDecodeErrorPrecedesTiedNull(t *testing.T) {
+	var value TextDocumentFilter
+	err := json.Unmarshal([]byte(`{"language":1,"scheme":null}`), &value)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "language") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestUnionDecodeErrorBoundsLargeNumber(t *testing.T) {
+	var value TextDocumentContentChangeEvent
+	input := `{"text":"x","range":{"start":{"line":` + strings.Repeat("9", 100000) + `,"character":0},"end":{"line":0,"character":0}}}`
+	err := json.Unmarshal([]byte(input), &value)
+	if err == nil {
+		t.Fatal("accepted invalid number")
+	}
+	if len(err.Error()) > 200 {
+		t.Fatalf("error length = %d", len(err.Error()))
+	}
+}
+
+func TestSpecialUnionScoreAcceptsCaseFoldedKeys(t *testing.T) {
+	var hover Hover
+	if err := json.Unmarshal([]byte(`{"contents":{"Kind":"markdown","Value":"hello"}}`), &hover); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := hover.Contents.Value.(MarkupContent); !ok {
+		t.Fatalf("got %T", hover.Contents.Value)
+	}
+}

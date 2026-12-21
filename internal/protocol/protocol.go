@@ -4069,11 +4069,15 @@ func (t *Or_AnnotatedTextEdit_SnippetTextEdit_TextEdit) UnmarshalJSON(x []byte) 
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
+		nullRank := -1
+		var nullKey, nullVar string
+		if k := unionCaseMismatch(m, keySet{[]string{"annotationId", "newText", "range"}, nil, []string{"annotationId", "newText", "range"}}, keySet{[]string{"range", "snippet"}, []string{"annotationId"}, []string{"range", "snippet"}}, keySet{[]string{"newText", "range"}, nil, []string{"newText", "range"}}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
+		}
 		if r, k := unionNull(m, keySet{[]string{"annotationId", "newText", "range"}, nil, []string{"annotationId", "newText", "range"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "AnnotatedTextEdit"
 		}
@@ -4113,11 +4117,11 @@ func (t *Or_AnnotatedTextEdit_SnippetTextEdit_TextEdit) UnmarshalJSON(x []byte) 
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore && (nullRank < 0 || failScore/1024 >= nullRank/1024) {
+			return boundedUnionError(failErr)
 		}
-		if failScore > bestScore {
-			return failErr
+		if nullRank >= 0 && (bestScore < 0 || nullRank/1024 > bestScore/1024) {
+			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -4260,33 +4264,42 @@ func (t *Or_CallHierarchyOptions_CallHierarchyRegistrationOptions_bool) Unmarsha
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "CallHierarchyOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v CallHierarchyOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "CallHierarchyRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); s > bestScore {
 			var v CallHierarchyRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 CallHierarchyOptions
@@ -4490,33 +4503,42 @@ func (t *Or_DeclarationOptions_DeclarationRegistrationOptions_bool) UnmarshalJSO
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "DeclarationOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v DeclarationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "DeclarationRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); s > bestScore {
 			var v DeclarationRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 DeclarationOptions
@@ -4597,11 +4619,15 @@ func (t *Or_DiagnosticOptions_DiagnosticRegistrationOptions) UnmarshalJSON(x []b
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
+		nullRank := -1
+		var nullKey, nullVar string
+		if k := unionCaseMismatch(m, keySet{[]string{"interFileDependencies", "workspaceDiagnostics"}, []string{"identifier", "workDoneProgress"}, []string{"interFileDependencies", "workspaceDiagnostics"}}, keySet{[]string{"documentSelector", "interFileDependencies", "workspaceDiagnostics"}, []string{"id", "identifier", "workDoneProgress"}, []string{"interFileDependencies", "workspaceDiagnostics"}}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
+		}
 		if r, k := unionNull(m, keySet{[]string{"interFileDependencies", "workspaceDiagnostics"}, []string{"identifier", "workDoneProgress"}, []string{"interFileDependencies", "workspaceDiagnostics"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "DiagnosticOptions"
 		}
@@ -4628,11 +4654,11 @@ func (t *Or_DiagnosticOptions_DiagnosticRegistrationOptions) UnmarshalJSON(x []b
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore && (nullRank < 0 || failScore/1024 >= nullRank/1024) {
+			return boundedUnionError(failErr)
 		}
-		if failScore > bestScore {
-			return failErr
+		if nullRank >= 0 && (bestScore < 0 || nullRank/1024 > bestScore/1024) {
+			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -4685,33 +4711,42 @@ func (t *Or_DocumentColorOptions_DocumentColorRegistrationOptions_bool) Unmarsha
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "DocumentColorOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v DocumentColorOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "DocumentColorRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); s > bestScore {
 			var v DocumentColorRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 DocumentColorOptions
@@ -4897,11 +4932,15 @@ func (t *Or_EditRangeWithInsertReplace_Range) UnmarshalJSON(x []byte) error {
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
+		nullRank := -1
+		var nullKey, nullVar string
+		if k := unionCaseMismatch(m, keySet{[]string{"insert", "replace"}, nil, []string{"insert", "replace"}}, keySet{[]string{"end", "start"}, nil, []string{"end", "start"}}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
+		}
 		if r, k := unionNull(m, keySet{[]string{"insert", "replace"}, nil, []string{"insert", "replace"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "EditRangeWithInsertReplace"
 		}
@@ -4928,11 +4967,11 @@ func (t *Or_EditRangeWithInsertReplace_Range) UnmarshalJSON(x []byte) error {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore && (nullRank < 0 || failScore/1024 >= nullRank/1024) {
+			return boundedUnionError(failErr)
 		}
-		if failScore > bestScore {
-			return failErr
+		if nullRank >= 0 && (bestScore < 0 || nullRank/1024 > bestScore/1024) {
+			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -4985,33 +5024,42 @@ func (t *Or_FoldingRangeOptions_FoldingRangeRegistrationOptions_bool) UnmarshalJ
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "FoldingRangeOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v FoldingRangeOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "FoldingRangeRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); s > bestScore {
 			var v FoldingRangeRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 FoldingRangeOptions
@@ -5094,33 +5142,42 @@ func (t *Or_ImplementationOptions_ImplementationRegistrationOptions_bool) Unmars
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "ImplementationOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v ImplementationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "ImplementationRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); s > bestScore {
 			var v ImplementationRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 ImplementationOptions
@@ -5168,33 +5225,42 @@ func (t *Or_InlayHintOptions_InlayHintRegistrationOptions_bool) UnmarshalJSON(x 
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"resolveProvider", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "InlayHintOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"resolveProvider", "workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"id", "resolveProvider", "workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"resolveProvider", "workDoneProgress"}, nil}); s > bestScore {
 			var v InlayHintOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"id", "resolveProvider", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "InlayHintRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"id", "resolveProvider", "workDoneProgress"}, nil}); s > bestScore {
 			var v InlayHintRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 InlayHintOptions
@@ -5277,33 +5343,42 @@ func (t *Or_InlineValueOptions_InlineValueRegistrationOptions_bool) UnmarshalJSO
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "InlineValueOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v InlineValueOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "InlineValueRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); s > bestScore {
 			var v InlineValueRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 InlineValueOptions
@@ -5349,11 +5424,15 @@ func (t *Or_InsertReplaceEdit_TextEdit) UnmarshalJSON(x []byte) error {
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
+		nullRank := -1
+		var nullKey, nullVar string
+		if k := unionCaseMismatch(m, keySet{[]string{"insert", "newText", "replace"}, nil, []string{"insert", "newText", "replace"}}, keySet{[]string{"newText", "range"}, nil, []string{"newText", "range"}}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
+		}
 		if r, k := unionNull(m, keySet{[]string{"insert", "newText", "replace"}, nil, []string{"insert", "newText", "replace"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "InsertReplaceEdit"
 		}
@@ -5380,11 +5459,11 @@ func (t *Or_InsertReplaceEdit_TextEdit) UnmarshalJSON(x []byte) error {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore && (nullRank < 0 || failScore/1024 >= nullRank/1024) {
+			return boundedUnionError(failErr)
 		}
-		if failScore > bestScore {
-			return failErr
+		if nullRank >= 0 && (bestScore < 0 || nullRank/1024 > bestScore/1024) {
+			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -5516,33 +5595,42 @@ func (t *Or_LinkedEditingRangeOptions_LinkedEditingRangeRegistrationOptions_bool
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "LinkedEditingRangeOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v LinkedEditingRangeOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "LinkedEditingRangeRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); s > bestScore {
 			var v LinkedEditingRangeRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 LinkedEditingRangeOptions
@@ -5695,33 +5783,42 @@ func (t *Or_MonikerOptions_MonikerRegistrationOptions_bool) UnmarshalJSON(x []by
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "MonikerOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v MonikerOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "MonikerRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v MonikerRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 MonikerOptions
@@ -5767,15 +5864,19 @@ func (t *Or_NotebookCellTextDocumentFilter_TextDocumentFilter) UnmarshalJSON(x [
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
-		if r, k := unionNull(m, keySet{[]string{"notebook"}, []string{"language"}, nil}); r > nullRank {
+		nullRank := -1
+		var nullKey, nullVar string
+		if k := unionCaseMismatch(m, keySet{[]string{"notebook"}, []string{"language"}, []string{"notebook"}}, keySet{[]string{"language"}, []string{"pattern", "scheme"}, []string{"language"}}, keySet{[]string{"pattern"}, []string{"language", "scheme"}, []string{"pattern"}}, keySet{[]string{"scheme"}, []string{"language", "pattern"}, []string{"scheme"}}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
+		}
+		if r, k := unionNull(m, keySet{[]string{"notebook"}, []string{"language"}, []string{"notebook"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "NotebookCellTextDocumentFilter"
 		}
-		if s := unionRank(m, keySet{[]string{"notebook"}, []string{"language"}, nil}); s > bestScore {
+		if s := unionRank(m, keySet{[]string{"notebook"}, []string{"language"}, []string{"notebook"}}); s > bestScore {
 			var v NotebookCellTextDocumentFilter
 			if err := json.Unmarshal(x, &v); err != nil {
 				if s > failScore {
@@ -5785,10 +5886,10 @@ func (t *Or_NotebookCellTextDocumentFilter_TextDocumentFilter) UnmarshalJSON(x [
 				best, bestScore = v, s
 			}
 		}
-		if r, k := unionNull(m, keySet{[]string{"language"}, []string{"pattern", "scheme"}, []string{"language"}}, keySet{[]string{"pattern"}, []string{"language", "scheme"}, nil}, keySet{[]string{"scheme"}, []string{"language", "pattern"}, []string{"scheme"}}); r > nullRank {
+		if r, k := unionNull(m, keySet{[]string{"language"}, []string{"pattern", "scheme"}, []string{"language"}}, keySet{[]string{"pattern"}, []string{"language", "scheme"}, []string{"pattern"}}, keySet{[]string{"scheme"}, []string{"language", "pattern"}, []string{"scheme"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "TextDocumentFilter"
 		}
-		if s := unionRank(m, keySet{[]string{"language"}, []string{"pattern", "scheme"}, []string{"language"}}, keySet{[]string{"pattern"}, []string{"language", "scheme"}, nil}, keySet{[]string{"scheme"}, []string{"language", "pattern"}, []string{"scheme"}}); s > bestScore {
+		if s := unionRank(m, keySet{[]string{"language"}, []string{"pattern", "scheme"}, []string{"language"}}, keySet{[]string{"pattern"}, []string{"language", "scheme"}, []string{"pattern"}}, keySet{[]string{"scheme"}, []string{"language", "pattern"}, []string{"scheme"}}); s > bestScore {
 			var v TextDocumentFilter
 			if err := json.Unmarshal(x, &v); err != nil {
 				if s > failScore {
@@ -5798,11 +5899,11 @@ func (t *Or_NotebookCellTextDocumentFilter_TextDocumentFilter) UnmarshalJSON(x [
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore && (nullRank < 0 || failScore/1024 >= nullRank/1024) {
+			return boundedUnionError(failErr)
 		}
-		if failScore > bestScore {
-			return failErr
+		if nullRank >= 0 && (bestScore < 0 || nullRank/1024 > bestScore/1024) {
+			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -5855,11 +5956,15 @@ func (t *Or_NotebookDocumentFilterNotebookType_NotebookDocumentFilterPattern_Not
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
+		nullRank := -1
+		var nullKey, nullVar string
+		if k := unionCaseMismatch(m, keySet{[]string{"notebookType"}, []string{"pattern", "scheme"}, []string{"notebookType"}}, keySet{[]string{"pattern"}, []string{"notebookType", "scheme"}, []string{"pattern"}}, keySet{[]string{"scheme"}, []string{"notebookType", "pattern"}, []string{"scheme"}}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
+		}
 		if r, k := unionNull(m, keySet{[]string{"notebookType"}, []string{"pattern", "scheme"}, []string{"notebookType"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "NotebookDocumentFilterNotebookType"
 		}
@@ -5873,10 +5978,10 @@ func (t *Or_NotebookDocumentFilterNotebookType_NotebookDocumentFilterPattern_Not
 				best, bestScore = v, s
 			}
 		}
-		if r, k := unionNull(m, keySet{[]string{"pattern"}, []string{"notebookType", "scheme"}, nil}); r > nullRank {
+		if r, k := unionNull(m, keySet{[]string{"pattern"}, []string{"notebookType", "scheme"}, []string{"pattern"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "NotebookDocumentFilterPattern"
 		}
-		if s := unionRank(m, keySet{[]string{"pattern"}, []string{"notebookType", "scheme"}, nil}); s > bestScore {
+		if s := unionRank(m, keySet{[]string{"pattern"}, []string{"notebookType", "scheme"}, []string{"pattern"}}); s > bestScore {
 			var v NotebookDocumentFilterPattern
 			if err := json.Unmarshal(x, &v); err != nil {
 				if s > failScore {
@@ -5899,11 +6004,11 @@ func (t *Or_NotebookDocumentFilterNotebookType_NotebookDocumentFilterPattern_Not
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore && (nullRank < 0 || failScore/1024 >= nullRank/1024) {
+			return boundedUnionError(failErr)
 		}
-		if failScore > bestScore {
-			return failErr
+		if nullRank >= 0 && (bestScore < 0 || nullRank/1024 > bestScore/1024) {
+			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -5959,11 +6064,15 @@ func (t *Or_NotebookDocumentFilterWithCells_NotebookDocumentFilterWithNotebook) 
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
+		nullRank := -1
+		var nullKey, nullVar string
+		if k := unionCaseMismatch(m, keySet{[]string{"cells"}, []string{"notebook"}, nil}, keySet{[]string{"notebook"}, []string{"cells"}, []string{"notebook"}}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
+		}
 		if r, k := unionNull(m, keySet{[]string{"cells"}, []string{"notebook"}, nil}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "NotebookDocumentFilterWithCells"
 		}
@@ -5977,10 +6086,10 @@ func (t *Or_NotebookDocumentFilterWithCells_NotebookDocumentFilterWithNotebook) 
 				best, bestScore = v, s
 			}
 		}
-		if r, k := unionNull(m, keySet{[]string{"notebook"}, []string{"cells"}, nil}); r > nullRank {
+		if r, k := unionNull(m, keySet{[]string{"notebook"}, []string{"cells"}, []string{"notebook"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "NotebookDocumentFilterWithNotebook"
 		}
-		if s := unionRank(m, keySet{[]string{"notebook"}, []string{"cells"}, nil}); s > bestScore {
+		if s := unionRank(m, keySet{[]string{"notebook"}, []string{"cells"}, []string{"notebook"}}); s > bestScore {
 			var v NotebookDocumentFilterWithNotebook
 			if err := json.Unmarshal(x, &v); err != nil {
 				if s > failScore {
@@ -5990,11 +6099,11 @@ func (t *Or_NotebookDocumentFilterWithCells_NotebookDocumentFilterWithNotebook) 
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore && (nullRank < 0 || failScore/1024 >= nullRank/1024) {
+			return boundedUnionError(failErr)
 		}
-		if failScore > bestScore {
-			return failErr
+		if nullRank >= 0 && (bestScore < 0 || nullRank/1024 > bestScore/1024) {
+			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -6080,13 +6189,12 @@ func (t *Or_NotebookDocumentSyncOptions_NotebookDocumentSyncRegistrationOptions)
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
-		if r, k := unionNull(m, keySet{[]string{"notebookSelector"}, []string{"save"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "NotebookDocumentSyncOptions"
+		if k := unionCaseMismatch(m, keySet{[]string{"notebookSelector"}, []string{"save"}, nil}, keySet{[]string{"notebookSelector"}, []string{"id", "save"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{[]string{"notebookSelector"}, []string{"save"}, nil}); s > bestScore {
 			var v NotebookDocumentSyncOptions
@@ -6098,9 +6206,6 @@ func (t *Or_NotebookDocumentSyncOptions_NotebookDocumentSyncRegistrationOptions)
 				best, bestScore = v, s
 			}
 		}
-		if r, k := unionNull(m, keySet{[]string{"notebookSelector"}, []string{"id", "save"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "NotebookDocumentSyncRegistrationOptions"
-		}
 		if s := unionRank(m, keySet{[]string{"notebookSelector"}, []string{"id", "save"}, nil}); s > bestScore {
 			var v NotebookDocumentSyncRegistrationOptions
 			if err := json.Unmarshal(x, &v); err != nil {
@@ -6111,11 +6216,8 @@ func (t *Or_NotebookDocumentSyncOptions_NotebookDocumentSyncRegistrationOptions)
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
-		}
 		if failScore > bestScore {
-			return failErr
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -6308,33 +6410,42 @@ func (t *Or_SelectionRangeOptions_SelectionRangeRegistrationOptions_bool) Unmars
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "SelectionRangeOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v SelectionRangeOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "SelectionRangeRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); s > bestScore {
 			var v SelectionRangeRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 SelectionRangeOptions
@@ -6415,11 +6526,15 @@ func (t *Or_SemanticTokensOptions_SemanticTokensRegistrationOptions) UnmarshalJS
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
+		nullRank := -1
+		var nullKey, nullVar string
+		if k := unionCaseMismatch(m, keySet{[]string{"legend"}, []string{"full", "range", "workDoneProgress"}, []string{"legend"}}, keySet{[]string{"documentSelector", "legend"}, []string{"full", "id", "range", "workDoneProgress"}, []string{"legend"}}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
+		}
 		if r, k := unionNull(m, keySet{[]string{"legend"}, []string{"full", "range", "workDoneProgress"}, []string{"legend"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "SemanticTokensOptions"
 		}
@@ -6446,11 +6561,11 @@ func (t *Or_SemanticTokensOptions_SemanticTokensRegistrationOptions) UnmarshalJS
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore && (nullRank < 0 || failScore/1024 >= nullRank/1024) {
+			return boundedUnionError(failErr)
 		}
-		if failScore > bestScore {
-			return failErr
+		if nullRank >= 0 && (bestScore < 0 || nullRank/1024 > bestScore/1024) {
+			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -6501,11 +6616,15 @@ func (t *Or_TextDocumentContentChangePartial_TextDocumentContentChangeWholeDocum
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
+		nullRank := -1
+		var nullKey, nullVar string
+		if k := unionCaseMismatch(m, keySet{[]string{"range", "text"}, []string{"rangeLength"}, []string{"range", "text"}}, keySet{[]string{"text"}, nil, []string{"text"}}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
+		}
 		if r, k := unionNull(m, keySet{[]string{"range", "text"}, []string{"rangeLength"}, []string{"range", "text"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "TextDocumentContentChangePartial"
 		}
@@ -6532,11 +6651,11 @@ func (t *Or_TextDocumentContentChangePartial_TextDocumentContentChangeWholeDocum
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore && (nullRank < 0 || failScore/1024 >= nullRank/1024) {
+			return boundedUnionError(failErr)
 		}
-		if failScore > bestScore {
-			return failErr
+		if nullRank >= 0 && (bestScore < 0 || nullRank/1024 > bestScore/1024) {
+			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -6587,13 +6706,12 @@ func (t *Or_TextDocumentContentOptions_TextDocumentContentRegistrationOptions) U
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
-		if r, k := unionNull(m, keySet{[]string{"schemes"}, nil, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "TextDocumentContentOptions"
+		if k := unionCaseMismatch(m, keySet{[]string{"schemes"}, nil, nil}, keySet{[]string{"schemes"}, []string{"id"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{[]string{"schemes"}, nil, nil}); s > bestScore {
 			var v TextDocumentContentOptions
@@ -6605,9 +6723,6 @@ func (t *Or_TextDocumentContentOptions_TextDocumentContentRegistrationOptions) U
 				best, bestScore = v, s
 			}
 		}
-		if r, k := unionNull(m, keySet{[]string{"schemes"}, []string{"id"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "TextDocumentContentRegistrationOptions"
-		}
 		if s := unionRank(m, keySet{[]string{"schemes"}, []string{"id"}, nil}); s > bestScore {
 			var v TextDocumentContentRegistrationOptions
 			if err := json.Unmarshal(x, &v); err != nil {
@@ -6618,11 +6733,8 @@ func (t *Or_TextDocumentContentOptions_TextDocumentContentRegistrationOptions) U
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
-		}
 		if failScore > bestScore {
-			return failErr
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -6675,11 +6787,15 @@ func (t *Or_TextDocumentFilterLanguage_TextDocumentFilterPattern_TextDocumentFil
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
 		failScore := -1
 		var failErr error
+		nullRank := -1
+		var nullKey, nullVar string
+		if k := unionCaseMismatch(m, keySet{[]string{"language"}, []string{"pattern", "scheme"}, []string{"language"}}, keySet{[]string{"pattern"}, []string{"language", "scheme"}, []string{"pattern"}}, keySet{[]string{"scheme"}, []string{"language", "pattern"}, []string{"scheme"}}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
+		}
 		if r, k := unionNull(m, keySet{[]string{"language"}, []string{"pattern", "scheme"}, []string{"language"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "TextDocumentFilterLanguage"
 		}
@@ -6693,10 +6809,10 @@ func (t *Or_TextDocumentFilterLanguage_TextDocumentFilterPattern_TextDocumentFil
 				best, bestScore = v, s
 			}
 		}
-		if r, k := unionNull(m, keySet{[]string{"pattern"}, []string{"language", "scheme"}, nil}); r > nullRank {
+		if r, k := unionNull(m, keySet{[]string{"pattern"}, []string{"language", "scheme"}, []string{"pattern"}}); r > nullRank {
 			nullRank, nullKey, nullVar = r, k, "TextDocumentFilterPattern"
 		}
-		if s := unionRank(m, keySet{[]string{"pattern"}, []string{"language", "scheme"}, nil}); s > bestScore {
+		if s := unionRank(m, keySet{[]string{"pattern"}, []string{"language", "scheme"}, []string{"pattern"}}); s > bestScore {
 			var v TextDocumentFilterPattern
 			if err := json.Unmarshal(x, &v); err != nil {
 				if s > failScore {
@@ -6719,11 +6835,11 @@ func (t *Or_TextDocumentFilterLanguage_TextDocumentFilterPattern_TextDocumentFil
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore && (nullRank < 0 || failScore/1024 >= nullRank/1024) {
+			return boundedUnionError(failErr)
 		}
-		if failScore > bestScore {
-			return failErr
+		if nullRank >= 0 && (bestScore < 0 || nullRank/1024 > bestScore/1024) {
+			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
 		}
 		if bestScore >= 0 {
 			t.Value = best
@@ -6851,33 +6967,42 @@ func (t *Or_TypeDefinitionOptions_TypeDefinitionRegistrationOptions_bool) Unmars
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "TypeDefinitionOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v TypeDefinitionOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "TypeDefinitionRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); s > bestScore {
 			var v TypeDefinitionRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 TypeDefinitionOptions
@@ -6925,33 +7050,42 @@ func (t *Or_TypeHierarchyOptions_TypeHierarchyRegistrationOptions_bool) Unmarsha
 	// union-discriminate: prefer the struct variant whose required keys are present (most specific wins; optional keys break ties).
 	{
 		m := unionObject(x)
-		bestScore, nullRank := -1, -1
+		bestScore := -1
 		var best any
-		var nullKey, nullVar string
-		if r, k := unionNull(m, keySet{nil, []string{"workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "TypeHierarchyOptions"
+		failScore := -1
+		var failErr error
+		if k := unionCaseMismatch(m, keySet{nil, []string{"workDoneProgress"}, nil}, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); k != "" {
+			return fmt.Errorf("unrecognized field casing %q", k)
 		}
 		if s := unionRank(m, keySet{nil, []string{"workDoneProgress"}, nil}); s > bestScore {
 			var v TypeHierarchyOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
-		}
-		if r, k := unionNull(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); r > nullRank {
-			nullRank, nullKey, nullVar = r, k, "TypeHierarchyRegistrationOptions"
 		}
 		if s := unionRank(m, keySet{[]string{"documentSelector"}, []string{"id", "workDoneProgress"}, nil}); s > bestScore {
 			var v TypeHierarchyRegistrationOptions
-			if json.Unmarshal(x, &v) == nil {
+			if err := json.Unmarshal(x, &v); err != nil {
+				if s > failScore {
+					failScore, failErr = s, err
+				}
+			} else {
 				best, bestScore = v, s
 			}
 		}
-		if nullRank > bestScore {
-			return fmt.Errorf("unmarshal %s: %q is null", nullVar, nullKey)
+		if failScore > bestScore {
+			return boundedUnionError(failErr)
 		}
 		if bestScore >= 0 {
 			t.Value = best
 			return nil
+		}
+		if m != nil {
+			return fmt.Errorf("unmarshal failed to match object variant")
 		}
 	}
 	var h0 TypeHierarchyOptions

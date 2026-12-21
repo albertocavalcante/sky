@@ -12,6 +12,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"reflect"
 	"regexp"
@@ -88,18 +89,25 @@ func main() {
 			}
 		}
 	}
-	basic := map[string]bool{"string": true, "bool": true, "int": true, "int32": true, "int64": true, "uint": true, "uint32": true, "uint64": true, "float32": true, "float64": true}
+
 	var nullable func(e ast.Expr, depth int) bool
 	nullable = func(e ast.Expr, depth int) bool {
 		switch e := e.(type) {
 		case *ast.StructType:
 			return false
+		case *ast.ArrayType:
+			return e.Len == nil
 		case *ast.Ident:
-			if basic[e.Name] {
-				return false
+			if obj := types.Universe.Lookup(e.Name); obj != nil {
+				if _, ok := obj.Type().Underlying().(*types.Basic); ok {
+					return false
+				}
+			}
+			if e.Name == "LSPAny" || e.Name == "Or_LSPArray_LSPObject_bool_float64_int32_string_uint32" {
+				return true
 			}
 			if _, isAlias := aliases[e.Name]; isAlias || strings.HasPrefix(e.Name, "Or_") {
-				return true
+				return false
 			}
 			if t, ok := named[e.Name]; ok && depth < 8 {
 				return nullable(t, depth+1)
@@ -236,25 +244,39 @@ func main() {
 		// have outranked every valid one, the input is malformed and is
 		// rejected rather than decoded as a less specific variant, which would
 		// silently drop the null field.
-		b.WriteString("\t{\n\t\tm := unionObject(x)\n\t\tbestScore, nullRank := -1, -1\n\t\tvar best any\n\t\tvar nullKey, nullVar string\n")
-		if strict {
-			b.WriteString("\t\tfailScore := -1\n\t\tvar failErr error\n")
+		var allSets []string
+		hasNonNull := false
+		for _, c := range cands {
+			allSets = append(allSets, c.sets...)
+			for _, set := range c.sets {
+				if !strings.HasSuffix(set, ", nil}") {
+					hasNonNull = true
+				}
+			}
 		}
+		b.WriteString("\t{\n\t\tm := unionObject(x)\n\t\tbestScore := -1\n\t\tvar best any\n\t\tfailScore := -1\n\t\tvar failErr error\n")
+		if hasNonNull {
+			b.WriteString("\t\tnullRank := -1\n\t\tvar nullKey, nullVar string\n")
+		}
+		fmt.Fprintf(&b, "\t\tif k := unionCaseMismatch(m, %s); k != \"\" {\n\t\t\treturn fmt.Errorf(\"unrecognized field casing %%q\", k)\n\t\t}\n", strings.Join(allSets, ", "))
 		for _, c := range cands {
 			sets := strings.Join(c.sets, ", ")
-			fmt.Fprintf(&b, "\t\tif r, k := unionNull(m, %s); r > nullRank {\n\t\t\tnullRank, nullKey, nullVar = r, k, %q\n\t\t}\n", sets, c.typ)
-			if strict {
-				fmt.Fprintf(&b, "\t\tif s := unionRank(m, %s); s > bestScore {\n\t\t\tvar v %s\n\t\t\tif err := json.Unmarshal(x, &v); err != nil {\n\t\t\t\tif s > failScore {\n\t\t\t\t\tfailScore, failErr = s, err\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\tbest, bestScore = v, s\n\t\t\t}\n\t\t}\n", sets, c.typ)
-				continue
+			if hasNonNull {
+				fmt.Fprintf(&b, "\t\tif r, k := unionNull(m, %s); r > nullRank {\n\t\t\tnullRank, nullKey, nullVar = r, k, %q\n\t\t}\n", sets, c.typ)
 			}
-			fmt.Fprintf(&b, "\t\tif s := unionRank(m, %s); s > bestScore {\n\t\t\tvar v %s\n\t\t\tif json.Unmarshal(x, &v) == nil {\n\t\t\t\tbest, bestScore = v, s\n\t\t\t}\n\t\t}\n", sets, c.typ)
+			fmt.Fprintf(&b, "\t\tif s := unionRank(m, %s); s > bestScore {\n\t\t\tvar v %s\n\t\t\tif err := json.Unmarshal(x, &v); err != nil {\n\t\t\t\tif s > failScore {\n\t\t\t\t\tfailScore, failErr = s, err\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\tbest, bestScore = v, s\n\t\t\t}\n\t\t}\n", sets, c.typ)
 		}
-		b.WriteString("\t\tif nullRank > bestScore {\n\t\t\treturn fmt.Errorf(\"unmarshal %s: %q is null\", nullVar, nullKey)\n\t\t}\n")
-		if strict {
-			// A more specific variant matched the keys but failed to decode.
-			b.WriteString("\t\tif failScore > bestScore {\n\t\t\treturn failErr\n\t\t}\n")
+		if hasNonNull {
+			b.WriteString("\t\tif failScore > bestScore && (nullRank < 0 || failScore/1024 >= nullRank/1024) {\n\t\t\treturn boundedUnionError(failErr)\n\t\t}\n")
+			b.WriteString("\t\tif nullRank >= 0 && (bestScore < 0 || nullRank/1024 > bestScore/1024) {\n\t\t\treturn fmt.Errorf(\"unmarshal %s: %q is null\", nullVar, nullKey)\n\t\t}\n")
+		} else {
+			b.WriteString("\t\tif failScore > bestScore {\n\t\t\treturn boundedUnionError(failErr)\n\t\t}\n")
 		}
-		b.WriteString("\t\tif bestScore >= 0 {\n\t\t\tt.Value = best\n\t\t\treturn nil\n\t\t}\n\t}\n")
+		b.WriteString("\t\tif bestScore >= 0 {\n\t\t\tt.Value = best\n\t\t\treturn nil\n\t\t}\n")
+		if !strict {
+			b.WriteString("\t\tif m != nil {\n\t\t\treturn fmt.Errorf(\"unmarshal failed to match object variant\")\n\t\t}\n")
+		}
+		b.WriteString("\t}\n")
 		if strict {
 			// len(x) > 0 always holds. The try-each-variant fallbacks that
 			// lspls emitted below must stay in the file, because a later run
