@@ -6,10 +6,12 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/diffutil"
@@ -173,20 +175,20 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 
 // FixFilesUntilStable computes all edits in memory before any file is written.
 func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, maxPasses int) ([]FixResult, error) {
-	seen := make(map[string]bool)
-	var paths []string
+	byFile := make(map[string][]Finding)
 	for _, finding := range findings {
-		if finding.Replacement != nil && !seen[finding.FilePath] {
-			seen[finding.FilePath] = true
-			paths = append(paths, finding.FilePath)
+		if finding.Replacement != nil {
+			byFile[finding.FilePath] = append(byFile[finding.FilePath], finding)
 		}
 	}
-	slices.Sort(paths)
 	var results []FixResult
-	for _, path := range paths {
-		content, err := os.ReadFile(path)
+	for _, path := range slices.Sorted(maps.Keys(byFile)) {
+		content, err := readFixSource(path)
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", path, err)
+		}
+		if err := validateFindingSources(content, byFile[path]); err != nil {
+			return nil, fmt.Errorf("fixing %s: %w", path, err)
 		}
 		result, _, err := d.FixContent(ctx, path, content, maxPasses)
 		if err != nil {
@@ -197,8 +199,8 @@ func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, ma
 	return results, nil
 }
 
-// FixFiles applies fixes to the given files based on findings.
-// Returns the fix results and any errors encountered.
+// FixFiles applies driver-produced findings only when their source snapshots
+// still match the files. It returns results without writing any files.
 func FixFiles(findings []Finding) ([]FixResult, error) {
 	// Group findings by file
 	byFile := make(map[string][]Finding)
@@ -222,12 +224,14 @@ func FixFiles(findings []Finding) ([]FixResult, error) {
 
 // fixFile applies fixes to a single file.
 func fixFile(path string, findings []Finding) (FixResult, error) {
-	content, err := os.ReadFile(path)
+	content, err := readFixSource(path)
 	if err != nil {
 		return FixResult{}, fmt.Errorf("reading file: %w", err)
 	}
 
-	// Extract replacements from findings
+	if err := validateFindingSources(content, findings); err != nil {
+		return FixResult{}, err
+	}
 	var fixes []*Replacement
 	for _, f := range findings {
 		if f.Replacement != nil {
@@ -246,17 +250,69 @@ func fixFile(path string, findings []Finding) (FixResult, error) {
 	}, nil
 }
 
+// Replacement offsets and initial fix selection are valid only for the exact
+// source on which the driver ran.
+func validateFindingSources(content []byte, findings []Finding) error {
+	for _, f := range findings {
+		if f.Replacement != nil && (f.source == nil || !bytes.Equal(content, f.source.content)) {
+			return fmt.Errorf("source changed or finding has no source snapshot; re-run lint")
+		}
+	}
+	return nil
+}
+
 // WriteFixResults writes the fixed content back to files.
 // Only writes files that have changes.
 func WriteFixResults(results []FixResult) error {
+	// Check the full batch first, so a stale later file does not cause earlier
+	// results to be written. Recheck each file immediately before replacing it.
 	for _, r := range results {
 		if r.HasChanges() {
+			if err := checkFixSource(r); err != nil {
+				return err
+			}
+		}
+	}
+	for _, r := range results {
+		if r.HasChanges() {
+			if err := checkFixSource(r); err != nil {
+				return err
+			}
 			if err := atomicfile.Replace(r.Path, r.FixedContent, 0o644); err != nil {
 				return fmt.Errorf("writing %s: %w", r.Path, err)
 			}
 		}
 	}
 	return nil
+}
+
+// This detects observed edits, but a portable path-based rename cannot be an
+// atomic compare-and-swap against a concurrent writer between check and rename.
+func checkFixSource(r FixResult) error {
+	current, err := readFixSource(r.Path)
+	if err != nil {
+		return fmt.Errorf("checking %s: %w", r.Path, err)
+	}
+	if !bytes.Equal(current, r.OriginalContent) {
+		return fmt.Errorf("checking %s: source changed; re-run lint", r.Path)
+	}
+	return nil
+}
+
+func readFixSource(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("not a regular file")
+	}
+	return io.ReadAll(f)
 }
 
 // FixableCount returns the number of findings that have fixes.

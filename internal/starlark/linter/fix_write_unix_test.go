@@ -3,9 +3,12 @@
 package linter
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestWriteFixResultsThroughSymlink(t *testing.T) {
@@ -55,5 +58,30 @@ func TestWriteFixResultsReadOnlyDirectory(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(file); string(b) != "old\n" {
 		t.Errorf("file changed: %q", b)
+	}
+}
+
+func TestFixFilesUntilStableRejectsFIFO(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.bzl")
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := NewDriver(NewRegistry()).FixFilesUntilStable(context.Background(), []Finding{{FilePath: path, Replacement: &Replacement{Start: 0, End: 0, Content: "x"}}}, 2)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("FIFO was accepted")
+		}
+	case <-time.After(2 * time.Second):
+		// Release a blocking legacy reader before failing the test.
+		fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err == nil {
+			_ = syscall.Close(fd)
+		}
+		t.Fatal("fix scan blocked on FIFO")
 	}
 }

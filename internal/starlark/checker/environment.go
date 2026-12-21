@@ -6,6 +6,7 @@ import (
 	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/dialect"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -13,12 +14,20 @@ import (
 // reports for a dialect and file kind. When p is nil or does not know the
 // environment, the file is checked as plain Starlark, so undefined names are
 // still reported as errors.
-func OptionsFor(p builtins.EnvironmentProvider, dialect string, kind filekind.Kind) Options {
+func OptionsFor(p builtins.EnvironmentProvider, dialectName string, kind filekind.Kind) Options {
 	opts := DefaultOptions()
+	switch dialectName {
+	case "starlark":
+		opts = opts.WithDialect(dialect.Standard())
+	case "bazel":
+		opts = opts.WithDialect(dialect.Bazel())
+	case "buck2":
+		opts = opts.WithDialect(dialect.Buck2())
+	}
 	if p == nil {
 		return opts
 	}
-	env, known := p.Environment(dialect, kind)
+	env, known := p.Environment(dialectName, kind)
 	if !known {
 		return opts
 	}
@@ -44,5 +53,18 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 		opts.TopLevelControl = true
 		o.FileOptions = &opts
 	}
+	return o
+}
+
+// WithDialect applies the resolver feature that the current Starlark runtime
+// supports. Annotation and f-string features are intentionally not mapped:
+// the runtime cannot resolve annotations or parse f-strings.
+func (o Options) WithDialect(d dialect.Dialect) Options {
+	opts := syntax.FileOptions{Set: true}
+	if o.FileOptions != nil {
+		opts = *o.FileOptions
+	}
+	opts.While = d.Features.EnableWhile
+	o.FileOptions = &opts
 	return o
 }
