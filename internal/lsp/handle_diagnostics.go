@@ -11,6 +11,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
+	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 )
 
 type checkerKey struct {
@@ -146,7 +147,15 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 			diagnostics = append(diagnostics, diagnostic)
 		}
 	} else if ctx.Err() == nil {
-		s.logger.Printf("linter error: %v", err)
+		var unsupported *parsecompat.UnsupportedError
+		if errors.As(err, &unsupported) {
+			diagnostics = append(diagnostics, lintFindingToDiagnosticIn(content, linter.Finding{
+				Severity: linter.SeverityWarning, Rule: "unsupported-syntax", Message: unsupported.Error(),
+				Line: unsupported.Line, Column: unsupported.Column, EndLine: unsupported.Line, EndColumn: unsupported.EndColumn,
+			}))
+		} else {
+			s.logger.Printf("linter error: %v", err)
+		}
 	}
 
 	if ctx.Err() != nil {

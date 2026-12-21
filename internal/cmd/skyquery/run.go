@@ -169,7 +169,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 		if !keepGoing {
 			if count == 0 {
-				cli.Writeln(stderr, "skyquery: no files indexed")
+				cli.Writeln(stderr, "skyquery: no files indexed (use --keep_going to continue)")
 			} else {
 				cli.Writeln(stderr, "skyquery: parse errors found (use --keep_going to continue)")
 			}

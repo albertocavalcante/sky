@@ -146,3 +146,15 @@ func TestDiscoverySkipsSymlinkedDirectoryWithSourceSuffix(t *testing.T) {
 		t.Fatalf("files=%v err=%v", files, err)
 	}
 }
+
+func TestGenericUnsupportedLiteralDiagnostic(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"x = b\"PK\"\n", "bytes literal"},
+		{"x = 5.e10\n", "floating-point exponent"},
+	} {
+		_, err := NewDriver(NewRegistry()).RunContent("x.star", []byte(tc.src))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%q: %v", tc.src, err)
+		}
+	}
+}

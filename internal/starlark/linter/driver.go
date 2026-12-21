@@ -14,6 +14,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 )
 
 // Driver executes lint rules on files.
@@ -396,6 +397,7 @@ func parseFile(content []byte, path string, kind filekind.Kind) (*build.File, er
 		return build.ParseBzl(path, content)
 	default:
 		// KindStarlark, KindSkyI, KindUnknown, or any other
-		return build.ParseDefault(path, content)
+		file, err := build.ParseDefault(path, content)
+		return file, parsecompat.Diagnose(path, content, err)
 	}
 }

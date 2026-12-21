@@ -350,3 +350,41 @@ func TestAllLoadsFormatsProvenance(t *testing.T) {
 		})
 	}
 }
+
+func TestUnsupportedLiteralReportsAndKeepGoing(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"x = b\"PK\"\n", "bytes literal"},
+		{"x = 5.e10\n", "floating-point exponent"},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "bad.star"), []byte(tc.src), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "good.star"), []byte("def visible():\n    pass\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), []string{"--workspace", dir, "defs(//...)"}, nil, &out, &stderr)
+		if code != exitError || !strings.Contains(stderr.String(), tc.want) || !strings.Contains(stderr.String(), "--keep_going") {
+			t.Fatalf("code=%d out=%s err=%s", code, &out, &stderr)
+		}
+		if err := os.Remove(filepath.Join(dir, "good.star")); err != nil {
+			t.Fatal(err)
+		}
+		out.Reset()
+		stderr.Reset()
+		code = RunWithIO(context.Background(), []string{"--workspace", dir, "defs(//...)"}, nil, &out, &stderr)
+		if code != exitError || !strings.Contains(stderr.String(), tc.want) || !strings.Contains(stderr.String(), "--keep_going") {
+			t.Fatalf("only bad file: code=%d out=%s err=%s", code, &out, &stderr)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "good.star"), []byte("def visible():\n    pass\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		out.Reset()
+		stderr.Reset()
+		code = RunWithIO(context.Background(), []string{"--workspace", dir, "--keep_going", "defs(//...)"}, nil, &out, &stderr)
+		if code != exitOK || !strings.Contains(out.String(), "visible") || !strings.Contains(stderr.String(), tc.want) {
+			t.Fatalf("code=%d out=%s err=%s", code, &out, &stderr)
+		}
+	}
+}
