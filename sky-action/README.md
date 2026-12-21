@@ -77,12 +77,13 @@ jobs:
 | -------------------- | ---------------------------------------------------------------------------------------- | ---------- |
 | `path`               | Path to test files                                                                       | `.`        |
 | `recursive`          | Search directories recursively                                                           | `true`     |
+| `coverage`           | Collect test coverage                                                                    | `false`    |
 | `coverage-threshold` | Minimum coverage percentage (empty defers to config `coverage.fail_under`; `0` disables) | `''`       |
 | `annotations`        | Enable GitHub annotations                                                                | `true`     |
 | `summary`            | Write to job summary                                                                     | `true`     |
 | `version`            | Sky branch, tag, or full commit SHA to build                                             | action ref |
 | `fail-fast`          | Stop on first test failure                                                               | `false`    |
-| `timeout`            | Timeout per test (Go duration format, e.g., 30s)                                         | `30s`      |
+| `timeout`            | Timeout per test (Go duration); empty defers to `test.timeout` in sky config             | `''`       |
 
 ## Installation
 

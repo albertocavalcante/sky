@@ -12,6 +12,7 @@ _COMMON_DEPS = [
 ]
 
 _EMBEDDED_TOOL_DEPS = [
+    "//internal/ci",
     "//internal/cmd/skycheck",
     "//internal/cmd/skycov",
     "//internal/cmd/skydoc",
@@ -69,4 +70,10 @@ go_binary(
     name = "sky_full",
     embed = [":sky_full_lib"],
     visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "sky_full_test",
+    srcs = ["main_test.go"],
+    embed = [":sky_full_lib"],
 )

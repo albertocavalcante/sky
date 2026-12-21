@@ -11,7 +11,7 @@ pre-commit:
     gofmt:
       glob: "*.go"
       run: |
-        unformatted=$(gofmt -l {staged_files})
+        unformatted=$(gofmt -l -- {staged_files})
         if [ -n "$unformatted" ]; then
           echo "The following files are not formatted:"
           echo "$unformatted"
@@ -24,20 +24,13 @@ pre-commit:
     shellcheck:
       glob: "*.sh"
       run: |
-        shellcheck {staged_files}
-        shfmt -d -i 2 -ci {staged_files}
+        shellcheck -- {staged_files}
+        shfmt -d -i 2 -ci -- {staged_files}
 
     # Check go.mod is tidy
     go-mod-tidy:
-      glob: "*.go"
-      run: |
-        go mod tidy
-        if ! git diff --quiet go.mod go.sum; then
-          echo "go.mod or go.sum is not tidy"
-          echo "Run 'go mod tidy' and commit the changes"
-          git diff go.mod go.sum
-          exit 1
-        fi
+      glob: "*.{go,mod,sum}"
+      run: go mod tidy -diff
 
     # Verify Go build
     go-build:

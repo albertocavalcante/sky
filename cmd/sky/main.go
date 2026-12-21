@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -113,14 +114,33 @@ func findCoreBinary(name string) (string, error) {
 	exe, err := os.Executable()
 	if err == nil {
 		dir := filepath.Dir(exe)
-		candidate := filepath.Join(dir, name)
-		if _, err := os.Stat(candidate); err == nil {
+		candidate := findCoreBinaryInDir(dir, name, runtime.GOOS)
+		if candidate != "" {
 			return candidate, nil
 		}
 	}
 
 	// Fall back to PATH lookup
 	return exec.LookPath(name)
+}
+
+func findCoreBinaryInDir(dir, name, goos string) string {
+	if goos == "windows" && !strings.HasSuffix(strings.ToLower(name), ".exe") {
+		name += ".exe"
+	}
+	path := filepath.Join(dir, name)
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || (goos != "windows" && info.Mode().Perm()&0111 == 0) {
+		return ""
+	}
+	return path
+}
+
+func flagExit(err error) int {
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	return 2
 }
 
 // parseInterspersed parses flags that may appear before, between, or after
@@ -182,7 +202,7 @@ func runPlugin(args []string, stdout, stderr io.Writer) int {
 
 	switch args[0] {
 	case "list":
-		return runPluginList(stdout, stderr)
+		return runPluginList(args[1:], stdout, stderr)
 	case "install":
 		return runPluginInstall(args[1:], stdout, stderr)
 	case "remove":
@@ -202,7 +222,16 @@ func runPlugin(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func runPluginList(stdout, stderr io.Writer) int {
+func runPluginList(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	if err := parseInterspersed(fs, args); err != nil {
+		return flagExit(err)
+	}
+	if fs.NArg() != 0 {
+		writeln(stderr, "usage: sky plugin list")
+		return 2
+	}
 	store, err := plugins.DefaultStore()
 	if err != nil {
 		writef(stderr, "sky: %v\n", err)
@@ -242,7 +271,7 @@ func runPluginInstall(args []string, stdout, stderr io.Writer) int {
 	sha := fs.String("sha256", "", "expected sha256 for --url downloads")
 	typeFlag := fs.String("type", "", "plugin type (exe|wasm)")
 	if err := parseInterspersed(fs, args); err != nil {
-		return 2
+		return flagExit(err)
 	}
 
 	if fs.NArg() != 1 {
@@ -303,7 +332,7 @@ func runPluginRemove(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("remove", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	if err := parseInterspersed(fs, args); err != nil {
-		return 2
+		return flagExit(err)
 	}
 	if fs.NArg() != 1 {
 		writeln(stderr, "usage: sky plugin remove <name>")
@@ -329,7 +358,7 @@ func runPluginInspect(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("inspect", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	if err := parseInterspersed(fs, args); err != nil {
-		return 2
+		return flagExit(err)
 	}
 	if fs.NArg() != 1 {
 		writeln(stderr, "usage: sky plugin inspect <name>")
@@ -380,7 +409,7 @@ func runPluginSearch(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	marketplace := fs.String("marketplace", "", "marketplace name (optional)")
 	if err := parseInterspersed(fs, args); err != nil {
-		return 2
+		return flagExit(err)
 	}
 	if fs.NArg() != 1 {
 		writeln(stderr, "usage: sky plugin search <query> [--marketplace NAME]")
@@ -416,7 +445,7 @@ func runMarketplace(args []string, stdout, stderr io.Writer) int {
 
 	switch args[0] {
 	case "list":
-		return runMarketplaceList(stdout, stderr)
+		return runMarketplaceList(args[1:], stdout, stderr)
 	case "add":
 		return runMarketplaceAdd(args[1:], stdout, stderr)
 	case "remove":
@@ -428,7 +457,16 @@ func runMarketplace(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func runMarketplaceList(stdout, stderr io.Writer) int {
+func runMarketplaceList(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	if err := parseInterspersed(fs, args); err != nil {
+		return flagExit(err)
+	}
+	if fs.NArg() != 0 {
+		writeln(stderr, "usage: sky plugin marketplace list")
+		return 2
+	}
 	store, err := plugins.DefaultStore()
 	if err != nil {
 		writef(stderr, "sky: %v\n", err)
@@ -462,7 +500,7 @@ func runMarketplaceAdd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("marketplace add", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	if err := parseInterspersed(fs, args); err != nil {
-		return 2
+		return flagExit(err)
 	}
 	if fs.NArg() != 2 {
 		writeln(stderr, "usage: sky plugin marketplace add <name> <url>")
@@ -493,7 +531,7 @@ func runMarketplaceRemove(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("marketplace remove", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	if err := parseInterspersed(fs, args); err != nil {
-		return 2
+		return flagExit(err)
 	}
 	if fs.NArg() != 1 {
 		writeln(stderr, "usage: sky plugin marketplace remove <name>")
@@ -574,6 +612,8 @@ var coreCommandDescriptions = map[string]string{
 	"doc":   "generate documentation",
 	"repl":  "interactive REPL",
 	"ls":    "language server (LSP)",
+	"cov":   "report test coverage",
+	"ci":    "report test results for CI",
 }
 
 // findSimilarCommands finds core commands similar to the input.
@@ -676,6 +716,8 @@ func printUsage(w io.Writer) {
 	writeln(w, "  doc          generate documentation")
 	writeln(w, "  repl         interactive Starlark REPL")
 	writeln(w, "  ls           language server (LSP)")
+	writeln(w, "  cov          report test coverage")
+	writeln(w, "  ci           report test results for CI")
 	writeln(w)
 	writeln(w, "management:")
 	writeln(w, "  plugin       manage plugins")
@@ -692,7 +734,7 @@ func runPluginInit(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	wasm := fs.Bool("wasm", false, "create a WASM plugin template")
 	if err := parseInterspersed(fs, args); err != nil {
-		return 2
+		return flagExit(err)
 	}
 	if fs.NArg() != 1 {
 		writeln(stderr, "usage: sky plugin init <name> [--wasm]")
