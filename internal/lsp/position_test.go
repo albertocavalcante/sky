@@ -188,3 +188,27 @@ func TestResolveLoadPathPackageAndMainRepo(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveLoadPathContainment(t *testing.T) {
+	root := t.TempDir()
+	from := filepath.Join(root, "pkg", "file.bzl")
+	if err := os.MkdirAll(filepath.Dir(from), 0755); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	for _, module := range []string{"", ":", "//", "//:", "@//../secret.bzl", "@@//../secret.bzl", "//pkg:../../secret.bzl", "../../secret.bzl", ":../../secret.bzl", "//escape:secret.bzl", "../escape/secret.bzl", "//pkg"} {
+		t.Run(module, func(t *testing.T) {
+			if got := resolveLoadPath(module, from, root); got != "" {
+				t.Errorf("got %q, want rejected", got)
+			}
+		})
+	}
+	for _, module := range []string{"//pkg:file.bzl", "@//pkg:file.bzl", ":defs.bzl", "../defs.bzl"} {
+		if got := resolveLoadPath(module, from, root); got == "" {
+			t.Errorf("%q unexpectedly rejected", module)
+		}
+	}
+}

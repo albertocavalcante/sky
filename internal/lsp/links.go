@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -20,6 +21,7 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 
 	s.mu.RLock()
 	doc, ok := s.documents[p.TextDocument.Uri]
+	rootURI := string(s.rootURI)
 	s.mu.RUnlock()
 	if !ok {
 		return []protocol.DocumentLink{}, nil
@@ -39,7 +41,7 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 		}
 
 		// Resolve the load path
-		targetPath := resolveLoadPath(load.Module.Value, path, string(s.rootURI))
+		targetPath := resolveLoadPath(load.Module.Value, path, rootURI)
 		if targetPath == "" {
 			continue
 		}
@@ -86,30 +88,76 @@ func resolveLoadPath(module, fromPath, workspaceRoot string) string {
 		workspaceRoot = filepath.Dir(fromPath)
 	}
 
-	// Workspace-relative: //pkg:file.bzl or //pkg/file.bzl
+	var target string
 	if strings.HasPrefix(module, "//") {
-		relPath := strings.TrimPrefix(module, "//")
-		// Handle //pkg:file.bzl format
-		if idx := strings.Index(relPath, ":"); idx != -1 {
-			pkg := relPath[:idx]
-			file := relPath[idx+1:]
-			return filepath.Join(workspaceRoot, pkg, file)
+		rel := strings.TrimPrefix(module, "//")
+		if i := strings.IndexByte(rel, ':'); i >= 0 {
+			if rel[i+1:] == "" {
+				return ""
+			}
+			target = filepath.Join(workspaceRoot, rel[:i], rel[i+1:])
+		} else {
+			target = filepath.Join(workspaceRoot, rel)
 		}
-		// Handle //pkg/file.bzl format
-		return filepath.Join(workspaceRoot, relPath)
+	} else if strings.HasPrefix(module, ":") {
+		if len(module) == 1 {
+			return ""
+		}
+		target = filepath.Join(resolver.PackageDir(workspaceRoot, fromPath, nil), module[1:])
+	} else {
+		if module == "" {
+			return ""
+		}
+		target = filepath.Join(filepath.Dir(fromPath), module)
 	}
-
-	// Package-relative: :file.bzl
-	if strings.HasPrefix(module, ":") {
-		file := strings.TrimPrefix(module, ":")
-		return filepath.Join(resolver.PackageDir(workspaceRoot, fromPath, nil), file)
+	if !withinWorkspace(workspaceRoot, target) {
+		return ""
 	}
-
-	// Bare filename: file.bzl (same directory)
-	if !strings.Contains(module, "/") {
-		return filepath.Join(filepath.Dir(fromPath), module)
+	if info, err := os.Stat(target); err == nil && info.IsDir() {
+		return ""
 	}
+	return target
+}
 
-	// Relative path
-	return filepath.Join(filepath.Dir(fromPath), module)
+// resolvedExistingPrefix resolves symlinks in the longest existing prefix,
+// allowing links to files that have not yet been created.
+func resolvedExistingPrefix(name string) (string, error) {
+	name, err := filepath.Abs(name)
+	if err != nil {
+		return "", err
+	}
+	var suffix []string
+	for {
+		if _, err := os.Lstat(name); err == nil {
+			resolved, err := filepath.EvalSymlinks(name)
+			if err != nil {
+				return "", err
+			}
+			for i := len(suffix) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, suffix[i])
+			}
+			return resolved, nil
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
+		parent := filepath.Dir(name)
+		if parent == name {
+			return "", os.ErrNotExist
+		}
+		suffix = append(suffix, filepath.Base(name))
+		name = parent
+	}
+}
+
+func withinWorkspace(root, target string) bool {
+	realRoot, err := resolvedExistingPrefix(root)
+	if err != nil {
+		return false
+	}
+	realTarget, err := resolvedExistingPrefix(target)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(realRoot, realTarget)
+	return err == nil && rel != "." && filepath.IsLocal(rel)
 }
