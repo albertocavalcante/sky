@@ -371,18 +371,30 @@ func (s *Server) ensureWorkspace() *WorkspaceIndex {
 }
 
 func (w *WorkspaceIndex) build(scan *workspaceScan) {
+	w.buildContext(context.Background(), scan)
+}
+
+func (w *WorkspaceIndex) buildContext(ctx context.Context, scan *workspaceScan) {
+	if ctx.Err() != nil {
+		return
+	}
 	root, err := os.OpenRoot(w.root)
 	if err != nil {
 		log.Printf("opening workspace: %v", err)
 		return
 	}
 	defer func() { _ = root.Close() }()
-	paths, err := index.Discover("//...", w.root)
+	paths, err := index.DiscoverContext(ctx, "//...", w.root)
 	if err != nil {
-		log.Printf("workspace discovery error: %v", err)
+		if ctx.Err() == nil {
+			log.Printf("workspace discovery error: %v", err)
+		}
 		return
 	}
 	for _, path := range paths {
+		if ctx.Err() != nil {
+			return
+		}
 		rel, err := filepath.Rel(w.root, path)
 		if err != nil {
 			continue
@@ -391,6 +403,9 @@ func (w *WorkspaceIndex) build(scan *workspaceScan) {
 		if err != nil {
 			log.Printf("workspace index error: %s: %v", path, err)
 			continue
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		w.publishFile(path, defs, scan)
 	}
