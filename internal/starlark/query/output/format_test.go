@@ -417,3 +417,17 @@ func TestFormatDeterministicOrdering(t *testing.T) {
 		}
 	}
 }
+
+func TestLocationSamePositionSortedByName(t *testing.T) {
+	result := &SimpleResult{ResultItems: []Item{
+		&SimpleItem{ItemName: "z", ItemFile: "a.bzl", ItemLine: 1},
+		&SimpleItem{ItemName: "a", ItemFile: "a.bzl", ItemLine: 1},
+	}}
+	var out bytes.Buffer
+	if err := NewFormatter("location").Write(&out, result); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "//a.bzl:1: a\n//a.bzl:1: z\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

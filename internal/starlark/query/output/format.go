@@ -150,12 +150,13 @@ func (f *Formatter) formatName(w io.Writer, result Result) error {
 // formatLocation outputs "file:line: name" format.
 func (f *Formatter) formatLocation(w io.Writer, result Result) error {
 	items := result.Items()
-	// Sort by file, then line
+	// Sort by file, then line and name.
 	sorted := make([]Item, len(items))
 	copy(sorted, items)
-	sortutil.ByFileLine(sorted,
+	sortutil.ByFileLineName(sorted,
 		func(i Item) string { return i.File() },
 		func(i Item) int { return i.Line() },
+		func(i Item) string { return i.Name() },
 	)
 
 	for _, item := range sorted {

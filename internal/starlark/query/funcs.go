@@ -165,7 +165,7 @@ func (e *Engine) evalFilter(args []Expr) (*Result, error) {
 	}
 
 	// Evaluate the second argument
-	result, err := e.Eval(args[1])
+	result, err := e.eval(args[1])
 	if err != nil {
 		return nil, fmt.Errorf("filter(): %w", err)
 	}

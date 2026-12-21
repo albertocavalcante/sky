@@ -527,3 +527,38 @@ func TestWarningsDeduplicate(t *testing.T) {
 		t.Errorf("warnings = %v", got)
 	}
 }
+
+func TestEngineRefreshesBetweenQueries(t *testing.T) {
+	root := t.TempDir()
+	a := filepath.Join(root, "a.bzl")
+	if err := os.WriteFile(a, []byte("load(\"//:b.bzl\", \"x\")\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	idx := index.New(root)
+	if err := idx.Add(a); err != nil {
+		t.Fatal(err)
+	}
+	engine := NewEngine(idx)
+	if _, err := engine.EvalString("calls(load, //...)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.EvalString("allloads(//:a.bzl)"); err != nil {
+		t.Fatal(err)
+	}
+	if len(engine.Warnings()) != 0 {
+		t.Errorf("stale warnings: %v", engine.Warnings())
+	}
+	if err := os.WriteFile(a, []byte("load(\"//:c.bzl\", \"x\")\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := idx.Add(a); err != nil {
+		t.Fatal(err)
+	}
+	got, err := engine.EvalString("allloads(//:a.bzl)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 1 || got.Items[0].Name != "//:c.bzl" {
+		t.Errorf("stale graph: %+v", got.Items)
+	}
+}

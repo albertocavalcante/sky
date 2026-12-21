@@ -278,3 +278,12 @@ func TestIntersection_Deduplication(t *testing.T) {
 		t.Errorf("Intersection() got %d items, want 1", len(result.Items))
 	}
 }
+
+func TestDifferenceDeduplicates(t *testing.T) {
+	item := Item{Type: "file", Name: "a", File: "a", Line: 1}
+	for _, b := range []*Result{nil, {}} {
+		if got := Difference(&Result{Items: []Item{item, item}}, b); len(got.Items) != 1 {
+			t.Errorf("got %+v", got.Items)
+		}
+	}
+}

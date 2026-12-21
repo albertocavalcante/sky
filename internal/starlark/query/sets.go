@@ -38,21 +38,22 @@ func Difference(a, b *Result) *Result {
 	if a == nil {
 		return &Result{}
 	}
-	if b == nil {
-		return a
-	}
 
 	// Build set of keys in b
 	bKeys := make(map[string]bool)
-	for _, item := range b.Items {
-		bKeys[item.key()] = true
+	if b != nil {
+		for _, item := range b.Items {
+			bKeys[item.key()] = true
+		}
 	}
 
 	// Keep items from a that aren't in b
 	var items []Item
 	for _, item := range a.Items {
-		if !bKeys[item.key()] {
+		key := item.key()
+		if !bKeys[key] {
 			items = append(items, item)
+			bKeys[key] = true
 		}
 	}
 
