@@ -381,3 +381,19 @@ func TestBuildtoolsRefusesUnverifiableComparisonInDialectFile(t *testing.T) {
 		t.Fatalf("comment/string false positive: %v", err)
 	}
 }
+
+func TestBuildtoolsReportsUnsupportedGenericLiterals(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"x = b\"PK\"\n", "bytes literal"},
+		{"x = 5.e10\n", "floating-point exponent"},
+	} {
+		_, err := formatter.Buildtools.Format([]byte(tc.src), "x.star", filekind.KindStarlark)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%q: %v", tc.src, err)
+		}
+		_, bazelErr := formatter.Buildtools.Format([]byte(tc.src), "x.bzl", filekind.KindBzl)
+		if bazelErr == nil || strings.Contains(bazelErr.Error(), "unsupported generic Starlark") {
+			t.Fatalf("Bazel changed: %v", bazelErr)
+		}
+	}
+}

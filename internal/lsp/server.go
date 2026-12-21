@@ -21,6 +21,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
+	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 )
 
 // Server handles LSP requests for Starlark files.
@@ -587,7 +588,8 @@ func parseStarlarkFile(content []byte, path string, kind filekind.Kind) (*build.
 	case filekind.KindBzl, filekind.KindBzlmod, filekind.KindBzlBuck:
 		return build.ParseBzl(path, content)
 	default:
-		return build.ParseDefault(path, content)
+		file, err := build.ParseDefault(path, content)
+		return file, parsecompat.Diagnose(path, content, err)
 	}
 }
 

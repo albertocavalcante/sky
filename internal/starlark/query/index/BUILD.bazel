@@ -15,6 +15,7 @@ go_library(
     deps = [
         "//internal/starlark/classifier",
         "//internal/starlark/filekind",
+        "//internal/starlark/parsecompat",
         "//internal/starlark/resolver",
         "//internal/starlark/source",
         "@com_github_bazelbuild_buildtools//build",

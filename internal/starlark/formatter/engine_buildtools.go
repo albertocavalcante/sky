@@ -7,6 +7,7 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 )
 
 // Buildtools is the upstream bazelbuild/buildtools-based formatter. It is
@@ -72,6 +73,7 @@ func parse(src []byte, path string, kind filekind.Kind) (*build.File, error) {
 		return build.ParseBzl(path, src)
 	default:
 		// KindStarlark, KindSkyI, KindUnknown, or any other.
-		return build.ParseDefault(path, src)
+		file, err := build.ParseDefault(path, src)
+		return file, parsecompat.Diagnose(path, src, err)
 	}
 }

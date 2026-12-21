@@ -1,8 +1,10 @@
 package lsp
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -49,5 +51,32 @@ func TestLintBuffer_MissingFileOnDisk(t *testing.T) {
 	}
 	if len(findings) == 0 {
 		t.Error("expected findings for the buffer")
+	}
+}
+
+func TestUnsupportedGenericLiteralPublishesDiagnostic(t *testing.T) {
+	s := NewServer(nil)
+	for _, tc := range []struct {
+		src, want  string
+		start, end uint32
+	}{
+		{"x = b\"PK\"\n", "bytes literal", 4, 9},
+		{"x = 5.e10\n", "floating-point exponent", 4, 9},
+		{"x = \"😀\"; y = b\"PK\"\n", "bytes literal", 14, 19},
+	} {
+		diags := s.computeDiagnostics(context.Background(), "file:///test.star", tc.src)
+		found := false
+		for _, d := range diags {
+			if d.Code.Value != "unsupported-syntax" {
+				continue
+			}
+			found = true
+			if !strings.Contains(d.Message, tc.want) || d.Range.Start.Character != tc.start || d.Range.End.Character != tc.end {
+				t.Fatalf("%q: diagnostic=%+v", tc.src, d)
+			}
+		}
+		if !found {
+			t.Fatalf("%q: missing diagnostic: %+v", tc.src, diags)
+		}
 	}
 }

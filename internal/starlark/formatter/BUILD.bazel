@@ -14,6 +14,7 @@ go_library(
     deps = [
         "//internal/starlark/classifier",
         "//internal/starlark/filekind",
+        "//internal/starlark/parsecompat",
         "@com_github_albertocavalcante_bazel_cst_go//format/buildifier",
         "@com_github_albertocavalcante_buck2_cst_go//format/buildifier",
         "@com_github_albertocavalcante_starlark_cst_go//lexer",
