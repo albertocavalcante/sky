@@ -7,7 +7,7 @@ import { Tabs, TabItem, Aside, Card, CardGrid } from '@astrojs/starlight/compone
 
 # Output Formats
 
-Skytest collects a raw JSON profile, regardless of the output filename. Skycov converts that profile into any of the five report formats using `-format`.
+Skytest collects a JSON profile, regardless of the output filename. Skycov converts that profile into any of the five report formats using `-format`. By default, Skytest writes the legacy path-keyed profile. Pass `--coverage-json-version=2` to write the shared report format.
 
 These commands target the current source build. Follow [Installation](/sky/getting-started/installation/) to build both tools, then collect coverage once:
 
@@ -67,7 +67,7 @@ Total: 75.0% (3/4 lines)
 
 ## JSON Format
 
-Machine-readable summary for programmatic access. The raw JSON profile has a `files` map keyed by path and per-file `lines` maps containing line numbers and hit counts. The summary has a `files` array with aggregated statistics. Preserve the raw profile for subsequent conversions.
+Machine-readable coverage for programmatic access. The legacy profile has a `files` map keyed by path. Skycov emits schema version 2, with a `files` array containing aggregate statistics and per-file `lines` maps of line numbers and hit counts. Both formats can be read by Skycov. Summary-only arrays without `lines` cannot be imported.
 
 ```bash
 skycov -format=json -o coverage-summary.json coverage.json
@@ -77,6 +77,7 @@ skycov -format=json -o coverage-summary.json coverage.json
 
 ```json
 {
+  "schema_version": 2,
   "timestamp": "2026-01-01T12:00:00Z",
   "total_lines": 4,
   "covered_lines": 3,
@@ -86,13 +87,15 @@ skycov -format=json -o coverage-summary.json coverage.json
       "path": "src/lexer.star",
       "total_lines": 2,
       "covered_lines": 2,
-      "percentage": 100
+      "percentage": 100,
+      "lines": {"1": 1, "2": 1}
     },
     {
       "path": "src/parser.star",
       "total_lines": 2,
       "covered_lines": 1,
       "percentage": 50,
+      "lines": {"22": 1, "23": 0},
       "missing_lines": [23]
     }
   ]
@@ -103,6 +106,7 @@ skycov -format=json -o coverage-summary.json coverage.json
 
 | Field | Type | Description |
 |-------|------|-------------|
+| `schema_version` | int | Report schema version (2) |
 | `timestamp` | string | ISO 8601 timestamp |
 | `total_lines` | int | Total measured lines |
 | `covered_lines` | int | Measured lines with at least one hit |
@@ -112,6 +116,7 @@ skycov -format=json -o coverage-summary.json coverage.json
 | `files[].total_lines` | int | Measured lines in the file |
 | `files[].covered_lines` | int | Covered lines in the file |
 | `files[].percentage` | float | Per-file coverage percentage |
+| `files[].lines` | object | Hit counts keyed by line number |
 | `files[].missing_lines` | array | Uncovered measured line numbers (omitted when none) |
 
 ### Processing with jq
