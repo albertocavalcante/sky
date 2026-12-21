@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -268,7 +269,10 @@ func TestLintBufferUsesOpenContentAndWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := NewServer(nil)
+	cls := classifier.ClassifierFunc(func(string) (classifier.Classification, error) {
+		return classifier.Classification{Dialect: "bazel", FileKind: filekind.KindBzl}, nil
+	})
+	s := NewServerWithDialect(nil, cls, nil)
 	s.rootURI = pathToURI(root)
 	findings, err := s.lintBuffer(filepath.Join(root, "main.bzl"), "load(\":helper.bzl\", \"old\")\n")
 	if err != nil {
