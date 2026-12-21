@@ -90,7 +90,7 @@ skyrepl includes three built-in modules from the starlark-go standard library:
 ```starlark
 >>> data = {"name": "Alice", "age": 30}
 >>> json.encode(data)
-'{"age":30,"name":"Alice"}'
+"{\"age\":30,\"name\":\"Alice\"}"
 >>> json.decode('{"x": 1, "y": 2}')
 {"x": 1, "y": 2}
 ```
@@ -214,7 +214,7 @@ $ skyrepl -e '[x for x in range(10) if x % 2 == 0]'
 [0, 2, 4, 6, 8]
 
 $ skyrepl -e 'json.encode({"a": 1, "b": 2})'
-{"a":1,"b":2}
+"{\"a\":1,\"b\":2}"
 ```
 
 ## Recursion Mode
@@ -269,9 +269,9 @@ time.time(2024-01-01T00:00:00Z)
 ...     }
 ...
 >>> make_target("mylib", ["//lib:base"])
-{"deps": ["//lib:base"], "name": "mylib", "visibility": ["//visibility:public"]}
+{"name": "mylib", "deps": ["//lib:base"], "visibility": ["//visibility:public"]}
 >>> json.encode(_)
-'{"deps":["//lib:base"],"name":"mylib","visibility":["//visibility:public"]}'
+"{\"deps\":[\"//lib:base\"],\"name\":\"mylib\",\"visibility\":[\"//visibility:public\"]}"
 ```
 
 ### Debugging Starlark Logic

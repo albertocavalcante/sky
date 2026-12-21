@@ -47,6 +47,8 @@ require_example docs/website/src/content/docs/tools/skyquery.mdx "jq '.results[]
 require_example docs/website/src/content/docs/tools/skyquery.mdx "jq '.results[] | select((.docstring // \"\") == \"\") | .name'"
 require_example docs/website/src/content/docs/tools/skyrepl.mdx "skyrepl -e '1 + 1'"
 require_example docs/website/src/content/docs/tools/skyrepl.mdx "skyrepl -e 'math.pow(2, 10)'"
+require_example docs/website/src/content/docs/tools/skyrepl.mdx "skyrepl -e 'json.encode({\"a\": 1, \"b\": 2})'"
+require_example docs/website/src/content/docs/tools/skyrepl.mdx '"{\"a\":1,\"b\":2}"'
 require_example docs/website/src/content/docs/tools/skyrepl.mdx 'math.fabs(x)'
 require_example docs/website/src/content/docs/tools/skyquery.mdx "skyquery --output=location 'defs(//...)'"
 require_example docs/website/src/content/docs/tools/skydoc.mdx 'skydoc lib.star'
@@ -204,6 +206,8 @@ expect_exit 0 skyrepl -e '1 + 1'
 grep -Fxq '2' "$task_tmp/stdout"
 expect_exit 0 skyrepl -e 'math.pow(2, 10)'
 grep -Fxq '1024.0' "$task_tmp/stdout"
+expect_exit 0 skyrepl -e 'json.encode({"a": 1, "b": 2})'
+grep -Fxq '"{\"a\":1,\"b\":2}"' "$task_tmp/stdout"
 expect_exit 0 skyrepl -e 'math.fabs(-3)'
 grep -Fxq '3.0' "$task_tmp/stdout"
 cat >while.star <<'STAR'
