@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAssertContainsTupleAndBytes(t *testing.T) {
@@ -98,5 +99,14 @@ func TestInvalidTestParamsAreErrors(t *testing.T) {
 				t.Fatalf("error=%v, want mentioning %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestJUnitDurationsUseDecimal(t *testing.T) {
+	result := &RunResult{Duration: 20750 * time.Nanosecond, Files: []FileResult{{File: "f.star", Duration: 20750 * time.Nanosecond, Tests: []TestResult{{Name: "test_a", Passed: true, Duration: 20750 * time.Nanosecond}}}}}
+	var out bytes.Buffer
+	(&JUnitReporter{}).ReportSummary(&out, result)
+	if strings.Count(out.String(), `time="0.00002075"`) != 3 {
+		t.Fatalf("output=%s", out.String())
 	}
 }

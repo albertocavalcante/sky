@@ -84,3 +84,42 @@ func TestCoverageDoesNotRecordLineZero(t *testing.T) {
 		}
 	}
 }
+
+func TestCoverageUsesResolvedPathsForTestAndLoadedModule(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	link := filepath.Join(root, "link")
+	if err := os.Mkdir(real, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	testPath := filepath.Join(real, "test_a.star")
+	modulePath := filepath.Join(real, "lib.star")
+	src := []byte("load(\"lib.star\", \"f\")\ndef test_a():\n    assert.eq(f(), 1)\n")
+	if err := os.WriteFile(testPath, src, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modulePath, []byte("def f():\n    return 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	resolvedTest, err := filepath.EvalSymlinks(testPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolvedModule, err := filepath.EvalSymlinks(modulePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := DefaultOptions()
+	opts.Coverage = true
+	runner := New(opts)
+	if _, err := runner.RunFile(filepath.Join(link, "test_a.star"), src); err != nil {
+		t.Fatal(err)
+	}
+	report := runner.CoverageReport()
+	if report.GetFile(resolvedTest) == nil || report.GetFile(resolvedModule) == nil || report.GetFile(filepath.Join(link, "test_a.star")) != nil {
+		t.Fatalf("paths=%v", report.FilePaths())
+	}
+}
