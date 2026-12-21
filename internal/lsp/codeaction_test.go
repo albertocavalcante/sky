@@ -312,16 +312,71 @@ func TestCodeAction_FilterByRange(t *testing.T) {
 	}
 }
 
+func TestRangesIntersectCollapsedCursor(t *testing.T) {
+	for _, width := range []uint32{1, 6} {
+		diagnostic := protocol.Range{
+			Start: protocol.Position{Line: 5, Character: 4},
+			End:   protocol.Position{Line: 5, Character: 4 + width},
+		}
+		for _, tc := range []struct {
+			column uint32
+			want   bool
+		}{
+			{3, false},
+			{4, true},
+			{4 + width, true},
+			{5 + width, false},
+		} {
+			pos := protocol.Position{Line: 5, Character: tc.column}
+			cursor := protocol.Range{Start: pos, End: pos}
+			if got := rangesIntersect(diagnostic, cursor); got != tc.want {
+				t.Errorf("width %d, cursor at %d: got %v, want %v", width, tc.column, got, tc.want)
+			}
+			if got := rangesIntersect(cursor, diagnostic); got != tc.want {
+				t.Errorf("reversed: width %d, cursor at %d: got %v, want %v", width, tc.column, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestCodeAction_Only(t *testing.T) {
+	server := NewServer(nil)
+	initializeServer(t, server)
+	const uri = "file:///defs.bzl"
+	openDocument(t, server, uri, "X = attr.label(cfg = \"host\")\n")
+	rng := protocol.Range{End: protocol.Position{Line: 1}}
+	if actions := requestCodeActions(t, server, uri, rng); len(actions) == 0 {
+		t.Fatal("expected at least one quick fix")
+	}
+	for _, tc := range []struct {
+		name string
+		only []protocol.CodeActionKind
+		want bool
+	}{
+		{"quickfix", []protocol.CodeActionKind{protocol.CodeActionKindQuickFix}, true},
+		{"all kinds", []protocol.CodeActionKind{protocol.CodeActionKindEmpty}, true},
+		{"source only", []protocol.CodeActionKind{protocol.CodeActionKindSourceOrganizeImports}, false},
+		{"mixed", []protocol.CodeActionKind{protocol.CodeActionKindRefactor, protocol.CodeActionKindQuickFix}, true},
+		{"specific quickfix", []protocol.CodeActionKind{"quickfix.custom"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if actions := requestCodeActions(t, server, uri, rng, tc.only...); (len(actions) > 0) != tc.want {
+				t.Errorf("got %d actions, want quick fixes = %v", len(actions), tc.want)
+			}
+		})
+	}
+}
+
 // Helper function for code action tests
 // Note: initializeServer and openDocument are defined in rename_test.go
 
-func requestCodeActions(t *testing.T, server *Server, uri string, rng protocol.Range) []protocol.CodeAction {
+func requestCodeActions(t *testing.T, server *Server, uri string, rng protocol.Range, only ...protocol.CodeActionKind) []protocol.CodeAction {
 	t.Helper()
 
 	params, _ := json.Marshal(protocol.CodeActionParams{
 		TextDocument: protocol.TextDocumentIdentifier{Uri: string(uri)},
 		Range:        rng,
-		Context:      protocol.CodeActionContext{},
+		Context:      protocol.CodeActionContext{Only: only},
 	})
 
 	result, err := server.Handle(context.Background(), &Request{

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"slices"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
@@ -14,6 +15,12 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 	var p protocol.CodeActionParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, err
+	}
+
+	// This handler only provides quick fixes. An empty kind denotes all kinds.
+	if len(p.Context.Only) > 0 && !slices.Contains(p.Context.Only, protocol.CodeActionKindQuickFix) &&
+		!slices.Contains(p.Context.Only, protocol.CodeActionKindEmpty) {
+		return []protocol.CodeAction{}, nil
 	}
 
 	s.mu.RLock()
@@ -130,17 +137,18 @@ func filterCodeActionsByRange(actions []protocol.CodeAction, rng protocol.Range)
 	return filtered
 }
 
-// rangesIntersect returns true if two ranges overlap.
+// rangesIntersect includes both boundaries so a cursor at either end of a
+// diagnostic can request its fix.
 func rangesIntersect(a, b protocol.Range) bool {
 	// Range a is completely before range b
 	if a.End.Line < b.Start.Line ||
-		(a.End.Line == b.Start.Line && a.End.Character <= b.Start.Character) {
+		(a.End.Line == b.Start.Line && a.End.Character < b.Start.Character) {
 		return false
 	}
 
 	// Range a is completely after range b
 	if a.Start.Line > b.End.Line ||
-		(a.Start.Line == b.End.Line && a.Start.Character >= b.End.Character) {
+		(a.Start.Line == b.End.Line && a.Start.Character > b.End.Character) {
 		return false
 	}
 
