@@ -292,3 +292,34 @@ func TestSnapshotOwnerIdentityRefreshesAfterUpdate(t *testing.T) {
 		t.Fatal("owner identity not refreshed after atomic replacement")
 	}
 }
+
+func TestSnapshotCRLFBaselineAndEscapedCarriageReturn(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "test.star")
+	create := NewSnapshotManager(true)
+	create.SetContext(file, "test_snapshot")
+	value := starlark.NewList([]starlark.Value{starlark.String("a\rb")})
+	if err := create.Compare(value, "value"); err != nil {
+		t.Fatal(err)
+	}
+	path := create.snapshotPath("value")
+	baseline, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crlf := strings.ReplaceAll(string(baseline), "\n", "\r\n")
+	if err := os.WriteFile(path, []byte(crlf), 0644); err != nil {
+		t.Fatal(err)
+	}
+	check := NewSnapshotManager(false)
+	check.SetContext(file, "test_snapshot")
+	if err := check.Compare(value, "value"); err != nil {
+		t.Fatalf("CRLF baseline mismatch: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != crlf {
+		t.Fatalf("baseline was rewritten: %q err=%v", got, err)
+	}
+	different := starlark.NewList([]starlark.Value{starlark.String("ab")})
+	if err := check.Compare(different, "value"); err == nil {
+		t.Fatal("escaped carriage return should remain significant")
+	}
+}

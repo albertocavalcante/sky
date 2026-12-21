@@ -181,7 +181,10 @@ func (sm *SnapshotManager) Compare(value starlark.Value, name string) error {
 	}
 
 	// Compare with existing
-	existingStr := string(existing)
+	// Snapshot formatting uses LF; normalize Git-converted CRLF line endings.
+	// Carriage returns inside values are escaped by the serializer and remain
+	// significant characters in the comparison.
+	existingStr := strings.ReplaceAll(string(existing), "\r\n", "\n")
 	if existingStr == serialized {
 		return nil // Match!
 	}
