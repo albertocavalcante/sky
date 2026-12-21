@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -52,6 +53,9 @@ func RunForegroundCommand(cmd *exec.Cmd) (int, error) {
 // and WASI guests receive cancellation through their execution context.
 func (r Runner) RunForeground(plugin Plugin, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if plugin.EffectiveType() == TypeExecutable && plugin.Path != "" {
+		if err := validateExactExecutablePath(plugin.Path); err != nil {
+			return 1, fmt.Errorf("plugin %q: %w", plugin.Name, err)
+		}
 		cmd := exec.Command(plugin.Path, args...)
 		configureExec(cmd, plugin, ModeExec, stdin, stdout, stderr)
 		return RunForegroundCommand(cmd)

@@ -147,3 +147,22 @@ func TestWindowsDoesNotSubstituteExternalOrMissingLegacy(t *testing.T) {
 		t.Fatal("missing legacy plugin selected unrelated executable")
 	}
 }
+
+func TestWindowsRunnerNeverSubstitutesPATHEXTSibling(t *testing.T) {
+	t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+	root := t.TempDir()
+	for _, name := range []string{"plugin", "plugin.txt"} {
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path+".exe", []byte("unrelated"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		plugin := Plugin{Name: "demo", Path: path, Type: TypeExecutable}
+		var out bytes.Buffer
+		if code, err := (Runner{}).Run(context.Background(), plugin, nil, nil, &out, &out); code == 0 || err == nil {
+			t.Errorf("Run %q: code=%d err=%v", path, code, err)
+		}
+		if code, err := (Runner{}).RunForeground(plugin, nil, nil, &out, &out); code == 0 || err == nil {
+			t.Errorf("RunForeground %q: code=%d err=%v", path, code, err)
+		}
+	}
+}

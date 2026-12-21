@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -26,10 +27,8 @@ func ExitCode(exitErr *exec.ExitError) int {
 }
 
 func runExec(ctx context.Context, plugin Plugin, mode string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	// On Windows os/exec searches PATHEXT for an extensionless path, which
-	// could run a different file from the one named by the catalog.
-	if runtime.GOOS == "windows" && filepath.Ext(plugin.Path) == "" {
-		return 1, fmt.Errorf("plugin %q has an extensionless executable path", plugin.Name)
+	if err := validateExactExecutablePath(plugin.Path); err != nil {
+		return 1, fmt.Errorf("plugin %q: %w", plugin.Name, err)
 	}
 	cmd := exec.CommandContext(ctx, plugin.Path, args...)
 	configureExec(cmd, plugin, mode, stdin, stdout, stderr)
@@ -67,6 +66,31 @@ func configureExec(cmd *exec.Cmd, plugin Plugin, mode string, stdin io.Reader, s
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.Stdin = stdin
+}
+
+// validateExactExecutablePath prevents os/exec from resolving a different
+// PATHEXT-suffixed file than the path selected by the catalog on Windows.
+func validateExactExecutablePath(path string) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	ext := filepath.Ext(path)
+	pathext := os.Getenv("PATHEXT")
+	if pathext == "" {
+		pathext = ".COM;.EXE;.BAT;.CMD"
+	}
+	for _, allowed := range strings.Split(pathext, ";") {
+		if allowed == "" {
+			continue
+		}
+		if !strings.HasPrefix(allowed, ".") {
+			allowed = "." + allowed
+		}
+		if ext != "" && strings.EqualFold(ext, allowed) {
+			return nil
+		}
+	}
+	return fmt.Errorf("executable path %q has no recognized PATHEXT extension", path)
 }
 
 // pluginEnv returns the environment variables for plugin execution.
