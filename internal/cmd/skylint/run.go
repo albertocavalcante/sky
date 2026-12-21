@@ -225,7 +225,13 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	driver.CaptureSources = formatFlag == "sarif"
 	result, err := driver.Run(ctx, paths)
 	if err != nil {
-		return fail(result, "", err)
+		if result == nil || ctx.Err() != nil {
+			return fail(result, "", err)
+		}
+		result.Errors = append(result.Errors, linter.FileError{Err: err})
+		if formatFlag != "sarif" {
+			writef(stderr, "skylint: %v\n", err)
+		}
 	}
 
 	// Handle --fix mode
@@ -278,7 +284,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				if filesChanged > 0 {
 					relinted, err := driver.Run(ctx, paths)
 					if err != nil {
-						return fail(relinted, "", err)
+						if relinted == nil || ctx.Err() != nil {
+							return fail(relinted, "", err)
+						}
+						relinted.Errors = append(relinted.Errors, linter.FileError{Err: err})
 					}
 					result = relinted
 				}

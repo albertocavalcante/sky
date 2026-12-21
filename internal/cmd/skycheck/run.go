@@ -3,6 +3,7 @@ package skycheck
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -175,11 +176,10 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		for _, match := range matches {
 			expanded, err := expandPath(match, excludes...)
 			if err != nil {
-				if formatFlag == "sarif" {
-					failures = append(failures, err.Error())
-					continue
+				failures = append(failures, err.Error())
+				if formatFlag != "sarif" {
+					writef(stderr, "skycheck: %v\n", err)
 				}
-				return failed(err)
 			}
 			for _, file := range expanded {
 				key, err := filepath.Abs(file)
@@ -197,6 +197,9 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	if len(files) == 0 {
 		if formatFlag == "sarif" && len(failures) > 0 {
 			return outputSARIF(stdout, stderr, sarifRoot, result, sources, failures)
+		}
+		if len(failures) > 0 {
+			return exitError
 		}
 		writeln(stderr, "skycheck: no files to check")
 		if formatFlag == "sarif" {
@@ -269,10 +272,16 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	if formatFlag == "sarif" {
 		return outputSARIF(stdout, stderr, sarifRoot, result, sources, failures)
 	}
+	var code int
 	if jsonFlag {
-		return outputJSON(stdout, result)
+		code = outputJSON(stdout, result)
+	} else {
+		code = outputText(stdout, result)
 	}
-	return outputText(stdout, result)
+	if len(failures) > 0 {
+		return exitError
+	}
+	return code
 }
 
 func outputText(w io.Writer, result checker.Result) int {
@@ -451,9 +460,11 @@ func expandPath(path string, excludes ...string) ([]string, error) {
 	}
 
 	var files []string
+	var failures []error
 	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
-			return err
+			failures = append(failures, err)
+			return nil
 		}
 		if d.IsDir() {
 			// Skip hidden directories
@@ -467,7 +478,7 @@ func expandPath(path string, excludes ...string) ([]string, error) {
 		}
 		return nil
 	})
-	return files, err
+	return files, errors.Join(append(failures, err)...)
 }
 
 // isRegularEntry reports whether a walked entry is a regular file, following

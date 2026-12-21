@@ -43,16 +43,20 @@ func compareStdin(stdin io.Reader, stdout, stderr io.Writer, kind filekind.Kind)
 //	exitError        — IO or unexpected error
 func comparePaths(paths []string, stdout, stderr io.Writer, kind filekind.Kind, excludes ...string) int {
 	var files []string
+	discoveryErrors := 0
 	for _, path := range paths {
 		expanded, err := expandPath(path, excludes...)
 		if err != nil {
 			writef(stderr, "skyfmt: %v\n", err)
-			return exitError
+			discoveryErrors++
 		}
 		files = append(files, expanded...)
 	}
 	if len(files) == 0 {
 		writeln(stderr, "skyfmt: no files to compare")
+		if discoveryErrors > 0 {
+			return exitError
+		}
 		return exitOK
 	}
 
@@ -62,6 +66,7 @@ func comparePaths(paths []string, stdout, stderr io.Writer, kind filekind.Kind, 
 		unsupported int
 		errored     int
 	)
+	errored = discoveryErrors
 	for _, path := range files {
 		src, err := os.ReadFile(path)
 		if err != nil {
