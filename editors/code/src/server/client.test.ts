@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => {
   const options: { synchronize: { fileEvents: unknown } }[] = [];
   const listener = { dispose: vi.fn() };
   const start = vi.fn().mockResolvedValue(undefined);
+  const construct = vi.fn();
   const config = { path: "/path/to/skyls" };
   return {
     watcher,
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => {
     options,
     listener,
     start,
+    construct,
     config,
     createWatcher: vi.fn(() => watcher),
   };
@@ -47,6 +49,7 @@ vi.mock("vscode-languageclient/node", () => ({
       options: (typeof mocks.options)[number]
     ) {
       mocks.options.push(options);
+      mocks.construct();
       mocks.clients.push(this);
     }
   },
@@ -106,6 +109,21 @@ describe("language server watcher", () => {
     expect(mocks.clients[0]?.dispose).toHaveBeenCalledOnce();
     await restartLanguageServer(ctx);
     expect(mocks.clients).toHaveLength(2);
+    await ctx.dispose();
+  });
+
+  it("reports construction failure and can restart", async () => {
+    const ctx = new ExtensionContext(
+      {} as vscode.ExtensionContext,
+      { info: vi.fn(), error: vi.fn(), dispose: vi.fn() } as unknown as vscode.LogOutputChannel
+    );
+    mocks.construct.mockImplementationOnce(() => {
+      throw new Error("invalid client configuration");
+    });
+    await restartLanguageServer(ctx);
+    expect(mocks.status.text).toContain("error");
+    await restartLanguageServer(ctx);
+    expect(mocks.clients).toHaveLength(1);
     await ctx.dispose();
   });
 
