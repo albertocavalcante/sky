@@ -25,6 +25,9 @@ type buildtoolsEngine struct{}
 func (buildtoolsEngine) Name() string { return "buildtools" }
 
 func (buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
+	if err := validateSource(src, path); err != nil {
+		return nil, err
+	}
 	f, err := parse(src, path, kind)
 	if err != nil {
 		// Leave the source untouched. Buildtools does not count tabs as

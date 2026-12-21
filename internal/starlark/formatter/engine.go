@@ -2,9 +2,19 @@ package formatter
 
 import (
 	"errors"
+	"fmt"
+	"unicode/utf8"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
+
+// validateSource rejects malformed UTF-8 before either parser handles it.
+func validateSource(src []byte, path string) error {
+	if !utf8.Valid(src) {
+		return fmt.Errorf("parsing %s: invalid UTF-8", path)
+	}
+	return nil
+}
 
 // Engine is a pluggable formatting backend. Different implementations let
 // callers compare outputs (compare mode) and provide a clean migration

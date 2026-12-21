@@ -34,7 +34,7 @@ func TestEnginesRejectInvalidUTF8(t *testing.T) {
 					t.Fatalf("invalid UTF-8: output %q, error %v", out, err)
 				}
 			}
-			for _, src := range []string{"x = \"café\"\n", "x = \"\\xc4\\xc6\"\n"} {
+			for _, src := range []string{"x = \"café 雪 😀\"\n", "x = \"\\xc4\\xc6\"\n"} {
 				if _, err := engine.Format([]byte(src), "test.bzl", filekind.KindBzl); err != nil {
 					t.Fatalf("valid source %q: %v", src, err)
 				}
