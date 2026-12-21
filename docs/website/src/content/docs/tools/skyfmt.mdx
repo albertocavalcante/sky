@@ -191,6 +191,8 @@ cat script.star | skyfmt -type=default
 
 ## Compatibility with buildifier
 
+Files with comments inside a multiline conditional expression use the trivia-aware CST formatter to preserve comment attachment and stable output. This path requires matching syntax tokens and comment ownership and refuses an unverified rewrite. Its layout normalization may be more limited.
+
 skyfmt has no style options, like `gofmt`. The Bazel corpus is compared with a pinned `buildifier`. A separate `BUCK` corpus is compared with Buck2's pinned `starlark_fmt` and configuration. Each oracle checks both engines and tracks any approved differences separately.
 
 The Buck2 oracle currently covers `BUCK` files. Buck2 `.bzl` files are not covered because skyfmt classifies `.bzl` as Bazel and has no dialect override. Plain `.star` and `.sky` files have parse and idempotence checks, but no host-specific oracle. The distinction between formatter profiles is tracked on [issue #140](https://github.com/albertocavalcante/sky/issues/140).

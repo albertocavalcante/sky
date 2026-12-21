@@ -10,6 +10,8 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 	"github.com/bazelbuild/buildtools/warn"
 
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
@@ -38,6 +40,48 @@ func lintWith(t *testing.T, path, content string, rules ...string) []linter.Find
 		t.Fatalf("RunContent: %v", err)
 	}
 	return findings
+}
+
+func TestLoadFixPreservesFormattedOrder(t *testing.T) {
+	check := func(t *testing.T, content string) {
+		t.Helper()
+		got, err := formatter.Format([]byte(content), "BUILD.bazel", filekind.KindBUILD)
+		if err != nil || string(got) != content {
+			t.Fatalf("formatter changes file: %v\ngot:\n%s\nwant:\n%s", err, got, content)
+		}
+	}
+	for _, tc := range []struct{ name, src string }{
+		{"repository order", "load(\"@bazel_skylib//lib:paths.bzl\", \"paths\")\n\ncc_library(\n    name = paths.basename(\"a/x\"),\n)\n"},
+		{"comments and local load", "# preserve the paths load\nload(\"@bazel_skylib//lib:paths.bzl\", \"paths\")\nload(\":local.bzl\", \"local\")  # preserve local\n\ncc_library(\n    name = paths.basename(\"a/x\"),\n)\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check(t, tc.src)
+			fixed := fixOne(t, "BUILD.bazel", tc.src, "native-cc-library")
+			check(t, fixed)
+			const added = "load(\"@rules_cc//cc:cc_library.bzl\", \"cc_library\")\n"
+			if strings.Replace(fixed, added, "", 1) != tc.src {
+				t.Fatalf("fix changed existing bytes:\n%s", fixed)
+			}
+		})
+	}
+}
+
+func TestMultipleLoadFixesPreserveFormattedOrder(t *testing.T) {
+	const src = "load(\"@bazel_skylib//lib:paths.bzl\", \"paths\")\n\ncc_binary(name = paths.basename(\"a/x\"))\n\ncc_library(name = \"y\")\n"
+	var fixes []*linter.Replacement
+	for _, f := range lintWith(t, "BUILD.bazel", src, "native-cc-binary", "native-cc-library") {
+		if f.Replacement != nil {
+			fixes = append(fixes, f.Replacement)
+		}
+	}
+	fixed, applied, _ := linter.ApplyFixes([]byte(src), fixes)
+	if applied != 2 {
+		t.Fatalf("applied %d fixes, want 2", applied)
+	}
+	formatted, err := formatter.Format(fixed, "BUILD.bazel", filekind.KindBUILD)
+	if err != nil || string(formatted) != string(fixed) {
+		t.Fatalf("formatter changes fixed file: %v\ngot:\n%s\nwant:\n%s", err, formatted, fixed)
+	}
 }
 
 // fixOne applies the replacement of the only finding of rule.

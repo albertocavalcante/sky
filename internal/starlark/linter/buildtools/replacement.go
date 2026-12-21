@@ -144,6 +144,7 @@ func (s *fixSynthesizer) compute(repls []warn.LinterReplacement) *linter.Replace
 	if start == end && text == "" {
 		return nil // the edits do not change the source
 	}
+	start, end, text = s.sortedLoadInsertion(start, end, text)
 	last := start
 	if end > start {
 		last = end - 1
@@ -152,6 +153,47 @@ func (s *fixSynthesizer) compute(repls []warn.LinterReplacement) *linter.Replace
 		return nil
 	}
 	return &linter.Replacement{Content: text, Start: start, End: end}
+}
+
+// sortedLoadInsertion moves a single inserted load only when the formatter
+// proves that it is the sole change to an already formatted file. This uses
+// buildtools' own load ordering and leaves all existing bytes and comments in
+// place. Other fixes retain their original placement.
+func (s *fixSynthesizer) sortedLoadInsertion(start, end int, text string) (int, int, string) {
+	if start != end || !strings.HasPrefix(text, "load(") ||
+		!strings.HasSuffix(text, "\n") || strings.Contains(text, "\r") {
+		return start, end, text
+	}
+	line := strings.TrimRight(text, "\n") + "\n"
+	if strings.Count(line, "\n") != 1 {
+		return start, end, text
+	}
+	original, err := parseAs(s.tree.Type, s.tree.Path, s.content)
+	if err != nil || !bytes.Equal(build.Format(original), s.content) {
+		return start, end, text
+	}
+	modified := make([]byte, 0, len(s.content)+len(text))
+	modified = append(modified, s.content[:start]...)
+	modified = append(modified, text...)
+	modified = append(modified, s.content[start:]...)
+	fixed, err := parseAs(s.tree.Type, s.tree.Path, modified)
+	if err != nil {
+		return start, end, text
+	}
+	formatted := build.Format(fixed)
+	for offset := 0; offset <= len(formatted)-len(line); {
+		i := bytes.Index(formatted[offset:], []byte(line))
+		if i < 0 {
+			break
+		}
+		i += offset
+		if i <= len(s.content) && bytes.Equal(formatted[:i], s.content[:i]) &&
+			bytes.Equal(formatted[i+len(line):], s.content[i:]) {
+			return i, i, line
+		}
+		offset = i + 1
+	}
+	return start, end, text
 }
 
 // safe applies the checks that do not depend on how the edit was found.
