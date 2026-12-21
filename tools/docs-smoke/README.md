@@ -1,0 +1,20 @@
+# CLI documentation smoke test
+
+Run `bash tools/docs-smoke/smoke.sh` from any directory. It builds the
+exercised binaries in one Go invocation, copies the quick-start Starlark
+fixtures directly from their fenced blocks, and runs selected command lines
+checked against their source pages. It uses a private temporary workspace and
+removes it on exit. Private module dependencies must already be accessible.
+
+The gate covers the README wrapper and standalone examples; quick-start
+formatting, linting, and prelude tests; representative query definitions,
+loads, calls and filtering; Markdown and JSON documentation; expression mode
+in the REPL; all coverage report formats and a threshold failure; and the
+`skytest | sky-ci` coverage pipeline. It checks results and exit statuses,
+including a formatting failure and a failed test.
+
+This is a selected local smoke suite, not a proof that every documentation
+snippet runs. Installation, editor setup, network-dependent examples,
+interactive REPL/watch sessions, external build systems and CI-provider
+integration templates are not executed by this gate. The website build and
+link checks are separate.

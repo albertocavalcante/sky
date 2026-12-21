@@ -6,6 +6,7 @@ on:
     paths: &smoke_paths
       - 'README.md'
       - 'sky-action/README.md'
+      - 'docs/website/src/content/docs/getting-started/quick-start.mdx'
       - 'docs/website/src/content/docs/tools/**'
       - 'docs/website/src/content/docs/coverage/**'
       - 'tools/docs-smoke/**'

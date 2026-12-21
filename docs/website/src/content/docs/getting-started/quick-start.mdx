@@ -46,10 +46,9 @@ skylint hello.star
 
 ## 5. Create a Test
 
-`skytest` does not implement `load()` for other files yet (it fails with
-`load not implemented by this application`). Instead, it runs a prelude
-file first and makes its top-level names available to the tests. Use
-`hello.star` as the prelude.
+`skytest` can run a prelude file first and make its top-level names
+available to tests. Use `hello.star` as the prelude. Local `load()` calls are
+also supported.
 
 ```starlark title="hello_test.star"
 def test_greet():
@@ -68,7 +67,6 @@ skytest --prelude=hello.star hello_test.star
 
 Output:
 ```
-Hello, World!
 FILE  hello_test.star
 PASS  test_greet
 PASS  test_greet_empty
@@ -76,8 +74,8 @@ PASS  test_greet_empty
 Results: 2 passed, 0 failed, 2 total in 1 file(s)
 ```
 
-The first line is the `print(message)` call at the end of `hello.star`, which
-runs when the prelude loads.
+The `print(message)` call in the prelude is captured; use verbose output to
+show captured output.
 
 ## Next Steps
 
