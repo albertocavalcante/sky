@@ -29,7 +29,7 @@ func Run(args []string) int {
 }
 
 // RunWithIO allows custom IO for embedding/testing.
-func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
+func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var (
 		formatFlag  string
 		outputFlag  string
@@ -86,6 +86,11 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	if versionFlag {
 		cli.Writef(stdout, "skycov %s\n", version.String())
 		return exitOK
+	}
+
+	if err := ctx.Err(); err != nil {
+		cli.Writef(stderr, "skycov: %v\n", err)
+		return 2
 	}
 
 	// A NaN, infinite or out-of-range minimum would make every comparison
@@ -146,12 +151,22 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		cli.Writef(stderr, "skycov: %v\n", err)
+		return 2
+	}
+
 	// Render fully in memory so a render error never leaves a partial file.
 	var buf bytes.Buffer
 	if err := reporter.Report(&buf, report); err != nil {
 		cli.Writef(stderr, "skycov: %v\n", err)
 		return exitError
 	}
+	if err := ctx.Err(); err != nil {
+		cli.Writef(stderr, "skycov: %v\n", err)
+		return 2
+	}
+
 	if outputFlag != "" {
 		if err := writeFileAtomic(outputFlag, buf.Bytes()); err != nil {
 			cli.Writef(stderr, "skycov: %v\n", err)

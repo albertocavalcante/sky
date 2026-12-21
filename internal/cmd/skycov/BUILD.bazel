@@ -17,6 +17,7 @@ go_library(
 go_test(
     name = "skycov_test",
     srcs = [
+        "cancel_test.go",
         "atomic_test.go",
         "run_test.go",
     ],

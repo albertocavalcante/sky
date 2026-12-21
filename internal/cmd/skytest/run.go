@@ -207,6 +207,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitOK
 	}
 
+	if err := ctx.Err(); err != nil {
+		writeRunError(stderr, err)
+		return exitError
+	}
+
 	visited := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	if timeoutFlag < 0 || configTimeoutFlag < 0 {
@@ -336,6 +341,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
+	if err := ctx.Err(); err != nil {
+		writeRunError(stderr, err)
+		return exitError
+	}
+
 	if len(files) == 0 {
 		cli.Writeln(stderr, "skytest: no test files found")
 		return exitError
@@ -431,13 +441,18 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	var result *tester.RunResult
 	var runErr error
 	if workers > 1 && len(files) > 1 {
-		result, runErr = runParallel(files, workers, opts, selectors, reporter, stdout, stderr)
+		result, runErr = runParallel(ctx, files, workers, opts, selectors, reporter, stdout, stderr)
 	} else {
-		result, runErr = runSequential(files, opts, selectors, reporter, stdout, stderr)
+		result, runErr = runSequential(ctx, files, opts, selectors, reporter, stdout, stderr)
 	}
 
 	if runErr != nil {
 		writeRunError(stderr, runErr)
+		return exitError
+	}
+
+	if err := ctx.Err(); err != nil {
+		writeRunError(stderr, err)
 		return exitError
 	}
 
@@ -456,6 +471,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			cli.Writef(stderr, "skytest: coverage: %v\n", err)
 			coverageErr = true
 		}
+	}
+
+	if err := ctx.Err(); err != nil {
+		writeRunError(stderr, err)
+		return exitError
 	}
 
 	// Report summary
@@ -791,6 +811,7 @@ func parseParallelism(flag string) int {
 // runSequential runs test files sequentially.
 // Returns an error if a file cannot be read or has a syntax error.
 func runSequential(
+	ctx context.Context,
 	files []string,
 	opts tester.Options,
 	selectors []selector,
@@ -807,6 +828,9 @@ func runSequential(
 	}
 
 	for _, file := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		src, err := os.ReadFile(file)
 		if err != nil {
 			return nil, fmt.Errorf("reading file %s: %w", file, err)
@@ -823,11 +847,14 @@ func runSequential(
 		fileOpts.TestNames = testNamesFor(file, selectors)
 		fileRunner := tester.New(fileOpts)
 
-		fileResult, err := fileRunner.RunFile(absPath, src)
+		fileResult, err := fileRunner.RunFileContext(ctx, absPath, src)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
 
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		result.Files = append(result.Files, *fileResult)
 
 		// Report file immediately for text and GitHub reporters
@@ -859,6 +886,7 @@ type fileRunResult struct {
 // runParallel runs test files in parallel using a worker pool.
 // Returns an error if any file cannot be read or has a syntax error.
 func runParallel(
+	ctx context.Context,
 	files []string,
 	workers int,
 	opts tester.Options,
@@ -896,11 +924,11 @@ func runParallel(
 			defer wg.Done()
 			for file := range jobs {
 				// Check if we should stop early
-				if shouldStop() {
+				if shouldStop() || ctx.Err() != nil {
 					continue // Drain the channel but don't process
 				}
 
-				result := runFileForParallel(file, opts, selectors, reporter)
+				result := runFileForParallel(ctx, file, opts, selectors, reporter)
 				results <- result
 
 				// Set stop flag on error or fail-fast failure
@@ -931,10 +959,17 @@ func runParallel(
 		resultMap[r.file] = r
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	// Build final result in original file order
 	// Check for errors first
 	runResult := &tester.RunResult{}
 	for _, file := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		r, ok := resultMap[file]
 		if !ok {
 			continue
@@ -967,6 +1002,7 @@ func runParallel(
 
 // runFileForParallel runs a single file and captures its output.
 func runFileForParallel(
+	ctx context.Context,
 	file string,
 	opts tester.Options,
 	selectors []selector,
@@ -991,7 +1027,7 @@ func runFileForParallel(
 	fileOpts.TestNames = testNamesFor(file, selectors)
 	fileRunner := tester.New(fileOpts)
 
-	fileResult, err := fileRunner.RunFile(absPath, src)
+	fileResult, err := fileRunner.RunFileContext(ctx, absPath, src)
 	if err != nil {
 		result.err = err
 		return result

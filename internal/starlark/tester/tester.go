@@ -6,6 +6,7 @@
 package tester
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -214,6 +215,7 @@ func DefaultOptions() Options {
 
 // Runner executes Starlark tests.
 type Runner struct {
+	ctx      context.Context
 	output   captureBuffer
 	opts     Options
 	coverage *coverage.DefaultCollector
@@ -298,6 +300,7 @@ func (r *Runner) capturePrint(thread *starlark.Thread, msg string) { r.output.pr
 
 // execFile bounds module initialization independently for each loaded file.
 func (r *Runner) execFile(thread *starlark.Thread, filename string, src []byte, predeclared starlark.StringDict) (starlark.StringDict, error) {
+	defer r.cancelThreadOnContext(thread)()
 	if r.opts.Timeout > 0 {
 		timer := time.AfterFunc(r.opts.Timeout, func() { thread.Cancel(fmt.Sprintf("test timeout after %s", r.opts.Timeout)) })
 		defer timer.Stop()
@@ -357,9 +360,27 @@ func (r *Runner) newModuleLoader(predeclared starlark.StringDict) func(*starlark
 
 // RunFile runs all tests in a single file.
 func (r *Runner) RunFile(filename string, src []byte) (*FileResult, error) {
+	return r.RunFileContext(context.Background(), filename, src)
+}
+
+// RunFileContext runs one file and cancels active Starlark execution when ctx
+// ends. Like Runner itself, it must not be called concurrently. Teardown retains
+// its independent timeout so cancellation does not skip cleanup. Blocking host
+// functions and filesystem operations cannot be interrupted by this context.
+func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte) (result *FileResult, runErr error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.ctx = ctx
+	defer func() {
+		if err := ctx.Err(); err != nil {
+			result, runErr = nil, err
+		}
+		r.ctx = nil
+	}()
 	start := time.Now()
 	r.output.Reset()
-	result := &FileResult{File: filename}
+	result = &FileResult{File: filename}
 
 	// Build predeclared with assert module
 	basePredeclared := r.buildPredeclared()
@@ -416,6 +437,9 @@ func (r *Runner) RunFile(filename string, src []byte) (*FileResult, error) {
 
 	// Run tests (applying filter)
 	for _, name := range testFuncs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		fn := globals[name].(*starlark.Function)
 
 		// Get metadata for this test
@@ -430,6 +454,9 @@ func (r *Runner) RunFile(filename string, src []byte) (*FileResult, error) {
 		if params, ok := testParams[name]; ok {
 			// Run parametrized test for each case
 			for _, pc := range params {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
 				virtualName := pc.virtualName(name)
 				if !r.matchesFilter(virtualName) {
 					continue // Skip tests that don't match filter
@@ -893,6 +920,7 @@ func (r *Runner) runSingleTest(
 	// Create a fresh thread for this test
 	var output captureBuffer
 	testThread := &starlark.Thread{Name: name, Print: output.print, Load: r.load}
+	defer r.cancelThreadOnContext(testThread)()
 	defer func() { result.Output = output.String() }()
 
 	// EXPERIMENTAL: Enable coverage collection for this test thread
@@ -1067,6 +1095,7 @@ func (r *Runner) runParametrizedTest(
 	// Create a fresh thread for this test
 	var output captureBuffer
 	testThread := &starlark.Thread{Name: name, Print: output.print, Load: r.load}
+	defer r.cancelThreadOnContext(testThread)()
 	defer func() { result.Output = output.String() }()
 
 	// EXPERIMENTAL: Enable coverage collection for this test thread
@@ -1153,4 +1182,15 @@ func DiscoverTests(filename string, src []byte, prefix string) ([]string, error)
 
 	sort.Strings(tests)
 	return tests, nil
+}
+
+// cancelThreadOnContext does not apply to the separate teardown thread, which
+// remains bounded by its own timeout and can release test resources.
+func (r *Runner) cancelThreadOnContext(thread *starlark.Thread) func() {
+	ctx := r.ctx
+	if ctx == nil {
+		return func() {}
+	}
+	stop := context.AfterFunc(ctx, func() { thread.Cancel(ctx.Err().Error()) })
+	return func() { stop() }
 }
