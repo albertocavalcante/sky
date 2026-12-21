@@ -250,6 +250,15 @@ jobs:
             exit 1
           fi
           echo "All Go files are properly formatted"
+      - name: Test protocol union generator
+        working-directory: internal/protocol
+        run: go test -p=1 gen_unions.go gen_unions_check_test.go
+
+      - name: Check generated protocol unions
+        run: |
+          go generate ./internal/protocol
+          git diff --exit-code -- internal/protocol/protocol.go
+
       - name: Check go.mod formatting
         run: |
           go mod tidy
