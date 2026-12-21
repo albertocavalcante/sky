@@ -476,3 +476,5 @@ skytest tests/*_test.star
 # Run tests recursively from project root
 skytest -r .
 ```
+
+Whole-number floats in snapshots include a decimal point (for example, `2.0`) so they differ from integers. Existing baselines containing whole floats must be updated with `skytest -u`.

@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -377,7 +379,12 @@ func (s *serializer) serializeValue(v starlark.Value, indent int) string {
 		return val.String()
 
 	case starlark.Float:
-		return fmt.Sprintf("%v", float64(val))
+		f := float64(val)
+		text := strconv.FormatFloat(f, 'g', -1, 64)
+		if !math.IsInf(f, 0) && !math.IsNaN(f) && !strings.ContainsAny(text, ".eE") {
+			text += ".0"
+		}
+		return text
 
 	case starlark.String:
 		// Use Go's quoted string format for consistency

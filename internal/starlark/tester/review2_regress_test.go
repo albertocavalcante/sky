@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"go.starlark.net/starlark"
 )
 
 func TestMockFileScopedFixtureSurvivesReset(t *testing.T) {
@@ -133,5 +134,14 @@ func TestSnapshotPathBoundedLength(t *testing.T) {
 	sm.SetContext(filepath.Join(dir, "t.star"), long+"x")
 	if sm.snapshotPath("snap") == p {
 		t.Error("distinct long names collide")
+	}
+}
+
+func TestSnapshotDistinguishesWholeFloatFromInteger(t *testing.T) {
+	s := &serializer{active: make(map[starlark.Value]struct{})}
+	integer := s.serialize(starlark.MakeInt(2), 0)
+	floating := s.serialize(starlark.Float(2), 0)
+	if integer != "2" || floating != "2.0" {
+		t.Fatalf("integer=%q float=%q", integer, floating)
 	}
 }
