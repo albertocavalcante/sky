@@ -13,6 +13,9 @@ go_library(
         "store.go",
         "types.go",
         "workspace.go",
+        "wasi_fs.go",
+        "wasi_open_unix.go",
+        "wasi_open_other.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/plugins",
     visibility = ["//:__subpackages__"],
@@ -33,6 +36,8 @@ go_test(
         "runner_test.go",
         "store_test.go",
         "workspace_test.go",
+        "wasi_fs_test.go",
+        "wasi_fs_unix_test.go",
     ],
     embed = [":plugins"],
 )
