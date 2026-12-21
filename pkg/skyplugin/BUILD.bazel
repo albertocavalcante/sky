@@ -15,6 +15,9 @@ go_library(
 
 go_test(
     name = "skyplugin_test",
-    srcs = ["env_test.go"],
+    srcs = [
+        "env_test.go",
+        "plugin_test.go",
+    ],
     embed = [":skyplugin"],
 )

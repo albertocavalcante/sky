@@ -3,6 +3,7 @@ package skyplugin
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 )
@@ -39,37 +40,71 @@ type Plugin struct {
 //		})
 //	}
 func Serve(p Plugin) {
-	// Check if we're running as a plugin
-	if !IsPlugin() {
-		fmt.Fprintf(os.Stderr, "This is a Sky plugin. Run it with: sky %s\n", p.Metadata.Name)
-		os.Exit(1)
-	}
-
-	// Handle metadata request
-	if IsMetadataMode() {
-		HandleMetadata(p.Metadata)
-		return // HandleMetadata calls os.Exit
-	}
-
-	// Set up context with cancellation on interrupt
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer cancel()
+	code := ServeWithConfig(p, ServeConfig{Context: ctx})
+	cancel()
+	// Historically metadata mode exits even on success.
+	if code != 0 || (IsPlugin() && IsMetadataMode()) {
+		os.Exit(code)
+	}
+}
 
-	// Run the plugin
-	if p.Run == nil {
-		cancel()
-		fmt.Fprintln(os.Stderr, "plugin Run function is not configured")
-		os.Exit(1)
+// ServeConfig supplies process dependencies to ServeWithConfig. Nil fields use
+// the corresponding process defaults. A non-nil empty Args selects no arguments.
+type ServeConfig struct {
+	Context context.Context
+	Args    []string
+	Stdout  io.Writer
+	Stderr  io.Writer
+	Getenv  func(string) string
+	// RunWithIO, when non-nil, takes precedence over Plugin.Run.
+	RunWithIO func(context.Context, []string, io.Writer, io.Writer) error
+}
+
+// ServeWithConfig runs the plugin protocol and returns its exit status without
+// terminating the process. Legacy Run callbacks control their own output;
+// RunWithIO receives the configured writers explicitly.
+func ServeWithConfig(p Plugin, cfg ServeConfig) int {
+	if cfg.Context == nil {
+		cfg.Context = context.Background()
 	}
-	var args []string
-	if len(os.Args) > 1 {
-		args = os.Args[1:]
+	if cfg.Args == nil && len(os.Args) > 1 {
+		cfg.Args = os.Args[1:]
 	}
-	if err := p.Run(ctx, args); err != nil {
-		cancel()
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	if cfg.Stdout == nil {
+		cfg.Stdout = os.Stdout
 	}
+	if cfg.Stderr == nil {
+		cfg.Stderr = os.Stderr
+	}
+	if cfg.Getenv == nil {
+		cfg.Getenv = os.Getenv
+	}
+	if cfg.Getenv("SKY_PLUGIN") != "1" {
+		fmt.Fprintf(cfg.Stderr, "This is a Sky plugin. Run it with: sky %s\n", p.Metadata.Name)
+		return 1
+	}
+	if cfg.Getenv("SKY_PLUGIN_MODE") == "metadata" {
+		if err := writeMetadata(cfg.Stdout, p.Metadata); err != nil {
+			return 1
+		}
+		return 0
+	}
+	var err error
+	switch {
+	case cfg.RunWithIO != nil:
+		err = cfg.RunWithIO(cfg.Context, cfg.Args, cfg.Stdout, cfg.Stderr)
+	case p.Run != nil:
+		err = p.Run(cfg.Context, cfg.Args)
+	default:
+		fmt.Fprintln(cfg.Stderr, "plugin Run function is not configured")
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintln(cfg.Stderr, err)
+		return 1
+	}
+	return 0
 }
 
 // ServeFunc is a convenience wrapper around Serve for simple plugins.
