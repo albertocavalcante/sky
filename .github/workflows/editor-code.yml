@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - 'editors/code/**'
+      - 'docs/website/src/content/docs/lsp/index.mdx'
       - '.github/workflows/editor-code.yml'
   pull_request:
     paths:
       - 'editors/code/**'
+      - 'docs/website/src/content/docs/lsp/index.mdx'
       - '.github/workflows/editor-code.yml'
   workflow_dispatch:
 
@@ -44,3 +46,4 @@ jobs:
       - run: pnpm run format:check
       - run: pnpm run test
       - run: pnpm run build
+      - run: pnpm run package
