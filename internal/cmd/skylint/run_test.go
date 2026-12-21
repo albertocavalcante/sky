@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -564,5 +565,43 @@ func TestRunFixConvergesAndDiffDoesNotWrite(t *testing.T) {
 	}
 	if string(first) != string(second) {
 		t.Errorf("second fix changed file:\n%s\n%s", first, second)
+	}
+}
+
+func TestRunFixManyOverlappingNativeLoads(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.bzl"), filepath.Join(dir, "b.bzl")
+	var src strings.Builder
+	src.WriteString("\"\"\"D.\"\"\"\n")
+	names := []string{"cc_library", "cc_binary", "cc_test", "cc_import", "java_library", "java_binary", "java_test", "java_import", "sh_binary", "sh_library", "sh_test"}
+	for _, name := range names {
+		_, err := fmt.Fprintf(&src, "\ndef my_%s(name):\n    \"\"\"M.\n\n    Args:\n      name: n.\n    \"\"\"\n    native.%s(name = name)\n", name, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(a, []byte(src.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("\"\"\"D.\"\"\"\nX = 4 / 2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--fix", dir}, nil, &out, &stderr)
+	actual, err := os.ReadFile(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code == exitError || strings.Contains(string(actual), "native.") || strings.Contains(stderr.String(), "skipped due to conflicts") {
+		t.Fatalf("code=%d stderr=%s content=%s", code, &stderr, actual)
+	}
+	for _, name := range names {
+		if !strings.Contains(string(actual), `"`+name+`"`) || !strings.Contains(string(actual), name+"(name = name)") {
+			t.Errorf("missing load or retained call for %s: %s", name, actual)
+		}
+	}
+	second, err := os.ReadFile(b)
+	if err != nil || !strings.Contains(string(second), "4 // 2") {
+		t.Fatalf("other file not fixed: %s, %v", second, err)
 	}
 }
