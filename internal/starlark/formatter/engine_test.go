@@ -1,6 +1,7 @@
 package formatter_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -35,6 +36,38 @@ func TestBuildtoolsEngine_FormatsBUILDFile(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "name = \"foo\"") {
 		t.Errorf("buildtools output missing canonical spacing:\n%s", out)
+	}
+}
+
+// Buildtools has emitted a trailing comma outside tuple parentheses, making
+// its own formatted output unparsable. A successful format must be safe to
+// write, even when the upstream printer has this bug.
+func TestBuildtoolsEngine_DoesNotReturnUnparseableOutput(t *testing.T) {
+	inputs := []string{
+		"x[1, # d\n2]\n",
+		"0[\"\",#\n0]",
+		"f(x[1, # d\n2])\n",
+	}
+	for _, kind := range propertyKinds {
+		for _, input := range inputs {
+			t.Run(string(kind.kind)+"/"+input, func(t *testing.T) {
+				src := []byte(input)
+				if _, err := oracleParse(src, kind.path, kind.kind); err != nil {
+					t.Fatalf("invalid regression fixture: %v", err)
+				}
+				out, err := formatter.Buildtools.Format(src, kind.path, kind.kind)
+				if err != nil {
+					if !errors.Is(err, formatter.ErrInvalidFormattedOutput) {
+						t.Fatalf("unexpected error: %v", err)
+					}
+					if out != nil {
+						t.Fatalf("returned output alongside error: %q", out)
+					}
+					return
+				}
+				checkOutputParses(t, formatter.Buildtools, src, out, kind.kind)
+			})
+		}
 	}
 }
 

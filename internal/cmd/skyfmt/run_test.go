@@ -99,6 +99,26 @@ func TestRun_FormatFileInPlace(t *testing.T) {
 	}
 }
 
+func TestRun_InvalidPrinterOutputPreservesFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "BUILD")
+	const input = "x[1, # d\n2]\n"
+	if err := os.WriteFile(file, []byte(input), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"-w", file}, nil, &stdout, &stderr)
+	if code != exitError || stderr.Len() == 0 {
+		t.Errorf("RunWithIO(-w file) = %d, stderr = %q; want formatter error", code, stderr.String())
+	}
+	got, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != input {
+		t.Errorf("file content = %q, want original %q", got, input)
+	}
+}
+
 func TestRun_CheckMode(t *testing.T) {
 	dir := t.TempDir()
 

@@ -98,8 +98,8 @@ func safeFormat(e formatter.Engine, src []byte, path string, kind filekind.Kind)
 // checkIdempotent formats src once and then again, and requires both passes
 // to agree. A first-pass error is not a failure of this property; the caller
 // decides whether src was supposed to be accepted. It returns the first-pass
-// output and whether the first pass succeeded.
-func checkIdempotent(t testing.TB, e formatter.Engine, src []byte, kind filekind.Kind) ([]byte, bool) {
+// output or first-pass error.
+func checkIdempotent(t testing.TB, e formatter.Engine, src []byte, kind filekind.Kind) ([]byte, error) {
 	t.Helper()
 	path := kindPath(kind)
 	once, p, err := safeFormat(e, src, path, kind)
@@ -107,7 +107,10 @@ func checkIdempotent(t testing.TB, e formatter.Engine, src []byte, kind filekind
 		t.Fatalf("%s/%s: panic on first format: %v\ninput: %q", e.Name(), kind, p, src)
 	}
 	if err != nil {
-		return nil, false
+		if once != nil {
+			t.Fatalf("%s/%s: returned output alongside error: %q", e.Name(), kind, once)
+		}
+		return nil, err
 	}
 	twice, p, err := safeFormat(e, once, path, kind)
 	if p != nil {
@@ -119,7 +122,7 @@ func checkIdempotent(t testing.TB, e formatter.Engine, src []byte, kind filekind
 	if !bytes.Equal(once, twice) {
 		t.Fatalf("%s/%s: not idempotent\ninput:  %q\nfirst:  %q\nsecond: %q", e.Name(), kind, src, once, twice)
 	}
-	return once, true
+	return once, nil
 }
 
 // checkOutputParses requires the formatted output to be accepted by the
@@ -457,7 +460,7 @@ type knownFailure struct {
 
 // knownFailures lists every input excluded from a property. Keep it empty
 // unless an issue exists; remove an entry when its issue is fixed.
-var knownFailures = buildtoolsIndexTupleComment()
+var knownFailures = []knownFailure{}
 
 // knownPanicSignatures attribute a panic to a tracked issue by a frame that
 // must appear in its stack. The fuzzer finds endless sibling inputs for one
@@ -480,26 +483,6 @@ func isKnownPanic(p any) bool {
 		}
 	}
 	return false
-}
-
-// buildtoolsIndexTupleComment lists issue #160: the buildtools engine formats a
-// multi-line tuple subscript with a comment into output that does not parse,
-// so it is not idempotent. Remove the entries when #160 is fixed.
-func buildtoolsIndexTupleComment() []knownFailure {
-	const issue = "https://github.com/albertocavalcante/sky/issues/160"
-	// Each entry is one exact input with the same root cause: the minimal
-	// repro first, then distinct inputs found by the fuzzer.
-	inputs := []string{
-		"x[1, # d\n2]\n",
-		"0[\"\",#\n0]",
-	}
-	var out []knownFailure
-	for _, in := range inputs {
-		for _, k := range propertyKinds {
-			out = append(out, knownFailure{engine: "buildtools", kind: k.kind, property: "idempotent", input: in, issue: issue})
-		}
-	}
-	return out
 }
 
 func isKnownFailure(e formatter.Engine, kind filekind.Kind, property string, in []byte) bool {
@@ -636,9 +619,9 @@ func TestIdempotent(t *testing.T) {
 					if isKnownFailure(e, v.kind, "idempotent", []byte(v.src)) {
 						t.Skip("known failure")
 					}
-					out, ok := checkIdempotent(t, e, []byte(v.src), v.kind)
-					if !ok {
-						t.Fatalf("seed rejected by %s: %q", e.Name(), v.src)
+					out, err := checkIdempotent(t, e, []byte(v.src), v.kind)
+					if err != nil {
+						t.Fatalf("seed rejected by %s: %q: %v", e.Name(), v.src, err)
 					}
 					if !isKnownFailure(e, v.kind, "parses", []byte(v.src)) {
 						checkOutputParses(t, e, []byte(v.src), out, v.kind)
@@ -660,7 +643,8 @@ func TestIdempotent_AcrossKinds(t *testing.T) {
 					if isKnownFailure(e, k.kind, "idempotent", []byte(s.src)) {
 						t.Skip("known failure")
 					}
-					checkIdempotent(t, e, []byte(s.src), k.kind)
+					// Inputs rejected for this file kind are allowed.
+					_, _ = checkIdempotent(t, e, []byte(s.src), k.kind)
 				})
 			}
 		}
