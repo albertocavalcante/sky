@@ -40,6 +40,7 @@ go_test(
         "//internal/starlark/builtins/proto",
         "//internal/starlark/filekind",
         "@com_github_google_go_cmp//cmp",
+        "@net_starlark_go//starlark",
         "@org_golang_google_protobuf//proto",
     ],
 )

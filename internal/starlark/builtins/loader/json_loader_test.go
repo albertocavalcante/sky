@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"go.starlark.net/starlark"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -851,5 +852,40 @@ func BenchmarkJSONUnmarshal(b *testing.B) {
 		if err := json.Unmarshal(testJSON, &result); err != nil {
 			b.Fatalf("Unmarshal failed: %v", err)
 		}
+	}
+}
+
+// Keep metadata complete for the pinned runtime's core universe. Host-specific
+// names come from their own providers.
+func TestCoreMetadataCoversUniverse(t *testing.T) {
+	provider := NewJSONProvider()
+	core, err := provider.Builtins("starlark", filekind.KindStarlark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make(map[string]bool)
+	for _, fn := range core.Functions {
+		if names[fn.Name] {
+			t.Errorf("duplicate metadata for %s", fn.Name)
+		}
+		if fn.Doc == "" {
+			t.Errorf("missing documentation for %s", fn.Name)
+		}
+		names[fn.Name] = true
+	}
+	for _, global := range core.Globals {
+		if names[global.Name] {
+			t.Errorf("duplicate metadata for %s", global.Name)
+		}
+		names[global.Name] = true
+	}
+	for name := range starlark.Universe {
+		if !names[name] {
+			t.Errorf("missing core metadata for %s", name)
+		}
+		delete(names, name)
+	}
+	for name := range names {
+		t.Errorf("metadata for %s is not in the core universe", name)
 	}
 }
