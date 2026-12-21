@@ -10,7 +10,7 @@ import { Aside, Steps, Card, CardGrid } from '@astrojs/starlight/components';
 Measure which lines of your Starlark code execute during tests, track coverage over time, and enforce minimum thresholds in CI.
 
 <Aside type="note">
-Coverage collection is experimental and requires the `OnExec` hook in starlark-go-x. Current Sky source uses this fork. These examples target the current source; check your installed version's help before using them.
+Coverage collection uses statement instrumentation in the starlark-go-x fork. These examples target the current Sky source; check your installed version's help before using them.
 </Aside>
 
 ## Quick Start
@@ -54,7 +54,7 @@ Coverage collection is experimental and requires the `OnExec` hook in starlark-g
 
 ## How Coverage Works
 
-Coverage collection uses the `OnExec` hook in [starlark-go-x](/sky/starlark-go-x/hooks/) to track source positions as bytecode executes.
+Sky compiles test files and loaded modules with statement-entry markers, then uses the `OnExec` hook in [starlark-go-x](/sky/starlark-go-x/hooks/) to record their execution.
 
 ```
 ┌─────────────────────────┐
@@ -99,17 +99,17 @@ skytest -coverage -coverprofile coverage.json math_test.star &&
   skycov -v coverage.json
 ```
 
-The report includes source positions attributed to bytecode inside the unused function, with zero hits for unexecuted positions.
+The report includes the compiled statements inside the unused function, with zero hits for statements that were not entered.
 
 ## Coverage Metrics
 
 | Metric | Status | Description |
 |--------|--------|-------------|
-| Line coverage | Supported (experimental) | Measured source positions and instruction hits |
+| Line coverage | Supported | Lines with compiler-emitted statement markers and their entry counts |
 | Function coverage | Not collected | Raw profiles contain per-line hit counts |
 | Branch coverage | Not collected | Conditional branches are not tracked separately |
 
-Line numbers come from the compiler's bytecode position table. Some source lines have no attributed instructions. Functions that never instantiate or execute (such as nested definitions) and positions beyond the bounded registration scan may also be absent. Consequently coverage measures attributed lines rather than every source statement. Hit counts count bytecode instruction hits attributed to a line.
+The compiler registers reachable statements, including bodies of functions whose definitions can execute but are never called. A line is covered when at least one statement on it is entered; hit counts sum statement entries, so multiple statements on one line may contribute. Literal-only expression statements and compiler-pruned unreachable code do not receive markers. Coverage records a loop statement on entry, not each condition evaluation. Function and branch metrics are not collected.
 
 ## Configuration
 

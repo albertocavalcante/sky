@@ -398,7 +398,7 @@ stage('Test') {
 ## Coverage (Experimental)
 
 <Aside type="caution">
-Coverage collection requires starlark-go-x with the OnExec hook, which is not yet available upstream. This feature is experimental.
+Coverage uses compiler-emitted statement markers in the starlark-go-x fork. It records statement-line coverage, not separate branch or function coverage. See [coverage measurement limits](/sky/coverage/getting-started/#coverage-metrics).
 </Aside>
 
 ```bash
