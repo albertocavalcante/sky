@@ -214,6 +214,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	for _, path := range files {
 		src, err := filekind.ReadRegularFile(path)
 		if err != nil {
+			err = fmt.Errorf("%s: %w", path, err)
 			if formatFlag == "sarif" {
 				failures = append(failures, err.Error())
 				continue
