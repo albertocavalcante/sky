@@ -10,7 +10,12 @@ import { Aside } from '@astrojs/starlight/components';
 Starlark supports optional type annotations similar to Python's type hints. Different implementations offer varying levels of type checking.
 
 <Aside type="note">
-Type annotation support varies by implementation. Buck2's starlark-rust has the most advanced type system. Bazel's native starlark-java implementation has more limited support. Note: starlark-go is a separate Go implementation used by tools like Tilt and Copybara, not by Bazel.
+Type annotation support varies by implementation. The examples on this page
+describe type features across Starlark implementations; Sky's current checker
+and interpreter do not support executing or type-checking annotated programs.
+See [starlark-go-x annotation limits](/sky/starlark-go-x/type-annotations/).
+Buck2 uses starlark-rust, while Bazel's starlark-java and the separate
+starlark-go implementation have different capabilities.
 </Aside>
 
 ## Basic Type Annotations

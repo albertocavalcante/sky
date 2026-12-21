@@ -3,7 +3,6 @@ package dialect
 
 import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
-	"github.com/albertocavalcante/sky/internal/starlark/typemode"
 )
 
 // Dialect represents a Starlark dialect configuration.
@@ -23,9 +22,6 @@ type Dialect struct {
 
 	// FileKinds lists the file kinds this dialect handles.
 	FileKinds []filekind.Kind `json:"file_kinds"`
-
-	// TypeMode controls how type annotations are processed.
-	TypeMode typemode.Mode `json:"type_mode"`
 }
 
 // Features controls which Starlark language features are enabled.
@@ -52,8 +48,6 @@ type Features struct {
 
 	// EnableSetLiteral allows {1, 2, 3} set literals.
 	EnableSetLiteral bool `json:"enable_set_literal"`
-	// EnableFString allows f"..." f-strings.
-	EnableFString bool `json:"enable_f_string"`
 	// EnableRecursion allows recursive function calls.
 	EnableRecursion bool `json:"enable_recursion"`
 
@@ -61,8 +55,6 @@ type Features struct {
 
 	// EnableTypeComments enables parsing of # type: comments.
 	EnableTypeComments bool `json:"enable_type_comments"`
-	// EnableAnnotations enables parsing of PEP-484 style annotations.
-	EnableAnnotations bool `json:"enable_annotations"`
 
 	// Strictness features.
 
@@ -86,7 +78,6 @@ func Standard() Dialect {
 			EnableFor:    true,
 		},
 		FileKinds: []filekind.Kind{filekind.KindStarlark},
-		TypeMode:  typemode.Disabled,
 	}
 }
 
@@ -111,7 +102,6 @@ func Bazel() Dialect {
 			filekind.KindMODULE,
 			filekind.KindBzlmod,
 		},
-		TypeMode: typemode.ParseOnly,
 	}
 }
 
@@ -132,6 +122,5 @@ func Buck2() Dialect {
 			filekind.KindBUCK,
 			filekind.KindBzlBuck,
 		},
-		TypeMode: typemode.ParseOnly,
 	}
 }
