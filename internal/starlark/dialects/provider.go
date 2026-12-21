@@ -3,7 +3,6 @@ package dialects
 
 import (
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -21,17 +20,14 @@ type provider struct {
 	*builtins.ChainProvider
 }
 
-// Builtins returns the small host-specific API for repository and vendor files.
+// Builtins returns the names a file of the given kind can use.
 func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtins, error) {
 	if strings.EqualFold(dialect, "bazel") && kind == filekind.KindScl {
 		// Reuse Bazel's documented signatures, but do not expose .bzl-only
 		// globals to editor features in an .scl file.
 		source, _ := p.ChainProvider.Builtins("bazel", filekind.KindBzl)
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
-		result, _ := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
-		result.Functions = slices.DeleteFunc(result.Functions, func(fn builtins.Signature) bool {
-			return !bazelGlobalFunctions[fn.Name]
-		})
+		result, _ := p.bazelCore()
 		for _, name := range env.Names {
 			found := false
 			for _, fn := range source.Functions {
@@ -49,11 +45,11 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 	}
 	if strings.EqualFold(dialect, "bazel") && (kind == filekind.KindREPO || kind == filekind.KindVENDOR) {
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
-		result := builtins.Builtins{}
+		result, err := p.bazelCore()
 		for _, name := range env.Names {
 			result.Functions = append(result.Functions, builtins.Signature{Name: name})
 		}
-		return result, nil
+		return result, err
 	}
 	if strings.EqualFold(dialect, "bazel") && bazelCoreKinds[kind] {
 		return p.withCore(kind)
@@ -61,8 +57,24 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 	return p.ChainProvider.Builtins(dialect, kind)
 }
 
-// bazelCoreKinds are the Bazel files that run ordinary Starlark and so see
-// the core builtins alongside host declarations.
+// bazelCore returns the core Starlark declarations as Bazel predeclares them.
+func (p provider) bazelCore() (builtins.Builtins, error) {
+	core, err := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
+	if err != nil {
+		return builtins.Builtins{}, err
+	}
+	var functions []builtins.Signature
+	for _, fn := range core.Functions {
+		if bazelGlobalFunctions[fn.Name] {
+			functions = append(functions, adaptBazelCore(fn))
+		}
+	}
+	core.Functions = functions
+	return core, nil
+}
+
+// bazelCoreKinds are the Bazel files whose core builtins are layered under
+// bundled host documentation by withCore.
 var bazelCoreKinds = map[filekind.Kind]bool{
 	filekind.KindBUILD:     true,
 	filekind.KindBzl:       true,
@@ -80,7 +92,7 @@ func (p provider) withCore(kind filekind.Kind) (builtins.Builtins, error) {
 	if err != nil && !errors.Is(err, loader.ErrEmptyData) {
 		return builtins.Builtins{}, err
 	}
-	core, err := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
+	core, err := p.bazelCore()
 	if err != nil {
 		return builtins.Builtins{}, err
 	}
@@ -109,8 +121,8 @@ func (p provider) withCore(kind filekind.Kind) (builtins.Builtins, error) {
 		}
 	}
 	for _, fn := range core.Functions {
-		if !known[fn.Name] && bazelGlobalFunctions[fn.Name] {
-			result.Functions = append(result.Functions, adaptBazelCore(fn))
+		if !known[fn.Name] {
+			result.Functions = append(result.Functions, fn)
 		}
 	}
 	for _, g := range core.Globals {

@@ -23,6 +23,39 @@ func names(b builtins.Builtins) []string {
 	return out
 }
 
+var bazelKinds = []filekind.Kind{
+	filekind.KindBUILD, filekind.KindBzl, filekind.KindMODULE, filekind.KindWORKSPACE,
+	filekind.KindScl, filekind.KindREPO, filekind.KindVENDOR,
+}
+
+// Every function Bazel documents for all files is offered in each kind.
+// https://bazel.build/rules/lib/globals/all
+func TestBazelKindsOfferEveryDocumentedGlobal(t *testing.T) {
+	want := strings.Fields(`abs all any bool dict dir enumerate fail float getattr hasattr hash int len
+		list max min print range repr reversed set sorted str tuple type zip`)
+	for _, kind := range bazelKinds {
+		got, err := NewProvider().Builtins("bazel", kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range want {
+			if !slices.Contains(names(got), name) {
+				t.Errorf("%s lacks %s", kind, name)
+			}
+		}
+	}
+}
+
+func TestBazelModulesAreNotAlsoGlobals(t *testing.T) {
+	got, err := NewProvider().Builtins("bazel", filekind.KindBzl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(names(got), "json") {
+		t.Error("json is offered as a global and as a module")
+	}
+}
+
 func TestBazelKindsIncludeCoreBuiltins(t *testing.T) {
 	p := NewProvider()
 	for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBzl, filekind.KindMODULE, filekind.KindWORKSPACE} {
@@ -84,10 +117,6 @@ func TestOtherDialectsKeepTheirBuiltins(t *testing.T) {
 	if _, err := p.Builtins("buck2", filekind.KindBUCK); err == nil {
 		t.Error("buck2 BUCK unexpectedly has builtins")
 	}
-	repo, _ := p.Builtins("bazel", filekind.KindREPO)
-	if slices.Contains(names(repo), "len") {
-		t.Error("REPO gained core builtins")
-	}
 }
 
 // notInBazel are core Starlark functions that Bazel does not predeclare.
@@ -96,7 +125,7 @@ var notInBazel = []string{"bytes", "chr", "ord"}
 
 func TestBazelKindsOmitGlobalsBazelLacks(t *testing.T) {
 	p := NewProvider().(provider)
-	for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBzl, filekind.KindMODULE, filekind.KindWORKSPACE, filekind.KindScl} {
+	for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBzl, filekind.KindMODULE, filekind.KindWORKSPACE, filekind.KindScl, filekind.KindREPO, filekind.KindVENDOR} {
 		t.Run(string(kind), func(t *testing.T) {
 			got, err := p.Builtins("bazel", kind)
 			if err != nil {
@@ -106,10 +135,6 @@ func TestBazelKindsOmitGlobalsBazelLacks(t *testing.T) {
 				if slices.Contains(names(got), name) {
 					t.Errorf("%s offers %s, which Bazel does not have", kind, name)
 				}
-			}
-			// set is a Bazel global.
-			if kind != filekind.KindScl && !slices.Contains(names(got), "set") {
-				t.Errorf("%s lacks set", kind)
 			}
 		})
 	}
@@ -129,9 +154,9 @@ func TestBazelKindsOmitGlobalsBazelLacks(t *testing.T) {
 	}
 }
 
-func bazelFunction(t *testing.T, name string) builtins.Signature {
+func bazelFunction(t *testing.T, kind filekind.Kind, name string) builtins.Signature {
 	t.Helper()
-	got, err := NewProvider().Builtins("bazel", filekind.KindBzl)
+	got, err := NewProvider().Builtins("bazel", kind)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,20 +179,22 @@ func paramNames(f builtins.Signature) []string {
 
 func TestBazelSignaturesMatchDocumentation(t *testing.T) {
 	// https://bazel.build/rules/lib/globals/all
-	if got, want := paramNames(bazelFunction(t, "fail")), []string{"args", "msg", "attr", "sep", "stack_trace"}; !slices.Equal(got, want) {
-		t.Errorf("fail params = %v, want %v", got, want)
-	}
-	fail := bazelFunction(t, "fail")
-	if !fail.Params[0].Variadic {
-		t.Error("fail args is not variadic")
-	}
-	hash := bazelFunction(t, "hash")
-	if len(hash.Params) != 1 || hash.Params[0].Type != "string" {
-		t.Errorf("hash params = %+v, want one string", hash.Params)
-	}
-	sorted := bazelFunction(t, "sorted")
-	if !strings.Contains(sorted.Doc, "keyword-only") {
-		t.Errorf("sorted doc does not say reverse is keyword-only: %q", sorted.Doc)
+	for _, kind := range bazelKinds {
+		t.Run(string(kind), func(t *testing.T) {
+			fail := bazelFunction(t, kind, "fail")
+			if got, want := paramNames(fail), []string{"args", "msg", "attr", "sep", "stack_trace"}; !slices.Equal(got, want) {
+				t.Errorf("fail params = %v, want %v", got, want)
+			} else if !fail.Params[0].Variadic {
+				t.Error("fail args is not variadic")
+			}
+			hash := bazelFunction(t, kind, "hash")
+			if len(hash.Params) != 1 || hash.Params[0].Type != "string" {
+				t.Errorf("hash params = %+v, want one string", hash.Params)
+			}
+			if doc := bazelFunction(t, kind, "sorted").Doc; !strings.Contains(doc, "keyword-only") {
+				t.Errorf("sorted doc does not say reverse is keyword-only: %q", doc)
+			}
+		})
 	}
 	// The cached core data keeps its own signatures.
 	plain, _ := NewProvider().Builtins("starlark", filekind.KindStarlark)

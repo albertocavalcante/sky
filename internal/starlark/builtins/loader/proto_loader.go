@@ -207,15 +207,14 @@ func (p *ProtoProvider) loadProtoData(filename string) ([]byte, string, error) {
 		return data, filename, nil
 	}
 
-	if errors.Is(err, ErrEmptyData) {
-		return nil, "", err
-	}
-
 	// Try alternative extension (.pbtxt instead of .pb)
 	if strings.HasSuffix(filename, ".pb") {
 		altFilename := strings.TrimSuffix(filename, ".pb") + ".pbtxt"
 		data, err = p.dataFS.ReadFile(altFilename)
 		if err == nil {
+			if len(data) == 0 {
+				return nil, "", fmt.Errorf("%w: %s", ErrEmptyData, altFilename)
+			}
 			return data, altFilename, nil
 		}
 	}
