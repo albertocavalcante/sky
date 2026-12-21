@@ -252,6 +252,22 @@ func loadCorpusFor(root, dialect string) ([]corpusFile, error) {
 		if len(parts) != 3 {
 			return fmt.Errorf("corpus file %s must be <dialect>/<type>/<file>", rel)
 		}
+		switch parts[0] {
+		case "bazel":
+			if _, ok := fileTypes[parts[1]]; !ok {
+				return fmt.Errorf("corpus file %s: unknown type directory %q", rel, parts[1])
+			}
+		case "buck2":
+			if parts[1] != "build" {
+				return fmt.Errorf("corpus file %s: unsupported Buck2 type %q", rel, parts[1])
+			}
+		case "starlark":
+			if parts[1] != "star" && parts[1] != "sky" {
+				return fmt.Errorf("corpus file %s: unknown Starlark type %q", rel, parts[1])
+			}
+		default:
+			return fmt.Errorf("corpus file %s: unknown dialect %q", rel, parts[0])
+		}
 		if parts[0] != dialect {
 			return nil
 		}

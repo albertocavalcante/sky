@@ -133,6 +133,11 @@ func TestLoadCorpusRejectsBadLayout(t *testing.T) {
 	if _, err := loadCorpus(root); err == nil {
 		t.Fatal("want error for a file outside <dialect>/<type>/")
 	}
+	root = t.TempDir()
+	writeFile(t, filepath.Join(root, "bazell", "build", "f.txt"), "x")
+	if _, err := loadCorpus(root); err == nil || !strings.Contains(err.Error(), "unknown dialect") {
+		t.Fatalf("error = %v, want unknown dialect", err)
+	}
 }
 
 func TestBuckOracleUsesItsOwnCorpusAndInvocation(t *testing.T) {
