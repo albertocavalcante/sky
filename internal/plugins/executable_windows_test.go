@@ -166,3 +166,48 @@ func TestWindowsRunnerNeverSubstitutesPATHEXTSibling(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsRemoveUnmigratedLegacyExecutable(t *testing.T) {
+	store := NewStore(t.TempDir())
+	if err := store.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(store.PluginsDir(), "demo")
+	if err := os.WriteFile(old, []byte("legacy"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertPlugin(Plugin{Name: "demo", Type: TypeExecutable}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RemovePlugin("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("legacy file remains: %v", err)
+	}
+}
+
+func TestWindowsReinstallRemovesLegacyExecutable(t *testing.T) {
+	store := NewStore(t.TempDir())
+	if err := store.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(store.PluginsDir(), "demo")
+	if err := os.WriteFile(old, []byte("legacy"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertPlugin(Plugin{Name: "demo", Type: TypeExecutable}); err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin, err := store.InstallFromPath("demo", binary, "", TypeExecutable)
+	if err != nil || plugin.Path != old+".exe" {
+		t.Fatalf("plugin=%+v err=%v", plugin, err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("legacy file remains: %v", err)
+	}
+}
