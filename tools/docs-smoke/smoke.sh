@@ -19,6 +19,10 @@ require_example README.md 'sky lint file.star'
 require_example README.md 'sky check file.star'
 require_example README.md 'sky doc file.star'
 require_example README.md 'sky test -json tests/ | sky ci'
+require_example README.md 'sky plugin install my-plugin'
+require_example README.md 'sky plugin list'
+require_example README.md 'sky plugin search formatter'
+require_example docs/website/src/content/docs/plugins/publishing.mdx 'sky plugin marketplace add my-org https://plugins.example.com/index.json'
 require_example README.md 'skyfmt -w file.star'
 require_example README.md 'skylint file.star'
 require_example README.md 'skycheck file.star'
@@ -324,6 +328,24 @@ STAR
   expect_exit 0 skytest -prefix="check_" .
   grep -Fq 'check_example' "$task_tmp/stdout"
 )
+
+# Use a private local marketplace; never inspect or change the user's plugins.
+export SKY_CONFIG_DIR="$task_tmp/plugin-config"
+printf '#!/bin/sh\nprintf "plugin-ran\\n"\n' >"$task_tmp/plugin"
+plugin_sha=$(shasum -a 256 "$task_tmp/plugin" | awk '{print $1}')
+jq -n --arg path "$task_tmp/plugin" --arg sha "$plugin_sha" \
+  '{name:"local",plugins:[{name:"my-plugin",version:"1.0",description:"formatter",url:$path,sha256:$sha}]}' >"$task_tmp/marketplace.json"
+expect_exit 0 sky plugin marketplace add local "$task_tmp/marketplace.json"
+expect_exit 0 sky plugin search formatter
+grep -Fq 'my-plugin' "$task_tmp/stdout"
+expect_exit 0 sky plugin install my-plugin
+expect_exit 0 sky plugin list
+grep -Fq 'my-plugin' "$task_tmp/stdout"
+expect_exit 0 sky my-plugin
+grep -Fxq 'plugin-ran' "$task_tmp/stdout"
+expect_exit 0 sky plugin remove my-plugin
+expect_exit 0 sky plugin list
+if grep -Fq 'my-plugin' "$task_tmp/stdout"; then exit 1; fi
 
 # The quick-start fixtures are extracted from the page itself, not copies.
 mkdir quick-start
