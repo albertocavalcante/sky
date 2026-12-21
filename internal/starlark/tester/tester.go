@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -162,9 +161,7 @@ type Options struct {
 	// Verbose enables verbose output.
 	Verbose bool
 
-	// Coverage enables coverage collection.
-	// EXPERIMENTAL: Requires starlark-go-x with OnExec hook.
-	// TODO(upstream): Remove experimental note once OnExec is merged upstream.
+	// Coverage enables compiler-instrumented statement-line coverage.
 	Coverage bool
 
 	// CoverageCollector is the collector to use for coverage.
@@ -220,9 +217,6 @@ type Runner struct {
 	snapshot *SnapshotManager
 	mock     *MockManager
 	load     func(*starlark.Thread, string) (starlark.StringDict, error)
-
-	covMu   sync.Mutex
-	covSeen map[covFuncKey]bool
 }
 
 // New creates a new test runner.
@@ -302,7 +296,23 @@ func (r *Runner) execFile(thread *starlark.Thread, filename string, src []byte, 
 		timer := time.AfterFunc(r.opts.Timeout, func() { thread.Cancel(fmt.Sprintf("test timeout after %s", r.opts.Timeout)) })
 		defer timer.Stop()
 	}
-	return starlark.ExecFile(thread, filename, source.WithoutBOM(src), predeclared)
+	return r.execModule(thread, filename, source.WithoutBOM(src), predeclared)
+}
+
+// execModule instruments every source module, including nested loads. The
+// ordinary path remains the standard interpreter path when coverage is off.
+func (r *Runner) execModule(thread *starlark.Thread, filename string, src any, predeclared starlark.StringDict) (starlark.StringDict, error) {
+	if r.coverage == nil {
+		return starlark.ExecFile(thread, filename, src, predeclared)
+	}
+	_, program, err := starlark.SourceProgramWithCompileOptions(syntax.LegacyFileOptions(), starlark.CompileOptions{StatementCoverage: true}, filename, src, predeclared.Has)
+	if err != nil {
+		return nil, err
+	}
+	r.registerProgramCoverage(program)
+	globals, err := program.Init(thread, predeclared)
+	globals.Freeze()
+	return globals, err
 }
 
 // newModuleLoader resolves local loads relative to their importing file. A
@@ -345,10 +355,7 @@ func (r *Runner) newModuleLoader(predeclared starlark.StringDict) func(*starlark
 		cache[path] = nil
 		// Reuse the importing thread so its timeout and output also apply to
 		// nested module initialization. Execution remains synchronous.
-		globals, err := starlark.ExecFile(parent, path, nil, predeclared)
-		if err == nil {
-			r.registerGlobalsCoverage(globals)
-		}
+		globals, err := r.execModule(parent, path, nil, predeclared)
 		cache[path] = &entry{globals: globals, err: err}
 		return globals, err
 	}
@@ -380,16 +387,12 @@ func (r *Runner) RunFile(filename string, src []byte) (*FileResult, error) {
 	// Parse and execute the file
 	thread := &starlark.Thread{Name: filename, Print: r.capturePrint, Load: r.load}
 
-	// EXPERIMENTAL: Enable coverage collection via OnExec hook.
-	// This only works when starlark-go-x replace directive is enabled in go.mod.
-	// TODO(upstream): Simplify once OnExec is merged upstream.
 	r.setupCoverageHook(thread)
 
 	globals, err := r.execFile(thread, filename, src, predeclared)
 	if err != nil {
 		return nil, fmt.Errorf("executing %s: %w", filename, err)
 	}
-	r.registerGlobalsCoverage(globals)
 	result.Output = r.output.String()
 
 	// Find test functions
@@ -557,7 +560,6 @@ func (r *Runner) loadConftestFixtures(filename string, predeclared starlark.Stri
 		if err != nil {
 			return nil, fmt.Errorf("executing conftest %s: %w", conftestPath, err)
 		}
-		r.registerGlobalsCoverage(globals)
 
 		// Extract fixtures from conftest
 		conftestFixtures := FindFixtures(globals)
@@ -696,7 +698,6 @@ func (r *Runner) loadPreludes(basePredeclared starlark.StringDict) (starlark.Str
 		if err != nil {
 			return nil, fmt.Errorf("executing prelude %s: %w", preludePath, err)
 		}
-		r.registerGlobalsCoverage(globals)
 
 		// Add prelude globals to combined (later preludes can shadow earlier ones)
 		for k, v := range globals {
@@ -895,7 +896,7 @@ func (r *Runner) runSingleTest(
 	testThread := &starlark.Thread{Name: name, Print: output.print, Load: r.load}
 	defer func() { result.Output = output.String() }()
 
-	// EXPERIMENTAL: Enable coverage collection for this test thread
+	// Enable coverage collection for this test thread.
 	r.setupCoverageHook(testThread)
 
 	// Set up snapshot manager in thread local storage
@@ -1069,7 +1070,7 @@ func (r *Runner) runParametrizedTest(
 	testThread := &starlark.Thread{Name: name, Print: output.print, Load: r.load}
 	defer func() { result.Output = output.String() }()
 
-	// EXPERIMENTAL: Enable coverage collection for this test thread
+	// Enable coverage collection for this test thread.
 	r.setupCoverageHook(testThread)
 
 	// Set up snapshot manager in thread local storage
