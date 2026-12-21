@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"slices"
 	"strings"
 
 	"github.com/bazelbuild/buildtools/build"
 
+	"github.com/albertocavalcante/sky/internal/mdfence"
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
@@ -113,81 +115,79 @@ func localBindingHover(file *build.File, target build.Expr, word string) string 
 	return text
 }
 
+// hoverDefaultLimit bounds each default expression in a hover signature, in runes.
+const hoverDefaultLimit = 80
+
+func hoverDefault(s string) string {
+	r := []rune(s)
+	if len(r) > hoverDefaultLimit {
+		return string(r[:hoverDefaultLimit-3]) + "..."
+	}
+	return s
+}
+
+func hoverCodeBlock(content string) string {
+	fence := mdfence.Fence(content)
+	return fence + "python\n" + content + "\n" + fence + "\n"
+}
+
 // formatFunctionHover formats a FunctionDoc as Markdown for hover display.
 func formatFunctionHover(fn docgen.FunctionDoc) string {
-	var b strings.Builder
-
-	// Signature
-	b.WriteString("```python\n")
-	b.WriteString("def ")
-	b.WriteString(fn.Name)
-	b.WriteString("(")
+	var signature strings.Builder
+	signature.WriteString("def " + fn.Name + "(")
 	for i, p := range fn.Params {
 		if i > 0 {
-			b.WriteString(", ")
+			signature.WriteString(", ")
 		}
-		b.WriteString(p.Name)
+		signature.WriteString(p.Name)
 		if p.HasDefault {
-			b.WriteString("=")
-			b.WriteString(p.Default)
+			signature.WriteString("=" + hoverDefault(p.Default))
 		}
 	}
-	b.WriteString(")\n```\n\n")
-
-	// Documentation
+	signature.WriteString(")")
+	var b strings.Builder
+	b.WriteString(hoverCodeBlock(signature.String()) + "\n")
 	if fn.Parsed != nil && fn.Parsed.Summary != "" {
-		b.WriteString(fn.Parsed.Summary)
-		b.WriteString("\n")
-
+		b.WriteString(docgen.EscapeMarkdown(fn.Parsed.Summary) + "\n")
 		if fn.Parsed.Description != "" {
-			b.WriteString("\n")
-			b.WriteString(fn.Parsed.Description)
-			b.WriteString("\n")
+			b.WriteString("\n" + docgen.EscapeMarkdown(fn.Parsed.Description) + "\n")
 		}
-
-		// Args
 		if len(fn.Parsed.Args) > 0 {
 			b.WriteString("\n**Args:**\n")
-			for name, desc := range fn.Parsed.Args {
-				b.WriteString("- `")
-				b.WriteString(name)
-				b.WriteString("`: ")
-				b.WriteString(desc)
-				b.WriteString("\n")
+			seen := make(map[string]bool)
+			var names []string
+			for _, p := range fn.Params {
+				if _, ok := fn.Parsed.Args[p.Name]; ok && !seen[p.Name] {
+					names = append(names, p.Name)
+					seen[p.Name] = true
+				}
+			}
+			var extra []string
+			for name := range fn.Parsed.Args {
+				if !seen[name] {
+					extra = append(extra, name)
+				}
+			}
+			slices.Sort(extra)
+			names = append(names, extra...)
+			for _, name := range names {
+				b.WriteString("- " + mdfence.Code(name) + ": " + docgen.EscapeInlineMarkdown(fn.Parsed.Args[name]) + "\n")
 			}
 		}
-
-		// Returns
 		if fn.Parsed.Returns != "" {
-			b.WriteString("\n**Returns:** ")
-			b.WriteString(fn.Parsed.Returns)
-			b.WriteString("\n")
+			b.WriteString("\n**Returns:** " + docgen.EscapeInlineMarkdown(fn.Parsed.Returns) + "\n")
 		}
-
-		// Example
 		if fn.Parsed.Example != "" {
-			b.WriteString("\n**Example:**\n```python\n")
-			b.WriteString(fn.Parsed.Example)
-			b.WriteString("\n```\n")
+			b.WriteString("\n**Example:**\n" + hoverCodeBlock(fn.Parsed.Example))
 		}
 	} else if fn.Docstring != "" {
-		// Raw docstring if not parsed
-		b.WriteString(fn.Docstring)
-		b.WriteString("\n")
+		b.WriteString(docgen.EscapeMarkdown(fn.Docstring) + "\n")
 	}
-
 	return b.String()
 }
 
-// formatGlobalHover formats a GlobalDoc as Markdown for hover display.
 func formatGlobalHover(g docgen.GlobalDoc) string {
-	var b strings.Builder
-	b.WriteString("```python\n")
-	b.WriteString(g.Name)
-	b.WriteString(" = ")
-	b.WriteString(g.Value)
-	b.WriteString("\n```\n")
-	return b.String()
+	return hoverCodeBlock(g.Name + " = " + hoverDefault(g.Value))
 }
 
 // getBuiltinHover returns hover markdown for a builtin symbol from the provider.

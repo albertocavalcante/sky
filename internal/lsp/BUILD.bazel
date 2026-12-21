@@ -29,6 +29,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/lsp",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/mdfence",
         "//internal/protocol",
         "//internal/starlark/builtins",
         "//internal/starlark/builtins/loader",
@@ -54,6 +55,7 @@ go_test(
         "codeaction_test.go",
         "completion_test.go",
         "formatting_kind_test.go",
+        "hover_markdown_test.go",
         "inlayhints_integration_test.go",
         "inlayhints_test.go",
         "jsonrpc_limits_test.go",
@@ -91,6 +93,7 @@ go_test(
         "//internal/starlark/checker",
         "//internal/starlark/classifier",
         "//internal/starlark/dialects",
+        "//internal/starlark/docgen",
         "//internal/starlark/filekind",
         "//internal/starlark/formatter",
         "//internal/starlark/linter",

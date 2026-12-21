@@ -263,3 +263,11 @@ func fenceClose(line, fence string) bool {
 	}
 	return j-i >= len(fence) && strings.Trim(line[j:], " \t") == ""
 }
+
+// EscapeMarkdown makes docstring prose safe in Markdown while preserving code spans and blocks.
+func EscapeMarkdown(s string) string { return escapeBlock(s) }
+
+// EscapeInlineMarkdown escapes prose for an inline Markdown context, flattening line breaks.
+func EscapeInlineMarkdown(s string) string {
+	return escapeInline(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s), false)
+}
