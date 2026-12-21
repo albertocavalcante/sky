@@ -31,6 +31,7 @@ go_library(
 go_test(
     name = "linter_test",
     srcs = [
+        "cancel_discovery_test.go",
         "config_test.go",
         "driver_test.go",
         "fix_apply_test.go",
