@@ -359,8 +359,8 @@ func TestGlobalReassignAndLoadBindsGloballyComeFromEnvironment(t *testing.T) {
 	}
 }
 
-// A symbol loaded into a global name that nothing reads is still reported,
-// also when it is loaded twice.
+// A symbol loaded into a global name that nothing reads is still reported.
+// TestUnusedLoadWithRebinding covers loading the same name twice.
 func TestLoadBindsGloballyKeepsUnusedLoadWarning(t *testing.T) {
 	opts := DefaultOptions().WithEnvironment(builtins.Environment{GlobalReassign: true, LoadBindsGlobally: true})
 	src := "load(\"//:a.bzl\", \"used\", \"unused\")\nused()\n"

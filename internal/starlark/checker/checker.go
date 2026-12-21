@@ -275,6 +275,12 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 		}
 	}
 
+	// With GlobalReassign the resolver accepts a name bound twice, but Bazel
+	// still rejects a single load statement that binds one name twice.
+	if c.opts.FileOptions.GlobalReassign {
+		diagnostics = append(diagnostics, duplicateLoadNames(f)...)
+	}
+
 	// Check for unused bindings
 	if c.opts.ReportUnused {
 		unused := c.findUnusedBindings(f)
@@ -288,6 +294,34 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 	)
 
 	return diagnostics, nil
+}
+
+// duplicateLoadNames reports each name that one load statement binds more
+// than once, at the position of the later binding.
+func duplicateLoadNames(f *syntax.File) []Diagnostic {
+	var diagnostics []Diagnostic
+	syntax.Walk(f, func(n syntax.Node) bool {
+		load, ok := n.(*syntax.LoadStmt)
+		if !ok {
+			return true
+		}
+		seen := make(map[string]bool, len(load.To))
+		for _, id := range load.To {
+			if seen[id.Name] {
+				_, end := id.Span()
+				diagnostics = append(diagnostics, Diagnostic{
+					Pos:      id.NamePos,
+					End:      end,
+					Severity: SeverityError,
+					Code:     "resolve-error",
+					Message:  "cannot reassign top-level " + id.Name,
+				})
+			}
+			seen[id.Name] = true
+		}
+		return true
+	})
+	return diagnostics
 }
 
 // unboundUse is a use of a name the resolver could not bind.
