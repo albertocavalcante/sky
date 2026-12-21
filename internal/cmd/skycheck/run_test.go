@@ -3,8 +3,10 @@ package skycheck
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -257,5 +259,133 @@ func TestRun_LiteralAndRepeatedPaths(t *testing.T) {
 				t.Errorf("exit %d, want one finding: stdout %s, stderr %s", code, stdout.String(), stderr.String())
 			}
 		})
+	}
+}
+
+func TestWarningSeverityOverrides(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("SKY_CONFIG", "")
+	file := filepath.Join(dir, "BUILD")
+	if err := os.WriteFile(file, []byte("mystery_rule()\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	localFile := filepath.Join(dir, "defs.bzl")
+	if err := os.WriteFile(localFile, []byte("def f():\n    unused_local = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("sky.toml", []byte("[check]\nwarnings_as_errors = true\n[check.severity]\nunknown_name = 'error'\nunused = 'warning'\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"text", "json", "sarif"} {
+		var out, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), []string{"-format=" + format, file, localFile}, nil, &out, &stderr)
+		if code != exitError {
+			t.Errorf("%s: code=%d out=%s stderr=%s", format, code, out.String(), stderr.String())
+		}
+		if !strings.Contains(out.String(), "unknown-name") || !strings.Contains(out.String(), "unused") {
+			t.Errorf("%s missing diagnostics: %s", format, out.String())
+		}
+		levels := map[string]string{}
+		switch format {
+		case "text":
+			if !strings.Contains(out.String(), "error:") || !strings.Contains(out.String(), "warning:") {
+				t.Errorf("text levels: %s", out.String())
+			}
+		case "json":
+			var report struct {
+				Diagnostics []struct{ Code, Severity string }
+			}
+			if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range report.Diagnostics {
+				levels[d.Code] = d.Severity
+			}
+		case "sarif":
+			var report struct {
+				Runs []struct {
+					Results []struct {
+						RuleID string `json:"ruleId"`
+						Level  string
+					}
+				}
+			}
+			if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+				t.Fatal(err)
+			}
+			for _, run := range report.Runs {
+				for _, d := range run.Results {
+					levels[d.RuleID] = d.Level
+				}
+			}
+		}
+		if format != "text" && (levels["unknown-name"] != "error" || levels["unused"] != "warning") {
+			t.Errorf("%s levels = %v", format, levels)
+		}
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"-warnings-as-errors=false", "-severity=unknown-name=warning", file, localFile}, nil, &out, &stderr)
+	if code != exitWarning {
+		t.Fatalf("override: code=%d out=%s stderr=%s", code, out.String(), stderr.String())
+	}
+}
+
+func TestWarningsAsErrorsAndExplicitFalse(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("SKY_CONFIG", "")
+	file := filepath.Join(dir, "a.star")
+	if err := os.WriteFile(file, []byte("def f():\n    x = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want int
+	}{{[]string{"-warnings-as-errors"}, exitError}, {[]string{"-warnings-as-errors=false"}, exitWarning}} {
+		var out, stderr bytes.Buffer
+		args := append(append([]string{}, tc.args...), file)
+		if got := RunWithIO(context.Background(), args, nil, &out, &stderr); got != tc.want {
+			t.Errorf("%v: got=%d out=%s stderr=%s", args, got, out.String(), stderr.String())
+		}
+	}
+}
+
+func TestCLIWarningPromotionOverridesConfigCodeLevel(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("SKY_CONFIG", "")
+	if err := os.WriteFile("sky.toml", []byte("[check.severity]\nunused = 'warning'\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("a.star", []byte("def f():\n    x = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"-warnings-as-errors", "a.star"}, exitError},
+		{[]string{"-warnings-as-errors", "-severity=unused=warning", "a.star"}, exitWarning},
+	} {
+		var out, stderr bytes.Buffer
+		if got := RunWithIO(context.Background(), tc.args, nil, &out, &stderr); got != tc.want {
+			t.Errorf("%v: got=%d out=%s stderr=%s", tc.args, got, out.String(), stderr.String())
+		}
+	}
+}
+
+func TestInvalidConfiguredSeverityOrder(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("SKY_CONFIG", "")
+	if err := os.WriteFile("sky.toml", []byte("[check.severity]\nunknown_name = 'bad-first'\nunused = 'bad-second'\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		var out, stderr bytes.Buffer
+		if code := RunWithIO(context.Background(), []string{"a.star"}, nil, &out, &stderr); code != exitError || !strings.Contains(stderr.String(), `invalid severity for unknown-name: "bad-first"`) {
+			t.Fatalf("code=%d stderr=%q", code, stderr.String())
+		}
 	}
 }

@@ -848,3 +848,20 @@ func TestDiscoverConfigWithTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckSeverityTOMLAndStarlark(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct{ name, content string }{
+		{"sky.toml", "[check]\nwarnings_as_errors = true\n[check.severity]\nunknown_name = 'error'\nunused = 'warning'\n"},
+		{"config.sky", "def configure():\n    return {'check': {'warnings_as_errors': True, 'severity': {'unknown_name': 'error', 'unused': 'warning'}}}\n"},
+	} {
+		path := filepath.Join(dir, tc.name)
+		if err := os.WriteFile(path, []byte(tc.content), 0644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfig(path)
+		if err != nil || !cfg.Check.WarningsAsErrors || cfg.Check.Severity.UnknownName != "error" || cfg.Check.Severity.Unused != "warning" {
+			t.Fatalf("%s: cfg=%+v err=%v", tc.name, cfg, err)
+		}
+	}
+}

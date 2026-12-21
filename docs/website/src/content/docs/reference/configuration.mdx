@@ -141,10 +141,14 @@ skylint --config=.skylint.json src/
 
 The CLI `--enable` and `--disable` options apply after the configuration file. Use `--warnings-as-errors` or `--warnings-as-errors=false` to override the file setting. See [skylint](/sky/tools/skylint/) for rule configuration.
 
+## Check Configuration
+
+`skycheck` reads `[check]` from the unified configuration. Set `warnings_as_errors = true` to promote warnings, then use `[check.severity]` keys `unknown_name` and `unused` to override individual codes with `"error"` or `"warning"`. CLI `--warnings-as-errors=false` and `--severity=unknown-name=warning` override their respective project settings; within each source, code-specific settings take precedence over the global setting.
+
 ## TOML Configuration Reference
 
 <Aside type="caution">
-Unknown keys are errors. A misspelled key such as `fail_unde` under `[test.coverage]` is rejected with a message naming the file and the key (and a "did you mean" suggestion), instead of being silently ignored. This applies to `sky.toml`, `config.sky` and `sky.star`. Keys are case-sensitive, and only the `[test]`, `[test.coverage]` and `[lint]` keys listed below are valid. There is no escape hatch for forward compatibility: a config that uses a key added in a newer sky is rejected by an older binary.
+Unknown keys are errors. A misspelled key such as `fail_unde` under `[test.coverage]` is rejected with a message naming the file and the key (and a "did you mean" suggestion), instead of being silently ignored. This applies to `sky.toml`, `config.sky` and `sky.star`. Keys are case-sensitive, and only the `[test]`, `[test.coverage]`, `[lint]`, and `[check]` keys listed below are valid. There is no escape hatch for forward compatibility: a config that uses a key added in a newer sky is rejected by an older binary.
 </Aside>
 
 ### Complete Example

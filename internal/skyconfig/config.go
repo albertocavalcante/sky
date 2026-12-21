@@ -40,11 +40,26 @@ var ErrConflict = errors.New("multiple config files found in the same directory;
 
 // Config represents the unified sky configuration.
 type Config struct {
+	// Check configures skycheck diagnostics.
+	Check CheckConfig `json:"check" toml:"check"`
+
 	// Test contains test runner configuration.
 	Test TestConfig `json:"test" toml:"test"`
 
 	// Lint contains linter configuration (future use).
 	Lint LintConfig `json:"lint" toml:"lint"`
+}
+
+// CheckConfig controls skycheck warning severity.
+type CheckConfig struct {
+	WarningsAsErrors bool          `json:"warnings_as_errors" toml:"warnings_as_errors"`
+	Severity         CheckSeverity `json:"severity" toml:"severity"`
+}
+
+// CheckSeverity contains optional per-code overrides.
+type CheckSeverity struct {
+	UnknownName string `json:"unknown_name" toml:"unknown_name"`
+	Unused      string `json:"unused" toml:"unused"`
 }
 
 // TestConfig contains test runner configuration.
