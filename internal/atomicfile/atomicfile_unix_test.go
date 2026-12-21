@@ -76,3 +76,21 @@ func TestWriteNewAndReplace(t *testing.T) {
 		t.Errorf("leftover files: %v", ents)
 	}
 }
+
+func TestWriteInSearchWriteOnlyDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permissions")
+	}
+	dir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(dir, 0300); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(dir, 0700) }()
+	path := filepath.Join(dir, "result")
+	if err := Write(path, []byte("ok"), 0600); err != nil {
+		t.Fatalf("write with search and write permissions: %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "ok" {
+		t.Fatalf("got %q, %v", data, err)
+	}
+}

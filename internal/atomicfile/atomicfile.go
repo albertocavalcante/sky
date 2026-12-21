@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -128,6 +129,13 @@ func WriteExact(path string, data []byte, mode os.FileMode) error {
 }
 
 func writeTemp(path string, data []byte, mode os.FileMode, applyUmask bool) error {
+	if runtime.GOOS != "windows" {
+		return writeTempRelative(path, data, mode, applyUmask)
+	}
+	return writeTempLegacy(path, data, mode, applyUmask)
+}
+
+func writeTempLegacy(path string, data []byte, mode os.FileMode, applyUmask bool) error {
 	dir := filepath.Dir(path)
 	createMode := os.FileMode(0600)
 	if applyUmask {
@@ -171,6 +179,113 @@ func writeTemp(path string, data []byte, mode os.FileMode, applyUmask bool) erro
 	}
 	if err := os.Rename(name, path); err != nil {
 		return errors.Join(err, cleanupTemp(name, identity))
+	}
+	return nil
+}
+
+// writeTempRelative keeps all temporary operations relative to an open
+// destination directory. This avoids exceeding PATH_MAX for a temporary name
+// when the destination itself is already at that limit. Windows retains the
+// handle-based cleanup implementation below.
+func writeTempRelative(path string, data []byte, mode os.FileMode, applyUmask bool) error {
+	dir := filepath.Dir(path)
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrPermission) {
+		// Opening a directory requires read permission on some Unix systems;
+		// creating a file only needs write and search permission. Preserve
+		// existing support for such directories with the atomic legacy path.
+		return writeTempLegacy(path, data, mode, applyUmask)
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	createMode := os.FileMode(0600)
+	if applyUmask {
+		createMode = mode.Perm() | 0200
+	}
+	var tmp *os.File
+	var name string
+	for range 100 {
+		var randomBytes [5]byte
+		if _, err := io.ReadFull(rand.Reader, randomBytes[:]); err != nil {
+			return fmt.Errorf("create temporary file: %w", err)
+		}
+		name = ".t" + hex.EncodeToString(randomBytes[:])
+		tmp, err = root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, createMode)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			// Preserve the original full path in the error for callers that
+			// report failures to create the sibling in a read-only directory.
+			var pe *fs.PathError
+			if errors.As(err, &pe) {
+				return &fs.PathError{Op: pe.Op, Path: filepath.Join(dir, name), Err: pe.Err}
+			}
+			return err
+		}
+		break
+	}
+	if tmp == nil {
+		return fmt.Errorf("create temporary file: %w", fs.ErrExist)
+	}
+	identity, err := tmp.Stat()
+	if err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	fullPathError := func(err error) error {
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			return &fs.PathError{Op: pe.Op, Path: filepath.Join(dir, name), Err: pe.Err}
+		}
+		return err
+	}
+	verify := func() error {
+		actual, err := root.Lstat(name)
+		if err != nil {
+			return fmt.Errorf("inspect temporary file: %w", fullPathError(err))
+		}
+		if !actual.Mode().IsRegular() || !os.SameFile(identity, actual) {
+			return fmt.Errorf("temporary file %s was replaced", filepath.Join(dir, name))
+		}
+		return nil
+	}
+	cleanup := func() error {
+		if err := verify(); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		return fullPathError(root.Remove(name))
+	}
+	fail := func(err error) error { _ = tmp.Close(); return errors.Join(err, cleanup()) }
+	if applyUmask {
+		mode = identity.Mode().Perm() & mode.Perm()
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		return fail(err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := verify(); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Close(); err != nil {
+		return errors.Join(err, cleanup())
+	}
+	if err := root.Rename(name, filepath.Base(path)); err != nil {
+		var le *os.LinkError
+		if errors.As(err, &le) {
+			err = &os.LinkError{Op: le.Op, Old: filepath.Join(dir, name), New: path, Err: le.Err}
+		}
+		return errors.Join(err, cleanup())
 	}
 	return nil
 }

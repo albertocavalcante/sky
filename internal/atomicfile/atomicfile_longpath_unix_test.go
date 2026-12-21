@@ -72,3 +72,50 @@ func TestWriteNearPathMax(t *testing.T) {
 		}
 	}
 }
+
+// The target fits exactly, while a conventional temporary sibling would not.
+func TestWriteAtPathMax(t *testing.T) {
+	var limit int
+	switch runtime.GOOS {
+	case "darwin":
+		limit = 1023
+	case "linux":
+		limit = 4095
+	default:
+		t.Skip("unknown PATH_MAX")
+	}
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := longPathDir(t, base, limit-2)
+	target := filepath.Join(dir, "x")
+	if len(target) != limit {
+		t.Fatalf("target length %d, want %d", len(target), limit)
+	}
+	for _, tc := range []struct {
+		name     string
+		existing bool
+		write    func(string, []byte, os.FileMode) error
+	}{
+		{"write-new", false, Write}, {"write-existing", true, Write},
+		{"exact-new", false, WriteExact}, {"exact-existing", true, WriteExact},
+		{"replace-existing", true, Replace},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_ = os.Remove(target)
+			if tc.existing {
+				if err := os.WriteFile(target, []byte("old"), 0600); err != nil {
+					t.Skipf("filesystem cannot create max-length target: %v", err)
+				}
+			}
+			if err := tc.write(target, []byte("new"), 0600); err != nil {
+				t.Fatalf("atomic write at PATH_MAX: %v", err)
+			}
+			data, err := os.ReadFile(target)
+			if err != nil || string(data) != "new" {
+				t.Fatalf("got %q, %v", data, err)
+			}
+		})
+	}
+}
