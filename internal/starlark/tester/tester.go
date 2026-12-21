@@ -406,16 +406,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	// TODO(upstream): Simplify once OnExec is merged upstream.
 	r.setupCoverageHook(thread)
 
-	// Resolve the execution filename to match paths used by loaded modules.
-	// Keep filename unchanged for reporting and snapshot naming. In-memory
-	// inputs need not exist, so retain their supplied name on failure.
-	execPath := filename
-	if absolute, absErr := filepath.Abs(filename); absErr == nil {
-		if resolved, resolveErr := filepath.EvalSymlinks(absolute); resolveErr == nil {
-			execPath = resolved
-		}
-	}
-	globals, err := r.execFile(thread, execPath, src, predeclared)
+	globals, err := r.execFile(thread, filename, src, predeclared)
 	if err != nil {
 		return nil, fmt.Errorf("executing %s: %w", filename, err)
 	}

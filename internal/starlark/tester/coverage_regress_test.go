@@ -123,3 +123,34 @@ func TestCoverageUsesResolvedPathsForTestAndLoadedModule(t *testing.T) {
 		t.Fatalf("paths=%v", report.FilePaths())
 	}
 }
+
+func TestCoveragePreservesSymlinkedTestLoadResolution(t *testing.T) {
+	root := t.TempDir()
+	real, alias := filepath.Join(root, "real"), filepath.Join(root, "alias")
+	for _, dir := range []string{real, alias} {
+		if err := os.Mkdir(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := []byte("load(\"lib.star\", \"value\")\ndef test_a():\n    assert.eq(value, 1)\n")
+	target := filepath.Join(real, "test.star")
+	if err := os.WriteFile(target, src, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(alias, "lib.star"), []byte("value = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "lib.star"), []byte("value = 2\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(alias, "test.star")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	opts := DefaultOptions()
+	opts.Coverage = true
+	result, err := New(opts).RunFile(link, src)
+	if err != nil || len(result.Tests) != 1 || !result.Tests[0].Passed {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+}

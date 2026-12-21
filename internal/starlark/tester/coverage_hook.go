@@ -15,6 +15,8 @@
 package tester
 
 import (
+	"path/filepath"
+
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 )
@@ -55,12 +57,13 @@ func (r *Runner) registerFunctionCoverage(fn *starlark.Function) {
 	if seen {
 		return
 	}
+	path := coveragePath(fn.Position().Filename())
 	var last int32 = -1
 	for pc := uint32(0); pc < maxProbePC; pc++ {
 		pos := fn.PositionAt(pc)
 		if pos.Line > 0 && pos.Line != last {
 			last = pos.Line
-			r.coverage.RegisterLine(pos.Filename(), int(pos.Line))
+			r.coverage.RegisterLine(path, int(pos.Line))
 		}
 	}
 }
@@ -90,14 +93,30 @@ func (r *Runner) setupCoverageHook(thread *starlark.Thread) {
 	// We use PositionAt(pc) to map the program counter to source location.
 	// TODO(upstream): Remove once OnExec is merged to go.starlark.net
 	var lastFn *starlark.Function
+	var path string
 	thread.OnExec = func(fn *starlark.Function, pc uint32) {
 		if fn != lastFn {
 			lastFn = fn
+			path = coveragePath(fn.Position().Filename())
 			r.registerFunctionCoverage(fn)
 		}
 		pos := fn.PositionAt(pc)
 		if pos.Line > 0 {
-			r.coverage.BeforeExec(pos.Filename(), int(pos.Line))
+			r.coverage.BeforeExec(path, int(pos.Line))
 		}
 	}
+}
+
+// coveragePath normalizes existing source files without changing interpreter
+// filenames, relative loads, diagnostics, or in-memory source names.
+func coveragePath(filename string) string {
+	absolute, err := filepath.Abs(filename)
+	if err != nil {
+		return filename
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return filename
+	}
+	return resolved
 }
