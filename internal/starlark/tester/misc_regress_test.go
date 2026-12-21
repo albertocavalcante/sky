@@ -80,3 +80,23 @@ def test_other():
 		t.Fatalf("got %d tests, want 2 parametrized cases: %+v", len(res.Tests), res.Tests)
 	}
 }
+
+func TestInvalidTestParamsAreErrors(t *testing.T) {
+	for _, tc := range []struct{ name, params, want string }{
+		{"non-dict case", `{"test_p": [{"x": 1}, ("bad", 2)]}`, "case 1"},
+		{"unknown test", `{"test_typo": [{"x": 1}]}`, "test_typo"},
+		{"tuple cases", `{"test_p": ({"x": 1},)}`, "list"},
+		{"duplicate names", `{"test_p": [{"name": "one"}, {"name": "one"}]}`, "one"},
+		{"empty cases", `{"test_p": []}`, "empty"},
+		{"bad name", `{"test_p": [{"name": 1}]}`, "name"},
+		{"invalid container", `[]`, "dict"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "__test_params__ = " + tc.params + "\ndef test_p(c = None):\n    pass\n"
+			_, err := New(DefaultOptions()).RunFile("params.star", []byte(src))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error=%v, want mentioning %q", err, tc.want)
+			}
+		})
+	}
+}
