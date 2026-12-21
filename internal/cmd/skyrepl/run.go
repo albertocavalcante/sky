@@ -1,7 +1,9 @@
 package skyrepl
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -9,13 +11,14 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
+	"sync/atomic"
 	gosystime "time"
+
+	"github.com/chzyer/readline"
 
 	"go.starlark.net/lib/json"
 	"go.starlark.net/lib/math"
 	"go.starlark.net/lib/time"
-	"go.starlark.net/repl"
-	"go.starlark.net/resolve"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 	"golang.org/x/term"
@@ -29,10 +32,9 @@ func Run(args []string) int {
 	return RunWithIO(context.Background(), args, os.Stdin, os.Stdout, os.Stderr)
 }
 
-// RunWithIO allows custom IO for embedding/testing.
-// Note: The REPL mode currently uses os.Stdin directly for terminal detection
-// and interactive input. The stdin parameter is reserved for future use.
-func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
+// RunWithIO allows custom IO for embedding/testing. A non-terminal reader must
+// return from Read for cancellation to take effect; RunWithIO never closes it.
+func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var (
 		execExpr    string
 		preloadFlag string
@@ -86,19 +88,24 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		return 0
 	}
 
-	// Configure dialect
-	if recursion {
-		resolve.AllowRecursion = true
+	if err := ctx.Err(); err != nil {
+		writeln(stderr, err.Error())
+		return 1
 	}
-
-	// Set up predeclared modules
-	starlark.Universe["json"] = json.Module
-	starlark.Universe["time"] = time.Module
-	starlark.Universe["math"] = math.Module
-
-	// Create thread and globals
-	thread := &starlark.Thread{Load: repl.MakeLoad()}
-	globals := make(starlark.StringDict)
+	opts := &syntax.FileOptions{Recursion: recursion, While: recursion}
+	modules := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
+	globals := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
+	thread := &starlark.Thread{Load: makeLoader(ctx, opts, modules), Print: func(_ *starlark.Thread, msg string) { writeln(stdout, msg) }}
+	thread.SetLocal("context", ctx)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-ctx.Done():
+			thread.Cancel(ctx.Err().Error())
+		case <-done:
+		}
+	}()
 
 	// Preload files
 	if preloadFlag != "" {
@@ -108,9 +115,9 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 				continue
 			}
 			thread.Name = "exec " + file
-			fileGlobals, err := starlark.ExecFile(thread, file, nil, nil)
+			fileGlobals, err := starlark.ExecFileOptions(opts, thread, file, nil, globals)
 			if err != nil {
-				repl.PrintError(err)
+				printError(stderr, err)
 				return 1
 			}
 			// Merge into globals
@@ -120,16 +127,25 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		}
 	}
 
-	// Mode: execute expression (-e flag)
-	if execExpr != "" {
+	// Mode: execute expression (-e flag), including an explicitly empty value.
+	exprSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "e" {
+			exprSet = true
+		}
+	})
+	if exprSet {
 		thread.Name = "eval"
-		v, err := starlark.Eval(thread, "<expr>", execExpr, globals)
+		v, err := starlark.EvalOptions(opts, thread, "<expr>", execExpr, globals)
 		if err != nil {
-			repl.PrintError(err)
+			printError(stderr, err)
 			return 1
 		}
 		if v != starlark.None {
 			writeln(stdout, v.String())
+		}
+		if showEnv {
+			printEnv(stdout, globals)
 		}
 		return 0
 	}
@@ -139,10 +155,13 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		filename := fs.Arg(0)
 		thread.Name = "exec " + filename
 		var err error
-		globals, err = starlark.ExecFile(thread, filename, nil, globals)
+		fileGlobals, err := starlark.ExecFileOptions(opts, thread, filename, nil, globals)
 		if err != nil {
-			repl.PrintError(err)
+			printError(stderr, err)
 			return 1
+		}
+		for k, v := range fileGlobals {
+			globals[k] = v
 		}
 		if showEnv {
 			printEnv(stdout, globals)
@@ -156,64 +175,213 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		return 2
 	}
 
-	// Mode: interactive REPL
-	// Note: Terminal detection uses os.Stdin directly since we need the file descriptor
-	stdinIsTerminal := term.IsTerminal(int(os.Stdin.Fd()))
-	if stdinIsTerminal {
+	// Use readline for the real terminal, and the supplied reader for embedded use.
+	if stdin == nil {
+		stdin = strings.NewReader("")
+	}
+	terminal := false
+	if f, ok := stdin.(*os.File); ok {
+		terminal = f == os.Stdin && term.IsTerminal(int(f.Fd()))
+	}
+	if terminal {
 		writef(stdout, "skyrepl %s (Starlark REPL)\n", version.String())
 		writeln(stdout, "Type expressions to evaluate. Use Ctrl-D or exit() to exit.")
-		writeln(stdout, "Built-in modules: json, math, time")
-		writeln(stdout)
 	}
-
-	// Set up double Ctrl-C to exit
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, os.Interrupt)
-	var (
-		lastInterrupt gosystime.Time
-		interruptMu   sync.Mutex
-	)
-	go func() {
-		for range sigChan {
-			interruptMu.Lock()
-			now := gosystime.Now()
-			if now.Sub(lastInterrupt) < 500*gosystime.Millisecond {
-				writeln(stdout)
-				os.Exit(0)
+	var rl *readline.Instance
+	var cancelInput *readline.CancelableStdin
+	var closeOnce sync.Once
+	closeTerminal := func() {
+		closeOnce.Do(func() {
+			if cancelInput != nil {
+				_ = cancelInput.Close()
 			}
-			lastInterrupt = now
-			interruptMu.Unlock()
-			// Print hint on first Ctrl-C
-			writeln(stderr, "(Press Ctrl-C again to exit, or Ctrl-D, or type exit())")
+			if rl != nil {
+				_ = rl.Close()
+			}
+		})
+	}
+	if terminal {
+		var err error
+		cancelInput = readline.NewCancelableStdin(stdin)
+		rl, err = readline.NewEx(&readline.Config{Prompt: ">>> ", Stdin: cancelInput, Stdout: stdout, Stderr: stderr})
+		if err != nil {
+			_ = cancelInput.Close()
+			printError(stderr, err)
+			return 1
 		}
-	}()
-	defer signal.Stop(sigChan)
-
-	// Add exit() and quit() builtins
-	exitFn := starlark.NewBuiltin("exit", func(_ *starlark.Thread, _ *starlark.Builtin, _ starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
-		os.Exit(0)
-		return starlark.None, nil
-	})
-	globals["exit"] = exitFn
-	globals["quit"] = exitFn
-
-	thread.Name = "REPL"
-	repl.REPLOptions(syntax.LegacyFileOptions(), thread, globals)
-
-	if stdinIsTerminal {
-		writeln(stdout)
+		defer closeTerminal()
+		stopClose := context.AfterFunc(ctx, closeTerminal)
+		defer stopClose()
+	}
+	exitRequested := &atomic.Bool{}
+	if terminal {
+		sigChan := make(chan os.Signal, 2)
+		signal.Notify(sigChan, os.Interrupt)
+		signalDone := make(chan struct{})
+		signalExited := make(chan struct{})
+		defer func() { signal.Stop(sigChan); close(signalDone); <-signalExited }()
+		go func() {
+			defer close(signalExited)
+			var last gosystime.Time
+			for {
+				select {
+				case <-signalDone:
+					return
+				case <-sigChan:
+					now := gosystime.Now()
+					if now.Sub(last) < 500*gosystime.Millisecond {
+						exitRequested.Store(true)
+						closeTerminal()
+					}
+					last = now
+					thread.Cancel("interrupted")
+				}
+			}
+		}()
 	}
 
+	exitFn := starlark.NewBuiltin("exit", func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		if err := starlark.UnpackArgs("exit", args, kwargs); err != nil {
+			return nil, err
+		}
+		return nil, errExitREPL
+	})
+	globals["exit"], globals["quit"] = exitFn, exitFn
+	reader := bufio.NewReader(stdin)
+	var lastReadInterrupt gosystime.Time
+	replOpts := *opts
+	replOpts.LoadBindsGlobally = true
+	thread.Name = "REPL"
+	for !exitRequested.Load() && ctx.Err() == nil {
+		thread.Uncancel()
+		eof := false
+		first := true
+		interrupted := false
+		f, err := replOpts.ParseCompoundStmt("<stdin>", func() ([]byte, error) {
+			if terminal {
+				if first {
+					rl.SetPrompt(">>> ")
+				} else {
+					rl.SetPrompt("... ")
+				}
+				first = false
+				line, readErr := rl.Readline()
+				if errors.Is(readErr, readline.ErrInterrupt) {
+					interrupted = true
+					now := gosystime.Now()
+					if now.Sub(lastReadInterrupt) < 500*gosystime.Millisecond {
+						exitRequested.Store(true)
+					}
+					lastReadInterrupt = now
+				}
+				if readErr == io.EOF {
+					eof = true
+				}
+				if readErr != nil {
+					return nil, readErr
+				}
+				return []byte(line + "\n"), nil
+			}
+			first = false
+			line, readErr := reader.ReadString('\n')
+			if readErr == io.EOF {
+				eof = true
+				if line != "" {
+					return []byte(line + "\n"), nil
+				}
+			}
+			return []byte(line), readErr
+		})
+		if interrupted {
+			continue
+		}
+
+		if exitRequested.Load() || ctx.Err() != nil {
+			break
+		}
+		if err != nil {
+			if eof {
+				break
+			}
+			printError(stderr, err)
+			continue
+		}
+		if len(f.Stmts) == 1 {
+			if expr, ok := f.Stmts[0].(*syntax.ExprStmt); ok {
+				v, evalErr := starlark.EvalExprOptions(f.Options, thread, expr.X, globals)
+				if errors.Is(evalErr, errExitREPL) {
+					break
+				}
+				if evalErr != nil {
+					printError(stderr, evalErr)
+				} else {
+					globals["_"] = v
+					if v != starlark.None {
+						writeln(stdout, v.String())
+					}
+				}
+				continue
+			}
+		}
+		if err := starlark.ExecREPLChunk(f, thread, globals); errors.Is(err, errExitREPL) {
+			break
+		} else if err != nil {
+			printError(stderr, err)
+		}
+	}
 	if showEnv {
 		printEnv(stdout, globals)
 	}
-
+	if ctx.Err() != nil {
+		printError(stderr, ctx.Err())
+		return 1
+	}
 	return 0
+}
+
+// makeLoader keeps module state local to one invocation and propagates IO and cancellation.
+func makeLoader(ctx context.Context, opts *syntax.FileOptions, modules starlark.StringDict) func(*starlark.Thread, string) (starlark.StringDict, error) {
+	type entry struct {
+		globals starlark.StringDict
+		err     error
+	}
+	cache := make(map[string]*entry)
+	var load func(*starlark.Thread, string) (starlark.StringDict, error)
+	load = func(parent *starlark.Thread, name string) (starlark.StringDict, error) {
+		if cached, exists := cache[name]; exists {
+			if cached == nil {
+				return nil, fmt.Errorf("cycle in load graph: %s", name)
+			}
+			return cached.globals, cached.err
+		}
+		cache[name] = nil
+		child := &starlark.Thread{Name: "exec " + name, Load: load, Print: parent.Print}
+		child.SetLocal("context", ctx)
+		stop := context.AfterFunc(ctx, func() { child.Cancel(ctx.Err().Error()) })
+		globals, err := starlark.ExecFileOptions(opts, child, name, nil, modules)
+		stop()
+		cache[name] = &entry{globals: globals, err: err}
+		return globals, err
+	}
+	return load
+}
+
+var errExitREPL = errors.New("exit REPL")
+
+func printError(w io.Writer, err error) {
+	var evalErr *starlark.EvalError
+	if errors.As(err, &evalErr) {
+		writeln(w, evalErr.Backtrace())
+		return
+	}
+	writeln(w, err.Error())
 }
 
 func printEnv(w io.Writer, globals starlark.StringDict) {
 	for _, name := range globals.Keys() {
-		if !strings.HasPrefix(name, "_") {
+		value := globals[name]
+		builtinModule := (name == "json" && value == json.Module) || (name == "time" && value == time.Module) || (name == "math" && value == math.Module)
+		if !strings.HasPrefix(name, "_") && !builtinModule && name != "exit" && name != "quit" {
 			writef(w, "%s = %s\n", name, globals[name])
 		}
 	}

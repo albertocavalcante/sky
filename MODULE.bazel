@@ -53,6 +53,7 @@ use_repo(
     "com_github_albertocavalcante_starlark_format_go",
     "com_github_bazelbuild_buildtools",
     "com_github_burntsushi_toml",
+    "com_github_chzyer_readline",
     "com_github_fsnotify_fsnotify",
     "com_github_gofrs_flock",
     "com_github_google_go_cmp",
