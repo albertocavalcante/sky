@@ -159,9 +159,11 @@ configPath := filepath.Join(root, ".sky.yaml")
 func ConfigDir() string
 ```
 
-Returns `SKY_CONFIG_DIR`, falling back to platform default:
-- Linux/macOS: `~/.config/sky`
-- Windows: `%APPDATA%\sky`
+Returns `SKY_CONFIG_DIR` when set. Otherwise, it appends `sky` to the
+platform's user configuration directory (for example, `~/.config/sky` on
+Linux, `~/Library/Application Support/sky` on macOS, or `%APPDATA%\sky` on
+Windows). If the platform directory cannot be determined, it falls back to
+`~/.config/sky`.
 
 ### OutputFormat
 

@@ -61,13 +61,15 @@ Determines the operation mode:
 
 ### SKY_WORKSPACE_ROOT
 
-The root directory of the current workspace. Determined by searching
-upward from the current directory for:
+For native plugins, Sky searches upward from the current directory and uses
+the nearest directory containing any of these markers:
 
 1. `.sky.yaml` or `.sky.yml`
-2. `.git` directory
+2. `.git`
 
 Falls back to the current directory if no markers are found.
+For WASM plugins, the variable is set only when the workspace is explicitly
+mounted; see [WASM capabilities](/sky/plugins/wasm/#explicit-capabilities).
 
 <Aside type="tip">
 Always provide a fallback when reading `SKY_WORKSPACE_ROOT` since it may

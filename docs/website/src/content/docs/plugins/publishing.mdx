@@ -102,7 +102,19 @@ Each entry has one download URL and one SHA256 checksum. For native plugins, pub
 
 ### Moving an installed plugin store
 
-Managed plugin paths are stored relative to the plugin directory when the catalog is written. If you have already moved a store that still records absolute paths from an earlier version, reinstall the affected plugins in the new location.
+New catalogs store managed plugin paths relative to the plugin directory, so
+the store can be moved. A legacy catalog may still contain absolute paths. Sky
+cannot safely infer that a file in the moved store belongs to such a record.
+Verify the moved binary against a trusted source, then reinstall it locally:
+
+```bash
+export SKY_CONFIG_DIR=/path/to/moved/store
+sky plugin install my-plugin --path "$SKY_CONFIG_DIR/plugins/my-plugin" --version 1.2.3
+```
+
+Use the verified filename (for example `my-plugin.exe` on Windows or
+`my-plugin.wasm` for a WASM plugin) and the previous version in the command.
+This recovery does not require a network connection.
 
 ## Hosting Options
 

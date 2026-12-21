@@ -351,6 +351,42 @@ func TestStoreMovedManagedPlugin(t *testing.T) {
 	}
 }
 
+func TestReinstallMovedLegacyPluginFromManagedPath(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "binary")
+	if err := os.WriteFile(source, []byte("verified binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := NewStore(filepath.Join(dir, "old"))
+	plugin, err := old.InstallFromPath("demo", source, "1.2.3", TypeExecutable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := json.Marshal([]Plugin{plugin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old.PluginsFile(), legacy, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	moved := NewStore(filepath.Join(dir, "moved"))
+	if err := os.Rename(old.Root, moved.Root); err != nil {
+		t.Fatal(err)
+	}
+	managed := moved.PluginPath("demo", TypeExecutable)
+	if _, err := moved.InstallFromPath("demo", managed, "1.2.3", TypeExecutable); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewStore(moved.Root).FindPlugin("demo")
+	if err != nil || got == nil || got.Path != managed || got.Version != "1.2.3" {
+		t.Fatalf("plugin=%+v err=%v", got, err)
+	}
+	data, err := os.ReadFile(managed)
+	if err != nil || string(data) != "verified binary" {
+		t.Fatalf("binary=%q err=%v", data, err)
+	}
+}
+
 func TestStoreMissingExternalPluginDoesNotReanchor(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(filepath.Join(dir, "store"))

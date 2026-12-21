@@ -58,6 +58,17 @@ sky my-plugin
   href="/sky/plugins/quick-start/"
 />
 
+## Plugin storage
+
+Sky stores plugin binaries in `plugins/`, the installed plugin catalog in
+`plugins.json`, and marketplace registrations in `marketplaces.json` under its
+configuration directory. By default this is the platform's user configuration
+directory with `sky` appended. Set `SKY_CONFIG_DIR` to use another directory,
+for example when testing a plugin in isolation.
+
+Plugin names start with a lowercase letter and contain at most 63 lowercase
+letters, digits, or hyphens.
+
 ## What Can Plugins Do?
 
 Plugins can do anything a standalone CLI tool can do:
