@@ -146,7 +146,7 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 		if err := ctx.Err(); err != nil {
 			return result, nil, err
 		}
-		findings, err := d.RunContent(path, current)
+		findings, err := d.RunContentContext(ctx, path, current)
 		if err != nil {
 			return result, nil, err
 		}

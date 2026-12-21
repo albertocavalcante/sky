@@ -261,6 +261,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				}
 			}
 
+			if err := ctx.Err(); err != nil {
+				return fail(result, "", err)
+			}
 			if diffFlag {
 				// Show diff without applying
 				for _, fr := range fixResults {

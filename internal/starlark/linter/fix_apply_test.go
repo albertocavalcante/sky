@@ -2,6 +2,7 @@ package linter
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -197,5 +198,20 @@ func TestFixFilesKeepsConvergedResultsAfterCycle(t *testing.T) {
 		if got, err := os.ReadFile(path); err != nil || string(got) != want {
 			t.Errorf("%s = %q, %v", path, got, err)
 		}
+	}
+}
+
+func TestFixContentCancellationStopsBetweenRules(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	registry := NewRegistry()
+	first := &Rule{Name: "cancel", Run: func(*Pass) (any, error) { cancel(); return nil, nil }}
+	second := &Rule{Name: "not-run", Requires: []*Rule{first}, Run: func(*Pass) (any, error) { t.Error("dependent rule ran after cancellation"); return nil, nil }}
+	if err := registry.Register(first, second); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := NewDriver(registry).FixContent(ctx, "x.bzl", []byte("x = 1\n"), 10)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want context.Canceled", err)
 	}
 }
