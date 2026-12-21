@@ -10,6 +10,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/atomicfile",
+        "//internal/cli",
         "//internal/skyconfig",
         "//internal/starlark/coverage",
         "//internal/starlark/tester",

@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"log"
 	"os"
 	"time"
 
+	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/lsp"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects"
@@ -40,28 +40,28 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	fs.BoolVar(&verboseFlag, "v", false, "verbose logging to stderr")
 
 	fs.Usage = func() {
-		writeln(stderr, "Usage: skyls [flags]")
-		writeln(stderr)
-		writeln(stderr, "Starlark Language Server Protocol (LSP) implementation.")
-		writeln(stderr)
-		writeln(stderr, "The server communicates over stdio using JSON-RPC 2.0.")
-		writeln(stderr, "Configure your editor to launch this binary as an LSP server.")
-		writeln(stderr)
-		writeln(stderr, "Features:")
-		writeln(stderr, "  - Hover documentation")
-		writeln(stderr, "  - Go to definition")
-		writeln(stderr, "  - Document symbols")
-		writeln(stderr, "  - Code completion")
-		writeln(stderr, "  - Formatting (via skyfmt)")
-		writeln(stderr, "  - Diagnostics (via skylint, skycheck)")
-		writeln(stderr)
-		writeln(stderr, "Flags:")
+		cli.Writeln(stderr, "Usage: skyls [flags]")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Starlark Language Server Protocol (LSP) implementation.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "The server communicates over stdio using JSON-RPC 2.0.")
+		cli.Writeln(stderr, "Configure your editor to launch this binary as an LSP server.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Features:")
+		cli.Writeln(stderr, "  - Hover documentation")
+		cli.Writeln(stderr, "  - Go to definition")
+		cli.Writeln(stderr, "  - Document symbols")
+		cli.Writeln(stderr, "  - Code completion")
+		cli.Writeln(stderr, "  - Formatting (via skyfmt)")
+		cli.Writeln(stderr, "  - Diagnostics (via skylint, skycheck)")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
-		writeln(stderr)
-		writeln(stderr, "Editor Configuration:")
-		writeln(stderr, "  VS Code:  Install Starlark extension, set skyls as server")
-		writeln(stderr, "  Neovim:   Use nvim-lspconfig with custom server config")
-		writeln(stderr, "  Helix:    Add to languages.toml")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Editor Configuration:")
+		cli.Writeln(stderr, "  VS Code:  Install Starlark extension, set skyls as server")
+		cli.Writeln(stderr, "  Neovim:   Use nvim-lspconfig with custom server config")
+		cli.Writeln(stderr, "  Helix:    Add to languages.toml")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -72,7 +72,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	}
 
 	if versionFlag {
-		writef(stdout, "skyls %s\n", version.String())
+		cli.Writef(stdout, "skyls %s\n", version.String())
 		return exitOK
 	}
 
@@ -114,7 +114,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	// Undelivered output (client not reading, broken pipe) is always a
 	// failure, even after a clean exit handshake.
 	if errors.Is(err, lsp.ErrOutput) {
-		writef(stderr, "skyls: %v\n", err)
+		cli.Writef(stderr, "skyls: %v\n", err)
 		return exitError
 	}
 
@@ -124,7 +124,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return code
 	}
 	if err != nil && ctx.Err() == nil {
-		writef(stderr, "skyls: %v\n", err)
+		cli.Writef(stderr, "skyls: %v\n", err)
 		return exitError
 	}
 
@@ -150,12 +150,4 @@ func (s *stdioConn) Close() error {
 		return c.Close()
 	}
 	return nil
-}
-
-func writef(w io.Writer, format string, args ...any) {
-	_, _ = fmt.Fprintf(w, format, args...)
-}
-
-func writeln(w io.Writer, args ...any) {
-	_, _ = fmt.Fprintln(w, args...)
 }

@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
+	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
 	"github.com/albertocavalcante/sky/internal/version"
 )
@@ -42,35 +42,35 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 
 	fs.Usage = func() {
-		writeln(stderr, "Usage: skydoc [flags] <file.star>")
-		writeln(stderr)
-		writeln(stderr, "Generate documentation from Starlark files.")
-		writeln(stderr)
-		writeln(stderr, "Extracts docstrings and generates formatted documentation.")
-		writeln(stderr, "Supports Python-style docstrings with Args:, Returns:, etc.")
-		writeln(stderr)
-		writeln(stderr, "Flags:")
+		cli.Writeln(stderr, "Usage: skydoc [flags] <file.star>")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Generate documentation from Starlark files.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Extracts docstrings and generates formatted documentation.")
+		cli.Writeln(stderr, "Supports Python-style docstrings with Args:, Returns:, etc.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
-		writeln(stderr)
-		writeln(stderr, "Examples:")
-		writeln(stderr, "  skydoc lib.star                    # Print markdown to stdout")
-		writeln(stderr, "  skydoc -o docs/lib.md lib.star     # Write to file")
-		writeln(stderr, "  skydoc -format json lib.star       # JSON output")
-		writeln(stderr, "  skydoc -private lib.star           # Include private symbols")
-		writeln(stderr)
-		writeln(stderr, "Docstring format:")
-		writeln(stderr, "  def my_func(name, count=1):")
-		writeln(stderr, "      \"\"\"Short description.")
-		writeln(stderr)
-		writeln(stderr, "      Longer description here.")
-		writeln(stderr)
-		writeln(stderr, "      Args:")
-		writeln(stderr, "          name: The name parameter.")
-		writeln(stderr, "          count: How many times (default: 1).")
-		writeln(stderr)
-		writeln(stderr, "      Returns:")
-		writeln(stderr, "          A result string.")
-		writeln(stderr, "      \"\"\"")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Examples:")
+		cli.Writeln(stderr, "  skydoc lib.star                    # Print markdown to stdout")
+		cli.Writeln(stderr, "  skydoc -o docs/lib.md lib.star     # Write to file")
+		cli.Writeln(stderr, "  skydoc -format json lib.star       # JSON output")
+		cli.Writeln(stderr, "  skydoc -private lib.star           # Include private symbols")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Docstring format:")
+		cli.Writeln(stderr, "  def my_func(name, count=1):")
+		cli.Writeln(stderr, "      \"\"\"Short description.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "      Longer description here.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "      Args:")
+		cli.Writeln(stderr, "          name: The name parameter.")
+		cli.Writeln(stderr, "          count: How many times (default: 1).")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "      Returns:")
+		cli.Writeln(stderr, "          A result string.")
+		cli.Writeln(stderr, "      \"\"\"")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -81,12 +81,12 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	}
 
 	if versionFlag {
-		writef(stdout, "skydoc %s\n", version.String())
+		cli.Writef(stdout, "skydoc %s\n", version.String())
 		return 0
 	}
 
 	if fs.NArg() != 1 {
-		writeln(stderr, "skydoc: expected exactly one file argument")
+		cli.Writeln(stderr, "skydoc: expected exactly one file argument")
 		fs.Usage()
 		return 2
 	}
@@ -96,7 +96,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	// Read source file
 	src, err := os.ReadFile(filename)
 	if err != nil {
-		writef(stderr, "skydoc: %v\n", err)
+		cli.Writef(stderr, "skydoc: %v\n", err)
 		return 1
 	}
 
@@ -106,7 +106,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	}
 	doc, err := docgen.ExtractFile(filename, src, opts)
 	if err != nil {
-		writef(stderr, "skydoc: %v\n", err)
+		cli.Writef(stderr, "skydoc: %v\n", err)
 		return 1
 	}
 
@@ -119,7 +119,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 			IncludeTableOfContents: tocFlag,
 		}
 		if err := docgen.RenderMarkdown(&buf, doc, mdOpts); err != nil {
-			writef(stderr, "skydoc: %v\n", err)
+			cli.Writef(stderr, "skydoc: %v\n", err)
 			return 1
 		}
 
@@ -127,18 +127,18 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		enc := json.NewEncoder(&buf)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(doc); err != nil {
-			writef(stderr, "skydoc: %v\n", err)
+			cli.Writef(stderr, "skydoc: %v\n", err)
 			return 1
 		}
 
 	default:
-		writef(stderr, "skydoc: unknown format %q (use markdown or json)\n", formatFlag)
+		cli.Writef(stderr, "skydoc: unknown format %q (use markdown or json)\n", formatFlag)
 		return 2
 	}
 
 	if outputFlag == "" {
 		if _, err := stdout.Write(buf.Bytes()); err != nil {
-			writef(stderr, "skydoc: %v\n", err)
+			cli.Writef(stderr, "skydoc: %v\n", err)
 			return 1
 		}
 		return 0
@@ -148,32 +148,16 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	dir := filepath.Dir(outputFlag)
 	if dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0755); err != nil {
-			writef(stderr, "skydoc: %v\n", err)
+			cli.Writef(stderr, "skydoc: %v\n", err)
 			return 1
 		}
 	}
 	if err := writeFileAtomic(outputFlag, buf.Bytes()); err != nil {
-		writef(stderr, "skydoc: %v\n", err)
+		cli.Writef(stderr, "skydoc: %v\n", err)
 		return 1
 	}
 
 	return 0
-}
-
-// Helper functions for writing output.
-// Write errors are intentionally ignored because:
-//  1. These functions write to stdout/stderr where there's no reasonable recovery
-//     if the terminal/pipe is broken (EPIPE, etc.)
-//  2. If we can't write error messages, we can't report the write failure either
-//  3. The exit code still reflects the actual operation status
-//
-// Note: File output (-o flag) passes the file to docgen/json which handle errors properly.
-func writef(w io.Writer, format string, args ...any) {
-	_, _ = fmt.Fprintf(w, format, args...)
-}
-
-func writeln(w io.Writer, args ...any) {
-	_, _ = fmt.Fprintln(w, args...)
 }
 
 // writeFileAtomic atomically replaces path, preserving an existing file's

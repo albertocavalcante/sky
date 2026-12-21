@@ -4,11 +4,59 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestRunCancelledContextDoesNotPublishResults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.star")
+	if err := os.WriteFile(path, []byte("x = 1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, format := range []string{"text", "sarif"} {
+		var out, stderr bytes.Buffer
+		code := RunWithIO(ctx, []string{"--format=" + format, path}, nil, &out, &stderr)
+		if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), context.Canceled.Error()) {
+			t.Fatalf("%s: exit %d stdout %q stderr %q", format, code, out.String(), stderr.String())
+		}
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(ctx, []string{"--help"}, nil, &out, &stderr); code != exitOK || !strings.Contains(stderr.String(), "Usage:") {
+		t.Fatalf("help exit %d stderr %q", code, stderr.String())
+	}
+}
+
+type cancelDuringWalk struct {
+	context.Context
+	checks int
+}
+
+func (c *cancelDuringWalk) Err() error {
+	c.checks++
+	if c.checks >= 3 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestExpandPathStopsOnCancellation(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"a.star", "b.star", "c.star"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x = 1\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := &cancelDuringWalk{Context: context.Background()}
+	_, err := expandPathWithPolicy(ctx, root, true)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
+	}
+}
 
 func TestRun_Version(t *testing.T) {
 	var stdout, stderr bytes.Buffer

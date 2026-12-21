@@ -6,6 +6,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skyrepl",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/cli",
         "//internal/version",
         "@com_github_chzyer_readline//:readline",
         "@net_starlark_go//lib/json",

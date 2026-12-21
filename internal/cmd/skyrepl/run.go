@@ -23,6 +23,7 @@ import (
 	"go.starlark.net/syntax"
 	"golang.org/x/term"
 
+	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/version"
 )
 
@@ -52,28 +53,28 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 
 	fs.Usage = func() {
-		writeln(stderr, "Usage: skyrepl [flags] [file]")
-		writeln(stderr)
-		writeln(stderr, "Interactive Starlark REPL.")
-		writeln(stderr)
-		writeln(stderr, "With no arguments, starts an interactive read-eval-print loop.")
-		writeln(stderr, "With a file argument, executes the file and exits.")
-		writeln(stderr)
-		writeln(stderr, "Built-in modules: json, math, time")
-		writeln(stderr)
-		writeln(stderr, "Flags:")
+		cli.Writeln(stderr, "Usage: skyrepl [flags] [file]")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Interactive Starlark REPL.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "With no arguments, starts an interactive read-eval-print loop.")
+		cli.Writeln(stderr, "With a file argument, executes the file and exits.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Built-in modules: json, math, time")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
-		writeln(stderr)
-		writeln(stderr, "Examples:")
-		writeln(stderr, "  skyrepl                     # Start interactive REPL")
-		writeln(stderr, "  skyrepl script.star         # Execute file")
-		writeln(stderr, "  skyrepl -e '1 + 1'          # Evaluate expression")
-		writeln(stderr, "  skyrepl -preload lib.star   # Preload file, then start REPL")
-		writeln(stderr)
-		writeln(stderr, "REPL shortcuts:")
-		writeln(stderr, "  _                           # Value of last expression")
-		writeln(stderr, "  Ctrl-C                      # Cancel current input")
-		writeln(stderr, "  Ctrl-D                      # Exit REPL")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Examples:")
+		cli.Writeln(stderr, "  skyrepl                     # Start interactive REPL")
+		cli.Writeln(stderr, "  skyrepl script.star         # Execute file")
+		cli.Writeln(stderr, "  skyrepl -e '1 + 1'          # Evaluate expression")
+		cli.Writeln(stderr, "  skyrepl -preload lib.star   # Preload file, then start REPL")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "REPL shortcuts:")
+		cli.Writeln(stderr, "  _                           # Value of last expression")
+		cli.Writeln(stderr, "  Ctrl-C                      # Cancel current input")
+		cli.Writeln(stderr, "  Ctrl-D                      # Exit REPL")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -84,18 +85,18 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	}
 
 	if versionFlag {
-		writef(stdout, "skyrepl %s\n", version.String())
+		cli.Writef(stdout, "skyrepl %s\n", version.String())
 		return 0
 	}
 
 	if err := ctx.Err(); err != nil {
-		writeln(stderr, err.Error())
+		cli.Writeln(stderr, err.Error())
 		return 1
 	}
 	opts := &syntax.FileOptions{Recursion: recursion, While: recursion}
 	modules := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
 	globals := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
-	thread := &starlark.Thread{Load: makeLoader(ctx, opts, modules), Print: func(_ *starlark.Thread, msg string) { writeln(stdout, msg) }}
+	thread := &starlark.Thread{Load: makeLoader(ctx, opts, modules), Print: func(_ *starlark.Thread, msg string) { cli.Writeln(stdout, msg) }}
 	thread.SetLocal("context", ctx)
 	done := make(chan struct{})
 	defer close(done)
@@ -142,7 +143,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 			return 1
 		}
 		if v != starlark.None {
-			writeln(stdout, v.String())
+			cli.Writeln(stdout, v.String())
 		}
 		if showEnv {
 			printEnv(stdout, globals)
@@ -171,7 +172,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 
 	// Mode: too many args
 	if fs.NArg() > 1 {
-		writeln(stderr, "skyrepl: expected at most one file argument")
+		cli.Writeln(stderr, "skyrepl: expected at most one file argument")
 		return 2
 	}
 
@@ -184,8 +185,8 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		terminal = f == os.Stdin && term.IsTerminal(int(f.Fd()))
 	}
 	if terminal {
-		writef(stdout, "skyrepl %s (Starlark REPL)\n", version.String())
-		writeln(stdout, "Type expressions to evaluate. Use Ctrl-D or exit() to exit.")
+		cli.Writef(stdout, "skyrepl %s (Starlark REPL)\n", version.String())
+		cli.Writeln(stdout, "Type expressions to evaluate. Use Ctrl-D or exit() to exit.")
 	}
 	var rl *readline.Instance
 	var cancelInput *readline.CancelableStdin
@@ -317,7 +318,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 				} else {
 					globals["_"] = v
 					if v != starlark.None {
-						writeln(stdout, v.String())
+						cli.Writeln(stdout, v.String())
 					}
 				}
 				continue
@@ -371,10 +372,10 @@ var errExitREPL = errors.New("exit REPL")
 func printError(w io.Writer, err error) {
 	var evalErr *starlark.EvalError
 	if errors.As(err, &evalErr) {
-		writeln(w, evalErr.Backtrace())
+		cli.Writeln(w, evalErr.Backtrace())
 		return
 	}
-	writeln(w, err.Error())
+	cli.Writeln(w, err.Error())
 }
 
 func printEnv(w io.Writer, globals starlark.StringDict) {
@@ -382,21 +383,7 @@ func printEnv(w io.Writer, globals starlark.StringDict) {
 		value := globals[name]
 		builtinModule := (name == "json" && value == json.Module) || (name == "time" && value == time.Module) || (name == "math" && value == math.Module)
 		if !strings.HasPrefix(name, "_") && !builtinModule && name != "exit" && name != "quit" {
-			writef(w, "%s = %s\n", name, globals[name])
+			cli.Writef(w, "%s = %s\n", name, globals[name])
 		}
 	}
-}
-
-// Helper functions for writing output.
-// Write errors are intentionally ignored because:
-//  1. These functions write to stdout/stderr where there's no reasonable recovery
-//     if the terminal/pipe is broken (EPIPE, etc.)
-//  2. If we can't write error messages, we can't report the write failure either
-//  3. The exit code still reflects the actual operation status
-func writef(w io.Writer, format string, args ...any) {
-	_, _ = fmt.Fprintf(w, format, args...)
-}
-
-func writeln(w io.Writer, args ...any) {
-	_, _ = fmt.Fprintln(w, args...)
 }

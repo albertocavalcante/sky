@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/ci/annotation"
+	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/mdfence"
 )
 
@@ -26,13 +27,13 @@ func (h *GitHubHandler) Handle(results *TestResults, stdout, stderr io.Writer) e
 	// Write job summary to $GITHUB_STEP_SUMMARY
 	if h.Config.Summary {
 		if err := h.writeSummary(results); err != nil {
-			printf(stderr, "sky-ci: warning: writing summary: %v\n", err)
+			cli.Writef(stderr, "sky-ci: warning: writing summary: %v\n", err)
 		}
 	}
 
 	// Write outputs to $GITHUB_OUTPUT
 	if err := h.writeOutputs(results); err != nil {
-		printf(stderr, "sky-ci: warning: writing outputs: %v\n", err)
+		cli.Writef(stderr, "sky-ci: warning: writing outputs: %v\n", err)
 	}
 
 	return nil
@@ -57,7 +58,7 @@ func (h *GitHubHandler) writeAnnotations(results *TestResults, w io.Writer) {
 			if errMsg == "" {
 				errMsg = "test failed"
 			}
-			printf(w, "::error file=%s::%s\n",
+			cli.Writef(w, "::error file=%s::%s\n",
 				EscapeProperty(relPath),
 				EscapeData(test.Name+": "+errMsg))
 		}
@@ -80,31 +81,31 @@ func (h *GitHubHandler) writeSummary(results *TestResults) error {
 	passed, failed, skipped, total := results.Summary()
 
 	// Header
-	println(f, "## 🧪 Starlark Test Results")
-	println(f)
+	cli.Writeln(f, "## 🧪 Starlark Test Results")
+	cli.Writeln(f)
 
 	// Summary table
-	println(f, "| Status | Count |")
-	println(f, "|--------|-------|")
-	printf(f, "| ✅ Passed | %d |\n", passed)
-	printf(f, "| ❌ Failed | %d |\n", failed)
+	cli.Writeln(f, "| Status | Count |")
+	cli.Writeln(f, "|--------|-------|")
+	cli.Writef(f, "| ✅ Passed | %d |\n", passed)
+	cli.Writef(f, "| ❌ Failed | %d |\n", failed)
 	if skipped > 0 {
-		printf(f, "| ⏭️ Skipped | %d |\n", skipped)
+		cli.Writef(f, "| ⏭️ Skipped | %d |\n", skipped)
 	}
-	printf(f, "| **Total** | **%d** |\n", total)
-	println(f)
+	cli.Writef(f, "| **Total** | **%d** |\n", total)
+	cli.Writeln(f)
 
 	// Duration
 	if results.DurationMS > 0 {
-		printf(f, "⏱️ Duration: %s\n", results.Duration())
-		println(f)
+		cli.Writef(f, "⏱️ Duration: %s\n", results.Duration())
+		cli.Writeln(f)
 	}
 
 	// Failed tests details
 	if failed > 0 {
-		println(f, "<details>")
-		println(f, "<summary>❌ Failed Tests</summary>")
-		println(f)
+		cli.Writeln(f, "<details>")
+		cli.Writeln(f, "<summary>❌ Failed Tests</summary>")
+		cli.Writeln(f)
 		var body strings.Builder
 		for _, file := range results.Results {
 			for _, test := range file.Tests {
@@ -117,8 +118,8 @@ func (h *GitHubHandler) writeSummary(results *TestResults) error {
 			}
 		}
 		fence := mdfence.Fence(body.String())
-		printf(f, "%s\n%s%s\n", fence, body.String(), fence)
-		println(f, "</details>")
+		cli.Writef(f, "%s\n%s%s\n", fence, body.String(), fence)
+		cli.Writeln(f, "</details>")
 	}
 
 	return nil
@@ -142,9 +143,9 @@ func (h *GitHubHandler) writeOutputs(results *TestResults) error {
 	// GITHUB_OUTPUT is opened for the lifetime of the action and
 	// writes can't be meaningfully recovered from here, so explicitly
 	// discard the (n, err) returns.
-	printf(f, "passed=%d\n", passed)
-	printf(f, "failed=%d\n", failed)
-	printf(f, "coverage=%.1f\n", h.Config.Coverage)
+	cli.Writef(f, "passed=%d\n", passed)
+	cli.Writef(f, "failed=%d\n", failed)
+	cli.Writef(f, "coverage=%.1f\n", h.Config.Coverage)
 
 	return nil
 }

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
+	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
@@ -113,85 +114,85 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.DurationVar(&configTimeoutFlag, "config-timeout", skyconfig.DefaultStarlarkTimeout, "timeout for Starlark config execution")
 
 	fs.Usage = func() {
-		writeln(stderr, "Usage: skytest [flags] <paths...>")
-		writeln(stderr)
-		writeln(stderr, "Starlark test runner.")
-		writeln(stderr)
-		writeln(stderr, "Discovers and runs test functions in Starlark files.")
-		writeln(stderr, "Test files match: *_test.star, test_*.star")
-		writeln(stderr, "Test functions match: test_* prefix (configurable)")
-		writeln(stderr)
-		writeln(stderr, "Features:")
-		writeln(stderr, "  - Built-in assert module (assert.eq, assert.true, etc.)")
-		writeln(stderr, "  - Per-file setup() and teardown() functions")
-		writeln(stderr, "  - Multiple output formats (text, JSON, JUnit, Markdown)")
-		writeln(stderr, "  - Test filtering with -k flag")
-		writeln(stderr, "  - Prelude files for shared helpers (--prelude)")
-		writeln(stderr, "  - Per-test timeouts (--timeout)")
-		writeln(stderr, "  - Fail-fast mode (--bail / -x)")
-		writeln(stderr, "  - Parallel test execution (-j)")
-		writeln(stderr, "  - Watch mode for continuous testing (--watch / -w)")
-		writeln(stderr, "  - Coverage collection (EXPERIMENTAL, requires starlark-go-x)")
-		writeln(stderr, "  - Unified configuration via config.sky, sky.star, or sky.toml")
-		writeln(stderr)
-		writeln(stderr, "Flags:")
+		cli.Writeln(stderr, "Usage: skytest [flags] <paths...>")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Starlark test runner.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Discovers and runs test functions in Starlark files.")
+		cli.Writeln(stderr, "Test files match: *_test.star, test_*.star")
+		cli.Writeln(stderr, "Test functions match: test_* prefix (configurable)")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Features:")
+		cli.Writeln(stderr, "  - Built-in assert module (assert.eq, assert.true, etc.)")
+		cli.Writeln(stderr, "  - Per-file setup() and teardown() functions")
+		cli.Writeln(stderr, "  - Multiple output formats (text, JSON, JUnit, Markdown)")
+		cli.Writeln(stderr, "  - Test filtering with -k flag")
+		cli.Writeln(stderr, "  - Prelude files for shared helpers (--prelude)")
+		cli.Writeln(stderr, "  - Per-test timeouts (--timeout)")
+		cli.Writeln(stderr, "  - Fail-fast mode (--bail / -x)")
+		cli.Writeln(stderr, "  - Parallel test execution (-j)")
+		cli.Writeln(stderr, "  - Watch mode for continuous testing (--watch / -w)")
+		cli.Writeln(stderr, "  - Coverage collection (EXPERIMENTAL, requires starlark-go-x)")
+		cli.Writeln(stderr, "  - Unified configuration via config.sky, sky.star, or sky.toml")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
-		writeln(stderr)
-		writeln(stderr, "Examples:")
-		writeln(stderr, "  skytest .                       # Run tests in current directory")
-		writeln(stderr, "  skytest -r .                    # Run tests recursively")
-		writeln(stderr, "  skytest test.star               # Run specific test file")
-		writeln(stderr, "  skytest -k parse                # Run tests containing 'parse'")
-		writeln(stderr, "  skytest -k 'not slow'           # Exclude tests containing 'slow'")
-		writeln(stderr, "  skytest test.star::test_foo     # Run specific test function")
-		writeln(stderr, "  skytest --prelude=helpers.star  # Load prelude before tests")
-		writeln(stderr, "  skytest --timeout=10s           # Set test timeout")
-		writeln(stderr, "  skytest --timeout=0             # Disable timeouts")
-		writeln(stderr, "  skytest --bail                  # Stop on first failure")
-		writeln(stderr, "  skytest -x                      # Stop on first failure (short)")
-		writeln(stderr, "  skytest -json tests/            # JSON output")
-		writeln(stderr, "  skytest -junit tests/ > out.xml # JUnit output for CI")
-		writeln(stderr, "  skytest -markdown tests/ >> $GITHUB_STEP_SUMMARY  # Markdown for GitHub")
-		writeln(stderr, "  skytest -github tests/          # GitHub native annotations (PR comments)")
-		writeln(stderr, "  skytest --watch tests/          # Watch mode, re-run on changes")
-		writeln(stderr, "  skytest -w --affected-only .    # Watch, only run affected tests")
-		writeln(stderr, "  skytest -j auto tests/          # Run tests in parallel (auto-detect CPUs)")
-		writeln(stderr, "  skytest -j 4 tests/             # Run tests with 4 parallel workers")
-		writeln(stderr, "  skytest --config=config.sky     # Use specific config file")
-		writeln(stderr, "  SKY_CONFIG=path/to/config.sky   # Config via environment variable")
-		writeln(stderr)
-		writeln(stderr, "Configuration:")
-		writeln(stderr, "  Config resolution order:")
-		writeln(stderr, "    1. --config flag (if specified)")
-		writeln(stderr, "    2. SKY_CONFIG environment variable (if set)")
-		writeln(stderr, "    3. Walk up directories looking for: config.sky, sky.star, sky.toml")
-		writeln(stderr)
-		writeln(stderr, "  Only one config file may exist per directory. CLI flags override config.")
-		writeln(stderr)
-		writeln(stderr, "  sky.toml example:")
-		writeln(stderr, "    [test]")
-		writeln(stderr, "    timeout = \"60s\"")
-		writeln(stderr, "    parallel = \"auto\"")
-		writeln(stderr, "    prelude = [\"test/helpers.star\"]")
-		writeln(stderr)
-		writeln(stderr, "  config.sky example (dynamic):")
-		writeln(stderr, "    def configure():")
-		writeln(stderr, "        ci = getenv(\"CI\", \"\") != \"\"")
-		writeln(stderr, "        return {")
-		writeln(stderr, "            \"test\": {")
-		writeln(stderr, "                \"timeout\": \"120s\" if ci else \"30s\",")
-		writeln(stderr, "                \"parallel\": \"1\" if ci else \"auto\",")
-		writeln(stderr, "            },")
-		writeln(stderr, "        }")
-		writeln(stderr)
-		writeln(stderr, "Assert module:")
-		writeln(stderr, "  assert.eq(a, b, msg=None)       # Assert a == b")
-		writeln(stderr, "  assert.ne(a, b, msg=None)       # Assert a != b")
-		writeln(stderr, "  assert.true(cond, msg=None)     # Assert cond is truthy")
-		writeln(stderr, "  assert.false(cond, msg=None)    # Assert cond is falsy")
-		writeln(stderr, "  assert.contains(c, item)        # Assert item in c")
-		writeln(stderr, "  assert.fails(fn, pattern=None)  # Assert fn() raises error")
-		writeln(stderr, "  assert.lt(a, b), assert.le(a, b), assert.gt(a, b), assert.ge(a, b)")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Examples:")
+		cli.Writeln(stderr, "  skytest .                       # Run tests in current directory")
+		cli.Writeln(stderr, "  skytest -r .                    # Run tests recursively")
+		cli.Writeln(stderr, "  skytest test.star               # Run specific test file")
+		cli.Writeln(stderr, "  skytest -k parse                # Run tests containing 'parse'")
+		cli.Writeln(stderr, "  skytest -k 'not slow'           # Exclude tests containing 'slow'")
+		cli.Writeln(stderr, "  skytest test.star::test_foo     # Run specific test function")
+		cli.Writeln(stderr, "  skytest --prelude=helpers.star  # Load prelude before tests")
+		cli.Writeln(stderr, "  skytest --timeout=10s           # Set test timeout")
+		cli.Writeln(stderr, "  skytest --timeout=0             # Disable timeouts")
+		cli.Writeln(stderr, "  skytest --bail                  # Stop on first failure")
+		cli.Writeln(stderr, "  skytest -x                      # Stop on first failure (short)")
+		cli.Writeln(stderr, "  skytest -json tests/            # JSON output")
+		cli.Writeln(stderr, "  skytest -junit tests/ > out.xml # JUnit output for CI")
+		cli.Writeln(stderr, "  skytest -markdown tests/ >> $GITHUB_STEP_SUMMARY  # Markdown for GitHub")
+		cli.Writeln(stderr, "  skytest -github tests/          # GitHub native annotations (PR comments)")
+		cli.Writeln(stderr, "  skytest --watch tests/          # Watch mode, re-run on changes")
+		cli.Writeln(stderr, "  skytest -w --affected-only .    # Watch, only run affected tests")
+		cli.Writeln(stderr, "  skytest -j auto tests/          # Run tests in parallel (auto-detect CPUs)")
+		cli.Writeln(stderr, "  skytest -j 4 tests/             # Run tests with 4 parallel workers")
+		cli.Writeln(stderr, "  skytest --config=config.sky     # Use specific config file")
+		cli.Writeln(stderr, "  SKY_CONFIG=path/to/config.sky   # Config via environment variable")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Configuration:")
+		cli.Writeln(stderr, "  Config resolution order:")
+		cli.Writeln(stderr, "    1. --config flag (if specified)")
+		cli.Writeln(stderr, "    2. SKY_CONFIG environment variable (if set)")
+		cli.Writeln(stderr, "    3. Walk up directories looking for: config.sky, sky.star, sky.toml")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "  Only one config file may exist per directory. CLI flags override config.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "  sky.toml example:")
+		cli.Writeln(stderr, "    [test]")
+		cli.Writeln(stderr, "    timeout = \"60s\"")
+		cli.Writeln(stderr, "    parallel = \"auto\"")
+		cli.Writeln(stderr, "    prelude = [\"test/helpers.star\"]")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "  config.sky example (dynamic):")
+		cli.Writeln(stderr, "    def configure():")
+		cli.Writeln(stderr, "        ci = getenv(\"CI\", \"\") != \"\"")
+		cli.Writeln(stderr, "        return {")
+		cli.Writeln(stderr, "            \"test\": {")
+		cli.Writeln(stderr, "                \"timeout\": \"120s\" if ci else \"30s\",")
+		cli.Writeln(stderr, "                \"parallel\": \"1\" if ci else \"auto\",")
+		cli.Writeln(stderr, "            },")
+		cli.Writeln(stderr, "        }")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Assert module:")
+		cli.Writeln(stderr, "  assert.eq(a, b, msg=None)       # Assert a == b")
+		cli.Writeln(stderr, "  assert.ne(a, b, msg=None)       # Assert a != b")
+		cli.Writeln(stderr, "  assert.true(cond, msg=None)     # Assert cond is truthy")
+		cli.Writeln(stderr, "  assert.false(cond, msg=None)    # Assert cond is falsy")
+		cli.Writeln(stderr, "  assert.contains(c, item)        # Assert item in c")
+		cli.Writeln(stderr, "  assert.fails(fn, pattern=None)  # Assert fn() raises error")
+		cli.Writeln(stderr, "  assert.lt(a, b), assert.le(a, b), assert.gt(a, b), assert.ge(a, b)")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -202,14 +203,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	if versionFlag {
-		writef(stdout, "skytest %s\n", version.String())
+		cli.Writef(stdout, "skytest %s\n", version.String())
 		return exitOK
 	}
 
 	visited := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	if timeoutFlag < 0 || configTimeoutFlag < 0 {
-		writeln(stderr, "skytest: timeouts must be nonnegative")
+		cli.Writeln(stderr, "skytest: timeouts must be nonnegative")
 		return exitError
 	}
 	var cfg *skyconfig.Config
@@ -217,7 +218,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		var err error
 		cfg, err = skyconfig.LoadConfigWithTimeout(configFlag, configTimeoutFlag)
 		if err != nil {
-			writef(stderr, "skytest: %v\n", err)
+			cli.Writef(stderr, "skytest: %v\n", err)
 			return exitError
 		}
 	} else {
@@ -225,16 +226,16 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		var err error
 		cfg, configPath, err = skyconfig.DiscoverConfigWithTimeout("", configTimeoutFlag)
 		if err != nil {
-			writef(stderr, "skytest: %v\n", err)
+			cli.Writef(stderr, "skytest: %v\n", err)
 			return exitError
 		}
 		if configPath != "" && verboseFlag {
-			writef(stderr, "skytest: using config %s\n", configPath)
+			cli.Writef(stderr, "skytest: using config %s\n", configPath)
 		}
 	}
 
 	if coverageJSONVersion != 1 && coverageJSONVersion != 2 {
-		writef(stderr, "skytest: unsupported coverage JSON version %d\n", coverageJSONVersion)
+		cli.Writef(stderr, "skytest: unsupported coverage JSON version %d\n", coverageJSONVersion)
 		return exitError
 	}
 
@@ -256,12 +257,12 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if visited["j"] {
 		effectiveParallel = parallelFlag
 		if !validParallelism(parallelFlag) || parallelFlag == "" {
-			writef(stderr, "skytest: invalid -j value %q (expected auto or a positive integer)\n", parallelFlag)
+			cli.Writef(stderr, "skytest: invalid -j value %q (expected auto or a positive integer)\n", parallelFlag)
 			return exitError
 		}
 	}
 	if !validParallelism(effectiveParallel) {
-		writef(stderr, "skytest: invalid parallel value %q (expected auto or a positive integer)\n", effectiveParallel)
+		cli.Writef(stderr, "skytest: invalid parallel value %q (expected auto or a positive integer)\n", effectiveParallel)
 		return exitError
 	}
 
@@ -299,7 +300,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// Coverage threshold: only from config (there is no flag).
 	failUnder := cfg.Test.Coverage.FailUnder
 	if err := skyconfig.ValidateCoverageThreshold(failUnder); err != nil {
-		writef(stderr, "skytest: coverage.fail_under: %v\n", err)
+		cli.Writef(stderr, "skytest: coverage.fail_under: %v\n", err)
 		return exitError
 	}
 
@@ -320,23 +321,23 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// Parse paths for :: syntax (path::test_name).
 	cleanPaths, selectors, err := parseSelectors(paths)
 	if err != nil {
-		writef(stderr, "skytest: %v\n", err)
+		cli.Writef(stderr, "skytest: %v\n", err)
 		return exitError
 	}
 
 	// Discover test files
 	var onSkip func(string)
 	if effectiveVerbose {
-		onSkip = func(dir string) { writef(stderr, "skytest: skipping directory %s\n", dir) }
+		onSkip = func(dir string) { cli.Writef(stderr, "skytest: skipping directory %s\n", dir) }
 	}
 	files, err := tester.ExpandPathsFunc(cleanPaths, nil, recursiveFlag, onSkip)
 	if err != nil {
-		writef(stderr, "skytest: %v\n", err)
+		cli.Writef(stderr, "skytest: %v\n", err)
 		return exitError
 	}
 
 	if len(files) == 0 {
-		writeln(stderr, "skytest: no test files found")
+		cli.Writeln(stderr, "skytest: no test files found")
 		return exitError
 	}
 
@@ -364,13 +365,13 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// Watch mode never finishes a run, so it cannot enforce a threshold:
 	// refuse the combination rather than exit 0 with the gate skipped.
 	if watchFlag && effectiveCoverage && failUnder > 0 {
-		writef(stderr, "skytest: coverage.fail_under=%.1f cannot be enforced with --watch; drop --watch or the threshold\n", failUnder)
+		cli.Writef(stderr, "skytest: coverage.fail_under=%.1f cannot be enforced with --watch; drop --watch or the threshold\n", failUnder)
 		return exitError
 	}
 	// Watch mode does not publish a coverage report on reruns. Reject the
 	// unsupported combination before touching an existing report.
 	if watchFlag && effectiveCoverage {
-		writeln(stderr, "skytest: --coverage is not supported with --watch")
+		cli.Writeln(stderr, "skytest: --coverage is not supported with --watch")
 		return exitError
 	}
 	coverageMode := os.FileMode(0o666) // umask applies to a new report
@@ -383,14 +384,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		// one and the write would then replace it with a file.
 		if fi, err := os.Stat(effectiveCoverageOut); err == nil {
 			if fi.IsDir() {
-				writef(stderr, "skytest: coverage file %s is a directory\n", effectiveCoverageOut)
+				cli.Writef(stderr, "skytest: coverage file %s is a directory\n", effectiveCoverageOut)
 				return exitError
 			}
 			coverageMode = fi.Mode().Perm()
 			hadStaleReport = true
 		}
 		if err := os.Remove(effectiveCoverageOut); err != nil && !os.IsNotExist(err) {
-			writef(stderr, "skytest: removing stale coverage file %s: %v\n", effectiveCoverageOut, err)
+			cli.Writef(stderr, "skytest: removing stale coverage file %s: %v\n", effectiveCoverageOut, err)
 			return exitError
 		}
 	}
@@ -452,7 +453,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if err := writeCoverageReportVersion(coverageRunner, effectiveCoverageOut, coverageMode, hadStaleReport, stderr, coverageJSONVersion); err != nil {
 			// The report was explicitly requested, so a missing one must
 			// fail the run (after the summary, so test output is not lost).
-			writef(stderr, "skytest: coverage: %v\n", err)
+			cli.Writef(stderr, "skytest: coverage: %v\n", err)
 			coverageErr = true
 		}
 	}
@@ -490,10 +491,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 func reportSelection(result *tester.RunResult, in selectionInput, stderr io.Writer) bool {
 	problems, notes := checkSelection(result, in)
 	for _, n := range notes {
-		writef(stderr, "skytest: %s\n", n)
+		cli.Writef(stderr, "skytest: %s\n", n)
 	}
 	for _, p := range problems {
-		writef(stderr, "skytest: %s\n", p)
+		cli.Writef(stderr, "skytest: %s\n", p)
 	}
 	return len(problems) > 0
 }
@@ -502,7 +503,7 @@ func writeRunError(w io.Writer, err error) {
 	text := strings.ReplaceAll(tester.FormatError(err), "##[", `#\x23[`)
 	text = strings.ReplaceAll(text, "\r", `\r`)
 	for _, line := range strings.Split(text, "\n") {
-		writef(w, "skytest: %s\n", line)
+		cli.Writef(w, "skytest: %s\n", line)
 	}
 }
 
@@ -510,17 +511,17 @@ func writeRunError(w io.Writer, err error) {
 // Like sky-ci, a report with no measured lines is "unavailable", not 100%.
 func checkCoverageThreshold(report *coverage.Report, threshold float64, enabled bool, stderr io.Writer) int {
 	if !enabled {
-		writef(stderr, "skytest: warning: coverage.fail_under=%.1f is set but coverage is not enabled (use -coverage); threshold not enforced\n", threshold)
+		cli.Writef(stderr, "skytest: warning: coverage.fail_under=%.1f is set but coverage is not enabled (use -coverage); threshold not enforced\n", threshold)
 		return exitOK
 	}
 	if report == nil || report.TotalLines <= 0 {
-		writef(stderr, "skytest: coverage.fail_under=%.1f set but coverage unavailable: no lines were measured (starlark-go-x OnExec hook not enabled)\n", threshold)
+		cli.Writef(stderr, "skytest: coverage.fail_under=%.1f set but coverage unavailable: no lines were measured (starlark-go-x OnExec hook not enabled)\n", threshold)
 		return exitError
 	}
 	// Exact comparison: float arithmetic rounds 57/100 and 161/250 at 64.4.
 	if !skyconfig.CoverageMeets(report.CoveredLines, report.TotalLines, threshold) {
 		pct := float64(report.CoveredLines) / float64(report.TotalLines) * 100
-		writef(stderr, "skytest: coverage %.1f%% is below threshold %.1f%%\n", pct, threshold)
+		cli.Writef(stderr, "skytest: coverage %.1f%% is below threshold %.1f%%\n", pct, threshold)
 		return exitFailed
 	}
 	return exitOK
@@ -539,12 +540,12 @@ func writeCoverageReportVersion(runner *tester.Runner, outPath string, perm os.F
 	if report != nil && report.TotalLines == 0 {
 		// Written for tooling that inspects it, but total_lines is 0: consumers
 		// (sky-ci) treat that as "no coverage data", not as 100%.
-		writeln(stderr, "skytest: coverage: no lines were instrumented (starlark-go-x OnExec hook not enabled); report has total_lines=0")
+		cli.Writeln(stderr, "skytest: coverage: no lines were instrumented (starlark-go-x OnExec hook not enabled); report has total_lines=0")
 	}
 	if report == nil {
-		writeln(stderr, "skytest: coverage: no data collected (starlark-go-x OnExec hook not enabled)")
-		writeln(stderr, "         To enable, uncomment the replace directive in go.mod:")
-		writeln(stderr, "         replace go.starlark.net => ../starlark-go-x/coverage-hooks")
+		cli.Writeln(stderr, "skytest: coverage: no data collected (starlark-go-x OnExec hook not enabled)")
+		cli.Writeln(stderr, "         To enable, uncomment the replace directive in go.mod:")
+		cli.Writeln(stderr, "         replace go.starlark.net => ../starlark-go-x/coverage-hooks")
 		return nil
 	}
 
@@ -563,11 +564,11 @@ func writeCoverageReportVersion(runner *tester.Runner, outPath string, perm os.F
 	if exact {
 		write = atomicfile.WriteExact
 	}
-	if err := write(outPath, data, perm); err != nil {
+	if err := cli.Write(outPath, data, perm); err != nil {
 		return fmt.Errorf("writing %s: %w", outPath, err)
 	}
 
-	writef(stderr, "skytest: coverage written to %s\n", outPath)
+	cli.Writef(stderr, "skytest: coverage written to %s\n", outPath)
 	return nil
 }
 
@@ -601,20 +602,6 @@ func coverageJSON(r *coverage.Report) coverageJSONOutput {
 	}
 }
 
-// Helper functions for writing output.
-// Write errors are intentionally ignored because:
-//  1. These functions write to stdout/stderr where there's no reasonable recovery
-//     if the terminal/pipe is broken (EPIPE, etc.)
-//  2. If we can't write error messages, we can't report the write failure either
-//  3. The exit code still reflects the actual operation status
-func writef(w io.Writer, format string, args ...any) {
-	_, _ = fmt.Fprintf(w, format, args...)
-}
-
-func writeln(w io.Writer, args ...any) {
-	_, _ = fmt.Fprintln(w, args...)
-}
-
 // runWatchMode runs tests in watch mode, re-running on file changes.
 func runWatchMode(
 	ctx context.Context,
@@ -628,32 +615,32 @@ func runWatchMode(
 	// Get root directory for watching
 	cwd, err := os.Getwd()
 	if err != nil {
-		writef(stderr, "skytest: getting working directory: %v\n", err)
+		cli.Writef(stderr, "skytest: getting working directory: %v\n", err)
 		return exitError
 	}
 
 	// Create watcher
 	watcher, err := tester.NewWatcher(cwd)
 	if err != nil {
-		writef(stderr, "skytest: creating watcher: %v\n", err)
+		cli.Writef(stderr, "skytest: creating watcher: %v\n", err)
 		return exitError
 	}
 	defer func() { _ = watcher.Close() }()
 
 	// Preludes run before every test, so editing one reruns them all.
 	if err := watcher.SetPreludes(opts.Preludes); err != nil {
-		writef(stderr, "skytest: watching preludes: %v\n", err)
+		cli.Writef(stderr, "skytest: watching preludes: %v\n", err)
 	}
 
 	// Add all test files to the watcher
 	for _, file := range files {
 		if err := watcher.Add(file); err != nil {
-			writef(stderr, "skytest: watching %s: %v\n", file, err)
+			cli.Writef(stderr, "skytest: watching %s: %v\n", file, err)
 		}
 	}
 
-	writef(stdout, "\n🔍 Watch mode active. Watching %d test file(s).\n", len(files))
-	writef(stdout, "   Press Ctrl+C to stop.\n\n")
+	cli.Writef(stdout, "\n🔍 Watch mode active. Watching %d test file(s).\n", len(files))
+	cli.Writef(stdout, "   Press Ctrl+C to stop.\n\n")
 
 	// Run initial tests
 	runTests(files, opts, sel, reporter, stdout, stderr)
@@ -670,14 +657,14 @@ func runWatchMode(
 			return exitOK
 
 		case <-sigCh:
-			writef(stdout, "\n\n👋 Stopping watch mode.\n")
+			cli.Writef(stdout, "\n\n👋 Stopping watch mode.\n")
 			return exitOK
 
 		case event := <-watcher.Events:
 			// Clear screen for fresh output
-			writef(stdout, "\033[2J\033[H") // ANSI escape to clear screen and move cursor home
+			cli.Writef(stdout, "\033[2J\033[H") // ANSI escape to clear screen and move cursor home
 
-			writef(stdout, "📝 File changed: %s\n\n", filepath.Base(event.File))
+			cli.Writef(stdout, "📝 File changed: %s\n\n", filepath.Base(event.File))
 
 			// Determine which files to run
 			var filesToRun []string
@@ -688,21 +675,21 @@ func runWatchMode(
 			}
 
 			if len(filesToRun) == 0 {
-				writef(stdout, "No affected tests to run.\n")
+				cli.Writef(stdout, "No affected tests to run.\n")
 				continue
 			}
 
 			// Refresh dependencies for changed file (in case loads changed)
 			if err := watcher.RefreshDependencies(event.File); err != nil {
-				writef(stderr, "skytest: refreshing dependencies: %v\n", err)
+				cli.Writef(stderr, "skytest: refreshing dependencies: %v\n", err)
 			}
 
 			runTests(filesToRun, opts, sel, reporter, stdout, stderr)
 
-			writef(stdout, "\n🔍 Watching for changes...\n")
+			cli.Writef(stdout, "\n🔍 Watching for changes...\n")
 
 		case err := <-watcher.Errors:
-			writef(stderr, "skytest: watcher error: %v\n", err)
+			cli.Writef(stderr, "skytest: watcher error: %v\n", err)
 		}
 	}
 }
@@ -727,7 +714,7 @@ func runTests(
 	for _, file := range files {
 		src, err := os.ReadFile(file)
 		if err != nil {
-			writef(stderr, "skytest: %v\n", err)
+			cli.Writef(stderr, "skytest: %v\n", err)
 			continue
 		}
 
@@ -754,7 +741,7 @@ func runTests(
 		switch reporter.(type) {
 		case *tester.TextReporter, *tester.GitHubReporter:
 			if err := reporter.Report(stdout, fileResult); err != nil {
-				writef(stderr, "skytest: reporting %s: %v\n", file, err)
+				cli.Writef(stderr, "skytest: reporting %s: %v\n", file, err)
 			}
 		}
 

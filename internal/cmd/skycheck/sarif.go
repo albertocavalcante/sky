@@ -5,6 +5,7 @@ import (
 
 	sarif "github.com/albertocavalcante/sarif-go"
 
+	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/sarifexport"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/version"
@@ -16,7 +17,7 @@ import (
 func outputSARIF(w, stderr io.Writer, root string, result checker.Result, contents map[string][]byte, failures []string) int {
 	report, err := sarifexport.New(root, sarifexport.UniversalLines)
 	if err != nil {
-		writef(stderr, "skycheck: %v\n", err)
+		cli.Writef(stderr, "skycheck: %v\n", err)
 		return exitError
 	}
 	report.RequireCompleteFindings()
@@ -42,7 +43,7 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 	}
 	tool := sarif.Tool{Name: "skycheck", Version: version.String(), InformationURI: "https://github.com/albertocavalcante/sky", Rules: rules}
 	if err := report.Write(w, tool); err != nil {
-		writef(stderr, "skycheck: SARIF: %v\n", err)
+		cli.Writef(stderr, "skycheck: SARIF: %v\n", err)
 		return exitError
 	}
 	if len(failures) > 0 || result.HasErrors() {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/diffutil"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -20,7 +21,7 @@ import (
 func compareStdin(stdin io.Reader, stdout, stderr io.Writer, kind filekind.Kind) int {
 	src, err := io.ReadAll(stdin)
 	if err != nil {
-		writef(stderr, "skyfmt: reading stdin: %v\n", err)
+		cli.Writef(stderr, "skyfmt: reading stdin: %v\n", err)
 		return exitError
 	}
 	if kind == "" {
@@ -47,13 +48,13 @@ func comparePaths(paths []string, stdout, stderr io.Writer, kind filekind.Kind, 
 	for _, path := range paths {
 		expanded, err := expandPath(path, excludes...)
 		if err != nil {
-			writef(stderr, "skyfmt: %v\n", err)
+			cli.Writef(stderr, "skyfmt: %v\n", err)
 			discoveryErrors++
 		}
 		files = append(files, expanded...)
 	}
 	if len(files) == 0 {
-		writeln(stderr, "skyfmt: no files to compare")
+		cli.Writeln(stderr, "skyfmt: no files to compare")
 		if discoveryErrors > 0 {
 			return exitError
 		}
@@ -70,7 +71,7 @@ func comparePaths(paths []string, stdout, stderr io.Writer, kind filekind.Kind, 
 	for _, path := range files {
 		src, err := os.ReadFile(path)
 		if err != nil {
-			writef(stderr, "skyfmt: %s: %v\n", path, err)
+			cli.Writef(stderr, "skyfmt: %s: %v\n", path, err)
 			errored++
 			continue
 		}
@@ -92,7 +93,7 @@ func comparePaths(paths []string, stdout, stderr io.Writer, kind filekind.Kind, 
 	}
 
 	// Summary always goes to stderr so stdout stays a clean diff stream.
-	writef(stderr, "\nskyfmt compare: %d agreed, %d diverged, %d unsupported, %d errored\n",
+	cli.Writef(stderr, "\nskyfmt compare: %d agreed, %d diverged, %d unsupported, %d errored\n",
 		agreed, divergent, unsupported, errored)
 	switch {
 	case errored > 0:
@@ -126,10 +127,10 @@ func reportCompare(stdout, stderr io.Writer, path string, src []byte, kind filek
 		// the migration tracker bucket.
 		return statusUnsupported
 	case btErr != nil:
-		writef(stderr, "skyfmt: %s: buildtools failed: %v\n", path, btErr)
+		cli.Writef(stderr, "skyfmt: %s: buildtools failed: %v\n", path, btErr)
 		return exitError
 	case cstErr != nil:
-		writef(stderr, "skyfmt: %s: cst failed: %v\n", path, cstErr)
+		cli.Writef(stderr, "skyfmt: %s: cst failed: %v\n", path, cstErr)
 		return exitError
 	}
 
@@ -138,7 +139,7 @@ func reportCompare(stdout, stderr io.Writer, path string, src []byte, kind filek
 	}
 
 	if err := writeUnifiedDiff(stdout, path, string(btOut), string(cstOut)); err != nil {
-		writef(stderr, "skyfmt: %s: diff render failed: %v\n", path, err)
+		cli.Writef(stderr, "skyfmt: %s: diff render failed: %v\n", path, err)
 		return exitError
 	}
 	return exitNeedsFormat

@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 
+	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 )
 
@@ -72,24 +73,24 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.BoolVar(&cfg.Quiet, "quiet", false, "suppress stdout output")
 
 	fs.Usage = func() {
-		println(stderr, "Usage: sky ci [flags]")
-		println(stderr)
-		println(stderr, "CI reporter plugin for Sky. Reads JSON test results from stdin")
-		println(stderr, "and outputs CI-specific formats (annotations, summaries, outputs).")
-		println(stderr)
-		println(stderr, "Auto-detects CI system from environment variables:")
-		println(stderr, "  GitHub Actions:  GITHUB_ACTIONS=true")
-		println(stderr, "  GitLab CI:       GITLAB_CI=true")
-		println(stderr, "  CircleCI:        CIRCLECI=true")
-		println(stderr, "  Azure DevOps:    TF_BUILD=True")
-		println(stderr, "  Jenkins:         JENKINS_URL set")
-		println(stderr)
-		println(stderr, "Examples:")
-		println(stderr, "  skytest -json . | sky ci")
-		println(stderr, "  skytest -json . | sky ci --system=github")
-		println(stderr, "  skytest -json . | sky ci --coverage-threshold=80")
-		println(stderr)
-		println(stderr, "Flags:")
+		cli.Writeln(stderr, "Usage: sky ci [flags]")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "CI reporter plugin for Sky. Reads JSON test results from stdin")
+		cli.Writeln(stderr, "and outputs CI-specific formats (annotations, summaries, outputs).")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Auto-detects CI system from environment variables:")
+		cli.Writeln(stderr, "  GitHub Actions:  GITHUB_ACTIONS=true")
+		cli.Writeln(stderr, "  GitLab CI:       GITLAB_CI=true")
+		cli.Writeln(stderr, "  CircleCI:        CIRCLECI=true")
+		cli.Writeln(stderr, "  Azure DevOps:    TF_BUILD=True")
+		cli.Writeln(stderr, "  Jenkins:         JENKINS_URL set")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Examples:")
+		cli.Writeln(stderr, "  skytest -json . | sky ci")
+		cli.Writeln(stderr, "  skytest -json . | sky ci --system=github")
+		cli.Writeln(stderr, "  skytest -json . | sky ci --coverage-threshold=80")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
 	}
 
@@ -103,7 +104,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	if err := skyconfig.ValidateCoverageThreshold(cfg.CoverageThreshold); err != nil {
-		printf(stderr, "sky-ci: --coverage-threshold: %v\n", err)
+		cli.Writef(stderr, "sky-ci: --coverage-threshold: %v\n", err)
 		return exitError
 	}
 
@@ -113,7 +114,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		switch cfg.System {
 		case SystemGitHub, SystemGitLab, SystemCircle, SystemAzure, SystemJenkins, SystemGeneric:
 		default:
-			printf(stderr, "sky-ci: unknown CI system %q\n", systemFlag)
+			cli.Writef(stderr, "sky-ci: unknown CI system %q\n", systemFlag)
 			return exitError
 		}
 	} else {
@@ -123,7 +124,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// Read JSON from stdin
 	results, err := readResults(stdin)
 	if err != nil {
-		printf(stderr, "sky-ci: reading input: %v\n", err)
+		cli.Writef(stderr, "sky-ci: reading input: %v\n", err)
 		return exitError
 	}
 
@@ -135,10 +136,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			if !set["coverage-threshold"] {
 				// The config would have supplied the threshold; do not silently
 				// skip enforcement because it could not be loaded.
-				printf(stderr, "sky-ci: loading config: %v\n", err)
+				cli.Writef(stderr, "sky-ci: loading config: %v\n", err)
 				return exitError
 			}
-			printf(stderr, "sky-ci: warning: loading config: %v\n", err)
+			cli.Writef(stderr, "sky-ci: warning: loading config: %v\n", err)
 		} else if skycfg != nil {
 			if !set["coverage-threshold"] {
 				cfg.CoverageThreshold = skycfg.Test.Coverage.FailUnder
@@ -156,7 +157,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cfg.coveredLines, cfg.totalLines = covered, total
 		coverageKnown = true
 	} else if cfg.CoverageThreshold > 0 {
-		printf(stderr, "sky-ci: --coverage-threshold set but coverage unavailable: %v\n", err)
+		cli.Writef(stderr, "sky-ci: --coverage-threshold set but coverage unavailable: %v\n", err)
 		return exitError
 	}
 
@@ -165,7 +166,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	// Process results
 	if err := handler.Handle(results, stdout, stderr); err != nil {
-		printf(stderr, "sky-ci: %v\n", err)
+		cli.Writef(stderr, "sky-ci: %v\n", err)
 		return exitError
 	}
 
@@ -175,7 +176,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	if cfg.CoverageThreshold > 0 && coverageKnown && !skyconfig.CoverageMeets(cfg.coveredLines, cfg.totalLines, cfg.CoverageThreshold) {
-		printf(stderr, "sky-ci: coverage %.1f%% is below threshold %.1f%%\n", cfg.Coverage, cfg.CoverageThreshold)
+		cli.Writef(stderr, "sky-ci: coverage %.1f%% is below threshold %.1f%%\n", cfg.Coverage, cfg.CoverageThreshold)
 		return exitFailed
 	}
 
