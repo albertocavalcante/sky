@@ -608,3 +608,23 @@ func TestCoberturaSourceDirectorySymlink(t *testing.T) {
 		t.Fatalf("output=%s", out.String())
 	}
 }
+
+func TestCoberturaSourceSymlinkRetainsMissingLexicalPath(t *testing.T) {
+	root := t.TempDir()
+	real, link := filepath.Join(root, "real"), filepath.Join(root, "link")
+	if err := os.Mkdir(real, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	report := NewReport()
+	report.AddFile(filepath.Join(link, "missing.star")).Lines.RecordHit(1)
+	var out bytes.Buffer
+	if err := (&CoberturaReporter{SourceDir: link}).Report(&out, report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `filename="missing.star"`) {
+		t.Fatalf("output=%s", out.String())
+	}
+}

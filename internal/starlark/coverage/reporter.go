@@ -438,15 +438,18 @@ func (r *CoberturaReporter) relativePath(path string) string {
 	if err != nil {
 		return path
 	}
-	// Resolve both paths when possible so a symlinked source directory and
-	// canonical paths from loaded modules share the same base.
-	if resolved, resolveErr := filepath.EvalSymlinks(source); resolveErr == nil {
-		source = resolved
-	}
-	if resolved, resolveErr := filepath.EvalSymlinks(path); resolveErr == nil {
-		path = resolved
-	}
+	// Preserve lexical containment even when a file has been deleted since
+	// coverage was collected. Otherwise, resolve both existing paths together.
 	rel, err := filepath.Rel(source, path)
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return rel
+	}
+	resolvedSource, sourceErr := filepath.EvalSymlinks(source)
+	resolvedPath, pathErr := filepath.EvalSymlinks(path)
+	if sourceErr != nil || pathErr != nil {
+		return path
+	}
+	rel, err = filepath.Rel(resolvedSource, resolvedPath)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return path
 	}
