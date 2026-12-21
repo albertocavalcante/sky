@@ -49,12 +49,20 @@ func expectQuiet(t *testing.T, w *Watcher, d time.Duration) {
 
 // drainQuiet discards events until none has arrived for d, so that a
 // leftover from an earlier step cannot stand in for the next one.
-func drainQuiet(w *Watcher, d time.Duration) {
+func drainQuiet(t *testing.T, w *Watcher, d time.Duration) {
+	t.Helper()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
 	for {
+		quiet := time.NewTimer(d)
 		select {
 		case <-w.Events:
-		case <-time.After(d):
+			quiet.Stop()
+		case <-quiet.C:
 			return
+		case <-deadline.C:
+			quiet.Stop()
+			t.Fatal("watch events did not become quiet within 10 seconds")
 		}
 	}
 }
@@ -500,11 +508,11 @@ func TestWatcher_RealFS_DependencyDeletedAndRecreated(t *testing.T) {
 			// Each body has a new length, so that the change shows even
 			// where mtimes are coarse.
 			for _, body := range []string{"x = 30\n", "x = 400\n"} {
-				drainQuiet(w, 100*time.Millisecond)
+				drainQuiet(t, w, 100*time.Millisecond)
 				atomicSave(t, h, body)
 				waitFor(t, w, h, tf)
 			}
-			drainQuiet(w, 100*time.Millisecond)
+			drainQuiet(t, w, 100*time.Millisecond)
 			writeFile(t, h, "x = 5000\n") // in-place edit
 			waitFor(t, w, h, tf)
 		})
