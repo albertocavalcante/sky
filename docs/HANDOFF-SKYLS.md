@@ -1,5 +1,7 @@
 # skyls LSP Server - Handoff Document
 
+> **Status: Historical draft.** This document records proposals or a past handoff; individual items may have changed or shipped. Verify current behavior in the [Sky documentation](https://albertocavalcante.github.io/sky/) and source before relying on it.
+
 **Date:** 2026-02-04
 **Status:** Core Features Complete, Integrated into sky CLI
 

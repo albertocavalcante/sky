@@ -1,5 +1,7 @@
 # Plugin Protocol (v1.1)
 
+> See the [plugin protocol reference](https://albertocavalcante.github.io/sky/plugins/protocol/) for the canonical guide. This repository note may lag current behavior.
+
 Sky is plugin-first. Plugins can be native executables or WASI-compatible
 WebAssembly modules. Both are invoked the same way: via args + environment,
 with JSON metadata exchanged over stdout.
