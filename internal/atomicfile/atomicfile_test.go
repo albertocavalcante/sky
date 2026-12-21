@@ -1,11 +1,42 @@
 package atomicfile
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestProbeCollisionDoesNotReplaceExistingFile(t *testing.T) {
+	dir := t.TempDir()
+	victim := filepath.Join(dir, ".u0000000000")
+	if err := os.WriteFile(victim, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sequence := append(make([]byte, 5), []byte{1, 2, 3, 4, 5}...)
+	if _, err := probeMode(dir, 0444, bytes.NewReader(sequence)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(victim); err != nil || string(got) != "keep" {
+		t.Fatalf("victim = %q, %v", got, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("probe leftovers: %v, %v", entries, err)
+	}
+}
+
+func TestReadOnlyNewFileLeavesNoProbe(t *testing.T) {
+	dir := t.TempDir()
+	if err := Write(filepath.Join(dir, "result"), []byte("content"), 0444); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "result" {
+		t.Fatalf("temporary files remain: %v, %v", entries, err)
+	}
+}
 
 func TestWriteIgnoresPredictableTmp(t *testing.T) {
 	dir := t.TempDir()

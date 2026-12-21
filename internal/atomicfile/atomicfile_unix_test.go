@@ -3,11 +3,34 @@
 package atomicfile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
 )
+
+func TestFinalModePropagatesStatFailure(t *testing.T) {
+	dir := t.TempDir()
+	parent := filepath.Join(dir, "file")
+	if err := os.WriteFile(parent, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := finalMode(dir, filepath.Join(parent, "child"), 0644)
+	if !errors.Is(err, syscall.ENOTDIR) {
+		t.Fatalf("got %v, want ENOTDIR", err)
+	}
+}
+
+func TestProbeModeHonorsUmaskForReadOnlyFiles(t *testing.T) {
+	old := syscall.Umask(0o027)
+	defer syscall.Umask(old)
+	dir := t.TempDir()
+	mode, err := finalMode(dir, filepath.Join(dir, "new"), 0444)
+	if err != nil || mode != 0440 {
+		t.Fatalf("mode = %04o, err %v; want 0440", mode, err)
+	}
+}
 
 func TestWriteExactKeepsModeDespiteUmask(t *testing.T) {
 	old := syscall.Umask(0o077)

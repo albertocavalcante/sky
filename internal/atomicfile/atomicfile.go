@@ -3,8 +3,11 @@
 package atomicfile
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -156,27 +159,40 @@ func WriteExact(path string, data []byte, mode os.FileMode) error {
 }
 
 func finalMode(dir, path string, perm os.FileMode) (os.FileMode, error) {
-	if fi, err := os.Stat(path); err == nil {
+	fi, err := os.Stat(path)
+	if err == nil {
 		return fi.Mode().Perm(), nil
 	}
-	// New file: learn the umask-applied mode by creating a probe file.
-	probe, err := os.CreateTemp(dir, ".u*")
-	if err != nil {
+	if !errors.Is(err, fs.ErrNotExist) {
 		return 0, err
 	}
-	name := probe.Name()
-	_ = probe.Close()
-	_ = os.Remove(name)
-	// CreateTemp forces 0600, so emulate the umask with a plain create.
-	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
-	if err != nil {
-		return 0, fmt.Errorf("probing umask: %w", err)
+	return probeMode(dir, perm, rand.Reader)
+}
+
+// probeMode creates an empty exclusive file with the requested bits plus
+// owner-write. The added bit makes cleanup possible on Windows even when the
+// requested mode is read-only; masking it out restores the requested mode.
+func probeMode(dir string, perm os.FileMode, random io.Reader) (os.FileMode, error) {
+	for range 100 {
+		var randomBytes [5]byte
+		if _, err := io.ReadFull(random, randomBytes[:]); err != nil {
+			return 0, fmt.Errorf("probing umask: %w", err)
+		}
+		name := filepath.Join(dir, ".u"+hex.EncodeToString(randomBytes[:]))
+		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm|0200)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("probing umask: %w", err)
+		}
+		fi, statErr := f.Stat()
+		closeErr := f.Close()
+		removeErr := os.Remove(name)
+		if err := errors.Join(statErr, closeErr, removeErr); err != nil {
+			return 0, fmt.Errorf("probing umask: %w", err)
+		}
+		return fi.Mode().Perm() & perm.Perm(), nil
 	}
-	fi, err := f.Stat()
-	_ = f.Close()
-	_ = os.Remove(name)
-	if err != nil {
-		return 0, err
-	}
-	return fi.Mode().Perm(), nil
+	return 0, fmt.Errorf("probing umask: %w", fs.ErrExist)
 }
