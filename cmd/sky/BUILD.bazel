@@ -76,4 +76,5 @@ go_test(
     name = "sky_full_test",
     srcs = ["main_test.go"],
     embed = [":sky_full_lib"],
+    deps = ["//internal/cmd/skylint"],
 )
