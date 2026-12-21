@@ -29,7 +29,10 @@ func TestEnginesHandleUnicodeAfterBackslash(t *testing.T) {
 			if _, err := engine.Format([]byte("x = \"\\雪\"\n"), "test.bzl", filekind.KindBzl); err == nil {
 				t.Fatal("expected invalid escape to be rejected")
 			}
-			for _, src := range []string{"x = r\"\\雪\"\n", "x = \"\\\\雪\"\n", "x = \"雪\"\n"} {
+			for _, src := range []string{
+				"x = r\"\\雪\"\n", "x = r'\"\\雪'\n", "x = r'''\\雪'''\n",
+				"x = \"\\\\雪\"\n", "x = \"雪\"\n", "x = 1  # \\雪\n",
+			} {
 				if _, err := engine.Format([]byte(src), "test.bzl", filekind.KindBzl); err != nil {
 					t.Fatalf("valid source %q: %v", src, err)
 				}

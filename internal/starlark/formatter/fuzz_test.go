@@ -2,6 +2,7 @@ package formatter_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -50,6 +51,7 @@ func addFuzzSeeds(f *testing.F) {
 	}
 	// #434: raw invalid UTF-8 in a string used to panic the buildtools printer.
 	f.Add(kindIndex[filekind.KindBzl], []byte("a = 'single \"q\"'\nb = \"tab\\\xc4\xc6yt nl\\n bs\\\\ q\\\"\"\nc = '''triple\nline'''\nd = r'raw\\d'\ne = 'it\\'s'\n"))
+	f.Add(kindIndex[filekind.KindBzl], []byte("x = \"\\雪\"\n"))
 }
 
 func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
@@ -95,6 +97,12 @@ func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
 		return
 	}
 	out, err := checkIdempotent(t, e, data, kind)
+	if err != nil && strings.Contains(err.Error(), "invalid non-ASCII escape") {
+		options := syntax.FileOptions{Types: syntax.TypesParseOnly}
+		if _, parseErr := options.Parse(path, data, 0); parseErr != nil {
+			return // buildtools accepts an escape the Starlark parser rejects
+		}
+	}
 	if e == formatter.Buildtools && errors.Is(err, formatter.ErrInvalidFormattedOutput) {
 		return
 	}

@@ -3,7 +3,11 @@ package formatter
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"unicode/utf8"
+
+	"github.com/albertocavalcante/starlark-cst-go/lexer"
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -12,6 +16,37 @@ import (
 func validateSource(src []byte, path string) error {
 	if !utf8.Valid(src) {
 		return fmt.Errorf("parsing %s: invalid UTF-8", path)
+	}
+	// Buildtools' printer indexes a byte-sized table for escaped runes. Avoid
+	// sending invalid non-ASCII escapes to it; raw strings and doubled
+	// backslashes remain valid. The cheap scan avoids lexing ordinary files.
+	suspicious := false
+	for i := 0; i+1 < len(src); i++ {
+		if src[i] == '\\' && src[i+1] >= utf8.RuneSelf {
+			suspicious = true
+			break
+		}
+	}
+	if !suspicious {
+		return nil
+	}
+	tokens, _ := lexer.Lex(src)
+	for _, token := range tokens {
+		if token.Kind != syntax.KindString && token.Kind != syntax.KindBytes {
+			continue
+		}
+		quote := strings.IndexAny(token.Text, "\"'")
+		if quote < 0 || strings.ContainsAny(token.Text[:quote], "rR") {
+			continue
+		}
+		for i := quote + 1; i+1 < len(token.Text); i++ {
+			if token.Text[i] == '\\' {
+				i++
+				if token.Text[i] >= utf8.RuneSelf {
+					return fmt.Errorf("parsing %s: invalid non-ASCII escape", path)
+				}
+			}
+		}
 	}
 	return nil
 }
