@@ -150,7 +150,11 @@ func TestInjectedClassifierReachesWorkspace(t *testing.T) {
 	s := NewServerWithDialect(nil, cls, nil)
 	s.rootURI = pathToURI(root)
 	s.indexSavedDocument(pathToURI(path), "dish = 1")
-	if !seen.Load() || len(s.ensureWorkspace().Search("dish")) != 1 {
+	if seen.Load() {
+		t.Fatal("saved symbols were parsed before a workspace query")
+	}
+	results := s.ensureWorkspace().Search("dish")
+	if !seen.Load() || len(results) != 1 || results[0].Name != "dish" || results[0].Location.Uri != pathToURI(path) {
 		t.Fatal("workspace did not classify and index the saved file")
 	}
 }
