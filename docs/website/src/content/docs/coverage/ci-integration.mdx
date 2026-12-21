@@ -8,7 +8,7 @@ import { Tabs, TabItem, Aside, Steps, Card, CardGrid } from '@astrojs/starlight/
 # CI Integration
 
 <Aside type="caution">
-The Quick Setup and GitHub Actions sections target the current Sky source build. The remaining platform, service, badge, and cache examples are older recipes awaiting verification under [#135](https://github.com/albertocavalcante/sky/issues/135).
+The Quick Setup and CI platform sections target the current Sky source build. The service, badge, and cache examples further down are older recipes awaiting verification under [#135](https://github.com/albertocavalcante/sky/issues/135).
 </Aside>
 
 ## Quick Setup
@@ -101,193 +101,105 @@ The XML contains test results. The separate `coverage.json` is the raw coverage 
 
 ## GitLab CI
 
-### Basic Coverage
+Add this job to your pipeline on a runner with the current Sky tools installed as described in Quick Setup. Generate a fresh report directory so a failed test run does not publish an older report.
 
 ```yaml title=".gitlab-ci.yml"
-stages:
-  - test
-
 test:
   stage: test
-  image: golang:1.22
-  before_script:
-    - go install github.com/example/sky/cmd/skytest@latest
   script:
-    - skytest --coverage --coverage-output=coverage.xml tests/
+    - |
+      mkdir -p .sky-ci-coverage &&
+      rm -f .sky-ci-coverage/coverage.xml .sky-ci-coverage/coverage.json &&
+      skytest -coverage -coverprofile .sky-ci-coverage/coverage.json -r tests/ &&
+      skycov -format=cobertura -o .sky-ci-coverage/coverage.xml .sky-ci-coverage/coverage.json &&
+      skycov -min=80 .sky-ci-coverage/coverage.json
   artifacts:
+    paths:
+      - .sky-ci-coverage/coverage.xml
     reports:
       coverage_report:
         coverage_format: cobertura
-        path: coverage.xml
-  coverage: '/Coverage: (\d+\.?\d*)%/'
+        path: .sky-ci-coverage/coverage.xml
+  coverage: '/Total: ([0-9]+(?:\.[0-9]+)?)%/'
 ```
 
-### Coverage Visualization in MRs
+The `coverage` expression extracts the total percentage from skycov's text
+output. The separate Cobertura report supplies line annotations in merge
+request diffs. See [GitLab coverage reporting](https://docs.gitlab.com/ci/testing/code_coverage/coverage_reporting/)
+and [coverage visualization](https://docs.gitlab.com/ci/testing/code_coverage/coverage_visualization/).
 
-GitLab automatically shows coverage diff in merge requests when using Cobertura:
-
-```yaml title=".gitlab-ci.yml"
-test:
-  stage: test
-  image: golang:1.22
-  script:
-    - go install github.com/example/sky/cmd/skytest@latest
-    - skytest --coverage --coverage-output=coverage.xml tests/
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: coverage.xml
-```
-
-The MR diff view will show:
-- Green highlighting for covered new lines
-- Red highlighting for uncovered new lines
-- Coverage percentage change
-
-### With Coverage Threshold
-
-```yaml title=".gitlab-ci.yml"
-test:
-  stage: test
-  script:
-    - skytest --coverage --coverage-output=coverage.xml --coverage-fail-under=80 tests/
-  allow_failure: false
-```
+GitLab uploads report artifacts even when a job fails. The cleanup step
+removes previous generated profiles and reports before the test runs.
 
 ---
 
 ## Jenkins
 
-### Declarative Pipeline
+On a provisioned agent, add this stage to your declarative pipeline after checkout:
 
 ```groovy title="Jenkinsfile"
-pipeline {
-    agent any
-
-    tools {
-        go 'go-1.22'
-    }
-
-    stages {
-        stage('Install') {
-            steps {
-                sh 'go install github.com/example/sky/cmd/skytest@latest'
-            }
-        }
-
-        stage('Test') {
-            steps {
-                sh 'skytest --coverage --coverage-output=coverage.xml tests/'
-            }
-            post {
-                always {
-                    cobertura coberturaReportFile: 'coverage.xml',
-                              onlyStable: false,
-                              failNoReports: true,
-                              sourceEncoding: 'UTF-8'
-                }
-            }
-        }
+stage('Starlark coverage') {
+    steps {
+        sh 'skytest -coverage -coverprofile coverage.json -r tests/'
+        sh 'skycov -format=cobertura -o coverage.xml -min=80 coverage.json'
+        archiveArtifacts artifacts: 'coverage.xml'
     }
 }
 ```
 
-### Scripted Pipeline
-
-```groovy title="Jenkinsfile"
-node {
-    stage('Checkout') {
-        checkout scm
-    }
-
-    stage('Install') {
-        sh 'go install github.com/example/sky/cmd/skytest@latest'
-    }
-
-    stage('Test') {
-        sh 'skytest --coverage --coverage-output=coverage.xml tests/'
-    }
-
-    stage('Publish Coverage') {
-        cobertura coberturaReportFile: 'coverage.xml',
-                  onlyStable: false,
-                  failNoReports: true,
-                  sourceEncoding: 'UTF-8',
-                  lineCoverageTargets: '80, 60, 0',
-                  conditionalCoverageTargets: '80, 60, 0'
-    }
-}
-```
-
-<Aside type="note">
-Requires the [Cobertura Plugin](https://plugins.jenkins.io/cobertura/) for Jenkins.
-</Aside>
+The pipeline stops on a failing shell step and archives the Cobertura file
+after successful testing and threshold enforcement. See
+[Jenkins Pipeline basics](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/).
 
 ---
 
 ## Azure DevOps
 
+Provision the Sky tools and the .NET SDK prerequisite for the coverage
+publishing task before adding these steps to the build pipeline.
+
 ```yaml title="azure-pipelines.yml"
-trigger:
-  - main
-
-pool:
-  vmImage: 'ubuntu-latest'
-
 steps:
-  - task: GoTool@0
-    inputs:
-      version: '1.22'
-    displayName: 'Set up Go'
-
-  - script: go install github.com/example/sky/cmd/skytest@latest
-    displayName: 'Install Sky'
-
-  - script: skytest --coverage --coverage-output=coverage.xml tests/
-    displayName: 'Run tests with coverage'
+  - bash: |
+      skytest -coverage -coverprofile coverage.json -r tests/ &&
+      skycov -format=cobertura -o coverage.xml -min=80 coverage.json
+    displayName: 'Collect and check Starlark coverage'
 
   - task: PublishCodeCoverageResults@2
     inputs:
       summaryFileLocation: '$(System.DefaultWorkingDirectory)/coverage.xml'
-      codecoverageTool: 'Cobertura'
+      pathToSources: '$(System.DefaultWorkingDirectory)'
+      failIfCoverageEmpty: true
     displayName: 'Publish coverage'
 ```
+
+For configuration and prerequisites, see the
+[Publish Code Coverage Results v2 task](https://learn.microsoft.com/en-us/azure/devops/pipelines/tasks/reference/publish-code-coverage-results-v2?view=azure-pipelines).
 
 ---
 
 ## CircleCI
 
+Add the following steps after checkout and Sky tool provisioning in your job:
+
 ```yaml title=".circleci/config.yml"
-version: 2.1
-
-orbs:
-  go: circleci/go@1.7
-  codecov: codecov/codecov@3
-
-jobs:
-  test:
-    executor:
-      name: go/default
-      tag: '1.22'
-    steps:
-      - checkout
-      - run:
-          name: Install Sky
-          command: go install github.com/example/sky/cmd/skytest@latest
-      - run:
-          name: Run tests
-          command: skytest --coverage --coverage-output=coverage.xml tests/
-      - store_artifacts:
-          path: coverage.xml
-      - codecov/upload:
-          file: coverage.xml
-
-workflows:
-  test:
-    jobs:
-      - test
+steps:
+  - run:
+      name: Collect and check Starlark coverage
+      command: |
+        mkdir -p .sky-ci-coverage &&
+        rm -f .sky-ci-coverage/coverage.xml .sky-ci-coverage/coverage.json &&
+        skytest -coverage -coverprofile .sky-ci-coverage/coverage.json -r tests/ &&
+        skycov -format=cobertura -o .sky-ci-coverage/coverage.xml -min=80 .sky-ci-coverage/coverage.json
+  - store_artifacts:
+      path: .sky-ci-coverage
+      destination: starlark-coverage
 ```
+
+CircleCI can save artifacts even after a failed command. The generated
+profile and XML report from any previous run are removed before testing.
+Use a directory reserved for these generated files; CircleCI stores its contents.
+See [CircleCI configuration reference](https://circleci.com/docs/reference/configuration-reference/#store_artifacts).
 
 ---
 
