@@ -7,16 +7,28 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 )
 
-// InferExprType infers the type of a Starlark expression.
+// InferExprType infers the type of a Starlark expression without scope
+// information: every builtin name is taken to refer to the builtin.
 // Returns Unknown if the type cannot be determined.
 func InferExprType(expr build.Expr) TypeRef {
+	return InferExprTypeInScope(expr, nil)
+}
+
+// InferExprTypeInScope infers the type of a Starlark expression that appears
+// in scope. A name bound there hides the builtin of the same name.
+// Returns Unknown if the type cannot be determined.
+func InferExprTypeInScope(expr build.Expr, scope *Scope) TypeRef {
+	return scope.infer(expr)
+}
+
+func (s *Scope) infer(expr build.Expr) TypeRef {
 	if expr == nil {
 		return Unknown()
 	}
 
 	switch e := expr.(type) {
 	case *build.ParenExpr:
-		return InferExprType(e.X)
+		return s.infer(e.X)
 
 	case *build.LiteralExpr:
 		return inferLiteral(e)
@@ -25,39 +37,42 @@ func InferExprType(expr build.Expr) TypeRef {
 		return Str()
 
 	case *build.ListExpr:
-		return inferList(e)
+		return s.inferList(e)
 
 	case *build.DictExpr:
-		return inferDict(e)
+		return s.inferDict(e)
 
 	case *build.TupleExpr:
-		return inferTuple(e)
+		return s.inferTuple(e)
 
 	case *build.SetExpr:
-		return inferSet(e)
+		return s.inferSet(e)
 
 	case *build.CallExpr:
-		return inferCall(e)
+		return s.inferCall(e)
 
 	case *build.BinaryExpr:
-		return inferBinary(e)
+		return s.inferBinary(e)
 
 	case *build.UnaryExpr:
-		return inferUnary(e)
+		return s.inferUnary(e)
 
 	case *build.IndexExpr:
-		return inferIndex(e)
+		return s.inferIndex(e)
 
 	case *build.SliceExpr:
-		return inferSlice(e)
+		return s.inferSlice(e)
 
 	case *build.Comprehension:
-		return inferComprehension(e)
+		return s.inferComprehension(e)
 
 	case *build.ConditionalExpr:
-		return inferConditional(e)
+		return s.inferConditional(e)
 
 	case *build.Ident:
+		if s.binds(e.Name) {
+			return Unknown()
+		}
 		// Check for builtin constants
 		switch e.Name {
 		case "True", "False":
@@ -98,71 +113,77 @@ func inferLiteral(e *build.LiteralExpr) TypeRef {
 }
 
 // inferList infers the type of a list literal.
-func inferList(e *build.ListExpr) TypeRef {
+func (s *Scope) inferList(e *build.ListExpr) TypeRef {
 	if len(e.List) == 0 {
 		return List(Unknown())
 	}
 
 	var types []TypeRef
 	for _, elem := range e.List {
-		types = append(types, InferExprType(elem))
+		types = append(types, s.infer(elem))
 	}
 	return List(Union(types...))
 }
 
 // inferDict infers the type of a dict literal.
-func inferDict(e *build.DictExpr) TypeRef {
+func (s *Scope) inferDict(e *build.DictExpr) TypeRef {
 	if len(e.List) == 0 {
 		return Dict(Unknown(), Unknown())
 	}
 
 	var keys, values []TypeRef
 	for _, item := range e.List {
-		keys = append(keys, InferExprType(item.Key))
-		values = append(values, InferExprType(item.Value))
+		keys = append(keys, s.infer(item.Key))
+		values = append(values, s.infer(item.Value))
 	}
 	return Dict(Union(keys...), Union(values...))
 }
 
 // inferTuple infers the type of a tuple literal.
-func inferTuple(e *build.TupleExpr) TypeRef {
+func (s *Scope) inferTuple(e *build.TupleExpr) TypeRef {
 	elemTypes := make([]TypeRef, len(e.List))
 	for i, elem := range e.List {
-		elemTypes[i] = InferExprType(elem)
+		elemTypes[i] = s.infer(elem)
 	}
 	return Tuple(elemTypes...)
 }
 
 // inferSet infers the type of a set literal.
-func inferSet(e *build.SetExpr) TypeRef {
+func (s *Scope) inferSet(e *build.SetExpr) TypeRef {
 	if len(e.List) == 0 {
 		return Set(Unknown())
 	}
 
 	var types []TypeRef
 	for _, elem := range e.List {
-		types = append(types, InferExprType(elem))
+		types = append(types, s.infer(elem))
 	}
 	return Set(Union(types...))
 }
 
 // inferCall infers the type of a function call.
-func inferCall(e *build.CallExpr) TypeRef {
+func (s *Scope) inferCall(e *build.CallExpr) TypeRef {
 	switch fn := e.X.(type) {
 	case *build.Ident:
+		if s.binds(fn.Name) {
+			// A user binding hides the builtin; its result type is not known.
+			return Unknown()
+		}
 		// Calls whose result type depends on their arguments take
 		// precedence over the generic builtin return table.
 		switch fn.Name {
 		case "abs":
 			if len(e.List) == 1 {
-				if argType := InferExprType(e.List[0]); isFloatType(argType) {
-					return Float()
+				// abs keeps the numeric type of its argument.
+				if argType := s.infer(e.List[0]); isNumericType(argType) {
+					return argType
 				}
 			}
+			return Unknown()
 		case "list":
 			// If argument is known, we might be able to infer element type
 			if len(e.List) > 0 {
-				argType := InferExprType(e.List[0])
+				argType := s.infer(e.List[0])
 				if elemType := IterElementType(argType); elemType != nil {
 					return List(elemType)
 				}
@@ -179,7 +200,7 @@ func inferCall(e *build.CallExpr) TypeRef {
 						allKeyword = false
 						break
 					}
-					valType := InferExprType(assign.RHS)
+					valType := s.infer(assign.RHS)
 					if valType.IsUnknown() {
 						// One unknown value makes the whole value type unknown.
 						valTypes = []TypeRef{Unknown()}
@@ -199,7 +220,7 @@ func inferCall(e *build.CallExpr) TypeRef {
 			if len(e.List) > 0 {
 				// tuple(x) keeps the arity of a tuple argument; otherwise the
 				// length is unknown, so the result is an unspecialized tuple.
-				argType := InferExprType(e.List[0])
+				argType := s.infer(e.List[0])
 				if n, ok := argType.(*NamedType); ok && n.Name == "tuple" {
 					return argType
 				}
@@ -207,7 +228,7 @@ func inferCall(e *build.CallExpr) TypeRef {
 			}
 		case "set":
 			if len(e.List) > 0 {
-				argType := InferExprType(e.List[0])
+				argType := s.infer(e.List[0])
 				if elemType := IterElementType(argType); elemType != nil {
 					return Set(elemType)
 				}
@@ -216,7 +237,7 @@ func inferCall(e *build.CallExpr) TypeRef {
 			return &NamedType{Name: "struct"}
 		case "depset":
 			if len(e.List) > 0 {
-				argType := InferExprType(e.List[0])
+				argType := s.infer(e.List[0])
 				if elemType := IterElementType(argType); elemType != nil {
 					return &NamedType{Name: "depset", Args: []TypeRef{elemType}}
 				}
@@ -232,7 +253,7 @@ func inferCall(e *build.CallExpr) TypeRef {
 	case *build.DotExpr:
 		// Method calls: x.method()
 		// We could infer based on known method return types
-		return inferMethodCall(fn, e.List)
+		return s.inferMethodCall(fn, e.List)
 	}
 
 	return Unknown()
@@ -274,8 +295,8 @@ var stringMethods = map[string]TypeRef{
 }
 
 // inferMethodCall infers the return type for a known receiver.
-func inferMethodCall(dot *build.DotExpr, args []build.Expr) TypeRef {
-	recv, ok := InferExprType(dot.X).(*NamedType)
+func (s *Scope) inferMethodCall(dot *build.DotExpr, args []build.Expr) TypeRef {
+	recv, ok := s.infer(dot.X).(*NamedType)
 	if !ok {
 		return Unknown()
 	}
@@ -322,7 +343,7 @@ func inferMethodCall(dot *build.DotExpr, args []build.Expr) TypeRef {
 			return None()
 		case "get", "setdefault", "pop":
 			if len(args) > 1 {
-				return Union(value, InferExprType(args[1]))
+				return Union(value, s.infer(args[1]))
 			}
 			if method == "get" || method == "setdefault" {
 				return Union(value, None())
@@ -334,7 +355,7 @@ func inferMethodCall(dot *build.DotExpr, args []build.Expr) TypeRef {
 }
 
 // inferBinary infers the type of a binary operation.
-func inferBinary(e *build.BinaryExpr) TypeRef {
+func (s *Scope) inferBinary(e *build.BinaryExpr) TypeRef {
 	op := e.Op
 
 	// Comparison operators always return bool
@@ -346,16 +367,16 @@ func inferBinary(e *build.BinaryExpr) TypeRef {
 		// In Starlark, 'and' returns the first falsy or the last value
 		// 'or' returns the first truthy or the last value
 		// For type inference, we can say it returns one of the types
-		leftType := InferExprType(e.X)
-		rightType := InferExprType(e.Y)
+		leftType := s.infer(e.X)
+		rightType := s.infer(e.Y)
 		if leftType.Equal(rightType) {
 			return leftType
 		}
 		return Union(leftType, rightType)
 	}
 
-	leftType := InferExprType(e.X)
-	rightType := InferExprType(e.Y)
+	leftType := s.infer(e.X)
+	rightType := s.infer(e.Y)
 
 	switch op {
 	case "+":
@@ -466,12 +487,12 @@ func inferBinary(e *build.BinaryExpr) TypeRef {
 }
 
 // inferUnary infers the type of a unary operation.
-func inferUnary(e *build.UnaryExpr) TypeRef {
+func (s *Scope) inferUnary(e *build.UnaryExpr) TypeRef {
 	switch e.Op {
 	case "not":
 		return Bool()
 	case "-", "+":
-		innerType := InferExprType(e.X)
+		innerType := s.infer(e.X)
 		if isNumericType(innerType) {
 			return innerType
 		}
@@ -483,8 +504,8 @@ func inferUnary(e *build.UnaryExpr) TypeRef {
 }
 
 // inferIndex infers the type of an index expression (e.g., x[i]).
-func inferIndex(e *build.IndexExpr) TypeRef {
-	baseType := InferExprType(e.X)
+func (s *Scope) inferIndex(e *build.IndexExpr) TypeRef {
+	baseType := s.infer(e.X)
 
 	// String indexing returns string
 	if isStringType(baseType) {
@@ -518,8 +539,8 @@ func inferIndex(e *build.IndexExpr) TypeRef {
 }
 
 // inferSlice infers the type of a slice expression (e.g., x[i:j]).
-func inferSlice(e *build.SliceExpr) TypeRef {
-	baseType := InferExprType(e.X)
+func (s *Scope) inferSlice(e *build.SliceExpr) TypeRef {
+	baseType := s.infer(e.X)
 
 	// Slicing preserves the collection type
 	if isStringType(baseType) {
@@ -537,18 +558,19 @@ func inferSlice(e *build.SliceExpr) TypeRef {
 }
 
 // inferComprehension infers the type of a list/dict/set comprehension.
-func inferComprehension(e *build.Comprehension) TypeRef {
+func (s *Scope) inferComprehension(e *build.Comprehension) TypeRef {
+	s = s.newComprehensionScope(e)
 	// Determine if it's a list, dict, or set comprehension
 	// based on the body expression
 	switch body := e.Body.(type) {
 	case *build.KeyValueExpr:
 		// Dict comprehension
-		keyType := InferExprType(body.Key)
-		valType := InferExprType(body.Value)
+		keyType := s.infer(body.Key)
+		valType := s.infer(body.Value)
 		return Dict(keyType, valType)
 	default:
 		// List comprehension (or generator)
-		elemType := InferExprType(e.Body)
+		elemType := s.infer(e.Body)
 		// Check if curly braces indicate set comprehension
 		// The AST doesn't distinguish easily, so we assume list
 		if e.Curly {
@@ -559,9 +581,9 @@ func inferComprehension(e *build.Comprehension) TypeRef {
 }
 
 // inferConditional infers the type of a conditional expression (x if cond else y).
-func inferConditional(e *build.ConditionalExpr) TypeRef {
-	thenType := InferExprType(e.Then)
-	elseType := InferExprType(e.Else)
+func (s *Scope) inferConditional(e *build.ConditionalExpr) TypeRef {
+	thenType := s.infer(e.Then)
+	elseType := s.infer(e.Else)
 
 	if thenType.Equal(elseType) {
 		return thenType

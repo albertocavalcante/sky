@@ -486,3 +486,26 @@ func TestInlayHintsFunctionScopeOutsideRange(t *testing.T) {
 		t.Fatalf("got %+v", hints)
 	}
 }
+
+func TestInlayHints_ShadowedBuiltinsAndAbs(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		want          []string
+	}{
+		{"shadowed by def", "def len(x):\n    return \"s\"\naa = len(1)\n", nil},
+		{"shadowed by parameter", "def f(len):\n    aa = len(1)\nbb = len(1)\n", []string{": int"}},
+		{"shadowed loop iterable", "def f(range):\n    for item in range(3):\n        pass\n", nil},
+		{"abs", "def area(radius):\n    delta = abs(radius - 1.5)\n    return delta\nmeasured = 2.5\nerror = abs(measured)\n", []string{": float"}},
+		{"optional callback", "callback = f()  # type: ((int) -> str) | None\n", []string{": ((int) -> str) | None"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, hint := range getInlayHints(t, tc.content) {
+				got = append(got, hint.Label.Value.(string))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("hints = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

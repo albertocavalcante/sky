@@ -169,7 +169,7 @@ func TestInferExprType_Builtins(t *testing.T) {
 		{"list()", "list[Unknown]"},
 		{"dict()", "dict[Unknown, Unknown]"},
 		{"tuple()", "tuple"},
-		{"abs(x)", "int"},
+		{"abs(x)", "Unknown"},
 	}
 
 	for _, tt := range tests {
