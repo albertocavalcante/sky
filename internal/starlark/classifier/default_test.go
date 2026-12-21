@@ -471,3 +471,13 @@ func TestRepoVendorDistinctKinds(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitBuildSuffixDoesNotBroadenDiscovery(t *testing.T) {
+	got, err := NewDefaultClassifier().Classify("BUILD.zlib")
+	if err != nil || got.FileKind != filekind.KindBUILD || got.Dialect != "bazel" {
+		t.Fatalf("classification=%+v err=%v", got, err)
+	}
+	if filekind.IsStarlarkFile("BUILD.zlib") {
+		t.Fatal("explicit-only name was added to directory discovery")
+	}
+}

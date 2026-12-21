@@ -179,3 +179,10 @@ func TestHeaderNamesSymlinkedWorkingDirectory(t *testing.T) {
 		t.Errorf("headerNames = %q, %q; want a/f.bzl, b/f.bzl", from, to)
 	}
 }
+
+func TestUnifiedFileSpaceHeaderHasTabDelimiter(t *testing.T) {
+	got := UnifiedFile("my file.star", []byte("x=1\n"), []byte("x = 1\n"))
+	if !strings.Contains(got, "--- a/my file.star\t\n+++ b/my file.star\t\n") {
+		t.Fatalf("ambiguous patch headers: %q", got)
+	}
+}

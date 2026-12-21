@@ -365,3 +365,16 @@ func TestRun_CSTDoesNotWriteBrokenSource(t *testing.T) {
 		t.Fatalf("source changed: %q, %v", got, err)
 	}
 }
+
+func TestDiffOverlappingPathsProducesOnePatch(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "a.star")
+	if err := os.WriteFile(path, []byte("x=1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"-d", root, path}, nil, &out, &stderr)
+	if code != exitOK || strings.Count(out.String(), "--- ") != 1 {
+		t.Fatalf("exit=%d diff=%q stderr=%q", code, out.String(), stderr.String())
+	}
+}
