@@ -24,6 +24,37 @@ func newBundledServer() *Server {
 	return NewServerWithDialect(nil, classifier.NewDefaultClassifier(), dialects.NewProvider())
 }
 
+func TestBazelWrapperPrivateImplementationRename(t *testing.T) {
+	for _, tc := range []struct {
+		name, prefix, constructor, suffix string
+		accept                            bool
+	}{
+		{"builtin rule", "", "rule(implementation = _impl)", "", true},
+		{"shadowed rule", "rule = make_factory()\n", "rule(implementation = _impl)", "", false},
+		{"unknown factory", "", "make_factory(implementation = _impl)", "", false},
+		{"initializer callback", "", "rule(implementation = _impl, initializer = _impl)", "", false},
+		{"exported alias", "", "rule(implementation = _impl)", "public = _impl\n", false},
+		{"rebound rule object", "", "rule(implementation = _impl)", "_rule = other\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newBundledServer()
+			uri := "file:///wrapper.bzl"
+			code := tc.prefix + "def _impl(ctx):\n    return ctx\n_rule = " + tc.constructor + "\ndef macro(name, **kwargs):\n    _rule(name = name, **kwargs)\n" + tc.suffix
+			openDoc(s, uri, code)
+			line := uint32(strings.Count(tc.prefix, "\n"))
+			params, _ := json.Marshal(protocol.RenameParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: line, Character: 11}, NewName: "context"})
+			result, err := s.handleRename(context.Background(), params)
+			if tc.accept {
+				if err != nil || result == nil {
+					t.Fatalf("rename = %v, %v", result, err)
+				}
+			} else if err == nil {
+				t.Fatalf("expected conservative refusal, got %v", result)
+			}
+		})
+	}
+}
+
 func TestGetDialectAndKind_Star(t *testing.T) {
 	server := newBundledServer()
 

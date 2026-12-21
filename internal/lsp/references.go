@@ -361,8 +361,9 @@ const (
 
 // callResolver resolves callees lexically, by binding rather than by name.
 type callResolver struct {
-	scan *lexicalScan
-	occ  map[build.Expr]lexicalOccurrence
+	scan            *lexicalScan
+	occ             map[build.Expr]lexicalOccurrence
+	foreignBindings map[build.Expr]bool
 }
 
 // newCallResolver prepares the resolution of the callees of calls.
@@ -417,6 +418,9 @@ func (r *callResolver) callee(call *build.CallExpr) (build.Expr, calleeKind) {
 		}
 		if r.scan.counts[scope][fn.Name] != 1 {
 			return nil, calleeUnknown
+		}
+		if r.foreignBindings[r.scan.binds[scope][fn.Name]] {
+			return nil, calleeForeign
 		}
 		switch b := r.scan.binds[scope][fn.Name].(type) {
 		case *build.DefStmt:
@@ -479,6 +483,10 @@ func namedParam(fn build.Expr, name string) bool {
 // a call the rename cannot handle safely (see renameEdits), which references
 // simply leave out. An empty newName checks no collisions.
 func keywordSites(file *build.File, target symbolTarget, newName string) (*lexicalScan, []*build.Ident, error) {
+	return keywordSitesWithForeign(file, target, newName, nil)
+}
+
+func keywordSitesWithForeign(file *build.File, target symbolTarget, newName string, foreign map[build.Expr]bool) (*lexicalScan, []*build.Ident, error) {
 	fn, _ := target.scope.(build.Expr) // the def or lambda owning a parameter
 	if !namedParam(fn, target.name) {
 		fn = nil
@@ -535,6 +543,7 @@ func keywordSites(file *build.File, target symbolTarget, newName string) (*lexic
 	var labels []*build.Ident
 	var unresolved, conflict, escaped, attributeCollision string
 	resolver := newCallResolverScan(scan)
+	resolver.foreignBindings = foreign
 	kwargs := hasKwargsParam(fn)
 	for _, call := range calls {
 		own := keywordLabels(call, target.name)
@@ -659,7 +668,11 @@ func attributeRoot(e build.Expr) *build.Ident {
 // receiving a newName= label is treated the same way. Calls in other files
 // cannot be seen and are not renamed.
 func renameEdits(lines *lineIndex, file *build.File, target symbolTarget, newName string) ([]protocol.TextEdit, error) {
-	scan, labels, err := keywordSites(file, target, newName)
+	return renameEditsWithForeign(lines, file, target, newName, nil)
+}
+
+func renameEditsWithForeign(lines *lineIndex, file *build.File, target symbolTarget, newName string, foreign map[build.Expr]bool) ([]protocol.TextEdit, error) {
+	scan, labels, err := keywordSitesWithForeign(file, target, newName, foreign)
 	if err != nil {
 		return nil, err
 	}

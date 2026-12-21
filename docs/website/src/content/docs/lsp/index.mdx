@@ -343,12 +343,14 @@ Rename refuses, with a message, when it cannot prove the edit is safe:
 - The load string is not a plain literal, such as `r"foo"` or one with escapes.
 - A type annotation mentions the old or new name.
 - The binding is public at file scope, or is a parameter of a file-scope
-  function. The server cannot yet establish that all workspace loads and
-  keyword callers are accounted for; it names known importing files when it can.
+  function that could escape the file. The server cannot yet establish that
+  all workspace loads and keyword callers are accounted for; it names known
+  importing files when it can. A private Bazel rule implementation can be
+  renamed when its uses prove it cannot escape as a keyword-callable function.
 
 <Aside type="caution">
 Rename edits only the current file. Cross-file edits are not yet supported, so
-potentially exported bindings and file-scope function parameters are refused
+potentially exported bindings and escaping file-scope function parameters are refused
 even when no importer is currently known.
 </Aside>
 
