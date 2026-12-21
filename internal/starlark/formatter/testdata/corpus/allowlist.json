@@ -48,14 +48,6 @@
     "output_sha256": "9cf3bf558981f44580dbe25391214706df7d29b0ec608e008ac66881eb662e30"
   },
   {
-    "file": "bazel/build/no_final_newline.BUILD.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "A missing final newline is not added",
-    "issue": "#183",
-    "output_sha256": "7cb4a49a3f8983b1380abef9377524570b5f1b9f7a47b3e52924f031d1b16d2a"
-  },
-  {
     "file": "bazel/build/package_decl_messy.BUILD.txt",
     "engine": "cst",
     "oracle": "buildifier",
@@ -91,9 +83,9 @@
     "file": "bazel/build/whitespace_messy.BUILD.txt",
     "engine": "cst",
     "oracle": "buildifier",
-    "reason": "Tab indentation is kept (buildifier re-indents with four spaces) and trailing blank lines at end of file are not removed",
-    "issue": "#149, #150",
-    "output_sha256": "17acd246789314d5105fd2cd910c471c680e0f4e8f13258bf94f7261ba57e22c"
+    "reason": "Tab indentation is kept (buildifier re-indents with four spaces)",
+    "issue": "#149",
+    "output_sha256": "aed17e88f2a8aa0264a3fa1bcdf4fa02972a8135e40c6b70c0e858fbf630596b"
   },
   {
     "file": "bazel/bzl/blank_lines_messy.bzl.txt",

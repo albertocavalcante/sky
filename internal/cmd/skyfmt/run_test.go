@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -326,5 +327,21 @@ func TestRun_CheckDiff(t *testing.T) {
 		if code := RunWithIO(context.Background(), append([]string{"-check", "-d"}, paths...), bytes.NewBufferString(content), &stdout, &stderr); code != exitNeedsFormat || !bytes.Contains(stdout.Bytes(), []byte("+x = 1")) {
 			t.Errorf("paths %v: exit %d, stdout %q, stderr %q", paths, code, stdout.String(), stderr.String())
 		}
+	}
+}
+
+func TestRun_CSTDoesNotWriteBrokenSource(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "broken.star")
+	source := []byte("x= [1, 2\n")
+	if err := os.WriteFile(file, source, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"-engine=cst", "-w", file}, nil, &stdout, &stderr); code != exitError || !strings.Contains(stderr.String(), "syntax error") {
+		t.Errorf("exit %d: %s", code, stderr.String())
+	}
+	got, err := os.ReadFile(file)
+	if err != nil || !bytes.Equal(got, source) {
+		t.Fatalf("source changed: %q, %v", got, err)
 	}
 }

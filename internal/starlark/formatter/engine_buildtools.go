@@ -1,6 +1,7 @@
 package formatter
 
 import (
+	"bytes"
 	"fmt"
 
 	"github.com/bazelbuild/buildtools/build"
@@ -20,6 +21,15 @@ func (buildtoolsEngine) Name() string { return "buildtools" }
 func (buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
 	f, err := parse(src, path, kind)
 	if err != nil {
+		// Leave the source untouched. Buildtools does not count tabs as
+		// indentation; explain the limitation when a parse failure occurs in
+		// a file containing leading tabs.
+		for line := range bytes.SplitSeq(src, []byte("\n")) {
+			leading := line[:len(line)-len(bytes.TrimLeft(line, " \t"))]
+			if bytes.ContainsRune(leading, '\t') {
+				return nil, fmt.Errorf("parsing %s: buildtools may reject tab indentation (use spaces): %w", path, err)
+			}
+		}
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	return build.Format(f), nil
