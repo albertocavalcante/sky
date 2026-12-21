@@ -560,11 +560,11 @@ func writeCoverageReportVersion(runner *tester.Runner, outPath string, perm os.F
 	}
 
 	// Write to a unique temp file and rename so readers never see a partial report.
-	write := atomicfile.Write
+	writeFile := atomicfile.Write
 	if exact {
-		write = atomicfile.WriteExact
+		writeFile = atomicfile.WriteExact
 	}
-	if err := cli.Write(outPath, data, perm); err != nil {
+	if err := writeFile(outPath, data, perm); err != nil {
 		return fmt.Errorf("writing %s: %w", outPath, err)
 	}
 
