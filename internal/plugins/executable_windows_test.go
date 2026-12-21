@@ -1,0 +1,96 @@
+package plugins
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestWindowsPluginHelper(t *testing.T) {
+	if os.Getenv(EnvPlugin) == "1" {
+		_, _ = os.Stdout.WriteString("plugin-ok\n")
+		os.Exit(0)
+	}
+}
+
+func TestWindowsInstalledExecutableRuns(t *testing.T) {
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(t.TempDir())
+	plugin, err := store.InstallFromPath("demo", binary, "", TypeExecutable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(strings.ToLower(plugin.Path), ".exe") {
+		t.Fatalf("path = %q", plugin.Path)
+	}
+	var out, stderr bytes.Buffer
+	code, err := (Runner{}).Run(context.Background(), plugin, []string{"-test.run=^TestWindowsPluginHelper$"}, nil, &out, &stderr)
+	if err != nil || code != 0 || !strings.Contains(out.String(), "plugin-ok") {
+		t.Fatalf("exit=%d stdout=%q stderr=%q error=%v", code, out.String(), stderr.String(), err)
+	}
+}
+
+func TestWindowsLegacyExecutableMigration(t *testing.T) {
+	for _, emptyPath := range []bool{false, true} {
+		t.Run(map[bool]string{false: "recorded", true: "empty"}[emptyPath], func(t *testing.T) {
+			store := NewStore(t.TempDir())
+			if err := store.Ensure(); err != nil {
+				t.Fatal(err)
+			}
+			old := filepath.Join(store.PluginsDir(), "demo")
+			if err := os.WriteFile(old, []byte("legacy"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			path := old
+			if emptyPath {
+				path = ""
+			}
+			if err := store.UpsertPlugin(Plugin{Name: "demo", Path: path, Type: TypeExecutable}); err != nil {
+				t.Fatal(err)
+			}
+			plugin, err := store.FindPlugin("demo")
+			if err != nil || plugin == nil || plugin.Path != old+".exe" {
+				t.Fatalf("plugin=%+v error=%v", plugin, err)
+			}
+			data, err := os.ReadFile(plugin.Path)
+			if err != nil || string(data) != "legacy" {
+				t.Fatalf("data=%q error=%v", data, err)
+			}
+			if _, err := os.Stat(old); !os.IsNotExist(err) {
+				t.Fatalf("old path remains: %v", err)
+			}
+		})
+	}
+}
+
+func TestWindowsLegacyMigrationRejectsCollision(t *testing.T) {
+	store := NewStore(t.TempDir())
+	if err := store.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(store.PluginsDir(), "demo")
+	if err := os.WriteFile(old, []byte("legacy"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old+".exe", []byte("unrelated"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertPlugin(Plugin{Name: "demo", Path: old, Type: TypeExecutable}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.FindPlugin("demo"); err == nil {
+		t.Fatal("migration accepted destination collision")
+	}
+	for path, want := range map[string]string{old: "legacy", old + ".exe": "unrelated"} {
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != want {
+			t.Fatalf("%s=%q error=%v", path, data, err)
+		}
+	}
+}
