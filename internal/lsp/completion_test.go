@@ -442,3 +442,66 @@ func TestCompletion_TopLevelSymbolsInUnfinishedCode(t *testing.T) {
 		t.Errorf("items = %v, want my_variable", got)
 	}
 }
+
+func TestCompletionLoadedBindings(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, content, prefix, want, detail string
+	}{
+		{"direct bzl", "test.bzl", "load(\":defs.bzl\", \"exported_helper\")\ndef f():\n    exp\n", "exp", "exported_helper", "loaded symbol"},
+		{"renamed star", "test.star", "load(\":defs.star\", local_helper = \"remote_helper\")\ndef f():\n    loc\n", "loc", "local_helper", "loaded symbol"},
+		{"unfinished call", "test.bzl", "load(\":defs.bzl\", \"exported_helper\")\ndef f():\n    consume(exp", "exp", "exported_helper", "loaded symbol"},
+		{"unicode before prefix", "test.bzl", "load(\":defs.bzl\", \"exported_helper\")\ndef f():\n    value = \"💡\"; exp\n", "exp", "exported_helper", "loaded symbol"},
+		{"parameter shadows import", "test.bzl", "load(\":defs.bzl\", \"exported_helper\")\ndef f(exported_helper):\n    exp\n", "exp", "exported_helper", "parameter"},
+		{"load shadows builtin", "test.star", "load(\":defs.star\", print = \"remote_helper\")\ndef f():\n    pri\n", "pri", "print", "loaded symbol"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uri := "file:///" + tc.file
+			s := NewServer(nil)
+			s.initialized = true
+			s.documents[uri] = &Document{URI: uri, Content: tc.content}
+			lines := strings.Split(tc.content, "\n")
+			line := len(lines) - 1
+			if lines[line] == "" {
+				line--
+			}
+			pos := protocol.Position{Line: uint32(line), Character: uint32(utf16Len(lines[line][:strings.Index(lines[line], tc.prefix)+len(tc.prefix)]))}
+			params, err := json.Marshal(protocol.CompletionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: pos}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := s.Handle(t.Context(), &Request{Method: "textDocument/completion", ID: rawID(1), Params: params})
+			if err != nil {
+				t.Fatal(err)
+			}
+			list, ok := result.(*protocol.CompletionList)
+			if !ok {
+				t.Fatalf("got %T", result)
+			}
+			count := 0
+			for _, item := range list.Items {
+				if item.Label == tc.want {
+					count++
+					if item.Detail != tc.detail {
+						t.Errorf("%s detail = %q, want %q", tc.want, item.Detail, tc.detail)
+					}
+				}
+				if item.Label == "remote_helper" {
+					t.Fatal("suggested remote name instead of local alias")
+				}
+			}
+			if count != 1 {
+				t.Fatalf("want exactly one %s, got %d in %+v", tc.want, count, list.Items)
+			}
+		})
+	}
+}
+
+func TestMergeLoadedCompletions(t *testing.T) {
+	items := []protocol.CompletionItem{{Label: "print", Detail: "builtin"}, {Label: "other"}, {Label: "print", Detail: "provider"}, {Label: "module"}}
+	loaded := []protocol.CompletionItem{{Label: "print", Detail: "loaded symbol"}, {Label: "imported", Detail: "loaded symbol"}}
+	got := mergeLoadedCompletions(items, loaded)
+	want := []protocol.CompletionItem{{Label: "other"}, {Label: "module"}, {Label: "print", Detail: "loaded symbol"}, {Label: "imported", Detail: "loaded symbol"}}
+	if !slices.EqualFunc(got, want, func(a, b protocol.CompletionItem) bool { return a.Label == b.Label && a.Detail == b.Detail }) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}

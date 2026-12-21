@@ -74,6 +74,10 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 			getParameterCompletions(scope(), prefix),
 			s.getDocumentSymbolCompletions(docSnapshot, scope(), prefix),
 		)
+		// A loaded binding shadows a builtin of the same name. Keep only
+		// the visible local binding, including when it is renamed by load().
+		loaded := getLoadedCompletions(scope(), prefix)
+		items = mergeLoadedCompletions(items, loaded)
 	}
 
 	if !snippetSupport {
@@ -412,6 +416,57 @@ func getParameterCompletions(scope *completionScope, prefix string) []protocol.C
 			}
 			seen[id.Name] = true
 			items = append(items, completionItem(id.Name, protocol.CompletionItemKindVariable, "parameter", false))
+		}
+	}
+	return items
+}
+
+// mergeLoadedCompletions gives loaded bindings precedence over builtins and
+// modules of the same name without repeatedly scanning the completion list.
+func mergeLoadedCompletions(items, loaded []protocol.CompletionItem) []protocol.CompletionItem {
+	if len(loaded) == 0 {
+		return items
+	}
+	names := make(map[string]struct{}, len(loaded))
+	for _, item := range loaded {
+		names[item.Label] = struct{}{}
+	}
+	items = slices.DeleteFunc(items, func(item protocol.CompletionItem) bool {
+		_, exists := names[item.Label]
+		return exists
+	})
+	return append(items, loaded...)
+}
+
+// getLoadedCompletions offers local load bindings visible at the cursor.
+// The scope tree may be repaired when the user is typing an unfinished call.
+func getLoadedCompletions(scope *completionScope, prefix string) []protocol.CompletionItem {
+	if scope == nil {
+		return nil
+	}
+	var items []protocol.CompletionItem
+	seen := map[string]bool{}
+	for _, stmt := range scope.file.Stmt {
+		load, ok := stmt.(*build.LoadStmt)
+		if !ok {
+			continue
+		}
+		for _, id := range load.To {
+			name := id.Name
+			if seen[name] || name == prefix || !strings.HasPrefix(name, prefix) {
+				continue
+			}
+			for _, enclosing := range scope.chain {
+				binding := scope.binds[enclosing][name]
+				if binding == nil {
+					continue
+				}
+				if binding == load {
+					items = append(items, completionItem(name, protocol.CompletionItemKindVariable, "loaded symbol", false))
+					seen[name] = true
+				}
+				break
+			}
 		}
 	}
 	return items
