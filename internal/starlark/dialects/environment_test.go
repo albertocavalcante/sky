@@ -48,3 +48,16 @@ func TestRepoVendorProviderAndEnvironments(t *testing.T) {
 		t.Error("generic Starlark is not a Bazel REPO/VENDOR kind")
 	}
 }
+
+func TestRepoVendorBuiltinsAcceptMixedCaseDialect(t *testing.T) {
+	provider := NewProvider()
+	for _, tc := range []struct {
+		kind filekind.Kind
+		name string
+	}{{filekind.KindREPO, "repo"}, {filekind.KindVENDOR, "pin"}} {
+		data, err := provider.Builtins("BAZEL", tc.kind)
+		if err != nil || !slices.ContainsFunc(data.Functions, func(fn builtins.Signature) bool { return fn.Name == tc.name }) {
+			t.Errorf("%s: %+v, %v", tc.kind, data, err)
+		}
+	}
+}

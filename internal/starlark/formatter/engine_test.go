@@ -158,3 +158,22 @@ func TestFormatWith_DelegatesToEngine(t *testing.T) {
 		t.Errorf("FormatWith(CST, …) = %q", out)
 	}
 }
+
+func TestRepoVendorKeepGenericFormatting(t *testing.T) {
+	src := []byte("repo(  name = \"x\"  )\n")
+	for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
+		for _, kind := range []filekind.Kind{filekind.KindREPO, filekind.KindVENDOR} {
+			want, err := engine.Format(src, "REPO.bazel", filekind.KindStarlark)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := engine.Format(src, "REPO.bazel", kind)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != string(want) {
+				t.Errorf("%s %s = %q, want %q", engine.Name(), kind, got, want)
+			}
+		}
+	}
+}

@@ -42,7 +42,7 @@ import (
 // APIs, so they are closed.
 
 var bazelEnvironments = map[filekind.Kind]builtins.Environment{
-	filekind.KindBUILD: {Openness: builtins.OpenCallees, Names: []string{
+	filekind.KindBUILD: {TopLevelControl: true, Openness: builtins.OpenCallees, Names: []string{
 		"depset", "environment_group", "existing_rule", "existing_rules",
 		"exports_files", "glob", "json", "licenses", "module_name",
 		"module_version", "package", "package_default_visibility",

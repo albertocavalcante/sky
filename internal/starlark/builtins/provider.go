@@ -3,8 +3,9 @@ package builtins
 
 import (
 	"errors"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"slices"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // Signature represents a function or method signature.
@@ -205,6 +206,9 @@ type SemanticProvider interface {
 type Environment struct {
 	// Names are the predeclared names. Callers treat the slice as read-only.
 	Names []string
+
+	// TopLevelControl permits top-level control-flow statements in this host.
+	TopLevelControl bool
 
 	// Openness says whether the host can bind names that Names does not
 	// list, such as Bazel native rules, which change between versions and

@@ -15,9 +15,6 @@ import (
 // still reported as errors.
 func OptionsFor(p builtins.EnvironmentProvider, dialect string, kind filekind.Kind) Options {
 	opts := DefaultOptions()
-	if dialect == "bazel" && kind == filekind.KindBUILD {
-		opts.FileOptions = &syntax.FileOptions{Set: true, TopLevelControl: true}
-	}
 	if p == nil {
 		return opts
 	}
@@ -39,5 +36,13 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 	}
 	o.Predeclared = predeclared
 	o.Openness = max(o.Openness, env.Openness)
+	if env.TopLevelControl {
+		opts := syntax.FileOptions{Set: true}
+		if o.FileOptions != nil {
+			opts = *o.FileOptions
+		}
+		opts.TopLevelControl = true
+		o.FileOptions = &opts
+	}
 	return o
 }
