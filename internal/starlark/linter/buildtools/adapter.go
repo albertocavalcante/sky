@@ -230,6 +230,10 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 		}
 	}
 	facts := newFileFacts(pristine, content, name)
+	nativeSafe := true
+	if strings.HasPrefix(name, "native-") {
+		nativeSafe = nativeFixSafe(pristine, found)
+	}
 	var fixes *fixSynthesizer
 	var findings []linter.Finding
 	for _, lf := range found {
@@ -237,7 +241,7 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 			continue
 		}
 		finding := convertFinding(lf, name)
-		if len(lf.Replacement) > 0 && !hasKeywordFinding && safeWarningFix(pristine, content, name, lf) {
+		if len(lf.Replacement) > 0 && !hasKeywordFinding && nativeSafe && safeWarningFix(pristine, content, name, lf) {
 			if fixes == nil {
 				fixes = newFixSynthesizer(tree, facts, orig, tree.Stmt)
 			}
@@ -248,41 +252,55 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 	return findings, nil
 }
 
-// safeWarningFix withholds upstream rewrites whose preconditions are not proven.
-func safeWarningFix(tree *build.File, content []byte, name string, finding *warn.LinterFinding) bool {
-	if strings.HasPrefix(name, "native-") {
-		// Replacing native.x with x must not capture any existing binding in
-		// any scope. Conservatively treat any identifier as a possible binding.
-		natives := make(map[string]bool)
-		build.Walk(tree, func(expr build.Expr, _ []build.Expr) {
-			if dot, ok := expr.(*build.DotExpr); ok {
-				if x, ok := dot.X.(*build.Ident); ok && x.Name == "native" {
-					natives[dot.Name] = true
-				}
-			}
-		})
-		collision := false
-		build.Walk(tree, func(expr build.Expr, stack []build.Expr) {
-			switch x := expr.(type) {
-			case *build.Ident:
-				collision = collision || natives[x.Name]
-				if x.Name == "native" {
-					// A use as native.foo is expected; any other occurrence may
-					// bind or escape native, so do not assume the Bazel object.
-					var dot *build.DotExpr
-					if len(stack) > 0 {
-						dot, _ = stack[len(stack)-1].(*build.DotExpr)
-					}
-					collision = collision || dot == nil || dot.X != x
-				}
-			case *build.DefStmt:
-				collision = collision || natives[x.Name] || x.Name == "native"
-			}
-		})
-		if collision {
-			return false
+// nativeFixSafe checks once per warning pass, not once per finding. Only
+// native members reported by this rule can be rewritten by its shared fix.
+func nativeFixSafe(tree *build.File, findings []*warn.LinterFinding) bool {
+	starts := make(map[int]bool, len(findings))
+	for _, finding := range findings {
+		if finding != nil {
+			starts[finding.Start.Byte] = true
 		}
 	}
+	natives := make(map[string]bool)
+	build.Walk(tree, func(expr build.Expr, _ []build.Expr) {
+		dot, ok := expr.(*build.DotExpr)
+		if !ok {
+			return
+		}
+		x, ok := dot.X.(*build.Ident)
+		if !ok || x.Name != "native" {
+			return
+		}
+		start, _ := dot.Span()
+		if starts[start.Byte] {
+			natives[dot.Name] = true
+		}
+	})
+	if len(natives) == 0 {
+		return true
+	}
+	collision := false
+	build.Walk(tree, func(expr build.Expr, stack []build.Expr) {
+		switch x := expr.(type) {
+		case *build.Ident:
+			collision = collision || natives[x.Name]
+			if x.Name == "native" {
+				var dot *build.DotExpr
+				if len(stack) > 0 {
+					dot, _ = stack[len(stack)-1].(*build.DotExpr)
+				}
+				collision = collision || dot == nil || dot.X != x
+			}
+		case *build.DefStmt:
+			collision = collision || natives[x.Name] || x.Name == "native"
+		}
+	})
+	return !collision
+}
+
+// safeWarningFix withholds upstream rewrites whose preconditions are not proven.
+func safeWarningFix(tree *build.File, content []byte, name string, finding *warn.LinterFinding) bool {
+
 	switch name {
 	case "depset-iteration", "list-append", "keyword-positional-params":
 		// The upstream checks do not prove receiver type or callee binding.

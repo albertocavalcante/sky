@@ -281,8 +281,8 @@ func TestLoadRemovalKeptWhenNativeRewriteNeedsIt(t *testing.T) {
 		t.Errorf("one --fix pass leaves cc_library undefined:\n%s", once)
 	}
 	got := fixToFixedPoint(t, d, "defs.bzl", src, 5)
-	if !strings.Contains(got, load) || !strings.Contains(got, "    cc_library(name = name)") {
-		t.Errorf("fixed point leaves cc_library undefined or native:\n%s", got)
+	if !strings.Contains(got, load) || !strings.Contains(got, "    native.cc_library(name = name)") {
+		t.Errorf("fixed point must preserve the collision and its load:\n%s", got)
 	}
 }
 

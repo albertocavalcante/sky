@@ -49,6 +49,8 @@ func mappedExternalFindings(f *build.File, readFile func(string) ([]byte, error)
 		}
 		return label.Format()
 	}
+	mappedLoads := make(map[*build.LoadStmt]*build.LoadStmt)
+	unsafeLoads := make(map[*build.LoadStmt]bool)
 	for _, finding := range findings {
 		if finding == nil {
 			continue
@@ -71,29 +73,36 @@ func mappedExternalFindings(f *build.File, readFile func(string) ([]byte, error)
 			if !ok {
 				continue
 			}
+			if unsafeLoads[load] {
+				finding.Replacement = nil
+				break
+			}
+			if mappedLoad, ok := mappedLoads[load]; ok {
+				finding.Replacement[i].New = mappedLoad
+				continue
+			}
 			mapped := mapLabel(load.Module.Value)
-			// A canonical-name insertion cannot safely merge with an existing
-			// load at its mapped name. Leave that case for a manual edit.
 			if mapped != load.Module.Value {
 				if finding.Replacement[i].Old != nil {
 					if _, ok := (*finding.Replacement[i].Old).(*build.LoadStmt); ok {
-						finding.Replacement = nil
-						break
+						unsafeLoads[load] = true
 					}
 				}
 				for _, stmt := range f.Stmt {
 					if old, ok := stmt.(*build.LoadStmt); ok && old.Module.Value == mapped {
-						finding.Replacement = nil
+						unsafeLoads[load] = true
 						break
 					}
 				}
 			}
-			if finding.Replacement == nil {
+			if unsafeLoads[load] {
+				finding.Replacement = nil
 				break
 			}
 			copyLoad, copyModule := *load, *load.Module
 			copyModule.Value, copyModule.Token = mapped, ""
 			copyLoad.Module = &copyModule
+			mappedLoads[load] = &copyLoad
 			finding.Replacement[i].New = &copyLoad
 		}
 	}
