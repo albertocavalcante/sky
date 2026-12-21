@@ -70,6 +70,11 @@ func (s *Store) installFromPath(name, path, version string, pluginType PluginTyp
 	if err := copyLimited(tmp, src, limit); err != nil {
 		return Plugin{}, fmt.Errorf("install plugin: %w", err)
 	}
+	// The source may be the installed binary. Close it before replacing that
+	// path, since an open source handle can prevent replacement on Windows.
+	if err := src.Close(); err != nil {
+		return Plugin{}, fmt.Errorf("close plugin source: %w", err)
+	}
 	if err := tmp.Sync(); err != nil {
 		return Plugin{}, fmt.Errorf("install plugin: %w", err)
 	}
