@@ -66,6 +66,7 @@ go_test(
         "jsonrpc_robust_test.go",
         "jsonrpc_test.go",
         "lint_buildtools_test.go",
+        "lint_module_mapping_test.go",
         "lintbuffer_test.go",
         "longline_test.go",
         "module_completion_test.go",

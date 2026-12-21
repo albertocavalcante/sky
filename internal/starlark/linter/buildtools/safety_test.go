@@ -3,6 +3,7 @@ package buildtools
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -744,5 +745,37 @@ func TestProviderKeywordDoesNotContaminateRealUseFix(t *testing.T) {
 	findings, err := runWarning(nil, file, []byte(src), "native-cc-info", buildtoolsCheck("native-cc-info", read))
 	if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
 		t.Fatalf("findings=%+v err=%v", findings, err)
+	}
+}
+
+func TestNativeRuleUsesEachWorkspaceInEitherOrder(t *testing.T) {
+	base := t.TempDir()
+	paths := make([]string, 2)
+	for i, tc := range []struct{ dir, module string }{
+		{"a", "bazel_dep(name = \"rules_cc\", version = \"1\", repo_name = \"my_cc\")\n"},
+		{"b", "bazel_dep(name = \"rules_cc\", version = \"1\")\n"},
+	} {
+		root := filepath.Join(base, tc.dir)
+		if err := os.MkdirAll(root, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "MODULE.bazel"), []byte(tc.module), 0644); err != nil {
+			t.Fatal(err)
+		}
+		paths[i] = filepath.Join(root, "BUILD")
+	}
+	const src = "cc_library(name = \"x\")\n"
+	for _, order := range [][]int{{0, 1}, {1, 0}} {
+		d := allRulesDriver(t)
+		for _, i := range order {
+			fixes := fixesOf(t, d, paths[i], src, "native-cc-library")
+			if len(fixes) != 1 || fixes[0] == nil {
+				t.Fatalf("order %v: fixes=%+v", order, fixes)
+			}
+			want := []string{"@my_cc//", "@rules_cc//"}[i]
+			if got := applyOne(src, fixes[0]); !strings.Contains(got, want) {
+				t.Fatalf("order %v file %s: got %s, want %s", order, paths[i], got, want)
+			}
+		}
 	}
 }
