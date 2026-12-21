@@ -218,6 +218,7 @@ type Runner struct {
 	coverage *coverage.DefaultCollector
 	snapshot *SnapshotManager
 	mock     *MockManager
+	load     func(*starlark.Thread, string) (starlark.StringDict, error)
 
 	covMu   sync.Mutex
 	covSeen map[covFuncKey]bool
@@ -303,6 +304,57 @@ func (r *Runner) execFile(thread *starlark.Thread, filename string, src []byte, 
 	return starlark.ExecFile(thread, filename, src, predeclared)
 }
 
+// newModuleLoader resolves local loads relative to their importing file. A
+// fresh cache per RunFile prevents state leaking between independent runs.
+func (r *Runner) newModuleLoader(predeclared starlark.StringDict) func(*starlark.Thread, string) (starlark.StringDict, error) {
+	type entry struct {
+		globals starlark.StringDict
+		err     error
+	}
+	cache := make(map[string]*entry)
+	var load func(*starlark.Thread, string) (starlark.StringDict, error)
+	load = func(parent *starlark.Thread, module string) (starlark.StringDict, error) {
+		if module == "" || strings.HasPrefix(module, "//") || strings.HasPrefix(module, "@") || filepath.IsAbs(module) {
+			return nil, fmt.Errorf("unsupported load path %q", module)
+		}
+		if parent.CallStackDepth() == 0 {
+			return nil, fmt.Errorf("load %q has no importing file", module)
+		}
+		importer := parent.CallFrame(0).Pos.Filename()
+		path, err := filepath.Abs(filepath.Join(filepath.Dir(importer), module))
+		if err != nil {
+			return nil, err
+		}
+		path, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			return nil, fmt.Errorf("resolving load %q: %w", module, err)
+		}
+		if previous, ok := cache[path]; ok {
+			if previous == nil {
+				return nil, fmt.Errorf("load cycle involving %s", path)
+			}
+			return previous.globals, previous.err
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("load %q is not a regular file", module)
+		}
+		cache[path] = nil
+		// Reuse the importing thread so its timeout and output also apply to
+		// nested module initialization. Execution remains synchronous.
+		globals, err := starlark.ExecFile(parent, path, nil, predeclared)
+		if err == nil {
+			r.registerGlobalsCoverage(globals)
+		}
+		cache[path] = &entry{globals: globals, err: err}
+		return globals, err
+	}
+	return load
+}
+
 // RunFile runs all tests in a single file.
 func (r *Runner) RunFile(filename string, src []byte) (*FileResult, error) {
 	start := time.Now()
@@ -311,6 +363,7 @@ func (r *Runner) RunFile(filename string, src []byte) (*FileResult, error) {
 
 	// Build predeclared with assert module
 	basePredeclared := r.buildPredeclared()
+	r.load = r.newModuleLoader(basePredeclared)
 
 	// Load preludes (if any) to get additional predeclared values
 	predeclared, err := r.loadPreludes(basePredeclared)
@@ -325,7 +378,7 @@ func (r *Runner) RunFile(filename string, src []byte) (*FileResult, error) {
 	}
 
 	// Parse and execute the file
-	thread := &starlark.Thread{Name: filename, Print: r.capturePrint}
+	thread := &starlark.Thread{Name: filename, Print: r.capturePrint, Load: r.load}
 
 	// EXPERIMENTAL: Enable coverage collection via OnExec hook.
 	// This only works when starlark-go-x replace directive is enabled in go.mod.
@@ -498,7 +551,7 @@ func (r *Runner) loadConftestFixtures(filename string, predeclared starlark.Stri
 			return nil, fmt.Errorf("reading conftest %s: %w", conftestPath, err)
 		}
 
-		thread := &starlark.Thread{Name: conftestPath, Print: r.capturePrint}
+		thread := &starlark.Thread{Name: conftestPath, Print: r.capturePrint, Load: r.load}
 		r.setupCoverageHook(thread)
 		globals, err := r.execFile(thread, conftestPath, src, predeclared)
 		if err != nil {
@@ -630,7 +683,7 @@ func (r *Runner) loadPreludes(basePredeclared starlark.StringDict) (starlark.Str
 			return nil, fmt.Errorf("reading prelude %s: %w", preludePath, err)
 		}
 
-		thread := &starlark.Thread{Name: preludePath, Print: r.capturePrint}
+		thread := &starlark.Thread{Name: preludePath, Print: r.capturePrint, Load: r.load}
 		r.setupCoverageHook(thread)
 		globals, err := r.execFile(thread, preludePath, src, combined)
 		if err != nil {
@@ -832,7 +885,7 @@ func (r *Runner) runSingleTest(
 
 	// Create a fresh thread for this test
 	var output captureBuffer
-	testThread := &starlark.Thread{Name: name, Print: output.print}
+	testThread := &starlark.Thread{Name: name, Print: output.print, Load: r.load}
 	defer func() { result.Output = output.String() }()
 
 	// EXPERIMENTAL: Enable coverage collection for this test thread
@@ -896,7 +949,7 @@ func (r *Runner) runTeardown(result *TestResult, fn *starlark.Function, filename
 	if fn == nil {
 		return
 	}
-	thread := &starlark.Thread{Name: name + " teardown", Print: output.print}
+	thread := &starlark.Thread{Name: name + " teardown", Print: output.print, Load: r.load}
 	r.setupCoverageHook(thread)
 	if r.snapshot != nil {
 		r.snapshot.SetContext(filename, name)
@@ -1006,7 +1059,7 @@ func (r *Runner) runParametrizedTest(
 
 	// Create a fresh thread for this test
 	var output captureBuffer
-	testThread := &starlark.Thread{Name: name, Print: output.print}
+	testThread := &starlark.Thread{Name: name, Print: output.print, Load: r.load}
 	defer func() { result.Output = output.String() }()
 
 	// EXPERIMENTAL: Enable coverage collection for this test thread

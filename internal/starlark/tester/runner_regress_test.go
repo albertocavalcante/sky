@@ -297,3 +297,58 @@ def test_value(value): print("😀" * 200000)
 		}
 	}
 }
+
+func TestLoadResolvesRelativeAndCachesModules(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for path, src := range map[string]string{
+		filepath.Join(dir, "helper.star"):  "print('loaded')\ndef value(): return 7\n",
+		filepath.Join(sub, "middle.star"):  "load('../helper.star', 'value')\ndef answer(): return value()\n",
+		filepath.Join(dir, "prelude.star"): "load('helper.star', 'value')\npreloaded = value()\n",
+	} {
+		if err := os.WriteFile(path, []byte(src), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts := DefaultOptions()
+	opts.Preludes = []string{filepath.Join(dir, "prelude.star")}
+	res := runSrc(t, filepath.Join(dir, "main.star"), "load('sub/middle.star', 'answer')\ndef test_value(): assert.eq(answer() + preloaded, 14)\n", opts)
+	if len(res.Tests) != 1 || !res.Tests[0].Passed || strings.Count(res.Output, "loaded") != 1 {
+		t.Fatalf("result=%+v tests=%+v", res, res.Tests)
+	}
+}
+
+func TestLoadCycleAndExternalLabelErrors(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.star")
+	b := filepath.Join(dir, "b.star")
+	if err := os.WriteFile(a, []byte("load('b.star', 'b')\na = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("load('a.star', 'a')\nb = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{"load('a.star', 'a')\n", "load('@repo//pkg:lib.bzl', 'x')\n"} {
+		_, err := New(DefaultOptions()).RunFile(filepath.Join(dir, "test.star"), []byte(src))
+		if err == nil {
+			t.Errorf("accepted %s", src)
+		}
+	}
+}
+
+func TestLoadModuleInitializationHonorsTimeout(t *testing.T) {
+	dir := t.TempDir()
+	module := filepath.Join(dir, "slow.star")
+	if err := os.WriteFile(module, []byte("def spin():\n    for i in range(1000000000): pass\nspin()\nvalue = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	opts := DefaultOptions()
+	opts.Timeout = 20 * time.Millisecond
+	_, err := New(opts).RunFile(filepath.Join(dir, "test.star"), []byte("load('slow.star', 'value')\n"))
+	if err == nil || !strings.Contains(err.Error(), "timeout") {
+		t.Fatalf("expected timeout, got %v", err)
+	}
+}
