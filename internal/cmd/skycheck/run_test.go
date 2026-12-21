@@ -374,3 +374,18 @@ func TestCLIWarningPromotionOverridesConfigCodeLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidConfiguredSeverityOrder(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("SKY_CONFIG", "")
+	if err := os.WriteFile("sky.toml", []byte("[check.severity]\nunknown_name = 'bad-first'\nunused = 'bad-second'\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		var out, stderr bytes.Buffer
+		if code := RunWithIO(context.Background(), []string{"a.star"}, nil, &out, &stderr); code != exitError || !strings.Contains(stderr.String(), `invalid severity for unknown-name: "bad-first"`) {
+			t.Fatalf("code=%d stderr=%q", code, stderr.String())
+		}
+	}
+}
