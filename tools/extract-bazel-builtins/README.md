@@ -2,11 +2,16 @@
 
 `bazel info build-language` emits a binary `BuildLanguage` protobuf containing
 native BUILD rule definitions. The extractor merges those rules into an existing
-`bazel_build.pb`: current rule documentation and parameters are refreshed,
-while older rules, unrelated values, and type definitions remain available for
-older workspaces. Implicit and private attributes (`$`, `:`, or `_` prefixes)
-are excluded from user-facing signatures. Ambiguous non-callable name collisions, duplicate names, and
-empty input are errors. Rule ordering and protobuf encoding are deterministic.
+`bazel_build.pb`: observed attributes are refreshed by name, while public
+attributes missing from the source are retained for compatibility. Bazel 9's
+output can omit rule-specific attributes, so these retained attributes are
+legacy data and are not verified against the current Bazel version. Empty
+source documentation does not replace existing documentation. Older rules,
+unrelated values, and type definitions remain available for older workspaces.
+Implicit and private attributes (`$`, `:`, or `_` prefixes) are excluded from
+refreshed user-facing signatures. Ambiguous non-callable name collisions,
+duplicate names, and empty input are errors. Rule ordering and protobuf
+encoding are deterministic.
 
 The checked-in BUILD data has not yet been regenerated with this procedure.
 After review, regenerate from a **committed** checkout on Linux with the official

@@ -136,11 +136,53 @@ func refreshBuild(base *builtinspb.Builtins, source *buildpb.BuildLanguage) (*bu
 			updated.Values = append(updated.Values, value)
 			byName[name] = value
 		}
-		value.Doc = rule.GetDocumentation()
-		value.Callable = convertAttributesToCallable(rule.GetAttribute())
+		if rule.GetDocumentation() != "" {
+			value.Doc = rule.GetDocumentation()
+		}
 		if value.Callable == nil {
 			value.Callable = &builtinspb.Callable{}
 		}
+		observed := convertAttributesToCallable(rule.GetAttribute())
+		byParam := make(map[string]*builtinspb.Param)
+		if observed != nil {
+			for _, param := range observed.Params {
+				byParam[param.Name] = param
+			}
+		}
+		var merged []*builtinspb.Param
+		seenParams := make(map[string]bool)
+		for _, old := range value.Callable.Params {
+			if old == nil || strings.TrimSpace(old.Name) == "" {
+				return nil, fmt.Errorf("rule %q has an empty base parameter", name)
+			}
+			if !publicAttribute(old.Name) {
+				continue
+			}
+			if seenParams[old.Name] {
+				return nil, fmt.Errorf("rule %q has duplicate base parameter %q", name, old.Name)
+			}
+			seenParams[old.Name] = true
+			if current, ok := byParam[old.Name]; ok {
+				if current.Doc == "" {
+					current.Doc = old.Doc
+				}
+				merged = append(merged, current)
+				delete(byParam, old.Name)
+			} else {
+				merged = append(merged, old)
+			}
+		}
+		// Preserve the existing signature order and append new attributes in
+		// stable order, independent of the order supplied by Bazel.
+		var newNames []string
+		for paramName := range byParam {
+			newNames = append(newNames, paramName)
+		}
+		slices.Sort(newNames)
+		for _, paramName := range newNames {
+			merged = append(merged, byParam[paramName])
+		}
+		value.Callable.Params = merged
 	}
 	slices.SortFunc(updated.Values, func(a, b *builtinspb.Value) int { return strings.Compare(a.GetName(), b.GetName()) })
 	return updated, nil
@@ -158,7 +200,7 @@ func convertAttributesToCallable(attrs []*buildpb.AttributeDefinition) *builtins
 
 	for _, attr := range attrs {
 		// Bazel includes implicit/internal attributes that users cannot pass.
-		if strings.HasPrefix(attr.GetName(), "$") || strings.HasPrefix(attr.GetName(), ":") || strings.HasPrefix(attr.GetName(), "_") {
+		if !publicAttribute(attr.GetName()) {
 			continue
 		}
 		param := convertAttributeToParam(attr)
@@ -166,6 +208,10 @@ func convertAttributesToCallable(attrs []*buildpb.AttributeDefinition) *builtins
 	}
 
 	return callable
+}
+
+func publicAttribute(name string) bool {
+	return !strings.HasPrefix(name, "$") && !strings.HasPrefix(name, ":") && !strings.HasPrefix(name, "_")
 }
 
 // convertAttributeToParam converts an AttributeDefinition to a Param
