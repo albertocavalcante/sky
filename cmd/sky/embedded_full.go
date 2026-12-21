@@ -3,6 +3,10 @@
 package main
 
 import (
+	"context"
+	"io"
+
+	"github.com/albertocavalcante/sky/internal/ci"
 	"github.com/albertocavalcante/sky/internal/cmd/skycheck"
 	"github.com/albertocavalcante/sky/internal/cmd/skycov"
 	"github.com/albertocavalcante/sky/internal/cmd/skydoc"
@@ -15,6 +19,9 @@ import (
 )
 
 func init() {
+	ciTool := func(_ context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+		return ci.Run(args, stdin, stdout, stderr)
+	}
 	embeddedTools = map[string]EmbeddedTool{
 		// Core tools - accessed via aliases (sky fmt, sky lint, etc.)
 		"fmt":   skyfmt.RunWithIO,
@@ -25,6 +32,7 @@ func init() {
 		"test":  skytest.RunWithIO,
 		"doc":   skydoc.RunWithIO,
 		"cov":   skycov.RunWithIO,
+		"ci":    ciTool,
 		"ls":    skyls.RunWithIO,
 
 		// Full binary names for direct access
@@ -36,6 +44,7 @@ func init() {
 		"skytest":  skytest.RunWithIO,
 		"skydoc":   skydoc.RunWithIO,
 		"skycov":   skycov.RunWithIO,
+		"sky-ci":   ciTool,
 		"skyls":    skyls.RunWithIO,
 	}
 }

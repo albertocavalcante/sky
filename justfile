@@ -77,6 +77,14 @@ size-update:
 test-action-install:
     bash sky-action/install_test.sh
 
+# Test action input forwarding without installing the tools
+test-action-flags:
+    bash sky-action/action_test.sh
+
+# Test staged file handling and read-only tidy in the pre-commit hook
+test-pre-commit:
+    bash tools/lefthook/pre_commit_test.sh
+
 # Update BUILD.bazel files via Gazelle
 gazelle:
     bazel run //:gazelle

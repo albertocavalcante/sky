@@ -36,9 +36,9 @@ inputs:
     required: false
     default: 'false'
   timeout:
-    description: 'Timeout per test (Go duration format, e.g., 30s, 1m)'
+    description: 'Timeout per test (Go duration format); empty defers to sky config'
     required: false
-    default: '30s'
+    default: ''
 
 outputs:
   passed:

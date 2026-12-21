@@ -332,6 +332,8 @@ jobs:
         run: node --test .github/actions/setup-cst-private-auth/test.cjs
       - name: Test verified Go installer
         run: bash .github/actions/setup-go-verified/test-install.sh
+      - name: Test sky-action flags
+        run: bash sky-action/action_test.sh
       - name: Run shellcheck
         run: |
           mapfile -d '' sky_shell_files < <(find . -name '*.sh' -not -path './vendor/*' -not -path './bazel-*' -print0)

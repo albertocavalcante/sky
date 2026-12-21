@@ -14,6 +14,62 @@ import (
 	"github.com/albertocavalcante/sky/internal/cmd/skylint"
 )
 
+func TestPluginSubcommandHelp(t *testing.T) {
+	for _, args := range [][]string{
+		{"list", "--help"}, {"install", "--help"}, {"remove", "--help"},
+		{"inspect", "--help"}, {"search", "--help"}, {"init", "--help"},
+		{"marketplace", "--help"}, {"marketplace", "list", "--help"},
+		{"marketplace", "add", "--help"}, {"marketplace", "remove", "--help"},
+	} {
+		var out, stderr bytes.Buffer
+		if code := run(append([]string{"plugin"}, args...), &out, &stderr); code != 0 {
+			t.Errorf("%v: exit %d: %s", args, code, stderr.String())
+		}
+	}
+}
+
+func TestCoreBinaryInDir(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "skyfmt"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := findCoreBinaryInDir(dir, "skyfmt", "linux"); got != "" {
+		t.Errorf("directory accepted: %q", got)
+	}
+	path := filepath.Join(dir, "skylint.exe")
+	if err := os.WriteFile(path, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got := findCoreBinaryInDir(dir, "skylint", "windows"); got != path {
+		t.Errorf("got %q, want %q", got, path)
+	}
+}
+
+func TestUsageIncludesAllCoreCommands(t *testing.T) {
+	var out bytes.Buffer
+	printUsage(&out)
+	for name := range coreCommands {
+		if coreCommandDescriptions[name] == "" || !strings.Contains(out.String(), "  "+name+" ") {
+			t.Errorf("missing description or usage for %s", name)
+		}
+	}
+}
+
+func TestFullEmbedsCI(t *testing.T) {
+	if getEmbeddedTool("fmt") == nil {
+		t.Skip("minimal build")
+	}
+	for _, name := range []string{"ci", "sky-ci"} {
+		if getEmbeddedTool(name) == nil {
+			t.Errorf("missing embedded %s", name)
+		}
+		var out, stderr bytes.Buffer
+		if code := run([]string{name, "--help"}, &out, &stderr); code != 0 || !strings.Contains(stderr.String(), "Usage: sky ci") {
+			t.Errorf("%s --help: exit %d, stderr %q", name, code, stderr.String())
+		}
+	}
+}
+
 func TestRunVersionFlags(t *testing.T) {
 	for _, arg := range []string{"--version", "-v", "version"} {
 		var out bytes.Buffer
