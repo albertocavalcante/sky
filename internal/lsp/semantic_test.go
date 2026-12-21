@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/bazelbuild/buildtools/build"
+
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -602,5 +604,114 @@ func TestSemanticTokensCustomRules(t *testing.T) {
 	labels := filterByType(tokens, TokenLabel)
 	if len(namespaces) != 1 || namespaces[0].StartChar != 9 || len(labels) != 1 || labels[0].StartChar != 24 {
 		t.Fatalf("expected tools and !ok to be highlighted, got %+v", tokens)
+	}
+}
+
+func TestSemanticTokensNestedCommentsRegression(t *testing.T) {
+	content := "cc_library(\n    srcs = [\n        \"a.cc\",\n        # disabled 😀\n    ],\n    deps = {\n        # key comment\n        \"x\": \"y\",\n    },\n    copts = (\"-O2\", # tuple comment\n    ),\n    visibility = select({\n        # select comment\n        \"//c\": [\"a\"],\n    }),\n)\n# final comment\n"
+	comments := filterByType(tokenizeContent(content), TokenComment)
+	want := map[uint32]bool{3: false, 6: false, 9: false, 12: false, 16: false}
+	for _, token := range comments {
+		if _, ok := want[token.Line]; ok {
+			if want[token.Line] {
+				t.Errorf("duplicate comment on line %d", token.Line)
+			}
+			want[token.Line] = true
+			if token.Line == 3 && token.Length != 13 {
+				t.Errorf("UTF-16 comment length = %d", token.Length)
+			}
+		}
+	}
+	for line, found := range want {
+		if !found {
+			t.Errorf("missing comment on line %d", line)
+		}
+	}
+}
+
+func TestSemanticTokensMultilineLoadAndDefRegression(t *testing.T) {
+	content := "load(\"\"\"\n:\"\"\", \"x\")\ndef \\\n  foo():\n    pass\n"
+	file, err := parseDefault("", []byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	load, ok := file.Stmt[0].(*build.LoadStmt)
+	if !ok {
+		t.Fatal("expected load statement")
+	}
+	for _, token := range tokenizeLoadStmt(load, newLineIndex(content)) {
+		if token.Length > 100 {
+			t.Errorf("invalid raw load token: %+v", token)
+		}
+	}
+	tokens := tokenizeContent(content)
+	found := false
+	for _, token := range tokens {
+		if token.Length > 100 {
+			t.Errorf("invalid token length: %+v", token)
+		}
+		if token.Type == TokenFunction && token.Line == 3 && token.StartChar == 2 && token.Length == 3 {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("missing continued function name")
+	}
+}
+
+func TestSemanticTokensSetEndComment(t *testing.T) {
+	content := "x = {\n    1,\n    # set end\n}\n"
+	file, err := parseDefault("", []byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assign, ok := file.Stmt[0].(*build.AssignExpr)
+	if !ok {
+		t.Fatal("expected assignment")
+	}
+	if _, ok := assign.RHS.(*build.SetExpr); !ok {
+		t.Fatalf("expected set literal, got %T", assign.RHS)
+	}
+	comments := filterByType(tokenizeContent(content), TokenComment)
+	if len(comments) != 1 || comments[0].Line != 2 {
+		t.Fatalf("expected set end comment, got %+v", comments)
+	}
+}
+
+func TestSemanticTokensMultilineStringsUTF16CRLF(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		want          []SemanticToken
+	}{
+		{"ordinary", "x = \"\"\"😀\r\nα😀\r\n\r\nend\"\"\"\r\n", []SemanticToken{{Line: 0, StartChar: 4, Length: 5, Type: TokenString}, {Line: 1, Length: 3, Type: TokenString}, {Line: 3, Length: 6, Type: TokenString}}},
+		{"load", "load(\"\"\"😀\r\n:😀\"\"\", \"x\")\r\n", []SemanticToken{{Line: 0, StartChar: 5, Length: 5, Type: TokenString}, {Line: 1, Length: 6, Type: TokenString}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := filterByType(tokenizeContent(tc.content), TokenString)
+			for _, want := range tc.want {
+				found := false
+				for _, token := range got {
+					if token == want {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("missing %+v in %+v", want, got)
+				}
+			}
+			for _, token := range got {
+				if token.Length == 0 {
+					t.Errorf("empty token: %+v", token)
+				}
+			}
+		})
+	}
+}
+
+func TestSemanticTokensMultilineProviderLabel(t *testing.T) {
+	content := "x = \"\"\"!😀\nlabel\"\"\"\n"
+	tokens := filterByType(tokenizeContentWith(content, false, builtins.SemanticRules{LabelPrefixes: []string{"!"}}), TokenLabel)
+	if len(tokens) != 2 || tokens[0].Length != 6 || tokens[1].Length != 8 {
+		t.Fatalf("unexpected label tokens: %+v", tokens)
 	}
 }

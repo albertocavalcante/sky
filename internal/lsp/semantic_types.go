@@ -95,6 +95,7 @@ const (
 
 // Scope tracks symbol definitions within a lexical scope.
 type Scope struct {
+	lines   *lineIndex
 	rules   builtins.SemanticRules
 	parent  *Scope
 	symbols map[string]SymbolKind
@@ -115,6 +116,7 @@ func NewScope(parent *Scope) *Scope {
 func (s *Scope) child(node build.Expr) *Scope {
 	child := NewScope(s)
 	child.rules = s.rules
+	child.lines = s.lines
 	child.bindings = s.bindings
 	child.declarations = s.bindings[node]
 	return child
