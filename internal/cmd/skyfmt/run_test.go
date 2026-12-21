@@ -415,6 +415,14 @@ func TestUniquePathsWindowsCaseAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	alias := filepath.Join(filepath.Dir(path), "A.STAR")
+	first, firstErr := os.Stat(path)
+	second, secondErr := os.Stat(alias)
+	if firstErr != nil {
+		t.Fatal(firstErr)
+	}
+	if secondErr != nil || !os.SameFile(first, second) {
+		t.Skip("temporary directory does not resolve case aliases")
+	}
 	got := uniquePaths([]string{path, alias})
 	if len(got) != 1 {
 		t.Fatalf("case aliases not deduplicated: %v", got)
