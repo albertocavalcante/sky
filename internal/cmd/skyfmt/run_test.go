@@ -245,3 +245,50 @@ func TestExpandPath_HiddenRootAndDot(t *testing.T) {
 		}
 	}
 }
+
+func TestRun_DirectoryExclusion(t *testing.T) {
+	root := t.TempDir()
+	makeBadFile := func(dir string) string {
+		t.Helper()
+		path := filepath.Join(root, dir, "x", "zlib.BUILD")
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("def (\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	run := func(wantSuccess bool, args ...string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), append([]string{"--check"}, args...), nil, &stdout, &stderr)
+		if (code == exitOK) != wantSuccess {
+			t.Errorf("args %v: exit %d, stdout %s, stderr %s", args, code, stdout.String(), stderr.String())
+		}
+	}
+	nodeModulesFile := makeBadFile("node_modules")
+	run(true, root)
+	run(false, nodeModulesFile)
+	run(false, filepath.Join(root, "node_modules"))
+	vendorFile := makeBadFile("vendor")
+	run(false, root)
+	run(true, "--exclude=vendor", root)
+	run(false, "--exclude=vendor", vendorFile)
+	run(false, "--exclude=vendor", filepath.Join(root, "vendor"))
+}
+
+func TestRun_CompareDirectoryExclusion(t *testing.T) {
+	root := t.TempDir()
+	vendor := filepath.Join(root, "vendor")
+	if err := os.MkdirAll(vendor, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vendor, "BUILD"), []byte("def (\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--engine=compare", "--exclude=vendor", root}, nil, &stdout, &stderr); code != exitOK {
+		t.Errorf("exit %d: %s", code, stderr.String())
+	}
+}

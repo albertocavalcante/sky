@@ -43,6 +43,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		versionFlag        bool
 		fixFlag            bool
 		diffFlag           bool
+		excludeFlag        string
 	)
 
 	fs := flag.NewFlagSet("skylint", flag.ContinueOnError)
@@ -59,6 +60,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 	fs.BoolVar(&fixFlag, "fix", false, "automatically fix issues where possible (atomic write: needs a writable directory)")
 	fs.BoolVar(&diffFlag, "diff", false, "show diff of fixes without applying (use with --fix)")
+	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
 
 	fs.Usage = func() {
 		writeln(stderr, "Usage: skylint [flags] path ...")
@@ -203,6 +205,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Create driver and run linter
 	driver := linter.NewDriver(registry)
+	driver.ExcludeDirectories = parseCommaSeparated(excludeFlag)
 	driver.CaptureSources = formatFlag == "sarif"
 	result, err := driver.Run(ctx, paths)
 	if err != nil {

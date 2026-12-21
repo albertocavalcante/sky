@@ -17,8 +17,10 @@ import (
 type Driver struct {
 	// CaptureSources retains source snapshots for findings that need rich export.
 	CaptureSources bool
-	registry       *Registry
-	classifier     classifier.Classifier
+	// ExcludeDirectories names additional directories skipped during recursive discovery.
+	ExcludeDirectories []string
+	registry           *Registry
+	classifier         classifier.Classifier
 }
 
 // NewDriver creates a new driver with the given registry.
@@ -225,15 +227,19 @@ func (d *Driver) expandPath(path string) ([]string, error) {
 		return []string{path}, nil
 	}
 
-	// Directory - walk it
+	// Follow a symlink only when it was explicitly named as the root.
+	root := path
+	if li, err := os.Lstat(path); err == nil && li.Mode()&os.ModeSymlink != 0 {
+		root = path + string(os.PathSeparator)
+	}
 	var files []string
-	err = filepath.WalkDir(path, func(p string, entry os.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(p string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 
-		// Skip hidden directories
-		if entry.IsDir() && p != path && strings.HasPrefix(entry.Name(), ".") {
+		// Explicit roots are always searched.
+		if entry.IsDir() && p != root && filekind.SkipDirectory(entry.Name(), d.ExcludeDirectories...) {
 			return filepath.SkipDir
 		}
 

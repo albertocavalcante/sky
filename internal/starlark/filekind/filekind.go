@@ -191,3 +191,19 @@ func FromFilename(name string) Kind {
 	}
 	return KindUnknown
 }
+
+// SkipDirectory reports whether a directory encountered during recursive
+// discovery should be skipped. Explicit roots must not be passed here.
+// Vendor and third_party are intentionally allowed because they may contain
+// project-owned code; callers can explicitly exclude those names.
+func SkipDirectory(name string, excludes ...string) bool {
+	if strings.HasPrefix(name, ".") || name == "node_modules" {
+		return true
+	}
+	for _, exclude := range excludes {
+		if name == strings.TrimSpace(exclude) {
+			return true
+		}
+	}
+	return false
+}

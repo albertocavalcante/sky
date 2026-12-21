@@ -365,3 +365,54 @@ func TestRun_UnknownRuleErrorPointsToListRules(t *testing.T) {
 		}
 	}
 }
+
+func TestRun_DirectoryExclusion(t *testing.T) {
+	root := t.TempDir()
+	makeBadFile := func(dir string) string {
+		t.Helper()
+		path := filepath.Join(root, dir, "x", "zlib.BUILD")
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("def (\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	run := func(wantSuccess bool, args ...string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), append([]string{}, args...), nil, &stdout, &stderr)
+		if (code == exitOK) != wantSuccess {
+			t.Errorf("args %v: exit %d, stdout %s, stderr %s", args, code, stdout.String(), stderr.String())
+		}
+	}
+	nodeModulesFile := makeBadFile("node_modules")
+	run(true, root)
+	run(false, nodeModulesFile)
+	run(false, filepath.Join(root, "node_modules"))
+	vendorFile := makeBadFile("vendor")
+	run(false, root)
+	run(true, "--exclude=vendor", root)
+	run(false, "--exclude=vendor", vendorFile)
+	run(false, "--exclude=vendor", filepath.Join(root, "vendor"))
+}
+
+func TestRun_ExplicitSymlinkDirectory(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "node_modules")
+	if err := os.MkdirAll(target, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "BUILD"), []byte("def (\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "node_modules-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{link}, nil, &stdout, &stderr); code == exitOK {
+		t.Errorf("explicitly named directory link skipped: stdout %s, stderr %s", stdout.String(), stderr.String())
+	}
+}

@@ -211,3 +211,51 @@ func TestExpandPath_HiddenRootAndDot(t *testing.T) {
 		}
 	}
 }
+
+func TestRun_DirectoryExclusion(t *testing.T) {
+	root := t.TempDir()
+	makeBadFile := func(dir string) string {
+		t.Helper()
+		path := filepath.Join(root, dir, "x", "zlib.BUILD")
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("def (\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	run := func(wantSuccess bool, args ...string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), append([]string{}, args...), nil, &stdout, &stderr)
+		if (code == exitOK) != wantSuccess {
+			t.Errorf("args %v: exit %d, stdout %s, stderr %s", args, code, stdout.String(), stderr.String())
+		}
+	}
+	nodeModulesFile := makeBadFile("node_modules")
+	run(true, root)
+	run(false, nodeModulesFile)
+	run(false, filepath.Join(root, "node_modules"))
+	vendorFile := makeBadFile("vendor")
+	run(false, root)
+	run(true, "--exclude=vendor", root)
+	run(false, "--exclude=vendor", vendorFile)
+	run(false, "--exclude=vendor", filepath.Join(root, "vendor"))
+}
+
+func TestRun_LiteralAndRepeatedPaths(t *testing.T) {
+	for _, name := range []string{"literal[.star", "test.star"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, name)
+			if err := os.WriteFile(path, []byte("print(missing)\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			if code := RunWithIO(context.Background(), []string{"--json", path, path, dir}, nil, &stdout, &stderr); code != exitError || bytes.Count(stdout.Bytes(), []byte(`"code": "undefined"`)) != 1 {
+				t.Errorf("exit %d, want one finding: stdout %s, stderr %s", code, stdout.String(), stderr.String())
+			}
+		})
+	}
+}
