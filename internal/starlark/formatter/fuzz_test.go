@@ -48,6 +48,8 @@ func addFuzzSeeds(f *testing.F) {
 	for _, s := range allSeeds(f) {
 		f.Add(kindIndex[s.kind], []byte(s.src))
 	}
+	// #434: raw invalid UTF-8 in a string used to panic the buildtools printer.
+	f.Add(kindIndex[filekind.KindBzl], []byte("a = 'single \"q\"'\nb = \"tab\\\xc4\xc6yt nl\\n bs\\\\ q\\\"\"\nc = '''triple\nline'''\nd = r'raw\\d'\ne = 'it\\'s'\n"))
 }
 
 func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {

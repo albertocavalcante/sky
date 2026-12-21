@@ -22,6 +22,27 @@ func TestEngines_RegistersBothEngines(t *testing.T) {
 	}
 }
 
+func TestEnginesRejectInvalidUTF8(t *testing.T) {
+	for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
+		t.Run(engine.Name(), func(t *testing.T) {
+			for _, src := range [][]byte{
+				[]byte("a = 'single \"q\"'\nb = \"tab\\\xc4\xc6yt nl\\n bs\\\\ q\\\"\"\nc = '''triple\nline'''\nd = r'raw\\d'\ne = 'it\\'s'\n"),
+				[]byte("x = 1 # \xff\n"),
+			} {
+				out, err := engine.Format(src, "test.bzl", filekind.KindBzl)
+				if err == nil || !strings.Contains(err.Error(), "invalid UTF-8") || out != nil {
+					t.Fatalf("invalid UTF-8: output %q, error %v", out, err)
+				}
+			}
+			for _, src := range []string{"x = \"café\"\n", "x = \"\\xc4\\xc6\"\n"} {
+				if _, err := engine.Format([]byte(src), "test.bzl", filekind.KindBzl); err != nil {
+					t.Fatalf("valid source %q: %v", src, err)
+				}
+			}
+		})
+	}
+}
+
 func TestDefault_IsBuildtools(t *testing.T) {
 	// Default must remain buildtools during the migration period. Flip
 	// this assertion deliberately when you flip Default.
