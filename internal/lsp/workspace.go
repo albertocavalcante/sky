@@ -241,7 +241,7 @@ func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
 			Type int    `json:"type"`
 		} `json:"changes"`
 	}
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 	w := s.ensureWorkspace()
@@ -328,7 +328,7 @@ func (w *WorkspaceIndex) FindDefinitionInFile(name, path string) *protocol.Locat
 // handleWorkspaceSymbol handles the workspace/symbol request.
 func (s *Server) handleWorkspaceSymbol(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.WorkspaceSymbolParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 

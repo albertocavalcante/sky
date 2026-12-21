@@ -25,7 +25,7 @@ import (
 // 3. Look up the method signature from the inferred type's Methods list
 func (s *Server) handleSignatureHelp(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.SignatureHelpParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, fmt.Errorf("parsing signature help params: %w", err)
 	}
 

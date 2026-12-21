@@ -17,7 +17,7 @@ import (
 
 func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.CompletionParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, fmt.Errorf("parsing completion params: %w", err)
 	}
 

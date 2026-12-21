@@ -17,7 +17,7 @@ import (
 // handleSemanticTokensFull handles textDocument/semanticTokens/full requests.
 func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.SemanticTokensParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
@@ -51,7 +51,7 @@ func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMe
 // handleSemanticTokensRange handles textDocument/semanticTokens/range requests.
 func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.SemanticTokensRangeParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 

@@ -286,11 +286,19 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 	}
 }
 
+// unmarshalParams identifies client parameter decoding errors at the boundary.
+func unmarshalParams(raw json.RawMessage, dst any) error {
+	if err := json.Unmarshal(raw, dst); err != nil {
+		return &ResponseError{Code: CodeInvalidParams, Message: err.Error()}
+	}
+	return nil
+}
+
 // --- Lifecycle methods ---
 
 func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.InitializeParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if err := unmarshalParams(params, &p); err != nil {
 		return nil, fmt.Errorf("parsing initialize params: %w", err)
 	}
 

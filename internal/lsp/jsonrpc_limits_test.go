@@ -136,3 +136,23 @@ func TestBadParamsReturnsInvalidParamsRegression(t *testing.T) {
 		t.Errorf("got code %d, want %d", responseError.Code, CodeInvalidParams)
 	}
 }
+
+func TestInternalJSONErrorRemainsInternal(t *testing.T) {
+	var destination string
+	err := json.Unmarshal([]byte(`42`), &destination)
+	var out syncBuffer
+	conn := NewConn(&mockConn{Reader: strings.NewReader(""), Writer: &out}, HandlerFunc(func(context.Context, *Request) (any, error) { return nil, nil }))
+	out.conn = conn
+	conn.respond(&Request{ID: rawID(1)}, nil, err)
+	responses := decodeResponses(t, out.String())
+	var responseError ResponseError
+	if len(responses) != 1 {
+		t.Fatalf("responses: %v", responses)
+	}
+	if err := json.Unmarshal(responses[0]["error"], &responseError); err != nil {
+		t.Fatal(err)
+	}
+	if responseError.Code != CodeInternalError {
+		t.Errorf("got code %d, want internal error", responseError.Code)
+	}
+}
