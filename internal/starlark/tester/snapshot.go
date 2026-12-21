@@ -48,13 +48,20 @@ type SnapshotManager struct {
 // single runner. It is safe for concurrent use.
 type SnapshotOwners struct {
 	mu sync.Mutex
-	m  map[string]snapshotOwner
+	m  map[string]snapshotClaim
 }
 
 // NewSnapshotOwners returns an empty registry. Create one per run, not per
 // process: a watch-mode rerun after renaming a snapshot must start fresh.
 func NewSnapshotOwners() *SnapshotOwners {
-	return &SnapshotOwners{m: make(map[string]snapshotOwner)}
+	return &SnapshotOwners{m: make(map[string]snapshotClaim)}
+}
+
+// snapshotClaim caches identity captured after the most recent operation.
+// External changes during a run are outside the ownership registry contract.
+type snapshotClaim struct {
+	owner snapshotOwner
+	info  os.FileInfo
 }
 
 // snapshotOwner identifies who used a snapshot file first.
@@ -145,9 +152,18 @@ func (sm *SnapshotManager) Compare(value starlark.Value, name string) error {
 	sm.owners.mu.Lock()
 	defer sm.owners.mu.Unlock()
 	snapPath := sm.snapshotPath(name)
-	if err := sm.claimPathLocked(snapPath, name); err != nil {
+	key, err := canonicalSnapshotPath(snapPath)
+	if err != nil {
+		return fmt.Errorf("resolve snapshot path %q: %w", snapPath, err)
+	}
+	if err := sm.claimPathLocked(snapPath, name, key); err != nil {
 		return err
 	}
+	defer func() {
+		claim := sm.owners.m[key]
+		claim.info, _ = os.Stat(snapPath)
+		sm.owners.m[key] = claim
+	}()
 
 	// Check if snapshot exists
 	existing, err := os.ReadFile(snapPath)
@@ -201,42 +217,40 @@ func (sm *SnapshotManager) claimPath(path, name string) error {
 	}
 	sm.owners.mu.Lock()
 	defer sm.owners.mu.Unlock()
-	return sm.claimPathLocked(path, name)
-}
-
-// claimPathLocked expects the owner registry lock; the caller keeps it through IO.
-func (sm *SnapshotManager) claimPathLocked(path, name string) error {
-	me := snapshotOwner{sm.testFile, sm.testName, name}
 	key, err := canonicalSnapshotPath(path)
 	if err != nil {
 		return fmt.Errorf("resolve snapshot path %q: %w", path, err)
 	}
-	prev, ok := sm.owners.m[key]
+	return sm.claimPathLocked(path, name, key)
+}
+
+// claimPathLocked expects the owner registry lock; Compare keeps it through IO.
+func (sm *SnapshotManager) claimPathLocked(path, name, key string) error {
+	me := snapshotOwner{sm.testFile, sm.testName, name}
+	claim, ok := sm.owners.m[key]
 	if !ok {
-		// SameFile follows directory/file symlinks and uses filesystem identity,
-		// including case aliases on case-insensitive filesystems.
 		if info, err := os.Stat(key); err == nil {
-			for otherPath, owner := range sm.owners.m {
-				if otherInfo, err := os.Stat(otherPath); err == nil && os.SameFile(info, otherInfo) {
-					prev, ok = owner, true
+			for _, other := range sm.owners.m {
+				if other.info != nil && os.SameFile(info, other.info) {
+					claim, ok = other, true
 					break
 				}
 			}
 		}
 	}
 	if !ok {
-		sm.owners.m[key] = me
+		sm.owners.m[key] = snapshotClaim{owner: me}
 		return nil
 	}
-
+	prev := claim.owner
 	if prev == me {
+		sm.owners.m[key] = claim
 		return nil
 	}
 	if prev.testFile == me.testFile && prev.testName == me.testName {
 		return fmt.Errorf("snapshot names %q and %q map to the same file %s; rename one", prev.name, name, path)
 	}
-	return fmt.Errorf("snapshot %q of test %q in %s and snapshot %q of test %q in %s map to the same file %s; rename one",
-		prev.name, prev.testName, prev.testFile, name, me.testName, me.testFile, path)
+	return fmt.Errorf("snapshot %q of test %q in %s and snapshot %q of test %q in %s map to the same file %s; rename one", prev.name, prev.testName, prev.testFile, name, me.testName, me.testFile, path)
 }
 
 // canonicalSnapshotPath resolves the longest existing prefix, including parent

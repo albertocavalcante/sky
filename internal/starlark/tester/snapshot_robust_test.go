@@ -266,3 +266,29 @@ func TestSnapshotOwnersAllowDistinctCaseOnSensitiveFilesystem(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotOwnerIdentityRefreshesAfterUpdate(t *testing.T) {
+	root := t.TempDir()
+	owners := NewSnapshotOwners()
+	sm := NewSnapshotManager(true)
+	sm.owners = owners
+	sm.SetContext(filepath.Join(root, "suite.star"), "test_a")
+	if err := sm.Compare(starlark.String("first"), "name"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sm.Compare(starlark.String("second"), "name"); err != nil {
+		t.Fatal(err)
+	}
+	path := sm.snapshotPath("name")
+	key, err := canonicalSnapshotPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim := owners.m[key]; claim.info == nil || !os.SameFile(claim.info, current) {
+		t.Fatal("owner identity not refreshed after atomic replacement")
+	}
+}
