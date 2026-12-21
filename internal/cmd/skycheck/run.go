@@ -129,7 +129,8 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		}
 	})
 	levels := map[string]string{"unknown-name": cfg.Check.Severity.UnknownName, "unused": cfg.Check.Severity.Unused}
-	for code, level := range levels {
+	for _, code := range []string{"unknown-name", "unused"} {
+		level := levels[code]
 		if level != "" && level != "error" && level != "warning" {
 			writef(stderr, "skycheck: invalid severity for %s: %q\n", code, level)
 			return exitError
