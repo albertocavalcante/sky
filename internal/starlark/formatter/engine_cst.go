@@ -99,7 +99,7 @@ func (cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, er
 	}
 	// Match buildifier's EOF convention. Make a copy when adjusting the
 	// suffix because the formatter may return a slice of the original source.
-	trimmed := bytes.TrimRight(out, "\r\n")
+	trimmed := bytes.TrimRight(out, " \t\r\n")
 	if len(out) == len(trimmed)+1 && out[len(out)-1] == '\n' {
 		return out, nil
 	}

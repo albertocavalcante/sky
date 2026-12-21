@@ -260,3 +260,18 @@ func TestCSTRejectsInvalidUTF8Identifier(t *testing.T) {
 		t.Fatalf("got %q, %v; want an error without output", out, err)
 	}
 }
+
+func TestCSTCanonicalizesTrailingWhitespaceWithoutNewline(t *testing.T) {
+	for _, kind := range propertyKinds {
+		for _, input := range []string{"0 ", "x = 1\t", "# comment  "} {
+			out, err := formatter.CST.Format([]byte(input), kind.path, kind.kind)
+			if err != nil || strings.HasSuffix(string(out), " \n") || strings.HasSuffix(string(out), "\t\n") {
+				t.Fatalf("%s %q: got %q, %v", kind.kind, input, out, err)
+			}
+			again, err := formatter.CST.Format(out, kind.path, kind.kind)
+			if err != nil || string(again) != string(out) {
+				t.Errorf("%s %q: second format = %q, %v; first %q", kind.kind, input, again, err, out)
+			}
+		}
+	}
+}

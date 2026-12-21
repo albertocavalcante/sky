@@ -526,6 +526,7 @@ type seed struct {
 var inlineSeeds = []seed{
 	{"empty-build", filekind.KindBUILD, ""},
 	{"whitespace-only-build", filekind.KindBUILD, " "},
+	{"trailing-space-no-newline", filekind.KindBUILD, "0 "},
 	{"empty-bzl", filekind.KindBzl, ""},
 	{"empty-module", filekind.KindMODULE, ""},
 	{"empty-workspace", filekind.KindWORKSPACE, ""},
