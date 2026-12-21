@@ -305,6 +305,13 @@ func TestBuckLabelsRetainTargetNames(t *testing.T) {
 					t.Errorf("Buck target %s missing from %s", label, out)
 				}
 			}
+			if engine.Name() == "buildtools" {
+				// Generic rewrites preserve explicit ordering instead of
+				// assuming Bazel's target attribute sorting semantics.
+				if strings.Index(string(out), `"//lib/foo:foo"`) > strings.Index(string(out), `"@cell//lib/foo:foo"`) {
+					t.Errorf("Buck dependency order changed: %s", out)
+				}
+			}
 		})
 	}
 	out, err := formatter.Buildtools.Format(src, "BUILD", filekind.KindBUILD)
