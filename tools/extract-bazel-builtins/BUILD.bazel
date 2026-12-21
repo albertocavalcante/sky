@@ -1,4 +1,4 @@
-load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
 
 go_library(
     name = "extract-bazel-builtins_lib",
@@ -6,6 +6,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/tools/extract-bazel-builtins",
     visibility = ["//visibility:private"],
     deps = [
+        "//internal/atomicfile",
         "//internal/starlark/builtins/proto",
         "@com_github_bazelbuild_buildtools//build_proto",
         "@org_golang_google_protobuf//proto",
@@ -16,4 +17,15 @@ go_binary(
     name = "extract-bazel-builtins",
     embed = [":extract-bazel-builtins_lib"],
     visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "extract-bazel-builtins_test",
+    srcs = ["main_test.go"],
+    embed = [":extract-bazel-builtins_lib"],
+    deps = [
+        "//internal/starlark/builtins/proto",
+        "@com_github_bazelbuild_buildtools//build_proto",
+        "@org_golang_google_protobuf//proto",
+    ],
 )
