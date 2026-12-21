@@ -971,3 +971,14 @@ func TestLocalFileURLsDecodeSpaces(t *testing.T) {
 		t.Fatalf("results=%v err=%v", results, err)
 	}
 }
+
+func TestLocalPathRejectsAmbiguousFileURLs(t *testing.T) {
+	for _, source := range []string{"file://server/share/plugin", "file://user@localhost/tmp/plugin", "file:///tmp/plugin?x=1", "file:///tmp/plugin#fragment", "file:///tmp/plugin%zz"} {
+		if got, err := localPath(source); err == nil {
+			t.Errorf("localPath(%q)=%q, want error", source, got)
+		}
+	}
+	if got, err := localPath("native%20name"); err != nil || got != "native%20name" {
+		t.Fatalf("native path=%q err=%v", got, err)
+	}
+}
