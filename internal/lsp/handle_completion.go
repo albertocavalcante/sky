@@ -37,6 +37,11 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
 	}
 
+	offset := lineCharToOffset(content, int(p.Position.Line), int(p.Position.Character))
+	if offset >= 0 && completionInCommentOrString(content, offset) {
+		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
+	}
+
 	// Create a local document snapshot for completion
 	docSnapshot := &Document{URI: docURI, Content: content}
 

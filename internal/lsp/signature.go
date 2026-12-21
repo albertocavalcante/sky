@@ -79,39 +79,11 @@ func findCallContext(content string, line, char int) *callContext {
 	var stack []frame
 	for i := 0; i < offset; {
 		ch := content[i]
-		if ch == '#' {
-			for i < offset && content[i] != '\n' {
-				i++
-			}
+		if next, _, trivia := skipCompletionTrivia(content, i, offset); trivia {
+			i = next
 			continue
 		}
-		if ch == '\'' || ch == '"' {
-			quote := ch
-			triple := i+2 < offset && content[i+1] == quote && content[i+2] == quote
-			width := 1
-			if triple {
-				width = 3
-			}
-			i += width
-			for i < offset {
-				if !triple && (content[i] == '\n' || content[i] == '\r') {
-					break
-				}
-				if content[i] == '\\' {
-					i++
-					if i < offset {
-						i++
-					}
-					continue
-				}
-				if content[i] == quote && (!triple || (i+2 < offset && content[i+1] == quote && content[i+2] == quote)) {
-					i += width
-					break
-				}
-				i++
-			}
-			continue
-		}
+
 		switch ch {
 		case '(', '[', '{':
 			f := frame{delimiter: ch}
@@ -139,6 +111,68 @@ func findCallContext(content string, line, char int) *callContext {
 		}
 	}
 	return nil
+}
+
+// skipCompletionTrivia skips a comment or quoted string beginning at start.
+// The inside result reports whether the cursor at limit remains in that token.
+func skipCompletionTrivia(content string, start, limit int) (next int, inside, trivia bool) {
+	ch := content[start]
+	if ch == '#' {
+		i := start + 1
+		for i < limit && content[i] != '\n' && content[i] != '\r' {
+			i++
+		}
+		return i, i == limit, true
+	}
+	if ch != '\'' && ch != '"' {
+		return start, false, false
+	}
+	triple := start+2 < len(content) && content[start+1] == ch && content[start+2] == ch
+	width := 1
+	if triple {
+		width = 3
+	}
+	i := start + width
+	if i > limit {
+		return limit, true, true
+	}
+	for i < limit {
+		if !triple && (content[i] == '\n' || content[i] == '\r') {
+			return i, false, true
+		}
+		if content[i] == '\\' {
+			i++
+			if i < limit {
+				if content[i] == '\r' && i+1 < limit && content[i+1] == '\n' {
+					i++
+				}
+				i++
+			}
+			continue
+		}
+		if content[i] == ch && (!triple || (i+2 < len(content) && content[i+1] == ch && content[i+2] == ch)) {
+			if i+width > limit {
+				return limit, true, true
+			}
+			return i + width, false, true
+		}
+		i++
+	}
+	return limit, true, true
+}
+
+func completionInCommentOrString(content string, offset int) bool {
+	for i := 0; i < offset; {
+		if next, inside, trivia := skipCompletionTrivia(content, i, offset); trivia {
+			if inside {
+				return true
+			}
+			i = next
+			continue
+		}
+		i++
+	}
+	return false
 }
 
 // extractFunctionName extracts the function name before the opening paren at position i.

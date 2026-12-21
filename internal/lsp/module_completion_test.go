@@ -349,6 +349,9 @@ func TestCompletionLexicalBoundaryRegression(t *testing.T) {
 		suppressed     bool
 	}{
 		{`value = "print"`, `value = "pri`, true},
+		{`value = "a\"print"`, `value = "a\"pri`, true},
+		{`value = "a""print"`, `value = "a""pri`, true},
+		{"value = '''first\nprint'''", "value = '''first\npri", true},
 		{"# print\npri", "# print\npri", false},
 		{`value = "hello"; pri`, `value = "hello"; pri`, false},
 		{`value = "# not comment"; pri`, `value = "# not comment"; pri`, false},
