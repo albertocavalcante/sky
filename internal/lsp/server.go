@@ -42,7 +42,8 @@ type Server struct {
 
 	// Diagnostics
 	lintDriver *linter.Driver
-	checker    *checker.Checker
+	checkerMu  sync.Mutex
+	checkers   map[checkerKey]*checker.Checker
 
 	// Language services are fixed at construction and shared by requests.
 	builtins   builtins.Provider
@@ -83,13 +84,9 @@ func NewServerWithDialect(onExit func(), cls classifier.Classifier, provider bui
 	_ = registry.Register(buildtools.AllRules()...)
 	lintDriver := linter.NewDriver(registry)
 
-	// Set up semantic checker
-	chk := checker.New(checker.DefaultOptions())
-
 	return &Server{
 		documents:  make(map[string]*Document),
 		lintDriver: lintDriver,
-		checker:    chk,
 		builtins:   provider,
 		classifier: cls,
 		onExit:     onExit,
