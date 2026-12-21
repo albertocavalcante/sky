@@ -20,7 +20,18 @@ export function restartLanguageServer(ctx: ExtensionContext): Promise<void> {
       ctx.setStatus("error", "Language server could not be stopped; see output for details");
       return;
     }
-    await activateLanguageServer(ctx);
+    try {
+      await activateLanguageServer(ctx);
+    } catch (error) {
+      ctx.outputChannel.error(`Language server failed to start: ${String(error)}`);
+      try {
+        await ctx.disposeClient();
+      } catch (disposeError) {
+        ctx.outputChannel.error(`Language server cleanup failed: ${String(disposeError)}`);
+      } finally {
+        ctx.setStatus("error", "Language server failed to start; see output for details");
+      }
+    }
   });
 }
 
@@ -77,18 +88,7 @@ async function activateLanguageServer(ctx: ExtensionContext): Promise<void> {
     }
   });
 
-  try {
-    await ctx.client.start();
-  } catch (error) {
-    ctx.outputChannel.error(`Language server failed to start: ${String(error)}`);
-    try {
-      await ctx.disposeClient();
-    } catch (disposeError) {
-      ctx.outputChannel.error(`Language server cleanup failed: ${String(disposeError)}`);
-    } finally {
-      ctx.setStatus("error", "Language server failed to start; see output for details");
-    }
-  }
+  await ctx.client.start();
 }
 
 function findServerBinary(ctx: ExtensionContext): string | undefined {
