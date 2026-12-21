@@ -177,3 +177,36 @@ func TestRepoVendorKeepGenericFormatting(t *testing.T) {
 		}
 	}
 }
+
+func TestCSTRejectsSyntaxErrors(t *testing.T) {
+	for _, kind := range []filekind.Kind{filekind.KindStarlark, filekind.KindBUILD, filekind.KindBUCK, filekind.KindMODULE, filekind.KindBzl} {
+		out, err := formatter.CST.Format([]byte("x = [1, 2\n"), "broken", kind)
+		if err == nil || out != nil || !strings.Contains(err.Error(), "syntax error") {
+			t.Errorf("%s: got %q, %v", kind, out, err)
+		}
+	}
+}
+
+func TestCSTFinalNewline(t *testing.T) {
+	for _, kind := range []filekind.Kind{filekind.KindStarlark, filekind.KindBUILD, filekind.KindBUCK, filekind.KindMODULE, filekind.KindBzl} {
+		for _, src := range []string{"x = 1", "x = 1\n", "x = 1\n\n"} {
+			out, err := formatter.CST.Format([]byte(src), "file", kind)
+			if err != nil || string(out) != "x = 1\n" {
+				t.Errorf("%s: %q -> %q, %v", kind, src, out, err)
+			}
+		}
+	}
+	out, err := formatter.CST.Format(nil, "empty.star", filekind.KindStarlark)
+	if err != nil || len(out) != 0 {
+		t.Errorf("empty -> %q, %v", out, err)
+	}
+}
+
+func TestBuildtoolsTabIndentationError(t *testing.T) {
+	for _, source := range []string{"def f(a):\n\treturn a\n", "def f(a):\n    if a:\n\treturn a\n"} {
+		out, err := formatter.Buildtools.Format([]byte(source), "test.star", filekind.KindStarlark)
+		if err == nil || out != nil || !strings.Contains(err.Error(), "tab indentation") {
+			t.Errorf("%q: %q, %v", source, out, err)
+		}
+	}
+}
