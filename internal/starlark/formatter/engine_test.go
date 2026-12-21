@@ -254,3 +254,9 @@ func TestCSTWhitespaceOnlyIsCanonical(t *testing.T) {
 		}
 	}
 }
+
+func TestCSTRejectsInvalidUTF8Identifier(t *testing.T) {
+	if out, err := formatter.CST.Format([]byte{0xea}, "BUILD", filekind.KindBUILD); err == nil || out != nil {
+		t.Fatalf("got %q, %v; want an error without output", out, err)
+	}
+}
