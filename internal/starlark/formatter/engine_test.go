@@ -22,6 +22,54 @@ func TestEngines_RegistersBothEngines(t *testing.T) {
 	}
 }
 
+func TestEnginesHandleUnicodeAfterBackslash(t *testing.T) {
+	for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
+		t.Run(engine.Name(), func(t *testing.T) {
+			// Invalid escapes must return an error rather than panic.
+			if _, err := engine.Format([]byte("x = \"\\雪\"\n"), "test.bzl", filekind.KindBzl); err == nil {
+				t.Fatal("expected invalid escape to be rejected")
+			}
+			for _, src := range []string{
+				"x = r\"\\雪\"\n", "x = r'\"\\雪'\n", "x = r'''\\雪'''\n",
+				"x = \"\\\\雪\"\n", "x = \"雪\"\n", "x = 1  # \\雪\n",
+			} {
+				if _, err := engine.Format([]byte(src), "test.bzl", filekind.KindBzl); err != nil {
+					t.Fatalf("valid source %q: %v", src, err)
+				}
+			}
+			// Uppercase raw prefixes are accepted by the CST parser. Buildtools
+			// may reject them, but neither engine may panic while handling them.
+			for _, src := range []string{"x = R\"\\雪\"\n", "x = R'\"\\雪'\n"} {
+				_, panicked, err := safeFormat(engine, []byte(src), "test.bzl", filekind.KindBzl)
+				if panicked != nil || (engine == formatter.CST && err != nil) {
+					t.Fatalf("raw source %q: panic %v, error %v", src, panicked, err)
+				}
+			}
+		})
+	}
+}
+
+func TestEnginesRejectInvalidUTF8(t *testing.T) {
+	for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
+		t.Run(engine.Name(), func(t *testing.T) {
+			for _, src := range [][]byte{
+				[]byte("a = 'single \"q\"'\nb = \"tab\\\xc4\xc6yt nl\\n bs\\\\ q\\\"\"\nc = '''triple\nline'''\nd = r'raw\\d'\ne = 'it\\'s'\n"),
+				[]byte("x = 1 # \xff\n"),
+			} {
+				out, err := engine.Format(src, "test.bzl", filekind.KindBzl)
+				if err == nil || !strings.Contains(err.Error(), "invalid UTF-8") || out != nil {
+					t.Fatalf("invalid UTF-8: output %q, error %v", out, err)
+				}
+			}
+			for _, src := range []string{"x = \"café 雪 😀\"\n", "x = \"\\xc4\\xc6\"\n"} {
+				if _, err := engine.Format([]byte(src), "test.bzl", filekind.KindBzl); err != nil {
+					t.Fatalf("valid source %q: %v", src, err)
+				}
+			}
+		})
+	}
+}
+
 func TestDefault_IsBuildtools(t *testing.T) {
 	// Default must remain buildtools during the migration period. Flip
 	// this assertion deliberately when you flip Default.

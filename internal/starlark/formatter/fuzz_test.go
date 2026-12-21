@@ -2,6 +2,7 @@ package formatter_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -48,19 +49,20 @@ func addFuzzSeeds(f *testing.F) {
 	for _, s := range allSeeds(f) {
 		f.Add(kindIndex[s.kind], []byte(s.src))
 	}
+	// #434: raw invalid UTF-8 in a string used to panic the buildtools printer.
+	f.Add(kindIndex[filekind.KindBzl], []byte("a = 'single \"q\"'\nb = \"tab\\\xc4\xc6yt nl\\n bs\\\\ q\\\"\"\nc = '''triple\nline'''\nd = r'raw\\d'\ne = 'it\\'s'\n"))
+	f.Add(kindIndex[filekind.KindBzl], []byte("x = \"\\雪\"\n"))
 }
 
 func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
 	kind := fuzzKind(ki)
 	path := kindPath(kind)
-	// Buildtools accepts some invalid UTF-8 byte sequences as identifiers.
-	// They are not valid Starlark source, so its parse result cannot
-	// establish that the CST engine should accept them. Still exercise
-	// the no-panic property with arbitrary bytes.
+	// Invalid UTF-8 is not Starlark source. Both engines must reject it
+	// before their parsers or printers process arbitrary bytes.
 	if !utf8.Valid(data) {
-		_, panicked, _ := safeFormat(e, data, path, kind)
-		if panicked != nil && !isKnownPanic(panicked) {
-			t.Fatalf("%s/%s: panic on invalid UTF-8: %v\ninput: %q", e.Name(), kind, panicked, data)
+		out, panicked, err := safeFormat(e, data, path, kind)
+		if panicked != nil || err == nil || out != nil {
+			t.Fatalf("%s/%s: invalid UTF-8: output %q, panic %v, error %v\ninput: %q", e.Name(), kind, out, panicked, err, data)
 		}
 		return
 	}
@@ -95,6 +97,12 @@ func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
 		return
 	}
 	out, err := checkIdempotent(t, e, data, kind)
+	if err != nil && strings.Contains(err.Error(), "invalid non-ASCII escape") {
+		options := syntax.FileOptions{Types: syntax.TypesParseOnly}
+		if _, parseErr := options.Parse(path, data, 0); parseErr != nil {
+			return // buildtools accepts an escape the Starlark parser rejects
+		}
+	}
 	if e == formatter.Buildtools && errors.Is(err, formatter.ErrInvalidFormattedOutput) {
 		return
 	}

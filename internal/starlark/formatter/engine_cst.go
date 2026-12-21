@@ -57,6 +57,9 @@ type cstEngine struct{}
 func (cstEngine) Name() string { return "cst" }
 
 func (cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
+	if err := validateSource(src, path); err != nil {
+		return nil, err
+	}
 	// The underlying parser recovers a tree even for broken syntax. Reject
 	// errors before any rewriting so an in-place format cannot damage it.
 	parsed := parser.ParseFile(src)

@@ -48,3 +48,22 @@ func TestBuildtoolsFormatsUncommentedConditionalNormally(t *testing.T) {
 		t.Fatalf("ordinary conditional: %q (%v)", out, err)
 	}
 }
+
+func TestCommentedConditionalAllowsOtherRewrites(t *testing.T) {
+	conditional := "x = (\n    1  # one\n    if a else\n    2\n)\n"
+	for _, tc := range []struct{ name, before, want string }{
+		{"quote", conditional + "y = 's'\n", conditional + "y = \"s\"\n"},
+		{"load", "load(\":b.bzl\", \"z\", \"a\")\n\n" + conditional, "load(\":b.bzl\", \"a\", \"z\")\n\n" + conditional},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := formatter.Buildtools.Format([]byte(tc.before), "test.bzl", filekind.KindBzl)
+			if err != nil || string(out) != tc.want {
+				t.Fatalf("format = %q, %v; want %q", out, err, tc.want)
+			}
+			again, err := formatter.Buildtools.Format(out, "test.bzl", filekind.KindBzl)
+			if err != nil || string(again) != string(out) {
+				t.Fatalf("second format = %q, %v", again, err)
+			}
+		})
+	}
+}
