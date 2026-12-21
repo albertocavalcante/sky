@@ -17,6 +17,7 @@ go_test(
     name = "skydoc_test",
     srcs = [
         "atomic_test.go",
+        "cancel_test.go",
         "run_test.go",
     ],
     embed = [":skydoc"],

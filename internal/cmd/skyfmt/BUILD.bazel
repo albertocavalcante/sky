@@ -21,6 +21,7 @@ go_library(
 go_test(
     name = "skyfmt_test",
     srcs = [
+        "cancel_test.go",
         "compare_test.go",
         "discovery_test.go",
         "fifo_unix_test.go",

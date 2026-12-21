@@ -18,6 +18,7 @@ go_test(
     name = "skycov_test",
     srcs = [
         "atomic_test.go",
+        "cancel_test.go",
         "run_test.go",
     ],
     embed = [":skycov"],

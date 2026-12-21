@@ -22,7 +22,7 @@ func Run(args []string) int {
 }
 
 // RunWithIO allows custom IO for embedding/testing.
-func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
+func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var (
 		outputFlag  string
 		formatFlag  string
@@ -85,6 +85,11 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		return 0
 	}
 
+	if err := ctx.Err(); err != nil {
+		cli.Writef(stderr, "skydoc: %v\n", err)
+		return 1
+	}
+
 	if fs.NArg() != 1 {
 		cli.Writeln(stderr, "skydoc: expected exactly one file argument")
 		fs.Usage()
@@ -100,12 +105,22 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		return 1
 	}
 
+	if err := ctx.Err(); err != nil {
+		cli.Writef(stderr, "skydoc: %v\n", err)
+		return 1
+	}
+
 	// Extract documentation
 	opts := docgen.Options{
 		IncludePrivate: privateFlag,
 	}
 	doc, err := docgen.ExtractFile(filename, src, opts)
 	if err != nil {
+		cli.Writef(stderr, "skydoc: %v\n", err)
+		return 1
+	}
+
+	if err := ctx.Err(); err != nil {
 		cli.Writef(stderr, "skydoc: %v\n", err)
 		return 1
 	}
@@ -136,6 +151,11 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		return 2
 	}
 
+	if err := ctx.Err(); err != nil {
+		cli.Writef(stderr, "skydoc: %v\n", err)
+		return 1
+	}
+
 	if outputFlag == "" {
 		if _, err := stdout.Write(buf.Bytes()); err != nil {
 			cli.Writef(stderr, "skydoc: %v\n", err)
@@ -152,6 +172,11 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 			return 1
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		cli.Writef(stderr, "skydoc: %v\n", err)
+		return 1
+	}
+
 	if err := writeFileAtomic(outputFlag, buf.Bytes()); err != nil {
 		cli.Writef(stderr, "skydoc: %v\n", err)
 		return 1

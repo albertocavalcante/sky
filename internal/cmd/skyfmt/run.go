@@ -40,7 +40,7 @@ func Run(args []string) int {
 }
 
 // RunWithIO allows custom IO for embedding/testing.
-func RunWithIO(_ context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var (
 		writeFlag   bool
 		diffFlag    bool
@@ -94,6 +94,10 @@ func RunWithIO(_ context.Context, args []string, stdin io.Reader, stdout, stderr
 		return exitOK
 	}
 
+	if canceled(ctx, stderr) {
+		return exitError
+	}
+
 	// Validate flag combinations
 	if writeFlag && diffFlag {
 		cli.Writeln(stderr, "skyfmt: cannot use -w and -d together")
@@ -130,18 +134,18 @@ func RunWithIO(_ context.Context, args []string, stdin io.Reader, stdout, stderr
 	// divergence report goes to stdout instead).
 	if isCompare {
 		if len(paths) == 0 {
-			return compareStdin(stdin, stdout, stderr, kind)
+			return compareStdin(ctx, stdin, stdout, stderr, kind)
 		}
-		return comparePaths(paths, stdout, stderr, kind, excludes...)
+		return comparePaths(ctx, paths, stdout, stderr, kind, excludes...)
 	}
 
 	// No paths: read from stdin
 	if len(paths) == 0 {
-		return formatStdinWith(engine, stdin, stdout, stderr, kind, checkFlag, diffFlag)
+		return formatStdinWith(ctx, engine, stdin, stdout, stderr, kind, checkFlag, diffFlag)
 	}
 
 	// Format files
-	return formatPathsWith(engine, paths, stdout, stderr, kind, writeFlag, diffFlag, checkFlag, excludes...)
+	return formatPathsWith(ctx, engine, paths, stdout, stderr, kind, writeFlag, diffFlag, checkFlag, excludes...)
 }
 
 // resolveEngine maps the -engine flag value to an Engine. Returns
@@ -183,10 +187,14 @@ func parseTypeFlag(t string) (filekind.Kind, error) {
 	}
 }
 
-func formatStdinWith(engine formatter.Engine, stdin io.Reader, stdout, stderr io.Writer, kind filekind.Kind, checkFlag, diffFlag bool) int {
+func formatStdinWith(ctx context.Context, engine formatter.Engine, stdin io.Reader, stdout, stderr io.Writer, kind filekind.Kind, checkFlag, diffFlag bool) int {
 	src, err := io.ReadAll(stdin)
 	if err != nil {
 		cli.Writef(stderr, "skyfmt: reading stdin: %v\n", err)
+		return exitError
+	}
+
+	if canceled(ctx, stderr) {
 		return exitError
 	}
 
@@ -201,6 +209,9 @@ func formatStdinWith(engine formatter.Engine, stdin io.Reader, stdout, stderr io
 		return exitError
 	}
 
+	if canceled(ctx, stderr) {
+		return exitError
+	}
 	changed := !bytes.Equal(src, formatted)
 	switch {
 	case diffFlag:
@@ -220,13 +231,19 @@ func formatStdinWith(engine formatter.Engine, stdin io.Reader, stdout, stderr io
 	return exitOK
 }
 
-func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.Writer, kind filekind.Kind, writeFlag, diffFlag, checkFlag bool, excludes ...string) int {
+func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []string, stdout, stderr io.Writer, kind filekind.Kind, writeFlag, diffFlag, checkFlag bool, excludes ...string) int {
 	var files []string
 	hasError := false
 
 	// Expand paths (including directories)
 	for _, path := range paths {
-		expanded, err := expandPath(path, excludes...)
+		if canceled(ctx, stderr) {
+			return exitError
+		}
+		expanded, err := expandPathContext(ctx, path, excludes...)
+		if canceled(ctx, stderr) {
+			return exitError
+		}
 		if err != nil {
 			cli.Writef(stderr, "skyfmt: %v\n", err)
 			hasError = true
@@ -246,7 +263,13 @@ func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.
 	needsFormat := false
 
 	for _, path := range files {
+		if canceled(ctx, stderr) {
+			return exitError
+		}
 		result := formatter.FormatFileWith(engine, path, kind)
+		if canceled(ctx, stderr) {
+			return exitError
+		}
 
 		if result.Err != nil {
 			cli.Writef(stderr, "skyfmt: %s: %v\n", path, result.Err)
@@ -334,6 +357,10 @@ func uniquePaths(paths []string) []string {
 // expandPath expands a path to a list of files to format.
 // If path is a directory, it recursively finds all Starlark files.
 func expandPath(path string, excludes ...string) ([]string, error) {
+	return expandPathContext(context.Background(), path, excludes...)
+}
+
+func expandPathContext(ctx context.Context, path string, excludes ...string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -358,6 +385,9 @@ func expandPath(path string, excludes ...string) ([]string, error) {
 	var files []string
 	var failures []error
 	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err != nil {
 			failures = append(failures, err)
 			return nil
@@ -396,4 +426,12 @@ func isRegularEntry(path string, d os.DirEntry) bool {
 // or "" when they are equal. See diffutil.UnifiedFile for how the file is named.
 func computeDiff(path string, original, formatted []byte) string {
 	return diffutil.UnifiedFile(path, original, formatted)
+}
+
+func canceled(ctx context.Context, stderr io.Writer) bool {
+	if err := ctx.Err(); err != nil {
+		cli.Writef(stderr, "skyfmt: %v\n", err)
+		return true
+	}
+	return false
 }

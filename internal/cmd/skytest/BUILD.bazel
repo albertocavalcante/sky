@@ -21,6 +21,7 @@ go_library(
 go_test(
     name = "skytest_test",
     srcs = [
+        "cancel_test.go",
         "coverage_gate_test.go",
         "coverage_write_test.go",
         "parallel_test.go",
@@ -31,5 +32,6 @@ go_test(
     deps = [
         "//internal/starlark/coverage",
         "//internal/starlark/tester",
+        "@net_starlark_go//starlark",
     ],
 )

@@ -2,6 +2,7 @@ package skyfmt
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -18,16 +19,19 @@ import (
 // one returns ErrEngineDoesNotSupport, which is treated as a known
 // abstention rather than disagreement). Returns exitNeedsFormat on any
 // real divergence.
-func compareStdin(stdin io.Reader, stdout, stderr io.Writer, kind filekind.Kind) int {
+func compareStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, kind filekind.Kind) int {
 	src, err := io.ReadAll(stdin)
 	if err != nil {
 		cli.Writef(stderr, "skyfmt: reading stdin: %v\n", err)
 		return exitError
 	}
+	if canceled(ctx, stderr) {
+		return exitError
+	}
 	if kind == "" {
 		kind = filekind.KindStarlark
 	}
-	status := reportCompare(stdout, stderr, "<stdin>", src, kind)
+	status := reportCompare(ctx, stdout, stderr, "<stdin>", src, kind)
 	if status == statusUnsupported {
 		return exitOK
 	}
@@ -42,11 +46,17 @@ func compareStdin(stdin io.Reader, stdout, stderr io.Writer, kind filekind.Kind)
 //	exitOK           — every file agreed
 //	exitNeedsFormat  — at least one file diverged
 //	exitError        — IO or unexpected error
-func comparePaths(paths []string, stdout, stderr io.Writer, kind filekind.Kind, excludes ...string) int {
+func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer, kind filekind.Kind, excludes ...string) int {
 	var files []string
 	discoveryErrors := 0
 	for _, path := range paths {
-		expanded, err := expandPath(path, excludes...)
+		if canceled(ctx, stderr) {
+			return exitError
+		}
+		expanded, err := expandPathContext(ctx, path, excludes...)
+		if canceled(ctx, stderr) {
+			return exitError
+		}
 		if err != nil {
 			cli.Writef(stderr, "skyfmt: %v\n", err)
 			discoveryErrors++
@@ -70,17 +80,23 @@ func comparePaths(paths []string, stdout, stderr io.Writer, kind filekind.Kind, 
 	)
 	errored = discoveryErrors
 	for _, path := range files {
+		if canceled(ctx, stderr) {
+			return exitError
+		}
 		src, err := os.ReadFile(path)
 		if err != nil {
 			cli.Writef(stderr, "skyfmt: %s: %v\n", path, err)
 			errored++
 			continue
 		}
+		if canceled(ctx, stderr) {
+			return exitError
+		}
 		fileKind := kind
 		if fileKind == "" || fileKind == filekind.KindUnknown {
 			fileKind = formatter.DetectKind(path)
 		}
-		status := reportCompare(stdout, stderr, path, src, fileKind)
+		status := reportCompare(ctx, stdout, stderr, path, src, fileKind)
 		switch status {
 		case exitOK:
 			agreed++
@@ -91,6 +107,10 @@ func comparePaths(paths []string, stdout, stderr io.Writer, kind filekind.Kind, 
 		case statusUnsupported:
 			unsupported++
 		}
+	}
+
+	if canceled(ctx, stderr) {
+		return exitError
 	}
 
 	// Summary always goes to stderr so stdout stays a clean diff stream.
@@ -113,9 +133,12 @@ const statusUnsupported = 99
 
 // reportCompare runs both engines on src and writes a unified diff to
 // stdout when they disagree.
-func reportCompare(stdout, stderr io.Writer, path string, src []byte, kind filekind.Kind) int {
+func reportCompare(ctx context.Context, stdout, stderr io.Writer, path string, src []byte, kind filekind.Kind) int {
 	btOut, btErr := formatter.Buildtools.Format(src, path, kind)
 	cstOut, cstErr := formatter.CST.Format(src, path, kind)
+	if canceled(ctx, stderr) {
+		return exitError
+	}
 
 	switch {
 	case btErr != nil && cstErr != nil:
