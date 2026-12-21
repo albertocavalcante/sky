@@ -138,6 +138,15 @@ formatdiff *args:
     go build -o build/formatdiff/skyfmt ./cmd/skyfmt
     go run ./tools/formatdiff -skyfmt build/formatdiff/skyfmt -buildifier "$buildifier" {{args}}
 
+# Compare the Buck2 corpus with the pinned official starlark_fmt binary.
+formatdiff-buck *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p build/formatdiff
+    oracle=$(tools/formatdiff/fetch-starlark-fmt.sh build/formatdiff)
+    go build -o build/formatdiff/skyfmt ./cmd/skyfmt
+    go run ./tools/formatdiff -oracle starlark_fmt -skyfmt build/formatdiff/skyfmt -starlark-fmt "$oracle" {{args}}
+
 # Re-pin output_sha256 for the allowlist entries of ONE corpus file, given as a
 # path relative to the corpus root (for example bazel/build/select_messy.BUILD.txt).
 # Run `just formatdiff` first and read that file's diff: re-pinning accepts the

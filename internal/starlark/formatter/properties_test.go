@@ -51,6 +51,25 @@ var propertyKinds = []struct {
 	{filekind.KindStarlark, "x.star"},
 }
 
+func TestPlainStarlarkCorpus(t *testing.T) {
+	for _, file := range []string{"star/functions_messy.star.txt", "sky/config_messy.sky.txt"} {
+		src, err := os.ReadFile(filepath.Join("testdata", "corpus", "starlark", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, engine := range engineList() {
+			t.Run(file+"/"+engine.Name(), func(t *testing.T) {
+				out, ok := checkIdempotent(t, engine, src, filekind.KindStarlark)
+				if !ok {
+					t.Fatal("formatter rejected plain Starlark corpus")
+				}
+				checkOutputParses(t, engine, src, out, filekind.KindStarlark)
+				checkEquivalent(t, engine, src, out, filekind.KindStarlark)
+			})
+		}
+	}
+}
+
 func kindPath(k filekind.Kind) string {
 	for _, e := range propertyKinds {
 		if e.kind == k {

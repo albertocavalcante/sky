@@ -30,7 +30,10 @@ go_test(
         "fuzz_test.go",
         "properties_test.go",
     ],
-    data = glob(["testdata/properties/**"]),
+    data = glob([
+        "testdata/corpus/starlark/**",
+        "testdata/properties/**",
+    ]),
     embed = [":formatter"],
     deps = [
         "//internal/starlark/filekind",

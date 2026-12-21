@@ -1,0 +1,6 @@
+# A deliberately unformatted Buck2 file.
+load("//defs:rules.bzl", "thing")
+thing(
+name="sample",
+srcs=["b.rs","a.rs"], # sources
+)

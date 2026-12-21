@@ -1,0 +1,2 @@
+def make_config(name):
+  return {"name":name,"enabled":True}

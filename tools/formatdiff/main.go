@@ -1,5 +1,5 @@
 // Command formatdiff is a differential test that compares skyfmt against the
-// real buildifier binary on a corpus of Bazel files.
+// pinned buildifier or Buck2 starlark_fmt binary on a dialect-specific corpus.
 //
 // For every corpus file it runs skyfmt with -engine=buildtools and
 // -engine=cst, runs a pinned buildifier with the matching --type, and
@@ -16,9 +16,9 @@
 // detects version drift between the buildtools module pinned in go.mod and the
 // pinned buildifier release. The cst column is the real signal.
 //
-// Corpus layout: <corpus>/<dialect>/<type>/<file>, where <type> is one of
-// build, bzl, module or workspace. The directory, not the file name, picks
-// the file type, and the type is passed explicitly to both tools.
+// Corpus layout: <corpus>/<dialect>/<type>/<file>. Bazel types are build,
+// bzl, module or workspace. The Buck2 oracle currently covers BUCK files;
+// Buck2 .bzl needs dialect selection that skyfmt does not yet provide.
 package main
 
 import (
@@ -46,6 +46,7 @@ import (
 
 const (
 	oracleName   = "buildifier"
+	buckOracle   = "starlark_fmt"
 	exitMismatch = 1
 	exitUsage    = 2
 )
@@ -126,6 +127,10 @@ const pendingHash = "pending"
 // output_sha256 of pendingHash is accepted (update runs only); every other run
 // requires a real digest.
 func loadAllowlist(path string, allowPending bool) ([]AllowEntry, error) {
+	return loadAllowlistFor(path, allowPending, oracleName)
+}
+
+func loadAllowlistFor(path string, allowPending bool, expectedOracle string) ([]AllowEntry, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -148,8 +153,8 @@ func loadAllowlist(path string, allowPending bool) ([]AllowEntry, error) {
 			return nil, fmt.Errorf("%s: entry %d (%s): issue %q is required and must look like \"#123\" or \"#12, #34\"", path, i, e.File, e.Issue)
 		case !sha256Ref.MatchString(e.OutputSHA256) && !(allowPending && e.OutputSHA256 == pendingHash):
 			return nil, fmt.Errorf("%s: entry %d (%s): output_sha256 must be a SHA-256 digest (for a new entry write %q and run `just formatdiff-update FILE` after inspecting the output)", path, i, e.File, pendingHash)
-		case e.Oracle != oracleName:
-			return nil, fmt.Errorf("%s: entry %d (%s): oracle must be %q", path, i, e.File, oracleName)
+		case e.Oracle != expectedOracle:
+			return nil, fmt.Errorf("%s: entry %d (%s): oracle must be %q", path, i, e.File, expectedOracle)
 		case !isEngine(e.Engine):
 			return nil, fmt.Errorf("%s: entry %d (%s): unknown engine %q", path, i, e.File, e.Engine)
 		}
@@ -226,6 +231,10 @@ type corpusFile struct {
 }
 
 func loadCorpus(root string) ([]corpusFile, error) {
+	return loadCorpusFor(root, "bazel")
+}
+
+func loadCorpusFor(root, dialect string) ([]corpusFile, error) {
 	var files []corpusFile
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -243,6 +252,9 @@ func loadCorpus(root string) ([]corpusFile, error) {
 		if len(parts) != 3 {
 			return fmt.Errorf("corpus file %s must be <dialect>/<type>/<file>", rel)
 		}
+		if parts[0] != dialect {
+			return nil
+		}
 		typ, ok := fileTypes[parts[1]]
 		if !ok {
 			return fmt.Errorf("corpus file %s: unknown type directory %q", rel, parts[1])
@@ -259,6 +271,66 @@ func loadCorpus(root string) ([]corpusFile, error) {
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].rel < files[j].rel })
 	return files, nil
+}
+
+// compareBuck runs the Buck2 oracle with its own configuration and gives
+// skyfmt a real BUCK filename so it selects the Buck2 profile.
+func compareBuck(ctx context.Context, files []corpusFile, skyfmt, oracle, config string) ([]Result, error) {
+	config, err := filepath.Abs(config)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("", "sky-formatdiff-buck-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	path := filepath.Join(dir, "BUCK")
+	var results []Result
+	for _, f := range files {
+		if f.typ != "build" {
+			return nil, fmt.Errorf("unsupported Buck2 corpus type %q in %s", f.typ, f.rel)
+		}
+		if err := os.WriteFile(path, f.data, 0600); err != nil {
+			return nil, err
+		}
+		oracleArgs := []string{"--config", config, "stdin", "--path", "BUCK"}
+		want, err := run(ctx, oracle, oracleArgs, f.data)
+		if err != nil {
+			return nil, fmt.Errorf("oracle rejected %s: %w", f.rel, err)
+		}
+		if len(f.data) != 0 && len(want) == 0 {
+			return nil, fmt.Errorf("oracle returned empty output for %s", f.rel)
+		}
+		for _, engine := range engines {
+			got, err := run(ctx, skyfmt, []string{"-engine=" + engine, path}, nil)
+			if errors.Is(err, errTimeout) {
+				return nil, fmt.Errorf("aborting: %s [%s]: %w", f.rel, engine, err)
+			}
+			r := Result{File: f.rel, Engine: engine}
+			switch {
+			case err != nil:
+				r.Status, r.Detail = statusError, err.Error()
+			case bytes.Equal(want, got):
+				r.Status = statusMatch
+			case len(got) == 0:
+				r.Status, r.Detail = statusError, "engine produced empty output for a non-empty oracle result"
+			default:
+				if _, perr := run(ctx, oracle, oracleArgs, got); perr != nil {
+					if errors.Is(perr, errTimeout) {
+						return nil, fmt.Errorf("aborting: %s [%s] re-parse: %w", f.rel, engine, perr)
+					}
+					r.Status, r.Detail = statusError, "engine output does not re-parse: "+perr.Error()
+					break
+				}
+				sum := sha256.Sum256(got)
+				r.Status, r.Hash = statusDiff, hex.EncodeToString(sum[:])
+				r.Detail = diffutil.Unified(f.rel+" [starlark_fmt]", f.rel+" [skyfmt "+engine+"]", want, got)
+			}
+			results = append(results, r)
+		}
+	}
+	return results, nil
 }
 
 // run executes a tool with src on stdin and returns stdout. It fails with
@@ -481,13 +553,16 @@ func (l *stringList) Set(v string) error {
 }
 
 func realMain(args []string, stdout, stderr io.Writer) int {
-	var skyfmt, buildifier, corpus, allowPath string
+	var skyfmt, buildifier, starlarkFmt, buckConfig, selectedOracle, corpus, allowPath string
 	var update bool
 	var updateFiles stringList
 	fset := flag.NewFlagSet("formatdiff", flag.ContinueOnError)
 	fset.SetOutput(stderr)
 	fset.StringVar(&skyfmt, "skyfmt", "", "path to a built skyfmt binary")
 	fset.StringVar(&buildifier, "buildifier", "", "path to the pinned buildifier binary")
+	fset.StringVar(&selectedOracle, "oracle", oracleName, "oracle: buildifier or starlark_fmt")
+	fset.StringVar(&starlarkFmt, "starlark-fmt", "", "path to the pinned Buck2 starlark_fmt binary")
+	fset.StringVar(&buckConfig, "buck-config", "tools/formatdiff/starlark_fmt-config.json", "pinned starlark_fmt configuration")
 	fset.StringVar(&corpus, "corpus", "internal/starlark/formatter/testdata/corpus", "corpus root")
 	fset.StringVar(&allowPath, "allowlist", "", "allowlist JSON (default <corpus>/allowlist.json)")
 	fset.BoolVar(&update, "update", false, "re-pin output_sha256 of ALL allowlisted differences (prefer -update-file; inspect the diffs first)")
@@ -496,21 +571,41 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 	if err := fset.Parse(args); err != nil {
 		return exitUsage
 	}
-	if skyfmt == "" || buildifier == "" {
-		return fail(stderr, "-skyfmt and -buildifier are required")
+	if skyfmt == "" {
+		return fail(stderr, "-skyfmt is required")
+	}
+	switch selectedOracle {
+	case oracleName:
+		if buildifier == "" {
+			return fail(stderr, "-buildifier is required")
+		}
+	case buckOracle:
+		if starlarkFmt == "" {
+			return fail(stderr, "-starlark-fmt is required")
+		}
+	default:
+		return fail(stderr, "unknown oracle %q", selectedOracle)
 	}
 	if allowPath == "" {
-		allowPath = filepath.Join(corpus, "allowlist.json")
+		name := "allowlist.json"
+		if selectedOracle == buckOracle {
+			name = "buck-allowlist.json"
+		}
+		allowPath = filepath.Join(corpus, name)
 	}
 	if update && len(updateFiles) > 0 {
 		return fail(stderr, "-update and -update-file are mutually exclusive")
 	}
 	updating := update || len(updateFiles) > 0
-	allow, err := loadAllowlist(allowPath, updating)
+	allow, err := loadAllowlistFor(allowPath, updating, selectedOracle)
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
-	files, err := loadCorpus(corpus)
+	dialect := "bazel"
+	if selectedOracle == buckOracle {
+		dialect = "buck2"
+	}
+	files, err := loadCorpusFor(corpus, dialect)
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
@@ -519,7 +614,12 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), totalTimeout)
 	defer cancel()
-	results, err := compareAll(ctx, files, skyfmt, buildifier)
+	var results []Result
+	if selectedOracle == buckOracle {
+		results, err = compareBuck(ctx, files, skyfmt, starlarkFmt, buckConfig)
+	} else {
+		results, err = compareAll(ctx, files, skyfmt, buildifier)
+	}
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
@@ -550,6 +650,9 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	problems := evaluate(results, allow)
+	if _, err := fmt.Fprintf(stdout, "Oracle: %s\n", selectedOracle); err != nil {
+		return fail(stderr, "writing report: %v", err)
+	}
 	if err := report(stdout, files, results, allow, problems); err != nil {
 		return fail(stderr, "writing report: %v", err)
 	}
