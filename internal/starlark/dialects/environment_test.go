@@ -24,6 +24,26 @@ func TestProviderReportsEnvironments(t *testing.T) {
 	}
 }
 
+func TestSclBuiltinsAreClosed(t *testing.T) {
+	p := NewProvider()
+	env, ok := p.(builtins.EnvironmentProvider).Environment("bazel", filekind.KindScl)
+	if !ok || env.Openness != builtins.Closed || !slices.Equal(env.Names, []string{"struct", "visibility"}) {
+		t.Fatalf("scl environment = %+v, %v", env, ok)
+	}
+	data, err := p.Builtins("bazel", filekind.KindScl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"struct", "visibility"} {
+		if !slices.ContainsFunc(data.Functions, func(f builtins.Signature) bool { return f.Name == name }) {
+			t.Errorf("missing %s", name)
+		}
+	}
+	if slices.ContainsFunc(data.Functions, func(f builtins.Signature) bool { return f.Name == "rule" }) {
+		t.Error("scl builtins expose rule")
+	}
+}
+
 func TestRepoVendorProviderAndEnvironments(t *testing.T) {
 	provider := NewProvider()
 	envProvider := provider.(builtins.EnvironmentProvider)

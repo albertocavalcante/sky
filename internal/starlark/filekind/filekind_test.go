@@ -12,6 +12,7 @@ func TestKind_String(t *testing.T) {
 		{KindStarlark, "starlark"},
 		{KindBUILD, "BUILD"},
 		{KindBzl, "bzl"},
+		{KindScl, "scl"},
 		{KindWORKSPACE, "WORKSPACE"},
 		{KindMODULE, "MODULE"},
 		{KindBUCK, "BUCK"},
@@ -54,6 +55,7 @@ func TestKind_IsExtension(t *testing.T) {
 		want bool
 	}{
 		{KindBzl, true},
+		{KindScl, true},
 		{KindBzlBuck, true},
 		{KindBzlmod, true},
 		{KindStarlark, true},
@@ -77,6 +79,7 @@ func TestKind_IsBazel(t *testing.T) {
 	}{
 		{KindBUILD, true},
 		{KindBzl, true},
+		{KindScl, true},
 		{KindWORKSPACE, true},
 		{KindMODULE, true},
 		{KindBzlmod, true},
@@ -233,6 +236,7 @@ func TestFromFilename(t *testing.T) {
 		{"MODULE.bazel", KindMODULE},
 		{"deps.MODULE.bazel", KindMODULE},
 		{"rules.bzl", KindBzl},
+		{"defs.scl", KindScl},
 		{"REPO.bazel", KindREPO},
 		{"VENDOR.bazel", KindVENDOR},
 		{"BUCK", KindBUCK},

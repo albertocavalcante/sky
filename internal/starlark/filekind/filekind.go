@@ -23,6 +23,8 @@ const (
 	KindBUILD Kind = "BUILD"
 	// KindBzl represents .bzl extension files.
 	KindBzl Kind = "bzl"
+	// KindScl represents Bazel Starlark Configuration Language files.
+	KindScl Kind = "scl"
 	// KindWORKSPACE represents WORKSPACE and WORKSPACE.bazel files.
 	KindWORKSPACE Kind = "WORKSPACE"
 	// KindMODULE represents MODULE.bazel files (bzlmod).
@@ -66,7 +68,7 @@ func (k Kind) IsTopLevel() bool {
 // (e.g., .bzl, .star files).
 func (k Kind) IsExtension() bool {
 	switch k {
-	case KindBzl, KindBzlBuck, KindBzlmod, KindStarlark:
+	case KindBzl, KindScl, KindBzlBuck, KindBzlmod, KindStarlark:
 		return true
 	}
 	return false
@@ -75,7 +77,7 @@ func (k Kind) IsExtension() bool {
 // IsBazel returns true if this kind is a Bazel-specific file type.
 func (k Kind) IsBazel() bool {
 	switch k {
-	case KindBUILD, KindBzl, KindWORKSPACE, KindMODULE, KindREPO, KindVENDOR, KindBzlmod:
+	case KindBUILD, KindBzl, KindScl, KindWORKSPACE, KindMODULE, KindREPO, KindVENDOR, KindBzlmod:
 		return true
 	}
 	return false
@@ -97,6 +99,7 @@ func AllKinds() []Kind {
 		KindSkyI,
 		KindBUILD,
 		KindBzl,
+		KindScl,
 		KindWORKSPACE,
 		KindMODULE,
 		KindREPO,
@@ -173,6 +176,8 @@ func FromFilename(name string) Kind {
 		}
 	case ".bzl": // Bazel/Buck2 extensions
 		return KindBzl
+	case ".scl": // Bazel Starlark Configuration Language
+		return KindScl
 	case ".bxl": // Buck2 BXL (Buck2 Extension Language)
 		return KindBzlBuck
 	case ".plz": // Please Build

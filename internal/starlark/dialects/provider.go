@@ -21,6 +21,27 @@ type provider struct {
 
 // Builtins returns the small host-specific API for repository and vendor files.
 func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtins, error) {
+	if strings.EqualFold(dialect, "bazel") && kind == filekind.KindScl {
+		// Reuse Bazel's documented signatures, but do not expose .bzl-only
+		// globals to editor features in an .scl file.
+		source, _ := p.ChainProvider.Builtins("bazel", filekind.KindBzl)
+		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
+		result := builtins.Builtins{}
+		for _, name := range env.Names {
+			found := false
+			for _, fn := range source.Functions {
+				if fn.Name == name {
+					result.Functions = append(result.Functions, fn)
+					found = true
+					break
+				}
+			}
+			if !found {
+				result.Functions = append(result.Functions, builtins.Signature{Name: name})
+			}
+		}
+		return result, nil
+	}
 	if strings.EqualFold(dialect, "bazel") && (kind == filekind.KindREPO || kind == filekind.KindVENDOR) {
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
 		result := builtins.Builtins{}
