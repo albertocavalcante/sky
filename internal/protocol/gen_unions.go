@@ -22,6 +22,9 @@ import (
 // special holds hand-written discriminators for unions whose variants are not
 // plain structs (MarkedString is itself a union alias).
 var special = map[string]string{
+	// LSPAny contains recursive arrays and objects; decode them in one pass.
+	"Or_LSPArray_LSPObject_bool_float64_int32_string_uint32": "\t" + marker + ": decode nested values in one pass.\n" +
+		"\tif len(x) > 0 {\n\t\tv, err := decodeLSPAny(x)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\t*t = v\n\t\treturn nil\n\t}\n",
 	"Or_ArrMarkedString_MarkedString_MarkupContent": "\t" + marker + ": MarkupContent has kind+value, MarkedStringWithLanguage has language+value.\n" +
 		"\tif unionScore(x, \"kind\", \"value\") >= 0 {\n\t\tvar mc MarkupContent\n\t\tif err := json.Unmarshal(x, &mc); err == nil {\n\t\t\tt.Value = mc\n\t\t\treturn nil\n\t\t}\n\t}\n",
 	"Or_CreateFile_DeleteFile_RenameFile_TextDocumentEdit": "\t" + marker + ": resource operations are tagged by their kind field.\n" +

@@ -3,6 +3,7 @@ package protocol
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 )
 
 //go:generate go run gen_unions.go
@@ -107,4 +108,37 @@ func unionNull(m map[string]json.RawMessage, sets ...keySet) (int, string) {
 		}
 	}
 	return best, key
+}
+
+// decodeLSPAny decodes the JSON once and converts its containers into the
+// public union types. Decoding each nested RawMessage afresh makes a deeply
+// nested array quadratic in its depth.
+func decodeLSPAny(data []byte) (LSPAny, error) {
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		// The standard library may echo an arbitrarily long numeric literal.
+		return LSPAny{}, errors.New("invalid JSON value for LSPAny")
+	}
+	return wrapLSPAny(value), nil
+}
+
+func wrapLSPAny(value any) LSPAny {
+	switch v := value.(type) {
+	case []any:
+		array := make(LSPArray, len(v))
+		for i, child := range v {
+			array[i] = wrapLSPAny(child)
+		}
+		return LSPAny{Value: array}
+	case map[string]any:
+		object := make(LSPObject, len(v))
+		for key, child := range v {
+			object[key] = wrapLSPAny(child)
+		}
+		return LSPAny{Value: object}
+	default:
+		// JSON's default scalar types already match the existing union's
+		// first successful variants: nil, bool, float64 and string.
+		return LSPAny{Value: value}
+	}
 }
