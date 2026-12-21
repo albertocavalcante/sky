@@ -370,6 +370,12 @@ func TestStoreMissingExternalPluginDoesNotReanchor(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := NewStore(store.Root).FindPlugin("demo")
+	if runtime.GOOS == "windows" {
+		if got != nil || err == nil {
+			t.Fatalf("ambiguous external path accepted: plugin=%+v err=%v", got, err)
+		}
+		return
+	}
 	if err != nil || got == nil || got.Path != external {
 		t.Fatalf("plugin=%+v err=%v", got, err)
 	}
