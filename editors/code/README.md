@@ -10,15 +10,20 @@ Starlark language support with formatting, linting, and analysis
 
 ## Installation
 
-### From VS Code Marketplace
+### Build and install a VSIX
 
-Search for "Sky - Starlark" in the Extensions view (`Ctrl+Shift+X`).
-
-### From VSIX
+From a clone of this repository, use Node.js 22 and pnpm to build the extension:
 
 ```bash
+cd editors/code
+pnpm install --frozen-lockfile
+pnpm run package
 code --install-extension sky-starlark-*.vsix
 ```
+
+The last command requires the VS Code `code` command on your PATH. You can also
+run **Extensions: Install from VSIX...** from the Command Palette and select
+the generated file.
 
 ## Configuration
 
@@ -42,7 +47,7 @@ code --install-extension sky-starlark-*.vsix
 
 ```bash
 # Install dependencies
-pnpm install
+pnpm install --frozen-lockfile
 
 # Build
 pnpm run build
