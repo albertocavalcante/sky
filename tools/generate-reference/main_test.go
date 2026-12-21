@@ -17,12 +17,12 @@ func fakeRun(text string, code int) runFunc {
 }
 
 func TestGenerateUsesHelpAndRules(t *testing.T) {
-	pages, err := generate([]command{{"demo", fakeRun("Usage: demo\r\n  -v  `verbose`\r\n", 0)}}, fakeRun("rule-a\nrule-b\n", 0))
+	pages, err := generate([]command{{"demo", fakeRun("Usage: demo\r\n  -v\t`verbose`\r\n", 0)}}, fakeRun("rule-a\nrule-b\n", 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	flags := string(pages["cli-flags.mdx"])
-	if !strings.Contains(flags, "## demo\n") || !strings.Contains(flags, "Usage: demo\n") || strings.Contains(flags, "\r") {
+	if !strings.Contains(flags, "## demo\n") || !strings.Contains(flags, "Usage: demo\n") || strings.ContainsAny(flags, "\r\t") || strings.HasSuffix(flags, "\n\n") {
 		t.Fatalf("bad flags page: %q", flags)
 	}
 	if !strings.Contains(string(pages["lint-rules.mdx"]), "rule-a\nrule-b") {

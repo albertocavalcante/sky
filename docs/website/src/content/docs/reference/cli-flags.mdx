@@ -1,0 +1,441 @@
+---
+title: CLI flag reference
+---
+
+This page is generated from each command's `--help` output. Run `go run ./tools/generate-reference` after changing flags.
+
+## skycheck
+
+```text
+Usage: skycheck [flags] <files...>
+
+Static analysis for Starlark files.
+
+Checks for:
+  - Undefined names (each file kind gets its dialect's builtins,
+    e.g. Bazel rules in BUILD files and module() in MODULE.bazel)
+  - Unused local variables
+  - Parse errors
+
+Flags:
+  -exclude string
+        comma-separated directory names to skip during recursive discovery
+  -format string
+        output format: text, json, sarif
+  -json
+        output diagnostics as JSON
+  -predeclared value
+        comma-separated names to treat as predeclared in every file (repeatable)
+  -quiet
+        only output errors, suppress warnings
+  -sarif-root string
+        checkout root for SARIF source paths (default ".")
+  -severity value
+        override a warning code as error or warning (code=level; repeatable)
+  -version
+        print version and exit
+  -warnings-as-errors
+        treat warnings as errors
+
+Examples:
+  skycheck file.star              # Check a single file
+  skycheck *.star                 # Check multiple files
+  skycheck --json file.star       # Output as JSON
+  skycheck --format=sarif src/    # Output as SARIF 2.1.0
+  skycheck --predeclared=x,y .    # Also accept the names x and y
+```
+
+## skycov
+
+```text
+Usage: skycov [flags] <coverage-data>
+
+Coverage reporter for Starlark code.
+
+Collect coverage with skytest, then convert the JSON profile into a report.
+
+Output Formats:
+  text      Human-readable summary (default)
+  json      JSON format for tooling
+  html      HTML report with line coverage visualization
+  cobertura Cobertura XML for CI (Jenkins, GitLab, etc.)
+  lcov      LCOV tracefile for genhtml and IDEs
+
+Flags:
+  -demo
+        show a built-in sample report instead of reading coverage data
+  -format string
+        output format: text, json, html, cobertura, lcov (default "text")
+  -min float
+        minimum coverage percentage (fail if below)
+  -o string
+        output file (default: stdout)
+  -source string
+        source directory for relative paths
+  -v    verbose output
+  -version
+        print version and exit
+
+Examples:
+  skycov coverage.json               # Display text report
+  skycov -format=cobertura -o cov.xml coverage.json
+  skycov -min=80 coverage.json       # Fail if < 80% coverage
+
+  skytest --coverage --coverprofile=coverage.json -r tests/
+  skycov coverage.json               # Process results
+```
+
+## skydoc
+
+```text
+Usage: skydoc [flags] <file.star>
+
+Generate documentation from Starlark files.
+
+Extracts docstrings and generates formatted documentation.
+Supports Python-style docstrings with Args:, Returns:, etc.
+
+Flags:
+  -format string
+        output format: markdown, json (default "markdown")
+  -o string
+        output file (default: stdout)
+  -private
+        include private symbols (starting with _)
+  -title string
+        document title (default: filename)
+  -toc
+        include table of contents (default true)
+  -version
+        print version and exit
+
+Examples:
+  skydoc lib.star                    # Print markdown to stdout
+  skydoc -o docs/lib.md lib.star     # Write to file
+  skydoc -format json lib.star       # JSON output
+  skydoc -private lib.star           # Include private symbols
+
+Docstring format:
+  def my_func(name, count=1):
+      """Short description.
+
+      Longer description here.
+
+      Args:
+          name: The name parameter.
+          count: How many times (default: 1).
+
+      Returns:
+          A result string.
+      """
+```
+
+## skyfmt
+
+```text
+Usage: skyfmt [flags] [path ...]
+
+Formats Starlark files. With no paths, reads from stdin and writes to stdout.
+
+Flags:
+  -check
+        exit with non-zero status if files need formatting
+  -d    display diff instead of formatted output
+  -engine string
+        format engine: buildtools (default), cst, or compare
+  -exclude string
+        comma-separated directory names to skip during recursive discovery
+  -type string
+        file type: build, bzl, workspace, module, default
+  -version
+        print version and exit
+  -w    write result to file instead of stdout (atomic: needs a writable directory)
+
+File types:
+  build      BUILD, BUILD.bazel files
+  bzl        .bzl extension files
+  workspace  WORKSPACE files
+  module     MODULE.bazel files
+  default    Generic Starlark files
+
+Engines:
+  buildtools  Upstream bazelbuild/buildtools (default, stable)
+  cst         Native Roslyn-style stack (opt-in, in migration)
+  compare     Run both, report divergence, write neither (no -w)
+```
+
+## skylint
+
+```text
+Usage: skylint [flags] path ...
+
+Lints Starlark files.
+
+Flags:
+  -config string
+        JSON config path (default: .skylint.json, otherwise sky.toml/config.sky/sky.star)
+  -diff
+        show diff of fixes without applying (use with --fix)
+  -disable string
+        disable rules (comma-separated, supports patterns like 'native-*')
+  -enable string
+        enable rules (comma-separated, supports 'all' and categories)
+  -exclude string
+        comma-separated directory names to skip during recursive discovery
+  -explain string
+        show detailed explanation for a rule
+  -fix
+        automatically fix issues where possible (atomic write: needs a writable directory)
+  -format string
+        output format: text, compact, json, github, sarif (default "text")
+  -list-categories
+        list all rule categories
+  -list-rules
+        list all available rules
+  -sarif-root string
+        checkout root for SARIF source paths (default ".")
+  -version
+        print version and exit
+  -warnings-as-errors
+        treat warnings as errors
+
+Examples:
+  skylint BUILD.bazel              # Lint a single file
+  skylint ./...                    # Lint all files recursively
+  skylint --enable=all .           # Enable all rules
+  skylint --disable=native-* .     # Disable native-* rules
+  skylint --fix .                  # Fix issues automatically
+  skylint --fix --diff .           # Preview fixes as diff
+  skylint --list-rules             # List all available rules
+  skylint --explain=load           # Explain the 'load' rule
+  skylint --format=sarif src/      # Output as SARIF 2.1.0
+```
+
+## skyls
+
+```text
+Usage: skyls [flags]
+
+Starlark Language Server Protocol (LSP) implementation.
+
+The server communicates over stdio using JSON-RPC 2.0.
+Configure your editor to launch this binary as an LSP server.
+
+Features:
+  - Hover documentation
+  - Go to definition
+  - Document symbols
+  - Code completion
+  - Formatting (via skyfmt)
+  - Diagnostics (via skylint, skycheck)
+
+Flags:
+  -v    verbose logging to stderr
+  -version
+        print version and exit
+
+Editor Configuration:
+  VS Code:  Install Starlark extension, set skyls as server
+  Neovim:   Use nvim-lspconfig with custom server config
+  Helix:    Add to languages.toml
+```
+
+## skyquery
+
+```text
+Usage: skyquery [flags] <query>
+
+Queries Starlark sources.
+
+Flags:
+  -keep_going
+        continue on parse errors
+  -output string
+        output format: name, location, json, count (default "name")
+  -version
+        print version and exit
+  -workspace string
+        workspace root directory (default ".")
+
+Output formats:
+  name      Names only, one per line (default)
+  location  File:line: name format
+  json      JSON output with full details
+  count     Count of results only
+
+Examples:
+  skyquery 'defs(//...)'                     # List all function definitions
+  skyquery 'loads(//internal/...)'           # List all loads in internal/
+  skyquery 'filter("^test_", defs(//...))'   # Filter by pattern
+  skyquery --output=json 'defs(//...)'       # JSON output
+  skyquery --output=location 'calls(cc_library, //...)'  # Location format
+  skyquery --output=count 'files(//...)'     # Count only
+```
+
+## skyrepl
+
+```text
+Usage: skyrepl [flags] [file]
+
+Interactive Starlark REPL.
+
+With no arguments, starts an interactive read-eval-print loop.
+With a file argument, executes the file and exits.
+
+Built-in modules: json, math, time
+
+Flags:
+  -e expr
+        evaluate expr and exit
+  -preload string
+        comma-separated files to preload
+  -recursion
+        allow recursion and while statements
+  -showenv
+        print final environment on exit
+  -version
+        print version and exit
+
+Examples:
+  skyrepl                     # Start interactive REPL
+  skyrepl script.star         # Execute file
+  skyrepl -e '1 + 1'          # Evaluate expression
+  skyrepl -preload lib.star   # Preload file, then start REPL
+
+REPL shortcuts:
+  _                           # Value of last expression
+  Ctrl-C                      # Cancel current input
+  Ctrl-D                      # Exit REPL
+```
+
+## skytest
+
+```text
+Usage: skytest [flags] <paths...>
+
+Starlark test runner.
+
+Discovers and runs test functions in Starlark files.
+Test files match: *_test.star, test_*.star
+Test functions match: test_* prefix (configurable)
+
+Features:
+  - Built-in assert module (assert.eq, assert.true, etc.)
+  - Per-file setup() and teardown() functions
+  - Multiple output formats (text, JSON, JUnit, Markdown)
+  - Test filtering with -k flag
+  - Prelude files for shared helpers (--prelude)
+  - Per-test timeouts (--timeout)
+  - Fail-fast mode (--bail / -x)
+  - Parallel test execution (-j)
+  - Watch mode for continuous testing (--watch / -w)
+  - Coverage collection (EXPERIMENTAL, requires starlark-go-x)
+  - Unified configuration via config.sky, sky.star, or sky.toml
+
+Flags:
+  -affected-only
+        in watch mode, only run tests affected by changes
+  -allow-empty
+        do not fail when -k/-m matches no test (for example in a CI shard)
+  -bail
+        stop on first test failure
+  -config string
+        config file path (config.sky, sky.star, or sky.toml)
+  -config-timeout duration
+        timeout for Starlark config execution (default 5s)
+  -coverage
+        collect coverage data (EXPERIMENTAL)
+  -coverage-json-version int
+        coverage JSON schema: 1 (legacy map) or 2 (shared report) (default 1)
+  -coverprofile string
+        coverage output file (default: from config or coverage.json)
+  -duration
+        show test durations
+  -github
+        output GitHub workflow commands for native PR annotations
+  -j string
+        number of parallel test files (auto, 1-N)
+  -json
+        output results as JSON
+  -junit
+        output results as JUnit XML
+  -k string
+        filter tests by name pattern (supports 'not' prefix)
+  -m string
+        filter tests by marker (supports 'not' prefix, e.g., '-m slow', '-m "not slow"')
+  -markdown
+        output results as GitHub-flavored Markdown (for $GITHUB_STEP_SUMMARY)
+  -prefix string
+        test function prefix (default: from config or test_)
+  -prelude value
+        prelude file to load before tests (can be specified multiple times)
+  -r    search directories recursively
+  -timeout duration
+        timeout per test (0 disables; default: from config or 30s)
+  -u    update snapshots (short for --update-snapshots)
+  -update-snapshots
+        update snapshots instead of comparing
+  -v    verbose output
+  -version
+        print version and exit
+  -w    watch mode (short for --watch)
+  -watch
+        watch for file changes and re-run tests
+  -x    stop on first test failure (short for --bail)
+
+Examples:
+  skytest .                       # Run tests in current directory
+  skytest -r .                    # Run tests recursively
+  skytest test.star               # Run specific test file
+  skytest -k parse                # Run tests containing 'parse'
+  skytest -k 'not slow'           # Exclude tests containing 'slow'
+  skytest test.star::test_foo     # Run specific test function
+  skytest --prelude=helpers.star  # Load prelude before tests
+  skytest --timeout=10s           # Set test timeout
+  skytest --timeout=0             # Disable timeouts
+  skytest --bail                  # Stop on first failure
+  skytest -x                      # Stop on first failure (short)
+  skytest -json tests/            # JSON output
+  skytest -junit tests/ > out.xml # JUnit output for CI
+  skytest -markdown tests/ >> $GITHUB_STEP_SUMMARY  # Markdown for GitHub
+  skytest -github tests/          # GitHub native annotations (PR comments)
+  skytest --watch tests/          # Watch mode, re-run on changes
+  skytest -w --affected-only .    # Watch, only run affected tests
+  skytest -j auto tests/          # Run tests in parallel (auto-detect CPUs)
+  skytest -j 4 tests/             # Run tests with 4 parallel workers
+  skytest --config=config.sky     # Use specific config file
+  SKY_CONFIG=path/to/config.sky   # Config via environment variable
+
+Configuration:
+  Config resolution order:
+    1. --config flag (if specified)
+    2. SKY_CONFIG environment variable (if set)
+    3. Walk up directories looking for: config.sky, sky.star, sky.toml
+
+  Only one config file may exist per directory. CLI flags override config.
+
+  sky.toml example:
+    [test]
+    timeout = "60s"
+    parallel = "auto"
+    prelude = ["test/helpers.star"]
+
+  config.sky example (dynamic):
+    def configure():
+        ci = getenv("CI", "") != ""
+        return {
+            "test": {
+                "timeout": "120s" if ci else "30s",
+                "parallel": "1" if ci else "auto",
+            },
+        }
+
+Assert module:
+  assert.eq(a, b, msg=None)       # Assert a == b
+  assert.ne(a, b, msg=None)       # Assert a != b
+  assert.true(cond, msg=None)     # Assert cond is truthy
+  assert.false(cond, msg=None)    # Assert cond is falsy
+  assert.contains(c, item)        # Assert item in c
+  assert.fails(fn, pattern=None)  # Assert fn() raises error
+  assert.lt(a, b), assert.le(a, b), assert.gt(a, b), assert.ge(a, b)
+```

@@ -1,0 +1,128 @@
+---
+title: Skylint rule reference
+---
+
+This page is generated from `skylint --list-rules`. Run `go run ./tools/generate-reference` after changing rules.
+
+```text
+Available rules (99 total):
+
+bazel-api (6 rules):
+  ctx-actions                     Checks for deprecated ctx.action
+  depset-items                    Buildtools warning: depset-items
+  depset-iteration                Checks for iteration over depset
+  depset-union                    Checks for deprecated depset union
+  overly-nested-depset            Checks for deeply nested depsets
+  provider-params                 Checks provider parameter usage
+
+compatibility (2 rules):
+  integer-division                Checks for integer division compatibility
+  string-iteration                Checks for string iteration compatibility
+
+control-flow (2 rules):
+  return-value                    Checks for return value issues
+  rule-impl-return                Checks rule implementation return value
+
+correctness (32 rules):
+  attr-applicable_licenses        Buildtools warning: attr-applicable_licenses
+  attr-cfg                        Checks for invalid cfg attribute
+  attr-license                    Checks for deprecated licenses attribute
+  attr-licenses                   Buildtools warning: attr-licenses
+  attr-non-empty                  Checks for non-empty attribute requirements
+  attr-output-default             Checks for output attributes with defaults
+  attr-single-file                Checks for single_file attribute usage
+  build-args-kwargs               Checks for **kwargs in build rules
+  bzl-visibility                  Checks for deprecated bzl_visibility
+  canonical-repository            Buildtools warning: canonical-repository
+  constant-glob                   Checks for constant glob patterns
+  ctx-args                        Checks for deprecated ctx.{outputs,files}
+  dict-concatenation              Checks for dict concatenation with +
+  dict-method-named-arg           Buildtools warning: dict-method-named-arg
+  duplicated-name                 Checks for duplicate variable names
+  external-path                   Buildtools warning: external-path
+  filetype                        Checks for deprecated FileType usage
+  git-repository                  Checks for deprecated git_repository
+  http-archive                    Checks for deprecated http_archive
+  keyword-positional-params       Buildtools warning: keyword-positional-params
+  list-append                     Buildtools warning: list-append
+  native-build                    Checks for native.existing_rules usage
+  native-package                  Checks for native.package usage
+  output-group                    Checks for deprecated OutputGroupInfo
+  package-name                    Checks for deprecated PACKAGE_NAME
+  package-on-top                  Checks that package() is at top
+  positional-args                 Checks for too many positional args
+  redefined-variable              Checks for variable redefinition
+  repository-name                 Checks for deprecated REPOSITORY_NAME
+  skylark-comment                 Buildtools warning: skylark-comment
+  uninitialized                   Checks for uninitialized variables
+  unnamed-macro                   Checks for unnamed macro definitions
+
+deprecation (1 rules):
+  deprecated-function             Checks for deprecated function usage
+
+documentation (6 rules):
+  function-docstring              Checks for missing function docstrings
+  function-docstring-args         Checks function docstring documents args
+  function-docstring-header       Checks function docstring header format
+  function-docstring-return       Checks function docstring documents return
+  module-docstring                Checks for missing module docstrings
+  skylark-docstring               Buildtools warning: skylark-docstring
+
+imports (1 rules):
+  load                            Checks for unused load statements
+
+native-rules (42 rules):
+  native-android                  Checks for native android_* rules
+  native-cc-binary                Buildtools warning: native-cc-binary
+  native-cc-common                Buildtools warning: native-cc-common
+  native-cc-debug-package-info    Buildtools warning: native-cc-debug-package-info
+  native-cc-fdo-prefetch-hints    Buildtools warning: native-cc-fdo-prefetch-hints
+  native-cc-fdo-profile           Buildtools warning: native-cc-fdo-profile
+  native-cc-import                Buildtools warning: native-cc-import
+  native-cc-info                  Buildtools warning: native-cc-info
+  native-cc-library               Buildtools warning: native-cc-library
+  native-cc-memprof-profile       Buildtools warning: native-cc-memprof-profile
+  native-cc-objc-import           Buildtools warning: native-cc-objc-import
+  native-cc-objc-library          Buildtools warning: native-cc-objc-library
+  native-cc-propeller-optimize    Buildtools warning: native-cc-propeller-optimize
+  native-cc-proto                 Buildtools warning: native-cc-proto
+  native-cc-shared-library        Buildtools warning: native-cc-shared-library
+  native-cc-shared-library-hint-info  Buildtools warning: native-cc-shared-library-hint-info
+  native-cc-shared-library-info   Buildtools warning: native-cc-shared-library-info
+  native-cc-test                  Buildtools warning: native-cc-test
+  native-cc-toolchain             Buildtools warning: native-cc-toolchain
+  native-cc-toolchain-suite       Buildtools warning: native-cc-toolchain-suite
+  native-java-binary              Buildtools warning: native-java-binary
+  native-java-common              Buildtools warning: native-java-common
+  native-java-import              Buildtools warning: native-java-import
+  native-java-info                Buildtools warning: native-java-info
+  native-java-library             Buildtools warning: native-java-library
+  native-java-lite-proto          Buildtools warning: native-java-lite-proto
+  native-java-package-config      Buildtools warning: native-java-package-config
+  native-java-plugin              Buildtools warning: native-java-plugin
+  native-java-plugin-info         Buildtools warning: native-java-plugin-info
+  native-java-proto               Buildtools warning: native-java-proto
+  native-java-runtime             Buildtools warning: native-java-runtime
+  native-java-test                Buildtools warning: native-java-test
+  native-java-toolchain           Buildtools warning: native-java-toolchain
+  native-proto                    Checks for native proto_* rules
+  native-proto-common             Buildtools warning: native-proto-common
+  native-proto-info               Buildtools warning: native-proto-info
+  native-proto-lang-toolchain     Buildtools warning: native-proto-lang-toolchain
+  native-proto-lang-toolchain-info  Buildtools warning: native-proto-lang-toolchain-info
+  native-py                       Checks for native py_* rules
+  native-sh-binary                Buildtools warning: native-sh-binary
+  native-sh-library               Buildtools warning: native-sh-library
+  native-sh-test                  Buildtools warning: native-sh-test
+
+style (4 rules):
+  confusing-name                  Checks for confusing variable names
+  name-conventions                Checks naming conventions
+  print                           Checks for print statements
+  unsorted-dict-items             Checks for unsorted dictionary items
+
+unused (3 rules):
+  no-effect                       Checks for statements with no effect
+  unreachable                     Checks for unreachable code
+  unused-variable                 Checks for unused variables
+```

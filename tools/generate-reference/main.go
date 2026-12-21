@@ -43,7 +43,8 @@ func capture(run runFunc, args ...string) (string, error) {
 	if code != 0 {
 		return "", fmt.Errorf("command %v exited %d: %s", args, code, output.String())
 	}
-	return strings.ReplaceAll(output.String(), "\r\n", "\n"), nil
+	text := strings.ReplaceAll(output.String(), "\r\n", "\n")
+	return strings.ReplaceAll(text, "\t", "    "), nil
 }
 
 func fenced(text string) string {
@@ -78,7 +79,7 @@ func generate(cmds []command, lint runFunc) (map[string][]byte, error) {
 		return nil, fmt.Errorf("skylint rules: %w", err)
 	}
 	lintPage := "---\ntitle: Skylint rule reference\n---\n\nThis page is generated from `skylint --list-rules`. Run `go run ./tools/generate-reference` after changing rules.\n\n" + fenced(rules)
-	return map[string][]byte{"cli-flags.mdx": []byte(flags.String()), "lint-rules.mdx": []byte(lintPage)}, nil
+	return map[string][]byte{"cli-flags.mdx": []byte(strings.TrimRight(flags.String(), "\n") + "\n"), "lint-rules.mdx": []byte(lintPage)}, nil
 }
 
 func writePages(dir string, pages map[string][]byte, check bool) error {
