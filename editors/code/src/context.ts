@@ -9,11 +9,15 @@ type ServerStatus = "starting" | "ready" | "error" | "stopped";
  */
 export class ExtensionContext {
   client: LanguageClient | undefined;
+  clientListener: vscode.Disposable | undefined;
   serverVersion: string | undefined;
   readonly fileWatcher: vscode.FileSystemWatcher;
 
   private readonly disposables: vscode.Disposable[] = [];
   private readonly statusBarItem: vscode.StatusBarItem;
+  private pending: Promise<void> = Promise.resolve();
+  private disposed = false;
+  private disposal: Promise<void> | undefined;
 
   constructor(
     readonly extensionContext: vscode.ExtensionContext,
@@ -21,9 +25,9 @@ export class ExtensionContext {
   ) {
     // Keep in sync with internal/starlark/query/index/discovery.go.
     this.fileWatcher = vscode.workspace.createFileSystemWatcher(
-      "**/{*.bzl,*.bxl,*.star,*.starlark,*.sky,*.skyi,*.axl,*.ipd,*.plz,*.pconf,*.pinc,*.mpconf,BUILD,BUILD.bazel,WORKSPACE,WORKSPACE.bazel,MODULE.bazel,BUCK,Tiltfile}"
+      "**/{*.bzl,*.scl,*.bxl,*.star,*.starlark,*.sky,*.skyi,*.axl,*.ipd,*.plz,*.pconf,*.pinc,*.mpconf,*.BUILD,*.BUILD.bazel,BUILD,BUILD.bazel,BUILD.oss,BUILD.*.bazel,BUILD.*.oss,WORKSPACE,WORKSPACE.bazel,WORKSPACE.oss,WORKSPACE.bzlmod,WORKSPACE.*.bazel,WORKSPACE.*.oss,*MODULE.bazel,REPO.bazel,VENDOR.bazel,BUCK,Tiltfile}"
     );
-    this.disposables.push(this.fileWatcher);
+    this.disposables.push(this.fileWatcher, this.outputChannel);
     this.statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     this.statusBarItem.name = "Sky - Starlark";
     this.disposables.push(this.statusBarItem);
@@ -57,15 +61,44 @@ export class ExtensionContext {
     this.statusBarItem.show();
   }
 
-  async dispose(): Promise<void> {
-    try {
-      if (this.client !== undefined) {
-        await this.client.stop();
-      }
-    } finally {
-      for (const d of this.disposables) {
-        d.dispose();
-      }
+  async schedule(task: () => Promise<void>): Promise<void> {
+    if (this.disposed) {
+      return;
     }
+    const run = this.pending.then(async () => {
+      if (!this.disposed) {
+        await task();
+      }
+    });
+    this.pending = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  async disposeClient(): Promise<void> {
+    const client = this.client;
+    this.clientListener?.dispose();
+    this.clientListener = undefined;
+    await client?.dispose();
+    this.client = undefined;
+  }
+
+  async dispose(): Promise<void> {
+    if (this.disposal !== undefined) {
+      return this.disposal;
+    }
+    this.disposed = true;
+    this.disposal = this.pending.then(async () => {
+      try {
+        await this.disposeClient();
+      } finally {
+        for (const d of this.disposables) {
+          d.dispose();
+        }
+      }
+    });
+    return this.disposal;
   }
 }
