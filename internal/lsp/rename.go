@@ -53,13 +53,13 @@ func (s *Server) handlePrepareRename(ctx context.Context, params json.RawMessage
 	}
 
 	path := uriToPath(p.TextDocument.Uri)
-	file, err := parseStarlarkFile([]byte(doc.Content), path, classify(s.classifier, path).FileKind)
+	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		return nil, nil
 	}
 	// Only a binding defined in this file can be renamed: not a builtin or
 	// other free name, and not a string, comment or attribute name.
-	if target, ok := targetAt(file, newLineIndex(doc.Content), word, p.Position); !ok || target.scope == nil {
+	if target, ok := targetAt(file, doc.lineIndex(), word, p.Position); !ok || target.scope == nil {
 		log.Printf("prepareRename: %q is not a binding of this file, cannot rename", word)
 		return nil, nil
 	}
@@ -107,7 +107,7 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 	// strings and comments, keyword-argument names, attribute names and
 	// same-named variables of other scopes are never touched.
 	path := uriToPath(p.TextDocument.Uri)
-	file, err := parseStarlarkFile([]byte(doc.Content), path, classify(s.classifier, path).FileKind)
+	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		msg := "cannot rename: file has syntax errors"
 		if ind := analyzeIndentation([]byte(doc.Content)); ind.Unsupported {
@@ -115,7 +115,7 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 		}
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: msg}
 	}
-	lines := newLineIndex(doc.Content)
+	lines := doc.lineIndex()
 	target, ok := targetAt(file, lines, word, p.Position)
 	if !ok {
 		if isKeywordLabelAt(file, lines, word, p.Position) {

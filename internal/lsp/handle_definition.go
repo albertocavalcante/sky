@@ -49,13 +49,13 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 
 	log.Printf("definition: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
-	file, err := parseDefinitionFile(s.classifier, path, doc.Content)
+	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		log.Printf("definition: parse error: %v", err)
 		return nil, nil
 	}
 
-	lines := newLineIndex(doc.Content)
+	lines := doc.lineIndex()
 	target, _, _ := bindingAt(file, lines, word, p.Position)
 	if target == nil {
 		return nil, nil
@@ -164,7 +164,7 @@ func parseDefinitionFile(cls classifier.Classifier, path, content string) (*buil
 }
 
 func (s *Server) openDefinition(doc *Document, path, name string) *protocol.Location {
-	tree, err := parseDefinitionFile(s.classifier, path, doc.Content)
+	tree, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		return nil
 	}
@@ -179,7 +179,7 @@ func (s *Server) openDefinition(doc *Document, path, name string) *protocol.Loca
 	if match == nil || ambiguous {
 		return nil
 	}
-	return &protocol.Location{Uri: doc.URI, Range: definitionRange(newLineIndex(doc.Content), match)}
+	return &protocol.Location{Uri: doc.URI, Range: definitionRange(doc.lineIndex(), match)}
 }
 
 // loadTarget compares decoded paths while preserving the client's URI.

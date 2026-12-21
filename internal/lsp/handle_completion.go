@@ -13,6 +13,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (any, error) {
@@ -42,8 +43,8 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
 	}
 
-	// Create a local document snapshot for completion
-	docSnapshot := &Document{URI: docURI, Content: content}
+	// Reuse the immutable snapshot captured above.
+	docSnapshot := doc
 
 	// Get the prefix being typed
 	prefix := getCompletionPrefix(content, int(p.Position.Line), int(p.Position.Character))
@@ -336,7 +337,7 @@ func (s *Server) getDocumentSymbolCompletions(doc *Document, prefix string, line
 	var items []protocol.CompletionItem
 
 	// Parse the document to find defined symbols
-	f, err := parseDefault(uriToPath(doc.URI), []byte(doc.Content))
+	f, err := doc.parse(uriToPath(doc.URI), filekind.KindStarlark)
 	if err != nil {
 		return items
 	}

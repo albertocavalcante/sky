@@ -8,6 +8,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/bazelbuild/buildtools/build"
@@ -47,18 +48,18 @@ func (s *Server) handleReferences(ctx context.Context, params json.RawMessage) (
 
 	classification := classify(s.classifier, path)
 
-	file, err := parseStarlarkFile([]byte(doc.Content), path, classification.FileKind)
+	file, err := doc.parse(path, classification.FileKind)
 	if err != nil {
 		log.Printf("references: parse error: %v", err)
 		return nil, nil
 	}
 
 	// Find the references to the binding under the cursor.
-	target, ok := targetAt(file, newLineIndex(doc.Content), word, p.Position)
+	target, ok := targetAt(file, doc.lineIndex(), word, p.Position)
 	if !ok {
 		return nil, nil
 	}
-	refs := findReferencesIn(doc.Content, file, target, p.TextDocument.Uri, p.Context.IncludeDeclaration)
+	refs := findReferencesWithLines(file, target, p.TextDocument.Uri, p.Context.IncludeDeclaration, doc.lineIndex())
 
 	log.Printf("references: found %d references to %q", len(refs), word)
 
@@ -86,9 +87,9 @@ type identRef struct {
 // findReferencesIn returns the occurrences of target in file, with columns
 // converted to UTF-16 using content. If includeDeclaration is true, the
 // declarations of the binding are included as well.
-func findReferencesIn(content string, file *build.File, target symbolTarget, uri string, includeDeclaration bool) []protocol.Location {
+func findReferencesWithLines(file *build.File, target symbolTarget, uri string, includeDeclaration bool, lines *lineIndex) []protocol.Location {
 	var refs []protocol.Location
-	for _, r := range collectBindingRefs(content, file, target) {
+	for _, r := range collectBindingRefsWithLines(file, target, lines) {
 		if r.IsDecl && !includeDeclaration {
 			continue
 		}
@@ -264,10 +265,13 @@ func bindingOccurrences(scan *lexicalScan, target symbolTarget) []lexicalOccurre
 // rename edits them. Other keyword labels, attribute names and same-named
 // variables of other scopes are not references and are excluded.
 func collectBindingRefs(content string, file *build.File, target symbolTarget) []identRef {
+	return collectBindingRefsWithLines(file, target, newLineIndex(content))
+}
+
+func collectBindingRefsWithLines(file *build.File, target symbolTarget, lines *lineIndex) []identRef {
 	decl, _ := classifyIdents(file)
 	// A call rename would refuse to edit is simply not a known reference.
 	scan, labels, _ := keywordSites(file, target, "")
-	lines := newLineIndex(content)
 	var refs []identRef
 	for _, o := range bindingOccurrences(scan, target) {
 		_, isDef := o.node.(*build.DefStmt)
@@ -291,6 +295,7 @@ func collectBindingRefs(content string, file *build.File, target symbolTarget) [
 // file size even when a single line holds many positions.
 type lineIndex struct {
 	lines []string
+	mu    sync.Mutex
 	cols  map[int][]int // line -> UTF-16 offset of each rune index; nil entry = ASCII line
 }
 
@@ -312,6 +317,8 @@ func (li *lineIndex) utf16Col(n, runeCol int) int {
 	if runeCol <= 0 {
 		return 0
 	}
+	li.mu.Lock()
+	defer li.mu.Unlock()
 	offs, ok := li.cols[n]
 	if !ok {
 		text := li.line(n)
