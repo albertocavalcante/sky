@@ -112,7 +112,7 @@ func TestCheckDamageDoesNotReachOtherFixes(t *testing.T) {
 		}
 		for _, r := range fixesOf(t, d, "defs.bzl", src, "attr-cfg") {
 			if r == nil {
-				continue // withheld: the check damaged its own tree
+				t.Fatal("attr-cfg fix missing")
 			}
 			got := applyOne(src, r)
 			want := "X = attr.label_list(non_empty = True, allow_files = True)\n"
@@ -121,10 +121,8 @@ func TestCheckDamageDoesNotReachOtherFixes(t *testing.T) {
 			}
 		}
 	}
-	// attr-cfg damaged its own tree (cfg is not the last argument), so its
-	// fix is withheld and the finding stays.
 	if got, want := fixToFixedPoint(t, d, "defs.bzl", src, 5),
-		"X = attr.label_list(allow_empty = False, cfg = \"data\", allow_files = True)\n"; !strings.HasSuffix(got, want) {
+		"X = attr.label_list(allow_empty = False, allow_files = True)\n"; !strings.HasSuffix(got, want) {
 		t.Errorf("fixed point =\n%s\nwant suffix\n%s", got, want)
 	}
 	// With cfg last nothing shifts, and attr-cfg's own fix is offered.
@@ -135,6 +133,14 @@ func TestCheckDamageDoesNotReachOtherFixes(t *testing.T) {
 	}
 	if got, want := applyOne(last, fixes[0]), "X = attr.label_list(allow_files = True)\n"; got != want {
 		t.Errorf("attr-cfg fix =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestAttrCfgRepairsMultipleCalls(t *testing.T) {
+	src := "X = rule(attrs = {\"a\": attr.label(cfg = \"data\", mandatory = True), \"b\": attr.label(cfg = \"data\", allow_files = True)})\n"
+	got := fixToFixedPoint(t, allRulesDriver(t), "defs.bzl", src, 10)
+	if strings.Contains(got, "cfg = \"data\"") || !strings.Contains(got, "mandatory = True") || !strings.Contains(got, "allow_files = True") {
+		t.Fatalf("fix lost arguments or retained cfg:\n%s", got)
 	}
 }
 
