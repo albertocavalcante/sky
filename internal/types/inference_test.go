@@ -441,3 +441,72 @@ func TestInferExprType_ConversionCalls(t *testing.T) {
 		})
 	}
 }
+
+func TestIssue214InferenceRegressions(t *testing.T) {
+	cases := []struct {
+		expr string
+		want TypeRef
+	}{
+		{"(1 + 2)", Int()}, {`[1, "x"]`, List(Union(Int(), Str()))},
+		{`{"a": 1, "b": "s"}`, Dict(Str(), Union(Int(), Str()))},
+		{`{"a": 1}.setdefault("x", "s")`, Union(Int(), Str())},
+		{`{"a": 1}.popitem()`, Tuple(Str(), Int())},
+		{`{"a": 1}.get("x", "s")`, Union(Int(), Str())},
+		{`{"a": 1}.pop("x", "s")`, Union(Int(), Str())},
+		{`struct().keys()`, Unknown()}, {`struct().append(1)`, Unknown()},
+		{`[] + [1]`, List(Int())}, {`[1] + ["x"]`, List(Union(Int(), Str()))},
+		{`"%s" % 1`, Str()}, {`3 * "ab"`, Str()}, {`3 * [1]`, List(Int())},
+		{`(1, "a")[0]`, Int()}, {`(1, "a")[1]`, Str()}, {`(1, "a")[-1]`, Str()}, {`(1, "a")[3]`, Unknown()},
+		{`set([1])[0]`, Unknown()},
+		{`set([1]) | set(["x"])`, Set(Union(Int(), Str()))},
+		{`set([1]) & set(["x"])`, Set(Union(Int(), Str()))},
+		{`set([1]) ^ set(["x"])`, Set(Union(Int(), Str()))},
+		{`set([1]) - set([2])`, Set(Int())},
+		{`{"x": 1} | {1: "x"}`, Dict(Union(Str(), Int()), Union(Int(), Str()))},
+		{`(1,) + ("x",)`, Tuple(Int(), Str())}, {`(1,) * 3`, Tuple()},
+		{`unknown.keys()`, Unknown()}, {`[1].pop()`, Int()},
+		{`{"a": 1}.get("a")`, Union(Int(), None())},
+		{`{"a": 1}.pop("a")`, Int()}, {`bin(1)`, Unknown()}, {`bytes()`, Bytes()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.expr, func(t *testing.T) {
+			if got := InferExprType(parseExpr(t, tc.expr)); !got.Equal(tc.want) {
+				t.Errorf("got %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuiltinSignatureIsIndependent(t *testing.T) {
+	a := GetBuiltinSignature("len")
+	a.Name = "changed"
+	a.Params[0].Name = "changed"
+	b := GetBuiltinSignature("len")
+	if b.Name != "len" || b.Params[0].Name != "obj" {
+		t.Fatalf("shared signature mutated: %+v", b)
+	}
+	for _, name := range []string{"bin", "hex", "oct", "sum"} {
+		if IsBuiltin(name) {
+			t.Errorf("%s is not a core builtin", name)
+		}
+	}
+	if GetBuiltinSignature("bytes") == nil {
+		t.Error("missing bytes signature")
+	}
+	if !IsBuiltin("bytes") {
+		t.Error("missing bytes")
+	}
+}
+
+func TestIssue214SetLiteralAndSignatureDeepCopy(t *testing.T) {
+	expr := &build.SetExpr{List: []build.Expr{parseExpr(t, "1"), parseExpr(t, `"x"`)}}
+	if got, want := InferExprType(expr), Set(Union(Int(), Str())); !got.Equal(want) {
+		t.Errorf("set = %s, want %s", got, want)
+	}
+	first := GetBuiltinSignature("sorted")
+	first.ReturnType.(*NamedType).Args[0] = Str()
+	second := GetBuiltinSignature("sorted")
+	if !second.ReturnType.Equal(List(Unknown())) {
+		t.Errorf("return type shared: %s", second.ReturnType)
+	}
+}
