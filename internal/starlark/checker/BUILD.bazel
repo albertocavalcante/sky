@@ -24,12 +24,14 @@ go_test(
     srcs = [
         "checker_test.go",
         "environment_test.go",
+        "rebinding_test.go",
         "regress_test.go",
     ],
     embed = [":checker"],
     deps = [
         "//internal/starlark/builtins",
         "//internal/starlark/dialect",
+        "//internal/starlark/dialects/predeclared",
         "//internal/starlark/filekind",
         "@net_starlark_go//syntax",
     ],

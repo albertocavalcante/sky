@@ -210,6 +210,16 @@ type Environment struct {
 	// TopLevelControl permits top-level control-flow statements in this host.
 	TopLevelControl bool
 
+	// GlobalReassign permits rebinding a top-level name, including a name
+	// that a load statement bound. Bazel parses BUILD and WORKSPACE files
+	// with allowToplevelRebinding(true).
+	GlobalReassign bool
+
+	// LoadBindsGlobally makes a load statement bind a global name, as in
+	// Bazel's BUILD and WORKSPACE files (loadBindsGlobally(true)), instead
+	// of a file-local one.
+	LoadBindsGlobally bool
+
 	// Openness says whether the host can bind names that Names does not
 	// list, such as Bazel native rules, which change between versions and
 	// with flags. Such a name cannot be called undefined with certainty.

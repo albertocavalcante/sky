@@ -333,3 +333,42 @@ func TestUnsupportedTypedSyntaxAndFStrings(t *testing.T) {
 		}
 	}
 }
+
+func TestGlobalReassignAndLoadBindsGloballyComeFromEnvironment(t *testing.T) {
+	src := "load(\"//:a.bzl\", \"f\")\nload(\"//:a.bzl\", \"f\")\nx = 1\nx = 2\nf(x)\n"
+	for _, tc := range []struct {
+		name string
+		env  builtins.Environment
+		want bool // an error is reported
+	}{
+		{"default", builtins.Environment{}, true},
+		{"both", builtins.Environment{GlobalReassign: true, LoadBindsGlobally: true}, false},
+		{"load binds globally only", builtins.Environment{LoadBindsGlobally: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := DefaultOptions().WithEnvironment(tc.env)
+			diags, err := New(opts).CheckFile("BUILD", []byte(src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasError := slices.ContainsFunc(diags, func(d Diagnostic) bool { return d.Severity == SeverityError })
+			if hasError != tc.want {
+				t.Fatalf("diagnostics = %+v, want error: %v", diags, tc.want)
+			}
+		})
+	}
+}
+
+// A symbol loaded into a global name that nothing reads is still reported.
+// TestUnusedLoadWithRebinding covers loading the same name twice.
+func TestLoadBindsGloballyKeepsUnusedLoadWarning(t *testing.T) {
+	opts := DefaultOptions().WithEnvironment(builtins.Environment{GlobalReassign: true, LoadBindsGlobally: true})
+	src := "load(\"//:a.bzl\", \"used\", \"unused\")\nused()\n"
+	diags, err := New(opts).CheckFile("BUILD", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diags) != 1 || diags[0].Code != "unused" || diags[0].Pos.Line != 1 || !strings.Contains(diags[0].Message, `"unused"`) {
+		t.Fatalf("diagnostics = %+v, want one unused-load warning for unused", diags)
+	}
+}
