@@ -1,18 +1,18 @@
-// Package parsecompat explains a narrow mismatch between valid generic
-// Starlark and the buildtools parser used by several Sky tools.
+// Package parsecompat explains narrow literal syntax limitations in the
+// buildtools parser used by several Sky tools.
 package parsecompat
 
 import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/albertocavalcante/starlark-cst-go/lexer"
 	cstsyntax "github.com/albertocavalcante/starlark-cst-go/syntax"
 	"github.com/bazelbuild/buildtools/build"
-	"go.starlark.net/syntax"
 )
 
 // UnsupportedError preserves the original parser error and identifies the
@@ -29,15 +29,11 @@ func (e *UnsupportedError) Error() string {
 }
 func (e *UnsupportedError) Unwrap() error { return e.Cause }
 
-// Diagnose returns err unchanged unless runtime parsing succeeds and replacing
-// only recognized literal tokens makes buildtools parsing succeed. This avoids
-// misdiagnosing comments, strings, malformed files, and other dialects.
+// Diagnose returns err unchanged unless replacing recognized, conservatively
+// validated literal tokens makes buildtools parsing succeed. It does not claim
+// to validate the entire input according to a particular Starlark runtime.
 func Diagnose(path string, src []byte, err error) error {
 	if err == nil || filepath.Ext(path) != ".star" {
-		return err
-	}
-	opts := syntax.FileOptions{Types: syntax.TypesParseOnly}
-	if _, parseErr := opts.Parse(path, src, 0); parseErr != nil {
 		return err
 	}
 	tokens, diagnostics := lexer.Lex(src)
@@ -52,6 +48,9 @@ func Diagnose(path string, src []byte, err error) error {
 		kind := ""
 		switch tok.Kind {
 		case cstsyntax.KindBytes:
+			if !simpleBytesLiteral(tok.Text) {
+				continue
+			}
 			kind = "bytes literal"
 			prefix := strings.IndexAny(tok.Text, "\\\"'")
 			if prefix <= 0 || tok.Span.Start < 0 || tok.Span.Start+prefix > len(shadow) {
@@ -68,6 +67,9 @@ func Diagnose(path string, src []byte, err error) error {
 			}
 		case cstsyntax.KindFloat:
 			if !strings.Contains(strings.ToLower(tok.Text), ".e") {
+				continue
+			}
+			if _, floatErr := strconv.ParseFloat(tok.Text, 64); floatErr != nil {
 				continue
 			}
 			kind = "floating-point exponent without fractional digits"
@@ -112,4 +114,27 @@ func contains(items []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// simpleBytesLiteral accepts only closed ASCII bytes literals without escapes.
+// Ambiguous escape sequences and non-ASCII content keep the original error.
+func simpleBytesLiteral(text string) bool {
+	prefix := strings.IndexAny(text, "\"'")
+	if prefix < 1 || prefix >= len(text) {
+		return false
+	}
+	quote, width := text[prefix], 1
+	if prefix+2 < len(text) && text[prefix+1] == quote && text[prefix+2] == quote {
+		width = 3
+	}
+	if len(text) < prefix+2*width || text[len(text)-width:] != strings.Repeat(string(quote), width) {
+		return false
+	}
+	body := text[prefix+width : len(text)-width]
+	for i := range len(body) {
+		if body[i] == '\\' || body[i] >= utf8.RuneSelf || (width == 1 && (body[i] == '\r' || body[i] == '\n')) {
+			return false
+		}
+	}
+	return true
 }
