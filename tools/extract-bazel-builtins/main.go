@@ -76,14 +76,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	data, err := (proto.MarshalOptions{Deterministic: true}).Marshal(updated)
+	encoded, err := (proto.MarshalOptions{Deterministic: true}).Marshal(updated)
 	if err != nil {
 		return fmt.Errorf("encode refreshed builtins: %w", err)
 	}
 	if err := os.MkdirAll(*outputDir, 0755); err != nil {
 		return err
 	}
-	return atomicfile.Write(filepath.Join(*outputDir, "bazel_build.pb"), data, 0644)
+	return atomicfile.Write(filepath.Join(*outputDir, "bazel_build.pb"), encoded, 0644)
 }
 
 // refreshBuild treats build-language entries as native BUILD rules. Existing
