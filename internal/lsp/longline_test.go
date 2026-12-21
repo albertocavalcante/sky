@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -8,21 +9,59 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
-func TestCollectBindingRefs_LongLineLinear(t *testing.T) {
-	const n = 50000
-	content := "x = [" + strings.Repeat("x, ", n) + "]\n"
+// checkLinear fails when work on one large input costs much more than the same
+// amount of work on small inputs. Linear work costs about the same, quadratic
+// work about 20 times as much. A time limit would instead measure how busy the
+// machine is. Both sides run for about as long, so load slows them alike. It
+// can only add time, so each side keeps its fastest run, and only a gap that
+// persists over all rounds is a failure.
+func checkLinear(t *testing.T, small int, prepare func(n int) (work func())) {
+	t.Helper()
+	const (
+		factor   = 20
+		maxRatio = 6
+		rounds   = 10
+	)
+	workSmall, workLarge := prepare(small), prepare(factor*small)
+	smallTime, largeTime := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	var ratio float64
+	for range rounds {
+		start := time.Now()
+		for range factor {
+			workSmall()
+		}
+		smallTime = min(smallTime, time.Since(start))
+		start = time.Now()
+		workLarge()
+		largeTime = min(largeTime, time.Since(start))
+		ratio = float64(largeTime) / float64(smallTime)
+		if ratio <= maxRatio {
+			return
+		}
+	}
+	t.Errorf("%d inputs of size %d took %v, one of size %d took %v: %.1f times as long, want at most %d",
+		factor, small, smallTime, factor*small, largeTime, ratio, maxRatio)
+}
+
+// bindingRefsWork returns a function that collects the references to x in
+// content.
+func bindingRefsWork(t *testing.T, content string, want int) func() {
+	t.Helper()
 	file, err := parseStarlarkFile([]byte(content), "a.star", filekind.KindStarlark)
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
-	refs := collectBindingRefs(content, file, symbolTarget{name: "x", scope: file})
-	if len(refs) != n+1 {
-		t.Fatalf("refs = %d, want %d", len(refs), n+1)
+	return func() {
+		if refs := collectBindingRefs(content, file, symbolTarget{name: "x", scope: file}); len(refs) != want {
+			t.Fatalf("refs = %d, want %d", len(refs), want)
+		}
 	}
-	if d := time.Since(start); d > time.Second {
-		t.Errorf("collectBindingRefs took %v on one long line (quadratic)", d)
-	}
+}
+
+func TestCollectBindingRefs_LongLineLinear(t *testing.T) {
+	checkLinear(t, 1000, func(n int) func() {
+		return bindingRefsWork(t, "x = ["+strings.Repeat("x, ", n)+"]\n", n+1)
+	})
 }
 
 func TestLineIndex_UTF16Col(t *testing.T) {

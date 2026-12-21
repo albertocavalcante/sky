@@ -327,7 +327,8 @@ func TestFixDoesNotReformatStatementsBetweenChanges(t *testing.T) {
 // Review finding 7: cost grew quadratically with the number of findings.
 // The work is checked by counting parses and fix computations, which do
 // not depend on the machine; the wall-clock bound only catches a gross
-// regression and is skipped with -short.
+// regression, leaves room for a busy machine under the race detector, and is
+// skipped with -short.
 func TestManyFindingsStayFast(t *testing.T) {
 	var b strings.Builder
 	for i := 0; i < 5000; i++ {
@@ -358,7 +359,7 @@ func TestManyFindingsStayFast(t *testing.T) {
 	if ops.fixes > 5 {
 		t.Errorf("%d fix computations for 5,000 findings with one shared fix", ops.fixes)
 	}
-	if !testing.Short() && elapsed > 20*time.Second {
+	if !testing.Short() && elapsed > 2*time.Minute {
 		t.Errorf("5,000 findings took %v", elapsed)
 	}
 }
