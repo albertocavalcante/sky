@@ -312,8 +312,7 @@ func (r *Runner) newModuleLoader(predeclared starlark.StringDict) func(*starlark
 		err     error
 	}
 	cache := make(map[string]*entry)
-	var load func(*starlark.Thread, string) (starlark.StringDict, error)
-	load = func(parent *starlark.Thread, module string) (starlark.StringDict, error) {
+	load := func(parent *starlark.Thread, module string) (starlark.StringDict, error) {
 		if module == "" || strings.HasPrefix(module, "//") || strings.HasPrefix(module, "@") || filepath.IsAbs(module) {
 			return nil, fmt.Errorf("unsupported load path %q", module)
 		}
