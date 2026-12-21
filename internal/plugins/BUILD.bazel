@@ -64,6 +64,7 @@ go_library(
 go_test(
     name = "plugins_test",
     srcs = [
+        "executable_windows_test.go",
         "foreground_unix_test.go",
         "install_fifo_unix_test.go",
         "install_hardening_test.go",
