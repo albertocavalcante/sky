@@ -25,7 +25,8 @@ import (
 
 // Server handles LSP requests for Starlark files.
 type Server struct {
-	conn atomic.Pointer[Conn]
+	conn   atomic.Pointer[Conn]
+	logger *log.Logger
 
 	// State
 	mu                sync.RWMutex
@@ -121,13 +122,22 @@ func NewServerWithProvider(onExit func(), provider builtins.Provider) *Server {
 // Both must support concurrent requests and workspace indexing. A nil classifier
 // selects standard Starlark for every file.
 func NewServerWithDialect(onExit func(), cls classifier.Classifier, provider builtins.Provider) *Server {
+	return NewServerWithDialectAndLogger(onExit, cls, provider, nil)
+}
+
+// NewServerWithDialectAndLogger sets a logger for this server. A nil logger
+// uses the process default, preserving the existing constructors' behavior.
+func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, provider builtins.Provider, logger *log.Logger) *Server {
+	if logger == nil {
+		logger = log.Default()
+	}
 	// Set up linter with buildtools rules
 	registry := linter.NewRegistry()
 	_ = registry.Register(buildtools.AllRules()...)
 	lintDriver := linter.NewDriver(registry)
 
 	return &Server{
-		documents:       make(map[string]*Document),
+		logger: logger, documents: make(map[string]*Document),
 		diagnosticJobs:  make(map[string]*diagnosticJob),
 		diagnosticSlots: make(chan struct{}, 2),
 		diagnosticDelay: 100 * time.Millisecond,
@@ -325,7 +335,7 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 		return s.handleInlayHint(ctx, req.Params)
 
 	default:
-		log.Printf("unhandled method: %s", req.Method)
+		s.logger.Printf("unhandled method: %s", req.Method)
 		return nil, ErrMethodNotFound
 	}
 }
@@ -372,7 +382,7 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 	rootURI := s.rootURI
 	s.mu.Unlock()
 
-	log.Printf("initialize: root=%s", rootURI)
+	s.logger.Printf("initialize: root=%s", rootURI)
 
 	// Build capabilities using a map to include fields not in protocol v0.12.0
 	capabilities := map[string]interface{}{
@@ -437,7 +447,7 @@ func (s *Server) handleInitialized(ctx context.Context, params json.RawMessage) 
 	s.scanCancel = cancel
 	s.mu.Unlock()
 
-	log.Printf("initialized")
+	s.logger.Printf("initialized")
 
 	// Capture the scan before a subsequent notification can delete a file.
 	if w := s.ensureWorkspace(); w != nil {
@@ -456,12 +466,12 @@ func (s *Server) handleShutdown(ctx context.Context) (any, error) {
 	}
 	s.mu.Unlock()
 
-	log.Printf("shutdown")
+	s.logger.Printf("shutdown")
 	return nil, nil
 }
 
 func (s *Server) handleExit(ctx context.Context) (any, error) {
-	log.Printf("exit")
+	s.logger.Printf("exit")
 	s.mu.Lock()
 	s.exited = true
 	s.cancelAllDiagnosticsLocked()

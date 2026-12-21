@@ -5,10 +5,49 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestRunDoesNotChangeProcessLogger(t *testing.T) {
+	writer, flags, prefix := log.Writer(), log.Flags(), log.Prefix()
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"-v"}, strings.NewReader(frame(initMsg)+frame(shutdownMsg)+frame(exitMsg)), &out, &stderr)
+	if code != exitOK || !strings.Contains(stderr.String(), "initialize") {
+		t.Fatalf("code %d, stderr %q", code, stderr.String())
+	}
+	if log.Writer() != writer || log.Flags() != flags || log.Prefix() != prefix {
+		t.Fatal("RunWithIO changed the process logger")
+	}
+}
+
+func TestConcurrentRunsKeepLogsSeparate(t *testing.T) {
+	type result struct {
+		name, log string
+		code      int
+	}
+	results := make(chan result, 2)
+	for _, name := range []string{"first", "second"} {
+		go func() {
+			var out, stderr bytes.Buffer
+			init := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file:///%s"}}`, name)
+			code := RunWithIO(context.Background(), []string{"-v"}, strings.NewReader(frame(init)+frame(shutdownMsg)+frame(exitMsg)), &out, &stderr)
+			results <- result{name, stderr.String(), code}
+		}()
+	}
+	for range 2 {
+		r := <-results
+		other := "first"
+		if r.name == other {
+			other = "second"
+		}
+		if r.code != exitOK || !strings.Contains(r.log, "file:///"+r.name) || strings.Contains(r.log, "file:///"+other) {
+			t.Errorf("%s: exit %d, log %q", r.name, r.code, r.log)
+		}
+	}
+}
 
 func frame(body string) string {
 	return fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body)

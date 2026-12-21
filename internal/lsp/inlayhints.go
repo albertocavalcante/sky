@@ -3,7 +3,6 @@ package lsp
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -49,7 +48,7 @@ func (s *Server) handleInlayHint(ctx context.Context, params json.RawMessage) (a
 		return []protocol.InlayHint{}, nil
 	}
 
-	log.Printf("inlayHint: %s [%d:%d - %d:%d]",
+	s.logger.Printf("inlayHint: %s [%d:%d - %d:%d]",
 		p.TextDocument.Uri,
 		p.Range.Start.Line, p.Range.Start.Character,
 		p.Range.End.Line, p.Range.End.Character)
@@ -57,7 +56,7 @@ func (s *Server) handleInlayHint(ctx context.Context, params json.RawMessage) (a
 	// Parse the file
 	file, err := doc.parse("", filekind.KindStarlark)
 	if err != nil {
-		log.Printf("inlayHint parse error: %v", err)
+		s.logger.Printf("inlayHint parse error: %v", err)
 		return []protocol.InlayHint{}, nil
 	}
 
@@ -65,7 +64,7 @@ func (s *Server) handleInlayHint(ctx context.Context, params json.RawMessage) (a
 	collector := newInlayHintCollector(content, p.Range, DefaultInlayHintConfig)
 	hints := collector.collect(file)
 
-	log.Printf("inlayHint: collected %d hints", len(hints))
+	s.logger.Printf("inlayHint: collected %d hints", len(hints))
 	return hints, nil
 }
 

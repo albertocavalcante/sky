@@ -1,9 +1,11 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -19,6 +21,22 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/dialects"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
+
+func TestInjectedLoggerCoversSemanticAndConnection(t *testing.T) {
+	var output bytes.Buffer
+	logger := log.New(&output, "", 0)
+	server := NewServerWithDialectAndLogger(nil, nil, nil, logger)
+	server.tokenizeDocument("file:///bad.star", "def f(:\n", false)
+	if !strings.Contains(output.String(), "semantic tokenize parse error") {
+		t.Fatalf("missing semantic log: %q", output.String())
+	}
+	output.Reset()
+	conn := NewConnWithLogger(nil, HandlerFunc(func(context.Context, *Request) (any, error) { panic("boom") }), logger)
+	_, _ = conn.safeHandle(context.Background(), &Request{Method: "test"})
+	if !strings.Contains(output.String(), "panic handling test: boom") {
+		t.Fatalf("missing connection log: %q", output.String())
+	}
+}
 
 func newBundledServer() *Server {
 	return NewServerWithDialect(nil, classifier.NewDefaultClassifier(), dialects.NewProvider())

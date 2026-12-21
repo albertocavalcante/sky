@@ -76,20 +76,19 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return exitOK
 	}
 
-	// Setup logging
+	// Logging is scoped to this invocation, including server and transport.
+	logWriter := io.Writer(io.Discard)
 	if verboseFlag {
-		log.SetOutput(stderr)
-		log.SetFlags(log.Ltime | log.Lshortfile)
-	} else {
-		log.SetOutput(io.Discard)
+		logWriter = stderr
 	}
+	logger := log.New(logWriter, "", log.Ltime|log.Lshortfile)
 
 	// Create context with cancellation for clean shutdown
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	// Create server
-	server := lsp.NewServerWithDialect(cancel, classifier.NewDefaultClassifier(), dialects.NewProvider())
+	server := lsp.NewServerWithDialectAndLogger(cancel, classifier.NewDefaultClassifier(), dialects.NewProvider(), logger)
 
 	// Create stdio connection
 	rwc := &stdioConn{
@@ -97,10 +96,10 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		Writer: stdout,
 	}
 
-	conn := lsp.NewConn(rwc, server)
+	conn := lsp.NewConnWithLogger(rwc, server, logger)
 	server.SetConn(conn)
 
-	log.Printf("skyls: starting server")
+	logger.Printf("skyls: starting server")
 
 	// Run the server
 	// Run returns on EOF, error, or when "exit" cancels ctx, and waits for
@@ -116,7 +115,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 
 	// Per the LSP spec, exit after shutdown is 0, otherwise 1.
 	if code, exited := server.ExitStatus(); exited {
-		log.Printf("skyls: server stopped (exit code %d)", code)
+		logger.Printf("skyls: server stopped (exit code %d)", code)
 		return code
 	}
 	if err != nil && ctx.Err() == nil {
@@ -124,7 +123,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return exitError
 	}
 
-	log.Printf("skyls: server stopped")
+	logger.Printf("skyls: server stopped")
 	return exitOK
 }
 

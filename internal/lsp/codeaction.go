@@ -3,7 +3,6 @@ package lsp
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"slices"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -32,14 +31,14 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 	}
 
 	path := uriToPath(p.TextDocument.Uri)
-	log.Printf("codeAction: %s range=%v", path, p.Range)
+	s.logger.Printf("codeAction: %s range=%v", path, p.Range)
 
 	// Run linter to get findings with replacements
 	// (the primary buffer is linted from memory, so replacement offsets match
 	// the document; dependency rules may still read other files from disk)
 	findings, err := s.lintBuffer(path, doc.Content)
 	if err != nil {
-		log.Printf("codeAction: linter error: %v", err)
+		s.logger.Printf("codeAction: linter error: %v", err)
 		return []protocol.CodeAction{}, nil
 	}
 
@@ -63,7 +62,7 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 	// Filter by requested range
 	actions = filterCodeActionsByRange(actions, p.Range)
 
-	log.Printf("codeAction: returning %d actions", len(actions))
+	s.logger.Printf("codeAction: returning %d actions", len(actions))
 	return actions, nil
 }
 

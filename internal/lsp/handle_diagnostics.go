@@ -3,7 +3,6 @@ package lsp
 import (
 	"context"
 	"errors"
-	"log"
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -68,7 +67,7 @@ func (s *Server) scheduleDiagnosticsLocked(parent context.Context, doc *Document
 	go func() {
 		defer func() {
 			if value := recover(); value != nil {
-				log.Printf("panic computing diagnostics: %v", value)
+				s.logger.Printf("panic computing diagnostics: %v", value)
 			}
 		}()
 		defer close(job.done)
@@ -116,7 +115,7 @@ func (s *Server) scheduleDiagnosticsLocked(parent context.Context, doc *Document
 		}{doc.URI, &version, diagnostics}
 		body, err := marshalNotification("textDocument/publishDiagnostics", params)
 		if err != nil {
-			log.Printf("failed to marshal diagnostics: %v", err)
+			s.logger.Printf("failed to marshal diagnostics: %v", err)
 			return
 		}
 		s.mu.Lock()
@@ -144,7 +143,7 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 			diagnostics = append(diagnostics, diagnostic)
 		}
 	} else if ctx.Err() == nil {
-		log.Printf("linter error: %v", err)
+		s.logger.Printf("linter error: %v", err)
 	}
 
 	if ctx.Err() != nil {
@@ -163,7 +162,7 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 			diagnostics = append(diagnostics, diagnostic)
 		}
 	} else {
-		log.Printf("checker error: %v", err)
+		s.logger.Printf("checker error: %v", err)
 	}
 
 	if ctx.Err() != nil {
