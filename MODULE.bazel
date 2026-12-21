@@ -51,7 +51,6 @@ use_repo(
     "com_github_albertocavalcante_sarif_go",
     "com_github_albertocavalcante_starlark_cst_go",
     "com_github_albertocavalcante_starlark_format_go",
-    "com_github_albertocavalcante_starlark_refactor_go",
     "com_github_bazelbuild_buildtools",
     "com_github_burntsushi_toml",
     "com_github_fsnotify_fsnotify",
