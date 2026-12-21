@@ -10,19 +10,19 @@ and other build systems.
 
 ## Tools
 
-| Tool       | Description                             | Status       |
-| ---------- | --------------------------------------- | ------------ |
-| `sky`      | Plugin-first CLI and unified interface  | Beta         |
-| `skyfmt`   | Code formatter (buildifier-based)       | Beta         |
-| `skylint`  | Linter with configurable rules          | Beta         |
-| `skytest`  | Test runner for Starlark tests          | Beta         |
-| `skydoc`   | Documentation generator                 | Alpha        |
-| `skyquery` | Query tool for Starlark sources         | Alpha        |
-| `skycheck` | Static analyzer for semantic checks     | Experimental |
-| `skyrepl`  | Interactive REPL                        | Experimental |
-| `skycov`   | Code coverage reporter                  | Experimental |
-| `sky-ci`   | CI test result reporter                 | Experimental |
-| `skyls`    | Language Server Protocol (LSP)          | Experimental |
+| Tool       | Description                            | Status       |
+| ---------- | -------------------------------------- | ------------ |
+| `sky`      | Plugin-first CLI and unified interface | Beta         |
+| `skyfmt`   | Code formatter (buildifier-based)      | Beta         |
+| `skylint`  | Linter with configurable rules         | Beta         |
+| `skytest`  | Test runner for Starlark tests         | Beta         |
+| `skydoc`   | Documentation generator                | Alpha        |
+| `skyquery` | Query tool for Starlark sources        | Alpha        |
+| `skycheck` | Static analyzer for semantic checks    | Experimental |
+| `skyrepl`  | Interactive REPL                       | Experimental |
+| `skycov`   | Code coverage reporter                 | Experimental |
+| `sky-ci`   | CI test result reporter                | Experimental |
+| `skyls`    | Language Server Protocol (LSP)         | Experimental |
 
 Documentation is available on the [Sky site](https://albertocavalcante.github.io/sky/).
 See also the [GitHub Action](sky-action/README.md), [VS Code extension](editors/code/README.md),

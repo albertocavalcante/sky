@@ -72,6 +72,7 @@ SemanticTokensProvider: &protocol.SemanticTokensOptions{
 ### Token Encoding
 
 LSP semantic tokens use a compact encoding:
+
 - 5 integers per token: `[deltaLine, deltaStartChar, length, tokenType, tokenModifiers]`
 - Delta encoding: positions relative to previous token
 - Modifiers: bitfield (e.g., `declaration | defaultLibrary` = 0b10000001)
@@ -305,6 +306,7 @@ func isLabel(s string) bool {
 ### Phase 1: Core Infrastructure (TDD)
 
 **Files to create:**
+
 - `internal/lsp/semantic.go` - Main tokenizer
 - `internal/lsp/semantic_test.go` - Tests
 - `internal/lsp/semantic_types.go` - Types and constants
@@ -312,6 +314,7 @@ func isLabel(s string) bool {
 - `internal/lsp/semantic_scope.go` - Scope tracking
 
 **Tests first:**
+
 ```go
 func TestSemanticTokens_Keywords(t *testing.T) {
     // def, if, for, return, load should be TokenKeyword
@@ -341,6 +344,7 @@ func TestSemanticTokens_MultilineString(t *testing.T) {
 ### Phase 2: Dialect Awareness
 
 **Extend for Bazel:**
+
 ```go
 func TestSemanticTokens_BazelLabels(t *testing.T) {
     // "//pkg:target" should be TokenLabel
@@ -358,6 +362,7 @@ func TestSemanticTokens_BuildFileRules(t *testing.T) {
 ### Phase 3: Performance & Incremental
 
 **Optimizations:**
+
 - Cache tokenization results per document version
 - Implement range-based tokenization for large files
 - Support delta updates (only re-tokenize changed regions)
@@ -365,6 +370,7 @@ func TestSemanticTokens_BuildFileRules(t *testing.T) {
 ### Phase 4: Wire to LSP
 
 **server.go changes:**
+
 ```go
 case "textDocument/semanticTokens/full":
     return s.handleSemanticTokensFull(ctx, req.Params)
@@ -378,53 +384,57 @@ case "textDocument/semanticTokens/full/delta":
 
 ### Starlark Core
 
-| AST Node | Token Type | Modifiers |
-|----------|------------|-----------|
-| `def name` | function | declaration, definition |
-| `name(...)` call | function | (none or defaultLibrary) |
-| `param` in def | parameter | declaration |
-| `param` usage | parameter | |
-| `x = ...` first assign | variable | declaration |
-| `x` usage | variable | |
-| `load("...", "sym")` | namespace | |
-| `for x in` | variable | declaration |
-| `if`, `def`, `for`, etc. | keyword | |
-| `"string"` | string | |
-| `123`, `3.14` | number | |
-| `# comment` | comment | |
-| `True`, `False`, `None` | variable | readonly, defaultLibrary |
+| AST Node                 | Token Type | Modifiers                |
+| ------------------------ | ---------- | ------------------------ |
+| `def name`               | function   | declaration, definition  |
+| `name(...)` call         | function   | (none or defaultLibrary) |
+| `param` in def           | parameter  | declaration              |
+| `param` usage            | parameter  |                          |
+| `x = ...` first assign   | variable   | declaration              |
+| `x` usage                | variable   |                          |
+| `load("...", "sym")`     | namespace  |                          |
+| `for x in`               | variable   | declaration              |
+| `if`, `def`, `for`, etc. | keyword    |                          |
+| `"string"`               | string     |                          |
+| `123`, `3.14`            | number     |                          |
+| `# comment`              | comment    |                          |
+| `True`, `False`, `None`  | variable   | readonly, defaultLibrary |
 
 ### Bazel Extensions
 
-| AST Node | Token Type | Modifiers |
-|----------|------------|-----------|
-| `native` | namespace | defaultLibrary, readonly |
-| `native.rule()` | macro | defaultLibrary |
-| `cc_library()` in BUILD | macro | defaultLibrary |
-| `"//pkg:target"` | label | |
-| `"@repo//..."` | label | |
-| `select({...})` | function | defaultLibrary |
-| `depset`, `Target` | type | defaultLibrary |
+| AST Node                | Token Type | Modifiers                |
+| ----------------------- | ---------- | ------------------------ |
+| `native`                | namespace  | defaultLibrary, readonly |
+| `native.rule()`         | macro      | defaultLibrary           |
+| `cc_library()` in BUILD | macro      | defaultLibrary           |
+| `"//pkg:target"`        | label      |                          |
+| `"@repo//..."`          | label      |                          |
+| `select({...})`         | function   | defaultLibrary           |
+| `depset`, `Target`      | type       | defaultLibrary           |
 
 ## Testing Strategy
 
 ### Unit Tests
+
 - Token classification for each AST node type
 - Delta encoding correctness
 - Scope tracking accuracy
 - Modifier combinations
 
 ### Integration Tests
+
 - Full document tokenization
 - Range requests
 - Delta updates
 - Large file performance
 
 ### Golden Tests
+
 - Known Starlark files with expected token output
 - Verify against VS Code rendering
 
 ### Edge Cases
+
 - Empty files
 - Syntax errors (partial tokenization)
 - Unicode identifiers

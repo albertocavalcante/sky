@@ -1,0 +1,92 @@
+name: macOS skyfmt
+
+on:
+  pull_request:
+    paths:
+      - 'internal/cmd/skyfmt/**'
+      - 'internal/atomicfile/**'
+      - 'internal/starlark/formatter/**'
+      - 'internal/starlark/filekind/**'
+      - '.github/actions/ci-scratch/**'
+      - '.github/actions/setup-cst-private-auth/**'
+      - '.github/workflows/macos-skyfmt.yml'
+      - 'go.mod'
+      - 'go.sum'
+      - 'MODULE.bazel'
+      - 'MODULE.bazel.lock'
+      - '.bazelversion'
+      - '.bazelrc'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  skyfmt:
+    # The job executes checkout code with private module credentials.
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
+      - uses: ./.github/actions/setup-cst-private-auth
+      - name: Install verified Go and Bazel
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat .bazelversion)" = 9.0.0
+          case "$(uname -m)" in
+            arm64)
+              go_arch=arm64
+              go_sha=f9bb7c0a02506c5d9bf0d1eb1f7ee6c7684f844ae49558308a0427b830e022cc
+              bazel_arch=arm64
+              bazel_sha=2c3cce548a4b6a97a2a5267712187b784b52714c4a2b0613e7386b15669d783c
+              ;;
+            x86_64)
+              go_arch=amd64
+              go_sha=00c29e3d4c8562f547410daa18d2959b641bd691ab00c4a525ea817a0253d4bd
+              bazel_arch=x86_64
+              bazel_sha=aa7e5fc364eaaba7f4f271dbf8c14172a5433f663cca6b130325df4b6569b3f0
+              ;;
+            *) echo 'unsupported macOS architecture' >&2; exit 1 ;;
+          esac
+          curl -fsSL "https://go.dev/dl/go1.26.9.darwin-${go_arch}.tar.gz" -o "$SKY_CI_SCRATCH/go.tar.gz"
+          printf '%s  %s\n' "$go_sha" "$SKY_CI_SCRATCH/go.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$SKY_CI_SCRATCH/go.tar.gz" -C "$SKY_CI_SCRATCH"
+          curl -fsSL "https://releases.bazel.build/9.0.0/release/bazel-9.0.0-darwin-${bazel_arch}" -o "$SKY_CI_BIN/bazel"
+          printf '%s  %s\n' "$bazel_sha" "$SKY_CI_BIN/bazel" | shasum -a 256 -c -
+          chmod 755 "$SKY_CI_BIN/bazel"
+          echo "$SKY_CI_SCRATCH/go/bin" >> "$GITHUB_PATH"
+          {
+            echo 'GOTOOLCHAIN=local'
+            echo "GOMODCACHE=$SKY_CI_SCRATCH/gomod"
+            echo "GOCACHE=$SKY_CI_SCRATCH/gocache"
+          } >> "$GITHUB_ENV"
+      - name: Verify skyfmt with Go and Bazel
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Use the system /var path rather than the scratch action's /Users
+          # path so the /var -> /private/var regression is actually exercised.
+          mac_tmp=$(getconf DARWIN_USER_TEMP_DIR)
+          # Some macOS builds return the resolved spelling.
+          if [[ "$mac_tmp" == /private/var/* ]]; then mac_tmp="/var/${mac_tmp#/private/var/}"; fi
+          test_tmp=$(mktemp -d "${mac_tmp%/}/skyfmt.XXXXXX")
+          trap 'find -P "$test_tmp" -type d -exec chmod u+rwx {} +; rm -rf "$test_tmp"' EXIT
+          physical_tmp=$(cd "$test_tmp" && pwd -P)
+          if [[ "$physical_tmp" == "$test_tmp" ]]; then
+            echo 'expected a symlinked system temporary path' >&2
+            exit 1
+          fi
+          export TMPDIR="$test_tmp"
+          go version
+          go test ./internal/cmd/skyfmt
+          bazel --version
+          mkdir -p "$test_tmp/bazel-tests"
+          bazel --batch --output_user_root="$SKY_CI_SCRATCH/bazel-macos" --host_jvm_args=-Xmx2g test \
+            --test_tmpdir="$test_tmp/bazel-tests" --test_env=TMPDIR="$test_tmp/bazel-tests" \
+            //internal/cmd/skyfmt:skyfmt_test
