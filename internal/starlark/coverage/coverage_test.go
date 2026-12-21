@@ -628,3 +628,28 @@ func TestCoberturaSourceSymlinkRetainsMissingLexicalPath(t *testing.T) {
 		t.Fatalf("output=%s", out.String())
 	}
 }
+
+func TestCoberturaSourceDoesNotRelativizeSymlinkEscape(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	if err := os.Mkdir(source, 0755); err != nil {
+		t.Fatal(err)
+	}
+	external := filepath.Join(root, "external.star")
+	if err := os.WriteFile(external, []byte("x = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(source, "escape.star")
+	if err := os.Symlink(external, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	report := NewReport()
+	report.AddFile(link).Lines.RecordHit(1)
+	var out bytes.Buffer
+	if err := (&CoberturaReporter{SourceDir: source}).Report(&out, report); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), `filename="escape.star"`) {
+		t.Fatalf("symlink escape was relativized: %s", out.String())
+	}
+}

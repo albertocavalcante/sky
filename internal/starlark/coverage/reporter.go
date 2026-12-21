@@ -438,18 +438,15 @@ func (r *CoberturaReporter) relativePath(path string) string {
 	if err != nil {
 		return path
 	}
-	// Preserve lexical containment even when a file has been deleted since
-	// coverage was collected. Otherwise, resolve both existing paths together.
-	rel, err := filepath.Rel(source, path)
-	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return rel
-	}
+	// Resolve existing paths before checking containment, so a symlink
+	// escaping the source directory cannot be reported as an in-tree file.
+	// Fall back to lexical paths when a covered file no longer exists.
 	resolvedSource, sourceErr := filepath.EvalSymlinks(source)
 	resolvedPath, pathErr := filepath.EvalSymlinks(path)
-	if sourceErr != nil || pathErr != nil {
-		return path
+	if sourceErr == nil && pathErr == nil {
+		source, path = resolvedSource, resolvedPath
 	}
-	rel, err = filepath.Rel(resolvedSource, resolvedPath)
+	rel, err := filepath.Rel(source, path)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return path
 	}
