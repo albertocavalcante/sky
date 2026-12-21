@@ -1,13 +1,39 @@
 package index
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
+
+func TestAddPatternContextCancellation(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.star", "b.star"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x = 1\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	idx := New(dir)
+	idx.classifier = classifier.ClassifierFunc(func(string) (classifier.Classification, error) {
+		cancel()
+		return classifier.Classification{FileKind: filekind.KindStarlark}, nil
+	})
+	count, errs := idx.AddPatternContext(ctx, "//...")
+	if count != 1 || len(errs) != 1 || !errors.Is(errs[0], context.Canceled) {
+		t.Fatalf("count %d, errors %v", count, errs)
+	}
+	count, errs = New(dir).AddPatternContext(ctx, "//...")
+	if count != 0 || len(errs) != 1 || !errors.Is(errs[0], context.Canceled) {
+		t.Fatalf("pre-cancelled: count %d, errors %v", count, errs)
+	}
+}
 
 func TestNew(t *testing.T) {
 	tmpDir := t.TempDir()
