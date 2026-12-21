@@ -61,8 +61,8 @@ func TestEnvironment(t *testing.T) {
 		},
 		{
 			file:      "BUCK",
-			defined:   []string{"glob", "select", "read_config", "package_name", "host_info", "struct", "load_symbols", "rule_exists", "read_package_value", "oncall", "native"},
-			undefined: []string{"module", "bazel_dep", "attr", "cxx_library"},
+			defined:   []string{"glob", "select", "read_config", "package_name", "host_info", "struct", "load_symbols", "rule_exists", "read_package_value", "oncall", "native", "cxx_library", "remote_file", "python_binary", "apple_resource"},
+			undefined: []string{"module", "bazel_dep", "attr", "cxx_libary", "my_custom_rule"},
 			openness:  builtins.OpenCallees,
 		},
 		{
@@ -186,5 +186,28 @@ func TestEnvironmentReturnsCopies(t *testing.T) {
 		if again.Names[0] == "clobbered" {
 			t.Errorf("Environment(%s, %s) shares its names with the caller", dialect, kind)
 		}
+	}
+}
+
+func TestBuck2PreludeSnapshot(t *testing.T) {
+	if len(buck2PreludeNames) != 170 {
+		t.Fatalf("snapshot has %d names, want 170", len(buck2PreludeNames))
+	}
+	if !slices.IsSorted(buck2PreludeNames) {
+		t.Error("snapshot must be sorted")
+	}
+	for i := 1; i < len(buck2PreludeNames); i++ {
+		if buck2PreludeNames[i-1] == buck2PreludeNames[i] {
+			t.Errorf("duplicate %q", buck2PreludeNames[i])
+		}
+	}
+	for _, name := range []string{"cxx_library", "python_binary", "remote_file", "apple_resource", "rust_with_workspace", "extract_archive", "cxx", "python"} {
+		if !slices.Contains(buck2PreludeNames, name) {
+			t.Errorf("missing pinned prelude export %q", name)
+		}
+	}
+	bxl, ok := (Provider{}).Environment("buck2", filekind.KindBzlBuck)
+	if !ok || slices.Contains(bxl.Names, "cxx_library") {
+		t.Errorf("BUCK-only names leaked to BXL: %+v", bxl)
 	}
 }

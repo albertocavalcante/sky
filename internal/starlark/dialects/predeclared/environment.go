@@ -36,7 +36,11 @@ func (Provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 		}
 	case "buck2":
 		env, ok = buck2Environments[kind]
-		env.Names = slices.Clone(env.Names)
+		if kind == filekind.KindBUCK {
+			env.Names = slices.Concat(env.Names, buck2PreludeNames)
+		} else {
+			env.Names = slices.Clone(env.Names)
+		}
 	}
 	if !ok {
 		return builtins.Environment{}, false
