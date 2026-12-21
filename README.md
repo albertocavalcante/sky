@@ -21,7 +21,12 @@ and other build systems.
 | `skycheck` | Static analyzer for semantic checks     | Experimental |
 | `skyrepl`  | Interactive REPL                        | Experimental |
 | `skycov`   | Code coverage reporter                  | Experimental |
+| `sky-ci`   | CI test result reporter                 | Experimental |
 | `skyls`    | Language Server Protocol (LSP)          | Experimental |
+
+Documentation is available on the [Sky site](https://albertocavalcante.github.io/sky/).
+See also the [GitHub Action](sky-action/README.md), [VS Code extension](editors/code/README.md),
+and [plugin examples](examples/plugins/).
 
 ## Installation
 

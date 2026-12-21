@@ -1,0 +1,25 @@
+---
+title: sky
+description: Run Sky tools and installed plugins
+---
+
+`sky` is the unified command dispatcher. For core command aliases it looks
+for an embedded tool, then a standalone binary beside `sky` or on `PATH`, then
+an installed plugin.
+For example:
+
+```bash
+sky fmt -w file.star
+sky lint file.star
+sky check file.star
+sky test -r tests/
+sky cov -format=text coverage.json
+```
+
+`sky ci` dispatches to the CI reporter when it is available. See
+[sky-ci](/sky/tools/sky-ci/) for its input and flags. The older `v0.1.0-rc.1`
+release predates some current tools and behavior; check the
+[installation guide](/sky/getting-started/installation/) for distributions.
+
+Use `sky plugin --help` for plugin management and the
+[plugin guide](/sky/plugins/) for installation and trust considerations.

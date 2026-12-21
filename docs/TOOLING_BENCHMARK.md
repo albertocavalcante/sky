@@ -1,6 +1,6 @@
 # Tooling Benchmark: Python Ecosystem as Reference
 
-**Status:** Living Document
+**Status:** Historical planning document; tool status and proposals below may be outdated. See the [current tool reference](https://albertocavalcante.github.io/sky/tools/overview/) for supported behavior.
 **Created:** 2026-02-03
 
 ## Philosophy
@@ -42,7 +42,7 @@ developer-friendly toolchain** for Starlark.
 **Status:** `skylint` implemented with:
 
 - Buildtools warnings integration
-- Configurable rules (`.skylint.yaml`)
+- Configurable rules (`.skylint.json` or unified `[lint]` configuration)
 - Suppression comments (`# nolint`, `# skylint: disable`)
 - Multiple output formats (text, JSON, GitHub Actions)
 

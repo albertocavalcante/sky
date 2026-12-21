@@ -5,8 +5,7 @@ description: How to install Sky tools
 
 # Installation
 
-There are two ways to get Sky today: download a release binary, or build from a
-clone of the repository.
+Get Sky from a release binary, a recent snapshot artifact, or a source build.
 
 > **`go install` by module path does not work.** Running `go install` on the
 > `cmd/...` packages with a version suffix such as `@latest` or `@main` fails,
@@ -97,6 +96,21 @@ if (($UserPath -split ";") -notcontains "$HOME\bin") {
 }
 ```
 
+## Snapshot artifacts
+
+The [Snapshot workflow](https://github.com/albertocavalcante/sky/actions/workflows/release.yml)
+builds the current protected `main` revision for Linux, macOS and Windows.
+Open a successful run, check its commit and download the artifact for your
+platform. The artifact includes the binaries and a platform-specific checksum
+file; verify it before installing. Artifacts expire after 30 days and GitHub
+may require sign-in to download them. A snapshot is a CI artifact, not a tagged
+release; like the release checksums, its checksum alone does not authenticate
+the publisher.
+
+Snapshots include `skycov` and `sky-ci`, which are absent from `v0.1.0-rc.1`.
+See [Releases and Snapshots](https://github.com/albertocavalcante/sky/blob/main/docs/RELEASES.md)
+for version and provenance details.
+
 ## Use in CI
 
 The same download works in CI. This GitHub Actions step installs `skytest` on a
@@ -164,7 +178,8 @@ Each tool prints a version line and exits. The `v0.1.0-rc.1` binaries print
 
 ## Coverage
 
-Coverage collection is experimental and its pages are not yet verified against
-the binaries (see [#135](https://github.com/albertocavalcante/sky/issues/135)).
-[Coverage Getting Started](/sky/coverage/getting-started/) describes the
-intended workflow; do not rely on its commands yet.
+Coverage collection is experimental. Current source builds use the
+instrumented Starlark fork; see [Coverage Getting Started](/sky/coverage/getting-started/)
+for supported commands and attribution limits. The older release candidate
+does not include `skycov`, so use a current snapshot or source build for the
+conversion examples.
