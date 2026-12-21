@@ -43,6 +43,9 @@ type Server struct {
 	// textDocument.semanticTokens.overlappingTokenSupport.
 	overlappingTokens bool
 	snippetSupport    bool
+	// noActiveParameterSupport is true when the client accepts a null
+	// signatureHelp.activeParameter (LSP 3.18).
+	noActiveParameterSupport bool
 
 	// Diagnostics
 	lintDriver         *linter.Driver
@@ -380,6 +383,7 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 	s.initializeStarted = true
 	s.overlappingTokens = p.Capabilities.TextDocument.SemanticTokens.OverlappingTokenSupport
 	s.snippetSupport = p.Capabilities.TextDocument.Completion.CompletionItem.SnippetSupport
+	s.noActiveParameterSupport = p.Capabilities.TextDocument.SignatureHelp.SignatureInformation.NoActiveParameterSupport
 	if p.WorkspaceFolders != nil && len(*p.WorkspaceFolders) > 0 {
 		s.rootURI = string((*p.WorkspaceFolders)[0].Uri)
 	} else if p.RootUri != nil && *p.RootUri != "" {

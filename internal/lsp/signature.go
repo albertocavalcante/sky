@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // handleSignatureHelp returns signature information for the function call at the cursor position.
@@ -19,7 +21,7 @@ import (
 // TODO(type-inference): Add support for method signatures (e.g., list.append(), dict.get()).
 // This requires type inference to determine the receiver type. The builtins data already
 // has method signatures in TypeDef.Methods - we just need to:
-// 1. Detect method call syntax in extractFunctionName (e.g., "mylist.append" -> receiver="mylist", method="append")
+// 1. Extend calleeBefore, which already reports the receiver, for method call syntax (e.g., "mylist.append" -> receiver="mylist", method="append")
 // 2. Infer the type of the receiver variable (requires analyzing assignments, function returns, etc.)
 // 3. Look up the method signature from the inferred type's Methods list
 func (s *Server) handleSignatureHelp(ctx context.Context, params json.RawMessage) (any, error) {
@@ -42,22 +44,145 @@ func (s *Server) handleSignatureHelp(ctx context.Context, params json.RawMessage
 		return nil, nil // Not inside a function call
 	}
 
-	// Local definitions shadow builtins.
-	sig := s.getDocumentSnapshotSignature(doc, callCtx.FunctionName, int(p.Position.Line))
+	sig := s.resolveCallee(doc, callCtx, int(p.Position.Line))
 	if sig == nil {
-		sig = s.getBuiltinSignature(callCtx.FunctionName, p.TextDocument.Uri)
+		return nil, nil // No signature found
 	}
-	if sig != nil {
-		return buildSignatureHelp(sig, callCtx.ArgumentIndex), nil
+	active := activeParameter(sig, callCtx)
+	help := buildSignatureHelp(sig, active)
+	if active != noActiveParameter || len(help.Signatures[0].Parameters) == 0 {
+		return help, nil
 	}
+	// No parameter is active. LSP 3.18 clients that announce it accept an
+	// explicit null. Omitting the field would read as 0 and highlight the first
+	// parameter. For other clients an index past the last parameter is what the
+	// spec calls out of range: it defaults to 0 in a strict client, exactly
+	// like an omitted value, and common clients show no highlight for it.
+	s.mu.RLock()
+	nullable := s.noActiveParameterSupport
+	s.mu.RUnlock()
+	if nullable {
+		return nullActiveParameter{help}, nil
+	}
+	help.ActiveParameter = ptrUint32(uint32(len(help.Signatures[0].Parameters)))
+	return help, nil
+}
 
-	return nil, nil // No signature found
+// nullActiveParameter encodes a SignatureHelp whose activeParameter is JSON
+// null. The generated protocol type cannot say that: its pointer field is
+// omitted when nil.
+type nullActiveParameter struct{ *protocol.SignatureHelp }
+
+func (h nullActiveParameter) MarshalJSON() ([]byte, error) {
+	raw, err := json.Marshal(h.SignatureHelp)
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	fields["activeParameter"] = json.RawMessage("null")
+	return json.Marshal(fields)
+}
+
+// resolveCallee finds the signature of the function a call names. Names the
+// file binds in any enclosing scope (defs, parameters, loads, assignments,
+// loop targets) shadow builtins. A method call is resolved only when its
+// receiver is a predeclared namespace or module: without type inference the
+// receiver of any other method is unknown, so the global of the same name
+// would be the wrong function.
+func (s *Server) resolveCallee(doc *Document, call *callContext, cursorLine int) *builtins.Signature {
+	scope := s.callScope(doc, call, cursorLine)
+	if call.HasReceiver {
+		if call.Receiver == "" {
+			return nil
+		}
+		if bound, _ := scope.lookup(call.Receiver, call.ReceiverOffset); bound {
+			return nil
+		}
+		return s.getPredeclaredMethodSignature(call.Receiver, call.FunctionName, doc.URI)
+	}
+	if bound, def := scope.lookup(call.FunctionName, call.NameOffset); bound {
+		if def == nil {
+			return nil
+		}
+		return defSignature(def)
+	}
+	return s.getBuiltinSignature(call.FunctionName, doc.URI)
+}
+
+// getPredeclaredMethodSignature resolves namespace.name and module.name calls.
+// A namespace such as native offers the rules of a BUILD file, not the core
+// functions. A module method without parameter data is not shown: that would
+// read as a function that takes no arguments.
+func (s *Server) getPredeclaredMethodSignature(receiver, name, uri string) *builtins.Signature {
+	dialect, kind := s.getDialectAndKind(uri)
+	if provider, ok := s.builtins.(builtins.SemanticProvider); ok &&
+		slices.Contains(provider.SemanticRules(dialect, kind).Namespaces, receiver) {
+		return s.getNamespaceRuleSignature(name, dialect)
+	}
+	for _, module := range s.documentModules(uri) {
+		if module.Name != receiver {
+			continue
+		}
+		for i := range module.Methods {
+			if m := &module.Methods[i]; m.Name == name && (len(m.Params) > 0 || m.Doc != "") {
+				return m
+			}
+		}
+	}
+	return nil
+}
+
+// getNamespaceRuleSignature returns the signature of a rule or function a
+// BUILD file offers, which is what native exposes, leaving out the core
+// Starlark functions that every file has.
+func (s *Server) getNamespaceRuleSignature(name, dialect string) *builtins.Signature {
+	if s.builtins == nil {
+		return nil
+	}
+	if core, err := s.builtins.Builtins("starlark", filekind.KindStarlark); err == nil &&
+		slices.ContainsFunc(core.Functions, func(f builtins.Signature) bool { return f.Name == name }) {
+		return nil
+	}
+	b, err := s.builtins.Builtins(dialect, filekind.KindBUILD)
+	if err != nil {
+		return nil
+	}
+	for i := range b.Functions {
+		if b.Functions[i].Name == name {
+			return &b.Functions[i]
+		}
+	}
+	return nil
 }
 
 // callContext represents the function call context at the cursor position.
 type callContext struct {
-	FunctionName  string
+	FunctionName string
+	// HasReceiver reports a method call, "receiver.name(". Receiver is the
+	// identifier before the dot, or empty when the receiver is any other
+	// expression, such as a call or subscript.
+	HasReceiver bool
+	Receiver    string
+	// NameOffset and ReceiverOffset are the byte offsets of those names.
+	NameOffset, ReceiverOffset int
+	// ArgumentIndex counts the commas before the cursor in this call.
 	ArgumentIndex int
+	// Positional counts the arguments before the current one that are neither
+	// keyword nor unpacked; Keywords names the keyword ones.
+	Positional int
+	Keywords   []string
+	// Keyword names the keyword argument the cursor is in ("name=|"), or is
+	// empty for a positional one. Unpack is "*" or "**" when the current
+	// argument starts with that operator.
+	Keyword string
+	Unpack  string
+	// Offset is the byte offset of the cursor.
+	Offset int
+	// Closers closes the brackets still open at the cursor.
+	Closers string
 }
 
 // findCallContext analyzes the content to find the function call context at the given position.
@@ -71,9 +196,13 @@ func findCallContext(content string, line, char int) *callContext {
 
 	// Scan forward so strings and comments are interpreted in their lexical context.
 	type frame struct {
-		delimiter byte
-		name      string
-		arguments int
+		delimiter  byte
+		callee     callee
+		arguments  int
+		argStart   int // offset where the current argument begins
+		positional int
+		keywords   []string
+		lambda     bool // inside the parameters of a lambda: commas separate them
 	}
 	var stack []frame
 	for i := 0; i < offset; {
@@ -82,12 +211,17 @@ func findCallContext(content string, line, char int) *callContext {
 			i = next
 			continue
 		}
+		if n := lambdaAt(content, i, offset); n > 0 && len(stack) > 0 {
+			stack[len(stack)-1].lambda = true
+			i += n
+			continue
+		}
 
 		switch ch {
 		case '(', '[', '{':
-			f := frame{delimiter: ch}
+			f := frame{delimiter: ch, argStart: i + 1}
 			if ch == '(' {
-				f.name = extractFunctionName(content, i)
+				f.callee = calleeBefore(content, i)
 			}
 			stack = append(stack, f)
 		case ')', ']', '}':
@@ -97,19 +231,128 @@ func findCallContext(content string, line, char int) *callContext {
 					stack = stack[:len(stack)-1]
 				}
 			}
-		case ',':
+		case ':':
 			if len(stack) > 0 {
-				stack[len(stack)-1].arguments++
+				stack[len(stack)-1].lambda = false
 			}
+		case ',':
+			if len(stack) == 0 {
+				break
+			}
+			top := &stack[len(stack)-1]
+			if top.lambda {
+				break
+			}
+			top.arguments++
+			switch kw, unpack := argumentStart(content, top.argStart, i); {
+			case kw != "":
+				top.keywords = append(top.keywords, kw)
+			case unpack == "":
+				top.positional++
+			}
+			top.argStart = i + 1
 		}
 		i++
 	}
+	var closers []byte
 	for i := len(stack) - 1; i >= 0; i-- {
-		if stack[i].name != "" {
-			return &callContext{FunctionName: stack[i].name, ArgumentIndex: stack[i].arguments}
+		closers = append(closers, map[byte]byte{'(': ')', '[': ']', '{': '}'}[stack[i].delimiter])
+	}
+	for i := len(stack) - 1; i >= 0; i-- {
+		f := stack[i]
+		if f.callee.name == "" {
+			continue
+		}
+		kw, unpack := argumentStart(content, f.argStart, offset)
+		return &callContext{
+			FunctionName:   f.callee.name,
+			HasReceiver:    f.callee.hasReceiver,
+			Receiver:       f.callee.receiver,
+			NameOffset:     f.callee.nameStart,
+			ReceiverOffset: f.callee.receiverStart,
+			ArgumentIndex:  f.arguments,
+			Positional:     f.positional,
+			Keywords:       f.keywords,
+			Keyword:        kw,
+			Unpack:         unpack,
+			Closers:        string(closers),
+			Offset:         offset,
 		}
 	}
 	return nil
+}
+
+// lambdaAt returns len("lambda") when the keyword starts at i, else 0.
+func lambdaAt(content string, i, limit int) int {
+	const kw = "lambda"
+	if i+len(kw) > limit || content[i:i+len(kw)] != kw {
+		return 0
+	}
+	if i > 0 && (content[i-1] == '_' || content[i-1] >= 0x80 || isASCIIAlnum(content[i-1])) {
+		return 0
+	}
+	if i+len(kw) < len(content) {
+		if r, _ := utf8.DecodeRuneInString(content[i+len(kw):]); isIdentRune(r) {
+			return 0
+		}
+	}
+	return len(kw)
+}
+
+func isASCIIAlnum(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// skipBlank skips whitespace, comments and backslash line continuations in
+// content[i:end].
+func skipBlank(content string, i, end int) int {
+	for i < end {
+		switch {
+		case content[i] == '#':
+			for i < end && content[i] != '\n' && content[i] != '\r' {
+				i++
+			}
+		case content[i] == '\\' && i+1 < end && (content[i+1] == '\n' || content[i+1] == '\r'):
+			i += 2
+		default:
+			r, size := utf8.DecodeRuneInString(content[i:end])
+			if !unicode.IsSpace(r) {
+				return i
+			}
+			i += size
+		}
+	}
+	return i
+}
+
+// argumentStart classifies the argument in content[start:end] by how it
+// begins: "k =" is the keyword k, "*" or "**" an unpacking. A "==" comparison
+// is not a keyword, and neither is a name the cursor has not yet passed.
+func argumentStart(content string, start, end int) (keyword, unpack string) {
+	i := skipBlank(content, start, end)
+	if strings.HasPrefix(content[i:end], "**") {
+		return "", "**"
+	}
+	if strings.HasPrefix(content[i:end], "*") {
+		return "", "*"
+	}
+	nameStart := i
+	for i < end {
+		r, size := utf8.DecodeRuneInString(content[i:end])
+		if !isIdentRune(r) {
+			break
+		}
+		i += size
+	}
+	name := content[nameStart:i]
+	if name == "" || name[0] >= '0' && name[0] <= '9' {
+		return "", ""
+	}
+	i = skipBlank(content, i, end)
+	if i >= end || content[i] != '=' || (i+1 < len(content) && content[i+1] == '=') {
+		return "", ""
+	}
+	return name, ""
 }
 
 // skipCompletionTrivia skips a comment or quoted string beginning at start.
@@ -174,13 +417,27 @@ func completionInCommentOrString(content string, offset int) bool {
 	return false
 }
 
-// extractFunctionName extracts the function name before the opening paren at position i.
-//
-// TODO(type-inference): Return full method call info for "receiver.method(" syntax.
-// Currently returns just "method" for "mylist.append(" - should return a struct with
-// {Receiver: "mylist", Method: "append"} to enable method signature lookup.
-func extractFunctionName(content string, parenPos int) string {
-	end := parenPos
+// callee is what precedes a "(" when it is a call.
+type callee struct {
+	name        string
+	hasReceiver bool
+	receiver    string
+	// Byte offsets of name and receiver in the content; receiverStart is
+	// meaningful only when receiver is not empty.
+	nameStart, receiverStart int
+}
+
+// reservedBeforeParen are the words after which "(" starts a parenthesized
+// expression or a parameter list, not a call.
+var reservedBeforeParen = map[string]bool{
+	"and": true, "break": true, "continue": true, "def": true, "elif": true,
+	"else": true, "for": true, "if": true, "in": true, "lambda": true,
+	"not": true, "or": true, "pass": true, "return": true,
+}
+
+// identBefore returns the identifier that ends at end, ignoring whitespace
+// between them, and the offset where it starts.
+func identBefore(content string, end int) (name string, start int) {
 	for end > 0 {
 		r, size := utf8.DecodeLastRuneInString(content[:end])
 		if !unicode.IsSpace(r) {
@@ -188,15 +445,39 @@ func extractFunctionName(content string, parenPos int) string {
 		}
 		end -= size
 	}
-	start := end
+	start = end
 	for start > 0 {
 		r, size := utf8.DecodeLastRuneInString(content[:start])
-		if r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+		if !isIdentRune(r) {
 			break
 		}
 		start -= size
 	}
-	return content[start:end]
+	return content[start:end], start
+}
+
+// calleeBefore describes the callee before the opening paren at parenPos. It
+// returns the zero value when the paren is not a call: a tuple, grouping, or
+// the parameter list after "def".
+func calleeBefore(content string, parenPos int) callee {
+	name, start := identBefore(content, parenPos)
+	if name == "" || reservedBeforeParen[name] {
+		return callee{}
+	}
+	if prev, _ := identBefore(content, start); prev == "def" {
+		return callee{}
+	}
+	before := strings.TrimRightFunc(content[:start], unicode.IsSpace)
+	if !strings.HasSuffix(before, ".") {
+		return callee{name: name, nameStart: start}
+	}
+	receiver, recvStart := identBefore(content, len(before)-1)
+	// An identifier glued to the dot is the receiver only when nothing like a
+	// number or another dot makes it part of a longer expression.
+	if receiver != "" && recvStart > 0 && strings.HasSuffix(strings.TrimRightFunc(content[:recvStart], unicode.IsSpace), ".") {
+		receiver = "" // a.b.name(: the receiver is a field access
+	}
+	return callee{name: name, hasReceiver: true, receiver: receiver, nameStart: start, receiverStart: recvStart}
 }
 
 // lineCharToOffset converts an LSP line and (UTF-16) character position to a
@@ -243,91 +524,161 @@ func (s *Server) getBuiltinSignature(name string, uri string) *builtins.Signatur
 	return nil
 }
 
-// getDocumentSnapshotSignature extracts a function signature from a snapshot.
-func (s *Server) getDocumentSnapshotSignature(doc *Document, name string, cursorLine int) *builtins.Signature {
-	content := doc.Content
-	path := uriToPath(doc.URI)
+// callScope resolves names at one call site.
+type callScope struct {
+	file *build.File
+	scan *lexicalScan
+}
 
-	classification := classify(s.classifier, path)
-
-	// For signature help, we need to handle incomplete code gracefully.
-	// If parse fails, try parsing just the portion before the cursor position.
-	// Alternatively, use a regex-based approach to find function definitions.
-	file, err := doc.parse(path, classification.FileKind)
-	if err != nil {
-		// Try to parse a "fixed" version by closing any incomplete function calls
-		fixedContent := content + ")"
-		file, err = parseStarlarkFile([]byte(fixedContent), path, classification.FileKind)
-		if err != nil {
-			// Even that failed, try a minimal fix
-			fixedContent = content + "None)"
-			file, err = parseStarlarkFile([]byte(fixedContent), path, classification.FileKind)
-			if err != nil {
-				// Parse complete lines preceding the active call to recover earlier definitions.
-				lines := strings.Split(content, "\n")
-				if cursorLine <= 0 || cursorLine > len(lines) {
-					return nil
-				}
-				file, err = parseStarlarkFile([]byte(strings.Join(lines[:cursorLine], "\n")+"\n"), path, classification.FileKind)
-				if err != nil {
-					s.logger.Printf("signatureHelp: parse error (even with fix): %v", err)
-					return nil
-				}
-			}
+// lookup reports whether the file binds name where the occurrence at byte
+// offset uses it, through any enclosing scope: a parameter or local of a def
+// or lambda, a loop target, a load, an assignment (including a tuple or list
+// pattern, or one inside a top-level if or for) or a def. An occurrence the
+// parse does not contain is resolved at the top level. def is set when the
+// only binding is a def, whose signature then applies.
+func (sc callScope) lookup(name string, offset int) (bound bool, def *build.DefStmt) {
+	if sc.scan == nil {
+		return false, nil
+	}
+	chain := []any{sc.file}
+	for _, o := range sc.scan.occs {
+		if start, _ := o.node.Span(); o.name == name && start.Byte == offset {
+			chain = o.scope
+			break
 		}
 	}
-
-	// Find the function definition
-	for _, stmt := range file.Stmt {
-		def, ok := stmt.(*build.DefStmt)
-		if !ok || def.Name != name {
+	for _, scope := range chain {
+		node := sc.scan.binds[scope][name]
+		if node == nil {
 			continue
 		}
-
-		// Build signature from DefStmt
-		sig := &builtins.Signature{
-			Name: def.Name,
+		if d, ok := node.(*build.DefStmt); ok && sc.scan.counts[scope][name] == 1 {
+			return true, d
 		}
+		return true, nil
+	}
+	return false, nil
+}
 
-		// Extract parameters
-		for _, param := range def.Params {
-			p := builtins.Param{}
-			switch pt := param.(type) {
-			case *build.Ident:
-				p.Name = pt.Name
-				p.Required = true
-			case *build.AssignExpr:
-				if ident, ok := pt.LHS.(*build.Ident); ok {
-					p.Name = ident.Name
-					// Has default value
-					p.Default = exprToString(pt.RHS)
-				}
-			case *build.UnaryExpr:
-				if ident, ok := pt.X.(*build.Ident); ok {
-					p.Name = ident.Name
-					if pt.Op == "*" {
-						p.Variadic = true
-					} else if pt.Op == "**" {
-						p.KWArgs = true
-					}
-				}
-			}
-			if p.Name != "" {
-				sig.Params = append(sig.Params, p)
+// getDocumentSnapshotSignature extracts a function signature from a snapshot.
+// A later binding of the same name hides the def, as in Starlark.
+func (s *Server) getDocumentSnapshotSignature(doc *Document, name string, cursorLine int) *builtins.Signature {
+	call := &callContext{FunctionName: name, NameOffset: -1, Offset: -1}
+	if _, def := s.callScope(doc, call, cursorLine).lookup(name, -1); def != nil {
+		return defSignature(def)
+	}
+	return nil
+}
+
+// callScope parses doc as far as its syntax allows and resolves the callee
+// and receiver of call with the package's lexical scan.
+func (s *Server) callScope(doc *Document, call *callContext, cursorLine int) callScope {
+	path := uriToPath(doc.URI)
+	kind := classify(s.classifier, path).FileKind
+	content := doc.Content
+
+	// For signature help, we need to handle incomplete code gracefully. Try
+	// the document, then closings of the call, then the earlier statements.
+	file, err := doc.parse(path, kind)
+	if err != nil {
+		candidates := []string{content + ")", content + "None)"}
+		if call.Offset >= 0 && call.Offset <= len(content) {
+			head := content[:call.Offset]
+			candidates = append(candidates, head+call.Closers, head+"_"+call.Closers)
+		}
+		for _, candidate := range candidates {
+			if file, err = parseStarlarkFile([]byte(candidate), path, kind); err == nil {
+				break
 			}
 		}
+	}
+	if err != nil {
+		file = parseBeforeCall(content, path, kind, cursorLine)
+		if file == nil {
+			s.logger.Printf("signatureHelp: parse error (even with fix): %v", err)
+			return callScope{}
+		}
+	}
+	scan := scanLexical(file, func(n string) bool {
+		return n == call.FunctionName || (call.Receiver != "" && n == call.Receiver)
+	})
+	return callScope{file: file, scan: scan}
+}
 
-		// Extract docstring (first statement may be a StringExpr directly)
-		if len(def.Body) > 0 {
-			if str, ok := def.Body[0].(*build.StringExpr); ok {
-				sig.Doc = str.Value
+// parseBeforeCall parses the longest prefix of the complete statements that
+// precede the cursor line, cutting at a line that starts a top-level
+// statement. It recovers earlier defs and loads from a file whose current call
+// is unfinished. It returns nil when no prefix parses.
+func parseBeforeCall(content, path string, kind filekind.Kind, cursorLine int) *build.File {
+	lines := strings.Split(content, "\n")
+	const maxAttempts = 8
+	attempts := 0
+	for cut := min(cursorLine, len(lines)); cut > 0 && attempts < maxAttempts; cut-- {
+		// The cursor line itself is never a boundary candidate: the first
+		// try is everything before it.
+		if cut != cursorLine {
+			first, _ := utf8.DecodeRuneInString(lines[cut])
+			if first != '_' && !unicode.IsLetter(first) {
+				continue
 			}
 		}
+		attempts++
+		if file, err := parseStarlarkFile([]byte(strings.Join(lines[:cut], "\n")+"\n"), path, kind); err == nil {
+			return file
+		}
+	}
+	return nil
+}
 
-		return sig
+// defSignature builds a signature from a def statement.
+func defSignature(def *build.DefStmt) *builtins.Signature {
+	sig := &builtins.Signature{Name: def.Name}
+	for _, param := range def.Params {
+		p, ok := defParam(param)
+		if ok {
+			sig.Params = append(sig.Params, p)
+		}
 	}
 
-	return nil
+	// Extract docstring (first statement may be a StringExpr directly)
+	if len(def.Body) > 0 {
+		if str, ok := def.Body[0].(*build.StringExpr); ok {
+			sig.Doc = str.Value
+		}
+	}
+	return sig
+}
+
+// defParam converts one parameter of a def: "a", "a: T", "a=v", "a: T = v",
+// "*args", "*args: T", "**kw" and the bare "*" that ends the positional ones.
+func defParam(param build.Expr) (builtins.Param, bool) {
+	switch pt := param.(type) {
+	case *build.Ident:
+		return builtins.Param{Name: pt.Name, Required: true}, true
+	case *build.TypedIdent:
+		return builtins.Param{Name: pt.Ident.Name, Type: build.FormatString(pt.Type), Required: true}, true
+	case *build.AssignExpr:
+		p, ok := defParam(pt.LHS)
+		if !ok {
+			return p, false
+		}
+		p.Required = false
+		p.Default = exprToString(pt.RHS)
+		return p, true
+	case *build.UnaryExpr:
+		if pt.X == nil && pt.Op == "*" {
+			return builtins.Param{Name: keywordOnlyMarker}, true
+		}
+		p, ok := defParam(pt.X)
+		if !ok {
+			return p, false
+		}
+		p.Required = false
+		p.Variadic = pt.Op == "*"
+		p.KWArgs = pt.Op == "**"
+		return p, true
+	}
+	return builtins.Param{}, false
 }
 
 // exprToString converts a build.Expr to a string representation for defaults.
@@ -346,6 +697,73 @@ func exprToString(expr build.Expr) string {
 	default:
 		return "..."
 	}
+}
+
+// keywordOnlyMarker is the name of the bare "*" that ends the positional
+// parameters of a def. It is part of the label but is not a parameter.
+const keywordOnlyMarker = "*"
+
+func isKeywordOnlyMarker(p builtins.Param) bool {
+	return p.Name == keywordOnlyMarker && !p.Variadic && !p.KWArgs
+}
+
+// noActiveParameter asks buildSignatureHelp to highlight nothing.
+const noActiveParameter = -1
+
+// activeParameter returns the index, among the parameters a caller can bind
+// (the bare "*" excluded), that the cursor is on, or noActiveParameter.
+//   - A keyword argument is the parameter of that name, or **kwargs when no
+//     parameter has it. An argument starting with * or ** is *args or **kwargs.
+//   - Any other argument is the first positional parameter that no earlier
+//     positional or keyword argument has given, else *args when no keyword
+//     was given.
+//   - Parameters after *args or a bare "*" are reachable only by keyword.
+func activeParameter(sig *builtins.Signature, call *callContext) int {
+	var params []builtins.Param
+	positional := -1 // count of parameters before a bare "*"
+	for _, p := range sig.Params {
+		if isKeywordOnlyMarker(p) {
+			positional = len(params)
+			continue
+		}
+		params = append(params, p)
+	}
+	if positional < 0 {
+		positional = len(params)
+	}
+	variadic, kwargs := noActiveParameter, noActiveParameter
+	for i, p := range params {
+		if p.Variadic && variadic < 0 {
+			variadic = i
+			positional = min(positional, i)
+		}
+		if p.KWArgs && kwargs < 0 {
+			kwargs = i
+		}
+	}
+
+	switch {
+	case call.Unpack == "**":
+		return kwargs
+	case call.Unpack == "*":
+		return variadic
+	case call.Keyword != "":
+		for i, p := range params {
+			if p.Name == call.Keyword && !p.Variadic && !p.KWArgs {
+				return i
+			}
+		}
+		return kwargs
+	}
+	for i := call.Positional; i < positional; i++ {
+		if !slices.Contains(call.Keywords, params[i].Name) {
+			return i
+		}
+	}
+	if len(call.Keywords) > 0 {
+		return noActiveParameter
+	}
+	return variadic
 }
 
 // buildSignatureHelp creates a SignatureHelp response from a signature.
@@ -381,7 +799,9 @@ func buildSignatureHelp(sig *builtins.Signature, activeParam int) *protocol.Sign
 			label.WriteString(p.Default)
 		}
 
-		// Create parameter info
+		if isKeywordOnlyMarker(p) {
+			continue // shown in the label, but nothing to bind
+		}
 		paramInfo := protocol.ParameterInformation{
 			Label: protocol.Or_Tuple_string{Value: label.String()[paramStart:]},
 		}
@@ -402,27 +822,10 @@ func buildSignatureHelp(sig *builtins.Signature, activeParam int) *protocol.Sign
 			Value: sig.Doc}}
 	}
 
-	// Ensure activeParam is in bounds
-	if activeParam >= len(params) && len(params) > 0 {
-		// If we have more args than params, check for variadic/kwargs
-		for i, p := range sig.Params {
-			if p.Variadic || p.KWArgs {
-				activeParam = i
-				break
-			}
-		}
-		// If still out of bounds, clamp to last param
-		if activeParam >= len(params) {
-			activeParam = len(params) - 1
-		}
-	}
-	if activeParam < 0 {
-		activeParam = 0
-	}
-
 	var active *uint32
-	if len(params) > 0 {
-		active = ptrUint32(uint32(activeParam))
+	if len(params) > 0 && activeParam != noActiveParameter {
+		// An index past the end belongs to the last parameter.
+		active = ptrUint32(uint32(min(max(activeParam, 0), len(params)-1)))
 	}
 
 	return &protocol.SignatureHelp{
