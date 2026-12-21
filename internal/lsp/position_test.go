@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -166,5 +167,24 @@ func TestDocumentLinkRangeUTF16(t *testing.T) {
 	// `x = "😀"; load("` : module string starts at rune col 14, UTF-16 col 15.
 	if links[0].Range.Start.Character != 15 {
 		t.Errorf("start char = %d, want 15 (%s)", links[0].Range.Start.Character, b)
+	}
+}
+
+func TestResolveLoadPathPackageAndMainRepo(t *testing.T) {
+	root := t.TempDir()
+	pkg := filepath.Join(root, "pkg")
+	if err := os.MkdirAll(filepath.Join(pkg, "internal"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "BUILD.bazel"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	from := filepath.Join(pkg, "internal", "impl.bzl")
+	for _, module := range []string{":defs.bzl", "@//pkg:defs.bzl", "@@//pkg:defs.bzl"} {
+		t.Run(module, func(t *testing.T) {
+			if got, want := resolveLoadPath(module, from, root), filepath.Join(pkg, "defs.bzl"); got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
 	}
 }

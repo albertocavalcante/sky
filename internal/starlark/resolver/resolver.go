@@ -1,6 +1,12 @@
 // Package resolver provides interfaces for resolving Starlark load() statements.
 package resolver
 
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
 // ModuleID uniquely identifies a module for caching and deduplication.
 type ModuleID string
 
@@ -79,4 +85,31 @@ type resolverError struct {
 
 func (e *resolverError) Error() string {
 	return e.msg
+}
+
+// PackageDir finds the nearest package containing file, bounded by root.
+// indexed reports whether a workspace-relative BUILD file is present in memory.
+func PackageDir(root, file string, indexed func(string) bool) string {
+	root = filepath.Clean(root)
+	dir := filepath.Dir(file)
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return dir
+	}
+	for d := dir; ; d = filepath.Dir(d) {
+		for _, name := range []string{"BUILD.bazel", "BUILD"} {
+			candidate := filepath.Join(d, name)
+			r, _ := filepath.Rel(root, candidate)
+			if indexed != nil && indexed(filepath.ToSlash(r)) {
+				return d
+			}
+			if st, err := os.Stat(candidate); err == nil && !st.IsDir() {
+				return d
+			}
+		}
+		if d == root {
+			break
+		}
+	}
+	return dir
 }

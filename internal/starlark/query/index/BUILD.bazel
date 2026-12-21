@@ -13,6 +13,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/starlark/query/index",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/starlark/resolver",
         "//internal/starlark/classifier",
         "//internal/starlark/filekind",
         "@com_github_bazelbuild_buildtools//build",

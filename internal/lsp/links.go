@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/resolver"
 	"github.com/bazelbuild/buildtools/build"
 )
 
@@ -68,6 +69,12 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 // resolveLoadPath resolves a Starlark load path to an absolute file path.
 // Returns empty string if the path cannot be resolved (e.g., external repos).
 func resolveLoadPath(module, fromPath, workspaceRoot string) string {
+	if strings.HasPrefix(module, "@@//") {
+		module = strings.TrimPrefix(module, "@@")
+	}
+	if strings.HasPrefix(module, "@//") {
+		module = strings.TrimPrefix(module, "@")
+	}
 	// External repo - cannot resolve locally
 	if strings.HasPrefix(module, "@") {
 		return ""
@@ -95,7 +102,7 @@ func resolveLoadPath(module, fromPath, workspaceRoot string) string {
 	// Package-relative: :file.bzl
 	if strings.HasPrefix(module, ":") {
 		file := strings.TrimPrefix(module, ":")
-		return filepath.Join(filepath.Dir(fromPath), file)
+		return filepath.Join(resolver.PackageDir(workspaceRoot, fromPath, nil), file)
 	}
 
 	// Bare filename: file.bzl (same directory)

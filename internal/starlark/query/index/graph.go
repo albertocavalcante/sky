@@ -2,11 +2,12 @@ package index
 
 import (
 	"maps"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/starlark/resolver"
 )
 
 // LoadGraph represents the load dependency graph.
@@ -120,29 +121,15 @@ func (g *LoadGraph) LoadLine(file, module string) int {
 // file (indexed or on disk). When there is none (plain Starlark trees), it
 // falls back to the file's own directory. The caller must hold idx.mu.
 func (idx *Index) packageDir(file string) string {
-	file = filepath.ToSlash(file)
-	dir := path.Dir(file)
-	for d := dir; ; d = path.Dir(d) {
-		prefix := d + "/"
-		if d == "." {
-			prefix = ""
-		}
-		for _, name := range []string{"BUILD.bazel", "BUILD"} {
-			if _, ok := idx.files[prefix+name]; ok {
-				return strings.TrimSuffix(prefix, "/")
-			}
-			if st, err := os.Stat(filepath.Join(idx.root, filepath.FromSlash(prefix+name))); err == nil && !st.IsDir() {
-				return strings.TrimSuffix(prefix, "/")
-			}
-		}
-		if d == "." || d == "/" {
-			break
-		}
-	}
-	if dir == "." {
+	abs := resolver.PackageDir(idx.root, filepath.Join(idx.root, filepath.FromSlash(file)), func(name string) bool {
+		_, ok := idx.files[name]
+		return ok
+	})
+	rel, err := filepath.Rel(idx.root, abs)
+	if err != nil || rel == "." {
 		return ""
 	}
-	return dir
+	return filepath.ToSlash(rel)
 }
 
 // resolveRelativeLabel resolves a package-relative label (":x.bzl") against
