@@ -574,10 +574,13 @@ func (c *Conn) respond(req *Request, result any, err error) {
 		if errors.As(err, &rpcErr) {
 			resp.Error = rpcErr
 		} else {
-			resp.Error = &ResponseError{
-				Code:    CodeInternalError,
-				Message: err.Error(),
+			code := CodeInternalError
+			var typeErr *json.UnmarshalTypeError
+			var syntaxErr *json.SyntaxError
+			if errors.As(err, &typeErr) || errors.As(err, &syntaxErr) {
+				code = CodeInvalidParams
 			}
+			resp.Error = &ResponseError{Code: code, Message: err.Error()}
 		}
 	} else {
 		resp.Result = result

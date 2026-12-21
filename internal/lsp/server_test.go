@@ -836,3 +836,16 @@ func TestSecondInitializeRejectedRegression(t *testing.T) {
 		t.Fatalf("second initialize: %v", err)
 	}
 }
+
+func TestDuplicateInitializeBeforeInitializedNotification(t *testing.T) {
+	server := NewServer(nil)
+	req := &Request{Method: "initialize", Params: json.RawMessage(`{}`)}
+	if _, err := server.Handle(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	_, err := server.Handle(context.Background(), req)
+	response, ok := err.(*ResponseError)
+	if !ok || response.Code != CodeInvalidRequest {
+		t.Fatalf("duplicate initialize: %v", err)
+	}
+}

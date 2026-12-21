@@ -27,13 +27,14 @@ type Server struct {
 	conn atomic.Pointer[Conn]
 
 	// State
-	mu          sync.RWMutex
-	initialized bool
-	shutdown    bool
-	exited      bool
-	exitCode    int
-	documents   map[string]*Document
-	rootURI     string
+	mu                sync.RWMutex
+	initialized       bool
+	initializeStarted bool
+	shutdown          bool
+	exited            bool
+	exitCode          int
+	documents         map[string]*Document
+	rootURI           string
 
 	// overlappingTokens is true when the client advertised
 	// textDocument.semanticTokens.overlappingTokenSupport.
@@ -294,6 +295,11 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 	}
 
 	s.mu.Lock()
+	if s.initializeStarted || s.initialized {
+		s.mu.Unlock()
+		return nil, &ResponseError{Code: CodeInvalidRequest, Message: "server already initialized"}
+	}
+	s.initializeStarted = true
 	s.overlappingTokens = p.Capabilities.TextDocument.SemanticTokens.OverlappingTokenSupport
 	s.snippetSupport = p.Capabilities.TextDocument.Completion.CompletionItem.SnippetSupport
 	if p.WorkspaceFolders != nil && len(*p.WorkspaceFolders) > 0 {
