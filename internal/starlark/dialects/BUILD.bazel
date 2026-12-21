@@ -19,7 +19,10 @@ go_library(
 
 go_test(
     name = "dialects_test",
-    srcs = ["environment_test.go"],
+    srcs = [
+        "core_test.go",
+        "environment_test.go",
+    ],
     data = glob(["testdata/**"]),
     embed = [":dialects"],
     deps = [

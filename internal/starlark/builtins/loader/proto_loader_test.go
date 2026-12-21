@@ -1,6 +1,7 @@
 package loader
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -777,15 +778,24 @@ func TestBuiltins_Interface(t *testing.T) {
 	})
 
 	t.Run("empty proto file", func(t *testing.T) {
-		// bazel_bzl.pb and bazel_module.pb are embedded as empty files
-		// They should parse successfully but return empty builtins
+		// bazel_bzl.pb and bazel_module.pb are embedded as empty files. Empty
+		// data is a missing source, not a valid provider without builtins.
 		provider := NewProtoProvider()
-		result, err := provider.Builtins("bazel", filekind.KindBzl)
-		if err != nil {
-			t.Fatalf("Expected success for empty proto file, got error: %v", err)
+		for _, kind := range []filekind.Kind{filekind.KindBzl, filekind.KindMODULE} {
+			_, err := provider.Builtins("bazel", kind)
+			if !errors.Is(err, ErrEmptyData) {
+				t.Errorf("Builtins(bazel, %s) error = %v, want ErrEmptyData", kind, err)
+			}
 		}
-		if len(result.Functions) != 0 || len(result.Types) != 0 || len(result.Globals) != 0 {
-			t.Error("Expected empty builtins for empty proto file")
+	})
+
+	t.Run("embedded data that exists is not empty", func(t *testing.T) {
+		provider := NewProtoProvider()
+		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindWORKSPACE} {
+			result, err := provider.Builtins("bazel", kind)
+			if err != nil || len(result.Functions) == 0 {
+				t.Errorf("Builtins(bazel, %s) = %d functions, %v", kind, len(result.Functions), err)
+			}
 		}
 	})
 }

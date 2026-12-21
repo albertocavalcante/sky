@@ -17,18 +17,9 @@ func bazelCoreHover(provider builtins.Provider, word string) builtins.Builtins {
 		if fn.Name != word {
 			continue
 		}
-		// Adapt a copy without modifying the provider's cached parameters.
 		switch word {
-		case "abs", "bool", "len", "str":
-		case "dict":
-			fn.Params = []builtins.Param{{Name: "pairs", Default: "[]"}, {Name: "kwargs", KWArgs: true}}
-		case "list":
-			fn.Params = []builtins.Param{{Name: "x", Default: "[]"}}
-		case "print":
-			fn.Doc = "Prints a debug message during Bazel evaluation."
-		case "range":
-			fn.Params = []builtins.Param{{Name: "start_or_stop"}, {Name: "stop", Default: "unbound"}, {Name: "step", Default: "1"}}
-			fn.ReturnType = "sequence"
+		case "abs", "bool", "len", "str", "dict", "list", "print", "range":
+			fn = adaptBazelCore(fn)
 		default:
 			return builtins.Builtins{}
 		}
@@ -40,4 +31,21 @@ func bazelCoreHover(provider builtins.Provider, word string) builtins.Builtins {
 		}
 	}
 	return builtins.Builtins{}
+}
+
+// adaptBazelCore describes a core function as Bazel documents it. It changes
+// a copy, never the provider's cached parameters.
+func adaptBazelCore(fn builtins.Signature) builtins.Signature {
+	switch fn.Name {
+	case "dict":
+		fn.Params = []builtins.Param{{Name: "pairs", Default: "[]"}, {Name: "kwargs", KWArgs: true}}
+	case "list":
+		fn.Params = []builtins.Param{{Name: "x", Default: "[]"}}
+	case "print":
+		fn.Doc = "Prints a debug message during Bazel evaluation."
+	case "range":
+		fn.Params = []builtins.Param{{Name: "start_or_stop"}, {Name: "stop", Default: "unbound"}, {Name: "step", Default: "1"}}
+		fn.ReturnType = "sequence"
+	}
+	return fn
 }

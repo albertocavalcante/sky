@@ -2,6 +2,7 @@
 package dialects
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -50,7 +51,70 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 		}
 		return result, nil
 	}
+	if strings.EqualFold(dialect, "bazel") && bazelCoreKinds[kind] {
+		return p.withCore(kind)
+	}
 	return p.ChainProvider.Builtins(dialect, kind)
+}
+
+// bazelCoreKinds are the Bazel files that run ordinary Starlark and so see
+// the core builtins alongside host declarations.
+var bazelCoreKinds = map[filekind.Kind]bool{
+	filekind.KindBUILD:     true,
+	filekind.KindBzl:       true,
+	filekind.KindMODULE:    true,
+	filekind.KindWORKSPACE: true,
+}
+
+// withCore composes the bundled Bazel documentation for kind, then the names
+// the host predeclares without documentation, then the core Starlark
+// builtins. Earlier sources win, so documented host signatures are kept.
+// Missing generated host data is tolerated because the other layers still
+// describe the file; any other load failure is reported.
+func (p provider) withCore(kind filekind.Kind) (builtins.Builtins, error) {
+	result, err := p.ChainProvider.Builtins("bazel", kind)
+	if err != nil && !errors.Is(err, loader.ErrEmptyData) {
+		return builtins.Builtins{}, err
+	}
+	core, err := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
+	if err != nil {
+		return builtins.Builtins{}, err
+	}
+	known := map[string]bool{}
+	note := func(b builtins.Builtins) {
+		for _, f := range b.Functions {
+			known[f.Name] = true
+		}
+		for _, t := range b.Types {
+			known[t.Name] = true
+		}
+		for _, g := range b.Globals {
+			known[g.Name] = true
+		}
+	}
+	note(result)
+	// Modules are offered separately, see Modules.
+	for _, m := range bundledModules {
+		known[m.Name] = true
+	}
+	env, _ := (predeclared.Provider{}).Environment("bazel", kind)
+	for _, name := range env.Names {
+		if !known[name] {
+			known[name] = true
+			result.Globals = append(result.Globals, builtins.Field{Name: name})
+		}
+	}
+	for _, fn := range core.Functions {
+		if !known[fn.Name] {
+			result.Functions = append(result.Functions, adaptBazelCore(fn))
+		}
+	}
+	for _, g := range core.Globals {
+		if !known[g.Name] {
+			result.Globals = append(result.Globals, g)
+		}
+	}
+	return result, nil
 }
 
 func (p provider) HoverFallback(dialect string, _ filekind.Kind, name string) builtins.Builtins {

@@ -3,6 +3,7 @@ package loader
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -29,6 +30,10 @@ var bazelBzlPB []byte
 //go:embed data/proto/bazel_module.pb
 var bazelModulePB []byte
 
+// ErrEmptyData reports an embedded data file with no content. Such a file is
+// a missing source, not a provider that has no builtins.
+var ErrEmptyData = errors.New("empty builtin data")
+
 // ProtoProvider loads builtin definitions from proto files.
 type ProtoProvider struct {
 	// mu protects the cache
@@ -45,18 +50,25 @@ type ProtoProvider struct {
 type embeddedProtoFS struct{}
 
 func (e *embeddedProtoFS) ReadFile(name string) ([]byte, error) {
+	var data []byte
 	switch name {
 	case "data/proto/bazel_build.pb":
-		return bazelBuildPB, nil
+		data = bazelBuildPB
 	case "data/proto/bazel_workspace.pb":
-		return bazelWorkspacePB, nil
+		data = bazelWorkspacePB
 	case "data/proto/bazel_bzl.pb":
-		return bazelBzlPB, nil
+		data = bazelBzlPB
 	case "data/proto/bazel_module.pb":
-		return bazelModulePB, nil
+		data = bazelModulePB
 	default:
 		return nil, fmt.Errorf("file not found: %s", name)
 	}
+	// Placeholders ship as empty files. An empty message would parse as a
+	// provider with no builtins, hiding that the data was never generated.
+	if len(data) == 0 {
+		return nil, fmt.Errorf("%w: %s", ErrEmptyData, name)
+	}
+	return data, nil
 }
 
 // NewProtoProvider creates a new proto-based builtin provider.
@@ -193,6 +205,10 @@ func (p *ProtoProvider) loadProtoData(filename string) ([]byte, string, error) {
 	data, err := p.dataFS.ReadFile(filename)
 	if err == nil {
 		return data, filename, nil
+	}
+
+	if errors.Is(err, ErrEmptyData) {
+		return nil, "", err
 	}
 
 	// Try alternative extension (.pbtxt instead of .pb)

@@ -57,6 +57,7 @@ go_test(
         "builtins_integration_test.go",
         "codeaction_test.go",
         "completion_test.go",
+        "core_builtins_test.go",
         "document_cache_test.go",
         "formatting_kind_test.go",
         "hover_markdown_test.go",
