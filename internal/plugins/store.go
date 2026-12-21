@@ -296,10 +296,7 @@ func (s *Store) RemovePlugin(name string) (*Plugin, error) {
 			return err
 		}
 
-		path := removed.Path
-		if path == "" {
-			path = s.PluginPath(name, removed.EffectiveType())
-		}
+		path := s.storedPluginPath(*removed)
 		if s.ownsBinary(path) {
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				// The failed deletion leaves the binary in place. Restore the

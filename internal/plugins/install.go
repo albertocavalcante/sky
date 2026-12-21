@@ -100,21 +100,28 @@ func isHTTPURL(raw string) bool {
 	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
-// localPath accepts native filesystem paths and the file:// URI form. Only
-// URI paths are percent decoded; a native path may contain a literal percent.
+// localPath accepts native paths and absolute local file URLs. Native paths
+// are not URL-decoded; nonlocal authorities and URL components are rejected.
 func localPath(source string) (string, error) {
-	raw, ok := strings.CutPrefix(source, "file://")
-	if !ok {
+	if !strings.HasPrefix(strings.ToLower(source), "file://") {
 		return source, nil
 	}
-	path, err := url.PathUnescape(raw)
+	u, err := url.Parse(source)
 	if err != nil {
 		return "", fmt.Errorf("invalid file URL: %w", err)
 	}
+	if u.User != nil || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) || u.RawQuery != "" || u.ForceQuery || strings.Contains(source, "#") || u.Opaque != "" {
+		return "", fmt.Errorf("unsupported file URL %q", source)
+	}
+	path := u.Path
 	if runtime.GOOS == "windows" && len(path) >= 3 && path[0] == '/' && path[2] == ':' {
 		path = path[1:]
 	}
-	return filepath.FromSlash(path), nil
+	path = filepath.FromSlash(path)
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("file URL must name an absolute local path")
+	}
+	return path, nil
 }
 
 // openRegularFile checks that path refers to a regular file both before and
