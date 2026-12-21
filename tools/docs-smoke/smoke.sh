@@ -24,6 +24,15 @@ require_example README.md 'skycheck file.star'
 require_example README.md 'skydoc -format json file.star'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -w .'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt --check .'
+require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -d lib.bzl'
+require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -type=bzl script.star'
+require_example docs/website/src/content/docs/tools/skycheck.mdx 'skycheck --json file.star'
+require_example docs/website/src/content/docs/tools/skycheck.mdx 'skycheck --quiet file.star'
+require_example docs/website/src/content/docs/tools/skycheck.mdx 'skycheck --format=sarif --sarif-root=. file.star > findings.sarif'
+require_example docs/website/src/content/docs/tools/skycheck.mdx 'skycheck --predeclared=my_native_rule,company_library .'
+require_example docs/website/src/content/docs/tools/skylint.mdx 'skylint --explain=load'
+require_example docs/website/src/content/docs/tools/skylint.mdx 'skylint --list-rules'
+
 require_example docs/website/src/content/docs/tools/skyquery.mdx "skyquery 'defs(//...)'"
 require_example docs/website/src/content/docs/tools/skyquery.mdx "skyquery 'loads(//...)'"
 require_example docs/website/src/content/docs/tools/skyquery.mdx "skyquery 'calls(cc_library, //...)'"
@@ -94,6 +103,32 @@ grep -Fq 'answer' "$task_tmp/stdout"
 expect_exit 0 skyfmt -w file.star
 expect_exit 0 skylint file.star
 expect_exit 0 skycheck file.star
+expect_exit 0 skycheck --json file.star
+jq -e '.errors == 0 and .files == 1 and (.diagnostics | type == "array")' "$task_tmp/stdout" >/dev/null
+expect_exit 0 skycheck --quiet file.star
+expect_exit 0 skycheck --format=sarif --sarif-root=. file.star
+jq -e '.version == "2.1.0" and (.runs | length == 1)' "$task_tmp/stdout" >/dev/null
+expect_exit 0 skylint --explain=load
+grep -Fq 'Rule: load' "$task_tmp/stdout"
+expect_exit 0 skylint --list-rules
+grep -Fq 'load' "$task_tmp/stdout"
+cp file.star script.star
+expect_exit 0 skyfmt -type=bzl script.star
+printf 'x=1\n' >lib.bzl
+expect_exit 0 skyfmt -d lib.bzl
+grep -Fq -- '--- a/lib.bzl' "$task_tmp/stdout"
+grep -Fq -- '+++ b/lib.bzl' "$task_tmp/stdout"
+grep -Fq '+x = 1' "$task_tmp/stdout"
+rm lib.bzl
+mkdir predeclared
+cat >predeclared/BUILD <<'STAR'
+my_native_rule(name = "test")
+company_library(name = "other")
+STAR
+(
+  cd predeclared
+  expect_exit 0 skycheck --predeclared=my_native_rule,company_library .
+)
 expect_exit 0 skydoc -format json file.star
 jq -e '.. | strings | select(. == "answer")' "$task_tmp/stdout" >/dev/null
 expect_exit 0 skyfmt -w .
