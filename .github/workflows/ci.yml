@@ -143,6 +143,14 @@ jobs:
       - name: Bazel version
         run: bazel --version
 
+      - name: Check Bazel module declarations
+        run: |
+          bazel mod tidy
+          git diff --exit-code -- MODULE.bazel
+
+      - name: Check Gazelle metadata
+        run: bazel run --jobs=2 //:gazelle -- -mode=diff
+
       # TODO(#250): verify persistent Bazel server temp paths on reused runners.
       - name: Build all targets
         run: bazel build --jobs=2 //...
