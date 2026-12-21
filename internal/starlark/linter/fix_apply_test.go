@@ -3,6 +3,8 @@ package linter
 import (
 	"context"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -128,5 +130,72 @@ func TestFixContentIgnoresNoOpConflicts(t *testing.T) {
 	got, _, err := NewDriver(registry).FixContent(context.Background(), "x.bzl", []byte("x = 1\n"), 10)
 	if err != nil || string(got.FixedContent) != "x = 2\n" {
 		t.Fatalf("got %q, error %v", got.FixedContent, err)
+	}
+}
+
+// Every edit overlaps the entire file, but re-linting reduces the number
+// of outstanding replacements. No intermediate conflict is skipped forever.
+func TestFixContentProgressExtendsPassBudget(t *testing.T) {
+	registry := NewRegistry()
+	rule := &Rule{Name: "progress", Run: func(pass *Pass) (any, error) {
+		content := string(pass.Content)
+		for i := 0; i < len(content); {
+			offset := strings.Index(content[i:], "# TODO")
+			if offset < 0 {
+				break
+			}
+			start := i + offset
+			next := content[:start] + "# DONE" + content[start+6:]
+			pass.Report(Finding{Replacement: &Replacement{Start: 0, End: len(content), Content: next}})
+			i = start + 6
+		}
+		return nil, nil
+	}}
+	if err := registry.Register(rule); err != nil {
+		t.Fatal(err)
+	}
+	src := []byte(strings.Repeat("# TODO\n", 20))
+	got, _, err := NewDriver(registry).FixContent(context.Background(), "x.bzl", src, 10)
+	if err != nil || string(got.FixedContent) != strings.Repeat("# DONE\n", 20) || got.AppliedFixes != 20 || got.SkippedFixes != 0 {
+		t.Fatalf("result=%+v, err=%v", got, err)
+	}
+}
+
+func TestFixFilesKeepsConvergedResultsAfterCycle(t *testing.T) {
+	dir := t.TempDir()
+	bad, good := filepath.Join(dir, "a.bzl"), filepath.Join(dir, "b.bzl")
+	for _, path := range []string{bad, good} {
+		if err := os.WriteFile(path, []byte("x = 1\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	registry := NewRegistry()
+	rule := &Rule{Name: "cycle", Run: func(pass *Pass) (any, error) {
+		if string(pass.Content) == "x = 1\n" {
+			pass.Report(Finding{Replacement: &Replacement{Start: 4, End: 5, Content: "2"}})
+		} else if filepath.Base(pass.FilePath) == "a.bzl" {
+			pass.Report(Finding{Replacement: &Replacement{Start: 4, End: 5, Content: "1"}})
+		}
+		return nil, nil
+	}}
+	if err := registry.Register(rule); err != nil {
+		t.Fatal(err)
+	}
+	driver := NewDriver(registry)
+	result, err := driver.Run(context.Background(), []string{bad, good})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixed, err := driver.FixFilesUntilStable(context.Background(), result.Findings, 2)
+	if err == nil || !strings.Contains(err.Error(), "fix cycle") || len(fixed) != 1 || fixed[0].Path != good {
+		t.Fatalf("got %v, %v", fixed, err)
+	}
+	if err := WriteFixResults(fixed); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{bad: "x = 1\n", good: "x = 2\n"} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v", path, got, err)
+		}
 	}
 }
