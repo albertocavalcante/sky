@@ -64,7 +64,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	fs := flag.NewFlagSet("sky-ci", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&systemFlag, "system", "", "CI system (github, gitlab, circleci, azure, generic); auto-detected if not set")
+	fs.StringVar(&systemFlag, "system", "", "CI system (github, gitlab, circleci, azure, jenkins, generic); auto-detected if not set")
 	fs.Float64Var(&cfg.CoverageThreshold, "coverage-threshold", 0, "fail if coverage below threshold (0 to disable)")
 	fs.StringVar(&cfg.CoverageFile, "coverage-file", "coverage.json", "skytest coverage JSON file used for --coverage-threshold")
 	fs.BoolVar(&cfg.Annotations, "annotations", true, "enable PR annotations")
@@ -110,6 +110,12 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// Detect or validate CI system
 	if systemFlag != "" {
 		cfg.System = System(systemFlag)
+		switch cfg.System {
+		case SystemGitHub, SystemGitLab, SystemCircle, SystemAzure, SystemJenkins, SystemGeneric:
+		default:
+			printf(stderr, "sky-ci: unknown CI system %q\n", systemFlag)
+			return exitError
+		}
 	} else {
 		cfg.System = detectSystem()
 	}

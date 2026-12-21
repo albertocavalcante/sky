@@ -2003,6 +2003,28 @@ def test_two():
 	}
 }
 
+func TestWatchCanceledPreservesCoverage(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "x_test.star")
+	report := filepath.Join(dir, "coverage.json")
+	if err := os.WriteFile(file, []byte("def test_ok():\n    pass\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(report, []byte("keep"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var out, stderr bytes.Buffer
+	code := RunWithIO(ctx, []string{"--watch", "--coverage", "--coverprofile=" + report, file}, nil, &out, &stderr)
+	if code != exitOK {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if got, err := os.ReadFile(report); err != nil || string(got) != "keep" {
+		t.Fatalf("coverage = %q, %v", got, err)
+	}
+}
+
 func TestRun_JUnitWithCoverage(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "test_combined.star")

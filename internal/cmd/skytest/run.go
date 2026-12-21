@@ -51,7 +51,7 @@ func Run(args []string) int {
 }
 
 // RunWithIO allows custom IO for embedding/testing.
-func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
+func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var (
 		jsonFlag            bool
 		junitFlag           bool
@@ -375,7 +375,9 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		// Remember the stale report's permissions so the fresh one keeps them.
 		// A directory is never a stale report: os.Remove would delete an empty
 		// one and the write would then replace it with a file.
-		if fi, err := os.Stat(effectiveCoverageOut); err == nil {
+		if watchFlag {
+			writeln(stderr, "skytest: coverage output is not written in watch mode")
+		} else if fi, err := os.Stat(effectiveCoverageOut); err == nil {
 			if fi.IsDir() {
 				writef(stderr, "skytest: coverage file %s is a directory\n", effectiveCoverageOut)
 				return exitError
@@ -383,9 +385,11 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 			coverageMode = fi.Mode().Perm()
 			hadStaleReport = true
 		}
-		if err := os.Remove(effectiveCoverageOut); err != nil && !os.IsNotExist(err) {
-			writef(stderr, "skytest: removing stale coverage file %s: %v\n", effectiveCoverageOut, err)
-			return exitError
+		if !watchFlag {
+			if err := os.Remove(effectiveCoverageOut); err != nil && !os.IsNotExist(err) {
+				writef(stderr, "skytest: removing stale coverage file %s: %v\n", effectiveCoverageOut, err)
+				return exitError
+			}
 		}
 	}
 
@@ -414,7 +418,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 
 	// Watch mode
 	if watchFlag {
-		return runWatchMode(files, opts, selection, reporter, affectedOnlyFlag, stdout, stderr)
+		return runWatchMode(ctx, files, opts, selection, reporter, affectedOnlyFlag, stdout, stderr)
 	}
 
 	// Determine parallelism level
@@ -611,6 +615,7 @@ func writeln(w io.Writer, args ...any) {
 
 // runWatchMode runs tests in watch mode, re-running on file changes.
 func runWatchMode(
+	ctx context.Context,
 	files []string,
 	opts tester.Options,
 	sel selectionInput,
@@ -618,6 +623,9 @@ func runWatchMode(
 	affectedOnly bool,
 	stdout, stderr io.Writer,
 ) int {
+	if ctx.Err() != nil {
+		return exitOK
+	}
 	// Get root directory for watching
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -654,10 +662,13 @@ func runWatchMode(
 	// Set up signal handling for graceful shutdown
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
 
 	// Watch for changes
 	for {
 		select {
+		case <-ctx.Done():
+			return exitOK
 		case <-sigCh:
 			writef(stdout, "\n\n👋 Stopping watch mode.\n")
 			return exitOK

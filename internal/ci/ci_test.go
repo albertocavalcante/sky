@@ -52,6 +52,35 @@ func TestEndToEndPassing(t *testing.T) {
 	}
 }
 
+func TestUnknownSystemRejectedBeforeReading(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"--system=typo"}, strings.NewReader("invalid JSON"), &stdout, &stderr)
+	if code != exitError || !strings.Contains(stderr.String(), "unknown CI system") {
+		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
+}
+
+func TestGitHubQuietPreservesOutputs(t *testing.T) {
+	dir := t.TempDir()
+	output, summary := filepath.Join(dir, "output"), filepath.Join(dir, "summary")
+	t.Setenv("GITHUB_OUTPUT", output)
+	t.Setenv("GITHUB_STEP_SUMMARY", summary)
+	results := &TestResults{Results: []FileResult{{File: "x.star", Tests: []TestResult{{Name: "bad", Error: "oops"}}}}}
+	var stdout, stderr bytes.Buffer
+	if err := (&GitHubHandler{Config: Config{Annotations: true, Summary: true, Quiet: true}}).Handle(results, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("quiet emitted stdout: %q", stdout.String())
+	}
+	for _, path := range []string{output, summary} {
+		data, err := os.ReadFile(path)
+		if err != nil || len(data) == 0 {
+			t.Errorf("missing output %s: %v", path, err)
+		}
+	}
+}
+
 func TestAnnotationEscaping(t *testing.T) {
 	r := &TestResults{Results: []FileResult{{
 		File:  "a:b,c\nd.star",
