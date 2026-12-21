@@ -916,8 +916,8 @@ func TestInstallFromPath_TooLarge(t *testing.T) {
 }
 
 func TestInstall_RejectsNonRegularDevice(t *testing.T) {
-	if _, err := os.Stat("/dev/null"); err != nil {
-		t.Skip("no /dev/null")
+	if info, err := os.Stat("/dev/null"); err != nil || info.Mode().IsRegular() {
+		t.Skip("/dev/null is not an available non-regular device")
 	}
 	s := NewStore(filepath.Join(t.TempDir(), "root"))
 	if _, err := s.InstallFromPath("foo", "/dev/null", "1.0", TypeExecutable); err == nil {

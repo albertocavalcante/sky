@@ -7,6 +7,8 @@ go_library(
         "marketplace.go",
         "names.go",
         "protocol.go",
+        "replace_other.go",
+        "replace_windows.go",
         "runner.go",
         "runner_exec.go",
         "runner_wasi.go",
@@ -24,7 +26,12 @@ go_library(
         "@com_github_tetratelabs_wazero//:wazero",
         "@com_github_tetratelabs_wazero//imports/wasi_snapshot_preview1",
         "@com_github_tetratelabs_wazero//sys",
-    ],
+    ] + select({
+        "@rules_go//go/platform:windows": [
+            "@org_golang_x_sys//windows",
+        ],
+        "//conditions:default": [],
+    }),
 )
 
 go_test(
@@ -33,6 +40,7 @@ go_test(
         "install_fifo_unix_test.go",
         "install_hardening_test.go",
         "install_test.go",
+        "replace_windows_test.go",
         "runner_test.go",
         "store_test.go",
         "wasi_fs_test.go",
@@ -41,5 +49,12 @@ go_test(
         "workspace_test.go",
     ],
     embed = [":plugins"],
-    deps = ["@com_github_tetratelabs_wazero//:wazero"],
+    deps = [
+        "@com_github_tetratelabs_wazero//:wazero",
+    ] + select({
+        "@rules_go//go/platform:windows": [
+            "@org_golang_x_sys//windows",
+        ],
+        "//conditions:default": [],
+    }),
 )
