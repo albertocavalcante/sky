@@ -1,0 +1,52 @@
+name: Documentation CLI smoke
+
+on:
+  push:
+    branches: [main]
+    paths: &smoke_paths
+      - 'README.md'
+      - 'sky-action/README.md'
+      - 'docs/website/src/content/docs/tools/**'
+      - 'docs/website/src/content/docs/coverage/**'
+      - 'tools/docs-smoke/**'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/actions/ci-scratch/**'
+      - '.github/actions/setup-cst-private-auth/**'
+      - '.github/actions/setup-go-verified/**'
+      - '.github/workflows/docs-smoke.yml'
+  pull_request:
+    paths: *smoke_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    # Source builds use private module authentication, so do not grant OIDC
+    # credentials to code from an untrusted fork or a non-main manual run.
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
+      - uses: ./.github/actions/setup-cst-private-auth
+      - uses: ./.github/actions/setup-go-verified
+      - name: Run documented CLI examples
+        env:
+          GOMAXPROCS: '2'
+        run: bash tools/docs-smoke/smoke.sh
