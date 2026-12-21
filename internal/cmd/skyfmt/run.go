@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
@@ -295,17 +296,36 @@ func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.
 // uniquePaths avoids processing the same lexical path twice, while retaining
 // the first spelling for messages and diff headers.
 func uniquePaths(paths []string) []string {
-	seen := make(map[string]bool, len(paths))
+	seen := make(map[string][]string, len(paths))
 	result := make([]string, 0, len(paths))
 	for _, path := range paths {
 		key, err := filepath.Abs(path)
 		if err != nil {
 			key = filepath.Clean(path)
 		}
-		if seen[key] {
+		bucket := key
+		if runtime.GOOS == "windows" {
+			bucket = strings.ToLower(key)
+		}
+		duplicate := false
+		for _, prior := range seen[bucket] {
+			if prior == key {
+				duplicate = true
+				break
+			}
+			// Windows may have case-sensitive directories. Confirm identity
+			// before treating differently cased names as the same file.
+			first, firstErr := os.Stat(prior)
+			second, secondErr := os.Stat(key)
+			if firstErr == nil && secondErr == nil && os.SameFile(first, second) {
+				duplicate = true
+				break
+			}
+		}
+		if duplicate {
 			continue
 		}
-		seen[key] = true
+		seen[bucket] = append(seen[bucket], key)
 		result = append(result, path)
 	}
 	return result

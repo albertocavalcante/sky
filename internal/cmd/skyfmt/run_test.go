@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -385,5 +386,37 @@ func TestUniquePathsKeepsFirstSpelling(t *testing.T) {
 	got := uniquePaths([]string{path, alias, path})
 	if len(got) != 1 || got[0] != path {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestExplicitBuildSuffixUsesBuildFormatting(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "BUILD.zlib")
+	if err := os.WriteFile(path, []byte("cc_library(name=\"z\",srcs=[\"b.c\",\"a.c\"])\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{path}, nil, &out, &stderr)
+	if code != exitOK || !strings.Contains(out.String(), "cc_library(\n") || strings.Index(out.String(), "a.c") > strings.Index(out.String(), "b.c") {
+		t.Fatalf("exit=%d output=%q stderr=%q", code, out.String(), stderr.String())
+	}
+	files, err := expandPath(root)
+	if err != nil || len(files) != 0 {
+		t.Fatalf("discovery=%v err=%v", files, err)
+	}
+}
+
+func TestUniquePathsWindowsCaseAlias(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows path semantics")
+	}
+	path := filepath.Join(t.TempDir(), "a.star")
+	if err := os.WriteFile(path, []byte("x=1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(filepath.Dir(path), "A.STAR")
+	got := uniquePaths([]string{path, alias})
+	if len(got) != 1 {
+		t.Fatalf("case aliases not deduplicated: %v", got)
 	}
 }
