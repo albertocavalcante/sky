@@ -3,6 +3,9 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "plugins",
     srcs = [
+        "foreground.go",
+        "foreground_other.go",
+        "foreground_unix.go",
         "install.go",
         "marketplace.go",
         "names.go",
@@ -27,6 +30,30 @@ go_library(
         "@com_github_tetratelabs_wazero//imports/wasi_snapshot_preview1",
         "@com_github_tetratelabs_wazero//sys",
     ] + select({
+        "@rules_go//go/platform:android": [
+            "@org_golang_x_sys//unix",
+        ],
+        "@rules_go//go/platform:darwin": [
+            "@org_golang_x_sys//unix",
+        ],
+        "@rules_go//go/platform:dragonfly": [
+            "@org_golang_x_sys//unix",
+        ],
+        "@rules_go//go/platform:freebsd": [
+            "@org_golang_x_sys//unix",
+        ],
+        "@rules_go//go/platform:ios": [
+            "@org_golang_x_sys//unix",
+        ],
+        "@rules_go//go/platform:linux": [
+            "@org_golang_x_sys//unix",
+        ],
+        "@rules_go//go/platform:netbsd": [
+            "@org_golang_x_sys//unix",
+        ],
+        "@rules_go//go/platform:openbsd": [
+            "@org_golang_x_sys//unix",
+        ],
         "@rules_go//go/platform:windows": [
             "@org_golang_x_sys//windows",
         ],
@@ -37,6 +64,7 @@ go_library(
 go_test(
     name = "plugins_test",
     srcs = [
+        "foreground_unix_test.go",
         "install_fifo_unix_test.go",
         "install_hardening_test.go",
         "install_test.go",

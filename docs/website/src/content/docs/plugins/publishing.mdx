@@ -93,38 +93,16 @@ Marketplaces use a JSON index format:
 | `version` | Yes | Semantic version |
 | `description` | Yes | Brief description |
 | `url` | Yes | Download URL |
-| `sha256` | Recommended | SHA256 checksum of the binary |
+| `sha256` | Yes | SHA256 checksum of the binary |
 | `type` | No | `"exe"` (default) or `"wasm"` |
 
 ### Platform-Specific URLs
 
-For native plugins, include platform variants:
+Each entry has one download URL and one SHA256 checksum. For native plugins, publish a separate marketplace index for each supported platform and configure the index for your device. A WASM plugin can use the same entry on all supported platforms.
 
-```json
-{
-  "name": "my-plugin",
-  "version": "1.0.0",
-  "description": "A cross-platform plugin",
-  "platforms": {
-    "linux-amd64": {
-      "url": "https://example.com/my-plugin-linux-amd64",
-      "sha256": "..."
-    },
-    "linux-arm64": {
-      "url": "https://example.com/my-plugin-linux-arm64",
-      "sha256": "..."
-    },
-    "darwin-arm64": {
-      "url": "https://example.com/my-plugin-darwin-arm64",
-      "sha256": "..."
-    },
-    "windows-amd64": {
-      "url": "https://example.com/my-plugin-windows-amd64.exe",
-      "sha256": "..."
-    }
-  }
-}
-```
+### Moving an installed plugin store
+
+Managed plugin paths are stored relative to the plugin directory when the catalog is written. If you have already moved a store that still records absolute paths from an earlier version, reinstall the affected plugins in the new location.
 
 ## Hosting Options
 

@@ -1,12 +1,14 @@
 package plugins
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestValidateName(t *testing.T) {
@@ -303,5 +305,72 @@ func TestStore_UpsertMarketplace_FailedSavePreservesCache(t *testing.T) {
 	}
 	if len(markets) != 1 || markets[0].URL != "https://example.com/v1.json" {
 		t.Fatalf("failed UpsertMarketplace corrupted cache: %+v", markets)
+	}
+}
+
+func TestStoreMovedManagedPlugin(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%v", legacy), func(t *testing.T) {
+			dir := t.TempDir()
+			src := filepath.Join(dir, "binary")
+			if err := os.WriteFile(src, []byte("test"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			old := NewStore(filepath.Join(dir, "old"))
+			plugin, err := old.InstallFromPath("demo", src, "", TypeExecutable)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if legacy {
+				data, err := json.Marshal([]Plugin{plugin})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(old.PluginsFile(), data, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				// A catalog write while the legacy binary is still in its
+				// verified store migrates the path to the portable form.
+				old = NewStore(old.Root)
+				if _, err := old.UpdatePluginMetadata("demo", plugin.InstalledAt, "2", "migrated"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			moved := NewStore(filepath.Join(dir, "moved"))
+			if err := os.Rename(old.Root, moved.Root); err != nil {
+				t.Fatal(err)
+			}
+			got, err := moved.FindPlugin("demo")
+			if err != nil || got == nil || got.Path != moved.PluginPath("demo", TypeExecutable) {
+				t.Fatalf("plugin=%+v err=%v", got, err)
+			}
+			if data, err := os.ReadFile(got.Path); err != nil || string(data) != "test" {
+				t.Fatalf("binary=%q err=%v", data, err)
+			}
+		})
+	}
+}
+
+func TestStoreMissingExternalPluginDoesNotReanchor(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(filepath.Join(dir, "store"))
+	if err := store.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	external := filepath.Join(dir, "other", "plugins", "demo")
+	plugin := Plugin{Name: "demo", Path: external, Source: "external", InstalledAt: time.Now(), Type: TypeExecutable}
+	data, err := json.Marshal([]Plugin{plugin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.PluginsFile(), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.PluginPath("demo", TypeExecutable), []byte("lookalike"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewStore(store.Root).FindPlugin("demo")
+	if err != nil || got == nil || got.Path != external {
+		t.Fatalf("plugin=%+v err=%v", got, err)
 	}
 }

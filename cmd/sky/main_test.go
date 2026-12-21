@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/albertocavalcante/sky/internal/cmd/skylint"
 )
@@ -190,5 +192,102 @@ func TestParseWASIPluginRunArgs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(args, []string{"myplugin", "--wasi-random", "x"}) {
 		t.Fatalf("args=%v", args)
+	}
+}
+
+func TestUnknownCommandDiagnostics(t *testing.T) {
+	t.Setenv("SKY_CONFIG_DIR", t.TempDir())
+	for _, arg := range []string{"--bogus", "Lint", "bogus"} {
+		var stderr bytes.Buffer
+		if code := run([]string{arg}, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "unknown command") || strings.Contains(stderr.String(), "invalid plugin name") {
+			t.Fatalf("%q: code=%d diagnostic=%q", arg, code, stderr.String())
+		}
+	}
+}
+
+func TestMissingCoreBinaryDiagnostic(t *testing.T) {
+	if getEmbeddedTool("lint") != nil {
+		t.Skip("full build")
+	}
+	t.Setenv("SKY_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if _, err := findCoreBinary("skylint"); err == nil {
+		t.Skip("standalone skylint is installed alongside test binary")
+	}
+	var stderr bytes.Buffer
+	if code := run([]string{"lint", "x.bzl"}, io.Discard, &stderr); code != 1 || !strings.Contains(stderr.String(), "skylint") || !strings.Contains(stderr.String(), "not found") || !strings.Contains(stderr.String(), "PATH") || strings.Contains(stderr.String(), "unknown command") {
+		t.Fatalf("code=%d diagnostic=%q", code, stderr.String())
+	}
+}
+
+func TestLocalMarketplaceAnchoredAndOutputSafe(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("SKY_CONFIG_DIR", filepath.Join(dir, "config"))
+	index := `{"name":"local","plugins":[{"name":"demo","version":"1","description":"hello\u001b[2J\u001b]0;pwned\u0007ok\nINSTALLED fake","url":"https://example.com/demo","sha256":"abc"}]}`
+	if err := os.WriteFile("index.json", []byte(index), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run([]string{"plugin", "marketplace", "add", "local", "./index.json"}, &out, &stderr); code != 0 {
+		t.Fatalf("add code=%d stderr=%q", code, stderr.String())
+	}
+	t.Chdir(t.TempDir())
+	out.Reset()
+	if code := run([]string{"plugin", "search", "demo"}, &out, &stderr); code != 0 {
+		t.Fatalf("search code=%d stderr=%q", code, stderr.String())
+	}
+	result := out.String()
+	if strings.Count(result, "\n") != 2 || strings.ContainsAny(result, "\x1b\x07") || !strings.Contains(result, "demo") || !strings.Contains(result, "hello") {
+		t.Fatalf("unsafe or missing search result: %q", result)
+	}
+}
+
+func TestLocalInstallRejectsIgnoredChecksum(t *testing.T) {
+	t.Setenv("SKY_CONFIG_DIR", t.TempDir())
+	var stderr bytes.Buffer
+	if code := run([]string{"plugin", "install", "demo", "--path", "missing", "--sha256", "deadbeef"}, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "--sha256 requires --url") {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+}
+
+func TestPluginInspectMetadataTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell executable fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("SKY_CONFIG_DIR", filepath.Join(dir, "config"))
+	path := filepath.Join(dir, "plugin")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	if code := run([]string{"plugin", "install", "demo", "--path", path}, io.Discard, &stderr); code != 0 {
+		t.Fatalf("install: code=%d stderr=%q", code, stderr.String())
+	}
+	start := time.Now()
+	if code := run([]string{"plugin", "inspect", "demo", "--timeout", "50ms"}, io.Discard, &stderr); code != 1 || !strings.Contains(stderr.String(), "metadata timed out") || time.Since(start) > 5*time.Second {
+		t.Fatalf("inspect: code=%d duration=%v stderr=%q", code, time.Since(start), stderr.String())
+	}
+}
+
+func TestPluginInspectDoesNotWaitForInheritedPipes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell executable fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("SKY_CONFIG_DIR", filepath.Join(dir, "config"))
+	path := filepath.Join(dir, "plugin")
+	script := "#!/bin/sh\nsleep 9 &\nprintf '%s\\n' '{\"api_version\":1,\"name\":\"demo\"}'\n"
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run([]string{"plugin", "install", "demo", "--path", path}, io.Discard, &stderr); code != 0 {
+		t.Fatalf("install: code=%d stderr=%q", code, stderr.String())
+	}
+	start := time.Now()
+	if code := run([]string{"plugin", "inspect", "demo"}, &out, &stderr); code != 0 || !strings.Contains(out.String(), "demo") || time.Since(start) > 5*time.Second {
+		t.Fatalf("inspect: code=%d duration=%v stdout=%q stderr=%q", code, time.Since(start), out.String(), stderr.String())
 	}
 }

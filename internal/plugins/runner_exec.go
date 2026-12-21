@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 )
 
 // ExitCode converts a finished process's exit error into a shell-style exit
@@ -23,12 +24,27 @@ func ExitCode(exitErr *exec.ExitError) int {
 
 func runExec(ctx context.Context, plugin Plugin, mode string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	cmd := exec.CommandContext(ctx, plugin.Path, args...)
-	cmd.Env = append(os.Environ(), pluginEnv(plugin.Name, mode)...)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	cmd.Stdin = stdin
+	configureExec(cmd, plugin, mode, stdin, stdout, stderr)
+	var stopMetadata func(os.Signal)
+	if mode == ModeMetadata {
+		// Metadata runs without a terminal. Kill its process group on Unix
+		// and bound time spent draining inherited pipes after cancellation.
+		stopMetadata = prepareForeground(cmd)
+		cmd.Cancel = func() error {
+			stopMetadata(os.Kill)
+			return nil
+		}
+		cmd.WaitDelay = time.Second
+	}
 
 	if err := cmd.Run(); err != nil {
+		if stopMetadata != nil && errors.Is(err, exec.ErrWaitDelay) {
+			// The metadata producer exited successfully but a descendant
+			// inherited its pipes. The captured JSON is still independently
+			// validated by Runner.Metadata.
+			stopMetadata(os.Kill)
+			return 0, nil
+		}
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			return ExitCode(exitErr), nil
@@ -36,6 +52,13 @@ func runExec(ctx context.Context, plugin Plugin, mode string, args []string, std
 		return 1, err
 	}
 	return 0, nil
+}
+
+func configureExec(cmd *exec.Cmd, plugin Plugin, mode string, stdin io.Reader, stdout, stderr io.Writer) {
+	cmd.Env = append(os.Environ(), pluginEnv(plugin.Name, mode)...)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	cmd.Stdin = stdin
 }
 
 // pluginEnv returns the environment variables for plugin execution.

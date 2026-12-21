@@ -15,6 +15,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/albertocavalcante/sky/internal/plugins"
 	"github.com/albertocavalcante/sky/internal/version"
@@ -88,7 +89,7 @@ func runCoreCommand(name string, args []string, stdout, stderr io.Writer) int {
 	path, err := findCoreBinary(binary)
 	if err != nil {
 		// Fall back to plugin system
-		return runInstalledPlugin(append([]string{name}, args...), stdout, stderr)
+		return runInstalledPluginWithCapabilities(append([]string{name}, args...), plugins.WASICapabilities{}, binary, stdout, stderr)
 	}
 
 	cmd := exec.Command(path, args...)
@@ -96,15 +97,11 @@ func runCoreCommand(name string, args []string, stdout, stderr io.Writer) int {
 	cmd.Stderr = stderr
 	cmd.Stdin = os.Stdin
 
-	if err := cmd.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return plugins.ExitCode(exitErr)
-		}
+	code, err := plugins.RunForegroundCommand(cmd)
+	if err != nil {
 		writef(stderr, "sky: %v\n", err)
-		return 1
 	}
-	return 0
+	return code
 }
 
 // findCoreBinary looks for a core command binary.
@@ -251,7 +248,7 @@ func runPluginRun(args []string, stdout, stderr io.Writer) int {
 		writef(stderr, "sky: %v\n", err)
 		return 2
 	}
-	return runInstalledPluginWithCapabilities(pluginArgs, caps, stdout, stderr)
+	return runInstalledPluginWithCapabilities(pluginArgs, caps, "", stdout, stderr)
 }
 
 func runPluginList(args []string, stdout, stderr io.Writer) int {
@@ -287,7 +284,7 @@ func runPluginList(args []string, stdout, stderr io.Writer) int {
 	writer := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	writeln(writer, "NAME\tTYPE\tVERSION\tSOURCE\tDESCRIPTION")
 	for _, plugin := range list {
-		writef(writer, "%s\t%s\t%s\t%s\t%s\n", plugin.Name, plugin.EffectiveType(), plugin.Version, plugin.Source, plugin.Description)
+		writef(writer, "%s\t%s\t%s\t%s\t%s\n", terminalCell(plugin.Name), plugin.EffectiveType(), terminalCell(plugin.Version), terminalCell(plugin.Source), terminalCell(plugin.Description))
 	}
 	_ = writer.Flush()
 	return 0
@@ -314,6 +311,10 @@ func runPluginInstall(args []string, stdout, stderr io.Writer) int {
 
 	if *path != "" && *url != "" {
 		writeln(stderr, "sky: only one of --path or --url is allowed")
+		return 2
+	}
+	if *sha != "" && *url == "" {
+		writeln(stderr, "sky: --sha256 requires --url")
 		return 2
 	}
 	if *typeFlag != "" && *path == "" && *url == "" {
@@ -356,7 +357,7 @@ func runPluginInstall(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	writef(stdout, "installed %s (%s)\n", plugin.Name, plugin.Version)
+	writef(stdout, "installed %s (%s)\n", terminalCell(plugin.Name), terminalCell(plugin.Version))
 	return 0
 }
 
@@ -389,14 +390,19 @@ func runPluginRemove(args []string, stdout, stderr io.Writer) int {
 func runPluginInspect(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("inspect", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	timeout := fs.Duration("timeout", 10*time.Second, "maximum metadata execution time")
 	if err := parseInterspersed(fs, args); err != nil {
 		return flagExit(err)
 	}
 	if fs.NArg() != 1 {
-		writeln(stderr, "usage: sky plugin inspect <name>")
+		writeln(stderr, "usage: sky plugin inspect <name> [--timeout DURATION]")
 		return 2
 	}
 
+	if *timeout <= 0 {
+		writeln(stderr, "sky: --timeout must be positive")
+		return 2
+	}
 	store, err := plugins.DefaultStore()
 	if err != nil {
 		writef(stderr, "sky: %v\n", err)
@@ -414,9 +420,15 @@ func runPluginInspect(args []string, stdout, stderr io.Writer) int {
 	}
 
 	runner := plugins.Runner{}
-	metadata, err := runner.Metadata(context.Background(), *plugin)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	metadata, err := runner.Metadata(ctx, *plugin)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		writeln(stderr, "sky: plugin metadata timed out")
+		return 1
+	}
 	if err != nil {
-		writef(stderr, "sky: %v\n", err)
+		writef(stderr, "sky: %s\n", terminalCell(err.Error()))
 		return 1
 	}
 
@@ -463,10 +475,21 @@ func runPluginSearch(args []string, stdout, stderr io.Writer) int {
 	writer := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	writeln(writer, "NAME\tVERSION\tMARKETPLACE\tDESCRIPTION\tURL")
 	for _, result := range results {
-		writef(writer, "%s\t%s\t%s\t%s\t%s\n", result.Plugin.Name, result.Plugin.Version, result.Marketplace.Name, result.Plugin.Description, result.Plugin.URL)
+		writef(writer, "%s\t%s\t%s\t%s\t%s\n", terminalCell(result.Plugin.Name), terminalCell(result.Plugin.Version), terminalCell(result.Marketplace.Name), terminalCell(result.Plugin.Description), terminalCell(result.Plugin.URL))
 	}
 	_ = writer.Flush()
 	return 0
+}
+
+// terminalCell keeps an untrusted marketplace field on a single display row
+// and prevents terminal control sequences from reaching the output stream.
+func terminalCell(value string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, value)
 }
 
 func runMarketplace(args []string, stdout, stderr io.Writer) int {
@@ -522,7 +545,7 @@ func runMarketplaceList(args []string, stdout, stderr io.Writer) int {
 		if !marketplace.AddedAt.IsZero() {
 			added = marketplace.AddedAt.Format(time.RFC3339)
 		}
-		writef(writer, "%s\t%s\t%s\n", marketplace.Name, marketplace.URL, added)
+		writef(writer, "%s\t%s\t%s\n", terminalCell(marketplace.Name), terminalCell(marketplace.URL), added)
 	}
 	_ = writer.Flush()
 	return 0
@@ -586,10 +609,14 @@ func runMarketplaceRemove(args []string, stdout, stderr io.Writer) int {
 }
 
 func runInstalledPlugin(args []string, stdout, stderr io.Writer) int {
-	return runInstalledPluginWithCapabilities(args, plugins.WASICapabilities{}, stdout, stderr)
+	if plugins.ValidateName(args[0]) != nil {
+		printUnknownCommandHelp(stderr, args[0])
+		return 2
+	}
+	return runInstalledPluginWithCapabilities(args, plugins.WASICapabilities{}, "", stdout, stderr)
 }
 
-func runInstalledPluginWithCapabilities(args []string, caps plugins.WASICapabilities, stdout, stderr io.Writer) int {
+func runInstalledPluginWithCapabilities(args []string, caps plugins.WASICapabilities, missingCoreBinary string, stdout, stderr io.Writer) int {
 	store, err := plugins.DefaultStore()
 	if err != nil {
 		writef(stderr, "sky: %v\n", err)
@@ -602,6 +629,14 @@ func runInstalledPluginWithCapabilities(args []string, caps plugins.WASICapabili
 		return 1
 	}
 	if plugin == nil {
+		if missingCoreBinary != "" {
+			if exe, err := os.Executable(); err == nil {
+				writef(stderr, "sky: tool %q not found in %q or on PATH\n", missingCoreBinary, filepath.Dir(exe))
+			} else {
+				writef(stderr, "sky: tool %q not found beside sky or on PATH\n", missingCoreBinary)
+			}
+			return 1
+		}
 		printUnknownCommandHelp(stderr, args[0])
 		return 2
 	}
@@ -610,7 +645,7 @@ func runInstalledPluginWithCapabilities(args []string, caps plugins.WASICapabili
 		return 2
 	}
 	runner := plugins.Runner{WASI: caps}
-	exitCode, err := runner.Run(context.Background(), *plugin, args[1:], os.Stdin, stdout, stderr)
+	exitCode, err := runner.RunForeground(*plugin, args[1:], os.Stdin, stdout, stderr)
 	if err != nil {
 		writef(stderr, "sky: %v\n", err)
 		return 1
@@ -632,9 +667,11 @@ func printUnknownCommandHelp(w io.Writer, cmdName string) {
 		writeln(w)
 	}
 
-	writeln(w, "To install a plugin:")
-	writef(w, "  sky plugin install %s\n", cmdName)
-	writef(w, "  sky plugin search %s\n", cmdName)
+	if plugins.ValidateName(cmdName) == nil {
+		writeln(w, "To install a plugin:")
+		writef(w, "  sky plugin install %s\n", cmdName)
+		writef(w, "  sky plugin search %s\n", cmdName)
+	}
 }
 
 type commandSuggestion struct {
