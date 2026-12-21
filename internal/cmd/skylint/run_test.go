@@ -595,6 +595,11 @@ func TestRunFixManyOverlappingNativeLoads(t *testing.T) {
 	if code == exitError || strings.Contains(string(actual), "native.") || strings.Contains(stderr.String(), "skipped due to conflicts") {
 		t.Fatalf("code=%d stderr=%s content=%s", code, &stderr, actual)
 	}
+	for _, name := range names {
+		if !strings.Contains(string(actual), `"`+name+`"`) || !strings.Contains(string(actual), name+"(name = name)") {
+			t.Errorf("missing load or retained call for %s: %s", name, actual)
+		}
+	}
 	second, err := os.ReadFile(b)
 	if err != nil || !strings.Contains(string(second), "4 // 2") {
 		t.Fatalf("other file not fixed: %s, %v", second, err)

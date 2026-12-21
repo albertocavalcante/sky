@@ -246,7 +246,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				if ctx.Err() != nil {
 					return fail(result, "failed to compute fixes: ", fixErr)
 				}
-				writef(stderr, "skylint: failed to compute some fixes: %v\n", fixErr)
+				cli.Writef(stderr, "skylint: failed to compute some fixes: %v\n", fixErr)
 			}
 
 			// Count total fixes
