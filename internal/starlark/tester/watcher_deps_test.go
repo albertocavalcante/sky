@@ -240,6 +240,26 @@ func TestSameWatchIdentity(t *testing.T) {
 	}
 }
 
+func TestWatcher_EventUpdatesPolledTestState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test_a.star")
+	writeFile(t, path, "x = 1\n")
+	w := &Watcher{
+		testFiles:    map[string]bool{path: true},
+		testStates:   map[string]fileState{path: statState(path)},
+		dependencies: make(map[string]map[string]bool),
+		Events:       make(chan WatchEvent, 1),
+		done:         make(chan struct{}),
+	}
+	writeFile(t, path, "x = 222\n")
+	w.process(fsnotify.Event{Name: path, Op: fsnotify.Write})
+	if got, want := w.testStates[path], statState(path); got != want {
+		t.Fatalf("handled event left stale poll state: got %+v want %+v", got, want)
+	}
+	if ev := recvEvent(t, w); ev.File != path || ev.Op != fsnotify.Write {
+		t.Fatalf("event = %+v", ev)
+	}
+}
+
 func TestWatcher_CloseJoinsWorkers(t *testing.T) {
 	w, err := newWatcher(t.TempDir(), time.Hour)
 	if err != nil {

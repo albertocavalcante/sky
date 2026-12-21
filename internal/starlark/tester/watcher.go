@@ -659,6 +659,16 @@ func (w *Watcher) process(event fsnotify.Event) {
 	if event.Op&fsnotify.Create != 0 && w.wasGone(abs) {
 		_ = w.Add(abs)
 	}
+	// The event already schedules this version for a rerun. Advance the
+	// polling baseline so the next tick does not report the same change.
+	// A later edit is still reported by its event or a subsequent state change.
+	w.mu.Lock()
+	if w.testFiles[abs] {
+		if state := statState(abs); state.exists {
+			w.testStates[abs] = state
+		}
+	}
+	w.mu.Unlock()
 	w.handleEvent(event)
 }
 
