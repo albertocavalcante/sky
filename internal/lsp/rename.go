@@ -13,7 +13,6 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // Starlark keywords that cannot be renamed
@@ -48,14 +47,15 @@ func (s *Server) handlePrepareRename(ctx context.Context, params json.RawMessage
 	log.Printf("prepareRename: word=%q at %d:%d", word, p.Position.Line, p.Position.Character)
 
 	// Can't rename keywords
-	if isKeyword(word) {
+	if !isValidIdentifier(word) {
 		log.Printf("prepareRename: %q is a keyword, cannot rename", word)
 		return nil, nil
 	}
 
-	file, err := parseStarlarkFile([]byte(doc.Content), uriToPath(p.TextDocument.Uri), filekind.KindStarlark)
+	path := uriToPath(p.TextDocument.Uri)
+	file, err := parseStarlarkFile([]byte(doc.Content), path, classify(s.classifier, path).FileKind)
 	if err != nil {
-		return &wordRange, nil // rename itself reports the syntax error
+		return nil, nil
 	}
 	// Only a binding defined in this file can be renamed: not a builtin or
 	// other free name, and not a string, comment or attribute name.
@@ -92,7 +92,7 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 	log.Printf("rename: word=%q to %q", word, p.NewName)
 
 	// Can't rename keywords
-	if isKeyword(word) {
+	if !isValidIdentifier(word) {
 		return nil, nil
 	}
 
@@ -107,7 +107,7 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 	// strings and comments, keyword-argument names, attribute names and
 	// same-named variables of other scopes are never touched.
 	path := uriToPath(p.TextDocument.Uri)
-	file, err := parseStarlarkFile([]byte(doc.Content), path, filekind.KindStarlark)
+	file, err := parseStarlarkFile([]byte(doc.Content), path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		msg := "cannot rename: file has syntax errors"
 		if ind := analyzeIndentation([]byte(doc.Content)); ind.Unsupported {
