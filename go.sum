@@ -1,7 +1,7 @@
 github.com/BurntSushi/toml v1.3.2 h1:o7IhLm0Msx3BaB+n3Ag7L8EVlByGnpq14C4YWiu/gL8=
 github.com/BurntSushi/toml v1.3.2/go.mod h1:CxXYINrC8qIiEnFrOxCa7Jy5BFHlXnUU2pbicEuybxQ=
-github.com/albertocavalcante/bazel-cst-go v0.0.0-20261213172057-b159a45f8695 h1:3ojt9F7dLG1VkRxCUulAgFqe3VP2i/KMIF+liD/N1qs=
-github.com/albertocavalcante/bazel-cst-go v0.0.0-20261213172057-b159a45f8695/go.mod h1:fnHhbxSy4GSlTA5rfT2QiXZ90ZWbPDSPlE5Rwrccs0A=
+github.com/albertocavalcante/bazel-cst-go v0.0.0-20261221085741-a4e41e08260b h1:qmZ2GQc2yBIf8yx6qLivKmsyxeq22eh00j5cdjS6HPY=
+github.com/albertocavalcante/bazel-cst-go v0.0.0-20261221085741-a4e41e08260b/go.mod h1:72Tt07fMRydINX07NKc5zXfPmLcmYCANgUbsIa5oDZM=
 github.com/albertocavalcante/buck2-cst-go v0.0.0-20261213172637-b139ee568b0d h1:E0iZ3v9HqfZv+gYDChHmtVV0t2YGkiuSKdf6HWsOmZg=
 github.com/albertocavalcante/buck2-cst-go v0.0.0-20261213172637-b139ee568b0d/go.mod h1:ujjkPyr5qHZXQ9rpsJcK9roTzBm1b+AnvBDQLqFfh7o=
 github.com/albertocavalcante/cst-go v0.5.0 h1:g7KRiv/6Mh556K3lOoofVtXtKYTjOidPGtpYyceH0dI=
@@ -14,8 +14,8 @@ github.com/albertocavalcante/starlark-format-go v0.0.0-20261213163310-8c6b4eb019
 github.com/albertocavalcante/starlark-format-go v0.0.0-20261213163310-8c6b4eb01944/go.mod h1:mrrub0iD/zoAD7SjGkov/C82X4kHGlMXAg6U7BN6Cfo=
 github.com/albertocavalcante/starlark-go-x v0.0.0-20261107042442-29330a31ded8 h1:rncHH/5ACNGlMVZ8Rh0J50GEZz8yVgmf5+lvmPuKZwA=
 github.com/albertocavalcante/starlark-go-x v0.0.0-20261107042442-29330a31ded8/go.mod h1:Iue6g6iirlfLoVi/DYCi5/x0h/bAOuWF3dULTKpt2Vo=
-github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261213164635-177499f64f31 h1:+aplFWYOoobE5RKoNeUSGcfEi6SjxuOyyad5YB4n7B4=
-github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261213164635-177499f64f31/go.mod h1:WIwD0cq/AEtk5PfSutigoW45ASUc62xy7mwTLdYCESA=
+github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261221072941-aff46623f7b0 h1:0kzmrD6eTRFDascwfmwELbLfGzdSSlyTXO2cCyLecmE=
+github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261221072941-aff46623f7b0/go.mod h1:WIwD0cq/AEtk5PfSutigoW45ASUc62xy7mwTLdYCESA=
 github.com/bazelbuild/buildtools v0.0.0-20251231073631-eb7356da6895 h1:EWOZOFbxzZX5jTNN+ddRKOyrhVzEaUHyTHl8/2LHXkw=
 github.com/bazelbuild/buildtools v0.0.0-20251231073631-eb7356da6895/go.mod h1:PLNUetjLa77TCCziPsz0EI8a6CUxgC+1jgmWv0H25tg=
 github.com/chzyer/logex v1.2.1 h1:XHDu3E6q+gdHgsdTPH6ImJMIp436vR6MPtH8gP05QzM=

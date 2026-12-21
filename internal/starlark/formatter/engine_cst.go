@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 
+	bazel "github.com/albertocavalcante/bazel-cst-go"
 	bzlbuildifier "github.com/albertocavalcante/bazel-cst-go/format/buildifier"
 	buck2buildifier "github.com/albertocavalcante/buck2-cst-go/format/buildifier"
 	"github.com/albertocavalcante/starlark-cst-go/parser"
@@ -83,7 +84,18 @@ func (cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, er
 		filekind.KindBzl,
 		filekind.KindBzlmod:
 		mode = "bazel-buildifier"
-		out, err = (bzlbuildifier.Formatter{}).Format(parsed.SyntaxTree(), src)
+		var bazelKind bazel.FileType
+		switch kind {
+		case filekind.KindBUILD:
+			bazelKind = bazel.FileTypeBUILD
+		case filekind.KindWORKSPACE:
+			bazelKind = bazel.FileTypeWorkspace
+		case filekind.KindMODULE:
+			bazelKind = bazel.FileTypeModule
+		case filekind.KindBzl, filekind.KindBzlmod:
+			bazelKind = bazel.FileTypeBzl
+		}
+		out, err = (bzlbuildifier.Formatter{FileType: bazelKind}).Format(parsed.SyntaxTree(), src)
 	case filekind.KindBUCK, filekind.KindBzlBuck:
 		mode = "buck2-buildifier"
 		out, err = (buck2buildifier.Formatter{}).Format(parsed.SyntaxTree(), src)
