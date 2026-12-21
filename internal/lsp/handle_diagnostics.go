@@ -5,10 +5,35 @@ import (
 	"log"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
+
+type checkerKey struct {
+	dialect string
+	kind    filekind.Kind
+}
+
+// checkerFor caches immutable checkers by classified environment.
+func (s *Server) checkerFor(path string) *checker.Checker {
+	class := classify(s.classifier, path)
+	key := checkerKey{dialect: class.Dialect, kind: class.FileKind}
+	s.checkerMu.Lock()
+	defer s.checkerMu.Unlock()
+	if existing := s.checkers[key]; existing != nil {
+		return existing
+	}
+	env, _ := s.builtins.(builtins.EnvironmentProvider)
+	result := checker.New(checker.OptionsFor(env, class.Dialect, class.FileKind))
+	if s.checkers == nil {
+		s.checkers = make(map[checkerKey]*checker.Checker)
+	}
+	s.checkers[key] = result
+	return result
+}
 
 // publishDiagnostics runs linter and checker on a document and publishes results.
 func (s *Server) publishDiagnostics(ctx context.Context, uri string, content string) {
@@ -31,7 +56,7 @@ func (s *Server) publishDiagnostics(ctx context.Context, uri string, content str
 	}
 
 	// Run semantic checker (uses content from memory)
-	if checkerDiags, err := s.checker.CheckFile(path, []byte(content)); err == nil {
+	if checkerDiags, err := s.checkerFor(path).CheckFile(path, []byte(content)); err == nil {
 		for _, d := range checkerDiags {
 			diagnostics = append(diagnostics, checkerDiagnosticToLSPIn(content, d))
 		}

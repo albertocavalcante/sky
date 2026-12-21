@@ -1,10 +1,12 @@
 package lsp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -12,6 +14,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -246,5 +249,107 @@ func TestHoverFallbackAfterProviderError(t *testing.T) {
 	server := NewServerWithProvider(nil, failedWithHoverFallback{})
 	if got := server.getBuiltinHover("x", "file:///test.star"); !strings.Contains(got, "fallback docs") {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestDiagnosticsDialectEnvironment(t *testing.T) {
+	server := newBundledServer()
+	for _, tc := range []struct {
+		path, source, code string
+		severity           checker.Severity
+	}{
+		{"/ws/BUILD.bazel", `cc_library(name = "x")`, "", 0},
+		{"/ws/MODULE.bazel", `module(name = "x")`, "", 0},
+		{"/ws/WORKSPACE", `workspace(name = "x")`, "", 0},
+		{"/ws/REPO.bazel", `repo()`, "", 0},
+		{"/ws/defs.bzl", `x = rule(implementation = None)`, "", 0},
+		{"/ws/BUILD.bazel", `cc_libary(name = "x")`, "unknown-name", checker.SeverityWarning},
+		{"/ws/plain.star", `cc_library(name = "x")`, "undefined", checker.SeverityError},
+	} {
+		t.Run(tc.path+tc.code, func(t *testing.T) {
+			diagnostics, err := server.checkerFor(tc.path).CheckFile(tc.path, []byte(tc.source))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range diagnostics {
+				if d.Code == "undefined" || d.Code == "unknown-name" {
+					if d.Code != tc.code || d.Severity != tc.severity {
+						t.Errorf("unexpected %+v", d)
+					}
+					return
+				}
+			}
+			if tc.code != "" {
+				t.Errorf("missing %s: %+v", tc.code, diagnostics)
+			}
+		})
+	}
+}
+
+func TestDiagnosticsProviderWithoutEnvironment(t *testing.T) {
+	server := NewServerWithProvider(nil, &mockProvider{})
+	diagnostics, err := server.checkerFor("/ws/BUILD.bazel").CheckFile("/ws/BUILD.bazel", []byte(`cc_library(name = "x")`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range diagnostics {
+		if d.Code == "undefined" && d.Severity == checker.SeverityError {
+			return
+		}
+	}
+	t.Fatalf("expected generic undefined error: %+v", diagnostics)
+}
+
+func TestDiagnosticsCheckerCacheConcurrent(t *testing.T) {
+	server := newBundledServer()
+	var wg sync.WaitGroup
+	results := make([]*checker.Checker, 32)
+	for i := range results {
+		wg.Add(1)
+		go func() { defer wg.Done(); results[i] = server.checkerFor("/ws/BUILD.bazel") }()
+	}
+	wg.Wait()
+	for _, got := range results {
+		if got != results[0] {
+			t.Fatal("same environment returned different cached checkers")
+		}
+	}
+	if server.checkerFor("/ws/MODULE.bazel") == results[0] {
+		t.Fatal("distinct kinds share a checker")
+	}
+}
+
+func TestPublishedDiagnosticsUseDialectEnvironment(t *testing.T) {
+	for _, tc := range []struct{ uri, source, code string }{
+		{"file:///ws/BUILD.bazel", `cc_library(name = "x")`, ""},
+		{"file:///ws/BUILD.bazel", `cc_libary(name = "x")`, "unknown-name"},
+		{"file:///ws/MODULE.bazel", `module(name = "x")`, ""},
+		{"file:///ws/plain.star", `cc_library(name = "x")`, "undefined"},
+	} {
+		t.Run(tc.uri+tc.code, func(t *testing.T) {
+			server, out := publishRecorder(t)
+			server.classifier = classifier.NewDefaultClassifier()
+			server.builtins = dialects.NewProvider()
+			server.publishDiagnostics(context.Background(), tc.uri, tc.source)
+			messages := decodeResponses(t, out.String())
+			if len(messages) != 1 {
+				t.Fatalf("messages = %v", messages)
+			}
+			var params protocol.PublishDiagnosticsParams
+			if err := json.Unmarshal(messages[0]["params"], &params); err != nil {
+				t.Fatal(err)
+			}
+			found := ""
+			for _, diag := range params.Diagnostics {
+				if diag.Source == "skycheck" {
+					if code, ok := diag.Code.Value.(string); ok && (code == "undefined" || code == "unknown-name") {
+						found = code
+					}
+				}
+			}
+			if found != tc.code {
+				t.Errorf("got %q, want %q: %+v", found, tc.code, params.Diagnostics)
+			}
+		})
 	}
 }
