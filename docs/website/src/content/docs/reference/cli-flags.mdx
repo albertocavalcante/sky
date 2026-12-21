@@ -4,6 +4,41 @@ title: CLI flag reference
 
 This page is generated from each command's `--help` output. Run `go run ./tools/generate-reference` after changing flags.
 
+## sky-ci
+
+```text
+Usage: sky ci [flags]
+
+CI reporter plugin for Sky. Reads JSON test results from stdin
+and outputs CI-specific formats (annotations, summaries, outputs).
+
+Auto-detects CI system from environment variables:
+  GitHub Actions:  GITHUB_ACTIONS=true
+  GitLab CI:       GITLAB_CI=true
+  CircleCI:        CIRCLECI=true
+  Azure DevOps:    TF_BUILD=True
+  Jenkins:         JENKINS_URL set
+
+Examples:
+  skytest -json . | sky ci
+  skytest -json . | sky ci --system=github
+  skytest -json . | sky ci --coverage-threshold=80
+
+Flags:
+  -annotations
+        enable PR annotations (default true)
+  -coverage-file string
+        skytest coverage JSON file used for --coverage-threshold (default "coverage.json")
+  -coverage-threshold float
+        fail if coverage below threshold (0 to disable)
+  -quiet
+        suppress stdout output
+  -summary
+        write job summary (default true)
+  -system string
+        CI system (github, gitlab, circleci, azure, jenkins, generic); auto-detected if not set
+```
+
 ## skycheck
 
 ```text
