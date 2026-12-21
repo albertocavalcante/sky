@@ -26,15 +26,20 @@ END {
     print "unlisted candidate benchmark: " parts[1] " " parts[2] > "/dev/stderr"
     bad = 1
   }
-  for (key in declared) if (!observed[key]) {
+  for (key in skipped) {
     split(key, parts, SUBSEP)
-    if (skipped[key]) {
+    if (declared[key]) {
       print "inconclusive, explicitly skipped: " parts[1] " " parts[2] > "/dev/stderr"
       inconclusive = 1
     } else {
-      print "missing declared candidate benchmark: " parts[1] " " parts[2] > "/dev/stderr"
+      print "unlisted skipped benchmark: " parts[1] " " parts[2] > "/dev/stderr"
       bad = 1
     }
+  }
+  for (key in declared) if (!observed[key] && !skipped[key]) {
+    split(key, parts, SUBSEP)
+    print "missing declared candidate benchmark: " parts[1] " " parts[2] > "/dev/stderr"
+    bad = 1
   }
   if (bad) exit 1
   if (inconclusive) exit 3

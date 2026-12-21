@@ -132,4 +132,16 @@ else
     echo "unexpected skip status $status" >&2; exit 1
   fi
 fi
+
+# A skipped child is inconclusive even when a sibling has samples.
+sed '$d' "$tmp/declared" >"$tmp/declared-complete"
+awk '{print} /^BenchmarkSame/ && !seen++ {print "--- SKIP: BenchmarkSame/slow (0.00s)"}' "$tmp/mixed" >"$tmp/mixed-skip"
+if awk -f "$here/check-declarations.awk" "$tmp/declared-complete" "$tmp/mixed-skip" >/dev/null 2>&1; then
+  echo 'accepted skipped subbenchmark with sampled sibling' >&2; exit 1
+else
+  status=$?
+  if [ "$status" -ne 3 ]; then
+    echo "unexpected mixed skip status $status" >&2; exit 1
+  fi
+fi
 printf '%s\n' 'benchmark sample checks passed'
