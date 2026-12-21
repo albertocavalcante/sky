@@ -122,3 +122,30 @@ func TestNoDuplicateUnusedDiagnosticsRegression(t *testing.T) {
 		t.Fatalf("expected one unused diagnostic, got %d", count)
 	}
 }
+
+func TestDistinctUnusedBindingsOnSameLineRemainVisible(t *testing.T) {
+	s, out := publishRecorder(t)
+	const uri = "file:///tmp/two.star"
+	s.publishDiagnostics(context.Background(), uri, "def f():\n    first = 1; second = 2\n    return None\n")
+	positions := map[protocol.Position]bool{}
+	for _, m := range decodeResponses(t, out.String()) {
+		if string(m["method"]) != `"textDocument/publishDiagnostics"` {
+			continue
+		}
+		var params protocol.PublishDiagnosticsParams
+		if err := json.Unmarshal(m["params"], &params); err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range params.Diagnostics {
+			if code, ok := d.Code.Value.(string); ok && (code == "unused" || code == "unused-variable") && d.Range.Start.Line == 1 {
+				if positions[d.Range.Start] {
+					t.Errorf("duplicate at %+v", d.Range.Start)
+				}
+				positions[d.Range.Start] = true
+			}
+		}
+	}
+	if len(positions) != 2 {
+		t.Fatalf("expected two distinct unused bindings, got %v", positions)
+	}
+}
