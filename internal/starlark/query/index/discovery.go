@@ -1,6 +1,7 @@
 package index
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,17 +17,25 @@ import (
 //   - "*.bzl" - glob in current directory
 //   - "**/*.star" - recursive glob
 func Discover(pattern string, root string) ([]string, error) {
+	return DiscoverContext(context.Background(), pattern, root)
+}
+
+// DiscoverContext is Discover with cancellation checks during traversal.
+func DiscoverContext(ctx context.Context, pattern string, root string) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// Handle Bazel-style patterns
 	if strings.HasPrefix(pattern, "//") {
-		return discoverBazelPattern(pattern, root)
+		return discoverBazelPattern(ctx, pattern, root)
 	}
 
 	// Handle glob patterns
-	return discoverGlobPattern(pattern, root)
+	return discoverGlobPattern(ctx, pattern, root)
 }
 
 // discoverBazelPattern handles Bazel-style patterns like //..., //pkg/..., //path/to/file.star
-func discoverBazelPattern(pattern string, root string) ([]string, error) {
+func discoverBazelPattern(ctx context.Context, pattern string, root string) ([]string, error) {
 	// Strip the // prefix
 	pattern = strings.TrimPrefix(pattern, "//")
 
@@ -39,8 +48,11 @@ func discoverBazelPattern(pattern string, root string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		files, err := discoverRecursive(resolved)
+		files, err := discoverRecursive(ctx, resolved)
 		for i, file := range files {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			rel, relErr := filepath.Rel(resolved, file)
 			if relErr != nil {
 				return nil, relErr
@@ -50,7 +62,7 @@ func discoverBazelPattern(pattern string, root string) ([]string, error) {
 		return files, err
 	} else if pattern == "..." {
 		// Root recursive pattern: //...
-		return discoverRecursive(root)
+		return discoverRecursive(ctx, root)
 	}
 
 	// Specific file pattern: //path/to/file.star
@@ -68,7 +80,7 @@ func discoverBazelPattern(pattern string, root string) ([]string, error) {
 	}
 
 	if info.IsDir() {
-		return discoverInDirectory(filePath)
+		return discoverInDirectory(ctx, filePath)
 	}
 
 	// Single file (regular files only: never open a FIFO, device or socket)
@@ -82,7 +94,7 @@ func discoverBazelPattern(pattern string, root string) ([]string, error) {
 // discoverGlobPattern handles glob patterns like *.bzl, lib/*.bzl, **/*.star.
 // Patterns are matched against root-relative, slash-separated paths; "**"
 // matches zero or more directories.
-func discoverGlobPattern(pattern string, root string) ([]string, error) {
+func discoverGlobPattern(ctx context.Context, pattern string, root string) ([]string, error) {
 	if !hasRecursiveSegment(pattern) {
 		// Plain glob (*.bzl, lib/*.bzl): keep filepath.Glob semantics, which
 		// follow symlinks and allow explicitly named hidden directories.
@@ -92,6 +104,9 @@ func discoverGlobPattern(pattern string, root string) ([]string, error) {
 		}
 		var result []string
 		for _, match := range matches {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			if !IsStarlarkFile(filepath.Base(match)) {
 				continue
 			}
@@ -103,14 +118,17 @@ func discoverGlobPattern(pattern string, root string) ([]string, error) {
 		}
 		return result, nil
 	}
-	return discoverRecursiveGlob(root, pattern)
+	return discoverRecursiveGlob(ctx, root, pattern)
 }
 
 // discoverRecursive finds all Starlark files recursively under a directory.
-func discoverRecursive(dir string) ([]string, error) {
+func discoverRecursive(ctx context.Context, dir string) ([]string, error) {
 	var files []string
 
 	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err != nil {
 			return err
 		}
@@ -137,7 +155,7 @@ func discoverRecursive(dir string) ([]string, error) {
 }
 
 // discoverInDirectory finds all Starlark files in a single directory (non-recursive).
-func discoverInDirectory(dir string) ([]string, error) {
+func discoverInDirectory(ctx context.Context, dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -145,6 +163,9 @@ func discoverInDirectory(dir string) ([]string, error) {
 
 	var files []string
 	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if entry.IsDir() {
 			continue
 		}
@@ -159,7 +180,7 @@ func discoverInDirectory(dir string) ([]string, error) {
 
 // discoverRecursiveGlob walks root and returns Starlark files whose
 // root-relative slash path matches pattern.
-func discoverRecursiveGlob(root string, pattern string) ([]string, error) {
+func discoverRecursiveGlob(ctx context.Context, root string, pattern string) ([]string, error) {
 	var files []string
 	explicitHidden := make(map[string]bool)
 	for _, part := range strings.Split(filepath.ToSlash(pattern), "/") {
@@ -169,6 +190,9 @@ func discoverRecursiveGlob(root string, pattern string) ([]string, error) {
 	}
 
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err != nil {
 			return err
 		}

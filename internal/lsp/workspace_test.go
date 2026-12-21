@@ -1176,3 +1176,64 @@ func TestWatchedFileBatches(t *testing.T) {
 	check(2, 0, event{a, 2}, event{b, 2})
 	check(1, 2, event{a, 3}, event{a, 1}, event{a, 3})
 }
+
+func TestWorkspaceScanCancellation(t *testing.T) {
+	root := t.TempDir()
+	createTestFile(t, root, "one.bzl", "def example():\n    pass\n")
+	index := NewWorkspaceIndex(root)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	index.buildContext(ctx, index.startScan())
+	if len(index.files) != 0 {
+		t.Fatalf("cancelled scan published %d files", len(index.files))
+	}
+}
+
+func TestWorkspaceScanCancelledOnLifecycle(t *testing.T) {
+	for _, exit := range []bool{false, true} {
+		server := NewServer(nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		server.scanCancel = cancel
+		if exit {
+			_, _ = server.handleExit(context.Background())
+		} else {
+			_, _ = server.handleShutdown(context.Background())
+			_, _ = server.handleShutdown(context.Background())
+		}
+		if ctx.Err() != context.Canceled {
+			t.Fatal("workspace context was not canceled")
+		}
+	}
+}
+
+// lifecycleParent observes the child's cancellation through context's AfterFunc
+// registration, without relying on scan timing.
+type lifecycleParent struct {
+	context.Context
+	done     chan struct{}
+	detached chan struct{}
+}
+
+func (p *lifecycleParent) Done() <-chan struct{} { return p.done }
+func (p *lifecycleParent) AfterFunc(func()) func() bool {
+	return func() bool { close(p.detached); return true }
+}
+
+func TestInitializedScanCancelledByShutdown(t *testing.T) {
+	root := t.TempDir()
+	createTestFile(t, root, "sample.bzl", "def sample():\n    pass\n")
+	server := NewServer(nil)
+	server.rootURI = pathToURI(root)
+	parent := &lifecycleParent{Context: context.Background(), done: make(chan struct{}), detached: make(chan struct{})}
+	if _, err := server.handleInitialized(parent, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.handleShutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-parent.detached:
+	default:
+		t.Fatal("shutdown did not cancel initialized scan context")
+	}
+}

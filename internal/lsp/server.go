@@ -48,7 +48,8 @@ type Server struct {
 	classifier classifier.Classifier
 
 	// Workspace index for cross-file features
-	workspace *WorkspaceIndex
+	workspace  *WorkspaceIndex
+	scanCancel context.CancelFunc
 
 	// Callbacks
 	onExit func()
@@ -351,13 +352,21 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 func (s *Server) handleInitialized(ctx context.Context, params json.RawMessage) (any, error) {
 	s.mu.Lock()
 	s.initialized = true
+	if s.scanCancel != nil {
+		s.scanCancel()
+	}
+	scanCtx, cancel := context.WithCancel(ctx)
+	if s.shutdown || s.exited {
+		cancel()
+	}
+	s.scanCancel = cancel
 	s.mu.Unlock()
 
 	log.Printf("initialized")
 
 	// Capture the scan before a subsequent notification can delete a file.
 	if w := s.ensureWorkspace(); w != nil {
-		go w.build(w.startScan())
+		go w.buildContext(scanCtx, w.startScan())
 	}
 
 	return nil, nil
@@ -366,6 +375,9 @@ func (s *Server) handleInitialized(ctx context.Context, params json.RawMessage) 
 func (s *Server) handleShutdown(ctx context.Context) (any, error) {
 	s.mu.Lock()
 	s.shutdown = true
+	if s.scanCancel != nil {
+		s.scanCancel()
+	}
 	s.mu.Unlock()
 
 	log.Printf("shutdown")
@@ -376,6 +388,9 @@ func (s *Server) handleExit(ctx context.Context) (any, error) {
 	log.Printf("exit")
 	s.mu.Lock()
 	s.exited = true
+	if s.scanCancel != nil {
+		s.scanCancel()
+	}
 	if s.shutdown {
 		s.exitCode = 0
 	} else {

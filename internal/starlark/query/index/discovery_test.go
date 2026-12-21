@@ -1,6 +1,8 @@
 package index
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -363,5 +365,41 @@ func TestIsStarlarkFileAgreesWithFilekind(t *testing.T) {
 		if got, want := IsStarlarkFile(name), filekind.IsStarlarkFile(name); got != want {
 			t.Errorf("index.IsStarlarkFile(%q) = %v, filekind says %v", name, got, want)
 		}
+	}
+}
+
+func TestDiscoverContextCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, pattern := range []string{"//...", "//pkg/...", "*.bzl", "**/*.bzl", "//file.bzl"} {
+		if _, err := DiscoverContext(ctx, pattern, t.TempDir()); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s: got %v", pattern, err)
+		}
+	}
+}
+
+type cancelAfterChecks struct {
+	context.Context
+	checks, limit int
+}
+
+func (c *cancelAfterChecks) Err() error {
+	c.checks++
+	if c.checks >= c.limit {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestDiscoverContextStopsDuringWalk(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"a.bzl", "b.bzl", "c.bzl"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x = 1\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := &cancelAfterChecks{Context: context.Background(), limit: 3}
+	if _, err := DiscoverContext(ctx, "//...", root); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
 	}
 }
