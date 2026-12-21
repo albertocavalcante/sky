@@ -192,3 +192,28 @@ func TestParseWASIPluginRunArgs(t *testing.T) {
 		t.Fatalf("args=%v", args)
 	}
 }
+
+func TestUnknownCommandDiagnostics(t *testing.T) {
+	t.Setenv("SKY_CONFIG_DIR", t.TempDir())
+	for _, arg := range []string{"--bogus", "Lint", "bogus"} {
+		var stderr bytes.Buffer
+		if code := run([]string{arg}, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "unknown command") || strings.Contains(stderr.String(), "invalid plugin name") {
+			t.Fatalf("%q: code=%d diagnostic=%q", arg, code, stderr.String())
+		}
+	}
+}
+
+func TestMissingCoreBinaryDiagnostic(t *testing.T) {
+	if getEmbeddedTool("lint") != nil {
+		t.Skip("full build")
+	}
+	t.Setenv("SKY_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if _, err := findCoreBinary("skylint"); err == nil {
+		t.Skip("standalone skylint is installed alongside test binary")
+	}
+	var stderr bytes.Buffer
+	if code := run([]string{"lint", "x.bzl"}, io.Discard, &stderr); code != 1 || !strings.Contains(stderr.String(), "skylint") || !strings.Contains(stderr.String(), "not found") || !strings.Contains(stderr.String(), "PATH") || strings.Contains(stderr.String(), "unknown command") {
+		t.Fatalf("code=%d diagnostic=%q", code, stderr.String())
+	}
+}

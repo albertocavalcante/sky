@@ -88,7 +88,7 @@ func runCoreCommand(name string, args []string, stdout, stderr io.Writer) int {
 	path, err := findCoreBinary(binary)
 	if err != nil {
 		// Fall back to plugin system
-		return runInstalledPlugin(append([]string{name}, args...), stdout, stderr)
+		return runInstalledPluginWithCapabilities(append([]string{name}, args...), plugins.WASICapabilities{}, binary, stdout, stderr)
 	}
 
 	cmd := exec.Command(path, args...)
@@ -251,7 +251,7 @@ func runPluginRun(args []string, stdout, stderr io.Writer) int {
 		writef(stderr, "sky: %v\n", err)
 		return 2
 	}
-	return runInstalledPluginWithCapabilities(pluginArgs, caps, stdout, stderr)
+	return runInstalledPluginWithCapabilities(pluginArgs, caps, "", stdout, stderr)
 }
 
 func runPluginList(args []string, stdout, stderr io.Writer) int {
@@ -586,10 +586,14 @@ func runMarketplaceRemove(args []string, stdout, stderr io.Writer) int {
 }
 
 func runInstalledPlugin(args []string, stdout, stderr io.Writer) int {
-	return runInstalledPluginWithCapabilities(args, plugins.WASICapabilities{}, stdout, stderr)
+	if plugins.ValidateName(args[0]) != nil {
+		printUnknownCommandHelp(stderr, args[0])
+		return 2
+	}
+	return runInstalledPluginWithCapabilities(args, plugins.WASICapabilities{}, "", stdout, stderr)
 }
 
-func runInstalledPluginWithCapabilities(args []string, caps plugins.WASICapabilities, stdout, stderr io.Writer) int {
+func runInstalledPluginWithCapabilities(args []string, caps plugins.WASICapabilities, missingCoreBinary string, stdout, stderr io.Writer) int {
 	store, err := plugins.DefaultStore()
 	if err != nil {
 		writef(stderr, "sky: %v\n", err)
@@ -602,6 +606,14 @@ func runInstalledPluginWithCapabilities(args []string, caps plugins.WASICapabili
 		return 1
 	}
 	if plugin == nil {
+		if missingCoreBinary != "" {
+			if exe, err := os.Executable(); err == nil {
+				writef(stderr, "sky: tool %q not found in %q or on PATH\n", missingCoreBinary, filepath.Dir(exe))
+			} else {
+				writef(stderr, "sky: tool %q not found beside sky or on PATH\n", missingCoreBinary)
+			}
+			return 1
+		}
 		printUnknownCommandHelp(stderr, args[0])
 		return 2
 	}
@@ -632,9 +644,11 @@ func printUnknownCommandHelp(w io.Writer, cmdName string) {
 		writeln(w)
 	}
 
-	writeln(w, "To install a plugin:")
-	writef(w, "  sky plugin install %s\n", cmdName)
-	writef(w, "  sky plugin search %s\n", cmdName)
+	if plugins.ValidateName(cmdName) == nil {
+		writeln(w, "To install a plugin:")
+		writef(w, "  sky plugin install %s\n", cmdName)
+		writef(w, "  sky plugin search %s\n", cmdName)
+	}
 }
 
 type commandSuggestion struct {
