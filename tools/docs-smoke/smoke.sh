@@ -32,6 +32,9 @@ require_example docs/website/src/content/docs/tools/skyquery.mdx "skyquery --out
 require_example docs/website/src/content/docs/tools/skyquery.mdx "jq '.results[] | select(.module | startswith(\"@\"))'"
 require_example docs/website/src/content/docs/tools/skyquery.mdx "jq '.results[] | select((.docstring // \"\") == \"\") | .name'"
 require_example docs/website/src/content/docs/tools/skyrepl.mdx "skyrepl -e '1 + 1'"
+require_example docs/website/src/content/docs/tools/skyrepl.mdx "skyrepl -e 'math.pow(2, 10)'"
+require_example docs/website/src/content/docs/tools/skyrepl.mdx 'math.fabs(x)'
+require_example docs/website/src/content/docs/tools/skyquery.mdx "skyquery --output=location 'defs(//...)'"
 require_example docs/website/src/content/docs/tools/skydoc.mdx 'skydoc lib.star'
 require_example docs/website/src/content/docs/tools/skydoc.mdx 'skydoc -o docs/lib.md lib.star'
 require_example docs/website/src/content/docs/tools/skydoc.mdx 'skydoc -format json lib.star'
@@ -100,6 +103,8 @@ expect_exit 1 skyfmt --check .
 rm unformatted.star
 expect_exit 0 skyquery 'defs(//...)'
 grep -Fq 'answer' "$task_tmp/stdout"
+expect_exit 0 skyquery --output=location 'defs(//...)'
+grep -Eq '^file[.]star:[0-9]+: answer$' "$task_tmp/stdout"
 cat >defs.bzl <<'STAR'
 def rule_fn():
     pass
@@ -126,6 +131,29 @@ skyquery --output=json 'defs(//...)' | jq '.results[] | select((.docstring // ""
 grep -Fq 'test_add' "$task_tmp/undocumented.txt"
 expect_exit 0 skyrepl -e '1 + 1'
 grep -Fxq '2' "$task_tmp/stdout"
+expect_exit 0 skyrepl -e 'math.pow(2, 10)'
+grep -Fxq '1024.0' "$task_tmp/stdout"
+expect_exit 0 skyrepl -e 'math.fabs(-3)'
+grep -Fxq '3.0' "$task_tmp/stdout"
+cat >while.star <<'STAR'
+def count():
+    n = 0
+    while n < 2:
+        n += 1
+    return n
+print(count())
+STAR
+expect_exit 0 skyrepl -recursion while.star
+grep -Fxq '2' "$task_tmp/stdout"
+# Run the setup/teardown example directly from the documentation page.
+awk '/^### Setup and Teardown$/ { section=1; next } section && /^```starlark$/ { copy=1; next } copy && /^```$/ { exit } copy { print }' "$repo/docs/website/src/content/docs/tools/skytest.mdx" >hooks_test.star
+test -s hooks_test.star
+expect_exit 0 skytest hooks_test.star
+grep -Fq 'PASS  test_query' "$task_tmp/stdout"
+expect_exit 0 skytest tests/math_test.star
+grep -Fq 'PASS  test_add' "$task_tmp/stdout"
+expect_exit 0 skytest -json tests/math_test.star
+jq -e '.passed == 1 and .failed == 0 and .files == 1 and (.duration_ms | type == "number") and .results[0].tests[0].name == "test_add" and (.results[0].tests[0].duration_ms | type == "number")' "$task_tmp/stdout" >/dev/null
 cp file.star lib.star
 mkdir docs
 expect_exit 0 skydoc lib.star

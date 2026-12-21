@@ -160,7 +160,7 @@ func (f *Formatter) formatLocation(w io.Writer, result Result) error {
 	)
 
 	for _, item := range sorted {
-		if _, err := fmt.Fprintf(w, "//%s:%d: %s\n", item.File(), item.Line(), item.Name()); err != nil {
+		if _, err := fmt.Fprintf(w, "%s:%d: %s\n", item.File(), item.Line(), item.Name()); err != nil {
 			return err
 		}
 	}

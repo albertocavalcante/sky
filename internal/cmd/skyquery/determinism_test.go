@@ -57,7 +57,7 @@ func runQuery(t *testing.T, dir, format, q string) string {
 func TestRun_AllLoadsKeepsEveryLoadingFile(t *testing.T) {
 	dir := writeFixture(t)
 	out := runQuery(t, dir, "location", "allloads(//...)")
-	for _, want := range []string{"//app/BUILD:1: //lib:defs.bzl", "//x.bzl:1: //lib:defs.bzl"} {
+	for _, want := range []string{"app/BUILD:1: //lib:defs.bzl", "x.bzl:1: //lib:defs.bzl"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("allloads(//...) missing %q\noutput:\n%s", want, out)
 		}

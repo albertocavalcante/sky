@@ -141,7 +141,7 @@ helper_function
 
 ### location
 
-Outputs file:line: name format:
+Outputs `file:line: name`, with paths relative to the workspace root (selected by `--workspace`):
 
 ```bash
 $ skyquery --output=location 'defs(//lib/...)'

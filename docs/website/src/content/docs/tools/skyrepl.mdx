@@ -28,7 +28,7 @@ skyrepl -e '1 + 1'
 # Preload a file, then start REPL
 skyrepl -preload lib.star
 
-# Enable recursion and while loops
+# Enable recursion and while loops inside functions
 skyrepl -recursion
 
 # Show environment on exit
@@ -42,7 +42,7 @@ skyrepl -showenv script.star
 | `-e` | Evaluate expression and exit |
 | `-preload` | Comma-separated files to preload |
 | `-showenv` | Print final environment on exit |
-| `-recursion` | Allow recursion and while statements |
+| `-recursion` | Allow recursion and while statements inside functions |
 | `-version` | Print version and exit |
 
 ## Interactive Mode
@@ -120,7 +120,7 @@ skyrepl includes three built-in modules from the starlark-go standard library:
 | `math.floor(x)` | Largest integer less than or equal to x |
 | `math.sqrt(x)` | Square root of x |
 | `math.pow(x, y)` | x raised to power y |
-| `math.abs(x)` | Absolute value of x |
+| `math.fabs(x)` | Absolute value of x |
 | `math.pi` | Pi constant |
 | `math.e` | Euler's number |
 
@@ -207,8 +207,8 @@ $ skyrepl -preload utils.star
 Evaluate a single expression and exit:
 
 ```bash
-$ skyrepl -e '2 ** 10'
-1024
+$ skyrepl -e 'math.pow(2, 10)'
+1024.0
 
 $ skyrepl -e '[x for x in range(10) if x % 2 == 0]'
 [0, 2, 4, 6, 8]

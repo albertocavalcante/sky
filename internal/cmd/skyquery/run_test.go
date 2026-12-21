@@ -314,7 +314,7 @@ func TestAllLoadsFormatsProvenance(t *testing.T) {
 					}
 				}
 			case "location":
-				for _, line := range []string{"//a.bzl:2: //:b.bzl", "//b.bzl:3: //:c.bzl", "//c.bzl:4: //:a.bzl"} {
+				for _, line := range []string{"a.bzl:2: //:b.bzl", "b.bzl:3: //:c.bzl", "c.bzl:4: //:a.bzl"} {
 					if !strings.Contains(got, line) {
 						t.Errorf("missing %s: %s", line, got)
 					}
