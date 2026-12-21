@@ -3,6 +3,8 @@ package checker
 import (
 	"maps"
 
+	"go.starlark.net/syntax"
+
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -13,6 +15,9 @@ import (
 // still reported as errors.
 func OptionsFor(p builtins.EnvironmentProvider, dialect string, kind filekind.Kind) Options {
 	opts := DefaultOptions()
+	if dialect == "bazel" && kind == filekind.KindBUILD {
+		opts.FileOptions = &syntax.FileOptions{Set: true, TopLevelControl: true}
+	}
 	if p == nil {
 		return opts
 	}

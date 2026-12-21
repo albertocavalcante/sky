@@ -1,6 +1,11 @@
 package checker
 
-import "testing"
+import (
+	"strings"
+
+	"go.starlark.net/syntax"
+	"testing"
+)
 
 func checkSrc(t *testing.T, src string) []Diagnostic {
 	t.Helper()
@@ -74,5 +79,66 @@ func TestChecker_ParamsAndLoopVarsNotUnused(t *testing.T) {
 		if d.Code == "unused" {
 			t.Errorf("unexpected unused: %v", d)
 		}
+	}
+}
+
+func TestIssue215OptionsAndUnused(t *testing.T) {
+	opts := DefaultOptions()
+	opts.Predeclared["host"] = true
+	c := New(opts)
+	delete(opts.Predeclared, "host")
+	diags, err := c.CheckFile("x.star", []byte("host()\ndef f():\n    def inner(): pass\n    inner = 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range diags {
+		if d.Code == "undefined" {
+			t.Errorf("options alias: %+v", d)
+		}
+		if d.Code == "unused" && d.End == d.Pos {
+			t.Errorf("empty range: %+v", d)
+		}
+	}
+	found := false
+	for _, d := range diags {
+		if d.Code == "unused" && strings.Contains(d.Message, "inner") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("unused nested binding missed: %+v", diags)
+	}
+}
+
+func TestIssue215FileOptionsAndLoadDiagnostics(t *testing.T) {
+	opts := DefaultOptions()
+	opts.FileOptions = &syntax.FileOptions{Set: true, TopLevelControl: true}
+	c := New(opts)
+	opts.FileOptions.TopLevelControl = false
+	got, err := c.CheckFile("BUILD", []byte("load(\"//:defs.bzl\", \"unused\")\nfor x in [1]:\n    print(x)\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range got {
+		if d.Severity == SeverityError {
+			t.Errorf("unexpected error: %+v", d)
+		}
+		if d.Code == "unused" && strings.Contains(d.Message, "loaded symbol") {
+			found = true
+			if d.End == d.Pos {
+				t.Error("missing end")
+			}
+		}
+	}
+	if !found {
+		t.Errorf("missing unused load: %+v", got)
+	}
+}
+
+func TestIssue215UndefinedDiagnosticEnd(t *testing.T) {
+	got := checkSrc(t, "missing\n")
+	if len(got) != 1 || got[0].Code != "undefined" || got[0].End.Col-got[0].Pos.Col != int32(len("missing")) {
+		t.Fatalf("diagnostics = %+v", got)
 	}
 }

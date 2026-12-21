@@ -26,8 +26,6 @@ func (c *DefaultClassifier) Classify(path string) (Classification, error) {
 // dialectFor picks the dialect for a file already classified by kind.
 func dialectFor(base string, kind filekind.Kind) string {
 	switch {
-	case base == "REPO.bazel" || base == "VENDOR.bazel":
-		return "bazel"
 	case filepath.Ext(base) == ".plz":
 		// Please Build reuses KindBUILD but is not Bazel.
 		return "starlark"

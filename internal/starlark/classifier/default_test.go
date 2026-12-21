@@ -50,7 +50,7 @@ func TestDefaultClassifier_Classify(t *testing.T) {
 		{name: "zlib.BUILD", path: "third_party/zlib.BUILD", wantDialect: "bazel", wantFileKind: filekind.KindBUILD},
 		{name: "deps.MODULE.bazel", path: "deps.MODULE.bazel", wantDialect: "bazel", wantFileKind: filekind.KindMODULE},
 		{name: "WORKSPACE.bzlmod", path: "WORKSPACE.bzlmod", wantDialect: "bazel", wantFileKind: filekind.KindWORKSPACE},
-		{name: "REPO.bazel", path: "REPO.bazel", wantDialect: "bazel", wantFileKind: filekind.KindStarlark},
+		{name: "REPO.bazel", path: "REPO.bazel", wantDialect: "bazel", wantFileKind: filekind.KindREPO},
 		{name: "README.BUILD.md", path: "README.BUILD.md", wantDialect: "starlark", wantFileKind: filekind.KindUnknown},
 
 		// Bazel .bzl files
@@ -448,6 +448,25 @@ func BenchmarkDefaultClassifier_Classify(b *testing.B) {
 		_, err := classifier.Classify(path)
 		if err != nil {
 			b.Fatalf("Classify(%q) failed: %v", path, err)
+		}
+	}
+}
+
+func TestIssue215ChainSkipsUnknown(t *testing.T) {
+	custom := ClassifierFunc(func(string) (Classification, error) {
+		return Classification{Dialect: "custom", FileKind: filekind.KindBzl}, nil
+	})
+	got, err := NewChainClassifier(NewDefaultClassifier(), custom).Classify("custom.ext")
+	if err != nil || got.Dialect != "custom" {
+		t.Errorf("got %+v %v", got, err)
+	}
+}
+
+func TestRepoVendorDistinctKinds(t *testing.T) {
+	for _, tc := range []struct{ file, kind string }{{"REPO.bazel", "REPO"}, {"VENDOR.bazel", "VENDOR"}} {
+		got, err := NewDefaultClassifier().Classify(tc.file)
+		if err != nil || got.Dialect != "bazel" || string(got.FileKind) != tc.kind {
+			t.Errorf("%s: %+v, %v", tc.file, got, err)
 		}
 	}
 }

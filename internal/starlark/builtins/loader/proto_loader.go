@@ -86,12 +86,13 @@ func (p *ProtoProvider) injectTestData(filename string, data []byte) {
 // Builtins implements the Provider interface.
 // Returns builtin definitions for the specified dialect and file kind.
 func (p *ProtoProvider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtins, error) {
+	dialect = strings.ToLower(dialect)
 	// Check cache first
 	p.mu.RLock()
 	if dialectCache, ok := p.cache[dialect]; ok {
 		if cached, ok := dialectCache[kind]; ok {
 			p.mu.RUnlock()
-			return cached, nil
+			return cached.Clone(), nil
 		}
 	}
 	p.mu.RUnlock()
@@ -125,13 +126,13 @@ func (p *ProtoProvider) Builtins(dialect string, kind filekind.Kind) (builtins.B
 	p.cache[dialect][kind] = result
 	p.mu.Unlock()
 
-	return result, nil
+	return result.Clone(), nil
 }
 
 // SupportedDialects implements the Provider interface.
 // Returns the list of dialects this provider supports.
 func (p *ProtoProvider) SupportedDialects() []string {
-	return []string{"bazel", "buck2", "starlark"}
+	return []string{"bazel"}
 }
 
 // protoFilename maps a dialect and file kind to a proto filename.
@@ -254,6 +255,9 @@ func (p *ProtoProvider) convertProtoToBuiltins(pb *builtinspb.Builtins) builtins
 			// If the field has a callable, it's a method
 			if pbField.Callable != nil {
 				method := p.convertCallableToSignature(pbField.GetName(), pbField.Callable)
+				if method.Doc == "" {
+					method.Doc = pbField.GetDoc()
+				}
 				typeDef.Methods = append(typeDef.Methods, method)
 			} else {
 				// Otherwise, it's a regular field
@@ -269,6 +273,9 @@ func (p *ProtoProvider) convertProtoToBuiltins(pb *builtinspb.Builtins) builtins
 		if pbValue.Callable != nil {
 			// It's a function
 			fn := p.convertCallableToSignature(pbValue.GetName(), pbValue.Callable)
+			if fn.Doc == "" {
+				fn.Doc = pbValue.GetDoc()
+			}
 			result.Functions = append(result.Functions, fn)
 		} else {
 			// It's a global variable/constant

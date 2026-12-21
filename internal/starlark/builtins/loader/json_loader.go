@@ -74,12 +74,13 @@ func (p *JSONProvider) injectTestData(filename string, data []byte) {
 // Builtins implements the Provider interface.
 // Returns builtin definitions for the specified dialect and file kind.
 func (p *JSONProvider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtins, error) {
+	dialect = strings.ToLower(dialect)
 	// Check cache first
 	p.mu.RLock()
 	if dialectCache, ok := p.cache[dialect]; ok {
 		if cached, ok := dialectCache[kind]; ok {
 			p.mu.RUnlock()
-			return cached, nil
+			return cached.Clone(), nil
 		}
 	}
 	p.mu.RUnlock()
@@ -110,13 +111,13 @@ func (p *JSONProvider) Builtins(dialect string, kind filekind.Kind) (builtins.Bu
 	p.cache[dialect][kind] = result
 	p.mu.Unlock()
 
-	return result, nil
+	return result.Clone(), nil
 }
 
 // SupportedDialects implements the Provider interface.
 // Returns the list of dialects this provider supports.
 func (p *JSONProvider) SupportedDialects() []string {
-	return []string{"bazel", "buck2", "starlark"}
+	return []string{"starlark"}
 }
 
 // jsonFilename maps a dialect and file kind to a JSON filename.

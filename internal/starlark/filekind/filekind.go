@@ -27,6 +27,10 @@ const (
 	KindWORKSPACE Kind = "WORKSPACE"
 	// KindMODULE represents MODULE.bazel files (bzlmod).
 	KindMODULE Kind = "MODULE"
+	// KindREPO represents REPO.bazel files.
+	KindREPO Kind = "REPO"
+	// KindVENDOR represents VENDOR.bazel files.
+	KindVENDOR Kind = "VENDOR"
 	// KindBzlmod represents .bzl files used in bzlmod extensions.
 	KindBzlmod Kind = "bzlmod"
 
@@ -52,7 +56,7 @@ func (k Kind) String() string {
 // (e.g., BUILD, WORKSPACE, MODULE.bazel, BUCK).
 func (k Kind) IsTopLevel() bool {
 	switch k {
-	case KindBUILD, KindWORKSPACE, KindMODULE, KindBUCK:
+	case KindBUILD, KindWORKSPACE, KindMODULE, KindREPO, KindVENDOR, KindBUCK:
 		return true
 	}
 	return false
@@ -71,7 +75,7 @@ func (k Kind) IsExtension() bool {
 // IsBazel returns true if this kind is a Bazel-specific file type.
 func (k Kind) IsBazel() bool {
 	switch k {
-	case KindBUILD, KindBzl, KindWORKSPACE, KindMODULE, KindBzlmod:
+	case KindBUILD, KindBzl, KindWORKSPACE, KindMODULE, KindREPO, KindVENDOR, KindBzlmod:
 		return true
 	}
 	return false
@@ -95,6 +99,8 @@ func AllKinds() []Kind {
 		KindBzl,
 		KindWORKSPACE,
 		KindMODULE,
+		KindREPO,
+		KindVENDOR,
 		KindBzlmod,
 		KindBUCK,
 		KindBzlBuck,
@@ -137,7 +143,11 @@ func FromFilename(name string) Kind {
 		return KindMODULE
 	case "BUCK":
 		return KindBUCK
-	case "Tiltfile", "REPO.bazel", "VENDOR.bazel":
+	case "REPO.bazel":
+		return KindREPO
+	case "VENDOR.bazel":
+		return KindVENDOR
+	case "Tiltfile":
 		return KindStarlark
 	}
 

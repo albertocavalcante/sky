@@ -138,7 +138,7 @@ func checkerDiagnosticToLSPIn(content string, d checker.Diagnostic) protocol.Dia
 	startChar := col(int(d.Pos.Line), int(d.Pos.Col))
 	endLine := startLine
 	endChar := startChar + 1 // Default to single character
-	if d.End.Line > 0 {
+	if d.End.Line > d.Pos.Line || (d.End.Line == d.Pos.Line && d.End.Col > d.Pos.Col) {
 		endLine = uint32(d.End.Line - 1)
 		if d.End.Col > 0 {
 			endChar = col(int(d.End.Line), int(d.End.Col))

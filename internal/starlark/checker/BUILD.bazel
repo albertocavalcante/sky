@@ -28,5 +28,6 @@ go_test(
     deps = [
         "//internal/starlark/builtins",
         "//internal/starlark/filekind",
+        "@net_starlark_go//syntax",
     ],
 )

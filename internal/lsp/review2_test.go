@@ -255,3 +255,12 @@ func TestExitNotBlockedByStalledClient(t *testing.T) {
 		t.Error("exit was never processed")
 	}
 }
+
+func TestCheckerDiagnosticUnknownEndKeepsVisibleRange(t *testing.T) {
+	pos := posAt(1, 2)
+	d := checker.Diagnostic{Pos: pos, End: pos}
+	got := checkerDiagnosticToLSPIn("abc", d)
+	if got.Range.Start.Character != 1 || got.Range.End.Character != 2 {
+		t.Errorf("range = %+v", got.Range)
+	}
+}

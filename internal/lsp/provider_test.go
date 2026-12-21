@@ -232,3 +232,19 @@ func TestCustomProviderClassification(t *testing.T) {
 		t.Error("custom provider should receive host classification only when explicitly configured")
 	}
 }
+
+type failedWithHoverFallback struct{}
+
+func (failedWithHoverFallback) Builtins(string, filekind.Kind) (builtins.Builtins, error) {
+	return builtins.Builtins{}, errors.New("missing")
+}
+func (failedWithHoverFallback) SupportedDialects() []string { return nil }
+func (failedWithHoverFallback) HoverFallback(_ string, _ filekind.Kind, name string) builtins.Builtins {
+	return builtins.Builtins{Functions: []builtins.Signature{{Name: name, Doc: "fallback docs"}}}
+}
+func TestHoverFallbackAfterProviderError(t *testing.T) {
+	server := NewServerWithProvider(nil, failedWithHoverFallback{})
+	if got := server.getBuiltinHover("x", "file:///test.star"); !strings.Contains(got, "fallback docs") {
+		t.Errorf("got %q", got)
+	}
+}

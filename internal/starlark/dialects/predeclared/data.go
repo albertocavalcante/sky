@@ -67,8 +67,8 @@ var bazelEnvironments = map[filekind.Kind]builtins.Environment{
 		"override_repo", "register_execution_platforms", "register_toolchains",
 		"single_version_override", "use_extension", "use_repo", "use_repo_rule",
 	}},
-	// REPO.bazel and VENDOR.bazel; the classifier gives both this kind.
-	filekind.KindStarlark: {Names: []string{"ignore", "ignore_directories", "pin", "repo"}},
+	filekind.KindREPO:   {Names: []string{"ignore_directories", "repo"}},
+	filekind.KindVENDOR: {Names: []string{"ignore", "pin"}},
 }
 
 var bzlGlobals = []string{

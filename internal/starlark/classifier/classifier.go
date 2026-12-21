@@ -58,8 +58,11 @@ func (c *ChainClassifier) Classify(path string) (Classification, error) {
 	var lastErr error
 	for _, cl := range c.classifiers {
 		class, err := cl.Classify(path)
-		if err == nil {
+		if err == nil && class.FileKind != filekind.KindUnknown {
 			return class, nil
+		}
+		if err == nil {
+			continue
 		}
 		lastErr = err
 	}

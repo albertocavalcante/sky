@@ -201,12 +201,10 @@ func (s *Server) getBuiltinHover(word string, uri string) string {
 	dialect, kind := s.getDialectAndKind(uri)
 
 	b, err := s.builtins.Builtins(dialect, kind)
-	if err != nil {
-		return ""
-	}
-
-	if hover := formatBuiltinHover(b, word); hover != "" {
-		return hover
+	if err == nil {
+		if hover := formatBuiltinHover(b, word); hover != "" {
+			return hover
+		}
 	}
 	if fallback, ok := s.builtins.(builtins.HoverFallback); ok {
 		return formatBuiltinHover(fallback.HoverFallback(dialect, kind, word), word)
