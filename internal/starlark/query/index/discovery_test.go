@@ -180,7 +180,7 @@ func TestDiscover(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Failed to make path relative: %v", err)
 				}
-				relPaths = append(relPaths, rel)
+				relPaths = append(relPaths, filepath.ToSlash(rel))
 			}
 
 			// Sort both for comparison
