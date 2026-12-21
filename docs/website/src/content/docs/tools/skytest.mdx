@@ -70,7 +70,7 @@ features. Run `skytest -h` to see the flags your installed version supports.
 | `-j` | Number of parallel test files: `auto` uses available CPUs, a positive integer sets the worker count (default: from config or `1`) |
 | `-bail`, `-x` | Fail fast on test failure |
 | `-timeout` | Timeout per test, such as `10s`; `0` disables it (default: from config or `30s`) |
-| `-prelude` | Load shared Starlark helpers before tests; repeat for multiple files, appended after configured preludes |
+| `-prelude` | Load shared Starlark helpers before tests; repeat for multiple files, appended after configured preludes; CLI paths use the current directory, while configured paths use the config directory |
 | `-watch`, `-w` | Watch for file changes and rerun tests |
 | `-affected-only` | In watch mode, rerun only tests affected by changes |
 | `-update-snapshots`, `-u` | Update snapshots instead of comparing against existing ones |

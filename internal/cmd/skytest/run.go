@@ -214,6 +214,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 	var cfg *skyconfig.Config
+	configPath := configFlag
 	if configFlag != "" {
 		var err error
 		cfg, err = skyconfig.LoadConfigWithTimeout(configFlag, configTimeoutFlag)
@@ -222,7 +223,6 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			return exitError
 		}
 	} else {
-		var configPath string
 		var err error
 		cfg, configPath, err = skyconfig.DiscoverConfigWithTimeout("", configTimeoutFlag)
 		if err != nil {
@@ -275,8 +275,15 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		effectivePrefix = prefixFlag
 	}
 
-	// Prelude: config + CLI (additive)
-	effectivePreludes := append([]string{}, cfg.Test.Prelude...)
+	// Config paths are relative to the config file, while command-line paths
+	// remain relative to the caller's working directory.
+	effectivePreludes := make([]string, 0, len(cfg.Test.Prelude)+len(preludeFlags))
+	for _, path := range cfg.Test.Prelude {
+		if configPath != "" && !filepath.IsAbs(path) {
+			path = filepath.Join(filepath.Dir(configPath), path)
+		}
+		effectivePreludes = append(effectivePreludes, path)
+	}
 	effectivePreludes = append(effectivePreludes, preludeFlags...)
 
 	// FailFast: CLI > config

@@ -2162,3 +2162,41 @@ func TestBailAliasesUseLastFlag(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigPreludeRelativeToConfigFile(t *testing.T) {
+	root := t.TempDir()
+	tests := filepath.Join(root, "tests")
+	if err := os.Mkdir(tests, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{
+		filepath.Join(root, "sky.toml"):     "[test]\nprelude = [\"helpers.star\"]\n",
+		filepath.Join(root, "helpers.star"): "ROOT_VALUE = 1\n",
+		filepath.Join(tests, "cli.star"):    "CLI_VALUE = 2\n",
+		filepath.Join(tests, "a_test.star"): "def test_values():\n    assert.eq(ROOT_VALUE + CLI_VALUE, 3)\n",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(tests)
+	for _, tc := range []struct {
+		name, env string
+		args      []string
+	}{
+		{"discovered", "", []string{"--prelude=cli.star", "a_test.star"}},
+		{"explicit", "", []string{"--config=../sky.toml", "--prelude=cli.star", "a_test.star"}},
+		{"environment", "../sky.toml", []string{"--prelude=cli.star", "a_test.star"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SKY_CONFIG", tc.env)
+			var out, stderr bytes.Buffer
+			if code := RunWithIO(context.Background(), tc.args, nil, &out, &stderr); code != exitOK {
+				t.Fatalf("exit=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
+			}
+			if !strings.Contains(out.String(), "1 passed") {
+				t.Fatalf("stdout=%q", out.String())
+			}
+		})
+	}
+}
