@@ -15,6 +15,9 @@ permissions:
 
 jobs:
   regenerate:
+    # This job mints private module tokens and executes checkout code. Fork PRs
+    # must not run it; their unprivileged checks run elsewhere.
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     name: Regenerate Bazel builtin data
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -35,6 +38,9 @@ jobs:
           chmod 755 "$SKY_CI_BIN/bazel"
       - name: Test extractor and regenerate data
         run: |
+          printf 'Checkout commit: %s\n' "$(git rev-parse HEAD)"
+          bazel --version
+          sha256sum "$SKY_CI_BIN/bazel"
           go test ./tools/extract-bazel-builtins
           bash tools/extract-bazel-builtins/regenerate.sh "$SKY_CI_SCRATCH/bazel-builtins"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
