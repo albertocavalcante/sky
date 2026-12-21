@@ -597,15 +597,22 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, "-update and -update-file are mutually exclusive")
 	}
 	updating := update || len(updateFiles) > 0
-	allow, err := loadAllowlistFor(allowPath, updating, selectedOracle)
+	var allow []AllowEntry
+	var err error
+	if selectedOracle == oracleName {
+		allow, err = loadAllowlist(allowPath, updating)
+	} else {
+		allow, err = loadAllowlistFor(allowPath, updating, selectedOracle)
+	}
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
-	dialect := "bazel"
-	if selectedOracle == buckOracle {
-		dialect = "buck2"
+	var files []corpusFile
+	if selectedOracle == oracleName {
+		files, err = loadCorpus(corpus)
+	} else {
+		files, err = loadCorpusFor(corpus, "buck2")
 	}
-	files, err := loadCorpusFor(corpus, dialect)
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
