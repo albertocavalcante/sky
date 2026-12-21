@@ -135,7 +135,36 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 	defer cache.put(scratch)
 	tree := scratch.file
 	orig := slices.Clone(tree.Stmt)
+	// buildtools attr-cfg removes an argument through a shallow copy of the
+	// call, mutating the original backing slice. Save its slots so the fix
+	// verifier sees the unmodified tree.
+	var callArgs map[*build.CallExpr][]build.Expr
+	if name == "attr-cfg" {
+		callArgs = make(map[*build.CallExpr][]build.Expr)
+		build.Walk(tree, func(expr build.Expr, _ []build.Expr) {
+			if call, ok := expr.(*build.CallExpr); ok {
+				callArgs[call] = slices.Clone(call.List)
+			}
+		})
+	}
 	found := check(tree)
+	if callArgs != nil {
+		// Detach replacement argument lists before restoring the originals;
+		// their slices may share the same backing array.
+		for _, finding := range found {
+			if finding == nil {
+				continue
+			}
+			for _, replacement := range finding.Replacement {
+				if call, ok := replacement.New.(*build.CallExpr); ok {
+					call.List = slices.Clone(call.List)
+				}
+			}
+		}
+		for call, args := range callArgs {
+			copy(call.List, args)
+		}
+	}
 
 	facts := newFileFacts(pristine, content, name)
 	var fixes *fixSynthesizer
