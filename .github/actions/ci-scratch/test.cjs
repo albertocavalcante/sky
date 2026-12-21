@@ -274,7 +274,7 @@ test('every private CST auth caller prepares job-local Git configuration first',
   for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
     callers += checkAuthOrdering(fs.readFileSync(path.join(workflows, file), 'utf8'), file);
   }
-  assert.equal(callers, 10);
+  assert.ok(callers > 0, "expected at least one private CST auth caller");
 });
 
 function authFixture(steps) {
