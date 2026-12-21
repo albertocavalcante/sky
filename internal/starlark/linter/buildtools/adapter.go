@@ -98,20 +98,51 @@ func ruleCalls(f *build.File) []*build.CallExpr {
 	return calls
 }
 
+// Rules not in this reviewed portable subset depend on Bazel semantics or
+// conventions. In particular native migrations and integer division cannot
+// safely be applied to Buck2, Please, or generic Starlark.
+var portableWarnings = map[string]bool{
+	"confusing-name":            true,
+	"function-docstring":        true,
+	"function-docstring-args":   true,
+	"function-docstring-header": true,
+	"function-docstring-return": true,
+	"load":                      true,
+	"module-docstring":          true,
+	"name-conventions":          true,
+	"no-effect":                 true,
+	"redefined-variable":        true,
+	"uninitialized":             true,
+	"unreachable":               true,
+	"unsorted-dict-items":       true, // deliberately opt-in; dict order is observable
+	"unused-variable":           true,
+}
+
 func newRule(name string, cache *treeCache) *linter.Rule {
+	var dialects []string
+	if !portableWarnings[name] {
+		dialects = []string{"bazel"}
+	}
 	return &linter.Rule{
-		Name:     name,
-		Doc:      getWarningDoc(name),
-		URL:      getWarningURL(name),
-		Category: categorizeWarning(name),
-		Severity: linter.SeverityWarning,
-		AutoFix:  warningAutoFix[name],
+		Name:              name,
+		Doc:               getWarningDoc(name),
+		URL:               getWarningURL(name),
+		Category:          categorizeWarning(name),
+		Severity:          linter.SeverityWarning,
+		AutoFix:           warningAutoFix[name],
+		DisabledByDefault: !slices.Contains(warn.DefaultWarnings, name),
+		Dialects:          dialects,
 		Run: func(pass *linter.Pass) (any, error) {
 			findings, err := runWarning(cache, pass.File, pass.Content, name, buildtoolsCheck(name, pass.ReadFile))
 			if err != nil {
 				return nil, err
 			}
 			for _, f := range findings {
+				// A generic host may execute side effects while loading a
+				// module, so removing an unused load is not semantics-safe.
+				if name == "load" && pass.Dialect != "bazel" {
+					f.Replacement = nil
+				}
 				pass.Report(f)
 			}
 			return nil, nil

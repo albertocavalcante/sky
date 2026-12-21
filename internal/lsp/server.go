@@ -136,7 +136,10 @@ func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, pro
 	// Set up linter with buildtools rules
 	registry := linter.NewRegistry()
 	_ = registry.Register(buildtools.AllRules()...)
-	lintDriver := linter.NewDriver(registry)
+	lintClassifier := classifier.ClassifierFunc(func(path string) (classifier.Classification, error) {
+		return classify(cls, path), nil
+	})
+	lintDriver := linter.NewDriverWithClassifier(registry, lintClassifier)
 
 	return &Server{
 		logger: logger, documents: make(map[string]*Document),

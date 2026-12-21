@@ -18,6 +18,7 @@ go_library(
 go_test(
     name = "skylint_test",
     srcs = [
+        "dialect_safety_test.go",
         "discovery_failures_test.go",
         "discovery_test.go",
         "fix_unix_test.go",
@@ -26,5 +27,8 @@ go_test(
         "unreadable_unix_test.go",
     ],
     embed = [":skylint"],
-    deps = ["//internal/starlark/linter"],
+    deps = [
+        "//internal/starlark/linter",
+        "//internal/starlark/tester",
+    ],
 )

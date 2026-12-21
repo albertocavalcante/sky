@@ -41,6 +41,12 @@ type Rule struct {
 	// AutoFix indicates whether this rule can automatically fix issues.
 	AutoFix bool
 
+	// DisabledByDefault keeps a rule discoverable but requires explicit enablement.
+	DisabledByDefault bool
+
+	// Dialects restricts a rule to named classifier dialects. Empty means all.
+	Dialects []string
+
 	// FileKinds specifies which file kinds this rule applies to.
 	// An empty slice means the rule applies to all file kinds.
 	FileKinds []filekind.Kind
@@ -67,6 +73,9 @@ type Pass struct {
 
 	// FileKind is the detected kind of the file (BUILD, bzl, etc.).
 	FileKind filekind.Kind
+
+	// Dialect is the classifier's host dialect for this file.
+	Dialect string
 
 	// Content is the raw source content of the file.
 	Content []byte
