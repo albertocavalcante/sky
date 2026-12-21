@@ -5,7 +5,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/albertocavalcante/sky/internal/ci"
+	"github.com/albertocavalcante/sky/internal/ci/annotation"
 )
 
 // GitHubReporter outputs findings in GitHub Actions annotation format.
@@ -36,9 +36,9 @@ func (r *GitHubReporter) Report(w io.Writer, result *Result) error {
 	for _, fileErr := range result.Errors {
 		location := ""
 		if fileErr.Path != "" {
-			location = " file=" + ci.EscapeProperty(fileErr.Path)
+			location = " file=" + annotation.EscapeProperty(fileErr.Path)
 		}
-		if _, err := fmt.Fprintf(w, "::error%s::%s\n", location, ci.EscapeData(fmt.Sprintf("Failed to process file: %v", fileErr.Err))); err != nil {
+		if _, err := fmt.Fprintf(w, "::error%s::%s\n", location, annotation.EscapeData(fmt.Sprintf("Failed to process file: %v", fileErr.Err))); err != nil {
 			return err
 		}
 	}
@@ -63,7 +63,7 @@ func (r *GitHubReporter) reportFinding(w io.Writer, f Finding) error {
 
 	var properties []string
 	if f.FilePath != "" {
-		properties = append(properties, "file="+ci.EscapeProperty(f.FilePath))
+		properties = append(properties, "file="+annotation.EscapeProperty(f.FilePath))
 	}
 	if f.Line > 0 {
 		properties = append(properties, fmt.Sprintf("line=%d", f.Line))
@@ -78,8 +78,8 @@ func (r *GitHubReporter) reportFinding(w io.Writer, f Finding) error {
 			}
 		}
 	}
-	properties = append(properties, "title="+ci.EscapeProperty(title))
-	_, err := fmt.Fprintf(w, "::%s %s::%s\n", level, strings.Join(properties, ","), ci.EscapeData(f.Message))
+	properties = append(properties, "title="+annotation.EscapeProperty(title))
+	_, err := fmt.Fprintf(w, "::%s %s::%s\n", level, strings.Join(properties, ","), annotation.EscapeData(f.Message))
 	return err
 }
 
