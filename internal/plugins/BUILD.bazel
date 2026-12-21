@@ -8,6 +8,7 @@ go_library(
         "names.go",
         "protocol.go",
         "replace_other.go",
+        "replace_windows.go",
         "runner.go",
         "runner_exec.go",
         "runner_wasi.go",
@@ -17,12 +18,7 @@ go_library(
         "wasi_open_other.go",
         "wasi_open_unix.go",
         "workspace.go",
-    ] + select({
-        "@rules_go//go/platform:windows": [
-            "replace_windows.go",
-        ],
-        "//conditions:default": [],
-    }),
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/plugins",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -44,20 +40,18 @@ go_test(
         "install_fifo_unix_test.go",
         "install_hardening_test.go",
         "install_test.go",
+        "replace_windows_test.go",
         "runner_test.go",
         "store_test.go",
         "wasi_fs_test.go",
         "wasi_fs_unix_test.go",
         "wasi_guest_test.go",
         "workspace_test.go",
-    ] + select({
-        "@rules_go//go/platform:windows": [
-            "replace_windows_test.go",
-        ],
-        "//conditions:default": [],
-    }),
+    ],
     embed = [":plugins"],
-    deps = ["@com_github_tetratelabs_wazero//:wazero"] + select({
+    deps = [
+        "@com_github_tetratelabs_wazero//:wazero",
+    ] + select({
         "@rules_go//go/platform:windows": [
             "@org_golang_x_sys//windows",
         ],
