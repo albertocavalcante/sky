@@ -144,6 +144,7 @@ plus the host globals for its kind:
 | `REPO.bazel`, `VENDOR.bazel` | Bazel repository files | `repo` and `ignore_directories` ([REPO.bazel](https://bazel.build/rules/lib/globals/repo)); `ignore` and `pin` ([VENDOR.bazel](https://bazel.build/rules/lib/globals/vendor)). Each file accepts only its own names | `undefined` error |
 | `BUCK` | Buck2 BUCK | [Build API globals](https://buck2.build/docs/api/build/) such as `glob`, `select`, `read_config`, `package_name`, `host_info`, `load_symbols`, `struct` and `json`, and the prelude's `native`. Not the prelude's rules | `unknown-name` warning when called, `undefined` error otherwise |
 | `*.bxl` | Buck2 BXL | The Buck2 globals above plus the BXL API, such as `bxl_main` and `cli_args` | `unknown-name` warning |
+| `*_test.star`, `test_*.star`, `conftest.star` | [skytest](/sky/tools/skytest/) files, plain Starlark | `assert`, `json` and `struct` | `undefined` error |
 | `*.star`, `*.sky`, `Tiltfile`, Please `*.plz` files and other Starlark files | Plain Starlark | Nothing | `undefined` error |
 
 Bazel's set of native rules depends on the Bazel version and its flags, and
@@ -193,9 +194,17 @@ skycheck --predeclared=my_native_rule,company_library .
 
 # Tilt's builtins in a Tiltfile
 skycheck --predeclared=docker_build,k8s_yaml,k8s_resource,local_resource Tiltfile
+
+# A helper file that skytest tests load, or names a skytest prelude defines
+skycheck --predeclared=assert,json,struct,make_fixture testing/
 ```
 
 The flag can be repeated. There is no flag to remove a predeclared name.
+
+skytest binds `assert`, `json` and `struct` in every file it runs. skycheck
+knows the test files by skytest's default file patterns only: a prelude, or a
+helper that a test loads, needs `--predeclared`, and so do the names a prelude
+defines.
 
 ### Where the names come from
 

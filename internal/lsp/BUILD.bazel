@@ -36,6 +36,7 @@ go_library(
         "//internal/starlark/builtins/loader",
         "//internal/starlark/checker",
         "//internal/starlark/classifier",
+        "//internal/starlark/dialects/predeclared",
         "//internal/starlark/docgen",
         "//internal/starlark/filekind",
         "//internal/starlark/formatter",

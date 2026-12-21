@@ -6,6 +6,7 @@ go_library(
         "data.go",
         "environment.go",
         "native_rules.go",
+        "skytest.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared",
     visibility = ["//:__subpackages__"],

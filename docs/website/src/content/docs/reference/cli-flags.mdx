@@ -48,7 +48,8 @@ Static analysis for Starlark files.
 
 Checks for:
   - Undefined names (each file kind gets its dialect's builtins,
-    e.g. Bazel rules in BUILD files and module() in MODULE.bazel)
+    e.g. Bazel rules in BUILD files and module() in MODULE.bazel,
+    and skytest files get assert, json and struct)
   - Unused local variables
   - Parse errors
 

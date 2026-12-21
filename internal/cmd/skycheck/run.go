@@ -82,7 +82,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Checks for:")
 		cli.Writeln(stderr, "  - Undefined names (each file kind gets its dialect's builtins,")
-		cli.Writeln(stderr, "    e.g. Bazel rules in BUILD files and module() in MODULE.bazel)")
+		cli.Writeln(stderr, "    e.g. Bazel rules in BUILD files and module() in MODULE.bazel,")
+		cli.Writeln(stderr, "    and skytest files get assert, json and struct)")
 		cli.Writeln(stderr, "  - Unused local variables")
 		cli.Writeln(stderr, "  - Parse errors")
 		cli.Writeln(stderr)
@@ -408,12 +409,14 @@ func outputJSON(w io.Writer, result checker.Result) int {
 }
 
 // newFileChecker returns a function that checks a file with the environment
-// the provider reports for the file's dialect and kind, plus the extra names.
-// Files of the same dialect and kind share a checker.
+// the provider reports for the file's dialect and kind, plus the names skytest
+// binds if it is a test file and the extra names. Files with the same
+// environment share a checker.
 func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, extra []string) func(path string, src []byte) ([]checker.Diagnostic, error) {
 	type key struct {
 		dialect string
 		kind    filekind.Kind
+		test    bool
 	}
 	cache := make(map[key]*checker.Checker)
 	return func(path string, src []byte) ([]checker.Diagnostic, error) {
@@ -421,11 +424,12 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 		if err != nil {
 			return nil, fmt.Errorf("classifying %s: %w", path, err)
 		}
-		k := key{class.Dialect, class.FileKind}
+		testEnv, isTest := predeclared.Skytest(path)
+		k := key{class.Dialect, class.FileKind, isTest}
 		c, ok := cache[k]
 		if !ok {
-			opts := checker.OptionsFor(p, k.dialect, k.kind).WithEnvironment(builtins.Environment{Names: extra})
-			c = checker.New(opts)
+			opts := checker.OptionsFor(p, k.dialect, k.kind).WithEnvironment(testEnv)
+			c = checker.New(opts.WithEnvironment(builtins.Environment{Names: extra}))
 			cache[k] = c
 		}
 		return c.CheckFile(path, src)
@@ -460,10 +464,11 @@ func isIdentifier(name string) bool {
 	return true
 }
 
-// starlarkKeywords are the keywords and reserved words of the Starlark
-// specification.
+// starlarkKeywords are the keywords and reserved words of go.starlark.net,
+// which parses the files. It leaves out assert, which the specification
+// reserves, because test frameworks such as skytest bind it.
 var starlarkKeywords = []string{
-	"and", "as", "assert", "async", "await", "break", "class", "continue",
+	"and", "as", "async", "await", "break", "class", "continue",
 	"def", "del", "elif", "else", "except", "finally", "for", "from", "global",
 	"if", "import", "in", "is", "lambda", "load", "nonlocal", "not", "or",
 	"pass", "raise", "return", "try", "while", "with", "yield",

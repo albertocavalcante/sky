@@ -43,6 +43,7 @@ go_test(
         "reporter_escape_test.go",
         "review2_regress_test.go",
         "runner_regress_test.go",
+        "skytest_names_test.go",
         "snapshot_legacy_test.go",
         "snapshot_robust_test.go",
         "snapshot_write_unix_test.go",
@@ -53,6 +54,7 @@ go_test(
     ],
     embed = [":tester"],
     deps = [
+        "//internal/starlark/dialects/predeclared",
         "@com_github_fsnotify_fsnotify//:fsnotify",
         "@net_starlark_go//starlark",
     ],

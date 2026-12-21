@@ -369,6 +369,11 @@ func TestDiagnosticsDialectEnvironment(t *testing.T) {
 		{"/ws/defs.bzl", `x = rule(implementation = None)`, "", 0},
 		{"/ws/BUILD.bazel", `cc_libary(name = "x")`, "unknown-name", checker.SeverityWarning},
 		{"/ws/plain.star", `cc_library(name = "x")`, "undefined", checker.SeverityError},
+		// The plain file comes first, so a cached plain checker must not serve
+		// the test file.
+		{"/ws/helpers.star", `assert.eq(1, 1)`, "undefined", checker.SeverityError},
+		{"/ws/o_test.star", `assert.eq(1, 1)`, "", 0},
+		{"/ws/conftest.star", `assert.eq(1, 1)`, "", 0},
 	} {
 		t.Run(tc.path+tc.code, func(t *testing.T) {
 			diagnostics, err := server.checkerFor(tc.path).CheckFile(tc.path, []byte(tc.source))

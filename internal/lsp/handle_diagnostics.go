@@ -8,6 +8,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
@@ -17,19 +18,21 @@ import (
 type checkerKey struct {
 	dialect string
 	kind    filekind.Kind
+	test    bool // the file gets the names skytest binds
 }
 
 // checkerFor caches immutable checkers by classified environment.
 func (s *Server) checkerFor(path string) *checker.Checker {
 	class := classify(s.classifier, path)
-	key := checkerKey{dialect: class.Dialect, kind: class.FileKind}
+	testEnv, isTest := predeclared.Skytest(path)
+	key := checkerKey{dialect: class.Dialect, kind: class.FileKind, test: isTest}
 	s.checkerMu.Lock()
 	defer s.checkerMu.Unlock()
 	if existing := s.checkers[key]; existing != nil {
 		return existing
 	}
 	env, _ := s.builtins.(builtins.EnvironmentProvider)
-	result := checker.New(checker.OptionsFor(env, class.Dialect, class.FileKind))
+	result := checker.New(checker.OptionsFor(env, class.Dialect, class.FileKind).WithEnvironment(testEnv))
 	if s.checkers == nil {
 		s.checkers = make(map[checkerKey]*checker.Checker)
 	}
