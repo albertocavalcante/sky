@@ -267,9 +267,13 @@ func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.
 				}
 			}
 		default:
-			writef(stdout, "==> %s <==\n", path)
+			if len(files) > 1 {
+				writef(stdout, "==> %s <==\n", path)
+			}
 			writeBytes(stdout, result.Formatted)
-			writeln(stdout)
+			if len(files) > 1 {
+				writeln(stdout)
+			}
 		}
 	}
 

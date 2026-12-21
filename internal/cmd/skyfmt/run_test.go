@@ -302,14 +302,16 @@ func TestRun_StdinFlagValidation(t *testing.T) {
 	}
 }
 
-func TestRun_UnchangedFilePrintsOutput(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "test.star")
-	if err := os.WriteFile(file, []byte("x = 1\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	if code := RunWithIO(context.Background(), []string{file}, nil, &stdout, &stderr); code != exitOK || !bytes.Contains(stdout.Bytes(), []byte("x = 1\n")) {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+func TestRun_SingleFilePrintsRawOutput(t *testing.T) {
+	for _, content := range []string{"x = 1\n", "x=1\n"} {
+		file := filepath.Join(t.TempDir(), "test.star")
+		if err := os.WriteFile(file, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		if code := RunWithIO(context.Background(), []string{file}, nil, &stdout, &stderr); code != exitOK || stdout.String() != "x = 1\n" {
+			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+		}
 	}
 }
 
