@@ -120,32 +120,21 @@ func extractLoads(f *build.File, path string) []Load {
 	return loads
 }
 
-// extractCalls extracts top-level function calls from a file.
+// extractCalls collects named calls at every expression depth in source order.
 func extractCalls(f *build.File, path string) []Call {
 	var calls []Call
-
-	for _, stmt := range f.Stmt {
-		callExpr, ok := stmt.(*build.CallExpr)
+	build.Walk(f, func(expr build.Expr, _ []build.Expr) {
+		call, ok := expr.(*build.CallExpr)
 		if !ok {
-			continue
+			return
 		}
-
-		funcName := extractFunctionName(callExpr.X)
-		if funcName == "" {
-			continue
+		name := extractFunctionName(call.X)
+		if name == "" {
+			return
 		}
-
-		args := extractArgs(callExpr.List)
-
-		start, _ := callExpr.Span()
-		calls = append(calls, Call{
-			Function: funcName,
-			Args:     args,
-			File:     path,
-			Line:     start.Line,
-		})
-	}
-
+		start, _ := call.Span()
+		calls = append(calls, Call{Function: name, Args: extractArgs(call.List), File: path, Line: start.Line})
+	})
 	return calls
 }
 

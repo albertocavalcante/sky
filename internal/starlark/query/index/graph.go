@@ -146,6 +146,7 @@ func resolveRelativeLabel(pkgDir, module string) string {
 // "//lib:utils.bzl". External labels and labels already containing a colon
 // are returned unchanged (apart from a missing "//" prefix on pkg:name).
 func canonicalLabel(module string) string {
+	module = stripMainRepository(module)
 	if strings.HasPrefix(module, "@") {
 		return module
 	}
@@ -208,7 +209,21 @@ func (g *LoadGraph) AllLoads(file string) []string {
 //   - "//pkg/sub:file.star" -> "pkg/sub/file.star"
 //   - "//:utils.bzl" -> "utils.bzl"
 //   - "@repo//lib:utils.bzl" -> "" (external repos not supported)
+//
+// stripMainRepository removes the explicit main-repository marker while
+// leaving named external repositories untouched.
+func stripMainRepository(module string) string {
+	if strings.HasPrefix(module, "@@//") {
+		return module[2:]
+	}
+	if strings.HasPrefix(module, "@//") {
+		return module[1:]
+	}
+	return module
+}
+
 func moduleToPath(module string) string {
+	module = stripMainRepository(module)
 	// Skip external repository references
 	if len(module) > 0 && module[0] == '@' {
 		return ""
