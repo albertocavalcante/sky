@@ -2,6 +2,7 @@ package linter
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,5 +102,30 @@ func TestWorkspaceLocatorDoesNotCrossExplicitBoundary(t *testing.T) {
 	file := filepath.Join(root, "main.bzl")
 	if found, _, _ := newWorkspaceLocator().locate(file, root); found != "" {
 		t.Errorf("discovered workspace outside selected root: %q", found)
+	}
+}
+
+func TestRunContentContextCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := NewDriver(NewRegistry()).RunContentContext(ctx, "file.star", []byte("x = 1\n"))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRunContentContextStopsBetweenRules(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ranSecond := false
+	first := &Rule{Name: "first", Run: func(*Pass) (any, error) { cancel(); return nil, nil }}
+	second := &Rule{Name: "second", Requires: []*Rule{first}, Run: func(*Pass) (any, error) { ranSecond = true; return nil, nil }}
+	registry := NewRegistry()
+	if err := registry.Register(first, second); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewDriver(registry).RunContentContext(ctx, "file.star", []byte("x = 1\n"))
+	if !errors.Is(err, context.Canceled) || ranSecond {
+		t.Fatalf("err=%v, second rule ran=%v", err, ranSecond)
 	}
 }

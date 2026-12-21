@@ -64,7 +64,10 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 		if err != nil {
 			err = fmt.Errorf("reading file: %w", err)
 		} else {
-			findings, err = d.runContent(path, content, locator, "", false)
+			findings, err = d.runContent(ctx, path, content, locator, "", false)
+			if ctx.Err() != nil {
+				return result, ctx.Err()
+			}
 			if d.CaptureSources && len(findings) > 0 {
 				result.Sources[path] = content
 			}
@@ -90,16 +93,29 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 // (multifile rules, e.g. checks on loaded modules) may still read those
 // dependencies from disk.
 func (d *Driver) RunContent(path string, content []byte) ([]Finding, error) {
-	return d.runContent(path, content, newWorkspaceLocator(), "", false)
+	return d.RunContentContext(context.Background(), path, content)
+}
+
+// RunContentContext stops before parsing and between rules when canceled.
+func (d *Driver) RunContentContext(ctx context.Context, path string, content []byte) ([]Finding, error) {
+	return d.runContent(ctx, path, content, newWorkspaceLocator(), "", false)
 }
 
 // RunContentInWorkspace confines dependency reads to the supplied workspace.
 // An empty root disables dependency reads and ancestor discovery.
 func (d *Driver) RunContentInWorkspace(path string, content []byte, root string) ([]Finding, error) {
-	return d.runContent(path, content, newWorkspaceLocator(), root, true)
+	return d.RunContentInWorkspaceContext(context.Background(), path, content, root)
 }
 
-func (d *Driver) runContent(path string, content []byte, locator *workspaceLocator, limit string, bounded bool) ([]Finding, error) {
+// RunContentInWorkspaceContext also stops between rules when canceled.
+func (d *Driver) RunContentInWorkspaceContext(ctx context.Context, path string, content []byte, root string) ([]Finding, error) {
+	return d.runContent(ctx, path, content, newWorkspaceLocator(), root, true)
+}
+
+func (d *Driver) runContent(ctx context.Context, path string, content []byte, locator *workspaceLocator, limit string, bounded bool) ([]Finding, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// Classify the file to determine its kind
 	classification, err := d.classifier.Classify(path)
 	if err != nil {
@@ -176,6 +192,9 @@ func (d *Driver) runContent(path string, content []byte, locator *workspaceLocat
 	results := make(map[*Rule]any) // Store results for dependent rules
 
 	for _, rule := range applicableRules {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		// Get config for this rule
 		config := d.registry.GetConfig(rule.Name)
 
@@ -213,6 +232,9 @@ func (d *Driver) runContent(path string, content []byte, locator *workspaceLocat
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// Filter out suppressed findings
 	findings = FilterSuppressed(findings, suppressionParser)
 

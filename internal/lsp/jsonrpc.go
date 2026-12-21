@@ -597,6 +597,16 @@ func (c *Conn) writeResponse(resp *Response) error {
 // Notify sends a notification to the client (no response expected). It queues
 // the message and never blocks on the client reading it.
 func (c *Conn) Notify(ctx context.Context, method string, params any) error {
+	body, err := marshalNotification(method, params)
+	if err != nil {
+		return err
+	}
+	c.enqueue(body)
+	return nil
+}
+
+// marshalNotification prepares an outbound message without holding server locks.
+func marshalNotification(method string, params any) ([]byte, error) {
 	req := Request{
 		JSONRPC: "2.0",
 		Method:  method,
@@ -605,17 +615,16 @@ func (c *Conn) Notify(ctx context.Context, method string, params any) error {
 	if params != nil {
 		data, err := json.Marshal(params)
 		if err != nil {
-			return fmt.Errorf("marshaling params: %w", err)
+			return nil, fmt.Errorf("marshaling params: %w", err)
 		}
 		req.Params = data
 	}
 
 	body, err := json.Marshal(req)
 	if err != nil {
-		return fmt.Errorf("marshaling notification: %w", err)
+		return nil, fmt.Errorf("marshaling notification: %w", err)
 	}
-	c.enqueue(body)
-	return nil
+	return body, nil
 }
 
 // enqueue adds a message body to the outbound queue, starting the drain
