@@ -37,6 +37,7 @@ go_test(
     ],
     data = glob([
         "testdata/corpus/starlark/**",
+        "testdata/fuzz/**",
         "testdata/properties/**",
     ]),
     embed = [":formatter"],
