@@ -1,6 +1,7 @@
 package skyconfig
 
 import (
+	"math"
 	"math/big"
 	"strconv"
 )
@@ -15,6 +16,9 @@ import (
 // A threshold of 0 or less is always met, and so is a total of 0 or less
 // (callers report "no data" separately). A NaN or +Inf threshold is never met.
 func CoverageMeets(covered, total int, threshold float64) bool {
+	if math.IsNaN(threshold) || math.IsInf(threshold, 1) {
+		return false
+	}
 	if threshold <= 0 || total <= 0 {
 		return true
 	}

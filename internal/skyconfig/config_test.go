@@ -3,6 +3,7 @@ package skyconfig
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -798,5 +799,52 @@ func TestFailUnderRejectsInvalid(t *testing.T) {
 	}
 	if err := ValidateCoverageThreshold(80); err != nil {
 		t.Errorf("80 rejected: %v", err)
+	}
+}
+
+func TestTOMLDefaultsMatchStarlarkDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sky.toml")
+	if err := os.WriteFile(path, []byte("[lint]\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadTOMLConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Test.Timeout.Duration != DefaultConfig().Test.Timeout.Duration || cfg.Test.Prefix != DefaultConfig().Test.Prefix {
+		t.Fatalf("defaults: %+v", cfg.Test)
+	}
+}
+
+func TestConfigRejectsInvalidTimeoutAndOverflowParallel(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct{ name, content string }{
+		{"sky.toml", "[test]\ntimeout = '-1s'\n"},
+		{"config.sky", "def configure():\n    return {'test': {'timeout': '-1s'}}\n"},
+		{"sky.star", "def configure():\n    return {'test': {'parallel': 999999999999999999999999999999}}\n"},
+	} {
+		path := filepath.Join(dir, tc.name)
+		if err := os.WriteFile(path, []byte(tc.content), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadConfig(path); err == nil {
+			t.Errorf("accepted %s", tc.name)
+		}
+	}
+}
+
+func TestDiscoverConfigWithTimeout(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.sky")
+	source := "def configure():\n    for i in range(1000000000): pass\n    return {}\n"
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, env := range []string{"", path} {
+		t.Setenv(EnvConfig, env)
+		_, _, err := DiscoverConfigWithTimeout(dir, time.Millisecond)
+		if err == nil || !strings.Contains(err.Error(), "timeout") {
+			t.Errorf("env %q: %v", env, err)
+		}
 	}
 }

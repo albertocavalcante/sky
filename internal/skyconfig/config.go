@@ -124,6 +124,9 @@ func (d *Duration) UnmarshalText(text []byte) error {
 	if err != nil {
 		return fmt.Errorf("invalid duration %q: %w", string(text), err)
 	}
+	if dur < 0 {
+		return fmt.Errorf("duration must be nonnegative: %q", string(text))
+	}
 	d.Duration = dur
 	d.Set = true
 	return nil
@@ -152,12 +155,17 @@ func DefaultConfig() *Config {
 // The format is auto-detected based on file extension.
 // Returns an error if the file doesn't exist or cannot be parsed.
 func LoadConfig(path string) (*Config, error) {
+	return LoadConfigWithTimeout(path, DefaultStarlarkTimeout)
+}
+
+// LoadConfigWithTimeout loads a config using the given Starlark execution limit.
+func LoadConfigWithTimeout(path string, timeout time.Duration) (*Config, error) {
 	ext := filepath.Ext(path)
 	switch ext {
 	case ".toml":
 		return LoadTOMLConfig(path)
 	case ".sky", ".star":
-		return LoadStarlarkConfig(path, DefaultStarlarkTimeout)
+		return LoadStarlarkConfig(path, timeout)
 	default:
 		return nil, fmt.Errorf("unsupported config file extension: %s (expected .sky, .star, or .toml)", ext)
 	}
@@ -178,9 +186,14 @@ func LoadConfig(path string) (*Config, error) {
 // Returns the loaded config, the path to the config file, and any error.
 // If no config is found, returns (DefaultConfig(), "", nil).
 func DiscoverConfig(startDir string) (*Config, string, error) {
+	return DiscoverConfigWithTimeout(startDir, DefaultStarlarkTimeout)
+}
+
+// DiscoverConfigWithTimeout discovers and loads a config with an execution limit.
+func DiscoverConfigWithTimeout(startDir string, timeout time.Duration) (*Config, string, error) {
 	// Check environment variable first
 	if envPath := os.Getenv(EnvConfig); envPath != "" {
-		cfg, err := LoadConfig(envPath)
+		cfg, err := LoadConfigWithTimeout(envPath, timeout)
 		if err != nil {
 			return nil, "", fmt.Errorf("loading config from %s: %w", EnvConfig, err)
 		}
@@ -214,7 +227,7 @@ func DiscoverConfig(startDir string) (*Config, string, error) {
 		}
 
 		if configPath != "" {
-			cfg, err := LoadConfig(configPath)
+			cfg, err := LoadConfigWithTimeout(configPath, timeout)
 			if err != nil {
 				return nil, "", err
 			}

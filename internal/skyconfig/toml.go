@@ -14,8 +14,8 @@ func LoadTOMLConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("reading config file %s: %w", path, err)
 	}
 
-	var cfg Config
-	md, err := toml.Decode(string(data), &cfg)
+	cfg := DefaultConfig()
+	md, err := toml.Decode(string(data), cfg)
 	if err != nil {
 		return nil, fmt.Errorf("parsing TOML config %s: %w", path, err)
 	}
@@ -37,5 +37,5 @@ func LoadTOMLConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("config %s: test.coverage.fail_under: %w", path, err)
 	}
 
-	return &cfg, nil
+	return cfg, nil
 }

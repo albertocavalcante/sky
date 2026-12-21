@@ -103,3 +103,11 @@ func TestCoverageMeetsHugeCounts(t *testing.T) {
 		})
 	}
 }
+
+func TestCoverageMeetsRejectsNonfiniteThresholdWithoutLines(t *testing.T) {
+	for _, threshold := range []float64{math.NaN(), math.Inf(1)} {
+		if CoverageMeets(0, 0, threshold) {
+			t.Errorf("accepted %v", threshold)
+		}
+	}
+}

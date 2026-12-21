@@ -416,3 +416,19 @@ func TestRun_ExplicitSymlinkDirectory(t *testing.T) {
 		t.Errorf("explicitly named directory link skipped: stdout %s, stderr %s", stdout.String(), stderr.String())
 	}
 }
+
+func TestWarningsAsErrorsExplicitFalseOverridesConfig(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.bzl")
+	config := filepath.Join(dir, ".skylint.json")
+	if err := os.WriteFile(file, []byte(fixableSrc), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte(`{"warnings_as_errors":true}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if got := RunWithIO(context.Background(), []string{"-config", config, "-warnings-as-errors=false", file}, nil, &stdout, &stderr); got != exitWarning {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", got, stdout.String(), stderr.String())
+	}
+}
