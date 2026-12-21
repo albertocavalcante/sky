@@ -27,6 +27,13 @@ const (
 // Names with control characters, quotes or backslashes are C-quoted as git does.
 func UnifiedFile(path string, a, b []byte) string {
 	from, to := headerNames(path)
+	// A tab terminates an unquoted filename containing spaces for patch.
+	if strings.Contains(from, " ") {
+		from += "\t"
+	}
+	if strings.Contains(to, " ") {
+		to += "\t"
+	}
 	return Unified(from, to, a, b)
 }
 
