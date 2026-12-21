@@ -27,7 +27,6 @@ type Rule struct {
 var AllRules = []Rule{
 	NoPrint,
 	MaxParams,
-	NoUnderscore,
 }
 
 // LintFile runs all lint rules on a file.

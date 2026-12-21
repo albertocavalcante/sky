@@ -381,18 +381,6 @@ sync-protocol-dry:
 # Release Management (uses tools/release)
 # ============================================================================
 
-# Show current version and latest tags
+# Show current snapshot version
 version:
     @go run ./tools/release
-
-# Create a release candidate (e.g., just release-rc 0.1.0)
-release-rc version:
-    @go run ./tools/release rc {{version}}
-
-# Create a final release (e.g., just release 0.1.0)
-release version:
-    @go run ./tools/release final {{version}}
-
-# Delete a tag (e.g., just release-delete v0.1.0-rc.0)
-release-delete tag:
-    @go run ./tools/release delete {{tag}}

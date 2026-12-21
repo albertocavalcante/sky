@@ -5,7 +5,6 @@ go_library(
     srcs = [
         "max_params.go",
         "no_print.go",
-        "no_underscore.go",
         "rules.go",
     ],
     importpath = "github.com/albertocavalcante/sky/examples/plugins/custom-lint/rules",

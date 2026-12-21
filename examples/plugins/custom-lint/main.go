@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -34,7 +35,7 @@ func main() {
 	}
 
 	// Run the plugin
-	os.Exit(run(os.Args[1:]))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
 func outputMetadata() {
@@ -57,8 +58,9 @@ func outputMetadata() {
 	}
 }
 
-func run(args []string) int {
+func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(pluginName, flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	jsonOutput := fs.Bool("json", false, "output as JSON")
 	recursive := fs.Bool("r", false, "recursively scan directories")
 	showVersion := fs.Bool("version", false, "show version")
@@ -72,12 +74,12 @@ func run(args []string) int {
 	}
 
 	if *showVersion {
-		fmt.Printf("%s %s\n", pluginName, pluginVersion)
+		_, _ = fmt.Fprintf(stdout, "%s %s\n", pluginName, pluginVersion)
 		return 0
 	}
 
 	if *listRules {
-		printRules()
+		printRules(stdout)
 		return 0
 	}
 
@@ -87,8 +89,8 @@ func run(args []string) int {
 		paths = []string{"."}
 	}
 
-	var allFindings []rules.Finding
-	var errors []string
+	allFindings := make([]rules.Finding, 0)
+	errors := make([]string, 0)
 
 	for _, path := range paths {
 		info, err := os.Stat(path)
@@ -145,14 +147,14 @@ func run(args []string) int {
 				"errors":   len(errors),
 			},
 		}
-		enc := json.NewEncoder(os.Stdout)
+		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(result); err != nil {
-			fmt.Fprintf(os.Stderr, "error encoding JSON: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "error encoding JSON: %v\n", err)
 			return 1
 		}
 	} else {
-		printTextOutput(allFindings, errors)
+		printTextOutput(stdout, allFindings, errors)
 	}
 
 	if len(allFindings) > 0 || len(errors) > 0 {
@@ -213,35 +215,35 @@ func countUniqueFiles(findings []rules.Finding) int {
 	return len(files)
 }
 
-func printRules() {
-	fmt.Println("Available lint rules:")
-	fmt.Println()
+func printRules(stdout io.Writer) {
+	_, _ = fmt.Fprintln(stdout, "Available lint rules:")
+	_, _ = fmt.Fprintln(stdout)
 	for _, rule := range rules.AllRules {
-		fmt.Printf("  %-20s %s\n", rule.Name, rule.Description)
+		_, _ = fmt.Fprintf(stdout, "  %-20s %s\n", rule.Name, rule.Description)
 	}
 }
 
-func printTextOutput(findings []rules.Finding, errors []string) {
+func printTextOutput(stdout io.Writer, findings []rules.Finding, errors []string) {
 	if len(findings) == 0 && len(errors) == 0 {
-		fmt.Println("No issues found")
+		_, _ = fmt.Fprintln(stdout, "No issues found")
 		return
 	}
 
 	// Print findings
 	for _, f := range findings {
-		fmt.Printf("%s:%d:%d: %s: %s\n", f.File, f.Line, f.Column, f.Rule, f.Message)
+		_, _ = fmt.Fprintf(stdout, "%s:%d:%d: %s: %s\n", f.File, f.Line, f.Column, f.Rule, f.Message)
 	}
 
 	// Print errors
 	if len(errors) > 0 {
-		fmt.Println()
-		fmt.Println("Errors:")
+		_, _ = fmt.Fprintln(stdout)
+		_, _ = fmt.Fprintln(stdout, "Errors:")
 		for _, e := range errors {
-			fmt.Printf("  %s\n", e)
+			_, _ = fmt.Fprintf(stdout, "  %s\n", e)
 		}
 	}
 
 	// Print summary
-	fmt.Println()
-	fmt.Printf("Found %d issue(s) in %d file(s)\n", len(findings), countUniqueFiles(findings))
+	_, _ = fmt.Fprintln(stdout)
+	_, _ = fmt.Fprintf(stdout, "Found %d issue(s) in %d file(s)\n", len(findings), countUniqueFiles(findings))
 }

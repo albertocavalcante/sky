@@ -66,7 +66,7 @@ def too_many(a, b, c, d, e, f, g):
 	}
 }
 
-func TestNoUnderscore(t *testing.T) {
+func TestDocumentedPrivateFunctionIsAllowed(t *testing.T) {
 	tmpDir := t.TempDir()
 	testFile := filepath.Join(tmpDir, "test.bzl")
 
@@ -93,10 +93,10 @@ def public():
 		t.Fatalf("LintFile() error: %v", err)
 	}
 
-	// Should find one underscore function with docstring
-	underscoreFindings := filterByRule(findings, "no-underscore-public")
-	if len(underscoreFindings) != 1 {
-		t.Errorf("expected 1 no-underscore-public finding, got %d", len(underscoreFindings))
+	// An underscore already marks a private Starlark function; its
+	// docstring is legitimate documentation for implementation details.
+	if len(findings) != 0 {
+		t.Fatalf("unexpected findings: %+v", findings)
 	}
 }
 
