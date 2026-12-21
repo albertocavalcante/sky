@@ -155,6 +155,10 @@ func (r *Report) Compute() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	r.computeLocked()
+}
+
+func (r *Report) computeLocked() {
 	r.TotalLines = 0
 	r.CoveredLines = 0
 
@@ -167,6 +171,8 @@ func (r *Report) Compute() {
 
 // Percentage returns the overall coverage percentage.
 func (r *Report) Percentage() float64 {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	if r.TotalLines == 0 {
 		return 100.0
 	}
@@ -186,15 +192,37 @@ func (r *Report) FilePaths() []string {
 	return paths
 }
 
+// snapshot returns an independent copy with computed totals.
+func (r *Report) snapshot() *Report {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	copyReport := NewReport()
+	for path, source := range r.Files {
+		copyFC := NewFileCoverage(path)
+		for line, hits := range source.Lines.Hits {
+			copyFC.Lines.Hits[line] = hits
+		}
+		for name, fn := range source.Functions {
+			copyFn := *fn
+			copyFC.Functions[name] = &copyFn
+		}
+		copyReport.Files[path] = copyFC
+	}
+	copyReport.computeLocked()
+	return copyReport
+}
+
 // Merge combines another report into this one.
 func (r *Report) Merge(other *Report) {
+	if other == nil || other == r {
+		return
+	}
+	files := other.snapshot().Files
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	other.mu.RLock()
-	defer other.mu.RUnlock()
-
-	for path, otherFC := range other.Files {
+	for path, otherFC := range files {
 		fc, ok := r.Files[path]
 		if !ok {
 			fc = NewFileCoverage(path)
@@ -220,6 +248,7 @@ func (r *Report) Merge(other *Report) {
 			}
 		}
 	}
+	r.computeLocked()
 }
 
 // -----------------------------------------------------------------------------
@@ -313,6 +342,5 @@ func (c *DefaultCollector) ExitFunction(_ string, _ string) {
 func (c *DefaultCollector) Report() *Report {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.report.Compute()
-	return c.report
+	return c.report.snapshot()
 }

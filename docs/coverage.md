@@ -71,26 +71,30 @@ Output:
 ```json
 {
   "timestamp": "2024-01-15T10:30:00Z",
-  "total_lines": 40,
-  "covered_lines": 34,
-  "percentage": 85.0,
+  "total_lines": 3,
+  "covered_lines": 2,
+  "percentage": 66.66666666666666,
   "files": [
     {
       "path": "src/parser.star",
-      "total_lines": 16,
-      "covered_lines": 14,
-      "percentage": 87.5,
-      "missing_lines": [23, 24]
+      "total_lines": 2,
+      "covered_lines": 1,
+      "percentage": 50.0,
+      "lines": {"23": 1, "24": 0},
+      "missing_lines": [24]
     },
     {
       "path": "src/lexer.star",
-      "total_lines": 12,
-      "covered_lines": 12,
-      "percentage": 100.0
+      "total_lines": 1,
+      "covered_lines": 1,
+      "percentage": 100.0,
+      "lines": {"1": 1}
     }
   ]
 }
 ```
+
+The `lines` object records hit counts keyed by line number. `skycov` accepts this report array as input as well as the path-keyed `skytest` coverage object. Summary-only report arrays without `lines` cannot be imported.
 
 ### Cobertura XML Format
 
