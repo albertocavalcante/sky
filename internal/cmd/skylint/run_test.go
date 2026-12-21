@@ -528,3 +528,41 @@ func TestUnifiedLintConfigRejectsUnknownKey(t *testing.T) {
 		t.Fatalf("code=%d stderr=%s", code, stderr.String())
 	}
 }
+
+func TestRunFixConvergesAndDiffDoesNotWrite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "defs.bzl")
+	src := "X = attr.label_list(non_empty = True, single_file = True, cfg = \"host\")\n"
+	if err := os.WriteFile(path, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), append(args, path), nil, &stdout, &stderr)
+		if code == exitError {
+			t.Fatalf("%v: %s", args, stderr.String())
+		}
+		return stdout.String()
+	}
+	diff := run("--fix", "--diff", "--enable=all")
+	if !strings.Contains(diff, "allow_empty") || !strings.Contains(diff, "allow_single_file") || !strings.Contains(diff, "cfg = \"exec\"") {
+		t.Errorf("diff misses later-pass fixes: %s", diff)
+	}
+	if got, _ := os.ReadFile(path); string(got) != src {
+		t.Fatal("diff mode modified file")
+	}
+	run("--fix", "--enable=all")
+	first, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("--fix", "--enable=all")
+	second, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(first) != string(second) {
+		t.Errorf("second fix changed file:\n%s\n%s", first, second)
+	}
+}

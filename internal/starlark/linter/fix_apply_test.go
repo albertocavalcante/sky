@@ -1,7 +1,9 @@
 package linter
 
 import (
+	"context"
 	"math/rand/v2"
+	"strings"
 	"testing"
 )
 
@@ -49,7 +51,7 @@ func TestApplyFixesMergesInsertionsAtLineStart(t *testing.T) {
 	loadA := &Replacement{Start: 0, End: 0, Content: "load(\":a.bzl\", \"a\")\n\n"}
 	for _, fixes := range [][]*Replacement{{loadB, loadA}, {loadA, loadB}} {
 		fixed, applied, skipped := ApplyFixes(content, fixes)
-		want := "load(\":a.bzl\", \"a\")\n\nload(\":b.bzl\", \"b\")\n\na()\n\nb()\n"
+		want := "load(\":a.bzl\", \"a\")\nload(\":b.bzl\", \"b\")\n\na()\n\nb()\n"
 		if string(fixed) != want || applied != 2 || skipped != 0 {
 			t.Errorf("got %q applied %d skipped %d; want %q, 2, 0", fixed, applied, skipped, want)
 		}
@@ -61,5 +63,70 @@ func TestApplyFixesMergesInsertionsAtLineStart(t *testing.T) {
 	})
 	if applied != 1 || skipped != 1 {
 		t.Errorf("mid-line insertions: applied %d skipped %d; want 1, 1", applied, skipped)
+	}
+}
+
+func TestMergeLoadInsertionsPreservesCRLFAndOtherInsertions(t *testing.T) {
+	src := []byte("a()\r\n")
+	fixes := []*Replacement{{Start: 0, End: 0, Content: "load(\":a\", \"a\")\r\n\r\n"}, {Start: 0, End: 0, Content: "load(\":b\", \"b\")\r\n\r\n"}}
+	got, _, _ := ApplyFixes(src, fixes)
+	if want := "load(\":a\", \"a\")\r\nload(\":b\", \"b\")\r\n\r\na()\r\n"; string(got) != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	generic := []*Replacement{{Start: 0, End: 0, Content: "a\n\n"}, {Start: 0, End: 0, Content: "b\n\n"}}
+	if got, _, _ := ApplyFixes([]byte("x\n"), generic); string(got) != "a\n\nb\n\nx\n" {
+		t.Errorf("generic insertions changed: %q", got)
+	}
+}
+
+func TestFixContentCycleDoesNotConverge(t *testing.T) {
+	registry := NewRegistry()
+	rule := &Rule{Name: "flip", Run: func(pass *Pass) (any, error) {
+		text := "x = 1\n"
+		if string(pass.Content) == text {
+			text = "x = 2\n"
+		}
+		pass.Report(Finding{FilePath: pass.FilePath, Replacement: &Replacement{Start: 0, End: len(pass.Content), Content: text}})
+		return nil, nil
+	}}
+	if err := registry.Register(rule); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := NewDriver(registry).FixContent(context.Background(), "x.bzl", []byte("x = 1\n"), 10)
+	if err == nil {
+		t.Error("expected cycle error")
+	}
+}
+
+func TestFixContentReportsPassLimit(t *testing.T) {
+	registry := NewRegistry()
+	rule := &Rule{Name: "grow", Run: func(pass *Pass) (any, error) {
+		pass.Report(Finding{Replacement: &Replacement{Start: len(pass.Content), End: len(pass.Content), Content: "# next\n"}})
+		return nil, nil
+	}}
+	if err := registry.Register(rule); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := NewDriver(registry).FixContent(context.Background(), "x.bzl", []byte("x = 1\n"), 2)
+	if err == nil || !strings.Contains(err.Error(), "pass limit") {
+		t.Errorf("got error %v", err)
+	}
+}
+
+func TestFixContentIgnoresNoOpConflicts(t *testing.T) {
+	registry := NewRegistry()
+	rule := &Rule{Name: "overlap", Run: func(pass *Pass) (any, error) {
+		if string(pass.Content) == "x = 1\n" {
+			pass.Report(Finding{Replacement: &Replacement{Start: 4, End: 5, Content: "1"}})
+			pass.Report(Finding{Replacement: &Replacement{Start: 4, End: 5, Content: "2"}})
+		}
+		return nil, nil
+	}}
+	if err := registry.Register(rule); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := NewDriver(registry).FixContent(context.Background(), "x.bzl", []byte("x = 1\n"), 10)
+	if err != nil || string(got.FixedContent) != "x = 2\n" {
+		t.Fatalf("got %q, error %v", got.FixedContent, err)
 	}
 }

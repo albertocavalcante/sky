@@ -25,6 +25,8 @@ go_test(
     ],
     embed = [":buildtools"],
     deps = [
+        "//internal/starlark/filekind",
+        "//internal/starlark/formatter",
         "//internal/starlark/linter",
         "@com_github_bazelbuild_buildtools//build",
         "@com_github_bazelbuild_buildtools//warn",

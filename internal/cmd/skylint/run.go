@@ -234,7 +234,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if fixableCount == 0 {
 			writeln(stderr, "skylint: no fixable issues found")
 		} else {
-			fixResults, err := linter.FixFiles(result.Findings)
+			fixResults, err := driver.FixFilesUntilStable(ctx, result.Findings, 10)
 			if err != nil {
 				return fail(result, "failed to compute fixes: ", err)
 			}
