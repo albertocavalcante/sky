@@ -9,6 +9,9 @@ const scratch = fs.mkdtempSync(path.join(cache, 'sky-ci.'));
 try {
   // State is available to this action's post step even if a later step fails.
   fs.appendFileSync(process.env.GITHUB_STATE, `scratch=${scratch}\n`);
+  if (process.env.INPUT_BAZEL === 'true') {
+    fs.appendFileSync(process.env.GITHUB_STATE, 'bazel=true\n');
+  }
   const bin = path.join(scratch, 'bin');
   fs.mkdirSync(bin, { mode: 0o700 });
   const probe = path.join(scratch, 'exec-probe');

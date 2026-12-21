@@ -107,6 +107,8 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - uses: ./.github/actions/ci-scratch
+        with:
+          bazel: 'true'
 
       # Same composite as the Go jobs: configures GOPRIVATE and per-repo
       # `git insteadOf` so gazelle's go_repository fetcher can pull the
@@ -146,20 +148,22 @@ jobs:
       - name: Verify Bazel SCL globals
         run: bash tools/scl-probe.sh
 
+      - name: Probe consecutive Bazel scratch lifecycles
+        run: bash .github/actions/ci-scratch/probe-lifecycle.sh
+
       - name: Check Bazel module declarations
         run: |
-          bazel mod tidy
+          bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" mod tidy
           git diff --exit-code -- MODULE.bazel
 
       - name: Check Gazelle metadata
-        run: bazel run --jobs=2 //:gazelle -- -mode=diff
+        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" run --jobs=2 //:gazelle -- -mode=diff
 
-      # TODO(#250): verify persistent Bazel server temp paths on reused runners.
       - name: Build all targets
-        run: bazel build --jobs=2 //...
+        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" build --jobs=2 //...
 
       - name: Run all tests
-        run: bazel test --jobs=2 --local_test_jobs=1 //... --test_output=errors
+        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" test --jobs=2 --local_test_jobs=1 //... --test_output=errors
 
   # ===========================================================================
   # Job 3: Lint

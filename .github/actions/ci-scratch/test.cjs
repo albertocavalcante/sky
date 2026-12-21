@@ -147,6 +147,102 @@ test('reclaims scratch even when the post-step environment cannot be written', (
   assert.ok(!fs.existsSync(dir));
 });
 
+test('stops only owned Bazel output bases before deleting scratch', (t) => {
+  const env = fixture(t);
+  run('main.cjs', { ...env, INPUT_BAZEL: 'true' });
+  const state = fs.readFileSync(env.GITHUB_STATE, 'utf8').trim().split('\n');
+  assert.equal(state[1], 'bazel=true');
+  const dir = state[0].replace(/^scratch=/, '');
+  const log = path.join(env.HOME, 'bazel.log');
+  const bazel = path.join(dir, 'bin', 'bazel');
+  fs.writeFileSync(bazel, '#!/bin/sh\nprintf "%s\\n" "$*" >> "$BAZEL_LOG"\n', { mode: 0o700 });
+  for (const base of ['bazel-output', 'bazel-probe/one/output', 'bazel-probe/two/output']) {
+    const server = path.join(dir, base, 'server');
+    fs.mkdirSync(server, { recursive: true });
+    fs.writeFileSync(path.join(server, 'server.pid.txt'), '12345');
+  }
+  // Simulate cancellation before a probe server has written its PID file.
+  fs.unlinkSync(path.join(dir, 'bazel-probe', 'one', 'output', 'server', 'server.pid.txt'));
+  run('cleanup.cjs', { ...env, STATE_scratch: dir, STATE_bazel: 'true', BAZEL_LOG: log });
+  const lines = fs.readFileSync(log, 'utf8').trim().split('\n');
+  assert.equal(lines.length, 3);
+  for (const [index, base] of ['bazel-output', 'bazel-probe/one/output', 'bazel-probe/two/output'].entries()) {
+    assert.ok(lines[index].includes(`--output_base=${path.join(dir, base)}`));
+    assert.ok(lines[index].includes('--host_jvm_args=-Xmx2g'));
+    assert.ok(lines[index].endsWith(' shutdown'));
+  }
+  assert.ok(!fs.existsSync(dir));
+});
+
+test('retains scratch if an owned Bazel server cannot be stopped', (t) => {
+  const env = fixture(t);
+  run('main.cjs', env);
+  const dir = fs.readFileSync(env.GITHUB_STATE, 'utf8').trim().replace(/^scratch=/, '');
+  const bazel = path.join(dir, 'bin', 'bazel');
+  fs.writeFileSync(bazel, '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  const server = path.join(dir, 'bazel-output', 'server');
+  fs.mkdirSync(server, { recursive: true });
+  fs.writeFileSync(path.join(server, 'server.pid.txt'), '12345');
+  const result = spawnSync(process.execPath, [path.join(__dirname, 'cleanup.cjs')], {
+    env: { ...env, STATE_scratch: dir, STATE_bazel: 'true' }, encoding: 'utf8',
+  });
+  assert.notEqual(result.status, 0);
+  assert.ok(fs.existsSync(dir));
+  assert.ok(!fs.existsSync(path.join(dir, 'gitconfig')));
+});
+
+test('refuses an output base replaced by a symlink', (t) => {
+  const env = fixture(t);
+  run('main.cjs', env);
+  const dir = fs.readFileSync(env.GITHUB_STATE, 'utf8').trim().replace(/^scratch=/, '');
+  const outside = path.join(env.HOME, 'other-output');
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside, path.join(dir, 'bazel-output'));
+  const result = spawnSync(process.execPath, [path.join(__dirname, 'cleanup.cjs')], {
+    env: { ...env, STATE_scratch: dir, STATE_bazel: 'true' }, encoding: 'utf8',
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /symlink/);
+  assert.ok(fs.existsSync(outside));
+  assert.ok(fs.existsSync(dir));
+});
+
+test('probe runs two isolated lifecycles and prints only the selected property', (t) => {
+  const env = fixture(t);
+  run('main.cjs', env);
+  const dir = fs.readFileSync(env.GITHUB_STATE, 'utf8').trim().replace(/^scratch=/, '');
+  const bin = path.join(dir, 'bin');
+  fs.writeFileSync(path.join(bin, 'bazel'), `#!/bin/sh
+for arg do
+  case "$arg" in
+    --output_base=*) output="${'${arg#--output_base=}'}" ;;
+    build|query|shutdown) command="$arg" ;;
+  esac
+done
+case "$command" in
+  build)
+    mkdir -p "$output/server"
+    case "$output" in */one/output) echo 12345 ;; *) echo 12346 ;; esac >"$output/server/server.pid.txt" ;;
+  query) echo //:probe ;;
+  shutdown) rm -f "$output/server/server.pid.txt" ;;
+esac
+`, { mode: 0o700 });
+  fs.writeFileSync(path.join(bin, 'jcmd'), '#!/bin/sh\nprintf "java.io.tmpdir=%s\\nsecret=do-not-print\\n" "$TMPDIR"\n', { mode: 0o700 });
+  const bashEnv = path.join(env.HOME, 'bash-env');
+  fs.writeFileSync(bashEnv, 'kill() { return 1; }\n');
+  const result = spawnSync('bash', [path.join(__dirname, 'probe-lifecycle.sh')], {
+    env: { ...env, SKY_CI_SCRATCH: dir, SKY_CI_BIN: bin, PATH: `${bin}:${process.env.PATH}`, BASH_ENV: bashEnv },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /lifecycle=one server_pid=12345 java\.io\.tmpdir=/);
+  assert.match(result.stdout, /lifecycle=two server_pid=12346 java\.io\.tmpdir=/);
+  assert.ok(!result.stdout.includes('do-not-print'));
+  assert.ok(!fs.existsSync(path.join(dir, 'bazel-probe', 'one')));
+  assert.ok(!fs.existsSync(path.join(dir, 'bazel-probe', 'two')));
+  run('cleanup.cjs', { ...env, STATE_scratch: dir });
+});
+
 function checkAuthOrdering(contents, file) {
   let callers = 0;
   for (const [jobName, job] of Object.entries(parseJobs(contents, file))) {
