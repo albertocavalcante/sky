@@ -112,6 +112,27 @@ func dropDuplicateRanges(tokens []SemanticToken) []SemanticToken {
 	return out
 }
 
+// dropCoveredKeywords removes keyword tokens that overlap another token.
+// Tokens must be sorted. Keywords come from a lexical scan that splits
+// identifiers more strictly than buildtools does: buildtools counts any
+// non-ASCII rune, such as a byte order mark, as part of a name.
+func dropCoveredKeywords(tokens []SemanticToken) []SemanticToken {
+	out := tokens[:0]
+	for _, t := range tokens {
+		if n := len(out); n > 0 && out[n-1].Line == t.Line && t.StartChar < out[n-1].StartChar+out[n-1].Length {
+			if t.Type == TokenKeyword {
+				continue
+			}
+			if out[n-1].Type == TokenKeyword {
+				out[n-1] = t
+				continue
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 // tokenizeContentWith parses Starlark content and returns semantic tokens.
 // Unless the client advertised overlappingTokenSupport, no two tokens share a
 // range.
@@ -148,7 +169,7 @@ func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRul
 	// Sort tokens by position (line, then character)
 	sortTokens(tokens)
 	if !overlapping {
-		tokens = dropDuplicateRanges(tokens)
+		tokens = dropCoveredKeywords(dropDuplicateRanges(tokens))
 	}
 
 	return tokensToUTF16(tokens, globalScope.lines)
@@ -181,7 +202,6 @@ func lexicalTokens(content string, literals bool) []SemanticToken {
 			case '\n':
 				line++
 				col = 0
-			case '\r':
 			default:
 				col++
 			}
@@ -200,7 +220,7 @@ func lexicalTokens(content string, literals bool) []SemanticToken {
 		}
 	}
 	for i := 0; i < len(content); {
-		if next, _, trivia := skipCompletionTrivia(content, i, len(content)); trivia {
+		if next := triviaEnd(content, i); next > i {
 			kind := TokenString
 			if content[i] == '#' {
 				kind = TokenComment
@@ -263,6 +283,40 @@ func lexicalTokens(content string, literals bool) []SemanticToken {
 		i += size
 	}
 	return tokens
+}
+
+// triviaEnd returns the end of the comment or quoted string that starts at i,
+// or i if there is none. As in buildtools, only a newline ends a comment or an
+// unclosed single-line string. A bare carriage return does not.
+func triviaEnd(content string, i int) int {
+	quote := content[i]
+	if quote == '#' {
+		if n := strings.IndexByte(content[i:], '\n'); n >= 0 {
+			return i + n
+		}
+		return len(content)
+	}
+	if quote != '\'' && quote != '"' {
+		return i
+	}
+	closing := content[i : i+1]
+	if triple := strings.Repeat(closing, 3); strings.HasPrefix(content[i:], triple) {
+		closing = triple
+	}
+	for i += len(closing); i < len(content); i++ {
+		switch {
+		case strings.HasPrefix(content[i:], closing):
+			return i + len(closing)
+		case content[i] == '\n' && len(closing) == 1:
+			return i
+		case content[i] == '\\':
+			i++
+			if strings.HasPrefix(content[i:], "\r\n") {
+				i++
+			}
+		}
+	}
+	return len(content)
 }
 
 // tokensToUTF16 converts token columns and lengths from rune counts (as

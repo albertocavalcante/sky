@@ -3,6 +3,7 @@ package lsp
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -84,10 +85,14 @@ func TestSemanticTokens_DictCompSetAndAnnotated372(t *testing.T) {
 		{"set numbers", "s = {1, \"a\"}\n", TokenNumber, []string{"0:5:1"}},
 		{"set strings", "s = {1, \"a\"}\n", TokenString, []string{"0:8:\"a\""}},
 		{"annotated def params", "def f(a: int): return a\n", TokenParameter, []string{"0:6:a", "0:22:a"}},
-		{"annotated type is a reference", "def f(a: int): return a\n", TokenVariable, []string{"0:9:int"}},
+		{"annotated type is a reference", "def f(a: int): return a\n", TokenFunction, []string{"0:4:f", "0:9:int"}},
 		{"annotated default", "def f(a: int = 1): return a\n", TokenParameter, []string{"0:6:a", "0:26:a"}},
 		{"annotated star", "def f(*args: int, **kw: int): return args\n", TokenParameter, []string{"0:7:args", "0:20:kw", "0:37:args"}},
-		{"annotated assignment", "x: int = 5\n", TokenNumber, []string{"0:9:5"}},
+		{"annotated assignment name", "x: int = 5\n", TokenVariable, []string{"0:0:x"}},
+		{"annotated assignment type", "x: int = 5\n", TokenFunction, []string{"0:3:int"}},
+		{"annotated assignment value", "x: int = 5\n", TokenNumber, []string{"0:9:5"}},
+		// The annotation a is the global a, not the parameter of that name.
+		{"annotation resolves outside the function", "def f(a: a, b: a): pass\n", TokenParameter, []string{"0:6:a", "0:12:b"}},
 		{"crlf comment", "# hi\r\nx = 1  # yo\r\n", TokenComment, []string{"0:0:# hi", "1:7:# yo"}},
 		{"crlf comment in brackets", "x = [\r\n    1,  # a\r\n    # b\r\n]\r\n", TokenComment, []string{"1:8:# a", "2:4:# b"}},
 		{"comment after blank line in brackets", "x = [\n    1,\n\n    # hi\n    2,\n]\n", TokenComment, []string{"3:4:# hi"}},
@@ -97,22 +102,6 @@ func TestSemanticTokens_DictCompSetAndAnnotated372(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := describe(tc.src, tc.typ)
-			if tc.name == "annotated type is a reference" {
-				// int is a builtin function-like name; accept whichever
-				// non-keyword type but require exactly one token on it.
-				all := describe(tc.src, TokenFunction)
-				got = append(got, all...)
-				found := false
-				for _, g := range got {
-					if g == "0:9:int" {
-						found = true
-					}
-				}
-				if !found {
-					t.Errorf("no token on the annotation `int`: %v", got)
-				}
-				return
-			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got  %v\nwant %v", got, tc.want)
 			}
@@ -146,6 +135,16 @@ func TestSemanticTokens_Invariants(t *testing.T) {
 		"x = [1, 2\n# trailing\n",
 		"\t\t# only comment",
 		"x = 1 # c\r",
+		// buildtools reads these names more widely than the keyword scan.
+		"\ufeffload(\":a.bzl\", \"b\")\n",
+		"😀if = 1\n",
+		"e\u0301in = 1\n",
+		"ine\u0301 = 1\n",
+		"x = 1if y else 2\n",
+		"# foo\rand bar\n",
+		"x = \"a\rb and c\"\n",
+		"x = \"a\\",
+		"in\u0301 = 1\n",
 	}
 	for _, overlap := range []bool{false, true} {
 		for _, src := range inputs {
@@ -185,6 +184,31 @@ func TestSemanticTokens_Invariants(t *testing.T) {
 						t.Errorf("overlap=%v %q: %+v starts inside %+v", overlap, src, tok, other)
 					}
 				}
+			}
+		}
+	}
+}
+
+// A bare carriage return is an ordinary character for buildtools, also inside
+// comments and strings.
+func TestSemanticTokens_BareCarriageReturn(t *testing.T) {
+	tests := []struct {
+		src  string
+		want []SemanticToken
+	}{
+		{"x = \"a\r'''b\"\ndef f():\n    return 1\n", []SemanticToken{
+			{Line: 1, StartChar: 0, Length: 3, Type: TokenKeyword},
+			{Line: 2, StartChar: 4, Length: 6, Type: TokenKeyword},
+		}},
+		{"x = \"a\rb\" and c\n", []SemanticToken{{Line: 0, StartChar: 10, Length: 3, Type: TokenKeyword}}},
+		{"x = \"a\rb and c\"\n", nil},
+		{"x = a\r and b\n", []SemanticToken{{Line: 0, StartChar: 7, Length: 3, Type: TokenKeyword}}},
+	}
+	for _, tt := range tests {
+		for _, overlap := range []bool{false, true} {
+			got := filterByType(tokenizeContentWith(tt.src, overlap, builtins.SemanticRules{}), TokenKeyword)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("overlap=%v %q: keywords %+v, want %+v", overlap, tt.src, got, tt.want)
 			}
 		}
 	}
