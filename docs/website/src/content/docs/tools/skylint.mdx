@@ -262,7 +262,7 @@ skylint --fix --diff .
 <Aside type="note">
 Fixes are written atomically: a temporary file is renamed over the original, so the file's directory must be writable (a read-only file or directory is reported as an error and the file is left unchanged). Symlinks are followed.
 
-When fixes conflict (they overlap or start at the same place), skylint applies the first in file order and skips the others. Identical fixes, such as one `load` needed by several findings, are applied once, and new lines inserted at the same place (such as two different `load` statements) are inserted together, sorted. Run `skylint --fix` again to apply remaining fixes.
+When fixes conflict (they overlap or start at the same place), skylint applies the first in file order and retries the others after re-linting the updated file. Identical fixes, such as one `load` needed by several findings, are applied once, and new lines inserted at the same place (such as two different `load` statements) are inserted together, sorted. If fixes cycle or exceed the pass limit, skylint reports an error without writing the computed fixes.
 </Aside>
 
 A fix for a buildtools rule makes the same syntax change as

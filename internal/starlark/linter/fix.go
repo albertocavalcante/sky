@@ -4,6 +4,7 @@ package linter
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -70,7 +71,7 @@ func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
 		if n := len(accepted); n > 0 {
 			last := accepted[n-1]
 			if fix.Start == last.Start && insertsLines(content, fix) && insertsLines(content, last) {
-				accepted[n-1] = &Replacement{Start: last.Start, End: last.End, Content: last.Content + fix.Content}
+				accepted[n-1] = &Replacement{Start: last.Start, End: last.End, Content: combineLineInsertions(last.Content, fix.Content)}
 				applied++
 				continue
 			}
@@ -89,6 +90,20 @@ func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
 		result = applyFix(result, accepted[i])
 	}
 	return result, applied, skipped
+}
+
+// combineLineInsertions removes only the separator between load insertions;
+// unrelated whole-line insertions keep their original text and spacing.
+func combineLineInsertions(first, second string) string {
+	if strings.HasPrefix(first, "load(") && strings.HasPrefix(second, "load(") {
+		switch {
+		case strings.HasSuffix(first, "\r\n\r\n"):
+			first = strings.TrimSuffix(first, "\r\n")
+		case strings.HasSuffix(first, "\n\n"):
+			first = strings.TrimSuffix(first, "\n")
+		}
+	}
+	return first + second
 }
 
 // insertsLines reports whether fix inserts whole lines: it replaces nothing,
@@ -110,6 +125,75 @@ func applyFix(content []byte, fix *Replacement) []byte {
 	result = append(result, after...)
 
 	return result
+}
+
+// FixContent re-lints each intermediate version until no edit applies. It
+// never writes the file and reports a cycle or exhausted pass limit as an
+// error, so callers can avoid publishing a partial result.
+func (d *Driver) FixContent(ctx context.Context, path string, content []byte, maxPasses int) (FixResult, []Finding, error) {
+	result := FixResult{Path: path, OriginalContent: bytes.Clone(content)}
+	if maxPasses < 1 {
+		return result, nil, fmt.Errorf("fix pass limit must be positive")
+	}
+	current := bytes.Clone(content)
+	seen := map[string]bool{string(current): true}
+	for pass := 0; ; pass++ {
+		if err := ctx.Err(); err != nil {
+			return result, nil, err
+		}
+		findings, err := d.RunContent(path, current)
+		if err != nil {
+			return result, nil, err
+		}
+		var fixes []*Replacement
+		for _, finding := range findings {
+			if finding.Replacement != nil {
+				fixes = append(fixes, finding.Replacement)
+			}
+		}
+		next, applied, skipped := ApplyFixes(current, fixes)
+		if applied == 0 || bytes.Equal(current, next) {
+			result.SkippedFixes += skipped
+			result.FixedContent = current
+			return result, findings, nil
+		}
+		if pass >= maxPasses {
+			return result, nil, fmt.Errorf("fix pass limit %d reached for %s", maxPasses, path)
+		}
+		if seen[string(next)] {
+			return result, nil, fmt.Errorf("fix cycle detected for %s", path)
+		}
+		seen[string(next)] = true
+		result.AppliedFixes += applied
+		result.SkippedFixes += skipped
+		current = next
+	}
+}
+
+// FixFilesUntilStable computes all edits in memory before any file is written.
+func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, maxPasses int) ([]FixResult, error) {
+	seen := make(map[string]bool)
+	var paths []string
+	for _, finding := range findings {
+		if finding.Replacement != nil && !seen[finding.FilePath] {
+			seen[finding.FilePath] = true
+			paths = append(paths, finding.FilePath)
+		}
+	}
+	slices.Sort(paths)
+	var results []FixResult
+	for _, path := range paths {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", path, err)
+		}
+		result, _, err := d.FixContent(ctx, path, content, maxPasses)
+		if err != nil {
+			return nil, fmt.Errorf("fixing %s: %w", path, err)
+		}
+		results = append(results, result)
+	}
+	return results, nil
 }
 
 // FixFiles applies fixes to the given files based on findings.

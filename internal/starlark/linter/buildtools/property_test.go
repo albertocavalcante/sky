@@ -1,6 +1,7 @@
 package buildtools
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -202,4 +203,23 @@ func mergeKeys(a, b map[string]int) map[string]bool {
 		keys[k] = true
 	}
 	return keys
+}
+
+func TestFixContentMatchesRepeatedPasses(t *testing.T) {
+	const cap = 10
+	for i, a := range fixableCorpus {
+		inputs := []string{a.src}
+		for _, b := range fixableCorpus[i+1:] {
+			if a.path == b.path {
+				inputs = append(inputs, a.src+"\n"+b.src)
+			}
+		}
+		for n, src := range inputs {
+			want := fixToFixedPoint(t, allRulesDriver(t), a.path, src, cap)
+			got, _, err := allRulesDriver(t).FixContent(context.Background(), a.path, []byte(src), cap)
+			if err != nil || string(got.FixedContent) != want {
+				t.Errorf("%s pair %d: err=%v\ngot:\n%s\nwant:\n%s", a.rule, n, err, got.FixedContent, want)
+			}
+		}
+	}
 }

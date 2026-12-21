@@ -11,6 +11,8 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 	"github.com/bazelbuild/buildtools/warn"
 
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
@@ -216,11 +218,16 @@ func TestSharedLoadInsertedOnce(t *testing.T) {
 	// are merged in sorted order in the first pass; a second pass changes
 	// nothing.
 	first, applied := fixPass(t, d, "BUILD", src)
-	want := "load(\"@rules_cc//cc:cc_library.bzl\", \"cc_library\")\n\n" +
+	want := "load(\"@rules_cc//cc:cc_library.bzl\", \"cc_library\")\n" +
 		"load(\"@rules_cc//cc:cc_test.bzl\", \"cc_test\")\n\n" + src
 	if first != want || applied != 2 {
 		t.Errorf("first pass applied %d fixes:\n%s\nwant\n%s", applied, first, want)
 	}
+	formatted, err := formatter.Format([]byte(first), "BUILD", filekind.KindBUILD)
+	if err != nil || string(formatted) != first {
+		t.Errorf("formatter changed fixed result: %v\n%s", err, formatted)
+	}
+
 	if second, applied := fixPass(t, d, "BUILD", first); applied != 0 {
 		t.Errorf("second pass applied %d fixes:\n%s", applied, second)
 	}
