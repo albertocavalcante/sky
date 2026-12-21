@@ -496,3 +496,62 @@ type ops struct{ parses, fixes int64 }
 func opCounts() ops { return ops{stats.parses.Load(), stats.fixes.Load()} }
 
 func (a ops) minus(b ops) ops { return ops{a.parses - b.parses, a.fixes - b.fixes} }
+
+func TestTrimCommonKeepsCRLFBoundaries(t *testing.T) {
+	for _, tc := range []struct{ old, replacement string }{{"a\r\nb", "a\rX\nb"}, {"a\r\nb", "aX\nb"}, {"a\r\nb", "a\rXb"}} {
+		src := []byte(tc.old)
+		start, end, text := trimCommon(src, 0, len(src), tc.replacement)
+		for _, pos := range []int{start, end} {
+			if pos > 0 && pos < len(src) && src[pos-1] == '\r' && src[pos] == '\n' {
+				t.Errorf("split CRLF at %d for %q", pos, tc.replacement)
+			}
+		}
+		if got := string(src[:start]) + text + string(src[end:]); got != tc.replacement {
+			t.Errorf("got %q, want %q", got, tc.replacement)
+		}
+	}
+}
+
+func TestTreeCacheCopiesInput(t *testing.T) {
+	src := []byte("x = 1\n")
+	file, err := build.ParseDefault("x.bzl", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := &treeCache{}
+	entry, err := cache.get(file, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.put(entry)
+	src[4] = '2'
+	next, err := cache.get(file, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(next.formatted), "1") {
+		t.Errorf("stale cached tree: %s", next.formatted)
+	}
+}
+
+func TestFixInsertionDoesNotEditSuppressedLine(t *testing.T) {
+	src := []byte("load(\"//x:y.bzl\", \"x\")  # skylint: disable=synthetic\n\nx\n")
+	original, err := build.ParseDefault("x.bzl", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(tree *build.File) []*warn.LinterFinding {
+		replacement, err := build.ParseDefault("x.bzl", []byte("load(\"//x:y.bzl\", \"x\", \"y\")  # skylint: disable=synthetic\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []*warn.LinterFinding{{Message: "test", Start: build.Position{Line: 3, LineRune: 1}, Replacement: []warn.LinterReplacement{{Old: &tree.Stmt[0], New: replacement.Stmt[0]}}}}
+	}
+	findings, err := runWarning(&treeCache{}, original, src, "synthetic", check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || findings[0].Replacement != nil {
+		t.Errorf("insertion should be withheld: %+v", findings)
+	}
+}

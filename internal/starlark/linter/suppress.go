@@ -100,6 +100,7 @@ func findCommentStarts(lines []string) []int {
 	var quote byte // active quote character, 0 when outside a string
 	triple := false
 	for n, line := range lines {
+		line = strings.TrimSuffix(line, "\r")
 		starts[n] = -1
 		continued := false // line ends in a backslash that escapes the newline
 		for i := 0; i < len(line); i++ {

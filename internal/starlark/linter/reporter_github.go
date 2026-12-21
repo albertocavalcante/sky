@@ -3,8 +3,9 @@ package linter
 import (
 	"fmt"
 	"io"
+	"strings"
 
-	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
+	"github.com/albertocavalcante/sky/internal/ci"
 )
 
 // GitHubReporter outputs findings in GitHub Actions annotation format.
@@ -22,11 +23,7 @@ func (r *GitHubReporter) Report(w io.Writer, result *Result) error {
 	// Sort findings by file, then line, then column
 	sortedFindings := make([]Finding, len(result.Findings))
 	copy(sortedFindings, result.Findings)
-	sortutil.ByLocation(sortedFindings,
-		func(f Finding) string { return f.FilePath },
-		func(f Finding) int { return f.Line },
-		func(f Finding) int { return f.Column },
-	)
+	sortFindings(sortedFindings)
 
 	// Output each finding as a GitHub Actions annotation
 	for _, finding := range sortedFindings {
@@ -37,8 +34,11 @@ func (r *GitHubReporter) Report(w io.Writer, result *Result) error {
 
 	// Report file errors as errors
 	for _, fileErr := range result.Errors {
-		if _, err := fmt.Fprintf(w, "::error file=%s::Failed to process file: %v\n",
-			fileErr.Path, fileErr.Err); err != nil {
+		location := ""
+		if fileErr.Path != "" {
+			location = " file=" + ci.EscapeProperty(fileErr.Path)
+		}
+		if _, err := fmt.Fprintf(w, "::error%s::%s\n", location, ci.EscapeData(fmt.Sprintf("Failed to process file: %v", fileErr.Err))); err != nil {
 			return err
 		}
 	}
@@ -61,21 +61,25 @@ func (r *GitHubReporter) reportFinding(w io.Writer, f Finding) error {
 		title = "lint"
 	}
 
-	// Build location parameters
-	location := fmt.Sprintf("file=%s,line=%d", f.FilePath, f.Line)
-	if f.Column > 0 {
-		location += fmt.Sprintf(",col=%d", f.Column)
+	var properties []string
+	if f.FilePath != "" {
+		properties = append(properties, "file="+ci.EscapeProperty(f.FilePath))
 	}
-	if f.EndLine > 0 && f.EndLine != f.Line {
-		location += fmt.Sprintf(",endLine=%d", f.EndLine)
+	if f.Line > 0 {
+		properties = append(properties, fmt.Sprintf("line=%d", f.Line))
+		if f.EndLine > f.Line {
+			properties = append(properties, fmt.Sprintf("endLine=%d", f.EndLine))
+		} else {
+			if f.Column > 0 {
+				properties = append(properties, fmt.Sprintf("col=%d", f.Column))
+			}
+			if f.Column > 0 && f.EndColumn > f.Column {
+				properties = append(properties, fmt.Sprintf("endColumn=%d", f.EndColumn))
+			}
+		}
 	}
-	if f.EndColumn > 0 && f.EndColumn != f.Column {
-		location += fmt.Sprintf(",endColumn=%d", f.EndColumn)
-	}
-
-	// Output the annotation
-	_, err := fmt.Fprintf(w, "::%s %s,title=%s::%s\n",
-		level, location, title, f.Message)
+	properties = append(properties, "title="+ci.EscapeProperty(title))
+	_, err := fmt.Fprintf(w, "::%s %s::%s\n", level, strings.Join(properties, ","), ci.EscapeData(f.Message))
 	return err
 }
 

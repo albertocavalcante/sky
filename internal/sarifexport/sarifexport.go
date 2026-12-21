@@ -181,6 +181,9 @@ func (r *Report) file(name string) *file {
 // working directory or root (macOS /var and /private/var) still matches, and
 // a symlinked file keeps the name the checkout gives it.
 func (r *Report) relative(name string) (string, string) {
+	if name == "" {
+		return "", "file path is empty"
+	}
 	abs, err := filepath.Abs(name)
 	if err != nil {
 		return "", err.Error()

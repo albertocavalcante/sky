@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"sort"
-
-	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
 )
 
 // JSONReporter outputs findings in JSON format for CI integration.
@@ -89,10 +87,7 @@ func (r *JSONReporter) buildOutput(result *Result) jsonOutput {
 		findings := fileMap[path]
 
 		// Sort findings by line and column for deterministic output
-		sortutil.ByLineColumn(findings,
-			func(f Finding) int { return f.Line },
-			func(f Finding) int { return f.Column },
-		)
+		sortFindings(findings)
 
 		jf := jsonFile{
 			Path:     path,

@@ -205,7 +205,7 @@ func (c *treeCache) get(pristine *build.File, content []byte) (*scratchTree, err
 			return nil, err
 		}
 		stats.parses.Add(1)
-		e = &scratchTree{file: tree, content: content, stmts: tree.Stmt}
+		e = &scratchTree{file: tree, content: bytes.Clone(content), stmts: tree.Stmt}
 		build.WalkPointers(tree, func(x *build.Expr, _ []build.Expr) {
 			e.slots = append(e.slots, slotValue{x, *x})
 		})

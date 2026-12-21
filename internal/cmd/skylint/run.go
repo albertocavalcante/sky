@@ -160,7 +160,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	case "json":
 		reporter = linter.NewJSONReporter()
 	case "github":
-		reporter = githubReporter{}
+		reporter = linter.NewGitHubReporter()
 	case "sarif":
 		reporter = &sarifreport.Reporter{Root: sarifRoot, Version: version.String(), Rules: registry.AllRules()}
 	default:

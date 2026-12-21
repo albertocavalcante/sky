@@ -1,11 +1,11 @@
 package linter
 
 import (
+	"cmp"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
-
-	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
 )
 
 // Reporter formats and outputs lint results.
@@ -44,11 +44,7 @@ func (r *TextReporter) Report(w io.Writer, result *Result) error {
 	// Sort findings by file, then line, then column
 	sortedFindings := make([]Finding, len(result.Findings))
 	copy(sortedFindings, result.Findings)
-	sortutil.ByLocation(sortedFindings,
-		func(f Finding) string { return f.FilePath },
-		func(f Finding) int { return f.Line },
-		func(f Finding) int { return f.Column },
-	)
+	sortFindings(sortedFindings)
 
 	// Output findings grouped by file
 	var currentFile string
@@ -76,11 +72,13 @@ func (r *TextReporter) Report(w io.Writer, result *Result) error {
 	}
 
 	// Summary
-	if len(sortedFindings) > 0 {
-		if _, err := fmt.Fprintf(w, "\n"); err != nil {
+	if result.ErrorCount() > 0 || result.WarningCount() > 0 {
+		if _, err := fmt.Fprintln(w); err != nil {
 			return err
 		}
-		r.reportSummary(w, result)
+		if err := r.reportSummary(w, result); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -151,7 +149,7 @@ func (r *TextReporter) formatSeverity(s Severity) string {
 }
 
 // reportSummary outputs a summary of the results.
-func (r *TextReporter) reportSummary(w io.Writer, result *Result) {
+func (r *TextReporter) reportSummary(w io.Writer, result *Result) error {
 	errors := result.ErrorCount()
 	warnings := result.WarningCount()
 
@@ -174,8 +172,10 @@ func (r *TextReporter) reportSummary(w io.Writer, result *Result) {
 	}
 
 	if len(parts) > 0 {
-		_, _ = fmt.Fprintf(w, "Found %s in %d file(s)\n", strings.Join(parts, ", "), result.Files)
+		_, err := fmt.Fprintf(w, "Found %s in %d file(s)\n", strings.Join(parts, ", "), result.Files)
+		return err
 	}
+	return nil
 }
 
 // FileReporter groups findings by file for clearer output.
@@ -219,11 +219,7 @@ func (r *CompactReporter) Report(w io.Writer, result *Result) error {
 	// Sort findings by file, then line, then column
 	sortedFindings := make([]Finding, len(result.Findings))
 	copy(sortedFindings, result.Findings)
-	sortutil.ByLocation(sortedFindings,
-		func(f Finding) string { return f.FilePath },
-		func(f Finding) int { return f.Line },
-		func(f Finding) int { return f.Column },
-	)
+	sortFindings(sortedFindings)
 
 	// Output each finding on a single line
 	for _, finding := range sortedFindings {
@@ -253,16 +249,12 @@ func (r *CompactReporter) Report(w io.Writer, result *Result) error {
 
 // formatSeverity formats the severity for display.
 func (r *CompactReporter) formatSeverity(s Severity) string {
-	switch s {
-	case SeverityError:
-		return "error:"
-	case SeverityWarning:
-		return "warning:"
-	case SeverityInfo:
-		return "info:"
-	case SeverityHint:
-		return "hint:"
-	default:
-		return "unknown:"
-	}
+	return (&TextReporter{ColorOutput: r.ColorOutput}).formatSeverity(s)
+}
+
+// sortFindings orders tied diagnostics by their reported fields.
+func sortFindings(findings []Finding) {
+	slices.SortFunc(findings, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(a.FilePath, b.FilePath), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column), cmp.Compare(a.EndLine, b.EndLine), cmp.Compare(a.EndColumn, b.EndColumn), cmp.Compare(a.Rule, b.Rule), cmp.Compare(a.Category, b.Category), cmp.Compare(a.Message, b.Message), cmp.Compare(a.Severity, b.Severity))
+	})
 }

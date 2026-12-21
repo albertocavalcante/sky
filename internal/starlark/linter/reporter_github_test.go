@@ -197,8 +197,8 @@ func TestGitHubReporter_EndLineColumn(t *testing.T) {
 	if !strings.Contains(output, "endLine=15") {
 		t.Errorf("Expected endLine=15 in output: %s", output)
 	}
-	if !strings.Contains(output, "endColumn=20") {
-		t.Errorf("Expected endColumn=20 in output: %s", output)
+	if strings.Contains(output, "endColumn=") || strings.Contains(output, ",col=") {
+		t.Errorf("multiline annotations must omit columns: %s", output)
 	}
 }
 
@@ -477,5 +477,88 @@ func TestGitHubReporter_EndLineEqualsLine(t *testing.T) {
 	// Should not include endLine when it equals Line
 	if strings.Contains(output, "endLine=10") {
 		t.Errorf("Should not include endLine when it equals Line: %s", output)
+	}
+}
+
+func TestGitHubReporterEscapesAndLocations(t *testing.T) {
+	result := &Result{Findings: []Finding{
+		{FilePath: "a,evil\n::error::x", Line: 1, Column: 2, EndLine: 2, EndColumn: 4, Rule: "r,ule", Message: "message\n::error::injected"},
+		{FilePath: "file.star", Line: 0, Column: 1, Message: "file-level"},
+	}, Errors: []FileError{{Path: "x\ny", Err: errors.New("bad\n::error::injected")}}}
+	var out bytes.Buffer
+	if err := NewGitHubReporter().Report(&out, result); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if strings.HasPrefix(line, "::error::injected") {
+			t.Errorf("injected command: %s", out.String())
+		}
+		if strings.Contains(line, "endLine=2") && (strings.Contains(line, ",col=") || strings.Contains(line, ",endColumn=")) {
+			t.Errorf("invalid multiline columns: %s", line)
+		}
+		if strings.Contains(line, "file-level") && strings.Contains(line, "line=0") {
+			t.Errorf("invalid line: %s", line)
+		}
+	}
+	if !strings.Contains(out.String(), "a%2Cevil%0A") || !strings.Contains(out.String(), "message%0A::error::injected") {
+		t.Errorf("missing escaping: %s", out.String())
+	}
+}
+
+type failOnThirdWrite struct{ writes int }
+
+func (w *failOnThirdWrite) Write(p []byte) (int, error) {
+	w.writes++
+	if w.writes == 3 {
+		return 0, errors.New("summary failed")
+	}
+	return len(p), nil
+}
+
+func TestTextReporterSummaryErrorsAndInfoSpacing(t *testing.T) {
+	reporter := NewTextReporter()
+	result := &Result{Files: 1, Findings: []Finding{{FilePath: "x", Line: 1, Severity: SeverityWarning, Message: "warning"}}}
+	if err := reporter.Report(&failOnThirdWrite{}, result); err == nil {
+		t.Error("summary write error lost")
+	}
+	var out bytes.Buffer
+	result.Findings[0].Severity = SeverityInfo
+	if err := reporter.Report(&out, result); err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasSuffix(out.String(), "\n\n") {
+		t.Errorf("stray blank summary: %q", out.String())
+	}
+}
+
+func TestReporterTiesAreDeterministic(t *testing.T) {
+	result := &Result{Findings: []Finding{
+		{FilePath: "a", Line: 1, Column: 1, Rule: "z", Message: "z"},
+		{FilePath: "a", Line: 1, Column: 1, Rule: "a", Message: "a"},
+	}}
+	for _, reporter := range []Reporter{NewGitHubReporter(), NewTextReporter(), NewCompactReporter(), NewJSONReporter()} {
+		var first, second bytes.Buffer
+		if err := reporter.Report(&first, result); err != nil {
+			t.Fatal(err)
+		}
+		result.Findings[0], result.Findings[1] = result.Findings[1], result.Findings[0]
+		if err := reporter.Report(&second, result); err != nil {
+			t.Fatal(err)
+		}
+		if first.String() != second.String() {
+			t.Errorf("%T differs:\n%s\n%s", reporter, first.String(), second.String())
+		}
+	}
+}
+
+func TestCompactReporterColorOption(t *testing.T) {
+	reporter := NewCompactReporter()
+	reporter.ColorOutput = true
+	var out bytes.Buffer
+	if err := reporter.Report(&out, &Result{Findings: []Finding{{FilePath: "x", Line: 1, Severity: SeverityWarning, Message: "warning"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "\x1b[33mwarning:\x1b[0m") {
+		t.Errorf("color missing: %q", out.String())
 	}
 }
