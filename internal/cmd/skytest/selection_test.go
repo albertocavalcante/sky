@@ -211,7 +211,7 @@ func TestRunTests_WatchReportsBadSelection(t *testing.T) {
 	_, file := writeSelectionFile(t)
 	var out, errb bytes.Buffer
 	sel := selectionInput{Files: []string{file}, Selectors: []selector{{path: file, name: "nope"}}}
-	runTests([]string{file}, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &errb)
+	runTests(context.Background(), []string{file}, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &errb)
 	if !strings.Contains(errb.String(), `no test named "nope"`) {
 		t.Errorf("stderr = %q", errb.String())
 	}
@@ -257,7 +257,7 @@ func TestRunTests_WatchSubsetDoesNotReportUnaffectedSelector(t *testing.T) {
 	}
 	var out, errb bytes.Buffer
 	sel := selectionInput{Files: []string{a, b}, Selectors: []selector{{path: b, name: "test_b"}}}
-	runTests([]string{a}, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &errb)
+	runTests(context.Background(), []string{a}, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &errb)
 	if strings.Contains(errb.String(), "no test") {
 		t.Errorf("stderr = %q", errb.String())
 	}

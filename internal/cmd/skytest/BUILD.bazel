@@ -32,5 +32,6 @@ go_test(
     deps = [
         "//internal/starlark/coverage",
         "//internal/starlark/tester",
+        "@net_starlark_go//starlark",
     ],
 )

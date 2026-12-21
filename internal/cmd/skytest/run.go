@@ -635,6 +635,9 @@ func runWatchMode(
 	affectedOnly bool,
 	stdout, stderr io.Writer,
 ) int {
+	watchCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	// Get root directory for watching
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -666,21 +669,12 @@ func runWatchMode(
 	cli.Writef(stdout, "   Press Ctrl+C to stop.\n\n")
 
 	// Run initial tests
-	runTests(files, opts, sel, reporter, stdout, stderr)
-
-	// Set up signal handling for graceful shutdown
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	defer signal.Stop(sigCh)
+	runTests(watchCtx, files, opts, sel, reporter, stdout, stderr)
 
 	// Watch for changes
 	for {
 		select {
-		case <-ctx.Done():
-			return exitOK
-
-		case <-sigCh:
-			cli.Writef(stdout, "\n\n👋 Stopping watch mode.\n")
+		case <-watchCtx.Done():
 			return exitOK
 
 		case event := <-watcher.Events:
@@ -707,7 +701,7 @@ func runWatchMode(
 				cli.Writef(stderr, "skytest: refreshing dependencies: %v\n", err)
 			}
 
-			runTests(filesToRun, opts, sel, reporter, stdout, stderr)
+			runTests(watchCtx, filesToRun, opts, sel, reporter, stdout, stderr)
 
 			cli.Writef(stdout, "\n🔍 Watching for changes...\n")
 
@@ -719,6 +713,7 @@ func runWatchMode(
 
 // runTests runs the given test files and reports results.
 func runTests(
+	ctx context.Context,
 	files []string,
 	opts tester.Options,
 	sel selectionInput,
@@ -735,6 +730,9 @@ func runTests(
 	}
 
 	for _, file := range files {
+		if ctx.Err() != nil {
+			return
+		}
 		src, err := os.ReadFile(file)
 		if err != nil {
 			cli.Writef(stderr, "skytest: %v\n", err)
@@ -752,8 +750,11 @@ func runTests(
 		fileOpts.TestNames = testNamesFor(file, sel.Selectors)
 		fileRunner := tester.New(fileOpts)
 
-		fileResult, err := fileRunner.RunFile(absPath, src)
+		fileResult, err := fileRunner.RunFileContext(ctx, absPath, src)
 		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			writeRunError(stderr, fmt.Errorf("%s: %w", file, err))
 			continue
 		}
@@ -774,6 +775,9 @@ func runTests(
 		}
 	}
 
+	if ctx.Err() != nil {
+		return
+	}
 	result.Duration = time.Since(start)
 
 	// Report summary
