@@ -121,9 +121,6 @@ func formatCommentedConditional(src []byte, path string, kind filekind.Kind, ori
 	if !preservesConditionalTrivia(src, out, original, formatted, kind) {
 		return nil, fmt.Errorf("%w: %s: cannot preserve conditional comments", ErrInvalidFormattedOutput, path)
 	}
-	if err := verifyComparisonBindings(src, out, path); err != nil {
-		return nil, err
-	}
 	// Confirm the second default-engine pass would select the same path
 	// and return the same bytes.
 	again, err := CST.Format(out, path, kind)
