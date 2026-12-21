@@ -42,6 +42,9 @@ func (s *Store) findPlugin(name string) (*Plugin, error) {
 					return err
 				}
 			}
+			if plugin.EffectiveType() == TypeExecutable && filepath.Ext(plugin.Path) == "" {
+				return fmt.Errorf("plugin %q has an extensionless external executable path", name)
+			}
 			found = &plugin
 			break
 		}

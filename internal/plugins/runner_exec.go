@@ -3,9 +3,12 @@ package plugins
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 )
@@ -23,6 +26,11 @@ func ExitCode(exitErr *exec.ExitError) int {
 }
 
 func runExec(ctx context.Context, plugin Plugin, mode string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	// On Windows os/exec searches PATHEXT for an extensionless path, which
+	// could run a different file from the one named by the catalog.
+	if runtime.GOOS == "windows" && filepath.Ext(plugin.Path) == "" {
+		return 1, fmt.Errorf("plugin %q has an extensionless executable path", plugin.Name)
+	}
 	cmd := exec.CommandContext(ctx, plugin.Path, args...)
 	configureExec(cmd, plugin, mode, stdin, stdout, stderr)
 	var stopMetadata func(os.Signal)

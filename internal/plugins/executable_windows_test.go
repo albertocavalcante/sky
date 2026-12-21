@@ -130,9 +130,12 @@ func TestWindowsDoesNotSubstituteExternalOrMissingLegacy(t *testing.T) {
 	if err := store.UpsertPlugin(Plugin{Name: "external", Path: external, Type: TypeExecutable}); err != nil {
 		t.Fatal(err)
 	}
-	plugin, err := store.FindPlugin("external")
-	if err != nil || plugin == nil || plugin.Path != external {
-		t.Fatalf("plugin=%+v error=%v", plugin, err)
+	if plugin, err := store.FindPlugin("external"); err == nil || plugin != nil {
+		t.Fatalf("external extensionless path accepted: plugin=%+v error=%v", plugin, err)
+	}
+	var output bytes.Buffer
+	if code, err := (Runner{}).Run(context.Background(), Plugin{Name: "external", Path: external, Type: TypeExecutable}, nil, nil, &output, &output); err == nil || code == 0 {
+		t.Fatalf("runner accepted extensionless path: code=%d error=%v", code, err)
 	}
 	if err := store.UpsertPlugin(Plugin{Name: "missing", Type: TypeExecutable}); err != nil {
 		t.Fatal(err)
