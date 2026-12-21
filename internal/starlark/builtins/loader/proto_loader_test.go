@@ -792,6 +792,14 @@ func TestBuiltins_Interface(t *testing.T) {
 		}
 	})
 
+	t.Run("empty text proto file", func(t *testing.T) {
+		provider := newTestProtoProvider()
+		provider.injectTestData("data/proto/bazel_bzl.pbtxt", []byte{})
+		if _, err := provider.Builtins("bazel", filekind.KindBzl); !errors.Is(err, ErrEmptyData) {
+			t.Errorf("error = %v, want ErrEmptyData", err)
+		}
+	})
+
 	t.Run("embedded data that exists is not empty", func(t *testing.T) {
 		provider := NewProtoProvider()
 		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindWORKSPACE} {

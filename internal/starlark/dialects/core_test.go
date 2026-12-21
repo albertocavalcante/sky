@@ -58,7 +58,7 @@ func TestBazelModulesAreNotAlsoGlobals(t *testing.T) {
 
 func TestBazelKindsIncludeCoreBuiltins(t *testing.T) {
 	p := NewProvider()
-	for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBzl, filekind.KindMODULE, filekind.KindWORKSPACE} {
+	for _, kind := range bazelKinds {
 		t.Run(string(kind), func(t *testing.T) {
 			got, err := p.Builtins("bazel", kind)
 			if err != nil {
@@ -71,7 +71,8 @@ func TestBazelKindsIncludeCoreBuiltins(t *testing.T) {
 			}
 			seen := map[string]bool{}
 			for _, name := range names(got) {
-				if seen[name] && name != "dict" && name != "list" {
+				// .scl keeps the core types, which repeat dict and list.
+				if seen[name] && kind != filekind.KindScl {
 					t.Errorf("%s listed twice", name)
 				}
 				seen[name] = true

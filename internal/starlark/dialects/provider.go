@@ -46,6 +46,8 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 	if strings.EqualFold(dialect, "bazel") && (kind == filekind.KindREPO || kind == filekind.KindVENDOR) {
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
 		result, err := p.bazelCore()
+		// The core types repeat dict and list, and string is not a global.
+		result.Types = nil
 		for _, name := range env.Names {
 			result.Functions = append(result.Functions, builtins.Signature{Name: name})
 		}

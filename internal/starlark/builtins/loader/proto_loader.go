@@ -50,20 +50,18 @@ type ProtoProvider struct {
 type embeddedProtoFS struct{}
 
 func (e *embeddedProtoFS) ReadFile(name string) ([]byte, error) {
-	var data []byte
 	switch name {
 	case "data/proto/bazel_build.pb":
-		data = bazelBuildPB
+		return bazelBuildPB, nil
 	case "data/proto/bazel_workspace.pb":
-		data = bazelWorkspacePB
+		return bazelWorkspacePB, nil
 	case "data/proto/bazel_bzl.pb":
-		data = bazelBzlPB
+		return bazelBzlPB, nil
 	case "data/proto/bazel_module.pb":
-		data = bazelModulePB
+		return bazelModulePB, nil
 	default:
 		return nil, fmt.Errorf("file not found: %s", name)
 	}
-	return data, nil
 }
 
 // NewProtoProvider creates a new proto-based builtin provider.
