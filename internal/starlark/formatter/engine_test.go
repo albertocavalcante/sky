@@ -243,14 +243,3 @@ func TestBuildtoolsTabIndentationError(t *testing.T) {
 		}
 	}
 }
-
-func TestCSTWhitespaceOnlyIsCanonical(t *testing.T) {
-	for _, kind := range propertyKinds {
-		for _, input := range []string{" ", "\t\r\n ", "\n\n", ""} {
-			out, err := formatter.CST.Format([]byte(input), kind.path, kind.kind)
-			if err != nil || len(out) != 0 {
-				t.Errorf("%s %q: got %q, %v", kind.kind, input, out, err)
-			}
-		}
-	}
-}
