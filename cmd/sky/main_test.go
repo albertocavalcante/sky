@@ -270,3 +270,24 @@ func TestPluginInspectMetadataTimeout(t *testing.T) {
 		t.Fatalf("inspect: code=%d duration=%v stderr=%q", code, time.Since(start), stderr.String())
 	}
 }
+
+func TestPluginInspectDoesNotWaitForInheritedPipes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell executable fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("SKY_CONFIG_DIR", filepath.Join(dir, "config"))
+	path := filepath.Join(dir, "plugin")
+	script := "#!/bin/sh\nsleep 9 &\nprintf '%s\\n' '{\"api_version\":1,\"name\":\"demo\"}'\n"
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run([]string{"plugin", "install", "demo", "--path", path}, io.Discard, &stderr); code != 0 {
+		t.Fatalf("install: code=%d stderr=%q", code, stderr.String())
+	}
+	start := time.Now()
+	if code := run([]string{"plugin", "inspect", "demo"}, &out, &stderr); code != 0 || !strings.Contains(out.String(), "demo") || time.Since(start) > 5*time.Second {
+		t.Fatalf("inspect: code=%d duration=%v stdout=%q stderr=%q", code, time.Since(start), out.String(), stderr.String())
+	}
+}

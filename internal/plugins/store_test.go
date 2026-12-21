@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestValidateName(t *testing.T) {
@@ -341,5 +342,25 @@ func TestStoreMovedManagedPlugin(t *testing.T) {
 				t.Fatalf("binary=%q err=%v", data, err)
 			}
 		})
+	}
+}
+
+func TestStoreMissingExternalPluginDoesNotReanchor(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(filepath.Join(dir, "store"))
+	if err := store.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	external := filepath.Join(dir, "other", "plugins", "demo")
+	plugin := Plugin{Name: "demo", Path: external, Source: "external", InstalledAt: time.Now(), Type: TypeExecutable}
+	if err := store.UpsertPlugin(plugin); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.PluginPath("demo", TypeExecutable), []byte("lookalike"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewStore(store.Root).FindPlugin("demo")
+	if err != nil || got == nil || got.Path != external {
+		t.Fatalf("plugin=%+v err=%v", got, err)
 	}
 }

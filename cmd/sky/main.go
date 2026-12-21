@@ -428,7 +428,7 @@ func runPluginInspect(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if err != nil {
-		writef(stderr, "sky: %v\n", err)
+		writef(stderr, "sky: %s\n", terminalCell(err.Error()))
 		return 1
 	}
 
