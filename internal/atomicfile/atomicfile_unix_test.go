@@ -76,3 +76,64 @@ func TestWriteNewAndReplace(t *testing.T) {
 		t.Errorf("leftover files: %v", ents)
 	}
 }
+
+func TestWriteInSearchWriteOnlyDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permissions")
+	}
+	dir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(dir, 0300); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(dir, 0700) }()
+	path := filepath.Join(dir, "result")
+	if err := Write(path, []byte("ok"), 0600); err != nil {
+		t.Fatalf("write with search and write permissions: %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "ok" {
+		t.Fatalf("got %q, %v", data, err)
+	}
+}
+
+func TestRenameInRootRejectsReplacedDirectory(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "dest")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.OpenFile(".t", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(base, "moved")
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "out")
+	if err := os.WriteFile(target, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := renameInRoot(root, dir, ".t", target); err == nil {
+		t.Fatal("accepted a replaced parent directory")
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "keep" {
+		t.Fatalf("replacement target = %q, %v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(moved, ".t")); err != nil || string(data) != "new" {
+		t.Fatalf("temporary file = %q, %v", data, err)
+	}
+}

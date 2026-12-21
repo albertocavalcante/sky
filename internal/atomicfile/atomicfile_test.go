@@ -15,7 +15,9 @@ func TestTempCollisionDoesNotReplaceExistingFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	sequence := append(make([]byte, 5), []byte{1, 2, 3, 4, 5}...)
-	temp, err := createTemp(dir, 0644, bytes.NewReader(sequence))
+	temp, _, err := createTempWith(0644, bytes.NewReader(sequence), func(name string, mode os.FileMode) (*os.File, error) {
+		return os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE|os.O_EXCL, mode)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
