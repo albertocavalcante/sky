@@ -24,14 +24,16 @@ case "$(uname -s)-$(uname -m)" in
     want=e7e05b56decd9bbbdea79d2c26c792bfb9662f74302f7ad037d373cb8574bf2d
     ;;
   *)
-    echo "no pinned starlark_fmt for $(uname -s)-$(uname -m)" >&2; exit 1
+    echo "no pinned starlark_fmt for $(uname -s)-$(uname -m)" >&2
+    exit 1
     ;;
 esac
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 command -v zstd >/dev/null || {
-  echo 'zstd is required' >&2; exit 1
+  echo 'zstd is required' >&2
+  exit 1
 }
 mkdir -p -- "$1"
 dest=$1
