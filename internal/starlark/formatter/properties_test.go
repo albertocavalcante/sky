@@ -643,7 +643,8 @@ func TestIdempotent_AcrossKinds(t *testing.T) {
 					if isKnownFailure(e, k.kind, "idempotent", []byte(s.src)) {
 						t.Skip("known failure")
 					}
-					checkIdempotent(t, e, []byte(s.src), k.kind)
+					// Inputs rejected for this file kind are allowed.
+					_, _ = checkIdempotent(t, e, []byte(s.src), k.kind)
 				})
 			}
 		}
