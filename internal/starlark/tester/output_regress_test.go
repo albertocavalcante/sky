@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestMarkdownReporterFenceSurvivesBackticks(t *testing.T) {
@@ -291,7 +292,7 @@ func TestVerboseTextShowsCapturedModuleOutput(t *testing.T) {
 	if err := (&TextReporter{Verbose: true}).Report(&out, result); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "    module\n    ::warning::untrusted\n") {
+	if !strings.Contains(out.String(), "    | module\n    | ::warning::untrusted\n") {
 		t.Fatalf("output = %q", out.String())
 	}
 	out.Reset()
@@ -325,5 +326,79 @@ func TestJUnitCountsSetupAndTeardown(t *testing.T) {
 	}
 	if suites.Tests != 5 || suites.Suite.Tests != 5 || suites.Failures != 1 || suites.Errors != 2 || suites.Skipped != 1 || len(suites.Suite.Cases) != 5 || suites.Suite.Cases[0].Failure != nil || suites.Suite.Cases[1].Failure == nil {
 		t.Fatalf("XML: %s", out.String())
+	}
+}
+
+// runnerCommand models Actions runner parsing: v2 trims leading whitespace;
+// legacy commands may begin anywhere in the line.
+func runnerCommand(line string) bool {
+	line = strings.TrimLeftFunc(line, unicode.IsSpace)
+	return strings.HasPrefix(line, "::") || strings.Contains(line, "##[")
+}
+
+func TestHumanOutputNeutralizesWorkflowCommands(t *testing.T) {
+	result := &FileResult{File: "path\n::warning::bad##[add-mask]secret", Output: "::warning::bad\n   ::error::bad\npre ##[add-mask]secret\r::notice::bad\n", Tests: []TestResult{{Name: "case\n::error::bad##[add-mask]secret", Passed: true, Output: "::notice::bad\n##[add-mask]secret\n"}, {Name: "skip##[add-mask]secret", Skipped: true, SkipReason: "\n::warning::bad##[add-mask]secret"}}}
+	var output strings.Builder
+	if err := (&TextReporter{Verbose: true}).Report(&output, result); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(output.String(), "\n") {
+		if runnerCommand(line) {
+			t.Errorf("unsafe text line %q", line)
+		}
+	}
+	output.Reset()
+	if err := (&GitHubReporter{}).Report(&output, result); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(output.String(), "\n") {
+		if strings.Contains(line, "##[") {
+			t.Errorf("unsafe legacy marker: %q", line)
+		}
+		// The reporter's own v2 commands remain intentional. Legacy syntax must
+		// not survive in the separately emitted human status lines.
+		if strings.HasPrefix(line, "PASS") || strings.HasPrefix(line, "SKIP") {
+			if runnerCommand(line) {
+				t.Errorf("unsafe status line %q", line)
+			}
+		}
+	}
+	if !strings.Contains(output.String(), "::group::") || !strings.Contains(output.String(), "::notice ") || !strings.Contains(output.String(), "::endgroup::") {
+		t.Fatalf("missing intended commands: %s", output.String())
+	}
+}
+
+func TestMachineReadableOutputPreservesWorkflowText(t *testing.T) {
+	raw := "::warning::text\n##[add-mask]secret\n"
+	result := &RunResult{Files: []FileResult{{File: "test.star", Output: raw, Tests: []TestResult{{Name: "test", Passed: true, Output: raw}}}}}
+	var out strings.Builder
+	(&JSONReporter{}).ReportSummary(&out, result)
+	var jsonResult struct {
+		Results []struct {
+			Output string
+			Tests  []struct{ Output string }
+		}
+	}
+	if err := json.Unmarshal([]byte(out.String()), &jsonResult); err != nil {
+		t.Fatal(err)
+	}
+	if jsonResult.Results[0].Output != raw || jsonResult.Results[0].Tests[0].Output != raw {
+		t.Fatal("JSON changed captured output")
+	}
+	out.Reset()
+	(&JUnitReporter{}).ReportSummary(&out, result)
+	var xmlResult struct {
+		Suite struct {
+			Output string `xml:"system-out"`
+			Cases  []struct {
+				Output string `xml:"system-out"`
+			} `xml:"testcase"`
+		} `xml:"testsuite"`
+	}
+	if err := xml.Unmarshal([]byte(out.String()), &xmlResult); err != nil {
+		t.Fatal(err)
+	}
+	if xmlResult.Suite.Output != raw || xmlResult.Suite.Cases[0].Output != raw {
+		t.Fatal("JUnit changed captured output")
 	}
 }

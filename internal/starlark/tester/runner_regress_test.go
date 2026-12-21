@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"go.starlark.net/starlark"
 )
@@ -260,5 +261,39 @@ func TestPreludeAndConftestHonorTimeout(t *testing.T) {
 				t.Fatalf("expected timeout, got %v", err)
 			}
 		})
+	}
+}
+
+func TestCaptureBufferBoundedUTF8(t *testing.T) {
+	var output captureBuffer
+	output.print(nil, strings.Repeat("a", captureLimit-1)+"😀")
+	output.print(nil, "ignored")
+	got := output.String()
+	if !utf8.ValidString(got) || len(got) > captureLimit+len(captureTruncated) || !strings.HasSuffix(got, captureTruncated) || strings.Contains(got, "ignored") {
+		t.Fatalf("invalid truncated output: len=%d suffix=%q", len(got), got[max(0, len(got)-40):])
+	}
+	output.Reset()
+	output.print(nil, "ok")
+	if got := output.String(); got != "ok\n" {
+		t.Fatalf("reset output = %q", got)
+	}
+}
+
+func TestCapturedOutputBoundedAcrossFixturesAndTeardown(t *testing.T) {
+	result := runSrc(t, "bounded.star", `
+print("😀" * 300000)
+def fixture_value():
+    print("😀" * 200000)
+    return 1
+def teardown(): print("😀" * 200000)
+def test_value(value): print("😀" * 200000)
+`, DefaultOptions())
+	if len(result.Tests) != 1 || !result.Tests[0].Passed {
+		t.Fatalf("unexpected tests: %+v", result.Tests)
+	}
+	for _, output := range []string{result.Output, result.Tests[0].Output} {
+		if !utf8.ValidString(output) || len(output) > captureLimit+len(captureTruncated) || !strings.HasSuffix(output, captureTruncated) {
+			t.Errorf("invalid bounded output, len=%d", len(output))
+		}
 	}
 }

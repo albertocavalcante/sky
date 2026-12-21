@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
 
@@ -212,7 +213,7 @@ func DefaultOptions() Options {
 
 // Runner executes Starlark tests.
 type Runner struct {
-	output   strings.Builder
+	output   captureBuffer
 	opts     Options
 	coverage *coverage.DefaultCollector
 	snapshot *SnapshotManager
@@ -261,10 +262,37 @@ func (r *Runner) CoverageReport() *coverage.Report {
 	return r.coverage.Report()
 }
 
-func (r *Runner) capturePrint(_ *starlark.Thread, msg string) {
-	r.output.WriteString(msg)
-	r.output.WriteByte('\n')
+// captureLimit bounds each module or test output stream. The truncation marker
+// is additional to the limit and output is always valid UTF-8.
+const captureLimit = 1 << 20
+const captureTruncated = "\n[output truncated]\n"
+
+type captureBuffer struct {
+	text      strings.Builder
+	truncated bool
 }
+
+func (b *captureBuffer) writeText(s string) {
+	if b.truncated {
+		return
+	}
+	for _, r := range s {
+		if b.text.Len()+utf8.RuneLen(r) > captureLimit {
+			b.text.WriteString(captureTruncated)
+			b.truncated = true
+			return
+		}
+		b.text.WriteRune(r)
+	}
+}
+func (b *captureBuffer) print(_ *starlark.Thread, msg string) {
+	b.writeText(msg)
+	b.writeText("\n")
+}
+func (b *captureBuffer) String() string { return b.text.String() }
+func (b *captureBuffer) Reset()         { b.text.Reset(); b.truncated = false }
+
+func (r *Runner) capturePrint(thread *starlark.Thread, msg string) { r.output.print(thread, msg) }
 
 // execFile bounds module initialization independently for each loaded file.
 func (r *Runner) execFile(thread *starlark.Thread, filename string, src []byte, predeclared starlark.StringDict) (starlark.StringDict, error) {
@@ -803,8 +831,8 @@ func (r *Runner) runSingleTest(
 	start := time.Now()
 
 	// Create a fresh thread for this test
-	var output strings.Builder
-	testThread := &starlark.Thread{Name: name, Print: func(_ *starlark.Thread, msg string) { output.WriteString(msg); output.WriteByte('\n') }}
+	var output captureBuffer
+	testThread := &starlark.Thread{Name: name, Print: output.print}
 	defer func() { result.Output = output.String() }()
 
 	// EXPERIMENTAL: Enable coverage collection for this test thread
@@ -863,12 +891,12 @@ func (r *Runner) runSingleTest(
 }
 
 // runTeardown uses a fresh thread so a cancelled test cannot suppress cleanup.
-func (r *Runner) runTeardown(result *TestResult, fn *starlark.Function, filename, name string, start time.Time, output *strings.Builder) {
+func (r *Runner) runTeardown(result *TestResult, fn *starlark.Function, filename, name string, start time.Time, output *captureBuffer) {
 	defer func() { result.Duration = time.Since(start) }()
 	if fn == nil {
 		return
 	}
-	thread := &starlark.Thread{Name: name + " teardown", Print: func(_ *starlark.Thread, msg string) { output.WriteString(msg); output.WriteByte('\n') }}
+	thread := &starlark.Thread{Name: name + " teardown", Print: output.print}
 	r.setupCoverageHook(thread)
 	if r.snapshot != nil {
 		r.snapshot.SetContext(filename, name)
@@ -977,8 +1005,8 @@ func (r *Runner) runParametrizedTest(
 	start := time.Now()
 
 	// Create a fresh thread for this test
-	var output strings.Builder
-	testThread := &starlark.Thread{Name: name, Print: func(_ *starlark.Thread, msg string) { output.WriteString(msg); output.WriteByte('\n') }}
+	var output captureBuffer
+	testThread := &starlark.Thread{Name: name, Print: output.print}
 	defer func() { result.Output = output.String() }()
 
 	// EXPERIMENTAL: Enable coverage collection for this test thread

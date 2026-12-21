@@ -38,24 +38,24 @@ type TextReporter struct {
 // Report implements Reporter.
 func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 	if r.Verbose && result.Output != "" {
-		if _, err := fmt.Fprintf(w, "FILE OUTPUT  %s\n", displayPath(result.File)); err != nil {
+		if _, err := fmt.Fprintf(w, "FILE OUTPUT  %s\n", safeLogText(displayPath(result.File))); err != nil {
 			return err
 		}
 		for _, line := range strings.Split(strings.TrimSuffix(result.Output, "\n"), "\n") {
-			if _, err := fmt.Fprintf(w, "    %s\n", line); err != nil {
+			if _, err := fmt.Fprintf(w, "    | %s\n", safeLogText(line)); err != nil {
 				return err
 			}
 		}
 	}
 	if result.SetupError != nil {
-		if _, err := fmt.Fprintf(w, "SETUP FAILED: %s\n  %v\n", result.File, result.SetupError); err != nil {
+		if _, err := fmt.Fprintf(w, "SETUP FAILED: %s\n  %v\n", safeLogText(result.File), safeLogText(result.SetupError.Error())); err != nil {
 			return err
 		}
 		return nil
 	}
 
 	if len(result.Tests) > 0 {
-		if _, err := fmt.Fprintf(w, "FILE  %s\n", displayPath(result.File)); err != nil {
+		if _, err := fmt.Fprintf(w, "FILE  %s\n", safeLogText(displayPath(result.File))); err != nil {
 			return err
 		}
 	}
@@ -77,25 +77,25 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 		}
 
 		if r.ShowDuration {
-			if _, err := fmt.Fprintf(w, "%s  %s  (%s)\n", status, t.Name, t.Duration.Round(time.Millisecond)); err != nil {
+			if _, err := fmt.Fprintf(w, "%s  %s  (%s)\n", status, safeLogText(t.Name), t.Duration.Round(time.Millisecond)); err != nil {
 				return err
 			}
 		} else {
-			if _, err := fmt.Fprintf(w, "%s  %s\n", status, t.Name); err != nil {
+			if _, err := fmt.Fprintf(w, "%s  %s\n", status, safeLogText(t.Name)); err != nil {
 				return err
 			}
 		}
 
 		// Show skip reason if present
 		if t.Skipped && t.SkipReason != "" {
-			if _, err := fmt.Fprintf(w, "      %s\n", t.SkipReason); err != nil {
+			if _, err := fmt.Fprintf(w, "      | %s\n", safeLogText(t.SkipReason)); err != nil {
 				return err
 			}
 		}
 
 		// Show xfail reason if present
 		if t.XFail && t.XFailReason != "" {
-			if _, err := fmt.Fprintf(w, "      %s\n", t.XFailReason); err != nil {
+			if _, err := fmt.Fprintf(w, "      | %s\n", safeLogText(t.XFailReason)); err != nil {
 				return err
 			}
 		}
@@ -104,7 +104,7 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 			// Indent error message
 			errStr := t.Error.Error()
 			for _, line := range strings.Split(errStr, "\n") {
-				if _, err := fmt.Fprintf(w, "      %s\n", line); err != nil {
+				if _, err := fmt.Fprintf(w, "      | %s\n", safeLogText(line)); err != nil {
 					return err
 				}
 			}
@@ -115,7 +115,7 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 				return err
 			}
 			for _, line := range strings.Split(t.Output, "\n") {
-				if _, err := fmt.Fprintf(w, "        %s\n", line); err != nil {
+				if _, err := fmt.Fprintf(w, "        | %s\n", safeLogText(line)); err != nil {
 					return err
 				}
 			}
@@ -123,7 +123,7 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 	}
 
 	if result.TeardownError != nil {
-		if _, err := fmt.Fprintf(w, "TEARDOWN FAILED: %s\n  %v\n", result.File, result.TeardownError); err != nil {
+		if _, err := fmt.Fprintf(w, "TEARDOWN FAILED: %s\n  %v\n", safeLogText(result.File), safeLogText(result.TeardownError.Error())); err != nil {
 			return err
 		}
 	}
@@ -506,7 +506,7 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 					return err
 				}
 			}
-			if _, err := fmt.Fprintf(w, "SKIP  %s\n", escapeGitHubMessage(t.Name)); err != nil {
+			if _, err := fmt.Fprintf(w, "SKIP  %s\n", safeLogText(t.Name)); err != nil {
 				return err
 			}
 
@@ -517,18 +517,18 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 				escapeGitHubMessage(t.Name)); err != nil {
 				return err
 			}
-			if _, err := fmt.Fprintf(w, "XPASS %s\n", escapeGitHubMessage(t.Name)); err != nil {
+			if _, err := fmt.Fprintf(w, "XPASS %s\n", safeLogText(t.Name)); err != nil {
 				return err
 			}
 
 		case t.XFail && t.Passed:
 			// Expected failure that failed (success)
-			if _, err := fmt.Fprintf(w, "XFAIL %s\n", escapeGitHubMessage(t.Name)); err != nil {
+			if _, err := fmt.Fprintf(w, "XFAIL %s\n", safeLogText(t.Name)); err != nil {
 				return err
 			}
 
 		case t.Passed:
-			if _, err := fmt.Fprintf(w, "PASS  %s\n", escapeGitHubMessage(t.Name)); err != nil {
+			if _, err := fmt.Fprintf(w, "PASS  %s\n", safeLogText(t.Name)); err != nil {
 				return err
 			}
 
@@ -553,7 +553,7 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 					return err
 				}
 			}
-			if _, err := fmt.Fprintf(w, "FAIL  %s\n", escapeGitHubMessage(t.Name)); err != nil {
+			if _, err := fmt.Fprintf(w, "FAIL  %s\n", safeLogText(t.Name)); err != nil {
 				return err
 			}
 		}
@@ -666,9 +666,18 @@ func parseErrorLocation(defaultFile string, err error) (string, int) {
 	return defaultFile, 0
 }
 
+// safeLogText neutralizes GitHub's legacy command marker anywhere in a
+// human-readable line and prevents embedded line breaks from starting a command.
+func safeLogText(s string) string {
+	s = strings.ReplaceAll(s, "##[", `#\x23[`)
+	s = strings.ReplaceAll(s, "\r", `\r`)
+	return strings.ReplaceAll(s, "\n", `\n`)
+}
+
 // escapeGitHubMessage escapes a message for GitHub workflow commands.
 // See: https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts
 func escapeGitHubMessage(s string) string {
+	s = strings.ReplaceAll(s, "##[", `#\x23[`)
 	s = strings.ReplaceAll(s, "%", "%25")
 	s = strings.ReplaceAll(s, "\r", "%0D")
 	s = strings.ReplaceAll(s, "\n", "%0A")
@@ -677,6 +686,7 @@ func escapeGitHubMessage(s string) string {
 
 // escapeGitHubValue escapes a value for GitHub workflow command parameters.
 func escapeGitHubValue(s string) string {
+	s = strings.ReplaceAll(s, "##[", `#\x23[`)
 	s = strings.ReplaceAll(s, "%", "%25")
 	s = strings.ReplaceAll(s, "\r", "%0D")
 	s = strings.ReplaceAll(s, "\n", "%0A")
