@@ -191,7 +191,7 @@ cat script.star | skyfmt -type=default
 
 ## Compatibility with buildifier
 
-Files with comments inside a multiline conditional expression use the trivia-aware CST formatter to preserve comment attachment and stable output. This path requires matching syntax tokens and comment ownership and refuses an unverified rewrite. Its layout normalization may be more limited.
+Files with comments inside a multiline conditional expression use the trivia-aware CST formatter to preserve comment attachment and stable output. This path checks the conditional's tokens and comment ownership, and compares the surrounding result using the ordinary formatter. It refuses an unverified rewrite; its layout normalization may be more limited.
 
 skyfmt has no style options, like `gofmt`. The Bazel corpus is compared with a pinned `buildifier`. A separate `BUCK` corpus is compared with Buck2's pinned `starlark_fmt` and configuration. Each oracle checks both engines and tracks any approved differences separately.
 
