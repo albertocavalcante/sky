@@ -2,6 +2,7 @@ package buildtools
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -663,5 +664,68 @@ func TestUnprovenTypeAndCalleeFixesAreWithheld(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNativeRuleUsesCurrentWorkspaceModuleMapping(t *testing.T) {
+	module := []byte("bazel_dep(name = \"rules_cc\", version = \"0.1\", repo_name = \"my_cc\")\n")
+	reader := func(path string) ([]byte, error) {
+		if path == "MODULE.bazel" {
+			return module, nil
+		}
+		return nil, os.ErrNotExist
+	}
+	check := func(want string) {
+		t.Helper()
+		src := "cc_library(name = \"x\")\n"
+		file, err := build.ParseBuild("BUILD", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", reader))
+		if err != nil || len(findings) != 1 || findings[0].Replacement == nil {
+			t.Fatalf("findings=%+v err=%v", findings, err)
+		}
+		fixed := applyOne(src, findings[0].Replacement)
+		if !strings.Contains(fixed, want) || !strings.Contains(findings[0].Message, want) {
+			t.Fatalf("fixed=%s message=%s, want %s", fixed, findings[0].Message, want)
+		}
+	}
+	check("@my_cc//")
+	module = []byte("bazel_dep(name = \"rules_cc\", version = \"0.1\")\n")
+	check("@rules_cc//")
+	module = []byte("bazel_dep(name = \"rules_cc\", version = \"0.1\", repo_name = \"new_cc\")\n")
+	check("@new_cc//")
+}
+
+func TestNativeRuleModuleReadFailureWithholdsFix(t *testing.T) {
+	src := "cc_library(name = \"x\")\n"
+	for _, readFile := range []func(string) ([]byte, error){
+		func(string) ([]byte, error) { return nil, os.ErrPermission },
+		func(string) ([]byte, error) { return []byte("invalid("), nil },
+	} {
+		file, err := build.ParseBuild("BUILD", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
+		if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
+			t.Fatalf("findings=%+v err=%v", findings, err)
+		}
+	}
+}
+
+func TestNativeRuleDoesNotDuplicateMappedLoad(t *testing.T) {
+	src := "load(\"@my_cc//cc:cc_library.bzl\", \"cc_library\")\nnative.cc_library(name = \"x\")\n"
+	readFile := func(string) ([]byte, error) {
+		return []byte("bazel_dep(name = \"rules_cc\", repo_name = \"my_cc\")\n"), nil
+	}
+	file, err := build.ParseBzl("defs.bzl", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
+	if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
+		t.Fatalf("findings=%+v err=%v", findings, err)
 	}
 }

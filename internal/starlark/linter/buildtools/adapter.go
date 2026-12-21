@@ -61,6 +61,9 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 			if readFile == nil {
 				return nil
 			}
+			if strings.HasPrefix(name, "native-") || name == "http-archive" || name == "git-repository" {
+				return mappedExternalFindings(f, readFile, fn)
+			}
 			fileReader := warn.NewFileReader(readFile)
 			return fn(f, fileReader)
 		}

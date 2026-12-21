@@ -4,6 +4,7 @@ go_library(
     name = "buildtools",
     srcs = [
         "adapter.go",
+        "module_mapping.go",
         "replacement.go",
         "warning_autofix.go",
     ],
@@ -12,6 +13,9 @@ go_library(
     deps = [
         "//internal/starlark/linter",
         "@com_github_bazelbuild_buildtools//build",
+        "@com_github_bazelbuild_buildtools//edit/bzlmod",
+        "@com_github_bazelbuild_buildtools//labels",
+        "@com_github_bazelbuild_buildtools//tables",
         "@com_github_bazelbuild_buildtools//warn",
     ],
 )
