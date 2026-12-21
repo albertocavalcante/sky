@@ -186,3 +186,23 @@ func TestUnifiedFileSpaceHeaderHasTabDelimiter(t *testing.T) {
 		t.Fatalf("ambiguous patch headers: %q", got)
 	}
 }
+
+func TestSpaceNamedDiffAppliesWithPatch(t *testing.T) {
+	if _, err := exec.LookPath("patch"); err != nil {
+		t.Skip("patch unavailable")
+	}
+	wd := t.TempDir()
+	t.Chdir(wd)
+	name := "my file.star"
+	if err := os.WriteFile(name, []byte("x=1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("patch", "-p1", "-f")
+	cmd.Stdin = strings.NewReader(UnifiedFile(name, []byte("x=1\n"), []byte("x = 1\n")))
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("patch: %v\n%s", err, output)
+	}
+	if got, err := os.ReadFile(name); err != nil || string(got) != "x = 1\n" {
+		t.Fatalf("content=%q err=%v", got, err)
+	}
+}

@@ -378,3 +378,12 @@ func TestDiffOverlappingPathsProducesOnePatch(t *testing.T) {
 		t.Fatalf("exit=%d diff=%q stderr=%q", code, out.String(), stderr.String())
 	}
 }
+
+func TestUniquePathsKeepsFirstSpelling(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.star")
+	alias := filepath.Join(filepath.Dir(path), ".", "a.star")
+	got := uniquePaths([]string{path, alias, path})
+	if len(got) != 1 || got[0] != path {
+		t.Fatalf("got %v", got)
+	}
+}
