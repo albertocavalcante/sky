@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"go.starlark.net/starlark"
 )
 
 func TestJSONReporterControlCharactersAreValidJSON(t *testing.T) {
@@ -87,5 +89,25 @@ func TestGitHubReporterEscapesNamesAndPaths(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), `case\n::error::injectedp`) {
 		t.Errorf("expected escaped name in status line:\n%s", buf.String())
+	}
+}
+
+func TestReportersIncludeWrappedStarlarkBacktrace(t *testing.T) {
+	_, evalErr := starlark.ExecFile(&starlark.Thread{Name: "test"}, "trace.star", "def f():\n    fail('boom')\nf()\n", nil)
+	if evalErr == nil {
+		t.Fatal("expected failure")
+	}
+	failure := errors.Join(evalErr, errors.New("teardown failed"))
+	file := FileResult{File: "trace.star", Tests: []TestResult{{Name: "test_a", Error: failure}}}
+	for name, reporter := range map[string]Reporter{"text": &TextReporter{}, "github": &GitHubReporter{}, "junit": &JUnitReporter{}, "json": &JSONReporter{}, "markdown": &MarkdownReporter{}} {
+		var out strings.Builder
+		if err := reporter.Report(&out, &file); err != nil {
+			t.Fatal(err)
+		}
+		reporter.ReportSummary(&out, &RunResult{Files: []FileResult{file}})
+		text := out.String()
+		if !strings.Contains(text, "Traceback") || !strings.Contains(text, "trace.star") || !strings.Contains(text, "teardown failed") {
+			t.Errorf("%s missing trace or joined error: %s", name, text)
+		}
 	}
 }
