@@ -93,6 +93,7 @@ go_test(
         "//internal/starlark/filekind",
         "//internal/starlark/formatter",
         "//internal/starlark/linter",
+        "//internal/types",
         "@com_github_bazelbuild_buildtools//build",
         "@net_starlark_go//starlark",
         "@net_starlark_go//syntax",
