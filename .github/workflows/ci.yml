@@ -56,6 +56,8 @@ jobs:
         run: |
           go mod tidy
           git diff --exit-code go.mod go.sum || (echo "go.mod/go.sum not tidy" && exit 1)
+      - name: Check generated CLI references
+        run: go run ./tools/generate-reference -check
       - name: Build
         run: go build -v ./...
 

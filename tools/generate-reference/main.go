@@ -81,6 +81,21 @@ func generate(cmds []command, lint runFunc) (map[string][]byte, error) {
 	return map[string][]byte{"cli-flags.mdx": []byte(flags.String()), "lint-rules.mdx": []byte(lintPage)}, nil
 }
 
+func writePages(dir string, pages map[string][]byte, check bool) error {
+	for _, name := range []string{"cli-flags.mdx", "lint-rules.mdx"} {
+		path := filepath.Join(dir, name)
+		if check {
+			current, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(current, pages[name]) {
+				return fmt.Errorf("%s is missing or stale; run go run ./tools/generate-reference", path)
+			}
+		} else if err := os.WriteFile(path, pages[name], 0644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func main() {
 	check := flag.Bool("check", false, "fail if checked-in references differ")
 	flag.Parse()
@@ -93,17 +108,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	for _, name := range []string{"cli-flags.mdx", "lint-rules.mdx"} {
-		path := filepath.Join("docs", "website", "src", "content", "docs", "reference", name)
-		if *check {
-			current, err := os.ReadFile(path)
-			if err != nil || !bytes.Equal(current, pages[name]) {
-				fmt.Fprintf(os.Stderr, "%s is missing or stale; run go run ./tools/generate-reference\n", path)
-				os.Exit(1)
-			}
-		} else if err := os.WriteFile(path, pages[name], 0644); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
+	if err := writePages(filepath.Join("docs", "website", "src", "content", "docs", "reference"), pages, *check); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 }

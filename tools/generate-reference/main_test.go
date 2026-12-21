@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -37,5 +39,25 @@ func TestGeneratePropagatesFailure(t *testing.T) {
 func TestFenceOutlastsEmbeddedBackticks(t *testing.T) {
 	if got := fenced("````"); !strings.HasPrefix(got, "`````text\n") {
 		t.Fatalf("unsafe fence: %q", got)
+	}
+}
+
+func TestCheckDetectsMissingAndStalePages(t *testing.T) {
+	dir := t.TempDir()
+	pages := map[string][]byte{"cli-flags.mdx": []byte("flags\n"), "lint-rules.mdx": []byte("rules\n")}
+	if err := writePages(dir, pages, true); err == nil {
+		t.Fatal("missing pages passed")
+	}
+	if err := writePages(dir, pages, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePages(dir, pages, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lint-rules.mdx"), []byte("stale"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePages(dir, pages, true); err == nil {
+		t.Fatal("stale page passed")
 	}
 }
