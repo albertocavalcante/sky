@@ -141,10 +141,7 @@ func (s *Store) commitInstall(tmpName string, plugin Plugin) error {
 		oldPath := ""
 		for _, p := range plugins {
 			if p.Name == plugin.Name {
-				oldPath = p.Path
-				if oldPath == "" {
-					oldPath = s.PluginPath(plugin.Name, p.EffectiveType())
-				}
+				oldPath = s.storedPluginPath(p)
 				break
 			}
 		}

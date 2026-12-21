@@ -3,6 +3,7 @@ package plugins
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,5 +93,54 @@ func TestWindowsLegacyMigrationRejectsCollision(t *testing.T) {
 		if err != nil || string(data) != want {
 			t.Fatalf("%s=%q error=%v", path, data, err)
 		}
+	}
+}
+
+func TestWindowsLegacyMigrationRollsBackCatalogFailure(t *testing.T) {
+	store := NewStore(t.TempDir())
+	if err := store.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(store.PluginsDir(), "demo")
+	if err := os.WriteFile(old, []byte("legacy"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	saveErr := errors.New("catalog write failed")
+	_, err := store.migrateLegacyExecutableNL([]Plugin{{Name: "demo", Path: old, Type: TypeExecutable}}, 0, func([]Plugin) error { return saveErr })
+	if !errors.Is(err, saveErr) {
+		t.Fatalf("error=%v", err)
+	}
+	if data, err := os.ReadFile(old); err != nil || string(data) != "legacy" {
+		t.Fatalf("old=%q error=%v", data, err)
+	}
+	if _, err := os.Stat(old + ".exe"); !os.IsNotExist(err) {
+		t.Fatalf("destination remains: %v", err)
+	}
+}
+
+func TestWindowsDoesNotSubstituteExternalOrMissingLegacy(t *testing.T) {
+	store := NewStore(t.TempDir())
+	if err := store.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	external := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(external+".exe", []byte("unrelated"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertPlugin(Plugin{Name: "external", Path: external, Type: TypeExecutable}); err != nil {
+		t.Fatal(err)
+	}
+	plugin, err := store.FindPlugin("external")
+	if err != nil || plugin == nil || plugin.Path != external {
+		t.Fatalf("plugin=%+v error=%v", plugin, err)
+	}
+	if err := store.UpsertPlugin(Plugin{Name: "missing", Type: TypeExecutable}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(store.PluginsDir(), "missing.exe"), []byte("unrelated"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.FindPlugin("missing"); err == nil {
+		t.Fatal("missing legacy plugin selected unrelated executable")
 	}
 }

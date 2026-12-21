@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -120,6 +121,8 @@ func (s *Store) PluginPath(name string, pluginType PluginType) string {
 	filename := name
 	if pluginType == TypeWasm {
 		filename = name + ".wasm"
+	} else if runtime.GOOS == "windows" && pluginType == TypeExecutable {
+		filename = name + ".exe"
 	}
 	return filepath.Join(s.PluginsDir(), filename)
 }
@@ -260,20 +263,7 @@ func (s *Store) FindPlugin(name string) (*Plugin, error) {
 		return nil, err
 	}
 
-	plugins, err := s.LoadPlugins()
-	if err != nil {
-		return nil, err
-	}
-	for _, plugin := range plugins {
-		if plugin.Name == name {
-			found := plugin
-			if found.Path == "" {
-				found.Path = s.PluginPath(found.Name, found.EffectiveType())
-			}
-			return &found, nil
-		}
-	}
-	return nil, nil
+	return s.findPlugin(name)
 }
 
 // RemovePlugin removes a plugin entry and its binary.
