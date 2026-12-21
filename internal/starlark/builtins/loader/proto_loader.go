@@ -315,6 +315,11 @@ func (p *ProtoProvider) convertCallableToSignature(name string, pbCallable *buil
 
 	// Convert parameters
 	for _, pbParam := range pbCallable.GetParams() {
+		// "$" marks an implicit attribute and ":" a late-bound one. Users
+		// cannot set either, so a signature must not offer them.
+		if strings.HasPrefix(pbParam.GetName(), "$") || strings.HasPrefix(pbParam.GetName(), ":") {
+			continue
+		}
 		param := builtins.Param{
 			Name:     pbParam.GetName(),
 			Type:     pbParam.GetType(),

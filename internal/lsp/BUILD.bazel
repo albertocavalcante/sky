@@ -88,6 +88,7 @@ go_test(
         "semantic_test.go",
         "semantic_unicode_test.go",
         "server_test.go",
+        "signature_args_test.go",
         "signature_test.go",
         "tabindent_core_test.go",
         "tabindent_test.go",

@@ -445,7 +445,7 @@ func TestSignatureHelp_MultilineCall(t *testing.T) {
 	server := NewServerWithProvider(nil, provider)
 
 	uri := string("file:///test.star")
-	code := `print(
+	code := `range(
     "hello",
     `
 	server.mu.Lock()
@@ -480,8 +480,8 @@ func TestSignatureHelp_MultilineCall(t *testing.T) {
 	}
 
 	sig := sigHelp.Signatures[0]
-	if !strings.Contains(sig.Label, "print") {
-		t.Errorf("signature should be for 'print', got: %s", sig.Label)
+	if !strings.Contains(sig.Label, "range") {
+		t.Errorf("signature should be for 'range', got: %s", sig.Label)
 	}
 
 	// Should be on second parameter (after the comma)
@@ -504,7 +504,7 @@ func TestSignatureHelp_StringWithComma(t *testing.T) {
 	server.documents[uri] = &Document{
 		URI:     uri,
 		Version: 1,
-		Content: `print("a, b, c", `, // commas inside string should not count
+		Content: `range("a, b, c", `, // commas inside string should not count
 	}
 	server.mu.Unlock()
 
