@@ -111,6 +111,8 @@ The report includes the compiled statements inside the unused function, with zer
 
 The compiler registers reachable statements, including bodies of functions whose definitions can execute but are never called. A line is covered when at least one statement on it is entered; hit counts sum statement entries, so multiple statements on one line may contribute. Literal-only expression statements and compiler-pruned unreachable code do not receive markers. Coverage records a loop statement on entry, not each condition evaluation. Function and branch metrics are not collected.
 
+With coverage disabled, Sky uses the ordinary compilation and execution path. Enabling coverage inserts statement markers; the markers do not directly charge execution steps, but can change control-flow layout and where loop step checks occur. Programs near an execution-step limit can therefore stop at a different point when measured. Coverage also adds execution overhead.
+
 ## Configuration
 
 ### TOML Configuration
