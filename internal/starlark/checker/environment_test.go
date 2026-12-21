@@ -316,3 +316,20 @@ func TestNamedDialectUsesSupportedFeaturesWithoutProvider(t *testing.T) {
 		}
 	}
 }
+
+func TestUnsupportedTypedSyntaxAndFStrings(t *testing.T) {
+	for _, src := range []string{
+		"def f(x: int):\n    return x\n",
+		"value = f\"hello\"\n",
+	} {
+		for _, name := range []string{"starlark", "bazel", "buck2"} {
+			diagnostics, err := New(OptionsFor(nil, name, filekind.KindStarlark)).CheckFile("test.star", []byte(src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(diagnostics) == 0 || diagnostics[0].Code != "parse-error" {
+				t.Errorf("dialect %s, source %q: got diagnostics %+v", name, src, diagnostics)
+			}
+		}
+	}
+}
