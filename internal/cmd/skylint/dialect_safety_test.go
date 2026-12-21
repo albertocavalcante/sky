@@ -100,7 +100,7 @@ func TestDictSortIsOptInAndPreservesOrderByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Equal(got, src) || strings.Index(string(got), "\"deploy\"") < 0 || strings.Index(string(got), "\"deploy\"") > strings.Index(string(got), "\"test\"") {
+	if bytes.Equal(got, src) || !strings.Contains(string(got), "\"deploy\"") || strings.Index(string(got), "\"deploy\"") > strings.Index(string(got), "\"test\"") {
 		t.Fatalf("explicit opt-in did not sort: %s stdout=%s stderr=%s", got, out.String(), stderr.String())
 	}
 }
