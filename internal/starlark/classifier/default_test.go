@@ -342,10 +342,10 @@ func TestDefaultClassifier_Classify(t *testing.T) {
 			wantFileKind: filekind.KindBzl,
 		},
 		{
-			name:         "BUILD with extra extension",
+			name:         "explicit BUILD with extra extension",
 			path:         "BUILD.old",
-			wantDialect:  "starlark",
-			wantFileKind: filekind.KindUnknown,
+			wantDialect:  "bazel",
+			wantFileKind: filekind.KindBUILD,
 		},
 	}
 
