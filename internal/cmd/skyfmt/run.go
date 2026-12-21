@@ -45,6 +45,7 @@ func RunWithIO(_ context.Context, args []string, stdin io.Reader, stdout, stderr
 		typeFlag    string
 		versionFlag bool
 		engineFlag  string
+		excludeFlag string
 	)
 
 	fs := flag.NewFlagSet("skyfmt", flag.ContinueOnError)
@@ -55,6 +56,7 @@ func RunWithIO(_ context.Context, args []string, stdin io.Reader, stdout, stderr
 	fs.StringVar(&typeFlag, "type", "", "file type: build, bzl, workspace, module, default")
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 	fs.StringVar(&engineFlag, "engine", "", "format engine: buildtools (default), cst, or compare")
+	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
 
 	fs.Usage = func() {
 		writeln(stderr, "Usage: skyfmt [flags] [path ...]")
@@ -111,6 +113,7 @@ func RunWithIO(_ context.Context, args []string, stdin io.Reader, stdout, stderr
 
 	kind := parseTypeFlag(typeFlag)
 	paths := fs.Args()
+	excludes := strings.Split(excludeFlag, ",")
 
 	// Compare mode runs both engines and reports divergence regardless of
 	// the other flags; it never writes formatted output to stdout (the
@@ -119,7 +122,7 @@ func RunWithIO(_ context.Context, args []string, stdin io.Reader, stdout, stderr
 		if len(paths) == 0 {
 			return compareStdin(stdin, stdout, stderr, kind)
 		}
-		return comparePaths(paths, stdout, stderr, kind)
+		return comparePaths(paths, stdout, stderr, kind, excludes...)
 	}
 
 	// No paths: read from stdin
@@ -128,7 +131,7 @@ func RunWithIO(_ context.Context, args []string, stdin io.Reader, stdout, stderr
 	}
 
 	// Format files
-	return formatPathsWith(engine, paths, stdout, stderr, kind, writeFlag, diffFlag, checkFlag)
+	return formatPathsWith(engine, paths, stdout, stderr, kind, writeFlag, diffFlag, checkFlag, excludes...)
 }
 
 // resolveEngine maps the -engine flag value to an Engine. Returns
@@ -206,12 +209,12 @@ func formatStdinWith(engine formatter.Engine, stdin io.Reader, stdout, stderr io
 	return exitOK
 }
 
-func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.Writer, kind filekind.Kind, writeFlag, diffFlag, checkFlag bool) int {
+func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.Writer, kind filekind.Kind, writeFlag, diffFlag, checkFlag bool, excludes ...string) int {
 	var files []string
 
 	// Expand paths (including directories)
 	for _, path := range paths {
-		expanded, err := expandPath(path)
+		expanded, err := expandPath(path, excludes...)
 		if err != nil {
 			writef(stderr, "skyfmt: %v\n", err)
 			return exitError
@@ -281,7 +284,7 @@ func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.
 
 // expandPath expands a path to a list of files to format.
 // If path is a directory, it recursively finds all Starlark files.
-func expandPath(path string) ([]string, error) {
+func expandPath(path string, excludes ...string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -309,8 +312,8 @@ func expandPath(path string) ([]string, error) {
 			return err
 		}
 		if d.IsDir() {
-			// Skip hidden directories
-			if p != root && strings.HasPrefix(d.Name(), ".") {
+			// Explicit roots are always searched.
+			if p != root && filekind.SkipDirectory(d.Name(), excludes...) {
 				return filepath.SkipDir
 			}
 			return nil

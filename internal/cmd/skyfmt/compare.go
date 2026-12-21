@@ -37,10 +37,10 @@ func compareStdin(stdin io.Reader, stdout, stderr io.Writer, kind filekind.Kind)
 //	exitOK           — every file agreed
 //	exitNeedsFormat  — at least one file diverged
 //	exitError        — IO or unexpected error
-func comparePaths(paths []string, stdout, stderr io.Writer, kind filekind.Kind) int {
+func comparePaths(paths []string, stdout, stderr io.Writer, kind filekind.Kind, excludes ...string) int {
 	var files []string
 	for _, path := range paths {
-		expanded, err := expandPath(path)
+		expanded, err := expandPath(path, excludes...)
 		if err != nil {
 			writef(stderr, "skyfmt: %v\n", err)
 			return exitError

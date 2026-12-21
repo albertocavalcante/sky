@@ -42,6 +42,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		quietFlag             bool
 		formatFlag, sarifRoot string
 		extraNames            []string
+		excludeFlag           string
 	)
 
 	fs := flag.NewFlagSet("skycheck", flag.ContinueOnError)
@@ -51,6 +52,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	fs.StringVar(&sarifRoot, "sarif-root", ".", "checkout root for SARIF source paths")
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 	fs.BoolVar(&quietFlag, "quiet", false, "only output errors, suppress warnings")
+	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
 	fs.Func("predeclared", "comma-separated names to treat as predeclared in every file (repeatable)", func(value string) error {
 		names, err := parseNames(value)
 		extraNames = append(extraNames, names...)
@@ -121,18 +123,24 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 
 	// Expand paths (handle globs and directories)
 	var files []string
+	excludes := strings.Split(excludeFlag, ",")
+	seen := make(map[string]bool)
 	for _, pattern := range paths {
-		matches, err := filepath.Glob(pattern)
-		if err != nil {
-			return failed(fmt.Errorf("invalid pattern %q: %w", pattern, err))
-		}
-		if len(matches) == 0 {
-			// No glob match, treat as literal path
-			matches = []string{pattern}
+		// Prefer a literal filesystem path to glob syntax, including paths
+		// containing brackets or other glob metacharacters.
+		matches := []string{pattern}
+		if _, err := os.Lstat(pattern); os.IsNotExist(err) {
+			globbed, err := filepath.Glob(pattern)
+			if err != nil {
+				return failed(fmt.Errorf("invalid pattern %q: %w", pattern, err))
+			}
+			if len(globbed) > 0 {
+				matches = globbed
+			}
 		}
 		// Expand each match (handles directories)
 		for _, match := range matches {
-			expanded, err := expandPath(match)
+			expanded, err := expandPath(match, excludes...)
 			if err != nil {
 				if formatFlag == "sarif" {
 					failures = append(failures, err.Error())
@@ -140,7 +148,16 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 				}
 				return failed(err)
 			}
-			files = append(files, expanded...)
+			for _, file := range expanded {
+				key, err := filepath.Abs(file)
+				if err != nil {
+					key = filepath.Clean(file)
+				}
+				if !seen[key] {
+					seen[key] = true
+					files = append(files, file)
+				}
+			}
 		}
 	}
 
@@ -355,7 +372,7 @@ var starlarkKeywords = []string{
 
 // expandPath expands a path to a list of files to check.
 // If path is a directory, it recursively finds all Starlark files.
-func expandPath(path string) ([]string, error) {
+func expandPath(path string, excludes ...string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -384,7 +401,7 @@ func expandPath(path string) ([]string, error) {
 		}
 		if d.IsDir() {
 			// Skip hidden directories
-			if p != root && strings.HasPrefix(d.Name(), ".") {
+			if p != root && filekind.SkipDirectory(d.Name(), excludes...) {
 				return filepath.SkipDir
 			}
 			return nil
