@@ -137,3 +137,32 @@ func TestLookupNormalizesBackslashes(t *testing.T) {
 		t.Errorf("toSlashSep = %q", got)
 	}
 }
+
+func TestMainRepositoryLabelSpellingsInLoadGraph(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, "BUILD.bazel", "a/x.bzl", "a/y.bzl")
+	for name, content := range map[string]string{
+		"BUILD.bazel": "load(\"@//a:x.bzl\", \"x\")\n",
+		"a/x.bzl":     "load(\"@@//a:y.bzl\", \"y\")\n",
+	} {
+		if err := writeContent(root, name, content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idx := New(root)
+	if _, errs := idx.AddPattern("//..."); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	g := idx.BuildLoadGraph()
+	for _, label := range []string{"//a:x.bzl", "@//a:x.bzl", "@@//a:x.bzl"} {
+		if got := g.LoadedBy(label); len(got) != 1 || got[0] != "BUILD.bazel" {
+			t.Errorf("LoadedBy(%q)=%v", label, got)
+		}
+	}
+	if got := g.AllLoads("BUILD.bazel"); len(got) != 2 || got[0] != "@//a:x.bzl" || got[1] != "@@//a:y.bzl" {
+		t.Fatalf("AllLoads=%v", got)
+	}
+	if got := moduleToPath("@external//a:x.bzl"); got != "" {
+		t.Fatalf("external path=%q", got)
+	}
+}
