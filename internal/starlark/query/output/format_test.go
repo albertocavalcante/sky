@@ -147,10 +147,10 @@ func TestFormatLocation(t *testing.T) {
 	}
 
 	// Check location format
-	if !strings.HasPrefix(lines[0], "//lib/utils.star:15:") {
+	if !strings.HasPrefix(lines[0], "lib/utils.star:15:") {
 		t.Errorf("unexpected line 0: %q", lines[0])
 	}
-	if !strings.HasPrefix(lines[1], "//lib/utils.star:42:") {
+	if !strings.HasPrefix(lines[1], "lib/utils.star:42:") {
 		t.Errorf("unexpected line 1: %q", lines[1])
 	}
 }
@@ -427,7 +427,7 @@ func TestLocationSamePositionSortedByName(t *testing.T) {
 	if err := NewFormatter("location").Write(&out, result); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := out.String(), "//a.bzl:1: a\n//a.bzl:1: z\n"; got != want {
+	if got, want := out.String(), "a.bzl:1: a\na.bzl:1: z\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
