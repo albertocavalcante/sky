@@ -167,3 +167,21 @@ func TestTitleSlugLineBreakNormalization(t *testing.T) {
 		t.Errorf("slug = %q", got)
 	}
 }
+
+func TestIssue218ListBoundaryEscaping(t *testing.T) {
+	for _, in := range []string{
+		"paragraph\n- item\n  ```\n<script>alert(1)</script>\n",
+		"- `text\n<script>alert(1)</script>\n`\n",
+	} {
+		if got := escapeBlock(in); strings.Contains(got, "<script>") {
+			t.Errorf("unsafe list boundary: %q", got)
+		}
+	}
+}
+
+func TestIssue218HTMLBlockInterruptsSpan(t *testing.T) {
+	in := "`text\n<script>alert(1)</script>\n`\n"
+	if got := escapeBlock(in); strings.Contains(got, "<script>") {
+		t.Errorf("unsafe block boundary: %q", got)
+	}
+}

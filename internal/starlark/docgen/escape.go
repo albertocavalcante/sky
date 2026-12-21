@@ -115,6 +115,16 @@ func escapeBlock(s string) string {
 	for _, line := range strings.Split(s, "\n") {
 		trimmed := strings.TrimSpace(line)
 		indented := strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")
+		if fence == "" {
+			item := listItem.MatchString(line)
+			if item {
+				flush()
+				inList = true
+			} else if inList && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") && trimmed != "" {
+				flush()
+				inList = false
+			}
+		}
 		switch {
 		case fence != "":
 			out = append(out, line)
@@ -139,6 +149,12 @@ func escapeBlock(s string) string {
 		case indented && len(para) == 0 && !inList && (prevBlank || inCode):
 			out = append(out, line)
 			inCode = true
+		case strings.Contains(line, "<"):
+			// HTML blocks can interrupt a paragraph even while an apparent
+			// multiline code span is open. Isolate the line before escaping.
+			flush()
+			out = append(out, escapeInline(line, false))
+			inCode = false
 		default:
 			inCode = false
 			if !indented && len(para) == 0 {
