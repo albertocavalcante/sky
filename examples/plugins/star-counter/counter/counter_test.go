@@ -85,3 +85,16 @@ func TestAnalyze_InvalidSyntax(t *testing.T) {
 		t.Error("Analyze() expected error for invalid syntax")
 	}
 }
+
+func TestCountLines(t *testing.T) {
+	for _, tc := range []struct {
+		content string
+		want    int
+	}{
+		{"", 0}, {"x", 1}, {"x\n", 1}, {"x\ny", 2}, {"x\ny\n", 2}, {"\n\n", 2}, {"x\r\ny\r\n", 2},
+	} {
+		if got := countLines([]byte(tc.content)); got != tc.want {
+			t.Errorf("countLines(%q) = %d, want %d", tc.content, got, tc.want)
+		}
+	}
+}

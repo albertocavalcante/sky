@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -34,7 +35,7 @@ func main() {
 	}
 
 	// Run the plugin
-	os.Exit(run(os.Args[1:]))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
 func outputMetadata() {
@@ -57,8 +58,9 @@ func outputMetadata() {
 	}
 }
 
-func run(args []string) int {
+func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(pluginName, flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	jsonOutput := fs.Bool("json", false, "output as JSON")
 	recursive := fs.Bool("r", false, "recursively scan directories")
 	showVersion := fs.Bool("version", false, "show version")
@@ -71,7 +73,7 @@ func run(args []string) int {
 	}
 
 	if *showVersion {
-		fmt.Printf("%s %s\n", pluginName, pluginVersion)
+		fmt.Fprintf(stdout, "%s %s\n", pluginName, pluginVersion)
 		return 0
 	}
 
@@ -82,8 +84,8 @@ func run(args []string) int {
 		paths = []string{"."}
 	}
 
-	var allStats []counter.FileStats
-	var errors []string
+	allStats := make([]counter.FileStats, 0)
+	errors := make([]string, 0)
 
 	for _, path := range paths {
 		info, err := os.Stat(path)
@@ -136,14 +138,14 @@ func run(args []string) int {
 			"errors": errors,
 			"totals": computeTotals(allStats),
 		}
-		enc := json.NewEncoder(os.Stdout)
+		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(result); err != nil {
-			fmt.Fprintf(os.Stderr, "error encoding JSON: %v\n", err)
+			fmt.Fprintf(stderr, "error encoding JSON: %v\n", err)
 			return 1
 		}
 	} else {
-		printTextOutput(allStats, errors)
+		printTextOutput(stdout, allStats, errors)
 	}
 
 	if len(errors) > 0 {
@@ -208,36 +210,36 @@ func computeTotals(stats []counter.FileStats) counter.FileStats {
 	return totals
 }
 
-func printTextOutput(stats []counter.FileStats, errors []string) {
+func printTextOutput(stdout io.Writer, stats []counter.FileStats, errors []string) {
 	if len(stats) == 0 && len(errors) == 0 {
-		fmt.Println("No Starlark files found")
+		fmt.Fprintln(stdout, "No Starlark files found")
 		return
 	}
 
 	// Print per-file stats
-	fmt.Printf("%-40s %6s %6s %6s %6s %6s\n", "FILE", "DEFS", "LOADS", "CALLS", "ASSIGN", "LINES")
-	fmt.Println(repeatString("-", 78))
+	fmt.Fprintf(stdout, "%-40s %6s %6s %6s %6s %6s\n", "FILE", "DEFS", "LOADS", "CALLS", "ASSIGN", "LINES")
+	fmt.Fprintln(stdout, repeatString("-", 78))
 
 	for _, s := range stats {
-		fmt.Printf("%-40s %6d %6d %6d %6d %6d\n",
+		fmt.Fprintf(stdout, "%-40s %6d %6d %6d %6d %6d\n",
 			truncatePath(s.Path, 40), s.Defs, s.Loads, s.Calls, s.Assigns, s.Lines)
 	}
 
 	// Print totals
 	if len(stats) > 1 {
-		fmt.Println(repeatString("-", 78))
+		fmt.Fprintln(stdout, repeatString("-", 78))
 		totals := computeTotals(stats)
-		fmt.Printf("%-40s %6d %6d %6d %6d %6d\n",
+		fmt.Fprintf(stdout, "%-40s %6d %6d %6d %6d %6d\n",
 			fmt.Sprintf("TOTAL (%d files)", len(stats)),
 			totals.Defs, totals.Loads, totals.Calls, totals.Assigns, totals.Lines)
 	}
 
 	// Print errors
 	if len(errors) > 0 {
-		fmt.Println()
-		fmt.Println("Errors:")
+		fmt.Fprintln(stdout)
+		fmt.Fprintln(stdout, "Errors:")
 		for _, e := range errors {
-			fmt.Printf("  %s\n", e)
+			fmt.Fprintf(stdout, "  %s\n", e)
 		}
 	}
 }

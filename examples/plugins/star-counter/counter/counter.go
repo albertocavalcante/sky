@@ -60,11 +60,14 @@ func countLines(content []byte) int {
 	if len(content) == 0 {
 		return 0
 	}
-	lines := 1
+	lines := 0
 	for _, b := range content {
 		if b == '\n' {
 			lines++
 		}
+	}
+	if content[len(content)-1] != '\n' {
+		lines++
 	}
 	return lines
 }

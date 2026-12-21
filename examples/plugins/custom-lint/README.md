@@ -11,7 +11,6 @@ Sky's built-in linting capabilities.
 | ---------------------- | ------------------------------------------------- |
 | `no-print`             | Disallow print() statements in production code    |
 | `max-params`           | Functions should have at most 5 parameters        |
-| `no-underscore-public` | Public functions should not start with underscore |
 
 ## Build
 
@@ -108,7 +107,6 @@ Then add your rule to `AllRules` in `rules.go`:
 var AllRules = []Rule{
     NoPrint,
     MaxParams,
-    NoUnderscore,
     MyRule,  // Add your rule here
 }
 ```
@@ -129,7 +127,6 @@ custom-lint/
 │   ├── rules.go      # Rule definitions and runner
 │   ├── no_print.go   # no-print rule
 │   ├── max_params.go # max-params rule
-│   ├── no_underscore.go
 │   └── rules_test.go
 ├── go.mod
 ├── go.sum
