@@ -224,6 +224,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	driver.ExcludeDirectories = parseCommaSeparated(excludeFlag)
 	driver.CaptureSources = formatFlag == "sarif"
 	result, err := driver.Run(ctx, paths)
+	discoveryErr := err
 	if err != nil {
 		if result == nil || ctx.Err() != nil {
 			return fail(result, "", err)
@@ -283,12 +284,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				// Re-lint so the report and exit code reflect what remains.
 				if filesChanged > 0 {
 					relinted, err := driver.Run(ctx, paths)
-					if err != nil {
-						if relinted == nil || ctx.Err() != nil {
-							return fail(relinted, "", err)
-						}
-						relinted.Errors = append(relinted.Errors, linter.FileError{Err: err})
+					if err != nil && (relinted == nil || ctx.Err() != nil) {
+						return fail(relinted, "", err)
 					}
+					retainDiscoveryFailures(relinted, discoveryErr, err)
 					result = relinted
 				}
 			}
@@ -472,4 +471,16 @@ func writef(w io.Writer, format string, args ...any) {
 
 func writeln(w io.Writer, args ...any) {
 	_, _ = fmt.Fprintln(w, args...)
+}
+
+// retainDiscoveryFailures keeps the first scan's incomplete-coverage error
+// even when a subsequent fix-mode scan succeeds. Identical repeated errors
+// are reported only once.
+func retainDiscoveryFailures(result *linter.Result, first, second error) {
+	if first != nil {
+		result.Errors = append(result.Errors, linter.FileError{Err: first})
+	}
+	if second != nil && (first == nil || second.Error() != first.Error()) {
+		result.Errors = append(result.Errors, linter.FileError{Err: second})
+	}
 }
