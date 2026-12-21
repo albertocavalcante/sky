@@ -73,3 +73,23 @@ func TestReportersReturnWriteErrors(t *testing.T) {
 		})
 	}
 }
+
+type failOnceWriter struct {
+	failed bool
+	err    error
+}
+
+func (f *failOnceWriter) Write(p []byte) (int, error) {
+	if !f.failed {
+		f.failed = true
+		return 0, f.err
+	}
+	return len(p), nil
+}
+
+func TestCoberturaReportsHeaderWriteFailure(t *testing.T) {
+	diskFull := errors.New("header write failed")
+	if err := (&CoberturaReporter{}).Report(&failOnceWriter{err: diskFull}, writeTestReport()); !errors.Is(err, diskFull) {
+		t.Fatalf("got %v, want %v", err, diskFull)
+	}
+}
