@@ -61,6 +61,36 @@ func TestRenameCaptureManyParameters(t *testing.T) {
 	}
 }
 
+// Large parameter lists and repeated calls exercise the indexed default
+// lookup and keyword resolution together (#94).
+func TestKeywordSitesManyDefaultParametersAndCalls(t *testing.T) {
+	const n = 1000
+	var source strings.Builder
+	source.WriteString("def f(")
+	for i := range n {
+		if i > 0 {
+			source.WriteString(", ")
+		}
+		fmt.Fprintf(&source, "p%d = 0", i)
+	}
+	source.WriteString("):\n    return p0\n")
+	for range n {
+		source.WriteString("f(p0 = 1)\n")
+	}
+	file, err := parseStarlarkFile([]byte(source.String()), "calls.star", filekind.KindStarlark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	def, ok := file.Stmt[0].(*build.DefStmt)
+	if !ok {
+		t.Fatalf("first statement = %T", file.Stmt[0])
+	}
+	_, labels, err := keywordSites(file, symbolTarget{name: "p0", scope: def}, "renamed")
+	if err != nil || len(labels) != n {
+		t.Fatalf("labels=%d err=%v", len(labels), err)
+	}
+}
+
 // This empirical guard targets the repeated parameter scan fixed in #87.
 // It measures child-process CPU rather than wall time, so host descheduling and
 // the race detector's exit delay do not count. It does not bound all rename work.

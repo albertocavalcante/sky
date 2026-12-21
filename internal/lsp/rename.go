@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -13,6 +15,8 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // Starlark keywords that cannot be renamed
@@ -126,7 +130,20 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 	if target.scope == nil {
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: fmt.Sprintf("cannot rename %q: it is not defined in this file (a builtin, predeclared or undefined name)", word)}
 	}
-	edits, err := renameEdits(lines, file, target, p.NewName)
+	foreign, factories, scan := s.bazelRuleBindings(file, path)
+	privateImpl := false
+	if def, ok := target.scope.(*build.DefStmt); ok {
+		privateImpl = privateRuleImplementation(file, def, scan, factories)
+	}
+	if exported := externallyRelevantBinding(file, target); exported != "" && !privateImpl && !s.macroWorkspaceSafe(ctx, path, file, target, doc) {
+		importers := s.knownRenameImporters(ctx, path, exported)
+		message := fmt.Sprintf("cannot rename %q: workspace-wide references cannot be verified", word)
+		if len(importers) > 0 {
+			message += "; possible importers: " + strings.Join(importers, ", ")
+		}
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: message}
+	}
+	edits, err := renameEditsWithForeign(lines, file, target, p.NewName, foreign)
 	if err != nil {
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: err.Error()}
 	}
@@ -139,6 +156,200 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 			p.TextDocument.Uri: edits,
 		},
 	}, nil
+}
+
+// bazelRuleBindings recognizes only unshadowed Bazel rule declarations with
+// explicit keyword arguments. Unknown factories and initializer callbacks
+// may return or invoke file-local functions and remain unresolved.
+func (s *Server) bazelRuleBindings(file *build.File, path string) (map[build.Expr]bool, map[*build.CallExpr]bool, *lexicalScan) {
+	c := classify(s.classifier, path)
+	p, ok := s.builtins.(builtins.EnvironmentProvider)
+	if !ok || c.Dialect != "bazel" || c.FileKind != filekind.KindBzl {
+		return nil, nil, nil
+	}
+	contract, ok := s.builtins.(builtins.BazelRuleFactoryProvider)
+	if !ok || !contract.BazelRuleFactory(c.Dialect, c.FileKind) {
+		return nil, nil, nil
+	}
+	env, ok := p.Environment(c.Dialect, c.FileKind)
+	if !ok || !slices.Contains(env.Names, "rule") {
+		return nil, nil, nil
+	}
+	scan := scanLexical(file, func(string) bool { return true })
+	occ := make(map[build.Expr]lexicalOccurrence, len(scan.occs))
+	for _, o := range scan.occs {
+		occ[o.node] = o
+	}
+	foreign := map[build.Expr]bool{}
+	factories := map[*build.CallExpr]bool{}
+	for _, stmt := range file.Stmt {
+		a, ok := stmt.(*build.AssignExpr)
+		if !ok || a.Op != "=" {
+			continue
+		}
+		lhs, ok := a.LHS.(*build.Ident)
+		if !ok || scan.counts[file][lhs.Name] != 1 {
+			continue
+		}
+		call, ok := a.RHS.(*build.CallExpr)
+		if !ok {
+			continue
+		}
+		factory, ok := unwrapParens(call.X).(*build.Ident)
+		if !ok || factory.Name != "rule" {
+			continue
+		}
+		use, ok := occ[factory]
+		if !ok || scan.resolve(use) != nil {
+			continue
+		}
+		safe := true
+		for _, arg := range call.List {
+			kw, ok := arg.(*build.AssignExpr)
+			if !ok || labelName(kw) == "" || labelName(kw) == "initializer" {
+				safe = false
+				break
+			}
+		}
+		if safe {
+			foreign[lhs] = true
+			factories[call] = true
+		}
+	}
+	return foreign, factories, scan
+}
+
+// privateRuleImplementation proves that the private def cannot escape via a
+// file binding, apart from Bazel's positional rule implementation callback.
+func privateRuleImplementation(file *build.File, def *build.DefStmt, scan *lexicalScan, factories map[*build.CallExpr]bool) bool {
+	if scan == nil || !strings.HasPrefix(def.Name, "_") || scan.counts[file][def.Name] != 1 || scan.binds[file][def.Name] != def {
+		return false
+	}
+	occ := map[build.Expr]lexicalOccurrence{}
+	for _, o := range scan.occs {
+		if o.name == def.Name {
+			occ[o.node] = o
+		}
+	}
+	safe := true
+	build.Walk(file, func(expr build.Expr, stack []build.Expr) {
+		id, ok := expr.(*build.Ident)
+		if !ok || id.Name != def.Name {
+			return
+		}
+		o, ok := occ[id]
+		if !ok || scan.resolve(o) != file {
+			return
+		}
+		for i := len(stack) - 1; i >= 0; i-- {
+			switch parent := stack[i].(type) {
+			case *build.ParenExpr:
+				continue
+			case *build.CallExpr:
+				if unwrapParens(parent.X) == id {
+					return
+				}
+			case *build.AssignExpr:
+				if parent.RHS == id && labelName(parent) == "implementation" && i > 0 {
+					if call, ok := stack[i-1].(*build.CallExpr); ok && factories[call] {
+						return
+					}
+				}
+			}
+			break
+		}
+		safe = false
+	})
+	return safe
+}
+
+// The index does not track imports or prove that discovery is complete. Do not
+// offer a same-file edit for bindings that other files may load or call.
+func externallyRelevantBinding(file *build.File, target symbolTarget) string {
+	if target.scope == file && !strings.HasPrefix(target.name, "_") {
+		return target.name
+	}
+	if def, ok := target.scope.(*build.DefStmt); ok && namedParam(def, target.name) {
+		topLevel := false
+		build.Walk(file, func(expr build.Expr, stack []build.Expr) {
+			if expr != def {
+				return
+			}
+			topLevel = true
+			for _, parent := range stack {
+				switch parent.(type) {
+				case *build.DefStmt, *build.LambdaExpr:
+					topLevel = false
+				}
+			}
+		})
+		if topLevel {
+			return def.Name
+		}
+	}
+	return ""
+}
+
+// Known importers make refusals actionable; a missing result is never treated
+// as evidence that the index or filesystem is complete.
+func (s *Server) knownRenameImporters(ctx context.Context, path, name string) []string {
+	s.mu.RLock()
+	root, workspace := s.rootURI, s.workspace
+	docs := make(map[string]string, len(s.documents))
+	for uri, doc := range s.documents {
+		docs[filepath.Clean(uriToPath(uri))] = doc.Content
+	}
+	s.mu.RUnlock()
+	paths := make(map[string]bool, len(docs))
+	for p := range docs {
+		paths[p] = true
+	}
+	if workspace != nil {
+		workspace.mu.RLock()
+		for p := range workspace.files {
+			paths[p] = true
+		}
+		workspace.mu.RUnlock()
+	}
+	var found []string
+	for p := range paths {
+		if ctx.Err() != nil {
+			break
+		}
+		if filepath.Clean(p) == filepath.Clean(path) {
+			continue
+		}
+		content, ok := docs[p]
+		if !ok {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			content = string(data)
+		}
+		other, err := parseStarlarkFile([]byte(content), p, classify(s.classifier, p).FileKind)
+		if err != nil {
+			continue
+		}
+		for _, stmt := range other.Stmt {
+			load, ok := stmt.(*build.LoadStmt)
+			if !ok {
+				continue
+			}
+			for _, from := range load.From {
+				if from.Name != name {
+					continue
+				}
+				resolved := resolveLoadPath(load.Module.Value, p, root)
+				if resolved == "" || filepath.Clean(resolved) == filepath.Clean(path) {
+					found = append(found, p)
+					break
+				}
+			}
+		}
+	}
+	slices.Sort(found)
+	return slices.Compact(found)
 }
 
 // getWordAndRangeAtPosition extracts the word and its range at a given line

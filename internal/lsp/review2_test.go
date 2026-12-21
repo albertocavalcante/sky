@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -76,19 +75,11 @@ func TestReferences_LoadExcludedWithoutDeclarations(t *testing.T) {
 
 func TestRename_ParameterRenamesKeywordArgs(t *testing.T) {
 	code := "def f(name):\n    return name\n\nf(name = 1)\nf(name=2)\ng(name=3)\n"
-	s := NewServer(nil)
-	uri := "file:///kw.star"
-	openDoc(s, uri, code)
-	params, _ := json.Marshal(protocol.RenameParams{
-		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
-		Position:     protocol.Position{Line: 0, Character: 7},
-		NewName:      "label",
-	})
-	res, err := s.Handle(context.Background(), &Request{Method: "textDocument/rename", Params: params})
+	uri := "file:///rename.star"
+	we, err := doRename(t, code, 0, 7, "label")
 	if err != nil {
 		t.Fatal(err)
 	}
-	we := res.(*protocol.WorkspaceEdit)
 	lines := map[uint32]bool{}
 	for _, e := range we.Changes[uri] {
 		lines[e.Range.Start.Line] = true

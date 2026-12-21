@@ -10,3 +10,7 @@ import (
 func (provider) Environment(dialect string, kind filekind.Kind) (builtins.Environment, bool) {
 	return predeclared.Provider{}.Environment(dialect, kind)
 }
+
+func (provider) BazelRuleFactory(dialect string, kind filekind.Kind) bool {
+	return dialect == "bazel" && kind == filekind.KindBzl
+}

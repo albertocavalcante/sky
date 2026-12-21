@@ -239,6 +239,12 @@ type EnvironmentProvider interface {
 	Environment(dialect string, kind filekind.Kind) (Environment, bool)
 }
 
+// BazelRuleFactoryProvider explicitly confirms that the predeclared rule
+// binding has Bazel's rule-constructor semantics for the given environment.
+type BazelRuleFactoryProvider interface {
+	BazelRuleFactory(dialect string, kind filekind.Kind) bool
+}
+
 // ModuleProvider optionally supplies predeclared modules for a document.
 // Completion offers each module name and, after a dot, its methods as
 // functions and its fields as constants. Without this capability no modules

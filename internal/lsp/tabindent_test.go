@@ -175,6 +175,11 @@ func TestTabIndentedExactPositions(t *testing.T) {
 	})
 
 	t.Run("rename", func(t *testing.T) {
+		// Exercise a local binding: top-level function parameters may be used
+		// by other files and require a complete workspace rename.
+		src := "def f():\n\tx = 1\n\treturn \"😀\" + x\n"
+		s := tabTestServer(t, uri, src)
+		d, p := docAndPos(uri, 2, 15)
 		res, err := lspCall(t, s, "textDocument/rename", posParams(d, p, map[string]any{"newName": "b"}))
 		if err != nil {
 			t.Fatalf("rename failed: %v", err)
@@ -188,8 +193,8 @@ func TestTabIndentedExactPositions(t *testing.T) {
 			got = append(got, e.Range)
 		}
 		want := []protocol.Range{
-			{Start: protocol.Position{Line: 0, Character: 6}, End: protocol.Position{Line: 0, Character: 7}},
-			{Start: protocol.Position{Line: 1, Character: 12}, End: protocol.Position{Line: 1, Character: 13}},
+			{Start: protocol.Position{Line: 1, Character: 1}, End: protocol.Position{Line: 1, Character: 2}},
+			{Start: protocol.Position{Line: 2, Character: 15}, End: protocol.Position{Line: 2, Character: 16}},
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("rename edits = %+v, want %+v", got, want)
