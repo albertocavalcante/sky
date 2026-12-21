@@ -19,7 +19,9 @@ func TestServeWithConfig(t *testing.T) {
 		if ctx != cfg.Context || len(args) != 1 || args[0] != "hello" {
 			t.Fatal("context or args changed")
 		}
-		fmt.Fprint(out, "output")
+		if _, err := fmt.Fprint(out, "output"); err != nil {
+			t.Fatal(err)
+		}
 		return errors.New("failure")
 	}
 	if got := ServeWithConfig(p, cfg); got != 1 || stdout.String() != "output" || !strings.Contains(stderr.String(), "failure") {
