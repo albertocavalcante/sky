@@ -156,3 +156,17 @@ func TestInternalJSONErrorRemainsInternal(t *testing.T) {
 		t.Errorf("got code %d, want internal error", responseError.Code)
 	}
 }
+
+func TestInvalidParamsErrorIsBounded(t *testing.T) {
+	server := NewServer(nil)
+	server.initialized = true
+	params := json.RawMessage(`{"textDocument":{"uri":"file:///x.star"},"position":{"line":` + strings.Repeat("9", 100000) + `,"character":0}}`)
+	_, err := server.Handle(context.Background(), &Request{Method: "textDocument/completion", Params: params})
+	var response *ResponseError
+	if !errors.As(err, &response) || response.Code != CodeInvalidParams {
+		t.Fatalf("got %v", err)
+	}
+	if len(response.Message) > 200 {
+		t.Fatalf("error message is %d bytes", len(response.Message))
+	}
+}

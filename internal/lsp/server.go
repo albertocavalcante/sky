@@ -289,7 +289,17 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 // unmarshalParams identifies client parameter decoding errors at the boundary.
 func unmarshalParams(raw json.RawMessage, dst any) error {
 	if err := json.Unmarshal(raw, dst); err != nil {
-		return &ResponseError{Code: CodeInvalidParams, Message: err.Error()}
+		// encoding/json may include an arbitrarily long numeric literal.
+		message := err.Error()
+		const maxMessageBytes = 200
+		if len(message) > maxMessageBytes {
+			message = message[:maxMessageBytes-3]
+			for len(message) > 0 && !utf8.ValidString(message) {
+				message = message[:len(message)-1]
+			}
+			message += "..."
+		}
+		return &ResponseError{Code: CodeInvalidParams, Message: message}
 	}
 	return nil
 }

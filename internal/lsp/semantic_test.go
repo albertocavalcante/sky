@@ -776,3 +776,15 @@ func TestSemanticFallbackUsesUTF16AndSkipsStringContents(t *testing.T) {
 		t.Fatalf("missing tokens: %+v", tokens)
 	}
 }
+
+func TestSemanticFallbackDoesNotTokenizeNumericSuffixes(t *testing.T) {
+	content := "x = 1.5; y = 1e+5; z = .5; hex = 0x25; okay = 42\nbroken = (\n"
+	numbers := filterByType(tokenizeContent(content), TokenNumber)
+	if len(numbers) != 1 || numbers[0].Length != 2 {
+		t.Fatalf("expected only the complete integer 42, got %+v", numbers)
+	}
+	line := strings.Split(content, "\n")[0]
+	if numbers[0].StartChar != uint32(strings.Index(line, "42")) {
+		t.Fatalf("number starts at %d", numbers[0].StartChar)
+	}
+}

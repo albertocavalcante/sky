@@ -199,7 +199,26 @@ func lexicalSemanticFallback(content string) []SemanticToken {
 			for end < len(content) && content[end] >= '0' && content[end] <= '9' {
 				end++
 			}
-			if end == len(content) || (content[end] != '.' && !isIdentChar(content[end])) {
+			// Emit only complete standalone decimal integers. A digit run
+			// after '.', an identifier, or an exponent sign is part of a
+			// larger numeric lexeme and must not be highlighted in isolation.
+			standalone := true
+			if i > 0 {
+				prev, _ := utf8.DecodeLastRuneInString(content[:i])
+				if prev == '.' || isIdentRune(prev) {
+					standalone = false
+				}
+				if (prev == '+' || prev == '-') && i >= 2 && (content[i-2] == 'e' || content[i-2] == 'E') {
+					standalone = false
+				}
+			}
+			if end < len(content) {
+				next, _ := utf8.DecodeRuneInString(content[end:])
+				if next == '.' || isIdentRune(next) {
+					standalone = false
+				}
+			}
+			if standalone {
 				emit(content[i:end], TokenNumber)
 			}
 			advance(content[i:end])
