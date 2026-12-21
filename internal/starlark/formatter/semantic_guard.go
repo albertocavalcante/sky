@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/albertocavalcante/starlark-cst-go/lexer"
+	cstsyntax "github.com/albertocavalcante/starlark-cst-go/syntax"
 	"go.starlark.net/syntax"
 )
 
@@ -20,12 +22,23 @@ func verifyComparisonBindings(src, out []byte, path string) error {
 	if !bytes.Contains(src, []byte("not")) || bytes.Equal(src, out) {
 		return nil
 	}
+	tokens, _ := lexer.Lex(src)
+	hasNot := false
+	for _, token := range tokens {
+		if token.Kind == cstsyntax.KindNot {
+			hasNot = true
+			break
+		}
+	}
+	if !hasNot {
+		return nil
+	}
 	opts := syntax.FileOptions{Types: syntax.TypesParseOnly}
 	before, err := opts.Parse(path, src, 0)
 	if err != nil {
-		// The dialect-specific parser is authoritative for extensions that
-		// the Starlark runtime parser cannot represent.
-		return nil
+		// An unrelated dialect extension can prevent the runtime parser
+		// from checking a risky expression. Refuse an unverified rewrite.
+		return fmt.Errorf("%w: %s: cannot verify not/comparison binding: %w", ErrInvalidFormattedOutput, path, err)
 	}
 	after, err := opts.Parse(path, out, 0)
 	if err != nil {

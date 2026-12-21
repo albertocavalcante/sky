@@ -360,3 +360,17 @@ func TestFormatterPreservesNotComparisonMeaning(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildtoolsRefusesUnverifiableComparisonInDialectFile(t *testing.T) {
+	src := []byte("x = {1, 2}\ndef f(a, b):\n    return not not a in b\n")
+	out, err := formatter.Buildtools.Format(src, "test.bzl", filekind.KindBzl)
+	if out != nil || !errors.Is(err, formatter.ErrInvalidFormattedOutput) || !strings.Contains(err.Error(), "cannot verify not/comparison binding") {
+		t.Fatalf("expected explicit refusal, got %q (%v)", out, err)
+	}
+	// The keyword must be an actual token. A string or comment containing
+	// "not" cannot trigger the guard on a dialect-specific file.
+	src = []byte("x={1,2} # not a comparison\ny = \"not\"\n")
+	if _, err := formatter.Buildtools.Format(src, "test.bzl", filekind.KindBzl); err != nil {
+		t.Fatalf("comment/string false positive: %v", err)
+	}
+}
