@@ -32,12 +32,27 @@ func (buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]b
 		}
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
-	out := build.Format(f)
+	var out []byte
+	if kind == filekind.KindBUCK {
+		// Use generic Starlark rewrites with the BUILD printer layout.
+		// Bazel-only label shortening, argument/list ordering and other
+		// BUILD rewrites are not valid assumptions for Buck2 rules.
+		originalType := f.Type
+		f.Type = build.TypeDefault
+		build.Rewrite(f)
+		f.Type = originalType
+		out = build.FormatWithoutRewriting(f)
+	} else {
+		out = build.Format(f)
+	}
 	// The upstream printer can emit invalid syntax (for example, a trailing
 	// comma in an unparenthesized tuple subscript). Validate every result
 	// before callers can write it to disk.
 	if _, err := parse(out, path, kind); err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
+	}
+	if err := verifyComparisonBindings(src, out, path); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
