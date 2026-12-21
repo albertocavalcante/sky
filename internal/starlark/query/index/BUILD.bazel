@@ -35,6 +35,7 @@ go_test(
     ],
     embed = [":index"],
     deps = [
+        "//internal/starlark/classifier",
         "//internal/starlark/filekind",
         "@com_github_bazelbuild_buildtools//build",
     ],
