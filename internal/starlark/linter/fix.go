@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -129,16 +131,18 @@ func applyFix(content []byte, fix *Replacement) []byte {
 }
 
 // FixContent re-lints each intermediate version until no edit applies. It
-// never writes the file and reports a cycle or exhausted pass limit as an
-// error, so callers can avoid publishing a partial result.
+// never writes the file and reports a cycle or exhausted progress budget as
+// an error, so callers can avoid publishing a partial result. A lower
+// outstanding fix count renews the budget; repeated growth cannot renew it.
 func (d *Driver) FixContent(ctx context.Context, path string, content []byte, maxPasses int) (FixResult, []Finding, error) {
 	result := FixResult{Path: path, OriginalContent: bytes.Clone(content)}
 	if maxPasses < 1 {
 		return result, nil, fmt.Errorf("fix pass limit must be positive")
 	}
 	current := bytes.Clone(content)
-	seen := map[string]bool{string(current): true}
-	for pass := 0; ; pass++ {
+	seen := map[[sha256.Size]byte]bool{sha256.Sum256(current): true}
+	lowestRemaining, stagnantPasses := -1, 0
+	for {
 		if err := ctx.Err(); err != nil {
 			return result, nil, err
 		}
@@ -154,24 +158,31 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 		}
 		next, applied, skipped := ApplyFixes(current, fixes)
 		if applied == 0 || bytes.Equal(current, next) {
-			result.SkippedFixes += skipped
+			result.SkippedFixes = skipped
 			result.FixedContent = current
 			return result, findings, nil
 		}
-		if pass >= maxPasses {
-			return result, nil, fmt.Errorf("fix pass limit %d reached for %s", maxPasses, path)
+		if lowestRemaining < 0 || len(fixes) < lowestRemaining {
+			lowestRemaining = len(fixes)
+			stagnantPasses = 0
 		}
-		if seen[string(next)] {
+		if stagnantPasses >= maxPasses {
+			return result, nil, fmt.Errorf("fix pass limit %d reached without reducing outstanding fixes for %s", maxPasses, path)
+		}
+		digest := sha256.Sum256(next)
+		if seen[digest] {
 			return result, nil, fmt.Errorf("fix cycle detected for %s", path)
 		}
-		seen[string(next)] = true
+		seen[digest] = true
 		result.AppliedFixes += applied
-		result.SkippedFixes += skipped
+		stagnantPasses++
 		current = next
 	}
 }
 
-// FixFilesUntilStable computes all edits in memory before any file is written.
+// FixFilesUntilStable computes edits in memory before any file is written.
+// It returns converged results and any per-file errors; canceled runs return
+// no edits. Files that fail to converge are never included.
 func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, maxPasses int) ([]FixResult, error) {
 	byFile := make(map[string][]Finding)
 	for _, finding := range findings {
@@ -180,21 +191,31 @@ func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, ma
 		}
 	}
 	var results []FixResult
+	var failures []error
 	for _, path := range slices.Sorted(maps.Keys(byFile)) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		content, err := filekind.ReadRegularFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("reading %s: %w", path, err)
+			failures = append(failures, fmt.Errorf("reading %s: %w", path, err))
+			continue
 		}
 		if err := validateFindingSources(content, byFile[path]); err != nil {
-			return nil, fmt.Errorf("fixing %s: %w", path, err)
+			failures = append(failures, fmt.Errorf("fixing %s: %w", path, err))
+			continue
 		}
 		result, _, err := d.FixContent(ctx, path, content, maxPasses)
 		if err != nil {
-			return nil, fmt.Errorf("fixing %s: %w", path, err)
+			failures = append(failures, fmt.Errorf("fixing %s: %w", path, err))
+			continue
 		}
 		results = append(results, result)
 	}
-	return results, nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return results, errors.Join(failures...)
 }
 
 // FixFiles applies driver-produced findings only when their source snapshots

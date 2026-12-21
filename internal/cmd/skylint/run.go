@@ -241,9 +241,12 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if fixableCount == 0 {
 			cli.Writeln(stderr, "skylint: no fixable issues found")
 		} else {
-			fixResults, err := driver.FixFilesUntilStable(ctx, result.Findings, 10)
-			if err != nil {
-				return fail(result, "failed to compute fixes: ", err)
+			fixResults, fixErr := driver.FixFilesUntilStable(ctx, result.Findings, 10)
+			if fixErr != nil {
+				if ctx.Err() != nil {
+					return fail(result, "failed to compute fixes: ", fixErr)
+				}
+				writef(stderr, "skylint: failed to compute some fixes: %v\n", fixErr)
 			}
 
 			// Count total fixes
@@ -301,8 +304,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 					result = relinted
 				}
 			}
+			if fixErr != nil {
+				result.Errors = append(result.Errors, linter.FileError{Err: fixErr})
+			}
 		}
 
+		if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, result) {
+			return exitError
+		}
 		// In diff mode nothing was applied, so stdout carries only the diff.
 		if !diffFlag {
 			if err := reporter.Report(stdout, result); err != nil {
