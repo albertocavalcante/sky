@@ -3,6 +3,9 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "plugins",
     srcs = [
+        "foreground.go",
+        "foreground_other.go",
+        "foreground_unix.go",
         "install.go",
         "marketplace.go",
         "names.go",
@@ -30,13 +33,14 @@ go_library(
         "@rules_go//go/platform:windows": [
             "@org_golang_x_sys//windows",
         ],
-        "//conditions:default": [],
+        "//conditions:default": ["@org_golang_x_sys//unix"],
     }),
 )
 
 go_test(
     name = "plugins_test",
     srcs = [
+        "foreground_unix_test.go",
         "install_fifo_unix_test.go",
         "install_hardening_test.go",
         "install_test.go",

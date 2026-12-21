@@ -254,6 +254,7 @@ func TestBatchInputCompletesStatementsAndReportsErrors(t *testing.T) {
 		{"assignment after function", "def f():\n  print(\"x\")\ny = 2", "f = <function f>\ny = 2\n", "", 0},
 		{"incomplete expression", "x = 1\nprint(", "", "<stdin>", 1},
 		{"undefined name", "x = undefined_name\n", "", "undefined_name", 1},
+		{"parse complete input before quit", "quit()\nprint(", "", "<stdin>", 1},
 		{"last expression without newline", "1 + 2", "3\n", "", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

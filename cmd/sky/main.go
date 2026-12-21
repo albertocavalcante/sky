@@ -96,15 +96,11 @@ func runCoreCommand(name string, args []string, stdout, stderr io.Writer) int {
 	cmd.Stderr = stderr
 	cmd.Stdin = os.Stdin
 
-	if err := cmd.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return plugins.ExitCode(exitErr)
-		}
+	code, err := plugins.RunForegroundCommand(cmd)
+	if err != nil {
 		writef(stderr, "sky: %v\n", err)
-		return 1
 	}
-	return 0
+	return code
 }
 
 // findCoreBinary looks for a core command binary.
@@ -622,7 +618,7 @@ func runInstalledPluginWithCapabilities(args []string, caps plugins.WASICapabili
 		return 2
 	}
 	runner := plugins.Runner{WASI: caps}
-	exitCode, err := runner.Run(context.Background(), *plugin, args[1:], os.Stdin, stdout, stderr)
+	exitCode, err := runner.RunForeground(*plugin, args[1:], os.Stdin, stdout, stderr)
 	if err != nil {
 		writef(stderr, "sky: %v\n", err)
 		return 1

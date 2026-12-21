@@ -23,10 +23,7 @@ func ExitCode(exitErr *exec.ExitError) int {
 
 func runExec(ctx context.Context, plugin Plugin, mode string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	cmd := exec.CommandContext(ctx, plugin.Path, args...)
-	cmd.Env = append(os.Environ(), pluginEnv(plugin.Name, mode)...)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	cmd.Stdin = stdin
+	configureExec(cmd, plugin, mode, stdin, stdout, stderr)
 
 	if err := cmd.Run(); err != nil {
 		var exitErr *exec.ExitError
@@ -36,6 +33,13 @@ func runExec(ctx context.Context, plugin Plugin, mode string, args []string, std
 		return 1, err
 	}
 	return 0, nil
+}
+
+func configureExec(cmd *exec.Cmd, plugin Plugin, mode string, stdin io.Reader, stdout, stderr io.Writer) {
+	cmd.Env = append(os.Environ(), pluginEnv(plugin.Name, mode)...)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	cmd.Stdin = stdin
 }
 
 // pluginEnv returns the environment variables for plugin execution.
