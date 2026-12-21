@@ -105,7 +105,7 @@ func newRule(name string, cache *treeCache) *linter.Rule {
 		URL:      getWarningURL(name),
 		Category: categorizeWarning(name),
 		Severity: linter.SeverityWarning,
-		AutoFix:  true, // Buildtools rules may provide fixes
+		AutoFix:  warningAutoFix[name],
 		Run: func(pass *linter.Pass) (any, error) {
 			findings, err := runWarning(cache, pass.File, pass.Content, name, buildtoolsCheck(name, pass.ReadFile))
 			if err != nil {

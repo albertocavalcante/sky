@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "adapter.go",
         "replacement.go",
+        "warning_autofix.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/linter/buildtools",
     visibility = ["//:__subpackages__"],
