@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -44,13 +43,13 @@ func (s *Server) handleReferences(ctx context.Context, params json.RawMessage) (
 		return nil, nil
 	}
 
-	log.Printf("references: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
+	s.logger.Printf("references: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
 	classification := classify(s.classifier, path)
 
 	file, err := doc.parse(path, classification.FileKind)
 	if err != nil {
-		log.Printf("references: parse error: %v", err)
+		s.logger.Printf("references: parse error: %v", err)
 		return nil, nil
 	}
 
@@ -61,7 +60,7 @@ func (s *Server) handleReferences(ctx context.Context, params json.RawMessage) (
 	}
 	refs := findReferencesWithLines(file, target, p.TextDocument.Uri, p.Context.IncludeDeclaration, doc.lineIndex())
 
-	log.Printf("references: found %d references to %q", len(refs), word)
+	s.logger.Printf("references: found %d references to %q", len(refs), word)
 
 	return refs, nil
 }

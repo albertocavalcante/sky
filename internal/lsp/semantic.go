@@ -32,7 +32,7 @@ func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMe
 		return &protocol.SemanticTokens{Data: []uint32{}}, nil
 	}
 
-	log.Printf("semanticTokens/full: %s", p.TextDocument.Uri)
+	s.logger.Printf("semanticTokens/full: %s", p.TextDocument.Uri)
 
 	// Tokenize the content
 	tokens := s.tokenizeSnapshot(doc, overlapping)
@@ -62,7 +62,7 @@ func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawM
 		return &protocol.SemanticTokens{Data: []uint32{}}, nil
 	}
 
-	log.Printf("semanticTokens/range: %s [%d:%d - %d:%d]",
+	s.logger.Printf("semanticTokens/range: %s [%d:%d - %d:%d]",
 		p.TextDocument.Uri,
 		p.Range.Start.Line, p.Range.Start.Character,
 		p.Range.End.Line, p.Range.End.Character)
@@ -92,7 +92,7 @@ func (s *Server) tokenizeSnapshot(doc *Document, overlapping bool) []SemanticTok
 		rules = provider.SemanticRules(dialect, kind)
 	}
 	file, err := doc.parse("", filekind.KindStarlark)
-	return tokenizeParsed(doc.Content, overlapping, rules, file, err, doc.lineIndex())
+	return tokenizeParsed(doc.Content, overlapping, rules, file, err, doc.lineIndex(), s.logger)
 }
 
 // dropDuplicateRanges keeps one token per exact range. Tokens must be sorted.
@@ -117,14 +117,14 @@ func dropDuplicateRanges(tokens []SemanticToken) []SemanticToken {
 // range.
 func tokenizeContentWith(content string, overlapping bool, rules builtins.SemanticRules) []SemanticToken {
 	file, err := parseDefault("", []byte(content))
-	return tokenizeParsed(content, overlapping, rules, file, err, newLineIndex(content))
+	return tokenizeParsed(content, overlapping, rules, file, err, newLineIndex(content), log.Default())
 }
 
-func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRules, file *build.File, err error, lines *lineIndex) []SemanticToken {
+func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRules, file *build.File, err error, lines *lineIndex, logger *log.Logger) []SemanticToken {
 	var tokens []SemanticToken
 	if err != nil {
 		// Preserve only lexically certain tokens while the file is incomplete.
-		log.Printf("semantic tokenize parse error: %v", err)
+		logger.Printf("semantic tokenize parse error: %v", err)
 		return lexicalSemanticFallbackWithLines(content, lines)
 	}
 

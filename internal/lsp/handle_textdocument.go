@@ -3,7 +3,6 @@ package lsp
 import (
 	"context"
 	"encoding/json"
-	"log"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 )
@@ -22,7 +21,7 @@ func (s *Server) handleDidOpen(ctx context.Context, params json.RawMessage) (any
 	s.scheduleDiagnosticsLocked(ctx, doc)
 	s.mu.Unlock()
 
-	log.Printf("didOpen: %s", p.TextDocument.Uri)
+	s.logger.Printf("didOpen: %s", p.TextDocument.Uri)
 
 	return nil, nil
 }
@@ -82,7 +81,7 @@ func (s *Server) handleDidChange(ctx context.Context, params json.RawMessage) (a
 	}
 	s.mu.Unlock()
 
-	log.Printf("didChange: %s v%d", uri, p.TextDocument.Version)
+	s.logger.Printf("didChange: %s v%d", uri, p.TextDocument.Version)
 
 	return nil, nil
 }
@@ -103,11 +102,11 @@ func (s *Server) handleDidClose(ctx context.Context, params json.RawMessage) (an
 	// an older result cannot appear after this notification.
 	if conn := s.getConn(); conn != nil {
 		if err := conn.Notify(ctx, "textDocument/publishDiagnostics", protocol.PublishDiagnosticsParams{Uri: p.TextDocument.Uri, Diagnostics: []protocol.Diagnostic{}}); err != nil {
-			log.Printf("failed to clear diagnostics: %v", err)
+			s.logger.Printf("failed to clear diagnostics: %v", err)
 		}
 	}
 	s.mu.Unlock()
-	log.Printf("didClose: %s", p.TextDocument.Uri)
+	s.logger.Printf("didClose: %s", p.TextDocument.Uri)
 
 	return nil, nil
 }
@@ -123,7 +122,7 @@ func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any
 		return nil, err
 	}
 
-	log.Printf("didSave: %s", p.TextDocument.Uri)
+	s.logger.Printf("didSave: %s", p.TextDocument.Uri)
 
 	// The saved bytes can differ from an open editor snapshot. Index the
 	// saved bytes, but diagnose only the current version of an open document.

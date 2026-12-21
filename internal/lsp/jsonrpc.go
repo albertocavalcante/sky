@@ -99,6 +99,7 @@ const (
 type Conn struct {
 	rwc    io.ReadWriteCloser
 	reader *bufio.Reader
+	logger *log.Logger
 
 	// Outbound messages are queued and written by a single drain goroutine
 	// so handlers (which run on the read loop for ordered messages) never
@@ -133,10 +134,19 @@ func (f HandlerFunc) Handle(ctx context.Context, req *Request) (any, error) {
 
 // NewConn creates a new JSON-RPC connection.
 func NewConn(rwc io.ReadWriteCloser, handler Handler) *Conn {
+	return NewConnWithLogger(rwc, handler, nil)
+}
+
+// NewConnWithLogger uses logger for this connection; nil uses log.Default().
+func NewConnWithLogger(rwc io.ReadWriteCloser, handler Handler, logger *log.Logger) *Conn {
+	if logger == nil {
+		logger = log.Default()
+	}
 	c := &Conn{
 		rwc:     rwc,
 		reader:  bufio.NewReader(rwc),
 		handler: handler,
+		logger:  logger,
 	}
 	c.outCond = sync.NewCond(&c.outMu)
 	return c
@@ -554,7 +564,7 @@ func (c *Conn) readMessage() (*Request, error) {
 func (c *Conn) safeHandle(ctx context.Context, req *Request) (result any, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("panic handling %s: %v\n%s", req.Method, r, debug.Stack())
+			c.logger.Printf("panic handling %s: %v\n%s", req.Method, r, debug.Stack())
 			result = nil
 			err = &ResponseError{Code: CodeInternalError, Message: fmt.Sprintf("internal error: %v", r)}
 		}
@@ -581,7 +591,7 @@ func (c *Conn) respond(req *Request, result any, err error) {
 	}
 
 	if writeErr := c.writeResponse(&resp); writeErr != nil {
-		log.Printf("failed to write response: %v", writeErr)
+		c.logger.Printf("failed to write response: %v", writeErr)
 	}
 }
 
@@ -660,7 +670,7 @@ func (c *Conn) failLocked(err error) {
 	c.outQueue = nil
 	c.outBytes = 0
 	cancel := c.cancelFn
-	log.Printf("terminating connection: %v", err)
+	c.logger.Printf("terminating connection: %v", err)
 	go func() {
 		if cancel != nil {
 			cancel()

@@ -3,7 +3,6 @@ package lsp
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"slices"
 	"strings"
 
@@ -37,7 +36,7 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 		return nil, nil
 	}
 
-	log.Printf("hover: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
+	s.logger.Printf("hover: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
 	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
@@ -64,7 +63,7 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 		// Extract documentation
 		moduleDoc, err := docgen.ExtractFile(path, []byte(doc.Content), docgen.Options{IncludePrivate: true})
 		if err != nil {
-			log.Printf("hover: docgen error: %v", err)
+			s.logger.Printf("hover: docgen error: %v", err)
 			return nil, nil
 		}
 

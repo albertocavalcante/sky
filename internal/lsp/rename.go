@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,11 +47,11 @@ func (s *Server) handlePrepareRename(ctx context.Context, params json.RawMessage
 		return nil, nil
 	}
 
-	log.Printf("prepareRename: word=%q at %d:%d", word, p.Position.Line, p.Position.Character)
+	s.logger.Printf("prepareRename: word=%q at %d:%d", word, p.Position.Line, p.Position.Character)
 
 	// Can't rename keywords
 	if !isValidIdentifier(word) {
-		log.Printf("prepareRename: %q is a keyword, cannot rename", word)
+		s.logger.Printf("prepareRename: %q is a keyword, cannot rename", word)
 		return nil, nil
 	}
 
@@ -64,7 +63,7 @@ func (s *Server) handlePrepareRename(ctx context.Context, params json.RawMessage
 	// Only a binding defined in this file can be renamed: not a builtin or
 	// other free name, and not a string, comment or attribute name.
 	if target, ok := targetAt(file, doc.lineIndex(), word, p.Position); !ok || target.scope == nil {
-		log.Printf("prepareRename: %q is not a binding of this file, cannot rename", word)
+		s.logger.Printf("prepareRename: %q is not a binding of this file, cannot rename", word)
 		return nil, nil
 	}
 
@@ -93,7 +92,7 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 		return nil, nil
 	}
 
-	log.Printf("rename: word=%q to %q", word, p.NewName)
+	s.logger.Printf("rename: word=%q to %q", word, p.NewName)
 
 	// Can't rename keywords
 	if !isValidIdentifier(word) {

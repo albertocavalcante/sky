@@ -1,14 +1,17 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bazelbuild/buildtools/build"
 
@@ -19,6 +22,65 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/dialects"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
+
+type blockingScanLog struct {
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (w *blockingScanLog) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "workspace scan complete") {
+		w.once.Do(func() { close(w.entered) })
+		<-w.release
+	}
+	return len(p), nil
+}
+
+func TestStopBackgroundJoinsScan(t *testing.T) {
+	w := &blockingScanLog{entered: make(chan struct{}), release: make(chan struct{})}
+	s := NewServerWithDialectAndLogger(nil, nil, nil, log.New(w, "", 0))
+	s.rootURI = pathToURI(t.TempDir())
+	if _, err := s.handleInitialized(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-w.entered:
+	case <-time.After(5 * time.Second):
+		close(w.release)
+		t.Fatal("scan did not reach logger")
+	}
+	done := make(chan struct{})
+	go func() { s.StopBackground(); close(done) }()
+	select {
+	case <-done:
+		close(w.release)
+		t.Fatal("returned before scan finished")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(w.release)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not join finished scan")
+	}
+}
+
+func TestInjectedLoggerCoversSemanticAndConnection(t *testing.T) {
+	var output bytes.Buffer
+	logger := log.New(&output, "", 0)
+	server := NewServerWithDialectAndLogger(nil, nil, nil, logger)
+	server.tokenizeDocument("file:///bad.star", "def f(:\n", false)
+	if !strings.Contains(output.String(), "semantic tokenize parse error") {
+		t.Fatalf("missing semantic log: %q", output.String())
+	}
+	output.Reset()
+	conn := NewConnWithLogger(nil, HandlerFunc(func(context.Context, *Request) (any, error) { panic("boom") }), logger)
+	_, _ = conn.safeHandle(context.Background(), &Request{Method: "test"})
+	if !strings.Contains(output.String(), "panic handling test: boom") {
+		t.Fatalf("missing connection log: %q", output.String())
+	}
+}
 
 func newBundledServer() *Server {
 	return NewServerWithDialect(nil, classifier.NewDefaultClassifier(), dialects.NewProvider())

@@ -3,7 +3,6 @@ package lsp
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"path/filepath"
 	"strings"
 
@@ -47,11 +46,11 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 		return nil, nil
 	}
 
-	log.Printf("definition: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
+	s.logger.Printf("definition: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
 	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
-		log.Printf("definition: parse error: %v", err)
+		s.logger.Printf("definition: parse error: %v", err)
 		return nil, nil
 	}
 

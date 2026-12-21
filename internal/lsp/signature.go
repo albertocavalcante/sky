@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -271,7 +270,7 @@ func (s *Server) getDocumentSnapshotSignature(doc *Document, name string, cursor
 				}
 				file, err = parseStarlarkFile([]byte(strings.Join(lines[:cursorLine], "\n")+"\n"), path, classification.FileKind)
 				if err != nil {
-					log.Printf("signatureHelp: parse error (even with fix): %v", err)
+					s.logger.Printf("signatureHelp: parse error (even with fix): %v", err)
 					return nil
 				}
 			}

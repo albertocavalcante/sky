@@ -76,20 +76,23 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return exitOK
 	}
 
-	// Setup logging
+	// Logging is scoped to this invocation, including server and transport.
+	logWriter := io.Writer(io.Discard)
 	if verboseFlag {
-		log.SetOutput(stderr)
-		log.SetFlags(log.Ltime | log.Lshortfile)
-	} else {
-		log.SetOutput(io.Discard)
+		logWriter = stderr
 	}
+	logger := log.New(logWriter, "", log.Ltime|log.Lshortfile)
+	// A canceled diagnostic may still unwind after the connection returns.
+	// SetOutput synchronizes with any in-flight log write and disconnects the
+	// caller-owned stream before RunWithIO returns.
+	defer logger.SetOutput(io.Discard)
 
 	// Create context with cancellation for clean shutdown
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	// Create server
-	server := lsp.NewServerWithDialect(cancel, classifier.NewDefaultClassifier(), dialects.NewProvider())
+	server := lsp.NewServerWithDialectAndLogger(cancel, classifier.NewDefaultClassifier(), dialects.NewProvider(), logger)
 
 	// Create stdio connection
 	rwc := &stdioConn{
@@ -97,15 +100,16 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		Writer: stdout,
 	}
 
-	conn := lsp.NewConn(rwc, server)
+	conn := lsp.NewConnWithLogger(rwc, server, logger)
 	server.SetConn(conn)
 
-	log.Printf("skyls: starting server")
+	logger.Printf("skyls: starting server")
 
 	// Run the server
 	// Run returns on EOF, error, or when "exit" cancels ctx, and waits for
 	// in-flight handlers before returning.
 	err := conn.Run(ctx)
+	server.StopBackground()
 
 	// Undelivered output (client not reading, broken pipe) is always a
 	// failure, even after a clean exit handshake.
@@ -116,7 +120,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 
 	// Per the LSP spec, exit after shutdown is 0, otherwise 1.
 	if code, exited := server.ExitStatus(); exited {
-		log.Printf("skyls: server stopped (exit code %d)", code)
+		logger.Printf("skyls: server stopped (exit code %d)", code)
 		return code
 	}
 	if err != nil && ctx.Err() == nil {
@@ -124,7 +128,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return exitError
 	}
 
-	log.Printf("skyls: server stopped")
+	logger.Printf("skyls: server stopped")
 	return exitOK
 }
 

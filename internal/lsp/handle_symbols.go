@@ -3,7 +3,6 @@ package lsp
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -26,14 +25,14 @@ func (s *Server) handleDocumentSymbol(ctx context.Context, params json.RawMessag
 	}
 
 	path := uriToPath(p.TextDocument.Uri)
-	log.Printf("documentSymbol: %s", path)
+	s.logger.Printf("documentSymbol: %s", path)
 
 	classification := classify(s.classifier, path)
 
 	// Parse the document
 	file, err := doc.parse(path, classification.FileKind)
 	if err != nil {
-		log.Printf("documentSymbol parse error: %v", err)
+		s.logger.Printf("documentSymbol parse error: %v", err)
 		return []protocol.DocumentSymbol{}, nil
 	}
 

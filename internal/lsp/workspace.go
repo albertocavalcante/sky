@@ -24,6 +24,7 @@ import (
 // are immediately visible even while discovery is still in progress.
 type WorkspaceIndex struct {
 	classifier classifier.Classifier
+	logger     *log.Logger
 	mu         sync.RWMutex
 
 	root                        string
@@ -94,7 +95,7 @@ type SymbolDef struct {
 
 // NewWorkspaceIndex creates a new workspace index.
 func NewWorkspaceIndex(root string) *WorkspaceIndex {
-	return &WorkspaceIndex{root: root, deletions: &deletion{}, files: make(map[string]indexedFile)}
+	return &WorkspaceIndex{root: root, logger: log.Default(), deletions: &deletion{}, files: make(map[string]indexedFile)}
 }
 
 // Clear removes all indexed data.
@@ -332,7 +333,7 @@ func (s *Server) handleWorkspaceSymbol(ctx context.Context, params json.RawMessa
 		return nil, err
 	}
 
-	log.Printf("workspace/symbol: query=%q", p.Query)
+	s.logger.Printf("workspace/symbol: query=%q", p.Query)
 
 	s.mu.RLock()
 	wsIndex := s.workspace
@@ -366,6 +367,7 @@ func (s *Server) ensureWorkspace() *WorkspaceIndex {
 	if s.workspace == nil && s.rootURI != "" {
 		s.workspace = NewWorkspaceIndex(index.New(uriToPath(s.rootURI)).Root())
 		s.workspace.classifier = s.classifier
+		s.workspace.logger = s.logger
 	}
 	return s.workspace
 }
@@ -380,14 +382,14 @@ func (w *WorkspaceIndex) buildContext(ctx context.Context, scan *workspaceScan) 
 	}
 	root, err := os.OpenRoot(w.root)
 	if err != nil {
-		log.Printf("opening workspace: %v", err)
+		w.logger.Printf("opening workspace: %v", err)
 		return
 	}
 	defer func() { _ = root.Close() }()
 	paths, err := index.DiscoverContext(ctx, "//...", w.root)
 	if err != nil {
 		if ctx.Err() == nil {
-			log.Printf("workspace discovery error: %v", err)
+			w.logger.Printf("workspace discovery error: %v", err)
 		}
 		return
 	}
@@ -401,7 +403,7 @@ func (w *WorkspaceIndex) buildContext(ctx context.Context, scan *workspaceScan) 
 		}
 		defs, err := w.readSymbols(root, path, rel)
 		if err != nil {
-			log.Printf("workspace index error: %s: %v", path, err)
+			w.logger.Printf("workspace index error: %s: %v", path, err)
 			continue
 		}
 		if ctx.Err() != nil {
@@ -409,5 +411,5 @@ func (w *WorkspaceIndex) buildContext(ctx context.Context, scan *workspaceScan) 
 		}
 		w.publishFile(path, defs, scan)
 	}
-	log.Printf("workspace scan complete: %d files", len(paths))
+	w.logger.Printf("workspace scan complete: %d files", len(paths))
 }
