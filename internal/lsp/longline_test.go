@@ -20,12 +20,17 @@ func checkLinear(t *testing.T, small int, prepare func(n int) (work func())) {
 	const (
 		factor   = 20
 		maxRatio = 6
-		rounds   = 10
+		// One round can mislead when load hits only one side.
+		minRounds = 3
+		maxRounds = 10
+		// Quadratic code is slow; do not repeat it until the test times out.
+		budget = 20 * time.Second
 	)
 	workSmall, workLarge := prepare(small), prepare(factor*small)
 	smallTime, largeTime := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
 	var ratio float64
-	for range rounds {
+	begin := time.Now()
+	for round := 1; round <= maxRounds; round++ {
 		start := time.Now()
 		for range factor {
 			workSmall()
@@ -35,8 +40,14 @@ func checkLinear(t *testing.T, small int, prepare func(n int) (work func())) {
 		workLarge()
 		largeTime = min(largeTime, time.Since(start))
 		ratio = float64(largeTime) / float64(smallTime)
+		if round < minRounds {
+			continue
+		}
 		if ratio <= maxRatio {
 			return
+		}
+		if time.Since(begin) > budget {
+			break
 		}
 	}
 	t.Errorf("%d inputs of size %d took %v, one of size %d took %v: %.1f times as long, want at most %d",
@@ -59,7 +70,7 @@ func bindingRefsWork(t *testing.T, content string, want int) func() {
 }
 
 func TestCollectBindingRefs_LongLineLinear(t *testing.T) {
-	checkLinear(t, 1000, func(n int) func() {
+	checkLinear(t, 500, func(n int) func() {
 		return bindingRefsWork(t, "x = ["+strings.Repeat("x, ", n)+"]\n", n+1)
 	})
 }

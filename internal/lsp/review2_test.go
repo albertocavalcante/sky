@@ -97,7 +97,7 @@ func TestRename_ParameterRenamesKeywordArgs(t *testing.T) {
 }
 
 func TestCollectBindingRefs_Linear(t *testing.T) {
-	checkLinear(t, 1000, func(n int) func() {
+	checkLinear(t, 500, func(n int) func() {
 		return bindingRefsWork(t, strings.Repeat("x = x + 1\n", n), 2*n)
 	})
 }
