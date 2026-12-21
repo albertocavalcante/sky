@@ -48,14 +48,6 @@
     "output_sha256": "9cf3bf558981f44580dbe25391214706df7d29b0ec608e008ac66881eb662e30"
   },
   {
-    "file": "bazel/build/no_final_newline.BUILD.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "A missing final newline is not added",
-    "issue": "#183",
-    "output_sha256": "7cb4a49a3f8983b1380abef9377524570b5f1b9f7a47b3e52924f031d1b16d2a"
-  },
-  {
     "file": "bazel/build/package_decl_messy.BUILD.txt",
     "engine": "cst",
     "oracle": "buildifier",

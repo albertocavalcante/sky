@@ -690,8 +690,8 @@ func TestParseEquivalent(t *testing.T) {
 
 // TestInvalidInputReturnsErrorNotPanic checks that inputs that do not parse
 // are rejected without a panic. The buildtools engine must return an error;
-// the CST engine is error-tolerant for plain Starlark by design, so only the
-// absence of a panic is required there.
+// CST syntax acceptance can differ from buildtools, so this oracle-based
+// test only requires the absence of a panic for CST.
 func TestInvalidInputReturnsErrorNotPanic(t *testing.T) {
 	invalid := []string{
 		"cc_library(",

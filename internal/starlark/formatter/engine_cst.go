@@ -1,11 +1,13 @@
 package formatter
 
 import (
+	"bytes"
 	"fmt"
 
 	bzlbuildifier "github.com/albertocavalcante/bazel-cst-go/format/buildifier"
 	buck2buildifier "github.com/albertocavalcante/buck2-cst-go/format/buildifier"
 	"github.com/albertocavalcante/starlark-cst-go/parser"
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	neutral "github.com/albertocavalcante/starlark-format-go"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -55,45 +57,44 @@ type cstEngine struct{}
 func (cstEngine) Name() string { return "cst" }
 
 func (cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
+	// The underlying parser recovers a tree even for broken syntax. Reject
+	// errors before any rewriting so an in-place format cannot damage it.
+	parsed := parser.ParseFile(src)
+	for _, diagnostic := range parsed.Diagnostics() {
+		if diagnostic.Severity == syntax.SeverityError {
+			return nil, fmt.Errorf("parsing %s: syntax error at byte %d: %s", path, diagnostic.Span.Start, diagnostic.Message)
+		}
+	}
+
+	var out []byte
+	var err error
+	var mode string
 	switch kind {
 	case filekind.KindBUILD,
 		filekind.KindWORKSPACE,
 		filekind.KindMODULE,
 		filekind.KindBzl,
 		filekind.KindBzlmod:
-		out, err := bzlbuildifier.FormatBytes(src)
-		if err != nil {
-			return nil, fmt.Errorf("cst/bazel-buildifier: %w", err)
-		}
-		return out, nil
-
+		mode = "bazel-buildifier"
+		out, err = (bzlbuildifier.Formatter{}).Format(parsed.SyntaxTree(), src)
 	case filekind.KindBUCK, filekind.KindBzlBuck:
-		// Buck2 files: full buildifier-style pipeline via buck2-cst-go.
-		// Same 7 dialect-agnostic passes as the Bazel path (sourced
-		// from starlark-refactor-go), minus the MODULE.bazel-specific
-		// passes (use_repo sorting, bazel_dep separators, MODULE-
-		// specific top-level blank insertion, MODULE call expansion).
-		out, err := buck2buildifier.FormatBytes(src)
-		if err != nil {
-			return nil, fmt.Errorf("cst/buck2-buildifier: %w", err)
-		}
-		return out, nil
-
+		mode = "buck2-buildifier"
+		out, err = (buck2buildifier.Formatter{}).Format(parsed.SyntaxTree(), src)
 	default:
-		// KindStarlark, KindSkyI, KindUnknown — use neutral mode.
-		//
-		// parser.ParseFile is error-tolerant by design: it always returns
-		// a usable SyntaxTree (with error markers) instead of refusing
-		// to produce a tree on lex/parse errors. We deliberately don't
-		// surface parse diagnostics here — the formatter's contract is
-		// best-effort on partial input, mirroring how IDEs format
-		// in-progress code. Hard failures still come from Neutral.Format
-		// (e.g. encoding errors).
-		parsed := parser.ParseFile(src)
-		out, err := (neutral.Neutral{}).Format(parsed.SyntaxTree(), src)
-		if err != nil {
-			return nil, fmt.Errorf("cst/neutral: %w", err)
-		}
+		mode = "neutral"
+		out, err = (neutral.Neutral{}).Format(parsed.SyntaxTree(), src)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cst/%s: %w", mode, err)
+	}
+	if len(out) == 0 {
 		return out, nil
 	}
+	// Match buildifier's EOF convention. Make a copy when adjusting the
+	// suffix because the formatter may return a slice of the original source.
+	trimmed := bytes.TrimRight(out, "\r\n")
+	if len(out) == len(trimmed)+1 && out[len(out)-1] == '\n' {
+		return out, nil
+	}
+	return append(bytes.Clone(trimmed), '\n'), nil
 }

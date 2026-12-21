@@ -20,7 +20,7 @@ import (
 //
 //   - the engine never panics, for any input
 //   - input that does not parse: buildtools returns an error (it uses the same
-//     parser); the CST engine is error-tolerant, so it only must not panic
+//     parser); the CST parser may accept a different syntax, so it must not panic
 //   - input that parses: formatting succeeds, the output parses, and
 //     formatting the output again returns it unchanged
 //

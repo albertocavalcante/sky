@@ -175,6 +175,10 @@ $ echo $?
 1
 ```
 
+### Syntax errors and indentation
+
+The CST engine rejects syntax errors before writing a file and ensures formatted non-empty output ends with one newline. The buildtools engine does not support tab indentation reliably. If parsing fails with a tab-indentation diagnostic, convert the leading indentation to spaces, including files that mix tabs and spaces.
+
 ### Stdin/stdout pipeline
 
 ```bash
