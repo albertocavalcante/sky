@@ -44,7 +44,7 @@ trap 'rm -rf "$work"' EXIT
 git -C "$root" archive HEAD | tar -x -C "$work"
 (
   cd "$work"
-  "$bazel_bin" info build-language >"$work/build-language.pb"
+  "$bazel_bin" --batch --output_user_root="$work/.bazel-cache" info build-language >"$work/build-language.pb"
   go run ./tools/extract-bazel-builtins -input "$work/build-language.pb" \
     -base internal/starlark/builtins/loader/data/proto/bazel_build.pb \
     -output internal/starlark/builtins/loader/data/proto
