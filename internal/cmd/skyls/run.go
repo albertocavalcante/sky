@@ -105,6 +105,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	// Run returns on EOF, error, or when "exit" cancels ctx, and waits for
 	// in-flight handlers before returning.
 	err := conn.Run(ctx)
+	server.StopBackground()
 
 	// Undelivered output (client not reading, broken pipe) is always a
 	// failure, even after a clean exit handshake.

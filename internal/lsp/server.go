@@ -57,8 +57,10 @@ type Server struct {
 	classifier classifier.Classifier
 
 	// Workspace index for cross-file features
-	workspace  *WorkspaceIndex
-	scanCancel context.CancelFunc
+	workspace   *WorkspaceIndex
+	scanCancel  context.CancelFunc
+	scanStopped bool
+	scanWG      sync.WaitGroup
 
 	// Callbacks
 	onExit func()
@@ -436,6 +438,10 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 
 func (s *Server) handleInitialized(ctx context.Context, params json.RawMessage) (any, error) {
 	s.mu.Lock()
+	if s.scanStopped {
+		s.mu.Unlock()
+		return nil, nil
+	}
 	s.initialized = true
 	if s.scanCancel != nil {
 		s.scanCancel()
@@ -445,16 +451,35 @@ func (s *Server) handleInitialized(ctx context.Context, params json.RawMessage) 
 		cancel()
 	}
 	s.scanCancel = cancel
+	s.scanWG.Add(1)
 	s.mu.Unlock()
 
 	s.logger.Printf("initialized")
 
 	// Capture the scan before a subsequent notification can delete a file.
 	if w := s.ensureWorkspace(); w != nil {
-		go w.buildContext(scanCtx, w.startScan())
+		scan := w.startScan()
+		go func() {
+			defer s.scanWG.Done()
+			w.buildContext(scanCtx, scan)
+		}()
+	} else {
+		s.scanWG.Done()
 	}
 
 	return nil, nil
+}
+
+// StopBackground cancels and joins all workspace scans. It should be called
+// after the connection stops before releasing the server's output streams.
+func (s *Server) StopBackground() {
+	s.mu.Lock()
+	s.scanStopped = true
+	if s.scanCancel != nil {
+		s.scanCancel()
+	}
+	s.mu.Unlock()
+	s.scanWG.Wait()
 }
 
 func (s *Server) handleShutdown(ctx context.Context) (any, error) {
