@@ -18,6 +18,7 @@ for tool in go bazel bun d2; do
   cat >"$tmp/bin/$tool" <<'TOOL'
 #!/bin/sh
 printf '%s %s\n' "${0##*/}" "$*" >>"$HOOK_LOG"
+[ -z "${GIT_DIR:-}" ] || printf 'GIT_DIR leaked to %s\n' "${0##*/}" >>"$HOOK_LOG"
 TOOL
   chmod +x "$tmp/bin/$tool"
 done
@@ -103,7 +104,8 @@ assert_push hook 'hook regression' lefthook.yml
 
 mkdir -p docs/website/node_modules
 : >"$HOOK_LOG"
-lefthook run pre-push </dev/null
+# Git sets GIT_DIR for hooks run from a linked worktree. Checks must not see it.
+GIT_DIR="$repo/.git" lefthook run pre-push </dev/null
 expected=$'bazel build //...\nbun run build\ngo test -race ./...\nhook regression'
 [[ $(sort "$HOOK_LOG") == "$expected" ]] || {
   echo 'FAIL: manual run' >&2

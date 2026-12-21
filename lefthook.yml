@@ -40,7 +40,11 @@ pre-commit:
     # Run Go tests (only on changed packages)
     go-test:
       glob: "*.go"
-      run: go test -short ./...
+      # Git exports GIT_DIR to hooks. Without the unset, tests that run git in
+      # a temporary directory act on this repository.
+      run: |
+        unset $(git rev-parse --local-env-vars)
+        go test -short ./...
 
 source_dir: tools/lefthook
 
