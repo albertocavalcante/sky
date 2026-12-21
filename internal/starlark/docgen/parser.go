@@ -19,6 +19,9 @@ type ParsedDocstring struct {
 	// Returns is the return value description.
 	Returns string
 
+	// Yields is the yielded value description.
+	Yields string
+
 	// Raises maps exception types to their descriptions.
 	Raises map[string]string
 
@@ -85,7 +88,7 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 			parsed.Returns = dedentDocstring(content)
 
 		case "yield", "yields":
-			parsed.Returns = dedentDocstring(content) // Treat yields like returns
+			parsed.Yields = dedentDocstring(content)
 
 		case "raises", "throws":
 			// Don't TrimSpace - parseArgsSection needs indentation to detect arg boundaries
@@ -275,6 +278,6 @@ func (p *ParsedDocstring) HasDocumentation() bool {
 		return false
 	}
 	return p.Summary != "" || p.Description != "" || len(p.Args) > 0 ||
-		p.Returns != "" || len(p.Raises) > 0 || p.Example != "" ||
+		p.Returns != "" || p.Yields != "" || len(p.Raises) > 0 || p.Example != "" ||
 		p.Note != "" || p.Warning != "" || p.Todo != "" || p.SeeAlso != "" || p.Deprecated != ""
 }

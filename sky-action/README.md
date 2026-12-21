@@ -120,8 +120,8 @@ outputs, and job summaries.
 
 When `annotations: true` (default), test failures appear as GitHub annotations:
 
-- Failed tests show as error annotations with file and line info
-- Skipped tests show as notice annotations
+- Failed tests show as error annotations with the test file and message.
+- Skipped tests are included in the summary; they do not emit annotations.
 
 ## Job Summary
 

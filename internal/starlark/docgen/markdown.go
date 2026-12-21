@@ -172,6 +172,11 @@ func renderParsedDocstring(w io.Writer, fn FunctionDoc) {
 		writef(w, "%s\n\n", escapeBlock(p.Returns))
 	}
 
+	if p.Yields != "" {
+		writeln(w, "**Yields:**\n")
+		writef(w, "%s\n\n", escapeBlock(p.Yields))
+	}
+
 	if len(p.Raises) > 0 {
 		writeln(w, "**Raises:**\n")
 		for _, name := range sortedKeys(p.Raises) {

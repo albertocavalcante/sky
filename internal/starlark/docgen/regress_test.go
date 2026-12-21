@@ -89,7 +89,7 @@ func TestIssue218Escaping(t *testing.T) {
 
 func TestIssue218Sections(t *testing.T) {
 	p := ParseDocstring("Summary.\n\nArgs:\n    name: value\n        Note: inner\n\nExample:\n    ```\n    Warning: code\n    ```\n\nYield:\n    item\n")
-	if p.Returns != "item" || p.Warning != "" || p.Note != "" || !strings.Contains(p.Args["name"], "Note: inner") || !strings.Contains(p.Example, "Warning: code") {
+	if p.Yields != "item" || p.Warning != "" || p.Note != "" || !strings.Contains(p.Args["name"], "Note: inner") || !strings.Contains(p.Example, "Warning: code") {
 		t.Errorf("sections = %+v", p)
 	}
 }
@@ -116,7 +116,7 @@ func TestIssue218RenderErrorsAndAnchors(t *testing.T) {
 
 func TestSectionsIgnoreTopLevelFence(t *testing.T) {
 	p := ParseDocstring("Summary.\n\n```text\nWarning: example\n```\n\nYield: actual\n")
-	if p.Warning != "" || p.Returns != "actual" || !strings.Contains(p.Description, "Warning: example") {
+	if p.Warning != "" || p.Yields != "actual" || !strings.Contains(p.Description, "Warning: example") {
 		t.Errorf("sections = %+v", p)
 	}
 }
@@ -183,5 +183,20 @@ func TestIssue218HTMLBlockInterruptsSpan(t *testing.T) {
 	in := "`text\n<script>alert(1)</script>\n`\n"
 	if got := escapeBlock(in); strings.Contains(got, "<script>") {
 		t.Errorf("unsafe block boundary: %q", got)
+	}
+}
+
+func TestReturnsAndYieldsRemainDistinct(t *testing.T) {
+	doc := "Summary.\n\nReturns:\n    result value\n\nYields:\n    generated values\n"
+	p := ParseDocstring(doc)
+	if p.Returns != "result value" || p.Yields != "generated values" {
+		t.Fatalf("parsed=%+v", p)
+	}
+	var out bytes.Buffer
+	renderParsedDocstring(&out, FunctionDoc{Parsed: p})
+	for _, want := range []string{"**Returns:**", "result value", "**Yields:**", "generated values"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in %s", want, out.String())
+		}
 	}
 }

@@ -13,6 +13,7 @@ go_library(
         "//internal/starlark/dialect",
         "//internal/starlark/filekind",
         "//internal/starlark/sortutil",
+        "//internal/starlark/source",
         "@net_starlark_go//resolve",
         "@net_starlark_go//syntax",
     ],

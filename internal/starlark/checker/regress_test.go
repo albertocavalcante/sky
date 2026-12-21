@@ -142,3 +142,21 @@ func TestIssue215UndefinedDiagnosticEnd(t *testing.T) {
 		t.Fatalf("diagnostics = %+v", got)
 	}
 }
+
+func TestCheckFileAcceptsLeadingBOM(t *testing.T) {
+	for _, d := range checkSrc(t, "\ufeffx = 1\n") {
+		if d.Code == "parse-error" {
+			t.Fatalf("BOM produced parse error: %+v", d)
+		}
+	}
+}
+
+func TestBOMDiagnosticColumns(t *testing.T) {
+	diags := checkSrc(t, "\ufeffmissing\nother_missing\n")
+	if len(diags) != 2 {
+		t.Fatalf("diagnostics=%+v", diags)
+	}
+	if diags[0].Pos.Col != 2 || diags[0].End.Col != 9 || diags[1].Pos.Col != 1 {
+		t.Fatalf("diagnostics=%+v", diags)
+	}
+}

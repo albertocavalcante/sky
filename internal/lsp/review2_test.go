@@ -284,3 +284,15 @@ func TestLintBufferUsesOpenContentAndWorkspace(t *testing.T) {
 		t.Errorf("in-memory load not analyzed: %+v", findings)
 	}
 }
+
+func TestCheckerBOMDiagnosticRange(t *testing.T) {
+	content := "\ufeffmissing\n"
+	diags, err := checker.New(checker.DefaultOptions()).CheckFile("test.star", []byte(content))
+	if err != nil || len(diags) != 1 {
+		t.Fatalf("diagnostics=%+v err=%v", diags, err)
+	}
+	got := checkerDiagnosticToLSPIn(content, diags[0])
+	if got.Range.Start.Character != 1 || got.Range.End.Character != 8 {
+		t.Fatalf("range=%+v", got.Range)
+	}
+}
