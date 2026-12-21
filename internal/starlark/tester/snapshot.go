@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -179,7 +181,10 @@ func (sm *SnapshotManager) Compare(value starlark.Value, name string) error {
 	}
 
 	// Compare with existing
-	existingStr := string(existing)
+	// Snapshot formatting uses LF; normalize Git-converted CRLF line endings.
+	// Carriage returns inside values are escaped by the serializer and remain
+	// significant characters in the comparison.
+	existingStr := strings.ReplaceAll(string(existing), "\r\n", "\n")
 	if existingStr == serialized {
 		return nil // Match!
 	}
@@ -377,7 +382,12 @@ func (s *serializer) serializeValue(v starlark.Value, indent int) string {
 		return val.String()
 
 	case starlark.Float:
-		return fmt.Sprintf("%v", float64(val))
+		f := float64(val)
+		text := strconv.FormatFloat(f, 'g', -1, 64)
+		if !math.IsInf(f, 0) && !math.IsNaN(f) && !strings.ContainsAny(text, ".eE") {
+			text += ".0"
+		}
+		return text
 
 	case starlark.String:
 		// Use Go's quoted string format for consistency

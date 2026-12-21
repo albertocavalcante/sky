@@ -30,6 +30,8 @@ go_test(
     ],
     embed = [":skytest"],
     deps = [
+        "//internal/ci",
+        "//internal/cmd/skycov",
         "//internal/starlark/coverage",
         "//internal/starlark/tester",
         "@net_starlark_go//starlark",

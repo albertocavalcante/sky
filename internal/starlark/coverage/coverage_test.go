@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestLineCoverage(t *testing.T) {
@@ -565,5 +566,90 @@ func TestDecodeJSONRejectsWrongVersionAndShape(t *testing.T) {
 		if _, err := DecodeJSON([]byte(input)); err == nil {
 			t.Errorf("accepted %s", input)
 		}
+	}
+}
+
+func TestCoverageRejectsMissingFilesAndTruncatesUTF8(t *testing.T) {
+	for _, input := range []string{`{}`, `{"files":null}`} {
+		if _, err := DecodeJSON([]byte(input)); err == nil {
+			t.Errorf("accepted %s", input)
+		}
+	}
+	path := "/proj/" + strings.Repeat("ção/", 20) + "x.star"
+	report := NewReport()
+	report.AddFile(path).Lines.RecordHit(1)
+	var out bytes.Buffer
+	if err := (&TextReporter{Verbose: true}).Report(&out, report); err != nil || !utf8.Valid(out.Bytes()) {
+		t.Fatalf("invalid UTF-8 output %q, err=%v", out.Bytes(), err)
+	}
+}
+
+func TestCoberturaSourceDirectorySymlink(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	link := filepath.Join(root, "link")
+	if err := os.Mkdir(real, 0755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(real, "lib.star")
+	if err := os.WriteFile(file, []byte("x = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	report := NewReport()
+	report.AddFile(file).Lines.RecordHit(1)
+	var out bytes.Buffer
+	if err := (&CoberturaReporter{SourceDir: link}).Report(&out, report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `filename="lib.star"`) {
+		t.Fatalf("output=%s", out.String())
+	}
+}
+
+func TestCoberturaSourceSymlinkRetainsMissingLexicalPath(t *testing.T) {
+	root := t.TempDir()
+	real, link := filepath.Join(root, "real"), filepath.Join(root, "link")
+	if err := os.Mkdir(real, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	report := NewReport()
+	report.AddFile(filepath.Join(link, "missing.star")).Lines.RecordHit(1)
+	var out bytes.Buffer
+	if err := (&CoberturaReporter{SourceDir: link}).Report(&out, report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `filename="missing.star"`) {
+		t.Fatalf("output=%s", out.String())
+	}
+}
+
+func TestCoberturaSourceDoesNotRelativizeSymlinkEscape(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	if err := os.Mkdir(source, 0755); err != nil {
+		t.Fatal(err)
+	}
+	external := filepath.Join(root, "external.star")
+	if err := os.WriteFile(external, []byte("x = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(source, "escape.star")
+	if err := os.Symlink(external, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	report := NewReport()
+	report.AddFile(link).Lines.RecordHit(1)
+	var out bytes.Buffer
+	if err := (&CoberturaReporter{SourceDir: source}).Report(&out, report); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), `filename="escape.star"`) {
+		t.Fatalf("symlink escape was relativized: %s", out.String())
 	}
 }

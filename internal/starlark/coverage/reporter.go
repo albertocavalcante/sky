@@ -1,6 +1,7 @@
 package coverage
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Reporter outputs coverage data in various formats.
@@ -118,7 +120,11 @@ func truncatePath(path string, maxLen int) string {
 	if len(path) <= maxLen {
 		return path
 	}
-	return "..." + path[len(path)-maxLen+3:]
+	start := len(path) - maxLen + 3
+	for start < len(path) && !utf8.RuneStart(path[start]) {
+		start++
+	}
+	return "..." + path[start:]
 }
 
 // -----------------------------------------------------------------------------
@@ -216,6 +222,9 @@ func DecodeJSON(data []byte) (*Report, error) {
 	}
 	if err := json.Unmarshal(data, &envelope); err != nil {
 		return nil, err
+	}
+	if len(envelope.Files) == 0 || bytes.Equal(bytes.TrimSpace(envelope.Files), []byte("null")) {
+		return nil, fmt.Errorf("coverage data is missing files")
 	}
 	if envelope.SchemaVersion != 0 && envelope.SchemaVersion != 2 {
 		return nil, fmt.Errorf("unsupported coverage schema version %d", envelope.SchemaVersion)
@@ -429,9 +438,18 @@ func (r *CoberturaReporter) relativePath(path string) string {
 	if err != nil {
 		return path
 	}
+	// Resolve existing paths before checking containment, so a symlink
+	// escaping the source directory cannot be reported as an in-tree file.
+	// Fall back to lexical paths when a covered file no longer exists.
+	originalPath := path
+	resolvedSource, sourceErr := filepath.EvalSymlinks(source)
+	resolvedPath, pathErr := filepath.EvalSymlinks(path)
+	if sourceErr == nil && pathErr == nil {
+		source, path = resolvedSource, resolvedPath
+	}
 	rel, err := filepath.Rel(source, path)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return path
+		return originalPath
 	}
 	return rel
 }

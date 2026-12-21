@@ -426,7 +426,10 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	fixtureRegistry.RegisterBuiltin("mock", NewMockFixture(r.mock))
 
 	// Extract __test_params__ for parametrized tests
-	testParams := r.extractTestParams(globals)
+	testParams, err := r.extractTestParams(globals, testFuncs)
+	if err != nil {
+		return nil, err
+	}
 
 	// Extract __test_meta__ for markers, skip, xfail
 	testMeta := r.extractTestMeta(globals)
@@ -1016,65 +1019,58 @@ func (pc *paramCase) virtualName(testName string) string {
 
 // extractTestParams extracts __test_params__ from globals.
 // Returns a map from test function name to list of parameter cases.
-func (r *Runner) extractTestParams(globals starlark.StringDict) map[string][]paramCase {
+func (r *Runner) extractTestParams(globals starlark.StringDict, testFuncs []string) (map[string][]paramCase, error) {
 	result := make(map[string][]paramCase)
-
 	paramsVal, ok := globals["__test_params__"]
 	if !ok {
-		return result
+		return result, nil
 	}
-
 	paramsDict, ok := paramsVal.(*starlark.Dict)
 	if !ok {
-		return result
+		return nil, fmt.Errorf("__test_params__ must be a dict, got %s", paramsVal.Type())
 	}
-
-	// Iterate over __test_params__ dict
+	known := make(map[string]bool, len(testFuncs))
+	for _, name := range testFuncs {
+		known[name] = true
+	}
 	for _, item := range paramsDict.Items() {
 		testName, ok := starlark.AsString(item[0])
 		if !ok {
-			continue
+			return nil, fmt.Errorf("__test_params__ key must be a test name string, got %s", item[0].Type())
 		}
-
-		// Get the list of cases for this test
+		if !known[testName] {
+			return nil, fmt.Errorf("__test_params__: unknown test %q", testName)
+		}
 		casesList, ok := item[1].(*starlark.List)
 		if !ok {
-			continue
+			return nil, fmt.Errorf("__test_params__[%q] must be a list, got %s", testName, item[1].Type())
 		}
-
-		var cases []paramCase
-		iter := casesList.Iterate()
-		defer iter.Done()
-		var caseVal starlark.Value
-		idx := 0
-		for iter.Next(&caseVal) {
+		if casesList.Len() == 0 {
+			return nil, fmt.Errorf("__test_params__[%q] has an empty case list", testName)
+		}
+		seen := make(map[string]bool, casesList.Len())
+		for idx := 0; idx < casesList.Len(); idx++ {
+			caseVal := casesList.Index(idx)
 			caseDict, ok := caseVal.(*starlark.Dict)
 			if !ok {
-				idx++
-				continue
+				return nil, fmt.Errorf("__test_params__[%q] case %d must be a dict, got %s", testName, idx, caseVal.Type())
 			}
-
-			// Extract the case name (from "name" key or use index)
 			caseName := fmt.Sprintf("%d", idx)
 			if nameVal, found, _ := caseDict.Get(starlark.String("name")); found {
-				if nameStr, ok := starlark.AsString(nameVal); ok {
-					caseName = nameStr
+				name, ok := starlark.AsString(nameVal)
+				if !ok || name == "" {
+					return nil, fmt.Errorf("__test_params__[%q] case %d name must be a nonempty string", testName, idx)
 				}
+				caseName = name
 			}
-
-			cases = append(cases, paramCase{
-				name:     caseName,
-				caseDict: caseDict,
-			})
-			idx++
-		}
-
-		if len(cases) > 0 {
-			result[testName] = cases
+			if seen[caseName] {
+				return nil, fmt.Errorf("__test_params__[%q] has duplicate case name %q", testName, caseName)
+			}
+			seen[caseName] = true
+			result[testName] = append(result[testName], paramCase{name: caseName, caseDict: caseDict})
 		}
 	}
-
-	return result
+	return result, nil
 }
 
 // runParametrizedTest executes a parametrized test with the given case.

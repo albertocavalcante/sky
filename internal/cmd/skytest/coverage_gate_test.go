@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/albertocavalcante/sky/internal/ci"
+	"github.com/albertocavalcante/sky/internal/cmd/skycov"
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
 )
@@ -334,5 +336,51 @@ func TestWatchHonorsCancelledContext(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("watch did not stop on context cancellation")
+	}
+}
+
+func TestCoverageDefaultAndLegacyProfilesWorkAcrossTools(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		flags   []string
+		version int
+		shape   byte
+	}{
+		{"default", nil, 2, '['},
+		{"legacy", []string{"--coverage-json-version=1"}, 0, '{'},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			file, profile := filepath.Join(dir, "a_test.star"), filepath.Join(dir, "coverage.json")
+			if err := os.WriteFile(file, []byte("def test_a():\n    assert.eq(len(\"a\"), 1)\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			args := append([]string{"--json", "--coverage", "--coverprofile=" + profile}, tc.flags...)
+			args = append(args, file)
+			var result, stderr bytes.Buffer
+			if code := RunWithIO(context.Background(), args, nil, &result, &stderr); code != 0 {
+				t.Fatalf("skytest=%d stderr=%s", code, stderr.String())
+			}
+			data, err := os.ReadFile(profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var envelope struct {
+				Version int             `json:"schema_version"`
+				Files   json.RawMessage `json:"files"`
+			}
+			if err := json.Unmarshal(data, &envelope); err != nil || envelope.Version != tc.version || len(envelope.Files) == 0 || envelope.Files[0] != tc.shape {
+				t.Fatalf("profile=%s err=%v", data, err)
+			}
+			var out, errOut bytes.Buffer
+			if code := skycov.RunWithIO(context.Background(), []string{profile}, nil, &out, &errOut); code != 0 {
+				t.Fatalf("skycov=%d stderr=%s", code, errOut.String())
+			}
+			out.Reset()
+			errOut.Reset()
+			if code := ci.Run([]string{"--system=generic", "--coverage-threshold=1", "--coverage-file=" + profile}, bytes.NewReader(result.Bytes()), &out, &errOut); code != 0 {
+				t.Fatalf("sky-ci=%d stdout=%s stderr=%s", code, out.String(), errOut.String())
+			}
+		})
 	}
 }

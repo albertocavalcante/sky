@@ -302,7 +302,7 @@ func TestRun_InvalidMinIsError(t *testing.T) {
 
 func TestRun_MinWithNoMeasuredLinesIsError(t *testing.T) {
 	covFile := filepath.Join(t.TempDir(), "coverage.json")
-	if err := os.WriteFile(covFile, []byte(`{}`), 0o644); err != nil {
+	if err := os.WriteFile(covFile, []byte(`{"files":{}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
@@ -415,5 +415,16 @@ func TestLoadCoverageDataRejectsInvalidReportArray(t *testing.T) {
 		if _, err := loadCoverageData(path); err == nil {
 			t.Errorf("accepted %s", input)
 		}
+	}
+}
+
+func TestRunRejectsMissingFilesField(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "coverage.json")
+	if err := os.WriteFile(file, []byte(`{}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{file}, nil, &out, &stderr); code != exitError || !strings.Contains(stderr.String(), "missing files") {
+		t.Fatalf("exit=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
 	}
 }

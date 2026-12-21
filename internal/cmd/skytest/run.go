@@ -103,7 +103,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// TODO(upstream): Remove experimental note once OnExec is merged.
 	fs.BoolVar(&coverageFlag, "coverage", false, "collect coverage data (EXPERIMENTAL)")
 	fs.StringVar(&coverageOut, "coverprofile", "", "coverage output file (default: from config or coverage.json)")
-	fs.IntVar(&coverageJSONVersion, "coverage-json-version", 1, "coverage JSON schema: 1 (legacy map) or 2 (shared report)")
+	fs.IntVar(&coverageJSONVersion, "coverage-json-version", 2, "coverage JSON schema: 1 (legacy map) or 2 (shared report)")
 	fs.BoolVar(&updateSnapshotsFlag, "update-snapshots", false, "update snapshots instead of comparing")
 	fs.BoolVar(&updateSnapshotsFlag, "u", false, "update snapshots (short for --update-snapshots)")
 	fs.BoolVar(&watchFlag, "watch", false, "watch for file changes and re-run tests")
@@ -562,7 +562,7 @@ func checkCoverageThreshold(report *coverage.Report, threshold float64, enabled 
 //
 // With exact set, perm is applied as is; otherwise it is subject to the umask.
 func writeCoverageReport(runner *tester.Runner, outPath string, perm os.FileMode, exact bool, stderr io.Writer) error {
-	return writeCoverageReportVersion(runner, outPath, perm, exact, stderr, 1)
+	return writeCoverageReportVersion(runner, outPath, perm, exact, stderr, 2)
 }
 
 func writeCoverageReportVersion(runner *tester.Runner, outPath string, perm os.FileMode, exact bool, stderr io.Writer, version int) error {

@@ -156,7 +156,7 @@ type junitTestSuites struct {
 	Failures int              `xml:"failures,attr"`
 	Skipped  int              `xml:"skipped,attr"`
 	Errors   int              `xml:"errors,attr"`
-	Time     float64          `xml:"time,attr"`
+	Time     string           `xml:"time,attr"`
 }
 
 type junitTestSuite struct {
@@ -165,7 +165,7 @@ type junitTestSuite struct {
 	Failures  int             `xml:"failures,attr"`
 	Skipped   int             `xml:"skipped,attr"`
 	Errors    int             `xml:"errors,attr"`
-	Time      float64         `xml:"time,attr"`
+	Time      string          `xml:"time,attr"`
 	TestCases []junitTestCase `xml:"testcase"`
 	Output    string          `xml:"system-out,omitempty"`
 }
@@ -173,7 +173,7 @@ type junitTestSuite struct {
 type junitTestCase struct {
 	Name      string        `xml:"name,attr"`
 	ClassName string        `xml:"classname,attr"`
-	Time      float64       `xml:"time,attr"`
+	Time      string        `xml:"time,attr"`
 	Failure   *junitFailure `xml:"failure,omitempty"`
 	Error     *junitError   `xml:"error,omitempty"`
 	Skipped   *junitSkipped `xml:"skipped,omitempty"`
@@ -205,7 +205,7 @@ func (r *JUnitReporter) Report(_ io.Writer, _ *FileResult) error {
 // ReportSummary implements Reporter.
 func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 	suites := junitTestSuites{
-		Time: result.Duration.Seconds(),
+		Time: strconv.FormatFloat(result.Duration.Seconds(), 'f', -1, 64),
 	}
 
 	for _, fr := range result.Files {
@@ -213,7 +213,7 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 			Name:   fr.File,
 			Output: fr.Output,
 			Tests:  len(fr.Tests),
-			Time:   fr.Duration.Seconds(),
+			Time:   strconv.FormatFloat(fr.Duration.Seconds(), 'f', -1, 64),
 		}
 
 		for _, t := range fr.Tests {
@@ -221,7 +221,7 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 				Name:      t.Name,
 				Output:    t.Output,
 				ClassName: fr.File,
-				Time:      t.Duration.Seconds(),
+				Time:      strconv.FormatFloat(t.Duration.Seconds(), 'f', -1, 64),
 			}
 
 			switch {
