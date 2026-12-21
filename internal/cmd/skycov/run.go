@@ -55,9 +55,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Coverage reporter for Starlark code.")
 		cli.Writeln(stderr)
-		cli.Writeln(stderr, "NOTE: Coverage collection requires starlark-go-x instrumentation,")
-		cli.Writeln(stderr, "which is not yet implemented. This tool currently processes")
-		cli.Writeln(stderr, "coverage data files or demonstrates the report formats.")
+		cli.Writeln(stderr, "Collect coverage with skytest, then convert the JSON profile into a report.")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Output Formats:")
 		cli.Writeln(stderr, "  text      Human-readable summary (default)")
@@ -74,16 +72,8 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		cli.Writeln(stderr, "  skycov -format=cobertura -o cov.xml coverage.json")
 		cli.Writeln(stderr, "  skycov -min=80 coverage.json       # Fail if < 80% coverage")
 		cli.Writeln(stderr)
-		cli.Writeln(stderr, "Future Usage (once starlark-go-x supports coverage):")
-		cli.Writeln(stderr, "  skytest --coverage tests/          # Generate coverage data")
+		cli.Writeln(stderr, "  skytest --coverage --coverprofile=coverage.json -r tests/")
 		cli.Writeln(stderr, "  skycov coverage.json               # Process results")
-		cli.Writeln(stderr)
-		cli.Writeln(stderr, "starlark-go-x API Required:")
-		cli.Writeln(stderr, "  The Collector interface in internal/starlark/coverage defines")
-		cli.Writeln(stderr, "  the instrumentation hooks needed in starlark-go-x:")
-		cli.Writeln(stderr, "  - BeforeExec(filename, line)   # Called before each statement")
-		cli.Writeln(stderr, "  - EnterFunction(filename, name, line)")
-		cli.Writeln(stderr, "  - Thread.SetCoverageCollector(c)")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -151,7 +141,6 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		if err != nil {
 			cli.Writef(stderr, "skycov: %v\n", err)
 			cli.Writeln(stderr)
-			cli.Writeln(stderr, "Note: Coverage collection is not yet implemented.")
 			cli.Writeln(stderr, "Run 'skycov --help' for more information.")
 			return exitError
 		}
