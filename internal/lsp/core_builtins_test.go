@@ -119,3 +119,53 @@ func TestBazelGlobalsStayOutOfPlainStarlark(t *testing.T) {
 		}
 	}
 }
+
+// Bazel does not predeclare bytes, chr or ord. Plain Starlark keeps them.
+// https://bazel.build/rules/lib/globals/all
+func TestStarlarkOnlyCoreBuiltinsStayOutOfBazelFiles(t *testing.T) {
+	for _, name := range coreBuiltinFiles {
+		bazel := name != "q.star"
+		for _, fn := range []string{"bytes", "chr", "ord"} {
+			t.Run(name+"/"+fn, func(t *testing.T) {
+				s := newBundledServer()
+				uri := "file:///ws/" + name
+
+				openDoc(s, uri, fn[:2])
+				offered := false
+				for _, label := range completionLabels(t, s, uri, 0, 2) {
+					offered = offered || label == fn
+				}
+
+				openDoc(s, uri, fn+"(")
+				params, _ := json.Marshal(protocol.SignatureHelpParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+					TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+					Position:     protocol.Position{Character: uint32(len(fn) + 1)},
+				}})
+				result, err := s.handleSignatureHelp(context.Background(), params)
+				if err != nil {
+					t.Fatal(err)
+				}
+				help, _ := result.(*protocol.SignatureHelp)
+				signed := help != nil && len(help.Signatures) > 0
+
+				openDoc(s, uri, fn+"(1)")
+				params, _ = json.Marshal(protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+					TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+					Position:     protocol.Position{Character: 1},
+				}})
+				result, err = s.handleHover(context.Background(), params)
+				if err != nil {
+					t.Fatal(err)
+				}
+				hover, _ := result.(*protocol.Hover)
+
+				if bazel && (offered || signed || hover != nil) {
+					t.Errorf("%s offers %s: completion %v, signature %v, hover %v", name, fn, offered, signed, hover != nil)
+				}
+				if !bazel && (!offered || !signed || hover == nil) {
+					t.Errorf("%s lost %s: completion %v, signature %v, hover %v", name, fn, offered, signed, hover != nil)
+				}
+			})
+		}
+	}
+}

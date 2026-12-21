@@ -778,9 +778,12 @@ func TestBuiltins_Interface(t *testing.T) {
 	})
 
 	t.Run("empty proto file", func(t *testing.T) {
-		// bazel_bzl.pb and bazel_module.pb are embedded as empty files. Empty
-		// data is a missing source, not a valid provider without builtins.
-		provider := NewProtoProvider()
+		// An empty data file is a missing source, not a valid provider
+		// without builtins. A synthetic filesystem keeps this independent of
+		// which embedded placeholders happen to be empty.
+		provider := newTestProtoProvider()
+		provider.injectTestData("data/proto/bazel_bzl.pb", []byte{})
+		provider.injectTestData("data/proto/bazel_module.pb", nil)
 		for _, kind := range []filekind.Kind{filekind.KindBzl, filekind.KindMODULE} {
 			_, err := provider.Builtins("bazel", kind)
 			if !errors.Is(err, ErrEmptyData) {
@@ -910,8 +913,9 @@ func TestBuiltins_ConcurrentAccess(t *testing.T) {
 func TestBuiltins_AllDialectsAndKinds(t *testing.T) {
 	provider := newTestProtoProvider()
 
-	// Create minimal test proto data
-	testProto := &builtinspb.Builtins{}
+	// Create minimal test proto data. It must not marshal to zero bytes, which
+	// the loader reports as empty data.
+	testProto := &builtinspb.Builtins{Values: []*builtinspb.Value{{Name: "x"}}}
 	data, err := proto.Marshal(testProto)
 	if err != nil {
 		t.Fatalf("Failed to marshal test proto: %v", err)

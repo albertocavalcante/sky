@@ -3,6 +3,7 @@ package dialects
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -28,6 +29,9 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 		source, _ := p.ChainProvider.Builtins("bazel", filekind.KindBzl)
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
 		result, _ := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
+		result.Functions = slices.DeleteFunc(result.Functions, func(fn builtins.Signature) bool {
+			return !bazelGlobalFunctions[fn.Name]
+		})
 		for _, name := range env.Names {
 			found := false
 			for _, fn := range source.Functions {
@@ -105,7 +109,7 @@ func (p provider) withCore(kind filekind.Kind) (builtins.Builtins, error) {
 		}
 	}
 	for _, fn := range core.Functions {
-		if !known[fn.Name] {
+		if !known[fn.Name] && bazelGlobalFunctions[fn.Name] {
 			result.Functions = append(result.Functions, adaptBazelCore(fn))
 		}
 	}

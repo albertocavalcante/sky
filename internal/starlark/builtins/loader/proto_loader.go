@@ -63,11 +63,6 @@ func (e *embeddedProtoFS) ReadFile(name string) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("file not found: %s", name)
 	}
-	// Placeholders ship as empty files. An empty message would parse as a
-	// provider with no builtins, hiding that the data was never generated.
-	if len(data) == 0 {
-		return nil, fmt.Errorf("%w: %s", ErrEmptyData, name)
-	}
 	return data, nil
 }
 
@@ -204,6 +199,11 @@ func (p *ProtoProvider) loadProtoData(filename string) ([]byte, string, error) {
 	// Try to read the requested file from embedded FS
 	data, err := p.dataFS.ReadFile(filename)
 	if err == nil {
+		// Placeholders ship as empty files. An empty message would parse as a
+		// provider with no builtins, hiding that the data was never generated.
+		if len(data) == 0 {
+			return nil, "", fmt.Errorf("%w: %s", ErrEmptyData, filename)
+		}
 		return data, filename, nil
 	}
 
