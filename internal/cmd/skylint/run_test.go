@@ -432,3 +432,99 @@ func TestWarningsAsErrorsExplicitFalseOverridesConfig(t *testing.T) {
 		t.Fatalf("exit=%d stdout=%s stderr=%s", got, stdout.String(), stderr.String())
 	}
 }
+
+func TestProjectLintConfigFallbackAndJSONPrecedence(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	dir := t.TempDir()
+	project := filepath.Join(dir, "sky.toml")
+	if err := os.WriteFile(project, []byte("[lint]\ndisable = ['module-docstring']\nwarnings_as_errors = true\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, source, err := loadLintConfig("", dir)
+	if err != nil || source != project || !cfg.WarningsAsErrors || len(cfg.Disable) != 1 {
+		t.Fatalf("cfg=%+v source=%q err=%v", cfg, source, err)
+	}
+	legacy := filepath.Join(dir, ".skylint.json")
+	if err := os.WriteFile(legacy, []byte(`{"warnings_as_errors":false}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, source, err = loadLintConfig("", dir)
+	if err != nil || source != legacy || cfg.WarningsAsErrors {
+		t.Fatalf("cfg=%+v source=%q err=%v", cfg, source, err)
+	}
+}
+
+func TestUnifiedStarlarkLintConfigAndUnknownRule(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("SKY_CONFIG", "")
+	config := filepath.Join(dir, "config.sky")
+	file := filepath.Join(dir, "a.star")
+	if err := os.WriteFile(config, []byte("def configure():\n    return {'lint': {'disable': ['not-a-real-rule-xyz']}}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("x = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{file}, nil, &out, &stderr); code != exitError || !strings.Contains(stderr.String(), "not-a-real-rule-xyz") {
+		t.Fatalf("code=%d stderr=%s", code, stderr.String())
+	}
+}
+
+func TestExplicitLintJSONOverridesUnifiedConfig(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SKY_CONFIG", "")
+	project := filepath.Join(dir, "sky.toml")
+	legacy := filepath.Join(dir, "custom.json")
+	if err := os.WriteFile(project, []byte("[lint]\nwarnings_as_errors = true\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte(`{"warnings_as_errors":false}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, source, err := loadLintConfig(legacy, dir)
+	if err != nil || source != legacy || cfg.WarningsAsErrors {
+		t.Fatalf("cfg=%+v source=%q err=%v", cfg, source, err)
+	}
+}
+
+func TestUnifiedTOMLRuleEffectsAndJSONNotice(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("SKY_CONFIG", "")
+	if err := os.WriteFile("sky.toml", []byte("[lint]\nenable = ['print']\nwarnings_as_errors = true\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("a.bzl", []byte("print('hi')\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"a.bzl"}, nil, &out, &stderr); code != exitError || !strings.Contains(out.String(), "print") {
+		t.Fatalf("TOML: code=%d output=%s stderr=%s", code, out.String(), stderr.String())
+	}
+	if err := os.WriteFile(".skylint.json", []byte(`{"enable":["print"],"warnings_as_errors":false}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	stderr.Reset()
+	if code := RunWithIO(context.Background(), []string{"a.bzl"}, nil, &out, &stderr); code != exitWarning || strings.Count(stderr.String(), "unified lint config is ignored") != 1 {
+		t.Fatalf("JSON precedence: code=%d output=%s stderr=%s", code, out.String(), stderr.String())
+	}
+}
+
+func TestUnifiedLintConfigRejectsUnknownKey(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("SKY_CONFIG", "")
+	if err := os.WriteFile("sky.toml", []byte("[lint]\nwarning_as_errors = true\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("a.bzl", []byte("x = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"a.bzl"}, nil, &out, &stderr); code != exitError || !strings.Contains(stderr.String(), "lint.warning_as_errors") {
+		t.Fatalf("code=%d stderr=%s", code, stderr.String())
+	}
+}

@@ -12,7 +12,7 @@ import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 Use project-level config files to define consistent settings for `skytest` without repeating flags on every invocation.
 
 <Aside type="note">
-skylint reads `.skylint.json` and does not read the `[lint]` table in `sky.toml`, `config.sky`, or `sky.star`. See [Lint configuration](#lint-configuration) for the settings used today.
+skylint reads `.skylint.json` when present; otherwise it reads the `[lint]` table from the discovered unified config. See [Lint configuration](#lint-configuration).
 </Aside>
 
 ## Configuration Formats
@@ -124,7 +124,7 @@ CLI flags always override config file settings:
 
 ## Lint Configuration
 
-Create a `.skylint.json` file in the current directory or a parent directory. skylint searches upward from the directory where you invoke it. You can also provide an explicit JSON config path.
+skylint searches upward for `.skylint.json`; when found, it wins over the unified config and skylint prints a notice. Otherwise, skylint discovers `sky.toml`, `config.sky`, or `sky.star` and uses its `[lint]` settings. An explicit `--config` selects a JSON file.
 
 ```json
 {
@@ -139,7 +139,7 @@ skylint src/
 skylint --config=.skylint.json src/
 ```
 
-The CLI `--enable` and `--disable` options apply after the configuration file. Warnings become errors if enabled in either the file or on the CLI with `--warnings-as-errors`. See [skylint](/sky/tools/skylint/) for rule configuration.
+The CLI `--enable` and `--disable` options apply after the configuration file. Use `--warnings-as-errors` or `--warnings-as-errors=false` to override the file setting. See [skylint](/sky/tools/skylint/) for rule configuration.
 
 ## TOML Configuration Reference
 
@@ -203,7 +203,7 @@ output = "coverage.json"
 
 ### Reserved Lint Configuration Options
 
-These keys are accepted by the unified configuration parser for future use. They have no effect on skylint today.
+These keys configure skylint when no `.skylint.json` is selected.
 
 | Option               | Type | Default | Description                   |
 | -------------------- | ---- | ------- | ----------------------------- |

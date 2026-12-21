@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/sarifreport"
@@ -52,7 +53,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.StringVar(&disableFlag, "disable", "", "disable rules (comma-separated, supports patterns like 'native-*')")
 	fs.StringVar(&formatFlag, "format", "text", "output format: text, compact, json, github, sarif")
 	fs.StringVar(&sarifRoot, "sarif-root", ".", "checkout root for SARIF source paths")
-	fs.StringVar(&configFlag, "config", "", "config file path (default: search for .skylint.json)")
+	fs.StringVar(&configFlag, "config", "", "JSON config path (default: .skylint.json, otherwise sky.toml/config.sky/sky.star)")
 	fs.BoolVar(&warningsAsErrors, "warnings-as-errors", false, "treat warnings as errors")
 	fs.BoolVar(&listRulesFlag, "list-rules", false, "list all available rules")
 	fs.BoolVar(&listCategoriesFlag, "list-categories", false, "list all rule categories")
@@ -117,10 +118,19 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	// Load configuration file
-	config, err := linter.LoadConfig(configFlag)
+	cwd, err := os.Getwd()
+	if err != nil {
+		writef(stderr, "skylint: working directory: %v\n", err)
+		return exitError
+	}
+	config, configSource, err := loadLintConfig(configFlag, cwd)
 	if err != nil {
 		writef(stderr, "skylint: failed to load config: %v\n", err)
 		return exitError
+	}
+
+	if configFlag == "" && strings.HasSuffix(configSource, ".skylint.json") {
+		writef(stderr, "skylint: using %s; unified lint config is ignored\n", configSource)
 	}
 
 	// Apply config to registry
@@ -303,6 +313,27 @@ func hintFor(err error) string {
 		return listRulesHint
 	}
 	return ""
+}
+
+// loadLintConfig prefers explicit or discovered legacy JSON, then unified config.
+func loadLintConfig(path, dir string) (*linter.Config, string, error) {
+	if path != "" {
+		cfg, err := linter.LoadConfig(path)
+		return cfg, path, err
+	}
+	legacy, err := linter.FindConfigFile(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	if legacy != "" {
+		cfg, err := linter.LoadConfig(legacy)
+		return cfg, legacy, err
+	}
+	project, source, err := skyconfig.DiscoverConfig(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	return &linter.Config{Enable: project.Lint.Enable, Disable: project.Lint.Disable, WarningsAsErrors: project.Lint.WarningsAsErrors}, source, nil
 }
 
 // exitCodeFor maps lint results to a process exit code.

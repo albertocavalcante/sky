@@ -8,6 +8,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skylint",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/skyconfig",
         "//internal/starlark/linter",
         "//internal/starlark/linter/buildtools",
         "//internal/starlark/linter/sarifreport",

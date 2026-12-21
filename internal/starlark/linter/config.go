@@ -14,6 +14,8 @@ import (
 
 // Config represents the skylint configuration file structure.
 type Config struct {
+	// Schema is an optional editor schema URL; it does not affect linting.
+	Schema string `json:"$schema,omitempty"`
 	// Enable is a list of rules or categories to enable (e.g., ["all"], ["correctness"])
 	Enable []string `json:"enable,omitempty"`
 
@@ -84,6 +86,15 @@ func findConfigFile() (string, error) {
 		return "", fmt.Errorf("get working directory: %w", err)
 	}
 
+	return FindConfigFile(dir)
+}
+
+// FindConfigFile searches upward from dir for a legacy JSON lint config.
+func FindConfigFile(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve config search directory: %w", err)
+	}
 	// Search up the directory tree
 	for {
 		configPath := filepath.Join(dir, ".skylint.json")
@@ -169,6 +180,9 @@ func checkUnknownKeys(data []byte) error {
 		return nil // not an object; Unmarshal into Config already accepted it (null)
 	}
 	var problems []string
+	if raw, ok := top["$schema"]; ok && string(raw) == "null" {
+		problems = append(problems, `"$schema" must be a string`)
+	}
 	problems = append(problems, unknownKeys("", slices.Sorted(maps.Keys(top)), jsonKeys(reflect.TypeFor[Config]()))...)
 
 	var rules map[string]map[string]json.RawMessage

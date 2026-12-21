@@ -2,7 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+
 	"flag"
+	"github.com/albertocavalcante/sky/internal/cmd/skylint"
 	"io"
 	"reflect"
 	"strings"
@@ -93,5 +98,27 @@ func TestParseInterspersed_DoubleDashAsFlagValue(t *testing.T) {
 	}
 	if *path != "--" || !*wasm || !reflect.DeepEqual(fs.Args(), []string{"foo"}) {
 		t.Fatalf("path=%q wasm=%v args=%v", *path, *wasm, fs.Args())
+	}
+}
+
+func TestEmbeddedLintDispatchMatchesStandalone(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("SKY_CONFIG", "")
+	if err := os.WriteFile("sky.toml", []byte("[lint]\nenable = ['print']\nwarnings_as_errors = true\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "a.bzl")
+	if err := os.WriteFile(file, []byte("print('hi')\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	old := embeddedTools
+	embeddedTools = map[string]EmbeddedTool{"lint": skylint.RunWithIO}
+	t.Cleanup(func() { embeddedTools = old })
+	var wrapperOut, wrapperErr, directOut, directErr bytes.Buffer
+	got := run([]string{"lint", file}, &wrapperOut, &wrapperErr)
+	want := skylint.RunWithIO(context.Background(), []string{file}, nil, &directOut, &directErr)
+	if got != want || wrapperOut.String() != directOut.String() || wrapperErr.String() != directErr.String() {
+		t.Fatalf("wrapper=%d %q %q; direct=%d %q %q", got, wrapperOut.String(), wrapperErr.String(), want, directOut.String(), directErr.String())
 	}
 }

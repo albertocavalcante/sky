@@ -355,3 +355,26 @@ func TestApplyToRegistry_SeverityErrorOverride(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadConfigAllowsSchemaString(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".skylint.json")
+	if err := os.WriteFile(path, []byte(`{"$schema":"https://example.test/schema.json","warnings_as_errors":true}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(path)
+	if err != nil || !cfg.WarningsAsErrors {
+		t.Fatalf("config=%+v err=%v", cfg, err)
+	}
+	if err := os.WriteFile(path, []byte(`{"$schema":42}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("accepted non-string schema")
+	}
+	if err := os.WriteFile(path, []byte(`{"$schema":null}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("accepted null schema")
+	}
+}
