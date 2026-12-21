@@ -207,7 +207,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitOK
 	}
 
-	if err := ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil && !watchFlag {
 		writeRunError(stderr, err)
 		return exitError
 	}
@@ -341,7 +341,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
-	if err := ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil && !watchFlag {
 		writeRunError(stderr, err)
 		return exitError
 	}
@@ -429,8 +429,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		Recursive: recursiveFlag, AllowEmpty: allowEmptyFlag,
 	}
 
-	// Watch mode
+	// Watch mode cancellation is a graceful stop, after validating flags and coverage.
 	if watchFlag {
+		if ctx.Err() != nil {
+			return exitOK
+		}
 		return runWatchMode(ctx, files, opts, selection, reporter, affectedOnlyFlag, stdout, stderr)
 	}
 
