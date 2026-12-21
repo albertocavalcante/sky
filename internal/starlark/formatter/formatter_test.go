@@ -8,6 +8,17 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
+func TestSclRetainsNeutralFormatting(t *testing.T) {
+	src := []byte("x=struct(a=1)\n")
+	for _, engine := range []Engine{Buildtools, CST} {
+		got, err := engine.Format(src, "defs.scl", filekind.KindScl)
+		want, otherErr := engine.Format(src, "defs.scl", filekind.KindUnknown)
+		if err != nil || otherErr != nil || string(got) != string(want) {
+			t.Errorf("%s: got %q (%v), want %q (%v)", engine.Name(), got, err, want, otherErr)
+		}
+	}
+}
+
 func TestFormat(t *testing.T) {
 	tests := []struct {
 		name    string

@@ -123,6 +123,7 @@ plus the host globals for its kind:
 |------|---------------|------------------|---------------|
 | `BUILD`, `BUILD.bazel`, `*.BUILD`, `*.BUILD.bazel`, `BUILD.*.bazel`, `BUILD.oss`, `BUILD.*.oss` | Bazel BUILD | Native rules (`cc_library`, `filegroup`, `genrule`, `config_setting`, ...), `glob`, `select`, `package`, `package_group`, `licenses`, `exports_files`, `package_name`, `repo_name`, `existing_rules`, `subpackages`, `depset`, `json` and the rest of [BUILD globals](https://bazel.build/rules/lib/globals/build). Not `struct` or `native` | `unknown-name` warning when called, `undefined` error otherwise |
 | `*.bzl` | Bazel .bzl | `rule`, `attr`, `provider`, `struct`, `depset`, `select`, `native`, `aspect`, `macro`, `repository_rule`, `module_extension`, `tag_class`, `transition`, `Label`, `visibility`, `json`, top-level modules such as `config_common` and `platform_common`, and providers such as `DefaultInfo`, `OutputGroupInfo` and `CcInfo` ([.bzl globals](https://bazel.build/rules/lib/globals/bzl), [top-level modules](https://bazel.build/rules/lib/toplevel), [providers](https://bazel.build/rules/lib/providers)) | `unknown-name` warning |
+| `*.scl` | Bazel Starlark Configuration Language | `struct`, `visibility` | `undefined` error |
 | `MODULE.bazel`, `*.MODULE.bazel` | Bazel MODULE | `module`, `bazel_dep`, `use_extension`, `use_repo`, `use_repo_rule`, `include`, `register_toolchains`, `register_execution_platforms`, `inject_repo`, `override_repo`, `flag_alias` and the `*_override` functions ([MODULE.bazel globals](https://bazel.build/rules/lib/globals/module)) | `undefined` error |
 | `WORKSPACE`, `WORKSPACE.bazel`, `WORKSPACE.*.bazel`, `WORKSPACE.oss`, `WORKSPACE.*.oss`, `WORKSPACE.bzlmod` | Bazel WORKSPACE | `workspace`, `bind`, `register_toolchains`, `register_execution_platforms`, `select`, `depset`, `json`, native repository rules such as `local_repository`, and every native rule a BUILD file sees | `unknown-name` warning when called, `undefined` error otherwise |
 | `REPO.bazel`, `VENDOR.bazel` | Bazel repository files | `repo` and `ignore_directories` ([REPO.bazel](https://bazel.build/rules/lib/globals/repo)); `ignore` and `pin` ([VENDOR.bazel](https://bazel.build/rules/lib/globals/vendor)). Each file accepts only its own names | `undefined` error |
@@ -143,8 +144,10 @@ with 2, not 1, and `--quiet` hides it. Any other unknown name, such as
 
 Bazel `.bzl` and Buck2 `.bxl` files also use version-dependent providers
 and modules as values, such as `CcInfo` or `RunInfo`, so there every unknown
-name is an `unknown-name` warning. `MODULE.bazel`, `REPO.bazel` and
-`VENDOR.bazel` have small fixed APIs, so an unknown name there is an error.
+name is an `unknown-name` warning. `MODULE.bazel`, `REPO.bazel`,
+`VENDOR.bazel` and `.scl` have small fixed APIs, so an unknown name there is
+an error. Bazel 9 requires `--experimental_enable_scl_dialect` to load `.scl`
+files; skycheck checks names but does not enforce all `.scl` syntax restrictions.
 
 A misspelt name gets a suggestion drawn from the predeclared names, the
 core builtins and the file's own names, such as

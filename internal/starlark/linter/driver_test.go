@@ -6,7 +6,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
+
+func TestSclRetainsDefaultParsing(t *testing.T) {
+	src := []byte("x = struct(a = 1)\n")
+	got, err := parseFile(src, "defs.scl", filekind.KindScl)
+	want, otherErr := parseFile(src, "defs.scl", filekind.KindUnknown)
+	if err != nil || otherErr != nil || got.Type != want.Type {
+		t.Fatalf("scl parse differs from default: %v, %v", err, otherErr)
+	}
+}
 
 func TestRunReportsUnreadableFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.star")

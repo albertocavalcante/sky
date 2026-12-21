@@ -56,6 +56,9 @@ var bazelEnvironments = map[filekind.Kind]builtins.Environment{
 	}},
 	// filekind never classifies a file as KindBzlmod, so it has no entry.
 	filekind.KindBzl: {Openness: builtins.Open, Names: bzlGlobals},
+	// Bazel 9.0.0 StarlarkGlobalsImpl.getSclToplevels:
+	// https://github.com/bazelbuild/bazel/blob/93f38093f8e24875c1d015e67311853756bdb27e/src/main/java/com/google/devtools/build/lib/analysis/starlark/StarlarkGlobalsImpl.java#L111-L126
+	filekind.KindScl: {Names: []string{"struct", "visibility"}},
 	filekind.KindWORKSPACE: {Openness: builtins.OpenCallees, Names: []string{
 		"DEFAULT_SYSTEM_JAVABASE", "__embedded_dir__", "__workspace_dir__", "bind",
 		"depset", "json", "proto", "register_execution_platforms",

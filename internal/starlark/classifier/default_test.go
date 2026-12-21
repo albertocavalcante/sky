@@ -51,6 +51,7 @@ func TestDefaultClassifier_Classify(t *testing.T) {
 		{name: "deps.MODULE.bazel", path: "deps.MODULE.bazel", wantDialect: "bazel", wantFileKind: filekind.KindMODULE},
 		{name: "WORKSPACE.bzlmod", path: "WORKSPACE.bzlmod", wantDialect: "bazel", wantFileKind: filekind.KindWORKSPACE},
 		{name: "REPO.bazel", path: "REPO.bazel", wantDialect: "bazel", wantFileKind: filekind.KindREPO},
+		{name: "scl", path: "pkg/defs.scl", wantDialect: "bazel", wantFileKind: filekind.KindScl},
 		{name: "README.BUILD.md", path: "README.BUILD.md", wantDialect: "starlark", wantFileKind: filekind.KindUnknown},
 
 		// Bazel .bzl files

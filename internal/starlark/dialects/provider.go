@@ -21,6 +21,27 @@ type provider struct {
 
 // Builtins returns the small host-specific API for repository and vendor files.
 func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtins, error) {
+	if strings.EqualFold(dialect, "bazel") && kind == filekind.KindScl {
+		// Reuse Bazel's documented signatures, but do not expose .bzl-only
+		// globals to editor features in an .scl file.
+		source, _ := p.ChainProvider.Builtins("bazel", filekind.KindBzl)
+		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
+		result, _ := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
+		for _, name := range env.Names {
+			found := false
+			for _, fn := range source.Functions {
+				if fn.Name == name {
+					result.Functions = append(result.Functions, fn)
+					found = true
+					break
+				}
+			}
+			if !found {
+				result.Functions = append(result.Functions, builtins.Signature{Name: name})
+			}
+		}
+		return result, nil
+	}
 	if strings.EqualFold(dialect, "bazel") && (kind == filekind.KindREPO || kind == filekind.KindVENDOR) {
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
 		result := builtins.Builtins{}
@@ -52,7 +73,10 @@ func (provider) SemanticRules(dialect string, kind filekind.Kind) builtins.Seman
 
 // Modules preserves the modules the bundled server has always suggested in
 // every file. Hosts differ in which of them they predeclare.
-func (provider) Modules(string, filekind.Kind) []builtins.TypeDef {
+func (provider) Modules(dialect string, kind filekind.Kind) []builtins.TypeDef {
+	if strings.EqualFold(dialect, "bazel") && kind == filekind.KindScl {
+		return nil
+	}
 	return bundledModules
 }
 

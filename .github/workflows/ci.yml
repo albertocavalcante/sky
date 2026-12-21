@@ -143,6 +143,9 @@ jobs:
       - name: Bazel version
         run: bazel --version
 
+      - name: Verify Bazel SCL globals
+        run: bash tools/scl-probe.sh
+
       - name: Check Bazel module declarations
         run: |
           bazel mod tidy
