@@ -89,7 +89,7 @@ func TestIssue218Escaping(t *testing.T) {
 
 func TestIssue218Sections(t *testing.T) {
 	p := ParseDocstring("Summary.\n\nArgs:\n    name: value\n        Note: inner\n\nExample:\n    ```\n    Warning: code\n    ```\n\nYield:\n    item\n")
-	if p.Returns != "item" || p.Warning != "" || p.Note != "" || !strings.Contains(p.Args["name"], "Note: inner") || !strings.Contains(p.Example, "Warning: code") {
+	if p.Yields != "item" || p.Warning != "" || p.Note != "" || !strings.Contains(p.Args["name"], "Note: inner") || !strings.Contains(p.Example, "Warning: code") {
 		t.Errorf("sections = %+v", p)
 	}
 }
@@ -116,7 +116,7 @@ func TestIssue218RenderErrorsAndAnchors(t *testing.T) {
 
 func TestSectionsIgnoreTopLevelFence(t *testing.T) {
 	p := ParseDocstring("Summary.\n\n```text\nWarning: example\n```\n\nYield: actual\n")
-	if p.Warning != "" || p.Returns != "actual" || !strings.Contains(p.Description, "Warning: example") {
+	if p.Warning != "" || p.Yields != "actual" || !strings.Contains(p.Description, "Warning: example") {
 		t.Errorf("sections = %+v", p)
 	}
 }
