@@ -291,13 +291,19 @@ math.  # Completes: ceil, floor, round, sqrt, pow, log, exp, pi, e, inf
 
 ### Function Parameters
 
-Inside a function body, parameters are included in completions:
+Inside a function body, parameters of the enclosing functions are included in
+completions, also while the statement is unfinished (`if in`, `foo(in`):
 
 ```starlark
 def process(input_data, config):
     # Typing 'in' suggests 'input_data'
     # Typing 'co' suggests 'config'
 ```
+
+Parameters are not suggested in their own function's defaults or while you
+name a new parameter. Completion in unfinished code is best effort: an earlier
+unrelated syntax error, or a buffer that cannot be repaired by closing
+brackets and adding a body, value or `else`, yields no parameters.
 
 ## Rename and references
 
