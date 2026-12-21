@@ -13,6 +13,30 @@
       "return_type": "int | float"
     },
     {
+      "name": "all",
+      "doc": "Returns True when every item of the iterable is truthy, including an empty iterable",
+      "params": [
+        {
+          "name": "iterable",
+          "type": "iterable",
+          "required": true
+        }
+      ],
+      "return_type": "bool"
+    },
+    {
+      "name": "any",
+      "doc": "Returns True when at least one item of the iterable is truthy",
+      "params": [
+        {
+          "name": "iterable",
+          "type": "iterable",
+          "required": true
+        }
+      ],
+      "return_type": "bool"
+    },
+    {
       "name": "bool",
       "doc": "Converts a value to boolean",
       "params": [
@@ -24,6 +48,30 @@
         }
       ],
       "return_type": "bool"
+    },
+    {
+      "name": "bytes",
+      "doc": "Converts a string, bytes value, or iterable of byte values to bytes",
+      "params": [
+        {
+          "name": "x",
+          "type": "string | bytes | iterable",
+          "required": true
+        }
+      ],
+      "return_type": "bytes"
+    },
+    {
+      "name": "chr",
+      "doc": "Returns the string for a Unicode code point",
+      "params": [
+        {
+          "name": "codepoint",
+          "type": "int",
+          "required": true
+        }
+      ],
+      "return_type": "string"
     },
     {
       "name": "dict",
@@ -41,6 +89,135 @@
         }
       ],
       "return_type": "dict"
+    },
+    {
+      "name": "dir",
+      "doc": "Returns the sorted names of the attributes of a value",
+      "params": [
+        {
+          "name": "x",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "return_type": "list[string]"
+    },
+    {
+      "name": "enumerate",
+      "doc": "Returns a list of index and value pairs for an iterable",
+      "params": [
+        {
+          "name": "iterable",
+          "type": "iterable",
+          "required": true
+        },
+        {
+          "name": "start",
+          "type": "int",
+          "default": "0",
+          "required": false
+        }
+      ],
+      "return_type": "list[tuple]"
+    },
+    {
+      "name": "fail",
+      "doc": "Stops evaluation with an error containing the supplied values",
+      "params": [
+        {
+          "name": "args",
+          "type": "any",
+          "variadic": true
+        },
+        {
+          "name": "sep",
+          "type": "string",
+          "default": "\" \"",
+          "required": false
+        }
+      ],
+      "return_type": "None"
+    },
+    {
+      "name": "float",
+      "doc": "Converts a number or numeric string to a floating-point value",
+      "params": [
+        {
+          "name": "x",
+          "type": "int | float | bool | string",
+          "default": "0.0",
+          "required": false
+        }
+      ],
+      "return_type": "float"
+    },
+    {
+      "name": "getattr",
+      "doc": "Returns the named attribute, or the supplied default if it is absent",
+      "params": [
+        {
+          "name": "object",
+          "type": "any",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "default",
+          "type": "any",
+          "required": false
+        }
+      ],
+      "return_type": "any"
+    },
+    {
+      "name": "hasattr",
+      "doc": "Reports whether a value has the named attribute",
+      "params": [
+        {
+          "name": "object",
+          "type": "any",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "return_type": "bool"
+    },
+    {
+      "name": "hash",
+      "doc": "Returns a deterministic hash of a string or bytes value",
+      "params": [
+        {
+          "name": "x",
+          "type": "string | bytes",
+          "required": true
+        }
+      ],
+      "return_type": "int"
+    },
+    {
+      "name": "int",
+      "doc": "Converts a number or string to an integer, with an optional base for strings",
+      "params": [
+        {
+          "name": "x",
+          "type": "int | float | bool | string",
+          "required": true
+        },
+        {
+          "name": "base",
+          "type": "int",
+          "required": false
+        }
+      ],
+      "return_type": "int"
     },
     {
       "name": "len",
@@ -66,6 +243,52 @@
         }
       ],
       "return_type": "list"
+    },
+    {
+      "name": "max",
+      "doc": "Returns the greatest item of an iterable or of the supplied arguments",
+      "params": [
+        {
+          "name": "args",
+          "type": "any",
+          "variadic": true
+        },
+        {
+          "name": "key",
+          "type": "callable",
+          "required": false
+        }
+      ],
+      "return_type": "any"
+    },
+    {
+      "name": "min",
+      "doc": "Returns the least item of an iterable or of the supplied arguments",
+      "params": [
+        {
+          "name": "args",
+          "type": "any",
+          "variadic": true
+        },
+        {
+          "name": "key",
+          "type": "callable",
+          "required": false
+        }
+      ],
+      "return_type": "any"
+    },
+    {
+      "name": "ord",
+      "doc": "Returns the code point of a single-character string or the value of a single byte",
+      "params": [
+        {
+          "name": "x",
+          "type": "string | bytes",
+          "required": true
+        }
+      ],
+      "return_type": "int"
     },
     {
       "name": "print",
@@ -109,6 +332,66 @@
       "return_type": "range"
     },
     {
+      "name": "repr",
+      "doc": "Returns a representation of the supplied value",
+      "params": [
+        {
+          "name": "x",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "return_type": "string"
+    },
+    {
+      "name": "reversed",
+      "doc": "Returns a list of the iterable items in reverse order",
+      "params": [
+        {
+          "name": "iterable",
+          "type": "iterable",
+          "required": true
+        }
+      ],
+      "return_type": "list"
+    },
+    {
+      "name": "set",
+      "doc": "Creates a set from an optional iterable of hashable values",
+      "params": [
+        {
+          "name": "iterable",
+          "type": "iterable",
+          "default": "[]",
+          "required": false
+        }
+      ],
+      "return_type": "set"
+    },
+    {
+      "name": "sorted",
+      "doc": "Returns the items of an iterable in sorted order, with an optional key function and reverse flag",
+      "params": [
+        {
+          "name": "iterable",
+          "type": "iterable",
+          "required": true
+        },
+        {
+          "name": "key",
+          "type": "callable",
+          "required": false
+        },
+        {
+          "name": "reverse",
+          "type": "bool",
+          "default": "False",
+          "required": false
+        }
+      ],
+      "return_type": "list"
+    },
+    {
       "name": "str",
       "doc": "Converts a value to string",
       "params": [
@@ -119,6 +402,43 @@
         }
       ],
       "return_type": "string"
+    },
+    {
+      "name": "tuple",
+      "doc": "Creates a tuple from an optional iterable",
+      "params": [
+        {
+          "name": "iterable",
+          "type": "iterable",
+          "default": "[]",
+          "required": false
+        }
+      ],
+      "return_type": "tuple"
+    },
+    {
+      "name": "type",
+      "doc": "Returns the name of the type of a value",
+      "params": [
+        {
+          "name": "x",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "return_type": "string"
+    },
+    {
+      "name": "zip",
+      "doc": "Returns a list of tuples from the supplied iterables, ending at the shortest iterable",
+      "params": [
+        {
+          "name": "iterables",
+          "type": "iterable",
+          "variadic": true
+        }
+      ],
+      "return_type": "list[tuple]"
     }
   ],
   "types": [
