@@ -20,7 +20,8 @@ case $(uname -m) in
   x86_64) expected=c44a93f25398c68f904fa1d19b61d321de6c0d2f09dca375d7bc0dc9b9428403 ;;
   aarch64) expected=cab23c59d3d39c5e5382f12cd116b47445afdff9813516c18ae3ee8836b3037f ;;
   *)
-    echo "unsupported Linux architecture" >&2; exit 1
+    echo "unsupported Linux architecture" >&2
+    exit 1
     ;;
 esac
 bazel_bin=$(command -v bazel)
@@ -41,15 +42,16 @@ if [[ $(cat "$root/.bazelversion") != 9.0.0 ]]; then
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-git -C "$root" archive HEAD | tar -x -C "$work"
+mkdir "$work/source"
+git -C "$root" archive HEAD | tar -x -C "$work/source"
 (
-  cd "$work"
-  "$bazel_bin" --batch --output_user_root="$work/.bazel-cache" info build-language >"$work/build-language.pb"
+  cd "$work/source"
+  "$bazel_bin" --batch --output_user_root="$work/bazel-cache" --host_jvm_args=-Xmx2g info build-language >"$work/build-language.pb"
   go run ./tools/extract-bazel-builtins -input "$work/build-language.pb" \
     -base internal/starlark/builtins/loader/data/proto/bazel_build.pb \
     -output internal/starlark/builtins/loader/data/proto
   (cd internal/starlark/dialects/predeclared && go generate)
 )
 mkdir "$out"
-cp "$work/internal/starlark/builtins/loader/data/proto/bazel_build.pb" "$out/bazel_build.pb"
-cp "$work/internal/starlark/dialects/predeclared/native_rules.go" "$out/native_rules.go"
+cp "$work/source/internal/starlark/builtins/loader/data/proto/bazel_build.pb" "$out/bazel_build.pb"
+cp "$work/source/internal/starlark/dialects/predeclared/native_rules.go" "$out/native_rules.go"
