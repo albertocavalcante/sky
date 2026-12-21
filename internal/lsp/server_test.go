@@ -75,8 +75,8 @@ func TestServerNotInitialized(t *testing.T) {
 		t.Fatalf("expected ResponseError, got %T", err)
 	}
 
-	if rpcErr.Code != CodeInvalidRequest {
-		t.Errorf("Code = %d, want %d", rpcErr.Code, CodeInvalidRequest)
+	if rpcErr.Code != -32002 {
+		t.Errorf("Code = %d, want %d", rpcErr.Code, -32002)
 	}
 }
 

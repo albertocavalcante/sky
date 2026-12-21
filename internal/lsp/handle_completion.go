@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/bazelbuild/buildtools/build"
 
@@ -23,6 +24,7 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 	// Copy document content while holding lock to avoid race conditions
 	s.mu.RLock()
 	doc, ok := s.documents[p.TextDocument.Uri]
+	snippetSupport := s.snippetSupport
 	var content string
 	var docURI string
 	if ok {
@@ -58,12 +60,22 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 	} else {
 		// Complete keywords, builtins, and document symbols
 		// Use provider-aware keyword completions to avoid duplicates
+		providerItems := s.getProviderBuiltinCompletions(prefix, p.TextDocument.Uri)
 		items = slices.Concat(
-			s.getKeywordCompletionsFiltered(prefix),
-			s.getProviderBuiltinCompletions(prefix, p.TextDocument.Uri),
+			keywordCompletionsFiltered(prefix, providerItems),
+			providerItems,
 			getModuleCompletions(modules, prefix, bound),
 			s.getDocumentSymbolCompletions(docSnapshot, prefix, int(p.Position.Line)),
 		)
+	}
+
+	if !snippetSupport {
+		for i := range items {
+			if items[i].InsertTextFormat == protocol.InsertTextFormatSnippet {
+				items[i].InsertText = items[i].Label
+				items[i].InsertTextFormat = protocol.InsertTextFormatPlainText
+			}
+		}
 	}
 
 	// CompletionList.items must encode as a JSON array even when nothing matches.
@@ -90,11 +102,11 @@ func getCompletionPrefix(content string, line, character int) string {
 	// Walk backwards to find the start of the identifier
 	start := character
 	for start > 0 {
-		ch := lineContent[start-1]
-		if !isIdentChar(ch) && ch != '.' {
+		ch, size := utf8.DecodeLastRuneInString(lineContent[:start])
+		if !isIdentRune(ch) && ch != '.' {
 			break
 		}
-		start--
+		start -= size
 	}
 
 	return lineContent[start:character]
@@ -141,14 +153,10 @@ func getBuiltinCompletions(prefix string) []protocol.CompletionItem {
 
 // getKeywordCompletionsFiltered returns keyword completions, excluding items
 // that are provided by the builtins provider (True, False, None are globals, not keywords).
-func (s *Server) getKeywordCompletionsFiltered(prefix string) []protocol.CompletionItem {
-	// When using a provider, exclude True/False/None from keywords
-	// since they're provided as globals with proper type info
+func keywordCompletionsFiltered(prefix string, providerItems []protocol.CompletionItem) []protocol.CompletionItem {
 	excludeFromKeywords := map[string]bool{}
-	if s.builtins != nil {
-		excludeFromKeywords["True"] = true
-		excludeFromKeywords["False"] = true
-		excludeFromKeywords["None"] = true
+	for _, item := range providerItems {
+		excludeFromKeywords[item.Label] = true
 	}
 
 	items := make([]protocol.CompletionItem, 0, len(starlarkKeywords))
@@ -323,7 +331,7 @@ func (s *Server) getDocumentSymbolCompletions(doc *Document, prefix string, line
 	var items []protocol.CompletionItem
 
 	// Parse the document to find defined symbols
-	f, err := parseDefault(string(doc.URI), []byte(doc.Content))
+	f, err := parseDefault(uriToPath(doc.URI), []byte(doc.Content))
 	if err != nil {
 		return items
 	}

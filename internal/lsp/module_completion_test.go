@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -108,6 +109,7 @@ func newRecipeServer() *Server {
 
 func TestSyntheticModuleProvider(t *testing.T) {
 	s := newRecipeServer()
+	s.snippetSupport = true
 	const menu, plain = "file:///dinner.menu", "file:///main.star"
 
 	if got := labelsOfKind(complete(t, s, menu, "kit"), protocol.CompletionItemKindModule); !slices.Equal(got, []string{"kitchen"}) {
@@ -145,6 +147,7 @@ func TestSyntheticModuleProvider(t *testing.T) {
 
 func TestBundledModuleCompletionsPreserved(t *testing.T) {
 	s := newBundledServer()
+	s.snippetSupport = true
 	uris := []string{
 		"file:///ws/main.star", "file:///ws/BUILD.bazel", "file:///ws/defs.bzl",
 		"file:///ws/MODULE.bazel", "file:///ws/BUCK", "file:///ws/Tiltfile",
@@ -275,5 +278,56 @@ func TestModuleCompletionIncompleteEdits(t *testing.T) {
 				t.Errorf("members = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestCompletionPrefixUnicodeRegression(t *testing.T) {
+	if got := getCompletionPrefix("café", 0, 4); got != "café" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestCompletionSnippetCapabilityRegression(t *testing.T) {
+	for _, support := range []bool{false, true} {
+		server := NewServer(nil)
+		init, _ := json.Marshal(map[string]any{"capabilities": map[string]any{"textDocument": map[string]any{"completion": map[string]any{"completionItem": map[string]any{"snippetSupport": support}}}}})
+		if _, err := server.handleInitialize(context.Background(), init); err != nil {
+			t.Fatal(err)
+		}
+		uri := "file:///test.star"
+		server.documents[uri] = &Document{URI: uri, Content: "len"}
+		params, _ := json.Marshal(protocol.CompletionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Character: 3}}})
+		result, err := server.handleCompletion(context.Background(), params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, item := range result.(*protocol.CompletionList).Items {
+			if item.Label == "len" {
+				found = true
+				if (item.InsertTextFormat == protocol.InsertTextFormatSnippet) != support {
+					t.Errorf("support %v: %+v", support, item)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing len")
+		}
+	}
+}
+
+type failingCompletionProvider struct{ builtins.Provider }
+
+func (f failingCompletionProvider) Builtins(string, filekind.Kind) (builtins.Builtins, error) {
+	return builtins.Builtins{}, errors.New("unavailable")
+}
+
+func TestCompletionProviderFailureKeepsConstants(t *testing.T) {
+	server := NewServerWithProvider(nil, failingCompletionProvider{NewDefaultProvider()})
+	got := labels(complete(t, server, "file:///test.star", ""))
+	for _, name := range []string{"True", "False", "None"} {
+		if !slices.Contains(got, name) {
+			t.Errorf("missing %s", name)
+		}
 	}
 }
