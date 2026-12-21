@@ -608,6 +608,10 @@ func TestSkylarkTextUnsafeFixesAreWithheld(t *testing.T) {
 func TestNativeRuleBindingCollisionWithholdsFix(t *testing.T) {
 	for _, src := range []string{
 		"def cc_library(name, **kwargs):\n    native.cc_library(name = name, **kwargs)\n",
+		"def f(native):\n    native.cc_library(name = \"x\")\n",
+		"native = x\nnative.cc_library(name = \"x\")\n",
+		"load(\"//my:cc.bzl\", native = \"obj\")\nnative.cc_library(name = \"x\")\n",
+		"def native():\n    pass\nnative.cc_library(name = \"x\")\n",
 		"load(\"//my:cc.bzl\", \"cc_library\")\n\nnative.cc_library(name = \"x\")\n",
 		"cc_library = 1\nnative.cc_library(name = \"x\")\n",
 		"def f(cc_library):\n    native.cc_library(name = \"x\")\n",

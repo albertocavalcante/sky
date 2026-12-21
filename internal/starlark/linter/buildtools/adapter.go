@@ -262,12 +262,21 @@ func safeWarningFix(tree *build.File, content []byte, name string, finding *warn
 			}
 		})
 		collision := false
-		build.Walk(tree, func(expr build.Expr, _ []build.Expr) {
+		build.Walk(tree, func(expr build.Expr, stack []build.Expr) {
 			switch x := expr.(type) {
 			case *build.Ident:
 				collision = collision || natives[x.Name]
+				if x.Name == "native" {
+					// A use as native.foo is expected; any other occurrence may
+					// bind or escape native, so do not assume the Bazel object.
+					var dot *build.DotExpr
+					if len(stack) > 0 {
+						dot, _ = stack[len(stack)-1].(*build.DotExpr)
+					}
+					collision = collision || dot == nil || dot.X != x
+				}
 			case *build.DefStmt:
-				collision = collision || natives[x.Name]
+				collision = collision || natives[x.Name] || x.Name == "native"
 			}
 		})
 		if collision {
