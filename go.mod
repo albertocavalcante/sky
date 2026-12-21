@@ -6,7 +6,7 @@ toolchain go1.26.9
 
 require (
 	github.com/BurntSushi/toml v1.3.2
-	github.com/albertocavalcante/bazel-cst-go v0.0.0-20261221082228-063a7b1a595a
+	github.com/albertocavalcante/bazel-cst-go v0.0.0-20261221083954-a8cda5c987a7
 	github.com/albertocavalcante/buck2-cst-go v0.0.0-20261213172637-b139ee568b0d
 	github.com/albertocavalcante/sarif-go v0.1.1-0.20261221023942-3df38937e72a
 	github.com/albertocavalcante/starlark-cst-go v0.0.0-20261213155120-173435549cd0
