@@ -306,10 +306,8 @@ func TestFixAppliesAllReplacements(t *testing.T) {
 // such sources buildifier's own suggestion mode (warn.ModeSuggest) yields
 // text replacements, an independent oracle for the synthesized fixes.
 var oracleCorpus = []struct{ rule, path, src string }{
-	{"depset-iteration", "defs.bzl", "def f():\n    d = depset()\n    for x in d:\n        print(x)\n"},
 	{"integer-division", "defs.bzl", "x = 5 / 2\n\ny = 1\n\ny /= 2\n"},
 	{"native-build", "BUILD", "filegroup(\n    name = \"x\",\n    srcs = native.glob([\"*.txt\"]),\n)\n"},
-	{"keyword-positional-params", "defs.bzl", "x = len(x = [1])\n"},
 	{"unsorted-dict-items", "defs.bzl", "x = {\n    \"b\": 1,\n    \"a\": 2,\n}\n"},
 	{"output-group", "defs.bzl", "def _impl(ctx):\n    return ctx.attr.dep.output_group(\"x\")\n"},
 	{"skylark-comment", "defs.bzl", "# Skylark rules.\nx = 1\n"},

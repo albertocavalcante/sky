@@ -2,6 +2,8 @@ package buildtools
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -279,8 +281,8 @@ func TestLoadRemovalKeptWhenNativeRewriteNeedsIt(t *testing.T) {
 		t.Errorf("one --fix pass leaves cc_library undefined:\n%s", once)
 	}
 	got := fixToFixedPoint(t, d, "defs.bzl", src, 5)
-	if !strings.Contains(got, load) || !strings.Contains(got, "    cc_library(name = name)") {
-		t.Errorf("fixed point leaves cc_library undefined or native:\n%s", got)
+	if !strings.Contains(got, load) || !strings.Contains(got, "    native.cc_library(name = name)") {
+		t.Errorf("fixed point must preserve the collision and its load:\n%s", got)
 	}
 }
 
@@ -566,5 +568,214 @@ func TestFixInsertionDoesNotEditSuppressedLine(t *testing.T) {
 	}
 	if len(findings) != 1 || findings[0].Replacement != nil {
 		t.Errorf("insertion should be withheld: %+v", findings)
+	}
+}
+
+func TestUnsafeAttributeFixesAreWithheld(t *testing.T) {
+	for _, tc := range []struct{ rule, src string }{
+		{"attr-non-empty", "X = attr.label_list(non_empty = required)\n"},
+		{"attr-non-empty", "X = attr.label_list(non_empty = a if c else b)\n"},
+		{"attr-single-file", "X = attr.label(allow_files = [\".txt\"], single_file = flag)\n"},
+	} {
+		t.Run(tc.src, func(t *testing.T) {
+			fixes := fixesOf(t, allRulesDriver(t), "defs.bzl", tc.src, tc.rule)
+			if len(fixes) != 1 || fixes[0] != nil {
+				t.Fatalf("expected one finding without a fix; got %v", fixes)
+			}
+		})
+	}
+}
+
+func TestSkylarkTextUnsafeFixesAreWithheld(t *testing.T) {
+	for _, tc := range []struct{ rule, src string }{
+		{"skylark-comment", "# Skylark is Skylark, not SKYLARK skylark.\nx = 1\n"},
+		{"skylark-comment", "# see github.com/bazel-skylark/foo\nx = 1\n"},
+		{"skylark-docstring", "\"\"\"The Skylark API. Skylark rules; Skylark macros.\"\"\"\nx = 1\n"},
+	} {
+		t.Run(tc.src, func(t *testing.T) {
+			fixes := fixesOf(t, allRulesDriver(t), "defs.bzl", tc.src, tc.rule)
+			if len(fixes) == 0 {
+				t.Fatal("expected a finding")
+			}
+			for _, fix := range fixes {
+				if fix != nil {
+					t.Fatalf("unsafe fix: %+v", fix)
+				}
+			}
+		})
+	}
+}
+
+func TestNativeRuleBindingCollisionWithholdsFix(t *testing.T) {
+	for _, src := range []string{
+		"def cc_library(name, **kwargs):\n    native.cc_library(name = name, **kwargs)\n",
+		"def f(native):\n    native.cc_library(name = \"x\")\n",
+		"native = x\nnative.cc_library(name = \"x\")\n",
+		"load(\"//my:cc.bzl\", native = \"obj\")\nnative.cc_library(name = \"x\")\n",
+		"def native():\n    pass\nnative.cc_library(name = \"x\")\n",
+		"load(\"//my:cc.bzl\", \"cc_library\")\n\nnative.cc_library(name = \"x\")\n",
+		"cc_library = 1\nnative.cc_library(name = \"x\")\n",
+		"def f(cc_library):\n    native.cc_library(name = \"x\")\n",
+	} {
+		file, err := build.ParseBzl("defs.bzl", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", func(string) ([]byte, error) { return nil, fmt.Errorf("not found") }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(findings) == 0 {
+			t.Fatalf("missing warning for %s", src)
+		}
+		for _, f := range findings {
+			if f.Replacement != nil {
+				t.Fatalf("unsafe fix for %s: %+v", src, f.Replacement)
+			}
+		}
+	}
+}
+
+func TestProviderKeywordIsNotAUse(t *testing.T) {
+	for _, tc := range []struct{ rule, src string }{
+		{"native-cc-info", "def f(**kw):\n    return kw\nX = f(CcInfo = 1)\n"},
+		{"native-java-info", "def f(ctx):\n    return struct(JavaInfo = ctx.attr.dep[MyInfo])\n"},
+	} {
+		file, err := build.ParseBzl("defs.bzl", []byte(tc.src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings, err := runWarning(nil, file, []byte(tc.src), tc.rule, buildtoolsCheck(tc.rule, func(string) ([]byte, error) { return nil, fmt.Errorf("not found") }))
+		if err != nil || len(findings) != 0 {
+			t.Fatalf("%s: findings=%+v err=%v", tc.rule, findings, err)
+		}
+	}
+}
+
+func TestUnprovenTypeAndCalleeFixesAreWithheld(t *testing.T) {
+	for _, tc := range []struct{ rule, src string }{
+		{"depset-iteration", "def f(files):\n    files = depset(files)\n    files = files.to_list()\n    return [x for x in files]\n"},
+		{"list-append", "def f():\n    deps = select({\"//conditions:default\": []})\n    deps += [\"//b\"]\n    return deps\n"},
+		{"keyword-positional-params", "def dir(root, x):\n    return root + x\nX = dir(x = 1, root = 2)\n"},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			fixes := fixesOf(t, allRulesDriver(t), "defs.bzl", tc.src, tc.rule)
+			if len(fixes) == 0 {
+				t.Fatal("expected a finding")
+			}
+			for _, fix := range fixes {
+				if fix != nil {
+					t.Fatalf("unsafe fix: %+v", fix)
+				}
+			}
+		})
+	}
+}
+
+func TestNativeRuleUsesCurrentWorkspaceModuleMapping(t *testing.T) {
+	module := []byte("bazel_dep(name = \"rules_cc\", version = \"0.1\", repo_name = \"my_cc\")\n")
+	reader := func(path string) ([]byte, error) {
+		if path == "MODULE.bazel" {
+			return module, nil
+		}
+		return nil, os.ErrNotExist
+	}
+	check := func(want string) {
+		t.Helper()
+		src := "cc_library(name = \"x\")\n"
+		file, err := build.ParseBuild("BUILD", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", reader))
+		if err != nil || len(findings) != 1 || findings[0].Replacement == nil {
+			t.Fatalf("findings=%+v err=%v", findings, err)
+		}
+		fixed := applyOne(src, findings[0].Replacement)
+		if !strings.Contains(fixed, want) || !strings.Contains(findings[0].Message, want) {
+			t.Fatalf("fixed=%s message=%s, want %s", fixed, findings[0].Message, want)
+		}
+	}
+	check("@my_cc//")
+	module = []byte("bazel_dep(name = \"rules_cc\", version = \"0.1\")\n")
+	check("@rules_cc//")
+	module = []byte("bazel_dep(name = \"rules_cc\", version = \"0.1\", repo_name = \"new_cc\")\n")
+	check("@new_cc//")
+}
+
+func TestNativeRuleModuleReadFailureWithholdsFix(t *testing.T) {
+	src := "cc_library(name = \"x\")\n"
+	for _, readFile := range []func(string) ([]byte, error){
+		func(string) ([]byte, error) { return nil, os.ErrPermission },
+		func(string) ([]byte, error) { return []byte("invalid("), nil },
+	} {
+		file, err := build.ParseBuild("BUILD", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
+		if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
+			t.Fatalf("findings=%+v err=%v", findings, err)
+		}
+	}
+}
+
+func TestNativeRuleDoesNotDuplicateMappedLoad(t *testing.T) {
+	src := "load(\"@my_cc//cc:cc_library.bzl\", \"cc_library\")\nnative.cc_library(name = \"x\")\n"
+	readFile := func(string) ([]byte, error) {
+		return []byte("bazel_dep(name = \"rules_cc\", repo_name = \"my_cc\")\n"), nil
+	}
+	file, err := build.ParseBzl("defs.bzl", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
+	if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
+		t.Fatalf("findings=%+v err=%v", findings, err)
+	}
+}
+
+func TestProviderKeywordDoesNotContaminateRealUseFix(t *testing.T) {
+	src := "def f(**kw):\n    return kw\nX = f(CcInfo = 1)\nY = CcInfo\n"
+	file, err := build.ParseBzl("defs.bzl", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(string) ([]byte, error) { return nil, os.ErrNotExist }
+	findings, err := runWarning(nil, file, []byte(src), "native-cc-info", buildtoolsCheck("native-cc-info", read))
+	if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
+		t.Fatalf("findings=%+v err=%v", findings, err)
+	}
+}
+
+func TestNativeRuleUsesEachWorkspaceInEitherOrder(t *testing.T) {
+	base := t.TempDir()
+	paths := make([]string, 2)
+	for i, tc := range []struct{ dir, module string }{
+		{"a", "bazel_dep(name = \"rules_cc\", version = \"1\", repo_name = \"my_cc\")\n"},
+		{"b", "bazel_dep(name = \"rules_cc\", version = \"1\")\n"},
+	} {
+		root := filepath.Join(base, tc.dir)
+		if err := os.MkdirAll(root, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "MODULE.bazel"), []byte(tc.module), 0644); err != nil {
+			t.Fatal(err)
+		}
+		paths[i] = filepath.Join(root, "BUILD")
+	}
+	const src = "cc_library(name = \"x\")\n"
+	for _, order := range [][]int{{0, 1}, {1, 0}} {
+		d := allRulesDriver(t)
+		for _, i := range order {
+			fixes := fixesOf(t, d, paths[i], src, "native-cc-library")
+			if len(fixes) != 1 || fixes[0] == nil {
+				t.Fatalf("order %v: fixes=%+v", order, fixes)
+			}
+			want := []string{"@my_cc//", "@rules_cc//"}[i]
+			if got := applyOne(src, fixes[0]); !strings.Contains(got, want) {
+				t.Fatalf("order %v file %s: got %s, want %s", order, paths[i], got, want)
+			}
+		}
 	}
 }
