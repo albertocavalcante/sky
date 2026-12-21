@@ -570,6 +570,10 @@ func TestRunFixConvergesAndDiffDoesNotWrite(t *testing.T) {
 
 func TestRunFixManyOverlappingNativeLoads(t *testing.T) {
 	dir := t.TempDir()
+	// Native load fixes need a workspace root to resolve repository names.
+	if err := os.WriteFile(filepath.Join(dir, "WORKSPACE"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	a, b := filepath.Join(dir, "a.bzl"), filepath.Join(dir, "b.bzl")
 	var src strings.Builder
 	src.WriteString("\"\"\"D.\"\"\"\n")
@@ -603,5 +607,32 @@ func TestRunFixManyOverlappingNativeLoads(t *testing.T) {
 	second, err := os.ReadFile(b)
 	if err != nil || !strings.Contains(string(second), "4 // 2") {
 		t.Fatalf("other file not fixed: %s, %v", second, err)
+	}
+}
+
+// Without a discoverable or in-cwd workspace, do not guess an external
+// repository mapping for a native fix.
+func TestNativeFixWithoutWorkspaceIsWithheld(t *testing.T) {
+	base := t.TempDir()
+	cwd, sourceDir := filepath.Join(base, "cwd"), filepath.Join(base, "outside")
+	for _, dir := range []string{cwd, sourceDir} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(cwd)
+	path := filepath.Join(sourceDir, "defs.bzl")
+	src := []byte("def macro(name):\n    native.cc_library(name = name)\n")
+	if err := os.WriteFile(path, src, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=native-cc-library", "--fix", path}, nil, &out, &stderr)
+	if code != exitWarning || !strings.Contains(out.String(), "native-cc-library") {
+		t.Fatalf("code=%d stdout=%s stderr=%s", code, &out, &stderr)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, src) {
+		t.Fatalf("source=%q err=%v", got, err)
 	}
 }
