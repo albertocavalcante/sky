@@ -52,6 +52,7 @@ Checks for:
     and skytest files get assert, json and struct)
   - Unused local variables
   - Parse errors
+  - Syntax that Bazel rejects in the file's kind, such as def in BUILD
 
 Flags:
   -exclude string
@@ -67,7 +68,7 @@ Flags:
   -sarif-root string
         checkout root for SARIF source paths (default ".")
   -severity value
-        override a warning code as error or warning (code=level; repeatable)
+        report unknown-name, unused or rejected-syntax as error or warning (code=level; repeatable)
   -version
         print version and exit
   -warnings-as-errors

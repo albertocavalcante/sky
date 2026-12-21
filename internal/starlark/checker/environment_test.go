@@ -235,30 +235,24 @@ func TestChecker_SuggestsPredeclaredNames(t *testing.T) {
 	}
 }
 
-func TestTopLevelControlComesFromEnvironment(t *testing.T) {
+func TestTopLevelControlIsReportedOnce(t *testing.T) {
 	src := []byte("for x in [1]:\n    print(x)\n")
 	for _, tc := range []struct {
 		name, dialect string
 		p             builtins.EnvironmentProvider
-		wantError     bool
+		wantCode      string
 	}{
-		{"custom", "custom", fakeProvider{builtins.Environment{TopLevelControl: true}, true}, false},
-		{"unknown bazel", "bazel", fakeProvider{builtins.Environment{}, false}, true},
-		{"nil bazel", "bazel", nil, true},
+		{"rejected by the rules", "bazel", fakeProvider{builtins.Environment{Syntax: builtins.SyntaxRules{NoControl: true}}, true}, "rejected-syntax"},
+		{"unknown bazel", "bazel", fakeProvider{builtins.Environment{}, false}, "resolve-error"},
+		{"nil bazel", "bazel", nil, "resolve-error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			diags, err := New(OptionsFor(tc.p, tc.dialect, filekind.KindBUILD)).CheckFile("BUILD", src)
 			if err != nil {
 				t.Fatal(err)
 			}
-			hasError := false
-			for _, d := range diags {
-				if d.Severity == SeverityError {
-					hasError = true
-				}
-			}
-			if hasError != tc.wantError {
-				t.Fatalf("diagnostics = %+v", diags)
+			if len(diags) != 1 || diags[0].Code != tc.wantCode || diags[0].Severity != SeverityError {
+				t.Fatalf("diagnostics = %+v, want one %s error", diags, tc.wantCode)
 			}
 		})
 	}

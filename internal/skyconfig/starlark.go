@@ -200,7 +200,7 @@ func parseCheckConfig(d *starlark.Dict, cfg *CheckConfig) error {
 		for _, entry := range []struct {
 			key string
 			dst *string
-		}{{"unknown_name", &cfg.Severity.UnknownName}, {"unused", &cfg.Severity.Unused}} {
+		}{{"unknown_name", &cfg.Severity.UnknownName}, {"unused", &cfg.Severity.Unused}, {"rejected_syntax", &cfg.Severity.RejectedSyntax}} {
 			if v, found, _ := severity.Get(starlark.String(entry.key)); found {
 				text, ok := starlark.AsString(v)
 				if !ok {

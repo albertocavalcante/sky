@@ -25,6 +25,7 @@ go_library(
 go_test(
     name = "skycheck_test",
     srcs = [
+        "bazelsyntax_test.go",
         "discovery_test.go",
         "fifo_unix_test.go",
         "predeclared_test.go",
