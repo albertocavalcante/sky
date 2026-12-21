@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -141,6 +142,7 @@ func TestLoadCorpusRejectsBadLayout(t *testing.T) {
 }
 
 func TestBuckOracleUsesItsOwnCorpusAndInvocation(t *testing.T) {
+	requireShellScripts(t)
 	root := t.TempDir()
 	corpus := filepath.Join(root, "corpus")
 	writeFile(t, filepath.Join(corpus, "bazel", "build", "a.txt"), "other\n")
@@ -181,7 +183,15 @@ type fakeEnv struct {
 	corpus             string
 }
 
+func requireShellScripts(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture executables use POSIX shebang scripts; exercised on Unix CI")
+	}
+}
+
 func newFakeEnv(t *testing.T) *fakeEnv {
+	requireShellScripts(t)
 	dir := t.TempDir()
 	e := &fakeEnv{t: t, oracle: filepath.Join(dir, "oracle"), sky: filepath.Join(dir, "sky"), corpus: filepath.Join(dir, "corpus")}
 	writeFile(t, e.oracle, "#!/bin/sh\ntr a-z A-Z\n")
@@ -286,6 +296,7 @@ func TestUpdateRepinsHashes(t *testing.T) {
 }
 
 func TestRunTimeout(t *testing.T) {
+	requireShellScripts(t)
 	old := commandTimeout
 	commandTimeout = time.Second
 	t.Cleanup(func() { commandTimeout = old })
