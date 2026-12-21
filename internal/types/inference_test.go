@@ -463,7 +463,7 @@ func TestIssue214InferenceRegressions(t *testing.T) {
 		{`set([1]) ^ set(["x"])`, Set(Union(Int(), Str()))},
 		{`set([1]) - set([2])`, Set(Int())},
 		{`{"x": 1} | {1: "x"}`, Dict(Union(Str(), Int()), Union(Int(), Str()))},
-		{`(1,) + ("x",)`, Tuple(Int(), Str())}, {`(1,) * 3`, Tuple()},
+		{`(1,) + ("x",)`, Tuple(Int(), Str())}, {`(1,) * 3`, Tuple(Int(), Int(), Int())}, {`2 * (1, "a")`, Tuple(Int(), Str(), Int(), Str())}, {`(1,) * 1025`, Unknown()}, {`((1,) * 2 + ("x",))[0]`, Int()}, {`(tuple([1, 2]) + ("x",))[0]`, Unknown()},
 		{`unknown.keys()`, Unknown()}, {`[1].pop()`, Int()},
 		{`{"a": 1}.get("a")`, Union(Int(), None())},
 		{`{"a": 1}.pop("a")`, Int()}, {`bin(1)`, Unknown()}, {`bytes()`, Bytes()},

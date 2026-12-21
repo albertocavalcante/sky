@@ -369,6 +369,9 @@ func inferBinary(e *build.BinaryExpr) TypeRef {
 		}
 		if l, ok := leftType.(*NamedType); ok && l.Name == "tuple" {
 			if r, ok := rightType.(*NamedType); ok && r.Name == "tuple" {
+				if (len(l.Args) == 0 && !isEmptyTuple(e.X)) || (len(r.Args) == 0 && !isEmptyTuple(e.Y)) {
+					return Tuple()
+				}
 				return Tuple(append(append([]TypeRef{}, l.Args...), r.Args...)...)
 			}
 		}
@@ -395,12 +398,28 @@ func inferBinary(e *build.BinaryExpr) TypeRef {
 		if op == "-" && isSetType(leftType) && isSetType(rightType) {
 			return leftType
 		}
+		multiplier := e.Y
 		if op == "*" && isIntType(leftType) {
 			leftType, rightType = rightType, leftType
+			multiplier = e.X
 		}
 		if op == "*" && isIntType(rightType) {
 			if n, ok := leftType.(*NamedType); ok && n.Name == "tuple" {
-				return Tuple()
+				count, known := integerIndex(multiplier)
+				if !known {
+					return Unknown()
+				}
+				if count <= 0 {
+					return Tuple()
+				}
+				if count > 1024 || int64(len(n.Args)) > 1024/count {
+					return Unknown()
+				}
+				var elems []TypeRef
+				for range count {
+					elems = append(elems, n.Args...)
+				}
+				return Tuple(elems...)
 			}
 		}
 		// String repetition
@@ -651,4 +670,19 @@ func integerIndex(expr build.Expr) (int64, bool) {
 		return 0, false
 	}
 	return sign * value, true
+}
+
+// isEmptyTuple identifies syntactically empty tuples; an unparameterized
+// tuple type from an arbitrary iterable has unknown arity.
+func isEmptyTuple(e build.Expr) bool {
+	switch v := e.(type) {
+	case *build.TupleExpr:
+		return len(v.List) == 0
+	case *build.ParenExpr:
+		return isEmptyTuple(v.X)
+	case *build.CallExpr:
+		id, ok := v.X.(*build.Ident)
+		return ok && id.Name == "tuple" && len(v.List) == 0
+	}
+	return false
 }
