@@ -1,6 +1,7 @@
 package loader
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -777,15 +778,35 @@ func TestBuiltins_Interface(t *testing.T) {
 	})
 
 	t.Run("empty proto file", func(t *testing.T) {
-		// bazel_bzl.pb and bazel_module.pb are embedded as empty files
-		// They should parse successfully but return empty builtins
-		provider := NewProtoProvider()
-		result, err := provider.Builtins("bazel", filekind.KindBzl)
-		if err != nil {
-			t.Fatalf("Expected success for empty proto file, got error: %v", err)
+		// An empty data file is a missing source, not a valid provider
+		// without builtins. A synthetic filesystem keeps this independent of
+		// which embedded placeholders happen to be empty.
+		provider := newTestProtoProvider()
+		provider.injectTestData("data/proto/bazel_bzl.pb", []byte{})
+		provider.injectTestData("data/proto/bazel_module.pb", nil)
+		for _, kind := range []filekind.Kind{filekind.KindBzl, filekind.KindMODULE} {
+			_, err := provider.Builtins("bazel", kind)
+			if !errors.Is(err, ErrEmptyData) {
+				t.Errorf("Builtins(bazel, %s) error = %v, want ErrEmptyData", kind, err)
+			}
 		}
-		if len(result.Functions) != 0 || len(result.Types) != 0 || len(result.Globals) != 0 {
-			t.Error("Expected empty builtins for empty proto file")
+	})
+
+	t.Run("empty text proto file", func(t *testing.T) {
+		provider := newTestProtoProvider()
+		provider.injectTestData("data/proto/bazel_bzl.pbtxt", []byte{})
+		if _, err := provider.Builtins("bazel", filekind.KindBzl); !errors.Is(err, ErrEmptyData) {
+			t.Errorf("error = %v, want ErrEmptyData", err)
+		}
+	})
+
+	t.Run("embedded data that exists is not empty", func(t *testing.T) {
+		provider := NewProtoProvider()
+		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindWORKSPACE} {
+			result, err := provider.Builtins("bazel", kind)
+			if err != nil || len(result.Functions) == 0 {
+				t.Errorf("Builtins(bazel, %s) = %d functions, %v", kind, len(result.Functions), err)
+			}
 		}
 	})
 }
@@ -900,8 +921,9 @@ func TestBuiltins_ConcurrentAccess(t *testing.T) {
 func TestBuiltins_AllDialectsAndKinds(t *testing.T) {
 	provider := newTestProtoProvider()
 
-	// Create minimal test proto data
-	testProto := &builtinspb.Builtins{}
+	// Create minimal test proto data. It must not marshal to zero bytes, which
+	// the loader reports as empty data.
+	testProto := &builtinspb.Builtins{Values: []*builtinspb.Value{{Name: "x"}}}
 	data, err := proto.Marshal(testProto)
 	if err != nil {
 		t.Fatalf("Failed to marshal test proto: %v", err)

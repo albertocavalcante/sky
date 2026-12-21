@@ -2,6 +2,7 @@
 package dialects
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -19,14 +20,14 @@ type provider struct {
 	*builtins.ChainProvider
 }
 
-// Builtins returns the small host-specific API for repository and vendor files.
+// Builtins returns the names a file of the given kind can use.
 func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtins, error) {
 	if strings.EqualFold(dialect, "bazel") && kind == filekind.KindScl {
 		// Reuse Bazel's documented signatures, but do not expose .bzl-only
 		// globals to editor features in an .scl file.
 		source, _ := p.ChainProvider.Builtins("bazel", filekind.KindBzl)
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
-		result, _ := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
+		result, _ := p.bazelCore()
 		for _, name := range env.Names {
 			found := false
 			for _, fn := range source.Functions {
@@ -44,13 +45,94 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 	}
 	if strings.EqualFold(dialect, "bazel") && (kind == filekind.KindREPO || kind == filekind.KindVENDOR) {
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
-		result := builtins.Builtins{}
+		result, err := p.bazelCore()
+		// The core types repeat dict and list, and string is not a global.
+		result.Types = nil
 		for _, name := range env.Names {
 			result.Functions = append(result.Functions, builtins.Signature{Name: name})
 		}
-		return result, nil
+		return result, err
+	}
+	if strings.EqualFold(dialect, "bazel") && bazelCoreKinds[kind] {
+		return p.withCore(kind)
 	}
 	return p.ChainProvider.Builtins(dialect, kind)
+}
+
+// bazelCore returns the core Starlark declarations as Bazel predeclares them.
+func (p provider) bazelCore() (builtins.Builtins, error) {
+	core, err := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
+	if err != nil {
+		return builtins.Builtins{}, err
+	}
+	var functions []builtins.Signature
+	for _, fn := range core.Functions {
+		if bazelGlobalFunctions[fn.Name] {
+			functions = append(functions, adaptBazelCore(fn))
+		}
+	}
+	core.Functions = functions
+	return core, nil
+}
+
+// bazelCoreKinds are the Bazel files whose core builtins are layered under
+// bundled host documentation by withCore.
+var bazelCoreKinds = map[filekind.Kind]bool{
+	filekind.KindBUILD:     true,
+	filekind.KindBzl:       true,
+	filekind.KindMODULE:    true,
+	filekind.KindWORKSPACE: true,
+}
+
+// withCore composes the bundled Bazel documentation for kind, then the names
+// the host predeclares without documentation, then the core Starlark
+// builtins. Earlier sources win, so documented host signatures are kept.
+// Missing generated host data is tolerated because the other layers still
+// describe the file; any other load failure is reported.
+func (p provider) withCore(kind filekind.Kind) (builtins.Builtins, error) {
+	result, err := p.ChainProvider.Builtins("bazel", kind)
+	if err != nil && !errors.Is(err, loader.ErrEmptyData) {
+		return builtins.Builtins{}, err
+	}
+	core, err := p.bazelCore()
+	if err != nil {
+		return builtins.Builtins{}, err
+	}
+	known := map[string]bool{}
+	note := func(b builtins.Builtins) {
+		for _, f := range b.Functions {
+			known[f.Name] = true
+		}
+		for _, t := range b.Types {
+			known[t.Name] = true
+		}
+		for _, g := range b.Globals {
+			known[g.Name] = true
+		}
+	}
+	note(result)
+	// Modules are offered separately, see Modules.
+	for _, m := range bundledModules {
+		known[m.Name] = true
+	}
+	env, _ := (predeclared.Provider{}).Environment("bazel", kind)
+	for _, name := range env.Names {
+		if !known[name] {
+			known[name] = true
+			result.Globals = append(result.Globals, builtins.Field{Name: name})
+		}
+	}
+	for _, fn := range core.Functions {
+		if !known[fn.Name] {
+			result.Functions = append(result.Functions, fn)
+		}
+	}
+	for _, g := range core.Globals {
+		if !known[g.Name] {
+			result.Globals = append(result.Globals, g)
+		}
+	}
+	return result, nil
 }
 
 func (p provider) HoverFallback(dialect string, _ filekind.Kind, name string) builtins.Builtins {
