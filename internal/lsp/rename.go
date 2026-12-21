@@ -135,7 +135,7 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 	if def, ok := target.scope.(*build.DefStmt); ok {
 		privateImpl = privateRuleImplementation(file, def, scan, factories)
 	}
-	if exported := externallyRelevantBinding(file, target); exported != "" && !privateImpl {
+	if exported := externallyRelevantBinding(file, target); exported != "" && !privateImpl && !s.macroWorkspaceSafe(ctx, path, file, target, doc) {
 		importers := s.knownRenameImporters(ctx, path, exported)
 		message := fmt.Sprintf("cannot rename %q: workspace-wide references cannot be verified", word)
 		if len(importers) > 0 {
