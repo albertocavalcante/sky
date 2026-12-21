@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/atomicfile"
 	builtinspb "github.com/albertocavalcante/sky/internal/starlark/builtins/proto"
 	buildpb "github.com/bazelbuild/buildtools/build_proto"
 	"google.golang.org/protobuf/proto"
@@ -15,6 +17,7 @@ import (
 var (
 	inputPath = flag.String("input", "", "Path to input build-language.pb file")
 	outputDir = flag.String("output", "", "Output directory for generated .pb files")
+	basePath  = flag.String("base", "", "existing BUILD Builtins proto")
 )
 
 func main() {
@@ -23,6 +26,11 @@ func main() {
 	if *inputPath == "" {
 		fmt.Fprintln(os.Stderr, "Error: -input flag is required")
 		flag.Usage()
+		os.Exit(1)
+	}
+
+	if *basePath == "" {
+		fmt.Fprintln(os.Stderr, "Error: -base flag is required")
 		os.Exit(1)
 	}
 
@@ -53,142 +61,131 @@ func run() error {
 
 	fmt.Printf("Loaded %d rules from %s\n", len(buildLang.GetRule()), *inputPath)
 
-	// Group rules by context
-	contexts := groupRulesByContext(buildLang.GetRule())
-
-	// Create output directory if it doesn't exist
-	if err := os.MkdirAll(*outputDir, 0755); err != nil {
-		return fmt.Errorf("failed to create output directory: %w", err)
+	if *basePath == "" {
+		return fmt.Errorf("-base is required")
 	}
-
-	// Generate output files for each context
-	for context, rules := range contexts {
-		if err := generateContextFile(context, rules); err != nil {
-			return fmt.Errorf("failed to generate %s file: %w", context, err)
-		}
-		fmt.Printf("Generated %s with %d rules\n", contextToFilename(context), len(rules))
-	}
-
-	return nil
-}
-
-// groupRulesByContext categorizes rules based on naming patterns and documentation
-func groupRulesByContext(rules []*buildpb.RuleDefinition) map[string][]*buildpb.RuleDefinition {
-	contexts := map[string][]*buildpb.RuleDefinition{
-		"BUILD":     make([]*buildpb.RuleDefinition, 0),
-		"BZL":       make([]*buildpb.RuleDefinition, 0),
-		"WORKSPACE": make([]*buildpb.RuleDefinition, 0),
-		"MODULE":    make([]*buildpb.RuleDefinition, 0),
-	}
-
-	for _, rule := range rules {
-		name := rule.GetName()
-		label := rule.GetLabel()
-		doc := strings.ToLower(rule.GetDocumentation())
-
-		// Determine context based on naming patterns and documentation
-		context := inferContext(name, label, doc)
-		contexts[context] = append(contexts[context], rule)
-	}
-
-	return contexts
-}
-
-// inferContext determines which context a rule belongs to
-func inferContext(name, label, doc string) string {
-	// MODULE.bazel specific functions
-	if strings.HasPrefix(name, "module.") ||
-		strings.HasPrefix(name, "bazel_dep") ||
-		strings.HasPrefix(name, "archive_override") ||
-		strings.HasPrefix(name, "git_override") ||
-		strings.HasPrefix(name, "local_path_override") ||
-		strings.HasPrefix(name, "single_version_override") ||
-		strings.HasPrefix(name, "multiple_version_override") ||
-		strings.HasPrefix(name, "use_extension") ||
-		strings.HasPrefix(name, "use_repo") ||
-		strings.Contains(doc, "module.bazel") ||
-		strings.Contains(doc, "bzlmod") {
-		return "MODULE"
-	}
-
-	// WORKSPACE specific functions
-	if strings.HasPrefix(name, "workspace") ||
-		strings.HasPrefix(name, "bind") ||
-		strings.HasPrefix(name, "register_") ||
-		strings.Contains(name, "_repository") ||
-		strings.Contains(name, "_workspace") ||
-		strings.HasSuffix(name, "_repository") ||
-		strings.Contains(doc, "workspace") && !strings.Contains(doc, "bzl file") {
-		return "WORKSPACE"
-	}
-
-	// .bzl file specific (Starlark API)
-	if strings.HasPrefix(name, "provider") ||
-		strings.HasPrefix(name, "rule") ||
-		strings.HasPrefix(name, "aspect") ||
-		strings.HasPrefix(name, "repository_rule") ||
-		strings.HasPrefix(name, "tag_class") ||
-		strings.HasPrefix(name, "module_extension") ||
-		strings.Contains(name, "Label") ||
-		strings.Contains(name, "analysis") ||
-		strings.Contains(doc, ".bzl file") ||
-		strings.Contains(doc, "starlark") {
-		return "BZL"
-	}
-
-	// Default to BUILD if no specific markers found
-	return "BUILD"
-}
-
-func contextToFilename(context string) string {
-	return fmt.Sprintf("bazel_%s.pb", strings.ToLower(context))
-}
-
-func generateContextFile(context string, rules []*buildpb.RuleDefinition) error {
-	// Convert to our Builtins schema
-	builtins := convertToBuiltins(rules)
-
-	// Marshal to proto binary
-	data, err := proto.Marshal(builtins)
+	baseData, err := os.ReadFile(*basePath)
 	if err != nil {
-		return fmt.Errorf("failed to marshal builtins proto: %w", err)
+		return fmt.Errorf("read base: %w", err)
 	}
-
-	// Write to output file
-	filename := contextToFilename(context)
-	outputPath := filepath.Join(*outputDir, filename)
-	if err := os.WriteFile(outputPath, data, 0644); err != nil {
-		return fmt.Errorf("failed to write output file: %w", err)
+	var base builtinspb.Builtins
+	if err := proto.Unmarshal(baseData, &base); err != nil {
+		return fmt.Errorf("decode base: %w", err)
 	}
-
-	return nil
+	updated, err := refreshBuild(&base, &buildLang)
+	if err != nil {
+		return err
+	}
+	encoded, err := (proto.MarshalOptions{Deterministic: true}).Marshal(updated)
+	if err != nil {
+		return fmt.Errorf("encode refreshed builtins: %w", err)
+	}
+	if err := os.MkdirAll(*outputDir, 0755); err != nil {
+		return err
+	}
+	return atomicfile.Write(filepath.Join(*outputDir, "bazel_build.pb"), encoded, 0644)
 }
 
-// convertToBuiltins converts bazel-buildtools RuleDefinitions to our Builtins schema
-func convertToBuiltins(rules []*buildpb.RuleDefinition) *builtinspb.Builtins {
-	builtins := &builtinspb.Builtins{
-		Types:  make([]*builtinspb.Type, 0),
-		Values: make([]*builtinspb.Value, 0),
+// refreshBuild treats build-language entries as native BUILD rules. Existing
+// entries not in the new Bazel version remain for older workspaces. A name
+// collision with a non-callable value is ambiguous and rejected.
+func refreshBuild(base *builtinspb.Builtins, source *buildpb.BuildLanguage) (*builtinspb.Builtins, error) {
+	if base == nil || source == nil {
+		return nil, fmt.Errorf("base and source are required")
 	}
-
-	for _, rule := range rules {
-		name := rule.GetName()
-		doc := rule.GetDocumentation()
-
-		// Check if this is a callable (function) or a type
-		// Most Bazel rules are callable functions
-		callable := convertAttributesToCallable(rule.GetAttribute())
-
-		value := &builtinspb.Value{
-			Name:     name,
-			Doc:      doc,
-			Callable: callable,
+	if len(source.GetRule()) == 0 {
+		return nil, fmt.Errorf("source contains no rules")
+	}
+	updated := proto.Clone(base).(*builtinspb.Builtins)
+	byName := make(map[string]*builtinspb.Value, len(updated.Values))
+	for _, value := range updated.Values {
+		if value == nil || strings.TrimSpace(value.GetName()) == "" {
+			return nil, fmt.Errorf("base contains an empty value name")
 		}
-
-		builtins.Values = append(builtins.Values, value)
+		if _, exists := byName[value.GetName()]; exists {
+			return nil, fmt.Errorf("duplicate base value %q", value.GetName())
+		}
+		byName[value.GetName()] = value
 	}
-
-	return builtins
+	seen := map[string]bool{}
+	for _, rule := range source.GetRule() {
+		if rule == nil || strings.TrimSpace(rule.GetName()) == "" {
+			return nil, fmt.Errorf("source contains an empty rule name")
+		}
+		name := rule.GetName()
+		if seen[name] {
+			return nil, fmt.Errorf("duplicate source rule %q", name)
+		}
+		seen[name] = true
+		attributes := map[string]bool{}
+		for _, attr := range rule.GetAttribute() {
+			if attr == nil || strings.TrimSpace(attr.GetName()) == "" {
+				return nil, fmt.Errorf("rule %q contains an empty attribute name", name)
+			}
+			if attributes[attr.GetName()] {
+				return nil, fmt.Errorf("rule %q has duplicate attribute %q", name, attr.GetName())
+			}
+			attributes[attr.GetName()] = true
+		}
+		value := byName[name]
+		if value != nil && value.Callable == nil {
+			return nil, fmt.Errorf("rule %q collides with non-callable base value", name)
+		}
+		if value == nil {
+			value = &builtinspb.Value{Name: name}
+			updated.Values = append(updated.Values, value)
+			byName[name] = value
+		}
+		if rule.GetDocumentation() != "" {
+			value.Doc = rule.GetDocumentation()
+		}
+		if value.Callable == nil {
+			value.Callable = &builtinspb.Callable{}
+		}
+		observed := convertAttributesToCallable(rule.GetAttribute())
+		byParam := make(map[string]*builtinspb.Param)
+		if observed != nil {
+			for _, param := range observed.Params {
+				byParam[param.Name] = param
+			}
+		}
+		var merged []*builtinspb.Param
+		seenParams := make(map[string]bool)
+		for _, old := range value.Callable.Params {
+			if old == nil || strings.TrimSpace(old.Name) == "" {
+				return nil, fmt.Errorf("rule %q has an empty base parameter", name)
+			}
+			if !publicAttribute(old.Name) {
+				continue
+			}
+			if seenParams[old.Name] {
+				return nil, fmt.Errorf("rule %q has duplicate base parameter %q", name, old.Name)
+			}
+			seenParams[old.Name] = true
+			if current, ok := byParam[old.Name]; ok {
+				if current.Doc == "" {
+					current.Doc = old.Doc
+				}
+				merged = append(merged, current)
+				delete(byParam, old.Name)
+			} else {
+				merged = append(merged, old)
+			}
+		}
+		// Preserve the existing signature order and append new attributes in
+		// stable order, independent of the order supplied by Bazel.
+		var newNames []string
+		for paramName := range byParam {
+			newNames = append(newNames, paramName)
+		}
+		slices.Sort(newNames)
+		for _, paramName := range newNames {
+			merged = append(merged, byParam[paramName])
+		}
+		value.Callable.Params = merged
+	}
+	slices.SortFunc(updated.Values, func(a, b *builtinspb.Value) int { return strings.Compare(a.GetName(), b.GetName()) })
+	return updated, nil
 }
 
 // convertAttributesToCallable converts AttributeDefinitions to our Callable schema
@@ -202,11 +199,19 @@ func convertAttributesToCallable(attrs []*buildpb.AttributeDefinition) *builtins
 	}
 
 	for _, attr := range attrs {
+		// Bazel includes implicit/internal attributes that users cannot pass.
+		if !publicAttribute(attr.GetName()) {
+			continue
+		}
 		param := convertAttributeToParam(attr)
 		callable.Params = append(callable.Params, param)
 	}
 
 	return callable
+}
+
+func publicAttribute(name string) bool {
+	return !strings.HasPrefix(name, "$") && !strings.HasPrefix(name, ":") && !strings.HasPrefix(name, "_")
 }
 
 // convertAttributeToParam converts an AttributeDefinition to a Param
@@ -281,7 +286,10 @@ func defaultValueToString(val *buildpb.AttributeValue) string {
 		return fmt.Sprintf("%q", val.GetString_())
 	}
 	if val.Bool != nil {
-		return fmt.Sprintf("%t", val.GetBool())
+		if val.GetBool() {
+			return "True"
+		}
+		return "False"
 	}
 	if len(val.List) > 0 {
 		var parts []string

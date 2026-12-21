@@ -75,10 +75,8 @@ J
 transitive_configs	list[str]
 
 
-visibility	list[str]≠
-action_listener"ô
-#
-$config_dependencieslist[Label]
+visibility	list[str]•
+action_listener"ë
 "
 applicable_licenseslist[Label]
 
@@ -105,8 +103,8 @@ visibility	list[str]≠
 licensesLicense
 
 	mnemonics	list[str](
-
-namestr
+
+namestr(
 
 restricted_tolist[Label]
 
@@ -117,12 +115,16 @@ visibility	list[str]≠
 transitive_configs	list[str]
 
 
-visibility	list[str]©
-alias"ü
-#
-$config_dependencieslist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label] 
+alias"¿
 
 actualLabel(
 "
@@ -139,8 +141,8 @@ visibility	list[str]©
 generator_locationstr
 
 generator_namestr
-
-namestr
+
+namestr(
 
 restricted_tolist[Label]
 
@@ -151,7 +153,13 @@ visibility	list[str]©
 transitive_configs	list[str]
 
 
-visibility	list[str]˚"
+visibility	list[str]
+
+aspect_hintslist[Label]
+
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]˚"
 android_binary"Ë"
 J
 $android_resources_busyboxLabel"%"@bazel_tools//tools/android:busybox"
@@ -1324,24 +1332,8 @@ visibility	list[str]
 versionslist[Label]
 
 
-visibility	list[str]Ú	
-	cc_binary"‰	
-C
-$cc_toolchain_typestr"("@bazel_tools//tools/cpp:toolchain_type"
-#
-$config_dependencieslist[Label]
-
-$def_parserLabel
-@
-$grep_includesLabel"'"@bazel_tools//tools/cpp:grep-includes"
-
-$is_executablebool"true
-
-:action_listenerlist[Label]
-
-:cc_toolchainLabel
-
-:default_mallocLabel
+visibility	list[str]‹
+	cc_binary"Œ
 '
 additional_linker_inputslist[Label]
 "
@@ -1392,8 +1384,8 @@ linkstaticbool"true
 local_defines	list[str]
 1
 mallocLabel" "@bazel_tools//tools/cpp:malloc"
-
-namestr
+
+namestr(
 
 nocoptsstr
 
@@ -1419,7 +1411,15 @@ toolchainslist[Label]
 
 visibility	list[str]
 
-win_def_fileLabelπ
+win_def_fileLabel
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]π
 cc_host_toolchain_alias"ù
 #
 $config_dependencieslist[Label]
@@ -1453,16 +1453,8 @@ visibility	list[str]
 transitive_configs	list[str]
 
 
-visibility	list[str]»
-	cc_import"∫
-C
-$cc_toolchain_typestr"("@bazel_tools//tools/cpp:toolchain_type"
-#
-$config_dependencieslist[Label]
-
-:action_listenerlist[Label]
-
-:cc_toolchainLabel
+visibility	list[str]ä
+	cc_import"¸
 
 
 alwayslinkbool
@@ -1490,8 +1482,8 @@ alwayslinkbool
 interface_libraryLabel
 
 licensesLicense
-
-namestr
+
+namestr(
 
 restricted_tolist[Label]
 
@@ -1508,14 +1500,20 @@ alwayslinkbool
 transitive_configs	list[str]
 
 
-visibility	list[str]≥
-cc_libc_top_alias"ù
+visibility	list[str]
+
+aspect_hintslist[Label]
 #
-$config_dependencieslist[Label]
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
 
-:action_listenerlist[Label]
-
-:aliasLabel
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]√
+cc_libc_top_alias"≠
 "
 applicable_licenseslist[Label]
 
@@ -1530,8 +1528,8 @@ visibility	list[str]≥
 generator_locationstr
 
 generator_namestr
-
-namestr
+
+namestr(
 
 restricted_tolist[Label]
 
@@ -1542,21 +1540,15 @@ visibility	list[str]≥
 transitive_configs	list[str]
 
 
-visibility	list[str]˘
-
-cc_library"Í
-C
-$cc_toolchain_typestr"("@bazel_tools//tools/cpp:toolchain_type"
-#
-$config_dependencieslist[Label]
-
-$def_parserLabel
-@
-$grep_includesLabel"'"@bazel_tools//tools/cpp:grep-includes"
+visibility	list[str]
+
+aspect_hintslist[Label]
 
-:action_listenerlist[Label]
-
-:cc_toolchainLabel
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]õ
+
+cc_library"å
 
 
 alwayslinkbool
@@ -1605,8 +1597,8 @@ alwayslinkbool
 linkstaticbool
 
 local_defines	list[str]
-
-namestr
+
+namestr(
 
 nocoptsstr
 
@@ -1632,7 +1624,15 @@ toolchainslist[Label]
 
 visibility	list[str]
 
-win_def_fileLabelø
+win_def_fileLabel
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]ø
 cc_proto_library"™
 #
 $config_dependencieslist[Label]
@@ -1676,45 +1676,92 @@ visibility	list[str]
 transitive_configs	list[str]
 
 
-visibility	list[str]¡
-cc_test"µ
-C
-$cc_toolchain_typestr"("@bazel_tools//tools/cpp:toolchain_type"
-M
-$collect_cc_coverageLabel"."@bazel_tools//tools/test:collect_cc_coverage"
-N
-$collect_coverage_scriptLabel"+"@bazel_tools//tools/test:collect_coverage"
-#
-$config_dependencieslist[Label]
-
-$def_parserLabel
-@
-$grep_includesLabel"'"@bazel_tools//tools/cpp:grep-includes"
- 
-$test_runtimelist[Label]"[]
-B
-$test_setup_scriptLabel"%"@bazel_tools//tools/test:test_setup"
-?
-$test_wrapperLabel"'"@bazel_tools//tools/test:test_wrapper"
-M
-$xml_generator_scriptLabel"-"@bazel_tools//tools/test:test_xml_generator"
-;
-$xml_writerLabel"%"@bazel_tools//tools/test:xml_writer"
-
-:action_listenerlist[Label]
-
-:cc_toolchainLabel
-#
-:coverage_report_generatorLabel
-
-:coverage_supportLabel
-
-:default_mallocLabel
+visibility	list[str]…
+cc_shared_library"≥
+
+aspect_hintslist[Label]
+
+compatible_withlist[Label]
+
+deprecationstr
 
-:lcov_mergerLabel
+distribs	list[str]
+#
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
+
+features	list[str]
+
+generator_functionstr
+
+generator_locationstr
+
+generator_namestr
 
+licensesLicense
 
-:run_underLabel
+namestr(
+
+package_metadatalist[Label]
+
+restricted_tolist[Label]
+
+tags	list[str]
+%
+target_compatible_withlist[Label]
+
+testonlybool
+
+transitive_configs	list[str]
+
+
+visibility	list[str]…
+cc_static_library"≥
+
+aspect_hintslist[Label]
+
+compatible_withlist[Label]
+
+deprecationstr
+
+distribs	list[str]
+#
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
+
+features	list[str]
+
+generator_functionstr
+
+generator_locationstr
+
+generator_namestr
+
+licensesLicense
+
+namestr(
+
+package_metadatalist[Label]
+
+restricted_tolist[Label]
+
+tags	list[str]
+%
+target_compatible_withlist[Label]
+
+testonlybool
+
+transitive_configs	list[str]
+
+
+visibility	list[str]¸
+cc_test"
 '
 additional_linker_inputslist[Label]
 "
@@ -1766,18 +1813,18 @@ linkstaticbool
 local_defines	list[str]
 1
 mallocLabel" "@bazel_tools//tools/cpp:malloc"
-
-namestr
+
+namestr(
 
 nocoptsstr
 
 reexport_depslist[Label]
 
 restricted_tolist[Label]
-
-shard_countint"-1
-
-sizestr""medium"
+
+shard_countint
+
+sizestr
 
 srcslist[Label]
 
@@ -1785,7 +1832,7 @@ linkstaticbool
 
 tags	list[str]
 
-testonlybool"true
+testonlybool"True
 
 timeoutstr
 
@@ -1797,38 +1844,16 @@ toolchainslist[Label]
 
 visibility	list[str]
 
-win_def_fileLabelä
-cc_toolchain"˘
-C
-$cc_toolchain_typestr"("@bazel_tools//tools/cpp:toolchain_type"
-#
-$config_dependencieslist[Label]
-X
-$interface_library_builderLabel"3"@bazel_tools//tools/cpp:interface_library_builder"
-S
-$link_dynamic_library_toolLabel"."@bazel_tools//tools/cpp:link_dynamic_library"
-À
-=$whitelist_disabling_parse_headers_and_layering_check_allowedLabel"Ç"@bazel_tools//tools/build_defs/cc/whitelists/parse_headers_and_layering_check:disabling_parse_headers_and_layering_check_allowed"
-ß
-2$whitelist_loose_header_check_allowed_in_toolchainLabel"j"@bazel_tools//tools/build_defs/cc/whitelists/starlark_hdrs_check:loose_header_check_allowed_in_toolchain"
+win_def_fileLabel
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
 
-:action_listenerlist[Label]
-
-:csfdo_profileLabel
-
-:fdo_optimizeLabel
-
-:fdo_prefetch_hintsLabel
-
-:fdo_profileLabel
-
-	:libc_topLabel
-
-:target_libc_topLabel
-
-:xfdo_profileLabel
-
-:zipperLabel
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]˛
+cc_toolchain"Ì
 
 	all_filesLabel(
 "
@@ -1875,8 +1900,8 @@ S
 
 
 module_mapLabel
-
-namestr
+
+namestr(
 
 objcopy_filesLabel(
 
@@ -1903,14 +1928,20 @@ module_mapLabel
 transitive_configs	list[str]
 
 
-visibility	list[str]¥
-cc_toolchain_alias"ù
+visibility	list[str]
+
+aspect_hintslist[Label]
 #
-$config_dependencieslist[Label]
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
 
-:action_listenerlist[Label]
-
-:aliasLabel
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]
+cc_toolchain_alias"Ÿ
 "
 applicable_licenseslist[Label]
 
@@ -1925,8 +1956,8 @@ visibility	list[str]¥
 generator_locationstr
 
 generator_namestr
-
-namestr
+
+namestr(
 
 restricted_tolist[Label]
 
@@ -1937,14 +1968,18 @@ visibility	list[str]¥
 transitive_configs	list[str]
 
 
-visibility	list[str]∂
-cc_toolchain_suite"ü
-C
-$cc_toolchain_typestr"("@bazel_tools//tools/cpp:toolchain_type"
-#
-$config_dependencieslist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]
+
+distribs	list[str]
+
+licensesLicense
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]ê
+cc_toolchain_suite"˘
 "
 applicable_licenseslist[Label]
 
@@ -1963,8 +1998,8 @@ C
 generator_namestr
 
 licensesLicense
-
-namestr
+
+namestr(
 
 restricted_tolist[Label]
 
@@ -1978,14 +2013,20 @@ toolchainsdict[str, Label](
 transitive_configs	list[str]
 
 
-visibility	list[str]ù
-config_feature_flag"Ö
+visibility	list[str]
+
+aspect_hintslist[Label]
 #
-$config_dependencieslist[Label]
-q
-$whitelist_config_feature_flagLabel"H"@bazel_tools//tools/allowlists/config_feature_flag:config_feature_flag"
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]«
+config_feature_flag"Ø
 
 allowed_values	list[str](
 "
@@ -2006,22 +2047,23 @@ q
 generator_namestr
 
 licensesLicense
-
-namestr
-
-tags	list[str]"[]
+
+namestr(
+
+tags	list[str]"
+["manual"]
 
 testonlybool
 
 
-visibility	list[str]©
-config_setting"ñ
-#
-$config_dependencieslist[Label]
-
-$tools_repositorystr
+visibility	list[str]
+
+aspect_hintslist[Label]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+
+scopestr""universal"ë
+config_setting"˛
 "
 applicable_licenseslist[Label]
  
@@ -2044,10 +2086,11 @@ visibility	list[str]©
 generator_namestr
 
 licensesLicense
-
-namestr
-
-tags	list[str]"[]
+
+namestr(
+
+tags	list[str]"
+["manual"]
 
 testonlybool
 
@@ -2056,12 +2099,12 @@ visibility	list[str]©
 valuesdict[str, str]
 
 
-visibility	list[str]˛
-constraint_setting"Á
-#
-$config_dependencieslist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]ﬂ
+constraint_setting"»
 "
 applicable_licenseslist[Label]
 
@@ -2084,22 +2127,21 @@ visibility	list[str]˛
 generator_namestr
 
 licensesLicense
-
-namestr
-
-tags	list[str]"[]
+
+namestr(
+
+tags	list[str]"
+["manual"]
 
 testonlybool
 
 transitive_configs	list[str]
 
 
-visibility	list[str]˙
-constraint_value"Â
-#
-$config_dependencieslist[Label]
-
-:action_listenerlist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]€
+constraint_value"∆
 "
 applicable_licenseslist[Label]
 
@@ -2122,22 +2164,21 @@ visibility	list[str]˙
 generator_namestr
 
 licensesLicense
-
-namestr
-
-tags	list[str]"[]
+
+namestr(
+
+tags	list[str]"
+["manual"]
 
 testonlybool
 
 transitive_configs	list[str]
 
 
-visibility	list[str]ß
-environment"ó
-#
-$config_dependencieslist[Label]
-
-:action_listenerlist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]©
+environment"ô
 "
 applicable_licenseslist[Label]
 
@@ -2156,20 +2197,23 @@ visibility	list[str]ß
 generator_namestr
 
 licensesLicense
-
-namestr
-
-tags	list[str]"[]
+
+namestr(
+
+tags	list[str]"
+["manual"]
 
 testonlybool
 
 transitive_configs	list[str]
 
 
-visibility	list[str]Ä
-extra_action"Ô
-#
-$config_dependencieslist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]
+
+package_metadatalist[Label]¯
+extra_action"Á
 "
 applicable_licenseslist[Label]
 
@@ -2196,8 +2240,8 @@ visibility	list[str]Ä
 generator_namestr
 
 licensesLicense
-
-namestr
+
+namestr(
 
 out_templates	list[str]
 
@@ -2217,12 +2261,16 @@ toolchainslist[Label]
 transitive_configs	list[str]
 
 
-visibility	list[str]ˇ
-fdo_prefetch_hints"Ë
-#
-$config_dependencieslist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]û
+fdo_prefetch_hints"á
 
 absolute_path_profilestr
 "
@@ -2243,8 +2291,8 @@ visibility	list[str]ˇ
 generator_namestr
 
 licensesLicense
-
-namestr
+
+namestr(
 
 profileLabel
 
@@ -2257,12 +2305,20 @@ visibility	list[str]ˇ
 transitive_configs	list[str]
 
 
-visibility	list[str]ê
-fdo_profile"Ä
+visibility	list[str]
+
+aspect_hintslist[Label]
 #
-$config_dependencieslist[Label]
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]Ø
+fdo_profile"ü
 
 absolute_path_profilestr
 "
@@ -2283,8 +2339,8 @@ visibility	list[str]ê
 generator_namestr
 
 licensesLicense
-
-namestr
+
+namestr(
 
 profileLabel
 
@@ -2299,12 +2355,20 @@ visibility	list[str]ê
 transitive_configs	list[str]
 
 
-visibility	list[str]Æ
-	filegroup"†
+visibility	list[str]
+
+aspect_hintslist[Label]
 #
-$config_dependencieslist[Label]
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]—
+	filegroup"√
 "
 applicable_licenseslist[Label]
 
@@ -2325,12 +2389,12 @@ visibility	list[str]Æ
 generator_namestr
 
 licensesLicense
-
-namestr
+
+namestr(
 
 output_groupstr
-
-output_licensesLicense
+
+output_licenses	list[str]
 
 pathstr
 
@@ -2345,12 +2409,14 @@ visibility	list[str]Æ
 transitive_configs	list[str]
 
 
-visibility	list[str]ç
-genquery"Ä
-#
-$config_dependencieslist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]ˇ
+genquery"Ú
 "
 applicable_licenseslist[Label]
 
@@ -2380,8 +2446,8 @@ expressionstr(
 generator_namestr
 
 licensesLicense
-
-namestr
+
+namestr(
 
 opts	list[str]
 
@@ -2389,7 +2455,7 @@ expressionstr(
 
 scopelist[Label](
 
-strictbool"true
+strictbool"True
 
 tags	list[str]
 
@@ -2398,16 +2464,18 @@ expressionstr(
 transitive_configs	list[str]
 
 
-visibility	list[str]∫
-genrule"Æ
-#
-$config_dependencieslist[Label]
-G
-$genrule_setupLabel"."@bazel_tools//tools/genrule:genrule-setup.sh"
-
-$is_executablebool
+visibility	list[str]
+
+aspect_hintslist[Label]
+
+compressed_outputbool
+4
+exec_group_compatible_withdict[str, list[Label]]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]¥
+genrule"®
 "
 applicable_licenseslist[Label]
 
@@ -2451,10 +2519,10 @@ executablebool
 localbool
 
 messagestr
-
-namestr
-
-output_licensesLicense
+
+namestr(
+
+output_licenses	list[str]
 
 output_to_bindirbool
 
@@ -2463,8 +2531,8 @@ executablebool
 restricted_tolist[Label]
 
 srcslist[Label]
-
-stampbool
+
+stampint"0
 
 tags	list[str]
 
@@ -2478,7 +2546,15 @@ toolchainslist[Label]
 transitive_configs	list[str]
 
 
-visibility	list[str]Ç
+visibility	list[str]
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]Ç
 j2objc_library"Ô
 C
 $cc_toolchain_typestr"("@bazel_tools//tools/cpp:toolchain_type"
@@ -2530,36 +2606,8 @@ C
 transitive_configs	list[str]
 
 
-visibility	list[str]Ç
-java_binary"Ú
-C
-$cc_toolchain_typestr"("@bazel_tools//tools/cpp:toolchain_type"
-#
-$config_dependencieslist[Label]
-@
-$grep_includesLabel"'"@bazel_tools//tools/cpp:grep-includes"
-G
-	$host_jdkLabel"3"@bazel_tools//tools/jdk:current_host_java_runtime"
-
-$is_executablebool
-F
-$jacocorunnerLabel"."@bazel_tools//tools/jdk:JacocoCoverageRunner"
-J
-$java_toolchainLabel"0"@bazel_tools//tools/jdk:current_java_toolchain"
-=
-$jvmLabel"."@bazel_tools//tools/jdk:current_java_runtime"
-;
-	$launcherLabel"'"@bazel_tools//tools/launcher:launcher"
-
-$testsupportLabel
-
-:action_listenerlist[Label]
-
-:cc_toolchainLabel
-
-:java_launcherLabel
-
-:java_pluginslist[Label]
+visibility	list[str]˚
+java_binary"Î
 "
 applicable_licenseslist[Label]
 
@@ -2606,8 +2654,8 @@ deploy_envlist[Label]
 
 
 main_classstr
-
-namestr
+
+namestr(
 
 output_licensesLicense
 
@@ -2639,18 +2687,16 @@ toolchainslist[Label]
 use_testrunnerbool
 
 
-visibility	list[str]ò
-java_import"à
-#
-$config_dependencieslist[Label]
-G
-	$host_jdkLabel"3"@bazel_tools//tools/jdk:current_host_java_runtime"
-J
-$java_toolchainLabel"0"@bazel_tools//tools/jdk:current_java_toolchain"
-
-$proguard_whitelisterLabel
+visibility	list[str]
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]∫
+java_import"™
 "
 applicable_licenseslist[Label]
 
@@ -2683,8 +2729,8 @@ J
 jarslist[Label](
 
 licensesLicense
-
-namestr
+
+namestr(
 
 	neverlinkbool
 
@@ -2703,22 +2749,16 @@ J
 transitive_configs	list[str]
 
 
-visibility	list[str]
-java_library"ﬂ
-#
-$config_dependencieslist[Label]
-G
-	$host_jdkLabel"3"@bazel_tools//tools/jdk:current_host_java_runtime"
-J
-$java_toolchainLabel"0"@bazel_tools//tools/jdk:current_java_toolchain"
-=
-$jvmLabel"."@bazel_tools//tools/jdk:current_java_runtime"
-
-$proguard_whitelisterLabel
+visibility	list[str]
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
 
-:action_listenerlist[Label]
-
-:java_pluginslist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]µ
+java_library"§
 "
 applicable_licenseslist[Label]
 
@@ -2751,8 +2791,8 @@ J
 	javacopts	list[str]
 
 licensesLicense
-
-namestr
+
+namestr(
 
 	neverlinkbool
 
@@ -2779,7 +2819,15 @@ J
 transitive_configs	list[str]
 
 
-visibility	list[str]•
+visibility	list[str]
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]•
 java_lite_proto_library"â
 #
 $config_dependencieslist[Label]
@@ -2831,12 +2879,8 @@ $:aspect_proto_toolchain_for_javaliteLabel
 transitive_configs	list[str]
 
 
-visibility	list[str]π
-java_package_configuration"ö
-#
-$config_dependencieslist[Label]
-
-:action_listenerlist[Label]
+visibility	list[str]ÿ
+java_package_configuration"π
 "
 applicable_licenseslist[Label]
 
@@ -2859,8 +2903,8 @@ visibility	list[str]π
 	javacopts	list[str]
 
 licensesLicense
-
-namestr
+
+namestr(
 
 output_licensesLicense
 
@@ -2875,22 +2919,20 @@ visibility	list[str]π
 transitive_configs	list[str]
 
 
-visibility	list[str]‰
-java_plugin"‘
+visibility	list[str]
+
+aspect_hintslist[Label]
 #
-$config_dependencieslist[Label]
-G
-	$host_jdkLabel"3"@bazel_tools//tools/jdk:current_host_java_runtime"
-J
-$java_toolchainLabel"0"@bazel_tools//tools/jdk:current_java_toolchain"
-=
-$jvmLabel"."@bazel_tools//tools/jdk:current_java_runtime"
-
-$proguard_whitelisterLabel
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
 
-:action_listenerlist[Label]
-
-:java_pluginslist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]©
+java_plugin"ô
 "
 applicable_licenseslist[Label]
 
@@ -2921,8 +2963,8 @@ J
 	javacopts	list[str]
 
 licensesLicense
-
-namestr
+
+namestr(
 
 	neverlinkbool
 
@@ -2945,6 +2987,50 @@ J
 srcslist[Label]
 
 tags	list[str]
+
+testonlybool
+
+transitive_configs	list[str]
+
+
+visibility	list[str]
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]—
+java_plugins_flag_alias"µ
+
+aspect_hintslist[Label]
+
+compatible_withlist[Label]
+
+deprecationstr
+
+distribs	list[str]
+
+features	list[str]
+
+generator_functionstr
+
+generator_locationstr
+
+generator_namestr
+
+licensesLicense
+
+namestr(
+
+package_metadatalist[Label]
+
+restricted_tolist[Label]
+
+tags	list[str]
+%
+target_compatible_withlist[Label]
 
 testonlybool
 
@@ -2997,12 +3083,8 @@ visibility	list[str]‹
 transitive_configs	list[str]
 
 
-visibility	list[str]õ
-java_runtime"ä
-#
-$config_dependencieslist[Label]
-
-:action_listenerlist[Label]
+visibility	list[str]∫
+java_runtime"©
 "
 applicable_licenseslist[Label]
 
@@ -3025,8 +3107,8 @@ visibility	list[str]õ
 	java_homestr
 
 licensesLicense
-
-namestr
+
+namestr(
 
 output_licensesLicense
 
@@ -3041,7 +3123,19 @@ visibility	list[str]õ
 transitive_configs	list[str]
 
 
-visibility	list[str]¥
+visibility	list[str]
+
+aspect_hintslist[Label]
+#
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
+
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]¥
 java_runtime_alias"ù
 #
 $config_dependencieslist[Label]
@@ -3075,55 +3169,8 @@ visibility	list[str]¥
 transitive_configs	list[str]
 
 
-visibility	list[str]†
-	java_test"í
-C
-$cc_toolchain_typestr"("@bazel_tools//tools/cpp:toolchain_type"
-N
-$collect_coverage_scriptLabel"+"@bazel_tools//tools/test:collect_coverage"
-#
-$config_dependencieslist[Label]
-@
-$grep_includesLabel"'"@bazel_tools//tools/cpp:grep-includes"
-G
-	$host_jdkLabel"3"@bazel_tools//tools/jdk:current_host_java_runtime"
-F
-$jacocorunnerLabel"."@bazel_tools//tools/jdk:JacocoCoverageRunner"
-J
-$java_toolchainLabel"0"@bazel_tools//tools/jdk:current_java_toolchain"
-=
-$jvmLabel"."@bazel_tools//tools/jdk:current_java_runtime"
-;
-	$launcherLabel"'"@bazel_tools//tools/launcher:launcher"
- 
-$test_runtimelist[Label]"[]
-B
-$test_setup_scriptLabel"%"@bazel_tools//tools/test:test_setup"
-?
-$test_wrapperLabel"'"@bazel_tools//tools/test:test_wrapper"
-
-$testsupportLabel
-M
-$xml_generator_scriptLabel"-"@bazel_tools//tools/test:test_xml_generator"
-;
-$xml_writerLabel"%"@bazel_tools//tools/test:xml_writer"
-
-:action_listenerlist[Label]
-
-:cc_toolchainLabel
-#
-:coverage_report_generatorLabel
-
-:coverage_supportLabel
-
-:java_launcherLabel
-
-:java_pluginslist[Label]
-
-:lcov_mergerLabel
-
-
-:run_underLabel
+visibility	list[str]≥	
+	java_test"•	
 "
 applicable_licenseslist[Label]
 
@@ -3171,8 +3218,8 @@ M
 
 
 main_classstr
-
-namestr
+
+namestr(
 
 pluginslist[Label]
 
@@ -3185,10 +3232,10 @@ main_classstr
 restricted_tolist[Label]
 
 runtime_depslist[Label]
-
-shard_countint"-1
-
-sizestr""medium"
+
+shard_countint
+
+sizestr
 
 srcslist[Label]
 
@@ -3199,7 +3246,7 @@ main_classstr
 
 test_classstr
 
-testonlybool"true
+testonlybool"True
 
 timeoutstr
 
@@ -3211,12 +3258,16 @@ toolchainslist[Label]
 use_testrunnerbool"true
 
 
-visibility	list[str]„
-java_toolchain"–
-#
-$config_dependencieslist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]Ç
+java_toolchain"Ô
 "
 applicable_licenseslist[Label]
 
@@ -3271,8 +3322,8 @@ $
 licensesLicense
 
 misc	list[str]
-
-namestr
+
+namestr(
 
 
 oneversionLabel
@@ -3314,7 +3365,19 @@ $
 
 visibility	list[str]
 
-xlint	list[str]∂
+xlint	list[str]
+
+aspect_hintslist[Label]
+#
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
+
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]∂
 java_toolchain_alias"ù
 #
 $config_dependencieslist[Label]
@@ -3348,19 +3411,13 @@ visibility	list[str]
 transitive_configs	list[str]
 
 
-visibility	list[str]Œ
+visibility	list[str]Ñ
 
-label_flag"ø
-#
-$config_dependencieslist[Label]
-
-:action_listenerlist[Label]
-
-:aliasLabel
+label_flag"ı
 "
 applicable_licenseslist[Label]
- 
-build_setting_defaultLabel(
+
+build_setting_defaultstr(
 
 compatible_withlist[Label]
 
@@ -3373,8 +3430,8 @@ label_flag"ø
 generator_locationstr
 
 generator_namestr
-
-namestr
+
+namestr(
 
 restricted_tolist[Label]
 
@@ -3385,18 +3442,22 @@ label_flag"ø
 transitive_configs	list[str]
 
 
-visibility	list[str]—
-label_setting"ø
-#
-$config_dependencieslist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]
+
+helpstr
 
-:action_listenerlist[Label]
-
-:aliasLabel
+package_metadatalist[Label]
+
+scopestr""universal"
+%
+target_compatible_withlist[Label]á
+label_setting"ı
 "
 applicable_licenseslist[Label]
- 
-build_setting_defaultLabel(
+
+build_setting_defaultstr(
 
 compatible_withlist[Label]
 
@@ -3409,8 +3470,8 @@ visibility	list[str]—
 generator_locationstr
 
 generator_namestr
-
-namestr
+
+namestr(
 
 restricted_tolist[Label]
 
@@ -3421,7 +3482,17 @@ visibility	list[str]—
 transitive_configs	list[str]
 
 
-visibility	list[str]ì
+visibility	list[str]
+
+aspect_hintslist[Label]
+
+helpstr
+
+package_metadatalist[Label]
+
+scopestr""universal"
+%
+target_compatible_withlist[Label]ì
 local_config_platform"z
 
 generator_functionstr
@@ -3432,7 +3503,49 @@ visibility	list[str]ì
 
 namestr
 
-repo_mappingdict[str, str]ß
+repo_mappingdict[str, str]«
+memprof_profile"≥
+
+aspect_hintslist[Label]
+
+compatible_withlist[Label]
+
+deprecationstr
+
+distribs	list[str]
+#
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
+
+features	list[str]
+
+generator_functionstr
+
+generator_locationstr
+
+generator_namestr
+
+licensesLicense
+
+namestr(
+
+package_metadatalist[Label]
+
+restricted_tolist[Label]
+
+tags	list[str]
+%
+target_compatible_withlist[Label]
+
+testonlybool
+
+transitive_configs	list[str]
+
+
+visibility	list[str]ß
 ninja_build"ó
 #
 $config_dependencieslist[Label]
@@ -3523,14 +3636,8 @@ ninja_srcslist[Label]
 
 visibility	list[str]
 
-working_directorystrı
-objc_import"Â
-#
-$config_dependencieslist[Label]
-@
-$grep_includesLabel"'"@bazel_tools//tools/cpp:grep-includes"
-
-:action_listenerlist[Label]
+working_directorystr“
+objc_import"¬
 
 
 alwayslinkbool
@@ -3558,8 +3665,8 @@ alwayslinkbool
 includes	list[str]
 
 licensesLicense
-
-namestr
+
+namestr(
 
 restricted_tolist[Label]
 
@@ -3581,26 +3688,20 @@ sdk_dylibs	list[str]
 
 visibility	list[str]
  
-weak_sdk_frameworks	list[str]ù
-
-objc_library"å
-
-C
-$cc_toolchain_typestr"("@bazel_tools//tools/cpp:toolchain_type"
+weak_sdk_frameworks	list[str]
+
+aspect_hintslist[Label]
 #
-$config_dependencieslist[Label]
-@
-$grep_includesLabel"'"@bazel_tools//tools/cpp:grep-includes"
-5
-$libtoolLabel"""@bazel_tools//tools/objc:libtool"
-?
-$xcrunwrapperLabel"'"@bazel_tools//tools/objc:xcrunwrapper"
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
 
-:action_listenerlist[Label]
-
-:cc_toolchainLabel
-
-:xcode_configLabel
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]≈
+objc_library"¥
 
 
 alwayslinkbool
@@ -3645,8 +3746,8 @@ alwayslinkbool
 module_mapLabel
 
 module_namestr
-
-namestr
+
+namestr(
 
 non_arc_srcslist[Label]
 
@@ -3679,12 +3780,16 @@ toolchainslist[Label]
 
 visibility	list[str]
  
-weak_sdk_frameworks	list[str]†
-platform"ì
-#
-$config_dependencieslist[Label]
+weak_sdk_frameworks	list[str]
+
+aspect_hintslist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]Ç
+platform"ı
 "
 applicable_licenseslist[Label]
  
@@ -3711,18 +3816,73 @@ visibility	list[str]
 host_platformbool
 
 licensesLicense
-
-namestr
+
+namestr(
 
 os_constraintslist[Label]
 
 parentslist[Label]
 "
 remote_execution_propertiesstr
-
-tags	list[str]"[]
+
+tags	list[str]"
+["manual"]
 
 target_platformbool
+
+testonlybool
+
+transitive_configs	list[str]
+
+
+visibility	list[str]
+$
+allowed_toolchain_types	list[str]
+
+aspect_hintslist[Label]
+
+check_toolchain_typesbool
+
+flags	list[str]
+É
+missing_toolchain_errorstr"c"For more information on platforms or toolchains see https://bazel.build/concepts/platforms-intro."
+ 
+required_settingslist[Label] 
+propeller_optimize"≥
+
+aspect_hintslist[Label]
+
+compatible_withlist[Label]
+
+deprecationstr
+
+distribs	list[str]
+#
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
+
+features	list[str]
+
+generator_functionstr
+
+generator_locationstr
+
+generator_namestr
+
+licensesLicense
+
+namestr(
+
+package_metadatalist[Label]
+
+restricted_tolist[Label]
+
+tags	list[str]
+%
+target_compatible_withlist[Label]
 
 testonlybool
 
@@ -4316,15 +4476,63 @@ toolchainslist[Label]
 transitive_configs	list[str]
 
 
-visibility	list[str]É
-
-test_suite"Ù
-#
-$config_dependencieslist[Label]
+visibility	list[str]„
+starlark_doc_extract" 
+!
+allow_unused_doc_commentsbool
+
+aspect_hintslist[Label]
 
-$implicit_testslist[Label]
+compatible_withlist[Label]
+
+datalist[Label]
+
+deprecationstr
+
+depslist[Label]
+
+distribs	list[str]
+#
+exec_compatible_withlist[Label]
+4
+exec_group_compatible_withdict[str, list[Label]]
+!
+exec_propertiesdict[str, str]
+
+features	list[str]
+
+generator_functionstr
+
+generator_locationstr
+
+generator_namestr
+
+licensesLicense
+
+namestr(
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+
+render_main_repo_namebool
+
+restricted_tolist[Label]
+
+srcLabel(
+
+symbol_names	list[str]
+
+tags	list[str]
+%
+target_compatible_withlist[Label]
+
+testonlybool
+
+transitive_configs	list[str]
+
+
+visibility	list[str]Ñ
+
+test_suite"ı
 "
 applicable_licenseslist[Label]
 
@@ -4343,26 +4551,28 @@ test_suite"Ù
 generator_namestr
 
 licensesLicense
-
-namestr
+
+namestr(
 
 restricted_tolist[Label]
 
 tags	list[str]
 
-testonlybool"true
+testonlybool"True
 
 testslist[Label]
 
 transitive_configs	list[str]
 
 
-visibility	list[str]™
-	toolchain"ú
-#
-$config_dependencieslist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]ı
+	toolchain"Á
 "
 applicable_licenseslist[Label]
 
@@ -4383,10 +4593,11 @@ visibility	list[str]™
 generator_namestr
 
 licensesLicense
-
-namestr
-
-tags	list[str]"[]
+
+namestr(
+
+tags	list[str]"
+["manual"]
 %
 target_compatible_withlist[Label]
 
@@ -4399,12 +4610,16 @@ visibility	list[str]™
 transitive_configs	list[str]
 
 
-visibility	list[str]ü
-toolchain_type"å
-#
-$config_dependencieslist[Label]
+visibility	list[str]
+
+aspect_hintslist[Label]
 
-:action_listenerlist[Label]
+package_metadatalist[Label]
+
+target_settingslist[Label]
+'
+use_target_platform_constraintsbool◊
+toolchain_type"ƒ
 "
 applicable_licenseslist[Label]
 
@@ -4419,8 +4634,8 @@ visibility	list[str]ü
 generator_locationstr
 
 generator_namestr
-
-namestr
+
+namestr(
 
 restricted_tolist[Label]
 
@@ -4431,7 +4646,15 @@ visibility	list[str]ü
 transitive_configs	list[str]
 
 
-visibility	list[str]È
+visibility	list[str]
+
+aspect_hintslist[Label]
+
+no_match_errorstr
+
+package_metadatalist[Label]
+%
+target_compatible_withlist[Label]È
 xcode_config"ÿ
 #
 $config_dependencieslist[Label]

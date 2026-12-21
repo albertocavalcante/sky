@@ -1,0 +1,55 @@
+name: Bazel Builtins Regeneration
+
+on:
+  pull_request:
+    paths:
+      - 'tools/extract-bazel-builtins/**'
+      - 'internal/starlark/builtins/loader/data/proto/bazel_build.pb'
+      - '.github/workflows/refresh-bazel-builtins.yml'
+      - '.bazelversion'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  regenerate:
+    # This job mints private module tokens and executes checkout code. Fork PRs
+    # must not run it; their unprivileged checks run elsewhere.
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    name: Regenerate Bazel builtin data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-scratch
+      - uses: ./.github/actions/setup-cst-private-auth
+      - uses: ./.github/actions/setup-go-verified
+      - name: Download pinned Bazel 9.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            https://releases.bazel.build/9.0.0/release/bazel-9.0.0-linux-x86_64 \
+            --output "$SKY_CI_BIN/bazel"
+          chmod 755 "$SKY_CI_BIN/bazel"
+      - name: Test extractor and regenerate data
+        run: |
+          printf 'Checkout commit: %s\n' "$(git rev-parse HEAD)"
+          bazel --version
+          sha256sum "$SKY_CI_BIN/bazel"
+          go test ./tools/extract-bazel-builtins
+          bash tools/extract-bazel-builtins/regenerate.sh "$SKY_CI_SCRATCH/bazel-builtins"
+      - name: Verify regenerated artifacts
+        run: |
+          cmp "$SKY_CI_SCRATCH/bazel-builtins/bazel_build.pb" internal/starlark/builtins/loader/data/proto/bazel_build.pb
+          cmp "$SKY_CI_SCRATCH/bazel-builtins/native_rules.go" internal/starlark/dialects/predeclared/native_rules.go
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bazel-builtins
+          path: ${{ env.SKY_CI_SCRATCH }}/bazel-builtins
+          if-no-files-found: error
+          retention-days: 3

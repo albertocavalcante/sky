@@ -1,3 +1,6 @@
 # Formatter corpus fixtures keep their bytes exactly as committed (deliberate
 # trailing whitespace, tabs, missing final newlines).
 /internal/starlark/formatter/testdata/corpus/** -text -whitespace
+
+# Serialized builtin data is a binary protobuf.
+internal/starlark/builtins/loader/data/proto/*.pb binary
