@@ -112,3 +112,21 @@ func TestFixContentReportsPassLimit(t *testing.T) {
 		t.Errorf("got error %v", err)
 	}
 }
+
+func TestFixContentIgnoresNoOpConflicts(t *testing.T) {
+	registry := NewRegistry()
+	rule := &Rule{Name: "overlap", Run: func(pass *Pass) (any, error) {
+		if string(pass.Content) == "x = 1\n" {
+			pass.Report(Finding{Replacement: &Replacement{Start: 4, End: 5, Content: "1"}})
+			pass.Report(Finding{Replacement: &Replacement{Start: 4, End: 5, Content: "2"}})
+		}
+		return nil, nil
+	}}
+	if err := registry.Register(rule); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := NewDriver(registry).FixContent(context.Background(), "x.bzl", []byte("x = 1\n"), 10)
+	if err != nil || string(got.FixedContent) != "x = 2\n" {
+		t.Fatalf("got %q, error %v", got.FixedContent, err)
+	}
+}

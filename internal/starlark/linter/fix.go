@@ -54,7 +54,8 @@ func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
 	// Filter out nil fixes and validate
 	var validFixes []*Replacement
 	for _, fix := range fixes {
-		if fix != nil && fix.Start >= 0 && fix.End >= fix.Start && fix.End <= len(content) {
+		if fix != nil && fix.Start >= 0 && fix.End >= fix.Start && fix.End <= len(content) &&
+			!bytes.Equal(content[fix.Start:fix.End], []byte(fix.Content)) {
 			validFixes = append(validFixes, fix)
 		}
 	}
