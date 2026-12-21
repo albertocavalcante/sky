@@ -23,7 +23,8 @@ awk '/^    - name: Run tests$/ { step=1 } step && /^      run: \|$/ { run=1; nex
 awk -v "want=    default: ''" '/^  timeout:$/ { in_timeout=1; next } in_timeout && /^    default:/ { if ($0 != want) exit 1; found=1; exit } END { if (!found) exit 1 }' "$here/action.yml"
 INPUT_TIMEOUT='' bash "$tmp/run.sh"
 if grep -q '^<-timeout=' "$TEST_ARGS"; then
-  echo 'empty timeout overrides config' >&2; exit 1
+  echo 'empty timeout overrides config' >&2
+  exit 1
 fi
 grep -Fxq "<some path;\$(bad)>" "$TEST_ARGS"
 INPUT_TIMEOUT='2m' bash "$tmp/run.sh"
