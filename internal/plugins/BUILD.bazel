@@ -50,7 +50,17 @@ go_test(
         "wasi_fs_unix_test.go",
         "wasi_guest_test.go",
         "workspace_test.go",
-    ],
+    ] + select({
+        "@rules_go//go/platform:windows": [
+            "replace_windows_test.go",
+        ],
+        "//conditions:default": [],
+    }),
     embed = [":plugins"],
-    deps = ["@com_github_tetratelabs_wazero//:wazero"],
+    deps = ["@com_github_tetratelabs_wazero//:wazero"] + select({
+        "@rules_go//go/platform:windows": [
+            "@org_golang_x_sys//windows",
+        ],
+        "//conditions:default": [],
+    }),
 )
