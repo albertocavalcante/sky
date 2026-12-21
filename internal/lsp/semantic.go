@@ -132,12 +132,13 @@ func tokenizeContentWith(content string, overlapping bool, rules builtins.Semant
 	// Build global scope
 	globalScope := NewScope(nil)
 	globalScope.rules = rules
+	globalScope.lines = newLineIndex(content)
 
 	globalScope.bindings, _ = lexicalBindings(file)
 	globalScope.declarations = globalScope.bindings[file]
 
 	// Collect comments from all statements
-	tokens = append(tokens, collectComments(file.Stmt)...)
+	tokens = append(tokens, collectComments(file)...)
 
 	// Second pass: tokenize all statements
 	for _, stmt := range file.Stmt {
@@ -150,16 +151,15 @@ func tokenizeContentWith(content string, overlapping bool, rules builtins.Semant
 		tokens = dropDuplicateRanges(tokens)
 	}
 
-	return tokensToUTF16(tokens, content)
+	return tokensToUTF16(tokens, globalScope.lines)
 }
 
 // tokensToUTF16 converts token columns and lengths from rune counts (as
 // produced from buildtools positions) to UTF-16 code units, as LSP requires.
-func tokensToUTF16(tokens []SemanticToken, content string) []SemanticToken {
+func tokensToUTF16(tokens []SemanticToken, li *lineIndex) []SemanticToken {
 	if len(tokens) == 0 {
 		return tokens
 	}
-	li := newLineIndex(content)
 	for i := range tokens {
 		t := &tokens[i]
 		if int(t.Line) >= len(li.lines) {
@@ -173,99 +173,50 @@ func tokensToUTF16(tokens []SemanticToken, content string) []SemanticToken {
 	return tokens
 }
 
-// collectComments recursively collects all comments from statements.
-func collectComments(stmts []build.Expr) []SemanticToken {
+// collectComments visits every syntax node, including comments attached to
+// closing delimiters. A comment can be attached more than once.
+func collectComments(file *build.File) []SemanticToken {
 	var tokens []SemanticToken
-
-	for _, stmt := range stmts {
-		tokens = append(tokens, collectCommentsFromExpr(stmt)...)
-	}
-
-	return tokens
-}
-
-// collectCommentsFromExpr collects comments from an expression and its children.
-func collectCommentsFromExpr(expr build.Expr) []SemanticToken {
-	var tokens []SemanticToken
-	if expr == nil {
-		return tokens
-	}
-
-	// Get comments attached to this expression
-	comments := expr.Comment()
-
-	// Before comments
-	for _, c := range comments.Before {
-		tokens = append(tokens, tokenizeComment(c)...)
-	}
-
-	// Suffix comments (inline comments)
-	for _, c := range comments.Suffix {
-		tokens = append(tokens, tokenizeComment(c)...)
-	}
-
-	// After comments
-	for _, c := range comments.After {
-		tokens = append(tokens, tokenizeComment(c)...)
-	}
-
-	// Recursively collect from children based on expression type
-	switch e := expr.(type) {
-	case *build.DefStmt:
-		for _, param := range e.Params {
-			tokens = append(tokens, collectCommentsFromExpr(param)...)
-		}
-		for _, stmt := range e.Body {
-			tokens = append(tokens, collectCommentsFromExpr(stmt)...)
-		}
-	case *build.ForStmt:
-		tokens = append(tokens, collectCommentsFromExpr(e.Vars)...)
-		tokens = append(tokens, collectCommentsFromExpr(e.X)...)
-		for _, stmt := range e.Body {
-			tokens = append(tokens, collectCommentsFromExpr(stmt)...)
-		}
-	case *build.IfStmt:
-		tokens = append(tokens, collectCommentsFromExpr(e.Cond)...)
-		for _, stmt := range e.True {
-			tokens = append(tokens, collectCommentsFromExpr(stmt)...)
-		}
-		for _, stmt := range e.False {
-			tokens = append(tokens, collectCommentsFromExpr(stmt)...)
-		}
-	case *build.CallExpr:
-		tokens = append(tokens, collectCommentsFromExpr(e.X)...)
-		for _, arg := range e.List {
-			tokens = append(tokens, collectCommentsFromExpr(arg)...)
-		}
-	case *build.AssignExpr:
-		tokens = append(tokens, collectCommentsFromExpr(e.LHS)...)
-		tokens = append(tokens, collectCommentsFromExpr(e.RHS)...)
-	case *build.BinaryExpr:
-		tokens = append(tokens, collectCommentsFromExpr(e.X)...)
-		tokens = append(tokens, collectCommentsFromExpr(e.Y)...)
-	case *build.ListExpr:
-		for _, elem := range e.List {
-			tokens = append(tokens, collectCommentsFromExpr(elem)...)
-		}
-	case *build.DictExpr:
-		for _, entry := range e.List {
-			tokens = append(tokens, collectCommentsFromExpr(entry.Key)...)
-			tokens = append(tokens, collectCommentsFromExpr(entry.Value)...)
-		}
-	case *build.ReturnStmt:
-		if e.Result != nil {
-			tokens = append(tokens, collectCommentsFromExpr(e.Result)...)
-		}
-	case *build.LoadStmt:
-		tokens = append(tokens, collectCommentsFromExpr(e.Module)...)
-		for _, from := range e.From {
-			tokens = append(tokens, collectCommentsFromExpr(from)...)
-		}
-		for _, to := range e.To {
-			tokens = append(tokens, collectCommentsFromExpr(to)...)
+	seen := make(map[build.Position]bool)
+	add := func(comments []build.Comment) {
+		for _, c := range comments {
+			if !seen[c.Start] {
+				seen[c.Start] = true
+				tokens = append(tokens, tokenizeComment(c)...)
+			}
 		}
 	}
-
+	addEnd := func(end build.End) {
+		add(end.Comments.Before)
+		add(end.Comments.Suffix)
+		add(end.Comments.After)
+	}
+	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
+		c := expr.Comment()
+		add(c.Before)
+		add(c.Suffix)
+		add(c.After)
+		switch e := expr.(type) {
+		case *build.ListExpr:
+			addEnd(e.End)
+		case *build.CallExpr:
+			addEnd(e.End)
+		case *build.DictExpr:
+			addEnd(e.End)
+		case *build.SetExpr:
+			addEnd(e.End)
+		case *build.TupleExpr:
+			addEnd(e.End)
+		case *build.ParenExpr:
+			addEnd(e.End)
+		case *build.Comprehension:
+			addEnd(e.End)
+		case *build.LoadStmt:
+			addEnd(e.Rparen)
+		case *build.IfStmt:
+			addEnd(e.ElsePos)
+		}
+	})
 	return tokens
 }
 
@@ -295,7 +246,7 @@ func tokenizeStmt(stmt build.Expr, scope *Scope, content string) []SemanticToken
 	case *build.DefStmt:
 		tokens = append(tokens, tokenizeDefStmt(s, scope, content)...)
 	case *build.LoadStmt:
-		tokens = append(tokens, tokenizeLoadStmt(s, content)...)
+		tokens = append(tokens, tokenizeLoadStmt(s, scope.lines)...)
 	case *build.ForStmt:
 		tokens = append(tokens, tokenizeForStmt(s, scope, content)...)
 	case *build.IfStmt:
@@ -331,7 +282,7 @@ func tokenizeDefStmt(def *build.DefStmt, parentScope *Scope, content string) []S
 	})
 
 	// Function name
-	nameStart, _ := findIdentPosition(content, def.Name, start.Line, start.LineRune+4)
+	nameStart, _ := defNamePosition(parentScope.lines, def)
 	if nameStart.Line > 0 {
 		tokens = append(tokens, SemanticToken{
 			Line:      uint32(nameStart.Line - 1),
@@ -409,7 +360,7 @@ func tokenizeParameter(param build.Expr, scope *Scope, content string) []Semanti
 }
 
 // tokenizeLoadStmt tokenizes a load statement.
-func tokenizeLoadStmt(load *build.LoadStmt, content string) []SemanticToken {
+func tokenizeLoadStmt(load *build.LoadStmt, lines *lineIndex) []SemanticToken {
 	var tokens []SemanticToken
 
 	// "load" keyword
@@ -422,15 +373,8 @@ func tokenizeLoadStmt(load *build.LoadStmt, content string) []SemanticToken {
 		Modifiers: 0,
 	})
 
-	// Module path string
-	modStart, modEnd := load.Module.Span()
-	tokens = append(tokens, SemanticToken{
-		Line:      uint32(modStart.Line - 1),
-		StartChar: uint32(modStart.LineRune - 1),
-		Length:    uint32(modEnd.LineRune - modStart.LineRune),
-		Type:      TokenString,
-		Modifiers: 0,
-	})
+	// Module path may span multiple lines.
+	tokens = append(tokens, tokenizeString(load.Module, builtins.SemanticRules{}, lines)...)
 
 	// Imported symbols
 	for i, from := range load.From {
@@ -478,7 +422,7 @@ func tokenizeForStmt(f *build.ForStmt, parentScope *Scope, content string) []Sem
 	// "in" keyword - find it between vars and iterable
 	_, varsEnd := f.Vars.Span()
 	iterStart, _ := f.X.Span()
-	inPos := findKeywordPosition(content, "in", varsEnd.Line, varsEnd.LineRune, iterStart.Line, iterStart.LineRune)
+	inPos := findKeywordPosition(parentScope.lines, "in", varsEnd.Line, varsEnd.LineRune, iterStart.Line, iterStart.LineRune)
 	if inPos.Line > 0 {
 		tokens = append(tokens, SemanticToken{
 			Line:      uint32(inPos.Line - 1),
@@ -671,7 +615,7 @@ func tokenizeExpr(expr build.Expr, scope *Scope, content string) []SemanticToken
 		tokens = append(tokens, tokenizeExpr(e.X, scope, content)...)
 
 	case *build.StringExpr:
-		tokens = append(tokens, tokenizeString(e, scope.rules)...)
+		tokens = append(tokens, tokenizeString(e, scope.rules, scope.lines)...)
 
 	case *build.LiteralExpr:
 		start, end := e.Span()
@@ -817,7 +761,7 @@ func tokenizeIdent(ident *build.Ident, scope *Scope) []SemanticToken {
 
 // tokenizeString tokenizes a string literal.
 // For multi-line strings, we create separate tokens per line to avoid LSP issues.
-func tokenizeString(s *build.StringExpr, rules builtins.SemanticRules) []SemanticToken {
+func tokenizeString(s *build.StringExpr, rules builtins.SemanticRules, lines *lineIndex) []SemanticToken {
 	var tokens []SemanticToken
 
 	start, end := s.Span()
@@ -829,31 +773,18 @@ func tokenizeString(s *build.StringExpr, rules builtins.SemanticRules) []Semanti
 		}
 	}
 
-	// Handle multi-line strings: LSP expects each token to be on a single line
-	if start.Line == end.Line {
-		// Single line string - simple case
-		length := end.LineRune - start.LineRune
-		if length > 0 {
-			tokens = append(tokens, SemanticToken{
-				Line:      uint32(start.Line - 1),
-				StartChar: uint32(start.LineRune - 1),
-				Length:    uint32(length),
-				Type:      typ,
-				Modifiers: 0,
-			})
+	for line := start.Line; line <= end.Line; line++ {
+		from := 0
+		if line == start.Line {
+			from = start.LineRune - 1
 		}
-	} else {
-		// Multi-line string: tokenize the opening quote on the first line
-		// We can't easily determine line lengths without the content,
-		// so we use a conservative approach: just mark the start position
-		// with a reasonable length for the opening delimiter
-		tokens = append(tokens, SemanticToken{
-			Line:      uint32(start.Line - 1),
-			StartChar: uint32(start.LineRune - 1),
-			Length:    3, // Assume """ or ''' for multi-line
-			Type:      typ,
-			Modifiers: 0,
-		})
+		to := end.LineRune - 1
+		if line != end.Line {
+			to = utf8.RuneCountInString(lines.line(line - 1))
+		}
+		if to > from {
+			tokens = append(tokens, SemanticToken{Line: uint32(line - 1), StartChar: uint32(from), Length: uint32(to - from), Type: typ})
+		}
 	}
 
 	return tokens
@@ -914,65 +845,10 @@ func sortTokens(tokens []SemanticToken) {
 	})
 }
 
-// findIdentPosition finds the position of an identifier in content.
-// This is a helper for cases where AST doesn't give us exact positions.
-// startCol is 1-based rune offset.
-func findIdentPosition(content string, name string, startLine, startCol int) (build.Position, bool) {
-	lines := strings.Split(content, "\n")
-	if startLine <= 0 || startLine > len(lines) {
-		return build.Position{}, false
-	}
-
-	line := lines[startLine-1]
-	if startCol <= 0 {
-		startCol = 1
-	}
-
-	// Convert rune offset to byte offset
-	byteOffset := 0
-	runeCount := 0
-	for byteOffset < len(line) && runeCount < startCol-1 {
-		_, size := utf8.DecodeRuneInString(line[byteOffset:])
-		byteOffset += size
-		runeCount++
-	}
-
-	if byteOffset >= len(line) {
-		return build.Position{}, false
-	}
-
-	// Search for the identifier as a whole word
-	searchArea := line[byteOffset:]
-	idx := strings.Index(searchArea, name)
-	for idx != -1 {
-		absPos := byteOffset + idx
-		// Check if it's a standalone identifier (not part of another word)
-		beforeOK := absPos == 0 || !isIdentChar(line[absPos-1])
-		afterPos := absPos + len(name)
-		afterOK := afterPos >= len(line) || !isIdentChar(line[afterPos])
-		if beforeOK && afterOK {
-			// Convert byte position back to rune position
-			runePos := utf8.RuneCountInString(line[:absPos]) + 1 // 1-based
-			return build.Position{
-				Line:     startLine,
-				LineRune: runePos,
-			}, true
-		}
-		// Continue searching
-		nextIdx := strings.Index(searchArea[idx+1:], name)
-		if nextIdx == -1 {
-			break
-		}
-		idx = idx + 1 + nextIdx
-	}
-
-	return build.Position{}, false
-}
-
 // findKeywordPosition finds a keyword between two positions.
 // startCol and endCol are 1-based rune offsets.
-func findKeywordPosition(content string, keyword string, startLine, startCol, endLine, endCol int) build.Position {
-	lines := strings.Split(content, "\n")
+func findKeywordPosition(index *lineIndex, keyword string, startLine, startCol, endLine, endCol int) build.Position {
+	lines := index.lines
 
 	for lineNum := startLine; lineNum <= endLine && lineNum <= len(lines); lineNum++ {
 		lineText := lines[lineNum-1]
