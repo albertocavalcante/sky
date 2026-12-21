@@ -715,3 +715,31 @@ func TestSemanticTokensMultilineProviderLabel(t *testing.T) {
 		t.Fatalf("unexpected label tokens: %+v", tokens)
 	}
 }
+
+func TestSemanticTokensIfElifElseRanges(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		want          []SemanticToken
+	}{
+		{"elif chain", "def f(x):\n    if x == 1:\n        pass\n    elif x == 2:\n        pass\n    elif x == 3:\n        pass\n    else:\n        pass\n", []SemanticToken{{Line: 1, StartChar: 4, Length: 2, Type: TokenKeyword}, {Line: 3, StartChar: 4, Length: 4, Type: TokenKeyword}, {Line: 5, StartChar: 4, Length: 4, Type: TokenKeyword}, {Line: 7, StartChar: 4, Length: 4, Type: TokenKeyword}}},
+		{"else nested if", "def f(x):\r\n    if x:\r\n        pass\r\n    else:\r\n        if x:\r\n            pass\r\n", []SemanticToken{{Line: 1, StartChar: 4, Length: 2, Type: TokenKeyword}, {Line: 3, StartChar: 4, Length: 4, Type: TokenKeyword}, {Line: 4, StartChar: 8, Length: 2, Type: TokenKeyword}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tokens := filterByType(tokenizeContent(tc.content), TokenKeyword)
+			for _, want := range tc.want {
+				count := 0
+				for _, token := range tokens {
+					if token.Line == want.Line && token.StartChar == want.StartChar {
+						count++
+						if token != want {
+							t.Errorf("got %+v, want %+v", token, want)
+						}
+					}
+				}
+				if count != 1 {
+					t.Errorf("line %d: got %d tokens at column %d", want.Line, count, want.StartChar)
+				}
+			}
+		})
+	}
+}
