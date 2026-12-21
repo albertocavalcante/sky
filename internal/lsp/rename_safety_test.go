@@ -220,3 +220,21 @@ func TestRename_LocalAssignmentShadowsCallee(t *testing.T) {
 	lines, err := renameLines(t, code, 0, 7, "label")
 	requireRequestFailed(t, err, lines)
 }
+
+func TestRenameRefusalCallShapeRegression(t *testing.T) {
+	code := "def f(name):\n    return name\n\ng = f\ng(**kwargs)\n"
+	lines, err := renameLines(t, code, 0, 7, "label")
+	requireRequestFailed(t, err, lines)
+	if !strings.Contains(err.Error(), "g(**...)") {
+		t.Errorf("unexpected refusal: %v", err)
+	}
+}
+
+func TestRenameAttributeCollisionMessageRegression(t *testing.T) {
+	code := "def f(name, **kwargs):\n    return name\n\nobj = struct(fn = f)\nobj.fn(label = 1)\n"
+	lines, err := renameLines(t, code, 0, 7, "label")
+	requireRequestFailed(t, err, lines)
+	if !strings.Contains(err.Error(), "collid") {
+		t.Errorf("unexpected refusal: %v", err)
+	}
+}

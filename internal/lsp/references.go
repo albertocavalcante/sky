@@ -526,7 +526,7 @@ func keywordSites(file *build.File, target symbolTarget, newName string) (*lexic
 	}
 
 	var labels []*build.Ident
-	var unresolved, conflict, escaped string
+	var unresolved, conflict, escaped, attributeCollision string
 	resolver := newCallResolverScan(scan)
 	kwargs := hasKwargsParam(fn)
 	for _, call := range calls {
@@ -546,15 +546,19 @@ func keywordSites(file *build.File, target symbolTarget, newName string) (*lexic
 		case kind == calleeAttribute:
 			// An attribute of a value this file builds can hold fn once
 			// fn is used as a value.
-			if escapes && (rewrites || passesNew) && escaped == "" {
+			if escapes && rewrites && escaped == "" {
 				escaped = calleeName(call)
+			} else if escapes && passesNew && attributeCollision == "" {
+				attributeCollision = calleeName(call)
 			}
 			continue
 		case kind == calleeUnknown:
 			if unresolved != "" {
 				continue
 			}
-			if rewrites {
+			if len(own) == 0 && kwUnpack {
+				unresolved = calleeName(call) + "(**...)"
+			} else if rewrites {
 				unresolved = calleeName(call) + "(" + target.name + "=...)"
 			} else if passesNew {
 				unresolved = calleeName(call) + "(" + newName + "=...)"
@@ -580,6 +584,8 @@ func keywordSites(file *build.File, target symbolTarget, newName string) (*lexic
 		return scan, labels, fmt.Errorf("cannot rename parameter %q to %q: the call %s", target.name, newName, conflict)
 	case unresolved != "":
 		return scan, labels, fmt.Errorf("cannot safely rename parameter %q: the call %s cannot be resolved to a single function definition (the callee is shadowed, reassigned, aliased, a lambda or computed, or the call unpacks **kwargs), so its keyword argument could be left stale or wrongly changed", target.name, unresolved)
+	case attributeCollision != "":
+		return scan, labels, fmt.Errorf("cannot safely rename parameter %q to %q: the attribute call %s(%s=...) may reach its function and the keyword would collide with the renamed parameter", target.name, newName, attributeCollision, newName)
 	case escaped != "":
 		return scan, labels, fmt.Errorf("cannot safely rename parameter %q: its function is used as a value (stored or passed on), so the attribute call %s(...) may reach it and its keyword argument could be left stale", target.name, escaped)
 	}
