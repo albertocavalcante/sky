@@ -4,6 +4,9 @@ Tools for benchmarking starlark-go-x against upstream google/starlark-go.
 
 ## Quick Start
 
+The local `run-comparison.sh` below is a legacy exploratory tool that uses
+moving runtime references; it is not the immutable CI comparison.
+
 ```bash
 # Run full comparison (default: 5 iterations)
 ./tools/benchmark/run-comparison.sh
@@ -53,18 +56,34 @@ Generates a markdown report from raw benchmark files.
 
 ## GitHub Actions
 
-The benchmark workflow runs automatically on:
+The Benchmark workflow runs on changes under `internal/`,
+module manifests, benchmark tools, relevant setup actions, or the workflow.
+For same-repository pull requests it checks out the exact event base and head
+commits and runs the Sky benchmark suite on one Linux x64 runner, using the
+same Go version, CPU setting, sample count, and benchmark flags. Private
+modules and build outputs stay in the job's isolated scratch directory; no
+module or build cache is uploaded. Fork pull requests cannot use private
+module credentials and the comparison job is skipped.
 
-- Push to `main`/`trunk` (when `internal/starlark/**` changes)
-- Pull requests
-- Manual trigger (workflow_dispatch)
+The validator requires matching package/benchmark names, metrics, architecture,
+and complete numeric samples. A manifest selects packages whose test files and `testdata` match between the
+commits. Changed, added and removed packages are reported separately. The
+candidate's declared top-level benchmarks are listed with `go test -list` and
+must produce complete samples, or an explicit skip makes the result inconclusive.
+This cannot prove that every dynamic subbenchmark ran in a changed package;
+matched packages are checked against the base's observed subbenchmark names.
+If no packages match, the comparison is inconclusive. It fails if any candidate median ns/op is more
+than 30% above the base median. The artifact includes raw samples, source
+commits, Go environment, and module graphs. The manifest does not detect every possible external or generated workload input;
+inspect those changes before interpreting a comparison. A busy hosted runner can give
+noisy results, so this gate does not establish quiet-host overhead.
 
-**Manual trigger with upstream comparison:**
-
-1. Go to Actions → Benchmark
-2. Click "Run workflow"
-3. Check "Compare against upstream google/starlark-go"
-4. Download artifacts when complete
+A manual `compare_upstream` run uses pinned upstream and fork commits and the
+shared `BenchmarkProgram` workload. It checks the benchmark source and input
+fixture byte-for-byte. The validator refuses to compare them if their benchmark names, metrics, or sample
+counts differ. This legacy runtime comparison is distinct from the fork's
+controlled three-runtime harness and does not establish hook or budget overhead.
+Push and manual runs also collect a single Sky benchmark snapshot.
 
 ## Interpreting Results
 
