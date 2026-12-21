@@ -161,7 +161,8 @@ $ skyquery --output=json 'defs(//lib/...)'
 ```json
 {
   "query": "defs(//lib/...)",
-  "items": [
+  "count": 2,
+  "results": [
     {
       "type": "def",
       "name": "create_target",
@@ -175,8 +176,7 @@ $ skyquery --output=json 'defs(//lib/...)'
       "name": "validate_inputs",
       "file": "lib/targets.star",
       "line": 25,
-      "params": ["inputs"],
-      "docstring": ""
+      "params": ["inputs"]
     }
   ]
 }
@@ -214,7 +214,7 @@ skyquery 'filter("^[^_]", defs(//...))'
 
 ```bash
 # Find all external loads
-skyquery --output=json 'loads(//...)' | jq '.items[] | select(.module | startswith("@"))'
+skyquery --output=json 'loads(//...)' | jq '.results[] | select(.module | startswith("@"))'
 ```
 
 ### Count Functions per Directory
@@ -232,7 +232,7 @@ done
 ```bash
 # Get JSON and filter for empty docstrings
 skyquery --output=json 'defs(//...)' | \
-  jq '.items[] | select(.docstring == "") | .name'
+  jq '.results[] | select((.docstring // "") == "") | .name'
 ```
 
 ### Search for Specific Patterns
