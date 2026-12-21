@@ -168,6 +168,7 @@ test('stops only owned Bazel output bases before deleting scratch', (t) => {
   assert.equal(lines.length, 3);
   for (const [index, base] of ['bazel-output', 'bazel-probe/one/output', 'bazel-probe/two/output'].entries()) {
     assert.ok(lines[index].includes(`--output_base=${path.join(dir, base)}`));
+    assert.ok(lines[index].includes('--host_jvm_args=-Xmx2g'));
     assert.ok(lines[index].endsWith(' shutdown'));
   }
   assert.ok(!fs.existsSync(dir));

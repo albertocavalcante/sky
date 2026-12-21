@@ -153,17 +153,17 @@ jobs:
 
       - name: Check Bazel module declarations
         run: |
-          bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" mod tidy
+          bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" mod tidy
           git diff --exit-code -- MODULE.bazel
 
       - name: Check Gazelle metadata
-        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" run --jobs=2 //:gazelle -- -mode=diff
+        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" run --jobs=2 //:gazelle -- -mode=diff
 
       - name: Build all targets
-        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" build --jobs=2 //...
+        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" build --jobs=2 //...
 
       - name: Run all tests
-        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" test --jobs=2 --local_test_jobs=1 //... --test_output=errors
+        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" test --jobs=2 --local_test_jobs=1 //... --test_output=errors
 
   # ===========================================================================
   # Job 3: Lint

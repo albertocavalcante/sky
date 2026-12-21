@@ -29,6 +29,7 @@ function stopOwnedBazelServers(scratch) {
     execFileSync(bazel, [
       ...(ignoreRc ? ['--ignore_all_rc_files'] : []),
       `--output_base=${output}`,
+      "--host_jvm_args=-Xmx2g",
       `--host_jvm_args=-Djava.io.tmpdir=${path.join(scratch, tmp)}`,
       'shutdown',
     ], { timeout: 60000, stdio: 'inherit' });

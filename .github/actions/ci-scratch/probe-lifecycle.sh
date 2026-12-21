@@ -14,7 +14,8 @@ printf 'filegroup(name = "probe", srcs = ["input.txt"])\n' >"$workspace/BUILD.ba
 printf 'scratch lifecycle\n' >"$workspace/input.txt"
 
 command -v jcmd >/dev/null || {
-  echo 'jcmd is required to inspect the server temp property' >&2; exit 1
+  echo 'jcmd is required to inspect the server temp property' >&2
+  exit 1
 }
 first_pid=''
 for phase in one two; do
@@ -28,13 +29,14 @@ for phase in one two; do
     cd "$workspace"
     export TMPDIR="$tmp"
     "$bazel" --ignore_all_rc_files --output_base="$output" \
-      --host_jvm_args="-Djava.io.tmpdir=$tmp" build --jobs=2 //:probe
+      --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$tmp" build --jobs=2 //:probe
     "$bazel" --ignore_all_rc_files --output_base="$output" \
-      --host_jvm_args="-Djava.io.tmpdir=$tmp" query //:probe >/dev/null
+      --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$tmp" query //:probe >/dev/null
   )
   pid=$(cat "$output/server/server.pid.txt")
   [[ "$pid" =~ ^[1-9][0-9]*$ ]] || {
-    echo "invalid Bazel server PID for $phase" >&2; exit 1
+    echo "invalid Bazel server PID for $phase" >&2
+    exit 1
   }
   # Print only the selected property; never emit the server's full properties.
   actual=$(TMPDIR="$tmp" timeout 20s jcmd "$pid" VM.system_properties | awk -F= '$1 == "java.io.tmpdir" {print substr($0, index($0, "=") + 1)}')
@@ -51,10 +53,12 @@ for phase in one two; do
   (
     cd "$workspace"
     TMPDIR="$tmp" "$bazel" --ignore_all_rc_files --output_base="$output" \
-      --host_jvm_args="-Djava.io.tmpdir=$tmp" shutdown
+      --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$tmp" shutdown
   )
   for ((attempt = 0; attempt < 100; attempt++)); do
-    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    if ! kill -0 "$pid" 2>/dev/null; then
+      break
+    fi
     sleep 0.1
   done
   if kill -0 "$pid" 2>/dev/null; then
