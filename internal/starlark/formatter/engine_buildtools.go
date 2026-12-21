@@ -32,7 +32,14 @@ func (buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]b
 		}
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
-	return build.Format(f), nil
+	out := build.Format(f)
+	// The upstream printer can emit invalid syntax (for example, a trailing
+	// comma in an unparenthesized tuple subscript). Validate every result
+	// before callers can write it to disk.
+	if _, err := parse(out, path, kind); err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
+	}
+	return out, nil
 }
 
 // parse parses source code using the appropriate buildtools parser based

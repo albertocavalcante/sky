@@ -1,6 +1,7 @@
 package formatter_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -22,7 +23,8 @@ import (
 //   - input that does not parse: buildtools returns an error (it uses the same
 //     parser); the CST parser may accept a different syntax, so it must not panic
 //   - input that parses: formatting succeeds, the output parses, and
-//     formatting the output again returns it unchanged
+//     formatting the output again returns it unchanged; buildtools may instead
+//     reject output that its own parser cannot accept
 //
 // A failing input that is tracked by an issue belongs in knownFailures and in
 // testdata/fuzz/<target>. Go's corpus file format cannot carry comments, so the
@@ -70,9 +72,12 @@ func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
 	if isKnownFailure(e, kind, "idempotent", data) {
 		return
 	}
-	out, ok := checkIdempotent(t, e, data, kind)
-	if !ok {
-		t.Fatalf("%s/%s: rejected input that parses\ninput: %q", e.Name(), kind, data)
+	out, err := checkIdempotent(t, e, data, kind)
+	if e == formatter.Buildtools && errors.Is(err, formatter.ErrInvalidFormattedOutput) {
+		return
+	}
+	if err != nil {
+		t.Fatalf("%s/%s: rejected input that parses: %v\ninput: %q", e.Name(), kind, err, data)
 	}
 	if !isKnownFailure(e, kind, "parses", data) {
 		checkOutputParses(t, e, data, out, kind)

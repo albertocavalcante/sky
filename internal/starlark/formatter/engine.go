@@ -28,6 +28,10 @@ type Engine interface {
 // usually fall back to a different engine.
 var ErrEngineDoesNotSupport = errors.New("formatter: engine does not support this file kind")
 
+// ErrInvalidFormattedOutput means the formatter could not produce parseable
+// output from an accepted input. Callers must not write the result.
+var ErrInvalidFormattedOutput = errors.New("formatter: invalid formatted output")
+
 // Default is the engine selected when no explicit engine is requested.
 //
 // Currently Buildtools (upstream-stable). Will flip to CST — partially

@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/url"
 	"strings"
@@ -34,6 +35,9 @@ func (s *Server) handleFormatting(ctx context.Context, params json.RawMessage) (
 	formatted, err := formatter.Format([]byte(doc.Content), path, formatter.DetectKind(path))
 	if err != nil {
 		log.Printf("formatting error: %v", err)
+		if errors.Is(err, formatter.ErrInvalidFormattedOutput) {
+			return nil, err
+		}
 		// A syntax error, or tab indentation the formatter does not accept,
 		// is already published as a diagnostic: return no edits instead of
 		// interrupting the editor with an error on every save.

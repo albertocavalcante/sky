@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"context"
+	"errors"
 	"log"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -258,7 +259,7 @@ func indentationDiagnostics(content, path string) []protocol.Diagnostic {
 				"until the file indents consistently with spaces or tabs.",
 		}}
 	case ind.HasTabs && !ind.Rejected:
-		if _, err := formatter.Format([]byte(content), path, formatter.DetectKind(path)); err != nil {
+		if _, err := formatter.Format([]byte(content), path, formatter.DetectKind(path)); err != nil && !errors.Is(err, formatter.ErrInvalidFormattedOutput) {
 			return []protocol.Diagnostic{{
 				Range:    rangeOf(ind.TabLine, ind.TabEndCol),
 				Severity: protocol.DiagnosticSeverityInformation,

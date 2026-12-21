@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -89,6 +90,18 @@ func TestFormattingMatchesSkyfmtForEveryFileKind(t *testing.T) {
 }
 
 // The motivating case, with literal expectations: the kind must change the output.
+func TestFormattingRejectsInvalidPrinterOutput(t *testing.T) {
+	const uri = "file:///tmp/does-not-exist-sky/BUILD"
+	const source = "x[1, # d\n2]\n"
+	s := tabTestServer(t, uri, source)
+	res, err := lspCall(t, s, "textDocument/formatting", protocol.DocumentFormattingParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+	})
+	if !errors.Is(err, formatter.ErrInvalidFormattedOutput) || res != nil {
+		t.Fatalf("formatting = %v, %v; want explicit rejection without edits", res, err)
+	}
+}
+
 func TestFormattingBuildFileIsMultiLineWithSortedDeps(t *testing.T) {
 	const want = "cc_binary(\n    name = \"a\",\n    deps = [\n        \"a\",\n        \"b\",\n    ],\n)\n"
 	got := lspFormat(t, "file:///tmp/does-not-exist-sky/pkg/BUILD", "cc_binary(name = \"a\", deps = [\"b\", \"a\"])\n")
