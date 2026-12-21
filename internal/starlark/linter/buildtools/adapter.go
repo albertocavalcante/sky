@@ -197,15 +197,44 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 		}
 	}
 
+	// Buildtools treats keyword argument names as provider uses. A shared
+	// insertion may contain both false and real names, so withhold the entire
+	// insertion when any of its findings is a keyword.
+	var keywordStarts map[int]bool
+	if strings.HasPrefix(name, "native-") {
+		keywordStarts = make(map[int]bool)
+		build.Walk(pristine, func(expr build.Expr, _ []build.Expr) {
+			call, ok := expr.(*build.CallExpr)
+			if !ok {
+				return
+			}
+			for _, arg := range call.List {
+				if a, ok := arg.(*build.AssignExpr); ok && a.Op == "=" {
+					if id, ok := a.LHS.(*build.Ident); ok {
+						start, _ := id.Span()
+						keywordStarts[start.Byte] = true
+					}
+				}
+			}
+		})
+	}
+	hasKeywordFinding := false
+	if keywordStarts != nil {
+		for _, f := range found {
+			if f != nil && keywordStarts[f.Start.Byte] {
+				hasKeywordFinding = true
+			}
+		}
+	}
 	facts := newFileFacts(pristine, content, name)
 	var fixes *fixSynthesizer
 	var findings []linter.Finding
 	for _, lf := range found {
-		if lf == nil || facts.disabledAt(lf.Start.Line) {
+		if lf == nil || facts.disabledAt(lf.Start.Line) || (strings.HasPrefix(name, "native-") && keywordStarts[lf.Start.Byte]) {
 			continue
 		}
 		finding := convertFinding(lf, name)
-		if len(lf.Replacement) > 0 {
+		if len(lf.Replacement) > 0 && !hasKeywordFinding && safeWarningFix(pristine, content, name, lf) {
 			if fixes == nil {
 				fixes = newFixSynthesizer(tree, facts, orig, tree.Stmt)
 			}
@@ -214,6 +243,61 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 		findings = append(findings, finding)
 	}
 	return findings, nil
+}
+
+// safeWarningFix withholds upstream rewrites whose preconditions are not proven.
+func safeWarningFix(tree *build.File, content []byte, name string, finding *warn.LinterFinding) bool {
+	if strings.HasPrefix(name, "native-") {
+		// Replacing native.x with x must not capture any existing binding in
+		// any scope. Conservatively treat any identifier as a possible binding.
+		natives := make(map[string]bool)
+		build.Walk(tree, func(expr build.Expr, _ []build.Expr) {
+			if dot, ok := expr.(*build.DotExpr); ok {
+				if x, ok := dot.X.(*build.Ident); ok && x.Name == "native" {
+					natives[dot.Name] = true
+				}
+			}
+		})
+		collision := false
+		build.Walk(tree, func(expr build.Expr, _ []build.Expr) {
+			switch x := expr.(type) {
+			case *build.Ident:
+				collision = collision || natives[x.Name]
+			case *build.DefStmt:
+				collision = collision || natives[x.Name]
+			}
+		})
+		if collision {
+			return false
+		}
+	}
+	switch name {
+	case "depset-iteration", "list-append", "keyword-positional-params":
+		// The upstream checks do not prove receiver type or callee binding.
+		return false
+	case "skylark-comment", "skylark-docstring":
+		// Upstream computes subsequent offsets against already expanded text and
+		// does not reliably recognize repository paths. Preserve such text.
+		text := strings.ToLower(string(content))
+		return strings.Count(text, "skylark") == 1 && !strings.Contains(text, "/")
+	case "attr-non-empty", "attr-single-file":
+		// Only literal booleans have the semantics assumed by buildtools.
+		safe := false
+		build.Walk(tree, func(expr build.Expr, _ []build.Expr) {
+			arg, ok := expr.(*build.AssignExpr)
+			if !ok {
+				return
+			}
+			start, _ := arg.Span()
+			if start.Byte != finding.Start.Byte {
+				return
+			}
+			id, ok := arg.RHS.(*build.Ident)
+			safe = ok && (id.Name == "True" || id.Name == "False")
+		})
+		return safe
+	}
+	return true
 }
 
 // treeCache hands each check a private parse of the file. A check that

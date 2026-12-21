@@ -568,3 +568,100 @@ func TestFixInsertionDoesNotEditSuppressedLine(t *testing.T) {
 		t.Errorf("insertion should be withheld: %+v", findings)
 	}
 }
+
+func TestUnsafeAttributeFixesAreWithheld(t *testing.T) {
+	for _, tc := range []struct{ rule, src string }{
+		{"attr-non-empty", "X = attr.label_list(non_empty = required)\n"},
+		{"attr-non-empty", "X = attr.label_list(non_empty = a if c else b)\n"},
+		{"attr-single-file", "X = attr.label(allow_files = [\".txt\"], single_file = flag)\n"},
+	} {
+		t.Run(tc.src, func(t *testing.T) {
+			fixes := fixesOf(t, allRulesDriver(t), "defs.bzl", tc.src, tc.rule)
+			if len(fixes) != 1 || fixes[0] != nil {
+				t.Fatalf("expected one finding without a fix; got %v", fixes)
+			}
+		})
+	}
+}
+
+func TestSkylarkTextUnsafeFixesAreWithheld(t *testing.T) {
+	for _, tc := range []struct{ rule, src string }{
+		{"skylark-comment", "# Skylark is Skylark, not SKYLARK skylark.\nx = 1\n"},
+		{"skylark-comment", "# see github.com/bazel-skylark/foo\nx = 1\n"},
+		{"skylark-docstring", "\"\"\"The Skylark API. Skylark rules; Skylark macros.\"\"\"\nx = 1\n"},
+	} {
+		t.Run(tc.src, func(t *testing.T) {
+			fixes := fixesOf(t, allRulesDriver(t), "defs.bzl", tc.src, tc.rule)
+			if len(fixes) == 0 {
+				t.Fatal("expected a finding")
+			}
+			for _, fix := range fixes {
+				if fix != nil {
+					t.Fatalf("unsafe fix: %+v", fix)
+				}
+			}
+		})
+	}
+}
+
+func TestNativeRuleBindingCollisionWithholdsFix(t *testing.T) {
+	for _, src := range []string{
+		"def cc_library(name, **kwargs):\n    native.cc_library(name = name, **kwargs)\n",
+		"load(\"//my:cc.bzl\", \"cc_library\")\n\nnative.cc_library(name = \"x\")\n",
+		"cc_library = 1\nnative.cc_library(name = \"x\")\n",
+		"def f(cc_library):\n    native.cc_library(name = \"x\")\n",
+	} {
+		file, err := build.ParseBzl("defs.bzl", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", func(string) ([]byte, error) { return nil, fmt.Errorf("not found") }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(findings) == 0 {
+			t.Fatalf("missing warning for %s", src)
+		}
+		for _, f := range findings {
+			if f.Replacement != nil {
+				t.Fatalf("unsafe fix for %s: %+v", src, f.Replacement)
+			}
+		}
+	}
+}
+
+func TestProviderKeywordIsNotAUse(t *testing.T) {
+	for _, tc := range []struct{ rule, src string }{
+		{"native-cc-info", "def f(**kw):\n    return kw\nX = f(CcInfo = 1)\n"},
+		{"native-java-info", "def f(ctx):\n    return struct(JavaInfo = ctx.attr.dep[MyInfo])\n"},
+	} {
+		file, err := build.ParseBzl("defs.bzl", []byte(tc.src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings, err := runWarning(nil, file, []byte(tc.src), tc.rule, buildtoolsCheck(tc.rule, func(string) ([]byte, error) { return nil, fmt.Errorf("not found") }))
+		if err != nil || len(findings) != 0 {
+			t.Fatalf("%s: findings=%+v err=%v", tc.rule, findings, err)
+		}
+	}
+}
+
+func TestUnprovenTypeAndCalleeFixesAreWithheld(t *testing.T) {
+	for _, tc := range []struct{ rule, src string }{
+		{"depset-iteration", "def f(files):\n    files = depset(files)\n    files = files.to_list()\n    return [x for x in files]\n"},
+		{"list-append", "def f():\n    deps = select({\"//conditions:default\": []})\n    deps += [\"//b\"]\n    return deps\n"},
+		{"keyword-positional-params", "def dir(root, x):\n    return root + x\nX = dir(x = 1, root = 2)\n"},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			fixes := fixesOf(t, allRulesDriver(t), "defs.bzl", tc.src, tc.rule)
+			if len(fixes) == 0 {
+				t.Fatal("expected a finding")
+			}
+			for _, fix := range fixes {
+				if fix != nil {
+					t.Fatalf("unsafe fix: %+v", fix)
+				}
+			}
+		})
+	}
+}
