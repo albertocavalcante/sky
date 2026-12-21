@@ -94,6 +94,11 @@ func (t *UnionType) String() string {
 	parts := make([]string, len(t.Types))
 	for i, typ := range t.Types {
 		parts[i] = typ.String()
+		if IsFunction(typ) {
+			// "|" binds tighter than "->": without parentheses, the next
+			// member would read as part of the function's return type.
+			parts[i] = "(" + parts[i] + ")"
+		}
 	}
 	return strings.Join(parts, " | ")
 }

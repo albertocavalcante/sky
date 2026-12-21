@@ -78,6 +78,9 @@ type inlayHintCollector struct {
 
 	// Track defined variables to avoid duplicate hints
 	defined map[string]bool
+
+	// scope holds the names that hide builtins at the current statement
+	scope *types.Scope
 }
 
 func newInlayHintCollector(content string, rng protocol.Range, config InlayHintConfig) *inlayHintCollector {
@@ -92,6 +95,7 @@ func newInlayHintCollector(content string, rng protocol.Range, config InlayHintC
 }
 
 func (c *inlayHintCollector) collect(file *build.File) []protocol.InlayHint {
+	c.scope = types.NewModuleScope(file.Stmt)
 	// Process all statements
 	for _, stmt := range file.Stmt {
 		c.collectStmt(stmt)
@@ -165,7 +169,7 @@ func (c *inlayHintCollector) collectAssignment(assign *build.AssignExpr) {
 
 	// If no explicit type, try inference
 	if typeRef == nil {
-		typeRef = types.InferExprType(assign.RHS)
+		typeRef = types.InferExprTypeInScope(assign.RHS, c.scope)
 	}
 
 	// Skip if unknown
@@ -178,9 +182,10 @@ func (c *inlayHintCollector) collectAssignment(assign *build.AssignExpr) {
 
 // collectFunction processes a function definition.
 func (c *inlayHintCollector) collectFunction(def *build.DefStmt) {
-	outer := c.defined
+	outer, outerScope := c.defined, c.scope
 	c.defined = make(map[string]bool)
-	defer func() { c.defined = outer }()
+	c.scope = outerScope.NewFunctionScope(def)
+	defer func() { c.defined, c.scope = outer, outerScope }()
 	if !c.config.ShowParameterTypes {
 		// Process body even if not showing parameter hints
 		for _, stmt := range def.Body {
@@ -224,7 +229,7 @@ func (c *inlayHintCollector) collectFunction(def *build.DefStmt) {
 // collectFor processes a for loop.
 func (c *inlayHintCollector) collectFor(f *build.ForStmt) {
 	// Try to infer loop variable type from iterable
-	iterType := types.InferExprType(f.X)
+	iterType := types.InferExprTypeInScope(f.X, c.scope)
 	elemType := types.IterElementType(iterType)
 
 	if c.config.ShowVariableTypes && elemType != nil && !elemType.IsUnknown() {

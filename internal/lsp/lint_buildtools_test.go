@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -169,5 +170,41 @@ func TestDistinctUnusedBindingsOnSameLineRemainVisible(t *testing.T) {
 	}
 	if len(positions) != 2 {
 		t.Fatalf("expected two distinct unused bindings, got %v", positions)
+	}
+}
+
+// TestUnusedLoadReportedOnce covers #374: skylint's "load" rule and skycheck's
+// "unused" both report an unused loaded symbol at its local name.
+func TestUnusedLoadReportedOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name, src string
+		want      []uint32 // columns of the findings on line 0
+	}{
+		{"plain", "load(\"//a:b.bzl\", \"unused_sym\")\n", []uint32{19}},
+		{"alias", "load(\"//a:b.bzl\", local = \"sym\")\n", []uint32{18}},
+		{"two symbols", "load(\"//a:b.bzl\", \"first\", \"second\")\n", []uint32{19, 28}},
+		{"one used", "load(\"//a:b.bzl\", \"first\", \"second\")\nfirst()\n", []uint32{28}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := NewServer(nil)
+			var got []uint32
+			for _, d := range s.computeDiagnostics(context.Background(), "file:///tmp/does-not-exist-sky/x.bzl", tc.src) {
+				code, ok := d.Code.Value.(string)
+				if !ok || (code != "load" && code != "unused") {
+					continue
+				}
+				if d.Source != "skylint" {
+					t.Errorf("kept %s/%s, want skylint's diagnostic", d.Source, code)
+				}
+				if d.Range.Start.Line != 0 {
+					t.Errorf("diagnostic on line %d, want 0", d.Range.Start.Line)
+				}
+				got = append(got, d.Range.Start.Character)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("unused load columns = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

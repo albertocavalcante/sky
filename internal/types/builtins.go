@@ -47,13 +47,13 @@ var builtinReturns = map[string]TypeRef{
 	// Aggregation (return type depends on args)
 	"min": Unknown(),
 	"max": Unknown(),
+	"abs": Unknown(),
 
 	// Output/control
 	"print": None(),
 	"fail":  None(),
 
 	// String operations
-	"abs": Int(), // Could be float too
 	"ord": Int(),
 	"chr": Str(),
 }
@@ -242,8 +242,8 @@ var builtinSignatures = map[string]*BuiltinSignature{
 	},
 	"abs": {
 		Name:       "abs",
-		Params:     []ParamType{{Name: "x", Type: Int()}},
-		ReturnType: Int(),
+		Params:     []ParamType{{Name: "x", Type: Unknown()}}, // int or float
+		ReturnType: Unknown(),
 		Doc:        "Return the absolute value.",
 	},
 }

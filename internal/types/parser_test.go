@@ -533,7 +533,8 @@ func TestParseType_ParenthesizedTypes(t *testing.T) {
 		{"(int | str) | None", "int | str | None"},
 		{"list[(int | str)]", "list[int | str]"},
 		{"(int | str) -> bool", "(int | str) -> bool"},
-		{"((int) -> str) | None", "(int) -> str | None"},
+		{"((int) -> str) | None", "((int) -> str) | None"},
+		{"(int) -> (str | None)", "(int) -> str | None"},
 		{"((int) -> str) -> bool", "((int) -> str) -> bool"},
 	}
 
@@ -558,6 +559,42 @@ func TestParseType_ParenthesizedTypes(t *testing.T) {
 		t.Run("invalid/"+input, func(t *testing.T) {
 			if got, err := ParseTypeString(input); err == nil {
 				t.Errorf("ParseTypeString(%q) = %q, want error", input, got.String())
+			}
+		})
+	}
+}
+
+// TestUnionString_FunctionMembersRoundTrip checks that printing a type and
+// parsing the result gives the same type. "->" extends over a following "|",
+// so a function member of a union needs parentheses.
+func TestUnionString_FunctionMembersRoundTrip(t *testing.T) {
+	tests := []struct{ input, want string }{
+		{"((int) -> str) | None", "((int) -> str) | None"},
+		{"(int) -> (str | None)", "(int) -> str | None"},
+		{"None | ((int) -> str)", "None | ((int) -> str)"},
+		{"((int) -> str) | ((str) -> int)", "((int) -> str) | ((str) -> int)"},
+		{"Optional[Callable[..., int]]", "((...) -> int) | None"},
+		{"((int) -> (str | None)) | bool", "((int) -> str | None) | bool"},
+		{"list[((int) -> str) | None]", "list[((int) -> str) | None]"},
+		{"(((int) -> str) | None) -> bool", "(((int) -> str) | None) -> bool"},
+		{"(int) -> (((str) -> bool) | None)", "(int) -> ((str) -> bool) | None"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.input, func(t *testing.T) {
+			first, err := ParseTypeString(tc.input)
+			if err != nil {
+				t.Fatalf("ParseTypeString(%q) error: %v", tc.input, err)
+			}
+			printed := first.String()
+			if printed != tc.want {
+				t.Errorf("ParseTypeString(%q) prints %q, want %q", tc.input, printed, tc.want)
+			}
+			second, err := ParseTypeString(printed)
+			if err != nil {
+				t.Fatalf("ParseTypeString(%q) error: %v", printed, err)
+			}
+			if !first.Equal(second) {
+				t.Errorf("%q printed as %q, which parses as a different type", tc.input, printed)
 			}
 		})
 	}

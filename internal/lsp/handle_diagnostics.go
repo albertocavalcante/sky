@@ -137,7 +137,10 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 	if findings, err := s.lintBufferContext(ctx, path, content); err == nil {
 		for _, f := range findings {
 			diagnostic := lintFindingToDiagnosticIn(content, f)
-			if f.Rule == "unused-variable" {
+			// Rule "load" reports unused loaded symbols. It also reports
+			// repeated loads, but at a later binding than the one the checker
+			// calls unused, so those never match below.
+			if f.Rule == "unused-variable" || f.Rule == "load" {
 				unusedBindings[diagnostic.Range.Start] = true
 			}
 			diagnostics = append(diagnostics, diagnostic)
