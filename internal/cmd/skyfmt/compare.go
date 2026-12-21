@@ -53,6 +53,7 @@ func comparePaths(paths []string, stdout, stderr io.Writer, kind filekind.Kind, 
 		}
 		files = append(files, expanded...)
 	}
+	files = uniquePaths(files)
 	if len(files) == 0 {
 		cli.Writeln(stderr, "skyfmt: no files to compare")
 		if discoveryErrors > 0 {

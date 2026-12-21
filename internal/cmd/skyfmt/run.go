@@ -233,6 +233,7 @@ func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.
 		files = append(files, expanded...)
 	}
 
+	files = uniquePaths(files)
 	if len(files) == 0 {
 		cli.Writeln(stderr, "skyfmt: no files to format")
 		if hasError {
@@ -289,6 +290,25 @@ func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.
 		return exitNeedsFormat
 	}
 	return exitOK
+}
+
+// uniquePaths avoids processing the same lexical path twice, while retaining
+// the first spelling for messages and diff headers.
+func uniquePaths(paths []string) []string {
+	seen := make(map[string]bool, len(paths))
+	result := make([]string, 0, len(paths))
+	for _, path := range paths {
+		key, err := filepath.Abs(path)
+		if err != nil {
+			key = filepath.Clean(path)
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		result = append(result, path)
+	}
+	return result
 }
 
 // expandPath expands a path to a list of files to format.
