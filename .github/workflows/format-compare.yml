@@ -78,6 +78,11 @@ jobs:
           tar -xzf "$SKY_CI_SCRATCH/just.tar.gz" -C "$SKY_CI_SCRATCH" just
           install -m 755 "$SKY_CI_SCRATCH/just" "$SKY_CI_BIN/just"
           "$SKY_CI_BIN/just" --version
+      - name: Fuzz formatter properties
+        run: |
+          go test -p=1 ./internal/starlark/formatter -run=^$ -fuzz=^FuzzFormatBuildtools$ -fuzztime=5s -parallel=1
+          go test -p=1 ./internal/starlark/formatter -run=^$ -fuzz=^FuzzFormatCST$ -fuzztime=5s -parallel=1
+
       - name: Run formatter compare
         shell: bash
         run: |
