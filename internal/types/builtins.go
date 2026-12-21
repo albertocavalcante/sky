@@ -16,6 +16,7 @@ var builtinReturns = map[string]TypeRef{
 	"int":   Int(),
 	"bool":  Bool(),
 	"float": Float(),
+	"bytes": Bytes(),
 
 	// Type constructors
 	"list":  List(Unknown()),
@@ -46,7 +47,6 @@ var builtinReturns = map[string]TypeRef{
 	// Aggregation (return type depends on args)
 	"min": Unknown(),
 	"max": Unknown(),
-	"sum": Int(), // Typically int, but could be float
 
 	// Output/control
 	"print": None(),
@@ -56,14 +56,12 @@ var builtinReturns = map[string]TypeRef{
 	"abs": Int(), // Could be float too
 	"ord": Int(),
 	"chr": Str(),
-	"hex": Str(),
-	"oct": Str(),
-	"bin": Str(),
 }
 
 // builtinSignatures provides detailed signatures for builtins.
 // Used for hover and signature help.
 var builtinSignatures = map[string]*BuiltinSignature{
+	"bytes": {Name: "bytes", Params: []ParamType{{Name: "x", Type: Unknown(), Optional: true}}, ReturnType: Bytes(), Doc: "Return a byte sequence."},
 	"len": {
 		Name:       "len",
 		Params:     []ParamType{{Name: "obj", Type: Unknown()}},
@@ -254,7 +252,7 @@ var builtinSignatures = map[string]*BuiltinSignature{
 // Returns nil if the function is not a known builtin.
 func BuiltinReturnType(name string) TypeRef {
 	if t, ok := builtinReturns[name]; ok {
-		return t
+		return cloneType(t)
 	}
 	return nil
 }
@@ -262,11 +260,70 @@ func BuiltinReturnType(name string) TypeRef {
 // GetBuiltinSignature returns the full signature of a builtin function.
 // Returns nil if the function is not a known builtin.
 func GetBuiltinSignature(name string) *BuiltinSignature {
-	return builtinSignatures[name]
+	sig := builtinSignatures[name]
+	if sig == nil {
+		return nil
+	}
+	copy := *sig
+	copy.Params = append([]ParamType(nil), sig.Params...)
+	for i := range copy.Params {
+		copy.Params[i].Type = cloneType(copy.Params[i].Type)
+	}
+	copy.ReturnType = cloneType(sig.ReturnType)
+	return &copy
 }
 
 // IsBuiltin returns true if the name is a known builtin function.
 func IsBuiltin(name string) bool {
 	_, ok := builtinReturns[name]
 	return ok
+}
+
+// cloneType prevents callers from mutating globally shared type metadata.
+func cloneType(t TypeRef) TypeRef {
+	switch v := t.(type) {
+	case *NamedType:
+		if v == nil {
+			return nil
+		}
+		c := *v
+		c.Args = make([]TypeRef, len(v.Args))
+		for i, arg := range v.Args {
+			c.Args[i] = cloneType(arg)
+		}
+		return &c
+	case *UnionType:
+		if v == nil {
+			return nil
+		}
+		c := *v
+		c.Types = make([]TypeRef, len(v.Types))
+		for i, arg := range v.Types {
+			c.Types[i] = cloneType(arg)
+		}
+		return &c
+	case *FunctionType:
+		if v == nil {
+			return nil
+		}
+		c := *v
+		c.Params = append([]ParamType(nil), v.Params...)
+		for i := range c.Params {
+			c.Params[i].Type = cloneType(c.Params[i].Type)
+		}
+		c.Return = cloneType(v.Return)
+		return &c
+	case *UnknownType:
+		if v == nil {
+			return nil
+		}
+		c := *v
+		return &c
+	case *NoneType:
+		return None()
+	case *AnyType:
+		return Any()
+	default:
+		return nil
+	}
 }

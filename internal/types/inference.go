@@ -1,6 +1,7 @@
 package types
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/bazelbuild/buildtools/build"
@@ -14,6 +15,9 @@ func InferExprType(expr build.Expr) TypeRef {
 	}
 
 	switch e := expr.(type) {
+	case *build.ParenExpr:
+		return InferExprType(e.X)
+
 	case *build.LiteralExpr:
 		return inferLiteral(e)
 
@@ -99,12 +103,11 @@ func inferList(e *build.ListExpr) TypeRef {
 		return List(Unknown())
 	}
 
-	// Infer element type from first element
-	elemType := InferExprType(e.List[0])
-
-	// Optionally, check if all elements have the same type
-	// For simplicity, we just use the first element's type
-	return List(elemType)
+	var types []TypeRef
+	for _, elem := range e.List {
+		types = append(types, InferExprType(elem))
+	}
+	return List(Union(types...))
 }
 
 // inferDict infers the type of a dict literal.
@@ -113,12 +116,12 @@ func inferDict(e *build.DictExpr) TypeRef {
 		return Dict(Unknown(), Unknown())
 	}
 
-	// Infer from first key-value pair
-	first := e.List[0]
-	keyType := InferExprType(first.Key)
-	valType := InferExprType(first.Value)
-
-	return Dict(keyType, valType)
+	var keys, values []TypeRef
+	for _, item := range e.List {
+		keys = append(keys, InferExprType(item.Key))
+		values = append(values, InferExprType(item.Value))
+	}
+	return Dict(Union(keys...), Union(values...))
 }
 
 // inferTuple infers the type of a tuple literal.
@@ -136,9 +139,11 @@ func inferSet(e *build.SetExpr) TypeRef {
 		return Set(Unknown())
 	}
 
-	// Infer element type from first element
-	elemType := InferExprType(e.List[0])
-	return Set(elemType)
+	var types []TypeRef
+	for _, elem := range e.List {
+		types = append(types, InferExprType(elem))
+	}
+	return Set(Union(types...))
 }
 
 // inferCall infers the type of a function call.
@@ -233,104 +238,98 @@ func inferCall(e *build.CallExpr) TypeRef {
 	return Unknown()
 }
 
-// inferMethodCall infers the type of a method call on an object.
+// stringMethods records return types for methods of known string receivers.
+var stringMethods = map[string]TypeRef{
+	"capitalize":   Str(),
+	"count":        Int(),
+	"endswith":     Bool(),
+	"find":         Int(),
+	"format":       Str(),
+	"index":        Int(),
+	"isalnum":      Bool(),
+	"isalpha":      Bool(),
+	"isdigit":      Bool(),
+	"islower":      Bool(),
+	"isspace":      Bool(),
+	"istitle":      Bool(),
+	"isupper":      Bool(),
+	"join":         Str(),
+	"lower":        Str(),
+	"lstrip":       Str(),
+	"partition":    Tuple(Str(), Str(), Str()),
+	"removeprefix": Str(),
+	"removesuffix": Str(),
+	"replace":      Str(),
+	"rfind":        Int(),
+	"rindex":       Int(),
+	"rpartition":   Tuple(Str(), Str(), Str()),
+	"rsplit":       List(Str()),
+	"rstrip":       Str(),
+	"split":        List(Str()),
+	"splitlines":   List(Str()),
+	"startswith":   Bool(),
+	"strip":        Str(),
+	"title":        Str(),
+	"upper":        Str(),
+}
+
+// inferMethodCall infers the return type for a known receiver.
 func inferMethodCall(dot *build.DotExpr, args []build.Expr) TypeRef {
+	recv, ok := InferExprType(dot.X).(*NamedType)
+	if !ok {
+		return Unknown()
+	}
 	method := dot.Name
-
-	// String methods
-	stringMethods := map[string]TypeRef{
-		"capitalize":   Str(),
-		"count":        Int(),
-		"endswith":     Bool(),
-		"find":         Int(),
-		"format":       Str(),
-		"index":        Int(),
-		"isalnum":      Bool(),
-		"isalpha":      Bool(),
-		"isdigit":      Bool(),
-		"islower":      Bool(),
-		"isspace":      Bool(),
-		"istitle":      Bool(),
-		"isupper":      Bool(),
-		"join":         Str(),
-		"lower":        Str(),
-		"lstrip":       Str(),
-		"partition":    Tuple(Str(), Str(), Str()),
-		"removeprefix": Str(),
-		"removesuffix": Str(),
-		"replace":      Str(),
-		"rfind":        Int(),
-		"rindex":       Int(),
-		"rpartition":   Tuple(Str(), Str(), Str()),
-		"rsplit":       List(Str()),
-		"rstrip":       Str(),
-		"split":        List(Str()),
-		"splitlines":   List(Str()),
-		"startswith":   Bool(),
-		"strip":        Str(),
-		"title":        Str(),
-		"upper":        Str(),
-	}
-
-	if ret, ok := stringMethods[method]; ok {
-		// Check if the receiver is a string
-		recvType := InferExprType(dot.X)
-		if _, isStr := recvType.(*NamedType); isStr {
-			if recvType.String() == "str" {
-				return ret
-			}
-		}
-	}
-
-	// List methods
-	switch method {
-	case "append", "extend", "insert", "remove", "clear", "reverse":
-		return None()
-	case "pop":
-		// list.pop() -> element, dict.pop(k) -> value; unknown receiver -> Unknown.
-		recvType := InferExprType(dot.X)
-		if elemType := ElementType(recvType); elemType != nil {
-			return elemType
+	if recv.Name == "str" {
+		if ret, ok := stringMethods[method]; ok {
+			return cloneType(ret)
 		}
 		return Unknown()
-	case "index":
-		return Int()
-	case "count":
-		return Int()
-	case "copy":
-		return InferExprType(dot.X)
 	}
-
-	// Dict methods
-	switch method {
-	case "get":
-		recvType := InferExprType(dot.X)
-		if named, ok := recvType.(*NamedType); ok && named.Name == "dict" && len(named.Args) > 1 {
-			// Could return value type or None
-			return Union(named.Args[1], None())
+	if recv.Name == "list" {
+		switch method {
+		case "append", "extend", "insert", "remove", "clear", "reverse":
+			return None()
+		case "pop":
+			if len(recv.Args) > 0 {
+				return recv.Args[0]
+			}
+			return Unknown()
+		case "index", "count":
+			return Int()
+		case "copy":
+			return recv
 		}
-	case "keys":
-		recvType := InferExprType(dot.X)
-		if named, ok := recvType.(*NamedType); ok && named.Name == "dict" && len(named.Args) > 0 {
-			return List(named.Args[0])
-		}
-		return List(Unknown())
-	case "values":
-		recvType := InferExprType(dot.X)
-		if named, ok := recvType.(*NamedType); ok && named.Name == "dict" && len(named.Args) > 1 {
-			return List(named.Args[1])
-		}
-		return List(Unknown())
-	case "items":
-		recvType := InferExprType(dot.X)
-		if named, ok := recvType.(*NamedType); ok && named.Name == "dict" && len(named.Args) > 1 {
-			return List(Tuple(named.Args[0], named.Args[1]))
-		}
-		return List(Tuple(Unknown(), Unknown()))
-	case "update", "setdefault", "popitem", "clear":
-		return None()
 	}
-
+	if recv.Name == "dict" {
+		key, value := Unknown(), Unknown()
+		if len(recv.Args) > 0 {
+			key = recv.Args[0]
+		}
+		if len(recv.Args) > 1 {
+			value = recv.Args[1]
+		}
+		switch method {
+		case "keys":
+			return List(key)
+		case "values":
+			return List(value)
+		case "items":
+			return List(Tuple(key, value))
+		case "popitem":
+			return Tuple(key, value)
+		case "update", "clear":
+			return None()
+		case "get", "setdefault", "pop":
+			if len(args) > 1 {
+				return Union(value, InferExprType(args[1]))
+			}
+			if method == "get" || method == "setdefault" {
+				return Union(value, None())
+			}
+			return value
+		}
+	}
 	return Unknown()
 }
 
@@ -366,7 +365,15 @@ func inferBinary(e *build.BinaryExpr) TypeRef {
 		}
 		// List concatenation
 		if isListType(leftType) && isListType(rightType) {
-			return leftType
+			return mergeCollections(leftType, rightType, e.X, e.Y)
+		}
+		if l, ok := leftType.(*NamedType); ok && l.Name == "tuple" {
+			if r, ok := rightType.(*NamedType); ok && r.Name == "tuple" {
+				if (len(l.Args) == 0 && !isEmptyTuple(e.X)) || (len(r.Args) == 0 && !isEmptyTuple(e.Y)) {
+					return Tuple()
+				}
+				return Tuple(append(append([]TypeRef{}, l.Args...), r.Args...)...)
+			}
 		}
 		// Numeric addition
 		if isNumericType(leftType) && isNumericType(rightType) {
@@ -385,6 +392,36 @@ func inferBinary(e *build.BinaryExpr) TypeRef {
 			}
 			return Int()
 		}
+		if op == "%" && isStringType(leftType) {
+			return Str()
+		}
+		if op == "-" && isSetType(leftType) && isSetType(rightType) {
+			return leftType
+		}
+		multiplier := e.Y
+		if op == "*" && isIntType(leftType) {
+			leftType, rightType = rightType, leftType
+			multiplier = e.X
+		}
+		if op == "*" && isIntType(rightType) {
+			if n, ok := leftType.(*NamedType); ok && n.Name == "tuple" {
+				count, known := integerIndex(multiplier)
+				if !known {
+					return Unknown()
+				}
+				if count <= 0 {
+					return Tuple()
+				}
+				if count > 1024 || int64(len(n.Args)) > 1024/count {
+					return Unknown()
+				}
+				var elems []TypeRef
+				for range count {
+					elems = append(elems, n.Args...)
+				}
+				return Tuple(elems...)
+			}
+		}
 		// String repetition
 		if op == "*" && isStringType(leftType) && isIntType(rightType) {
 			return Str()
@@ -400,11 +437,11 @@ func inferBinary(e *build.BinaryExpr) TypeRef {
 	case "|":
 		// Dict merge (Python 3.9+)
 		if isDictType(leftType) && isDictType(rightType) {
-			return leftType
+			return mergeCollections(leftType, rightType, e.X, e.Y)
 		}
 		// Set union
 		if isSetType(leftType) && isSetType(rightType) {
-			return leftType
+			return mergeCollections(leftType, rightType, e.X, e.Y)
 		}
 		// Bitwise or for ints
 		if isIntType(leftType) && isIntType(rightType) {
@@ -414,7 +451,7 @@ func inferBinary(e *build.BinaryExpr) TypeRef {
 	case "&", "^":
 		// Set operations or bitwise
 		if isSetType(leftType) && isSetType(rightType) {
-			return leftType
+			return mergeCollections(leftType, rightType, e.X, e.Y)
 		}
 		if isIntType(leftType) && isIntType(rightType) {
 			return Int()
@@ -455,7 +492,7 @@ func inferIndex(e *build.IndexExpr) TypeRef {
 	}
 
 	// List indexing returns element type
-	if elemType := ElementType(baseType); elemType != nil {
+	if elemType := ElementType(baseType); isListType(baseType) && elemType != nil {
 		return elemType
 	}
 
@@ -464,8 +501,18 @@ func inferIndex(e *build.IndexExpr) TypeRef {
 		return named.Args[1]
 	}
 
-	// Tuple indexing could return specific element type
-	// but we'd need to know the index value
+	if named, ok := baseType.(*NamedType); ok && named.Name == "tuple" && len(named.Args) > 0 {
+		if n, ok := integerIndex(e.Y); ok {
+			if n < 0 {
+				n += int64(len(named.Args))
+			}
+			if n >= 0 && n < int64(len(named.Args)) {
+				return named.Args[n]
+			}
+			return Unknown()
+		}
+		return Union(named.Args...)
+	}
 
 	return Unknown()
 }
@@ -566,6 +613,76 @@ func isDictType(t TypeRef) bool {
 func isSetType(t TypeRef) bool {
 	if named, ok := t.(*NamedType); ok {
 		return named.Name == "set"
+	}
+	return false
+}
+
+// mergeCollections combines generic arguments; empty literals contribute no elements.
+func mergeCollections(left, right TypeRef, x, y build.Expr) TypeRef {
+	l, lok := left.(*NamedType)
+	r, rok := right.(*NamedType)
+	if !lok || !rok || l.Name != r.Name || len(l.Args) != len(r.Args) {
+		return Unknown()
+	}
+	if isEmptyLiteral(x) {
+		return right
+	}
+	if isEmptyLiteral(y) {
+		return left
+	}
+	args := make([]TypeRef, len(l.Args))
+	for i := range args {
+		args[i] = Union(l.Args[i], r.Args[i])
+	}
+	return &NamedType{Name: l.Name, Args: args}
+}
+func isEmptyLiteral(e build.Expr) bool {
+	switch x := e.(type) {
+	case *build.ListExpr:
+		return len(x.List) == 0
+	case *build.DictExpr:
+		return len(x.List) == 0
+	case *build.SetExpr:
+		return len(x.List) == 0
+	case *build.ParenExpr:
+		return isEmptyLiteral(x.X)
+	}
+	return false
+}
+
+func integerIndex(expr build.Expr) (int64, bool) {
+	sign := int64(1)
+	if unary, ok := expr.(*build.UnaryExpr); ok {
+		if unary.Op != "-" && unary.Op != "+" {
+			return 0, false
+		}
+		if unary.Op == "-" {
+			sign = -1
+		}
+		expr = unary.X
+	}
+	lit, ok := expr.(*build.LiteralExpr)
+	if !ok {
+		return 0, false
+	}
+	value, err := strconv.ParseInt(lit.Token, 0, 64)
+	if err != nil {
+		return 0, false
+	}
+	return sign * value, true
+}
+
+// isEmptyTuple identifies syntactically empty tuples; an unparameterized
+// tuple type from an arbitrary iterable has unknown arity.
+func isEmptyTuple(e build.Expr) bool {
+	switch v := e.(type) {
+	case *build.TupleExpr:
+		return len(v.List) == 0
+	case *build.ParenExpr:
+		return isEmptyTuple(v.X)
+	case *build.CallExpr:
+		id, ok := v.X.(*build.Ident)
+		return ok && id.Name == "tuple" && len(v.List) == 0
 	}
 	return false
 }
