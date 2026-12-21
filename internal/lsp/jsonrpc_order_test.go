@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -289,5 +290,177 @@ func TestCancelRequestIDReuse(t *testing.T) {
 	got := decodeResponses(t, <-frames)
 	if len(got) != 1 || string(got[0]["result"]) != `"fresh"` {
 		t.Errorf("reuse: %v", got)
+	}
+}
+
+func TestPreparedRequestRetainsShutdownState(t *testing.T) {
+	server := NewServer(nil)
+	server.initialized = true
+	before := &Request{Method: "unknown"}
+	server.PrepareRequest(before)
+	_, _ = server.handleShutdown(context.Background())
+	_, err := server.Handle(context.Background(), before)
+	var response *ResponseError
+	if !errors.As(err, &response) || response.Code != CodeMethodNotFound {
+		t.Fatalf("earlier request: %v", err)
+	}
+	after := &Request{Method: "unknown"}
+	server.PrepareRequest(after)
+	_, err = server.Handle(context.Background(), after)
+	if !errors.As(err, &response) || response.Code != CodeInvalidRequest {
+		t.Fatalf("later request: %v", err)
+	}
+}
+
+func TestShutdownDrainWaitsForPriorRequests(t *testing.T) {
+	first, second := make(chan struct{}), make(chan struct{})
+	close(first)
+	started, result := make(chan struct{}), make(chan bool, 1)
+	go func() {
+		close(started)
+		result <- drainRequests(context.Background(), []<-chan struct{}{first, second}, time.Second)
+	}()
+	<-started
+	select {
+	case <-result:
+		t.Fatal("drain returned before prior request completed")
+	default:
+	}
+	close(second)
+	select {
+	case ok := <-result:
+		if !ok {
+			t.Fatal("drain timed out")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("drain did not finish")
+	}
+}
+
+func TestShutdownDrainBoundedAndCancelled(t *testing.T) {
+	blocked := make(chan struct{})
+	if drainRequests(context.Background(), []<-chan struct{}{blocked}, 0) {
+		t.Fatal("blocked request outlived grace")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if drainRequests(ctx, []<-chan struct{}{blocked}, time.Second) {
+		t.Fatal("cancelled drain succeeded")
+	}
+}
+
+type shutdownGateServer struct {
+	*Server
+	started, release, shutdownSeen chan struct{}
+}
+
+func (s *shutdownGateServer) Handle(ctx context.Context, req *Request) (any, error) {
+	switch req.Method {
+	case "test/before":
+		close(s.started)
+		select {
+		case <-s.release:
+			return s.Server.Handle(ctx, req)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	case "shutdown":
+		defer close(s.shutdownSeen)
+	}
+	return s.Server.Handle(ctx, req)
+}
+
+func TestShutdownDrainsPriorTransportRequest(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	var output syncBuffer
+	server := &shutdownGateServer{Server: NewServer(nil), started: make(chan struct{}), release: make(chan struct{}), shutdownSeen: make(chan struct{})}
+	server.initialized = true
+	conn := NewConn(&mockConn{Reader: pr, Writer: &output}, server)
+	output.conn = conn
+	done := make(chan error, 1)
+	go func() { done <- conn.Run(context.Background()) }()
+	if _, err := io.WriteString(pw, frame(`{"jsonrpc":"2.0","id":1,"method":"test/before"}`)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-server.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("request did not start")
+	}
+	if _, err := io.WriteString(pw, frame(`{"jsonrpc":"2.0","id":2,"method":"shutdown"}`)); err != nil {
+		t.Fatal(err)
+	}
+	close(server.release)
+	select {
+	case <-server.shutdownSeen:
+	case <-time.After(3 * time.Second):
+		t.Fatal("shutdown not processed")
+	}
+	if _, err := io.WriteString(pw, frame(`{"jsonrpc":"2.0","id":3,"method":"test/after"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := pw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("connection did not stop")
+	}
+	replies := decodeResponses(t, output.String())
+	codes := map[string]int{}
+	for _, r := range replies {
+		var e ResponseError
+		if json.Unmarshal(r["error"], &e) == nil {
+			codes[string(r["id"])] = e.Code
+		}
+	}
+	if codes["1"] != CodeMethodNotFound || codes["3"] != CodeInvalidRequest {
+		t.Fatalf("unexpected responses: %v", replies)
+	}
+}
+
+func TestExitCancelsRequestAfterShutdownDrainTimeout(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	var output syncBuffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	server := &shutdownGateServer{Server: NewServer(cancel), started: make(chan struct{}), release: make(chan struct{}), shutdownSeen: make(chan struct{})}
+	server.initialized = true
+	conn := NewConn(&mockConn{Reader: pr, Writer: &output}, server)
+	output.conn = conn
+	done := make(chan error, 1)
+	go func() { done <- conn.Run(ctx) }()
+	if _, err := io.WriteString(pw, frame(`{"jsonrpc":"2.0","id":1,"method":"test/before"}`)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-server.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("request did not start")
+	}
+	if _, err := io.WriteString(pw, frame(`{"jsonrpc":"2.0","id":2,"method":"shutdown"}`)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-server.shutdownSeen:
+	case <-time.After(shutdownDrainGrace + 2*time.Second):
+		t.Fatal("shutdown drain did not time out")
+	}
+	if _, err := io.WriteString(pw, frame(`{"jsonrpc":"2.0","method":"exit"}`)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("exit did not cancel pending request")
 	}
 }
