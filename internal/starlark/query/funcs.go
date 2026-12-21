@@ -264,21 +264,8 @@ func (e *Engine) evalAllLoads(args []Expr) (*Result, error) {
 	var items []Item
 
 	for _, f := range files {
-		loads := graph.AllLoads(f.Path)
-		for _, module := range loads {
-			// Find the line number of the load statement if it's a direct load
-			line := graph.LoadLine(f.Path, module)
-			if line == 0 {
-				line = 1
-			}
-
-			items = append(items, Item{
-				Type: "load",
-				Name: module,
-				File: f.Path,
-				Line: line,
-				Data: module,
-			})
+		for _, edge := range graph.AllLoadEdges(f.Path) {
+			items = append(items, Item{Type: "load", Name: edge.Module, File: edge.File, Line: edge.Line, Root: f.Path, Data: edge.Module})
 		}
 	}
 

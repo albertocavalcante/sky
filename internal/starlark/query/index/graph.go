@@ -174,44 +174,45 @@ func canonicalLabel(module string) string {
 // AllLoads returns all transitive loads for a file.
 // This includes direct loads and all modules that those loads depend on.
 // Handles cycles gracefully by tracking visited modules.
-func (g *LoadGraph) AllLoads(file string) []string {
+// LoadEdge describes the first encountered load statement introducing a module.
+type LoadEdge struct {
+	Module string
+	File   string
+	Line   int
+}
+
+// AllLoadEdges returns transitive loads and their introducing statements in depth-first order.
+func (g *LoadGraph) AllLoadEdges(file string) []LoadEdge {
 	if g == nil {
 		return nil
 	}
-
-	file = normalizeLookup(file)
 	visited := make(map[string]bool)
-	var result []string
-
-	g.collectLoads(file, visited, &result)
-
+	var result []LoadEdge
+	var visit func(string)
+	visit = func(file string) {
+		for _, module := range g.Forward[file] {
+			key := moduleToPath(module)
+			if key == "" {
+				key = module
+			}
+			if visited[key] {
+				continue
+			}
+			visited[key] = true
+			result = append(result, LoadEdge{Module: module, File: file, Line: g.LoadLine(file, module)})
+			visit(moduleToPath(module))
+		}
+	}
+	visit(normalizeLookup(file))
 	return result
 }
 
-// collectLoads is a helper that recursively collects all transitive loads.
-func (g *LoadGraph) collectLoads(file string, visited map[string]bool, result *[]string) {
-	modules, ok := g.Forward[file]
-	if !ok {
-		return
+func (g *LoadGraph) AllLoads(file string) []string {
+	var result []string
+	for _, edge := range g.AllLoadEdges(file) {
+		result = append(result, edge.Module)
 	}
-
-	for _, module := range modules {
-		key := moduleToPath(module)
-		if key == "" {
-			key = module
-		}
-		if visited[key] {
-			continue
-		}
-		visited[key] = true
-		*result = append(*result, module)
-
-		// Recursively collect loads from modules that are also indexed files.
-		// Convert module label to file path for lookup.
-		// Module labels like "//lib:utils.bzl" map to "lib/utils.bzl"
-		filePath := moduleToPath(module)
-		g.collectLoads(filePath, visited, result)
-	}
+	return result
 }
 
 // moduleToPath converts a module label to a file path.

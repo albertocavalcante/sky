@@ -182,6 +182,13 @@ $ skyquery --output=json 'defs(//lib/...)'
 }
 ```
 
+For `allloads(...)`, `file` and `line` identify the load statement that first
+introduced each module during depth-first traversal. JSON also includes `root`,
+the workspace-relative file selected by the query. If multiple paths reach a
+module, the first encountered load is reported for that root; cycles are
+visited once. The `location` format shows the introducing file and line, while
+`name` and `count` show module names and the number of results respectively.
+
 ### count
 
 Outputs only the count of results:

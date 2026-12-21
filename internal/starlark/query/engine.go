@@ -26,13 +26,16 @@ type Item struct {
 	// Line is the 1-based line number where this item starts.
 	Line int
 
+	// Root is the queried root file for transitive loads.
+	Root string
+
 	// Data is the original data (index.Def, index.Load, etc.).
 	Data any
 }
 
 // key returns a unique key for this item for deduplication.
 func (i Item) key() string {
-	return fmt.Sprintf("%s:%s:%s:%d", i.Type, i.File, i.Name, i.Line)
+	return fmt.Sprintf("%s:%s:%s:%d:%s", i.Type, i.File, i.Name, i.Line, i.Root)
 }
 
 // Engine evaluates queries against an index.
@@ -46,7 +49,15 @@ type Engine struct {
 // Warnings returns the non-fatal hints produced by evaluations so far, for
 // example that a query can never match. Callers decide how to show them.
 func (e *Engine) Warnings() []string {
-	return e.warnings
+	seen := make(map[string]bool)
+	var result []string
+	for _, warning := range e.warnings {
+		if !seen[warning] {
+			seen[warning] = true
+			result = append(result, warning)
+		}
+	}
+	return result
 }
 
 // NewEngine creates a query engine with the given index.

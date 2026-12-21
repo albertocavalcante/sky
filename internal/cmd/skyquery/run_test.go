@@ -3,6 +3,7 @@ package skyquery
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -253,5 +254,68 @@ func TestRun_KeepGoing(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "good.star") {
 		t.Errorf("missing good.star in output: %s", stdout.String())
+	}
+}
+
+func TestAllLoadsFormatsProvenance(t *testing.T) {
+	root := t.TempDir()
+	for name, content := range map[string]string{
+		"a.bzl": "\nload(\"//:b.bzl\", \"x\")\n",
+		"b.bzl": "\n\nload(\"//:c.bzl\", \"x\")\n",
+		"c.bzl": "\n\n\nload(\"//:a.bzl\", \"x\")\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, format := range []string{"name", "location", "json", "count"} {
+		t.Run(format, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if code := RunWithIO(context.Background(), []string{"-workspace", root, "-output", format, "allloads(//:a.bzl)"}, nil, &stdout, &stderr); code != 0 {
+				t.Fatalf("code %d: %s", code, stderr.String())
+			}
+			got := stdout.String()
+			switch format {
+			case "name":
+				for _, name := range []string{"//:a.bzl", "//:b.bzl", "//:c.bzl"} {
+					if !strings.Contains(got, name) {
+						t.Errorf("missing %s: %s", name, got)
+					}
+				}
+			case "location":
+				for _, line := range []string{"//a.bzl:2: //:b.bzl", "//b.bzl:3: //:c.bzl", "//c.bzl:4: //:a.bzl"} {
+					if !strings.Contains(got, line) {
+						t.Errorf("missing %s: %s", line, got)
+					}
+				}
+			case "count":
+				if got != "3\n" {
+					t.Errorf("count %q", got)
+				}
+			case "json":
+				var data struct {
+					Results []struct {
+						Name, File, Root string
+						Line             int
+					}
+				}
+				if err := json.Unmarshal(stdout.Bytes(), &data); err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]struct {
+					file string
+					line int
+				}{"//:b.bzl": {"a.bzl", 2}, "//:c.bzl": {"b.bzl", 3}, "//:a.bzl": {"c.bzl", 4}}
+				if len(data.Results) != len(want) {
+					t.Fatalf("got %+v", data.Results)
+				}
+				for _, item := range data.Results {
+					w := want[item.Name]
+					if item.Root != "a.bzl" || item.File != w.file || item.Line != w.line {
+						t.Errorf("item %+v", item)
+					}
+				}
+			}
+		})
 	}
 }

@@ -481,3 +481,49 @@ func TestModuleToPath(t *testing.T) {
 			len(gotModules), len(expectedModules), gotModules, expectedModules)
 	}
 }
+
+func TestAllLoadsReportsTransitiveSource(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"a.bzl": "\nload(\"//:b.bzl\", \"x\")\n",
+		"b.bzl": "\n\nload(\"//:c.bzl\", \"x\")\n",
+		"c.bzl": "\n\n\nload(\"//:a.bzl\", \"x\")\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idx := index.New(root)
+	if _, errs := idx.AddPattern("//..."); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	result, err := NewEngine(idx).EvalString("allloads(//:a.bzl)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]struct {
+		file string
+		line int
+	}{"//:b.bzl": {"a.bzl", 2}, "//:c.bzl": {"b.bzl", 3}, "//:a.bzl": {"c.bzl", 4}}
+	if len(result.Items) != len(want) {
+		t.Fatalf("got %+v", result.Items)
+	}
+	for _, item := range result.Items {
+		w := want[item.Name]
+		if item.File != w.file || item.Line != w.line {
+			t.Errorf("%s: got %s:%d, want %s:%d", item.Name, item.File, item.Line, w.file, w.line)
+		}
+	}
+}
+
+func TestWarningsDeduplicate(t *testing.T) {
+	idx, _ := setupLoadGraphTestIndex(t)
+	engine := NewEngine(idx)
+	if _, err := engine.EvalString("calls(load, //...) + calls(load, //...)"); err != nil {
+		t.Fatal(err)
+	}
+	if got := engine.Warnings(); len(got) != 1 {
+		t.Errorf("warnings = %v", got)
+	}
+}

@@ -221,6 +221,7 @@ func (a *queryItemAdapter) Type() string { return a.item.Type }
 func (a *queryItemAdapter) Name() string { return a.item.Name }
 func (a *queryItemAdapter) File() string { return a.item.File }
 func (a *queryItemAdapter) Line() int    { return a.item.Line }
+func (a *queryItemAdapter) Root() string { return a.item.Root }
 
 // Implement optional interfaces for type-specific data
 func (a *queryItemAdapter) Params() []string {
