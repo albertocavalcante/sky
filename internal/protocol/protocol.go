@@ -5442,6 +5442,15 @@ func (t *Or_LSPArray_LSPObject_bool_float64_int32_string_uint32) UnmarshalJSON(x
 		t.Value = nil
 		return nil
 	}
+	// union-discriminate: decode nested values in one pass.
+	if len(x) > 0 {
+		v, err := decodeLSPAny(x)
+		if err != nil {
+			return err
+		}
+		*t = v
+		return nil
+	}
 	var h0 LSPArray
 	if err := json.Unmarshal(x, &h0); err == nil {
 		t.Value = h0

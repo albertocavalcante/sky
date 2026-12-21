@@ -2,6 +2,8 @@ package protocol
 
 import (
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -309,5 +311,60 @@ func TestUnionNullErrorNamesVariantAndKey(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q", err, want)
 		}
+	}
+}
+
+func TestLSPAnyKeepsValueTypes(t *testing.T) {
+	var value LSPAny
+	input := []byte(`{"emptyArray":[],"emptyObject":{},"values":[null,true,42,-3,1.25,"x"]}`)
+	if err := json.Unmarshal(input, &value); err != nil {
+		t.Fatal(err)
+	}
+	want := LSPAny{Value: LSPObject{
+		"emptyArray":  {Value: LSPArray{}},
+		"emptyObject": {Value: LSPObject{}},
+		"values":      {Value: LSPArray{{Value: nil}, {Value: true}, {Value: float64(42)}, {Value: float64(-3)}, {Value: 1.25}, {Value: "x"}}},
+	}}
+	if !reflect.DeepEqual(value, want) {
+		t.Fatalf("got %#v, want %#v", value, want)
+	}
+	if got, err := json.Marshal(value); err != nil || string(got) != string(input) {
+		t.Fatalf("round trip: %s, %v", got, err)
+	}
+}
+
+func TestInitializeOptionsDeepLSPAny(t *testing.T) {
+	const depth = 8000
+	input := []byte(`{"initializationOptions":` + strings.Repeat("[", depth) + "42" + strings.Repeat("]", depth) + "}")
+	var params InitializeParams
+	if err := json.Unmarshal(input, &params); err != nil {
+		t.Fatal(err)
+	}
+	value := params.InitializationOptions
+	for i := range depth {
+		array, ok := value.Value.(LSPArray)
+		if !ok || len(array) != 1 {
+			t.Fatalf("depth %d: %T", i, value.Value)
+		}
+		value = array[0]
+	}
+	if value.Value != float64(42) {
+		t.Fatalf("leaf: %#v", value.Value)
+	}
+}
+
+func BenchmarkLSPAnyDecode(b *testing.B) {
+	for _, depth := range []int{128, 512, 2048, 8000} {
+		input := []byte(strings.Repeat("[", depth) + "42" + strings.Repeat("]", depth))
+		b.Run(fmt.Sprint(depth), func(b *testing.B) {
+			b.SetBytes(int64(len(input)))
+			b.ReportAllocs()
+			for b.Loop() {
+				var value LSPAny
+				if err := json.Unmarshal(input, &value); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
