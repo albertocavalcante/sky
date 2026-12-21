@@ -48,7 +48,7 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 		}
 	}
 	if result.SetupError != nil {
-		if _, err := fmt.Fprintf(w, "SETUP FAILED: %s\n  | %v\n", safeLogText(result.File), safeLogText(result.SetupError.Error())); err != nil {
+		if _, err := fmt.Fprintf(w, "SETUP FAILED: %s\n  | %v\n", safeLogText(result.File), safeLogText(errorText(result.SetupError))); err != nil {
 			return err
 		}
 		return nil
@@ -102,7 +102,7 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 
 		if !t.Passed && t.Error != nil && !t.XFail {
 			// Indent error message
-			errStr := t.Error.Error()
+			errStr := errorText(t.Error)
 			for _, line := range strings.Split(errStr, "\n") {
 				if _, err := fmt.Fprintf(w, "      | %s\n", safeLogText(line)); err != nil {
 					return err
@@ -123,7 +123,7 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 	}
 
 	if result.TeardownError != nil {
-		if _, err := fmt.Fprintf(w, "TEARDOWN FAILED: %s\n  | %v\n", safeLogText(result.File), safeLogText(result.TeardownError.Error())); err != nil {
+		if _, err := fmt.Fprintf(w, "TEARDOWN FAILED: %s\n  | %v\n", safeLogText(result.File), safeLogText(errorText(result.TeardownError))); err != nil {
 			return err
 		}
 	}
@@ -233,7 +233,7 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 				tc.Failure = &junitFailure{
 					Message: t.Error.Error(),
 					Type:    "AssertionError",
-					Content: t.Error.Error(),
+					Content: errorText(t.Error),
 				}
 			case !t.Passed && t.XPass:
 				suite.Failures++
@@ -257,7 +257,7 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 				Error: &junitError{
 					Message: fr.SetupError.Error(),
 					Type:    "SetupError",
-					Content: fr.SetupError.Error(),
+					Content: errorText(fr.SetupError),
 				},
 			})
 		}
@@ -270,7 +270,7 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 				Error: &junitError{
 					Message: fr.TeardownError.Error(),
 					Type:    "TeardownError",
-					Content: fr.TeardownError.Error(),
+					Content: errorText(fr.TeardownError),
 				},
 			})
 		}
@@ -348,7 +348,7 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 				_, _ = fmt.Fprintln(w)
 				var errStr string
 				if t.Error != nil {
-					errStr = t.Error.Error()
+					errStr = errorText(t.Error)
 				}
 				fence := mdfence.Fence(errStr)
 				_, _ = fmt.Fprintln(w, fence)
@@ -452,7 +452,7 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 				Duration: float64(t.Duration.Milliseconds()),
 			}
 			if t.Error != nil {
-				jt.Error = t.Error.Error()
+				jt.Error = errorText(t.Error)
 			}
 			jf.Tests = append(jf.Tests, jt)
 		}
@@ -483,7 +483,7 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 		// Output setup error as an error annotation
 		if _, err := fmt.Fprintf(w, "::error file=%s,title=Setup Failed::%s\n",
 			escapeGitHubValue(result.File),
-			escapeGitHubMessage(result.SetupError.Error())); err != nil {
+			escapeGitHubMessage(errorText(result.SetupError))); err != nil {
 			return err
 		}
 	}
@@ -537,7 +537,7 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 			file, line := parseErrorLocation(result.File, t.Error)
 			errMsg := ""
 			if t.Error != nil {
-				errMsg = t.Error.Error()
+				errMsg = errorText(t.Error)
 			}
 
 			if line > 0 {
@@ -562,7 +562,7 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 	if result.TeardownError != nil {
 		if _, err := fmt.Fprintf(w, "::error file=%s,title=Teardown Failed::%s\n",
 			escapeGitHubValue(result.File),
-			escapeGitHubMessage(result.TeardownError.Error())); err != nil {
+			escapeGitHubMessage(errorText(result.TeardownError))); err != nil {
 			return err
 		}
 	}
@@ -598,6 +598,44 @@ func (r *GitHubReporter) ReportSummary(w io.Writer, result *RunResult) {
 }
 
 var errorLocationPattern = regexp.MustCompile(`^([^\n]*\.(?:star|bzl)):([0-9]+)(?::|$)`)
+
+// errorText retains wrapped/joined error context while exposing Starlark frames.
+func errorText(err error) string {
+	return FormatError(err)
+}
+
+// FormatError preserves error context and includes the deepest Starlark trace
+// from each branch of a wrapped or joined error.
+func FormatError(err error) string {
+	if err == nil {
+		return ""
+	}
+	var traces []string
+	var visit func(error) bool
+	visit = func(current error) bool {
+		if current == nil {
+			return false
+		}
+		found := false
+		if multi, ok := current.(interface{ Unwrap() []error }); ok {
+			for _, child := range multi.Unwrap() {
+				found = visit(child) || found
+			}
+		} else if child := errors.Unwrap(current); child != nil {
+			found = visit(child)
+		}
+		if evalErr, ok := current.(*starlark.EvalError); ok && !found {
+			traces = append(traces, evalErr.Backtrace())
+			return true
+		}
+		return found
+	}
+	visit(err)
+	if len(traces) == 0 {
+		return err.Error()
+	}
+	return err.Error() + "\n" + strings.Join(traces, "\n")
+}
 
 // parseErrorLocation tries to extract file and line number from an error.
 // Returns the original file and 0 if no line number can be extracted.

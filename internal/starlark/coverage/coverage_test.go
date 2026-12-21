@@ -510,3 +510,34 @@ func TestCollectorIgnoresNonpositiveLines(t *testing.T) {
 		t.Fatalf("invalid lines recorded: %+v", got.Files)
 	}
 }
+
+func TestDecodeJSONLegacyAndVersionedRoundTrip(t *testing.T) {
+	for _, input := range []string{
+		"{\"files\":{\"a.star\":{\"lines\":{\"1\":2,\"2\":0}}}}",
+		"{\"schema_version\":2,\"files\":[{\"path\":\"a.star\",\"lines\":{\"1\":2,\"2\":0}}]}",
+	} {
+		report, err := DecodeJSON([]byte(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.TotalLines != 2 || report.CoveredLines != 1 || report.Files["a.star"].Lines.Hits[1] != 2 {
+			t.Fatalf("unexpected report: %+v", report)
+		}
+		var out bytes.Buffer
+		if err := (&JSONReporter{}).Report(&out, report); err != nil {
+			t.Fatal(err)
+		}
+		again, err := DecodeJSON(out.Bytes())
+		if err != nil || again.TotalLines != 2 {
+			t.Fatalf("roundtrip: %+v %v", again, err)
+		}
+	}
+}
+
+func TestDecodeJSONRejectsWrongVersionAndShape(t *testing.T) {
+	for _, input := range []string{"{\"schema_version\":3,\"files\":[]}", "{\"schema_version\":2,\"files\":{}}"} {
+		if _, err := DecodeJSON([]byte(input)); err == nil {
+			t.Errorf("accepted %s", input)
+		}
+	}
+}

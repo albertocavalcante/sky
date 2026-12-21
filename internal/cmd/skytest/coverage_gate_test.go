@@ -3,6 +3,7 @@ package skytest
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
+	"github.com/albertocavalcante/sky/internal/starlark/tester"
 )
 
 // gateFixture writes a test file with an uncovered branch and a config that
@@ -217,5 +219,66 @@ func TestRun_CoverprofileDirectoryIsRefused(t *testing.T) {
 	}
 	if fi, err := os.Stat(out); err != nil || !fi.IsDir() {
 		t.Errorf("directory %s must be kept, got %v (err %v)", out, fi, err)
+	}
+}
+
+func TestCoverageJSONVersionsAreReadable(t *testing.T) {
+	opts := tester.DefaultOptions()
+	opts.Coverage = true
+	runner := tester.New(opts)
+	if _, err := runner.RunFile("a.star", []byte("def test_a(): assert.eq(1, 1)\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []int{1, 2} {
+		out := filepath.Join(t.TempDir(), "coverage.json")
+		if err := writeCoverageReportVersion(runner, out, 0600, true, &bytes.Buffer{}, version); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var envelope struct {
+			Version int             `json:"schema_version"`
+			Files   json.RawMessage `json:"files"`
+		}
+		if err := json.Unmarshal(data, &envelope); err != nil {
+			t.Fatal(err)
+		}
+		if version == 1 && (envelope.Version != 0 || len(envelope.Files) == 0 || envelope.Files[0] != '{') {
+			t.Fatalf("legacy: %s", data)
+		}
+		if version == 2 && (envelope.Version != 2 || len(envelope.Files) == 0 || envelope.Files[0] != '[') {
+			t.Fatalf("v2: %s", data)
+		}
+		if _, err := coverage.DecodeJSON(data); err != nil {
+			t.Fatalf("decode %d: %v", version, err)
+		}
+	}
+}
+
+func TestRunShowsNestedLoadTraceback(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "test_main.star")
+	if err := os.WriteFile(file, []byte("load('inner.star', 'x')\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "inner.star"), []byte("def broken():\n    fail('boom')\nbroken()\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "test_other.star")
+	if err := os.WriteFile(other, []byte("def test_ok(): pass\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, workers := range []string{"1", "2"} {
+		var stdout, stderr bytes.Buffer
+		if code := RunWithIO(context.Background(), []string{"-j", workers, file, other}, nil, &stdout, &stderr); code == exitOK {
+			t.Fatalf("workers=%s: succeeded", workers)
+		}
+		for _, want := range []string{"Traceback", "inner.star", "broken", "boom"} {
+			if !strings.Contains(stderr.String(), want) {
+				t.Errorf("workers=%s: missing %q in %s", workers, want, &stderr)
+			}
+		}
 	}
 }

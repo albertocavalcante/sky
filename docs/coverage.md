@@ -70,6 +70,7 @@ Output:
 
 ```json
 {
+  "schema_version": 2,
   "timestamp": "2024-01-15T10:30:00Z",
   "total_lines": 3,
   "covered_lines": 2,
@@ -94,7 +95,7 @@ Output:
 }
 ```
 
-The `lines` object records hit counts keyed by line number. `skycov` accepts this report array as input as well as the path-keyed `skytest` coverage object. Summary-only report arrays without `lines` cannot be imported.
+`skycov -format=json` emits schema version 2. `skytest` preserves its legacy path-keyed map by default; opt into the shared format with `--coverage-json-version=2`. Both forms can be read by `skycov`. The `lines` object records hit counts keyed by line number. `skycov` accepts this report array as input as well as the path-keyed `skytest` coverage object. Summary-only report arrays without `lines` cannot be imported.
 
 ### Cobertura XML Format
 
