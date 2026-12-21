@@ -197,8 +197,8 @@ steps:
 ```
 
 CircleCI can save artifacts even after a failed command. The generated
-directory is cleared of old profiles and reports before running tests, and
-contains the raw profile and converted XML when the conversion succeeds.
+profile and XML report from any previous run are removed before testing.
+Use a directory reserved for these generated files; CircleCI stores its contents.
 See [CircleCI configuration reference](https://circleci.com/docs/reference/configuration-reference/#store_artifacts).
 
 ---
