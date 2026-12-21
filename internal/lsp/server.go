@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"github.com/bazelbuild/buildtools/build"
@@ -42,9 +43,13 @@ type Server struct {
 	snippetSupport    bool
 
 	// Diagnostics
-	lintDriver *linter.Driver
-	checkerMu  sync.Mutex
-	checkers   map[checkerKey]*checker.Checker
+	lintDriver         *linter.Driver
+	diagnosticJobs     map[string]*diagnosticJob
+	diagnosticSlots    chan struct{}
+	diagnosticDelay    time.Duration
+	diagnosticAnalyzer func(context.Context, string, string) []protocol.Diagnostic
+	checkerMu          sync.Mutex
+	checkers           map[checkerKey]*checker.Checker
 
 	// Language services are fixed at construction and shared by requests.
 	builtins   builtins.Provider
@@ -86,11 +91,14 @@ func NewServerWithDialect(onExit func(), cls classifier.Classifier, provider bui
 	lintDriver := linter.NewDriver(registry)
 
 	return &Server{
-		documents:  make(map[string]*Document),
-		lintDriver: lintDriver,
-		builtins:   provider,
-		classifier: cls,
-		onExit:     onExit,
+		documents:       make(map[string]*Document),
+		diagnosticJobs:  make(map[string]*diagnosticJob),
+		diagnosticSlots: make(chan struct{}, 2),
+		diagnosticDelay: 100 * time.Millisecond,
+		lintDriver:      lintDriver,
+		builtins:        provider,
+		classifier:      cls,
+		onExit:          onExit,
 	}
 }
 
@@ -406,6 +414,7 @@ func (s *Server) handleInitialized(ctx context.Context, params json.RawMessage) 
 func (s *Server) handleShutdown(ctx context.Context) (any, error) {
 	s.mu.Lock()
 	s.shutdown = true
+	s.cancelAllDiagnosticsLocked()
 	if s.scanCancel != nil {
 		s.scanCancel()
 	}
@@ -419,6 +428,7 @@ func (s *Server) handleExit(ctx context.Context) (any, error) {
 	log.Printf("exit")
 	s.mu.Lock()
 	s.exited = true
+	s.cancelAllDiagnosticsLocked()
 	if s.scanCancel != nil {
 		s.scanCancel()
 	}

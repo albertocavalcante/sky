@@ -30,6 +30,12 @@ func openBuildtoolsLintDoc(t *testing.T, s *Server, uri string) {
 	if _, err := s.Handle(context.Background(), &Request{Method: "textDocument/didOpen", Params: params}); err != nil {
 		t.Fatalf("didOpen: %v", err)
 	}
+	s.mu.RLock()
+	job := s.diagnosticJobs[uri]
+	s.mu.RUnlock()
+	if job != nil {
+		waitDiagnosticTest(t, job.done)
+	}
 }
 
 func TestDidOpenBuildFilePublishesBuildtoolsDiagnostics(t *testing.T) {

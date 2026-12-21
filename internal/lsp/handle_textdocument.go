@@ -17,17 +17,12 @@ func (s *Server) handleDidOpen(ctx context.Context, params json.RawMessage) (any
 	}
 
 	s.mu.Lock()
-	s.documents[p.TextDocument.Uri] = &Document{
-		URI:     p.TextDocument.Uri,
-		Version: p.TextDocument.Version,
-		Content: p.TextDocument.Text,
-	}
+	doc := &Document{URI: p.TextDocument.Uri, Version: p.TextDocument.Version, Content: p.TextDocument.Text}
+	s.documents[p.TextDocument.Uri] = doc
+	s.scheduleDiagnosticsLocked(ctx, doc)
 	s.mu.Unlock()
 
 	log.Printf("didOpen: %s", p.TextDocument.Uri)
-
-	// Publish initial diagnostics
-	s.publishDiagnostics(ctx, p.TextDocument.Uri, p.TextDocument.Text)
 
 	return nil, nil
 }
@@ -72,7 +67,6 @@ func (s *Server) handleDidChange(ctx context.Context, params json.RawMessage) (a
 
 	uri := p.TextDocument.Uri
 	var content string
-	var found bool
 
 	s.mu.Lock()
 	if doc, ok := s.documents[uri]; ok {
@@ -82,20 +76,14 @@ func (s *Server) handleDidChange(ctx context.Context, params json.RawMessage) (a
 		}
 		// Documents are immutable snapshots: readers may hold the old
 		// pointer outside the lock, so publish a fresh value.
-		s.documents[uri] = &Document{
-			URI:     doc.URI,
-			Version: p.TextDocument.Version,
-			Content: content,
-		}
-		found = true
+		updated := &Document{URI: doc.URI, Version: p.TextDocument.Version, Content: content}
+		s.documents[uri] = updated
+		s.scheduleDiagnosticsLocked(ctx, updated)
 	}
 	s.mu.Unlock()
 
 	log.Printf("didChange: %s v%d", uri, p.TextDocument.Version)
 
-	if found {
-		s.publishDiagnostics(ctx, uri, content)
-	}
 	return nil, nil
 }
 
@@ -107,19 +95,19 @@ func (s *Server) handleDidClose(ctx context.Context, params json.RawMessage) (an
 
 	s.mu.Lock()
 	delete(s.documents, p.TextDocument.Uri)
-	s.mu.Unlock()
-
-	log.Printf("didClose: %s", p.TextDocument.Uri)
-
-	// Clear diagnostics for closed document
+	if job := s.diagnosticJobs[p.TextDocument.Uri]; job != nil {
+		job.cancel()
+		delete(s.diagnosticJobs, p.TextDocument.Uri)
+	}
+	// Enqueue the clear while holding the same lock used for publication, so
+	// an older result cannot appear after this notification.
 	if conn := s.getConn(); conn != nil {
-		if err := conn.Notify(ctx, "textDocument/publishDiagnostics", protocol.PublishDiagnosticsParams{
-			Uri:         p.TextDocument.Uri,
-			Diagnostics: []protocol.Diagnostic{},
-		}); err != nil {
+		if err := conn.Notify(ctx, "textDocument/publishDiagnostics", protocol.PublishDiagnosticsParams{Uri: p.TextDocument.Uri, Diagnostics: []protocol.Diagnostic{}}); err != nil {
 			log.Printf("failed to clear diagnostics: %v", err)
 		}
 	}
+	s.mu.Unlock()
+	log.Printf("didClose: %s", p.TextDocument.Uri)
 
 	return nil, nil
 }
@@ -137,26 +125,25 @@ func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any
 
 	log.Printf("didSave: %s", p.TextDocument.Uri)
 
-	// Get document content (either from save params or our cache)
+	// The saved bytes can differ from an open editor snapshot. Index the
+	// saved bytes, but diagnose only the current version of an open document.
 	var content string
 	var known bool
+	s.mu.Lock()
+	doc := s.documents[p.TextDocument.Uri]
 	if p.Text != nil {
 		content = *p.Text
 		known = true
-	} else {
-		s.mu.RLock()
-		if doc, ok := s.documents[p.TextDocument.Uri]; ok {
-			content = doc.Content
-			known = true
-		}
-		s.mu.RUnlock()
+	} else if doc != nil {
+		content = doc.Content
+		known = true
 	}
-
-	// Always publish for a known document, even when empty, so stale
-	// diagnostics are replaced (an emptied file must clear them).
+	if doc != nil {
+		s.scheduleDiagnosticsLocked(ctx, doc)
+	}
+	s.mu.Unlock()
 	if known {
 		s.indexSavedDocument(p.TextDocument.Uri, content)
-		s.publishDiagnostics(ctx, p.TextDocument.Uri, content)
 	}
 
 	return nil, nil

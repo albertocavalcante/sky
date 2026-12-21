@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/protocol"
 )
 
 func openDoc(s *Server, uri, content string) {
@@ -118,11 +120,28 @@ func TestDidChange_NoDataRaceWithReaders(t *testing.T) {
 	wg.Wait()
 }
 
+// publishDiagnostics is a synchronous test helper for diagnostic conversion.
+func (s *Server) publishDiagnostics(ctx context.Context, uri, content string) {
+	conn := s.getConn()
+	if conn == nil {
+		return
+	}
+	diagnostics := s.computeDiagnostics(ctx, uri, content)
+	if ctx.Err() != nil {
+		return
+	}
+	if diagnostics == nil {
+		diagnostics = []protocol.Diagnostic{}
+	}
+	_ = conn.Notify(ctx, "textDocument/publishDiagnostics", protocol.PublishDiagnosticsParams{Uri: uri, Diagnostics: diagnostics})
+}
+
 // publishRecorder returns a server wired to a conn that records notifications.
 func publishRecorder(t *testing.T) (*Server, *syncBuffer) {
 	t.Helper()
 	var out syncBuffer
 	s := NewServer(nil)
+	s.diagnosticDelay = 0
 	conn := NewConn(&mockConn{Reader: strings.NewReader(""), Writer: &out}, s)
 	out.conn = conn
 	s.SetConn(conn)
@@ -145,6 +164,7 @@ func TestDidChange_RepublishesDiagnostics(t *testing.T) {
 	uri := "file:///tmp/does-not-exist-sky/a.star"
 	openDoc(s, uri, "x = 1\n")
 	sendDidChange(t, s, uri, 2, `[{"text":"y = undefined_name\n"}]`)
+	waitDiagnosticTest(t, diagnosticJobDone(s, uri))
 	if n := countPublishes(t, out, uri); n != 1 {
 		t.Errorf("publishes after didChange = %d, want 1", n)
 	}
@@ -161,6 +181,7 @@ func TestDidSave_EmptyContentStillPublishes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitDiagnosticTest(t, diagnosticJobDone(s, uri))
 	if n := countPublishes(t, out, uri); n != 1 {
 		t.Errorf("publishes after didSave of empty doc = %d, want 1", n)
 	}

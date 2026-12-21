@@ -51,6 +51,7 @@ go_library(
 go_test(
     name = "lsp_test",
     srcs = [
+        "async_diagnostics_test.go",
         "builtins_integration_test.go",
         "codeaction_test.go",
         "completion_test.go",

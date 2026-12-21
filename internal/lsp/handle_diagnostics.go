@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"time"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -36,20 +37,105 @@ func (s *Server) checkerFor(path string) *checker.Checker {
 	return result
 }
 
-// publishDiagnostics runs linter and checker on a document and publishes results.
-func (s *Server) publishDiagnostics(ctx context.Context, uri string, content string) {
-	// Guard against nil connection (e.g., in tests)
-	conn := s.getConn()
-	if conn == nil {
+// diagnosticJob is tied to an immutable document snapshot.
+type diagnosticJob struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (s *Server) cancelAllDiagnosticsLocked() {
+	for uri, job := range s.diagnosticJobs {
+		job.cancel()
+		delete(s.diagnosticJobs, uri)
+	}
+}
+
+// scheduleDiagnosticsLocked replaces pending work for this URI. The caller
+// holds s.mu; publication uses the same lock to preserve notification order.
+func (s *Server) scheduleDiagnosticsLocked(parent context.Context, doc *Document) {
+	if previous := s.diagnosticJobs[doc.URI]; previous != nil {
+		previous.cancel()
+		delete(s.diagnosticJobs, doc.URI)
+	}
+	if s.shutdown || s.exited || s.getConn() == nil {
 		return
 	}
+	ctx, cancel := context.WithCancel(parent)
+	job := &diagnosticJob{cancel: cancel, done: make(chan struct{})}
+	s.diagnosticJobs[doc.URI] = job
+	delay := s.diagnosticDelay
+	analyze := s.diagnosticAnalyzer
+	go func() {
+		defer func() {
+			if value := recover(); value != nil {
+				log.Printf("panic computing diagnostics: %v", value)
+			}
+		}()
+		defer close(job.done)
+		defer cancel()
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				return
+			}
+		}
+		select {
+		case s.diagnosticSlots <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		defer func() { <-s.diagnosticSlots }()
+		if ctx.Err() != nil {
+			return
+		}
+		var diagnostics []protocol.Diagnostic
+		if analyze != nil {
+			diagnostics = analyze(ctx, doc.URI, doc.Content)
+		} else {
+			diagnostics = s.computeDiagnostics(ctx, doc.URI, doc.Content)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if diagnostics == nil {
+			diagnostics = []protocol.Diagnostic{}
+		}
+		conn := s.getConn()
+		if conn == nil {
+			return
+		}
+		version := doc.Version
+		// Pointer preserves version 0, which the generated omitempty field drops.
+		params := struct {
+			URI         string                `json:"uri"`
+			Version     *int32                `json:"version,omitempty"`
+			Diagnostics []protocol.Diagnostic `json:"diagnostics"`
+		}{doc.URI, &version, diagnostics}
+		body, err := marshalNotification("textDocument/publishDiagnostics", params)
+		if err != nil {
+			log.Printf("failed to marshal diagnostics: %v", err)
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if ctx.Err() != nil || s.shutdown || s.exited || s.documents[doc.URI] != doc || s.diagnosticJobs[doc.URI] != job || s.getConn() != conn {
+			return
+		}
+		conn.enqueue(body)
+	}()
+}
 
+// computeDiagnostics performs CPU-heavy work without holding the server lock.
+func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []protocol.Diagnostic {
 	path := uriToPath(uri)
 	var diagnostics []protocol.Diagnostic
 	unusedBindings := make(map[protocol.Position]bool)
 
 	// Run linter on the in-memory buffer (see lintBuffer)
-	if findings, err := s.lintBuffer(path, content); err == nil {
+	if findings, err := s.lintBufferContext(ctx, path, content); err == nil {
 		for _, f := range findings {
 			diagnostic := lintFindingToDiagnosticIn(content, f)
 			if f.Rule == "unused-variable" {
@@ -57,8 +143,12 @@ func (s *Server) publishDiagnostics(ctx context.Context, uri string, content str
 			}
 			diagnostics = append(diagnostics, diagnostic)
 		}
-	} else {
+	} else if ctx.Err() == nil {
 		log.Printf("linter error: %v", err)
+	}
+
+	if ctx.Err() != nil {
+		return nil
 	}
 
 	// Run semantic checker (uses content from memory)
@@ -76,32 +166,28 @@ func (s *Server) publishDiagnostics(ctx context.Context, uri string, content str
 		log.Printf("checker error: %v", err)
 	}
 
+	if ctx.Err() != nil {
+		return nil
+	}
 	diagnostics = append(diagnostics, indentationDiagnostics(content, path)...)
 
-	// Publish diagnostics to client
-	if diagnostics == nil {
-		diagnostics = []protocol.Diagnostic{}
-	}
-	if err := conn.Notify(ctx, "textDocument/publishDiagnostics", protocol.PublishDiagnosticsParams{
-		Uri:         uri,
-		Diagnostics: diagnostics,
-	}); err != nil {
-		log.Printf("failed to publish diagnostics: %v", err)
-	}
-
-	log.Printf("published %d diagnostics for %s", len(diagnostics), path)
+	return diagnostics
 }
 
 // lintBuffer lints the in-memory document content. Findings for the primary
 // file describe exactly the given bytes, never the on-disk file; rules that
 // inspect other files (multifile rules) may still read those from disk.
 func (s *Server) lintBuffer(path, content string) ([]linter.Finding, error) {
+	return s.lintBufferContext(context.Background(), path, content)
+}
+
+func (s *Server) lintBufferContext(ctx context.Context, path, content string) ([]linter.Finding, error) {
 	// The linter parses with buildtools; give it the same-length shadow of a
 	// tab-indented buffer (see tabindent.go), so findings keep their offsets.
 	s.mu.RLock()
 	root := uriToPath(s.rootURI)
 	s.mu.RUnlock()
-	return s.lintDriver.RunContentInWorkspace(path, parseableSource([]byte(content)), root)
+	return s.lintDriver.RunContentInWorkspaceContext(ctx, path, parseableSource([]byte(content)), root)
 }
 
 // lintFindingToDiagnostic converts a linter finding to an LSP diagnostic.

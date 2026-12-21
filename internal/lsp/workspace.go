@@ -188,7 +188,7 @@ func (s *Server) indexSavedDocument(uri, content string) {
 	}
 	path, _ := w.workspacePath(uri)
 	if path != "" {
-		w.publishFile(path, w.fileSymbols(path, content), nil)
+		w.publish(path, sync.OnceValue(func() []SymbolDef { return w.fileSymbols(path, content) }), nil)
 	}
 }
 
