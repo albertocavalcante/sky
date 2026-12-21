@@ -331,3 +331,36 @@ func TestCompletionProviderFailureKeepsConstants(t *testing.T) {
 		}
 	}
 }
+
+func TestCompletionSuppressesCommentsAndStringsRegression(t *testing.T) {
+	for _, source := range []string{"# pri", `value = "pri`, "value = '''\npri", `value = r"pri`} {
+		t.Run(source, func(t *testing.T) {
+			if got := complete(t, NewServer(nil), "file:///test.star", source); len(got) != 0 {
+				t.Errorf("completion inside comment or string: %+v", got)
+			}
+		})
+	}
+}
+
+func TestCompletionLexicalBoundaryRegression(t *testing.T) {
+	server := NewServer(nil)
+	for _, tc := range []struct {
+		source, before string
+		suppressed     bool
+	}{
+		{`value = "print"`, `value = "pri`, true},
+		{"# print\npri", "# print\npri", false},
+		{`value = "hello"; pri`, `value = "hello"; pri`, false},
+		{`value = "# not comment"; pri`, `value = "# not comment"; pri`, false},
+	} {
+		t.Run(tc.source+tc.before, func(t *testing.T) {
+			got := completeAt(t, server, "file:///test.star", tc.source, tc.before)
+			if tc.suppressed && len(got) != 0 {
+				t.Errorf("completion in literal: %+v", got)
+			}
+			if !tc.suppressed && !slices.Contains(labels(got), "print") {
+				t.Errorf("missing completion after literal/comment: %+v", got)
+			}
+		})
+	}
+}

@@ -743,3 +743,10 @@ func TestSemanticTokensIfElifElseRanges(t *testing.T) {
 		})
 	}
 }
+
+func TestSemanticTokensPreservedOnSyntaxErrorRegression(t *testing.T) {
+	tokens := tokenizeContent("value = 1\nbroken = (\n")
+	if len(tokens) == 0 {
+		t.Fatal("syntax error erased tokens from valid preceding line")
+	}
+}

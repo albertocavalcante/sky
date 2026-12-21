@@ -114,3 +114,25 @@ func TestInvalidRequestPreservesValidID(t *testing.T) {
 		}
 	}
 }
+
+func TestBadParamsReturnsInvalidParamsRegression(t *testing.T) {
+	server := NewServer(nil)
+	server.initialized = true
+	req := &Request{JSONRPC: "2.0", ID: rawID(9), Method: "textDocument/completion", Params: json.RawMessage(`"wrong-type"`)}
+	result, err := server.Handle(context.Background(), req)
+	var out syncBuffer
+	conn := NewConn(&mockConn{Reader: strings.NewReader(""), Writer: &out}, server)
+	out.conn = conn
+	conn.respond(req, result, err)
+	responses := decodeResponses(t, out.String())
+	if len(responses) != 1 {
+		t.Fatalf("responses: %v", responses)
+	}
+	var responseError ResponseError
+	if err := json.Unmarshal(responses[0]["error"], &responseError); err != nil {
+		t.Fatal(err)
+	}
+	if responseError.Code != CodeInvalidParams {
+		t.Errorf("got code %d, want %d", responseError.Code, CodeInvalidParams)
+	}
+}
