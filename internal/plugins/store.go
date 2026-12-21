@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -170,8 +171,19 @@ func (s *Store) loadPluginsNL() ([]Plugin, error) {
 		// A relative path written by an older version would resolve against
 		// the working directory (and could run a lookalike binary); keep only
 		// its file name and anchor it in this store's plugins directory.
-		if p := plugins[i].Path; p != "" && !filepath.IsAbs(p) {
+		p := plugins[i].Path
+		if p != "" && !filepath.IsAbs(p) {
 			plugins[i].Path = filepath.Join(s.PluginsDir(), filepath.Base(p))
+		} else if p != "" && ValidateName(plugins[i].Name) == nil {
+			// Legacy managed entries used absolute paths. Re-anchor a stale
+			// installer-shaped path after a store move, preserving existing
+			// external registrations and arbitrary paths.
+			expected := s.PluginPath(plugins[i].Name, plugins[i].EffectiveType())
+			if filepath.Base(filepath.Dir(p)) == "plugins" && filepath.Base(p) == filepath.Base(expected) {
+				if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+					plugins[i].Path = expected
+				}
+			}
 		}
 	}
 	sort.Slice(plugins, func(i, j int) bool {
@@ -200,7 +212,14 @@ func (s *Store) savePlugins(plugins []Plugin) error {
 	if err := s.Ensure(); err != nil {
 		return err
 	}
-	if err := writeJSON(s.PluginsFile(), plugins); err != nil {
+	catalog := clonePlugins(plugins)
+	for i := range catalog {
+		p := catalog[i].Path
+		if p != "" && s.ownsBinary(p) && filepath.Base(p) == filepath.Base(s.PluginPath(catalog[i].Name, catalog[i].EffectiveType())) {
+			catalog[i].Path = filepath.Base(p)
+		}
+	}
+	if err := writeJSON(s.PluginsFile(), catalog); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -378,6 +397,13 @@ func (s *Store) UpsertMarketplace(marketplace Marketplace) error {
 		}
 		if marketplace.URL == "" {
 			return fmt.Errorf("marketplace url is required")
+		}
+		if !isHTTPURL(marketplace.URL) {
+			path, err := filepath.Abs(strings.TrimPrefix(marketplace.URL, "file://"))
+			if err != nil {
+				return fmt.Errorf("marketplace path: %w", err)
+			}
+			marketplace.URL = path
 		}
 
 		marketplaces, err := s.loadMarketplacesNL()

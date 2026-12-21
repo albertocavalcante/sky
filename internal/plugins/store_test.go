@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -303,5 +304,42 @@ func TestStore_UpsertMarketplace_FailedSavePreservesCache(t *testing.T) {
 	}
 	if len(markets) != 1 || markets[0].URL != "https://example.com/v1.json" {
 		t.Fatalf("failed UpsertMarketplace corrupted cache: %+v", markets)
+	}
+}
+
+func TestStoreMovedManagedPlugin(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%v", legacy), func(t *testing.T) {
+			dir := t.TempDir()
+			src := filepath.Join(dir, "binary")
+			if err := os.WriteFile(src, []byte("test"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			old := NewStore(filepath.Join(dir, "old"))
+			plugin, err := old.InstallFromPath("demo", src, "", TypeExecutable)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if legacy {
+				data, err := json.Marshal([]Plugin{plugin})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(old.PluginsFile(), data, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			moved := NewStore(filepath.Join(dir, "moved"))
+			if err := os.Rename(old.Root, moved.Root); err != nil {
+				t.Fatal(err)
+			}
+			got, err := moved.FindPlugin("demo")
+			if err != nil || got == nil || got.Path != moved.PluginPath("demo", TypeExecutable) {
+				t.Fatalf("plugin=%+v err=%v", got, err)
+			}
+			if data, err := os.ReadFile(got.Path); err != nil || string(data) != "test" {
+				t.Fatalf("binary=%q err=%v", data, err)
+			}
+		})
 	}
 }

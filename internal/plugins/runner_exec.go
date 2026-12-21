@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 )
 
 // ExitCode converts a finished process's exit error into a shell-style exit
@@ -24,6 +25,16 @@ func ExitCode(exitErr *exec.ExitError) int {
 func runExec(ctx context.Context, plugin Plugin, mode string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	cmd := exec.CommandContext(ctx, plugin.Path, args...)
 	configureExec(cmd, plugin, mode, stdin, stdout, stderr)
+	if mode == ModeMetadata {
+		// Metadata runs without a terminal. Kill its process group on Unix
+		// and bound time spent draining inherited pipes after cancellation.
+		forward := prepareForeground(cmd)
+		cmd.Cancel = func() error {
+			forward(os.Kill)
+			return nil
+		}
+		cmd.WaitDelay = time.Second
+	}
 
 	if err := cmd.Run(); err != nil {
 		var exitErr *exec.ExitError
