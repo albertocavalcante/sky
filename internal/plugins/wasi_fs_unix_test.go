@@ -18,9 +18,9 @@ func TestWASIRootFSRejectsFIFO(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer root.Close()
+	cleanupWASICloser(t, root)
 	if f, err := (wasiRootFS{root}).Open("fifo"); err == nil {
-		f.Close()
+		_ = f.Close()
 		t.Fatal("opened FIFO")
 	}
 }

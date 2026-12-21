@@ -27,13 +27,13 @@ func TestWASIRootFS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer root.Close()
+	cleanupWASICloser(t, root)
 	filesystem := wasiRootFS{root}
 	file, err := filesystem.Open("file")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer file.Close()
+	cleanupWASICloser(t, file)
 	if _, ok := file.(io.Writer); ok {
 		t.Fatal("file exposes writes")
 	}
@@ -43,13 +43,13 @@ func TestWASIRootFS(t *testing.T) {
 	}
 	for _, name := range []string{"../secret", "/etc/passwd"} {
 		if f, err := filesystem.Open(name); err == nil {
-			f.Close()
+			_ = f.Close()
 			t.Errorf("opened %q", name)
 		}
 	}
 	if symlinkErr == nil {
 		if f, err := filesystem.Open("escape"); err == nil {
-			f.Close()
+			_ = f.Close()
 			t.Fatal("followed escaping link")
 		}
 	}
@@ -57,7 +57,7 @@ func TestWASIRootFS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	cleanupWASICloser(t, d)
 	entries, err := d.(fs.ReadDirFile).ReadDir(-1)
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("entries=%v err=%v", entries, err)
@@ -74,7 +74,7 @@ func TestConfigureWASIMountsAreExplicit(t *testing.T) {
 	_, roots, err = configureWASI(config, WASICapabilities{Workspace: dir, Config: filepath.Join(dir, "missing")})
 	if err == nil || len(roots) != 0 {
 		for _, root := range roots {
-			root.Close()
+			_ = root.Close()
 		}
 		t.Fatalf("roots=%v err=%v", roots, err)
 	}
@@ -90,4 +90,13 @@ func TestConfigureWASIMountsAreExplicit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func cleanupWASICloser(t *testing.T, closer io.Closer) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := closer.Close(); err != nil {
+			t.Errorf("close WASI fixture: %v", err)
+		}
+	})
 }
