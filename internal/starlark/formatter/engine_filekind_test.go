@@ -31,3 +31,11 @@ func TestCSTDispatchesExplicitBazelFileKinds(t *testing.T) {
 		})
 	}
 }
+
+func TestCSTBuck2RetainsLegacyTripleQuoteBehavior(t *testing.T) {
+	input := []byte("x = '''doc'''\n")
+	out, err := formatter.CST.Format(input, "BUCK", filekind.KindBUCK)
+	if err != nil || !bytes.Contains(out, []byte("'''doc'''")) {
+		t.Fatalf("Buck2 output %q (%v)", out, err)
+	}
+}
