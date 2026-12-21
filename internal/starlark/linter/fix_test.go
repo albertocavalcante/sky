@@ -49,7 +49,7 @@ func TestApplyFixes(t *testing.T) {
 			content: "hello world",
 			fixes: []*Replacement{
 				{Content: "HELLO", Start: 0, End: 5},
-				{Content: "lo wo", Start: 3, End: 8}, // overlaps with first
+				{Content: "LO WO", Start: 3, End: 8}, // overlaps with first
 			},
 			want:    "HELLO world",
 			applied: 1,
