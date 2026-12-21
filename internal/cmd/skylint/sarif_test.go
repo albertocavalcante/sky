@@ -67,9 +67,9 @@ func TestSARIFDegradedInputs(t *testing.T) {
 	}{
 		{
 			name:        "non-UTF-8 source keeps line-only results",
-			files:       map[string]string{"ok.star": unusedLoad, "latin1.star": "# caf\xe9\n" + unusedLoad},
-			wantResults: []string{"latin1.star:2:0 load", "ok.star:1:17 load"},
-			wantNotes:   []string{"latin1.star:2: suggested fix for load omitted from SARIF: source is not valid UTF-8"},
+			files:       map[string]string{"ok.bzl": unusedLoad, "latin1.bzl": "# caf\xe9\n" + unusedLoad},
+			wantResults: []string{"latin1.bzl:2:0 load", "ok.bzl:1:17 load"},
+			wantNotes:   []string{"latin1.bzl:2: suggested fix for load omitted from SARIF: source is not valid UTF-8"},
 		},
 		{
 			name:  "file outside the root becomes a notification",
@@ -178,18 +178,18 @@ func TestSARIFDegradedInputs(t *testing.T) {
 func TestSARIFFixReportsRemainingFindings(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	writeTree(t, dir, map[string]string{"main.star": unusedLoad + "x = 1\n"})
+	writeTree(t, dir, map[string]string{"main.bzl": unusedLoad + "x = 1\n"})
 	var out, stderr bytes.Buffer
-	code := RunWithIO(context.Background(), []string{"--fix", "--format=sarif", "main.star"}, nil, &out, &stderr)
+	code := RunWithIO(context.Background(), []string{"--fix", "--format=sarif", "main.bzl"}, nil, &out, &stderr)
 	if code != exitWarning {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	got := parseSARIF(t, out.Bytes())
 	// The fix deletes the whole load statement line, as buildifier does.
-	if !slices.Equal(got.results, []string{"main.star:1:1 module-docstring"}) || len(got.notes) != 0 {
+	if !slices.Equal(got.results, []string{"main.bzl:1:1 module-docstring"}) || len(got.notes) != 0 {
 		t.Fatalf("after --fix: results %q notes %q", got.results, got.notes)
 	}
-	content, err := os.ReadFile(filepath.Join(dir, "main.star"))
+	content, err := os.ReadFile(filepath.Join(dir, "main.bzl"))
 	if err != nil {
 		t.Fatal(err)
 	}
