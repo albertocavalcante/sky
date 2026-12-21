@@ -125,6 +125,10 @@ type definitionSnapshot struct {
 // the document before the handler reads it. Capturing the document here, on
 // the read loop, pins the version the client was looking at when it asked.
 func (s *Server) PrepareRequest(req *Request) {
+	s.mu.RLock()
+	shutdown := s.shutdown
+	s.mu.RUnlock()
+	req.shutdownAtDispatch = &shutdown
 	var p struct {
 		TextDocument struct {
 			URI string `json:"uri"`
@@ -183,6 +187,9 @@ func (s *Server) Handle(ctx context.Context, req *Request) (any, error) {
 func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 	s.mu.RLock()
 	shutdown := s.shutdown
+	if req.shutdownAtDispatch != nil {
+		shutdown = *req.shutdownAtDispatch
+	}
 	initialized := s.initialized
 	s.mu.RUnlock()
 

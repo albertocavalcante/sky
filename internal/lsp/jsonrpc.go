@@ -27,7 +27,8 @@ type Request struct {
 
 	// snapshot is set by a requestPreparer on the read loop, before the
 	// request is dispatched, and is private to the handler.
-	snapshot any
+	snapshot           any
+	shutdownAtDispatch *bool
 }
 
 // requestPreparer is implemented by handlers that need to capture state at
@@ -144,6 +145,9 @@ func NewConn(rwc io.ReadWriteCloser, handler Handler) *Conn {
 // flushGrace bounds how long Run waits, on return, for queued output to reach
 // a client that may have stopped reading.
 const flushGrace = 500 * time.Millisecond
+
+// shutdownDrainGrace bounds the time shutdown waits for earlier requests.
+const shutdownDrainGrace = 2 * time.Second
 
 // readerJoinGrace bounds how long Run waits for the reader goroutine after
 // closing the transport.
@@ -308,6 +312,7 @@ func (c *Conn) Run(parent context.Context) (err error) {
 	// cannot overtake its request. Completion retires the ID before replying.
 	var pendingMu sync.Mutex
 	pending := make(map[string]context.CancelCauseFunc)
+	pendingDone := make(map[chan struct{}]struct{})
 	for {
 		select {
 		case <-ctx.Done():
@@ -366,12 +371,23 @@ func (c *Conn) Run(parent context.Context) (err error) {
 				// Lifecycle transitions run synchronously. The read loop cannot
 				// dispatch a later cancel or reuse this ID until they finish.
 				pendingMu.Unlock()
+				if req.Method == "shutdown" {
+					pendingMu.Lock()
+					done := make([]<-chan struct{}, 0, len(pendingDone))
+					for ch := range pendingDone {
+						done = append(done, ch)
+					}
+					pendingMu.Unlock()
+					drainRequests(ctx, done, shutdownDrainGrace)
+				}
 				result, err := c.safeHandle(ctx, req)
 				c.respond(req, result, err)
 				continue
 			}
 			requestCtx, stopRequest := context.WithCancelCause(ctx)
 			pending[key] = stopRequest
+			done := make(chan struct{})
+			pendingDone[done] = struct{}{}
 			pendingMu.Unlock()
 			if p, ok := c.handler.(requestPreparer); ok {
 				p.PrepareRequest(req)
@@ -388,9 +404,30 @@ func (c *Conn) Run(parent context.Context) (err error) {
 					err = &ResponseError{Code: CodeRequestCancelled, Message: errClientCancelled.Error()}
 				}
 				c.respond(req, result, err)
+				pendingMu.Lock()
+				delete(pendingDone, done)
+				close(done)
+				pendingMu.Unlock()
 			}()
 		}
 	}
+}
+
+// drainRequests waits for the requests already dispatched when shutdown arrived.
+// It returns false on cancellation or when the grace period expires.
+func drainRequests(ctx context.Context, done []<-chan struct{}, grace time.Duration) bool {
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	for _, ch := range done {
+		select {
+		case <-ch:
+		case <-timer.C:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
 }
 
 // readRequest returns the next request or notification. Messages that are
