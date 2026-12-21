@@ -227,3 +227,20 @@ func TestInteractiveMultilineAndQuit(t *testing.T) {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 }
+
+func TestInteractiveLoadsDoNotReexportModuleImports(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("a.star", []byte("hidden = 7\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("b.star", []byte("load('a.star', 'hidden')\nb = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	input := "load('b.star', 'b')\nload('b.star', 'hidden')\nquit()\n"
+	var stdout, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), nil, strings.NewReader(input), &stdout, &stderr)
+	if code != 0 || !strings.Contains(stderr.String(), "hidden") {
+		t.Fatalf("code=%d out=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}

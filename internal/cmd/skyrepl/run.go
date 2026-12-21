@@ -92,7 +92,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		writeln(stderr, err.Error())
 		return 1
 	}
-	opts := &syntax.FileOptions{Recursion: recursion, While: recursion, TopLevelControl: recursion}
+	opts := &syntax.FileOptions{Recursion: recursion, While: recursion}
 	modules := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
 	globals := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
 	thread := &starlark.Thread{Load: makeLoader(ctx, opts, modules), Print: func(_ *starlark.Thread, msg string) { writeln(stdout, msg) }}
@@ -249,14 +249,15 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	globals["exit"], globals["quit"] = exitFn, exitFn
 	reader := bufio.NewReader(stdin)
 	var lastReadInterrupt gosystime.Time
-	opts.LoadBindsGlobally = true
+	replOpts := *opts
+	replOpts.LoadBindsGlobally = true
 	thread.Name = "REPL"
 	for !exitRequested.Load() && ctx.Err() == nil {
 		thread.Uncancel()
 		eof := false
 		first := true
 		interrupted := false
-		f, err := opts.ParseCompoundStmt("<stdin>", func() ([]byte, error) {
+		f, err := replOpts.ParseCompoundStmt("<stdin>", func() ([]byte, error) {
 			if terminal {
 				if first {
 					rl.SetPrompt(">>> ")
