@@ -254,7 +254,7 @@ skyquery 'filter("^setup", defs(//...))'
 # Create a markdown index of all functions
 echo "# Function Index"
 echo ""
-skyquery --output=location 'defs(//...)' | while read line; do
+skyquery --output=location 'defs(//...)' | while IFS= read -r line; do
   file=$(echo "$line" | cut -d: -f1)
   linenum=$(echo "$line" | cut -d: -f2)
   name=$(echo "$line" | cut -d: -f3 | tr -d ' ')

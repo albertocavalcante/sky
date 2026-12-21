@@ -197,7 +197,7 @@ The Buck2 oracle currently covers `BUCK` files. Buck2 `.bzl` files are not cover
 
 ### Running the oracle test
 
-The `bazel` profile is checked by a differential test. For each file in `internal/starlark/formatter/testdata/corpus/` (a mix of canonical and deliberately unformatted BUILD, `.bzl`, `MODULE.bazel` and `WORKSPACE` inputs) it runs `skyfmt -engine=buildtools`, `skyfmt -engine=cst` and a pinned `buildifier`, with the file type passed explicitly to every tool, and compares the output byte for byte.
+The `bazel` profile is checked by a differential test. For each file in `internal/starlark/formatter/testdata/corpus/bazel/` (a mix of canonical and deliberately unformatted BUILD, `.bzl`, `MODULE.bazel` and `WORKSPACE` inputs) it runs `skyfmt -engine=buildtools`, `skyfmt -engine=cst` and a pinned `buildifier`, with the file type passed explicitly to every tool, and compares the output byte for byte.
 
 ```bash
 just formatdiff         # download and verify buildifier, build skyfmt, run the Bazel comparison
