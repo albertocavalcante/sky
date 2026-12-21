@@ -134,14 +134,16 @@ describe("language server watcher", () => {
     );
     let release!: () => void;
     mocks.start.mockImplementationOnce(
-      () =>
+      async () =>
         new Promise<void>((resolve) => {
           release = resolve;
         })
     );
     const first = restartLanguageServer(ctx);
     const second = restartLanguageServer(ctx);
-    await vi.waitFor(() => expect(mocks.clients).toHaveLength(1));
+    await vi.waitFor(() => {
+      expect(mocks.clients).toHaveLength(1);
+    });
     release();
     await Promise.all([first, second]);
     expect(mocks.clients).toHaveLength(2);
@@ -188,13 +190,15 @@ describe("language server watcher", () => {
     );
     let release!: () => void;
     mocks.start.mockImplementationOnce(
-      () =>
+      async () =>
         new Promise<void>((resolve) => {
           release = resolve;
         })
     );
     const first = restartLanguageServer(ctx);
-    await vi.waitFor(() => expect(mocks.clients).toHaveLength(1));
+    await vi.waitFor(() => {
+      expect(mocks.clients).toHaveLength(1);
+    });
     const second = restartLanguageServer(ctx);
     const disposal = ctx.dispose();
     release();

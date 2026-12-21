@@ -11,7 +11,7 @@ import { findExecutableOnPath } from "./pathLookup";
 
 const SERVER_BINARY_NAME = "skyls";
 
-export function restartLanguageServer(ctx: ExtensionContext): Promise<void> {
+export async function restartLanguageServer(ctx: ExtensionContext): Promise<void> {
   return ctx.schedule(async () => {
     try {
       await ctx.disposeClient();

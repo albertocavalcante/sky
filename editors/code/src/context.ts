@@ -61,10 +61,14 @@ export class ExtensionContext {
     this.statusBarItem.show();
   }
 
-  schedule(task: () => Promise<void>): Promise<void> {
-    if (this.disposed) return Promise.resolve();
+  async schedule(task: () => Promise<void>): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
     const run = this.pending.then(async () => {
-      if (!this.disposed) await task();
+      if (!this.disposed) {
+        await task();
+      }
     });
     this.pending = run.then(
       () => undefined,
@@ -81,14 +85,18 @@ export class ExtensionContext {
     this.client = undefined;
   }
 
-  dispose(): Promise<void> {
-    if (this.disposal !== undefined) return this.disposal;
+  async dispose(): Promise<void> {
+    if (this.disposal !== undefined) {
+      return this.disposal;
+    }
     this.disposed = true;
     this.disposal = this.pending.then(async () => {
       try {
         await this.disposeClient();
       } finally {
-        for (const d of this.disposables) d.dispose();
+        for (const d of this.disposables) {
+          d.dispose();
+        }
       }
     });
     return this.disposal;
