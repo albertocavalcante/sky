@@ -1,5 +1,7 @@
 # Sky Test: Feature Requests for World-Class Starlark Testing
 
+> **Status: Historical draft.** This document records proposals or a past handoff; individual items may have changed or shipped. Verify current behavior in the [Sky documentation](https://albertocavalcante.github.io/sky/) and source before relying on it.
+
 > Goal: Make `sky test` as mature and developer-friendly as pytest, while respecting Starlark's deterministic, sandboxed nature.
 
 ## Executive Summary

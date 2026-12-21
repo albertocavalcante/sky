@@ -1,5 +1,7 @@
 # Handoff: Sky Documentation & Tooling
 
+> **Status: Historical draft.** This document records proposals or a past handoff; individual items may have changed or shipped. Verify current behavior in the [Sky documentation](https://albertocavalcante.github.io/sky/) and source before relying on it.
+
 ## Current State
 
 All PRs merged. Main branch is up to date.

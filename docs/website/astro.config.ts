@@ -92,6 +92,7 @@ export default defineConfig({
 						{ label: 'Introduction', slug: 'getting-started/introduction' },
 						{ label: 'Installation', slug: 'getting-started/installation' },
 						{ label: 'Quick Start', slug: 'getting-started/quick-start' },
+						{ label: 'Troubleshooting', slug: 'getting-started/troubleshooting' },
 					],
 				},
 				{
@@ -167,7 +168,6 @@ export default defineConfig({
 						{ label: 'Coverage Hooks API', slug: 'starlark-go-x/hooks' },
 						{ label: 'Technical Deep Dive', slug: 'starlark-go-x/technical' },
 						{ label: 'Type Annotations', slug: 'starlark-go-x/type-annotations' },
-						{ label: 'Roadmap & TODO', slug: 'starlark-go-x/roadmap' },
 					],
 				},
 				{

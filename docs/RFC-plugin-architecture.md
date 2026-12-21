@@ -1,5 +1,7 @@
 # RFC: Plugin-First Architecture for Sky CLI
 
+> **Status: Historical draft.** This document records proposals or a past handoff; individual items may have changed or shipped. Verify current behavior in the [Sky documentation](https://albertocavalcante.github.io/sky/) and source before relying on it.
+
 ## Summary
 
 Redesign Sky CLI to be plugin-first while supporting two distribution modes:

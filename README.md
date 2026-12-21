@@ -27,6 +27,7 @@ and other build systems.
 Documentation is available on the [Sky site](https://albertocavalcante.github.io/sky/).
 See also the [GitHub Action](sky-action/README.md), [VS Code extension](editors/code/README.md),
 and [plugin examples](examples/plugins/).
+For common setup and runtime problems, see [troubleshooting](https://albertocavalcante.github.io/sky/getting-started/troubleshooting/).
 
 ## Installation
 
@@ -62,6 +63,7 @@ Add `-tags=sky_full` to build the fat `sky` binary with all tools embedded.
 
 Two release candidates are tagged: `v0.1.0-rc.0` and `v0.1.0-rc.1`. Builds that
 are not tagged use the version scheme in [docs/RELEASES.md](docs/RELEASES.md).
+See [GitHub releases](https://github.com/albertocavalcante/sky/releases) for published release notes and assets.
 
 ## Usage
 
@@ -151,13 +153,13 @@ See [docs/PLUGINS.md](docs/PLUGINS.md) for plugin development details.
 
 ```
 cmd/           CLI entrypoints
-internal/      Shared packages (not importable)
-  ├── cmd/     Tool implementations
-  ├── lsp/     LSP server
-  ├── starlark/  Starlark analysis packages
-  └── plugins/ Plugin system
-docs/          Design documents
+internal/      Tool implementations, LSP, analysis, configuration and plugins
+pkg/           Public plugin SDK
+editors/       Editor integrations
+sky-action/    GitHub Action
+docs/          Website, design notes and contributor guides
 examples/      Example plugins
+tools/         Build and development tools
 ```
 
 ## Development
@@ -165,7 +167,7 @@ examples/      Example plugins
 ### Prerequisites
 
 - Go 1.26.2 or later (see `go.mod`)
-- Bazel 7+ (only for the Bazel-backed `just build`, `just test` and `just lint` recipes and `bazel` commands; plain `go build` and `go test` do not need it)
+- Bazel 9.0.0 (see `.bazelversion`; needed for the Bazel-backed `just build`, `just test` and `just lint` recipes and `bazel` commands, not plain `go build` or `go test`)
 - [just](https://github.com/casey/just) (optional, for task runner)
 - [lefthook](https://github.com/evilmartians/lefthook) (optional, for git hooks)
 

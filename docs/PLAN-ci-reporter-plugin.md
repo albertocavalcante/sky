@@ -1,5 +1,7 @@
 # Plan: CI Reporter Plugin
 
+> **Status: Historical draft.** This document records proposals or a past handoff; individual items may have changed or shipped. Verify current behavior in the [Sky documentation](https://albertocavalcante.github.io/sky/) and source before relying on it.
+
 ## Summary
 
 Refactor the GitHub Actions integration from core `skytest` into a standalone `sky ci` plugin, following Sky's plugin-first architecture.

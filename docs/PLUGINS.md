@@ -1,5 +1,7 @@
 # Plugins
 
+> The [plugin documentation](https://albertocavalcante.github.io/sky/plugins/) is the canonical user guide. This repository note retains additional examples and may lag current behavior.
+
 Sky is plugin-first. Core commands stay minimal; most features ship as plugins.
 If a command is not built into `sky`, it attempts to resolve and run an
 installed plugin with the same name.

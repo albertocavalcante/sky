@@ -1,0 +1,42 @@
+---
+title: Troubleshooting
+description: Common installation, configuration, editor and coverage problems
+---
+
+These checks describe the current source tree. Published release candidates can
+behave differently; see [Installation](/sky/getting-started/installation/) for
+version and distribution details.
+
+## A tool is not found
+
+Check that its executable is on your `PATH` and run the tool's `--help` to see
+its supported options. A minimal `sky` binary dispatches to external tools;
+the `sky_full` build embeds them. The [installation guide](/sky/getting-started/installation/)
+explains release binaries, snapshots and source builds.
+
+## `go install` or a source build fails
+
+Version-suffixed `go install` is not supported while the module has a `replace`
+directive. Building the current source also requires access to the private CST
+modules. Use the installation guide for the supported alternatives and Go version.
+
+## Configuration does not take effect
+
+Check the selected config path, directory and command-line overrides. `skylint`
+prefers a discovered `.skylint.json`; otherwise it uses the unified lint config.
+See [Configuration](/sky/reference/configuration/) for discovery and precedence.
+
+## An editor cannot start `skyls`
+
+Confirm the executable path and use the [editor setup guide](/sky/lsp/) for the
+setting and installation instructions for your editor. Inspect the editor's
+language-server logs if the process exits or cannot be started.
+
+## Coverage is missing or below the threshold
+
+Generate a JSON profile with `skytest --coverage`, then use `skycov` to convert it.
+The [coverage guide](/sky/coverage/getting-started/) explains output paths,
+thresholds and the current measurement limits.
+
+For other problems, search [open issues](https://github.com/albertocavalcante/sky/issues)
+and include the tool version, command and a minimal non-sensitive reproduction.

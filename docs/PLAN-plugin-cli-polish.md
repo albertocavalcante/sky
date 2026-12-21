@@ -1,5 +1,7 @@
 # Plan: Plugin CLI Polish & Build Improvements
 
+> **Status: Historical draft.** This document records proposals or a past handoff; individual items may have changed or shipped. Verify current behavior in the [Sky documentation](https://albertocavalcante.github.io/sky/) and source before relying on it.
+
 ## Overview
 
 Two work streams to improve the developer and user experience:
