@@ -2,9 +2,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "skylint",
-    srcs = [
-        "run.go",
-    ],
+    srcs = ["run.go"],
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skylint",
     visibility = ["//:__subpackages__"],
     deps = [
