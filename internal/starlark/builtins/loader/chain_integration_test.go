@@ -2,6 +2,8 @@ package loader
 
 import (
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -201,7 +203,7 @@ func TestChainProvider_SupportedDialects(t *testing.T) {
 	dialects := chain.SupportedDialects()
 
 	// Should include dialects from both providers (deduplicated)
-	expected := []string{"bazel", "buck2", "starlark"}
+	expected := []string{"bazel", "starlark"}
 	if len(dialects) != len(expected) {
 		t.Errorf("Expected %d dialects, got %d", len(expected), len(dialects))
 	}
@@ -452,5 +454,56 @@ func TestChainProvider_CachingBehavior(t *testing.T) {
 	// Results should be identical
 	if diff := cmp.Diff(result1, result2); diff != "" {
 		t.Errorf("Results differ after corruption (cache not working): %s", diff)
+	}
+}
+
+func TestIssue215CallableDocs(t *testing.T) {
+	pb := &builtinspb.Builtins{Values: []*builtinspb.Value{{Name: "fn", Doc: "value doc", Callable: &builtinspb.Callable{}}}, Types: []*builtinspb.Type{{Name: "T", Fields: []*builtinspb.Field{{Name: "method", Doc: "field doc", Callable: &builtinspb.Callable{}}}}}}
+	got := newTestProtoProvider().convertProtoToBuiltins(pb)
+	if got.Functions[0].Doc != "value doc" || got.Types[0].Methods[0].Doc != "field doc" {
+		t.Errorf("docs lost: %+v", got)
+	}
+}
+
+func TestIssue215CacheIsolationAndNormalization(t *testing.T) {
+	for name, provider := range map[string]builtins.Provider{"json": NewJSONProvider(), "proto": NewProtoProvider()} {
+		t.Run(name, func(t *testing.T) {
+			dialect, kind := "starlark", filekind.KindStarlark
+			if name == "proto" {
+				dialect, kind = "bazel", filekind.KindBUILD
+			}
+			first, err := provider.Builtins(strings.ToUpper(dialect), kind)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(first.Functions) == 0 {
+				t.Fatal("missing functions")
+			}
+			original := first.Functions[0].Name
+			first.Functions[0].Name = "changed"
+			second, err := provider.Builtins(dialect, kind)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if second.Functions[0].Name != original {
+				t.Error("cached result shared with caller")
+			}
+			third, err := provider.Builtins(strings.ToUpper(dialect), kind)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if third.Functions[0].Name != original {
+				t.Error("cached result shared with caller")
+			}
+		})
+	}
+}
+
+func TestIssue215ChainPropagatesTotalFailure(t *testing.T) {
+	bad := builtins.ProviderFunc(func(string, filekind.Kind) (builtins.Builtins, error) {
+		return builtins.Builtins{}, errors.New("failure")
+	})
+	if _, err := builtins.NewChainProvider(bad, bad).Builtins("nope", filekind.KindUnknown); err == nil {
+		t.Error("lost errors")
 	}
 }

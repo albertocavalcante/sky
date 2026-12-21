@@ -104,6 +104,10 @@ func (r *Result) WarningCount() int {
 
 // Options configures the checker behavior.
 type Options struct {
+	// FileOptions controls per-file Starlark syntax and resolution. Nil uses
+	// the default options with set enabled.
+	FileOptions *syntax.FileOptions
+
 	// Predeclared is a set of names that are predeclared in the module.
 	// These are typically builtins provided by the host application.
 	Predeclared map[string]bool
@@ -181,18 +185,26 @@ type Checker struct {
 
 // New creates a new Checker with the given options.
 func New(opts Options) *Checker {
+	opts.Predeclared = maps.Clone(opts.Predeclared)
+	opts.Universal = maps.Clone(opts.Universal)
+	fileOpts := syntax.FileOptions{Set: true}
+	if opts.FileOptions != nil {
+		fileOpts = *opts.FileOptions
+	}
+	opts.FileOptions = &fileOpts
 	return &Checker{opts: opts}
 }
 
 // CheckFile checks a single file and returns diagnostics.
 func (c *Checker) CheckFile(filename string, src []byte) ([]Diagnostic, error) {
 	// Parse the file
-	f, err := syntax.Parse(filename, src, syntax.RetainComments)
+	f, err := c.opts.FileOptions.Parse(filename, src, syntax.RetainComments)
 	if err != nil {
 		// Parse errors are reported as diagnostics
 		if serr, ok := err.(syntax.Error); ok {
 			return []Diagnostic{{
 				Pos:      serr.Pos,
+				End:      serr.Pos,
 				Severity: SeverityError,
 				Code:     "parse-error",
 				Message:  serr.Msg,
@@ -220,12 +232,14 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 			for _, e := range errList {
 				d := Diagnostic{
 					Pos:      e.Pos,
+					End:      e.Pos,
 					Severity: SeverityError,
 					Code:     "resolve-error",
 					Message:  e.Msg,
 				}
 				if u, ok := unbound[e.Pos]; ok && isUndefinedNameError(e.Msg, u.name) {
 					d.Code = "undefined"
+					d.End = u.end
 					if candidates == nil {
 						candidates = c.knownNames(f)
 					}
@@ -263,6 +277,7 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 // unboundUse is a use of a name the resolver could not bind.
 type unboundUse struct {
 	name   string
+	end    syntax.Position
 	called bool // the use is a callee evaluated outside a function body
 }
 
@@ -275,7 +290,8 @@ func unboundNames(f *syntax.File) map[syntax.Position]unboundUse {
 	syntax.Walk(f, func(n syntax.Node) bool {
 		if id, ok := n.(*syntax.Ident); ok {
 			if b, ok := id.Binding.(*resolve.Binding); ok && b.Scope == resolve.Undefined {
-				uses[id.NamePos] = unboundUse{name: id.Name, called: callees[id]}
+				_, end := id.Span()
+				uses[id.NamePos] = unboundUse{name: id.Name, end: end, called: callees[id]}
 			}
 		}
 		return true
@@ -315,6 +331,7 @@ func topLevelCallees(f *syntax.File) map[*syntax.Ident]bool {
 			if id, ok := fn.(*syntax.Ident); ok {
 				callees[id] = true
 			}
+
 		}
 		return true
 	}
@@ -461,6 +478,7 @@ func (c *Checker) findUnusedBindings(f *syntax.File) []Diagnostic {
 	// Identifiers that only write a variable (plain "=" targets and loop
 	// variables). Rebinding is not a read of the earlier value.
 	stores := make(map[*syntax.Ident]bool)
+	loads := make(map[*syntax.Ident]bool)
 	var markStores func(e syntax.Expr)
 	markStores = func(e syntax.Expr) {
 		switch e := e.(type) {
@@ -486,7 +504,12 @@ func (c *Checker) findUnusedBindings(f *syntax.File) []Diagnostic {
 				markStores(n.LHS)
 			}
 		case *syntax.DefStmt:
+			stores[n.Name] = true
 			markParams(n.Params)
+		case *syntax.LoadStmt:
+			for _, id := range n.To {
+				loads[id] = true
+			}
 		case *syntax.LambdaExpr:
 			markParams(n.Params)
 		case *syntax.ForStmt:
@@ -554,12 +577,12 @@ func (c *Checker) findUnusedBindings(f *syntax.File) []Diagnostic {
 	// Report unused bindings
 	for ident, used := range bindings {
 		if !used && !isUnderscore(ident.Name) {
-			diagnostics = append(diagnostics, Diagnostic{
-				Pos:      ident.NamePos,
-				Severity: SeverityWarning,
-				Code:     "unused",
-				Message:  fmt.Sprintf("local variable %q is assigned but never used", ident.Name),
-			})
+			_, end := ident.Span()
+			message := fmt.Sprintf("local variable %q is assigned but never used", ident.Name)
+			if loads[ident] {
+				message = fmt.Sprintf("loaded symbol %q is never used", ident.Name)
+			}
+			diagnostics = append(diagnostics, Diagnostic{Pos: ident.NamePos, End: end, Severity: SeverityWarning, Code: "unused", Message: message})
 		}
 	}
 

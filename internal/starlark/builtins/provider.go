@@ -2,6 +2,9 @@
 package builtins
 
 import (
+	"errors"
+	"slices"
+
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -90,6 +93,25 @@ func (b *Builtins) Merge(other Builtins) {
 	b.Globals = append(b.Globals, other.Globals...)
 }
 
+// Clone returns an independent copy, including nested mutable slices.
+func (b Builtins) Clone() Builtins {
+	c := b
+	c.Functions = slices.Clone(b.Functions)
+	for i := range c.Functions {
+		c.Functions[i].Params = slices.Clone(b.Functions[i].Params)
+	}
+	c.Types = slices.Clone(b.Types)
+	for i := range c.Types {
+		c.Types[i].Fields = slices.Clone(b.Types[i].Fields)
+		c.Types[i].Methods = slices.Clone(b.Types[i].Methods)
+		for j := range c.Types[i].Methods {
+			c.Types[i].Methods[j].Params = slices.Clone(b.Types[i].Methods[j].Params)
+		}
+	}
+	c.Globals = slices.Clone(b.Globals)
+	return c
+}
+
 // Provider supplies builtin definitions for dialects.
 type Provider interface {
 	// Builtins returns builtin definitions for a dialect and file kind.
@@ -133,12 +155,19 @@ func NewChainProvider(providers ...Provider) *ChainProvider {
 // Builtins merges builtins from all providers.
 func (c *ChainProvider) Builtins(dialect string, kind filekind.Kind) (Builtins, error) {
 	var result Builtins
+	var failures []error
+	succeeded := false
 	for _, p := range c.providers {
 		b, err := p.Builtins(dialect, kind)
 		if err != nil {
-			continue // Skip providers that don't support this dialect/kind
+			failures = append(failures, err)
+			continue
 		}
+		succeeded = true
 		result.Merge(b)
+	}
+	if !succeeded && len(failures) > 0 {
+		return Builtins{}, errors.Join(failures...)
 	}
 	return result, nil
 }
@@ -177,6 +206,9 @@ type SemanticProvider interface {
 type Environment struct {
 	// Names are the predeclared names. Callers treat the slice as read-only.
 	Names []string
+
+	// TopLevelControl permits top-level control-flow statements in this host.
+	TopLevelControl bool
 
 	// Openness says whether the host can bind names that Names does not
 	// list, such as Bazel native rules, which change between versions and

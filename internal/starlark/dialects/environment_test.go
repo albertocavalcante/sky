@@ -23,3 +23,41 @@ func TestProviderReportsEnvironments(t *testing.T) {
 		t.Error("Environment(tilt, starlark) is known; want unknown")
 	}
 }
+
+func TestRepoVendorProviderAndEnvironments(t *testing.T) {
+	provider := NewProvider()
+	envProvider := provider.(builtins.EnvironmentProvider)
+	for _, tc := range []struct {
+		kind            filekind.Kind
+		want, forbidden string
+	}{{filekind.Kind("REPO"), "repo", "pin"}, {filekind.Kind("VENDOR"), "pin", "repo"}} {
+		env, ok := envProvider.Environment("bazel", tc.kind)
+		if !ok || !slices.Contains(env.Names, tc.want) || slices.Contains(env.Names, tc.forbidden) {
+			t.Errorf("environment %s: %+v", tc.kind, env)
+		}
+		data, err := provider.Builtins("bazel", tc.kind)
+		if err != nil {
+			t.Errorf("builtins %s: %v", tc.kind, err)
+			continue
+		}
+		if !slices.ContainsFunc(data.Functions, func(s builtins.Signature) bool { return s.Name == tc.want }) {
+			t.Errorf("missing %s: %+v", tc.want, data)
+		}
+	}
+	if _, ok := envProvider.Environment("bazel", filekind.KindStarlark); ok {
+		t.Error("generic Starlark is not a Bazel REPO/VENDOR kind")
+	}
+}
+
+func TestRepoVendorBuiltinsAcceptMixedCaseDialect(t *testing.T) {
+	provider := NewProvider()
+	for _, tc := range []struct {
+		kind filekind.Kind
+		name string
+	}{{filekind.KindREPO, "repo"}, {filekind.KindVENDOR, "pin"}} {
+		data, err := provider.Builtins("BAZEL", tc.kind)
+		if err != nil || !slices.ContainsFunc(data.Functions, func(fn builtins.Signature) bool { return fn.Name == tc.name }) {
+			t.Errorf("%s: %+v, %v", tc.kind, data, err)
+		}
+	}
+}

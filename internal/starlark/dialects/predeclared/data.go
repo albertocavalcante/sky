@@ -42,7 +42,7 @@ import (
 // APIs, so they are closed.
 
 var bazelEnvironments = map[filekind.Kind]builtins.Environment{
-	filekind.KindBUILD: {Openness: builtins.OpenCallees, Names: []string{
+	filekind.KindBUILD: {TopLevelControl: true, Openness: builtins.OpenCallees, Names: []string{
 		"depset", "environment_group", "existing_rule", "existing_rules",
 		"exports_files", "glob", "json", "licenses", "module_name",
 		"module_version", "package", "package_default_visibility",
@@ -67,8 +67,8 @@ var bazelEnvironments = map[filekind.Kind]builtins.Environment{
 		"override_repo", "register_execution_platforms", "register_toolchains",
 		"single_version_override", "use_extension", "use_repo", "use_repo_rule",
 	}},
-	// REPO.bazel and VENDOR.bazel; the classifier gives both this kind.
-	filekind.KindStarlark: {Names: []string{"ignore", "ignore_directories", "pin", "repo"}},
+	filekind.KindREPO:   {Names: []string{"ignore_directories", "repo"}},
+	filekind.KindVENDOR: {Names: []string{"ignore", "pin"}},
 }
 
 var bzlGlobals = []string{

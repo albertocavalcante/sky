@@ -57,7 +57,7 @@ func TestEnvironment(t *testing.T) {
 		{
 			file:      "REPO.bazel",
 			defined:   []string{"repo", "ignore_directories"},
-			undefined: []string{"module", "glob", "package"},
+			undefined: []string{"module", "glob", "package", "ignore", "pin"},
 		},
 		{
 			file:      "BUCK",
@@ -68,7 +68,7 @@ func TestEnvironment(t *testing.T) {
 		{
 			file:      "VENDOR.bazel",
 			defined:   []string{"ignore", "pin"},
-			undefined: []string{"glob", "bazel_dep"},
+			undefined: []string{"glob", "bazel_dep", "repo", "ignore_directories"},
 		},
 		{
 			file:      "query.bxl",

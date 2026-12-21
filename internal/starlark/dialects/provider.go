@@ -2,8 +2,11 @@
 package dialects
 
 import (
+	"strings"
+
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins/loader"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -14,6 +17,19 @@ func NewProvider() builtins.Provider {
 
 type provider struct {
 	*builtins.ChainProvider
+}
+
+// Builtins returns the small host-specific API for repository and vendor files.
+func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtins, error) {
+	if strings.EqualFold(dialect, "bazel") && (kind == filekind.KindREPO || kind == filekind.KindVENDOR) {
+		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
+		result := builtins.Builtins{}
+		for _, name := range env.Names {
+			result.Functions = append(result.Functions, builtins.Signature{Name: name})
+		}
+		return result, nil
+	}
+	return p.ChainProvider.Builtins(dialect, kind)
 }
 
 func (p provider) HoverFallback(dialect string, _ filekind.Kind, name string) builtins.Builtins {

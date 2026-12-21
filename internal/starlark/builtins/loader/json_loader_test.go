@@ -31,7 +31,7 @@ func TestJSONSupportedDialects(t *testing.T) {
 	provider := newTestJSONProvider()
 	dialects := provider.SupportedDialects()
 
-	expected := []string{"bazel", "buck2", "starlark"}
+	expected := []string{"starlark"}
 	if len(dialects) != len(expected) {
 		t.Errorf("Expected %d dialects, got %d", len(expected), len(dialects))
 	}

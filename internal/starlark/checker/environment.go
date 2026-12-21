@@ -3,6 +3,8 @@ package checker
 import (
 	"maps"
 
+	"go.starlark.net/syntax"
+
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -34,5 +36,13 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 	}
 	o.Predeclared = predeclared
 	o.Openness = max(o.Openness, env.Openness)
+	if env.TopLevelControl {
+		opts := syntax.FileOptions{Set: true}
+		if o.FileOptions != nil {
+			opts = *o.FileOptions
+		}
+		opts.TopLevelControl = true
+		o.FileOptions = &opts
+	}
 	return o
 }

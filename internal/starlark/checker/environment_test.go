@@ -230,3 +230,32 @@ func TestChecker_SuggestsPredeclaredNames(t *testing.T) {
 		})
 	}
 }
+
+func TestTopLevelControlComesFromEnvironment(t *testing.T) {
+	src := []byte("for x in [1]:\n    print(x)\n")
+	for _, tc := range []struct {
+		name, dialect string
+		p             builtins.EnvironmentProvider
+		wantError     bool
+	}{
+		{"custom", "custom", fakeProvider{builtins.Environment{TopLevelControl: true}, true}, false},
+		{"unknown bazel", "bazel", fakeProvider{builtins.Environment{}, false}, true},
+		{"nil bazel", "bazel", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			diags, err := New(OptionsFor(tc.p, tc.dialect, filekind.KindBUILD)).CheckFile("BUILD", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasError := false
+			for _, d := range diags {
+				if d.Severity == SeverityError {
+					hasError = true
+				}
+			}
+			if hasError != tc.wantError {
+				t.Fatalf("diagnostics = %+v", diags)
+			}
+		})
+	}
+}
