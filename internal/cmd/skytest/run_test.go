@@ -32,7 +32,7 @@ func TestRun_Help(t *testing.T) {
 
 func TestUTF8BOM(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bom_test.star")
-	if err := os.WriteFile(path, []byte("\xef\xbb\xbfdef test_ok():\n    pass\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("\xef\xbb\xbfdef test_ok():\n    assert.eq(\"\ufeff\", \"\ufeff\")\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var out, stderr bytes.Buffer

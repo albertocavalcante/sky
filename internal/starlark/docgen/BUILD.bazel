@@ -13,6 +13,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/mdfence",
+        "//internal/starlark/source",
         "@net_starlark_go//syntax",
     ],
 )

@@ -23,6 +23,7 @@ go_library(
         "//internal/diffutil",
         "//internal/mdfence",
         "//internal/starlark/coverage",
+        "//internal/starlark/source",
         "@com_github_fsnotify_fsnotify//:fsnotify",
         "@net_starlark_go//lib/json",
         "@net_starlark_go//starlark",

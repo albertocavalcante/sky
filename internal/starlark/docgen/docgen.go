@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
 // ModuleDoc represents documentation for a Starlark module (file).
@@ -93,7 +95,7 @@ func DefaultOptions() Options {
 // ExtractFile extracts documentation from a Starlark file.
 func ExtractFile(filename string, src []byte, opts Options) (*ModuleDoc, error) {
 	// Parse the file
-	f, err := syntax.Parse(filename, src, syntax.RetainComments)
+	f, err := syntax.Parse(filename, source.WithoutBOM(src), syntax.RetainComments)
 	if err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", filename, err)
 	}

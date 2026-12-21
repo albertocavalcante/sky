@@ -43,11 +43,11 @@ func TestOutputWritesThroughSymlink(t *testing.T) {
 
 func TestUTF8BOM(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "defs.bzl")
-	if err := os.WriteFile(path, []byte("\xef\xbb\xbfdef f():\n    \"\"\"Documented.\"\"\"\n    pass\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("\xef\xbb\xbfdef f():\n    \"\"\"Doc \ufeff marker.\"\"\"\n    pass\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var out, stderr bytes.Buffer
-	if code := RunWithIO(context.Background(), []string{path}, nil, &out, &stderr); code != 0 || !strings.Contains(out.String(), "f") {
+	if code := RunWithIO(context.Background(), []string{path}, nil, &out, &stderr); code != 0 || !strings.Contains(out.String(), "\ufeff") {
 		t.Fatalf("exit %d, output %q, stderr %q", code, out.String(), stderr.String())
 	}
 }

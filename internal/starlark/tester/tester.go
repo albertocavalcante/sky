@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 
 	"go.starlark.net/lib/json"
 	"go.starlark.net/starlark"
@@ -301,7 +302,7 @@ func (r *Runner) execFile(thread *starlark.Thread, filename string, src []byte, 
 		timer := time.AfterFunc(r.opts.Timeout, func() { thread.Cancel(fmt.Sprintf("test timeout after %s", r.opts.Timeout)) })
 		defer timer.Stop()
 	}
-	return starlark.ExecFile(thread, filename, src, predeclared)
+	return starlark.ExecFile(thread, filename, source.WithoutBOM(src), predeclared)
 }
 
 // newModuleLoader resolves local loads relative to their importing file. A
@@ -1128,7 +1129,7 @@ func DiscoverTests(filename string, src []byte, prefix string) ([]string, error)
 	}
 
 	// Parse the file
-	f, err := syntax.Parse(filename, src, 0)
+	f, err := syntax.Parse(filename, source.WithoutBOM(src), 0)
 	if err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", filename, err)
 	}

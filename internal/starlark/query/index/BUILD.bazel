@@ -16,6 +16,7 @@ go_library(
         "//internal/starlark/classifier",
         "//internal/starlark/filekind",
         "//internal/starlark/resolver",
+        "//internal/starlark/source",
         "@com_github_bazelbuild_buildtools//build",
     ],
 )

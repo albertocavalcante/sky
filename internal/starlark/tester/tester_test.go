@@ -150,6 +150,12 @@ func TestAssertEq(t *testing.T) {
 			src:  `assert.eq([1, 2], [1, 2])`,
 		},
 		{
+			// The pinned Starlark runtime total-orders NaNs as equal. assert.eq
+			// intentionally follows the language's == rather than Go float ==.
+			name: "NaN follows Starlark equality",
+			src:  `assert.true(float("nan") == float("nan")); assert.eq(float("nan"), float("nan"))`,
+		},
+		{
 			name:    "unequal ints",
 			src:     `assert.eq(1, 2)`,
 			wantErr: true,

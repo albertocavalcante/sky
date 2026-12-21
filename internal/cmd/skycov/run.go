@@ -243,5 +243,5 @@ func writeln(w io.Writer, args ...any) {
 // writeFileAtomic atomically replaces path, preserving an existing file's
 // permission bits and honoring the umask for a new one.
 func writeFileAtomic(path string, data []byte) error {
-	return atomicfile.Write(path, data, 0o666)
+	return atomicfile.Replace(path, data, 0o666)
 }

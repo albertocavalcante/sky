@@ -13,6 +13,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
 // Index holds parsed Starlark files for querying.
@@ -62,6 +63,9 @@ func (idx *Index) Read(path string) (*Source, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading file: %w", err)
 	}
+	// Store the same normalized bytes that the parser sees, so AST offsets
+	// remain aligned with Source.Content.
+	content = source.WithoutBOM(content)
 
 	// Classify the file
 	classification, err := idx.classifier.Classify(relPath)
