@@ -3,6 +3,9 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -10,14 +13,72 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
+func TestRenameRefusesUnverifiedExports(t *testing.T) {
+	for _, tc := range []struct {
+		code, name string
+		pos        protocol.Position
+	}{
+		{"def macro(name):\n    return name\n", "other", protocol.Position{Line: 0, Character: 5}},
+		{"def macro(name):\n    return name\n", "label", protocol.Position{Line: 0, Character: 11}},
+		{"def macro(name):\n    return name\n", "_macro", protocol.Position{Line: 0, Character: 5}},
+	} {
+		server := NewServer(nil)
+		openDoc(server, "file:///defs.bzl", tc.code)
+		openDoc(server, "file:///use.bzl", "load(\":defs.bzl\", alias = \"macro\")\n")
+		params, _ := json.Marshal(protocol.RenameParams{TextDocument: protocol.TextDocumentIdentifier{Uri: "file:///defs.bzl"}, Position: tc.pos, NewName: tc.name})
+		_, err := server.handleRename(context.Background(), params)
+		if err == nil || !strings.Contains(err.Error(), "use.bzl") {
+			t.Fatalf("expected refusal naming importer: %v", err)
+		}
+	}
+}
+
+func TestRenameRefusesWhenWorkspaceUnavailable(t *testing.T) {
+	server := NewServer(nil)
+	openDoc(server, "file:///defs.bzl", "def macro(name):\n    return name\n")
+	params, _ := json.Marshal(protocol.RenameParams{TextDocument: protocol.TextDocumentIdentifier{Uri: "file:///defs.bzl"}, Position: protocol.Position{Line: 0, Character: 5}, NewName: "other"})
+	if _, err := server.handleRename(context.Background(), params); err == nil {
+		t.Fatal("expected refusal without workspace coverage")
+	}
+}
+
+func TestRenameNamesUnresolvableOpenImporter(t *testing.T) {
+	server := NewServer(nil)
+	openDoc(server, "file:///defs.bzl", "def macro(name):\n    return name\n")
+	openDoc(server, "file:///use.bzl", "load(\"@unknown//:defs.bzl\", alias = \"macro\")\n")
+	params, _ := json.Marshal(protocol.RenameParams{TextDocument: protocol.TextDocumentIdentifier{Uri: "file:///defs.bzl"}, Position: protocol.Position{Line: 0, Character: 5}, NewName: "other"})
+	if _, err := server.handleRename(context.Background(), params); err == nil || !strings.Contains(err.Error(), "use.bzl") {
+		t.Fatalf("expected refusal naming unresolved possible importer: %v", err)
+	}
+}
+
+func TestRenameNamesIndexedDiskImporter(t *testing.T) {
+	root := t.TempDir()
+	defs := filepath.Join(root, "defs.bzl")
+	use := filepath.Join(root, "use.bzl")
+	if err := os.WriteFile(use, []byte("load(\"//:defs.bzl\", local = \"macro\")\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(nil)
+	s.rootURI = pathToURI(root)
+	s.workspace = NewWorkspaceIndex(root)
+	s.workspace.publishFile(use, nil, nil)
+	uri := pathToURI(defs)
+	openDoc(s, uri, "def macro(name):\n    return name\n")
+	params, _ := json.Marshal(protocol.RenameParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: 0, Character: 5}, NewName: "other"})
+	if _, err := s.handleRename(context.Background(), params); err == nil || !strings.Contains(err.Error(), "use.bzl") {
+		t.Fatalf("expected refusal naming indexed importer: %v", err)
+	}
+}
+
 func TestRename_Variable(t *testing.T) {
 	server := NewServer(nil)
 	initializeServer(t, server)
 
 	// Code with a local variable used multiple times
-	code := `x = 10
-y = x + 5
-z = x * 2
+	code := `_x = 10
+y = _x + 5
+z = _x * 2
 `
 	openDocument(t, server, "file:///test.star", code)
 
@@ -66,12 +127,12 @@ func TestRename_Function(t *testing.T) {
 	initializeServer(t, server)
 
 	// Code with a function definition and multiple calls
-	code := `def my_func(arg1, arg2):
+	code := `def _my_func(arg1, arg2):
     result = arg1 + arg2
     return result
 
-x = my_func(1, 2)
-y = my_func(3, 4)
+x = _my_func(1, 2)
+y = _my_func(3, 4)
 `
 	openDocument(t, server, "file:///test.star", code)
 
@@ -121,9 +182,11 @@ func TestRename_Parameter(t *testing.T) {
 	initializeServer(t, server)
 
 	// Code with a function parameter used in the body
-	code := `def greet(name):
-    message = "Hello, " + name
-    return message
+	code := `def outer():
+    def greet(name):
+        message = "Hello, " + name
+        return message
+    return greet("world")
 `
 	openDocument(t, server, "file:///test.star", code)
 
@@ -132,7 +195,7 @@ func TestRename_Parameter(t *testing.T) {
 
 		TextDocument: protocol.TextDocumentIdentifier{
 			Uri: "file:///test.star"},
-		Position: protocol.Position{Line: 0, Character: 11}, // on 'name' parameter
+		Position: protocol.Position{Line: 1, Character: 15}, // on 'name' parameter
 		NewName:  "person",
 	})
 
@@ -466,8 +529,8 @@ func TestRenameShadowedBuiltinUsesClassifier(t *testing.T) {
 		return classifier.Classification{FileKind: filekind.KindBzl}, nil
 	})
 	uri := "file:///test.bzl"
-	server.documents[uri] = &Document{URI: uri, Content: "def f(list):\n    return list\n"}
-	pos := protocol.Position{Line: 0, Character: 7}
+	server.documents[uri] = &Document{URI: uri, Content: "def f():\n    list = []\n    return list\n"}
+	pos := protocol.Position{Line: 1, Character: 5}
 	prepare, _ := json.Marshal(protocol.PrepareRenameParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: pos}})
 	got, err := server.handlePrepareRename(context.Background(), prepare)
 	if err != nil || got == nil || calls != 1 {

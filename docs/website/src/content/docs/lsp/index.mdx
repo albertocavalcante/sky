@@ -320,13 +320,12 @@ def f(a):
 r = f(a = x)
 ```
 
-- Renaming parameter `a` of `f` also renames the keyword label `a = ...` at
-  calls that resolve to `f`. Calls to other functions with a parameter of the
+- Renaming parameter `a` of a nested function `f` also renames the keyword
+  label `a = ...` at calls that resolve to `f`. Calls to other functions with a parameter of the
   same name are left alone. References report the same spans that rename
   edits.
-- Renaming the unaliased loaded name `helper` adds an alias:
-  `load("//lib:defs.bzl", new_name = "helper")`. The exported name inside the
-  string is never changed.
+- Renaming a private local load alias keeps the exported name inside the
+  string unchanged.
 - A local that shadows a builtin, such as a parameter named `len`, can be
   renamed. Builtins and names that this file never defines cannot.
 
@@ -343,11 +342,14 @@ Rename refuses, with a message, when it cannot prove the edit is safe:
   a function in this file.
 - The load string is not a plain literal, such as `r"foo"` or one with escapes.
 - A type annotation mentions the old or new name.
+- The binding is public at file scope, or is a parameter of a file-scope
+  function. The server cannot yet establish that all workspace loads and
+  keyword callers are accounted for; it names known importing files when it can.
 
 <Aside type="caution">
-Rename edits only the current file. Files that load the renamed symbol, or
-call the function with the renamed keyword, are not updated. Renaming a
-top-level name to one that starts with `_` also makes it private to the file.
+Rename edits only the current file. Cross-file edits are not yet supported, so
+potentially exported bindings and file-scope function parameters are refused
+even when no importer is currently known.
 </Aside>
 
 ## File Kind Detection

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -126,6 +128,14 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 	if target.scope == nil {
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: fmt.Sprintf("cannot rename %q: it is not defined in this file (a builtin, predeclared or undefined name)", word)}
 	}
+	if exported := externallyRelevantBinding(file, target); exported != "" {
+		importers := s.knownRenameImporters(ctx, path, exported)
+		message := fmt.Sprintf("cannot rename %q: workspace-wide references cannot be verified", word)
+		if len(importers) > 0 {
+			message += "; possible importers: " + strings.Join(importers, ", ")
+		}
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: message}
+	}
 	edits, err := renameEdits(lines, file, target, p.NewName)
 	if err != nil {
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: err.Error()}
@@ -139,6 +149,95 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 			p.TextDocument.Uri: edits,
 		},
 	}, nil
+}
+
+// The index does not track imports or prove that discovery is complete. Do not
+// offer a same-file edit for bindings that other files may load or call.
+func externallyRelevantBinding(file *build.File, target symbolTarget) string {
+	if target.scope == file && !strings.HasPrefix(target.name, "_") {
+		return target.name
+	}
+	if def, ok := target.scope.(*build.DefStmt); ok && namedParam(def, target.name) {
+		topLevel := false
+		build.Walk(file, func(expr build.Expr, stack []build.Expr) {
+			if expr != def {
+				return
+			}
+			topLevel = true
+			for _, parent := range stack {
+				switch parent.(type) {
+				case *build.DefStmt, *build.LambdaExpr:
+					topLevel = false
+				}
+			}
+		})
+		if topLevel {
+			return def.Name
+		}
+	}
+	return ""
+}
+
+// Known importers make refusals actionable; a missing result is never treated
+// as evidence that the index or filesystem is complete.
+func (s *Server) knownRenameImporters(ctx context.Context, path, name string) []string {
+	s.mu.RLock()
+	root, workspace := s.rootURI, s.workspace
+	docs := make(map[string]string, len(s.documents))
+	for uri, doc := range s.documents {
+		docs[filepath.Clean(uriToPath(uri))] = doc.Content
+	}
+	s.mu.RUnlock()
+	paths := make(map[string]bool, len(docs))
+	for p := range docs {
+		paths[p] = true
+	}
+	if workspace != nil {
+		workspace.mu.RLock()
+		for p := range workspace.files {
+			paths[p] = true
+		}
+		workspace.mu.RUnlock()
+	}
+	var found []string
+	for p := range paths {
+		if ctx.Err() != nil {
+			break
+		}
+		if filepath.Clean(p) == filepath.Clean(path) {
+			continue
+		}
+		content, ok := docs[p]
+		if !ok {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			content = string(data)
+		}
+		other, err := parseStarlarkFile([]byte(content), p, classify(s.classifier, p).FileKind)
+		if err != nil {
+			continue
+		}
+		for _, stmt := range other.Stmt {
+			load, ok := stmt.(*build.LoadStmt)
+			if !ok {
+				continue
+			}
+			for _, from := range load.From {
+				if from.Name != name {
+					continue
+				}
+				resolved := resolveLoadPath(load.Module.Value, p, root)
+				if resolved == "" || filepath.Clean(resolved) == filepath.Clean(path) {
+					found = append(found, p)
+					break
+				}
+			}
+		}
+	}
+	slices.Sort(found)
+	return slices.Compact(found)
 }
 
 // getWordAndRangeAtPosition extracts the word and its range at a given line

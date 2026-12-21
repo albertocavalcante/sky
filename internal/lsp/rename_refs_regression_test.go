@@ -85,20 +85,34 @@ func TestReferences_FunctionDeclaration(t *testing.T) {
 
 func doRename(t *testing.T, code string, line, char uint32, newName string) (*protocol.WorkspaceEdit, error) {
 	t.Helper()
-	s := NewServer(nil)
-	uri := "file:///rename.star"
-	openDoc(s, uri, code)
-	params, _ := json.Marshal(protocol.RenameParams{
-		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
-		Position:     protocol.Position{Line: line, Character: char},
-		NewName:      newName,
-	})
-	res, err := s.Handle(context.Background(), &Request{Method: "textDocument/rename", Params: params})
-	if err != nil {
-		return nil, err
+	// Exercise the binding-scoped edit engine independently of the handler's
+	// workspace safety policy; dedicated handler tests cover that policy.
+	if !isValidIdentifier(newName) || isKeyword(newName) {
+		return nil, &ResponseError{Code: CodeInvalidParams, Message: "invalid identifier"}
 	}
-	edit, _ := res.(*protocol.WorkspaceEdit)
-	return edit, nil
+	file, err := parseStarlarkFile([]byte(code), "rename.star", classify(NewServer(nil).classifier, "rename.star").FileKind)
+	if err != nil {
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: err.Error()}
+	}
+	pos := protocol.Position{Line: line, Character: char}
+	word, _ := getWordAndRangeAtPosition(code, int(line), int(char))
+	lines := newLineIndex(code)
+	target, ok := targetAt(file, lines, word, pos)
+	if !ok {
+		message := "cursor is not on a binding"
+		if isKeywordLabelAt(file, lines, word, pos) {
+			message = "keyword argument"
+		}
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: message}
+	}
+	if target.scope == nil {
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: "not defined in this file"}
+	}
+	edits, err := renameEdits(lines, file, target, newName)
+	if err != nil {
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: err.Error()}
+	}
+	return &protocol.WorkspaceEdit{Changes: map[string][]protocol.TextEdit{"file:///rename.star": edits}}, nil
 }
 
 func TestRename_SkipsStringsCommentsKwargsAttributes(t *testing.T) {
