@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 func TestRename_Variable(t *testing.T) {
@@ -426,5 +428,58 @@ func openDocument(t *testing.T, server *Server, uri, content string) {
 	})
 	if err != nil {
 		t.Fatalf("didOpen failed: %v", err)
+	}
+}
+
+func TestPrepareRenameSyntaxAndBindingRegression(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		line, col     uint32
+		want          bool
+	}{
+		{"invalid syntax", "value = 1\nbroken = (\n", 0, 1, false},
+		{"number", "value = 123\n", 0, 9, false},
+		{"comment", "value = 1 # value\n", 0, 13, false},
+		{"string", "value = \"value\"\n", 0, 10, false},
+		{"attribute", "value = obj.value\n", 0, 13, false},
+		{"reserved", "class = 1\n", 0, 1, false},
+		{"shadow builtin", "def f(list):\n    return list\n", 0, 7, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := NewServer(nil)
+			uri := "file:///test.bzl"
+			server.documents[uri] = &Document{URI: uri, Content: tc.content}
+			params, _ := json.Marshal(protocol.PrepareRenameParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: tc.line, Character: tc.col}}})
+			result, err := server.handlePrepareRename(context.Background(), params)
+			if err != nil || (result != nil) != tc.want {
+				t.Errorf("got %v, %v; want present %v", result, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRenameShadowedBuiltinUsesClassifier(t *testing.T) {
+	server := NewServer(nil)
+	calls := 0
+	server.classifier = classifier.ClassifierFunc(func(path string) (classifier.Classification, error) {
+		calls++
+		return classifier.Classification{FileKind: filekind.KindBzl}, nil
+	})
+	uri := "file:///test.bzl"
+	server.documents[uri] = &Document{URI: uri, Content: "def f(list):\n    return list\n"}
+	pos := protocol.Position{Line: 0, Character: 7}
+	prepare, _ := json.Marshal(protocol.PrepareRenameParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: pos}})
+	got, err := server.handlePrepareRename(context.Background(), prepare)
+	if err != nil || got == nil || calls != 1 {
+		t.Fatalf("prepare: %v %v, classifier calls %d", got, err, calls)
+	}
+	rename, _ := json.Marshal(protocol.RenameParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: pos, NewName: "items"})
+	got, err = server.handleRename(context.Background(), rename)
+	if err != nil || got == nil || calls != 2 {
+		t.Fatalf("rename: %v %v, classifier calls %d", got, err, calls)
+	}
+	edits := got.(*protocol.WorkspaceEdit).Changes[uri]
+	if len(edits) != 2 {
+		t.Fatalf("expected parameter and reference edits, got %+v", edits)
 	}
 }
