@@ -250,7 +250,7 @@ func tokenizeStmt(stmt build.Expr, scope *Scope, content string) []SemanticToken
 	case *build.ForStmt:
 		tokens = append(tokens, tokenizeForStmt(s, scope, content)...)
 	case *build.IfStmt:
-		tokens = append(tokens, tokenizeIfStmt(s, scope, content)...)
+		tokens = append(tokens, tokenizeIfStmt(s, scope, content, false)...)
 	case *build.ReturnStmt:
 		tokens = append(tokens, tokenizeReturnStmt(s, scope, content)...)
 	case *build.AssignExpr:
@@ -444,15 +444,19 @@ func tokenizeForStmt(f *build.ForStmt, parentScope *Scope, content string) []Sem
 }
 
 // tokenizeIfStmt tokenizes an if statement.
-func tokenizeIfStmt(i *build.IfStmt, scope *Scope, content string) []SemanticToken {
+func tokenizeIfStmt(i *build.IfStmt, scope *Scope, content string, isElif bool) []SemanticToken {
 	var tokens []SemanticToken
 
-	// "if" keyword
+	// buildtools represents elif as an IfStmt at the else position.
 	start := i.If
+	length := uint32(2)
+	if isElif {
+		length = 4
+	}
 	tokens = append(tokens, SemanticToken{
 		Line:      uint32(start.Line - 1),
 		StartChar: uint32(start.LineRune - 1),
-		Length:    2, // "if"
+		Length:    length,
 		Type:      TokenKeyword,
 		Modifiers: 0,
 	})
@@ -465,7 +469,18 @@ func tokenizeIfStmt(i *build.IfStmt, scope *Scope, content string) []SemanticTok
 		tokens = append(tokens, tokenizeStmt(stmt, scope, content)...)
 	}
 
-	// False branch (elif/else)
+	// An elif is a nested IfStmt beginning at ElsePos; a nested if under
+	// a real else has a distinct position and must keep its own if token.
+	if len(i.False) == 1 {
+		if nested, ok := i.False[0].(*build.IfStmt); ok && nested.If == i.ElsePos.Pos {
+			tokens = append(tokens, tokenizeIfStmt(nested, scope, content, true)...)
+			return tokens
+		}
+	}
+	if len(i.False) > 0 && i.ElsePos.Pos.Line > 0 {
+		pos := i.ElsePos.Pos
+		tokens = append(tokens, SemanticToken{Line: uint32(pos.Line - 1), StartChar: uint32(pos.LineRune - 1), Length: 4, Type: TokenKeyword})
+	}
 	for _, stmt := range i.False {
 		tokens = append(tokens, tokenizeStmt(stmt, scope, content)...)
 	}
