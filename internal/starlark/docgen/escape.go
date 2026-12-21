@@ -122,6 +122,12 @@ func escapeBlock(s string) string {
 				fence = ""
 				closedFence = true
 			}
+		case fenceOpen(line) != "" && inList:
+			// List indentation changes fence boundaries. Escape the delimiter so
+			// a later dedent cannot expose unchecked HTML as a new block.
+			flush()
+			out = append(out, strings.NewReplacer("`", "\\`", "~", "\\~").Replace(line))
+			inCode = false
 		case fenceOpen(line) != "":
 			flush()
 			fence = fenceOpen(line)
@@ -239,5 +245,5 @@ func fenceClose(line, fence string) bool {
 	for j < len(line) && line[j] == fence[0] {
 		j++
 	}
-	return j-i >= len(fence) && strings.TrimSpace(line[j:]) == ""
+	return j-i >= len(fence) && strings.Trim(line[j:], " \t") == ""
 }

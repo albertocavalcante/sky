@@ -278,6 +278,7 @@ func uniqueAnchor(name string, seen map[string]int) string {
 // toAnchor converts a name to a markdown anchor. GitHub keeps underscores.
 func toAnchor(name string) string {
 	var out strings.Builder
+	name = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(name)
 	for _, r := range strings.ToLower(name) {
 		switch {
 		case unicode.IsLetter(r), unicode.IsNumber(r), unicode.IsMark(r), r == '_', r == '-':

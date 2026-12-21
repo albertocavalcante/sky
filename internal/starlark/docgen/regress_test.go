@@ -145,3 +145,25 @@ func TestTitleSlugMatchesPlainHeading(t *testing.T) {
 		t.Errorf("escaped title = %q", got)
 	}
 }
+
+func TestIssue218NestedFenceEscape(t *testing.T) {
+	in := "- item\n  ```\n<script>alert(1)</script>\n"
+	if got := escapeBlock(in); strings.Contains(got, "<script>") {
+		t.Errorf("unsafe nested fence: %q", got)
+	}
+}
+
+func TestFenceCloseCommonMarkWhitespace(t *testing.T) {
+	if fenceClose("```\u00a0", "```") {
+		t.Fatal("non-ASCII whitespace closes fence")
+	}
+	if !fenceClose(" ```\t ", "```") {
+		t.Fatal("ASCII whitespace must close fence")
+	}
+}
+
+func TestTitleSlugLineBreakNormalization(t *testing.T) {
+	if got := toAnchor("foo\nbar"); got != "foo-bar" {
+		t.Errorf("slug = %q", got)
+	}
+}
