@@ -296,6 +296,9 @@ func NewCollector() *DefaultCollector {
 
 // BeforeExec implements Collector.
 func (c *DefaultCollector) BeforeExec(filename string, line int) {
+	if line <= 0 {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -306,6 +309,9 @@ func (c *DefaultCollector) BeforeExec(filename string, line int) {
 // RegisterLine registers a line as executable with zero hits, so unexecuted
 // lines are reported as missing.
 func (c *DefaultCollector) RegisterLine(filename string, line int) {
+	if line <= 0 {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.report.AddFile(filename).Lines.Register(line)

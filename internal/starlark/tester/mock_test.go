@@ -129,7 +129,7 @@ func TestMockManager_SetReturnForArgs(t *testing.T) {
 	wrapper, _ := mm.Wrap(fn)
 
 	// Configure return for specific args
-	argsKey := argsToKey(starlark.Tuple{starlark.String("special")})
+	argsKey := argsToKey(starlark.Tuple{starlark.String("special")}, nil)
 	mm.setReturnForArgs(wrapper, argsKey, starlark.String("mocked"))
 
 	// Configure default return
@@ -293,7 +293,7 @@ func TestMockWrapperSurvivesResetWithFreshState(t *testing.T) {
 		t.Fatal(err)
 	}
 	mm.Reset()
-	if mm.callCount(w) != 0 || mm.getReturn(w, nil) != nil {
+	if mm.callCount(w) != 0 || mm.getReturn(w, nil, nil) != nil {
 		t.Fatal("state not cleared by reset")
 	}
 	if _, err := w.CallInternal(&starlark.Thread{}, nil, nil); err != nil {
@@ -301,5 +301,30 @@ func TestMockWrapperSurvivesResetWithFreshState(t *testing.T) {
 	}
 	if mm.callCount(w) != 1 {
 		t.Errorf("surviving wrapper did not record call after reset: %d", mm.callCount(w))
+	}
+}
+
+func TestMockManagerWrapUnhashable(t *testing.T) {
+	_, err := NewMockManager().Wrap(starlark.Tuple{starlark.MakeInt(1)})
+	if err == nil {
+		t.Fatal("expected an error for non-callable tuple")
+	}
+}
+
+type uncomparableCallable []int
+
+func (uncomparableCallable) String() string        { return "callable" }
+func (uncomparableCallable) Type() string          { return "callable" }
+func (uncomparableCallable) Freeze()               {}
+func (uncomparableCallable) Truth() starlark.Bool  { return true }
+func (uncomparableCallable) Hash() (uint32, error) { return 0, nil }
+func (uncomparableCallable) Name() string          { return "callable" }
+func (uncomparableCallable) CallInternal(*starlark.Thread, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+	return starlark.None, nil
+}
+
+func TestMockManagerWrapUncomparableCallable(t *testing.T) {
+	if _, err := NewMockManager().Wrap(uncomparableCallable{1}); err == nil {
+		t.Fatal("expected error")
 	}
 }

@@ -3,6 +3,9 @@ package tester
 
 import (
 	"fmt"
+	"reflect"
+	"sort"
+	"strings"
 	"sync"
 
 	"go.starlark.net/starlark"
@@ -70,14 +73,17 @@ func (mm *MockManager) Wrap(fn starlark.Value) (*MockWrapper, error) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
 
-	// Check if already wrapped
-	if wrapper, ok := mm.wrapped[fn]; ok {
-		return wrapper, nil
+	if fn == nil {
+		return nil, fmt.Errorf("mock.wrap: expected callable, got nil")
 	}
-
-	// Verify it's callable
 	if _, ok := fn.(starlark.Callable); !ok {
 		return nil, fmt.Errorf("mock.wrap: expected callable, got %s", fn.Type())
+	}
+	if !reflect.ValueOf(fn).Comparable() {
+		return nil, fmt.Errorf("mock.wrap: callable %s cannot be used as a map key", fn.Type())
+	}
+	if wrapper, ok := mm.wrapped[fn]; ok {
+		return wrapper, nil
 	}
 
 	mm.nextID++
@@ -122,7 +128,7 @@ func (mm *MockManager) setReturnForArgs(wrapper *MockWrapper, argsKey string, va
 }
 
 // getReturn returns the configured return value for given arguments.
-func (mm *MockManager) getReturn(wrapper *MockWrapper, args starlark.Tuple) starlark.Value {
+func (mm *MockManager) getReturn(wrapper *MockWrapper, args starlark.Tuple, kwargs []starlark.Tuple) starlark.Value {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
 	cfg := mm.config(wrapper)
@@ -131,7 +137,7 @@ func (mm *MockManager) getReturn(wrapper *MockWrapper, args starlark.Tuple) star
 	}
 
 	// Check for specific args match
-	argsKey := argsToKey(args)
+	argsKey := argsToKey(args, kwargs)
 	if ret, ok := cfg.returnValues[argsKey]; ok {
 		return ret
 	}
@@ -174,11 +180,13 @@ func (mm *MockManager) getCalls(wrapper *MockWrapper) []mockCall {
 }
 
 // argsToKey converts arguments to a string key for lookup.
-func argsToKey(args starlark.Tuple) string {
-	if len(args) == 0 {
-		return "()"
+func argsToKey(args starlark.Tuple, kwargs []starlark.Tuple) string {
+	keys := make([]string, 0, len(kwargs))
+	for _, kw := range kwargs {
+		keys = append(keys, kw.String())
 	}
-	return args.String()
+	sort.Strings(keys)
+	return args.String() + "|" + strings.Join(keys, "|")
 }
 
 // MockWrapper wraps a callable to track calls and configure behavior.
@@ -228,7 +236,7 @@ func (m *MockWrapper) CallInternal(thread *starlark.Thread, args starlark.Tuple,
 	m.manager.recordCall(m, args, kwargs)
 
 	// Check for configured return value
-	if ret := m.manager.getReturn(m, args); ret != nil {
+	if ret := m.manager.getReturn(m, args, kwargs); ret != nil {
 		return ret, nil
 	}
 
@@ -245,6 +253,8 @@ func (m *MockWrapper) CallInternal(thread *starlark.Thread, args starlark.Tuple,
 type MockWhen struct {
 	wrapper *MockWrapper
 	args    starlark.Tuple
+	kwargs  []starlark.Tuple
+	hasArgs bool
 }
 
 // String implements starlark.Value.
@@ -294,9 +304,9 @@ func (w *MockWhen) thenReturn(thread *starlark.Thread, b *starlark.Builtin, args
 		return nil, err
 	}
 
-	if w.args != nil {
+	if w.hasArgs {
 		// Set return for specific args
-		w.wrapper.manager.setReturnForArgs(w.wrapper, argsToKey(w.args), value)
+		w.wrapper.manager.setReturnForArgs(w.wrapper, argsToKey(w.args, w.kwargs), value)
 	} else {
 		// Set default return
 		w.wrapper.manager.setReturn(w.wrapper, value)
@@ -310,6 +320,8 @@ func (w *MockWhen) calledWith(thread *starlark.Thread, b *starlark.Builtin, args
 	return &MockWhen{
 		wrapper: w.wrapper,
 		args:    args,
+		kwargs:  kwargs,
+		hasArgs: true,
 	}, nil
 }
 

@@ -499,3 +499,14 @@ func TestCoberturaRelativeSourceDir(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestCollectorIgnoresNonpositiveLines(t *testing.T) {
+	c := NewCollector()
+	c.BeforeExec("a", 0)
+	c.BeforeExec("a", -1)
+	c.RegisterLine("a", 0)
+	c.RegisterLine("a", -1)
+	if got := c.Report(); len(got.Files) != 0 {
+		t.Fatalf("invalid lines recorded: %+v", got.Files)
+	}
+}

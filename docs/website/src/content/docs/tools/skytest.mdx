@@ -41,6 +41,12 @@ skytest -duration .
 skytest -prefix="check_" .
 ```
 
+## Shared fixtures
+
+`skytest` looks for regular `conftest.star` files in the test directory and its ancestors, stopping after the nearest project marker (`config.sky`, `sky.star`, `sky.toml`, `.git`, `MODULE.bazel`, `WORKSPACE`, or `WORKSPACE.bazel`). Without a marker, the current working directory is the boundary when it contains the test file. For files outside that directory, ancestor lookup continues but excludes the filesystem root.
+
+`print()` output is captured instead of being written directly to stderr. JSON includes captured module and test output in `output` fields, and JUnit uses `system-out` elements. Verbose text output shows captured module and test output. The test timeout also bounds initialization of each test file, prelude, and conftest file.
+
 ## Flags
 
 This table describes current `main`. The release candidate listed on the

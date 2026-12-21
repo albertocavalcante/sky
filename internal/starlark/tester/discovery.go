@@ -1,6 +1,7 @@
 package tester
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,14 @@ func DiscoverFilesFunc(dir string, patterns []string, recursive bool, onSkip fun
 		patterns = DefaultTestPatterns
 	}
 
+	walkRoot := dir
+	if info, err := os.Lstat(dir); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return nil, err
+		}
+		walkRoot = resolved
+	}
 	var files []string
 	seen := make(map[string]bool)
 
@@ -35,10 +44,15 @@ func DiscoverFilesFunc(dir string, patterns []string, recursive bool, onSkip fun
 			return err
 		}
 
+		rel, relErr := filepath.Rel(walkRoot, path)
+		if relErr != nil {
+			return relErr
+		}
+		displayPath := filepath.Join(dir, rel)
 		// Skip directories (unless at root in non-recursive mode). The root
 		// is never skipped: naming a directory explicitly always searches it.
 		if info.IsDir() {
-			if path == dir {
+			if path == walkRoot {
 				return nil
 			}
 			if !recursive {
@@ -46,10 +60,20 @@ func DiscoverFilesFunc(dir string, patterns []string, recursive bool, onSkip fun
 			}
 			if skipDirName(info.Name()) {
 				if onSkip != nil {
-					onSkip(path)
+					onSkip(displayPath)
 				}
 				return filepath.SkipDir
 			}
+			return nil
+		}
+
+		// Only regular files are safe to read; skip pipes, devices and sockets.
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, statErr := os.Stat(path)
+			if statErr != nil || !target.Mode().IsRegular() {
+				return nil
+			}
+		} else if !info.Mode().IsRegular() {
 			return nil
 		}
 
@@ -60,9 +84,9 @@ func DiscoverFilesFunc(dir string, patterns []string, recursive bool, onSkip fun
 			if err != nil {
 				return err
 			}
-			if matched && !seen[path] {
-				files = append(files, path)
-				seen[path] = true
+			if matched && !seen[displayPath] {
+				files = append(files, displayPath)
+				seen[displayPath] = true
 				break
 			}
 		}
@@ -70,7 +94,7 @@ func DiscoverFilesFunc(dir string, patterns []string, recursive bool, onSkip fun
 		return nil
 	}
 
-	if err := filepath.Walk(dir, walkFn); err != nil {
+	if err := filepath.Walk(walkRoot, walkFn); err != nil {
 		return nil, err
 	}
 
@@ -141,37 +165,57 @@ func ExpandPathsFunc(paths []string, patterns []string, recursive bool, onSkip f
 	var result []string
 	seen := make(map[string]bool)
 
+	add := func(path string) {
+		path = filepath.Clean(path)
+		if !seen[path] {
+			result = append(result, path)
+			seen[path] = true
+		}
+	}
+	// Matches have already been expanded: never reinterpret them as patterns.
+	expandLiteral := func(path string, explicit bool) error {
+		info, err := os.Stat(path)
+		if err != nil {
+			if explicit {
+				if _, lerr := os.Lstat(path); lerr == nil {
+					return fmt.Errorf("%s: cannot resolve file: %w", path, err)
+				}
+				add(path)
+			}
+			return nil
+		}
+		if info.IsDir() {
+			files, err := DiscoverFilesFunc(path, patterns, recursive, onSkip)
+			if err != nil {
+				return err
+			}
+			for _, file := range files {
+				add(file)
+			}
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			if explicit {
+				return fmt.Errorf("%s: not a regular file", path)
+			}
+			return nil
+		}
+		add(path)
+		return nil
+	}
 	for _, path := range paths {
-		switch ClassifyPath(path) {
-		case "glob":
+		if ClassifyPath(path) == "glob" {
 			matches, err := filepath.Glob(path)
 			if err != nil {
 				return nil, err
 			}
-			for _, m := range matches {
-				if !seen[m] {
-					result = append(result, m)
-					seen[m] = true
+			for _, match := range matches {
+				if err := expandLiteral(match, false); err != nil {
+					return nil, err
 				}
 			}
-
-		case "dir":
-			files, err := DiscoverFilesFunc(path, patterns, recursive, onSkip)
-			if err != nil {
-				return nil, err
-			}
-			for _, f := range files {
-				if !seen[f] {
-					result = append(result, f)
-					seen[f] = true
-				}
-			}
-
-		default: // file
-			if !seen[path] {
-				result = append(result, path)
-				seen[path] = true
-			}
+		} else if err := expandLiteral(path, true); err != nil {
+			return nil, err
 		}
 	}
 

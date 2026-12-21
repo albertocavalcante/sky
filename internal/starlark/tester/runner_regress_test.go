@@ -1,9 +1,13 @@
 package tester
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"go.starlark.net/starlark"
 )
 
 func runSrc(t *testing.T, filename, src string, opts Options) *FileResult {
@@ -80,5 +84,181 @@ def test_p(case):
 `, DefaultOptions())
 	if len(res.Tests) != 1 || !res.Tests[0].Passed {
 		t.Fatalf("expected pass, got %+v (err %v)", res.Tests, res.Tests[0].Error)
+	}
+}
+
+func TestTeardownAfterFixtureFailureAndTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		param      bool
+	}{
+		{"fixture", "def test_case(missing): pass", false},
+		{"parameter fixture", "def test_case(case, missing): pass", true},
+		{"timeout", "def test_case():\n    for i in range(1000000000): pass", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			mark := starlark.NewBuiltin("mark", func(_ *starlark.Thread, _ *starlark.Builtin, _ starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
+				called = true
+				return starlark.None, nil
+			})
+			globals, err := starlark.ExecFile(&starlark.Thread{Name: "load"}, "test.star", "def setup(): pass\ndef teardown(): mark()\n"+tc.body, starlark.StringDict{"mark": mark})
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := DefaultOptions()
+			opts.Timeout = 20 * time.Millisecond
+			r := New(opts)
+			test := globals["test_case"].(*starlark.Function)
+			setup := globals["setup"].(*starlark.Function)
+			teardown := globals["teardown"].(*starlark.Function)
+			if tc.param {
+				r.runParametrizedTest(nil, tc.name, "test.star", test, setup, teardown, nil, NewFixtureRegistry(), starlark.NewDict(0))
+			} else {
+				r.runSingleTest(nil, tc.name, "test.star", test, setup, teardown, nil, NewFixtureRegistry())
+			}
+			if !called {
+				t.Fatal("teardown did not run")
+			}
+		})
+	}
+}
+
+func TestMockCalledWithEmptyAndKeywords(t *testing.T) {
+	res := runSrc(t, "mock.star", `
+def test_mock(mock):
+    m = mock.wrap(len)
+    mock.when(m).then_return("default")
+    mock.when(m).called_with().then_return("empty")
+    mock.when(m).called_with(x=1, y=2).then_return("keywords")
+    assert.eq(m(), "empty")
+    assert.eq(m(y=2, x=1), "keywords")
+    assert.eq(m(x=3), "default")
+`, DefaultOptions())
+	if len(res.Tests) != 1 || !res.Tests[0].Passed {
+		t.Fatalf("got %+v", res.Tests)
+	}
+}
+
+func TestAssertFailsExplicitNone(t *testing.T) {
+	res := runSrc(t, "fails.star", `
+def broken(): fail("boom")
+def test_fails(): assert.fails(broken, None)
+`, DefaultOptions())
+	if len(res.Tests) != 1 || !res.Tests[0].Passed {
+		t.Fatalf("got %+v", res.Tests)
+	}
+}
+
+func TestTopLevelHonorsTimeout(t *testing.T) {
+	opts := DefaultOptions()
+	opts.Timeout = 20 * time.Millisecond
+	start := time.Now()
+	_, err := New(opts).RunFile("timeout.star", []byte("def spin():\n    for i in range(1000000000): pass\nspin()\n"))
+	if err == nil || !strings.Contains(err.Error(), "timeout after") {
+		t.Fatalf("expected timeout, got %v", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("timeout took too long")
+	}
+}
+
+func TestConftestDirectoryIsIgnored(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "conftest.star"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	res := runSrc(t, filepath.Join(dir, "test.star"), "def test_a(): pass\n", DefaultOptions())
+	if len(res.Tests) != 1 || !res.Tests[0].Passed {
+		t.Fatalf("got %+v", res.Tests)
+	}
+}
+
+func TestFixtureOptionalAndVariadicParameters(t *testing.T) {
+	res := runSrc(t, "fixture.star", `
+def fixture_value(optional=7, *args, extra=8, **kwargs): return optional + extra
+def test_value(value, other=9, *args, keyword=10, **kwargs):
+    assert.eq(value, 15)
+    assert.eq(other, 9)
+    assert.eq(keyword, 10)
+`, DefaultOptions())
+	if len(res.Tests) != 1 || !res.Tests[0].Passed {
+		t.Fatalf("got %+v", res.Tests)
+	}
+}
+
+func TestConftestStopsAtProjectMarker(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "project")
+	sub := filepath.Join(root, "pkg")
+	if err := os.MkdirAll(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{filepath.Join(parent, "conftest.star"), filepath.Join(root, "conftest.star"), filepath.Join(root, "MODULE.bazel")} {
+		if err := os.WriteFile(name, nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := New(DefaultOptions()).findConftestFiles(filepath.Join(sub, "test.star"))
+	if len(got) != 1 || got[0] != filepath.Join(root, "conftest.star") {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestConftestOutsideWorkingDirectoryRetainsAncestors(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "pkg")
+	if err := os.Mkdir(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(root, "conftest.star")
+	if err := os.WriteFile(conf, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	got := New(DefaultOptions()).findConftestFiles(filepath.Join(sub, "test.star"))
+	found := false
+	for _, path := range got {
+		if path == conf {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing %s from %v", conf, got)
+	}
+}
+
+func TestPrintCaptured(t *testing.T) {
+	res := runSrc(t, "print.star", `
+print("module")
+def setup(): print("setup")
+def teardown(): print("teardown")
+def test_print(): print("test")
+`, DefaultOptions())
+	if len(res.Tests) != 1 || !res.Tests[0].Passed || res.Tests[0].Output != "setup\ntest\nteardown\n" {
+		t.Fatalf("got %+v", res.Tests)
+	}
+	if res.Output != "module\n" {
+		t.Fatalf("module output %q", res.Output)
+	}
+}
+
+func TestPreludeAndConftestHonorTimeout(t *testing.T) {
+	for _, kind := range []string{"prelude", "conftest"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, kind+".star")
+			if err := os.WriteFile(path, []byte("def spin():\n    for i in range(1000000000): pass\nspin()\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			opts := DefaultOptions()
+			opts.Timeout = 20 * time.Millisecond
+			if kind == "prelude" {
+				opts.Preludes = []string{path}
+			}
+			_, err := New(opts).RunFile(filepath.Join(dir, "test.star"), []byte("def test_ok(): pass\n"))
+			if err == nil || !strings.Contains(err.Error(), "timeout after") {
+				t.Fatalf("expected timeout, got %v", err)
+			}
+		})
 	}
 }

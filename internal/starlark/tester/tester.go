@@ -6,6 +6,7 @@
 package tester
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -62,6 +63,9 @@ type TestResult struct {
 type FileResult struct {
 	// File is the path to the test file.
 	File string
+
+	// Output contains output captured while loading the test file.
+	Output string
 
 	// Tests contains results for each test function.
 	Tests []TestResult
@@ -208,6 +212,7 @@ func DefaultOptions() Options {
 
 // Runner executes Starlark tests.
 type Runner struct {
+	output   strings.Builder
 	opts     Options
 	coverage *coverage.DefaultCollector
 	snapshot *SnapshotManager
@@ -256,9 +261,24 @@ func (r *Runner) CoverageReport() *coverage.Report {
 	return r.coverage.Report()
 }
 
+func (r *Runner) capturePrint(_ *starlark.Thread, msg string) {
+	r.output.WriteString(msg)
+	r.output.WriteByte('\n')
+}
+
+// execFile bounds module initialization independently for each loaded file.
+func (r *Runner) execFile(thread *starlark.Thread, filename string, src []byte, predeclared starlark.StringDict) (starlark.StringDict, error) {
+	if r.opts.Timeout > 0 {
+		timer := time.AfterFunc(r.opts.Timeout, func() { thread.Cancel(fmt.Sprintf("test timeout after %s", r.opts.Timeout)) })
+		defer timer.Stop()
+	}
+	return starlark.ExecFile(thread, filename, src, predeclared)
+}
+
 // RunFile runs all tests in a single file.
 func (r *Runner) RunFile(filename string, src []byte) (*FileResult, error) {
 	start := time.Now()
+	r.output.Reset()
 	result := &FileResult{File: filename}
 
 	// Build predeclared with assert module
@@ -277,18 +297,19 @@ func (r *Runner) RunFile(filename string, src []byte) (*FileResult, error) {
 	}
 
 	// Parse and execute the file
-	thread := &starlark.Thread{Name: filename}
+	thread := &starlark.Thread{Name: filename, Print: r.capturePrint}
 
 	// EXPERIMENTAL: Enable coverage collection via OnExec hook.
 	// This only works when starlark-go-x replace directive is enabled in go.mod.
 	// TODO(upstream): Simplify once OnExec is merged upstream.
 	r.setupCoverageHook(thread)
 
-	globals, err := starlark.ExecFile(thread, filename, src, predeclared)
+	globals, err := r.execFile(thread, filename, src, predeclared)
 	if err != nil {
 		return nil, fmt.Errorf("executing %s: %w", filename, err)
 	}
 	r.registerGlobalsCoverage(globals)
+	result.Output = r.output.String()
 
 	// Find test functions
 	testFuncs := r.findTestFunctions(globals)
@@ -449,9 +470,9 @@ func (r *Runner) loadConftestFixtures(filename string, predeclared starlark.Stri
 			return nil, fmt.Errorf("reading conftest %s: %w", conftestPath, err)
 		}
 
-		thread := &starlark.Thread{Name: conftestPath}
+		thread := &starlark.Thread{Name: conftestPath, Print: r.capturePrint}
 		r.setupCoverageHook(thread)
-		globals, err := starlark.ExecFile(thread, conftestPath, src, predeclared)
+		globals, err := r.execFile(thread, conftestPath, src, predeclared)
 		if err != nil {
 			return nil, fmt.Errorf("executing conftest %s: %w", conftestPath, err)
 		}
@@ -483,18 +504,37 @@ func (r *Runner) findConftestFiles(filename string) []string {
 		}
 	}
 
-	// Walk up the directory tree looking for conftest.star files
-	for {
+	// Find the nearest project marker before falling back to cwd as a boundary.
+	boundary := ""
+	for current := dir; filepath.Dir(current) != current; current = filepath.Dir(current) {
+		for _, marker := range []string{"config.sky", "sky.star", "sky.toml", ".git", "MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel"} {
+			if _, err := os.Stat(filepath.Join(current, marker)); err == nil {
+				boundary = current
+				break
+			}
+		}
+		if boundary != "" {
+			break
+		}
+	}
+	if boundary == "" {
+		if cwd, err := os.Getwd(); err == nil {
+			if rel, err := filepath.Rel(cwd, dir); err == nil && filepath.IsLocal(rel) {
+				boundary = cwd
+			}
+		}
+	}
+	// Marker-free external paths retain ancestor lookup, excluding filesystem root.
+	for filepath.Dir(dir) != dir {
 		conftestPath := filepath.Join(dir, "conftest.star")
-		if _, err := os.Stat(conftestPath); err == nil {
+		if info, err := os.Stat(conftestPath); err == nil && info.Mode().IsRegular() {
 			conftestPaths = append(conftestPaths, conftestPath)
 		}
 
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break // reached root
+		if rel, err := filepath.Rel(boundary, dir); err == nil && rel == "." {
+			break
 		}
-		dir = parent
+		dir = filepath.Dir(dir)
 	}
 
 	return conftestPaths
@@ -562,9 +602,9 @@ func (r *Runner) loadPreludes(basePredeclared starlark.StringDict) (starlark.Str
 			return nil, fmt.Errorf("reading prelude %s: %w", preludePath, err)
 		}
 
-		thread := &starlark.Thread{Name: preludePath}
+		thread := &starlark.Thread{Name: preludePath, Print: r.capturePrint}
 		r.setupCoverageHook(thread)
-		globals, err := starlark.ExecFile(thread, preludePath, src, combined)
+		globals, err := r.execFile(thread, preludePath, src, combined)
 		if err != nil {
 			return nil, fmt.Errorf("executing prelude %s: %w", preludePath, err)
 		}
@@ -758,12 +798,14 @@ func (r *Runner) runSingleTest(
 	teardownFn *starlark.Function,
 	_ starlark.StringDict,
 	fixtureRegistry *FixtureRegistry,
-) TestResult {
-	result := TestResult{Name: name}
+) (result TestResult) {
+	result = TestResult{Name: name}
 	start := time.Now()
 
 	// Create a fresh thread for this test
-	testThread := &starlark.Thread{Name: name}
+	var output strings.Builder
+	testThread := &starlark.Thread{Name: name, Print: func(_ *starlark.Thread, msg string) { output.WriteString(msg); output.WriteByte('\n') }}
+	defer func() { result.Output = output.String() }()
 
 	// EXPERIMENTAL: Enable coverage collection for this test thread
 	r.setupCoverageHook(testThread)
@@ -793,11 +835,14 @@ func (r *Runner) runSingleTest(
 		}
 	}
 
+	defer r.runTeardown(&result, teardownFn, filename, name, start, &output)
+
 	// Resolve fixture arguments for the test function
 	var args starlark.Tuple
+	var kwargs []starlark.Tuple
 	if fixtureRegistry != nil && testFn.NumParams() > 0 {
 		var err error
-		args, err = ResolveTestArgs(testThread, testFn, fixtureRegistry)
+		args, kwargs, err = resolveFunctionArgs(testThread, testFn, fixtureRegistry, 0)
 		if err != nil {
 			result.Error = err
 			result.Duration = time.Since(start)
@@ -806,24 +851,39 @@ func (r *Runner) runSingleTest(
 	}
 
 	// Run the test with fixture arguments
-	_, err := starlark.Call(testThread, testFn, args, nil)
+	_, err := starlark.Call(testThread, testFn, args, kwargs)
 	if err != nil {
 		result.Error = err
 	} else {
 		result.Passed = true
 	}
 
-	// Run teardown if present (even if test failed)
-	if teardownFn != nil {
-		_, teardownErr := starlark.Call(testThread, teardownFn, nil, nil)
-		if teardownErr != nil && result.Error == nil {
-			result.Error = fmt.Errorf("teardown failed: %w", teardownErr)
-			result.Passed = false
-		}
-	}
-
 	result.Duration = time.Since(start)
 	return result
+}
+
+// runTeardown uses a fresh thread so a cancelled test cannot suppress cleanup.
+func (r *Runner) runTeardown(result *TestResult, fn *starlark.Function, filename, name string, start time.Time, output *strings.Builder) {
+	defer func() { result.Duration = time.Since(start) }()
+	if fn == nil {
+		return
+	}
+	thread := &starlark.Thread{Name: name + " teardown", Print: func(_ *starlark.Thread, msg string) { output.WriteString(msg); output.WriteByte('\n') }}
+	r.setupCoverageHook(thread)
+	if r.snapshot != nil {
+		r.snapshot.SetContext(filename, name)
+		thread.SetLocal(SnapshotManagerKey, r.snapshot)
+	}
+	timeout := r.opts.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	timer := time.AfterFunc(timeout, func() { thread.Cancel(fmt.Sprintf("teardown timeout after %s", timeout)) })
+	defer timer.Stop()
+	if _, err := starlark.Call(thread, fn, nil, nil); err != nil {
+		result.Error = errors.Join(result.Error, fmt.Errorf("teardown failed: %w", err))
+		result.Passed = false
+	}
 }
 
 // paramCase represents a single test case from __test_params__.
@@ -912,12 +972,14 @@ func (r *Runner) runParametrizedTest(
 	_ starlark.StringDict,
 	fixtureRegistry *FixtureRegistry,
 	caseDict *starlark.Dict,
-) TestResult {
-	result := TestResult{Name: name}
+) (result TestResult) {
+	result = TestResult{Name: name}
 	start := time.Now()
 
 	// Create a fresh thread for this test
-	testThread := &starlark.Thread{Name: name}
+	var output strings.Builder
+	testThread := &starlark.Thread{Name: name, Print: func(_ *starlark.Thread, msg string) { output.WriteString(msg); output.WriteByte('\n') }}
+	defer func() { result.Output = output.String() }()
 
 	// EXPERIMENTAL: Enable coverage collection for this test thread
 	r.setupCoverageHook(testThread)
@@ -947,62 +1009,36 @@ func (r *Runner) runParametrizedTest(
 		}
 	}
 
+	defer r.runTeardown(&result, teardownFn, filename, name, start, &output)
+
 	// For parametrized tests, the case dict is passed as the first argument
 	args := starlark.Tuple{caseDict}
+	var kwargs []starlark.Tuple
 
 	// If the test function expects additional fixture arguments beyond the first,
 	// resolve them from the fixture registry
 	if fixtureRegistry != nil && testFn.NumParams() > 1 {
 		// Skip the first parameter (case dict) and resolve fixtures for the rest
-		fixtureArgs, err := r.resolveFixtureArgsSkipFirst(testThread, testFn, fixtureRegistry)
+		fixtureArgs, fixtureKwargs, err := resolveFunctionArgs(testThread, testFn, fixtureRegistry, 1)
 		if err != nil {
 			result.Error = err
 			result.Duration = time.Since(start)
 			return result
 		}
 		args = append(args, fixtureArgs...)
+		kwargs = fixtureKwargs
 	}
 
 	// Run the test with the case dict as argument
-	_, err := starlark.Call(testThread, testFn, args, nil)
+	_, err := starlark.Call(testThread, testFn, args, kwargs)
 	if err != nil {
 		result.Error = err
 	} else {
 		result.Passed = true
 	}
 
-	// Run teardown if present (even if test failed)
-	if teardownFn != nil {
-		_, teardownErr := starlark.Call(testThread, teardownFn, nil, nil)
-		if teardownErr != nil && result.Error == nil {
-			result.Error = fmt.Errorf("teardown failed: %w", teardownErr)
-			result.Passed = false
-		}
-	}
-
 	result.Duration = time.Since(start)
 	return result
-}
-
-// resolveFixtureArgsSkipFirst resolves fixture arguments for a test function,
-// skipping the first parameter (used for parametrized tests where first arg is case dict).
-func (r *Runner) resolveFixtureArgsSkipFirst(thread *starlark.Thread, fn *starlark.Function, registry *FixtureRegistry) (starlark.Tuple, error) {
-	numParams := fn.NumParams()
-	if numParams <= 1 {
-		return nil, nil
-	}
-
-	var args starlark.Tuple
-	for i := 1; i < numParams; i++ {
-		paramName, _ := fn.Param(i)
-		value, err := registry.GetOrCompute(thread, paramName, registry)
-		if err != nil {
-			return nil, err
-		}
-		args = append(args, value)
-	}
-
-	return args, nil
 }
 
 // DiscoverTests finds test functions in a file without executing it.

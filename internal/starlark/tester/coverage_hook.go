@@ -96,6 +96,8 @@ func (r *Runner) setupCoverageHook(thread *starlark.Thread) {
 			r.registerFunctionCoverage(fn)
 		}
 		pos := fn.PositionAt(pc)
-		r.coverage.BeforeExec(pos.Filename(), int(pos.Line))
+		if pos.Line > 0 {
+			r.coverage.BeforeExec(pos.Filename(), int(pos.Line))
+		}
 	}
 }

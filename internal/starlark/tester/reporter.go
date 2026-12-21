@@ -3,14 +3,18 @@ package tester
 import (
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/mdfence"
+	"go.starlark.net/starlark"
 )
 
 // Reporter formats test results for output.
@@ -33,6 +37,16 @@ type TextReporter struct {
 
 // Report implements Reporter.
 func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
+	if r.Verbose && result.Output != "" {
+		if _, err := fmt.Fprintf(w, "FILE OUTPUT  %s\n", displayPath(result.File)); err != nil {
+			return err
+		}
+		for _, line := range strings.Split(strings.TrimSuffix(result.Output, "\n"), "\n") {
+			if _, err := fmt.Fprintf(w, "    %s\n", line); err != nil {
+				return err
+			}
+		}
+	}
 	if result.SetupError != nil {
 		if _, err := fmt.Fprintf(w, "SETUP FAILED: %s\n  %v\n", result.File, result.SetupError); err != nil {
 			return err
@@ -136,20 +150,24 @@ type JUnitReporter struct{}
 
 // JUnit XML structures
 type junitTestSuites struct {
-	XMLName xml.Name         `xml:"testsuites"`
-	Suites  []junitTestSuite `xml:"testsuite"`
-	Tests   int              `xml:"tests,attr"`
-	Errors  int              `xml:"errors,attr"`
-	Time    float64          `xml:"time,attr"`
+	XMLName  xml.Name         `xml:"testsuites"`
+	Suites   []junitTestSuite `xml:"testsuite"`
+	Tests    int              `xml:"tests,attr"`
+	Failures int              `xml:"failures,attr"`
+	Skipped  int              `xml:"skipped,attr"`
+	Errors   int              `xml:"errors,attr"`
+	Time     float64          `xml:"time,attr"`
 }
 
 type junitTestSuite struct {
 	Name      string          `xml:"name,attr"`
 	Tests     int             `xml:"tests,attr"`
 	Failures  int             `xml:"failures,attr"`
+	Skipped   int             `xml:"skipped,attr"`
 	Errors    int             `xml:"errors,attr"`
 	Time      float64         `xml:"time,attr"`
 	TestCases []junitTestCase `xml:"testcase"`
+	Output    string          `xml:"system-out,omitempty"`
 }
 
 type junitTestCase struct {
@@ -159,6 +177,7 @@ type junitTestCase struct {
 	Failure   *junitFailure `xml:"failure,omitempty"`
 	Error     *junitError   `xml:"error,omitempty"`
 	Skipped   *junitSkipped `xml:"skipped,omitempty"`
+	Output    string        `xml:"system-out,omitempty"`
 }
 
 type junitSkipped struct {
@@ -191,20 +210,23 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 
 	for _, fr := range result.Files {
 		suite := junitTestSuite{
-			Name:  fr.File,
-			Tests: len(fr.Tests),
-			Time:  fr.Duration.Seconds(),
+			Name:   fr.File,
+			Output: fr.Output,
+			Tests:  len(fr.Tests),
+			Time:   fr.Duration.Seconds(),
 		}
 
 		for _, t := range fr.Tests {
 			tc := junitTestCase{
 				Name:      t.Name,
+				Output:    t.Output,
 				ClassName: fr.File,
 				Time:      t.Duration.Seconds(),
 			}
 
 			switch {
 			case t.Skipped:
+				suite.Skipped++
 				tc.Skipped = &junitSkipped{Message: t.SkipReason}
 			case !t.Passed && t.Error != nil:
 				suite.Failures++
@@ -228,6 +250,7 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 		// Handle setup/teardown errors
 		if fr.SetupError != nil {
 			suite.Errors++
+			suite.Tests++
 			suite.TestCases = append(suite.TestCases, junitTestCase{
 				Name:      "setup",
 				ClassName: fr.File,
@@ -240,6 +263,7 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 		}
 		if fr.TeardownError != nil {
 			suite.Errors++
+			suite.Tests++
 			suite.TestCases = append(suite.TestCases, junitTestCase{
 				Name:      "teardown",
 				ClassName: fr.File,
@@ -253,6 +277,8 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 
 		suites.Suites = append(suites.Suites, suite)
 		suites.Tests += suite.Tests
+		suites.Failures += suite.Failures
+		suites.Skipped += suite.Skipped
 		suites.Errors += suite.Errors
 	}
 
@@ -373,13 +399,20 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 	passed, failed, files := result.Summary()
 
 	type jsonTest struct {
-		Name     string  `json:"name"`
-		Passed   bool    `json:"passed"`
-		Duration float64 `json:"duration_ms"`
-		Error    string  `json:"error,omitempty"`
+		Output      string  `json:"output,omitempty"`
+		Name        string  `json:"name"`
+		Skipped     bool    `json:"skipped"`
+		SkipReason  string  `json:"skip_reason,omitempty"`
+		XFail       bool    `json:"xfail"`
+		XFailReason string  `json:"xfail_reason,omitempty"`
+		XPass       bool    `json:"xpass"`
+		Passed      bool    `json:"passed"`
+		Duration    float64 `json:"duration_ms"`
+		Error       string  `json:"error,omitempty"`
 	}
 
 	type jsonFile struct {
+		Output   string     `json:"output,omitempty"`
 		File     string     `json:"file"`
 		Duration float64    `json:"duration_ms"`
 		Tests    []jsonTest `json:"tests"`
@@ -406,12 +439,15 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 	for _, fr := range result.Files {
 		jf := jsonFile{
 			File:     fr.File,
+			Output:   fr.Output,
 			Duration: float64(fr.Duration.Milliseconds()),
 			Tests:    []jsonTest{},
 		}
 		for _, t := range fr.Tests {
 			jt := jsonTest{
-				Name:     t.Name,
+				Name:    t.Name,
+				Output:  t.Output,
+				Skipped: t.Skipped, SkipReason: t.SkipReason, XFail: t.XFail, XFailReason: t.XFailReason, XPass: t.XPass,
 				Passed:   t.Passed,
 				Duration: float64(t.Duration.Milliseconds()),
 			}
@@ -561,11 +597,28 @@ func (r *GitHubReporter) ReportSummary(w io.Writer, result *RunResult) {
 	}
 }
 
+var errorLocationPattern = regexp.MustCompile(`^([^\n]*\.(?:star|bzl)):([0-9]+)(?::|$)`)
+
 // parseErrorLocation tries to extract file and line number from an error.
 // Returns the original file and 0 if no line number can be extracted.
 func parseErrorLocation(defaultFile string, err error) (string, int) {
 	if err == nil {
 		return defaultFile, 0
+	}
+
+	var evalErr *starlark.EvalError
+	if errors.As(err, &evalErr) {
+		for i := len(evalErr.CallStack) - 1; i >= 0; i-- {
+			pos := evalErr.CallStack[i].Pos
+			if pos.Line > 0 && pos.Filename() != "" {
+				return pos.Filename(), int(pos.Line)
+			}
+		}
+	}
+	if match := errorLocationPattern.FindStringSubmatch(err.Error()); len(match) == 3 {
+		if line, parseErr := strconv.Atoi(match[2]); parseErr == nil && line > 0 {
+			return match[1], line
+		}
 	}
 
 	errStr := err.Error()
