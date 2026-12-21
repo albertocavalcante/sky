@@ -75,10 +75,10 @@ export class ExtensionContext {
 
   async disposeClient(): Promise<void> {
     const client = this.client;
-    this.client = undefined;
     this.clientListener?.dispose();
     this.clientListener = undefined;
     await client?.dispose();
+    this.client = undefined;
   }
 
   dispose(): Promise<void> {

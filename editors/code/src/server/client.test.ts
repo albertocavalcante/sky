@@ -147,6 +147,22 @@ describe("language server watcher", () => {
     await ctx.dispose();
   });
 
+  it("retries disposal before replacing a client when disposal fails", async () => {
+    const ctx = new ExtensionContext(
+      {} as vscode.ExtensionContext,
+      { info: vi.fn(), error: vi.fn(), dispose: vi.fn() } as unknown as vscode.LogOutputChannel
+    );
+    await restartLanguageServer(ctx);
+    mocks.clients[0]?.dispose.mockRejectedValueOnce(new Error("dispose failed"));
+    await restartLanguageServer(ctx);
+    expect(ctx.client).toBe(mocks.clients[0]);
+    expect(mocks.clients).toHaveLength(1);
+    await restartLanguageServer(ctx);
+    expect(mocks.clients[0]?.dispose).toHaveBeenCalledTimes(2);
+    expect(mocks.clients).toHaveLength(2);
+    await ctx.dispose();
+  });
+
   it("does not start queued restarts after disposal begins", async () => {
     const ctx = new ExtensionContext(
       {} as vscode.ExtensionContext,
