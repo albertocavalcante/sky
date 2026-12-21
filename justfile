@@ -105,8 +105,8 @@ check: format format-sh lint lint-sh test
 
 # Run the buildtools-vs-cst formatter compare across sky's own Bazel files.
 # Prints a summary to stderr (e.g. "76 agreed, 1 diverged"). Diffs go to
-# stdout. Exits non-zero when any file diverges or errors; the summary line
-# is printed either way.
+# stdout. Exits non-zero when any file diverges or errors; the summary lines
+# are printed either way.
 #
 # Used by CI (.github/workflows/format-compare.yml) as the regression
 # guard for the CST formatter migration. The differential test against
@@ -120,11 +120,11 @@ compare-corpus:
         -not -path "./bazel-*" \
         -not -path "./build/*" \
         -not -path "*/testdata/*" \
-        > build/compare/corpus.txt
-    @echo "Comparing $(wc -l < build/compare/corpus.txt | tr -d ' ') files..." >&2
+        -print0 > build/compare/corpus.nul
+    @echo "Comparing $(tr -cd '\000' < build/compare/corpus.nul | wc -c | tr -d ' ') files..." >&2
     @status=0; \
-        xargs build/compare/skyfmt-cmp -engine=compare < build/compare/corpus.txt 1>build/compare/diffs.txt 2>&1 || status=$?; \
-        tail -1 build/compare/diffs.txt; \
+        xargs -0 build/compare/skyfmt-cmp -engine=compare < build/compare/corpus.nul 1>build/compare/diffs.txt 2>&1 || status=$?; \
+        sed -n '/^skyfmt compare:/p' build/compare/diffs.txt; \
         if [ "$status" -ne 0 ]; then head -n 200 build/compare/diffs.txt >&2; fi; \
         echo "Full diffs (if any) in build/compare/diffs.txt" >&2; \
         exit "$status"

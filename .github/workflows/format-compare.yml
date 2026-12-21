@@ -79,7 +79,14 @@ jobs:
           install -m 755 "$SKY_CI_SCRATCH/just" "$SKY_CI_BIN/just"
           "$SKY_CI_BIN/just" --version
       - name: Run formatter compare
-        run: just compare-corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Exercise NUL-delimited corpus discovery with a path containing spaces.
+          fixture=$(mktemp -d "$PWD/format compare.XXXXXX")
+          trap 'rm -- "$fixture/BUILD.bazel"; rmdir -- "$fixture"' EXIT
+          printf '%s\n' 'package(default_visibility = ["//visibility:public"])' > "$fixture/BUILD.bazel"
+          just compare-corpus
 
       - name: Differential test against pinned buildifier
         if: ${{ !cancelled() }}
@@ -91,10 +98,10 @@ jobs:
           {
             echo "## Formatter Engine Compare"
             echo ""
-            echo "Latest summary line from \`just compare-corpus\`:"
+            echo "Batch summary lines from \`just compare-corpus\`:"
             echo ""
             echo '```'
-            tail -1 build/compare/diffs.txt 2>/dev/null || echo "(no output)"
+            sed -n '/^skyfmt compare:/p' build/compare/diffs.txt 2>/dev/null || echo "(no output)"
             echo '```'
             echo ""
             echo "Oracle table and mismatch diffs are in the \`Differential test"
