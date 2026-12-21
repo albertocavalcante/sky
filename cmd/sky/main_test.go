@@ -3,15 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
+	"io"
 	"os"
 	"path/filepath"
-
-	"flag"
-	"github.com/albertocavalcante/sky/internal/cmd/skylint"
-	"io"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/cmd/skylint"
 )
 
 func TestRunVersionFlags(t *testing.T) {
