@@ -9,12 +9,16 @@ removes it on exit. Private module dependencies must already be accessible.
 The gate covers the README wrapper and standalone examples; quick-start
 formatting, linting, and prelude tests; representative query definitions,
 loads, calls and filtering; Markdown and JSON documentation; expression mode
-in the REPL; all coverage report formats and a threshold failure; and the
-`skytest | sky-ci` coverage pipeline. It checks results and exit statuses,
+in the REPL, including preload, environment and piped input; query workspace,
+count and partial-parse behavior; documentation visibility and layout flags;
+test selection, parallel and report options; all coverage report formats, demo
+and a threshold failure; local marketplace search, install, execution and
+removal; and standalone and wrapper test-to-CI pipelines. It checks results and exit statuses,
 including a formatting failure and a failed test.
 
 This is a selected local smoke suite, not a proof that every documentation
 snippet runs. Installation, editor setup, network-dependent examples,
-interactive REPL/watch sessions, external build systems and CI-provider
-integration templates are not executed by this gate. The website build and
+interactive REPL/watch sessions, remote plugin marketplaces and installation, external
+build systems, other unselected flags and examples, and CI-provider integration
+templates are not executed by this gate. The website build and
 link checks are separate.

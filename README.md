@@ -82,6 +82,9 @@ sky check file.star
 # Generate documentation
 sky doc file.star
 
+# Summarize test results
+sky test -json tests/ | sky ci
+
 # Start LSP server (for editor integration)
 sky ls
 ```

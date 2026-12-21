@@ -1,0 +1,33 @@
+---
+title: Sky Test Action
+description: Run Starlark tests in GitHub Actions
+---
+
+The Sky Test Action runs `skytest` and reports results through `sky-ci` on
+GitHub-hosted Linux, macOS, and Windows runners. Its
+[README](https://github.com/albertocavalcante/sky/blob/main/sky-action/README.md)
+is the canonical reference for inputs, outputs, and installation behavior.
+
+```yaml
+name: Starlark tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run Sky tests
+        id: sky
+        uses: albertocavalcante/sky/sky-action@29a9a5df9f4945509e42689c66507d8b8aac2706 # main commit; no release tag
+        with:
+          path: tests/
+          coverage: true
+          coverage-threshold: '80'
+```
+
+Pin the action to a reviewed Sky commit. By default it builds tools from that
+same ref; the README explains the optional `version` override. The `coverage`
+input enables collection, and `coverage-threshold` requires measured coverage
+at or above the chosen percentage. The step exposes `passed`, `failed`, and
+`coverage` outputs. For available settings and troubleshooting, use the
+[Action README](https://github.com/albertocavalcante/sky/blob/main/sky-action/README.md).

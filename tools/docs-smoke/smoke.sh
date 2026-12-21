@@ -18,6 +18,11 @@ require_example README.md 'sky fmt file.star'
 require_example README.md 'sky lint file.star'
 require_example README.md 'sky check file.star'
 require_example README.md 'sky doc file.star'
+require_example README.md 'sky test -json tests/ | sky ci'
+require_example README.md 'sky plugin install my-plugin'
+require_example README.md 'sky plugin list'
+require_example README.md 'sky plugin search formatter'
+require_example docs/website/src/content/docs/plugins/publishing.mdx 'sky plugin marketplace add my-org https://plugins.example.com/index.json'
 require_example README.md 'skyfmt -w file.star'
 require_example README.md 'skylint file.star'
 require_example README.md 'skycheck file.star'
@@ -59,6 +64,24 @@ require_example docs/website/src/content/docs/getting-started/quick-start.mdx 's
 require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov coverage.json'
 require_example docs/website/src/content/docs/tools/sky-ci.mdx 'skytest -json -coverage -coverprofile coverage.json -r tests/ |'
 require_example docs/website/src/content/docs/tools/sky-ci.mdx 'sky-ci -coverage-file coverage.json -coverage-threshold 80'
+
+require_example docs/website/src/content/docs/tools/skyquery.mdx "skyquery --output=count 'files(//...)'"
+require_example docs/website/src/content/docs/tools/skyquery.mdx "skyquery --keep_going 'defs(//...)'"
+require_example docs/website/src/content/docs/tools/skyquery.mdx "skyquery --workspace=/path/to/project 'defs(//...)'"
+require_example docs/website/src/content/docs/tools/skyrepl.mdx 'skyrepl -showenv script.star'
+require_example docs/website/src/content/docs/tools/skyrepl.mdx 'skyrepl -preload lib.star script.star'
+require_example docs/website/src/content/docs/tools/skydoc.mdx 'skydoc -private lib.star'
+require_example docs/website/src/content/docs/tools/skydoc.mdx 'skydoc -title "My Library" lib.star'
+require_example docs/website/src/content/docs/tools/skydoc.mdx 'skydoc -toc=false lib.star'
+require_example docs/website/src/content/docs/tools/skytest.mdx 'skytest -junit tests/ > results.xml'
+require_example docs/website/src/content/docs/tools/skytest.mdx 'skytest -duration .'
+require_example docs/website/src/content/docs/tools/skytest.mdx 'skytest -prefix="check_" .'
+require_example docs/website/src/content/docs/tools/skytest.mdx 'skytest -k parse tests/'
+require_example docs/website/src/content/docs/tools/skytest.mdx "skytest -m 'not slow' tests/"
+require_example docs/website/src/content/docs/tools/skytest.mdx 'skytest -r -j 4 tests/'
+require_example docs/website/src/content/docs/tools/skytest.mdx "skytest -markdown . >> \$GITHUB_STEP_SUMMARY"
+require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov -v coverage.json'
+require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov -demo'
 
 # Install all exercised commands in a single Go invocation; no network access
 # is needed after this step when dependencies are already available.
@@ -164,6 +187,19 @@ skyquery --output=json 'loads(//...)' | jq '.results[] | select(.module | starts
 grep -Fq '@rules//:defs.bzl' "$task_tmp/external.json"
 skyquery --output=json 'defs(//...)' | jq '.results[] | select((.docstring // "") == "") | .name' >"$task_tmp/undocumented.txt"
 grep -Fq 'test_add' "$task_tmp/undocumented.txt"
+# Use a separate workspace to exercise partial parse errors and count output.
+mkdir query-scope
+printf 'def scoped():\n    pass\n' >query-scope/good.star
+expect_exit 0 skyquery --workspace=query-scope --output=count 'files(//...)'
+grep -Fxq '1' "$task_tmp/stdout"
+expect_exit 0 skyquery --workspace=query-scope 'defs(//...)'
+grep -Fq 'scoped' "$task_tmp/stdout"
+printf 'def broken(:\n' >query-scope/bad.star
+expect_exit 0 skyquery --workspace=query-scope --keep_going 'defs(//...)'
+grep -Fq 'scoped' "$task_tmp/stdout"
+grep -Fq 'warning' "$task_tmp/stderr"
+expect_exit 1 skyquery --workspace=query-scope 'defs(//...)'
+
 expect_exit 0 skyrepl -e '1 + 1'
 grep -Fxq '2' "$task_tmp/stdout"
 expect_exit 0 skyrepl -e 'math.pow(2, 10)'
@@ -190,13 +226,35 @@ grep -Fq 'PASS  test_add' "$task_tmp/stdout"
 expect_exit 0 skytest -json tests/math_test.star
 jq -e '.passed == 1 and .failed == 0 and .files == 1 and (.duration_ms | type == "number") and .results[0].tests[0].name == "test_add" and (.results[0].tests[0].duration_ms | type == "number")' "$task_tmp/stdout" >/dev/null
 cp file.star lib.star
+expect_exit 0 skyrepl -preload lib.star -e 'answer()'
+grep -Fxq '42' "$task_tmp/stdout"
+expect_exit 0 skyrepl -showenv script.star
+grep -Fq 'answer = ' "$task_tmp/stdout"
+printf 'value = 2\nvalue + 1\n' | skyrepl >"$task_tmp/repl.out"
+grep -Fxq '3' "$task_tmp/repl.out"
+cat >>lib.star <<'STAR'
+
+def _hidden():
+    """An internal function."""
+    pass
+STAR
 mkdir docs
 expect_exit 0 skydoc lib.star
 grep -Fq 'answer' "$task_tmp/stdout"
+if grep -Fq '_hidden' "$task_tmp/stdout"; then exit 1; fi
 expect_exit 0 skydoc -o docs/lib.md lib.star
 grep -Fq 'answer' docs/lib.md
 expect_exit 0 skydoc -format json lib.star
 jq -e '.. | strings | select(. == "answer")' "$task_tmp/stdout" >/dev/null
+expect_exit 0 skydoc -private lib.star
+grep -Fq '_hidden' "$task_tmp/stdout"
+expect_exit 0 skydoc -title "My Library" lib.star
+grep -Fq 'My Library' "$task_tmp/stdout"
+expect_exit 0 skydoc -toc=false lib.star
+if grep -Fq '## Contents' "$task_tmp/stdout"; then
+  echo 'skydoc -toc=false unexpectedly emitted a table of contents' >&2
+  exit 1
+fi
 
 # This pipeline is copied from the sky-ci page; pipefail makes either exit
 # visible. The passing test has measured coverage above the documented gate.
@@ -206,7 +264,13 @@ if ! skytest -json -coverage -coverprofile coverage.json -r tests/ |
   exit 1
 fi
 grep -Eq '^Passed:[[:space:]]+1$' "$task_tmp/ci.out"
+sky test -json tests/ | sky ci >"$task_tmp/wrapper-ci.out"
+grep -Eq '^Passed:[[:space:]]+1$' "$task_tmp/wrapper-ci.out"
 jq -e '.files | length > 0' coverage.json >/dev/null
+expect_exit 0 skycov -v coverage.json
+grep -Fq 'Total:' "$task_tmp/stdout"
+expect_exit 0 skycov -demo
+grep -Fq 'Total:' "$task_tmp/stdout"
 expect_exit 0 skycov coverage.json
 grep -Fq 'Total:' "$task_tmp/stdout"
 expect_exit 0 skycov -format=json -o coverage-summary.json coverage.json
@@ -222,6 +286,66 @@ cp coverage.json complete-coverage.json
 printf '%s\n' '{"files":{"x.star":{"lines":{"1":1,"2":0}}}}' >coverage.json
 expect_exit 1 skycov -min=80 coverage.json
 mv complete-coverage.json coverage.json
+
+# Keep selection, prefix, and parallel fixtures separate from the coverage suite.
+mkdir -p selection/tests selection/prefix
+cat >selection/tests/selection_test.star <<'STAR'
+def test_parse_fast():
+    assert.eq(1, 1)
+
+def test_parse_slow():
+    assert.eq(2, 2)
+
+__test_meta__ = {"test_parse_slow": {"markers": ["slow"]}}
+STAR
+cat >selection/tests/other_test.star <<'STAR'
+def test_other():
+    assert.eq(3, 3)
+STAR
+cat >selection/prefix/prefix_test.star <<'STAR'
+def check_example():
+    assert.eq(1, 1)
+STAR
+(
+  cd selection
+  expect_exit 0 skytest -junit tests/
+  grep -Fq '<testsuite' "$task_tmp/stdout"
+  grep -Fq 'test_parse_fast' "$task_tmp/stdout"
+  expect_exit 0 skytest -duration tests/
+  grep -Eq 'test_parse_fast.*\(' "$task_tmp/stdout"
+  grep -Fq 'test_parse_fast' "$task_tmp/stdout"
+  expect_exit 0 skytest -k parse tests/
+  grep -Fq 'test_parse_fast' "$task_tmp/stdout"
+  if grep -Fq 'test_other' "$task_tmp/stdout"; then exit 1; fi
+  expect_exit 0 skytest -m 'not slow' tests/
+  grep -Fq 'test_parse_fast' "$task_tmp/stdout"
+  if grep -Fq 'test_parse_slow' "$task_tmp/stdout"; then exit 1; fi
+  expect_exit 0 skytest -r -j 4 tests/
+  grep -Fq 'test_other' "$task_tmp/stdout"
+  expect_exit 0 skytest -markdown tests/
+  grep -Fq 'Test Results' "$task_tmp/stdout"
+  cd prefix
+  expect_exit 0 skytest -prefix="check_" .
+  grep -Fq 'check_example' "$task_tmp/stdout"
+)
+
+# Use a private local marketplace; never inspect or change the user's plugins.
+export SKY_CONFIG_DIR="$task_tmp/plugin-config"
+printf '#!/bin/sh\nprintf "plugin-ran\\n"\n' >"$task_tmp/plugin"
+plugin_sha=$(shasum -a 256 "$task_tmp/plugin" | awk '{print $1}')
+jq -n --arg path "$task_tmp/plugin" --arg sha "$plugin_sha" \
+  '{name:"local",plugins:[{name:"my-plugin",version:"1.0",description:"formatter",url:$path,sha256:$sha}]}' >"$task_tmp/marketplace.json"
+expect_exit 0 sky plugin marketplace add local "$task_tmp/marketplace.json"
+expect_exit 0 sky plugin search formatter
+grep -Fq 'my-plugin' "$task_tmp/stdout"
+expect_exit 0 sky plugin install my-plugin
+expect_exit 0 sky plugin list
+grep -Fq 'my-plugin' "$task_tmp/stdout"
+expect_exit 0 sky my-plugin
+grep -Fxq 'plugin-ran' "$task_tmp/stdout"
+expect_exit 0 sky plugin remove my-plugin
+expect_exit 0 sky plugin list
+if grep -Fq 'my-plugin' "$task_tmp/stdout"; then exit 1; fi
 
 # The quick-start fixtures are extracted from the page itself, not copies.
 mkdir quick-start
