@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -297,8 +296,16 @@ func (s *Store) RemovePlugin(name string) (*Plugin, error) {
 			return err
 		}
 
-		if err := os.Remove(s.PluginPath(name, removed.EffectiveType())); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove plugin binary: %w", err)
+		path := removed.Path
+		if path == "" {
+			path = s.PluginPath(name, removed.EffectiveType())
+		}
+		if s.ownsBinary(path) {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				// The failed deletion leaves the binary in place. Restore the
+				// catalog before releasing the lock so a retry can find it.
+				return errors.Join(fmt.Errorf("remove plugin binary: %w", err), s.savePlugins(plugins))
+			}
 		}
 		return nil
 	})
@@ -379,11 +386,15 @@ func (s *Store) UpsertMarketplace(marketplace Marketplace) error {
 			return fmt.Errorf("marketplace url is required")
 		}
 		if !isHTTPURL(marketplace.URL) {
-			path, err := filepath.Abs(strings.TrimPrefix(marketplace.URL, "file://"))
+			path, err := localPath(marketplace.URL)
+			if err != nil {
+				return err
+			}
+			absolute, err := filepath.Abs(path)
 			if err != nil {
 				return fmt.Errorf("marketplace path: %w", err)
 			}
-			marketplace.URL = path
+			marketplace.URL = absolute
 		}
 
 		marketplaces, err := s.loadMarketplacesNL()

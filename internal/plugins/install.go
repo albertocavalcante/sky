@@ -9,8 +9,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -96,6 +98,23 @@ func (s *Store) installFromPath(name, path, version string, pluginType PluginTyp
 func isHTTPURL(raw string) bool {
 	lower := strings.ToLower(raw)
 	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+}
+
+// localPath accepts native filesystem paths and the file:// URI form. Only
+// URI paths are percent decoded; a native path may contain a literal percent.
+func localPath(source string) (string, error) {
+	raw, ok := strings.CutPrefix(source, "file://")
+	if !ok {
+		return source, nil
+	}
+	path, err := url.PathUnescape(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid file URL: %w", err)
+	}
+	if runtime.GOOS == "windows" && len(path) >= 3 && path[0] == '/' && path[2] == ':' {
+		path = path[1:]
+	}
+	return filepath.FromSlash(path), nil
 }
 
 // openRegularFile checks that path refers to a regular file both before and
@@ -420,7 +439,10 @@ func (s *Store) installFromURL(ctx context.Context, name, url, expectedSHA, vers
 			return Plugin{}, fmt.Errorf("download plugin: %w", err)
 		}
 	} else {
-		path := strings.TrimPrefix(url, "file://")
+		path, err := localPath(url)
+		if err != nil {
+			return Plugin{}, err
+		}
 		src, err := openRegularFile(path)
 		if err != nil {
 			return Plugin{}, fmt.Errorf("open plugin: %w", err)

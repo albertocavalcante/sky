@@ -468,8 +468,11 @@ func runPluginSearch(args []string, stdout, stderr io.Writer) int {
 
 	results, err := store.SearchMarketplaces(context.Background(), fs.Arg(0), *marketplace)
 	if err != nil {
-		writef(stderr, "sky: %v\n", err)
-		return 1
+		if len(results) == 0 {
+			writef(stderr, "sky: %s\n", terminalCell(err.Error()))
+			return 1
+		}
+		writef(stderr, "sky: warning: %s\n", terminalCell(err.Error()))
 	}
 
 	writer := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)

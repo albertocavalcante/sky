@@ -164,7 +164,7 @@ func TestMarketplace_InvalidTypeRejected(t *testing.T) {
 	}
 }
 
-func TestMarketplace_ContinuesPastFetchErrors(t *testing.T) {
+func TestMarketplace_ReportsFetchErrorsBeforeFallback(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good.json")
 	writeTestFile(t, good, marketplaceJSON(t, map[string]any{"name": "foo", "url": "u"}))
@@ -175,11 +175,14 @@ func TestMarketplace_ContinuesPastFetchErrors(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	if res, err := s.SearchMarketplaces(ctx, "foo", ""); err != nil || len(res) != 1 {
+	if res, err := s.SearchMarketplaces(ctx, "foo", ""); err == nil || len(res) != 1 || !strings.Contains(err.Error(), "bad") {
 		t.Fatalf("search: %v %v", res, err)
 	}
-	if _, _, err := s.ResolveMarketplacePlugin(ctx, "foo", ""); err != nil {
-		t.Fatalf("resolve: %v", err)
+	if _, _, err := s.ResolveMarketplacePlugin(ctx, "foo", ""); err == nil || !strings.Contains(err.Error(), "bad") {
+		t.Fatalf("unnamed resolve: %v", err)
+	}
+	if _, _, err := s.ResolveMarketplacePlugin(ctx, "foo", "good"); err != nil {
+		t.Fatalf("named resolve: %v", err)
 	}
 	_, _, err := s.ResolveMarketplacePlugin(ctx, "nope", "")
 	if err == nil || !strings.Contains(err.Error(), "missing.json") {
@@ -933,5 +936,38 @@ func TestInstall_RejectsNonRegularDevice(t *testing.T) {
 	}
 	if _, err := s.InstallFromURL(context.Background(), "foo", "file:///dev/null", "", "1.0", "", TypeExecutable); err == nil {
 		t.Fatal("InstallFromURL must reject non-regular file /dev/null")
+	}
+}
+
+func TestLocalFileURLsDecodeSpaces(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sp ace")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(dir, "tool")
+	writeTestFile(t, binary, "binary")
+	index := filepath.Join(dir, "my index.json")
+	writeTestFile(t, index, marketplaceJSON(t, map[string]any{"name": "tool", "url": "unused"}))
+	fileURL := func(path string) string {
+		path = filepath.ToSlash(path)
+		if !strings.HasPrefix(path, "/") {
+			path = "/" + path
+		}
+		return "file://" + strings.ReplaceAll(path, " ", "%20")
+	}
+	store := NewStore(t.TempDir())
+	plugin, err := store.InstallFromURL(context.Background(), "tool", fileURL(binary), "", "", "", TypeExecutable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(plugin.Path); err != nil || string(data) != "binary" {
+		t.Fatalf("binary=%q err=%v", data, err)
+	}
+	if err := store.UpsertMarketplace(Marketplace{Name: "local", URL: fileURL(index)}); err != nil {
+		t.Fatal(err)
+	}
+	results, err := store.SearchMarketplaces(context.Background(), "tool", "local")
+	if err != nil || len(results) != 1 {
+		t.Fatalf("results=%v err=%v", results, err)
 	}
 }

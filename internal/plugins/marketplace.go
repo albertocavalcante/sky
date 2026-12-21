@@ -63,6 +63,9 @@ func (s *Store) SearchMarketplaces(ctx context.Context, query, marketplaceName s
 		}
 		return nil, fmt.Errorf("no plugins matched %q", query)
 	}
+	if len(fetchErrs) > 0 {
+		return results, fmt.Errorf("some marketplaces could not be searched: %w", errors.Join(fetchErrs...))
+	}
 	return results, nil
 }
 
@@ -81,7 +84,6 @@ func (s *Store) ResolveMarketplacePlugin(ctx context.Context, name, marketplaceN
 	}
 
 	matchedMarketplace := false
-	var fetchErrs []error
 	for _, marketplace := range marketplaces {
 		if marketplaceName != "" && marketplace.Name != marketplaceName {
 			continue
@@ -92,8 +94,7 @@ func (s *Store) ResolveMarketplacePlugin(ctx context.Context, name, marketplaceN
 
 		index, err := fetchMarketplaceIndex(ctx, marketplace)
 		if err != nil {
-			fetchErrs = append(fetchErrs, err)
-			continue
+			return Marketplace{}, MarketplacePlugin{}, fmt.Errorf("cannot resolve plugin %q while marketplace %q is unavailable: %w", name, marketplace.Name, err)
 		}
 
 		for _, plugin := range index.Plugins {
@@ -111,9 +112,6 @@ func (s *Store) ResolveMarketplacePlugin(ctx context.Context, name, marketplaceN
 
 	if marketplaceName != "" && !matchedMarketplace {
 		return Marketplace{}, MarketplacePlugin{}, fmt.Errorf("marketplace %q not configured", marketplaceName)
-	}
-	if len(fetchErrs) > 0 {
-		return Marketplace{}, MarketplacePlugin{}, fmt.Errorf("plugin %q not found; marketplace errors: %w", name, errors.Join(fetchErrs...))
 	}
 	if marketplaceName != "" {
 		return Marketplace{}, MarketplacePlugin{}, fmt.Errorf("plugin %q not found in marketplace %q", name, marketplaceName)
@@ -141,7 +139,10 @@ func fetchMarketplaceIndex(ctx context.Context, marketplace Marketplace) (Market
 		}
 		reader = resp.Body
 	} else {
-		path := strings.TrimPrefix(source, "file://")
+		path, err := localPath(source)
+		if err != nil {
+			return MarketplaceIndex{}, fmt.Errorf("marketplace %q: %w", marketplace.Name, err)
+		}
 		file, err := openRegularFile(path)
 		if err != nil {
 			return MarketplaceIndex{}, fmt.Errorf("marketplace %q: %w", marketplace.Name, err)

@@ -291,3 +291,24 @@ func TestPluginInspectDoesNotWaitForInheritedPipes(t *testing.T) {
 		t.Fatalf("inspect: code=%d duration=%v stdout=%q stderr=%q", code, time.Since(start), out.String(), stderr.String())
 	}
 }
+
+func TestMarketplaceSearchWarnsAboutUnavailableSource(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SKY_CONFIG_DIR", filepath.Join(dir, "config"))
+	index := filepath.Join(dir, "index.json")
+	if err := os.WriteFile(index, []byte(`{"plugins":[{"name":"demo","url":"unused"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	for _, args := range [][]string{
+		{"plugin", "marketplace", "add", "bad", filepath.Join(dir, "missing.json")},
+		{"plugin", "marketplace", "add", "good", index},
+	} {
+		if code := run(args, io.Discard, &stderr); code != 0 {
+			t.Fatalf("add: code=%d stderr=%q", code, stderr.String())
+		}
+	}
+	if code := run([]string{"plugin", "search", "demo"}, &out, &stderr); code != 0 || !strings.Contains(out.String(), "demo") || !strings.Contains(stderr.String(), "warning") || !strings.Contains(stderr.String(), "bad") {
+		t.Fatalf("search: code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
+	}
+}
