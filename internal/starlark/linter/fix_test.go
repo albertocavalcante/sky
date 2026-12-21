@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -284,5 +285,37 @@ func TestWriteFixResultsRejectsChangedFileBeforeAnyWrite(t *testing.T) {
 		if err != nil || string(got) != want {
 			t.Fatalf("%s = %q, %v; want %q", p, got, err, want)
 		}
+	}
+}
+
+func TestFixFilesUntilStableRequiresCurrentFindings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file.star")
+	original := []byte("x = 1\n")
+	if err := os.WriteFile(path, original, 0644); err != nil {
+		t.Fatal(err)
+	}
+	registry := NewRegistry()
+	if err := registry.Register(&Rule{Name: "replace", Run: func(pass *Pass) (any, error) {
+		if string(pass.Content) == "x = 1\n" {
+			pass.Report(Finding{Replacement: &Replacement{Start: 4, End: 5, Content: "2"}})
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	driver := NewDriver(registry)
+	findings, err := driver.RunContent(path, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := driver.FixFilesUntilStable(context.Background(), findings, 3)
+	if err != nil || len(results) != 1 || string(results[0].FixedContent) != "x = 2\n" {
+		t.Fatalf("convergence = %+v, %v", results, err)
+	}
+	if err := os.WriteFile(path, []byte("x = 9\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.FixFilesUntilStable(context.Background(), findings, 3); err == nil {
+		t.Fatal("accepted stale findings")
 	}
 }

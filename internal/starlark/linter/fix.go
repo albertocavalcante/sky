@@ -175,20 +175,20 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 
 // FixFilesUntilStable computes all edits in memory before any file is written.
 func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, maxPasses int) ([]FixResult, error) {
-	seen := make(map[string]bool)
-	var paths []string
+	byFile := make(map[string][]Finding)
 	for _, finding := range findings {
-		if finding.Replacement != nil && !seen[finding.FilePath] {
-			seen[finding.FilePath] = true
-			paths = append(paths, finding.FilePath)
+		if finding.Replacement != nil {
+			byFile[finding.FilePath] = append(byFile[finding.FilePath], finding)
 		}
 	}
-	slices.Sort(paths)
 	var results []FixResult
-	for _, path := range paths {
-		content, err := os.ReadFile(path)
+	for _, path := range slices.Sorted(maps.Keys(byFile)) {
+		content, err := readFixSource(path)
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", path, err)
+		}
+		if err := validateFindingSources(content, byFile[path]); err != nil {
+			return nil, fmt.Errorf("fixing %s: %w", path, err)
 		}
 		result, _, err := d.FixContent(ctx, path, content, maxPasses)
 		if err != nil {
@@ -229,13 +229,12 @@ func fixFile(path string, findings []Finding) (FixResult, error) {
 		return FixResult{}, fmt.Errorf("reading file: %w", err)
 	}
 
-	// Offsets are meaningful only for the exact source that produced them.
+	if err := validateFindingSources(content, findings); err != nil {
+		return FixResult{}, err
+	}
 	var fixes []*Replacement
 	for _, f := range findings {
 		if f.Replacement != nil {
-			if f.source == nil || !bytes.Equal(content, f.source.content) {
-				return FixResult{}, fmt.Errorf("source changed or finding has no source snapshot; re-run lint")
-			}
 			fixes = append(fixes, f.Replacement)
 		}
 	}
@@ -249,6 +248,17 @@ func fixFile(path string, findings []Finding) (FixResult, error) {
 		AppliedFixes:    applied,
 		SkippedFixes:    skipped,
 	}, nil
+}
+
+// Replacement offsets and initial fix selection are valid only for the exact
+// source on which the driver ran.
+func validateFindingSources(content []byte, findings []Finding) error {
+	for _, f := range findings {
+		if f.Replacement != nil && (f.source == nil || !bytes.Equal(content, f.source.content)) {
+			return fmt.Errorf("source changed or finding has no source snapshot; re-run lint")
+		}
+	}
+	return nil
 }
 
 // WriteFixResults writes the fixed content back to files.
