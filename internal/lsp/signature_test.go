@@ -602,3 +602,76 @@ func TestSignatureHelp_InitializeCapability(t *testing.T) {
 		t.Error("SignatureHelpProvider should trigger on ','")
 	}
 }
+
+func TestFindCallContextLexicalRegression(t *testing.T) {
+	for _, tc := range []struct {
+		source, name string
+		arg          int
+	}{
+		{`foo("hello, world`, "foo", 0},
+		{"foo(1, # don't ( ,\n  2", "foo", 1},
+		{"foo(1, # a, b\n  2", "foo", 1},
+		{`foo("a#b", [1, 2], `, "foo", 2},
+		{`foo(r"a\",b", `, "foo", 1},
+		{"foo(\"\"\"a,\n#b\"\"\", ", "foo", 1},
+		{"café\r\n(", "café", 0},
+		{"foo([bar(1, ", "bar", 1},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			line, col := offsetToPosition(tc.source, len(tc.source))
+			got := findCallContext(tc.source, int(line), int(col))
+			if got == nil || got.FunctionName != tc.name || got.ArgumentIndex != tc.arg {
+				t.Errorf("got %+v, want %s arg %d", got, tc.name, tc.arg)
+			}
+		})
+	}
+}
+
+func TestSignatureHelpZeroParametersRegression(t *testing.T) {
+	help := buildSignatureHelp(&builtins.Signature{Name: "foo"}, 2)
+	if help.ActiveParameter != nil {
+		t.Errorf("zero parameters: got active parameter %v", *help.ActiveParameter)
+	}
+}
+
+func TestSignatureHelpLocalShadowsBuiltinRegression(t *testing.T) {
+	provider := &mockProvider{builtins: testBuiltins(), dialects: []string{"starlark"}}
+	server := NewServerWithProvider(nil, provider)
+	uri := "file:///test.star"
+	content := "def print(local_arg):\n    pass\nprint("
+	server.documents[uri] = &Document{URI: uri, Content: content}
+	line, col := offsetToPosition(content, len(content))
+	params, _ := json.Marshal(protocol.SignatureHelpParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: line, Character: col}}})
+	result, err := server.handleSignatureHelp(context.Background(), params)
+	if err != nil || result == nil {
+		t.Fatalf("got %v, %v", result, err)
+	}
+	if got := result.(*protocol.SignatureHelp).Signatures[0].Label; got != "print(local_arg)" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestFindCallContextUnterminatedStringRecovery(t *testing.T) {
+	content := "broken = \"unterminated\nfoo(1, "
+	line, col := offsetToPosition(content, len(content))
+	got := findCallContext(content, int(line), int(col))
+	if got == nil || got.FunctionName != "foo" || got.ArgumentIndex != 1 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSignatureHelpLocalShadowIncompleteString(t *testing.T) {
+	server := NewServerWithProvider(nil, &mockProvider{builtins: testBuiltins(), dialects: []string{"starlark"}})
+	uri := "file:///test.star"
+	content := "def print(local_arg):\n    pass\nouter(print(\"unfinished"
+	server.documents[uri] = &Document{URI: uri, Content: content}
+	line, col := offsetToPosition(content, len(content))
+	params, _ := json.Marshal(protocol.SignatureHelpParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: line, Character: col}}})
+	result, err := server.handleSignatureHelp(context.Background(), params)
+	if err != nil || result == nil {
+		t.Fatalf("got %v, %v", result, err)
+	}
+	if got := result.(*protocol.SignatureHelp).Signatures[0].Label; got != "print(local_arg)" {
+		t.Errorf("got %q", got)
+	}
+}

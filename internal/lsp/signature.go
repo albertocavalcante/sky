@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/bazelbuild/buildtools/build"
 
@@ -41,14 +43,11 @@ func (s *Server) handleSignatureHelp(ctx context.Context, params json.RawMessage
 		return nil, nil // Not inside a function call
 	}
 
-	// Try to find signature from builtins first
-	sig := s.getBuiltinSignature(callCtx.FunctionName, p.TextDocument.Uri)
-	if sig != nil {
-		return buildSignatureHelp(sig, callCtx.ArgumentIndex), nil
+	// Local definitions shadow builtins.
+	sig := s.getDocumentFunctionSignature(doc.Content, callCtx.FunctionName, p.TextDocument.Uri, int(p.Position.Line))
+	if sig == nil {
+		sig = s.getBuiltinSignature(callCtx.FunctionName, p.TextDocument.Uri)
 	}
-
-	// Fall back to user-defined functions in the document
-	sig = s.getDocumentFunctionSignature(doc.Content, callCtx.FunctionName, p.TextDocument.Uri)
 	if sig != nil {
 		return buildSignatureHelp(sig, callCtx.ArgumentIndex), nil
 	}
@@ -71,94 +70,75 @@ func findCallContext(content string, line, char int) *callContext {
 		return nil
 	}
 
-	// Parse backwards from cursor to find the function call
-	// We need to track parentheses depth and find the opening paren of the current call
-	parenDepth := 0
-	bracketDepth := 0
-	braceDepth := 0
-	inString := false
-	stringChar := byte(0)
-	argCount := 0
-
-	// Start from cursor position and go backwards
-	for i := offset - 1; i >= 0; i-- {
+	// Scan forward so strings and comments are interpreted in their lexical context.
+	type frame struct {
+		delimiter byte
+		name      string
+		arguments int
+	}
+	var stack []frame
+	for i := 0; i < offset; {
 		ch := content[i]
-
-		// Handle string boundaries
-		if !inString && (ch == '"' || ch == '\'') {
-			// Check for triple quotes (go back 2 more chars)
-			if i >= 2 && content[i-1] == ch && content[i-2] == ch {
-				inString = true
-				stringChar = ch
-				i -= 2 // Skip past the triple quote
-				continue
+		if ch == '#' {
+			for i < offset && content[i] != '\n' {
+				i++
 			}
-			inString = true
-			stringChar = ch
 			continue
 		}
-		if inString {
-			if ch == stringChar {
-				// Check for triple quote ending
-				if i >= 2 && content[i-1] == ch && content[i-2] == ch {
-					inString = false
-					i -= 2
+		if ch == '\'' || ch == '"' {
+			quote := ch
+			triple := i+2 < offset && content[i+1] == quote && content[i+2] == quote
+			width := 1
+			if triple {
+				width = 3
+			}
+			i += width
+			for i < offset {
+				if !triple && (content[i] == '\n' || content[i] == '\r') {
+					break
+				}
+				if content[i] == '\\' {
+					i++
+					if i < offset {
+						i++
+					}
 					continue
 				}
-				// Check if escaped
-				escapeCount := 0
-				for j := i - 1; j >= 0 && content[j] == '\\'; j-- {
-					escapeCount++
+				if content[i] == quote && (!triple || (i+2 < offset && content[i+1] == quote && content[i+2] == quote)) {
+					i += width
+					break
 				}
-				if escapeCount%2 == 0 {
-					inString = false
-				}
+				i++
 			}
 			continue
 		}
-
-		// Track brackets and braces (for nested structures)
 		switch ch {
-		case ']':
-			bracketDepth++
-		case '[':
-			bracketDepth--
-			if bracketDepth < 0 {
-				return nil // Unbalanced
+		case '(', '[', '{':
+			f := frame{delimiter: ch}
+			if ch == '(' {
+				f.name = extractFunctionName(content, i)
 			}
-		case '}':
-			braceDepth++
-		case '{':
-			braceDepth--
-			if braceDepth < 0 {
-				return nil // Unbalanced
-			}
-		case ')':
-			parenDepth++
-		case '(':
-			if bracketDepth == 0 && braceDepth == 0 {
-				parenDepth--
-				if parenDepth < 0 {
-					// Found the opening paren of our call
-					funcName := extractFunctionName(content, i)
-					if funcName == "" {
-						return nil
-					}
-					return &callContext{
-						FunctionName:  funcName,
-						ArgumentIndex: argCount,
-					}
+			stack = append(stack, f)
+		case ')', ']', '}':
+			if len(stack) > 0 {
+				open := stack[len(stack)-1].delimiter
+				if (open == '(' && ch == ')') || (open == '[' && ch == ']') || (open == '{' && ch == '}') {
+					stack = stack[:len(stack)-1]
 				}
 			}
 		case ',':
-			// Count commas at depth 0 to determine argument index
-			if parenDepth == 0 && bracketDepth == 0 && braceDepth == 0 {
-				argCount++
+			if len(stack) > 0 {
+				stack[len(stack)-1].arguments++
 			}
 		}
+		i++
 	}
-
-	return nil // Not inside a function call
+	for i := len(stack) - 1; i >= 0; i-- {
+		if stack[i].name != "" {
+			return &callContext{FunctionName: stack[i].name, ArgumentIndex: stack[i].arguments}
+		}
+	}
+	return nil
 }
 
 // extractFunctionName extracts the function name before the opening paren at position i.
@@ -167,25 +147,22 @@ func findCallContext(content string, line, char int) *callContext {
 // Currently returns just "method" for "mylist.append(" - should return a struct with
 // {Receiver: "mylist", Method: "append"} to enable method signature lookup.
 func extractFunctionName(content string, parenPos int) string {
-	// Go backwards from paren to find the identifier
-	start := parenPos - 1
-
-	// Skip whitespace before paren
-	for start >= 0 && (content[start] == ' ' || content[start] == '\t' || content[start] == '\n') {
-		start--
+	end := parenPos
+	for end > 0 {
+		r, size := utf8.DecodeLastRuneInString(content[:end])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		end -= size
 	}
-	end := start + 1
-
-	// Find start of identifier (letters, digits, underscores)
-	for start >= 0 && isIdentChar(content[start]) {
-		start--
+	start := end
+	for start > 0 {
+		r, size := utf8.DecodeLastRuneInString(content[:start])
+		if r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			break
+		}
+		start -= size
 	}
-	start++ // Move back to first char of identifier
-
-	if start >= end {
-		return ""
-	}
-
 	return content[start:end]
 }
 
@@ -234,7 +211,7 @@ func (s *Server) getBuiltinSignature(name string, uri string) *builtins.Signatur
 }
 
 // getDocumentFunctionSignature extracts signature for a function defined in the document.
-func (s *Server) getDocumentFunctionSignature(content, name string, uri string) *builtins.Signature {
+func (s *Server) getDocumentFunctionSignature(content, name string, uri string, cursorLine int) *builtins.Signature {
 	path := uriToPath(uri)
 
 	classification := classify(s.classifier, path)
@@ -252,8 +229,16 @@ func (s *Server) getDocumentFunctionSignature(content, name string, uri string) 
 			fixedContent = content + "None)"
 			file, err = parseStarlarkFile([]byte(fixedContent), path, classification.FileKind)
 			if err != nil {
-				log.Printf("signatureHelp: parse error (even with fix): %v", err)
-				return nil
+				// Parse complete lines preceding the active call to recover earlier definitions.
+				lines := strings.Split(content, "\n")
+				if cursorLine <= 0 || cursorLine > len(lines) {
+					return nil
+				}
+				file, err = parseStarlarkFile([]byte(strings.Join(lines[:cursorLine], "\n")+"\n"), path, classification.FileKind)
+				if err != nil {
+					log.Printf("signatureHelp: parse error (even with fix): %v", err)
+					return nil
+				}
 			}
 		}
 	}
@@ -401,6 +386,11 @@ func buildSignatureHelp(sig *builtins.Signature, activeParam int) *protocol.Sign
 		activeParam = 0
 	}
 
+	var active *uint32
+	if len(params) > 0 {
+		active = ptrUint32(uint32(activeParam))
+	}
+
 	return &protocol.SignatureHelp{
 		Signatures: []protocol.SignatureInformation{
 			{
@@ -410,7 +400,7 @@ func buildSignatureHelp(sig *builtins.Signature, activeParam int) *protocol.Sign
 			},
 		},
 		ActiveSignature: 0,
-		ActiveParameter: ptrUint32(uint32(activeParam)),
+		ActiveParameter: active,
 	}
 }
 
