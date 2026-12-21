@@ -3,12 +3,10 @@ package skycov
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
@@ -226,59 +224,10 @@ func loadCoverageData(path string) (*coverage.Report, error) {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
 
-	// Accept both skytest's path-keyed object and skycov's report array.
-	var envelope struct {
-		Files json.RawMessage `json:"files"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
+	report, err := coverage.DecodeJSON(data)
+	if err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
-	type fileData struct {
-		Lines map[string]int `json:"lines"`
-	}
-	files := make(map[string]fileData)
-	if len(envelope.Files) > 0 && envelope.Files[0] == '[' {
-		var list []struct {
-			Path  string         `json:"path"`
-			Lines map[string]int `json:"lines"`
-		}
-		if err := json.Unmarshal(envelope.Files, &list); err != nil {
-			return nil, fmt.Errorf("parsing %s: %w", path, err)
-		}
-		for _, file := range list {
-			if file.Path == "" {
-				return nil, fmt.Errorf("%s: coverage entry has empty path", path)
-			}
-			if file.Lines == nil {
-				return nil, fmt.Errorf("%s: %s: missing lines", path, file.Path)
-			}
-			if _, exists := files[file.Path]; exists {
-				return nil, fmt.Errorf("%s: duplicate coverage path %q", path, file.Path)
-			}
-			files[file.Path] = fileData{Lines: file.Lines}
-		}
-	} else if len(envelope.Files) > 0 {
-		if err := json.Unmarshal(envelope.Files, &files); err != nil {
-			return nil, fmt.Errorf("parsing %s: %w", path, err)
-		}
-	}
-
-	report := coverage.NewReport()
-	for filePath, fileData := range files {
-		fc := report.AddFile(filePath)
-		for lineStr, hits := range fileData.Lines {
-			line, err := strconv.Atoi(lineStr)
-			if err != nil || line < 1 {
-				return nil, fmt.Errorf("%s: %s: invalid line key %q (must be a positive integer)", path, filePath, lineStr)
-			}
-			if hits < 0 {
-				return nil, fmt.Errorf("%s: %s: line %q has negative hit count %d", path, filePath, lineStr, hits)
-			}
-			fc.Lines.Hits[line] = hits
-		}
-	}
-	report.Compute()
-
 	return report, nil
 }
 

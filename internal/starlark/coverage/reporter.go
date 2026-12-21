@@ -8,6 +8,7 @@ import (
 	"io"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -132,11 +133,12 @@ type JSONReporter struct {
 
 // JSONReport is the JSON output structure.
 type JSONReport struct {
-	Timestamp    string        `json:"timestamp"`
-	TotalLines   int           `json:"total_lines"`
-	CoveredLines int           `json:"covered_lines"`
-	Percentage   float64       `json:"percentage"`
-	Files        []JSONFileCov `json:"files"`
+	SchemaVersion int           `json:"schema_version"`
+	Timestamp     string        `json:"timestamp"`
+	TotalLines    int           `json:"total_lines"`
+	CoveredLines  int           `json:"covered_lines"`
+	Percentage    float64       `json:"percentage"`
+	Files         []JSONFileCov `json:"files"`
 }
 
 // JSONFileCov is per-file coverage in JSON.
@@ -149,16 +151,17 @@ type JSONFileCov struct {
 	Hits         map[int]int `json:"lines"`
 }
 
-// Report implements Reporter.
-func (r *JSONReporter) Report(w io.Writer, report *Report) error {
+// NewJSONReport snapshots report in the versioned shared format.
+func NewJSONReport(report *Report) JSONReport {
 	report = report.snapshot()
 
 	jr := JSONReport{
-		Timestamp:    time.Now().UTC().Format(time.RFC3339),
-		Files:        make([]JSONFileCov, 0),
-		TotalLines:   report.TotalLines,
-		CoveredLines: report.CoveredLines,
-		Percentage:   report.Percentage(),
+		SchemaVersion: 2,
+		Timestamp:     time.Now().UTC().Format(time.RFC3339),
+		Files:         make([]JSONFileCov, 0),
+		TotalLines:    report.TotalLines,
+		CoveredLines:  report.CoveredLines,
+		Percentage:    report.Percentage(),
 	}
 
 	for _, path := range report.FilePaths() {
@@ -181,6 +184,12 @@ func (r *JSONReporter) Report(w io.Writer, report *Report) error {
 		jr.Files = append(jr.Files, jfc)
 	}
 
+	return jr
+}
+
+// Report implements Reporter.
+func (r *JSONReporter) Report(w io.Writer, report *Report) error {
+	jr := NewJSONReport(report)
 	var data []byte
 	var err error
 	if r.Pretty {
@@ -196,6 +205,69 @@ func (r *JSONReporter) Report(w io.Writer, report *Report) error {
 	_, _ = ew.Write(data)
 	_, _ = ew.Write([]byte("\n"))
 	return ew.err
+}
+
+// DecodeJSON accepts both legacy path-keyed skytest data and versioned or
+// unversioned report arrays. Totals are recomputed from validated line hits.
+func DecodeJSON(data []byte) (*Report, error) {
+	var envelope struct {
+		SchemaVersion int             `json:"schema_version"`
+		Files         json.RawMessage `json:"files"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return nil, err
+	}
+	if envelope.SchemaVersion != 0 && envelope.SchemaVersion != 2 {
+		return nil, fmt.Errorf("unsupported coverage schema version %d", envelope.SchemaVersion)
+	}
+	if envelope.SchemaVersion == 2 && (len(envelope.Files) == 0 || envelope.Files[0] != '[') {
+		return nil, fmt.Errorf("coverage schema version 2 requires a files array")
+	}
+	type fileData struct {
+		Lines map[string]int `json:"lines"`
+	}
+	files := make(map[string]fileData)
+	if len(envelope.Files) > 0 && envelope.Files[0] == '[' {
+		var list []struct {
+			Path  string         `json:"path"`
+			Lines map[string]int `json:"lines"`
+		}
+		if err := json.Unmarshal(envelope.Files, &list); err != nil {
+			return nil, err
+		}
+		for _, file := range list {
+			if file.Path == "" {
+				return nil, fmt.Errorf("coverage entry has empty path")
+			}
+			if file.Lines == nil {
+				return nil, fmt.Errorf("%s: missing lines", file.Path)
+			}
+			if _, exists := files[file.Path]; exists {
+				return nil, fmt.Errorf("duplicate coverage path %q", file.Path)
+			}
+			files[file.Path] = fileData{Lines: file.Lines}
+		}
+	} else if len(envelope.Files) > 0 {
+		if err := json.Unmarshal(envelope.Files, &files); err != nil {
+			return nil, err
+		}
+	}
+	report := NewReport()
+	for path, file := range files {
+		fc := report.AddFile(path)
+		for lineText, hits := range file.Lines {
+			line, err := strconv.Atoi(lineText)
+			if err != nil || line < 1 {
+				return nil, fmt.Errorf("%s: invalid line key %q (must be a positive integer)", path, lineText)
+			}
+			if hits < 0 {
+				return nil, fmt.Errorf("%s: line %q has negative hit count %d", path, lineText, hits)
+			}
+			fc.Lines.Hits[line] = hits
+		}
+	}
+	report.Compute()
+	return report, nil
 }
 
 // -----------------------------------------------------------------------------

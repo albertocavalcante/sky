@@ -64,6 +64,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		durationFlag        bool
 		coverageFlag        bool
 		coverageOut         string
+		coverageJSONVersion int
 		filterFlag          string
 		markerFilter        string
 		preludeFlags        stringSliceFlag
@@ -101,6 +102,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	// TODO(upstream): Remove experimental note once OnExec is merged.
 	fs.BoolVar(&coverageFlag, "coverage", false, "collect coverage data (EXPERIMENTAL)")
 	fs.StringVar(&coverageOut, "coverprofile", "", "coverage output file (default: from config or coverage.json)")
+	fs.IntVar(&coverageJSONVersion, "coverage-json-version", 1, "coverage JSON schema: 1 (legacy map) or 2 (shared report)")
 	fs.BoolVar(&updateSnapshotsFlag, "update-snapshots", false, "update snapshots instead of comparing")
 	fs.BoolVar(&updateSnapshotsFlag, "u", false, "update snapshots (short for --update-snapshots)")
 	fs.BoolVar(&watchFlag, "watch", false, "watch for file changes and re-run tests")
@@ -229,6 +231,11 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		if configPath != "" && verboseFlag {
 			writef(stderr, "skytest: using config %s\n", configPath)
 		}
+	}
+
+	if coverageJSONVersion != 1 && coverageJSONVersion != 2 {
+		writef(stderr, "skytest: unsupported coverage JSON version %d\n", coverageJSONVersion)
+		return exitError
 	}
 
 	// Apply config defaults, then CLI overrides
@@ -436,7 +443,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	if effectiveCoverage && coverageRunner != nil {
 		// A stale report's exact mode is applied to the temp file before the
 		// rename (no umask, no path-based chmod that could follow a symlink).
-		if err := writeCoverageReport(coverageRunner, effectiveCoverageOut, coverageMode, hadStaleReport, stderr); err != nil {
+		if err := writeCoverageReportVersion(coverageRunner, effectiveCoverageOut, coverageMode, hadStaleReport, stderr, coverageJSONVersion); err != nil {
 			// The report was explicitly requested, so a missing one must
 			// fail the run (after the summary, so test output is not lost).
 			writef(stderr, "skytest: coverage: %v\n", err)
@@ -510,6 +517,10 @@ func checkCoverageThreshold(report *coverage.Report, threshold float64, enabled 
 //
 // With exact set, perm is applied as is; otherwise it is subject to the umask.
 func writeCoverageReport(runner *tester.Runner, outPath string, perm os.FileMode, exact bool, stderr io.Writer) error {
+	return writeCoverageReportVersion(runner, outPath, perm, exact, stderr, 1)
+}
+
+func writeCoverageReportVersion(runner *tester.Runner, outPath string, perm os.FileMode, exact bool, stderr io.Writer, version int) error {
 	report := runner.CoverageReport()
 	if report != nil && report.TotalLines == 0 {
 		// Written for tooling that inspects it, but total_lines is 0: consumers
@@ -524,7 +535,11 @@ func writeCoverageReport(runner *tester.Runner, outPath string, perm os.FileMode
 	}
 
 	// Marshal to JSON
-	data, err := json.MarshalIndent(coverageJSON(report), "", "  ")
+	var payload any = coverageJSON(report)
+	if version == 2 {
+		payload = coverage.NewJSONReport(report)
+	}
+	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshaling coverage: %w", err)
 	}
