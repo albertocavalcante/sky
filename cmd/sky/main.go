@@ -201,6 +201,8 @@ func runPlugin(args []string, stdout, stderr io.Writer) int {
 	}
 
 	switch args[0] {
+	case "run":
+		return runPluginRun(args[1:], stdout, stderr)
 	case "list":
 		return runPluginList(args[1:], stdout, stderr)
 	case "install":
@@ -220,6 +222,36 @@ func runPlugin(args []string, stdout, stderr io.Writer) int {
 		printPluginUsage(stderr)
 		return 2
 	}
+}
+
+// parseWASIPluginRunArgs stops at the plugin name, preserving all plugin args.
+func parseWASIPluginRunArgs(args []string, stderr io.Writer) (plugins.WASICapabilities, []string, error) {
+	fs := flag.NewFlagSet("plugin run", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var caps plugins.WASICapabilities
+	fs.StringVar(&caps.Workspace, "wasi-workspace", "", "trusted read-only directory mounted at /workspace")
+	fs.StringVar(&caps.Config, "wasi-config", "", "trusted read-only directory mounted at /config")
+	fs.BoolVar(&caps.Clock, "wasi-clock", false, "grant host clocks")
+	fs.BoolVar(&caps.Random, "wasi-random", false, "grant host randomness")
+	if err := fs.Parse(args); err != nil {
+		return caps, nil, err
+	}
+	if fs.NArg() == 0 {
+		return caps, nil, fmt.Errorf("plugin name required")
+	}
+	return caps, fs.Args(), nil
+}
+
+func runPluginRun(args []string, stdout, stderr io.Writer) int {
+	caps, pluginArgs, err := parseWASIPluginRunArgs(args, stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if err != nil {
+		writef(stderr, "sky: %v\n", err)
+		return 2
+	}
+	return runInstalledPluginWithCapabilities(pluginArgs, caps, stdout, stderr)
 }
 
 func runPluginList(args []string, stdout, stderr io.Writer) int {
@@ -554,6 +586,10 @@ func runMarketplaceRemove(args []string, stdout, stderr io.Writer) int {
 }
 
 func runInstalledPlugin(args []string, stdout, stderr io.Writer) int {
+	return runInstalledPluginWithCapabilities(args, plugins.WASICapabilities{}, stdout, stderr)
+}
+
+func runInstalledPluginWithCapabilities(args []string, caps plugins.WASICapabilities, stdout, stderr io.Writer) int {
 	store, err := plugins.DefaultStore()
 	if err != nil {
 		writef(stderr, "sky: %v\n", err)
@@ -569,7 +605,11 @@ func runInstalledPlugin(args []string, stdout, stderr io.Writer) int {
 		printUnknownCommandHelp(stderr, args[0])
 		return 2
 	}
-	runner := plugins.Runner{}
+	if plugin.EffectiveType() != plugins.TypeWasm && (caps.Workspace != "" || caps.Config != "" || caps.Clock || caps.Random) {
+		writeln(stderr, "sky: WASI capabilities require a WASM plugin")
+		return 2
+	}
+	runner := plugins.Runner{WASI: caps}
 	exitCode, err := runner.Run(context.Background(), *plugin, args[1:], os.Stdin, stdout, stderr)
 	if err != nil {
 		writef(stderr, "sky: %v\n", err)
@@ -1064,6 +1104,7 @@ func printPluginUsage(w io.Writer) {
 	writeln(w, "usage: sky plugin <command> [args]")
 	writeln(w)
 	writeln(w, "commands:")
+	writeln(w, "  run [WASI flags] <name>  run a plugin with explicit WASI grants")
 	writeln(w, "  init <name>              create a new plugin project")
 	writeln(w, "  list                     list installed plugins")
 	writeln(w, "  install <name>           install a plugin")

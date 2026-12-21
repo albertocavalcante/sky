@@ -178,3 +178,17 @@ func TestEmbeddedLintDispatchMatchesStandalone(t *testing.T) {
 		t.Fatalf("wrapper=%d %q %q; direct=%d %q %q", got, wrapperOut.String(), wrapperErr.String(), want, directOut.String(), directErr.String())
 	}
 }
+
+func TestParseWASIPluginRunArgs(t *testing.T) {
+	var stderr bytes.Buffer
+	caps, args, err := parseWASIPluginRunArgs([]string{"--wasi-workspace", "/trusted", "--wasi-clock", "myplugin", "--wasi-random", "x"}, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caps.Workspace != "/trusted" || !caps.Clock || caps.Random {
+		t.Fatalf("caps=%+v", caps)
+	}
+	if !reflect.DeepEqual(args, []string{"myplugin", "--wasi-random", "x"}) {
+		t.Fatalf("args=%v", args)
+	}
+}

@@ -75,6 +75,23 @@ WASM plugins are ideal for:
 
 </Steps>
 
+## Explicit capabilities
+
+WASM plugins start without host directory, clock, or random-source grants. To
+run an installed plugin with selected capabilities, pass flags before its name:
+
+```bash
+sky plugin run --wasi-workspace "$PWD" --wasi-clock --wasi-random my-wasm --plugin-flag
+```
+
+`--wasi-workspace` and `--wasi-config` mount the selected directories read-only
+at `/workspace` and `/config`; the plugin sees these guest paths in
+`SKY_WORKSPACE_ROOT` and `SKY_CONFIG_DIR`. Mount only trusted trees: concurrent
+replacement with device nodes is outside the mount's safety contract, and
+system trees such as `/proc` should not be mounted. Directory mounts are not
+supported on Windows. Metadata inspection receives no grants. Arguments after
+the plugin name are passed to the plugin without interpretation.
+
 ## Build Options
 
 <Tabs>
