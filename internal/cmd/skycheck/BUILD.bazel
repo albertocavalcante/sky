@@ -10,6 +10,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/sarifexport",
+        "//internal/skyconfig",
         "//internal/starlark/builtins",
         "//internal/starlark/checker",
         "//internal/starlark/classifier",

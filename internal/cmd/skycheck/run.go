@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
@@ -43,6 +44,8 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		formatFlag, sarifRoot string
 		extraNames            []string
 		excludeFlag           string
+		warningErrors         bool
+		severityFlags         = map[string]string{}
 	)
 
 	fs := flag.NewFlagSet("skycheck", flag.ContinueOnError)
@@ -53,6 +56,15 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 	fs.BoolVar(&quietFlag, "quiet", false, "only output errors, suppress warnings")
 	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
+	fs.BoolVar(&warningErrors, "warnings-as-errors", false, "treat warnings as errors")
+	fs.Func("severity", "override a warning code as error or warning (code=level; repeatable)", func(value string) error {
+		code, level, ok := strings.Cut(value, "=")
+		if !ok || (code != "unknown-name" && code != "unused") || (level != "error" && level != "warning") {
+			return fmt.Errorf("invalid severity %q (expected unknown-name=error or unused=warning)", value)
+		}
+		severityFlags[code] = level
+		return nil
+	})
 	fs.Func("predeclared", "comma-separated names to treat as predeclared in every file (repeatable)", func(value string) error {
 		names, err := parseNames(value)
 		extraNames = append(extraNames, names...)
@@ -102,6 +114,26 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	}
 	if formatFlag == "json" {
 		jsonFlag = true
+	}
+	cfg, _, err := skyconfig.DiscoverConfig("")
+	if err != nil {
+		writef(stderr, "skycheck: config: %v\n", err)
+		return exitError
+	}
+	globalWarningErrors := cfg.Check.WarningsAsErrors
+	warningFlagSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "warnings-as-errors" {
+			warningFlagSet = true
+			globalWarningErrors = warningErrors
+		}
+	})
+	levels := map[string]string{"unknown-name": cfg.Check.Severity.UnknownName, "unused": cfg.Check.Severity.Unused}
+	for code, level := range levels {
+		if level != "" && level != "error" && level != "warning" {
+			writef(stderr, "skycheck: invalid severity for %s: %q\n", code, level)
+			return exitError
+		}
 	}
 	sources := map[string][]byte{}
 	result := checker.Result{}
@@ -200,6 +232,29 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 			return failed(err)
 		}
 		result.Diagnostics = append(result.Diagnostics, diags...)
+	}
+
+	// Apply severity before filtering and rendering so all formats and exit codes agree.
+	for i := range result.Diagnostics {
+		d := &result.Diagnostics[i]
+		if d.Severity == checker.SeverityWarning && globalWarningErrors {
+			d.Severity = checker.SeverityError
+		}
+		switch levels[d.Code] {
+		case "error":
+			d.Severity = checker.SeverityError
+		case "warning":
+			d.Severity = checker.SeverityWarning
+		}
+		if warningFlagSet && warningErrors && d.Severity == checker.SeverityWarning {
+			d.Severity = checker.SeverityError
+		}
+		switch severityFlags[d.Code] {
+		case "error":
+			d.Severity = checker.SeverityError
+		case "warning":
+			d.Severity = checker.SeverityWarning
+		}
 	}
 
 	// Filter if quiet mode (keep only errors)

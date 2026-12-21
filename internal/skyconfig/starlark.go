@@ -149,6 +149,16 @@ func builtinStruct(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple,
 func dictToConfig(d *starlark.Dict) (*Config, error) {
 	cfg := DefaultConfig()
 
+	if value, found, _ := d.Get(starlark.String("check")); found {
+		section, ok := value.(*starlark.Dict)
+		if !ok {
+			return nil, fmt.Errorf("check must be a dict, got %s", value.Type())
+		}
+		if err := parseCheckConfig(section, &cfg.Check); err != nil {
+			return nil, fmt.Errorf("parsing check config: %w", err)
+		}
+	}
+
 	// Extract "test" section
 	if testVal, found, _ := d.Get(starlark.String("test")); found {
 		testDict, ok := testVal.(*starlark.Dict)
@@ -172,6 +182,35 @@ func dictToConfig(d *starlark.Dict) (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func parseCheckConfig(d *starlark.Dict, cfg *CheckConfig) error {
+	if value, found, _ := d.Get(starlark.String("warnings_as_errors")); found {
+		flag, ok := value.(starlark.Bool)
+		if !ok {
+			return fmt.Errorf("warnings_as_errors must be a bool")
+		}
+		cfg.WarningsAsErrors = bool(flag)
+	}
+	if value, found, _ := d.Get(starlark.String("severity")); found {
+		severity, ok := value.(*starlark.Dict)
+		if !ok {
+			return fmt.Errorf("severity must be a dict")
+		}
+		for _, entry := range []struct {
+			key string
+			dst *string
+		}{{"unknown_name", &cfg.Severity.UnknownName}, {"unused", &cfg.Severity.Unused}} {
+			if v, found, _ := severity.Get(starlark.String(entry.key)); found {
+				text, ok := starlark.AsString(v)
+				if !ok {
+					return fmt.Errorf("severity.%s must be a string", entry.key)
+				}
+				*entry.dst = text
+			}
+		}
+	}
+	return nil
 }
 
 // parseTestConfig parses the test section from a Starlark dict.

@@ -34,6 +34,21 @@ skycheck --format=sarif --sarif-root=. file.star > findings.sarif
 skycheck --quiet file.star
 ```
 
+## Warning severity
+
+`--warnings-as-errors` promotes all warnings; pass `--warnings-as-errors=false` to disable that setting from the project config. Repeat `--severity=unknown-name=error` or `--severity=unused=warning` to override individual warning codes. CLI values override project values; within each source, per-code settings take precedence over the global setting. Severity is applied before `--quiet` and is reflected in text, JSON, SARIF, and the exit code.
+
+```toml
+[check]
+warnings_as_errors = false
+
+[check.severity]
+unknown_name = "error"
+unused = "warning"
+```
+
+The same settings are accepted in `config.sky` and `sky.star` as nested dictionaries.
+
 ## Flags
 
 | Flag | Description |
