@@ -213,7 +213,7 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 	isUniversal := func(name string) bool { return c.opts.Universal[name] }
 
 	if err := resolve.File(f, isPredeclared, isUniversal); err != nil {
-		// Resolution errors indicate undefined names
+		// Only unbound-name errors may be softened by the host environment.
 		if errList, ok := err.(resolve.ErrorList); ok {
 			unbound := unboundNames(f)
 			var candidates []string // computed once, on the first unbound name
@@ -221,10 +221,11 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 				d := Diagnostic{
 					Pos:      e.Pos,
 					Severity: SeverityError,
-					Code:     "undefined",
+					Code:     "resolve-error",
 					Message:  e.Msg,
 				}
 				if u, ok := unbound[e.Pos]; ok && isUndefinedNameError(e.Msg, u.name) {
+					d.Code = "undefined"
 					if candidates == nil {
 						candidates = c.knownNames(f)
 					}
@@ -262,17 +263,46 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 // unboundUse is a use of a name the resolver could not bind.
 type unboundUse struct {
 	name   string
-	called bool // the use is the callee of a call, as in name(...)
+	called bool // the use is a callee evaluated outside a function body
 }
 
 // unboundNames maps the position of each identifier the resolver could not
 // bind to that use. Other resolver errors can share such a position, for
 // example "positional argument may not follow named" at f(a = 1, unknown).
 func unboundNames(f *syntax.File) map[syntax.Position]unboundUse {
-	callees := make(map[*syntax.Ident]bool)
+	callees := topLevelCallees(f)
 	uses := make(map[syntax.Position]unboundUse)
 	syntax.Walk(f, func(n syntax.Node) bool {
+		if id, ok := n.(*syntax.Ident); ok {
+			if b, ok := id.Binding.(*resolve.Binding); ok && b.Scope == resolve.Undefined {
+				uses[id.NamePos] = unboundUse{name: id.Name, called: callees[id]}
+			}
+		}
+		return true
+	})
+	return uses
+}
+
+// topLevelCallees finds calls that may invoke host-supplied rules. Function
+// bodies are excluded, but default expressions are evaluated at definition time.
+func topLevelCallees(f *syntax.File) map[*syntax.Ident]bool {
+	callees := make(map[*syntax.Ident]bool)
+	var visit func(syntax.Node) bool
+	visit = func(n syntax.Node) bool {
 		switch n := n.(type) {
+		case *syntax.DefStmt:
+			for _, param := range n.Params {
+				syntax.Walk(param, visit)
+			}
+			if n.ReturnType != nil {
+				syntax.Walk(n.ReturnType, visit)
+			}
+			return false
+		case *syntax.LambdaExpr:
+			for _, param := range n.Params {
+				syntax.Walk(param, visit)
+			}
+			return false
 		case *syntax.CallExpr:
 			fn := n.Fn
 			for {
@@ -285,15 +315,11 @@ func unboundNames(f *syntax.File) map[syntax.Position]unboundUse {
 			if id, ok := fn.(*syntax.Ident); ok {
 				callees[id] = true
 			}
-		case *syntax.Ident:
-			// A call is visited before its callee, so callees is current.
-			if b, ok := n.Binding.(*resolve.Binding); ok && b.Scope == resolve.Undefined {
-				uses[n.NamePos] = unboundUse{name: n.Name, called: callees[n]}
-			}
 		}
 		return true
-	})
-	return uses
+	}
+	syntax.Walk(f, visit)
+	return callees
 }
 
 // mayBeHostName reports whether an unbound use may be a name the host binds
@@ -345,6 +371,7 @@ func withHint(candidates []string, msg, name string) []string {
 // nearest returns the candidate closest to name, ignoring case and
 // underscores, if it is within half of name's length in edits. Ties go to
 // the first candidate, so sorted candidates give a deterministic answer.
+// Suggestions two or more edits away must also share the first letter.
 func nearest(name string, candidates []string) string {
 	fold := func(s string) []rune {
 		return []rune(strings.ToLower(strings.ReplaceAll(s, "_", "")))
@@ -355,7 +382,12 @@ func nearest(name string, candidates []string) string {
 		if c == name {
 			continue
 		}
-		if d := editDistance(x, fold(c)); d < bestD {
+		candidate := fold(c)
+		d := editDistance(x, candidate)
+		if d >= 2 && (len(x) == 0 || len(candidate) == 0 || x[0] != candidate[0]) {
+			continue
+		}
+		if d < bestD {
 			best, bestD = c, d
 		}
 	}

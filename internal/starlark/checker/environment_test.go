@@ -71,7 +71,7 @@ func TestChecker_PredeclaredAndOpenEnvironments(t *testing.T) {
 func TestChecker_OpenEnvironmentKeepsOtherResolveErrors(t *testing.T) {
 	opts := DefaultOptions().WithEnvironment(builtins.Environment{Openness: builtins.Open})
 	got := nameDiagnostics(t, opts, "x = 1\nx = 2\n")
-	want := []codeAt{{2, "undefined", SeverityError}}
+	want := []codeAt{{2, "resolve-error", SeverityError}}
 	if !slices.Equal(got, want) {
 		t.Errorf("diagnostics = %v, want %v", got, want)
 	}
@@ -130,7 +130,7 @@ func TestChecker_OpenEnvironmentKeepsErrorsAtUnknownNames(t *testing.T) {
 		got = append(got, d.Severity.String()+" "+d.Code)
 	}
 	slices.Sort(got)
-	want := []string{"error undefined", "warning unknown-name", "warning unknown-name"}
+	want := []string{"error resolve-error", "warning unknown-name", "warning unknown-name"}
 	if !slices.Equal(got, want) {
 		t.Errorf("diagnostics = %v (%v), want %v", got, diags, want)
 	}
@@ -161,6 +161,9 @@ func TestChecker_OpenCallees(t *testing.T) {
 	}{
 		{"called name", "cc_libary(name = 'x')\n", []codeAt{at(1, warn)}},
 		{"value name", "alias(name = 'a', actual = SRCS_TYPO)\n", []codeAt{at(1, fail)}},
+		{"called typo in a function body", "def f():\n    return unknown_rule()\n", []codeAt{at(2, fail)}},
+		{"call in a lambda body", "x = lambda: unknown_rule()\n", []codeAt{at(1, fail)}},
+		{"call in a default expression", "def f(x = unknown_rule()):\n    return x\n", []codeAt{at(1, warn)}},
 		{"local typo in a function", "def f(local):\n    return locl\n", []codeAt{at(2, fail)}},
 		{"method call receiver", "x.foo()\n", []codeAt{at(1, fail)}},
 		{"called and used as a value", "my_rule(name = 'a')\nr = my_rule\n", []codeAt{at(1, warn), at(2, fail)}},
@@ -203,6 +206,8 @@ func TestChecker_SuggestsPredeclaredNames(t *testing.T) {
 		{"universal name", builtins.Environment{}, "x = lenn([])\n", "undefined: lenn (did you mean len?)"},
 		{"file global", builtins.Environment{}, "helper_value = 1\nx = helper_valu\n", "undefined: helper_valu (did you mean helper_value?)"},
 		{"local in scope", builtins.Environment{}, "def f(counter):\n    return countr\n", "undefined: countr (did you mean counter?)"},
+		{"unrelated builtin value", builtins.Environment{}, "x = value\n", "undefined: value"},
+		{"prefer related builtin", builtins.Environment{}, "x = struc\n", "undefined: struc (did you mean str?)"},
 		{"nothing close", builtins.Environment{Names: []string{"glob"}}, "x = zzzzzz\n", "undefined: zzzzzz"},
 		// Ties go to the alphabetically first candidate.
 		{"tie", builtins.Environment{Names: []string{"abd", "abc"}}, "x = abx\n", "undefined: abx (did you mean abc?)"},

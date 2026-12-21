@@ -128,7 +128,7 @@ Bazel's set of native rules depends on the Bazel version and its flags, and
 many rules have moved from Bazel itself into `rules_*` modules. A Buck2
 `BUCK` file sees every rule of the repository's own prelude, such as
 `cxx_library`. skycheck cannot know all of these. These files only call
-such rules, so in `BUILD`, `WORKSPACE` and `BUCK` files a **called** name
+such rules, so in `BUILD`, `WORKSPACE` and `BUCK` files a name **called outside a function body**
 that is not defined, loaded or known is reported as an `unknown-name`
 **warning** rather than an `undefined` error. A misspelt rule such as
 `cc_libary(...)` is still reported, and the run still exits non-zero, but
@@ -244,8 +244,9 @@ $ skycheck --json lib.star
 
 | Code | Severity | Description |
 |------|----------|-------------|
-| `undefined` | Error | Reference to an undefined name in a file whose predeclared names are fully known, or another name-resolution error |
-| `unknown-name` | Warning | Reference to a name that is not defined, loaded or a known builtin, where the host may still provide it: a called name in Bazel `BUILD` and `WORKSPACE` files and Buck2 `BUCK` files, any name in Bazel `.bzl` and Buck2 `.bxl` files |
+| `undefined` | Error | Reference to an undefined name in a context where the host cannot supply the name |
+| `resolve-error` | Error | Other name-resolution errors, such as reassigning a global binding or passing a positional argument after a keyword argument |
+| `unknown-name` | Warning | Reference to a name that is not defined, loaded or a known builtin, where the host may still provide it: a name called outside function bodies in Bazel `BUILD` and `WORKSPACE` files and Buck2 `BUCK` files, any name in Bazel `.bzl` and Buck2 `.bxl` files |
 | `unused` | Warning | Local variable defined but never used |
 | `parse-error` | Error | Syntax error in the file |
 
