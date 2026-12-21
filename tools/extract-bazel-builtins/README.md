@@ -13,8 +13,8 @@ refreshed user-facing signatures. Ambiguous non-callable name collisions,
 duplicate names, and empty input are errors. Rule ordering and protobuf
 encoding are deterministic.
 
-The checked-in BUILD data has not yet been regenerated with this procedure.
-After review, regenerate from a **committed** checkout on Linux with the official
+The checked-in BUILD data was refreshed with Bazel 9.0.0 while retaining
+legacy public attributes. Regenerate from a **committed** checkout on Linux with the official
 Bazel 9.0.0 release installed as `bazel` and the repository's Go toolchain:
 
 ```sh
@@ -38,7 +38,5 @@ The pinned Bazel source and binaries can require network access; use the same
 authentication setup as CI for the Go module graph. Do not run Bazel locally
 on a resource-constrained host.
 
-Once those artifacts land, remove the six Bazel 9 stopgap names in
-`internal/starlark/dialects/predeclared/data.go`, update completion tests, and
-run `TestNativeRulesMatchBuiltinData`. Keep legacy rules until a versioned
-policy replaces them.
+Run `TestNativeRulesMatchBuiltinData` after applying the artifacts. Keep legacy
+rules until a versioned policy replaces them.

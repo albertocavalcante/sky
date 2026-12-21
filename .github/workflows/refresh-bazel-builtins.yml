@@ -43,6 +43,10 @@ jobs:
           sha256sum "$SKY_CI_BIN/bazel"
           go test ./tools/extract-bazel-builtins
           bash tools/extract-bazel-builtins/regenerate.sh "$SKY_CI_SCRATCH/bazel-builtins"
+      - name: Verify regenerated artifacts
+        run: |
+          cmp "$SKY_CI_SCRATCH/bazel-builtins/bazel_build.pb" internal/starlark/builtins/loader/data/proto/bazel_build.pb
+          cmp "$SKY_CI_SCRATCH/bazel-builtins/native_rules.go" internal/starlark/dialects/predeclared/native_rules.go
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bazel-builtins

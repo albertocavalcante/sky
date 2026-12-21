@@ -367,3 +367,13 @@ func TestCompletionLexicalBoundaryRegression(t *testing.T) {
 		})
 	}
 }
+
+func TestBazel9NativeRuleCompletions(t *testing.T) {
+	s := newBundledServer()
+	for _, name := range []string{"cc_shared_library", "cc_static_library", "java_plugins_flag_alias", "memprof_profile", "propeller_optimize", "starlark_doc_extract"} {
+		items := complete(t, s, "file:///BUILD.bazel", name)
+		if !slices.Contains(labelsOfKind(items, protocol.CompletionItemKindFunction), name) {
+			t.Errorf("missing Bazel native function completion %s: %v", name, labels(items))
+		}
+	}
+}

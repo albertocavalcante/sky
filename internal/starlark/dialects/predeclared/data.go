@@ -48,9 +48,6 @@ var bazelEnvironments = map[filekind.Kind]builtins.Environment{
 		"module_version", "package", "package_default_visibility",
 		"package_group", "package_name", "package_relative_label", "proto",
 		"repo_name", "repository_name", "select", "subpackages",
-		// Native rules of Bazel 9.0.0 that the generated rule data predates.
-		"cc_shared_library", "cc_static_library", "java_plugins_flag_alias",
-		"memprof_profile", "propeller_optimize", "starlark_doc_extract",
 		// Legacy: removed in Bazel 8.0.
 		"distribs",
 	}},

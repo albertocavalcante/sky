@@ -1,7 +1,6 @@
 # Bazel builtin data
 
-`bazel_build.pb` predates the Bazel 9 refresh; it retains older native rules.
-The reproducible Bazel 9.0.0 refresh procedure and its exact
-`bazel info build-language` command are documented in
-[`tools/extract-bazel-builtins/README.md`](../../../../../../tools/extract-bazel-builtins/README.md).
-Do not treat the current file as regenerated until the reviewed artifacts land.
+`bazel_build.pb` was refreshed against Bazel 9.0.0. Older rules and public
+attributes omitted by the current Bazel output are retained for compatibility.
+The reproducible procedure and exact `bazel info build-language` command are
+documented in [`tools/extract-bazel-builtins/README.md`](../../../../../../tools/extract-bazel-builtins/README.md).
