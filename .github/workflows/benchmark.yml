@@ -54,6 +54,21 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # Use the exact revision that supplied this workflow, even when the PR
+      # head predates the benchmark harness. The two workload trees below
+      # remain pinned independently to the PR base and head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: harness
+          sparse-checkout: |
+            .github/actions/ci-scratch
+            .github/actions/setup-cst-private-auth
+            .github/actions/setup-go-verified
+            .github/workflows/benchmark.yml
+            tools/benchmark
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -64,31 +79,35 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           path: base
           persist-credentials: false
-      - uses: ./candidate/.github/actions/ci-scratch
-      - uses: ./candidate/.github/actions/setup-cst-private-auth
-      - uses: ./candidate/.github/actions/setup-go-verified
+      - uses: ./harness/.github/actions/ci-scratch
+      - uses: ./harness/.github/actions/setup-cst-private-auth
+      - uses: ./harness/.github/actions/setup-go-verified
         with:
           parent-directory: ${{ env.SKY_CI_SCRATCH }}
       - name: Verify benchmark validator
-        run: sh candidate/tools/benchmark/test-samples.sh
+        run: |
+          sh harness/tools/benchmark/test-workflow.sh
+          sh harness/tools/benchmark/test-samples.sh
       - name: Benchmark immutable base and candidate
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+          HARNESS_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           export GOMODCACHE="$SKY_CI_SCRATCH/mod" GOCACHE="$SKY_CI_SCRATCH/go-build"
           mkdir -p "$RUNNER_TEMP/sky-benchmark"
           test "$(git -C base rev-parse HEAD)" = "$BASE_SHA"
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_SHA"
-          bash candidate/tools/benchmark/workload-manifest.sh base > "$RUNNER_TEMP/sky-benchmark/base-workloads.txt"
-          bash candidate/tools/benchmark/workload-manifest.sh candidate > "$RUNNER_TEMP/sky-benchmark/candidate-workloads.txt"
-          awk -v report="$RUNNER_TEMP/sky-benchmark/cohort-report.txt" -f candidate/tools/benchmark/select-cohort.awk \
+          test "$(git -C harness rev-parse HEAD)" = "$HARNESS_SHA"
+          bash harness/tools/benchmark/workload-manifest.sh base > "$RUNNER_TEMP/sky-benchmark/base-workloads.txt"
+          bash harness/tools/benchmark/workload-manifest.sh candidate > "$RUNNER_TEMP/sky-benchmark/candidate-workloads.txt"
+          awk -v report="$RUNNER_TEMP/sky-benchmark/cohort-report.txt" -f harness/tools/benchmark/select-cohort.awk \
             "$RUNNER_TEMP/sky-benchmark/base-workloads.txt" "$RUNNER_TEMP/sky-benchmark/candidate-workloads.txt" \
             | LC_ALL=C sort > "$RUNNER_TEMP/sky-benchmark/cohort.txt"
           LC_ALL=C sort -o "$RUNNER_TEMP/sky-benchmark/cohort-report.txt" "$RUNNER_TEMP/sky-benchmark/cohort-report.txt"
           {
-            printf 'base=%s\ncandidate=%s\n' "$BASE_SHA" "$CANDIDATE_SHA"
+            printf 'base=%s\ncandidate=%s\nharness=%s\n' "$BASE_SHA" "$CANDIDATE_SHA" "$HARNESS_SHA"
             printf 'samples=%s; cpu=1; benchmem; benchtime=default; order=base,candidate; GOGC=%s; GOMEMLIMIT=%s; GODEBUG=%s; GOMAXPROCS=%s\n' "$BENCHMARK_COUNT" "$GOGC" "$GOMEMLIMIT" "$GODEBUG" "$GOMAXPROCS"
             uname -a
             go version
@@ -117,7 +136,7 @@ jobs:
           output="$RUNNER_TEMP/sky-benchmark"
           # Every candidate declaration must emit samples or an explicit skip.
           skipped=false
-          if awk -f candidate/tools/benchmark/check-declarations.awk "$output/declarations.txt" "$output/candidate.txt" 2> "$output/declaration-validation.txt"; then
+          if awk -f harness/tools/benchmark/check-declarations.awk "$output/declarations.txt" "$output/candidate.txt" 2> "$output/declaration-validation.txt"; then
             :
           else
             status=$?
@@ -125,9 +144,9 @@ jobs:
             if [[ $status != 3 ]]; then exit "$status"; fi
             skipped=true
           fi
-          awk -f candidate/tools/benchmark/check-package-coverage.awk "$output/candidate-workloads.txt" "$output/candidate.txt"
+          awk -f harness/tools/benchmark/check-package-coverage.awk "$output/candidate-workloads.txt" "$output/candidate.txt"
           if grep -Eq '^Benchmark[^[:space:]]+[[:space:]]+[0-9]' "$output/candidate.txt"; then
-            awk -v samples="$BENCHMARK_COUNT" -v threshold=0 -f candidate/tools/benchmark/check-samples.awk \
+            awk -v samples="$BENCHMARK_COUNT" -v threshold=0 -f harness/tools/benchmark/check-samples.awk \
               "$output/candidate.txt" "$output/candidate.txt" > "$output/candidate-validation.txt"
           elif [[ $skipped != true ]]; then
             echo '::error::No candidate benchmark samples.'
@@ -142,14 +161,14 @@ jobs:
             exit 0
           fi
           for revision in base candidate; do
-            awk -f candidate/tools/benchmark/filter-samples.awk "$output/cohort.txt" "$output/$revision.txt" > "$output/$revision-matched.txt"
+            awk -f harness/tools/benchmark/filter-samples.awk "$output/cohort.txt" "$output/$revision.txt" > "$output/$revision-matched.txt"
             awk '/^pkg: / {p=$2} /^Benchmark/ {print p}' "$output/$revision-matched.txt" | LC_ALL=C sort -u > "$output/$revision-observed.txt"
             if ! cmp -s "$output/cohort.txt" "$output/$revision-observed.txt"; then
               echo "::error::Missing benchmark samples in matched $revision packages."
               exit 1
             fi
           done
-          awk -v samples="$BENCHMARK_COUNT" -v threshold=1.3 -f candidate/tools/benchmark/check-samples.awk \
+          awk -v samples="$BENCHMARK_COUNT" -v threshold=1.3 -f harness/tools/benchmark/check-samples.awk \
             "$output/base-matched.txt" "$output/candidate-matched.txt" | tee "$output/comparison.txt"
       - name: Upload benchmark evidence
         if: ${{ !cancelled() }}
