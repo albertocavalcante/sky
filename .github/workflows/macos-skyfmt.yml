@@ -76,7 +76,7 @@ jobs:
           # Some macOS builds return the resolved spelling.
           if [[ "$mac_tmp" == /private/var/* ]]; then mac_tmp="/var/${mac_tmp#/private/var/}"; fi
           test_tmp=$(mktemp -d "${mac_tmp%/}/skyfmt.XXXXXX")
-          trap 'rm -rf "$test_tmp"' EXIT
+          trap 'find -P "$test_tmp" -type d -exec chmod u+rwx {} +; rm -rf "$test_tmp"' EXIT
           physical_tmp=$(cd "$test_tmp" && pwd -P)
           if [[ "$physical_tmp" == "$test_tmp" ]]; then
             echo 'expected a symlinked system temporary path' >&2
@@ -87,6 +87,6 @@ jobs:
           go test ./internal/cmd/skyfmt
           bazel --version
           mkdir -p "$test_tmp/bazel-tests"
-          bazel --batch --output_user_root="$test_tmp/bazel-root" --host_jvm_args=-Xmx2g test \
+          bazel --batch --output_user_root="$SKY_CI_SCRATCH/bazel-macos" --host_jvm_args=-Xmx2g test \
             --test_tmpdir="$test_tmp/bazel-tests" --test_env=TMPDIR="$test_tmp/bazel-tests" \
             //internal/cmd/skyfmt:skyfmt_test
