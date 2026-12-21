@@ -2,9 +2,13 @@ package checker
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
+	"go.starlark.net/syntax"
+
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/dialect"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -257,5 +261,58 @@ func TestTopLevelControlComesFromEnvironment(t *testing.T) {
 				t.Fatalf("diagnostics = %+v", diags)
 			}
 		})
+	}
+}
+
+func TestDialectWhileResolution(t *testing.T) {
+	src := []byte("def f():\n    while True:\n        break\n")
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+	}{{"disabled", false}, {"enabled", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := dialect.Standard()
+			d.Features.EnableWhile = tc.enabled
+			opts := DefaultOptions().WithDialect(d)
+			diags, err := New(opts).CheckFile("x.star", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, diag := range diags {
+				if strings.Contains(diag.Message, "does not support while") {
+					if tc.enabled {
+						t.Fatalf("while rejected: %+v", diags)
+					}
+					return
+				}
+			}
+			if !tc.enabled {
+				t.Fatalf("while accepted: %+v", diags)
+			}
+		})
+	}
+}
+
+func TestDialectPreservesOtherOptions(t *testing.T) {
+	existing := &syntax.FileOptions{Set: true, TopLevelControl: true, GlobalReassign: true}
+	opts := DefaultOptions()
+	opts.FileOptions = existing
+	d := dialect.Standard()
+	d.Features.EnableWhile = true
+	got := opts.WithDialect(d)
+	if !got.FileOptions.While || !got.FileOptions.TopLevelControl || !got.FileOptions.GlobalReassign || !got.FileOptions.Set {
+		t.Fatalf("options lost: %+v", got.FileOptions)
+	}
+	if existing.While {
+		t.Fatal("mutated caller options")
+	}
+}
+
+func TestNamedDialectUsesSupportedFeaturesWithoutProvider(t *testing.T) {
+	for _, name := range []string{"starlark", "bazel", "buck2"} {
+		opts := OptionsFor(nil, name, filekind.KindStarlark)
+		if opts.FileOptions == nil || opts.FileOptions.While || !opts.FileOptions.Set {
+			t.Errorf("%s options = %+v", name, opts.FileOptions)
+		}
 	}
 }

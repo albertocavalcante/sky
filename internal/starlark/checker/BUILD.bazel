@@ -10,6 +10,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/starlark/builtins",
+        "//internal/starlark/dialect",
         "//internal/starlark/filekind",
         "//internal/starlark/sortutil",
         "@net_starlark_go//resolve",
@@ -27,6 +28,7 @@ go_test(
     embed = [":checker"],
     deps = [
         "//internal/starlark/builtins",
+        "//internal/starlark/dialect",
         "//internal/starlark/filekind",
         "@net_starlark_go//syntax",
     ],
