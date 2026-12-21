@@ -17,10 +17,6 @@ import (
 // (4096 pages * 64 KiB/page) instead of wazero's 4 GiB default.
 const maxWasmMemoryPages uint32 = 4096
 
-func runWasm(ctx context.Context, plugin Plugin, mode string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	return runWasmWithCapabilities(ctx, WASICapabilities{}, plugin, mode, args, stdin, stdout, stderr)
-}
-
 func runWasmWithCapabilities(ctx context.Context, caps WASICapabilities, plugin Plugin, mode string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	wasmBytes, err := os.ReadFile(plugin.Path)
 	if err != nil {

@@ -41,4 +41,5 @@ go_test(
         "wasi_fs_unix_test.go",
     ],
     embed = [":plugins"],
+    deps = ["@com_github_tetratelabs_wazero//:wazero"],
 )
