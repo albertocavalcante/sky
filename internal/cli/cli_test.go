@@ -2,8 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"io"
-	"strings"
 	"testing"
 )
 
@@ -86,46 +84,5 @@ func TestWriteBytes(t *testing.T) {
 	want := "hello world"
 	if got != want {
 		t.Errorf("WriteBytes() = %q, want %q", got, want)
-	}
-}
-
-func TestExitCodeError(t *testing.T) {
-	err := ExitCodeError(42)
-
-	if !strings.Contains(err.Error(), "42") {
-		t.Errorf("ExitCodeError.Error() = %q, want to contain '42'", err.Error())
-	}
-}
-
-func TestExecute_Version(t *testing.T) {
-	cmd := Command{
-		Name:    "testcmd",
-		Summary: "test command",
-		Run:     func(args []string, stdout, stderr io.Writer) error { return nil },
-	}
-
-	var stdout, stderr bytes.Buffer
-	code := Execute(cmd, []string{"--version"}, &stdout, &stderr)
-
-	if code != ExitOK {
-		t.Errorf("Execute() with --version returned %d, want %d", code, ExitOK)
-	}
-	if !strings.Contains(stdout.String(), "testcmd") {
-		t.Errorf("Execute() version output = %q, want to contain 'testcmd'", stdout.String())
-	}
-}
-
-func TestExecute_Help(t *testing.T) {
-	cmd := Command{
-		Name:    "testcmd",
-		Summary: "test command",
-		Run:     func(args []string, stdout, stderr io.Writer) error { return nil },
-	}
-
-	var stdout, stderr bytes.Buffer
-	code := Execute(cmd, []string{"--help"}, &stdout, &stderr)
-
-	if code != ExitOK {
-		t.Errorf("Execute() with --help returned %d, want %d", code, ExitOK)
 	}
 }

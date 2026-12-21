@@ -6,6 +6,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skyls",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/cli",
         "//internal/lsp",
         "//internal/starlark/classifier",
         "//internal/starlark/dialects",

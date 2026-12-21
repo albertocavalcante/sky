@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"os"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
@@ -64,23 +64,23 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
 
 	fs.Usage = func() {
-		writeln(stderr, "Usage: skylint [flags] path ...")
-		writeln(stderr)
-		writeln(stderr, "Lints Starlark files.")
-		writeln(stderr)
-		writeln(stderr, "Flags:")
+		cli.Writeln(stderr, "Usage: skylint [flags] path ...")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Lints Starlark files.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
-		writeln(stderr)
-		writeln(stderr, "Examples:")
-		writeln(stderr, "  skylint BUILD.bazel              # Lint a single file")
-		writeln(stderr, "  skylint ./...                    # Lint all files recursively")
-		writeln(stderr, "  skylint --enable=all .           # Enable all rules")
-		writeln(stderr, "  skylint --disable=native-* .     # Disable native-* rules")
-		writeln(stderr, "  skylint --fix .                  # Fix issues automatically")
-		writeln(stderr, "  skylint --fix --diff .           # Preview fixes as diff")
-		writeln(stderr, "  skylint --list-rules             # List all available rules")
-		writeln(stderr, "  skylint --explain=load           # Explain the 'load' rule")
-		writeln(stderr, "  skylint --format=sarif src/      # Output as SARIF 2.1.0")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Examples:")
+		cli.Writeln(stderr, "  skylint BUILD.bazel              # Lint a single file")
+		cli.Writeln(stderr, "  skylint ./...                    # Lint all files recursively")
+		cli.Writeln(stderr, "  skylint --enable=all .           # Enable all rules")
+		cli.Writeln(stderr, "  skylint --disable=native-* .     # Disable native-* rules")
+		cli.Writeln(stderr, "  skylint --fix .                  # Fix issues automatically")
+		cli.Writeln(stderr, "  skylint --fix --diff .           # Preview fixes as diff")
+		cli.Writeln(stderr, "  skylint --list-rules             # List all available rules")
+		cli.Writeln(stderr, "  skylint --explain=load           # Explain the 'load' rule")
+		cli.Writeln(stderr, "  skylint --format=sarif src/      # Output as SARIF 2.1.0")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -91,14 +91,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	if versionFlag {
-		writef(stdout, "skylint %s\n", version.String())
+		cli.Writef(stdout, "skylint %s\n", version.String())
 		return exitOK
 	}
 
 	// Create registry and register all buildtools rules
 	registry := linter.NewRegistry()
 	if err := registry.Register(buildtools.AllRules()...); err != nil {
-		writef(stderr, "skylint: failed to register rules: %v\n", err)
+		cli.Writef(stderr, "skylint: failed to register rules: %v\n", err)
 		return exitError
 	}
 
@@ -120,32 +120,32 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// Load configuration file
 	cwd, err := os.Getwd()
 	if err != nil {
-		writef(stderr, "skylint: working directory: %v\n", err)
+		cli.Writef(stderr, "skylint: working directory: %v\n", err)
 		return exitError
 	}
 	config, configSource, err := loadLintConfig(configFlag, cwd)
 	if err != nil {
-		writef(stderr, "skylint: failed to load config: %v\n", err)
+		cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
 		return exitError
 	}
 
 	if configFlag == "" && strings.HasSuffix(configSource, ".skylint.json") {
-		writef(stderr, "skylint: using %s; unified lint config is ignored\n", configSource)
+		cli.Writef(stderr, "skylint: using %s; unified lint config is ignored\n", configSource)
 	}
 
 	// Apply config to registry
 	if err := config.ApplyToRegistry(registry); err != nil {
-		writef(stderr, "skylint: failed to apply config: %v%s\n", err, hintFor(err))
+		cli.Writef(stderr, "skylint: failed to apply config: %v%s\n", err, hintFor(err))
 		return exitError
 	}
 
 	// Apply enable/disable flags (these override config file)
 	if err := registry.Enable(parseCommaSeparated(enableFlag)...); err != nil {
-		writef(stderr, "skylint: --enable: %v%s\n", err, hintFor(err))
+		cli.Writef(stderr, "skylint: --enable: %v%s\n", err, hintFor(err))
 		return exitError
 	}
 	if err := registry.Disable(parseCommaSeparated(disableFlag)...); err != nil {
-		writef(stderr, "skylint: --disable: %v%s\n", err, hintFor(err))
+		cli.Writef(stderr, "skylint: --disable: %v%s\n", err, hintFor(err))
 		return exitError
 	}
 
@@ -162,7 +162,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Validate registry
 	if err := registry.Validate(); err != nil {
-		writef(stderr, "skylint: configuration error: %v\n", err)
+		cli.Writef(stderr, "skylint: configuration error: %v\n", err)
 		return exitError
 	}
 
@@ -180,23 +180,23 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	case "sarif":
 		reporter = &sarifreport.Reporter{Root: sarifRoot, Version: version.String(), Rules: registry.AllRules()}
 	default:
-		writef(stderr, "skylint: unknown format: %s\n", formatFlag)
+		cli.Writef(stderr, "skylint: unknown format: %s\n", formatFlag)
 		return exitError
 	}
 
 	if diffFlag && !fixFlag {
-		writeln(stderr, "skylint: --diff requires --fix")
+		cli.Writeln(stderr, "skylint: --diff requires --fix")
 		return exitError
 	}
 	if formatFlag == "sarif" && diffFlag {
-		writeln(stderr, "skylint: --format=sarif cannot be combined with --diff")
+		cli.Writeln(stderr, "skylint: --format=sarif cannot be combined with --diff")
 		return exitError
 	}
 
 	// Get paths to lint
 	paths := fs.Args()
 	if len(paths) == 0 {
-		writeln(stderr, "skylint: no files specified")
+		cli.Writeln(stderr, "skylint: no files specified")
 		fs.Usage()
 		return exitError
 	}
@@ -204,7 +204,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// Fatal processing failures are reported on stderr without an incomplete
 	// SARIF document that could resolve existing code-scanning alerts.
 	fail := func(_ *linter.Result, prefix string, err error) int {
-		writef(stderr, "skylint: %s%v\n", prefix, err)
+		cli.Writef(stderr, "skylint: %s%v\n", prefix, err)
 		return exitError
 	}
 
@@ -215,9 +215,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	result, err := driver.Run(ctx, paths)
 	if formatFlag == "sarif" && result != nil && result.Files == 0 {
 		if err != nil {
-			writef(stderr, "skylint: %v\n", err)
+			cli.Writef(stderr, "skylint: %v\n", err)
 		}
-		writeln(stderr, "skylint: no files to lint; SARIF report not written")
+		cli.Writeln(stderr, "skylint: no files to lint; SARIF report not written")
 		return exitError
 	}
 	discoveryErr := err
@@ -227,7 +227,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 		result.Errors = append(result.Errors, linter.FileError{Err: err})
 		if formatFlag != "sarif" {
-			writef(stderr, "skylint: %v\n", err)
+			cli.Writef(stderr, "skylint: %v\n", err)
 		}
 	}
 
@@ -239,7 +239,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if fixFlag {
 		fixableCount := linter.FixableCount(result.Findings)
 		if fixableCount == 0 {
-			writeln(stderr, "skylint: no fixable issues found")
+			cli.Writeln(stderr, "skylint: no fixable issues found")
 		} else {
 			fixResults, err := driver.FixFilesUntilStable(ctx, result.Findings, 10)
 			if err != nil {
@@ -262,24 +262,24 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				// Show diff without applying
 				for _, fr := range fixResults {
 					if fr.HasChanges() {
-						writef(stdout, "%s", fr.Diff())
+						cli.Writef(stdout, "%s", fr.Diff())
 					}
 				}
-				writef(stderr, "\nWould fix %d issue(s) in %d file(s)", totalApplied, filesChanged)
+				cli.Writef(stderr, "\nWould fix %d issue(s) in %d file(s)", totalApplied, filesChanged)
 				if totalSkipped > 0 {
-					writef(stderr, " (%d skipped due to conflicts)", totalSkipped)
+					cli.Writef(stderr, " (%d skipped due to conflicts)", totalSkipped)
 				}
-				writeln(stderr)
+				cli.Writeln(stderr)
 			} else {
 				// Apply fixes
 				if err := linter.WriteFixResults(fixResults); err != nil {
 					return fail(result, "failed to write fixes: ", err)
 				}
-				writef(stderr, "Fixed %d issue(s) in %d file(s)", totalApplied, filesChanged)
+				cli.Writef(stderr, "Fixed %d issue(s) in %d file(s)", totalApplied, filesChanged)
 				if totalSkipped > 0 {
-					writef(stderr, " (%d skipped due to conflicts)", totalSkipped)
+					cli.Writef(stderr, " (%d skipped due to conflicts)", totalSkipped)
 				}
-				writeln(stderr)
+				cli.Writeln(stderr)
 
 				// Re-lint so the report and exit code reflect what remains.
 				if filesChanged > 0 {
@@ -289,9 +289,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 					}
 					if formatFlag == "sarif" && relinted.Files == 0 {
 						if err != nil {
-							writef(stderr, "skylint: %v\n", err)
+							cli.Writef(stderr, "skylint: %v\n", err)
 						}
-						writeln(stderr, "skylint: no files to lint after fixes; SARIF report not written")
+						cli.Writeln(stderr, "skylint: no files to lint after fixes; SARIF report not written")
 						return exitError
 					}
 					retainDiscoveryFailures(relinted, discoveryErr, err)
@@ -306,7 +306,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		// In diff mode nothing was applied, so stdout carries only the diff.
 		if !diffFlag {
 			if err := reporter.Report(stdout, result); err != nil {
-				writef(stderr, "skylint: failed to report results: %v\n", err)
+				cli.Writef(stderr, "skylint: failed to report results: %v\n", err)
 				return exitError
 			}
 		}
@@ -315,7 +315,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Report results
 	if err := reporter.Report(stdout, result); err != nil {
-		writef(stderr, "skylint: failed to report results: %v\n", err)
+		cli.Writef(stderr, "skylint: failed to report results: %v\n", err)
 		return exitError
 	}
 
@@ -372,11 +372,11 @@ func exitCodeFor(result *linter.Result, warningsAsErrors bool) int {
 func listRules(w io.Writer, registry *linter.Registry) int {
 	rules := registry.AllRules()
 	if len(rules) == 0 {
-		writeln(w, "No rules registered")
+		cli.Writeln(w, "No rules registered")
 		return exitOK
 	}
 
-	writef(w, "Available rules (%d total):\n\n", len(rules))
+	cli.Writef(w, "Available rules (%d total):\n\n", len(rules))
 
 	// Group by category
 	categories := registry.Categories()
@@ -386,11 +386,11 @@ func listRules(w io.Writer, registry *linter.Registry) int {
 			continue
 		}
 
-		writef(w, "%s (%d rules):\n", cat, len(catRules))
+		cli.Writef(w, "%s (%d rules):\n", cat, len(catRules))
 		for _, rule := range catRules {
-			writef(w, "  %-30s  %s\n", rule.Name, rule.Doc)
+			cli.Writef(w, "  %-30s  %s\n", rule.Name, rule.Doc)
 		}
-		writeln(w)
+		cli.Writeln(w)
 	}
 
 	return exitOK
@@ -400,14 +400,14 @@ func listRules(w io.Writer, registry *linter.Registry) int {
 func listCategories(w io.Writer, registry *linter.Registry) int {
 	categories := registry.Categories()
 	if len(categories) == 0 {
-		writeln(w, "No categories found")
+		cli.Writeln(w, "No categories found")
 		return exitOK
 	}
 
-	writef(w, "Available categories (%d total):\n\n", len(categories))
+	cli.Writef(w, "Available categories (%d total):\n\n", len(categories))
 	for _, cat := range categories {
 		rules := registry.RulesByCategory(cat)
-		writef(w, "  %-20s  %d rules\n", cat, len(rules))
+		cli.Writef(w, "  %-20s  %d rules\n", cat, len(rules))
 	}
 
 	return exitOK
@@ -417,20 +417,20 @@ func listCategories(w io.Writer, registry *linter.Registry) int {
 func explainRule(stdout, stderr io.Writer, registry *linter.Registry, ruleName string) int {
 	found, ok := registry.Rule(ruleName)
 	if !ok {
-		writef(stderr, "skylint: unknown rule: %s\n", ruleName)
-		writeln(stderr, "\nUse --list-rules to see all available rules")
+		cli.Writef(stderr, "skylint: unknown rule: %s\n", ruleName)
+		cli.Writeln(stderr, "\nUse --list-rules to see all available rules")
 		return exitError
 	}
 
-	writef(stdout, "Rule: %s\n", found.Name)
-	writef(stdout, "Category: %s\n", found.Category)
-	writef(stdout, "Severity: %s\n", severityToString(found.Severity))
-	writef(stdout, "Auto-fix: %v\n", found.AutoFix)
-	writeln(stdout)
-	writef(stdout, "Description:\n  %s\n", found.Doc)
+	cli.Writef(stdout, "Rule: %s\n", found.Name)
+	cli.Writef(stdout, "Category: %s\n", found.Category)
+	cli.Writef(stdout, "Severity: %s\n", severityToString(found.Severity))
+	cli.Writef(stdout, "Auto-fix: %v\n", found.AutoFix)
+	cli.Writeln(stdout)
+	cli.Writef(stdout, "Description:\n  %s\n", found.Doc)
 	if found.URL != "" {
-		writeln(stdout)
-		writef(stdout, "Documentation:\n  %s\n", found.URL)
+		cli.Writeln(stdout)
+		cli.Writef(stdout, "Documentation:\n  %s\n", found.URL)
 	}
 
 	return exitOK
@@ -469,20 +469,6 @@ func severityToString(s linter.Severity) string {
 	}
 }
 
-// Helper functions for writing output.
-// Write errors are intentionally ignored because:
-//  1. These functions write to stdout/stderr where there's no reasonable recovery
-//     if the terminal/pipe is broken (EPIPE, etc.)
-//  2. If we can't write error messages, we can't report the write failure either
-//  3. The exit code still reflects the actual operation status
-func writef(w io.Writer, format string, args ...any) {
-	_, _ = fmt.Fprintf(w, format, args...)
-}
-
-func writeln(w io.Writer, args ...any) {
-	_, _ = fmt.Fprintln(w, args...)
-}
-
 // retainDiscoveryFailures keeps the first scan's incomplete-coverage error
 // even when a subsequent fix-mode scan succeeds. Identical repeated errors
 // are reported only once.
@@ -503,11 +489,11 @@ func refuseIncompleteSARIF(stderr io.Writer, result *linter.Result) bool {
 	}
 	for _, failure := range result.Errors {
 		if failure.Path != "" {
-			writef(stderr, "skylint: %s: %v\n", failure.Path, failure.Err)
+			cli.Writef(stderr, "skylint: %s: %v\n", failure.Path, failure.Err)
 		} else {
-			writef(stderr, "skylint: %v\n", failure.Err)
+			cli.Writef(stderr, "skylint: %v\n", failure.Err)
 		}
 	}
-	writeln(stderr, "skylint: incomplete scan; SARIF report not written")
+	cli.Writeln(stderr, "skylint: incomplete scan; SARIF report not written")
 	return true
 }

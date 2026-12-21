@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
@@ -36,8 +37,10 @@ func Run(args []string) int {
 	return RunWithIO(context.Background(), args, os.Stdin, os.Stdout, os.Stderr)
 }
 
-// RunWithIO allows custom IO for embedding/testing.
-func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
+// RunWithIO allows custom IO for embedding/testing. Cancellation is checked
+// during discovery and between files; a read or parse already in progress
+// completes before it can be observed.
+func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var (
 		jsonFlag              bool
 		versionFlag           bool
@@ -73,25 +76,25 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	})
 
 	fs.Usage = func() {
-		writeln(stderr, "Usage: skycheck [flags] <files...>")
-		writeln(stderr)
-		writeln(stderr, "Static analysis for Starlark files.")
-		writeln(stderr)
-		writeln(stderr, "Checks for:")
-		writeln(stderr, "  - Undefined names (each file kind gets its dialect's builtins,")
-		writeln(stderr, "    e.g. Bazel rules in BUILD files and module() in MODULE.bazel)")
-		writeln(stderr, "  - Unused local variables")
-		writeln(stderr, "  - Parse errors")
-		writeln(stderr)
-		writeln(stderr, "Flags:")
+		cli.Writeln(stderr, "Usage: skycheck [flags] <files...>")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Static analysis for Starlark files.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Checks for:")
+		cli.Writeln(stderr, "  - Undefined names (each file kind gets its dialect's builtins,")
+		cli.Writeln(stderr, "    e.g. Bazel rules in BUILD files and module() in MODULE.bazel)")
+		cli.Writeln(stderr, "  - Unused local variables")
+		cli.Writeln(stderr, "  - Parse errors")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
-		writeln(stderr)
-		writeln(stderr, "Examples:")
-		writeln(stderr, "  skycheck file.star              # Check a single file")
-		writeln(stderr, "  skycheck *.star                 # Check multiple files")
-		writeln(stderr, "  skycheck --json file.star       # Output as JSON")
-		writeln(stderr, "  skycheck --format=sarif src/    # Output as SARIF 2.1.0")
-		writeln(stderr, "  skycheck --predeclared=x,y .    # Also accept the names x and y")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Examples:")
+		cli.Writeln(stderr, "  skycheck file.star              # Check a single file")
+		cli.Writeln(stderr, "  skycheck *.star                 # Check multiple files")
+		cli.Writeln(stderr, "  skycheck --json file.star       # Output as JSON")
+		cli.Writeln(stderr, "  skycheck --format=sarif src/    # Output as SARIF 2.1.0")
+		cli.Writeln(stderr, "  skycheck --predeclared=x,y .    # Also accept the names x and y")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -102,15 +105,19 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	}
 
 	if versionFlag {
-		writef(stdout, "skycheck %s\n", version.String())
+		cli.Writef(stdout, "skycheck %s\n", version.String())
 		return exitOK
 	}
 	if formatFlag != "" && formatFlag != "text" && formatFlag != "json" && formatFlag != "sarif" {
-		writef(stderr, "skycheck: unknown format: %s\n", formatFlag)
+		cli.Writef(stderr, "skycheck: unknown format: %s\n", formatFlag)
 		return exitError
 	}
 	if jsonFlag && formatFlag != "" && formatFlag != "json" {
-		writeln(stderr, "skycheck: --json conflicts with --format")
+		cli.Writeln(stderr, "skycheck: --json conflicts with --format")
+		return exitError
+	}
+	if err := ctx.Err(); err != nil {
+		cli.Writef(stderr, "skycheck: %v\n", err)
 		return exitError
 	}
 	if formatFlag == "json" {
@@ -118,7 +125,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	}
 	cfg, _, err := skyconfig.DiscoverConfig("")
 	if err != nil {
-		writef(stderr, "skycheck: config: %v\n", err)
+		cli.Writef(stderr, "skycheck: config: %v\n", err)
 		return exitError
 	}
 	globalWarningErrors := cfg.Check.WarningsAsErrors
@@ -133,7 +140,7 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	for _, code := range []string{"unknown-name", "unused"} {
 		level := levels[code]
 		if level != "" && level != "error" && level != "warning" {
-			writef(stderr, "skycheck: invalid severity for %s: %q\n", code, level)
+			cli.Writef(stderr, "skycheck: invalid severity for %s: %q\n", code, level)
 			return exitError
 		}
 	}
@@ -141,13 +148,13 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	result := checker.Result{}
 	var failures []string
 	failed := func(err error) int {
-		writef(stderr, "skycheck: %v\n", err)
+		cli.Writef(stderr, "skycheck: %v\n", err)
 		return exitError
 	}
 
 	paths := fs.Args()
 	if len(paths) == 0 {
-		writeln(stderr, "skycheck: no files specified")
+		cli.Writeln(stderr, "skycheck: no files specified")
 		fs.Usage()
 		return exitError
 	}
@@ -157,6 +164,9 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	excludes := strings.Split(excludeFlag, ",")
 	seen := make(map[string]bool)
 	for _, pattern := range paths {
+		if err := ctx.Err(); err != nil {
+			return failed(err)
+		}
 		// Prefer a literal filesystem path to glob syntax, including paths
 		// containing brackets or other glob metacharacters.
 		matches := []string{pattern}
@@ -171,11 +181,14 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		}
 		// Expand each match (handles directories)
 		for _, match := range matches {
-			expanded, err := expandPathWithPolicy(match, formatFlag == "sarif", excludes...)
+			expanded, err := expandPathWithPolicy(ctx, match, formatFlag == "sarif", excludes...)
+			if err := ctx.Err(); err != nil {
+				return failed(err)
+			}
 			if err != nil {
 				failures = append(failures, err.Error())
 				if formatFlag != "sarif" {
-					writef(stderr, "skycheck: %v\n", err)
+					cli.Writef(stderr, "skycheck: %v\n", err)
 				}
 			}
 			for _, file := range expanded {
@@ -194,15 +207,15 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	if len(files) == 0 {
 		if formatFlag == "sarif" {
 			for _, failure := range failures {
-				writef(stderr, "skycheck: %s\n", failure)
+				cli.Writef(stderr, "skycheck: %s\n", failure)
 			}
-			writeln(stderr, "skycheck: no files to check; SARIF report not written")
+			cli.Writeln(stderr, "skycheck: no files to check; SARIF report not written")
 			return exitError
 		}
 		if len(failures) > 0 {
 			return exitError
 		}
-		writeln(stderr, "skycheck: no files to check")
+		cli.Writeln(stderr, "skycheck: no files to check")
 		return exitOK
 	}
 
@@ -212,6 +225,9 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	// Check all files
 	result.FileCount = len(files)
 	for _, path := range files {
+		if err := ctx.Err(); err != nil {
+			return failed(err)
+		}
 		src, err := filekind.ReadRegularFile(path)
 		if err != nil {
 			err = fmt.Errorf("%s: %w", path, err)
@@ -243,6 +259,9 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		result.Diagnostics = append(result.Diagnostics, diags...)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return failed(err)
+	}
 	// Apply severity before filtering and rendering so all formats and exit codes agree.
 	for i := range result.Diagnostics {
 		d := &result.Diagnostics[i]
@@ -273,13 +292,16 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 		})
 	}
 
+	if err := ctx.Err(); err != nil {
+		return failed(err)
+	}
 	// Output results
 	if formatFlag == "sarif" {
 		if len(failures) > 0 {
 			for _, failure := range failures {
-				writef(stderr, "skycheck: %s\n", failure)
+				cli.Writef(stderr, "skycheck: %s\n", failure)
 			}
-			writeln(stderr, "skycheck: incomplete scan; SARIF report not written")
+			cli.Writeln(stderr, "skycheck: incomplete scan; SARIF report not written")
 			return exitError
 		}
 		return outputSARIF(stdout, stderr, sarifRoot, result, sources, nil)
@@ -306,7 +328,7 @@ func outputText(w io.Writer, result checker.Result) int {
 	for _, file := range slices.Sorted(maps.Keys(byFile)) {
 		for _, d := range byFile[file] {
 			severity := strings.ToLower(d.Severity.String())
-			writef(w, "%s:%d:%d: %s: %s [%s]\n",
+			cli.Writef(w, "%s:%d:%d: %s: %s [%s]\n",
 				file, d.Pos.Line, d.Pos.Col,
 				severity, d.Message, d.Code)
 		}
@@ -314,15 +336,15 @@ func outputText(w io.Writer, result checker.Result) int {
 
 	// Summary
 	if len(result.Diagnostics) > 0 {
-		writeln(w)
+		cli.Writeln(w)
 	}
 	errors := result.ErrorCount()
 	warnings := result.WarningCount()
 	if errors > 0 || warnings > 0 {
-		writef(w, "Found %d error(s) and %d warning(s) in %d file(s)\n",
+		cli.Writef(w, "Found %d error(s) and %d warning(s) in %d file(s)\n",
 			errors, warnings, result.FileCount)
 	} else {
-		writef(w, "Checked %d file(s), no issues found\n", result.FileCount)
+		cli.Writef(w, "Checked %d file(s), no issues found\n", result.FileCount)
 	}
 
 	// Return code
@@ -450,10 +472,13 @@ var starlarkKeywords = []string{
 // expandPath expands a path to a list of files to check.
 // If path is a directory, it recursively finds all Starlark files.
 func expandPath(path string, excludes ...string) ([]string, error) {
-	return expandPathWithPolicy(path, false, excludes...)
+	return expandPathWithPolicy(context.Background(), path, false, excludes...)
 }
 
-func expandPathWithPolicy(path string, strict bool, excludes ...string) ([]string, error) {
+func expandPathWithPolicy(ctx context.Context, path string, strict bool, excludes ...string) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -478,6 +503,9 @@ func expandPathWithPolicy(path string, strict bool, excludes ...string) ([]strin
 	var files []string
 	var failures []error
 	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err != nil {
 			failures = append(failures, err)
 			return nil
@@ -514,18 +542,4 @@ func isRegularEntry(path string, d os.DirEntry) bool {
 		return !os.IsNotExist(err)
 	}
 	return st.Mode().IsRegular()
-}
-
-// Helper functions for writing output.
-// Write errors are intentionally ignored because:
-//  1. These functions write to stdout/stderr where there's no reasonable recovery
-//     if the terminal/pipe is broken (EPIPE, etc.)
-//  2. If we can't write error messages, we can't report the write failure either
-//  3. The exit code still reflects the actual operation status
-func writef(w io.Writer, format string, args ...any) {
-	_, _ = fmt.Fprintf(w, format, args...)
-}
-
-func writeln(w io.Writer, args ...any) {
-	_, _ = fmt.Fprintln(w, args...)
 }

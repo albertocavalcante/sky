@@ -4,6 +4,8 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/cli"
 )
 
 // GenericHandler outputs test results in a generic text format.
@@ -22,30 +24,30 @@ func (h *GenericHandler) Handle(results *TestResults, stdout, stderr io.Writer) 
 	passed, failed, skipped, total := results.Summary()
 
 	// Print summary
-	printf(stdout, "Test Results (%s)\n", h.Name)
-	println(stdout, strings.Repeat("=", 40))
-	printf(stdout, "Passed:  %d\n", passed)
-	printf(stdout, "Failed:  %d\n", failed)
+	cli.Writef(stdout, "Test Results (%s)\n", h.Name)
+	cli.Writeln(stdout, strings.Repeat("=", 40))
+	cli.Writef(stdout, "Passed:  %d\n", passed)
+	cli.Writef(stdout, "Failed:  %d\n", failed)
 	if skipped > 0 {
-		printf(stdout, "Skipped: %d\n", skipped)
+		cli.Writef(stdout, "Skipped: %d\n", skipped)
 	}
-	printf(stdout, "Total:   %d\n", total)
+	cli.Writef(stdout, "Total:   %d\n", total)
 
 	if results.DurationMS > 0 {
-		printf(stdout, "Duration: %s\n", results.Duration())
+		cli.Writef(stdout, "Duration: %s\n", results.Duration())
 	}
-	println(stdout)
+	cli.Writeln(stdout)
 
 	// Print failed tests
 	if failed > 0 {
-		println(stdout, "Failed Tests:")
-		println(stdout, strings.Repeat("-", 40))
+		cli.Writeln(stdout, "Failed Tests:")
+		cli.Writeln(stdout, strings.Repeat("-", 40))
 		for _, file := range results.Results {
 			for _, test := range file.Tests {
 				if !test.Passed {
-					printf(stdout, "  %s::%s\n", filepath.Base(file.File), test.Name)
+					cli.Writef(stdout, "  %s::%s\n", filepath.Base(file.File), test.Name)
 					if test.Error != "" {
-						printf(stdout, "    %s\n", test.Error)
+						cli.Writef(stdout, "    %s\n", test.Error)
 					}
 				}
 			}
