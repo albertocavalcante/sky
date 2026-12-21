@@ -173,9 +173,9 @@ Each `DA` record contains the measured line number and hit count. `LF` counts me
 Generate HTML report with genhtml:
 
 ```bash
-skycov -format=lcov -o coverage.lcov coverage.json
-genhtml coverage.lcov -o coverage-html/
-open coverage-html/index.html
+skycov -format=lcov -o coverage.lcov coverage.json &&
+  genhtml coverage.lcov -o coverage-html/ &&
+  open coverage-html/index.html
 ```
 
 ### HTML Format
@@ -240,12 +240,12 @@ Skycov recomputes the summary from the line map. Line keys must be positive inte
 
 ```bash
 # Run tests before generating all report formats
-skytest -coverage -coverprofile=coverage.json -r . || exit $?
-skycov coverage.json                                    # Terminal summary
-skycov -format=json -o coverage-report.json coverage.json  # JSON
-skycov -format=cobertura -o coverage.xml coverage.json  # CI
-skycov -format=lcov -o coverage.lcov coverage.json     # IDEs, genhtml
-skycov -format=html -o coverage.html coverage.json     # Browser
+skytest -coverage -coverprofile=coverage.json -r . &&
+  skycov coverage.json &&
+  skycov -format=json -o coverage-report.json coverage.json &&
+  skycov -format=cobertura -o coverage.xml coverage.json &&
+  skycov -format=lcov -o coverage.lcov coverage.json &&
+  skycov -format=html -o coverage.html coverage.json
 ```
 
 ### Enforce Coverage in CI
@@ -265,26 +265,20 @@ skycov -format=cobertura -o coverage.xml -min="$MIN_COVERAGE" coverage.json
 ### Local Development Workflow
 
 ```bash
-# Quick coverage check during development
-skytest -coverage -coverprofile=coverage.json -r . && skycov coverage.json
-
-# Detailed view of uncovered lines
-skycov -v coverage.json | grep "Missing:"
-
-# Generate HTML report for detailed analysis
-skycov -format=lcov -o cov.lcov coverage.json
-genhtml cov.lcov -o coverage-html
-open coverage-html/index.html
+# Collect coverage and show missing measured lines
+skytest -coverage -coverprofile=coverage.json -r . &&
+  skycov -v coverage.json
 ```
 
 ### Compare Coverage Between Runs
 
 ```bash
 # Save baseline coverage
-skycov -format=json coverage.json | jq '.percentage' > baseline.txt
+set -o pipefail
+skycov -format=json coverage.json | jq '.percentage' > baseline.txt || exit $?
 
 # After changes, compare
-skycov -format=json coverage.json | jq '.percentage' > current.txt
+skycov -format=json coverage.json | jq '.percentage' > current.txt || exit $?
 baseline=$(cat baseline.txt)
 current=$(cat current.txt)
 
