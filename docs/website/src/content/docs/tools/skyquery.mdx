@@ -161,6 +161,7 @@ $ skyquery --output=json 'defs(//lib/...)'
 ```json
 {
   "query": "defs(//lib/...)",
+  "count": 2,
   "results": [
     {
       "type": "def",
@@ -175,8 +176,7 @@ $ skyquery --output=json 'defs(//lib/...)'
       "name": "validate_inputs",
       "file": "lib/targets.star",
       "line": 25,
-      "params": ["inputs"],
-      "docstring": ""
+      "params": ["inputs"]
     }
   ]
 }
