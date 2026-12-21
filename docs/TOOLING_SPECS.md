@@ -1,6 +1,6 @@
 # Sky Tooling Specifications
 
-**Status:** Living Document
+**Status:** Historical planning document; tool status and proposals below may be outdated. See the [current tool reference](https://albertocavalcante.github.io/sky/tools/overview/) for supported behavior.
 **Created:** 2026-02-03
 
 ## Overview
@@ -60,7 +60,7 @@ changes to `starlark-go` (our fork: `starlark-go-x`).
 **Current Implementation:**
 
 - Buildtools warnings integration
-- Configurable rules (`.skylint.yaml`)
+- Configurable rules (`.skylint.json` or unified `[lint]` configuration)
 - Suppression comments
 - Multiple output formats (text, JSON, GitHub Actions)
 

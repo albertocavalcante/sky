@@ -3,13 +3,9 @@ title: CI Integration
 description: Integrate Starlark coverage with GitHub Actions, GitLab CI, Jenkins, and more
 ---
 
-import { Tabs, TabItem, Aside, Steps, Card, CardGrid } from '@astrojs/starlight/components';
+import { Steps } from '@astrojs/starlight/components';
 
 # CI Integration
-
-<Aside type="caution">
-The Quick Setup and CI platform sections target the current Sky source build. The service, badge, and cache examples further down are older recipes awaiting verification under [#135](https://github.com/albertocavalcante/sky/issues/135).
-</Aside>
 
 ## Quick Setup
 
@@ -17,7 +13,7 @@ The Quick Setup and CI platform sections target the current Sky source build. Th
 
 1. **Provision the coverage tools**
 
-   Build both `skytest` and `skycov` from the same Sky source revision and put them on your runner's PATH. Follow [Installation](/sky/getting-started/installation/) for the Go version and private CST module access requirements. The release candidate does not include a standalone skycov binary.
+   Install `skytest` and `skycov` from the same current snapshot or source revision and put them on your runner's PATH. Follow [Installation](/sky/getting-started/installation/) for snapshot and source-build requirements. The release candidate does not include a standalone skycov binary.
 
 2. **Collect raw coverage**
 
@@ -203,199 +199,30 @@ See [CircleCI configuration reference](https://circleci.com/docs/reference/confi
 
 ---
 
-## Coverage Services
+## Coverage services and badges
 
-### Codecov
-
-Upload coverage to [Codecov](https://codecov.io) for tracking and PR comments.
-
-#### Configuration
-
-```yaml title="codecov.yml"
-coverage:
-  status:
-    project:
-      default:
-        target: 80%
-        threshold: 1%
-    patch:
-      default:
-        target: 80%
-
-comment:
-  layout: "reach,diff,flags,files"
-  behavior: default
-```
-
-#### Upload Methods
-
-<Tabs>
-  <TabItem label="GitHub Actions">
-```yaml
-- uses: codecov/codecov-action@v4
-  with:
-    files: coverage.xml
-    token: ${{ secrets.CODECOV_TOKEN }}
-```
-  </TabItem>
-  <TabItem label="GitLab CI">
-```yaml
-- curl -Os https://cli.codecov.io/latest/linux/codecov
-- chmod +x codecov
-- ./codecov upload-process -f coverage.xml -t $CODECOV_TOKEN
-```
-  </TabItem>
-  <TabItem label="Generic">
-```bash
-# Download uploader
-curl -Os https://cli.codecov.io/latest/linux/codecov
-chmod +x codecov
-
-# Upload
-./codecov upload-process -f coverage.xml -t $CODECOV_TOKEN
-```
-  </TabItem>
-</Tabs>
-
-### Coveralls
-
-Upload coverage to [Coveralls](https://coveralls.io).
-
-<Tabs>
-  <TabItem label="GitHub Actions">
-```yaml
-- name: Upload to Coveralls
-  uses: coverallsapp/github-action@v2
-  with:
-    file: coverage.xml
-    format: cobertura
-```
-  </TabItem>
-  <TabItem label="Generic">
-```bash
-# Install goveralls
-go install github.com/mattn/goveralls@latest
-
-# Convert and upload (requires LCOV format)
-skytest --coverage --coverage-output=coverage.lcov tests/
-goveralls -coverprofile=coverage.lcov -service=local
-```
-  </TabItem>
-</Tabs>
-
----
-
-## Coverage Badges
-
-### Codecov Badge
-
-```markdown
-[![codecov](https://codecov.io/gh/USER/REPO/branch/main/graph/badge.svg)](https://codecov.io/gh/USER/REPO)
-```
-
-### Dynamic Badge from CI
-
-Generate a badge based on coverage percentage:
-
-```yaml title=".github/workflows/test.yml"
-      - name: Extract coverage
-        id: coverage
-        run: |
-          # Extract percentage from JSON output
-          COVERAGE=$(skytest --coverage --coverage-output=/dev/stdout --coverage-format=json tests/ | jq -r '.percentage')
-          echo "percentage=$COVERAGE" >> $GITHUB_OUTPUT
-
-      - name: Update badge
-        uses: schneegans/dynamic-badges-action@v1.6.0
-        with:
-          auth: ${{ secrets.GIST_TOKEN }}
-          gistID: your-gist-id
-          filename: coverage.json
-          label: coverage
-          message: ${{ steps.coverage.outputs.percentage }}%
-          valColorRange: ${{ steps.coverage.outputs.percentage }}
-          maxColorRange: 100
-          minColorRange: 0
-```
-
----
-
-## Best Practices
-
-<CardGrid>
-  <Card title="Set Thresholds" icon="warning">
-    Use `fail_under` to prevent coverage regressions. Start at current coverage and increase gradually.
-  </Card>
-  <Card title="Track Trends" icon="graph">
-    Use Codecov or Coveralls to track coverage over time and catch regressions early.
-  </Card>
-  <Card title="Require on PRs" icon="approve-check">
-    Block PR merging if coverage drops significantly.
-  </Card>
-  <Card title="Cache Installation" icon="rocket">
-    Cache the Sky binary to speed up CI runs.
-  </Card>
-</CardGrid>
-
-### Caching Examples
-
-<Tabs>
-  <TabItem label="GitHub Actions">
-```yaml
-- name: Cache Sky
-  uses: actions/cache@v4
-  with:
-    path: ~/go/bin/skytest
-    key: ${{ runner.os }}-skytest-${{ hashFiles('go.sum') }}
-
-- name: Install Sky (if not cached)
-  run: |
-    if [ ! -f ~/go/bin/skytest ]; then
-      go install github.com/example/sky/cmd/skytest@latest
-    fi
-```
-  </TabItem>
-  <TabItem label="GitLab CI">
-```yaml
-cache:
-  key: skytest
-  paths:
-    - /go/bin/skytest
-
-before_script:
-  - |
-    if [ ! -f /go/bin/skytest ]; then
-      go install github.com/example/sky/cmd/skytest@latest
-    fi
-```
-  </TabItem>
-</Tabs>
-
----
+After the test and conversion steps succeed, send `coverage.xml` to your
+coverage service using its documented uploader. Follow the service's current
+instructions for authentication and integrity verification; for example, see
+[Codecov's CLI upload guide](https://docs.codecov.com/docs/codecov-uploader).
+Use the badge provided by the service after a successful upload. These service
+integrations have not been executed as part of Sky's documentation checks.
 
 ## Troubleshooting
 
-### Coverage Not Appearing in GitLab MR
+- **No measured lines:** use the current source build with its pinned
+  instrumented Starlark fork. A profile with zero measured lines cannot pass a
+  positive threshold. See [coverage limitations](/sky/coverage/getting-started/).
+- **Missing GitLab annotations:** confirm the job produced `coverage.xml` and
+  that the artifact path matches `coverage_report.path`. GitLab also needs the
+  report's source paths to match the checkout.
+- **Percentage not shown:** `skycov` emits a line like `Total: 85.0% (17/20 lines)`.
+  Use the GitLab `coverage` expression in the example above, and keep the
+  `skycov` text command in the job's output.
+- **Upload fails:** confirm the report path and follow the service's current
+  token and uploader verification instructions. Never put a token in a report
+  or commit it to the repository.
 
-1. Ensure the artifact path matches exactly: `coverage.xml`
-2. Verify the file is valid Cobertura XML
-3. Check that the artifact is uploaded in the same job that runs tests
-
-### Codecov Upload Failing
-
-1. Verify `CODECOV_TOKEN` is set in secrets
-2. Check the file path matches what you're uploading
-3. Use `fail_ci_if_error: false` temporarily to debug
-
-### Coverage Percentage Parsing
-
-GitLab extracts coverage from stdout using regex. Ensure your output matches:
-
-```yaml
-coverage: '/Coverage: (\d+\.?\d*)%/'
-```
-
-The skytest output format:
-```
-Coverage: 85.0% (17/20 lines)
-```
+For reproducible CI, provision Sky from a specific source revision or a
+verified snapshot as described in [Installation](/sky/getting-started/installation/).
+If caching binaries, include that revision and the target platform in the key.

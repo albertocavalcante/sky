@@ -26,6 +26,19 @@ plugin with the same name.
   </Card>
 </CardGrid>
 
+## Trust and checksums
+
+Native plugins run with the same operating-system access as the Sky process.
+Install them only from publishers you trust, including when using a marketplace.
+For a direct URL, supply `--sha256` with a digest obtained through an
+independent trusted channel. A checksum detects a mismatch; a checksum obtained
+from the same compromised download source does not authenticate its publisher.
+Sky requires checksums for marketplace downloads; direct URL checksums are
+optional. See [Publishing](/sky/plugins/publishing/) for the install syntax.
+
+WASM plugins have a more restricted runtime, but the sandbox is not a reason to
+skip provenance checks. Review the installed plugin before running it.
+
 ## Quick Start
 
 Create your first plugin in seconds:

@@ -125,6 +125,9 @@ export default defineConfig({
 					label: 'Tools',
 					items: [
 						{ label: 'Overview', slug: 'tools/overview' },
+						{ label: 'sky', slug: 'tools/sky' },
+						{ label: 'sky-ci', slug: 'tools/sky-ci' },
+						{ label: 'skyls', slug: 'tools/skyls' },
 						{ label: 'skylint', slug: 'tools/skylint' },
 						{ label: 'skyfmt', slug: 'tools/skyfmt' },
 						{ label: 'skytest', slug: 'tools/skytest' },
