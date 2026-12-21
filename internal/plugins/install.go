@@ -157,7 +157,7 @@ func (s *Store) commitInstall(tmpName string, plugin Plugin) error {
 		if err != nil {
 			return err
 		}
-		if err := os.Rename(tmpName, dest); err != nil {
+		if err := replacePluginBinary(tmpName, dest); err != nil {
 			if backup != "" {
 				// dest was never touched; just drop the backup.
 				_ = os.Remove(backup)
@@ -165,8 +165,7 @@ func (s *Store) commitInstall(tmpName string, plugin Plugin) error {
 			return fmt.Errorf("install plugin: %w", err)
 		}
 		if err := s.upsertPluginNL(plugin); err != nil {
-			restoreBinary(backup, dest)
-			return err
+			return errors.Join(err, restoreBinary(backup, dest))
 		}
 		if backup != "" {
 			_ = os.Remove(backup)
@@ -223,12 +222,17 @@ func (s *Store) parkBinary(dest, name string) (backup string, err error) {
 
 // restoreBinary undoes a committed rename by atomically moving the backup
 // back over dest, or removing dest when there was no previous binary.
-func restoreBinary(backup, dest string) {
+func restoreBinary(backup, dest string) error {
 	if backup == "" {
-		_ = os.Remove(dest)
-		return
+		if err := os.Remove(dest); err != nil {
+			return fmt.Errorf("remove uncommitted plugin: %w", err)
+		}
+		return nil
 	}
-	_ = os.Rename(backup, dest)
+	if err := replacePluginBinary(backup, dest); err != nil {
+		return fmt.Errorf("restore previous plugin from %s: %w", backup, err)
+	}
+	return nil
 }
 
 // canonicalPath returns an absolute path with symlinks resolved as far as the

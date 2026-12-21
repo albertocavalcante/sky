@@ -7,6 +7,7 @@ go_library(
         "marketplace.go",
         "names.go",
         "protocol.go",
+        "replace_other.go",
         "runner.go",
         "runner_exec.go",
         "runner_wasi.go",
@@ -16,7 +17,12 @@ go_library(
         "wasi_open_other.go",
         "wasi_open_unix.go",
         "workspace.go",
-    ],
+    ] + select({
+        "@rules_go//go/platform:windows": [
+            "replace_windows.go",
+        ],
+        "//conditions:default": [],
+    }),
     importpath = "github.com/albertocavalcante/sky/internal/plugins",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -24,7 +30,12 @@ go_library(
         "@com_github_tetratelabs_wazero//:wazero",
         "@com_github_tetratelabs_wazero//imports/wasi_snapshot_preview1",
         "@com_github_tetratelabs_wazero//sys",
-    ],
+    ] + select({
+        "@rules_go//go/platform:windows": [
+            "@org_golang_x_sys//windows",
+        ],
+        "//conditions:default": [],
+    }),
 )
 
 go_test(

@@ -3,6 +3,7 @@ package plugins
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -65,8 +66,11 @@ func TestCopyFile_PreservesMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to stat dst file: %v", err)
 	}
-	if info.Mode().Perm()&0100 == 0 {
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0100 == 0 {
 		t.Error("copied file is not executable")
+	}
+	if got, err := os.ReadFile(dstFile); err != nil || string(got) != string(content) {
+		t.Fatalf("copied content = %q, %v", got, err)
 	}
 }
 
@@ -148,4 +152,16 @@ func TestInstallPlugin_CreatesParentDirs(t *testing.T) {
 // (uses temp file + rename pattern).
 func TestInstallPlugin_AtomicWrite(t *testing.T) {
 	t.Skip("TODO: Test atomic write behavior")
+}
+
+func TestRestoreBinaryReportsFailure(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "live")
+	writeTestFile(t, dest, "live")
+	if err := restoreBinary(filepath.Join(dir, "missing"), dest); err == nil {
+		t.Fatal("restore with missing backup succeeded")
+	}
+	if got, err := os.ReadFile(dest); err != nil || string(got) != "live" {
+		t.Fatalf("live binary = %q, %v", got, err)
+	}
 }
