@@ -170,6 +170,8 @@ func TestRun_PredeclaredNamesPerFileKind(t *testing.T) {
 		{"REPO.bazel", "REPO.bazel", repoBazel, exitOK, nil},
 		{".bzl", "macros.bzl", macrosBzl, exitOK, nil},
 		{"BUCK", "BUCK", "glob(['*.c'])\nx = select({'DEFAULT': read_config('a', 'b')})\n", exitOK, nil},
+		{"standard prelude", "BUCK", "cxx_library(name = 'x')\nremote_file(name = 'r')\npython_binary(name = 'p')\napple_resource(name = 'a')\n", exitOK, nil},
+		{"typo and custom rule", "BUCK", "cxx_libary(name = 'x')\nmy_custom_rule(name = 'y')\n", exitWarning, []string{"BUCK:1:unknown-name", "BUCK:2:unknown-name"}},
 
 		// Plain Starlark gets no host builtins.
 		{"plain Starlark undefined name", "lib.star", "def f(x):\n    return len(x) + missing\n", exitError, []string{"lib.star:2:undefined"}},

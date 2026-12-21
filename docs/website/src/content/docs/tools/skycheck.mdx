@@ -184,6 +184,16 @@ The flag can be repeated. There is no flag to remove a predeclared name.
   `native_rules.go`, and a test fails when the copy falls behind the data.
   The few native rules of Bazel 9.0.0 that the data predates, such as
   `starlark_doc_extract`, are listed with the host globals.
+- BUCK files also receive a sorted snapshot of the open-source Buck2 standard
+  prelude at commit [`81ce9cbd9b8f23c2a704adefc3f957b0cb67e77b`](https://github.com/facebook/buck2/tree/81ce9cbd9b8f23c2a704adefc3f957b0cb67e77b/prelude).
+  The names follow `native` in `prelude.bzl`: the language registries combined
+  by `rules.bzl`, Apple declarations in `apple/apple_rules_decls.bzl`, user
+  registration names from `user/all.bzl`'s loaded specifications, the
+  `__extra_rules__` overrides in `native.bzl`, and its `cxx` and `python`
+  exports. To refresh, inspect those files at a new immutable commit, merge and
+  sort their exported names, update the snapshot and its count test, and check
+  a standard-prelude Buck2 workspace. The list is a baseline: custom preludes
+  may add or remove names, and unknown called names still produce warnings.
 - The host globals are listed in
   `internal/starlark/dialects/predeclared/data.go`. Bazel's come from the API
   reference pages linked above and were checked against Bazel 9.0.0 by
