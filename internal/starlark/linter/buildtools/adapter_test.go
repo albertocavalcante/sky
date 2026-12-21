@@ -596,7 +596,7 @@ func TestWorkspaceRelativeMultiFileAndVisibility(t *testing.T) {
 	}
 	write("MODULE.bazel", "module(name = \"example\")\n")
 	write("pkg/BUILD.bazel", "")
-	write("pkg/helper.bzl", "def old():\n    \"\"\"Deprecated:\n        use new instead.\n    \"\"\"\n    pass\n")
+	write("pkg/helper.bzl", "def old():\n    \"\"\"\n    Deprecated:\n        use new instead.\n    \"\"\"\n    pass\n")
 	main := write("pkg/sub/main.bzl", "load(\":helper.bzl\", \"old\")\nload(\"//other/internal:secret.bzl\", \"secret\")\n")
 	findings, err := allRulesDriver(t).RunContent(main, []byte("load(\":helper.bzl\", \"old\")\nload(\"//other/internal:secret.bzl\", \"secret\")\n"))
 	if err != nil {
@@ -619,7 +619,7 @@ func TestWorkspaceReaderRejectsEscapingSymlink(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(outside, "helper.bzl"), []byte("def old():\n    \"\"\"Deprecated:\n        use new.\n    \"\"\"\n    pass\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(outside, "helper.bzl"), []byte("def old():\n    \"\"\"\n    Deprecated:\n        use new.\n    \"\"\"\n    pass\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(outside, "helper.bzl"), filepath.Join(root, "helper.bzl")); err != nil {
@@ -634,4 +634,26 @@ func TestWorkspaceReaderRejectsEscapingSymlink(t *testing.T) {
 			t.Error("read symlink target outside workspace")
 		}
 	}
+	// A regular in-workspace copy must produce the warning, so the symlink
+	// assertion cannot pass merely because the fixture is unrecognizable.
+	data, err := os.ReadFile(filepath.Join(outside, "helper.bzl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "helper.bzl")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "helper.bzl"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	findings, err = allRulesDriver(t).RunContent(filepath.Join(root, "main.bzl"), []byte("load(\":helper.bzl\", \"old\")\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range findings {
+		if f.Rule == "deprecated-function" {
+			return
+		}
+	}
+	t.Fatal("regular in-workspace fixture did not produce deprecated-function")
 }

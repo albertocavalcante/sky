@@ -270,7 +270,7 @@ func TestLintBufferUsesOpenContentAndWorkspace(t *testing.T) {
 	for name, content := range map[string]string{
 		"MODULE.bazel": "module(name = \"example\")\n",
 		"BUILD.bazel":  "",
-		"helper.bzl":   "def old():\n    \"\"\"Deprecated:\n        use new.\n    \"\"\"\n    pass\n",
+		"helper.bzl":   "def old():\n    \"\"\"\n    Deprecated:\n        use new.\n    \"\"\"\n    pass\n",
 		"main.bzl":     "x = 1\n",
 	} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0644); err != nil {
