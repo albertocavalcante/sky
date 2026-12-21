@@ -229,7 +229,7 @@ func TestRenderDeterministic(t *testing.T) {
 			t.Fatalf("run %d JSON differs", i)
 		}
 	}
-	if strings.Index(first, "### alpha") > strings.Index(first, "### zed") {
+	if strings.Index(first, "### `alpha`") > strings.Index(first, "### `zed`") {
 		t.Errorf("functions not sorted:\n%s", first)
 	}
 	if strings.Index(first, "### `Z`") > strings.Index(first, "### `A`") {
@@ -310,7 +310,7 @@ func TestBackslashBeforePipeInCell(t *testing.T) {
 
 func TestDuplicateFunctionAnchors(t *testing.T) {
 	out := render(t, extract(t, "def f(): pass\ndef f(): pass\ndef g(): pass\n"))
-	for _, want := range []string{"- [f](#f)\n", "- [f](#f-1)\n", "- [g](#g)\n"} {
+	for _, want := range []string{"- [`f`](#f)\n", "- [`f`](#f-1)\n", "- [`g`](#g)\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
@@ -343,14 +343,14 @@ func TestAutolinkAllowList(t *testing.T) {
 
 func TestFunctionNamedLikeFixedHeading(t *testing.T) {
 	out := render(t, extract(t, "X = 1\ndef contents(): pass\ndef functions(): pass\ndef variables(): pass\n"))
-	for _, want := range []string{"- [contents](#contents-1)\n", "- [functions](#functions-2)\n", "- [variables](#variables-1)\n"} {
+	for _, want := range []string{"- [`contents`](#contents-1)\n", "- [`functions`](#functions-2)\n", "- [`variables`](#variables-1)\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
 	}
 	// Without globals there is no Variables heading before the functions.
 	out = render(t, extract(t, "def variables(): pass\n"))
-	if !strings.Contains(out, "- [variables](#variables)\n") {
+	if !strings.Contains(out, "- [`variables`](#variables)\n") {
 		t.Errorf("no-globals anchor:\n%s", out)
 	}
 }

@@ -32,7 +32,7 @@ func escapeInline(s string, cell bool) string {
 		case '\\':
 			// A backslash-escaped "<" or "&" (or backslash) is literal
 			// text in CommonMark; keep the pair so it stays inert.
-			if i+1 < len(s) && (s[i+1] == '<' || s[i+1] == '&' || s[i+1] == '\\') {
+			if i+1 < len(s) && (s[i+1] == '<' || s[i+1] == '&' || s[i+1] == '\\' || s[i+1] == '`') {
 				b.WriteString(s[i : i+2])
 				i += 2
 			} else {
@@ -118,13 +118,13 @@ func escapeBlock(s string) string {
 		switch {
 		case fence != "":
 			out = append(out, line)
-			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
+			if fenceClose(line, fence) {
 				fence = ""
 				closedFence = true
 			}
-		case strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~"):
+		case fenceOpen(line) != "":
 			flush()
-			fence = strings.Repeat(trimmed[:1], len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1])))
+			fence = fenceOpen(line)
 			out = append(out, line)
 			inCode = false
 		case trimmed == "":
@@ -204,4 +204,40 @@ func closingRun(s string, n int) int {
 		i += run
 	}
 	return -1
+}
+
+// fenceOpen recognizes CommonMark opening fences (at most three spaces,
+// at least three matching markers, and no backticks in a backtick info string).
+func fenceOpen(line string) string {
+	i := 0
+	for i < len(line) && line[i] == ' ' {
+		i++
+	}
+	if i > 3 || i == len(line) || (line[i] != '`' && line[i] != '~') {
+		return ""
+	}
+	marker := line[i]
+	j := i
+	for j < len(line) && line[j] == marker {
+		j++
+	}
+	if j-i < 3 || (marker == '`' && strings.ContainsRune(line[j:], '`')) {
+		return ""
+	}
+	return line[i:j]
+}
+
+func fenceClose(line, fence string) bool {
+	i := 0
+	for i < len(line) && line[i] == ' ' {
+		i++
+	}
+	if i > 3 {
+		return false
+	}
+	j := i
+	for j < len(line) && line[j] == fence[0] {
+		j++
+	}
+	return j-i >= len(fence) && strings.TrimSpace(line[j:]) == ""
 }

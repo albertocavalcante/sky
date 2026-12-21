@@ -43,3 +43,11 @@ func TestHTMLTextMatchesStdlib(t *testing.T) {
 		}
 	}
 }
+
+func TestCodePreservesSpacesAndEmpty(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{{" foo ", "`  foo  `"}, {"", "<code></code>"}, {"   ", "`   `"}} {
+		if got := Code(tc.in); got != tc.want {
+			t.Errorf("Code(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

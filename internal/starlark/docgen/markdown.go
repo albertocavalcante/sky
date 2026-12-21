@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/albertocavalcante/sky/internal/mdfence"
 )
@@ -35,13 +36,15 @@ func DefaultMarkdownOptions() MarkdownOptions {
 
 // RenderMarkdown renders module documentation as Markdown.
 func RenderMarkdown(w io.Writer, doc *ModuleDoc, opts MarkdownOptions) error {
+	ew := &errorWriter{writer: w}
+	w = ew
 	title := opts.Title
 	if title == "" {
 		title = filepath.Base(doc.File)
 	}
 
 	// Header
-	writef(w, "# %s\n\n", escapeInline(title, true))
+	writef(w, "# %s\n\n", escapeTitle(title))
 
 	// Module docstring
 	if doc.Docstring != "" {
@@ -57,12 +60,16 @@ func RenderMarkdown(w io.Writer, doc *ModuleDoc, opts MarkdownOptions) error {
 			// The fixed headings above the function headings take their slugs
 			// first: Contents, Functions (twice: here and below) and, with
 			// globals, Variables.
-			seen := map[string]int{"contents": 1, "functions": 2}
+			seen := map[string]int{}
+			uniqueAnchor(title, seen)
+			uniqueAnchor("Contents", seen)
+			uniqueAnchor("Functions", seen)
 			if len(doc.Globals) > 0 {
-				seen["variables"] = 1
+				uniqueAnchor("Variables", seen)
 			}
+			uniqueAnchor("Functions", seen)
 			for _, fn := range doc.Functions {
-				writef(w, "- [%s](#%s)\n", fn.Name, uniqueAnchor(fn.Name, seen))
+				writef(w, "- [%s](#%s)\n", mdfence.Code(fn.Name), uniqueAnchor(fn.Name, seen))
 			}
 			writeln(w, "")
 		}
@@ -99,13 +106,13 @@ func RenderMarkdown(w io.Writer, doc *ModuleDoc, opts MarkdownOptions) error {
 		}
 	}
 
-	return nil
+	return ew.err
 }
 
 // renderFunctionMarkdown renders a single function's documentation.
 func renderFunctionMarkdown(w io.Writer, fn FunctionDoc, opts MarkdownOptions) {
 	// Function header with signature
-	writef(w, "### %s\n\n", fn.Name)
+	writef(w, "### %s\n\n", mdfence.Code(fn.Name))
 
 	// Signature
 	sig := buildSignature(fn)
@@ -270,7 +277,16 @@ func uniqueAnchor(name string, seen map[string]int) string {
 
 // toAnchor converts a name to a markdown anchor. GitHub keeps underscores.
 func toAnchor(name string) string {
-	return strings.ToLower(name)
+	var out strings.Builder
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case unicode.IsLetter(r), unicode.IsNumber(r), unicode.IsMark(r), r == '_', r == '-':
+			out.WriteRune(r)
+		case r == ' ':
+			out.WriteByte('-')
+		}
+	}
+	return out.String()
 }
 
 func writef(w io.Writer, format string, args ...any) {
@@ -279,4 +295,28 @@ func writef(w io.Writer, format string, args ...any) {
 
 func writeln(w io.Writer, s string) {
 	_, _ = fmt.Fprintln(w, s)
+}
+
+// errorWriter keeps the first error so every render helper can use one writer.
+type errorWriter struct {
+	writer io.Writer
+	err    error
+}
+
+func (w *errorWriter) Write(p []byte) (int, error) {
+	if w.err != nil {
+		return 0, w.err
+	}
+	n, err := w.writer.Write(p)
+	if err == nil && n != len(p) {
+		err = io.ErrShortWrite
+	}
+	w.err = err
+	return n, err
+}
+
+// escapeTitle treats titles as plain text while retaining readable headings.
+func escapeTitle(title string) string {
+	s := mdfence.HTMLText(title)
+	return strings.NewReplacer(`\`, `\\`, "`", "\\`", "*", "\\*", "_", "\\_", "[", "\\[", "]", "\\]", "#", "\\#").Replace(s)
 }

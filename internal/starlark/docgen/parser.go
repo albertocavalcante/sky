@@ -41,7 +41,7 @@ type ParsedDocstring struct {
 	Deprecated string
 }
 
-var sectionRegex = regexp.MustCompile(`(?m)^\s*(Args|Arguments|Parameters|Returns?|Yields?|Raises|Throws|Examples?|Notes?|See Also|Deprecated|Warning|Todo):`)
+var sectionRegex = regexp.MustCompile(`^(Args|Arguments|Parameters|Returns?|Yields?|Raises|Throws|Examples?|Notes?|See Also|Deprecated|Warning|Todo):`)
 
 // ParseDocstring parses a docstring into structured sections.
 func ParseDocstring(docstring string) *ParsedDocstring {
@@ -84,7 +84,7 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 		case "returns", "return":
 			parsed.Returns = dedentDocstring(content)
 
-		case "yields":
+		case "yield", "yields":
 			parsed.Returns = dedentDocstring(content) // Treat yields like returns
 
 		case "raises", "throws":
@@ -125,8 +125,23 @@ type docSection struct {
 func splitSections(docstring string) []docSection {
 	var sections []docSection
 
-	// Find all section positions
-	matches := sectionRegex.FindAllStringIndex(docstring, -1)
+	// Only unindented headers outside fenced blocks start a section.
+	var matches [][]int
+	offset := 0
+	fence := ""
+	for _, line := range strings.SplitAfter(docstring, "\n") {
+		text := strings.TrimSuffix(line, "\n")
+		if fence != "" {
+			if fenceClose(text, fence) {
+				fence = ""
+			}
+		} else if opening := fenceOpen(text); opening != "" {
+			fence = opening
+		} else if match := sectionRegex.FindStringIndex(text); match != nil {
+			matches = append(matches, []int{offset + match[0], offset + match[1]})
+		}
+		offset += len(line)
+	}
 
 	if len(matches) == 0 {
 		// No sections, entire string is description
@@ -140,7 +155,7 @@ func splitSections(docstring string) []docSection {
 
 	// Extract each section
 	for i, match := range matches {
-		// Find the header (may have leading whitespace due to regex allowing ^\s*)
+		// Find the header ending at the first colon.
 		headerEnd := strings.Index(docstring[match[0]:], ":")
 		if headerEnd == -1 {
 			continue

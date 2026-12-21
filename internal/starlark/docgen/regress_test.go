@@ -2,6 +2,8 @@ package docgen
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"strings"
 	"testing"
 )
@@ -73,5 +75,73 @@ func TestRenderMarkdown_UndeclaredArgsDeterministic(t *testing.T) {
 		} else if buf.String() != first {
 			t.Fatal("nondeterministic output")
 		}
+	}
+}
+
+func TestIssue218Escaping(t *testing.T) {
+	for _, in := range []string{"\\`<script>alert(1)</script>`", "    ```\n<script>alert(1)</script>\n", "```code```\n<script>alert(1)</script>\n"} {
+		got := escapeBlock(in)
+		if strings.Contains(got, "<script>") {
+			t.Errorf("unsafe output for %q: %q", in, got)
+		}
+	}
+}
+
+func TestIssue218Sections(t *testing.T) {
+	p := ParseDocstring("Summary.\n\nArgs:\n    name: value\n        Note: inner\n\nExample:\n    ```\n    Warning: code\n    ```\n\nYield:\n    item\n")
+	if p.Returns != "item" || p.Warning != "" || p.Note != "" || !strings.Contains(p.Args["name"], "Note: inner") || !strings.Contains(p.Example, "Warning: code") {
+		t.Errorf("sections = %+v", p)
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestIssue218RenderErrorsAndAnchors(t *testing.T) {
+	doc := &ModuleDoc{File: "x.bzl", Functions: []FunctionDoc{{Name: "__init__"}}}
+	if err := RenderMarkdown(failWriter{}, doc, DefaultMarkdownOptions()); !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("error = %v", err)
+	}
+	var buf bytes.Buffer
+	opts := DefaultMarkdownOptions()
+	opts.Title = "__init__"
+	if err := RenderMarkdown(&buf, doc, opts); err != nil {
+		t.Fatal(err)
+	}
+	if got := buf.String(); !strings.Contains(got, "[`__init__`](#__init__-1)") || !strings.Contains(got, "### `__init__`") {
+		t.Errorf("output = %s", got)
+	}
+}
+
+func TestSectionsIgnoreTopLevelFence(t *testing.T) {
+	p := ParseDocstring("Summary.\n\n```text\nWarning: example\n```\n\nYield: actual\n")
+	if p.Warning != "" || p.Returns != "actual" || !strings.Contains(p.Description, "Warning: example") {
+		t.Errorf("sections = %+v", p)
+	}
+}
+
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) (int, error) { return len(p) / 2, nil }
+func TestRenderMarkdownShortWrite(t *testing.T) {
+	if err := RenderMarkdown(shortWriter{}, &ModuleDoc{File: "x"}, DefaultMarkdownOptions()); !errors.Is(err, io.ErrShortWrite) {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestTitleSlugMatchesPlainHeading(t *testing.T) {
+	doc := &ModuleDoc{File: "ignored", Functions: []FunctionDoc{{Name: "foo"}}}
+	var b bytes.Buffer
+	opts := DefaultMarkdownOptions()
+	opts.Title = "foo!"
+	if err := RenderMarkdown(&b, doc, opts); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "[`foo`](#foo-1)") {
+		t.Errorf("output = %s", b.String())
+	}
+	if got := escapeTitle("__init__"); got != `\_\_init\_\_` {
+		t.Errorf("escaped title = %q", got)
 	}
 }

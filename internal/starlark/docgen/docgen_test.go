@@ -234,7 +234,7 @@ func TestRenderMarkdown(t *testing.T) {
 		"# example.star",
 		"Example module.",
 		"## Functions",
-		"### greet",
+		"### `greet`",
 		"def greet(name)",
 		"Greet someone.",
 		"**Arguments:**",
