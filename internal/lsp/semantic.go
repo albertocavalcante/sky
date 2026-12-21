@@ -138,6 +138,7 @@ func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRul
 
 	// Collect comments from all statements
 	tokens = append(tokens, collectComments(file)...)
+	tokens = append(tokens, lexicalKeywordTokens(content)...)
 
 	// Second pass: tokenize all statements
 	for _, stmt := range file.Stmt {
@@ -156,6 +157,22 @@ func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRul
 // lexicalSemanticFallback highlights unambiguous lexical categories without
 // guessing bindings in an invalid or incomplete syntax tree.
 func lexicalSemanticFallbackWithLines(content string, lines *lineIndex) []SemanticToken {
+	return tokensToUTF16(lexicalTokens(content, true), lines)
+}
+
+// lexicalKeywordTokens returns one keyword token per keyword in content, in
+// source order, found by a single linear scan that skips strings and
+// comments. Keywords are lexical: the parse tree does not record the position
+// of operators such as and, or, not and in, so one scan is the single source
+// for every keyword, with or without a valid parse tree. Columns are rune
+// counts, as tokensToUTF16 expects.
+func lexicalKeywordTokens(content string) []SemanticToken {
+	return lexicalTokens(content, false)
+}
+
+// lexicalTokens scans content once. It always emits keywords and, with
+// literals set, also comments, strings and standalone integers.
+func lexicalTokens(content string, literals bool) []SemanticToken {
 	var tokens []SemanticToken
 	line, col := 0, 0
 	advance := func(text string) {
@@ -177,7 +194,7 @@ func lexicalSemanticFallbackWithLines(content string, lines *lineIndex) []Semant
 			if n == 0 {
 				start = col
 			}
-			if size := utf8.RuneCountInString(part); size > 0 {
+			if size := utf8.RuneCountInString(part); size > 0 && (literals || typ == TokenKeyword) {
 				tokens = append(tokens, SemanticToken{Line: uint32(line + n), StartChar: uint32(start), Length: uint32(size), Type: typ})
 			}
 		}
@@ -218,7 +235,7 @@ func lexicalSemanticFallbackWithLines(content string, lines *lineIndex) []Semant
 					standalone = false
 				}
 			}
-			if standalone {
+			if standalone && literals {
 				emit(content[i:end], TokenNumber)
 			}
 			advance(content[i:end])
@@ -245,7 +262,7 @@ func lexicalSemanticFallbackWithLines(content string, lines *lineIndex) []Semant
 		advance(content[i : i+size])
 		i += size
 	}
-	return tokensToUTF16(tokens, lines)
+	return tokens
 }
 
 // tokensToUTF16 converts token columns and lengths from rune counts (as
@@ -274,6 +291,11 @@ func collectComments(file *build.File) []SemanticToken {
 	seen := make(map[build.Position]bool)
 	add := func(comments []build.Comment) {
 		for _, c := range comments {
+			// buildtools records a blank line before a comment as an empty
+			// comment at the same position as the comment itself.
+			if c.Token == "" {
+				continue
+			}
 			if !seen[c.Start] {
 				seen[c.Start] = true
 				tokens = append(tokens, tokenizeComment(c)...)
@@ -319,7 +341,7 @@ func tokenizeComment(comment build.Comment) []SemanticToken {
 	var tokens []SemanticToken
 
 	start := comment.Start
-	text := comment.Token
+	text := strings.TrimRight(comment.Token, "\r")
 
 	tokens = append(tokens, SemanticToken{
 		Line:      uint32(start.Line - 1), // 0-based
@@ -344,15 +366,13 @@ func tokenizeStmt(stmt build.Expr, scope *Scope, content string) []SemanticToken
 	case *build.ForStmt:
 		tokens = append(tokens, tokenizeForStmt(s, scope, content)...)
 	case *build.IfStmt:
-		tokens = append(tokens, tokenizeIfStmt(s, scope, content, false)...)
+		tokens = append(tokens, tokenizeIfStmt(s, scope, content)...)
 	case *build.ReturnStmt:
 		tokens = append(tokens, tokenizeReturnStmt(s, scope, content)...)
 	case *build.AssignExpr:
 		tokens = append(tokens, tokenizeAssignExpr(s, scope, content)...)
 	case *build.CallExpr:
 		tokens = append(tokens, tokenizeCallExpr(s, scope, content)...)
-	case *build.BranchStmt:
-		tokens = append(tokens, tokenizeBranchStmt(s)...)
 	default:
 		// For other expressions, tokenize recursively
 		tokens = append(tokens, tokenizeExpr(stmt, scope, content)...)
@@ -364,16 +384,6 @@ func tokenizeStmt(stmt build.Expr, scope *Scope, content string) []SemanticToken
 // tokenizeDefStmt tokenizes a function definition.
 func tokenizeDefStmt(def *build.DefStmt, parentScope *Scope, content string) []SemanticToken {
 	var tokens []SemanticToken
-
-	// "def" keyword
-	start := def.Function.StartPos
-	tokens = append(tokens, SemanticToken{
-		Line:      uint32(start.Line - 1),
-		StartChar: uint32(start.LineRune - 1),
-		Length:    3, // "def"
-		Type:      TokenKeyword,
-		Modifiers: 0,
-	})
 
 	// Function name
 	nameStart, _ := defNamePosition(parentScope.lines, def)
@@ -403,69 +413,44 @@ func tokenizeDefStmt(def *build.DefStmt, parentScope *Scope, content string) []S
 	return tokens
 }
 
-// tokenizeParameter tokenizes a function parameter.
+// tokenizeParameter tokenizes a function parameter: name, name: type,
+// name = default, name: type = default, *args and **kwargs (each optionally
+// annotated). Types and defaults are evaluated in the enclosing scope.
 func tokenizeParameter(param build.Expr, scope *Scope, content string) []SemanticToken {
-	var tokens []SemanticToken
-
-	switch p := param.(type) {
-	case *build.Ident:
-		scope.Define(p.Name, SymbolParameter)
-		start, _ := p.Span()
-		tokens = append(tokens, SemanticToken{
-			Line:      uint32(start.Line - 1),
-			StartChar: uint32(start.LineRune - 1),
-			Length:    uint32(utf8.RuneCountInString(p.Name)),
-			Type:      TokenParameter,
-			Modifiers: ModDeclaration,
-		})
-
-	case *build.AssignExpr:
-		// param = default
-		if ident, ok := p.LHS.(*build.Ident); ok {
-			scope.Define(ident.Name, SymbolParameter)
-			start, _ := ident.Span()
-			tokens = append(tokens, SemanticToken{
-				Line:      uint32(start.Line - 1),
-				StartChar: uint32(start.LineRune - 1),
-				Length:    uint32(utf8.RuneCountInString(ident.Name)),
-				Type:      TokenParameter,
-				Modifiers: ModDeclaration,
-			})
-		}
-		// Tokenize default value
-		tokens = append(tokens, tokenizeExpr(p.RHS, scope.parent, content)...)
-
-	case *build.UnaryExpr:
-		// *args or **kwargs
-		if ident, ok := p.X.(*build.Ident); ok {
-			scope.Define(ident.Name, SymbolParameter)
-			start, _ := ident.Span()
-			tokens = append(tokens, SemanticToken{
-				Line:      uint32(start.Line - 1),
-				StartChar: uint32(start.LineRune - 1),
-				Length:    uint32(utf8.RuneCountInString(ident.Name)),
-				Type:      TokenParameter,
-				Modifiers: ModDeclaration,
-			})
-		}
+	outer := scope.parent
+	if outer == nil {
+		outer = scope
 	}
+	switch p := param.(type) {
+	case *build.AssignExpr:
+		tokens := tokenizeParameter(p.LHS, scope, content)
+		return append(tokens, tokenizeExpr(p.RHS, outer, content)...)
+	case *build.UnaryExpr:
+		return tokenizeParameter(p.X, scope, content)
+	case *build.TypedIdent:
+		tokens := tokenizeExpr(p.Type, outer, content)
+		return append(tokens, tokenizeParameterName(p.Ident, scope)...)
+	case *build.Ident:
+		return tokenizeParameterName(p, scope)
+	}
+	return nil
+}
 
-	return tokens
+func tokenizeParameterName(ident *build.Ident, scope *Scope) []SemanticToken {
+	scope.Define(ident.Name, SymbolParameter)
+	start, _ := ident.Span()
+	return []SemanticToken{{
+		Line:      uint32(start.Line - 1),
+		StartChar: uint32(start.LineRune - 1),
+		Length:    uint32(utf8.RuneCountInString(ident.Name)),
+		Type:      TokenParameter,
+		Modifiers: ModDeclaration,
+	}}
 }
 
 // tokenizeLoadStmt tokenizes a load statement.
 func tokenizeLoadStmt(load *build.LoadStmt, lines *lineIndex) []SemanticToken {
 	var tokens []SemanticToken
-
-	// "load" keyword
-	start := load.Load
-	tokens = append(tokens, SemanticToken{
-		Line:      uint32(start.Line - 1),
-		StartChar: uint32(start.LineRune - 1),
-		Length:    4, // "load"
-		Type:      TokenKeyword,
-		Modifiers: 0,
-	})
 
 	// Module path may span multiple lines.
 	tokens = append(tokens, tokenizeString(load.Module, builtins.SemanticRules{}, lines)...)
@@ -500,32 +485,8 @@ func tokenizeLoadStmt(load *build.LoadStmt, lines *lineIndex) []SemanticToken {
 func tokenizeForStmt(f *build.ForStmt, parentScope *Scope, content string) []SemanticToken {
 	var tokens []SemanticToken
 
-	// "for" keyword
-	start := f.For
-	tokens = append(tokens, SemanticToken{
-		Line:      uint32(start.Line - 1),
-		StartChar: uint32(start.LineRune - 1),
-		Length:    3, // "for"
-		Type:      TokenKeyword,
-		Modifiers: 0,
-	})
-
 	// Loop variable(s)
 	tokens = append(tokens, tokenizeExpr(f.Vars, parentScope, content)...)
-
-	// "in" keyword - find it between vars and iterable
-	_, varsEnd := f.Vars.Span()
-	iterStart, _ := f.X.Span()
-	inPos := findKeywordPosition(parentScope.lines, "in", varsEnd.Line, varsEnd.LineRune, iterStart.Line, iterStart.LineRune)
-	if inPos.Line > 0 {
-		tokens = append(tokens, SemanticToken{
-			Line:      uint32(inPos.Line - 1),
-			StartChar: uint32(inPos.LineRune - 1),
-			Length:    2, // "in"
-			Type:      TokenKeyword,
-			Modifiers: 0,
-		})
-	}
 
 	tokens = append(tokens, tokenizeExpr(f.X, parentScope, content)...)
 
@@ -538,22 +499,8 @@ func tokenizeForStmt(f *build.ForStmt, parentScope *Scope, content string) []Sem
 }
 
 // tokenizeIfStmt tokenizes an if statement.
-func tokenizeIfStmt(i *build.IfStmt, scope *Scope, content string, isElif bool) []SemanticToken {
+func tokenizeIfStmt(i *build.IfStmt, scope *Scope, content string) []SemanticToken {
 	var tokens []SemanticToken
-
-	// buildtools represents elif as an IfStmt at the else position.
-	start := i.If
-	length := uint32(2)
-	if isElif {
-		length = 4
-	}
-	tokens = append(tokens, SemanticToken{
-		Line:      uint32(start.Line - 1),
-		StartChar: uint32(start.LineRune - 1),
-		Length:    length,
-		Type:      TokenKeyword,
-		Modifiers: 0,
-	})
 
 	// Condition
 	tokens = append(tokens, tokenizeExpr(i.Cond, scope, content)...)
@@ -567,13 +514,9 @@ func tokenizeIfStmt(i *build.IfStmt, scope *Scope, content string, isElif bool) 
 	// a real else has a distinct position and must keep its own if token.
 	if len(i.False) == 1 {
 		if nested, ok := i.False[0].(*build.IfStmt); ok && nested.If == i.ElsePos.Pos {
-			tokens = append(tokens, tokenizeIfStmt(nested, scope, content, true)...)
+			tokens = append(tokens, tokenizeIfStmt(nested, scope, content)...)
 			return tokens
 		}
-	}
-	if len(i.False) > 0 && i.ElsePos.Pos.Line > 0 {
-		pos := i.ElsePos.Pos
-		tokens = append(tokens, SemanticToken{Line: uint32(pos.Line - 1), StartChar: uint32(pos.LineRune - 1), Length: 4, Type: TokenKeyword})
 	}
 	for _, stmt := range i.False {
 		tokens = append(tokens, tokenizeStmt(stmt, scope, content)...)
@@ -582,37 +525,9 @@ func tokenizeIfStmt(i *build.IfStmt, scope *Scope, content string, isElif bool) 
 	return tokens
 }
 
-// tokenizeBranchStmt tokenizes pass, break, continue statements.
-func tokenizeBranchStmt(b *build.BranchStmt) []SemanticToken {
-	var tokens []SemanticToken
-
-	pos := b.TokenPos
-	keyword := b.Token // "pass", "break", or "continue"
-
-	tokens = append(tokens, SemanticToken{
-		Line:      uint32(pos.Line - 1),
-		StartChar: uint32(pos.LineRune - 1),
-		Length:    uint32(utf8.RuneCountInString(keyword)),
-		Type:      TokenKeyword,
-		Modifiers: 0,
-	})
-
-	return tokens
-}
-
 // tokenizeReturnStmt tokenizes a return statement.
 func tokenizeReturnStmt(r *build.ReturnStmt, scope *Scope, content string) []SemanticToken {
 	var tokens []SemanticToken
-
-	// "return" keyword
-	start := r.Return
-	tokens = append(tokens, SemanticToken{
-		Line:      uint32(start.Line - 1),
-		StartChar: uint32(start.LineRune - 1),
-		Length:    6, // "return"
-		Type:      TokenKeyword,
-		Modifiers: 0,
-	})
 
 	// Return value
 	if r.Result != nil {
@@ -743,10 +658,21 @@ func tokenizeExpr(expr build.Expr, scope *Scope, content string) []SemanticToken
 
 	case *build.DictExpr:
 		for _, entry := range e.List {
-			kv := entry
-			tokens = append(tokens, tokenizeExpr(kv.Key, scope, content)...)
-			tokens = append(tokens, tokenizeExpr(kv.Value, scope, content)...)
+			tokens = append(tokens, tokenizeExpr(entry, scope, content)...)
 		}
+
+	case *build.SetExpr:
+		for _, elem := range e.List {
+			tokens = append(tokens, tokenizeExpr(elem, scope, content)...)
+		}
+
+	case *build.KeyValueExpr:
+		tokens = append(tokens, tokenizeExpr(e.Key, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(e.Value, scope, content)...)
+
+	case *build.TypedIdent:
+		tokens = append(tokens, tokenizeExpr(e.Ident, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(e.Type, scope, content)...)
 
 	case *build.TupleExpr:
 		for _, elem := range e.List {
@@ -946,74 +872,13 @@ func filterTokensInRange(tokens []SemanticToken, r protocol.Range) []SemanticTok
 
 // sortTokens sorts tokens by position (line, then character).
 func sortTokens(tokens []SemanticToken) {
-	sort.Slice(tokens, func(i, j int) bool {
+	sort.SliceStable(tokens, func(i, j int) bool {
 		if tokens[i].Line != tokens[j].Line {
 			return tokens[i].Line < tokens[j].Line
 		}
-		return tokens[i].StartChar < tokens[j].StartChar
+		if tokens[i].StartChar != tokens[j].StartChar {
+			return tokens[i].StartChar < tokens[j].StartChar
+		}
+		return tokens[i].Length < tokens[j].Length
 	})
-}
-
-// findKeywordPosition finds a keyword between two positions.
-// startCol and endCol are 1-based rune offsets.
-func findKeywordPosition(index *lineIndex, keyword string, startLine, startCol, endLine, endCol int) build.Position {
-	lines := index.lines
-
-	for lineNum := startLine; lineNum <= endLine && lineNum <= len(lines); lineNum++ {
-		lineText := lines[lineNum-1]
-
-		// Convert rune offsets to byte offsets
-		fromByte := 0
-		if lineNum == startLine && startCol > 1 {
-			runeCount := 0
-			for fromByte < len(lineText) && runeCount < startCol-1 {
-				_, size := utf8.DecodeRuneInString(lineText[fromByte:])
-				fromByte += size
-				runeCount++
-			}
-		}
-
-		toByte := len(lineText)
-		if lineNum == endLine && endCol > 0 {
-			runeCount := 0
-			bytePos := 0
-			for bytePos < len(lineText) && runeCount < endCol-1 {
-				_, size := utf8.DecodeRuneInString(lineText[bytePos:])
-				bytePos += size
-				runeCount++
-			}
-			if bytePos < toByte {
-				toByte = bytePos
-			}
-		}
-
-		if fromByte >= toByte {
-			continue
-		}
-
-		searchArea := lineText[fromByte:toByte]
-		idx := strings.Index(searchArea, keyword)
-		if idx != -1 {
-			// Make sure it's a standalone keyword (not part of another word)
-			absPos := fromByte + idx
-			// Check character before
-			if absPos > 0 && isIdentChar(lineText[absPos-1]) {
-				continue
-			}
-			// Check character after
-			afterPos := absPos + len(keyword)
-			if afterPos < len(lineText) && isIdentChar(lineText[afterPos]) {
-				continue
-			}
-
-			// Convert byte position back to rune position (1-based)
-			runePos := utf8.RuneCountInString(lineText[:absPos]) + 1
-			return build.Position{
-				Line:     lineNum,
-				LineRune: runePos,
-			}
-		}
-	}
-
-	return build.Position{}
 }
