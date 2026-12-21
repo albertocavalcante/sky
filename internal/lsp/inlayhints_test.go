@@ -1,10 +1,12 @@
 package lsp
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/types"
 	"github.com/bazelbuild/buildtools/build"
 )
 
@@ -432,4 +434,55 @@ func getInlayHintsWithConfig(t *testing.T, content string, config InlayHintConfi
 
 	collector := newInlayHintCollector(content, rng, config)
 	return collector.collect(file)
+}
+
+func TestInlayHintsRegression210(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		config        InlayHintConfig
+		labels        []string
+	}{
+		{"scopes", "def f1():\n    result = 1\ndef f2():\n    result = \"x\"\n", InlayHintConfig{ShowVariableTypes: true}, []string{": int", ": str"}},
+		{"disabled", "result = 1\nfor key in {\"a\": 1}:\n    pass\n", InlayHintConfig{}, nil},
+		{"augmented", "total += 1\n", InlayHintConfig{ShowVariableTypes: true}, nil},
+		{"dict iteration", "for key in {\"a\": 1}:\n    pass\n", InlayHintConfig{ShowVariableTypes: true}, []string{": str"}},
+		{"function comment", "def func(arg): # type: (str) -> int\n    pass\n", InlayHintConfig{ShowParameterTypes: true}, []string{": str"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hints := getInlayHintsWithConfig(t, tc.content, tc.config)
+			var labels []string
+			for _, hint := range hints {
+				labels = append(labels, hint.Label.Value.(string))
+			}
+			if !slices.Equal(labels, tc.labels) {
+				t.Errorf("got %v, want %v", labels, tc.labels)
+			}
+		})
+	}
+}
+
+func TestInlayHintsFormatTypeUnicodeRegression(t *testing.T) {
+	typ := &types.NamedType{Name: "ééééé"}
+	for _, tc := range []struct {
+		limit int
+		want  string
+	}{{1, "."}, {2, ".."}, {3, "..."}, {4, "é..."}, {5, "ééééé"}} {
+		collector := newInlayHintCollector("", protocol.Range{}, InlayHintConfig{MaxHintLength: tc.limit})
+		if got := collector.formatType(typ); got != tc.want {
+			t.Errorf("limit %d: got %q, want %q", tc.limit, got, tc.want)
+		}
+	}
+}
+
+func TestInlayHintsFunctionScopeOutsideRange(t *testing.T) {
+	content := "def f1():\n    result = 1\ndef f2():\n    result = \"x\"\n"
+	file, err := build.ParseDefault("test.star", []byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rng := protocol.Range{Start: protocol.Position{Line: 2}, End: protocol.Position{Line: 4}}
+	hints := newInlayHintCollector(content, rng, InlayHintConfig{ShowVariableTypes: true}).collect(file)
+	if len(hints) != 1 || hints[0].Position.Line != 3 || hints[0].Label.Value != ": str" {
+		t.Fatalf("got %+v", hints)
+	}
 }

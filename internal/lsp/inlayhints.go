@@ -132,6 +132,10 @@ func (c *inlayHintCollector) collectStmt(stmt build.Expr) {
 
 // collectAssignment processes an assignment and potentially adds a type hint.
 func (c *inlayHintCollector) collectAssignment(assign *build.AssignExpr) {
+	if !c.config.ShowVariableTypes || assign.Op != "=" {
+		return
+	}
+
 	// Handle simple variable assignment
 	ident, ok := assign.LHS.(*build.Ident)
 	if !ok {
@@ -174,6 +178,9 @@ func (c *inlayHintCollector) collectAssignment(assign *build.AssignExpr) {
 
 // collectFunction processes a function definition.
 func (c *inlayHintCollector) collectFunction(def *build.DefStmt) {
+	outer := c.defined
+	c.defined = make(map[string]bool)
+	defer func() { c.defined = outer }()
 	if !c.config.ShowParameterTypes {
 		// Process body even if not showing parameter hints
 		for _, stmt := range def.Body {
@@ -218,9 +225,9 @@ func (c *inlayHintCollector) collectFunction(def *build.DefStmt) {
 func (c *inlayHintCollector) collectFor(f *build.ForStmt) {
 	// Try to infer loop variable type from iterable
 	iterType := types.InferExprType(f.X)
-	elemType := types.ElementType(iterType)
+	elemType := types.IterElementType(iterType)
 
-	if elemType != nil && !elemType.IsUnknown() {
+	if c.config.ShowVariableTypes && elemType != nil && !elemType.IsUnknown() {
 		// Add hints for loop variables
 		c.collectLoopVarsHint(f.Vars, elemType)
 	}
@@ -330,8 +337,13 @@ func (c *inlayHintCollector) addParameterTypeHint(param build.Expr, typeRef type
 // formatType formats a type for display, potentially truncating if too long.
 func (c *inlayHintCollector) formatType(typeRef types.TypeRef) string {
 	s := typeRef.String()
-	if c.config.MaxHintLength > 0 && len(s) > c.config.MaxHintLength {
-		return s[:c.config.MaxHintLength-3] + "..."
+	runes := []rune(s)
+	limit := c.config.MaxHintLength
+	if limit > 0 && len(runes) > limit {
+		if limit <= 3 {
+			return strings.Repeat(".", limit)
+		}
+		return string(runes[:limit-3]) + "..."
 	}
 	return s
 }
@@ -366,9 +378,18 @@ func (c *inlayHintCollector) getFunctionTypeComment(def *build.DefStmt) *types.F
 
 	// Look for a type comment in the function's comments
 	comments := def.Comment()
-	for _, comment := range comments.After {
+	for _, comment := range append(append([]build.Comment(nil), comments.Suffix...), comments.After...) {
 		if ft, err := types.ParseFunctionTypeComment(comment.Token); err == nil {
 			return ft
+		}
+	}
+
+	// buildtools may attach a comment on the def line to its last parameter.
+	if len(def.Params) > 0 {
+		for _, comment := range def.Params[len(def.Params)-1].Comment().Suffix {
+			if ft, err := types.ParseFunctionTypeComment(comment.Token); err == nil {
+				return ft
+			}
 		}
 	}
 
