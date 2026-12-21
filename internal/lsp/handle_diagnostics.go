@@ -86,7 +86,10 @@ func (s *Server) publishDiagnostics(ctx context.Context, uri string, content str
 func (s *Server) lintBuffer(path, content string) ([]linter.Finding, error) {
 	// The linter parses with buildtools; give it the same-length shadow of a
 	// tab-indented buffer (see tabindent.go), so findings keep their offsets.
-	return s.lintDriver.RunContent(path, parseableSource([]byte(content)))
+	s.mu.RLock()
+	root := uriToPath(s.rootURI)
+	s.mu.RUnlock()
+	return s.lintDriver.RunContentInWorkspace(path, parseableSource([]byte(content)), root)
 }
 
 // lintFindingToDiagnostic converts a linter finding to an LSP diagnostic.

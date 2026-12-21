@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -44,7 +43,7 @@ func wrapRules(keep func(string) bool) []*linter.Rule {
 	var rules []*linter.Rule
 	for _, name := range slices.Compact(names) {
 		if keep(name) {
-			rules = append(rules, newRule(name, buildtoolsCheck(name), cache))
+			rules = append(rules, newRule(name, cache))
 		}
 	}
 	return rules
@@ -52,16 +51,17 @@ func wrapRules(keep func(string) bool) []*linter.Rule {
 
 // buildtoolsCheck returns the buildtools check named name as a function of
 // the file.
-func buildtoolsCheck(name string) func(*build.File) []*warn.LinterFinding {
+func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*build.File) []*warn.LinterFinding {
 	if fn, ok := warn.FileWarningMap[name]; ok {
 		return fn
 	}
 	if fn, ok := warn.MultiFileWarningMap[name]; ok {
 		return func(f *build.File) []*warn.LinterFinding {
 			// Read dependencies from the filesystem.
-			fileReader := warn.NewFileReader(func(path string) ([]byte, error) {
-				return os.ReadFile(path)
-			})
+			if readFile == nil {
+				return nil
+			}
+			fileReader := warn.NewFileReader(readFile)
 			return fn(f, fileReader)
 		}
 	}
@@ -98,7 +98,7 @@ func ruleCalls(f *build.File) []*build.CallExpr {
 	return calls
 }
 
-func newRule(name string, check func(*build.File) []*warn.LinterFinding, cache *treeCache) *linter.Rule {
+func newRule(name string, cache *treeCache) *linter.Rule {
 	return &linter.Rule{
 		Name:     name,
 		Doc:      getWarningDoc(name),
@@ -107,7 +107,7 @@ func newRule(name string, check func(*build.File) []*warn.LinterFinding, cache *
 		Severity: linter.SeverityWarning,
 		AutoFix:  true, // Buildtools rules may provide fixes
 		Run: func(pass *linter.Pass) (any, error) {
-			findings, err := runWarning(cache, pass.File, pass.Content, name, check)
+			findings, err := runWarning(cache, pass.File, pass.Content, name, buildtoolsCheck(name, pass.ReadFile))
 			if err != nil {
 				return nil, err
 			}

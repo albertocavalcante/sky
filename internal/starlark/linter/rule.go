@@ -71,6 +71,11 @@ type Pass struct {
 	// Content is the raw source content of the file.
 	Content []byte
 
+	// ReadFile reads a dependency relative to the permitted workspace root.
+	// It rejects paths and symlinks outside that root; nil disables disk reads.
+	// The function is valid only while the rule is running.
+	ReadFile func(string) ([]byte, error)
+
 	// Config holds per-rule configuration options.
 	Config RuleConfig
 

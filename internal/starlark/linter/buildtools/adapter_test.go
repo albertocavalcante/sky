@@ -1,6 +1,8 @@
 package buildtools
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -575,6 +577,61 @@ func TestTrimCommon(t *testing.T) {
 		if s != tt.wantStart || e != tt.wEnd || txt != tt.wantText {
 			t.Errorf("trimCommon(%q, %q) = %d, %d, %q; want %d, %d, %q",
 				tt.old, tt.text, s, e, txt, tt.wantStart, tt.wEnd, tt.wantText)
+		}
+	}
+}
+
+func TestWorkspaceRelativeMultiFileAndVisibility(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	write("MODULE.bazel", "module(name = \"example\")\n")
+	write("pkg/BUILD.bazel", "")
+	write("pkg/helper.bzl", "def old():\n    \"\"\"Deprecated:\n        use new instead.\n    \"\"\"\n    pass\n")
+	main := write("pkg/sub/main.bzl", "load(\":helper.bzl\", \"old\")\nload(\"//other/internal:secret.bzl\", \"secret\")\n")
+	findings, err := allRulesDriver(t).RunContent(main, []byte("load(\":helper.bzl\", \"old\")\nload(\"//other/internal:secret.bzl\", \"secret\")\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, f := range findings {
+		got[f.Rule] = true
+	}
+	if !got["deprecated-function"] || !got["bzl-visibility"] {
+		t.Errorf("missing workspace findings: %+v", findings)
+	}
+}
+
+func TestWorkspaceReaderRejectsEscapingSymlink(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	for _, name := range []string{"MODULE.bazel", "BUILD"} {
+		if err := os.WriteFile(filepath.Join(root, name), nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(outside, "helper.bzl"), []byte("def old():\n    \"\"\"Deprecated:\n        use new.\n    \"\"\"\n    pass\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "helper.bzl"), filepath.Join(root, "helper.bzl")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	findings, err := allRulesDriver(t).RunContent(filepath.Join(root, "main.bzl"), []byte("load(\":helper.bzl\", \"old\")\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range findings {
+		if f.Rule == "deprecated-function" {
+			t.Error("read symlink target outside workspace")
 		}
 	}
 }

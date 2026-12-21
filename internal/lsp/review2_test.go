@@ -264,3 +264,32 @@ func TestCheckerDiagnosticUnknownEndKeepsVisibleRange(t *testing.T) {
 		t.Errorf("range = %+v", got.Range)
 	}
 }
+
+func TestLintBufferUsesOpenContentAndWorkspace(t *testing.T) {
+	root := t.TempDir()
+	for name, content := range map[string]string{
+		"MODULE.bazel": "module(name = \"example\")\n",
+		"BUILD.bazel":  "",
+		"helper.bzl":   "def old():\n    \"\"\"Deprecated:\n        use new.\n    \"\"\"\n    pass\n",
+		"main.bzl":     "x = 1\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := NewServer(nil)
+	s.rootURI = pathToURI(root)
+	findings, err := s.lintBuffer(filepath.Join(root, "main.bzl"), "load(\":helper.bzl\", \"old\")\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range findings {
+		if f.Rule == "deprecated-function" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("in-memory load not analyzed: %+v", findings)
+	}
+}
