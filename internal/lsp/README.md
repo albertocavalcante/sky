@@ -59,4 +59,44 @@ shadowing works for them too.
 The bundled provider keeps suggesting `json`, `math` and `time` in every file,
 as before. Which hosts predeclare which of these modules is not yet modeled.
 
-Load paths and lint rules still have their own host assumptions.
+## Repository roots
+
+A label such as `//pkg:defs.bzl` is relative to a repository root. An optional
+`builtins.RepositoryProvider` names the files that mark one. Document links and
+go to definition use the nearest marked directory at or above the importing
+file, even when the client opened a subdirectory of the repository. Targets
+outside the opened folder are not linked. Without a marker or this capability,
+the root is the opened folder. It is also tried when the marked directory is
+above it and does not contain the file, so a stray marker in a parent directory
+does not hide links. Markers are read from disk, so an unsaved one has no effect.
+
+The bundled provider uses `MODULE.bazel`, `REPO.bazel`, `WORKSPACE.bazel` and
+`WORKSPACE` for Bazel files. It has no markers for Buck2 cells, so links in a
+nested cell still use the opened folder.
+
+Rename of a public macro parameter does not trust a single root, because the
+root can depend on where the build runs. It is refused when a file loads a macro
+of that name and:
+
+- the label starts with `//`, `@//` or `@@//`, and the path of the renamed file
+  ends in the label's path, ignoring case; or
+- the label starts with `:`, and it names the renamed file from any directory at
+  or above the importer.
+
+It is also refused when a load anywhere in the opened folder does not resolve to
+an existing file, which includes every load from an external repository.
+
+This refuses some safe renames, even in a single module. For example, when
+`a/defs.bzl` and `a/b/defs.bzl` define the same macro and a file in `a/b` loads
+`:defs.bzl`, the parameter in `a/defs.bzl` cannot be renamed.
+
+Rename is also refused when the repository root is above the opened folder,
+because callers outside the folder are not visible. Open the repository root
+instead. A stray marker in a parent directory has the same effect: remove it, or
+add a marker to the project.
+
+A `:` label in a build file that is used for another directory, such as the
+`build_file` of `new_local_repository`, is checked only against the directories
+above that build file.
+
+Load paths and lint rules still have other host assumptions.

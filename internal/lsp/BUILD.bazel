@@ -72,6 +72,7 @@ go_test(
         "lintbuffer_test.go",
         "longline_test.go",
         "module_completion_test.go",
+        "nested_repository_test.go",
         "position_test.go",
         "provider_test.go",
         "ranges_test.go",

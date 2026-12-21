@@ -262,3 +262,12 @@ type BazelRuleFactoryProvider interface {
 type ModuleProvider interface {
 	Modules(dialect string, kind filekind.Kind) []TypeDef
 }
+
+// RepositoryProvider optionally names the files that mark a repository root.
+// A label such as //pkg:file is relative to the nearest directory, at or above
+// the importing file, that holds one of them. Without this capability such
+// labels are relative to the workspace root. Callers treat the result as
+// read-only.
+type RepositoryProvider interface {
+	RepositoryMarkers(dialect string) []string
+}

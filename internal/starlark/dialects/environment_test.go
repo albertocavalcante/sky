@@ -106,3 +106,19 @@ func TestRepoVendorBuiltinsAcceptMixedCaseDialect(t *testing.T) {
 		}
 	}
 }
+
+func TestRepositoryMarkers(t *testing.T) {
+	p, ok := NewProvider().(builtins.RepositoryProvider)
+	if !ok {
+		t.Fatal("bundled provider does not implement builtins.RepositoryProvider")
+	}
+	want := []string{"MODULE.bazel", "REPO.bazel", "WORKSPACE", "WORKSPACE.bazel"}
+	if got := slices.Sorted(slices.Values(p.RepositoryMarkers("bazel"))); !slices.Equal(got, want) {
+		t.Errorf("RepositoryMarkers(bazel) = %v, want %v", got, want)
+	}
+	for _, dialect := range []string{"buck2", "starlark", "tilt", ""} {
+		if got := p.RepositoryMarkers(dialect); len(got) != 0 {
+			t.Errorf("RepositoryMarkers(%q) = %v, want none", dialect, got)
+		}
+	}
+}

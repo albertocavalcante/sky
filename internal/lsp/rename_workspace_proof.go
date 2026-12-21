@@ -15,6 +15,7 @@ import (
 // macroWorkspaceSafe proves only that the observed workspace snapshot has no
 // importer or escape of this macro. It cannot cover later edits or consumers
 // outside the workspace. Any incomplete or ambiguous observation fails closed.
+// That includes a load that reaches the macro only under another repository root.
 func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *build.File, target symbolTarget, doc *Document) bool {
 	def, ok := target.scope.(*build.DefStmt)
 	if !ok || !namedParam(def, target.name) || strings.HasPrefix(def.Name, "_") || filepath.Ext(path) != ".bzl" {
@@ -74,6 +75,10 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 		return false
 	}
 	if !filepath.IsAbs(root) || !withinWorkspace(root, path) || docs[doc.URI] != doc {
+		return false
+	}
+	// Callers in the rest of the repository would not be seen.
+	if s.repositoryAbove(path, root) != "" {
 		return false
 	}
 	rootInfo, err := os.Lstat(root)
@@ -202,12 +207,12 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 			if !ok {
 				continue
 			}
-			resolved := resolveLoadPath(load.Module.Value, p, rootURI)
+			resolved := resolveLoadPath(load.Module.Value, p, rootURI, s.repositoryMarkers(p)...)
 			if resolved == "" || inGitMetadata(resolved) || !exists[filepath.Clean(resolved)] {
 				return false
 			}
 			for _, from := range load.From {
-				if from.Name == def.Name && filepath.Clean(resolved) == path {
+				if from.Name == def.Name && loadMayReach(load.Module.Value, p, path) {
 					return false
 				}
 			}
