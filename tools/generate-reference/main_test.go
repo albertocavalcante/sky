@@ -1,0 +1,41 @@
+package main
+
+import (
+	"context"
+	"io"
+	"strings"
+	"testing"
+)
+
+func fakeRun(text string, code int) runFunc {
+	return func(_ context.Context, _ []string, _ io.Reader, out, _ io.Writer) int {
+		_, _ = io.WriteString(out, text)
+		return code
+	}
+}
+
+func TestGenerateUsesHelpAndRules(t *testing.T) {
+	pages, err := generate([]command{{"demo", fakeRun("Usage: demo\r\n  -v  `verbose`\r\n", 0)}}, fakeRun("rule-a\nrule-b\n", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := string(pages["cli-flags.mdx"])
+	if !strings.Contains(flags, "## demo\n") || !strings.Contains(flags, "Usage: demo\n") || strings.Contains(flags, "\r") {
+		t.Fatalf("bad flags page: %q", flags)
+	}
+	if !strings.Contains(string(pages["lint-rules.mdx"]), "rule-a\nrule-b") {
+		t.Fatalf("bad rules page: %q", pages["lint-rules.mdx"])
+	}
+}
+
+func TestGeneratePropagatesFailure(t *testing.T) {
+	if _, err := generate([]command{{"bad", fakeRun("failed", 2)}}, fakeRun("", 0)); err == nil || !strings.Contains(err.Error(), "bad") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestFenceOutlastsEmbeddedBackticks(t *testing.T) {
+	if got := fenced("````"); !strings.HasPrefix(got, "`````text\n") {
+		t.Fatalf("unsafe fence: %q", got)
+	}
+}
