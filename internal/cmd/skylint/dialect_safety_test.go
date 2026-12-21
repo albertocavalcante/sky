@@ -19,7 +19,11 @@ func TestNativeRuleOnlyRunsForBazel(t *testing.T) {
 		wantFix bool
 	}{{"BUILD", true}, {"BUCK", false}, {"x.plz", false}} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), tc.name)
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "WORKSPACE"), nil, 0644); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(root, tc.name)
 			if err := os.WriteFile(path, []byte(src), 0644); err != nil {
 				t.Fatal(err)
 			}
