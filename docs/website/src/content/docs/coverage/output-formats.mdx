@@ -7,7 +7,15 @@ import { Tabs, TabItem, Aside, Card, CardGrid } from '@astrojs/starlight/compone
 
 # Output Formats
 
-Skytest supports five coverage output formats. The format is automatically selected based on the output file extension.
+Skytest collects a raw JSON profile, regardless of the output filename. Skycov converts that profile into any of the five report formats using `-format`.
+
+These commands target the current source build. Follow [Installation](/sky/getting-started/installation/) to build both tools, then collect coverage once:
+
+```bash
+skytest -coverage -coverprofile coverage.json -r tests/
+```
+
+Run the conversion commands below after a successful test run. The examples use two files with four measured lines, three of which have hits. Coverage reflects bytecode source positions and hit counts. See [Getting Started](/sky/coverage/getting-started/) for collection limitations.
 
 ## Format Summary
 
@@ -23,34 +31,30 @@ Skytest supports five coverage output formats. The format is automatically selec
 
 ## Text Format
 
-Human-readable summary for terminal output.
+Human-readable aggregate summary for terminal output. Add `-v` for per-file counts and missing measured lines.
 
-```toml title="sky.toml"
-[test.coverage]
-enabled = true
-output = "coverage.txt"
+```bash
+skycov -format=text -v -o coverage.txt coverage.json
 ```
 
 ### Output Example
 
-```txt
+```text
 Coverage Report
 ===============
 
-src/parser.star                                              87.5% (14/16 lines)
-  Missing: 23-24
-src/lexer.star                                               100.0% (12/12 lines)
-src/utils.star                                               66.7% (8/12 lines)
-  Missing: 5, 18-20
+src/lexer.star                                                100.0% (2/2 lines)
+src/parser.star                                                50.0% (1/2 lines)
+  Missing: 23
 
-Total: 85.0% (34/40 lines)
+Total: 75.0% (3/4 lines)
 ```
 
 ### Features
 
-- Per-file coverage percentage
+- Per-file coverage percentage with `-v`
 - Line counts (covered/total)
-- Missing line numbers displayed as ranges
+- Missing measured line numbers displayed as ranges with `-v`
 - Aggregate total at bottom
 
 ### When to Use
@@ -63,42 +67,33 @@ Total: 85.0% (34/40 lines)
 
 ## JSON Format
 
-Machine-readable format for programmatic access.
+Machine-readable summary for programmatic access. The raw JSON profile has a `files` map keyed by path and per-file `lines` maps containing line numbers and hit counts. The summary has a `files` array with aggregated statistics. Preserve the raw profile for subsequent conversions.
 
-```toml title="sky.toml"
-[test.coverage]
-enabled = true
-output = "coverage.json"
+```bash
+skycov -format=json -o coverage-summary.json coverage.json
 ```
 
 ### Output Example
 
 ```json
 {
-  "timestamp": "2024-01-15T10:30:00Z",
-  "total_lines": 40,
-  "covered_lines": 34,
-  "percentage": 85.0,
+  "timestamp": "2026-01-01T12:00:00Z",
+  "total_lines": 4,
+  "covered_lines": 3,
+  "percentage": 75,
   "files": [
     {
-      "path": "src/parser.star",
-      "total_lines": 16,
-      "covered_lines": 14,
-      "percentage": 87.5,
-      "missing_lines": [23, 24]
-    },
-    {
       "path": "src/lexer.star",
-      "total_lines": 12,
-      "covered_lines": 12,
-      "percentage": 100.0
+      "total_lines": 2,
+      "covered_lines": 2,
+      "percentage": 100
     },
     {
-      "path": "src/utils.star",
-      "total_lines": 12,
-      "covered_lines": 8,
-      "percentage": 66.67,
-      "missing_lines": [5, 18, 19, 20]
+      "path": "src/parser.star",
+      "total_lines": 2,
+      "covered_lines": 1,
+      "percentage": 50,
+      "missing_lines": [23]
     }
   ]
 }
@@ -109,24 +104,27 @@ output = "coverage.json"
 | Field | Type | Description |
 |-------|------|-------------|
 | `timestamp` | string | ISO 8601 timestamp |
-| `total_lines` | int | Total executable lines |
-| `covered_lines` | int | Lines executed at least once |
+| `total_lines` | int | Total measured lines |
+| `covered_lines` | int | Measured lines with at least one hit |
 | `percentage` | float | Coverage percentage (0-100) |
 | `files` | array | Per-file coverage data |
 | `files[].path` | string | File path |
-| `files[].missing_lines` | array | Line numbers not covered |
+| `files[].total_lines` | int | Measured lines in the file |
+| `files[].covered_lines` | int | Covered lines in the file |
+| `files[].percentage` | float | Per-file coverage percentage |
+| `files[].missing_lines` | array | Uncovered measured line numbers (omitted when none) |
 
 ### Processing with jq
 
 ```bash
 # Get overall percentage
-jq '.percentage' coverage.json
+jq '.percentage' coverage-summary.json
 
 # List files below 80% coverage
-jq '.files[] | select(.percentage < 80) | .path' coverage.json
+jq '.files[] | select(.percentage < 80) | .path' coverage-summary.json
 
 # Get missing lines for a file
-jq '.files[] | select(.path == "src/utils.star") | .missing_lines' coverage.json
+jq '.files[] | select(.path == "src/parser.star") | (.missing_lines // [])' coverage-summary.json
 ```
 
 ### When to Use
@@ -141,10 +139,8 @@ jq '.files[] | select(.path == "src/utils.star") | .missing_lines' coverage.json
 
 Standard format supported by most CI platforms.
 
-```toml title="sky.toml"
-[test.coverage]
-enabled = true
-output = "coverage.xml"
+```bash
+skycov -format=cobertura -source . -o coverage.xml coverage.json
 ```
 
 ### Supported Platforms
@@ -168,29 +164,26 @@ output = "coverage.xml"
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<coverage line-rate="0.8500" branch-rate="0" version="1.0" timestamp="1705312200"
-          lines-valid="40" lines-covered="34">
+<coverage line-rate="0.7500" branch-rate="0" version="1.0" timestamp="1767268800"
+          lines-valid="4" lines-covered="3" branches-valid="0" branches-covered="0" complexity="0">
   <sources>
     <source>.</source>
   </sources>
   <packages>
-    <package name="src" line-rate="0.8500" branch-rate="0" complexity="0">
+    <package name="src" line-rate="0.7500" branch-rate="0" complexity="0">
       <classes>
-        <class name="parser.star" filename="src/parser.star" line-rate="0.8750"
-               branch-rate="0" complexity="0">
-          <lines>
-            <line number="1" hits="1"/>
-            <line number="2" hits="3"/>
-            <line number="10" hits="5"/>
-            <line number="23" hits="0"/>
-            <line number="24" hits="0"/>
-          </lines>
-        </class>
         <class name="lexer.star" filename="src/lexer.star" line-rate="1.0000"
                branch-rate="0" complexity="0">
           <lines>
             <line number="1" hits="2"/>
             <line number="2" hits="2"/>
+          </lines>
+        </class>
+        <class name="parser.star" filename="src/parser.star" line-rate="0.5000"
+               branch-rate="0" complexity="0">
+          <lines>
+            <line number="10" hits="5"/>
+            <line number="23" hits="0"/>
           </lines>
         </class>
       </classes>
@@ -199,17 +192,19 @@ output = "coverage.xml"
 </coverage>
 ```
 
+The `-source` option adds the specified source directory to the XML. Branch metrics are zero because the raw skytest profile contains line coverage only.
+
 ### XML Element Reference
 
 | Element | Attribute | Description |
 |---------|-----------|-------------|
 | `coverage` | `line-rate` | Overall coverage (0.0-1.0) |
-| `coverage` | `lines-valid` | Total executable lines |
+| `coverage` | `lines-valid` | Total measured lines |
 | `coverage` | `lines-covered` | Covered lines |
 | `package` | `name` | Directory/package name |
 | `class` | `filename` | Source file path |
 | `line` | `number` | Line number (1-based) |
-| `line` | `hits` | Execution count |
+| `line` | `hits` | Bytecode instruction hit count |
 
 ### When to Use
 
@@ -224,10 +219,8 @@ output = "coverage.xml"
 
 Tracefile format compatible with genhtml and IDE extensions.
 
-```toml title="sky.toml"
-[test.coverage]
-enabled = true
-output = "coverage.lcov"
+```bash
+skycov -format=lcov -o coverage.lcov coverage.json
 ```
 
 ### Supported Tools
@@ -249,33 +242,28 @@ output = "coverage.lcov"
 
 ### Output Example
 
-```
-TN:
-SF:src/parser.star
-FN:10,parse_expression
-FNDA:5,parse_expression
-FN:25,parse_statement
-FNDA:3,parse_statement
-FNF:2
-FNH:2
-DA:1,1
-DA:2,3
-DA:10,5
-DA:11,5
-DA:23,0
-DA:24,0
-LF:16
-LH:14
-end_of_record
+```text
 TN:
 SF:src/lexer.star
+FNF:0
+FNH:0
 DA:1,2
 DA:2,2
-DA:3,2
-LF:12
-LH:12
+LF:2
+LH:2
+end_of_record
+TN:
+SF:src/parser.star
+FNF:0
+FNH:0
+DA:10,5
+DA:23,0
+LF:2
+LH:1
 end_of_record
 ```
+
+Skytest profiles contain line hits alone, so skycov emits zero function counts (`FNF` and `FNH`) and no function definition or hit records.
 
 ### Field Reference
 
@@ -283,8 +271,6 @@ end_of_record
 |-------|--------|-------------|
 | `TN:` | `TN:<name>` | Test name (usually empty) |
 | `SF:` | `SF:<path>` | Source file path |
-| `FN:` | `FN:<line>,<name>` | Function definition: start line and name |
-| `FNDA:` | `FNDA:<hits>,<name>` | Function hit data: call count and name |
 | `FNF:` | `FNF:<count>` | Functions found (total) |
 | `FNH:` | `FNH:<count>` | Functions hit (covered) |
 | `DA:` | `DA:<line>,<hits>` | Line data: line number and hit count |
@@ -296,13 +282,10 @@ end_of_record
 
 ```bash
 # Generate LCOV
-skytest --coverage --coverage-output=coverage.lcov tests/
-
-# Convert to HTML
-genhtml coverage.lcov --output-directory coverage-html
-
-# Open in browser
-open coverage-html/index.html
+skytest -coverage -coverprofile coverage.json -r tests/ &&
+  skycov -format=lcov -o coverage.lcov coverage.json &&
+  genhtml coverage.lcov --output-directory coverage-html &&
+  open coverage-html/index.html
 ```
 
 <Tabs>
@@ -336,10 +319,8 @@ dnf install lcov
 
 Self-contained HTML report with embedded CSS. No external dependencies.
 
-```toml title="sky.toml"
-[test.coverage]
-enabled = true
-output = "coverage.html"
+```bash
+skycov -format=html -o coverage.html coverage.json
 ```
 
 ### Features
@@ -350,7 +331,7 @@ output = "coverage.html"
   - 🟢 Green: ≥80% coverage
   - 🟡 Yellow: 50-79% coverage
   - 🔴 Red: &lt;50% coverage
-- **Per-line hit counts** - See exactly how many times each line ran
+- **Per-line hit counts** - See each measured line number and its attributed instruction hits
 - **No external dependencies** - Single file, works offline
 
 ### Output Preview
@@ -362,35 +343,27 @@ The HTML report includes:
 3. **File list** - Each file with coverage badge
 4. **Line details** - Expand any file to see line-by-line coverage
 
+```text
+Coverage Report
+
+75.0% Line Coverage   3 Lines Covered   4 Total Lines   2 Files
+
+src/lexer.star          2/2 lines  100.0%
+src/parser.star         1/2 lines   50.0%
+  (expanded)
+  10   5x
+  23   0x
 ```
-┌─────────────────────────────────────────────────┐
-│  Coverage Report                                │
-│  ═══════════════                                │
-│                                                 │
-│  ████████████░░░░  85.0%    34 Lines   3 Files  │
-│                    Covered                      │
-│                                                 │
-│  ┌─────────────────────────────────────────┐   │
-│  │ src/parser.star          14/16   87.5%  │   │
-│  │ ▼ (click to expand)                     │   │
-│  │   1  │ 1x │ def parse():                │   │
-│  │   2  │ 3x │     token = next()          │   │
-│  │  23  │ 0x │     return error  ← RED     │   │
-│  └─────────────────────────────────────────┘   │
-│  ┌─────────────────────────────────────────┐   │
-│  │ src/lexer.star           12/12  100.0%  │   │
-│  └─────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────┘
-```
+
+The line details show numbers and hit counts. Source code text is absent from the report.
 
 ### Usage
 
 ```bash
 # Generate HTML report
-skytest --coverage --coverage-output=coverage.html tests/
-
-# Open in browser
-open coverage.html
+skytest -coverage -coverprofile coverage.json -r tests/ &&
+  skycov -format=html -o coverage.html coverage.json &&
+  open coverage.html
 ```
 
 ### When to Use
@@ -408,18 +381,18 @@ Combine coverage from multiple test runs:
 
 ```bash
 # Run different test suites
-skytest --coverage --coverage-output=unit.lcov tests/unit/
-skytest --coverage --coverage-output=integration.lcov tests/integration/
+skytest -coverage -coverprofile unit.json -r tests/unit/ &&
+  skytest -coverage -coverprofile integration.json -r tests/integration/ &&
+  skycov -format=lcov -o unit.lcov unit.json &&
+  skycov -format=lcov -o integration.lcov integration.json || exit $?
 
 # Merge with lcov
-lcov -a unit.lcov -a integration.lcov -o combined.lcov
-
-# Generate combined report
-genhtml combined.lcov -o coverage-html/
+lcov -a unit.lcov -a integration.lcov -o combined.lcov &&
+  genhtml combined.lcov -o coverage-html/
 ```
 
 <Aside type="note">
-Merging combines hit counts, so a line hit once in unit tests and twice in integration tests shows 3 total hits.
+LCOV merging combines hit counts for matching source paths and line numbers. Use consistent paths and the same source revision in both suites.
 </Aside>
 
 ---
@@ -433,5 +406,5 @@ Merging combines hit counts, so a line hit once in unit tests and twice in integ
 | CI integration | ❌ | ⚠️ | ✅ | ⚠️ | ❌ |
 | IDE support | ❌ | ❌ | ❌ | ✅ | ❌ |
 | Self-contained | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Function coverage | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Function coverage from skytest | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Hit counts | ❌ | ❌ | ✅ | ✅ | ✅ |
