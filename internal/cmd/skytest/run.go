@@ -492,8 +492,6 @@ func reportSelection(result *tester.RunResult, in selectionInput, stderr io.Writ
 	return len(problems) > 0
 }
 
-// checkCoverageThreshold compares measured coverage with coverage.fail_under.
-// Like sky-ci, a report with no measured lines is "unavailable", not 100%.
 func writeRunError(w io.Writer, err error) {
 	text := strings.ReplaceAll(tester.FormatError(err), "##[", `#\x23[`)
 	text = strings.ReplaceAll(text, "\r", `\r`)
@@ -502,6 +500,8 @@ func writeRunError(w io.Writer, err error) {
 	}
 }
 
+// checkCoverageThreshold compares measured coverage with coverage.fail_under.
+// Like sky-ci, a report with no measured lines is "unavailable", not 100%.
 func checkCoverageThreshold(report *coverage.Report, threshold float64, enabled bool, stderr io.Writer) int {
 	if !enabled {
 		writef(stderr, "skytest: warning: coverage.fail_under=%.1f is set but coverage is not enabled (use -coverage); threshold not enforced\n", threshold)

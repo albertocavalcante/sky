@@ -266,9 +266,13 @@ func TestRunShowsNestedLoadTraceback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "inner.star"), []byte("def broken():\n    fail('boom')\nbroken()\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	other := filepath.Join(dir, "test_other.star")
+	if err := os.WriteFile(other, []byte("def test_ok(): pass\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	for _, workers := range []string{"1", "2"} {
 		var stdout, stderr bytes.Buffer
-		if code := RunWithIO(context.Background(), []string{"-j", workers, file}, nil, &stdout, &stderr); code == exitOK {
+		if code := RunWithIO(context.Background(), []string{"-j", workers, file, other}, nil, &stdout, &stderr); code == exitOK {
 			t.Fatalf("workers=%s: succeeded", workers)
 		}
 		for _, want := range []string{"Traceback", "inner.star", "broken", "boom"} {
