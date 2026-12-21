@@ -81,11 +81,12 @@ func (e *ResponseError) Error() string {
 
 // Standard JSON-RPC error codes.
 const (
-	CodeParseError     = -32700
-	CodeInvalidRequest = -32600
-	CodeMethodNotFound = -32601
-	CodeInvalidParams  = -32602
-	CodeInternalError  = -32603
+	CodeParseError           = -32700
+	CodeInvalidRequest       = -32600
+	CodeServerNotInitialized = -32002
+	CodeMethodNotFound       = -32601
+	CodeInvalidParams        = -32602
+	CodeInternalError        = -32603
 
 	// LSP-specific error codes
 	CodeRequestFailed    = -32803
@@ -195,6 +196,7 @@ func (c *Conn) readHeaderLine(limit int) (string, error) {
 type errBadBody struct {
 	err  error
 	code int // CodeParseError or CodeInvalidRequest
+	id   *json.RawMessage
 }
 
 func (e *errBadBody) Error() string { return "parsing request: " + e.err.Error() }
@@ -318,9 +320,13 @@ func (c *Conn) Run(parent context.Context) (err error) {
 				var bad *errBadBody
 				if errors.As(res.err, &bad) {
 					null := json.RawMessage("null")
+					id := &null
+					if bad.id != nil {
+						id = bad.id
+					}
 					_ = c.writeResponse(&Response{
 						JSONRPC: "2.0",
-						ID:      &null,
+						ID:      id,
 						Error:   &ResponseError{Code: bad.code, Message: res.err.Error()},
 					})
 					continue
@@ -455,15 +461,24 @@ func (c *Conn) readMessage() (*Request, error) {
 		return nil, fmt.Errorf("reading body: %w", err)
 	}
 
+	var idProbe struct {
+		ID json.RawMessage `json:"id"`
+	}
+	var validID *json.RawMessage
+	if json.Valid(body) && json.Unmarshal(body, &idProbe) == nil && len(idProbe.ID) > 0 {
+		ch := idProbe.ID[0]
+		if ch == '"' || ch == '-' || (ch >= '0' && ch <= '9') {
+			validID = &idProbe.ID
+		}
+	}
 	var req Request
 	if err := json.Unmarshal(body, &req); err != nil {
 		code := CodeParseError
 		var typeErr *json.UnmarshalTypeError
 		if errors.As(err, &typeErr) {
-			// Well-formed JSON that is not a valid Request object.
 			code = CodeInvalidRequest
 		}
-		return nil, &errBadBody{err: err, code: code}
+		return nil, &errBadBody{err: err, code: code, id: validID}
 	}
 
 	// Validate required members. Raw members are used so that an explicit
@@ -476,7 +491,7 @@ func (c *Conn) readMessage() (*Request, error) {
 	}
 	_ = json.Unmarshal(body, &probe)
 	invalid := func(format string, args ...any) (*Request, error) {
-		return nil, &errBadBody{err: fmt.Errorf(format, args...), code: CodeInvalidRequest}
+		return nil, &errBadBody{err: fmt.Errorf(format, args...), code: CodeInvalidRequest, id: validID}
 	}
 	if len(probe.Method) == 0 && (len(probe.Result) > 0 || len(probe.Error) > 0) {
 		return nil, nil // a response, not a request

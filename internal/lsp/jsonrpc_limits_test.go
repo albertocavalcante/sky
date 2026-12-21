@@ -100,3 +100,17 @@ func TestEOFWithBlockedOutputReportsError(t *testing.T) {
 		t.Errorf("Run err = %v, want ErrOutput", err)
 	}
 }
+
+func TestInvalidRequestPreservesValidID(t *testing.T) {
+	for _, tc := range []struct{ body, id string }{
+		{`{"jsonrpc":"1.0","id":42,"method":"x"}`, `42`},
+		{`{"jsonrpc":"2.0","id":"abc","method":null}`, `"abc"`},
+		{`{"jsonrpc":"2.0","id":true,"method":"x"}`, `null`},
+		{`{"jsonrpc":5,"id":7,"method":"x"}`, `7`},
+	} {
+		resp := runFrames(t, frame(tc.body))
+		if len(resp) != 1 || string(resp[0]["id"]) != tc.id {
+			t.Errorf("%s: got %v, want id %s", tc.body, resp, tc.id)
+		}
+	}
+}

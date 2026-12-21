@@ -38,6 +38,7 @@ type Server struct {
 	// overlappingTokens is true when the client advertised
 	// textDocument.semanticTokens.overlappingTokenSupport.
 	overlappingTokens bool
+	snippetSupport    bool
 
 	// Diagnostics
 	lintDriver *linter.Driver
@@ -202,7 +203,7 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 			// Allowed before initialization
 		default:
 			return nil, &ResponseError{
-				Code:    CodeInvalidRequest,
+				Code:    CodeServerNotInitialized,
 				Message: "server not initialized",
 			}
 		}
@@ -289,14 +290,16 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 
 	s.mu.Lock()
 	s.overlappingTokens = p.Capabilities.TextDocument.SemanticTokens.OverlappingTokenSupport
+	s.snippetSupport = p.Capabilities.TextDocument.Completion.CompletionItem.SnippetSupport
 	if p.WorkspaceFolders != nil && len(*p.WorkspaceFolders) > 0 {
 		s.rootURI = string((*p.WorkspaceFolders)[0].Uri)
 	} else if p.RootUri != nil && *p.RootUri != "" {
 		s.rootURI = *p.RootUri
 	}
+	rootURI := s.rootURI
 	s.mu.Unlock()
 
-	log.Printf("initialize: root=%s", s.rootURI)
+	log.Printf("initialize: root=%s", rootURI)
 
 	// Build capabilities using a map to include fields not in protocol v0.12.0
 	capabilities := map[string]interface{}{
