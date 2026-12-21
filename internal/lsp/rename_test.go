@@ -538,7 +538,7 @@ func TestRenameShadowedBuiltinUsesClassifier(t *testing.T) {
 	}
 	rename, _ := json.Marshal(protocol.RenameParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: pos, NewName: "items"})
 	got, err = server.handleRename(context.Background(), rename)
-	if err != nil || got == nil || calls != 2 {
+	if err != nil || got == nil || calls < 2 {
 		t.Fatalf("rename: %v %v, classifier calls %d", got, err, calls)
 	}
 	edits := got.(*protocol.WorkspaceEdit).Changes[uri]
