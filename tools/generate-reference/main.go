@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/ci"
 	"github.com/albertocavalcante/sky/internal/cmd/skycheck"
 	"github.com/albertocavalcante/sky/internal/cmd/skycov"
 	"github.com/albertocavalcante/sky/internal/cmd/skydoc"
@@ -20,6 +21,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/cmd/skyquery"
 	"github.com/albertocavalcante/sky/internal/cmd/skyrepl"
 	"github.com/albertocavalcante/sky/internal/cmd/skytest"
+	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
 )
 
 type runFunc func(context.Context, []string, io.Reader, io.Writer, io.Writer) int
@@ -30,6 +32,9 @@ type command struct {
 }
 
 var commands = []command{
+	{"sky-ci", func(_ context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+		return ci.Run(args, stdin, stdout, stderr)
+	}},
 	{"skycheck", skycheck.RunWithIO}, {"skycov", skycov.RunWithIO},
 	{"skydoc", skydoc.RunWithIO}, {"skyfmt", skyfmt.RunWithIO},
 	{"skylint", skylint.RunWithIO}, {"skyls", skyls.RunWithIO},
@@ -64,7 +69,7 @@ func fenced(text string) string {
 	return fence + "text\n" + strings.TrimRight(text, "\n") + "\n" + fence + "\n"
 }
 
-func generate(cmds []command, lint runFunc) (map[string][]byte, error) {
+func generate(cmds []command, lint runFunc, ruleNames []string) (map[string][]byte, error) {
 	var flags strings.Builder
 	flags.WriteString("---\ntitle: CLI flag reference\n---\n\nThis page is generated from each command's `--help` output. Run `go run ./tools/generate-reference` after changing flags.\n\n")
 	for _, cmd := range cmds {
@@ -78,8 +83,17 @@ func generate(cmds []command, lint runFunc) (map[string][]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("skylint rules: %w", err)
 	}
-	lintPage := "---\ntitle: Skylint rule reference\n---\n\nThis page is generated from `skylint --list-rules`. Run `go run ./tools/generate-reference` after changing rules.\n\n" + fenced(rules)
-	return map[string][]byte{"cli-flags.mdx": []byte(strings.TrimRight(flags.String(), "\n") + "\n"), "lint-rules.mdx": []byte(lintPage)}, nil
+	var lintPage strings.Builder
+	lintPage.WriteString("---\ntitle: Skylint rule reference\n---\n\nThis page is generated from `skylint --list-rules` and `--explain`. Run `go run ./tools/generate-reference` after changing rules.\n\n")
+	lintPage.WriteString(fenced(rules))
+	for _, name := range ruleNames {
+		explanation, err := capture(lint, "--explain", name)
+		if err != nil {
+			return nil, fmt.Errorf("skylint explain %s: %w", name, err)
+		}
+		fmt.Fprintf(&lintPage, "\n## %s\n\n%s", name, fenced(explanation))
+	}
+	return map[string][]byte{"cli-flags.mdx": []byte(strings.TrimRight(flags.String(), "\n") + "\n"), "lint-rules.mdx": []byte(lintPage.String())}, nil
 }
 
 func writePages(dir string, pages map[string][]byte, check bool) error {
@@ -104,7 +118,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "unexpected arguments")
 		os.Exit(2)
 	}
-	pages, err := generate(commands, skylint.RunWithIO)
+	var names []string
+	for _, rule := range buildtools.AllRules() {
+		names = append(names, rule.Name)
+	}
+	pages, err := generate(commands, skylint.RunWithIO, names)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

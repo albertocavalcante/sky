@@ -17,7 +17,11 @@ func fakeRun(text string, code int) runFunc {
 }
 
 func TestGenerateUsesHelpAndRules(t *testing.T) {
-	pages, err := generate([]command{{"demo", fakeRun("Usage: demo\r\n  -v\t`verbose`\r\n", 0)}}, fakeRun("rule-a\nrule-b\n", 0))
+	lint := func(_ context.Context, args []string, _ io.Reader, out, _ io.Writer) int {
+		_, _ = io.WriteString(out, strings.Join(args, " "))
+		return 0
+	}
+	pages, err := generate([]command{{"demo", fakeRun("Usage: demo\r\n  -v\t`verbose`\r\n", 0)}}, lint, []string{"rule-a", "rule-b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,13 +29,13 @@ func TestGenerateUsesHelpAndRules(t *testing.T) {
 	if !strings.Contains(flags, "## demo\n") || !strings.Contains(flags, "Usage: demo\n") || strings.ContainsAny(flags, "\r\t") || strings.HasSuffix(flags, "\n\n") {
 		t.Fatalf("bad flags page: %q", flags)
 	}
-	if !strings.Contains(string(pages["lint-rules.mdx"]), "rule-a\nrule-b") {
+	if page := string(pages["lint-rules.mdx"]); !strings.Contains(page, "--list-rules") || !strings.Contains(page, "## rule-a\n\n```text\n--explain rule-a") || !strings.Contains(page, "## rule-b\n") {
 		t.Fatalf("bad rules page: %q", pages["lint-rules.mdx"])
 	}
 }
 
 func TestGeneratePropagatesFailure(t *testing.T) {
-	if _, err := generate([]command{{"bad", fakeRun("failed", 2)}}, fakeRun("", 0)); err == nil || !strings.Contains(err.Error(), "bad") {
+	if _, err := generate([]command{{"bad", fakeRun("failed", 2)}}, fakeRun("", 0), nil); err == nil || !strings.Contains(err.Error(), "bad") {
 		t.Fatalf("got %v", err)
 	}
 }
