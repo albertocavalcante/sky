@@ -62,6 +62,7 @@ func mappedExternalFindings(f *build.File, readFile func(string) ([]byte, error)
 			}
 		}
 		if invalid {
+			finding.Message += " (workspace module mapping unavailable; verify the load label)"
 			finding.Replacement = nil
 			continue
 		}
@@ -74,6 +75,12 @@ func mappedExternalFindings(f *build.File, readFile func(string) ([]byte, error)
 			// A canonical-name insertion cannot safely merge with an existing
 			// load at its mapped name. Leave that case for a manual edit.
 			if mapped != load.Module.Value {
+				if finding.Replacement[i].Old != nil {
+					if _, ok := (*finding.Replacement[i].Old).(*build.LoadStmt); ok {
+						finding.Replacement = nil
+						break
+					}
+				}
 				for _, stmt := range f.Stmt {
 					if old, ok := stmt.(*build.LoadStmt); ok && old.Module.Value == mapped {
 						finding.Replacement = nil

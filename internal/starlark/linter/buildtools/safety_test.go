@@ -729,3 +729,16 @@ func TestNativeRuleDoesNotDuplicateMappedLoad(t *testing.T) {
 		t.Fatalf("findings=%+v err=%v", findings, err)
 	}
 }
+
+func TestProviderKeywordDoesNotContaminateRealUseFix(t *testing.T) {
+	src := "def f(**kw):\n    return kw\nX = f(CcInfo = 1)\nY = CcInfo\n"
+	file, err := build.ParseBzl("defs.bzl", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(string) ([]byte, error) { return nil, os.ErrNotExist }
+	findings, err := runWarning(nil, file, []byte(src), "native-cc-info", buildtoolsCheck("native-cc-info", read))
+	if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
+		t.Fatalf("findings=%+v err=%v", findings, err)
+	}
+}
