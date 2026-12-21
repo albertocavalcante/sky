@@ -14,6 +14,9 @@ require_example() {
     exit 1
   fi
 }
+require_example README.md 'sky ls'
+require_example docs/website/src/content/docs/lsp/index.mdx 'skyls --version'
+require_example docs/website/src/content/docs/tools/skytest.mdx 'skytest -r -watch -affected-only tests/'
 require_example README.md 'sky fmt file.star'
 require_example README.md 'sky lint file.star'
 require_example README.md 'sky check file.star'
@@ -100,7 +103,7 @@ require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov -demo'
 
 # Install all exercised commands in a single Go invocation; no network access
 # is needed after this step when dependencies are already available.
-(cd "$repo" && GOBIN="$task_tmp/bin" go install -p=1 ./cmd/sky ./cmd/skyfmt ./cmd/skylint ./cmd/skycheck ./cmd/skydoc ./cmd/skyquery ./cmd/skytest ./cmd/skycov ./cmd/sky-ci ./cmd/skyrepl)
+(cd "$repo" && GOBIN="$task_tmp/bin" go install -p=1 ./cmd/sky ./cmd/skyfmt ./cmd/skylint ./cmd/skycheck ./cmd/skydoc ./cmd/skyquery ./cmd/skytest ./cmd/skycov ./cmd/sky-ci ./cmd/skyrepl ./cmd/skyls)
 export PATH="$task_tmp/bin:$PATH"
 cd "$task_tmp/work"
 # Prevent host-specific CI detection and user configuration from changing the
@@ -131,6 +134,24 @@ expect_exit() {
     exit 1
   fi
 }
+
+# Send an ASCII JSON-RPC lifecycle through the documented wrapper.
+lsp_frame() {
+  local body=$1
+  LC_ALL=C printf 'Content-Length: %d\r\n\r\n%s' "${#body}" "$body"
+}
+{
+  lsp_frame '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+  lsp_frame '{"jsonrpc":"2.0","method":"initialized","params":{}}'
+  lsp_frame '{"jsonrpc":"2.0","id":2,"method":"shutdown"}'
+  lsp_frame '{"jsonrpc":"2.0","method":"exit"}'
+} >"$task_tmp/lsp.in"
+expect_exit 0 sky ls <"$task_tmp/lsp.in"
+grep -Fq '"hoverProvider":true' "$task_tmp/stdout"
+grep -Fq '"completionProvider":' "$task_tmp/stdout"
+grep -Fq '"id":2,"result":null' "$task_tmp/stdout"
+expect_exit 0 skyls --version
+grep -Fq 'skyls' "$task_tmp/stdout"
 
 expect_exit 0 sky fmt file.star
 grep -Fq 'def answer()' "$task_tmp/stdout"
@@ -431,6 +452,68 @@ STAR
   cd prefix
   expect_exit 0 skytest -prefix="check_" .
   grep -Fq 'check_example' "$task_tmp/stdout"
+)
+
+# Exercise the documented watch lifecycle in a private workspace. Job control
+# gives the child a separate process group and permits a real SIGINT.
+mkdir -p watch-case/tests
+(
+  cd watch-case
+  set -m
+  cat >tests/watch_test.star <<'STAR'
+def test_watch():
+    assert.eq(1, 1)
+STAR
+  skytest -r -watch -affected-only tests/ >"$task_tmp/watch.out" 2>"$task_tmp/watch.err" &
+  watch_pid=$!
+  watch_running() { grep -Fxq "$watch_pid" <<<"$(jobs -pr)"; }
+  # shellcheck disable=SC2329 # Called by the EXIT trap.
+  cleanup_watch() {
+    if watch_running; then
+      kill -TERM %% 2>/dev/null || :
+      for _ in {1..20}; do
+        watch_running || break
+        sleep 0.1
+      done
+      if watch_running; then kill -KILL %% 2>/dev/null || :; fi
+    fi
+    wait "$watch_pid" 2>/dev/null || :
+  }
+  trap cleanup_watch EXIT
+  wait_for_watch() {
+    local expected=$1
+    for _ in {1..150}; do
+      if grep -Fq "$expected" "$task_tmp/watch.out"; then return 0; fi
+      if ! watch_running; then break; fi
+      sleep 0.1
+    done
+    printf 'watch output missing: %s\n' "$expected" >&2
+    cat "$task_tmp/watch.out" "$task_tmp/watch.err" >&2
+    return 1
+  }
+  wait_for_watch 'Watch mode active'
+  wait_for_watch 'PASS  test_watch'
+  cat >tests/watch_test.star <<'STAR'
+def test_watch():
+    assert.eq(1, 2)
+STAR
+  wait_for_watch 'FAIL  test_watch'
+  kill -INT %%
+  for _ in {1..150}; do
+    watch_running || break
+    sleep 0.1
+  done
+  if watch_running; then
+    echo 'watch did not stop after SIGINT' >&2
+    exit 1
+  fi
+  watch_status=0
+  wait "$watch_pid" || watch_status=$?
+  trap - EXIT
+  if [[ $watch_status -ne 0 ]]; then
+    printf 'watch exited %d after SIGINT\n' "$watch_status" >&2
+    exit 1
+  fi
 )
 
 # Snapshot creation, mismatch, and explicit update in an isolated directory.
