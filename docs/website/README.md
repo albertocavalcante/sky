@@ -39,16 +39,16 @@ and their navigation work.
 
 ## Where to edit
 
-| Path | Purpose |
-| --- | --- |
-| `src/content/docs/` | Markdown and MDX pages; filenames determine routes |
-| `src/assets/` | Images and diagram icons used by the pages |
-| `public/` | Static assets |
-| `astro.config.ts` | Site base path, sidebar, Starlight and D2 configuration |
-| `src/content.config.ts` | Starlight documentation collection |
-| `src/styles/global.css` | Shared site styles |
-| `starlark.tmLanguage.json`, `textproto.tmLanguage.json` | Code highlighting grammars |
-| `package.json`, `bun.lock` | Site dependencies and scripts |
+| Path                                                    | Purpose                                                 |
+| ------------------------------------------------------- | ------------------------------------------------------- |
+| `src/content/docs/`                                     | Markdown and MDX pages; filenames determine routes      |
+| `src/assets/`                                           | Images and diagram icons used by the pages              |
+| `public/`                                               | Static assets                                           |
+| `astro.config.ts`                                       | Site base path, sidebar, Starlight and D2 configuration |
+| `src/content.config.ts`                                 | Starlight documentation collection                      |
+| `src/styles/global.css`                                 | Shared site styles                                      |
+| `starlark.tmLanguage.json`, `textproto.tmLanguage.json` | Code highlighting grammars                              |
+| `package.json`, `bun.lock`                              | Site dependencies and scripts                           |
 
 When adding pages, update the sidebar in `astro.config.ts` if users should
 reach them through the navigation. Site links must include the `/sky/` base
