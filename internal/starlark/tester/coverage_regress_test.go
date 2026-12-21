@@ -57,7 +57,11 @@ func TestCoverageUntakenBranchInConftestIsMissing(t *testing.T) {
 	}
 	r := covRun(t, dir, filepath.Join(dir, "t.star"), "def test_a(f):\n    assert.eq(f, 1)\n", DefaultOptions())
 	rep := r.CoverageReport()
-	fc := rep.GetFile(conf)
+	canonicalConf, err := filepath.EvalSymlinks(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc := rep.GetFile(canonicalConf)
 	if fc == nil {
 		t.Fatalf("conftest not tracked: %v", rep.FilePaths())
 	}
