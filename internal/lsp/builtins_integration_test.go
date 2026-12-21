@@ -718,8 +718,11 @@ func TestBazelCoreHover(t *testing.T) {
 	if got := server.getBuiltinHover("filegroup", "file:///workspace/BUILD.bazel"); !strings.Contains(got, "filegroup") {
 		t.Errorf("missing BUILD rule: %q", got)
 	}
-	if got := server.getBuiltinHover("len", "file:///workspace/BUCK"); got != "" {
-		t.Errorf("Bazel fallback leaked into BUCK: %q", got)
+	if got := server.getBuiltinHover("len", "file:///workspace/BUCK"); !strings.Contains(got, "len(") {
+		t.Errorf("missing core hover in BUCK: %q", got)
+	}
+	if got := server.getBuiltinHover("filegroup", "file:///workspace/BUCK"); got != "" {
+		t.Errorf("Bazel rule leaked into BUCK: %q", got)
 	}
 	if got := server.getBuiltinHover("print", "file:///workspace/main.star"); !strings.Contains(got, "standard output") {
 		t.Errorf("generic print docs changed: %q", got)
