@@ -3,8 +3,11 @@ package coverage
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLineCoverage(t *testing.T) {
@@ -380,5 +383,119 @@ func TestFormatLineRanges(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("formatLineRanges(%v) = %q, want %q", tt.lines, got, tt.want)
 		}
+	}
+}
+
+func TestMergeNilAndTotals(t *testing.T) {
+	r := NewReport()
+	r.AddFile("a.star").Lines.RecordHit(1)
+	r.Merge(nil)
+	other := NewReport()
+	other.AddFile("a.star").Lines.Register(2)
+	r.Merge(other)
+	if r.TotalLines != 2 || r.CoveredLines != 1 {
+		t.Fatalf("totals = %d/%d, want 1/2", r.CoveredLines, r.TotalLines)
+	}
+}
+
+func TestMergeConcurrentAndSelf(t *testing.T) {
+	a, b := NewReport(), NewReport()
+	a.AddFile("a").Lines.RecordHit(1)
+	b.AddFile("b").Lines.RecordHit(2)
+	done := make(chan struct{}, 3)
+	go func() { a.Merge(a); done <- struct{}{} }()
+	go func() { a.Merge(b); done <- struct{}{} }()
+	go func() { b.Merge(a); done <- struct{}{} }()
+	for i := 0; i < 3; i++ {
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("merge deadlocked")
+		}
+	}
+}
+
+func TestCollectorReportSnapshot(t *testing.T) {
+	c := NewCollector()
+	c.BeforeExec("a", 1)
+	snapshot := c.Report()
+	c.BeforeExec("a", 1)
+	if got := snapshot.Files["a"].Lines.Hits[1]; got != 1 {
+		t.Fatalf("snapshot changed: %d", got)
+	}
+}
+
+func TestJSONReporterEmptyFilesAndHits(t *testing.T) {
+	report := NewReport()
+	var out bytes.Buffer
+	if err := (&JSONReporter{}).Report(&out, report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"files":[]`) {
+		t.Fatalf("empty files: %s", out.String())
+	}
+	out.Reset()
+	report.AddFile("a").Lines.RecordHit(4)
+	if err := (&JSONReporter{}).Report(&out, report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"lines":{"4":1}`) {
+		t.Fatalf("missing hits: %s", out.String())
+	}
+}
+
+func TestCoberturaRelativeSource(t *testing.T) {
+	report := NewReport()
+	root := t.TempDir()
+	report.AddFile(filepath.Join(root, "pkg", "a.star")).Lines.RecordHit(1)
+	var out bytes.Buffer
+	if err := (&CoberturaReporter{SourceDir: root}).Report(&out, report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `filename="pkg/a.star"`) || !strings.Contains(out.String(), `name="pkg"`) {
+		t.Fatal(out.String())
+	}
+}
+
+func TestReportersConcurrentWithMerge(t *testing.T) {
+	target, source := NewReport(), NewReport()
+	source.AddFile("a").Lines.RecordHit(1)
+	reporters := []Reporter{&TextReporter{Verbose: true}, &JSONReporter{}, &CoberturaReporter{}, &HTMLReporter{}, &LCOVReporter{}}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 50; i++ {
+			target.Merge(source)
+		}
+	}()
+	for _, reporter := range reporters {
+		for i := 0; i < 10; i++ {
+			var out bytes.Buffer
+			if err := reporter.Report(&out, target); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	<-done
+}
+
+func TestCoberturaRelativeSourceDir(t *testing.T) {
+	root := t.TempDir()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relative, err := filepath.Rel(cwd, root)
+	if err != nil {
+		t.Skip(err)
+	}
+	report := NewReport()
+	report.AddFile(filepath.Join(root, "pkg", "a.star")).Lines.RecordHit(1)
+	var out bytes.Buffer
+	if err := (&CoberturaReporter{SourceDir: relative}).Report(&out, report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `filename="pkg/a.star"`) {
+		t.Fatal(out.String())
 	}
 }

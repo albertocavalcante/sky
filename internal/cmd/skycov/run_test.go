@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/coverage"
 )
 
 func TestRun_Version(t *testing.T) {
@@ -350,5 +352,38 @@ func TestRun_MinEqualToCoveragePasses(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := RunWithIO(context.Background(), []string{"-min=57", covFile}, nil, &stdout, &stderr); code != 0 {
 		t.Errorf("code = %d, want 0\nstderr: %s", code, stderr.String())
+	}
+}
+
+func TestJSONReporterRoundTrip(t *testing.T) {
+	report := coverage.NewReport()
+	report.AddFile("a.star").Lines.RecordHit(2)
+	report.AddFile("a.star").Lines.Register(3)
+	var out bytes.Buffer
+	if err := (&coverage.JSONReporter{}).Report(&out, report); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "coverage.json")
+	if err := os.WriteFile(path, out.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadCoverageData(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Files["a.star"].Lines.Hits[2] != 1 || got.TotalLines != 2 {
+		t.Fatalf("unexpected report: %+v", got)
+	}
+}
+
+func TestLoadCoverageDataRejectsInvalidReportArray(t *testing.T) {
+	for _, input := range []string{`{"files":[{"path":"a"}]}`, `{"files":[{"path":"a","lines":null}]}`, `{"files":[{"path":"","lines":{}}]}`, `{"files":[{"path":"a","lines":{}},{"path":"a","lines":{}}]}`} {
+		path := filepath.Join(t.TempDir(), "coverage.json")
+		if err := os.WriteFile(path, []byte(input), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadCoverageData(path); err == nil {
+			t.Errorf("accepted %s", input)
+		}
 	}
 }

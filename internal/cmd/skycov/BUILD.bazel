@@ -20,4 +20,5 @@ go_test(
         "run_test.go",
     ],
     embed = [":skycov"],
+    deps = ["//internal/starlark/coverage"],
 )

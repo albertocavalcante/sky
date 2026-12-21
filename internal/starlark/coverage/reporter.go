@@ -33,7 +33,7 @@ type TextReporter struct {
 
 // Report implements Reporter.
 func (r *TextReporter) Report(out io.Writer, report *Report) error {
-	report.Compute()
+	report = report.snapshot()
 	w := &errWriter{w: out}
 
 	// Header
@@ -141,19 +141,21 @@ type JSONReport struct {
 
 // JSONFileCov is per-file coverage in JSON.
 type JSONFileCov struct {
-	Path         string  `json:"path"`
-	TotalLines   int     `json:"total_lines"`
-	CoveredLines int     `json:"covered_lines"`
-	Percentage   float64 `json:"percentage"`
-	Lines        []int   `json:"missing_lines,omitempty"`
+	Path         string      `json:"path"`
+	TotalLines   int         `json:"total_lines"`
+	CoveredLines int         `json:"covered_lines"`
+	Percentage   float64     `json:"percentage"`
+	Lines        []int       `json:"missing_lines,omitempty"`
+	Hits         map[int]int `json:"lines"`
 }
 
 // Report implements Reporter.
 func (r *JSONReporter) Report(w io.Writer, report *Report) error {
-	report.Compute()
+	report = report.snapshot()
 
 	jr := JSONReport{
 		Timestamp:    time.Now().UTC().Format(time.RFC3339),
+		Files:        make([]JSONFileCov, 0),
 		TotalLines:   report.TotalLines,
 		CoveredLines: report.CoveredLines,
 		Percentage:   report.Percentage(),
@@ -163,6 +165,7 @@ func (r *JSONReporter) Report(w io.Writer, report *Report) error {
 		fc := report.Files[path]
 		jfc := JSONFileCov{
 			Path:         path,
+			Hits:         fc.Lines.Hits,
 			TotalLines:   fc.Lines.TotalLines,
 			CoveredLines: fc.Lines.CoveredLines,
 			Percentage:   fc.Lines.Percentage(),
@@ -262,7 +265,7 @@ type coberturaLine struct {
 
 // Report implements Reporter.
 func (r *CoberturaReporter) Report(w io.Writer, report *Report) error {
-	report.Compute()
+	report = report.snapshot()
 
 	cov := coberturaCoverage{
 		LineRate:      fmt.Sprintf("%.4f", report.Percentage()/100.0),
@@ -282,7 +285,7 @@ func (r *CoberturaReporter) Report(w io.Writer, report *Report) error {
 	// Group files by directory (package)
 	packages := make(map[string][]string)
 	for _, path := range report.FilePaths() {
-		dir := filepath.Dir(path)
+		dir := filepath.ToSlash(filepath.Dir(r.relativePath(path)))
 		packages[dir] = append(packages[dir], path)
 	}
 
@@ -309,7 +312,7 @@ func (r *CoberturaReporter) Report(w io.Writer, report *Report) error {
 
 			class := coberturaClass{
 				Name:       filepath.Base(path),
-				Filename:   path,
+				Filename:   filepath.ToSlash(r.relativePath(path)),
 				LineRate:   fmt.Sprintf("%.4f", fc.Lines.Percentage()/100.0),
 				BranchRate: "0",
 				Complexity: 0,
@@ -343,6 +346,22 @@ func (r *CoberturaReporter) Report(w io.Writer, report *Report) error {
 	}
 	_, _ = ew.Write([]byte("\n"))
 	return ew.err
+}
+
+// relativePath strips SourceDir only when path is inside it.
+func (r *CoberturaReporter) relativePath(path string) string {
+	if r.SourceDir == "" || !filepath.IsAbs(path) {
+		return path
+	}
+	source, err := filepath.Abs(r.SourceDir)
+	if err != nil {
+		return path
+	}
+	rel, err := filepath.Rel(source, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return path
+	}
+	return rel
 }
 
 // -----------------------------------------------------------------------------
@@ -386,7 +405,7 @@ type htmlLineData struct {
 
 // Report implements Reporter.
 func (r *HTMLReporter) Report(w io.Writer, report *Report) error {
-	report.Compute()
+	report = report.snapshot()
 
 	title := r.Title
 	if title == "" {
@@ -611,7 +630,7 @@ type LCOVReporter struct{}
 
 // Report implements Reporter.
 func (r *LCOVReporter) Report(out io.Writer, report *Report) error {
-	report.Compute()
+	report = report.snapshot()
 	w := &errWriter{w: out}
 
 	for _, path := range report.FilePaths() {
