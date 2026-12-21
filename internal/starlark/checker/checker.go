@@ -306,7 +306,10 @@ func duplicateLoadNames(f *syntax.File) []Diagnostic {
 			return true
 		}
 		seen := make(map[string]bool, len(load.To))
-		for _, id := range load.To {
+		for i, id := range load.To {
+			if load.From[i].Name == "" {
+				continue // the resolver reports an empty name
+			}
 			if seen[id.Name] {
 				_, end := id.Span()
 				diagnostics = append(diagnostics, Diagnostic{

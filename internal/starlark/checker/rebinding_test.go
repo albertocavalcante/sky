@@ -38,6 +38,7 @@ func TestDuplicateNameInOneLoad(t *testing.T) {
 		{"WORKSPACE same name twice", filekind.KindWORKSPACE, "load(\":a.bzl\", \"f\", \"f\")\nf()\n", 1, 22},
 		{"WORKSPACE alias collides", filekind.KindWORKSPACE, "load(\":a.bzl\", \"f\", f = \"g\")\nf()\n", 1, 21},
 		{"bzl is reported once, by the resolver", filekind.KindBzl, "load(\":a.bzl\", \"f\", \"f\")\nf()\n", 1, 22},
+		{"BUILD empty names are left to the resolver", filekind.KindBUILD, "load(\":a.bzl\", \"\", \"\")\n", 2, 0},
 		{"BUILD distinct names", filekind.KindBUILD, "load(\":a.bzl\", \"f\", \"g\")\nf()\ng()\n", 0, 0},
 	}
 	for _, tc := range tests {
@@ -62,8 +63,8 @@ func TestDuplicateNameInOneLoad(t *testing.T) {
 }
 
 // Each case must report exactly one unused load at 1:17, through the real
-// BUILD options. They pin the loads and stores guards in findUnusedBindings
-// and LoadBindsGlobally in the BUILD environment.
+// BUILD and WORKSPACE options. They pin the loads and stores guards in
+// findUnusedBindings and LoadBindsGlobally in both environments.
 func TestUnusedLoadWithRebinding(t *testing.T) {
 	tests := []struct {
 		name string
@@ -73,17 +74,19 @@ func TestUnusedLoadWithRebinding(t *testing.T) {
 		{"assignment after a load is not a read", "load(\":b.bzl\", \"x\")\nx = 1\n"},
 	}
 	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			var unused []Diagnostic
-			for _, d := range kindDiagnostics(t, filekind.KindBUILD, tc.src) {
-				if d.Code == "unused" {
-					unused = append(unused, d)
+		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindWORKSPACE} {
+			t.Run(kind.String()+" "+tc.name, func(t *testing.T) {
+				var unused []Diagnostic
+				for _, d := range kindDiagnostics(t, kind, tc.src) {
+					if d.Code == "unused" {
+						unused = append(unused, d)
+					}
 				}
-			}
-			if len(unused) != 1 || unused[0].Pos.Line != 1 || unused[0].Pos.Col != 17 {
-				t.Fatalf("unused = %+v, want one at 1:17", unused)
-			}
-		})
+				if len(unused) != 1 || unused[0].Pos.Line != 1 || unused[0].Pos.Col != 17 {
+					t.Fatalf("unused = %+v, want one at 1:17", unused)
+				}
+			})
+		}
 	}
 }
 
