@@ -208,11 +208,11 @@ annotations = true
 
 **Problem:** Users must write boilerplate YAML for Sky integration.
 
-**Solution:** `albertocavalcante/sky-action` GitHub Action:
+**Solution:** GitHub Action in the Sky repository:
 
 ```yaml
 - name: Test Starlark
-  uses: albertocavalcante/sky-action@v1
+  uses: albertocavalcante/sky/sky-action@<commit-sha>
   with:
     command: test
     path: tests/
@@ -234,7 +234,7 @@ annotations = true
 
 **Implementation:**
 
-- Separate repository: `albertocavalcante/sky-action`
+- Composite action in `sky-action/`
 - Composite action or JavaScript action
 - Wraps skytest CLI with GitHub-specific features
 
@@ -307,7 +307,7 @@ ok 5 - test_list_ops # SKIP not implemented
 
 - [x] `-github` flag for workflow commands (native PR annotations)
 - [x] `sky-action/` GitHub Action created
-- [x] Copybara config for syncing to `albertocavalcante/sky-action`
+- [x] Former standalone mirror retired ([#167](https://github.com/albertocavalcante/sky/issues/167))
 - [ ] Integrate annotations with coverage (uncovered lines as warnings)
 
 ### Phase 3: CI Experience
