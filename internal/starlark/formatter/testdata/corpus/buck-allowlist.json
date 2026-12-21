@@ -1,1 +1,34 @@
-[]
+[
+  {
+    "file": "buck2/build/comments_messy.BUCK.txt",
+    "engine": "buildtools",
+    "oracle": "starlark_fmt",
+    "reason": "Buildtools uses Bazel-style load-block separation and expands a short srcs list that starlark_fmt keeps compact.",
+    "issue": "#140",
+    "output_sha256": "cdbf118f6f2178568ff38a0dcfd2ba367a4babfa39e9ed72197d9669e398bbb8"
+  },
+  {
+    "file": "buck2/build/comments_messy.BUCK.txt",
+    "engine": "cst",
+    "oracle": "starlark_fmt",
+    "reason": "CST preserves the unformatted indentation and spacing inside the rule call; starlark_fmt normalizes both.",
+    "issue": "#149",
+    "output_sha256": "f88b55cfd6175e15b026214d5b54e85dedca8a52f4d5c3919a11191e032f5651"
+  },
+  {
+    "file": "buck2/build/rule_messy.BUCK.txt",
+    "engine": "buildtools",
+    "oracle": "starlark_fmt",
+    "reason": "Buildtools expands the short rule and lists and inserts a blank line after load; starlark_fmt keeps the rule compact.",
+    "issue": "#140",
+    "output_sha256": "0663a516d21cdabd93fb2e23fcfc7852741ed605524a90a66b9d2598e8909594"
+  },
+  {
+    "file": "buck2/build/rule_messy.BUCK.txt",
+    "engine": "cst",
+    "oracle": "starlark_fmt",
+    "reason": "CST preserves compact punctuation spacing inside load and the rule call; starlark_fmt normalizes spacing.",
+    "issue": "#149",
+    "output_sha256": "b26448978df781718f3f84b08a7df863b21ba67a8a5fbc851a0d6cbc96d5c86c"
+  }
+]
