@@ -365,13 +365,18 @@ printf 'def f():\n    return missing_name\n' >checker-failure/bad.star
 expect_exit 1 skycheck --json checker-failure/bad.star
 jq -e '.errors > 0 and any(.diagnostics[]; .code == "undefined")' "$task_tmp/stdout" >/dev/null
 
-# Run the documented location-to-Markdown pipeline against a known function.
-skyquery --output=location 'defs(//...)' | while IFS= read -r line; do
-  file=$(echo "$line" | cut -d: -f1)
-  linenum=$(echo "$line" | cut -d: -f2)
-  name=$(echo "$line" | cut -d: -f3 | tr -d ' ')
-  echo "- [\`${name}\`](${file}#L${linenum})"
-done >"$task_tmp/function-index.md"
+# Run the documented pipeline in a clean workspace, away from parse-error fixtures.
+mkdir query-index
+cp file.star query-index/file.star
+(
+  cd query-index
+  skyquery --output=location 'defs(//...)' | while IFS= read -r line; do
+    file=$(echo "$line" | cut -d: -f1)
+    linenum=$(echo "$line" | cut -d: -f2)
+    name=$(echo "$line" | cut -d: -f3 | tr -d ' ')
+    echo "- [\`${name}\`](${file}#L${linenum})"
+  done >"$task_tmp/function-index.md"
+)
 grep -Eq '^- \[.answer.\]\(file[.]star#L[0-9]+\)$' "$task_tmp/function-index.md"
 
 # Keep selection, prefix, and parallel fixtures separate from the coverage suite.
