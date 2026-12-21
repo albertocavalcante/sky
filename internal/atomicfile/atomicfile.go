@@ -1,28 +1,32 @@
-// Package atomicfile replaces files atomically without ever exposing content
-// at a wider permission than the final one.
+// Package atomicfile replaces files atomically without exposing content at a
+// wider permission than the final one. Destination directories must be trusted:
+// pathname checks and renames cannot prevent races with another directory writer.
 package atomicfile
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
-// Write atomically replaces path with data. The temporary file is created
-// exclusively (mode 0600) next to path with the shortest practical name (".t"
-// plus the unique suffix), so any destination that fits the path limit also
-// fits its temporary file. It is chmodded to its final mode before any content
-// is written, then renamed into place. An existing destination keeps its
-// permission bits; a new one gets perm subject to the process umask.
+// Write atomically replaces path with data, preserving an existing mode or
+// applying perm subject to umask for a new file. Its destination directory must
+// be trusted: another actor able to mutate it can race path-based operations.
 func Write(path string, data []byte, perm os.FileMode) error {
-	mode, err := finalMode(filepath.Dir(path), path, perm)
-	if err != nil {
+	fi, err := os.Stat(path)
+	if err == nil {
+		return writeTemp(path, data, fi.Mode().Perm(), false)
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return WriteExact(path, data, mode)
+	return writeTemp(path, data, perm, true)
 }
 
 // Replace is Write for files that are edited in place (formatters, autofix).
@@ -44,7 +48,8 @@ func Write(path string, data []byte, perm os.FileMode) error {
 // The replacement is a new file. Only the permission bits are preserved: not the
 // inode (so extra hard links keep the old content), the owner and group when
 // they differ from the caller's, extended attributes and ACLs, or the
-// setuid/setgid/sticky bits.
+// setuid/setgid/sticky bits. As with Write, the destination directory must be
+// trusted; an actor able to replace entries can race pathname checks and rename.
 func Replace(path string, data []byte, perm os.FileMode) error {
 	existed := false
 	target, err := filepath.EvalSymlinks(path)
@@ -88,7 +93,7 @@ func explainWriteError(err error, target string, existed bool) error {
 	if !errors.As(err, &pe) || pe.Op != "open" || filepath.Dir(pe.Path) != dir || !errors.Is(err, fs.ErrPermission) {
 		return err
 	}
-	if base := filepath.Base(pe.Path); !strings.HasPrefix(base, ".t") && !strings.HasPrefix(base, ".u") {
+	if base := filepath.Base(pe.Path); !strings.HasPrefix(base, ".t") {
 		return err
 	}
 	what := "write " + filepath.Base(target)
@@ -119,64 +124,87 @@ func kind(m os.FileMode) string {
 // mode is set on the open temporary file before any content is written and
 // before the rename, so no path-based chmod is needed afterwards.
 func WriteExact(path string, data []byte, mode os.FileMode) error {
+	return writeTemp(path, data, mode, false)
+}
+
+func writeTemp(path string, data []byte, mode os.FileMode, applyUmask bool) error {
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".t*")
+	createMode := os.FileMode(0600)
+	if applyUmask {
+		createMode = mode.Perm() | 0200
+	}
+	tmp, err := createTemp(dir, createMode, rand.Reader)
 	if err != nil {
 		return err
 	}
 	name := tmp.Name()
-	fail := func(err error) error {
+	identity, err := tmp.Stat()
+	if err != nil {
 		_ = tmp.Close()
-		_ = os.Remove(name)
 		return err
 	}
-	// The temp file is 0600 here, so nothing is readable yet. A wider final
-	// mode is applied before the content is written (a narrower one is
-	// already satisfied).
+	releaseIdentity, err := holdTempIdentity(tmp, identity)
+	if err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("hold identity of temporary file %s: %w", name, err)
+	}
+	defer releaseIdentity()
+	fail := func(err error) error { _ = tmp.Close(); return errors.Join(err, cleanupTemp(name, identity)) }
+	if applyUmask {
+		mode = identity.Mode().Perm() & mode.Perm()
+	}
+	// Set the final permission before any content is exposed.
 	if err := tmp.Chmod(mode); err != nil {
 		return fail(err)
 	}
 	if _, err := tmp.Write(data); err != nil {
 		return fail(err)
 	}
-	// Flush to disk before the rename so a crash cannot leave the new name
-	// pointing at empty or partial content.
 	if err := tmp.Sync(); err != nil {
 		return fail(err)
 	}
+	if err := verifyTempIdentity(name, identity); err != nil {
+		return fail(err)
+	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(name)
-		return err
+		return errors.Join(err, cleanupTemp(name, identity))
 	}
 	if err := os.Rename(name, path); err != nil {
-		_ = os.Remove(name)
-		return err
+		return errors.Join(err, cleanupTemp(name, identity))
 	}
 	return nil
 }
 
-func finalMode(dir, path string, perm os.FileMode) (os.FileMode, error) {
-	if fi, err := os.Stat(path); err == nil {
-		return fi.Mode().Perm(), nil
-	}
-	// New file: learn the umask-applied mode by creating a probe file.
-	probe, err := os.CreateTemp(dir, ".u*")
+// verifyTempIdentity catches an observed substitution before publication. It
+// cannot close the remaining pathname race against a directory writer.
+func verifyTempIdentity(name string, expected fs.FileInfo) error {
+	actual, err := os.Lstat(name)
 	if err != nil {
-		return 0, err
+		return fmt.Errorf("inspect temporary file: %w", err)
 	}
-	name := probe.Name()
-	_ = probe.Close()
-	_ = os.Remove(name)
-	// CreateTemp forces 0600, so emulate the umask with a plain create.
-	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
-	if err != nil {
-		return 0, fmt.Errorf("probing umask: %w", err)
+	if !actual.Mode().IsRegular() || !os.SameFile(expected, actual) {
+		return fmt.Errorf("temporary file %s was replaced", name)
 	}
-	fi, err := f.Stat()
-	_ = f.Close()
-	_ = os.Remove(name)
-	if err != nil {
-		return 0, err
+	return nil
+}
+
+// createTemp opens the actual output exclusively; collisions never modify the
+// colliding entry. The requested mode is filtered by the process umask.
+func createTemp(dir string, mode os.FileMode, random io.Reader) (*os.File, error) {
+	for range 100 {
+		var randomBytes [5]byte
+		if _, err := io.ReadFull(random, randomBytes[:]); err != nil {
+			return nil, fmt.Errorf("create temporary file: %w", err)
+		}
+		name := filepath.Join(dir, ".t"+hex.EncodeToString(randomBytes[:]))
+		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, mode.Perm())
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
 	}
-	return fi.Mode().Perm(), nil
+	return nil, fmt.Errorf("create temporary file: %w", fs.ErrExist)
 }

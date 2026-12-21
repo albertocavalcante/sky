@@ -1,11 +1,65 @@
 package atomicfile
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestTempCollisionDoesNotReplaceExistingFile(t *testing.T) {
+	dir := t.TempDir()
+	victim := filepath.Join(dir, ".t0000000000")
+	if err := os.WriteFile(victim, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sequence := append(make([]byte, 5), []byte{1, 2, 3, 4, 5}...)
+	temp, err := createTemp(dir, 0644, bytes.NewReader(sequence))
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := temp.Name()
+	if err := temp.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(victim); err != nil || string(got) != "keep" {
+		t.Fatalf("victim = %q, %v", got, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("temp leftovers: %v, %v", entries, err)
+	}
+}
+
+func TestReadOnlyNewFileLeavesNoProbe(t *testing.T) {
+	dir := t.TempDir()
+	if err := Write(filepath.Join(dir, "result"), []byte("content"), 0444); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "result" {
+		t.Fatalf("temporary files remain: %v, %v", entries, err)
+	}
+}
+
+func TestWriteExactFailureRemovesReadOnlyTemp(t *testing.T) {
+	dir := t.TempDir()
+	destination := filepath.Join(dir, "destination")
+	if err := os.Mkdir(destination, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteExact(destination, []byte("secret"), 0444); err == nil {
+		t.Fatal("expected rename failure")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "destination" {
+		t.Fatalf("temporary file remains: %v, %v", entries, err)
+	}
+}
 
 func TestWriteIgnoresPredictableTmp(t *testing.T) {
 	dir := t.TempDir()
@@ -44,5 +98,42 @@ func TestWriteMaxLengthBasename(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(dir); len(ents) != 1 {
 		t.Errorf("leftover files: %v", ents)
+	}
+}
+
+func TestVerifyTempIdentityRejectsReplacement(t *testing.T) {
+	dir := t.TempDir()
+	tmp, err := os.CreateTemp(dir, ".t*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := tmp.Name()
+	info, err := tmp.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := holdTempIdentity(tmp, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := tmp.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(name, filepath.Join(dir, "original")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyTempIdentity(name, info); err == nil {
+		t.Fatal("accepted replacement")
+	}
+	if err := cleanupTemp(name, info); err == nil {
+		t.Fatal("accepted replacement cleanup")
+	}
+	data, err := os.ReadFile(name)
+	if err != nil || string(data) != "replacement" {
+		t.Fatalf("replacement=%q err=%v", data, err)
 	}
 }

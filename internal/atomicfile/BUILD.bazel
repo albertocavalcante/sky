@@ -4,11 +4,19 @@ go_library(
     name = "atomicfile",
     srcs = [
         "atomicfile.go",
+        "cleanup_other.go",
+        "cleanup_windows.go",
         "nonblock_other.go",
         "nonblock_unix.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/atomicfile",
     visibility = ["//:__subpackages__"],
+    deps = select({
+        "@rules_go//go/platform:windows": [
+            "@org_golang_x_sys//windows",
+        ],
+        "//conditions:default": [],
+    }),
 )
 
 go_test(
@@ -17,6 +25,7 @@ go_test(
         "atomicfile_longpath_unix_test.go",
         "atomicfile_test.go",
         "atomicfile_unix_test.go",
+        "cleanup_windows_test.go",
         "replace_unix_test.go",
     ],
     embed = [":atomicfile"],
