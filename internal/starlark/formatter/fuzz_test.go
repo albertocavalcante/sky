@@ -5,6 +5,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"go.starlark.net/syntax"
+
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
@@ -63,6 +65,14 @@ func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
 		return
 	}
 	_, perr := oracleParse(data, path, kind)
+	if e == formatter.CST && perr == nil {
+		// Buildtools' permissive lexer also accepts invalid Unicode
+		// identifiers, such as a leading combining mark. Independently
+		// validate the Starlark grammar before requiring CST acceptance.
+		// Dialect-specific examples remain covered by the oracle corpus.
+		options := syntax.FileOptions{Types: syntax.TypesParseOnly}
+		_, perr = options.Parse(path, data, 0)
+	}
 
 	if perr != nil {
 		if isKnownFailure(e, kind, "no-panic", data) {

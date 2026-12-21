@@ -275,3 +275,12 @@ func TestCSTCanonicalizesTrailingWhitespaceWithoutNewline(t *testing.T) {
 		}
 	}
 }
+
+func TestCSTUnicodeIdentifiers(t *testing.T) {
+	if out, err := formatter.CST.Format([]byte("ާ0"), "BUILD", filekind.KindBUILD); err == nil || out != nil {
+		t.Fatalf("combining mark identifier: got %q, %v", out, err)
+	}
+	if out, err := formatter.CST.Format([]byte("α = 1\n"), "BUILD", filekind.KindBUILD); err != nil || string(out) != "α = 1\n" {
+		t.Fatalf("Unicode letter identifier: got %q, %v", out, err)
+	}
+}
