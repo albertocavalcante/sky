@@ -1,6 +1,8 @@
 package resolver
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -208,4 +210,33 @@ func TestResolverFunc_ImplementsLoadResolver(t *testing.T) {
 	// Compile-time check that ResolverFunc implements LoadResolver
 	var _ LoadResolver = ResolverFunc{}
 	var _ LoadResolver = &ResolverFunc{}
+}
+
+func TestPackageDirBoundaryAndIndexed(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "workspace")
+	dir := filepath.Join(root, "pkg", "inner")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(parent, "BUILD"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "x.bzl")
+	if got := PackageDir(root, file, nil); got != dir {
+		t.Errorf("fallback = %q, want %q", got, dir)
+	}
+	if got := PackageDir(root, file, func(name string) bool { return name == "pkg/BUILD" }); got != filepath.Join(root, "pkg") {
+		t.Errorf("indexed = %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(root, "BUILD.bazel"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got := PackageDir(root, file, nil); got != root {
+		t.Errorf("root package = %q, want %q", got, root)
+	}
+	outside := filepath.Join(parent, "other", "x.bzl")
+	if got := PackageDir(root, outside, nil); got != filepath.Dir(outside) {
+		t.Errorf("outside = %q", got)
+	}
 }

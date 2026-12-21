@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"path/filepath"
+	"strings"
 
 	"github.com/bazelbuild/buildtools/build"
 
@@ -125,7 +126,11 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 		}
 		source := resolveLoadPath(load.Module.Value, path, workspace.root)
 		if source == "" {
-			return id, nil, nil
+			module := load.Module.Value
+			if strings.HasPrefix(module, "@") && !strings.HasPrefix(module, "@//") && !strings.HasPrefix(module, "@@//") {
+				return id, nil, nil
+			}
+			return nil, nil, nil
 		}
 		// Keep open-buffer lookup within the lexical workspace root.
 		rel, err := filepath.Rel(workspace.root, source)
