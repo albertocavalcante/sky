@@ -59,9 +59,9 @@ func TestPlainStarlarkCorpus(t *testing.T) {
 		}
 		for _, engine := range engineList() {
 			t.Run(file+"/"+engine.Name(), func(t *testing.T) {
-				out, ok := checkIdempotent(t, engine, src, filekind.KindStarlark)
-				if !ok {
-					t.Fatal("formatter rejected plain Starlark corpus")
+				out, err := checkIdempotent(t, engine, src, filekind.KindStarlark)
+				if err != nil {
+					t.Fatalf("formatter rejected plain Starlark corpus: %v", err)
 				}
 				checkOutputParses(t, engine, src, out, filekind.KindStarlark)
 				checkEquivalent(t, engine, src, out, filekind.KindStarlark)
