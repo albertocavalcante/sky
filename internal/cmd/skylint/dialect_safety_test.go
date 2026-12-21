@@ -24,7 +24,9 @@ func TestNativeRuleOnlyRunsForBazel(t *testing.T) {
 				t.Fatal(err)
 			}
 			var out, stderr bytes.Buffer
-			_ = RunWithIO(context.Background(), []string{"--disable=all", "--enable=native-java-library", "--fix", path}, nil, &out, &stderr)
+			if code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=native-java-library", "--fix", path}, nil, &out, &stderr); code != exitOK {
+				t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+			}
 			got, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
@@ -53,7 +55,9 @@ func TestIntegerDivisionFixPreservesGenericSemantics(t *testing.T) {
 	}
 	assertStarlarkTestPasses(t, path, src)
 	var out, stderr bytes.Buffer
-	_ = RunWithIO(context.Background(), []string{"--disable=all", "--enable=integer-division", "--fix", path}, nil, &out, &stderr)
+	if code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=integer-division", "--fix", path}, nil, &out, &stderr); code != exitOK {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -66,13 +70,15 @@ func TestIntegerDivisionFixPreservesGenericSemantics(t *testing.T) {
 
 func TestDictSortIsOptInAndPreservesOrderByDefault(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d_test.star")
-	src := []byte("STAGES = {\"build\": 1, \"test\": 2, \"deploy\": 3}\n\ndef test_order():\n    assert.eq(STAGES.keys(), [\"build\", \"test\", \"deploy\"])\n")
+	src := []byte("\"\"\"Stage order fixture.\"\"\"\n\nSTAGES = {\"build\": 1, \"test\": 2, \"deploy\": 3}\n\ndef test_order():\n    \"\"\"Keep stage order.\"\"\"\n    assert.eq(STAGES.keys(), [\"build\", \"test\", \"deploy\"])\n")
 	if err := os.WriteFile(path, src, 0644); err != nil {
 		t.Fatal(err)
 	}
 	assertStarlarkTestPasses(t, path, src)
 	var out, stderr bytes.Buffer
-	_ = RunWithIO(context.Background(), []string{"--fix", path}, nil, &out, &stderr)
+	if code := RunWithIO(context.Background(), []string{"--fix", path}, nil, &out, &stderr); code != exitOK {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +89,9 @@ func TestDictSortIsOptInAndPreservesOrderByDefault(t *testing.T) {
 	assertStarlarkTestPasses(t, path, got)
 	out.Reset()
 	stderr.Reset()
-	_ = RunWithIO(context.Background(), []string{"--disable=all", "--enable=unsorted-dict-items", "--fix", path}, nil, &out, &stderr)
+	if code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=unsorted-dict-items", "--fix", path}, nil, &out, &stderr); code != exitOK {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
 	got, err = os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -94,8 +102,8 @@ func TestDictSortIsOptInAndPreservesOrderByDefault(t *testing.T) {
 }
 
 func TestRuleFlagSelectionFollowsArgumentOrder(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "BUILD")
-	if err := os.WriteFile(path, []byte("print(\"hello\")\n"), 0644); err != nil {
+	path := filepath.Join(t.TempDir(), "p.bzl")
+	if err := os.WriteFile(path, []byte("def f():\n    print(\"hello\")\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -108,7 +116,14 @@ func TestRuleFlagSelectionFollowsArgumentOrder(t *testing.T) {
 	} {
 		var out, stderr bytes.Buffer
 		args := append(append([]string{}, tc.flags...), path)
-		_ = RunWithIO(context.Background(), args, nil, &out, &stderr)
+		code := RunWithIO(context.Background(), args, nil, &out, &stderr)
+		wantCode := exitOK
+		if tc.want {
+			wantCode = exitWarning
+		}
+		if code != wantCode {
+			t.Errorf("%v: exit=%d want %d stderr=%s", tc.flags, code, wantCode, stderr.String())
+		}
 		if got := strings.Contains(out.String(), "print"); got != tc.want {
 			t.Errorf("%v: stdout=%q stderr=%q", tc.flags, out.String(), stderr.String())
 		}
@@ -121,7 +136,9 @@ func TestPortableUnusedVariableStillReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, stderr bytes.Buffer
-	_ = RunWithIO(context.Background(), []string{"--disable=all", "--enable=unused-variable", path}, nil, &out, &stderr)
+	if code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=unused-variable", path}, nil, &out, &stderr); code != exitWarning {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
 	if !strings.Contains(out.String(), "unused-variable") {
 		t.Fatalf("missing portable warning: stdout=%s stderr=%s", out.String(), stderr.String())
 	}
@@ -150,7 +167,9 @@ func TestGenericUnusedLoadIsNotAutofixed(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, stderr bytes.Buffer
-	_ = RunWithIO(context.Background(), []string{"--disable=all", "--enable=load", "--fix", path}, nil, &out, &stderr)
+	if code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=load", "--fix", path}, nil, &out, &stderr); code != exitWarning || !strings.Contains(out.String(), "load") {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
