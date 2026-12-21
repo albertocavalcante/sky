@@ -124,23 +124,21 @@ def test_string_operations():
 
 ### Setup and Teardown
 
-skytest supports per-file `setup()` and `teardown()` functions:
+skytest supports per-file `setup()` and `teardown()` functions. Module globals are frozen after loading, so hooks cannot mutate a module-level dictionary:
 
 ```starlark
-# db_test.star
-
-_state = {}
+# hooks_test.star
 
 def setup():
     """Called before each test in this file."""
-    _state["connection"] = "mock_db"
+    print("setting up")
 
 def teardown():
     """Called after each test in this file."""
-    _state.clear()
+    print("cleaning up")
 
 def test_query():
-    assert.true(_state.get("connection") != None)
+    assert.eq(2 + 2, 4)
 ```
 
 ## Assert Module
@@ -225,13 +223,11 @@ def test_fails():
 ### Text Output (Default)
 
 ```
-=== RUN   test_addition
---- PASS: test_addition
-=== RUN   test_subtraction
---- PASS: test_subtraction
+FILE  math_test.star
+PASS  test_addition
+PASS  test_subtraction
 
-PASS
-2 passed, 0 failed in 0.001s
+Results: 2 passed, 0 failed, 2 total in 1 file(s)
 ```
 
 ### JSON Output
@@ -242,18 +238,21 @@ skytest -json .
 
 ```json
 {
-  "files": [
-    {
-      "file": "math_test.star",
-      "tests": [
-        {"name": "test_addition", "passed": true, "duration": "100us"},
-        {"name": "test_subtraction", "passed": true, "duration": "50us"}
-      ]
-    }
-  ],
   "passed": 2,
   "failed": 0,
-  "duration": "1ms"
+  "total": 2,
+  "files": 1,
+  "duration_ms": 1,
+  "results": [
+    {
+      "file": "math_test.star",
+      "duration_ms": 1,
+      "tests": [
+        {"name": "test_addition", "skipped": false, "xfail": false, "xpass": false, "passed": true, "duration_ms": 0},
+        {"name": "test_subtraction", "skipped": false, "xfail": false, "xpass": false, "passed": true, "duration_ms": 0}
+      ]
+    }
+  ]
 }
 ```
 
