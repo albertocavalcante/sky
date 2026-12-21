@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -123,8 +124,8 @@ func FixFiles(findings []Finding) ([]FixResult, error) {
 	}
 
 	var results []FixResult
-	for path, fileFindings := range byFile {
-		result, err := fixFile(path, fileFindings)
+	for _, path := range slices.Sorted(maps.Keys(byFile)) {
+		result, err := fixFile(path, byFile[path])
 		if err != nil {
 			return nil, fmt.Errorf("fixing %s: %w", path, err)
 		}

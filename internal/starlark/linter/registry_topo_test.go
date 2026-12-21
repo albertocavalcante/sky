@@ -25,3 +25,16 @@ func TestTopologicalSort_DisabledRequirementSkipped(t *testing.T) {
 		t.Errorf("order = %s,%s; want dep,user", got[0].Name, got[1].Name)
 	}
 }
+
+func TestTopologicalSortDeterministic(t *testing.T) {
+	a, b, c := &Rule{Name: "a"}, &Rule{Name: "b"}, &Rule{Name: "c"}
+	for _, order := range [][]*Rule{{c, b, a}, {b, a, c}, {a, c, b}} {
+		got, err := topologicalSort(order)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got[0].Name != "a" || got[1].Name != "b" || got[2].Name != "c" {
+			t.Errorf("got %s,%s,%s", got[0].Name, got[1].Name, got[2].Name)
+		}
+	}
+}

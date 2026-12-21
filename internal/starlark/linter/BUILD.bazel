@@ -18,6 +18,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/atomicfile",
+        "//internal/ci/annotation",
         "//internal/diffutil",
         "//internal/starlark/classifier",
         "//internal/starlark/filekind",

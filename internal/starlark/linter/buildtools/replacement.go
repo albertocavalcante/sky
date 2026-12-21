@@ -144,7 +144,11 @@ func (s *fixSynthesizer) compute(repls []warn.LinterReplacement) *linter.Replace
 	if start == end && text == "" {
 		return nil // the edits do not change the source
 	}
-	if start != end && s.facts.suppressedIn(lineOf(s.content, start), lineOf(s.content, end-1)) {
+	last := start
+	if end > start {
+		last = end - 1
+	}
+	if s.facts.suppressedIn(lineOf(s.content, start), lineOf(s.content, last)) {
 		return nil
 	}
 	return &linter.Replacement{Content: text, Start: start, End: end}
@@ -785,5 +789,17 @@ func trimCommon(content []byte, start, end int, text string) (int, int, string) 
 		}
 		suf += n
 	}
-	return start + pre, end - suf, text[pre : len(text)-suf]
+	trimStart, trimEnd := start+pre, end-suf
+	trimmed := text[pre : len(text)-suf]
+	// Preserve CRLF pairs even when the original edit itself starts or ends
+	// between the two bytes. Expanding the edit keeps its output identical.
+	if trimStart > 0 && trimStart < len(content) && content[trimStart-1] == '\r' && content[trimStart] == '\n' {
+		trimStart--
+		trimmed = "\r" + trimmed
+	}
+	if trimEnd > 0 && trimEnd < len(content) && content[trimEnd-1] == '\r' && content[trimEnd] == '\n' {
+		trimEnd++
+		trimmed += "\n"
+	}
+	return trimStart, trimEnd, trimmed
 }

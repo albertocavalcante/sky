@@ -305,3 +305,17 @@ func TestSarifLineMatchesScan(t *testing.T) {
 		}
 	}
 }
+
+func TestRelativeRejectsEmptyPath(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := New(filepath.Dir(cwd), LFLines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel, reason := report.relative(""); rel != "" || reason == "" {
+		t.Errorf("empty path resolved to %q, reason %q", rel, reason)
+	}
+}

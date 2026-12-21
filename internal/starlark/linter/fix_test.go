@@ -1,6 +1,8 @@
 package linter
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -203,5 +205,24 @@ func TestFixResult_DiffNoTrailingNewline(t *testing.T) {
 	want := "--- a/f.bzl\n+++ b/f.bzl\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+b\n"
 	if got := r.Diff(); got != want {
 		t.Errorf("Diff() =\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestFixFilesOrder(t *testing.T) {
+	dir := t.TempDir()
+	var findings []Finding
+	for _, name := range []string{"z.star", "a.star"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		findings = append(findings, Finding{FilePath: path, Replacement: &Replacement{Start: 0, End: 1, Content: "y"}})
+	}
+	got, err := FixFiles(findings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || filepath.Base(got[0].Path) != "a.star" || filepath.Base(got[1].Path) != "z.star" {
+		t.Errorf("order = %+v", got)
 	}
 }

@@ -278,6 +278,8 @@ func matchGlob(pattern, str string) bool {
 // topologicalSort sorts rules so dependencies come before dependents.
 // Returns an error if a dependency cycle is detected.
 func topologicalSort(rules []*Rule) ([]*Rule, error) {
+	rules = slices.Clone(rules)
+	sortutil.ByName(rules, func(r *Rule) string { return r.Name })
 	// Build adjacency map and in-degree count
 	deps := make(map[string][]*Rule)  // rule -> rules that depend on it
 	inDegree := make(map[string]int)  // rule -> number of dependencies

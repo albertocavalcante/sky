@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/ci/annotation"
 	"github.com/albertocavalcante/sky/internal/mdfence"
 )
 
@@ -150,16 +151,10 @@ func (h *GitHubHandler) writeOutputs(results *TestResults) error {
 
 // EscapeData escapes a workflow command message.
 func EscapeData(s string) string {
-	s = strings.ReplaceAll(s, "%", "%25")
-	s = strings.ReplaceAll(s, "\r", "%0D")
-	s = strings.ReplaceAll(s, "\n", "%0A")
-	return s
+	return annotation.EscapeData(s)
 }
 
 // EscapeProperty escapes a workflow command property value.
 func EscapeProperty(s string) string {
-	s = EscapeData(s)
-	s = strings.ReplaceAll(s, ":", "%3A")
-	s = strings.ReplaceAll(s, ",", "%2C")
-	return s
+	return annotation.EscapeProperty(s)
 }

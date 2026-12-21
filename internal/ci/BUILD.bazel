@@ -12,6 +12,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/ci",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/ci/annotation",
         "//internal/mdfence",
         "//internal/skyconfig",
     ],

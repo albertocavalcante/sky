@@ -1,0 +1,8 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "annotation",
+    srcs = ["escape.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/ci/annotation",
+    visibility = ["//:__subpackages__"],
+)
