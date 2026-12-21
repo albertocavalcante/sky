@@ -16,6 +16,11 @@ type ParsedDocstring struct {
 	// Args maps parameter names to their descriptions.
 	Args map[string]string
 
+	// ArgsText is free text in the Args section that is not a "name:" entry
+	// (lines before the first entry), joined by newlines; blank lines between
+	// paragraphs are kept.
+	ArgsText string
+
 	// Returns is the return value description.
 	Returns string
 
@@ -24,6 +29,10 @@ type ParsedDocstring struct {
 
 	// Raises maps exception types to their descriptions.
 	Raises map[string]string
+
+	// RaisesText is free text in the Raises section that is not a "type:"
+	// entry, joined by newlines.
+	RaisesText string
 
 	// Example contains example code.
 	Example string
@@ -82,7 +91,7 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 
 		case "args", "arguments", "parameters":
 			// Don't TrimSpace - parseArgsSection needs indentation to detect arg boundaries
-			parsed.Args = parseArgsSection(content)
+			parsed.Args, parsed.ArgsText = parseEntries(content)
 
 		case "returns", "return":
 			parsed.Returns = dedentDocstring(content)
@@ -92,7 +101,7 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 
 		case "raises", "throws":
 			// Don't TrimSpace - parseArgsSection needs indentation to detect arg boundaries
-			parsed.Raises = parseArgsSection(content)
+			parsed.Raises, parsed.RaisesText = parseEntries(content)
 
 		case "example", "examples":
 			parsed.Example = dedentDocstring(content)
@@ -198,7 +207,15 @@ func splitSummaryDescription(text string) []string {
 
 // parseArgsSection parses an Args: section into name->description map.
 func parseArgsSection(content string) map[string]string {
+	args, _ := parseEntries(content)
+	return args
+}
+
+// parseEntries parses an Args:/Raises: section into a name->description map
+// and the free text that precedes the first entry.
+func parseEntries(content string) (map[string]string, string) {
 	args := make(map[string]string)
+	var text []string
 
 	lines := strings.Split(content, "\n")
 	var currentArg string
@@ -207,6 +224,10 @@ func parseArgsSection(content string) map[string]string {
 
 	for _, line := range lines {
 		if strings.TrimSpace(line) == "" {
+			// A blank line inside the leading free text separates paragraphs.
+			if currentArg == "" && len(text) > 0 {
+				text = append(text, "")
+			}
 			continue
 		}
 
@@ -250,6 +271,9 @@ func parseArgsSection(content string) map[string]string {
 				currentDesc.WriteString(" ")
 			}
 			currentDesc.WriteString(trimmed)
+		} else {
+			// Free text before the first entry.
+			text = append(text, trimmed)
 		}
 	}
 
@@ -258,7 +282,7 @@ func parseArgsSection(content string) map[string]string {
 		args[currentArg] = strings.TrimSpace(currentDesc.String())
 	}
 
-	return args
+	return args, strings.TrimRight(strings.Join(text, "\n"), "\n")
 }
 
 // typedArgRegex matches the Google-style "name (type)" form.
@@ -277,7 +301,7 @@ func (p *ParsedDocstring) HasDocumentation() bool {
 	if p == nil {
 		return false
 	}
-	return p.Summary != "" || p.Description != "" || len(p.Args) > 0 ||
-		p.Returns != "" || p.Yields != "" || len(p.Raises) > 0 || p.Example != "" ||
+	return p.Summary != "" || p.Description != "" || p.ArgsText != "" || len(p.Args) > 0 ||
+		p.Returns != "" || p.Yields != "" || p.RaisesText != "" || len(p.Raises) > 0 || p.Example != "" ||
 		p.Note != "" || p.Warning != "" || p.Todo != "" || p.SeeAlso != "" || p.Deprecated != ""
 }

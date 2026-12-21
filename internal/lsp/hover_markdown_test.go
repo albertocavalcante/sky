@@ -48,3 +48,22 @@ func TestFunctionHoverInlineDescriptionsFlattenBlocks(t *testing.T) {
 		t.Errorf("unsafe return: %s", got)
 	}
 }
+
+// #416: free text in Args: stays visible on hover.
+func TestFunctionHoverShowsArgsFreeText(t *testing.T) {
+	got := formatFunctionHover(docgen.FunctionDoc{Name: "f", Parsed: docgen.ParseDocstring("Sum.\n\nArgs:\n  See the <guide>.\n  a: first\n")})
+	for _, want := range []string{"See the &lt;guide>.", "- `a`: first"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
+	}
+}
+
+// An unclosed fence in Args free text must not swallow the entries after it.
+func TestFunctionHoverClosesFenceInArgsFreeText(t *testing.T) {
+	got := formatFunctionHover(docgen.FunctionDoc{Name: "f", Parsed: docgen.ParseDocstring("Sum.\n\nArgs:\n  ```\n  text\n  a: first\n")})
+	i := strings.Index(got, "- `a`")
+	if i < 0 || strings.Count(got[:i], "```")%2 != 0 {
+		t.Errorf("fence open before entries: %s", got)
+	}
+}

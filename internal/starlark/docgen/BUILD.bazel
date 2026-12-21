@@ -22,6 +22,7 @@ go_test(
     name = "docgen_test",
     srcs = [
         "docgen_test.go",
+        "freetext_test.go",
         "regress_test.go",
         "render_test.go",
     ],

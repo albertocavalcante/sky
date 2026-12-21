@@ -102,6 +102,9 @@ func ExtractFile(filename string, src []byte, opts Options) (*ModuleDoc, error) 
 
 	doc := &ModuleDoc{
 		File: filename,
+		// Non-nil so empty lists encode as [] in JSON, not null.
+		Functions: []FunctionDoc{},
+		Globals:   []GlobalDoc{},
 	}
 
 	// Extract module docstring (first statement if it's a string)
@@ -159,6 +162,7 @@ func extractFunctionDoc(def *syntax.DefStmt) FunctionDoc {
 		Name:      def.Name.Name,
 		Line:      int(def.Def.Line),
 		IsPrivate: strings.HasPrefix(def.Name.Name, "_"),
+		Params:    []ParamDoc{},
 	}
 
 	// Extract parameters

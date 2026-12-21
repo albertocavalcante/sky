@@ -285,3 +285,25 @@ func TestRun_BadFormatKeepsExistingOutput(t *testing.T) {
 		t.Errorf("unexpected leftover files: %v", entries)
 	}
 }
+
+// #416: the JSON output keeps Args free text and writes empty lists as [].
+func TestJSONFreeTextAndEmptyGlobals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "d.bzl")
+	src := "def f(a):\n    \"\"\"Sum.\n\n    Args:\n      See the guide for details.\n      a: first\n    \"\"\"\n    pass\n"
+	if err := os.WriteFile(path, []byte(src), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"-format", "json", path}, nil, &out, &stderr); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
+	got := out.String()
+	for _, want := range []string{`"ArgsText": "See the guide for details."`, `"Globals": []`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
+	}
+	if strings.Contains(got, "null") {
+		t.Errorf("null in %s", got)
+	}
+}

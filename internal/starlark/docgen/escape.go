@@ -168,6 +168,10 @@ func escapeBlock(s string) string {
 		closedFence = false
 	}
 	flush()
+	if fence != "" {
+		// An unclosed fence would swallow whatever the caller renders next.
+		out = append(out, fence)
+	}
 	return strings.Join(out, "\n")
 }
 
