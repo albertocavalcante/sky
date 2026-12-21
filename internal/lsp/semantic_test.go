@@ -750,3 +750,29 @@ func TestSemanticTokensPreservedOnSyntaxErrorRegression(t *testing.T) {
 		t.Fatal("syntax error erased tokens from valid preceding line")
 	}
 }
+
+func TestSemanticFallbackUsesUTF16AndSkipsStringContents(t *testing.T) {
+	content := "if True:\r\n    value = \"😀if\" # 😀 note\r\n    broken = (\r\n"
+	tokens := tokenizeContent(content)
+	foundComment, foundString := false, false
+	for _, token := range tokens {
+		if token.Line == 1 && token.Type == TokenString {
+			foundString = true
+			if token.StartChar != 12 || token.Length != 6 {
+				t.Errorf("string token: %+v", token)
+			}
+		}
+		if token.Line == 1 && token.Type == TokenComment {
+			foundComment = true
+			if token.StartChar != 19 || token.Length != 9 {
+				t.Errorf("comment token: %+v", token)
+			}
+		}
+		if token.Line == 1 && token.Type == TokenKeyword {
+			t.Errorf("keyword inside string: %+v", token)
+		}
+	}
+	if !foundComment || !foundString {
+		t.Fatalf("missing tokens: %+v", tokens)
+	}
+}
