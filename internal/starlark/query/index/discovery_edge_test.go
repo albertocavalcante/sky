@@ -130,3 +130,26 @@ func TestDiscoverSymlinks(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscoverExplicitHiddenRecursiveAndSymlinkPackage(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, ".sky/sub/a.star", "real/a.star")
+	check := func(t *testing.T, pattern, want string) {
+		t.Helper()
+		files, err := Discover(pattern, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected := filepath.Join(root, want)
+		if len(files) != 1 || files[0] != expected {
+			t.Errorf("%s: got %v, want %s", pattern, files, expected)
+		}
+	}
+	t.Run("hidden", func(t *testing.T) { check(t, ".sky/**/*.star", ".sky/sub/a.star") })
+	t.Run("symlink", func(t *testing.T) {
+		if err := os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "link")); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		check(t, "//link/...", "link/a.star")
+	})
+}

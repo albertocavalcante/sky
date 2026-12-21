@@ -324,3 +324,14 @@ func TestParse_Errors(t *testing.T) {
 		})
 	}
 }
+
+func TestParsePreservesRegexEscapes(t *testing.T) {
+	expr, err := Parse(`filter("foo\.bar\d+\(", //...)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := expr.(*CallExpr).Args[0].(*StringExpr).Value
+	if want := `foo\.bar\d+\(`; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

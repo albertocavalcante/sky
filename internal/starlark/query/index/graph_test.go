@@ -19,6 +19,7 @@ func TestModuleToPath(t *testing.T) {
 		{"@repo//lib:utils.bzl", ""}, // external repos not supported
 		{"", ""},
 		{"//:utils.bzl", "utils.bzl"},
+		{"./utils.bzl", "utils.bzl"},
 	}
 
 	for _, tt := range tests {
@@ -241,5 +242,20 @@ func TestIndexOrderIsDeterministic(t *testing.T) {
 	files := idx.Files()
 	if !sort.SliceIsSorted(files, func(i, j int) bool { return files[i].Path < files[j].Path }) {
 		t.Error("Files() is not sorted by path")
+	}
+}
+
+func TestAllLoadsDeduplicatesModuleSpellings(t *testing.T) {
+	g := &LoadGraph{Forward: map[string][]string{"a.bzl": {"./b.bzl", "//:b.bzl"}, "b.bzl": {"//:c.bzl"}}}
+	got := g.AllLoads("a.bzl")
+	if len(got) != 2 {
+		t.Errorf("got %v, want b and c once", got)
+	}
+}
+
+func TestDetectCyclesDotPaths(t *testing.T) {
+	g := &LoadGraph{Forward: map[string][]string{"a.bzl": {"./b.bzl"}, "b.bzl": {"./a.bzl"}}}
+	if got := g.DetectCycles(); len(got) != 1 {
+		t.Errorf("cycles = %v", got)
 	}
 }

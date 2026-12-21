@@ -188,7 +188,7 @@ func (idx *Index) Clear() {
 //   - "*.star"         - glob in current directory
 //   - "**/*.bzl"       - recursive glob
 func (idx *Index) MatchFiles(pattern string) []*File {
-	pattern = normalizeLookup(pattern)
+	pattern = strings.TrimPrefix(normalizeLookup(pattern), "./")
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 
@@ -215,7 +215,7 @@ func (idx *Index) MatchFiles(pattern string) []*File {
 	// Handle //path:file pattern (label-style specific file)
 	if strings.HasPrefix(pattern, "//") && strings.Contains(pattern, ":") {
 		path := strings.TrimPrefix(pattern, "//")
-		path = strings.Replace(path, ":", "/", 1)
+		path = strings.TrimPrefix(strings.Replace(path, ":", "/", 1), "/")
 		if f, ok := idx.files[path]; ok {
 			result = append(result, f)
 		}

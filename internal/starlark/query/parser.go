@@ -200,6 +200,7 @@ func (p *parser) parseString() (Expr, error) {
 			case '"':
 				sb.WriteByte('"')
 			default:
+				sb.WriteByte('\\')
 				sb.WriteByte(next)
 			}
 			p.pos++

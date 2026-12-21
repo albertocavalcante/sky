@@ -35,7 +35,19 @@ func discoverBazelPattern(pattern string, root string) ([]string, error) {
 		// Recursive pattern: //pkg/...
 		pkg := strings.TrimSuffix(pattern, "/...")
 		searchPath := filepath.Join(root, pkg)
-		return discoverRecursive(searchPath)
+		resolved, err := filepath.EvalSymlinks(searchPath)
+		if err != nil {
+			return nil, err
+		}
+		files, err := discoverRecursive(resolved)
+		for i, file := range files {
+			rel, relErr := filepath.Rel(resolved, file)
+			if relErr != nil {
+				return nil, relErr
+			}
+			files[i] = filepath.Join(searchPath, rel)
+		}
+		return files, err
 	} else if pattern == "..." {
 		// Root recursive pattern: //...
 		return discoverRecursive(root)
@@ -149,6 +161,12 @@ func discoverInDirectory(dir string) ([]string, error) {
 // root-relative slash path matches pattern.
 func discoverRecursiveGlob(root string, pattern string) ([]string, error) {
 	var files []string
+	explicitHidden := make(map[string]bool)
+	for _, part := range strings.Split(filepath.ToSlash(pattern), "/") {
+		if strings.HasPrefix(part, ".") && !hasGlobMeta(part) {
+			explicitHidden[part] = true
+		}
+	}
 
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
@@ -157,7 +175,7 @@ func discoverRecursiveGlob(root string, pattern string) ([]string, error) {
 
 		if entry.IsDir() {
 			// Skip hidden directories, but never the walk root itself.
-			if path != root && strings.HasPrefix(entry.Name(), ".") {
+			if path != root && strings.HasPrefix(entry.Name(), ".") && !explicitHidden[entry.Name()] {
 				return filepath.SkipDir
 			}
 			return nil

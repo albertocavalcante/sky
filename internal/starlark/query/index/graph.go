@@ -196,10 +196,14 @@ func (g *LoadGraph) collectLoads(file string, visited map[string]bool, result *[
 	}
 
 	for _, module := range modules {
-		if visited[module] {
+		key := moduleToPath(module)
+		if key == "" {
+			key = module
+		}
+		if visited[key] {
 			continue
 		}
-		visited[module] = true
+		visited[key] = true
 		*result = append(*result, module)
 
 		// Recursively collect loads from modules that are also indexed files.
@@ -221,6 +225,8 @@ func moduleToPath(module string) string {
 	if len(module) > 0 && module[0] == '@' {
 		return ""
 	}
+
+	module = strings.TrimPrefix(module, "./")
 
 	// Remove leading //
 	if len(module) >= 2 && module[:2] == "//" {
