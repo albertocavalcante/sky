@@ -143,7 +143,7 @@ The CLI `--enable` and `--disable` options apply after the configuration file. U
 
 ## Check Configuration
 
-`skycheck` reads `[check]` from the unified configuration. Set `warnings_as_errors = true` to promote warnings, then use `[check.severity]` keys `unknown_name` and `unused` to override individual codes with `"error"` or `"warning"`. CLI `--warnings-as-errors=false` and `--severity=unknown-name=warning` override their respective project settings; within each source, code-specific settings take precedence over the global setting.
+`skycheck` reads `[check]` from the unified configuration. Set `warnings_as_errors = true` to promote warnings, then use `[check.severity]` keys `unknown_name`, `unused` and `rejected_syntax` to override individual codes with `"error"` or `"warning"`. CLI `--warnings-as-errors=false` and `--severity=unknown-name=warning` override their respective project settings; within each source, code-specific settings take precedence over the global setting.
 
 ## TOML Configuration Reference
 

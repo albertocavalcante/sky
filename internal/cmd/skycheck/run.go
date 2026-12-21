@@ -31,6 +31,10 @@ const (
 	exitWarning = 2
 )
 
+// severityCodes are the diagnostic codes whose severity can be overridden, in
+// the order their configured levels are validated.
+var severityCodes = []string{"unknown-name", "unused", "rejected-syntax"}
+
 // Run executes skycheck with the given arguments.
 // Returns exit code.
 func Run(args []string) int {
@@ -61,10 +65,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.BoolVar(&quietFlag, "quiet", false, "only output errors, suppress warnings")
 	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
 	fs.BoolVar(&warningErrors, "warnings-as-errors", false, "treat warnings as errors")
-	fs.Func("severity", "override a warning code as error or warning (code=level; repeatable)", func(value string) error {
+	fs.Func("severity", "report unknown-name, unused or rejected-syntax as error or warning (code=level; repeatable)", func(value string) error {
 		code, level, ok := strings.Cut(value, "=")
-		if !ok || (code != "unknown-name" && code != "unused") || (level != "error" && level != "warning") {
-			return fmt.Errorf("invalid severity %q (expected unknown-name=error or unused=warning)", value)
+		if !ok || !slices.Contains(severityCodes, code) || (level != "error" && level != "warning") {
+			return fmt.Errorf("invalid severity %q (expected code=error or code=warning, with code one of %s)", value, strings.Join(severityCodes, ", "))
 		}
 		severityFlags[code] = level
 		return nil
@@ -86,6 +90,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "    and skytest files get assert, json and struct)")
 		cli.Writeln(stderr, "  - Unused local variables")
 		cli.Writeln(stderr, "  - Parse errors")
+		cli.Writeln(stderr, "  - Syntax that Bazel rejects in the file's kind, such as def in BUILD")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
@@ -137,8 +142,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			globalWarningErrors = warningErrors
 		}
 	})
-	levels := map[string]string{"unknown-name": cfg.Check.Severity.UnknownName, "unused": cfg.Check.Severity.Unused}
-	for _, code := range []string{"unknown-name", "unused"} {
+	levels := map[string]string{"unknown-name": cfg.Check.Severity.UnknownName, "unused": cfg.Check.Severity.Unused, "rejected-syntax": cfg.Check.Severity.RejectedSyntax}
+	for _, code := range severityCodes {
 		level := levels[code]
 		if level != "" && level != "error" && level != "warning" {
 			cli.Writef(stderr, "skycheck: invalid severity for %s: %q\n", code, level)

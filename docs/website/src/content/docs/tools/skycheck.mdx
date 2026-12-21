@@ -7,7 +7,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 # skycheck
 
-A static analysis tool for Starlark files that checks for undefined names, unused variables, and parse errors without executing the code.
+A static analysis tool for Starlark files that checks for undefined names, unused variables, parse errors, and syntax that Bazel rejects, without executing the code.
 
 ## Installation
 
@@ -36,7 +36,7 @@ skycheck --quiet file.star
 
 ## Warning severity
 
-`--warnings-as-errors` promotes all warnings; pass `--warnings-as-errors=false` to disable that setting from the project config. Repeat `--severity=unknown-name=error` or `--severity=unused=warning` to override individual warning codes. CLI values override project values; within each source, per-code settings take precedence over the global setting. Severity is applied before `--quiet` and is reflected in text, JSON, SARIF, and the exit code.
+`--warnings-as-errors` promotes all warnings; pass `--warnings-as-errors=false` to disable that setting from the project config. Repeat `--severity=unknown-name=error` or `--severity=unused=warning` to override individual codes. The codes are `unknown-name`, `unused` and `rejected-syntax`, which is an error by default. CLI values override project values; within each source, per-code settings take precedence over the global setting. Severity is applied before `--quiet` and is reflected in text, JSON, SARIF, and the exit code.
 
 ```toml
 [check]
@@ -45,6 +45,7 @@ warnings_as_errors = false
 [check.severity]
 unknown_name = "error"
 unused = "warning"
+rejected_syntax = "error"
 ```
 
 The same settings are accepted in `config.sky` and `sky.star` as nested dictionaries.
@@ -126,6 +127,37 @@ def broken(
     # Missing closing parenthesis - parse error
 ```
 
+### Syntax Bazel rejects
+
+Some valid Starlark fails as soon as Bazel loads the file. skycheck reports
+it as a `rejected-syntax` error:
+
+| Files | Rejected |
+|-------|----------|
+| `BUILD`, `WORKSPACE` | Top-level `if` and `for`, `def`, `lambda`, and `*args` and `**kwargs` in calls |
+| `MODULE.bazel`, `REPO.bazel`, `VENDOR.bazel` | The same, and `load()`. `MODULE.bazel` allows `**` before a literal dict: `tag(**{"a": 1})` |
+| `.bzl`, `.scl` | `load()` after any other statement, except a docstring or other bare string |
+| All of these | Bytes literals such as `b"abc"` |
+
+`bytes`, `chr` and `ord` are not Bazel builtins either. They are treated like
+any other unknown name in the file, so they are only a warning in `.bzl`
+files: Buck2 `.bzl` files, which skycheck cannot tell apart, have `chr` and
+`ord`. Buck2 `BUCK` and `.bxl` files and plain Starlark files do not get these
+rules. The rules come from the sources of Bazel 7.7.3, 8.9.0 and 9.3.2.
+
+skycheck knows a file by its name only. Every `BUILD` file is checked as
+Bazel's, including those of other build systems such as Please, which allows
+`def` and `for` there. Every `.bzl` file is checked as Bazel's too, although
+Buck2 allows a late `load()`. In such a repository, make these findings
+warnings, which exit with 2, not 1:
+
+```bash
+skycheck --severity=rejected-syntax=warning .
+```
+
+The project config accepts `rejected_syntax = "warning"` under
+`[check.severity]`. The editor diagnostics of skyls do not use this setting.
+
 ## Predeclared names
 
 Every file is checked against the names its host binds before the file
@@ -163,7 +195,7 @@ and modules as values, such as `CcInfo` or `RunInfo`, so there every unknown
 name is an `unknown-name` warning. `MODULE.bazel`, `REPO.bazel`,
 `VENDOR.bazel` and `.scl` have small fixed APIs, so an unknown name there is
 an error. Bazel 9 requires `--experimental_enable_scl_dialect` to load `.scl`
-files; skycheck checks names but does not enforce all `.scl` syntax restrictions.
+files; skycheck does not enforce every `.scl` syntax restriction.
 
 A misspelt name gets a suggestion drawn from the predeclared names, the
 core builtins and the file's own names, such as
@@ -292,6 +324,7 @@ $ skycheck --json lib.star
 | `unknown-name` | Warning | Reference to a name that is not defined, loaded or a known builtin, where the host may still provide it: a name called outside function bodies in Bazel `BUILD` and `WORKSPACE` files and Buck2 `BUCK` files, any name in Bazel `.bzl` and Buck2 `.bxl` files |
 | `unused` | Warning | Local variable defined but never used |
 | `parse-error` | Error | Syntax error in the file |
+| `rejected-syntax` | Error | Syntax that Bazel rejects in this kind of file. See [Syntax Bazel rejects](#syntax-bazel-rejects) |
 
 ## CI Integration
 

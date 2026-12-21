@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "checker.go",
         "environment.go",
+        "syntaxrules.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/checker",
     visibility = ["//:__subpackages__"],

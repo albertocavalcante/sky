@@ -50,7 +50,7 @@ type Config struct {
 	Lint LintConfig `json:"lint" toml:"lint"`
 }
 
-// CheckConfig controls skycheck warning severity.
+// CheckConfig controls skycheck diagnostic severity.
 type CheckConfig struct {
 	WarningsAsErrors bool          `json:"warnings_as_errors" toml:"warnings_as_errors"`
 	Severity         CheckSeverity `json:"severity" toml:"severity"`
@@ -60,6 +60,9 @@ type CheckConfig struct {
 type CheckSeverity struct {
 	UnknownName string `json:"unknown_name" toml:"unknown_name"`
 	Unused      string `json:"unused" toml:"unused"`
+
+	// RejectedSyntax covers syntax that Bazel rejects in the kind of file.
+	RejectedSyntax string `json:"rejected_syntax" toml:"rejected_syntax"`
 }
 
 // TestConfig contains test runner configuration.

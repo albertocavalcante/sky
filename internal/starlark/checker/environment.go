@@ -36,8 +36,18 @@ func OptionsFor(p builtins.EnvironmentProvider, dialectName string, kind filekin
 
 // WithEnvironment returns a copy of the options whose predeclared names
 // include the environment's names. The copy is as open as the more open of
-// the options and the environment.
+// the options and the environment. Core names the host does not bind are
+// removed, and the environment's syntax rules, if any, replace the options'.
 func (o Options) WithEnvironment(env builtins.Environment) Options {
+	if len(env.MissingCore) > 0 {
+		o.Universal = maps.Clone(o.Universal)
+		for _, name := range env.MissingCore {
+			delete(o.Universal, name)
+		}
+	}
+	if env.Syntax != (builtins.SyntaxRules{}) {
+		o.Syntax = env.Syntax
+	}
 	predeclared := make(map[string]bool, len(o.Predeclared)+len(env.Names))
 	maps.Copy(predeclared, o.Predeclared)
 	for _, name := range env.Names {
@@ -45,12 +55,13 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 	}
 	o.Predeclared = predeclared
 	o.Openness = max(o.Openness, env.Openness)
-	if env.TopLevelControl || env.GlobalReassign || env.LoadBindsGlobally {
+	if env.Syntax.NoControl || env.GlobalReassign || env.LoadBindsGlobally {
 		opts := syntax.FileOptions{Set: true}
 		if o.FileOptions != nil {
 			opts = *o.FileOptions
 		}
-		opts.TopLevelControl = opts.TopLevelControl || env.TopLevelControl
+		// rejectedSyntax reports these statements, so the resolver must not.
+		opts.TopLevelControl = opts.TopLevelControl || env.Syntax.NoControl
 		opts.GlobalReassign = opts.GlobalReassign || env.GlobalReassign
 		opts.LoadBindsGlobally = opts.LoadBindsGlobally || env.LoadBindsGlobally
 		o.FileOptions = &opts
