@@ -83,9 +83,9 @@
     "file": "bazel/build/whitespace_messy.BUILD.txt",
     "engine": "cst",
     "oracle": "buildifier",
-    "reason": "Tab indentation is kept (buildifier re-indents with four spaces) and trailing blank lines at end of file are not removed",
-    "issue": "#149, #150",
-    "output_sha256": "17acd246789314d5105fd2cd910c471c680e0f4e8f13258bf94f7261ba57e22c"
+    "reason": "Tab indentation is kept (buildifier re-indents with four spaces)",
+    "issue": "#149",
+    "output_sha256": "aed17e88f2a8aa0264a3fa1bcdf4fa02972a8135e40c6b70c0e858fbf630596b"
   },
   {
     "file": "bazel/bzl/blank_lines_messy.bzl.txt",
