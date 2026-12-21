@@ -19,7 +19,7 @@ type GitHubHandler struct {
 // Handle processes test results for GitHub Actions.
 func (h *GitHubHandler) Handle(results *TestResults, stdout, stderr io.Writer) error {
 	// Output annotations for test failures
-	if h.Config.Annotations {
+	if h.Config.Annotations && !h.Config.Quiet {
 		h.writeAnnotations(results, stdout)
 	}
 

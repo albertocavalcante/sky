@@ -12,6 +12,16 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
 )
 
+func TestRejectsExtraInputFiles(t *testing.T) {
+	for _, args := range [][]string{{"one.json", "two.json"}, {"--demo", "one.json"}} {
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), args, nil, &stdout, &stderr)
+		if code != exitError {
+			t.Fatalf("%v: exit %d: %s", args, code, stderr.String())
+		}
+	}
+}
+
 func TestRun_Version(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := RunWithIO(context.Background(), []string{"-version"}, nil, &stdout, &stderr)

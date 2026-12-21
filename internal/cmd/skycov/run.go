@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
+	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
 	"github.com/albertocavalcante/sky/internal/version"
@@ -16,7 +17,7 @@ import (
 
 // Exit codes
 const (
-	exitOK       = 0
+	exitOK       = cli.ExitOK
 	exitBelowMin = 1
 	exitError    = 2
 )
@@ -50,39 +51,29 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	fs.BoolVar(&demoFlag, "demo", false, "show a built-in sample report instead of reading coverage data")
 
 	fs.Usage = func() {
-		writeln(stderr, "Usage: skycov [flags] <coverage-data>")
-		writeln(stderr)
-		writeln(stderr, "Coverage reporter for Starlark code.")
-		writeln(stderr)
-		writeln(stderr, "NOTE: Coverage collection requires starlark-go-x instrumentation,")
-		writeln(stderr, "which is not yet implemented. This tool currently processes")
-		writeln(stderr, "coverage data files or demonstrates the report formats.")
-		writeln(stderr)
-		writeln(stderr, "Output Formats:")
-		writeln(stderr, "  text      Human-readable summary (default)")
-		writeln(stderr, "  json      JSON format for tooling")
-		writeln(stderr, "  html      HTML report with line coverage visualization")
-		writeln(stderr, "  cobertura Cobertura XML for CI (Jenkins, GitLab, etc.)")
-		writeln(stderr, "  lcov      LCOV tracefile for genhtml and IDEs")
-		writeln(stderr)
-		writeln(stderr, "Flags:")
+		cli.Writeln(stderr, "Usage: skycov [flags] <coverage-data>")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Coverage reporter for Starlark code.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Collect coverage with skytest, then convert the JSON profile into a report.")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Output Formats:")
+		cli.Writeln(stderr, "  text      Human-readable summary (default)")
+		cli.Writeln(stderr, "  json      JSON format for tooling")
+		cli.Writeln(stderr, "  html      HTML report with line coverage visualization")
+		cli.Writeln(stderr, "  cobertura Cobertura XML for CI (Jenkins, GitLab, etc.)")
+		cli.Writeln(stderr, "  lcov      LCOV tracefile for genhtml and IDEs")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
-		writeln(stderr)
-		writeln(stderr, "Examples:")
-		writeln(stderr, "  skycov coverage.json               # Display text report")
-		writeln(stderr, "  skycov -format=cobertura -o cov.xml coverage.json")
-		writeln(stderr, "  skycov -min=80 coverage.json       # Fail if < 80% coverage")
-		writeln(stderr)
-		writeln(stderr, "Future Usage (once starlark-go-x supports coverage):")
-		writeln(stderr, "  skytest --coverage tests/          # Generate coverage data")
-		writeln(stderr, "  skycov coverage.json               # Process results")
-		writeln(stderr)
-		writeln(stderr, "starlark-go-x API Required:")
-		writeln(stderr, "  The Collector interface in internal/starlark/coverage defines")
-		writeln(stderr, "  the instrumentation hooks needed in starlark-go-x:")
-		writeln(stderr, "  - BeforeExec(filename, line)   # Called before each statement")
-		writeln(stderr, "  - EnterFunction(filename, name, line)")
-		writeln(stderr, "  - Thread.SetCoverageCollector(c)")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "Examples:")
+		cli.Writeln(stderr, "  skycov coverage.json               # Display text report")
+		cli.Writeln(stderr, "  skycov -format=cobertura -o cov.xml coverage.json")
+		cli.Writeln(stderr, "  skycov -min=80 coverage.json       # Fail if < 80% coverage")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "  skytest --coverage --coverprofile=coverage.json -r tests/")
+		cli.Writeln(stderr, "  skycov coverage.json               # Process results")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -93,14 +84,14 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	}
 
 	if versionFlag {
-		writef(stdout, "skycov %s\n", version.String())
+		cli.Writef(stdout, "skycov %s\n", version.String())
 		return exitOK
 	}
 
 	// A NaN, infinite or out-of-range minimum would make every comparison
 	// false and silently disable the gate.
 	if err := skyconfig.ValidateCoverageThreshold(minFlag); err != nil {
-		writef(stderr, "skycov: -min: %v\n", err)
+		cli.Writef(stderr, "skycov: -min: %v\n", err)
 		return exitError
 	}
 
@@ -118,32 +109,39 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	case "lcov":
 		reporter = &coverage.LCOVReporter{}
 	default:
-		writef(stderr, "skycov: unknown format %q\n", formatFlag)
+		cli.Writef(stderr, "skycov: unknown format %q\n", formatFlag)
 		return exitError
 	}
 
 	inputFiles := fs.Args()
+	if len(inputFiles) > 1 {
+		cli.Writeln(stderr, "skycov: expected at most one coverage data file")
+		return exitError
+	}
+	if demoFlag && len(inputFiles) != 0 {
+		cli.Writeln(stderr, "skycov: --demo cannot be combined with a coverage data file")
+		return exitError
+	}
 	var report *coverage.Report
 
 	switch {
 	case demoFlag:
 		if minFlag > 0 {
-			writeln(stderr, "skycov: -min cannot be combined with --demo")
+			cli.Writeln(stderr, "skycov: -min cannot be combined with --demo")
 			return exitError
 		}
 		report = demoReport()
 	case len(inputFiles) == 0:
-		writeln(stderr, "skycov: missing coverage data file (use --demo to show sample output)")
+		cli.Writeln(stderr, "skycov: missing coverage data file (use --demo to show sample output)")
 		fs.Usage()
 		return exitError
 	default:
 		var err error
 		report, err = loadCoverageData(inputFiles[0])
 		if err != nil {
-			writef(stderr, "skycov: %v\n", err)
-			writeln(stderr)
-			writeln(stderr, "Note: Coverage collection is not yet implemented.")
-			writeln(stderr, "Run 'skycov --help' for more information.")
+			cli.Writef(stderr, "skycov: %v\n", err)
+			cli.Writeln(stderr)
+			cli.Writeln(stderr, "Run 'skycov --help' for more information.")
 			return exitError
 		}
 	}
@@ -151,16 +149,16 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	// Render fully in memory so a render error never leaves a partial file.
 	var buf bytes.Buffer
 	if err := reporter.Report(&buf, report); err != nil {
-		writef(stderr, "skycov: %v\n", err)
+		cli.Writef(stderr, "skycov: %v\n", err)
 		return exitError
 	}
 	if outputFlag != "" {
 		if err := writeFileAtomic(outputFlag, buf.Bytes()); err != nil {
-			writef(stderr, "skycov: %v\n", err)
+			cli.Writef(stderr, "skycov: %v\n", err)
 			return exitError
 		}
 	} else if _, err := stdout.Write(buf.Bytes()); err != nil {
-		writef(stderr, "skycov: %v\n", err)
+		cli.Writef(stderr, "skycov: %v\n", err)
 		return exitError
 	}
 
@@ -168,11 +166,11 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	report.Compute()
 	// Like sky-ci, a report with no measured lines is "unavailable", not 100%.
 	if minFlag > 0 && report.TotalLines == 0 {
-		writef(stderr, "skycov: -min=%.1f set but coverage unavailable: no lines were measured in %s\n", minFlag, inputFiles[0])
+		cli.Writef(stderr, "skycov: -min=%.1f set but coverage unavailable: no lines were measured in %s\n", minFlag, inputFiles[0])
 		return exitError
 	}
 	if !skyconfig.CoverageMeets(report.CoveredLines, report.TotalLines, minFlag) {
-		writef(stderr, "skycov: coverage %.1f%% is below minimum %.1f%%\n",
+		cli.Writef(stderr, "skycov: coverage %.1f%% is below minimum %.1f%%\n",
 			report.Percentage(), minFlag)
 		return exitBelowMin
 	}
@@ -229,15 +227,6 @@ func loadCoverageData(path string) (*coverage.Report, error) {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	return report, nil
-}
-
-// Helper functions for writing output.
-func writef(w io.Writer, format string, args ...any) {
-	_, _ = fmt.Fprintf(w, format, args...)
-}
-
-func writeln(w io.Writer, args ...any) {
-	_, _ = fmt.Fprintln(w, args...)
 }
 
 // writeFileAtomic atomically replaces path, preserving an existing file's
