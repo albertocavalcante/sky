@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { ExtensionContext } from "./context";
-import { activateLanguageServer } from "./server/client";
+import { restartLanguageServer } from "./server/client";
 
 let ctx: ExtensionContext | undefined;
 
@@ -11,15 +11,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const extCtx = new ExtensionContext(context, outputChannel);
   ctx = extCtx;
 
-  await activateLanguageServer(extCtx);
-
   extCtx.registerCommand("sky-starlark.restartServer", async () => {
     outputChannel.info("Restarting language server...");
-    if (extCtx.client !== undefined) {
-      await extCtx.client.stop();
-    }
-    await activateLanguageServer(extCtx);
+    await restartLanguageServer(extCtx);
   });
+
+  await restartLanguageServer(extCtx);
 
   outputChannel.info("Sky - Starlark extension activated");
 }

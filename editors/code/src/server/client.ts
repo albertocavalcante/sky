@@ -11,7 +11,20 @@ import { findExecutableOnPath } from "./pathLookup";
 
 const SERVER_BINARY_NAME = "skyls";
 
-export async function activateLanguageServer(ctx: ExtensionContext): Promise<void> {
+export function restartLanguageServer(ctx: ExtensionContext): Promise<void> {
+  return ctx.schedule(async () => {
+    try {
+      await ctx.disposeClient();
+    } catch (error) {
+      ctx.outputChannel.error(`Language server could not be stopped: ${String(error)}`);
+      ctx.setStatus("error", "Language server could not be stopped; see output for details");
+      return;
+    }
+    await activateLanguageServer(ctx);
+  });
+}
+
+async function activateLanguageServer(ctx: ExtensionContext): Promise<void> {
   ctx.setStatus("starting");
 
   const serverPath = findServerBinary(ctx);
@@ -50,7 +63,7 @@ export async function activateLanguageServer(ctx: ExtensionContext): Promise<voi
     clientOptions
   );
 
-  ctx.client.onDidChangeState((event) => {
+  ctx.clientListener = ctx.client.onDidChangeState((event) => {
     switch (event.newState) {
       case State.Stopped:
         ctx.setStatus("stopped");
@@ -64,7 +77,18 @@ export async function activateLanguageServer(ctx: ExtensionContext): Promise<voi
     }
   });
 
-  await ctx.client.start();
+  try {
+    await ctx.client.start();
+  } catch (error) {
+    ctx.outputChannel.error(`Language server failed to start: ${String(error)}`);
+    try {
+      await ctx.disposeClient();
+    } catch (disposeError) {
+      ctx.outputChannel.error(`Language server cleanup failed: ${String(disposeError)}`);
+    } finally {
+      ctx.setStatus("error", "Language server failed to start; see output for details");
+    }
+  }
 }
 
 function findServerBinary(ctx: ExtensionContext): string | undefined {
