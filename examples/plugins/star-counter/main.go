@@ -73,7 +73,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *showVersion {
-		fmt.Fprintf(stdout, "%s %s\n", pluginName, pluginVersion)
+		_, _ = fmt.Fprintf(stdout, "%s %s\n", pluginName, pluginVersion)
 		return 0
 	}
 
@@ -141,7 +141,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(result); err != nil {
-			fmt.Fprintf(stderr, "error encoding JSON: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "error encoding JSON: %v\n", err)
 			return 1
 		}
 	} else {
@@ -212,34 +212,34 @@ func computeTotals(stats []counter.FileStats) counter.FileStats {
 
 func printTextOutput(stdout io.Writer, stats []counter.FileStats, errors []string) {
 	if len(stats) == 0 && len(errors) == 0 {
-		fmt.Fprintln(stdout, "No Starlark files found")
+		_, _ = fmt.Fprintln(stdout, "No Starlark files found")
 		return
 	}
 
 	// Print per-file stats
-	fmt.Fprintf(stdout, "%-40s %6s %6s %6s %6s %6s\n", "FILE", "DEFS", "LOADS", "CALLS", "ASSIGN", "LINES")
-	fmt.Fprintln(stdout, repeatString("-", 78))
+	_, _ = fmt.Fprintf(stdout, "%-40s %6s %6s %6s %6s %6s\n", "FILE", "DEFS", "LOADS", "CALLS", "ASSIGN", "LINES")
+	_, _ = fmt.Fprintln(stdout, repeatString("-", 78))
 
 	for _, s := range stats {
-		fmt.Fprintf(stdout, "%-40s %6d %6d %6d %6d %6d\n",
+		_, _ = fmt.Fprintf(stdout, "%-40s %6d %6d %6d %6d %6d\n",
 			truncatePath(s.Path, 40), s.Defs, s.Loads, s.Calls, s.Assigns, s.Lines)
 	}
 
 	// Print totals
 	if len(stats) > 1 {
-		fmt.Fprintln(stdout, repeatString("-", 78))
+		_, _ = fmt.Fprintln(stdout, repeatString("-", 78))
 		totals := computeTotals(stats)
-		fmt.Fprintf(stdout, "%-40s %6d %6d %6d %6d %6d\n",
+		_, _ = fmt.Fprintf(stdout, "%-40s %6d %6d %6d %6d %6d\n",
 			fmt.Sprintf("TOTAL (%d files)", len(stats)),
 			totals.Defs, totals.Loads, totals.Calls, totals.Assigns, totals.Lines)
 	}
 
 	// Print errors
 	if len(errors) > 0 {
-		fmt.Fprintln(stdout)
-		fmt.Fprintln(stdout, "Errors:")
+		_, _ = fmt.Fprintln(stdout)
+		_, _ = fmt.Fprintln(stdout, "Errors:")
 		for _, e := range errors {
-			fmt.Fprintf(stdout, "  %s\n", e)
+			_, _ = fmt.Fprintf(stdout, "  %s\n", e)
 		}
 	}
 }

@@ -74,7 +74,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *showVersion {
-		fmt.Fprintf(stdout, "%s %s\n", pluginName, pluginVersion)
+		_, _ = fmt.Fprintf(stdout, "%s %s\n", pluginName, pluginVersion)
 		return 0
 	}
 
@@ -150,7 +150,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(result); err != nil {
-			fmt.Fprintf(stderr, "error encoding JSON: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "error encoding JSON: %v\n", err)
 			return 1
 		}
 	} else {
@@ -216,34 +216,34 @@ func countUniqueFiles(findings []rules.Finding) int {
 }
 
 func printRules(stdout io.Writer) {
-	fmt.Fprintln(stdout, "Available lint rules:")
-	fmt.Fprintln(stdout)
+	_, _ = fmt.Fprintln(stdout, "Available lint rules:")
+	_, _ = fmt.Fprintln(stdout)
 	for _, rule := range rules.AllRules {
-		fmt.Fprintf(stdout, "  %-20s %s\n", rule.Name, rule.Description)
+		_, _ = fmt.Fprintf(stdout, "  %-20s %s\n", rule.Name, rule.Description)
 	}
 }
 
 func printTextOutput(stdout io.Writer, findings []rules.Finding, errors []string) {
 	if len(findings) == 0 && len(errors) == 0 {
-		fmt.Fprintln(stdout, "No issues found")
+		_, _ = fmt.Fprintln(stdout, "No issues found")
 		return
 	}
 
 	// Print findings
 	for _, f := range findings {
-		fmt.Fprintf(stdout, "%s:%d:%d: %s: %s\n", f.File, f.Line, f.Column, f.Rule, f.Message)
+		_, _ = fmt.Fprintf(stdout, "%s:%d:%d: %s: %s\n", f.File, f.Line, f.Column, f.Rule, f.Message)
 	}
 
 	// Print errors
 	if len(errors) > 0 {
-		fmt.Fprintln(stdout)
-		fmt.Fprintln(stdout, "Errors:")
+		_, _ = fmt.Fprintln(stdout)
+		_, _ = fmt.Fprintln(stdout, "Errors:")
 		for _, e := range errors {
-			fmt.Fprintf(stdout, "  %s\n", e)
+			_, _ = fmt.Fprintf(stdout, "  %s\n", e)
 		}
 	}
 
 	// Print summary
-	fmt.Fprintln(stdout)
-	fmt.Fprintf(stdout, "Found %d issue(s) in %d file(s)\n", len(findings), countUniqueFiles(findings))
+	_, _ = fmt.Fprintln(stdout)
+	_, _ = fmt.Fprintf(stdout, "Found %d issue(s) in %d file(s)\n", len(findings), countUniqueFiles(findings))
 }
