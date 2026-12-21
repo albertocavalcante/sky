@@ -487,3 +487,24 @@ func TestExtractDocstring(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractCallsInAssignmentsAndFunctions(t *testing.T) {
+	src := "my_rule = rule(implementation = _impl, attrs = {})\ndef macro(name):\n    cc_library(name = name)\ncc_library(name = \"top\")\n"
+	f, err := build.ParseBzl("defs.bzl", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := extractCalls(f, "defs.bzl")
+	want := []struct {
+		name string
+		line int
+	}{{"rule", 1}, {"cc_library", 3}, {"cc_library", 4}}
+	if len(calls) != len(want) {
+		t.Fatalf("calls=%+v", calls)
+	}
+	for i, expected := range want {
+		if calls[i].Function != expected.name || calls[i].Line != expected.line || calls[i].File != "defs.bzl" {
+			t.Errorf("calls[%d]=%+v want=%+v", i, calls[i], expected)
+		}
+	}
+}
