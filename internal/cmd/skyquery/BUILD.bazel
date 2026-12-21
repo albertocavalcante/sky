@@ -6,6 +6,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skyquery",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/cli",
         "//internal/starlark/query",
         "//internal/starlark/query/index",
         "//internal/starlark/query/output",

@@ -31,6 +31,25 @@ func TestRun_Help(t *testing.T) {
 	}
 }
 
+func TestRun_CancelledContextStopsEvenWithKeepGoing(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.star"), []byte("x = 1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var stdout, stderr bytes.Buffer
+	code := RunWithIO(ctx, []string{"--keep_going", "--workspace", dir, "files(//...)"}, nil, &stdout, &stderr)
+	if code != exitError || stdout.Len() != 0 || !strings.Contains(stderr.String(), context.Canceled.Error()) {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := RunWithIO(ctx, []string{"--help"}, nil, &stdout, &stderr); code != exitOK || !strings.Contains(stderr.String(), "Usage:") {
+		t.Fatalf("help with cancelled context: exit %d stderr %q", code, stderr.String())
+	}
+}
+
 func TestRun_QueryLoads(t *testing.T) {
 	dir := t.TempDir()
 

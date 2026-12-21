@@ -2,6 +2,7 @@ package index
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -103,7 +104,13 @@ func (idx *Index) Add(path string) error {
 // Returns the number of files added and any errors encountered.
 // Non-fatal errors (e.g., parse errors) are collected but don't stop processing.
 func (idx *Index) AddPattern(pattern string) (int, []error) {
-	paths, err := Discover(pattern, idx.root)
+	return idx.AddPatternContext(context.Background(), pattern)
+}
+
+// AddPatternContext is AddPattern with cancellation during discovery and
+// between files. An in-progress file read or parse cannot be interrupted.
+func (idx *Index) AddPatternContext(ctx context.Context, pattern string) (int, []error) {
+	paths, err := DiscoverContext(ctx, pattern, idx.root)
 	if err != nil {
 		return 0, []error{err}
 	}
@@ -112,11 +119,17 @@ func (idx *Index) AddPattern(pattern string) (int, []error) {
 	count := 0
 
 	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return count, append(errors, err)
+		}
 		if err := idx.Add(path); err != nil {
 			errors = append(errors, fmt.Errorf("%s: %w", path, err))
-			continue
+		} else {
+			count++
 		}
-		count++
+		if err := ctx.Err(); err != nil {
+			return count, append(errors, err)
+		}
 	}
 
 	return count, errors
