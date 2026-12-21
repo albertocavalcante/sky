@@ -129,3 +129,20 @@ func TestRunContentContextStopsBetweenRules(t *testing.T) {
 		t.Fatalf("err=%v, second rule ran=%v", err, ranSecond)
 	}
 }
+
+func TestDiscoverySkipsSymlinkedDirectoryWithSourceSuffix(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "out"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "defs.bzl"), []byte("x = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("out", filepath.Join(root, "bazel-work.bzl")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	files, err := NewDriver(NewRegistry()).expandPath(context.Background(), root)
+	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "defs.bzl" {
+		t.Fatalf("files=%v err=%v", files, err)
+	}
+}

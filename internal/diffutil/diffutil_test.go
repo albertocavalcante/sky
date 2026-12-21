@@ -138,6 +138,9 @@ func TestUnifiedFileAppliesWithGit(t *testing.T) {
 		"sub/my file.bzl", "sub/t\tb.bzl", `sub/q"b.bzl`, `sub/back\slash.bzl`, "sub/n\nl.bzl"}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && name == `sub/back\slash.bzl` {
+				t.Skip("backslash is a path separator on Windows")
+			}
 			real := filepath.Join(wd, "sub", filepath.Base(filepath.Clean(name)))
 			if err := os.WriteFile(real, []byte("a\nb"), 0o644); err != nil {
 				t.Skipf("filesystem rejects the name: %v", err)
@@ -177,5 +180,32 @@ func TestHeaderNamesSymlinkedWorkingDirectory(t *testing.T) {
 	from, to := headerNames(filepath.Join(real, "f.bzl"))
 	if from != "a/f.bzl" || to != "b/f.bzl" {
 		t.Errorf("headerNames = %q, %q; want a/f.bzl, b/f.bzl", from, to)
+	}
+}
+
+func TestUnifiedFileSpaceHeaderHasTabDelimiter(t *testing.T) {
+	got := UnifiedFile("my file.star", []byte("x=1\n"), []byte("x = 1\n"))
+	if !strings.Contains(got, "--- a/my file.star\t\n+++ b/my file.star\t\n") {
+		t.Fatalf("ambiguous patch headers: %q", got)
+	}
+}
+
+func TestSpaceNamedDiffAppliesWithPatch(t *testing.T) {
+	if _, err := exec.LookPath("patch"); err != nil {
+		t.Skip("patch unavailable")
+	}
+	wd := t.TempDir()
+	t.Chdir(wd)
+	name := "my file.star"
+	if err := os.WriteFile(name, []byte("x=1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("patch", "-p1", "-f")
+	cmd.Stdin = strings.NewReader(UnifiedFile(name, []byte("x=1\n"), []byte("x = 1\n")))
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("patch: %v\n%s", err, output)
+	}
+	if got, err := os.ReadFile(name); err != nil || string(got) != "x = 1\n" {
+		t.Fatalf("content=%q err=%v", got, err)
 	}
 }

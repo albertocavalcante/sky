@@ -2,6 +2,7 @@ package classifier
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -20,6 +21,11 @@ func NewDefaultClassifier() *DefaultClassifier {
 func (c *DefaultClassifier) Classify(path string) (Classification, error) {
 	base := filepath.Base(path)
 	kind := filekind.FromFilename(base)
+	// BUILD.<suffix> is accepted when a caller names it explicitly, but
+	// directory discovery intentionally remains narrower.
+	if kind == filekind.KindUnknown && strings.HasPrefix(base, "BUILD.") && len(base) > len("BUILD.") {
+		kind = filekind.KindBUILD
+	}
 	return Classification{Dialect: dialectFor(base, kind), FileKind: kind}, nil
 }
 

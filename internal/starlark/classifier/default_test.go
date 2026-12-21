@@ -342,10 +342,10 @@ func TestDefaultClassifier_Classify(t *testing.T) {
 			wantFileKind: filekind.KindBzl,
 		},
 		{
-			name:         "BUILD with extra extension",
+			name:         "explicit BUILD with extra extension",
 			path:         "BUILD.old",
-			wantDialect:  "starlark",
-			wantFileKind: filekind.KindUnknown,
+			wantDialect:  "bazel",
+			wantFileKind: filekind.KindBUILD,
 		},
 	}
 
@@ -469,5 +469,15 @@ func TestRepoVendorDistinctKinds(t *testing.T) {
 		if err != nil || got.Dialect != "bazel" || string(got.FileKind) != tc.kind {
 			t.Errorf("%s: %+v, %v", tc.file, got, err)
 		}
+	}
+}
+
+func TestExplicitBuildSuffixDoesNotBroadenDiscovery(t *testing.T) {
+	got, err := NewDefaultClassifier().Classify("BUILD.zlib")
+	if err != nil || got.FileKind != filekind.KindBUILD || got.Dialect != "bazel" {
+		t.Fatalf("classification=%+v err=%v", got, err)
+	}
+	if filekind.IsStarlarkFile("BUILD.zlib") {
+		t.Fatal("explicit-only name was added to directory discovery")
 	}
 }

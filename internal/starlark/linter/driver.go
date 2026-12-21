@@ -345,6 +345,14 @@ func (d *Driver) expandPath(ctx context.Context, path string) ([]string, error) 
 			return nil
 		}
 
+		// A symlink to a directory is not a source file, even when its name
+		// has a source suffix. Keep other entries so read failures are reported.
+		if entry.Type()&os.ModeSymlink != 0 {
+			if target, statErr := os.Stat(p); statErr == nil && target.IsDir() {
+				return nil
+			}
+		}
+
 		// Check if it's a Starlark file
 		if filekind.IsStarlarkFile(entry.Name()) {
 			files = append(files, p)

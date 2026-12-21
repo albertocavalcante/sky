@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
@@ -233,6 +234,7 @@ func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.
 		files = append(files, expanded...)
 	}
 
+	files = uniquePaths(files)
 	if len(files) == 0 {
 		cli.Writeln(stderr, "skyfmt: no files to format")
 		if hasError {
@@ -289,6 +291,44 @@ func formatPathsWith(engine formatter.Engine, paths []string, stdout, stderr io.
 		return exitNeedsFormat
 	}
 	return exitOK
+}
+
+// uniquePaths avoids processing the same lexical path twice, while retaining
+// the first spelling for messages and diff headers.
+func uniquePaths(paths []string) []string {
+	seen := make(map[string][]string, len(paths))
+	result := make([]string, 0, len(paths))
+	for _, path := range paths {
+		key, err := filepath.Abs(path)
+		if err != nil {
+			key = filepath.Clean(path)
+		}
+		bucket := key
+		if runtime.GOOS == "windows" {
+			bucket = strings.ToLower(key)
+		}
+		duplicate := false
+		for _, prior := range seen[bucket] {
+			if prior == key {
+				duplicate = true
+				break
+			}
+			// Windows may have case-sensitive directories. Confirm identity
+			// before treating differently cased names as the same file.
+			first, firstErr := os.Stat(prior)
+			second, secondErr := os.Stat(key)
+			if firstErr == nil && secondErr == nil && os.SameFile(first, second) {
+				duplicate = true
+				break
+			}
+		}
+		if duplicate {
+			continue
+		}
+		seen[bucket] = append(seen[bucket], key)
+		result = append(result, path)
+	}
+	return result
 }
 
 // expandPath expands a path to a list of files to format.

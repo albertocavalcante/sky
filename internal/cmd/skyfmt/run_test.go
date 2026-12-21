@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -363,5 +364,67 @@ func TestRun_CSTDoesNotWriteBrokenSource(t *testing.T) {
 	got, err := os.ReadFile(file)
 	if err != nil || !bytes.Equal(got, source) {
 		t.Fatalf("source changed: %q, %v", got, err)
+	}
+}
+
+func TestDiffOverlappingPathsProducesOnePatch(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "a.star")
+	if err := os.WriteFile(path, []byte("x=1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"-d", root, path}, nil, &out, &stderr)
+	if code != exitOK || strings.Count(out.String(), "--- ") != 1 {
+		t.Fatalf("exit=%d diff=%q stderr=%q", code, out.String(), stderr.String())
+	}
+}
+
+func TestUniquePathsKeepsFirstSpelling(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.star")
+	alias := filepath.Dir(path) + string(os.PathSeparator) + "." + string(os.PathSeparator) + "a.star"
+	got := uniquePaths([]string{path, alias, path})
+	if len(got) != 1 || got[0] != path {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestExplicitBuildSuffixUsesBuildFormatting(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "BUILD.zlib")
+	if err := os.WriteFile(path, []byte("cc_library(name=\"z\",srcs=[\"b.c\",\"a.c\"])\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{path}, nil, &out, &stderr)
+	if code != exitOK || !strings.Contains(out.String(), "cc_library(\n") || !strings.Contains(out.String(), "a.c") || !strings.Contains(out.String(), "b.c") || strings.Index(out.String(), "a.c") > strings.Index(out.String(), "b.c") {
+		t.Fatalf("exit=%d output=%q stderr=%q", code, out.String(), stderr.String())
+	}
+	files, err := expandPath(root)
+	if err != nil || len(files) != 0 {
+		t.Fatalf("discovery=%v err=%v", files, err)
+	}
+}
+
+func TestUniquePathsWindowsCaseAlias(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows path semantics")
+	}
+	path := filepath.Join(t.TempDir(), "a.star")
+	if err := os.WriteFile(path, []byte("x=1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(filepath.Dir(path), "A.STAR")
+	first, firstErr := os.Stat(path)
+	second, secondErr := os.Stat(alias)
+	if firstErr != nil {
+		t.Fatal(firstErr)
+	}
+	if secondErr != nil || !os.SameFile(first, second) {
+		t.Skip("temporary directory does not resolve case aliases")
+	}
+	got := uniquePaths([]string{path, alias})
+	if len(got) != 1 {
+		t.Fatalf("case aliases not deduplicated: %v", got)
 	}
 }
