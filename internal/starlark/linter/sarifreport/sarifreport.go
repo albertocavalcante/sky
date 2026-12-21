@@ -10,9 +10,8 @@ import (
 )
 
 // Reporter adapts lint results and source snapshots to SARIF 2.1.0.
-// It always writes a report: findings it cannot place precisely keep a coarser
-// region, and findings or files it cannot represent at all become tool
-// execution notifications that name the file and line.
+// Findings with unmappable columns keep a coarser region; an unrepresentable
+// finding rejects the report. Omitted fixes remain execution notifications.
 type Reporter struct {
 	Root, Version string
 	Rules         []*linter.Rule
@@ -27,6 +26,7 @@ func (r *Reporter) Report(w io.Writer, result *linter.Result) error {
 	for _, rule := range r.Rules {
 		tool.Rules = append(tool.Rules, sarif.Rule{ID: rule.Name, Description: rule.Doc, HelpURI: rule.URL})
 	}
+	report.RequireCompleteFindings()
 	for file, content := range result.Sources {
 		report.AddSource(file, content)
 	}

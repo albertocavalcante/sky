@@ -35,7 +35,7 @@ func TestUnreadableDirectoryKeepsOtherFiles(t *testing.T) {
 	out.Reset()
 	stderr.Reset()
 	code = RunWithIO(context.Background(), []string{"--format=sarif", root}, nil, &out, &stderr)
-	if code != exitError || !strings.Contains(out.String(), "a.star") || !strings.Contains(out.String(), "z-blocked") {
+	if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), "z-blocked") {
 		t.Fatalf("SARIF exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 	}
 

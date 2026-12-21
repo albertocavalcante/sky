@@ -141,9 +141,6 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	result := checker.Result{}
 	var failures []string
 	failed := func(err error) int {
-		if formatFlag == "sarif" {
-			return outputSARIF(stdout, stderr, sarifRoot, result, sources, append(failures, err.Error()))
-		}
 		writef(stderr, "skycheck: %v\n", err)
 		return exitError
 	}
@@ -235,6 +232,13 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 			}
 			return failed(err)
 		}
+		if formatFlag == "sarif" {
+			for _, d := range diags {
+				if d.Code == "parse-error" {
+					failures = append(failures, fmt.Sprintf("%s: %s", path, d.Message))
+				}
+			}
+		}
 		result.Diagnostics = append(result.Diagnostics, diags...)
 	}
 
@@ -270,7 +274,14 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 
 	// Output results
 	if formatFlag == "sarif" {
-		return outputSARIF(stdout, stderr, sarifRoot, result, sources, failures)
+		if len(failures) > 0 {
+			for _, failure := range failures {
+				writef(stderr, "skycheck: %s\n", failure)
+			}
+			writeln(stderr, "skycheck: incomplete scan; SARIF report not written")
+			return exitError
+		}
+		return outputSARIF(stdout, stderr, sarifRoot, result, sources, nil)
 	}
 	var code int
 	if jsonFlag {

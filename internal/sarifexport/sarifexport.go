@@ -1,7 +1,7 @@
 // Package sarifexport maps Starlark tool findings onto sarif-go results.
 //
-// It keeps the guarantee the CLIs make in SARIF mode: a report is always
-// written, and nothing the tool found is silently dropped. A finding whose
+// Findings that cannot be represented are recorded as notifications by
+// default. Callers may require every finding to be exported. A finding whose
 // file or position sarif-go cannot represent degrades, per finding, to a
 // coarser region or to a tool execution notification that names the file and
 // line. Callers keep their own exit-code policy; nothing here changes it.
@@ -59,6 +59,8 @@ type Report struct {
 	files                       map[string]*file
 	findings                    []sarif.Finding
 	notes                       []string
+	omitted                     []string
+	requireComplete             bool
 }
 
 type file struct {
@@ -89,6 +91,10 @@ func New(root string, model LineModel) (*Report, error) {
 	return r, nil
 }
 
+// RequireCompleteFindings rejects output if any finding cannot be represented.
+// Omitted suggested fixes still produce notifications without dropping findings.
+func (r *Report) RequireCompleteFindings() { r.requireComplete = true }
+
 // AddSource records the exact bytes the tool analyzed for file. Call it
 // before adding that file's findings. Findings in files without a snapshot
 // keep the tool's line and lose their columns.
@@ -107,12 +113,16 @@ func (r *Report) Add(f Finding) {
 	fl := r.file(f.File)
 	where := describe(f.File, f.Line)
 	if fl.path == "" {
-		r.notes = append(r.notes, notDisplayed(where, f, fl.reason))
+		note := notDisplayed(where, f, fl.reason)
+		r.notes = append(r.notes, note)
+		r.omitted = append(r.omitted, note)
 		return
 	}
 	region, err := fl.region(f.Line, f.Column, f.EndLine, f.EndColumn)
 	if err != nil {
-		r.notes = append(r.notes, notDisplayed(where, f, err.Error()))
+		note := notDisplayed(where, f, err.Error())
+		r.notes = append(r.notes, note)
+		r.omitted = append(r.omitted, note)
 		return
 	}
 	out := sarif.Finding{
@@ -130,17 +140,23 @@ func (r *Report) Add(f Finding) {
 	r.findings = append(r.findings, out)
 }
 
-// Write builds and writes the report. tool.RootURI is set from the root. A
-// finding that sarif-go still rejects becomes a notification, so the error is
-// only for an invalid tool description or a failed write.
+// Write builds and writes the report. tool.RootURI is set from the root.
+// Unrepresentable findings become notifications unless complete findings are
+// required, in which case the report is rejected before writing.
 func (r *Report) Write(w io.Writer, tool sarif.Tool) error {
 	tool.RootURI = r.rootURI
+	if r.requireComplete && len(r.omitted) > 0 {
+		return fmt.Errorf("incomplete SARIF: %s", strings.Join(r.omitted, "; "))
+	}
 	report, err := sarif.Build(tool, r.findings, r.notes)
 	if err != nil {
 		var kept []sarif.Finding
 		notes := append([]string(nil), r.notes...)
 		for _, f := range r.findings {
 			if _, err := sarif.Build(tool, []sarif.Finding{f}, nil); err != nil {
+				if r.requireComplete {
+					return fmt.Errorf("incomplete SARIF: %s:%d: %s: %w", f.Path, f.Line, f.RuleID, err)
+				}
 				notes = append(notes, fmt.Sprintf("%s:%d: %s %s not exported as a SARIF result (sarif-go rejected it: %v): %s", f.Path, f.Line, f.Level, f.RuleID, err, f.Message))
 				continue
 			}

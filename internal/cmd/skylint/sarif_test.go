@@ -147,6 +147,12 @@ func TestSARIFDegradedInputs(t *testing.T) {
 
 			var out, stderr bytes.Buffer
 			code := RunWithIO(context.Background(), append(append(slices.Clone(base), "--format=sarif", "--sarif-root="+root), args...), nil, &out, &stderr)
+			if len(tt.wantNotes) > 0 && strings.Contains(tt.wantNotes[0], "not exported as a SARIF result") {
+				if code != exitError || out.Len() != 0 || !strings.Contains(stderr.String(), tt.wantNotes[0]) {
+					t.Fatalf("omitted finding: exit %d stdout %q stderr %q", code, out.String(), stderr.String())
+				}
+				return
+			}
 			if code != want || code != exitWarning {
 				t.Fatalf("SARIF exit %d, text exit %d, want %d; stderr: %s\ntext: %s", code, want, exitWarning, stderr.String(), text.String())
 			}
@@ -307,5 +313,24 @@ func TestSARIFCleanScannedFileStillProducesReport(t *testing.T) {
 	got := parseSARIF(t, out.Bytes())
 	if !got.success || len(got.results) != 0 || len(got.notes) != 0 {
 		t.Fatalf("clean scan report: %+v", got)
+	}
+}
+
+func TestSARIFIncompleteInputProducesNoReport(t *testing.T) {
+	root := t.TempDir()
+	good := filepath.Join(root, "good.star")
+	bad := filepath.Join(root, "bad.star")
+	if err := os.WriteFile(good, []byte("x = 1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bad, []byte("def (\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, paths := range [][]string{{good, filepath.Join(root, "missing.star")}, {good, bad}} {
+		var out, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), append([]string{"--format=sarif"}, paths...), nil, &out, &stderr)
+		if code != exitError || out.Len() != 0 || stderr.Len() == 0 {
+			t.Errorf("paths %v: exit %d stdout %q stderr %q", paths, code, out.String(), stderr.String())
+		}
 	}
 }

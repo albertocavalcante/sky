@@ -201,21 +201,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
-	// fail reports a processing failure. In SARIF mode it becomes a tool
-	// execution notification next to the findings collected so far, so stdout
-	// always carries a SARIF document; other formats report it on stderr.
-	fail := func(result *linter.Result, prefix string, err error) int {
-		if formatFlag != "sarif" {
-			writef(stderr, "skylint: %s%v\n", prefix, err)
-			return exitError
-		}
-		if result == nil {
-			result = &linter.Result{}
-		}
-		result.Errors = append(result.Errors, linter.FileError{Err: fmt.Errorf("%s%w", prefix, err)})
-		if reportErr := reporter.Report(stdout, result); reportErr != nil {
-			writef(stderr, "skylint: failed to report results: %v\n", reportErr)
-		}
+	// Fatal processing failures are reported on stderr without an incomplete
+	// SARIF document that could resolve existing code-scanning alerts.
+	fail := func(_ *linter.Result, prefix string, err error) int {
+		writef(stderr, "skylint: %s%v\n", prefix, err)
 		return exitError
 	}
 
@@ -240,6 +229,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if formatFlag != "sarif" {
 			writef(stderr, "skylint: %v\n", err)
 		}
+	}
+
+	if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, result) {
+		return exitError
 	}
 
 	// Handle --fix mode
@@ -302,6 +295,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 						return exitError
 					}
 					retainDiscoveryFailures(relinted, discoveryErr, err)
+					if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, relinted) {
+						return exitError
+					}
 					result = relinted
 				}
 			}
@@ -497,4 +493,21 @@ func retainDiscoveryFailures(result *linter.Result, first, second error) {
 	if second != nil && (first == nil || second.Error() != first.Error()) {
 		result.Errors = append(result.Errors, linter.FileError{Err: second})
 	}
+}
+
+// An incomplete report can resolve existing code-scanning alerts even when
+// its invocation is marked unsuccessful, so do not emit one for upload.
+func refuseIncompleteSARIF(stderr io.Writer, result *linter.Result) bool {
+	if len(result.Errors) == 0 {
+		return false
+	}
+	for _, failure := range result.Errors {
+		if failure.Path != "" {
+			writef(stderr, "skylint: %s: %v\n", failure.Path, failure.Err)
+		} else {
+			writef(stderr, "skylint: %v\n", failure.Err)
+		}
+	}
+	writeln(stderr, "skylint: incomplete scan; SARIF report not written")
+	return true
 }
