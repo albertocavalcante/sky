@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 
 	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
 	"go.starlark.net/resolve"
@@ -198,7 +199,7 @@ func New(opts Options) *Checker {
 // CheckFile checks a single file and returns diagnostics.
 func (c *Checker) CheckFile(filename string, src []byte) ([]Diagnostic, error) {
 	// Parse the file
-	f, err := c.opts.FileOptions.Parse(filename, src, syntax.RetainComments)
+	f, err := c.opts.FileOptions.Parse(filename, source.WithoutBOM(src), syntax.RetainComments)
 	if err != nil {
 		// Parse errors are reported as diagnostics
 		if serr, ok := err.(syntax.Error); ok {
