@@ -101,6 +101,28 @@ func TestWatcher_ConftestCreatedLater(t *testing.T) {
 	}
 }
 
+func TestWatcher_ConftestDeletedAndRecreated(t *testing.T) {
+	dir := t.TempDir()
+	w := newDepsWatcher(t, dir, map[string]string{"conftest.star": "x = 1\n", "test_a.star": "x = 1\n"})
+	tf := filepath.Join(dir, "test_a.star")
+	if err := w.Add(tf); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(dir, "conftest.star")
+	if err := os.Remove(conf); err != nil {
+		t.Fatal(err)
+	}
+	w.poll()
+	if ev := waitFor(t, w, conf, tf); ev.Op != fsnotify.Remove {
+		t.Errorf("deletion event = %+v", ev)
+	}
+	writeFile(t, conf, "x = 2\n")
+	w.poll()
+	if ev := waitFor(t, w, conf, tf); ev.Op != fsnotify.Create {
+		t.Errorf("recreation event = %+v", ev)
+	}
+}
+
 func TestWatcher_MissingLoadCreatedLater(t *testing.T) {
 	dir := t.TempDir()
 	w := newDepsWatcher(t, dir, map[string]string{"test_a.star": "load(\"later.star\", \"v\")\n"})
