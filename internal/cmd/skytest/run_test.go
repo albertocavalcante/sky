@@ -30,6 +30,17 @@ func TestRun_Help(t *testing.T) {
 	}
 }
 
+func TestUTF8BOM(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bom_test.star")
+	if err := os.WriteFile(path, []byte("\xef\xbb\xbfdef test_ok():\n    pass\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{path}, nil, &out, &stderr); code != exitOK {
+		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
+}
+
 func TestRun_PassingTests(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "test_math.star")

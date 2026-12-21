@@ -312,6 +312,32 @@ func TestLCOVReporter(t *testing.T) {
 	}
 }
 
+func TestLCOVRejectsRecordInjection(t *testing.T) {
+	for _, tc := range []struct{ name, path, function string }{
+		{"line feed in path", "bad\nSF:forged", ""},
+		{"carriage return in path", "bad\rSF:forged", ""},
+		{"nul in path", "bad\x00file", ""},
+		{"line feed in function", "valid.star", "f\nSF:forged"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report := NewReport()
+			report.AddFile("a-valid.star").Lines.RecordHit(1)
+			file := report.AddFile(tc.path)
+			file.Lines.RecordHit(1)
+			if tc.function != "" {
+				file.Functions[tc.function] = &FunctionCoverage{Name: tc.function, StartLine: 1, Hits: 1}
+			}
+			var out bytes.Buffer
+			if err := (&LCOVReporter{}).Report(&out, report); err == nil {
+				t.Fatal("accepted an unsafe LCOV record field")
+			}
+			if out.Len() != 0 {
+				t.Errorf("wrote partial output: %q", out.String())
+			}
+		})
+	}
+}
+
 func TestHTMLReporter(t *testing.T) {
 	report := NewReport()
 	fc := report.AddFile("test.star")

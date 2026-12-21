@@ -121,6 +121,18 @@ func TestRun_QueryFiles(t *testing.T) {
 	}
 }
 
+func TestUTF8BOM(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "build.star")
+	if err := os.WriteFile(path, []byte("\xef\xbb\xbfdef library(name):\n    pass\nlibrary(name = \"x\")\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"-workspace", dir, "calls(library, //...)"}, nil, &out, &stderr); code != 0 || !strings.Contains(out.String(), "library") {
+		t.Fatalf("exit %d, output %q, stderr %q", code, out.String(), stderr.String())
+	}
+}
+
 func TestRun_QueryCalls(t *testing.T) {
 	dir := t.TempDir()
 
