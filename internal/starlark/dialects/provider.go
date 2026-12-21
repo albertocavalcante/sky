@@ -54,8 +54,31 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 }
 
 func (p provider) HoverFallback(dialect string, _ filekind.Kind, name string) builtins.Builtins {
-	if dialect == "bazel" {
+	if strings.EqualFold(dialect, "bazel") {
 		return bazelCoreHover(p, name)
+	}
+	if strings.EqualFold(dialect, "buck2") {
+		core, err := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
+		if err != nil {
+			return builtins.Builtins{}
+		}
+		var result builtins.Builtins
+		for _, fn := range core.Functions {
+			if fn.Name == name {
+				result.Functions = append(result.Functions, fn)
+			}
+		}
+		for _, typ := range core.Types {
+			if typ.Name == name {
+				result.Types = append(result.Types, typ)
+			}
+		}
+		for _, global := range core.Globals {
+			if global.Name == name {
+				result.Globals = append(result.Globals, global)
+			}
+		}
+		return result
 	}
 	return builtins.Builtins{}
 }
@@ -77,7 +100,7 @@ func (provider) Modules(dialect string, kind filekind.Kind) []builtins.TypeDef {
 	if strings.EqualFold(dialect, "bazel") && kind == filekind.KindScl {
 		return nil
 	}
-	return bundledModules
+	return (builtins.Builtins{Types: bundledModules}).Clone().Types
 }
 
 var bundledModules = []builtins.TypeDef{

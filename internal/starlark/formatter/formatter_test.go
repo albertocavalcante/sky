@@ -8,6 +8,13 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
+func TestReadFailureHasNoEngine(t *testing.T) {
+	result := FormatFileWith(Buildtools, filepath.Join(t.TempDir(), "missing.bzl"), filekind.KindBzl)
+	if result.Err == nil || result.Engine != "" {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
 func TestSclRetainsNeutralFormatting(t *testing.T) {
 	src := []byte("x=struct(a=1)\n")
 	for _, engine := range []Engine{Buildtools, CST} {

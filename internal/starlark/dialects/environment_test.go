@@ -47,6 +47,28 @@ func TestSclBuiltinsAreClosed(t *testing.T) {
 	}
 }
 
+func TestBuck2CoreHoverAndModuleIsolation(t *testing.T) {
+	p := NewProvider()
+	fallback := p.(builtins.HoverFallback)
+	for _, name := range []string{"len", "print"} {
+		data := fallback.HoverFallback("buck2", filekind.KindBUCK, name)
+		if !slices.ContainsFunc(data.Functions, func(fn builtins.Signature) bool { return fn.Name == name && fn.Doc != "" }) {
+			t.Errorf("missing Buck2 core hover for %s", name)
+		}
+	}
+	if got := fallback.HoverFallback("buck2", filekind.KindBUCK, "unknown"); len(got.Functions) != 0 {
+		t.Errorf("unexpected hover: %+v", got)
+	}
+	modules := p.(builtins.ModuleProvider)
+	first := modules.Modules("buck2", filekind.KindBUCK)
+	first[0].Name = "mutated"
+	first[0].Methods[0].Name = "mutated"
+	second := modules.Modules("buck2", filekind.KindBUCK)
+	if second[0].Name != "json" || second[0].Methods[0].Name != "decode" {
+		t.Fatalf("module mutation leaked: %+v", second[0])
+	}
+}
+
 func TestRepoVendorProviderAndEnvironments(t *testing.T) {
 	provider := NewProvider()
 	envProvider := provider.(builtins.EnvironmentProvider)

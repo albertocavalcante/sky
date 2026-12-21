@@ -2,6 +2,7 @@
 package diffutil
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -135,7 +136,7 @@ func quote(name string) string {
 // "\ No newline at end of file" marker, which keeps the patch applicable with
 // git apply and patch.
 func Unified(fromFile, toFile string, a, b []byte) string {
-	if string(a) == string(b) {
+	if bytes.Equal(a, b) {
 		return ""
 	}
 	la, lb := splitLines(string(a)), splitLines(string(b))

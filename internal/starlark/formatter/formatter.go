@@ -104,7 +104,7 @@ func FormatFileWithKind(path string, kind filekind.Kind) *Result {
 // FormatFileWith reads a file and formats it with the supplied engine.
 // If kind is empty or KindUnknown, it is auto-detected from path.
 func FormatFileWith(engine Engine, path string, kind filekind.Kind) *Result {
-	result := &Result{Path: path, Engine: engine.Name()}
+	result := &Result{Path: path}
 
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -117,6 +117,7 @@ func FormatFileWith(engine Engine, path string, kind filekind.Kind) *Result {
 		kind = detectKind(path)
 	}
 
+	result.Engine = engine.Name()
 	formatted, err := engine.Format(src, path, kind)
 	if err != nil {
 		result.Err = err
