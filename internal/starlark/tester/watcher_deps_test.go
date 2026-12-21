@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"testing"
 	"time"
@@ -49,12 +50,20 @@ func expectQuiet(t *testing.T, w *Watcher, d time.Duration) {
 
 // drainQuiet discards events until none has arrived for d, so that a
 // leftover from an earlier step cannot stand in for the next one.
-func drainQuiet(w *Watcher, d time.Duration) {
+func drainQuiet(t *testing.T, w *Watcher, d time.Duration) {
+	t.Helper()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
 	for {
+		quiet := time.NewTimer(d)
 		select {
 		case <-w.Events:
-		case <-time.After(d):
+			quiet.Stop()
+		case <-quiet.C:
 			return
+		case <-deadline.C:
+			quiet.Stop()
+			t.Fatal("watch events did not become quiet within 10 seconds")
 		}
 	}
 }
@@ -89,6 +98,182 @@ func TestWatcher_ConftestCreatedLater(t *testing.T) {
 	w.poll()
 	if ev := recvEvent(t, w); ev.File != conf || ev.Op != fsnotify.Create || !sameSet(ev.AffectedTests, []string{tf}) {
 		t.Errorf("event = %+v", ev)
+	}
+}
+
+func TestWatcher_ConftestDeletedAndRecreated(t *testing.T) {
+	dir := t.TempDir()
+	w := newDepsWatcher(t, dir, map[string]string{"conftest.star": "x = 1\n", "test_a.star": "x = 1\n"})
+	tf := filepath.Join(dir, "test_a.star")
+	if err := w.Add(tf); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(dir, "conftest.star")
+	if err := os.Remove(conf); err != nil {
+		t.Fatal(err)
+	}
+	w.poll()
+	if ev := waitFor(t, w, conf, tf); ev.Op != fsnotify.Remove {
+		t.Errorf("deletion event = %+v", ev)
+	}
+	writeFile(t, conf, "x = 2\n")
+	w.poll()
+	if ev := waitFor(t, w, conf, tf); ev.Op != fsnotify.Create {
+		t.Errorf("recreation event = %+v", ev)
+	}
+}
+
+func TestWatcher_QueueCoalescesAndSignalsOverflow(t *testing.T) {
+	w := &Watcher{pending: make(map[string]fsnotify.Op), wake: make(chan struct{}, 1)}
+	w.enqueue(fsnotify.Event{Name: "first", Op: fsnotify.Write})
+	w.enqueue(fsnotify.Event{Name: "first", Op: fsnotify.Remove})
+	for i := 1; i < watchQueueLimit; i++ {
+		w.enqueue(fsnotify.Event{Name: fmt.Sprint(i), Op: fsnotify.Create})
+	}
+	w.enqueue(fsnotify.Event{Name: "overflow", Op: fsnotify.Create})
+	pending, overflow := w.takePending()
+	if !overflow || len(pending) != watchQueueLimit || pending["first"] != fsnotify.Write|fsnotify.Remove {
+		t.Fatalf("pending entries = %d, first = %v, overflow = %v", len(pending), pending["first"], overflow)
+	}
+	if pending, overflow = w.takePending(); overflow || len(pending) != 0 {
+		t.Fatalf("queue did not reset: %v, overflow = %v", pending, overflow)
+	}
+}
+
+func TestWatcher_RearmRecreatedDirectory(t *testing.T) {
+	dir := t.TempDir()
+	testDir := filepath.Join(dir, "tests")
+	if err := os.Mkdir(testDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := newDepsWatcher(t, dir, map[string]string{"tests/test_a.star": "x = 1\n"})
+	tf := filepath.Join(testDir, "test_a.star")
+	if err := w.Add(tf); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(testDir); err != nil {
+		t.Fatal(err)
+	}
+	w.rearmTests(false)
+	if err := os.Mkdir(testDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, tf, "x = 2\n")
+	w.rearmTests(false)
+	for {
+		if ev := waitFor(t, w, tf, tf); ev.Op&fsnotify.Create != 0 {
+			break
+		}
+	}
+	if !w.isTestFile(tf) {
+		t.Fatal("recreated test was not restored to the watched set")
+	}
+}
+
+func TestWatcher_OverflowRerunsWatchedTests(t *testing.T) {
+	dir := t.TempDir()
+	w := newDepsWatcher(t, dir, map[string]string{"test_a.star": "x = 1\n", "test_b.star": "x = 2\n"})
+	a, b := filepath.Join(dir, "test_a.star"), filepath.Join(dir, "test_b.star")
+	for _, file := range []string{a, b} {
+		if err := w.Add(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.rearmTests(true)
+	seen := map[string]bool{}
+	for len(seen) < 2 {
+		ev := recvEvent(t, w)
+		if !sameSet(ev.AffectedTests, []string{ev.File}) {
+			t.Fatalf("unexpected overflow event: %+v", ev)
+		}
+		seen[ev.File] = true
+	}
+	if !seen[a] || !seen[b] {
+		t.Fatalf("overflow reran %v, want %s and %s", seen, a, b)
+	}
+}
+
+func TestWatcher_RearmsMissingBackendWatches(t *testing.T) {
+	dir := t.TempDir()
+	w := newDepsWatcher(t, dir, map[string]string{"test_a.star": "x = 1\n"})
+	path := filepath.Join(dir, "test_a.star")
+	if err := w.Add(path); err != nil {
+		t.Fatal(err)
+	}
+	w.watchMu.Lock()
+	err := w.fsWatcher.Remove(path)
+	w.watchMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.rearmTests(false)
+	found := false
+	for _, watched := range w.fsWatcher.WatchList() {
+		if filepath.Clean(watched) == filepath.Clean(path) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing file watch was not restored")
+	}
+}
+
+func TestSameWatchIdentity(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	writeFile(t, a, "a")
+	writeFile(t, b, "b")
+	first, err := os.Stat(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := os.Stat(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.Stat(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameWatchIdentity(first, again) || sameWatchIdentity(first, other) || sameWatchIdentity(first, nil) {
+		t.Fatal("watch identity comparison missed same, changed, or missing file")
+	}
+}
+
+func TestWatcher_EventUpdatesPolledTestState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test_a.star")
+	writeFile(t, path, "x = 1\n")
+	w := &Watcher{
+		testFiles:    map[string]bool{path: true},
+		testStates:   map[string]fileState{path: statState(path)},
+		dependencies: make(map[string]map[string]bool),
+		Events:       make(chan WatchEvent, 1),
+		done:         make(chan struct{}),
+	}
+	writeFile(t, path, "x = 222\n")
+	w.process(fsnotify.Event{Name: path, Op: fsnotify.Write})
+	if got, want := w.testStates[path], statState(path); got != want {
+		t.Fatalf("handled event left stale poll state: got %+v want %+v", got, want)
+	}
+	if ev := recvEvent(t, w); ev.File != path || ev.Op != fsnotify.Write {
+		t.Fatalf("event = %+v", ev)
+	}
+}
+
+func TestWatcher_CloseJoinsWorkers(t *testing.T) {
+	w, err := newWatcher(t.TempDir(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- w.Close() }()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close did not join watcher workers")
 	}
 }
 
@@ -500,11 +685,11 @@ func TestWatcher_RealFS_DependencyDeletedAndRecreated(t *testing.T) {
 			// Each body has a new length, so that the change shows even
 			// where mtimes are coarse.
 			for _, body := range []string{"x = 30\n", "x = 400\n"} {
-				drainQuiet(w, 100*time.Millisecond)
+				drainQuiet(t, w, 100*time.Millisecond)
 				atomicSave(t, h, body)
 				waitFor(t, w, h, tf)
 			}
-			drainQuiet(w, 100*time.Millisecond)
+			drainQuiet(t, w, 100*time.Millisecond)
 			writeFile(t, h, "x = 5000\n") // in-place edit
 			waitFor(t, w, h, tf)
 		})
@@ -525,5 +710,52 @@ func TestWatcher_RenameRewatchesOnlyTestFiles(t *testing.T) {
 		if p == other {
 			t.Errorf("untracked %s was added to the watch list", other)
 		}
+	}
+}
+
+func TestPollDeletionOfTestDependencyInEitherOrder(t *testing.T) {
+	for _, pollFirst := range []bool{true, false} {
+		t.Run(fmt.Sprint("poll-first=", pollFirst), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "test_dep.star")
+			writeFile(t, path, "original")
+			w := &Watcher{testFiles: map[string]bool{path: true}, dependencies: map[string]map[string]bool{path: {"dependent": true}}, loads: map[string][]string{}, gone: map[string]bool{}, polled: map[string]fileState{path: statState(path)}}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if pollFirst {
+				if ev := w.pollChanges(); len(ev) != 0 {
+					t.Fatalf("unexpected early event: %v", ev)
+				}
+			}
+			w.forgetTest(path)
+			ev := w.pollChanges()
+			if len(ev) != 1 || ev[0].Name != path || ev[0].Op != fsnotify.Remove {
+				t.Fatalf("deletion events: %v", ev)
+			}
+			writeFile(t, path, "replacement")
+			ev = w.pollChanges()
+			if len(ev) != 1 || ev[0].Name != path || ev[0].Op != fsnotify.Create {
+				t.Fatalf("recreation events: %v", ev)
+			}
+		})
+	}
+}
+
+func TestWatcherConftestCandidatesMatchRunnerBoundary(t *testing.T) {
+	root := t.TempDir()
+	cwd := filepath.Join(root, "work")
+	suite := filepath.Join(cwd, "pkg")
+	if err := os.MkdirAll(suite, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(root, "MODULE.bazel"), filepath.Join(root, "conftest.star"), filepath.Join(cwd, "conftest.star"), filepath.Join(suite, "conftest.star")} {
+		writeFile(t, path, "")
+	}
+	t.Chdir(cwd)
+	file := filepath.Join(suite, "test_a.star")
+	got := (&Watcher{rootDir: cwd}).conftestCandidates(file)
+	want := New(DefaultOptions()).findConftestFiles(file)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("watcher=%v runner=%v", got, want)
 	}
 }

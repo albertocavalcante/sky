@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
@@ -280,5 +282,57 @@ func TestRunShowsNestedLoadTraceback(t *testing.T) {
 				t.Errorf("workers=%s: missing %q in %s", workers, want, &stderr)
 			}
 		}
+	}
+}
+
+func TestWatchCoveragePreservesExistingReport(t *testing.T) {
+	dir := t.TempDir()
+	testFile := filepath.Join(dir, "test_a.star")
+	report := filepath.Join(dir, "coverage.json")
+	if err := os.WriteFile(testFile, []byte("def test_a():\n    pass\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(report, []byte("previous report"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan int, 1)
+	var out, stderr bytes.Buffer
+	go func() {
+		done <- RunWithIO(ctx, []string{"--watch", "--coverage", "--coverprofile=" + report, testFile}, nil, &out, &stderr)
+	}()
+	select {
+	case code := <-done:
+		if code != exitError || !strings.Contains(stderr.String(), "coverage") {
+			t.Fatalf("code=%d stderr=%q", code, stderr.String())
+		}
+	case <-time.After(3 * time.Second):
+		cancel()
+		t.Fatal("watch with coverage did not reject unsupported combination")
+	}
+	data, err := os.ReadFile(report)
+	if err != nil || string(data) != "previous report" {
+		t.Fatalf("report=%q err=%v", data, err)
+	}
+}
+
+func TestWatchHonorsCancelledContext(t *testing.T) {
+	dir := t.TempDir()
+	testFile := filepath.Join(dir, "test_a.star")
+	if err := os.WriteFile(testFile, []byte("def test_a():\n    pass\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan int, 1)
+	go func() { done <- RunWithIO(ctx, []string{"--watch", testFile}, nil, io.Discard, io.Discard) }()
+	select {
+	case code := <-done:
+		if code != exitOK {
+			t.Fatalf("code=%d", code)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("watch did not stop on context cancellation")
 	}
 }

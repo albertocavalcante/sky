@@ -575,16 +575,26 @@ func (r *Runner) loadConftestFixtures(filename string, predeclared starlark.Stri
 
 // findConftestFiles finds conftest.star files from the test file's directory up to root.
 func (r *Runner) findConftestFiles(filename string) []string {
-	var conftestPaths []string
-
-	dir := filepath.Dir(filename)
-	if !filepath.IsAbs(dir) {
-		absDir, err := filepath.Abs(dir)
-		if err == nil {
-			dir = absDir
+	cwd, _ := os.Getwd()
+	var paths []string
+	for _, path := range conftestCandidates(filename, cwd) {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			paths = append(paths, path)
 		}
 	}
+	return paths
+}
 
+// conftestCandidates returns existing and missing paths within the same
+// boundary used by execution, so watchers notice creation as well as edits.
+func conftestCandidates(filename, cwd string) []string {
+	dir := filepath.Dir(filename)
+	if !filepath.IsAbs(dir) {
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
+	}
+	var conftestPaths []string
 	// Find the nearest project marker before falling back to cwd as a boundary.
 	boundary := ""
 	for current := dir; filepath.Dir(current) != current; current = filepath.Dir(current) {
@@ -599,7 +609,7 @@ func (r *Runner) findConftestFiles(filename string) []string {
 		}
 	}
 	if boundary == "" {
-		if cwd, err := os.Getwd(); err == nil {
+		if cwd != "" {
 			if rel, err := filepath.Rel(cwd, dir); err == nil && filepath.IsLocal(rel) {
 				boundary = cwd
 			}
@@ -607,10 +617,7 @@ func (r *Runner) findConftestFiles(filename string) []string {
 	}
 	// Marker-free external paths retain ancestor lookup, excluding filesystem root.
 	for filepath.Dir(dir) != dir {
-		conftestPath := filepath.Join(dir, "conftest.star")
-		if info, err := os.Stat(conftestPath); err == nil && info.Mode().IsRegular() {
-			conftestPaths = append(conftestPaths, conftestPath)
-		}
+		conftestPaths = append(conftestPaths, filepath.Join(dir, "conftest.star"))
 
 		if rel, err := filepath.Rel(boundary, dir); err == nil && rel == "." {
 			break
