@@ -37,6 +37,7 @@ go_test(
         "store_test.go",
         "workspace_test.go",
         "wasi_fs_test.go",
+        "wasi_guest_test.go",
         "wasi_fs_unix_test.go",
     ],
     embed = [":plugins"],

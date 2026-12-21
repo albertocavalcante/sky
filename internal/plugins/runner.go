@@ -56,7 +56,8 @@ type WASICapabilities struct {
 	Random    bool
 }
 
-// Metadata fetches plugin metadata using the metadata mode.
+// Metadata fetches plugin metadata using the metadata mode. Discovery runs
+// without WASI capabilities even when Run is configured with grants.
 func (r Runner) Metadata(ctx context.Context, plugin Plugin) (Metadata, error) {
 	if plugin.Path == "" {
 		return Metadata{}, fmt.Errorf("plugin %q has no path", plugin.Name)
@@ -67,7 +68,7 @@ func (r Runner) Metadata(ctx context.Context, plugin Plugin) (Metadata, error) {
 
 	stdout := limitedBuffer{limit: maxMetadataOutputBytes, onExceed: cancel}
 	stderr := limitedBuffer{limit: maxMetadataOutputBytes}
-	exitCode, err := runWithMode(runCtx, r.WASI, plugin, ModeMetadata, nil, strings.NewReader(""), &stdout, &stderr)
+	exitCode, err := runWithMode(runCtx, WASICapabilities{}, plugin, ModeMetadata, nil, strings.NewReader(""), &stdout, &stderr)
 	if stdout.exceeded {
 		return Metadata{}, fmt.Errorf("plugin %q metadata output exceeds maximum size of %d bytes", plugin.Name, maxMetadataOutputBytes)
 	}

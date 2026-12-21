@@ -27,16 +27,6 @@ func runWasmWithCapabilities(ctx context.Context, caps WASICapabilities, plugin 
 		return 1, err
 	}
 
-	runtimeConfig := wazero.NewRuntimeConfig().
-		WithCloseOnContextDone(true).
-		WithMemoryLimitPages(maxWasmMemoryPages)
-	runtime := wazero.NewRuntimeWithConfig(ctx, runtimeConfig)
-	defer func() { _ = runtime.Close(context.Background()) }()
-
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, runtime); err != nil {
-		return 1, err
-	}
-
 	argv := append([]string{plugin.Name}, args...)
 	config := wazero.NewModuleConfig().
 		WithArgs(argv...).
@@ -53,6 +43,16 @@ func runWasmWithCapabilities(ctx context.Context, caps WASICapabilities, plugin 
 			_ = root.Close()
 		}
 	}()
+
+	runtimeConfig := wazero.NewRuntimeConfig().
+		WithCloseOnContextDone(true).
+		WithMemoryLimitPages(maxWasmMemoryPages)
+	runtime := wazero.NewRuntimeWithConfig(ctx, runtimeConfig)
+	defer func() { _ = runtime.Close(context.Background()) }()
+
+	if _, err := wasi_snapshot_preview1.Instantiate(ctx, runtime); err != nil {
+		return 1, err
+	}
 
 	// Add plugin environment variables
 	for _, kv := range pluginEnv(plugin.Name, mode) {
