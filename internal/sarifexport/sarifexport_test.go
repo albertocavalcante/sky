@@ -15,10 +15,11 @@ import (
 )
 
 type summary struct {
-	results []string
-	fixes   []string
-	notes   []string
-	success bool
+	results  []string
+	messages []string
+	fixes    []string
+	notes    []string
+	success  bool
 }
 
 func export(t *testing.T, r *Report) summary {
@@ -36,7 +37,10 @@ func export(t *testing.T, r *Report) summary {
 	var log struct {
 		Runs []struct {
 			Results []struct {
-				RuleID    string `json:"ruleId"`
+				RuleID  string `json:"ruleId"`
+				Message struct {
+					Text string `json:"text"`
+				} `json:"message"`
 				Locations []struct {
 					PhysicalLocation struct {
 						ArtifactLocation struct {
@@ -72,6 +76,7 @@ func export(t *testing.T, r *Report) summary {
 		return fmt.Sprintf("%d:%d-%d:%d", rg.StartLine, rg.StartColumn, rg.EndLine, rg.EndColumn)
 	}
 	for _, res := range run.Results {
+		s.messages = append(s.messages, res.Message.Text)
 		loc := res.Locations[0].PhysicalLocation
 		s.results = append(s.results, fmt.Sprintf("%s %s %s", loc.ArtifactLocation.URI, format(loc.Region), res.RuleID))
 		for _, fix := range res.Fixes {
@@ -317,5 +322,20 @@ func TestRelativeRejectsEmptyPath(t *testing.T) {
 	}
 	if rel, reason := report.relative(""); rel != "" || reason == "" {
 		t.Errorf("empty path resolved to %q, reason %q", rel, reason)
+	}
+}
+
+func TestReportMessageRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	r, err := New(dir, UniversalLines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const message = "<name> & \"quoted\"\nUnicode: é"
+	r.Add(Finding{File: filepath.Join(dir, "a.star"), RuleID: "r", Message: message, Level: "warning", Line: 1})
+	r.Fail(message)
+	got := export(t, r)
+	if !slices.Equal(got.messages, []string{message}) || !slices.Equal(got.notes, []string{message}) || got.success {
+		t.Fatalf("semantic content did not round trip: %+v", got)
 	}
 }
