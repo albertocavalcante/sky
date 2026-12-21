@@ -60,10 +60,12 @@ The same settings are accepted in `config.sky` and `sky.star` as nested dictiona
 | `--predeclared` | Comma-separated names to treat as predeclared in every file; repeatable. See [Predeclared names](#predeclared-names) |
 | `--version` | Print version and exit |
 
-SARIF mode always writes a report and retains the normal exit codes and any
-diagnostics collected before a processing failure. Processing failures produce
-unsuccessful invocations. Input paths are resolved from the working directory,
-then made relative to `--sarif-root` for the report.
+When at least one file is discovered, SARIF mode writes a report and retains
+the normal exit codes and any diagnostics collected before a processing failure.
+Processing failures produce unsuccessful invocations. If discovery finds no
+files, the command exits with an error and writes no SARIF report, preventing
+an empty upload from resolving existing alerts. Input paths are resolved from
+the working directory, then made relative to `--sarif-root` for the report.
 
 A diagnostic is never dropped silently:
 

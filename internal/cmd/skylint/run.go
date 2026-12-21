@@ -224,6 +224,13 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	driver.ExcludeDirectories = parseCommaSeparated(excludeFlag)
 	driver.CaptureSources = formatFlag == "sarif"
 	result, err := driver.Run(ctx, paths)
+	if formatFlag == "sarif" && result != nil && result.Files == 0 {
+		if err != nil {
+			writef(stderr, "skylint: %v\n", err)
+		}
+		writeln(stderr, "skylint: no files to lint; SARIF report not written")
+		return exitError
+	}
 	discoveryErr := err
 	if err != nil {
 		if result == nil || ctx.Err() != nil {
@@ -286,6 +293,13 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 					relinted, err := driver.Run(ctx, paths)
 					if err != nil && (relinted == nil || ctx.Err() != nil) {
 						return fail(relinted, "", err)
+					}
+					if formatFlag == "sarif" && relinted.Files == 0 {
+						if err != nil {
+							writef(stderr, "skylint: %v\n", err)
+						}
+						writeln(stderr, "skylint: no files to lint after fixes; SARIF report not written")
+						return exitError
 					}
 					retainDiscoveryFailures(relinted, discoveryErr, err)
 					result = relinted

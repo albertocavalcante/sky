@@ -195,17 +195,17 @@ func RunWithIO(_ context.Context, args []string, _ io.Reader, stdout, stderr io.
 	}
 
 	if len(files) == 0 {
-		if formatFlag == "sarif" && len(failures) > 0 {
-			return outputSARIF(stdout, stderr, sarifRoot, result, sources, failures)
+		if formatFlag == "sarif" {
+			for _, failure := range failures {
+				writef(stderr, "skycheck: %s\n", failure)
+			}
+			writeln(stderr, "skycheck: no files to check; SARIF report not written")
+			return exitError
 		}
 		if len(failures) > 0 {
 			return exitError
 		}
 		writeln(stderr, "skycheck: no files to check")
-		if formatFlag == "sarif" {
-			// Same exit code as text mode, with an empty but valid report.
-			return outputSARIF(stdout, stderr, sarifRoot, result, sources, nil)
-		}
 		return exitOK
 	}
 

@@ -292,3 +292,20 @@ func parseSARIF(t *testing.T, data []byte) sarifSummary {
 	}
 	return s
 }
+
+func TestSARIFCleanScannedFileStillProducesReport(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "clean.star")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--format=sarif", "--disable=module-docstring", path}, nil, &out, &stderr)
+	if code != exitOK {
+		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
+	got := parseSARIF(t, out.Bytes())
+	if !got.success || len(got.results) != 0 || len(got.notes) != 0 {
+		t.Fatalf("clean scan report: %+v", got)
+	}
+}

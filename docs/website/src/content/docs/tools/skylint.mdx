@@ -54,9 +54,9 @@ skylint --format=sarif --sarif-root=. src/ > findings.sarif
 | `github` | GitHub Actions annotations |
 
 `--sarif-root` selects the checkout root for SARIF paths and defaults to the
-current directory. Input paths are resolved from the working directory. SARIF
-mode always writes a report, keeps the normal lint exit codes, and records
-processing failures as unsuccessful invocations. `--format=sarif` cannot be
+current directory. Input paths are resolved from the working directory. When
+at least one file is discovered, SARIF mode writes a report, keeps the normal
+lint exit codes, and records processing failures as unsuccessful invocations. `--format=sarif` cannot be
 combined with `--diff`; `--fix` reports the remaining findings after applying
 fixes.
 
@@ -70,6 +70,9 @@ A finding is never dropped silently:
 - If its file is outside `--sarif-root`, or the file name contains `:` (or `\`
   outside Windows), it becomes a tool execution notification that names the
   file and line.
+
+If discovery finds no files, the command exits with an error and writes no SARIF
+report, preventing an empty upload from resolving existing alerts.
 
 Every tool execution notification sets `executionSuccessful: false` on the run:
 processing failures (including parse errors), omitted fixes, and findings
