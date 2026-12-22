@@ -1,7 +1,7 @@
 //go:build ignore
 
-// gen_unions post-processes protocol.go (produced by lspls, which cannot be
-// re-run hermetically) and inserts required-key (and optional-key tie-breaking) discrimination into every
+// gen_unions post-processes protocol.go (produced by lspls, which needs the
+// network; `just generate-protocol` runs both) and inserts required-key (and optional-key tie-breaking) discrimination into every
 // Or_* UnmarshalJSON that has two or more struct variants. Idempotent and exactly reproducible.
 //
 // Usage: go run gen_unions.go  (from internal/protocol)

@@ -175,6 +175,15 @@ formatdiff-update-all:
 record-samples:
     go test ./internal/samples -count=1 -record
 
+lspls := "github.com/albertocavalcante/lspls/cmd/lspls@f34fab4aaed9fc481ad5b465578f0a9ad7446da3"
+lsp_ref := "release/protocol/3.17.6-next.14"
+
+# Generate internal/protocol/protocol.go again, with the types it has now and those
+# named, such as `just generate-protocol CodeLens`. Needs the network.
+generate-protocol *types:
+    go run {{lspls}} -v {{lsp_ref}} --proposed -o internal/protocol/protocol.go -t "$(printf '%s\n' {{types}} $(sed -n 's/^type \([A-Za-z_]*\).*/\1/p' internal/protocol/protocol.go | grep -v '^Or_') | paste -sd, -)"
+    go generate ./internal/protocol
+
 # Remove the downloaded buildifier and the build outputs of `just formatdiff`.
 formatdiff-clean:
     rm -rf build/formatdiff
