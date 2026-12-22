@@ -4,6 +4,7 @@ description: Learn Starlark syntax and core features
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+import FrozenValues from '../../../components/diagrams/FrozenValues.astro';
 
 Learn the syntax that you need to write a Starlark file: data types, functions, control flow, strings and `load()`.
 
@@ -187,6 +188,10 @@ The host decides [what the first string means](https://github.com/bazelbuild/sta
 <Aside>
 Unlike Python's `import`, `load()` binds only the names that it lists. The spec says that it [takes effect during execution](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3133-L3137), and typically runs the other file once and keeps the result.
 </Aside>
+
+You can read a value that you load, but you cannot change it. Take a file that defines a list, `names`, and another file that loads it:
+
+<FrozenValues />
 
 ## Structs
 

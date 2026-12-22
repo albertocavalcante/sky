@@ -3,6 +3,8 @@ title: sky
 description: Run Sky tools and installed plugins
 ---
 
+import SkyCommand from '../../../components/diagrams/SkyCommand.astro';
+
 Run any Sky tool or installed plugin through one command.
 
 | Command | Runs |
@@ -21,10 +23,11 @@ Run any Sky tool or installed plugin through one command.
 | `sky version` | Print the version |
 | `sky help` | Show the commands |
 
-For a tool command, `sky` uses the tool built into it, if any (builds with the
-`sky_full` tag have them all), then a binary beside `sky`, then one on `PATH`, then
-an installed plugin with the same name. Any other command name runs the installed
-plugin of that name.
+A tool command can find its tool in four places. `sky` tries them in this order:
+
+<SkyCommand />
+
+For example:
 
 ```bash
 sky fmt -w file.star
