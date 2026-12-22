@@ -12,7 +12,7 @@ import (
 )
 
 // A config comes with the source tree, so an editor reads it before anyone has
-// looked at it. It can only select rules, and a Starlark config is not
+// looked at it. It can only select rules and dialects, and a Starlark config is not
 // run. The size limit and the check for a regular file keep a hostile one from
 // blocking the server, and skyconfig limits how deeply TOML is nested.
 const maxConfigBytes = 16 << 10
@@ -33,6 +33,7 @@ type configCache[T any] struct {
 	mu       sync.Mutex                // not held while a config is read
 	files    map[string]*configFile[T] // by config path
 	selected map[string]string         // the config path last found, by directory
+	known    map[string]bool           // the directories looked up since forget
 	problems map[string]string         // the current problem, by config path or directory
 }
 
@@ -47,7 +48,7 @@ type configFile[T any] struct {
 func newConfigCache[T any](defaults T, find func(string) (lintconfig.Source, error), load func(lintconfig.Source) (T, error), describe func(string, error, bool) string) *configCache[T] {
 	return &configCache[T]{
 		defaults: defaults, find: find, load: load, describe: describe,
-		files: make(map[string]*configFile[T]), selected: make(map[string]string), problems: make(map[string]string),
+		files: make(map[string]*configFile[T]), selected: make(map[string]string), known: make(map[string]bool), problems: make(map[string]string),
 	}
 }
 
@@ -62,6 +63,35 @@ func (d *configCache[T]) forDir(dir string) (value T, problem string) {
 		return value, ""
 	}
 	return value, d.note(key, problem)
+}
+
+// stored is forDir without a new look at the disk for a directory that was looked
+// up since the last call of forget. It leaves a problem for forDir to tell.
+func (d *configCache[T]) stored(dir string) T {
+	d.mu.Lock()
+	known, path := d.known[dir], d.selected[dir]
+	file := d.files[path]
+	d.mu.Unlock()
+	if known && path == "" {
+		return d.defaults
+	}
+	if known && file != nil {
+		file.mu.Lock()
+		value, valid := file.value, file.valid
+		file.mu.Unlock()
+		if valid {
+			return value
+		}
+	}
+	value, _, _ := d.lookup(dir)
+	return value
+}
+
+// forget makes stored look every directory up again.
+func (d *configCache[T]) forget() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	clear(d.known)
 }
 
 // lookup returns the value for dir, and the current problem with its key.
@@ -101,6 +131,7 @@ func (d *configCache[T]) selectFile(dir, path string) *configFile[T] {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.resolveLocked(dir)
+	d.known[dir] = true
 	if old := d.selected[dir]; old != path {
 		if _, err := os.Stat(old); old != "" && errors.Is(err, os.ErrNotExist) {
 			delete(d.files, old)

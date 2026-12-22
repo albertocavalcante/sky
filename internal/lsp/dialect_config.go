@@ -1,0 +1,98 @@
+package lsp
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"path/filepath"
+	"slices"
+
+	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
+)
+
+// projectDialects classifies each file by the [dialect] table that applies to its
+// directory, like skylint and skycheck, except that it never runs a Starlark config.
+type projectDialects struct {
+	*configCache[*choice.Classifier]
+}
+
+var _ classifier.Classifier = projectDialects{}
+
+// NewProjectServer is NewServerWithDialectAndLogger with the dialects that each
+// project chooses in its sky.toml.
+func NewProjectServer(onExit func(), provider builtins.Provider, logger *log.Logger) (*Server, error) {
+	names, err := choice.New("", skyconfig.DialectConfig{}, "")
+	if err != nil {
+		return nil, err
+	}
+	dialects := projectDialects{newConfigCache(names, findDialects, loadDialects, dialectProblem)}
+	s := NewServerWithDialectAndLogger(onExit, dialects, provider, logger)
+	s.dialects = &dialects
+	return s, nil
+}
+
+// Classify implements classifier.Classifier. The scan of a workspace calls it for
+// every file, so it looks a directory up only once.
+func (p projectDialects) Classify(path string) (classifier.Classification, error) {
+	return p.stored(filepath.Dir(path)).Classify(path)
+}
+
+// SupportsDialect implements classifier.Classifier.
+func (p projectDialects) SupportsDialect(dialect string) bool {
+	return p.defaults.SupportsDialect(dialect)
+}
+
+// findDialects prefers sky.toml over a Starlark config in the same directory, as
+// skylint does when it does not run the latter.
+func findDialects(dir string) (lintconfig.Source, error) {
+	paths, err := skyconfig.FindConfigs(dir)
+	if err != nil || len(paths) == 0 {
+		return lintconfig.Source{}, err
+	}
+	i := max(slices.IndexFunc(paths, isTOML), 0)
+	return lintconfig.Source{Path: paths[i]}, nil
+}
+
+func isTOML(path string) bool { return filepath.Ext(path) == ".toml" }
+
+var errDialectsNotRead = errors.New("the dialects are in a Starlark configuration")
+
+func loadDialects(source lintconfig.Source) (*choice.Classifier, error) {
+	if !isTOML(source.Path) {
+		// A Starlark config cannot load other files, so the key is in its text.
+		text, err := filekind.ReadRegularFile(source.Path)
+		if err == nil && bytes.Contains(text, []byte("dialect")) {
+			err = errDialectsNotRead
+		}
+		if err != nil {
+			return nil, err
+		}
+		return choice.New("", skyconfig.DialectConfig{}, "")
+	}
+	config, err := skyconfig.LoadStaticConfig(source.Path)
+	if err != nil {
+		return nil, err
+	}
+	return choice.New("", config.Dialect, source.Path)
+}
+
+// dialectProblem tells the user why the dialects of a config do not apply.
+func dialectProblem(path string, err error, kept bool) string {
+	switch {
+	case errors.Is(err, errDialectsNotRead):
+		return fmt.Sprintf("Sky does not run Starlark configurations in the editor, so it does not use the dialects of %s and goes by the file names. "+
+			"To use the same dialects everywhere, replace that file by a sky.toml.", path)
+	case errors.Is(err, fs.ErrNotExist) || path != "" && !isTOML(path):
+		return "" // there is no table that the user could miss
+	case kept:
+		return fmt.Sprintf("Sky cannot use the dialects of %s and keeps the last valid ones. %v", path, err)
+	}
+	return fmt.Sprintf("Sky cannot use the dialects of %s and goes by the file names. %v", path, err)
+}

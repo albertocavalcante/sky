@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "codeaction.go",
         "config_cache.go",
+        "dialect_config.go",
         "folding.go",
         "handle_completion.go",
         "handle_definition.go",
@@ -39,6 +40,7 @@ go_library(
         "//internal/starlark/builtins/loader",
         "//internal/starlark/checker",
         "//internal/starlark/classifier",
+        "//internal/starlark/dialects/choice",
         "//internal/starlark/dialects/predeclared",
         "//internal/starlark/docgen",
         "//internal/starlark/filekind",
@@ -111,6 +113,7 @@ go_test(
     ],
     embed = [":lsp"],
     deps = [
+        "//internal/cmd/skycheck",
         "//internal/cmd/skylint",
         "//internal/protocol",
         "//internal/starlark/builtins",

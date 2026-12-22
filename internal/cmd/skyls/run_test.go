@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -146,5 +149,25 @@ func TestEOFWithUnflushedOutputIsError(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("RunWithIO did not return")
+	}
+}
+
+// The program follows the dialects of the project, not only the lsp package.
+func TestDialectOfTheProject(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	for config, want := range map[string]bool{"": true, "[dialect]\ndefault = \"buck2\"\n": false} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "sky.toml"), []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		root := (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dir), "/")}).String()
+		uri := root + "/BUILD"
+		init := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":%q}}`, root)
+		open := fmt.Sprintf(`{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":%q,"languageId":"starlark","version":1,"text":"cc_library(name = \"x\")\n"}}}`, uri)
+		actions := fmt.Sprintf(`{"jsonrpc":"2.0","id":3,"method":"textDocument/codeAction","params":{"textDocument":{"uri":%q},"range":{"start":{"line":0,"character":0},"end":{"line":1,"character":0}},"context":{"diagnostics":[]}}}`, uri)
+		code, out := runWith(t, strings.NewReader(frame(init)+frame(initdMsg)+frame(open)+frame(actions)))
+		if code != exitOK || !strings.Contains(out, `"id":3`) || strings.Contains(out, "@rules_cc") != want {
+			t.Errorf("config %q: code %d, want a fix that loads Bazel's rules: %v\n%s", config, code, want, out)
+		}
 	}
 }

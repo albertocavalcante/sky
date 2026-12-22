@@ -8,8 +8,7 @@ while keeping that same plain classification.
 ## Migrating a filename-aware caller
 
 Previously both constructors selected a host from the filename. Callers that
-rely on this behavior must now supply a classifier. The bundled `skyls` CLI
-does this at startup, so editor configurations stay the same.
+rely on this behavior must now supply a classifier:
 
 ```go
 server := lsp.NewServerWithDialect(onExit, classifier.NewDefaultClassifier(), dialects.NewProvider())
@@ -26,6 +25,9 @@ The classifier and provider are shared across requests. Use concurrency-safe
 implementations and keep classification fast and deterministic. Workspace
 indexing uses the same classifier for files it already discovers. Classifying
 a new extension does not add that extension to workspace discovery.
+
+`lsp.NewProjectServer(onExit, provider, logger)` is what `skyls` runs. It classifies
+by the `[dialect]` table of each project's `sky.toml`. See `dialect_config.go`.
 
 ## Lint configuration
 
@@ -46,7 +48,8 @@ precedence over namespace names. Full and range requests use the same rules.
 The bundled provider recognizes strings starting with `//`, `:` or `@` in
 Bazel and Buck2 files. This is a highlighting heuristic. It does not validate
 or resolve labels. Only Bazel extension files get the `native` namespace.
-The default classifier currently treats all `.bzl` files as Bazel.
+The default classifier treats all `.bzl` files as Bazel. The classifier of
+`NewProjectServer` does so unless the project chooses another dialect.
 
 ## Module suggestions
 

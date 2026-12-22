@@ -68,9 +68,15 @@ func (d *lintDrivers) build(config *linter.Config) (*linter.Driver, error) {
 }
 
 // lintDriverFor returns the linter for a document and tells the user about a
-// config that cannot be used.
+// config that cannot be used. It also brings the dialects of the document's
+// directory up to date.
 func (s *Server) lintDriverFor(ctx context.Context, path string) *linter.Driver {
-	driver, problem := s.lintDrivers.forDir(filepath.Dir(path))
+	dir := filepath.Dir(path)
+	if s.dialects != nil {
+		_, problem := s.dialects.forDir(dir)
+		s.showConfigProblem(ctx, problem)
+	}
+	driver, problem := s.lintDrivers.forDir(dir)
 	s.showConfigProblem(ctx, problem)
 	return driver
 }
@@ -90,7 +96,7 @@ func (s *Server) showConfigProblem(ctx context.Context, problem string) {
 }
 
 // refreshLintConfig checks the open documents again when a watched file that
-// changed can configure the linter.
+// changed can configure the linter or the dialects.
 func (s *Server) refreshLintConfig(ctx context.Context, params json.RawMessage) {
 	var p struct {
 		Changes []struct {
@@ -103,7 +109,7 @@ func (s *Server) refreshLintConfig(ctx context.Context, params json.RawMessage) 
 	for _, change := range p.Changes {
 		if isLintConfigURI(change.URI) {
 			s.mu.Lock()
-			s.scheduleAllDiagnosticsLocked(ctx)
+			s.configChangedLocked(ctx)
 			s.mu.Unlock()
 			return
 		}
@@ -114,7 +120,10 @@ func isLintConfigURI(uri string) bool {
 	return strings.HasPrefix(uri, "file://") && lintconfig.IsConfigName(filepath.Base(uriToPath(uri)))
 }
 
-func (s *Server) scheduleAllDiagnosticsLocked(ctx context.Context) {
+func (s *Server) configChangedLocked(ctx context.Context) {
+	if s.dialects != nil {
+		s.dialects.forget()
+	}
 	for _, doc := range s.documents {
 		s.scheduleDiagnosticsLocked(ctx, doc)
 	}
