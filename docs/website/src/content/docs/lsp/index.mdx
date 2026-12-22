@@ -316,7 +316,8 @@ fixes follow it too.
   does not exist, skyls does not format, as `skyfmt` refuses to. Without an answer from
   the table, the nearest `.buckconfig`, `MODULE.bazel` or similar file above the document
   decides.
-- **Fixes that skyls holds back**: quick fixes that add a `load` or remove `native.` are
+- **Fixes that skyls holds back**: quick fixes that add or remove a `load`, or remove
+  `native.`, are
   only offered when the dialect is certain. They are missing when a directory has files
   of both Bazel and Buck2, and while a `sky.toml` or `config.sky` that may choose the
   dialects cannot be used. The findings stay.

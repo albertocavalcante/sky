@@ -121,6 +121,37 @@ func TestFixFollowsTheMarkers(t *testing.T) {
 	}
 }
 
+// Removing a load is only safe in Bazel's files, so it needs a certain dialect too.
+func TestUnusedLoadFollowsTheMarkers(t *testing.T) {
+	const source = "\"\"\"D.\"\"\"\n\nload(\":t.bzl\", \"unused\")\n\nX = 1\n"
+	for markers, want := range map[string]struct{ fixed, told bool }{
+		"":                         {true, false},
+		"MODULE.bazel":             {true, false},
+		".buckconfig":              {false, false},
+		".buckconfig MODULE.bazel": {false, true},
+	} {
+		files := map[string]string{"a.bzl": source}
+		for _, name := range strings.Fields(markers) {
+			files[name] = ""
+		}
+		enterTree(t, files)
+		if _, stdout, _ := lint("a.bzl"); !strings.Contains(stdout, "(load)") {
+			t.Errorf("%q: no finding: %s", markers, stdout)
+		}
+		_, _, stderr := lint("--fix", "a.bzl")
+		if told := strings.Contains(stderr, "note: 1 fix(es) for Bazel not applied: found "); told != want.told {
+			t.Errorf("%q: %s", markers, stderr)
+		}
+		got, err := os.ReadFile("a.bzl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fixed := !strings.Contains(string(got), "load("); fixed != want.fixed || !fixed && string(got) != source {
+			t.Errorf("%q:\n%s", markers, got)
+		}
+	}
+}
+
 func TestJSONTellsTheDialects(t *testing.T) {
 	root := enterTree(t, map[string]string{".buckconfig": "", "a.bzl": "\"\"\"D.\"\"\"\n", "x/MODULE.bazel": "", "x/b.bzl": buck2Macro})
 	_, stdout, stderr := lint("--format=json", ".")

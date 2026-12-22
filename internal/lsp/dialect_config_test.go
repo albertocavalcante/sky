@@ -315,6 +315,18 @@ func TestDialectConfigFixesMatchSkylint(t *testing.T) {
 				}
 				return out.String(), errs.String()
 			}
+			// The other fix that needs a certain dialect removes a load.
+			const unused = "load(\":t.bzl\", \"unused\")\n\nX = 1\n"
+			createTestFile(t, base, "a.bzl", unused)
+			loadURI := pathToURI(filepath.Join(base, "a.bzl"))
+			openDoc(s, loadURI, unused)
+			removal := len(requestCodeActions(t, s, loadURI, protocol.Range{End: protocol.Position{Line: 1}})) > 0
+			var loadDiff, errs bytes.Buffer
+			skylint.RunWithIO(t.Context(), []string{"--fix", "--diff", "a.bzl"}, nil, &loadDiff, &errs)
+			if removed := strings.Contains(loadDiff.String(), "-load("); removed != tc.fixed || removal != tc.fixed {
+				t.Errorf("skylint removes the load: %v, the editor offers it: %v, want %v\n%s", removed, removal, tc.fixed, errs.String())
+			}
+
 			diff, stderr := lint("--fix", "--diff")
 			if fixed := strings.Contains(diff, "+load("); fixed != tc.fixed || offered != tc.fixed {
 				t.Errorf("skylint fixes: %v, the editor offers: %v, want %v\n%s", fixed, offered, tc.fixed, stderr)
