@@ -1,3 +1,4 @@
+// Command skyls is a Language Server Protocol server for Starlark.
 package main
 
 import (

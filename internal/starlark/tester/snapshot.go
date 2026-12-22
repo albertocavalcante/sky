@@ -1,4 +1,3 @@
-// Package tester provides snapshot testing support.
 package tester
 
 import (

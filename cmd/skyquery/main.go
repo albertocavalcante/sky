@@ -1,3 +1,4 @@
+// Command skyquery queries Starlark source files.
 package main
 
 import (

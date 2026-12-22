@@ -1,4 +1,3 @@
-// Package loader provides loaders for Starlark builtin definitions.
 package loader
 
 import (

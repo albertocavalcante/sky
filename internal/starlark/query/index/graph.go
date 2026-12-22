@@ -171,9 +171,6 @@ func canonicalLabel(module string) string {
 	return "//" + strings.TrimSuffix(dir, "/") + ":" + base
 }
 
-// AllLoads returns all transitive loads for a file.
-// This includes direct loads and all modules that those loads depend on.
-// Handles cycles gracefully by tracking visited modules.
 // LoadEdge describes the first encountered load statement introducing a module.
 type LoadEdge struct {
 	Module string

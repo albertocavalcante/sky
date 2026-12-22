@@ -20,10 +20,10 @@ type EnvConfig struct {
 // MockEnv sets up plugin environment variables for testing.
 // Returns a cleanup function that restores the original environment.
 //
-// Usage:
+// Usage, with this package imported as skytesting:
 //
 //	func TestPlugin(t *testing.T) {
-//		cleanup := testing.MockEnv("exec", "my-plugin")
+//		cleanup := skytesting.MockEnv("exec", "my-plugin")
 //		defer cleanup()
 //
 //		// Run plugin code...
