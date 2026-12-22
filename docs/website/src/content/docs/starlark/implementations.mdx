@@ -33,20 +33,23 @@ The same file can work in one tool and fail in another. Some differences come fr
 |--------|-------------|-----------------------|---------------|
 | `while` | Option | Never | Never |
 | Tabs for indentation | Yes | Error | Error |
+| Tabs inside brackets | Yes | Yes | Error |
 | Bytes literals, `b"abc"` | Yes | Error | Since 0.14 |
 | `set()` | Yes; option in the API, and refused by default in older versions | Since Bazel 8.1 | Library extension, which the host adds |
 | Type annotations | Error | `.bzl` files since Bazel 8.8, by default; error in 7 | Option |
-| F-strings, `f"{name}"` | Error | Error | Option |
+| F-strings, `f"{name}"` and `f"{n + 1}"` | Error | Error | Option |
 | `if` and `for` at top level | Option | Error | Option |
 | Assigning a global twice | Option | Option | Yes |
 | Recursive functions | Option | Error | Yes |
 | `"\x41"` | Yes | Error | Yes |
+| Keyword-only parameters after a bare `*`, `def f(a, *, b)` | Yes | Yes | Option |
+| Positional-only parameters, `def f(a, /, b)` | Error | Error | Option |
 
 How each column was checked:
 
 - **starlark-go**: run with [`43101ead`](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/syntax/options.go#L25-L32), once without options and once with all of them. The older default of `set` is in [`resolve.go` of May 2024](https://github.com/google/starlark-go/blob/f457c4c2b267186711d0fadc15024e46b98186c5/resolve/resolve.go#L104).
 - **starlark-java**: run with the interpreters of Bazel 7.6.1 and 9.4.0 and the options of `.bzl` files. The options are in [`FileOptions.java`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L48-L113). Annotations were also run with `bazel query`: Bazel accepts them by default in 9.x ([`FlagConstants.java` at 9.0.0](https://github.com/bazelbuild/bazel/blob/9.0.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36)), but 9.0.0 refuses `list[int]` in a function signature. From the source, not run: 9.2.0 [refuses it too](https://github.com/bazelbuild/bazel/blob/9.2.0/src/main/java/net/starlark/java/syntax/Resolver.java#L1041), and 9.3.0 [looks at types only when it checks them](https://github.com/bazelbuild/bazel/blob/9.3.0/src/main/java/net/starlark/java/syntax/Program.java#L108-L109). [8.8.0](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L43) has the same default, and [accepts any expression as a type](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/skyframe/BzlCompileFunction.java#L209-L211) (read, not run). [`--noexperimental_starlark_type_syntax`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/BuildLanguageOptions.java#L685) turns them off. `set()` is on by default [since 8.1.0](https://github.com/bazelbuild/bazel/blob/8.1.0/src/main/java/net/starlark/java/eval/MethodLibrary.java#L646).
-- **starlark-rust**: from its source at `103793e9`, not run:
+- **starlark-rust**: run with 0.14.2, once with `Dialect::Standard` and once with these options: `enable_types`, `enable_f_strings`, `enable_top_level_stmt`, `enable_keyword_only_arguments`, `enable_positional_only_arguments`, and the library extensions `SetType` and `Typing`. "Option" means an error in the first run and success in the second. Buck2 itself was not run. In the source:
   - `while` is a [reserved word](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L1285) without a statement
   - a tab in the indentation gives the [error `InvalidTab`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L224-L226)
   - bytes literals are [tokens](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L1255-L1265), new [in 0.14](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/CHANGELOG.md?plain=1#L55)
@@ -55,6 +58,37 @@ How each column was checked:
   - a [test assigns a global twice](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark/src/eval/compiler/scope/tests.rs#L181)
   - the [README](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/README.md?plain=1#L113) lists recursion as an extension
   - `\x` is one of the [escapes](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L314)
+
+### Differences at Run Time
+
+A rule that passes a test on starlark-go can still fail in Bazel, or give another value there. These are the lines that rule authors are most likely to meet:
+
+| Example | starlark-go | starlark-java (Bazel) | starlark-rust |
+|---------|-------------|-----------------------|---------------|
+| `d.setdefault("a", 2)`, where another file has `d = {"a": 1}` | `1` | Error: `d` is frozen | Error: `d` is frozen |
+| `str(1e6)` | `1e+06` | `1000000.0` | `1e+06` |
+| `"É".lower() == "é"` | `True` | `False`: `lower()` and `upper()` change only ASCII letters | `True` |
+| `"%i" % 5` | `5` | Error; use `%d` | Error; use `%d` |
+| `"%x" % -255` | `-ff` | `ffffff01` | `-ff` |
+| `{}.get("a", default = 1)` | Error: no keywords | `1` | Error: no keywords |
+| `bytes("abc")`, `chr(65)`, `ord("A")` | Work | Not defined | Work |
+| `load("m.star", "n")`, then `n = 2` | Option | Error in `.bzl` files, works in `BUILD` files | Works |
+
+The others are rarer:
+
+| Example | starlark-go | starlark-java (Bazel) | starlark-rust |
+|---------|-------------|-----------------------|---------------|
+| `[] in {}` | `False` | Error: a list has no hash | Error: a list has no hash |
+| `{len: 1}`, a built-in function as a key | Works | Error | Works |
+| `s.clear()`, where another file has `s = set()` | `None` | Error: `s` is frozen | Error: `s` is frozen |
+| `1 << 31` | `2147483648` | `2147483648` | `-2147483648`; [fixed on its main branch](https://github.com/facebook/starlark-rust/commit/4ab492790eefda55d911e5a7e963e4ed31f5e8b2) |
+| `int(9223372036854775808.0)` | `9223372036854775808` | `9223372036854775807` | `9223372036854775808` |
+| `"%f" % 1e23` | `99999999999999991611392.000000` | `100000000000000000000000.000000` | `99999999999999991611392.000000` |
+| `len()` of a string that is the byte `FF`, which is not UTF-8 | `3` | `1` | Error: files are [read as UTF-8](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/syntax/module.rs#L137) |
+
+The versions are those of the syntax table: starlark-go `43101ead`, Bazel 9.4.0 and 7.6.1, and starlark-rust 0.14.2 with the options named there. The `s.clear()` row needs the `set` option of starlark-go. Bazel 7.6.1 and 9.4.0 agree, except that 7.6.1 has no `set`. The last cell for starlark-rust was read in its source, not run.
+
+`skytest` runs every file with starlark-go, so a test of a `.bzl` file sees the first column ([#500](https://github.com/albertocavalcante/sky/issues/500)).
 
 ### Options by Host
 
@@ -198,6 +232,8 @@ Bazel is working on static types (Issue [#27370](https://github.com/bazelbuild/b
 def join(names: list[str], sep: str) -> str:
     return sep.join(names)
 ```
+
+Bazel 9.0 to 9.2 refuse `list[str]` in a signature. 8.8, 8.9, and 9.3 or later accept it.
 
 <Aside type="note">
 Java annotations can expose type information to IDE tooling, providing some type checking benefits even without full static types.
