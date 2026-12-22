@@ -1,0 +1,43 @@
+---
+import Arrow from './Arrow.astro';
+import Box from './Box.astro';
+import Diagram from './Diagram.astro';
+
+// Source: run, runCoreCommand and findCoreBinary in cmd/sky/main.go, and
+// cmd/sky/embedded_full.go, at 9db0f45.
+---
+
+<Diagram
+	id="sky-command"
+	title="Where sky looks for the tool behind a command"
+	desc="For sky fmt, the first of four places that has the tool decides. First, the tool inside sky itself, if sky was built with the sky_full tag. Second, a skyfmt program in the directory of sky. Third, a skyfmt program on PATH. Fourth, an installed plugin with the name fmt."
+	wide={[600, 162]}
+	narrow={[280, 378]}
+>
+	<Fragment slot="wide">
+		<Box x={0} y={0} w={600} h={36} title="sky fmt" accent />
+		<text class="d-text" x="84" y="23">looks for the tool skyfmt and runs the first match</text>
+		<Arrow accent points={[[64.5, 36], [64.5, 68]]} />
+		<Box x={0} y={68} w={129} tag="1" title="Built in" lines={['in sky itself, if it', 'was built with', 'sky_full']} />
+		<Arrow points={[[129, 115], [157, 115]]} />
+		<Box x={157} y={68} w={129} tag="2" title="Beside sky" lines={['skyfmt in the', 'directory that', 'has sky']} />
+		<Arrow points={[[286, 115], [314, 115]]} />
+		<Box x={314} y={68} w={129} tag="3" title="On PATH" lines={['skyfmt in a', 'directory that', 'PATH lists']} />
+		<Arrow points={[[443, 115], [471, 115]]} />
+		<Box x={471} y={68} w={129} tag="4" title="Plugin" lines={['an installed', 'plugin with the', 'name fmt']} />
+	</Fragment>
+	<Fragment slot="narrow">
+		<Box x={0} y={0} w={280} title="sky fmt" accent lines={['looks for skyfmt, runs the first match']} />
+		<Arrow accent points={[[24, 56], [24, 80]]} />
+		<Box x={0} y={80} w={280} tag="1" title="Built in" lines={['if sky was built with sky_full']} />
+		<Arrow points={[[24, 136], [24, 160]]} />
+		<Box x={0} y={160} w={280} tag="2" title="Beside sky" lines={['skyfmt in the directory that has sky']} />
+		<Arrow points={[[24, 216], [24, 240]]} />
+		<Box x={0} y={240} w={280} tag="3" title="On PATH" lines={['skyfmt in a directory that PATH lists']} />
+		<Arrow points={[[24, 296], [24, 320]]} />
+		<Box x={0} y={320} w={280} tag="4" title="Plugin" lines={['an installed plugin named fmt']} />
+	</Fragment>
+	<Fragment slot="caption">
+		If no place has it, <code>sky</code> prints an error and exits with code 1. A name that is not one of Sky's short commands, such as <code>sky mytool</code>, skips places 2 and 3.
+	</Fragment>
+</Diagram>
