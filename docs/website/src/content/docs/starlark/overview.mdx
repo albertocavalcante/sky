@@ -71,12 +71,14 @@ While Starlark looks like Python, key differences ensure determinism:
 
 | Feature | Python | Starlark |
 |---------|--------|----------|
-| Mutation | Allowed | Frozen after creation |
-| Global state | Yes | No |
-| Recursion | Yes | No (prevents infinite loops) |
+| Mutation | Allowed | Allowed until the module has run; then its global values are [frozen](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1720) |
+| Global variables | Can be assigned again | [Assigned once](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1624), then frozen |
+| Recursion | Yes | No (prevents infinite loops), but an implementation may allow it |
 | `while` loops | Yes | No (use `for` with ranges) |
 | `import` | Yes | Use `load()` instead |
-| Classes | Yes | No (use structs) |
+| Classes | Yes | No (many hosts add `struct`) |
+
+The Starlark column is the [spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md). Some implementations [allow more](/sky/starlark/implementations/#language-differences).
 
 ## Next Steps
 

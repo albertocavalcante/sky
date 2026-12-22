@@ -57,6 +57,8 @@ skycov coverage.json
 Sky uses [starlark-go-x](https://github.com/albertocavalcante/starlark-go-x), our enhanced fork of the official interpreter with:
 
 - **OnExec hook** for coverage instrumentation
-- **Type annotation** parsing support
+- **Type annotation** parsing support, an extension of the Starlark spec
+
+starlark-go itself has no annotations. Others have [open pull requests for them](https://github.com/google/starlark-go/pull/684); Sky does not propose them there. Its maintainer [sends such requests to the spec](https://github.com/google/starlark-go/issues/610#issuecomment-3275143082).
 
 [Learn more →](/sky/starlark-go-x/overview/)

@@ -7,7 +7,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 # Type System Roadmap
 
-Starlark's type system is evolving. This page tracks the current state and future direction across implementations.
+The Starlark spec has no type annotations yet; [#362](https://github.com/bazelbuild/starlark/pull/362) proposes their syntax and is open. What this page describes are extensions: starlark-rust and Bazel have annotations, and only starlark-rust has `record` and `enum`. This page tracks the current state and future direction across implementations.
 
 ## Current State
 
@@ -117,7 +117,7 @@ See [Implementations](/sky/starlark/implementations/#language-differences) for h
 
 4. **Implementation**
 
-   Each implementation adds support at their own pace
+   Each implementation adds support at their own pace. Bazel and starlark-rust added annotations before steps 2 and 3 were done; starlark-go waits for the spec
 
 </Steps>
 

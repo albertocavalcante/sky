@@ -53,6 +53,6 @@ See [Installation](/sky/getting-started/installation/) for both.
 Sky is powered by [starlark-go-x](https://github.com/albertocavalcante/starlark-go-x), our enhanced fork of the official starlark-go interpreter with:
 
 - **OnExec hook** for coverage instrumentation
-- **Type annotation** parsing support
+- **Type annotation** parsing support, an extension of the Starlark spec
 
-These features are being proposed upstream to the official [google/starlark-go](https://github.com/google/starlark-go) repository.
+The hook is meant for [google/starlark-go](https://github.com/google/starlark-go), but is [not proposed yet](/sky/starlark-go-x/roadmap/). starlark-go itself has no annotations. Others have [open pull requests for them](https://github.com/google/starlark-go/pull/684); Sky does not propose them there. Its maintainer [sends such requests to the spec](https://github.com/google/starlark-go/issues/610#issuecomment-3275143082).

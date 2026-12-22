@@ -355,7 +355,7 @@ local_resource(
 
 ## Starlark Features in Tilt
 
-Tilt's Starlark supports standard features:
+Functions work as in the Starlark spec. `if` and `for` outside a function do not: the spec makes them an error, and Tilt [switches them on](/sky/starlark/implementations/#language-differences):
 
 ```python
 # Functions

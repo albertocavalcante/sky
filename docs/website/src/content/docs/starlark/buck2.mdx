@@ -196,7 +196,7 @@ my_rule = rule(
 
 ### Type Annotations
 
-Buck2's starlark-rust supports full type annotations:
+Buck2's starlark-rust supports full type annotations. They are an extension, only [proposed](https://github.com/bazelbuild/starlark/pull/362) for the Starlark spec:
 
 ```python
 def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
@@ -390,7 +390,7 @@ def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
 
 ## Starlark Dialect
 
-Buck2's starlark-rust has unique features:
+These features are extensions. None of them is in the [Starlark spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md):
 
 | Feature | Buck2 (starlark-rust) |
 |---------|----------------------|
@@ -399,7 +399,8 @@ Buck2's starlark-rust has unique features:
 | `record` type | Built-in |
 | `enum` type | Built-in |
 | Top-level `for` | Supported |
-| DAP debugging | Supported |
+
+Buck2 also supports debugging through the Debug Adapter Protocol (DAP).
 
 ## Further Reading
 

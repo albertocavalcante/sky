@@ -219,7 +219,7 @@ $ skyrepl -e 'json.encode({"a": 1, "b": 2})'
 
 ## Recursion Mode
 
-By default, Starlark disables recursion to ensure termination. Enable it with `-recursion`:
+Recursion is an error in the Starlark spec, which lets an implementation allow it. `while` is not in the spec; it is an extension of starlark-go. `-recursion` enables both:
 
 ```bash
 $ skyrepl -recursion
