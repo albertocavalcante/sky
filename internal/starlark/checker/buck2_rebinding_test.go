@@ -2,6 +2,7 @@ package checker
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
@@ -21,7 +22,9 @@ func TestRebindingByDialect(t *testing.T) {
 	} {
 		for _, kind := range []filekind.Kind{filekind.KindBUCK, filekind.KindBzl, filekind.KindBzlBuck} {
 			got := check(t, OptionsFor(predeclared.Provider{}, "buck2", kind), src)
-			got = slices.DeleteFunc(got, func(s string) bool { return s == "2:5 warning unknown-name: undefined: unheard" })
+			got = slices.DeleteFunc(got, func(s string) bool {
+				return s == "2:5 warning unknown-name: undefined: unheard" || strings.Contains(s, "never used") // see TestReplacedLoads
+			})
 			if len(got) != 0 {
 				t.Errorf("buck2 %s: %q: got %q, want nothing", kind, src, got)
 			}
@@ -72,5 +75,56 @@ func TestUnusedLoadWithBuck2Rebinding(t *testing.T) {
 	got := check(t, opts, "load(\":a.bzl\", \"X\")\nload(\":b.bzl\", \"X\")\n")
 	if want := []string{"2:17 error resolve-error: cannot reassign top-level X"}; !slices.Equal(got, want) {
 		t.Errorf("starlark: got %q, want %q", got, want)
+	}
+}
+
+// A load that a later statement replaces before anything reads it is unused.
+func TestReplacedLoads(t *testing.T) {
+	const load = "load(\":a.bzl\", \"X\")\n"
+	first := []string{`1:17 warning unused: loaded symbol "X" is never used`}
+	for src, want := range map[string][]string{
+		load + "X = 1\nprint(X)\n":                       first,
+		load + "(X, Y) = (1, 2)\nprint(X)\n":             first,
+		load + "def X():\n    return 1\nX()\n":           first,
+		load + "X = 1\ndef f():\n    return X\nf()\n":    first,
+		load + "X = 1\nX += X\n":                         first,
+		load + load + "print(X)\n":                       first,
+		load + load + "X = 1\nprint(X)\n":                {first[0], `2:17 warning unused: loaded symbol "X" is never used`},
+		"load(\":a.bzl\", \"X\", X = \"Y\")\nprint(X)\n": first,
+		"X = 1\n" + load + "X = 2\nprint(X)\n":           {`2:17 warning unused: loaded symbol "X" is never used`},
+
+		// Something may read it first.
+		load + "print(X)\nX = 1\nprint(X)\n":               nil,
+		load + "X = X + 1\nprint(X)\n":                     nil,
+		load + "X += 1\nprint(X)\n":                        nil,
+		load + "X[0] = 1\nX = 1\n":                         nil,
+		load + "def f():\n    return X\nf()\nX = 1\n":      nil,
+		load + "def f(a: X):\n    return a\nX = 1\nf(X)\n": nil,
+		load + "def X(a = X):\n    return a\nX()\n":        nil,
+		"def f():\n    return X\n" + load + "f()\nX = 1\n": nil,
+
+		// Nothing may have replaced it.
+		load + "if len([]):\n    X = 1\nprint(X)\n":                 nil,
+		load + "for X in []:\n    pass\nprint(X)\n":                 nil,
+		load + "def f():\n    X = 1\n    return X\nf()\nprint(X)\n": nil,
+		load + "Y = struct()\nY.X = 1\nprint(X)\n":                  nil,
+		load + "Y = [X for X in [1]]\nprint(X, Y)\n":                nil,
+		load + "print(X)\n":                                         nil,
+	} {
+		for _, kind := range []filekind.Kind{filekind.KindBzl, filekind.KindBzlBuck} {
+			opts := OptionsFor(predeclared.Provider{}, "buck2", kind)
+			opts.ReportUnused = true
+			if got := check(t, opts, src); !slices.Equal(got, want) {
+				t.Errorf("%s: %q: got %q, want %q", kind, src, got, want)
+			}
+		}
+		// Bazel refuses the second binding, so nothing changes there.
+		opts := OptionsFor(predeclared.Provider{}, "bazel", filekind.KindBzl)
+		opts.ReportUnused = true
+		for _, got := range check(t, opts, src) {
+			if strings.Contains(got, "never used") && !strings.HasPrefix(got, "1:17") {
+				t.Errorf("bazel: %q: got %q", src, got)
+			}
+		}
 	}
 }

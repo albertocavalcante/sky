@@ -269,6 +269,9 @@ def tool(ctx: AnalysisContext, deps: list[ToolInfo] = []) -> ToolInfo | None:
     return first
 ```
 
+A loaded name that nothing uses is reported too. In a Buck2 file, which may set a global
+twice, that includes a load that a later statement replaces before anything reads it.
+
 | File | Annotations |
 |------|-------------|
 | `*.bzl` | Accepted, with the rules of Bazel, or of Buck2 if the `buck2` dialect is chosen |

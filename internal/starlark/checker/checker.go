@@ -795,6 +795,14 @@ func (c *Checker) findUnusedBindings(f *syntax.File) []Diagnostic {
 		}
 	}
 
+	if c.opts.RebindGlobals {
+		for load := range loads {
+			if !skip[load] && replacedUnread(f, load, stores, loads) {
+				bindings[load] = false
+			}
+		}
+	}
+
 	// Report unused bindings
 	for ident, used := range bindings {
 		if !used && !isUnderscore(ident.Name) {
@@ -808,6 +816,56 @@ func (c *Checker) findUnusedBindings(f *syntax.File) []Diagnostic {
 	}
 
 	return diagnostics
+}
+
+// replacedUnread reports whether a statement of f that always runs binds the name
+// of load again before anything can read it. Only hosts with RebindGlobals allow
+// that. A function that stands behind the statement cannot run before it, so the
+// order in the file decides.
+func replacedUnread(f *syntax.File, load *syntax.Ident, stores, loads map[*syntax.Ident]bool) bool {
+	var end syntax.Position
+	for _, stmt := range f.Stmts {
+		var targets []syntax.Node
+		switch stmt := stmt.(type) {
+		case *syntax.AssignStmt:
+			targets = []syntax.Node{stmt.LHS}
+		case *syntax.DefStmt:
+			targets = []syntax.Node{stmt.Name}
+		case *syntax.LoadStmt:
+			for _, id := range stmt.To {
+				targets = append(targets, id)
+			}
+		}
+		for _, target := range targets {
+			syntax.Walk(target, func(n syntax.Node) bool {
+				id, ok := n.(*syntax.Ident)
+				if ok && id.Name == load.Name && (stores[id] || loads[id]) && before(load.NamePos, id.NamePos) {
+					_, end = stmt.Span()
+				}
+				return true
+			})
+		}
+		if end.IsValid() {
+			break
+		}
+	}
+	if !end.IsValid() {
+		return false
+	}
+	binding, _ := load.Binding.(*resolve.Binding)
+	read := binding == nil
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if id, ok := n.(*syntax.Ident); ok && !stores[id] && !loads[id] && before(id.NamePos, end) {
+			b, ok := id.Binding.(*resolve.Binding)
+			read = read || ok && b.First == binding.First
+		}
+		return !read
+	})
+	return !read
+}
+
+func before(a, b syntax.Position) bool {
+	return a.Line < b.Line || a.Line == b.Line && a.Col < b.Col
 }
 
 // isUnderscore returns true if the name is "_" or starts with "_" (convention for unused).

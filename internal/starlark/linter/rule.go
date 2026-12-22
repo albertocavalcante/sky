@@ -48,6 +48,9 @@ type Rule struct {
 	// Dialects restricts a rule to named classifier dialects. Empty means all.
 	Dialects []string
 
+	// ExceptDialects names classifier dialects that the rule does not fit.
+	ExceptDialects []string
+
 	// FileKinds specifies which file kinds this rule applies to.
 	// An empty slice means the rule applies to all file kinds.
 	FileKinds []filekind.Kind

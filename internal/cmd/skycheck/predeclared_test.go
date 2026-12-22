@@ -370,7 +370,7 @@ http_archive(name = "b", urls = ["u"])
 
 		// Buck2 always allows it, also in one load.
 		{"BUCK reassignment", "BUCK", "x = 1\nx = 2\n", exitOK, nil},
-		{"BUCK duplicate name in one load", "BUCK", "load(\"//:a.bzl\", \"f\", \"f\")\nf()\n", exitOK, nil},
+		{"BUCK duplicate name in one load", "BUCK", "load(\"//:a.bzl\", \"f\", \"f\")\nf()\n", exitWarning, []string{"BUCK:1:unused"}}, // the first f
 		{"BXL reassignment", "a.bxl", reassign, exitOK, nil},
 	}
 	for _, tt := range tests {
