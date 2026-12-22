@@ -64,13 +64,13 @@ The **Coverage Gutters** extension is the best way to view LCOV coverage in VS C
 After enabling coverage display:
 
 ```
-  1  │ 🟢 │ def add(a, b):
-  2  │ 🟢 │     return a + b
-  3  │    │
-  4  │ 🟢 │ def divide(a, b):
-  5  │ 🟢 │     if b == 0:
-  6  │ 🔴 │         return None    ← Uncovered!
-  7  │ 🟢 │     return a / b
+  1  │ covered │ def add(a, b):
+  2  │ covered │     return a + b
+  3  │         │
+  4  │ covered │ def divide(a, b):
+  5  │ covered │     if b == 0:
+  6  │ missed  │         return None    ← not covered
+  7  │ covered │     return a / b
 ```
 
 | Gutter Color | Meaning |

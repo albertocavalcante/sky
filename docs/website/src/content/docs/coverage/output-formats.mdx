@@ -331,9 +331,9 @@ skycov -format=html -o coverage.html coverage.json
 - **Dark theme** - Easy on the eyes
 - **Collapsible files** - Click to expand/collapse per-file details
 - **Color-coded badges**:
-  - 🟢 Green: ≥80% coverage
-  - 🟡 Yellow: 50-79% coverage
-  - 🔴 Red: &lt;50% coverage
+  - Green: ≥80% coverage
+  - Yellow: 50-79% coverage
+  - Red: &lt;50% coverage
 - **Per-line hit counts** - See each measured line number and its statement-entry count
 - **No external dependencies** - Single file, works offline
 
@@ -404,10 +404,10 @@ LCOV merging combines hit counts for matching source paths and line numbers. Use
 
 | Feature | Text | JSON | Cobertura | LCOV | HTML |
 |---------|------|------|-----------|------|------|
-| Human readable | ✅ | ❌ | ❌ | ❌ | ✅ |
-| Machine parseable | ❌ | ✅ | ✅ | ✅ | ❌ |
-| CI integration | ❌ | ⚠️ | ✅ | ⚠️ | ❌ |
-| IDE support | ❌ | ❌ | ❌ | ✅ | ❌ |
-| Self-contained | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Function coverage from skytest | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Hit counts | ❌ | ❌ | ✅ | ✅ | ✅ |
+| Human readable | Yes | No | No | No | Yes |
+| Machine parseable | No | Yes | Yes | Yes | No |
+| CI integration | No | Partial | Yes | Partial | No |
+| IDE support | No | No | No | Yes | No |
+| Self-contained | Yes | Yes | Yes | Yes | Yes |
+| Function coverage from skytest | No | No | No | No | No |
+| Hit counts | No | No | Yes | Yes | Yes |

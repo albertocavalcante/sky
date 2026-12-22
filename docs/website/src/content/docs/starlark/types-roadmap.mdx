@@ -37,17 +37,17 @@ def handle(input: str | int) -> str:
 ```
 
 **Available now, when the host turns them on:**
-- ✅ Function parameter and return types
-- ✅ Generic types (`list[T]`, `dict[K, V]`)
-- ✅ Union types (`A | B`)
-- ✅ `record` for structured data
-- ✅ `enum` for constrained values
-- ✅ `typing` module (`Any`, `Callable`, `Iterable`)
-- ✅ Type aliases, as in [`MyList = list[int]`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark/src/typing/tests/golden/type_alias.golden#L8-L11)
+- Function parameter and return types
+- Generic types (`list[T]`, `dict[K, V]`)
+- Union types (`A | B`)
+- `record` for structured data
+- `enum` for constrained values
+- `typing` module (`Any`, `Callable`, `Iterable`)
+- Type aliases, as in [`MyList = list[int]`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark/src/typing/tests/golden/type_alias.golden#L8-L11)
 
 **Not finished:**
-- ⚠️ Static type checking (compile-time)
-- ⚠️ Type inference
+- Static type checking (compile-time)
+- Type inference
 
 ### starlark-go (No Annotations)
 
@@ -69,9 +69,9 @@ def add(x, y):
 ```
 
 **Not available:**
-- ❌ Type annotations, so no runtime or static checks of them
-- ❌ `record` type
-- ❌ `enum` type
+- Type annotations, so no runtime or static checks of them
+- `record` type
+- `enum` type
 
 ### starlark-java (Annotations Since Bazel 8.8)
 
@@ -83,17 +83,17 @@ def add(x: int, y: int) -> int:
 ```
 
 **Available now:**
-- ✅ Annotations in `.bzl` files, such as `int` and `str | int`
-- ⚠️ Other types, such as `list[int]`, `list` and `Label`: Bazel 9.0 to 9.2 refuse them in parameters and return types. 8.8, 8.9 and 9.3 or later accept them
+- Annotations in `.bzl` files, such as `int` and `str | int`
+- Other types, such as `list[int]`, `list` and `Label`: Bazel 9.0 to 9.2 refuse them in parameters and return types. 8.8, 8.9 and 9.3 or later accept them
 
 **Off by default:**
-- ⚠️ Type checking [at run time](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L546-L585), when a function is called and when it returns, with `--experimental_starlark_type_checking` in Bazel 9. Bazel 8 has no such option
+- Type checking [at run time](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L546-L585), when a function is called and when it returns, with `--experimental_starlark_type_checking` in Bazel 9. Bazel 8 has no such option
 
 **Not available:**
-- ❌ Static checking: in Bazel 9.0.0 and 9.4.0, a wrong call is an error only when it runs (run with both interpreters)
-- ❌ Annotations before Bazel 8.8, in `BUILD` and in `.scl` files
-- ❌ `record` type
-- ❌ `enum` type
+- Static checking: in Bazel 9.0.0 and 9.4.0, a wrong call is an error only when it runs (run with both interpreters)
+- Annotations before Bazel 8.8, in `BUILD` and in `.scl` files
+- `record` type
+- `enum` type
 
 **Tracking:** [bazelbuild/bazel#27370](https://github.com/bazelbuild/bazel/issues/27370)
 
@@ -243,10 +243,10 @@ Starlark has [no exceptions](https://github.com/bazelbuild/starlark/blob/c0af0ea
 
 | Feature | starlark-rust | starlark-go | starlark-java |
 |---------|---------------|-------------|---------------|
-| Basic annotations | ⚠️ Option, off by default | ❌ Syntax error | ✅ In `.bzl` files since Bazel 8.8 |
-| Runtime checking | ✅ When annotations are on | ❌ No | ⚠️ Off by default |
-| Records/Enums | ✅ Now | ❌ N/A | ❌ N/A |
-| Static checking | ⚠️ Experimental | ❌ No | ❌ Not in Bazel 9.4 |
+| Basic annotations | Option, off by default | No: a syntax error | Yes, in `.bzl` files since Bazel 8.8 |
+| Runtime checking | Yes, when annotations are on | No | Off by default |
+| Records/Enums | Yes | No | No |
+| Static checking | Experimental | No | Not in Bazel 9.4 |
 
 <Aside type="caution">
 This is the state of December 2026. Check the repository of each implementation for the current one.

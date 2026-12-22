@@ -13,13 +13,13 @@ This page tracks the current status of starlark-go-x, what's been accomplished, 
 
 | Feature | Status | Description |
 |---------|--------|-------------|
-| OnExec | ✅ Done | Line coverage instrumentation |
-| OnBranch | ✅ Done | Branch coverage (if/else, and/or) |
-| OnFunctionEnter | ✅ Done | Function entry tracking |
-| OnFunctionExit | ✅ Done | Function exit + return value |
-| OnIteration | ✅ Done | For-loop iteration tracking |
-| PositionAt | ✅ Done | Map PC to source position |
-| Type Annotations | ✅ Done | Parse Python-style type hints. Not for upstream until the Starlark spec has them |
+| OnExec | Done | Line coverage instrumentation |
+| OnBranch | Done | Branch coverage (if/else, and/or) |
+| OnFunctionEnter | Done | Function entry tracking |
+| OnFunctionExit | Done | Function exit + return value |
+| OnIteration | Done | For-loop iteration tracking |
+| PositionAt | Done | Map PC to source position |
+| Type Annotations | Done | Parse Python-style type hints. Not for upstream until the Starlark spec has them |
 
 All features are merged into the `trunk` branch.
 
@@ -113,14 +113,14 @@ Current test status:
 
 | Test | Status | File |
 |------|--------|------|
-| TestOnExec | ✅ Pass | eval_test.go |
-| TestOnExecCoverage | ✅ Pass | eval_test.go |
-| TestOnBranch | ✅ Pass | eval_test.go |
-| TestOnBranchShortCircuit | ✅ Pass | eval_test.go |
-| TestOnFunctionEnterExit | ✅ Pass | eval_test.go |
-| TestOnFunctionExitResult | ✅ Pass | eval_test.go |
-| TestOnIteration | ✅ Pass | eval_test.go |
-| TestOnIterationEmptyLoop | ✅ Pass | eval_test.go |
+| TestOnExec | Pass | eval_test.go |
+| TestOnExecCoverage | Pass | eval_test.go |
+| TestOnBranch | Pass | eval_test.go |
+| TestOnBranchShortCircuit | Pass | eval_test.go |
+| TestOnFunctionEnterExit | Pass | eval_test.go |
+| TestOnFunctionExitResult | Pass | eval_test.go |
+| TestOnIteration | Pass | eval_test.go |
+| TestOnIterationEmptyLoop | Pass | eval_test.go |
 
 Additional tests needed:
 
