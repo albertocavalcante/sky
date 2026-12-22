@@ -1,5 +1,7 @@
 # Benchmark Results: starlark-go-x vs upstream
 
+> **Archived.** One run from 2026-02-03; the raw data was not kept in the repository. Current documentation: [starlark-go-x/overview](https://albertocavalcante.github.io/sky/starlark-go-x/overview/).
+
 **Date**: 2026-02-03
 **Platform**: darwin/arm64 (Apple M4)
 **Go Version**: 1.25.6

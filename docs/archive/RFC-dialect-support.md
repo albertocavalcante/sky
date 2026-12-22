@@ -1,9 +1,10 @@
 # RFC: Starlark Dialect Support in skyls
 
+> **Archived.** Not built as written; Sky uses dialect files and `[dialect]` in `sky.toml`. Current documentation: [reference/dialect-files](https://albertocavalcante.github.io/sky/reference/dialect-files/).
+
 **Date:** 2026-02-04
-**Status:** Draft
 **Author:** Generated from research
-**Supersedes:** RFC-custom-dialects.md, RFC-dialect-file-structure.md
+**Supersedes:** two earlier drafts, since removed
 
 ## Abstract
 
@@ -630,7 +631,7 @@ We align with Hirschgarten's JSON schema with extensions:
 
 ## References
 
-- [JSON Loader Documentation](../internal/starlark/builtins/loader/JSON_LOADER.md)
+- [JSON Loader Documentation](../../internal/starlark/builtins/loader/JSON_LOADER.md)
 - [Hirschgarten BYO Dialects PR](https://github.com/albertocavalcante/fork-jetbrains-hirschgarten/pull/1)
 - [starlark-lsp (Tilt)](https://github.com/tilt-dev/starlark-lsp)
 - [starpls](https://github.com/withered-magic/starpls)

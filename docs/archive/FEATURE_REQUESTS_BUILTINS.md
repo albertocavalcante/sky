@@ -1,5 +1,7 @@
 # Sky: Builtin Feature Requests
 
+> **Archived.** Partly built; this is not a list of open work. Current documentation: [tools/skytest](https://albertocavalcante.github.io/sky/tools/skytest/).
+
 These are feature requests discovered while implementing bazelbump's recipe testing integration with skytest.
 
 ---

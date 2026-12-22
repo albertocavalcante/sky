@@ -1,6 +1,7 @@
 # RFC: Virtual Modules and External Repository Support
 
-**Status:** Draft
+> **Archived.** Loads from external repositories are still unresolved. Current documentation: [tools/skyls](https://albertocavalcante.github.io/sky/tools/skyls/).
+
 **Date:** 2026-02-04
 
 ## Overview

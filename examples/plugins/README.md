@@ -102,6 +102,6 @@ go test ./...
 
 ## Resources
 
-- [Plugin Protocol](../../docs/PLUGIN_PROTOCOL.md)
-- [Plugins Documentation](../../docs/PLUGINS.md)
+- [Plugin Protocol](https://albertocavalcante.github.io/sky/plugins/protocol/)
+- [Plugins Documentation](https://albertocavalcante.github.io/sky/plugins/)
 - [SDK Package](../../pkg/skyplugin/)

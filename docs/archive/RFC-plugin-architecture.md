@@ -1,6 +1,6 @@
 # RFC: Plugin-First Architecture for Sky CLI
 
-> **Status: Historical draft.** This document records proposals or a past handoff; individual items may have changed or shipped. Verify current behavior in the [Sky documentation](https://albertocavalcante.github.io/sky/) and source before relying on it.
+> **Archived.** The plugin system and the two `sky` builds shipped. Current documentation: [plugins](https://albertocavalcante.github.io/sky/plugins/).
 
 ## Summary
 

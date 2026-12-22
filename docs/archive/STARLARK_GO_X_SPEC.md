@@ -1,8 +1,6 @@
 # starlark-go-x Extension Specification
 
-> **Source of Truth**: This document specifies all extensions to `starlark-go` for the
-> Sky toolchain. Implementation lives in `github.com/albertocavalcante/starlark-go-x`,
-> but design and specs are maintained here.
+> **Archived.** Outdated; its status table and coverage API do not match the fork. Current documentation: [starlark-go-x/overview](https://albertocavalcante.github.io/sky/starlark-go-x/overview/).
 
 ## Overview
 

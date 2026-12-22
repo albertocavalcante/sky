@@ -1,5 +1,7 @@
 # Code Coverage Instrumentation: Cross-Language Research
 
+> **Archived.** Background research for the coverage hook. Current documentation: [coverage/getting-started](https://albertocavalcante.github.io/sky/coverage/getting-started/).
+
 This document surveys code coverage instrumentation mechanisms across major programming
 languages. It is intended to inform the design of a coverage API for starlark-go-x.
 
@@ -8,13 +10,13 @@ languages. It is intended to inform the design of a coverage API for starlark-go
 ## Table of Contents
 
 1. [Python (coverage.py, sys.settrace, sys.monitoring)](#python)
-2. [JavaScript/Node.js (V8 coverage, Istanbul/nyc)](#javascript-nodejs)
+2. [JavaScript/Node.js (V8 coverage, Istanbul/nyc)](#javascriptnodejs)
 3. [TypeScript (Source Maps)](#typescript)
 4. [Java (JaCoCo)](#java-jacoco)
 5. [Kotlin (Kover)](#kotlin-kover)
 6. [Go (go test -cover, runtime/coverage)](#go)
 7. [C++ (gcov, llvm-cov)](#c-gcov-llvm-cov)
-8. [Key Takeaways for Starlark Coverage Design](#key-takeaways)
+8. [Key Takeaways for Starlark Coverage Design](#key-takeaways-for-starlark-coverage-design)
 
 ---
 

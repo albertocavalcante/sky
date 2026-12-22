@@ -1,6 +1,7 @@
 # LSP Semantic Tokens Implementation Plan
 
-**Status:** Draft
+> **Archived.** The plan shipped; `skyls` serves semantic tokens. Current documentation: [tools/skyls](https://albertocavalcante.github.io/sky/tools/skyls/).
+
 **Date:** 2026-02-05
 **Branch:** `feat/lsp-semantic-tokens`
 **Worktree:** `../semantic-tokens` (relative to main)

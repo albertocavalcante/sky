@@ -153,7 +153,7 @@ sky plugin list
 sky plugin search formatter
 ```
 
-See [docs/PLUGINS.md](docs/PLUGINS.md) for plugin development details.
+See the [plugin guide](https://albertocavalcante.github.io/sky/plugins/) for plugin development details.
 
 ## Project Layout
 
