@@ -548,7 +548,7 @@ func explainRule(stdout, stderr io.Writer, registry *linter.Registry, ruleName s
 
 	cli.Writef(stdout, "Rule: %s\n", found.Name)
 	cli.Writef(stdout, "Category: %s\n", found.Category)
-	cli.Writef(stdout, "Severity: %s\n", severityToString(found.Severity))
+	cli.Writef(stdout, "Severity: %s\n", found.Severity.String())
 	cli.Writef(stdout, "Auto-fix: %v\n", found.AutoFix)
 	cli.Writeln(stdout)
 	cli.Writef(stdout, "Description:\n  %s\n", found.Doc)
@@ -613,22 +613,6 @@ func parseCommaSeparated(s string) []string {
 		}
 	}
 	return result
-}
-
-// severityToString converts a severity to a string.
-func severityToString(s linter.Severity) string {
-	switch s {
-	case linter.SeverityError:
-		return "error"
-	case linter.SeverityWarning:
-		return "warning"
-	case linter.SeverityInfo:
-		return "info"
-	case linter.SeverityHint:
-		return "hint"
-	default:
-		return "unknown"
-	}
 }
 
 // retainDiscoveryFailures keeps the first scan's incomplete-coverage error
