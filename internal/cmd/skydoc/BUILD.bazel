@@ -25,8 +25,8 @@ go_test(
     srcs = [
         "annotation_test.go",
         "atomic_test.go",
-        "dialectfile_test.go",
         "cancel_test.go",
+        "dialectfile_test.go",
         "run_test.go",
     ],
     embed = [":skydoc"],
