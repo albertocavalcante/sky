@@ -11,6 +11,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
+	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 	"github.com/bazelbuild/buildtools/build"
 )
 
@@ -28,7 +29,7 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 		return false
 	}
 	safe := true
-	build.Walk(file, func(expr build.Expr, stack []build.Expr) {
+	treewalk.Walk(file, func(expr build.Expr, stack []build.Expr) {
 		id, ok := expr.(*build.Ident)
 		if !ok || id.Name != def.Name {
 			return

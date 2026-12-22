@@ -6,6 +6,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 	"github.com/bazelbuild/buildtools/build"
 )
 
@@ -49,7 +50,7 @@ func collectFoldingRanges(file *build.File, ranges *[]protocol.FoldingRange) {
 			*ranges = append(*ranges, protocol.FoldingRange{StartLine: key[0], EndLine: key[1], Kind: "region"})
 		}
 	}
-	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
+	treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
 		switch node := expr.(type) {
 		case *build.IfStmt:
 			if len(node.True) > 0 {

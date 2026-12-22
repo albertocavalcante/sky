@@ -17,6 +17,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
+	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 )
 
 // Starlark keywords that cannot be renamed
@@ -237,7 +238,7 @@ func privateRuleImplementation(file *build.File, def *build.DefStmt, scan *lexic
 		}
 	}
 	safe := true
-	build.Walk(file, func(expr build.Expr, stack []build.Expr) {
+	treewalk.Walk(file, func(expr build.Expr, stack []build.Expr) {
 		id, ok := expr.(*build.Ident)
 		if !ok || id.Name != def.Name {
 			return
@@ -276,7 +277,7 @@ func externallyRelevantBinding(file *build.File, target symbolTarget) string {
 	}
 	if def, ok := target.scope.(*build.DefStmt); ok && namedParam(def, target.name) {
 		topLevel := false
-		build.Walk(file, func(expr build.Expr, stack []build.Expr) {
+		treewalk.Walk(file, func(expr build.Expr, stack []build.Expr) {
 			if expr != def {
 				return
 			}
@@ -443,7 +444,7 @@ func isKeyword(word string) bool {
 // statements. Both can be direct children of a DefStmt.
 func parameterDefaults(file *build.File) map[build.Expr]bool {
 	withDefault := map[build.Expr]bool{}
-	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
+	treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
 		var params []build.Expr
 		switch e := expr.(type) {
 		case *build.DefStmt:
@@ -585,7 +586,7 @@ func scanLexical(file *build.File, want func(string) bool) *lexicalScan {
 		}
 	}
 
-	build.Walk(file, func(expr build.Expr, stack []build.Expr) {
+	treewalk.Walk(file, func(expr build.Expr, stack []build.Expr) {
 		outer := owner(stack)
 		var parent build.Expr
 		if len(stack) > 0 {
