@@ -18,11 +18,13 @@ go_test(
     name = "loader_test",
     srcs = [
         "loader_test.go",
+        "names_test.go",
         "strict_test.go",
     ],
     embed = [":loader"],
     deps = [
         "//internal/skyconfig",
+        "//internal/starlark/dialects/predeclared",
         "@net_starlark_go//starlark",
     ],
 )

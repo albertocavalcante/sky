@@ -19,13 +19,9 @@ go_test(
     srcs = [
         "config_test.go",
         "coverage_test.go",
-        "names_test.go",
         "nesting_test.go",
         "strict_test.go",
     ],
     embed = [":skyconfig"],
-    deps = [
-        "//internal/starlark/dialects/predeclared",
-        "@com_github_burntsushi_toml//:toml",
-    ],
+    deps = ["@com_github_burntsushi_toml//:toml"],
 )
