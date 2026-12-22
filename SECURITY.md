@@ -17,8 +17,8 @@ Include:
 
 ## Supported Versions
 
-Until tagged releases exist, support is based on commit hashes. Fixes target
-`main`; users should pin known-good commits.
+Two release candidates are tagged: `v0.1.0-rc.0` and `v0.1.0-rc.1`. Fixes
+target `main`; users should pin known-good commits.
 
 ## Plugin Risk
 
