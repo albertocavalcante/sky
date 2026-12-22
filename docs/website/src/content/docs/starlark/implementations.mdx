@@ -5,7 +5,7 @@ description: Compare Starlark implementations across Go, Rust, and Java
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Starlark has three major implementations, each with different strengths. This guide helps you choose the right one for your project.
+Starlark has three major implementations, in Go, Rust and Java. This page compares their features, the syntax and behaviour that differ between them, and what each host allows.
 
 ## Feature Comparison
 
@@ -19,7 +19,7 @@ Starlark has three major implementations, each with different strengths. This gu
 | **Union types** | No | Yes | In annotations since Bazel 8.8 |
 | **LSP support** | No | Yes | No |
 | **DAP debugging** | No | Yes | No (Bazel has a debug server with [its own protocol](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/starlarkdebug/proto/starlark_debugging.proto)) |
-| **Static analysis** | Limited | Experimental | A type checker is [in development](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/syntax/TypeChecker.java#L48), not in Bazel 9.4 |
+| **Static analysis** | Limited | Experimental | A type checker is [in the release candidates of Bazel 10.0](https://github.com/bazelbuild/bazel/blob/10.0.0rc4/src/main/java/net/starlark/java/syntax/TypeChecker.java), off by default; not in Bazel 9.4 |
 | **REPL** | Yes | Yes | Yes, [in Bazel's source](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/cmd/Main.java) |
 | **Profiling** | Yes | Yes | Yes |
 
@@ -102,13 +102,16 @@ The others are rarer:
 |------|----------------|----------------|
 | [Tilt](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/starkit/environment.go#L19-L25) | Go | `set`, `while`, `if` and `for` at top level, assigning a global twice, recursion |
 | [Delve](https://github.com/go-delve/delve/blob/3dec3831421c56c7637ed2b7172de231a3e0215f/pkg/terminal/starbind/starlark.go#L39-L45) | Go | The same five as Tilt |
-| [Cirrus CLI](https://github.com/cirruslabs/cirrus-cli/blob/1769788a20dc72f6aef85bcdc92abaa1bf061cdc/pkg/larker/larker.go#L98) | Go | Defaults, with a version that has `set` |
+| [Cirrus CLI](https://github.com/cirruslabs/cirrus-cli/blob/1769788a20dc72f6aef85bcdc92abaa1bf061cdc/pkg/larker/larker.go#L98) | Go | Defaults, with a version that has `set`. The Cirrus CI service [shut down on 2026-06-01](https://cirruslabs.org/) |
 | [Drone](https://github.com/drone/drone/blob/08d05e97a250dcf1b43f2bbf3258cdfde4fc60af/app/pipeline/converter/starlark/starlark.go#L80) | Go | Defaults, with an [older version](https://github.com/drone/drone/blob/08d05e97a250dcf1b43f2bbf3258cdfde4fc60af/go.mod#L98) that refuses `set` |
 | Bazel, `.bzl` files | Java | [Defaults](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L105-L113): `load` comes first, a global is assigned once. Annotations since Bazel 8.8 |
 | Bazel, `BUILD` files | Java | [`load` anywhere, assigning twice](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/skyframe/PackageFunction.java#L1356-L1362); [no `def`, `if`, `for`, `*args` or `**kwargs`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/DotBazelFileSyntaxChecker.java) |
 | [Copybara](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/config/SkylarkParser.java#L220-L227) | Java | Assigning a global twice; `load` comes first only with strict validation |
 | [Buck2, `.bzl` and `.bxl` files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L51-L80) | Rust | Annotations, `if` and `for` at top level, keyword-only parameters. F-strings [only in open-source builds](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L28) of Buck2 |
 | [Buck2, `BUCK` and `PACKAGE` files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L29-L50) | Rust | F-strings [only in open-source builds](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L28) of Buck2; no `def`, annotations, keyword-only parameters, or `if` and `for` at top level |
+| [AXL](/sky/starlark/aspect-cli-axl/) | Rust | [Annotations, f-strings, `if` and `for` at top level, keyword-only and positional-only parameters](https://github.com/aspect-build/aspect-cli/blob/92787dc56ec7f891939cd3b5e58a41a694c6937d/crates/axl-runtime/src/eval/api.rs#L38-L51) |
+| [ytt](/sky/starlark/ytt-deep-dive/) | Go, a fork | [`set`, recursion, assigning a global twice](https://github.com/carvel-dev/ytt/blob/124ce915f1ef2fea3244f4d5a4c478824c0b53dd/pkg/template/compiled_template.go#L38-L44); `if` and `for` at top level and `while` [work too](/sky/starlark/ytt-deep-dive/#extensions-of-the-spec). `end` closes a block |
+| [Skycfg](/sky/starlark/skycfg-deep-dive/) | Go | Defaults, unless the Go program [passes other options](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/skycfg.go#L141-L143) |
 
 These options come from the source of each host. Only the annotations in Bazel were also run.
 
@@ -159,15 +162,17 @@ func main() {
 ```
 
 <Aside type="note">
-[starlark-go-x](https://github.com/albertocavalcante/starlark-go-x), the fork that Sky uses, adds coverage hooks, which are meant for upstream. It can also parse type annotations, but not run them: see [its limits](/sky/starlark-go-x/type-annotations/).
+[starlark-go-x](/sky/starlark-go-x/overview/), the fork that Sky uses, adds coverage hooks. It can also parse type annotations, but not run them: see [its limits](/sky/starlark-go-x/type-annotations/).
 </Aside>
 
 ## starlark-rust
 
 Meta's implementation in Rust, used by Buck2. Of the three, it is the only one with records and enums.
 
-```bash
-# Add to Cargo.toml
+Add it to `Cargo.toml`:
+
+```toml
+[dependencies]
 starlark = "0.14"
 ```
 
@@ -185,7 +190,7 @@ starlark = "0.14"
 ### Example: Type-safe Code
 
 ```starlark
-# Works in starlark-rust
+# Works in starlark-rust, with annotations turned on
 BuildConfig = record(
     name = str,
     srcs = list[str],
@@ -229,7 +234,7 @@ Bazel's native implementation. Tightly integrated with the Bazel build system.
 
 ### Type System
 
-Bazel is working on static types (Issue [#27370](https://github.com/bazelbuild/bazel/issues/27370)). Bazel accepts annotations in `.bzl` files since 8.8.0. Bazel 9 can also check them [at run time](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L546-L585), with a [separate flag that is off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37):
+Bazel is working on static types (Issue [#27370](https://github.com/bazelbuild/bazel/issues/27370)). Bazel accepts annotations in `.bzl` files since 8.8.0. Bazel 9 can also check them [at run time](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L546-L585), with a [separate flag that is off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37). The release candidates of Bazel 10.0 also check [before running](/sky/starlark/types/#bazel-starlark-java), off by default:
 
 ```starlark
 def join(names: list[str], sep: str) -> str:

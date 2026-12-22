@@ -92,7 +92,6 @@ export default defineConfig({
 						{ label: 'What is Starlark?', slug: 'starlark/overview' },
 						{ label: 'Language Basics', slug: 'starlark/basics' },
 						{ label: 'Type System', slug: 'starlark/types' },
-						{ label: 'Type System Roadmap', slug: 'starlark/types-roadmap' },
 						{ label: 'Implementations', slug: 'starlark/implementations' },
 						{ label: 'Best Practices', slug: 'starlark/best-practices' },
 						{ label: 'Tooling & IDE Support', slug: 'starlark/tooling' },
