@@ -21,6 +21,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -51,6 +52,28 @@ type Config struct {
 
 	// Lint contains linter configuration (future use).
 	Lint LintConfig `json:"lint" toml:"lint"`
+
+	// Dialect says which dialect the files use.
+	Dialect DialectConfig `json:"dialect" toml:"dialect"`
+}
+
+// DialectConfig chooses the dialect of files whose name does not settle it. It
+// holds the text of the file: package dialects/choice checks and applies it.
+type DialectConfig struct {
+	// Default is the dialect of files that no rule matches.
+	Default string `json:"default" toml:"default"`
+
+	// Rules choose by path. The first one that matches wins.
+	Rules []DialectRule `json:"rules" toml:"rules"`
+}
+
+// DialectRule gives the files at some paths a dialect.
+type DialectRule struct {
+	// Paths are patterns relative to the directory of the config file.
+	Paths []string `json:"paths" toml:"paths"`
+
+	// Use is the name of the dialect.
+	Use string `json:"use" toml:"use"`
 }
 
 // CheckConfig controls skycheck diagnostic severity.
@@ -390,4 +413,11 @@ func (c *Config) Merge(other *Config) {
 	if other.Lint.WarningsAsErrors {
 		c.Lint.WarningsAsErrors = true
 	}
+
+	// Merge dialect config. The first matching rule wins, so those of other
+	// go before.
+	if other.Dialect.Default != "" {
+		c.Dialect.Default = other.Dialect.Default
+	}
+	c.Dialect.Rules = slices.Concat(other.Dialect.Rules, c.Dialect.Rules)
 }
