@@ -5,7 +5,7 @@ GitHub Action for running Starlark tests with [skytest](https://github.com/alber
 The action lives in the `sky-action/` directory of
 [albertocavalcante/sky](https://github.com/albertocavalcante/sky).
 Use `albertocavalcante/sky/sky-action@<commit-sha>` so the action builds its tools
-from the same Sky checkout. The former standalone private mirror is retired.
+from the same Sky checkout.
 
 ## Usage
 
