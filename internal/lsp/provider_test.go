@@ -434,6 +434,8 @@ func TestPublishedDiagnosticsUseDialectEnvironment(t *testing.T) {
 		{"file:///ws/BUILD.bazel", `cc_libary(name = "x")`, "unknown-name"},
 		{"file:///ws/MODULE.bazel", `module(name = "x")`, ""},
 		{"file:///ws/plain.star", `cc_library(name = "x")`, "undefined"},
+		{"file:///ws/BUILD.bazel", "def f():\n    pass\n", "rejected-syntax"},
+		{"file:///ws/plain.star", "def f():\n    pass\n", ""},
 	} {
 		t.Run(tc.uri+tc.code, func(t *testing.T) {
 			server, out := publishRecorder(t)
@@ -451,7 +453,7 @@ func TestPublishedDiagnosticsUseDialectEnvironment(t *testing.T) {
 			found := ""
 			for _, diag := range params.Diagnostics {
 				if diag.Source == "skycheck" {
-					if code, ok := diag.Code.Value.(string); ok && (code == "undefined" || code == "unknown-name") {
+					if code, ok := diag.Code.Value.(string); ok && (code == "undefined" || code == "unknown-name" || code == "rejected-syntax") {
 						found = code
 					}
 				}
