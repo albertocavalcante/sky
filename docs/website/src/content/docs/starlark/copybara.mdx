@@ -116,7 +116,9 @@ core.workflow(
 
 Set `destination_files` in every import. Its default is every file, and Copybara [removes a destination file that matches and is not in the source](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#coreworkflow). Without the limit above, an import would delete `internal/`, `corp/` and everything else that was never published.
 
-The import reverses only what is in `layout`. A transformation of the export that drops text, such as one that removes internal comments, has no reverse. By default, a `CHANGE_REQUEST` workflow [cannot restore what was removed](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#coreworkflow).
+The import reverses only what is in `layout`. A transformation of the export that drops text, such as one that removes internal comments, has no reverse. By default, a `CHANGE_REQUEST` workflow [cannot restore what was removed](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#coreworkflow). Importing a change to such a file can then delete that text from the internal copy.
+
+The replacement in `layout` also runs both ways. On import, every `github.com/org/` in the imported files becomes `internal.corp/`, even in a link that was always public. If your files contain such links, replace a longer, more specific prefix.
 
 Run a workflow with:
 
