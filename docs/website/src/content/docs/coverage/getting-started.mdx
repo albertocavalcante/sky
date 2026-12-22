@@ -117,7 +117,8 @@ once and its body once per round.
 - An expression over several lines, for example a comprehension, counts once, on
   its first line. So does `if x: y = 1`: the line is covered even if `x` is false.
 - Docstrings, comments, `else:` and code after a `return` do not count.
-- A file that stops with an error keeps its counts. The rest of it is missing.
+- A failing test keeps its counts. Lines after the failure that nothing else ran count as missing.
+- If a test file or a file it loads stops with an error while it loads, skytest exits with code 2 and writes no report.
 
 These files count: test files, `conftest.star`, preludes and loaded files. Stub
 files do not. Files of a mapped repository count only with
