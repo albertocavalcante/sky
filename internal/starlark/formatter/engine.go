@@ -79,22 +79,13 @@ var ErrInvalidFormattedOutput = errors.New("formatter: invalid formatted output"
 
 // Default is the engine selected when no explicit engine is requested.
 //
-// Currently Buildtools (upstream-stable). Will flip to CST — partially
-// or per-kind — once CST gains the canonicalization passes that
-// build.Format performs on NON-canonical input. The 98.7% corpus
-// validation measures already-canonical files (real-world BUILD files
-// that have been buildifier'd in CI); on non-canonical user input,
-// build.Format does work CST doesn't yet do:
-//
-//   - Line reflow (single-line calls → multi-line when long; collapse
-//     short multi-lines)
-//   - Trailing comma insertion on multi-line collections
-//   - Quote-style normalization (' → ")
-//   - Some inter-token whitespace normalization
-//
-// So flipping Default = CST today would be a user-visible regression
-// for the common case (running skyfmt on un-formatted code). Tracked in
-// DIFFERENCES.md and proposal-07-determinism-roadmap.md.
+// It is Buildtools for now. CST still gives a different result for some files
+// that are not formatted yet: for example, in a BUCK file it does not move a
+// late load to the top or sort a list with "# keep sorted". Making CST the
+// default today would change what users of skyfmt get. The table in
+// docs/website/src/content/docs/tools/skyfmt.mdx compares the two on BUCK
+// files, and format/buildifier/DIFFERENCES.md in bazel-cst-go lists the gaps of
+// the Bazel formatter.
 //
 // Override by passing an explicit engine via formatter.FormatWith or the
 // skyfmt -engine flag.

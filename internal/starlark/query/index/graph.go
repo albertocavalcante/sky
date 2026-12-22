@@ -205,13 +205,6 @@ func (g *LoadGraph) AllLoadEdges(file string) []LoadEdge {
 	return result
 }
 
-// moduleToPath converts a module label to a file path.
-// Examples:
-//   - "//lib:utils.bzl" -> "lib/utils.bzl"
-//   - "//pkg/sub:file.star" -> "pkg/sub/file.star"
-//   - "//:utils.bzl" -> "utils.bzl"
-//   - "@repo//lib:utils.bzl" -> "" (external repos not supported)
-//
 // stripMainRepository removes the explicit main-repository marker while
 // leaving named external repositories untouched.
 func stripMainRepository(module string) string {
@@ -224,6 +217,12 @@ func stripMainRepository(module string) string {
 	return module
 }
 
+// moduleToPath converts a module label to a file path.
+// Examples:
+//   - "//lib:utils.bzl" -> "lib/utils.bzl"
+//   - "//pkg/sub:file.star" -> "pkg/sub/file.star"
+//   - "//:utils.bzl" -> "utils.bzl"
+//   - "@repo//lib:utils.bzl" -> "" (external repos not supported)
 func moduleToPath(module string) string {
 	module = stripMainRepository(module)
 	// Skip external repository references

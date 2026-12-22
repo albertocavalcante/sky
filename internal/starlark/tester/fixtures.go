@@ -1,4 +1,3 @@
-// Package tester provides a test runner for Starlark files.
 package tester
 
 import (

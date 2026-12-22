@@ -1,6 +1,15 @@
 # skyquery Specification
 
-**Status:** Draft
+**Status:** Partly built. This is the design from February 2026, not a reference.
+For what `skyquery` does today, see
+[the skyquery page](https://albertocavalcante.github.io/sky/tools/skyquery/).
+
+Not built: `strings()`, `refs()`, `kind()`, `dialect()`, `hasarg()`, the
+`--dialect` flag with everything under
+[Dialect Extensions](#dialect-extensions), and a command for load cycles. The
+checkboxes under [Implementation Phases](#implementation-phases) were never
+updated.
+
 **Author:** Sky Team
 **Created:** 2026-02-03
 

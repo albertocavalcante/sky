@@ -1,3 +1,4 @@
+// Command skytest runs Starlark tests.
 package main
 
 import (

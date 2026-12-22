@@ -1,3 +1,4 @@
+// Command skycheck runs semantic checks on Starlark files.
 package main
 
 import (

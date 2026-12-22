@@ -1,4 +1,3 @@
-// Package tester provides file watching support for test runs.
 package tester
 
 import (

@@ -1,3 +1,4 @@
+// Command skyrepl is an interactive Starlark REPL.
 package main
 
 import (

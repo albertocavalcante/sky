@@ -1,4 +1,3 @@
-// Package linter provides a configurable Starlark linter with extensible rules.
 package linter
 
 import (

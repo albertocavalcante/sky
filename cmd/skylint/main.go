@@ -1,3 +1,4 @@
+// Command skylint lints Starlark files.
 package main
 
 import (

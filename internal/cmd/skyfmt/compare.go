@@ -170,8 +170,3 @@ func writeUnifiedDiff(w io.Writer, path, a, b string) error {
 	_, err := io.WriteString(w, diffutil.Unified(path+" [buildtools]", path+" [cst]", []byte(a), []byte(b)))
 	return err
 }
-
-// (former detectKindForCompare removed: it was buggy — always returned
-// KindUnknown because it tried to read the kind back from a Result
-// that doesn't carry one. Replaced by formatter.DetectKind, now
-// exported.)

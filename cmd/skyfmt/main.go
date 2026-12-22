@@ -1,3 +1,4 @@
+// Command skyfmt formats Starlark files.
 package main
 
 import (
