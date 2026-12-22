@@ -26,6 +26,7 @@ go_library(
 go_test(
     name = "index_test",
     srcs = [
+        "dialect_test.go",
         "discovery_edge_test.go",
         "discovery_special_test.go",
         "discovery_test.go",
