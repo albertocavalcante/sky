@@ -1,0 +1,252 @@
+package annotation_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/sky/internal/starlark/annotation"
+	"github.com/albertocavalcante/sky/internal/starlark/annotation/annotationtest"
+)
+
+var opts = &syntax.FileOptions{Set: true}
+
+func TestParse(t *testing.T) {
+	for _, tc := range []struct {
+		name, src string
+		types     []string // the source text of each type
+	}{
+		{"parameter", "def f(x: int): pass\n", []string{"int"}},
+		{"all parameters", "def f(a: A, b: B = 1, *c: C, d, e = 2, **f: F): pass\n", []string{"A", "B", "C", "F"}},
+		{"result", "def f() -> int: pass\n", []string{"int"}},
+		{"no spaces", "def f(a:A=1)->B:pass\n", []string{"A", "B"}},
+		{"trailing comma", "def f(\n    a: A,\n): pass\n", []string{"A"}},
+		{"assignment", "x: int = 1\n", []string{"int"}},
+		{"attribute and item", "a.b: int = 1\na[1:2][0]: str = 2\n", []string{"int", "str"}},
+		{"generic", "def f(x: list[Provider]): pass\n", []string{"list[Provider]"}},
+		{"union", "x: str | None = 1\n", []string{"str | None"}},
+		{"callable", "x: typing.Callable[[int, str], None] = 1\n", []string{"typing.Callable[[int, str], None]"}},
+		{"callable without parameters", "x: typing.Callable[[], str] = 1\n", []string{"typing.Callable[[], str]"}},
+		{"ellipsis", "x: tuple[str, ...] = 1\ndef f(a: typing.Callable[..., str]): pass\n", []string{"tuple[str, ...]", "typing.Callable[..., str]"}},
+		{"list as union", "x: [str, None] = 1\n", []string{"[str, None]"}},
+		{"tuple", "def f() -> (int, str): pass\n", []string{"(int, str)"}},
+		{"line breaks in brackets", "x: dict[\n    str,\n    int  # n: int = 1\n] = 1\ndef f() -> list[\n    int\n]: pass\n", nil},
+		{"line break in parentheses", "def f(\n    x:\n    A |\nB): pass\n", nil},
+		{"continuation", "x \\\n  : \\\n int \\\n = 1\n", []string{"int"}},
+		{"one line", "def f(): x: int = 1; y: str = 2\nif a: z: int = 3\n", []string{"int", "str", "int"}},
+		{"lambda default", "def f(a = lambda b, c = 1: b, d: int = lambda: 1, e = {1: 2}): pass\n", []string{"int"}},
+		{"nested lambda default", "def f(a = lambda b = lambda c, d: c, e = 1: b, g: int = 1): pass\n", []string{"int"}},
+		{"nested functions", "def f(a: A):\n    def g(b: B) -> C:\n        c: D = 1\n    return g\n", []string{"A", "B", "C", "D"}},
+		{"wide characters", "def f(é: int, b = \"é\", c: str = 1): pass\n", []string{"int", "str"}},
+		{"wide types", "def f(a: é, b: list[é], c: int): pass\n", []string{"é", "list[é]", "int"}},
+		{"nothing", "x = {a: b}\ny = lambda a: b\nz = a[b:c]\nfor a in b: c\nif lambda: a: b\n", nil},
+	} {
+		for _, crlf := range []bool{false, true} {
+			src := tc.src
+			if crlf {
+				src = strings.ReplaceAll(src, "\n", "\r\n")
+			}
+			f, err := annotation.Parse(opts, "t.bzl", []byte(src), 0)
+			if err != nil {
+				t.Errorf("%s: %v", tc.name, err)
+				continue
+			}
+			if len(f.Invalid) > 0 {
+				t.Errorf("%s: invalid: %v", tc.name, f.Invalid)
+			}
+			var types []string
+			for _, typ := range f.Types {
+				start, end := typ.Span()
+				if _, ok := typ.(*syntax.Ident); ok || start.Line == end.Line {
+					line := []rune(strings.Split(src, "\n")[start.Line-1])
+					types = append(types, string(line[start.Col-1:spanEnd(typ, end)]))
+				}
+			}
+			if tc.types != nil && !slices.Equal(types, tc.types) {
+				t.Errorf("%s: types %q, want %q", tc.name, types, tc.types)
+			}
+			checkPositions(t, src, f.File)
+		}
+	}
+}
+
+// spanEnd returns the end of a type in its line. The span of an index expression
+// stops in front of its bracket.
+func spanEnd(typ syntax.Expr, end syntax.Position) int {
+	switch typ := typ.(type) {
+	case *syntax.IndexExpr:
+		return int(typ.Rbrack.Col)
+	case *syntax.BinaryExpr:
+		_, end = typ.Y.Span()
+		return spanEnd(typ.Y, end)
+	}
+	return int(end.Col) - 1
+}
+
+// checkPositions compares the position of every name with the source.
+func checkPositions(t *testing.T, src string, f *syntax.File) {
+	t.Helper()
+	lines := strings.Split(src, "\n")
+	inLoad := map[syntax.Node]bool{}
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if load, ok := n.(*syntax.LoadStmt); ok {
+			inLoad[load] = true
+			return false
+		}
+		if id, ok := n.(*syntax.Ident); ok {
+			line := []rune(lines[id.NamePos.Line-1])
+			at := int(id.NamePos.Col) - 1
+			if at < 0 || at > len(line) || !strings.HasPrefix(string(line[at:]), id.Name) {
+				t.Errorf("%s at %d:%d is not there in\n%s", id.Name, id.NamePos.Line, id.NamePos.Col, src)
+			}
+		}
+		return true
+	})
+}
+
+// The scanner of go.starlark.net ends a line at a lone carriage return too.
+func TestParseLoneCarriageReturn(t *testing.T) {
+	f, err := annotation.Parse(opts, "t.bzl", []byte("y = 1\rx: int = 1\r"), 0)
+	if err != nil || len(f.Types) != 1 || syntax.Start(f.Types[0]).String() != "t.bzl:2:4" {
+		t.Errorf("got %v, %v", f, err)
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"x: int\n", "t.bzl:1:7: want '=' and a value after a type annotation"},
+		{"def f(x: int str): pass\n", "t.bzl:1:17: invalid type annotation: got identifier"},
+		{"x: int, str = 1, 2\n", "t.bzl:1:4: invalid type annotation: a tuple of types needs parentheses"},
+		{"x: dict[a, b,] = 1\n", "t.bzl:1:13: invalid type annotation: unparenthesized tuple with trailing comma"},
+		{"x: list[int]\n", "t.bzl:1:13: want '=' and a value after a type annotation"},
+		{"x: list[ = 1\n", "t.bzl:1:10: invalid type annotation: got '=', want primary expression"},
+		{"x: a....b = 1\n", ""},
+		{"x: = 1\n", ""},
+		{"def f(x:): pass\n", ""},
+		{"def f() ->: pass\n", ""},
+		{"def f(x: int:\n", ""},
+		{"y = lambda x: int: 1\n", ""},
+		{"x = 1: int\n", ""},
+		{"x: int: str = 1\n", ""},
+		// The first error counts, also when it is not in an annotation.
+		{"y = = 1\nx: list[ = 1\n", "t.bzl:1:5: got '=', want primary expression"},
+		{"x: int str = 1\ny = = 1\n", "t.bzl:1:11: invalid type annotation: got identifier"},
+	} {
+		_, err := annotation.Parse(opts, "t.bzl", []byte(tc.src), 0)
+		if err == nil || tc.want != "" && err.Error() != tc.want {
+			t.Errorf("%q: got %v, want %s", tc.src, err, tc.want)
+		}
+	}
+}
+
+func TestInvalidTypes(t *testing.T) {
+	for _, tc := range []struct{ typ, want string }{
+		{`"str"`, "1:4: a string is not allowed in a type annotation"},
+		{`list["str"]`, "1:9: a string is not allowed in a type annotation"},
+		{`b"str"`, "1:4: a string is not allowed in a type annotation"},
+		{"1", "1:4: a number is not allowed in a type annotation"},
+		{"0.0", "1:4: a number is not allowed in a type annotation"},
+		{"tuple[..., 0.0]", "1:15: a number is not allowed in a type annotation"},
+		{"field(int)", "1:4: a call is not allowed in a type annotation"},
+		{"list[f(int)]", "1:9: a call is not allowed in a type annotation"},
+		{"str or int", "1:4: the operator or is not allowed in a type annotation"},
+		{"str.type", "1:4: .type is not allowed in a type annotation: write the name in front of it only"},
+		{"Rec.type", "1:4: .type is not allowed in a type annotation: write the name in front of it only"},
+		{"a[int].b", "1:4: want a name such as a or a.b in a type annotation"},
+		{"a[int][str]", "1:4: want a name such as a or a.b in a type annotation"},
+		{"dict[a, b, c]", "1:4: a type takes one or two arguments in brackets"},
+		{"[]", "1:4: a list of less than two types is not allowed in a type annotation"},
+		{"[int]", "1:4: a list of less than two types is not allowed in a type annotation"},
+		{"list[[int]]", "1:9: a list of less than two types is not allowed in a type annotation"},
+		{"{a: b}", "1:4: this expression is not allowed in a type annotation"},
+		{"a[1:2]", "1:4: this expression is not allowed in a type annotation"},
+		{"a if b else c", "1:4: this expression is not allowed in a type annotation"},
+		{"lambda x: x", "1:4: this expression is not allowed in a type annotation"},
+		{"not a", "1:4: this expression is not allowed in a type annotation"},
+		{"[a for a in b]", "1:4: this expression is not allowed in a type annotation"},
+	} {
+		f, err := annotation.Parse(opts, "t.bzl", []byte("x: "+tc.typ+" = 1\n"), 0)
+		if err != nil {
+			t.Errorf("%s: %v", tc.typ, err)
+		} else if len(f.Invalid) != 1 || f.Invalid[0].Error() != "t.bzl:"+tc.want {
+			t.Errorf("%s: got %v, want %s", tc.typ, f.Invalid, tc.want)
+		}
+	}
+	for _, src := range []string{"x: int += 1\n", "x, y: int = 1, 2\n", "(x, y): int = 1, 2\n", "[x]: int = [1]\n"} {
+		f, err := annotation.Parse(opts, "t.bzl", []byte(src), 0)
+		if err != nil || len(f.Invalid) != 1 || !strings.Contains(f.Invalid[0].Msg, "a type annotation is not allowed on") {
+			t.Errorf("%q: got %v, %v", src, f, err)
+		}
+	}
+}
+
+// Every remaining character keeps its place, so that positions stay right.
+func TestEraseKeepsPlaces(t *testing.T) {
+	for seed := range uint64(300) {
+		src := annotationtest.New(seed, annotationtest.Options{Ellipsis: true, Comments: true, CRLF: seed%2 == 0}).Source
+		before := strings.Split(src, "\n")
+		after := strings.Split(string(annotation.Erase([]byte(src))), "\n")
+		if len(before) != len(after) {
+			t.Fatalf("seed %d: %d lines became %d", seed, len(before), len(after))
+		}
+		for i := range before {
+			old, line := []rune(before[i]), []rune(after[i])
+			for at, r := range line {
+				continuation := r == '\\' && strings.TrimRight(string(line[at:]), "\r") == `\`
+				if r != ' ' && r != '\r' && !continuation && (at >= len(old) || old[at] != r) {
+					t.Fatalf("seed %d: line %q became %q", seed, before[i], after[i])
+				}
+			}
+		}
+	}
+}
+
+func TestParseRandomPrograms(t *testing.T) {
+	for seed := range uint64(2000) {
+		prog := annotationtest.New(seed, annotationtest.Options{Ellipsis: true, Comments: true, CRLF: seed%5 == 0})
+		plain, err := opts.Parse("t.bzl", prog.Plain, 0)
+		if err != nil {
+			t.Fatalf("seed %d: the generator wrote an invalid program: %v\n%s", seed, err, prog.Plain)
+		}
+		f, err := annotation.Parse(opts, "t.bzl", []byte(prog.Source), 0)
+		if err != nil {
+			t.Fatalf("seed %d: %v\n%s", seed, err, prog.Source)
+		}
+		if len(f.Invalid) > 0 {
+			t.Fatalf("seed %d: %v\n%s", seed, f.Invalid, prog.Source)
+		}
+		var types []string
+		for _, typ := range f.Types {
+			types = append(types, annotationtest.Dump(typ))
+		}
+		if !slices.Equal(types, prog.Types) {
+			t.Fatalf("seed %d: types\n%q, want\n%q\n%s", seed, types, prog.Types, prog.Source)
+		}
+		if got, want := annotationtest.Dump(f.File, f.Types...), annotationtest.Dump(plain); got != want {
+			t.Fatalf("seed %d: got %s\nwant %s\n%s", seed, got, want, prog.Source)
+		}
+		checkPositions(t, prog.Source, f.File)
+		if t.Failed() {
+			t.FailNow()
+		}
+	}
+}
+
+// Any input gives an error or a tree with correct positions.
+func FuzzParse(f *testing.F) {
+	for seed := range uint64(10) {
+		f.Add(annotationtest.New(seed, annotationtest.Options{Ellipsis: true, Comments: true}).Source)
+	}
+	for _, src := range []string{"def f(x: int\n", "x: ", "def f(a = lambda", "x: a[\r\n] = 1", "def f() -> \\", "x: \xff = 1", ")x: int = 1", "x:\ny\n", "\"\\"} {
+		f.Add(src)
+	}
+	f.Fuzz(func(t *testing.T, src string) {
+		tree, err := annotation.Parse(opts, "t.bzl", []byte(src), 0)
+		if err == nil && utf8.ValidString(src) && !strings.Contains(strings.ReplaceAll(src, "\r\n", ""), "\r") {
+			checkPositions(t, src, tree.File)
+		}
+	})
+}

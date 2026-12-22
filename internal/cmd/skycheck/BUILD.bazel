@@ -11,6 +11,7 @@ go_library(
     deps = [
         "//internal/cli",
         "//internal/sarifexport",
+        "//internal/skyconfig",
         "//internal/skyconfig/loader",
         "//internal/starlark/builtins",
         "//internal/starlark/checker",
@@ -26,6 +27,7 @@ go_library(
 go_test(
     name = "skycheck_test",
     srcs = [
+        "annotation_test.go",
         "bazelsyntax_test.go",
         "dialect_test.go",
         "discovery_test.go",

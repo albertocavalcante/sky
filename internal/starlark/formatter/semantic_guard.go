@@ -8,6 +8,8 @@ import (
 	"github.com/albertocavalcante/starlark-cst-go/lexer"
 	cstsyntax "github.com/albertocavalcante/starlark-cst-go/syntax"
 	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 )
 
 // A formatter may make dialect-specific structural changes (such as sorting
@@ -34,18 +36,18 @@ func verifyNotBindings(src, out []byte, path string) error {
 	if !hasNot {
 		return nil
 	}
-	opts := syntax.FileOptions{Types: syntax.TypesParseOnly}
-	before, err := opts.Parse(path, src, 0)
+	opts := &syntax.FileOptions{}
+	before, err := annotation.Parse(opts, path, src, 0)
 	if err != nil {
 		// An unrelated dialect extension can prevent the runtime parser
 		// from checking a risky expression. Refuse an unverified rewrite.
 		return fmt.Errorf("%w: %s: cannot verify the operand of not: %w", ErrInvalidFormattedOutput, path, err)
 	}
-	after, err := opts.Parse(path, out, 0)
+	after, err := annotation.Parse(opts, path, out, 0)
 	if err != nil {
 		return fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
 	}
-	if !maps.Equal(operatorBindings(before), operatorBindings(after)) {
+	if !maps.Equal(operatorBindings(before.File), operatorBindings(after.File)) {
 		return fmt.Errorf("%w: %s: formatting changes the operand of not", ErrInvalidFormattedOutput, path)
 	}
 	return nil

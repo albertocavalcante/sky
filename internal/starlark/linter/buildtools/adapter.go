@@ -54,7 +54,7 @@ func wrapRules(keep func(string) bool) []*linter.Rule {
 // the file.
 func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*build.File) []*warn.LinterFinding {
 	if fn, ok := warn.FileWarningMap[name]; ok {
-		return fn
+		return annotated(name, fn)
 	}
 	if fn, ok := warn.MultiFileWarningMap[name]; ok {
 		return func(f *build.File) []*warn.LinterFinding {
@@ -361,6 +361,8 @@ func rebinds(tree *build.File, names map[string]bool, module string) bool {
 		switch x := target.(type) {
 		case *build.Ident:
 			found = found || names[x.Name]
+		case *build.TypedIdent:
+			bind(x.Ident)
 		case *build.ParenExpr:
 			bind(x.X)
 		case *build.TupleExpr:

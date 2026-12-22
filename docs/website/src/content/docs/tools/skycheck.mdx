@@ -178,7 +178,7 @@ plus the host globals for its kind:
 | `REPO.bazel`, `VENDOR.bazel` | Bazel repository files | `repo` and `ignore_directories` ([REPO.bazel](https://bazel.build/rules/lib/globals/repo)); `ignore` and `pin` ([VENDOR.bazel](https://bazel.build/rules/lib/globals/vendor)). Each file accepts only its own names | `undefined` error |
 | `BUCK` | Buck2 BUCK | [Build API globals](https://buck2.build/docs/api/build/) such as `glob`, `select`, `read_config`, `package_name`, `host_info`, `load_symbols`, `struct` and `json`, and the prelude's `native`. Not the prelude's rules | `unknown-name` warning when called, `undefined` error otherwise |
 | `*.bzl` with the `buck2` dialect chosen | Buck2 .bzl | The Buck2 globals above, such as `attrs`, `record` and `provider`, plus the types and providers of the build API, such as `Artifact` and `AnalysisContext`. Not the prelude's rules, which are members of `native` | `unknown-name` warning |
-| `*.bxl` | Buck2 BXL | The Buck2 globals above plus the BXL API, such as `bxl_main` and `cli_args` | `unknown-name` warning |
+| `*.bxl` | Buck2 BXL | The names of a Buck2 `.bzl` file plus the BXL API, such as `bxl_main` and `cli_args` | `unknown-name` warning |
 | `*_test.star`, `test_*.star`, `conftest.star` | [skytest](/sky/tools/skytest/) files, plain Starlark | `assert`, `json` and `struct` | `undefined` error |
 | `config.sky`, `sky.star` | [sky configuration](/sky/reference/configuration/), plain Starlark | `getenv`, `duration`, `struct`, `host_os` and `host_arch` | `undefined` error |
 | Other `*.star`, `*.sky`, `Tiltfile`, Please `*.plz` files and other Starlark files | Plain Starlark | Nothing | `undefined` error |
@@ -227,9 +227,33 @@ The flag wins over the configuration. Neither changes a file whose name belongs 
 one tool, such as `MODULE.bazel` or `BUCK`. The configuration can also choose by
 path: see [Dialect configuration](/sky/reference/configuration/#dialect-configuration).
 
-skycheck cannot parse the type annotations that many Buck2 `.bzl` files use
-([issue 455](https://github.com/albertocavalcante/sky/issues/455)). It reports a
-`parse-error` for them with every dialect.
+### Type annotations
+
+Many Buck2 files say what type a value has. skycheck accepts that where Buck2 does:
+
+```python
+load(":info.bzl", "ToolInfo")
+
+def tool(ctx: AnalysisContext, deps: list[ToolInfo] = []) -> ToolInfo | None:
+    first: ToolInfo = deps[0]
+    return first
+```
+
+| File | Annotations |
+|------|-------------|
+| `*.bzl` with the `buck2` dialect chosen, `*.bxl` | Accepted |
+| `BUCK` and other build files of Buck2 | `parse-error`, as in Buck2 |
+| `*.bzl` without a chosen dialect, and Bazel's files | `parse-error` |
+| Plain Starlark | `parse-error` |
+
+The names in a type must exist, so a misspelt type is reported, and a loaded symbol
+that only a type uses counts as used. Buck2 looks these names up in the module, not in
+the function, so a parameter or local variable there is an `invalid-type` error. So is
+anything that Buck2 does not take for a type, such as the string `"str"` or a call.
+skycheck does not compare values with their types.
+
+skycheck does not read Buck2's f-strings, such as `f"{name}.o"`. They are still a
+`parse-error`.
 
 <Aside type="caution">
 If CI should fail on a misspelt rule call or a missing `load()` in Bazel or
@@ -348,6 +372,7 @@ $ skycheck --json lib.star
 | `unknown-name` | Warning | Reference to a name that is not defined, loaded or a known builtin, where the host may still provide it: a name called outside function bodies in Bazel `BUILD` and `WORKSPACE` files and Buck2 `BUCK` files, any name in Bazel and Buck2 `.bzl` files and Buck2 `.bxl` files |
 | `unused` | Warning | Local variable defined but never used |
 | `parse-error` | Error | Syntax error in the file |
+| `invalid-type` | Error | A type annotation that Buck2 does not accept. See [Type annotations](#type-annotations) |
 | `rejected-syntax` | Error | Syntax that Bazel rejects in this kind of file. See [Syntax Bazel rejects](#syntax-bazel-rejects) |
 
 ## CI Integration

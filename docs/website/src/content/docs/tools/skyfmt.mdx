@@ -85,6 +85,10 @@ Special files: `BUILD`, `BUILD.bazel`, `WORKSPACE`, `WORKSPACE.bazel`, `WORKSPAC
 
 Bazel naming variants are matched case-sensitively. Discovery is a superset of buildifier's directory discovery, which finds `BUILD`, `WORKSPACE`, `BUILD.*.bazel`, `BUILD.*.oss`, `WORKSPACE.*.bazel`, `WORKSPACE.*.oss` and any name ending in `MODULE.bazel` (for example `deps.MODULE.bazel`). skyfmt also walks to files buildifier only handles when named explicitly: `*.BUILD` (for example `zlib.BUILD`), `*.BUILD.bazel` and `WORKSPACE.bzlmod`. Bare `BUILD.<word>` names such as `BUILD.zlib`, and non-Starlark files such as `README.BUILD.md`, are not discovered when walking a directory; pass them explicitly instead.
 
+Type annotations, as in Buck2 `.bzl` files, are formatted too. The default engine cannot
+read `...` in a type, as in `tuple[str, ...]`: it reports `syntax error near .` and leaves
+the file as it is.
+
 ## Directory Handling
 
 When given a directory, skyfmt recursively finds and formats all Starlark files:

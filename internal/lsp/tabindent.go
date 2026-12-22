@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 )
 
 // Tab-indented Starlark.
@@ -89,7 +91,12 @@ func analyzeIndentation(src []byte) indentAnalysis {
 	// indentation Starlark rejects. Any other syntax error is not this
 	// function's business: the file goes through the shadow and buildtools
 	// like a space-indented one.
-	if _, err := oracleOptions.Parse("", src, 0); err != nil && isIndentationError(err) {
+	_, err := oracleOptions.Parse("", src, 0)
+	if err != nil && !isIndentationError(err) {
+		// The parser does not know every type annotation.
+		_, err = oracleOptions.Parse("", annotation.Erase(src), 0)
+	}
+	if err != nil && isIndentationError(err) {
 		res.Rejected, res.RejectErr = true, err
 		return res
 	}

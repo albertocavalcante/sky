@@ -214,8 +214,8 @@ func TestBuck2PreludeSnapshot(t *testing.T) {
 }
 
 // No file name gives Buck2's .bzl environment, so the user has to choose it. The
-// names of its types must not reach BUCK and .bxl files, whose findings would
-// change without a choice.
+// names of its types must not reach BUCK files, whose findings would change without
+// a choice. A .bxl file needs them for its type annotations.
 func TestBuck2ExtensionFiles(t *testing.T) {
 	opts := checker.OptionsFor(Provider{}, "buck2", filekind.KindBzl)
 	c := checker.New(opts)
@@ -242,10 +242,11 @@ func TestBuck2ExtensionFiles(t *testing.T) {
 		if slices.Contains(buck2Globals, name) {
 			t.Errorf("%s is listed twice", name)
 		}
-		for _, kind := range []filekind.Kind{filekind.KindBUCK, filekind.KindBzlBuck} {
-			if env, _ := (Provider{}).Environment("buck2", kind); slices.Contains(env.Names, name) {
-				t.Errorf("%s leaked to %s files", name, kind)
-			}
+		if env, _ := (Provider{}).Environment("buck2", filekind.KindBUCK); slices.Contains(env.Names, name) {
+			t.Errorf("%s leaked to BUCK files", name)
+		}
+		if env, _ := (Provider{}).Environment("buck2", filekind.KindBzlBuck); !slices.Contains(env.Names, name) {
+			t.Errorf("%s is missing in .bxl files", name)
 		}
 	}
 }

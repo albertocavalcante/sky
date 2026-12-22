@@ -1,0 +1,10 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "annotationtest",
+    testonly = True,
+    srcs = ["program.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/annotation/annotationtest",
+    visibility = ["//:__subpackages__"],
+    deps = ["@net_starlark_go//syntax"],
+)
