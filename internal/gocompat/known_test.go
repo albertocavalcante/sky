@@ -81,9 +81,6 @@ var known = []failure{
 			"resolve_resolve_42 starlark_assign_35 starlark_assign_37 starlark_assign_38 " +
 			"syntax_errors_2 syntax_errors_35",
 	}},
-	{"a name that a lambda uses later is called uninitialized", `^judge this finding.*uninitialized 67:25=self`, 481, map[string]string{
-		"skylint": "starlarkstruct_struct_0",
-	}},
 	{"skyrepl refuses set", `does not support sets`, 481, map[string]string{
 		"skyrepl": "set",
 	}},
