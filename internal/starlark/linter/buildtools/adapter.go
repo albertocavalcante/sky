@@ -467,6 +467,10 @@ func rebinds(tree *build.File, names map[string]bool, module string) bool {
 			bind(x.Vars)
 		case *build.ForClause:
 			bind(x.Vars)
+		case *build.TypedIdent: // a declaration without a value: x: int
+			bind(x)
+		case *build.TypeAliasStmt:
+			bind(x.GetIdent())
 		}
 	})
 	return found
