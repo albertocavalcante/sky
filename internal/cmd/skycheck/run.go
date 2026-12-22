@@ -99,7 +99,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "    and config.sky and sky.star get getenv, struct and the like)")
 		cli.Writeln(stderr, "  - Unused local variables")
 		cli.Writeln(stderr, "  - Parse errors")
-		cli.Writeln(stderr, "  - Syntax that Bazel rejects in the file's kind, such as def in BUILD")
+		cli.Writeln(stderr, "  - Syntax that Bazel or Buck2 rejects in the file's kind, such as def in BUILD")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()

@@ -91,7 +91,7 @@ type CheckSeverity struct {
 	UnknownName string `json:"unknown_name" toml:"unknown_name"`
 	Unused      string `json:"unused" toml:"unused"`
 
-	// RejectedSyntax covers syntax that Bazel rejects in the kind of file.
+	// RejectedSyntax covers syntax that Bazel or Buck2 rejects in the kind of file.
 	RejectedSyntax string `json:"rejected_syntax" toml:"rejected_syntax"`
 }
 

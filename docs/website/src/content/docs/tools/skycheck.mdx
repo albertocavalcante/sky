@@ -147,6 +147,12 @@ files: Buck2 `.bzl` files, which skycheck cannot tell apart by name, have all th
 Buck2 files and plain Starlark files do not get these rules.
 The rules come from the sources of Bazel 7.7.3, 8.9.0 and 9.3.2.
 
+Buck2 has two rules of its own, for `BUCK`, `PACKAGE` and its other build files. It
+rejects `def`, and a bare `*` in the parameters of a `lambda`, as in `lambda *, a: a`.
+Any other `lambda` is allowed. Both constructs are in the Starlark spec, and Buck2 allows
+them in `.bzl` and `.bxl` files. The rules come from the source of Buck2 at
+[588f3e82](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L29-L50).
+
 By name alone, every `BUILD` file is checked as Bazel's, including those of other
 build systems such as Please, which allows `def` and `for` there. Every `.bzl` file
 is checked as Bazel's too, although Buck2 allows a late `load()`, bytes literals, `if` and `for` outside a
@@ -415,7 +421,7 @@ $ skycheck --json lib.star
 | `unused` | Warning | Local variable defined but never used |
 | `parse-error` | Error | Syntax error in the file |
 | `invalid-type` | Error | A type annotation that Bazel or Buck2 does not accept. See [Type annotations](#type-annotations) |
-| `rejected-syntax` | Error | Syntax that Bazel rejects in this kind of file. See [Syntax Bazel rejects](#syntax-bazel-rejects) |
+| `rejected-syntax` | Error | Syntax that Bazel or Buck2 rejects in this kind of file. See [Syntax Bazel rejects](#syntax-bazel-rejects) |
 
 ## CI Integration
 

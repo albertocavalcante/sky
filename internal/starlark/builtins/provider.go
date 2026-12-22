@@ -295,6 +295,14 @@ type SyntaxRules struct {
 	// NoFunctions rejects def statements and lambda expressions.
 	NoFunctions bool
 
+	// NoDef rejects def statements only, and NoKeywordOnly a bare * among
+	// parameters. The Starlark spec has both constructs; Buck2 switches them off
+	// in BUCK and PACKAGE files: enable_def and enable_keyword_only_arguments in
+	// app/buck2_interpreter/src/file_type.rs of facebook/buck2 at
+	// 588f3e828a606321a670492562b4f4c7697f2201.
+	NoDef         bool
+	NoKeywordOnly bool
+
 	// NoStarArgs rejects *args and **kwargs in calls. LiteralStarStarArgs
 	// makes an exception for ** before a dict literal.
 	NoStarArgs          bool

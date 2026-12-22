@@ -63,6 +63,12 @@ func rejectedSyntax(f *syntax.File, rules builtins.SyntaxRules) (diagnostics []D
 				return false
 			}
 		case *syntax.DefStmt:
+			if rules.NoDef {
+				_, end := n.Name.Span()
+				report(n.Def, end, "functions may not be defined with def in "+rules.Files)
+				skipLoads(n)
+				return false
+			}
 			if rules.NoFunctions {
 				_, end := n.Name.Span()
 				report(n.Def, end, "functions may not be defined in "+rules.Files)
@@ -74,6 +80,13 @@ func rejectedSyntax(f *syntax.File, rules builtins.SyntaxRules) (diagnostics []D
 				start, end := n.Span()
 				report(start, end, "functions may not be defined in "+rules.Files)
 				return false
+			}
+			for _, param := range n.Params {
+				star, ok := param.(*syntax.UnaryExpr)
+				if rules.NoKeywordOnly && ok && star.X == nil {
+					start, end := star.Span()
+					report(start, end, "keyword-only parameters after a bare * are not allowed in "+rules.Files)
+				}
 			}
 		case *syntax.LoadStmt:
 			if rules.NoLoad {
