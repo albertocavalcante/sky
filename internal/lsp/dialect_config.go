@@ -67,7 +67,7 @@ var errDialectsNotRead = errors.New("the dialects are in a Starlark configuratio
 func loadDialects(source lintconfig.Source) (*choice.Classifier, error) {
 	if !isTOML(source.Path) {
 		// A Starlark config cannot load other files, so the key is in its text.
-		text, err := filekind.ReadRegularFile(source.Path)
+		text, err := filekind.ReadConfigFile(source.Path)
 		if err == nil && bytes.Contains(text, []byte("dialect")) {
 			err = errDialectsNotRead
 		}

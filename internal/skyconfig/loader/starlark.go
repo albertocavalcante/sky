@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"go.starlark.net/starlark"
 )
 
@@ -28,7 +29,7 @@ var ErrConfigureReturnType = errors.New("configure() must return a dict")
 // The file must define a configure() function that returns a dict.
 // The execution is sandboxed: no filesystem or network access, with a timeout.
 func LoadStarlarkConfig(path string, timeout time.Duration) (*skyconfig.Config, error) {
-	data, err := os.ReadFile(path)
+	data, err := filekind.ReadConfigFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading config file %s: %w", path, err)
 	}

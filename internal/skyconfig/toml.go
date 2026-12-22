@@ -2,15 +2,16 @@ package skyconfig
 
 import (
 	"fmt"
-	"os"
 	"slices"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // LoadTOMLConfig loads a configuration from a TOML file.
 func LoadTOMLConfig(path string) (*Config, error) {
-	data, err := os.ReadFile(path)
+	data, err := filekind.ReadConfigFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading config file %s: %w", path, err)
 	}

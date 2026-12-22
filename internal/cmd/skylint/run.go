@@ -396,12 +396,13 @@ func hintFor(err error) string {
 // loadLintConfig reads the explicit JSON config, or the one of the project. It also
 // returns the unified config if the rules come from it, and nil otherwise.
 func loadLintConfig(path, dir string) (*linter.Config, lintconfig.Source, *skyconfig.Config, error) {
-	source := lintconfig.Source{Path: path, JSON: true}
-	if path == "" {
-		var err error
-		if source, err = lintconfig.Find(dir); err != nil {
-			return nil, source, nil, err
-		}
+	if path != "" {
+		rules, err := linter.LoadConfigWith(path, os.ReadFile)
+		return rules, lintconfig.Source{Path: path, JSON: true}, nil, err
+	}
+	source, err := lintconfig.Find(dir)
+	if err != nil {
+		return nil, source, nil, err
 	}
 	var project *skyconfig.Config
 	rules, err := source.Load(func(path string) (*skyconfig.Config, error) {
@@ -424,7 +425,7 @@ func staticDialects(dir string) (table skyconfig.DialectConfig, path, note strin
 	for _, found := range paths {
 		if filepath.Ext(found) != ".toml" {
 			// A Starlark config cannot load other files, so the key is in its text.
-			if text, err := filekind.ReadRegularFile(found); err == nil && bytes.Contains(text, []byte("dialect")) {
+			if text, err := filekind.ReadConfigFile(found); err == nil && bytes.Contains(text, []byte("dialect")) {
 				note = fmt.Sprintf("note: a JSON file selects the lint rules, so %s is not run and its dialects are not used (use --dialect, or replace it by a sky.toml)", found)
 			}
 			continue

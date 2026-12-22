@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // Config represents the skylint configuration file structure.
@@ -41,6 +43,12 @@ type RuleConfigOverride struct {
 // LoadConfig loads the configuration file from the specified path.
 // If path is empty, it searches for .skylint.json in the current directory and parent directories.
 func LoadConfig(path string) (*Config, error) {
+	return LoadConfigWith(path, filekind.ReadConfigFile)
+}
+
+// LoadConfigWith is LoadConfig with a function that reads the file. A command reads a
+// path that the user typed with os.ReadFile, because it may well be a pipe.
+func LoadConfigWith(path string, read func(string) ([]byte, error)) (*Config, error) {
 	configPath := path
 
 	// If no path specified, search for .skylint.json
@@ -57,7 +65,7 @@ func LoadConfig(path string) (*Config, error) {
 	}
 
 	// Read the config file
-	data, err := os.ReadFile(configPath)
+	data, err := read(configPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("config file not found: %s", configPath)
