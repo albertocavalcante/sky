@@ -822,3 +822,18 @@ func TestIntegerDivisionHasNoFix(t *testing.T) {
 		}
 	}
 }
+
+func TestRepositoryRuleBindingCollisionWithholdsFix(t *testing.T) {
+	for _, tc := range []struct{ rule, src string }{
+		{"http-archive", "def http_archive(name, **kwargs):\n    native.http_archive(name = name, **kwargs)\n"},
+		{"http-archive", "def f(native):\n    native.http_archive(name = \"x\")\n"},
+		{"git-repository", "load(\"//third_party:repo.bzl\", \"git_repository\")\n\ndef f():\n    git_repository(name = \"x\")\n    native.git_repository(name = \"y\")\n"},
+		{"git-repository", "def git_repository(name):\n    native.git_repository(name = name)\n"},
+	} {
+		checkUnfixed(t, "defs.bzl", tc.src, tc.rule, 1)
+	}
+	const safe = "def f():\n    native.http_archive(name = \"x\")\n"
+	if fixes := fixesOf(t, allRulesDriver(t), "defs.bzl", safe, "http-archive"); len(fixes) != 1 || fixes[0] == nil {
+		t.Errorf("safe fix withheld: %v", fixes)
+	}
+}

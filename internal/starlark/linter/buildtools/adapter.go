@@ -62,7 +62,7 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 			if readFile == nil {
 				return nil
 			}
-			if strings.HasPrefix(name, "native-") || name == "http-archive" || name == "git-repository" {
+			if insertsLoad(name) {
 				return mappedExternalFindings(f, readFile, fn)
 			}
 			fileReader := warn.NewFileReader(readFile)
@@ -79,6 +79,12 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 		}
 		return findings
 	}
+}
+
+// insertsLoad reports whether a rule's fix loads a symbol, and rewrites
+// native.<symbol> to <symbol>.
+func insertsLoad(name string) bool {
+	return strings.HasPrefix(name, "native-") || name == "http-archive" || name == "git-repository"
 }
 
 // ruleCalls returns the rule calls that buildtools checks with rule-level
@@ -231,7 +237,7 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 	}
 	facts := newFileFacts(pristine, content, name)
 	nativeSafe := true
-	if strings.HasPrefix(name, "native-") {
+	if insertsLoad(name) {
 		nativeSafe = nativeFixSafe(pristine, found)
 	}
 	var fixes *fixSynthesizer

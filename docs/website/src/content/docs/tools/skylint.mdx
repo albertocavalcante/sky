@@ -293,6 +293,8 @@ is reported without a fix, and the reason is one of these:
 - the edit deletes a statement whose kept comments hold a `skylint:`,
   `buildifier:` or `buildozer:` directive, which could then apply to the
   next statement;
+- a name that the fix loads, or `native`, may already be bound to something
+  else in the file;
 - an unchanged statement inside the edit is not in buildifier's layout;
 - a multi-line string would move to another column;
 - the edit touches a line where the rule is suppressed;
