@@ -5,6 +5,7 @@ import Diagram from './Diagram.astro';
 
 // Source: internal/cmd/skytest/run.go, internal/cmd/skycov/run.go and
 // internal/ci/ci.go at 9db0f45.
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 ---
 
 <Diagram
@@ -42,6 +43,6 @@ import Diagram from './Diagram.astro';
 		<Box x={148} y={272} w={132} h={94} title="sky-ci" lines={['reports to the', 'CI system']} />
 	</Fragment>
 	<Fragment slot="caption">
-		Each command can also fail below a minimum: <code>skytest</code> with <code>fail_under</code> in the configuration, <code>skycov</code> with <code>-min</code>, and <code>sky-ci</code> with <code>-coverage-threshold</code>.
+		Outside CI you need only <code>skytest</code> and <code>skycov</code>. In CI, <a href={`${base}/tools/sky-ci/`}>sky-ci</a> can also check the coverage against a minimum.
 	</Fragment>
 </Diagram>
