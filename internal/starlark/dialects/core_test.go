@@ -114,9 +114,44 @@ func TestOtherDialectsKeepTheirBuiltins(t *testing.T) {
 	if err != nil || slices.Contains(names(plain), "select") || !slices.Contains(names(plain), "len") {
 		t.Errorf("plain Starlark = %v, %v", names(plain), err)
 	}
-	// Buck2 has no bundled documentation and keeps reporting that.
-	if _, err := p.Builtins("buck2", filekind.KindBUCK); err == nil {
-		t.Error("buck2 BUCK unexpectedly has builtins")
+	for _, tc := range []struct {
+		dialect string
+		kind    filekind.Kind
+	}{{"buck2", filekind.KindBUCK}, {"buck2", filekind.KindBzlBuck}, {"starlark", filekind.KindBUILD}} {
+		got, err := p.Builtins(tc.dialect, tc.kind)
+		if err != nil || !slices.Contains(names(got), "len") || slices.Contains(names(got), "select") ||
+			slices.Contains(names(got), "bytes") != (tc.dialect == "buck2") {
+			t.Errorf("%s %s = %v, %v", tc.dialect, tc.kind, names(got), err)
+		}
+	}
+}
+
+// starlark-rust's fail takes only positional values, and the key and reverse
+// arguments of its sorted are keyword-only.
+func TestBuck2SignaturesMatchStarlarkRust(t *testing.T) {
+	for _, kind := range []filekind.Kind{filekind.KindBUCK, filekind.KindBzlBuck} {
+		got, err := NewProvider().Builtins("buck2", kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		for _, fn := range got.Functions {
+			switch fn.Name {
+			case "fail":
+				found++
+				if params := paramNames(fn); !slices.Equal(params, []string{"args"}) || !fn.Params[0].Variadic {
+					t.Errorf("%s fail params = %+v", kind, fn.Params)
+				}
+			case "sorted":
+				found++
+				if !strings.Contains(fn.Doc, "keyword-only") {
+					t.Errorf("%s sorted doc does not say reverse is keyword-only: %q", kind, fn.Doc)
+				}
+			}
+		}
+		if found != 2 {
+			t.Errorf("%s: found %d of fail and sorted", kind, found)
+		}
 	}
 }
 

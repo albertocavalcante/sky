@@ -3,6 +3,7 @@ package dialects
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -55,6 +56,13 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 	}
 	if strings.EqualFold(dialect, "bazel") && bazelCoreKinds[kind] {
 		return p.withCore(kind)
+	}
+	if strings.EqualFold(dialect, "buck2") && (kind == filekind.KindBUCK || kind == filekind.KindBzlBuck) {
+		return p.buck2Core()
+	}
+	// The classifier gives Please's .plz files the generic dialect.
+	if strings.EqualFold(dialect, "starlark") && kind == filekind.KindBUILD {
+		return p.pleaseCore()
 	}
 	return p.ChainProvider.Builtins(dialect, kind)
 }
@@ -139,30 +147,85 @@ func (p provider) HoverFallback(dialect string, _ filekind.Kind, name string) bu
 	if strings.EqualFold(dialect, "bazel") {
 		return bazelCoreHover(p, name)
 	}
-	if strings.EqualFold(dialect, "buck2") {
-		core, err := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
-		if err != nil {
-			return builtins.Builtins{}
-		}
-		var result builtins.Builtins
-		for _, fn := range core.Functions {
-			if fn.Name == name {
-				result.Functions = append(result.Functions, fn)
-			}
-		}
-		for _, typ := range core.Types {
-			if typ.Name == name {
-				result.Types = append(result.Types, typ)
-			}
-		}
-		for _, global := range core.Globals {
-			if global.Name == name {
-				result.Globals = append(result.Globals, global)
-			}
-		}
-		return result
-	}
 	return builtins.Builtins{}
+}
+
+// buck2Core returns the core Starlark builtins that starlark-rust, Buck2's
+// interpreter, predeclares.
+// https://github.com/facebook/starlark-rust/tree/main/starlark/src/stdlib
+func (p provider) buck2Core() (builtins.Builtins, error) {
+	core, err := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
+	if err != nil {
+		return builtins.Builtins{}, err
+	}
+	result := builtins.Builtins{Globals: core.Globals}
+	for _, fn := range core.Functions {
+		switch fn.Name {
+		case "fail":
+			fn.Params = []builtins.Param{{Name: "args", Variadic: true}}
+		case "print":
+			fn.Doc = "Prints a debug message to stderr."
+		case "sorted":
+			fn = adaptBazelCore(fn) // reverse is keyword-only here too
+		}
+		result.Functions = append(result.Functions, fn)
+	}
+	return result, nil
+}
+
+// pleaseBuiltins are the core functions Please predeclares, with the
+// parameters it declares for them.
+// https://github.com/thought-machine/please/blob/master/rules/builtins.build_defs
+var pleaseBuiltins = map[string][]builtins.Param{
+	"all":       {{Name: "seq", Type: "list", Required: true}},
+	"any":       {{Name: "seq", Type: "list", Required: true}},
+	"bool":      {{Name: "b", Required: true}},
+	"chr":       {{Name: "i", Type: "int", Required: true}},
+	"enumerate": {{Name: "seq", Type: "list", Required: true}},
+	"fail":      {{Name: "msg", Type: "str", Required: true}},
+	"int":       {{Name: "s", Type: "str", Required: true}},
+	"len":       {{Name: "obj", Type: "list | dict | str", Required: true}},
+	"max":       {{Name: "seq", Type: "list", Required: true}, {Name: "key", Type: "function", Default: "None"}},
+	"min":       {{Name: "seq", Type: "list", Required: true}, {Name: "key", Type: "function", Default: "None"}},
+	"ord":       {{Name: "c", Type: "str", Required: true}},
+	"range":     {{Name: "start", Type: "int", Required: true}, {Name: "stop", Type: "int", Default: "None"}, {Name: "step", Type: "int", Default: "1"}},
+	"reversed":  {{Name: "seq", Type: "list", Required: true}},
+	"sorted":    {{Name: "seq", Type: "list", Required: true}, {Name: "key", Type: "function", Default: "None"}, {Name: "reverse", Type: "bool", Default: "False"}},
+	"str":       {{Name: "s", Required: true}},
+	"zip":       {{Name: "args", Variadic: true}},
+}
+
+// pleaseDocs replaces the core documentation where it describes arguments
+// that Please does not accept.
+var pleaseDocs = map[string]string{
+	"fail": "Stops evaluation with an error message",
+	"int":  "Converts a string to an integer",
+	"max":  "Returns the greatest item of a list",
+	"min":  "Returns the least item of a list",
+	"ord":  "Returns the code point of a single-character string",
+}
+
+// pleaseCore returns the core builtins of a Please BUILD file.
+func (p provider) pleaseCore() (builtins.Builtins, error) {
+	core, err := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
+	if err != nil {
+		return builtins.Builtins{}, err
+	}
+	result := builtins.Builtins{Globals: core.Globals}
+	for _, fn := range core.Functions {
+		if params, ok := pleaseBuiltins[fn.Name]; ok {
+			fn.Params = slices.Clone(params)
+			if doc, ok := pleaseDocs[fn.Name]; ok {
+				fn.Doc = doc
+			}
+			result.Functions = append(result.Functions, fn)
+		}
+	}
+	// Calling either fails; they exist to be named, as in isinstance(x, list).
+	for _, name := range []string{"dict", "list"} {
+		result.Globals = append(result.Globals, builtins.Field{Name: name, Doc: "Type name for isinstance(). Please cannot call it."})
+	}
+	return result, nil
 }
 
 func (provider) SemanticRules(dialect string, kind filekind.Kind) builtins.SemanticRules {
