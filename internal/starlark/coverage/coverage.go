@@ -252,34 +252,7 @@ func (r *Report) Merge(other *Report) {
 // -----------------------------------------------------------------------------
 // Starlark-go-x API Specification
 // -----------------------------------------------------------------------------
-// The following types define what we need from starlark-go-x.
-// These are interfaces that the fork should implement.
-
-// Collector is the interface that starlark-go-x should implement
-// to enable coverage collection during execution.
-//
-// SPEC: This interface should be implemented in starlark-go-x
-// and attached to a starlark.Thread to collect coverage data.
-type Collector interface {
-	// BeforeExec is called before each statement execution.
-	// filename is the source file, line is the 1-based line number.
-	BeforeExec(filename string, line int)
-
-	// AfterExec is called after each statement execution.
-	AfterExec(filename string, line int)
-
-	// EnterFunction is called when entering a function.
-	EnterFunction(filename string, name string, line int)
-
-	// ExitFunction is called when exiting a function.
-	ExitFunction(filename string, name string)
-
-	// Report returns the collected coverage data.
-	Report() *Report
-}
-
-// DefaultCollector is a basic implementation of Collector.
-// This can be used once starlark-go-x supports the instrumentation hooks.
+// DefaultCollector records the hits of one test run.
 type DefaultCollector struct {
 	mu     sync.Mutex
 	report *Report
@@ -292,7 +265,7 @@ func NewCollector() *DefaultCollector {
 	}
 }
 
-// BeforeExec implements Collector.
+// BeforeExec records that the statement at line is about to run.
 func (c *DefaultCollector) BeforeExec(filename string, line int) {
 	if line <= 0 {
 		return
@@ -315,12 +288,9 @@ func (c *DefaultCollector) RegisterLine(filename string, line int) {
 	c.report.AddFile(filename).Lines.Register(line)
 }
 
-// AfterExec implements Collector.
-func (c *DefaultCollector) AfterExec(_ string, _ int) {
-	// No-op for basic line coverage
-}
-
-// EnterFunction implements Collector.
+// EnterFunction records one call of a function.
+//
+// Planned: function coverage, docs/website starlark-go-x/roadmap.mdx (#540).
 func (c *DefaultCollector) EnterFunction(filename string, name string, line int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -337,12 +307,7 @@ func (c *DefaultCollector) EnterFunction(filename string, name string, line int)
 	}
 }
 
-// ExitFunction implements Collector.
-func (c *DefaultCollector) ExitFunction(_ string, _ string) {
-	// No-op for basic function coverage
-}
-
-// Report implements Collector.
+// Report returns a copy of the coverage collected so far.
 func (c *DefaultCollector) Report() *Report {
 	c.mu.Lock()
 	defer c.mu.Unlock()

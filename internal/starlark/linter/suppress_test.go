@@ -3,7 +3,16 @@ package linter
 import (
 	"strings"
 	"testing"
+
+	"github.com/bazelbuild/buildtools/build"
 )
+
+// NewSuppressionParser parses content as generic Starlark to learn statement
+// spans.
+func NewSuppressionParser(content []byte) *SuppressionParser {
+	file, _ := build.ParseDefault("", content)
+	return NewSuppressionParserForFile(content, file)
+}
 
 // TestSuppressionParser_SameLine verifies "skylint: disable=rule" on the same line.
 func TestSuppressionParser_SameLine(t *testing.T) {

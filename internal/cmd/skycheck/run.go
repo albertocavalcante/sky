@@ -519,12 +519,6 @@ var starlarkKeywords = []string{
 	"pass", "raise", "return", "try", "while", "with", "yield",
 }
 
-// expandPath expands a path to a list of files to check.
-// If path is a directory, it recursively finds all Starlark files.
-func expandPath(path string, excludes ...string) ([]string, error) {
-	return expandPathWithPolicy(context.Background(), classifier.NewDefaultClassifier(), path, false, excludes...)
-}
-
 func expandPathWithPolicy(ctx context.Context, cl classifier.Classifier, path string, strict bool, excludes ...string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

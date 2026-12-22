@@ -1,6 +1,7 @@
 package tester
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,20 @@ import (
 
 // Helpers (legacySnapshotFile, writeBaseline, countFiles) live in
 // snapshot_legacy_test.go.
+
+// claimPath claims path as Compare does, without reading or writing it.
+func (sm *SnapshotManager) claimPath(path, name string) error {
+	if sm.owners == nil {
+		sm.owners = NewSnapshotOwners()
+	}
+	sm.owners.mu.Lock()
+	defer sm.owners.mu.Unlock()
+	key, err := canonicalSnapshotPath(path)
+	if err != nil {
+		return fmt.Errorf("resolve snapshot path %q: %w", path, err)
+	}
+	return sm.claimPathLocked(path, name, key)
+}
 
 func TestSnapshotRejectsReferenceCycles(t *testing.T) {
 	list := starlark.NewList(nil)

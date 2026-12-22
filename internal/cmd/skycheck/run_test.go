@@ -13,6 +13,12 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 )
 
+// expandPath expands a path to a list of files to check.
+// If path is a directory, it recursively finds all Starlark files.
+func expandPath(path string, excludes ...string) ([]string, error) {
+	return expandPathWithPolicy(context.Background(), classifier.NewDefaultClassifier(), path, false, excludes...)
+}
+
 func TestRunCancelledContextDoesNotPublishResults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.star")
 	if err := os.WriteFile(path, []byte("x = 1\n"), 0600); err != nil {

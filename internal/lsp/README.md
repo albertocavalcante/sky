@@ -1,21 +1,15 @@
 # Choosing a Starlark server
 
-Use `lsp.NewServer(onExit)` for standard Starlark builtin lookup. A file named
-`BUILD` gets the same core documentation as a file named `example.star`.
-Use `lsp.NewServerWithProvider(onExit, provider)` to supply other metadata
-while keeping that same plain classification.
-
-## Migrating a filename-aware caller
-
-Previously both constructors selected a host from the filename. Callers that
-rely on this behavior must now supply a classifier:
+`lsp.NewServerWithDialectAndLogger(onExit, classifier, provider, logger)` builds
+a server. A nil classifier selects standard Starlark, so a file named `BUILD`
+gets the same core documentation as a file named `example.star`. For the
+dialects by filename:
 
 ```go
-server := lsp.NewServerWithDialect(onExit, classifier.NewDefaultClassifier(), dialects.NewProvider())
+server := lsp.NewServerWithDialectAndLogger(onExit, classifier.NewDefaultClassifier(), dialects.NewProvider(), nil)
 ```
 
-If you already provide custom builtins, replace `dialects.NewProvider()` in
-that call with your provider. Use a custom `classifier.Classifier` to select
+Use a custom `classifier.Classifier` to select
 other dialects. It receives a decoded path and returns the dialect and file
 kind. A nil classifier or a classification error selects standard Starlark.
 A nil provider keeps the existing hardcoded keyword and builtin function

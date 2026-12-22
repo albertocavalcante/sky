@@ -209,27 +209,15 @@ func (sm *SnapshotManager) Compare(value starlark.Value, name string) error {
 	return fmt.Errorf("snapshot %q does not match:\n%s", name, formatDiff(existingStr, serialized))
 }
 
-// claimPath records that name resolves to path and fails if a different
+// claimPathLocked records that name resolves to path and fails if a different
 // snapshot name (or test) already used the same file in this run. Distinct
 // names such as "a/b" and "a_b" map to one file; without this check they
 // overwrite each other and the next plain run fails. The same name twice is
 // fine. Nothing is read or written for a rejected name.
 //
 // Detection only: a file already shared by two names is not repaired.
-func (sm *SnapshotManager) claimPath(path, name string) error {
-	if sm.owners == nil {
-		sm.owners = NewSnapshotOwners()
-	}
-	sm.owners.mu.Lock()
-	defer sm.owners.mu.Unlock()
-	key, err := canonicalSnapshotPath(path)
-	if err != nil {
-		return fmt.Errorf("resolve snapshot path %q: %w", path, err)
-	}
-	return sm.claimPathLocked(path, name, key)
-}
-
-// claimPathLocked expects the owner registry lock; Compare keeps it through IO.
+//
+// It expects the owner registry lock; Compare keeps it through IO.
 func (sm *SnapshotManager) claimPathLocked(path, name, key string) error {
 	me := snapshotOwner{sm.testFile, sm.testName, name}
 	claim, ok := sm.owners.m[key]

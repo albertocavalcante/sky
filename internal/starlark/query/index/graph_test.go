@@ -8,6 +8,15 @@ import (
 	"testing"
 )
 
+// AllLoads returns the modules of AllLoadEdges.
+func (g *LoadGraph) AllLoads(file string) []string {
+	var result []string
+	for _, edge := range g.AllLoadEdges(file) {
+		result = append(result, edge.Module)
+	}
+	return result
+}
+
 func TestModuleToPath(t *testing.T) {
 	tests := []struct {
 		module string

@@ -5,6 +5,7 @@ package skytest
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,13 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
 )
+
+// writeCoverageReport writes the coverage data to a JSON file.
+//
+// With exact set, perm is applied as is; otherwise it is subject to the umask.
+func writeCoverageReport(runner *tester.Runner, outPath string, perm os.FileMode, exact bool, stderr io.Writer) error {
+	return writeCoverageReportVersion(runner, outPath, perm, exact, stderr, 2)
+}
 
 func covRunner(t *testing.T) *tester.Runner {
 	t.Helper()

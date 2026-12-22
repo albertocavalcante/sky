@@ -419,12 +419,6 @@ func uniquePaths(paths []string) []string {
 	return result
 }
 
-// expandPath expands a path to a list of files to format.
-// If path is a directory, it recursively finds all Starlark files.
-func expandPath(path string, excludes ...string) ([]string, error) {
-	return expandPathContext(context.Background(), path, filekind.IsStarlarkFile, excludes...)
-}
-
 func expandPathContext(ctx context.Context, path string, isSource func(path string) bool, excludes ...string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil {

@@ -11,6 +11,18 @@ import (
 	"go.starlark.net/syntax"
 )
 
+// checkerDiagnosticToLSP converts a checker diagnostic to an LSP diagnostic.
+// Columns are treated as already being LSP columns.
+func checkerDiagnosticToLSP(d checker.Diagnostic) protocol.Diagnostic {
+	return checkerDiagnosticToLSPIn("", d)
+}
+
+// lintFindingToDiagnostic converts a linter finding to an LSP diagnostic.
+// Columns are treated as already being LSP columns.
+func lintFindingToDiagnostic(f linter.Finding) protocol.Diagnostic {
+	return lintFindingToDiagnosticIn("", f)
+}
+
 func TestServerInitialize(t *testing.T) {
 	server := NewServer(nil)
 

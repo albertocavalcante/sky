@@ -115,26 +115,8 @@ func (d *Document) lineIndex() *lineIndex {
 	return d.lines
 }
 
-// NewServer uses standard Starlark builtins regardless of the document name.
-func NewServer(onExit func()) *Server {
-	return NewServerWithProvider(onExit, NewDefaultProvider())
-}
-
-// NewServerWithProvider uses plain Starlark classification with a custom provider.
-// A nil provider retains the hardcoded completion fallback.
-func NewServerWithProvider(onExit func(), provider builtins.Provider) *Server {
-	return NewServerWithDialect(onExit, nil, provider)
-}
-
-// NewServerWithDialect uses the supplied file classifier and builtin provider.
-// Both must support concurrent requests and workspace indexing. A nil classifier
-// selects standard Starlark for every file.
-func NewServerWithDialect(onExit func(), cls classifier.Classifier, provider builtins.Provider) *Server {
-	return NewServerWithDialectAndLogger(onExit, cls, provider, nil)
-}
-
 // NewServerWithDialectAndLogger sets a logger for this server. A nil logger
-// uses the process default, preserving the existing constructors' behavior.
+// uses the process default.
 func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, provider builtins.Provider, logger *log.Logger) *Server {
 	if logger == nil {
 		logger = log.Default()
@@ -596,20 +578,4 @@ func parseStarlarkFile(content []byte, path string, kind filekind.Kind) (*build.
 		file, err := build.ParseDefault(path, content)
 		return file, parsecompat.Diagnose(path, content, err)
 	}
-}
-
-// parseDefault parses content as plain Starlark, tolerating tab indentation
-// like parseStarlarkFile.
-func parseDefault(path string, content []byte) (*build.File, error) {
-	return parseStarlarkFile(content, path, filekind.KindStarlark)
-}
-
-// ptrInt32 returns a pointer to the given int32 value.
-func ptrInt32(v int32) *int32 {
-	return &v
-}
-
-// ptrString returns a pointer to the given string value.
-func ptrString(v string) *string {
-	return &v
 }

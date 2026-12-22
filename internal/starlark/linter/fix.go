@@ -257,57 +257,6 @@ func sameFile(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
 }
 
-// FixFiles applies driver-produced findings only when their source snapshots
-// still match the files. It returns results without writing any files.
-func FixFiles(findings []Finding) ([]FixResult, error) {
-	// Group findings by file
-	byFile := make(map[string][]Finding)
-	for _, f := range findings {
-		if f.Replacement != nil {
-			byFile[f.FilePath] = append(byFile[f.FilePath], f)
-		}
-	}
-
-	var results []FixResult
-	for _, path := range realFiles(byFile) {
-		result, err := fixFile(path, byFile[path])
-		if err != nil {
-			return nil, fmt.Errorf("fixing %s: %w", path, err)
-		}
-		results = append(results, result)
-	}
-
-	return results, nil
-}
-
-// fixFile applies fixes to a single file.
-func fixFile(path string, findings []Finding) (FixResult, error) {
-	content, err := filekind.ReadRegularFile(path)
-	if err != nil {
-		return FixResult{}, fmt.Errorf("reading file: %w", err)
-	}
-
-	if err := validateFindingSources(content, findings); err != nil {
-		return FixResult{}, err
-	}
-	var fixes []*Replacement
-	for _, f := range findings {
-		if f.Replacement != nil {
-			fixes = append(fixes, f.Replacement)
-		}
-	}
-
-	fixed, applied, skipped := ApplyFixes(content, fixes)
-
-	return FixResult{
-		Path:            path,
-		OriginalContent: content,
-		FixedContent:    fixed,
-		AppliedFixes:    applied,
-		SkippedFixes:    skipped,
-	}, nil
-}
-
 // Replacement offsets and initial fix selection are valid only for the exact
 // source on which the driver ran.
 func validateFindingSources(content []byte, findings []Finding) error {

@@ -67,13 +67,6 @@ type SuppressionParser struct {
 	spans map[int]int
 }
 
-// NewSuppressionParser creates a new parser for the given source content,
-// parsing it as generic Starlark to learn statement spans.
-func NewSuppressionParser(content []byte) *SuppressionParser {
-	file, _ := build.ParseDefault("", content)
-	return NewSuppressionParserForFile(content, file)
-}
-
 // NewSuppressionParserForFile creates a parser for content using an already
 // parsed syntax tree (which may be nil) to resolve what an own-line comment
 // applies to.

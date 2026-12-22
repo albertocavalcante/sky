@@ -261,7 +261,7 @@ func (e *Engine) evalAllLoads(args []Expr) (*Result, error) {
 	graph := e.getLoadGraph()
 
 	// One item per (root file, loaded module). Uniqueness needs no extra set:
-	// getFilesFromExpr yields each file once and graph.AllLoads yields each
+	// getFilesFromExpr yields each file once and graph.AllLoadEdges yields each
 	// module once per file. Two files loading the same module are therefore
 	// both reported, and the path-ordered files keep the output stable.
 	var items []Item
