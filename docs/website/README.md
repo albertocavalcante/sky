@@ -21,6 +21,9 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
+Run the install again after a pull that changes `bun.lock`. The pre-push hook
+builds with what is in `node_modules`, so an old install can fail there.
+
 The dev server prints its local address. The site is served under the
 `/sky/` base path (normally `http://localhost:4321/sky/`).
 
@@ -100,8 +103,8 @@ source, and name the source in a comment in the file.
   of a component. Keep them on one line, or write `{' '}` between them.
 - Markdown turns straight quotes and `--` into typographic ones outside code. Put
   flags and code in backticks, also in headings.
-- In a heading, a `<Badge>` after the text adds a hyphen to the end of the
-  anchor: `## Rules <Badge … />` is `#rules-`.
+- Put a `<Badge>` on its own line below a heading. In the heading it adds a
+  hyphen to the end of the anchor: `## Rules <Badge … />` is `#rules-`.
 - An SVG in an `<img>` cannot see the page's CSS, so it ignores the theme
   switch. That is why the diagrams are inline.
 - Starlight's own CSS is in cascade layers. Everything in `global.css` wins over
@@ -113,6 +116,8 @@ source, and name the source in a comment in the file.
 - The link validator checks internal links in production builds only. It does not
   fetch external links.
 - "On this page" lists `##` and `###` only.
+- When a coding agent runs `astro preview`, Astro 7 moves the server to the
+  background. Stop it with `bun run preview stop`.
 
 ## CI and publishing
 
