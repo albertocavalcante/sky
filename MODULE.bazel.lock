@@ -305,6 +305,21 @@
   },
   "selectedYankedVersions": {},
   "moduleExtensions": {
+    "//internal/gocompat:testdata.bzl%testdata": {
+      "general": {
+        "bzlTransitiveDigest": "nZ0MayEvqsTFFdUeMxx3ocCoepV/7csQilDJ0h3XnSQ=",
+        "usagesDigest": "6+XO/kr/0nCD/fQM2RTtHa5rR9l5NSeiXDJhQlxRJYA=",
+        "recordedInputs": [],
+        "generatedRepoSpecs": {
+          "starlark_go_testdata": {
+            "repoRuleId": "@@//internal/gocompat:testdata.bzl%_starlark_go_testdata",
+            "attributes": {
+              "go_mod": "@@gazelle++go_deps+net_starlark_go//:go.mod"
+            }
+          }
+        }
+      }
+    },
     "@@aspect_rules_js+//npm:extensions.bzl%pnpm": {
       "general": {
         "bzlTransitiveDigest": "jMyzTNCRPZdV10P7X+mjsZxlWiXzZfKaohpOTPweiQY=",
