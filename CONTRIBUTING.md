@@ -44,6 +44,25 @@ The script downloads checksum-verified protoc 33.4 and protoc-gen-go v1.36.11
 for Linux or macOS on ARM64 or x86-64. CI checks the result, ignoring only the
 two generated version comments. Commit both the schema and regenerated Go file.
 
+## Editor protocol types
+
+`internal/protocol/protocol.go` is generated. This makes it again and changes
+nothing if nobody edited it by hand:
+
+```bash
+just generate-protocol
+```
+
+It runs [lspls](https://github.com/albertocavalcante/lspls) on a pinned version of the
+protocol, then `gen_unions.go` for the union types. Both versions are in the
+`justfile`; lspls has no release that gives this file, so it is pinned by commit.
+
+- To add a type, name it: `just generate-protocol CodeLens`. Types that it needs
+  come along.
+- For another protocol version, change `lsp_ref` and run it.
+
+CI runs only `gen_unions.go`, because lspls needs the network.
+
 ## Versioning
 
 Two release candidates are tagged: `v0.1.0-rc.0` and `v0.1.0-rc.1`. Other
