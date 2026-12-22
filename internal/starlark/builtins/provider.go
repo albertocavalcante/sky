@@ -207,9 +207,6 @@ type Environment struct {
 	// Names are the predeclared names. Callers treat the slice as read-only.
 	Names []string
 
-	// TopLevelControl permits top-level control-flow statements in this host.
-	TopLevelControl bool
-
 	// GlobalReassign permits rebinding a top-level name, including a name
 	// that a load statement bound. Bazel parses BUILD and WORKSPACE files
 	// with allowToplevelRebinding(true).
@@ -224,6 +221,40 @@ type Environment struct {
 	// list, such as Bazel native rules, which change between versions and
 	// with flags. Such a name cannot be called undefined with certainty.
 	Openness Openness
+
+	// MissingCore are core names of go.starlark.net that the host does not
+	// bind. Callers treat the slice as read-only.
+	MissingCore []string
+
+	// Syntax lists constructs the host rejects in this kind of file.
+	Syntax SyntaxRules
+}
+
+// SyntaxRules lists constructs that go.starlark.net accepts but a host
+// rejects in some kind of file. The zero value rejects nothing.
+type SyntaxRules struct {
+	// Files names the kind of file in messages, such as "BUILD files".
+	Files string
+
+	// NoControl rejects top-level if and for statements. The resolver rejects
+	// them in other files unless its own options allow them.
+	NoControl bool
+
+	// NoFunctions rejects def statements and lambda expressions.
+	NoFunctions bool
+
+	// NoStarArgs rejects *args and **kwargs in calls. LiteralStarStarArgs
+	// makes an exception for ** before a dict literal.
+	NoStarArgs          bool
+	LiteralStarStarArgs bool
+
+	// NoLoad rejects load statements. LoadsFirst rejects one that follows a
+	// statement other than a load or a bare string.
+	NoLoad     bool
+	LoadsFirst bool
+
+	// NoBytes rejects bytes literals such as b"abc".
+	NoBytes bool
 }
 
 // Openness says which names outside an [Environment]'s list its host may

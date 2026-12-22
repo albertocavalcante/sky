@@ -37,7 +37,7 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 	for _, failure := range failures {
 		report.Fail(failure)
 	}
-	rules := []sarif.Rule{{ID: "parse-error", Description: "Starlark syntax error"}, {ID: "undefined", Description: "Reference to an undefined name"}, {ID: "resolve-error", Description: "Starlark name-resolution error"}, {ID: "unknown-name", Description: "Reference to a name that is not defined, loaded or a known builtin of the file's host"}, {ID: "unused", Description: "Unused local binding"}}
+	rules := []sarif.Rule{{ID: "parse-error", Description: "Starlark syntax error"}, {ID: "undefined", Description: "Reference to an undefined name"}, {ID: "resolve-error", Description: "Starlark name-resolution error"}, {ID: "rejected-syntax", Description: "Syntax that the file's host rejects"}, {ID: "unknown-name", Description: "Reference to a name that is not defined, loaded or a known builtin of the file's host"}, {ID: "unused", Description: "Unused local binding"}}
 	for i := range rules {
 		rules[i].HelpURI = "https://albertocavalcante.github.io/sky/tools/skycheck/"
 	}

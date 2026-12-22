@@ -123,6 +123,10 @@ type Options struct {
 	// unbound name when Open, only a called one when OpenCallees.
 	Openness builtins.Openness
 
+	// Syntax lists constructs the host rejects in the file, reported as
+	// errors with code "rejected-syntax".
+	Syntax builtins.SyntaxRules
+
 	// ReportUnused enables reporting of unused bindings.
 	ReportUnused bool
 }
@@ -234,7 +238,7 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 
 // checkParsedFile analyzes a parsed file.
 func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
-	var diagnostics []Diagnostic
+	diagnostics, rejectedLoads := rejectedSyntax(f, c.opts.Syntax)
 
 	// Run name resolution
 	isPredeclared := func(name string) bool { return c.opts.Predeclared[name] }
@@ -246,6 +250,9 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 			unbound := unboundNames(f)
 			var candidates []string // computed once, on the first unbound name
 			for _, e := range errList {
+				if rejectedLoads[e.Pos] {
+					continue // the enclosing statement is already reported
+				}
 				d := Diagnostic{
 					Pos:      e.Pos,
 					End:      e.Pos,

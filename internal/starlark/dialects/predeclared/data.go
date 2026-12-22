@@ -45,7 +45,7 @@ var bazelEnvironments = map[filekind.Kind]builtins.Environment{
 	// Bazel parses BUILD files with loadBindsGlobally(true) and
 	// allowToplevelRebinding(true): PackageFunction.java, 7.7.3 line 1541,
 	// 8.9.0 line 1287 and 9.3.2 line 1361.
-	filekind.KindBUILD: {TopLevelControl: true, GlobalReassign: true, LoadBindsGlobally: true, Openness: builtins.OpenCallees, Names: []string{
+	filekind.KindBUILD: {GlobalReassign: true, LoadBindsGlobally: true, Openness: builtins.OpenCallees, Names: []string{
 		"depset", "environment_group", "existing_rule", "existing_rules",
 		"exports_files", "glob", "json", "licenses", "module_name",
 		"module_version", "package", "package_default_visibility",

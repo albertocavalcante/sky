@@ -115,6 +115,8 @@ type finding struct {
 	file string
 	line int
 	code string
+
+	severity string
 }
 
 func (f finding) String() string { return fmt.Sprintf("%s:%d:%s", f.file, f.line, f.code) }
@@ -147,7 +149,7 @@ func runJSON(t *testing.T, files map[string]string, flags ...string) (int, []fin
 		if err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, finding{filepath.ToSlash(rel), d.Line, d.Code})
+		got = append(got, finding{filepath.ToSlash(rel), d.Line, d.Code, d.Severity})
 	}
 	return code, got
 }
@@ -361,7 +363,7 @@ http_archive(name = "b", urls = ["u"])
 
 		// Other kinds keep the defaults.
 		{".bzl reassignment", "defs.bzl", reassign, exitError, []string{"defs.bzl:2:resolve-error"}},
-		{".bzl repeated load", "defs.bzl", doubleLoad, exitError, []string{"defs.bzl:3:resolve-error"}},
+		{".bzl repeated load", "defs.bzl", doubleLoad, exitError, []string{"defs.bzl:3:rejected-syntax", "defs.bzl:3:resolve-error"}},
 		{".star reassignment", "lib.star", "x = 1\nx = 2\n", exitError, []string{"lib.star:2:resolve-error"}},
 		{".scl reassignment", "defs.scl", "x = 1\nx = 2\n", exitError, []string{"defs.scl:2:resolve-error"}},
 		{"MODULE.bazel reassignment", "MODULE.bazel", "x = 1\nx = 2\n", exitError, []string{"MODULE.bazel:2:resolve-error"}},
