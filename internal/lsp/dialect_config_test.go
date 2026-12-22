@@ -265,6 +265,65 @@ func TestDialectConfigQuickFix(t *testing.T) {
 	}
 }
 
+// With lint rules from JSON, skylint does not run a Starlark config either. Then it
+// applies a fix that adds a load exactly when the editor offers it.
+func TestDialectConfigFixesMatchSkylint(t *testing.T) {
+	const table = "def configure():\n    return {\"dialect\": {\"default\": \"buck2\"}}\n"
+	const bazelTable = "[dialect]\ndefault = \"bazel\"\n"
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		fixed bool
+		told  string // in the note about fixes
+	}{
+		{"no table", map[string]string{"config.sky": "def configure():\n    return {}\n"}, true, ""},
+		{"table", map[string]string{"config.sky": table}, false, "config.sky"},
+		{"table in sky.star", map[string]string{"sky.star": table}, false, "sky.star"},
+		{"table and a marker", map[string]string{"config.sky": table, "MODULE.bazel": ""}, false, "config.sky"},
+		{"table and two markers", map[string]string{"config.sky": table, "MODULE.bazel": "", ".buckconfig": ""}, false, "config.sky"},
+		{"sky.toml beside it", map[string]string{"config.sky": table, "sky.toml": bazelTable}, true, ""},
+		{"empty sky.toml beside it", map[string]string{"config.sky": table, "sky.toml": ""}, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SKY_CONFIG", "")
+			base := t.TempDir()
+			t.Chdir(base)
+			for name, content := range tc.files {
+				createTestFile(t, base, name, content)
+			}
+			createTestFile(t, base, ".skylint.json", "{}")
+			createTestFile(t, base, "BUILD", buildtoolsLintSource)
+			s, _ := projectServer(t)
+			s.rootURI = pathToURI(base)
+			uri := pathToURI(filepath.Join(base, "BUILD"))
+			openDoc(s, uri, buildtoolsLintSource)
+			offered := len(requestCodeActions(t, s, uri, protocol.Range{End: protocol.Position{Line: 1}})) > 0
+
+			lint := func(args ...string) (stdout, stderr string) {
+				var out, errs bytes.Buffer
+				if code := skylint.RunWithIO(t.Context(), append(args, "BUILD"), nil, &out, &errs); code == 1 {
+					t.Errorf("skylint %q failed: %s", args, errs.String())
+				}
+				return out.String(), errs.String()
+			}
+			diff, stderr := lint("--fix", "--diff")
+			if fixed := strings.Contains(diff, "+load("); fixed != tc.fixed || offered != tc.fixed {
+				t.Errorf("skylint fixes: %v, the editor offers: %v, want %v\n%s", fixed, offered, tc.fixed, stderr)
+			}
+			const note = "fix(es) for Bazel not applied: "
+			if got := strings.Count(stderr, note); got == 1 != (tc.told != "") || !strings.Contains(stderr, tc.told+" may say") && tc.told != "" {
+				t.Errorf("note about %q: %s", tc.told, stderr)
+			}
+			if report, _ := lint(); !strings.Contains(report, "native-") {
+				t.Errorf("the finding is gone: %s", report)
+			}
+			if diff, stderr := lint("--fix", "--diff", "--dialect=bazel"); !strings.Contains(diff, "+load(") || strings.Contains(stderr, note) {
+				t.Errorf("--dialect=bazel: %s%s", diff, stderr)
+			}
+		})
+	}
+}
+
 // An edit of the table counts at the next check of a document. A report of the
 // change, or a save in the editor, counts for everything at once.
 func TestDialectConfigReload(t *testing.T) {

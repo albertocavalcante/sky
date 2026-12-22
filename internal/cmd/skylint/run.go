@@ -141,6 +141,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	configSource := source.Path
 	var table skyconfig.DialectConfig
 	tablePath := configSource
+	ignored := "" // a Starlark config that may choose the dialects, and nothing else does
 	if project != nil {
 		table = project.Dialect
 	} else if source.JSON && dialectFlag == "" {
@@ -161,11 +162,18 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			cli.Writef(stderr, "skylint: note: a JSON file selects the lint rules, so %s is not run and its dialects are not used (use --dialect, or replace it by a sky.toml)\n", found.Ignored)
 		}
 		table, tablePath = found.Table, found.Path
+		if found.Path == "" {
+			ignored = found.Ignored
+		}
 	}
 	dialects, err := choice.New(dialectFlag, table, tablePath, choice.NewMarkers())
 	if err != nil {
 		cli.Writef(stderr, "skylint: %v\n", err)
 		return exitError
+	}
+
+	if ignored != "" {
+		dialects = dialects.Unsure()
 	}
 
 	if configFlag == "" && strings.HasSuffix(configSource, ".skylint.json") {
@@ -288,7 +296,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Handle --fix mode
 	if fixFlag {
-		if note := withheldNote(result); note != "" {
+		if note := withheldNote(result, ignored); note != "" {
 			cli.Writef(stderr, "skylint: %s\n", note)
 		}
 		fixableCount := linter.FixableCount(result.Findings)
@@ -420,8 +428,9 @@ func loadLintConfig(path, dir string) (*linter.Config, lintconfig.Source, *skyco
 }
 
 // withheldNote tells about the fixes that are not applied because marker files of two
-// hosts leave open whose the files are, or returns "".
-func withheldNote(result *linter.Result) string {
+// hosts, or a config that is not run, leave open whose the files are. It returns "" if
+// there are none.
+func withheldNote(result *linter.Result, ignored string) string {
 	count, first := 0, ""
 	for _, f := range result.Findings {
 		if !f.FixWithheld {
@@ -433,6 +442,9 @@ func withheldNote(result *linter.Result) string {
 	}
 	if count == 0 {
 		return ""
+	}
+	if ignored != "" {
+		return fmt.Sprintf("note: %d fix(es) for Bazel not applied: %s may say that these files are not Bazel's; use --dialect, or replace it by a sky.toml", count, ignored)
 	}
 	return fmt.Sprintf("note: %d fix(es) for Bazel not applied: found %s; set [dialect] in the config or use --dialect to say whose files these are", count, first)
 }

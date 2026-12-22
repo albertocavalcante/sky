@@ -277,8 +277,10 @@ reads the `[dialect]` table from `sky.toml`:
 - If `sky.toml` is not valid, skylint stops. Before this table existed, it ignored
   the file. This is the only change for projects without the flag and the table.
 - skylint does not run `config.sky` or `sky.star` in this case. If the text of that
-  file contains `dialect`, a note says that its dialects are not used. Use the flag,
-  or replace the file by a `sky.toml`.
+  file contains `dialect`, a note says that its dialects are not used. Without a
+  `sky.toml` beside it, `--fix` then applies no fix that adds a `load` or removes
+  `native.`, like the editor, and says so. Use the flag, or replace the file by a
+  `sky.toml`.
 - If `SKY_CONFIG` names a file that does not exist, skylint goes on, but a warning says
   that its dialects are not used.
 - With `--dialect`, skylint reads neither file.
