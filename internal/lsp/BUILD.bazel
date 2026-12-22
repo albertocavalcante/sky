@@ -4,6 +4,7 @@ go_library(
     name = "lsp",
     srcs = [
         "codeaction.go",
+        "config_cache.go",
         "folding.go",
         "handle_completion.go",
         "handle_definition.go",

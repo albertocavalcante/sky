@@ -1,0 +1,167 @@
+package lsp
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
+)
+
+// A config comes with the source tree, so an editor reads it before anyone has
+// looked at it. It can only select rules, and a Starlark config is not
+// run. The size limit and the check for a regular file keep a hostile one from
+// blocking the server, and skyconfig limits how deeply TOML is nested.
+const maxConfigBytes = 16 << 10
+
+// maxConfigProblem bounds the error text shown to the user, in runes.
+const maxConfigProblem = 500
+
+// configCache holds what the server makes of each config file in use.
+type configCache[T any] struct {
+	defaults T
+	find     func(dir string) (lintconfig.Source, error)
+	load     func(lintconfig.Source) (T, error)
+	// describe returns the message for a config that cannot be used, or "" for
+	// none. The path is empty when find failed, and kept says whether an earlier
+	// valid content still applies.
+	describe func(path string, err error, kept bool) string
+
+	mu       sync.Mutex                // not held while a config is read
+	files    map[string]*configFile[T] // by config path
+	selected map[string]string         // the config path last found, by directory
+	problems map[string]string         // the current problem, by config path or directory
+}
+
+type configFile[T any] struct {
+	mu      sync.Mutex
+	info    os.FileInfo // identifies the content that was read last
+	problem string      // of that content
+	valid   bool        // whether value is set
+	value   T           // from the last valid content
+}
+
+func newConfigCache[T any](defaults T, find func(string) (lintconfig.Source, error), load func(lintconfig.Source) (T, error), describe func(string, error, bool) string) *configCache[T] {
+	return &configCache[T]{
+		defaults: defaults, find: find, load: load, describe: describe,
+		files: make(map[string]*configFile[T]), selected: make(map[string]string), problems: make(map[string]string),
+	}
+}
+
+// forDir returns the value of the config for dir, or the default one. The config
+// is looked up on every call, which costs a few stat calls, and read again only
+// when it changed. While it is invalid, its last valid content applies, or else the
+// default. A problem is returned the first time it is seen.
+func (d *configCache[T]) forDir(dir string) (value T, problem string) {
+	value, key, problem := d.lookup(dir)
+	if problem == "" {
+		d.resolve(key)
+		return value, ""
+	}
+	return value, d.note(key, problem)
+}
+
+// lookup returns the value for dir, and the current problem with its key.
+func (d *configCache[T]) lookup(dir string) (value T, key, problem string) {
+	if !filepath.IsAbs(dir) {
+		return d.defaults, dir, "" // an unsaved document
+	}
+	source, err := d.find(dir)
+	if err != nil {
+		return d.defaults, dir, d.describe("", err, false)
+	}
+	file := d.selectFile(dir, source.Path)
+	if file == nil {
+		return d.defaults, dir, ""
+	}
+	file.mu.Lock()
+	defer file.mu.Unlock()
+	info, err := os.Stat(source.Path)
+	if err != nil || !sameFileState(file.info, info) {
+		file.info, file.problem = info, ""
+		value, err = d.loadChecked(source, info, err)
+		if err == nil {
+			file.value, file.valid = value, true
+		} else {
+			file.problem = d.describe(source.Path, err, file.valid)
+		}
+	}
+	if !file.valid {
+		return d.defaults, source.Path, file.problem
+	}
+	return file.value, source.Path, file.problem
+}
+
+// selectFile records which config dir uses and returns its entry, or nil for no
+// config. A config that was used before and is gone is forgotten.
+func (d *configCache[T]) selectFile(dir, path string) *configFile[T] {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.resolveLocked(dir)
+	if old := d.selected[dir]; old != path {
+		if _, err := os.Stat(old); old != "" && errors.Is(err, os.ErrNotExist) {
+			delete(d.files, old)
+			d.resolveLocked(old)
+		}
+		d.selected[dir] = path
+	}
+	if path == "" {
+		return nil
+	}
+	if d.files[path] == nil {
+		d.files[path] = &configFile[T]{}
+	}
+	return d.files[path]
+}
+
+func (d *configCache[T]) loadChecked(source lintconfig.Source, info os.FileInfo, err error) (none T, _ error) {
+	switch {
+	case err != nil:
+		return none, err
+	case !info.Mode().IsRegular():
+		return none, fmt.Errorf("not a regular file")
+	case info.Size() > maxConfigBytes:
+		return none, fmt.Errorf("too large (limit %d bytes)", maxConfigBytes)
+	}
+	return d.load(source)
+}
+
+// note records a problem and returns it unless it is already known, also from
+// another directory.
+func (d *configCache[T]) note(key, problem string) string {
+	if r := []rune(problem); len(r) > maxConfigProblem {
+		problem = string(r[:maxConfigProblem]) + "..."
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	known := false
+	for _, other := range d.problems {
+		known = known || other == problem
+	}
+	d.problems[key] = problem
+	if known {
+		return ""
+	}
+	return problem
+}
+
+// resolve forgets the problem of key, also where other directories share it, so
+// that it is told again if it comes back.
+func (d *configCache[T]) resolve(key string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.resolveLocked(key)
+}
+
+func (d *configCache[T]) resolveLocked(key string) {
+	if problem, ok := d.problems[key]; ok {
+		maps.DeleteFunc(d.problems, func(_, other string) bool { return other == problem })
+	}
+}
+
+func sameFileState(a, b os.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
