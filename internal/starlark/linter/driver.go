@@ -15,6 +15,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
 // Driver executes lint rules on files.
@@ -139,9 +140,18 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 		}
 	}
 
+	// Rules see the source without a byte order mark. Findings are moved back
+	// to positions in the original below.
+	original := content
+	content = source.WithoutBOM(content)
+	bomLen := len(original) - len(content)
+
 	// Parse the file
 	file, err := parseFile(content, path, classification.FileKind)
 	if err != nil {
+		if bomLen > 0 {
+			err = shiftParseError(err)
+		}
 		return nil, fmt.Errorf("parsing file: %w", err)
 	}
 
@@ -252,16 +262,59 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 	}
 	// Filter out suppressed findings
 	findings = FilterSuppressed(findings, suppressionParser)
-	var source *fixSource
+	if bomLen > 0 {
+		for i := range findings {
+			shiftFinding(&findings[i], bomLen)
+		}
+	}
+	var snapshot *fixSource
 	for i := range findings {
 		if findings[i].Replacement != nil {
-			if source == nil {
-				source = &fixSource{content: bytes.Clone(content)}
+			if snapshot == nil {
+				snapshot = &fixSource{content: bytes.Clone(original)}
 			}
-			findings[i].source = source
+			findings[i].source = snapshot
 		}
 	}
 	return findings, nil
+}
+
+// shiftFinding moves a finding to its position after a byte order mark of
+// bomLen bytes. The mark is one character of the first line, as in skycheck.
+func shiftFinding(f *Finding, bomLen int) {
+	if f.Line == 1 && f.Column > 0 {
+		f.Column++
+	}
+	if f.EndLine == 1 && f.EndColumn > 0 {
+		f.EndColumn++
+	}
+	if f.Replacement != nil {
+		// Findings can share a replacement, so shift a copy.
+		r := *f.Replacement
+		r.Start += bomLen
+		r.End += bomLen
+		f.Replacement = &r
+	}
+}
+
+// shiftParseError is shiftFinding for the errors of parseFile.
+func shiftParseError(err error) error {
+	switch e := err.(type) {
+	case build.ParseError:
+		if e.Pos.Line == 1 {
+			e.Pos.LineRune++
+		}
+		return e
+	case *parsecompat.UnsupportedError:
+		shifted := *e
+		shifted.Cause = shiftParseError(e.Cause)
+		if e.Line == 1 {
+			shifted.Column++
+			shifted.EndColumn++
+		}
+		return &shifted
+	}
+	return err
 }
 
 // isApplicable checks if a rule applies to a given file kind.

@@ -16,6 +16,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/diffutil"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
 // FixResult represents the result of applying fixes to a file.
@@ -111,10 +112,10 @@ func combineLineInsertions(first, second string) string {
 }
 
 // insertsLines reports whether fix inserts whole lines: it replaces nothing,
-// starts at a line start and ends with a newline.
+// starts at a line start (or after a byte order mark) and ends with a newline.
 func insertsLines(content []byte, fix *Replacement) bool {
 	return fix.Start == fix.End && strings.HasSuffix(fix.Content, "\n") &&
-		(fix.Start == 0 || content[fix.Start-1] == '\n')
+		(fix.Start == len(content)-len(source.WithoutBOM(content)) || content[fix.Start-1] == '\n')
 }
 
 // applyFix applies a single fix to content.

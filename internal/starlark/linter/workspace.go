@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
 // workspaceLocator caches exact directory lookups for one lint operation.
@@ -179,6 +181,6 @@ func workspaceReader(root *os.Root) func(string) ([]byte, error) {
 		if len(data) > maxDependencyBytes {
 			return nil, fmt.Errorf("%s exceeds dependency size limit", name)
 		}
-		return data, nil
+		return source.WithoutBOM(data), nil
 	}
 }

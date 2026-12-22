@@ -268,7 +268,7 @@ skylint --fix --diff .
 ```
 
 <Aside type="note">
-Fixes are written atomically: a temporary file is renamed over the original, so the file's directory must be writable (a read-only file or directory is reported as an error and the file is left unchanged). Symlinks are followed. A file that is reachable by several paths is fixed once.
+Fixes are written atomically: a temporary file is renamed over the original, so the file's directory must be writable (a read-only file or directory is reported as an error and the file is left unchanged). Symlinks are followed. A file that is reachable by several paths is fixed once. A UTF-8 byte order mark is kept.
 
 When fixes conflict (they overlap or start at the same place), skylint applies the first in file order and retries the others after re-linting the updated file. Identical fixes, such as one `load` needed by several findings, are applied once, and new lines inserted at the same place (such as two different `load` statements) are inserted together, sorted. If fixes cycle or exceed the pass limit, skylint reports an error without writing the computed fixes.
 </Aside>

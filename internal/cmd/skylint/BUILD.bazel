@@ -18,6 +18,7 @@ go_library(
 go_test(
     name = "skylint_test",
     srcs = [
+        "bom_test.go",
         "dialect_safety_test.go",
         "discovery_failures_test.go",
         "discovery_test.go",

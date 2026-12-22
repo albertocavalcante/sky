@@ -24,6 +24,7 @@ go_library(
         "//internal/starlark/filekind",
         "//internal/starlark/parsecompat",
         "//internal/starlark/sortutil",
+        "//internal/starlark/source",
         "//internal/starlark/validator",
         "@com_github_bazelbuild_buildtools//build",
     ],
