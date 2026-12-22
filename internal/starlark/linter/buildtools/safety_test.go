@@ -382,7 +382,7 @@ func TestTreeReuseSeesInPlaceEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache := &treeCache{}
+	state := newFileState(f, src)
 	mutate := func(f *build.File) []*warn.LinterFinding {
 		f.Stmt[0].(*build.CallExpr).X.(*build.Ident).Name = "mutated"
 		return nil
@@ -391,10 +391,10 @@ func TestTreeReuseSeesInPlaceEdits(t *testing.T) {
 		name := f.Stmt[0].(*build.CallExpr).X.(*build.Ident).Name
 		return []*warn.LinterFinding{{Message: name}}
 	}
-	if _, err := runWarning(cache, f, src, "mutator", mutate); err != nil {
+	if _, err := runWarning(state, "mutator", mutate); err != nil {
 		t.Fatal(err)
 	}
-	findings, err := runWarning(cache, f, src, "reporter", report)
+	findings, err := runWarning(state, "reporter", report)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,6 +452,82 @@ func TestFixLayout(t *testing.T) {
 // BenchmarkManyFindings lints BUILD files of n cc_library calls with the
 // default rules; every call has a native-cc-library finding with a fix.
 // Time should grow linearly with n.
+// typicalFiles have the size and content of common Bazel files. Default rules
+// find nothing in them.
+func typicalFiles() map[string]string {
+	var bzl, pkg strings.Builder
+	bzl.WriteString("\"\"\"Rules for packages.\"\"\"\n\nload(\"//lib:paths.bzl\", \"paths\")\n")
+	pkg.WriteString("load(\"//rules:pkg.bzl\", \"pkg_library\")\n\npackage(default_visibility = [\"//visibility:public\"])\n")
+	for i := range 20 {
+		fmt.Fprintf(&bzl, `
+def _pkg_%[1]d_impl(ctx):
+    outs = []
+    for src in ctx.files.srcs:
+        name = paths.basename(src.path)
+        if name.endswith(".txt"):
+            outs.append(src)  # keep
+    return [DefaultInfo(files = depset(outs))]
+
+pkg_%[1]d = rule(
+    implementation = _pkg_%[1]d_impl,
+    attrs = {
+        "deps": attr.label_list(),
+        "srcs": attr.label_list(allow_files = True),
+    },
+)
+`, i)
+		fmt.Fprintf(&pkg, `
+pkg_library(
+    name = "lib%d",
+    srcs = glob(["src/%d/*.txt"]),
+    deps = [":other"],
+)
+`, i, i)
+	}
+	return map[string]string{"rules/pkg.bzl": bzl.String(), "lib/BUILD": pkg.String()}
+}
+
+func defaultRulesDriver(tb testing.TB) *linter.Driver {
+	tb.Helper()
+	registry := linter.NewRegistry()
+	if err := registry.Register(DefaultRules()...); err != nil {
+		tb.Fatal(err)
+	}
+	return linter.NewDriver(registry)
+}
+
+// TestTypicalFileWork bounds the work that all rules together do on a file
+// without findings. It does not depend on the clock.
+func TestTypicalFileWork(t *testing.T) {
+	d := defaultRulesDriver(t)
+	for path, src := range typicalFiles() {
+		before := opCounts()
+		findings, err := d.RunContent(path, []byte(src))
+		if err != nil || len(findings) > 0 {
+			t.Fatalf("%s: findings=%+v err=%v", path, findings, err)
+		}
+		got := opCounts().minus(before)
+		if got.parses != 1 || got.fixes != 0 {
+			t.Errorf("%s: %+v, want one parse and no fix", path, got)
+		}
+	}
+}
+
+func BenchmarkTypicalFile(b *testing.B) {
+	d := defaultRulesDriver(b)
+	for path, src := range typicalFiles() {
+		b.Run(strings.ReplaceAll(path, "/", "_"), func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(src)))
+			for b.Loop() {
+				if _, err := d.RunContent(path, []byte(src)); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkManyFindings(b *testing.B) {
 	for _, n := range []int{625, 1250, 2500, 5000} {
 		var src strings.Builder
@@ -474,9 +550,9 @@ func BenchmarkManyFindings(b *testing.B) {
 	}
 }
 
-// TestTreeCacheConcurrentUse lints different files at the same time with one
-// rule set, which shares one tree cache, and compares with serial results.
-func TestTreeCacheConcurrentUse(t *testing.T) {
+// TestRulesConcurrentUse lints different files at the same time with one rule
+// set, and compares with serial results.
+func TestRulesConcurrentUse(t *testing.T) {
 	d := allRulesDriver(t)
 	var sources []string
 	for _, c := range fixableCorpus {
@@ -517,11 +593,13 @@ func TestTreeCacheConcurrentUse(t *testing.T) {
 	}
 }
 
-type ops struct{ parses, fixes int64 }
+type ops struct{ parses, compares, fixes int64 }
 
-func opCounts() ops { return ops{stats.parses.Load(), stats.fixes.Load()} }
+func opCounts() ops { return ops{stats.parses.Load(), stats.compares.Load(), stats.fixes.Load()} }
 
-func (a ops) minus(b ops) ops { return ops{a.parses - b.parses, a.fixes - b.fixes} }
+func (a ops) minus(b ops) ops {
+	return ops{a.parses - b.parses, a.compares - b.compares, a.fixes - b.fixes}
+}
 
 func TestTrimCommonKeepsCRLFBoundaries(t *testing.T) {
 	for _, tc := range []struct{ old, replacement string }{{"a\r\nb", "a\rX\nb"}, {"a\r\nb", "aX\nb"}, {"a\r\nb", "a\rXb"}} {
@@ -538,28 +616,6 @@ func TestTrimCommonKeepsCRLFBoundaries(t *testing.T) {
 	}
 }
 
-func TestTreeCacheCopiesInput(t *testing.T) {
-	src := []byte("x = 1\n")
-	file, err := build.ParseDefault("x.bzl", src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cache := &treeCache{}
-	entry, err := cache.get(file, src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cache.put(entry)
-	src[4] = '2'
-	next, err := cache.get(file, src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(next.formatted), "1") {
-		t.Errorf("stale cached tree: %s", next.formatted)
-	}
-}
-
 func TestFixInsertionDoesNotEditSuppressedLine(t *testing.T) {
 	src := []byte("load(\"//x:y.bzl\", \"x\")  # skylint: disable=synthetic\n\nx\n")
 	original, err := build.ParseDefault("x.bzl", src)
@@ -573,7 +629,7 @@ func TestFixInsertionDoesNotEditSuppressedLine(t *testing.T) {
 		}
 		return []*warn.LinterFinding{{Message: "test", Start: build.Position{Line: 3, LineRune: 1}, Replacement: []warn.LinterReplacement{{Old: &tree.Stmt[0], New: replacement.Stmt[0]}}}}
 	}
-	findings, err := runWarning(&treeCache{}, original, src, "synthetic", check)
+	findings, err := runWarning(newFileState(original, src), "synthetic", check)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -632,7 +688,7 @@ func TestNativeRuleBindingCollisionWithholdsFix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", func(string) ([]byte, error) { return nil, fmt.Errorf("not found") }))
+		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", func(string) ([]byte, error) { return nil, fmt.Errorf("not found") }))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -656,7 +712,7 @@ func TestProviderKeywordIsNotAUse(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		findings, err := runWarning(nil, file, []byte(tc.src), tc.rule, buildtoolsCheck(tc.rule, func(string) ([]byte, error) { return nil, fmt.Errorf("not found") }))
+		findings, err := runWarning(newFileState(file, []byte(tc.src)), tc.rule, buildtoolsCheck(tc.rule, func(string) ([]byte, error) { return nil, fmt.Errorf("not found") }))
 		if err != nil || len(findings) != 0 {
 			t.Fatalf("%s: findings=%+v err=%v", tc.rule, findings, err)
 		}
@@ -698,7 +754,7 @@ func TestNativeRuleUsesCurrentWorkspaceModuleMapping(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", reader))
+		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", reader))
 		if err != nil || len(findings) != 1 || findings[0].Replacement == nil {
 			t.Fatalf("findings=%+v err=%v", findings, err)
 		}
@@ -724,7 +780,7 @@ func TestNativeRuleModuleReadFailureWithholdsFix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
+		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
 		if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
 			t.Fatalf("findings=%+v err=%v", findings, err)
 		}
@@ -747,7 +803,7 @@ func TestNativeRuleDoesNotDuplicateMappedLoad(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
+		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
 		if err != nil || len(findings) != 1 {
 			t.Fatalf("findings=%+v err=%v", findings, err)
 		}
@@ -768,7 +824,7 @@ func TestProviderKeywordDoesNotContaminateRealUseFix(t *testing.T) {
 		t.Fatal(err)
 	}
 	read := func(string) ([]byte, error) { return nil, os.ErrNotExist }
-	findings, err := runWarning(nil, file, []byte(src), "native-cc-info", buildtoolsCheck("native-cc-info", read))
+	findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-info", buildtoolsCheck("native-cc-info", read))
 	if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
 		t.Fatalf("findings=%+v err=%v", findings, err)
 	}

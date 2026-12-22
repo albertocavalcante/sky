@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -218,6 +219,7 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 	// Execute rules and collect findings
 	var findings []Finding
 	results := make(map[*Rule]any) // Store results for dependent rules
+	shared := make(map[reflect.Type]any)
 
 	for _, rule := range applicableRules {
 		if err := ctx.Err(); err != nil {
@@ -250,6 +252,7 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 			ResultOf: func(r *Rule) any {
 				return results[r]
 			},
+			shared: shared,
 		}
 
 		// Execute the rule

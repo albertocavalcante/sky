@@ -5,8 +5,10 @@ go_library(
     srcs = [
         "adapter.go",
         "annotations.go",
+        "file_state.go",
         "module_mapping.go",
         "replacement.go",
+        "same_tree.go",
         "uninitialized.go",
         "unnamed_macro.go",
         "warning_autofix.go",
@@ -31,6 +33,7 @@ go_test(
         "annotations_test.go",
         "property_test.go",
         "safety_test.go",
+        "same_tree_test.go",
         "uninitialized_test.go",
     ],
     embed = [":buildtools"],

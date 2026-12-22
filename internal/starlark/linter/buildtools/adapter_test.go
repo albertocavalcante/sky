@@ -133,11 +133,11 @@ func TestChecksDoNotEditTheSharedTree(t *testing.T) {
 	stmts := append([]build.Expr(nil), f.Stmt...)
 	before := string(build.FormatWithoutRewriting(f))
 
-	// One cache for all checks, as AllRules uses: attr-cfg damages its tree,
-	// so attr-non-empty must get a fresh one.
-	cache := &treeCache{}
+	// The checks share a tree, as in a driver: attr-cfg damages its tree, so
+	// attr-non-empty must get a fresh one.
+	state := newFileState(f, src)
 	for _, name := range []string{"native-cc-library", "native-cc-binary", "attr-cfg", "attr-non-empty"} {
-		findings, err := runWarning(cache, f, src, name, checkFor(t, name))
+		findings, err := runWarning(state, name, checkFor(t, name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -202,11 +202,11 @@ func TestFixesRestorePrintedTrees(t *testing.T) {
 		t.Error("the shared tree changed")
 	}
 
-	// A check that changes nothing leaves its tree in the cache.
-	cache := &treeCache{}
+	// A check that changes nothing leaves its tree to the next one.
+	state := newFileState(parsed(), []byte(src))
 	before := opCounts()
 	for range 2 {
-		if _, err := runWarning(cache, parsed(), []byte(src), rule, checkFor(t, rule)); err != nil {
+		if _, err := runWarning(state, rule, checkFor(t, rule)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -229,7 +229,7 @@ func synthFor(t *testing.T, path, src, rule string, check func(*build.File) []*w
 	if check != nil {
 		found = check(tree)
 	}
-	facts := newFileFacts(pristine, []byte(src), rule)
+	facts := newFileFacts(newFileState(pristine, []byte(src)), rule)
 	return tree, newFixSynthesizer(tree, facts, orig, tree.Stmt), found
 }
 

@@ -2,6 +2,8 @@
 package linter
 
 import (
+	"reflect"
+
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
@@ -103,6 +105,25 @@ type Pass struct {
 	// ResultOf returns the result of a required rule.
 	// Only valid for rules listed in the current rule's Requires.
 	ResultOf func(*Rule) any
+
+	// shared has one value of each type; see Shared.
+	shared map[reflect.Type]any
+}
+
+// Shared returns the value of type T that the rules of one lint of one file
+// share, and creates it for the first rule that asks. The rules of a file run one
+// after another, so the value needs no lock. Each package should use a type of
+// its own. In a Pass that no driver made, nothing is shared.
+func Shared[T any](p *Pass, create func() T) T {
+	key := reflect.TypeFor[T]()
+	if value, ok := p.shared[key]; ok {
+		return value.(T)
+	}
+	value := create()
+	if p.shared != nil {
+		p.shared[key] = value
+	}
+	return value
 }
 
 // RuleConfig holds per-rule configuration options.
