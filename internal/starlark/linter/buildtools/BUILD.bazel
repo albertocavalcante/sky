@@ -10,6 +10,7 @@ go_library(
         "same_tree.go",
         "triggers.go",
         "uninitialized.go",
+        "unused.go",
         "unnamed_macro.go",
         "warning_autofix.go",
     ],
@@ -37,6 +38,7 @@ go_test(
         "same_tree_test.go",
         "triggers_test.go",
         "uninitialized_test.go",
+        "unused_test.go",
     ],
     embed = [":buildtools"],
     deps = [

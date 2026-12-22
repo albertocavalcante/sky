@@ -41,8 +41,11 @@ func wrapRules(keep func(string) bool) []*linter.Rule {
 // the file.
 func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*build.File) []*warn.LinterFinding {
 	if fn, ok := warn.FileWarningMap[name]; ok {
-		if name == "uninitialized" {
+		switch name {
+		case "uninitialized":
 			fn = lambdasRunLater(fn)
+		case "unused-variable":
+			fn = changesAreUses(fn)
 		}
 		return fn
 	}
