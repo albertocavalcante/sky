@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"path/filepath"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -36,8 +37,8 @@ func (s *Server) handleFormatting(ctx context.Context, params json.RawMessage) (
 		s.logger.Printf("not formatting: %v", err)
 		return []protocol.TextEdit{}, nil
 	}
-	formatted, err := formatter.Format([]byte(doc.Content), path, kind)
-	if err != nil {
+	result := formatter.FormatSource(formatter.Default, []byte(doc.Content), path, kind)
+	if err := result.Err; err != nil {
 		s.logger.Printf("formatting error: %v", err)
 		if errors.Is(err, formatter.ErrInvalidFormattedOutput) {
 			return nil, err
@@ -49,7 +50,8 @@ func (s *Server) handleFormatting(ctx context.Context, params json.RawMessage) (
 	}
 
 	// If no changes, return empty edits
-	formattedStr := string(formatted)
+	s.showFormatNote(ctx, p.TextDocument.Uri, result)
+	formattedStr := string(result.Formatted)
 	if formattedStr == doc.Content {
 		return []protocol.TextEdit{}, nil
 	}
@@ -66,6 +68,27 @@ func (s *Server) handleFormatting(ctx context.Context, params json.RawMessage) (
 			NewText: formattedStr,
 		},
 	}, nil
+}
+
+// showFormatNote tells the user once per file that it is not fully formatted.
+func (s *Server) showFormatNote(ctx context.Context, uri string, result *formatter.Result) {
+	if result.Note == "" {
+		return
+	}
+	s.mu.Lock()
+	shown := s.formatNotes[uri]
+	if s.formatNotes == nil {
+		s.formatNotes = make(map[string]bool)
+	}
+	s.formatNotes[uri] = true
+	s.mu.Unlock()
+	if conn := s.getConn(); conn != nil && !shown {
+		const info = 3 // LSP MessageType
+		params := map[string]any{"type": info, "message": filepath.Base(result.Path) + ": " + result.Note}
+		if err := conn.Notify(ctx, "window/showMessage", params); err != nil {
+			s.logger.Printf("failed to show a note: %v", err)
+		}
+	}
 }
 
 // documentName returns the name used to classify a document. A file URI

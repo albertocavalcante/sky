@@ -44,11 +44,8 @@ func (e buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([
 		// Leave the source untouched. Buildtools does not count tabs as
 		// indentation; explain the limitation when a parse failure occurs in
 		// a file containing leading tabs.
-		for line := range bytes.SplitSeq(src, []byte("\n")) {
-			leading := line[:len(line)-len(bytes.TrimLeft(line, " \t"))]
-			if bytes.ContainsRune(leading, '\t') {
-				return nil, fmt.Errorf("parsing %s: buildtools may reject tab indentation (use spaces): %w", path, err)
-			}
+		if hasTabIndentation(src) {
+			return nil, fmt.Errorf("parsing %s: buildtools may reject tab indentation (use spaces): %w", path, err)
 		}
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}

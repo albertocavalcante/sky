@@ -56,6 +56,9 @@ type Result struct {
 	// Engine is the name of the engine that produced Formatted. Empty when
 	// Err is set before the engine ran.
 	Engine string
+	// Note tells the user that the layout was not formatted, and why. It is
+	// empty if the file was fully formatted.
+	Note string
 }
 
 // Changed returns true if the file content was changed by formatting.
@@ -104,26 +107,29 @@ func FormatFileWithKind(path string, kind filekind.Kind) *Result {
 // FormatFileWith reads a file and formats it with the supplied engine.
 // If kind is empty or KindUnknown, it is auto-detected from path.
 func FormatFileWith(engine Engine, path string, kind filekind.Kind) *Result {
-	result := &Result{Path: path}
-
 	src, err := os.ReadFile(path)
 	if err != nil {
-		result.Err = err
-		return result
+		return &Result{Path: path, Err: err}
 	}
-	result.Original = src
-
 	if kind == "" || kind == filekind.KindUnknown {
 		kind = detectKind(path)
 	}
 
-	result.Engine = engine.Name()
-	formatted, err := engine.Format(src, path, kind)
-	if err != nil {
-		result.Err = err
-		return result
+	return FormatSource(engine, src, path, kind)
+}
+
+// FormatSource formats src with the supplied engine. Unlike FormatWith it also
+// returns the note for the user.
+func FormatSource(engine Engine, src []byte, path string, kind filekind.Kind) *Result {
+	result := &Result{Path: path, Original: src, Engine: engine.Name()}
+	if e, ok := engine.(defaultEngine); ok {
+		result.Formatted, result.Note, result.Err = e.format(src, path, kind)
+		if result.Note != "" {
+			result.Engine = CST.Name()
+		}
+	} else {
+		result.Formatted, result.Err = engine.Format(src, path, kind)
 	}
-	result.Formatted = formatted
 	return result
 }
 

@@ -1,7 +1,6 @@
 package skyfmt
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -86,7 +85,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		cli.Writeln(stderr, "file it is: --type=build --dialect=buck2 formats like a BUCK file.")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Engines:")
-		cli.Writeln(stderr, "  buildtools  Upstream bazelbuild/buildtools (default, stable)")
+		cli.Writeln(stderr, "  buildtools  Upstream bazelbuild/buildtools (default, stable); the default\n              uses cst for plain Starlark that buildtools cannot read")
 		cli.Writeln(stderr, "  cst         Native Roslyn-style stack (opt-in, in migration)")
 		cli.Writeln(stderr, "  compare     Run both, report divergence, write neither (no -w)")
 	}
@@ -255,16 +254,17 @@ func formatStdinWith(ctx context.Context, engine formatter.Engine, stdin io.Read
 		return exitError
 	}
 
-	formatted, err := engine.Format(src, stdinName, kind)
-	if err != nil {
-		cli.Writef(stderr, "skyfmt: %v\n", err)
+	result := formatter.FormatSource(engine, src, stdinName, kind)
+	if result.Err != nil {
+		cli.Writef(stderr, "skyfmt: %v\n", result.Err)
 		return exitError
 	}
 
 	if canceled(ctx, stderr) {
 		return exitError
 	}
-	changed := !bytes.Equal(src, formatted)
+	writeNote(stderr, result)
+	formatted, changed := result.Formatted, result.Changed()
 	switch {
 	case diffFlag:
 		if changed {
@@ -329,6 +329,7 @@ func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []strin
 			continue
 		}
 
+		writeNote(stderr, result)
 		changed := result.Changed()
 		needsFormat = needsFormat || changed
 
@@ -366,6 +367,14 @@ func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []strin
 		return exitNeedsFormat
 	}
 	return exitOK
+}
+
+// writeNote says that a file was not fully formatted, so that a passing check
+// is not taken for a formatted layout.
+func writeNote(stderr io.Writer, result *formatter.Result) {
+	if result.Note != "" {
+		cli.Writef(stderr, "skyfmt: %s: note: %s\n", result.Path, result.Note)
+	}
 }
 
 // uniquePaths avoids processing the same lexical path twice, while retaining

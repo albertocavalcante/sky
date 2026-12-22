@@ -652,6 +652,37 @@ func TestDialectConfigFormattingKeepsTheLastTable(t *testing.T) {
 	}
 }
 
+// The diagnostic about tabs says what formatting does, also if the dialect
+// decides it.
+func TestDialectConfigTabIndentation(t *testing.T) {
+	const source = "def f():\n\tpass  \n"
+	for _, tc := range []struct {
+		config, message string
+		formatted       bool
+	}{
+		{"", "cleans only", true},
+		{buck2Table, "changes nothing", false},
+	} {
+		t.Setenv("SKY_CONFIG", "")
+		base := t.TempDir()
+		createTestFile(t, base, "sky.toml", tc.config)
+		s, _ := projectServer(t)
+		uri := pathToURI(filepath.Join(base, "PACKAGE"))
+		if got := editorFormat(t, s, uri, source); (got != source) != tc.formatted {
+			t.Errorf("%q: formatted = %q", tc.config, got)
+		}
+		message := ""
+		for _, d := range s.computeDiagnostics(t.Context(), uri, source) {
+			if d.Code.Value == "tab-indentation" {
+				message = d.Message
+			}
+		}
+		if !strings.Contains(message, tc.message) {
+			t.Errorf("%q: message %q, want %q", tc.config, message, tc.message)
+		}
+	}
+}
+
 // If SKY_CONFIG names a file that does not exist, the user is told, also when a JSON
 // file selects the lint rules. The file names decide.
 func TestDialectConfigMissingFile(t *testing.T) {

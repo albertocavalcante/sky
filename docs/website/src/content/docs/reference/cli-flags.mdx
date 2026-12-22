@@ -205,7 +205,8 @@ With --type and --dialect, the type says what the file is for, and the dialect w
 file it is: --type=build --dialect=buck2 formats like a BUCK file.
 
 Engines:
-  buildtools  Upstream bazelbuild/buildtools (default, stable)
+  buildtools  Upstream bazelbuild/buildtools (default, stable); the default
+              uses cst for plain Starlark that buildtools cannot read
   cst         Native Roslyn-style stack (opt-in, in migration)
   compare     Run both, report divergence, write neither (no -w)
 ```

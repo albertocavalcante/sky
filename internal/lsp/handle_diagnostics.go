@@ -185,7 +185,7 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 	if ctx.Err() != nil {
 		return nil
 	}
-	diagnostics = append(diagnostics, indentationDiagnostics(content, path)...)
+	diagnostics = append(diagnostics, s.indentationDiagnostics(uri, content)...)
 
 	return diagnostics
 }
@@ -336,11 +336,12 @@ func checkerSeverityToLSP(s checker.Severity) protocol.DiagnosticSeverity {
 // buildtools parser fails and hover, definition, references, symbols, folding
 // and rename return nothing without saying why.
 //
-// Plain tab indentation is analyzed, but the formatter (buildtools, as in
-// skyfmt) does not accept it: that is an information diagnostic, shown only
-// when Starlark accepts the file and the formatter's parse fails, so a file
-// with a real syntax error gets the syntax error alone.
-func indentationDiagnostics(content, path string) []protocol.Diagnostic {
+// Plain tab indentation is analyzed, but the full formatter (buildtools, as in
+// skyfmt) does not accept it. An information diagnostic says what formatting
+// does: it cleans the file lightly, or nothing for a file of Bazel or Buck2. It
+// is shown only when go.starlark.net accepts the file and the formatter's parse
+// fails, so a file with a real syntax error gets the syntax error alone.
+func (s *Server) indentationDiagnostics(uri, content string) []protocol.Diagnostic {
 	ind := analyzeIndentation([]byte(content))
 	rangeOf := func(line, endCol int) protocol.Range {
 		return protocol.Range{
@@ -360,14 +361,27 @@ func indentationDiagnostics(content, path string) []protocol.Diagnostic {
 				"until the file indents consistently with spaces or tabs.",
 		}}
 	case ind.HasTabs && !ind.Rejected:
-		if _, err := formatter.Format([]byte(content), path, formatter.DetectKind(path)); err != nil && !errors.Is(err, formatter.ErrInvalidFormattedOutput) {
+		kind, err := s.formatKind(uri)
+		if err != nil {
+			return nil // another message says why the file is not formatted
+		}
+		result := formatter.FormatSource(formatter.Default, []byte(content), documentName(uri), kind)
+		message := ""
+		switch {
+		case result.Note != "":
+			message = "The full formatter does not accept tab indentation, so formatting this file cleans only spaces at line ends " +
+				"and blank lines, and keeps the tabs (like skyfmt). Other language features work."
+		case result.Err != nil && !errors.Is(result.Err, formatter.ErrInvalidFormattedOutput):
+			message = "The formatter does not accept tab indentation in this kind of file, so formatting it changes nothing " +
+				"(skyfmt rejects it too). Other language features work."
+		}
+		if message != "" {
 			return []protocol.Diagnostic{{
 				Range:    rangeOf(ind.TabLine, ind.TabEndCol),
 				Severity: protocol.DiagnosticSeverityInformation,
 				Code:     protocol.Or_int32_string{Value: "tab-indentation"},
 				Source:   "skyls",
-				Message: "The formatter does not accept tab indentation yet, so formatting this file changes nothing " +
-					"(skyfmt rejects it too). Other language features work.",
+				Message:  message,
 			}}
 		}
 	}

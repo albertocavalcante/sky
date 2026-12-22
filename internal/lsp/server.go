@@ -49,6 +49,7 @@ type Server struct {
 	// Diagnostics
 	lintDrivers        *lintDrivers
 	diagnosticJobs     map[string]*diagnosticJob
+	formatNotes        map[string]bool // files whose user has seen the note of the formatter
 	diagnosticSlots    chan struct{}
 	diagnosticDelay    time.Duration
 	diagnosticAnalyzer func(context.Context, string, string) []protocol.Diagnostic
