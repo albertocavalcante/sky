@@ -1,3 +1,4 @@
+// Command skydoc generates documentation from Starlark files.
 package main
 
 import (

@@ -15,16 +15,16 @@ type CaptureResult struct {
 }
 
 // CaptureOutput captures stdout and stderr from a function.
-// It also catches os.Exit calls and records the exit code.
+// It cannot intercept os.Exit. Code under test can panic(ExitCode(n)) to
+// report an exit status. ExitCode in the result is 0 when fn returns.
 //
 // Note: This function is not safe for concurrent use and should
 // only be used in tests.
 //
 // Usage:
 //
-//	result := testing.CaptureOutput(func() {
+//	result := skytesting.CaptureOutput(func() {
 //		fmt.Println("Hello")
-//		os.Exit(0)
 //	})
 //	if result.Stdout != "Hello\n" {
 //		t.Error("unexpected output")
@@ -48,13 +48,13 @@ func CaptureOutput(fn func()) CaptureResult {
 	return result
 }
 
-// ExitFunc can be set to capture os.Exit calls in tests.
-// Set this before calling the function under test.
+// ExitFunc is a hook for code under test that calls it instead of os.Exit.
+// Nothing in this package reads it.
 //
 // Usage:
 //
-//	testing.ExitFunc = func(code int) { panic(testing.ExitCode(code)) }
-//	defer func() { testing.ExitFunc = nil }()
+//	skytesting.ExitFunc = func(code int) { panic(skytesting.ExitCode(code)) }
+//	defer func() { skytesting.ExitFunc = nil }()
 var ExitFunc func(code int)
 
 // ExitCode is used with panic to simulate os.Exit in tests.

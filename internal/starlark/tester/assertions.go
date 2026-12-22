@@ -27,6 +27,10 @@ const (
 //   - assert.len(container, expected, msg=None) - Assert len(container) == expected
 //   - assert.empty(container, msg=None) - Assert container is empty
 //   - assert.not_empty(container, msg=None) - Assert container is not empty
+//   - assert.lt(a, b, msg=None) - Assert a < b
+//   - assert.le(a, b, msg=None) - Assert a <= b
+//   - assert.gt(a, b, msg=None) - Assert a > b
+//   - assert.ge(a, b, msg=None) - Assert a >= b
 //   - assert.snapshot(value, name) - Assert value matches stored snapshot
 func NewAssertModule() *starlarkstruct.Module {
 	return &starlarkstruct.Module{

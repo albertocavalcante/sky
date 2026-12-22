@@ -1,4 +1,3 @@
-// Package lsp provides LSP server functionality for Starlark files.
 package lsp
 
 import (

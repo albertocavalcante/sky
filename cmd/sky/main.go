@@ -1,3 +1,4 @@
+// Command sky is the unified command line for the Sky tools and their plugins.
 package main
 
 import (

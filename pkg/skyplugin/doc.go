@@ -15,7 +15,6 @@
 //	import (
 //		"context"
 //		"fmt"
-//		"os"
 //
 //		"github.com/albertocavalcante/sky/pkg/skyplugin"
 //	)
@@ -60,18 +59,21 @@
 //
 // The skyplugin/testing package provides utilities for testing plugins:
 //
-//	import "github.com/albertocavalcante/sky/pkg/skyplugin/testing"
+//	import skytesting "github.com/albertocavalcante/sky/pkg/skyplugin/testing"
 //
 //	func TestPlugin(t *testing.T) {
-//		cleanup := testing.MockEnv("exec", "my-plugin")
+//		cleanup := skytesting.MockEnv("exec", "my-plugin")
 //		defer cleanup()
 //
-//		result := testing.CaptureOutput(func() {
-//			myPluginMain()
+//		// ServeWithConfig returns the exit code. Serve can call os.Exit,
+//		// which CaptureOutput cannot intercept.
+//		var code int
+//		result := skytesting.CaptureOutput(func() {
+//			code = skyplugin.ServeWithConfig(myPlugin, skyplugin.ServeConfig{Args: []string{}})
 //		})
 //
-//		if result.ExitCode != 0 {
-//			t.Errorf("unexpected exit code: %d", result.ExitCode)
+//		if code != 0 {
+//			t.Errorf("unexpected exit code %d: %s", code, result.Stderr)
 //		}
 //	}
 package skyplugin

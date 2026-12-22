@@ -20,8 +20,7 @@ import (
 )
 
 // CST is the formatter built on the native Roslyn-style starlark-cst-go +
-// bazel-cst-go + buck2-cst-go + starlark-format-go + starlark-refactor-go
-// stack.
+// bazel-cst-go + starlark-format-go + starlark-refactor-go stack.
 //
 // HEURISTIC — file-kind dispatch table.
 //

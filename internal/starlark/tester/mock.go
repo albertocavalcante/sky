@@ -1,4 +1,3 @@
-// Package tester provides mocking support for Starlark tests.
 package tester
 
 import (

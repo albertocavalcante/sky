@@ -94,7 +94,8 @@ var ErrInvalidFormattedOutput = errors.New("formatter: invalid formatted output"
 //
 // So flipping Default = CST today would be a user-visible regression
 // for the common case (running skyfmt on un-formatted code). Tracked in
-// DIFFERENCES.md and proposal-07-determinism-roadmap.md.
+// format/buildifier/DIFFERENCES.md in bazel-cst-go and
+// docs/proposal-07-determinism-roadmap.md in starlark-cst-go.
 //
 // Override by passing an explicit engine via formatter.FormatWith or the
 // skyfmt -engine flag.
