@@ -87,7 +87,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "Checks for:")
 		cli.Writeln(stderr, "  - Undefined names (each file kind gets its dialect's builtins,")
 		cli.Writeln(stderr, "    e.g. Bazel rules in BUILD files and module() in MODULE.bazel,")
-		cli.Writeln(stderr, "    and skytest files get assert, json and struct)")
+		cli.Writeln(stderr, "    skytest files get assert, json and struct,")
+		cli.Writeln(stderr, "    and config.sky and sky.star get getenv, struct and the like)")
 		cli.Writeln(stderr, "  - Unused local variables")
 		cli.Writeln(stderr, "  - Parse errors")
 		cli.Writeln(stderr, "  - Syntax that Bazel rejects in the file's kind, such as def in BUILD")
@@ -415,13 +416,14 @@ func outputJSON(w io.Writer, result checker.Result) int {
 
 // newFileChecker returns a function that checks a file with the environment
 // the provider reports for the file's dialect and kind, plus the names skytest
-// binds if it is a test file and the extra names. Files with the same
-// environment share a checker.
+// binds if it is a test file, the names sky binds if it is one of its config
+// files, and the extra names. Files with the same environment share a checker.
 func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, extra []string) func(path string, src []byte) ([]checker.Diagnostic, error) {
 	type key struct {
 		dialect string
 		kind    filekind.Kind
 		test    bool
+		config  bool
 	}
 	cache := make(map[key]*checker.Checker)
 	return func(path string, src []byte) ([]checker.Diagnostic, error) {
@@ -430,10 +432,11 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 			return nil, fmt.Errorf("classifying %s: %w", path, err)
 		}
 		testEnv, isTest := predeclared.Skytest(path)
-		k := key{class.Dialect, class.FileKind, isTest}
+		configEnv, isConfig := predeclared.SkyConfig(path)
+		k := key{class.Dialect, class.FileKind, isTest, isConfig}
 		c, ok := cache[k]
 		if !ok {
-			opts := checker.OptionsFor(p, k.dialect, k.kind).WithEnvironment(testEnv)
+			opts := checker.OptionsFor(p, k.dialect, k.kind).WithEnvironment(testEnv).WithEnvironment(configEnv)
 			c = checker.New(opts.WithEnvironment(builtins.Environment{Names: extra}))
 			cache[k] = c
 		}

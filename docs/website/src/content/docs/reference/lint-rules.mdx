@@ -43,7 +43,7 @@ correctness (32 rules):
   filetype                        Checks for deprecated FileType usage
   git-repository                  Checks for deprecated git_repository
   http-archive                    Checks for deprecated http_archive
-  keyword-positional-params       Buildtools warning: keyword-positional-params
+  keyword-positional-params       Checks for positional parameters passed by keyword
   list-append                     Buildtools warning: list-append
   native-build                    Checks for native.existing_rules usage
   native-package                  Checks for native.package usage
@@ -586,7 +586,7 @@ Severity: warning
 Auto-fix: false
 
 Description:
-  Buildtools warning: keyword-positional-params
+  Checks for positional parameters passed by keyword
 
 Documentation:
   https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#keyword-positional-params

@@ -2,6 +2,7 @@ package linter
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bazelbuild/buildtools/build"
@@ -330,10 +331,10 @@ func parseDirectiveRules(raw string) (rules []string, ok bool) {
 }
 
 // parseRuleList parses a comma-separated list of rule names.
-// An empty string or "all" means suppress all rules.
+// An empty string, or "all" anywhere in the list, means suppress all rules.
 func parseRuleList(s string) []string {
 	s = strings.TrimSpace(s)
-	if s == "" || s == "all" {
+	if s == "" {
 		return []string{} // Empty list means all rules
 	}
 
@@ -345,7 +346,7 @@ func parseRuleList(s string) []string {
 			rules = append(rules, rule)
 		}
 	}
-	if len(rules) == 1 && rules[0] == "all" {
+	if slices.Contains(rules, "all") {
 		return []string{}
 	}
 	return rules

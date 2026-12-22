@@ -19,20 +19,22 @@ type checkerKey struct {
 	dialect string
 	kind    filekind.Kind
 	test    bool // the file gets the names skytest binds
+	config  bool // the file gets the names of sky's config files
 }
 
 // checkerFor caches immutable checkers by classified environment.
 func (s *Server) checkerFor(path string) *checker.Checker {
 	class := classify(s.classifier, path)
 	testEnv, isTest := predeclared.Skytest(path)
-	key := checkerKey{dialect: class.Dialect, kind: class.FileKind, test: isTest}
+	configEnv, isConfig := predeclared.SkyConfig(path)
+	key := checkerKey{dialect: class.Dialect, kind: class.FileKind, test: isTest, config: isConfig}
 	s.checkerMu.Lock()
 	defer s.checkerMu.Unlock()
 	if existing := s.checkers[key]; existing != nil {
 		return existing
 	}
 	env, _ := s.builtins.(builtins.EnvironmentProvider)
-	result := checker.New(checker.OptionsFor(env, class.Dialect, class.FileKind).WithEnvironment(testEnv))
+	result := checker.New(checker.OptionsFor(env, class.Dialect, class.FileKind).WithEnvironment(testEnv).WithEnvironment(configEnv))
 	if s.checkers == nil {
 		s.checkers = make(map[checkerKey]*checker.Checker)
 	}

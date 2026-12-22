@@ -139,7 +139,7 @@ skylint src/
 skylint --config=.skylint.json src/
 ```
 
-The CLI `--enable` and `--disable` options apply after the configuration file. Use `--warnings-as-errors` or `--warnings-as-errors=false` to override the file setting. See [skylint](/sky/tools/skylint/) for rule configuration.
+`all` in `enable` or `disable` is applied before the other names, so `disable = ["all"]` with `enable = ["print"]` runs only `print`. The CLI `--enable` and `--disable` options apply after the configuration file. Use `--warnings-as-errors` or `--warnings-as-errors=false` to override the file setting. See [skylint](/sky/tools/skylint/) for rule configuration.
 
 ## Check Configuration
 

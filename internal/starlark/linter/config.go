@@ -114,13 +114,24 @@ func FindConfigFile(dir string) (string, error) {
 	return "", nil
 }
 
-// ApplyToRegistry applies the configuration to a registry.
+// ApplyToRegistry applies the configuration to a registry. The two lists have
+// no order between them, so "all" in either is applied first and the other
+// names refine it. A name in both lists is disabled.
 func (c *Config) ApplyToRegistry(registry *Registry) error {
-	// Apply enable/disable settings
-	if err := registry.Enable(c.Enable...); err != nil {
+	if slices.Contains(c.Enable, "all") {
+		if err := registry.Enable("all"); err != nil {
+			return fmt.Errorf("config enable: %w", err)
+		}
+	}
+	if slices.Contains(c.Disable, "all") {
+		if err := registry.Disable("all"); err != nil {
+			return fmt.Errorf("config disable: %w", err)
+		}
+	}
+	if err := registry.Enable(withoutAll(c.Enable)...); err != nil {
 		return fmt.Errorf("config enable: %w", err)
 	}
-	if err := registry.Disable(c.Disable...); err != nil {
+	if err := registry.Disable(withoutAll(c.Disable)...); err != nil {
 		return fmt.Errorf("config disable: %w", err)
 	}
 
@@ -153,6 +164,10 @@ func (c *Config) ApplyToRegistry(registry *Registry) error {
 	}
 
 	return nil
+}
+
+func withoutAll(names []string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == "all" })
 }
 
 // parseSeverity converts a string to a Severity value.

@@ -3,6 +3,7 @@ package linter
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -376,5 +377,46 @@ func TestLoadConfigAllowsSchemaString(t *testing.T) {
 	}
 	if _, err := LoadConfig(path); err == nil {
 		t.Fatal("accepted null schema")
+	}
+}
+
+// "all" in either list is the starting point, and the other names refine it.
+func TestConfig_ApplyToRegistry_All(t *testing.T) {
+	for _, tt := range []struct {
+		name            string
+		enable, disable []string
+		want            []string
+	}{
+		{"enable after disable all", []string{"a1"}, []string{"all"}, []string{"a1"}},
+		{"enable a category after disable all", []string{"b"}, []string{"all"}, []string{"b1", "b2"}},
+		{"disable wins for one name", []string{"a1", "b1"}, []string{"all", "a1"}, []string{"b1"}},
+		{"disable all only", nil, []string{"all"}, nil},
+		{"all in both", []string{"all"}, []string{"all"}, nil},
+		{"no all", []string{"b1"}, []string{"a1"}, []string{"b1", "b2"}},
+		{"disable after enable all, which includes rules off by default", []string{"all"}, []string{"a1"}, []string{"b1", "b2", "off"}},
+		{"enable a rule off by default", []string{"off"}, []string{"all"}, []string{"off"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			registry := NewRegistry()
+			run := func(*Pass) (any, error) { return nil, nil }
+			if err := registry.Register(&Rule{Name: "a1", Doc: "a1", Category: "a", Run: run}, &Rule{Name: "b1", Doc: "b1", Category: "b", Run: run}, &Rule{Name: "b2", Doc: "b2", Category: "b", Run: run}, &Rule{Name: "off", Doc: "off", Category: "c", DisabledByDefault: true, Run: run}); err != nil {
+				t.Fatal(err)
+			}
+			if err := (&Config{Enable: tt.enable, Disable: tt.disable}).ApplyToRegistry(registry); err != nil {
+				t.Fatal(err)
+			}
+			rules, err := registry.EnabledRules()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, r := range rules {
+				got = append(got, r.Name)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("enabled = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

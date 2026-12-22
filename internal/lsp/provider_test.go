@@ -374,6 +374,8 @@ func TestDiagnosticsDialectEnvironment(t *testing.T) {
 		{"/ws/helpers.star", `assert.eq(1, 1)`, "undefined", checker.SeverityError},
 		{"/ws/o_test.star", `assert.eq(1, 1)`, "", 0},
 		{"/ws/conftest.star", `assert.eq(1, 1)`, "", 0},
+		{"/ws/config.sky", `x = getenv("CI", host_os)`, "", 0},
+		{"/ws/other.sky", `x = getenv("CI")`, "undefined", checker.SeverityError},
 	} {
 		t.Run(tc.path+tc.code, func(t *testing.T) {
 			diagnostics, err := server.checkerFor(tc.path).CheckFile(tc.path, []byte(tc.source))

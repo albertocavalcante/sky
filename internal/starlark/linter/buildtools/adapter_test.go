@@ -892,3 +892,89 @@ func TestRegistrationHonorsAllUpstreamDefaults(t *testing.T) {
 		t.Fatal("explicit opt-in not enabled")
 	}
 }
+
+// Upstream names the first rule call it finds in map order. The message must
+// name the first one in the source, on every run.
+func TestUnnamedMacroMessageIsStable(t *testing.T) {
+	const src = `"""D."""
+
+load(":other.bzl", "helper")
+
+def _inner(x):
+    native.alias(name = x)
+
+def one():
+    helper()
+    native.glob(["*"])
+    [_inner(x) for x in "ab".elems()]
+    native.filegroup(name = "a")
+    native.genrule(name = "b")
+    native.alias(name = "c")
+    native.filegroup(name = "d")
+
+def two():
+    native.genrule(name = str(native.alias(name = "x")))
+    one()
+`
+	for range 30 {
+		findings := lintWith(t, "defs.bzl", src, "unnamed-macro")
+		if len(findings) != 2 {
+			t.Fatalf("findings = %+v", findings)
+		}
+		for i, want := range []string{`another macro "_inner" on line 11.`, `another macro "native.genrule" on line 18.`} {
+			if !strings.Contains(findings[i].Message, want) {
+				t.Fatalf("message %q does not contain %q", findings[i].Message, want)
+			}
+		}
+	}
+}
+
+func unnamedMacros(t *testing.T, src string) string {
+	t.Helper()
+	var got []string
+	for _, f := range lintWith(t, "defs.bzl", src, "unnamed-macro") {
+		name := strings.SplitN(f.Message, `"`, 3)[1]
+		_, reason, _ := strings.Cut(f.Message, "another macro ")
+		reason, _, _ = strings.Cut(reason, ".\n")
+		got = append(got, name+": "+reason)
+	}
+	return strings.Join(got, "\n")
+}
+
+// A call of the function itself does not make it a macro.
+func TestUnnamedMacroDoesNotNameRecursion(t *testing.T) {
+	const src = "def one(x):\n    one(x)\n    native.alias(name = x)\n"
+	for range 30 {
+		if got, want := unnamedMacros(t, src), `one: "native.alias" on line 3`; got != want {
+			t.Fatalf("got  %s\nwant %s", got, want)
+		}
+	}
+	if got := unnamedMacros(t, "def one(x):\n    one(x)\n"); got != "" {
+		t.Errorf("got %s, want no finding", got)
+	}
+}
+
+// Upstream reads functions in map order and, when they call each other, can
+// decide that one is not a macro before it has seen the rule it reaches.
+func TestUnnamedMacroMutualRecursionIsStable(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{
+			"def one():\n    two()\n    native.alias(name = \"x\")\n\ndef two():\n    one()\n",
+			"one: \"two\" on line 2\ntwo: \"one\" on line 6",
+		},
+		{ // through private functions, which are never reported
+			"def _a():\n    _b()\n    native.alias(name = \"x\")\n\ndef _b():\n    _a()\n\ndef one():\n    _a()\n\ndef two():\n    _b()\n\ndef three():\n    print()\n",
+			"one: \"_a\" on line 9\ntwo: \"_b\" on line 12",
+		},
+		{ // an alias, a rule and a cycle without any rule
+			"my_rule = rule()\n\ndef one():\n    two()\n\ndef two():\n    one()\n    two_alias()\n    my_rule()\n\ntwo_alias = two\n\ndef a():\n    b()\n\ndef b():\n    a()\n",
+			"one: \"two\" on line 4\ntwo: \"one\" on line 7",
+		},
+	} {
+		for range 40 {
+			if got := unnamedMacros(t, tc.src); got != tc.want {
+				t.Fatalf("%s\ngot\n%s\nwant\n%s", tc.src, got, tc.want)
+			}
+		}
+	}
+}
