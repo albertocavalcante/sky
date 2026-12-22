@@ -148,6 +148,15 @@ func TestAttrCfgRepairsMultipleCalls(t *testing.T) {
 	}
 }
 
+// Issues #386 and #413: the text around a removed cfg argument keeps its value.
+func TestAttrCfgFixKeepsOtherArguments(t *testing.T) {
+	const src = "x = attr.label(cfg = \"data\", default = not not a in b, doc = 'é')\n"
+	const want = "x = attr.label(default = not not a in b, doc = \"é\")\n"
+	if got := fixOne(t, "defs.bzl", src, "attr-cfg"); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
 // Review finding 2: removing an unused load deleted the comments attached
 // above it, such as a licence header or a suppression comment.
 func TestFixNeverDeletesComments(t *testing.T) {

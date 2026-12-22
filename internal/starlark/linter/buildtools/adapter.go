@@ -14,6 +14,7 @@ import (
 	"github.com/bazelbuild/buildtools/warn"
 
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
+	"github.com/albertocavalcante/sky/internal/starlark/printer"
 )
 
 // AllRules returns all buildtools lint rules wrapped as linter.Rule
@@ -383,7 +384,7 @@ func (c *treeCache) get(pristine *build.File, content []byte) (*scratchTree, err
 		build.WalkPointers(tree, func(x *build.Expr, _ []build.Expr) {
 			e.slots = append(e.slots, slotValue{x, *x})
 		})
-		e.formatted = build.FormatWithoutRewriting(tree)
+		e.formatted = printer.FormatWithoutRewriting(tree)
 	}
 	e.file.Pkg, e.file.Label, e.file.WorkspaceRoot = pristine.Pkg, pristine.Label, pristine.WorkspaceRoot
 	return e, nil
@@ -404,7 +405,7 @@ func (c *treeCache) put(e *scratchTree) {
 	}
 	// An edit that leaves every slot in place (a name, a string value, a
 	// comment or a load symbol changed in place) shows in the formatted text.
-	if !bytes.Equal(build.FormatWithoutRewriting(e.file), e.formatted) {
+	if !bytes.Equal(printer.FormatWithoutRewriting(e.file), e.formatted) {
 		return
 	}
 	c.mu.Lock()

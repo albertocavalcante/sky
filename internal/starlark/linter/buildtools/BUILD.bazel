@@ -12,6 +12,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/starlark/linter",
+        "//internal/starlark/printer",
         "@com_github_bazelbuild_buildtools//build",
         "@com_github_bazelbuild_buildtools//edit/bzlmod",
         "@com_github_bazelbuild_buildtools//labels",

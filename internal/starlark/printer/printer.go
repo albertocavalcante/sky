@@ -1,11 +1,13 @@
-// Package printer prints buildtools syntax trees without changing what the
-// strings in them mean.
+// Package printer prints buildtools syntax trees without changing what they
+// mean.
 //
 // The upstream printer escapes every non-ASCII byte and carriage return when
 // it requotes a string. Starlark rejects the resulting "\303\251", and a line
 // ending turned into "\r" changes the value. This package prepares the tree so
-// that upstream prints such strings as they were written. Everything else is
-// printed by upstream.
+// that upstream prints such strings as they were written.
+//
+// Upstream also groups "not not a in b" wrongly; see joinNestedNots. Everything
+// else is printed by upstream.
 package printer
 
 import (
@@ -20,8 +22,19 @@ import (
 // Format applies the buildifier rewrites to f and prints it, like
 // [build.Format].
 func Format(f *build.File) []byte {
-	build.Rewrite(f)
+	Rewrite(f)
 	return FormatWithoutRewriting(f)
+}
+
+// Rewrite applies the buildifier rewrites for f's type, like [build.Rewrite].
+// After it the tree is only good for printing.
+func Rewrite(f *build.File) {
+	// Join first: it moves comments, and upstream keeps the parentheses of a
+	// commented operand.
+	// The tree is not printed again after the rewrites, so it is not restored.
+	var undo []func()
+	joinNestedNots(f, &undo)
+	build.Rewrite(f)
 }
 
 // FormatWithoutRewriting prints f, like [build.FormatWithoutRewriting].
@@ -36,6 +49,7 @@ func FormatWithoutRewriting(f *build.File) []byte {
 			undo[i]()
 		}
 	}()
+	joinNestedNots(f, &undo)
 
 	var loads []*build.Ident
 	walk(f, func(e build.Expr) {

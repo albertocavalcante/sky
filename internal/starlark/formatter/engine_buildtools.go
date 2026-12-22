@@ -61,14 +61,13 @@ func (buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]b
 // formatBuildtoolsTree applies the ordinary dialect-specific printer without
 // re-entering the conditional fallback.
 func formatBuildtoolsTree(f *build.File, kind filekind.Kind) []byte {
-	joinNestedNots(f)
 	if kind == filekind.KindBUCK {
 		// Use generic Starlark rewrites with the BUILD printer layout.
 		// Bazel-only label shortening, argument/list ordering and other
 		// BUILD rewrites are not valid assumptions for Buck2 rules.
 		originalType := f.Type
 		f.Type = build.TypeDefault
-		build.Rewrite(f)
+		printer.Rewrite(f)
 		f.Type = originalType
 		return printer.FormatWithoutRewriting(f)
 	}
