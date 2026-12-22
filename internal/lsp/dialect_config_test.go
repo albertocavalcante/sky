@@ -346,8 +346,7 @@ func TestDialectConfigFixesMatchSkylint(t *testing.T) {
 	}
 }
 
-// A .bzl file of Buck2 may have type annotations, also when only the project says that
-// it is Buck2's.
+// A .bzl file of Bazel or Buck2 may have type annotations, and a plain one may not.
 func TestDialectConfigAnnotatedFiles(t *testing.T) {
 	const (
 		source     = "\"\"\"D.\"\"\"\n\nload(\":t.bzl\", \"T\")\n\ndef f(x: list[T]) -> str | None:\n    \"\"\"D.\"\"\"\n    return x\n"
@@ -360,8 +359,9 @@ func TestDialectConfigAnnotatedFiles(t *testing.T) {
 		{"sky.toml", buck2Table, true},
 		{"sky.toml", "[[dialect.rules]]\npaths = [\"*.bzl\"]\nuse = \"buck2\"\n", true},
 		{".buckconfig", "", true},
-		{"MODULE.bazel", "", false},
-		{"sky.toml", "", false},
+		{"MODULE.bazel", "", true},
+		{"sky.toml", "", true},
+		{"sky.toml", "[dialect]\ndefault = \"starlark\"\n", false},
 	} {
 		t.Run(tc.name+" "+tc.content, func(t *testing.T) {
 			t.Setenv("SKY_CONFIG", "")

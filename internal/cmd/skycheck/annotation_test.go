@@ -14,22 +14,23 @@ const annotated = "load(\":t.bzl\", \"T\")\n\ndef g(x: str, y: list[T]) -> strr:
 func TestAnnotationsNeedADialect(t *testing.T) {
 	const (
 		notAllowed = " error parse-error type annotations are not allowed in "
-		hint       = " (for a file of the buck2 dialect, use --dialect=buck2 or the [dialect] config)"
+		hint       = " (bazel and buck2 allow them: use --dialect or the [dialect] config)"
 		typo       = " warning unknown-name undefined: strr (did you mean str?)"
 	)
-	files := map[string]string{"a.bzl": annotated, "b.star": annotated, "c.bxl": annotated, "BUCK": "x: int = 1\n", "BUILD.bazel": "x: int = 1\n"}
+	files := map[string]string{"a.bzl": annotated, "b.star": annotated, "c.bxl": annotated, "d.scl": annotated, "BUCK": "x: int = 1\n", "BUILD.bazel": "x: int = 1\n"}
 	for flag, want := range map[string][]string{
 		"--dialect=buck2": {
 			"BUCK:" + notAllowed + "BUCK files of the buck2 dialect",
 			"BUILD.bazel:" + notAllowed + "BUILD files of the bazel dialect",
 			"a.bzl:" + typo, "b.star:" + typo, "c.bxl:" + typo,
+			"d.scl:" + notAllowed + ".scl files of the bazel dialect",
 		},
 		"--quiet=false": {
 			"BUCK:" + notAllowed + "BUCK files of the buck2 dialect",
 			"BUILD.bazel:" + notAllowed + "BUILD files of the bazel dialect",
-			"a.bzl:" + notAllowed + ".bzl files of the bazel dialect" + hint,
 			"b.star:" + notAllowed + "the starlark dialect" + hint,
 			"c.bxl:" + typo,
+			"d.scl:" + notAllowed + ".scl files of the bazel dialect",
 		},
 	} {
 		if got := checkTree(t, files, flag); !slices.Equal(got, want) {

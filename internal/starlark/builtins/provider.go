@@ -233,10 +233,23 @@ type Environment struct {
 	// Syntax lists constructs the host rejects in this kind of file.
 	Syntax SyntaxRules
 
-	// TypeAnnotations says that the host accepts type annotations such as
-	// "x: int", which go.starlark.net rejects.
-	TypeAnnotations bool
+	// Types says which type annotations the host accepts. go.starlark.net
+	// rejects them.
+	Types TypeSyntax
 }
+
+// TypeSyntax says which type annotations, such as "x: int", a host accepts.
+type TypeSyntax int
+
+const (
+	// NoTypes accepts none.
+	NoTypes TypeSyntax = iota
+	// ResolvedTypes accepts types whose names exist, as Buck2 does.
+	ResolvedTypes
+	// IgnoredTypes accepts any expression as a type and does not look at it, as
+	// Bazel does by default.
+	IgnoredTypes
+)
 
 // SyntaxRules lists constructs that go.starlark.net accepts but a host
 // rejects in some kind of file. The zero value rejects nothing.

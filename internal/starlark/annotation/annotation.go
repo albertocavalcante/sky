@@ -2,10 +2,17 @@
 // go.starlark.net knows only a part of their syntax, and its resolver knows none.
 //
 // An annotation stands behind a parameter ("x: int"), a parameter list
-// ("-> int") or the target of an assignment ("x: int = 1"). The rules for its
-// type are those of starlark-rust, the interpreter of Buck2: see parser_rd.rs and
-// type_expr.rs in starlark-rust/starlark_syntax/src/syntax of facebook/buck2 at
-// 588f3e828a606321a670492562b4f4c7697f2201.
+// ("-> int") or the target of an assignment ("x: int = 1").
+//
+// Two implementations have them, with different rules:
+//
+//   - starlark-rust, of Buck2, accepts only what is a type: see parser_rd.rs and
+//     type_expr.rs in starlark-rust/starlark_syntax/src/syntax of facebook/buck2 at
+//     588f3e828a606321a670492562b4f4c7697f2201.
+//   - Bazel accepts any expression as a type and does not look up the names in it,
+//     unless type checking is on. It has more type syntax, see [Bazel]. See Parser.java
+//     and Resolver.java in src/main/java/net/starlark/java/syntax, and
+//     BzlCompileFunction.java, of bazelbuild/bazel at 9.4.0.
 package annotation
 
 import (
@@ -19,15 +26,19 @@ import (
 type site int
 
 const (
-	parameter site = iota
-	result
-	assignment
+	parameter  site = iota
+	result          // of a function
+	assignment      // or a declaration without a value
+	generic         // the "[T]" of "def f[T](x: T)"
+	alias           // "type X = int"
+	cast            // the first argument of "cast(int, x)"
 )
 
 // annotation is one annotation. Its fields are byte offsets in the source.
 type annotation struct {
 	site       site
-	mark       int           // the ":" or "->"
+	from       int           // what Erase removes starts here
+	mark       int           // the ":" or "->", or where a parser stops
 	start, end int           // the type
 	owner      int           // the statement that has the annotation
 	tokens     []lexer.Token // the tokens of the type
@@ -35,9 +46,9 @@ type annotation struct {
 
 // find returns the annotations of src in source order. It looks at tokens only, so
 // src need not be valid. An annotation without a type is not one.
-func find(src []byte) []annotation {
+func find(src []byte, rules Rules) []annotation {
 	tokens, _ := lexer.Lex(src)
-	f := finder{tokens: tokens}
+	f := finder{tokens: tokens, src: src, rules: rules}
 	for f.kind(0) != cst.KindEOF {
 		f.statement()
 	}
@@ -46,6 +57,8 @@ func find(src []byte) []annotation {
 
 type finder struct {
 	tokens []lexer.Token // ends with KindEOF
+	src    []byte
+	rules  Rules
 	next   int
 	found  []annotation
 }
@@ -68,6 +81,10 @@ func (f *finder) statement() {
 			f.next++
 		}
 	default:
+		if f.rules == Bazel && f.word(0) == "type" && f.kind(1) == cst.KindIdentifier {
+			f.alias(owner)
+			return
+		}
 		if f.skip(cst.KindColon, cst.KindAssign) == cst.KindColon {
 			f.annotation(assignment, owner, 1, cst.KindAssign, cst.KindColon)
 		}
@@ -77,13 +94,64 @@ func (f *finder) statement() {
 	}
 }
 
+// word returns the text of an identifier ahead, or "".
+func (f *finder) word(ahead int) string {
+	if f.kind(ahead) != cst.KindIdentifier {
+		return ""
+	}
+	span := f.tokens[f.next+ahead].Span
+	return string(f.src[span.Start:span.End])
+}
+
+// alias reads "type X = int" or "type X[T] = int".
+func (f *finder) alias(owner int) {
+	a := annotation{site: alias, from: owner, mark: f.tokens[f.next+1].Span.Start, owner: owner}
+	f.next += 2
+	f.generics()
+	if f.kind(0) != cst.KindAssign {
+		return
+	}
+	f.next++
+	first := f.next
+	f.skip()
+	f.add(a, first)
+}
+
+// generics skips a list of type parameters such as "[T, U]", if there is one.
+func (f *finder) generics() {
+	if f.kind(0) != cst.KindLBracket {
+		return
+	}
+	i := 1
+	for f.kind(i) == cst.KindIdentifier {
+		i++
+		if f.kind(i) != cst.KindComma {
+			break
+		}
+		i++
+	}
+	if i > 1 && f.kind(i) == cst.KindRBracket {
+		f.next += i + 1
+	}
+}
+
 // function reads the header of a def statement up to its last colon.
 func (f *finder) function(owner int) {
 	f.next++
-	if f.kind(0) != cst.KindIdentifier || f.kind(1) != cst.KindLParen {
+	if f.kind(0) != cst.KindIdentifier {
 		return
 	}
-	f.next += 2
+	f.next++
+	if f.rules == Bazel {
+		first := f.next
+		f.generics()
+		start := f.tokens[first].Span.Start
+		f.add(annotation{site: generic, from: start, mark: start, owner: owner}, first)
+	}
+	if f.kind(0) != cst.KindLParen {
+		return
+	}
+	f.next++
 	for f.kind(0) != cst.KindRParen {
 		if k := f.kind(0); k == cst.KindStar || k == cst.KindStarStar {
 			f.next++
@@ -112,10 +180,16 @@ func (f *finder) function(owner int) {
 // annotation reads a mark of the given number of tokens and the type behind it,
 // which goes up to one of the stop kinds.
 func (f *finder) annotation(at site, owner, mark int, stop ...cst.Kind) {
-	a := annotation{site: at, mark: f.tokens[f.next].Span.Start, owner: owner}
+	start := f.tokens[f.next].Span.Start
+	a := annotation{site: at, from: start, mark: start, owner: owner}
 	f.next += mark
 	first := f.next
 	f.skip(stop...)
+	f.add(a, first)
+}
+
+// add adds an annotation whose type is what was read since the token first.
+func (f *finder) add(a annotation, first int) {
 	if f.next == first {
 		return
 	}
@@ -195,7 +269,7 @@ func augments(k cst.Kind) bool {
 // Erase returns src with its annotations replaced by spaces. Every remaining
 // character keeps its line and column, but not always its byte offset: a line break
 // outside of parentheses gets a backslash.
-func Erase(src []byte) []byte { return erase(src, find(src)) }
+func Erase(src []byte, rules Rules) []byte { return erase(src, find(src, rules)) }
 
 func erase(src []byte, annotations []annotation) []byte {
 	if len(annotations) == 0 {
@@ -204,8 +278,12 @@ func erase(src []byte, annotations []annotation) []byte {
 	out := make([]byte, 0, len(src)+8)
 	copied := 0
 	for _, a := range annotations {
-		out = append(out, src[copied:a.mark]...)
-		for i := a.mark; i < a.end; {
+		out = append(out, src[copied:a.from]...)
+		if a.site == alias { // some statement has to stay
+			out = append(out, "pass"...)
+			a.from += len("pass")
+		}
+		for i := a.from; i < a.end; {
 			r, size := utf8.DecodeRune(src[i:])
 			switch {
 			case r != '\n' && r != '\r':

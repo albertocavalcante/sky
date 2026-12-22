@@ -39,10 +39,10 @@ func verifyNotBindings(src, out []byte, path string) error {
 	}
 	opts := &syntax.FileOptions{}
 	parse := func(src []byte) (*annotation.File, error) {
-		f, err := annotation.Parse(opts, path, src, 0)
+		f, err := annotation.Parse(opts, path, src, 0, annotation.Bazel)
 		if err != nil {
 			// The values of strings do not matter here.
-			f, err = annotation.Parse(opts, path, escape.Mask(src), 0)
+			f, err = annotation.Parse(opts, path, escape.Mask(src), 0, annotation.Bazel)
 		}
 		return f, err
 	}

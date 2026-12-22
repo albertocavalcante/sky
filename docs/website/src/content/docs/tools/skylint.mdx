@@ -74,7 +74,8 @@ one in `config.sky`: see [Dialect configuration](/sky/reference/configuration/#d
 
 Type annotations, as in `def f(x: ToolInfo | None)`, count as uses: skylint keeps a
 `load` that only a type needs. It cannot read `...` in a type, as in `tuple[str, ...]`,
-and reports `syntax error near .` for such a file without changing it.
+nor Bazel's `x: int` without a value, `type X = int` and `def f[T](x: T)`. It reports a
+`syntax error` for such a file without changing it.
 
 ## Output Formats
 

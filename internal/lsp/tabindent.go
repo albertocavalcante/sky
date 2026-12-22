@@ -96,7 +96,7 @@ func analyzeIndentation(src []byte) indentAnalysis {
 	_, err := oracleOptions.Parse("", src, 0)
 	if err != nil && !isIndentationError(err) {
 		// The parser does not know every type annotation.
-		_, err = oracleOptions.Parse("", annotation.Erase(src), 0)
+		_, err = oracleOptions.Parse("", annotation.Erase(src, annotation.Bazel), 0)
 	}
 	if err != nil && isIndentationError(err) {
 		res.Rejected, res.RejectErr = true, err

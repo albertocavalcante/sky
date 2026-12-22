@@ -238,8 +238,8 @@ characters with these numbers. In Bazel and plain Starlark files they are a
 
 ### Type annotations
 
-Many Buck2 files say what type a value has. Annotations are an extension, only
-[proposed](https://github.com/bazelbuild/starlark/pull/362) for the Starlark spec. skycheck accepts them where Buck2 does:
+Buck2 and newer Bazel files can say what type a value has. skycheck accepts that where
+the build tool does:
 
 ```python
 load(":info.bzl", "ToolInfo")
@@ -251,16 +251,26 @@ def tool(ctx: AnalysisContext, deps: list[ToolInfo] = []) -> ToolInfo | None:
 
 | File | Annotations |
 |------|-------------|
-| `*.bzl` with the `buck2` dialect chosen, `*.bxl` | Accepted |
+| `*.bzl` | Accepted, with the rules of Bazel, or of Buck2 if the `buck2` dialect is chosen |
+| `*.bxl` | Accepted, with the rules of Buck2 |
 | `BUCK` and other build files of Buck2 | `parse-error`, as in Buck2 |
-| `*.bzl` without a chosen dialect, and Bazel's files | `parse-error` |
+| `*.scl`, `BUILD` and other files of Bazel | `parse-error`, as in Bazel |
 | Plain Starlark | `parse-error` |
 
-The names in a type must exist, so a misspelt type is reported, and a loaded symbol
-that only a type uses counts as used. Buck2 looks these names up in the module, not in
-the function, so a parameter or local variable there is an `invalid-type` error. So is
+In both, a loaded symbol that only a type uses counts as used, and skycheck does not
+compare values with their types.
+
+**Bazel** accepts annotations by default since 8.8.0 and 9.0.0. Older versions refuse
+them, which skycheck does not report, because it does not know your version. By default
+Bazel ignores the types: any expression will do, and the names in it need not exist, so
+skycheck does not report them either. It also reads `x: int` without a value,
+`type Names = list[str]`, `def first[T](x: list[T]) -> T` and `cast(int, x)`. As in
+Bazel, an annotation on `a.b` or `a[0]` is an `invalid-type` error, and so is a `type`
+statement in a function.
+
+**Buck2** looks the names up, so a misspelt type is reported. It looks in the
+module, not in the function, so a parameter or local variable there is an `invalid-type` error. So is
 anything that Buck2 does not take for a type, such as the string `"str"` or a call.
-skycheck does not compare values with their types.
 
 skycheck does not read Buck2's f-strings, such as `f"{name}.o"`, another extension that is
 [proposed](https://github.com/bazelbuild/starlark/pull/365) for the spec. They are still a `parse-error`.
@@ -394,7 +404,7 @@ $ skycheck --json lib.star
 | `unknown-name` | Warning | Reference to a name that is not defined, loaded or a known builtin, where the host may still provide it: a name called outside function bodies in Bazel `BUILD` and `WORKSPACE` files and Buck2 `BUCK` files, any name in Bazel and Buck2 `.bzl` files and Buck2 `.bxl` files |
 | `unused` | Warning | Local variable defined but never used |
 | `parse-error` | Error | Syntax error in the file |
-| `invalid-type` | Error | A type annotation that Buck2 does not accept. See [Type annotations](#type-annotations) |
+| `invalid-type` | Error | A type annotation that Bazel or Buck2 does not accept. See [Type annotations](#type-annotations) |
 | `rejected-syntax` | Error | Syntax that Bazel rejects in this kind of file. See [Syntax Bazel rejects](#syntax-bazel-rejects) |
 
 ## CI Integration

@@ -474,9 +474,10 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 	}
 }
 
-// annotationHint names a dialect that a user can choose for the file and that
-// accepts type annotations, or returns "".
+// annotationHint names the dialects that a user can choose for the file and that
+// accept type annotations, or returns "".
 func annotationHint(p builtins.EnvironmentProvider, path string) string {
+	var names []string
 	for _, name := range choice.Names() {
 		cl, err := choice.New(name, skyconfig.DialectConfig{}, "", nil)
 		if err != nil {
@@ -486,11 +487,14 @@ func annotationHint(p builtins.EnvironmentProvider, path string) string {
 		if err != nil {
 			continue
 		}
-		if env, ok := p.Environment(class.Dialect, class.FileKind); ok && env.TypeAnnotations {
-			return fmt.Sprintf(" (for a file of the %s dialect, use --dialect=%s or the [dialect] config)", name, name)
+		if env, ok := p.Environment(class.Dialect, class.FileKind); ok && env.Types != builtins.NoTypes {
+			names = append(names, name)
 		}
 	}
-	return ""
+	if len(names) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(names, " and ") + " allow them: use --dialect or the [dialect] config)"
 }
 
 // parseNames splits a comma-separated list of Starlark identifiers.
