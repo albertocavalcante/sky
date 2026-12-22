@@ -442,6 +442,8 @@ func TestFormatKeepsCommentsInStatement(t *testing.T) {
 		},
 		{"two comments after one parameter", "def f(a,  # one\n):  # two\n    pass\n", "def f(\n        a,  # one\n        ):  # two\n    pass\n"},
 		{"only a comment in the parameters", "def f(\n        # why\n):\n    pass\n", "def f(\n        # why\n        ):\n    pass\n"},
+		{"line in an alias", "load(\":a.bzl\",\n    b =\n    # one\n    \"c\")\n", "load(\n    \":a.bzl\",\n    # one\n    b = \"c\",\n)\n"},
+		{"def in an else", "if a:\n    pass\nelse:\n    def f():  # why\n        pass\n", "if a:\n    pass\nelse:\n    def f():  # why\n        pass\n"},
 		{"clause", "x = [\n    a\n    for  # why\n    a in b\n]\n", "x = [\n    a\n    # why\n    for a in b\n]\n"},
 		{"implicit tuple", "x = a[\n    b\n    # why\n], c\n", "# why\nx = a[b], c\n"},
 		{
@@ -450,6 +452,7 @@ func TestFormatKeepsCommentsInStatement(t *testing.T) {
 			"x = f(\n    # one\n    # two\n    # five\n    lambda x: (a[\n    # three\n    b]),  # four\n)\n",
 		},
 		{"called expression", "x(a[\n    b\n    # why\n](c))\n", "x(\n    # why\n    a[b](c),\n)\n"},
+		{"end of a joined elif", "if a:\n    pass\nelif ((lambda x  # one\n        : b)):  # two\n    pass\n", "if a:\n    pass\nelif (\n    # two\n    (lambda x: b)  # one\n):\n    pass\n"},
 		{"elif without parentheses", "if a:\n    pass\nelif a[\n    b\n    # why\n]:\n    pass\n", "if a:\n    pass\nelif a[b]:\n    # why\n    pass\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

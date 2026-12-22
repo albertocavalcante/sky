@@ -30,6 +30,11 @@ func TestBuildtoolsOutputIsStable(t *testing.T) {
 			"def f(a\n\n      # why\n):\n    pass\n",
 			"def f(\n        a,\n        # why\n        ):\n    pass\n",
 		},
+		{
+			"blank line after a comment",
+			"[(a  # one\n\n  # two\n[1])]\n",
+			"[(a[\n# one\n# two\n1])]\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := checkIdempotent(t, formatter.Buildtools, []byte(tc.src), filekind.KindBzl)

@@ -275,6 +275,9 @@ func takeDefComments(f *build.File, undo *[]func()) {
 	walk(f, func(e build.Expr) {
 		_, end := e.Span()
 		take(&e.Comment().Suffix, end)
+		if block, ok := e.(*build.IfStmt); ok {
+			take(&block.ElsePos.Suffix, block.ElsePos.Pos)
+		}
 	})
 }
 
