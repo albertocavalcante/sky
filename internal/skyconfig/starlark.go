@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"time"
 
@@ -84,6 +87,16 @@ func LoadStarlarkConfig(path string, timeout time.Duration) (*Config, error) {
 	}
 
 	return dictToConfig(dict)
+}
+
+// PredeclaredNames returns the sorted names that sky predeclares in the
+// Starlark config file at path. It returns false for any other file, by name.
+func PredeclaredNames(path string) ([]string, bool) {
+	switch filepath.Base(path) {
+	case ConfigSky, ConfigStarLegacy:
+		return slices.Sorted(maps.Keys(configPredeclared())), true
+	}
+	return nil, false
 }
 
 // configPredeclared returns the predeclared values for config Starlark files.

@@ -38,3 +38,21 @@ func TestRun_PredeclaredFlagAcceptsAssert(t *testing.T) {
 		t.Errorf("exit code %d, diagnostics %v; want 0 and none", code, findingStrings(got))
 	}
 }
+
+// sky's own config files see the names that sky binds when it runs them.
+func TestRun_ConfigFiles(t *testing.T) {
+	const src = "def configure():\n    ci = getenv(\"CI\", \"\") != \"\"\n    x = struct(t = duration(\"5s\"), os = host_os, arch = host_arch)\n    return {\"test\": x if ci else {}}\n"
+	const other = "def configure():\n    return getenv(\"CI\")\n"
+	code, got := runJSON(t, map[string]string{
+		"config.sky":     src,
+		"sub/sky.star":   src,
+		"typo/sky.star":  "def configure():\n    return getenvv(\"CI\")\n",
+		"my.config.sky":  other,
+		"other/sky.bzl":  other,
+		"other/lib.star": other,
+	})
+	want := []string{"my.config.sky:2:undefined", "other/lib.star:2:undefined", "other/sky.bzl:2:unknown-name", "typo/sky.star:2:undefined"}
+	if code != exitError || !slices.Equal(findingStrings(got), want) {
+		t.Errorf("exit code %d, diagnostics %v; want 1 and %v", code, findingStrings(got), want)
+	}
+}

@@ -33,6 +33,8 @@ func TestRun_BazelFileSyntax(t *testing.T) {
 		{"BUILD", forStmt, []string{"1" + rejected}},
 		{"BUILD", def, []string{"1" + rejected}},
 		{"BUILD", lambda, []string{"1" + rejected}},
+		// The rejected lambda is reported once, not again for its body.
+		{"BUILD", "f = lambda: print(*[1])\n", []string{"1" + rejected}},
 		{"BUILD", star, []string{"1" + rejected}},
 		{"BUILD", starStar, []string{"1" + rejected}},
 		{"BUILD", "print(\n    a = [\n        str(**{}),\n    ],\n)\n", []string{"3" + rejected}},

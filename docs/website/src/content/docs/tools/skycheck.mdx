@@ -177,7 +177,8 @@ plus the host globals for its kind:
 | `BUCK` | Buck2 BUCK | [Build API globals](https://buck2.build/docs/api/build/) such as `glob`, `select`, `read_config`, `package_name`, `host_info`, `load_symbols`, `struct` and `json`, and the prelude's `native`. Not the prelude's rules | `unknown-name` warning when called, `undefined` error otherwise |
 | `*.bxl` | Buck2 BXL | The Buck2 globals above plus the BXL API, such as `bxl_main` and `cli_args` | `unknown-name` warning |
 | `*_test.star`, `test_*.star`, `conftest.star` | [skytest](/sky/tools/skytest/) files, plain Starlark | `assert`, `json` and `struct` | `undefined` error |
-| `*.star`, `*.sky`, `Tiltfile`, Please `*.plz` files and other Starlark files | Plain Starlark | Nothing | `undefined` error |
+| `config.sky`, `sky.star` | [sky configuration](/sky/reference/configuration/), plain Starlark | `getenv`, `duration`, `struct`, `host_os` and `host_arch` | `undefined` error |
+| Other `*.star`, `*.sky`, `Tiltfile`, Please `*.plz` files and other Starlark files | Plain Starlark | Nothing | `undefined` error |
 
 Bazel's set of native rules depends on the Bazel version and its flags, and
 many rules have moved from Bazel itself into `rules_*` modules. A Buck2
