@@ -1,9 +1,8 @@
 package dialects
 
 import (
-	"strings"
-
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/repository"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -75,15 +74,7 @@ func adaptBazelCore(fn builtins.Signature) builtins.Signature {
 	return fn
 }
 
-// Bazel's own list of repository boundary files.
-// https://bazel.build/external/overview#repository
-var bazelRepositoryMarkers = []string{"MODULE.bazel", "REPO.bazel", "WORKSPACE.bazel", "WORKSPACE"}
-
-// RepositoryMarkers has no Buck2 entry: a .buckconfig file does not define a
-// cell on its own.
+// RepositoryMarkers implements builtins.RepositoryProvider.
 func (provider) RepositoryMarkers(dialect string) []string {
-	if strings.EqualFold(dialect, "bazel") {
-		return bazelRepositoryMarkers
-	}
-	return nil
+	return repository.Markers(dialect)
 }
