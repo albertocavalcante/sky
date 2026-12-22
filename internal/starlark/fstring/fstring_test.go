@@ -1,7 +1,9 @@
 package fstring_test
 
 import (
+	"maps"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -93,31 +95,36 @@ func TestNamesInFStrings(t *testing.T) {
 
 func TestErrors(t *testing.T) {
 	for src, want := range map[string]string{
-		"x = f\"{y":                  "a:1:7: the '{' of the f-string has no '}'",
-		"x = f\"{y\"":                "a:1:7: the '{' of the f-string has no '}'",
-		"x = f\"{y\n\"":              "a:1:7: the '{' of the f-string has no '}'",
-		"x = f\"a":                   "a:1:5: unfinished f-string",
-		"x = f\"a\n\"":               "a:1:5: unfinished f-string",
-		"x = f\"}\"":                 "a:1:7: single '}' in an f-string, use '}}' for the character",
-		"x = f\"{}\"":                "a:1:7: no expression between '{' and '}' of the f-string",
-		"x = f\"{ }\"":               "a:1:7: no expression between '{' and '}' of the f-string",
-		"x = f\"{y, z}\"":            "a:1:9: got ',', want '}' of the f-string",
-		"x = f\"{y,}\"":              "a:1:9: got ',', want '}' of the f-string",
-		"x = f\"{y z}\"":             "a:1:11: got identifier in an f-string",
-		"x = f\"{y:>3}\"":            "a:1:10: got ':' in an f-string",
-		"x = f\"{y=}\"":              "a:1:10: got '=' in an f-string",
-		"x = f\"{*y}\"":              "a:1:8: got '*', want primary expression",
-		"x = f\"{y for y in z}\"":    "a:1:10: got for, want '}' of the f-string",
-		"x = f\"{y)}\"":              "a:1:9: got ')', want '}' of the f-string",
-		"x = f\"{(y}\"":              "a:1:7: the '{' of the f-string has no '}'",
-		"x = f\"{y!}\"":              "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
-		"x = f\"{y!a}\"":             "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
-		"x = f\"{y!r:3}\"":           "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
-		"x = f\"{y!r\"":              "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
-		"x = f\"{1 +}\"":             "a:1:11: got '}' of the f-string, want primary expression",
-		"x = f\"{1 +}é {2}\"":        "a:1:11: got '}' of the f-string, want primary expression",
-		"x = f\"{1 + !r }{2}\"":      "a:1:12: got '!' of the f-string, want primary expression",
-		"x = f\"{not}\"":             "a:1:11: got '}' of the f-string, want primary expression",
+		"x = f\"{y":               "a:1:7: the '{' of the f-string has no '}'",
+		"x = f\"{y\"":             "a:1:7: the '{' of the f-string has no '}'",
+		"x = f\"{y\n\"":           "a:1:7: the '{' of the f-string has no '}'",
+		"x = f\"a":                "a:1:5: unfinished f-string",
+		"x = f\"a\n\"":            "a:1:5: unfinished f-string",
+		"x = f\"}\"":              "a:1:7: single '}' in an f-string, use '}}' for the character",
+		"x = f\"{}\"":             "a:1:7: no expression between '{' and '}' of the f-string",
+		"x = f\"{ }\"":            "a:1:7: no expression between '{' and '}' of the f-string",
+		"x = f\"{y, z}\"":         "a:1:9: got ',', want '}' of the f-string",
+		"x = f\"{y,}\"":           "a:1:9: got ',', want '}' of the f-string",
+		"x = f\"{y z}\"":          "a:1:11: got identifier in an f-string",
+		"x = f\"{y:>3}\"":         "a:1:10: got ':' in an f-string",
+		"x = f\"{y=}\"":           "a:1:10: got '=' in an f-string",
+		"x = f\"{*y}\"":           "a:1:8: got '*', want primary expression",
+		"x = f\"{y for y in z}\"": "a:1:10: got for, want '}' of the f-string",
+		"x = f\"{y)}\"":           "a:1:9: got ')', want '}' of the f-string",
+		"x = f\"{(y}\"":           "a:1:7: the '{' of the f-string has no '}'",
+		"x = f\"{y!}\"":           "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
+		"x = f\"{y!a}\"":          "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
+		"x = f\"{y!r:3}\"":        "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
+		"x = f\"{y!r\"":           "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
+		"x = f\"{1 +}\"":          "a:1:11: got '}' of the f-string, want primary expression",
+		"x = f\"{1 +}é {2}\"":     "a:1:11: got '}' of the f-string, want primary expression",
+		"x = f\"{1 + !r }{2}\"":   "a:1:12: got '!' of the f-string, want primary expression",
+		"x = f\"{not}\"":          "a:1:11: got '}' of the f-string, want primary expression",
+		// Buck2 reads 1 and for, and so does go.starlark.net.
+		"x = f\"{1for a in []}\"":    "a:1:9: got for, want '}' of the f-string",
+		"x = f\"{1e5for a in []}\"":  "a:1:11: got for, want '}' of the f-string",
+		"x = f\"{lambda a}\"":        "a:1:16: got '}' of the f-string",
+		"x = f\"{[1 2]}\"":           "a:1:12: got int literal in an f-string",
 		"x = f\"{y for y in z}{2}\"": "a:1:10: got for, want '}' of the f-string",
 		"x = f\"{f\"{1 +}\"}\"":      "a:1:14: got '}' of the f-string, want primary expression",
 		"x = f\"{[1 +]}\"":           "a:1:12: got ']', want primary expression",
@@ -132,12 +139,49 @@ func TestErrors(t *testing.T) {
 		"f\"{x}\" \"a\"":             "a:1:11: got string literal, want newline",
 		"x.f\"{y}\"":                 "a:1:3: an f-string is not allowed here",
 		"def f\"a\": pass":           "a:1:5: an f-string is not allowed here",
+		"load(\"a\", fr\"b\")":       "a:1:11: an f-string is not allowed here",
 		"load(\"a\", f\"b\")":        "a:1:11: an f-string is not allowed here",
 	} {
 		_, err := parse(src + "\n")
 		if err == nil || err.Error() != want {
 			t.Errorf("%s:\ngot  %v\nwant %s", src, err, want)
 		}
+	}
+}
+
+// An error in an f-string never names a bracket or a comma of the code that replaces it.
+func TestErrorsNameOnlyTheSource(t *testing.T) {
+	tokens := strings.Fields("a 1 1for .a = == + != * ** : ; . , ( ) [ ] { } 's' f'{b}' for in if else not not lambda lambda a: !r ! # | - return def load")
+	mark := regexp.MustCompile(`'([][(){},!])'`)
+	random := rand.New(rand.NewPCG(1, 2))
+	found := map[string]bool{}
+	for range 200000 {
+		var src strings.Builder
+		src.WriteString(`x = f"`)
+		for range 1 + random.IntN(2) {
+			src.WriteString([]string{"", "text "}[random.IntN(2)] + "{")
+			for range 1 + random.IntN(6) {
+				src.WriteString(tokens[random.IntN(len(tokens))] + []string{"", " "}[random.IntN(2)])
+			}
+			src.WriteString("}")
+		}
+		src.WriteString(`"`)
+		_, err := parse(src.String())
+		e, ok := err.(syntax.Error)
+		if !ok {
+			continue
+		}
+		found[e.Msg] = true
+		got, want, _ := strings.Cut(e.Msg, ", want ")
+		if m := mark.FindStringSubmatch(got); m != nil && strings.HasPrefix(got, "got ") && !strings.Contains(src.String()[max(0, e.Pos.Col-2):e.Pos.Col], m[1]) {
+			t.Fatalf("%s: %v: the source has something else there", &src, err)
+		}
+		if m := mark.FindStringSubmatch(want); m != nil && !strings.HasSuffix(want, "of the f-string") && m[1] != "}" {
+			t.Fatalf("%s: %v: the source needs none", &src, err)
+		}
+	}
+	if len(found) < 40 {
+		t.Errorf("only %d messages: %q", len(found), slices.Sorted(maps.Keys(found)))
 	}
 }
 
