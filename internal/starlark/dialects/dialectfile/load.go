@@ -11,8 +11,14 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
-// maxTotal is the limit for the text of all dialect files of a project.
-const maxTotal = 4 << 20
+const (
+	// maxTotal is the limit for the text of all dialect files of a project.
+	maxTotal = 4 << 20
+
+	// maxTotalPatterns is the limit for their file patterns. Tools compare each of
+	// them with the name of every file.
+	maxTotalPatterns = 200
+)
 
 // Read reads a file that the user named on the command line. It can be anywhere.
 func Read(name string) (*File, error) {
@@ -42,13 +48,16 @@ func ReadProject(dir string, names []string) ([]*File, error) {
 	defer func() { _ = root.Close() }()
 	var files []*File
 	var firstErr error
-	total := 0
+	total, patterns := 0, 0
 	for _, name := range names {
 		file, size, err := readIn(root, dir, name)
 		if total += size; total > maxTotal {
 			return files, fmt.Errorf("the dialect files are larger than %d bytes together", maxTotal)
 		}
 		if err == nil {
+			if patterns += len(file.Patterns); patterns > maxTotalPatterns {
+				return files, file.errorf("the dialect files have more than %d file patterns together", maxTotalPatterns)
+			}
 			files = append(files, file)
 		} else if firstErr == nil {
 			firstErr = err

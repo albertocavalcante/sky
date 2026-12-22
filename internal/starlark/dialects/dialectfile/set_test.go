@@ -270,6 +270,20 @@ func TestReadProject(t *testing.T) {
 	if files, err := ReadProject(dir, []string{"bad.pyi", "sub/a.pyi"}); err == nil || len(files) != 1 || files[0].Name != "a" {
 		t.Errorf("a good file after a bad one: %+v, %v", files, err)
 	}
+	// The limit for patterns is one for the whole project. Files up to it are returned,
+	// because skyfmt goes on with them.
+	var full []string
+	for i := range 3 {
+		name := fmt.Sprintf("p%d.pyi", i)
+		write(filepath.Join(dir, name), fmt.Sprintf("dialect(name = \"p%d\", files = [%s])", i, patterns(maxPatterns)))
+		full = append(full, name)
+	}
+	if files, err := ReadProject(dir, full[:2]); err != nil || len(files) != 2 {
+		t.Errorf("patterns at the limit: %d files, %v", len(files), err)
+	}
+	if files, err := ReadProject(dir, full); err == nil || len(files) != 2 || !strings.Contains(err.Error(), "p2.pyi:1:1: the dialect files have more than 200 file patterns together") {
+		t.Errorf("too many patterns: %d files, %v", len(files), err)
+	}
 	for _, tt := range tests {
 		_, err := ReadProject(dir, tt.names)
 		if err == nil || !strings.Contains(err.Error(), tt.want) {

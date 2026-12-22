@@ -203,7 +203,8 @@ project of someone else.
   symbolic links are followed. Only the file that you name with `--dialect` can be
   anywhere. A dialect file cannot name another file.
 - A file has at most 1 MB, 10,000 names and 100 patterns, and brackets are nested at
-  most 32 deep. A project has at most 32 files, and 8 can extend each other.
+  most 32 deep. A project has at most 32 files with 200 patterns together, and 8 files
+  can extend each other.
 - A mistake stops skycheck and skylint with the file, the line and the column.
 - In a Starlark file with thousands of misspelt names, only the first ones get a
   suggestion.
