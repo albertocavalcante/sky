@@ -14,7 +14,12 @@ hero:
       variant: minimal
 ---
 
+import { Aside } from '@astrojs/starlight/components';
 import ToolIndex from '../../components/ToolIndex.astro';
+
+<Aside type="caution" title="Sky is pre-release software">
+  Nothing is stable yet. Expect breaking changes to its commands, flags, output, settings, configuration files and Go packages, without a deprecation period.
+</Aside>
 
 ## The tools
 

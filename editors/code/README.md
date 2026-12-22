@@ -2,6 +2,10 @@
 
 Starlark language support with formatting, linting, and analysis
 
+> **This extension is a preview and not stable yet.** Like the rest of Sky, it is
+> pre-release software. Expect breaking changes to its settings and commands, and
+> to the `skyls` language server, without a deprecation period.
+
 ## Features
 
 - Syntax highlighting for starlark files
