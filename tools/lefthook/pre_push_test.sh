@@ -14,7 +14,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYST
 unset SKY_BAZEL_WRAPPER
 export HOOK_LOG="$tmp/log"
 mkdir -p "$tmp/bin"
-for tool in go bazel bun d2; do
+for tool in go bazel bun; do
   cat >"$tmp/bin/$tool" <<'TOOL'
 #!/bin/sh
 printf '%s %s\n' "${0##*/}" "$*" >>"$HOOK_LOG"
@@ -73,7 +73,7 @@ assert_push() {
 }
 
 printf 'docs\n' >>docs/website/README.md
-assert_push docs 'bun run build' docs/website/README.md
+assert_push docs $'bun run build\nbun run check' docs/website/README.md
 printf '\n// code\n' >>internal/pkg/source.go
 gofmt -w internal/pkg/source.go
 assert_push code $'bazel build //...\ngo test -race ./...' internal/pkg/source.go
@@ -88,7 +88,7 @@ assert_push workflow '' .github/workflows/ci.yml
 
 git switch -qc docs-update
 printf 'new branch docs\n' >>docs/website/README.md
-assert_push new-branch-docs 'bun run build' docs/website/README.md
+assert_push new-branch-docs $'bun run build\nbun run check' docs/website/README.md
 rmdir docs/website/node_modules
 printf 'without dependencies\n' >>docs/website/README.md
 assert_push no-doc-deps '' docs/website/README.md
@@ -106,7 +106,7 @@ mkdir -p docs/website/node_modules
 : >"$HOOK_LOG"
 # Git sets GIT_DIR for hooks run from a linked worktree. Checks must not see it.
 GIT_DIR="$repo/.git" lefthook run pre-push </dev/null
-expected=$'bazel build //...\nbun run build\ngo test -race ./...\nhook regression'
+expected=$'bazel build //...\nbun run build\nbun run check\ngo test -race ./...\nhook regression'
 [[ $(sort "$HOOK_LOG") == "$expected" ]] || {
   echo 'FAIL: manual run' >&2
   exit 1
