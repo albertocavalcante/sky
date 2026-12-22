@@ -156,6 +156,14 @@ func TestParseDots(t *testing.T) {
 				}
 			}
 		}
+		// These would be errors with a number for the dots too, but about a number
+		// that is not in the source.
+		for _, left := range []string{"a", "A", "Z", "_", "0x1", "\u00e9", "\"\"", "''"} {
+			src := "x: " + left + "... = 1\n"
+			if _, err := annotation.Parse(opts, "t.bzl", []byte(src), 0, rules); err == nil || strings.Contains(err.Error(), "float literal") {
+				t.Errorf("rules %v: %q: got %v, want an error about the dots", rules, src, err)
+			}
+		}
 		for _, src := range []string{"x: a[...] = 1\n", "x: a[..., b] = 1\n", "x: a[b,...] = 1\n", "x: a[ ... ] = 1\n"} {
 			if _, err := annotation.Parse(opts, "t.bzl", []byte(src), 0, rules); err != nil {
 				t.Errorf("rules %v: %q: %v", rules, src, err)
