@@ -28,6 +28,17 @@ func TestVerifyOrder(t *testing.T) {
 		{"integer", "x = 10\n", "x = 0x10\n", false},
 		{"octal", "x = 010\n", "x = 10\n", false},
 		{"float", "x = 1.5\n", "x = 1.25\n", false},
+		{"else and if", "if a:\n  b()\nelse:\n  if c:\n    d()\n  else:\n    if e:\n      f()\n", "if a:\n    b()\nelif c:\n    d()\nelif e:\n    f()\n", true},
+		{"else if", "if a:\n  b()\nelse if c:\n  d()\n", "if a:\n    b()\nelif c:\n    d()\n", true},
+		{"lost else", "if a:\n  b()\nelif c:\n  d()\n", "if a:\n    b()\nif c:\n    d()\n", false},
+		{"docstring after def", "def f(a = [b]): '''a\n  b'''\n", "def f(a = [b]):\n    \"\"\"a\nb\"\"\"\n", true},
+		{"string in a lambda", "x = lambda: 'a  b'\n", "x = lambda: 'a b'\n", false},
+		{"string in a parameter", "def f(a = {1: 'a  b'}): pass\n", "def f(a = {1: 'a b'}):\n    pass\n", false},
+		{"string after a def", "def f(): pass\nx = lambda: 'a  b'\n", "def f():\n    pass\n\nx = lambda: 'a b'\n", false},
+		{"star", "f(*a)\n", "f(a)\n", false},
+		{"two stars", "f(**a)\n", "f(*a)\n", false},
+		{"lost two stars", "f(**a)\n", "f(a)\n", false},
+		{"star in def", "def f(*, a): pass\n", "def f(a):\n    pass\n", false},
 		{"lost statement", "a()\nb()\n", "a()\n", false},
 	} {
 		err := verifyOrder([]byte(tc.src), []byte(tc.out), "test")

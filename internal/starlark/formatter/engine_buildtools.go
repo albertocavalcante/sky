@@ -89,9 +89,10 @@ func checkedOutput(src, out []byte, path string, kind filekind.Kind, format func
 	return out, nil
 }
 
-// loadsFirst reports whether the host of the file loads all files before it runs
-// the first statement. Then the order of loads does not matter. In Buck2, that
-// is DiceCalculationDelegate::prepare_eval.
+// loadsFirst reports whether the file is Bazel's or Buck2's. These load all files
+// before they run the first statement, so the order of loads does not matter. In
+// Buck2, that is DiceCalculationDelegate::prepare_eval. Only WORKSPACE files run
+// in parts, and in them upstream does not move loads to the top.
 func loadsFirst(kind filekind.Kind) bool { return kind.IsBazel() || kind.IsBuck() }
 
 // sameLines reports whether out is src, or src with other line endings. Such a

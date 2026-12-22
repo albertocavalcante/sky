@@ -53,13 +53,31 @@ func checkRandomProgram(src string, kind filekind.Kind) (problem string) {
 }
 
 // readProgram returns the tokens of src without commas and parentheses, which
-// formatting changes, and the number of the statement of each comment.
+// formatting changes, and the number of the statement of each comment. An elif is
+// read as an if in an else, and both count as one statement.
 func readProgram(src string) (code []string, comments map[string]int) {
 	tokens, _ := lexer.Lex([]byte(src))
 	comments = map[string]int{}
 	end, depth, statement := 0, 0, 0
+	elifs := []int{0} // by indentation, those that are open
+	closeElifs := func() {
+		last := &elifs[len(elifs)-1]
+		for ; *last > 0; *last-- {
+			code = append(code, fmt.Sprint(syntax.KindDedent))
+		}
+	}
+	lineStart := true
 	for _, token := range tokens {
 		if token.Text == "" && token.Kind != syntax.KindEOF {
+			switch token.Kind {
+			case syntax.KindNewline:
+				lineStart = true
+			case syntax.KindIndent:
+				elifs = append(elifs, 0)
+			case syntax.KindDedent:
+				closeElifs()
+				elifs = elifs[:len(elifs)-1]
+			}
 			if token.Kind != syntax.KindNewline {
 				code = append(code, fmt.Sprint(token.Kind)) // indentation
 			}
@@ -70,7 +88,8 @@ func readProgram(src string) (code []string, comments map[string]int) {
 		}
 		gap := src[end:token.Span.Start]
 		next := statement
-		if end == 0 || depth == 0 && strings.Contains(gap, "\n") {
+		isElif := token.Text == "if" && len(code) > 3 && slices.Equal(code[len(code)-3:], []string{"else", ":", fmt.Sprint(syntax.KindIndent)})
+		if end == 0 || depth == 0 && strings.Contains(gap, "\n") && !isElif {
 			next++
 		}
 		for i, line := range strings.Split(gap, "\n") {
@@ -82,6 +101,14 @@ func readProgram(src string) (code []string, comments map[string]int) {
 			}
 		}
 		statement, end = next, token.Span.End
+		if lineStart && token.Text == "elif" {
+			code = append(code, "else", ":", fmt.Sprint(syntax.KindIndent))
+			token.Text = "if"
+			elifs[len(elifs)-1]++
+		} else if lineStart && token.Text != "else" {
+			closeElifs()
+		}
+		lineStart = false
 		switch token.Text {
 		case "(", "[", "{":
 			depth++
@@ -234,8 +261,15 @@ func (r *randomSource) block(indent string, depth int) {
 			if r.IntN(2) == 0 {
 				r.WriteString(indent)
 				end("else:")
-				r.WriteString(indent + "    pass\n") // else and if print as elif
-				r.block(indent+"    ", depth-1)
+				if r.IntN(2) == 0 { // prints as elif
+					r.WriteString(indent + "    if ")
+					r.expr(1)
+					end(":")
+					r.block(indent+"        ", depth-1)
+				} else {
+					r.WriteString(indent + "    pass\n")
+					r.block(indent+"    ", depth-1)
+				}
 			}
 		}
 	}

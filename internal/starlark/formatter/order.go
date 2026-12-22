@@ -21,22 +21,24 @@ func verifyOrder(src, out []byte, path string) error {
 }
 
 // codeInOrder returns the tokens of src without the layout. Strings and numbers
-// are normalized, because the formatter changes how they are written. Commas
-// and semicolons are left out, and so are parentheses with something in them:
-// the printer writes not not a as not (not a).
+// are normalized, because the formatter changes how they are written. So is an
+// if that is alone in an else, which the printer writes as elif. Commas and
+// semicolons are left out, and so are parentheses with something in them: the
+// printer writes not not a as not (not a).
 func codeInOrder(src []byte) []string {
 	tokens, _ := lexer.Lex(src)
 	code := make([]string, 0, len(tokens))
-	indented, wasOpen := false, false
+	docstring := false // the next string, if any, is the first in a block
+	inDef, wasOpen, depth := false, false, 0
 	for _, token := range tokens {
 		text := token.Text
 		switch token.Kind {
 		case syntax.KindIndent:
-			indented = true
+			docstring = true
 			continue
 		case syntax.KindString:
 			if value, _, err := build.Unquote(text); err == nil {
-				if indented { // a docstring
+				if docstring {
 					value = strings.Join(strings.Fields(value), " ")
 				}
 				text = strconv.Quote(value)
@@ -53,7 +55,23 @@ func codeInOrder(src []byte) []string {
 		if text == "" || text == "," || text == ";" || token.Kind == syntax.KindNewline {
 			continue
 		}
-		indented = false
+		switch text {
+		case "def":
+			inDef = true
+		case "(", "[", "{":
+			depth++
+		case ")", "]", "}":
+			depth--
+		case "elif":
+			code = append(code, "else", ":")
+			text = "if"
+		case "if":
+			if len(code) > 0 && code[len(code)-1] == "else" { // buildtools accepts else if
+				code = append(code, ":")
+			}
+		}
+		docstring = inDef && depth == 0 && text == ":" // def f(): "Doc."
+		inDef = inDef && !docstring
 		open := text == "("
 		if !open && !(text == ")" && !wasOpen) {
 			code = append(code, text)
