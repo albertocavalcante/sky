@@ -507,8 +507,8 @@ func TestTypicalFileWork(t *testing.T) {
 			t.Fatalf("%s: findings=%+v err=%v", path, findings, err)
 		}
 		got := opCounts().minus(before)
-		if got.parses != 1 || got.fixes != 0 {
-			t.Errorf("%s: %+v, want one parse and no fix", path, got)
+		if got.checks > 20 || got.parses != 1 || got.fixes != 0 {
+			t.Errorf("%s: %+v, want few checks, one parse and no fix", path, got)
 		}
 	}
 }
@@ -593,12 +593,14 @@ func TestRulesConcurrentUse(t *testing.T) {
 	}
 }
 
-type ops struct{ parses, compares, fixes int64 }
+type ops struct{ checks, parses, compares, fixes int64 }
 
-func opCounts() ops { return ops{stats.parses.Load(), stats.compares.Load(), stats.fixes.Load()} }
+func opCounts() ops {
+	return ops{stats.checks.Load(), stats.parses.Load(), stats.compares.Load(), stats.fixes.Load()}
+}
 
 func (a ops) minus(b ops) ops {
-	return ops{a.parses - b.parses, a.compares - b.compares, a.fixes - b.fixes}
+	return ops{a.checks - b.checks, a.parses - b.parses, a.compares - b.compares, a.fixes - b.fixes}
 }
 
 func TestTrimCommonKeepsCRLFBoundaries(t *testing.T) {

@@ -2,6 +2,8 @@
 package buildtools
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -53,6 +55,9 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 			if insertsLoad(name) {
 				return mappedExternalFindings(f, readFile, fn)
 			}
+			if name == "deprecated-function" {
+				readFile = onlyDeprecated(readFile)
+			}
 			fileReader := warn.NewFileReader(readFile)
 			if name == "unnamed-macro" {
 				return unnamedMacroFindings(f, fileReader, fn)
@@ -71,6 +76,21 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 		return findings
 	}
 }
+
+// onlyDeprecated leaves out the files that cannot have a deprecated function.
+// Upstream parses each file that it gets, and ignores a file that it cannot read.
+func onlyDeprecated(readFile func(string) ([]byte, error)) func(string) ([]byte, error) {
+	return func(name string) ([]byte, error) {
+		data, err := readFile(name)
+		// An escape in a docstring can hide the word.
+		if err == nil && !bytes.Contains(data, []byte("Deprecated")) && !bytes.ContainsRune(data, '\\') {
+			return nil, errNotDeprecated
+		}
+		return data, err
+	}
+}
+
+var errNotDeprecated = errors.New("no deprecated function")
 
 // insertsLoad reports whether a rule's fix loads a symbol, and rewrites
 // native.<symbol> to <symbol>.
@@ -140,6 +160,9 @@ func newRule(name string) *linter.Rule {
 		ExceptDialects:    exceptDialects[name],
 		Run: func(pass *linter.Pass) (any, error) {
 			state := linter.Shared(pass, func() *fileState { return newFileState(pass.File, pass.Content) })
+			if !state.canReport(name) {
+				return nil, nil
+			}
 			findings, err := runWarning(state, name, buildtoolsCheck(name, pass.ReadFile))
 			if err != nil {
 				return nil, err
@@ -169,6 +192,7 @@ func newRule(name string) *linter.Rule {
 // detecting findings. Load insertion adds a nil placeholder statement, and
 // attr-cfg shifts a call's arguments in place.
 func runWarning(state *fileState, name string, check func(*build.File) []*warn.LinterFinding) ([]linter.Finding, error) {
+	stats.checks.Add(1)
 	tree, err := state.takeTree()
 	if err != nil {
 		return nil, fmt.Errorf("parsing for %s: %w", name, err)

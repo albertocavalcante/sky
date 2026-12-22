@@ -18,8 +18,9 @@ type fileState struct {
 	pristine *build.File // the shared tree, which no check may change
 	content  []byte
 
-	tree       *build.File  // see takeTree
-	orig       []build.Expr // the statements of the last tree as parsed
+	tree       *build.File     // see takeTree
+	orig       []build.Expr    // the statements of the last tree as parsed
+	features   map[string]bool // see canReport
 	nonUses    map[int]bool
 	natives    map[string]bool
 	suppressor *linter.SuppressionParser
@@ -35,6 +36,7 @@ func newFileState(pristine *build.File, content []byte) *fileState {
 // stats counts the adapter's expensive operations, so tests can check how much
 // work a file takes without relying on wall-clock time.
 var stats struct {
+	checks   atomic.Int64 // checks that ran
 	parses   atomic.Int64 // parses of a file for a check
 	compares atomic.Int64 // comparisons of a check's tree with the shared tree
 	fixes    atomic.Int64 // fix computations (findings that share an edit list share one)
