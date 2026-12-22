@@ -32,6 +32,8 @@ go_test(
     srcs = [
         "engine_buildtools_conditional_test.go",
         "engine_buildtools_guard_test.go",
+        "engine_cst_internal_test.go",
+        "engine_cst_verify_test.go",
         "engine_test.go",
         "formatter_test.go",
         "fuzz_test.go",
@@ -47,6 +49,7 @@ go_test(
     embed = [":formatter"],
     deps = [
         "//internal/starlark/filekind",
+        "@com_github_albertocavalcante_starlark_cst_go//parser",
         "@com_github_bazelbuild_buildtools//build",
         "@com_github_bazelbuild_buildtools//tables",
         "@net_starlark_go//starlark",

@@ -14,8 +14,8 @@ github.com/albertocavalcante/starlark-format-go v0.0.0-20261213163310-8c6b4eb019
 github.com/albertocavalcante/starlark-format-go v0.0.0-20261213163310-8c6b4eb01944/go.mod h1:mrrub0iD/zoAD7SjGkov/C82X4kHGlMXAg6U7BN6Cfo=
 github.com/albertocavalcante/starlark-go-x v0.0.0-20261107042442-29330a31ded8 h1:rncHH/5ACNGlMVZ8Rh0J50GEZz8yVgmf5+lvmPuKZwA=
 github.com/albertocavalcante/starlark-go-x v0.0.0-20261107042442-29330a31ded8/go.mod h1:Iue6g6iirlfLoVi/DYCi5/x0h/bAOuWF3dULTKpt2Vo=
-github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261213164635-177499f64f31 h1:+aplFWYOoobE5RKoNeUSGcfEi6SjxuOyyad5YB4n7B4=
-github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261213164635-177499f64f31/go.mod h1:WIwD0cq/AEtk5PfSutigoW45ASUc62xy7mwTLdYCESA=
+github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261221160744-d0979a769940 h1:bUogGfnocIL5SL94aRIHh8LlwepPlf6bHLkHcy/1sew=
+github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261221160744-d0979a769940/go.mod h1:WIwD0cq/AEtk5PfSutigoW45ASUc62xy7mwTLdYCESA=
 github.com/bazelbuild/buildtools v0.0.0-20251231073631-eb7356da6895 h1:EWOZOFbxzZX5jTNN+ddRKOyrhVzEaUHyTHl8/2LHXkw=
 github.com/bazelbuild/buildtools v0.0.0-20251231073631-eb7356da6895/go.mod h1:PLNUetjLa77TCCziPsz0EI8a6CUxgC+1jgmWv0H25tg=
 github.com/chzyer/logex v1.2.1 h1:XHDu3E6q+gdHgsdTPH6ImJMIp436vR6MPtH8gP05QzM=

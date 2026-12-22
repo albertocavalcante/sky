@@ -30,7 +30,7 @@ require (
 
 require (
 	github.com/albertocavalcante/cst-go v0.5.0 // indirect
-	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261213164635-177499f64f31 // indirect
+	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261221160744-d0979a769940 // indirect
 	github.com/golang/protobuf v1.5.0 // indirect
 	github.com/gostaticanalysis/analysisutil v0.7.1 // indirect
 	github.com/gostaticanalysis/comment v1.4.2 // indirect
