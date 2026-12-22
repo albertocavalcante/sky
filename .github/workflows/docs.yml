@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 0 # Starlight takes each page's "Last updated" date from git history
           persist-credentials: false
 
       - name: Setup Bun
@@ -45,6 +45,10 @@ jobs:
       - name: Install dependencies
         working-directory: docs/website
         run: bun install --frozen-lockfile
+
+      - name: Check page sources
+        working-directory: docs/website
+        run: bun run check
 
       - name: Build documentation
         working-directory: docs/website
