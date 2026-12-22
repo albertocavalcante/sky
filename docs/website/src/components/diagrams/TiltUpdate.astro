@@ -43,6 +43,6 @@ const reference =
 		<Box x={148} y={196} w={132} h={113} title="Full rebuild" lines={['builds the image', 'and deploys it', 'again']} />
 	</Fragment>
 	<Fragment slot="caption">
-		The first build is always a full one. After that, the <a href={reference}>steps in <code>live_update</code></a> decide which path a change takes. A <code>run()</code> step with a <code>trigger</code> applies only if a changed file matches the trigger. A file outside the build context of the image does nothing.
+		The first build is always a full one. After that, the <a href={reference}>steps in <code>live_update</code></a> decide which path a change takes. A <code>run()</code> step with a <code>trigger</code> applies only if a changed file matches the trigger. A change outside the build context of the image does not update it, but a change to the Tiltfile, or to a file it reads, runs the Tiltfile again.
 	</Fragment>
 </Diagram>
