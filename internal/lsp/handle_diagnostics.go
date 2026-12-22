@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
-	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
@@ -27,7 +26,7 @@ type checkerKey struct {
 func (s *Server) checkerFor(path string) *checker.Checker {
 	class := classify(s.classifier, path)
 	testEnv, isTest := predeclared.Skytest(path)
-	configNames, isConfig := skyconfig.PredeclaredNames(path)
+	configEnv, isConfig := predeclared.SkyConfig(path)
 	key := checkerKey{dialect: class.Dialect, kind: class.FileKind, test: isTest, config: isConfig}
 	s.checkerMu.Lock()
 	defer s.checkerMu.Unlock()
@@ -35,7 +34,7 @@ func (s *Server) checkerFor(path string) *checker.Checker {
 		return existing
 	}
 	env, _ := s.builtins.(builtins.EnvironmentProvider)
-	result := checker.New(checker.OptionsFor(env, class.Dialect, class.FileKind).WithEnvironment(testEnv).WithEnvironment(builtins.Environment{Names: configNames}))
+	result := checker.New(checker.OptionsFor(env, class.Dialect, class.FileKind).WithEnvironment(testEnv).WithEnvironment(configEnv))
 	if s.checkers == nil {
 		s.checkers = make(map[checkerKey]*checker.Checker)
 	}

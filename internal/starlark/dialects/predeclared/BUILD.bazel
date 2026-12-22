@@ -6,6 +6,7 @@ go_library(
         "data.go",
         "environment.go",
         "native_rules.go",
+        "skyconfig.go",
         "skytest.go",
         "syntax.go",
     ],

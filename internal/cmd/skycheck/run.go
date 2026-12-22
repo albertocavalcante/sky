@@ -416,9 +416,8 @@ func outputJSON(w io.Writer, result checker.Result) int {
 
 // newFileChecker returns a function that checks a file with the environment
 // the provider reports for the file's dialect and kind, plus the names skytest
-// binds if it is a test file, the names of sky's own config files, and the
-// extra names. Files with the same
-// environment share a checker.
+// binds if it is a test file, the names sky binds if it is one of its config
+// files, and the extra names. Files with the same environment share a checker.
 func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, extra []string) func(path string, src []byte) ([]checker.Diagnostic, error) {
 	type key struct {
 		dialect string
@@ -433,11 +432,11 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 			return nil, fmt.Errorf("classifying %s: %w", path, err)
 		}
 		testEnv, isTest := predeclared.Skytest(path)
-		configNames, isConfig := skyconfig.PredeclaredNames(path)
+		configEnv, isConfig := predeclared.SkyConfig(path)
 		k := key{class.Dialect, class.FileKind, isTest, isConfig}
 		c, ok := cache[k]
 		if !ok {
-			opts := checker.OptionsFor(p, k.dialect, k.kind).WithEnvironment(testEnv).WithEnvironment(builtins.Environment{Names: configNames})
+			opts := checker.OptionsFor(p, k.dialect, k.kind).WithEnvironment(testEnv).WithEnvironment(configEnv)
 			c = checker.New(opts.WithEnvironment(builtins.Environment{Names: extra}))
 			cache[k] = c
 		}
