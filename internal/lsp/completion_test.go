@@ -496,10 +496,10 @@ func TestCompletionLoadedBindings(t *testing.T) {
 	}
 }
 
-func TestMergeLoadedCompletions(t *testing.T) {
+func TestVisibleCompletions(t *testing.T) {
 	items := []protocol.CompletionItem{{Label: "print", Detail: "builtin"}, {Label: "other"}, {Label: "print", Detail: "provider"}, {Label: "module"}}
 	loaded := []protocol.CompletionItem{{Label: "print", Detail: "loaded symbol"}, {Label: "imported", Detail: "loaded symbol"}}
-	got := mergeLoadedCompletions(items, loaded)
+	got := visibleCompletions(items, loaded)
 	want := []protocol.CompletionItem{{Label: "other"}, {Label: "module"}, {Label: "print", Detail: "loaded symbol"}, {Label: "imported", Detail: "loaded symbol"}}
 	if !slices.EqualFunc(got, want, func(a, b protocol.CompletionItem) bool { return a.Label == b.Label && a.Detail == b.Detail }) {
 		t.Fatalf("got %+v, want %+v", got, want)

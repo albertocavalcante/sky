@@ -238,7 +238,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | Method | Support |
 |--------|---------|
 | `textDocument/hover` | Functions and globals in current file |
-| `textDocument/completion` | Keywords, builtins, modules, document symbols |
+| `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters and loaded names. A name is offered once, as the innermost binding |
 | `textDocument/definition` | Same-file bindings and resolvable loaded symbols within the workspace |
 | `textDocument/documentSymbol` | Functions and top-level assignments |
 | `textDocument/formatting` | Full document formatting |

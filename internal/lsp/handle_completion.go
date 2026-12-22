@@ -14,6 +14,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/query/index"
 )
 
 func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (any, error) {
@@ -67,17 +68,14 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 		// Complete keywords, builtins, and document symbols
 		// Use provider-aware keyword completions to avoid duplicates
 		providerItems := s.getProviderBuiltinCompletions(prefix, p.TextDocument.Uri)
-		items = slices.Concat(
+		items = visibleCompletions(
 			keywordCompletionsFiltered(prefix, providerItems),
 			providerItems,
 			getModuleCompletions(modules, prefix, bound),
-			getParameterCompletions(scope(), prefix),
 			s.getDocumentSymbolCompletions(docSnapshot, scope(), prefix),
+			getParameterCompletions(scope(), prefix),
+			getLoadedCompletions(scope(), prefix),
 		)
-		// A loaded binding shadows a builtin of the same name. Keep only
-		// the visible local binding, including when it is renamed by load().
-		loaded := getLoadedCompletions(scope(), prefix)
-		items = mergeLoadedCompletions(items, loaded)
 	}
 
 	if !snippetSupport {
@@ -421,21 +419,22 @@ func getParameterCompletions(scope *completionScope, prefix string) []protocol.C
 	return items
 }
 
-// mergeLoadedCompletions gives loaded bindings precedence over builtins and
-// modules of the same name without repeatedly scanning the completion list.
-func mergeLoadedCompletions(items, loaded []protocol.CompletionItem) []protocol.CompletionItem {
-	if len(loaded) == 0 {
-		return items
+// visibleCompletions joins groups ordered from the outermost scope to the
+// innermost and keeps one item for each label: the innermost, which shadows the
+// others.
+func visibleCompletions(groups ...[]protocol.CompletionItem) []protocol.CompletionItem {
+	seen := map[string]bool{}
+	for i, group := range slices.Backward(groups) {
+		var kept []protocol.CompletionItem
+		for _, item := range group {
+			if !seen[item.Label] {
+				seen[item.Label] = true
+				kept = append(kept, item)
+			}
+		}
+		groups[i] = kept
 	}
-	names := make(map[string]struct{}, len(loaded))
-	for _, item := range loaded {
-		names[item.Label] = struct{}{}
-	}
-	items = slices.DeleteFunc(items, func(item protocol.CompletionItem) bool {
-		_, exists := names[item.Label]
-		return exists
-	})
-	return append(items, loaded...)
+	return slices.Concat(groups...)
 }
 
 // getLoadedCompletions offers local load bindings visible at the cursor.
@@ -501,34 +500,29 @@ func (s *Server) getDocumentSymbolCompletions(doc *Document, scope *completionSc
 		f = scope.file
 	}
 
-	// Find all assignments and function definitions
+	// A later binding of a name replaces the earlier one.
+	byName := map[string]int{}
+	add := func(item protocol.CompletionItem) {
+		if !strings.HasPrefix(item.Label, prefix) || item.Label == prefix {
+			return
+		}
+		if i, exists := byName[item.Label]; exists {
+			items[i] = item
+			return
+		}
+		byName[item.Label] = len(items)
+		items = append(items, item)
+	}
 	for _, stmt := range f.Stmt {
 		switch st := stmt.(type) {
 		case *build.DefStmt:
-			// Add the function name itself as a completion
-			name := st.Name
-			if strings.HasPrefix(name, prefix) && name != prefix {
-				items = append(items, protocol.CompletionItem{
-					Label:            name,
-					Kind:             protocol.CompletionItemKindFunction,
-					Detail:           "function",
-					InsertText:       name + "($0)",
-					InsertTextFormat: protocol.InsertTextFormatSnippet,
-				})
-			}
+			add(completionItem(st.Name, protocol.CompletionItemKindFunction, "function", true))
 		case *build.AssignExpr:
-			if ident, ok := st.LHS.(*build.Ident); ok {
+			for _, ident := range index.AssignmentIdentifiers(st.LHS) {
 				if at, _ := ident.Span(); err != nil && at.Byte == scope.start {
 					continue // the placeholder
 				}
-				name := ident.Name
-				if strings.HasPrefix(name, prefix) && name != prefix {
-					items = append(items, protocol.CompletionItem{
-						Label:  name,
-						Kind:   protocol.CompletionItemKindVariable,
-						Detail: "variable",
-					})
-				}
+				add(completionItem(ident.Name, protocol.CompletionItemKindVariable, "variable", false))
 			}
 		}
 	}
