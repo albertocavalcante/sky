@@ -41,6 +41,7 @@ func TestParse(t *testing.T) {
 		{"nested lambda default", "def f(a = lambda b = lambda c, d: c, e = 1: b, g: int = 1): pass\n", []string{"int"}},
 		{"nested functions", "def f(a: A):\n    def g(b: B) -> C:\n        c: D = 1\n    return g\n", []string{"A", "B", "C", "D"}},
 		{"wide characters", "def f(é: int, b = \"é\", c: str = 1): pass\n", []string{"int", "str"}},
+		{"blocks", "if a:\n    x: A = 1\nelif b:\n    x: B = 1\nelse:\n    x: C = 1\nfor a in b:\n    x: D = 1\n", []string{"A", "B", "C", "D"}},
 		{"wide types", "def f(a: é, b: list[é], c: int): pass\n", []string{"é", "list[é]", "int"}},
 		{"nothing", "x = {a: b}\ny = lambda a: b\nz = a[b:c]\nfor a in b: c\nif lambda: a: b\n", nil},
 	} {
@@ -69,6 +70,9 @@ func TestParse(t *testing.T) {
 				t.Errorf("%s: types %q, want %q", tc.name, types, tc.types)
 			}
 			checkPositions(t, src, f.File)
+			if tree := annotationtest.Dump(f.File); strings.Count(tree, "ExprStmt") < len(tc.types) {
+				t.Errorf("%s: the tree lacks types: %s", tc.name, tree)
+			}
 		}
 	}
 }
@@ -90,10 +94,8 @@ func spanEnd(typ syntax.Expr, end syntax.Position) int {
 func checkPositions(t *testing.T, src string, f *syntax.File) {
 	t.Helper()
 	lines := strings.Split(src, "\n")
-	inLoad := map[syntax.Node]bool{}
 	syntax.Walk(f, func(n syntax.Node) bool {
-		if load, ok := n.(*syntax.LoadStmt); ok {
-			inLoad[load] = true
+		if _, ok := n.(*syntax.LoadStmt); ok {
 			return false
 		}
 		if id, ok := n.(*syntax.Ident); ok {

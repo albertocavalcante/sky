@@ -56,11 +56,22 @@ func TestChecksRestoreTheTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := string(build.FormatWithoutRewriting(f))
-	for _, name := range []string{"load", "unused-variable", "uninitialized", "redefined-variable"} {
+	for _, name := range []string{"load", "unused-variable", "uninitialized", "redefined-variable", "ctx-args"} {
 		buildtoolsCheck(name, nil)(f)
 		if after := string(build.FormatWithoutRewriting(f)); after != before {
 			t.Fatalf("%s changed the file:\n%s", name, after)
 		}
+	}
+}
+
+func TestFixSeesTypeOfAnnotatedArgs(t *testing.T) {
+	const src = "def _impl(ctx):\n    args: T = ctx.actions.args()\n    args.add(ctx.files.srcs, join_with = \",\")\n"
+	fixes := fixesOf(t, allRulesDriver(t), "f.bzl", src, "ctx-args")
+	if len(fixes) != 1 || fixes[0] == nil {
+		t.Fatalf("got %v, want one fix", fixes)
+	}
+	if got, want := applyOne(src, fixes[0]), strings.Replace(src, "args.add(", "args.add_joined(", 1); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
 

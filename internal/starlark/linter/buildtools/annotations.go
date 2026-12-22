@@ -13,7 +13,7 @@ import (
 // "x: int = 1" binds x.
 func annotated(name string, check func(*build.File) []*warn.LinterFinding) func(*build.File) []*warn.LinterFinding {
 	switch name {
-	case "load", "unused-variable", "uninitialized", "redefined-variable":
+	case "load", "unused-variable", "uninitialized", "redefined-variable", "ctx-args":
 	default:
 		return check
 	}

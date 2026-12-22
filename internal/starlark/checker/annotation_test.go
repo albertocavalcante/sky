@@ -81,6 +81,7 @@ func TestNamesInAnnotations(t *testing.T) {
 		{load + "def f(Loaded: int): pass\n", []string{`1:12 warning unused: loaded symbol "Loaded" is never used`}},
 		{"def f(x: strr): pass\n", []string{"1:10 error undefined: undefined: strr (did you mean str?)"}},
 		{"def f(*args: a, **kwargs: list[b]) -> c: pass\n", []string{"1:14 error undefined: undefined: a", "1:32 error undefined: undefined: b", "1:39 error undefined: undefined: c"}},
+		{load + "def f(a):\n    if a:\n        return 1\n    else:\n        x: Loaded = 1\n        return x\n", nil},
 		{"Later = str\ndef f(x: Later): pass\n", nil},
 		// A type belongs to the scope around the function.
 		{"def f(T, x: T): pass\n", []string{"1:13 error undefined: undefined: T"}},
