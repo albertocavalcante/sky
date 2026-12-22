@@ -344,12 +344,20 @@ func chosen(dialect, path string, kind filekind.Kind, configPath string) classif
 	switch {
 	case dialect == starlark || !builtIn(dialect):
 		class.FileKind = filekind.KindStarlark
-	case dialect == buck2 && (kind == filekind.KindBUILD || kind == filekind.KindUnknown && (buck2BuildName(filepath.Base(path)) || buck2PackageName(filepath.Base(path)))):
+	case dialect == buck2 && (kind == filekind.KindBUILD || Buck2BuildFile(path)):
 		class.FileKind = filekind.KindBUCK
 	case kind == filekind.KindBUILD:
 		class.FileKind = filekind.KindBUILD
 	}
 	return class
+}
+
+// Buck2BuildFile reports whether path has a name that only Buck2, of the dialects that Sky
+// has, uses for its build and package files.
+func Buck2BuildFile(path string) bool {
+	name := filepath.Base(path)
+	kind := filekind.FromFilename(name)
+	return kind == filekind.KindBUCK || kind == filekind.KindUnknown && (buck2BuildName(name) || buck2PackageName(name))
 }
 
 // buck2BuildName reports whether Buck2 projects use the name for build files. BUCK

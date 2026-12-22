@@ -3,6 +3,7 @@ package skycheck
 import (
 	"bytes"
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -35,6 +36,30 @@ func TestAnnotationsNeedADialect(t *testing.T) {
 	} {
 		if got := checkTree(t, files, flag); !slices.Equal(got, want) {
 			t.Errorf("%s:\ngot  %q\nwant %q", flag, got, want)
+		}
+	}
+}
+
+// Only Buck2 reads files with these names, and it takes no types in them. So another
+// dialect is no way out. A .bzl file keeps the hint, whatever its name starts with.
+func TestNoTypesHintForFilesOfOneTool(t *testing.T) {
+	const hint = "--dialect or the [dialect] config"
+	for name, want := range map[string]bool{
+		"PACKAGE": false, "BUCK_TREE": false, "TARGETS": false, "TARGETS.v2": false, "BUCK": false, "BUCK.v2": false,
+		"TARGETS.bzl": true, "PACKAGE.bzl": true, "a.star": true,
+	} {
+		for _, flag := range []string{"", "--dialect=buck2", "--dialect=starlark"} {
+			t.Chdir(t.TempDir())
+			if err := os.WriteFile(name, []byte("x: int = 1\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			args := slices.DeleteFunc([]string{flag, name}, func(arg string) bool { return arg == "" })
+			var stdout, stderr bytes.Buffer
+			RunWithIO(context.Background(), args, nil, &stdout, &stderr)
+			refused := strings.Contains(stdout.String(), "type annotations are not allowed")
+			if got := strings.Contains(stdout.String(), hint); got != (want && refused) || !want && !refused {
+				t.Errorf("%q %s: hint %v:\n%s%s", flag, name, got, stdout.String(), stderr.String())
+			}
 		}
 	}
 }
