@@ -41,6 +41,7 @@ func TestRewritesOutsideBazel(t *testing.T) {
 		{"continued line with CRLF", "local(\"\"\"docker build \\\r\n  .\"\"\")\r\n", "local(\"\"\"docker build \\\n  .\"\"\")\n", "local(\"\"\"docker build \\\n  .\"\"\")\n"},
 		{"string in a suite on one line", "if a: \"%s  %s\" % f()\n", "if a:\n    \"%s  %s\" % f()\n", "if a:\n    \"%s  %s\" % f()\n"},
 		{"string in a suite that is not a docstring", "if a:\"\"\"d\n\td\"\"\"\n", "if a:\n    \"\"\"d\n\td\"\"\"\n", "if a:\n    \"\"\"d\n\td\"\"\"\n"},
+		{"docstring with a joined line", "def f():\n  \"\"\"D.\n\n  a \\\n  b\n  \"\"\"\n", "def f():\n    \"\"\"D.\n\n    a \\\n    b\n    \"\"\"\n", "def f():\n    \"\"\"D.\n\n    a \\\n    b\n    \"\"\"\n"},
 		{"quotes and commas", "x = ['a',\n 1]\n", "x = [\n    \"a\",\n    1,\n]\n", "x = [\n    \"a\",\n    1,\n]\n"},
 		{"not", "x = not a in b\ny = not not a not  in b\n", "x = not a in b\ny = not not a not in b\n", "x = not a in b\ny = not not a not in b\n"},
 		{"division", "x = a / b // c\n", "", ""},

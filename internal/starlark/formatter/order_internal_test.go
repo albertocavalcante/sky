@@ -16,6 +16,8 @@ func TestVerifyProgram(t *testing.T) {
 	}{
 		{"layout", "x=[ 'a',0644 , .5 ];y=1.5E+3 # c\n", "x = [\n    \"a\",\n    0o644,\n    0.5,\n]\n\n# c\ny = 1.5e3\n", true},
 		{"docstring", "def f():\n  '''a\n    b'''\n  return 1\n", "def f():\n    \"\"\"a\n      b\"\"\"\n    return 1\n", true},
+		{"docstring with a joined line", "def f():\n  '''a \\\n  b'''\n", "def f():\n    \"\"\"a \\\n    b\"\"\"\n", true},
+		{"string with a joined line", "x = '''a \\\n  b'''\n", "x = \"\"\"a \\\n    b\"\"\"\n", false},
 		{"docstring text", "def f():\n  '''a'''\n  return 1\n", "def f():\n    \"\"\"b\"\"\"\n    return 1\n", false},
 		{"string", "x = 'a  b'\n", "x = 'a b'\n", false},
 		{"bytes", "x = b'a'\n", "x = 'a'\n", false},

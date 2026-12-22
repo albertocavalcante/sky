@@ -39,20 +39,13 @@ func verifyProgram(src, out []byte, path string, kind filekind.Kind) error {
 }
 
 // programTree returns the syntax tree of src as text. The formatter indents
-// docstrings again, so their indentation does not count.
+// docstrings again, so whitespace in strings that are statements does not count.
 func programTree(src []byte, path string) (string, error) {
 	f, err := annotation.Parse(&syntax.FileOptions{}, path, src, 0)
 	if err != nil {
 		return "", err
 	}
-	for _, doc := range sametree.Docstrings(f.File) {
-		lines := strings.Split(doc.Value.(string), "\n")
-		for i, line := range lines {
-			lines[i] = strings.TrimSpace(line)
-		}
-		doc.Value = strings.Join(lines, "\n")
-	}
-	return sametree.Dump(f.Stmts), nil
+	return sametree.Dump(f.Stmts, sametree.Options{IgnoreStringStatementSpace: true}), nil
 }
 
 // sameStatementOrder reports whether the top-level statements of src and out

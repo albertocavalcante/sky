@@ -86,13 +86,26 @@ func parseTree(src string, sorted bool) (*tree, error) {
 		return nil, err
 	}
 	t := &tree{}
-	for _, doc := range sametree.Docstrings(f) {
-		t.strings = append(t.strings, doc.Value.(string))
-		doc.Value = "docstring"
+	takeDoc := func(body []syntax.Stmt) {
+		if len(body) == 0 {
+			return
+		}
+		if stmt, ok := body[0].(*syntax.ExprStmt); ok {
+			if text, ok := stmt.X.(*syntax.Literal); ok && text.Token == syntax.STRING {
+				t.strings = append(t.strings, text.Value.(string))
+				text.Value = "docstring"
+			}
+		}
 	}
+	takeDoc(f.Stmts)
 	syntax.Walk(f, func(n syntax.Node) bool {
-		if n, ok := n.(*syntax.DictExpr); ok && sorted {
-			slices.SortFunc(n.List, func(a, b syntax.Expr) int { return strings.Compare(sametree.Dump(a), sametree.Dump(b)) })
+		switch n := n.(type) {
+		case *syntax.DefStmt:
+			takeDoc(n.Body)
+		case *syntax.DictExpr:
+			if sorted {
+				slices.SortFunc(n.List, func(a, b syntax.Expr) int { return strings.Compare(dump(a), dump(b)) })
+			}
 		}
 		return true
 	})
@@ -113,9 +126,12 @@ func parseTree(src string, sorted bool) (*tree, error) {
 	}
 	slices.Sort(t.names)
 	t.names = slices.Compact(t.names)
-	t.rest = strings.Split(sametree.Dump(stmts), "\n")
+	t.rest = strings.Split(dump(stmts), "\n")
 	return t, nil
 }
+
+// dump is strict: a docstring that is indented again must be reported (#481).
+func dump(v any) string { return sametree.Dump(v, sametree.Options{}) }
 
 func TestChanges(t *testing.T) {
 	for _, test := range []struct{ before, after, want string }{
@@ -128,6 +144,7 @@ func TestChanges(t *testing.T) {
 		{"x = {1: 0, 2: 0}", "x = {2: 0, 1: 0}", "the syntax tree changes"},
 		{"x = 1", "x = 1\npass", "the syntax tree changes"},
 		{"x = 1", "", "the syntax tree changes"},
+		{"x = 1\n'a  b'", "x = 1\n'a b'", "the syntax tree changes"},
 		{"x = 1", "x = ", "the result does not parse"},
 		{"load('a', 'b')", "load('a', 'c')", "the loaded names change"},
 		{"load('a', 'b')\nx = 1", "x = 1\nload('a', 'b')", "loads are moved"},
