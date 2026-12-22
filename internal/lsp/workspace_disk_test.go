@@ -56,10 +56,6 @@ func TestDefinitionFollowsDiskWithoutEvents(t *testing.T) {
 		"textDocument": map[string]any{"uri": pathToURI(lib)}, "text": "#\n#\n#\ndef foo():\n    pass\n"})
 	wantDefinition(t, s, root, "saved", "lib.bzl:3")
 	createTestFile(t, root, "lib.bzl", "#\ndef foo():\n    pass\n")
-	later := time.Now().Add(time.Second) // file systems round times
-	if err := os.Chtimes(lib, later, later); err != nil {
-		t.Fatal(err)
-	}
 	wantDefinition(t, s, root, "edited after a save", "lib.bzl:1")
 	wantSymbols(t, s, "foo", "foo")
 
@@ -67,8 +63,112 @@ func TestDefinitionFollowsDiskWithoutEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantDefinition(t, s, root, "deleted", "main.bzl:0")
+	wantSymbols(t, s, "foo")
 	createTestFile(t, root, "lib.bzl", "#\n#\ndef foo():\n    pass\n")
 	wantDefinition(t, s, root, "created again", "lib.bzl:2")
+}
+
+// A save says what the editor wrote, not what is on disk by the time of a lookup.
+func TestDefinitionAfterSaveFollowsDisk(t *testing.T) {
+	const old, saved = "def foo():\n    pass\n", "#\n#\ndef foo():\n    pass\n"
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, root, lib string)
+		want   string
+		listed bool // whether workspace/symbol still has foo after the lookup
+	}{
+		{"kept", func(*testing.T, string, string) {}, "lib.bzl:2", true},
+		{"deleted", func(t *testing.T, _, lib string) { must(t, os.RemoveAll(filepath.Dir(lib))) }, "main.bzl:0", false},
+		{"parent is a file", func(t *testing.T, root, lib string) {
+			must(t, os.RemoveAll(filepath.Dir(lib)))
+			createTestFile(t, root, "pkg", "")
+		}, "none", false}, // the load itself no longer resolves
+		{"older and shorter", func(t *testing.T, root, lib string) {
+			createTestFile(t, root, "pkg/lib.bzl", old)
+			must(t, os.Chtimes(lib, time.Unix(1e9, 0), time.Unix(1e9, 0)))
+		}, "lib.bzl:0", true},
+		{"older and as long", func(t *testing.T, root, lib string) {
+			createTestFile(t, root, "pkg/lib.bzl", "#\ndef foo():\n    pass\n#\n")
+			must(t, os.Chtimes(lib, time.Unix(1e9, 0), time.Unix(1e9, 0)))
+		}, "lib.bzl:1", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const main = "load(\"//pkg:lib.bzl\", \"foo\")\nfoo()\n"
+			root := t.TempDir()
+			lib := filepath.Join(root, "pkg", "lib.bzl")
+			createTestFile(t, root, "main.bzl", main)
+			createTestFile(t, root, "pkg/lib.bzl", old)
+			s := openFolders(t, pathToURI(root))
+			openDoc(s, pathToURI(filepath.Join(root, "main.bzl")), main)
+			createTestFile(t, root, "pkg/lib.bzl", saved)
+			callLSP(t, s, "textDocument/didSave", map[string]any{
+				"textDocument": map[string]any{"uri": pathToURI(lib)}, "text": saved})
+			tc.change(t, root, lib)
+			wantDefinition(t, s, root, "first lookup", tc.want)
+			wantDefinition(t, s, root, "second lookup", tc.want)
+			if got := s.workspace.FindDefinitionInFile("foo", lib); (got != nil) != tc.listed {
+				t.Errorf("index finds %v, want found %v", got, tc.listed)
+			}
+			if tc.listed {
+				wantSymbols(t, s, "foo", "foo")
+			} else {
+				wantSymbols(t, s, "foo")
+			}
+		})
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Each part of the comparison with the known file matters alone.
+func TestDefinitionComparesWholeFileState(t *testing.T) {
+	stamp := time.Unix(1_500_000_000, 0)
+	for _, tc := range []struct {
+		name, content, want string
+		modified            time.Time
+		replace             bool
+	}{
+		{"size", "#\n#\ndef foo():\n    pass\n", "lib.bzl:2", stamp, false},
+		{"time", "#\ndef foo():\n    pass\n", "lib.bzl:1", stamp.Add(-time.Hour), false},
+		{"file", "#\ndef foo():\n    pass\n", "lib.bzl:1", stamp, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, root := diskWorkspace(t, "def foo():\n    pass\n#\n")
+			lib := filepath.Join(root, "lib.bzl")
+			must(t, os.Chtimes(lib, stamp, stamp))
+			wantDefinition(t, s, root, "before", "lib.bzl:0")
+			target := lib
+			if tc.replace {
+				target += ".new"
+			}
+			must(t, os.WriteFile(target, []byte(tc.content), 0o644))
+			must(t, os.Chtimes(target, tc.modified, tc.modified))
+			if tc.replace {
+				must(t, os.Rename(target, lib))
+			}
+			wantDefinition(t, s, root, "after", tc.want)
+		})
+	}
+}
+
+// A lookup reads only files that the scan would index.
+func TestDefinitionSkipsFilesOutsideTheIndexPolicy(t *testing.T) {
+	root := t.TempDir()
+	w := NewWorkspaceIndex(root)
+	for name, want := range map[string]bool{"a.bzl": true, ".hidden/a.bzl": false, "notes.txt": false} {
+		createTestFile(t, root, name, "foo = 1\n")
+		if got := w.FindDefinitionInFile("foo", filepath.Join(root, name)); (got != nil) != want {
+			t.Errorf("%s: definition %v, want found %v", name, got, want)
+		}
+	}
+	if got := len(w.Search("foo")); got != 1 {
+		t.Errorf("%d symbols, want 1", got)
+	}
 }
 
 func TestDefinitionFindsFileCreatedAfterScan(t *testing.T) {

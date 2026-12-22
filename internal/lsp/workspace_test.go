@@ -732,6 +732,7 @@ func TestSaveWinsAgainstStartupScan(t *testing.T) {
 	if len(ws.Search("ignored")) != 0 {
 		t.Fatal("save bypassed workspace discovery restrictions")
 	}
+	createTestFile(t, root, "defs.bzl", "answer = 0\n")
 	s.indexSavedDocument(uri, "answer = 1\n")
 	done := make(chan struct{})
 	go func() {
@@ -1065,6 +1066,7 @@ func TestWatchedDeleteChurn(t *testing.T) {
 	s.buildWorkspaceIndexSync()
 	w := s.workspace
 	keep := filepath.Join(root, "keep.bzl")
+	createTestFile(t, root, "keep.bzl", "keep = 1\n")
 	s.indexSavedDocument(pathToURI(keep), "keep = 1\n")
 	var changes []map[string]any
 	for i := range 10000 {

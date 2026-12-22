@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 
 	"github.com/bazelbuild/buildtools/build"
 
@@ -132,17 +131,13 @@ type indexedFile struct {
 // indexedContent is what the index knows about one version of a file.
 type indexedContent struct {
 	symbols []SymbolDef
-	info    os.FileInfo // the file on disk with this content, if known
-	savedAt time.Time   // when the editor reported this content as saved
+	info    os.FileInfo // the file this was read from, nil for an editor save
 }
 
-// current reports whether a file on disk still has this content. A save tells
-// nothing about the file, so one that was not modified since then is accepted.
+// current reports whether a file on disk still has this content. That is never
+// known for a save, which says nothing about the file.
 func (c indexedContent) current(info os.FileInfo) bool {
-	if c.info == nil {
-		return !c.savedAt.IsZero() && !info.ModTime().After(c.savedAt)
-	}
-	return os.SameFile(c.info, info) && c.info.Size() == info.Size() && c.info.ModTime().Equal(info.ModTime())
+	return c.info != nil && os.SameFile(c.info, info) && c.info.Size() == info.Size() && c.info.ModTime().Equal(info.ModTime())
 }
 
 // SymbolDef represents a symbol definition in the workspace.
@@ -339,9 +334,8 @@ func (s *Server) indexSavedDocument(uri, content string) {
 		return
 	}
 	if path := w.workspacePath(uri); path != "" {
-		savedAt := time.Now()
 		w.publish(path, sync.OnceValue(func() indexedContent {
-			return indexedContent{symbols: w.fileSymbols(path, content), savedAt: savedAt}
+			return indexedContent{symbols: w.fileSymbols(path, content)}
 		}), nil)
 	}
 }
@@ -360,7 +354,6 @@ func (w *WorkspaceIndex) readSymbols(root *os.Root, path, rel string, known inde
 		return indexedContent{}, err
 	}
 	if known.current(info) {
-		known.info = info
 		return known, nil
 	}
 	if !info.Mode().IsRegular() {
@@ -518,12 +511,17 @@ func (w *WorkspaceIndex) FindDefinitionInFile(name, path string) *protocol.Locat
 	content, err := w.readDisk(path, known)
 	switch {
 	case err == nil:
-		if !ok || known.info == nil || !known.current(content.info) {
+		if !known.current(content.info) {
 			w.storeRefreshed(path, content, snap)
 		}
-	case errors.Is(err, os.ErrNotExist) && known.info != nil:
-		return nil // deleted since it was read
-	default:
+	case errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+		// The file is gone. An empty entry hides it from Search, and keeps a
+		// scan that read it earlier from bringing it back.
+		if ok {
+			w.storeRefreshed(path, indexedContent{}, snap)
+		}
+		return nil
+	default: // not readable now
 		content = known
 	}
 	for _, def := range content.symbols {
