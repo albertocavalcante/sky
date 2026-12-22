@@ -5,7 +5,7 @@ description: Introduction to the Starlark programming language
 
 import { Aside, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-**Starlark** is a configuration language designed by Google, originally for [Bazel](https://bazel.build/). It features Python-like syntax with deterministic evaluation, making it ideal for build systems and configuration.
+**Starlark** is a configuration language designed by Google, originally for [Bazel](https://bazel.build/). Its syntax looks like Python, and its evaluation is deterministic. This page shows what the language guarantees, a short example, and how it differs from Python.
 
 ## Key Features
 
@@ -24,7 +24,7 @@ import { Aside, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
   </Card>
 </CardGrid>
 
-These are [design principles of the language](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/README.md?plain=1#L32-L45). They hold for what the language itself has. Hosts add more: a Tiltfile, for example, can run commands with [`local()`](https://docs.tilt.dev/api.html#api.local).
+These are [design principles of the language](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/README.md?plain=1#L32-L45). They hold for what the language itself has. Hosts add more: a Tiltfile, for example, can run commands with [`local()`](https://docs.tilt.dev/api.html#api.local). So read what a host adds before you run a file that you do not trust.
 
 <Aside type="caution">
 To run code that you do not trust, also limit its time and memory. A program can [use up all of both](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/README.md?plain=1#L115-L123), and the README of starlark-go warns about code from an untrusted source for that reason.
@@ -62,12 +62,7 @@ print(greet(", ".join(adults)))  # Hello, Alice, Bob!
 
 ## Who Uses Starlark?
 
-- **[Bazel](https://bazel.build/)** - Google's build system
-- **[Buck2](https://buck2.build/)** - Meta's build system
-- **[Tilt](https://tilt.dev/)** - Kubernetes development
-- **[Drone CI](https://drone.io/)** - Continuous integration
-- **[Kurtosis](https://kurtosis.com/)** - Packaging and launching blockchain infrastructure, as [its repository](https://github.com/kurtosis-tech/kurtosis) says
-- **[ytt](https://carvel.dev/ytt/)** - YAML templating
+Build systems such as [Bazel](/sky/starlark/bazel/) and [Buck2](/sky/starlark/buck2/), and tools for deployment, configuration and CI. [Use Cases](/sky/starlark/use-cases/) lists them.
 
 ## Differences from Python
 

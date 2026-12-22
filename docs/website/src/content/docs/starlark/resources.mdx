@@ -5,7 +5,7 @@ description: Official documentation, tools, and community resources
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-Curated resources for learning and working with Starlark.
+Find the specification, the implementations, developer tools, libraries and places to ask.
 
 ## Official Resources
 
@@ -30,7 +30,7 @@ Curated resources for learning and working with Starlark.
 | [starlark-rust](https://github.com/facebook/starlark-rust) | Rust | Meta |
 | [starlark (Java)](https://github.com/bazelbuild/bazel/tree/master/src/main/java/net/starlark/java) | Java | Bazel team. Copybara uses it too |
 
-*[starlark-go-x](https://github.com/albertocavalcante/starlark-go-x) is an experimental fork of starlark-go exploring additional features.*
+Sky uses [starlark-go-x](/sky/starlark-go-x/overview/), a fork of starlark-go with coverage hooks.
 
 ## Developer Tools
 
@@ -39,7 +39,7 @@ Curated resources for learning and working with Starlark.
 | Tool | Description |
 |------|-------------|
 | **[Sky](https://github.com/albertocavalcante/sky)** | Full toolkit: lint, format, test, coverage |
-| [Buildifier](https://github.com/bazelbuild/buildtools) | Bazel's formatter and linter for BUILD and .bzl files |
+| [Buildifier](https://github.com/bazel-contrib/buildtools) | Bazel's formatter and linter for BUILD and .bzl files |
 | [Starpls](https://github.com/withered-magic/starpls) | Language server for IDE support |
 
 ### Documentation
@@ -62,9 +62,9 @@ Curated resources for learning and working with Starlark.
 
 | Library | Description |
 |---------|-------------|
-| [Starlib](https://github.com/qri-io/starlib) | Standard library extensions |
+| [Starlib](https://github.com/qri-io/starlib) | Standard library extensions. Last push in December 2023 |
 | [Starlet](https://github.com/1set/starlet) | Wrapper with module system |
-| [starlark-go-nethttp](https://github.com/pcj/starlark-go-nethttp) | HTTP utilities |
+| [starlark-go-nethttp](https://github.com/pcj/starlark-go-nethttp) | HTTP utilities. Last push in September 2020 |
 | [starlark-re](https://github.com/magnetde/starlark-re) | Regular expressions |
 
 ### Configuration Tools
@@ -99,13 +99,4 @@ Curated resources for learning and working with Starlark.
 
 ## Projects Using Starlark
 
-| Project | Use Case |
-|---------|----------|
-| [Bazel](https://bazel.build/) | Build system |
-| [Buck2](https://buck2.build/) | Build system |
-| [Tilt](https://tilt.dev/) | Kubernetes development |
-| [Skycfg](https://github.com/stripe/skycfg) | Protobuf configuration (Stripe) |
-| [Drone CI](https://drone.io/) | CI/CD pipelines |
-| [Kurtosis](https://kurtosis.com/) | Short-lived dev and test stacks |
-| [Copybara](https://github.com/google/copybara) | Code transformation |
-| [Isopod](https://github.com/cruise-automation/isopod) | Kubernetes config |
+See [Use Cases](/sky/starlark/use-cases/) for the tools and where to read about each.
