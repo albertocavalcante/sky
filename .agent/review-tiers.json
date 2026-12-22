@@ -5,7 +5,6 @@
     "internal/plugins/install*",
     "internal/plugins/store*",
     "internal/protocol/*",
-    "tools/sync-protocol/*",
     "internal/cmd/*/run.go",
     "internal/ci/*",
     "internal/atomicfile/*",
