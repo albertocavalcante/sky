@@ -3,8 +3,8 @@ package buildtools
 import (
 	"slices"
 
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/warn"
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/warn"
 )
 
 // annotated makes a check see type annotations as other code. Upstream does not

@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // keepComments prepares f for [build.Rewrite], which merges loads of one file
@@ -227,7 +227,7 @@ func keepHeaderComments(f *build.File, undo *[]func()) {
 		case *build.ForStmt:
 			move(e.Body, e.X)
 		case *build.DefStmt:
-			colon := e.ColonPos
+			colon := colonPos(e)
 			var comments build.Comments
 			comments.Before = take(e.Body, func(c build.Comment) bool { return c.Token != "" && c.Start.Byte < colon.Byte })
 			comments.Suffix = take(e.Body, func(c build.Comment) bool { return c.Start.Line == colon.Line && colon.Line != 0 })
@@ -250,8 +250,8 @@ func keepHeaderComments(f *build.File, undo *[]func()) {
 func takeDefComments(f *build.File, undo *[]func()) {
 	defs := map[int]*build.DefStmt{} // by the line of the colon
 	build.Walk(f, func(e build.Expr, _ []build.Expr) {
-		if def, ok := e.(*build.DefStmt); ok && len(def.Params) == 0 && def.ColonPos.Line != 0 {
-			defs[def.ColonPos.Line] = def
+		if def, ok := e.(*build.DefStmt); ok && len(def.Params) == 0 && colonPos(def).Line != 0 {
+			defs[colonPos(def).Line] = def
 		}
 	})
 	if len(defs) == 0 {
@@ -261,7 +261,7 @@ func takeDefComments(f *build.File, undo *[]func()) {
 		for i := len(*comments) - 1; i >= 0; i-- {
 			c := (*comments)[i]
 			def := defs[c.Start.Line]
-			if def == nil || c.Start.Byte < def.ColonPos.Byte || end.Byte > def.StartPos.Byte {
+			if def == nil || c.Start.Byte < colonPos(def).Byte || end.Byte > def.StartPos.Byte {
 				continue
 			}
 			old := *comments
@@ -281,6 +281,16 @@ func takeDefComments(f *build.File, undo *[]func()) {
 	})
 }
 
+// colonPos returns the position of the colon of def, or none for a def that no
+// parser made.
+func colonPos(def *build.DefStmt) build.Position {
+	if def.ColonPos == nil {
+		return build.Position{}
+	}
+	start, _ := def.ColonPos.Span()
+	return start
+}
+
 // addParam gives def one more parameter, a nameless one of which only the
 // comments and the comma before it are printed.
 func addParam(def *build.DefStmt, comments build.Comments, undo *[]func()) {
@@ -288,7 +298,7 @@ func addParam(def *build.DefStmt, comments build.Comments, undo *[]func()) {
 	*undo = append(*undo, func() { def.Params = params })
 	param := &build.Ident{Comments: comments}
 	if len(params) > 0 {
-		param.NamePos = def.ColonPos // on a line of its own
+		param.NamePos = colonPos(def) // on a line of its own
 	}
 	def.Params = append(slices.Clone(params), param)
 }
@@ -559,7 +569,11 @@ func keepAliasComments(load *build.LoadStmt, undo *[]func()) {
 func lineHolder(e build.Expr, stack []build.Expr) build.Expr {
 	for i, parent := range slices.Backward(stack) {
 		switch p := parent.(type) {
-		case *build.File, *build.DefStmt, *build.ListExpr, *build.SetExpr, *build.DictExpr, *build.ParenExpr, *build.Comprehension:
+		case *build.DefStmt:
+			if e != p.Type && e != p.TypeParams && e != p.ParamsEnd && e != p.ColonPos {
+				return e
+			}
+		case *build.File, *build.ListExpr, *build.SetExpr, *build.DictExpr, *build.ParenExpr, *build.Comprehension:
 			return e
 		case *build.TupleExpr:
 			if !p.NoBrackets {

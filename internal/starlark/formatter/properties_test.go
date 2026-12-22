@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/tables"
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/tables"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
@@ -249,7 +249,7 @@ func commentHas(x build.Expr, text string) bool {
 }
 
 // markSortable mirrors the sorting decisions of build.Rewrite (rewrite.go,
-// sortStringList walk) for buildtools v0.0.0-20251231073631-eb7356da6895.
+// sortStringList walk) for buildtools v10.3.0.
 func markSortable(f *build.File, c *canonizer) {
 	markLists := func(e build.Expr, dedupOnly bool) {
 		build.Walk(e, func(x build.Expr, _ []build.Expr) {

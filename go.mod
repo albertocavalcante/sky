@@ -11,7 +11,7 @@ require (
 	github.com/albertocavalcante/starlark-cst-go v0.0.0-20261222161758-c06103c9d726
 	github.com/albertocavalcante/starlark-format-go v0.0.0-20261222155302-42d0101386e9
 	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261222160024-1a31a8b79d35
-	github.com/bazelbuild/buildtools v0.0.0-20251231073631-eb7356da6895
+	github.com/bazel-contrib/buildtools/v10 v10.3.0
 	github.com/chzyer/readline v1.5.1
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/gofrs/flock v0.13.0
@@ -30,7 +30,7 @@ require (
 
 require (
 	github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d // indirect
-	github.com/golang/protobuf v1.5.0 // indirect
+	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/gostaticanalysis/analysisutil v0.7.1 // indirect
 	github.com/gostaticanalysis/comment v1.4.2 // indirect
 	golang.org/x/mod v0.41.0 // indirect

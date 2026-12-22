@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // everyNode has every type of node that the parser makes.
@@ -15,8 +15,9 @@ load(":a.bzl", "a", b = "c")  # suffix
 
 x = f(a.b[1], ["l"]) + [i for i in {"k": 2} if i][1:2:3]
 y: int = {1, (2), not 3} if x else (4, 5)
+type T[A] = B[A, ...]
 
-def f(p, q: list[int] = 1, *args, **kw) -> int:
+def f[C](p, q: list[int] = 1, *args, **kw) -> int:
     for i in p:
         if i:
             break
@@ -111,7 +112,8 @@ func TestSameFileSeesEveryField(t *testing.T) {
 		&build.IfClause{}, &build.KeyValueExpr{}, &build.DictExpr{}, &build.ListExpr{}, &build.SetExpr{},
 		&build.TupleExpr{}, &build.UnaryExpr{}, &build.BinaryExpr{}, &build.AssignExpr{}, &build.ParenExpr{},
 		&build.SliceExpr{}, &build.IndexExpr{}, &build.LambdaExpr{}, &build.ConditionalExpr{}, &build.LoadStmt{},
-		&build.DefStmt{}, &build.ReturnStmt{}, &build.ForStmt{}, &build.IfStmt{},
+		&build.DefStmt{}, &build.ReturnStmt{}, &build.ForStmt{}, &build.IfStmt{}, &build.End{},
+		&build.TypeAppExpr{}, &build.EllipsisExpr{}, &build.TypeAliasStmt{},
 	} {
 		if !seen[reflect.TypeOf(node).Elem()] {
 			t.Errorf("everyNode has no %T", node)

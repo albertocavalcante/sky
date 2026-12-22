@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/mdfence"
 	"github.com/albertocavalcante/sky/internal/protocol"

@@ -12,7 +12,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/tools/extract-bazel-builtins/inspect-source",
     visibility = ["//visibility:private"],
     deps = [
-        "@com_github_bazelbuild_buildtools//build_proto",
+        "@com_github_bazel_contrib_buildtools_v10//build_proto",
         "@org_golang_google_protobuf//proto",
     ],
 )

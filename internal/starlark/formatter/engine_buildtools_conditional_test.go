@@ -237,7 +237,7 @@ func TestCommentedConditionalAtAnEnd(t *testing.T) {
 		{"dict comprehension", "x = {a if b else\n     c if d else e  # why\n     : f for f in g}\nfoo(b = first(), a = second())\n", ""},
 		{"innermost", "x = (f(1,2) if a else (b  # why\n     if c else d))\n", "x = (f(1, 2) if a else (b  # why\n     if c else d))\n"},
 		{"block", "def f():\n  if a:\n    x=a[\n    b\n    if c\n    else d  # d\n    ]\n", "\ndef f():\n    if a:\n        x = a[\n        b\n        if c\n        else d  # d\n        ]\n"},
-		{"parameter", "def f(a = b  # b\n      if c\n      else d  # d\n      ):\n    x=1\n", "\ndef f(a = b  # b\n      if c\n      else d):  # d\n    x = 1\n"},
+		{"parameter", "def f(a = b  # b\n      if c\n      else d  # d\n      ):\n    x=1\n", "\ndef f(\n        a = b  # b\n              if c\n              else d,  # d\n):\n    x = 1\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.want == "" {

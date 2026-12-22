@@ -1,6 +1,6 @@
 package types
 
-import "github.com/bazelbuild/buildtools/build"
+import "github.com/bazel-contrib/buildtools/v10/build"
 
 // Scope records the names bound by one Starlark block and its enclosing
 // blocks, so that inference does not mistake a user binding for a builtin.
@@ -62,6 +62,8 @@ func (s *Scope) bindStmts(stmts []build.Expr) {
 		switch stmt := stmt.(type) {
 		case *build.AssignExpr:
 			s.bindTarget(stmt.LHS)
+		case *build.TypedIdent: // a declaration without a value: x: int
+			s.bindTarget(stmt)
 		case *build.DefStmt:
 			// The body is a separate block.
 			s.names[stmt.Name] = true
@@ -97,7 +99,7 @@ func (s *Scope) bindTarget(target build.Expr) {
 	case *build.Ident:
 		s.names[target.Name] = true
 	case *build.TypedIdent:
-		s.names[target.Ident.Name] = true
+		s.bindTarget(target.Ident)
 	case *build.ParenExpr:
 		s.bindTarget(target.X)
 	case *build.TupleExpr:

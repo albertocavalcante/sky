@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	buildpb "github.com/bazelbuild/buildtools/build_proto"
+	buildpb "github.com/bazel-contrib/buildtools/v10/build_proto"
 	"google.golang.org/protobuf/proto"
 )
 

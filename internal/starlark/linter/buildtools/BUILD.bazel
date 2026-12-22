@@ -18,12 +18,13 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/starlark/linter",
+        "//internal/starlark/parsecompat",
         "//internal/starlark/printer",
-        "@com_github_bazelbuild_buildtools//build",
-        "@com_github_bazelbuild_buildtools//edit/bzlmod",
-        "@com_github_bazelbuild_buildtools//labels",
-        "@com_github_bazelbuild_buildtools//tables",
-        "@com_github_bazelbuild_buildtools//warn",
+        "@com_github_bazel_contrib_buildtools_v10//build",
+        "@com_github_bazel_contrib_buildtools_v10//edit/bzlmod",
+        "@com_github_bazel_contrib_buildtools_v10//labels",
+        "@com_github_bazel_contrib_buildtools_v10//tables",
+        "@com_github_bazel_contrib_buildtools_v10//warn",
     ],
 )
 
@@ -45,8 +46,9 @@ go_test(
         "//internal/starlark/filekind",
         "//internal/starlark/formatter",
         "//internal/starlark/linter",
-        "@com_github_bazelbuild_buildtools//build",
-        "@com_github_bazelbuild_buildtools//warn",
+        "@com_github_bazel_contrib_buildtools_v10//build",
+        "@com_github_bazel_contrib_buildtools_v10//tables",
+        "@com_github_bazel_contrib_buildtools_v10//warn",
         "@net_starlark_go//syntax",
     ],
 )

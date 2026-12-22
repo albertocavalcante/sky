@@ -7,7 +7,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 func (s *Server) handleDocumentSymbol(ctx context.Context, params json.RawMessage) (any, error) {

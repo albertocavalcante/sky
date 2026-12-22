@@ -12,7 +12,7 @@ import (
 
 	"github.com/albertocavalcante/starlark-cst-go/lexer"
 	cstsyntax "github.com/albertocavalcante/starlark-cst-go/syntax"
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/fstring"

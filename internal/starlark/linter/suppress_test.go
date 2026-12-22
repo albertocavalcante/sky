@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // NewSuppressionParser parses content as generic Starlark to learn statement

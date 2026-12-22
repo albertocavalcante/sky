@@ -7,11 +7,11 @@
 # platform, a failed download or a checksum mismatch removes the file and
 # exits non-zero. An unverified binary is never left in place or executed.
 #
-# The version matches the github.com/bazelbuild/buildtools module in go.mod
-# (a v8.2.1-era pseudo-version; v8.5.1 is the nearest v8.x release after it).
+# The version is that of the github.com/bazel-contrib/buildtools/v10 module in
+# go.mod. Change both together.
 # Checksums are the sha256 digests GitHub records for the official release
-# assets of https://github.com/bazelbuild/buildtools/releases/tag/v8.5.1
-# (gh api repos/bazelbuild/buildtools/releases/tags/v8.5.1).
+# assets of https://github.com/bazel-contrib/buildtools/releases/tag/v10.3.0
+# (gh api repos/bazel-contrib/buildtools/releases/tags/v10.3.0).
 #
 # The harness's buildtools column shares this oracle's library, so a full match
 # is expected there; it mainly detects version drift between go.mod's buildtools
@@ -19,7 +19,7 @@
 set -euo pipefail
 umask 077
 
-readonly version=v8.5.1
+readonly version=v10.3.0
 
 if [[ $# -ne 1 || -z $1 ]]; then
   echo "usage: fetch-buildifier.sh DEST_DIR" >&2
@@ -30,19 +30,19 @@ dest=$1
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)
     asset=buildifier-linux-amd64
-    want=887377fc64d23a850f4d18a077b5db05b19913f4b99b270d193f3c7334b5a9a7
+    want=5593d3228f4b1d81a43d6f9672dccd9c09bb760352e5c990250475f03f541e0a
     ;;
   Linux-aarch64 | Linux-arm64)
     asset=buildifier-linux-arm64
-    want=947bf6700d708026b2057b09bea09abbc3cafc15d9ecea35bb3885c4b09ccd04
+    want=fd1aac1714bd0beb9a905b780151e305ec550f0acf2e039677015f06703dea25
     ;;
   Darwin-arm64)
     asset=buildifier-darwin-arm64
-    want=62836a9667fa0db309b0d91e840f0a3f2813a9c8ea3e44b9cd58187c90bc88ba
+    want=acd6c073fe7fba522e01493d624bef9ce10fb9792fc49edf8447a8e17983b2ac
     ;;
   Darwin-x86_64)
     asset=buildifier-darwin-amd64
-    want=31de189e1a3fe53aa9e8c8f74a0309c325274ad19793393919e1ca65163ca1a4
+    want=3a1d2225c7f7c98a0056b854b6bb7dd284d26dc100f49ccdbbc3a68365fcf38c
     ;;
   *)
     echo "no pinned buildifier for $(uname -s)-$(uname -m)" >&2
@@ -72,7 +72,7 @@ tmp=$(mktemp "$dest/.download.XXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
   --retry 3 --connect-timeout 20 --max-time 300 \
-  "https://github.com/bazelbuild/buildtools/releases/download/$version/$asset" \
+  "https://github.com/bazel-contrib/buildtools/releases/download/$version/$asset" \
   --output "$tmp"
 got=$(sha256_of "$tmp")
 if [[ $got != "$want" ]]; then

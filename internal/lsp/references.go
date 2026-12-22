@@ -10,7 +10,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
@@ -111,7 +111,7 @@ func classifyIdents(file *build.File) (decl, skip map[*build.Ident]bool) {
 		case *build.Ident:
 			decl[v] = true
 		case *build.TypedIdent: // annotated parameter
-			decl[v.Ident] = true
+			decl[v.GetIdent()] = true
 		case *build.ListExpr:
 			for _, x := range v.List {
 				markDecl(x)
@@ -148,6 +148,10 @@ func classifyIdents(file *build.File) (decl, skip map[*build.Ident]bool) {
 		case *build.DefStmt:
 			for _, p := range e.Params {
 				markDecl(p)
+			}
+		case *build.TypedIdent:
+			if isDeclaration(e, parent) {
+				markDecl(e)
 			}
 		case *build.LambdaExpr:
 			for _, p := range e.Params {
@@ -704,9 +708,9 @@ func renameEditsWithForeign(lines *lineIndex, file *build.File, target symbolTar
 	return edits, nil
 }
 
-// annotationMentions reports whether a type annotation (def f(x: T) -> R)
-// mentions one of names. buildtools' Walk does not visit annotations, so
-// their names are neither resolved nor renamed.
+// annotationMentions reports whether a type (in def f(x: T) -> R or type X = T)
+// mentions one of names. treewalk.Walk does not visit types, so their names are
+// neither resolved nor renamed.
 func annotationMentions(file *build.File, names ...string) bool {
 	found := false
 	check := func(annotation build.Expr) {
@@ -722,6 +726,11 @@ func annotationMentions(file *build.File, names ...string) bool {
 	treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
 		switch e := expr.(type) {
 		case *build.DefStmt:
+			check(e.TypeParams)
+			check(e.Type)
+		case *build.TypeAliasStmt:
+			check(e.Name)
+			check(e.TypeParams)
 			check(e.Type)
 		case *build.TypedIdent:
 			check(e.Type)
@@ -808,7 +817,7 @@ func paramName(e build.Expr) string {
 	case *build.Ident:
 		return v.Name
 	case *build.TypedIdent:
-		return v.Ident.Name
+		return v.GetIdent().Name
 	case *build.AssignExpr:
 		return paramName(v.LHS)
 	case *build.UnaryExpr:

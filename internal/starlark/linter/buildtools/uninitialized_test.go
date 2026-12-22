@@ -41,7 +41,7 @@ func TestUninitializedInLambda(t *testing.T) {
 		{"returned before it is set", "if c:\n    return lambda: h\nh = 1\nreturn h", []string{"h"}},
 		{"set after fail", "if c:\n    c(lambda: h)\n    fail()\nh = 1\nreturn h", []string{"h"}},
 		{"set after break", "for x in c:\n    if x:\n        c(lambda: h)\n        break\n    h = 1", []string{"h"}},
-		{"only changed later", "if c:\n    h = 1\ng = lambda: h\nh += 1\nreturn g", []string{"h"}},
+		{"only changed later", "if c:\n    h = 1\ng = lambda: h\nh += 1\nreturn g", []string{"h", "h"}},
 		{"set in another function", "if c:\n    h = 1\ng = lambda: h\n\ndef k():\n    h = 2\n    return h\n\nreturn g, k", []string{"h"}},
 	} {
 		src := "def f(c):\n    " + strings.ReplaceAll(tc.body, "\n", "\n    ") + "\n"

@@ -85,7 +85,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		cli.Writeln(stderr, "file it is: --type=build --dialect=buck2 formats like a BUCK file.")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Engines:")
-		cli.Writeln(stderr, "  buildtools  Upstream bazelbuild/buildtools (default, stable); the default\n              uses cst for plain Starlark that buildtools cannot read")
+		cli.Writeln(stderr, "  buildtools  Upstream bazel-contrib/buildtools (default, stable); the default\n              uses cst for plain Starlark that buildtools cannot read")
 		cli.Writeln(stderr, "  cst         Native Roslyn-style stack (opt-in, in migration)")
 		cli.Writeln(stderr, "  compare     Run both, report divergence, write neither (no -w)")
 	}

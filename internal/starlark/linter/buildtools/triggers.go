@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"slices"
 
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/tables"
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/tables"
 )
 
 // A trigger says what a file must contain before a check can report anything:
@@ -26,23 +26,26 @@ func (t trigger) and(names ...string) trigger { return append(t, names) }
 // The features of a file are the names and operators in it, and these. The name
 // of a feature here is not a possible name or operator.
 const (
-	aLoad        = "load statement"
-	aDef         = "def statement"
-	aForStmt     = "for statement"
-	aFor         = "for statement or clause"
-	aReturn      = "return statement"
-	aBranch      = "break or continue"
-	aDict        = "dict"
-	anAssignment = "assignment" // also a default value of a parameter
+	aLoad = "load statement"
+	// A load of a symbol for which buildtools has a table of allowed files.
+	aRestrictedSymbol = "restricted symbol"
+	aDef              = "def statement"
+	aForStmt          = "for statement"
+	aFor              = "for statement or clause"
+	aReturn           = "return statement"
+	aBranch           = "break or continue"
+	aDict             = "dict"
+	// Also a default value of a parameter, an annotated name and a type alias.
+	anAssignment = "assignment"
 	// Text in a comment or a string.
 	skylarkInComment = "text skylark in a comment"
 	skylarkInString  = "text skylark in a string"
-	textAtAt         = "text @@"
-	textExternal     = "text /external/"
+	textLocation     = "text $(location"
 	textPrivate      = "text internal or private"
 )
 
 var triggers = map[string]trigger{
+	"allowed-symbol-load-locations":      needs(aRestrictedSymbol),
 	"attr-applicable_licenses":           needs("applicable_licenses", "package_metadata").and(aDict),
 	"attr-cfg":                           needs("attr").and("cfg"),
 	"attr-license":                       needs("attr").and("license"),
@@ -52,7 +55,6 @@ var triggers = map[string]trigger{
 	"attr-single-file":                   needs("attr").and("single_file"),
 	"build-args-kwargs":                  needs("*", "**"),
 	"bzl-visibility":                     needs(aLoad).and(textPrivate),
-	"canonical-repository":               needs(textAtAt),
 	"confusing-name":                     needs("I", "l", "O"),
 	"constant-glob":                      needs("glob"),
 	"ctx-actions":                        needs("new_file", "experimental_new_directory", "file_action", "action", "empty_action", "template_action"),
@@ -63,7 +65,6 @@ var triggers = map[string]trigger{
 	"depset-union":                       needs("depset"),
 	"dict-concatenation":                 needs("+", "+="),
 	"dict-method-named-arg":              needs("pop", "get", "setdefault").and("default"),
-	"external-path":                      needs(textExternal),
 	"filetype":                           needs("FileType"),
 	"function-docstring":                 needs(aDef),
 	"function-docstring-args":            needs(aDef),
@@ -75,6 +76,7 @@ var triggers = map[string]trigger{
 	"keyword-positional-params":          needs("all", "any", "tuple", "list", "len", "str", "repr", "bool", "int", "dir", "type", "hasattr", "getattr", "select").and("elements", "x", "hasattr", "getattr"),
 	"list-append":                        needs("+="),
 	"load":                               needs(aLoad),
+	"make-location":                      needs(textLocation),
 	"name-conventions":                   needs(anAssignment),
 	"native-android":                     needs(tables.AndroidNativeRules...),
 	"native-build":                       needs("native"),
@@ -191,20 +193,15 @@ func features(f *build.File, content []byte) map[string]bool {
 	skylark := bytes.Contains(bytes.ToLower(content), []byte("skylark")) || contains("ſ")
 	addText(skylarkInComment, skylark)
 	addText(skylarkInString, skylark || decoded)
-	addText(textAtAt, decoded || contains("@@"))
-	addText(textExternal, decoded || contains("/external/"))
+	addText(textLocation, decoded || contains("$(location"))
 	addText(textPrivate, decoded || contains("internal") || contains("private"))
 
-	var visit func(expr build.Expr, stack []build.Expr)
-	visit = func(expr build.Expr, stack []build.Expr) {
+	visit := func(expr build.Expr, stack []build.Expr) {
 		switch x := expr.(type) {
 		case *build.Ident:
 			add(x.Name)
-		case *build.TypedIdent: // build.Walk does not go into it
-			add(x.Ident.Name)
-			if x.Type != nil {
-				build.Walk(x.Type, visit)
-			}
+		case *build.TypedIdent, *build.TypeAliasStmt:
+			has[anAssignment] = true
 		case *build.DotExpr:
 			add(x.Name)
 		case *build.UnaryExpr:
@@ -228,12 +225,14 @@ func features(f *build.File, content []byte) map[string]bool {
 			}
 		case *build.LoadStmt:
 			has[aLoad] = true
+			for _, from := range x.From {
+				if _, ok := tables.AllowedSymbolLoadLocations[from.Name]; ok {
+					has[aRestrictedSymbol] = true
+				}
+			}
 		case *build.DefStmt:
 			has[aDef] = true
 			add(x.Name)
-			if x.Type != nil {
-				build.Walk(x.Type, visit)
-			}
 		case *build.ForStmt:
 			has[aForStmt], has[aFor] = true, true
 		case *build.ForClause:

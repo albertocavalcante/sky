@@ -6,7 +6,7 @@ description: Starlark code formatter with support for multiple file types
 import { Aside } from '@astrojs/starlight/components';
 
 Format Starlark files, or check in CI that they are formatted. skyfmt formats with
-[buildtools](https://github.com/bazelbuild/buildtools), the library behind
+[buildtools](https://github.com/bazel-contrib/buildtools), the library behind
 buildifier.
 
 ## Installation
@@ -48,7 +48,7 @@ cat BUILD.bazel | skyfmt
 | `--check` | Exit with non-zero status if files need formatting |
 | `-type` | Explicit file type: `build`, `bzl`, `workspace`, `module`, `default` |
 | `--dialect` | Whose files these are when the name does not say it: `bazel`, `buck2`, `starlark`, or a dialect that [a file describes](/sky/reference/dialect-files/). See [Choosing the dialect](#choosing-the-dialect) |
-| `-engine` | Format engine: `buildtools` (default, the upstream bazelbuild/buildtools library), `cst` (the native engine, opt-in while it is migrated) or `compare` (run both, report divergence, write nothing; cannot be combined with `-w`) |
+| `-engine` | Format engine: `buildtools` (default, the upstream bazel-contrib/buildtools library), `cst` (the native engine, opt-in while it is migrated) or `compare` (run both, report divergence, write nothing; cannot be combined with `-w`) |
 | `--exclude` | Directory names to skip during recursive discovery, comma-separated |
 | `-version` | Print version and exit |
 
@@ -346,7 +346,7 @@ The stale-entry rule keeps the allowlist honest: fixing a difference forces its 
 
 ### Reading the table
 
-The `buildtools` column runs the same `bazelbuild/buildtools` library that `buildifier` is built from, so a full match is expected. It mainly detects version drift between the buildtools module pinned in `go.mod` and the pinned `buildifier` release (v8.5.1). The `cst` column is the real signal.
+The `buildtools` column runs the same `bazel-contrib/buildtools` library that `buildifier` is built from, so a full match is expected. It mainly detects version drift between the buildtools module pinned in `go.mod` and the pinned `buildifier` release (v10.3.0). The `cst` column is the real signal.
 
 ### Adding an allowlist entry
 

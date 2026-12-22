@@ -6,14 +6,14 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 	"github.com/albertocavalcante/sky/internal/starlark/printer"
 )
 
-// Buildtools is the upstream bazelbuild/buildtools-based formatter. It is
+// Buildtools is the upstream bazel-contrib/buildtools-based formatter. It is
 // the current default and the stable baseline that every other engine is
 // compared against during migration.
 var Buildtools Engine = buildtoolsEngine{}
@@ -195,17 +195,17 @@ func parse(src []byte, path string, kind filekind.Kind) (*build.File, error) {
 func buildtoolsParser(kind filekind.Kind) func(string, []byte) (*build.File, error) {
 	switch kind {
 	case filekind.KindBUILD, filekind.KindBUCK:
-		return build.ParseBuild
+		return parsecompat.Parser(build.TypeBuild)
 	case filekind.KindWORKSPACE:
-		return build.ParseWorkspace
+		return parsecompat.Parser(build.TypeWorkspace)
 	case filekind.KindMODULE:
-		return build.ParseModule
+		return parsecompat.Parser(build.TypeModule)
 	case filekind.KindBzl, filekind.KindBzlmod, filekind.KindBzlBuck:
-		return build.ParseBzl
+		return parsecompat.Parser(build.TypeBzl)
 	default:
 		// KindStarlark, KindSkyI, KindUnknown, or any other.
 		return func(path string, src []byte) (*build.File, error) {
-			file, err := build.ParseDefault(path, src)
+			file, err := parsecompat.Parse(build.TypeDefault, path, src)
 			return file, parsecompat.Diagnose(path, src, err)
 		}
 	}

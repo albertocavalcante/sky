@@ -3,7 +3,7 @@ package rules
 import (
 	"fmt"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 const maxParameters = 5

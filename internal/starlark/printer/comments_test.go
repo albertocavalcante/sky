@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/printer"
 )
@@ -339,7 +339,8 @@ def f(
         pass
 `, `
 def f(
-        a):  # one
+        a,
+):  # one
     def g(a):  # two
         pass
 `},
@@ -358,7 +359,7 @@ def f(a,
 def f(
         a,
         b,  # one
-        ):  # two
+):  # two
     pass
 `},
 		{"comment in the block", `
@@ -438,10 +439,10 @@ func TestFormatKeepsCommentsInStatement(t *testing.T) {
 		{
 			"last lines of the parameters",
 			"def f(\n        a,\n        # why\n        # b\n):\n    \"\"\"Doc.\"\"\"\n",
-			"def f(\n        a,\n        # why\n        # b\n        ):\n    \"\"\"Doc.\"\"\"\n",
+			"def f(\n        a,\n        # why\n        # b\n):\n    \"\"\"Doc.\"\"\"\n",
 		},
-		{"two comments after one parameter", "def f(a,  # one\n):  # two\n    pass\n", "def f(\n        a,  # one\n        ):  # two\n    pass\n"},
-		{"only a comment in the parameters", "def f(\n        # why\n):\n    pass\n", "def f(\n        # why\n        ):\n    pass\n"},
+		{"two comments after one parameter", "def f(a,  # one\n):  # two\n    pass\n", "def f(\n        a,  # one\n):  # two\n    pass\n"},
+		{"only a comment in the parameters", "def f(\n        # why\n):\n    pass\n", "def f(\n        # why\n):\n    pass\n"},
 		{"line in an alias", "load(\":a.bzl\",\n    b =\n    # one\n    \"c\")\n", "load(\n    \":a.bzl\",\n    # one\n    b = \"c\",\n)\n"},
 		{"def in an else", "if a:\n    pass\nelse:\n    def f():  # why\n        pass\n", "if a:\n    pass\nelse:\n    def f():  # why\n        pass\n"},
 		{"clause", "x = [\n    a\n    for  # why\n    a in b\n]\n", "x = [\n    a\n    # why\n    for a in b\n]\n"},

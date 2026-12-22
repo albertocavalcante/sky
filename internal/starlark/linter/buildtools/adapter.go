@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/warn"
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/warn"
 
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
@@ -49,6 +49,13 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 	if fn, ok := warn.MultiFileWarningMap[name]; ok {
 		return func(f *build.File) []*warn.LinterFinding {
 			// Read dependencies from the filesystem.
+			if name == "bzl-visibility" {
+				// The other files can only take findings away.
+				if readFile == nil {
+					return fn(f, nil)
+				}
+				return fn(f, warn.NewFileReader(onlyPrivate(readFile)))
+			}
 			if readFile == nil {
 				return nil
 			}
@@ -89,6 +96,19 @@ func onlyDeprecated(readFile func(string) ([]byte, error)) func(string) ([]byte,
 		return data, err
 	}
 }
+
+// onlyPrivate leaves out the files that bzl-visibility reports in no case.
+// Upstream parses every loaded file before it looks at the path.
+func onlyPrivate(readFile func(string) ([]byte, error)) func(string) ([]byte, error) {
+	return func(name string) ([]byte, error) {
+		if !strings.Contains(name, "internal") && !strings.Contains(name, "private") {
+			return nil, errNotPrivate
+		}
+		return readFile(name)
+	}
+}
+
+var errNotPrivate = errors.New("not a private file")
 
 var errNotDeprecated = errors.New("no deprecated function")
 
@@ -512,12 +532,21 @@ func safeWarningFix(tree *build.File, content []byte, name string, finding *warn
 		// "/" is float division in Bazel too, so "//" gives another value.
 		return false
 	case "package-on-top":
+		// Upstream also replaces the statements below package() by themselves.
+		finding.Replacement = slices.DeleteFunc(slices.Clone(finding.Replacement), func(r warn.LinterReplacement) bool {
+			return *r.Old == r.New
+		})
 		// The fix moves package() above these statements. It must stay below
-		// the names it uses, and below a macro named package.
+		// the names it uses, and below a macro named package. Upstream proves
+		// this only for assignments to one name.
 		for _, r := range finding.Replacement {
-			switch r.New.(type) {
+			switch stmt := r.New.(type) {
 			case *build.LoadStmt, *build.DefStmt, *build.ForStmt, *build.IfStmt:
 				return false
+			case *build.AssignExpr:
+				if _, ok := stmt.LHS.(*build.Ident); !ok {
+					return false
+				}
 			}
 		}
 	case "depset-iteration", "list-append", "keyword-positional-params":
@@ -655,57 +684,59 @@ func categorizeWarning(name string) string {
 func getWarningDoc(name string) string {
 	// Map of known warnings to descriptions
 	docs := map[string]string{
-		"attr-cfg":                  "Checks for invalid cfg attribute",
-		"attr-license":              "Checks for deprecated licenses attribute",
-		"attr-non-empty":            "Checks for non-empty attribute requirements",
-		"attr-output-default":       "Checks for output attributes with defaults",
-		"attr-single-file":          "Checks for single_file attribute usage",
-		"build-args-kwargs":         "Checks for **kwargs in build rules",
-		"bzl-visibility":            "Checks for deprecated bzl_visibility",
-		"confusing-name":            "Checks for confusing variable names",
-		"constant-glob":             "Checks for constant glob patterns",
-		"ctx-actions":               "Checks for deprecated ctx.action",
-		"ctx-args":                  "Checks for deprecated ctx.{outputs,files}",
-		"deprecated-function":       "Checks for deprecated function usage",
-		"depset-iteration":          "Checks for iteration over depset",
-		"depset-union":              "Checks for deprecated depset union",
-		"dict-concatenation":        "Checks for dict concatenation with +",
-		"duplicated-name":           "Checks for duplicate variable names",
-		"filetype":                  "Checks for deprecated FileType usage",
-		"function-docstring":        "Checks for missing function docstrings",
-		"function-docstring-args":   "Checks function docstring documents args",
-		"function-docstring-header": "Checks function docstring header format",
-		"function-docstring-return": "Checks function docstring documents return",
-		"git-repository":            "Checks for deprecated git_repository",
-		"http-archive":              "Checks for deprecated http_archive",
-		"integer-division":          "Checks for / between integers, which is float division",
-		"keyword-positional-params": "Checks for positional parameters passed by keyword",
-		"load":                      "Checks for unused load statements",
-		"module-docstring":          "Checks for missing module docstrings",
-		"name-conventions":          "Checks naming conventions",
-		"native-android":            "Checks for native android_* rules",
-		"native-build":              "Checks for native.existing_rules usage",
-		"native-package":            "Checks for native.package usage",
-		"native-proto":              "Checks for native proto_* rules",
-		"native-py":                 "Checks for native py_* rules",
-		"no-effect":                 "Checks for statements with no effect",
-		"output-group":              "Checks for deprecated OutputGroupInfo",
-		"overly-nested-depset":      "Checks for deeply nested depsets",
-		"package-name":              "Checks for deprecated PACKAGE_NAME",
-		"package-on-top":            "Checks that package() is at top",
-		"positional-args":           "Checks for too many positional args",
-		"print":                     "Checks for print statements",
-		"provider-params":           "Checks provider parameter usage",
-		"redefined-variable":        "Checks for variable redefinition",
-		"repository-name":           "Checks for deprecated REPOSITORY_NAME",
-		"return-value":              "Checks for return value issues",
-		"rule-impl-return":          "Checks rule implementation return value",
-		"string-iteration":          "Checks for string iteration compatibility",
-		"uninitialized":             "Checks for uninitialized variables",
-		"unnamed-macro":             "Checks for unnamed macro definitions",
-		"unreachable":               "Checks for unreachable code",
-		"unsorted-dict-items":       "Checks for unsorted dictionary items",
-		"unused-variable":           "Checks for unused variables",
+		"allowed-symbol-load-locations": "Checks that symbols are loaded from allowed files, if a table lists such files",
+		"attr-cfg":                      "Checks for invalid cfg attribute",
+		"attr-license":                  "Checks for deprecated licenses attribute",
+		"attr-non-empty":                "Checks for non-empty attribute requirements",
+		"attr-output-default":           "Checks for output attributes with defaults",
+		"attr-single-file":              "Checks for single_file attribute usage",
+		"build-args-kwargs":             "Checks for **kwargs in build rules",
+		"bzl-visibility":                "Checks for deprecated bzl_visibility",
+		"confusing-name":                "Checks for confusing variable names",
+		"constant-glob":                 "Checks for constant glob patterns",
+		"ctx-actions":                   "Checks for deprecated ctx.action",
+		"ctx-args":                      "Checks for deprecated ctx.{outputs,files}",
+		"deprecated-function":           "Checks for deprecated function usage",
+		"depset-iteration":              "Checks for iteration over depset",
+		"depset-union":                  "Checks for deprecated depset union",
+		"dict-concatenation":            "Checks for dict concatenation with +",
+		"duplicated-name":               "Checks for duplicate variable names",
+		"filetype":                      "Checks for deprecated FileType usage",
+		"function-docstring":            "Checks for missing function docstrings",
+		"function-docstring-args":       "Checks function docstring documents args",
+		"function-docstring-header":     "Checks function docstring header format",
+		"function-docstring-return":     "Checks function docstring documents return",
+		"git-repository":                "Checks for deprecated git_repository",
+		"http-archive":                  "Checks for deprecated http_archive",
+		"integer-division":              "Checks for / between integers, which is float division",
+		"keyword-positional-params":     "Checks for positional parameters passed by keyword",
+		"load":                          "Checks for unused load statements",
+		"make-location":                 "Checks for deprecated $(location) and $(locations)",
+		"module-docstring":              "Checks for missing module docstrings",
+		"name-conventions":              "Checks naming conventions",
+		"native-android":                "Checks for native android_* rules",
+		"native-build":                  "Checks for native.existing_rules usage",
+		"native-package":                "Checks for native.package usage",
+		"native-proto":                  "Checks for native proto_* rules",
+		"native-py":                     "Checks for native py_* rules",
+		"no-effect":                     "Checks for statements with no effect",
+		"output-group":                  "Checks for deprecated OutputGroupInfo",
+		"overly-nested-depset":          "Checks for deeply nested depsets",
+		"package-name":                  "Checks for deprecated PACKAGE_NAME",
+		"package-on-top":                "Checks that package() is at top",
+		"positional-args":               "Checks for too many positional args",
+		"print":                         "Checks for print statements",
+		"provider-params":               "Checks provider parameter usage",
+		"redefined-variable":            "Checks for variable redefinition",
+		"repository-name":               "Checks for deprecated REPOSITORY_NAME",
+		"return-value":                  "Checks for return value issues",
+		"rule-impl-return":              "Checks rule implementation return value",
+		"string-iteration":              "Checks for string iteration compatibility",
+		"uninitialized":                 "Checks for uninitialized variables",
+		"unnamed-macro":                 "Checks for unnamed macro definitions",
+		"unreachable":                   "Checks for unreachable code",
+		"unsorted-dict-items":           "Checks for unsorted dictionary items",
+		"unused-variable":               "Checks for unused variables",
 	}
 
 	if doc, ok := docs[name]; ok {
@@ -719,7 +750,7 @@ func getWarningDoc(name string) string {
 // getWarningURL returns the documentation URL for a warning.
 func getWarningURL(name string) string {
 	// All buildtools warnings are documented in the same place
-	return "https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#" + name
+	return "https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#" + name
 }
 
 // contains checks if str contains any of the substrings.

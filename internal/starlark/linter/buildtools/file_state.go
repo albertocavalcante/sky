@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
@@ -153,13 +153,20 @@ func (s *fileState) disabledLines(rule string) [][2]int {
 	rule = strings.ToLower(rule)
 	for _, d := range s.disablingComments() {
 		for _, text := range d.comments {
-			if strings.Contains(text, "buildifier: disable="+rule) || strings.Contains(text, "buildozer: disable="+rule) {
+			if disables(text, "buildifier: disable=", rule) || disables(text, "buildozer: disable=", rule) {
 				ranges = append(ranges, [2]int{d.from, d.to})
 				break
 			}
 		}
 	}
 	return ranges
+}
+
+// disables reports whether comment has the rule somewhere behind the directive, as
+// in "disable=load, print".
+func disables(comment, directive, rule string) bool {
+	_, rules, found := strings.Cut(comment, directive)
+	return found && strings.Contains(rules, rule)
 }
 
 func (f *fileFacts) disabledAt(line int) bool {

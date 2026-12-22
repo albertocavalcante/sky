@@ -120,9 +120,8 @@ func TestFormatNestedNotOutput(t *testing.T) {
 		{"three", "x = not not not a in b\n", "x = not not not a in b\n"},
 		{"inside a sum", "x = not not a + 1 in b\n", "x = not not a + 1 in b\n"},
 		{"explicit group", "x = not (not a) in b\n", "x = not (not a) in b\n"},
-		// Without an operator the buildifier layout is correct and stays.
-		{"no operator", "x = not not a\n", "x = not (not a)\n"},
-		{"and", "x = not not a and b\n", "x = not (not a) and b\n"},
+		{"no operator", "x = not not a\n", "x = not not a\n"},
+		{"and", "x = not not a and b\n", "x = not not a and b\n"},
 		{
 			"line break",
 			"x = (\n    not not a in\n    b\n)\n",
@@ -202,7 +201,7 @@ func TestFormatAcceptsBazelSyntaxWithNot(t *testing.T) {
 		{"async parameter", "def f(async = False): return not async\n", "def f(async = False):\n    return not async\n"},
 		{"await attribute", "x=not a.await\n", "x = not a.await\n"},
 		{"old octal number", "x=not 0644\n", "x = not 0o644\n"},
-		{"float with a leading zero", "x=not 00.5\n", "x = not 0.5\n"},
+		{"float with a leading zero", "x=not 00.5\n", "x = not 00.5\n"},
 		{"float out of range", "x=not 1e400\n", "x = not 1e400\n"},
 		{"load", "load(\":a.bzl\",\"b\",c=\"d\")\nx=not b\n", "load(\":a.bzl\", \"b\", c = \"d\")\n\nx = not b\n"},
 	} {

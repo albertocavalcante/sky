@@ -4,7 +4,7 @@ package rules
 import (
 	"os"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // Finding represents a lint finding.

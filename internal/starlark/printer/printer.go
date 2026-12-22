@@ -17,7 +17,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // Format applies the buildifier rewrites to f and prints it, like
@@ -249,22 +249,9 @@ func FormatWithoutRewriting(f *build.File) []byte {
 	return []byte(strings.NewReplacer(replacements...).Replace(string(out)))
 }
 
-// walk visits every expression, including type annotations, which
-// [build.Walk] skips.
+// walk visits every expression.
 func walk(e build.Expr, visit func(build.Expr)) {
-	build.Walk(e, func(x build.Expr, _ []build.Expr) {
-		visit(x)
-		switch x := x.(type) {
-		case *build.DefStmt:
-			if x.Type != nil {
-				walk(x.Type, visit)
-			}
-		case *build.TypedIdent:
-			if x.Type != nil {
-				walk(x.Type, visit)
-			}
-		}
-	})
+	build.Walk(e, func(x build.Expr, _ []build.Expr) { visit(x) })
 }
 
 func isASCII(s string) bool {

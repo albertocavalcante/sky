@@ -10,7 +10,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	builtinspb "github.com/albertocavalcante/sky/internal/starlark/builtins/proto"
-	buildpb "github.com/bazelbuild/buildtools/build_proto"
+	buildpb "github.com/bazel-contrib/buildtools/v10/build_proto"
 	"google.golang.org/protobuf/proto"
 )
 

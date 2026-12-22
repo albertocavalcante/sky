@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // collectBindingRefs returns every occurrence of target in file, at any

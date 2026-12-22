@@ -3,7 +3,7 @@ package printer
 import (
 	"slices"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // joinNestedNots makes the upstream printer write "not not a in b" as it is in

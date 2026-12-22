@@ -7,7 +7,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/types"
 )
@@ -389,9 +389,9 @@ func (c *inlayHintCollector) getFunctionTypeComment(def *build.DefStmt) *types.F
 		}
 	}
 
-	// buildtools may attach a comment on the def line to its last parameter.
-	if len(def.Params) > 0 {
-		for _, comment := range def.Params[len(def.Params)-1].Comment().Suffix {
+	// buildtools attaches a comment at the end of the header to the colon.
+	if def.ColonPos != nil {
+		for _, comment := range def.ColonPos.Comment().Suffix {
 			if ft, err := types.ParseFunctionTypeComment(comment.Token); err == nil {
 				return ft
 			}

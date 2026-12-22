@@ -1,10 +1,11 @@
 package buildtools
 
 // warningAutoFix records the automatic fix support documented in buildtools
-// WARNINGS.md at revision eb7356da6895. Refresh this table when upgrading
+// WARNINGS.md at v10.3.0. Refresh this table when upgrading
 // buildtools; integer-division is an exception: skylint offers no fix for it.
 // TestRuleAutoFixMetadata checks coverage of every registered rule.
 var warningAutoFix = map[string]bool{
+	"allowed-symbol-load-locations":      false,
 	"attr-applicable_licenses":           false,
 	"attr-cfg":                           true,
 	"attr-license":                       false,
@@ -14,7 +15,6 @@ var warningAutoFix = map[string]bool{
 	"attr-single-file":                   true,
 	"build-args-kwargs":                  false,
 	"bzl-visibility":                     false,
-	"canonical-repository":               false,
 	"confusing-name":                     false,
 	"constant-glob":                      false,
 	"ctx-actions":                        true,
@@ -26,7 +26,6 @@ var warningAutoFix = map[string]bool{
 	"dict-concatenation":                 false,
 	"dict-method-named-arg":              false,
 	"duplicated-name":                    false,
-	"external-path":                      false,
 	"filetype":                           false,
 	"function-docstring":                 false,
 	"function-docstring-args":            false,
@@ -38,6 +37,7 @@ var warningAutoFix = map[string]bool{
 	"keyword-positional-params":          false,
 	"list-append":                        false,
 	"load":                               true,
+	"make-location":                      false,
 	"module-docstring":                   false,
 	"name-conventions":                   false,
 	"native-android":                     true,

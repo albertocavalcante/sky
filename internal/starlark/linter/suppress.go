@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // ruleListPrefix matches a leading comma-separated rule list such as
