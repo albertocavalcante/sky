@@ -4,8 +4,8 @@ github.com/albertocavalcante/bazel-cst-go v0.0.0-20261222161110-13a203b10fce h1:
 github.com/albertocavalcante/bazel-cst-go v0.0.0-20261222161110-13a203b10fce/go.mod h1:HBqUorjk58ZYDKAmI/0wNUosp8JOx8+erfAnHytpd14=
 github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d h1:KjL8PqY+Q1+X7+3Yrhp+StQXc7BO1cIVXUH9j7jYePc=
 github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d/go.mod h1:HExK7FQSt887O72MHy3xV7staVnIQqF932Fng6zE0kw=
-github.com/albertocavalcante/sarif-go v0.1.1-0.20261222222936-20e1753d6484 h1:OmLb5QtSxKtnAfjS4eJuvOH5h3jOXbTgoDpSFtjpsv8=
-github.com/albertocavalcante/sarif-go v0.1.1-0.20261222222936-20e1753d6484/go.mod h1:vkjq8Gb1s8f3gbdc11WUXCqDM8WUiaPRq/dEJjfpx2Y=
+github.com/albertocavalcante/sarif-go v0.1.1-0.20261222232224-d6f265ea827a h1:h6F6pGE+itd1dojHjSLDuCA6Z3ML6WejN5dAK08P2TA=
+github.com/albertocavalcante/sarif-go v0.1.1-0.20261222232224-d6f265ea827a/go.mod h1:vkjq8Gb1s8f3gbdc11WUXCqDM8WUiaPRq/dEJjfpx2Y=
 github.com/albertocavalcante/starlark-cst-go v0.0.0-20261222161758-c06103c9d726 h1:IZrMumS4bUniSdLmpVUCjR4/QHL16qw6uc28Y/wsomo=
 github.com/albertocavalcante/starlark-cst-go v0.0.0-20261222161758-c06103c9d726/go.mod h1:4q5Di068lpZgKjnOwKbjlI6zRjvfeX6QcIPL1VaTtR4=
 github.com/albertocavalcante/starlark-format-go v0.0.0-20261222155302-42d0101386e9 h1:SU3xKRmSySljOQpky0gu7pNYKzThGTYwKQGXoxBeFgo=

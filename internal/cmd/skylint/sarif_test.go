@@ -324,6 +324,28 @@ func TestSARIFSaysThatTheDialectIsAGuess(t *testing.T) {
 	}
 }
 
+// Reports are uploaded and shared, so they must not tell where the checkout is.
+func TestSARIFDoesNotHoldTheCheckoutPath(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	// One note about the guessed dialect, one about a fix that SARIF cannot hold.
+	writeTree(t, root, map[string]string{".buckconfig": "", "MODULE.bazel": "", "a.bzl": unusedLoad, "sub/MODULE.bazel": "", "sub/b.bzl": "# caf\xe9\n" + unusedLoad})
+	for _, args := range [][]string{{"."}, {root}, {"--sarif-root=" + root, filepath.Join(root, "a.bzl"), filepath.Join(root, "sub", "b.bzl")}} {
+		var out, stderr bytes.Buffer
+		RunWithIO(context.Background(), append([]string{"--format=sarif", "--disable=module-docstring"}, args...), nil, &out, &stderr)
+		got := parseSARIF(t, out.Bytes())
+		if !slices.ContainsFunc(got.results, func(r string) bool { return strings.HasPrefix(r, "a.bzl:1:") }) || len(got.notes) != 2 {
+			t.Errorf("%v: %+v", args, got)
+		}
+		if text := filepath.ToSlash(out.String()); strings.Contains(text, filepath.Base(filepath.Dir(root))) || !strings.Contains(text, "%SRCROOT%") {
+			t.Errorf("%v: %s", args, text)
+		}
+	}
+}
+
 func TestSARIFCleanScannedFileStillProducesReport(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "clean.star")
