@@ -1,0 +1,47 @@
+---
+import Arrow from './Arrow.astro';
+import Box from './Box.astro';
+import Diagram from './Diagram.astro';
+
+// Source: internal/cmd/skytest/run.go, internal/cmd/skycov/run.go and
+// internal/ci/ci.go at 9db0f45.
+---
+
+<Diagram
+	id="coverage-pipeline"
+	title="How coverage data gets from a test run to a report"
+	desc="skytest with -coverage runs the tests and the files that they load, and writes the hits of each line to coverage.json. skycov turns coverage.json into a report as text, JSON, HTML, Cobertura or LCOV. sky-ci reads coverage.json too, together with the test results that skytest prints with -json, and reports to the CI system."
+	wide={[600, 190]}
+	narrow={[280, 366]}
+>
+	<Fragment slot="wide">
+		<Box x={0} y={0} w={112} title="Your files" lines={['tests and what', 'they load']} />
+		<Arrow points={[[112, 37.5], [136, 37.5]]} />
+		<Box x={136} y={0} w={120} title="skytest" code="-coverage" lines={['counts what ran']} />
+		<Arrow accent points={[[256, 37.5], [280, 37.5]]} />
+		<Box x={280} y={0} w={126} title="coverage.json" accent lines={['hits for each', 'line']} />
+		<Arrow accent points={[[406, 37.5], [430, 37.5]]} />
+		<Arrow accent points={[[406, 37.5], [418, 37.5], [418, 138], [430, 138]]} />
+		<Box x={430} y={0} w={170} title="skycov" lines={['a report: text, JSON,', 'HTML, Cobertura, LCOV']} />
+		<Arrow points={[[196, 75], [196, 170], [430, 170]]} />
+		<text class="d-text" x="208" y="161">test results, with <tspan class="d-code">-json</tspan></text>
+		<Box x={430} y={115} w={170} title="sky-ci" lines={['reports to the CI', 'system']} />
+	</Fragment>
+	<Fragment slot="narrow">
+		<Box x={0} y={0} w={280} title="Your files" lines={['tests and what they load']} />
+		<Arrow points={[[24, 56], [24, 80]]} />
+		<Box x={0} y={80} w={280} title="skytest -coverage" lines={['counts what ran']} />
+		<Arrow accent points={[[24, 136], [24, 160]]} />
+		<Box x={0} y={160} w={226} title="coverage.json" accent lines={['hits for each line']} />
+		<Arrow accent points={[[24, 216], [24, 272]]} />
+		<Arrow accent points={[[164, 216], [164, 272]]} />
+		<Arrow points={[[264, 136], [264, 272]]} />
+		<text class="d-text" x="256" y="239" text-anchor="end">test results,</text>
+		<text class="d-text" x="256" y="256" text-anchor="end">with <tspan class="d-code">-json</tspan></text>
+		<Box x={0} y={272} w={132} title="skycov" lines={['a report: text,', 'JSON, HTML,', 'Cobertura, LCOV']} />
+		<Box x={148} y={272} w={132} h={94} title="sky-ci" lines={['reports to the', 'CI system']} />
+	</Fragment>
+	<Fragment slot="caption">
+		Each command can also fail below a minimum: <code>skytest</code> with <code>fail_under</code> in the configuration, <code>skycov</code> with <code>-min</code>, and <code>sky-ci</code> with <code>-coverage-threshold</code>.
+	</Fragment>
+</Diagram>
