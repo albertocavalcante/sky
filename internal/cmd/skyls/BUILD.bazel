@@ -8,7 +8,6 @@ go_library(
     deps = [
         "//internal/cli",
         "//internal/lsp",
-        "//internal/starlark/classifier",
         "//internal/starlark/dialects",
         "//internal/version",
     ],

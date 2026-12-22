@@ -239,12 +239,13 @@ reads the `[dialect]` table from `sky.toml`:
   or replace the file by a `sky.toml`.
 - With `--dialect`, skylint reads neither file.
 
-<Aside type="caution" title="Only skycheck and skylint use this table">
-The editor (skyls), skyfmt and the other tools accept a file with `[dialect]`, but
-they still go by the file name. In the editor, a `.bzl` file that you gave to Buck2
-keeps its Bazel warnings, and a quick fix can still add a Bazel `load` to it. Use
-`skylint --fix` for such files. [Issue 456](https://github.com/albertocavalcante/sky/issues/456)
-tracks the other tools.
+<Aside type="caution" title="Which tools use this table">
+`skycheck`, `skylint` and the editor (skyls) do. The editor reads the table from
+`sky.toml` only: it never runs `config.sky`, and says so if that file mentions
+`dialect`. It starts its search in the folder of the file, and the commands start in the
+directory where they run. `skyfmt`, formatting in the editor and the other tools accept
+the table, but still go by the file name.
+[Issue 456](https://github.com/albertocavalcante/sky/issues/456) tracks them.
 </Aside>
 
 <Aside type="caution" title="Older versions of Sky">

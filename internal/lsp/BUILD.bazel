@@ -4,6 +4,8 @@ go_library(
     name = "lsp",
     srcs = [
         "codeaction.go",
+        "config_cache.go",
+        "dialect_config.go",
         "folding.go",
         "handle_completion.go",
         "handle_definition.go",
@@ -38,6 +40,7 @@ go_library(
         "//internal/starlark/builtins/loader",
         "//internal/starlark/checker",
         "//internal/starlark/classifier",
+        "//internal/starlark/dialects/choice",
         "//internal/starlark/dialects/predeclared",
         "//internal/starlark/docgen",
         "//internal/starlark/filekind",
@@ -110,6 +113,7 @@ go_test(
     ],
     embed = [":lsp"],
     deps = [
+        "//internal/cmd/skycheck",
         "//internal/cmd/skylint",
         "//internal/protocol",
         "//internal/starlark/builtins",
@@ -125,5 +129,19 @@ go_test(
         "@com_github_bazelbuild_buildtools//build",
         "@net_starlark_go//starlark",
         "@net_starlark_go//syntax",
-    ],
+    ] + select({
+        "@rules_go//go/platform:android": [
+            "//internal/starlark/dialects/choice",
+        ],
+        "@rules_go//go/platform:darwin": [
+            "//internal/starlark/dialects/choice",
+        ],
+        "@rules_go//go/platform:ios": [
+            "//internal/starlark/dialects/choice",
+        ],
+        "@rules_go//go/platform:linux": [
+            "//internal/starlark/dialects/choice",
+        ],
+        "//conditions:default": [],
+    }),
 )

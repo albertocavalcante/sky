@@ -308,15 +308,19 @@ fixes follow it too.
   an error instead.
 - **Not used**: `warnings_as_errors` changes only the exit code of `skylint`.
   Disabling `unused-variable` does not disable the `unused` check of skycheck.
-- **Dialects are not used yet**: skyls accepts a configuration with a
-  [`[dialect]` table](/sky/reference/configuration/#dialect-configuration) but
-  ignores the table. A `.bzl` file that you gave to Buck2 keeps its Bazel warnings
-  here, and a quick fix can still add a Bazel `load` to it. `skylint` and
-  `skycheck` do follow the table.
+- **Dialects**: skyls follows the
+  [`[dialect]` table](/sky/reference/configuration/#dialect-configuration) of
+  `sky.toml` for diagnostics, quick fixes, completion, hover and rename, also when a
+  `.skylint.json` selects the rules. A table that is not valid is reported, and its
+  last valid version stays. Formatting still goes by the file name, like `skyfmt`.
+- **Dialects in `config.sky`**: skyls does not run that file. If its text contains
+  `dialect`, a message says that the dialects are not used. Replace the file by a
+  `sky.toml` to use them in the editor. If both exist, skyls takes the dialects from
+  `sky.toml`.
 
 <Aside type="caution">
 A configuration arrives with the project, and skyls reads it when you open a
-file. It can only select lint rules, and skyls never runs code from it. Files
+file. It can only select lint rules and dialects, and skyls never runs code from it. Files
 over 16 KiB are refused, and so is TOML with more than 8 nested levels.
 </Aside>
 

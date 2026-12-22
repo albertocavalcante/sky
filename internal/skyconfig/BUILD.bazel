@@ -11,7 +11,10 @@ go_library(
     ],
     importpath = "github.com/albertocavalcante/sky/internal/skyconfig",
     visibility = ["//:__subpackages__"],
-    deps = ["@com_github_burntsushi_toml//:toml"],
+    deps = [
+        "//internal/starlark/filekind",
+        "@com_github_burntsushi_toml//:toml",
+    ],
 )
 
 go_test(

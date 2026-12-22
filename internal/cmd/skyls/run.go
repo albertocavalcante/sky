@@ -11,7 +11,6 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/lsp"
-	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects"
 	"github.com/albertocavalcante/sky/internal/version"
 )
@@ -92,7 +91,11 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	defer cancel()
 
 	// Create server
-	server := lsp.NewServerWithDialectAndLogger(cancel, classifier.NewDefaultClassifier(), dialects.NewProvider(), logger)
+	server, err := lsp.NewProjectServer(cancel, dialects.NewProvider(), logger)
+	if err != nil {
+		cli.Writef(stderr, "skyls: %v\n", err)
+		return exitError
+	}
 
 	// Create stdio connection
 	rwc := &stdioConn{
@@ -108,7 +111,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	// Run the server
 	// Run returns on EOF, error, or when "exit" cancels ctx, and waits for
 	// in-flight handlers before returning.
-	err := conn.Run(ctx)
+	err = conn.Run(ctx)
 	server.StopBackground()
 
 	// Undelivered output (client not reading, broken pipe) is always a

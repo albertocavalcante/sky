@@ -58,6 +58,7 @@ type Server struct {
 	// Language services are fixed at construction and shared by requests.
 	builtins   builtins.Provider
 	classifier classifier.Classifier
+	dialects   *projectDialects // the classifier if it follows the project, or nil
 
 	// Workspace index for cross-file features
 	workspace   *WorkspaceIndex

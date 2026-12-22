@@ -10,6 +10,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/skyconfig",
+        "//internal/starlark/filekind",
         "@net_starlark_go//starlark",
     ],
 )
@@ -18,6 +19,7 @@ go_test(
     name = "loader_test",
     srcs = [
         "dialect_test.go",
+        "fifo_unix_test.go",
         "loader_test.go",
         "names_test.go",
         "strict_test.go",

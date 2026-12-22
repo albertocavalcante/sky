@@ -295,7 +295,7 @@ func TestLintConfigTooLarge(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()
 	createTestFile(t, base, ".skylint.json", `{"disable": ["load"]}`)
-	if err := os.Truncate(filepath.Join(base, ".skylint.json"), maxLintConfigBytes+1); err != nil {
+	if err := os.Truncate(filepath.Join(base, ".skylint.json"), maxConfigBytes+1); err != nil {
 		t.Fatal(err)
 	}
 	s, out := publishRecorder(t)

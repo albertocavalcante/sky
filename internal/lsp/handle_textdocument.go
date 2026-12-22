@@ -138,7 +138,7 @@ func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any
 		known = true
 	}
 	if isLintConfigURI(p.TextDocument.Uri) {
-		s.scheduleAllDiagnosticsLocked(ctx)
+		s.configChangedLocked(ctx)
 	} else if doc != nil {
 		s.scheduleDiagnosticsLocked(ctx, doc)
 	}
