@@ -326,7 +326,8 @@ func shiftParseError(err error) error {
 
 // isApplicable checks if a rule applies to a given file kind.
 func (d *Driver) isApplicable(rule *Rule, class classifier.Classification) bool {
-	if len(rule.Dialects) > 0 && !slices.Contains(rule.Dialects, class.Dialect) {
+	if len(rule.Dialects) > 0 && !slices.Contains(rule.Dialects, class.Dialect) ||
+		slices.Contains(rule.ExceptDialects, class.Dialect) {
 		return false
 	}
 	return len(rule.FileKinds) == 0 || slices.Contains(rule.FileKinds, class.FileKind)

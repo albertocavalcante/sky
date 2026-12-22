@@ -43,6 +43,32 @@ func TestNativeRuleOnlyRunsForBazel(t *testing.T) {
 	}
 }
 
+// Buck2 lets a file set a global twice. In Bazel and in the Starlark spec that is an
+// error.
+func TestRedefinedVariableIsNotForBuck2(t *testing.T) {
+	for _, tc := range []struct {
+		file, dialect string
+		want          bool
+	}{
+		{"BUCK", "", false}, {"defs.bzl", "buck2", false}, {"q.bxl", "", false},
+		{"BUILD", "", true}, {"defs.bzl", "", true}, {"a.star", "", true},
+	} {
+		path := filepath.Join(t.TempDir(), tc.file)
+		if err := os.WriteFile(path, []byte("VERSION = \"1\"\nVERSION = \"2\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"--disable=all", "--enable=redefined-variable", path}
+		if tc.dialect != "" {
+			args = append([]string{"--dialect=" + tc.dialect}, args...)
+		}
+		var out, stderr bytes.Buffer
+		RunWithIO(t.Context(), args, nil, &out, &stderr)
+		if got := strings.Contains(out.String(), "(redefined-variable)"); got != tc.want || stderr.Len() != 0 {
+			t.Errorf("%s --dialect=%s: got %v, want %v: %s%s", tc.file, tc.dialect, got, tc.want, out.String(), stderr.String())
+		}
+	}
+}
+
 func assertStarlarkTestPasses(t *testing.T, path string, src []byte) {
 	t.Helper()
 	result, err := tester.New(tester.DefaultOptions()).RunFile(path, src)

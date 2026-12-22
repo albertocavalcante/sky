@@ -96,6 +96,21 @@ func dialectOf(t *testing.T, path string, lint, check bool) string {
 	return "buck2"
 }
 
+// Buck2 lets a file set a global twice.
+func TestRedefinedVariableInTheEditor(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	for file, want := range map[string]bool{"BUCK": false, "q.bxl": false, "BUILD": true, "defs.bzl": true, "a.star": true} {
+		s, _ := projectServer(t)
+		uri := pathToURI(filepath.Join(t.TempDir(), file))
+		got := slices.ContainsFunc(s.computeDiagnostics(t.Context(), uri, "VERSION = \"1\"\nVERSION = \"2\"\n"), func(d protocol.Diagnostic) bool {
+			return d.Code.Value == "redefined-variable"
+		})
+		if got != want {
+			t.Errorf("%s: got %v, want %v", file, got, want)
+		}
+	}
+}
+
 // sameReason compares why the editor and a command take a file for a dialect.
 func sameReason(t *testing.T, tool string, want classifier.Classification, report []byte) {
 	t.Helper()

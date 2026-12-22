@@ -123,6 +123,11 @@ var portableWarnings = map[string]bool{
 	"unused-variable":           true,
 }
 
+// exceptDialects has the portable rules that do not fit a dialect. A global that is
+// set twice is an error in the Starlark spec and in Bazel's .bzl files, but Buck2
+// allows it, as an extension: see builtins.Environment.RebindGlobals.
+var exceptDialects = map[string][]string{"redefined-variable": {"buck2"}}
+
 func newRule(name string, cache *treeCache) *linter.Rule {
 	var dialects []string
 	if !portableWarnings[name] {
@@ -137,6 +142,7 @@ func newRule(name string, cache *treeCache) *linter.Rule {
 		AutoFix:           warningAutoFix[name],
 		DisabledByDefault: !slices.Contains(warn.DefaultWarnings, name),
 		Dialects:          dialects,
+		ExceptDialects:    exceptDialects[name],
 		Run: func(pass *linter.Pass) (any, error) {
 			findings, err := runWarning(cache, pass.File, pass.Content, name, buildtoolsCheck(name, pass.ReadFile))
 			if err != nil {
