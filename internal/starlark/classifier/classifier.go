@@ -58,6 +58,21 @@ type Classifier interface {
 	SupportsDialect(dialect string) bool
 }
 
+// Discoverer is an optional capability of a classifier that knows more Starlark
+// files than package filekind.
+type Discoverer interface {
+	// IsSource reports whether a walk of a directory should read the file at path.
+	IsSource(path string) bool
+}
+
+// IsSource asks cls, if it is a Discoverer, and otherwise package filekind.
+func IsSource(cls Classifier, path string) bool {
+	if d, ok := cls.(Discoverer); ok {
+		return d.IsSource(path)
+	}
+	return filekind.IsStarlarkFile(path)
+}
+
 // ClassifierFunc is a function type that implements Classifier.
 type ClassifierFunc func(path string) (Classification, error)
 

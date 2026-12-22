@@ -185,15 +185,29 @@ func (c *Classifier) Classify(path string) (classifier.Classification, error) {
 	} else if c.fallback != "" {
 		class = chosen(c.fallback, path, kind, c.config)
 		class.Reason = classifier.Reason{By: "default", File: c.config}
-	} else if kind == filekind.KindBUILD || kind == filekind.KindBzl {
+	} else if kind == filekind.KindBUILD || kind == filekind.KindBzl || buck2PackageName(filepath.Base(path)) {
 		class = c.byMarker(class, path)
 	}
 	class.Unsure = class.Unsure || c.unsure
 	return class, nil
 }
 
-// byMarker decides a build or extension file, which several hosts name alike. Other
-// files, such as .star, are plain Starlark wherever they are.
+// IsSource implements classifier.Discoverer: a walk also finds the PACKAGE files of
+// Buck2.
+func (c *Classifier) IsSource(path string) bool {
+	if filekind.IsStarlarkFile(path) {
+		return true
+	}
+	if !buck2PackageName(filepath.Base(path)) {
+		return false
+	}
+	class, err := c.Classify(path)
+	return err == nil && class.Dialect == buck2
+}
+
+// byMarker decides a build or extension file, which several hosts name alike, and a
+// PACKAGE file, which means something to Buck2 only. Other files, such as .star, are
+// plain Starlark wherever they are.
 func (c *Classifier) byMarker(class classifier.Classification, path string) classifier.Classification {
 	if c.markers == nil {
 		return class
@@ -205,6 +219,9 @@ func (c *Classifier) byMarker(class classifier.Classification, path string) clas
 	switch nearest := c.markers.nearest(filepath.Dir(abs)); len(nearest) {
 	case 0:
 	case 1:
+		if class.FileKind == filekind.KindUnknown && nearest[0].dialect != buck2 {
+			return class
+		}
 		class = chosen(nearest[0].dialect, path, class.FileKind, "")
 		class.Reason = classifier.Reason{By: "marker", File: nearest[0].path}
 	default:
@@ -278,7 +295,7 @@ func chosen(dialect, path string, kind filekind.Kind, configPath string) classif
 	switch {
 	case dialect == starlark:
 		class.FileKind = filekind.KindStarlark
-	case dialect == buck2 && (kind == filekind.KindBUILD || kind == filekind.KindUnknown && buck2BuildName(filepath.Base(path))):
+	case dialect == buck2 && (kind == filekind.KindBUILD || kind == filekind.KindUnknown && (buck2BuildName(filepath.Base(path)) || buck2PackageName(filepath.Base(path)))):
 		class.FileKind = filekind.KindBUCK
 	case kind == filekind.KindBUILD:
 		class.FileKind = filekind.KindBUILD
@@ -290,9 +307,15 @@ func chosen(dialect, path string, kind filekind.Kind, configPath string) classif
 // is the only default (DEFAULT_BUILDFILES in app/buck2_common/src/buildfiles.rs of
 // facebook/buck2 at 588f3e828a606321a670492562b4f4c7697f2201), and [buildfile] name
 // can set any other. TARGETS is the example in the documentation of .buckconfig,
-// and both also come with a suffix, such as BUCK.v2. PACKAGE is not a build file:
-// it does not get the rules of the prelude.
+// and both also come with a suffix, such as BUCK.v2.
 func buck2BuildName(name string) bool {
 	stem, _, _ := strings.Cut(name, ".")
 	return stem == "BUCK" || stem == "TARGETS"
 }
+
+// buck2PackageName reports whether Buck2 evaluates a file of this name before the
+// build file beside it: package_file_names in app/buck2_interpreter/src/paths/package.rs
+// at the same revision. It has the syntax and the names of a build file, except for
+// the rules of the prelude (create_env in interpreter_for_dir.rs). They share a kind, so
+// a call of such a rule in a PACKAGE file is not reported.
+func buck2PackageName(name string) bool { return name == "PACKAGE" || name == "BUCK_TREE" }

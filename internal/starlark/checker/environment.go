@@ -70,13 +70,13 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 	o.Openness = max(o.Openness, env.Openness)
 	o.Buck2Escapes = o.Buck2Escapes || env.Buck2Escapes
 	o.Types = max(o.Types, env.Types)
-	if env.Syntax.NoControl || env.GlobalReassign || env.LoadBindsGlobally {
+	if env.Syntax.NoControl || env.TopLevelControl || env.GlobalReassign || env.LoadBindsGlobally {
 		opts := syntax.FileOptions{Set: true}
 		if o.FileOptions != nil {
 			opts = *o.FileOptions
 		}
 		// rejectedSyntax reports these statements, so the resolver must not.
-		opts.TopLevelControl = opts.TopLevelControl || env.Syntax.NoControl
+		opts.TopLevelControl = opts.TopLevelControl || env.TopLevelControl || env.Syntax.NoControl
 		opts.GlobalReassign = opts.GlobalReassign || env.GlobalReassign
 		opts.LoadBindsGlobally = opts.LoadBindsGlobally || env.LoadBindsGlobally
 		o.FileOptions = &opts

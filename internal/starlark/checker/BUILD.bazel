@@ -27,6 +27,7 @@ go_test(
     srcs = [
         "annotation_test.go",
         "checker_test.go",
+        "control_test.go",
         "environment_test.go",
         "escape_test.go",
         "rebinding_test.go",

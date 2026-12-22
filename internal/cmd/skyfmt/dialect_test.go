@@ -119,7 +119,7 @@ func TestDialectSelectsTheKind(t *testing.T) {
 		{"", "", stdinName, filekind.KindStarlark},
 		{"", filekind.KindBzl, "BUCK", filekind.KindBzl},
 	} {
-		kindOf, err := fileKinds(tc.kind, tc.dialect, nil, os.Stderr)
+		kindOf, _, err := fileKinds(tc.kind, tc.dialect, nil, os.Stderr)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -160,7 +160,7 @@ func TestDocumentedCombinations(t *testing.T) {
 		if tc.path != stdinName {
 			paths = []string{tc.path}
 		}
-		kindOf, err := fileKinds(tc.kind, tc.dialect, paths, io.Discard)
+		kindOf, _, err := fileKinds(tc.kind, tc.dialect, paths, io.Discard)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -241,13 +241,26 @@ func TestDialectErrors(t *testing.T) {
 // Without a flag and a table, a file is formatted as before: by its name alone.
 func TestDialectDefaultIsTheName(t *testing.T) {
 	enter(t, map[string]string{"sky.toml": "[test]\nverbose = true\n"})
-	kindOf, err := fileKinds("", "", []string{"x"}, os.Stderr)
+	kindOf, _, err := fileKinds("", "", []string{"x"}, os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"BUILD", "BUILD.zlib", "BUCK", "TARGETS", "a.bzl", "a.scl", "a.bxl", "a.star", "MODULE.bazel", "WORKSPACE", "Tiltfile", "a.txt", "a.skyi", "x.plz", "config.sky"} {
 		if got, want := kindOf(name), formatter.DetectKind(name); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A walk finds the PACKAGE files of Buck2, and of no other project.
+func TestWalkFindsPackageFiles(t *testing.T) {
+	for marker, want := range map[string]int{"p/.buckconfig": 2, "p/MODULE.bazel": 0} {
+		enter(t, map[string]string{marker: "", "PACKAGE": "X = 'a'\n", "p/PACKAGE": "X = 'a'\n", "p/q/BUCK_TREE": "X = 'a'\n", "p/README": "X = 'a'\n"})
+		for _, args := range [][]string{{"-d", "."}, {"-engine=cst", "-d", "."}, {"--type=build", "-d", "."}, {"--type=default", "-d", "."}} {
+			_, stdout, stderr := skyfmt("", args...)
+			if got := strings.Count(stdout, "+X = \"a\""); got != want {
+				t.Errorf("%s %v: %d files, want %d: %s%s", marker, args, got, want, stdout, stderr)
+			}
 		}
 	}
 }

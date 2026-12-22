@@ -43,14 +43,14 @@ func compareStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer
 //	exitOK           — every file agreed
 //	exitNeedsFormat  — at least one file diverged
 //	exitError        — IO or unexpected error
-func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer, kindOf func(string) filekind.Kind, excludes ...string) int {
+func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer, kindOf func(string) filekind.Kind, isSource func(string) bool, excludes ...string) int {
 	var files []string
 	discoveryErrors := 0
 	for _, path := range paths {
 		if canceled(ctx, stderr) {
 			return exitError
 		}
-		expanded, err := expandPathContext(ctx, path, excludes...)
+		expanded, err := expandPathContext(ctx, path, isSource, excludes...)
 		if canceled(ctx, stderr) {
 			return exitError
 		}
