@@ -1,0 +1,34 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+interface Setting {
+  scope?: string;
+  description?: string;
+}
+
+const manifest = JSON.parse(readFileSync(join(__dirname, "../package.json"), "utf-8")) as {
+  contributes: { configuration: { properties: Record<string, Setting> } };
+};
+
+/** A setting that names a program, by its key or its description. */
+function selectsExecutable([key, setting]: [string, Setting]): boolean {
+  return (
+    /(path|command|executable|binary|args|env)$/iu.test(key) ||
+    /\b(binary|executable|command|program)\b/iu.test(setting.description ?? "")
+  );
+}
+
+describe("package.json settings", () => {
+  const settings = Object.entries(manifest.contributes.configuration.properties).filter(
+    selectsExecutable
+  );
+
+  it("finds the server path setting", () => {
+    expect(settings.map(([key]) => key)).toContain("sky-starlark.server.path");
+  });
+
+  it.each(settings)("does not let a workspace choose what runs: %s", (_key, setting) => {
+    expect(setting.scope).toBe("machine");
+  });
+});

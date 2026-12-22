@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
   return {
     watcher,
     status,
+    showErrorMessage: vi.fn().mockResolvedValue(undefined),
     clients,
     options,
     listener,
@@ -30,7 +31,11 @@ vi.mock("vscode", () => ({
     createFileSystemWatcher: mocks.createWatcher,
     getConfiguration: (): { get: () => string } => ({ get: (): string => mocks.config.path }),
   },
-  window: { createStatusBarItem: (): typeof mocks.status => mocks.status },
+  window: {
+    createStatusBarItem: (): typeof mocks.status => mocks.status,
+    showErrorMessage: mocks.showErrorMessage,
+  },
+  ["ExtensionMode"]: { ["Development"]: 2 },
   ["StatusBarAlignment"]: { ["Left"]: 1 },
 }));
 
@@ -41,6 +46,7 @@ vi.mock("vscode-languageclient/node", () => ({
     stop = vi.fn().mockResolvedValue(undefined);
     dispose = vi.fn().mockResolvedValue(undefined);
     start = mocks.start;
+    state = 3;
     onDidChangeState = vi.fn(() => mocks.listener);
     constructor(
       _id: string,
@@ -140,10 +146,10 @@ describe("language server watcher", () => {
         })
     );
     const first = restartLanguageServer(ctx);
-    const second = restartLanguageServer(ctx);
     await vi.waitFor(() => {
       expect(mocks.clients).toHaveLength(1);
     });
+    const second = restartLanguageServer(ctx);
     release();
     await Promise.all([first, second]);
     expect(mocks.clients).toHaveLength(2);
@@ -205,5 +211,57 @@ describe("language server watcher", () => {
     await Promise.all([first, second, disposal]);
     expect(mocks.clients).toHaveLength(1);
     expect(mocks.clients[0]?.dispose).toHaveBeenCalledOnce();
+  });
+
+  describe("with a server that never answers", () => {
+    const createContext = (): ExtensionContext =>
+      new ExtensionContext(
+        {} as vscode.ExtensionContext,
+        {
+          info: vi.fn(),
+          error: vi.fn(),
+          dispose: vi.fn(),
+        } as unknown as vscode.LogOutputChannel
+      );
+    const hang = async (): Promise<void> => new Promise<void>(() => undefined);
+
+    it("lets restart and dispose finish without waiting for the deadline", async () => {
+      const ctx = createContext();
+      mocks.start.mockImplementationOnce(hang).mockImplementationOnce(hang);
+      const first = restartLanguageServer(ctx);
+      await vi.waitFor(() => {
+        expect(mocks.clients).toHaveLength(1);
+      });
+      const second = restartLanguageServer(ctx);
+      await first;
+      await vi.waitFor(() => {
+        expect(mocks.clients).toHaveLength(2);
+      });
+      await ctx.dispose();
+      await second;
+      expect(mocks.clients[0]?.dispose).toHaveBeenCalledOnce();
+      expect(mocks.clients[1]?.dispose).toHaveBeenCalledOnce();
+      expect(mocks.showErrorMessage).not.toHaveBeenCalled();
+    });
+
+    it("fails the start with a clear message at the deadline", async () => {
+      const ctx = createContext();
+      mocks.start.mockImplementationOnce(hang);
+      await restartLanguageServer(ctx, 20);
+      expect(mocks.status.text).toContain("error");
+      expect(mocks.showErrorMessage).toHaveBeenCalledWith(
+        expect.stringContaining("skyls did not answer within 0.02 seconds and was stopped")
+      );
+      expect(mocks.clients[0]?.dispose).toHaveBeenCalledOnce();
+      expect(ctx.client).toBeUndefined();
+      await ctx.dispose();
+    });
+
+    it("skips a queued start that a newer request replaced", async () => {
+      const ctx = createContext();
+      await Promise.all([restartLanguageServer(ctx), restartLanguageServer(ctx)]);
+      expect(mocks.clients).toHaveLength(1);
+      await ctx.dispose();
+    });
   });
 });

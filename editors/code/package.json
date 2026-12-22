@@ -90,8 +90,9 @@
       "properties": {
         "sky-starlark.server.path": {
           "type": "string",
+          "scope": "machine",
           "default": "",
-          "description": "Path to skyls binary. Leave empty to use bundled or PATH."
+          "description": "Absolute path to skyls binary. Leave empty to use PATH. Ignored in workspace settings."
         },
         "sky-starlark.trace.server": {
           "type": "string",

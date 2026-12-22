@@ -114,7 +114,7 @@ skydoc -format json file.star  # Generate JSON docs
 
 Rename, references, and code actions are experimental.
 
-**VS Code:**
+**VS Code** (user settings; ignored in workspace settings):
 
 ```json
 {

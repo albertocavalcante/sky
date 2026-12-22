@@ -4,7 +4,7 @@ import { restartLanguageServer } from "./server/client";
 
 let ctx: ExtensionContext | undefined;
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+export function activate(context: vscode.ExtensionContext): void {
   const outputChannel = vscode.window.createOutputChannel("Sky - Starlark", { log: true });
   outputChannel.info("Activating Sky - Starlark extension...");
 
@@ -16,7 +16,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     await restartLanguageServer(extCtx);
   });
 
-  await restartLanguageServer(extCtx);
+  // Not awaited: VS Code holds the restart command until activation finishes.
+  void restartLanguageServer(extCtx);
 
   outputChannel.info("Sky - Starlark extension activated");
 }
