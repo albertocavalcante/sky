@@ -223,9 +223,11 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 		}
 	}
 	facts := newFileFacts(pristine, content, name)
-	nativeSafe := true
+	bindingsSafe := true
 	if insertsLoad(name) {
-		nativeSafe = nativeFixSafe(pristine, found)
+		bindingsSafe = nativeFixSafe(pristine, found)
+	} else if module := fixModule[name]; module != "" && len(found) > 0 {
+		bindingsSafe = !mayRebind(pristine, module)
 	}
 	var fixes *fixSynthesizer
 	var findings []linter.Finding
@@ -237,7 +239,7 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 		if name == "integer-division" {
 			finding.Message = integerDivisionMessage
 		}
-		if len(lf.Replacement) > 0 && !sharedFixUnsafe && nativeSafe && safeWarningFix(pristine, content, name, lf) {
+		if len(lf.Replacement) > 0 && !sharedFixUnsafe && bindingsSafe && safeWarningFix(pristine, content, name, lf) {
 			if fixes == nil {
 				fixes = newFixSynthesizer(tree, facts, orig, tree.Stmt)
 			}
@@ -305,23 +307,48 @@ func nativeFixSafe(tree *build.File, findings []*warn.LinterFinding) bool {
 	if len(natives) == 0 {
 		return true
 	}
-	collision := false
-	build.Walk(tree, func(expr build.Expr, stack []build.Expr) {
+	collision := mayRebind(tree, "native")
+	build.Walk(tree, func(expr build.Expr, _ []build.Expr) {
 		switch x := expr.(type) {
 		case *build.Ident:
 			collision = collision || natives[x.Name]
-			if x.Name == "native" {
-				var dot *build.DotExpr
-				if len(stack) > 0 {
-					dot, _ = stack[len(stack)-1].(*build.DotExpr)
-				}
-				collision = collision || dot == nil || dot.X != x
-			}
 		case *build.DefStmt:
-			collision = collision || natives[x.Name] || x.Name == "native"
+			collision = collision || natives[x.Name]
 		}
 	})
 	return !collision
+}
+
+// fixModule is the built-in module that a rule's fix relies on: it adds a use
+// of the module, or changes a call to it.
+var fixModule = map[string]string{
+	"attr-cfg":         "attr",
+	"attr-non-empty":   "attr",
+	"attr-single-file": "attr",
+	"package-name":     "native",
+	"repository-name":  "native",
+}
+
+// mayRebind reports whether the file uses the name of a built-in module other
+// than as module.member, so that the name may mean something else somewhere.
+func mayRebind(tree *build.File, module string) bool {
+	found := false
+	build.Walk(tree, func(expr build.Expr, stack []build.Expr) {
+		switch x := expr.(type) {
+		case *build.Ident:
+			if x.Name != module {
+				return
+			}
+			var dot *build.DotExpr
+			if len(stack) > 0 {
+				dot, _ = stack[len(stack)-1].(*build.DotExpr)
+			}
+			found = found || dot == nil || dot.X != x
+		case *build.DefStmt:
+			found = found || x.Name == module
+		}
+	})
+	return found
 }
 
 // safeWarningFix withholds upstream rewrites whose preconditions are not proven.

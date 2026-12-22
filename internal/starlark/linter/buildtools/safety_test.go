@@ -889,3 +889,18 @@ func TestPackageOnTopFixKeepsBindingsFirst(t *testing.T) {
 		t.Errorf("fixed =\n%s\nwant\n%s", got, want)
 	}
 }
+
+// A fix that adds native.package_name(), or edits an attr call, relies on the
+// built-in module of that name.
+func TestShadowedModuleWithholdsFix(t *testing.T) {
+	for _, tc := range []struct{ rule, src string }{
+		{"package-name", "def f(native):\n    return PACKAGE_NAME\n"},
+		{"package-name", "load(\":x.bzl\", \"native\")\n\nX = PACKAGE_NAME\n"},
+		{"repository-name", "def native():\n    return REPOSITORY_NAME\n"},
+		{"attr-cfg", "def f(attr):\n    return attr.label(cfg = \"host\")\n"},
+		{"attr-non-empty", "X = [attr.items(non_empty = True) for attr in Y]\n"},
+		{"attr-single-file", "load(\":x.bzl\", \"attr\")\n\nX = attr.file(single_file = True)\n"},
+	} {
+		checkUnfixed(t, "defs.bzl", tc.src, tc.rule, 1)
+	}
+}
