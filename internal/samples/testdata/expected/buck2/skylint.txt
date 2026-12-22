@@ -18,8 +18,5 @@ lib/broken.bzl:4:1: warning: The function "highest" has no docstring.
 A docstring is a string literal (not a comment) which should be the first statement of a function body (it may follow comment lines). (function-docstring)
 lib/broken.bzl:6:5: warning: Variable "unused" is unused. Please remove it. (unused-variable)
 
-lib/moon.bzl:19:1: warning: Variable name "Tide" should be lower_snake_case (for variables), UPPER_SNAKE_CASE (for constants), or UpperCamelCase ending with 'Info' (for providers). (name-conventions)
-lib/moon.bzl:25:1: warning: Variable name "Level" should be lower_snake_case (for variables), UPPER_SNAKE_CASE (for constants), or UpperCamelCase ending with 'Info' (for providers). (name-conventions)
-
-Found 9 warnings in 6 file(s)
+Found 7 warnings in 6 file(s)
 [exit code 2]
