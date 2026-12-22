@@ -74,9 +74,9 @@ def add(x, y):
 - ❌ `record` type
 - ❌ `enum` type
 
-### starlark-java (Annotations in Bazel 9)
+### starlark-java (Annotations Since Bazel 8.8)
 
-Bazel 9 accepts annotations in `.bzl` files [by default](https://github.com/bazelbuild/bazel/blob/9.0.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36):
+Bazel accepts annotations in `.bzl` files by default since [8.8.0](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L43) and [9.0.0](https://github.com/bazelbuild/bazel/blob/9.0.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36):
 
 ```starlark
 def add(x: int, y: int) -> int:
@@ -84,13 +84,14 @@ def add(x: int, y: int) -> int:
 ```
 
 **Available now:**
-- ✅ Annotations in `.bzl` files. 9.0.0 does not know `list[int]` yet, 9.4.0 does
+- ✅ Annotations in `.bzl` files, such as `int` and `str | int`
+- ⚠️ `list[int]` in parameters and return types: Bazel 9.0 to 9.2 refuse it, 8.8, 8.9 and 9.3 or later accept it
 
 **Off by default:**
-- ⚠️ Type checking, with `--experimental_starlark_type_checking`
+- ⚠️ Type checking, with `--experimental_starlark_type_checking` in Bazel 9. Bazel 8 has no such option
 
 **Not available:**
-- ❌ Annotations in Bazel 7, in `BUILD` and in `.scl` files
+- ❌ Annotations before Bazel 8.8, in `BUILD` and in `.scl` files
 - ❌ `record` type
 - ❌ `enum` type
 
@@ -204,7 +205,7 @@ def process(data: StringMap, handler: Callback) -> None:
 ### Do: Use Available Types
 
 ```starlark
-# Good in starlark-rust and Bazel 9; a syntax error in starlark-go
+# Good in starlark-rust, Bazel 8.8, 8.9 and 9.3 or later; a syntax error in starlark-go
 def calculate(values: list[int]) -> int:
     total = 0
     for v in values:
@@ -258,7 +259,7 @@ def safe(x) -> int:
 
 | Feature | starlark-rust | starlark-go | starlark-java |
 |---------|---------------|-------------|---------------|
-| Basic annotations | ✅ Now | ❌ Syntax error | ✅ In `.bzl` files of Bazel 9 |
+| Basic annotations | ✅ Now | ❌ Syntax error | ✅ In `.bzl` files since Bazel 8.8 |
 | Runtime checking | ✅ Now | ❌ No | ⚠️ Off by default |
 | Records/Enums | ✅ Now | ❌ N/A | ❌ N/A |
 | Static checking | ⚠️ Experimental | ❌ No | 🔜 In Progress |

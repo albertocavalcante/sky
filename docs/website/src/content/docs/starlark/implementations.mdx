@@ -15,10 +15,10 @@ Starlark has three major implementations, each with different strengths. This gu
 |---------|-------------|----------------------|----------------------|
 | **Language** | Go | Rust | Java |
 | **Maintainer** | Google | Meta | Bazel team |
-| **Type annotations** | ❌ (a parse error) | ✅ Full | ✅ In `.bzl` files of Bazel 9 |
+| **Type annotations** | ❌ (a parse error) | ✅ Full | ✅ In `.bzl` files since Bazel 8.8 |
 | **`record` type** | ❌ | ✅ | ❌ |
 | **`enum` type** | ❌ | ✅ | ❌ |
-| **Union types** | ❌ | ✅ | ⚠️ In annotations of Bazel 9 |
+| **Union types** | ❌ | ✅ | ⚠️ In annotations since Bazel 8.8 |
 | **LSP support** | ❌ | ✅ | ❌ |
 | **DAP debugging** | ❌ | ✅ | ❌ |
 | **Static analysis** | ⚠️ Limited | ✅ Experimental | ⚠️ WIP |
@@ -45,7 +45,7 @@ The same file can work in one tool and fail in another. Some differences come fr
 How each column was checked:
 
 - **starlark-go**: run with [`43101ead`](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/syntax/options.go#L25-L32), once without options and once with all of them. The older default of `set` is in [`resolve.go` of May 2024](https://github.com/google/starlark-go/blob/f457c4c2b267186711d0fadc15024e46b98186c5/resolve/resolve.go#L104).
-- **starlark-java**: run with the interpreters of Bazel 7.6.1 and 9.4.0 and the options of `.bzl` files. The options are in [`FileOptions.java`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L48-L113). Annotations were also run with `bazel query`: Bazel 9 accepts them by default ([`FlagConstants.java` at 9.0.0](https://github.com/bazelbuild/bazel/blob/9.0.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36)), but 9.0.0 does not know `list[int]` yet. [8.8.0](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L43) has the same default (read, not run). [`--noexperimental_starlark_type_syntax`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/BuildLanguageOptions.java#L685) turns them off. `set()` is on by default [since 8.1.0](https://github.com/bazelbuild/bazel/blob/8.1.0/src/main/java/net/starlark/java/eval/MethodLibrary.java#L646).
+- **starlark-java**: run with the interpreters of Bazel 7.6.1 and 9.4.0 and the options of `.bzl` files. The options are in [`FileOptions.java`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L48-L113). Annotations were also run with `bazel query`: Bazel accepts them by default in 9.x ([`FlagConstants.java` at 9.0.0](https://github.com/bazelbuild/bazel/blob/9.0.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36)), but 9.0.0 refuses `list[int]` in a function signature. From the source, not run: 9.2.0 [refuses it too](https://github.com/bazelbuild/bazel/blob/9.2.0/src/main/java/net/starlark/java/syntax/Resolver.java#L1041), and 9.3.0 [looks at types only when it checks them](https://github.com/bazelbuild/bazel/blob/9.3.0/src/main/java/net/starlark/java/syntax/Program.java#L108-L109). [8.8.0](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L43) has the same default, and [accepts any expression as a type](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/skyframe/BzlCompileFunction.java#L209-L211) (read, not run). [`--noexperimental_starlark_type_syntax`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/BuildLanguageOptions.java#L685) turns them off. `set()` is on by default [since 8.1.0](https://github.com/bazelbuild/bazel/blob/8.1.0/src/main/java/net/starlark/java/eval/MethodLibrary.java#L646).
 - **starlark-rust**: from its source at `103793e9`, not run:
   - `while` is a [reserved word](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L1285) without a statement
   - a tab in the indentation gives the [error `InvalidTab`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L224-L226)
@@ -64,7 +64,7 @@ How each column was checked:
 | [Delve](https://github.com/go-delve/delve/blob/3dec3831421c56c7637ed2b7172de231a3e0215f/pkg/terminal/starbind/starlark.go#L39-L45) | Go | The same five as Tilt |
 | [Cirrus CLI](https://github.com/cirruslabs/cirrus-cli/blob/1769788a20dc72f6aef85bcdc92abaa1bf061cdc/pkg/larker/larker.go#L98) | Go | Defaults, with a version that has `set` |
 | [Drone](https://github.com/drone/drone/blob/08d05e97a250dcf1b43f2bbf3258cdfde4fc60af/app/pipeline/converter/starlark/starlark.go#L80) | Go | Defaults, with an [older version](https://github.com/drone/drone/blob/08d05e97a250dcf1b43f2bbf3258cdfde4fc60af/go.mod#L98) that refuses `set` |
-| Bazel, `.bzl` files | Java | [Defaults](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L105-L113): `load` comes first, a global is assigned once. Annotations in Bazel 9 |
+| Bazel, `.bzl` files | Java | [Defaults](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L105-L113): `load` comes first, a global is assigned once. Annotations since Bazel 8.8 |
 | Bazel, `BUILD` files | Java | [`load` anywhere, assigning twice](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/skyframe/PackageFunction.java#L1356-L1362); [no `def`, `if`, `for`, `*args` or `**kwargs`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/DotBazelFileSyntaxChecker.java) |
 | [Copybara](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/config/SkylarkParser.java#L220-L227) | Java | Assigning a global twice; `load` comes first only with strict validation |
 | [Buck2, `.bzl` and `.bxl` files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L51-L80) | Rust | Annotations, `if` and `for` at top level, keyword-only parameters, f-strings |
@@ -192,7 +192,7 @@ Bazel's native implementation. Tightly integrated with the Bazel build system.
 
 ### Type System
 
-Bazel is working on static types (Issue [#27370](https://github.com/bazelbuild/bazel/issues/27370)). Bazel 9 accepts annotations in `.bzl` files. Checking them is a [separate flag that is off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37):
+Bazel is working on static types (Issue [#27370](https://github.com/bazelbuild/bazel/issues/27370)). Bazel accepts annotations in `.bzl` files since 8.8.0. Bazel 9 can also check them, with a [separate flag that is off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37):
 
 ```starlark
 def join(names: list[str], sep: str) -> str:
