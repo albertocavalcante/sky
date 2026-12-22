@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
 func TestRun_Version(t *testing.T) {
@@ -434,6 +437,15 @@ func TestWarningsAsErrorsExplicitFalseOverridesConfig(t *testing.T) {
 	}
 }
 
+func loadProjectLintConfig(t *testing.T, path, dir string) (*linter.Config, string, error) {
+	t.Helper()
+	project, _, err := loader.DiscoverConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loadLintConfig(path, dir, project)
+}
+
 func TestProjectLintConfigFallbackAndJSONPrecedence(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	dir := t.TempDir()
@@ -441,7 +453,7 @@ func TestProjectLintConfigFallbackAndJSONPrecedence(t *testing.T) {
 	if err := os.WriteFile(project, []byte("[lint]\ndisable = ['module-docstring']\nwarnings_as_errors = true\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, source, err := loadLintConfig("", dir)
+	cfg, source, err := loadProjectLintConfig(t, "", dir)
 	if err != nil || source != project || !cfg.WarningsAsErrors || len(cfg.Disable) != 1 {
 		t.Fatalf("cfg=%+v source=%q err=%v", cfg, source, err)
 	}
@@ -449,7 +461,7 @@ func TestProjectLintConfigFallbackAndJSONPrecedence(t *testing.T) {
 	if err := os.WriteFile(legacy, []byte(`{"warnings_as_errors":false}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, source, err = loadLintConfig("", dir)
+	cfg, source, err = loadProjectLintConfig(t, "", dir)
 	if err != nil || source != legacy || cfg.WarningsAsErrors {
 		t.Fatalf("cfg=%+v source=%q err=%v", cfg, source, err)
 	}
@@ -484,7 +496,7 @@ func TestExplicitLintJSONOverridesUnifiedConfig(t *testing.T) {
 	if err := os.WriteFile(legacy, []byte(`{"warnings_as_errors":false}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, source, err := loadLintConfig(legacy, dir)
+	cfg, source, err := loadProjectLintConfig(t, legacy, dir)
 	if err != nil || source != legacy || cfg.WarningsAsErrors {
 		t.Fatalf("cfg=%+v source=%q err=%v", cfg, source, err)
 	}

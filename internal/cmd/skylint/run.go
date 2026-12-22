@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/cli"
+	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
@@ -46,6 +48,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		fixFlag            bool
 		diffFlag           bool
 		excludeFlag        string
+		dialectFlag        string
 	)
 
 	fs := flag.NewFlagSet("skylint", flag.ContinueOnError)
@@ -63,6 +66,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.BoolVar(&fixFlag, "fix", false, "automatically fix issues where possible (atomic write: needs a writable directory)")
 	fs.BoolVar(&diffFlag, "diff", false, "show diff of fixes without applying (use with --fix)")
 	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
+	fs.Func("dialect", choice.FlagHelp, func(value string) error {
+		dialectFlag = value
+		return choice.CheckName(value)
+	})
 
 	fs.Usage = func() {
 		cli.Writeln(stderr, "Usage: skylint [flags] path ...")
@@ -82,6 +89,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "  skylint --list-rules             # List all available rules")
 		cli.Writeln(stderr, "  skylint --explain=load           # Explain the 'load' rule")
 		cli.Writeln(stderr, "  skylint --format=sarif src/      # Output as SARIF 2.1.0")
+		cli.Writeln(stderr, "  skylint --dialect=buck2 .        # Lint .bzl files as Buck2's")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -124,9 +132,21 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writef(stderr, "skylint: working directory: %v\n", err)
 		return exitError
 	}
-	config, configSource, err := loadLintConfig(configFlag, cwd)
+	project, projectPath, err := loader.DiscoverConfig(cwd)
 	if err != nil {
 		cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
+		return exitError
+	}
+	config, configSource, err := loadLintConfig(configFlag, cwd, project)
+	if err != nil {
+		cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
+		return exitError
+	}
+	// The dialects describe the files, not the rules, so they also apply when a
+	// JSON file selects the rules.
+	dialects, err := choice.New(dialectFlag, project.Dialect, projectPath)
+	if err != nil {
+		cli.Writef(stderr, "skylint: %v\n", err)
 		return exitError
 	}
 
@@ -218,7 +238,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	// Create driver and run linter
-	driver := linter.NewDriver(registry)
+	driver := linter.NewDriverWithClassifier(registry, dialects)
 	driver.ExcludeDirectories = parseCommaSeparated(excludeFlag)
 	driver.CaptureSources = formatFlag == "sarif"
 	result, err := driver.Run(ctx, paths)
@@ -354,8 +374,9 @@ func hintFor(err error) string {
 	return ""
 }
 
-// loadLintConfig reads the explicit JSON config, or the one of the project.
-func loadLintConfig(path, dir string) (*linter.Config, string, error) {
+// loadLintConfig reads the explicit JSON config, or else the .skylint.json for dir,
+// or else takes the rules of project, the unified config for dir.
+func loadLintConfig(path, dir string, project *skyconfig.Config) (*linter.Config, string, error) {
 	if path != "" {
 		cfg, err := linter.LoadConfig(path)
 		return cfg, path, err
@@ -364,7 +385,7 @@ func loadLintConfig(path, dir string) (*linter.Config, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	cfg, err := source.Load(loader.LoadConfig)
+	cfg, err := source.Load(func(string) (*skyconfig.Config, error) { return project, nil })
 	return cfg, source.Path, err
 }
 
