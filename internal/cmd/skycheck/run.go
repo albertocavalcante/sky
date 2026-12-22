@@ -19,6 +19,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/version"
@@ -52,6 +53,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		formatFlag, sarifRoot string
 		extraNames            []string
 		excludeFlag           string
+		dialectFlag           string
 		warningErrors         bool
 		severityFlags         = map[string]string{}
 	)
@@ -72,6 +74,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 		severityFlags[code] = level
 		return nil
+	})
+	fs.Func("dialect", choice.FlagHelp, func(value string) error {
+		dialectFlag = value
+		return choice.CheckName(value)
 	})
 	fs.Func("predeclared", "comma-separated names to treat as predeclared in every file (repeatable)", func(value string) error {
 		names, err := parseNames(value)
@@ -102,6 +108,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "  skycheck --json file.star       # Output as JSON")
 		cli.Writeln(stderr, "  skycheck --format=sarif src/    # Output as SARIF 2.1.0")
 		cli.Writeln(stderr, "  skycheck --predeclared=x,y .    # Also accept the names x and y")
+		cli.Writeln(stderr, "  skycheck --dialect=buck2 .      # Check .bzl files as Buck2's")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -130,9 +137,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if formatFlag == "json" {
 		jsonFlag = true
 	}
-	cfg, _, err := loader.DiscoverConfig("")
+	cfg, cfgPath, err := loader.DiscoverConfig("")
 	if err != nil {
 		cli.Writef(stderr, "skycheck: config: %v\n", err)
+		return exitError
+	}
+	dialects, err := choice.New(dialectFlag, cfg.Dialect, cfgPath)
+	if err != nil {
+		cli.Writef(stderr, "skycheck: %v\n", err)
 		return exitError
 	}
 	globalWarningErrors := cfg.Check.WarningsAsErrors
@@ -227,7 +239,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	// Each file gets the predeclared names of its dialect and kind.
-	checkFile := newFileChecker(classifier.NewDefaultClassifier(), predeclared.Provider{}, extraNames)
+	checkFile := newFileChecker(dialects, predeclared.Provider{}, extraNames)
 
 	// Check all files
 	result.FileCount = len(files)
