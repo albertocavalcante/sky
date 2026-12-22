@@ -1,0 +1,5 @@
+$ skycheck .
+app/beam.bzl:13:1: error: cannot reassign global BEAM_COPTS declared at app/beam.bzl:3:1 [resolve-error]
+
+Found 1 error(s) and 0 warning(s) in 5 file(s)
+[exit code 1]

@@ -1,0 +1,17 @@
+"""A small bakery: rules that turn recipes into printed cards."""
+module(name = "bakery", version = "1.4.0", compatibility_level = 1)
+
+bazel_dep(name = "rules_shell", version = "0.4.0")
+bazel_dep(name = "bazel_skylib", version = "1.7.1")
+bazel_dep(name = "rules_python", version = "1.0.0", dev_dependency = True)
+python = use_extension("@rules_python//python/extensions:python.bzl", "python", dev_dependency = True)
+python.toolchain(python_version = "3.12", is_default = True)
+use_repo(python, "python_versions", kitchen_python = "python_3_12")
+
+# The oven images are large, so only the release build downloads them.
+images = use_extension("//rules:images.bzl", "images")
+images.pull(name = "oven", digest = "sha256:0000", platforms = ["linux/arm64", "linux/amd64"])
+use_repo(images, "oven")
+
+
+register_toolchains("//rules:printer_toolchain", "//rules:preview_toolchain")

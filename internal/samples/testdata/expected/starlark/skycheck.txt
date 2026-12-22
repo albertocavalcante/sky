@@ -1,0 +1,9 @@
+$ skycheck .
+broken.star:2:32: warning: loaded symbol "discount" is never used [unused]
+broken.star:5:33: error: undefined: tiket (did you mean ticket?) [undefined]
+broken.star:7:9: warning: local variable "fee" is assigned but never used [unused]
+broken.star:11:1: error: cannot reassign global limit declared at broken.star:10:1 [resolve-error]
+newer.star:2:15: error: type annotations are not allowed in the starlark dialect (bazel and buck2 allow them: use --dialect or the [dialect] config) [parse-error]
+
+Found 3 error(s) and 2 warning(s) in 4 file(s)
+[exit code 1]

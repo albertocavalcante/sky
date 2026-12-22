@@ -17,6 +17,12 @@ indent_style = tab
 [*.{md,txt}]
 trim_trailing_whitespace = false
 
+# Sample projects have mistakes and tabs on purpose.
+[internal/samples/testdata/**]
+indent_style = unset
+insert_final_newline = false
+trim_trailing_whitespace = false
+
 # Formatter corpus fixtures are deliberately messy: tabs, trailing whitespace
 # and missing final newlines are part of the input.
 [internal/starlark/formatter/testdata/corpus/**]

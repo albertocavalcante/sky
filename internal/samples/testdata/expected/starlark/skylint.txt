@@ -1,0 +1,22 @@
+$ skylint .
+broken.star:2:1: warning: The file has no module docstring.
+A module docstring is a string literal (not a comment) which should be the first statement of a file (it may follow comment lines). (module-docstring)
+broken.star:2:32: warning: Loaded symbol "discount" is unused. Please remove it.
+To disable the warning, add '@unused' in a comment.
+If you want to re-export a symbol, use the following pattern:
+
+    load(..., _discount = "discount", ...)
+    discount = _discount
+ (load)
+broken.star:7:9: warning: Variable "fee" is unused. Please remove it. (unused-variable)
+broken.star:11:1: warning: Variable "limit" has already been defined. 
+Redefining a global value is discouraged and will be forbidden in the future.
+Consider using a new variable instead. (redefined-variable)
+
+pricing.star:13:1: warning: The function "price" has no docstring.
+A docstring is a string literal (not a comment) which should be the first statement of a function body (it may follow comment lines). (function-docstring)
+Error processing manifest.star: parsing file: manifest.star:5:25: syntax error near "FERRY\x00\x01"
+Error processing newer.star: parsing file: newer.star:3:27: syntax error near "hello {name}" (buildtools cannot read f-strings, an extension that is not in the Starlark spec)
+
+Found 5 warnings in 4 file(s)
+[exit code 1]

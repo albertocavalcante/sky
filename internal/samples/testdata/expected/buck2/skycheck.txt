@@ -1,0 +1,13 @@
+$ skycheck .
+lib/BUCK:2:20: warning: loaded symbol "phase" is never used [unused]
+lib/BUCK:2:29: warning: loaded symbol "fase" is never used [unused]
+lib/BUCK:4:1: error: functions may not be defined with def in build files [rejected-syntax]
+lib/BUCK:12:19: error: undefined: PUBLIC [undefined]
+lib/broken.bzl:2:20: warning: loaded symbol "MoonInfo" is never used [unused]
+lib/broken.bzl:4:39: warning: undefined: flot (did you mean float?) [unknown-name]
+lib/broken.bzl:4:54: warning: undefined: Tied [unknown-name]
+lib/broken.bzl:6:5: warning: local variable "unused" is assigned but never used [unused]
+lib/broken.bzl:10:12: warning: undefined: bst (did you mean best?) [unknown-name]
+
+Found 2 error(s) and 7 warning(s) in 6 file(s)
+[exit code 1]

@@ -1,0 +1,7 @@
+# Both build systems have a marker file here, so say which one reads a .bzl file.
+[dialect]
+default = "bazel"
+
+[[dialect.rules]]
+paths = ["buck/**"]
+use = "buck2"

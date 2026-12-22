@@ -1,0 +1,19 @@
+# This file has mistakes on purpose, for skycheck and skylint.
+load("//rules:recipe.bzl", "RecipeInfo")
+load("//rules:units.bzl", "to_grams")
+
+def _total(dishes):
+    count = 0
+    for dish in dishes:
+        weight = to_gram(dish.amount, "g")
+        if dish.fresh:
+            count += 1
+            label = "fresh"
+    return count / 2, label
+    print("done")
+
+def menu(name, dishes, prices = {}):
+    """Makes a menu."""
+    names = [d for d in dishes if d != None]
+    if native.existing_rule(name) == None:
+        native.filegroup(name = name, srcs = [":" + n for n in name])

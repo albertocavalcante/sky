@@ -1,0 +1,23 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load(":beam.bzl", "BEAM_COPTS", "beam_sources")
+
+cc_library(
+    name = "beam",
+    srcs = beam_sources(),
+    hdrs = ["beam.h"],
+    copts = BEAM_COPTS,
+    deps = [
+        "//lamp",
+        "//lens",
+    ],
+)
+
+cc_binary(
+    name = "lighthouse",
+    srcs = ["main.cc"],
+    linkopts = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": ["-lm"],
+    }),
+    deps = [":beam"],
+)

@@ -1,0 +1,26 @@
+"""Prices of a ferry, in plain Starlark for a host that is written in Go."""
+
+BASE = {'car': 1200, 'bike': 300,
+    'foot': 150}
+
+def discount(age, member = False):
+    # Children and members pay less.
+    if age < 6: return 0
+    return (50 if age < 16 else
+        80 if member # the card must be valid
+        else 100)
+
+def price(kind, age, member = False, *extras, **options):
+    if kind not in BASE:
+        fail("unknown kind: {}".format(kind))
+    total = BASE[kind]*discount(age, member) // 100
+    for extra in extras: total += extra
+    late = not options.get('early') and not (total == 0)
+    return total + (200 if late else 0)
+
+def table(ages):
+    rows = [(kind, age, price(kind, age)) for kind in sorted(BASE) for age in ages if not (kind == "car" and age < 18)]
+    a, b = 1, (2 # the return trip
+        )
+    return rows, a+b, lambda row: row[2]
+tickets = table([4, 12, 40])

@@ -1,0 +1,30 @@
+"""Macros for the bakery."""
+
+load("//rules:recipe.bzl", "recipe_card")
+load("@bazel_skylib//lib:dicts.bzl", "dicts")
+
+_MONTHS = {"12": "December",
+    "01": "January",
+    "02": "February"}
+
+def seasonal_cards(name, months, recipes, title = None, **kwargs):
+    '''Makes one card for each month.
+
+    Args:
+      name: the prefix of all cards
+      months: two digits for each month
+      recipes: the libraries to print
+      title: printed at the top
+      **kwargs: passed to each card
+    '''
+    cards = []
+    for month in months:
+        if not month in _MONTHS:
+            fail("no month %s, use one of %s" % (month, ", ".join(sorted(_MONTHS.keys()))))
+        for recipe in recipes:
+            card = "%s_%s" % (name, month)
+            recipe_card(name = card, recipe = recipe, **dicts.add({"paper": "a5"}, kwargs))
+            cards.append(":" + card)
+
+    native.filegroup(name = name, srcs = cards,
+        visibility = ["//visibility:private"] if title == None else ["//visibility:public"])

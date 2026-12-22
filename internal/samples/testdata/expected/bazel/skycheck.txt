@@ -1,0 +1,13 @@
+$ skycheck .
+menu/BUILD.bazel:2:29: warning: loaded symbol "recipe_card" is never used [unused]
+menu/BUILD.bazel:10:5: error: keyword argument "srcs" is repeated [resolve-error]
+menu/BUILD.bazel:13:71: error: undefined: PANTRY [undefined]
+menu/BUILD.bazel:15:1: error: functions may not be defined in BUILD files [rejected-syntax]
+menu/menu.bzl:2:29: warning: loaded symbol "RecipeInfo" is never used [unused]
+menu/menu.bzl:3:28: warning: loaded symbol "to_grams" is never used [unused]
+menu/menu.bzl:8:9: warning: local variable "weight" is assigned but never used [unused]
+menu/menu.bzl:8:18: warning: undefined: to_gram (did you mean to_grams?) [unknown-name]
+menu/menu.bzl:17:5: warning: local variable "names" is assigned but never used [unused]
+
+Found 3 error(s) and 6 warning(s) in 7 file(s)
+[exit code 1]

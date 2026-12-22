@@ -1,0 +1,3 @@
+buildtools v0.0.0-20251231073631-eb7356da6895
+manifest.star:5:25: syntax error near "FERRY\x00\x01"
+newer.star:3:27: syntax error near "hello {name}"

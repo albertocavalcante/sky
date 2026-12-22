@@ -1,0 +1,73 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//rules:defs.bzl", "seasonal_cards")
+load("//rules:recipe.bzl", "recipe_card", "recipe_library")
+
+package(default_visibility = ["//visibility:public"])
+
+recipe_library(
+    name = "recipes",
+    srcs = glob(
+        [
+            "bread/**/*.recipe",
+            "cake/*.recipe",
+        ],
+        exclude = ["**/draft_*"],
+    ),
+    deps = [
+        ":pantry",
+        "//rules:units",
+        "@bazel_skylib//lib:paths",
+    ],
+)
+
+recipe_library(
+    name = "pantry",
+    srcs = ["pantry.recipe"],
+)
+
+# One card for each recipe that fits on a page.
+recipe_card(
+    name = "rye_card",
+    fonts = [
+        "serif",
+        "mono",
+    ] + select({
+        "//rules:draft": [],
+        "//conditions:default": ["script"],
+    }),
+    paper = select({
+        "//rules:letter": "letter",
+        "@platforms//os:linux": "a4",
+        "//conditions:default": "a5",
+    }),
+    recipe = ":recipes",  # the whole library, not one file
+    tags = [
+        "manual",
+        "no-remote",
+    ],
+)
+
+seasonal_cards(
+    name = "winter",
+    months = [
+        "12",
+        "01",
+        "02",
+    ],
+    recipes = [":recipes"],
+    title = "Bread for the cold months of the year",
+)
+
+sh_test(
+    name = "card_test",
+    size = "small",
+    srcs = ["card_test.sh"],
+    args = ["$(location :rye_card)"],
+    data = [
+        ":rye_card",
+
+        # The expected card.
+        "testdata/rye.txt",
+        "testdata/a.txt",
+    ],
+)

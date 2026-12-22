@@ -1,0 +1,13 @@
+"""Shared by Bazel and Buck2, so it uses only what both have."""
+
+BEAM_COPTS = ["-Wall", "-O2",
+    "-DROTATION=12"]
+
+def beam_sources(extra = []):
+    """Returns the sources of the beam."""
+    sources = ["beam.cc", "motor.cc"] + extra
+    if not "fog.cc" in sources: sources.append("fog.cc")
+    return sources
+
+# Bazel rejects a global that is set twice. Buck2 would take it.
+BEAM_COPTS = BEAM_COPTS + ["-g"]

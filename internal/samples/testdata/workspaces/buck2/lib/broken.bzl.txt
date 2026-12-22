@@ -1,0 +1,10 @@
+# This file has mistakes on purpose, for skycheck and skylint.
+load(":moon.bzl", "MoonInfo", "Tide")
+
+def highest(tides: list[Tide], limit: flot = 1.0) -> Tied:
+    best = None
+    unused = limit
+    for tide in tides:
+        if best == None or tide.height > best.height:
+            best = tide
+    return bst

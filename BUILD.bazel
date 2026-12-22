@@ -11,6 +11,12 @@ gazelle(
     name = "gazelle",
 )
 
+# The test of internal/samples reads the version of buildtools.
+exports_files(
+    ["go.mod"],
+    visibility = ["//internal/samples:__pkg__"],
+)
+
 alias(
     name = "format",
     actual = "//tools/format",

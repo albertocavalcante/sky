@@ -1,0 +1,22 @@
+"""Tabs and bytes, as some Go hosts use them."""
+
+# The Starlark spec forbids tabs for indentation. starlark-go reads them.
+# sky#480: skylint refuses the tabs and the bytes.
+MAGIC = b"FERRY\x00\x01"
+
+
+
+def pack(rows):
+	out = []
+	for kind, age, total in rows:   
+		# One line for each ticket.
+		out.append("%s;%d;%d" % (kind, age, total))
+
+		if not total:
+			continue
+	return "\n".join(out)
+
+def header(version):
+	return MAGIC + bytes([version])
+
+manifest = pack([("car", 40, 1400),("foot", 4, 0)])

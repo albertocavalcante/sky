@@ -2,5 +2,14 @@
 # trailing whitespace, tabs, missing final newlines).
 /internal/starlark/formatter/testdata/corpus/** -text -whitespace
 
+# Sample projects and what the tools make of them, also byte for byte. The names end
+# in .txt so that no tool takes them for files of this repository; GitHub shows them
+# with colors all the same.
+/internal/samples/testdata/** -text -whitespace
+/internal/samples/testdata/workspaces/** linguist-language=Starlark
+/internal/samples/testdata/expected/*/*/** linguist-language=Starlark
+/internal/samples/testdata/**/sky.toml.txt linguist-language=TOML
+/internal/samples/testdata/**/.buckconfig.txt linguist-language=INI
+
 # Serialized builtin data is a binary protobuf.
 internal/starlark/builtins/loader/data/proto/*.pb binary

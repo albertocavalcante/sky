@@ -1,0 +1,4 @@
+$ skyfmt -w .
+skyfmt: manifest.star: note: only spaces at line ends and blank lines were cleaned, because the full formatter cannot read tab indentation
+skyfmt: newer.star: parsing newer.star: newer.star:3:27: syntax error near "hello {name}" (buildtools cannot read f-strings, an extension that is not in the Starlark spec)
+[exit code 2]

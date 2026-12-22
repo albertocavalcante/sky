@@ -1,0 +1,70 @@
+"""Rules for recipes and the cards that are printed from them."""
+
+load(":units.bzl", "UNITS", "to_grams")
+
+RecipeInfo = provider(
+    doc = "Recipes and all that they build on.",
+    fields = {"files": "depset of recipe files", "servings": "how many people it feeds"},
+)
+
+def _recipe_library_impl(ctx):
+    files = depset(ctx.files.srcs, transitive = [dep[RecipeInfo].files for dep in ctx.attr.deps])
+    if not ctx.files.srcs and not (ctx.attr.deps):
+        fail("a recipe library needs srcs or deps")
+    return [DefaultInfo(files = files), RecipeInfo(files = files, servings = ctx.attr.servings)]
+
+recipe_library = rule(
+    implementation = _recipe_library_impl,
+    attrs = {
+        "srcs": attr.label_list(allow_files = [".recipe"]),
+        "deps": attr.label_list(providers = [RecipeInfo]),
+        "servings": attr.int(default = 4, doc = 'Used to scale the amounts, see "units.bzl".'),
+    },
+)
+
+def _recipe_card_impl(ctx):
+    card = ctx.actions.declare_file(ctx.label.name + ".txt")
+    recipe = ctx.attr.recipe[RecipeInfo]
+    margin = 10 if ctx.attr.paper == "a5" else 20 if ctx.attr.paper == "a4" else 25
+
+    size, scale = (
+        margin,  # millimetres
+        recipe.servings / 4,
+    )
+    is_draft = (ctx.attr.paper not in ["a4", "letter"] and  # these are final
+                not ctx.attr.fonts)
+
+    # sky#474: skyfmt moves the comment behind the margin.
+    photo = [
+        margin,  # a draft has no photo
+        (not is_draft),
+    ]
+    args = ctx.actions.args()
+    args.add_all(["--margin", size, "--scale", scale])
+    args.add_all(recipe.files)
+    args.add_all(photo)
+    if is_draft:
+        args.add("--draft")
+    ctx.actions.run(
+        executable = ctx.executable._printer,
+        arguments = [args],
+        inputs = recipe.files,
+        outputs = [card],
+        mnemonic = "PrintCard",
+        progress_message = "Printing %{label}",
+    )
+    return DefaultInfo(files = depset([card]))
+
+recipe_card = rule(
+    implementation = _recipe_card_impl,
+    attrs = {
+        "recipe": attr.label(mandatory = True, providers = [RecipeInfo]),
+        "paper": attr.string(default = "a5", values = ["a4", "a5", "letter"]),
+        "fonts": attr.string_list(),
+        "_printer": attr.label(default = "//rules:printer", executable = True, cfg = "exec"),
+    },
+)
+
+def scaled(amounts, unit = "g"):
+    """Returns the amounts in grams."""
+    return {name: to_grams(amount, unit) for name, amount in amounts.items() if unit in UNITS}
