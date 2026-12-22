@@ -1002,6 +1002,32 @@ __test_meta__ = {
 	}
 }
 
+func TestRun_MarkXfailDoesNotHideSetupFailure(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "test_xfail_setup.star")
+	content := `def setup():
+    fail("setup broke")
+
+def test_known_bug():
+    pass
+
+__test_meta__ = {
+    "test_known_bug": {"xfail": "Bug #123"},
+}
+`
+	if err := os.WriteFile(file, []byte(content), 0644); err != nil {
+		t.Fatalf("failed to write test file: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{file}, nil, &stdout, &stderr)
+	if code != 1 {
+		t.Errorf("RunWithIO(xfail with failing setup) returned %d, want 1", code)
+	}
+	if out := stdout.String(); strings.Contains(out, "XFAIL") || !strings.Contains(out, "setup broke") {
+		t.Errorf("want the setup error reported, got:\n%s", out)
+	}
+}
+
 func TestRun_MarkFilter(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "test_mark_filter.star")

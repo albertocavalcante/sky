@@ -60,6 +60,29 @@ type TestResult struct {
 
 	// Output contains any output captured during the test.
 	Output string
+
+	// bodyFailed is set when the only error came from the test body, not from
+	// setup, fixtures or teardown.
+	bodyFailed bool
+}
+
+// applyXFail applies the xfail mark. It expects the test body to fail: an error
+// in setup, fixtures or teardown stays an ordinary failure.
+func (t *TestResult) applyXFail(meta TestMeta) {
+	if !meta.XFail || (!t.Passed && !t.bodyFailed) {
+		return
+	}
+	t.XFail = true
+	t.XFailReason = meta.XFailReason
+	if t.Passed {
+		// Test passed but was expected to fail - this is XPASS (failure)
+		t.XPass = true
+		t.Passed = false
+	} else {
+		// Test failed as expected - this is success
+		t.Passed = true
+		t.Error = nil
+	}
 }
 
 // FileResult represents the results of running all tests in a file.
@@ -481,20 +504,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 				testResult := r.runParametrizedTest(thread, virtualName, filename, fn, setupFn, teardownFn, predeclared, fixtureRegistry, pc.caseDict)
 				testResult.File = filename
 
-				// Handle xfail
-				if meta.XFail {
-					testResult.XFail = true
-					testResult.XFailReason = meta.XFailReason
-					if testResult.Passed {
-						// Test passed but was expected to fail - this is XPASS (failure)
-						testResult.XPass = true
-						testResult.Passed = false
-					} else {
-						// Test failed as expected - this is success
-						testResult.Passed = true
-						testResult.Error = nil
-					}
-				}
+				testResult.applyXFail(meta)
 
 				result.Tests = append(result.Tests, testResult)
 
@@ -533,20 +543,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 			testResult := r.runSingleTest(thread, name, filename, fn, setupFn, teardownFn, predeclared, fixtureRegistry)
 			testResult.File = filename
 
-			// Handle xfail
-			if meta.XFail {
-				testResult.XFail = true
-				testResult.XFailReason = meta.XFailReason
-				if testResult.Passed {
-					// Test passed but was expected to fail - this is XPASS (failure)
-					testResult.XPass = true
-					testResult.Passed = false
-				} else {
-					// Test failed as expected - this is success
-					testResult.Passed = true
-					testResult.Error = nil
-				}
-			}
+			testResult.applyXFail(meta)
 
 			result.Tests = append(result.Tests, testResult)
 
@@ -973,6 +970,7 @@ func (r *Runner) runSingleTest(
 	_, err := starlark.Call(testThread, testFn, args, kwargs)
 	if err != nil {
 		result.Error = err
+		result.bodyFailed = true
 	} else {
 		result.Passed = true
 	}
@@ -1002,6 +1000,7 @@ func (r *Runner) runTeardown(result *TestResult, fn *starlark.Function, filename
 	if _, err := starlark.Call(thread, fn, nil, nil); err != nil {
 		result.Error = errors.Join(result.Error, fmt.Errorf("teardown failed: %w", err))
 		result.Passed = false
+		result.bodyFailed = false
 	}
 }
 
@@ -1146,6 +1145,12 @@ func (r *Runner) runParametrizedTest(
 	_, err := starlark.Call(testThread, testFn, args, kwargs)
 	if err != nil {
 		result.Error = err
+		// The body never ran if the function cannot take the case dict.
+		positional := testFn.NumParams() - testFn.NumKwonlyParams()
+		if testFn.HasKwargs() {
+			positional--
+		}
+		result.bodyFailed = positional > 0
 	} else {
 		result.Passed = true
 	}

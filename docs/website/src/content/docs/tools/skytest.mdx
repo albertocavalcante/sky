@@ -141,6 +141,38 @@ def test_query():
     assert.eq(2 + 2, 4)
 ```
 
+### Test Metadata
+
+A module-level `__test_meta__` dictionary maps test names to options:
+
+```starlark
+def test_known_bug():
+    assert.eq(1, 2)
+
+def test_not_ready():
+    pass
+
+def test_big_input():
+    assert.eq(len(range(1000)), 1000)
+
+__test_meta__ = {
+    "test_known_bug": {"xfail": "Bug #123"},
+    "test_not_ready": {"skip": "Not implemented yet"},
+    "test_big_input": {"markers": ["slow"]},
+}
+```
+
+| Key | Value | Effect |
+|-----|-------|--------|
+| `skip` | `True` or a reason | The test does not run and is reported as `SKIP` |
+| `xfail` | `True` or a reason | The test body is expected to fail |
+| `markers` | List of names | Selects the test with `-m` |
+
+An `xfail` test whose body fails is reported as `XFAIL` and counts as passed. If
+the body succeeds, it is reported as `XPASS` and fails the run. `xfail` covers
+only the test body: an error in `setup()`, `teardown()` or a fixture, including
+a fixture that does not exist, still fails the run.
+
 ## Assert Module
 
 skytest provides a built-in `assert` module with the following functions:

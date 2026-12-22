@@ -352,3 +352,50 @@ func TestLoadModuleInitializationHonorsTimeout(t *testing.T) {
 		t.Fatalf("expected timeout, got %v", err)
 	}
 }
+
+func TestXFailCoversOnlyTheTestBody(t *testing.T) {
+	const xfail = `__test_meta__ = {"test_a": {"xfail": "bug"}}` + "\n"
+	const params = `__test_params__ = {"test_a": [{"x": 1}]}` + "\n"
+	const failing = "    fail(\"body broke\")\n"
+	for _, tc := range []struct {
+		name, src string
+		wantErr   []string // empty: an expected failure
+	}{
+		{"body", "def test_a():\n" + failing, nil},
+		{"body with cleanup", "def setup(): pass\ndef teardown(): pass\ndef test_a():\n" + failing, nil},
+		{"setup", "def setup(): fail(\"setup broke\")\ndef test_a(): pass\n", []string{"setup broke"}},
+		{"teardown after pass", "def teardown(): fail(\"teardown broke\")\ndef test_a(): pass\n", []string{"teardown broke"}},
+		{"teardown after failure", "def teardown(): fail(\"teardown broke\")\ndef test_a():\n" + failing, []string{"body broke", "teardown broke"}},
+		{"missing fixture", "def test_a(tmpdri): pass\n", []string{"tmpdri"}},
+		{"failing fixture", "def fixture_db(): fail(\"fixture broke\")\ndef test_a(db): pass\n", []string{"fixture broke"}},
+		{"case body", params + "def test_a(case):\n" + failing, nil},
+		{"case setup", params + "def setup(): fail(\"setup broke\")\ndef test_a(case): pass\n", []string{"setup broke"}},
+		{"case teardown", params + "def teardown(): fail(\"teardown broke\")\ndef test_a(case): pass\n", []string{"teardown broke"}},
+		{"case missing fixture", params + "def test_a(case, tmpdri): pass\n", []string{"tmpdri"}},
+		{"case not accepted", params + "def test_a(): pass\n", []string{"accepts no arguments"}},
+		{"case not accepted by keyword-only", params + "def test_a(*, case = None, **kwargs): pass\n", []string{"positional"}},
+		{"case in varargs", params + "def test_a(*args):\n" + failing, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := runSrc(t, "xfail.star", xfail+tc.src, DefaultOptions())
+			if len(res.Tests) != 1 {
+				t.Fatalf("got %d tests, want 1", len(res.Tests))
+			}
+			got := res.Tests[0]
+			if len(tc.wantErr) == 0 {
+				if !got.Passed || !got.XFail || res.HasFailures() {
+					t.Fatalf("got %+v, want an expected failure", got)
+				}
+				return
+			}
+			if got.Passed || got.XFail || got.XPass || got.Error == nil || !res.HasFailures() {
+				t.Fatalf("got %+v, want a plain failure", got)
+			}
+			for _, want := range tc.wantErr {
+				if !strings.Contains(got.Error.Error(), want) {
+					t.Errorf("error = %v, want mentioning %q", got.Error, want)
+				}
+			}
+		})
+	}
+}
