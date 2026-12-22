@@ -8,18 +8,18 @@ sandboxed environment.
 ## What it Shows
 
 - Building plugins for WASI (WebAssembly System Interface)
-- TinyGo-compatible argument parsing (no `flag` package)
+- Argument parsing without the `flag` package
 - Working within WASM sandbox limitations
 
 ## Build
 
-### With Go (larger binary, full compatibility)
+### With Go
 
 ```bash
 GOOS=wasip1 GOARCH=wasm go build -o plugin.wasm
 ```
 
-### With TinyGo (smaller binary, some limitations)
+### With TinyGo
 
 ```bash
 tinygo build -o plugin.wasm -target=wasip1 .
@@ -54,22 +54,33 @@ sky hello-wasm --help
 
 ```
 Hello from WASM, World!
-Workspace: /path/to/your/workspace
+Workspace: /workspace
 (Running in WASM sandbox)
+```
+
+The `Workspace:` line appears only when you mount a workspace:
+
+```bash
+sky plugin run --wasi-workspace . hello-wasm
 ```
 
 ## WASI Limitations
 
 WASM plugins run in a sandboxed environment with these restrictions:
 
-### No Filesystem Access
+### Filesystem Access Is Opt-In
 
-WASM plugins cannot directly read or write files. All file paths come from
-environment variables. If your plugin needs to process files, consider:
+A plugin sees no files unless you run it with `sky plugin run` and one of these
+flags, which mount a directory read-only:
 
-- Having the host (sky) read files and pass content via stdin
-- Writing results to stdout for the host to capture
-- Using a native plugin instead
+| Flag                   | Mounted at   |
+| ---------------------- | ------------ |
+| `--wasi-workspace DIR` | `/workspace` |
+| `--wasi-config DIR`    | `/config`    |
+
+Some platforms do not support these mounts, and `sky` then reports an error.
+Host clocks and randomness also need a grant: `--wasi-clock` and
+`--wasi-random`.
 
 ### No Network Access
 
@@ -80,8 +91,7 @@ WASM plugins cannot make network requests. All I/O happens through:
 
 ### Limited Memory
 
-Default memory is limited to ~16MB. For memory-intensive operations,
-consider a native plugin.
+Memory is capped at 256 MiB.
 
 ### No External Processes
 
@@ -95,35 +105,20 @@ WASM plugins are ideal for:
 - Portable plugins that work across all platforms without recompilation
 - Sandboxed execution (security-sensitive environments)
 - Simple text transformation or analysis
-- Plugins distributed via URL (downloaded and run safely)
 
 For plugins that need:
 
-- Filesystem access
+- Write access to files
 - Network requests
-- Large memory usage
+- More than 256 MiB of memory
 - External process execution
 
 Use a **native plugin** instead.
 
 ## TinyGo Compatibility
 
-This example avoids the `flag` package for TinyGo compatibility.
-TinyGo produces much smaller binaries but has some limitations:
-
-- No `reflect` package (limits JSON encoding options)
-- No `flag` package
-- Some standard library features unavailable
-
-The Go standard compiler (`go build`) produces larger but fully
-compatible WASM binaries.
-
-## Size Comparison
-
-| Compiler | Approximate Size |
-| -------- | ---------------- |
-| Go 1.21  | ~2-3 MB          |
-| TinyGo   | ~100-500 KB      |
+TinyGo supports only part of the Go standard library. This example parses its
+arguments by hand and does not use the `flag` package.
 
 ## Environment Variables
 
@@ -134,8 +129,8 @@ The plugin reads these Sky environment variables:
 | `SKY_PLUGIN`         | Always "1" when running as a plugin |
 | `SKY_PLUGIN_MODE`    | "exec" or "metadata"                |
 | `SKY_PLUGIN_NAME`    | The registered plugin name          |
-| `SKY_WORKSPACE_ROOT` | The workspace root directory        |
-| `SKY_CONFIG_DIR`     | Sky configuration directory         |
+| `SKY_WORKSPACE_ROOT` | `/workspace`, if mounted            |
+| `SKY_CONFIG_DIR`     | `/config`, if mounted               |
 | `SKY_OUTPUT_FORMAT`  | "text" or "json"                    |
 | `SKY_NO_COLOR`       | "1" if color should be disabled     |
 | `SKY_VERBOSE`        | Verbosity level (0-3)               |
