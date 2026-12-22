@@ -44,7 +44,7 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 		if name == "uninitialized" {
 			fn = lambdasRunLater(fn)
 		}
-		return annotated(name, fn)
+		return fn
 	}
 	if fn, ok := warn.MultiFileWarningMap[name]; ok {
 		return func(f *build.File) []*warn.LinterFinding {

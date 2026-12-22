@@ -4,7 +4,6 @@ go_library(
     name = "buildtools",
     srcs = [
         "adapter.go",
-        "annotations.go",
         "file_state.go",
         "module_mapping.go",
         "replacement.go",
