@@ -321,6 +321,50 @@ func TestDialectConfigIsLookedUpOncePerFolder(t *testing.T) {
 	}
 }
 
+// A request looks a folder up again when the check of another folder found that its
+// file is gone.
+func TestDialectConfigDeletedForAnotherFolder(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "sky.toml", "[dialect]\ndefault = \"starlark\"\n")
+	createTestFile(t, base, "p/sky.toml", buck2Table)
+	s, _ := projectServer(t)
+	dialect := func() string {
+		d, _ := s.getDialectAndKind(pathToURI(filepath.Join(base, "p", "x", "a.bzl")))
+		return d
+	}
+	if got := dialect(); got != "buck2" {
+		t.Fatalf("before: %s", got)
+	}
+	s.dialects.forDir(filepath.Join(base, "p", "y"))
+	if err := os.Remove(filepath.Join(base, "p", "sky.toml")); err != nil {
+		t.Fatal(err)
+	}
+	s.dialects.forDir(filepath.Join(base, "p", "y"))
+	if got := dialect(); got != "starlark" {
+		t.Errorf("after: %s, want starlark from the file above", got)
+	}
+}
+
+// One file with two consequences gives one message, which names both.
+func TestDialectConfigOneMessage(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	for name, content := range map[string]string{
+		"sky.toml":   "[zz]\n",
+		"config.sky": "def configure():\n    return {\"dialect\": {}}\n",
+	} {
+		base := t.TempDir()
+		createTestFile(t, base, name, content)
+		s, out := projectServer(t)
+		for _, doc := range []string{"a.bzl", "x/b.bzl", "a.bzl"} {
+			editorDialect(t, s, filepath.Join(base, doc))
+		}
+		if got := messages(t, out); len(got) != 1 || !strings.Contains(got[0], "lint rules") || !strings.Contains(got[0], "dialects of") {
+			t.Errorf("%s: messages = %q, want one about both", name, got)
+		}
+	}
+}
+
 // Requests, checks and change reports run at the same time.
 func TestDialectConfigConcurrent(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")

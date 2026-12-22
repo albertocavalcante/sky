@@ -72,11 +72,12 @@ func (d *lintDrivers) build(config *linter.Config) (*linter.Driver, error) {
 // directory up to date.
 func (s *Server) lintDriverFor(ctx context.Context, path string) *linter.Driver {
 	dir := filepath.Dir(path)
-	if s.dialects != nil {
-		_, problem := s.dialects.forDir(dir)
-		s.showConfigProblem(ctx, problem)
-	}
 	driver, problem := s.lintDrivers.forDir(dir)
+	if s.dialects != nil {
+		// One message, because one file is often the cause of both problems.
+		_, more := s.dialects.forDir(dir)
+		problem = strings.TrimSpace(problem + "\n" + more)
+	}
 	s.showConfigProblem(ctx, problem)
 	return driver
 }
