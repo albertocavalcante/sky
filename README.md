@@ -128,7 +128,7 @@ Rename, references, and code actions are experimental.
 -- nvim-lspconfig has no entry for skyls (checked 2026-12-22)
 vim.lsp.config('skyls', {
   cmd = { 'skyls' },
-  filetypes = { 'bzl', 'starlark' },
+  filetypes = { 'bzl', 'starlark', 'tiltfile' },
   root_markers = { 'WORKSPACE', 'WORKSPACE.bazel', 'MODULE.bazel', '.buckconfig', 'Tiltfile', '.git' },
 })
 vim.lsp.enable('skyls')

@@ -81,16 +81,19 @@ This needs Neovim 0.11 or later, and no plugin. Add to your `init.lua`:
 ```lua
 vim.lsp.config('skyls', {
   cmd = { 'skyls' },
-  filetypes = { 'bzl', 'starlark' },
+  filetypes = { 'bzl', 'starlark', 'tiltfile' },
   root_markers = { 'WORKSPACE', 'WORKSPACE.bazel', 'MODULE.bazel', '.buckconfig', 'Tiltfile', '.git' },
 })
 vim.lsp.enable('skyls')
 ```
 
-Neovim already has the file types `bzl`, for [`.bzl` and `.bazel`](https://github.com/neovim/neovim/blob/v0.11.0/runtime/lua/vim/filetype.lua#L273-L275) and for [`BUILD`, `BUCK` and `WORKSPACE`](https://github.com/neovim/neovim/blob/v0.11.0/runtime/lua/vim/filetype.lua#L1472-L1475), and `starlark`, for [`.star`](https://github.com/neovim/neovim/blob/v0.11.0/runtime/lua/vim/filetype.lua#L1171). Only a `Tiltfile` needs a line of its own:
+Neovim already has the file types `bzl`, for [`.bzl` and `.bazel`](https://github.com/neovim/neovim/blob/v0.11.0/runtime/lua/vim/filetype.lua#L273-L275) and for [`BUILD`, `BUCK` and `WORKSPACE`](https://github.com/neovim/neovim/blob/v0.11.0/runtime/lua/vim/filetype.lua#L1472-L1475), and `starlark`, for [`.star`](https://github.com/neovim/neovim/blob/v0.11.0/runtime/lua/vim/filetype.lua#L1171). Which other names it knows depends on the version: 0.13 still has none for `.axl` and `.scl`, and 0.11 has none for a `Tiltfile`, `.bxl` and `.sky` either. This adds them all:
 
 ```lua
-vim.filetype.add({ filename = { ['Tiltfile'] = 'starlark' } })
+vim.filetype.add({
+  extension = { axl = 'starlark', bxl = 'bzl', scl = 'bzl', sky = 'starlark' },
+  filename = { ['Tiltfile'] = 'tiltfile' },
+})
 ```
 
 skyls takes the dialect from the file name and your configuration, not from the file type.
