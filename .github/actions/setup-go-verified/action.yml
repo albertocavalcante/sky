@@ -1,5 +1,5 @@
 name: Setup verified Go
-description: Install checksum-verified Go 1.26.9 for Linux without caches or automatic toolchain downloads.
+description: Install checksum-verified Go 1.27.5 for Linux without caches or automatic toolchain downloads.
 inputs:
   parent-directory:
     description: Parent directory for a new private SDK directory (defaults to HOME/.cache).

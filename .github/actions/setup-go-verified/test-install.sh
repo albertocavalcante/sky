@@ -15,7 +15,7 @@ SKY_TEST_REAL_TAR=$(command -v tar)
 cat >"$sky_test/payload/go/bin/go" <<'EOF'
 #!/usr/bin/env bash
 printf 'executed\n' >>"$SKY_TEST_EXECUTED"
-printf 'go version go1.26.9 linux/%s\n' "$SKY_TEST_ARCH"
+printf 'go version go1.27.5 linux/%s\n' "$SKY_TEST_ARCH"
 EOF
 chmod 755 "$sky_test/payload/go/bin/go"
 "$SKY_TEST_REAL_TAR" -czf "$sky_test/sdk.tar.gz" -C "$sky_test/payload" go
@@ -39,7 +39,7 @@ while [[ $# -gt 0 ]]; do
     *) shift ;;
   esac
 done
-[[ $sky_url == "https://go.dev/dl/go1.26.9.linux-$SKY_TEST_ARCH.tar.gz" ]]
+[[ $sky_url == "https://go.dev/dl/go1.27.5.linux-$SKY_TEST_ARCH.tar.gz" ]]
 [[ -n $sky_output ]]
 cp "$SKY_TEST_ARCHIVE" "$sky_output"
 printf 'provided valid test archive\n' >>"$SKY_TEST_DOWNLOADED"

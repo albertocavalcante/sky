@@ -1,8 +1,8 @@
 module github.com/albertocavalcante/sky
 
-go 1.26.2
+go 1.27.0
 
-toolchain go1.26.9
+toolchain go1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.3.2

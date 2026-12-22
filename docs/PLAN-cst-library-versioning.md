@@ -60,7 +60,7 @@ Independent of Phase 3 — can happen before or after.
 A `go.work` file at sky's root (gitignored) overrides the pseudo-versions with paths to sibling clones:
 
 ```
-go 1.26
+go 1.27
 
 use .
 

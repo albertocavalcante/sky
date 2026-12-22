@@ -16,11 +16,11 @@ fi
 case "${RUNNER_ARCH:-}" in
   ARM64)
     sky_arch=arm64
-    sky_sha=4a97373d49fcacdcf3694fea368a500b00ee3e963974f3e7514132717632f052
+    sky_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
     ;;
   X64)
     sky_arch=amd64
-    sky_sha=42d158b4d8f7b61ac0a830567c940a86098fb7aac52e467a5ebec03ef5cc2f8d
+    sky_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
     ;;
   *)
     echo "unsupported runner architecture: ${RUNNER_ARCH:-unset}" >&2
@@ -48,14 +48,14 @@ cleanup() {
 trap cleanup EXIT
 
 curl --fail --silent --show-error --location \
-  "https://go.dev/dl/go1.26.9.linux-$sky_arch.tar.gz" \
+  "https://go.dev/dl/go1.27.5.linux-$sky_arch.tar.gz" \
   --output "$sky_install/sdk.tar.gz"
 printf '%s  %s\n' "$sky_sha" "$sky_install/sdk.tar.gz" | sha256sum -c - >/dev/null
 
 tar -xzf "$sky_install/sdk.tar.gz" -C "$sky_install"
 export GOROOT="$sky_install/go" GOTOOLCHAIN=local
 sky_version=$("$GOROOT/bin/go" version)
-if [[ $sky_version != "go version go1.26.9 linux/$sky_arch" ]]; then
+if [[ $sky_version != "go version go1.27.5 linux/$sky_arch" ]]; then
   echo "unexpected Go version: $sky_version" >&2
   exit 1
 fi

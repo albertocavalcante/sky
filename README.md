@@ -47,8 +47,8 @@ not work, because `go.mod` has a `replace` directive.
 
 ### From source
 
-Building from a clone is meant for contributors. It needs Go 1.26.2 or later
-(`go.mod` also sets `toolchain go1.26.9`) and read access to the private CST
+Building from a clone is meant for contributors. It needs Go 1.27 or later
+(`go.mod` also sets `toolchain go1.27.5`) and read access to the private CST
 modules listed in `go.mod`.
 
 ```bash
@@ -169,7 +169,7 @@ tools/         Build and development tools
 
 ### Prerequisites
 
-- Go 1.26.2 or later (see `go.mod`)
+- Go 1.27 or later (see `go.mod`)
 - Bazel 9.0.0 (see `.bazelversion`; needed for the Bazel-backed `just build`, `just test` and `just lint` recipes and `bazel` commands, not plain `go build` or `go test`)
 - [just](https://github.com/casey/just) (optional, for task runner)
 - [lefthook](https://github.com/evilmartians/lefthook) (optional, for git hooks)
