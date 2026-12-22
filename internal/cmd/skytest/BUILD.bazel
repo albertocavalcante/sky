@@ -30,6 +30,7 @@ go_test(
         "coverage_write_test.go",
         "loads_test.go",
         "parallel_test.go",
+        "report_paths_test.go",
         "run_test.go",
         "selection_test.go",
         "stubs_test.go",

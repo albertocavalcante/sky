@@ -240,7 +240,7 @@ func callUniverse(thread *starlark.Thread, name string, args starlark.Tuple, kwa
 }
 
 func (r *Runner) inStubFile(fn *starlark.Function) bool {
-	return slices.Contains(r.opts.Stubs, fn.Position().Filename())
+	return slices.Contains(r.opts.Stubs, r.files[fn.Position().Filename()])
 }
 
 // coreTypes are the names that type() returns for the values of the language.

@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "reportpath",
+    srcs = ["reportpath.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/reportpath",
+    visibility = ["//:__subpackages__"],
+)
+
+go_test(
+    name = "reportpath_test",
+    srcs = ["reportpath_test.go"],
+    embed = [":reportpath"],
+)

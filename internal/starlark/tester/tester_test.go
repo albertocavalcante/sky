@@ -452,6 +452,7 @@ func (e *testError) Error() string {
 }
 
 func TestGitHubReporter(t *testing.T) {
+	t.Setenv("GITHUB_WORKSPACE", "")
 	result := &RunResult{
 		Files: []FileResult{
 			{

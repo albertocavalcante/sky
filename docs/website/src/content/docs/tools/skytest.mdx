@@ -540,6 +540,10 @@ a truncation marker. Output from an initialization that fails is not included in
 the result. The test timeout also bounds the initialization of each test file,
 prelude and `conftest.star`.
 
+Reports and coverage profiles name a file relative to the working directory, with
+`/` on every system. A file outside it has its full path. GitHub annotations are
+relative to `GITHUB_WORKSPACE` instead, because GitHub reads them from there.
+
 ### Text Output (Default)
 
 ```
@@ -585,9 +589,9 @@ skytest -junit . > results.xml
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <testsuites tests="2" failures="0" skipped="0" errors="0" time="0.001">
-  <testsuite name="/home/you/project/math_test.star" tests="2" failures="0" skipped="0" errors="0" time="0.001">
-    <testcase name="test_addition" classname="/home/you/project/math_test.star" time="0.0001"></testcase>
-    <testcase name="test_subtraction" classname="/home/you/project/math_test.star" time="0.00005"></testcase>
+  <testsuite name="math_test.star" tests="2" failures="0" skipped="0" errors="0" time="0.001">
+    <testcase name="test_addition" classname="math_test.star" time="0.0001"></testcase>
+    <testcase name="test_subtraction" classname="math_test.star" time="0.00005"></testcase>
   </testsuite>
 </testsuites>
 ```

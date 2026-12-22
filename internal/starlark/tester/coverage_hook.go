@@ -4,29 +4,33 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/albertocavalcante/sky/internal/reportpath"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 )
 
-// execModule runs a source file. With coverage on, a file under test is
+// execModule runs a source file. Positions, and so tracebacks and the errors in
+// reports, have its reportpath.Name; r.files leads back to the path. With coverage on, a file under test is
 // compiled with a marker at the start of each statement, and all of its
 // statements are registered before it runs. So code that never runs counts as
 // missing, also in functions that nothing calls and in a file that fails.
 func (r *Runner) execModule(thread *starlark.Thread, filename string, src []byte, predeclared starlark.StringDict) (starlark.StringDict, error) {
+	name := reportpath.Name(filename)
+	r.files[name] = filename
 	path := r.coveredPath(filename)
 	if path == "" {
-		return starlark.ExecFile(thread, filename, src, predeclared)
+		return starlark.ExecFile(thread, name, src, predeclared)
 	}
 	// The language options are those of ExecFile.
 	markers := starlark.CompileOptions{StatementCoverage: true}
-	_, program, err := starlark.SourceProgramWithCompileOptions(syntax.LegacyFileOptions(), markers, filename, src, predeclared.Has)
+	_, program, err := starlark.SourceProgramWithCompileOptions(syntax.LegacyFileOptions(), markers, name, src, predeclared.Has)
 	if err != nil {
 		return nil, err
 	}
 	for _, pos := range program.StatementPositions() {
 		r.coverage.RegisterLine(path, int(pos.Line))
 	}
-	r.covered[filename] = path
+	r.covered[name] = path
 	globals, err := program.Init(thread, predeclared)
 	globals.Freeze()
 	return globals, err
@@ -43,7 +47,7 @@ func (r *Runner) coveredPath(filename string) string {
 	if r.paths != nil && !r.paths.underTest(path, r.opts.CoverageRepos) {
 		return ""
 	}
-	return path
+	return reportpath.Name(path)
 }
 
 // setupCoverageHook counts each statement that thread enters.

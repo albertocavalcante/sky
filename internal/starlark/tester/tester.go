@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/albertocavalcante/sky/internal/reportpath"
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 
@@ -257,7 +258,8 @@ type Runner struct {
 	stubs    stubLog
 	load     func(*starlark.Thread, string) (starlark.StringDict, error)
 
-	covered map[string]string // report path of each file of this run that counts in coverage
+	files   map[string]string // path of each file of this run by its name in positions
+	covered map[string]string // the same for files that count in coverage: name in the report
 }
 
 // New creates a new test runner.
@@ -365,8 +367,9 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	start := time.Now()
 	r.output.Reset()
 	r.stubs = stubLog{}
-	r.covered = make(map[string]string)
-	result = &FileResult{File: filename}
+	r.files, r.covered = make(map[string]string), make(map[string]string)
+	shown := reportpath.Name(filename)
+	result = &FileResult{File: shown}
 
 	// Build predeclared with assert module
 	basePredeclared := r.buildPredeclared()
@@ -458,7 +461,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 				if meta.Skip {
 					testResult := TestResult{
 						Name:       virtualName,
-						File:       filename,
+						File:       shown,
 						Skipped:    true,
 						SkipReason: meta.SkipReason,
 						Passed:     true, // Skipped counts as passed for exit code
@@ -467,8 +470,8 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 					continue
 				}
 
-				testResult := r.runParametrizedTest(thread, virtualName, filename, fn, setupFn, teardownFn, predeclared, fixtureRegistry, pc.caseDict)
-				testResult.File = filename
+				testResult := r.runParametrizedTest(thread, virtualName, shown, fn, setupFn, teardownFn, predeclared, fixtureRegistry, pc.caseDict)
+				testResult.File = shown
 
 				r.applyStubMisuse(&testResult, fixtureRegistry)
 				testResult.applyXFail(meta)
@@ -498,7 +501,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 			if meta.Skip {
 				testResult := TestResult{
 					Name:       name,
-					File:       filename,
+					File:       shown,
 					Skipped:    true,
 					SkipReason: meta.SkipReason,
 					Passed:     true, // Skipped counts as passed for exit code
@@ -507,8 +510,8 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 				continue
 			}
 
-			testResult := r.runSingleTest(thread, name, filename, fn, setupFn, teardownFn, predeclared, fixtureRegistry)
-			testResult.File = filename
+			testResult := r.runSingleTest(thread, name, shown, fn, setupFn, teardownFn, predeclared, fixtureRegistry)
+			testResult.File = shown
 
 			r.applyStubMisuse(&testResult, fixtureRegistry)
 			testResult.applyXFail(meta)

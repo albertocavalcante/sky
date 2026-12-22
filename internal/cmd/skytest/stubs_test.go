@@ -41,6 +41,21 @@ func TestBazelExample(t *testing.T) {
 	}
 }
 
+// Reports name a stub file relative to the working directory, but its functions
+// still count as functions of the host.
+func TestStubFileBelowTheWorkingDirectory(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"host.star":   "def native():\n    pass\n",
+		"a_test.star": "def test_type():\n    assert.eq(type(native), \"builtin_function_or_method\")\n",
+	})
+	t.Chdir(dir)
+	for _, stubs := range []string{"host.star", filepath.Join(dir, "host.star")} {
+		if code, out, errOut := runSkytest(t, "-stubs", stubs, "."); code != exitOK {
+			t.Errorf("-stubs %s: exit %d\n%s%s", stubs, code, out, errOut)
+		}
+	}
+}
+
 // The example covers every name that sky knows for Bazel .bzl files.
 func TestBazelStubsAreComplete(t *testing.T) {
 	env, ok := predeclared.Provider{}.Environment("bazel", filekind.KindBzl)

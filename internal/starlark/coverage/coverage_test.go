@@ -527,6 +527,23 @@ func TestCoberturaRelativeSourceDir(t *testing.T) {
 	}
 }
 
+// skytest names files relative to the working directory, not to SourceDir.
+func TestCoberturaRelativePathBelowSourceDir(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	for source, want := range map[string]string{"": "src/a.star", ".": "src/a.star", "src": "a.star", filepath.Join(root, "src"): "a.star", "other": "src/a.star"} {
+		report := NewReport()
+		report.AddFile("src/a.star").Lines.RecordHit(1)
+		var out bytes.Buffer
+		if err := (&CoberturaReporter{SourceDir: source}).Report(&out, report); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), `filename="`+want+`"`) {
+			t.Errorf("SourceDir %q: %s", source, out.String())
+		}
+	}
+}
+
 func TestCollectorIgnoresNonpositiveLines(t *testing.T) {
 	c := NewCollector()
 	c.BeforeExec("a", 0)

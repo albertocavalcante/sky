@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/reportpath"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -79,6 +80,18 @@ type FileDialect struct {
 	Path    string `json:"path"`
 	Dialect string `json:"dialect"`
 	Reason  Reason `json:"reason"`
+}
+
+// NewFileDialect returns the entry of a report for the file at path. The files in
+// the reason, which Classify finds by their full path, get their reportpath.Name.
+func NewFileDialect(path string, class Classification) FileDialect {
+	reason := class.Reason
+	reason.File = reportpath.Name(reason.File)
+	reason.Conflict = nil
+	for _, file := range class.Reason.Conflict {
+		reason.Conflict = append(reason.Conflict, reportpath.Name(file))
+	}
+	return FileDialect{Path: path, Dialect: class.Dialect, Reason: reason}
 }
 
 // Classifier determines the dialect and file kind for a given path.

@@ -110,9 +110,13 @@ func TestMarkdownReporterEscapesNamesAndReasons(t *testing.T) {
 
 func TestTextReporterShowsRelativePath(t *testing.T) {
 	cwd, _ := os.Getwd()
+	result, err := New(DefaultOptions()).RunFile(filepath.Join(cwd, "pkg", "a_test.star"), []byte("def test_t():\n    pass\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var buf strings.Builder
-	_ = (&TextReporter{}).Report(&buf, &FileResult{File: filepath.Join(cwd, "pkg", "a_test.star"), Tests: []TestResult{{Name: "t", Passed: true}}})
-	if !strings.Contains(buf.String(), "FILE  "+filepath.Join("pkg", "a_test.star")+"\n") {
+	_ = (&TextReporter{}).Report(&buf, result)
+	if !strings.Contains(buf.String(), "FILE  pkg/a_test.star\n") {
 		t.Errorf("got %q", buf.String())
 	}
 }
@@ -419,6 +423,7 @@ func TestTextReporterErrorLinesCannotStartCommands(t *testing.T) {
 }
 
 func TestGitHubV2AnnotationPreservesLegacyMarkerInValue(t *testing.T) {
+	t.Setenv("GITHUB_WORKSPACE", "")
 	result := &FileResult{File: "dir/##[add-mask]literal.star", SetupError: errors.New("##[add-mask]literal")}
 	var out strings.Builder
 	if err := (&GitHubReporter{}).Report(&out, result); err != nil {

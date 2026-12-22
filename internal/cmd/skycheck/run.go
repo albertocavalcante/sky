@@ -276,7 +276,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if class, err := dialects.Classify(path); err == nil {
 			reasons = append(reasons, class.Reason)
 			if jsonFlag {
-				fileDialects = append(fileDialects, classifier.FileDialect{Path: path, Dialect: class.Dialect, Reason: class.Reason})
+				fileDialects = append(fileDialects, classifier.NewFileDialect(path, class))
 			}
 		}
 
