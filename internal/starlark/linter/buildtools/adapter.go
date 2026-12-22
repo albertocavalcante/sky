@@ -497,7 +497,11 @@ func withoutTypeNames(findings []linter.Finding, tree *build.File) []linter.Find
 		if !ok || assign.Op != "=" {
 			return nil
 		}
-		name, ok := assign.LHS.(*build.Ident)
+		lhs := assign.LHS
+		if typed, ok := lhs.(*build.TypedIdent); ok { // Tide: type = record(...)
+			lhs = typed.Ident
+		}
+		name, ok := lhs.(*build.Ident)
 		if !ok || !upperCamelCase(name.Name) {
 			return nil
 		}
