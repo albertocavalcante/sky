@@ -4,6 +4,7 @@ go_test(
     name = "gocompat_test",
     srcs = [
         "cases_test.go",
+        "findings_test.go",
         "gocompat_test.go",
         "known_test.go",
         "tree_test.go",

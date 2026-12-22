@@ -14,45 +14,45 @@ var known = []failure{
 	{"skyfmt indents docstrings again, which changes their text", `^the indentation in a docstring changes`, 481, map[string]string{
 		"skyfmt-buildtools": "crlf_doc docstring_esc docstring_nested docstring_two",
 	}},
-	{"tab indentation is refused", `tab indentation|syntax error near|unexpected indentation`, 480, map[string]string{
-		"skyfmt-buildtools": "starlark_recursion_0 syntax_errors_13 syntax_errors_14 tab_eight tab_mixed",
-		"skylint":           "starlark_recursion_0 syntax_errors_13 syntax_errors_14 tab_eight tab_mixed",
-		"skyquery":          "starlark_recursion_0 syntax_errors_13 syntax_errors_14 tab_eight tab_mixed",
+	{"tab indentation is refused", `^(refused: )?in line " *\\t.*(syntax error near|unexpected indentation)`, 480, map[string]string{
+		"skyfmt-buildtools": "starlark_recursion_0 starlark_while_0 syntax_errors_13 syntax_errors_14 tab_eight tab_mixed",
+		"skylint":           "starlark_recursion_0 starlark_while_0 syntax_errors_13 syntax_errors_14 tab_eight tab_mixed",
+		"skyquery":          "starlark_recursion_0 starlark_while_0 syntax_errors_13 syntax_errors_14 tab_eight tab_mixed",
 	}},
-	{"bytes literals are refused", `bytes literal|wrong functions: \[\],`, 480, map[string]string{
+	{"bytes literals are refused", `bytes literal`, 480, map[string]string{
 		"skyfmt-buildtools": "bytes_fmt rawbytes starlark_bytes_0",
 		"skylint":           "bytes_fmt rawbytes starlark_bytes_0",
 		"skyls-outline":     "bytes_fmt rawbytes starlark_bytes_0",
 		"skyquery":          "bytes_fmt rawbytes starlark_bytes_0",
 	}},
-	{"a float like 1.e3 is refused", `floating-point exponent without fractional digits|wrong functions: \[\],`, 480, map[string]string{
+	{"a float like 1.e3 is refused", `floating-point exponent without fractional digits`, 480, map[string]string{
 		"skyfmt-buildtools": "floats",
 		"skylint":           "floats",
 		"skyls-outline":     "floats",
 		"skyquery":          "floats",
 	}},
-	{"a number directly before a keyword is refused", `syntax error near True|wrong functions: \[\],`, 480, map[string]string{
+	{"a number directly before a keyword is refused", `in line "x = 1if True .*syntax error near True`, 480, map[string]string{
 		"skyfmt-buildtools": "ident_op_adj",
 		"skylint":           "ident_op_adj",
 		"skyls-outline":     "ident_op_adj",
 		"skyquery":          "ident_op_adj",
 	}},
-	{"a line continuation with CRLF in a string is refused", `unexpected newline in string|wrong functions: \[\],`, 481, map[string]string{
+	{"a line continuation with CRLF in a string is refused", `unexpected newline in string`, 481, map[string]string{
 		"skyfmt-buildtools": "cr_in_string",
 		"skylint":           "cr_in_string",
 		"skyls-outline":     "cr_in_string",
 		"skyquery":          "cr_in_string",
 	}},
-	{"while is refused by parsers that do not know it", `syntax error near|unsupported Starlark statement: while|wrong functions: \[\],`, 481, map[string]string{
-		"skyfmt-buildtools": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 starlark_while_0 while_ " +
+	{"while is refused by parsers that do not know it", `in line "( |\\t)*while .*syntax error near|unsupported Starlark statement: while`, 481, map[string]string{
+		"skyfmt-buildtools": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 while_ " +
 			"while_fn",
 		"skyfmt-cst": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 starlark_while_0 while_ " +
 			"while_fn",
-		"skylint": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 starlark_while_0 while_ " +
+		"skylint": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 while_ " +
 			"while_fn",
 		"skyls-outline": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 starlark_while_0 while_ " +
 			"while_fn",
-		"skyquery": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 starlark_while_0 while_ " +
+		"skyquery": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 while_ " +
 			"while_fn",
 	}},
 	{"while cannot be switched on", `does not support while loops|while loop not within a function`, 456, map[string]string{
@@ -78,6 +78,9 @@ var known = []failure{
 			"resolve_resolve_39 resolve_resolve_4 resolve_resolve_40 resolve_resolve_41 " +
 			"resolve_resolve_42 starlark_assign_35 starlark_assign_37 starlark_assign_38 " +
 			"syntax_errors_2 syntax_errors_35",
+	}},
+	{"a name that a lambda uses later is called uninitialized", `^judge this finding.*uninitialized 67:25=self`, 481, map[string]string{
+		"skylint": "starlarkstruct_struct_0",
 	}},
 	{"skyrepl refuses set", `does not support sets`, 481, map[string]string{
 		"skyrepl": "set",

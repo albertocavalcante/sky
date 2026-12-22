@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -182,11 +183,10 @@ func TestToolsHandleWhatStarlarkGoAccepts(t *testing.T) {
 				c.skyfmt("buildtools")
 				c.skyfmt("cst")
 				c.skylint()
-				server := newServer(t)
 				for _, src := range []string{p.src, p.src + "\ndef test_planted():\n    pass\n"} {
 					c.skydoc(src)
 					c.skyquery(src)
-					c.outline(server, src)
+					c.outline(src)
 				}
 				c.skytest() // writes more files, which skyquery would read
 			})
@@ -272,6 +272,26 @@ func (c check) fail(tool, format string, args ...any) {
 	c.got.add(tool, c.id, strings.ReplaceAll(fmt.Sprintf(format, args...), c.dir, ""))
 }
 
+var position = regexp.MustCompile(`x\.star:(\d+):\d+`)
+
+// withLine adds the source line of the first position in a message, so that the
+// list of known failures can name what is on it.
+func (c check) withLine(message string) string {
+	m := position.FindStringSubmatch(message)
+	if m == nil {
+		return message
+	}
+	line, _ := strconv.Atoi(m[1])
+	if strings.Contains(message, "unexpected indentation") {
+		line++ // the parser is still at the end of the line before
+	}
+	lines := strings.Split(c.src, "\n")
+	if line > len(lines) {
+		return message
+	}
+	return fmt.Sprintf("in line %q: %s", lines[line-1], message)
+}
+
 func (c check) write(name, content string) string {
 	c.t.Helper()
 	file := filepath.Join(c.dir, name)
@@ -286,15 +306,32 @@ func (c check) write(name, content string) string {
 
 func (c check) skycheck() {
 	names := "--predeclared=" + strings.Join(append(c.undefined, "zz"), ",")
-	if _, out, _ := run(c.t, skycheck.RunWithIO, "--quiet", names, c.write("x.star", c.src)); strings.Contains(out, "error:") {
-		for line := range strings.Lines(out) {
-			if strings.Contains(line, "error:") {
-				c.fail("skycheck", "%s", line)
-			}
+	_, out, errs := run(c.t, skycheck.RunWithIO, "--json", names, c.write("x.star", c.src))
+	var report struct {
+		Diagnostics []struct {
+			Severity, Code, Message string
+			Line, Column            int
 		}
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		c.fail("skycheck", "%v: %s", err, errs)
 		return
 	}
-	_, out, _ := run(c.t, skycheck.RunWithIO, "--quiet", names, c.write("x.star", c.src+"\nplanted\n"))
+	var warnings []finding
+	hasErrors := false
+	for _, d := range report.Diagnostics {
+		if d.Severity == "error" {
+			hasErrors = true
+			c.fail("skycheck", "%d:%d: error: %s", d.Line, d.Column, d.Message)
+		} else {
+			warnings = append(warnings, finding{d.Code, d.Message, d.Line, d.Column})
+		}
+	}
+	c.sameFindings("skycheck", warnings)
+	if hasErrors {
+		return
+	}
+	_, out, _ = run(c.t, skycheck.RunWithIO, "--quiet", names, c.write("x.star", c.src+"\nplanted\n"))
 	if !strings.Contains(out, "undefined: planted") || strings.Count(out, "error:") != 1 {
 		c.fail("skycheck", "want one error, about planted: %s", out)
 	}
@@ -305,7 +342,7 @@ func (c check) skyfmt(engine string) {
 	format := func(src string) (string, bool) {
 		code, out, errs := run(c.t, skyfmt.RunWithIO, "-engine="+engine, c.write("x.star", src))
 		if code != 0 {
-			c.fail(tool, "refused: %s", errs)
+			c.fail(tool, "refused: %s", c.withLine(errs))
 		}
 		return out, code == 0
 	}
@@ -327,13 +364,34 @@ func (c check) skyfmt(engine string) {
 func (c check) skylint() {
 	file := c.write("x.star", c.src+"\nload(\"planted.star\", \"planted\")\n")
 	if _, out, _ := run(c.t, skylint.RunWithIO, file); strings.Contains(out, "Error processing") {
-		c.fail("skylint", "%s", out)
+		c.fail("skylint", "%s", c.withLine(out))
 		return
 	} else if !strings.Contains(out, `Loaded symbol "planted" is unused`) {
 		c.fail("skylint", "no finding for the unused load: %s", out)
 	}
 
 	file = c.write("x.star", c.src)
+	_, out, errs := run(c.t, skylint.RunWithIO, "--format=json", file)
+	var report struct {
+		Files []struct {
+			Findings []struct {
+				Rule, Message string
+				Line, Column  int
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		c.fail("skylint", "%v: %s", err, errs)
+		return
+	}
+	var findings []finding
+	for _, f := range report.Files {
+		for _, x := range f.Findings {
+			findings = append(findings, finding{x.Rule, x.Message, x.Line, x.Column})
+		}
+	}
+	c.sameFindings("skylint", findings)
+
 	run(c.t, skylint.RunWithIO, "--fix", file)
 	for _, change := range changes(c.src, c.read(file), false) {
 		c.fail("skylint", "--fix: %s", change)
@@ -372,20 +430,22 @@ func (c check) skydoc(src string) {
 	for _, fn := range doc.Functions {
 		names = append(names, fn.Name)
 	}
-	c.sameFunctions("skydoc", src, names)
+	c.sameFunctions("skydoc", src, names, "")
 }
 
 func (c check) skyquery(src string) {
 	c.write("x.star", src)
 	_, out, errs := run(c.t, skyquery.RunWithIO, "-workspace", c.dir, "defs(//x.star)")
 	if errs != "" {
-		c.fail("skyquery", "%s", errs)
+		c.fail("skyquery", "%s", c.withLine(errs))
 		return
 	}
-	c.sameFunctions("skyquery", src, strings.Fields(out))
+	c.sameFunctions("skyquery", src, strings.Fields(out), "")
 }
 
-func (c check) outline(server *lsp.Server, src string) {
+func (c check) outline(src string) {
+	var logged strings.Builder // says why an outline is empty
+	server := newServer(c.t, &logged)
 	document := map[string]any{"uri": "file://" + filepath.Join(c.dir, "x.star"), "languageId": "starlark", "version": 1, "text": src}
 	call(c.t, server, "textDocument/didOpen", map[string]any{"textDocument": document})
 	defer call(c.t, server, "textDocument/didClose", map[string]any{"textDocument": document})
@@ -396,11 +456,11 @@ func (c check) outline(server *lsp.Server, src string) {
 			names = append(names, s.Name)
 		}
 	}
-	c.sameFunctions("skyls-outline", src, names)
+	c.sameFunctions("skyls-outline", src, names, c.withLine(logged.String()))
 }
 
 // sameFunctions compares names with the functions that src defines at top level.
-func (c check) sameFunctions(tool, src string, names []string) {
+func (c check) sameFunctions(tool, src string, names []string, detail string) {
 	c.t.Helper()
 	f, err := allOptions.Parse("x.star", src, 0)
 	if err != nil {
@@ -415,7 +475,7 @@ func (c check) sameFunctions(tool, src string, names []string) {
 	slices.Sort(want)
 	slices.Sort(names)
 	if want, names = slices.Compact(want), slices.Compact(names); !slices.Equal(want, names) {
-		c.fail(tool, "wrong functions: %v, want %v", names, want)
+		c.fail(tool, "wrong functions: %v, want %v: %s", names, want, detail)
 	}
 }
 
@@ -484,9 +544,9 @@ func (c check) execute(src, prelude string) error {
 	return err
 }
 
-func newServer(t *testing.T) *lsp.Server {
+func newServer(t *testing.T, logged io.Writer) *lsp.Server {
 	t.Helper()
-	server := lsp.NewServerWithDialectAndLogger(func() {}, nil, dialects.NewProvider(), log.New(io.Discard, "", 0))
+	server := lsp.NewServerWithDialectAndLogger(func() {}, nil, dialects.NewProvider(), log.New(logged, "", 0))
 	call(t, server, "initialize", map[string]any{"capabilities": map[string]any{}})
 	call(t, server, "initialized", map[string]any{})
 	return server
