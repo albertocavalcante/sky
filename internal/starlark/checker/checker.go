@@ -380,7 +380,8 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 					End:      e.Pos,
 					Severity: SeverityError,
 					Code:     "resolve-error",
-					Message:  e.Msg,
+					// "declared at" names this file again, perhaps with its directories.
+					Message: strings.Replace(e.Msg, " declared at "+e.Pos.Filename()+":", " declared at ", 1),
 				}
 				if u, ok := unbound[e.Pos]; ok && isUndefinedNameError(e.Msg, u.name) {
 					d.Code = "undefined"

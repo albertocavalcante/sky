@@ -53,15 +53,15 @@ type Replacement struct {
 
 // Report collects findings and execution failures for one SARIF run.
 type Report struct {
-	root, resolvedRoot, rootURI string
-	model                       LineModel
-	sources                     map[string][]byte
-	files                       map[string]*file
-	findings                    []sarif.Finding
-	notes                       []string
-	omitted                     []string
-	remark                      string
-	requireComplete             bool
+	root, resolvedRoot string
+	model              LineModel
+	sources            map[string][]byte
+	files              map[string]*file
+	findings           []sarif.Finding
+	notes              []string
+	omitted            []string
+	remark             string
+	requireComplete    bool
 }
 
 type file struct {
@@ -81,11 +81,7 @@ func New(root string, model LineModel) (*Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolving --sarif-root: %w", err)
 	}
-	uri, err := sarif.RootURI(abs)
-	if err != nil {
-		return nil, fmt.Errorf("resolving --sarif-root: %w", err)
-	}
-	r := &Report{root: abs, rootURI: uri, model: model, sources: map[string][]byte{}, files: map[string]*file{}}
+	r := &Report{root: abs, model: model, sources: map[string][]byte{}, files: map[string]*file{}}
 	if resolved, err := filepath.EvalSymlinks(abs); err == nil && resolved != abs {
 		r.resolvedRoot = resolved
 	}
@@ -147,7 +143,7 @@ func (r *Report) Add(f Finding) {
 	if f.Fix != nil {
 		edit, err := fl.edit(*f.Fix)
 		if err != nil {
-			r.notes = append(r.notes, fmt.Sprintf("%s: suggested fix for %s omitted from SARIF: %v", where, f.RuleID, err))
+			r.notes = append(r.notes, fmt.Sprintf("%s: suggested fix for %s omitted from SARIF: %v", describe(fl.path, f.Line), f.RuleID, err))
 		} else {
 			out.Fixes = []sarif.Fix{{Description: "Apply suggested fix", Edits: []sarif.Edit{edit}}}
 		}
@@ -155,11 +151,10 @@ func (r *Report) Add(f Finding) {
 	r.findings = append(r.findings, out)
 }
 
-// Write builds and writes the report. tool.RootURI is set from the root.
+// Write builds and writes the report. It does not tell where the root is.
 // Unrepresentable findings become notifications unless complete findings are
 // required, in which case the report is rejected before writing.
 func (r *Report) Write(w io.Writer, tool sarif.Tool) error {
-	tool.RootURI = r.rootURI
 	if r.requireComplete && len(r.omitted) > 0 {
 		return fmt.Errorf("incomplete SARIF: %s", strings.Join(r.omitted, "; "))
 	}

@@ -363,6 +363,31 @@ func TestSARIFIncompleteInputProducesNoReport(t *testing.T) {
 	}
 }
 
+// Reports are uploaded and shared, so they must not tell where the checkout is.
+func TestSARIFDoesNotHoldTheCheckoutPath(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	for name, content := range map[string]string{".buckconfig": "", "MODULE.bazel": "", "a.bzl": "missing\n"} {
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"a.bzl"}, {root}, {"--sarif-root=" + root, filepath.Join(root, "a.bzl")}} {
+		var out, stderr bytes.Buffer
+		RunWithIO(context.Background(), append([]string{"--format=sarif"}, args...), nil, &out, &stderr)
+		got := parseSARIF(t, out.Bytes())
+		if !slices.ContainsFunc(got.results, func(r string) bool { return strings.HasPrefix(r, "a.bzl:1:") }) || len(got.notes) != 1 {
+			t.Errorf("%v: %+v", args, got)
+		}
+		if text := filepath.ToSlash(out.String()); strings.Contains(text, filepath.Base(filepath.Dir(root))) || !strings.Contains(text, "%SRCROOT%") {
+			t.Errorf("%v: %s", args, text)
+		}
+	}
+}
+
 func TestSARIFBOMFirstLineColumns(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "bom.star")

@@ -83,10 +83,13 @@ A diagnostic is never dropped silently:
 - If its file is outside `--sarif-root`, or its location cannot be represented,
   the command reports the problem on stderr and writes no SARIF report.
 
-Every tool execution notification sets `executionSuccessful: false` on the run. skycheck does
-not suggest fixes, so it never omits one. Code scanning does not show
+skycheck does not suggest fixes, so it never omits one. Code scanning does not show
 notifications as alerts, so run the scan from the checkout root and pass
 `--sarif-root` for that root.
+
+The report does not say where the checkout is on your machine, because reports are
+shared. Result paths are relative to `%SRCROOT%`, which is `--sarif-root`. A viewer
+that does not find the files has to be told the directory.
 
 The SARIF writer omits redundant default-valued fields and may use different
 JSON escaping between releases. Consumers should decode SARIF 2.1.0 and use
