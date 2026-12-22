@@ -265,29 +265,38 @@ func TestDialectConfigQuickFix(t *testing.T) {
 	}
 }
 
-// With lint rules from JSON, skylint does not run a Starlark config either. Then it
-// applies a fix that adds a load exactly when the editor offers it.
+// With lint rules from JSON, skylint does not run a Starlark config and goes on without
+// the file that SKY_CONFIG names. Then it applies a fix that adds a load exactly when the editor offers it.
 func TestDialectConfigFixesMatchSkylint(t *testing.T) {
 	const table = "def configure():\n    return {\"dialect\": {\"default\": \"buck2\"}}\n"
 	const bazelTable = "[dialect]\ndefault = \"bazel\"\n"
 	for _, tc := range []struct {
 		name  string
+		env   string // the value of SKY_CONFIG
 		files map[string]string
 		fixed bool
 		told  string // in the note about fixes
 	}{
-		{"no table", map[string]string{"config.sky": "def configure():\n    return {}\n"}, true, ""},
-		{"table", map[string]string{"config.sky": table}, false, "config.sky"},
-		{"table in sky.star", map[string]string{"sky.star": table}, false, "sky.star"},
-		{"table and a marker", map[string]string{"config.sky": table, "MODULE.bazel": ""}, false, "config.sky"},
-		{"table and two markers", map[string]string{"config.sky": table, "MODULE.bazel": "", ".buckconfig": ""}, false, "config.sky"},
-		{"sky.toml beside it", map[string]string{"config.sky": table, "sky.toml": bazelTable}, true, ""},
-		{"empty sky.toml beside it", map[string]string{"config.sky": table, "sky.toml": ""}, true, ""},
+		{"SKY_CONFIG names no file", "gone.toml", nil, false, "SKY_CONFIG names"},
+		{"SKY_CONFIG names no Starlark file", "gone.sky", nil, false, "SKY_CONFIG names"},
+		{"SKY_CONFIG names a directory", "dir.toml", map[string]string{"dir.toml/x": ""}, false, "SKY_CONFIG names"},
+		{"SKY_CONFIG names another format", "x.yaml", map[string]string{"x.yaml": ""}, false, "SKY_CONFIG names"},
+		{"SKY_CONFIG names a table", "x.toml", map[string]string{"x.toml": bazelTable}, true, ""},
+		{"no table", "", map[string]string{"config.sky": "def configure():\n    return {}\n"}, true, ""},
+		{"table", "", map[string]string{"config.sky": table}, false, "config.sky"},
+		{"table in sky.star", "", map[string]string{"sky.star": table}, false, "sky.star"},
+		{"table and a marker", "", map[string]string{"config.sky": table, "MODULE.bazel": ""}, false, "config.sky"},
+		{"table and two markers", "", map[string]string{"config.sky": table, "MODULE.bazel": "", ".buckconfig": ""}, false, "config.sky"},
+		{"sky.toml beside it", "", map[string]string{"config.sky": table, "sky.toml": bazelTable}, true, ""},
+		{"empty sky.toml beside it", "", map[string]string{"config.sky": table, "sky.toml": ""}, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("SKY_CONFIG", "")
 			base := t.TempDir()
 			t.Chdir(base)
+			t.Setenv("SKY_CONFIG", "")
+			if tc.env != "" {
+				t.Setenv("SKY_CONFIG", filepath.Join(base, tc.env))
+			}
 			for name, content := range tc.files {
 				createTestFile(t, base, name, content)
 			}

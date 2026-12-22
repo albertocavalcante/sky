@@ -141,7 +141,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	configSource := source.Path
 	var table skyconfig.DialectConfig
 	tablePath := configSource
-	ignored := "" // a Starlark config that may choose the dialects, and nothing else does
+	doubt := "" // why the table of the project may be another one, or ""
 	if project != nil {
 		table = project.Dialect
 	} else if source.JSON && dialectFlag == "" {
@@ -162,8 +162,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			cli.Writef(stderr, "skylint: note: a JSON file selects the lint rules, so %s is not run and its dialects are not used (use --dialect, or replace it by a sky.toml)\n", found.Ignored)
 		}
 		table, tablePath = found.Table, found.Path
-		if found.Path == "" {
-			ignored = found.Ignored
+		if found.Unread != nil {
+			doubt = "the config that SKY_CONFIG names may say that these files are not Bazel's; use --dialect, or correct SKY_CONFIG"
+		} else if found.Ignored != "" && found.Path == "" {
+			doubt = found.Ignored + " may say that these files are not Bazel's; use --dialect, or replace it by a sky.toml"
 		}
 	}
 	dialects, err := choice.New(dialectFlag, table, tablePath, choice.NewMarkers())
@@ -172,7 +174,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
-	if ignored != "" {
+	if doubt != "" {
 		dialects = dialects.Unsure()
 	}
 
@@ -296,7 +298,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Handle --fix mode
 	if fixFlag {
-		if note := withheldNote(result, ignored); note != "" {
+		if note := withheldNote(result, doubt); note != "" {
 			cli.Writef(stderr, "skylint: %s\n", note)
 		}
 		fixableCount := linter.FixableCount(result.Findings)
@@ -428,9 +430,9 @@ func loadLintConfig(path, dir string) (*linter.Config, lintconfig.Source, *skyco
 }
 
 // withheldNote tells about the fixes that are not applied because marker files of two
-// hosts, or a config that is not run, leave open whose the files are. It returns "" if
-// there are none.
-func withheldNote(result *linter.Result, ignored string) string {
+// hosts, or the doubt about the config, leave open whose the files are. It returns ""
+// if there are none.
+func withheldNote(result *linter.Result, doubt string) string {
 	count, first := 0, ""
 	for _, f := range result.Findings {
 		if !f.FixWithheld {
@@ -443,8 +445,8 @@ func withheldNote(result *linter.Result, ignored string) string {
 	if count == 0 {
 		return ""
 	}
-	if ignored != "" {
-		return fmt.Sprintf("note: %d fix(es) for Bazel not applied: %s may say that these files are not Bazel's; use --dialect, or replace it by a sky.toml", count, ignored)
+	if doubt != "" {
+		return fmt.Sprintf("note: %d fix(es) for Bazel not applied: %s", count, doubt)
 	}
 	return fmt.Sprintf("note: %d fix(es) for Bazel not applied: found %s; set [dialect] in the config or use --dialect to say whose files these are", count, first)
 }
