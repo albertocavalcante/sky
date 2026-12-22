@@ -23,9 +23,10 @@ export class ExtensionContext {
     readonly extensionContext: vscode.ExtensionContext,
     readonly outputChannel: vscode.LogOutputChannel
   ) {
-    // Keep in sync with internal/starlark/query/index/discovery.go.
+    // Keep in sync with internal/starlark/query/index/discovery.go. The last
+    // two names, *.sky and *.star include the lint configuration files.
     this.fileWatcher = vscode.workspace.createFileSystemWatcher(
-      "**/{*.bzl,*.scl,*.bxl,*.star,*.starlark,*.sky,*.skyi,*.axl,*.ipd,*.plz,*.pconf,*.pinc,*.mpconf,*.BUILD,*.BUILD.bazel,BUILD,BUILD.bazel,BUILD.oss,BUILD.*.bazel,BUILD.*.oss,WORKSPACE,WORKSPACE.bazel,WORKSPACE.oss,WORKSPACE.bzlmod,WORKSPACE.*.bazel,WORKSPACE.*.oss,*MODULE.bazel,REPO.bazel,VENDOR.bazel,BUCK,Tiltfile}"
+      "**/{*.bzl,*.scl,*.bxl,*.star,*.starlark,*.sky,*.skyi,*.axl,*.ipd,*.plz,*.pconf,*.pinc,*.mpconf,*.BUILD,*.BUILD.bazel,BUILD,BUILD.bazel,BUILD.oss,BUILD.*.bazel,BUILD.*.oss,WORKSPACE,WORKSPACE.bazel,WORKSPACE.oss,WORKSPACE.bzlmod,WORKSPACE.*.bazel,WORKSPACE.*.oss,*MODULE.bazel,REPO.bazel,VENDOR.bazel,BUCK,Tiltfile,.skylint.json,sky.toml}"
     );
     this.disposables.push(this.fileWatcher, this.outputChannel);
     this.statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);

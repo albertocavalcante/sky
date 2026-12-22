@@ -1,0 +1,69 @@
+// Package lintconfig finds and loads the project configuration of skylint. The
+// command and the language server share it, so both apply the same rules.
+package lintconfig
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
+)
+
+// jsonName is the file that takes precedence over the unified configuration.
+const jsonName = ".skylint.json"
+
+// Source is the file that configures skylint for a directory. An empty Path
+// means that no file does.
+type Source struct {
+	Path string
+	// JSON is true for .skylint.json and false for a unified sky configuration.
+	JSON bool
+}
+
+// Find returns the configuration file for dir without reading it. A
+// .skylint.json in dir or any directory above it wins over the file that
+// skyconfig.FindConfig selects.
+func Find(dir string) (Source, error) {
+	path, err := linter.FindConfigFile(dir)
+	if err != nil || path != "" {
+		return Source{Path: path, JSON: true}, err
+	}
+	path, err = skyconfig.FindConfig(dir)
+	return Source{Path: path}, err
+}
+
+// Load reads the configuration, or returns an empty one without a file. The
+// caller chooses with load how a unified configuration is read: loader.LoadConfig
+// for every format, or skyconfig.LoadStaticConfig to never execute one.
+func (s Source) Load(load func(path string) (*skyconfig.Config, error)) (*linter.Config, error) {
+	if s.Path == "" {
+		return &linter.Config{}, nil
+	}
+	if s.JSON {
+		return linter.LoadConfig(s.Path)
+	}
+	project, err := load(s.Path)
+	if err != nil {
+		if os.Getenv(skyconfig.EnvConfig) != "" {
+			err = fmt.Errorf("loading config from %s: %w", skyconfig.EnvConfig, err)
+		}
+		return nil, err
+	}
+	return &linter.Config{
+		Enable:           project.Lint.Enable,
+		Disable:          project.Lint.Disable,
+		WarningsAsErrors: project.Lint.WarningsAsErrors,
+	}, nil
+}
+
+// IsConfigName reports whether a file of this name can configure skylint.
+func IsConfigName(name string) bool {
+	switch name {
+	case jsonName, skyconfig.ConfigSky, skyconfig.ConfigStarLegacy, skyconfig.ConfigTOML:
+		return true
+	}
+	env := os.Getenv(skyconfig.EnvConfig)
+	return env != "" && name == filepath.Base(env)
+}

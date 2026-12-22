@@ -14,6 +14,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 )
 
 // Exit codes
@@ -132,7 +133,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// and coverage file (coverage.output); explicit flags win, including an
 	// explicit --coverage-threshold=0 which disables the check.
 	if !set["coverage-threshold"] || !set["coverage-file"] {
-		if skycfg, _, err := skyconfig.DiscoverConfig(""); err != nil {
+		if skycfg, _, err := loader.DiscoverConfig(""); err != nil {
 			if !set["coverage-threshold"] {
 				// The config would have supplied the threshold; do not silently
 				// skip enforcement because it could not be loaded.

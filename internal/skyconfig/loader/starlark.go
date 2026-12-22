@@ -1,4 +1,4 @@
-package skyconfig
+package loader
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"go.starlark.net/starlark"
 )
 
@@ -24,7 +25,7 @@ var ErrConfigureReturnType = errors.New("configure() must return a dict")
 // LoadStarlarkConfig loads a configuration from a Starlark file.
 // The file must define a configure() function that returns a dict.
 // The execution is sandboxed: no filesystem or network access, with a timeout.
-func LoadStarlarkConfig(path string, timeout time.Duration) (*Config, error) {
+func LoadStarlarkConfig(path string, timeout time.Duration) (*skyconfig.Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading config file %s: %w", path, err)
@@ -79,8 +80,8 @@ func LoadStarlarkConfig(path string, timeout time.Duration) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w, got %s", path, ErrConfigureReturnType, result.Type())
 	}
 
-	if unknown := unknownDictKeys(dict, "", knownKeyPaths()); len(unknown) > 0 {
-		return nil, unknownKeysError(path, unknown, knownKeyPaths())
+	if err := skyconfig.CheckKeys(path, dictKeys(dict, "")); err != nil {
+		return nil, err
 	}
 
 	return dictToConfig(dict)
@@ -146,8 +147,8 @@ func builtinStruct(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple,
 }
 
 // dictToConfig converts a Starlark dict to a Config struct.
-func dictToConfig(d *starlark.Dict) (*Config, error) {
-	cfg := DefaultConfig()
+func dictToConfig(d *starlark.Dict) (*skyconfig.Config, error) {
+	cfg := skyconfig.DefaultConfig()
 
 	if value, found, _ := d.Get(starlark.String("check")); found {
 		section, ok := value.(*starlark.Dict)
@@ -184,7 +185,7 @@ func dictToConfig(d *starlark.Dict) (*Config, error) {
 	return cfg, nil
 }
 
-func parseCheckConfig(d *starlark.Dict, cfg *CheckConfig) error {
+func parseCheckConfig(d *starlark.Dict, cfg *skyconfig.CheckConfig) error {
 	if value, found, _ := d.Get(starlark.String("warnings_as_errors")); found {
 		flag, ok := value.(starlark.Bool)
 		if !ok {
@@ -214,7 +215,7 @@ func parseCheckConfig(d *starlark.Dict, cfg *CheckConfig) error {
 }
 
 // parseTestConfig parses the test section from a Starlark dict.
-func parseTestConfig(d *starlark.Dict, cfg *TestConfig) error {
+func parseTestConfig(d *starlark.Dict, cfg *skyconfig.TestConfig) error {
 	// timeout
 	if v, found, _ := d.Get(starlark.String("timeout")); found {
 		s, ok := starlark.AsString(v)
@@ -228,7 +229,7 @@ func parseTestConfig(d *starlark.Dict, cfg *TestConfig) error {
 		if dur < 0 {
 			return fmt.Errorf("timeout must be nonnegative: %q", s)
 		}
-		cfg.Timeout = Duration{Duration: dur, Set: true}
+		cfg.Timeout = skyconfig.Duration{Duration: dur, Set: true}
 	}
 
 	// parallel
@@ -305,7 +306,7 @@ func parseTestConfig(d *starlark.Dict, cfg *TestConfig) error {
 }
 
 // parseCoverageConfig parses the coverage section from a Starlark dict.
-func parseCoverageConfig(d *starlark.Dict, cfg *CoverageConfig) error {
+func parseCoverageConfig(d *starlark.Dict, cfg *skyconfig.CoverageConfig) error {
 	// enabled
 	if v, found, _ := d.Get(starlark.String("enabled")); found {
 		b, ok := v.(starlark.Bool)
@@ -329,7 +330,7 @@ func parseCoverageConfig(d *starlark.Dict, cfg *CoverageConfig) error {
 		default:
 			return fmt.Errorf("fail_under must be a number, got %s", v.Type())
 		}
-		if err := ValidateCoverageThreshold(cfg.FailUnder); err != nil {
+		if err := skyconfig.ValidateCoverageThreshold(cfg.FailUnder); err != nil {
 			return fmt.Errorf("fail_under: %w", err)
 		}
 	}
@@ -347,7 +348,7 @@ func parseCoverageConfig(d *starlark.Dict, cfg *CoverageConfig) error {
 }
 
 // parseLintConfig parses the lint section from a Starlark dict.
-func parseLintConfig(d *starlark.Dict, cfg *LintConfig) error {
+func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 	// enable
 	if v, found, _ := d.Get(starlark.String("enable")); found {
 		list, ok := v.(*starlark.List)
@@ -392,32 +393,24 @@ func parseLintConfig(d *starlark.Dict, cfg *LintConfig) error {
 	return nil
 }
 
-// unknownDictKeys returns the dotted paths of keys in d (a table at prefix)
-// that are not valid configuration keys, in a stable order. Non-string keys
-// are reported too.
-func unknownDictKeys(d *starlark.Dict, prefix string, known []string) []string {
-	isKnown := make(map[string]bool, len(known))
-	for _, k := range known {
-		isKnown[k] = true
-	}
-	var unknown []string
+// dictKeys returns the dotted paths of the keys in d (a table at prefix) and in
+// the tables below it, in a stable order. Non-string keys are never valid, so
+// they get a path that says what they are.
+func dictKeys(d *starlark.Dict, prefix string) []string {
+	var keys []string
 	items := d.Items()
 	sort.Slice(items, func(i, j int) bool { return items[i][0].String() < items[j][0].String() })
 	for _, kv := range items {
 		name, ok := starlark.AsString(kv[0])
 		if !ok {
-			unknown = append(unknown, fmt.Sprintf("%s<%s key %s>", prefix, kv[0].Type(), kv[0].String()))
+			keys = append(keys, fmt.Sprintf("%s<%s key %s>", prefix, kv[0].Type(), kv[0].String()))
 			continue
 		}
-		path := prefix + name
-		if !isKnown[path] {
-			unknown = append(unknown, path)
-			continue
-		}
+		keys = append(keys, prefix+name)
 		// Descend into tables so nested typos (test.coverage.fail_unde) are found.
 		if sub, ok := kv[1].(*starlark.Dict); ok {
-			unknown = append(unknown, unknownDictKeys(sub, path+".", known)...)
+			keys = append(keys, dictKeys(sub, prefix+name+".")...)
 		}
 	}
-	return unknown
+	return keys
 }

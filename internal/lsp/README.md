@@ -27,6 +27,15 @@ implementations and keep classification fast and deterministic. Workspace
 indexing uses the same classifier for files it already discovers. Classifying
 a new extension does not add that extension to workspace discovery.
 
+## Lint configuration
+
+Lint findings and quick fixes use the configuration that `skylint` finds for the
+directory of the document, whichever constructor you use. See `lint_config.go`.
+The server never runs a Starlark configuration (`config.sky`, `sky.star`): it
+uses the default rules and says so. Do not import `internal/skyconfig/loader`
+here, because that links the interpreter. A configuration that cannot be used is
+reported with `window/showMessage`.
+
 ## Semantic highlighting
 
 The plain server treats label-shaped strings as strings and gives no special

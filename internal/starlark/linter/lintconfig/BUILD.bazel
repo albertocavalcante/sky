@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "lintconfig",
+    srcs = ["lintconfig.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/skyconfig",
+        "//internal/starlark/linter",
+    ],
+)
+
+go_test(
+    name = "lintconfig_test",
+    srcs = ["lintconfig_test.go"],
+    embed = [":lintconfig"],
+    deps = ["//internal/skyconfig/loader"],
+)

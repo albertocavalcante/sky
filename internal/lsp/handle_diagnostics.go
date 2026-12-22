@@ -199,7 +199,8 @@ func (s *Server) lintBufferContext(ctx context.Context, path, content string) ([
 	// The linter parses with buildtools; give it the same-length shadow of a
 	// tab-indented buffer (see tabindent.go), so findings keep their offsets.
 	root := s.ensureWorkspace().lintRoot(path)
-	return s.lintDriver.RunContentInWorkspaceContext(ctx, path, parseableSource([]byte(content)), root)
+	driver := s.lintDriverFor(ctx, path)
+	return driver.RunContentInWorkspaceContext(ctx, path, parseableSource([]byte(content)), root)
 }
 
 // lintFindingToDiagnostic converts a linter finding to an LSP diagnostic.

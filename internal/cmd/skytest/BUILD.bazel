@@ -12,6 +12,7 @@ go_library(
         "//internal/atomicfile",
         "//internal/cli",
         "//internal/skyconfig",
+        "//internal/skyconfig/loader",
         "//internal/starlark/coverage",
         "//internal/starlark/tester",
         "//internal/version",

@@ -9,9 +9,10 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/cli"
-	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
+	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/sarifreport"
 	"github.com/albertocavalcante/sky/internal/version"
 )
@@ -353,25 +354,18 @@ func hintFor(err error) string {
 	return ""
 }
 
-// loadLintConfig prefers explicit or discovered legacy JSON, then unified config.
+// loadLintConfig reads the explicit JSON config, or the one of the project.
 func loadLintConfig(path, dir string) (*linter.Config, string, error) {
 	if path != "" {
 		cfg, err := linter.LoadConfig(path)
 		return cfg, path, err
 	}
-	legacy, err := linter.FindConfigFile(dir)
+	source, err := lintconfig.Find(dir)
 	if err != nil {
 		return nil, "", err
 	}
-	if legacy != "" {
-		cfg, err := linter.LoadConfig(legacy)
-		return cfg, legacy, err
-	}
-	project, source, err := skyconfig.DiscoverConfig(dir)
-	if err != nil {
-		return nil, "", err
-	}
-	return &linter.Config{Enable: project.Lint.Enable, Disable: project.Lint.Disable, WarningsAsErrors: project.Lint.WarningsAsErrors}, source, nil
+	cfg, err := source.Load(loader.LoadConfig)
+	return cfg, source.Path, err
 }
 
 // exitCodeFor maps lint results to a process exit code.
