@@ -213,8 +213,9 @@ type Environment struct {
 	GlobalReassign bool
 
 	// TopLevelControl permits if and for statements outside functions, as in
-	// Buck2's .bzl files. SyntaxRules.NoControl is for hosts that report them in
-	// their own words.
+	// Buck2's .bzl files. Extension, not in the Starlark spec; starlark-go and
+	// starlark-rust have it by option. SyntaxRules.NoControl is for hosts that
+	// report them in their own words.
 	TopLevelControl bool
 
 	// LoadBindsGlobally makes a load statement bind a global name, as in

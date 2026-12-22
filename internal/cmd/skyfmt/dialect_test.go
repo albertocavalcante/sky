@@ -256,7 +256,7 @@ func TestDialectDefaultIsTheName(t *testing.T) {
 func TestWalkFindsPackageFiles(t *testing.T) {
 	for marker, want := range map[string]int{"p/.buckconfig": 2, "p/MODULE.bazel": 0} {
 		enter(t, map[string]string{marker: "", "PACKAGE": "X = 'a'\n", "p/PACKAGE": "X = 'a'\n", "p/q/BUCK_TREE": "X = 'a'\n", "p/README": "X = 'a'\n"})
-		for _, args := range [][]string{{"-d", "."}, {"-engine=cst", "-d", "."}} {
+		for _, args := range [][]string{{"-d", "."}, {"-engine=cst", "-d", "."}, {"--type=build", "-d", "."}, {"--type=default", "-d", "."}} {
 			_, stdout, stderr := skyfmt("", args...)
 			if got := strings.Count(stdout, "+X = \"a\""); got != want {
 				t.Errorf("%s %v: %d files, want %d: %s%s", marker, args, got, want, stdout, stderr)
