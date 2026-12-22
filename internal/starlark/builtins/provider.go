@@ -226,6 +226,10 @@ type Environment struct {
 	// bind. Callers treat the slice as read-only.
 	MissingCore []string
 
+	// Buck2Escapes says that string literals may have the escapes that only
+	// Buck2 accepts, such as "\d" and "\x85". See package escape.
+	Buck2Escapes bool
+
 	// Syntax lists constructs the host rejects in this kind of file.
 	Syntax SyntaxRules
 

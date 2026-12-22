@@ -10,6 +10,7 @@ import (
 	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
+	"github.com/albertocavalcante/sky/internal/starlark/escape"
 )
 
 // A formatter may make dialect-specific structural changes (such as sorting
@@ -37,13 +38,21 @@ func verifyNotBindings(src, out []byte, path string) error {
 		return nil
 	}
 	opts := &syntax.FileOptions{}
-	before, err := annotation.Parse(opts, path, src, 0)
+	parse := func(src []byte) (*annotation.File, error) {
+		f, err := annotation.Parse(opts, path, src, 0)
+		if err != nil {
+			// The values of strings do not matter here.
+			f, err = annotation.Parse(opts, path, escape.Mask(src), 0)
+		}
+		return f, err
+	}
+	before, err := parse(src)
 	if err != nil {
 		// An unrelated dialect extension can prevent the runtime parser
 		// from checking a risky expression. Refuse an unverified rewrite.
 		return fmt.Errorf("%w: %s: cannot verify the operand of not: %w", ErrInvalidFormattedOutput, path, err)
 	}
-	after, err := annotation.Parse(opts, path, out, 0)
+	after, err := parse(out)
 	if err != nil {
 		return fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
 	}

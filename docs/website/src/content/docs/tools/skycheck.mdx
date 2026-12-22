@@ -227,6 +227,13 @@ The flag wins over the configuration. Neither changes a file whose name belongs 
 one tool, such as `MODULE.bazel` or `BUCK`. The configuration can also choose by
 path: see [Dialect configuration](/sky/reference/configuration/#dialect-configuration).
 
+### Escapes in Buck2 strings
+
+In all Buck2 files, skycheck accepts the escapes that Buck2 does. An unknown one such as
+`"\d"` keeps its backslash, and `"\x80"` to `"\xff"` and `"\200"` to `"\377"` are the
+characters with these numbers. In Bazel and plain Starlark files they are a
+`parse-error`, and so is `"\400"` everywhere.
+
 ### Type annotations
 
 Many Buck2 files say what type a value has. skycheck accepts that where Buck2 does:

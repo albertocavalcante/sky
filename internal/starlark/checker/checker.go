@@ -9,6 +9,7 @@
 package checker
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"maps"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/escape"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 
 	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
@@ -125,6 +127,9 @@ type Options struct {
 	// unbound name when Open, only a called one when OpenCallees.
 	Openness builtins.Openness
 
+	// Buck2Escapes accepts the escapes in string literals that only Buck2 does.
+	Buck2Escapes bool
+
 	// Syntax lists constructs the host rejects in the file, reported as
 	// errors with code "rejected-syntax".
 	Syntax builtins.SyntaxRules
@@ -228,6 +233,11 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 	}
 	// Parse the file
 	f, err := c.parse(filename, parsed)
+	if err != nil && c.opts.Buck2Escapes {
+		if masked := escape.Mask(parsed); !bytes.Equal(masked, parsed) {
+			f, err = c.parse(filename, masked)
+		}
+	}
 	if err != nil {
 		// Parse errors are reported as diagnostics
 		if serr, ok := err.(syntax.Error); ok {
