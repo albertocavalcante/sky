@@ -199,6 +199,10 @@ func TestSignatureHelpActiveParameter(t *testing.T) {
 		{"lambda default is not foo's keyword", "a.star", "def foo(a, b=1, c=2):\n    pass\nfoo(lambda x, b=1: |", "foo(a, b=1, c=2)", "a"},
 		{"identifier ending in lambda", "a.star", "def foo(a, b=1):\n    pass\nfoo(my_lambda, |", "foo(a, b=1)", "b=1"},
 		{"identifier starting with lambda", "a.star", "def foo(a, b=1):\n    pass\nfoo(lambdax, |", "foo(a, b=1)", "b=1"},
+		{"empty string is not triple-quoted", "a.star", "def foo(a, b=1):\n    pass\nfoo(\"\", |", "foo(a, b=1)", "b=1"},
+		{"quotes inside a triple-quoted string", "a.star", "def foo(a, b=1):\n    pass\nfoo(\"\"\"x\"y\", \"\", z\"\"\", |", "foo(a, b=1)", "b=1"},
+		{"identifier ending in non-ASCII and lambda", "a.star", "def foo(a, b=1):\n    pass\nfoo(élambda, |", "foo(a, b=1)", "b=1"},
+		{"identifier starting with lambda and non-ASCII", "a.star", "def foo(a, b=1):\n    pass\nfoo(lambdaé, |", "foo(a, b=1)", "b=1"},
 		{"keyword after lambda", "a.star", "def foo(a, b=1, c=2):\n    pass\nfoo(lambda x, y: x, c=|", "foo(a, b=1, c=2)", "c=2"},
 		{"after keyword takes first unfilled", "a.star", "def foo(a, b=1, c=2):\n    pass\nfoo(b=1, |", "foo(a, b=1, c=2)", "a"},
 		{"after positional and keyword", "a.star", "def foo(a, b=1, c=2):\n    pass\nfoo(1, b=1, |", "foo(a, b=1, c=2)", "c=2"},
@@ -438,7 +442,7 @@ func TestSignatureHelpNotInsideIndexOrBrace(t *testing.T) {
 // The scan runs on every keystroke, so it must not panic on a string that is
 // only partly typed, even one that ends the file inside its closing quotes.
 func TestSignatureHelpUnfinishedStrings(t *testing.T) {
-	for _, src := range []string{`f("""a|`, `f("""a"|`, `f("""a""|`, "f('''|", `f("a\|`} {
+	for _, src := range []string{`f("""a|`, `f("""a"|`, `f("""a""|`, "f('''|", `f("a\|`, `f(""|`} {
 		signatureAt(t, "a.star", src, false)
 	}
 }

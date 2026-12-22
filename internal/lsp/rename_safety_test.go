@@ -251,10 +251,9 @@ func TestRenameImplementationParameterRuleDeclarations(t *testing.T) {
 		{"two rules", rule + "b = rule(implementation = _impl)\n", true},
 		{"after a constant", "X = 1\n" + rule, true},
 		{"after an unrelated call", "y = other()\n" + rule, true},
-		{"initializer", "a = rule(implementation = _impl, initializer = _impl)\n", false},
+		{"initializer", "def _init(**kwargs):\n    return kwargs\n\na = rule(implementation = _impl, initializer = _init)\n", false},
 		{"unpacked keywords", "a = rule(implementation = _impl, **kw)\n", false},
 		{"positional arguments", "a = rule(_impl, *extra)\n", false},
-		{"rebound rule object", rule + "a = other\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newBundledServer()

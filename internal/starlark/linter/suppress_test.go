@@ -656,6 +656,7 @@ func TestSuppressionAfterTripleQuotedString(t *testing.T) {
 		"x = \"\"\"\n\"\"\"# skylint: disable=r",
 		`x = """\""""# skylint: disable=r`,
 		`x = """""" # skylint: disable=r`,
+		`""""a""" # skylint: disable=r`,
 	} {
 		line := strings.Count(src, "\n") + 1
 		p := NewSuppressionParser([]byte(src + "\n"))
