@@ -1,24 +1,15 @@
 import * as vscode from "vscode";
-import type { LanguageClient } from "vscode-languageclient/node";
 
 type ServerStatus = "starting" | "ready" | "error" | "stopped";
 
 /**
- * Central extension context managing all state and providing clean disposal.
- * Pattern derived from rust-analyzer.
+ * What the extension shows and watches, whichever server is running.
  */
 export class ExtensionContext {
-  client: LanguageClient | undefined;
-  clientListener: vscode.Disposable | undefined;
-  serverVersion: string | undefined;
   readonly fileWatcher: vscode.FileSystemWatcher;
 
   private readonly disposables: vscode.Disposable[] = [];
   private readonly statusBarItem: vscode.StatusBarItem;
-  private pending: Promise<void> = Promise.resolve();
-  private startRequest = new AbortController();
-  private disposed = false;
-  private disposal: Promise<void> | undefined;
 
   constructor(
     readonly extensionContext: vscode.ExtensionContext,
@@ -63,52 +54,9 @@ export class ExtensionContext {
     this.statusBarItem.show();
   }
 
-  /** Cancel the start in flight and any queued ones; the signal belongs to the new request. */
-  supersedeStarts(): AbortSignal {
-    this.startRequest.abort();
-    this.startRequest = new AbortController();
-    return this.startRequest.signal;
-  }
-
-  async schedule(task: () => Promise<void>): Promise<void> {
-    if (this.disposed) {
-      return;
+  dispose(): void {
+    for (const d of this.disposables) {
+      d.dispose();
     }
-    const run = this.pending.then(async () => {
-      if (!this.disposed) {
-        await task();
-      }
-    });
-    this.pending = run.then(
-      () => undefined,
-      () => undefined
-    );
-    return run;
-  }
-
-  async disposeClient(): Promise<void> {
-    const client = this.client;
-    this.clientListener?.dispose();
-    this.clientListener = undefined;
-    await client?.dispose();
-    this.client = undefined;
-  }
-
-  async dispose(): Promise<void> {
-    if (this.disposal !== undefined) {
-      return this.disposal;
-    }
-    this.disposed = true;
-    this.startRequest.abort();
-    this.disposal = this.pending.then(async () => {
-      try {
-        await this.disposeClient();
-      } finally {
-        for (const d of this.disposables) {
-          d.dispose();
-        }
-      }
-    });
-    return this.disposal;
   }
 }

@@ -1,27 +1,30 @@
+import type { LanguageServer } from "basevsc/server";
 import * as vscode from "vscode";
 import { ExtensionContext } from "./context";
-import { restartLanguageServer } from "./server/client";
+import { createServer } from "./server/client";
 
-let ctx: ExtensionContext | undefined;
+let running: { ctx: ExtensionContext; server: LanguageServer } | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const outputChannel = vscode.window.createOutputChannel("Sky - Starlark", { log: true });
   outputChannel.info("Activating Sky - Starlark extension...");
 
-  const extCtx = new ExtensionContext(context, outputChannel);
-  ctx = extCtx;
+  const ctx = new ExtensionContext(context, outputChannel);
+  const server = createServer(ctx);
+  running = { ctx, server };
 
-  extCtx.registerCommand("sky-starlark.restartServer", async () => {
+  ctx.registerCommand("sky-starlark.restartServer", async () => {
     outputChannel.info("Restarting language server...");
-    await restartLanguageServer(extCtx);
+    await server.restart();
   });
 
   // Not awaited: VS Code holds the restart command until activation finishes.
-  void restartLanguageServer(extCtx);
+  void server.start();
 
   outputChannel.info("Sky - Starlark extension activated");
 }
 
-export function deactivate(): Promise<void> | undefined {
-  return ctx?.dispose();
+export async function deactivate(): Promise<void> {
+  await running?.server.dispose();
+  running?.ctx.dispose();
 }

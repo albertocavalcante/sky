@@ -13,7 +13,7 @@
     "url": "https://github.com/sky-tools/sky-starlark.git"
   },
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.107.0"
   },
   "categories": [
     "Programming Languages"
@@ -103,7 +103,7 @@
             "verbose"
           ],
           "default": "off",
-          "description": "Trace communication with the language server."
+          "description": "How much of the communication with the language server to trace. Only takes effect while the log level of the Sky - Starlark output is Trace; that level also turns 'off' into 'messages'."
         }
       }
     }
@@ -126,7 +126,7 @@
     "@eslint/js": "^9.0.0",
     "@tsconfig/strictest": "^2.0.0",
     "@types/node": "^22.0.0",
-    "@types/vscode": "^1.85.0",
+    "@types/vscode": "^1.107.0",
     "@vscode/test-electron": "^2.4.0",
     "@vscode/vsce": "^3.0.0",
     "esbuild": "^0.25.0",
@@ -138,7 +138,8 @@
     "vitest": "^4.0.18"
   },
   "dependencies": {
-    "vscode-languageclient": "^9.0.1"
+    "basevsc": "https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.1/basevsc-0.1.0-alpha.1.tgz",
+    "vscode-languageclient": "^12.0.0"
   },
   "packageManager": "pnpm@12.6.0"
 }
