@@ -7,15 +7,9 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 )
 
-// InferExprType infers the type of a Starlark expression without scope
-// information: every builtin name is taken to refer to the builtin.
-// Returns Unknown if the type cannot be determined.
-func InferExprType(expr build.Expr) TypeRef {
-	return InferExprTypeInScope(expr, nil)
-}
-
 // InferExprTypeInScope infers the type of a Starlark expression that appears
-// in scope. A name bound there hides the builtin of the same name.
+// in scope. A name bound there hides the builtin of the same name; a nil scope
+// binds nothing.
 // Returns Unknown if the type cannot be determined.
 func InferExprTypeInScope(expr build.Expr, scope *Scope) TypeRef {
 	return scope.infer(expr)

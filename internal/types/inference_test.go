@@ -25,6 +25,12 @@ func parseExpr(t *testing.T, code string) build.Expr {
 	return assign.RHS
 }
 
+// InferExprType infers without scope information: every builtin name is taken
+// to refer to the builtin.
+func InferExprType(expr build.Expr) TypeRef {
+	return InferExprTypeInScope(expr, nil)
+}
+
 func TestInferExprType_Literals(t *testing.T) {
 	tests := []struct {
 		code string
@@ -383,23 +389,7 @@ func TestBuiltinReturnType_Unknown(t *testing.T) {
 	}
 }
 
-func TestGetBuiltinSignature(t *testing.T) {
-	sig := GetBuiltinSignature("len")
-	if sig == nil {
-		t.Fatal("GetBuiltinSignature(\"len\") = nil")
-	}
-	if sig.Name != "len" {
-		t.Errorf("sig.Name = %q, want \"len\"", sig.Name)
-	}
-	if len(sig.Params) != 1 {
-		t.Errorf("len(sig.Params) = %d, want 1", len(sig.Params))
-	}
-	if sig.ReturnType.String() != "int" {
-		t.Errorf("sig.ReturnType = %q, want \"int\"", sig.ReturnType.String())
-	}
-}
-
-func TestIsBuiltin(t *testing.T) {
+func TestBuiltinReturnType_Membership(t *testing.T) {
 	tests := []struct {
 		name    string
 		builtin bool
@@ -408,14 +398,19 @@ func TestIsBuiltin(t *testing.T) {
 		{"str", true},
 		{"int", true},
 		{"print", true},
+		{"bytes", true},
 		{"not_a_builtin", false},
 		{"MyFunc", false},
+		{"bin", false},
+		{"hex", false},
+		{"oct", false},
+		{"sum", false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := IsBuiltin(tt.name); got != tt.builtin {
-				t.Errorf("IsBuiltin(%q) = %v, want %v", tt.name, got, tt.builtin)
+			if got := BuiltinReturnType(tt.name) != nil; got != tt.builtin {
+				t.Errorf("BuiltinReturnType(%q) != nil is %v, want %v", tt.name, got, tt.builtin)
 			}
 		})
 	}
@@ -477,36 +472,15 @@ func TestIssue214InferenceRegressions(t *testing.T) {
 	}
 }
 
-func TestBuiltinSignatureIsIndependent(t *testing.T) {
-	a := GetBuiltinSignature("len")
-	a.Name = "changed"
-	a.Params[0].Name = "changed"
-	b := GetBuiltinSignature("len")
-	if b.Name != "len" || b.Params[0].Name != "obj" {
-		t.Fatalf("shared signature mutated: %+v", b)
-	}
-	for _, name := range []string{"bin", "hex", "oct", "sum"} {
-		if IsBuiltin(name) {
-			t.Errorf("%s is not a core builtin", name)
-		}
-	}
-	if GetBuiltinSignature("bytes") == nil {
-		t.Error("missing bytes signature")
-	}
-	if !IsBuiltin("bytes") {
-		t.Error("missing bytes")
-	}
-}
-
-func TestIssue214SetLiteralAndSignatureDeepCopy(t *testing.T) {
+func TestIssue214SetLiteralAndReturnTypeCopy(t *testing.T) {
 	expr := &build.SetExpr{List: []build.Expr{parseExpr(t, "1"), parseExpr(t, `"x"`)}}
 	if got, want := InferExprType(expr), Set(Union(Int(), Str())); !got.Equal(want) {
 		t.Errorf("set = %s, want %s", got, want)
 	}
-	first := GetBuiltinSignature("sorted")
-	first.ReturnType.(*NamedType).Args[0] = Str()
-	second := GetBuiltinSignature("sorted")
-	if !second.ReturnType.Equal(List(Unknown())) {
-		t.Errorf("return type shared: %s", second.ReturnType)
+	first := BuiltinReturnType("sorted")
+	first.(*NamedType).Args[0] = Str()
+	second := BuiltinReturnType("sorted")
+	if !second.Equal(List(Unknown())) {
+		t.Errorf("return type shared: %s", second)
 	}
 }
