@@ -18,6 +18,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectnames"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
@@ -53,7 +54,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	fs.Func("dialect", choice.FlagHelp, func(value string) error {
 		dialectFlag = value
-		return choice.CheckName(value)
+		return choice.CheckFlag(value)
 	})
 
 	fs.Usage = func() {
@@ -133,15 +134,23 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 	// Only a file that standard Starlark refuses reads differently from one
 	// dialect to another, so for any other no config is read and no marker file is
-	// looked for.
+	// looked for, unless --dialect asks for something that has to be checked.
 	var env builtins.Environment
 	var files string
+	var envErr error
+	if dialectFlag != "" {
+		if env, files, envErr = environment(filename, dialectFlag, stderr); envErr != nil {
+			cli.Writef(stderr, "skydoc: %v\n", envErr)
+			return 1
+		}
+	}
 	doc, err := docgen.ExtractFile(filename, src, opts)
 	var serr syntax.Error
 	if errors.As(err, &serr) {
 		clean := source.WithoutBOM(src)
-		var envErr error
-		env, files, envErr = environment(filename, dialectFlag, stderr)
+		if dialectFlag == "" {
+			env, files, envErr = environment(filename, dialectFlag, stderr)
+		}
 		switch {
 		case envErr != nil && extended(filename, clean):
 			cli.Writef(stderr, "skydoc: %v\n", envErr)
@@ -242,14 +251,19 @@ func extended(filename string, src []byte) bool {
 // name, --dialect, the [dialect] config or the nearest marker file.
 func environment(filename, dialectFlag string, stderr io.Writer) (builtins.Environment, string, error) {
 	var none builtins.Environment
+	// Without a flag, or with one that the [dialect] table can define, the table
+	// of the project counts. It is read without running any code.
 	var project choice.Project
-	if dialectFlag == "" {
+	if dialectFlag == "" || choice.NeedsTable(dialectFlag) {
 		var err error
-		if project, err = choice.FindProject(""); err == nil {
-			err = project.Unread
+		if project, err = choice.FindProject(""); err != nil {
+			return none, "", fmt.Errorf("failed to load config: %w", err)
 		}
-		if err != nil {
-			return none, "", fmt.Errorf("failed to load config: %w (--dialect works without it)", err)
+		if project.Unread != nil {
+			if dialectFlag == "" {
+				return none, "", fmt.Errorf("failed to load config: %w (--dialect=bazel, buck2 or starlark works without it)", project.Unread)
+			}
+			cli.Writef(stderr, "skydoc: warning: %v; its dialects are not used\n", project.Unread)
 		}
 		if project.Ignored != "" {
 			cli.Writef(stderr, "skydoc: note: %s is not run, so its dialects are not used (use --dialect, or replace it by a sky.toml)\n", project.Ignored)
@@ -259,14 +273,17 @@ func environment(filename, dialectFlag string, stderr io.Writer) (builtins.Envir
 	if err != nil {
 		return none, "", err
 	}
-	if note := dialects.FlagNote([]string{filename}); note != "" {
+	if note := dialects.NameFiles([]string{filename}); note != "" {
 		cli.Writef(stderr, "skydoc: %s\n", note)
+	}
+	for _, warning := range dialects.Warnings() {
+		cli.Writef(stderr, "skydoc: warning: %s\n", warning)
 	}
 	class, err := dialects.Classify(filename)
 	if err != nil {
 		return none, "", fmt.Errorf("classifying %s: %w", filename, err)
 	}
-	env, _ := predeclared.Provider{}.Environment(class.Dialect, class.FileKind)
+	env, _ := dialectnames.Provider{Set: dialects.Defined()}.Environment(class.Dialect, class.FileKind)
 	return env, env.Describe(class.Dialect, class.FileKind), nil
 }
 

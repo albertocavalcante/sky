@@ -53,7 +53,10 @@ Annotations such as `x: int` and `-> str` are an extension, not part of the
 Starlark specification. skydoc reads them where the dialect of the file has
 them, chosen as for `skycheck`: by the file name, `--dialect`, the
 `[dialect]` table of `sky.toml`, or the nearest marker file such as
-`.buckconfig`.
+`.buckconfig`. `--dialect` also takes the path of a
+[dialect file](/sky/reference/dialect-files/) or a name that the `[dialect]` table defines.
+A dialect file cannot say that its host accepts annotations, so a file of such a
+dialect is refused if it has them.
 
 | File | Annotations |
 |------|-------------|

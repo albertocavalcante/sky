@@ -11,6 +11,7 @@ go_library(
         "//internal/starlark/annotation",
         "//internal/starlark/builtins",
         "//internal/starlark/dialects/choice",
+        "//internal/starlark/dialects/dialectnames",
         "//internal/starlark/dialects/predeclared",
         "//internal/starlark/docgen",
         "//internal/starlark/source",
@@ -24,6 +25,7 @@ go_test(
     srcs = [
         "annotation_test.go",
         "atomic_test.go",
+        "dialectfile_test.go",
         "cancel_test.go",
         "run_test.go",
     ],
