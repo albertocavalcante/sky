@@ -126,6 +126,22 @@ skycheck and skylint for them. Its test fails when the output changes.
   something that no other file shows. All code is invented.
 - Rules, edge cases and invariants still need their own tests.
 
+## File upstream bugs here
+
+When a bug comes from something Sky builds on, such as buildtools (buildifier) or
+starlark-go, file an issue in this repository with the label `upstream`, also when
+Sky works around it.
+
+- Say that it is an upstream bug, and whether that is sure or only likely.
+- Give the input, the command and the real output of the original tool, with its
+  version. Without that repro it is not an upstream bug yet.
+- Say why the output is wrong, with a primary source, where the cause is, and what
+  Sky does today.
+- Search first: here, and in the upstream tracker. One issue for each bug. Name an
+  upstream issue only in backticks, so that GitHub posts no reference there.
+- Do not report anything upstream without the owner. Do not file crashes or hangs
+  of an interpreter in public; tell the owner.
+
 ## READ BEFORE ACTING
 
 | IF task involves...           | THEN read                       |
