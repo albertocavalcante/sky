@@ -213,8 +213,7 @@ func TestParseErrors(t *testing.T) {
 		{"dialect(name = \"a\"", `x:1:19: missing ")" before the end of the file`},
 		{h + "x = 1", `x:2:1: expected x: type, but "=" follows the name`},
 		{h + "x: int = 1", `x:2:8: expected the end of the line, found "="`},
-		{h + "import os", `x:2:1: a dialect file only describes names`},
-		{h + "@decorator\ndef f(): ...", `x:2:1: a dialect file only describes names: expected "def", "class", "name: type" or "...", found "@"`},
+		{h + "return 1", `x:2:1: a dialect file only describes names: expected "def", "class", "name: type" or "...", found "return"`},
 		{h + "def f():\n  return 1", `x:3:3: a function has only a docstring or "...", because Sky never runs the file; found "return"`},
 		{h + "def f():\n  \"doc\"\n  g()", `x:4:3: a function has only a docstring or "..."`},
 		{h + "def f(a = 1, b): ...", `x:2:14: parameter b needs a default`},
@@ -352,4 +351,68 @@ func FuzzParse(f *testing.F) {
 			}
 		}
 	})
+}
+
+// People who know Python stubs type these. Each message says what to write instead.
+func TestStubHabits(t *testing.T) {
+	const h = "dialect(name = \"a\")\n"
+	for _, tt := range []struct{ text, want string }{
+		{"import typing", `x:2:1: leave out "import": a dialect file needs no imports, because Sky knows the types`},
+		{"from typing import Any", `x:2:1: leave out "from": a dialect file needs no imports`},
+		{"class c:\n  import os", `x:3:3: leave out "import"`},
+		{"@overload\ndef f(): ...", `x:2:1: leave out @overload and describe the function once, with a type such as int | str where it varies`},
+		{"@typing.overload\ndef f(): ...", `x:2:1: leave out @overload and`},
+		{"class c:\n  @property\n  def f(self) -> int: ...", `x:3:3: write a property as a value, such as size: int, without @property and def`},
+		{"@other\ndef f(): ...", `x:2:1: leave out @other: a dialect file has no decorators`},
+		{"@", `x:2:1: a dialect file has no decorators`},
+		{"def f(a: int): ...\ndef f(a: str): ...", `x:3:1: f is already described in line 2: describe a function once, with a type such as int | str where it varies`},
+		{"class c:\n  def f(): ...\n  def f(a): ...", `x:4:3: f is already described in line 3: describe a function once`},
+		{"def f(): pass", `x:2:10: write "..." and not "pass"`},
+		{"def f():\n  pass", `x:3:3: write "..." and not "pass"`},
+		{"def f():\n  \"doc\"\n  pass", `x:4:3: write "..." and not "pass"`},
+		{"class c: pass", `x:2:10: write "..." and not "pass"`},
+		{"class c:\n  pass", `x:3:3: write "..." and not "pass"`},
+		{"pass", `x:2:1: write "..." and not "pass"`},
+		{"a: Optional[str]", `x:2:4: unknown type Optional: write str | None and not Optional[str]`},
+		{"a: list[Union[int, str]]", `x:2:9: unknown type Union: write int | str and not Union[int, str]`},
+		{"a: Dict[str, int]", `x:2:4: unknown type Dict: write dict`},
+	} {
+		f, err := Parse("x", []byte(h+tt.text))
+		if err == nil {
+			_, err = NewSet([]*File{f}, nil)
+		}
+		if err == nil || !strings.HasPrefix(err.Error(), tt.want) {
+			t.Errorf("%q:\ngot  %v\nwant %s", tt.text, err, tt.want)
+		}
+	}
+	// A class of the file with such a name is a type like any other.
+	f, err := Parse("x", []byte(h+"a: Optional\nclass Optional: ..."))
+	if err == nil {
+		_, err = NewSet([]*File{f}, nil)
+	}
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPositionalOnly(t *testing.T) {
+	f, err := Parse("x", []byte("dialect(name = \"a\")\ndef f(a, b, c = 1, /, d = 2, *, e): ...\nclass C:\n  def g(self, a, b, /, c): ..."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		params []Param
+		want   string
+	}{{f.Decls[0].Params, "a/ b/ c/ d e"}, {f.Classes[0].Members[0].Params, "a/ b/ c"}} {
+		var got []string
+		for _, p := range tt.params {
+			if p.PositionalOnly {
+				p.Name += "/"
+			}
+			got = append(got, p.Name)
+		}
+		if text := strings.Join(got, " "); text != tt.want {
+			t.Errorf("got %q, want %q", text, tt.want)
+		}
+	}
 }

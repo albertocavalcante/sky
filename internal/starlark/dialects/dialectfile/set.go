@@ -206,14 +206,25 @@ func (f *File) resolveClasses(inherited map[string]*Type) (map[string]*Type, err
 	return types, nil
 }
 
+func unknownType(name string) string {
+	advice := fmt.Sprintf("describe it with class %s, or write Any (known without a class: %s)", shorten(name), strings.Join(CoreTypes, ", "))
+	switch lower := strings.ToLower(name); {
+	case name == "Optional":
+		advice = "write str | None and not Optional[str]"
+	case name == "Union":
+		advice = "write int | str and not Union[int, str]"
+	case slices.Contains(CoreTypes, lower): // List, Dict and others from typing
+		advice = "write " + lower
+	}
+	return fmt.Sprintf("unknown type %s: %s", shorten(name), advice)
+}
+
 func (f *File) resolveNames(decls []Decl, types map[string]*Type) ([]Name, error) {
 	names := make([]Name, len(decls))
 	for i, d := range decls {
 		for _, t := range d.types {
 			if types[t.text] == nil && !slices.Contains(CoreTypes, t.text) {
-				return nil, &Error{File: f.Path, Line: t.line, Col: t.col, Msg: fmt.Sprintf(
-					"unknown type %s: describe it with class %[1]s, or write Any (known without a class: %s)",
-					shorten(t.text), strings.Join(CoreTypes, ", "))}
+				return nil, &Error{File: f.Path, Line: t.line, Col: t.col, Msg: unknownType(t.text)}
 			}
 		}
 		names[i].Decl = d

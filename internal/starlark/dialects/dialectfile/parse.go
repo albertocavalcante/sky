@@ -360,10 +360,18 @@ func (p *parser) statements(classes *[]Class) (decls []Decl, more bool, err erro
 			d, err = p.value()
 		case start.kind == tokIndent:
 			err = p.failAt(start, "this line is indented, but the line above does not start a block")
+		case p.at(tokName, "import"), p.at(tokName, "from"):
+			err = p.failAt(start, "leave out %q: a dialect file needs no imports, because Sky knows the types", start.text)
+		case p.at(tokOp, "@"):
+			err = p.decorator()
+		case p.at(tokName, "pass"):
+			err = p.pass()
 		default:
 			err = p.failAt(start, `a dialect file only describes names: expected "def", "class", "name: type" or "...", found %s`, start.describe())
 		}
-		if err == nil {
+		if line := names[d.Name]; err == nil && line > 0 && d.Kind == Function {
+			err = p.failAt(start, "%s is already described in line %d: describe a function once, with a type such as int | str where it varies", shorten(d.Name), line)
+		} else if err == nil {
 			err = add(names, d.Name, start)
 		}
 		if err != nil {
@@ -374,6 +382,30 @@ func (p *parser) statements(classes *[]Class) (decls []Decl, more bool, err erro
 	}
 	return decls, more, nil
 }
+
+// decorator returns the error for a decorator, which says what to write instead.
+func (p *parser) decorator() error {
+	at, name := p.tok, ""
+	for p.at(tokOp, "@") || p.at(tokOp, ".") || p.tok.kind == tokName {
+		if p.tok.kind == tokName {
+			name = p.tok.text
+		}
+		if err := p.advance(); err != nil {
+			return err
+		}
+	}
+	switch name {
+	case "":
+		return p.failAt(at, "a dialect file has no decorators")
+	case "overload":
+		return p.failAt(at, "leave out @overload and describe the function once, with a type such as int | str where it varies")
+	case "property":
+		return p.failAt(at, "write a property as a value, such as size: int, without @property and def")
+	}
+	return p.failAt(at, "leave out @%s: a dialect file has no decorators", shorten(name))
+}
+
+func (p *parser) pass() error { return p.failAt(p.tok, `write "..." and not "pass"`) }
 
 // value reads name: type.
 func (p *parser) value() (Decl, error) {
@@ -555,6 +587,8 @@ func (p *parser) shortBody() (doc string, dots bool, err error) {
 		doc = cleanDoc(p.tok.value)
 	case p.at(tokOp, "..."):
 		dots = true
+	case p.at(tokName, "pass"):
+		return "", false, p.pass()
 	default:
 		return "", false, p.unexpected(`a docstring or "..."`)
 	}
@@ -598,13 +632,13 @@ func (p *parser) function() (Decl, error) {
 	if err := p.openBlock(); err != nil {
 		return d, err
 	}
-	if p.tok.kind != tokString && !p.at(tokOp, "...") {
+	if p.tok.kind != tokString && !p.at(tokOp, "...") && !p.at(tokName, "pass") {
 		return d, p.failAt(p.tok, `a function has only a docstring or "...", because Sky never runs the file; found %s`, p.tok.describe())
 	}
 	if d.Doc, _, err = p.shortBody(); err != nil {
 		return d, err
 	}
-	if d.Doc != "" && p.at(tokOp, "...") {
+	if d.Doc != "" && (p.at(tokOp, "...") || p.at(tokName, "pass")) {
 		if _, _, err := p.shortBody(); err != nil {
 			return d, err
 		}
