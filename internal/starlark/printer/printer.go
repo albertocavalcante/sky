@@ -29,16 +29,38 @@ func Format(f *build.File) []byte {
 // Rewrite applies the buildifier rewrites for f's type, like [build.Rewrite].
 // After it the tree is only good for printing.
 func Rewrite(f *build.File) {
+	rewrite(f, func() {
+		restore := keepComments(f)
+		build.Rewrite(f)
+		restore()
+	})
+}
+
+// layoutRewrites are the upstream rewrites that change neither the order of
+// evaluation nor a value, except the indentation of a docstring.
+//
+// The other rewrites for .bzl files are loadTop, sameOriginLoad and
+// sortLoadStatements, which change when a file is loaded, loadsort,
+// reorderarguments, and listsort, which sorts lists with a "keep sorted" comment
+// and removes repeated strings from them.
+var layoutRewrites = build.Rewriter{RewriteSet: []string{"formatdocstrings", "editoctal", "editfloat", "collapseEmpty"}}
+
+// RewriteLayout is like [Rewrite] for a file that is neither Bazel's nor Buck2's.
+// Those hosts load all files before they run the first statement. In others, for
+// example Tilt, a load runs where it stands.
+func RewriteLayout(f *build.File) {
+	rewrite(f, func() { layoutRewrites.Rewrite(f) })
+}
+
+func rewrite(f *build.File, upstream func()) {
 	// Join first: it moves comments, and upstream keeps the parentheses of a
 	// commented operand.
 	// The tree is not printed again after the rewrites, so it is not restored.
 	var undo []func()
 	joinNestedNots(f, &undo)
 	keepStatementComments(f, &undo)
-	restore := keepComments(f)
 	alignDocstrings(f)
-	build.Rewrite(f)
-	restore()
+	upstream()
 	repairFloats(f)
 }
 

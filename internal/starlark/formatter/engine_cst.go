@@ -100,6 +100,11 @@ func formatVerified(src []byte, path string, kind filekind.Kind, format cstPipel
 	if err := verifyNotBindings(src, out, path); err != nil {
 		return nil, err
 	}
+	if !loadsFirst(kind) {
+		if err := verifyOrder(src, out, path); err != nil {
+			return nil, err
+		}
+	}
 	if len(out) == 0 {
 		return out, nil
 	}

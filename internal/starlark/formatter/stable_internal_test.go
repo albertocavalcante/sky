@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 func TestStableOutput(t *testing.T) {
@@ -38,7 +40,7 @@ func TestCheckedOutput(t *testing.T) {
 		{"unstable", "again", "does not settle"},
 	} {
 		n := 0
-		out, err := checkedOutput([]byte(src), []byte(tc.out), "test", func(out []byte) ([]byte, error) {
+		out, err := checkedOutput([]byte(src), []byte(tc.out), "test", filekind.KindBzl, func(out []byte) ([]byte, error) {
 			if tc.name == "unstable" {
 				n++
 				return fmt.Appendf(nil, "%d", n), nil

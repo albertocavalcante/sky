@@ -55,7 +55,7 @@ func (e buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([
 	if bytes.ContainsRune(src, '#') && bytes.Contains(src, []byte("else")) && hasCommentedConditional(f) {
 		return formatCommentedConditional(src, path, kind, f)
 	}
-	return checkedOutput(src, formatBuildtoolsTree(f, kind), path, func(out []byte) ([]byte, error) {
+	return checkedOutput(src, formatBuildtoolsTree(f, kind), path, kind, func(out []byte) ([]byte, error) {
 		f, err := parse(out, path, kind)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
@@ -67,7 +67,7 @@ func (e buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([
 // checkedOutput returns the final result for src if it is stable and keeps the
 // comments and the operands of not. out is the first result, and format formats
 // a result again.
-func checkedOutput(src, out []byte, path string, format func([]byte) ([]byte, error)) ([]byte, error) {
+func checkedOutput(src, out []byte, path string, kind filekind.Kind, format func([]byte) ([]byte, error)) ([]byte, error) {
 	if sameLines(src, out) {
 		return out, nil
 	}
@@ -81,8 +81,18 @@ func checkedOutput(src, out []byte, path string, format func([]byte) ([]byte, er
 	if err := verifyNotBindings(src, out, path); err != nil {
 		return nil, err
 	}
+	if !loadsFirst(kind) {
+		if err := verifyOrder(src, out, path); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
+
+// loadsFirst reports whether the host of the file loads all files before it runs
+// the first statement. Then the order of loads does not matter. In Buck2, that
+// is DiceCalculationDelegate::prepare_eval.
+func loadsFirst(kind filekind.Kind) bool { return kind.IsBazel() || kind.IsBuck() }
 
 // sameLines reports whether out is src, or src with other line endings. Such a
 // result needs no further check: it is the text that was parsed.
@@ -131,6 +141,10 @@ func verifyComments(src, out []byte, path string) error {
 // formatBuildtoolsTree applies the ordinary dialect-specific printer without
 // re-entering the conditional fallback.
 func formatBuildtoolsTree(f *build.File, kind filekind.Kind) []byte {
+	if !loadsFirst(kind) {
+		printer.RewriteLayout(f)
+		return printer.FormatWithoutRewriting(f)
+	}
 	if kind == filekind.KindBUCK {
 		// Use generic Starlark rewrites with the BUILD printer layout.
 		// Bazel-only label shortening, argument/list ordering and other

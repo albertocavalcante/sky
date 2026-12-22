@@ -100,10 +100,13 @@ type randomSource struct {
 	strings.Builder
 	density  int // one in density gaps gets a comment
 	comments int
+	// plain means that loads run where they stand and nothing is sorted.
+	plain bool
 }
 
 func randomProgram(seed uint64) string {
 	r := &randomSource{Rand: rand.New(rand.NewPCG(seed, 1))}
+	r.plain = propertyKinds[seed%uint64(len(propertyKinds))].kind == filekind.KindStarlark
 	r.density = []int{1, 2, 5, 12}[r.IntN(4)]
 	if r.IntN(2) == 0 {
 		r.WriteString("load( ")
@@ -179,6 +182,12 @@ func (r *randomSource) block(indent string, depth int) {
 			} else {
 				r.WriteString("\n")
 			}
+		}
+		if r.plain && indent == "" && r.IntN(3) == 0 {
+			r.WriteString([]string{"load(", "f("}[r.IntN(2)])
+			r.tokens(1, []string{`":b.bzl" , "z" , "y"`, `":a.bzl" , "x" , y = "x"`}[r.IntN(2)])
+			end(")")
+			continue
 		}
 		form := r.IntN(7)
 		if depth == 0 {
