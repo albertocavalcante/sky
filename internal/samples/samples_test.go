@@ -23,7 +23,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/cmd/skycheck"
 	"github.com/albertocavalcante/sky/internal/cmd/skyfmt"
@@ -215,7 +215,7 @@ func buildtoolsVersion(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	match := regexp.MustCompile(`github\.com/bazelbuild/buildtools (\S+)`).FindSubmatch(mod)
+	match := regexp.MustCompile(`github\.com/bazel-contrib/buildtools/v10 (\S+)`).FindSubmatch(mod)
 	if match == nil {
 		t.Fatal("go.mod does not name buildtools")
 	}

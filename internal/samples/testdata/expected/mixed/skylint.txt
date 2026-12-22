@@ -14,9 +14,7 @@ one (preferably two) space more than "Args:", for example:
             multiline with additional indentation.
         """ (function-docstring-args)
 app/beam.bzl:7:5: warning: Return value of "beam_sources" is not documented. (function-docstring-return)
-app/beam.bzl:13:1: warning: Variable "BEAM_COPTS" has already been defined. 
-Redefining a global value is discouraged and will be forbidden in the future.
-Consider using a new variable instead. (redefined-variable)
+app/beam.bzl:13:1: warning: Variable "BEAM_COPTS" has already been defined. Redefining a global value is discouraged and will be forbidden in the future. Consider using a new variable instead. (redefined-variable)
 
 Found 3 warnings in 5 file(s)
 [exit code 2]

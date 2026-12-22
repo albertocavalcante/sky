@@ -1,4 +1,6 @@
 $ skylint .
+BUILD.bazel:33:13: warning: The "$(location)" and "$(locations)" make variables are deprecated. Use "$(execpath ...)" or "$(rootpath ...)" instead. (make-location)
+
 menu/BUILD.bazel:2:29: warning: Loaded symbol "recipe_card" is unused. Please remove it.
 To disable the warning, add '@unused' in a comment. (load)
 menu/BUILD.bazel:13:23: warning: A rule with name "soup" was already found on line 7. Even if it's valid for Blaze, this may confuse other tools. Please rename it and use different names. (duplicated-name)
@@ -30,5 +32,5 @@ menu/menu.bzl:13:5: warning: The statement is unreachable. (unreachable)
 menu/menu.bzl:15:24: warning: Variable "prices" is unused. Please remove it. (unused-variable)
 menu/menu.bzl:17:5: warning: Variable "names" is unused. Please remove it. (unused-variable)
 
-Found 15 warnings in 7 file(s)
+Found 16 warnings in 7 file(s)
 [exit code 2]
