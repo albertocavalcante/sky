@@ -5,8 +5,8 @@ description: API reference for the Sky plugin SDK
 
 import { Aside } from '@astrojs/starlight/components';
 
-The `pkg/skyplugin` package provides helpers that eliminate boilerplate
-when building Sky plugins.
+Use the `pkg/skyplugin` package to handle the plugin protocol, read the values
+Sky passes in, and test your plugin.
 
 ## Installation
 
@@ -15,6 +15,8 @@ go get github.com/albertocavalcante/sky/pkg/skyplugin
 ```
 
 The SDK needs Go 1.27 or later.
+[`ServeWithConfig`](#servewithconfig) is newer than v0.1.0-rc.1. To use it, run
+`go get github.com/albertocavalcante/sky/pkg/skyplugin@main`.
 
 ## Quick Start
 
@@ -90,13 +92,12 @@ Describes a command the plugin provides.
 func Serve(p Plugin)
 ```
 
-The main entry point for plugins. Handles:
+The usual entry point. It checks `SKY_PLUGIN`, answers metadata mode, and calls
+`Run` with a context that is canceled on interrupt.
 
-1. Checking `SKY_PLUGIN` environment variable
-2. Handling metadata mode
-3. Setting up context with interrupt handling
-4. Calling the Run function
-5. Exiting with appropriate code
+`Serve` calls `os.Exit` when `Run` returns an error, when the program was not
+started by Sky, and after metadata mode. After a successful `Run` it returns. To
+test a plugin, use [`ServeWithConfig`](#servewithconfig), which never exits.
 
 ### ServeFunc
 
@@ -116,7 +117,44 @@ skyplugin.ServeFunc(
 )
 ```
 
+### ServeWithConfig
+
+```go
+func ServeWithConfig(p Plugin, cfg ServeConfig) int
+
+type ServeConfig struct {
+    Context context.Context
+    Args    []string
+    Stdout  io.Writer
+    Stderr  io.Writer
+    Getenv  func(string) string
+    // RunWithIO, when non-nil, takes precedence over Plugin.Run.
+    RunWithIO func(context.Context, []string, io.Writer, io.Writer) error
+}
+```
+
+Runs the same protocol as `Serve` and returns the exit status instead of ending
+the process. Nil fields use the process defaults. Pass an empty, non-nil `Args` to
+give the plugin no arguments; a nil `Args` means `os.Args[1:]`.
+
+`Stdout` and `Stderr` receive the SDK's own output, such as metadata and errors.
+`Run` still writes wherever its code writes. Use `RunWithIO` to have your function
+receive the two writers.
+
+### HandleMetadata
+
+```go
+func HandleMetadata(m Metadata)
+```
+
+Writes the metadata to stdout and exits. Use it only if you write your own `main`
+instead of calling `Serve`.
+
 ## Environment Helpers
+
+The constants `EnvPlugin`, `EnvPluginMode`, `EnvPluginName`, `EnvWorkspaceRoot`,
+`EnvConfigDir`, `EnvOutputFormat`, `EnvNoColor` and `EnvVerbose` hold the variable
+names.
 
 ### IsPlugin
 
@@ -152,7 +190,7 @@ Returns `SKY_WORKSPACE_ROOT`, falling back to current directory.
 
 ```go
 root := skyplugin.WorkspaceRoot()
-configPath := filepath.Join(root, ".sky.yaml")
+configPath := filepath.Join(root, "sky.toml")
 ```
 
 ### ConfigDir
@@ -206,7 +244,8 @@ Returns `true` if color should be disabled. Respects both
 func Verbose() int
 ```
 
-Returns the verbosity level (0-3) from `SKY_VERBOSE`.
+Returns the verbosity level (0-3) from `SKY_VERBOSE`, or 0 when it is unset or
+not a number.
 
 ```go
 if skyplugin.Verbose() >= 2 {
@@ -285,7 +324,12 @@ out.Verbosef(3, "Debug: parsed %d lines\n", lineCount)
 
 ## Testing Package
 
-The `pkg/skyplugin/testing` package provides test utilities.
+The `pkg/skyplugin/testing` package provides test utilities. Its name collides
+with the standard `testing` package, so import it under another name:
+
+```go
+import skytesting "github.com/albertocavalcante/sky/pkg/skyplugin/testing"
+```
 
 ### MockEnv
 
@@ -293,11 +337,12 @@ The `pkg/skyplugin/testing` package provides test utilities.
 func MockEnv(mode, name string) func()
 ```
 
-Sets up plugin environment variables. Returns cleanup function.
+Sets the plugin environment variables. The returned function restores the
+previous values.
 
 ```go
 func TestMyPlugin(t *testing.T) {
-    cleanup := testing.MockEnv("exec", "my-plugin")
+    cleanup := skytesting.MockEnv("exec", "my-plugin")
     defer cleanup()
 
     // Run plugin code...
@@ -323,7 +368,7 @@ func MockEnvFull(cfg EnvConfig) func()
 Full environment configuration:
 
 ```go
-cleanup := testing.MockEnvFull(testing.EnvConfig{
+cleanup := skytesting.MockEnvFull(skytesting.EnvConfig{
     Mode:          "exec",
     Name:          "my-plugin",
     WorkspaceRoot: "/test/workspace",
@@ -345,21 +390,27 @@ type CaptureResult struct {
 func CaptureOutput(fn func()) CaptureResult
 ```
 
-Captures stdout, stderr, and exit code:
+Captures what the function writes to `os.Stdout` and `os.Stderr`. `ExitCode` is 0
+when the function returns. It cannot intercept `os.Exit`, which ends the test
+process. So do not call `main` or `Serve` inside it. Test a function that returns
+its status instead:
 
 ```go
-result := testing.CaptureOutput(func() {
-    main()  // Run your plugin
+var code int
+result := skytesting.CaptureOutput(func() {
+    code = run([]string{"--name", "Test"})
 })
 
-if result.ExitCode != 0 {
-    t.Errorf("expected exit 0, got %d", result.ExitCode)
+if code != 0 {
+    t.Errorf("expected exit 0, got %d", code)
 }
 
-if !strings.Contains(result.Stdout, "expected") {
+if !strings.Contains(result.Stdout, "Test") {
     t.Errorf("unexpected output: %s", result.Stdout)
 }
 ```
+
+`CaptureOutputSimple(fn)` returns only the two strings.
 
 ### ClearEnv
 
@@ -370,7 +421,7 @@ func ClearEnv() func()
 Removes all Sky environment variables:
 
 ```go
-cleanup := testing.ClearEnv()
+cleanup := skytesting.ClearEnv()
 defer cleanup()
 
 // Test behavior when not running as a plugin

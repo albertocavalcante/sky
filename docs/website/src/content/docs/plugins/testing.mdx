@@ -3,18 +3,11 @@ title: Testing Plugins
 description: Strategies for testing Sky plugins
 ---
 
-import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+Test a plugin's logic, its argument handling and its metadata with `go test`.
 
-Testing ensures your plugin works correctly before distribution.
-This guide covers unit testing, integration testing, and the SDK's
-testing utilities.
-
-## Testing Strategies
-
-1. **Unit Tests**: Test individual functions in isolation
-2. **Integration Tests**: Test the full plugin flow
-3. **Metadata Tests**: Verify metadata output
-4. **CLI Tests**: Test argument parsing and output
+Keep `os.Exit` in `main` only. A test cannot intercept it, so a test that reaches
+`os.Exit` ends the whole test process. Write `run(args []string) int`, or build the
+plugin with the [SDK](/sky/plugins/sdk/) and test it with `ServeWithConfig`.
 
 ## Unit Testing
 
@@ -97,19 +90,21 @@ defer cleanup()
 
 ### CaptureOutput
 
-Capture stdout and stderr:
+`CaptureOutput` captures stdout and stderr. It does not capture the exit status,
+so keep the value that `run` returns:
 
 ```go
 func TestOutput(t *testing.T) {
     cleanup := skytesting.MockEnv("exec", "my-plugin")
     defer cleanup()
 
+    var code int
     result := skytesting.CaptureOutput(func() {
-        run([]string{"--name", "Test"})
+        code = run([]string{"--name", "Test"})
     })
 
-    if result.ExitCode != 0 {
-        t.Errorf("exit code = %d, want 0", result.ExitCode)
+    if code != 0 {
+        t.Errorf("exit code = %d, want 0", code)
     }
 
     if !strings.Contains(result.Stdout, "Hello, Test!") {
@@ -120,39 +115,45 @@ func TestOutput(t *testing.T) {
 
 ## Testing Metadata Output
 
-Verify your metadata is correct:
+With the SDK, define the plugin as a variable, pass it to `skyplugin.Serve` in
+`main`, and run metadata mode through `ServeWithConfig`. This function is newer
+than v0.1.0-rc.1; see [Installation](/sky/plugins/sdk/#installation).
 
 ```go
 func TestMetadata(t *testing.T) {
-    cleanup := skytesting.MockEnv("metadata", "my-plugin")
-    defer cleanup()
+    env := map[string]string{
+        "SKY_PLUGIN":      "1",
+        "SKY_PLUGIN_MODE": "metadata",
+    }
+    var stdout, stderr bytes.Buffer
 
-    result := skytesting.CaptureOutput(func() {
-        main()
+    code := skyplugin.ServeWithConfig(plugin, skyplugin.ServeConfig{
+        Stdout: &stdout,
+        Stderr: &stderr,
+        Getenv: func(key string) string { return env[key] },
     })
 
-    if result.ExitCode != 0 {
-        t.Fatalf("metadata mode failed: %s", result.Stderr)
+    if code != 0 {
+        t.Fatalf("metadata mode failed: %s", stderr.String())
     }
 
-    var meta map[string]any
-    if err := json.Unmarshal([]byte(result.Stdout), &meta); err != nil {
+    var meta skyplugin.Metadata
+    if err := json.Unmarshal(stdout.Bytes(), &meta); err != nil {
         t.Fatalf("invalid JSON: %v", err)
     }
 
-    if meta["api_version"].(float64) != 1 {
-        t.Error("api_version should be 1")
-    }
-
-    if meta["name"].(string) != "my-plugin" {
-        t.Error("name mismatch")
+    if meta.Name != "my-plugin" {
+        t.Errorf("name = %q", meta.Name)
     }
 }
 ```
 
 ## Testing CLI Arguments
 
-Test different argument combinations:
+This table tests the `run` function from the
+[Quick Start](/sky/plugins/quick-start/#add-custom-logic). There, Go's `flag`
+package prints usage to stderr, and `run` returns 2 for `--help` as well as for an
+unknown flag.
 
 ```go
 func TestCLI(t *testing.T) {
@@ -161,51 +162,47 @@ func TestCLI(t *testing.T) {
         args     []string
         wantCode int
         wantOut  string
+        wantErr  string
     }{
         {
-            name:     "default",
-            args:     []string{},
-            wantCode: 0,
-            wantOut:  "Hello, World!",
+            name:    "default",
+            args:    []string{},
+            wantOut: "Hello, World!",
         },
         {
-            name:     "custom name",
-            args:     []string{"--name", "Test"},
-            wantCode: 0,
-            wantOut:  "Hello, Test!",
+            name:    "custom name",
+            args:    []string{"--name", "Test"},
+            wantOut: "Hello, Test!",
         },
         {
             name:     "help flag",
             args:     []string{"--help"},
-            wantCode: 0,
-            wantOut:  "Usage:",
+            wantCode: 2,
+            wantErr:  "Usage of",
         },
         {
             name:     "invalid flag",
             args:     []string{"--invalid"},
             wantCode: 2,
+            wantErr:  "flag provided but not defined",
         },
     }
 
     for _, tc := range tests {
         t.Run(tc.name, func(t *testing.T) {
-            cleanup := skytesting.MockEnv("exec", "my-plugin")
-            defer cleanup()
-
+            var code int
             result := skytesting.CaptureOutput(func() {
-                code := run(tc.args)
-                os.Exit(code)
+                code = run(tc.args)
             })
 
-            if result.ExitCode != tc.wantCode {
-                t.Errorf("exit = %d, want %d",
-                    result.ExitCode, tc.wantCode)
+            if code != tc.wantCode {
+                t.Errorf("exit = %d, want %d", code, tc.wantCode)
             }
-
-            if tc.wantOut != "" &&
-               !strings.Contains(result.Stdout, tc.wantOut) {
-                t.Errorf("stdout = %q, want %q",
-                    result.Stdout, tc.wantOut)
+            if !strings.Contains(result.Stdout, tc.wantOut) {
+                t.Errorf("stdout = %q, want %q", result.Stdout, tc.wantOut)
+            }
+            if !strings.Contains(result.Stderr, tc.wantErr) {
+                t.Errorf("stderr = %q, want %q", result.Stderr, tc.wantErr)
             }
         })
     }
@@ -247,36 +244,36 @@ func TestJSONOutput(t *testing.T) {
 
 ## Integration Testing
 
-Test the full plugin flow:
+Build the binary and run it with the variables Sky would set:
 
 ```go
 func TestIntegration(t *testing.T) {
-    // Create test directory
-    tmpDir := t.TempDir()
-    testFile := filepath.Join(tmpDir, "test.bzl")
-    os.WriteFile(testFile, []byte(`
-def greet(name):
-    return "Hello, " + name
-`), 0644)
-
-    cleanup := skytesting.MockEnvFull(skytesting.EnvConfig{
-        Mode:          "exec",
-        Name:          "star-counter",
-        WorkspaceRoot: tmpDir,
-    })
-    defer cleanup()
-
-    result := skytesting.CaptureOutput(func() {
-        os.Args = []string{"star-counter", testFile}
-        main()
-    })
-
-    if result.ExitCode != 0 {
-        t.Errorf("failed: %s", result.Stderr)
+    dir := t.TempDir()
+    testFile := filepath.Join(dir, "test.bzl")
+    source := []byte("def greet(name):\n    return \"Hello, \" + name\n")
+    if err := os.WriteFile(testFile, source, 0o644); err != nil {
+        t.Fatal(err)
     }
 
-    if !strings.Contains(result.Stdout, "1") {
-        t.Errorf("expected to find 1 def")
+    bin := filepath.Join(dir, "plugin")
+    if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+        t.Fatalf("build failed: %v\n%s", err, out)
+    }
+
+    cmd := exec.Command(bin, testFile)
+    cmd.Env = append(os.Environ(),
+        "SKY_PLUGIN=1",
+        "SKY_PLUGIN_MODE=exec",
+        "SKY_PLUGIN_NAME=star-counter",
+        "SKY_WORKSPACE_ROOT="+dir,
+    )
+    out, err := cmd.CombinedOutput()
+    if err != nil {
+        t.Fatalf("plugin failed: %v\n%s", err, out)
+    }
+
+    if !strings.Contains(string(out), "1") {
+        t.Errorf("expected to find 1 def, got %s", out)
     }
 }
 ```
