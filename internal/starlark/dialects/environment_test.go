@@ -47,17 +47,16 @@ func TestSclBuiltinsAreClosed(t *testing.T) {
 	}
 }
 
-func TestBuck2CoreHoverAndModuleIsolation(t *testing.T) {
+func TestBuck2CoreAndModuleIsolation(t *testing.T) {
 	p := NewProvider()
-	fallback := p.(builtins.HoverFallback)
+	data, err := p.Builtins("buck2", filekind.KindBUCK)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"len", "print"} {
-		data := fallback.HoverFallback("buck2", filekind.KindBUCK, name)
 		if !slices.ContainsFunc(data.Functions, func(fn builtins.Signature) bool { return fn.Name == name && fn.Doc != "" }) {
 			t.Errorf("missing Buck2 core hover for %s", name)
 		}
-	}
-	if got := fallback.HoverFallback("buck2", filekind.KindBUCK, "unknown"); len(got.Functions) != 0 {
-		t.Errorf("unexpected hover: %+v", got)
 	}
 	modules := p.(builtins.ModuleProvider)
 	first := modules.Modules("buck2", filekind.KindBUCK)

@@ -378,6 +378,18 @@ skyls automatically detects the file type based on filename patterns:
 | `Tiltfile` | Starlark | Generic |
 | `*.star`, `*.sky` | Starlark | Generic |
 
+Completion, signature help and hover know the core builtins each host has:
+
+| Files | Core builtins |
+|-------|---------------|
+| Generic Starlark (`*.star`, `*.sky`, `Tiltfile`) | The Starlark set |
+| Bazel, including `REPO.bazel`, `VENDOR.bazel` and `*.scl` | Without `bytes`, `chr` and `ord` |
+| Buck2 (`BUCK`, `*.bxl`) | The Starlark set |
+| Please (`*.plz`) | `all`, `any`, `bool`, `chr`, `enumerate`, `fail`, `int`, `len`, `max`, `min`, `ord`, `range`, `reversed`, `sorted`, `str`, `zip`; `dict` and `list` as type names |
+| Type stubs (`*.skyi`) | None: a stub declares names itself |
+
+`BUCK.v2` and `TARGETS` are not recognized file names.
+
 Formatting uses the same classifier as `skyfmt`, so formatting a document in
 the editor gives the same bytes as `skyfmt FILE`: a `BUILD` file is formatted
 as a BUILD file (arguments one per line, `deps` sorted), not as plain Starlark.
