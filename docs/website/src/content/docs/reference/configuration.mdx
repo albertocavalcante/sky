@@ -174,8 +174,8 @@ definitions = ["sky/tilt.pyi"]
 
 The first of these that has an answer decides, in every tool and in the editor. There is
 one exception: if `--dialect` has one of the three built-in names, `skyfmt` reads no
-table, and so no definitions. The same is true of `skylint` in a project where a
-`.skylint.json` selects the rules.
+table, and so no definitions. The same is true of `skylint` where a JSON file
+selects the rules, either a `.skylint.json` or the one of `--config`.
 
 | Order | What decides | Example |
 | ----- | ------------ | ------- |
