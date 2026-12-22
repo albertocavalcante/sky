@@ -176,7 +176,7 @@ func TestShadowNestingMatchesStarlark(t *testing.T) {
 		default:
 			valid++
 			if perr != nil {
-				t.Fatalf("valid Starlark %q does not parse: %v\nshadow: %q", src, perr, got.Source)
+				t.Fatalf("%q, which go.starlark.net accepts, does not parse: %v\nshadow: %q", src, perr, got.Source)
 			}
 			if g, w := shapeBuildtools(file.Stmt), shapeStarlark(want.Stmts); g != w {
 				t.Fatalf("%q: nesting %s, want %s\nshadow: %q", src, g, w, got.Source)

@@ -199,7 +199,7 @@ func TestTabIndentedExactPositions(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("rename edits = %+v, want %+v", got, want)
 		}
-		// Applying the edits to the original buffer keeps it valid Starlark.
+		// Applying the edits to the original buffer keeps it a file that go.starlark.net accepts.
 		renamed := src
 		for i := len(edit.Changes[uri]) - 1; i >= 0; i-- {
 			e := edit.Changes[uri][i]
@@ -399,7 +399,7 @@ func TestEditsOnTabIndentedFilesKeepFileValid(t *testing.T) {
 	}
 	for _, src := range inputs {
 		if _, err := syntax.Parse("fix.star", src, 0); err != nil {
-			t.Fatalf("test input is not valid Starlark: %v", err)
+			t.Fatalf("go.starlark.net rejects the test input: %v", err)
 		}
 		s := tabTestServer(t, uri, src)
 		lines := strings.Count(src, "\n")

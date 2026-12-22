@@ -48,7 +48,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	fs.StringVar(&execExpr, "e", "", "evaluate `expr` and exit")
 	fs.StringVar(&preloadFlag, "preload", "", "comma-separated files to preload")
 	fs.BoolVar(&showEnv, "showenv", false, "print final environment on exit")
-	fs.BoolVar(&recursion, "recursion", false, "allow recursion and while statements")
+	fs.BoolVar(&recursion, "recursion", false, "allow recursion, and while statements (a starlark-go extension, not in the Starlark spec)")
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 
 	fs.Usage = func() {
