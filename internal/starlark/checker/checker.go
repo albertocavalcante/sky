@@ -134,8 +134,9 @@ type Options struct {
 	// errors with code "rejected-syntax".
 	Syntax builtins.SyntaxRules
 
-	// TypeAnnotations accepts type annotations and checks the names in them.
-	TypeAnnotations bool
+	// Types says which type annotations are accepted. The names in them are
+	// checked for ResolvedTypes only.
+	Types builtins.TypeSyntax
 
 	// Files says what is checked in the message for an annotation that is not
 	// accepted, such as "the starlark dialect". Empty means "this file".
@@ -261,8 +262,11 @@ const AnnotationsNotAllowed = "type annotations are not allowed"
 
 // parse parses a file and says so if it has type annotations that it may not have.
 func (c *Checker) parse(filename string, src []byte) (*annotation.File, error) {
-	if c.opts.TypeAnnotations {
-		return annotation.Parse(c.opts.FileOptions, filename, src, syntax.RetainComments)
+	switch c.opts.Types {
+	case builtins.ResolvedTypes:
+		return annotation.Parse(c.opts.FileOptions, filename, src, syntax.RetainComments, annotation.Buck2)
+	case builtins.IgnoredTypes:
+		return annotation.Parse(c.opts.FileOptions, filename, src, syntax.RetainComments, annotation.Bazel)
 	}
 	f, err := c.opts.FileOptions.Parse(filename, src, syntax.RetainComments)
 	if serr, ok := err.(syntax.Error); ok {
@@ -284,17 +288,24 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 	}
 
 	// Run name resolution
-	isPredeclared := func(name string) bool { return c.opts.Predeclared[name] }
+	isPredeclared := func(name string) bool {
+		// "cast" is a keyword of Bazel's type syntax: cast(T, x) is x.
+		return c.opts.Predeclared[name] || c.opts.Types == builtins.IgnoredTypes && name == "cast"
+	}
 	isUniversal := func(name string) bool { return c.opts.Universal[name] }
 
 	if err := resolve.File(f, isPredeclared, isUniversal); err != nil {
 		// Only unbound-name errors may be softened by the host environment.
 		if errList, ok := err.(resolve.ErrorList); ok {
 			unbound := unboundNames(f)
+			ignored := c.ignoredNames(annotated.Types)
 			var candidates []string // computed once, on the first unbound name
 			for _, e := range errList {
 				if rejectedLoads[e.Pos] {
 					continue // the enclosing statement is already reported
+				}
+				if ignored[e.Pos] {
+					continue
 				}
 				d := Diagnostic{
 					Pos:      e.Pos,
@@ -325,7 +336,9 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 		}
 	}
 
-	diagnostics = append(diagnostics, localTypes(f, annotated.Types)...)
+	if c.opts.Types == builtins.ResolvedTypes {
+		diagnostics = append(diagnostics, localTypes(f, annotated.Types)...)
+	}
 
 	// With GlobalReassign the resolver accepts a name bound twice, but Bazel
 	// still rejects a single load statement that binds one name twice.
@@ -346,6 +359,24 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 	)
 
 	return diagnostics, nil
+}
+
+// ignoredNames returns the positions of the names in types that the host does not
+// look at.
+func (c *Checker) ignoredNames(types []syntax.Expr) map[syntax.Position]bool {
+	if c.opts.Types != builtins.IgnoredTypes {
+		return nil
+	}
+	ignored := make(map[syntax.Position]bool)
+	for _, typ := range types {
+		syntax.Walk(typ, func(n syntax.Node) bool {
+			if id, ok := n.(*syntax.Ident); ok {
+				ignored[id.NamePos] = true
+			}
+			return true
+		})
+	}
+	return ignored
 }
 
 // localTypes reports the names in types that a function binds. A host evaluates a

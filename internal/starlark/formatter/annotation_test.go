@@ -17,7 +17,7 @@ import (
 // readAnnotated returns the types and the rest of a program.
 func readAnnotated(t *testing.T, src string) (types []string, rest string) {
 	t.Helper()
-	f, err := annotation.Parse(&syntax.FileOptions{}, "f.bzl", []byte(src), 0)
+	f, err := annotation.Parse(&syntax.FileOptions{}, "f.bzl", []byte(src), 0, annotation.Buck2)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, src)
 	}
@@ -71,9 +71,27 @@ func TestFormatAnnotationsAndNot(t *testing.T) {
 	}
 }
 
-func TestFormatRefusesEllipsis(t *testing.T) {
-	_, err := formatter.Buildtools.Format([]byte("x: tuple[str, ...] = f()\n"), "f.bzl", filekind.KindBzl)
-	if err == nil || !strings.Contains(err.Error(), "f.bzl:1:17: syntax error near .") {
-		t.Errorf("got %v", err)
+// Type syntax that buildtools cannot read.
+func TestFormatRefusesUnknownTypeSyntax(t *testing.T) {
+	for src, want := range map[string]string{
+		"x: tuple[str, ...] = f()\n":  "f.bzl:1:17: syntax error near .",
+		"type A = int\n":              "f.bzl:1:7: syntax error near A",
+		"def f[T](x: T):\n    pass\n": "f.bzl:1:7: syntax error near [",
+		"x: int\ny = 1\n":             "f.bzl:2:1: syntax error near ",
+	} {
+		_, err := formatter.Buildtools.Format([]byte(src), "f.bzl", filekind.KindBzl)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want %s", src, err, want)
+		}
+	}
+}
+
+// Bazel accepts any expression as a type.
+func TestFormatExpressionsAsTypes(t *testing.T) {
+	const src = "def f(x:\"a:b\",y:g( 1 )=2)->[a  for a in b]:\n    z:not  a=cast( list[int],x )\n    return z\n"
+	const want = "def f(x: \"a:b\", y: g(1) = 2) -> [a for a in b]:\n    z: not a = cast(list[int], x)\n    return z\n"
+	out, err := formatter.Buildtools.Format([]byte(src), "f.bzl", filekind.KindBzl)
+	if err != nil || string(out) != want {
+		t.Errorf("got %v\n%s", err, out)
 	}
 }

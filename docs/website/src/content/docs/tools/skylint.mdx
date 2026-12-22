@@ -72,9 +72,11 @@ one in `config.sky`: see [Dialect configuration](/sky/reference/configuration/#d
 `--format=json` lists the dialect of each file and
 [what decided it](/sky/reference/configuration/#why-a-file-has-its-dialect).
 
-Type annotations, as in `def f(x: ToolInfo | None)`, count as uses: skylint keeps a
+Type annotations, as in `def f(x: ToolInfo | None)`, are an extension of Bazel and Buck2
+that is not in the Starlark spec. They count as uses: skylint keeps a
 `load` that only a type needs. It cannot read `...` in a type, as in `tuple[str, ...]`,
-and reports `syntax error near .` for such a file without changing it.
+nor Bazel's `x: int` without a value, `type X = int` and `def f[T](x: T)`. It reports a
+`syntax error` for such a file without changing it.
 
 ## Output Formats
 

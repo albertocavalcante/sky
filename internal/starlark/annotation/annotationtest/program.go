@@ -13,7 +13,7 @@ import (
 // Program is a random program and what is known about it.
 type Program struct {
 	Source string
-	Plain  string   // Source without its annotations
+	Plain  string   // Source without its annotations, and "0.0" for the "..." of casts
 	Types  []string // the types in Source, as Dump writes them
 
 	Undefined   []string // misspelt names in types, in source order
@@ -26,6 +26,7 @@ type Options struct {
 	Ellipsis bool // types with "...", which buildtools does not parse
 	Comments bool // comments and line breaks inside types
 	CRLF     bool
+	Bazel    bool // what only Bazel accepts
 }
 
 // New returns the program for a seed.
@@ -53,9 +54,12 @@ func (g *generator) program() Program {
 	loads := []string{"LoadA", "LoadB", "LoadC", "LoadD"}
 	g.code("\"\"\"Módulo: x: int = 1\"\"\"\n\nload(\":a.bzl\", \"LoadA\", \"LoadB\")\nload(\":b.bzl\", LoadC = \"Other\")\nload(\":c.bzl\", \"LoadD\")\n\nRec = record(a = field(int), b = field(list[str]))\n\n")
 	for range 2 + g.IntN(4) {
-		if g.IntN(3) == 0 {
+		switch {
+		case g.IntN(3) == 0:
 			g.local("", "GLOBAL")
-		} else {
+		case g.opts.Bazel && g.IntN(3) == 0:
+			g.alias()
+		default:
 			g.def("")
 		}
 	}
@@ -78,19 +82,57 @@ func (g *generator) name(prefix string) string {
 	return fmt.Sprintf("%s_%d", prefix, g.locals)
 }
 
+// add writes a type and its brackets, and what stands in Plain for them.
+func (g *generator) add(before, after, plain string) {
+	text, dump := g.typ(2)
+	g.source.WriteString(before + text + after)
+	g.plain.WriteString(strings.ReplaceAll(plain, "TYPE", strings.ReplaceAll(text, "...", "0.0")))
+	g.prog.Types = append(g.prog.Types, dump)
+}
+
+func (g *generator) alias() {
+	name := g.name("Alias")
+	if g.IntN(3) == 0 {
+		name += "[T, U]"
+	}
+	g.add("type "+name+" = ", "\n", "pass\n")
+}
+
+// writeValue writes a value.
+func (g *generator) writeValue() {
+	if g.opts.Bazel && g.IntN(4) == 0 {
+		g.add("cast(", ", ", "cast(TYPE, ")
+		g.writeValue()
+		g.code(")")
+		return
+	}
+	g.code("%s", g.value())
+}
+
 // local writes an assignment of a new name and returns it.
 func (g *generator) local(indent, prefix string) string {
 	name := g.name(prefix)
+	if g.opts.Bazel && g.IntN(4) == 0 {
+		g.code("%s%s", indent, name)
+		g.add(": ", "\n", " = 0\n")
+		return name
+	}
 	g.code("%s%s", indent, name)
 	g.annotate(":", false)
-	g.code(" = %s\n", g.value())
+	g.code(" = ")
+	g.writeValue()
+	g.code("\n")
 	return name
 }
 
 // def writes a function and returns its name.
 func (g *generator) def(indent string) string {
 	fn := g.name("fn")
-	g.code("%sdef %s(", indent, fn)
+	g.code("%sdef %s", indent, fn)
+	if g.opts.Bazel && g.IntN(4) == 0 {
+		g.source.WriteString(pick(g, "[T]", "[T, U]", "[T,\n    U,  # x: int\n]"))
+	}
+	g.code("(")
 	sep := ", "
 	if g.IntN(3) == 0 {
 		sep = ",\n" + indent + "        "
@@ -109,7 +151,9 @@ func (g *generator) def(indent string) string {
 	}
 	for range g.IntN(3) {
 		param("")
-		g.code(" = %s%s", g.value(), sep)
+		g.code(" = ")
+		g.writeValue()
+		g.code("%s", sep)
 	}
 	if g.IntN(2) == 0 {
 		param("*")
@@ -167,6 +211,14 @@ func (g *generator) annotate(mark string, inParens bool) {
 
 // typ returns a type and its Dump.
 func (g *generator) typ(depth int) (text, dump string) {
+	if g.opts.Bazel && g.IntN(8) == 0 {
+		text := pick(g, `"a: b, c"`, "{1: int}", "f(int, a = 1)", "lambda a, b = 1: a", "int if a else str", "[]", "[a for a in b]", "a[1:2].c[3][4]", "-1.5")
+		x, err := syntax.ParseExpr("", text, 0)
+		if err != nil {
+			panic(err)
+		}
+		return "(" + text + ")", Dump(x)
+	}
 	kind := g.IntN(12)
 	if depth == 0 {
 		kind %= 4

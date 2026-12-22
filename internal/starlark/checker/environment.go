@@ -69,7 +69,7 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 	o.Predeclared = predeclared
 	o.Openness = max(o.Openness, env.Openness)
 	o.Buck2Escapes = o.Buck2Escapes || env.Buck2Escapes
-	o.TypeAnnotations = o.TypeAnnotations || env.TypeAnnotations
+	o.Types = max(o.Types, env.Types)
 	if env.Syntax.NoControl || env.GlobalReassign || env.LoadBindsGlobally {
 		opts := syntax.FileOptions{Set: true}
 		if o.FileOptions != nil {

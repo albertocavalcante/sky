@@ -41,7 +41,8 @@ func verifyProgram(src, out []byte, path string, kind filekind.Kind) error {
 // programTree returns the syntax tree of src as text. The formatter indents
 // docstrings again, so whitespace in strings that are statements does not count.
 func programTree(src []byte, path string) (string, error) {
-	f, err := annotation.Parse(&syntax.FileOptions{}, path, src, 0)
+	// These rules keep each type in front of its statement, so a moved one counts.
+	f, err := annotation.Parse(&syntax.FileOptions{}, path, src, 0, annotation.Buck2)
 	if err != nil {
 		return "", err
 	}

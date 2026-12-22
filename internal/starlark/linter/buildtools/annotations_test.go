@@ -38,6 +38,7 @@ func TestChecksSeeAnnotations(t *testing.T) {
 		want      []string
 	}{
 		{"load", "load(\":a.bzl\", \"A\", \"B\", \"C\", \"D\", \"E\")\n\ndef f(x: A | None) -> B.T:\n    y: typing.Callable[[C], D] = x\n    return y\n", []string{"E"}},
+		{"load", "load(\":a.bzl\", \"A\", \"B\", \"C\", \"D\")\n\ndef f(x: g(A), y: B if 1 else 2):\n    return cast(C, x), y\n", []string{"D"}},
 		{"unused-variable", "_A = record()\n_B = 1\n\ndef f(x: list[_A | None]):\n    return x\n", []string{"_B"}},
 		{"unused-variable", "def f():\n    x: int = 1\n    y: int = 1\n    return y\n", []string{"x"}},
 		{"uninitialized", "def f(c):\n    if c:\n        x = 1\n        print(x)\n    x: int = 2\n    return x\n", nil},
@@ -106,7 +107,7 @@ func TestFixKeepsLoadsOfTypes(t *testing.T) {
 			if got := quoted(t, d, fixed, "load"); len(got) != 0 {
 				t.Fatalf("seed %d: still unused: %q\n%s", seed, got, fixed)
 			}
-			f, err := annotation.Parse(opts, "f.bzl", []byte(fixed), 0)
+			f, err := annotation.Parse(opts, "f.bzl", []byte(fixed), 0, annotation.Buck2)
 			if err != nil {
 				t.Fatalf("seed %d: %v\n%s", seed, err, fixed)
 			}

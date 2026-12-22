@@ -50,7 +50,7 @@ func TestParse(t *testing.T) {
 			if crlf {
 				src = strings.ReplaceAll(src, "\n", "\r\n")
 			}
-			f, err := annotation.Parse(opts, "t.bzl", []byte(src), 0)
+			f, err := annotation.Parse(opts, "t.bzl", []byte(src), 0, annotation.Buck2)
 			if err != nil {
 				t.Errorf("%s: %v", tc.name, err)
 				continue
@@ -111,7 +111,7 @@ func checkPositions(t *testing.T, src string, f *syntax.File) {
 
 // The scanner of go.starlark.net ends a line at a lone carriage return too.
 func TestParseLoneCarriageReturn(t *testing.T) {
-	f, err := annotation.Parse(opts, "t.bzl", []byte("y = 1\rx: int = 1\r"), 0)
+	f, err := annotation.Parse(opts, "t.bzl", []byte("y = 1\rx: int = 1\r"), 0, annotation.Buck2)
 	if err != nil || len(f.Types) != 1 || syntax.Start(f.Types[0]).String() != "t.bzl:2:4" {
 		t.Errorf("got %v, %v", f, err)
 	}
@@ -137,7 +137,7 @@ func TestParseErrors(t *testing.T) {
 		{"y = = 1\nx: list[ = 1\n", "t.bzl:1:5: got '=', want primary expression"},
 		{"x: int str = 1\ny = = 1\n", "t.bzl:1:11: invalid type annotation: got identifier"},
 	} {
-		_, err := annotation.Parse(opts, "t.bzl", []byte(tc.src), 0)
+		_, err := annotation.Parse(opts, "t.bzl", []byte(tc.src), 0, annotation.Buck2)
 		if err == nil || tc.want != "" && err.Error() != tc.want {
 			t.Errorf("%q: got %v, want %s", tc.src, err, tc.want)
 		}
@@ -170,7 +170,7 @@ func TestInvalidTypes(t *testing.T) {
 		{"not a", "1:4: this expression is not allowed in a type annotation"},
 		{"[a for a in b]", "1:4: this expression is not allowed in a type annotation"},
 	} {
-		f, err := annotation.Parse(opts, "t.bzl", []byte("x: "+tc.typ+" = 1\n"), 0)
+		f, err := annotation.Parse(opts, "t.bzl", []byte("x: "+tc.typ+" = 1\n"), 0, annotation.Buck2)
 		if err != nil {
 			t.Errorf("%s: %v", tc.typ, err)
 		} else if len(f.Invalid) != 1 || f.Invalid[0].Error() != "t.bzl:"+tc.want {
@@ -178,7 +178,7 @@ func TestInvalidTypes(t *testing.T) {
 		}
 	}
 	for _, src := range []string{"x: int += 1\n", "x, y: int = 1, 2\n", "(x, y): int = 1, 2\n", "[x]: int = [1]\n"} {
-		f, err := annotation.Parse(opts, "t.bzl", []byte(src), 0)
+		f, err := annotation.Parse(opts, "t.bzl", []byte(src), 0, annotation.Buck2)
 		if err != nil || len(f.Invalid) != 1 || !strings.Contains(f.Invalid[0].Msg, "a type annotation is not allowed on") {
 			t.Errorf("%q: got %v, %v", src, f, err)
 		}
@@ -188,15 +188,19 @@ func TestInvalidTypes(t *testing.T) {
 // Every remaining character keeps its place, so that positions stay right.
 func TestEraseKeepsPlaces(t *testing.T) {
 	for seed := range uint64(300) {
-		src := annotationtest.New(seed, annotationtest.Options{Ellipsis: true, Comments: true, CRLF: seed%2 == 0}).Source
+		rules := annotation.Rules(seed / 2 % 2)
+		src := annotationtest.New(seed, annotationtest.Options{Ellipsis: true, Comments: true, CRLF: seed%2 == 0, Bazel: rules == annotation.Bazel}).Source
 		before := strings.Split(src, "\n")
-		after := strings.Split(string(annotation.Erase([]byte(src))), "\n")
+		after := strings.Split(string(annotation.Erase([]byte(src), rules)), "\n")
 		if len(before) != len(after) {
 			t.Fatalf("seed %d: %d lines became %d", seed, len(before), len(after))
 		}
 		for i := range before {
 			old, line := []rune(before[i]), []rune(after[i])
 			for at, r := range line {
+				if strings.HasPrefix(before[i], "type ") && at < len("pass") {
+					continue // a type statement becomes "pass"
+				}
 				continuation := r == '\\' && strings.TrimRight(string(line[at:]), "\r") == `\`
 				if r != ' ' && r != '\r' && !continuation && (at >= len(old) || old[at] != r) {
 					t.Fatalf("seed %d: line %q became %q", seed, before[i], after[i])
@@ -207,13 +211,19 @@ func TestEraseKeepsPlaces(t *testing.T) {
 }
 
 func TestParseRandomPrograms(t *testing.T) {
+	testRandomPrograms(t, annotation.Buck2)
+	testRandomPrograms(t, annotation.Bazel)
+}
+
+func testRandomPrograms(t *testing.T, rules annotation.Rules) {
+	t.Helper()
 	for seed := range uint64(2000) {
-		prog := annotationtest.New(seed, annotationtest.Options{Ellipsis: true, Comments: true, CRLF: seed%5 == 0})
+		prog := annotationtest.New(seed, annotationtest.Options{Ellipsis: true, Comments: true, CRLF: seed%5 == 0, Bazel: rules == annotation.Bazel})
 		plain, err := opts.Parse("t.bzl", prog.Plain, 0)
 		if err != nil {
 			t.Fatalf("seed %d: the generator wrote an invalid program: %v\n%s", seed, err, prog.Plain)
 		}
-		f, err := annotation.Parse(opts, "t.bzl", []byte(prog.Source), 0)
+		f, err := annotation.Parse(opts, "t.bzl", []byte(prog.Source), 0, rules)
 		if err != nil {
 			t.Fatalf("seed %d: %v\n%s", seed, err, prog.Source)
 		}
@@ -223,6 +233,10 @@ func TestParseRandomPrograms(t *testing.T) {
 		var types []string
 		for _, typ := range f.Types {
 			types = append(types, annotationtest.Dump(typ))
+		}
+		if rules == annotation.Bazel { // the types of casts come last
+			slices.Sort(types)
+			slices.Sort(prog.Types)
 		}
 		if !slices.Equal(types, prog.Types) {
 			t.Fatalf("seed %d: types\n%q, want\n%q\n%s", seed, types, prog.Types, prog.Source)
@@ -239,16 +253,18 @@ func TestParseRandomPrograms(t *testing.T) {
 
 // Any input gives an error or a tree with correct positions.
 func FuzzParse(f *testing.F) {
-	for seed := range uint64(10) {
-		f.Add(annotationtest.New(seed, annotationtest.Options{Ellipsis: true, Comments: true}).Source)
+	for seed := range uint64(20) {
+		f.Add(annotationtest.New(seed, annotationtest.Options{Ellipsis: true, Comments: true, Bazel: seed%2 == 0}).Source)
 	}
 	for _, src := range []string{"def f(x: int\n", "x: ", "def f(a = lambda", "x: a[\r\n] = 1", "def f() -> \\", "x: \xff = 1", ")x: int = 1", "x:\ny\n", "\"\\"} {
 		f.Add(src)
 	}
 	f.Fuzz(func(t *testing.T, src string) {
-		tree, err := annotation.Parse(opts, "t.bzl", []byte(src), 0)
-		if err == nil && utf8.ValidString(src) && !strings.Contains(strings.ReplaceAll(src, "\r\n", ""), "\r") {
-			checkPositions(t, src, tree.File)
+		for _, rules := range []annotation.Rules{annotation.Buck2, annotation.Bazel} {
+			tree, err := annotation.Parse(opts, "t.bzl", []byte(src), 0, rules)
+			if err == nil && utf8.ValidString(src) && !strings.Contains(strings.ReplaceAll(src, "\r\n", ""), "\r") {
+				checkPositions(t, src, tree.File)
+			}
 		}
 	})
 }

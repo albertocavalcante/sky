@@ -1,30 +1,47 @@
 package annotation
 
 import (
+	"bytes"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/albertocavalcante/starlark-cst-go/lexer"
+	cst "github.com/albertocavalcante/starlark-cst-go/syntax"
 	"go.starlark.net/syntax"
+)
+
+// Rules says whose annotations a file may have.
+type Rules int
+
+const (
+	// Buck2 accepts only what is a type, and looks up the names in it.
+	Buck2 Rules = iota
+	// Bazel, with its default flags, accepts any expression as a type, and
+	// ignores it. It also has declarations such as "x: int", "type X = int",
+	// "def f[T](x: T)" and "cast(int, x)".
+	Bazel
 )
 
 // File is a parsed file that may have annotations.
 type File struct {
-	// File is the tree without annotations. In front of each statement that has
-	// some, it holds an expression statement per type. A type is resolved in the
-	// scope around its statement, so the resolver binds the names in it correctly.
+	// File is the tree without annotations, plus an expression statement for each
+	// type. With the rules of Buck2 it stands in front of the statement that has
+	// the type, so that the resolver binds the names in it correctly. With those
+	// of Bazel it stands at the end of the file, where it only shows which names
+	// types use.
 	*syntax.File
 
 	// Types are the types in the tree, in source order.
 	Types []syntax.Expr
 
-	// Invalid are the annotations that Buck2 refuses although they parse, such as
-	// a string as the type.
+	// Invalid are the annotations that parse but that the rules refuse, such as a
+	// string as the type for Buck2.
 	Invalid []syntax.Error
 }
 
 // First returns the position of the first annotation in src, if there is one.
 func First(filename string, src []byte) (syntax.Position, bool) {
-	annotations := find(src)
+	annotations := find(src, Bazel) // which has all of the syntax
 	if len(annotations) == 0 {
 		return syntax.Position{}, false
 	}
@@ -32,17 +49,29 @@ func First(filename string, src []byte) (syntax.Position, bool) {
 }
 
 // Parse is like opts.Parse for a source that may have annotations.
-func Parse(opts *syntax.FileOptions, filename string, src []byte, mode syntax.Mode) (*File, error) {
+func Parse(opts *syntax.FileOptions, filename string, src []byte, mode syntax.Mode, rules Rules) (*File, error) {
+	f, err := parse(opts, filename, src, mode, rules)
+	if err == nil && rules == Bazel && bytes.Contains(src, []byte("cast")) {
+		f.casts()
+	}
+	return f, err
+}
+
+func parse(opts *syntax.FileOptions, filename string, src []byte, mode syntax.Mode, rules Rules) (*File, error) {
 	// A source with annotations does not parse, so any other keeps its cost.
 	tree, err := opts.Parse(filename, src, mode)
 	if err == nil {
 		return &File{File: tree}, nil
 	}
-	annotations := find(src)
-	if len(annotations) == 0 {
+	annotations := find(src, rules)
+	code := erase(src, annotations)
+	if rules == Bazel {
+		code = castDots(code)
+	}
+	if bytes.Equal(code, src) {
 		return nil, err
 	}
-	tree, treeErr := opts.Parse(filename, erase(src, annotations), mode)
+	tree, treeErr := opts.Parse(filename, code, mode)
 	f := &File{File: tree}
 	owners := make(map[place][]owned)
 	loc := &locator{filename: filename, src: src, line: 1, col: 1}
@@ -56,11 +85,16 @@ func Parse(opts *syntax.FileOptions, filename string, src []byte, mode syntax.Mo
 		if before(treeErr, mark) {
 			return nil, treeErr
 		}
+		if a.site == generic {
+			continue
+		}
 		typ, err := parseType(opts, filename, src, a, start)
 		if err != nil {
 			return nil, err
 		}
-		if err, bad := checkType(typ); bad {
+		if rules == Bazel {
+			// Any expression will do.
+		} else if err, bad := checkType(typ); bad {
 			f.Invalid = append(f.Invalid, err)
 		} else if offset, what := literal(a); what != "" {
 			f.Invalid = append(f.Invalid, syntax.Error{Pos: loc.at(offset), Msg: what + notAllowed})
@@ -72,8 +106,43 @@ func Parse(opts *syntax.FileOptions, filename string, src []byte, mode syntax.Mo
 	if treeErr != nil {
 		return nil, treeErr
 	}
-	tree.Stmts, err = f.insert(tree.Stmts, owners)
+	if tree.Stmts, err = f.insert(tree.Stmts, owners, rules, true); err == nil && rules == Bazel {
+		for _, typ := range f.Types {
+			tree.Stmts = append(tree.Stmts, &syntax.ExprStmt{X: typ})
+		}
+	}
 	return f, err
+}
+
+// casts adds the types in calls such as "cast(int, x)", which stay in the tree.
+func (f *File) casts() {
+	syntax.Walk(f.File, func(n syntax.Node) bool {
+		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) == 2 {
+			if fn, ok := call.Fn.(*syntax.Ident); ok && fn.Name == "cast" {
+				f.Types = append(f.Types, call.Args[0])
+			}
+		}
+		return true
+	})
+}
+
+// castDots replaces each "..." in the type of a cast.
+func castDots(src []byte) []byte {
+	if !bytes.Contains(src, []byte("cast")) || !bytes.Contains(src, []byte("...")) {
+		return src
+	}
+	src = bytes.Clone(src)
+	tokens, _ := lexer.Lex(src)
+	f := finder{tokens: tokens, src: src}
+	for ; f.kind(0) != cst.KindEOF; f.next++ {
+		if f.word(0) == "cast" && f.kind(1) == cst.KindLParen {
+			f.next += 2
+			first := f.next
+			f.skip(cst.KindComma)
+			replaceDots(src, 0, tokens[first:f.next])
+		}
+	}
+	return src
 }
 
 // before reports whether err is a syntax error in front of pos.
@@ -91,25 +160,34 @@ type owned struct {
 }
 
 // insert puts the types in front of their statements.
-func (f *File) insert(stmts []syntax.Stmt, owners map[place][]owned) (out []syntax.Stmt, err error) {
+func (f *File) insert(stmts []syntax.Stmt, owners map[place][]owned, rules Rules, top bool) (out []syntax.Stmt, err error) {
 	into := func(body *[]syntax.Stmt) {
 		if err == nil {
-			*body, err = f.insert(*body, owners)
+			*body, err = f.insert(*body, owners, rules, false)
 		}
 	}
 	for _, stmt := range stmts {
 		start, _ := stmt.Span()
 		for _, o := range owners[place{start.Line, start.Col}] {
+			if o.site == alias && !top {
+				f.Invalid = append(f.Invalid, syntax.Error{Pos: start, Msg: "a type statement is not allowed in a function or block"})
+			}
 			if o.site == assignment {
 				assign, ok := stmt.(*syntax.AssignStmt)
-				if !ok {
+				if x, isExpr := stmt.(*syntax.ExprStmt); isExpr && rules == Bazel {
+					// A declaration binds its name, as an assignment does.
+					assign = &syntax.AssignStmt{OpPos: o.mark, Op: syntax.EQ, LHS: x.X, RHS: &syntax.Literal{Token: syntax.INT, TokenPos: o.mark, Raw: "0", Value: int64(0)}}
+					stmt = assign
+				} else if !ok {
 					return nil, syntax.Error{Pos: o.end, Msg: "want '=' and a value after a type annotation"}
 				}
-				if what := annotatedTarget(assign); what != "" {
+				if what := annotatedTarget(assign, rules); what != "" {
 					f.Invalid = append(f.Invalid, syntax.Error{Pos: o.mark, Msg: "a type annotation is not allowed on " + what})
 				}
 			}
-			out = append(out, &syntax.ExprStmt{X: o.typ})
+			if rules == Buck2 {
+				out = append(out, &syntax.ExprStmt{X: o.typ})
+			}
 		}
 		out = append(out, stmt)
 		switch stmt := stmt.(type) {
@@ -128,13 +206,18 @@ func (f *File) insert(stmts []syntax.Stmt, owners map[place][]owned) (out []synt
 }
 
 // annotatedTarget says why an assignment cannot have an annotation, or returns "".
-func annotatedTarget(stmt *syntax.AssignStmt) string {
+func annotatedTarget(stmt *syntax.AssignStmt, rules Rules) string {
 	if stmt.Op != syntax.EQ {
 		return "an augmented assignment"
 	}
 	switch unparen(stmt.LHS).(type) {
 	case *syntax.TupleExpr, *syntax.ListExpr:
 		return "an assignment to several targets"
+	case *syntax.Ident:
+		return ""
+	}
+	if rules == Bazel {
+		return "anything but a single name"
 	}
 	return ""
 }
@@ -166,20 +249,25 @@ func (l *locator) at(offset int) syntax.Position {
 }
 
 // ellipsis stands for "...", which go.starlark.net does not know. It is as long,
-// and no other number is left in a valid type.
+// and no other number is valid in a type of Buck2.
 const ellipsis = "0.0"
+
+// replaceDots replaces each "..." of tokens in text, which starts at an offset.
+func replaceDots(text []byte, offset int, tokens []lexer.Token) {
+	for i := 0; i+2 < len(tokens); i++ {
+		if dots := tokens[i : i+3]; isEllipsis(dots) {
+			copy(text[dots[0].Span.Start-offset:], ellipsis)
+			i += 2
+		}
+	}
+}
 
 // parseType parses the type of a, which starts at pos.
 func parseType(opts *syntax.FileOptions, filename string, src []byte, a annotation, pos syntax.Position) (syntax.Expr, error) {
 	// The parentheses allow a type with line breaks.
 	text := make([]byte, 0, a.end-a.start+2)
 	text = append(append(append(text, '('), src[a.start:a.end]...), ')')
-	for i := 0; i+2 < len(a.tokens); i++ {
-		if dots := a.tokens[i : i+3]; isEllipsis(dots) {
-			copy(text[1+dots[0].Span.Start-a.start:], ellipsis)
-			i += 2
-		}
-	}
+	replaceDots(text[1:], a.start, a.tokens)
 	expr, err := opts.ParseExpr(filename, syntax.FilePortion{Content: text, FirstLine: pos.Line, FirstCol: pos.Col - 1}, 0)
 	if err != nil {
 		if serr, ok := err.(syntax.Error); ok {
@@ -192,7 +280,7 @@ func parseType(opts *syntax.FileOptions, filename string, src []byte, a annotati
 	if !ok { // find does not return a type such as "a)(b"
 		return nil, syntax.Error{Pos: pos, Msg: "invalid type annotation"}
 	}
-	if _, ok := paren.X.(*syntax.TupleExpr); ok {
+	if tuple, ok := paren.X.(*syntax.TupleExpr); ok && len(tuple.List) > 0 { // not "()"
 		return nil, syntax.Error{Pos: pos, Msg: "invalid type annotation: a tuple of types needs parentheses"}
 	}
 	return paren.X, nil

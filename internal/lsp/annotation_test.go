@@ -13,6 +13,8 @@ func TestDiagnosticsOfAnnotatedFiles(t *testing.T) {
 	const src = "\"\"\"doc\"\"\"\n\nload(\":t.bzl\", \"T\")\n\ndef _f(x: list[T], *, y: strr) -> T | None:\n    z: dict[str, T] = {y: x}\n    return z\n\nVALUE = _f\n"
 	for path, want := range map[string][]string{
 		"/ws/a.bxl":  {"undefined: strr (did you mean str?)"},
+		"/ws/a.bzl":  nil,
+		"/ws/a.scl":  {"type annotations are not allowed in .scl files of the bazel dialect"},
 		"/ws/a.star": {"type annotations are not allowed in the starlark dialect"},
 	} {
 		s := newBundledServer()

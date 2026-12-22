@@ -39,7 +39,7 @@ func (defaultEngine) format(src []byte, path string, kind filekind.Kind) (out []
 	code, marked := bytes.CutPrefix(src, byteOrderMark)
 	// The CST parser accepts some programs that no host runs, so
 	// go.starlark.net decides.
-	if _, parseErr := annotation.Parse(&syntax.FileOptions{}, path, code, 0); parseErr != nil {
+	if _, parseErr := annotation.Parse(&syntax.FileOptions{}, path, code, 0, annotation.Buck2); parseErr != nil {
 		return nil, "", fmt.Errorf("parsing %s: %w", path, atToken(code, parseErr))
 	}
 	light, lightErr := CST.Format(code, path, kind)

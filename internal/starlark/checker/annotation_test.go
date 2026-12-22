@@ -35,7 +35,8 @@ func TestAnnotationsByDialect(t *testing.T) {
 		{"buck2", filekind.KindBzl, ""},
 		{"buck2", filekind.KindBzlBuck, ""},
 		{"buck2", filekind.KindBUCK, "BUCK files of the buck2 dialect"},
-		{"bazel", filekind.KindBzl, ".bzl files of the bazel dialect"},
+		{"bazel", filekind.KindBzl, ""},
+		{"bazel", filekind.KindScl, ".scl files of the bazel dialect"},
 		{"bazel", filekind.KindBUILD, "BUILD files of the bazel dialect"},
 		{"starlark", filekind.KindStarlark, "the starlark dialect"},
 		{"unknown", filekind.KindStarlark, "this file"},
@@ -68,7 +69,7 @@ func TestAnnotationsByDialect(t *testing.T) {
 
 func TestNamesInAnnotations(t *testing.T) {
 	opts := DefaultOptions()
-	opts.TypeAnnotations = true
+	opts.Types = builtins.ResolvedTypes
 	const load = "load(\"a\", \"Loaded\")\n"
 	for _, tc := range []struct {
 		src  string
@@ -105,10 +106,78 @@ func TestNamesInAnnotations(t *testing.T) {
 	}
 }
 
+// The accepted sources are accepted by the parser and resolver of Bazel 9.4.0 with
+// the default flags, and it refuses the others.
+func TestBazelAnnotations(t *testing.T) {
+	opts := OptionsFor(predeclared.Provider{}, "bazel", filekind.KindBzl)
+	const load = "load(\"a\", \"T\")\n"
+	for _, tc := range []struct {
+		src  string
+		want []string
+	}{
+		{"def f(x: Unknown.a[1], *a: \"str\", b: g(1), **c: 1 if x else 2) -> [d for d in e]:\n    return x, a, b, c\n", nil},
+		{"x: tuple[int, ...] = 1\n", nil},
+		{"x: (int, str) = 1\n", nil},
+		{"def f(x: (), y: ( ) = 1) -> ():\n    z: () = 1\n    return x, y, z\n", nil},
+		{"y = cast((), 1)\n", nil},
+		{"def f(t):\n    x: t = 1\n    return x\n", nil},
+		{"x: int\n", nil},
+		{"def f():\n    x: int\n    x = 1\n    return x\n", nil},
+		{"def f(a):\n    if a: x: int = 1; y: int\n    else: x = y = 2\n    return x\n", []string{"3:18 error parse-error: got '=', want newline"}},
+		{"type A = list[int]; y = 1\ntype B[T, U,] = dict[T, U]\n", nil},
+		{"type A = int; y = unknown\n", []string{"1:19 warning unknown-name: undefined: unknown"}},
+		{"type = 1\ny = type\n", nil},
+		{"def f[T, U](x: T) -> U:\n    return x\n", nil},
+		{"y = cast(tuple[Unknown, ...], cast(list[...], 1))\n", nil},
+		{load + "def f[T2]() -> T: pass\n", nil},
+		{load + "type A = T\n", nil},
+		{load + "y = cast(T, 1)\n", nil},
+		{load + "x: T\n", nil},
+		{load + "x: int = 1\n", []string{`1:12 warning unused: loaded symbol "T" is never used`}},
+		{"y = cast(int, unknown)\n", []string{"1:15 warning unknown-name: undefined: unknown"}},
+		{"def f(x: int = unknown): return x\n", []string{"1:16 warning unknown-name: undefined: unknown"}},
+		{"def f[T](x): return x, T\n", []string{"1:24 warning unknown-name: undefined: T"}},
+		{"type A = int\ny = A\n", []string{"2:5 warning unknown-name: undefined: A"}},
+		{"x: int\nx = 1\n", []string{"2:1 error resolve-error: cannot reassign global x declared at f.bzl:1:1"}},
+		{"def f(a):\n    a.b: int = 1\n", []string{"2:8 error invalid-type: a type annotation is not allowed on anything but a single name"}},
+		{"def f(a):\n    a[0]: int\n", []string{"2:9 error invalid-type: a type annotation is not allowed on anything but a single name"}},
+		{"def f(x):\n    x: int += 1\n", []string{"2:6 error invalid-type: a type annotation is not allowed on an augmented assignment"}},
+		{"def f():\n    type A = int\n", []string{"2:5 error invalid-type: a type statement is not allowed in a function or block"}},
+		{"x: int, str = 1\n", []string{"1:4 error parse-error: invalid type annotation: a tuple of types needs parentheses"}},
+		{"x = ...\n", []string{"1:5 error parse-error: got '.', want primary expression"}},
+		{"y = cast(int, ...)\n", []string{"1:15 error parse-error: got '.', want primary expression"}},
+		{"y = cast(list[...], [...])\n", []string{"1:22 error parse-error: got '.', want primary expression"}},
+		{"def f[](): pass\n", []string{"1:7 error parse-error: got '[', want '('"}},
+	} {
+		if got := check(t, opts, tc.src); !slices.Equal(got, tc.want) {
+			t.Errorf("%q:\ngot  %q\nwant %q", tc.src, got, tc.want)
+		}
+	}
+	buck2 := OptionsFor(predeclared.Provider{}, "buck2", filekind.KindBzlBuck)
+	if got := check(t, buck2, "x: () = 1\n"); len(got) != 0 {
+		t.Errorf("buck2: got %q for an empty tuple", got)
+	}
+	// Buck2 has none of the rest.
+	for _, src := range []string{"x: int\n", "type A = int\n", "def f[T](x: T): pass\n", "y = cast(list[...], 1)\n", "x: 1 = 1\n"} {
+		if got := check(t, buck2, src); len(got) == 0 || !strings.Contains(got[0], " error ") {
+			t.Errorf("buck2: %q: got %q, want an error", src, got)
+		}
+	}
+}
+
 func TestNamesInRandomAnnotations(t *testing.T) {
-	opts := DefaultOptions().WithEnvironment(builtins.Environment{Names: []string{"typing", "record", "field"}, TypeAnnotations: true})
+	testNamesInRandomAnnotations(t, builtins.ResolvedTypes)
+	testNamesInRandomAnnotations(t, builtins.IgnoredTypes)
+}
+
+func testNamesInRandomAnnotations(t *testing.T, types builtins.TypeSyntax) {
+	t.Helper()
+	opts := DefaultOptions().WithEnvironment(builtins.Environment{Names: []string{"typing", "record", "field", "cast"}, Types: types})
 	for seed := range uint64(1000) {
-		prog := annotationtest.New(seed, annotationtest.Options{Ellipsis: true, Comments: true})
+		prog := annotationtest.New(seed, annotationtest.Options{Ellipsis: true, Comments: true, Bazel: types == builtins.IgnoredTypes})
+		if types == builtins.IgnoredTypes {
+			prog.Undefined = nil
+		}
 		diags, err := New(opts).CheckFile("f.bzl", []byte(prog.Source))
 		if err != nil {
 			t.Fatal(err)
