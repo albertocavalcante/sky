@@ -181,3 +181,31 @@ func TestFormatDocstringIndentation(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+// Upstream turns 00.5 into 0o0.5 and 1.5e0 into 1.5e, which are not numbers.
+func TestFormatFloats(t *testing.T) {
+	for src, want := range map[string]string{
+		"00.5":    "0.5",
+		"01.5":    "1.5",
+		"000.":    "0.",
+		"01e5":    "1e5",
+		"00E+05":  "0E+05",
+		"01.5E+3": "1.5e3",
+		"1.5e0":   "1.5e0",
+		"1.5E+00": "1.5e0",
+		"1.5e10":  "1.5e10",
+		"1.5e-0":  "1.5e-0",
+		"0.5":     "0.5",
+		"0e1":     "0e1",
+		".5":      "0.5",
+		"0x0e1":   "0x0e1",
+		"0123":    "0o123",
+		"00":      "0o0",
+		"0o17":    "0o17",
+		"0":       "0",
+	} {
+		if got := formatAs(t, build.TypeBzl, "x = "+src+"\n"); got != "x = "+want+"\n" {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+}

@@ -38,6 +38,7 @@ func Rewrite(f *build.File) {
 	alignDocstrings(f)
 	build.Rewrite(f)
 	restore()
+	repairFloats(f)
 }
 
 // alignDocstrings makes upstream indent docstrings like the code around them.
@@ -62,6 +63,28 @@ func alignDocstrings(f *build.File) {
 		}
 	})
 }
+
+// repairFloats corrects what upstream does to unusual floats: it writes 00.5 as
+// an octal number, 0o0.5, and drops the exponent of 1.5e0.
+func repairFloats(f *build.File) {
+	walk(f, func(e build.Expr) {
+		literal, ok := e.(*build.LiteralExpr)
+		if !ok {
+			return
+		}
+		if digits, ok := strings.CutPrefix(literal.Token, "0o"); ok && strings.ContainsAny(digits, ".eE") {
+			literal.Token = strings.TrimLeft(digits, "0")
+			if !isDigit(literal.Token[0]) {
+				literal.Token = "0" + literal.Token
+			}
+		}
+		if strings.Contains(literal.Token, ".") && strings.HasSuffix(literal.Token, "e") {
+			literal.Token += "0"
+		}
+	})
+}
+
+func isDigit(c byte) bool { return '0' <= c && c <= '9' }
 
 // isElif reports whether upstream prints inner as an elif of outer.
 func isElif(outer, inner build.Expr) bool {
