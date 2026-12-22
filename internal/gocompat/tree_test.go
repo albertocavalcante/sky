@@ -2,13 +2,13 @@ package gocompat
 
 import (
 	"fmt"
-	"go/ast"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/sky/internal/starlark/sametree"
 )
 
 // tree is what a program says, in three parts that are compared one by one, so
@@ -86,26 +86,13 @@ func parseTree(src string, sorted bool) (*tree, error) {
 		return nil, err
 	}
 	t := &tree{}
-	takeDoc := func(body []syntax.Stmt) {
-		if len(body) == 0 {
-			return
-		}
-		if stmt, ok := body[0].(*syntax.ExprStmt); ok {
-			if text, ok := stmt.X.(*syntax.Literal); ok && text.Token == syntax.STRING {
-				t.strings = append(t.strings, text.Value.(string))
-				text.Value = "docstring"
-			}
-		}
+	for _, doc := range sametree.Docstrings(f) {
+		t.strings = append(t.strings, doc.Value.(string))
+		doc.Value = "docstring"
 	}
-	takeDoc(f.Stmts)
 	syntax.Walk(f, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.DefStmt:
-			takeDoc(n.Body)
-		case *syntax.DictExpr:
-			if sorted {
-				slices.SortFunc(n.List, func(a, b syntax.Expr) int { return strings.Compare(dump(a), dump(b)) })
-			}
+		if n, ok := n.(*syntax.DictExpr); ok && sorted {
+			slices.SortFunc(n.List, func(a, b syntax.Expr) int { return strings.Compare(sametree.Dump(a), sametree.Dump(b)) })
 		}
 		return true
 	})
@@ -126,58 +113,8 @@ func parseTree(src string, sorted bool) (*tree, error) {
 	}
 	slices.Sort(t.names)
 	t.names = slices.Compact(t.names)
-	t.rest = strings.Split(dump(stmts), "\n")
+	t.rest = strings.Split(sametree.Dump(stmts), "\n")
 	return t, nil
-}
-
-func dump(v any) string {
-	var b strings.Builder
-	dumpValue(&b, reflect.ValueOf(v))
-	return b.String()
-}
-
-var positionType = reflect.TypeFor[syntax.Position]()
-
-// dumpValue writes every field of a node except positions, the spelling of a
-// literal and what the resolver adds. A field that is new in starlark-go is
-// written too.
-func dumpValue(b *strings.Builder, v reflect.Value) {
-	if !v.IsValid() {
-		b.WriteString("nil\n")
-		return
-	}
-	switch v.Kind() {
-	case reflect.Interface, reflect.Pointer:
-		if v.IsNil() {
-			b.WriteString("nil\n")
-			return
-		}
-		switch n := v.Interface().(type) {
-		case *syntax.ParenExpr:
-			dumpValue(b, reflect.ValueOf(n.X))
-		case fmt.Stringer: // *big.Int
-			b.WriteString(n.String() + "\n")
-		default:
-			dumpValue(b, v.Elem())
-		}
-	case reflect.Slice:
-		fmt.Fprintf(b, "%d items\n", v.Len())
-		for i := range v.Len() {
-			dumpValue(b, v.Index(i))
-		}
-	case reflect.Struct:
-		b.WriteString(v.Type().Name() + "\n")
-		for i := range v.NumField() {
-			field := v.Type().Field(i)
-			if field.Type == positionType || !ast.IsExported(field.Name) ||
-				slices.Contains([]string{"Raw", "Binding", "Function"}, field.Name) {
-				continue
-			}
-			dumpValue(b, v.Field(i))
-		}
-	default:
-		fmt.Fprintf(b, "%#v\n", v.Interface())
-	}
 }
 
 func TestChanges(t *testing.T) {
