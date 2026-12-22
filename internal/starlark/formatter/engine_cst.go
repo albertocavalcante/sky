@@ -3,12 +3,17 @@ package formatter
 import (
 	"bytes"
 	"fmt"
+	"hash/maphash"
+	"maps"
+	"slices"
+	"strings"
 
 	bzlbuildifier "github.com/albertocavalcante/bazel-cst-go/format/buildifier"
 	buck2buildifier "github.com/albertocavalcante/buck2-cst-go/format/buildifier"
 	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	neutral "github.com/albertocavalcante/starlark-format-go"
+	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -97,6 +102,9 @@ func (cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, er
 	if err != nil {
 		return nil, fmt.Errorf("cst/%s: %w", mode, err)
 	}
+	if err := verifyCSTOutput(parsed.Root().Green(), src, out, path); err != nil {
+		return nil, err
+	}
 	if err := verifyNotBindings(src, out, path); err != nil {
 		return nil, err
 	}
@@ -110,4 +118,163 @@ func (cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, er
 		return out, nil
 	}
 	return append(bytes.Clone(trimmed), '\n'), nil
+}
+
+// verifyCSTOutput parses out again and checks that it is the program in before
+// with the same comments. The refactoring passes edit text, so a pass that
+// joins code to a line comment changes the program without reporting an error.
+//
+// It does not check where a comment is attached.
+func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string) error {
+	if bytes.Equal(src, out) {
+		return nil
+	}
+	parsed := parser.ParseFile(out)
+	for _, diagnostic := range parsed.Diagnostics() {
+		if diagnostic.Severity == syntax.SeverityError {
+			return fmt.Errorf("%w: %s: syntax error at byte %d of the output: %s", ErrInvalidFormattedOutput, path, diagnostic.Span.Start, diagnostic.Message)
+		}
+	}
+	a := programHasher{seed: maphash.MakeSeed(), comments: map[string]int{}}
+	b := programHasher{seed: a.seed, comments: map[string]int{}}
+	sameProgram := a.node(before, false) == b.node(parsed.Root().Green(), false)
+	if !maps.Equal(a.comments, b.comments) {
+		return fmt.Errorf("%w: %s: formatting changes the comments", ErrInvalidFormattedOutput, path)
+	}
+	if !sameProgram {
+		return fmt.Errorf("%w: %s: formatting changes the program", ErrInvalidFormattedOutput, path)
+	}
+	return nil
+}
+
+// programHasher hashes a syntax tree without its layout and counts its
+// comments. Trees that differ only in the changes the passes make on purpose
+// have the same hash: quotes, trailing commas, and the order of adjacent
+// loads, load symbols, named arguments, repositories in use_repo, and strings
+// in a list that is a named argument.
+type programHasher struct {
+	seed     maphash.Seed
+	comments map[string]int
+}
+
+// node returns the hash of n. sortable means that n is the value of a named
+// argument, so if it is a list of strings they may be permuted.
+func (h programHasher) node(n *syntax.GreenNode, sortable bool) uint64 {
+	var hashes []uint64
+	run := 0 // start of the current run of children that may be permuted
+	endRun := func() {
+		slices.Sort(hashes[run:])
+		run = len(hashes)
+	}
+	useRepo := n.Kind() == syntax.KindCallExpr && isUseRepo(n)
+	stringList := sortable && n.Kind() == syntax.KindListExpr && isStringList(n)
+	arguments := 0
+	for child := range n.Children() {
+		if token, ok := child.Token(); ok {
+			if hash, ok := h.token(token); ok {
+				endRun()
+				hashes = append(hashes, hash)
+				run = len(hashes)
+			}
+			continue
+		}
+		node, _ := child.Node()
+		movable := false
+		switch node.Kind() {
+		case syntax.KindStatement:
+			movable = n.Kind() == syntax.KindFile && firstChildKind(node) == syntax.KindLoadStmt
+		case syntax.KindLoadBinding:
+			movable = true
+		case syntax.KindCallArg:
+			arguments++
+			movable = firstChildKind(node) == syntax.KindAssignmentExpr || useRepo && arguments > 1
+		case syntax.KindLiteralExpr:
+			movable = stringList
+		}
+		if !movable {
+			endRun()
+		}
+		hashes = append(hashes, h.node(node, n.Kind() == syntax.KindCallArg || sortable && n.Kind() == syntax.KindAssignmentExpr))
+		if !movable {
+			run = len(hashes)
+		}
+	}
+	endRun()
+	var hash maphash.Hash
+	hash.SetSeed(h.seed)
+	maphash.WriteComparable(&hash, n.Kind())
+	for _, child := range hashes {
+		maphash.WriteComparable(&hash, child)
+	}
+	return hash.Sum64()
+}
+
+// token counts the comments of t and returns its hash, or false if t is only
+// layout.
+func (h programHasher) token(t *syntax.Token) (uint64, bool) {
+	for _, list := range [][]syntax.Trivia{t.LeadingTriviaSlice(), t.TrailingTriviaSlice()} {
+		for _, trivia := range list {
+			if trivia.Kind() == syntax.TriviaComment {
+				h.comments[strings.TrimRight(trivia.Text(), " \t\f")]++
+			}
+		}
+	}
+	text := t.Text()
+	switch t.Kind() {
+	case syntax.KindNewline, syntax.KindIndent, syntax.KindDedent, syntax.KindEOF, syntax.KindComma:
+		return 0, false
+	case syntax.KindString, syntax.KindBytes:
+		quote := strings.IndexAny(text, "\"'")
+		if quote < 0 {
+			break
+		}
+		raw := ""
+		if strings.ContainsAny(text[:quote], "rR") {
+			raw = "r"
+		}
+		if value, _, err := build.Unquote(raw + text[quote:]); err == nil {
+			text = value
+		}
+	}
+	var hash maphash.Hash
+	hash.SetSeed(h.seed)
+	maphash.WriteComparable(&hash, t.Kind())
+	hash.WriteString(text)
+	return hash.Sum64(), true
+}
+
+func firstChildKind(n *syntax.GreenNode) syntax.Kind {
+	child, ok := n.Child(0)
+	if !ok {
+		return syntax.KindUnknown
+	}
+	if node, ok := child.Node(); ok {
+		return node.Kind()
+	}
+	return syntax.KindUnknown
+}
+
+func isUseRepo(call *syntax.GreenNode) bool {
+	child, _ := call.Child(0)
+	name, _ := child.Node()
+	child, _ = name.Child(0)
+	token, ok := child.Token()
+	return ok && token.Kind() == syntax.KindIdentifier && token.Text() == "use_repo"
+}
+
+func isStringList(list *syntax.GreenNode) bool {
+	for child := range list.Children() {
+		node, ok := child.Node()
+		if !ok {
+			continue
+		}
+		if node.Kind() != syntax.KindLiteralExpr {
+			return false
+		}
+		literal, _ := node.Child(0)
+		if token, ok := literal.Token(); !ok || token.Kind() != syntax.KindString {
+			return false
+		}
+	}
+	return true
 }
