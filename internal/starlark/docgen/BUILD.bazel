@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "docgen",
     srcs = [
+        "cell.go",
         "docgen.go",
         "escape.go",
         "expr.go",
@@ -23,8 +24,10 @@ go_library(
 go_test(
     name = "docgen_test",
     srcs = [
+        "argtext_test.go",
         "docgen_test.go",
         "freetext_test.go",
+        "html_test.go",
         "regress_test.go",
         "render_test.go",
     ],

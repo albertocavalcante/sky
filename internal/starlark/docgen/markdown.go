@@ -201,7 +201,7 @@ func renderParsedDocstring(w io.Writer, fn FunctionDoc) {
 			writef(w, "%s\n\n", escapeBlock(p.RaisesText))
 		}
 		for _, name := range sortedKeys(p.Raises) {
-			writef(w, "- %s: %s\n", mdfence.Code(name), escapeInline(p.Raises[name], false))
+			writef(w, "- %s: %s\n", mdfence.Code(name), itemBlock(p.Raises[name]))
 		}
 		writeln(w, "")
 	}
@@ -230,6 +230,50 @@ func renderParsedDocstring(w io.Writer, fn FunctionDoc) {
 // Markdown-safe.
 type argRow struct{ name, desc string }
 
+// itemBlock renders text that follows "- name: " in a list, where the lines
+// after the first belong to the item if they are indented.
+//
+// The indentation decides what Markdown reads as code, which escapeBlock keeps
+// as it is, so it must be the same here as in the list. The first line stands
+// behind the name, where it cannot be code. A tab goes to another column once
+// its line is indented, so the indentation is written with spaces.
+func itemBlock(s string) string {
+	lines := strings.Split(strings.TrimLeft(s, " \t\n"), "\n")
+	for i, line := range lines {
+		lines[i] = spaceIndent(line)
+	}
+	s = strings.Join(lines, "\n")
+	first := lines[0]
+	block := escapeBlock(s)
+	if listItem.MatchString(first) || fenceOpen(first) != "" {
+		block = "\n" + block // it does not start in the middle of a line
+	}
+	lines = strings.Split(block, "\n")
+	for i := 1; i < len(lines); i++ {
+		if lines[i] != "" {
+			lines[i] = "  " + lines[i]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// spaceIndent writes the indentation of a line with spaces, with a tab stop
+// every 4 columns as in Markdown.
+func spaceIndent(line string) string {
+	column := 0
+	for i, c := range line {
+		switch c {
+		case ' ':
+			column++
+		case '\t':
+			column += 4 - column%4
+		default:
+			return strings.Repeat(" ", column) + line[i:]
+		}
+	}
+	return line
+}
+
 // argRows lists the signature parameters in order, then documented arguments
 // that are not parameters, sorted by name. A parameter written *args or
 // **kwargs matches an Args entry named with or without its stars.
@@ -244,7 +288,7 @@ func argRows(fn FunctionDoc) []argRow {
 		if ok {
 			used[key] = true
 		}
-		cell := escapeInline(desc, true)
+		cell := cellBlock(desc)
 		if desc == "" {
 			cell = "*No description*"
 		}
@@ -255,7 +299,7 @@ func argRows(fn FunctionDoc) []argRow {
 	}
 	for _, name := range sortedKeys(fn.Parsed.Args) {
 		if !used[name] {
-			rows = append(rows, argRow{cellText(mdfence.Code(name)), escapeInline(fn.Parsed.Args[name], true)})
+			rows = append(rows, argRow{cellText(mdfence.Code(name)), cellBlock(fn.Parsed.Args[name])})
 		}
 	}
 	return rows

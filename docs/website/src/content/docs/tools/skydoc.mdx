@@ -230,6 +230,13 @@ as in `x, y = f()`, also has a `Target` field holding the left side, here
 
 Lists are never `null`: a file without globals or functions has `"Globals": []`
 or `"Functions": []`, and a function without parameters has `"Params": []`.
+
+An entry keeps its lines, so lists, paragraphs and fenced code in it stay
+as written. In the arguments table, where a description is one line of
+Markdown, wrapped lines are joined, a blank line, a list item or an indented
+line starts a new line, and fenced code becomes a `<pre>` block. In JSON the
+text has its newlines.
+
 Text in an `Args:` or `Raises:` section that is not a `name:` entry (lines
 before the first entry) is kept in `ArgsText` and `RaisesText`, and shown above
 the arguments table and the raises list in Markdown. A line before the first

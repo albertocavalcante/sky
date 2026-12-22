@@ -99,11 +99,19 @@ func cellText(s string) string {
 // after a blank line outside any list); otherwise CommonMark treats it as
 // paragraph text, which must be escaped like any other. Paragraphs are escaped
 // as units so a code span may wrap lines.
+//
+// Where it is not certain that a line is code, it is escaped: that is only ugly,
+// while a live tag is not. So a list, once begun, ends only with a line that is
+// not indented and comes after a blank line or opens a fence.
 func escapeBlock(s string) string {
+	s = strings.ReplaceAll(s, "\r", "\n") // Markdown ends a line there too
 	var out, para []string
+	wrapped := false // a code span of this paragraph was taken to wrap lines
 	flush := func() {
 		if len(para) > 0 {
-			out = append(out, escapeInline(strings.Join(para, "\n"), false))
+			text := strings.Join(para, "\n")
+			wrapped = wrapped || codeSpanWraps(text)
+			out = append(out, escapeInline(text, false))
 			para = nil
 		}
 	}
@@ -113,14 +121,14 @@ func escapeBlock(s string) string {
 	inList := false
 	closedFence := false // the previous line closed a fenced block
 	for _, line := range strings.Split(s, "\n") {
-		trimmed := strings.TrimSpace(line)
+		trimmed := strings.Trim(line, " \t") // what Markdown takes for blank
 		indented := strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")
 		if fence == "" {
 			item := listItem.MatchString(line)
 			if item {
 				flush()
 				inList = true
-			} else if inList && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") && trimmed != "" {
+			} else if inList && (prevBlank || fenceOpen(line) != "") && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") && trimmed != "" {
 				flush()
 				inList = false
 			}
@@ -136,7 +144,7 @@ func escapeBlock(s string) string {
 			// List indentation changes fence boundaries. Escape the delimiter so
 			// a later dedent cannot expose unchecked HTML as a new block.
 			flush()
-			out = append(out, strings.NewReplacer("`", "\\`", "~", "\\~").Replace(line))
+			out = append(out, escapeInline(strings.NewReplacer("`", "\\`", "~", "\\~").Replace(line), false))
 			inCode = false
 		case fenceOpen(line) != "":
 			flush()
@@ -153,17 +161,29 @@ func escapeBlock(s string) string {
 			// HTML blocks can interrupt a paragraph even while an apparent
 			// multiline code span is open. Isolate the line before escaping.
 			flush()
-			out = append(out, escapeInline(line, false))
+			text := escapeInline(line, false)
+			if wrapped {
+				// If Markdown does not see that span as this did, say because
+				// one of its lines is code, a backtick above may pair with one
+				// here and end what looks like a code span on this line.
+				text = strings.ReplaceAll(text, "<", "&lt;")
+			}
+			out = append(out, text)
 			inCode = false
 		default:
 			inCode = false
-			if !indented && len(para) == 0 {
-				inList = listItem.MatchString(line)
-			} else if len(para) == 0 && listItem.MatchString(line) {
-				inList = true
+			// A line that may begin a block of Markdown ends a code span that was
+			// open before it, so it is not escaped together with the lines above.
+			if blockStart.MatchString(line) {
+				flush()
 			}
 			para = append(para, line)
+			if oneLineBlock.MatchString(line) {
+				flush()
+			}
 		}
+		// A span cannot reach over a blank line or a fence.
+		wrapped = wrapped && fence == "" && !closedFence && trimmed != ""
 		prevBlank = trimmed == "" || closedFence
 		closedFence = false
 	}
@@ -176,11 +196,38 @@ func escapeBlock(s string) string {
 }
 
 var (
-	listItem     = regexp.MustCompile(`^\s*([-*+]|[0-9]{1,9}[.)])\s`)
+	listItem     = regexp.MustCompile(`^\s*([-*+]|[0-9]{1,9}[.)])(\s|$)`)
+	blockStart   = regexp.MustCompile(`^\s*([-#>|=*_+]|[0-9]{1,9}[.)])`)
+	oneLineBlock = regexp.MustCompile(`^\s*([#|]|[-=*_][-=*_ \t]*$)`)
 	autolink     = regexp.MustCompile(`^<((?i:https?|mailto):[^\s<>]*|[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)>`)
 	characterRef = regexp.MustCompile(`^&(#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`)
 	bareURL      = regexp.MustCompile(`^(https?://|www\.)[^\s<` + "`" + `]+`)
 )
+
+// codeSpanWraps reports whether a code span of s, as escapeInline reads it,
+// reaches over more than one line.
+func codeSpanWraps(s string) bool {
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case '\\':
+			i += 2
+		case '`':
+			n := backtickRun(s[i:])
+			end := closingRun(s[i+n:], n)
+			if end < 0 {
+				i += n
+				continue
+			}
+			if strings.Contains(s[i+n:i+n+end], "\n") {
+				return true
+			}
+			i += n + end + n
+		default:
+			i++
+		}
+	}
+	return false
+}
 
 // autolinkLen returns the length of a <scheme:...> or <email> autolink at the
 // start of s, or 0.

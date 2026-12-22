@@ -280,33 +280,32 @@ func parseEntries(content string) (map[string]string, string) {
 	var text []string
 
 	lines := strings.Split(content, "\n")
-	var currentArg string
-	var currentDesc strings.Builder
+	var currentArg, inline string
+	var more []string // the lines of the entry after its first
 	baseIndent := -1
+	save := func() {
+		if currentArg != "" {
+			args[currentArg] = entryText(inline, more)
+		}
+	}
 
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "" {
+	fenceEnd := -1 // the line that closes the fence of the current entry
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if i <= fenceEnd {
+			more = append(more, line)
+			continue
+		}
+		if trimmed == "" {
 			// A blank line inside the leading free text separates paragraphs.
 			if currentArg == "" && len(text) > 0 {
 				text = append(text, "")
 			}
+			more = append(more, "")
 			continue
 		}
 
-		// Calculate indentation of this line
-		indent := 0
-		for _, ch := range line {
-			if ch == ' ' {
-				indent++
-			} else if ch == '\t' {
-				indent += 4
-			} else {
-				break
-			}
-		}
-
-		trimmed := strings.TrimSpace(line)
-
+		indent := indentation(line)
 		// Establish base indentation from first non-empty line
 		if baseIndent < 0 {
 			baseIndent = indent
@@ -315,36 +314,85 @@ func parseEntries(content string) (map[string]string, string) {
 		// Check if this is a new argument definition
 		// A new arg starts at base indentation level and has "name:" pattern
 		colonIdx := strings.Index(trimmed, ":")
-		if indent <= baseIndent && colonIdx > 0 {
-			// Save previous arg
-			if currentArg != "" {
-				args[currentArg] = strings.TrimSpace(currentDesc.String())
-			}
-
-			// Parse new arg
+		switch {
+		case indent <= baseIndent && colonIdx > 0:
+			save()
 			currentArg = argNameFromKey(strings.TrimSpace(trimmed[:colonIdx]))
-			currentDesc.Reset()
-			if colonIdx+1 < len(trimmed) {
-				currentDesc.WriteString(strings.TrimSpace(trimmed[colonIdx+1:]))
-			}
-		} else if currentArg != "" {
-			// Continuation of current arg description
-			if currentDesc.Len() > 0 {
-				currentDesc.WriteString(" ")
-			}
-			currentDesc.WriteString(trimmed)
-		} else {
+			inline, more = strings.TrimSpace(trimmed[colonIdx+1:]), nil
+			fenceEnd = closingLine(lines, i, inline, baseIndent)
+		case currentArg != "":
+			more = append(more, line)
+			fenceEnd = closingLine(lines, i, trimmed, baseIndent)
+		default:
 			// Free text before the first entry.
 			text = append(text, trimmed)
 		}
 	}
-
-	// Save last arg
-	if currentArg != "" {
-		args[currentArg] = strings.TrimSpace(currentDesc.String())
-	}
+	save()
 
 	return args, strings.TrimRight(strings.Join(text, "\n"), "\n")
+}
+
+// closingLine returns the line that closes the fence that text, on line i,
+// opens. Up to there a line with a colon starts no entry, even if it is not
+// indented. It returns -1 if a line that would start one, at the indentation of
+// the names, comes first: a fence that was never closed must not take the next
+// entry, whose own fence would look like its end.
+func closingLine(lines []string, i int, text string, baseIndent int) int {
+	fence := fenceOpen(text)
+	if fence == "" {
+		return -1
+	}
+	for j := i + 1; j < len(lines); j++ {
+		trimmed := strings.TrimSpace(lines[j])
+		if fenceClose(trimmed, fence) {
+			return j
+		}
+		if indentation(lines[j]) <= baseIndent && strings.Index(trimmed, ":") > 0 {
+			break
+		}
+	}
+	return -1
+}
+
+// indentation is the width of the spaces and tabs in front of a line.
+func indentation(line string) int {
+	width := 0
+	for _, c := range line {
+		switch c {
+		case ' ':
+			width++
+		case '\t':
+			width += 4
+		default:
+			return width
+		}
+	}
+	return width
+}
+
+// entryText is the description of an entry: the text after its colon and the
+// lines below, which keep their indentation relative to each other.
+func entryText(inline string, more []string) string {
+	var prefix string // the indentation that the lines share
+	first := true
+	for _, line := range more {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		if first {
+			prefix, first = indent, false
+		}
+		for !strings.HasPrefix(indent, prefix) {
+			prefix = prefix[:len(prefix)-1]
+		}
+	}
+	lines := []string{inline}
+	for _, line := range more {
+		lines = append(lines, strings.TrimRight(strings.TrimPrefix(line, prefix), " \t"))
+	}
+	return strings.Trim(strings.Join(lines, "\n"), "\n")
 }
 
 // typedArgRegex matches the Google-style "name (type)" form.
