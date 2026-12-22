@@ -11,10 +11,15 @@ import (
 // key such as test.coverage.fail_unde would otherwise silently disable the
 // setting it was meant to configure. Both sky.toml and config.sky are checked
 // against the same key set, derived from the Config struct's toml tags, so
-// the two formats cannot drift apart. No table is free-form.
+// the two formats cannot drift apart. Only a table that maps names chosen by the
+// user, such as test.repos, is free-form.
+
+// AnyKey ends the path of a table with free-form keys.
+const AnyKey = ".*"
 
 // KnownKeyPaths returns every valid dotted key path of Config (tables and
-// leaves), such as "test", "test.coverage" and "test.coverage.fail_under".
+// leaves), such as "test", "test.coverage" and "test.coverage.fail_under". A
+// free-form table is listed twice, as "test.repos" and "test.repos" + AnyKey.
 func KnownKeyPaths() []string {
 	var out []string
 	var walk func(t reflect.Type, prefix string)
@@ -26,7 +31,10 @@ func KnownKeyPaths() []string {
 			}
 			full := prefix + name
 			out = append(out, full)
-			if ft := t.Field(i).Type; ft.Kind() == reflect.Struct && ft != reflect.TypeOf(Duration{}) {
+			switch ft := t.Field(i).Type; {
+			case ft.Kind() == reflect.Map:
+				out = append(out, full+AnyKey)
+			case ft.Kind() == reflect.Struct && ft != reflect.TypeOf(Duration{}):
 				walk(ft, full+".")
 			}
 		}
@@ -38,20 +46,23 @@ func KnownKeyPaths() []string {
 
 // unknownKeys filters keys (dotted paths in file order) down to the unknown
 // ones, reporting only the top-most: a key below an unknown table is not
-// listed separately.
+// listed separately. Every key below a free-form table is accepted.
 func unknownKeys(keys, known []string) []string {
 	isKnown := make(map[string]bool, len(known))
+	closed := make(map[string]bool) // tables whose keys are not looked at
 	for _, k := range known {
 		isKnown[k] = true
+		if table, ok := strings.CutSuffix(k, AnyKey); ok {
+			closed[table] = true
+		}
 	}
 	var unknown []string
-	reported := make(map[string]bool)
 	for _, key := range keys {
-		if isKnown[key] || belowAny(key, reported) {
+		if isKnown[key] || belowAny(key, closed) {
 			continue
 		}
 		unknown = append(unknown, key)
-		reported[key] = true
+		closed[key] = true
 	}
 	return unknown
 }

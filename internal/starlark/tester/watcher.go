@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -77,6 +76,9 @@ type Watcher struct {
 	// preludes are absolute paths of files executed before every test, so
 	// every test depends on them.
 	preludes []string
+
+	// loadOpts resolves load labels as the runner does.
+	loadOpts LoadOptions
 
 	// pollInterval is how often polled paths are checked.
 	pollInterval time.Duration
@@ -245,29 +247,31 @@ func (w *Watcher) Add(testFile string) error {
 // trackTest parses testFile and records its direct and transitive deps.
 // Caller must hold w.mu.
 func (w *Watcher) trackTest(testFile string) error {
+	paths := newLoadPaths(w.loadOpts, testFile)
+
 	// conftest.star files are loaded implicitly by every test below them, so
 	// edits (or creation) must rerun the test even without a load().
-	for _, c := range w.conftestCandidates(testFile) {
-		w.trackDep(c, testFile, map[string]bool{testFile: true})
-	}
-	for _, p := range w.preludes {
-		w.trackDep(p, testFile, map[string]bool{testFile: true})
+	for _, c := range append(w.conftestCandidates(testFile), w.preludes...) {
+		w.recordDep(c, testFile)
+		src, err := os.ReadFile(c)
+		if err != nil {
+			continue
+		}
+		if deps, err := extractLoads(c, src); err == nil {
+			w.trackModules(deps, c, c, testFile, paths, map[string]bool{testFile: true})
+		}
 	}
 
-	deps, err := w.extractLoads(testFile)
+	src, err := os.ReadFile(testFile)
+	if err != nil {
+		return err
+	}
+	deps, err := extractLoads(testFile, src)
 	if err != nil {
 		return err
 	}
 	w.loads[testFile] = deps
-
-	visited := map[string]bool{testFile: true}
-	for _, dep := range deps {
-		depPath := w.resolveLoadPath(testFile, dep)
-		if depPath == "" {
-			continue
-		}
-		w.trackDep(depPath, testFile, visited)
-	}
+	w.trackModules(deps, testFile, testFile, testFile, paths, map[string]bool{testFile: true})
 	return nil
 }
 
@@ -276,40 +280,61 @@ func (w *Watcher) conftestCandidates(testFile string) []string {
 	return conftestCandidates(testFile, w.rootDir)
 }
 
-// trackDep records depPath as a dependency of testFile and recurses into its
-// loads. visited (keyed by absolute path) guards against load cycles.
-func (w *Watcher) trackDep(depPath, testFile string, visited map[string]bool) {
+// recordDep records depPath, which need not exist, as a dependency of testFile.
+func (w *Watcher) recordDep(depPath, testFile string) {
 	if w.dependencies[depPath] == nil {
 		w.dependencies[depPath] = make(map[string]bool)
 	}
 	w.dependencies[depPath][testFile] = true
 	w.pollDep(depPath)
+}
 
-	if visited[depPath] {
-		return
-	}
-	visited[depPath] = true
-
-	deps, err := w.extractLoads(depPath)
-	if err != nil {
-		return
-	}
-	for _, dep := range deps {
-		p := w.resolveLoadPath(depPath, dep)
-		if p == "" {
+// trackModules records the modules that file loads, and their loads in turn.
+// real is the path the runner loads file from; they differ below a symlink.
+// visited (keyed by path) guards against load cycles.
+func (w *Watcher) trackModules(modules []string, file, real, testFile string, paths *loadPaths, visited map[string]bool) {
+	for _, module := range modules {
+		target, err := paths.locate(real, module)
+		if err != nil {
 			continue
 		}
-		w.trackDep(p, testFile, visited)
+		// Keep the spelling of the watched files where it names the same file.
+		if short, err := paths.locate(file, module); err == nil && sameResolved(short, target) {
+			target = short
+		}
+		realTarget, within, err := paths.confine(real, module, target)
+		if err != nil && !paths.mayBecome(real, module, target) {
+			continue
+		}
+		// A missing or refused file is tracked too: creating or replacing it
+		// later triggers a rerun.
+		w.recordDep(target, testFile)
+		if err != nil || visited[target] {
+			continue
+		}
+		visited[target] = true
+		src, _, err := readModule(realTarget, within)
+		if err != nil {
+			continue
+		}
+		if deps, err := extractLoads(realTarget, src); err == nil {
+			w.trackModules(deps, target, realTarget, testFile, paths, visited)
+		}
 	}
 }
 
-// extractLoads parses a Starlark file and returns its load() modules.
-func (w *Watcher) extractLoads(file string) ([]string, error) {
-	src, err := os.ReadFile(file)
-	if err != nil {
-		return nil, err
+// sameResolved reports whether two paths name one directory entry.
+func sameResolved(a, b string) bool {
+	if a == b {
+		return true
 	}
+	dirA, errA := filepath.EvalSymlinks(filepath.Dir(a))
+	dirB, errB := filepath.EvalSymlinks(filepath.Dir(b))
+	return errA == nil && errB == nil && dirA == dirB && filepath.Base(a) == filepath.Base(b)
+}
 
+// extractLoads parses a Starlark file and returns its load() modules.
+func extractLoads(file string, src []byte) ([]string, error) {
 	f, err := syntax.Parse(file, source.WithoutBOM(src), 0)
 	if err != nil {
 		return nil, err
@@ -328,24 +353,16 @@ func (w *Watcher) extractLoads(file string) ([]string, error) {
 	return loads, nil
 }
 
-// resolveLoadPath resolves a load path relative to the loading file.
-func (w *Watcher) resolveLoadPath(fromFile, loadPath string) string {
-	// Skip Bazel-style absolute labels (//pkg:file or @repo//pkg:file)
-	if strings.HasPrefix(loadPath, "//") || strings.HasPrefix(loadPath, "@") {
-		return ""
+// SetLoads records where load labels point, as the runner's options do. Like
+// SetPreludes it may come before or after Add.
+func (w *Watcher) SetLoads(opts LoadOptions) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.loadOpts = opts
+	for t := range w.testFiles {
+		// Errors (unparsable tests) were reported when the test was added.
+		_ = w.retrack(t)
 	}
-
-	// Resolve relative to the loading file's directory
-	dir := filepath.Dir(fromFile)
-	resolved := filepath.Join(dir, loadPath)
-
-	// The file need not exist yet: it is still tracked so that creating it
-	// later triggers a rerun.
-	absPath, err := filepath.Abs(resolved)
-	if err != nil {
-		return ""
-	}
-	return absPath
 }
 
 // SetPreludes records files that run before every test (--prelude and the

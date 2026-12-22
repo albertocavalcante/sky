@@ -1,0 +1,21 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "repository",
+    srcs = ["repository.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects/repository",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/starlark/source",
+        "@net_starlark_go//syntax",
+    ],
+)
+
+go_test(
+    name = "repository_test",
+    srcs = [
+        "repository_test.go",
+        "repository_unix_test.go",
+    ],
+    embed = [":repository"],
+)

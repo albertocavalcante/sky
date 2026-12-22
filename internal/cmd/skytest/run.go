@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,10 +67,12 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		durationFlag        bool
 		coverageFlag        bool
 		coverageOut         string
+		coverageRepoFlags   stringSliceFlag
 		coverageJSONVersion int
 		filterFlag          string
 		markerFilter        string
 		preludeFlags        stringSliceFlag
+		repoFlags           = repoFlag{}
 		timeoutFlag         time.Duration
 		bailFlag            bool
 		updateSnapshotsFlag bool
@@ -96,6 +99,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.StringVar(&filterFlag, "k", "", "filter tests by name pattern (supports 'not' prefix)")
 	fs.StringVar(&markerFilter, "m", "", "filter tests by marker (supports 'not' prefix, e.g., '-m slow', '-m \"not slow\"')")
 	fs.Var(&preludeFlags, "prelude", "prelude file to load before tests (can be specified multiple times)")
+	fs.Var(repoFlags, "repo", "map a repository `NAME=DIR` so that @NAME//pkg:file loads from the local directory DIR (can be specified multiple times)")
 	fs.DurationVar(&timeoutFlag, "timeout", 0, "timeout per test (0 disables; default: from config or 30s)")
 	fs.BoolVar(&bailFlag, "bail", false, "stop on first test failure")
 	fs.BoolVar(&bailFlag, "x", false, "stop on first test failure (short for --bail)")
@@ -104,6 +108,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// TODO(upstream): Remove experimental note once OnExec is merged.
 	fs.BoolVar(&coverageFlag, "coverage", false, "collect coverage data (EXPERIMENTAL)")
 	fs.StringVar(&coverageOut, "coverprofile", "", "coverage output file (default: from config or coverage.json)")
+	fs.Var(&coverageRepoFlags, "coverage-repo", "include the files of the mapped repository `NAME` in coverage (can be specified multiple times)")
 	fs.IntVar(&coverageJSONVersion, "coverage-json-version", 2, "coverage JSON schema: 1 (legacy map) or 2 (shared report)")
 	fs.BoolVar(&updateSnapshotsFlag, "update-snapshots", false, "update snapshots instead of comparing")
 	fs.BoolVar(&updateSnapshotsFlag, "u", false, "update snapshots (short for --update-snapshots)")
@@ -129,6 +134,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "  - Multiple output formats (text, JSON, JUnit, Markdown)")
 		cli.Writeln(stderr, "  - Test filtering with -k flag")
 		cli.Writeln(stderr, "  - Prelude files for shared helpers (--prelude)")
+		cli.Writeln(stderr, "  - Label loads from the repository root and local directories (--repo)")
 		cli.Writeln(stderr, "  - Per-test timeouts (--timeout)")
 		cli.Writeln(stderr, "  - Fail-fast mode (--bail / -x)")
 		cli.Writeln(stderr, "  - Parallel test execution (-j)")
@@ -147,6 +153,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "  skytest -k 'not slow'           # Exclude tests containing 'slow'")
 		cli.Writeln(stderr, "  skytest test.star::test_foo     # Run specific test function")
 		cli.Writeln(stderr, "  skytest --prelude=helpers.star  # Load prelude before tests")
+		cli.Writeln(stderr, "  skytest --repo=dep=../dep .     # Load @dep//... from ../dep")
 		cli.Writeln(stderr, "  skytest --timeout=10s           # Set test timeout")
 		cli.Writeln(stderr, "  skytest --timeout=0             # Disable timeouts")
 		cli.Writeln(stderr, "  skytest --bail                  # Stop on first failure")
@@ -175,6 +182,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "    timeout = \"60s\"")
 		cli.Writeln(stderr, "    parallel = \"auto\"")
 		cli.Writeln(stderr, "    prelude = [\"test/helpers.star\"]")
+		cli.Writeln(stderr, "    [test.repos]")
+		cli.Writeln(stderr, "    bazel_skylib = \"third_party/bazel_skylib\"")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "  config.sky example (dynamic):")
 		cli.Writeln(stderr, "    def configure():")
@@ -292,6 +301,24 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 	effectivePreludes = append(effectivePreludes, preludeFlags...)
 
+	configDir := ""
+	if configPath != "" {
+		configDir = filepath.Dir(configPath)
+	}
+	loads, err := loadOptions(cfg.Test.Repos, configDir, repoFlags)
+	if err != nil {
+		cli.Writef(stderr, "skytest: %v\n", err)
+		return exitError
+	}
+
+	coverageRepos := slices.Concat(cfg.Test.Coverage.Repos, coverageRepoFlags)
+	for _, name := range coverageRepos {
+		if _, ok := loads.Repos[name]; !ok {
+			cli.Writef(stderr, "skytest: coverage repository %q has no mapping; add -repo %s=DIR or test.repos\n", name, name)
+			return exitError
+		}
+	}
+
 	// FailFast: CLI > config
 	effectiveFailFast := cfg.Test.FailFast
 	if visited["bail"] || visited["x"] {
@@ -367,6 +394,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	opts.Filter = filterFlag
 	opts.MarkerFilter = markerFilter
 	opts.Preludes = effectivePreludes
+	opts.Loads = loads
+	opts.CoverageRepos = coverageRepos
 	opts.Timeout = effectiveTimeout
 	opts.FailFast = effectiveFailFast
 	opts.UpdateSnapshots = updateSnapshotsFlag
@@ -660,6 +689,8 @@ func runWatchMode(
 		return exitError
 	}
 	defer func() { _ = watcher.Close() }()
+
+	watcher.SetLoads(opts.Loads)
 
 	// Preludes run before every test, so editing one reruns them all.
 	if err := watcher.SetPreludes(opts.Preludes); err != nil {

@@ -3,6 +3,7 @@ package skyconfig
 import (
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/BurntSushi/toml"
 )
@@ -32,6 +33,10 @@ func LoadTOMLConfig(path string) (*Config, error) {
 	var keys []string
 	for _, k := range md.Keys() {
 		keys = append(keys, k.String())
+		// The decoder skips a map field whose value is not a table.
+		if slices.Contains(known, k.String()+AnyKey) && md.Type(k...) != "Hash" {
+			return nil, fmt.Errorf("config %s: %s must be a table", path, k)
+		}
 	}
 	if unknown := unknownKeys(keys, known); len(unknown) > 0 {
 		return nil, UnknownKeysError(path, unknown, known)

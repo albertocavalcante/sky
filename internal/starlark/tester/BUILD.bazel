@@ -7,6 +7,7 @@ go_library(
         "coverage_hook.go",
         "discovery.go",
         "fixtures.go",
+        "loads.go",
         "mock.go",
         "reporter.go",
         "snapshot.go",
@@ -23,6 +24,7 @@ go_library(
         "//internal/diffutil",
         "//internal/mdfence",
         "//internal/starlark/coverage",
+        "//internal/starlark/resolver",
         "//internal/starlark/source",
         "@com_github_fsnotify_fsnotify//:fsnotify",
         "@net_starlark_go//lib/json",
@@ -37,6 +39,7 @@ go_test(
     srcs = [
         "context_test.go",
         "coverage_regress_test.go",
+        "loads_test.go",
         "misc_regress_test.go",
         "mock_test.go",
         "output_regress_test.go",
@@ -55,6 +58,7 @@ go_test(
     embed = [":tester"],
     deps = [
         "//internal/starlark/dialects/predeclared",
+        "//internal/starlark/dialects/repository",
         "@com_github_fsnotify_fsnotify//:fsnotify",
         "@net_starlark_go//starlark",
     ],
