@@ -3,7 +3,11 @@ package linter
 import (
 	"encoding/json"
 	"io"
+	"maps"
+	"slices"
 	"sort"
+
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 )
 
 // JSONReporter outputs findings in JSON format for CI integration.
@@ -18,6 +22,8 @@ func NewJSONReporter() *JSONReporter {
 type jsonOutput struct {
 	Files   []jsonFile  `json:"files"`
 	Summary jsonSummary `json:"summary"`
+	// Dialects has an entry for every file, also without a finding.
+	Dialects []classifier.FileDialect `json:"dialects,omitempty"`
 }
 
 // jsonFile represents a file and its findings.
@@ -157,9 +163,16 @@ func (r *JSONReporter) buildOutput(result *Result) jsonOutput {
 		}
 	}
 
+	var dialects []classifier.FileDialect
+	for _, path := range slices.Sorted(maps.Keys(result.Dialects)) {
+		class := result.Dialects[path]
+		dialects = append(dialects, classifier.FileDialect{Path: path, Dialect: class.Dialect, Reason: class.Reason})
+	}
+
 	return jsonOutput{
-		Files:   files,
-		Summary: summary,
+		Files:    files,
+		Summary:  summary,
+		Dialects: dialects,
 	}
 }
 

@@ -4,6 +4,7 @@ package linter
 import (
 	"github.com/bazelbuild/buildtools/build"
 
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/validator"
 )
@@ -77,6 +78,10 @@ type Pass struct {
 	// Dialect is the classifier's host dialect for this file.
 	Dialect string
 
+	// DialectUnsure means that Dialect is a guess. A fix that only works for that
+	// host must be withheld: see Finding.FixWithheld.
+	DialectUnsure bool
+
 	// Content is the source of the file without a leading byte order mark.
 	// The driver moves findings back to positions in the original file.
 	Content []byte
@@ -143,6 +148,10 @@ type Finding struct {
 	// Replacement is an optional suggested fix.
 	Replacement *Replacement
 
+	// FixWithheld means that there is a fix, but that it could break the file if the
+	// dialect, which is a guess, is wrong. Replacement is nil then.
+	FixWithheld bool
+
 	// source is captured by the driver for fixes, so byte offsets are never
 	// applied to a different version of the file.
 	source *fixSource
@@ -181,6 +190,8 @@ func (f Finding) ToDiagnostic(filePath string) validator.Diagnostic {
 type Result struct {
 	// Sources retains the exact source snapshots that produced Findings.
 	Sources map[string][]byte
+	// Dialects has the classification of every file by path.
+	Dialects map[string]classifier.Classification
 	// Files is the number of files that were linted.
 	Files int
 

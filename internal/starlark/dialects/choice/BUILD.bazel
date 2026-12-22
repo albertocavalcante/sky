@@ -4,6 +4,7 @@ go_library(
     name = "choice",
     srcs = [
         "choice.go",
+        "markers.go",
         "pattern.go",
         "project.go",
     ],
@@ -20,12 +21,14 @@ go_test(
     name = "choice_test",
     srcs = [
         "choice_test.go",
+        "markers_test.go",
         "pattern_test.go",
     ],
     embed = [":choice"],
     deps = [
         "//internal/skyconfig",
         "//internal/starlark/classifier",
+        "//internal/starlark/dialects/repository",
         "//internal/starlark/filekind",
     ],
 )

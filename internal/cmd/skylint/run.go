@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -159,7 +160,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 		table, tablePath = found.Table, found.Path
 	}
-	dialects, err := choice.New(dialectFlag, table, tablePath)
+	dialects, err := choice.New(dialectFlag, table, tablePath, choice.NewMarkers())
 	if err != nil {
 		cli.Writef(stderr, "skylint: %v\n", err)
 		return exitError
@@ -285,6 +286,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Handle --fix mode
 	if fixFlag {
+		if note := withheldNote(result); note != "" {
+			cli.Writef(stderr, "skylint: %s\n", note)
+		}
 		fixableCount := linter.FixableCount(result.Findings)
 		if fixableCount == 0 {
 			cli.Writeln(stderr, "skylint: no fixable issues found")
@@ -411,6 +415,24 @@ func loadLintConfig(path, dir string) (*linter.Config, lintconfig.Source, *skyco
 		return project, err
 	})
 	return rules, source, project, err
+}
+
+// withheldNote tells about the fixes that are not applied because marker files of two
+// hosts leave open whose the files are, or returns "".
+func withheldNote(result *linter.Result) string {
+	count, first := 0, ""
+	for _, f := range result.Findings {
+		if !f.FixWithheld {
+			continue
+		}
+		if count++; first == "" {
+			first = strings.Join(result.Dialects[f.FilePath].Reason.Conflict, " and ")
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	return fmt.Sprintf("note: %d fix(es) for Bazel not applied: found %s; set [dialect] in the config or use --dialect to say whose files these are", count, first)
 }
 
 // exitCodeFor maps lint results to a process exit code.

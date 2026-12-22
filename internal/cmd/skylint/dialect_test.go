@@ -3,10 +3,14 @@ package skylint
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 )
 
 // buck2Macro is the example of #456, in the layout of a repository that builds
@@ -42,7 +46,9 @@ func TestFixFollowsTheDialect(t *testing.T) {
 		dir   string // where the command runs
 		fixed map[string]bool
 	}{
-		{"nothing said", nil, nil, "", map[string]bool{"a.bzl": true, "third_party/bazel/a.bzl": true}},
+		{"two markers", nil, nil, "", map[string]bool{"a.bzl": false, "third_party/bazel/a.bzl": false}},
+		{"nearer marker", map[string]string{"third_party/bazel/WORKSPACE": ""}, nil, "", map[string]bool{"a.bzl": false, "third_party/bazel/a.bzl": true}},
+		{"one of the two set aside", map[string]string{"sky.toml": "[dialect]\ndefault = \"bazel\"\n"}, nil, "", map[string]bool{"a.bzl": true}},
 		{"flag", nil, []string{"--dialect=buck2"}, "", map[string]bool{"a.bzl": false, "third_party/bazel/a.bzl": false}},
 		{"config", map[string]string{"sky.toml": config}, nil, "", map[string]bool{"a.bzl": false, "third_party/bazel/a.bzl": true}},
 		{"config above", map[string]string{"sky.toml": config}, nil, "third_party", map[string]bool{"a.bzl": false, "third_party/bazel/a.bzl": true}},
@@ -72,6 +78,79 @@ func TestFixFollowsTheDialect(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Fixes for one host need a file of that host. Findings do not.
+func TestFixFollowsTheMarkers(t *testing.T) {
+	for _, tc := range []struct {
+		markers     string
+		fixed, told bool
+		found       bool
+	}{
+		{"", true, false, true},
+		{"MODULE.bazel", true, false, true},
+		{".buckconfig", false, false, false},
+		{".buckconfig MODULE.bazel", false, true, true},
+	} {
+		files := map[string]string{"a.bzl": buck2Macro, "x/b.bzl": buck2Macro}
+		for _, name := range strings.Fields(tc.markers) {
+			files[name] = ""
+		}
+		root := enterTree(t, files)
+		_, stdout, stderr := lint("--disable=module-docstring", ".")
+		if got := strings.Count(stdout, "(native-java-library)"); (got == 2) != tc.found || stderr != "" {
+			t.Errorf("%q: %d findings:\n%s%s", tc.markers, got, stdout, stderr)
+		}
+		_, diff, _ := lint("--disable=module-docstring", "--fix", "--diff", ".")
+		if (diff != "") != tc.fixed {
+			t.Errorf("%q: diff:\n%s", tc.markers, diff)
+		}
+		_, _, stderr = lint("--disable=module-docstring", "--fix", ".")
+		note := "note: 2 fix(es) for Bazel not applied: found " + filepath.Join(root, ".buckconfig") + " and " + filepath.Join(root, "MODULE.bazel") + "; set [dialect]"
+		if got := strings.Count(noDir(stderr), noDir(note)); (got == 1) != tc.told || got > 1 {
+			t.Errorf("%q: stderr:\n%s", tc.markers, stderr)
+		}
+		got, err := os.ReadFile("a.bzl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fixed := strings.HasPrefix(string(got), bazelLoad); fixed != tc.fixed || !fixed && string(got) != buck2Macro {
+			t.Errorf("%q:\n%s", tc.markers, got)
+		}
+	}
+}
+
+func TestJSONTellsTheDialects(t *testing.T) {
+	root := enterTree(t, map[string]string{".buckconfig": "", "a.bzl": "\"\"\"D.\"\"\"\n", "x/MODULE.bazel": "", "x/b.bzl": buck2Macro})
+	_, stdout, stderr := lint("--format=json", ".")
+	var report struct {
+		Files    []any
+		Dialects []classifier.FileDialect
+	}
+	if err := json.Unmarshal([]byte(stdout), &report); err != nil {
+		t.Fatal(err, stderr)
+	}
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range report.Dialects {
+		file := ""
+		if d.Reason.File != "" {
+			if file, err = filepath.EvalSymlinks(d.Reason.File); err != nil {
+				t.Fatal(err)
+			}
+			if file, err = filepath.Rel(root, file); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got = append(got, filepath.ToSlash(d.Path+" "+d.Dialect+" "+d.Reason.By+" "+file))
+	}
+	want := []string{"a.bzl buck2 marker .buckconfig", "x/MODULE.bazel bazel name ", "x/b.bzl bazel marker x/MODULE.bazel"}
+	if !slices.Equal(got, want) || len(report.Files) != 1 {
+		t.Errorf("dialects = %q, want %q; %d files with findings", got, want, len(report.Files))
 	}
 }
 

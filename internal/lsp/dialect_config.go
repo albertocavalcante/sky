@@ -30,7 +30,7 @@ var _ classifier.Classifier = projectDialects{}
 // NewProjectServer is NewServerWithDialectAndLogger with the dialects that each
 // project chooses in its sky.toml.
 func NewProjectServer(onExit func(), provider builtins.Provider, logger *log.Logger) (*Server, error) {
-	names, err := choice.New("", skyconfig.DialectConfig{}, "")
+	names, err := choice.New("", skyconfig.DialectConfig{}, "", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -94,12 +94,12 @@ func loadDialects(source lintconfig.Source) (*choice.Classifier, error) {
 		if choice.MentionsDialect(source.Path) {
 			return nil, errDialectsNotRead
 		}
-		return choice.New("", skyconfig.DialectConfig{}, "")
+		return choice.New("", skyconfig.DialectConfig{}, "", nil)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return choice.New("", config.Dialect, source.Path)
+	return choice.New("", config.Dialect, source.Path, nil)
 }
 
 // dialectProblem tells the user why the dialects of a config do not apply.

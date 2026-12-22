@@ -182,7 +182,7 @@ func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Wri
 			cli.Writef(stderr, "skyfmt: note: %s is not run, so its dialects are not used (use --dialect, or replace it by a sky.toml)\n", project.Ignored)
 		}
 	}
-	dialects, err := choice.New(dialect, project.Table, project.Path)
+	dialects, err := choice.New(dialect, project.Table, project.Path, choice.NewMarkers())
 	if err != nil {
 		return nil, err
 	}

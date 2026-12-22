@@ -155,6 +155,9 @@ func newRule(name string, cache *treeCache) *linter.Rule {
 				if name == "load" && pass.Dialect != "bazel" {
 					f.Replacement = nil
 				}
+				if insertsLoad(name) && pass.DialectUnsure && f.Replacement != nil {
+					f.Replacement, f.FixWithheld = nil, true
+				}
 				pass.Report(f)
 			}
 			return nil, nil

@@ -56,6 +56,7 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 
 	result := &Result{
 		Sources:  make(map[string][]byte),
+		Dialects: make(map[string]classifier.Classification, len(files)),
 		Files:    len(files),
 		Findings: []Finding{},
 		Errors:   []FileError{},
@@ -73,6 +74,7 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 		default:
 		}
 
+		result.Dialects[path] = d.classify(path)
 		var findings []Finding
 		content, err := filekind.ReadRegularFile(path)
 		if err != nil {
@@ -126,19 +128,21 @@ func (d *Driver) RunContentInWorkspaceContext(ctx context.Context, path string, 
 	return d.runContent(ctx, path, content, newWorkspaceLocator(), root, true)
 }
 
+// classify takes a file that cannot be classified for generic Starlark.
+func (d *Driver) classify(path string) classifier.Classification {
+	class, err := d.classifier.Classify(path)
+	if err != nil {
+		return classifier.Classification{FileKind: filekind.KindStarlark, Dialect: "starlark"}
+	}
+	return class
+}
+
 func (d *Driver) runContent(ctx context.Context, path string, content []byte, locator *workspaceLocator, limit string, bounded bool) ([]Finding, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	// Classify the file to determine its kind
-	classification, err := d.classifier.Classify(path)
-	if err != nil {
-		// If classification fails, try to parse as generic Starlark
-		classification = classifier.Classification{
-			FileKind: filekind.KindStarlark,
-			Dialect:  "starlark",
-		}
-	}
+	classification := d.classify(path)
 
 	// Rules see the source without a byte order mark. Findings are moved back
 	// to positions in the original below.
@@ -228,6 +232,9 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 			FilePath: path,
 			FileKind: classification.FileKind,
 			Dialect:  classification.Dialect,
+
+			DialectUnsure: classification.Unsure,
+
 			Content:  content,
 			ReadFile: readFile,
 			Config:   config,

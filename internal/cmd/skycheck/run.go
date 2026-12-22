@@ -143,7 +143,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writef(stderr, "skycheck: config: %v\n", err)
 		return exitError
 	}
-	dialects, err := choice.New(dialectFlag, cfg.Dialect, cfgPath)
+	dialects, err := choice.New(dialectFlag, cfg.Dialect, cfgPath, choice.NewMarkers())
 	if err != nil {
 		cli.Writef(stderr, "skycheck: %v\n", err)
 		return exitError
@@ -248,6 +248,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Check all files
 	result.FileCount = len(files)
+	fileDialects := make([]classifier.FileDialect, 0, len(files))
 	for _, path := range files {
 		if err := ctx.Err(); err != nil {
 			return failed(err)
@@ -263,6 +264,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 		if formatFlag == "sarif" {
 			sources[path] = src
+		}
+		if class, err := dialects.Classify(path); err == nil && jsonFlag {
+			fileDialects = append(fileDialects, classifier.FileDialect{Path: path, Dialect: class.Dialect, Reason: class.Reason})
 		}
 
 		diags, err := checkFile(path, src)
@@ -332,7 +336,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 	var code int
 	if jsonFlag {
-		code = outputJSON(stdout, result)
+		code = outputJSON(stdout, result, fileDialects)
 	} else {
 		code = outputText(stdout, result)
 	}
@@ -386,6 +390,8 @@ type jsonOutput struct {
 	Errors      int              `json:"errors"`
 	Warnings    int              `json:"warnings"`
 	Diagnostics []jsonDiagnostic `json:"diagnostics"`
+	// Dialects has an entry for every file, also without a diagnostic.
+	Dialects []classifier.FileDialect `json:"dialects"`
 }
 
 type jsonDiagnostic struct {
@@ -397,12 +403,13 @@ type jsonDiagnostic struct {
 	Message  string `json:"message"`
 }
 
-func outputJSON(w io.Writer, result checker.Result) int {
+func outputJSON(w io.Writer, result checker.Result, dialects []classifier.FileDialect) int {
 	out := jsonOutput{
 		Files:       result.FileCount,
 		Errors:      result.ErrorCount(),
 		Warnings:    result.WarningCount(),
 		Diagnostics: make([]jsonDiagnostic, 0, len(result.Diagnostics)),
+		Dialects:    dialects,
 	}
 
 	for _, d := range result.Diagnostics {
@@ -471,7 +478,7 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 // accepts type annotations, or returns "".
 func annotationHint(p builtins.EnvironmentProvider, path string) string {
 	for _, name := range choice.Names() {
-		cl, err := choice.New(name, skyconfig.DialectConfig{}, "")
+		cl, err := choice.New(name, skyconfig.DialectConfig{}, "", nil)
 		if err != nil {
 			continue
 		}

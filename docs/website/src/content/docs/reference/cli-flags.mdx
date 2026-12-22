@@ -57,7 +57,7 @@ Checks for:
 
 Flags:
   -dialect dialect
-        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the file name)
+        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
   -exclude string
         comma-separated directory names to skip during recursive discovery
   -format string
@@ -183,7 +183,7 @@ Flags:
         exit with non-zero status if files need formatting
   -d    display diff instead of formatted output
   -dialect dialect
-        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the file name)
+        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
   -engine string
         format engine: buildtools (default), cst, or compare
   -exclude string
@@ -221,7 +221,7 @@ Flags:
   -config string
         JSON config path (default: .skylint.json, otherwise sky.toml/config.sky/sky.star)
   -dialect dialect
-        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the file name)
+        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
   -diff
         show diff of fixes without applying (use with --fix)
   -disable string

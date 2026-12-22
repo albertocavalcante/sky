@@ -16,6 +16,35 @@ type Classification struct {
 	// ConfigPath is an optional path to the config file that determined this classification.
 	// For example, the path to a MODULE.bazel that indicates this is a Bazel workspace.
 	ConfigPath string
+
+	// Reason says what decided Dialect. It is the zero value if the classifier does
+	// not say it.
+	Reason Reason
+
+	// Unsure means that Dialect is a guess, because something says that the file may
+	// belong to another host. A finding may still be told, but a fix that is right
+	// only for Dialect may break the file.
+	Unsure bool
+}
+
+// Reason is what decided the dialect of a file.
+type Reason struct {
+	// By is "name" for the file name, "flag", "rule", "default" or "marker".
+	By string `json:"by"`
+	// File is the configuration with the rule or default, or the marker file.
+	File string `json:"file,omitempty"`
+	// Rule is the key of the rule in File, such as "dialect.rules[0]".
+	Rule string `json:"rule,omitempty"`
+	// Conflict lists marker files of several hosts in one directory. They cancel each
+	// other out, so the file name decided.
+	Conflict []string `json:"conflict,omitempty"`
+}
+
+// FileDialect is the dialect of one file and the reason, as tools report it.
+type FileDialect struct {
+	Path    string `json:"path"`
+	Dialect string `json:"dialect"`
+	Reason  Reason `json:"reason"`
 }
 
 // Classifier determines the dialect and file kind for a given path.
