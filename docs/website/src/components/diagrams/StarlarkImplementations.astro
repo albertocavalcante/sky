@@ -4,16 +4,17 @@ import Box from './Box.astro';
 import Diagram from './Diagram.astro';
 
 // Source: the interpreter that each host imports, at the commits in "Options by
-// Host" on the implementations page. Sky: go.mod at 9db0f45. The reference
-// implementation: process.md in bazelbuild/starlark at c0af0ea.
+// Host" on the implementations page, and go.mod of ytt at 124ce91. Sky: go.mod
+// at 9db0f45. The reference implementation: process.md in bazelbuild/starlark
+// at c0af0ea.
 const process =
 	'https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/process.md?plain=1#L20';
 ---
 
 <Diagram
 	id="starlark-implementations"
-	title="The Starlark spec, three implementations and tools that use them"
-	desc="One specification has three implementations. starlark-go, in Go, is used by Tilt, Delve, Cirrus CLI and Drone, and by Sky through a fork. starlark-java, in Java, is used by Bazel and Copybara, and is the reference. starlark-rust, in Rust, is used by Buck2."
+	title="The Starlark spec, its three major implementations and tools that use them"
+	desc="One specification has three major implementations. starlark-go, in Go, is used by Tilt, Delve, Drone and Skycfg, and by ytt and Sky through forks. starlark-java, in Java, is used by Bazel and Copybara, and is the reference. starlark-rust, in Rust, is used by Buck2 and AXL."
 	wide={[600, 251]}
 	narrow={[280, 327]}
 >
@@ -28,22 +29,22 @@ const process =
 		<Arrow points={[[92, 144], [92, 176]]} />
 		<Arrow points={[[300, 144], [300, 176]]} />
 		<Arrow points={[[508, 144], [508, 176]]} />
-		<Box x={0} y={176} w={184} title="Used by" lines={['Tilt, Delve, Cirrus CLI,', 'Drone, Sky (a fork)']} />
+		<Box x={0} y={176} w={184} title="Used by" lines={['Tilt, Delve, Drone, Skycfg;', 'ytt and Sky, with forks']} />
 		<Box x={208} y={176} w={184} h={75} title="Used by" lines={['Bazel, Copybara']} />
-		<Box x={416} y={176} w={184} h={75} title="Used by" lines={['Buck2']} />
+		<Box x={416} y={176} w={184} h={75} title="Used by" lines={['Buck2, AXL']} />
 	</Fragment>
 	<Fragment slot="narrow">
 		<Box x={0} y={0} w={280} title="Starlark specification" lines={['defines the language']} />
 		<path class="d-spine" d="M12 56 V299" />
 		<Arrow points={[[12, 121.5], [36, 121.5]]} />
-		<Box x={36} y={84} w={244} title="starlark-go" lines={['Tilt, Delve, Cirrus CLI, Drone,', 'Sky (a fork)']} />
+		<Box x={36} y={84} w={244} title="starlark-go" lines={['used by Tilt, Delve, Drone,', 'Skycfg; ytt and Sky, with forks']} />
 		<Arrow points={[[12, 215], [36, 215]]} />
-		<Box x={36} y={187} w={244} title="starlark-java" tag="reference" accent lines={['Bazel, Copybara']} />
+		<Box x={36} y={187} w={244} title="starlark-java" tag="reference" accent lines={['used by Bazel, Copybara']} />
 		<Arrow points={[[12, 299], [36, 299]]} />
-		<Box x={36} y={271} w={244} title="starlark-rust" lines={['Buck2']} />
+		<Box x={36} y={271} w={244} title="starlark-rust" lines={['used by Buck2, AXL']} />
 	</Fragment>
 	<Fragment slot="caption">
-		The tools are examples, not a full list. Bazel's implementation is the <a href={process}>reference</a>.
+		The tools are examples. <a href="#options-by-host">Options by Host</a> compares what hosts allow. The <a href={process}>reference implementation</a> is the one in Bazel.
 	</Fragment>
 </Diagram>
 
