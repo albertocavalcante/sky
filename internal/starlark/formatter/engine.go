@@ -80,11 +80,12 @@ var ErrInvalidFormattedOutput = errors.New("formatter: invalid formatted output"
 // Default is the engine selected when no explicit engine is requested.
 //
 // It is Buildtools for now. CST still gives a different result for some files
-// that are not formatted yet: for example, in a BUCK file it does not move a late
-// load to the top or sort a list with "# keep sorted". Making CST the default today would
-// change what users of skyfmt get. The differences are tracked in
-// format/buildifier/DIFFERENCES.md in bazel-cst-go and
-// docs/proposal-07-determinism-roadmap.md in starlark-cst-go.
+// that are not formatted yet: for example, in a BUCK file it does not move a
+// late load to the top or sort a list with "# keep sorted". Making CST the
+// default today would change what users of skyfmt get. The table in
+// docs/website/src/content/docs/tools/skyfmt.mdx compares the two on BUCK
+// files, and format/buildifier/DIFFERENCES.md in bazel-cst-go lists the gaps of
+// the Bazel formatter.
 //
 // Override by passing an explicit engine via formatter.FormatWith or the
 // skyfmt -engine flag.
