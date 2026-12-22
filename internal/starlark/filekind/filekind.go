@@ -113,8 +113,7 @@ func AllKinds() []Kind {
 }
 
 // IsStarlarkFile returns true if the filename is a recognized Starlark file.
-// Supports files from: Bazel, Buck2, Pants, Please, Tilt, Copybara, Skycfg,
-// Kurtosis, Drone CI, Isopod, Cirrus CI, and generic Starlark.
+// Supports files from: Bazel, Buck2, Pants, Please, Skycfg, Kurtosis, Drone CI, Isopod, Cirrus CI, and generic Starlark.
 //
 // It is the discovery predicate used by directory walks and is defined in
 // terms of [FromFilename], so every discovered file has a known kind.
@@ -186,7 +185,7 @@ func FromFilename(name string) Kind {
 		return KindSkyI
 	case ".star", // Generic Starlark (Kurtosis, Drone CI, Cirrus CI, Qri, etc.)
 		".starlark", // Full extension variant
-		".sky",      // Skycfg, Copybara (.bara.sky)
+		".sky",      // Skycfg and others
 		".axl",      // Starlark config files
 		".ipd",      // Isopod (Kubernetes)
 		".pconf",    // Protoconf config

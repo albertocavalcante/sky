@@ -47,8 +47,8 @@ func Rewrite(f *build.File) {
 var layoutRewrites = build.Rewriter{RewriteSet: []string{"formatdocstrings", "editoctal", "editfloat", "collapseEmpty"}}
 
 // RewriteLayout is like [Rewrite] for a file that is neither Bazel's nor Buck2's.
-// Those hosts load all files before they run the first statement. In others, for
-// example Tilt, a load runs where it stands.
+// Those hosts load all files before they run the first statement. In others, a load can
+// run where it stands.
 func RewriteLayout(f *build.File) {
 	rewrite(f, func() { layoutRewrites.Rewrite(f) })
 }

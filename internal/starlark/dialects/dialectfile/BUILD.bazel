@@ -1,0 +1,31 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "dialectfile",
+    srcs = [
+        "dialectfile.go",
+        "implementation.go",
+        "lex.go",
+        "load.go",
+        "parse.go",
+        "set.go",
+    ],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects/dialectfile",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/starlark/filekind",
+    ],
+)
+
+go_test(
+    name = "dialectfile_test",
+    srcs = [
+        "hosts_test.go",
+        "implementation_test.go",
+        "long_test.go",
+        "parse_test.go",
+        "set_test.go",
+    ],
+    data = glob(["testdata/**"]) + ["//dialects"],
+    embed = [":dialectfile"],
+)

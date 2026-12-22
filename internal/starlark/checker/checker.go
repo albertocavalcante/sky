@@ -117,6 +117,10 @@ type Options struct {
 	// These are typically builtins provided by the host application.
 	Predeclared map[string]bool
 
+	// Namespaces describes the members of predeclared names. Any other member of a
+	// namespace that is not open is reported.
+	Namespaces map[string]*builtins.Namespace
+
 	// Universal is a set of universal names available everywhere.
 	// These are typically core Starlark builtins like 'len', 'str', etc.
 	Universal map[string]bool
@@ -299,6 +303,7 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 		if errList, ok := err.(resolve.ErrorList); ok {
 			unbound := unboundNames(f)
 			ignored := c.ignoredNames(annotated.Types)
+			var hints hints
 			var candidates []string // computed once, on the first unbound name
 			for _, e := range errList {
 				if rejectedLoads[e.Pos] {
@@ -321,7 +326,7 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 						candidates = c.knownNames(f)
 					}
 					d.Message = "undefined: " + u.name
-					if hint := nearest(u.name, withHint(candidates, e.Msg, u.name)); hint != "" {
+					if hint := hints.nearest(u.name, candidates, resolverHint(e.Msg, u.name)); hint != "" {
 						d.Message += " (did you mean " + hint + "?)"
 					}
 					if c.mayBeHostName(u) {
@@ -345,6 +350,8 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 	if c.opts.FileOptions.GlobalReassign {
 		diagnostics = append(diagnostics, duplicateLoadNames(f)...)
 	}
+
+	diagnostics = append(diagnostics, c.unknownMembers(f)...)
 
 	// Check for unused bindings
 	if c.opts.ReportUnused {
@@ -548,39 +555,53 @@ func (c *Checker) knownNames(f *syntax.File) []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// withHint adds the resolver's own suggestion, which knows the local names
-// in scope, to the candidates.
-func withHint(candidates []string, msg, name string) []string {
+// resolverHint returns the resolver's own suggestion, which knows the local names in
+// scope, or "".
+func resolverHint(msg, name string) string {
 	rest, _ := strings.CutPrefix(msg, "undefined: "+name)
 	hint, ok := strings.CutPrefix(rest, " (did you mean ")
 	if !ok {
-		return candidates
+		return ""
 	}
-	hint = strings.TrimSuffix(hint, "?)")
-	return append(slices.Clip(candidates), hint)
+	return strings.TrimSuffix(hint, "?)")
 }
+
+// maxHintWork bounds the work for suggestions in a file, in pairs of letters that are
+// compared. It is enough for the names of Bazel and a thousand mistakes.
+const maxHintWork = 100_000_000
+
+// hints counts the work for the suggestions in a file.
+type hints struct{ work int }
 
 // nearest returns the candidate closest to name, ignoring case and
 // underscores, if it is within half of name's length in edits. Ties go to
 // the first candidate, so sorted candidates give a deterministic answer.
 // Suggestions two or more edits away must also share the first letter.
-func nearest(name string, candidates []string) string {
+//
+// Long lists of long names would take minutes for a file with many mistakes, so after
+// maxHintWork there are no more suggestions.
+func (h *hints) nearest(name string, candidates []string, more ...string) string {
 	fold := func(s string) []rune {
 		return []rune(strings.ToLower(strings.ReplaceAll(s, "_", "")))
 	}
 	x := fold(name)
 	best, bestD := "", (len(x)+1)/2
-	for _, c := range candidates {
-		if c == name {
-			continue
-		}
-		candidate := fold(c)
-		d := editDistance(x, candidate)
-		if d >= 2 && (len(x) == 0 || len(candidate) == 0 || x[0] != candidate[0]) {
-			continue
-		}
-		if d < bestD {
-			best, bestD = c, d
+	for _, list := range [][]string{candidates, more} {
+		for _, c := range list {
+			if c == "" || c == name {
+				continue
+			}
+			if h.work += (len(x) + 1) * (len(c) + 1); h.work > maxHintWork {
+				return ""
+			}
+			candidate := fold(c)
+			d := editDistance(x, candidate)
+			if d >= 2 && (len(x) == 0 || len(candidate) == 0 || x[0] != candidate[0]) {
+				continue
+			}
+			if d < bestD {
+				best, bestD = c, d
+			}
 		}
 	}
 	return best

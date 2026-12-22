@@ -18,7 +18,7 @@ import (
 // defaultEngine is Buildtools, except for a plain file that go.starlark.net
 // accepts and the buildtools parser cannot read. It can have syntax of the
 // Starlark spec, such as a bytes literal, or an extension of go.starlark.net:
-// tab indentation, which the spec forbids. Go hosts such as Tilt run both.
+// tab indentation, which the spec forbids. Go hosts run both.
 // CST formats such a file. It keeps the layout, with its tabs, and cleans only
 // line ends and blank lines.
 type defaultEngine struct{}

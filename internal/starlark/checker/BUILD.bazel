@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "checker.go",
         "environment.go",
+        "members.go",
         "syntaxrules.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/checker",
@@ -30,6 +31,7 @@ go_test(
         "control_test.go",
         "environment_test.go",
         "escape_test.go",
+        "members_test.go",
         "rebinding_test.go",
         "regress_test.go",
     ],
