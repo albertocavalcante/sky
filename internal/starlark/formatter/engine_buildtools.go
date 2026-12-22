@@ -78,13 +78,13 @@ func checkedOutput(src, out []byte, path string, kind filekind.Kind, format func
 	if err := verifyComments(src, out, path); err != nil {
 		return nil, err
 	}
-	if err := verifyNotBindings(src, out, path); err != nil {
-		return nil, err
+	if loadsFirst(kind) {
+		err = verifyNotBindings(src, out, path)
+	} else {
+		err = verifyProgram(src, out, path, kind)
 	}
-	if !loadsFirst(kind) {
-		if err := verifyOrder(src, out, path); err != nil {
-			return nil, err
-		}
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

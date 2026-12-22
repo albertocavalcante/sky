@@ -10,6 +10,7 @@ import (
 
 	"github.com/albertocavalcante/starlark-cst-go/lexer"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
+	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
@@ -66,12 +67,15 @@ func readProgram(src string) (code []string, comments map[string]int) {
 			code = append(code, fmt.Sprint(syntax.KindDedent))
 		}
 	}
-	lineStart := true
+	lineStart, inHeader, endOfHeader, inSuite := true, false, false, false
 	for _, token := range tokens {
 		if token.Text == "" && token.Kind != syntax.KindEOF {
 			switch token.Kind {
 			case syntax.KindNewline:
-				lineStart = true
+				lineStart, endOfHeader = true, false
+				if inSuite {
+					code, inSuite = append(code, fmt.Sprint(syntax.KindDedent)), false
+				}
 			case syntax.KindIndent:
 				elifs = append(elifs, 0)
 			case syntax.KindDedent:
@@ -94,6 +98,7 @@ func readProgram(src string) (code []string, comments map[string]int) {
 		}
 		for i, line := range strings.Split(gap, "\n") {
 			if _, comment, ok := strings.Cut(line, "#"); ok {
+				comment = strings.TrimSpace(comment)
 				comments[comment] = next
 				if i == 0 && end > 0 { // after code
 					comments[comment] = statement
@@ -101,6 +106,19 @@ func readProgram(src string) (code []string, comments map[string]int) {
 			}
 		}
 		statement, end = next, token.Span.End
+		if token.Text == ";" { // formatting puts what follows on its own line
+			statement++
+			continue
+		}
+		if lineStart {
+			inHeader = slices.Contains([]string{"if", "elif", "else", "for", "def"}, token.Text)
+		} else if endOfHeader { // a suite on the line of its header
+			code = append(code, fmt.Sprint(syntax.KindIndent))
+			inSuite = true
+			statement++
+		}
+		endOfHeader = inHeader && depth == 0 && token.Text == ":"
+		inHeader = inHeader && !endOfHeader
 		if lineStart && token.Text == "elif" {
 			code = append(code, "else", ":", fmt.Sprint(syntax.KindIndent))
 			token.Text = "if"
@@ -116,10 +134,27 @@ func readProgram(src string) (code []string, comments map[string]int) {
 			depth--
 		}
 		if token.Text != "," && token.Text != "(" && token.Text != ")" {
-			code = append(code, token.Text)
+			code = append(code, plainText(token))
 		}
 	}
 	return code, comments
+}
+
+// plainText returns the text of token. A string has one spelling, and without the
+// indentation of its lines, because that of a docstring changes.
+func plainText(token lexer.Token) string {
+	if token.Kind != syntax.KindString {
+		return token.Text
+	}
+	value, _, err := build.Unquote(strings.ReplaceAll(token.Text, "\r\n", "\n"))
+	if err != nil {
+		return token.Text
+	}
+	lines := strings.Split(value, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimSpace(line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 type randomSource struct {
@@ -141,6 +176,9 @@ func randomProgram(seed uint64) string {
 		r.WriteString(")\n")
 	}
 	r.block("", 2)
+	if r.IntN(4) == 0 {
+		return strings.ReplaceAll(r.String(), "\n", "\r\n")
+	}
 	return r.String()
 }
 
@@ -178,7 +216,7 @@ func (r *randomSource) tokens(depth int, text string) {
 
 // expr writes an expression that can have line breaks inside.
 func (r *randomSource) expr(depth int) {
-	atoms := []string{"a", "b", "1", `"s"`, "None"}
+	atoms := []string{"a", "b", "1", `"s"`, "None", "'''x\n  y\\\n\tz'''"}
 	if depth <= 0 {
 		r.WriteString(atoms[r.IntN(len(atoms))])
 		return
@@ -214,6 +252,11 @@ func (r *randomSource) block(indent string, depth int) {
 			r.WriteString([]string{"load(", "f("}[r.IntN(2)])
 			r.tokens(1, []string{`":b.bzl" , "z" , "y"`, `":a.bzl" , "x" , y = "x"`}[r.IntN(2)])
 			end(")")
+			continue
+		}
+		if r.IntN(8) == 0 { // a suite on the line of its header
+			r.WriteString([]string{"if a: ", "for x in a: ", "def f(): "}[r.IntN(3)])
+			end([]string{"pass", "'%s  s' % a", "x = 1; g()", "'''x\n\ty'''", "'a  b'; pass"}[r.IntN(5)])
 			continue
 		}
 		form := r.IntN(7)

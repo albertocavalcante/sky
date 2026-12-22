@@ -9,7 +9,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
-func TestVerifyOrder(t *testing.T) {
+func TestVerifyProgram(t *testing.T) {
 	for _, tc := range []struct {
 		name, src, out string
 		want           bool
@@ -26,7 +26,15 @@ func TestVerifyOrder(t *testing.T) {
 		{"parentheses", "x = not not a\n", "x = not (not a)\n", true},
 		{"lost call", "f()\n", "f\n", false},
 		{"integer", "x = 10\n", "x = 0x10\n", false},
-		{"octal", "x = 010\n", "x = 10\n", false},
+		{"syntax error in the result", "x = 1\n", "x = (\n", false},
+		// go.starlark.net does not read 010, so only the order counts.
+		{"unknown syntax", "x = 010\nload('m', 'b')\n", "x = 0o10\n\nload(\"m\", \"b\")\n", true},
+		{"unknown syntax, comment", "# c\n\nx = 010\n", "x = 0o10\n\n# c\n", true},
+		{"unknown syntax, load moved", "x = 010\nload('m', 'b')\n", "load(\"m\", \"b\")\n\nx = 0o10\n", false},
+		{"unknown syntax, loads sorted", "load('n', 'b')\nload('m', 'b')\nx = 010\n", "load('m', 'b')\nload('n', 'b')\nx = 010\n", false},
+		{"unknown syntax, statements moved", "a()\nb(010)\n", "b(010)\na()\n", false},
+		{"unknown syntax, operand of not", "x = (not a) == 010\n", "x = not a == 010\n", false},
+		{"no parser reads it", "x = $\n", "y = $\n", true},
 		{"float", "x = 1.5\n", "x = 1.25\n", false},
 		{"else and if", "if a:\n  b()\nelse:\n  if c:\n    d()\n  else:\n    if e:\n      f()\n", "if a:\n    b()\nelif c:\n    d()\nelif e:\n    f()\n", true},
 		{"else if", "if a:\n  b()\nelse if c:\n  d()\n", "if a:\n    b()\nelif c:\n    d()\n", true},
@@ -41,7 +49,7 @@ func TestVerifyOrder(t *testing.T) {
 		{"star in def", "def f(*, a): pass\n", "def f(a):\n    pass\n", false},
 		{"lost statement", "a()\nb()\n", "a()\n", false},
 	} {
-		err := verifyOrder([]byte(tc.src), []byte(tc.out), "test")
+		err := verifyProgram([]byte(tc.src), []byte(tc.out), "test", filekind.KindStarlark)
 		if (err == nil) != tc.want || err != nil && !errors.Is(err, ErrInvalidFormattedOutput) {
 			t.Errorf("%s: got %v", tc.name, err)
 		}

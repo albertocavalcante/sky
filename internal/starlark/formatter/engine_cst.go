@@ -97,13 +97,13 @@ func formatVerified(src []byte, path string, kind filekind.Kind, format cstPipel
 	if err := verifyCSTOutput(parsed.Root().Green(), src, out, path); err != nil {
 		return nil, err
 	}
-	if err := verifyNotBindings(src, out, path); err != nil {
-		return nil, err
+	if loadsFirst(kind) {
+		err = verifyNotBindings(src, out, path)
+	} else {
+		err = verifyProgram(src, out, path, kind)
 	}
-	if !loadsFirst(kind) {
-		if err := verifyOrder(src, out, path); err != nil {
-			return nil, err
-		}
+	if err != nil {
+		return nil, err
 	}
 	if len(out) == 0 {
 		return out, nil
