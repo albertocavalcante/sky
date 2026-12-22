@@ -5,16 +5,12 @@ go_library(
     srcs = [
         "config.go",
         "coverage.go",
-        "starlark.go",
         "strict.go",
         "toml.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/skyconfig",
     visibility = ["//:__subpackages__"],
-    deps = [
-        "@com_github_burntsushi_toml//:toml",
-        "@net_starlark_go//starlark",
-    ],
+    deps = ["@com_github_burntsushi_toml//:toml"],
 )
 
 go_test(

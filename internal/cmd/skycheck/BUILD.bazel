@@ -11,7 +11,7 @@ go_library(
     deps = [
         "//internal/cli",
         "//internal/sarifexport",
-        "//internal/skyconfig",
+        "//internal/skyconfig/loader",
         "//internal/starlark/builtins",
         "//internal/starlark/checker",
         "//internal/starlark/classifier",

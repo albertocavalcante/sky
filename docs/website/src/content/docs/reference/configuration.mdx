@@ -126,6 +126,8 @@ CLI flags always override config file settings:
 
 skylint searches upward for `.skylint.json`; when found, it wins over the unified config and skylint prints a notice. Otherwise, skylint discovers `sky.toml`, `config.sky`, or `sky.star` and uses its `[lint]` settings. An explicit `--config` selects a JSON file.
 
+The language server uses the same file, but it does not run `config.sky` or `sky.star`. With one of those, the editor shows the default rules. See [Style checks](/sky/lsp/#style-checks-skylint).
+
 ```json
 {
   "enable": ["all"],

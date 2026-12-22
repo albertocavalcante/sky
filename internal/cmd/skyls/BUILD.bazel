@@ -16,6 +16,9 @@ go_library(
 
 go_test(
     name = "skyls_test",
-    srcs = ["run_test.go"],
+    srcs = [
+        "deps_test.go",
+        "run_test.go",
+    ],
     embed = [":skyls"],
 )

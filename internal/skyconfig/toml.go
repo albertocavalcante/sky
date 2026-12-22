@@ -24,13 +24,12 @@ func LoadTOMLConfig(path string) (*Config, error) {
 	// fail_under) and would silently disable what the user meant to configure.
 	// BurntSushi matches keys case-insensitively, so check the keys as written
 	// against the exact-case key set instead of relying on Undecoded.
-	known := knownKeyPaths()
 	var keys []string
 	for _, k := range md.Keys() {
 		keys = append(keys, k.String())
 	}
-	if unknown := unknownKeys(keys, known); len(unknown) > 0 {
-		return nil, unknownKeysError(path, unknown, known)
+	if err := CheckKeys(path, keys); err != nil {
+		return nil, err
 	}
 
 	if err := ValidateCoverageThreshold(cfg.Test.Coverage.FailUnder); err != nil {

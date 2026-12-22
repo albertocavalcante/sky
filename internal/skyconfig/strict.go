@@ -36,6 +36,16 @@ func knownKeyPaths() []string {
 	return out
 }
 
+// CheckKeys returns an error that names the keys (dotted paths in file order) of
+// a config file that are not valid.
+func CheckKeys(file string, keys []string) error {
+	known := knownKeyPaths()
+	if unknown := unknownKeys(keys, known); len(unknown) > 0 {
+		return unknownKeysError(file, unknown, known)
+	}
+	return nil
+}
+
 // unknownKeys filters keys (dotted paths in file order) down to the unknown
 // ones, reporting only the top-most: a key below an unknown table is not
 // listed separately.

@@ -7,9 +7,10 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/cli",
-        "//internal/skyconfig",
+        "//internal/skyconfig/loader",
         "//internal/starlark/linter",
         "//internal/starlark/linter/buildtools",
+        "//internal/starlark/linter/lintconfig",
         "//internal/starlark/linter/sarifreport",
         "//internal/version",
     ],

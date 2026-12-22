@@ -10,6 +10,9 @@
 // Configuration can also be specified via:
 //   - SKY_CONFIG environment variable
 //   - --config flag on individual tools
+//
+// This package reads only TOML. Package loader also runs Starlark configs, and
+// is separate so that skyls does not link the interpreter.
 package skyconfig
 
 import (
@@ -169,31 +172,29 @@ func DefaultConfig() *Config {
 	}
 }
 
-// LoadConfig loads configuration from the specified path.
-// The format is auto-detected based on file extension.
-// Returns an error if the file doesn't exist or cannot be parsed.
-func LoadConfig(path string) (*Config, error) {
-	return LoadConfigWithTimeout(path, DefaultStarlarkTimeout)
-}
+// ErrStarlarkConfig is returned for a config that only package loader can read.
+var ErrStarlarkConfig = errors.New("a Starlark config has to be executed")
 
-// LoadConfigWithTimeout loads a config using the given Starlark execution limit.
-func LoadConfigWithTimeout(path string, timeout time.Duration) (*Config, error) {
+// LoadStaticConfig loads a config that is plain data. It never executes one:
+// for a Starlark file it returns ErrStarlarkConfig without reading the file.
+func LoadStaticConfig(path string) (*Config, error) {
 	ext := filepath.Ext(path)
 	switch ext {
 	case ".toml":
 		return LoadTOMLConfig(path)
 	case ".sky", ".star":
-		return LoadStarlarkConfig(path, timeout)
+		return nil, fmt.Errorf("%s: %w", path, ErrStarlarkConfig)
 	default:
 		return nil, fmt.Errorf("unsupported config file extension: %s (expected .sky, .star, or .toml)", ext)
 	}
 }
 
-// DiscoverConfig searches for a configuration file.
+// FindConfig returns the path of the config file for startDir, or "" if there is
+// none. It does not read the file.
 //
 // Resolution order:
 //  1. If SKY_CONFIG env var is set, use that path
-//  2. Walk up from startDir looking for config files
+//  2. Walk up from startDir to the git root looking for config files
 //
 // In each directory, config files are checked in this order:
 //   - config.sky (canonical Starlark)
@@ -201,35 +202,24 @@ func LoadConfigWithTimeout(path string, timeout time.Duration) (*Config, error) 
 //   - sky.toml (TOML)
 //
 // If multiple config files exist in the same directory, an error is returned.
-// Returns the loaded config, the path to the config file, and any error.
-// If no config is found, returns (DefaultConfig(), "", nil).
-func DiscoverConfig(startDir string) (*Config, string, error) {
-	return DiscoverConfigWithTimeout(startDir, DefaultStarlarkTimeout)
-}
-
-// DiscoverConfigWithTimeout discovers and loads a config with an execution limit.
-func DiscoverConfigWithTimeout(startDir string, timeout time.Duration) (*Config, string, error) {
+func FindConfig(startDir string) (string, error) {
 	// Check environment variable first
 	if envPath := os.Getenv(EnvConfig); envPath != "" {
-		cfg, err := LoadConfigWithTimeout(envPath, timeout)
-		if err != nil {
-			return nil, "", fmt.Errorf("loading config from %s: %w", EnvConfig, err)
-		}
-		return cfg, envPath, nil
+		return envPath, nil
 	}
 
 	if startDir == "" {
 		var err error
 		startDir, err = os.Getwd()
 		if err != nil {
-			return nil, "", fmt.Errorf("getting working directory: %w", err)
+			return "", fmt.Errorf("getting working directory: %w", err)
 		}
 	}
 
 	// Make path absolute
 	absDir, err := filepath.Abs(startDir)
 	if err != nil {
-		return nil, "", fmt.Errorf("resolving path: %w", err)
+		return "", fmt.Errorf("resolving path: %w", err)
 	}
 
 	// Find git root to limit search
@@ -240,33 +230,22 @@ func DiscoverConfigWithTimeout(startDir string, timeout time.Duration) (*Config,
 	for {
 		// Check for config files in this directory
 		configPath, err := findConfigInDir(dir)
-		if err != nil {
-			return nil, "", err
-		}
-
-		if configPath != "" {
-			cfg, err := LoadConfigWithTimeout(configPath, timeout)
-			if err != nil {
-				return nil, "", err
-			}
-			return cfg, configPath, nil
+		if err != nil || configPath != "" {
+			return configPath, err
 		}
 
 		// Stop at git root
 		if gitRoot != "" && dir == gitRoot {
-			break
+			return "", nil
 		}
 
 		// Move to parent
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			break // reached filesystem root
+			return "", nil // reached filesystem root
 		}
 		dir = parent
 	}
-
-	// No config found, return defaults
-	return DefaultConfig(), "", nil
 }
 
 // findConfigInDir looks for config files in a directory.
