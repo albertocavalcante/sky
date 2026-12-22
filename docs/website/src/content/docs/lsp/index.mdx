@@ -21,7 +21,7 @@ import { Aside, Tabs, TabItem, Card, CardGrid } from '@astrojs/starlight/compone
     Autocomplete for keywords, builtins, modules, and document symbols. Context-aware suggestions.
   </Card>
   <Card title="Hover" icon="information">
-    Documentation on hover for functions and variables defined in the current file. Default expressions are truncated to 80 Unicode characters in hover signatures.
+    Documentation on hover for functions and variables defined in the current file. Default expressions are truncated to 80 Unicode characters in hover signatures. Signatures include type annotations, an extension that is not in the Starlark spec, in files whose dialect has them.
   </Card>
   <Card title="Formatting" icon="document">
     Format documents using buildifier-compatible formatting via skyfmt.

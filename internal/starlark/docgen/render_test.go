@@ -56,7 +56,7 @@ func TestDefaultsRenderedFaithfully(t *testing.T) {
 	}
 	for _, tc := range tests {
 		doc := extract(t, "def f("+tc.src+"):\n    pass\n")
-		got := buildSignature(doc.Functions[0])
+		got := Signature(doc.Functions[0])
 		if want := "def f(" + tc.want + ")"; got != want {
 			t.Errorf("%s: signature = %q, want %q", tc.src, got, want)
 		}
@@ -65,7 +65,7 @@ func TestDefaultsRenderedFaithfully(t *testing.T) {
 
 func TestBareStarParam(t *testing.T) {
 	doc := extract(t, "def f(a, *, b=1):\n    pass\n")
-	if got, want := buildSignature(doc.Functions[0]), "def f(a, *, b=1)"; got != want {
+	if got, want := Signature(doc.Functions[0]), "def f(a, *, b=1)"; got != want {
 		t.Errorf("signature = %q, want %q", got, want)
 	}
 }

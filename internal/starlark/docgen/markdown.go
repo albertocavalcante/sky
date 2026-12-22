@@ -120,7 +120,7 @@ func renderFunctionMarkdown(w io.Writer, fn FunctionDoc, opts MarkdownOptions) {
 	writef(w, "### %s\n\n", mdfence.Code(fn.Name))
 
 	// Signature
-	sig := buildSignature(fn)
+	sig := Signature(fn)
 	writeCode(w, sig)
 
 	// Source link
@@ -138,8 +138,8 @@ func renderFunctionMarkdown(w io.Writer, fn FunctionDoc, opts MarkdownOptions) {
 	writeln(w, "---\n")
 }
 
-// buildSignature builds a function signature string.
-func buildSignature(fn FunctionDoc) string {
+// Signature returns the signature of fn, with the types that the source writes.
+func Signature(fn FunctionDoc) string {
 	var params []string
 	for _, p := range fn.Params {
 		param, equals := p.Name, "="

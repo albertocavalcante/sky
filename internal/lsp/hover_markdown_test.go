@@ -10,6 +10,9 @@ import (
 func TestFunctionHoverMarkdownRegression(t *testing.T) {
 	fn := docgen.FunctionDoc{Name: "f", Params: []docgen.ParamDoc{{Name: "z", Default: strings.Repeat("a", 200), HasDefault: true}, {Name: "a", Default: "```", HasDefault: true}}, Parsed: &docgen.ParsedDocstring{Summary: "<name> List<T> <script> `code`", Args: map[string]string{"a": "A", "z": "Z", "extra": "E"}, Example: "print(\"```\")"}}
 	first := formatFunctionHover(fn)
+	if len(fn.Params[0].Default) != 200 {
+		t.Error("formatFunctionHover changed its argument")
+	}
 	for i := 0; i < 50; i++ {
 		if got := formatFunctionHover(fn); got != first {
 			t.Fatal("nondeterministic output")

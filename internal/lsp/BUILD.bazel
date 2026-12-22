@@ -77,6 +77,7 @@ go_test(
         "document_cache_test.go",
         "formatting_kind_test.go",
         "hover_markdown_test.go",
+        "hover_types_test.go",
         "inlayhints_integration_test.go",
         "inlayhints_test.go",
         "jsonrpc_limits_test.go",
