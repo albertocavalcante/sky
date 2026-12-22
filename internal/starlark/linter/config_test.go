@@ -389,16 +389,17 @@ func TestConfig_ApplyToRegistry_All(t *testing.T) {
 	}{
 		{"enable after disable all", []string{"a1"}, []string{"all"}, []string{"a1"}},
 		{"enable a category after disable all", []string{"b"}, []string{"all"}, []string{"b1", "b2"}},
-		{"disable after enable all", []string{"all"}, []string{"a1"}, []string{"b1", "b2"}},
 		{"disable wins for one name", []string{"a1", "b1"}, []string{"all", "a1"}, []string{"b1"}},
 		{"disable all only", nil, []string{"all"}, nil},
 		{"all in both", []string{"all"}, []string{"all"}, nil},
 		{"no all", []string{"b1"}, []string{"a1"}, []string{"b1", "b2"}},
+		{"disable after enable all, which includes rules off by default", []string{"all"}, []string{"a1"}, []string{"b1", "b2", "off"}},
+		{"enable a rule off by default", []string{"off"}, []string{"all"}, []string{"off"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			registry := NewRegistry()
 			run := func(*Pass) (any, error) { return nil, nil }
-			if err := registry.Register(&Rule{Name: "a1", Doc: "a1", Category: "a", Run: run}, &Rule{Name: "b1", Doc: "b1", Category: "b", Run: run}, &Rule{Name: "b2", Doc: "b2", Category: "b", Run: run}); err != nil {
+			if err := registry.Register(&Rule{Name: "a1", Doc: "a1", Category: "a", Run: run}, &Rule{Name: "b1", Doc: "b1", Category: "b", Run: run}, &Rule{Name: "b2", Doc: "b2", Category: "b", Run: run}, &Rule{Name: "off", Doc: "off", Category: "c", DisabledByDefault: true, Run: run}); err != nil {
 				t.Fatal(err)
 			}
 			if err := (&Config{Enable: tt.enable, Disable: tt.disable}).ApplyToRegistry(registry); err != nil {

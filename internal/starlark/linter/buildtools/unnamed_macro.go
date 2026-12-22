@@ -2,86 +2,133 @@ package buildtools
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/bazelbuild/buildtools/build"
 	"github.com/bazelbuild/buildtools/warn"
 )
 
+type unnamedMacroCheck func(*build.File, *warn.FileReader) []*warn.LinterFinding
+
 var macroReason = regexp.MustCompile(`another macro "[^"]*" on line \d+\.`)
 
-// unnamedMacroFindings runs the unnamed-macro check and makes its messages
-// stable. Upstream says why a function is a macro by naming one of its calls
-// to a rule or macro, chosen in map order; the first in the source is named
-// here.
+// unnamedMacroFindings runs the unnamed-macro check and makes its result
+// stable. Upstream walks the calls of a function in map order. That decides
+// which call its message cites and, when functions call each other, whether it
+// sees that a function is a macro.
 //
-// To learn which calls are to rules or macros, it runs the check again with
-// an extra function for each call, which the check reports if they are.
-func unnamedMacroFindings(f *build.File, reader *warn.FileReader, check func(*build.File, *warn.FileReader) []*warn.LinterFinding) []*warn.LinterFinding {
-	found := check(f, reader)
-	if len(found) == 0 {
-		return found
+// So the check runs on functions with one call each, which leaves no order to
+// depend on, and the message cites the first call to a rule or macro in the
+// source.
+func unnamedMacroFindings(f *build.File, reader *warn.FileReader, check unnamedMacroCheck) []*warn.LinterFinding {
+	// Upstream is always right about the first function it looks at, so an
+	// empty result can be trusted.
+	if len(check(f, reader)) == 0 {
+		return nil
 	}
-	byStart := make(map[int]*warn.LinterFinding, len(found))
-	for _, finding := range found {
-		byStart[finding.Start.Byte] = finding
-	}
+	macros := macroNames(f, reader, check)
 
-	type probe struct {
-		finding *warn.LinterFinding
-		callee  string
-		line    int
-	}
-	var probes []probe
-	probed := *f
-	probed.Stmt = append([]build.Expr{}, f.Stmt...)
+	const someRule = "some rule"
+	reasons := make(map[string]string) // by function name
+	simple := *f
+	simple.Stmt = []build.Expr{ruleDeclaration(someRule)}
 	for _, stmt := range f.Stmt {
 		def, ok := stmt.(*build.DefStmt)
 		if !ok {
 			continue
 		}
-		start, _ := def.Span()
-		finding := byStart[start.Byte]
-		if finding == nil {
-			continue
-		}
-		seen := map[string]bool{def.Name: true} // recursion is not a reason
+		callee, reason := "no rule", ""
 		build.Walk(def, func(expr build.Expr, _ []build.Expr) {
 			call, ok := expr.(*build.CallExpr)
-			if !ok {
+			if !ok || reason != "" {
 				return
 			}
-			callee := calleeName(call)
-			if callee == "" || seen[callee] {
-				return
+			// Recursion is not a reason.
+			if name := calleeName(call); name != def.Name && macros[name] {
+				start, _ := call.Span()
+				callee, reason = someRule, fmt.Sprintf("another macro %q on line %d.", name, start.Line)
 			}
-			seen[callee] = true
-			start, _ := call.Span()
-			probes = append(probes, probe{finding, callee, start.Line})
-			// The negative offset identifies the probe's finding.
-			probed.Stmt = append(probed.Stmt, &build.DefStmt{
-				Name: fmt.Sprintf("probe %d", len(probes)),
-				Function: build.Function{
-					StartPos: build.Position{Byte: -len(probes)},
-					Body:     []build.Expr{&build.CallExpr{X: call.X}},
-				},
-			})
 		})
+		reasons[def.Name] = reason
+		simpleDef := *def
+		simpleDef.Body = []build.Expr{&build.CallExpr{X: &build.Ident{Name: callee}}}
+		simple.Stmt = append(simple.Stmt, &simpleDef)
 	}
 
-	isMacro := make(map[int]bool)
-	for _, finding := range check(&probed, reader) {
-		isMacro[-finding.Start.Byte] = true
-	}
-	named := make(map[*warn.LinterFinding]bool)
-	for i, p := range probes {
-		if isMacro[i+1] && !named[p.finding] {
-			named[p.finding] = true
-			reason := fmt.Sprintf("another macro %q on line %d.", p.callee, p.line)
-			p.finding.Message = macroReason.ReplaceAllLiteralString(p.finding.Message, reason)
-		}
+	found := check(&simple, reader)
+	for _, finding := range found {
+		name := strings.SplitN(finding.Message, `"`, 3)[1]
+		finding.Message = macroReason.ReplaceAllLiteralString(finding.Message, reasons[name])
 	}
 	return found
+}
+
+// macroNames returns the rules and macros among the functions that f defines
+// or calls, named as in calleeName. The check reports an extra function for
+// each name, which only calls that name, if the name is a rule or macro. One
+// run can miss functions that call each other, so the names found are declared
+// as rules for the next run, until a run finds no more.
+func macroNames(f *build.File, reader *warn.FileReader, check unnamedMacroCheck) map[string]bool {
+	callees := make(map[string]build.Expr)
+	defined := make(map[string]bool)
+	for _, stmt := range f.Stmt {
+		def, ok := stmt.(*build.DefStmt)
+		if !ok {
+			continue
+		}
+		defined[def.Name] = true
+		callees[def.Name] = &build.Ident{Name: def.Name}
+		build.Walk(def, func(expr build.Expr, _ []build.Expr) {
+			if call, ok := expr.(*build.CallExpr); ok {
+				if name := calleeName(call); name != "" {
+					callees[name] = call.X
+				}
+			}
+		})
+	}
+	names := slices.Sorted(maps.Keys(callees))
+
+	macros := make(map[string]bool)
+	for {
+		probed := *f
+		probed.Stmt = slices.Clone(f.Stmt)
+		for i, name := range names {
+			if macros[name] {
+				if defined[name] {
+					probed.Stmt = append(probed.Stmt, ruleDeclaration(name))
+				}
+				continue
+			}
+			probed.Stmt = append(probed.Stmt, &build.DefStmt{
+				Name: fmt.Sprintf("probe %d", i),
+				Function: build.Function{
+					StartPos: build.Position{Byte: -1 - i}, // identifies the probe
+					Body:     []build.Expr{&build.CallExpr{X: callees[name]}},
+				},
+			})
+		}
+		before := len(macros)
+		for _, finding := range check(&probed, reader) {
+			if start := finding.Start.Byte; start < 0 {
+				macros[names[-1-start]] = true
+			}
+		}
+		if len(macros) == before {
+			return macros
+		}
+	}
+}
+
+// ruleDeclaration returns the statement name = rule().
+func ruleDeclaration(name string) build.Expr {
+	return &build.AssignExpr{
+		LHS: &build.Ident{Name: name},
+		Op:  "=",
+		RHS: &build.CallExpr{X: &build.Ident{Name: "rule"}},
+	}
 }
 
 // calleeName returns the name of a call as upstream's message writes it: a
