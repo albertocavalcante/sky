@@ -102,6 +102,49 @@ func TestInvalidTestParamsAreErrors(t *testing.T) {
 	}
 }
 
+func TestInvalidTestMetaIsAnError(t *testing.T) {
+	for _, tc := range []struct{ name, meta, want string }{
+		{"invalid container", `[1]`, "__test_meta__ must be a dict, got list"},
+		{"non-string test name", `{1: {"skip": True}}`, "test name string, got int"},
+		{"unknown test", `{"test_gone": {"skip": True}}`, `unknown test "test_gone"`},
+		{"non-dict options", `{"test_a": "skip"}`, `__test_meta__["test_a"] must be a dict, got string`},
+		{"skip number", `{"test_a": {"skip": 1}}`, "skip must be a bool or a reason string, got int"},
+		{"skip None", `{"test_a": {"skip": None}}`, "skip must be a bool or a reason string, got NoneType"},
+		{"xfail list", `{"test_a": {"xfail": ["bug"]}}`, "xfail must be a bool or a reason string, got list"},
+		{"markers tuple", `{"test_a": {"markers": ("slow",)}}`, "markers must be a list, got tuple"},
+		{"markers string", `{"test_a": {"markers": "slow"}}`, "markers must be a list, got string"},
+		{"non-string marker", `{"test_a": {"markers": ["slow", 1]}}`, "marker 1 must be a string, got int"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "__test_meta__ = " + tc.meta + "\ndef test_a():\n    pass\n"
+			_, err := New(DefaultOptions()).RunFile("meta.star", []byte(src))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error=%v, want mentioning %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidTestMetaLoads(t *testing.T) {
+	for _, meta := range []string{
+		`{}`,
+		`{"test_a": {}}`,
+		`{"test_a": {"skip": False, "xfail": False, "markers": []}}`,
+		// RFC-001 proposes skip_if and timeout: an unsupported option is ignored,
+		// like an extra key in a __test_params__ case.
+		`{"test_a": {"skip_if": "os != 'linux'", "timeout": 60}}`,
+		// Naming a test that a filter leaves out is not a mistake.
+		`{"test_b": {"skip": True}}`,
+	} {
+		opts := DefaultOptions()
+		opts.TestNames = []string{"test_a"}
+		res := runSrc(t, "meta.star", "__test_meta__ = "+meta+"\ndef test_a():\n    pass\ndef test_b():\n    pass\n", opts)
+		if len(res.Tests) != 1 || !res.Tests[0].Passed || res.Tests[0].Skipped || res.Tests[0].XFail {
+			t.Errorf("%s: got %+v, want test_a to pass", meta, res.Tests)
+		}
+	}
+}
+
 func TestJUnitDurationsUseDecimal(t *testing.T) {
 	result := &RunResult{Duration: 20750 * time.Nanosecond, Files: []FileResult{{File: "f.star", Duration: 20750 * time.Nanosecond, Tests: []TestResult{{Name: "test_a", Passed: true, Duration: 20750 * time.Nanosecond}}}}}
 	var out bytes.Buffer

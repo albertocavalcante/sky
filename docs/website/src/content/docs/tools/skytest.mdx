@@ -173,6 +173,10 @@ the body succeeds, it is reported as `XPASS` and fails the run. `xfail` covers
 only the test body: an error in `setup()`, `teardown()` or a fixture, including
 a fixture that does not exist, still fails the run.
 
+A malformed entry is an error with exit code 2: a test name that the file does
+not define, or a value of the wrong type, such as a tuple for `markers`. Keys
+that are not in the table are ignored.
+
 ## Assert Module
 
 skytest provides a built-in `assert` module with the following functions:

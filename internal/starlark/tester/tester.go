@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -455,7 +456,10 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	}
 
 	// Extract __test_meta__ for markers, skip, xfail
-	testMeta := r.extractTestMeta(globals)
+	testMeta, err := r.extractTestMeta(globals, testFuncs)
+	if err != nil {
+		return nil, err
+	}
 
 	// Look for setup and teardown
 	setupFn, _ := globals["setup"].(*starlark.Function)
@@ -763,70 +767,70 @@ type TestMeta struct {
 }
 
 // extractTestMeta extracts __test_meta__ from globals.
-// Returns a map from test name to metadata.
-func (r *Runner) extractTestMeta(globals starlark.StringDict) map[string]TestMeta {
+// Returns a map from test name to metadata. A malformed entry is an error, but
+// an unsupported option is ignored.
+func (r *Runner) extractTestMeta(globals starlark.StringDict, testFuncs []string) (map[string]TestMeta, error) {
 	result := make(map[string]TestMeta)
-
 	metaVal, ok := globals["__test_meta__"]
 	if !ok {
-		return result
+		return result, nil
 	}
-
 	metaDict, ok := metaVal.(*starlark.Dict)
 	if !ok {
-		return result
+		return nil, fmt.Errorf("__test_meta__ must be a dict, got %s", metaVal.Type())
 	}
-
 	for _, item := range metaDict.Items() {
 		testName, ok := starlark.AsString(item[0])
 		if !ok {
-			continue
+			return nil, fmt.Errorf("__test_meta__ key must be a test name string, got %s", item[0].Type())
 		}
-
-		testMetaDict, ok := item[1].(*starlark.Dict)
+		if !slices.Contains(testFuncs, testName) {
+			return nil, fmt.Errorf("__test_meta__: unknown test %q", testName)
+		}
+		options, ok := item[1].(*starlark.Dict)
 		if !ok {
-			continue
+			return nil, fmt.Errorf("__test_meta__[%q] must be a dict, got %s", testName, item[1].Type())
 		}
-
-		meta := TestMeta{}
-
-		// Check for "skip" key
-		if skipVal, found, _ := testMetaDict.Get(starlark.String("skip")); found {
-			switch v := skipVal.(type) {
-			case starlark.Bool:
-				meta.Skip = bool(v)
-			case starlark.String:
-				meta.Skip = true
-				meta.SkipReason = string(v)
+		var meta TestMeta
+		var err error
+		if meta.Skip, meta.SkipReason, err = flagOrReason(options, "skip"); err != nil {
+			return nil, fmt.Errorf("__test_meta__[%q] %w", testName, err)
+		}
+		if meta.XFail, meta.XFailReason, err = flagOrReason(options, "xfail"); err != nil {
+			return nil, fmt.Errorf("__test_meta__[%q] %w", testName, err)
+		}
+		if markersVal, found, _ := options.Get(starlark.String("markers")); found {
+			markers, ok := markersVal.(*starlark.List)
+			if !ok {
+				return nil, fmt.Errorf("__test_meta__[%q] markers must be a list, got %s", testName, markersVal.Type())
 			}
-		}
-
-		// Check for "xfail" key
-		if xfailVal, found, _ := testMetaDict.Get(starlark.String("xfail")); found {
-			switch v := xfailVal.(type) {
-			case starlark.Bool:
-				meta.XFail = bool(v)
-			case starlark.String:
-				meta.XFail = true
-				meta.XFailReason = string(v)
-			}
-		}
-
-		// Check for "markers" key
-		if markersVal, found, _ := testMetaDict.Get(starlark.String("markers")); found {
-			if markersList, ok := markersVal.(*starlark.List); ok {
-				for i := 0; i < markersList.Len(); i++ {
-					if marker, ok := starlark.AsString(markersList.Index(i)); ok {
-						meta.Markers = append(meta.Markers, marker)
-					}
+			for idx := 0; idx < markers.Len(); idx++ {
+				marker, ok := starlark.AsString(markers.Index(idx))
+				if !ok {
+					return nil, fmt.Errorf("__test_meta__[%q] marker %d must be a string, got %s", testName, idx, markers.Index(idx).Type())
 				}
+				meta.Markers = append(meta.Markers, marker)
 			}
 		}
-
 		result[testName] = meta
 	}
+	return result, nil
+}
 
-	return result
+// flagOrReason reads an option that is a bool, or a string that sets it and
+// gives the reason.
+func flagOrReason(options *starlark.Dict, key string) (set bool, reason string, err error) {
+	val, found, _ := options.Get(starlark.String(key))
+	if !found {
+		return false, "", nil
+	}
+	switch v := val.(type) {
+	case starlark.Bool:
+		return bool(v), "", nil
+	case starlark.String:
+		return true, string(v), nil
+	}
+	return false, "", fmt.Errorf("%s must be a bool or a reason string, got %s", key, val.Type())
 }
 
 // matchesMarkerFilter checks if a test matches the marker filter.
