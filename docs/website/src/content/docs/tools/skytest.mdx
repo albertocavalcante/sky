@@ -278,11 +278,19 @@ def test_fetch(mock):
     assert.eq(mock.call_count(fake), 2)
 ```
 
-`called_with` compares arguments with `==`, so dictionary order does not matter,
-`1` matches `1.0`, and a function matches only itself. The order of keyword
-arguments does not matter. If several definitions match, the last one wins.
-Arguments that `==` cannot compare, such as a list that contains itself, make
-the call fail.
+`called_with` compares arguments with `==`, when the mock is called:
+
+- Dictionary order does not matter, and `1` matches `1.0`.
+- A function matches only itself. A method such as `items.append` is a new value
+  each time it is read, so store it in a variable to match it.
+- A list or dictionary that changes after `called_with` is compared in its
+  changed state.
+- Arguments that `==` cannot compare make the call fail, even if they are the
+  same object. Examples are a list that contains itself and values nested more
+  than about 10 levels deep.
+
+The order of keyword arguments does not matter. If several definitions match,
+the last one wins.
 
 ## Output Formats
 

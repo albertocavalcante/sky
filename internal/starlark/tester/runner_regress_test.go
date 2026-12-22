@@ -177,6 +177,38 @@ func TestMockCalledWithComparesValues(t *testing.T) {
     when(m).then_return("default")
     assert.eq(m(1), "one")
     assert.eq(m(2), "default")`},
+		{"argument count", `
+    when(m).called_with(1).then_return("stub")
+    assert.eq(m(1), "stub")
+    assert.eq(m(1, 2), "real")
+    assert.eq(m(), "real")`},
+		{"bound method is a new value each time", `
+    l = []
+    f = l.append
+    when(m).called_with(f).then_return("stub")
+    assert.eq(m(f), "stub")
+    assert.eq(m(l.append), "real")`},
+		{"argument changed after called_with", `
+    l = [1]
+    when(m).called_with(l).then_return("stub")
+    l.append(2)
+    assert.eq(m([1]), "real")
+    assert.eq(m([1, 2]), "stub")`},
+		{"calls keep their keyword order", `
+    when(m).called_with(x = 1, y = 2).then_return("stub")
+    assert.eq(m(y = 2, x = 1), "stub")
+    assert.eq(mock.calls(m)[0]["kwargs"].keys(), ["y", "x"])`},
+		{"cyclic keyword value is an error", `
+    c = []
+    c.append(c)
+    when(m).called_with(k = c).then_return("stub")
+    assert.fails(lambda: m(k = c), "comparison exceeded maximum recursion depth")`},
+		{"deep nesting is an error for the same object", `
+    deep = []
+    for _ in range(12):
+        deep = [deep]
+    when(m).called_with(deep).then_return("stub")
+    assert.fails(lambda: m(deep), "comparison exceeded maximum recursion depth")`},
 		{"cyclic argument is an error", `
     def cyclic():
         x = []
