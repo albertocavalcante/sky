@@ -1,8 +1,10 @@
 package tester
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -85,6 +87,88 @@ func TestCoverageDoesNotRecordLineZero(t *testing.T) {
 	for _, fc := range r.CoverageReport().Files {
 		if _, ok := fc.Lines.Hits[0]; ok {
 			t.Fatalf("line zero in %s: %v", fc.Path, fc.Lines.Hits)
+		}
+	}
+}
+
+func TestCoverageAssignmentOnlyBranchAndUncalledNested(t *testing.T) {
+	src := "def test_branch():\n    def nested():\n        unseen = 3\n        return unseen\n    if bool(1):\n        hit = 1\n    else:\n        miss = 2\n    assert.eq(hit, 1)\n"
+	r := covRun(t, "", "branches.star", src, DefaultOptions())
+	fc := r.CoverageReport().GetFile("branches.star")
+	if fc == nil {
+		t.Fatal("missing file coverage")
+	}
+	for _, tc := range []struct {
+		line    int
+		covered bool
+	}{{3, false}, {4, false}, {6, true}, {8, false}} {
+		n, ok := fc.Lines.Hits[tc.line]
+		if !ok || (n > 0) != tc.covered {
+			t.Errorf("line %d hits=%d present=%v; want covered=%v, all=%v", tc.line, n, ok, tc.covered, fc.Lines.Hits)
+		}
+	}
+}
+
+func TestCoverageLargeFunctionIncludesLateStatements(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("def test_large():\n")
+	for i := 0; i < 5000; i++ {
+		fmt.Fprintf(&src, "    v = %d\n", i)
+	}
+	src.WriteString("    assert.eq(v, 4999)\n")
+	r := covRun(t, "", "large.star", src.String(), DefaultOptions())
+	fc := r.CoverageReport().GetFile("large.star")
+	if fc == nil || fc.Lines.Hits[5001] == 0 || fc.Lines.Hits[5002] == 0 {
+		t.Fatalf("late statement lines missing: %+v", fc)
+	}
+}
+
+func TestCoverageTracksLoadedModuleStatements(t *testing.T) {
+	dir := t.TempDir()
+	module := filepath.Join(dir, "helper.star")
+	test := filepath.Join(dir, "test.star")
+	src := "def helper():\n    if bool(1):\n        hit = 1\n    else:\n        miss = 2\n    return hit\n"
+	if err := os.WriteFile(module, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+	r := covRun(t, dir, test, "load(\"helper.star\", \"helper\")\ndef test_load():\n    assert.eq(helper(), 1)\n", DefaultOptions())
+	// The loader canonicalizes symlinks, including macOS /var -> /private/var.
+	resolved, err := filepath.EvalSymlinks(module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc := r.CoverageReport().GetFile(resolved)
+	if fc == nil {
+		t.Fatalf("missing loaded module %q: %v", resolved, r.CoverageReport().FilePaths())
+	}
+	if fc.Lines.Hits[3] == 0 {
+		t.Errorf("executed assignment not covered: %v", fc.Lines.Hits)
+	}
+	if n, ok := fc.Lines.Hits[5]; !ok || n != 0 {
+		t.Errorf("untaken assignment missing: %v", fc.Lines.Hits)
+	}
+}
+
+func TestCoverageDoesNotChangeTestResults(t *testing.T) {
+	src := []byte("def test_value():\n    x = 2\n    assert.eq(x * 3, 6)\n")
+	for _, enabled := range []bool{false, true} {
+		opts := DefaultOptions()
+		opts.Coverage = enabled
+		result, err := New(opts).RunFile("semantics.star", src)
+		if err != nil || result == nil || len(result.Tests) != 1 || !result.Tests[0].Passed {
+			t.Fatalf("coverage=%v result=%+v error=%v", enabled, result, err)
+		}
+	}
+}
+
+func TestCoveragePreservesBOMHandling(t *testing.T) {
+	src := []byte("\xef\xbb\xbfdef test_bom():\n    assert.eq(1, 1)\n")
+	for _, enabled := range []bool{false, true} {
+		opts := DefaultOptions()
+		opts.Coverage = enabled
+		result, err := New(opts).RunFile("bom.star", src)
+		if err != nil || result == nil || len(result.Tests) != 1 || !result.Tests[0].Passed {
+			t.Fatalf("coverage=%v: result=%+v, error=%v", enabled, result, err)
 		}
 	}
 }

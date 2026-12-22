@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -186,9 +185,7 @@ type Options struct {
 	// Verbose enables verbose output.
 	Verbose bool
 
-	// Coverage enables coverage collection.
-	// EXPERIMENTAL: Requires starlark-go-x with OnExec hook.
-	// TODO(upstream): Remove experimental note once OnExec is merged upstream.
+	// Coverage counts the statements that run, by line.
 	Coverage bool
 
 	// CoverageCollector is the collector to use for coverage.
@@ -260,8 +257,7 @@ type Runner struct {
 	stubs    stubLog
 	load     func(*starlark.Thread, string) (starlark.StringDict, error)
 
-	covMu   sync.Mutex
-	covSeen map[covFuncKey]bool
+	covered map[string]string // report path of each file of this run that counts in coverage
 }
 
 // New creates a new test runner.
@@ -342,7 +338,7 @@ func (r *Runner) execFile(thread *starlark.Thread, filename string, src []byte, 
 		timer := time.AfterFunc(r.opts.Timeout, func() { thread.Cancel(fmt.Sprintf("test timeout after %s", r.opts.Timeout)) })
 		defer timer.Stop()
 	}
-	globals, err := starlark.ExecFile(thread, filename, source.WithoutBOM(src), predeclared)
+	globals, err := r.execModule(thread, filename, source.WithoutBOM(src), predeclared)
 	return globals, r.stubs.take(err)
 }
 
@@ -369,6 +365,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	start := time.Now()
 	r.output.Reset()
 	r.stubs = stubLog{}
+	r.covered = make(map[string]string)
 	result = &FileResult{File: filename}
 
 	// Build predeclared with assert module
@@ -394,16 +391,12 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	// Parse and execute the file
 	thread := &starlark.Thread{Name: filename, Print: r.capturePrint, Load: r.load}
 
-	// EXPERIMENTAL: Enable coverage collection via OnExec hook.
-	// This only works when starlark-go-x replace directive is enabled in go.mod.
-	// TODO(upstream): Simplify once OnExec is merged upstream.
 	r.setupCoverageHook(thread)
 
 	globals, err := r.execFile(thread, filename, src, predeclared)
 	if err != nil {
 		return nil, fmt.Errorf("executing %s: %w", filename, err)
 	}
-	r.registerGlobalsCoverage(globals)
 	result.Output = r.output.String()
 
 	// Find test functions
@@ -559,7 +552,6 @@ func (r *Runner) loadConftestFixtures(filename string, predeclared starlark.Stri
 		if err != nil {
 			return nil, fmt.Errorf("executing conftest %s: %w", conftestPath, err)
 		}
-		r.registerGlobalsCoverage(globals)
 
 		// Extract fixtures from conftest
 		conftestFixtures := FindFixtures(globals)
@@ -698,7 +690,6 @@ func (r *Runner) loadPreludes(basePredeclared starlark.StringDict) (starlark.Str
 		if err != nil {
 			return nil, fmt.Errorf("executing prelude %s: %w", preludePath, err)
 		}
-		r.registerGlobalsCoverage(globals)
 
 		// Add prelude globals to combined (later preludes can shadow earlier ones)
 		for k, v := range globals {
@@ -905,7 +896,7 @@ func (r *Runner) runSingleTest(
 	defer r.cancelThreadOnContext(testThread)()
 	defer func() { result.Output = output.String() }()
 
-	// EXPERIMENTAL: Enable coverage collection for this test thread
+	// Enable coverage collection for this test thread
 	r.setupCoverageHook(testThread)
 
 	// Set up snapshot manager in thread local storage
@@ -1071,7 +1062,7 @@ func (r *Runner) runParametrizedTest(
 	defer r.cancelThreadOnContext(testThread)()
 	defer func() { result.Output = output.String() }()
 
-	// EXPERIMENTAL: Enable coverage collection for this test thread
+	// Enable coverage collection for this test thread
 	r.setupCoverageHook(testThread)
 
 	// Set up snapshot manager in thread local storage

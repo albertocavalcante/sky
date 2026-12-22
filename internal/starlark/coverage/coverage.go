@@ -1,9 +1,7 @@
 // Package coverage provides code coverage tracking for Starlark execution.
 //
-// This package defines the coverage data structures and the API required
-// from starlark-go-x for instrumentation. The actual instrumentation is
-// not yet implemented in starlark-go-x, but this package serves as the
-// specification for what changes are needed.
+// The tester records compiler-emitted statement entries through the
+// starlark-go-x instrumentation API. Reports aggregate hits by source line.
 package coverage
 
 import (

@@ -422,12 +422,9 @@ func (r *Runner) newModuleLoader(paths *loadPaths, predeclared starlark.StringDi
 				running = append(running, real)
 				// Reuse the importing thread so its timeout and output also apply to
 				// nested module initialization. Execution remains synchronous.
-				m.globals, m.err = starlark.ExecFile(parent, real, src, predeclared)
+				m.globals, m.err = r.execModule(parent, real, src, predeclared)
 				m.err = r.stubs.take(m.err)
 				running = running[:len(running)-1]
-				if m.err == nil {
-					r.registerGlobalsCoverage(m.globals)
-				}
 				m.done = true
 			}
 		}

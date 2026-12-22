@@ -105,9 +105,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.DurationVar(&timeoutFlag, "timeout", 0, "timeout per test (0 disables; default: from config or 30s)")
 	fs.BoolVar(&bailFlag, "bail", false, "stop on first test failure")
 	fs.BoolVar(&bailFlag, "x", false, "stop on first test failure (short for --bail)")
-	// EXPERIMENTAL: Coverage collection requires starlark-go-x with OnExec hook.
-	// Uncomment the replace directive in go.mod to enable.
-	// TODO(upstream): Remove experimental note once OnExec is merged.
+	// Coverage collection needs the statement markers of the starlark-go-x fork.
 	fs.BoolVar(&coverageFlag, "coverage", false, "collect coverage data (EXPERIMENTAL)")
 	fs.StringVar(&coverageOut, "coverprofile", "", "coverage output file (default: from config or coverage.json)")
 	fs.Var(&coverageRepoFlags, "coverage-repo", "include the files of the mapped repository `NAME` in coverage (can be specified multiple times)")
@@ -506,8 +504,6 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// Write coverage output before the summary: `skytest -json -coverage |
 	// sky-ci` treats the end of the JSON as "run complete", so the coverage
 	// file must already be fully on disk by then.
-	// EXPERIMENTAL: Coverage collection requires starlark-go-x with OnExec hook.
-	// TODO(upstream): Remove experimental note once OnExec is merged.
 	coverageErr := false
 	if effectiveCoverage && coverageRunner != nil {
 		// A stale report's exact mode is applied to the temp file before the
@@ -582,7 +578,7 @@ func checkCoverageThreshold(report *coverage.Report, threshold float64, enabled 
 		return exitOK
 	}
 	if report == nil || report.TotalLines <= 0 {
-		cli.Writef(stderr, "skytest: coverage.fail_under=%.1f set but coverage unavailable: no lines were measured (starlark-go-x OnExec hook not enabled)\n", threshold)
+		cli.Writef(stderr, "skytest: coverage.fail_under=%.1f set but coverage unavailable: no lines were measured\n", threshold)
 		return exitError
 	}
 	// Exact comparison: float arithmetic rounds 57/100 and 161/250 at 64.4.
@@ -595,7 +591,6 @@ func checkCoverageThreshold(report *coverage.Report, threshold float64, enabled 
 }
 
 // writeCoverageReport writes the coverage data to a JSON file.
-// EXPERIMENTAL: Coverage data is only collected when starlark-go-x OnExec hook is enabled.
 //
 // With exact set, perm is applied as is; otherwise it is subject to the umask.
 func writeCoverageReport(runner *tester.Runner, outPath string, perm os.FileMode, exact bool, stderr io.Writer) error {
@@ -607,12 +602,10 @@ func writeCoverageReportVersion(runner *tester.Runner, outPath string, perm os.F
 	if report != nil && report.TotalLines == 0 {
 		// Written for tooling that inspects it, but total_lines is 0: consumers
 		// (sky-ci) treat that as "no coverage data", not as 100%.
-		cli.Writeln(stderr, "skytest: coverage: no lines were instrumented (starlark-go-x OnExec hook not enabled); report has total_lines=0")
+		cli.Writeln(stderr, "skytest: coverage: no lines were measured; report has total_lines=0")
 	}
 	if report == nil {
-		cli.Writeln(stderr, "skytest: coverage: no data collected (starlark-go-x OnExec hook not enabled)")
-		cli.Writeln(stderr, "         To enable, uncomment the replace directive in go.mod:")
-		cli.Writeln(stderr, "         replace go.starlark.net => ../starlark-go-x/coverage-hooks")
+		cli.Writeln(stderr, "skytest: coverage: no data collected")
 		return nil
 	}
 

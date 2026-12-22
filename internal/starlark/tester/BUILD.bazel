@@ -39,6 +39,7 @@ go_test(
     name = "tester_test",
     srcs = [
         "context_test.go",
+        "coverage_exact_test.go",
         "coverage_regress_test.go",
         "loads_test.go",
         "misc_regress_test.go",
@@ -59,9 +60,11 @@ go_test(
     ],
     embed = [":tester"],
     deps = [
+        "//internal/starlark/coverage",
         "//internal/starlark/dialects/predeclared",
         "//internal/starlark/dialects/repository",
         "@com_github_fsnotify_fsnotify//:fsnotify",
+        "@net_starlark_go//resolve",
         "@net_starlark_go//starlark",
     ],
 )

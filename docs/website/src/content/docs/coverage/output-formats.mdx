@@ -15,7 +15,7 @@ These commands target the current source build. Follow [Installation](/sky/getti
 skytest -coverage -coverprofile coverage.json -r tests/
 ```
 
-Run the conversion commands below after a successful test run. The examples use two files with four measured lines, three of which have hits. Coverage reflects bytecode source positions and hit counts. See [Getting Started](/sky/coverage/getting-started/) for collection limitations.
+Run the conversion commands below after a successful test run. The examples use two files with four measured lines, three of which have hits. Coverage counts the statements that start on each line. See [Getting Started](/sky/coverage/getting-started/) for collection limitations.
 
 ## Format Summary
 
@@ -209,7 +209,7 @@ The `-source` option adds the specified source directory to the XML. Branch metr
 | `package` | `name` | Directory/package name |
 | `class` | `filename` | Source file path |
 | `line` | `number` | Line number (1-based) |
-| `line` | `hits` | Bytecode instruction hit count |
+| `line` | `hits` | How often statements on the line were entered |
 
 ### When to Use
 
@@ -336,7 +336,7 @@ skycov -format=html -o coverage.html coverage.json
   - 🟢 Green: ≥80% coverage
   - 🟡 Yellow: 50-79% coverage
   - 🔴 Red: &lt;50% coverage
-- **Per-line hit counts** - See each measured line number and its attributed instruction hits
+- **Per-line hit counts** - See each measured line number and its statement-entry count
 - **No external dependencies** - Single file, works offline
 
 ### Output Preview
