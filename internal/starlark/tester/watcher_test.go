@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// AffectedTestFiles asks, for a path that may be relative, the function that
+// the watcher calls on a file event.
+func (w *Watcher) AffectedTestFiles(file string) []string {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return nil
+	}
+	return w.collectAffected(abs)
+}
+
 func TestWatcher_Basic(t *testing.T) {
 	dir := t.TempDir()
 
