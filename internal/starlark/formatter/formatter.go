@@ -6,7 +6,7 @@
 //   - Buildtools — the stable upstream bazel-contrib/buildtools-based engine
 //     (currently Default; what skyfmt has shipped to date)
 //   - CST — the native Roslyn-style stack built on starlark-cst-go +
-//     bazel-cst-go + starlark-format-go (opt-in via --engine=cst)
+//     bazel-cst-go + buck2-cst-go + starlark-format-go (opt-in via --engine=cst)
 //
 // Package-level Format/FormatFile/FormatFileWithKind delegate to Default.
 // Callers that need a specific engine call its Format directly:

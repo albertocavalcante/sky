@@ -1,7 +1,9 @@
 github.com/BurntSushi/toml v1.3.2 h1:o7IhLm0Msx3BaB+n3Ag7L8EVlByGnpq14C4YWiu/gL8=
 github.com/BurntSushi/toml v1.3.2/go.mod h1:CxXYINrC8qIiEnFrOxCa7Jy5BFHlXnUU2pbicEuybxQ=
-github.com/albertocavalcante/bazel-cst-go v0.0.0-20261222161110-13a203b10fce h1:S35zkTi/o9Fb1RrLz1DMTVCtfAqwdbfmIE5p8eRp6sE=
-github.com/albertocavalcante/bazel-cst-go v0.0.0-20261222161110-13a203b10fce/go.mod h1:HBqUorjk58ZYDKAmI/0wNUosp8JOx8+erfAnHytpd14=
+github.com/albertocavalcante/bazel-cst-go v0.0.0-20261222195343-64971f700bb3 h1:udY7AaOTijuh9O4vyHUuXkLvxAn/GZx6s6PTbK/bxVM=
+github.com/albertocavalcante/bazel-cst-go v0.0.0-20261222195343-64971f700bb3/go.mod h1:HBqUorjk58ZYDKAmI/0wNUosp8JOx8+erfAnHytpd14=
+github.com/albertocavalcante/buck2-cst-go v0.0.0-20261222210831-17a543491ab3 h1:tUPgWA8Bs4RPAwmhA+Gy+d4NMMBd0f23DrLVSBAmRCA=
+github.com/albertocavalcante/buck2-cst-go v0.0.0-20261222210831-17a543491ab3/go.mod h1:VDBE+mPX2TqS61Tuh5JKN3hjRPJt3iiPbVlpRN7VbtE=
 github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d h1:KjL8PqY+Q1+X7+3Yrhp+StQXc7BO1cIVXUH9j7jYePc=
 github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d/go.mod h1:HExK7FQSt887O72MHy3xV7staVnIQqF932Fng6zE0kw=
 github.com/albertocavalcante/sarif-go v0.1.1-0.20261222232224-d6f265ea827a h1:h6F6pGE+itd1dojHjSLDuCA6Z3ML6WejN5dAK08P2TA=

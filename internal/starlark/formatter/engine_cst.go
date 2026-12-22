@@ -9,11 +9,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	bazel "github.com/albertocavalcante/bazel-cst-go"
 	bzlbuildifier "github.com/albertocavalcante/bazel-cst-go/format/buildifier"
+	buck2buildifier "github.com/albertocavalcante/buck2-cst-go/format/buildifier"
 	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	neutral "github.com/albertocavalcante/starlark-format-go"
-	refactor "github.com/albertocavalcante/starlark-refactor-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -21,16 +22,18 @@ import (
 )
 
 // CST is the formatter built on the native Roslyn-style starlark-cst-go +
-// bazel-cst-go + starlark-format-go + starlark-refactor-go stack.
+// bazel-cst-go + buck2-cst-go + starlark-format-go + starlark-refactor-go
+// stack.
 //
 // HEURISTIC — file-kind dispatch table.
 //
 //	What it does: maps sky's filekind.Kind to one of three formatter
 //	handlers:
 //	  - bazel-cst-go/format/buildifier (Bazel-flavored opinionated
-//	    pipeline for BUILD/MODULE/WORKSPACE)
-//	  - keepOrder (the same dialect-agnostic passes for .bzl and
-//	    Buck2 files, except those that sort arguments and lists)
+//	    pipeline; it sorts arguments and lists only in BUILD,
+//	    MODULE and WORKSPACE)
+//	  - buck2-cst-go/format/buildifier (the Buck2 pipeline, which
+//	    never sorts arguments or lists)
 //	  - starlark-format-go/Neutral (spec-only — trivia normalisation,
 //	    no opinionated reformats)
 //
@@ -50,10 +53,10 @@ import (
 //	vs-Buck2 distinction by file location.
 //
 //	Source-of-truth pointer: engine_test.go pins each dispatch case
-//	(BUILD → buildifier, BUCK → keepOrder, .star → neutral).
+//	(BUILD → bazel, BUCK → buck2, .star → neutral).
 //
 // See bazel-cst-go/format/buildifier/DIFFERENCES.md for what the Bazel
-// path does NOT yet do relative to upstream buildifier; keepOrder has
+// path does NOT yet do relative to upstream buildifier; buck2-cst-go has
 // the same gaps via the shared starlark-refactor-go passes.
 var CST Engine = cstEngine{}
 
@@ -137,14 +140,21 @@ func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, erro
 	var err error
 	var mode string
 	switch kind {
-	case filekind.KindBUILD,
-		filekind.KindWORKSPACE,
-		filekind.KindMODULE:
+	case filekind.KindBUILD:
 		mode = "bazel-buildifier"
-		out, err = (bzlbuildifier.Formatter{}).Format(parsed.SyntaxTree(), src)
-	case filekind.KindBzl, filekind.KindBzlmod, filekind.KindBUCK, filekind.KindBzlBuck:
-		mode = "keep-order"
-		out, err = formatKeepingOrder(parsed.SyntaxTree(), src)
+		out, err = bzlbuildifier.Formatter{FileType: bazel.FileTypeBUILD}.Format(parsed.SyntaxTree(), src)
+	case filekind.KindWORKSPACE:
+		mode = "bazel-buildifier"
+		out, err = bzlbuildifier.Formatter{FileType: bazel.FileTypeWorkspace}.Format(parsed.SyntaxTree(), src)
+	case filekind.KindMODULE:
+		mode = "bazel-buildifier"
+		out, err = bzlbuildifier.Formatter{FileType: bazel.FileTypeModule}.Format(parsed.SyntaxTree(), src)
+	case filekind.KindBzl, filekind.KindBzlmod:
+		mode = "bazel-buildifier"
+		out, err = bzlbuildifier.Formatter{FileType: bazel.FileTypeBzl}.Format(parsed.SyntaxTree(), src)
+	case filekind.KindBUCK, filekind.KindBzlBuck:
+		mode = "buck2-buildifier"
+		out, err = buck2buildifier.Formatter{}.Format(parsed.SyntaxTree(), src)
 	default:
 		mode = "neutral"
 		out, err = (neutral.Neutral{}).Format(parsed.SyntaxTree(), src)
@@ -165,29 +175,6 @@ func sortsArguments(kind filekind.Kind) bool {
 		return true
 	}
 	return false
-}
-
-// keepOrder has the passes of the buildifier packages of bazel-cst-go and
-// buck2-cst-go for these files, without those that sort arguments and lists.
-var keepOrder = refactor.ChainNamed(
-	refactor.NamedStep{Name: "normalize-quotes", Pass: refactor.NormalizeStringQuotes},
-	refactor.NamedStep{Name: "sort-loads", Pass: refactor.SortLoads},
-	refactor.NamedStep{Name: "sort-load-syms", Pass: refactor.SortLoadSymbols},
-	refactor.NamedStep{Name: "add-trailing-comma", Pass: refactor.AddTrailingCommaInCollections},
-	refactor.NamedStep{Name: "expand-long-calls", Pass: refactor.ExpandLongCalls},
-	refactor.NamedStep{Name: "insert-blank-before-commented", Pass: refactor.InsertBlankBeforeCommentedStmt},
-)
-
-func formatKeepingOrder(tree *syntax.Tree, src []byte) ([]byte, error) {
-	out, err := neutral.Neutral{}.Format(tree, src)
-	if err != nil {
-		return nil, err
-	}
-	if !bytes.Equal(out, src) {
-		tree = nil // the passes parse again
-	}
-	out, _, err = keepOrder(tree, out)
-	return out, err
 }
 
 // verifyCSTOutput parses out again and checks that it is the program in before

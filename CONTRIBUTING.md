@@ -5,8 +5,8 @@ Keep patches small, with clear behavior. Project rules are in
 
 ## What builds without private access
 
-`go.mod` requires five **private** modules: `bazel-cst-go`, `cst-go`,
-`starlark-cst-go`, `starlark-format-go` and `starlark-refactor-go`. Without read
+`go.mod` requires six **private** modules: `bazel-cst-go`, `buck2-cst-go`,
+`cst-go`, `starlark-cst-go`, `starlark-format-go` and `starlark-refactor-go`. Without read
 access to them:
 
 | Works                                                   | Fails                                                                |
