@@ -82,7 +82,7 @@ func TestRun_BazelFileSyntax(t *testing.T) {
 		{"a.bzl", bytesLit, []string{"1" + rejected}},
 		{"a.scl", lateLoad, []string{"2" + rejected}},
 		{"a.scl", bytesLit, []string{"1" + rejected}},
-		// Buck2 .bzl files, which have chr and ord, are checked as Bazel's,
+		// Buck2 .bzl files, which have all three, are checked as Bazel's,
 		// so these are warnings like any other name the host may bind.
 		{"a.bzl", "x = [bytes(\"a\"), chr(65), ord(\"a\")]\n", []string{"1:unknown-name", "1:unknown-name", "1:unknown-name"}},
 		{"a.bzl", "def ord(c):\n    return c\n\nx = ord(\"a\")\n", nil},

@@ -141,15 +141,15 @@ it as a `rejected-syntax` error:
 
 `bytes`, `chr` and `ord` are not Bazel builtins either. They are treated like
 any other unknown name in the file, so they are only a warning in `.bzl`
-files: Buck2 `.bzl` files, which skycheck cannot tell apart, have `chr` and
-`ord`. Buck2 `BUCK` and `.bxl` files and plain Starlark files do not get these
-rules. The rules come from the sources of Bazel 7.7.3, 8.9.0 and 9.3.2.
+files: Buck2 `.bzl` files, which skycheck cannot tell apart, have all three.
+Buck2 `BUCK` and `.bxl` files and plain Starlark files do not get these rules.
+The rules come from the sources of Bazel 7.7.3, 8.9.0 and 9.3.2.
 
 skycheck knows a file by its name only. Every `BUILD` file is checked as
 Bazel's, including those of other build systems such as Please, which allows
 `def` and `for` there. Every `.bzl` file is checked as Bazel's too, although
-Buck2 allows a late `load()`. In such a repository, make these findings
-warnings, which exit with 2, not 1:
+Buck2 allows a late `load()` and bytes literals. In such a repository, make
+these findings warnings, which exit with 2, not 1:
 
 ```bash
 skycheck --severity=rejected-syntax=warning .
