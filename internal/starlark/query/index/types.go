@@ -62,6 +62,9 @@ type Load struct {
 
 	// Line is the line number of the load statement (1-based).
 	Line int
+
+	// Offset is the byte offset of the load statement.
+	Offset int
 }
 
 // Call represents a function call at the top level of a file.
@@ -77,6 +80,10 @@ type Call struct {
 
 	// Line is the line number of the call (1-based).
 	Line int
+
+	// Offset is the byte offset of the opening parenthesis; calls chained
+	// on one expression start at the same place.
+	Offset int
 }
 
 // Arg represents a function argument.
@@ -98,4 +105,7 @@ type Assign struct {
 
 	// Line is the line number of the assignment (1-based).
 	Line int
+
+	// Offset is the byte offset of the assigned identifier.
+	Offset int
 }

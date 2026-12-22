@@ -26,6 +26,9 @@ type Item struct {
 	// Line is the 1-based line number where this item starts.
 	Line int
 
+	// Offset tells apart items with the same name on one line.
+	Offset int
+
 	// Root is the queried root file for transitive loads.
 	Root string
 
@@ -35,7 +38,7 @@ type Item struct {
 
 // key returns a unique key for this item for deduplication.
 func (i Item) key() string {
-	return fmt.Sprintf("%s:%s:%s:%d:%s", i.Type, i.File, i.Name, i.Line, i.Root)
+	return fmt.Sprintf("%s:%s:%s:%d:%d:%s", i.Type, i.File, i.Name, i.Line, i.Offset, i.Root)
 }
 
 // Engine evaluates queries against an index.

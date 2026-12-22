@@ -71,11 +71,12 @@ func (e *Engine) evalLoads(args []Expr) (*Result, error) {
 	for _, f := range files {
 		for _, load := range f.Loads {
 			items = append(items, Item{
-				Type: "load",
-				Name: load.Module,
-				File: load.File,
-				Line: load.Line,
-				Data: load,
+				Type:   "load",
+				Name:   load.Module,
+				File:   load.File,
+				Line:   load.Line,
+				Offset: load.Offset,
+				Data:   load,
 			})
 		}
 	}
@@ -109,11 +110,12 @@ func (e *Engine) evalCalls(args []Expr) (*Result, error) {
 		for _, call := range f.Calls {
 			if fnPattern == "*" || call.Function == fnPattern {
 				items = append(items, Item{
-					Type: "call",
-					Name: call.Function,
-					File: call.File,
-					Line: call.Line,
-					Data: call,
+					Type:   "call",
+					Name:   call.Function,
+					File:   call.File,
+					Line:   call.Line,
+					Offset: call.Offset,
+					Data:   call,
 				})
 			}
 		}
@@ -136,11 +138,12 @@ func (e *Engine) evalAssigns(args []Expr) (*Result, error) {
 	for _, f := range files {
 		for _, assign := range f.Assigns {
 			items = append(items, Item{
-				Type: "assign",
-				Name: assign.Name,
-				File: assign.File,
-				Line: assign.Line,
-				Data: assign,
+				Type:   "assign",
+				Name:   assign.Name,
+				File:   assign.File,
+				Line:   assign.Line,
+				Offset: assign.Offset,
+				Data:   assign,
 			})
 		}
 	}

@@ -349,3 +349,47 @@ func TestEngine_QuotedPatternMatchesUnquoted(t *testing.T) {
 		}
 	}
 }
+
+// Items sharing a name and a line are distinct, so a ^ a and a + a equal a.
+func TestEngine_SetOperatorsKeepSameLineItems(t *testing.T) {
+	root := t.TempDir()
+	src := "load(\"//:a.star\", \"a\"); load(\"//:a.star\", \"b\")\n" +
+		"x = 1; x = 2\n" +
+		"y, y = 1, 2\n" +
+		"z = [dep(\"a\"), dep(\"b\")]\n" +
+		"w = dep(\"a\").strip().strip()\n" +
+		"v = dep(\"a\")()\n"
+	if err := os.WriteFile(filepath.Join(root, "x.star"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	idx := index.New(root)
+	if _, errs := idx.AddPattern("//..."); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	engine := NewEngine(idx)
+
+	count := func(q string) int {
+		t.Helper()
+		result, err := engine.EvalString(q)
+		if err != nil {
+			t.Fatalf("EvalString(%q): %v", q, err)
+		}
+		return len(result.Items)
+	}
+
+	for a, want := range map[string]int{
+		"loads(//...)":      2,
+		"assigns(//...)":    7,
+		"calls(dep, //...)": 4,
+		"calls(*, //...)":   6,
+	} {
+		for _, q := range []string{a, a + " ^ " + a, a + " + " + a, a + " - (" + a + " - " + a + ")"} {
+			if got := count(q); got != want {
+				t.Errorf("%s: got %d items, want %d", q, got, want)
+			}
+		}
+		if got := count(a + " - " + a); got != 0 {
+			t.Errorf("%s - itself: got %d items, want 0", a, got)
+		}
+	}
+}
