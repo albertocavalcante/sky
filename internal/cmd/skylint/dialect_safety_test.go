@@ -72,6 +72,22 @@ func TestIntegerDivisionFixPreservesGenericSemantics(t *testing.T) {
 	assertStarlarkTestPasses(t, path, got)
 }
 
+// A .bzl file is Bazel's, where 1 / 2 is 0.5 as well.
+func TestIntegerDivisionIsNotFixedInBazelFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.bzl")
+	const src = "\"\"\"D.\"\"\"\n\nRATIO = 1 / 2\n"
+	if err := os.WriteFile(path, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--fix", path}, nil, &out, &stderr); code != exitWarning || !strings.Contains(out.String(), "(integer-division)") {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != src {
+		t.Fatalf("source=%s err=%v", got, err)
+	}
+}
+
 func TestDictSortIsOptInAndPreservesOrderByDefault(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d_test.star")
 	src := []byte("\"\"\"Stage order fixture.\"\"\"\n\nSTAGES = {\"build\": 1, \"test\": 2, \"deploy\": 3}\n\ndef test_order():\n    \"\"\"Keep stage order.\"\"\"\n    assert.eq(STAGES.keys(), [\"build\", \"test\", \"deploy\"])\n")

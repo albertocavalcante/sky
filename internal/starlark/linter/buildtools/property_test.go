@@ -22,7 +22,6 @@ var fixableCorpus = []struct{ rule, path, src string }{
 	{"attr-single-file", "defs.bzl", "# keep: attr-single-file\nX = attr.label(single_file = True)\n"},
 	{"ctx-actions", "defs.bzl", "def _impl(ctx):\n    # keep: ctx-actions\n    ctx.new_file(\"x\")\n"},
 	{"ctx-args", "defs.bzl", "def _impl(ctx):\n    args = ctx.actions.args()\n    args.add(ctx.files.srcs, join_with = \",\")  # keep: ctx-args\n"},
-	{"integer-division", "defs.bzl", "X = 5 / 2  # keep: integer-division\n"},
 	{"output-group", "defs.bzl", "def _impl(ctx):\n    return ctx.attr.dep.output_group(\"x\")  # keep: output-group\n"},
 	{"package-name", "defs.bzl", "def f():\n    return PACKAGE_NAME  # keep: package-name\n"},
 	{"repository-name", "defs.bzl", "def f():\n    return REPOSITORY_NAME  # keep: repository-name\n"},
@@ -127,10 +126,10 @@ var sameStatementCorpus = []struct {
 		rules: []string{"attr-cfg", "attr-single-file"},
 	},
 	{
-		name:  "unsorted-dict-items+package-name+integer-division",
+		name:  "unsorted-dict-items+package-name+repository-name",
 		path:  "defs.bzl",
-		src:   "def f():\n    # keep: dict\n    return {\n        \"b\": PACKAGE_NAME,\n        \"a\": 5 / 2,\n    }\n",
-		rules: []string{"unsorted-dict-items", "package-name", "integer-division"},
+		src:   "def f():\n    # keep: dict\n    return {\n        \"b\": PACKAGE_NAME,\n        \"a\": REPOSITORY_NAME,\n    }\n",
+		rules: []string{"unsorted-dict-items", "package-name", "repository-name"},
 	},
 	{
 		name:  "native-cc-library+native-build",

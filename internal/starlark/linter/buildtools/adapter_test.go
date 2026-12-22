@@ -172,9 +172,9 @@ func TestChecksDoNotEditTheSharedTree(t *testing.T) {
 // moment, leaves no trace in the shared tree or in the check's own tree.
 func TestFixesRestorePrintedTrees(t *testing.T) {
 	const src = "load(\"a.bzl\", \"é\")\n\n" +
-		"def f(a, b):\n    s = 'é'\n    if not not a in b:\n        return 1 / 2\n    return 3 / 4\n\n" +
+		"def f(a, b):\n    s = 'é'\n    if not not a in b:\n        return PACKAGE_NAME\n    return PACKAGE_NAME\n\n" +
 		"x = not not a in '''b\r\n'''\n"
-	const rule = "integer-division"
+	const rule = "package-name"
 	parsed := func() *build.File {
 		f, err := build.Parse("defs.bzl", []byte(src))
 		if err != nil {
@@ -380,42 +380,42 @@ var fixCases = []struct {
 	// requotes a string, and Starlark cannot load the escapes.
 	{
 		name: "requoted strings keep two-, three- and four-byte characters",
-		rule: "integer-division",
+		rule: "package-name",
 		path: "defs.bzl",
-		src:  "def f():\n    s = 'é€😀'\n    return 1 / 2, s\n",
-		want: "def f():\n    s = \"é€😀\"\n    return 1 // 2, s\n",
+		src:  "def f():\n    s = 'é€😀'\n    return PACKAGE_NAME, s\n",
+		want: "def f():\n    s = \"é€😀\"\n    return native.package_name(), s\n",
 	},
 	// The upstream printer panics on a backslash before a character above U+00FF.
 	// The string holds a backslash, which the output escapes.
 	{
 		name: "backslash before a non-Latin character",
-		rule: "integer-division",
+		rule: "package-name",
 		path: "defs.bzl",
-		src:  "def f():\n    s = \"\\€\"\n    return 1 / 2, s\n",
-		want: "def f():\n    s = \"\\\\€\"\n    return 1 // 2, s\n",
+		src:  "def f():\n    s = \"\\€\"\n    return PACKAGE_NAME, s\n",
+		want: "def f():\n    s = \"\\\\€\"\n    return native.package_name(), s\n",
 
 		upstreamPanics: true,
 	},
 	{
 		name: "requoted multi-line string keeps CRLF",
-		rule: "integer-division",
+		rule: "package-name",
 		path: "defs.bzl",
-		src:  "def f():\r\n    s = '''a\r\nb'''\r\n    return 1 / 2, s\r\n",
-		want: "def f():\r\n    s = \"\"\"a\r\nb\"\"\"\r\n    return 1 // 2, s\r\n",
+		src:  "def f():\r\n    s = '''a\r\nb'''\r\n    return PACKAGE_NAME, s\r\n",
+		want: "def f():\r\n    s = \"\"\"a\r\nb\"\"\"\r\n    return native.package_name(), s\r\n",
 	},
 	{
 		name: "requoted multi-line string keeps CRLF in an LF file",
-		rule: "integer-division",
+		rule: "package-name",
 		path: "defs.bzl",
-		src:  "def f():\n    s = '''a\r\nb'''\n    return 1 / 2, s\n",
-		want: "def f():\n    s = \"\"\"a\r\nb\"\"\"\n    return 1 // 2, s\n",
+		src:  "def f():\n    s = '''a\r\nb'''\n    return PACKAGE_NAME, s\n",
+		want: "def f():\n    s = \"\"\"a\r\nb\"\"\"\n    return native.package_name(), s\n",
 	},
 	{
 		name: "requoted multi-line string keeps continued CRLF line",
-		rule: "integer-division",
+		rule: "package-name",
 		path: "defs.bzl",
-		src:  "def f():\r\n    s = '''é\\\r\nb'''\r\n    return 1 / 2, s\r\n",
-		want: "def f():\r\n    s = \"\"\"é\\\r\nb\"\"\"\r\n    return 1 // 2, s\r\n",
+		src:  "def f():\r\n    s = '''é\\\r\nb'''\r\n    return PACKAGE_NAME, s\r\n",
+		want: "def f():\r\n    s = \"\"\"é\\\r\nb\"\"\"\r\n    return native.package_name(), s\r\n",
 	},
 	{
 		name: "load keeps non-ASCII symbol",
@@ -428,10 +428,10 @@ var fixCases = []struct {
 	// adds parentheses that change the meaning.
 	{
 		name: "double not in the statement around the fix",
-		rule: "integer-division",
+		rule: "package-name",
 		path: "defs.bzl",
-		src:  "def f(a, b):\n    if not not a in b:\n        return 1 / 2\n",
-		want: "def f(a, b):\n    if not not a in b:\n        return 1 // 2\n",
+		src:  "def f(a, b):\n    if not not a in b:\n        return PACKAGE_NAME\n",
+		want: "def f(a, b):\n    if not not a in b:\n        return native.package_name()\n",
 	},
 	{
 		name: "double not in an argument of the fixed call",
@@ -441,11 +441,11 @@ var fixCases = []struct {
 		want: "x = attr.label_list(allow_empty = False, default = not not a in b)\n",
 	},
 	{
-		name: "double not around the fixed operator",
-		rule: "integer-division",
+		name: "double not around the fixed name",
+		rule: "package-name",
 		path: "defs.bzl",
-		src:  "x = not not a + 1 / 2 in b\n",
-		want: "x = not not a + 1 // 2 in b\n",
+		src:  "x = not not a + PACKAGE_NAME in b\n",
+		want: "x = not not a + native.package_name() in b\n",
 	},
 }
 
@@ -472,7 +472,7 @@ func TestFixAppliesAllReplacements(t *testing.T) {
 // such sources buildifier's own suggestion mode (warn.ModeSuggest) yields
 // text replacements, an independent oracle for the synthesized fixes.
 var oracleCorpus = []struct{ rule, path, src string }{
-	{"integer-division", "defs.bzl", "x = 5 / 2\n\ny = 1\n\ny /= 2\n"},
+	{"package-name", "defs.bzl", "x = PACKAGE_NAME\n\ny = [PACKAGE_NAME]\n"},
 	{"native-build", "BUILD", "filegroup(\n    name = \"x\",\n    srcs = native.glob([\"*.txt\"]),\n)\n"},
 	{"unsorted-dict-items", "defs.bzl", "x = {\n    \"b\": 1,\n    \"a\": 2,\n}\n"},
 	{"output-group", "defs.bzl", "def _impl(ctx):\n    return ctx.attr.dep.output_group(\"x\")\n"},

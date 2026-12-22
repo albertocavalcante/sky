@@ -789,3 +789,36 @@ func TestNativeRuleUsesEachWorkspaceInEitherOrder(t *testing.T) {
 		}
 	}
 }
+
+// checkUnfixed checks that rule reports want findings in src, none with a fix.
+func checkUnfixed(t *testing.T, path, src, rule string, want int) {
+	t.Helper()
+	fixes := fixesOf(t, allRulesDriver(t), path, src, rule)
+	if len(fixes) != want {
+		t.Errorf("%s: %d findings, want %d in:\n%s", rule, len(fixes), want, src)
+	}
+	for _, fix := range fixes {
+		if fix != nil {
+			t.Errorf("%s: unsafe fix of:\n%s\n%s", rule, src, applyOne(src, fix))
+		}
+	}
+}
+
+// In Bazel, as in every Starlark, "/" is float division and "//" is not a
+// replacement for it.
+func TestIntegerDivisionHasNoFix(t *testing.T) {
+	const rule = "integer-division"
+	for _, src := range []string{"X = 1 / 2\n", "x = 1\nx /= 2\n"} {
+		checkUnfixed(t, "defs.bzl", src, rule, 1)
+		for _, f := range lintWith(t, "defs.bzl", src, rule) {
+			if strings.Contains(f.Message, "deprecated") || !strings.Contains(f.Message, "float") {
+				t.Errorf("message = %q", f.Message)
+			}
+		}
+	}
+	for _, r := range AllRules() {
+		if r.Name == rule && r.AutoFix {
+			t.Error("AutoFix = true")
+		}
+	}
+}

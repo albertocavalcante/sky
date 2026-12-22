@@ -103,8 +103,7 @@ func ruleCalls(f *build.File) []*build.CallExpr {
 }
 
 // Rules not in this reviewed portable subset depend on Bazel semantics or
-// conventions. In particular native migrations and integer division cannot
-// safely be applied to Buck2, Please, or generic Starlark.
+// conventions. In particular native migrations cannot safely be applied to Buck2, Please, or generic Starlark.
 var portableWarnings = map[string]bool{
 	"confusing-name":            true,
 	"function-docstring":        true,
@@ -242,6 +241,9 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 			continue
 		}
 		finding := convertFinding(lf, name)
+		if name == "integer-division" {
+			finding.Message = integerDivisionMessage
+		}
 		if len(lf.Replacement) > 0 && !hasKeywordFinding && nativeSafe && safeWarningFix(pristine, content, name, lf) {
 			if fixes == nil {
 				fixes = newFixSynthesizer(tree, facts, orig, tree.Stmt)
@@ -252,6 +254,9 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 	}
 	return findings, nil
 }
+
+// integerDivisionMessage replaces upstream's claim that "/" is deprecated.
+const integerDivisionMessage = `"/" is float division, also between two integers. Use "//" if the result must be an integer.`
 
 // nativeFixSafe checks once per warning pass, not once per finding. Only
 // native members reported by this rule can be rewritten by its shared fix.
@@ -303,6 +308,9 @@ func nativeFixSafe(tree *build.File, findings []*warn.LinterFinding) bool {
 func safeWarningFix(tree *build.File, content []byte, name string, finding *warn.LinterFinding) bool {
 
 	switch name {
+	case "integer-division":
+		// "/" is float division in Bazel too, so "//" gives another value.
+		return false
 	case "depset-iteration", "list-append", "keyword-positional-params":
 		// The upstream checks do not prove receiver type or callee binding.
 		return false
@@ -575,7 +583,7 @@ func getWarningDoc(name string) string {
 		"function-docstring-return": "Checks function docstring documents return",
 		"git-repository":            "Checks for deprecated git_repository",
 		"http-archive":              "Checks for deprecated http_archive",
-		"integer-division":          "Checks for integer division compatibility",
+		"integer-division":          "Checks for / between integers, which is float division",
 		"keyword-position-args":     "Checks for positional args after keywords",
 		"load":                      "Checks for unused load statements",
 		"load-on-top":               "Checks that loads are at top of file",

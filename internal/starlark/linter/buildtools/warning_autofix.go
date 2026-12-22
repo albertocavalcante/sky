@@ -2,7 +2,8 @@ package buildtools
 
 // warningAutoFix records the automatic fix support documented in buildtools
 // WARNINGS.md at revision eb7356da6895. Refresh this table when upgrading
-// buildtools; TestRuleAutoFixMetadata checks coverage of every registered rule.
+// buildtools; integer-division is an exception: skylint offers no fix for it.
+// TestRuleAutoFixMetadata checks coverage of every registered rule.
 var warningAutoFix = map[string]bool{
 	"attr-applicable_licenses":           false,
 	"attr-cfg":                           true,
@@ -33,7 +34,7 @@ var warningAutoFix = map[string]bool{
 	"function-docstring-return":          false,
 	"git-repository":                     true,
 	"http-archive":                       true,
-	"integer-division":                   true,
+	"integer-division":                   false,
 	"keyword-positional-params":          false,
 	"list-append":                        false,
 	"load":                               true,
