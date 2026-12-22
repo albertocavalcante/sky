@@ -6,6 +6,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/starlark/parsecompat",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/starlark/fstring",
         "@com_github_albertocavalcante_starlark_cst_go//lexer",
         "@com_github_albertocavalcante_starlark_cst_go//syntax",
         "@com_github_bazelbuild_buildtools//build",
@@ -15,7 +16,10 @@ go_library(
 
 go_test(
     name = "parsecompat_test",
-    srcs = ["parsecompat_test.go"],
+    srcs = [
+        "fstring_test.go",
+        "parsecompat_test.go",
+    ],
     embed = [":parsecompat"],
     deps = ["@com_github_bazelbuild_buildtools//build"],
 )

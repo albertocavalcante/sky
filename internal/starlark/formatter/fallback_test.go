@@ -147,9 +147,10 @@ func TestDefaultRefusesInvalidPlainFiles(t *testing.T) {
 		{"x = 1\nwhile a:\n    f()\n", "x.star:2:1: syntax error: unsupported Starlark statement: while"},
 		{"x = '\xff'\n", "invalid UTF-8"},
 		{"x = '\\\u00e9'\n", "invalid non-ASCII escape"},
-		{"x = f'a'\n", "x.star:1:6: got string literal"}, // an f-string is not in the Starlark spec
-		{"x = f\"x.{a[\"k\"]}\"\n", "x.star:1:6: got string literal"},
-		{"x = f\"\"\"x\n{a[\"k\"]}\"\"\"\n", "x.star:1:6: got string literal"},
+		{"x = f'a'\n", "buildtools cannot read f-strings"}, // they are not in the Starlark spec
+		{"x = f\"x.{a[\"k\"]}\"\n", "buildtools cannot read f-strings"},
+		{"def f():\n\treturn f'a'\n", "x.star:2:10: got string literal"}, // it cannot read the tab either
+		{"def f():\n\treturn f\"\"\"x\n{a[\"k\"]}\"\"\"\n", "x.star:2:10: got string literal"},
 		{"x = f'\\\u00e9'\n", "invalid non-ASCII escape"}, // go.starlark.net shows half of the character
 	} {
 		got := formatDefault(tc.src, filekind.KindStarlark)

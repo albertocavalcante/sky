@@ -29,16 +29,12 @@ func Mask(src []byte) (masked []byte, mark byte) {
 	tokens, _ := lexer.Lex(src)
 	out := src
 	for _, token := range tokens {
-		// go.starlark.net rejects an f-string, but reads the string after its prefix
-		// first. For the error about the f-string, that string has to be valid. A
-		// raw one counts too, as the prefix "fr" is a name to go.starlark.net.
-		isFString := token.Kind == syntax.KindFString
-		if token.Kind != syntax.KindString && token.Kind != syntax.KindBytes && !isFString {
+		if token.Kind != syntax.KindString && token.Kind != syntax.KindBytes {
 			continue
 		}
 		text := string(src[token.Span.Start:token.Span.End])
 		quote := strings.IndexAny(text, `"'`)
-		if quote < 0 || !isFString && strings.ContainsAny(text[:quote], "rR") {
+		if quote < 0 || strings.ContainsAny(text[:quote], "rR") {
 			continue
 		}
 		for i := quote; i+1 < len(text); i++ {
@@ -58,7 +54,7 @@ func Mask(src []byte) (masked []byte, mark byte) {
 }
 
 // unusedMark returns a control character that src has neither as it is nor as an
-// escape.
+// escape. If it has all of them, the mark is the last one.
 func unusedMark(src []byte) byte {
 	lower := bytes.ToLower(src)
 	var mark byte
@@ -77,7 +73,7 @@ func unusedMark(src []byte) byte {
 // Unmask returns a message about a masked file with the backslashes of the source.
 func Unmask(message string, mark byte) string {
 	quoted := fmt.Sprintf(`\x%02x`, mark) // from %q
-	return strings.NewReplacer(string(rune(mark)), `\`, quoted, `\`).Replace(message)
+	return strings.NewReplacer(`\\`, `\\`, string(rune(mark)), `\`, quoted, `\`).Replace(message)
 }
 
 // onlyBuck2 reports whether only Buck2 accepts an escape. s starts behind its

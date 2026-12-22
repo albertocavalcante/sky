@@ -4,6 +4,7 @@ package parsecompat
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,8 @@ import (
 	cstsyntax "github.com/albertocavalcante/starlark-cst-go/syntax"
 	"github.com/bazelbuild/buildtools/build"
 	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/sky/internal/starlark/fstring"
 )
 
 // UnsupportedError preserves the original parser error and identifies the
@@ -25,9 +28,38 @@ type UnsupportedError struct {
 }
 
 func (e *UnsupportedError) Error() string {
+	if e.Syntax == fString {
+		return fmt.Sprintf("%v (buildtools cannot read f-strings, an extension that is not in the Starlark spec)", e.Cause)
+	}
 	return fmt.Sprintf("%v (unsupported generic Starlark syntax in buildtools: %s)", e.Cause, e.Syntax)
 }
 func (e *UnsupportedError) Unwrap() error { return e.Cause }
+
+const fString = "f-string"
+
+// FStrings reports whether err says that buildtools cannot read f-strings.
+func FStrings(err error) bool {
+	var unsupported *UnsupportedError
+	return errors.As(err, &unsupported) && unsupported.Syntax == fString
+}
+
+// DiagnoseFStrings returns err unchanged unless buildtools can read the file when it
+// has other expressions in the place of its f-strings. F-strings are an extension, not
+// in the Starlark spec: see package fstring.
+func DiagnoseFStrings(path string, src []byte, err error, parse func(string, []byte) (*build.File, error)) error {
+	if err == nil {
+		return nil
+	}
+	file, rewriteErr := fstring.Rewrite(path, src)
+	if rewriteErr != nil || len(file.FStrings) == 0 {
+		return err
+	}
+	if _, parseErr := parse(path, file.Src); parseErr != nil {
+		return err
+	}
+	first := file.FStrings[0]
+	return &UnsupportedError{Cause: err, Syntax: fString, Line: int(first.Pos.Line), Column: int(first.Pos.Col), EndColumn: int(first.Pos.Col) + first.Quote - first.Start}
+}
 
 // Diagnose returns err unchanged unless replacing recognized, conservatively
 // validated literal tokens makes buildtools parsing succeed. It does not claim

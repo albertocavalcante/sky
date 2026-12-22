@@ -10,7 +10,7 @@ Use this API to read type annotations from a Go program. starlark-go-x can parse
 Annotations are not in the Starlark spec; [#362](https://github.com/bazelbuild/starlark/pull/362) proposes them and is open.
 
 <Aside type="caution">
-skytest cannot run annotated programs. skycheck accepts annotations in Bazel and Buck2 files, without this API, but does not compare values with their types: see [Type annotations](/sky/tools/skycheck/#type-annotations). The fork does not parse f-strings.
+skytest cannot run annotated programs. skycheck accepts annotations in Bazel and Buck2 files, without this API, but does not compare values with their types: see [Type annotations](/sky/tools/skycheck/#type-annotations). The fork does not parse f-strings; skycheck reads [those of Buck2 files](/sky/tools/skycheck/#f-strings) by itself.
 </Aside>
 
 ## Parse-only API
