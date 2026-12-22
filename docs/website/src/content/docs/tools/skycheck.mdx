@@ -149,8 +149,9 @@ The rules come from the sources of Bazel 7.7.3, 8.9.0 and 9.3.2.
 By name alone, every `BUILD` file is checked as Bazel's, including those of other
 build systems such as Please, which allows `def` and `for` there. Every `.bzl` file
 is checked as Bazel's too, although Buck2 allows a late `load()` and bytes literals.
-In such a repository, [choose the dialect](#choosing-the-dialect). You can also make
-these findings warnings, which exit with 2, not 1:
+For Buck2, [choose the dialect](#choosing-the-dialect). For Please, whose build rules
+skycheck does not know, make these findings warnings, which exit with 2, not 1. The
+`starlark` dialect does not help there: it reports `genrule` and `glob` as undefined.
 
 ```bash
 skycheck --severity=rejected-syntax=warning .

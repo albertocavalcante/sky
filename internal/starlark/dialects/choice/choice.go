@@ -6,6 +6,8 @@ package choice
 
 import (
 	"fmt"
+	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -94,6 +96,9 @@ func parseTable(table skyconfig.DialectConfig) ([]rule, error) {
 		parsed := rule{dialect: r.Use}
 		for _, text := range r.Paths {
 			p, err := parsePattern(text)
+			if err == nil {
+				err = checkTarget(text, r.Use)
+			}
 			if err != nil {
 				return nil, fmt.Errorf("dialect.rules[%d].paths: %w", i, err)
 			}
@@ -102,6 +107,48 @@ func parseTable(table skyconfig.DialectConfig) ([]rule, error) {
 		rules = append(rules, parsed)
 	}
 	return rules, nil
+}
+
+// checkTarget refuses a pattern that ends in the plain name of a file that keeps
+// another dialect, because the rule would do nothing. A wildcard may match such
+// files beside others, and a "/" at the end says that the name is a directory's.
+func checkTarget(text, use string) error {
+	name := path.Base(text)
+	if strings.HasSuffix(text, "/") || strings.ContainsAny(name, "*?[") {
+		return nil
+	}
+	class, err := classifier.NewDefaultClassifier().Classify(name)
+	if err != nil || class.Dialect == use || !oneHost(name, class.FileKind) {
+		return err
+	}
+	return fmt.Errorf("pattern %q: a file named %s is always %s, so the rule would do nothing (for a directory of that name, end the pattern with \"/\")", text, name, class.Dialect)
+}
+
+// FlagNote says which of the named files keep another dialect than the flag asks
+// for, or returns "" if none does. Directories are not looked into, so a flag for
+// a whole tree gives no note.
+func (c *Classifier) FlagNote(named []string) string {
+	if c.flag == "" {
+		return ""
+	}
+	var kept []string
+	for _, name := range named {
+		class, err := c.Classify(name)
+		if err != nil || class.Dialect == c.flag {
+			continue
+		}
+		if info, err := os.Stat(name); err == nil && !info.IsDir() {
+			kept = append(kept, name)
+		}
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	files := kept[0]
+	if more := len(kept) - 1; more > 0 {
+		files += fmt.Sprintf(" and %d more", more)
+	}
+	return fmt.Sprintf("note: --dialect=%s does not apply to %s: the file name already says what it is", c.flag, files)
 }
 
 // SupportsDialect implements classifier.Classifier.
@@ -115,13 +162,13 @@ func (c *Classifier) Classify(path string) (classifier.Classification, error) {
 		return class, err
 	}
 	if c.flag != "" {
-		return chosen(c.flag, class.FileKind, ""), nil
+		return chosen(c.flag, path, class.FileKind, ""), nil
 	}
 	if dialect := firstMatch(c.rules, c.relative(path)); dialect != "" {
-		return chosen(dialect, class.FileKind, c.config), nil
+		return chosen(dialect, path, class.FileKind, c.config), nil
 	}
 	if c.fallback != "" {
-		return chosen(c.fallback, class.FileKind, c.config), nil
+		return chosen(c.fallback, path, class.FileKind, c.config), nil
 	}
 	return class, nil
 }
@@ -188,16 +235,26 @@ func oneHost(name string, kind filekind.Kind) bool {
 
 // chosen classifies a file that is not tied to one host as dialect. A build file
 // stays one, and any other file becomes an extension file.
-func chosen(dialect string, kind filekind.Kind, configPath string) classifier.Classification {
-	build := kind == filekind.KindBUILD
+func chosen(dialect, path string, kind filekind.Kind, configPath string) classifier.Classification {
 	class := classifier.Classification{Dialect: dialect, FileKind: filekind.KindBzl, ConfigPath: configPath}
 	switch {
 	case dialect == starlark:
 		class.FileKind = filekind.KindStarlark
-	case dialect == buck2 && build:
+	case dialect == buck2 && (kind == filekind.KindBUILD || kind == filekind.KindUnknown && buck2BuildName(filepath.Base(path))):
 		class.FileKind = filekind.KindBUCK
-	case build:
+	case kind == filekind.KindBUILD:
 		class.FileKind = filekind.KindBUILD
 	}
 	return class
+}
+
+// buck2BuildName reports whether Buck2 projects use the name for build files. BUCK
+// is the only default (DEFAULT_BUILDFILES in app/buck2_common/src/buildfiles.rs of
+// facebook/buck2 at 588f3e828a606321a670492562b4f4c7697f2201), and [buildfile] name
+// can set any other. TARGETS is the example in the documentation of .buckconfig,
+// and both also come with a suffix, such as BUCK.v2. PACKAGE is not a build file:
+// it does not get the rules of the prelude.
+func buck2BuildName(name string) bool {
+	stem, _, _ := strings.Cut(name, ".")
+	return stem == "BUCK" || stem == "TARGETS"
 }

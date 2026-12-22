@@ -234,6 +234,10 @@ func TestBuck2ExtensionFiles(t *testing.T) {
 	if diags := check(t, c, "defs.bzl", "X = b\"a\"\nload(\"//a:b.bzl\", \"y\")\nZ = y\n"); len(diags) != 0 {
 		t.Errorf("Buck2 syntax is reported: %v", diags)
 	}
+	// Update the count with the list. It catches a name that is lost by accident.
+	if len(buck2Types) != 65 || !slices.IsSorted(buck2Types) {
+		t.Errorf("%d types, want 65 sorted ones", len(buck2Types))
+	}
 	for _, name := range buck2Types {
 		if slices.Contains(buck2Globals, name) {
 			t.Errorf("%s is listed twice", name)

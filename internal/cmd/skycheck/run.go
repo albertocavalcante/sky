@@ -178,6 +178,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
+	if note := dialects.FlagNote(paths); note != "" {
+		cli.Writef(stderr, "skycheck: %s\n", note)
+	}
+
 	// Expand paths (handle globs and directories)
 	var files []string
 	excludes := strings.Split(excludeFlag, ",")

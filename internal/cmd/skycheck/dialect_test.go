@@ -83,6 +83,54 @@ func TestDialectChoosesTheEnvironment(t *testing.T) {
 	}
 }
 
+// The command may run in any directory below the configuration file.
+func TestDialectRulesFromASubdirectory(t *testing.T) {
+	files := map[string]string{
+		"sky.toml":      "[[dialect.rules]]\npaths = [\"sub/lib\"]\nuse = \"buck2\"\n",
+		"sub/lib/a.bzl": "x = attrs\n", "sub/sub/lib/a.bzl": "x = attrs\n", "sub/cwd": "",
+	}
+	checkTree(t, files)
+	t.Chdir("sub")
+	var stdout, stderr bytes.Buffer
+	RunWithIO(context.Background(), []string{"."}, nil, &stdout, &stderr)
+	if out := stdout.String(); strings.Count(out, "undefined: attrs") != 1 || !strings.Contains(out, filepath.Join("sub", "lib", "a.bzl")) {
+		t.Errorf("want a finding in sub/lib/a.bzl only: %s%s", out, stderr.String())
+	}
+}
+
+// TARGETS is a build file: its rules come from the prelude, as in BUCK.
+func TestDialectForBuck2BuildFileNames(t *testing.T) {
+	const source = "cxx_library(name = \"a\")\ny = Artifact\n"
+	checkTree(t, map[string]string{"BUCK": source, "TARGETS": source, "BUCK.v2": source})
+	var want string
+	for _, name := range []string{"BUCK", "TARGETS", "BUCK.v2"} {
+		var stdout, stderr bytes.Buffer
+		RunWithIO(context.Background(), []string{"--dialect=buck2", name}, nil, &stdout, &stderr)
+		got := strings.ReplaceAll(stdout.String(), name+":", "")
+		if want == "" {
+			want = got
+		}
+		if got != want || strings.Contains(got, "cxx_library") || !strings.Contains(got, "error: undefined: Artifact") || stderr.Len() != 0 {
+			t.Errorf("%s: %s%s, want as for BUCK: %s", name, got, stderr.String(), want)
+		}
+	}
+}
+
+func TestDialectFlagNote(t *testing.T) {
+	checkTree(t, map[string]string{"MODULE.bazel": "", "BUCK": "", "a.bzl": ""})
+	for args, want := range map[string]string{
+		"--dialect=buck2 a.bzl MODULE.bazel": "skycheck: note: --dialect=buck2 does not apply to MODULE.bazel: ",
+		"--dialect=buck2 BUCK a.bzl .":       "",
+		"--dialect=buck2 *.bazel":            "",
+		"MODULE.bazel":                       "",
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := RunWithIO(context.Background(), strings.Fields(args), nil, &stdout, &stderr); code != exitOK || !strings.HasPrefix(stderr.String(), want) || (want == "") != (stderr.Len() == 0) {
+			t.Errorf("%s: code %d, stderr %q, want %q", args, code, stderr.String(), want)
+		}
+	}
+}
+
 // The names of skytest and of the configuration stay in place, and files of one
 // host keep it.
 func TestDialectKeepsFilesOfOneHost(t *testing.T) {

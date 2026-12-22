@@ -45,9 +45,9 @@ func mustNew(t *testing.T, flag string, table table, config string) *Classifier 
 // their only host. The value is what the name alone says.
 var (
 	sharedNames = map[string]string{
-		"defs.bzl": "bazel bzl", "BUILD": "bazel BUILD", "zlib.BUILD": "bazel BUILD", "BUILD.zlib": "bazel BUILD",
+		"defs.bzl": "bazel bzl", "BUCK.bzl": "bazel bzl", "BUILD": "bazel BUILD", "zlib.BUILD": "bazel BUILD", "BUILD.zlib": "bazel BUILD",
 		"lib.star": "starlark starlark", "lib.starlark": "starlark starlark", "x.sky": "starlark starlark",
-		"TARGETS": "starlark unknown", "notes.txt": "starlark unknown",
+		"TARGETS": "starlark unknown", "BUCK.v2": "starlark unknown", "PACKAGE": "starlark unknown", "notes.txt": "starlark unknown",
 	}
 	hostNames = map[string]string{
 		"BUILD.bazel": "bazel BUILD", "zlib.BUILD.bazel": "bazel BUILD", "MODULE.bazel": "bazel MODULE",
@@ -87,6 +87,9 @@ func TestChoiceByName(t *testing.T) {
 		} {
 			for name := range sharedNames {
 				want := map[string]string{bazel: "bazel bzl", buck2: "buck2 bzl", starlark: "starlark starlark"}[dialect]
+				if dialect == buck2 && (name == "TARGETS" || name == "BUCK.v2") {
+					want = "buck2 BUCK"
+				}
 				if strings.Contains(name, "BUILD") {
 					want = map[string]string{bazel: "bazel BUILD", buck2: "buck2 BUCK", starlark: "starlark starlark"}[dialect]
 				}
@@ -224,11 +227,35 @@ func TestNewRejects(t *testing.T) {
 		{"", table{Rules: rules("a", "bazel", "b", "pants")}, `dialect.rules[1].use: unknown dialect "pants" ` + valid},
 		{"", table{Rules: rules("a", "")}, `dialect.rules[0].use: unknown dialect "" ` + valid},
 		{"", table{Rules: rules("", "bazel")}, "dialect.rules[0].paths: at least one pattern"},
+		{"", table{Rules: rules("lib/*.bzl BUCK", "bazel")}, `dialect.rules[0].paths: pattern "BUCK": a file named BUCK is always buck2`},
+		{"", table{Rules: rules("**/MODULE.bazel", "buck2")}, "a file named MODULE.bazel is always bazel"},
+		{"", table{Rules: rules("a/config.sky", "buck2")}, "a file named config.sky is always starlark"},
 		{"", table{Rules: rules("a ../b", "bazel")}, `dialect.rules[0].paths: pattern "../b"`},
 	} {
 		c, err := New(tc.flag, tc.table, "p/sky.toml")
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("flag %q, table %+v: %v, error %v, want %q", tc.flag, tc.table, c, err, tc.want)
+		}
+	}
+}
+
+// A rule that may name a directory, matches other files too, or agrees with the
+// name is not an error.
+func TestRulesBesideFilesOfOneHost(t *testing.T) {
+	for _, r := range [][2]string{{"BUCK/", "bazel"}, {"**/*.bazel", "buck2"}, {"*_test.star", "buck2"}, {"BUCK", "buck2"}, {"MODULE.bazel/a.bzl", "buck2"}, {"BUILD TARGETS defs.bzl third_party", "buck2"}} {
+		if _, err := New("", table{Rules: rules(r[0], r[1])}, "sky.toml"); err != nil {
+			t.Errorf("%s as %s: %v", r[0], r[1], err)
+		}
+	}
+}
+
+// Every pattern of a rule counts.
+func TestRuleWithSeveralPaths(t *testing.T) {
+	dir := t.TempDir()
+	c := mustNew(t, "", table{Rules: rules("a b/** c.bzl", buck2)}, filepath.Join(dir, "sky.toml"))
+	for path, want := range map[string]string{"a/x.bzl": "buck2 bzl", "b/x.bzl": "buck2 bzl", "c.bzl": "buck2 bzl", "d.bzl": "bazel bzl"} {
+		if got := classify(t, c, filepath.Join(dir, path)); got != want {
+			t.Errorf("%s: %s, want %s", path, got, want)
 		}
 	}
 }
