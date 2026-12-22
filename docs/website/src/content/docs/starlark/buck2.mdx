@@ -1,18 +1,18 @@
 ---
 title: Starlark in Buck2
-description: How Starlark powers Meta's Buck2 build system
+description: "Starlark in Buck2: files, rules, providers, BXL and the dialect"
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+import { Aside, FileTree } from '@astrojs/starlight/components';
 import BuckGraph from '../../../components/diagrams/BuckGraph.astro';
 
-[Buck2](https://buck2.build/) is Meta's next-generation build system, a complete rewrite of Buck1 in Rust. [All of its rules are written in Starlark](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L67), in a library called the prelude.
+This page shows the Starlark that you write for [Buck2](https://buck2.build/): its files, rules, providers, BXL scripts, and where its dialect differs. Buck2 is Meta's build system, a rewrite of Buck1 in Rust. [All of its rules are written in Starlark](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L67), in a library called the prelude.
 
 <Aside type="note">
 Buck2 uses **starlark-rust**, which adds `record`, `enum` and type annotations with checks at run time. These are extensions: the Starlark spec has none of them.
 </Aside>
 
-## Key Concepts
+## Files, Labels and Cells
 
 ### File Types
 
@@ -28,13 +28,15 @@ Buck2 uses **starlark-rust**, which adds `record`, `enum` and type annotations w
 
 Buck2 labels follow a similar pattern to Bazel:
 
-```
+```text
 cell//package/path:target_name
-│    │              │
-│    │              └── Target name
-│    └── Package path (directory with BUCK file)
-└── Cell name
 ```
+
+| Part | Meaning |
+|------|---------|
+| `cell` | The cell, a part of the project with its own name |
+| `//package/path` | The package, a directory with a `BUCK` file |
+| `target_name` | The target in that package |
 
 Examples:
 ```python
@@ -64,7 +66,7 @@ Each cell can have its own prelude and configuration.
 
 ## The DICE Model
 
-Buck2's core innovation is **DICE** (Distributed Incremental Computation Engine), a single unified computation graph:
+Buck2 computes everything in one graph, which [**DICE**](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/dice/README.md) (Dynamic Incremental Computation Engine) keeps up to date:
 
 <BuckGraph />
 
@@ -72,23 +74,25 @@ Buck2 is [not phased](https://github.com/facebook/buck2/blob/93040510de38656a293
 
 ## The Prelude System
 
-The **prelude** is Buck2's standard library—all rules are implemented in Starlark:
+The **prelude** is Buck2's standard library, with all the rules. A part of it:
 
-```
-prelude/
-├── rust/
-│   ├── rust_binary.bzl
-│   ├── rust_library.bzl
-│   └── ...
-├── cxx/
-│   ├── cxx.bzl
-│   ├── cxx_library.bzl
-│   └── ...
-├── python/
-├── go/
-├── java/
-└── ...
-```
+<FileTree>
+
+- prelude/
+  - rust/
+    - rust_binary.bzl
+    - rust_library.bzl
+    - ...
+  - cxx/
+    - cxx.bzl
+    - cxx_library.bzl
+    - ...
+  - python/
+  - go/
+  - java/
+  - ...
+
+</FileTree>
 
 <Aside type="tip">
 You can customize or replace prelude rules entirely. Fork the prelude, modify rules, and point your `.buckconfig` at your version.
@@ -201,6 +205,7 @@ Status = enum("pending", "running", "complete", "failed")
 
 # Use it
 current = Status("running")
+# A top-level `if` is an extension. Buck2 allows it in .bzl and .bxl files
 if current == Status("complete"):
     print("Done!")
 ```

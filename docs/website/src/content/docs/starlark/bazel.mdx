@@ -1,40 +1,44 @@
 ---
 title: Starlark in Bazel
-description: How Starlark powers Google's Bazel build system
+description: "Starlark in Bazel: files, rules, macros, providers and the dialect"
 ---
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 import BazelPhases from '../../../components/diagrams/BazelPhases.astro';
 
-[Bazel](https://bazel.build/) is Google's open-source build system, designed for fast, reproducible builds at scale. Starlark is the extension language that makes Bazel customizable.
+This page shows the Starlark that you write for [Bazel](https://bazel.build/), Google's open-source build system: its files, the phases of a build, macros, rules and providers, and where its dialect differs.
 
 <Aside type="note">
 Bazel uses **starlark-java** ([`net.starlark.java`](https://github.com/bazelbuild/bazel/tree/master/src/main/java/net/starlark/java)), its own Java implementation of Starlark. This is *not* the same as starlark-go, which Tilt uses. Copybara uses the Java implementation too.
 </Aside>
 
-## Key Concepts
+## Files and Labels
 
 ### File Types
 
 | File | Purpose | Example |
 |------|---------|---------|
-| `BUILD` / `BUILD.bazel` | Defines build targets in a package | `cc_binary(name = "app", srcs = ["main.cc"])` |
+| `BUILD` / `BUILD.bazel` | Defines build targets in a package | `cc_binary(name = "app", srcs = ["main.cc"])`, after a `load()` from `rules_cc` |
 | `*.bzl` | Starlark extension files (macros, rules) | `def my_macro(name): ...` |
 | `WORKSPACE` / `WORKSPACE.bazel` | Declared external dependencies. [Disabled in Bazel 8 and removed in Bazel 9](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/external/migration.mdx?plain=1#L8-L9) | `http_archive(name = "rules_go", ...)` |
 | `MODULE.bazel` | Bzlmod module definition (Bazel 6+) | `bazel_dep(name = "rules_go", version = "0.41.0")` |
 | `.bazelrc` | Build configuration flags | `build --compilation_mode=opt` |
 
+Since Bazel 9, the C++ rules [are not part of Bazel](https://github.com/bazelbuild/bazel/releases/tag/9.0.0). Load them from `rules_cc`, as the samples here do.
+
 ### Targets and Labels
 
 A **label** uniquely identifies a target:
 
-```
+```text
 @repo_name//package/path:target_name
-│         │              │
-│         │              └── Target name
-│         └── Package path (directory with BUILD file)
-└── Repository name (@ for external, omit for current)
 ```
+
+| Part | Meaning |
+|------|---------|
+| `@repo_name` | The repository. Leave it out for the current one |
+| `//package/path` | The package, a directory with a `BUILD` file |
+| `target_name` | The target in that package |
 
 Examples:
 ```python
@@ -71,6 +75,7 @@ During loading, Bazel:
 ```python
 # BUILD file - evaluated during loading
 load("//build_defs:macros.bzl", "my_macro")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
 my_macro(name = "foo")  # Macro expands here
 
@@ -125,11 +130,13 @@ A **macro** is a Starlark function that instantiates rules. Macros are expanded 
 
 ```python
 # macros.bzl
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
 def cc_test_suite(name, srcs, deps = []):
     """Creates a test target for each source file."""
     for src in srcs:
         test_name = src.replace(".cc", "_test")
-        native.cc_test(
+        cc_test(
             name = test_name,
             srcs = [src],
             deps = deps,
@@ -304,7 +311,7 @@ How Bazel handles features that users ask about. Recursion and top-level `for` a
 | `print()` | Available (outputs to console) |
 | `load()` | Only at top level |
 | Mutable globals | Frozen after load, as in the spec |
-| Type annotations | An extension, not in the spec. Bazel 9.4 reads them in `.bzl` files [by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36-L37) but does not check them unless you set `--experimental_starlark_type_checking`. `.scl` files [cannot have them](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/skyframe/BzlCompileFunction.java#L283) |
+| Type annotations | An extension, not in the spec. Bazel 9.4 reads them in `.bzl` files [by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36-L37) but does not check them unless you set `--experimental_starlark_type_checking`. Bazel 10.0.0rc4, a release candidate, also has a [static check](/sky/starlark/types/#bazel-starlark-java), off by default. `.scl` files [cannot have them](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/skyframe/BzlCompileFunction.java#L283) |
 
 ## Further Reading
 

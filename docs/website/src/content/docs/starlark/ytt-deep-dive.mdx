@@ -3,9 +3,9 @@ title: "ytt: YAML Templating with Starlark"
 description: Carvel's ytt builds and patches YAML with Starlark
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+import { Aside, FileTree } from '@astrojs/starlight/components';
 
-[ytt](https://carvel.dev/ytt/) (pronounced "why-tee-tee") is a YAML-aware templating tool from the [Carvel](https://carvel.dev/) project, a sandbox project of the CNCF. It works on the structure of the YAML, not on its text.
+This page shows how to template and patch YAML with [ytt](https://carvel.dev/ytt/) (pronounced "why-tee-tee"): templates, data values, overlays, and the Starlark that ytt runs. ytt is a tool of the [Carvel](https://carvel.dev/) project, a sandbox project of the CNCF. It works on the structure of the YAML, not on its text.
 
 <Aside type="note">
 ytt uses a [fork of starlark-go](https://github.com/carvel-dev/starlark-go) in which `end` closes a block. This is not the syntax of the Starlark spec: see [the fork](#the-starlark-fork).
@@ -13,7 +13,7 @@ ytt uses a [fork of starlark-go](https://github.com/carvel-dev/starlark-go) in w
 
 The ytt samples on this page ran on 2026-12-22 with ytt built from [`124ce91`](https://github.com/carvel-dev/ytt/tree/124ce915f1ef2fea3244f4d5a4c478824c0b53dd), except where a sample says otherwise.
 
-## The Problem with Text Templating
+## The Problem with Text Templates
 
 Helm's Go templates treat YAML as plain text:
 
@@ -31,7 +31,7 @@ env:
 
 The template has to get quotes and indentation right by itself.
 
-## ytt's Structural Approach
+## The Same Template in ytt
 
 ytt understands YAML structure natively:
 
@@ -55,9 +55,9 @@ ytt writes the quotes and the indentation, and reports an error when a template 
 
 ---
 
-## Core Concepts
+## Annotations and Modules
 
-### Annotations (`#@` Directives)
+### Annotations
 
 ytt uses comment annotations to embed Starlark:
 
@@ -82,7 +82,7 @@ ytt provides domain-specific modules:
 #@ load("@ytt:template", "template") # Template utils
 #@ load("@ytt:library", "library")  # Library loading
 #@ load("@ytt:assert", "assert")    # Validation
-#@ load("@ytt:struct", "struct")    # Typed structs
+#@ load("@ytt:struct", "struct")    # Structs
 #@ load("@ytt:yaml", "yaml")        # YAML encoding
 #@ load("@ytt:json", "json")        # JSON encoding
 #@ load("@ytt:base64", "base64")    # Base64 encoding
@@ -161,9 +161,25 @@ ytt -f config/ --data-values-env APP
 ytt -f config/ --data-values-file prod.yml --data-value-yaml debug=true
 ```
 
+### Validate Values
+
+The schema can also check a value. This file is a schema of its own:
+
+```yaml
+#@data/values-schema
+---
+#@schema/validation min=1, max=100
+replicas: 1
+
+#@schema/validation one_of=["debug", "info", "warn", "error"]
+log_level: "info"
+```
+
+The other rules are `min_len`, `max_len`, `not_null`, `one_not_null` and `when`. For checks inside a template, there is the [`@ytt:assert`](https://carvel.dev/ytt/docs/latest/lang-ref-ytt-assert/) module.
+
 ---
 
-## Overlays: Surgical YAML Patching
+## Overlays
 
 Overlays modify existing YAML without changing the original files.
 
@@ -188,6 +204,7 @@ metadata:
 | `#@overlay/match` | Select nodes to modify |
 | `#@overlay/replace` | Replace node value |
 | `#@overlay/insert` | Insert new items |
+| `#@overlay/append` | Add an item at the end of an array |
 | `#@overlay/remove` | Delete nodes |
 | `#@overlay/assert` | Validate matches |
 | `#@overlay/match-child-defaults` | Set defaults for children |
@@ -310,14 +327,16 @@ spec:
 
 Create reusable libraries in `_ytt_lib/`:
 
-```
-config/
-├── config.yml
-└── _ytt_lib/
-    └── k8s/
-        ├── deployment.lib.yml
-        └── service.lib.yml
-```
+<FileTree>
+
+- config/
+  - config.yml
+  - _ytt_lib/
+    - k8s/
+      - deployment.lib.yml
+      - service.lib.yml
+
+</FileTree>
 
 ```yaml
 #! _ytt_lib/k8s/deployment.lib.yml
@@ -356,71 +375,25 @@ spec:
 
 ---
 
-## Assertions and Validation
-
-### Basic Assertions
-
-```yaml
-#@ load("@ytt:assert", "assert")
-#@ load("@ytt:data", "data")
-
-#! Each check stops with an error if it fails
-#@ assert.one_of("prod", "staging", "dev").check(data.values.env)
-#@ assert.min(1).check(data.values.replicas)
-#@ assert.max(100).check(data.values.replicas)
-
-name: #@ data.values.name or assert.fail("name is required")
-```
-
-### Schema Validation
-
-```yaml
-#@data/values-schema
----
-#@schema/validation min=1, max=100
-replicas: 1
-
-#@schema/validation one_of=["debug", "info", "warn", "error"]
-log_level: "info"
-```
-
-The other rules are `min_len`, `max_len`, `not_null`, `one_not_null` and `when`.
-
-### Custom Validation Functions
-
-```yaml
-#@ load("@ytt:assert", "assert")
-#@ load("@ytt:data", "data")
-
-#@ def validate_port(val):
-#@   if val < 1 or val > 65535:
-#@     assert.fail("port must be 1-65535")
-#@   end
-#@   return val
-#@ end
-
-port: #@ validate_port(data.values.port)
-```
-
----
-
 ## Examples
 
 ### Multi-Environment Kubernetes
 
-```
-config/
-├── schema.yml
-├── base/
-│   ├── deployment.yml
-│   └── service.yml
-├── overlays/
-│   ├── prod.yml
-│   └── dev.yml
-└── values/
-    ├── prod.yml
-    └── dev.yml
-```
+<FileTree>
+
+- config/
+  - schema.yml
+  - base/
+    - deployment.yml
+    - service.yml
+  - overlays/
+    - prod.yml
+    - dev.yml
+  - values/
+    - prod.yml
+    - dev.yml
+
+</FileTree>
 
 ```yaml
 #! schema.yml
@@ -475,49 +448,12 @@ ytt -f config/schema.yml \
     -f config/overlays/prod.yml | kubectl apply -f -
 ```
 
-### Helm Post-Rendering
+### Patching Helm Output
 
 ytt reads standard input with `-f -`, so it can patch what Helm prints. Only the ytt part of this sample ran:
 
 ```bash
 helm template myrelease mychart/ | ytt -f - -f overlays/
-```
-
-### ConfigMap from Files
-
-```yaml
-#@ load("@ytt:data", "data")
-
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: app-config
-data:
-  #@ for name in data.list("configs"):
-  #@yaml/text-templated-strings
-  (@= name @): #@ data.read("configs/" + name)
-  #@ end
-```
-
-`configs` must be in the folder passed with `-f`.
-
-### Secret Generation
-
-```yaml
-#@ load("@ytt:data", "data")
-#@ load("@ytt:base64", "base64")
-#@ load("@ytt:sha256", "sha256")
-
-apiVersion: v1
-kind: Secret
-metadata:
-  name: app-secrets
-  annotations:
-    #! Hash for change detection
-    checksum: #@ sha256.sum(data.read("secrets.json"))
-type: Opaque
-data:
-  config.json: #@ base64.encode(data.read("secrets.json"))
 ```
 
 ---

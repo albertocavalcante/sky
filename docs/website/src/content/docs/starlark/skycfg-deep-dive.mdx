@@ -1,41 +1,19 @@
 ---
 title: "Skycfg: Starlark + Protobuf Configuration"
-description: Stripe's Skycfg builds Protocol Buffer messages with Starlark
+description: Build Protocol Buffer messages with Starlark, from a Go program
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-[Skycfg](https://github.com/stripe/skycfg) is an extension library for Starlark that adds support for constructing Protocol Buffer messages. Stripe develops it for the configuration of Kubernetes services, Envoy routes, Terraform resources and other complex data.
+This page shows how a Go program uses Skycfg to build Protocol Buffer messages from Starlark files. [Skycfg](https://github.com/stripe/skycfg) is Stripe's extension library for Starlark, for the configuration of Kubernetes services, Envoy routes, Terraform resources and other complex data.
 
 <Aside type="note">
-Stripe [announced Skycfg in 2018](https://news.ycombinator.com/item?id=18589329). The last commit when this page was checked is from 2026-08-14. The samples below were read against the [source at `fe0082a`](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/README.md), not run.
+The last commit when this page was checked is from 2026-08-14. The samples below were read against the [source at `fe0082a`](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/README.md), not run.
 </Aside>
 
-## What It Adds to YAML
+Compared with YAML, the [README](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/README.md) names typed fields from the Protobuf schema, functions, modules through `load()`, and values that the Go program passes in.
 
-According to its [README](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/README.md), Skycfg gives you typed fields from the Protobuf schema, functions, modules through `load()`, and values that the Go program passes in.
-
----
-
-## Architecture Overview
-
-```plaintext
-┌─────────────────────────────────────────────────────────────┐
-│                     Your Application                         │
-├─────────────────────────────────────────────────────────────┤
-│                       skycfg.Load()                          │
-│  ┌─────────────┐  ┌──────────────┐  ┌────────────────────┐  │
-│  │  Starlark   │  │   Protobuf   │  │  Built-in Modules  │  │
-│  │  Evaluator  │  │   Registry   │  │(hash/json/yaml/url)│  │
-│  └─────────────┘  └──────────────┘  └────────────────────┘  │
-├─────────────────────────────────────────────────────────────┤
-│                    go.starlark.net                           │
-└─────────────────────────────────────────────────────────────┘
-```
-
-Skycfg is designed as a **library**, not a standalone CLI. A Go program calls it and decides what to do with the messages.
-
----
+Skycfg is a **library**, not a command-line program. Your Go program calls `skycfg.Load()`, which runs the file with `go.starlark.net`, and decides what to do with the messages that come back.
 
 ## Quick Start
 
@@ -88,9 +66,7 @@ value:"Hello, world!"
 
 ---
 
-## Core Concepts
-
-### The `proto` Module
+## The `proto` Module
 
 The `proto` module is Skycfg's primary interface to Protocol Buffers:
 
@@ -98,34 +74,18 @@ The `proto` module is Skycfg's primary interface to Protocol Buffers:
 # Get a package reference
 pb = proto.package("google.protobuf")
 k8s = proto.package("k8s.io.api.core.v1")
-envoy = proto.package("envoy.api.v2")
 
 # Construct messages
 msg = pb.StringValue(value = "hello")
 pod = k8s.Pod()
-cluster = envoy.Cluster()
 
 # Access nested types
 optimize_mode = pb.FileOptions.OptimizeMode.SPEED
 ```
 
-### Proto Functions
+The module also copies, merges and clears messages, and converts them to and from JSON, text format and `google.protobuf.Any`: see the [`proto` reference](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/docs/modules.asciidoc#proto).
 
-| Function | Description |
-|----------|-------------|
-| `proto.package(name)` | Get package reference |
-| `proto.clone(msg)` | Deep copy a message |
-| `proto.merge(dst, src)` | Merge messages (concat repeated, union maps) |
-| `proto.clear(msg)` | Clear all fields |
-| `proto.set_defaults(msg)` | Set fields to default values |
-| `proto.encode_json(msg)` | Serialize to JSON |
-| `proto.decode_json(type, str)` | Parse JSON to message |
-| `proto.encode_text(msg)` | Serialize to text format |
-| `proto.decode_text(type, str)` | Parse text format |
-| `proto.encode_any(msg)` | Wrap in `google.protobuf.Any` |
-| `proto.decode_any(any)` | Unwrap `google.protobuf.Any` |
-
-### Type Safety in Action
+## A Wrong Field Type
 
 Skycfg checks the type of each field when it runs the file:
 
@@ -144,9 +104,7 @@ panic: TypeError: value 123 (type "int") can't be assigned to type "string".
 
 ---
 
-## Examples
-
-### Kubernetes Deployment
+## A Kubernetes Deployment
 
 ```python
 # kubernetes.sky
@@ -190,59 +148,9 @@ def main(ctx):
 
 This follows the [Kubernetes example](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/_examples/k8s/app.cfg) of the project.
 
-### Envoy Proxy Configuration
+The project also has an [Envoy example](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/_examples/envoy/cluster.cfg). It uses the v2 API, which [current Envoy no longer accepts](https://www.envoyproxy.io/docs/envoy/latest/faq/api/envoy_v3).
 
-```python
-# envoy.sky
-corev2 = proto.package("envoy.api.v2.core")
-v2 = proto.package("envoy.api.v2")
-endpointv2 = proto.package("envoy.api.v2.endpoint")
-protobuf = proto.package("google.protobuf")
-
-def address(addr, port):
-    """Create a socket address."""
-    return corev2.Address(
-        socket_address = corev2.SocketAddress(
-            address = addr,
-            port_value = port,
-        ),
-    )
-
-def cluster(name, endpoints):
-    """Create an Envoy cluster with endpoints."""
-    return v2.Cluster(
-        name = name,
-        connect_timeout = protobuf.Duration(seconds = 1),
-        type = v2.Cluster.DiscoveryType.STRICT_DNS,
-        load_assignment = v2.ClusterLoadAssignment(
-            cluster_name = name,
-            endpoints = [
-                endpointv2.LocalityLbEndpoints(
-                    lb_endpoints = [
-                        endpointv2.LbEndpoint(
-                            endpoint = endpointv2.Endpoint(
-                                address = address(ep["host"], ep["port"]),
-                            ),
-                        )
-                        for ep in endpoints
-                    ],
-                ),
-            ],
-        ),
-    )
-
-def main(ctx):
-    return [
-        cluster("backend", [
-            {"host": "backend-1.internal", "port": 8080},
-            {"host": "backend-2.internal", "port": 8080},
-        ]),
-    ]
-```
-
-This follows the [Envoy example](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/_examples/envoy/cluster.cfg) of the project.
-
-### Module Composition
+## Loading Other Files
 
 Other files can load the functions above. A path that starts with `//` needs a [custom file reader](#custom-file-readers):
 
@@ -260,58 +168,15 @@ def main(ctx):
 
 ## Built-in Modules
 
-The [global names](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/skycfg.go#L225-L243) are `fail`, `hash`, `json`, `proto`, `struct`, `yaml` and `url`. Only `fail` is in the Starlark spec. The rest are additions.
-
-### hash
-
-Hash functions, for names that follow from the contents:
+The [global names](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/skycfg.go#L225-L243) are `fail`, `hash`, `json`, `proto`, `struct`, `yaml` and `url`. Only `fail` is in the Starlark spec. The [module reference](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/docs/modules.asciidoc) lists the functions of `hash`, `proto`, `url` and `yaml`.
 
 ```python
-# Generate ConfigMap name from contents
+# A name that follows from the contents
 config_data = yaml.encode({"key": "value"})
 config_name = "myconfig-" + hash.sha256(config_data)[:8]
 ```
 
-| Function | Description |
-|----------|-------------|
-| `hash.md5(s)` | MD5 hash (32 hex chars) |
-| `hash.sha1(s)` | SHA-1 hash (40 hex chars) |
-| `hash.sha256(s)` | SHA-256 hash (64 hex chars) |
-
-### yaml
-
-YAML encoding/decoding for migration and interop:
-
-```python
-# Read YAML from a string. Skycfg has no function that reads a file
-existing = yaml.decode("kind: ConfigMap")
-
-# Generate YAML output
-output = yaml.encode({"apiVersion": "v1", "kind": "ConfigMap"})
-```
-
-### url
-
-URL query string construction:
-
-```python
-# Build query strings
-params = url.encode_query({"foo": "bar", "baz": "qux"})
-# Result: "foo=bar&baz=qux"
-```
-
-### json
-
-JSON encoding/decoding:
-
-```python
-data = json.decode('{"key": "value"}')
-output = json.encode({"nested": {"data": [1, 2, 3]}})
-```
-
-### parallel (opt-in)
-
-Runs a function on each element in parallel. The Go program [has to make it available](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/docs/modules.asciidoc#parallel):
+The Go program can also [make `parallel` available](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/docs/modules.asciidoc#parallel), which runs a function on each element of a list in parallel:
 
 ```python
 def process(item):
@@ -326,8 +191,6 @@ def main(ctx):
 <Aside type="caution">
 `parallel.map` freezes the function and the elements, forbids recursion, and cannot be called while a module loads.
 </Aside>
-
----
 
 ## Context Variables
 
@@ -359,7 +222,7 @@ def main(ctx):
 
 ---
 
-## Testing Support
+## Tests
 
 Functions whose names start with `test_` are tests. The Go program finds them with `config.Tests()`:
 
@@ -381,22 +244,11 @@ def test_wrong_type_fails(ctx):
     ctx.assert.fails(create_invalid)
 ```
 
-### Assertion Functions
-
-| Function | Description |
-|----------|-------------|
-| `ctx.assert(cond)` | Assert condition is true |
-| `ctx.assert.equal(a, b)` | Assert equality |
-| `ctx.assert.not_equal(a, b)` | Assert inequality |
-| `ctx.assert.lesser(a, b)` | Assert `a < b` |
-| `ctx.assert.greater(a, b)` | Assert `a > b` |
-| `ctx.assert.lesser_or_equal(a, b)` | Assert `a <= b` |
-| `ctx.assert.greater_or_equal(a, b)` | Assert `a >= b` |
-| `ctx.assert.fails(fn)` | Assert function raises error |
+Besides `ctx.assert(cond)`, there are `ctx.assert.equal`, `not_equal`, `lesser`, `greater`, `lesser_or_equal`, `greater_or_equal` and `fails`.
 
 ---
 
-## Advanced Usage
+## Options of the Go API
 
 ### Custom File Readers
 
@@ -469,24 +321,8 @@ The language gives a configuration no way to run a process or use the network. B
 
 So the same file can give other results when these differ. We have not verified how safe it is to run files that you do not trust.
 
----
+## Read More
 
-## Resources
-
-### Official
-
-- [GitHub Repository](https://github.com/stripe/skycfg)
-- [Go Package Documentation](https://pkg.go.dev/github.com/stripe/skycfg)
-- [Module API Reference](https://github.com/stripe/skycfg/blob/trunk/docs/modules.asciidoc)
-
-### Examples
-
-- [Kubernetes Example](https://github.com/stripe/skycfg/tree/trunk/_examples/k8s)
-- [Envoy Example](https://github.com/stripe/skycfg/tree/trunk/_examples/envoy)
-- [REPL Example](https://github.com/stripe/skycfg/tree/trunk/_examples/repl)
-- [WebAssembly Example](https://github.com/stripe/skycfg/tree/trunk/_examples/wasm)
-
-### Community
-
-- [Hacker News Launch Discussion](https://news.ycombinator.com/item?id=18589329)
-- [Starlark Language Spec](https://github.com/bazelbuild/starlark/blob/master/spec.md)
+- [Package documentation](https://pkg.go.dev/github.com/stripe/skycfg)
+- [Module reference](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/docs/modules.asciidoc)
+- [Examples](https://github.com/stripe/skycfg/tree/trunk/_examples)

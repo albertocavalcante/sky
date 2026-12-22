@@ -5,7 +5,7 @@ description: Language servers, debuggers, and IDE integrations for Starlark
 
 import { Aside, Tabs, TabItem, Card, CardGrid, Steps } from '@astrojs/starlight/components';
 
-Developer tools for writing, debugging, and maintaining Starlark code.
+This page lists language servers, debuggers, editor extensions, formatters, linters, test runners and documentation generators for Starlark, with the commands to start them.
 
 ## Language Servers (LSP)
 
@@ -13,7 +13,7 @@ Language servers provide IDE features like completion, diagnostics, and navigati
 
 ### Starpls
 
-[Starpls](https://github.com/withered-magic/starpls) is a standalone Starlark language server.
+[Starpls](https://github.com/withered-magic/starpls) is a standalone Starlark language server. Its last release is [v0.1.22](https://github.com/withered-magic/starpls/releases/tag/v0.1.22), of 2025-08-30.
 
 **Features:**
 - Code completion
@@ -121,11 +121,11 @@ vim.lsp.enable('starpls')
 
 ### Buildifier
 
-The official formatter for Bazel BUILD files:
+The formatter for Bazel files, from [bazel-contrib/buildtools](https://github.com/bazel-contrib/buildtools):
 
 ```bash
 # Install
-go install github.com/bazelbuild/buildtools/buildifier@latest
+go install github.com/bazel-contrib/buildtools/v10/buildifier@latest
 
 # Format
 buildifier -r .
@@ -315,7 +315,7 @@ def build_target(name, srcs, deps = []):
 3. **Install Buildifier**
 
    ```bash
-   go install github.com/bazelbuild/buildtools/buildifier@latest
+   go install github.com/bazel-contrib/buildtools/v10/buildifier@latest
    ```
 
 4. **Configure Format on Save**
