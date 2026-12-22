@@ -117,7 +117,7 @@ func randomProgram(seed uint64) string {
 // comment writes a comment that is unique in the program.
 func (r *randomSource) comment() {
 	r.comments++
-	fmt.Fprintf(r, "# c%d\n", r.comments)
+	_, _ = fmt.Fprintf(r, "# c%d\n", r.comments)
 }
 
 // gap writes the space between two tokens inside brackets.
