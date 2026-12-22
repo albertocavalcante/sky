@@ -11,13 +11,13 @@ import (
 
 func TestRebindingByDialect(t *testing.T) {
 	for src, want := range map[string]string{
-		"X = 1\nX = 2\n":                                            "2:1 error resolve-error: cannot reassign global X declared at f.bzl:1:1",
-		"X = 1\nX += 2\n":                                           "2:1 error resolve-error: cannot reassign global X declared at f.bzl:1:1",
-		"X = 1\n[X, Y] = [1, 2]\n":                                  "2:2 error resolve-error: cannot reassign global X declared at f.bzl:1:1",
-		"load(\":a.bzl\", \"X\")\nY = X\nX = 1\n":                   "3:1 error resolve-error: cannot reassign local X declared at f.bzl:1:17",
+		"X = 1\nX = 2\n":                                            "2:1 error resolve-error: cannot reassign global X declared at 1:1",
+		"X = 1\nX += 2\n":                                           "2:1 error resolve-error: cannot reassign global X declared at 1:1",
+		"X = 1\n[X, Y] = [1, 2]\n":                                  "2:2 error resolve-error: cannot reassign global X declared at 1:1",
+		"load(\":a.bzl\", \"X\")\nY = X\nX = 1\n":                   "3:1 error resolve-error: cannot reassign local X declared at 1:17",
 		"X = 1\nload(\":a.bzl\", \"X\")\nY = X\n":                   "",
 		"load(\":a.bzl\", \"X\", X = \"Y\")\nZ = X\n":               "1:21 error resolve-error: cannot reassign top-level X",
-		"X = 1\nX = unheard(X)\n":                                   "2:1 error resolve-error: cannot reassign global X declared at f.bzl:1:1",
+		"X = 1\nX = unheard(X)\n":                                   "2:1 error resolve-error: cannot reassign global X declared at 1:1",
 		"load(\":a.bzl\", \"X\")\nload(\":b.bzl\", \"X\")\nZ = X\n": "2:17 error resolve-error: cannot reassign top-level X",
 	} {
 		for _, kind := range []filekind.Kind{filekind.KindBUCK, filekind.KindBzl, filekind.KindBzlBuck} {

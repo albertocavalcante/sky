@@ -138,7 +138,7 @@ func TestBazelAnnotations(t *testing.T) {
 		{"def f(x: int = unknown): return x\n", []string{"1:16 warning unknown-name: undefined: unknown"}},
 		{"def f[T](x): return x, T\n", []string{"1:24 warning unknown-name: undefined: T"}},
 		{"type A = int\ny = A\n", []string{"2:5 warning unknown-name: undefined: A"}},
-		{"x: int\nx = 1\n", []string{"2:1 error resolve-error: cannot reassign global x declared at f.bzl:1:1"}},
+		{"x: int\nx = 1\n", []string{"2:1 error resolve-error: cannot reassign global x declared at 1:1"}},
 		{"def f(a):\n    a.b: int = 1\n", []string{"2:8 error invalid-type: a type annotation is not allowed on anything but a single name"}},
 		{"def f(a):\n    a[0]: int\n", []string{"2:9 error invalid-type: a type annotation is not allowed on anything but a single name"}},
 		{"def f(x):\n    x: int += 1\n", []string{"2:6 error invalid-type: a type annotation is not allowed on an augmented assignment"}},

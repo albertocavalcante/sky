@@ -98,6 +98,33 @@ func run(t *testing.T, project tree, version string) tree {
 	return got
 }
 
+// Reports in SARIF are shared, so no message in them may tell where the project is.
+func TestReportsDoNotTellThePath(t *testing.T) {
+	for _, name := range []string{"bazel", "buck2", "mixed", "starlark"} {
+		project := read(t, filepath.Join("testdata", "workspaces", name))
+		dir := isolated(t)
+		write(t, dir, project, "")
+		unique := filepath.Base(filepath.Dir(dir))
+		for tool, run := range map[string]tool{"skycheck": skycheck.RunWithIO, "skylint": skylint.RunWithIO} {
+			reports := 0
+			for file := range project { // one by one, because a file that does not parse prevents a report
+				var out bytes.Buffer
+				args := []string{"--format=sarif", "--sarif-root=" + dir, filepath.Join(dir, filepath.FromSlash(file))}
+				run(context.Background(), args, strings.NewReader(""), &out, io.Discard)
+				reports += min(out.Len(), 1)
+				for line := range strings.Lines(out.String()) {
+					if strings.Contains(line, unique) {
+						t.Errorf("%s %s/%s: %s", tool, name, file, line)
+					}
+				}
+			}
+			if reports < 2 {
+				t.Errorf("%s: %d reports for %s", tool, reports, name)
+			}
+		}
+	}
+}
+
 // isolated returns an empty directory where the tools read no setting from outside.
 func isolated(t *testing.T) string {
 	t.Helper()
