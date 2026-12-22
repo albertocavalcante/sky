@@ -227,13 +227,13 @@ def create_user_bad(name, age):
 
 | Feature | starlark-rust (Buck2) | starlark-java (Bazel) | starlark-go |
 |---------|----------------------|----------------------|-------------|
-| Basic annotations | ✅ | ✅ | ✅ |
-| Generic types | ✅ | ⚠️ Limited | ⚠️ Limited |
-| Union types | ✅ | ❌ | ❌ |
+| Basic annotations | ✅ | ✅ In `.bzl` files of Bazel 9 | ❌ |
+| Generic types | ✅ | ⚠️ Limited | ❌ |
+| Union types | ✅ | ⚠️ In annotations of Bazel 9 | ❌ |
 | `record` type | ✅ | ❌ | ❌ |
 | `enum` type | ✅ | ❌ | ❌ |
-| Static checking | ✅ | ⚠️ WIP | ⚠️ Limited |
+| Static checking | ✅ | ⚠️ WIP | ❌ |
 
 <Aside type="note">
-starlark-go is used by tools like Tilt, Copybara, and custom Starlark embedders. Bazel uses its own Java implementation (starlark-java).
+starlark-go is used by tools like Tilt and Delve. Bazel and Copybara use the Java implementation (starlark-java).
 </Aside>

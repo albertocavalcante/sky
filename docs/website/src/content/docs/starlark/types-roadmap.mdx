@@ -50,41 +50,53 @@ def handle(input: str | int) -> str:
 - ⚠️ Static type checking (compile-time)
 - ⚠️ Type inference
 
-### starlark-go (Basic Support)
+### starlark-go (No Annotations)
 
-Google's Go implementation supports basic annotations:
+Google's Go implementation does not parse annotations. This file is a syntax error:
 
 ```starlark
-# Basic type hints (documentation only in most cases)
 def add(x: int, y: int) -> int:
     return x + y
+```
 
-# No record/enum support
-# Use dicts instead
-config = {"name": "test", "value": 42}
+Name the types in the docstring, and check them where it matters:
+
+```starlark
+def add(x, y):
+    """Adds two ints."""
+    if type(x) != "int":
+        fail("expected int, got " + type(x))
+    return x + y
+```
+
+**Not available:**
+- ❌ Type annotations, so no runtime or static checks of them
+- ❌ `record` type
+- ❌ `enum` type
+
+### starlark-java (Annotations in Bazel 9)
+
+Bazel 9 accepts annotations in `.bzl` files [by default](https://github.com/bazelbuild/bazel/blob/9.0.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36):
+
+```starlark
+def add(x: int, y: int) -> int:
+    return x + y
 ```
 
 **Available now:**
-- ✅ Basic type annotations (syntax support)
-- ✅ Some runtime type checking
+- ✅ Annotations in `.bzl` files. 9.0.0 does not know `list[int]` yet, 9.4.0 does
+
+**Off by default:**
+- ⚠️ Type checking, with `--experimental_starlark_type_checking`
 
 **Not available:**
+- ❌ Annotations in Bazel 7, in `BUILD` and in `.scl` files
 - ❌ `record` type
 - ❌ `enum` type
-- ❌ Union types
-- ❌ Generic type checking
-
-### starlark-java (Work in Progress)
-
-Bazel's Java implementation is actively developing static types:
-
-```starlark
-# Proposed (not yet implemented)
-def my_rule_impl(ctx: ctx) -> list[Provider]:
-    ...
-```
 
 **Tracking:** [bazelbuild/bazel#27370](https://github.com/bazelbuild/bazel/issues/27370)
+
+See [Implementations](/sky/starlark/implementations/#language-differences) for how this was checked.
 
 ## Specification Process
 
@@ -192,7 +204,7 @@ def process(data: StringMap, handler: Callback) -> None:
 ### Do: Use Available Types
 
 ```starlark
-# Good: Types work across implementations
+# Good in starlark-rust and Bazel 9; a syntax error in starlark-go
 def calculate(values: list[int]) -> int:
     total = 0
     for v in values:
@@ -246,10 +258,10 @@ def safe(x) -> int:
 
 | Feature | starlark-rust | starlark-go | starlark-java |
 |---------|---------------|-------------|---------------|
-| Basic annotations | ✅ Now | ✅ Now | ✅ Now |
-| Runtime checking | ✅ Now | ⚠️ Partial | ⚠️ Partial |
+| Basic annotations | ✅ Now | ❌ Syntax error | ✅ In `.bzl` files of Bazel 9 |
+| Runtime checking | ✅ Now | ❌ No | ⚠️ Off by default |
 | Records/Enums | ✅ Now | ❌ N/A | ❌ N/A |
-| Static checking | ⚠️ Experimental | ❓ Unknown | 🔜 In Progress |
+| Static checking | ⚠️ Experimental | ❌ No | 🔜 In Progress |
 
 <Aside type="caution">
 Timeline estimates are unofficial. Check implementation repositories for current status.

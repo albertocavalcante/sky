@@ -32,10 +32,10 @@ The same file can work in one tool and fail in another. Some differences come fr
 | Syntax | starlark-go | starlark-java (Bazel) | starlark-rust |
 |--------|-------------|-----------------------|---------------|
 | `while` | Option | Never | Never |
-| Tabs for indentation | Yes | Error | Yes, a tab counts as 8 columns |
+| Tabs for indentation | Yes | Error | Error |
 | Bytes literals, `b"abc"` | Yes | Error | Since 0.14 |
-| `set()` | Yes; option in the API, and refused by default in older versions | Since Bazel 8.1 | Yes |
-| Type annotations | Error | `.bzl` files in Bazel 9; error in 7 | Option |
+| `set()` | Yes; option in the API, and refused by default in older versions | Since Bazel 8.1 | Library extension, which the host adds |
+| Type annotations | Error | `.bzl` files since Bazel 8.8, by default; error in 7 | Option |
 | F-strings, `f"{name}"` | Error | Error | Option |
 | `if` and `for` at top level | Option | Error | Option |
 | Assigning a global twice | Option | Option | Yes |
@@ -45,8 +45,16 @@ The same file can work in one tool and fail in another. Some differences come fr
 How each column was checked:
 
 - **starlark-go**: run with [`43101ead`](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/syntax/options.go#L25-L32), once without options and once with all of them. The older default of `set` is in [`resolve.go` of May 2024](https://github.com/google/starlark-go/blob/f457c4c2b267186711d0fadc15024e46b98186c5/resolve/resolve.go#L104).
-- **starlark-java**: run with the interpreters of Bazel 7.6.1 and 9.4.0 and the options of `.bzl` files. The options are in [`FileOptions.java`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L48-L113). Annotations were also run with `bazel query`: 9.4.0 accepts them by default, 9.0.0 does not know `list[int]` yet, and [`--noexperimental_starlark_type_syntax`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/BuildLanguageOptions.java#L685) turns them off. `set()` is on by default [since 8.1.0](https://github.com/bazelbuild/bazel/blob/8.1.0/src/main/java/net/starlark/java/eval/MethodLibrary.java#L646).
-- **starlark-rust**: from its source at `103793e9`, not run: [`lexer.rs`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs) and [`dialect.rs`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/dialect.rs#L39-L66), the [test for assigning twice](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark/src/eval/compiler/scope/tests.rs#L181), its [changelog](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/CHANGELOG.md) for bytes, and its [README](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/README.md#compatibility) for recursion.
+- **starlark-java**: run with the interpreters of Bazel 7.6.1 and 9.4.0 and the options of `.bzl` files. The options are in [`FileOptions.java`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L48-L113). Annotations were also run with `bazel query`: Bazel 9 accepts them by default ([`FlagConstants.java` at 9.0.0](https://github.com/bazelbuild/bazel/blob/9.0.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36)), but 9.0.0 does not know `list[int]` yet. [8.8.0](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L43) has the same default (read, not run). [`--noexperimental_starlark_type_syntax`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/BuildLanguageOptions.java#L685) turns them off. `set()` is on by default [since 8.1.0](https://github.com/bazelbuild/bazel/blob/8.1.0/src/main/java/net/starlark/java/eval/MethodLibrary.java#L646).
+- **starlark-rust**: from its source at `103793e9`, not run:
+  - `while` is a [reserved word](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L1285) without a statement
+  - a tab in the indentation gives the [error `InvalidTab`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L224-L226)
+  - bytes literals are [tokens](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L1255-L1265), new [in 0.14](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/CHANGELOG.md?plain=1#L55)
+  - `set()` comes with the [extension `SetType`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark/src/stdlib.rs#L99-L100); [Buck2 adds it](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter_for_build/src/interpreter/globals.rs#L121)
+  - the option for [annotations](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/dialect.rs#L53), for [`if` and `for` at top level](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/dialect.rs#L60), and for [f-strings](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/dialect.rs#L66)
+  - a [test assigns a global twice](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark/src/eval/compiler/scope/tests.rs#L181)
+  - the [README](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/README.md?plain=1#L113) lists recursion as an extension
+  - `\x` is one of the [escapes](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L314)
 
 ### Options by Host
 
