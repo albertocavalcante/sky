@@ -19,8 +19,6 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
-	"github.com/albertocavalcante/sky/internal/starlark/linter"
-	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
 	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 )
 
@@ -49,7 +47,7 @@ type Server struct {
 	noActiveParameterSupport bool
 
 	// Diagnostics
-	lintDriver         *linter.Driver
+	lintDrivers        *lintDrivers
 	diagnosticJobs     map[string]*diagnosticJob
 	diagnosticSlots    chan struct{}
 	diagnosticDelay    time.Duration
@@ -139,20 +137,16 @@ func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, pro
 	if logger == nil {
 		logger = log.Default()
 	}
-	// Set up linter with buildtools rules
-	registry := linter.NewRegistry()
-	_ = registry.Register(buildtools.AllRules()...)
 	lintClassifier := classifier.ClassifierFunc(func(path string) (classifier.Classification, error) {
 		return classify(cls, path), nil
 	})
-	lintDriver := linter.NewDriverWithClassifier(registry, lintClassifier)
 
 	return &Server{
 		logger: logger, documents: make(map[string]*Document),
 		diagnosticJobs:  make(map[string]*diagnosticJob),
 		diagnosticSlots: make(chan struct{}, 2),
 		diagnosticDelay: 100 * time.Millisecond,
-		lintDriver:      lintDriver,
+		lintDrivers:     newLintDrivers(lintClassifier),
 		builtins:        provider,
 		classifier:      cls,
 		onExit:          onExit,
@@ -331,6 +325,7 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 
 	// Workspace features
 	case "workspace/didChangeWatchedFiles":
+		s.refreshLintConfig(ctx, req.Params)
 		return s.handleWatchedFiles(req.Params)
 	case "workspace/symbol":
 		return s.handleWorkspaceSymbol(ctx, req.Params)

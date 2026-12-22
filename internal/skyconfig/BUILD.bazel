@@ -5,16 +5,13 @@ go_library(
     srcs = [
         "config.go",
         "coverage.go",
-        "starlark.go",
+        "nesting.go",
         "strict.go",
         "toml.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/skyconfig",
     visibility = ["//:__subpackages__"],
-    deps = [
-        "@com_github_burntsushi_toml//:toml",
-        "@net_starlark_go//starlark",
-    ],
+    deps = ["@com_github_burntsushi_toml//:toml"],
 )
 
 go_test(
@@ -22,9 +19,9 @@ go_test(
     srcs = [
         "config_test.go",
         "coverage_test.go",
-        "names_test.go",
+        "nesting_test.go",
         "strict_test.go",
     ],
     embed = [":skyconfig"],
-    deps = ["//internal/starlark/dialects/predeclared"],
+    deps = ["@com_github_burntsushi_toml//:toml"],
 )

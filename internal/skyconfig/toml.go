@@ -14,6 +14,10 @@ func LoadTOMLConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("reading config file %s: %w", path, err)
 	}
 
+	if err := checkNesting(string(data)); err != nil {
+		return nil, fmt.Errorf("parsing TOML config %s: %w", path, err)
+	}
+
 	cfg := DefaultConfig()
 	md, err := toml.Decode(string(data), cfg)
 	if err != nil {
@@ -24,13 +28,13 @@ func LoadTOMLConfig(path string) (*Config, error) {
 	// fail_under) and would silently disable what the user meant to configure.
 	// BurntSushi matches keys case-insensitively, so check the keys as written
 	// against the exact-case key set instead of relying on Undecoded.
-	known := knownKeyPaths()
+	known := KnownKeyPaths()
 	var keys []string
 	for _, k := range md.Keys() {
 		keys = append(keys, k.String())
 	}
 	if unknown := unknownKeys(keys, known); len(unknown) > 0 {
-		return nil, unknownKeysError(path, unknown, known)
+		return nil, UnknownKeysError(path, unknown, known)
 	}
 
 	if err := ValidateCoverageThreshold(cfg.Test.Coverage.FailUnder); err != nil {

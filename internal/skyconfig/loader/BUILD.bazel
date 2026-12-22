@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "loader",
+    srcs = [
+        "loader.go",
+        "starlark.go",
+    ],
+    importpath = "github.com/albertocavalcante/sky/internal/skyconfig/loader",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/skyconfig",
+        "@net_starlark_go//starlark",
+    ],
+)
+
+go_test(
+    name = "loader_test",
+    srcs = [
+        "loader_test.go",
+        "names_test.go",
+        "strict_test.go",
+    ],
+    embed = [":loader"],
+    deps = [
+        "//internal/skyconfig",
+        "//internal/starlark/dialects/predeclared",
+        "@net_starlark_go//starlark",
+    ],
+)

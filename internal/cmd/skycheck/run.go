@@ -15,7 +15,7 @@ import (
 	"unicode"
 
 	"github.com/albertocavalcante/sky/internal/cli"
-	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
@@ -130,7 +130,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if formatFlag == "json" {
 		jsonFlag = true
 	}
-	cfg, _, err := skyconfig.DiscoverConfig("")
+	cfg, _, err := loader.DiscoverConfig("")
 	if err != nil {
 		cli.Writef(stderr, "skycheck: config: %v\n", err)
 		return exitError

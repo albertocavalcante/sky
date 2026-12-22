@@ -21,6 +21,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
 	"github.com/albertocavalcante/sky/internal/version"
@@ -111,7 +112,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.BoolVar(&affectedOnlyFlag, "affected-only", false, "in watch mode, only run tests affected by changes")
 	fs.StringVar(&parallelFlag, "j", "", "number of parallel test files (auto, 1-N)")
 	fs.StringVar(&configFlag, "config", "", "config file path (config.sky, sky.star, or sky.toml)")
-	fs.DurationVar(&configTimeoutFlag, "config-timeout", skyconfig.DefaultStarlarkTimeout, "timeout for Starlark config execution")
+	fs.DurationVar(&configTimeoutFlag, "config-timeout", loader.DefaultStarlarkTimeout, "timeout for Starlark config execution")
 
 	fs.Usage = func() {
 		cli.Writeln(stderr, "Usage: skytest [flags] <paths...>")
@@ -222,14 +223,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	configPath := configFlag
 	if configFlag != "" {
 		var err error
-		cfg, err = skyconfig.LoadConfigWithTimeout(configFlag, configTimeoutFlag)
+		cfg, err = loader.LoadConfigWithTimeout(configFlag, configTimeoutFlag)
 		if err != nil {
 			cli.Writef(stderr, "skytest: %v\n", err)
 			return exitError
 		}
 	} else {
 		var err error
-		cfg, configPath, err = skyconfig.DiscoverConfigWithTimeout("", configTimeoutFlag)
+		cfg, configPath, err = loader.DiscoverConfigWithTimeout("", configTimeoutFlag)
 		if err != nil {
 			cli.Writef(stderr, "skytest: %v\n", err)
 			return exitError

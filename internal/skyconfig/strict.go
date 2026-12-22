@@ -13,9 +13,9 @@ import (
 // against the same key set, derived from the Config struct's toml tags, so
 // the two formats cannot drift apart. No table is free-form.
 
-// knownKeyPaths returns every valid dotted key path of Config (tables and
+// KnownKeyPaths returns every valid dotted key path of Config (tables and
 // leaves), such as "test", "test.coverage" and "test.coverage.fail_under".
-func knownKeyPaths() []string {
+func KnownKeyPaths() []string {
 	var out []string
 	var walk func(t reflect.Type, prefix string)
 	walk = func(t reflect.Type, prefix string) {
@@ -45,28 +45,31 @@ func unknownKeys(keys, known []string) []string {
 		isKnown[k] = true
 	}
 	var unknown []string
+	reported := make(map[string]bool)
 	for _, key := range keys {
-		if isKnown[key] || underAny(key, unknown) {
+		if isKnown[key] || belowAny(key, reported) {
 			continue
 		}
 		unknown = append(unknown, key)
+		reported[key] = true
 	}
 	return unknown
 }
 
-func underAny(key string, prefixes []string) bool {
-	for _, p := range prefixes {
-		if strings.HasPrefix(key, p+".") {
+// belowAny reports whether a table above key is in the set.
+func belowAny(key string, tables map[string]bool) bool {
+	for i := range len(key) {
+		if key[i] == '.' && tables[key[:i]] {
 			return true
 		}
 	}
 	return false
 }
 
-// unknownKeysError reports the unknown dotted key paths found in file, adding
+// UnknownKeysError reports the unknown dotted key paths found in file, adding
 // a "did you mean" for the closest valid key of each. The message names the
 // file itself, so callers must not wrap it with the file name again.
-func unknownKeysError(file string, unknown, known []string) error {
+func UnknownKeysError(file string, unknown, known []string) error {
 	msgs := make([]string, 0, len(unknown))
 	for _, key := range unknown {
 		msg := fmt.Sprintf("unknown key %q", key)
