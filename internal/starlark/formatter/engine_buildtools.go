@@ -13,6 +13,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
+	"github.com/albertocavalcante/sky/internal/starlark/printer"
 )
 
 // Buildtools is the upstream bazelbuild/buildtools-based formatter. It is
@@ -68,9 +69,9 @@ func formatBuildtoolsTree(f *build.File, kind filekind.Kind) []byte {
 		f.Type = build.TypeDefault
 		build.Rewrite(f)
 		f.Type = originalType
-		return build.FormatWithoutRewriting(f)
+		return printer.FormatWithoutRewriting(f)
 	}
-	return build.Format(f)
+	return printer.Format(f)
 }
 
 // Buildtools prints a conditional on one line, even when its operands
