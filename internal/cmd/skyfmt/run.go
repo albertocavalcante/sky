@@ -137,7 +137,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return exitError
 	}
 
-	kindOf, err := fileKinds(kind, dialectFlag, paths, stderr)
+	kindOf, isSource, err := fileKinds(kind, dialectFlag, paths, stderr)
 	if err != nil {
 		cli.Writef(stderr, "skyfmt: %v\n", err)
 		return exitError
@@ -150,7 +150,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		if len(paths) == 0 {
 			return compareStdin(ctx, stdin, stdout, stderr, kindOf(stdinName))
 		}
-		return comparePaths(ctx, paths, stdout, stderr, kindOf, excludes...)
+		return comparePaths(ctx, paths, stdout, stderr, kindOf, isSource, excludes...)
 	}
 
 	// No paths: read from stdin
@@ -159,15 +159,16 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	}
 
 	// Format files
-	return formatPathsWith(ctx, engine, paths, stdout, stderr, kindOf, writeFlag, diffFlag, checkFlag, excludes...)
+	return formatPathsWith(ctx, engine, paths, stdout, stderr, kindOf, isSource, writeFlag, diffFlag, checkFlag, excludes...)
 }
 
 // stdinName stands for the standard input, which has no name to go by.
 const stdinName = "<stdin>"
 
-// fileKinds returns the function that decides how each file is formatted. An
-// explicit type wins over the name, and then the project's dialects are not read.
-func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Writer) (func(path string) filekind.Kind, error) {
+// fileKinds returns the functions that decide how each file is formatted and which
+// files a walk of a directory reads. An explicit type wins over the name, and then
+// the project's dialects are not read.
+func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Writer) (kindOf func(path string) filekind.Kind, isSource func(path string) bool, err error) {
 	var project choice.Project
 	if kind == "" && dialect == "" && len(paths) > 0 {
 		var err error
@@ -175,7 +176,7 @@ func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Wri
 			err = project.Unread
 		}
 		if err != nil {
-			return nil, fmt.Errorf("failed to load config: %w (--dialect or --type formats without it)", err)
+			return nil, nil, fmt.Errorf("failed to load config: %w (--dialect or --type formats without it)", err)
 		}
 		if project.Ignored != "" {
 			cli.Writef(stderr, "skyfmt: note: %s is not run, so its dialects are not used (use --dialect, or replace it by a sky.toml)\n", project.Ignored)
@@ -183,11 +184,11 @@ func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Wri
 	}
 	dialects, err := choice.New(dialect, project.Table, project.Path, choice.NewMarkers())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if kind != "" {
 		kind = choice.TypeKind(dialect, kind)
-		return func(string) filekind.Kind { return kind }, nil
+		return func(string) filekind.Kind { return kind }, dialects.IsSource, nil
 	}
 	if note := dialects.FlagNote(paths); note != "" {
 		cli.Writef(stderr, "skyfmt: %s\n", note)
@@ -201,7 +202,7 @@ func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Wri
 			return filekind.KindUnknown
 		}
 		return choice.FormatKind(class)
-	}, nil
+	}, dialects.IsSource, nil
 }
 
 // resolveEngine maps the -engine flag value to an Engine. Returns
@@ -283,7 +284,7 @@ func formatStdinWith(ctx context.Context, engine formatter.Engine, stdin io.Read
 	return exitOK
 }
 
-func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []string, stdout, stderr io.Writer, kindOf func(string) filekind.Kind, writeFlag, diffFlag, checkFlag bool, excludes ...string) int {
+func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []string, stdout, stderr io.Writer, kindOf func(string) filekind.Kind, isSource func(string) bool, writeFlag, diffFlag, checkFlag bool, excludes ...string) int {
 	var files []string
 	hasError := false
 
@@ -292,7 +293,7 @@ func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []strin
 		if canceled(ctx, stderr) {
 			return exitError
 		}
-		expanded, err := expandPathContext(ctx, path, excludes...)
+		expanded, err := expandPathContext(ctx, path, isSource, excludes...)
 		if canceled(ctx, stderr) {
 			return exitError
 		}
@@ -418,10 +419,10 @@ func uniquePaths(paths []string) []string {
 // expandPath expands a path to a list of files to format.
 // If path is a directory, it recursively finds all Starlark files.
 func expandPath(path string, excludes ...string) ([]string, error) {
-	return expandPathContext(context.Background(), path, excludes...)
+	return expandPathContext(context.Background(), path, filekind.IsStarlarkFile, excludes...)
 }
 
-func expandPathContext(ctx context.Context, path string, excludes ...string) ([]string, error) {
+func expandPathContext(ctx context.Context, path string, isSource func(path string) bool, excludes ...string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -460,7 +461,7 @@ func expandPathContext(ctx context.Context, path string, excludes ...string) ([]
 			}
 			return nil
 		}
-		if filekind.IsStarlarkFile(d.Name()) && isRegularEntry(p, d) {
+		if isSource(p) && isRegularEntry(p, d) {
 			files = append(files, p)
 		}
 		return nil
