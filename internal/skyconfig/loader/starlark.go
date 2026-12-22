@@ -80,8 +80,9 @@ func LoadStarlarkConfig(path string, timeout time.Duration) (*skyconfig.Config, 
 		return nil, fmt.Errorf("%s: %w, got %s", path, ErrConfigureReturnType, result.Type())
 	}
 
-	if err := skyconfig.CheckKeys(path, dictKeys(dict, "")); err != nil {
-		return nil, err
+	known := skyconfig.KnownKeyPaths()
+	if unknown := unknownDictKeys(dict, "", known); len(unknown) > 0 {
+		return nil, skyconfig.UnknownKeysError(path, unknown, known)
 	}
 
 	return dictToConfig(dict)
@@ -393,24 +394,32 @@ func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 	return nil
 }
 
-// dictKeys returns the dotted paths of the keys in d (a table at prefix) and in
-// the tables below it, in a stable order. Non-string keys are never valid, so
-// they get a path that says what they are.
-func dictKeys(d *starlark.Dict, prefix string) []string {
-	var keys []string
+// unknownDictKeys returns the dotted paths of keys in d (a table at prefix)
+// that are not valid configuration keys, in a stable order. Non-string keys
+// are reported too.
+func unknownDictKeys(d *starlark.Dict, prefix string, known []string) []string {
+	isKnown := make(map[string]bool, len(known))
+	for _, k := range known {
+		isKnown[k] = true
+	}
+	var unknown []string
 	items := d.Items()
 	sort.Slice(items, func(i, j int) bool { return items[i][0].String() < items[j][0].String() })
 	for _, kv := range items {
 		name, ok := starlark.AsString(kv[0])
 		if !ok {
-			keys = append(keys, fmt.Sprintf("%s<%s key %s>", prefix, kv[0].Type(), kv[0].String()))
+			unknown = append(unknown, fmt.Sprintf("%s<%s key %s>", prefix, kv[0].Type(), kv[0].String()))
 			continue
 		}
-		keys = append(keys, prefix+name)
+		path := prefix + name
+		if !isKnown[path] {
+			unknown = append(unknown, path)
+			continue
+		}
 		// Descend into tables so nested typos (test.coverage.fail_unde) are found.
 		if sub, ok := kv[1].(*starlark.Dict); ok {
-			keys = append(keys, dictKeys(sub, prefix+name+".")...)
+			unknown = append(unknown, unknownDictKeys(sub, path+".", known)...)
 		}
 	}
-	return keys
+	return unknown
 }

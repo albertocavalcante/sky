@@ -150,7 +150,7 @@ The CLI `--enable` and `--disable` options apply after the configuration file. U
 ## TOML Configuration Reference
 
 <Aside type="caution">
-Unknown keys are errors. A misspelled key such as `fail_unde` under `[test.coverage]` is rejected with a message naming the file and the key (and a "did you mean" suggestion), instead of being silently ignored. This applies to `sky.toml`, `config.sky` and `sky.star`. Keys are case-sensitive, and only the `[test]`, `[test.coverage]`, `[lint]`, and `[check]` keys listed below are valid. There is no escape hatch for forward compatibility: a config that uses a key added in a newer sky is rejected by an older binary.
+Unknown keys are errors. A misspelled key such as `fail_unde` under `[test.coverage]` is rejected with a message naming the file and the key (and a "did you mean" suggestion), instead of being silently ignored. This applies to `sky.toml`, `config.sky` and `sky.star`. Keys are case-sensitive, and only the `[test]`, `[test.coverage]`, `[lint]`, and `[check]` keys listed below are valid. Values and dotted keys can be nested at most 8 levels deep, more than any setting needs. There is no escape hatch for forward compatibility: a config that uses a key added in a newer sky is rejected by an older binary.
 </Aside>
 
 ### Complete Example

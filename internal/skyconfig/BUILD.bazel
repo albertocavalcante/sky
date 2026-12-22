@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "config.go",
         "coverage.go",
+        "nesting.go",
         "strict.go",
         "toml.go",
     ],
@@ -18,7 +19,9 @@ go_test(
     srcs = [
         "config_test.go",
         "coverage_test.go",
+        "nesting_test.go",
         "strict_test.go",
     ],
     embed = [":skyconfig"],
+    deps = ["@com_github_burntsushi_toml//:toml"],
 )

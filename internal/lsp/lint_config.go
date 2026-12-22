@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,35 +21,41 @@ import (
 // A config comes with the source tree, so an editor reads it before anyone has
 // looked at it. It can only select rules, and a Starlark config is not run. The
 // size limit and the check for a regular file keep a hostile one from blocking
-// the server.
-const maxLintConfigBytes = 1 << 20
+// the server, and skyconfig limits how deeply TOML is nested.
+const maxLintConfigBytes = 16 << 10
 
 // maxLintConfigProblem bounds the error text shown to the user, in runes.
 const maxLintConfigProblem = 500
 
-const (
-	lintConfigUnusable = "Sky cannot use the lint configuration and keeps the previous rules. "
-	lintConfigStarlark = "Sky does not run Starlark configurations in the editor, so it uses the default lint rules and not those of %s. " +
-		"The skylint command still runs it. To use the same rules in both, move them to a .skylint.json file."
-)
+const lintConfigStarlark = "Sky does not run Starlark configurations in the editor, so it uses the default lint rules and not those of %s. " +
+	"The skylint command still runs it. To use the same rules in both, move them to a .skylint.json file."
 
 // lintDrivers holds one linter for each config file in use.
 type lintDrivers struct {
 	classifier classifier.Classifier
+	defaults   *linter.Driver
+	read       func(lintconfig.Source) (*linter.Config, error)
 
-	mu       sync.Mutex
-	defaults *linter.Driver
-	files    map[string]lintConfigFile // by config path
-	problems map[string]string         // last problem by config path or directory
+	mu       sync.Mutex                 // not held while a config is read
+	files    map[string]*lintConfigFile // by config path
+	selected map[string]string          // the config path last found, by directory
+	problems map[string]string          // the current problem, by config path or directory
 }
 
 type lintConfigFile struct {
-	info   os.FileInfo // identifies the content that driver was built from
-	driver *linter.Driver
+	mu     sync.Mutex
+	info   os.FileInfo    // identifies the content that was read last
+	driver *linter.Driver // from the last valid content, nil without one
 }
 
 func newLintDrivers(cls classifier.Classifier) *lintDrivers {
-	d := &lintDrivers{classifier: cls, files: make(map[string]lintConfigFile), problems: make(map[string]string)}
+	d := &lintDrivers{
+		classifier: cls,
+		read: func(source lintconfig.Source) (*linter.Config, error) {
+			return source.Load(skyconfig.LoadStaticConfig)
+		},
+		files: make(map[string]*lintConfigFile), selected: make(map[string]string), problems: make(map[string]string),
+	}
 	d.defaults, _ = d.build(&linter.Config{})
 	return d
 }
@@ -77,35 +84,59 @@ func (d *lintDrivers) forDir(dir string) (driver *linter.Driver, problem string)
 		return d.defaults, "" // an unsaved document
 	}
 	source, err := lintconfig.Find(dir)
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	if err != nil {
-		return d.defaults, d.noteLocked(dir, lintConfigUnusable+err.Error())
+		return d.defaults, d.note(dir, "Sky cannot choose a lint configuration and uses the default lint rules. "+err.Error())
 	}
-	delete(d.problems, dir)
-	if source.Path == "" {
+	file := d.selectFile(dir, source.Path)
+	if file == nil {
 		return d.defaults, ""
 	}
+	file.mu.Lock()
+	defer file.mu.Unlock()
 	info, err := os.Stat(source.Path)
-	file, known := d.files[source.Path]
-	if err == nil && known && sameFileState(file.info, info) {
-		return file.driver, ""
+	if err != nil || !sameFileState(file.info, info) {
+		file.info = info
+		driver, err = d.load(source, info, err)
+		switch {
+		case err == nil:
+			file.driver = driver
+			d.resolve(source.Path)
+		case errors.Is(err, skyconfig.ErrStarlarkConfig):
+			problem = d.note(source.Path, fmt.Sprintf(lintConfigStarlark, source.Path))
+		default:
+			rules := "keeps the last valid rules"
+			if file.driver == nil {
+				rules = "uses the default lint rules"
+			}
+			problem = d.note(source.Path, fmt.Sprintf("Sky cannot use the lint configuration %s and %s. %v", source.Path, rules, err))
+		}
 	}
-	if !known {
-		file.driver = d.defaults
+	if file.driver == nil {
+		return d.defaults, problem
 	}
-	file.info = info
-	loaded, err := d.load(source, info, err)
-	if err == nil {
-		file.driver = loaded
-		delete(d.problems, source.Path)
-	} else if errors.Is(err, skyconfig.ErrStarlarkConfig) {
-		problem = d.noteLocked(source.Path, fmt.Sprintf(lintConfigStarlark, source.Path))
-	} else {
-		problem = d.noteLocked(source.Path, lintConfigUnusable+source.Path+": "+err.Error())
-	}
-	d.files[source.Path] = file
 	return file.driver, problem
+}
+
+// selectFile records which config dir uses and returns its entry, or nil for no
+// config. A config that was used before and is gone is forgotten.
+func (d *lintDrivers) selectFile(dir, path string) *lintConfigFile {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.resolveLocked(dir)
+	if old := d.selected[dir]; old != path {
+		if _, err := os.Stat(old); old != "" && errors.Is(err, os.ErrNotExist) {
+			delete(d.files, old)
+			d.resolveLocked(old)
+		}
+		d.selected[dir] = path
+	}
+	if path == "" {
+		return nil
+	}
+	if d.files[path] == nil {
+		d.files[path] = &lintConfigFile{}
+	}
+	return d.files[path]
 }
 
 func (d *lintDrivers) load(source lintconfig.Source, info os.FileInfo, err error) (*linter.Driver, error) {
@@ -117,19 +148,21 @@ func (d *lintDrivers) load(source lintconfig.Source, info os.FileInfo, err error
 	case info.Size() > maxLintConfigBytes:
 		return nil, fmt.Errorf("too large (limit %d bytes)", maxLintConfigBytes)
 	}
-	config, err := source.Load(skyconfig.LoadStaticConfig)
+	config, err := d.read(source)
 	if err != nil {
 		return nil, err
 	}
 	return d.build(config)
 }
 
-// noteLocked records a problem and returns it unless it is already known, also
-// from another directory.
-func (d *lintDrivers) noteLocked(key, problem string) string {
+// note records a problem and returns it unless it is already known, also from
+// another directory.
+func (d *lintDrivers) note(key, problem string) string {
 	if r := []rune(problem); len(r) > maxLintConfigProblem {
 		problem = string(r[:maxLintConfigProblem]) + "..."
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	known := false
 	for _, other := range d.problems {
 		known = known || other == problem
@@ -139,6 +172,20 @@ func (d *lintDrivers) noteLocked(key, problem string) string {
 		return ""
 	}
 	return problem
+}
+
+// resolve forgets the problem of key, also where other directories share it, so
+// that it is told again if it comes back.
+func (d *lintDrivers) resolve(key string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.resolveLocked(key)
+}
+
+func (d *lintDrivers) resolveLocked(key string) {
+	if problem, ok := d.problems[key]; ok {
+		maps.DeleteFunc(d.problems, func(_, other string) bool { return other == problem })
+	}
 }
 
 func sameFileState(a, b os.FileInfo) bool {
