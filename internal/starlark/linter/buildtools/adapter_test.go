@@ -238,6 +238,8 @@ func synthFor(t *testing.T, path, src, rule string, check func(*build.File) []*w
 // produced invalid code.
 var fixCases = []struct {
 	name, rule, path, src, want string
+	// upstreamPanics marks sources that crash the upstream printer.
+	upstreamPanics bool
 }{
 	{
 		name: "non_empty is renamed and negated",
@@ -383,6 +385,17 @@ var fixCases = []struct {
 		src:  "def f():\n    s = 'é€😀'\n    return 1 / 2, s\n",
 		want: "def f():\n    s = \"é€😀\"\n    return 1 // 2, s\n",
 	},
+	// The upstream printer panics on a backslash before a character above U+00FF.
+	// The string holds a backslash, which the output escapes.
+	{
+		name: "backslash before a non-Latin character",
+		rule: "integer-division",
+		path: "defs.bzl",
+		src:  "def f():\n    s = \"\\€\"\n    return 1 / 2, s\n",
+		want: "def f():\n    s = \"\\\\€\"\n    return 1 // 2, s\n",
+
+		upstreamPanics: true,
+	},
 	{
 		name: "requoted multi-line string keeps CRLF",
 		rule: "integer-division",
@@ -503,6 +516,9 @@ func TestFixMatchesBuildifierSuggestion(t *testing.T) {
 		cases = append(cases, oracleCase{c.rule, c.path, c.src, true})
 	}
 	for _, c := range fixCases {
+		if c.upstreamPanics {
+			continue
+		}
 		cases = append(cases, oracleCase{c.rule, c.path, c.src, false})
 	}
 	for _, c := range cases {
