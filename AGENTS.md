@@ -125,7 +125,7 @@ primary source or a run.
 | ----------- | ------------------------------ |
 | `cmd/`      | CLI entrypoints for tools      |
 | `internal/` | Shared, non-public Go packages |
-| `docs/`     | Design notes and roadmap       |
+| `docs/`     | Website, guides and archive    |
 
 ## Helper Files
 
