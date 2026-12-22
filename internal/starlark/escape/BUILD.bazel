@@ -1,0 +1,21 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "escape",
+    srcs = ["escape.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/escape",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "@com_github_albertocavalcante_starlark_cst_go//lexer",
+        "@com_github_albertocavalcante_starlark_cst_go//syntax",
+    ],
+)
+
+go_test(
+    name = "escape_test",
+    srcs = ["escape_test.go"],
+    deps = [
+        ":escape",
+        "@net_starlark_go//syntax",
+    ],
+)

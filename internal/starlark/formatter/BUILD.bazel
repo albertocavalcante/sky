@@ -14,6 +14,7 @@ go_library(
     deps = [
         "//internal/starlark/annotation",
         "//internal/starlark/classifier",
+        "//internal/starlark/escape",
         "//internal/starlark/filekind",
         "//internal/starlark/parsecompat",
         "//internal/starlark/printer",
@@ -37,6 +38,7 @@ go_test(
         "engine_cst_internal_test.go",
         "engine_cst_verify_test.go",
         "engine_test.go",
+        "escape_test.go",
         "formatter_test.go",
         "fuzz_test.go",
         "nested_not_internal_test.go",
