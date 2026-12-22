@@ -12,7 +12,6 @@ go_library(
     deps = [
         "//internal/skyconfig",
         "//internal/starlark/classifier",
-        "//internal/starlark/dialects/predeclared",
         "//internal/starlark/filekind",
     ],
 )

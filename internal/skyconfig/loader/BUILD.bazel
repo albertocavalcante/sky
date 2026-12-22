@@ -28,6 +28,7 @@ go_test(
     deps = [
         "//internal/skyconfig",
         "//internal/starlark/dialects/predeclared",
+        "//internal/starlark/filekind",
         "@net_starlark_go//starlark",
     ],
 )

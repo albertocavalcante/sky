@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 // skycheck and skyls check test files against predeclared.SkytestNames. Update
@@ -16,7 +17,7 @@ func TestCheckersKnowRunnerNames(t *testing.T) {
 	if want := slices.Sorted(slices.Values(predeclared.SkytestNames)); !slices.Equal(got, want) {
 		t.Errorf("skytest binds %v, predeclared.SkytestNames lists %v", got, want)
 	}
-	if !slices.Equal(DefaultTestPatterns, predeclared.SkytestPatterns) {
-		t.Errorf("skytest runs %v, predeclared.SkytestPatterns lists %v", DefaultTestPatterns, predeclared.SkytestPatterns)
+	if !slices.Equal(DefaultTestPatterns, filekind.SkytestPatterns) {
+		t.Errorf("skytest runs %v, filekind.SkytestPatterns lists %v", DefaultTestPatterns, filekind.SkytestPatterns)
 	}
 }

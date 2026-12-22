@@ -311,6 +311,25 @@ func TestDialectConfigInvalid(t *testing.T) {
 	}
 }
 
+// Formatting goes on by the file names when the table was never valid, and the user
+// has had one message. skyfmt stops there.
+func TestDialectConfigInvalidFormatting(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "sky.toml", "[dialect]\ndefault = \"no\"\n")
+	s, out := projectServer(t)
+	path := filepath.Join(base, "BUILD")
+	for range 2 {
+		s.computeDiagnostics(t.Context(), pathToURI(path), dialectBuildSource)
+		if got := editorFormat(t, s, pathToURI(path), dialectBuildSource); !strings.Contains(got, `["//a/b"]`) {
+			t.Errorf("formatted = %s, want the form of a BUILD file of Bazel", got)
+		}
+	}
+	if got := messages(t, out); len(got) != 1 || !strings.Contains(got[0], "goes by the file names") {
+		t.Errorf("messages = %q, want one", got)
+	}
+}
+
 // SKY_CONFIG without a file has no table that could be missed. skylint says nothing
 // either when a JSON file selects the rules.
 func TestDialectConfigMissingFile(t *testing.T) {

@@ -7,6 +7,7 @@ go_library(
         "read.go",
         "read_other.go",
         "read_unix.go",
+        "skyfiles.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/filekind",
     visibility = ["//:__subpackages__"],
