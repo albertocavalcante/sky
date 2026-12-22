@@ -24,6 +24,7 @@ go_test(
         "bom_test.go",
         "dialect_safety_test.go",
         "dialect_test.go",
+        "dialectfile_test.go",
         "discovery_failures_test.go",
         "discovery_test.go",
         "fix_unix_test.go",
@@ -33,6 +34,7 @@ go_test(
     ],
     embed = [":skylint"],
     deps = [
+        "//internal/cmd/skycheck",
         "//internal/starlark/classifier",
         "//internal/starlark/linter",
         "//internal/starlark/tester",

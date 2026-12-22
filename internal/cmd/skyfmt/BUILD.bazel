@@ -26,6 +26,7 @@ go_test(
         "compare_test.go",
         "deps_test.go",
         "dialect_test.go",
+        "dialectfile_test.go",
         "discovery_test.go",
         "fifo_unix_test.go",
         "inplace_unix_test.go",

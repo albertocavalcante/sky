@@ -45,7 +45,7 @@ cat BUILD.bazel | skyfmt
 | `-d` | Display diff instead of formatted output |
 | `--check` | Exit with non-zero status if files need formatting |
 | `-type` | Explicit file type: `build`, `bzl`, `workspace`, `module`, `default` |
-| `--dialect` | Whose files these are when the name does not say it: `bazel`, `buck2` or `starlark`. See [Choosing the dialect](#choosing-the-dialect) |
+| `--dialect` | Whose files these are when the name does not say it: `bazel`, `buck2`, `starlark`, or a dialect that [a file describes](/sky/reference/dialect-files/). See [Choosing the dialect](#choosing-the-dialect) |
 | `-engine` | Format engine: `buildtools` (default, the upstream bazelbuild/buildtools library), `cst` (the native engine, opt-in while it is migrated) or `compare` (run both, report divergence, write nothing; cannot be combined with `-w`) |
 | `-version` | Print version and exit |
 
@@ -112,7 +112,9 @@ With `--dialect=starlark`, all of these format like plain Starlark, except
 
 skyfmt reads `sky.toml` only and never runs `config.sky`. If `sky.toml` is not valid, or
 `SKY_CONFIG` names a file that does not exist, skyfmt stops with exit code 2 and changes
-nothing. It reads no configuration with `--dialect`, with `-type` or for standard input.
+nothing. It reads no configuration with `--dialect`, with `-type` or for standard input, unless
+`--dialect` names a dialect that `sky.toml` can define. So with `--dialect=buck2`, a
+`BUCK` file is Buck2's even if a definition lists it.
 
 ## Supported File Extensions
 

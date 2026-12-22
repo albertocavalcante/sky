@@ -223,6 +223,15 @@ type Environment struct {
 	// of a file-local one.
 	LoadBindsGlobally bool
 
+	// While permits while statements. Extension, not in the Starlark spec; starlark-go
+	// has it by option, off by default
+	// (https://pkg.go.dev/go.starlark.net/syntax#FileOptions).
+	While bool
+
+	// Namespaces describes the members of names that are values, such as os. A name
+	// without an entry can have any member. Callers treat it as read-only.
+	Namespaces map[string]*Namespace
+
 	// Openness says whether the host can bind names that Names does not
 	// list, such as Bazel native rules, which change between versions and
 	// with flags. Such a name cannot be called undefined with certainty.
@@ -257,6 +266,13 @@ const (
 	// Bazel does by default.
 	IgnoredTypes
 )
+
+// Namespace lists the members of a value. A member whose own members are not known has
+// the value nil. Namespaces can lead back to themselves.
+type Namespace struct {
+	Members map[string]*Namespace
+	Open    bool // it has members that are not listed
+}
 
 // SyntaxRules lists constructs that go.starlark.net accepts but a host
 // rejects in some kind of file. The zero value rejects nothing.

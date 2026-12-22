@@ -17,6 +17,7 @@ go_library(
         "//internal/starlark/checker",
         "//internal/starlark/classifier",
         "//internal/starlark/dialects/choice",
+        "//internal/starlark/dialects/dialectnames",
         "//internal/starlark/dialects/predeclared",
         "//internal/starlark/filekind",
         "//internal/version",
@@ -30,6 +31,7 @@ go_test(
         "annotation_test.go",
         "bazelsyntax_test.go",
         "dialect_test.go",
+        "dialectfile_test.go",
         "discovery_test.go",
         "fifo_unix_test.go",
         "package_test.go",
@@ -40,6 +42,7 @@ go_test(
         "symlink_test.go",
         "unreadable_unix_test.go",
     ],
+    data = ["//dialects"],
     embed = [":skycheck"],
     deps = ["//internal/starlark/classifier"],
 )

@@ -131,6 +131,21 @@ func TestDialectFlagNote(t *testing.T) {
 	}
 }
 
+// The note names what decided, here the dialect file.
+func TestDialectFlagNoteForClaimedFile(t *testing.T) {
+	checkTree(t, map[string]string{
+		"sky.toml": "[dialect]\ndefinitions = [\"d.pyi\"]\n",
+		"d.pyi":    "dialect(name = \"deploy\", files = [\"BUCK\"])\n",
+		"BUCK":     "",
+	})
+	var stdout, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--dialect=buck2", "BUCK"}, nil, &stdout, &stderr)
+	want := "skycheck: note: --dialect=buck2 does not apply to BUCK: "
+	if got := stderr.String(); code != exitOK || !strings.HasPrefix(got, want) || !strings.Contains(got, "d.pyi already says what it is") {
+		t.Errorf("code %d, stderr %q", code, got)
+	}
+}
+
 // The names of skytest and of the configuration stay in place, and files of one
 // host keep it.
 func TestDialectKeepsFilesOfOneHost(t *testing.T) {

@@ -1,0 +1,5 @@
+filegroup(
+    name = "dialects",
+    srcs = glob(["*.pyi"]),
+    visibility = ["//:__subpackages__"],
+)

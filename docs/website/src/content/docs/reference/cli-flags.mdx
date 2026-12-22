@@ -57,7 +57,7 @@ Checks for:
 
 Flags:
   -dialect dialect
-        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
+        dialect of files whose name does not settle it, such as .bzl: bazel, buck2, starlark, the path of a dialect file, or a name that the [dialect] config defines. A dialect file applies to each file you name, and in a directory to those that its patterns match (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
   -exclude string
         comma-separated directory names to skip during recursive discovery
   -format string
@@ -84,6 +84,7 @@ Examples:
   skycheck --format=sarif src/    # Output as SARIF 2.1.0
   skycheck --predeclared=x,y .    # Also accept the names x and y
   skycheck --dialect=buck2 .      # Check .bzl files as Buck2's
+  skycheck --dialect=my.pyi .     # Check files of the host that my.pyi describes
 ```
 
 ## skycov
@@ -183,7 +184,7 @@ Flags:
         exit with non-zero status if files need formatting
   -d    display diff instead of formatted output
   -dialect dialect
-        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
+        dialect of files whose name does not settle it, such as .bzl: bazel, buck2, starlark, the path of a dialect file, or a name that the [dialect] config defines. A dialect file applies to each file you name, and in a directory to those that its patterns match (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
   -engine string
         format engine: buildtools (default), cst, or compare
   -exclude string
@@ -222,7 +223,7 @@ Flags:
   -config string
         JSON config path (default: .skylint.json, otherwise sky.toml/config.sky/sky.star)
   -dialect dialect
-        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
+        dialect of files whose name does not settle it, such as .bzl: bazel, buck2, starlark, the path of a dialect file, or a name that the [dialect] config defines. A dialect file applies to each file you name, and in a directory to those that its patterns match (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
   -diff
         show diff of fixes without applying (use with --fix)
   -disable string

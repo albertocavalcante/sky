@@ -256,7 +256,10 @@ func writeTree(t *testing.T, dir string, files map[string]string) {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Skipf("cannot create %q here: %v", name, err)
+			if strings.Contains(name, ":") { // not a file name on every system
+				t.Skipf("cannot create %q here: %v", name, err)
+			}
+			t.Fatal(err)
 		}
 	}
 }

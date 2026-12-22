@@ -63,7 +63,8 @@ skylint --fix --dialect=buck2 .
 default = "buck2"
 ```
 
-The dialects are `bazel`, `buck2` and `starlark`. The flag wins over the
+The dialects are `bazel`, `buck2`, `starlark` and those that [a file
+describes](/sky/reference/dialect-files/). The flag wins over the
 configuration. Neither changes a file whose name belongs to one tool, such as
 `MODULE.bazel` or `BUCK`. The configuration can also choose by path. When
 `.skylint.json` or `--config` selects the rules, only a table in `sky.toml` counts, not

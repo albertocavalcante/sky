@@ -4,6 +4,7 @@ go_library(
     name = "choice",
     srcs = [
         "choice.go",
+        "defined.go",
         "markers.go",
         "pattern.go",
         "project.go",
@@ -13,6 +14,7 @@ go_library(
     deps = [
         "//internal/skyconfig",
         "//internal/starlark/classifier",
+        "//internal/starlark/dialects/dialectfile",
         "//internal/starlark/filekind",
     ],
 )
@@ -21,6 +23,7 @@ go_test(
     name = "choice_test",
     srcs = [
         "choice_test.go",
+        "defined_test.go",
         "markers_test.go",
         "pattern_test.go",
     ],

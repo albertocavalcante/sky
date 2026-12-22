@@ -1,6 +1,7 @@
 package filekind
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -27,24 +28,45 @@ func ReadRegularFile(path string) ([]byte, error) {
 }
 
 func readRegularFile(path string, limit int64) ([]byte, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("not a regular file")
-	}
-	f, err := os.OpenFile(path, os.O_RDONLY|sourceReadFlags(), 0)
+	f, err := OpenRegularFile(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	info, err = f.Stat()
+	return io.ReadAll(io.LimitReader(f, limit))
+}
+
+// OpenRegularFile opens a file for reading as ReadRegularFile does.
+func OpenRegularFile(path string) (*os.File, error) {
+	return openRegular(path, os.Stat, os.OpenFile)
+}
+
+// OpenRegularFileIn is OpenRegularFile for a path that must stay inside root.
+func OpenRegularFileIn(root *os.Root, path string) (*os.File, error) {
+	return openRegular(path, root.Stat, root.OpenFile)
+}
+
+var errNotRegular = errors.New("not a regular file")
+
+func openRegular(path string, stat func(string) (os.FileInfo, error), open func(string, int, os.FileMode) (*os.File, error)) (*os.File, error) {
+	info, err := stat(path)
 	if err != nil {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("not a regular file")
+		return nil, errNotRegular
 	}
-	return io.ReadAll(io.LimitReader(f, limit))
+	f, err := open(path, os.O_RDONLY|sourceReadFlags(), 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err = f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = errNotRegular
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
 }
