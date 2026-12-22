@@ -1,29 +1,30 @@
 ---
-description: Steps for addressing PR review feedback and checking CI in the sky monorepo
+description: Strict, deterministic workflow for addressing PR review feedback and verifying CI health in the sky monorepo
 ---
 
 # /review
 
-Steps for addressing PR review feedback in the sky monorepo.
+<purpose>
+A STRICT, DETERMINISTIC workflow for addressing PR review feedback in the sky monorepo. This is "God Mode" — every step is explicit, every decision has a rule, every action has verification.
+</purpose>
 
-## Rules
+<ironclad_rules>
 
-1. Account for every review thread.
-2. Take thread state from the saved GraphQL queries.
-3. Read `gh pr diff` before you act.
-4. Save API output to `/tmp/pr-<N>-*.json`.
-5. Reply to every thread. Resolve those you fix or defer.
-6. Use the `gh` CLI, not a browser.
-7. Run `bazel test` and `just lint` before you commit a code change.
-8. Do not merge while a thread awaits clarification.
+1. **NEVER IGNORE ANY COMMENT** — Every thread MUST be accounted for
+2. **GRAPHQL IS TRUTH** — Use saved queries for authoritative thread state
+3. **DIFF FIRST** — ALWAYS read `gh pr diff` before ANY action
+4. **TEMP FILES MANDATORY** — Dump ALL API output to `/tmp/pr-<N>-*.json`
+5. **REPLY THEN RESOLVE** — Every addressed thread gets a reply AND explicit resolution
+6. **NO BROWSER** — `gh` CLI exclusively
+7. **VERIFY BEFORE COMMIT** — Run `bazel test` and `just lint` for EVERY code change </ironclad_rules>
 
 ---
 
-## Phase 0: Understand the PR
+## Phase 0: Understand the PR (MANDATORY FIRST STEP)
 
 <critical>
-Understand what the PR does before you read review comments.
-Otherwise fixes go wrong.
+You MUST understand what the PR does BEFORE looking at review comments.
+Skipping this step leads to incorrect fixes and wasted cycles.
 </critical>
 
 ### 0.1 Get PR Metadata
@@ -33,7 +34,7 @@ gh pr view <PR_NUMBER> --json title,body,headRefName,baseRefName,state,author \
   --jq '{title, body: (.body[:500] + "..."), branch: .headRefName, base: .baseRefName, state, author: .author.login}'
 ```
 
-### 0.2 Read the Diff
+### 0.2 Read the Diff (SOURCE OF TRUTH FOR CHANGES)
 
 ```bash
 # Full diff to file for reference
@@ -46,18 +47,14 @@ gh pr diff <PR_NUMBER> --name-only
 gh pr view <PR_NUMBER> --json files --jq '.files[] | "\(.path) +\(.additions) -\(.deletions)"'
 ```
 
-<decision_tree id="diff-analysis">
-
-Before you continue, answer these questions from the diff:
+<decision_tree id="diff-analysis"> BEFORE proceeding, answer these questions by reading the diff:
 
 1. What is the PRIMARY change? (feature/fix/refactor/test)
 2. Which files are CORE to the change vs supporting?
 3. Are there any RISKY changes? (public API, config, build, concurrency)
 4. What tests cover this change?
 
-Answer them before Phase 1.
-
-</decision_tree>
+Document answers mentally before Phase 1. </decision_tree>
 
 ---
 
@@ -70,7 +67,7 @@ gh pr view <PR_NUMBER> --json state,statusCheckRollup \
   --jq '{state: .state, checks: [.statusCheckRollup[]? | {name: .name, status: .status, conclusion: .conclusion}]}'
 ```
 
-### 1.2 Fetch Review Threads
+### 1.2 Fetch Review Threads (GraphQL Source of Truth)
 
 ```bash
 # NOTE: ':owner' and ':repo' are gh CLI magic variables that auto-resolve from git remote
@@ -101,20 +98,31 @@ jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved==fal
 ## Phase 2: Evaluate Each Thread
 
 <critical>
-Classify each actionable thread with this decision tree.
+For EACH actionable thread, you MUST classify it using this decision tree.
+NO EXCEPTIONS. NO SKIPPING.
 </critical>
 
 <decision_tree id="thread-classification">
 
-```mermaid
-flowchart TD
-    thread[Thread] --> valid{Valid?}
-    valid -->|no| reject[Reject: reply with evidence]
-    valid -->|yes| scope{In scope for this PR?}
-    scope -->|no| defer[Defer: open an issue]
-    scope -->|yes| quick{Under 5 minutes?}
-    quick -->|yes| now[Fix now]
-    quick -->|no| commit[Fix in its own commit]
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    THREAD CLASSIFICATION                     │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  Q1: Is this feedback VALID?                                │
+│      ├─ NO  → REJECT (explain why, cite evidence)           │
+│      │        (Note: Handle false positives here)           │
+│      └─ YES → Continue to Q2                                │
+│                                                             │
+│  Q2: Is this IN SCOPE for this PR?                          │
+│      ├─ NO  → DEFER (create issue, link in reply)           │
+│      └─ YES → Continue to Q3                                │
+│                                                             │
+│  Q3: Is this a QUICK FIX (< 5 min)?                         │
+│      ├─ YES → FIX immediately                               │
+│      └─ NO  → FIX with dedicated commit                     │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 </decision_tree>
@@ -134,7 +142,7 @@ flowchart TD
 1. Formulate clear technical reasoning (e.g., performance impact, Starlark spec compatibility)
 2. Cite specific code/docs or external references (e.g., Bazel docs) as evidence
 3. Reply with explanation (Phase 3)
-4. Do not resolve; let the reviewer respond
+4. Do NOT resolve — let reviewer respond
 </action>
 
 <action id="DEFER">
@@ -207,8 +215,8 @@ flowchart TD
 ## Phase 3: Reply & Resolve (GraphQL Mutations)
 
 <critical>
-You need two IDs from Phase 1 data for mutations:
-- `THREAD_NODE_ID`: From thread's `.id` (used for both replying and resolving)
+You need TWO primary IDs from Phase 1 data for mutations:
+- `THREAD_NODE_ID`: From thread's `.id` (Used for BOTH replying and resolving)
 - `COMMENT_NODE_ID`: From thread's `.comments.nodes[0].id` (Optional, for context)
 </critical>
 
@@ -242,9 +250,9 @@ gh api graphql \
 
 <pitfalls>
 1. **GraphQL Variable Mismatch**: `addPullRequestReviewThreadReply` uses `pullRequestReviewThreadId` (mapped to `$threadId` in our query), NOT the PR ID.
-2. **Broken Syntax on Replace**: When using the `replace` tool on complex blocks (e.g., adding a new function after an existing one), check that closing braces `}` of the surrounding scope are preserved.
+2. **Broken Syntax on Replace**: When using the `replace` tool on complex blocks (e.g., adding a new function after an existing one), ALWAYS verify that closing braces `}` of the surrounding scope are preserved.
 3. **Stale ID State**: If a review has multiple comments in one thread, ensure you are targeting the `threadId` and not just the latest `commentId`.
-4. **Bazel Build Latency**: CI might report success while your local state is dirty. Run `just format` and `bazel test //...` before pushing.
+4. **Bazel Build Latency**: CI might report success while your local state is dirty. Always run `just format` and `bazel test //...` before pushing.
 </pitfalls>
 
 <reply_templates>
@@ -326,9 +334,7 @@ gh run view <RUN_ID> --log-failed
 ## Phase 5: Final Verification (ZERO CHECK)
 
 <critical>
-Check that no thread is left unhandled. Rejected threads stay unresolved, and the
-PR can still merge. Threads awaiting clarification stay unresolved too, but the
-PR must not merge until the reviewer answers and you have handled the answer.
+This phase is NON-NEGOTIABLE. You MUST verify zero unresolved threads.
 </critical>
 
 ### 5.1 Re-Fetch Threads
@@ -346,17 +352,14 @@ jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == 
 ```
 
 <assertion>
-The count must equal the number of threads you rejected or asked to clarify.
+**RESULT MUST BE 0**
 
-If it is higher, a thread is unhandled. If it is lower, a thread was resolved that
-should be open. In both cases:
+If not zero:
 
-1. List the threads and compare them with your classification
-2. Return to Phase 2, or reopen the thread
-3. Do not continue until the counts match
-
-If any thread awaits clarification, report the PR as blocked and name the thread.
-</assertion>
+1. List remaining threads
+2. Return to Phase 2
+3. DO NOT proceed until zero
+   </assertion>
 
 ---
 
@@ -379,7 +382,7 @@ rm -f /tmp/pr-<PR_NUMBER>-*.json /tmp/pr-<PR_NUMBER>-*.patch
 | Commits Added     | Y             |
 | Latest Commit     | `<SHORT_SHA>` |
 | CI Status         | Pass / Fail   |
-| Unresolved        | Z             |
+| Unresolved        | 0             |
 
 ### Actions Taken
 
@@ -394,8 +397,4 @@ rm -f /tmp/pr-<PR_NUMBER>-*.json /tmp/pr-<PR_NUMBER>-*.patch
 #### Rejected
 
 - `<file>:<line>`: [Technical reasoning/Citation]
-
-#### Awaiting clarification (blocks merge)
-
-- `<file>:<line>`: [Question asked, and of whom]
 ```
