@@ -122,3 +122,55 @@ func TestRun_SymlinkedWorkspace(t *testing.T) {
 		t.Errorf("paths must stay relative to the workspace: %q", stdout.String())
 	}
 }
+
+func TestRun_UnreadableDirectoryHidesOnlyItself(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read mode 000 directories")
+	}
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "a.star"), []byte("def f():\n    pass\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(ws, "zz")
+	if err := os.Mkdir(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	for _, tc := range []struct {
+		args []string
+		code int
+		out  string
+	}{
+		{nil, exitError, ""},
+		{[]string{"--keep_going"}, exitOK, "f\n"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), append(tc.args, "--workspace", ws, "defs(//...)"), nil, &stdout, &stderr)
+		if code != tc.code || stdout.String() != tc.out || !strings.Contains(stderr.String(), "zz: permission denied") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", tc.args, code, stdout.String(), stderr.String())
+		}
+	}
+}
+
+func TestRun_SymlinkWorkspace(t *testing.T) {
+	base := t.TempDir()
+	createFile := filepath.Join(base, "real", "a.star")
+	if err := os.Mkdir(filepath.Dir(createFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(createFile, []byte("def f():\n    pass\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink("real", link); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(link)
+	for _, args := range [][]string{nil, {"--workspace", link}, {"--workspace", "."}} {
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), append(args, "defs(//...)"), nil, &stdout, &stderr)
+		if code != exitOK || stdout.String() != "f\n" {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout.String(), stderr.String())
+		}
+	}
+}

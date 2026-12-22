@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,43 @@ func TestDiscoverReportsUnreadableSymlinkTarget(t *testing.T) {
 		}
 		if len(errs) != 1 || !strings.Contains(errs[0].Error(), "hidden.bzl") || !errors.Is(errs[0], os.ErrPermission) {
 			t.Errorf("AddPattern(%q) errors = %v, want one permission error for hidden.bzl", pattern, errs)
+		}
+	}
+}
+
+// An unreadable directory hides only its own files, and is reported.
+func TestDiscoverSkipsUnreadableDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory permissions are not enforced")
+	}
+	base := t.TempDir()
+	writeTree(t, base, "ws/a.bzl", "ws/mid/secret.bzl", "ws/z/b.bzl")
+	locked := filepath.Join(base, "ws", "mid")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	for _, pattern := range []string{"//...", "//./...", "**/*.bzl"} {
+		n, errs := addPatternWithin(t, filepath.Join(base, "ws"), pattern)
+		if n != 2 || len(errs) != 1 || !errors.Is(errs[0], os.ErrPermission) {
+			t.Errorf("AddPattern(%q) = %d files, %v; want 2 files and one permission error", pattern, n, errs)
+		}
+	}
+}
+
+// A root that is a symbolic link has the files of its target, under the paths
+// the caller used.
+func TestDiscoverFollowsSymlinkRoot(t *testing.T) {
+	base := t.TempDir()
+	writeTree(t, base, "real/a.bzl", "real/sub/b.bzl", "real/.hidden/c.bzl")
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(filepath.Join(base, "real"), link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	want := []string{filepath.Join(link, "a.bzl"), filepath.Join(link, "sub", "b.bzl")}
+	for _, pattern := range []string{"//...", "//./...", "**/*.bzl"} {
+		if got, err := Discover(pattern, link); err != nil || !slices.Equal(got, want) {
+			t.Errorf("Discover(%q) = %v, %v; want %v", pattern, got, err, want)
 		}
 	}
 }

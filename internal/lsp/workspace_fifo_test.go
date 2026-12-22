@@ -22,7 +22,7 @@ func TestWatchedFileReplacedByFIFO(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan []SymbolDef, 1)
-	go func() { done <- load() }()
+	go func() { done <- load().symbols }()
 	select {
 	case defs := <-done:
 		if len(defs) > 0 {

@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"maps"
@@ -66,7 +67,11 @@ func (w *WorkspaceIndex) changedSince(path string, snap indexSnapshot) bool {
 	}
 	// Only the tail can change. Stop before reading it so a large batch
 	// of unrelated deletions cannot stall writers during this walk.
-	for d := snap.deletions; d != end; d = d.next {
+	return deletedBetween(snap.deletions, end, path)
+}
+
+func deletedBetween(start, end *deletion, path string) bool {
+	for d := start; d != end; d = d.next {
 		if atOrBelow(d.path, path) {
 			return true
 		}
@@ -120,7 +125,19 @@ func hasAncestor(set map[string]bool, path string) bool {
 // first query, keeping filesystem I/O and parsing off the protocol read loop.
 type indexedFile struct {
 	generation uint64
-	symbols    func() []SymbolDef
+	content    func() indexedContent
+}
+
+// indexedContent is what the index knows about one version of a file.
+type indexedContent struct {
+	symbols []SymbolDef
+	info    os.FileInfo // the file this was read from, nil for an editor save
+}
+
+// current reports whether a file on disk still has this content. That is never
+// known for a save, which says nothing about the file.
+func (c indexedContent) current(info os.FileInfo) bool {
+	return c.info != nil && os.SameFile(c.info, info) && c.info.Size() == info.Size() && c.info.ModTime().Equal(info.ModTime())
 }
 
 // SymbolDef represents a symbol definition in the workspace.
@@ -247,13 +264,9 @@ func (w *WorkspaceIndex) startScan() *workspaceScan {
 	return &workspaceScan{indexSnapshot: w.snapshot(), deleted: make(map[string]bool)}
 }
 
-// publishFile atomically replaces one file. Background discovery can only
+// publish atomically replaces one file. Background discovery can only
 // fill gaps. Even a save with no declarations shadows a late scan result.
-func (w *WorkspaceIndex) publishFile(path string, defs []SymbolDef, scan *workspaceScan) {
-	w.publish(path, func() []SymbolDef { return defs }, scan)
-}
-
-func (w *WorkspaceIndex) publish(path string, symbols func() []SymbolDef, scan *workspaceScan) {
+func (w *WorkspaceIndex) publish(path string, content func() indexedContent, scan *workspaceScan) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if scan != nil {
@@ -269,7 +282,20 @@ func (w *WorkspaceIndex) publish(path string, symbols func() []SymbolDef, scan *
 		}
 	}
 	w.generation++
-	w.files[path] = indexedFile{generation: w.generation, symbols: symbols}
+	w.files[path] = indexedFile{generation: w.generation, content: content}
+}
+
+// storeRefreshed keeps content that was read from disk after the snapshot,
+// unless a save, an event or Clear changed the file in the meantime. It is not
+// a new generation: a request must not fail because another one read the disk.
+func (w *WorkspaceIndex) storeRefreshed(path string, content indexedContent, snap indexSnapshot) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	generation := w.files[path].generation
+	if w.clearGeneration > snap.generation || generation > snap.generation || deletedBetween(snap.deletions, w.deletions, path) {
+		return
+	}
+	w.files[path] = indexedFile{generation: generation, content: func() indexedContent { return content }}
 }
 
 // workspacePath applies the same file policy to editor saves and disk events.
@@ -279,20 +305,27 @@ func (w *WorkspaceIndex) workspacePath(uri string) string {
 		return ""
 	}
 	path := filepath.Clean(uriToPath(uri))
+	if !w.indexable(path) {
+		return ""
+	}
+	return path
+}
+
+func (w *WorkspaceIndex) indexable(path string) bool {
 	roots := w.containing(path)
 	if len(roots) == 0 || !index.IsStarlarkFile(filepath.Base(path)) {
-		return ""
+		return false
 	}
 	rel, err := filepath.Rel(roots[0], path)
 	if err != nil {
-		return ""
+		return false
 	}
 	for _, dir := range strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/") {
 		if dir != "." && strings.HasPrefix(dir, ".") {
-			return ""
+			return false
 		}
 	}
-	return path
+	return true
 }
 
 func (s *Server) indexSavedDocument(uri, content string) {
@@ -301,63 +334,77 @@ func (s *Server) indexSavedDocument(uri, content string) {
 		return
 	}
 	if path := w.workspacePath(uri); path != "" {
-		w.publish(path, sync.OnceValue(func() []SymbolDef { return w.fileSymbols(path, content) }), nil)
+		w.publish(path, sync.OnceValue(func() indexedContent {
+			return indexedContent{symbols: w.fileSymbols(path, content)}
+		}), nil)
 	}
 }
 
 // Open beneath the workspace root. A nonblocking open lets us inspect the
 // actual descriptor even when a regular file has been replaced by a FIFO.
-func (w *WorkspaceIndex) readSymbols(root *os.Root, path, rel string) ([]SymbolDef, error) {
+// The file is not read again when it still has the known content.
+func (w *WorkspaceIndex) readSymbols(root *os.Root, path, rel string, known indexedContent) (indexedContent, error) {
 	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, err
+		return indexedContent{}, err
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, err
+	if err != nil {
+		return indexedContent{}, err
+	}
+	if known.current(info) {
+		return known, nil
+	}
+	if !info.Mode().IsRegular() {
+		return indexedContent{info: info}, nil
 	}
 	data, err := io.ReadAll(f)
 	if err != nil {
-		return nil, err
+		return indexedContent{}, err
 	}
-	return w.fileSymbols(path, string(data)), nil
+	return indexedContent{symbols: w.fileSymbols(path, string(data)), info: info}, nil
 }
 
 // A query may arrive midway through a replacement. Retry transient read
 // errors, but cache a successful read even when the file declares no names.
-// A link in a nested folder may point to a file that only an outer root holds,
-// so each root is tried. Every read stays beneath the root it opens.
-func (w *WorkspaceIndex) diskSymbols(path string) func() []SymbolDef {
+func (w *WorkspaceIndex) diskSymbols(path string) func() indexedContent {
 	var mu sync.Mutex
-	var defs []SymbolDef
-	var loaded bool
-	return func() []SymbolDef {
+	var content indexedContent
+	return func() indexedContent {
 		mu.Lock()
 		defer mu.Unlock()
-		for _, root := range w.containing(path) {
-			if loaded {
-				break
-			}
-			var err error
-			defs, err = w.readBelow(root, path)
-			loaded = err == nil
+		if content.info == nil {
+			content, _ = w.readDisk(path, indexedContent{})
 		}
-		return defs
+		return content
 	}
 }
 
-func (w *WorkspaceIndex) readBelow(rootPath, path string) ([]SymbolDef, error) {
+// readDisk returns the content of a file, which is known when it did not change.
+// A link in a nested folder may point to a file that only an outer root holds,
+// so each root is tried. Every read stays beneath the root it opens.
+func (w *WorkspaceIndex) readDisk(path string, known indexedContent) (content indexedContent, err error) {
+	err = os.ErrNotExist
+	for _, root := range w.containing(path) {
+		if content, err = w.readBelow(root, path, known); err == nil {
+			break
+		}
+	}
+	return content, err
+}
+
+func (w *WorkspaceIndex) readBelow(rootPath, path string, known indexedContent) (indexedContent, error) {
 	rel, err := filepath.Rel(rootPath, path)
 	if err != nil {
-		return nil, err
+		return indexedContent{}, err
 	}
 	root, err := os.OpenRoot(rootPath)
 	if err != nil {
-		return nil, err
+		return indexedContent{}, err
 	}
 	defer func() { _ = root.Close() }()
-	return w.readSymbols(root, path, rel)
+	return w.readSymbols(root, path, rel, known)
 }
 
 func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
@@ -417,25 +464,29 @@ func eachDeclaration(tree *build.File, add func(string, protocol.SymbolKind, bui
 	}
 }
 
-// Search searches for symbols matching the query.
-// The search is case-insensitive and matches symbols that contain the query.
+// maxUnfilteredSymbols bounds the answer to an empty query, which editors send
+// when the symbol picker opens.
+const maxUnfilteredSymbols = 1000
+
+// Search returns the symbols whose name contains the query, ignoring case, by
+// path and then in file order. An empty query returns the first
+// maxUnfilteredSymbols symbols.
 func (w *WorkspaceIndex) Search(query string) []SymbolDef {
-	if query == "" {
-		return nil
-	}
 	w.mu.RLock()
-	providers := make([]func() []SymbolDef, 0, len(w.files))
-	for _, file := range w.files {
-		providers = append(providers, file.symbols)
-	}
+	files := maps.Clone(w.files)
 	w.mu.RUnlock()
 
+	unfiltered := query == ""
 	query = strings.ToLower(query)
 	var results []SymbolDef
-	for _, symbols := range providers {
-		for _, def := range symbols() {
-			if strings.Contains(strings.ToLower(def.Name), query) {
-				results = append(results, def)
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		for _, def := range files[path].content().symbols {
+			if !strings.Contains(strings.ToLower(def.Name), query) {
+				continue
+			}
+			results = append(results, def)
+			if unfiltered && len(results) == maxUnfilteredSymbols {
+				return results
 			}
 		}
 	}
@@ -443,15 +494,39 @@ func (w *WorkspaceIndex) Search(query string) []SymbolDef {
 }
 
 // FindDefinitionInFile reads just the requested file outside the index lock.
+// Many clients report no file changes, so it checks the file on disk and reads
+// it again when it is new or changed. That costs one open and stat per lookup.
 func (w *WorkspaceIndex) FindDefinitionInFile(name, path string) *protocol.Location {
 	w.mu.RLock()
+	snap := indexSnapshot{generation: w.generation, deletions: w.deletions}
 	file, ok := w.files[path]
 	w.mu.RUnlock()
+	if !ok && !w.indexable(path) {
+		return nil
+	}
+	var known indexedContent
 	if ok {
-		for _, def := range file.symbols() {
-			if def.Name == name {
-				return &def.Location
-			}
+		known = file.content()
+	}
+	content, err := w.readDisk(path, known)
+	switch {
+	case err == nil:
+		if !known.current(content.info) {
+			w.storeRefreshed(path, content, snap)
+		}
+	case errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+		// The file is gone. An empty entry hides it from Search, and keeps a
+		// scan that read it earlier from bringing it back.
+		if ok {
+			w.storeRefreshed(path, indexedContent{}, snap)
+		}
+		return nil
+	default: // not readable now
+		content = known
+	}
+	for _, def := range content.symbols {
+		if def.Name == name {
+			return &def.Location
 		}
 	}
 	return nil
@@ -541,13 +616,13 @@ func (w *WorkspaceIndex) buildRoot(ctx context.Context, rootPath string, scan *w
 		return
 	}
 	defer func() { _ = root.Close() }()
-	// Unlike "//...", this form also follows a root that is a symbolic link.
-	paths, err := index.DiscoverContext(ctx, "//./...", rootPath)
-	if err != nil {
-		if ctx.Err() == nil {
-			w.logger.Printf("workspace discovery error: %v", err)
-		}
+	paths, err := index.DiscoverContext(ctx, "//...", rootPath)
+	if ctx.Err() != nil {
 		return
+	}
+	if err != nil {
+		// Only the directories in the error are missing from paths.
+		w.logger.Printf("workspace discovery skipped: %v", err)
 	}
 	for _, path := range paths {
 		if ctx.Err() != nil {
@@ -557,7 +632,7 @@ func (w *WorkspaceIndex) buildRoot(ctx context.Context, rootPath string, scan *w
 		if err != nil || seen[path] {
 			continue
 		}
-		defs, err := w.readSymbols(root, path, rel)
+		content, err := w.readSymbols(root, path, rel, indexedContent{})
 		if err != nil {
 			w.logger.Printf("workspace index error: %s: %v", path, err)
 			continue
@@ -566,7 +641,7 @@ func (w *WorkspaceIndex) buildRoot(ctx context.Context, rootPath string, scan *w
 			return
 		}
 		seen[path] = true
-		w.publishFile(path, defs, scan)
+		w.publish(path, func() indexedContent { return content }, scan)
 	}
 	w.logger.Printf("workspace scan complete: %s: %d files", rootPath, len(paths))
 }

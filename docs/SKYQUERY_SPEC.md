@@ -237,7 +237,7 @@ skyquery 'filter("^_", defs(//...))' # Private functions (start with _)
 | `--dialect`    | Dialect: `starlark`, `bazel`, `buck2`, `tilt` | auto-detect       |
 | `--output`     | Format: `name`, `location`, `json`, `count`   | `name`            |
 | `--workspace`  | Workspace root                                | Current directory |
-| `--keep_going` | Continue on parse errors                      | `false`           |
+| `--keep_going` | Continue on read and parse errors             | `false`           |
 
 ### Output Formats
 

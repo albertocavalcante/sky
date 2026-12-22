@@ -41,7 +41,7 @@ skyquery --output=count 'files(//...)'
 |------|-------------|
 | `--output` | Output format: `name`, `location`, `json`, `count` (default: `name`) |
 | `--workspace` | Workspace root directory (default: `.`) |
-| `--keep_going` | Continue on parse errors |
+| `--keep_going` | Continue when a file or directory cannot be read or parsed |
 | `--version` | Print version and exit |
 
 ## Query Language
@@ -327,9 +327,11 @@ skyquery 'defs(//rules/...)'
 ### Continue on Errors
 
 ```bash
-# Don't fail on parse errors in some files
+# Don't fail when some files or directories cannot be read or parsed
 skyquery --keep_going 'defs(//...)'
 ```
+
+Each one is reported on stderr. An unreadable directory hides only its own files.
 
 ### Specify Workspace Root
 
