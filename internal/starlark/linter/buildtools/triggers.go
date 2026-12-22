@@ -13,9 +13,10 @@ import (
 // walk of the tree saves most of the walks that the checks would make.
 //
 // A trigger may ask for less than the check does, never for more. A check without
-// a trigger always runs. TestTriggersAllowEveryFinding runs all checks on the
-// sources in the tests of buildtools, so an update of buildtools fails there if a
-// check now reports something without its trigger.
+// a trigger always runs. Each name in this table needs a source in triggerSources
+// that makes the check report something with no other name of the same list, so a
+// name that is missing here or not needed fails a test. The sources in the tests
+// of buildtools show what an update adds.
 type trigger [][]string
 
 func needs(names ...string) trigger { return trigger{names} }
@@ -33,11 +34,6 @@ const (
 	aBranch      = "break or continue"
 	aDict        = "dict"
 	anAssignment = "assignment" // also a default value of a parameter
-	// Two assignments to one name at the top level.
-	aSecondAssignment = "second assignment"
-	// A call with a positional argument to a function that the file loads,
-	// defines or assigns. Only looked for in BUILD files.
-	aPositionalCall = "positional call"
 	// Text in a comment or a string.
 	skylarkInComment = "text skylark in a comment"
 	skylarkInString  = "text skylark in a string"
@@ -128,10 +124,9 @@ var triggers = map[string]trigger{
 	"overly-nested-depset":               needs("depset").and(aForStmt),
 	"package-name":                       needs("PACKAGE_NAME"),
 	"package-on-top":                     needs("package"),
-	"positional-args":                    needs(aPositionalCall),
 	"print":                              needs("print"),
 	"provider-params":                    needs("provider"),
-	"redefined-variable":                 needs(aSecondAssignment),
+	"redefined-variable":                 needs(anAssignment),
 	"repository-name":                    needs("REPOSITORY_NAME"),
 	"return-value":                       needs(aDef).and(aReturn),
 	"rule-impl-return":                   needs(aDef).and("rule").and("struct"),
@@ -163,8 +158,13 @@ func (s *fileState) canReport(rule string) bool {
 	if s.features == nil {
 		s.features = features(s.pristine, s.content)
 	}
-	for _, names := range triggers[rule] {
-		if !slices.ContainsFunc(names, func(name string) bool { return s.features[name] }) {
+	return triggers[rule].holds(s.features)
+}
+
+// holds reports whether a file with these features has what the check needs.
+func (t trigger) holds(features map[string]bool) bool {
+	for _, names := range t {
+		if !slices.ContainsFunc(names, func(name string) bool { return features[name] }) {
 			return false
 		}
 	}
@@ -184,8 +184,8 @@ func features(f *build.File, content []byte) map[string]bool {
 			has[name] = true
 		}
 	}
-	// The value of a string differs from its source in escapes and line endings.
-	decoded := bytes.IndexByte(content, '\\') >= 0 || bytes.IndexByte(content, '\r') >= 0
+	// An escape can hide text of a string.
+	decoded := bytes.IndexByte(content, '\\') >= 0
 	contains := func(text string) bool { return bytes.Contains(content, []byte(text)) }
 	// Upstream's regular expression also takes the letter ſ for an s.
 	skylark := bytes.Contains(bytes.ToLower(content), []byte("skylark")) || contains("ſ")
@@ -195,7 +195,6 @@ func features(f *build.File, content []byte) map[string]bool {
 	addText(textExternal, decoded || contains("/external/"))
 	addText(textPrivate, decoded || contains("internal") || contains("private"))
 
-	var positional map[string]bool // functions called with a positional argument
 	var visit func(expr build.Expr, stack []build.Expr)
 	visit = func(expr build.Expr, stack []build.Expr) {
 		switch x := expr.(type) {
@@ -208,16 +207,6 @@ func features(f *build.File, content []byte) map[string]bool {
 			}
 		case *build.DotExpr:
 			add(x.Name)
-		case *build.CallExpr:
-			if f.Type != build.TypeBuild {
-				return
-			}
-			if id, ok := x.X.(*build.Ident); ok && slices.ContainsFunc(x.List, isPositional) {
-				if positional == nil {
-					positional = make(map[string]bool)
-				}
-				positional[id.Name] = true
-			}
 		case *build.UnaryExpr:
 			add(x.Op)
 		case *build.BinaryExpr:
@@ -256,42 +245,5 @@ func features(f *build.File, content []byte) map[string]bool {
 		}
 	}
 	build.Walk(f, visit)
-
-	assigned := make(map[string]bool)
-	for _, stmt := range f.Stmt {
-		switch x := stmt.(type) {
-		case *build.LoadStmt:
-			for _, to := range x.To {
-				if positional[to.Name] {
-					has[aPositionalCall] = true
-				}
-			}
-		case *build.DefStmt:
-			if positional[x.Name] {
-				has[aPositionalCall] = true
-			}
-		case *build.AssignExpr:
-			target := x.LHS
-			if typed, ok := target.(*build.TypedIdent); ok {
-				target = typed.Ident
-			}
-			id, ok := target.(*build.Ident)
-			if !ok {
-				continue
-			}
-			if positional[id.Name] {
-				has[aPositionalCall] = true
-			}
-			if assigned[id.Name] {
-				has[aSecondAssignment] = true
-			}
-			assigned[id.Name] = true
-		}
-	}
 	return has
-}
-
-func isPositional(arg build.Expr) bool {
-	_, keyword := arg.(*build.AssignExpr)
-	return !keyword
 }

@@ -676,6 +676,7 @@ func TestBuildifierDisableComment(t *testing.T) {
 		{"same line", "print(\"x\")  # buildifier: disable=print\n", 0},
 		{"line before", "# buildifier: disable=print\nprint(\"x\")\n", 0},
 		{"buildozer form", "print(\"x\")  # buildozer: disable=print\n", 0},
+		{"upper case", "print(\"x\")  # BUILDIFIER: DISABLE=PRINT\n", 0},
 		{"other rule disabled", "print(\"x\")  # buildifier: disable=load\n", 1},
 	}
 	for _, tt := range tests {
@@ -684,6 +685,53 @@ func TestBuildifierDisableComment(t *testing.T) {
 				t.Errorf("findings = %d, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestDisabledLinesMatchUpstream compares each line with the function that
+// buildifier calls for each finding.
+func TestDisabledLinesMatchUpstream(t *testing.T) {
+	src := `# buildifier: disable=print
+
+# BUILDIFIER: Disable=Print
+f(
+    a,  # Buildozer: disable=print, load
+    [
+        b,
+        # buildifier: disable=load
+    ],
+)
+
+def g():
+    f()  # buildifier: disable=printed
+    f()
+    # buildifier: disable=load
+    # more
+
+# buildifier: disable=Load
+h()
+# buildifier: disable=print
+# the end
+`
+	file, err := build.ParseBzl("x.bzl", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled := 0
+	for _, rule := range []string{"print", "load", "Load", "filetype"} {
+		facts := newFileFacts(newFileState(file, []byte(src)), rule)
+		for line := range strings.Count(src, "\n") + 2 {
+			got, want := facts.disabledAt(line), warn.DisabledWarning(file, line, rule)
+			if got != want {
+				t.Errorf("%s in line %d: disabled=%v, upstream says %v", rule, line, got, want)
+			}
+			if want {
+				disabled++
+			}
+		}
+	}
+	if disabled < 10 {
+		t.Errorf("only %d lines are disabled", disabled)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -449,9 +450,6 @@ func TestFixLayout(t *testing.T) {
 	}
 }
 
-// BenchmarkManyFindings lints BUILD files of n cc_library calls with the
-// default rules; every call has a native-cc-library finding with a fix.
-// Time should grow linearly with n.
 // typicalFiles have the size and content of common Bazel files. Default rules
 // find nothing in them.
 func typicalFiles() map[string]string {
@@ -490,7 +488,8 @@ pkg_library(
 func defaultRulesDriver(tb testing.TB) *linter.Driver {
 	tb.Helper()
 	registry := linter.NewRegistry()
-	if err := registry.Register(DefaultRules()...); err != nil {
+	rules := slices.DeleteFunc(AllRules(), func(rule *linter.Rule) bool { return rule.DisabledByDefault })
+	if err := registry.Register(rules...); err != nil {
 		tb.Fatal(err)
 	}
 	return linter.NewDriver(registry)
@@ -507,7 +506,7 @@ func TestTypicalFileWork(t *testing.T) {
 			t.Fatalf("%s: findings=%+v err=%v", path, findings, err)
 		}
 		got := opCounts().minus(before)
-		if got.checks > 20 || got.parses != 1 || got.fixes != 0 {
+		if got.checks > 25 || got.parses != 1 || got.fixes != 0 {
 			t.Errorf("%s: %+v, want few checks, one parse and no fix", path, got)
 		}
 	}
@@ -528,6 +527,9 @@ func BenchmarkTypicalFile(b *testing.B) {
 	}
 }
 
+// BenchmarkManyFindings lints BUILD files of n cc_library calls with the
+// default rules; every call has a native-cc-library finding with a fix.
+// Time should grow linearly with n.
 func BenchmarkManyFindings(b *testing.B) {
 	for _, n := range []int{625, 1250, 2500, 5000} {
 		var src strings.Builder
