@@ -141,6 +141,7 @@ func TestEnvironment_Unknown(t *testing.T) {
 		dialect string
 		kind    filekind.Kind
 	}{
+		{"buck2", filekind.KindScl},
 		{"tilt", filekind.KindStarlark},
 		{"", filekind.KindBUILD},
 		{"bazel", filekind.KindSkyI},
@@ -209,5 +210,38 @@ func TestBuck2PreludeSnapshot(t *testing.T) {
 	bxl, ok := (Provider{}).Environment("buck2", filekind.KindBzlBuck)
 	if !ok || slices.Contains(bxl.Names, "cxx_library") {
 		t.Errorf("BUCK-only names leaked to BXL: %+v", bxl)
+	}
+}
+
+// No file name gives Buck2's .bzl environment, so the user has to choose it. The
+// names of its types must not reach BUCK and .bxl files, whose findings would
+// change without a choice.
+func TestBuck2ExtensionFiles(t *testing.T) {
+	opts := checker.OptionsFor(Provider{}, "buck2", filekind.KindBzl)
+	c := checker.New(opts)
+	for _, name := range []string{"attrs", "record", "field", "read_config", "native", "Artifact", "AnalysisContext", "Dependency", "bytes", "ord"} {
+		if diags := check(t, c, "defs.bzl", "_x = "+name+"\n"); len(diags) != 0 {
+			t.Errorf("%s should be predeclared, got %v", name, diags)
+		}
+	}
+	for _, name := range []string{"attr", "depset", "atrs", "Artefact", "cxx_library", "bxl_main"} {
+		diags := check(t, c, "defs.bzl", "_x = "+name+"\n")
+		if len(diags) != 1 || diags[0].Code != "unknown-name" || diags[0].Severity != checker.SeverityWarning {
+			t.Errorf("%s should be an unknown name, got %v", name, diags)
+		}
+	}
+	// Bazel rejects both statements.
+	if diags := check(t, c, "defs.bzl", "X = b\"a\"\nload(\"//a:b.bzl\", \"y\")\nZ = y\n"); len(diags) != 0 {
+		t.Errorf("Buck2 syntax is reported: %v", diags)
+	}
+	for _, name := range buck2Types {
+		if slices.Contains(buck2Globals, name) {
+			t.Errorf("%s is listed twice", name)
+		}
+		for _, kind := range []filekind.Kind{filekind.KindBUCK, filekind.KindBzlBuck} {
+			if env, _ := (Provider{}).Environment("buck2", kind); slices.Contains(env.Names, name) {
+				t.Errorf("%s leaked to %s files", name, kind)
+			}
+		}
 	}
 }
