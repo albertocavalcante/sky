@@ -9,11 +9,14 @@ go_library(
         "skyconfig.go",
         "skytest.go",
         "syntax.go",
+        "types.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/skyconfig",
         "//internal/starlark/builtins",
+        "//internal/starlark/dialects/choice",
         "//internal/starlark/filekind",
     ],
 )

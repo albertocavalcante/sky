@@ -102,7 +102,11 @@ func RenderMarkdown(w io.Writer, doc *ModuleDoc, opts MarkdownOptions) error {
 		for _, g := range doc.Globals {
 			writef(w, "### %s\n\n", mdfence.Code(g.Name))
 			if g.Value != "" && g.Value != "..." {
-				writeCode(w, cmp.Or(g.Target, g.Name)+" = "+g.Value)
+				target := cmp.Or(g.Target, g.Name)
+				if g.Type != "" && g.Target == "" {
+					target += ": " + g.Type
+				}
+				writeCode(w, target+" = "+g.Value)
 			}
 		}
 	}
@@ -138,13 +142,20 @@ func renderFunctionMarkdown(w io.Writer, fn FunctionDoc, opts MarkdownOptions) {
 func buildSignature(fn FunctionDoc) string {
 	var params []string
 	for _, p := range fn.Params {
-		if p.HasDefault {
-			params = append(params, fmt.Sprintf("%s=%s", p.Name, p.Default))
-		} else {
-			params = append(params, p.Name)
+		param, equals := p.Name, "="
+		if p.Type != "" {
+			param, equals = param+": "+p.Type, " = "
 		}
+		if p.HasDefault {
+			param += equals + p.Default
+		}
+		params = append(params, param)
 	}
-	return fmt.Sprintf("def %s(%s)", fn.Name, strings.Join(params, ", "))
+	result := ""
+	if fn.ReturnType != "" {
+		result = " -> " + fn.ReturnType
+	}
+	return fmt.Sprintf("def %s%s(%s)%s", fn.Name, fn.TypeParams, strings.Join(params, ", "), result)
 }
 
 // renderParsedDocstring renders a parsed docstring with sections.

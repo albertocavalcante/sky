@@ -6,6 +6,7 @@ go_library(
         "annotation.go",
         "parse.go",
         "types.go",
+        "written.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/annotation",
     visibility = ["//:__subpackages__"],

@@ -13,6 +13,7 @@ go_library(
         "//internal/sarifexport",
         "//internal/skyconfig",
         "//internal/skyconfig/loader",
+        "//internal/starlark/annotation",
         "//internal/starlark/builtins",
         "//internal/starlark/checker",
         "//internal/starlark/classifier",

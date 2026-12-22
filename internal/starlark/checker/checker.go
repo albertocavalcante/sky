@@ -10,7 +10,6 @@ package checker
 
 import (
 	"bytes"
-	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -260,10 +259,6 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 	return c.checkParsedFile(f)
 }
 
-// AnnotationsNotAllowed starts the message of the parse error for a type
-// annotation that the options do not accept.
-const AnnotationsNotAllowed = "type annotations are not allowed"
-
 // parse parses a file and says so if it has type annotations that it may not have.
 func (c *Checker) parse(filename string, src []byte) (*annotation.File, error) {
 	switch c.opts.Types {
@@ -273,14 +268,7 @@ func (c *Checker) parse(filename string, src []byte) (*annotation.File, error) {
 		return annotation.Parse(c.opts.FileOptions, filename, src, syntax.RetainComments, annotation.Bazel)
 	}
 	f, err := c.opts.FileOptions.Parse(filename, src, syntax.RetainComments)
-	if serr, ok := err.(syntax.Error); ok {
-		// The parser stops at an annotation, or behind its colon.
-		first, ok := annotation.First(filename, src)
-		if ok && first.Line == serr.Pos.Line && (first.Col == serr.Pos.Col || first.Col+1 == serr.Pos.Col) {
-			err = syntax.Error{Pos: first, Msg: AnnotationsNotAllowed + " in " + cmp.Or(c.opts.Files, "this file")}
-		}
-	}
-	return &annotation.File{File: f}, err
+	return &annotation.File{File: f}, annotation.Refuse(filename, src, err, c.opts.Files)
 }
 
 // checkParsedFile analyzes a parsed file.

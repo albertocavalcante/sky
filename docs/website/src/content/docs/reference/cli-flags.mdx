@@ -136,8 +136,12 @@ Generate documentation from Starlark files.
 
 Extracts docstrings and generates formatted documentation.
 Supports Python-style docstrings with Args:, Returns:, etc.
+Shows type annotations, an extension that is not in the Starlark spec,
+in files of a dialect that has them, such as Bazel's and Buck2's .bzl files.
 
 Flags:
+  -dialect dialect
+        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
   -format string
         output format: markdown, json (default "markdown")
   -o string

@@ -8,14 +8,21 @@ go_library(
     deps = [
         "//internal/atomicfile",
         "//internal/cli",
+        "//internal/starlark/annotation",
+        "//internal/starlark/builtins",
+        "//internal/starlark/dialects/choice",
+        "//internal/starlark/dialects/predeclared",
         "//internal/starlark/docgen",
+        "//internal/starlark/source",
         "//internal/version",
+        "@net_starlark_go//syntax",
     ],
 )
 
 go_test(
     name = "skydoc_test",
     srcs = [
+        "annotation_test.go",
         "atomic_test.go",
         "cancel_test.go",
         "run_test.go",

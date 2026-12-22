@@ -31,20 +31,8 @@ func OptionsFor(p builtins.EnvironmentProvider, dialectName string, kind filekin
 	if !known {
 		return opts
 	}
-	opts.Files = describe(dialectName, kind, env)
+	opts.Files = env.Describe(dialectName, kind)
 	return opts.WithEnvironment(env)
-}
-
-// describe names the files of a dialect and kind in a message.
-func describe(dialectName string, kind filekind.Kind, env builtins.Environment) string {
-	where := "the " + dialectName + " dialect"
-	switch {
-	case env.Syntax.Files != "":
-		return env.Syntax.Files + " of " + where
-	case kind.IsTopLevel():
-		return kind.String() + " files of " + where
-	}
-	return where
 }
 
 // WithEnvironment returns a copy of the options whose predeclared names

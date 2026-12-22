@@ -15,8 +15,8 @@ import (
 	"unicode"
 
 	"github.com/albertocavalcante/sky/internal/cli"
-	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
+	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
@@ -473,35 +473,12 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 		}
 		diags, err := c.CheckFile(path, src)
 		for i := range diags {
-			if strings.HasPrefix(diags[i].Message, checker.AnnotationsNotAllowed) {
-				diags[i].Message += annotationHint(p, path)
+			if strings.HasPrefix(diags[i].Message, annotation.NotAllowed) {
+				diags[i].Message += predeclared.TypesHint(p, path)
 			}
 		}
 		return diags, err
 	}
-}
-
-// annotationHint names the dialects that a user can choose for the file and that
-// accept type annotations, or returns "".
-func annotationHint(p builtins.EnvironmentProvider, path string) string {
-	var names []string
-	for _, name := range choice.Names() {
-		cl, err := choice.New(name, skyconfig.DialectConfig{}, "", nil)
-		if err != nil {
-			continue
-		}
-		class, err := cl.Classify(path)
-		if err != nil {
-			continue
-		}
-		if env, ok := p.Environment(class.Dialect, class.FileKind); ok && env.Types != builtins.NoTypes {
-			names = append(names, name)
-		}
-	}
-	if len(names) == 0 {
-		return ""
-	}
-	return " (" + strings.Join(names, " and ") + " allow them: use --dialect or the [dialect] config)"
 }
 
 // parseNames splits a comma-separated list of Starlark identifiers.

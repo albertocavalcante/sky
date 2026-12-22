@@ -120,6 +120,13 @@ func (f *File) casts() {
 		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) == 2 {
 			if fn, ok := call.Fn.(*syntax.Ident); ok && fn.Name == "cast" {
 				f.Types = append(f.Types, call.Args[0])
+				// Whoever prints the tree shows the "..." that castDots replaced.
+				syntax.Walk(call.Args[0], func(n syntax.Node) bool {
+					if lit, ok := n.(*syntax.Literal); ok && lit.Raw == ellipsis {
+						lit.Raw = "..."
+					}
+					return true
+				})
 			}
 		}
 		return true
