@@ -391,3 +391,29 @@ def f():
 		})
 	}
 }
+
+// Upstream has no place for a comment before the "]" of an index. It gives the
+// comment to the next node, and loses it before an else.
+func TestFormatKeepsCommentsInIndex(t *testing.T) {
+	for _, tt := range []struct{ name, src, want string }{
+		{"next statement", "x = a[\n    b\n    # why\n]\ny = 1\n", "# why\nx = a[b]\ny = 1\n"},
+		{"end of file", "x = a[\n    b:\n    # why\n]\n", "# why\nx = a[b:]\n"},
+		{"next element", "x = [\n    a[\n        b\n        # one\n        # two\n    ],\n    # three\n    c,\n]\n", "x = [\n    # one\n    # two\n    a[b],\n    # three\n    c,\n]\n"},
+		{
+			"else",
+			"def f():\n    if a:\n        x = a[\n            b\n            # why\n        ]\n    else:\n        pass\n",
+			"def f():\n    if a:\n        # why\n        x = a[b]\n    else:\n        pass\n",
+		},
+		{"not at the end", "x = a[\n    # why\n    b]\n", "x = a[\n# why\nb]\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := formatAs(t, build.TypeBzl, tt.src)
+			if got != tt.want {
+				t.Fatalf("got\n%s\nwant\n%s", got, tt.want)
+			}
+			if again := formatAs(t, build.TypeBzl, got); again != got {
+				t.Errorf("second pass changed the output:\n%s", again)
+			}
+		})
+	}
+}

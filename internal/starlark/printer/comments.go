@@ -3,6 +3,7 @@ package printer
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -265,6 +266,70 @@ func setOnlyParam(def *build.DefStmt, param *build.Ident, undo *[]func()) {
 	params := def.Params
 	*undo = append(*undo, func() { def.Params = params })
 	def.Params = []build.Expr{param}
+}
+
+// keepIndexComments moves a comment line before the "]" of an index or a slice
+// above the list element, argument or statement that has the brackets.
+//
+// Upstream records such a comment only for brackets with a list of values. Here
+// it gives the comment to the node after the brackets, and it does not print the
+// comments of an else.
+//
+// As for joinNestedNots, *undo gets functions that restore the tree.
+func keepIndexComments(f *build.File, undo *[]func()) {
+	type index struct {
+		start, end int
+		holder     build.Expr
+	}
+	var indexes []index
+	add := func(e build.Expr, stack []build.Expr, x build.Expr, end build.Position) {
+		// Without a line break there is no comment.
+		if _, start := x.Span(); start.Line != end.Line {
+			if holder := lineHolder(e, stack); holder != nil {
+				indexes = append(indexes, index{start.Byte, end.Byte, holder})
+			}
+		}
+	}
+	build.Walk(f, func(e build.Expr, stack []build.Expr) {
+		switch x := e.(type) {
+		case *build.IndexExpr:
+			add(e, stack, x.X, x.End)
+		case *build.SliceExpr:
+			add(e, stack, x.X, x.End)
+		}
+	})
+	if len(indexes) == 0 {
+		return
+	}
+	// take moves comments of a node that starts at the given byte.
+	take := func(comments *[]build.Comment, start int) {
+		for _, x := range indexes {
+			inside := func(c build.Comment) bool {
+				return x.start < c.Start.Byte && c.Start.Byte < x.end && x.end <= start
+			}
+			if !slices.ContainsFunc(*comments, inside) {
+				continue
+			}
+			old, holder := *comments, x.holder.Comment()
+			before := holder.Before
+			*undo = append(*undo, func() { *comments, holder.Before = old, before })
+			*comments = slices.DeleteFunc(slices.Clone(old), inside)
+			holder.Before = slices.Clone(before)
+			for _, c := range old {
+				if inside(c) {
+					holder.Before = append(holder.Before, c)
+				}
+			}
+		}
+	}
+	walk(f, func(e build.Expr) {
+		start, _ := e.Span()
+		take(&e.Comment().Before, start.Byte)
+		if block, ok := e.(*build.IfStmt); ok {
+			take(&block.ElsePos.Before, block.ElsePos.Pos.Byte)
+		}
+	})
+	take(&f.After, math.MaxInt)
 }
 
 // separateComments moves comments that would lose their place at the end of a

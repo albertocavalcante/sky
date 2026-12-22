@@ -110,6 +110,7 @@ func FormatWithoutRewriting(f *build.File) []byte {
 	}()
 	joinNestedNots(f, &undo)
 	keepHeaderComments(f, &undo)
+	keepIndexComments(f, &undo)
 	separateComments(f, &undo)
 
 	var loads []*build.Ident
