@@ -5,7 +5,8 @@ description: Detailed guide to all coverage output formats - Text, JSON, Cobertu
 
 import { Tabs, TabItem, Aside, Card, CardGrid } from '@astrojs/starlight/components';
 
-Skytest collects a JSON profile, regardless of the output filename. Skycov converts that profile into any of the five report formats using `-format`. By default, Skytest writes the shared version 2 report format. Consumers expecting the older path-keyed profile can use `--coverage-json-version=1` during migration. Skycov and sky-ci accept both formats.
+Turn a coverage profile into a text, JSON, Cobertura, LCOV or HTML report with
+`skycov -format`. Skytest writes the profile as JSON, whatever the output filename. By default, Skytest writes the shared version 2 report format. Consumers expecting the older path-keyed profile can use `--coverage-json-version=1` during migration. Skycov and sky-ci accept both formats.
 
 These commands target the current source build. Follow [Installation](/sky/getting-started/installation/) to build both tools, then collect coverage once:
 
@@ -86,14 +87,14 @@ skycov -format=json -o coverage-summary.json coverage.json
       "total_lines": 2,
       "covered_lines": 2,
       "percentage": 100,
-      "lines": {"1": 1, "2": 1}
+      "lines": {"1": 2, "2": 2}
     },
     {
       "path": "src/parser.star",
       "total_lines": 2,
       "covered_lines": 1,
       "percentage": 50,
-      "lines": {"22": 1, "23": 0},
+      "lines": {"10": 5, "23": 0},
       "missing_lines": [23]
     }
   ]
@@ -232,16 +233,15 @@ skycov -format=lcov -o coverage.lcov coverage.json
   <Card title="VS Code" icon="laptop">
     Coverage Gutters extension shows inline coverage
   </Card>
-  <Card title="JetBrains" icon="laptop">
-    Built-in coverage visualization
+  <Card title="Neovim" icon="laptop">
+    nvim-coverage shows signs in the gutter
   </Card>
   <Card title="genhtml" icon="document">
     Generate HTML reports from LCOV
   </Card>
-  <Card title="SonarQube" icon="setting">
-    Import LCOV for analysis
-  </Card>
 </CardGrid>
+
+JetBrains IDEs do not import LCOV. Use the [HTML report](#html-format) instead.
 
 ### Output Example
 
@@ -313,7 +313,6 @@ dnf install lcov
 
 - IDE coverage visualization
 - VS Code Coverage Gutters
-- JetBrains coverage
 - Generating detailed HTML with genhtml
 
 ---
@@ -328,7 +327,7 @@ skycov -format=html -o coverage.html coverage.json
 
 ### Features
 
-- **Dark theme** - Easy on the eyes
+- **Dark theme**
 - **Collapsible files** - Click to expand/collapse per-file details
 - **Color-coded badges**:
   - Green: ≥80% coverage
@@ -410,4 +409,4 @@ LCOV merging combines hit counts for matching source paths and line numbers. Use
 | IDE support | No | No | No | Yes | No |
 | Self-contained | Yes | Yes | Yes | Yes | Yes |
 | Function coverage from skytest | No | No | No | No | No |
-| Hit counts | No | No | Yes | Yes | Yes |
+| Hit counts | No | Yes | Yes | Yes | Yes |

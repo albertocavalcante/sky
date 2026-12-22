@@ -5,7 +5,8 @@ description: Collect line coverage from Starlark test runs
 
 import { Aside, Steps, Card, CardGrid } from '@astrojs/starlight/components';
 
-Measure which lines of your Starlark code execute during tests, track coverage over time, and enforce minimum thresholds in CI.
+Find which lines of your Starlark code your tests run, and fail the run when
+coverage is below a minimum.
 
 <Aside type="note">
 Coverage collection uses statement instrumentation in the starlark-go-x fork. These examples target the current Sky source; check your installed version's help before using them.
@@ -39,42 +40,22 @@ Coverage collection uses statement instrumentation in the starlark-go-x fork. Th
 
 3. **View the report**
 
-   Convert the raw JSON profile to LCOV for your IDE, or generate HTML with genhtml:
+   Convert the raw profile to LCOV for your editor, or to HTML for a browser:
 
    ```bash
-   skycov -format=lcov -o coverage.lcov coverage.json &&
-     genhtml coverage.lcov -o coverage-html/
+   skycov -format=lcov -o coverage.lcov coverage.json
+   skycov -format=html -o coverage.html coverage.json
    ```
-
-   Open `coverage-html/index.html` in a browser.
 
 </Steps>
 
 ## How Coverage Works
 
-`skytest` compiles your files with a marker at the start of each statement. The `OnExec` hook in [starlark-go-x](/sky/starlark-go-x/hooks/) counts each marker that runs.
-
-```
-┌─────────────────────────┐
-│   Your Starlark files   │
-└───────────┬─────────────┘
-            │
-            ▼
-┌─────────────────────────┐
-│   skytest -coverage     │
-└───────────┬─────────────┘
-            │ coverage.json
-            ▼
-┌─────────────────────────┐
-│   skycov                │
-└───────────┬─────────────┘
-            │
-            ▼
-┌─────────────────────────┐
-│ LCOV, Cobertura, JSON,  │
-│ HTML, or Text           │
-└─────────────────────────┘
-```
+1. `skytest -coverage` compiles your files with a marker at the start of each
+   statement. The `OnExec` hook in [starlark-go-x](/sky/starlark-go-x/hooks/)
+   counts each marker that runs.
+2. After the tests, `skytest` writes the counts to `coverage.json`.
+3. `skycov` reads that file and writes a text, JSON, Cobertura, LCOV or HTML report.
 
 ## Example Workflow
 
@@ -169,24 +150,10 @@ The `-coverprofile` flag overrides the configured output path. The default path 
 
 ## Output Format Selection
 
-Skytest always writes JSON, regardless of the output file extension. Use `skycov -format` to choose the report format. The JSON summary produced by skycov is intended for analysis, while the raw skytest profile is the input to skycov.
-
-| Format | Extension | Best For |
-|--------|-----------|----------|
-| `text` (default) | `.txt` | Terminal viewing |
-| `json` | `.json` | Custom tooling |
-| `cobertura` | `.xml` | CI systems |
-| `lcov` | `.lcov` | IDE extensions, genhtml |
-| `html` | `.html` | Browser viewing, sharing |
-
-```bash
-skytest -coverage -r -coverprofile coverage.json tests/
-skycov -format=text -o coverage.txt coverage.json
-skycov -format=json -o coverage-summary.json coverage.json
-skycov -format=cobertura -o coverage.xml coverage.json
-skycov -format=lcov -o coverage.lcov coverage.json
-skycov -format=html -o coverage.html coverage.json
-```
+Skytest always writes JSON, whatever the output file extension. Use
+`skycov -format` to choose a report format: `text` (the default), `json`,
+`cobertura`, `lcov` or `html`. [Output Formats](/sky/coverage/output-formats/)
+describes each one. The raw skytest profile is the input to skycov.
 
 ## Enforcing Coverage Thresholds
 
@@ -221,6 +188,6 @@ Start with your current coverage percentage as the threshold, then gradually inc
     Set up coverage in [GitHub Actions, GitLab, Jenkins](/sky/coverage/ci-integration/)
   </Card>
   <Card title="IDE Setup" icon="laptop">
-    View coverage in [VS Code, JetBrains IDEs](/sky/coverage/ide-integration/)
+    View coverage in [VS Code, Neovim or a browser](/sky/coverage/ide-integration/)
   </Card>
 </CardGrid>
