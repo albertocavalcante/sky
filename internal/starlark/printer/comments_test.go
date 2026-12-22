@@ -1,6 +1,7 @@
 package printer_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -212,6 +213,180 @@ use_repo(
 			}
 			if again := formatAs(t, tt.typ, got); again != got {
 				t.Errorf("second pass changed the output:\n%s", again)
+			}
+		})
+	}
+}
+
+// Upstream reads a comment after a line with only "):" as a comment on the
+// first statement of the block, also when it printed the line itself.
+func TestFormatKeepsHeaderComments(t *testing.T) {
+	tests := []struct{ name, src, want string }{
+		{"if", `
+def f():
+    if foo(x,
+           y):  # why
+        # inside
+        pass
+`, `
+def f():
+    if foo(
+        x,
+        y,
+    ):  # why
+        # inside
+        pass
+`},
+		{"elif", `
+def f():
+    if a:
+        pass
+    elif not (
+        b and c
+    ):  # why
+        pass
+`, `
+def f():
+    if a:
+        pass
+    elif not (
+        b and c
+    ):  # why
+        pass
+`},
+		{"for", `
+def f():
+    for x in sorted(a,
+                    key = b):  # why
+        if x:
+            pass
+`, `
+def f():
+    for x in sorted(
+        a,
+        key = b,
+    ):  # why
+        if x:
+            pass
+`},
+		{"comment block", `
+def f():
+    if (
+        a
+    ):  # why
+        # block
+
+        pass
+`, `
+def f():
+    if (
+        a
+    ):  # why
+        # block
+
+        pass
+`},
+		{"joined header", `
+def f():
+    if foo(
+    ):  # why
+        pass
+`, `
+def f():
+    if foo():  # why
+        pass
+`},
+		{"def without parameters", `
+def e():  # zero
+    pass
+
+x = 1
+
+def f():  # one
+    def g() -> int:  # two
+        # inside
+        pass
+
+def h(
+):  # three
+    pass
+`, `
+def e():  # zero
+    pass
+
+x = 1
+
+def f():  # one
+    def g() -> int:  # two
+        # inside
+        pass
+
+def h():  # three
+    pass
+`},
+		{"def with parameters", `
+def f(
+        a,
+):  # one
+    def g(a):  # two
+        pass
+`, `
+def f(
+        a):  # one
+    def g(a):  # two
+        pass
+`},
+		{"def in one line", `
+def f(): pass  # why
+`, `
+def f():
+    pass  # why
+`},
+		{"two comments at the end of the parameters", `
+def f(a,
+      b  # one
+      ):  # two
+    pass
+`, `
+def f(
+        a,
+        # one
+        b):  # two
+    pass
+`},
+		{"comment in the block", `
+def f():
+    if foo(
+        a,
+    ):
+        # inside
+        pass
+`, `
+def f():
+    if foo(
+        a,
+    ):
+        # inside
+        pass
+`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			want := strings.TrimPrefix(tt.want, "\n")
+			got := formatAs(t, build.TypeBzl, tt.src)
+			if got != want {
+				t.Fatalf("got\n%s\nwant\n%s", got, want)
+			}
+			f, err := build.ParseBzl("x.bzl", []byte(got))
+			if err != nil {
+				t.Fatal(err)
+			}
+			unchanged, _ := build.ParseBzl("x.bzl", []byte(got))
+			if again := string(printer.FormatWithoutRewriting(f)); again != got {
+				t.Errorf("second pass changed the output:\n%s", again)
+			}
+			if !reflect.DeepEqual(f, unchanged) {
+				t.Error("printing changed the tree")
 			}
 		})
 	}

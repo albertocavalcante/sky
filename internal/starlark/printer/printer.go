@@ -109,6 +109,8 @@ func FormatWithoutRewriting(f *build.File) []byte {
 		}
 	}()
 	joinNestedNots(f, &undo)
+	keepHeaderComments(f, &undo)
+	separateComments(f, &undo)
 
 	var loads []*build.Ident
 	walk(f, func(e build.Expr) {

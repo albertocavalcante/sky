@@ -40,6 +40,7 @@ go_test(
         "nested_not_internal_test.go",
         "nested_not_test.go",
         "properties_test.go",
+        "stable_test.go",
         "strings_test.go",
     ],
     data = glob([

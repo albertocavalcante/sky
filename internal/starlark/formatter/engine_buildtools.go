@@ -45,17 +45,39 @@ func (buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]b
 	if bytes.ContainsRune(src, '#') && bytes.Contains(src, []byte("else")) && hasCommentedConditional(f) {
 		return formatCommentedConditional(src, path, kind, f)
 	}
-	out := formatBuildtoolsTree(f, kind)
-	// The upstream printer can emit invalid syntax (for example, a trailing
-	// comma in an unparenthesized tuple subscript). Validate every result
-	// before callers can write it to disk.
-	if _, err := parse(out, path, kind); err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
+	out, err := stableOutput(src, formatBuildtoolsTree(f, kind), path, kind)
+	if err != nil {
+		return nil, err
 	}
 	if err := verifyNotBindings(src, out, path); err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// stableOutput formats out, the first result for src, until that changes nothing.
+// The upstream printer can place a comment or a blank line where its parser
+// reads it differently, and then a second run would change the file again.
+//
+// It also validates the output: the printer can emit invalid syntax, for
+// example a trailing comma in an unparenthesized tuple subscript.
+func stableOutput(src, out []byte, path string, kind filekind.Kind) ([]byte, error) {
+	if bytes.Equal(src, out) {
+		return out, nil
+	}
+	const maxPasses = 4
+	for range maxPasses {
+		f, err := parse(out, path, kind)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
+		}
+		next := formatBuildtoolsTree(f, kind)
+		if bytes.Equal(out, next) {
+			return out, nil
+		}
+		out = next
+	}
+	return nil, fmt.Errorf("%w: %s: formatting does not settle", ErrInvalidFormattedOutput, path)
 }
 
 // formatBuildtoolsTree applies the ordinary dialect-specific printer without
