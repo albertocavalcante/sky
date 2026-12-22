@@ -1,6 +1,6 @@
 # CI Integration Improvement Ideas
 
-> **Status: Historical draft.** This document records proposals or a past handoff; individual items may have changed or shipped. Verify current behavior in the [Sky documentation](https://albertocavalcante.github.io/sky/) and source before relying on it.
+> **Archived.** Partly built; the rest is not planned work. Current documentation: [coverage/ci-integration](https://albertocavalcante.github.io/sky/coverage/ci-integration/).
 
 > Captured from coverage documentation research (2026-02-05)
 

@@ -1,8 +1,10 @@
 # RFC-001: Sky Test Framework Evolution
 
+> **Archived.** Mostly built; `session` scope, `@mark` decorators and property testing were not. Current documentation: [tools/skytest](https://albertocavalcante.github.io/sky/tools/skytest/).
+
 | Field   | Value                                                             |
 | ------- | ----------------------------------------------------------------- |
-| Status  | Draft (Rev 2)                                                     |
+| Status  | Archived                                                          |
 | Created | 2026-02-04                                                        |
 | Revised | 2026-02-04                                                        |
 | Authors | Sky Team                                                          |
