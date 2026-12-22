@@ -30,13 +30,31 @@ People use it to publish internal code, to import outside contributions, to keep
 
 ## A Workflow
 
-A [`core.workflow`](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#coreworkflow) says where the code comes from (`origin`), where it goes (`destination`), which files take part (`origin_files`, `destination_files`), who the author of the commit is (`authoring`), what changes on the way (`transformations`) and the `mode`. This file has two: one publishes internal code, the other imports pull requests.
+A [`core.workflow`](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#coreworkflow) says where the code comes from (`origin`), where it goes (`destination`), which files take part (`origin_files`, `destination_files`), who the author of the commit is (`authoring`), what changes on the way (`transformations`) and the `mode`. This file has two: one publishes what is under `src/`, the other imports pull requests back into it.
 
 ```python
 # copy.bara.sky - Export internal code to GitHub
 
 internal_url = "https://internal.git.corp/project"
 github_url = "https://github.com/org/project"
+
+# Folders that stay internal
+private = ["**/internal/**", "**/corp/**"]
+
+# Files that only the public repository has
+public_only = ["CONTRIBUTING.md", ".github/**"]
+
+# Both workflows use these: export applies them, import reverses them
+layout = [
+    # Flatten src to root
+    core.move("src", ""),
+
+    # Replace internal URLs
+    core.replace(
+        before = "internal.corp/",
+        after = "github.com/org/",
+    ),
+]
 
 core.workflow(
     name = "export",
@@ -49,38 +67,12 @@ core.workflow(
         push = "main",
     ),
 
-    # Only export public directories
-    origin_files = glob(
-        ["src/**", "docs/**", "examples/**"],
-        exclude = ["**/internal/**", "**/corp/**"],
-    ),
-
-    # Don't touch external-only files
-    destination_files = glob(
-        ["**"],
-        exclude = ["CONTRIBUTING.md", ".github/**"],
-    ),
+    origin_files = glob(["src/**"], exclude = private),
+    destination_files = glob(["**"], exclude = public_only),
 
     authoring = authoring.overwrite("Open Source Bot <oss@example.com>"),
 
-    transformations = [
-        # Flatten src to root
-        core.move("src", ""),
-
-        # Replace internal URLs
-        core.replace(
-            before = "internal.corp/",
-            after = "github.com/org/",
-        ),
-
-        # Remove internal TODOs
-        core.replace(
-            before = "// TODO(corp): ${content}\n",
-            after = "",
-            regex_groups = {"content": ".*"},
-            multiline = True,
-        ),
-
+    transformations = layout + [
         # Verify no secrets
         core.verify_match(
             regex = "INTERNAL_SECRET|corp-token",
@@ -109,16 +101,22 @@ core.workflow(
         push_to_refs_for = "main",
     ),
 
+    origin_files = glob(["**"], exclude = public_only),
+
+    # Only what the export publishes. The rest of the internal repository stays
+    destination_files = glob(["src/**"], exclude = private),
+
     authoring = authoring.pass_thru("Import Bot <import@example.com>"),
 
-    transformations = [
-        # Move back to internal structure
-        core.move("", "src"),
-    ],
+    transformations = core.reverse(layout),
 
     mode = "CHANGE_REQUEST",
 )
 ```
+
+Set `destination_files` in every import. Its default is every file, and Copybara [removes a destination file that matches and is not in the source](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#coreworkflow). Without the limit above, an import would delete `internal/`, `corp/` and everything else that was never published.
+
+The import reverses only what is in `layout`. A transformation of the export that drops text, such as one that removes internal comments, has no reverse. By default, a `CHANGE_REQUEST` workflow [cannot restore what was removed](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#coreworkflow).
 
 Run a workflow with:
 
@@ -146,7 +144,7 @@ In `SQUASH` mode the commit gets [the default author](https://github.com/google/
 | Gerrit | `git.gerrit_origin` | `git.gerrit_destination` (creates changes) |
 | A local folder | `folder.origin` | `folder.destination` |
 
-`authoring.pass_thru(default)` keeps the original author, `authoring.overwrite(author)` replaces every author, and `authoring.allowed(default, allowlist)` keeps only the authors on the list. The [reference](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md) has all parameters, and the `metadata.*` functions that change commit messages.
+`authoring.pass_thru(default)` keeps the original author, `authoring.overwrite(author)` replaces every author, and `authoring.allowed(default, allowlist)` keeps the authors on the list and gives every other author the default. The [reference](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md) has all parameters, and the `metadata.*` functions that change commit messages.
 
 ## Common Mistakes
 

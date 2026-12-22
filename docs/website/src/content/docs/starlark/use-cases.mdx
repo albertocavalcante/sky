@@ -18,6 +18,4 @@ Find a tool that uses Starlark, what you write in Starlark for it, and the page 
 | [Drone CI](https://www.drone.io/) | Pipeline definitions | [Drone's Starlark converter](https://github.com/drone/drone/blob/08d05e97a250dcf1b43f2bbf3258cdfde4fc60af/app/pipeline/converter/starlark/starlark.go) |
 | [Isopod](https://github.com/cruise-automation/isopod) | Kubernetes configuration. Last push in November 2023 | [Isopod on GitHub](https://github.com/cruise-automation/isopod) |
 
-Hosts add their own functions and switch on extensions of the language, so the same file does not work in all of them. See [Options by Host](/sky/starlark/implementations/#options-by-host), and [Bazel vs Buck2](/sky/starlark/build-systems-comparison/) for the two build systems.
-
-Before you run a file that you do not trust, [read what its host adds](/sky/starlark/overview/#key-features).
+Hosts add their own functions and switch on extensions of the language, so the same file does not work in all of them. Before you run a file that you do not trust, read what its host adds: [Options by Host](/sky/starlark/implementations/#options-by-host) lists the extensions. [Bazel vs Buck2](/sky/starlark/build-systems-comparison/) compares the two build systems.
