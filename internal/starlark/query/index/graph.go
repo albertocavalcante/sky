@@ -255,6 +255,8 @@ func moduleToPath(module string) string {
 // DetectCycles detects cycles in the load graph.
 // Returns a list of cycle paths, empty if no cycles are found.
 // Each cycle is represented as a slice of file/module paths forming the cycle.
+//
+// Planned: the cycle detection of docs/SKYQUERY_SPEC.md, phase 2 (#540).
 func (g *LoadGraph) DetectCycles() [][]string {
 	if g == nil {
 		return nil

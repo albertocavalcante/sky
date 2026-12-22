@@ -289,6 +289,8 @@ func (c *DefaultCollector) RegisterLine(filename string, line int) {
 }
 
 // EnterFunction records one call of a function.
+//
+// Planned: function coverage, docs/website starlark-go-x/roadmap.mdx (#540).
 func (c *DefaultCollector) EnterFunction(filename string, name string, line int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
