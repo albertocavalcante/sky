@@ -3,7 +3,7 @@ title: Use Cases Overview
 description: Real-world Starlark applications beyond build systems
 ---
 
-import { Aside, Tabs, TabItem, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 # Starlark Use Cases
 
@@ -17,12 +17,12 @@ For comprehensive coverage of major Starlark-powered tools, see our deep dive gu
   <LinkCard
     title="Bazel vs Buck2"
     href="/sky/starlark/build-systems-comparison/"
-    description="In-depth comparison of the two major Starlark build systems"
+    description="What differs between the two, with sources"
   />
   <LinkCard
     title="Skycfg (Stripe)"
     href="/sky/starlark/skycfg-deep-dive/"
-    description="Type-safe Protobuf configuration with Starlark"
+    description="Protobuf configuration with Starlark"
   />
   <LinkCard
     title="ytt (Carvel)"
@@ -44,7 +44,7 @@ For comprehensive coverage of major Starlark-powered tools, see our deep dive gu
 |----------|------|----------|
 | **Build Systems** | [Bazel](/sky/starlark/build-systems-comparison/), [Buck2](/sky/starlark/build-systems-comparison/) | Monorepo builds, hermetic compilation |
 | **Config Generation** | [Skycfg](/sky/starlark/skycfg-deep-dive/), [ytt](/sky/starlark/ytt-deep-dive/) | Kubernetes, Envoy, Terraform configs |
-| **Dev Environments** | Tilt, Kurtosis | Local K8s dev, test environments |
+| **Dev Environments** | Tilt, Kurtosis | Local K8s dev, short-lived dev and test stacks |
 | **CI/CD** | Drone CI | Pipeline definitions |
 | **Code Transform** | Copybara | Repository migration, sync |
 
@@ -66,17 +66,14 @@ This guide explores Tilt, Kurtosis, and Buck2 BXL in more detail.
 ### Example Tiltfile
 
 ```starlark
-# Load extensions
-load('ext://restart_process', 'docker_build_with_restart')
-
 # Build the backend
 docker_build(
     'backend-image',
     context='./backend',
     dockerfile='./backend/Dockerfile',
     live_update=[
-        sync('./backend/src', '/app/src'),
-        run('pip install -r requirements.txt', trigger=['requirements.txt']),
+        sync('./backend', '/app'),
+        run('pip install -r /app/requirements.txt', trigger=['./backend/requirements.txt']),
     ],
 )
 
@@ -100,39 +97,36 @@ k8s_resource('frontend', port_forwards='3000:3000', labels=['web'])
 
 ### Live Update
 
-Tilt's killer feature - sync changes without rebuilding:
+Copy changed files into the running container instead of rebuilding the image:
 
 ```starlark
 docker_build(
     'my-app',
     '.',
     live_update=[
-        # Sync source files
-        sync('./src', '/app/src'),
+        # Sync the build context
+        sync('.', '/app'),
 
-        # Run command on specific file changes
-        run('npm install', trigger=['package.json']),
-
-        # Restart process after sync
-        restart_container(),
+        # Run a command when a specific file changes
+        run('cd /app && npm install', trigger=['./package.json']),
     ],
 )
 ```
 
+A `trigger` must be a file that a `sync` step copies: see the [comment on `run`](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/api/__init__.py#L182).
+
 <Aside type="tip">
-Tilt's [extension system](https://github.com/tilt-dev/tilt-extensions) provides reusable Starlark modules for common patterns like hot reloading, database migrations, and test runners.
+Tilt's [extension system](https://github.com/tilt-dev/tilt-extensions) provides reusable Starlark modules.
 </Aside>
 
 ## Kurtosis: Infrastructure as Code
 
-[Kurtosis](https://kurtosis.com/) uses Starlark to define reproducible development and test environments.
+[Kurtosis](https://kurtosis.com/) uses Starlark to define [short-lived dev and test stacks](https://github.com/kurtosis-tech/kurtosis/blob/a2d73a2f9564f1de23138ad7f17b01d6819582f6/README.md?plain=1#L12).
 
 ### What Kurtosis Does
 
 - Spins up multi-container environments
-- Handles service dependencies
-- Provides network isolation
-- Supports local and cloud execution
+- Runs them on [Docker or Kubernetes](https://github.com/kurtosis-tech/kurtosis/blob/a2d73a2f9564f1de23138ad7f17b01d6819582f6/README.md?plain=1#L31)
 
 ### Example Starlark Package
 
@@ -196,8 +190,8 @@ def run(plan, args):
 | `plan.add_service()` | Deploy a container |
 | `plan.wait()` | Wait for conditions |
 | `plan.exec()` | Run commands in containers |
-| `plan.upload_files()` | Copy files to containers |
-| `plan.render_templates()` | Generate config files |
+| `plan.upload_files()` | Create a files artifact from local files, which `ServiceConfig(files = ...)` mounts |
+| `plan.render_templates()` | Create a files artifact from templates |
 
 ### Parameterized Environments
 
@@ -221,12 +215,12 @@ def run(plan, args):
 ```
 
 <Aside type="note">
-Kurtosis provides a [VS Code extension](https://marketplace.visualstudio.com/items?itemName=Kurtosis.kurtosis-extension) with Starlark completion, syntax highlighting, and package validation.
+Kurtosis provides a [VS Code extension](https://marketplace.visualstudio.com/items?itemName=Kurtosis.kurtosis-extension) for its Starlark files, last updated in 2023.
 </Aside>
 
 ## Buck2 BXL: Build Graph Scripting
 
-[BXL](https://buck2.build/docs/bxl/bxl/) (Buck2 Extension Language) uses Starlark to query and script the build graph.
+[BXL](https://buck2.build/docs/bxl/) (Buck Extension Language) uses Starlark to query and script the build graph.
 
 ### What BXL Does
 
@@ -267,7 +261,7 @@ query_deps = bxl_main(
 
 Run with:
 ```bash
-buck2 bxl //tools:query_deps.bxl -- --target //my/package:target
+buck2 bxl //tools/query_deps.bxl:query_deps -- --target //my/package:target
 ```
 
 ### Key BXL Concepts
@@ -278,94 +272,17 @@ buck2 bxl //tools:query_deps.bxl -- --target //my/package:target
 | `ctx.uquery()` | Unconfigured query |
 | `ctx.analysis()` | Run analysis on targets |
 | `ctx.build()` | Build targets |
-| `ctx.output` | Write output (print, files) |
-
-### Build Graph Analysis
-
-```starlark
-def _analyze_impl(ctx):
-    target = ctx.cli_args.target
-
-    # Run analysis
-    analysis = ctx.analysis(target)
-    result = analysis.result
-
-    # Access providers
-    providers = result.providers()
-
-    # Get specific provider
-    if "DefaultInfo" in providers:
-        default_info = providers["DefaultInfo"]
-        ctx.output.print("Default outputs:")
-        for output in default_info.default_outputs:
-            ctx.output.print("  {}".format(output))
-
-    return None
-```
-
-### Generating Reports
-
-```starlark
-def _license_report_impl(ctx):
-    # Query all third-party dependencies
-    third_party = ctx.cquery().kind(".*", "//third-party/...")
-
-    # Build report
-    report = []
-    for target in third_party:
-        attrs = target.attrs
-        if hasattr(attrs, "license"):
-            report.append({
-                "name": str(target.label),
-                "license": attrs.license,
-            })
-
-    # Write JSON report
-    ctx.output.write_json("licenses.json", report)
-
-    return None
-```
+| `ctx.output` | Print results, and materialize artifacts with `ensure()` |
 
 <Aside type="tip">
-BXL scripts have full access to Buck2's type system, including records and enums. Use them for type-safe build automation.
+BXL scripts can use Buck2's type annotations, records and enums, which are extensions of Starlark. For providers and outputs of a target, see the [example on the Buck2 page](/sky/starlark/buck2/#bxl-buck-extension-language).
 </Aside>
 
-## Comparison
+## What the Host Changes
 
-<CardGrid>
-  <Card title="Tilt" icon="rocket">
-    **Best for:** Local Kubernetes development
+The Starlark spec makes programs [deterministic and finite, and gives them no access to files, the network or the clock](https://github.com/bazelbuild/starlark/blob/a83fe3cff2932d3e52b9c6896a3d3f83434b2ad5/spec.md?plain=1#L42-L52). A host can give that up:
 
-    - File watching and hot reload
-    - Container orchestration
-    - Developer experience focus
-  </Card>
+- Tilt [switches on `while` and recursion](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/starkit/environment.go#L19-L25), which are not in the spec. A Tiltfile can also read files and environment variables and run commands.
+- Buck2 [allows recursion](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust/README.md?plain=1#L113).
 
-  <Card title="Kurtosis" icon="puzzle">
-    **Best for:** Test environments
-
-    - Multi-service setups
-    - Reproducible environments
-    - CI/CD integration
-  </Card>
-
-  <Card title="Buck2 BXL" icon="magnifier">
-    **Best for:** Build system scripting
-
-    - Dependency analysis
-    - Custom queries
-    - Build automation
-  </Card>
-</CardGrid>
-
-## Why Starlark?
-
-These tools chose Starlark because:
-
-1. **Deterministic** - Same input always produces same output
-2. **Hermetic** - No network or filesystem access by default
-3. **Familiar** - Python-like syntax, easy to learn
-4. **Sandboxed** - Safe to run untrusted code
-5. **Embeddable** - Easy to integrate into host applications
-
-Each tool extends Starlark with domain-specific functions while maintaining the core language guarantees.
+So read what a host adds before you run a file that you do not trust.

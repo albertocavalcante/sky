@@ -3,16 +3,16 @@ title: Starlark in Copybara
 description: How Starlark powers Google's code transformation and migration tool
 ---
 
-import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Aside } from '@astrojs/starlight/components';
 
 # Starlark in Copybara
 
 [Copybara](https://github.com/google/copybara) is Google's tool for transforming and moving code between repositories. It uses Starlark configuration files (`.bara.sky`) to define workflows for syncing code between internal and external repositories.
 
 <Aside type="note">
-Copybara uses [**starlark-java**](https://github.com/bazelbuild/bazel/tree/master/src/main/java/net/starlark/java) (`net.starlark.java`), the same Starlark implementation used by Bazel. Copybara imports starlark-java directly from the Bazel repository at a pinned commit (defined in [`third_party/bazel.bzl`](https://github.com/google/copybara/blob/30246465ec209685ba31ecccfe49c9f1ac3b243f/third_party/bazel.bzl)).
+Copybara uses [**starlark-java**](https://github.com/bazelbuild/bazel/tree/master/src/main/java/net/starlark/java) (`net.starlark.java`), the same Starlark implementation used by Bazel. Its repository contains [a copy of that code](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/third_party/BUILD#L188-L193).
 
-*Source: [RemoteFileModule.java imports](https://github.com/google/copybara/blob/30246465ec209685ba31ecccfe49c9f1ac3b243f/java/com/google/copybara/remotefile/RemoteFileModule.java#L17)*
+*Source: [RemoteFileModule.java imports](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/remotefile/RemoteFileModule.java#L21)*
 </Aside>
 
 ## What Copybara Does
@@ -41,7 +41,7 @@ copybara <-> dest: sync
 Copybara requires you to choose one repository as **authoritative**. For some projects, the internal repo is authoritative (open-sourcing). For others, the external repo is authoritative (importing upstream).
 </Aside>
 
-**Supported platforms**: Git, GitHub, Gerrit, and any Git-compatible hosting.
+**Supported platforms**: Git is the [only supported repository type](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/README.md?plain=1#L34-L35), with extra support for GitHub, GitLab and Gerrit. Reading Mercurial is experimental.
 
 Common use cases:
 - **Open sourcing**: Export internal code to public repositories (GitHub, GitLab, etc.)
@@ -123,14 +123,16 @@ core.workflow(
 )
 ```
 
+In `SQUASH` mode the commit gets [the default author](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/WorkflowMode.java#L98), whatever `authoring` would pass through.
+
 ### Workflow Modes
 
 | Mode | Description |
 |------|-------------|
 | `SQUASH` | Combine all changes into a single commit |
 | `ITERATIVE` | Preserve individual commits |
-| `CHANGE_REQUEST` | Create a PR/CL for review |
-| `CHANGE_REQUEST_FROM_SOT` | PR from source of truth |
+| `CHANGE_REQUEST` | Import a pending change, such as a GitHub PR or a Gerrit change, [diffed against the common parent](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/WorkflowMode.java#L261) |
+| `CHANGE_REQUEST_FROM_SOT` | Import from the source of truth, to review a pending change on another system |
 
 ## Origins and Destinations
 
@@ -147,19 +149,19 @@ git.origin(
 git.github_origin(
     url = "https://github.com/org/repo",
     ref = "main",
-    review_state = "APPROVED",  # Only approved PRs
 )
 
 # GitHub PR origin (for importing contributions)
 git.github_pr_origin(
     url = "https://github.com/org/repo",
     branch = "main",
+    review_state = "HEAD_COMMIT_APPROVED",  # Only approved PRs
 )
 
 # Gerrit origin
 git.gerrit_origin(
     url = "https://gerrit.example.com/repo",
-    ref = "refs/heads/main",
+    branch = "main",
 )
 ```
 
@@ -231,13 +233,6 @@ core.replace(
     after = "public.example.com",
 )
 
-# Regex replacement
-core.replace(
-    before = "Copyright \\d{4} Internal Corp",
-    after = "Copyright 2024 Public Corp",
-    regex_groups = {},
-)
-
 # Replacement with paths filter
 core.replace(
     before = "PLACEHOLDER",
@@ -253,6 +248,8 @@ core.replace(
 )
 ```
 
+`before` is literal text. A regular expression works only [inside a group](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/CoreModule.java#L1218).
+
 ### Filter Replace
 
 Advanced replacements with custom logic:
@@ -260,6 +257,7 @@ Advanced replacements with custom logic:
 ```python
 core.filter_replace(
     regex = "TODO\\(([a-z]+)\\)",
+    group = 1,  # look up the name only, not the whole match
     mapping = {
         "user1": "team-a",
         "user2": "team-b",
@@ -354,7 +352,7 @@ metadata.map_author({
 
 ### Expose Labels
 
-Make labels from commit messages available:
+Find a label in the metadata and [write it into the commit message](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/transform/metadata/MetadataModule.java#L373):
 
 ```python
 metadata.expose_label("TESTED_BY")
@@ -387,89 +385,7 @@ destination_files = glob(["**"], exclude = ["CUSTOM_README.md"])
 
 ## Feedback and Actions
 
-### Feedback Workflows
-
-React to events (e.g., PR merged):
-
-```python
-core.feedback(
-    name = "notify_on_merge",
-    origin = git.github_trigger(
-        url = "https://github.com/org/repo",
-        events = ["pull_request"],
-    ),
-    destination = git.github_api(
-        url = "https://github.com/org/internal",
-    ),
-    actions = [
-        action.notify_internal(),
-    ],
-)
-```
-
-### Custom Actions
-
-```python
-def _my_action(ctx):
-    for change in ctx.origin.get_changes():
-        ctx.console.info("Processing: " + change.ref)
-        # Custom logic here
-    return ctx.success()
-
-core.action(
-    name = "my_action",
-    action = _my_action,
-)
-```
-
-## API Integrations
-
-### GitHub API
-
-```python
-git.github_api(
-    url = "https://github.com/org/repo",
-    checker = checker,  # Optional approval checker
-)
-
-# In an action:
-def _action(ctx):
-    api = ctx.destination
-
-    # Create issue
-    api.create_issue(
-        title = "Sync completed",
-        body = "Changes imported successfully",
-    )
-
-    # Get PR info
-    pr = api.get_pull_request(123)
-
-    return ctx.success()
-```
-
-### Gerrit API
-
-```python
-git.gerrit_api(
-    url = "https://gerrit.example.com",
-    checker = checker,
-)
-
-# In an action:
-def _action(ctx):
-    api = ctx.destination
-
-    # Post review
-    api.post_review(
-        change_id = ctx.ref,
-        review_input = git.review_input(
-            labels = {"Code-Review": 1},
-        ),
-    )
-
-    return ctx.success()
-```
+Besides moving code, Copybara can react to events and call the APIs of GitHub and Gerrit. The reference lists the functions and their parameters: [`core.feedback`](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#corefeedback) and [`core.action_migration`](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#coreaction_migration).
 
 ## Example: Open Source Workflow
 
@@ -504,10 +420,7 @@ core.workflow(
         exclude = ["CONTRIBUTING.md", ".github/**"],
     ),
 
-    authoring = authoring.allowed(
-        default = "Open Source Bot <oss@example.com>",
-        allowlist = ["oss-team@example.com"],
-    ),
+    authoring = authoring.overwrite("Open Source Bot <oss@example.com>"),
 
     transformations = [
         # Flatten src to root
@@ -533,7 +446,7 @@ core.workflow(
             verify_no_match = True,
         ),
 
-        # Add license headers
+        # Add a line to the commit message
         metadata.add_header(
             text = "Exported from internal repository",
         ),
@@ -574,9 +487,9 @@ core.workflow(
 
 ## Source References
 
-This documentation is based on Copybara source code at commit [`3024646`](https://github.com/google/copybara/tree/30246465ec209685ba31ecccfe49c9f1ac3b243f):
+Checked on 2026-12-22 against Copybara at commit [`3245bfb`](https://github.com/google/copybara/tree/3245bfbcfd3437def163635883a85f4fb865f971). The samples were read against that source, not run:
 
-- [CoreModule.java](https://github.com/google/copybara/blob/30246465ec209685ba31ecccfe49c9f1ac3b243f/java/com/google/copybara/CoreModule.java) - Core workflow and transformations
-- [git/ module](https://github.com/google/copybara/tree/30246465ec209685ba31ecccfe49c9f1ac3b243f/java/com/google/copybara/git) - Git origins and destinations
-- [transform/](https://github.com/google/copybara/tree/30246465ec209685ba31ecccfe49c9f1ac3b243f/java/com/google/copybara/transform) - Transformation implementations
-- [Reference docs](https://github.com/google/copybara/blob/30246465ec209685ba31ecccfe49c9f1ac3b243f/docs/reference.md) - Full API reference
+- [CoreModule.java](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/CoreModule.java) - Core workflow and transformations
+- [git/ module](https://github.com/google/copybara/tree/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/git) - Git origins and destinations
+- [transform/](https://github.com/google/copybara/tree/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/transform) - Transformation implementations
+- [Reference docs](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md) - Full API reference

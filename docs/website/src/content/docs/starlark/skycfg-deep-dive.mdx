@@ -1,38 +1,21 @@
 ---
 title: "Skycfg: Starlark + Protobuf Configuration"
-description: Deep dive into Stripe's Skycfg - type-safe configuration with Starlark and Protocol Buffers
+description: Stripe's Skycfg builds Protocol Buffer messages with Starlark
 ---
 
-import { Aside, Tabs, TabItem, Card, CardGrid } from '@astrojs/starlight/components';
+import { Aside } from '@astrojs/starlight/components';
 
 # Skycfg Deep Dive
 
-[Skycfg](https://github.com/stripe/skycfg) is an extension library for Starlark that adds support for constructing Protocol Buffer messages. Developed by Stripe, it brings type safety, modularity, and code reuse to configuration of Kubernetes services, Envoy routes, Terraform resources, and other complex systems.
+[Skycfg](https://github.com/stripe/skycfg) is an extension library for Starlark that adds support for constructing Protocol Buffer messages. Stripe develops it for the configuration of Kubernetes services, Envoy routes, Terraform resources and other complex data.
 
 <Aside type="note">
-Skycfg was announced in 2018 and is actively maintained. It's used in production at Stripe for infrastructure configuration. See the [Hacker News discussion](https://news.ycombinator.com/item?id=18589329) for context on its design philosophy.
+Stripe [announced Skycfg in 2018](https://news.ycombinator.com/item?id=18589329). The last commit when this page was checked is from 2026-08-14. The samples below were read against the [source at `fe0082a`](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/README.md), not run.
 </Aside>
 
-## Why Skycfg?
+## What It Adds to YAML
 
-### The Problem with YAML
-
-Complex infrastructure configurations in YAML suffer from:
-
-- **No type checking** - Mistakes caught only at deploy time
-- **No code reuse** - Copy-paste leads to drift and errors
-- **No modularity** - Large files become unmaintainable
-- **Ambiguous syntax** - `yes`/`no`, `on`/`off` parsing surprises
-
-### Skycfg's Solution
-
-| Feature | YAML | Skycfg |
-|---------|------|--------|
-| Type Safety | None | Protobuf schema validation |
-| Functions | None | Full Python-like functions |
-| Modules | None | `load()` with custom resolvers |
-| IDE Support | Basic | Python syntax + Buildifier |
-| Runtime Errors | Deploy time | Configuration load time |
+According to its [README](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/README.md), Skycfg gives you typed fields from the Protobuf schema, functions, modules through `load()`, and values that the Go program passes in.
 
 ---
 
@@ -45,18 +28,14 @@ Complex infrastructure configurations in YAML suffer from:
 │                       skycfg.Load()                          │
 │  ┌─────────────┐  ┌──────────────┐  ┌────────────────────┐  │
 │  │  Starlark   │  │   Protobuf   │  │  Built-in Modules  │  │
-│  │  Evaluator  │  │   Registry   │  │  (hash/yaml/url)   │  │
+│  │  Evaluator  │  │   Registry   │  │(hash/json/yaml/url)│  │
 │  └─────────────┘  └──────────────┘  └────────────────────┘  │
 ├─────────────────────────────────────────────────────────────┤
 │                    go.starlark.net                           │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-Skycfg is designed as a **library**, not a standalone CLI. This allows embedding into:
-- Kubernetes controllers
-- Envoy xDS servers
-- CI/CD pipelines
-- Custom deployment tools
+Skycfg is designed as a **library**, not a standalone CLI. A Go program calls it and decides what to do with the messages.
 
 ---
 
@@ -150,7 +129,7 @@ optimize_mode = pb.FileOptions.OptimizeMode.SPEED
 
 ### Type Safety in Action
 
-Skycfg catches type errors at configuration load time:
+Skycfg checks the type of each field when it runs the file:
 
 ```python
 pb = proto.package("google.protobuf")
@@ -162,12 +141,12 @@ def main(ctx):
 
 ```
 $ ./test-skycfg
-panic: TypeError: value 123 (type `int') can't be assigned to type `string'.
+panic: TypeError: value 123 (type "int") can't be assigned to type "string".
 ```
 
 ---
 
-## Real-World Examples
+## Examples
 
 ### Kubernetes Deployment
 
@@ -177,16 +156,12 @@ appsv1 = proto.package("k8s.io.api.apps.v1")
 corev1 = proto.package("k8s.io.api.core.v1")
 metav1 = proto.package("k8s.io.apimachinery.pkg.apis.meta.v1")
 
-def container(name, image, port = 8080, cpu = "100m", memory = "128Mi"):
+def container(name, image, port = 8080):
     """Create a container with sensible defaults."""
     return corev1.Container(
         name = name,
         image = image,
         ports = [corev1.ContainerPort(containerPort = port)],
-        resources = corev1.ResourceRequirements(
-            requests = {"cpu": cpu, "memory": memory},
-            limits = {"cpu": cpu, "memory": memory},
-        ),
     )
 
 def deployment(name, image, replicas = 1):
@@ -215,13 +190,16 @@ def main(ctx):
     ]
 ```
 
+This follows the [Kubernetes example](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/_examples/k8s/app.cfg) of the project.
+
 ### Envoy Proxy Configuration
 
 ```python
 # envoy.sky
 corev2 = proto.package("envoy.api.v2.core")
 v2 = proto.package("envoy.api.v2")
-route = proto.package("envoy.api.v2.route")
+endpointv2 = proto.package("envoy.api.v2.endpoint")
+protobuf = proto.package("google.protobuf")
 
 def address(addr, port):
     """Create a socket address."""
@@ -236,16 +214,15 @@ def cluster(name, endpoints):
     """Create an Envoy cluster with endpoints."""
     return v2.Cluster(
         name = name,
-        connect_timeout = {"seconds": 1},
-        type = v2.Cluster.STRICT_DNS,
-        lb_policy = v2.Cluster.ROUND_ROBIN,
+        connect_timeout = protobuf.Duration(seconds = 1),
+        type = v2.Cluster.DiscoveryType.STRICT_DNS,
         load_assignment = v2.ClusterLoadAssignment(
             cluster_name = name,
             endpoints = [
-                v2.endpoint.LocalityLbEndpoints(
+                endpointv2.LocalityLbEndpoints(
                     lb_endpoints = [
-                        v2.endpoint.LbEndpoint(
-                            endpoint = v2.endpoint.Endpoint(
+                        endpointv2.LbEndpoint(
+                            endpoint = endpointv2.Endpoint(
                                 address = address(ep["host"], ep["port"]),
                             ),
                         )
@@ -265,39 +242,19 @@ def main(ctx):
     ]
 ```
 
+This follows the [Envoy example](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/_examples/envoy/cluster.cfg) of the project.
+
 ### Module Composition
 
-```python
-# config/common/kubernetes.sky
-# Shared Kubernetes helpers - owned by platform team
-
-def pod(name, containers, namespace = "default"):
-    # ... implementation
-    pass
-
-def service(name, port, target_port):
-    # ... implementation
-    pass
-```
+Other files can load the functions above. A path that starts with `//` needs a [custom file reader](#custom-file-readers):
 
 ```python
 # config/services/api/main.sky
-# Service-specific config - owned by service team
-
-load("//config/common/kubernetes.sky", "kubernetes")
+load("//config/common/kubernetes.sky", "deployment")
 
 def main(ctx):
     return [
-        kubernetes.pod(
-            name = "api-server",
-            containers = [
-                kubernetes.container(
-                    name = "main",
-                    image = "index.docker.io/mycompany/api:" + ctx.vars["version"],
-                ),
-            ],
-        ),
-        kubernetes.service("api-server", port = 80, target_port = 8080),
+        deployment("api-server", "mycompany/api:" + ctx.vars["version"]),
     ]
 ```
 
@@ -305,9 +262,11 @@ def main(ctx):
 
 ## Built-in Modules
 
+The [global names](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/skycfg.go#L225-L243) are `fail`, `hash`, `json`, `proto`, `struct`, `yaml` and `url`. Only `fail` is in the Starlark spec. The rest are additions.
+
 ### hash
 
-Cryptographic hash functions for generating deterministic identifiers:
+Hash functions, for names that follow from the contents:
 
 ```python
 # Generate ConfigMap name from contents
@@ -326,8 +285,8 @@ config_name = "myconfig-" + hash.sha256(config_data)[:8]
 YAML encoding/decoding for migration and interop:
 
 ```python
-# Migrate from existing YAML
-existing = yaml.decode(read_file("legacy.yaml"))
+# Read YAML from a string. Skycfg has no function that reads a file
+existing = yaml.decode("kind: ConfigMap")
 
 # Generate YAML output
 output = yaml.encode({"apiVersion": "v1", "kind": "ConfigMap"})
@@ -354,18 +313,20 @@ output = json.encode({"nested": {"data": [1, 2, 3]}})
 
 ### parallel (opt-in)
 
-Parallel execution for performance:
+Runs a function on each element in parallel. The Go program [has to make it available](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/docs/modules.asciidoc#parallel):
 
 ```python
 def process(item):
-    return expensive_operation(item)
+    return item + 42
 
-# Run in parallel (must be explicitly enabled by host)
-results = parallel.map(process, items)
+def main(ctx):
+    results = parallel.map(process, [1, 2, 3])  # [43, 44, 45]
+    print(results)
+    return []
 ```
 
 <Aside type="caution">
-`parallel.map` freezes all values before execution and forbids recursion to guarantee thread safety.
+`parallel.map` freezes the function and the elements, forbids recursion, and cannot be called while a module loads.
 </Aside>
 
 ---
@@ -395,30 +356,30 @@ def main(ctx):
     if ctx.vars["environment"] == "production":
         replicas = int(ctx.vars["replicas"])
 
-    return [deployment("api", replicas = replicas)]
+    return [deployment("api", "mycompany/api:v1", replicas = replicas)]
 ```
 
 ---
 
 ## Testing Support
 
-Skycfg includes built-in testing capabilities:
+Functions whose names start with `test_` are tests. The Go program finds them with `config.Tests()`:
 
 ```python
 # test_kubernetes.sky
+load("kubernetes.sky", "container", "deployment")
 
 def test_deployment_has_labels(ctx):
     d = deployment("test-app", "image:latest")
     ctx.assert(d.metadata.labels["app"] == "test-app")
 
-def test_container_resources(ctx):
-    c = container("main", "image:latest", cpu = "200m")
-    ctx.assert.equal(c.resources.requests["cpu"], "200m")
-    ctx.assert.equal(c.resources.limits["cpu"], "200m")
+def test_container_image(ctx):
+    c = container("main", "image:latest")
+    ctx.assert.equal(c.image, "image:latest")
 
-def test_invalid_replicas_fails(ctx):
+def test_wrong_type_fails(ctx):
     def create_invalid():
-        return deployment("test", "image", replicas = -1)
+        return deployment("test", 123)
     ctx.assert.fails(create_invalid)
 ```
 
@@ -429,8 +390,10 @@ def test_invalid_replicas_fails(ctx):
 | `ctx.assert(cond)` | Assert condition is true |
 | `ctx.assert.equal(a, b)` | Assert equality |
 | `ctx.assert.not_equal(a, b)` | Assert inequality |
-| `ctx.assert.lesser(a, b)` | Assert a < b |
-| `ctx.assert.greater(a, b)` | Assert a > b |
+| `ctx.assert.lesser(a, b)` | Assert `a < b` |
+| `ctx.assert.greater(a, b)` | Assert `a > b` |
+| `ctx.assert.lesser_or_equal(a, b)` | Assert `a <= b` |
+| `ctx.assert.greater_or_equal(a, b)` | Assert `a >= b` |
 | `ctx.assert.fails(fn)` | Assert function raises error |
 
 ---
@@ -453,6 +416,10 @@ func (r *BazelFileReader) Resolve(ctx context.Context, name, from string) (strin
     return filepath.Join(filepath.Dir(from), name), nil
 }
 
+func (r *BazelFileReader) ReadFile(ctx context.Context, path string) ([]byte, error) {
+    return os.ReadFile(path)
+}
+
 config, err := skycfg.Load(ctx, "//config/main.sky",
     skycfg.WithFileReader(&BazelFileReader{workspace: "/repo"}),
 )
@@ -460,17 +427,19 @@ config, err := skycfg.Load(ctx, "//config/main.sky",
 
 ### Load Caching
 
-Reuse parsed modules across multiple configurations:
+Load a file once for several configurations:
 
 ```go
 cache := &skycfg.LoadCache{}
 
-// First load parses and caches
+// The first call loads the files
 config1, _ := skycfg.Load(ctx, "config1.sky", skycfg.WithLoadCache(cache))
 
-// Second load reuses cached modules
+// The second call reuses the files that both load
 config2, _ := skycfg.Load(ctx, "config2.sky", skycfg.WithLoadCache(cache))
 ```
+
+The cache [does not look for changes](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/skycfg.go#L178-L180). To read a changed file, use a new cache.
 
 ### Custom Entry Points
 
@@ -492,94 +461,15 @@ strings, err := config.MainNonProtobuf(ctx)
 
 ---
 
-## Comparison with Alternatives
+## What a Configuration Can Do
 
-### vs. Jsonnet
+The language gives a configuration no way to run a process or use the network. But three things decide what it can see:
 
-| Aspect | Skycfg | Jsonnet |
-|--------|--------|---------|
-| Language | Python-like (Starlark) | JSON superset |
-| Type System | Protobuf schemas | None (JSON types) |
-| Primary Use | Infrastructure config | General templating |
-| IDE Support | Python tools + Buildifier | Dedicated tooling |
-| Testing | Built-in assertions | External tools |
+- `load()` reads whatever the file reader returns.
+- `ctx.vars` holds what the Go program passes in.
+- The Go program can add global names of its own.
 
-### vs. CUE
-
-| Aspect | Skycfg | CUE |
-|--------|--------|-----|
-| Paradigm | Procedural | Declarative/constraint |
-| Type System | Protobuf | Structural typing |
-| Learning Curve | Low (Python-like) | Higher (new concepts) |
-| Validation | Schema-based | Constraint-based |
-
-### vs. Helm
-
-| Aspect | Skycfg | Helm |
-|--------|--------|------|
-| Templating | Code generation | Text templating |
-| Type Safety | Full | None |
-| Composability | Functions + modules | Charts + values |
-| Debugging | Starlark errors | Template errors |
-
-### vs. Pulumi/CDK
-
-| Aspect | Skycfg | Pulumi |
-|--------|--------|--------|
-| Runtime | Embedded evaluator | Full language runtime |
-| Side Effects | Hermetic (none) | Can call APIs |
-| Weight | Lightweight library | Full framework |
-| Scope | Config generation | Full IaC |
-
----
-
-## Design Philosophy
-
-<Card title="Hermetic Evaluation" icon="shield">
-Skycfg configurations cannot execute processes, access the network, or read system state. They are pure data transformations, making them safe to evaluate in any environment.
-</Card>
-
-<Card title="Library, Not Framework" icon="puzzle">
-Skycfg is designed to be embedded in your tools, not to be a tool itself. This allows integration with existing deployment pipelines, controllers, and CI/CD systems.
-</Card>
-
-<Card title="Type Safety First" icon="check-circle">
-By leveraging Protocol Buffer schemas, Skycfg catches configuration errors at evaluation time rather than deploy time. The schema is the contract.
-</Card>
-
-<Card title="Progressive Complexity" icon="trending-up">
-Simple configurations are simple. Complex configurations are possible through functions, modules, and composition. You pay for complexity only when you need it.
-</Card>
-
----
-
-## Production Considerations
-
-### Security
-
-- **Hermetic execution** - No network, filesystem, or process access
-- **Sandboxed evaluation** - Starlark has no escape hatches
-- **Deterministic** - Same inputs always produce same outputs
-
-### Performance
-
-- **Load caching** - Parse once, execute many times
-- **Parallel evaluation** - `parallel.map` for CPU-bound work
-- **Incremental loading** - Only reload changed files
-
-### Integration Patterns
-
-```plaintext
-┌──────────────────────────────────────────────────────────┐
-│                    GitOps Pipeline                        │
-├──────────────────────────────────────────────────────────┤
-│  1. Developer pushes .sky files                          │
-│  2. CI runs skycfg tests (assert functions)              │
-│  3. CI evaluates main() → protobuf messages              │
-│  4. Messages serialized to YAML/JSON                      │
-│  5. GitOps controller applies to cluster                  │
-└──────────────────────────────────────────────────────────┘
-```
+So the same file can give other results when these differ. We have not verified how safe it is to run files that you do not trust.
 
 ---
 
@@ -593,10 +483,10 @@ Simple configurations are simple. Complex configurations are possible through fu
 
 ### Examples
 
-- [Kubernetes Example](https://github.com/stripe/skycfg/tree/master/_examples/k8s)
-- [Envoy Example](https://github.com/stripe/skycfg/tree/master/_examples/envoy)
-- [REPL Example](https://github.com/stripe/skycfg/tree/master/_examples/repl)
-- [WebAssembly Example](https://github.com/stripe/skycfg/tree/master/_examples/wasm)
+- [Kubernetes Example](https://github.com/stripe/skycfg/tree/trunk/_examples/k8s)
+- [Envoy Example](https://github.com/stripe/skycfg/tree/trunk/_examples/envoy)
+- [REPL Example](https://github.com/stripe/skycfg/tree/trunk/_examples/repl)
+- [WebAssembly Example](https://github.com/stripe/skycfg/tree/trunk/_examples/wasm)
 
 ### Community
 

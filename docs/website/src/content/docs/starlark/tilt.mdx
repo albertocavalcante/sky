@@ -3,16 +3,16 @@ title: Starlark in Tilt
 description: How Starlark powers Tilt's Kubernetes development workflow
 ---
 
-import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Aside } from '@astrojs/starlight/components';
 
 # Starlark in Tilt
 
 [Tilt](https://tilt.dev/) is a development tool for Kubernetes that uses Starlark through **Tiltfiles** to define local development workflows. It automates building, pushing, and deploying containers with live updates.
 
 <Aside type="note">
-Tilt uses [**starlark-go**](https://github.com/google/starlark-go) (`go.starlark.net`), the canonical Go implementation of Starlark. This is the same implementation used by Skycfg and other Go-based tools.
+Tilt uses [**starlark-go**](https://github.com/google/starlark-go) (`go.starlark.net`), a Go implementation of Starlark. This is the same implementation used by Skycfg and other Go-based tools.
 
-*Source: [go.mod](https://github.com/tilt-dev/tilt/blob/cbbb93e4abaf0a3d5e06e6c3c9fc7b74bf1d6ea5/go.mod#L67)*
+*Source: [go.mod](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/go.mod#L68)*
 </Aside>
 
 ## What Tilt Does
@@ -60,9 +60,8 @@ k8s_resource('backend', port_forwards=8080)
 | File | Purpose |
 |------|---------|
 | `Tiltfile` | Main configuration (Starlark) |
-| `tilt_modules/` | Extensions and shared code |
 | `.tiltignore` | Files to ignore (like `.gitignore`) |
-| `tilt-settings.yaml` | User-specific settings |
+| [`tilt_config.json`](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/config/config.go#L15) | Values for the settings that the Tiltfile defines, read by `config.parse()` |
 
 ## Core Functions
 
@@ -81,11 +80,13 @@ docker_build(
     ignore=['tests/', '*.md'], # Files to ignore
     only=['src/', 'go.mod'],  # Only include these
     live_update=[             # Live update steps
-        sync('./src', '/app/src'),
+        sync('./app/src', '/app/src'),
         run('go build -o /app/main ./...'),
     ],
 )
 ```
+
+The paths in `sync` are relative to the Tiltfile, not to the build context. A path outside the context is an [error](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/tiltfile_state.go#L1341).
 
 #### custom_build
 
@@ -246,21 +247,17 @@ Popular extensions:
 
 ## Built-in Modules
 
-Tiltfiles can import standard modules:
+[`os`](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/os/os.go#L62), [`config`](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/config/config.go#L72) and [`shlex`](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/shlex/shlex.go#L18) are always there. They need no `load()`:
 
 ```python
-# Operating system info
-load('ext://os', 'os')
-print(os.name)      # 'posix' or 'nt'
-print(os.environ)   # Environment variables
+print(os.name)                  # 'posix' or 'nt'
+home = os.environ.get('HOME')
 
-# Configuration from files
-load('ext://config', 'config')
-settings = config.parse()
+config.define_bool('debug')
+cfg = config.parse()
+debug = cfg.get('debug', False)
 
-# Shell-style argument parsing
-load('ext://shlex', 'shlex')
-args = shlex.split('cmd --flag "with spaces"')
+quoted = shlex.quote("foo's bar")
 ```
 
 ## Helper Functions
@@ -302,13 +299,15 @@ Generate configuration:
 ```python
 # Create ConfigMap from dict
 config_data = {'LOG_LEVEL': 'debug', 'PORT': '8080'}
-k8s_yaml(blob(encode_yaml({
+k8s_yaml(encode_yaml({
     'apiVersion': 'v1',
     'kind': 'ConfigMap',
     'metadata': {'name': 'app-config'},
     'data': config_data,
-})))
+}))
 ```
+
+`encode_yaml` already [returns a Blob](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/encoding/yaml.go#L150).
 
 ## Example: Full Stack App
 
@@ -330,7 +329,7 @@ docker_build(
     'myapp/web',
     './web',
     live_update=[
-        fall_back_on(['package.json', 'package-lock.json']),
+        fall_back_on(['./web/package.json', './web/package-lock.json']),
         sync('./web/src', '/app/src'),
     ],
 )
@@ -355,7 +354,7 @@ local_resource(
 
 ## Starlark Features in Tilt
 
-Functions work as in the Starlark spec. `if` and `for` outside a function do not: the spec makes them an error, and Tilt [switches them on](/sky/starlark/implementations/#language-differences):
+Functions work as in the Starlark spec. `if` and `for` outside a function do not: the spec makes them an error, and Tilt [switches them on](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/starkit/environment.go#L19-L25). It also switches on `while`, recursion and assigning a global twice. All of these are extensions. The spec [promises that execution is finite](https://github.com/bazelbuild/starlark/blob/a83fe3cff2932d3e52b9c6896a3d3f83434b2ad5/spec.md?plain=1#L42), because it has no recursion and no unbounded loops. A Tiltfile gives that up and can run forever.
 
 ```python
 # Functions
@@ -369,14 +368,13 @@ my_service('worker', 9090)
 
 # Conditionals
 if os.environ.get('CI'):
-    # CI-specific config
-    config.define_bool('skip-tests')
+    print('Running in CI')
 else:
     # Local development
     local_resource('tests', cmd='go test ./...')
 
 # Loops
-services = ['api', 'worker', 'scheduler']
+services = ['gateway', 'scheduler']  # each image may be built only once
 for svc in services:
     docker_build('myapp/' + svc, './' + svc)
 ```
@@ -391,8 +389,8 @@ for svc in services:
 
 ## Source References
 
-This documentation is based on Tilt source code at commit [`cbbb93e`](https://github.com/tilt-dev/tilt/tree/cbbb93e4abaf0a3d5e06e6c3c9fc7b74bf1d6ea5):
+Checked on 2026-12-22 against Tilt at commit [`092543a`](https://github.com/tilt-dev/tilt/tree/092543a936d99799363f3cf974f75815eef2307c). The samples were read against that source, not run:
 
-- [Tiltfile API stubs](https://github.com/tilt-dev/tilt/tree/cbbb93e4abaf0a3d5e06e6c3c9fc7b74bf1d6ea5/internal/tiltfile/api)
-- [Tiltfile implementation](https://github.com/tilt-dev/tilt/blob/cbbb93e4abaf0a3d5e06e6c3c9fc7b74bf1d6ea5/internal/tiltfile/tiltfile.go)
-- [starkit framework](https://github.com/tilt-dev/tilt/tree/cbbb93e4abaf0a3d5e06e6c3c9fc7b74bf1d6ea5/internal/tiltfile/starkit)
+- [Tiltfile API stubs](https://github.com/tilt-dev/tilt/tree/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/api)
+- [Tiltfile implementation](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/tiltfile.go)
+- [starkit framework](https://github.com/tilt-dev/tilt/tree/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/starkit)

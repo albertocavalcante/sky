@@ -10,7 +10,7 @@ import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 [Bazel](https://bazel.build/) is Google's open-source build system, designed for fast, reproducible builds at scale. Starlark is the extension language that makes Bazel customizable.
 
 <Aside type="note">
-Bazel uses **starlark-java** ([`net.starlark.java`](https://github.com/bazelbuild/bazel/tree/master/src/main/java/net/starlark/java)), its own Java implementation of Starlark. This is *not* the same as starlark-go, which is used by other tools like Tilt and Copybara.
+Bazel uses **starlark-java** ([`net.starlark.java`](https://github.com/bazelbuild/bazel/tree/master/src/main/java/net/starlark/java)), its own Java implementation of Starlark. This is *not* the same as starlark-go, which Tilt uses. Copybara uses the Java implementation too.
 </Aside>
 
 ## Key Concepts
@@ -21,7 +21,7 @@ Bazel uses **starlark-java** ([`net.starlark.java`](https://github.com/bazelbuil
 |------|---------|---------|
 | `BUILD` / `BUILD.bazel` | Defines build targets in a package | `cc_binary(name = "app", srcs = ["main.cc"])` |
 | `*.bzl` | Starlark extension files (macros, rules) | `def my_macro(name): ...` |
-| `WORKSPACE` / `WORKSPACE.bazel` | Declares external dependencies | `http_archive(name = "rules_go", ...)` |
+| `WORKSPACE` / `WORKSPACE.bazel` | Declared external dependencies. [Disabled in Bazel 8 and removed in Bazel 9](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/external/migration.mdx?plain=1#L8-L9) | `http_archive(name = "rules_go", ...)` |
 | `MODULE.bazel` | Bzlmod module definition (Bazel 6+) | `bazel_dep(name = "rules_go", version = "0.41.0")` |
 | `.bazelrc` | Build configuration flags | `build --compilation_mode=opt` |
 
@@ -67,7 +67,7 @@ execution: Execution {
 }
 
 loading -> analysis: Starlark
-analysis -> execution: Starlark
+analysis -> execution: Actions
 ```
 
 | Phase | What Happens |
@@ -156,20 +156,21 @@ def cc_test_suite(name, srcs, deps = []):
 <TabItem label="Symbolic Macros (Bazel 8+)">
 ```python
 # Recommended for Bazel 8+
+def _my_macro_impl(name, visibility, srcs):
+    native.genrule(
+        name = name,
+        visibility = visibility,
+        srcs = srcs,
+        outs = [name + ".out"],
+        cmd = "cat $(SRCS) > $@",
+    )
+
 my_macro = macro(
     implementation = _my_macro_impl,
     attrs = {
         "srcs": attr.label_list(allow_files = True),
     },
 )
-
-def _my_macro_impl(name, srcs):
-    native.genrule(
-        name = name,
-        srcs = srcs,
-        outs = [name + ".out"],
-        cmd = "cat $(SRCS) > $@",
-    )
 ```
 </TabItem>
 <TabItem label="Legacy Macros">
@@ -186,6 +187,8 @@ def my_macro(name, srcs):
 </TabItem>
 </Tabs>
 
+The function of a symbolic macro [must take `name` and `visibility`](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/macros.mdx?plain=1#L205).
+
 ### Rules
 
 A **rule** has full control over the analysis phase. Rules can create actions, define providers, and access Bazel internals.
@@ -194,7 +197,7 @@ A **rule** has full control over the analysis phase. Rules can create actions, d
 # rules.bzl
 def _example_rule_impl(ctx):
     output = ctx.actions.declare_file(ctx.label.name + ".txt")
-    ctx.actions.write(output, "Hello from " + ctx.label.name)
+    ctx.actions.write(output, ctx.attr.message + " from " + ctx.label.name)
     return [DefaultInfo(files = depset([output]))]
 
 example_rule = rule(
@@ -204,6 +207,8 @@ example_rule = rule(
     },
 )
 ```
+
+A rule can also change the configuration of its dependencies, for example to compile them for another CPU. This is a [transition](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/config.mdx?plain=1#L423-L465). You define it with `transition()`, which takes a function, the build settings that it reads and those that it writes.
 
 ## Core APIs
 
@@ -222,6 +227,9 @@ MyInfo = provider(
 )
 
 def _my_rule_impl(ctx):
+    output = ctx.actions.declare_file(ctx.label.name + ".out")
+    ctx.actions.write(output, "content")
+
     # Collect from dependencies
     all_data = []
     for dep in ctx.attr.deps:
@@ -250,7 +258,7 @@ def _my_rule_impl(ctx):
 ```
 
 <Aside type="tip">
-Depsets use O(1) merge operations. Never flatten a depset (`.to_list()`) unless absolutely necessary—it defeats the purpose.
+A depset adds to others [without copying them](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/depsets.mdx?plain=1#L30-L32). `to_list()` copies everything, so [avoid it where you can](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/depsets.mdx?plain=1#L334-L343) and pass the depset to `ctx.actions.args()`.
 </Aside>
 
 ### Actions
@@ -303,7 +311,7 @@ my_aspect = aspect(
 
 ## Starlark Dialect
 
-How Bazel handles features that users ask about. The first two are errors in the [Starlark spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md) too, so they are not restrictions of Bazel:
+How Bazel handles features that users ask about. Recursion and top-level `for` are errors in the [Starlark spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md) too:
 
 | Feature | Bazel Starlark |
 |---------|----------------|
@@ -311,11 +319,12 @@ How Bazel handles features that users ask about. The first two are errors in the
 | Top-level `for` | Error in `.bzl` and `BUILD` files, as in the spec |
 | `print()` | Available (outputs to console) |
 | `load()` | Only at top level |
-| Mutable globals | Frozen after load |
+| Mutable globals | Frozen after load, as in the spec |
+| Type annotations | An extension, not in the spec. Bazel 9.4 reads them in `.bzl` files [by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36-L37) but does not check them unless you set `--experimental_starlark_type_checking`. `.scl` files [cannot have them](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/skyframe/BzlCompileFunction.java#L283) |
 
 ## Further Reading
 
-- [Bazel Documentation](https://bazel.build/docs)
+- [Bazel Documentation](https://bazel.build/)
 - [Rules Tutorial](https://bazel.build/rules/rules-tutorial)
 - [Starlark Language](https://bazel.build/rules/language)
 - [Provider Reference](https://bazel.build/extending/rules#providers)
@@ -323,9 +332,9 @@ How Bazel handles features that users ask about. The first two are errors in the
 
 ## Source References
 
-This documentation is based on Bazel source code at commit [`a147aac`](https://github.com/bazelbuild/bazel/tree/a147aacd390a5550668cfe305c12d33df2e415ff):
+Checked on 2026-12-22 against Bazel at commit [`59391be`](https://github.com/bazelbuild/bazel/tree/59391be796e3083eafa9966f535ea7618e599e42). The samples were read against its documentation, not run:
 
-- [starlark-java implementation](https://github.com/bazelbuild/bazel/tree/a147aacd390a5550668cfe305c12d33df2e415ff/src/main/java/net/starlark/java)
-- [StarlarkThread.java](https://github.com/bazelbuild/bazel/blob/a147aacd390a5550668cfe305c12d33df2e415ff/src/main/java/net/starlark/java/eval/StarlarkThread.java) - Thread execution context
-- [Starlark.java](https://github.com/bazelbuild/bazel/blob/a147aacd390a5550668cfe305c12d33df2e415ff/src/main/java/net/starlark/java/eval/Starlark.java) - Core evaluation
-- [Extension concepts](https://github.com/bazelbuild/bazel/blob/a147aacd390a5550668cfe305c12d33df2e415ff/site/en/extending/concepts.md)
+- [starlark-java implementation](https://github.com/bazelbuild/bazel/tree/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java)
+- [StarlarkThread.java](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/eval/StarlarkThread.java) - Thread execution context
+- [Starlark.java](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/eval/Starlark.java) - Core evaluation
+- [Extension concepts](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/concepts.mdx)
