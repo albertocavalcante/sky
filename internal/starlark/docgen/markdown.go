@@ -1,6 +1,7 @@
 package docgen
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -101,7 +102,7 @@ func RenderMarkdown(w io.Writer, doc *ModuleDoc, opts MarkdownOptions) error {
 		for _, g := range doc.Globals {
 			writef(w, "### %s\n\n", mdfence.Code(g.Name))
 			if g.Value != "" && g.Value != "..." {
-				writeCode(w, g.Name+" = "+g.Value)
+				writeCode(w, cmp.Or(g.Target, g.Name)+" = "+g.Value)
 			}
 		}
 	}

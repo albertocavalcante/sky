@@ -72,6 +72,11 @@ type GlobalDoc struct {
 	// Value is the assigned value as source text (truncated if long).
 	Value string
 
+	// Target is the left side of an unpacking assignment whose values cannot be
+	// matched to names one by one, so that Target = Value. It is empty when
+	// Value belongs to Name alone.
+	Target string `json:",omitempty"`
+
 	// Line is the line number.
 	Line int
 
@@ -125,20 +130,24 @@ func ExtractFile(filename string, src []byte, opts Options) (*ModuleDoc, error) 
 			}
 
 		case *syntax.AssignStmt:
-			// Only simple assignments (x = value); augmented assignments
-			// (x += value) are not new definitions.
-			if ident, ok := s.LHS.(*syntax.Ident); ok && s.Op == syntax.EQ {
+			// Augmented assignments (x += value) are not new definitions.
+			if s.Op != syntax.EQ {
+				continue
+			}
+			for _, a := range assignments(s.LHS, s.RHS) {
 				// A reassignment updates the existing entry instead of
 				// emitting a duplicate global.
-				if i, seen := globalIdx[ident.Name]; seen {
-					doc.Globals[i].Value = truncateValue(s.RHS)
+				if i, seen := globalIdx[a.name]; seen {
+					doc.Globals[i].Value = truncateValue(a.value)
+					doc.Globals[i].Target = a.target
 					continue
 				}
 				globalDoc := GlobalDoc{
-					Name:      ident.Name,
-					Value:     truncateValue(s.RHS),
+					Name:      a.name,
+					Value:     truncateValue(a.value),
+					Target:    a.target,
 					Line:      int(s.OpPos.Line),
-					IsPrivate: strings.HasPrefix(ident.Name, "_"),
+					IsPrivate: strings.HasPrefix(a.name, "_"),
 				}
 				if opts.IncludePrivate || !globalDoc.IsPrivate {
 					globalIdx[globalDoc.Name] = len(doc.Globals)
@@ -154,6 +163,56 @@ func ExtractFile(filename string, src []byte, opts Options) (*ModuleDoc, error) 
 	})
 
 	return doc, nil
+}
+
+// assignment is one name bound by an assignment statement.
+type assignment struct {
+	name  string
+	value syntax.Expr
+	// target is set when value belongs to a whole left side, not to name.
+	target string
+}
+
+// assignments returns the names bound by lhs = rhs in source order. A name in a
+// tuple or list gets the matching element of rhs. When rhs is not a tuple or
+// list of the same length, every name in it gets all of rhs and the left side
+// as its target. Index and attribute targets bind no name.
+func assignments(lhs, rhs syntax.Expr) []assignment {
+	switch l := lhs.(type) {
+	case *syntax.Ident:
+		return []assignment{{name: l.Name, value: rhs}}
+	case *syntax.ParenExpr:
+		return assignments(l.X, rhs)
+	}
+	targets := elements(lhs)
+	values := elements(rhs)
+	var result []assignment
+	if len(values) == len(targets) {
+		for i, target := range targets {
+			result = append(result, assignments(target, values[i])...)
+		}
+		return result
+	}
+	whole := exprToString(lhs)
+	for _, target := range targets {
+		for _, a := range assignments(target, rhs) {
+			result = append(result, assignment{name: a.name, value: rhs, target: whole})
+		}
+	}
+	return result
+}
+
+// elements returns the items of a tuple or list expression, or nil.
+func elements(expr syntax.Expr) []syntax.Expr {
+	switch e := expr.(type) {
+	case *syntax.ParenExpr:
+		return elements(e.X)
+	case *syntax.TupleExpr:
+		return e.List
+	case *syntax.ListExpr:
+		return e.List
+	}
+	return nil
 }
 
 // extractFunctionDoc extracts documentation from a function definition.

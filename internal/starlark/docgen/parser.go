@@ -1,6 +1,8 @@
 package docgen
 
 import (
+	"cmp"
+	"maps"
 	"regexp"
 	"strings"
 )
@@ -53,7 +55,7 @@ type ParsedDocstring struct {
 	Deprecated string
 }
 
-var sectionRegex = regexp.MustCompile(`^(Args|Arguments|Parameters|Returns?|Yields?|Raises|Throws|Examples?|Notes?|See Also|Deprecated|Warning|Todo):`)
+var sectionRegex = regexp.MustCompile(`^(Args|Arguments|Parameters|Keyword Args|Keyword Arguments|Other Parameters|Optional Args|Returns?|Yields?|Raises|Throws|Examples?|Notes?|See Also|Deprecated|Warning|Todo):`)
 
 // ParseDocstring parses a docstring into structured sections.
 func ParseDocstring(docstring string) *ParsedDocstring {
@@ -75,7 +77,10 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 	// Sections are applied in document order, so when a docstring has several
 	// headers that map to the same field (Note:/Notes:, Args:/Arguments:/
 	// Parameters:, ...) or repeats one, the last one wins. This must not depend
-	// on map iteration order.
+	// on map iteration order. The extra argument sections (Keyword Args:, ...)
+	// all add to Args instead.
+	extraArgs := make(map[string]string)
+	var extraText []string
 	for _, sec := range sections {
 		header := strings.ToLower(strings.TrimSuffix(sec.header, ":"))
 		content := sec.content
@@ -89,9 +94,22 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 				parsed.Description = parts[1]
 			}
 
+		case trailingProse:
+			if parsed.Description != "" {
+				parsed.Description += "\n\n"
+			}
+			parsed.Description += content
+
 		case "args", "arguments", "parameters":
 			// Don't TrimSpace - parseArgsSection needs indentation to detect arg boundaries
 			parsed.Args, parsed.ArgsText = parseEntries(content)
+
+		case "keyword args", "keyword arguments", "other parameters", "optional args":
+			args, text := parseEntries(content)
+			maps.Copy(extraArgs, args)
+			if text != "" {
+				extraText = append(extraText, text)
+			}
 
 		case "returns", "return":
 			parsed.Returns = dedentDocstring(content)
@@ -123,6 +141,17 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 		}
 	}
 
+	// A name described in the Args section keeps that description.
+	for name, desc := range extraArgs {
+		if parsed.Args[name] == "" {
+			parsed.Args[name] = desc
+		}
+	}
+	if parsed.ArgsText != "" {
+		extraText = append([]string{parsed.ArgsText}, extraText...)
+	}
+	parsed.ArgsText = strings.Join(extraText, "\n\n")
+
 	return parsed
 }
 
@@ -134,63 +163,96 @@ type docSection struct {
 
 // splitSections splits a docstring into sections based on headers.
 // Sections are returned in document order; the description has header "".
+// A section whose content is indented ends at the first line with no
+// indentation; that prose is returned as a further description section.
+// A section written at the header's own indentation runs to the next header.
 func splitSections(docstring string) []docSection {
-	var sections []docSection
+	// boundary is where a section, or the prose after one, begins.
+	type boundary struct {
+		start, content int
+		header         string
+	}
+	const (
+		unknown = iota // no content line seen yet
+		indented
+		unindented
+	)
 
 	// Only unindented headers outside fenced blocks start a section.
-	var matches [][]int
+	var bounds []boundary
 	offset := 0
-	fence := ""
+	fence := ""     // open unindented or barely indented fence
+	codeFence := "" // open fence inside an indented section
+	inSection := false
+	style := unknown
 	for _, line := range strings.SplitAfter(docstring, "\n") {
+		start := offset
+		offset += len(line)
 		text := strings.TrimSuffix(line, "\n")
 		if fence != "" {
 			if fenceClose(text, fence) {
 				fence = ""
 			}
-		} else if opening := fenceOpen(text); opening != "" {
-			fence = opening
-		} else if match := sectionRegex.FindStringIndex(text); match != nil {
-			matches = append(matches, []int{offset + match[0], offset + match[1]})
+			continue
 		}
-		offset += len(line)
+		if match := sectionRegex.FindString(text); match != "" {
+			bounds = append(bounds, boundary{start, start + len(match), match})
+			inSection, style, codeFence = true, unknown, ""
+			continue
+		}
+		if inSection && strings.TrimSpace(text) != "" {
+			code := strings.TrimLeft(text, " \t")
+			isIndented := len(code) < len(text)
+			switch {
+			case codeFence != "":
+				// Code may be flush left; it does not end the section.
+				if fenceClose(code, codeFence) {
+					codeFence = ""
+				}
+				continue
+			case style == unknown && isIndented:
+				style = indented
+			case style == unknown:
+				style = unindented
+			case style == indented && !isIndented:
+				bounds = append(bounds, boundary{start: start, content: start})
+				inSection = false
+			}
+			// Deeper fences are invisible to fenceOpen(text) below.
+			if style == indented && isIndented && fenceOpen(text) == "" {
+				codeFence = fenceOpen(code)
+			}
+		}
+		fence = fenceOpen(text)
 	}
 
-	if len(matches) == 0 {
+	if len(bounds) == 0 {
 		// No sections, entire string is description
-		return append(sections, docSection{header: "", content: docstring})
+		return []docSection{{header: "", content: docstring}}
 	}
 
 	// Extract content before first section
-	if matches[0][0] > 0 {
-		sections = append(sections, docSection{header: "", content: strings.TrimSpace(docstring[:matches[0][0]])})
+	var sections []docSection
+	if bounds[0].start > 0 {
+		sections = append(sections, docSection{header: "", content: strings.TrimSpace(docstring[:bounds[0].start])})
 	}
 
 	// Extract each section
-	for i, match := range matches {
-		// Find the header ending at the first colon.
-		headerEnd := strings.Index(docstring[match[0]:], ":")
-		if headerEnd == -1 {
-			continue
+	for i, b := range bounds {
+		contentEnd := len(docstring)
+		if i+1 < len(bounds) {
+			contentEnd = bounds[i+1].start
 		}
-		header := strings.TrimSpace(docstring[match[0] : match[0]+headerEnd+1])
-
-		// Find content end (next section or end of string)
-		contentStart := match[0] + headerEnd + 1
-		var contentEnd int
-		if i+1 < len(matches) {
-			contentEnd = matches[i+1][0]
-		} else {
-			contentEnd = len(docstring)
-		}
-
-		content := docstring[contentStart:contentEnd]
 		// Only trim trailing whitespace, preserve leading newlines and indentation
-		content = strings.TrimRight(content, " \t\n\r")
-		sections = append(sections, docSection{header: header, content: content})
+		content := strings.TrimRight(docstring[b.content:contentEnd], " \t\n\r")
+		sections = append(sections, docSection{header: cmp.Or(b.header, trailingProse), content: content})
 	}
 
 	return sections
 }
+
+// trailingProse marks description text that follows a section.
+const trailingProse = "prose"
 
 // splitSummaryDescription splits text into summary (first paragraph) and description (rest).
 func splitSummaryDescription(text string) []string {

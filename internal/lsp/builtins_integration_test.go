@@ -632,6 +632,22 @@ func TestHoverUnresolvedScope(t *testing.T) {
 	}
 }
 
+func TestHoverKeywordArgs(t *testing.T) {
+	const uri = "file:///main.star"
+	server := NewServer(nil)
+	server.documents[uri] = &Document{URI: uri, Content: "def probe(a, b):\n    \"\"\"S.\n\n    Args:\n      a: first\n\n    Keyword Args:\n      b: second\n    \"\"\"\n"}
+	params := json.RawMessage(`{"textDocument":{"uri":"file:///main.star"},"position":{"line":0,"character":5}}`)
+	result, err := server.handleHover(t.Context(), params)
+	hover, ok := result.(*protocol.Hover)
+	if err != nil || !ok || hover == nil {
+		t.Fatalf("missing hover: %v, %v", result, err)
+	}
+	content, ok := hover.Contents.Value.(protocol.MarkupContent)
+	if !ok || !strings.Contains(content.Value, "- `a`: first\n- `b`: second\n") || strings.Contains(content.Value, "Keyword Args") {
+		t.Fatalf("unexpected hover %q", content.Value)
+	}
+}
+
 func TestHoverModuleBinding(t *testing.T) {
 	const uri = "file:///main.star"
 	for _, tc := range []struct {
@@ -646,7 +662,8 @@ func TestHoverModuleBinding(t *testing.T) {
 		{"default", "len = 42\ndef f(len = len):\n    pass", "42"},
 		{"load", "load(\"other.star\", \"len\")\nvalue = len", ""},
 		{"alias", "load(\"other.star\", len = \"size\")\nvalue = len", ""},
-		{"tuple", "len, size = (1, 2)\nvalue = len", ""},
+		{"tuple", "len, size = (1, 2)\nvalue = len", "len = 1"},
+		{"unmatched tuple", "len, _x = f()\nvalue = len", "(len, _x) = f()"},
 		{"attribute", "value = obj.len", ""},
 		{"keyword", "f(len = 1)", ""},
 		{"foreign name", "load(\"other.star\", size = \"len\")", ""},
