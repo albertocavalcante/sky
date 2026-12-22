@@ -245,7 +245,7 @@ $ echo $?
 
 ### Syntax errors and indentation
 
-The CST engine rejects syntax errors before writing a file and ensures formatted non-empty output ends with one newline. Before returning a changed file it parses the result again and compares the code and the comments with the source. The order of named arguments, and of the strings in a list given to one, may differ only in `BUILD`, `WORKSPACE` and `MODULE.bazel` files: like the default engine, the CST engine does not sort them in `.bzl` and Buck2 files. If the two differ in more than the intended rewrites, it reports `invalid formatted output`, exits with status 2 and leaves the file alone.
+The CST engine rejects syntax errors before writing a file and ensures formatted non-empty output ends with one newline. Before returning a changed file it parses the result again and compares the code and the comments with the source. The order of named arguments, and of the strings in a list given to one, may differ only in `BUILD`, `WORKSPACE` and `MODULE.bazel` files: like the default engine, the CST engine does not sort them in `.bzl` and Buck2 files. The only exception is the default engine in a Bazel `.bzl` file, which sorts the lists given to `visibility()` and removes repeated strings. If the two differ in more than the intended rewrites, it reports `invalid formatted output`, exits with status 2 and leaves the file alone.
 
 The buildtools engine cannot read some files that Starlark hosts run:
 
@@ -314,7 +314,7 @@ This table is for `BUCK` files. `buildifier` treats a file with this name as pla
 | Fix spaces around operators and after commas | yes | yes | yes | yes | no |
 | Layout of `r(name = "n", deps = [":a"])` | one line | one line | one argument per line | one argument per line | one line |
 
-In `.bzl` and `.bxl` files, `starlark_fmt`, `buildifier` and skyfmt all keep the order of arguments, and of lists such as `deps` without `# keep sorted`. Only `buildifier -type=build` sorts them. A list with `# keep sorted` is sorted by all of them except the CST engine of skyfmt. `starlark_fmt` still sorts dict keys and removes unused `load` symbols there.
+In `.bzl` and `.bxl` files, `starlark_fmt`, `buildifier` and skyfmt all keep the order of arguments, and of lists such as `deps` without `# keep sorted`. Only `buildifier -type=build` sorts them. `buildifier` 10.3.0 also sorts the lists given to a function named `visibility` in `.bzl` files, and removes repeated strings. The default engine of skyfmt does the same for Bazel, where `visibility()` is a builtin, but not for Buck2 and plain Starlark. A list with `# keep sorted` is sorted by all of them except the CST engine of skyfmt. `starlark_fmt` still sorts dict keys and removes unused `load` symbols there.
 
 Sorting arguments is more than layout. Starlark evaluates them in the order in which they are written, so in `r(b = first(), a = second())` sorting makes `second()` run first.
 

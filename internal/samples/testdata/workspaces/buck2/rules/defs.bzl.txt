@@ -28,3 +28,15 @@ def tide_tables(names: list[str], offset: int | None = None, **kwargs) -> None:
 def high_tide(day: int, pick: typing.Callable[[int], str] = phase) -> (str, bool):
     moon = pick(day)
     return moon, moon in ('full', 'new') and not day < 0
+
+def visibility(teams):
+    """Returns the teams, the owner first."""
+    return ["//%s/..." % team for team in teams]
+
+# Only Bazel has a builtin with this name. The order must stay, and "harbor" twice.
+TEAMS = visibility(["harbor", "coast", "harbor"])
+
+def add_team(teams_by_port, port, team):
+    """Adds a team to the list of a port."""
+    teams = teams_by_port[port]
+    teams.append(team)

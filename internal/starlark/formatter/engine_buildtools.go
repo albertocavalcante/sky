@@ -170,13 +170,14 @@ func rewriteBuildtoolsTree(f *build.File, kind filekind.Kind) {
 		printer.RewriteLayout(f)
 		return
 	}
-	if kind != filekind.KindBUCK {
+	if !kind.IsBuck() {
 		printer.Rewrite(f)
 		return
 	}
-	// Use generic Starlark rewrites with the BUILD printer layout.
+	// Use generic Starlark rewrites with the layout of the file type.
 	// Bazel-only label shortening, argument/list ordering and other
-	// BUILD rewrites are not valid assumptions for Buck2 rules.
+	// BUILD rewrites are not valid assumptions for Buck2 rules, nor is
+	// the sorting of the lists given to visibility() in .bzl files.
 	originalType := f.Type
 	f.Type = build.TypeDefault
 	printer.Rewrite(f)

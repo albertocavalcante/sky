@@ -59,6 +59,7 @@ go_test(
         "stable_internal_test.go",
         "stable_test.go",
         "strings_test.go",
+        "visibility_test.go",
     ],
     data = glob([
         "testdata/corpus/starlark/**",
