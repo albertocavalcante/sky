@@ -6,12 +6,8 @@ is [Sky documentation](https://albertocavalcante.github.io/sky/).
 
 ## Requirements
 
-- [Bun](https://bun.sh). CI uses version 1.5.0.
-- [D2](https://d2lang.com/tour/install) on your PATH. CI installs version
-  0.10.1 through the [checksum-verified D2 action](../../.github/actions/setup-d2-verified/).
-
-Use the versions configured by the [documentation workflow](../../.github/workflows/docs.yml)
-and the D2 installer when reproducing CI locally.
+- [Bun](https://bun.sh). CI uses version 1.5.0, set in the
+  [documentation workflow](../../.github/workflows/docs.yml).
 
 ## Develop and validate
 
@@ -26,9 +22,11 @@ bun run dev
 The dev server prints its local address. The site is served under the
 `/sky/` base path (normally `http://localhost:4321/sky/`).
 
-Run the production build before submitting a documentation change:
+Run the page checks and the production build before submitting a documentation
+change:
 
 ```bash
+bun run check
 bun run build
 bun run preview
 ```
@@ -39,40 +37,80 @@ and their navigation work.
 
 ## Where to edit
 
-| Path                                                    | Purpose                                                 |
-| ------------------------------------------------------- | ------------------------------------------------------- |
-| `src/content/docs/`                                     | Markdown and MDX pages; filenames determine routes      |
-| `src/assets/`                                           | Images and diagram icons used by the pages              |
-| `public/`                                               | Static assets                                           |
-| `astro.config.ts`                                       | Site base path, sidebar, Starlight and D2 configuration |
-| `src/content.config.ts`                                 | Starlight documentation collection                      |
-| `src/styles/global.css`                                 | Shared site styles                                      |
-| `starlark.tmLanguage.json`, `textproto.tmLanguage.json` | Code highlighting grammars                              |
-| `package.json`, `bun.lock`                              | Site dependencies and scripts                           |
+| Path                                                    | Purpose                                            |
+| ------------------------------------------------------- | -------------------------------------------------- |
+| `src/content/docs/`                                     | Markdown and MDX pages; filenames determine routes |
+| `src/components/diagrams/`                              | Diagrams, drawn as SVG in Astro components         |
+| `src/components/ToolIndex.astro`                        | The list of tools on the home page                 |
+| `src/styles/global.css`                                 | Theme colours and shared site styles               |
+| `astro.config.ts`                                       | Site base path, sidebar and Starlight options      |
+| `scripts/check-content.ts`                              | The checks that `bun run check` runs on the pages  |
+| `public/`                                               | Static assets                                      |
+| `src/content.config.ts`                                 | Starlight documentation collection                 |
+| `starlark.tmLanguage.json`, `textproto.tmLanguage.json` | Code highlighting grammars                         |
+| `package.json`, `bun.lock`                              | Site dependencies and scripts                      |
 
 When adding pages, update the sidebar in `astro.config.ts` if users should
 reach them through the navigation. Site links must include the `/sky/` base
 path. Keep installation instructions in the canonical
 [installation page](src/content/docs/getting-started/installation.mdx).
 
-### Diagrams
+## Authoring
 
-D2 source lives in fenced blocks in the MDX pages. The `astro-d2` integration
-renders diagrams into the git-ignored `public/d2/` directory during development
-and production builds. Keep the diagram source with the page.
+`bun run check` enforces the first three rules.
 
-If you are previewing text changes without D2, use:
+- **One title.** Starlight renders the frontmatter `title` as the page's H1.
+  Start the body at `##`. For a shorter name in the navigation, use the
+  sidebar `label`, not a second heading.
+- **Words, not emoji.** Write Yes, No, Partial, Planned, or the fact itself
+  ("Option, off by default"). A label can use Starlight's `<Badge>`. If a
+  sample shows what a tool really prints, keep its glyphs and mark the fence:
+  ` ```markdown verbatim-output `. Check the source of the tool first.
+- **No D2.** Draw the diagram as described below.
 
-```bash
-SKIP_D2=true bun run dev
-```
+### Add a diagram
 
-Diagrams will be missing when generation is disabled. Run a normal build with
-D2 installed before you publish.
+Draw one only when it shows something that the text or a table cannot, such as
+a fork, a cycle or work in parallel. Check each box and arrow against a primary
+source, and name the source in a comment in the file.
+
+1. Copy the closest file in `src/components/diagrams/`, for example
+   `TiltUpdate.astro`, and give `Diagram` an `id` that is unique on the page.
+2. Write `title` and `desc` for a reader who cannot see the picture. `desc`
+   says what happens, not what the shapes look like.
+3. Draw both layouts with `Box` and `Arrow`: `wide` is up to 600 units across,
+   `narrow` is 280 for phones. One unit is one pixel at full size. SVG text does
+   not wrap, so break the lines by hand and leave about 10 units free.
+4. Use the `d-` classes from `Diagram.astro` for other shapes and text, and no
+   colour values: the classes follow the light and dark themes. The accent marks
+   the one thing to notice, and a word has to say it too.
+5. Import it in the page and look at it at 1280 and 375 pixels, in both themes:
+
+   ```mdx
+   import TiltUpdate from '../../../components/diagrams/TiltUpdate.astro';
+
+   <TiltUpdate />
+   ```
+
+### Pitfalls
+
+- Astro drops text that starts with `//` in a component's markup, as in
+  `<code>//app</code>`. Write `<code>{'//app'}</code>`.
+- An SVG in an `<img>` cannot see the page's CSS, so it ignores the theme
+  switch. That is why the diagrams are inline.
+- Starlight's own CSS is in cascade layers. Everything in `global.css` wins over
+  it in both themes, so a colour set on `:root` needs a value for
+  `:root[data-theme='light']` too.
+- Do not import all of Tailwind. Its reset removes the markers from every list
+  and the underline from every link.
+- "Last updated" comes from git history, so CI needs a full clone.
+- The link validator checks internal links in production builds only. It does not
+  fetch external links.
+- "On this page" lists `##` and `###` only.
 
 ## CI and publishing
 
 The documentation workflow builds pull requests that touch the website or
-its build configuration, using a frozen Bun install and verified D2 binary.
-Successful builds on `main` deploy to GitHub Pages. Pull requests run the
-build and link checks without publishing the site.
+its build configuration, using a frozen Bun install. Successful builds on
+`main` deploy to GitHub Pages. Pull requests run the page, build and link checks
+without publishing the site.
