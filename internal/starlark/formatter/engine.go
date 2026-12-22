@@ -32,7 +32,7 @@ func validateSource(src []byte, path string) error {
 	}
 	tokens, _ := lexer.Lex(src)
 	for _, token := range tokens {
-		if token.Kind != syntax.KindString && token.Kind != syntax.KindBytes {
+		if token.Kind != syntax.KindString && token.Kind != syntax.KindBytes && token.Kind != syntax.KindFString {
 			continue
 		}
 		quote := strings.IndexAny(token.Text, "\"'")

@@ -1,22 +1,11 @@
 package annotation
 
 import (
-	"github.com/albertocavalcante/starlark-cst-go/lexer"
 	cst "github.com/albertocavalcante/starlark-cst-go/syntax"
 	"go.starlark.net/syntax"
 )
 
 const notAllowed = " is not allowed in a type annotation"
-
-// isEllipsis reports whether three tokens are the three dots of one "...".
-func isEllipsis(tokens []lexer.Token) bool {
-	for i, tok := range tokens {
-		if tok.Kind != cst.KindDot || i > 0 && tokens[i-1].Span.End != tok.Span.Start {
-			return false
-		}
-	}
-	return true
-}
 
 // literal returns the offset of the first literal in a type and what it is. The
 // tokens still tell a number from "...", which the tree does not.

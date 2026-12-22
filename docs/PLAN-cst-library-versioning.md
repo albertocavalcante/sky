@@ -12,9 +12,9 @@
 - `github.com/albertocavalcante/bazel-cst-go` — Bazel dialect (BUILD/.bzl/MODULE)
 - `github.com/albertocavalcante/starlark-format-go` — neutral spec-only formatter
 - `github.com/albertocavalcante/starlark-refactor-go` — rewrite passes
-- `github.com/albertocavalcante/cst-go` — indirect dependency
+- `github.com/albertocavalcante/cst-go` — language-neutral CST core, an indirect dependency
 
-All are **private** GitHub repos and intentionally **pre-1.0** — APIs are still evolving, so semver-tagged releases would be premature. Pinning mostly uses Go pseudo-versions (`v0.0.0-YYYYMMDDhhmmss-{12-char-hash}`), which give exact-commit reproducibility without making a stability promise. The exception is the indirect dependency `cst-go`, pinned to the tag `v0.5.0`.
+All are **private** GitHub repos and intentionally **pre-1.0** — APIs are still evolving, so semver-tagged releases would be premature. Pinning uses Go pseudo-versions (`v0.0.0-YYYYMMDDhhmmss-{12-char-hash}`), which give exact-commit reproducibility without making a stability promise. `cst-go` has tags, so its pseudo-version starts with `v0.5.1-0.`: a commit after `v0.5.0`.
 
 ## Migration phases
 
@@ -26,7 +26,7 @@ All are **private** GitHub repos and intentionally **pre-1.0** — APIs are stil
 
 ### Phase 2 — Go pseudo-versions + octo-sts module auth (done, current)
 
-- `go.mod` requires a pseudo-version (`v0.0.0-{ts}-{hash}`) for each direct lib, and the tag `v0.5.0` for `cst-go`
+- `go.mod` requires a pseudo-version (`v0.0.0-{ts}-{hash}`) for each direct lib, and one after the tag `v0.5.0` for `cst-go`
 - `replace` directives gone from `go.mod`
 - `.github/actions/setup-cst-private-auth` composite mints 6 short-lived (1h) octo-sts tokens via OIDC and configures `GOPRIVATE` + per-repo `git insteadOf` so `go mod download` transparently authenticates
 - Single-checkout CI — no more `path: sky` shuffle
@@ -62,7 +62,7 @@ Independent of Phase 3 — can happen before or after.
 A `go.work` file at sky's root (gitignored) overrides the pseudo-versions with paths to sibling clones:
 
 ```
-go 1.26.2
+go 1.27.0
 
 use .
 

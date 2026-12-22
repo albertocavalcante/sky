@@ -260,13 +260,21 @@ func (l *locator) at(offset int) syntax.Position {
 const ellipsis = "0.0"
 
 // replaceDots replaces each "..." of tokens in text, which starts at an offset.
+// It leaves dots that touch a name, a number, a string or another dot: together
+// they could be a valid number, and go.starlark.net rejects the dots.
 func replaceDots(text []byte, offset int, tokens []lexer.Token) {
-	for i := 0; i+2 < len(tokens); i++ {
-		if dots := tokens[i : i+3]; isEllipsis(dots) {
-			copy(text[dots[0].Span.Start-offset:], ellipsis)
-			i += 2
+	for _, token := range tokens {
+		start, end := token.Span.Start-offset, token.Span.End-offset
+		if token.Kind != cst.KindEllipsis || start > 0 && joinsNumber(text[start-1]) || end < len(text) && joinsNumber(text[end]) {
+			continue
 		}
+		copy(text[start:], ellipsis)
 	}
+}
+
+func joinsNumber(c byte) bool {
+	return c >= utf8.RuneSelf || c == '_' || c == '.' || c == '"' || c == '\'' ||
+		'0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
 }
 
 // parseType parses the type of a, which starts at pos.
