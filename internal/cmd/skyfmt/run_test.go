@@ -100,9 +100,9 @@ func TestRun_FormatFileInPlace(t *testing.T) {
 	}
 }
 
-func TestRun_InvalidPrinterOutputPreservesFile(t *testing.T) {
+func TestRun_UncheckedOutputPreservesFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "BUILD")
-	const input = "x[1, # d\n2]\n"
+	const input = "x = not {1}\ny=2\n" // go.starlark.net does not read {1}
 	if err := os.WriteFile(file, []byte(input), 0644); err != nil {
 		t.Fatal(err)
 	}

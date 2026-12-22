@@ -57,6 +57,17 @@ func TestCheckedOutput(t *testing.T) {
 	}
 }
 
+// Only the line endings differ, so there is nothing to check.
+func TestCheckedOutputOfSameLines(t *testing.T) {
+	out, err := checkedOutput([]byte("x = 1\r\n"), []byte("x = 1\n"), "test", filekind.KindBzl, func([]byte) ([]byte, error) {
+		t.Error("formatted again")
+		return nil, nil
+	})
+	if err != nil || string(out) != "x = 1\n" {
+		t.Errorf("got %q, %v", out, err)
+	}
+}
+
 func TestVerifyComments(t *testing.T) {
 	const src = "x = 1  # one\ny = 2  # two \n# one\n"
 	for _, tc := range []struct {
@@ -88,6 +99,27 @@ func TestSameLines(t *testing.T) {
 	} {
 		if got := sameLines([]byte(tc.src), []byte(tc.out)); got != tc.want {
 			t.Errorf("sameLines(%q, %q) = %v", tc.src, tc.out, got)
+		}
+	}
+}
+
+// The CST engine can turn a file into one that the default way can format. Then
+// the next run would change it again, so the default way must continue.
+func TestFormatConservatively(t *testing.T) {
+	const src = "x = (a if b  # c\n    else d)\n\n\n\ny=1\n"
+	for _, tc := range []struct {
+		name, first string
+		ok          bool
+	}{
+		{"formatted", "x = (a if b  # c\n    else d)\n\ny = 1\n", true},
+		{"comment moved", "x = (a if b else d)  # c\n\ny = 1\n", false},
+		{"code changed", "x = (a if b  # c\n    else d)\n\ny = 2\n", false},
+	} {
+		out, err := formatConservatively([]byte(src), "test", filekind.KindBzl, func([]byte) ([]byte, error) {
+			return []byte(tc.first), nil
+		})
+		if tc.ok && (err != nil || string(out) != tc.first) || !tc.ok && !errors.Is(err, ErrInvalidFormattedOutput) {
+			t.Errorf("%s: got %q, %v", tc.name, out, err)
 		}
 	}
 }

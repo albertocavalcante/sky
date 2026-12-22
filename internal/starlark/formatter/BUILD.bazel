@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "formatter",
     srcs = [
+        "conditional.go",
         "engine.go",
         "engine_buildtools.go",
         "engine_cst.go",
@@ -16,7 +17,6 @@ go_library(
     deps = [
         "//internal/starlark/annotation",
         "//internal/starlark/classifier",
-        "//internal/starlark/escape",
         "//internal/starlark/filekind",
         "//internal/starlark/parsecompat",
         "//internal/starlark/printer",

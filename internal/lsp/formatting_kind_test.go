@@ -90,9 +90,10 @@ func TestFormattingMatchesSkyfmtForEveryFileKind(t *testing.T) {
 }
 
 // The motivating case, with literal expectations: the kind must change the output.
-func TestFormattingRejectsInvalidPrinterOutput(t *testing.T) {
+func TestFormattingRejectsUncheckedOutput(t *testing.T) {
 	const uri = "file:///tmp/does-not-exist-sky/BUILD"
-	const source = "x[1, # d\n2]\n"
+	// go.starlark.net does not read {1}, so the operand of not is not checked.
+	const source = "x = not {1}\ny=2\n"
 	s := tabTestServer(t, uri, source)
 	res, err := lspCall(t, s, "textDocument/formatting", protocol.DocumentFormattingParams{
 		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},

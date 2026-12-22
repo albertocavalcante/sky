@@ -193,3 +193,24 @@ func TestFormatNestedNotKeepsComments(t *testing.T) {
 		}
 	}
 }
+
+// The check of "not" uses the parser of go.starlark.net, which rejects some
+// files that buildifier reads.
+func TestFormatAcceptsBazelSyntaxWithNot(t *testing.T) {
+	for _, tc := range []struct{ name, src, want string }{
+		{"octal escape", "x=\"caf\\303\\251\"\ny=not a\n", "x = \"caf\\303\\251\"\ny = not a\n"},
+		{"async parameter", "def f(async = False): return not async\n", "def f(async = False):\n    return not async\n"},
+		{"await attribute", "x=not a.await\n", "x = not a.await\n"},
+		{"old octal number", "x=not 0644\n", "x = not 0o644\n"},
+		{"float with a leading zero", "x=not 00.5\n", "x = not 0.5\n"},
+		{"float out of range", "x=not 1e400\n", "x = not 1e400\n"},
+		{"load", "load(\":a.bzl\",\"b\",c=\"d\")\nx=not b\n", "load(\":a.bzl\", \"b\", c = \"d\")\n\nx = not b\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := checkIdempotent(t, formatter.Buildtools, []byte(tc.src), filekind.KindBzl)
+			if err != nil || string(out) != tc.want {
+				t.Fatalf("got\n%s(%v)\nwant\n%s", out, err, tc.want)
+			}
+		})
+	}
+}

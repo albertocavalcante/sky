@@ -13,6 +13,7 @@ package printer
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -62,6 +63,7 @@ func rewrite(f *build.File, upstream func()) {
 	alignDocstrings(f)
 	upstream()
 	repairFloats(f)
+	repairNumberAttributes(f)
 }
 
 // alignDocstrings makes upstream indent docstrings like the code around them.
@@ -107,6 +109,50 @@ func repairFloats(f *build.File) {
 	})
 }
 
+// repairNumberAttributes puts back the parentheses in (1).x. Upstream removes
+// them in build files, and 1.x is not valid.
+func repairNumberAttributes(f *build.File) {
+	walk(f, func(e build.Expr) {
+		dot, ok := e.(*build.DotExpr)
+		if !ok {
+			return
+		}
+		if number, ok := dot.X.(*build.LiteralExpr); ok && !strings.Contains(number.Token, ".") {
+			start, end := number.Span()
+			dot.X = &build.ParenExpr{Start: start, X: number, End: build.End{Pos: end}}
+		}
+	})
+}
+
+// bracketCommentedTuples adds the parentheses to a tuple without them that has a
+// comment. Upstream prints it on several lines and with a comma at the end,
+// which is only valid in parentheses.
+//
+// Upstream gives a comment inside an element, as in (a), (not  # why, to the
+// element before. It goes above its own element instead.
+func bracketCommentedTuples(f *build.File, undo *[]func()) {
+	walk(f, func(e build.Expr) {
+		tuple, ok := e.(*build.TupleExpr)
+		if !ok || !tuple.NoBrackets || !slices.ContainsFunc(tuple.List, hasComments) {
+			return
+		}
+		*undo = append(*undo, func() { tuple.NoBrackets = true })
+		tuple.NoBrackets = false
+		for i, next := range tuple.List[1:] {
+			from, to := tuple.List[i].Comment(), next.Comment()
+			start, _ := next.Span()
+			for _, c := range from.Suffix {
+				if start.Byte <= c.Start.Byte {
+					suffix, before := from.Suffix, to.Before
+					*undo = append(*undo, func() { from.Suffix, to.Before = suffix, before })
+					from.Suffix = slices.DeleteFunc(slices.Clone(suffix), func(other build.Comment) bool { return other == c })
+					to.Before = insertComment(before, c)
+				}
+			}
+		}
+	})
+}
+
 func isDigit(c byte) bool { return '0' <= c && c <= '9' }
 
 // isElif reports whether upstream prints inner as an elif of outer.
@@ -139,6 +185,7 @@ func FormatWithoutRewriting(f *build.File) []byte {
 			keepAliasComments(load, &undo)
 		}
 	}
+	bracketCommentedTuples(f, &undo)
 	separateComments(f, &undo)
 
 	var loads []*build.Ident
