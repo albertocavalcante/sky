@@ -44,7 +44,7 @@ What Starlark is, only the [specification](https://github.com/bazelbuild/starlar
 | Assigning a global twice | No, an [error](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1624) | Option | Option | Yes |
 | Recursive functions | No, an error, but [an implementation may allow it](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1433) | Option | Error | Yes |
 | `"\x41"` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L404) | Yes | Error | Yes |
-| Keyword-only parameters after a bare `*`, `def f(a, *, b)` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L2908) | Yes | Yes | Option |
+| Keyword-only parameters after a bare `*`, `def f(a, *, b)` | Yes in the [grammar](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L4732); the [text](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L2912) also asks for an optional parameter after the `*`, as in `b=2` | Yes | Yes | Option |
 | Positional-only parameters, `def f(a, /, b)` | No, [discussed](https://github.com/bazelbuild/starlark/issues/247) | Error | Error | Option |
 
 How each column was checked:
