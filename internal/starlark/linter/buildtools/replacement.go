@@ -6,10 +6,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/warn"
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/warn"
 
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
+	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 	"github.com/albertocavalcante/sky/internal/starlark/printer"
 )
 
@@ -780,12 +781,7 @@ func commentsText(t build.FileType, comments []build.Comment) string {
 // parseAs parses data as a file of type t. The buildtools parser does not
 // depend on the file type; it only selects formatting rules.
 func parseAs(t build.FileType, path string, data []byte) (*build.File, error) {
-	f, err := build.ParseDefault(path, data)
-	if err != nil {
-		return nil, err
-	}
-	f.Type = t
-	return f, nil
+	return parsecompat.Parse(t, path, data)
 }
 
 func nonNil(stmts []build.Expr) []build.Expr {

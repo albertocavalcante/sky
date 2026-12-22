@@ -5,12 +5,12 @@ go_library(
     srcs = ["treewalk.go"],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/treewalk",
     visibility = ["//:__subpackages__"],
-    deps = ["@com_github_bazelbuild_buildtools//build"],
+    deps = ["@com_github_bazel_contrib_buildtools_v10//build"],
 )
 
 go_test(
     name = "treewalk_test",
     srcs = ["treewalk_test.go"],
     embed = [":treewalk"],
-    deps = ["@com_github_bazelbuild_buildtools//build"],
+    deps = ["@com_github_bazel_contrib_buildtools_v10//build"],
 )

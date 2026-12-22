@@ -81,7 +81,7 @@ To add your own rules, create a new file in the `rules/` directory:
 ```go
 package rules
 
-import "github.com/bazelbuild/buildtools/build"
+import "github.com/bazel-contrib/buildtools/v10/build"
 
 var MyRule = Rule{
     Name:        "my-rule",
@@ -115,7 +115,7 @@ var AllRules = []Rule{
 
 This plugin uses:
 
-- [buildtools](https://github.com/bazelbuild/buildtools) - Bazel's build
+- [buildtools](https://github.com/bazel-contrib/buildtools) - Bazel's build
   language tools for parsing Starlark and walking the AST
 
 ## Code Structure

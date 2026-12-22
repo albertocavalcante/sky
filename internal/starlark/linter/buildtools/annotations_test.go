@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
@@ -127,5 +127,21 @@ func TestFixKeepsLoadsOfTypes(t *testing.T) {
 				t.Fatalf("seed %d: loads %q, want %q; types %q\n%s", seed, loaded, prog.UsedLoads, types, fixed)
 			}
 		})
+	}
+}
+
+// buildtools before 10.3.0 could not read any of these files.
+func TestLintNewTypeSyntax(t *testing.T) {
+	d := allRulesDriver(t)
+	for _, src := range []string{
+		"type A = B | None\n",
+		"type A[T] = B[T]\n",
+		"W: list[B]\n",
+		"def f[T](x: T) -> B:\n    return x\n",
+		"def f(x: Callable[..., B]):\n    return x\n",
+	} {
+		if got := quoted(t, d, "load(\":a.bzl\", \"B\", \"C\")\n\n"+src, "load"); !slices.Equal(got, []string{"C"}) {
+			t.Errorf("unused loads %q, want C only, in\n%s", got, src)
+		}
 	}
 }

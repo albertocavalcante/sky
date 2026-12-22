@@ -11,7 +11,7 @@
 // output with -update-file=<corpus path> (one entry; repeatable) or -update
 // (all entries).
 //
-// Reading the table: the buildtools column runs the same bazelbuild/buildtools
+// Reading the table: the buildtools column runs the same bazel-contrib/buildtools
 // library the oracle is built from, so a full match is expected. It mainly
 // detects version drift between the buildtools module pinned in go.mod and the
 // pinned buildifier release. The cst column is the real signal.

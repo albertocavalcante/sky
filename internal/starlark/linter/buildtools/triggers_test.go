@@ -13,30 +13,31 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/warn"
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/tables"
+	"github.com/bazel-contrib/buildtools/v10/warn"
 )
 
 // triggerSources has sources in which a check reports something, by check. Each
 // name in a trigger has one that needs it, so the list is written out here and
 // not taken from the triggers. The files that a source can load are in loadable.
 var triggerSources = map[string][]string{
-	"attr-applicable_licenses": {`x = {"applicable_licenses": 1}`, `x = {"package_metadata": 1}`},
-	"attr-cfg":                 {`x = attr.string(cfg = "data")`, `x = attr.string(cfg = "host")`},
-	"attr-license":             {`x = attr.license()`},
-	"attr-licenses":            {`x = {"licenses": 1}`, `x = {"licen\163es": 1}`},
-	"attr-non-empty":           {`x = attr.string_list(non_empty = True)`},
-	"attr-output-default":      {`x = attr.output(default = "a")`},
-	"attr-single-file":         {`x = attr.label(single_file = True)`},
-	"build-args-kwargs":        {`f(*a)`, `f(**a)`},
+	"allowed-symbol-load-locations": {`load(":a.bzl", "restricted_macro")`},
+	"attr-applicable_licenses":      {`x = {"applicable_licenses": 1}`, `x = {"package_metadata": 1}`},
+	"attr-cfg":                      {`x = attr.string(cfg = "data")`, `x = attr.string(cfg = "host")`},
+	"attr-license":                  {`x = attr.license()`},
+	"attr-licenses":                 {`x = {"licenses": 1}`, `x = {"licen\163es": 1}`},
+	"attr-non-empty":                {`x = attr.string_list(non_empty = True)`},
+	"attr-output-default":           {`x = attr.output(default = "a")`},
+	"attr-single-file":              {`x = attr.label(single_file = True)`},
+	"build-args-kwargs":             {`f(*a)`, `f(**a)`},
 	"bzl-visibility": {
 		`load("//a/internal:b.bzl", "b")`,
 		`load("//a/private:b.bzl", "b")`,
 		`load("//a/int\145rnal:b.bzl", "b")`,
 	},
-	"canonical-repository": {`x = "@@repo//:a"`, `x = "\x40@repo//:a"`},
-	"confusing-name":       {"I = 1", "l = 1", "O = 1", "for l in x:\n    pass", "def l():\n    pass", "def f(l):\n    pass", "[1 for l in x]"},
-	"constant-glob":        {`glob(["a"])`},
+	"confusing-name": {"I = 1", "l = 1", "O = 1", "for l in x:\n    pass", "def l():\n    pass", "def f(l):\n    pass", "[1 for l in x]", "def f(I: int):\n    pass", "type A[l] = list[l]"},
+	"constant-glob":  {`glob(["a"])`},
 	"ctx-actions": {
 		"ctx.new_file(a)",
 		"ctx.experimental_new_directory(a)",
@@ -56,7 +57,6 @@ var triggerSources = map[string][]string{
 	"depset-union":              {"depset() | a"},
 	"dict-concatenation":        {"x = {} + a", "x += {}"},
 	"dict-method-named-arg":     {"{}.pop(a, default = 1)", "{}.get(a, default = 1)", "{}.setdefault(a, default = 1)"},
-	"external-path":             {`x = "a/external/b"`, `x = "a/ext\145rnal/b"`},
 	"filetype":                  {"FileType()"},
 	"function-docstring":        {"def f():\n" + strings.Repeat("    f()\n", 10)},
 	"function-docstring-args":   {"def f(a):\n    \"\"\"F.\n\n    Args:\n      b: c\n    \"\"\"\n    f()"},
@@ -85,7 +85,8 @@ var triggerSources = map[string][]string{
 	},
 	"list-append":      {"x += [1]"},
 	"load":             {`load(":a.bzl", "a")`, `load(":a.bzl", a = "b")`},
-	"name-conventions": {"xY = 1", "xY, a = 1, 2"},
+	"make-location":    {`x = "$(location :a)"`, `x = "$(loc\141tion :a)"`},
+	"name-conventions": {"xY: int", "type badName = int", "xY = 1", "xY, a = 1, 2"},
 	"native-android": {
 		"aar_import()",
 		"android_binary()",
@@ -145,7 +146,7 @@ var triggerSources = map[string][]string{
 	"package-on-top":                     {"f()\npackage()"},
 	"print":                              {"print()"},
 	"provider-params":                    {"provider()"},
-	"redefined-variable":                 {"x = 1\nx = 2", "x: int = 1\nx: int = 2"},
+	"redefined-variable":                 {"x = 1\nx = 2", "x: int = 1\nx: int = 2", "type A = int\ntype A = str", "A: int\ntype A = str"},
 	"repository-name":                    {"f(REPOSITORY_NAME)"},
 	"return-value":                       {"def f():\n    if a:\n        return 1"},
 	"rule-impl-return":                   {"def f(ctx):\n    return struct()\n\nx = rule(f)"},
@@ -165,6 +166,7 @@ var triggerSources = map[string][]string{
 		"def f():\n    if a:\n        b = 1\n    f(b)",
 		"def f():\n    if a:\n        b: int = 1\n    f(b)",
 		"def f():\n    for b in a:\n        pass\n    f(b)",
+		"def f():\n    b: int\n    f(b)",
 	},
 	"unnamed-macro": {"def f():\n    native.cc_library()"},
 	"unreachable": {
@@ -174,12 +176,17 @@ var triggerSources = map[string][]string{
 		"def f():\n    fail()\n    f()",
 	},
 	"unsorted-dict-items": {"x = {\"b\": 1, \"a\": 2}"},
-	"unused-variable":     {"def _f():\n    pass", "x = 1", "for x in y:\n    pass"},
+	"unused-variable":     {"def _f():\n    pass", "x = 1", "for x in y:\n    pass", "type A[T] = int"},
 }
 
 var loadable = map[string]string{
 	"pkg/old.bzl":     "def old():\n    \"\"\"Old.\n\n    Deprecated:\n      Use new.\n    \"\"\"\n",
 	"pkg/escaped.bzl": "def old():\n    \"\"\"Old.\n\n    D\\145precated:\n      Use new.\n    \"\"\"\n",
+}
+
+// skylint has no table of its own for this rule.
+func init() {
+	tables.AllowedSymbolLoadLocations["restricted_macro"] = map[string]bool{"//only:here.bzl": true}
 }
 
 // triggerCheck returns the check without its trigger.
@@ -269,7 +276,7 @@ func TestTriggersAreExact(t *testing.T) {
 	}
 }
 
-// TestFeaturesSeeTypes covers what build.Walk leaves out.
+// TestFeaturesSeeTypes checks that the names in types are features too.
 func TestFeaturesSeeTypes(t *testing.T) {
 	forEachType("def f(a: CcInfo) -> list[JavaInfo]:\n    glob: ProtoInfo | None = a\n", func(typ build.FileType, state *fileState) {
 		has := features(state.pristine, state.content)

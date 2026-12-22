@@ -7,7 +7,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 Find likely bugs and style problems in Starlark files, and fix many of them
 automatically. skylint runs the
-[buildtools](https://github.com/bazelbuild/buildtools) warnings.
+[buildtools](https://github.com/bazel-contrib/buildtools) warnings.
 
 ## Installation
 
@@ -160,7 +160,7 @@ target. Avoid `..` after a symlink in input paths.
 ## Rules
 
 The rules are the
-[buildtools warnings](https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md)
+[buildtools warnings](https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md)
 and `integer-division`. The [lint rule reference](/sky/reference/lint-rules/) lists
 every rule. `skylint --list-rules` prints the same list, and
 `skylint --explain=<rule>` describes one.
@@ -320,7 +320,7 @@ Description:
   Checks for unused load statements
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#load
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#load
 ```
 
 ## Suppressing Warnings

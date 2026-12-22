@@ -28,3 +28,16 @@ def seasonal_cards(name, months, recipes, title = None, **kwargs):
 
     native.filegroup(name = name, srcs = cards,
         visibility = ["//visibility:private"] if title == None else ["//visibility:public"])
+
+def holiday_card(name, **kwargs):
+    """Makes a card for one holiday.
+
+    Args:
+      name: name of the card
+      **kwargs: passed to the card
+    """
+    recipe_card(
+        name = name,
+        paper = "a4",
+        **kwargs
+    )

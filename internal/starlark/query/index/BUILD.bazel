@@ -19,7 +19,7 @@ go_library(
         "//internal/starlark/resolver",
         "//internal/starlark/source",
         "//internal/starlark/treewalk",
-        "@com_github_bazelbuild_buildtools//build",
+        "@com_github_bazel_contrib_buildtools_v10//build",
     ],
 )
 
@@ -41,6 +41,6 @@ go_test(
     deps = [
         "//internal/starlark/classifier",
         "//internal/starlark/filekind",
-        "@com_github_bazelbuild_buildtools//build",
+        "@com_github_bazel_contrib_buildtools_v10//build",
     ],
 )

@@ -11,6 +11,6 @@ go_test(
         "//internal/diffutil",
         "//internal/skyconfig",
         "//internal/starlark/linter",
-        "@com_github_bazelbuild_buildtools//build",
+        "@com_github_bazel_contrib_buildtools_v10//build",
     ],
 )

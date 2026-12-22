@@ -167,14 +167,14 @@ func isStarlarkFile(path string) bool {
 ## Using External Libraries
 
 Native plugins can use any Go library. For Starlark analysis, the
-[buildtools](https://github.com/bazelbuild/buildtools) library is popular:
+[buildtools](https://github.com/bazel-contrib/buildtools) library is popular:
 
 ```bash
-go get github.com/bazelbuild/buildtools@latest
+go get github.com/bazel-contrib/buildtools/v10@latest
 ```
 
 ```go
-import "github.com/bazelbuild/buildtools/build"
+import "github.com/bazel-contrib/buildtools/v10/build"
 
 func analyzeFile(path string) error {
     content, err := os.ReadFile(path)

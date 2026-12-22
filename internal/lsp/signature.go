@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -649,7 +649,7 @@ func defParam(param build.Expr) (builtins.Param, bool) {
 	case *build.Ident:
 		return builtins.Param{Name: pt.Name, Required: true}, true
 	case *build.TypedIdent:
-		return builtins.Param{Name: pt.Ident.Name, Type: build.FormatString(pt.Type), Required: true}, true
+		return builtins.Param{Name: pt.GetIdent().Name, Type: build.FormatString(pt.Type), Required: true}, true
 	case *build.AssignExpr:
 		p, ok := defParam(pt.LHS)
 		if !ok {

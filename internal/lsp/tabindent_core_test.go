@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"

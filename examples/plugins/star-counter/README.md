@@ -98,7 +98,7 @@ The plugin analyzes files with these extensions/names:
 
 This plugin uses:
 
-- [buildtools](https://github.com/bazelbuild/buildtools) - Bazel's build
+- [buildtools](https://github.com/bazel-contrib/buildtools) - Bazel's build
   language tools for parsing Starlark
 
 ## Code Structure

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -291,16 +291,16 @@ func (idx *Index) absolutePath(path string) string {
 func parseFile(content []byte, path string, kind filekind.Kind) (*build.File, error) {
 	switch kind {
 	case filekind.KindBUILD, filekind.KindBUCK:
-		return build.ParseBuild(path, content)
+		return parsecompat.Parse(build.TypeBuild, path, content)
 	case filekind.KindWORKSPACE:
-		return build.ParseWorkspace(path, content)
+		return parsecompat.Parse(build.TypeWorkspace, path, content)
 	case filekind.KindMODULE:
-		return build.ParseModule(path, content)
+		return parsecompat.Parse(build.TypeModule, path, content)
 	case filekind.KindBzl, filekind.KindBzlmod, filekind.KindBzlBuck:
-		return build.ParseBzl(path, content)
+		return parsecompat.Parse(build.TypeBzl, path, content)
 	default:
 		// KindStarlark, KindSkyI, KindUnknown, or any other
-		file, err := build.ParseDefault(path, content)
+		file, err := parsecompat.Parse(build.TypeDefault, path, content)
 		return file, parsecompat.Diagnose(path, content, err)
 	}
 }

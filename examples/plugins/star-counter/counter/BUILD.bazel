@@ -5,7 +5,7 @@ go_library(
     srcs = ["counter.go"],
     importpath = "github.com/albertocavalcante/sky/examples/plugins/star-counter/counter",
     visibility = ["//examples/plugins/star-counter:__subpackages__"],
-    deps = ["@com_github_bazelbuild_buildtools//build"],
+    deps = ["@com_github_bazel_contrib_buildtools_v10//build"],
 )
 
 go_test(

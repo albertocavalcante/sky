@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 const source = `load(":m.bzl", "foo", bar = "baz")
@@ -53,6 +53,26 @@ func TestWalkVisitsWhatBuildWalkVisits(t *testing.T) {
 		t.Fatalf("visits differ: got %d, want %d", len(got), len(want))
 	}
 	Walk(nil, func(build.Expr, []build.Expr) { t.Fatal("visited a nil tree") })
+}
+
+func TestWalkSkipsTypes(t *testing.T) {
+	const source = "type A[T] = B\ndef f[U](x: C, *y: D) -> E:  # why\n    z: F = 1\n    w: G\n    return x\n"
+	file, err := build.ParseBzl("x.bzl", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names, comments []string
+	Walk(file, func(x build.Expr, _ []build.Expr) {
+		if id, ok := x.(*build.Ident); ok {
+			names = append(names, id.Name)
+		}
+		for _, c := range x.Comment().Suffix {
+			comments = append(comments, c.Token)
+		}
+	})
+	if !slices.Equal(names, []string{"x"}) || !slices.Equal(comments, []string{"# why"}) {
+		t.Errorf("got names %q and comments %q", names, comments)
+	}
 }
 
 // Meaningful under -race: build.Walk fails this test.

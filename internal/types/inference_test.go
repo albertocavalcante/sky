@@ -3,7 +3,7 @@ package types
 import (
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // parseExpr parses a Starlark expression string into an AST.

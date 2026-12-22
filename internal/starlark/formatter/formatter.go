@@ -3,7 +3,7 @@
 // Formatting backends are pluggable via the Engine interface. The package
 // ships two engines:
 //
-//   - Buildtools — the stable upstream bazelbuild/buildtools-based engine
+//   - Buildtools — the stable upstream bazel-contrib/buildtools-based engine
 //     (currently Default; what skyfmt has shipped to date)
 //   - CST — the native Roslyn-style stack built on starlark-cst-go +
 //     bazel-cst-go + starlark-format-go (opt-in via --engine=cst)

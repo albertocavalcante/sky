@@ -11,7 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -598,8 +598,12 @@ func scanLexical(file *build.File, want func(string) bool) *lexicalScan {
 				note(e.Name, stack, e)
 			}
 		case *build.TypedIdent:
-			// Walk does not descend into an annotated parameter.
-			note(e.Ident.Name, append(stack[:len(stack):len(stack)], e), e.Ident)
+			// Walk does not descend into an annotated name.
+			id := e.GetIdent()
+			note(id.Name, append(stack[:len(stack):len(stack)], e), id)
+			if isDeclaration(e, parent) {
+				bindPattern(outer, id)
+			}
 		case *build.DefStmt:
 			bind(outer, e.Name, e)
 			note(e.Name, stack, e)
@@ -700,4 +704,16 @@ func isDefault(withDefault map[build.Expr]bool, child, next build.Expr) bool {
 	}
 	a, ok := child.(*build.AssignExpr)
 	return ok && next != a.LHS
+}
+
+// isDeclaration reports whether typed, with the given parent, is a statement such as
+// "x: int", which declares a name without a value.
+func isDeclaration(typed *build.TypedIdent, parent build.Expr) bool {
+	switch p := parent.(type) {
+	case *build.File, *build.IfStmt, *build.ForStmt:
+		return true
+	case *build.DefStmt:
+		return slices.Contains(p.Body, build.Expr(typed))
+	}
+	return false
 }

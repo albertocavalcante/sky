@@ -9,7 +9,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -493,7 +493,7 @@ func parameterIdent(param build.Expr) *build.Ident {
 	case *build.Ident:
 		return p
 	case *build.TypedIdent:
-		return p.Ident
+		return p.GetIdent()
 	case *build.AssignExpr: // default value
 		return parameterIdent(p.LHS)
 	case *build.UnaryExpr: // *args or **kwargs

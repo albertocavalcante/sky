@@ -4,7 +4,7 @@ package counter
 import (
 	"os"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // FileStats holds statistics about a Starlark file.

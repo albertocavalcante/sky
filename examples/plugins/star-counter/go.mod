@@ -1,5 +1,5 @@
 module github.com/albertocavalcante/sky/examples/plugins/star-counter
 
-go 1.21
+go 1.26.0
 
-require github.com/bazelbuild/buildtools v0.0.0-20240918101019-be1c24cc9a44
+require github.com/bazel-contrib/buildtools/v10 v10.3.0

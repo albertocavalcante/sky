@@ -15,5 +15,5 @@ def my_macro(name, srcs = [], deps = [], **kwargs):
         name = name,
         srcs = srcs,
         deps = deps + ["//base"],
-        **kwargs
+        **kwargs,
     )

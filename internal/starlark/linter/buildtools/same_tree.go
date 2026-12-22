@@ -3,7 +3,7 @@ package buildtools
 import (
 	"slices"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // sameFile reports whether two parses of one source are still equal in every
@@ -71,7 +71,7 @@ func sameExpr(a, b build.Expr) bool {
 	case *build.CallExpr:
 		b, ok := b.(*build.CallExpr)
 		return ok && a.ListStart == b.ListStart && sameEnd(&a.End, &b.End) &&
-			a.ForceCompact == b.ForceCompact && a.ForceMultiLine == b.ForceMultiLine &&
+			a.ForceCompact == b.ForceCompact && a.ForceMultiLine == b.ForceMultiLine && a.CallExprKind == b.CallExprKind &&
 			sameExpr(a.X, b.X) && sameExprs(a.List, b.List)
 	case *build.AssignExpr:
 		b, ok := b.(*build.AssignExpr)
@@ -99,7 +99,22 @@ func sameExpr(a, b build.Expr) bool {
 		return ok && a.Start == b.Start
 	case *build.TypedIdent:
 		b, ok := b.(*build.TypedIdent)
-		return ok && sameIdent(a.Ident, b.Ident) && sameExpr(a.Type, b.Type)
+		return ok && sameExpr(a.Ident, b.Ident) && sameExpr(a.Type, b.Type)
+	case *build.TypeAppExpr:
+		b, ok := b.(*build.TypeAppExpr)
+		return ok && a.ArgsStart == b.ArgsStart && sameEnd(&a.End, &b.End) &&
+			a.ForceCompact == b.ForceCompact && a.ForceMultiLine == b.ForceMultiLine &&
+			sameExpr(a.Type, b.Type) && sameExprs(a.Args, b.Args)
+	case *build.EllipsisExpr:
+		b, ok := b.(*build.EllipsisExpr)
+		return ok && a.Pos == b.Pos
+	case *build.TypeAliasStmt:
+		b, ok := b.(*build.TypeAliasStmt)
+		return ok && a.TypePos == b.TypePos && a.EqualPos == b.EqualPos && a.LineBreak == b.LineBreak &&
+			sameExpr(a.Name, b.Name) && sameExpr(a.TypeParams, b.TypeParams) && sameExpr(a.Type, b.Type)
+	case *build.End:
+		b, ok := b.(*build.End)
+		return ok && sameEnd(a, b)
 	case *build.BranchStmt:
 		b, ok := b.(*build.BranchStmt)
 		return ok && a.Token == b.Token && a.TokenPos == b.TokenPos
@@ -152,9 +167,10 @@ func sameExpr(a, b build.Expr) bool {
 			slices.EqualFunc(a.From, b.From, sameIdent) && slices.EqualFunc(a.To, b.To, sameIdent)
 	case *build.DefStmt:
 		b, ok := b.(*build.DefStmt)
-		return ok && a.Name == b.Name && a.ColonPos == b.ColonPos &&
+		return ok && a.Name == b.Name &&
 			a.ForceCompact == b.ForceCompact && a.ForceMultiLine == b.ForceMultiLine &&
-			sameExpr(a.Type, b.Type) && sameFunction(&a.Function, &b.Function)
+			sameExpr(a.ParamsEnd, b.ParamsEnd) && sameExpr(a.ColonPos, b.ColonPos) &&
+			sameExpr(a.TypeParams, b.TypeParams) && sameExpr(a.Type, b.Type) && sameFunction(&a.Function, &b.Function)
 	case *build.ReturnStmt:
 		b, ok := b.(*build.ReturnStmt)
 		return ok && a.Return == b.Return && sameExpr(a.Result, b.Result)

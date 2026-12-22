@@ -452,3 +452,14 @@ func TestRegistryEnableGlob(t *testing.T) {
 		t.Errorf("err = %v, want ErrUnknownRule", err)
 	}
 }
+
+// A config that turns off a rule of an older buildtools still works.
+func TestDisableRemovedRule(t *testing.T) {
+	r := NewRegistry()
+	if err := r.Disable("canonical-repository", "external-path"); err != nil {
+		t.Errorf("Disable: %v", err)
+	}
+	if err := r.Enable("canonical-repository"); !errors.Is(err, ErrUnknownRule) {
+		t.Errorf("Enable: err = %v, want ErrUnknownRule", err)
+	}
+}

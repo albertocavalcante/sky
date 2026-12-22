@@ -13,7 +13,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // handleSemanticTokensFull handles textDocument/semanticTokens/full requests.
@@ -472,7 +472,7 @@ func tokenizeParameter(param build.Expr, scope *Scope, content string) []Semanti
 		return tokenizeParameter(p.X, scope, content)
 	case *build.TypedIdent:
 		tokens := tokenizeExpr(p.Type, outer, content)
-		return append(tokens, tokenizeParameterName(p.Ident, scope)...)
+		return append(tokens, tokenizeParameterName(p.GetIdent(), scope)...)
 	case *build.Ident:
 		return tokenizeParameterName(p, scope)
 	}

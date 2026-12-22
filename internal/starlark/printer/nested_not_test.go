@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/printer"
 )
@@ -14,7 +14,7 @@ func TestFormatWithoutRewritingNestedNot(t *testing.T) {
 		{"membership", "x = not not a in b\n", "x = not not a in b\n"},
 		{"three", "x = not not not a % b\n", "x = not not not a % b\n"},
 		{"explicit group", "x = not (not a) in b\n", "x = not (not a) in b\n"},
-		{"no operator", "x = not not a\n", "x = not (not a)\n"},
+		{"no operator", "x = not not a\n", "x = not not a\n"},
 		{
 			"comments",
 			"x = (\n    # one\n    not  # two\n    # three\n    not  # four\n    # five\n    a in b  # six\n)\n",

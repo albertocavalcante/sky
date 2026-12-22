@@ -8,7 +8,7 @@ go_library(
     deps = [
         "//internal/atomicfile",
         "//internal/starlark/builtins/proto",
-        "@com_github_bazelbuild_buildtools//build_proto",
+        "@com_github_bazel_contrib_buildtools_v10//build_proto",
         "@org_golang_google_protobuf//proto",
     ],
 )
@@ -25,7 +25,7 @@ go_test(
     embed = [":extract-bazel-builtins_lib"],
     deps = [
         "//internal/starlark/builtins/proto",
-        "@com_github_bazelbuild_buildtools//build_proto",
+        "@com_github_bazel_contrib_buildtools_v10//build_proto",
         "@org_golang_google_protobuf//proto",
     ],
 )

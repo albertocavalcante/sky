@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 

@@ -71,13 +71,21 @@ func TestFormatAnnotationsAndNot(t *testing.T) {
 	}
 }
 
+// Type syntax of Bazel that is not in Buck2.
+func TestFormatBazelTypeSyntax(t *testing.T) {
+	const src = "x:tuple[ str,... ]=f()\ntype  A=int\ntype B[ T ]=list[T]\n\ndef f[ T ](x:T):\n    y:int\n    y=1\n    return y\n"
+	const want = "x: tuple[str, ...] = f()\ntype A = int\ntype B[T] = list[T]\n\ndef f[T](x: T):\n    y: int\n    y = 1\n    return y\n"
+	out, err := formatter.Buildtools.Format([]byte(src), "f.bzl", filekind.KindBzl)
+	if err != nil || string(out) != want {
+		t.Errorf("got %v\n%s", err, out)
+	}
+}
+
 // Type syntax that buildtools cannot read.
 func TestFormatRefusesUnknownTypeSyntax(t *testing.T) {
 	for src, want := range map[string]string{
-		"x: tuple[str, ...] = f()\n":  "f.bzl:1:17: syntax error near .",
-		"type A = int\n":              "f.bzl:1:7: syntax error near A",
-		"def f[T](x: T):\n    pass\n": "f.bzl:1:7: syntax error near [",
-		"x: int\ny = 1\n":             "f.bzl:2:1: syntax error near ",
+		"type A = f(1)\n":      "f.bzl:1:12: syntax error near (",
+		"x: list[...] = 1 1\n": "f.bzl:1:19: syntax error near 1",
 	} {
 		_, err := formatter.Buildtools.Format([]byte(src), "f.bzl", filekind.KindBzl)
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -93,5 +101,49 @@ func TestFormatExpressionsAsTypes(t *testing.T) {
 	out, err := formatter.Buildtools.Format([]byte(src), "f.bzl", filekind.KindBzl)
 	if err != nil || string(out) != want {
 		t.Errorf("got %v\n%s", err, out)
+	}
+}
+
+// A comma after the last *args or **kwargs is valid in a call and in a def, but not
+// in a lambda. The spec has it in "DefStmt" and "CallSuffix" only.
+func TestCommaAfterLastStar(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"f(\n    a,\n    *b\n)\n", "f(\n    a,\n    *b,\n)\n"},
+		{"f(\n    a,\n    **b\n)\n", "f(\n    a,\n    **b,\n)\n"},
+		{"def f(\n        a,\n        *b\n):\n    pass\n", "def f(\n        a,\n        *b,\n):\n    pass\n"},
+		{"def f(\n        a,\n        **b\n):\n    pass\n", "def f(\n        a,\n        **b,\n):\n    pass\n"},
+		{"x = (lambda a,\n            *b: a)\n", ""},
+		{"x = (lambda a,\n            **b: a)\n", ""},
+		{"x = (lambda\n     **b\n     : b)\n", ""},
+	} {
+		for _, kind := range []filekind.Kind{filekind.KindBzl, filekind.KindBzlBuck, filekind.KindStarlark} {
+			out, err := formatter.Format([]byte(tc.src), "f.star", kind)
+			if err != nil {
+				t.Errorf("%v: Format(%q): %v", kind, tc.src, err)
+				continue
+			}
+			if tc.want != "" && string(out) != tc.want {
+				t.Errorf("%v: Format(%q) = %q, want %q", kind, tc.src, out, tc.want)
+			}
+			if _, err := (&syntax.FileOptions{}).Parse("f.star", out, 0); err != nil {
+				t.Errorf("%v: starlark-go refuses %q: %v", kind, out, err)
+			}
+		}
+	}
+}
+
+// buildtools before 10.3.0 could not read any of these files.
+func TestFormatNewTypeSyntax(t *testing.T) {
+	for src, want := range map[string]string{
+		"type A=int\n":                        "type A = int\n",
+		"type P[T]=tuple[T,T]\n":              "type P[T] = tuple[T, T]\n",
+		"W:list[str]\n":                       "W: list[str]\n",
+		"def f[T](x:T)->T: pass\n":            "def f[T](x: T) -> T:\n    pass\n",
+		"def f(x:Callable[...,None]): pass\n": "def f(x: Callable[..., None]):\n    pass\n",
+	} {
+		out, err := formatter.Format([]byte(src), "f.bzl", filekind.KindBzl)
+		if err != nil || string(out) != want {
+			t.Errorf("Format(%q) = %q, %v; want %q", src, out, err, want)
+		}
 	}
 }

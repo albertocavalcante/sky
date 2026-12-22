@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "annotation.go",
         "parse.go",
+        "span.go",
         "types.go",
         "written.go",
     ],

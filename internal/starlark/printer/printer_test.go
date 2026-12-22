@@ -5,14 +5,15 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 
+	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 	"github.com/albertocavalcante/sky/internal/starlark/printer"
 )
 
 func parse(t *testing.T, src string) *build.File {
 	t.Helper()
-	f, err := build.ParseBuild("BUILD.bazel", []byte(src))
+	f, err := parsecompat.Parse(build.TypeBuild, "BUILD.bazel", []byte(src))
 	if err != nil {
 		t.Fatalf("parsing %q: %v", src, err)
 	}
@@ -194,12 +195,12 @@ func TestFormatNumberAttributes(t *testing.T) {
 // Upstream turns 00.5 into 0o0.5 and 1.5e0 into 1.5e, which are not numbers.
 func TestFormatFloats(t *testing.T) {
 	for src, want := range map[string]string{
-		"00.5":    "0.5",
-		"01.5":    "1.5",
-		"000.":    "0.",
-		"01e5":    "1e5",
-		"00E+05":  "0E+05",
-		"01.5E+3": "1.5e3",
+		"00.5":    "00.5",
+		"01.5":    "01.5",
+		"000.":    "000.",
+		"01e5":    "01e5",
+		"00E+05":  "00E+05",
+		"01.5E+3": "01.5e3",
 		"0x1e":    "0x1e",
 		"1.5e0":   "1.5e0",
 		"1.5E+00": "1.5e0",

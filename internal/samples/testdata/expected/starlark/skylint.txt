@@ -9,9 +9,7 @@ If you want to re-export a symbol, use the following pattern:
     discount = _discount
  (load)
 broken.star:7:9: warning: Variable "fee" is unused. Please remove it. (unused-variable)
-broken.star:11:1: warning: Variable "limit" has already been defined. 
-Redefining a global value is discouraged and will be forbidden in the future.
-Consider using a new variable instead. (redefined-variable)
+broken.star:11:1: warning: Variable "limit" has already been defined. Redefining a global value is discouraged and will be forbidden in the future. Consider using a new variable instead. (redefined-variable)
 
 pricing.star:13:1: warning: The function "price" has no docstring.
 A docstring is a string literal (not a comment) which should be the first statement of a function body (it may follow comment lines). (function-docstring)

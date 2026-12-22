@@ -4,8 +4,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/warn"
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/warn"
 )
 
 // lambdasRunLater drops the findings of the uninitialized check for a name in
@@ -147,6 +147,8 @@ func targets(expr build.Expr) names {
 		switch expr := expr.(type) {
 		case *build.Ident:
 			set[expr.Name] = true
+		case *build.TypedIdent:
+			add(expr.Ident)
 		case *build.ParenExpr:
 			add(expr.X)
 		case *build.TupleExpr:

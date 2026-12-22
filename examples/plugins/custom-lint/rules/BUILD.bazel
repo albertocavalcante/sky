@@ -9,7 +9,7 @@ go_library(
     ],
     importpath = "github.com/albertocavalcante/sky/examples/plugins/custom-lint/rules",
     visibility = ["//examples/plugins/custom-lint:__subpackages__"],
-    deps = ["@com_github_bazelbuild_buildtools//build"],
+    deps = ["@com_github_bazel_contrib_buildtools_v10//build"],
 )
 
 go_test(

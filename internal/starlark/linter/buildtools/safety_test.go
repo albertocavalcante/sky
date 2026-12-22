@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bazelbuild/buildtools/build"
-	"github.com/bazelbuild/buildtools/warn"
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/warn"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
@@ -961,6 +961,17 @@ func TestPackageOnTopFixKeepsBindingsFirst(t *testing.T) {
 	checkUnfixed(t, "defs.bzl", "def package(**kwargs):\n    pass\n\npackage(name = \"x\")\n", rule, 1)
 	checkUnfixed(t, "defs.bzl", "if True:\n    VIS = []\n\npackage(default_visibility = VIS)\n", rule, 1)
 	checkUnfixed(t, "defs.bzl", "for VIS in [[]]:\n    pass\n\npackage(default_visibility = VIS)\n", rule, 1)
+	checkUnfixed(t, "BUILD", "VIS, X = [], 1\n\npackage(default_visibility = VIS)\n", rule, 1)
+	checkUnfixed(t, "BUILD", "[VIS] = [[]]\n\npackage(default_visibility = VIS)\n", rule, 1)
+	// Statements below package() do not move, so they may be of any kind, and
+	// their text is not changed.
+	for _, after := range []string{"load(\":x.bzl\", 'x')\n", "x  =  1\n", "f( )  # skylint: disable=package-on-top\n"} {
+		src := "filegroup(name = \"a\")\n\npackage(default_visibility = [])\n\n" + after
+		want := "package(default_visibility = [])\n\nfilegroup(name = \"a\")\n\n" + after
+		if got := fixOne(t, "BUILD", src, rule); got != want {
+			t.Errorf("fixed =\n%s\nwant\n%s", got, want)
+		}
+	}
 	// A load above the first rule stays above package().
 	const src = "load(\":v.bzl\", \"VIS\")\n\nfilegroup(name = \"a\")\n\npackage(default_visibility = VIS)\n"
 	const want = "load(\":v.bzl\", \"VIS\")\n\npackage(default_visibility = VIS)\n\nfilegroup(name = \"a\")\n"

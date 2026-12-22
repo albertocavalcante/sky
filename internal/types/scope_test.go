@@ -3,7 +3,7 @@ package types
 import (
 	"testing"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // inferResult parses src and infers the right-hand side of "result = ..." in

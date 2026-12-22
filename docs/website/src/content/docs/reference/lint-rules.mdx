@@ -23,7 +23,7 @@ control-flow (2 rules):
   return-value                    Checks for return value issues
   rule-impl-return                Checks rule implementation return value
 
-correctness (32 rules):
+correctness (31 rules):
   attr-applicable_licenses        Buildtools warning: attr-applicable_licenses
   attr-cfg                        Checks for invalid cfg attribute
   attr-license                    Checks for deprecated licenses attribute
@@ -33,18 +33,17 @@ correctness (32 rules):
   attr-single-file                Checks for single_file attribute usage
   build-args-kwargs               Checks for **kwargs in build rules
   bzl-visibility                  Checks for deprecated bzl_visibility
-  canonical-repository            Buildtools warning: canonical-repository
   constant-glob                   Checks for constant glob patterns
   ctx-args                        Checks for deprecated ctx.{outputs,files}
   dict-concatenation              Checks for dict concatenation with +
   dict-method-named-arg           Buildtools warning: dict-method-named-arg
   duplicated-name                 Checks for duplicate variable names
-  external-path                   Buildtools warning: external-path
   filetype                        Checks for deprecated FileType usage
   git-repository                  Checks for deprecated git_repository
   http-archive                    Checks for deprecated http_archive
   keyword-positional-params       Checks for positional parameters passed by keyword
   list-append                     Buildtools warning: list-append
+  make-location                   Checks for deprecated $(location) and $(locations)
   native-build                    Checks for native.existing_rules usage
   native-package                  Checks for native.package usage
   output-group                    Checks for deprecated OutputGroupInfo
@@ -68,7 +67,8 @@ documentation (6 rules):
   module-docstring                Checks for missing module docstrings
   skylark-docstring               Buildtools warning: skylark-docstring
 
-imports (1 rules):
+imports (2 rules):
+  allowed-symbol-load-locations   Checks that symbols are loaded from allowed files, if a table lists such files
   load                            Checks for unused load statements
 
 native-rules (42 rules):
@@ -127,6 +127,21 @@ unused (3 rules):
   unused-variable                 Checks for unused variables
 ```
 
+## allowed-symbol-load-locations
+
+```text
+Rule: allowed-symbol-load-locations
+Category: imports
+Severity: warning
+Auto-fix: false
+
+Description:
+  Checks that symbols are loaded from allowed files, if a table lists such files
+
+Documentation:
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#allowed-symbol-load-locations
+```
+
 ## attr-applicable_licenses
 
 ```text
@@ -139,7 +154,7 @@ Description:
   Buildtools warning: attr-applicable_licenses
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#attr-applicable_licenses
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#attr-applicable_licenses
 ```
 
 ## attr-cfg
@@ -154,7 +169,7 @@ Description:
   Checks for invalid cfg attribute
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#attr-cfg
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#attr-cfg
 ```
 
 ## attr-license
@@ -169,7 +184,7 @@ Description:
   Checks for deprecated licenses attribute
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#attr-license
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#attr-license
 ```
 
 ## attr-licenses
@@ -184,7 +199,7 @@ Description:
   Buildtools warning: attr-licenses
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#attr-licenses
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#attr-licenses
 ```
 
 ## attr-non-empty
@@ -199,7 +214,7 @@ Description:
   Checks for non-empty attribute requirements
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#attr-non-empty
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#attr-non-empty
 ```
 
 ## attr-output-default
@@ -214,7 +229,7 @@ Description:
   Checks for output attributes with defaults
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#attr-output-default
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#attr-output-default
 ```
 
 ## attr-single-file
@@ -229,7 +244,7 @@ Description:
   Checks for single_file attribute usage
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#attr-single-file
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#attr-single-file
 ```
 
 ## build-args-kwargs
@@ -244,7 +259,7 @@ Description:
   Checks for **kwargs in build rules
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#build-args-kwargs
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#build-args-kwargs
 ```
 
 ## bzl-visibility
@@ -259,22 +274,7 @@ Description:
   Checks for deprecated bzl_visibility
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#bzl-visibility
-```
-
-## canonical-repository
-
-```text
-Rule: canonical-repository
-Category: correctness
-Severity: warning
-Auto-fix: false
-
-Description:
-  Buildtools warning: canonical-repository
-
-Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#canonical-repository
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#bzl-visibility
 ```
 
 ## confusing-name
@@ -289,7 +289,7 @@ Description:
   Checks for confusing variable names
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#confusing-name
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#confusing-name
 ```
 
 ## constant-glob
@@ -304,7 +304,7 @@ Description:
   Checks for constant glob patterns
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#constant-glob
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#constant-glob
 ```
 
 ## ctx-actions
@@ -319,7 +319,7 @@ Description:
   Checks for deprecated ctx.action
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#ctx-actions
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#ctx-actions
 ```
 
 ## ctx-args
@@ -334,7 +334,7 @@ Description:
   Checks for deprecated ctx.{outputs,files}
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#ctx-args
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#ctx-args
 ```
 
 ## deprecated-function
@@ -349,7 +349,7 @@ Description:
   Checks for deprecated function usage
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#deprecated-function
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#deprecated-function
 ```
 
 ## depset-items
@@ -364,7 +364,7 @@ Description:
   Buildtools warning: depset-items
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#depset-items
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#depset-items
 ```
 
 ## depset-iteration
@@ -379,7 +379,7 @@ Description:
   Checks for iteration over depset
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#depset-iteration
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#depset-iteration
 ```
 
 ## depset-union
@@ -394,7 +394,7 @@ Description:
   Checks for deprecated depset union
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#depset-union
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#depset-union
 ```
 
 ## dict-concatenation
@@ -409,7 +409,7 @@ Description:
   Checks for dict concatenation with +
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#dict-concatenation
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#dict-concatenation
 ```
 
 ## dict-method-named-arg
@@ -424,7 +424,7 @@ Description:
   Buildtools warning: dict-method-named-arg
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#dict-method-named-arg
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#dict-method-named-arg
 ```
 
 ## duplicated-name
@@ -439,22 +439,7 @@ Description:
   Checks for duplicate variable names
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#duplicated-name
-```
-
-## external-path
-
-```text
-Rule: external-path
-Category: correctness
-Severity: warning
-Auto-fix: false
-
-Description:
-  Buildtools warning: external-path
-
-Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#external-path
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#duplicated-name
 ```
 
 ## filetype
@@ -469,7 +454,7 @@ Description:
   Checks for deprecated FileType usage
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#filetype
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#filetype
 ```
 
 ## function-docstring
@@ -484,7 +469,7 @@ Description:
   Checks for missing function docstrings
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#function-docstring
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#function-docstring
 ```
 
 ## function-docstring-args
@@ -499,7 +484,7 @@ Description:
   Checks function docstring documents args
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#function-docstring-args
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#function-docstring-args
 ```
 
 ## function-docstring-header
@@ -514,7 +499,7 @@ Description:
   Checks function docstring header format
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#function-docstring-header
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#function-docstring-header
 ```
 
 ## function-docstring-return
@@ -529,7 +514,7 @@ Description:
   Checks function docstring documents return
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#function-docstring-return
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#function-docstring-return
 ```
 
 ## git-repository
@@ -544,7 +529,7 @@ Description:
   Checks for deprecated git_repository
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#git-repository
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#git-repository
 ```
 
 ## http-archive
@@ -559,7 +544,7 @@ Description:
   Checks for deprecated http_archive
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#http-archive
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#http-archive
 ```
 
 ## integer-division
@@ -574,7 +559,7 @@ Description:
   Checks for / between integers, which is float division
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#integer-division
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#integer-division
 ```
 
 ## keyword-positional-params
@@ -589,7 +574,7 @@ Description:
   Checks for positional parameters passed by keyword
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#keyword-positional-params
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#keyword-positional-params
 ```
 
 ## list-append
@@ -604,7 +589,7 @@ Description:
   Buildtools warning: list-append
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#list-append
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#list-append
 ```
 
 ## load
@@ -619,7 +604,22 @@ Description:
   Checks for unused load statements
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#load
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#load
+```
+
+## make-location
+
+```text
+Rule: make-location
+Category: correctness
+Severity: warning
+Auto-fix: false
+
+Description:
+  Checks for deprecated $(location) and $(locations)
+
+Documentation:
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#make-location
 ```
 
 ## module-docstring
@@ -634,7 +634,7 @@ Description:
   Checks for missing module docstrings
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#module-docstring
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#module-docstring
 ```
 
 ## name-conventions
@@ -649,7 +649,7 @@ Description:
   Checks naming conventions
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#name-conventions
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#name-conventions
 ```
 
 ## native-android
@@ -664,7 +664,7 @@ Description:
   Checks for native android_* rules
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-android
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-android
 ```
 
 ## native-build
@@ -679,7 +679,7 @@ Description:
   Checks for native.existing_rules usage
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-build
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-build
 ```
 
 ## native-cc-binary
@@ -694,7 +694,7 @@ Description:
   Buildtools warning: native-cc-binary
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-binary
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-binary
 ```
 
 ## native-cc-common
@@ -709,7 +709,7 @@ Description:
   Buildtools warning: native-cc-common
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-common
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-common
 ```
 
 ## native-cc-debug-package-info
@@ -724,7 +724,7 @@ Description:
   Buildtools warning: native-cc-debug-package-info
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-debug-package-info
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-debug-package-info
 ```
 
 ## native-cc-fdo-prefetch-hints
@@ -739,7 +739,7 @@ Description:
   Buildtools warning: native-cc-fdo-prefetch-hints
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-fdo-prefetch-hints
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-fdo-prefetch-hints
 ```
 
 ## native-cc-fdo-profile
@@ -754,7 +754,7 @@ Description:
   Buildtools warning: native-cc-fdo-profile
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-fdo-profile
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-fdo-profile
 ```
 
 ## native-cc-import
@@ -769,7 +769,7 @@ Description:
   Buildtools warning: native-cc-import
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-import
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-import
 ```
 
 ## native-cc-info
@@ -784,7 +784,7 @@ Description:
   Buildtools warning: native-cc-info
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-info
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-info
 ```
 
 ## native-cc-library
@@ -799,7 +799,7 @@ Description:
   Buildtools warning: native-cc-library
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-library
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-library
 ```
 
 ## native-cc-memprof-profile
@@ -814,7 +814,7 @@ Description:
   Buildtools warning: native-cc-memprof-profile
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-memprof-profile
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-memprof-profile
 ```
 
 ## native-cc-objc-import
@@ -829,7 +829,7 @@ Description:
   Buildtools warning: native-cc-objc-import
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-objc-import
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-objc-import
 ```
 
 ## native-cc-objc-library
@@ -844,7 +844,7 @@ Description:
   Buildtools warning: native-cc-objc-library
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-objc-library
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-objc-library
 ```
 
 ## native-cc-propeller-optimize
@@ -859,7 +859,7 @@ Description:
   Buildtools warning: native-cc-propeller-optimize
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-propeller-optimize
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-propeller-optimize
 ```
 
 ## native-cc-proto
@@ -874,7 +874,7 @@ Description:
   Buildtools warning: native-cc-proto
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-proto
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-proto
 ```
 
 ## native-cc-shared-library
@@ -889,7 +889,7 @@ Description:
   Buildtools warning: native-cc-shared-library
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-shared-library
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-shared-library
 ```
 
 ## native-cc-shared-library-hint-info
@@ -904,7 +904,7 @@ Description:
   Buildtools warning: native-cc-shared-library-hint-info
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-shared-library-hint-info
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-shared-library-hint-info
 ```
 
 ## native-cc-shared-library-info
@@ -919,7 +919,7 @@ Description:
   Buildtools warning: native-cc-shared-library-info
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-shared-library-info
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-shared-library-info
 ```
 
 ## native-cc-test
@@ -934,7 +934,7 @@ Description:
   Buildtools warning: native-cc-test
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-test
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-test
 ```
 
 ## native-cc-toolchain
@@ -949,7 +949,7 @@ Description:
   Buildtools warning: native-cc-toolchain
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-toolchain
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-toolchain
 ```
 
 ## native-cc-toolchain-suite
@@ -964,7 +964,7 @@ Description:
   Buildtools warning: native-cc-toolchain-suite
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-cc-toolchain-suite
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-cc-toolchain-suite
 ```
 
 ## native-java-binary
@@ -979,7 +979,7 @@ Description:
   Buildtools warning: native-java-binary
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-binary
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-binary
 ```
 
 ## native-java-common
@@ -994,7 +994,7 @@ Description:
   Buildtools warning: native-java-common
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-common
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-common
 ```
 
 ## native-java-import
@@ -1009,7 +1009,7 @@ Description:
   Buildtools warning: native-java-import
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-import
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-import
 ```
 
 ## native-java-info
@@ -1024,7 +1024,7 @@ Description:
   Buildtools warning: native-java-info
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-info
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-info
 ```
 
 ## native-java-library
@@ -1039,7 +1039,7 @@ Description:
   Buildtools warning: native-java-library
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-library
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-library
 ```
 
 ## native-java-lite-proto
@@ -1054,7 +1054,7 @@ Description:
   Buildtools warning: native-java-lite-proto
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-lite-proto
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-lite-proto
 ```
 
 ## native-java-package-config
@@ -1069,7 +1069,7 @@ Description:
   Buildtools warning: native-java-package-config
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-package-config
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-package-config
 ```
 
 ## native-java-plugin
@@ -1084,7 +1084,7 @@ Description:
   Buildtools warning: native-java-plugin
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-plugin
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-plugin
 ```
 
 ## native-java-plugin-info
@@ -1099,7 +1099,7 @@ Description:
   Buildtools warning: native-java-plugin-info
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-plugin-info
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-plugin-info
 ```
 
 ## native-java-proto
@@ -1114,7 +1114,7 @@ Description:
   Buildtools warning: native-java-proto
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-proto
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-proto
 ```
 
 ## native-java-runtime
@@ -1129,7 +1129,7 @@ Description:
   Buildtools warning: native-java-runtime
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-runtime
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-runtime
 ```
 
 ## native-java-test
@@ -1144,7 +1144,7 @@ Description:
   Buildtools warning: native-java-test
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-test
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-test
 ```
 
 ## native-java-toolchain
@@ -1159,7 +1159,7 @@ Description:
   Buildtools warning: native-java-toolchain
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-java-toolchain
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-java-toolchain
 ```
 
 ## native-package
@@ -1174,7 +1174,7 @@ Description:
   Checks for native.package usage
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-package
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-package
 ```
 
 ## native-proto
@@ -1189,7 +1189,7 @@ Description:
   Checks for native proto_* rules
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-proto
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-proto
 ```
 
 ## native-proto-common
@@ -1204,7 +1204,7 @@ Description:
   Buildtools warning: native-proto-common
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-proto-common
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-proto-common
 ```
 
 ## native-proto-info
@@ -1219,7 +1219,7 @@ Description:
   Buildtools warning: native-proto-info
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-proto-info
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-proto-info
 ```
 
 ## native-proto-lang-toolchain
@@ -1234,7 +1234,7 @@ Description:
   Buildtools warning: native-proto-lang-toolchain
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-proto-lang-toolchain
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-proto-lang-toolchain
 ```
 
 ## native-proto-lang-toolchain-info
@@ -1249,7 +1249,7 @@ Description:
   Buildtools warning: native-proto-lang-toolchain-info
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-proto-lang-toolchain-info
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-proto-lang-toolchain-info
 ```
 
 ## native-py
@@ -1264,7 +1264,7 @@ Description:
   Checks for native py_* rules
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-py
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-py
 ```
 
 ## native-sh-binary
@@ -1279,7 +1279,7 @@ Description:
   Buildtools warning: native-sh-binary
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-sh-binary
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-sh-binary
 ```
 
 ## native-sh-library
@@ -1294,7 +1294,7 @@ Description:
   Buildtools warning: native-sh-library
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-sh-library
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-sh-library
 ```
 
 ## native-sh-test
@@ -1309,7 +1309,7 @@ Description:
   Buildtools warning: native-sh-test
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#native-sh-test
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#native-sh-test
 ```
 
 ## no-effect
@@ -1324,7 +1324,7 @@ Description:
   Checks for statements with no effect
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#no-effect
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#no-effect
 ```
 
 ## output-group
@@ -1339,7 +1339,7 @@ Description:
   Checks for deprecated OutputGroupInfo
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#output-group
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#output-group
 ```
 
 ## overly-nested-depset
@@ -1354,7 +1354,7 @@ Description:
   Checks for deeply nested depsets
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#overly-nested-depset
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#overly-nested-depset
 ```
 
 ## package-name
@@ -1369,7 +1369,7 @@ Description:
   Checks for deprecated PACKAGE_NAME
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#package-name
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#package-name
 ```
 
 ## package-on-top
@@ -1384,7 +1384,7 @@ Description:
   Checks that package() is at top
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#package-on-top
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#package-on-top
 ```
 
 ## positional-args
@@ -1399,7 +1399,7 @@ Description:
   Checks for too many positional args
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#positional-args
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#positional-args
 ```
 
 ## print
@@ -1414,7 +1414,7 @@ Description:
   Checks for print statements
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#print
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#print
 ```
 
 ## provider-params
@@ -1429,7 +1429,7 @@ Description:
   Checks provider parameter usage
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#provider-params
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#provider-params
 ```
 
 ## redefined-variable
@@ -1444,7 +1444,7 @@ Description:
   Checks for variable redefinition
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#redefined-variable
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#redefined-variable
 ```
 
 ## repository-name
@@ -1459,7 +1459,7 @@ Description:
   Checks for deprecated REPOSITORY_NAME
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#repository-name
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#repository-name
 ```
 
 ## return-value
@@ -1474,7 +1474,7 @@ Description:
   Checks for return value issues
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#return-value
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#return-value
 ```
 
 ## rule-impl-return
@@ -1489,7 +1489,7 @@ Description:
   Checks rule implementation return value
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#rule-impl-return
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#rule-impl-return
 ```
 
 ## skylark-comment
@@ -1504,7 +1504,7 @@ Description:
   Buildtools warning: skylark-comment
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#skylark-comment
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#skylark-comment
 ```
 
 ## skylark-docstring
@@ -1519,7 +1519,7 @@ Description:
   Buildtools warning: skylark-docstring
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#skylark-docstring
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#skylark-docstring
 ```
 
 ## string-iteration
@@ -1534,7 +1534,7 @@ Description:
   Checks for string iteration compatibility
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#string-iteration
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#string-iteration
 ```
 
 ## uninitialized
@@ -1549,7 +1549,7 @@ Description:
   Checks for uninitialized variables
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#uninitialized
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#uninitialized
 ```
 
 ## unnamed-macro
@@ -1564,7 +1564,7 @@ Description:
   Checks for unnamed macro definitions
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#unnamed-macro
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#unnamed-macro
 ```
 
 ## unreachable
@@ -1579,7 +1579,7 @@ Description:
   Checks for unreachable code
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#unreachable
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#unreachable
 ```
 
 ## unsorted-dict-items
@@ -1594,7 +1594,7 @@ Description:
   Checks for unsorted dictionary items
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#unsorted-dict-items
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#unsorted-dict-items
 ```
 
 ## unused-variable
@@ -1609,5 +1609,5 @@ Description:
   Checks for unused variables
 
 Documentation:
-  https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#unused-variable
+  https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#unused-variable
 ```

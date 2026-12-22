@@ -17,7 +17,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/bazelbuild/buildtools/build"
+	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
 // Format applies the buildifier rewrites to f and prints it, like
@@ -62,7 +62,6 @@ func rewrite(f *build.File, upstream func()) {
 	keepStatementComments(f, &undo)
 	alignDocstrings(f)
 	upstream()
-	repairFloats(f)
 	repairNumberAttributes(f)
 }
 
@@ -85,26 +84,6 @@ func alignDocstrings(f *build.File) {
 			if isElif(stack[i-1], stack[i]) {
 				docstring.Start.LineRune += 4
 			}
-		}
-	})
-}
-
-// repairFloats corrects what upstream does to unusual floats: it writes 00.5 as
-// an octal number, 0o0.5, and drops the exponent of 1.5e0.
-func repairFloats(f *build.File) {
-	walk(f, func(e build.Expr) {
-		literal, ok := e.(*build.LiteralExpr)
-		if !ok {
-			return
-		}
-		if digits, ok := strings.CutPrefix(literal.Token, "0o"); ok && strings.ContainsAny(digits, ".eE") {
-			literal.Token = strings.TrimLeft(digits, "0")
-			if !isDigit(literal.Token[0]) {
-				literal.Token = "0" + literal.Token
-			}
-		}
-		if strings.Contains(literal.Token, ".") && strings.HasSuffix(literal.Token, "e") {
-			literal.Token += "0"
 		}
 	})
 }
@@ -152,8 +131,6 @@ func bracketCommentedTuples(f *build.File, undo *[]func()) {
 		}
 	})
 }
-
-func isDigit(c byte) bool { return '0' <= c && c <= '9' }
 
 // isElif reports whether upstream prints inner as an elif of outer.
 func isElif(outer, inner build.Expr) bool {
@@ -249,22 +226,9 @@ func FormatWithoutRewriting(f *build.File) []byte {
 	return []byte(strings.NewReplacer(replacements...).Replace(string(out)))
 }
 
-// walk visits every expression, including type annotations, which
-// [build.Walk] skips.
+// walk visits every expression.
 func walk(e build.Expr, visit func(build.Expr)) {
-	build.Walk(e, func(x build.Expr, _ []build.Expr) {
-		visit(x)
-		switch x := x.(type) {
-		case *build.DefStmt:
-			if x.Type != nil {
-				walk(x.Type, visit)
-			}
-		case *build.TypedIdent:
-			if x.Type != nil {
-				walk(x.Type, visit)
-			}
-		}
-	})
+	build.Walk(e, func(x build.Expr, _ []build.Expr) { visit(x) })
 }
 
 func isASCII(s string) bool {
@@ -295,25 +259,10 @@ func safeToken(s *build.StringExpr) (string, bool) {
 		body = s.Token[3 : len(s.Token)-3]
 	}
 	// The conditions under which upstream reuses a token.
-	if (s.Token[0] == '"' || strings.Contains(s.Value, `"`)) && correctlyEscaped(body) {
+	if (s.Token[0] == '"' || strings.Contains(s.Value, `"`)) && build.IsCorrectEscaping(body) {
 		return "", false
 	}
 	return requote(body, triple), true
-}
-
-// correctlyEscaped is [build.IsCorrectEscaping] without its panic on a
-// backslash before a rune above U+00FF.
-func correctlyEscaped(body string) bool {
-	for i := 0; i < len(body); i++ {
-		if body[i] != '\\' {
-			continue
-		}
-		i++
-		if i < len(body) && (body[i] >= utf8.RuneSelf || !build.IsCorrectEscaping(body[i-1:i+1])) {
-			return false
-		}
-	}
-	return true
 }
 
 // quoteValue quotes a value that has no source spelling.

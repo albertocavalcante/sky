@@ -29,7 +29,7 @@ func TestRewritesOutsideBazel(t *testing.T) {
 		{"useRepoPositionalsSort", "use_repo(e, \"b\", \"a\")\n", "", ""},
 		{"formatdocstrings", "def f():\n  \"\"\"a\n\n  b\n    c\n  \"\"\"\n", "def f():\n    \"\"\"a\n\n    b\n      c\n    \"\"\"\n", "def f():\n    \"\"\"a\n\n    b\n      c\n    \"\"\"\n"},
 		{"editoctal", "x = 0644\n", "x = 0o644\n", "x = 0o644\n"},
-		{"editfloat", "x = [.5, 1.5E+3, 00.5]\n", "x = [0.5, 1.5e3, 0.5]\n", "x = [0.5, 1.5e3, 0.5]\n"},
+		{"editfloat", "x = [.5, 1.5E+3, 00.5]\n", "x = [0.5, 1.5e3, 00.5]\n", "x = [0.5, 1.5e3, 00.5]\n"},
 		{"collapseEmpty", "f(\n)\n", "f()\n", "f()\n"},
 		{"elif", "if a:\n    b()\nelse:\n    if c:\n        d()\n    else:\n        if e:\n            f()\n", "if a:\n    b()\nelif c:\n    d()\nelif e:\n    f()\n", "if a:\n    b()\nelif c:\n    d()\nelif e:\n    f()\n"},
 		{"elif with else", "if a:\n    b()\nelse:\n    if c:\n        d()\n    else:\n        e()\n", "if a:\n    b()\nelif c:\n    d()\nelse:\n    e()\n", "if a:\n    b()\nelif c:\n    d()\nelse:\n    e()\n"},

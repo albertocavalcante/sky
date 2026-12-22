@@ -28,7 +28,7 @@ func TestBuildtoolsOutputIsStable(t *testing.T) {
 		{
 			"blank line before a comment in the parameters",
 			"def f(a\n\n      # why\n):\n    pass\n",
-			"def f(\n        a,\n        # why\n        ):\n    pass\n",
+			"def f(\n        a,\n\n        # why\n):\n    pass\n",
 		},
 		{
 			"blank line after a comment",
