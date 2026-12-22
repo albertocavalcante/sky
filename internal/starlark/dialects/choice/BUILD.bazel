@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "choice.go",
         "pattern.go",
+        "project.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects/choice",
     visibility = ["//:__subpackages__"],

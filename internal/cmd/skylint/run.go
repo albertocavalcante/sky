@@ -1,21 +1,17 @@
 package skylint
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
@@ -149,15 +145,17 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	} else if source.JSON && dialectFlag == "" {
 		// The dialects describe the files, not the rules, so they also apply when
 		// a JSON file selects the rules.
-		var note string
-		table, tablePath, note, err = staticDialects(cwd)
+		// Only sky.toml counts then: a fix for the wrong dialect would damage
+		// files, so one that is not valid is an error, but no code runs.
+		found, err := choice.FindProject(cwd)
 		if err != nil {
 			cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
 			return exitError
 		}
-		if note != "" {
-			cli.Writef(stderr, "skylint: %s\n", note)
+		if found.Ignored != "" {
+			cli.Writef(stderr, "skylint: note: a JSON file selects the lint rules, so %s is not run and its dialects are not used (use --dialect, or replace it by a sky.toml)\n", found.Ignored)
 		}
+		table, tablePath = found.Table, found.Path
 	}
 	dialects, err := choice.New(dialectFlag, table, tablePath)
 	if err != nil {
@@ -411,35 +409,6 @@ func loadLintConfig(path, dir string) (*linter.Config, lintconfig.Source, *skyco
 		return project, err
 	})
 	return rules, source, project, err
-}
-
-// staticDialects returns the [dialect] table of the unified config for dir and the
-// path of that file, when a JSON file selects the rules. It never runs a Starlark
-// config. The note tells about a table that is not used. Only a TOML config that is
-// not valid is an error: a fix for the wrong dialect would damage files.
-func staticDialects(dir string) (table skyconfig.DialectConfig, path, note string, err error) {
-	paths, err := skyconfig.FindConfigs(dir)
-	if err != nil {
-		return table, "", "", err
-	}
-	for _, found := range paths {
-		if filepath.Ext(found) != ".toml" {
-			// A Starlark config cannot load other files, so the key is in its text.
-			if text, err := filekind.ReadConfigFile(found); err == nil && bytes.Contains(text, []byte("dialect")) {
-				note = fmt.Sprintf("note: a JSON file selects the lint rules, so %s is not run and its dialects are not used (use --dialect, or replace it by a sky.toml)", found)
-			}
-			continue
-		}
-		if info, err := os.Stat(found); os.IsNotExist(err) || err == nil && !info.Mode().IsRegular() {
-			continue // it holds no table: a wrong SKY_CONFIG, for example
-		}
-		project, err := skyconfig.LoadStaticConfig(found)
-		if err != nil {
-			return table, "", "", err
-		}
-		table, path = project.Dialect, found
-	}
-	return table, path, note, nil
 }
 
 // exitCodeFor maps lint results to a process exit code.
