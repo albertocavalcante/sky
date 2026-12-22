@@ -331,7 +331,7 @@ ok 5 - test_list_ops # SKIP not implemented
 - [dorny/test-reporter](https://github.com/marketplace/actions/test-reporter) - current recommended action
 - [TAP Specification](https://testanything.org/tap-version-14-specification.html)
 - [JUnit XML Format](https://github.com/testmoapp/junitxml)
-- gvy CI workflow: `/Users/adsc/dev/ws/gvy/main/.github/workflows/ci.yml`
+- [gvy CI workflow](https://github.com/albertocavalcante/gvy/blob/main/.github/workflows/ci.yml)
 
 ---
 

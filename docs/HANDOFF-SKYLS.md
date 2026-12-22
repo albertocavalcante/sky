@@ -34,7 +34,7 @@ internal/lsp/
    - 100+ LSP types - not practical to write by hand
    - Well-maintained, generated from official LSP spec
 
-3. **Reference implementation studied:** `/Users/adsc/dev/refs/starlark-lsp` (tilt-dev)
+3. **Reference implementation studied:** [tilt-dev/starlark-lsp](https://github.com/tilt-dev/starlark-lsp)
 
 ## Current State
 
