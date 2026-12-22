@@ -10,6 +10,7 @@ package checker
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -238,11 +239,19 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 			}
 		}()
 	}
+	if tab := bytes.IndexByte(parsed, '\t'); tab >= 0 && c.opts.Syntax.NoTabs {
+		defer func() { diagnostics = c.withTab(diagnostics, filename, parsed, tab) }()
+	}
 	// Parse the file
 	f, err := c.parse(filename, parsed)
 	if err != nil && c.opts.Buck2Escapes {
-		if masked := escape.Mask(parsed); !bytes.Equal(masked, parsed) {
+		if masked, mark := escape.Mask(parsed); !bytes.Equal(masked, parsed) {
 			f, err = c.parse(filename, masked)
+			defer func() {
+				for i := range diagnostics {
+					diagnostics[i].Message = escape.Unmask(diagnostics[i].Message, mark)
+				}
+			}()
 		}
 	}
 	if err != nil {
@@ -260,6 +269,20 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 	}
 
 	return c.checkParsedFile(f)
+}
+
+// withTab adds the finding for the first tab, at an offset in src.
+func (c *Checker) withTab(diagnostics []Diagnostic, filename string, src []byte, tab int) []Diagnostic {
+	pos := annotation.PositionAt(filename, src, tab)
+	diagnostics = append([]Diagnostic{{
+		Pos: pos, End: pos, Severity: SeverityError, Code: "rejected-syntax",
+		Message: "tabs are not allowed in " + cmp.Or(c.opts.Files, "this file") + ", not even in strings and comments",
+	}}, diagnostics...)
+	sortutil.ByLineColumn(diagnostics,
+		func(d Diagnostic) int { return int(d.Pos.Line) },
+		func(d Diagnostic) int { return int(d.Pos.Col) },
+	)
+	return diagnostics
 }
 
 // parse parses a file and says so if it has type annotations that it may not have.

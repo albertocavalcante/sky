@@ -9,6 +9,7 @@ package escape
 
 import (
 	"bytes"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -16,13 +17,15 @@ import (
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 )
 
-// Mask returns src with "?" for the backslash of each escape that only Buck2
+// Mask returns src with a mark for the backslash of each escape that only Buck2
 // accepts, so that go.starlark.net can parse it. Positions stay the same, but the
 // values of these strings do not. Without such an escape it returns src itself.
-func Mask(src []byte) []byte {
+// Unmask needs the mark, a control character that src does not have.
+func Mask(src []byte) (masked []byte, mark byte) {
 	if !bytes.Contains(src, []byte(`\`)) {
-		return src
+		return src, 0
 	}
+	mark = unusedMark(src)
 	tokens, _ := lexer.Lex(src)
 	out := src
 	for _, token := range tokens {
@@ -46,12 +49,35 @@ func Mask(src []byte) []byte {
 				if &out[0] == &src[0] {
 					out = bytes.Clone(src)
 				}
-				out[int(token.Span.Start)+i] = '?'
+				out[int(token.Span.Start)+i] = mark
 			}
 			i++ // The next character is no backslash of its own.
 		}
 	}
-	return out
+	return out, mark
+}
+
+// unusedMark returns a control character that src has neither as it is nor as an
+// escape.
+func unusedMark(src []byte) byte {
+	lower := bytes.ToLower(src)
+	var mark byte
+	for mark = 0x0e; mark < 0x1f; mark++ {
+		used := bytes.IndexByte(src, mark) >= 0
+		for _, form := range []string{`\x%02x`, `\%o`, `\0%o`, `\u%04x`, `\u%08x`} {
+			used = used || bytes.Contains(lower, fmt.Appendf(nil, form, mark))
+		}
+		if !used {
+			break
+		}
+	}
+	return mark
+}
+
+// Unmask returns a message about a masked file with the backslashes of the source.
+func Unmask(message string, mark byte) string {
+	quoted := fmt.Sprintf(`\x%02x`, mark) // from %q
+	return strings.NewReplacer(string(rune(mark)), `\`, quoted, `\`).Replace(message)
 }
 
 // onlyBuck2 reports whether only Buck2 accepts an escape. s starts behind its
