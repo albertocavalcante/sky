@@ -15,6 +15,18 @@ const textprotoGrammar = JSON.parse(
 	fs.readFileSync(new URL('./textproto.tmLanguage.json', import.meta.url), 'utf-8')
 );
 
+// A table wider than the page scrolls inside its own box. Browsers do not all
+// let the keyboard reach such a box, so give it a tab stop, but only while it
+// is too wide.
+const focusableWideTables = `
+const update = (table) => {
+	if (table.scrollWidth > table.clientWidth + 1) table.tabIndex = 0;
+	else table.removeAttribute('tabindex');
+};
+const observer = new ResizeObserver((entries) => entries.forEach(({ target }) => update(target)));
+document.querySelectorAll('.sl-markdown-content table').forEach((table) => observer.observe(table));
+`;
+
 export default defineConfig({
 	site: 'https://albertocavalcante.github.io',
 	base: '/sky',
@@ -74,6 +86,7 @@ export default defineConfig({
 				baseUrl: 'https://github.com/albertocavalcante/sky/edit/main/docs/website/',
 			},
 			customCss: ['./src/styles/global.css'],
+			head: [{ tag: 'script', attrs: { type: 'module' }, content: focusableWideTables }],
 			sidebar: [
 				{
 					label: 'Getting Started',
