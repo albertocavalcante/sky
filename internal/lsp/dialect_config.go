@@ -1,19 +1,21 @@
 package lsp
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
 )
 
@@ -44,6 +46,30 @@ func (p projectDialects) Classify(path string) (classifier.Classification, error
 	return p.stored(filepath.Dir(path)).Classify(path)
 }
 
+// formatKind returns the kind that skyfmt gives a document. Like skyfmt, it returns an
+// error if there is a table that was never valid.
+func (s *Server) formatKind(uri string) (filekind.Kind, error) {
+	name := documentName(uri)
+	if s.dialects == nil {
+		return formatter.DetectKind(name), nil
+	}
+	if !strings.HasPrefix(uri, "file://") {
+		// The path is not one of this file system.
+		return choice.FormatKind(classify(s.dialects.defaults, name)), nil
+	}
+	found := s.dialects.lookup(filepath.Dir(name))
+	// skyfmt also goes on beside a Starlark config, which it does not run.
+	if found.err != nil && (!isStarlarkConfig(found.key) || errors.Is(found.err, fs.ErrNotExist)) {
+		return "", found.err
+	}
+	return choice.FormatKind(classify(found.value, name)), nil
+}
+
+func isStarlarkConfig(path string) bool {
+	ext := filepath.Ext(path)
+	return ext == ".sky" || ext == ".star"
+}
+
 // SupportsDialect implements classifier.Classifier.
 func (p projectDialects) SupportsDialect(dialect string) bool {
 	return p.defaults.SupportsDialect(dialect)
@@ -56,27 +82,20 @@ func findDialects(dir string) (lintconfig.Source, error) {
 	if err != nil || len(paths) == 0 {
 		return lintconfig.Source{}, err
 	}
-	i := max(slices.IndexFunc(paths, isTOML), 0)
+	i := max(slices.IndexFunc(paths, choice.IsStatic), 0)
 	return lintconfig.Source{Path: paths[i]}, nil
 }
-
-func isTOML(path string) bool { return filepath.Ext(path) == ".toml" }
 
 var errDialectsNotRead = errors.New("the dialects are in a Starlark configuration")
 
 func loadDialects(source lintconfig.Source) (*choice.Classifier, error) {
-	if !isTOML(source.Path) {
-		// A Starlark config cannot load other files, so the key is in its text.
-		text, err := filekind.ReadConfigFile(source.Path)
-		if err == nil && bytes.Contains(text, []byte("dialect")) {
-			err = errDialectsNotRead
-		}
-		if err != nil {
-			return nil, err
+	config, err := skyconfig.LoadStaticConfig(source.Path)
+	if errors.Is(err, skyconfig.ErrStarlarkConfig) {
+		if choice.MentionsDialect(source.Path) {
+			return nil, errDialectsNotRead
 		}
 		return choice.New("", skyconfig.DialectConfig{}, "")
 	}
-	config, err := skyconfig.LoadStaticConfig(source.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +108,12 @@ func dialectProblem(path string, err error, kept bool) string {
 	case errors.Is(err, errDialectsNotRead):
 		return fmt.Sprintf("Sky does not run Starlark configurations in the editor, so it does not use the dialects of %s and goes by the file names. "+
 			"To use the same dialects everywhere, replace that file by a sky.toml.", path)
-	case errors.Is(err, fs.ErrNotExist) || path != "" && !isTOML(path):
+	case errors.Is(err, fs.ErrNotExist):
+		if os.Getenv(skyconfig.EnvConfig) == "" {
+			return "" // the file was removed after the search
+		}
+		return fmt.Sprintf("Sky cannot use the dialects of %s, the file that %s names. %v", path, skyconfig.EnvConfig, err)
+	case isStarlarkConfig(path):
 		return "" // there is no table that the user could miss
 	case kept:
 		return fmt.Sprintf("Sky cannot use the dialects of %s and keeps the last valid ones. %v", path, err)

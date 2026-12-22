@@ -45,6 +45,7 @@ cat BUILD.bazel | skyfmt
 | `-d` | Display diff instead of formatted output |
 | `--check` | Exit with non-zero status if files need formatting |
 | `-type` | Explicit file type: `build`, `bzl`, `workspace`, `module`, `default` |
+| `--dialect` | Whose files these are when the name does not say it: `bazel`, `buck2` or `starlark`. See [Choosing the dialect](#choosing-the-dialect) |
 | `-engine` | Format engine: `buildtools` (default, the upstream bazelbuild/buildtools library), `cst` (the native engine, opt-in while it is migrated) or `compare` (run both, report divergence, write nothing; cannot be combined with `-w`) |
 | `-version` | Print version and exit |
 
@@ -63,6 +64,53 @@ skyfmt automatically detects file types based on filename, but you can override 
 | `workspace` | WORKSPACE, WORKSPACE.bazel |
 | `module` | MODULE.bazel |
 | `default` | Generic Starlark files (.star, etc.) |
+
+## Choosing the dialect
+
+In a `BUILD` file, skyfmt sorts the arguments of a rule and shortens `//a/b:b` to
+`//a/b`, as Bazel projects expect. In a `BUCK` file it does neither. If your Buck2
+project uses the name `BUILD`, say so with the flag, or in `sky.toml` for the whole
+project:
+
+```bash
+skyfmt -w --dialect=buck2 .
+```
+
+```toml
+[dialect]
+default = "buck2"
+```
+
+There is one rule for each of two cases:
+
+- **With `-type`**, only the flags count, not the file name and not the table. `-type` says
+  what the file is for, and `--dialect` whose file it is. Without `--dialect` it is
+  Bazel's.
+- **Without `-type`**, the first of these decides: a name that only one tool uses, such as
+  `BUCK` or `MODULE.bazel`, then `--dialect`, then the
+  [table](/sky/reference/configuration/#dialect-configuration), then the file name.
+
+Standard input has no name, and the table is about paths, so only the flags count there. An
+editor plugin that pipes a build file of Buck2 needs both flags.
+
+| Command | Formats like |
+|---------|--------------|
+| `skyfmt BUILD` | a `BUILD` file of Bazel, or a `BUCK` file if the table says `buck2` |
+| `skyfmt --dialect=bazel BUILD` | a `BUILD` file of Bazel, whatever the table says |
+| `skyfmt --dialect=buck2 BUILD.bazel` | a `BUILD` file of Bazel, and a note says so |
+| `skyfmt -type=build BUCK` | a `BUILD` file of Bazel |
+| `skyfmt -type=build --dialect=buck2 BUILD.bazel` | a `BUCK` file |
+| `skyfmt < BUILD` | plain Starlark |
+| `skyfmt --dialect=buck2 < BUILD` | a `.bzl` file of Buck2 |
+| `skyfmt -type=build --dialect=buck2 < BUILD` | a `BUCK` file |
+| `skyfmt -type=build < BUILD` | a `BUILD` file of Bazel |
+
+With `--dialect=starlark`, all of these format like plain Starlark, except
+`BUILD.bazel` without `-type`. `--dialect` changes nothing for `-type=workspace`, `module` and `default`.
+
+skyfmt reads `sky.toml` only and never runs `config.sky`. If `sky.toml` is not valid, or
+`SKY_CONFIG` names a file that does not exist, skyfmt stops with exit code 2 and changes
+nothing. It reads no configuration with `--dialect`, with `-type` or for standard input.
 
 ## Supported File Extensions
 
@@ -199,7 +247,7 @@ skyfmt never loses a comment or joins two. If the result would do that, skyfmt r
 
 skyfmt has no style options, like `gofmt`. The Bazel corpus is compared with a pinned `buildifier`. A separate `BUCK` corpus is compared with Buck2's pinned `starlark_fmt` and configuration. Each oracle checks both engines and tracks any approved differences separately.
 
-The Buck2 oracle currently covers `BUCK` files. Buck2 `.bzl` files are not covered because skyfmt classifies `.bzl` as Bazel and has no dialect override. Plain `.star` and `.sky` files have parse and idempotence checks, but no host-specific oracle. The distinction between formatter profiles is tracked on [issue #140](https://github.com/albertocavalcante/sky/issues/140).
+The Buck2 oracle currently covers `BUCK` files. Buck2 `.bzl` files are not covered. Plain `.star` and `.sky` files have parse and idempotence checks, but no host-specific oracle. The distinction between formatter profiles is tracked on [issue #140](https://github.com/albertocavalcante/sky/issues/140).
 
 ### Running the oracle test
 

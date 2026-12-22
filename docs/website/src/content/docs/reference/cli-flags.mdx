@@ -182,6 +182,8 @@ Flags:
   -check
         exit with non-zero status if files need formatting
   -d    display diff instead of formatted output
+  -dialect dialect
+        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the file name)
   -engine string
         format engine: buildtools (default), cst, or compare
   -exclude string
@@ -198,6 +200,9 @@ File types:
   workspace  WORKSPACE files
   module     MODULE.bazel files
   default    Generic Starlark files
+
+With --type and --dialect, the type says what the file is for, and the dialect whose
+file it is: --type=build --dialect=buck2 formats like a BUCK file.
 
 Engines:
   buildtools  Upstream bazelbuild/buildtools (default, stable)

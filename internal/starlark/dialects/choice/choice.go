@@ -14,7 +14,6 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
-	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -225,10 +224,8 @@ func oneHost(name string, kind filekind.Kind) bool {
 	case filekind.KindBzl, filekind.KindUnknown:
 		return false
 	case filekind.KindStarlark:
-		_, test := predeclared.Skytest(name)
-		_, config := predeclared.SkyConfig(name)
 		generic := slices.Contains([]string{".star", ".starlark", ".sky"}, filepath.Ext(name))
-		return !generic || test || config || strings.HasSuffix(name, ".bara.sky")
+		return !generic || filekind.IsSkytest(name) || filekind.IsSkyConfig(name) || strings.HasSuffix(name, ".bara.sky")
 	}
 	return true
 }

@@ -25,13 +25,18 @@ func (s *Server) handleFormatting(ctx context.Context, params json.RawMessage) (
 		return nil, nil
 	}
 
-	// Detect the file kind from the document name with the classifier skyfmt
-	// uses, so a BUILD file is formatted as a BUILD file and the result is
-	// byte-identical to `skyfmt FILE`.
+	// Detect the file kind from the document name and the dialects of the
+	// project, like skyfmt, so the result is byte-identical to `skyfmt FILE`.
 	path := documentName(p.TextDocument.Uri)
 	s.logger.Printf("formatting: %s", path)
 
-	formatted, err := formatter.Format([]byte(doc.Content), path, formatter.DetectKind(path))
+	kind, err := s.formatKind(p.TextDocument.Uri)
+	if err != nil {
+		// The user has been told with the diagnostics.
+		s.logger.Printf("not formatting: %v", err)
+		return []protocol.TextEdit{}, nil
+	}
+	formatted, err := formatter.Format([]byte(doc.Content), path, kind)
 	if err != nil {
 		s.logger.Printf("formatting error: %v", err)
 		if errors.Is(err, formatter.ErrInvalidFormattedOutput) {

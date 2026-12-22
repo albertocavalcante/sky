@@ -310,9 +310,10 @@ fixes follow it too.
   Disabling `unused-variable` does not disable the `unused` check of skycheck.
 - **Dialects**: skyls follows the
   [`[dialect]` table](/sky/reference/configuration/#dialect-configuration) of
-  `sky.toml` for diagnostics, quick fixes, completion, hover and rename, also when a
-  `.skylint.json` selects the rules. A table that is not valid is reported, and its
-  last valid version stays. Formatting still goes by the file name, like `skyfmt`.
+  `sky.toml` for diagnostics, quick fixes, formatting, completion, hover and rename, also
+  when a `.skylint.json` selects the rules. A table that is not valid is reported, and
+  its last valid version stays. If it was never valid, or `SKY_CONFIG` names a file that
+  does not exist, the file names decide, and skyls does not format, as `skyfmt` refuses to.
 - **Dialects in `config.sky`**: skyls does not run that file. If its text contains
   `dialect`, a message says that the dialects are not used. Replace the file by a
   `sky.toml` to use them in the editor. If both exist, skyls takes the dialects from
@@ -450,7 +451,7 @@ Completion, signature help and hover know the core builtins each host has:
 
 `BUCK.v2` and `TARGETS` are not recognized file names.
 
-Formatting uses the same classifier as `skyfmt`, so formatting a document in
+Formatting uses the same file names and [dialects](/sky/reference/configuration/#dialect-configuration) as `skyfmt`, so formatting a document in
 the editor gives the same bytes as `skyfmt FILE`: a `BUILD` file is formatted
 as a BUILD file (arguments one per line, `deps` sorted), not as plain Starlark.
 The kind comes from the last path segment of the document URI, also for

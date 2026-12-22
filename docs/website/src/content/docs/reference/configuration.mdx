@@ -151,7 +151,7 @@ skylint --config=.skylint.json src/
 
 Some file names do not say which build tool reads them. Bazel and Buck2 both use
 `.bzl`, for example, and Sky takes such a file for Bazel's. `[dialect]` tells
-`skycheck` and `skylint` what your files are:
+Sky what your files are:
 
 ```toml
 [dialect]
@@ -239,14 +239,22 @@ reads the `[dialect]` table from `sky.toml`:
   or replace the file by a `sky.toml`.
 - With `--dialect`, skylint reads neither file.
 
-<Aside type="caution" title="Which tools use this table">
-`skycheck`, `skylint` and the editor (skyls) do. The editor reads the table from
-`sky.toml` only: it never runs `config.sky`, and says so if that file mentions
-`dialect`. It starts its search in the folder of the file, and the commands start in the
-directory where they run. `skyfmt`, formatting in the editor and the other tools accept
-the table, but still go by the file name.
-[Issue 456](https://github.com/albertocavalcante/sky/issues/456) tracks them.
-</Aside>
+### Which tools use it
+
+| Tool | What the dialect changes | Flag | Reads the table from |
+| ---- | ------------------------ | ---- | -------------------- |
+| `skycheck` | Known names and syntax rules | `--dialect` | `sky.toml`, `config.sky` |
+| `skylint` | Which rules and fixes apply | `--dialect` | `sky.toml`, `config.sky` |
+| `skyfmt` | Order of arguments and short labels in build files | `--dialect` | `sky.toml` |
+| skyls (editor) | All of the above, completion and hover | none | `sky.toml` |
+
+`skyfmt` and the editor never run `config.sky`. They say so if that file mentions
+`dialect`. The editor starts its search in the folder of the file, and the commands
+start in the directory where they run.
+
+The answers of `skyquery` are the same for every dialect, and `skytest`, `skydoc`,
+`skycov`, `skyrepl` and `sky-ci` do not look at it. So they have no flag. They accept a
+configuration with the table.
 
 <Aside type="caution" title="Older versions of Sky">
 Every Sky tool from before this table that reads the configuration refuses the whole
