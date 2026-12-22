@@ -176,6 +176,36 @@ func TestValidTestMetaLoads(t *testing.T) {
 	}
 }
 
+func TestMetadataNamesAnyFunctionInTheFile(t *testing.T) {
+	opts := DefaultOptions()
+	opts.TestPrefix = "check_"
+	const defs = "\nother = 1\ndef test_a(c = None):\n    pass\ndef check_b():\n    pass\n"
+	for _, tc := range []struct{ name, src, wantErr string }{
+		{"meta outside the prefix", `__test_meta__ = {"test_a": {"skip": True}}`, ""},
+		{"params outside the prefix", `__test_params__ = {"test_a": [{"x": 1}]}`, ""},
+		{"meta unknown", `__test_meta__ = {"test_gone": {"skip": True}}`, `__test_meta__: unknown test "test_gone"`},
+		{"params unknown", `__test_params__ = {"test_gone": [{"x": 1}]}`, `__test_params__: unknown test "test_gone"`},
+		{"meta not a function", `__test_meta__ = {"other": {"skip": True}}`, `__test_meta__: unknown test "other"`},
+		{"params not a function", `__test_params__ = {"other": [{"x": 1}]}`, `__test_params__: unknown test "other"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := New(opts).RunFile("prefix.star", []byte(tc.src+defs))
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error=%v, want mentioning %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Tests) != 1 || res.Tests[0].Name != "check_b" || !res.Tests[0].Passed {
+				t.Fatalf("got %+v, want only check_b to pass", res.Tests)
+			}
+		})
+	}
+}
+
 func TestJUnitDurationsUseDecimal(t *testing.T) {
 	result := &RunResult{Duration: 20750 * time.Nanosecond, Files: []FileResult{{File: "f.star", Duration: 20750 * time.Nanosecond, Tests: []TestResult{{Name: "test_a", Passed: true, Duration: 20750 * time.Nanosecond}}}}}
 	var out bytes.Buffer

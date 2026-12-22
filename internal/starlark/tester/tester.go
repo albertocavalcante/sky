@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -450,13 +449,13 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	fixtureRegistry.RegisterBuiltin("mock", NewMockFixture(r.mock))
 
 	// Extract __test_params__ for parametrized tests
-	testParams, err := r.extractTestParams(globals, testFuncs)
+	testParams, err := r.extractTestParams(globals)
 	if err != nil {
 		return nil, err
 	}
 
 	// Extract __test_meta__ for markers, skip, xfail
-	testMeta, err := r.extractTestMeta(globals, testFuncs)
+	testMeta, err := r.extractTestMeta(globals)
 	if err != nil {
 		return nil, err
 	}
@@ -752,6 +751,13 @@ func (r *Runner) findTestFunctions(globals starlark.StringDict) []string {
 	return names
 }
 
+// definesFunction reports whether the file defines a function called name. It
+// ignores the test prefix, so metadata stays valid when -prefix selects others.
+func definesFunction(globals starlark.StringDict, name string) bool {
+	_, ok := globals[name].(*starlark.Function)
+	return ok
+}
+
 // TestMeta holds metadata for a test function from __test_meta__.
 type TestMeta struct {
 	// Skip indicates the test should be skipped.
@@ -769,7 +775,7 @@ type TestMeta struct {
 // extractTestMeta extracts __test_meta__ from globals.
 // Returns a map from test name to metadata. A malformed entry is an error, but
 // an unsupported option is ignored.
-func (r *Runner) extractTestMeta(globals starlark.StringDict, testFuncs []string) (map[string]TestMeta, error) {
+func (r *Runner) extractTestMeta(globals starlark.StringDict) (map[string]TestMeta, error) {
 	result := make(map[string]TestMeta)
 	metaVal, ok := globals["__test_meta__"]
 	if !ok {
@@ -784,7 +790,7 @@ func (r *Runner) extractTestMeta(globals starlark.StringDict, testFuncs []string
 		if !ok {
 			return nil, fmt.Errorf("__test_meta__ key must be a test name string, got %s", item[0].Type())
 		}
-		if !slices.Contains(testFuncs, testName) {
+		if !definesFunction(globals, testName) {
 			return nil, fmt.Errorf("__test_meta__: unknown test %q", testName)
 		}
 		options, ok := item[1].(*starlark.Dict)
@@ -1022,7 +1028,7 @@ func (pc *paramCase) virtualName(testName string) string {
 
 // extractTestParams extracts __test_params__ from globals.
 // Returns a map from test function name to list of parameter cases.
-func (r *Runner) extractTestParams(globals starlark.StringDict, testFuncs []string) (map[string][]paramCase, error) {
+func (r *Runner) extractTestParams(globals starlark.StringDict) (map[string][]paramCase, error) {
 	result := make(map[string][]paramCase)
 	paramsVal, ok := globals["__test_params__"]
 	if !ok {
@@ -1032,16 +1038,12 @@ func (r *Runner) extractTestParams(globals starlark.StringDict, testFuncs []stri
 	if !ok {
 		return nil, fmt.Errorf("__test_params__ must be a dict, got %s", paramsVal.Type())
 	}
-	known := make(map[string]bool, len(testFuncs))
-	for _, name := range testFuncs {
-		known[name] = true
-	}
 	for _, item := range paramsDict.Items() {
 		testName, ok := starlark.AsString(item[0])
 		if !ok {
 			return nil, fmt.Errorf("__test_params__ key must be a test name string, got %s", item[0].Type())
 		}
-		if !known[testName] {
+		if !definesFunction(globals, testName) {
 			return nil, fmt.Errorf("__test_params__: unknown test %q", testName)
 		}
 		casesList, ok := item[1].(*starlark.List)
