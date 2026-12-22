@@ -16,7 +16,7 @@ A STRICT, DETERMINISTIC workflow for addressing PR review feedback in the sky mo
 4. **TEMP FILES MANDATORY** — Dump ALL API output to `/tmp/pr-<N>-*.json`
 5. **REPLY THEN RESOLVE** — Every addressed thread gets a reply AND explicit resolution
 6. **NO BROWSER** — `gh` CLI exclusively
-7. **VERIFY BEFORE COMMIT** — Run `bazel test` and `make lint` for EVERY code change </ironclad_rules>
+7. **VERIFY BEFORE COMMIT** — Run `bazel test` and `just lint` for EVERY code change </ironclad_rules>
 
 ---
 
@@ -134,7 +134,7 @@ NO EXCEPTIONS. NO SKIPPING.
 2. Cross-reference with `/tmp/pr-<PR_NUMBER>-diff.patch`
 3. Make the code change
 4. Run relevant tests: `bazel test //path/to/pkg:pkg_test`
-5. Verify build and dependencies: `make gazelle && bazel build //...`
+5. Verify build and dependencies: `just gazelle && bazel build //...`
 6. Commit: `git commit -m "fix: address review - <brief description>"`
 </action>
 
@@ -146,7 +146,7 @@ NO EXCEPTIONS. NO SKIPPING.
 </action>
 
 <action id="DEFER">
-1. Follow `/defer` workflow to create GitHub issue
+1. Open a GitHub issue with the impact, the next action and the acceptance criteria
 2. Reply: "Created #NNN to track this. Out of scope for this PR because [reason]."
 3. Resolve thread after reply
 </action>
@@ -180,7 +180,7 @@ NO EXCEPTIONS. NO SKIPPING.
 <classification>FIX</classification>
 <action>
 1. Add the import in the Go file.
-2. Run `make gazelle` to update BUILD.bazel automatically.
+2. Run `just gazelle` to update BUILD.bazel automatically.
 </action>
 <reply>"Fixed in abc123. Ran gazelle to sync BUILD files."</reply>
 </example>
@@ -252,7 +252,7 @@ gh api graphql \
 1. **GraphQL Variable Mismatch**: `addPullRequestReviewThreadReply` uses `pullRequestReviewThreadId` (mapped to `$threadId` in our query), NOT the PR ID.
 2. **Broken Syntax on Replace**: When using the `replace` tool on complex blocks (e.g., adding a new function after an existing one), ALWAYS verify that closing braces `}` of the surrounding scope are preserved.
 3. **Stale ID State**: If a review has multiple comments in one thread, ensure you are targeting the `threadId` and not just the latest `commentId`.
-4. **Bazel Build Latency**: CI might report success while your local state is dirty. Always run `make format` and `bazel test //...` before pushing.
+4. **Bazel Build Latency**: CI might report success while your local state is dirty. Always run `just format` and `bazel test //...` before pushing.
 </pitfalls>
 
 <reply_templates>
@@ -264,7 +264,8 @@ gh api graphql \
 | Deferred             | "Created #NNN to track this. [reason for deferral]"                                    |
 | Rejected             | "[Technical reasoning]. [Evidence/citation]. Happy to discuss."                        |
 | Clarification needed | "Could you clarify [specific question]? I want to make sure I address this correctly." |
-| </reply_templates>   |                                                                                        |
+
+</reply_templates>
 
 ---
 
@@ -283,8 +284,8 @@ git status
 bazel test //...
 
 # Run lint and format
-make lint
-make format
+just lint
+just format
 ```
 
 ### 4.2 Push
@@ -375,25 +376,25 @@ rm -f /tmp/pr-<PR_NUMBER>-*.json /tmp/pr-<PR_NUMBER>-*.patch
 ```markdown
 ## PR #<NUMBER> Review Summary
 
-| Metric            | Value             |
-| ----------------- | ----------------- |
-| Threads Addressed | X                 |
-| Commits Added     | Y                 |
-| Latest Commit     | `<SHORT_SHA>`     |
-| CI Status         | ✅ Pass / ❌ Fail |
-| Unresolved        | 0                 |
+| Metric            | Value         |
+| ----------------- | ------------- |
+| Threads Addressed | X             |
+| Commits Added     | Y             |
+| Latest Commit     | `<SHORT_SHA>` |
+| CI Status         | Pass / Fail   |
+| Unresolved        | 0             |
 
 ### Actions Taken
 
-#### 🛠 Fixed
+#### Fixed
 
 - `<file>:<line>`: [Brief explanation of fix] (addressed in `<SHA>`)
 
-#### ⏩ Deferred
+#### Deferred
 
 - `<file>:<line>`: Created #NNN to track [reason]
 
-#### 🚫 Rejected
+#### Rejected
 
 - `<file>:<line>`: [Technical reasoning/Citation]
 ```
