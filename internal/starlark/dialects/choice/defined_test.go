@@ -20,31 +20,31 @@ func writeDialects(t *testing.T, texts map[string]string) string {
 	return filepath.Join(dir, "sky.toml")
 }
 
-const deploy = `dialect(name = "deploy", files = ["Deployfile", "*.deploy", "*.deploy.star", "x.axl", "*.sky", "MODULE.bazel", "BUCK", "a_test.star"])
+const deploy = `dialect(name = "deploy", files = ["Deployfile", "*.deploy", "*.deploy.star", "x.axl", "*.sky", "MODULE.bazel", "BUCK", "PACKAGE", "a_test.star"])
 service: int
 `
 
 func TestDefinedDialectClaimsFiles(t *testing.T) {
 	config := writeDialects(t, map[string]string{"d.pyi": deploy, "t.pyi": `dialect(name = "tidy")`})
 	defs := []string{"d.pyi", "t.pyi"}
-	all := []string{"Deployfile", "a.deploy", "x.axl", "a.deploy.star", "x.sky", "b.star", "x.bzl", "MODULE.bazel", "BUCK", "a_test.star", "config.sky", "x.skyi", "x.plz"}
+	all := []string{"Deployfile", "a.deploy", "x.axl", "a.deploy.star", "x.sky", "b.star", "x.bzl", "MODULE.bazel", "BUCK", "a_test.star", "config.sky", "x.skyi", "x.plz", "PACKAGE"}
 	for _, tt := range []struct {
 		flag  string
 		table table
 		// want holds the dialect of each name of all.
 		want string
 	}{
-		{"", table{Definitions: defs}, "deploy deploy deploy deploy deploy starlark bazel bazel buck2 starlark starlark starlark starlark"},
+		{"", table{Definitions: defs}, "deploy deploy deploy deploy deploy starlark bazel bazel deploy starlark starlark starlark starlark deploy"},
 		// A name that only the dialect uses is not open to other choices.
-		{"starlark", table{Definitions: defs}, "deploy deploy deploy starlark starlark starlark starlark bazel buck2 starlark starlark starlark starlark"},
-		{"tidy", table{Definitions: defs}, "deploy deploy deploy tidy tidy tidy tidy bazel buck2 starlark starlark starlark starlark"},
+		{"starlark", table{Definitions: defs}, "deploy deploy deploy starlark starlark starlark starlark bazel deploy starlark starlark starlark starlark deploy"},
+		{"tidy", table{Definitions: defs}, "deploy deploy deploy tidy tidy tidy tidy bazel deploy starlark starlark starlark starlark deploy"},
 		// The patterns decide, and other files are as without the flag.
-		{"deploy", table{Definitions: defs}, "deploy deploy deploy deploy deploy starlark bazel bazel buck2 starlark starlark starlark starlark"},
-		{"deploy", table{Definitions: defs, Default: "tidy"}, "deploy deploy deploy deploy deploy tidy tidy bazel buck2 starlark starlark starlark starlark"},
-		{"deploy", table{Definitions: defs, Rules: rules("*.star *.bzl *.plz", "tidy")}, "deploy deploy deploy deploy deploy tidy tidy bazel buck2 starlark starlark starlark tidy"},
-		{"", table{Definitions: defs, Default: "tidy"}, "deploy deploy deploy deploy deploy tidy tidy bazel buck2 starlark starlark starlark starlark"},
-		{"", table{Definitions: defs, Rules: rules("*.star *.bzl *.plz", "tidy")}, "deploy deploy deploy tidy deploy tidy tidy bazel buck2 starlark starlark starlark tidy"},
-		{filepath.Join(filepath.Dir(config), "t.pyi"), table{Definitions: defs[:1]}, "deploy deploy deploy tidy tidy tidy tidy bazel buck2 starlark starlark starlark starlark"},
+		{"deploy", table{Definitions: defs}, "deploy deploy deploy deploy deploy starlark bazel bazel deploy starlark starlark starlark starlark deploy"},
+		{"deploy", table{Definitions: defs, Default: "tidy"}, "deploy deploy deploy deploy deploy tidy tidy bazel deploy starlark starlark starlark starlark deploy"},
+		{"deploy", table{Definitions: defs, Rules: rules("*.star *.bzl *.plz", "tidy")}, "deploy deploy deploy deploy deploy tidy tidy bazel deploy starlark starlark starlark tidy deploy"},
+		{"", table{Definitions: defs, Default: "tidy"}, "deploy deploy deploy deploy deploy tidy tidy bazel deploy starlark starlark starlark starlark deploy"},
+		{"", table{Definitions: defs, Rules: rules("*.star *.bzl *.plz", "tidy")}, "deploy deploy deploy tidy deploy tidy tidy bazel deploy starlark starlark starlark tidy deploy"},
+		{filepath.Join(filepath.Dir(config), "t.pyi"), table{Definitions: defs[:1]}, "deploy deploy deploy tidy tidy tidy tidy bazel deploy starlark starlark starlark starlark deploy"},
 	} {
 		c := mustNew(t, tt.flag, tt.table, config)
 		var got []string
@@ -92,7 +92,7 @@ func TestFlagFileWins(t *testing.T) {
 // A file that the user names gets the dialect of the flag, whatever its name is. This is
 // the same for a path and for a name.
 func TestNamedFiles(t *testing.T) {
-	config := writeDialects(t, map[string]string{"d.pyi": deploy, "BUILD": "", "BUCK": "", "a.txt": "", "b.star": "", "c.star": ""})
+	config := writeDialects(t, map[string]string{"d.pyi": strings.Replace(deploy, `"BUCK", `, "", 1), "BUILD": "", "BUCK": "", "a.txt": "", "b.star": "", "c.star": ""})
 	dir := filepath.Dir(config)
 	paths := []string{dir, filepath.Join(dir, "BUILD"), filepath.Join(dir, "sub", "..", "BUCK"), filepath.Join(dir, "*.txt"), filepath.Join(dir, "b.star"), filepath.Join(dir, "gone")}
 	for _, flag := range []string{"deploy", filepath.Join(dir, "d.pyi")} {
@@ -114,14 +114,14 @@ func TestNamedFiles(t *testing.T) {
 }
 
 func TestWarnings(t *testing.T) {
-	config := writeDialects(t, map[string]string{"d.pyi": `dialect(name = "d", files = ["BUCK", "*_test.star",
-  "MODULE.bazel", "*.star", "BUILD", "?.skyi", "Tiltfile", "*.d", "config.sky"])
+	config := writeDialects(t, map[string]string{"d.pyi": `dialect(name = "d", files = ["x.bxl", "*_test.star",
+  "MODULE.bazel", "*.star", "BUILD", "?.skyi", "Tiltfile", "*.d", "config.sky", "BUCK", "PACKAGE"])
 class Env: ...`})
 	path := filepath.Join(filepath.Dir(config), "d.pyi")
 	want := []string{
 		path + ":3:7: class Env is a type that nothing uses",
-		path + `:1:30: file pattern "BUCK" has no effect: files with such a name always belong to buck2`,
-		path + `:1:38: file pattern "*_test.star" has no effect: files with such a name always belong to Sky itself`,
+		path + `:1:30: file pattern "x.bxl" has no effect: files with such a name always belong to buck2`,
+		path + `:1:39: file pattern "*_test.star" has no effect: files with such a name always belong to Sky itself`,
 		path + `:2:3: file pattern "MODULE.bazel" has no effect: files with such a name always belong to bazel`,
 		path + `:2:38: file pattern "?.skyi" has no effect: files with such a name always belong to Sky itself`,
 		path + `:2:67: file pattern "config.sky" has no effect: files with such a name always belong to Sky itself`,
@@ -214,7 +214,7 @@ func TestDefinedDialectErrors(t *testing.T) {
 func TestIsSource(t *testing.T) {
 	config := writeDialects(t, map[string]string{"d.pyi": deploy})
 	c := mustNew(t, "", table{Definitions: []string{"d.pyi"}}, config)
-	for name, want := range map[string]bool{"a.deploy": true, "Deployfile": true, "a.bzl": true, "a.py": false, "d.pyi": false} {
+	for name, want := range map[string]bool{"a.deploy": true, "Deployfile": true, "a.bzl": true, "a.py": false, "d.pyi": false, "p/PACKAGE": true, "p/BUCK_TREE": false} {
 		if got := c.IsSource(name); got != want {
 			t.Errorf("%s: %v", name, got)
 		}
@@ -237,7 +237,7 @@ func TestNeedsTable(t *testing.T) {
 // answer of the one before away.
 func TestOrder(t *testing.T) {
 	config := writeDialects(t, map[string]string{
-		"d.pyi":    `dialect(name = "deploy", files = ["Deployfile", "*.bzl", "BUILD", "MODULE.bazel"])`,
+		"d.pyi":    `dialect(name = "deploy", files = ["Deployfile", "*.bzl", "BUILD", "MODULE.bazel", "BUCK", "PACKAGE"])`,
 		"only.pyi": `dialect(name = "deploy", files = ["Deployfile"])`,
 		"f.pyi":    `dialect(name = "flag", files = ["*.bzl", "BUILD"])`,
 		"g.pyi":    `dialect(name = "flag", files = ["*.other"])`,
@@ -258,6 +258,13 @@ func TestOrder(t *testing.T) {
 		{"all.pyi", table{Definitions: defs, Rules: rule}, "buck/Deployfile", "deploy definition d.pyi"},
 		{buck2, table{Definitions: defs, Rules: rule}, "both/Deployfile", "deploy definition d.pyi"},
 		{"", table{Definitions: defs, Rules: rule, Default: buck2}, "both/Deployfile", "deploy definition d.pyi"},
+		// A definition can take the names of Buck2's build files, also below .buckconfig.
+		{"", table{Definitions: defs, Rules: rule, Default: bazel}, "buck/BUCK", "deploy definition d.pyi"},
+		{buck2, table{Definitions: defs}, "buck/BUCK", "deploy definition d.pyi"},
+		{"", table{Definitions: defs, Rules: rule, Default: bazel}, "buck/PACKAGE", "deploy definition d.pyi"},
+		{buck2, table{Definitions: defs}, "buck/PACKAGE", "deploy definition d.pyi"},
+		{"all.pyi", table{}, "buck/BUCK", "buck2 name"},
+		{"", table{Definitions: []string{"only.pyi"}}, "buck/PACKAGE", "buck2 marker buck/.buckconfig"},
 		{"f.pyi", table{Definitions: defs, Rules: rule, Default: buck2}, "buck/a.bzl", "flag flag"},
 		{"all.pyi", table{Definitions: defs, Rules: rule, Default: buck2}, "both/a.bzl", "flag flag"},
 		{starlark, table{Definitions: defs, Rules: rule, Default: buck2}, "both/a.bzl", "starlark flag"},

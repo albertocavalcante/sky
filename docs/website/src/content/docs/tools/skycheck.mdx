@@ -209,8 +209,8 @@ files; skycheck does not enforce every `.scl` syntax restriction.
 A misspelt name gets a suggestion drawn from the predeclared names, the
 core builtins and the file's own names, such as
 `undefined: cc_libary (did you mean cc_library?)`. Plain Starlark files get no host names: hosts such as Tilt
-or Copybara are not recognized from the file name, so pass their names with
-`--predeclared`.
+or Copybara are not built in. [Describe the tool in a file](/sky/reference/dialect-files/), or pass
+its names with `--predeclared`.
 
 ### Choosing the dialect
 

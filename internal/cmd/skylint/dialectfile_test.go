@@ -91,6 +91,24 @@ func TestDefinitionEndsTheDoubt(t *testing.T) {
 	}
 }
 
+// A dialect file can take the names of Buck2's build files, in a Buck2 project too.
+func TestDialectFileClaimsBuck2Names(t *testing.T) {
+	enterTree(t, map[string]string{
+		"d.pyi": `dialect(name = "deploy", files = ["BUCK", "PACKAGE"])`, ".buckconfig": "", "BUCK": "", "PACKAGE": "",
+		"sky.toml": "[dialect]\ndefinitions = [\"d.pyi\"]\n",
+	})
+	for _, args := range [][]string{{"."}, {"BUCK", "PACKAGE"}, {"--dialect=buck2", "."}} {
+		_, stdout, stderr := lint(append([]string{"--format=json"}, args...)...)
+		var report struct{ Dialects []classifier.FileDialect }
+		if err := json.Unmarshal([]byte(stdout), &report); err != nil {
+			t.Fatal(err, stderr)
+		}
+		if len(report.Dialects) != 2 || report.Dialects[0].Dialect != "deploy" || report.Dialects[1].Dialect != "deploy" {
+			t.Errorf("%q: %+v", args, report.Dialects)
+		}
+	}
+}
+
 // skylint and skycheck give the same dialects and the same reasons.
 func TestSameDialectsAsSkycheck(t *testing.T) {
 	enterTree(t, map[string]string{

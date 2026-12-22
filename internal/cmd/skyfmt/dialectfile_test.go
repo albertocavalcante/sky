@@ -87,3 +87,23 @@ func TestDialectFileKeepsLoadsInPlace(t *testing.T) {
 		}
 	}
 }
+
+// A dialect file can take the names of Buck2's build files. They are then no build
+// files, so a load stays where it is.
+func TestDialectFileClaimsBuck2Names(t *testing.T) {
+	const source, clean = "x=1\nload(\"b\", \"c\")\n", "x = 1\n\nload(\"b\", \"c\")\n"
+	for _, args := range [][]string{{"."}, {"BUCK", "PACKAGE"}, {"--dialect=deploy", "."}, {"--dialect=deploy", "BUCK", "PACKAGE"}} {
+		enter(t, map[string]string{
+			"d.pyi": "dialect(name = \"deploy\", files = [\"BUCK\", \"PACKAGE\"])\n", ".buckconfig": "", "BUCK": source, "PACKAGE": source,
+			"sky.toml": "[dialect]\ndefinitions = [\"d.pyi\"]\n",
+		})
+		if code, _, stderr := skyfmt("", append([]string{"-w"}, args...)...); code != exitOK {
+			t.Fatalf("%q: code %d, %s", args, code, stderr)
+		}
+		for _, name := range []string{"BUCK", "PACKAGE"} {
+			if got, err := os.ReadFile(name); err != nil || string(got) != clean {
+				t.Errorf("%q: %s: %q, %v", args, name, got, err)
+			}
+		}
+	}
+}

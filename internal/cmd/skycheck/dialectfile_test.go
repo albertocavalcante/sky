@@ -55,6 +55,29 @@ func TestDialectFileInConfig(t *testing.T) {
 	}
 }
 
+// A dialect file can take the names of Buck2's build files, in a Buck2 project too. The
+// result is the same for a directory and for files that the user names.
+func TestDialectFileClaimsBuck2Names(t *testing.T) {
+	files := map[string]string{
+		"deploy.pyi": strings.Replace(deployFile, `"*.deploy"`, `"BUCK", "PACKAGE"`, 1), ".buckconfig": "",
+		"BUCK": deployUse, "PACKAGE": deployUse, "p/BUCK_TREE": "",
+		"sky.toml": "[dialect]\ndefinitions = [\"deploy.pyi\"]\n",
+	}
+	want := sorted(slices.Concat(ofFile("BUCK"), ofFile("PACKAGE")))
+	for _, args := range [][]string{nil, {"--dialect=buck2"}, {"--dialect=deploy"}, {"--dialect=./deploy.pyi"}} {
+		if got := sorted(checkTree(t, files, args...)); !slices.Equal(got, want) {
+			t.Errorf("%q:\ngot  %q\nwant %q", args, got, want)
+		}
+	}
+	for _, name := range []string{"BUCK", "PACKAGE"} {
+		var out, errOut bytes.Buffer
+		RunWithIO(context.Background(), []string{name}, nil, &out, &errOut)
+		if !strings.Contains(out.String(), "undefined: servce") || strings.Count(out.String(), name+":") != len(deployFindings) || errOut.Len() != 0 {
+			t.Errorf("%s: %s%s", name, out.String(), errOut.String())
+		}
+	}
+}
+
 func TestDialectFileInFlag(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "deploy.pyi")
 	if err := os.WriteFile(outside, []byte(deployFile), 0o600); err != nil {
@@ -86,7 +109,7 @@ func TestDialectFileInFlag(t *testing.T) {
 
 // A probable mistake in a dialect file is shown and does not change the result.
 func TestDialectFileWarnings(t *testing.T) {
-	checkTree(t, map[string]string{"d.pyi": "dialect(name = \"d\", files = [\"BUCK\"])\nclass Env: ...", "a.star": "x = 1\n"})
+	checkTree(t, map[string]string{"d.pyi": "dialect(name = \"d\", files = [\"MODULE.bazel\"])\nclass Env: ...", "a.star": "x = 1\n"})
 	for _, tt := range []struct {
 		args string
 		want int

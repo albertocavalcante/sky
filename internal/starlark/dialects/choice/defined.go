@@ -140,8 +140,8 @@ func (c *Classifier) checkName(name string) error {
 func builtIn(dialect string) bool { return slices.Contains(Names(), dialect) }
 
 // settled classifies a file whose name alone decides: one that Sky knows, or one that
-// a dialect file claims. A dialect file cannot claim the names of Bazel, Buck2 and
-// Sky's own files. General names such as *.star are left to the choices of the user.
+// a dialect file claims. A dialect file cannot claim the names that are owned, such as
+// MODULE.bazel and Sky's own files. General names such as *.star are left to the choices of the user.
 func (c *Classifier) settled(base string, class classifier.Classification) (classifier.Classification, bool) {
 	if owned(base, class) {
 		return class, true
@@ -157,9 +157,9 @@ func (c *Classifier) settled(base string, class classifier.Classification) (clas
 
 // owned reports whether a file with this name always belongs to Bazel, Buck2 or Sky.
 // Other hosts, which Sky only knows by the names of their files, can have a dialect
-// file.
+// file. BUCK and PACKAGE are Buck2's too, but another tool can use such plain names.
 func owned(base string, class classifier.Classification) bool {
-	return oneHost(base, class.FileKind) &&
+	return oneHost(base, class.FileKind) && class.FileKind != filekind.KindBUCK &&
 		(class.Dialect != starlark || class.FileKind == filekind.KindSkyI || filekind.IsSkytest(base) || filekind.IsSkyConfig(base))
 }
 

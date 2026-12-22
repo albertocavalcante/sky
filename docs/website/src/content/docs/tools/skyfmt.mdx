@@ -112,7 +112,9 @@ With `--dialect=starlark`, all of these format like plain Starlark, except
 
 skyfmt reads `sky.toml` only and never runs `config.sky`. If `sky.toml` is not valid, or
 `SKY_CONFIG` names a file that does not exist, skyfmt stops with exit code 2 and changes
-nothing. It reads no configuration with `--dialect`, with `-type` or for standard input.
+nothing. It reads no configuration with `--dialect`, with `-type` or for standard input, unless
+`--dialect` names a dialect that `sky.toml` can define. So with `--dialect=buck2`, a
+`BUCK` file is Buck2's even if a definition lists it.
 
 ## Supported File Extensions
 

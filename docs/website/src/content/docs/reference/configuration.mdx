@@ -172,11 +172,13 @@ describes, see [Describe your own dialect](/sky/reference/dialect-files/):
 definitions = ["sky/tilt.pyi"]
 ```
 
-The first of these that has an answer decides, in every tool and in the editor:
+The first of these that has an answer decides, in every tool and in the editor. One
+exception: `skyfmt` reads no table, and so no definitions, if `--dialect` has one of the
+three built-in names.
 
 | Order | What decides | Example |
 | ----- | ------------ | ------- |
-| 1 | A name that only one tool uses, or that a definition lists | `MODULE.bazel` is Bazel's, `BUCK` is Buck2's, `Tiltfile` is Tilt's with the definition above |
+| 1 | A name that only one tool uses, or that a definition lists | `MODULE.bazel` is Bazel's, `BUCK` is Buck2's unless a definition lists it, `Tiltfile` is Tilt's with the definition above |
 | 2 | The `--dialect` flag. One from a definition with `files` [applies to those](/sky/reference/dialect-files/) and to files that you name | `skylint --dialect=buck2 .` |
 | 3 | The first rule that matches the path | `third_party/bazel/defs.bzl` above |
 | 4 | A definition that lists a general name, such as `*.star` or `*.bzl` | Any `.star` file without a rule |
@@ -223,7 +225,7 @@ each directory above, and the first directory with one of them decides:
 - Only the existence of these files counts. Sky does not read them, and a directory of that
   name does not count.
 - `PACKAGE` and `BUCK_TREE` files are Buck2's in the first case. In the others they are not
-  Starlark files.
+  Starlark files, unless a flag, a rule, `default` or a definition says so.
 - The path as you give it counts, also when a directory on it is a symbolic link.
 
 ### Why a file has its dialect

@@ -216,9 +216,10 @@ A name that only your tool uses, such as `Deployfile`, belongs to the dialect th
 lists it, whatever another flag says. General names, such as `*.star` or `*.bzl`, can
 belong to anyone. There, the flag and the rules in `sky.toml` come first, but the pattern wins over
 `default` and over project files such as `.buckconfig` or `MODULE.bazel`. A pattern
-cannot claim the names of Bazel, Buck2 and Sky itself, such as `MODULE.bazel`, `BUCK`
-or `*_test.star`. skycheck and skylint print a warning for such a pattern. To check one
-of these files anyway, name it: `skycheck --dialect=deploy BUCK`. See [Dialect
+can also claim `BUCK` and `PACKAGE`, which are Buck2's otherwise. It cannot claim the
+other names of Bazel, Buck2 and Sky itself, such as `MODULE.bazel`, `*.bxl` or
+`*_test.star`. skycheck and skylint print a warning for such a pattern. To check one
+of these files anyway, name it: `skycheck --dialect=deploy MODULE.bazel`. See [Dialect
 configuration](/sky/reference/configuration/#dialect-configuration) for the whole order.
 
 ## Safety and limits
