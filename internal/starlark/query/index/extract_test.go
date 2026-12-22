@@ -97,6 +97,22 @@ func TestExtractDefs(t *testing.T) {
 			wantDoc:    "",
 		},
 		{
+			// Type annotations are an extension, not in the Starlark spec.
+			name: "function with type annotations",
+			content: `def typed(a: int, b: int = 2, c = 3, *args: int, d: list[str], **kwargs: int) -> int:
+    pass`,
+			wantDefs:   1,
+			wantName:   "typed",
+			wantParams: []string{"a", "b", "c", "*args", "d", "**kwargs"},
+		},
+		{
+			name:       "function with keyword-only params",
+			content:    "def f(a, *, b):\n    pass",
+			wantDefs:   1,
+			wantName:   "f",
+			wantParams: []string{"a", "b"},
+		},
+		{
 			name: "function with docstring",
 			content: `def documented(ctx):
     """This is the docstring."""
@@ -344,6 +360,18 @@ C = 3`,
 			content:     `[A, B] = [1, 2]`,
 			wantAssigns: 2,
 			wantNames:   []string{"A", "B"},
+		},
+		{
+			name:        "parentheses",
+			content:     "(A) = 1\n(B, (C)) = 1, 2",
+			wantAssigns: 3,
+			wantNames:   []string{"A", "B", "C"},
+		},
+		{
+			name:        "type annotation", // an extension, not in the Starlark spec
+			content:     `X: int = 1`,
+			wantAssigns: 1,
+			wantNames:   []string{"X"},
 		},
 	}
 

@@ -52,23 +52,8 @@ func extractParams(params []build.Expr) []string {
 	var names []string
 
 	for _, param := range params {
-		switch p := param.(type) {
-		case *build.Ident:
-			names = append(names, p.Name)
-		case *build.AssignExpr:
-			// Default value parameter: name = default
-			if ident, ok := p.LHS.(*build.Ident); ok {
-				names = append(names, ident.Name)
-			}
-		case *build.UnaryExpr:
-			// *args or **kwargs
-			if ident, ok := p.X.(*build.Ident); ok {
-				if p.Op == "*" {
-					names = append(names, "*"+ident.Name)
-				} else if p.Op == "**" {
-					names = append(names, "**"+ident.Name)
-				}
-			}
+		if name, op := build.GetParamName(param); name != "" { // it is empty for a lone *
+			names = append(names, op+name)
 		}
 	}
 
@@ -262,6 +247,10 @@ func AssignmentIdentifiers(expr build.Expr) []*build.Ident {
 	switch e := expr.(type) {
 	case *build.Ident:
 		return []*build.Ident{e}
+	case *build.TypedIdent: // "a: int = 1", an extension that is not in the Starlark spec
+		return AssignmentIdentifiers(e.Ident)
+	case *build.ParenExpr:
+		return AssignmentIdentifiers(e.X)
 	case *build.TupleExpr:
 		// Tuple unpacking: a, b = ...
 		var names []*build.Ident
