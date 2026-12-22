@@ -68,6 +68,9 @@ func TestRestOfFileWithEscapes(t *testing.T) {
 		{"def f(x: strr = \"\\d\"):\n    return x\n", []string{"1:10 warning unknown-name: undefined: strr (did you mean str?)"}},
 		{"X = \"\\d\" + \"\\400\"\n", []string{`1:12 error parse-error: non-ASCII octal escape \400 (use \u0100 for the UTF-8 encoding of U+0100)`}},
 		{"X = \"\\d\"\nY = = 1\n", []string{"2:5 error parse-error: got '=', want primary expression"}},
+		// An f-string is the error, not the escape in it.
+		{"X = f\"\\d\"\n", []string{"1:10 error parse-error: got string literal, want newline"}},
+		{"X = fr'\\d'\n", []string{"1:11 error parse-error: got string literal, want newline"}},
 		{"Y = = 1\nX = \"\\d\"\n", []string{"1:5 error parse-error: got '=', want primary expression"}},
 	} {
 		if got := check(t, opts, tc.src); !slices.Equal(got, tc.want) {

@@ -1,6 +1,7 @@
 package formatter_test
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
@@ -74,6 +75,11 @@ func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
 		// Dialect-specific examples remain covered by the oracle corpus.
 		options := syntax.FileOptions{Types: syntax.TypesParseOnly}
 		_, perr = options.Parse(path, data, 0)
+		if perr == nil && bytes.IndexByte(data, 0) >= 0 {
+			// Both oracles stop reading at a NUL in a comment, so they say
+			// nothing about the rest of the file.
+			perr = errors.New("NUL byte")
+		}
 	}
 
 	if perr != nil {

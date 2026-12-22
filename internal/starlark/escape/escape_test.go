@@ -30,6 +30,7 @@ func TestMask(t *testing.T) {
 		`"\d" + f(a = "\w", *b)`:   `"?d" + f(a = "?w", *b)`,
 		"\"\"\"\\d\n\\x85\"\"\"\n": "\"\"\"?d\n?x85\"\"\"\n",
 		`"\d`:                      `"?d`,
+		`f"\d{a}\n" + fr'\d'`:      `f"?d{a}\n" + fr'?d'`,
 		``:                         ``,
 	} {
 		if got := string(escape.Mask([]byte(src))); got != want {
