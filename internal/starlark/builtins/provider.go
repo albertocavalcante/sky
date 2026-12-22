@@ -238,7 +238,8 @@ type Environment struct {
 	Types TypeSyntax
 }
 
-// TypeSyntax says which type annotations, such as "x: int", a host accepts.
+// TypeSyntax says which type annotations, such as "x: int", a host accepts. Extension,
+// not in the Starlark spec: see package annotation.
 type TypeSyntax int
 
 const (

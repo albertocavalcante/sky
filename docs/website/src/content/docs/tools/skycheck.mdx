@@ -238,8 +238,9 @@ characters with these numbers. In Bazel and plain Starlark files they are a
 
 ### Type annotations
 
-Buck2 and newer Bazel files can say what type a value has. skycheck accepts that where
-the build tool does:
+Buck2 and newer Bazel files can say what type a value has. This is an extension: it is not
+in the Starlark spec, only [proposed](https://github.com/bazelbuild/starlark/pull/362).
+skycheck accepts it where the build tool does:
 
 ```python
 load(":info.bzl", "ToolInfo")
@@ -261,7 +262,8 @@ In both, a loaded symbol that only a type uses counts as used, and skycheck does
 compare values with their types.
 
 **Bazel** accepts annotations by default since 8.8.0 and 9.0.0. Older versions refuse
-them, which skycheck does not report, because it does not know your version. By default
+them, and 9.0.0 and 9.2.0 refuse some, such as `list[int]` in a function signature.
+skycheck does not report that, because it does not know your version. By default
 Bazel ignores the types: any expression will do, and the names in it need not exist, so
 skycheck does not report them either. It also reads `x: int` without a value,
 `type Names = list[str]`, `def first[T](x: list[T]) -> T` and `cast(int, x)`. As in

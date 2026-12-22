@@ -1,10 +1,11 @@
-// Package annotation reads type annotations in Starlark source. The parser of
+// Package annotation reads type annotations. They are an extension, not in the Starlark
+// spec: proposed in https://github.com/bazelbuild/starlark/pull/362. The parser of
 // go.starlark.net knows only a part of their syntax, and its resolver knows none.
 //
 // An annotation stands behind a parameter ("x: int"), a parameter list
 // ("-> int") or the target of an assignment ("x: int = 1").
 //
-// Two implementations have them, with different rules:
+// Two implementations have them, with different rules and syntax:
 //
 //   - starlark-rust, of Buck2, accepts only what is a type: see parser_rd.rs and
 //     type_expr.rs in starlark-rust/starlark_syntax/src/syntax of facebook/buck2 at
