@@ -142,7 +142,7 @@ func TestFormatWithoutRewritingChangedQuotes(t *testing.T) {
 }
 
 func TestFormatWithoutRewritingRestoresTree(t *testing.T) {
-	const src = "load('a', 'é', b = 'ü')\nx = 'é'\ny = '''a\\\r\nb'''\n"
+	const src = "load('a', 'é', b = 'ü')\nx = 'é'\ny = '''a\\\r\nb'''\nz = (a), (not  # why\n    b)\nw = (c,  # d\n    e)\n"
 	f := parse(t, src)
 	first := printer.FormatWithoutRewriting(f)
 	if !reflect.DeepEqual(f, parse(t, src)) {
@@ -179,6 +179,15 @@ func TestFormatDocstringIndentation(t *testing.T) {
 	want := "def f():\n    if a:\n        pass\n    elif b:\n        " + fmt.Sprintf(def, "        ")
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Upstream removes the parentheses in build files, and 1.x is not valid.
+func TestFormatNumberAttributes(t *testing.T) {
+	for _, src := range []string{"x = (1).y\n", "x = 1.5.y\n", "x = f((0x1).y.z)\n"} {
+		if got := formatAs(t, build.TypeBuild, src); got != src {
+			t.Errorf("got %q, want %q", got, src)
+		}
 	}
 }
 

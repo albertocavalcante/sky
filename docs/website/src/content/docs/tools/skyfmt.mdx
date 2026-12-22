@@ -264,7 +264,7 @@ cat script.star | skyfmt -type=default
 
 ## Compatibility with buildifier
 
-Files with comments inside a multiline conditional expression use the trivia-aware CST formatter to preserve comment attachment and stable output. This path checks the conditional's tokens and comment ownership, and compares the surrounding result using the ordinary formatter. It refuses an unverified rewrite; its layout normalization may be more limited.
+buildifier prints `a if b else c` on one line and moves comments that are between its operands. skyfmt keeps such a conditional as it is written and changes only its indentation. If the comments are inside brackets, as in `a if b else [...]`, or outside the conditional, the ordinary formatting applies. The rest of the file is formatted as usual. If a comment of a conditional would still move, skyfmt formats the file with the CST engine. If that fails too, it refuses the file and names the line.
 
 skyfmt moves and sorts `load` statements only in files of Bazel and Buck2. These load all files before they run the first statement. In other files, such as a `Tiltfile`, `copy.bara.sky` or `.star`, a `load` runs where it stands. There, skyfmt changes only the layout, quotes and the spelling of numbers, and refuses a result in which the code or its order changed. On standard input, use `-type` to say that a file is Bazel's.
 

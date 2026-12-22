@@ -1,7 +1,9 @@
 package formatter_test
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -73,17 +75,57 @@ func TestDefaultFormatsFully(t *testing.T) {
 	}
 }
 
-// The full formatter breaks a file with a comment in an index. Neither the CST
-// engine nor an error of go.starlark.net may hide that.
+// brokenEngine is a full formatter with a bug: its output is invalid.
+type brokenEngine struct{}
+
+func (brokenEngine) Name() string { return "broken" }
+
+func (brokenEngine) Format(src []byte, path string, _ filekind.Kind) ([]byte, error) {
+	if bytes.ContainsRune(src, '\r') {
+		return nil, errors.New("cannot read " + path)
+	}
+	return nil, formatter.ErrInvalidFormattedOutput
+}
+
+// Neither the CST engine nor an error of go.starlark.net may hide that the full
+// formatter breaks a file.
 func TestDefaultReportsInvalidOutput(t *testing.T) {
-	for _, src := range []string{
-		"x[1, # d\n2]\n",
-		"x[010, # d\n2]\n",      // go.starlark.net refuses 010
-		"y = 1\rx[1, # d\n2]\n", // buildtools reads it only with clean line ends
+	defer func(e formatter.Engine) { formatter.Buildtools = e }(formatter.Buildtools)
+	for _, tc := range []struct {
+		engine formatter.Engine
+		src    string
+	}{
+		{formatter.Buildtools, "x = not {1}\ny=2\n"}, // go.starlark.net cannot check {1}
+		{brokenEngine{}, "x = 010\n"},                // go.starlark.net refuses 010
+		{brokenEngine{}, "y = 1\rx = 1\n"},           // readable only with clean line ends
 	} {
-		got := formatDefault(src, filekind.KindStarlark)
+		formatter.Buildtools = tc.engine
+		got := formatDefault(tc.src, filekind.KindStarlark)
 		if !errors.Is(got.Err, formatter.ErrInvalidFormattedOutput) || got.Formatted != nil || got.Note != "" {
-			t.Errorf("%q: got %q, note %q (%v)", src, got.Formatted, got.Note, got.Err)
+			t.Errorf("%q: got %q, note %q (%v)", tc.src, got.Formatted, got.Note, got.Err)
+		}
+	}
+}
+
+// Neither a comment in a conditional nor the check of not changes how a file with
+// tabs is cleaned.
+func TestDefaultFormatsLightlyWithConditional(t *testing.T) {
+	for _, body := range []string{
+		"\tx = (a%s\n\t\tif b  # one\n\t\telse  c)  # two\n",
+		"\tx = [%s\n\t\ta if not  b else [\n\t\t\t# why\n\t\t\tc],\n\t]\n",
+		"\tx = (not  a) == b%s\n",
+		"\tx = (a), (not  # why\n\t\tb)%s\n",
+	} {
+		src := "def f(a):\n" + fmt.Sprintf(body, "  ") + "\n\n\n\ny=1\n"
+		want := "def f(a):\n" + fmt.Sprintf(body, "") + "\n\ny=1\n"
+		for _, src := range []string{src, want} {
+			got := formatDefault(src, filekind.KindStarlark)
+			if got.Err != nil || string(got.Formatted) != want {
+				t.Errorf("got %q (%v), want %q", got.Formatted, got.Err, want)
+			}
+			if !strings.HasSuffix(got.Note, "cannot read tab indentation") || got.Engine != "cst" {
+				t.Errorf("%q: note %q, engine %s", src, got.Note, got.Engine)
+			}
 		}
 	}
 }
