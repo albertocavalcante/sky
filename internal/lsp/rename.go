@@ -16,6 +16,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
 // Starlark keywords that cannot be renamed
@@ -138,10 +139,7 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 		importers := s.knownRenameImporters(ctx, path, exported)
 		message := fmt.Sprintf("cannot rename %q: workspace-wide references cannot be verified", word)
 		if def, ok := target.scope.(*build.DefStmt); ok && namedParam(def, target.name) {
-			s.mu.RLock()
-			root := s.rootURI
-			s.mu.RUnlock()
-			if above := s.repositoryAbove(path, root); above != "" {
+			if above := s.repositoryAbove(path); above != "" {
 				message += fmt.Sprintf("; its repository extends above the opened folder: open %s to check all callers", above)
 			}
 		}
@@ -300,8 +298,8 @@ func externallyRelevantBinding(file *build.File, target symbolTarget) string {
 // Known importers make refusals actionable; a missing result is never treated
 // as evidence that the index or filesystem is complete.
 func (s *Server) knownRenameImporters(ctx context.Context, path, name string) []string {
+	workspace := s.ensureWorkspace()
 	s.mu.RLock()
-	root, workspace := s.rootURI, s.workspace
 	docs := make(map[string]string, len(s.documents))
 	for uri, doc := range s.documents {
 		docs[filepath.Clean(uriToPath(uri))] = doc.Content
@@ -334,7 +332,7 @@ func (s *Server) knownRenameImporters(ctx context.Context, path, name string) []
 			}
 			content = string(data)
 		}
-		other, err := parseStarlarkFile([]byte(content), p, classify(s.classifier, p).FileKind)
+		other, err := parseStarlarkFile(source.WithoutBOM([]byte(content)), p, classify(s.classifier, p).FileKind)
 		if err != nil {
 			continue
 		}
@@ -347,7 +345,7 @@ func (s *Server) knownRenameImporters(ctx context.Context, path, name string) []
 				if from.Name != name {
 					continue
 				}
-				resolved := resolveLoadPath(load.Module.Value, p, root, s.repositoryMarkers(p)...)
+				resolved := workspace.resolveLoad(load.Module.Value, p, s.repositoryMarkers(p))
 				if resolved == "" || loadMayReach(load.Module.Value, p, path) {
 					found = append(found, p)
 					break

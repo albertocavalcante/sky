@@ -246,7 +246,26 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | `textDocument/prepareRename`, `textDocument/rename` | Same-file rename of a binding (see [Rename and references](#rename-and-references)) |
 | `textDocument/signatureHelp` | Parameter hints for builtins and functions defined in the current file. The active parameter follows keyword arguments, `*args`, `**kwargs` and a bare `*`; when none applies it is sent as `null` to clients that announce `noActiveParameterSupport`, and otherwise as an index past the last parameter. A name that the file binds in another way (parameter, local, loop target, `load`, assignment), or binds twice in one scope, shows nothing. A method call shows a signature only for the rules of `native` or a bundled module method that has parameter data. Bazel-internal attributes (`$`, `:`) are not listed |
 | `textDocument/codeAction` | Quick fixes for lint findings with available replacements |
-| `workspace/symbol` | Search declarations in indexed workspace files |
+| `workspace/symbol` | Search declarations in indexed workspace files (see [Workspace folders](#workspace-folders)) |
+
+### Workspace folders
+
+skyls indexes the Starlark files of every folder that the client lists in
+`workspaceFolders`, or of `rootUri` when there is no list. It skips hidden
+directories.
+
+- `workspace/symbol` searches all folders. A file that two folders contain is
+  listed once.
+- A load is resolved in the folder that holds the importing file. When folders
+  are nested, the nearest one comes first, and an outer one is used for files
+  that the nearest one does not have. A load from one folder into a separate
+  one is not followed.
+- The folder list is read once, at startup. Restart the server after you add or
+  remove a folder.
+- Files that change outside the editor are updated from
+  `workspace/didChangeWatchedFiles`. A delete event for a directory removes
+  every file below it, so a client that watches only file names should also
+  report deleted directories.
 
 ## Diagnostics
 
@@ -353,14 +372,14 @@ Rename refuses, with a message, when it cannot prove the edit is safe:
   can. A private Bazel rule implementation can be renamed when its uses prove
   it cannot escape as a keyword-callable function. A public `.bzl` function
   parameter can also be renamed when a bounded scan finds no importer or local
-  escape in the workspace snapshot. Incomplete, ambiguous or oversized scans
+  escape in the workspace snapshot, which covers every open folder. Incomplete, ambiguous or oversized scans
   refuse the edit.
 
 <Aside type="caution">
 Rename edits only the current file. Cross-file edits are not yet supported, so
 public bindings and escaping file-scope function parameters are refused. The
-workspace scan includes open unsaved buffers and excludes the root `.git`
-metadata directory. Loads into that directory are refused. The scan cannot
+workspace scan includes open unsaved buffers and excludes the `.git` metadata
+directory of each open folder. Loads into that directory are refused. The scan cannot
 account for consumers outside the workspace or edits made after its snapshot.
 </Aside>
 

@@ -37,7 +37,8 @@ type Server struct {
 	exited            bool
 	exitCode          int
 	documents         map[string]*Document
-	rootURI           string
+	rootURI           string   // the first workspace folder
+	moreFolderURIs    []string // the other ones; fixed after initialize, like rootURI
 
 	// overlappingTokens is true when the client advertised
 	// textDocument.semanticTokens.overlappingTokenSupport.
@@ -386,13 +387,16 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 	s.noActiveParameterSupport = p.Capabilities.TextDocument.SignatureHelp.SignatureInformation.NoActiveParameterSupport
 	if p.WorkspaceFolders != nil && len(*p.WorkspaceFolders) > 0 {
 		s.rootURI = string((*p.WorkspaceFolders)[0].Uri)
+		for _, folder := range (*p.WorkspaceFolders)[1:] {
+			s.moreFolderURIs = append(s.moreFolderURIs, string(folder.Uri))
+		}
 	} else if p.RootUri != nil && *p.RootUri != "" {
 		s.rootURI = *p.RootUri
 	}
-	rootURI := s.rootURI
+	folders := s.folderURIsLocked()
 	s.mu.Unlock()
 
-	s.logger.Printf("initialize: root=%s", rootURI)
+	s.logger.Printf("initialize: folders=%q", folders)
 
 	// Build capabilities using a map to include fields not in protocol v0.12.0
 	capabilities := map[string]interface{}{
@@ -409,6 +413,9 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 		"foldingRangeProvider":       true,
 		"referencesProvider":         true,
 		"workspaceSymbolProvider":    true,
+		"workspace": map[string]any{
+			"workspaceFolders": map[string]any{"supported": true},
+		},
 		"completionProvider": &protocol.CompletionOptions{
 			TriggerCharacters: []string{".", "("},
 		},

@@ -24,7 +24,6 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 
 	s.mu.RLock()
 	doc, ok := s.documents[p.TextDocument.Uri]
-	rootURI := string(s.rootURI)
 	s.mu.RUnlock()
 	if !ok {
 		return []protocol.DocumentLink{}, nil
@@ -37,6 +36,7 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 	}
 
 	markers := s.repositoryMarkers(path)
+	workspace := s.ensureWorkspace()
 	var links []protocol.DocumentLink
 	for _, stmt := range file.Stmt {
 		load, ok := stmt.(*build.LoadStmt)
@@ -45,7 +45,7 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 		}
 
 		// Resolve the load path
-		targetPath := resolveLoadPath(load.Module.Value, path, rootURI, markers...)
+		targetPath := workspace.resolveLoad(load.Module.Value, path, markers)
 		if targetPath == "" {
 			continue
 		}
@@ -102,15 +102,15 @@ func repositoryRoot(fromPath, workspaceRoot string, markers []string) string {
 }
 
 // repositoryAbove returns the root of the repository that holds the file at
-// path when it lies above workspaceRoot, and "" otherwise. Files of that
-// repository outside workspaceRoot are not visible to the server.
-func (s *Server) repositoryAbove(path, workspaceRoot string) string {
-	workspaceRoot = uriToPath(workspaceRoot)
-	if workspaceRoot == "" {
+// path when no open folder contains it, and "" otherwise. Files of that
+// repository outside the open folders are not visible to the server.
+func (s *Server) repositoryAbove(path string) string {
+	workspace := s.ensureWorkspace()
+	if workspace == nil {
 		return ""
 	}
-	root := repositoryRoot(path, workspaceRoot, s.repositoryMarkers(path))
-	if rel, err := filepath.Rel(workspaceRoot, root); err == nil && filepath.IsLocal(rel) {
+	root := repositoryRoot(path, workspace.rootsFor(path)[0], s.repositoryMarkers(path))
+	if len(workspace.containing(root)) > 0 {
 		return ""
 	}
 	return root

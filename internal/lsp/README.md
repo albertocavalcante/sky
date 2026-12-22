@@ -74,6 +74,10 @@ The bundled provider uses `MODULE.bazel`, `REPO.bazel`, `WORKSPACE.bazel` and
 `WORKSPACE` for Bazel files. It has no markers for Buck2 cells, so links in a
 nested cell still use the opened folder.
 
+With several workspace folders, the opened folder is the one that holds the
+importing file. For nested folders the nearest is tried first, then the outer
+ones for a file that the nearest does not have.
+
 Rename of a public macro parameter does not trust a single root, because the
 root can depend on where the build runs. It is refused when a file loads a macro
 of that name and:
@@ -83,15 +87,16 @@ of that name and:
 - the label starts with `:`, and it names the renamed file from any directory at
   or above the importer.
 
-It is also refused when a load anywhere in the opened folder does not resolve to
-an existing file, which includes every load from an external repository.
+It is also refused when a load anywhere in the opened folders does not resolve
+to an existing file, which includes every load from an external repository, or
+when an opened folder is not on disk.
 
 This refuses some safe renames, even in a single module. For example, when
 `a/defs.bzl` and `a/b/defs.bzl` define the same macro and a file in `a/b` loads
 `:defs.bzl`, the parameter in `a/defs.bzl` cannot be renamed.
 
-Rename is also refused when the repository root is above the opened folder,
-because callers outside the folder are not visible. Open the repository root
+Rename is also refused when the repository root is above the opened folders,
+because callers outside them are not visible. Open the repository root
 instead. A stray marker in a parent directory has the same effect: remove it, or
 add a marker to the project.
 

@@ -5,10 +5,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 	"github.com/bazelbuild/buildtools/build"
 )
 
@@ -48,8 +50,9 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 	if !safe {
 		return false
 	}
+	workspace := s.ensureWorkspace()
 	s.mu.RLock()
-	rootURI := s.rootURI
+	folders := s.folderURIsLocked()
 	docs := make(map[string]*Document, len(s.documents))
 	for uri, d := range s.documents {
 		docs[uri] = d
@@ -58,38 +61,46 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 	if len(docs) > 256 {
 		return false
 	}
-	if !strings.HasPrefix(rootURI, "file://") || !strings.HasPrefix(doc.URI, "file://") {
-		return false
+	// An importer in a folder that is not on disk would not be seen.
+	for _, uri := range append(folders, doc.URI) {
+		if !strings.HasPrefix(uri, "file://") {
+			return false
+		}
 	}
-	root := filepath.Clean(uriToPath(rootURI))
 	path = filepath.Clean(path)
 	inGitMetadata := func(p string) bool {
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return true
-		}
-		first := strings.Split(filepath.ToSlash(rel), "/")[0]
-		return strings.EqualFold(first, ".git")
+		roots := workspace.containing(p)
+		return len(roots) == 0 || slices.ContainsFunc(roots, func(root string) bool {
+			rel, err := filepath.Rel(root, p)
+			return err != nil || strings.EqualFold(strings.Split(filepath.ToSlash(rel), "/")[0], ".git")
+		})
+	}
+	inWorkspace := func(p string) bool {
+		return slices.ContainsFunc(workspace.containing(p), func(root string) bool { return withinWorkspace(root, p) })
 	}
 	if inGitMetadata(path) {
 		return false
 	}
-	if !filepath.IsAbs(root) || !withinWorkspace(root, path) || docs[doc.URI] != doc {
+	if !inWorkspace(path) || docs[doc.URI] != doc {
 		return false
 	}
 	// Callers in the rest of the repository would not be seen.
-	if s.repositoryAbove(path, root) != "" {
+	if s.repositoryAbove(path) != "" {
 		return false
 	}
-	rootInfo, err := os.Lstat(root)
-	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
-		return false
+	handles := make(map[string]*os.Root, len(workspace.roots))
+	for _, root := range workspace.roots {
+		rootInfo, err := os.Lstat(root)
+		if err != nil || !filepath.IsAbs(root) || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+		r, err := os.OpenRoot(root)
+		if err != nil {
+			return false
+		}
+		defer func() { _ = r.Close() }()
+		handles[root] = r
 	}
-	r, err := os.OpenRoot(root)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = r.Close() }()
 	// Include unsaved buffers, including new files not yet present on disk.
 	open := make(map[string]*Document, len(docs))
 	for uri, d := range docs {
@@ -97,7 +108,7 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 			return false
 		}
 		p := filepath.Clean(uriToPath(uri))
-		if !withinWorkspace(root, p) || inGitMetadata(p) {
+		if !inWorkspace(p) || inGitMetadata(p) {
 			return false
 		}
 		if _, exists := open[p]; exists {
@@ -114,9 +125,13 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 	}
 	collect := func() ([]entry, bool) {
 		var entries []entry
-		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		walked := make(map[string]bool)
+		visit := func(p string, d os.DirEntry, err error) error {
 			if err != nil {
 				return err
+			}
+			if walked[p] { // a folder inside another one
+				return filepath.SkipDir
 			}
 			if err := ctx.Err(); err != nil {
 				return err
@@ -134,18 +149,26 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 			if !info.IsDir() && !info.Mode().IsRegular() {
 				return os.ErrInvalid
 			}
-			// Root .git is metadata, outside the proof's documented source
+			// A root's .git is metadata, outside the proof's documented source
 			// boundary; never follow links into it or resolve loads to it.
-			if p == filepath.Join(root, ".git") {
+			if filepath.Base(p) == ".git" && slices.Contains(workspace.roots, filepath.Dir(p)) {
 				if info.IsDir() {
 					return filepath.SkipDir
 				}
 				return nil
 			}
+			if info.IsDir() {
+				walked[p] = true
+			}
 			entries = append(entries, entry{p, info})
 			return nil
-		})
-		return entries, err == nil
+		}
+		for _, root := range workspace.roots {
+			if err := filepath.WalkDir(root, visit); err != nil {
+				return nil, false
+			}
+		}
+		return entries, true
 	}
 	entries, ok := collect()
 	if !ok {
@@ -197,7 +220,8 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 		other := file
 		if p != path {
 			var err error
-			other, err = parseStarlarkFile([]byte(content), p, classify(s.classifier, p).FileKind)
+			// With a byte-order mark the first load would parse as a plain call.
+			other, err = parseStarlarkFile(source.WithoutBOM([]byte(content)), p, classify(s.classifier, p).FileKind)
 			if err != nil {
 				return false
 			}
@@ -207,7 +231,7 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 			if !ok {
 				continue
 			}
-			resolved := resolveLoadPath(load.Module.Value, p, rootURI, s.repositoryMarkers(p)...)
+			resolved := workspace.resolveLoad(load.Module.Value, p, s.repositoryMarkers(p))
 			if resolved == "" || inGitMetadata(resolved) || !exists[filepath.Clean(resolved)] {
 				return false
 			}
@@ -236,11 +260,12 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 		if e.info.Size() > maxFile {
 			return false
 		}
+		root := workspace.containing(e.path)[0]
 		rel, err := filepath.Rel(root, e.path)
 		if err != nil {
 			return false
 		}
-		f, err := r.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		f, err := handles[root].OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 		if err != nil {
 			return false
 		}
@@ -274,7 +299,7 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if ctx.Err() != nil || s.rootURI != rootURI || len(s.documents) != len(docs) {
+	if ctx.Err() != nil || s.workspace != workspace || len(s.documents) != len(docs) {
 		return false
 	}
 	for uri, d := range docs {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,9 +18,12 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
 // WorkspaceIndex holds indexed symbols across the workspace for fast lookup.
+// One index covers every open folder. Files are keyed by path, so a file that
+// two folders contain is held once.
 // During startup, searches see complete files as they arrive. Saved files
 // are immediately visible even while discovery is still in progress.
 type WorkspaceIndex struct {
@@ -27,7 +31,7 @@ type WorkspaceIndex struct {
 	logger     *log.Logger
 	mu         sync.RWMutex
 
-	root                        string
+	roots                       []string // in the client's order, without duplicates
 	generation, clearGeneration uint64
 	files                       map[string]indexedFile
 	deletions                   *deletion
@@ -63,20 +67,53 @@ func (w *WorkspaceIndex) changedSince(path string, snap indexSnapshot) bool {
 	// Only the tail can change. Stop before reading it so a large batch
 	// of unrelated deletions cannot stall writers during this walk.
 	for d := snap.deletions; d != end; d = d.next {
-		if d.path == path {
+		if atOrBelow(d.path, path) {
 			return true
 		}
 	}
 	return false
 }
 
-func (w *WorkspaceIndex) remove(path string) {
+// remove drops files and, for a path that is not an indexed file, whatever is
+// indexed below it. The event for a deleted directory may be the only one, and
+// its path does not say that it was a directory.
+func (w *WorkspaceIndex) remove(paths ...string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	delete(w.files, path)
-	w.deletions.path = path
-	w.deletions.next = &deletion{}
-	w.deletions = w.deletions.next
+	dirs := make(map[string]bool)
+	for _, path := range paths {
+		if _, isFile := w.files[path]; isFile {
+			delete(w.files, path)
+		} else {
+			dirs[path] = true
+		}
+		w.deletions.path = path
+		w.deletions.next = &deletion{}
+		w.deletions = w.deletions.next
+	}
+	if len(dirs) > 0 {
+		maps.DeleteFunc(w.files, func(path string, _ indexedFile) bool { return hasAncestor(dirs, path) })
+	}
+}
+
+func atOrBelow(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// hasAncestor reports whether the set has path or a directory above it.
+func hasAncestor(set map[string]bool, path string) bool {
+	if len(set) == 0 {
+		return false
+	}
+	for !set[path] {
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false
+		}
+		path = parent
+	}
+	return true
 }
 
 // Each publication replaces an entire file. Disk events defer reads to the
@@ -93,9 +130,53 @@ type SymbolDef struct {
 	Location protocol.Location
 }
 
-// NewWorkspaceIndex creates a new workspace index.
-func NewWorkspaceIndex(root string) *WorkspaceIndex {
-	return &WorkspaceIndex{root: root, logger: log.Default(), deletions: &deletion{}, files: make(map[string]indexedFile)}
+// NewWorkspaceIndex creates a new index of the files below the roots.
+func NewWorkspaceIndex(roots ...string) *WorkspaceIndex {
+	return &WorkspaceIndex{roots: roots, logger: log.Default(), deletions: &deletion{}, files: make(map[string]indexedFile)}
+}
+
+// containing returns the roots that hold path, nearest first.
+func (w *WorkspaceIndex) containing(path string) []string {
+	var roots []string
+	for _, root := range w.roots {
+		if atOrBelow(root, path) {
+			roots = append(roots, root)
+		}
+	}
+	slices.SortFunc(roots, func(a, b string) int { return len(b) - len(a) })
+	return roots
+}
+
+// rootsFor is containing, except that a file outside every root uses the first
+// one. Without a workspace the result is one empty root.
+func (w *WorkspaceIndex) rootsFor(path string) []string {
+	if w == nil {
+		return []string{""}
+	}
+	if roots := w.containing(path); len(roots) > 0 {
+		return roots
+	}
+	return w.roots[:1]
+}
+
+// resolveLoad resolves a load path against the nearest root of the importing
+// file. An outer root applies only when it has the file and a nearer one does
+// not. See resolveLoadPath.
+func (w *WorkspaceIndex) resolveLoad(module, fromPath string, markers []string) string {
+	var missing string
+	for _, root := range w.rootsFor(fromPath) {
+		target := resolveLoadPath(module, fromPath, root, markers...)
+		if target == "" {
+			continue
+		}
+		if _, err := os.Stat(target); err == nil {
+			return target
+		}
+		if missing == "" {
+			missing = target
+		}
+	}
+	return missing
 }
 
 // Clear removes all indexed data.
@@ -110,8 +191,10 @@ func (w *WorkspaceIndex) Clear() {
 }
 
 // fileSymbols retains only compact selections from a parsed source. A failed
-// parse replaces any previous declarations with an empty set.
+// parse replaces any previous declarations with an empty set. A byte-order
+// mark takes no column, because editors remove it from the text they show.
 func (w *WorkspaceIndex) fileSymbols(path, content string) []SymbolDef {
+	content = withoutBOM(content)
 	tree, err := parseDefinitionFile(w.classifier, path, content)
 	if err != nil {
 		return nil
@@ -126,6 +209,10 @@ func (w *WorkspaceIndex) fileSymbols(path, content string) []SymbolDef {
 		})
 	})
 	return defs
+}
+
+func withoutBOM(content string) string {
+	return string(source.WithoutBOM([]byte(content)))
 }
 
 // A scan may publish thousands of files. Consume each intervening delete
@@ -156,7 +243,7 @@ func (w *WorkspaceIndex) publish(path string, symbols func() []SymbolDef, scan *
 			scan.deleted[scan.deletions.path] = true
 			scan.deletions = scan.deletions.next
 		}
-		if _, exists := w.files[path]; exists || scan.deleted[path] {
+		if _, exists := w.files[path]; exists || hasAncestor(scan.deleted, path) {
 			return
 		}
 	}
@@ -165,13 +252,18 @@ func (w *WorkspaceIndex) publish(path string, symbols func() []SymbolDef, scan *
 }
 
 // workspacePath applies the same file policy to editor saves and disk events.
-func (w *WorkspaceIndex) workspacePath(uri string) (string, string) {
+// It returns the nearest root and the file path below it, or empty strings.
+func (w *WorkspaceIndex) workspacePath(uri string) (root, rel string) {
 	if !strings.HasPrefix(uri, "file://") {
 		return "", ""
 	}
 	path := filepath.Clean(uriToPath(uri))
-	rel, err := filepath.Rel(w.root, path)
-	if err != nil || !filepath.IsLocal(rel) || !index.IsStarlarkFile(filepath.Base(path)) {
+	roots := w.containing(path)
+	if len(roots) == 0 || !index.IsStarlarkFile(filepath.Base(path)) {
+		return "", ""
+	}
+	rel, err := filepath.Rel(roots[0], path)
+	if err != nil {
 		return "", ""
 	}
 	for _, dir := range strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/") {
@@ -179,7 +271,7 @@ func (w *WorkspaceIndex) workspacePath(uri string) (string, string) {
 			return "", ""
 		}
 	}
-	return path, rel
+	return roots[0], rel
 }
 
 func (s *Server) indexSavedDocument(uri, content string) {
@@ -187,8 +279,8 @@ func (s *Server) indexSavedDocument(uri, content string) {
 	if w == nil {
 		return
 	}
-	path, _ := w.workspacePath(uri)
-	if path != "" {
+	if root, rel := w.workspacePath(uri); rel != "" {
+		path := filepath.Join(root, rel)
 		w.publish(path, sync.OnceValue(func() []SymbolDef { return w.fileSymbols(path, content) }), nil)
 	}
 }
@@ -214,7 +306,7 @@ func (w *WorkspaceIndex) readSymbols(root *os.Root, path, rel string) ([]SymbolD
 
 // A query may arrive midway through a replacement. Retry transient read
 // errors, but cache a successful read even when the file declares no names.
-func (w *WorkspaceIndex) diskSymbols(path, rel string) func() []SymbolDef {
+func (w *WorkspaceIndex) diskSymbols(rootPath, rel string) func() []SymbolDef {
 	var mu sync.Mutex
 	var defs []SymbolDef
 	var loaded bool
@@ -222,12 +314,12 @@ func (w *WorkspaceIndex) diskSymbols(path, rel string) func() []SymbolDef {
 		mu.Lock()
 		defer mu.Unlock()
 		if !loaded {
-			root, err := os.OpenRoot(w.root)
+			root, err := os.OpenRoot(rootPath)
 			if err != nil {
 				return nil
 			}
 			defer func() { _ = root.Close() }()
-			defs, err = w.readSymbols(root, path, rel)
+			defs, err = w.readSymbols(root, filepath.Join(rootPath, rel), rel)
 			loaded = err == nil
 		}
 		return defs
@@ -257,18 +349,23 @@ func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
 			p.Changes[i].Type = changed
 		}
 	}
+	// Remove a run of deletes together: a directory costs a walk of the index.
+	var removed []string
 	for _, change := range slices.Compact(p.Changes) {
-		path, rel := w.workspacePath(change.URI)
-		if path == "" {
-			continue
-		}
 		switch change.Type {
 		case changed:
-			w.publish(path, w.diskSymbols(path, rel), nil)
+			if root, rel := w.workspacePath(change.URI); rel != "" {
+				w.remove(removed...)
+				removed = nil
+				w.publish(filepath.Join(root, rel), w.diskSymbols(root, rel), nil)
+			}
 		case deleted:
-			w.remove(path)
+			if strings.HasPrefix(change.URI, "file://") {
+				removed = append(removed, filepath.Clean(uriToPath(change.URI)))
+			}
 		}
 	}
+	w.remove(removed...)
 	return nil, nil
 }
 
@@ -365,11 +462,27 @@ func (s *Server) ensureWorkspace() *WorkspaceIndex {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.workspace == nil && s.rootURI != "" {
-		s.workspace = NewWorkspaceIndex(index.New(uriToPath(s.rootURI)).Root())
+		var roots []string
+		for _, uri := range s.folderURIsLocked() {
+			root := index.New(uriToPath(uri)).Root()
+			if strings.HasPrefix(uri, "file://") && !slices.Contains(roots, root) {
+				roots = append(roots, root)
+			}
+		}
+		if len(roots) == 0 {
+			roots = []string{index.New(uriToPath(s.rootURI)).Root()}
+		}
+		s.workspace = NewWorkspaceIndex(roots...)
 		s.workspace.classifier = s.classifier
 		s.workspace.logger = s.logger
 	}
 	return s.workspace
+}
+
+// folderURIsLocked returns every folder the client opened, also those that are
+// not on disk.
+func (s *Server) folderURIsLocked() []string {
+	return append([]string{s.rootURI}, s.moreFolderURIs...)
 }
 
 func (w *WorkspaceIndex) build(scan *workspaceScan) {
@@ -377,16 +490,25 @@ func (w *WorkspaceIndex) build(scan *workspaceScan) {
 }
 
 func (w *WorkspaceIndex) buildContext(ctx context.Context, scan *workspaceScan) {
+	seen := make(map[string]bool)
+	for _, root := range w.roots {
+		w.buildRoot(ctx, root, scan, seen)
+	}
+}
+
+// buildRoot skips files that the scan already read through another root.
+func (w *WorkspaceIndex) buildRoot(ctx context.Context, rootPath string, scan *workspaceScan, seen map[string]bool) {
 	if ctx.Err() != nil {
 		return
 	}
-	root, err := os.OpenRoot(w.root)
+	root, err := os.OpenRoot(rootPath)
 	if err != nil {
 		w.logger.Printf("opening workspace: %v", err)
 		return
 	}
 	defer func() { _ = root.Close() }()
-	paths, err := index.DiscoverContext(ctx, "//...", w.root)
+	// Unlike "//...", this form also follows a root that is a symbolic link.
+	paths, err := index.DiscoverContext(ctx, "//./...", rootPath)
 	if err != nil {
 		if ctx.Err() == nil {
 			w.logger.Printf("workspace discovery error: %v", err)
@@ -397,8 +519,8 @@ func (w *WorkspaceIndex) buildContext(ctx context.Context, scan *workspaceScan) 
 		if ctx.Err() != nil {
 			return
 		}
-		rel, err := filepath.Rel(w.root, path)
-		if err != nil {
+		rel, err := filepath.Rel(rootPath, path)
+		if err != nil || seen[path] {
 			continue
 		}
 		defs, err := w.readSymbols(root, path, rel)
@@ -409,7 +531,8 @@ func (w *WorkspaceIndex) buildContext(ctx context.Context, scan *workspaceScan) 
 		if ctx.Err() != nil {
 			return
 		}
+		seen[path] = true
 		w.publishFile(path, defs, scan)
 	}
-	w.logger.Printf("workspace scan complete: %d files", len(paths))
+	w.logger.Printf("workspace scan complete: %s: %d files", rootPath, len(paths))
 }
