@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
 )
 
@@ -44,6 +45,7 @@ type configFile[T any] struct {
 	info    os.FileInfo // identifies the content that was read last
 	problem string      // of that content
 	err     error       // why that content cannot be used, told or not
+	inputs  fileStates  // of the files that the content names
 	valid   bool        // whether value is set
 	value   T           // from the last valid content
 }
@@ -140,11 +142,17 @@ func (d *configCache[T]) lookup(dir string) configLookup[T] {
 	file.mu.Lock()
 	defer file.mu.Unlock()
 	info, err := os.Stat(source.Path)
-	if err != nil || !sameFileState(file.info, info) {
+	if err != nil || !sameFileState(file.info, info) || file.inputs.changed() {
 		file.info, file.problem = info, ""
 		var value T
 		value, err = d.loadChecked(source, info, err)
 		file.err = err
+		file.inputs = nil
+		if with, ok := any(value).(interface{ readFiles() fileStates }); ok && err == nil {
+			file.inputs = with.readFiles()
+		} else if with := (*inputError)(nil); errors.As(err, &with) {
+			file.inputs = with.inputs
+		}
 		if err == nil {
 			file.value, file.valid = value, true
 		} else {
@@ -229,3 +237,41 @@ func (d *configCache[T]) resolveLocked(key string) {
 func sameFileState(a, b os.FileInfo) bool {
 	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
+
+// fileStates are the files that a config names, as they were just before they were
+// read, by path. A missing file has no state.
+type fileStates map[string]os.FileInfo
+
+func statFiles(paths []string) fileStates {
+	states := make(fileStates, len(paths))
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			info = nil
+		}
+		states[path] = info
+	}
+	return states
+}
+
+func (f fileStates) changed() bool {
+	for path, old := range f {
+		info, err := os.Stat(path)
+		if err != nil && old == nil {
+			continue
+		}
+		if err != nil || !sameFileState(old, info) {
+			return true
+		}
+	}
+	return false
+}
+
+// inputError is a problem that a change of one of the files can solve.
+type inputError struct {
+	error
+	inputs fileStates
+	kinds  *choice.Classifier // it says how to format files all the same, or is nil
+}
+
+func (e *inputError) Unwrap() error { return e.error }

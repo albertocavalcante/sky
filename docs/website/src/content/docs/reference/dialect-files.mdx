@@ -75,7 +75,11 @@ repos:
 | `skylint` | Which files a directory has, and that no rule for Bazel or Buck2 applies to them |
 | `skyfmt` | The same. The names do not matter for it, so a mistake in a file from `definitions` is only a note |
 
-The other tools do not use these files yet.
+| The editor (`skyls`) | Everything. It also completes the names and members, and shows signatures and descriptions |
+
+The other tools do not use these files yet. The editor uses the `definitions` of
+`sky.toml` only. It notices a change of a dialect file at the next check. While the file
+has a mistake, its last valid content applies, and a message says where the mistake is.
 
 ## Ready-made files
 

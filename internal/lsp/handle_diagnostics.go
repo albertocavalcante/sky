@@ -24,6 +24,10 @@ type checkerKey struct {
 
 // checkerFor caches immutable checkers by classified environment.
 func (s *Server) checkerFor(path string) *checker.Checker {
+	if d, ok := s.definedDialect(path); ok {
+		// Not cached: another project can have another dialect with this name.
+		return checker.New(checker.OptionsFor(d, d.name, filekind.KindStarlark))
+	}
 	class := classify(s.classifier, path)
 	testEnv, isTest := predeclared.Skytest(path)
 	configEnv, isConfig := predeclared.SkyConfig(path)
