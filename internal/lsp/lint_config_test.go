@@ -7,10 +7,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/albertocavalcante/sky/internal/cmd/skylint"
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
+	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
 )
 
 // lintConfigSource has a missing docstring, an unused loaded name that has a
@@ -201,6 +205,27 @@ func TestLintConfigInvalid(t *testing.T) {
 	step("unknown rule", `{"disable": ["no-such-rule"]}`, all[1:], 2)
 	step("fixed again", `{"disable": ["module-docstring", "load"]}`, all[2:], 2)
 	step("same mistake again", `{"disable": ["no-such-rule"]}`, all[2:], 3)
+
+	// The message says which rules apply.
+	for i, want := range []string{"uses the default lint rules", "keeps the last valid rules", "keeps the last valid rules"} {
+		if got := messages(t, out)[i]; !strings.Contains(got, want) {
+			t.Errorf("message %d = %q, want %q", i, got, want)
+		}
+	}
+
+	// A file that was deleted is a new problem when it comes back.
+	if err := os.Remove(filepath.Join(base, ".skylint.json")); err != nil {
+		t.Fatal(err)
+	}
+	if got := editorRules(t, s, a); !slices.Equal(got, all) {
+		t.Errorf("deleted: %v, want the default rules", got)
+	}
+	step("recreated", `{"disable": ["no-such-rule"]}`, all, 4)
+	if err := os.Remove(filepath.Join(base, ".skylint.json")); err != nil {
+		t.Fatal(err)
+	}
+	editorRules(t, s, a)
+	step("recreated with the same message", `{"disable": ["no-such-rule"]}`, all, 5)
 }
 
 func TestLintConfigConflictToldOnce(t *testing.T) {
@@ -214,8 +239,21 @@ func TestLintConfigConflictToldOnce(t *testing.T) {
 			t.Errorf("%s reports %v, want the default rules", name, got)
 		}
 	}
-	if got := messages(t, out); len(got) != 1 || !strings.Contains(got[0], "multiple config files") {
+	if got := messages(t, out); len(got) != 1 || !strings.Contains(got[0], "multiple config files") || !strings.Contains(got[0], "uses the default lint rules") {
 		t.Errorf("messages = %q, want one", got)
+	}
+
+	// Solving it for one document ends it, so a new conflict is told.
+	if err := os.Remove(filepath.Join(base, "config.sky")); err != nil {
+		t.Fatal(err)
+	}
+	if got := editorRules(t, s, filepath.Join(base, "a.bzl")); len(got) != 2 {
+		t.Errorf("solved: %v, want the rules of sky.toml", got)
+	}
+	createTestFile(t, base, "config.sky", "def configure():\n    return {}\n")
+	editorRules(t, s, filepath.Join(base, "a.bzl"))
+	if got := messages(t, out); len(got) != 2 {
+		t.Errorf("messages = %q, want two", got)
 	}
 }
 
@@ -267,4 +305,44 @@ func TestLintConfigTooLarge(t *testing.T) {
 	if got := messages(t, out); len(got) != 1 || !strings.Contains(got[0], "too large") {
 		t.Errorf("messages = %q", got)
 	}
+}
+
+// Loading one config must not stop the linting of files that use another.
+func TestLintConfigLoadBlocksOnlyItsFile(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "slow/.skylint.json", `{"disable": ["load"]}`)
+	createTestFile(t, base, "fast/.skylint.json", `{"disable": ["load"]}`)
+	d := newLintDrivers(nil)
+	started, release := make(chan struct{}), make(chan struct{})
+	read := d.read
+	d.read = func(source lintconfig.Source) (*linter.Config, error) {
+		if strings.Contains(source.Path, "slow") {
+			close(started) // panics if the file is loaded twice
+			<-release
+		}
+		return read(source)
+	}
+	var slow sync.WaitGroup
+	for range 2 {
+		slow.Go(func() {
+			if driver, _ := d.forDir(filepath.Join(base, "slow")); driver == d.defaults {
+				t.Error("a file uses the default rules while its config is read")
+			}
+		})
+	}
+	<-started
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.forDir(filepath.Join(base, "fast"))
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Error("another config waits for the slow one")
+	}
+	close(release)
+	slow.Wait()
+	<-done
 }

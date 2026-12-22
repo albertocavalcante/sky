@@ -6,10 +6,10 @@ import (
 )
 
 func TestKnownKeyPathsCoverEveryConfigField(t *testing.T) {
-	got := strings.Join(knownKeyPaths(), " ")
+	got := strings.Join(KnownKeyPaths(), " ")
 	for _, k := range []string{"test", "test.timeout", "test.coverage", "test.coverage.fail_under", "lint", "lint.warnings_as_errors"} {
 		if !strings.Contains(" "+got+" ", " "+k+" ") {
-			t.Errorf("knownKeyPaths missing %q: %s", k, got)
+			t.Errorf("KnownKeyPaths missing %q: %s", k, got)
 		}
 	}
 	if strings.Contains(got, "test.timeout.") {
@@ -18,7 +18,7 @@ func TestKnownKeyPathsCoverEveryConfigField(t *testing.T) {
 }
 
 func TestSuggestKeyThreshold(t *testing.T) {
-	known := knownKeyPaths()
+	known := KnownKeyPaths()
 	for key, want := range map[string]string{
 		"test.coverage.fail_unde": "test.coverage.fail_under",
 		"test.verbos":             "test.verbose",

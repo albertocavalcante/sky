@@ -302,15 +302,17 @@ fixes follow it too.
 - **Changes**: the next edit or save of a file uses the new configuration. Open
   files are checked again at once when the editor saves the configuration through
   skyls or reports its change. The bundled VS Code extension does.
-- **Errors**: skyls shows one message for each new problem and keeps the last
-  valid rules, or the default ones. `skylint` stops with an error instead.
+- **Errors**: skyls shows one message for each new problem. It keeps the last
+  valid rules of that file, or uses the default ones if there are none. With two
+  configurations in one directory it uses the default ones. `skylint` stops with
+  an error instead.
 - **Not used**: `warnings_as_errors` changes only the exit code of `skylint`.
   Disabling `unused-variable` does not disable the `unused` check of skycheck.
 
 <Aside type="caution">
 A configuration arrives with the project, and skyls reads it when you open a
 file. It can only select lint rules, and skyls never runs code from it. Files
-over 1 MiB are refused.
+over 16 KiB are refused, and so is TOML with more than 8 nested levels.
 </Aside>
 
 <Aside type="tip">

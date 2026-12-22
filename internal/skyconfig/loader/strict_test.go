@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.starlark.net/starlark"
 )
 
 func TestUnknownKeysAreRejected(t *testing.T) {
@@ -155,5 +157,33 @@ func TestUnknownKeyMessageQuality(t *testing.T) {
 	}
 	if !strings.Contains(msg, "newer sky") {
 		t.Errorf("message should say unknown keys are always rejected: %s", msg)
+	}
+}
+
+// An unknown table is reported without looking into it. It can even hold
+// itself, which would never end.
+func TestUnknownTableIsNotSearched(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.sky")
+	for body, want := range map[string]string{
+		"{'zz': {'a': {'b': 1}, 3: 4}}":       `unknown key "zz"`,
+		"{'lint': {'zz': {'a': 1}}, 'yy': 1}": `unknown key "lint.zz"`,
+		"{3: {'a': 1}}":                       `unknown key "<int key 3>"`,
+		"loop('zz')":                          `unknown key "zz"`,
+		"loop('lint')":                        `unknown key "lint.lint"`,
+	} {
+		source := "def loop(key):\n    d = {}\n    d[key] = d\n    return d\n\ndef configure():\n    return " + body + "\n"
+		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadConfig(path); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %s", body, err, want)
+		}
+	}
+	d := starlark.NewDict(1)
+	inner := starlark.NewDict(1)
+	_ = inner.SetKey(starlark.String("a"), starlark.None)
+	_ = d.SetKey(starlark.String("zz"), inner)
+	if got := unknownDictKeys(d, "", nil); len(got) != 1 {
+		t.Errorf("unknown keys = %q, want only zz", got)
 	}
 }
