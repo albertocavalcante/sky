@@ -10,11 +10,22 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
-// workspaceLocator caches exact directory lookups for one lint operation.
-type workspaceLocator struct{ roots map[string]string }
+// workspaceLocator caches exact directory lookups for one lint operation. Files
+// share most of their parent directories, so each directory is read once.
+type workspaceLocator struct {
+	places map[string]place
+	// Without a limit: the workspace above a directory, and whether a directory
+	// in it is a package.
+	roots    map[string]string
+	packages map[string]bool
+}
+
+// place says where the files of one directory belong. The root is empty if they
+// are in no workspace.
+type place struct{ root, pkgDir string }
 
 func newWorkspaceLocator() *workspaceLocator {
-	return &workspaceLocator{roots: make(map[string]string)}
+	return &workspaceLocator{places: make(map[string]place), roots: make(map[string]string), packages: make(map[string]bool)}
 }
 
 // withinRoot uses path components, not a string prefix, for the boundary.
@@ -63,99 +74,133 @@ func (l *workspaceLocator) locate(file, limit string) (root, pkg, label string) 
 		}
 	}
 	dir := filepath.Dir(abs)
-	var boundary *os.Root
-	if limit != "" {
-		boundary, err = os.OpenRoot(limit)
-		if err != nil {
-			return "", "", ""
-		}
-		defer func() { _ = boundary.Close() }()
-	}
 	cacheKey := dir + "\x00" + limit
-	if cached, ok := l.roots[cacheKey]; ok {
-		root = cached
-	} else {
-		if boundary != nil {
-			relative, relErr := filepath.Rel(limit, dir)
-			if relErr != nil || (relative != "." && !filepath.IsLocal(relative)) {
-				return "", "", ""
-			}
-			for current := relative; ; current = filepath.Dir(current) {
-				d := filepath.Join(limit, current)
-				if markerInRoot(boundary, limit, d, "MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE") {
-					root = d
-					break
-				}
-				if current == "." {
-					break
-				}
-			}
-		} else {
-			for d := dir; ; d = filepath.Dir(d) {
-				if hasRegularMarker(d, "MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE") {
-					root = d
-					break
-				}
-				if filepath.Dir(d) == d {
-					break
-				}
-			}
-		}
-		l.roots[cacheKey] = root
+	in, ok := l.places[cacheKey]
+	if !ok {
+		in = l.findPlace(dir, limit)
+		l.places[cacheKey] = in
 	}
-	if root == "" {
+	if in.root == "" {
 		return "", "", ""
 	}
-	pkgDir := root
-	var packageRoot *os.Root
-	if boundary == nil {
-		packageRoot, err = os.OpenRoot(root)
-	}
-	if boundary != nil {
-		rel, relErr := filepath.Rel(limit, root)
-		if relErr != nil || (rel != "." && !filepath.IsLocal(rel)) {
-			return "", "", ""
-		}
-		packageRoot, err = boundary.OpenRoot(rel)
-	}
-	if err != nil {
-		return "", "", ""
-	}
-	defer func() { _ = packageRoot.Close() }()
-	relDir, err := filepath.Rel(root, dir)
-	if err != nil || !withinRoot(root, dir) {
-		return "", "", ""
-	}
-	for rel := relDir; ; rel = filepath.Dir(rel) {
-		d := filepath.Join(root, rel)
-		if markerInRoot(packageRoot, root, d, "BUILD.bazel", "BUILD") {
-			pkgDir = d
-			break
-		}
-		if rel == "." {
-			break
-		}
-	}
-	pkg, err = filepath.Rel(root, pkgDir)
+	pkg, err = filepath.Rel(in.root, in.pkgDir)
 	if err != nil {
 		return "", "", ""
 	}
 	if pkg == "." {
 		pkg = ""
 	}
-	label, err = filepath.Rel(pkgDir, abs)
+	label, err = filepath.Rel(in.pkgDir, abs)
 	if err != nil || !filepath.IsLocal(label) {
 		return "", "", ""
 	}
-	return root, filepath.ToSlash(pkg), filepath.ToSlash(label)
+	return in.root, filepath.ToSlash(pkg), filepath.ToSlash(label)
+}
+
+// findPlace looks for the workspace and the package of the files in dir.
+func (l *workspaceLocator) findPlace(dir, limit string) place {
+	var root string
+	var boundary *os.Root
+	var err error
+	if limit != "" {
+		boundary, err = os.OpenRoot(limit)
+		if err != nil {
+			return place{}
+		}
+		defer func() { _ = boundary.Close() }()
+	}
+	if boundary != nil {
+		relative, relErr := filepath.Rel(limit, dir)
+		if relErr != nil || (relative != "." && !filepath.IsLocal(relative)) {
+			return place{}
+		}
+		for current := relative; ; current = filepath.Dir(current) {
+			d := filepath.Join(limit, current)
+			if markerInRoot(boundary, limit, d, "MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE") {
+				root = d
+				break
+			}
+			if current == "." {
+				break
+			}
+		}
+	} else {
+		root = l.rootAbove(dir)
+	}
+	if root == "" {
+		return place{}
+	}
+	relDir, err := filepath.Rel(root, dir)
+	if err != nil || !withinRoot(root, dir) {
+		return place{}
+	}
+	var packageRoot *os.Root
+	defer func() {
+		if packageRoot != nil {
+			_ = packageRoot.Close()
+		}
+	}()
+	for rel := relDir; ; rel = filepath.Dir(rel) {
+		d := filepath.Join(root, rel)
+		isPackage, known := l.packages[d]
+		if boundary != nil || !known {
+			if packageRoot == nil {
+				if packageRoot, err = openWorkspace(boundary, limit, root); err != nil {
+					return place{}
+				}
+			}
+			isPackage = markerInRoot(packageRoot, root, d, "BUILD.bazel", "BUILD")
+			if boundary == nil {
+				l.packages[d] = isPackage
+			}
+		}
+		if isPackage {
+			return place{root, d}
+		}
+		if rel == "." {
+			return place{root, root}
+		}
+	}
+}
+
+// openWorkspace opens root, through the boundary at limit if there is one.
+func openWorkspace(boundary *os.Root, limit, root string) (*os.Root, error) {
+	if boundary == nil {
+		return os.OpenRoot(root)
+	}
+	rel, err := filepath.Rel(limit, root)
+	if err != nil {
+		return nil, err
+	}
+	return boundary.OpenRoot(rel)
+}
+
+// rootAbove returns the nearest directory with a workspace marker, or "".
+func (l *workspaceLocator) rootAbove(dir string) string {
+	if root, ok := l.roots[dir]; ok {
+		return root
+	}
+	root := ""
+	if hasRegularMarker(dir, "MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE") {
+		root = dir
+	} else if parent := filepath.Dir(dir); parent != dir {
+		root = l.rootAbove(parent)
+	}
+	l.roots[dir] = root
+	return root
 }
 
 // workspaceReader opens only regular files below root, limits source size and
-// prevents symlinks from escaping the root. A nil root disables disk reads.
-func workspaceReader(root *os.Root) func(string) ([]byte, error) {
+// prevents symlinks from escaping the root. A nil root disables disk reads. The
+// root is opened for the first read, because most files need none.
+func workspaceReader(open func() *os.Root) func(string) ([]byte, error) {
 	return func(name string) ([]byte, error) {
 		name = filepath.FromSlash(name)
-		if root == nil || !filepath.IsLocal(name) || name == "." {
+		if !filepath.IsLocal(name) || name == "." {
+			return nil, os.ErrPermission
+		}
+		root := open()
+		if root == nil {
 			return nil, os.ErrPermission
 		}
 		f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)

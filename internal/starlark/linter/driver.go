@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/bazelbuild/buildtools/build"
 
@@ -63,9 +64,7 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 		Errors:   []FileError{},
 	}
 
-	// Workspace discovery is cached only for this run, so later editor changes
-	// to workspace markers are observed by the next operation.
-	locator := newWorkspaceLocator()
+	op := d.newOperation()
 	// Process each file
 	for _, path := range files {
 		// Check for context cancellation
@@ -75,13 +74,14 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 		default:
 		}
 
-		result.Dialects[path] = d.classify(path)
+		class := d.classify(path)
+		result.Dialects[path] = class
 		var findings []Finding
 		content, err := filekind.ReadRegularFile(path)
 		if err != nil {
 			err = fmt.Errorf("reading file: %w", err)
 		} else {
-			findings, err = d.runContent(ctx, path, content, locator, "", false)
+			findings, err = op.runContent(ctx, path, content, class, "", false)
 			if ctx.Err() != nil {
 				return result, ctx.Err()
 			}
@@ -115,7 +115,7 @@ func (d *Driver) RunContent(path string, content []byte) ([]Finding, error) {
 
 // RunContentContext stops before parsing and between rules when canceled.
 func (d *Driver) RunContentContext(ctx context.Context, path string, content []byte) ([]Finding, error) {
-	return d.runContent(ctx, path, content, newWorkspaceLocator(), "", false)
+	return d.newOperation().runContent(ctx, path, content, d.classify(path), "", false)
 }
 
 // RunContentInWorkspace confines dependency reads to the supplied workspace.
@@ -126,7 +126,7 @@ func (d *Driver) RunContentInWorkspace(path string, content []byte, root string)
 
 // RunContentInWorkspaceContext also stops between rules when canceled.
 func (d *Driver) RunContentInWorkspaceContext(ctx context.Context, path string, content []byte, root string) ([]Finding, error) {
-	return d.runContent(ctx, path, content, newWorkspaceLocator(), root, true)
+	return d.newOperation().runContent(ctx, path, content, d.classify(path), root, true)
 }
 
 // classify takes a file that cannot be classified for generic Starlark.
@@ -138,13 +138,26 @@ func (d *Driver) classify(path string) classifier.Classification {
 	return class
 }
 
-func (d *Driver) runContent(ctx context.Context, path string, content []byte, locator *workspaceLocator, limit string, bounded bool) ([]Finding, error) {
+// operation is what the files of one call of the driver share.
+type operation struct {
+	registry *Registry
+	// The enabled rules in dependency order.
+	rules    []*Rule
+	rulesErr error
+	// Workspace discovery is cached only here, so later editor changes to
+	// workspace markers are observed by the next operation.
+	locator *workspaceLocator
+}
+
+func (d *Driver) newOperation() *operation {
+	rules, err := d.registry.EnabledRules()
+	return &operation{registry: d.registry, rules: rules, rulesErr: err, locator: newWorkspaceLocator()}
+}
+
+func (op *operation) runContent(ctx context.Context, path string, content []byte, classification classifier.Classification, limit string, bounded bool) ([]Finding, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// Classify the file to determine its kind
-	classification := d.classify(path)
-
 	// Rules see the source without a byte order mark. Findings are moved back
 	// to positions in the original below.
 	original := content
@@ -164,7 +177,7 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 	// primary file again: content remains authoritative for editor buffers.
 	readRoot := ""
 	if !bounded || limit != "" {
-		file.WorkspaceRoot, file.Pkg, file.Label = locator.locate(path, limit)
+		file.WorkspaceRoot, file.Pkg, file.Label = op.locator.locate(path, limit)
 		readRoot = file.WorkspaceRoot
 		if readRoot == "" {
 			if bounded {
@@ -180,8 +193,10 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 		}
 	}
 	var rootHandle *os.Root
-	if readRoot != "" {
-		if bounded {
+	openRoot := sync.OnceValue(func() *os.Root {
+		switch {
+		case readRoot == "":
+		case bounded:
 			boundary, err := os.OpenRoot(limit)
 			if err == nil {
 				rel, relErr := filepath.Rel(limit, readRoot)
@@ -190,28 +205,29 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 				}
 				_ = boundary.Close()
 			}
-		} else {
+		default:
 			rootHandle, _ = os.OpenRoot(readRoot)
 		}
-	}
-	if rootHandle != nil {
-		defer func() { _ = rootHandle.Close() }()
-	}
-	readFile := workspaceReader(rootHandle)
+		return rootHandle
+	})
+	defer func() {
+		if rootHandle != nil {
+			_ = rootHandle.Close()
+		}
+	}()
+	readFile := workspaceReader(openRoot)
 
 	// Parse suppression comments
 	suppressionParser := NewSuppressionParserForFile(content, file)
 
-	// Get enabled rules in dependency order
-	rules, err := d.registry.EnabledRules()
-	if err != nil {
-		return nil, fmt.Errorf("getting enabled rules: %w", err)
+	if op.rulesErr != nil {
+		return nil, fmt.Errorf("getting enabled rules: %w", op.rulesErr)
 	}
 
 	// Filter rules by file kind
 	var applicableRules []*Rule
-	for _, rule := range rules {
-		if d.isApplicable(rule, classification) {
+	for _, rule := range op.rules {
+		if isApplicable(rule, classification) {
 			applicableRules = append(applicableRules, rule)
 		}
 	}
@@ -226,7 +242,7 @@ func (d *Driver) runContent(ctx context.Context, path string, content []byte, lo
 			return nil, err
 		}
 		// Get config for this rule
-		config := d.registry.GetConfig(rule.Name)
+		config := op.registry.GetConfig(rule.Name)
 
 		// Create pass context
 		pass := &Pass{
@@ -328,7 +344,7 @@ func shiftParseError(err error) error {
 }
 
 // isApplicable checks if a rule applies to a given file kind.
-func (d *Driver) isApplicable(rule *Rule, class classifier.Classification) bool {
+func isApplicable(rule *Rule, class classifier.Classification) bool {
 	if len(rule.Dialects) > 0 && !slices.Contains(rule.Dialects, class.Dialect) ||
 		slices.Contains(rule.ExceptDialects, class.Dialect) {
 		return false

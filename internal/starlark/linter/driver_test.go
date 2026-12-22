@@ -64,7 +64,7 @@ func TestWorkspaceLocatorAndReaderBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = handle.Close() }()
-	read := workspaceReader(handle)
+	read := workspaceReader(func() *os.Root { return handle })
 	if _, err := read("pkg/sub/input.bzl"); err != nil {
 		t.Errorf("inside read: %v", err)
 	}
@@ -91,6 +91,44 @@ func TestWorkspaceLocatorAndReaderBoundaries(t *testing.T) {
 	if _, err := read("large.bzl"); err == nil {
 		t.Error("allowed oversized dependency")
 	}
+}
+
+func TestWorkspaceLocatorRemembersDirectories(t *testing.T) {
+	top := t.TempDir()
+	for _, name := range []string{"a/MODULE.bazel", "a/BUILD", "a/b/c/BUILD.bazel", "a/b/c/d/e/x", "a/b/f/x", "a/n/WORKSPACE", "a/n/m/x", "o/x"} {
+		p := filepath.Join(top, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []struct{ file, root, pkg, label string }{
+		{"a/b/c/d/e/x.bzl", "a", "b/c", "d/e/x.bzl"},
+		{"a/b/c/d/x.bzl", "a", "b/c", "d/x.bzl"},
+		{"a/b/f/x.bzl", "a", "", "b/f/x.bzl"},
+		{"a/b/x.bzl", "a", "", "b/x.bzl"},
+		{"a/n/m/x.bzl", "a/n", "", "m/x.bzl"},
+		{"a/x.bzl", "a", "", "x.bzl"},
+		{"o/x.bzl", "", "", ""},
+	}
+	check := func(limit string) {
+		loc := newWorkspaceLocator()
+		// Also in the other order, so that each directory comes from the cache once.
+		for _, i := range []int{0, 1, 2, 3, 4, 5, 6, 6, 5, 4, 3, 2, 1, 0} {
+			w := want[i]
+			if w.root != "" {
+				w.root = filepath.Join(top, w.root)
+			}
+			root, pkg, label := loc.locate(filepath.Join(top, w.file), limit)
+			if root != w.root || pkg != w.pkg || label != w.label {
+				t.Errorf("limit %q, %s: root=%q pkg=%q label=%q", limit, w.file, root, pkg, label)
+			}
+		}
+	}
+	check("")
+	check(top)
 }
 
 func TestWorkspaceLocatorDoesNotCrossExplicitBoundary(t *testing.T) {
@@ -207,7 +245,7 @@ func TestWorkspaceReaderDropsTheByteOrderMark(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	if got, err := workspaceReader(root)("MODULE.bazel"); err != nil || string(got) != "x = 1\n" {
+	if got, err := workspaceReader(func() *os.Root { return root })("MODULE.bazel"); err != nil || string(got) != "x = 1\n" {
 		t.Errorf("read %q, %v", got, err)
 	}
 }
