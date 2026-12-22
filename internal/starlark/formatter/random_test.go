@@ -10,6 +10,7 @@ import (
 
 	"github.com/albertocavalcante/starlark-cst-go/lexer"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
+	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
@@ -53,13 +54,34 @@ func checkRandomProgram(src string, kind filekind.Kind) (problem string) {
 }
 
 // readProgram returns the tokens of src without commas and parentheses, which
-// formatting changes, and the number of the statement of each comment.
+// formatting changes, and the number of the statement of each comment. An elif is
+// read as an if in an else, and both count as one statement.
 func readProgram(src string) (code []string, comments map[string]int) {
 	tokens, _ := lexer.Lex([]byte(src))
 	comments = map[string]int{}
 	end, depth, statement := 0, 0, 0
+	elifs := []int{0} // by indentation, those that are open
+	closeElifs := func() {
+		last := &elifs[len(elifs)-1]
+		for ; *last > 0; *last-- {
+			code = append(code, fmt.Sprint(syntax.KindDedent))
+		}
+	}
+	lineStart, inHeader, endOfHeader, inSuite := true, false, false, false
 	for _, token := range tokens {
 		if token.Text == "" && token.Kind != syntax.KindEOF {
+			switch token.Kind {
+			case syntax.KindNewline:
+				lineStart, endOfHeader = true, false
+				if inSuite {
+					code, inSuite = append(code, fmt.Sprint(syntax.KindDedent)), false
+				}
+			case syntax.KindIndent:
+				elifs = append(elifs, 0)
+			case syntax.KindDedent:
+				closeElifs()
+				elifs = elifs[:len(elifs)-1]
+			}
 			if token.Kind != syntax.KindNewline {
 				code = append(code, fmt.Sprint(token.Kind)) // indentation
 			}
@@ -70,11 +92,13 @@ func readProgram(src string) (code []string, comments map[string]int) {
 		}
 		gap := src[end:token.Span.Start]
 		next := statement
-		if end == 0 || depth == 0 && strings.Contains(gap, "\n") {
+		isElif := token.Text == "if" && len(code) > 3 && slices.Equal(code[len(code)-3:], []string{"else", ":", fmt.Sprint(syntax.KindIndent)})
+		if end == 0 || depth == 0 && strings.Contains(gap, "\n") && !isElif {
 			next++
 		}
 		for i, line := range strings.Split(gap, "\n") {
 			if _, comment, ok := strings.Cut(line, "#"); ok {
+				comment = strings.TrimSpace(comment)
 				comments[comment] = next
 				if i == 0 && end > 0 { // after code
 					comments[comment] = statement
@@ -82,6 +106,27 @@ func readProgram(src string) (code []string, comments map[string]int) {
 			}
 		}
 		statement, end = next, token.Span.End
+		if token.Text == ";" { // formatting puts what follows on its own line
+			statement++
+			continue
+		}
+		if lineStart {
+			inHeader = slices.Contains([]string{"if", "elif", "else", "for", "def"}, token.Text)
+		} else if endOfHeader { // a suite on the line of its header
+			code = append(code, fmt.Sprint(syntax.KindIndent))
+			inSuite = true
+			statement++
+		}
+		endOfHeader = inHeader && depth == 0 && token.Text == ":"
+		inHeader = inHeader && !endOfHeader
+		if lineStart && token.Text == "elif" {
+			code = append(code, "else", ":", fmt.Sprint(syntax.KindIndent))
+			token.Text = "if"
+			elifs[len(elifs)-1]++
+		} else if lineStart && token.Text != "else" {
+			closeElifs()
+		}
+		lineStart = false
 		switch token.Text {
 		case "(", "[", "{":
 			depth++
@@ -89,10 +134,27 @@ func readProgram(src string) (code []string, comments map[string]int) {
 			depth--
 		}
 		if token.Text != "," && token.Text != "(" && token.Text != ")" {
-			code = append(code, token.Text)
+			code = append(code, plainText(token))
 		}
 	}
 	return code, comments
+}
+
+// plainText returns the text of token. A string has one spelling, and without the
+// indentation of its lines, because that of a docstring changes.
+func plainText(token lexer.Token) string {
+	if token.Kind != syntax.KindString {
+		return token.Text
+	}
+	value, _, err := build.Unquote(strings.ReplaceAll(token.Text, "\r\n", "\n"))
+	if err != nil {
+		return token.Text
+	}
+	lines := strings.Split(value, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimSpace(line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 type randomSource struct {
@@ -100,10 +162,13 @@ type randomSource struct {
 	strings.Builder
 	density  int // one in density gaps gets a comment
 	comments int
+	// plain means that loads run where they stand and nothing is sorted.
+	plain bool
 }
 
 func randomProgram(seed uint64) string {
 	r := &randomSource{Rand: rand.New(rand.NewPCG(seed, 1))}
+	r.plain = propertyKinds[seed%uint64(len(propertyKinds))].kind == filekind.KindStarlark
 	r.density = []int{1, 2, 5, 12}[r.IntN(4)]
 	if r.IntN(2) == 0 {
 		r.WriteString("load( ")
@@ -111,6 +176,9 @@ func randomProgram(seed uint64) string {
 		r.WriteString(")\n")
 	}
 	r.block("", 2)
+	if r.IntN(4) == 0 {
+		return strings.ReplaceAll(r.String(), "\n", "\r\n")
+	}
 	return r.String()
 }
 
@@ -148,7 +216,7 @@ func (r *randomSource) tokens(depth int, text string) {
 
 // expr writes an expression that can have line breaks inside.
 func (r *randomSource) expr(depth int) {
-	atoms := []string{"a", "b", "1", `"s"`, "None"}
+	atoms := []string{"a", "b", "1", `"s"`, "None", "'''x\n  y\\\n\tz'''"}
 	if depth <= 0 {
 		r.WriteString(atoms[r.IntN(len(atoms))])
 		return
@@ -179,6 +247,17 @@ func (r *randomSource) block(indent string, depth int) {
 			} else {
 				r.WriteString("\n")
 			}
+		}
+		if r.plain && indent == "" && r.IntN(3) == 0 {
+			r.WriteString([]string{"load(", "f("}[r.IntN(2)])
+			r.tokens(1, []string{`":b.bzl" , "z" , "y"`, `":a.bzl" , "x" , y = "x"`}[r.IntN(2)])
+			end(")")
+			continue
+		}
+		if r.IntN(8) == 0 { // a suite on the line of its header
+			r.WriteString([]string{"if a: ", "for x in a: ", "def f(): "}[r.IntN(3)])
+			end([]string{"pass", "'%s  s' % a", "x = 1; g()", "'''x\n\ty'''", "'a  b'; pass"}[r.IntN(5)])
+			continue
 		}
 		form := r.IntN(7)
 		if depth == 0 {
@@ -225,8 +304,15 @@ func (r *randomSource) block(indent string, depth int) {
 			if r.IntN(2) == 0 {
 				r.WriteString(indent)
 				end("else:")
-				r.WriteString(indent + "    pass\n") // else and if print as elif
-				r.block(indent+"    ", depth-1)
+				if r.IntN(2) == 0 { // prints as elif
+					r.WriteString(indent + "    if ")
+					r.expr(1)
+					end(":")
+					r.block(indent+"        ", depth-1)
+				} else {
+					r.WriteString(indent + "    pass\n")
+					r.block(indent+"    ", depth-1)
+				}
 			}
 		}
 	}

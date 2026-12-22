@@ -245,6 +245,8 @@ cat script.star | skyfmt -type=default
 
 Files with comments inside a multiline conditional expression use the trivia-aware CST formatter to preserve comment attachment and stable output. This path checks the conditional's tokens and comment ownership, and compares the surrounding result using the ordinary formatter. It refuses an unverified rewrite; its layout normalization may be more limited.
 
+skyfmt moves and sorts `load` statements only in files of Bazel and Buck2. These load all files before they run the first statement. In other files, such as a `Tiltfile`, `copy.bara.sky` or `.star`, a `load` runs where it stands. There, skyfmt changes only the layout, quotes and the spelling of numbers, and refuses a result in which the code or its order changed. On standard input, use `-type` to say that a file is Bazel's.
+
 skyfmt keeps comments that `buildifier` deletes. When it drops a repeated list entry or load symbol, its comments move to the entry that stays. Two loads of the same file are merged only if the later one has no comment on the whole statement and the first one has no `disable` or `@unused` comment.
 
 skyfmt never loses a comment or joins two. If the result would do that, skyfmt refuses the file and leaves it unchanged. A comment at the end of a `def`, `if` or `for` header stays there, also after a line with only `):`. If a comment inside brackets has no place in the result, for example the second of two at the end of a joined line, it usually goes above the list element, argument or statement that it is in. In a few places inside brackets or parentheses, a comment can still move to a neighboring element or to a line next to it. One run gives the final result, so `skyfmt -check` passes after `skyfmt -w`.

@@ -110,6 +110,17 @@ func TestFormattingBuildFileIsMultiLineWithSortedDeps(t *testing.T) {
 	}
 }
 
+// In a file that is not Bazel's, a load runs where it stands.
+func TestFormattingKeepsLoadsInPlace(t *testing.T) {
+	const content = "repo(name = \"mine\")\n\nload(\"ext://foo\", \"foo\")\n\nfoo(b=1,a=2)\n"
+	const want = "repo(name = \"mine\")\n\nload(\"ext://foo\", \"foo\")\n\nfoo(b = 1, a = 2)\n"
+	for _, name := range []string{"Tiltfile", "copy.bara.sky", "main.star"} {
+		if got := lspFormat(t, "file:///tmp/does-not-exist-sky/"+name, content); got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
+		}
+	}
+}
+
 // Documents without a recognisable file name format like `skyfmt` on stdin:
 // plain Starlark. That covers untitled buffers and non-file URIs whose last
 // segment says nothing, and non-file URIs that do name a kind use it.

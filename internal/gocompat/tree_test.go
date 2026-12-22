@@ -2,13 +2,13 @@ package gocompat
 
 import (
 	"fmt"
-	"go/ast"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/sky/internal/starlark/sametree"
 )
 
 // tree is what a program says, in three parts that are compared one by one, so
@@ -130,55 +130,8 @@ func parseTree(src string, sorted bool) (*tree, error) {
 	return t, nil
 }
 
-func dump(v any) string {
-	var b strings.Builder
-	dumpValue(&b, reflect.ValueOf(v))
-	return b.String()
-}
-
-var positionType = reflect.TypeFor[syntax.Position]()
-
-// dumpValue writes every field of a node except positions, the spelling of a
-// literal and what the resolver adds. A field that is new in starlark-go is
-// written too.
-func dumpValue(b *strings.Builder, v reflect.Value) {
-	if !v.IsValid() {
-		b.WriteString("nil\n")
-		return
-	}
-	switch v.Kind() {
-	case reflect.Interface, reflect.Pointer:
-		if v.IsNil() {
-			b.WriteString("nil\n")
-			return
-		}
-		switch n := v.Interface().(type) {
-		case *syntax.ParenExpr:
-			dumpValue(b, reflect.ValueOf(n.X))
-		case fmt.Stringer: // *big.Int
-			b.WriteString(n.String() + "\n")
-		default:
-			dumpValue(b, v.Elem())
-		}
-	case reflect.Slice:
-		fmt.Fprintf(b, "%d items\n", v.Len())
-		for i := range v.Len() {
-			dumpValue(b, v.Index(i))
-		}
-	case reflect.Struct:
-		b.WriteString(v.Type().Name() + "\n")
-		for i := range v.NumField() {
-			field := v.Type().Field(i)
-			if field.Type == positionType || !ast.IsExported(field.Name) ||
-				slices.Contains([]string{"Raw", "Binding", "Function"}, field.Name) {
-				continue
-			}
-			dumpValue(b, v.Field(i))
-		}
-	default:
-		fmt.Fprintf(b, "%#v\n", v.Interface())
-	}
-}
+// dump is strict: a docstring that is indented again must be reported (#481).
+func dump(v any) string { return sametree.Dump(v, sametree.Options{}) }
 
 func TestChanges(t *testing.T) {
 	for _, test := range []struct{ before, after, want string }{
@@ -191,6 +144,7 @@ func TestChanges(t *testing.T) {
 		{"x = {1: 0, 2: 0}", "x = {2: 0, 1: 0}", "the syntax tree changes"},
 		{"x = 1", "x = 1\npass", "the syntax tree changes"},
 		{"x = 1", "", "the syntax tree changes"},
+		{"x = 1\n'a  b'", "x = 1\n'a b'", "the syntax tree changes"},
 		{"x = 1", "x = ", "the result does not parse"},
 		{"load('a', 'b')", "load('a', 'c')", "the loaded names change"},
 		{"load('a', 'b')\nx = 1", "x = 1\nload('a', 'b')", "loads are moved"},

@@ -11,13 +11,6 @@ type failure struct {
 // known only gets shorter: remove an entry together with the fix. The number at
 // the end of a name counts the programs of one test file of starlark-go.
 var known = []failure{
-	{"skyfmt moves, merges or sorts load statements", `^loads are moved, merged or sorted`, 483, map[string]string{
-		"skyfmt-buildtools": "buildifier_disable load_after_call load_in_order_same load_mid load_rebind_format " +
-			"load_same_far load_twice_same load_two load_two_order resolve_resolve_39 " +
-			"resolve_resolve_40 resolve_resolve_41 resolve_resolve_42 resolve_resolve_43 " +
-			"starlark_assign_37 starlark_assign_38 starlark_assign_39 starlark_assign_40 " +
-			"starlark_assign_41 starlark_assign_42 starlark_math_0 syntax_errors_35 syntax_scan_0",
-	}},
 	{"skyfmt indents docstrings again, which changes their text", `^the indentation in a docstring changes`, 481, map[string]string{
 		"skyfmt-buildtools": "crlf_doc docstring_esc docstring_nested docstring_two",
 	}},
