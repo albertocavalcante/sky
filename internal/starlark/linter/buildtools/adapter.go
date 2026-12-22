@@ -167,6 +167,9 @@ func newRule(name string) *linter.Rule {
 			if err != nil {
 				return nil, err
 			}
+			if name == "name-conventions" && pass.Dialect == "buck2" {
+				findings = withoutTypeNames(findings, pass.File)
+			}
 			for _, f := range findings {
 				// A generic host may execute side effects while loading a
 				// module, so removing an unused load is not semantics-safe.
@@ -435,6 +438,59 @@ func rebinds(tree *build.File, names map[string]bool, module string) bool {
 		}
 	})
 	return found
+}
+
+// withoutTypeNames drops the findings about UpperCamelCase names of record and enum
+// types, as in Phase = enum("low", "high"). Both functions are extensions of Buck2
+// (starlark-rust), not in the Starlark spec, and Buck2's own prelude names its types so.
+func withoutTypeNames(findings []linter.Finding, tree *build.File) []linter.Finding {
+	if len(findings) == 0 {
+		return findings
+	}
+	// Inside a function the names can mean something else, as in "for record in records",
+	// so only what the file does outside of functions counts.
+	global := &build.File{Stmt: slices.Clone(tree.Stmt)}
+	for i, stmt := range global.Stmt {
+		if def, ok := stmt.(*build.DefStmt); ok {
+			global.Stmt[i] = &build.DefStmt{Name: def.Name}
+		}
+	}
+	makers := make(map[string]bool)
+	for _, name := range []string{"record", "enum"} {
+		makers[name] = !rebinds(global, map[string]bool{name: true}, "")
+	}
+	types := make(map[[2]int]bool) // by line and column
+	build.WalkStatements(global, func(stmt build.Expr, _ []build.Expr) error {
+		assign, ok := stmt.(*build.AssignExpr)
+		if !ok || assign.Op != "=" {
+			return nil
+		}
+		name, ok := assign.LHS.(*build.Ident)
+		if !ok || !upperCamelCase(name.Name) {
+			return nil
+		}
+		value := assign.RHS
+		for {
+			paren, ok := value.(*build.ParenExpr)
+			if !ok {
+				break
+			}
+			value = paren.X
+		}
+		if call, ok := value.(*build.CallExpr); ok {
+			if maker, ok := call.X.(*build.Ident); ok && makers[maker.Name] {
+				types[[2]int{name.NamePos.Line, name.NamePos.LineRune}] = true
+			}
+		}
+		return nil
+	})
+	return slices.DeleteFunc(findings, func(f linter.Finding) bool { return types[[2]int{f.Line, f.Column}] })
+}
+
+// upperCamelCase reports whether name is in UpperCamelCase, maybe after one underscore.
+func upperCamelCase(name string) bool {
+	name = strings.TrimPrefix(name, "_")
+	return name != "" && name[0] >= 'A' && name[0] <= 'Z' && !strings.Contains(name, "_")
 }
 
 // safeWarningFix withholds upstream rewrites whose preconditions are not proven.

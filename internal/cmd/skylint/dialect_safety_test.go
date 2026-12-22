@@ -224,3 +224,47 @@ func TestGenericUnusedLoadIsNotAutofixed(t *testing.T) {
 		t.Fatalf("generic load was removed: %s", got)
 	}
 }
+
+// record and enum make types in Buck2, and its prelude names those in UpperCamelCase.
+// Neither is in the Starlark spec, and Bazel has neither.
+func TestNamesOfBuck2Types(t *testing.T) {
+	const types = "Phase = enum(\"low\", \"high\")\n_Tide = record(height = int)\nBadName = 1\n"
+	for _, tc := range []struct {
+		file, dialect, src, want string
+	}{
+		{"a.bzl", "buck2", types, "3:1"},
+		{"a.bxl", "", types, "3:1"},
+		{"a.bzl", "", types, "1:1 2:1 3:1"},
+		{"a.star", "", types, "1:1 2:1 3:1"},
+		{"a.bzl", "buck2", "X = 1; Tide = (\n    record(a = int)\n)\n", ""},
+		{"a.bzl", "buck2", "Tide: type = record(a = int)\n", ""},
+		{"a.bzl", "buck2", "Bad_Name = record(a = int)\nbadName = enum(\"a\")\n", "1:1 2:1"},
+		{"a.bzl", "buck2", "Tide, Moon = record(a = int), 1\n", "1:1 1:7"},
+		{"a.bzl", "buck2", "Tide = record(a = int)(a = 1)\nMoon = x.record()\nSun = [record()]\n", "1:1 2:1 3:1"},
+		{"a.bzl", "buck2", "load(\":b.bzl\", \"record\")\nTide = record(a = int)\nPhase = enum(\"a\")\n", "2:1"},
+		{"a.bzl", "buck2", "Tide = record(a = int)\ndef f(records):\n    return [record for record in records]\n", ""},
+		{"a.bzl", "buck2", "def f(record):\n    Tide = record(1)\n    return Tide\n", "2:5"},
+		{"a.bzl", "buck2", "def enum(*args):\n    return args\nPhase = enum(\"a\")\n", "3:1"},
+	} {
+		path := filepath.Join(t.TempDir(), tc.file)
+		if err := os.WriteFile(path, []byte(tc.src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"--disable=all", "--enable=name-conventions", path}
+		if tc.dialect != "" {
+			args = append([]string{"--dialect=" + tc.dialect}, args...)
+		}
+		var out, stderr bytes.Buffer
+		RunWithIO(t.Context(), args, nil, &out, &stderr)
+		var places []string
+		for line := range strings.Lines(out.String()) {
+			if rest, ok := strings.CutPrefix(line, path+":"); ok {
+				place, _, _ := strings.Cut(rest, ": ")
+				places = append(places, place)
+			}
+		}
+		if got := strings.Join(places, " "); got != tc.want || stderr.Len() != 0 {
+			t.Errorf("%s --dialect=%s: %q: got %q, want %q: %s%s", tc.file, tc.dialect, tc.src, got, tc.want, out.String(), stderr.String())
+		}
+	}
+}
