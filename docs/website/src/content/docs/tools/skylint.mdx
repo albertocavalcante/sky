@@ -124,10 +124,9 @@ The tables below organize rules by their logical purpose. The actual category as
 | `build-args-kwargs` | Checks for **kwargs in build rules |
 | `constant-glob` | Checks for constant glob patterns |
 | `duplicated-name` | Checks for duplicate variable names |
-| `keyword-position-args` | Checks for positional args after keywords |
+| `keyword-positional-params` | Checks for positional parameters passed by keyword |
 | `positional-args` | Checks for too many positional args |
 | `redefined-variable` | Checks for variable redefinition |
-| `return-value` | Checks for return value issues |
 | `rule-impl-return` | Checks rule implementation return value |
 | `uninitialized` | Checks for uninitialized variables |
 | `unnamed-macro` | Checks for unnamed macro definitions |
@@ -146,15 +145,13 @@ The tables below organize rules by their logical purpose. The actual category as
 
 | Rule | Description |
 |------|-------------|
-| `return-inside-loop` | Checks for return statements inside loops |
+| `return-value` | Checks for return value issues |
 
 ### Import Rules
 
 | Rule | Description |
 |------|-------------|
 | `load` | Checks for unused load statements |
-| `load-on-top` | Checks that loads are at top of file |
-| `same-origin-load` | Checks for same-origin load statements |
 
 ### Unused Code Rules
 
@@ -207,8 +204,8 @@ The tables below organize rules by their logical purpose. The actual category as
 |------|-------------|
 | `native-android` | Checks for native android_* rules |
 | `native-build` | Checks for native.existing_rules usage |
-| `native-cc` | Checks for native cc_* rules |
-| `native-java` | Checks for native java_* rules |
+| `native-cc-*` | Check for native cc_* rules, providers and modules; one rule each, such as `native-cc-library` |
+| `native-java-*` | Check for native java_* rules, providers and modules; one rule each, such as `native-java-library` |
 | `native-package` | Checks for native.package usage |
 | `native-proto` | Checks for native proto_* rules |
 | `native-py` | Checks for native py_* rules |

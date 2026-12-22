@@ -169,6 +169,12 @@ expect_exit 0 skycheck --format=sarif --sarif-root=. file.star
 jq -e '.version == "2.1.0" and (.runs | length == 1)' "$task_tmp/stdout" >/dev/null
 expect_exit 0 skylint --explain=load
 grep -Fq 'Rule: load' "$task_tmp/stdout"
+# Every rule in the documented tables exists; an unknown name is an error.
+# shellcheck disable=SC2016 # literal Markdown backticks
+documented_rules=$(sed -n '/^### Correctness Rules/,/^## Configuration/s/^| `\([a-z*-]*\)` |.*/\1/p' \
+  "$repo/docs/website/src/content/docs/tools/skylint.mdx" | paste -sd, -)
+[[ $documented_rules == *unused-variable* ]]
+expect_exit 0 skylint --disable="$documented_rules" file.star
 expect_exit 0 skylint --list-rules
 grep -Fq 'load' "$task_tmp/stdout"
 cp file.star script.star
