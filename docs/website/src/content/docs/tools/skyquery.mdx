@@ -129,6 +129,22 @@ skyquery 'filter("^_", defs(//...))'
 skyquery 'filter("_impl$", defs(//...))'
 ```
 
+#### loadedby(module) and allloads(pattern)
+
+`loadedby` lists the files that load a module. `allloads` lists the direct and
+transitive loads of the matched files:
+
+```bash
+skyquery 'loadedby("//lib:utils.star")'
+skyquery 'allloads(//app/...)'
+```
+
+A load written without `//`, `:` or `@`, such as `load("base.star", "x")`, is
+relative to the directory of the loading file, as in skytest. Both functions
+resolve it that way, and `allloads` reports it as a label such as
+`//sub:base.star`. A path that leaves the workspace stays a `../` path and
+matches no file. The `loadedby` argument is always workspace-relative.
+
 ## Output Formats
 
 ### name (Default)
