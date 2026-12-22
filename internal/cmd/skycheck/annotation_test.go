@@ -20,13 +20,13 @@ func TestAnnotationsNeedADialect(t *testing.T) {
 	files := map[string]string{"a.bzl": annotated, "b.star": annotated, "c.bxl": annotated, "d.scl": annotated, "BUCK": "x: int = 1\n", "BUILD.bazel": "x: int = 1\n"}
 	for flag, want := range map[string][]string{
 		"--dialect=buck2": {
-			"BUCK:" + notAllowed + "BUCK files of the buck2 dialect",
+			"BUCK:" + notAllowed + "build files of the buck2 dialect",
 			"BUILD.bazel:" + notAllowed + "BUILD files of the bazel dialect",
 			"a.bzl:" + typo, "b.star:" + typo, "c.bxl:" + typo,
 			"d.scl:" + notAllowed + ".scl files of the bazel dialect",
 		},
 		"--quiet=false": {
-			"BUCK:" + notAllowed + "BUCK files of the buck2 dialect",
+			"BUCK:" + notAllowed + "build files of the buck2 dialect",
 			"BUILD.bazel:" + notAllowed + "BUILD files of the bazel dialect",
 			"b.star:" + notAllowed + "the starlark dialect" + hint,
 			"c.bxl:" + typo,

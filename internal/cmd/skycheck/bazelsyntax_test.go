@@ -94,7 +94,9 @@ func TestRun_BazelFileSyntax(t *testing.T) {
 		{"a.bzl", ifStmt, []string{"1:resolve-error"}},
 		{"a.star", forStmt, []string{"1:resolve-error"}},
 		{"a.star", def + "f2 = lambda: 1\nprint(*[1], **{\"sep\": \"a\"})\n", nil},
-		{"BUCK", def + "print(*[1])\nx = b\"abc\"\ny = ord(\"a\")\n", nil},
+		{"BUCK", "f = lambda: 1\nprint(*[1])\nx = b\"abc\"\ny = ord(\"a\")\n", nil},
+		// Buck2 refuses def there too, and a bare * in a lambda.
+		{"BUCK", def + "f2 = lambda *, a: a\n", []string{"1:rejected-syntax", "3:rejected-syntax"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file+" "+tt.content, func(t *testing.T) {

@@ -34,7 +34,7 @@ func TestAnnotationsByDialect(t *testing.T) {
 	}{
 		{"buck2", filekind.KindBzl, ""},
 		{"buck2", filekind.KindBzlBuck, ""},
-		{"buck2", filekind.KindBUCK, "BUCK files of the buck2 dialect"},
+		{"buck2", filekind.KindBUCK, "build files of the buck2 dialect"},
 		{"bazel", filekind.KindBzl, ""},
 		{"bazel", filekind.KindScl, ".scl files of the bazel dialect"},
 		{"bazel", filekind.KindBUILD, "BUILD files of the bazel dialect"},
