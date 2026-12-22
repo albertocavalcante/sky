@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/cmd/skycheck"
+	"github.com/albertocavalcante/sky/internal/cmd/skyfmt"
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
@@ -21,6 +22,34 @@ import (
 const dialectSource = "def f(name):\n    \"\"\"D.\"\"\"\n    native.java_library(name = name)\n\nx = attrs\n"
 
 const buck2Table = "[dialect]\ndefault = \"buck2\"\n"
+
+// dialectBuildSource changes when it is formatted as Bazel's.
+const dialectBuildSource = "rule(\n    deps = [\"//a/b:b\"],\n    name = \"x\",\n)\n"
+
+func editorFormat(t *testing.T, s *Server, uri, source string) string {
+	t.Helper()
+	openDoc(s, uri, source)
+	edits, err := lspCall(t, s, "textDocument/formatting", map[string]any{"textDocument": map[string]any{"uri": uri}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range edits.([]protocol.TextEdit) {
+		source = edit.NewText
+	}
+	return source
+}
+
+// The path of a document of another file system says nothing about local files.
+func TestDialectConfigFormatsRemoteDocumentsByName(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "sky.toml", buck2Table)
+	s, _ := projectServer(t)
+	uri := "vscode-vfs://host" + strings.TrimPrefix(pathToURI(filepath.Join(base, "BUILD")), "file://")
+	if got := editorFormat(t, s, uri, dialectBuildSource); got == dialectBuildSource {
+		t.Error("a remote document follows a local sky.toml")
+	}
+}
 
 // projectServer is the server that skyls runs.
 func projectServer(t *testing.T) (*Server, *syncBuffer) {
@@ -96,6 +125,19 @@ func TestDialectConfigMatchesCommands(t *testing.T) {
 				var stdout, stderr bytes.Buffer
 				skycheck.RunWithIO(t.Context(), []string{"a.bzl"}, nil, &stdout, &stderr)
 				command = append(command, dialectOf(t, path, lint, strings.Contains(stdout.String(), "undefined: attrs")))
+
+				// Formatting shows the dialect only in build files.
+				build := filepath.Join(filepath.Dir(path), "BUILD")
+				createTestFile(t, filepath.Dir(build), "BUILD", dialectBuildSource)
+				stdout.Reset()
+				skyfmt.RunWithIO(t.Context(), []string{"BUILD"}, nil, &stdout, &stderr)
+				formatted := editorFormat(t, s, pathToURI(build), dialectBuildSource)
+				if formatted != stdout.String() {
+					t.Errorf("%s: the editor formats\n%s, skyfmt\n%s", build, formatted, stdout.String())
+				}
+				if buck2 := formatted == dialectBuildSource; buck2 != (editor[len(editor)-1] == "buck2") {
+					t.Errorf("%s: formatted like Buck2: %v, but %s is %s", build, buck2, name, editor[len(editor)-1])
+				}
 			}
 			if got := strings.Join(editor, " "); got != tc.want {
 				t.Errorf("editor: %s, want %s", got, tc.want)

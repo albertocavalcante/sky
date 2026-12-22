@@ -114,6 +114,7 @@ go_test(
     embed = [":lsp"],
     deps = [
         "//internal/cmd/skycheck",
+        "//internal/cmd/skyfmt",
         "//internal/cmd/skylint",
         "//internal/protocol",
         "//internal/starlark/builtins",

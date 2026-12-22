@@ -15,6 +15,8 @@ import (
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/diffutil"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/version"
@@ -49,6 +51,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		versionFlag bool
 		engineFlag  string
 		excludeFlag string
+		dialectFlag string
 	)
 
 	fs := flag.NewFlagSet("skyfmt", flag.ContinueOnError)
@@ -60,6 +63,10 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 	fs.StringVar(&engineFlag, "engine", "", "format engine: buildtools (default), cst, or compare")
 	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
+	fs.Func("dialect", choice.FlagHelp, func(value string) error {
+		dialectFlag = value
+		return choice.CheckName(value)
+	})
 
 	fs.Usage = func() {
 		cli.Writeln(stderr, "Usage: skyfmt [flags] [path ...]")
@@ -75,6 +82,9 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		cli.Writeln(stderr, "  workspace  WORKSPACE files")
 		cli.Writeln(stderr, "  module     MODULE.bazel files")
 		cli.Writeln(stderr, "  default    Generic Starlark files")
+		cli.Writeln(stderr)
+		cli.Writeln(stderr, "With --type and --dialect, the type says what the file is for, and the dialect whose")
+		cli.Writeln(stderr, "file it is: --type=build --dialect=buck2 formats like a BUCK file.")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Engines:")
 		cli.Writeln(stderr, "  buildtools  Upstream bazelbuild/buildtools (default, stable)")
@@ -129,23 +139,68 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return exitError
 	}
 
+	kindOf, err := fileKinds(kind, dialectFlag, paths, stderr)
+	if err != nil {
+		cli.Writef(stderr, "skyfmt: %v\n", err)
+		return exitError
+	}
+
 	// Compare mode runs both engines and reports divergence regardless of
 	// the other flags; it never writes formatted output to stdout (the
 	// divergence report goes to stdout instead).
 	if isCompare {
 		if len(paths) == 0 {
-			return compareStdin(ctx, stdin, stdout, stderr, kind)
+			return compareStdin(ctx, stdin, stdout, stderr, kindOf(stdinName))
 		}
-		return comparePaths(ctx, paths, stdout, stderr, kind, excludes...)
+		return comparePaths(ctx, paths, stdout, stderr, kindOf, excludes...)
 	}
 
 	// No paths: read from stdin
 	if len(paths) == 0 {
-		return formatStdinWith(ctx, engine, stdin, stdout, stderr, kind, checkFlag, diffFlag)
+		return formatStdinWith(ctx, engine, stdin, stdout, stderr, kindOf(stdinName), checkFlag, diffFlag)
 	}
 
 	// Format files
-	return formatPathsWith(ctx, engine, paths, stdout, stderr, kind, writeFlag, diffFlag, checkFlag, excludes...)
+	return formatPathsWith(ctx, engine, paths, stdout, stderr, kindOf, writeFlag, diffFlag, checkFlag, excludes...)
+}
+
+// stdinName stands for the standard input, which has no name to go by.
+const stdinName = "<stdin>"
+
+// fileKinds returns the function that decides how each file is formatted. An
+// explicit type wins over the name, and then the project's dialects are not read.
+func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Writer) (func(path string) filekind.Kind, error) {
+	var project choice.Project
+	if kind == "" && dialect == "" && len(paths) > 0 {
+		var err error
+		if project, err = choice.FindProject(""); err != nil {
+			return nil, fmt.Errorf("failed to load config: %w (--dialect or --type formats without it)", err)
+		}
+		if project.Ignored != "" {
+			cli.Writef(stderr, "skyfmt: note: %s is not run, so its dialects are not used (use --dialect, or replace it by a sky.toml)\n", project.Ignored)
+		}
+	}
+	dialects, err := choice.New(dialect, project.Table, project.Path)
+	if err != nil {
+		return nil, err
+	}
+	if kind != "" {
+		kind = choice.FormatKind(classifier.Classification{Dialect: dialect, FileKind: kind})
+		return func(string) filekind.Kind { return kind }, nil
+	}
+	if note := dialects.FlagNote(paths); note != "" {
+		cli.Writef(stderr, "skyfmt: %s\n", note)
+	}
+	return func(path string) filekind.Kind {
+		if path == stdinName && dialect == "" {
+			return filekind.KindStarlark
+		}
+		class, err := dialects.Classify(path)
+		if err != nil {
+			return filekind.KindUnknown
+		}
+		return choice.FormatKind(class)
+	}, nil
 }
 
 // resolveEngine maps the -engine flag value to an Engine. Returns
@@ -198,12 +253,7 @@ func formatStdinWith(ctx context.Context, engine formatter.Engine, stdin io.Read
 		return exitError
 	}
 
-	// Use default kind if not specified
-	if kind == "" {
-		kind = filekind.KindStarlark
-	}
-
-	formatted, err := engine.Format(src, "<stdin>", kind)
+	formatted, err := engine.Format(src, stdinName, kind)
 	if err != nil {
 		cli.Writef(stderr, "skyfmt: %v\n", err)
 		return exitError
@@ -216,11 +266,11 @@ func formatStdinWith(ctx context.Context, engine formatter.Engine, stdin io.Read
 	switch {
 	case diffFlag:
 		if changed {
-			cli.Write(stdout, computeDiff("<stdin>", src, formatted))
+			cli.Write(stdout, computeDiff(stdinName, src, formatted))
 		}
 	case checkFlag:
 		if changed {
-			cli.Writeln(stderr, "<stdin>")
+			cli.Writeln(stderr, stdinName)
 		}
 	default:
 		cli.WriteBytes(stdout, formatted)
@@ -231,7 +281,7 @@ func formatStdinWith(ctx context.Context, engine formatter.Engine, stdin io.Read
 	return exitOK
 }
 
-func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []string, stdout, stderr io.Writer, kind filekind.Kind, writeFlag, diffFlag, checkFlag bool, excludes ...string) int {
+func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []string, stdout, stderr io.Writer, kindOf func(string) filekind.Kind, writeFlag, diffFlag, checkFlag bool, excludes ...string) int {
 	var files []string
 	hasError := false
 
@@ -266,7 +316,7 @@ func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []strin
 		if canceled(ctx, stderr) {
 			return exitError
 		}
-		result := formatter.FormatFileWith(engine, path, kind)
+		result := formatter.FormatFileWith(engine, path, kindOf(path))
 		if canceled(ctx, stderr) {
 			return exitError
 		}

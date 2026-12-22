@@ -28,10 +28,7 @@ func compareStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer
 	if canceled(ctx, stderr) {
 		return exitError
 	}
-	if kind == "" {
-		kind = filekind.KindStarlark
-	}
-	status := reportCompare(ctx, stdout, stderr, "<stdin>", src, kind)
+	status := reportCompare(ctx, stdout, stderr, stdinName, src, kind)
 	if status == statusUnsupported {
 		return exitOK
 	}
@@ -46,7 +43,7 @@ func compareStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer
 //	exitOK           — every file agreed
 //	exitNeedsFormat  — at least one file diverged
 //	exitError        — IO or unexpected error
-func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer, kind filekind.Kind, excludes ...string) int {
+func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer, kindOf func(string) filekind.Kind, excludes ...string) int {
 	var files []string
 	discoveryErrors := 0
 	for _, path := range paths {
@@ -92,11 +89,7 @@ func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer,
 		if canceled(ctx, stderr) {
 			return exitError
 		}
-		fileKind := kind
-		if fileKind == "" || fileKind == filekind.KindUnknown {
-			fileKind = formatter.DetectKind(path)
-		}
-		status := reportCompare(ctx, stdout, stderr, path, src, fileKind)
+		status := reportCompare(ctx, stdout, stderr, path, src, kindOf(path))
 		switch status {
 		case exitOK:
 			agreed++
