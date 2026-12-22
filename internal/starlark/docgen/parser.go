@@ -2,6 +2,7 @@ package docgen
 
 import (
 	"cmp"
+	"maps"
 	"regexp"
 	"strings"
 )
@@ -54,7 +55,7 @@ type ParsedDocstring struct {
 	Deprecated string
 }
 
-var sectionRegex = regexp.MustCompile(`^(Args|Arguments|Parameters|Returns?|Yields?|Raises|Throws|Examples?|Notes?|See Also|Deprecated|Warning|Todo):`)
+var sectionRegex = regexp.MustCompile(`^(Args|Arguments|Parameters|Keyword Args|Keyword Arguments|Other Parameters|Optional Args|Returns?|Yields?|Raises|Throws|Examples?|Notes?|See Also|Deprecated|Warning|Todo):`)
 
 // ParseDocstring parses a docstring into structured sections.
 func ParseDocstring(docstring string) *ParsedDocstring {
@@ -76,7 +77,10 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 	// Sections are applied in document order, so when a docstring has several
 	// headers that map to the same field (Note:/Notes:, Args:/Arguments:/
 	// Parameters:, ...) or repeats one, the last one wins. This must not depend
-	// on map iteration order.
+	// on map iteration order. The extra argument sections (Keyword Args:, ...)
+	// all add to Args instead.
+	extraArgs := make(map[string]string)
+	var extraText []string
 	for _, sec := range sections {
 		header := strings.ToLower(strings.TrimSuffix(sec.header, ":"))
 		content := sec.content
@@ -99,6 +103,13 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 		case "args", "arguments", "parameters":
 			// Don't TrimSpace - parseArgsSection needs indentation to detect arg boundaries
 			parsed.Args, parsed.ArgsText = parseEntries(content)
+
+		case "keyword args", "keyword arguments", "other parameters", "optional args":
+			args, text := parseEntries(content)
+			maps.Copy(extraArgs, args)
+			if text != "" {
+				extraText = append(extraText, text)
+			}
 
 		case "returns", "return":
 			parsed.Returns = dedentDocstring(content)
@@ -129,6 +140,17 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 			parsed.Deprecated = dedentDocstring(content)
 		}
 	}
+
+	// A name described in the Args section keeps that description.
+	for name, desc := range extraArgs {
+		if parsed.Args[name] == "" {
+			parsed.Args[name] = desc
+		}
+	}
+	if parsed.ArgsText != "" {
+		extraText = append([]string{parsed.ArgsText}, extraText...)
+	}
+	parsed.ArgsText = strings.Join(extraText, "\n\n")
 
 	return parsed
 }

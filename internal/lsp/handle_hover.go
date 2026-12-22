@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -192,7 +193,7 @@ func formatFunctionHover(fn docgen.FunctionDoc) string {
 }
 
 func formatGlobalHover(g docgen.GlobalDoc) string {
-	return hoverCodeBlock(g.Name + " = " + hoverDefault(g.Value))
+	return hoverCodeBlock(cmp.Or(g.Target, g.Name) + " = " + hoverDefault(g.Value))
 }
 
 // getBuiltinHover returns hover markdown for a builtin symbol from the provider.

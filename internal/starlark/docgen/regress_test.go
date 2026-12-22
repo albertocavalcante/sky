@@ -2,9 +2,11 @@ package docgen
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -280,5 +282,110 @@ func TestExtractFile_DestructuredGlobals(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("private=%v: globals = %q, want %q", private, got, want)
 		}
+	}
+}
+
+func TestParseDocstring_ExtraArgSectionsMerge(t *testing.T) {
+	for _, header := range []string{"Keyword Args", "Keyword Arguments", "Other Parameters", "Optional Args"} {
+		p := ParseDocstring("S.\n\nArgs:\n  a: first\n\n" + header + ":\n  b: second\n\nTail.\n")
+		want := map[string]string{"a": "first", "b": "second"}
+		if !maps.Equal(p.Args, want) || p.ArgsText != "" || p.Description != "Tail." {
+			t.Errorf("%s: Args = %q, ArgsText = %q, Description = %q", header, p.Args, p.ArgsText, p.Description)
+		}
+	}
+
+	// The Args section wins over an extra section wherever it is written,
+	// unless it says nothing. Among extra sections the later one wins. Free
+	// text is kept, the Args section's first.
+	p := ParseDocstring("S.\n\nKeyword Args:\n  Passed on.\n  a: extra\n  b: early\n  c: filled\n\n" +
+		"Args:\n  Intro.\n  a: main\n  c:\n\nOptional Args:\n  b: late\n")
+	want := map[string]string{"a": "main", "b": "late", "c": "filled"}
+	if !maps.Equal(p.Args, want) || p.ArgsText != "Intro.\n\nPassed on." {
+		t.Errorf("Args = %q, ArgsText = %q", p.Args, p.ArgsText)
+	}
+}
+
+func TestExtractFile_UnmatchedUnpackingKeepsTarget(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want []string // name|target|value
+	}{
+		{"x, _x = f()", []string{"x|(x, _x)|f()", "_x|(x, _x)|f()"}},
+		{"a, b = d", []string{"a|(a, b)|d", "b|(a, b)|d"}},
+		{"A, B = 1, 2, 3", []string{"A|(A, B)|(1, 2, 3)", "B|(A, B)|(1, 2, 3)"}},
+		{"[a] = d", []string{"a|[a]|d"}},
+		{"s.x, b = f()", []string{"b|(s.x, b)|f()"}},
+		// The whole left side is kept, not the inner one that might match.
+		{"(a, b), c, d = (1, 2)", []string{"a|((a, b), c, d)|(1, 2)", "b|((a, b), c, d)|(1, 2)", "c|((a, b), c, d)|(1, 2)", "d|((a, b), c, d)|(1, 2)"}},
+		// Matched at the outer level, not at the inner one.
+		{"a, (b, c) = (1, f())", []string{"a||1", "b|(b, c)|f()", "c|(b, c)|f()"}},
+		{"a, b = 1, 2", []string{"a||1", "b||2"}},
+		// Reassignment replaces the target, also with none.
+		{"a = 1\na, b = f()", []string{"a|(a, b)|f()", "b|(a, b)|f()"}},
+		{"a, b = f()\na = 1", []string{"a||1", "b|(a, b)|f()"}},
+		// An augmented assignment does not redefine a global.
+		{"X = 1\nX += 2", []string{"X||1"}},
+	} {
+		doc, err := ExtractFile("a.bzl", []byte(tc.src), Options{IncludePrivate: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, g := range doc.Globals {
+			got = append(got, g.Name+"|"+g.Target+"|"+g.Value)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q: globals = %q, want %q", tc.src, got, tc.want)
+		}
+	}
+}
+
+func TestRenderMarkdown_GlobalTarget(t *testing.T) {
+	doc, err := ExtractFile("a.bzl", []byte("x, _x = f()\ny = 1\n"), DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := RenderMarkdown(&out, doc, DefaultMarkdownOptions()); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"### `x`", "\n(x, _x) = f()\n", "\ny = 1\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
+	}
+	data, err := json.Marshal(doc.Globals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(data), `"target":`); got != 1 {
+		t.Errorf("target fields = %d in %s", got, data)
+	}
+}
+
+// Each section decides on its own whether its content is indented and whether
+// it is inside a code fence.
+func TestParseDocstringSectionStateResets(t *testing.T) {
+	for name, doc := range map[string]string{
+		"style after unindented": "S.\n\nReturns:\nvalue\n\nNote:\n    n\n\nTail.\n",
+		"unclosed code fence":    "S.\n\nExample:\n    ```\n    x\n\nNote:\n    n\n\nTail.\n",
+	} {
+		p := ParseDocstring(doc)
+		if p.Note != "n" || p.Description != "Tail." {
+			t.Errorf("%s: Note = %q, Description = %q", name, p.Note, p.Description)
+		}
+	}
+	p := ParseDocstring("S.\n\nReturns:\n    value\n\nNote:\nfirst\n\nstill the note\n")
+	if p.Note != "first\n\nstill the note" || p.Description != "" {
+		t.Errorf("Note = %q, Description = %q", p.Note, p.Description)
+	}
+}
+
+// A fence indented by at most three spaces is closed by the outer fence state
+// alone, so it must not also open the section's code fence.
+func TestParseDocstringShallowFenceInSection(t *testing.T) {
+	p := ParseDocstring("S.\n\nExample:\n  x\n  ```\n  code\n  ```\n\nTail.\n")
+	if p.Description != "Tail." || strings.Contains(p.Example, "Tail") {
+		t.Errorf("Example = %q, Description = %q", p.Example, p.Description)
 	}
 }

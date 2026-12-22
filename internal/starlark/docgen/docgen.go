@@ -72,6 +72,11 @@ type GlobalDoc struct {
 	// Value is the assigned value as source text (truncated if long).
 	Value string
 
+	// Target is the left side of an unpacking assignment whose values cannot be
+	// matched to names one by one, so that Target = Value. It is empty when
+	// Value belongs to Name alone.
+	Target string `json:"target,omitempty"`
+
 	// Line is the line number.
 	Line int
 
@@ -134,11 +139,13 @@ func ExtractFile(filename string, src []byte, opts Options) (*ModuleDoc, error) 
 				// emitting a duplicate global.
 				if i, seen := globalIdx[a.name]; seen {
 					doc.Globals[i].Value = truncateValue(a.value)
+					doc.Globals[i].Target = a.target
 					continue
 				}
 				globalDoc := GlobalDoc{
 					Name:      a.name,
 					Value:     truncateValue(a.value),
+					Target:    a.target,
 					Line:      int(s.OpPos.Line),
 					IsPrivate: strings.HasPrefix(a.name, "_"),
 				}
@@ -162,27 +169,35 @@ func ExtractFile(filename string, src []byte, opts Options) (*ModuleDoc, error) 
 type assignment struct {
 	name  string
 	value syntax.Expr
+	// target is set when value belongs to a whole left side, not to name.
+	target string
 }
 
 // assignments returns the names bound by lhs = rhs in source order. A name in a
-// tuple or list gets the matching element of rhs, or all of rhs when rhs is not
-// a tuple or list of the same length. Index and attribute targets bind no name.
+// tuple or list gets the matching element of rhs. When rhs is not a tuple or
+// list of the same length, every name in it gets all of rhs and the left side
+// as its target. Index and attribute targets bind no name.
 func assignments(lhs, rhs syntax.Expr) []assignment {
 	switch l := lhs.(type) {
 	case *syntax.Ident:
-		return []assignment{{l.Name, rhs}}
+		return []assignment{{name: l.Name, value: rhs}}
 	case *syntax.ParenExpr:
 		return assignments(l.X, rhs)
 	}
 	targets := elements(lhs)
 	values := elements(rhs)
 	var result []assignment
-	for i, target := range targets {
-		value := rhs
-		if len(values) == len(targets) {
-			value = values[i]
+	if len(values) == len(targets) {
+		for i, target := range targets {
+			result = append(result, assignments(target, values[i])...)
 		}
-		result = append(result, assignments(target, value)...)
+		return result
+	}
+	whole := exprToString(lhs)
+	for _, target := range targets {
+		for _, a := range assignments(target, rhs) {
+			result = append(result, assignment{name: a.name, value: rhs, target: whole})
+		}
 	}
 	return result
 }

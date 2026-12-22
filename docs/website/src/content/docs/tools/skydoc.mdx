@@ -77,6 +77,7 @@ def my_function(name, count=1):
 | Section | Description |
 |---------|-------------|
 | `Args:` | Function parameters |
+| `Keyword Args:`, `Keyword Arguments:`, `Other Parameters:`, `Optional Args:` | More parameters, added to `Args` |
 | `Returns:` | Return value description |
 | `Raises:` | Exceptions that may be raised |
 | `Example:` | Usage examples |
@@ -90,6 +91,8 @@ Docstrings are dedented the way PEP 257 describes before they are parsed, so
 indentation inside the triple quotes does not turn a paragraph into a code
 block. Names in `Args:` may be written with or without the stars of
 `*args` and `**kwargs`, and may carry a type, as in `count (int): ...`.
+The extra argument sections add their entries to `Args`. A name described in
+`Args:` keeps that description; between extra sections the later one wins.
 
 When a section's content is indented, the first line with no indentation ends
 it, and that text is added to the description. A section written at the same
@@ -193,6 +196,11 @@ sections not present in a docstring appear as empty values; the full
 `Value` fields hold source text. Global values longer than 50 characters are
 truncated with `...`.
 
+A global bound by unpacking whose values cannot be matched to names one by one,
+as in `x, y = f()`, also has a `target` field holding the left side, here
+`(x, y)`, and `Value` is the whole right side. Markdown and hover then show
+`(x, y) = f()`. The field is left out otherwise.
+
 Lists are never `null`: a file without globals or functions has `"Globals": []`
 or `"Functions": []`, and a function without parameters has `"Params": []`.
 Text in an `Args:` or `Raises:` section that is not a `name:` entry (lines
@@ -260,8 +268,9 @@ def create_target(name, srcs, deps=None, visibility=None):
 Top-level `NAME = value` assignments are listed under Variables with their
 value, shortened to 50 characters. Each name in `A, B = 1, 2` or
 `[C] = [3]` is listed with its own element; when the right side is not a tuple
-or list of the same length, as in `A, B = f()`, each shows the whole expression. Comments and strings after an assignment
-are not attached to it.
+or list of the same length, as in `A, B = f()`, each is shown as that whole
+assignment, `(A, B) = f()`. Comments and strings after an assignment are not
+attached to it.
 
 ```starlark
 """Configuration module."""
