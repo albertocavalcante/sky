@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_test")
+
+go_test(
+    name = "gocompat_test",
+    srcs = [
+        "cases_test.go",
+        "gocompat_test.go",
+        "known_test.go",
+        "tree_test.go",
+    ],
+    data = ["@starlark_go_testdata//:testdata"],
+    env = {"STARLARK_GO_FILES": "$(rlocationpaths @starlark_go_testdata//:testdata)"},
+    deps = [
+        "//internal/cmd/skycheck",
+        "//internal/cmd/skydoc",
+        "//internal/cmd/skyfmt",
+        "//internal/cmd/skylint",
+        "//internal/cmd/skyquery",
+        "//internal/cmd/skyrepl",
+        "//internal/cmd/skytest",
+        "//internal/lsp",
+        "//internal/protocol",
+        "//internal/starlark/dialects",
+        "@net_starlark_go//lib/json",
+        "@net_starlark_go//resolve",
+        "@net_starlark_go//starlark",
+        "@net_starlark_go//starlarkstruct",
+        "@net_starlark_go//syntax",
+    ],
+)
