@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bazelbuild/buildtools/build"
+
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 )
 
 func TestSclRetainsDefaultParsing(t *testing.T) {
@@ -156,5 +159,55 @@ func TestGenericUnsupportedLiteralDiagnostic(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%q: %v", tc.src, err)
 		}
+	}
+}
+
+func TestShiftParseErrorCountsTheByteOrderMark(t *testing.T) {
+	for _, tc := range []struct {
+		src                     string
+		line, column, endColumn int
+	}{
+		{"x = b\"a\"\n", 1, 6, 10},
+		{"\nx = b\"a\"\n", 2, 5, 9},
+	} {
+		_, err := NewDriver(NewRegistry()).RunContent("a.star", []byte("\ufeff"+tc.src))
+		var got *parsecompat.UnsupportedError
+		if !errors.As(err, &got) {
+			t.Fatalf("%q: err = %v", tc.src, err)
+		}
+		if got.Line != tc.line || got.Column != tc.column || got.EndColumn != tc.endColumn {
+			t.Errorf("%q: %d:%d-%d, want %d:%d-%d", tc.src, got.Line, got.Column, got.EndColumn, tc.line, tc.column, tc.endColumn)
+		}
+		var cause build.ParseError
+		if !errors.As(err, &cause) || cause.Pos.Line != tc.line {
+			t.Fatalf("%q: cause = %v", tc.src, got.Cause)
+		}
+		_, plain := parseFile([]byte(tc.src), "a.star", filekind.KindStarlark)
+		var original build.ParseError
+		if !errors.As(plain, &original) {
+			t.Fatal(plain)
+		}
+		shift := 0
+		if tc.line == 1 {
+			shift = 1
+		}
+		if cause.Pos.LineRune != original.Pos.LineRune+shift {
+			t.Errorf("%q: cause at column %d, without the mark %d", tc.src, cause.Pos.LineRune, original.Pos.LineRune)
+		}
+	}
+}
+
+func TestWorkspaceReaderDropsTheByteOrderMark(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte("\ufeffx = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if got, err := workspaceReader(root)("MODULE.bazel"); err != nil || string(got) != "x = 1\n" {
+		t.Errorf("read %q, %v", got, err)
 	}
 }

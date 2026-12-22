@@ -62,7 +62,7 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 			if readFile == nil {
 				return nil
 			}
-			if strings.HasPrefix(name, "native-") || name == "http-archive" || name == "git-repository" {
+			if insertsLoad(name) {
 				return mappedExternalFindings(f, readFile, fn)
 			}
 			fileReader := warn.NewFileReader(readFile)
@@ -79,6 +79,12 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 		}
 		return findings
 	}
+}
+
+// insertsLoad reports whether a rule's fix loads a symbol, and rewrites
+// native.<symbol> to <symbol>.
+func insertsLoad(name string) bool {
+	return strings.HasPrefix(name, "native-") || name == "http-archive" || name == "git-repository"
 }
 
 // ruleCalls returns the rule calls that buildtools checks with rule-level
@@ -103,8 +109,7 @@ func ruleCalls(f *build.File) []*build.CallExpr {
 }
 
 // Rules not in this reviewed portable subset depend on Bazel semantics or
-// conventions. In particular native migrations and integer division cannot
-// safely be applied to Buck2, Please, or generic Starlark.
+// conventions. In particular native migrations cannot safely be applied to Buck2, Please, or generic Starlark.
 var portableWarnings = map[string]bool{
 	"confusing-name":            true,
 	"function-docstring":        true,
@@ -201,48 +206,40 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 		}
 	}
 
-	// Buildtools treats keyword argument names as provider uses. A shared
-	// insertion may contain both false and real names, so withhold the entire
-	// insertion when any of its findings is a keyword.
-	var keywordStarts map[int]bool
-	if strings.HasPrefix(name, "native-") {
-		keywordStarts = make(map[int]bool)
-		build.Walk(pristine, func(expr build.Expr, _ []build.Expr) {
-			call, ok := expr.(*build.CallExpr)
-			if !ok {
-				return
-			}
-			for _, arg := range call.List {
-				if a, ok := arg.(*build.AssignExpr); ok && a.Op == "=" {
-					if id, ok := a.LHS.(*build.Ident); ok {
-						start, _ := id.Span()
-						keywordStarts[start.Byte] = true
-					}
-				}
-			}
-		})
+	// Buildtools treats keyword argument names, the names that a load takes
+	// from the other file, and lambda parameters as uses of a global. A shared
+	// load insertion may contain both false and real names, so withhold the
+	// entire insertion when any of its findings is false.
+	var falseUses map[int]bool
+	if insertsLoad(name) || name == "package-name" || name == "repository-name" {
+		falseUses = nonUses(pristine)
 	}
-	hasKeywordFinding := false
-	if keywordStarts != nil {
+	sharedFixUnsafe := false
+	if insertsLoad(name) {
 		for _, f := range found {
-			if f != nil && keywordStarts[f.Start.Byte] {
-				hasKeywordFinding = true
+			if f != nil && falseUses[f.Start.Byte] {
+				sharedFixUnsafe = true
 			}
 		}
 	}
 	facts := newFileFacts(pristine, content, name)
-	nativeSafe := true
-	if strings.HasPrefix(name, "native-") {
-		nativeSafe = nativeFixSafe(pristine, found)
+	bindingsSafe := true
+	if insertsLoad(name) {
+		bindingsSafe = nativeFixSafe(pristine, found)
+	} else if module := fixModule[name]; module != "" && len(found) > 0 {
+		bindingsSafe = !rebinds(pristine, map[string]bool{module: true}, "")
 	}
 	var fixes *fixSynthesizer
 	var findings []linter.Finding
 	for _, lf := range found {
-		if lf == nil || facts.disabledAt(lf.Start.Line) || (strings.HasPrefix(name, "native-") && keywordStarts[lf.Start.Byte]) {
+		if lf == nil || facts.disabledAt(lf.Start.Line) || falseUses[lf.Start.Byte] {
 			continue
 		}
 		finding := convertFinding(lf, name)
-		if len(lf.Replacement) > 0 && !hasKeywordFinding && nativeSafe && safeWarningFix(pristine, content, name, lf) {
+		if name == "integer-division" {
+			finding.Message = integerDivisionMessage
+		}
+		if len(lf.Replacement) > 0 && !sharedFixUnsafe && bindingsSafe && safeWarningFix(pristine, content, name, lf) {
 			if fixes == nil {
 				fixes = newFixSynthesizer(tree, facts, orig, tree.Stmt)
 			}
@@ -253,13 +250,72 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 	return findings, nil
 }
 
+// integerDivisionMessage replaces upstream's claim that "/" is deprecated.
+const integerDivisionMessage = `"/" is float division, also between two integers. Use "//" if the result must be an integer.`
+
+// nonUses returns the start offsets of the identifiers that name a keyword
+// argument, the symbol a load takes from the other file, or a lambda parameter.
+func nonUses(tree *build.File) map[int]bool {
+	starts := make(map[int]bool)
+	add := func(id *build.Ident) {
+		start, _ := id.Span()
+		starts[start.Byte] = true
+	}
+	build.Walk(tree, func(expr build.Expr, stack []build.Expr) {
+		switch x := expr.(type) {
+		case *build.Ident:
+			if isLambdaParam(x, stack) {
+				add(x)
+			}
+		case *build.LoadStmt:
+			for _, from := range x.From {
+				add(from)
+			}
+		case *build.CallExpr:
+			for _, arg := range x.List {
+				if a, ok := arg.(*build.AssignExpr); ok && a.Op == "=" {
+					if id, ok := a.LHS.(*build.Ident); ok {
+						add(id)
+					}
+				}
+			}
+		}
+	})
+	return starts
+}
+
+// isLambdaParam reports whether id, with the given ancestors, declares or uses
+// a parameter of a lambda around it. A parameter's default value is evaluated
+// outside of its lambda.
+func isLambdaParam(id *build.Ident, stack []build.Expr) bool {
+	path := append(slices.Clip(stack), id)
+	for i, expr := range path {
+		lambda, ok := expr.(*build.LambdaExpr)
+		if !ok || !slices.ContainsFunc(lambda.Params, func(param build.Expr) bool {
+			name, _ := build.GetParamName(param)
+			return name == id.Name
+		}) {
+			continue
+		}
+		param, ok := path[i+1].(*build.AssignExpr)
+		if !ok || path[i+2] == param.LHS {
+			return true
+		}
+	}
+	return false
+}
+
 // nativeFixSafe checks once per warning pass, not once per finding. Only
 // native members reported by this rule can be rewritten by its shared fix.
 func nativeFixSafe(tree *build.File, findings []*warn.LinterFinding) bool {
 	starts := make(map[int]bool, len(findings))
+	module := ""
 	for _, finding := range findings {
 		if finding != nil {
 			starts[finding.Start.Byte] = true
+			if start, end, ok := loadLabel(finding.Message); ok {
+				module = finding.Message[start:end]
+			}
 		}
 	}
 	natives := make(map[string]bool)
@@ -277,32 +333,93 @@ func nativeFixSafe(tree *build.File, findings []*warn.LinterFinding) bool {
 			natives[dot.Name] = true
 		}
 	})
-	if len(natives) == 0 {
-		return true
+	return len(natives) == 0 ||
+		!rebinds(tree, map[string]bool{"native": true}, "") && !rebinds(tree, natives, module)
+}
+
+// fixModule is the built-in name that a rule's fix relies on: it adds a use
+// of the name, or changes a call to it.
+var fixModule = map[string]string{
+	"attr-cfg":         "attr",
+	"attr-non-empty":   "attr",
+	"attr-single-file": "attr",
+	"output-group":     "OutputGroupInfo",
+	"package-name":     "native",
+	"repository-name":  "native",
+}
+
+// rebinds reports whether the file binds one of the names in any scope, so
+// that the name may mean something else there. Loading a name from module, as
+// the fix itself does, gives it the meaning that the fix relies on.
+func rebinds(tree *build.File, names map[string]bool, module string) bool {
+	found := false
+	var bind func(target build.Expr)
+	bind = func(target build.Expr) {
+		switch x := target.(type) {
+		case *build.Ident:
+			found = found || names[x.Name]
+		case *build.ParenExpr:
+			bind(x.X)
+		case *build.TupleExpr:
+			for _, item := range x.List {
+				bind(item)
+			}
+		case *build.ListExpr:
+			for _, item := range x.List {
+				bind(item)
+			}
+		}
 	}
-	collision := false
+	params := func(list []build.Expr) {
+		for _, param := range list {
+			name, _ := build.GetParamName(param)
+			found = found || names[name]
+		}
+	}
 	build.Walk(tree, func(expr build.Expr, stack []build.Expr) {
 		switch x := expr.(type) {
-		case *build.Ident:
-			collision = collision || natives[x.Name]
-			if x.Name == "native" {
-				var dot *build.DotExpr
-				if len(stack) > 0 {
-					dot, _ = stack[len(stack)-1].(*build.DotExpr)
-				}
-				collision = collision || dot == nil || dot.X != x
+		case *build.LoadStmt:
+			for i, to := range x.To {
+				same := module != "" && x.Module.Value == module && x.From[i].Name == to.Name
+				found = found || names[to.Name] && !same
 			}
 		case *build.DefStmt:
-			collision = collision || natives[x.Name] || x.Name == "native"
+			found = found || names[x.Name]
+			params(x.Params)
+		case *build.LambdaExpr:
+			params(x.Params)
+		case *build.AssignExpr:
+			// In a call, this is a keyword argument.
+			if _, ok := stack[len(stack)-1].(*build.CallExpr); !ok {
+				bind(x.LHS)
+			}
+		case *build.ForStmt:
+			bind(x.Vars)
+		case *build.ForClause:
+			bind(x.Vars)
 		}
 	})
-	return !collision
+	return found
 }
 
 // safeWarningFix withholds upstream rewrites whose preconditions are not proven.
 func safeWarningFix(tree *build.File, content []byte, name string, finding *warn.LinterFinding) bool {
-
 	switch name {
+	case "ctx-actions":
+		call, ok := (*finding.Replacement[0].Old).(*build.CallExpr)
+		return ok && ctxActionsFixSafe(call)
+	case "integer-division":
+		// "/" is float division in Bazel too, so "//" gives another value.
+		return false
+	case "package-on-top":
+		// The fix moves package() above these statements. It must stay below
+		// the names it uses, and below a macro named package.
+		for _, r := range finding.Replacement {
+			switch r.New.(type) {
+			case *build.LoadStmt, *build.DefStmt, *build.ForStmt, *build.IfStmt:
+				return false
+			}
+		}
 	case "depset-iteration", "list-append", "keyword-positional-params":
 		// The upstream checks do not prove receiver type or callee binding.
 		return false
@@ -312,6 +429,10 @@ func safeWarningFix(tree *build.File, content []byte, name string, finding *warn
 		text := strings.ToLower(string(content))
 		return strings.Count(text, "skylark") == 1 && !strings.Contains(text, "/")
 	case "attr-non-empty", "attr-single-file":
+		// The fix of single_file also depends on allow_files.
+		if call, ok := (*finding.Replacement[0].Old).(*build.CallExpr); ok && hasArg(call, "**") {
+			return false
+		}
 		// Only literal booleans have the semantics assumed by buildtools.
 		safe := false
 		build.Walk(tree, func(expr build.Expr, _ []build.Expr) {
@@ -329,6 +450,55 @@ func safeWarningFix(tree *build.File, content []byte, name string, finding *warn
 		return safe
 	}
 	return true
+}
+
+// ctxActionsFixSafe reports whether the arguments of a deprecated ctx call show
+// which new API replaces it and how its arguments map. *args and **kwargs can
+// hide the arguments that decide.
+func ctxActionsFixSafe(call *build.CallExpr) bool {
+	switch call.X.(*build.DotExpr).Name {
+	case "new_file":
+		if hasArg(call, "*") || hasArg(call, "**") {
+			return false
+		}
+		if len(call.List) != 2 {
+			return true
+		}
+		// The fix takes them as a sibling file and a name. The first can also
+		// be a root directory, which has no replacement.
+		sibling, name := call.List[0], call.List[1]
+		if dot, ok := sibling.(*build.DotExpr); ok && (dot.Name == "bin_dir" || dot.Name == "genfiles_dir") {
+			return false
+		}
+		return keywordOr(sibling, "sibling_file") && keywordOr(name, "filename")
+	case "action":
+		return !hasArg(call, "**") || hasArg(call, "command") || hasArg(call, "executable")
+	case "file_action", "template_action":
+		return !hasArg(call, "**") || hasArg(call, "executable")
+	}
+	return true
+}
+
+// hasArg reports whether a call has a keyword argument of the given name, or
+// an argument unpacked with "*" or "**".
+func hasArg(call *build.CallExpr, name string) bool {
+	return slices.ContainsFunc(call.List, func(arg build.Expr) bool {
+		if unary, ok := arg.(*build.UnaryExpr); ok {
+			return unary.Op == name
+		}
+		_, ok := arg.(*build.AssignExpr)
+		return ok && keywordOr(arg, name)
+	})
+}
+
+// keywordOr reports whether arg is positional or has the given keyword.
+func keywordOr(arg build.Expr, name string) bool {
+	assign, ok := arg.(*build.AssignExpr)
+	if !ok {
+		return true
+	}
+	id, ok := assign.LHS.(*build.Ident)
+	return ok && id.Name == name
 }
 
 // treeCache hands each check a private parse of the file. A check that
@@ -575,7 +745,7 @@ func getWarningDoc(name string) string {
 		"function-docstring-return": "Checks function docstring documents return",
 		"git-repository":            "Checks for deprecated git_repository",
 		"http-archive":              "Checks for deprecated http_archive",
-		"integer-division":          "Checks for integer division compatibility",
+		"integer-division":          "Checks for / between integers, which is float division",
 		"keyword-position-args":     "Checks for positional args after keywords",
 		"load":                      "Checks for unused load statements",
 		"load-on-top":               "Checks that loads are at top of file",

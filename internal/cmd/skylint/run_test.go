@@ -587,7 +587,7 @@ func TestRunFixManyOverlappingNativeLoads(t *testing.T) {
 	if err := os.WriteFile(a, []byte(src.String()), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(b, []byte("\"\"\"D.\"\"\"\nX = 4 / 2\n"), 0600); err != nil {
+	if err := os.WriteFile(b, []byte("\"\"\"D.\"\"\"\nX = PACKAGE_NAME\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var out, stderr bytes.Buffer
@@ -605,7 +605,7 @@ func TestRunFixManyOverlappingNativeLoads(t *testing.T) {
 		}
 	}
 	second, err := os.ReadFile(b)
-	if err != nil || !strings.Contains(string(second), "4 // 2") {
+	if err != nil || !strings.Contains(string(second), "X = native.package_name()") {
 		t.Fatalf("other file not fixed: %s, %v", second, err)
 	}
 }

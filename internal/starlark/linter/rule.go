@@ -77,7 +77,8 @@ type Pass struct {
 	// Dialect is the classifier's host dialect for this file.
 	Dialect string
 
-	// Content is the raw source content of the file.
+	// Content is the source of the file without a leading byte order mark.
+	// The driver moves findings back to positions in the original file.
 	Content []byte
 
 	// ReadFile reads a dependency relative to the permitted workspace root.

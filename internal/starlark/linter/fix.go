@@ -9,12 +9,15 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/diffutil"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
 // FixResult represents the result of applying fixes to a file.
@@ -110,10 +113,10 @@ func combineLineInsertions(first, second string) string {
 }
 
 // insertsLines reports whether fix inserts whole lines: it replaces nothing,
-// starts at a line start and ends with a newline.
+// starts at a line start (or after a byte order mark) and ends with a newline.
 func insertsLines(content []byte, fix *Replacement) bool {
 	return fix.Start == fix.End && strings.HasSuffix(fix.Content, "\n") &&
-		(fix.Start == 0 || content[fix.Start-1] == '\n')
+		(fix.Start == len(content)-len(source.WithoutBOM(content)) || content[fix.Start-1] == '\n')
 }
 
 // applyFix applies a single fix to content.
@@ -192,7 +195,7 @@ func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, ma
 	}
 	var results []FixResult
 	var failures []error
-	for _, path := range slices.Sorted(maps.Keys(byFile)) {
+	for _, path := range realFiles(byFile) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -218,6 +221,42 @@ func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, ma
 	return results, errors.Join(failures...)
 }
 
+// realFiles returns the sorted paths of byFile, one for each file on disk: a
+// file that is also reachable through symlinks, or in other letter case on a
+// case-insensitive file system, must be fixed and written once. Hard links are
+// separate files, because writing one leaves the others as they are.
+// A path with the file's own name is preferred, because the name selects the
+// rules.
+func realFiles(byFile map[string][]Finding) []string {
+	chosen := make(map[string]string)    // resolved path to path
+	spellings := make(map[string]string) // resolved path in lower case to resolved path
+	for _, path := range slices.Sorted(maps.Keys(byFile)) {
+		target := path
+		if abs, err := filepath.Abs(path); err == nil {
+			target = abs
+		}
+		if resolved, err := filepath.EvalSymlinks(target); err == nil {
+			target = resolved
+		}
+		if lower := strings.ToLower(target); spellings[lower] == "" {
+			spellings[lower] = target
+		} else if sameFile(spellings[lower], target) {
+			target = spellings[lower]
+		}
+		name := filepath.Base(target)
+		if old, ok := chosen[target]; !ok || (filepath.Base(old) != name && filepath.Base(path) == name) {
+			chosen[target] = path
+		}
+	}
+	return slices.Sorted(maps.Values(chosen))
+}
+
+func sameFile(a, b string) bool {
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
+}
+
 // FixFiles applies driver-produced findings only when their source snapshots
 // still match the files. It returns results without writing any files.
 func FixFiles(findings []Finding) ([]FixResult, error) {
@@ -230,7 +269,7 @@ func FixFiles(findings []Finding) ([]FixResult, error) {
 	}
 
 	var results []FixResult
-	for _, path := range slices.Sorted(maps.Keys(byFile)) {
+	for _, path := range realFiles(byFile) {
 		result, err := fixFile(path, byFile[path])
 		if err != nil {
 			return nil, fmt.Errorf("fixing %s: %w", path, err)

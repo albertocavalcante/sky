@@ -3,6 +3,7 @@ package buildtools
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/bazelbuild/buildtools/build"
@@ -51,17 +52,14 @@ func mappedExternalFindings(f *build.File, readFile func(string) ([]byte, error)
 	}
 	mappedLoads := make(map[*build.LoadStmt]*build.LoadStmt)
 	unsafeLoads := make(map[*build.LoadStmt]bool)
+	loaded := make(map[*build.LoadStmt]bool) // the file has the mapped load already
 	for _, finding := range findings {
 		if finding == nil {
 			continue
 		}
 		// Upstream's diagnostics quote the suggested load label.
-		if start := strings.Index(finding.Message, `"@`); start >= 0 {
-			if end := strings.IndexByte(finding.Message[start+1:], '"'); end >= 0 {
-				end += start + 1
-				old := finding.Message[start+1 : end]
-				finding.Message = finding.Message[:start+1] + mapLabel(old) + finding.Message[end:]
-			}
+		if start, end, ok := loadLabel(finding.Message); ok {
+			finding.Message = finding.Message[:start] + mapLabel(finding.Message[start:end]) + finding.Message[end:]
 		}
 		if invalid {
 			finding.Message += " (workspace module mapping unavailable; verify the load label)"
@@ -90,10 +88,15 @@ func mappedExternalFindings(f *build.File, readFile func(string) ([]byte, error)
 				}
 				for _, stmt := range f.Stmt {
 					if old, ok := stmt.(*build.LoadStmt); ok && old.Module.Value == mapped {
-						unsafeLoads[load] = true
+						loaded[load] = loadsAll(old, load)
+						unsafeLoads[load] = !loaded[load]
 						break
 					}
 				}
+			}
+			if loaded[load] {
+				finding.Replacement = slices.Delete(finding.Replacement, i, i+1)
+				break
 			}
 			if unsafeLoads[load] {
 				finding.Replacement = nil
@@ -107,4 +110,26 @@ func mappedExternalFindings(f *build.File, readFile func(string) ([]byte, error)
 		}
 	}
 	return findings
+}
+
+// loadLabel returns the bounds of the load label that a finding suggests.
+func loadLabel(message string) (start, end int, ok bool) {
+	_, label, ok := strings.Cut(message, `loaded from "`)
+	if !ok {
+		return 0, 0, false
+	}
+	start = len(message) - len(label)
+	n := strings.IndexByte(label, '"')
+	return start, start + n, n >= 0
+}
+
+// loadsAll reports whether old loads each symbol of load under the same name.
+func loadsAll(old, load *build.LoadStmt) bool {
+	names := make(map[string]bool)
+	for i, from := range old.From {
+		if from.Name == old.To[i].Name {
+			names[from.Name] = true
+		}
+	}
+	return !slices.ContainsFunc(load.To, func(to *build.Ident) bool { return !names[to.Name] })
 }
