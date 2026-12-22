@@ -172,9 +172,10 @@ describes, see [Describe your own dialect](/sky/reference/dialect-files/):
 definitions = ["sky/tilt.pyi"]
 ```
 
-The first of these that has an answer decides, in every tool and in the editor. One
-exception: `skyfmt` reads no table, and so no definitions, if `--dialect` has one of the
-three built-in names.
+The first of these that has an answer decides, in every tool and in the editor. There is
+one exception: if `--dialect` has one of the three built-in names, `skyfmt` reads no
+table, and so no definitions. The same is true of `skylint` in a project where a
+`.skylint.json` selects the rules.
 
 | Order | What decides | Example |
 | ----- | ------------ | ------- |

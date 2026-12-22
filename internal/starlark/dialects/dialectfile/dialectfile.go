@@ -148,10 +148,25 @@ func checkFilePattern(pattern string) string {
 	if _, err := path.Match(pattern, ""); err != nil {
 		return "it is not a valid pattern"
 	}
-	if strings.Trim(pattern, "*?.") == "" {
+	if strings.Trim(withoutClasses(pattern), "*?.") == "" {
 		return "it needs a part of the name, such as *.deploy"
 	}
 	return ""
+}
+
+// withoutClasses returns a valid pattern without its [classes]. With only a class,
+// such as [a-z]*, a pattern would claim files that are not Starlark, and skyfmt -w
+// would rewrite them.
+func withoutClasses(pattern string) string {
+	var b strings.Builder
+	for {
+		before, class, found := strings.Cut(pattern, "[")
+		b.WriteString(before)
+		if !found {
+			return b.String()
+		}
+		_, pattern, _ = strings.Cut(class, "]")
+	}
 }
 
 // Matches reports whether the dialect claims files with this name.

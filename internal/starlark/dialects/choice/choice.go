@@ -161,12 +161,16 @@ func (c *Classifier) flagNote(named []string) string {
 		return ""
 	}
 	var kept []string
+	why := "the file name"
 	for _, name := range named {
 		class, err := c.Classify(name)
 		if err != nil || class.Dialect == c.flag {
 			continue
 		}
 		if info, err := os.Stat(name); err == nil && !info.IsDir() {
+			if len(kept) == 0 && class.Reason.By == "definition" {
+				why = class.Reason.File
+			}
 			kept = append(kept, name)
 		}
 	}
@@ -177,7 +181,7 @@ func (c *Classifier) flagNote(named []string) string {
 	if more := len(kept) - 1; more > 0 {
 		files += fmt.Sprintf(" and %d more", more)
 	}
-	return fmt.Sprintf("note: --dialect=%s does not apply to %s: the file name already says what it is", c.flagText, files)
+	return fmt.Sprintf("note: --dialect=%s does not apply to %s: %s already says what it is", c.flagText, files, why)
 }
 
 // SupportsDialect implements classifier.Classifier.

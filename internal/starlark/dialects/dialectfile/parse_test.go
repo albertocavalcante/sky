@@ -202,6 +202,8 @@ func TestParseErrors(t *testing.T) {
 		{"dialect(name = \"a\", files = [" + patterns(maxPatterns+1) + "])", `more than 100 file patterns`},
 		{"dialect(name = \"a\", files = [\"b/*.c\"])", `x:1:30: file pattern "b/*.c": it is compared with the name of a file`},
 		{"dialect(name = \"a\", files = [\"*\"])", `it needs a part of the name`},
+		{"dialect(name = \"a\", files = [\"[a-z]*\"])", `it needs a part of the name`},
+		{"dialect(name = \"a\", files = [\"*.[!x]*[a-z]\"])", `it needs a part of the name`},
 		{"dialect(name = \"a\", files = [\"[\"])", `it is not a valid pattern`},
 		{"dialect(name = \"a\", files = [\"b\", \"b\"])", `"b" is listed twice`},
 		{"dialect(name = \"a\", syntax = [\"whiles\"])", `x:1:31: unknown syntax "whiles" (known: set, no_set, while, top_level_control, global_reassign, load_binds_globally, recursion; if it is new, update Sky)`},
