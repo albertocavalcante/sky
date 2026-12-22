@@ -70,6 +70,13 @@ load(":a.bzl", "b")
 load(":a.bzl", "a")  # @unused
 load(":a.bzl", "b")
 `},
+		{"directive in upper case", bzl, `
+load(":a.bzl", "a")  # Buildifier: Disable=x
+load(":a.bzl", "b")
+`, `
+load(":a.bzl", "a")  # Buildifier: Disable=x
+load(":a.bzl", "b")
+`},
 		{"comments inside a later load", bzl, `
 load(":a.bzl", "z")
 load(
@@ -350,8 +357,8 @@ def f(a,
 `, `
 def f(
         a,
-        # one
-        b):  # two
+        b,  # one
+        ):  # two
     pass
 `},
 		{"comment in the block", `
@@ -405,6 +412,45 @@ func TestFormatKeepsCommentsInIndex(t *testing.T) {
 			"def f():\n    if a:\n        # why\n        x = a[b]\n    else:\n        pass\n",
 		},
 		{"not at the end", "x = a[\n    # why\n    b]\n", "x = a[\n# why\nb]\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := formatAs(t, build.TypeBzl, tt.src)
+			if got != tt.want {
+				t.Fatalf("got\n%s\nwant\n%s", got, tt.want)
+			}
+			if again := formatAs(t, build.TypeBzl, got); again != got {
+				t.Errorf("second pass changed the output:\n%s", again)
+			}
+		})
+	}
+}
+
+// Upstream gives a comment to the last node that ends before it. That can be
+// in another statement, or a node of which it does not print the comments.
+func TestFormatKeepsCommentsInStatement(t *testing.T) {
+	for _, tt := range []struct{ name, src, want string }{
+		{"after not in an if", "y = 1\nif (not  # why\n        a):\n    pass\n", "y = 1\nif (\n    # why\n    not a\n):\n    pass\n"},
+		{"after not in an elif", "if a:\n    pass\nelif (not  # why\n        b):\n    pass\n", "if a:\n    pass\nelif (\n    # why\n    not b\n):\n    pass\n"},
+		{"first statement", "if (not  # why\n        a):\n    pass\n", "if (\n    # why\n    not a\n):\n    pass\n"},
+		{"after a comma", "x = [\n    b  # one\n    ,  # two\n    c,\n]\n", "x = [\n    # two\n    b,  # one\n    c,\n]\n"},
+		{"in a load", "load(\":a.bzl\",\n    \"b\"  # one\n    ,  # two\n    \"c\")\n", "load(\n    \":a.bzl\",\n    # two\n    \"b\",  # one\n    \"c\",\n)\n"},
+		{"in an alias", "load(\":a.bzl\",\n    b  # one\n    =  # two\n    \"c\")\n", "load(\n    \":a.bzl\",\n    # two\n    b = \"c\",  # one\n)\n"},
+		{
+			"last lines of the parameters",
+			"def f(\n        a,\n        # why\n        # b\n):\n    \"\"\"Doc.\"\"\"\n",
+			"def f(\n        a,\n        # why\n        # b\n        ):\n    \"\"\"Doc.\"\"\"\n",
+		},
+		{"two comments after one parameter", "def f(a,  # one\n):  # two\n    pass\n", "def f(\n        a,  # one\n        ):  # two\n    pass\n"},
+		{"only a comment in the parameters", "def f(\n        # why\n):\n    pass\n", "def f(\n        # why\n        ):\n    pass\n"},
+		{"clause", "x = [\n    a\n    for  # why\n    a in b\n]\n", "x = [\n    a\n    # why\n    for a in b\n]\n"},
+		{"implicit tuple", "x = a[\n    b\n    # why\n], c\n", "# why\nx = a[b], c\n"},
+		{
+			"moving a comment moves another",
+			"x = f(lambda x  # one\n      :  # two\n      (a[  # three\n          b  # four\n      ])  # five\n      )\n",
+			"x = f(\n    # one\n    # two\n    # five\n    lambda x: (a[\n    # three\n    b]),  # four\n)\n",
+		},
+		{"called expression", "x(a[\n    b\n    # why\n](c))\n", "x(\n    # why\n    a[b](c),\n)\n"},
+		{"elif without parentheses", "if a:\n    pass\nelif a[\n    b\n    # why\n]:\n    pass\n", "if a:\n    pass\nelif a[b]:\n    # why\n    pass\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := formatAs(t, build.TypeBzl, tt.src)

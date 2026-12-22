@@ -182,48 +182,65 @@ func hasDirective(e build.Expr) bool {
 //
 // Upstream attaches such a comment to the code before it, with two exceptions.
 // If the line has only "):", which is also how it prints a header with broken
-// lines, it takes the comment for the first line of the block. And a def without
+// lines, it takes the comment for the first line of the block, like comment
+// lines after the last parameter of a def. And a def without
 // parameters has no node to attach it to, so the comment goes to the statement
 // before the def. The line number of the comment tells where it was.
 //
 // As for joinNestedNots, *undo gets functions that restore the tree.
 func keepHeaderComments(f *build.File, undo *[]func()) {
-	takeDefComments(f, undo)
-	// move moves the comment on the given line from block to header, the last
-	// node of the header.
-	move := func(block []build.Expr, line int, header build.Expr) {
-		if len(block) == 0 || block[0] == nil || line == 0 {
+	// take removes the first comments of a block that match.
+	take := func(block []build.Expr, match func(build.Comment) bool) []build.Comment {
+		if len(block) == 0 || block[0] == nil || !slices.ContainsFunc(block[0].Comment().Before, match) {
+			return nil
+		}
+		first := block[0].Comment()
+		before := first.Before
+		*undo = append(*undo, func() { first.Before = before })
+		var taken []build.Comment
+		first.Before = nil
+		for _, c := range before {
+			if match(c) {
+				taken = append(taken, c)
+			} else {
+				first.Before = append(first.Before, c)
+			}
+		}
+		return taken
+	}
+	// move moves the comment on the last line of the header to its last node.
+	move := func(block []build.Expr, header build.Expr) {
+		_, end := header.Span()
+		taken := take(block, func(c build.Comment) bool { return c.Start.Line == end.Line && end.Line != 0 })
+		if taken == nil {
 			return
 		}
-		first, last := block[0].Comment(), header.Comment()
-		i := slices.IndexFunc(first.Before, func(c build.Comment) bool { return c.Start.Line == line })
-		if i < 0 {
-			return
-		}
-		inBlock, before, suffix := first.Before, last.Before, last.Suffix
-		*undo = append(*undo, func() { first.Before, last.Before, last.Suffix = inBlock, before, suffix })
-		// A parameter can have its own comment on the line before the "):".
-		last.Before = slices.Concat(before, suffix)
-		last.Suffix = inBlock[i : i+1 : i+1]
-		first.Before = slices.Delete(slices.Clone(inBlock), i, i+1)
+		last := header.Comment()
+		suffix := last.Suffix
+		*undo = append(*undo, func() { last.Suffix = suffix })
+		last.Suffix = slices.Concat(suffix, taken)
 	}
 	build.Walk(f, func(e build.Expr, _ []build.Expr) {
 		switch e := e.(type) {
 		case *build.IfStmt:
-			_, end := e.Cond.Span()
-			move(e.True, end.Line, e.Cond)
+			move(e.True, e.Cond)
 		case *build.ForStmt:
-			_, end := e.X.Span()
-			move(e.Body, end.Line, e.X)
+			move(e.Body, e.X)
 		case *build.DefStmt:
-			if len(e.Params) > 0 {
-				move(e.Body, e.ColonPos.Line, e.Params[len(e.Params)-1])
+			colon := e.ColonPos
+			var comments build.Comments
+			comments.Before = take(e.Body, func(c build.Comment) bool { return c.Token != "" && c.Start.Byte < colon.Byte })
+			comments.Suffix = take(e.Body, func(c build.Comment) bool { return c.Start.Line == colon.Line && colon.Line != 0 })
+			if len(comments.Before)+len(comments.Suffix) == 0 {
 				return
 			}
-			holder := &build.Ident{}
-			if move(e.Body, e.ColonPos.Line, holder); hasComments(holder) {
-				setOnlyParam(e, holder, undo)
+			if n := len(e.Params); n > 0 && len(comments.Before) == 0 && len(e.Params[n-1].Comment().Suffix) == 0 {
+				last := e.Params[n-1].Comment()
+				*undo = append(*undo, func() { last.Suffix = nil })
+				last.Suffix = comments.Suffix
+				return
 			}
+			addParam(e, comments, undo)
 		}
 	})
 }
@@ -250,7 +267,8 @@ func takeDefComments(f *build.File, undo *[]func()) {
 			old := *comments
 			*undo = append(*undo, func() { *comments = old })
 			*comments = slices.Delete(slices.Clone(old), i, i+1)
-			setOnlyParam(def, &build.Ident{Comments: build.Comments{Suffix: []build.Comment{c}}}, undo)
+			delete(defs, c.Start.Line)
+			addParam(def, build.Comments{Suffix: []build.Comment{c}}, undo)
 		}
 	}
 	take(&f.Before, build.Position{})
@@ -260,12 +278,104 @@ func takeDefComments(f *build.File, undo *[]func()) {
 	})
 }
 
-// setOnlyParam gives a def without parameters a nameless one, of which only the
-// comments are printed.
-func setOnlyParam(def *build.DefStmt, param *build.Ident, undo *[]func()) {
+// addParam gives def one more parameter, a nameless one of which only the
+// comments and the comma before it are printed.
+func addParam(def *build.DefStmt, comments build.Comments, undo *[]func()) {
 	params := def.Params
 	*undo = append(*undo, func() { def.Params = params })
-	def.Params = []build.Expr{param}
+	param := &build.Ident{Comments: comments}
+	if len(params) > 0 {
+		param.NamePos = def.ColonPos // on a line of its own
+	}
+	def.Params = append(slices.Clone(params), param)
+}
+
+// keepStatementComments keeps comments in the statements they are in, where
+// upstream gives them to another one.
+func keepStatementComments(f *build.File, undo *[]func()) {
+	takeDefComments(f, undo)
+	keepStartComments(f, undo)
+	keepHeaderComments(f, undo)
+}
+
+// keepStartComments moves comments that upstream gives to a node on an earlier
+// line. It takes the last node that ends before the comment, but in
+//
+//	y = 1
+//	if (not  # why
+//	        a):
+//
+// that is another statement. Such a comment goes above the list element,
+// argument or statement that it is in.
+//
+// As for joinNestedNots, *undo gets functions that restore the tree.
+func keepStartComments(f *build.File, undo *[]func()) {
+	type candidate struct {
+		comments *[]build.Comment // where upstream put it
+		comment  build.Comment
+		node     int        // start of the node with comments
+		inner    int        // start of the innermost node around the comment
+		holder   build.Expr // the lineHolder there
+	}
+	var candidates []candidate
+	add := func(comments *[]build.Comment, node int, line int) {
+		for _, c := range *comments {
+			if c.Start.Line > line {
+				candidates = append(candidates, candidate{comments, c, node, -1, nil})
+			}
+		}
+	}
+	if len(f.Stmt) > 0 {
+		if start, _ := f.Stmt[0].Span(); start.Line != 0 {
+			add(&f.Before, -1, start.Line-1)
+		}
+	}
+	walk(f, func(e build.Expr) {
+		if comments := &e.Comment().Suffix; len(*comments) > 0 {
+			if start, end := e.Span(); end.Line != 0 {
+				add(comments, start.Byte, end.Line)
+			}
+		}
+		// With a comment here, upstream prints an elif as an if in an else.
+		if block, ok := e.(*build.IfStmt); ok && len(block.False) == 1 {
+			if next, ok := block.False[0].(*build.IfStmt); ok && next.If == block.ElsePos.Pos {
+				add(&block.ElsePos.Suffix, -1, 0)
+			}
+		}
+	})
+	if len(candidates) == 0 {
+		return
+	}
+	build.Walk(f, func(e build.Expr, stack []build.Expr) {
+		start, end := e.Span()
+		for i := range candidates {
+			c := &candidates[i]
+			if start.Byte <= c.comment.Start.Byte && c.comment.Start.Byte < end.Byte && len(stack) > 0 {
+				if holder := lineHolder(e, stack); holder != nil {
+					c.inner, c.holder = start.Byte, holder
+				}
+			}
+		}
+	})
+	for _, c := range candidates {
+		if c.holder == nil || c.node >= c.inner {
+			continue
+		}
+		old, before := *c.comments, &c.holder.Comment().Before
+		oldBefore := *before
+		*undo = append(*undo, func() { *c.comments, *before = old, oldBefore })
+		*c.comments = slices.DeleteFunc(slices.Clone(old), func(other build.Comment) bool { return other == c.comment })
+		*before = insertComment(*before, c.comment)
+	}
+}
+
+// insertComment returns comments with c in it, in the order of the source.
+func insertComment(comments []build.Comment, c build.Comment) []build.Comment {
+	at := slices.IndexFunc(comments, func(other build.Comment) bool { return other.Start.Byte > c.Start.Byte })
+	if at < 0 {
+		at = len(comments)
+	}
+	return slices.Insert(slices.Clone(comments), at, c)
 }
 
 // keepIndexComments moves a comment line before the "]" of an index or a slice
@@ -311,9 +421,10 @@ func keepIndexComments(f *build.File, undo *[]func()) {
 				continue
 			}
 			old, holder := *comments, x.holder.Comment()
-			before := holder.Before
-			*undo = append(*undo, func() { *comments, holder.Before = old, before })
+			*undo = append(*undo, func() { *comments = old })
 			*comments = slices.DeleteFunc(slices.Clone(old), inside)
+			before := holder.Before // comments can be the same list
+			*undo = append(*undo, func() { holder.Before = before })
 			holder.Before = slices.Clone(before)
 			for _, c := range old {
 				if inside(c) {
@@ -341,8 +452,9 @@ func keepIndexComments(f *build.File, undo *[]func()) {
 //
 // As for joinNestedNots, *undo gets functions that restore the tree.
 func separateComments(f *build.File, undo *[]func()) {
-	// Moving a comment can change the layout, so check the result again.
-	for range 3 {
+	// Moving a comment can change the layout, so check the result again. Each
+	// time there are fewer comments after nodes, so this ends.
+	for {
 		moved := false
 		for _, s := range misplacedSuffixes(f) {
 			if s.holder == nil {
@@ -353,7 +465,7 @@ func separateComments(f *build.File, undo *[]func()) {
 			suffix, before := node.Suffix, holder.Before
 			*undo = append(*undo, func() { node.Suffix, holder.Before = suffix, before })
 			node.Suffix = slices.DeleteFunc(slices.Clone(suffix), func(c build.Comment) bool { return c == s.comment })
-			holder.Before = slices.Concat(before, []build.Comment{s.comment})
+			holder.Before = insertComment(before, s.comment)
 		}
 		if !moved {
 			return
@@ -424,17 +536,40 @@ func misplacedSuffixes(f *build.File) []suffixComment {
 	return misplaced
 }
 
+// keepAliasComments moves comments between the two names of a = "b" in a load.
+// Upstream prints only the comments above the first and after the second.
+func keepAliasComments(load *build.LoadStmt, undo *[]func()) {
+	for i, to := range load.To {
+		from := load.From[i]
+		if to == from || len(to.Suffix)+len(from.Before) == 0 {
+			continue
+		}
+		oldTo, oldFrom := to.Comments, from.Comments
+		*undo = append(*undo, func() { to.Comments, from.Comments = oldTo, oldFrom })
+		to.Before, from.Before = slices.Concat(to.Before, from.Before), nil
+		from.Suffix, to.Suffix = slices.Concat(to.Suffix, from.Suffix), nil
+	}
+}
+
 // lineHolder returns the innermost node around e, or e itself, that can have a
 // comment line above it: a statement or something between brackets.
 func lineHolder(e build.Expr, stack []build.Expr) build.Expr {
-	for _, parent := range slices.Backward(stack) {
+	for i, parent := range slices.Backward(stack) {
 		switch p := parent.(type) {
-		case *build.File, *build.DefStmt, *build.ListExpr, *build.SetExpr, *build.DictExpr, *build.ParenExpr:
+		case *build.File, *build.DefStmt, *build.ListExpr, *build.SetExpr, *build.DictExpr, *build.ParenExpr, *build.Comprehension:
 			return e
 		case *build.TupleExpr:
 			if !p.NoBrackets {
 				return e
 			}
+		case *build.LoadStmt:
+			// The comments above a symbol are printed from its local name.
+			for i, from := range p.From {
+				if e == build.Expr(from) {
+					return p.To[i]
+				}
+			}
+			return e
 		case *build.CallExpr:
 			if e != p.X {
 				return e
@@ -444,9 +579,15 @@ func lineHolder(e build.Expr, stack []build.Expr) build.Expr {
 				return e
 			}
 		case *build.IfStmt:
-			// A comment above an elif would turn it into an else.
-			if e != p.Cond && !isElif(p, e) {
+			if e != p.Cond {
 				return e
+			}
+			// A comment above an elif would turn it into an else.
+			if i > 0 && isElif(stack[i-1], p) {
+				if cond, ok := p.Cond.(*build.ParenExpr); ok {
+					return cond.X
+				}
+				return p.True[0]
 			}
 		}
 		e = parent

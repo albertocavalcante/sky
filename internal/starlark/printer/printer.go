@@ -34,6 +34,7 @@ func Rewrite(f *build.File) {
 	// The tree is not printed again after the rewrites, so it is not restored.
 	var undo []func()
 	joinNestedNots(f, &undo)
+	keepStatementComments(f, &undo)
 	restore := keepComments(f)
 	alignDocstrings(f)
 	build.Rewrite(f)
@@ -109,8 +110,13 @@ func FormatWithoutRewriting(f *build.File) []byte {
 		}
 	}()
 	joinNestedNots(f, &undo)
-	keepHeaderComments(f, &undo)
+	keepStatementComments(f, &undo)
 	keepIndexComments(f, &undo)
+	for _, stmt := range f.Stmt {
+		if load, ok := stmt.(*build.LoadStmt); ok {
+			keepAliasComments(load, &undo)
+		}
+	}
 	separateComments(f, &undo)
 
 	var loads []*build.Ident
