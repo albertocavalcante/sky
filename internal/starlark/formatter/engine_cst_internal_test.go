@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/albertocavalcante/starlark-cst-go/parser"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 func TestVerifyCSTOutput(t *testing.T) {
@@ -40,5 +42,34 @@ func TestVerifyCSTOutput(t *testing.T) {
 				t.Fatalf("verifyCSTOutput = %v, want accepted = %v", err, tc.want)
 			}
 		})
+	}
+}
+
+// The engine must refuse the output of a faulty pipeline instead of returning
+// a damaged file. Both outputs join code to a line comment.
+func TestCSTRefusesDamagedOutput(t *testing.T) {
+	for _, tc := range []struct{ name, src, faulty string }{
+		{
+			"element inside comment",
+			"cc_library(name = \"a\", deps = [\"//z:z\", \":b\"  # why\n])\n",
+			"cc_library(name = \"a\", deps = [\":b\",  # why \"//z:z\"\n])\n",
+		},
+		{
+			"bracket inside comment",
+			"x(srcs = [\n    \"b\",  # why\n    \"a\"])\n",
+			"x(srcs = [\n    \"a\",\n    \"b\"  # why])\n",
+		},
+	} {
+		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBUCK, filekind.KindStarlark} {
+			t.Run(tc.name+"/"+string(kind), func(t *testing.T) {
+				faulty := func(parser.Tree, []byte, filekind.Kind) ([]byte, error) {
+					return []byte(tc.faulty), nil
+				}
+				out, err := formatVerified([]byte(tc.src), "test", kind, faulty)
+				if out != nil || !errors.Is(err, ErrInvalidFormattedOutput) {
+					t.Fatalf("expected a refusal, got %q (%v)", out, err)
+				}
+			})
+		}
 	}
 }

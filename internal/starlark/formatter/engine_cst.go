@@ -62,6 +62,15 @@ type cstEngine struct{}
 func (cstEngine) Name() string { return "cst" }
 
 func (cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
+	return formatVerified(src, path, kind, formatCST)
+}
+
+// cstPipeline formats the tree of src. Tests use a faulty one.
+type cstPipeline func(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, error)
+
+// formatVerified returns the output of format only if it is still the program
+// in src.
+func formatVerified(src []byte, path string, kind filekind.Kind, format cstPipeline) ([]byte, error) {
 	if err := validateSource(src, path); err != nil {
 		return nil, err
 	}
@@ -81,6 +90,29 @@ func (cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, er
 		return src[:0], nil
 	}
 
+	out, err := format(parsed, src, kind)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyCSTOutput(parsed.Root().Green(), src, out, path); err != nil {
+		return nil, err
+	}
+	if err := verifyNotBindings(src, out, path); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	// Match buildifier's EOF convention. Make a copy when adjusting the
+	// suffix because the formatter may return a slice of the original source.
+	trimmed := bytes.TrimRight(out, " \t\r\n")
+	if len(out) == len(trimmed)+1 && out[len(out)-1] == '\n' {
+		return out, nil
+	}
+	return append(bytes.Clone(trimmed), '\n'), nil
+}
+
+func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, error) {
 	var out []byte
 	var err error
 	var mode string
@@ -102,22 +134,7 @@ func (cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, er
 	if err != nil {
 		return nil, fmt.Errorf("cst/%s: %w", mode, err)
 	}
-	if err := verifyCSTOutput(parsed.Root().Green(), src, out, path); err != nil {
-		return nil, err
-	}
-	if err := verifyNotBindings(src, out, path); err != nil {
-		return nil, err
-	}
-	if len(out) == 0 {
-		return out, nil
-	}
-	// Match buildifier's EOF convention. Make a copy when adjusting the
-	// suffix because the formatter may return a slice of the original source.
-	trimmed := bytes.TrimRight(out, " \t\r\n")
-	if len(out) == len(trimmed)+1 && out[len(out)-1] == '\n' {
-		return out, nil
-	}
-	return append(bytes.Clone(trimmed), '\n'), nil
+	return out, nil
 }
 
 // verifyCSTOutput parses out again and checks that it is the program in before
