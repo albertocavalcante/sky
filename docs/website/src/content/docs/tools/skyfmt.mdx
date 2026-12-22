@@ -143,6 +143,10 @@ engine cannot read `...` in a type, as in `tuple[str, ...]`, nor Bazel's `x: int
 a value, `type X = int` and `def f[T](x: T)`. It reports a `syntax error` and leaves the
 file as it is.
 
+The default engine cannot read f-strings either, an extension of Buck2 that is not in the
+Starlark spec. It reports an error and leaves the file as it is. `-engine=cst` formats the
+code around f-strings and never changes the text of one.
+
 ## Directory Handling
 
 When given a directory, skyfmt recursively finds and formats all Starlark files:

@@ -33,7 +33,7 @@ func (e defaultEngine) Format(src []byte, path string, kind filekind.Kind) ([]by
 // format also returns a note for the user if the layout was not formatted.
 func (defaultEngine) format(src []byte, path string, kind filekind.Kind) (out []byte, note string, err error) {
 	out, err = Buildtools.Format(src, path, kind)
-	if err == nil || loadsFirst(kind) || errors.Is(err, ErrInvalidFormattedOutput) || validateSource(src, path) != nil {
+	if err == nil || loadsFirst(kind) || errors.Is(err, ErrInvalidFormattedOutput) || parsecompat.FStrings(err) || validateSource(src, path) != nil {
 		return out, "", err
 	}
 	code, marked := bytes.CutPrefix(src, byteOrderMark)

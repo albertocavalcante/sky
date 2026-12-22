@@ -253,6 +253,11 @@ type Environment struct {
 	// Buck2 accepts, such as "\d" and "\x85". See package escape.
 	Buck2Escapes bool
 
+	// FStrings accepts f-strings such as f"{name}.o". Extension, not in the
+	// Starlark spec: proposed in https://github.com/bazelbuild/starlark/pull/365;
+	// starlark-rust has it by option. See package fstring.
+	FStrings bool
+
 	// Syntax lists constructs the host rejects in this kind of file.
 	Syntax SyntaxRules
 

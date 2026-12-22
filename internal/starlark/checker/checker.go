@@ -19,6 +19,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/escape"
+	"github.com/albertocavalcante/sky/internal/starlark/fstring"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 
 	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
@@ -137,6 +138,9 @@ type Options struct {
 	// RebindGlobals accepts more than one binding of a top-level name.
 	RebindGlobals bool
 
+	// FStrings accepts f-strings, an extension that is not in the Starlark spec.
+	FStrings bool
+
 	// Syntax lists constructs the host rejects in the file, reported as
 	// errors with code "rejected-syntax".
 	Syntax builtins.SyntaxRules
@@ -246,16 +250,13 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 		defer func() { diagnostics = c.withTab(diagnostics, filename, parsed, tab) }()
 	}
 	// Parse the file
-	f, err := c.parse(filename, parsed)
-	if err != nil && c.opts.Buck2Escapes {
-		if masked, mark := escape.Mask(parsed); !bytes.Equal(masked, parsed) {
-			f, err = c.parse(filename, masked)
-			defer func() {
-				for i := range diagnostics {
-					diagnostics[i].Message = escape.Unmask(diagnostics[i].Message, mark)
-				}
-			}()
-		}
+	f, mark, err := c.parseFStrings(filename, parsed)
+	if mark != 0 {
+		defer func() {
+			for i := range diagnostics {
+				diagnostics[i].Message = escape.Unmask(diagnostics[i].Message, mark)
+			}
+		}()
 	}
 	if err != nil {
 		// Parse errors are reported as diagnostics
@@ -286,6 +287,48 @@ func (c *Checker) withTab(diagnostics []Diagnostic, filename string, src []byte,
 		func(d Diagnostic) int { return int(d.Pos.Col) },
 	)
 	return diagnostics
+}
+
+// parseFStrings parses a file that can have f-strings, or reports that it cannot.
+// The mark is as in parseEscapes.
+func (c *Checker) parseFStrings(filename string, src []byte) (f *annotation.File, mark byte, err error) {
+	if !c.opts.FStrings {
+		f, mark, err = c.parseEscapes(filename, src)
+		if serr, ok := err.(syntax.Error); ok {
+			// The parser reads a name and a string, and stops at the string.
+			if l, ok := fstring.At(src, serr.Pos); ok {
+				err = syntax.Error{Pos: syntax.MakePosition(&filename, l.Pos.Line, l.Pos.Col), Msg: "f-strings are not allowed in " + cmp.Or(c.opts.Files, "this file") + "; they are an extension, not in the Starlark spec"}
+			}
+		}
+		return f, mark, err
+	}
+	file, err := fstring.Rewrite(filename, src)
+	if err != nil {
+		return nil, 0, err
+	}
+	f, mark, err = c.parseEscapes(filename, file.Src)
+	if err != nil {
+		return nil, mark, file.Explain(err)
+	}
+	for i, invalid := range f.Invalid {
+		if file.IsFString(invalid.Pos) {
+			f.Invalid[i].Msg = "an f-string is not allowed in a type annotation"
+		}
+	}
+	return f, mark, file.Restore(f.File)
+}
+
+// parseEscapes parses a file that can have the escapes of Buck2. If it had to change
+// some for the parser, the messages need escape.Unmask with the mark, else that is 0.
+func (c *Checker) parseEscapes(filename string, src []byte) (f *annotation.File, mark byte, err error) {
+	f, err = c.parse(filename, src)
+	if err != nil && c.opts.Buck2Escapes {
+		if masked, mark := escape.Mask(src); !bytes.Equal(masked, src) {
+			f, err = c.parse(filename, masked)
+			return f, mark, err
+		}
+	}
+	return f, 0, err
 }
 
 // parse parses a file and says so if it has type annotations that it may not have.

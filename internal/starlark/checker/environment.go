@@ -58,6 +58,7 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 	o.Openness = max(o.Openness, env.Openness)
 	o.Buck2Escapes = o.Buck2Escapes || env.Buck2Escapes
 	o.RebindGlobals = o.RebindGlobals || env.RebindGlobals
+	o.FStrings = o.FStrings || env.FStrings
 	o.Types = max(o.Types, env.Types)
 	if len(env.Namespaces) > 0 {
 		namespaces := maps.Clone(env.Namespaces)
@@ -84,9 +85,8 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 }
 
 // WithDialect applies the resolver feature that the current Starlark runtime
-// supports. F-string features are intentionally not mapped: the runtime cannot
-// parse them. Type annotations depend on the kind of file, so they are a part of
-// its environment.
+// supports. F-strings and type annotations are a part of the file's
+// environment.
 func (o Options) WithDialect(d dialect.Dialect) Options {
 	opts := syntax.FileOptions{Set: true}
 	if o.FileOptions != nil {

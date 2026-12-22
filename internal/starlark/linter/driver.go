@@ -447,18 +447,26 @@ func trimEllipsis(path string) (string, bool) {
 
 // parseFile parses a Starlark file based on its kind.
 func parseFile(content []byte, path string, kind filekind.Kind) (*build.File, error) {
+	parse := buildtoolsParser(kind)
+	file, err := parse(path, content)
+	return file, parsecompat.DiagnoseFStrings(path, content, err, parse)
+}
+
+func buildtoolsParser(kind filekind.Kind) func(string, []byte) (*build.File, error) {
 	switch kind {
 	case filekind.KindBUILD, filekind.KindBUCK:
-		return build.ParseBuild(path, content)
+		return build.ParseBuild
 	case filekind.KindWORKSPACE:
-		return build.ParseWorkspace(path, content)
+		return build.ParseWorkspace
 	case filekind.KindMODULE:
-		return build.ParseModule(path, content)
+		return build.ParseModule
 	case filekind.KindBzl, filekind.KindBzlmod, filekind.KindBzlBuck:
-		return build.ParseBzl(path, content)
+		return build.ParseBzl
 	default:
 		// KindStarlark, KindSkyI, KindUnknown, or any other
-		file, err := build.ParseDefault(path, content)
-		return file, parsecompat.Diagnose(path, content, err)
+		return func(path string, src []byte) (*build.File, error) {
+			file, err := build.ParseDefault(path, src)
+			return file, parsecompat.Diagnose(path, src, err)
+		}
 	}
 }

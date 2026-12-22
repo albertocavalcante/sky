@@ -187,18 +187,26 @@ func rewriteBuildtoolsTree(f *build.File, kind filekind.Kind) {
 // on file kind. Lives on the buildtools engine because it's
 // buildtools-specific; other engines bring their own parsers.
 func parse(src []byte, path string, kind filekind.Kind) (*build.File, error) {
+	parse := buildtoolsParser(kind)
+	file, err := parse(path, src)
+	return file, parsecompat.DiagnoseFStrings(path, src, err, parse)
+}
+
+func buildtoolsParser(kind filekind.Kind) func(string, []byte) (*build.File, error) {
 	switch kind {
 	case filekind.KindBUILD, filekind.KindBUCK:
-		return build.ParseBuild(path, src)
+		return build.ParseBuild
 	case filekind.KindWORKSPACE:
-		return build.ParseWorkspace(path, src)
+		return build.ParseWorkspace
 	case filekind.KindMODULE:
-		return build.ParseModule(path, src)
+		return build.ParseModule
 	case filekind.KindBzl, filekind.KindBzlmod, filekind.KindBzlBuck:
-		return build.ParseBzl(path, src)
+		return build.ParseBzl
 	default:
 		// KindStarlark, KindSkyI, KindUnknown, or any other.
-		file, err := build.ParseDefault(path, src)
-		return file, parsecompat.Diagnose(path, src, err)
+		return func(path string, src []byte) (*build.File, error) {
+			file, err := build.ParseDefault(path, src)
+			return file, parsecompat.Diagnose(path, src, err)
+		}
 	}
 }

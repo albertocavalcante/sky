@@ -79,6 +79,10 @@ that is not in the Starlark spec. They count as uses: skylint keeps a
 nor Bazel's `x: int` without a value, `type X = int` and `def f[T](x: T)`. It reports a
 `syntax error` for such a file without changing it.
 
+F-strings, an extension of Buck2 that is not in the Starlark spec, stop skylint: the
+buildtools parser cannot read them. It reports an error for such a file and does not check
+or change it, also with `--fix`. skycheck does read them.
+
 ## Output Formats
 
 | Format | Description |

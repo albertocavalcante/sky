@@ -65,10 +65,12 @@ func TestMessagesShowEscapesAsWritten(t *testing.T) {
 	opts := OptionsFor(predeclared.Provider{}, "buck2", filekind.KindBzl)
 	opts.ReportUnused = true
 	for src, want := range map[string]string{
-		"load(\"a\", \"b\\d\")\n":             `1:12 warning unused: loaded symbol "b\d" is never used`,
-		"load(\"a\", \"b\\x85\")\n":           `1:12 warning unused: loaded symbol "b\x85" is never used`,
-		"X = \"\\d\"\nload(\"a\", \"b?d\")\n": `2:12 warning unused: loaded symbol "b?d" is never used`,
+		"load(\"a\", \"b\\d\")\n":                  `1:12 warning unused: loaded symbol "b\d" is never used`,
+		"load(\"a\", \"b\\x85\")\n":                `1:12 warning unused: loaded symbol "b\x85" is never used`,
+		"X = \"\\d\"\nload(\"a\", \"b?d\")\n":      `2:12 warning unused: loaded symbol "b?d" is never used`,
+		"X = f\"{1}\\d\"\nload(\"a\", \"b\\d\")\n": `2:12 warning unused: loaded symbol "b\d" is never used`,
 		// Control characters of the file are no marks of Mask.
+		"load(\"a\", \"b\\d\\x5cx0e\")\n":        `1:12 warning unused: loaded symbol "b\d\\x0e" is never used`,
 		"X = \"\\d\"\nload(\"a\", \"b\\x1a\")\n": `2:12 warning unused: loaded symbol "b\x1a" is never used`,
 		"load(\"a\", \"b\\d\\x0e\")\n":           `1:12 warning unused: loaded symbol "b\d\x0e" is never used`,
 		"load(\"a\", \"b\\d\x0e\\17\\u0010\")\n": `1:12 warning unused: loaded symbol "b\d\x0e\x0f\x10" is never used`,

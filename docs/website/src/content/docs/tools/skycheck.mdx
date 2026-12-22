@@ -296,8 +296,21 @@ statement in a function.
 module, not in the function, so a parameter or local variable there is an `invalid-type` error. So is
 anything that Buck2 does not take for a type, such as the string `"str"` or a call.
 
-skycheck does not read Buck2's f-strings, such as `f"{name}.o"`, another extension that is
-[proposed](https://github.com/bazelbuild/starlark/pull/365) for the spec. They are still a `parse-error`.
+### F-strings
+
+F-strings, such as `f"{name}.o"`, are an extension: they are not in the Starlark spec, only
+[proposed](https://github.com/bazelbuild/starlark/pull/365). The open-source builds of Buck2
+have them in [all kinds of files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L28),
+so skycheck accepts them in all Buck2 files and follows the rules of Buck2's Starlark:
+
+- The braces can hold any expression, also one with the quotes of the f-string, as in
+  `f"{d["key"]}"`. skycheck checks its names like all others.
+- `!r` and `!s` can follow the expression. A format such as `{x:>3}` is a `parse-error`.
+- `{{` and `}}` stand for the characters. `fr"..."` is raw; `rf"..."` is not allowed.
+
+Bazel and starlark-go do not have f-strings. In Bazel and plain Starlark files skycheck
+reports a `parse-error` that says so. skylint and the default engine of skyfmt cannot read f-strings in any
+file yet: see [skylint](/sky/tools/skylint/#choosing-the-dialect) and [skyfmt](/sky/tools/skyfmt/#supported-file-extensions).
 
 <Aside type="caution">
 If CI should fail on a misspelt rule call or a missing `load()` in Bazel or

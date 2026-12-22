@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "fstring",
+    srcs = ["fstring.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/fstring",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/starlark/escape",
+        "@net_starlark_go//syntax",
+    ],
+)
+
+go_test(
+    name = "fstring_test",
+    srcs = ["fstring_test.go"],
+    deps = [
+        ":fstring",
+        "//internal/starlark/filekind",
+        "//internal/starlark/formatter",
+        "@net_starlark_go//syntax",
+    ],
+)

@@ -10,8 +10,8 @@ import { Aside } from '@astrojs/starlight/components';
 <Aside type="caution">
 Sky does not execute or type-check annotated programs. skycheck reads the
 annotations of Bazel and Buck2 files without this API: see
-[Type annotations](/sky/tools/skycheck/#type-annotations). Python-style f-strings are also unsupported. Do not use
-these syntaxes in code intended for those tools.
+[Type annotations](/sky/tools/skycheck/#type-annotations). The same goes for [f-strings](/sky/tools/skycheck/#f-strings)
+of Buck2 files. Do not use these syntaxes in code intended for the other tools.
 </Aside>
 
 Annotations are not in the Starlark spec; [#362](https://github.com/bazelbuild/starlark/pull/362) proposes them
