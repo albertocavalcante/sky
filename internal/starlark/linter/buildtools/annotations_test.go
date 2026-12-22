@@ -2,6 +2,7 @@ package buildtools
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -84,6 +85,7 @@ func TestFixSeesAnnotatedRebinding(t *testing.T) {
 }
 
 func TestFixKeepsLoadsOfTypes(t *testing.T) {
+	t.Parallel()
 	registry := linter.NewRegistry()
 	if err := registry.Register(AllRules()...); err != nil {
 		t.Fatal(err)
@@ -94,32 +96,35 @@ func TestFixKeepsLoadsOfTypes(t *testing.T) {
 	d := linter.NewDriver(registry)
 	opts := &syntax.FileOptions{}
 	for seed := range uint64(120) {
-		prog := annotationtest.New(seed, annotationtest.Options{Comments: true})
-		if got := quoted(t, d, prog.Source, "load"); !slices.Equal(got, prog.UnusedLoads) {
-			t.Fatalf("seed %d: unused %q, want %q\n%s", seed, got, prog.UnusedLoads, prog.Source)
-		}
-		fixed, _ := fixPass(t, d, "f.bzl", prog.Source)
-		if got := quoted(t, d, fixed, "load"); len(got) != 0 {
-			t.Fatalf("seed %d: still unused: %q\n%s", seed, got, fixed)
-		}
-		f, err := annotation.Parse(opts, "f.bzl", []byte(fixed), 0)
-		if err != nil {
-			t.Fatalf("seed %d: %v\n%s", seed, err, fixed)
-		}
-		var types, loaded []string
-		for _, typ := range f.Types {
-			types = append(types, annotationtest.Dump(typ))
-		}
-		for _, stmt := range f.Stmts {
-			if load, ok := stmt.(*syntax.LoadStmt); ok {
-				for _, id := range load.To {
-					loaded = append(loaded, id.Name)
+		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
+			t.Parallel()
+			prog := annotationtest.New(seed, annotationtest.Options{Comments: true})
+			if got := quoted(t, d, prog.Source, "load"); !slices.Equal(got, prog.UnusedLoads) {
+				t.Fatalf("seed %d: unused %q, want %q\n%s", seed, got, prog.UnusedLoads, prog.Source)
+			}
+			fixed, _ := fixPass(t, d, "f.bzl", prog.Source)
+			if got := quoted(t, d, fixed, "load"); len(got) != 0 {
+				t.Fatalf("seed %d: still unused: %q\n%s", seed, got, fixed)
+			}
+			f, err := annotation.Parse(opts, "f.bzl", []byte(fixed), 0)
+			if err != nil {
+				t.Fatalf("seed %d: %v\n%s", seed, err, fixed)
+			}
+			var types, loaded []string
+			for _, typ := range f.Types {
+				types = append(types, annotationtest.Dump(typ))
+			}
+			for _, stmt := range f.Stmts {
+				if load, ok := stmt.(*syntax.LoadStmt); ok {
+					for _, id := range load.To {
+						loaded = append(loaded, id.Name)
+					}
 				}
 			}
-		}
-		slices.Sort(loaded)
-		if !slices.Equal(types, prog.Types) || !slices.Equal(loaded, prog.UsedLoads) {
-			t.Fatalf("seed %d: loads %q, want %q; types %q\n%s", seed, loaded, prog.UsedLoads, types, fixed)
-		}
+			slices.Sort(loaded)
+			if !slices.Equal(types, prog.Types) || !slices.Equal(loaded, prog.UsedLoads) {
+				t.Fatalf("seed %d: loads %q, want %q; types %q\n%s", seed, loaded, prog.UsedLoads, types, fixed)
+			}
+		})
 	}
 }
