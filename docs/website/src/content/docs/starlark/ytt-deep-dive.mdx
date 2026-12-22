@@ -1,21 +1,23 @@
 ---
 title: "ytt: YAML Templating with Starlark"
-description: Deep dive into Carvel's ytt - structural YAML templating powered by Starlark
+description: Carvel's ytt builds and patches YAML with Starlark
 ---
 
-import { Aside, Tabs, TabItem, Card, CardGrid } from '@astrojs/starlight/components';
+import { Aside } from '@astrojs/starlight/components';
 
 # ytt Deep Dive
 
-[ytt](https://carvel.dev/ytt/) (pronounced "why-tee-tee") is a YAML-aware templating tool from the [Carvel](https://carvel.dev/) project (VMware Tanzu). Unlike text-based templaters, ytt understands YAML structure, enabling safer and more powerful configuration management.
+[ytt](https://carvel.dev/ytt/) (pronounced "why-tee-tee") is a YAML-aware templating tool from the [Carvel](https://carvel.dev/) project, a sandbox project of the CNCF. It works on the structure of the YAML, not on its text.
 
 <Aside type="note">
-ytt uses a **customized fork of starlark-go** ([carvel-dev/starlark-go](https://github.com/carvel-dev/starlark-go)) with block-based syntax support. This enables clean YAML-embedded templates without Python-style whitespace sensitivity.
+ytt uses a [fork of starlark-go](https://github.com/carvel-dev/starlark-go) in which `end` closes a block. This is not the syntax of the Starlark spec: see [the fork](#the-starlark-fork).
 </Aside>
+
+The ytt samples on this page ran on 2026-12-22 with ytt built from [`124ce91`](https://github.com/carvel-dev/ytt/tree/124ce915f1ef2fea3244f4d5a4c478824c0b53dd), except where a sample says otherwise.
 
 ## The Problem with Text Templating
 
-Traditional templating (like Helm's Go templates) treats YAML as plain text:
+Helm's Go templates treat YAML as plain text:
 
 ```yaml
 # Helm-style text templating - fragile!
@@ -29,11 +31,7 @@ env:
 {{- end }}
 ```
 
-**Common issues:**
-- Manual quoting and escaping
-- Indentation errors break YAML structure
-- Template errors caught only at render time
-- Hard to compose and test
+The template has to get quotes and indentation right by itself.
 
 ## ytt's Structural Approach
 
@@ -41,22 +39,21 @@ ytt understands YAML structure natively:
 
 ```yaml
 #@ load("@ytt:data", "data")
+#@ load("@ytt:struct", "struct")
 
 args:
 - #@ "-listen=:" + str(data.values.port)
-- #@ "-debug" if data.values.debug else None
+#@ if data.values.debug:
+- "-debug"
+#@ end
 env:
-#@ for k, v in data.values.env.items():
+#@ for k, v in struct.decode(data.values.env).items():
 - name: #@ k
   value: #@ v
 #@ end
 ```
 
-**Benefits:**
-- YAML structure preserved automatically
-- No quoting/escaping needed
-- Type-safe values
-- Errors caught at template evaluation time
+ytt writes the quotes and the indentation, and reports an error when a template is not valid YAML.
 
 ---
 
@@ -75,7 +72,7 @@ ytt uses comment annotations to embed Starlark:
 | `#@ for x in items: ... #@ end` | Loops |
 | `#@data/values-schema` | Mark as schema file |
 | `#@overlay/...` | Overlay operations |
-| `#! comment` | Preserved comment |
+| `#! comment` | Comment that is not in the output |
 
 ### The `@ytt:` Module Namespace
 
@@ -105,7 +102,7 @@ ytt provides domain-specific modules:
 
 ### Schema Definition
 
-Define your configuration schema:
+The schema gives each value a type and a default. It is a file of its own:
 
 ```yaml
 #@data/values-schema
@@ -153,17 +150,17 @@ spec:
 ### Overriding Values
 
 ```bash
-# Via CLI flags
-ytt -f config/ -v app.name=myapp -v app.replicas=3
+# Flags: -v passes a string, --data-value-yaml passes any type
+ytt -f config/ -v app.name=myapp --data-value-yaml app.replicas=3
 
-# Via values file
-ytt -f config/ -f values-prod.yml
+# A plain YAML file with values
+ytt -f config/ --data-values-file values-prod.yml
 
-# Via environment
-ytt -f config/ --data-values-env APP_
+# Environment variables: APP_app__name=myapp sets app.name
+ytt -f config/ --data-values-env APP
 
-# Multiple sources (later overrides earlier)
-ytt -f config/ -f base.yml -f prod.yml -v debug=true
+# Several sources: the flag wins over the file
+ytt -f config/ --data-values-file prod.yml --data-value-yaml debug=true
 ```
 
 ---
@@ -177,8 +174,8 @@ Overlays modify existing YAML without changing the original files.
 ```yaml
 #@ load("@ytt:overlay", "overlay")
 
-#! Match all documents
-#@overlay/match by=overlay.all
+#! Match all documents. Without expects, exactly one has to match
+#@overlay/match by=overlay.all, expects="1+"
 ---
 metadata:
   #@overlay/match missing_ok=True
@@ -217,6 +214,7 @@ spec:
 ---
 metadata:
   labels:
+    #@overlay/match missing_ok=True
     tier: api
 
 #! Match with expectations
@@ -287,7 +285,10 @@ metadata:
 ### Multi-Document Functions
 
 ```yaml
+#@ load("@ytt:template", "template")
+
 #@ def namespace(name):
+---
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -315,13 +316,13 @@ Create reusable libraries in `_ytt_lib/`:
 config/
 ├── config.yml
 └── _ytt_lib/
-    └── @k8s/
+    └── k8s/
         ├── deployment.lib.yml
         └── service.lib.yml
 ```
 
 ```yaml
-#! _ytt_lib/@k8s/deployment.lib.yml
+#! _ytt_lib/k8s/deployment.lib.yml
 #@ load("@ytt:struct", "struct")
 
 #@ def deployment(name, image, replicas=1):
@@ -365,13 +366,11 @@ spec:
 #@ load("@ytt:assert", "assert")
 #@ load("@ytt:data", "data")
 
-#! Validate data values
-#@ assert.equals(data.values.env, "prod", "staging", "dev")
-#@ assert.min(data.values.replicas, 1)
-#@ assert.max(data.values.replicas, 100)
+#! Each check stops with an error if it fails
+#@ assert.one_of("prod", "staging", "dev").check(data.values.env)
+#@ assert.min(1).check(data.values.replicas)
+#@ assert.max(100).check(data.values.replicas)
 
-#! Inline assertions
-replicas: #@ assert.min(data.values.replicas, 1)
 name: #@ data.values.name or assert.fail("name is required")
 ```
 
@@ -385,15 +384,15 @@ replicas: 1
 
 #@schema/validation one_of=["debug", "info", "warn", "error"]
 log_level: "info"
-
-#@schema/validation format="ip"
-bind_address: "0.0.0.0"
 ```
+
+The other rules are `min_len`, `max_len`, `not_null`, `one_not_null` and `when`.
 
 ### Custom Validation Functions
 
 ```yaml
 #@ load("@ytt:assert", "assert")
+#@ load("@ytt:data", "data")
 
 #@ def validate_port(val):
 #@   if val < 1 or val > 65535:
@@ -407,7 +406,7 @@ port: #@ validate_port(data.values.port)
 
 ---
 
-## Real-World Examples
+## Examples
 
 ### Multi-Environment Kubernetes
 
@@ -480,16 +479,10 @@ ytt -f config/schema.yml \
 
 ### Helm Post-Rendering
 
-ytt can post-process Helm output:
+ytt reads standard input with `-f -`, so it can patch what Helm prints. Only the ytt part of this sample ran:
 
 ```bash
-#!/bin/bash
-# ytt-post-renderer
-ytt -f - -f overlays/
-```
-
-```bash
-helm template myrelease mychart/ --post-renderer ./ytt-post-renderer
+helm template myrelease mychart/ | ytt -f - -f overlays/
 ```
 
 ### ConfigMap from Files
@@ -502,12 +495,13 @@ kind: ConfigMap
 metadata:
   name: app-config
 data:
-  #@ for path in data.list("configs/"):
-  #@ filename = path.split("/")[-1]
-  #@ content = data.read(path)
-  _: #@ { filename: content }
+  #@ for name in data.list("configs"):
+  #@yaml/text-templated-strings
+  (@= name @): #@ data.read("configs/" + name)
   #@ end
 ```
+
+`configs` must be in the folder passed with `-f`.
 
 ### Secret Generation
 
@@ -530,83 +524,24 @@ data:
 
 ---
 
-## Starlark Fork: Why and How
+## The Starlark Fork
 
-ytt uses a customized fork of starlark-go ([carvel-dev/starlark-go](https://github.com/carvel-dev/starlark-go)) rather than upstream. This wasn't a casual decision - it solves a fundamental incompatibility between Starlark and YAML templating.
+In Starlark, as in Python, indentation decides where a block ends. In YAML, indentation is data. A template that contains both would mix the two, as [ytt issue #8](https://github.com/carvel-dev/ytt/issues/8) describes.
 
-### The Problem: Whitespace Conflicts
+So ytt carries its own [fork of starlark-go](https://github.com/carvel-dev/starlark-go). A [block scanner](https://github.com/carvel-dev/ytt/blob/124ce915f1ef2fea3244f4d5a4c478824c0b53dd/vendor/github.com/k14s/starlark-go/syntax/block_scanner.go#L21-L29), in ytt [since July 2019](https://github.com/carvel-dev/ytt/commit/a64544960), finds the blocks by their nesting:
 
-Standard Starlark uses Python-style significant whitespace:
-
-```python
-# Standard Starlark - whitespace determines block structure
-def greet(name):
-    if name:
-        return "Hello, " + name  # indentation required
-    return "Hello"               # dedent closes block
-```
-
-But YAML **also** uses significant whitespace:
-
-```yaml
-# YAML - indentation determines structure
-spec:
-  containers:    # child of spec
-  - name: app    # list item
-```
-
-**The conflict**: If you embed Starlark in YAML templates, which whitespace rules win? This was raised in [ytt Issue #8](https://github.com/carvel-dev/ytt/issues/8) - developers couldn't indent YAML inside Starlark functions because the indentation would be interpreted as Starlark block structure.
-
-### The Solution: Block Scanner
-
-In July 2019, ytt's creator Dmitriy Kalinin added a `blockScanner` to their vendored starlark-go. This scanner:
-
-1. **Ignores whitespace for block detection** - Doesn't use INDENT/OUTDENT tokens based on spaces
-2. **Uses explicit `end` keyword** - Blocks close with `end`, not dedentation
-3. **Handles `else`/`elif` specially** - These implicitly close prior blocks
-4. **Forbids `pass`** - Only `end` is allowed to close blocks
-
-```go
-// From syntax/block_scanner.go
-// blockScanner changes INDENT/OUTDENT to be
-// based on nesting depth (start->end) instead of whitespace
-type blockScanner struct {
-    scanner     *scanner
-    indentStack []blockScannerToken
-    // ...
-}
-```
-
-### How It Works
-
-The parser can be invoked with a `BlockScanner` mode flag:
-
-```go
-// In parse.go
-const (
-    RetainComments Mode = 1 << iota
-    BlockScanner   Mode = 1 << iota // use if/end syntax instead of indent
-)
-
-func Parse(filename string, src interface{}, mode Mode) (*File, error) {
-    in, _ := newScanner(filename, src, mode&RetainComments != 0)
-    var inScanner scannerInterface = in
-    if (mode & BlockScanner) == BlockScanner {
-        inScanner = newBlockScanner(in)  // Use block-based parsing
-    }
-    // ...
-}
-```
-
-### Block-Based Syntax in Practice
+1. Indentation does not matter.
+2. `end` closes a block. `else` and `elif` close the block before them.
+3. `pass` is an error, because `end` is enough.
 
 ```yaml
 #@ if condition:
-some_yaml: here
+some_yaml:
   nested:
     data: works
 #@ end
 
+list:
 #@ for item in items:
 - name: #@ item
   value: #@ item.upper()
@@ -614,150 +549,23 @@ some_yaml: here
 
 #@ def my_function():
 key: value
-list:
-- one
-- two
 #@ end
 ```
 
-Notice how YAML indentation inside blocks is now **purely YAML** - not Starlark block structure.
+### Extensions of the Spec
 
-### Other Fork Changes
+Besides `end`, ytt accepts more than the [Starlark spec](https://github.com/bazelbuild/starlark/blob/a83fe3cff2932d3e52b9c6896a3d3f83434b2ad5/spec.md) does:
 
-Beyond the block scanner, the fork:
+| Feature | In the spec | In ytt |
+|---------|-------------|--------|
+| Recursion | An error | [On](https://github.com/carvel-dev/ytt/blob/124ce915f1ef2fea3244f4d5a4c478824c0b53dd/pkg/template/compiled_template.go#L38-L44) |
+| Assigning a global twice | An error | [On](https://github.com/carvel-dev/ytt/blob/124ce915f1ef2fea3244f4d5a4c478824c0b53dd/pkg/template/compiled_template.go#L38-L44) |
+| `if` and `for` outside a function | An error | On, templates need them |
+| `while` | Not in the language | Works |
 
-1. **Removed unused modules** - Stripped `lib/proto/`, `lib/json/`, `lib/math/`, `lib/time/` (~2000+ lines) since ytt provides its own `@ytt:*` modules
-2. **Simplified Thread model** - Removed step counting, cancellation APIs (ytt doesn't need execution limits)
-3. **Added Module type** - `starlarkstruct/module.go` for creating named module collections
-4. **Enhanced Struct** - Binary operations support for struct merging
+So a ytt template can run forever. A program that follows the spec cannot.
 
-### Why Not Upstream?
-
-The block scanner is ytt-specific. Standard Starlark needs whitespace sensitivity for:
-- Bazel BUILD files (pure Starlark, no YAML embedding)
-- General Python-like behavior expectations
-
-The fork is kept minimal and synced with upstream where possible. The key commits:
-
-```
-fd88429 - moved over from ytt repo (add blockScanner, improve reserved keyword errors)
-3e0f0a9 - Make ytt flavoured starlark embeddable into starlark applications
-8a7b203 - fix handling of unbalanced end and if/for/...
-```
-
-<Aside type="note">
-The fork decision reflects a pragmatic trade-off: modify Starlark's parser to solve a real problem (YAML+code whitespace conflicts) rather than force awkward workarounds on users. The changes are isolated to parsing, not the language semantics.
-</Aside>
-
----
-
-## Comparison with Alternatives
-
-### vs. Helm
-
-| Aspect | ytt | Helm |
-|--------|-----|------|
-| Templating | YAML-aware (structural) | Text-based (Go templates) |
-| Package Management | None (use with imgpkg) | Built-in charts |
-| Composition | Overlays + libraries | Values + subcharts |
-| Type Safety | Schema validation | Limited |
-| Learning Curve | Medium (Starlark) | Low-Medium |
-
-**When to use ytt over Helm:**
-- Need structural YAML manipulation
-- Want type-safe configuration
-- Complex multi-environment setups
-- Post-processing Helm output
-
-### vs. Kustomize
-
-| Aspect | ytt | Kustomize |
-|--------|-----|-----------|
-| Language | Starlark (full language) | YAML patches only |
-| Complexity | Can be complex | Simpler, limited |
-| Flexibility | Very high | Medium |
-| Kubectl Integration | Separate | Built-in |
-
-**When to use ytt over Kustomize:**
-- Need conditional logic
-- Complex transformations
-- Reusable functions
-- Cross-cutting concerns
-
-### vs. Jsonnet
-
-| Aspect | ytt | Jsonnet |
-|--------|-----|---------|
-| Target Format | YAML-first | JSON-first |
-| Syntax | Python-like | Unique JSON-like |
-| Learning Curve | Lower | Higher |
-| Kubernetes Focus | Primary | General |
-
----
-
-## Best Practices
-
-### 1. Use Schemas
-
-Always define data value schemas:
-
-```yaml
-#@data/values-schema
----
-#@schema/desc "Application name (required)"
-name: ""
-
-#@schema/desc "Deployment replicas"
-#@schema/validation min=1
-replicas: 1
-```
-
-### 2. Separate Concerns
-
-```
-config/
-├── schema.yml          # Data value schema
-├── base/               # Base configurations
-├── overlays/           # Environment-specific patches
-├── values/             # Environment values
-└── _ytt_lib/           # Reusable libraries
-```
-
-### 3. Validate Early
-
-```yaml
-#@ load("@ytt:assert", "assert")
-#@ load("@ytt:data", "data")
-
-#@ if not data.values.name:
-#@   assert.fail("name is required")
-#@ end
-```
-
-### 4. Use Libraries for Reuse
-
-```yaml
-#@ load("@lib:k8s.lib.yml", "k8s")
-
---- #@ k8s.deployment(data.values)
---- #@ k8s.service(data.values)
-```
-
-### 5. Document with Comments
-
-```yaml
-#! This overlay adds production-specific settings
-#@ load("@ytt:overlay", "overlay")
-
-#@overlay/match by=overlay.all, expects="1+"
----
-#! Add resource limits for production
-spec:
-  #@overlay/match missing_ok=True
-  resources:
-    limits:
-      memory: "1Gi"
-```
+The vendored code is a [version from July 2020](https://github.com/carvel-dev/starlark-go/tree/3a5c849cc3682d66a7dcdcd491591067fe9b3761). Later changes of starlark-go are not in it.
 
 ---
 
@@ -773,7 +581,6 @@ spec:
 ### Examples
 
 - [ytt Examples](https://github.com/carvel-dev/ytt/tree/develop/examples)
-- [Carvel Examples](https://github.com/carvel-dev/carvel-examples)
 
 ### Related Tools
 
