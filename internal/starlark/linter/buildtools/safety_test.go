@@ -877,3 +877,15 @@ func TestAliasedProviderLoadDoesNotBlockOtherFixes(t *testing.T) {
 		t.Errorf("fixed =\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestPackageOnTopFixKeepsBindingsFirst(t *testing.T) {
+	const rule = "package-on-top"
+	checkUnfixed(t, "BUILD", "filegroup(name = \"a\")\n\nload(\":v.bzl\", \"VIS\")\n\npackage(default_visibility = VIS)\n", rule, 1)
+	checkUnfixed(t, "defs.bzl", "def package(**kwargs):\n    pass\n\npackage(name = \"x\")\n", rule, 1)
+	// A load above the first rule stays above package().
+	const src = "load(\":v.bzl\", \"VIS\")\n\nfilegroup(name = \"a\")\n\npackage(default_visibility = VIS)\n"
+	const want = "load(\":v.bzl\", \"VIS\")\n\npackage(default_visibility = VIS)\n\nfilegroup(name = \"a\")\n"
+	if got := fixOne(t, "BUILD", src, rule); got != want {
+		t.Errorf("fixed =\n%s\nwant\n%s", got, want)
+	}
+}

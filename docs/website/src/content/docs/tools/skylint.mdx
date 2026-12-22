@@ -295,6 +295,7 @@ is reported without a fix, and the reason is one of these:
   next statement;
 - a name that the fix loads, or `native`, may already be bound to something
   else in the file;
+- the fix would move `package()` above a `load` or a `def`;
 - an unchanged statement inside the edit is not in buildifier's layout;
 - a multi-line string would move to another column;
 - the edit touches a line where the rule is suppressed;

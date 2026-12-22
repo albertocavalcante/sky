@@ -331,6 +331,15 @@ func safeWarningFix(tree *build.File, content []byte, name string, finding *warn
 	case "integer-division":
 		// "/" is float division in Bazel too, so "//" gives another value.
 		return false
+	case "package-on-top":
+		// The fix moves package() above these statements. It must stay below
+		// the names it uses, and below a macro named package.
+		for _, r := range finding.Replacement {
+			switch r.New.(type) {
+			case *build.LoadStmt, *build.DefStmt, *build.ForStmt, *build.IfStmt:
+				return false
+			}
+		}
 	case "depset-iteration", "list-append", "keyword-positional-params":
 		// The upstream checks do not prove receiver type or callee binding.
 		return false
