@@ -97,6 +97,10 @@ one in `config.sky`: see [Dialect configuration](/sky/reference/configuration/#d
 `--format=json` lists the dialect of each file and
 [what decided it](/sky/reference/configuration/#why-a-file-has-its-dialect).
 
+In Buck2 files, `name-conventions` accepts UpperCamelCase names for types that `record` or
+`enum` make outside of functions, as in `Phase = enum("low", "high")`. Both functions are extensions of Buck2 and
+not in the Starlark spec.
+
 Type annotations, as in `def f(x: ToolInfo | None)`, are an extension of Bazel and Buck2
 that is not in the Starlark spec. They count as uses: skylint keeps a
 `load` that only a type needs. It cannot read `...` in a type, as in `tuple[str, ...]`,
