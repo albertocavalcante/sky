@@ -6,8 +6,8 @@
 // ending turned into "\r" changes the value. This package prepares the tree so
 // that upstream prints such strings as they were written.
 //
-// Upstream also groups "not not a in b" wrongly; see joinNestedNots. Everything
-// else is printed by upstream.
+// Upstream also groups "not not a in b" wrongly (see joinNestedNots) and deletes
+// comments (see keepComments). Everything else is printed by upstream.
 package printer
 
 import (
@@ -34,7 +34,9 @@ func Rewrite(f *build.File) {
 	// The tree is not printed again after the rewrites, so it is not restored.
 	var undo []func()
 	joinNestedNots(f, &undo)
+	restore := keepComments(f)
 	build.Rewrite(f)
+	restore()
 }
 
 // FormatWithoutRewriting prints f, like [build.FormatWithoutRewriting].
