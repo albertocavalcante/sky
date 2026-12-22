@@ -1,8 +1,8 @@
 module github.com/albertocavalcante/sky
 
-go 1.26.2
+go 1.27.0
 
-toolchain go1.26.9
+toolchain go1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.3.2
@@ -22,9 +22,9 @@ require (
 	github.com/tetratelabs/wazero v1.11.0
 	github.com/timakin/bodyclose v0.0.0-20241222091800-1db5c5ca4d67
 	go.starlark.net v0.0.0-20260102030733-3fee463870c9
-	golang.org/x/sys v0.42.0
+	golang.org/x/sys v0.48.0
 	golang.org/x/term v0.41.0
-	golang.org/x/tools v0.41.0
+	golang.org/x/tools v0.50.0
 	google.golang.org/protobuf v1.36.11
 )
 
@@ -33,8 +33,8 @@ require (
 	github.com/golang/protobuf v1.5.0 // indirect
 	github.com/gostaticanalysis/analysisutil v0.7.1 // indirect
 	github.com/gostaticanalysis/comment v1.4.2 // indirect
-	golang.org/x/mod v0.32.0 // indirect
-	golang.org/x/sync v0.19.0 // indirect
+	golang.org/x/mod v0.41.0 // indirect
+	golang.org/x/sync v0.23.0 // indirect
 	golang.org/x/tools/go/packages/packagestest v0.1.1-deprecated // indirect
 )
 
