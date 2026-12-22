@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -111,4 +112,51 @@ func TestFixWritesEachRealFileOnce(t *testing.T) {
 			t.Errorf("diff:\n%s%s", out, stderr)
 		}
 	})
+}
+
+// On a case-insensitive file system two spellings name one file. Hard links
+// are different: replacing one leaves the other with the old content.
+func TestFixOtherSpellingsAndHardLinks(t *testing.T) {
+	const src = "\"\"\"D.\"\"\"\n\nX = PACKAGE_NAME\n"
+	const want = "\"\"\"D.\"\"\"\n\nX = native.package_name()\n"
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("Sub", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{"Sub/s.bzl", "h1.bzl", "link1.bzl", "z.bzl"}
+	for _, name := range files {
+		if err := os.WriteFile(name, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Link("link1.bzl", "link2.bzl"); err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, "link2.bzl")
+	args := append([]string{"--fix", "H1.bzl"}, files...)
+	if _, err := os.Stat("H1.bzl"); err == nil {
+		args = append(args, "sub/s.bzl")
+	} else { // another file
+		if err := os.WriteFile("H1.bzl", []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, "H1.bzl")
+	}
+	wantReport := fmt.Sprintf("Fixed %d issue(s) in %d file(s)", len(files), len(files))
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), args, nil, &out, &stderr); code != exitOK || !strings.Contains(stderr.String(), wantReport) {
+		t.Errorf("exit %d\n%s%s", code, out.String(), stderr.String())
+	}
+	for _, name := range files {
+		if got, _ := os.ReadFile(name); string(got) != want {
+			t.Errorf("%s = %q", name, got)
+		}
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != len(files) { // Sub holds one file
+		t.Errorf("entries = %v, want %d", entries, len(files))
+	}
 }

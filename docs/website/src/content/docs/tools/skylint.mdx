@@ -268,7 +268,7 @@ skylint --fix --diff .
 ```
 
 <Aside type="note">
-Fixes are written atomically: a temporary file is renamed over the original, so the file's directory must be writable (a read-only file or directory is reported as an error and the file is left unchanged). Symlinks are followed. A file that is reachable by several paths is fixed once. A UTF-8 byte order mark is kept.
+Fixes are written atomically: a temporary file is renamed over the original, so the file's directory must be writable (a read-only file or directory is reported as an error and the file is left unchanged). Symlinks are followed. A file that is reachable by several paths, through symlinks or in other letter case, is fixed once. A UTF-8 byte order mark is kept.
 
 When fixes conflict (they overlap or start at the same place), skylint applies the first in file order and retries the others after re-linting the updated file. Identical fixes, such as one `load` needed by several findings, are applied once, and new lines inserted at the same place (such as two different `load` statements) are inserted together, sorted. If fixes cycle or exceed the pass limit, skylint reports an error without writing the computed fixes.
 </Aside>
@@ -293,8 +293,10 @@ is reported without a fix, and the reason is one of these:
 - the edit deletes a statement whose kept comments hold a `skylint:`,
   `buildifier:` or `buildozer:` directive, which could then apply to the
   next statement;
-- a name that the fix loads, or the `native` or `attr` module it relies on,
-  may already be bound to something else in the file;
+- a name that the fix loads or relies on, such as `native`, `attr` or
+  `OutputGroupInfo`, is bound to something else in the file;
+- the arguments of a call do not show how to rewrite it, for example
+  `ctx.action(**kwargs)`;
 - the fix would move `package()` above a `load` or a `def`;
 - an unchanged statement inside the edit is not in buildifier's layout;
 - a multi-line string would move to another column;

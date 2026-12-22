@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -221,11 +222,14 @@ func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, ma
 }
 
 // realFiles returns the sorted paths of byFile, one for each file on disk: a
-// file that is also reachable through symlinks must be fixed and written once.
+// file that is also reachable through symlinks, or in other letter case on a
+// case-insensitive file system, must be fixed and written once. Hard links are
+// separate files, because writing one leaves the others as they are.
 // A path with the file's own name is preferred, because the name selects the
 // rules.
 func realFiles(byFile map[string][]Finding) []string {
-	chosen := make(map[string]string) // resolved path to path
+	chosen := make(map[string]string)    // resolved path to path
+	spellings := make(map[string]string) // resolved path in lower case to resolved path
 	for _, path := range slices.Sorted(maps.Keys(byFile)) {
 		target := path
 		if abs, err := filepath.Abs(path); err == nil {
@@ -234,12 +238,23 @@ func realFiles(byFile map[string][]Finding) []string {
 		if resolved, err := filepath.EvalSymlinks(target); err == nil {
 			target = resolved
 		}
+		if lower := strings.ToLower(target); spellings[lower] == "" {
+			spellings[lower] = target
+		} else if sameFile(spellings[lower], target) {
+			target = spellings[lower]
+		}
 		name := filepath.Base(target)
 		if old, ok := chosen[target]; !ok || (filepath.Base(old) != name && filepath.Base(path) == name) {
 			chosen[target] = path
 		}
 	}
 	return slices.Sorted(maps.Values(chosen))
+}
+
+func sameFile(a, b string) bool {
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
 }
 
 // FixFiles applies driver-produced findings only when their source snapshots
