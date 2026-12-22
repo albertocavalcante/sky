@@ -259,25 +259,10 @@ func safeToken(s *build.StringExpr) (string, bool) {
 		body = s.Token[3 : len(s.Token)-3]
 	}
 	// The conditions under which upstream reuses a token.
-	if (s.Token[0] == '"' || strings.Contains(s.Value, `"`)) && correctlyEscaped(body) {
+	if (s.Token[0] == '"' || strings.Contains(s.Value, `"`)) && build.IsCorrectEscaping(body) {
 		return "", false
 	}
 	return requote(body, triple), true
-}
-
-// correctlyEscaped is [build.IsCorrectEscaping] without its panic on a
-// backslash before a rune above U+00FF.
-func correctlyEscaped(body string) bool {
-	for i := 0; i < len(body); i++ {
-		if body[i] != '\\' {
-			continue
-		}
-		i++
-		if i < len(body) && (body[i] >= utf8.RuneSelf || !build.IsCorrectEscaping(body[i-1:i+1])) {
-			return false
-		}
-	}
-	return true
 }
 
 // quoteValue quotes a value that has no source spelling.
