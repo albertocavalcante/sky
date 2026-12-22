@@ -147,7 +147,7 @@ func assertContains(thread *starlark.Thread, b *starlark.Builtin, args starlark.
 	case starlark.Bytes:
 		switch it := item.(type) {
 		case starlark.Bytes:
-			if contains(string(c), string(it)) {
+			if strings.Contains(string(c), string(it)) {
 				return starlark.None, nil
 			}
 		case starlark.Int:
@@ -167,7 +167,7 @@ func assertContains(thread *starlark.Thread, b *starlark.Builtin, args starlark.
 		}
 	case starlark.String:
 		if s, ok := item.(starlark.String); ok {
-			if contains(string(c), string(s)) {
+			if strings.Contains(string(c), string(s)) {
 				return starlark.None, nil
 			}
 		}
@@ -207,7 +207,7 @@ func assertFails(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tup
 
 	// If pattern is provided, check that error message matches
 	if pattern != "" {
-		if !contains(err.Error(), string(pattern)) {
+		if !strings.Contains(err.Error(), string(pattern)) {
 			return nil, fmt.Errorf("assert.fails: error %q does not match pattern %q", err.Error(), pattern)
 		}
 	}
@@ -368,20 +368,6 @@ func assertionError(customMsg starlark.Value, format string, args ...any) error 
 		}
 	}
 	return fmt.Errorf("assertion failed: "+format, args...)
-}
-
-// contains checks if s contains substr.
-func contains(s, substr string) bool {
-	return len(substr) <= len(s) && (substr == "" || findSubstring(s, substr) >= 0)
-}
-
-func findSubstring(s, substr string) int {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return i
-		}
-	}
-	return -1
 }
 
 // assertSnapshot compares a value against a stored snapshot.

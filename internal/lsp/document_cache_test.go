@@ -6,9 +6,20 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/bazelbuild/buildtools/build"
 )
+
+// getDocumentSnapshotSignature extracts a function signature from a snapshot.
+// A later binding of the same name hides the def, as in Starlark.
+func (s *Server) getDocumentSnapshotSignature(doc *Document, name string, cursorLine int) *builtins.Signature {
+	call := &callContext{FunctionName: name, NameOffset: -1, Offset: -1}
+	if _, def := s.callScope(doc, call, cursorLine).lookup(name, -1); def != nil {
+		return defSignature(def)
+	}
+	return nil
+}
 
 func TestDocumentHandlersReuseCachedTree(t *testing.T) {
 	s := NewServer(nil)

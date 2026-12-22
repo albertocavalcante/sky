@@ -209,12 +209,6 @@ func (s *Server) lintBufferContext(ctx context.Context, path, content string) ([
 	return driver.RunContentInWorkspaceContext(ctx, path, parseableSource([]byte(content)), root)
 }
 
-// lintFindingToDiagnostic converts a linter finding to an LSP diagnostic.
-// Columns are treated as already being LSP columns.
-func lintFindingToDiagnostic(f linter.Finding) protocol.Diagnostic {
-	return lintFindingToDiagnosticIn("", f)
-}
-
 // lintFindingToDiagnosticIn converts a linter finding (1-based line and
 // rune column) to an LSP diagnostic with UTF-16 columns computed against content.
 func lintFindingToDiagnosticIn(content string, f linter.Finding) protocol.Diagnostic {
@@ -254,12 +248,6 @@ func lintFindingToDiagnosticIn(content string, f linter.Finding) protocol.Diagno
 		Source:   "skylint",
 		Message:  f.Message,
 	}
-}
-
-// checkerDiagnosticToLSP converts a checker diagnostic to an LSP diagnostic.
-// Columns are treated as already being LSP columns.
-func checkerDiagnosticToLSP(d checker.Diagnostic) protocol.Diagnostic {
-	return checkerDiagnosticToLSPIn("", d)
 }
 
 // checkerDiagnosticToLSPIn converts a checker diagnostic (1-based line and

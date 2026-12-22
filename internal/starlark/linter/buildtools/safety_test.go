@@ -344,7 +344,7 @@ func TestManyFindingsStayFast(t *testing.T) {
 	for i := 0; i < 5000; i++ {
 		fmt.Fprintf(&b, "cc_library(name = \"l%d\")\n\n", i)
 	}
-	rules := DefaultRules()
+	rules := AllRules()
 	registry := linter.NewRegistry()
 	if err := registry.Register(rules...); err != nil {
 		t.Fatal(err)
@@ -459,7 +459,7 @@ func BenchmarkManyFindings(b *testing.B) {
 			fmt.Fprintf(&src, "cc_library(name = \"l%d\")\n\n", i)
 		}
 		registry := linter.NewRegistry()
-		if err := registry.Register(DefaultRules()...); err != nil {
+		if err := registry.Register(AllRules()...); err != nil {
 			b.Fatal(err)
 		}
 		d := linter.NewDriver(registry)

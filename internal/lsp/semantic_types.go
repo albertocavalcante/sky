@@ -148,31 +148,6 @@ func (s *Scope) Lookup(name string) (SymbolKind, bool) {
 	return 0, false
 }
 
-// Starlark keywords that should be highlighted as TokenKeyword.
-var starlarkKeywordsSet = map[string]bool{
-	"and":      true,
-	"break":    true,
-	"continue": true,
-	"def":      true,
-	"elif":     true,
-	"else":     true,
-	"for":      true,
-	"if":       true,
-	"in":       true,
-	"lambda":   true,
-	"load":     true,
-	"not":      true,
-	"or":       true,
-	"pass":     true,
-	"return":   true,
-	"while":    true,
-}
-
-// IsStarlarkKeyword returns true if the name is a Starlark keyword.
-func IsStarlarkKeyword(name string) bool {
-	return starlarkKeywordsSet[name]
-}
-
 // Starlark builtin constants.
 var starlarkConstantsSet = map[string]bool{
 	"True":  true,

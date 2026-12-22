@@ -259,15 +259,11 @@ func bindingOccurrences(scan *lexicalScan, target symbolTarget) []lexicalOccurre
 	return out
 }
 
-// collectBindingRefs returns every occurrence of target in file, at any
-// nesting depth, in source order. When target is a parameter, the keyword
+// collectBindingRefsWithLines returns every occurrence of target in file, at
+// any nesting depth, in source order. When target is a parameter, the keyword
 // labels of calls that resolve to its function are included, exactly as
 // rename edits them. Other keyword labels, attribute names and same-named
 // variables of other scopes are not references and are excluded.
-func collectBindingRefs(content string, file *build.File, target symbolTarget) []identRef {
-	return collectBindingRefsWithLines(file, target, newLineIndex(content))
-}
-
 func collectBindingRefsWithLines(file *build.File, target symbolTarget, lines *lineIndex) []identRef {
 	decl, _ := classifyIdents(file)
 	// A call rename would refuse to edit is simply not a known reference.

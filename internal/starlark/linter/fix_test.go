@@ -209,17 +209,31 @@ func TestFixResult_DiffNoTrailingNewline(t *testing.T) {
 	}
 }
 
-func TestFixFilesOrder(t *testing.T) {
+func TestFixFilesUntilStableOrder(t *testing.T) {
 	dir := t.TempDir()
+	registry := NewRegistry()
+	if err := registry.Register(&Rule{Name: "replace", Run: func(pass *Pass) (any, error) {
+		if string(pass.Content) == "x = 1\n" {
+			pass.Report(Finding{Replacement: &Replacement{Start: 4, End: 5, Content: "2"}})
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	driver := NewDriver(registry)
 	var findings []Finding
 	for _, name := range []string{"z.star", "a.star"} {
 		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
+		if err := os.WriteFile(path, []byte("x = 1\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		findings = append(findings, Finding{FilePath: path, Replacement: &Replacement{Start: 0, End: 1, Content: "y"}, source: &fixSource{content: []byte("x")}})
+		found, err := driver.RunContent(path, []byte("x = 1\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings = append(findings, found...)
 	}
-	got, err := FixFiles(findings)
+	got, err := driver.FixFilesUntilStable(context.Background(), findings, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +242,7 @@ func TestFixFilesOrder(t *testing.T) {
 	}
 }
 
-func TestFixFilesRejectsStaleFindings(t *testing.T) {
+func TestFixFilesUntilStableRejectsStaleFindings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "file.star")
 	original := []byte("x = 1\n")
 	if err := os.WriteFile(path, original, 0644); err != nil {
@@ -236,30 +250,37 @@ func TestFixFilesRejectsStaleFindings(t *testing.T) {
 	}
 	registry := NewRegistry()
 	if err := registry.Register(&Rule{Name: "replace", Run: func(pass *Pass) (any, error) {
-		pass.Report(Finding{Replacement: &Replacement{Start: 4, End: 5, Content: "2"}})
+		if string(pass.Content) == "x = 1\n" {
+			pass.Report(Finding{Replacement: &Replacement{Start: 4, End: 5, Content: "2"}})
+		}
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	findings, err := NewDriver(registry).RunContent(path, original)
+	driver := NewDriver(registry)
+	fix := func(findings []Finding) error {
+		_, err := driver.FixFilesUntilStable(context.Background(), findings, 3)
+		return err
+	}
+	findings, err := driver.RunContent(path, original)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := FixFiles(findings); err != nil {
+	if err := fix(findings); err != nil {
 		t.Fatalf("unchanged snapshot: %v", err)
 	}
 	// The driver owns its snapshot even if a caller reuses the input buffer.
 	original[4] = '8'
-	if _, err := FixFiles(findings); err != nil {
+	if err := fix(findings); err != nil {
 		t.Fatalf("mutating input changed snapshot: %v", err)
 	}
-	if _, err := FixFiles([]Finding{{FilePath: path, Replacement: &Replacement{Start: 0, End: 1, Content: "y"}}}); err == nil {
+	if err := fix([]Finding{{FilePath: path, Replacement: &Replacement{Start: 0, End: 1, Content: "y"}}}); err == nil {
 		t.Fatal("accepted a finding without a source snapshot")
 	}
 	if err := os.WriteFile(path, []byte("x = 9\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := FixFiles(findings); err == nil {
+	if err := fix(findings); err == nil {
 		t.Fatal("accepted offsets from stale source")
 	}
 }

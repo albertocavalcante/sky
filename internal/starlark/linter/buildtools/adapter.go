@@ -23,16 +23,6 @@ func AllRules() []*linter.Rule {
 	return wrapRules(func(string) bool { return true })
 }
 
-// DefaultRules returns the default set of buildtools rules (those enabled by
-// default), sorted by name.
-func DefaultRules() []*linter.Rule {
-	defaultSet := make(map[string]bool)
-	for _, name := range warn.DefaultWarnings {
-		defaultSet[name] = true
-	}
-	return wrapRules(func(name string) bool { return defaultSet[name] })
-}
-
 func wrapRules(keep func(string) bool) []*linter.Rule {
 	names := slices.Concat(
 		slices.Collect(maps.Keys(warn.FileWarningMap)),

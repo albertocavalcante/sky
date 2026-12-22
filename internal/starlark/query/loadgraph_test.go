@@ -417,9 +417,9 @@ func TestLoadGraph_NilSafety(t *testing.T) {
 		t.Errorf("LoadedBy on nil graph should return nil, got %v", result)
 	}
 
-	allLoads := graph.AllLoads("lib/utils.bzl")
+	allLoads := graph.AllLoadEdges("lib/utils.bzl")
 	if allLoads != nil {
-		t.Errorf("AllLoads on nil graph should return nil, got %v", allLoads)
+		t.Errorf("AllLoadEdges on nil graph should return nil, got %v", allLoads)
 	}
 
 	cycles := graph.DetectCycles()

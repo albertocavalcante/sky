@@ -71,6 +71,7 @@ go_test(
         "builtins_integration_test.go",
         "codeaction_test.go",
         "completion_test.go",
+        "constructors_test.go",
         "core_builtins_test.go",
         "defined_dialect_test.go",
         "dialect_config_test.go",

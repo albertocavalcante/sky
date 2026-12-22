@@ -563,16 +563,6 @@ func (sc callScope) lookup(name string, offset int) (bound bool, def *build.DefS
 	return false, nil
 }
 
-// getDocumentSnapshotSignature extracts a function signature from a snapshot.
-// A later binding of the same name hides the def, as in Starlark.
-func (s *Server) getDocumentSnapshotSignature(doc *Document, name string, cursorLine int) *builtins.Signature {
-	call := &callContext{FunctionName: name, NameOffset: -1, Offset: -1}
-	if _, def := s.callScope(doc, call, cursorLine).lookup(name, -1); def != nil {
-		return defSignature(def)
-	}
-	return nil
-}
-
 // callScope parses doc as far as its syntax allows and resolves the callee
 // and receiver of call with the package's lexical scan.
 func (s *Server) callScope(doc *Document, call *callContext, cursorLine int) callScope {

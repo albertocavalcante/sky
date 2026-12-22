@@ -590,13 +590,6 @@ func checkCoverageThreshold(report *coverage.Report, threshold float64, enabled 
 	return exitOK
 }
 
-// writeCoverageReport writes the coverage data to a JSON file.
-//
-// With exact set, perm is applied as is; otherwise it is subject to the umask.
-func writeCoverageReport(runner *tester.Runner, outPath string, perm os.FileMode, exact bool, stderr io.Writer) error {
-	return writeCoverageReportVersion(runner, outPath, perm, exact, stderr, 2)
-}
-
 func writeCoverageReportVersion(runner *tester.Runner, outPath string, perm os.FileMode, exact bool, stderr io.Writer, version int) error {
 	report := runner.CoverageReport()
 	if report != nil && report.TotalLines == 0 {

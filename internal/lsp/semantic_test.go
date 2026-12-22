@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"reflect"
 	"strings"
 	"testing"
@@ -17,6 +18,30 @@ import (
 // =============================================================================
 // Delta Encoding Tests
 // =============================================================================
+
+// ptrInt32 returns a pointer to the given int32 value.
+func ptrInt32(v int32) *int32 {
+	return &v
+}
+
+// ptrString returns a pointer to the given string value.
+func ptrString(v string) *string {
+	return &v
+}
+
+// parseDefault parses content as plain Starlark, tolerating tab indentation
+// like parseStarlarkFile.
+func parseDefault(path string, content []byte) (*build.File, error) {
+	return parseStarlarkFile(content, path, filekind.KindStarlark)
+}
+
+// tokenizeContentWith parses Starlark content and returns semantic tokens.
+// Unless the client advertised overlappingTokenSupport, no two tokens share a
+// range.
+func tokenizeContentWith(content string, overlapping bool, rules builtins.SemanticRules) []SemanticToken {
+	file, err := parseDefault("", []byte(content))
+	return tokenizeParsed(content, overlapping, rules, file, err, newLineIndex(content), log.Default())
+}
 
 func TestEncodeTokens_Empty(t *testing.T) {
 	tokens := []SemanticToken{}

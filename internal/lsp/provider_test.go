@@ -37,6 +37,11 @@ func (w *blockingScanLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// tokenizeDocument tokenizes content as the document at uri.
+func (s *Server) tokenizeDocument(uri, content string, overlapping bool) []SemanticToken {
+	return s.tokenizeSnapshot(&Document{URI: uri, Content: content}, overlapping)
+}
+
 func TestStopBackgroundJoinsScan(t *testing.T) {
 	w := &blockingScanLog{entered: make(chan struct{}), release: make(chan struct{})}
 	s := NewServerWithDialectAndLogger(nil, nil, nil, log.New(w, "", 0))

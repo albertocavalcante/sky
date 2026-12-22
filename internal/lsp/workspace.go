@@ -594,10 +594,6 @@ func (s *Server) folderURIsLocked() []string {
 	return append([]string{s.rootURI}, s.moreFolderURIs...)
 }
 
-func (w *WorkspaceIndex) build(scan *workspaceScan) {
-	w.buildContext(context.Background(), scan)
-}
-
 func (w *WorkspaceIndex) buildContext(ctx context.Context, scan *workspaceScan) {
 	seen := make(map[string]bool)
 	for _, root := range w.roots {

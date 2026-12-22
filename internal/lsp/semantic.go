@@ -82,10 +82,6 @@ func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawM
 	}, nil
 }
 
-func (s *Server) tokenizeDocument(uri, content string, overlapping bool) []SemanticToken {
-	return s.tokenizeSnapshot(&Document{URI: uri, Content: content}, overlapping)
-}
-
 func (s *Server) tokenizeSnapshot(doc *Document, overlapping bool) []SemanticToken {
 	var rules builtins.SemanticRules
 	if provider, ok := s.builtins.(builtins.SemanticProvider); ok {
@@ -132,14 +128,6 @@ func dropCoveredKeywords(tokens []SemanticToken) []SemanticToken {
 		out = append(out, t)
 	}
 	return out
-}
-
-// tokenizeContentWith parses Starlark content and returns semantic tokens.
-// Unless the client advertised overlappingTokenSupport, no two tokens share a
-// range.
-func tokenizeContentWith(content string, overlapping bool, rules builtins.SemanticRules) []SemanticToken {
-	file, err := parseDefault("", []byte(content))
-	return tokenizeParsed(content, overlapping, rules, file, err, newLineIndex(content), log.Default())
 }
 
 func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRules, file *build.File, err error, lines *lineIndex, logger *log.Logger) []SemanticToken {

@@ -178,25 +178,6 @@ func (r *TextReporter) reportSummary(w io.Writer, result *Result) error {
 	return nil
 }
 
-// FileReporter groups findings by file for clearer output.
-type FileReporter struct {
-	TextReporter
-}
-
-// NewFileReporter creates a new file-grouped reporter.
-func NewFileReporter() *FileReporter {
-	return &FileReporter{
-		TextReporter: TextReporter{
-			ShowRule:     true,
-			ShowCategory: false,
-			ColorOutput:  false,
-		},
-	}
-}
-
-// Report implements the Reporter interface with file grouping.
-// For MVP, we use the TextReporter as-is since the functionality is similar.
-
 // CompactReporter outputs findings in a compact, single-line format.
 // Format: file:line:column: severity: message (rule)
 type CompactReporter struct {

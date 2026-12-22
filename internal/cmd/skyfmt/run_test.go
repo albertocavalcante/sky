@@ -8,7 +8,15 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
+
+// expandPath expands a path to a list of files to format.
+// If path is a directory, it recursively finds all Starlark files.
+func expandPath(path string, excludes ...string) ([]string, error) {
+	return expandPathContext(context.Background(), path, filekind.IsStarlarkFile, excludes...)
+}
 
 func TestRun_Version(t *testing.T) {
 	var stdout, stderr bytes.Buffer

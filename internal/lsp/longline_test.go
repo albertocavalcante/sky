@@ -7,7 +7,17 @@ import (
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/bazelbuild/buildtools/build"
 )
+
+// collectBindingRefs returns every occurrence of target in file, at any
+// nesting depth, in source order. When target is a parameter, the keyword
+// labels of calls that resolve to its function are included, exactly as
+// rename edits them. Other keyword labels, attribute names and same-named
+// variables of other scopes are not references and are excluded.
+func collectBindingRefs(content string, file *build.File, target symbolTarget) []identRef {
+	return collectBindingRefsWithLines(file, target, newLineIndex(content))
+}
 
 // checkLinear fails when work on one large input costs much more than the same
 // amount of work on small inputs. Linear work costs about the same, quadratic

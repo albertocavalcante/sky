@@ -171,9 +171,6 @@ func canonicalLabel(module string) string {
 	return "//" + strings.TrimSuffix(dir, "/") + ":" + base
 }
 
-// AllLoads returns all transitive loads for a file.
-// This includes direct loads and all modules that those loads depend on.
-// Handles cycles gracefully by tracking visited modules.
 // LoadEdge describes the first encountered load statement introducing a module.
 type LoadEdge struct {
 	Module string
@@ -181,7 +178,8 @@ type LoadEdge struct {
 	Line   int
 }
 
-// AllLoadEdges returns transitive loads and their introducing statements in depth-first order.
+// AllLoadEdges returns transitive loads and their introducing statements in
+// depth-first order. Each module is reported once, so cycles end.
 func (g *LoadGraph) AllLoadEdges(file string) []LoadEdge {
 	if g == nil {
 		return nil
@@ -204,14 +202,6 @@ func (g *LoadGraph) AllLoadEdges(file string) []LoadEdge {
 		}
 	}
 	visit(normalizeLookup(file))
-	return result
-}
-
-func (g *LoadGraph) AllLoads(file string) []string {
-	var result []string
-	for _, edge := range g.AllLoadEdges(file) {
-		result = append(result, edge.Module)
-	}
 	return result
 }
 
