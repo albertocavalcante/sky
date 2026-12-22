@@ -14,7 +14,8 @@ Steps for addressing PR review feedback in the sky monorepo.
 4. Save API output to `/tmp/pr-<N>-*.json`.
 5. Reply to every thread. Resolve those you fix or defer.
 6. Use the `gh` CLI, not a browser.
-7. Run `bazel test` and `just lint` for every code change.
+7. Run `bazel test` and `just lint` before you commit a code change.
+8. Do not merge while a thread awaits clarification.
 
 ---
 
@@ -137,7 +138,7 @@ flowchart TD
 </action>
 
 <action id="DEFER">
-1. Open a GitHub issue
+1. Open a GitHub issue with the impact, the next action and the acceptance criteria
 2. Reply: "Created #NNN to track this. Out of scope for this PR because [reason]."
 3. Resolve thread after reply
 </action>
@@ -325,8 +326,9 @@ gh run view <RUN_ID> --log-failed
 ## Phase 5: Final Verification (ZERO CHECK)
 
 <critical>
-Check that no thread is left unhandled. Rejected threads and threads awaiting
-clarification stay unresolved.
+Check that no thread is left unhandled. Rejected threads stay unresolved, and the
+PR can still merge. Threads awaiting clarification stay unresolved too, but the
+PR must not merge until the reviewer answers and you have handled the answer.
 </critical>
 
 ### 5.1 Re-Fetch Threads
@@ -346,12 +348,15 @@ jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == 
 <assertion>
 The count must equal the number of threads you rejected or asked to clarify.
 
-If it is higher:
+If it is higher, a thread is unhandled. If it is lower, a thread was resolved that
+should be open. In both cases:
 
-1. List remaining threads
-2. Return to Phase 2
+1. List the threads and compare them with your classification
+2. Return to Phase 2, or reopen the thread
 3. Do not continue until the counts match
-   </assertion>
+
+If any thread awaits clarification, report the PR as blocked and name the thread.
+</assertion>
 
 ---
 
@@ -389,4 +394,8 @@ rm -f /tmp/pr-<PR_NUMBER>-*.json /tmp/pr-<PR_NUMBER>-*.patch
 #### Rejected
 
 - `<file>:<line>`: [Technical reasoning/Citation]
+
+#### Awaiting clarification (blocks merge)
+
+- `<file>:<line>`: [Question asked, and of whom]
 ```
