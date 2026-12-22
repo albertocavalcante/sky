@@ -358,7 +358,7 @@ func TestRenderMarkdown_GlobalTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(string(data), `"target":`); got != 1 {
+	if got := strings.Count(string(data), `"Target":`); got != 1 {
 		t.Errorf("target fields = %d in %s", got, data)
 	}
 }

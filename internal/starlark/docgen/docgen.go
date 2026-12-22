@@ -75,7 +75,7 @@ type GlobalDoc struct {
 	// Target is the left side of an unpacking assignment whose values cannot be
 	// matched to names one by one, so that Target = Value. It is empty when
 	// Value belongs to Name alone.
-	Target string `json:"target,omitempty"`
+	Target string `json:",omitempty"`
 
 	// Line is the line number.
 	Line int

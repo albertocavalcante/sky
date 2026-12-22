@@ -197,7 +197,7 @@ sections not present in a docstring appear as empty values; the full
 truncated with `...`.
 
 A global bound by unpacking whose values cannot be matched to names one by one,
-as in `x, y = f()`, also has a `target` field holding the left side, here
+as in `x, y = f()`, also has a `Target` field holding the left side, here
 `(x, y)`, and `Value` is the whole right side. Markdown and hover then show
 `(x, y) = f()`. The field is left out otherwise.
 
