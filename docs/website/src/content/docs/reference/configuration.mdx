@@ -279,6 +279,8 @@ reads the `[dialect]` table from `sky.toml`:
 - skylint does not run `config.sky` or `sky.star` in this case. If the text of that
   file contains `dialect`, a note says that its dialects are not used. Use the flag,
   or replace the file by a `sky.toml`.
+- If `SKY_CONFIG` names a file that does not exist, skylint goes on, but a warning says
+  that its dialects are not used.
 - With `--dialect`, skylint reads neither file.
 
 ### Which tools use it

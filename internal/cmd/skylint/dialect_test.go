@@ -219,6 +219,7 @@ func TestJSONRulesDoNotRunTheConfig(t *testing.T) {
 		env   string
 		note  bool // about dialects that are not used
 		buck2 bool
+		warns bool // about SKY_CONFIG
 		fails string
 	}{
 		{name: "endless config.sky", files: map[string]string{"config.sky": endless}},
@@ -229,10 +230,10 @@ func TestJSONRulesDoNotRunTheConfig(t *testing.T) {
 		{name: "two files", files: map[string]string{"config.sky": endless, "sky.toml": "[test]\nverbose = true\n"}},
 		{name: "two files, table in TOML", files: map[string]string{"config.sky": endless, "sky.toml": buckTOML}, buck2: true},
 		{name: "two files, table in Starlark", files: map[string]string{"config.sky": withKey, "sky.toml": ""}, note: true},
-		{name: "SKY_CONFIG names no file", env: "gone.toml"},
-		{name: "SKY_CONFIG names no Starlark file", env: "gone.sky"},
-		{name: "SKY_CONFIG names a directory", files: map[string]string{"dir.toml/x": ""}, env: "dir.toml"},
-		{name: "SKY_CONFIG names another format", files: map[string]string{"x.yaml": "a: 1\n"}, env: "x.yaml"},
+		{name: "SKY_CONFIG names no file", env: "gone.toml", warns: true},
+		{name: "SKY_CONFIG names no Starlark file", env: "gone.sky", warns: true},
+		{name: "SKY_CONFIG names a directory", files: map[string]string{"dir.toml/x": ""}, env: "dir.toml", warns: true},
+		{name: "SKY_CONFIG names another format", files: map[string]string{"x.yaml": "a: 1\n"}, env: "x.yaml", warns: true},
 		{name: "SKY_CONFIG names a table", files: map[string]string{"x.toml": buckTOML}, env: "x.toml", buck2: true},
 		{name: "unknown key in sky.toml", files: map[string]string{"sky.toml": "[zz]\n"}, fails: `unknown key "zz"`},
 	} {
@@ -258,6 +259,13 @@ func TestJSONRulesDoNotRunTheConfig(t *testing.T) {
 						t.Errorf("%v: %+v, want no Bazel finding", args, got)
 					}
 				} else {
+					if start := "skylint: warning: SKY_CONFIG: "; tc.warns {
+						line, rest, _ := strings.Cut(got.stderr, "\n")
+						if !strings.HasPrefix(line, start) || !strings.Contains(line, tc.env) || !strings.HasSuffix(line, "; its dialects are not used") {
+							t.Errorf("%v: no warning: %s", args, got.stderr)
+						}
+						got.stderr = rest
+					}
 					notes := strings.Count(got.stderr, "its dialects are not used")
 					if tc.note != (notes == 1) || !tc.note && noDir(got.stderr) != noDir(want.stderr) || got.code != want.code || got.stdout != want.stdout {
 						t.Errorf("%v: %+v, without the files %+v", args, got, want)
