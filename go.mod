@@ -39,14 +39,9 @@ require (
 	golang.org/x/tools/go/packages/packagestest v0.1.1-deprecated // indirect
 )
 
-// EXPERIMENTAL: Coverage instrumentation via starlark-go-x hooks.
-// This replaces upstream starlark-go with our fork that has coverage hooks:
-// - OnExec: line coverage
-// - OnBranch: branch coverage
-// - OnFunctionEnter/Exit: function coverage
-// - OnIteration: loop coverage
-// TODO(upstream): Remove once hooks are merged to go.starlark.net
-replace go.starlark.net => github.com/albertocavalcante/starlark-go-x v0.0.0-20261107042442-29330a31ded8
+// The fork adds the statement markers and the OnExec hook that skytest needs
+// for coverage. Remove this once upstream has an equivalent.
+replace go.starlark.net => github.com/albertocavalcante/starlark-go-x v0.0.0-20261222071543-89e5090aa8c8
 
 // CST library stack — versioned via Go pseudo-versions (v0.0.0-{ts}-{hash}).
 // Libraries are intentionally pre-1.0 and untagged; we pin commits via the
