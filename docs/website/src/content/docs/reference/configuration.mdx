@@ -187,7 +187,8 @@ command line, a note on stderr says that the flag does not apply to it.
 With `buck2`, files named `BUILD`, `TARGETS`, `BUCK.<word>` or `TARGETS.<word>` are
 build files like `BUCK`, and any other file is checked like a `.bzl` file. Sky does
 not read the `[buildfile]` names in `.buckconfig`, and a search through a directory
-does not find `TARGETS`: name it on the command line.
+does not find `TARGETS`, `TARGETS.<word>` or `BUCK.<word>`: name them on the command
+line.
 
 ### Path patterns
 

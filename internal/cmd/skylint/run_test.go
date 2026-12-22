@@ -633,6 +633,6 @@ func TestNativeFixWithoutWorkspaceIsWithheld(t *testing.T) {
 	}
 	got, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(got, src) {
-		t.Fatalf("source=%v err=%v", got, err)
+		t.Fatalf("source=%q err=%v", got, err)
 	}
 }

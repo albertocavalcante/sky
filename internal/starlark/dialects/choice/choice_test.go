@@ -47,7 +47,7 @@ var (
 	sharedNames = map[string]string{
 		"defs.bzl": "bazel bzl", "BUCK.bzl": "bazel bzl", "BUILD": "bazel BUILD", "zlib.BUILD": "bazel BUILD", "BUILD.zlib": "bazel BUILD",
 		"lib.star": "starlark starlark", "lib.starlark": "starlark starlark", "x.sky": "starlark starlark",
-		"TARGETS": "starlark unknown", "BUCK.v2": "starlark unknown", "PACKAGE": "starlark unknown", "notes.txt": "starlark unknown",
+		"TARGETS": "starlark unknown", "BUCK.v2": "starlark unknown", "TARGETS.v2": "starlark unknown", "PACKAGE": "starlark unknown", "notes.txt": "starlark unknown",
 	}
 	hostNames = map[string]string{
 		"BUILD.bazel": "bazel BUILD", "zlib.BUILD.bazel": "bazel BUILD", "MODULE.bazel": "bazel MODULE",
@@ -87,7 +87,7 @@ func TestChoiceByName(t *testing.T) {
 		} {
 			for name := range sharedNames {
 				want := map[string]string{bazel: "bazel bzl", buck2: "buck2 bzl", starlark: "starlark starlark"}[dialect]
-				if dialect == buck2 && (name == "TARGETS" || name == "BUCK.v2") {
+				if dialect == buck2 && (name == "TARGETS" || name == "TARGETS.v2" || name == "BUCK.v2") {
 					want = "buck2 BUCK"
 				}
 				if strings.Contains(name, "BUILD") {
@@ -242,7 +242,7 @@ func TestNewRejects(t *testing.T) {
 // A rule that may name a directory, matches other files too, or agrees with the
 // name is not an error.
 func TestRulesBesideFilesOfOneHost(t *testing.T) {
-	for _, r := range [][2]string{{"BUCK/", "bazel"}, {"**/*.bazel", "buck2"}, {"*_test.star", "buck2"}, {"BUCK", "buck2"}, {"MODULE.bazel/a.bzl", "buck2"}, {"BUILD TARGETS defs.bzl third_party", "buck2"}} {
+	for _, r := range [][2]string{{"BUCK/", "bazel"}, {"**/*.bazel", "buck2"}, {"*_test.star", "buck2"}, {"?.bxl", "bazel"}, {"[ab].bxl", "bazel"}, {"BUCK", "buck2"}, {"MODULE.bazel/a.bzl", "buck2"}, {"BUILD TARGETS defs.bzl third_party", "buck2"}} {
 		if _, err := New("", table{Rules: rules(r[0], r[1])}, "sky.toml"); err != nil {
 			t.Errorf("%s as %s: %v", r[0], r[1], err)
 		}

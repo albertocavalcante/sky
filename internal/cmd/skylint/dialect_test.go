@@ -193,6 +193,31 @@ func TestJSONRulesDoNotRunTheConfig(t *testing.T) {
 	}
 }
 
+// The table may be in a directory above. Its rules are relative to that file, not to
+// the current directory, also when a JSON file selects the lint rules.
+func TestJSONRulesWithTheTableInAParent(t *testing.T) {
+	dir := enterTree(t, map[string]string{
+		"sky.toml":          "[[dialect.rules]]\npaths = [\"sub/lib\"]\nuse = \"buck2\"\n",
+		"sub/.skylint.json": "{}",
+		"sub/lib/a.bzl":     buck2Macro,
+		"sub/sub/lib/a.bzl": buck2Macro,
+		"sub/other/lib.bzl": buck2Macro,
+	})
+	t.Chdir(filepath.Join(dir, "sub"))
+	if code, _, stderr := lint("--fix", "."); code == exitError {
+		t.Fatal(stderr)
+	}
+	for path, buck2 := range map[string]bool{"lib/a.bzl": true, "sub/lib/a.bzl": false, "other/lib.bzl": false} {
+		got, err := os.ReadFile(filepath.FromSlash(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if unchanged := string(got) == buck2Macro; unchanged != buck2 {
+			t.Errorf("%s: unchanged %v, want %v:\n%s", path, unchanged, buck2, got)
+		}
+	}
+}
+
 // noDir removes the paths of the test directories from the notice about JSON.
 func noDir(stderr string) string {
 	if before, after, ok := strings.Cut(stderr, "using "); ok {
