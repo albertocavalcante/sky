@@ -79,6 +79,9 @@ type TestConfig struct {
 	// Prelude is a list of prelude files to load before tests.
 	Prelude []string `json:"prelude" toml:"prelude"`
 
+	// Stubs is a list of Starlark files with host names for every file.
+	Stubs []string `json:"stubs" toml:"stubs"`
+
 	// Repos maps a repository name to a local directory, for loads such as
 	// "@name//pkg:file.bzl".
 	Repos map[string]string `json:"repos" toml:"repos"`
@@ -343,6 +346,9 @@ func (c *Config) Merge(other *Config) {
 	}
 	if len(other.Test.Prelude) > 0 {
 		c.Test.Prelude = append(c.Test.Prelude, other.Test.Prelude...)
+	}
+	if len(other.Test.Stubs) > 0 {
+		c.Test.Stubs = append(c.Test.Stubs, other.Test.Stubs...)
 	}
 	for name, dir := range other.Test.Repos {
 		if c.Test.Repos == nil {

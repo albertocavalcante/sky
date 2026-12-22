@@ -72,6 +72,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		filterFlag          string
 		markerFilter        string
 		preludeFlags        stringSliceFlag
+		stubsFlags          stringSliceFlag
 		repoFlags           = repoFlag{}
 		timeoutFlag         time.Duration
 		bailFlag            bool
@@ -98,6 +99,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.BoolVar(&allowEmptyFlag, "allow-empty", false, "do not fail when -k/-m matches no test (for example in a CI shard)")
 	fs.StringVar(&filterFlag, "k", "", "filter tests by name pattern (supports 'not' prefix)")
 	fs.StringVar(&markerFilter, "m", "", "filter tests by marker (supports 'not' prefix, e.g., '-m slow', '-m \"not slow\"')")
+	fs.Var(&stubsFlags, "stubs", "Starlark `FILE` with stand-ins for host functions, visible in tests and in loaded files (can be specified multiple times)")
 	fs.Var(&preludeFlags, "prelude", "prelude file to load before tests (can be specified multiple times)")
 	fs.Var(repoFlags, "repo", "map a repository `NAME=DIR` so that @NAME//pkg:file loads from the local directory DIR (can be specified multiple times)")
 	fs.DurationVar(&timeoutFlag, "timeout", 0, "timeout per test (0 disables; default: from config or 30s)")
@@ -153,6 +155,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "  skytest -k 'not slow'           # Exclude tests containing 'slow'")
 		cli.Writeln(stderr, "  skytest test.star::test_foo     # Run specific test function")
 		cli.Writeln(stderr, "  skytest --prelude=helpers.star  # Load prelude before tests")
+		cli.Writeln(stderr, "  skytest --stubs=bazel_stubs.star . # Test .bzl files that use rule() or provider()")
 		cli.Writeln(stderr, "  skytest --repo=dep=../dep .     # Load @dep//... from ../dep")
 		cli.Writeln(stderr, "  skytest --timeout=10s           # Set test timeout")
 		cli.Writeln(stderr, "  skytest --timeout=0             # Disable timeouts")
@@ -292,19 +295,22 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Config paths are relative to the config file, while command-line paths
 	// remain relative to the caller's working directory.
-	effectivePreludes := make([]string, 0, len(cfg.Test.Prelude)+len(preludeFlags))
-	for _, path := range cfg.Test.Prelude {
-		if configPath != "" && !filepath.IsAbs(path) {
-			path = filepath.Join(filepath.Dir(configPath), path)
-		}
-		effectivePreludes = append(effectivePreludes, path)
-	}
-	effectivePreludes = append(effectivePreludes, preludeFlags...)
-
 	configDir := ""
 	if configPath != "" {
 		configDir = filepath.Dir(configPath)
 	}
+	fromConfig := func(paths, flags []string) []string {
+		all := make([]string, 0, len(paths)+len(flags))
+		for _, path := range paths {
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(configDir, path)
+			}
+			all = append(all, path)
+		}
+		return append(all, flags...)
+	}
+	effectivePreludes := fromConfig(cfg.Test.Prelude, preludeFlags)
+	effectiveStubs := fromConfig(cfg.Test.Stubs, stubsFlags)
 	loads, err := loadOptions(cfg.Test.Repos, configDir, repoFlags)
 	if err != nil {
 		cli.Writef(stderr, "skytest: %v\n", err)
@@ -394,6 +400,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	opts.Filter = filterFlag
 	opts.MarkerFilter = markerFilter
 	opts.Preludes = effectivePreludes
+	opts.Stubs = effectiveStubs
 	opts.Loads = loads
 	opts.CoverageRepos = coverageRepos
 	opts.Timeout = effectiveTimeout
@@ -692,9 +699,9 @@ func runWatchMode(
 
 	watcher.SetLoads(opts.Loads)
 
-	// Preludes run before every test, so editing one reruns them all.
-	if err := watcher.SetPreludes(opts.Preludes); err != nil {
-		cli.Writef(stderr, "skytest: watching preludes: %v\n", err)
+	// Stubs and preludes run before every test, so editing one reruns them all.
+	if err := watcher.SetPreludes(slices.Concat(opts.Stubs, opts.Preludes)); err != nil {
+		cli.Writef(stderr, "skytest: watching stubs and preludes: %v\n", err)
 	}
 
 	// Add all test files to the watcher

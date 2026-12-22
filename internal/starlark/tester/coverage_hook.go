@@ -37,8 +37,11 @@ const maxProbePC = 1 << 13
 
 // coveredPath returns the path that fn is reported under, or "" if its file is
 // not code under test: it belongs to a mapped repository that the caller did
-// not select.
+// not select, or it is a stub file, which stands for the host.
 func (r *Runner) coveredPath(fn *starlark.Function) string {
+	if r.inStubFile(fn) {
+		return ""
+	}
 	path := coveragePath(fn.Position().Filename())
 	if r.paths != nil && !r.paths.underTest(path, r.opts.CoverageRepos) {
 		return ""

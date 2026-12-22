@@ -1,15 +1,10 @@
 package skytest
 
 import (
-	"bufio"
-	"context"
-	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // writeTree writes files, named by slash paths, below a new directory.
@@ -136,32 +131,6 @@ func TestWatchFollowsMappedRepository(t *testing.T) {
 		"ws/x_test.star":  strings.ReplaceAll(depTest, "%s", "old"),
 		"dep/x.bzl":       "x = \"old\"\n",
 	})
-	reader, writer := io.Pipe()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan int, 1)
-	go func() {
-		done <- RunWithIO(ctx, []string{"-watch", "-affected-only", "-repo", "dep=" + filepath.Join(dir, "dep"), filepath.Join(dir, "ws", "x_test.star")}, nil, writer, io.Discard)
-		_ = writer.Close()
-	}()
-	timeout := time.AfterFunc(30*time.Second, func() { _ = reader.CloseWithError(errors.New("no rerun within 30 seconds")) })
-	defer timeout.Stop()
-	edited, rerun := false, false
-	lines := bufio.NewScanner(reader)
-	for !rerun && lines.Scan() {
-		switch line := lines.Text(); {
-		case !edited && strings.Contains(line, "1 passed"):
-			edited = true
-			if err := os.WriteFile(filepath.Join(dir, "dep", "x.bzl"), []byte("x = \"changed\"\n"), 0o644); err != nil {
-				t.Error(err)
-			}
-		case edited && strings.Contains(line, "1 failed"):
-			rerun = true
-		}
-	}
-	if !rerun {
-		t.Errorf("editing a file of a mapped repository did not rerun the test: %v", lines.Err())
-	}
-	cancel()
-	go func() { _, _ = io.Copy(io.Discard, reader) }()
-	<-done
+	watchUntilFailure(t, filepath.Join(dir, "dep", "x.bzl"), "x = \"changed\"\n",
+		"-repo", "dep="+filepath.Join(dir, "dep"), filepath.Join(dir, "ws", "x_test.star"))
 }

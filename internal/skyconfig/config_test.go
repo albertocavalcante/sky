@@ -141,6 +141,7 @@ func TestConfigMerge(t *testing.T) {
 			Timeout:  Duration{Duration: 60 * time.Second},
 			Prelude:  []string{"helpers.star"},
 			Coverage: CoverageConfig{Repos: []string{"dep"}},
+			Stubs:    []string{"host.star"},
 			FailFast: true,
 		},
 	}
@@ -158,6 +159,9 @@ func TestConfigMerge(t *testing.T) {
 	}
 	if len(base.Test.Coverage.Repos) != 1 || base.Test.Coverage.Repos[0] != "dep" {
 		t.Errorf("coverage repos = %v, want [dep]", base.Test.Coverage.Repos)
+	}
+	if len(base.Test.Stubs) != 1 || base.Test.Stubs[0] != "host.star" {
+		t.Errorf("stubs = %v, want [host.star]", base.Test.Stubs)
 	}
 	if len(base.Test.Prelude) != 1 || base.Test.Prelude[0] != "helpers.star" {
 		t.Errorf("prelude = %v, want [helpers.star]", base.Test.Prelude)

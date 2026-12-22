@@ -211,6 +211,10 @@ type Options struct {
 	// Prelude globals become available in the test scope.
 	Preludes []string
 
+	// Stubs are Starlark files that stand for the host. Their names are visible
+	// in every file of a run, including loaded ones. See stubs.go.
+	Stubs []string
+
 	// Loads says where load labels point. The zero value has no repositories:
 	// only relative paths and ":file" labels work.
 	Loads LoadOptions
@@ -253,6 +257,7 @@ type Runner struct {
 	snapshot *SnapshotManager
 	mock     *MockManager
 	paths    *loadPaths // of the current run
+	stubs    stubLog
 	load     func(*starlark.Thread, string) (starlark.StringDict, error)
 
 	covMu   sync.Mutex
@@ -337,7 +342,8 @@ func (r *Runner) execFile(thread *starlark.Thread, filename string, src []byte, 
 		timer := time.AfterFunc(r.opts.Timeout, func() { thread.Cancel(fmt.Sprintf("test timeout after %s", r.opts.Timeout)) })
 		defer timer.Stop()
 	}
-	return starlark.ExecFile(thread, filename, source.WithoutBOM(src), predeclared)
+	globals, err := starlark.ExecFile(thread, filename, source.WithoutBOM(src), predeclared)
+	return globals, r.stubs.take(err)
 }
 
 // RunFile runs all tests in a single file.
@@ -362,12 +368,17 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	}()
 	start := time.Now()
 	r.output.Reset()
+	r.stubs = stubLog{}
 	result = &FileResult{File: filename}
 
 	// Build predeclared with assert module
 	basePredeclared := r.buildPredeclared()
 	r.paths = newLoadPaths(r.opts.Loads, filename)
 	r.load = r.newModuleLoader(r.paths, basePredeclared)
+	if err := r.loadStubs(basePredeclared); err != nil {
+		return nil, err
+	}
+	r.load = r.newModuleLoader(newLoadPaths(r.opts.Loads, filename), basePredeclared)
 
 	// Load preludes (if any) to get additional predeclared values
 	predeclared, err := r.loadPreludes(basePredeclared)
@@ -467,6 +478,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 				testResult := r.runParametrizedTest(thread, virtualName, filename, fn, setupFn, teardownFn, predeclared, fixtureRegistry, pc.caseDict)
 				testResult.File = filename
 
+				r.applyStubMisuse(&testResult, fixtureRegistry)
 				testResult.applyXFail(meta)
 
 				result.Tests = append(result.Tests, testResult)
@@ -506,6 +518,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 			testResult := r.runSingleTest(thread, name, filename, fn, setupFn, teardownFn, predeclared, fixtureRegistry)
 			testResult.File = filename
 
+			r.applyStubMisuse(&testResult, fixtureRegistry)
 			testResult.applyXFail(meta)
 
 			result.Tests = append(result.Tests, testResult)

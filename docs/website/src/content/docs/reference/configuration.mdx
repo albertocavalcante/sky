@@ -195,12 +195,13 @@ output = "coverage.json"
 | `timeout`   | string | `"30s"`           | Per-test timeout in Go duration format |
 | `parallel`  | string | `""` (sequential) | `"auto"`, `"1"`, or a specific number  |
 | `prelude`   | list   | `[]`              | Prelude files to load before tests     |
+| `stubs`     | list   | `[]`              | [Host stubs](/sky/tools/skytest/#host-stubs), visible in tests and in loaded files |
 | `repos`     | table  | `{}`              | Local directory of each repository name, for `@name//` loads |
 | `prefix`    | string | `"test_"`         | Test function name prefix              |
 | `fail_fast` | bool   | `false`           | Stop on first failure                  |
 | `verbose`   | bool   | `false`           | Enable verbose output                  |
 
-Paths in `prelude` and `repos` are relative to the directory of the configuration
+Paths in `prelude`, `stubs` and `repos` are relative to the directory of the configuration
 file. `repos` is a table of names that you choose:
 
 ```toml
