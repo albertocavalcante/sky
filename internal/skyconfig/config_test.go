@@ -273,3 +273,46 @@ func TestLoadStaticConfig(t *testing.T) {
 		t.Errorf("sky.toml: %+v, %v", cfg, err)
 	}
 }
+
+// Discovery reads a parent directory's config, but never one from above the
+// repository, which belongs to someone else's project.
+func TestFindConfigWalksUpToGitRoot(t *testing.T) {
+	t.Setenv(EnvConfig, "")
+	top := t.TempDir()
+	repo := filepath.Join(top, "repo")
+	sub := filepath.Join(repo, "a", "b")
+	for _, dir := range []string{sub, filepath.Join(repo, ".git")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(dir string) string {
+		t.Helper()
+		path := filepath.Join(dir, ConfigTOML)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	find := func(want string) {
+		t.Helper()
+		if got, err := FindConfig(sub); err != nil || got != want {
+			t.Errorf("FindConfig = %q, %v; want %q", got, err, want)
+		}
+	}
+
+	above := write(top)
+	find("")
+
+	root := write(repo)
+	find(root)
+
+	// Outside a repository the walk continues upwards.
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(repo, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	find(above)
+}

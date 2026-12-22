@@ -77,6 +77,15 @@ func TestEncodeTokens_DifferentLines(t *testing.T) {
 	}
 }
 
+// Line deltas are relative to the previous token, not to the top of the file.
+func TestEncodeTokens_LaterLines(t *testing.T) {
+	got := encodeTokens([]SemanticToken{{Line: 2, Length: 1}, {Line: 5, StartChar: 3, Length: 1}, {Line: 5, StartChar: 7, Length: 1}})
+	want := []uint32{2, 0, 1, 0, 0, 3, 3, 1, 0, 0, 0, 4, 1, 0, 0}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestEncodeTokens_Modifiers(t *testing.T) {
 	tokens := []SemanticToken{
 		{Line: 0, StartChar: 0, Length: 3, Type: TokenFunction, Modifiers: ModDeclaration | ModDefinition},
@@ -787,5 +796,13 @@ func TestSemanticFallbackDoesNotTokenizeNumericSuffixes(t *testing.T) {
 	line := strings.Split(content, "\n")[0]
 	if numbers[0].StartChar != uint32(strings.Index(line, "42")) {
 		t.Fatalf("number starts at %d", numbers[0].StartChar)
+	}
+}
+
+func TestSemanticTokensSliceReceiverRegression(t *testing.T) {
+	got := tokenizeContent("a[19:]\n")
+	want := []SemanticToken{{Line: 0, StartChar: 0, Length: 1, Type: TokenVariable}, {Line: 0, StartChar: 2, Length: 2, Type: TokenNumber}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }

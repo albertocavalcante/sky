@@ -34,6 +34,7 @@ go_test(
         "//internal/starlark/dialect",
         "//internal/starlark/dialects/predeclared",
         "//internal/starlark/filekind",
+        "@net_starlark_go//starlark",
         "@net_starlark_go//syntax",
     ],
 )

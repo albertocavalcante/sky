@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -418,5 +419,36 @@ func TestConfig_ApplyToRegistry_All(t *testing.T) {
 				t.Errorf("enabled = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// A glob selects every rule that it matches and no other.
+func TestRegistryEnableGlob(t *testing.T) {
+	r := NewRegistry()
+	for _, name := range []string{"unused-load", "unused-var", "print"} {
+		if err := r.Register(&Rule{Name: name, Category: "style"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Disable("all"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Enable("unused-*"); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := r.EnabledRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, rule := range rules {
+		got = append(got, rule.Name)
+	}
+	slices.Sort(got)
+	if want := []string{"unused-load", "unused-var"}; !slices.Equal(got, want) {
+		t.Errorf("enabled = %v, want %v", got, want)
+	}
+	if err := r.Enable("zzz-*"); !errors.Is(err, ErrUnknownRule) {
+		t.Errorf("err = %v, want ErrUnknownRule", err)
 	}
 }
