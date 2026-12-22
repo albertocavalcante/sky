@@ -5,11 +5,15 @@ description: Starlark linter with auto-fix support
 
 import { Aside } from '@astrojs/starlight/components';
 
-A Starlark linter that wraps [buildtools](https://github.com/bazelbuild/buildtools) warnings with a modern CLI interface, auto-fix support, and multiple output formats.
+Find likely bugs and style problems in Starlark files, and fix many of them
+automatically. skylint runs the
+[buildtools](https://github.com/bazelbuild/buildtools) warnings.
 
 ## Installation
 
-See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
+See [Installation](/sky/getting-started/installation/) for release binaries and
+building from source. SARIF output, `--sarif-root`, `--exclude` and `--dialect`
+are newer than v0.1.0-rc.1.
 
 Recursive discovery skips hidden directories and `node_modules`. Use `--exclude=vendor,third_party` to skip additional directory names. Explicit file and directory paths are processed even if their names are excluded. The default includes `vendor` and `third_party` because they can contain project-owned code.
 
@@ -42,6 +46,28 @@ skylint --format=github .
 # SARIF 2.1.0 for code scanning
 skylint --format=sarif --sarif-root=. src/ > findings.sarif
 ```
+
+## Flags
+
+| Flag | Description |
+|------|-------------|
+| `--enable` | Rules or categories to enable, comma-separated; `all` enables every rule |
+| `--disable` | Rules to disable, comma-separated; patterns such as `native-*` work |
+| `--fix` | Fix findings that have a safe automatic fix |
+| `--diff` | With `--fix`, show the changes without writing them |
+| `--format` | `text` (default), `compact`, `json`, `github` or `sarif` |
+| `--sarif-root` | Checkout root for SARIF paths (default: `.`) |
+| `--config` | JSON configuration file to use |
+| `--warnings-as-errors` | Treat warnings as errors |
+| `--dialect` | Dialect of the files whose names do not say |
+| `--exclude` | Directory names to skip during recursive discovery, comma-separated |
+| `--list-rules` | List every rule |
+| `--list-categories` | List the rule categories |
+| `--explain` | Describe one rule |
+| `--version` | Print the version and exit |
+
+The [CLI flags reference](/sky/reference/cli-flags/#skylint) is generated from the
+source.
 
 ## Choosing the dialect
 
@@ -125,129 +151,57 @@ target. Avoid `..` after a symlink in input paths.
 
 ## Rules
 
-skylint wraps all [buildtools warnings](https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md). Use `skylint --list-rules` to see the exact categorization.
-
-<Aside type="note">
-The tables below organize rules by their logical purpose. The actual category assignment (shown in `--list-rules`) is based on rule name patterns and may differ slightly.
-</Aside>
+The rules are the
+[buildtools warnings](https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md)
+and `integer-division`. The [lint rule reference](/sky/reference/lint-rules/) lists
+every rule. `skylint --list-rules` prints the same list, and
+`skylint --explain=<rule>` describes one.
 
 ### Categories
 
 | Category | Description |
 |----------|-------------|
-| `correctness` | Logic errors and bugs |
-| `style` | Code style and formatting |
+| `correctness` | Likely bugs, attribute mistakes and many deprecated names |
+| `style` | Naming, `print` calls and dictionary order |
 | `imports` | Load statement issues |
-| `unused` | Unused code detection |
+| `unused` | Unused variables, unreachable code and statements with no effect |
 | `documentation` | Docstring requirements |
-| `deprecation` | Deprecated API usage |
-| `bazel-api` | Bazel-specific API issues |
-| `native-rules` | Native rule migration |
-| `compatibility` | Python/Starlark compatibility |
-| `control-flow` | Control flow issues |
+| `deprecation` | Calls to deprecated functions |
+| `bazel-api` | Deprecated and costly uses of Bazel APIs |
+| `native-rules` | Native rules that need a `load` |
+| `compatibility` | Differences between Python and Starlark |
+| `control-flow` | Return value problems |
 
 ### Correctness Rules
 
-| Rule | Description |
-|------|-------------|
-| `attr-cfg` | Checks for invalid cfg attribute |
-| `attr-non-empty` | Checks for non-empty attribute requirements |
-| `attr-output-default` | Checks for output attributes with defaults |
-| `build-args-kwargs` | Checks for **kwargs in build rules |
-| `constant-glob` | Checks for constant glob patterns |
-| `duplicated-name` | Checks for duplicate variable names |
-| `keyword-positional-params` | Checks for positional parameters passed by keyword |
-| `positional-args` | Checks for too many positional args |
-| `redefined-variable` | Checks for variable redefinition |
-| `rule-impl-return` | Checks rule implementation return value |
-| `uninitialized` | Checks for uninitialized variables |
-| `unnamed-macro` | Checks for unnamed macro definitions |
-
-### Style Rules
+Some of the rules in this category:
 
 | Rule | Description |
 |------|-------------|
-| `confusing-name` | Checks for confusing variable names |
-| `name-conventions` | Checks naming conventions |
-| `package-on-top` | Checks that package() is at top |
-| `print` | Checks for print statements |
-| `unsorted-dict-items` | Checks for unsorted dictionary items |
+| `attr-cfg` | Invalid `cfg` attribute |
+| `constant-glob` | `glob` patterns without a wildcard |
+| `duplicated-name` | Two rules with the same name |
+| `positional-args` | Positional arguments in a macro or rule call |
+| `redefined-variable` | Variable redefined |
+| `uninitialized` | Variable that may not have a value when it is used |
+| `unnamed-macro` | Macro without a `name` parameter |
 
-### Control Flow Rules
+### Common Rules in Other Categories
 
-| Rule | Description |
-|------|-------------|
-| `return-value` | Checks for return value issues |
-
-### Import Rules
-
-| Rule | Description |
-|------|-------------|
-| `load` | Checks for unused load statements |
-
-### Unused Code Rules
-
-| Rule | Description |
-|------|-------------|
-| `no-effect` | Checks for statements with no effect |
-| `unreachable` | Checks for unreachable code |
-| `unused-variable` | Checks for unused variables |
-
-### Documentation Rules
-
-| Rule | Description |
-|------|-------------|
-| `function-docstring` | Checks for missing function docstrings |
-| `function-docstring-args` | Checks function docstring documents args |
-| `function-docstring-header` | Checks function docstring header format |
-| `function-docstring-return` | Checks function docstring documents return |
-| `module-docstring` | Checks for missing module docstrings |
-
-### Deprecation Rules
-
-| Rule | Description |
-|------|-------------|
-| `attr-license` | Checks for deprecated licenses attribute |
-| `attr-single-file` | Checks for single_file attribute usage |
-| `bzl-visibility` | Checks for deprecated bzl_visibility |
-| `ctx-actions` | Checks for deprecated ctx.action |
-| `ctx-args` | Checks for deprecated ctx.outputs and ctx.files |
-| `deprecated-function` | Checks for deprecated function usage |
-| `depset-iteration` | Checks for iteration over depset |
-| `depset-union` | Checks for deprecated depset union |
-| `dict-concatenation` | Checks for dict concatenation with + |
-| `filetype` | Checks for deprecated FileType usage |
-| `git-repository` | Checks for deprecated git_repository |
-| `http-archive` | Checks for deprecated http_archive |
-| `output-group` | Checks for deprecated OutputGroupInfo |
-| `package-name` | Checks for deprecated PACKAGE_NAME |
-| `repository-name` | Checks for deprecated REPOSITORY_NAME |
-
-### Bazel API Rules
-
-| Rule | Description |
-|------|-------------|
-| `overly-nested-depset` | Checks for deeply nested depsets |
-| `provider-params` | Checks provider parameter usage |
-
-### Native Rules Migration
-
-| Rule | Description |
-|------|-------------|
-| `native-android` | Checks for native android_* rules |
-| `native-build` | Checks for native.existing_rules usage |
-| `native-cc-*` | Check for native cc_* rules, providers and modules; one rule each, such as `native-cc-library` |
-| `native-java-*` | Check for native java_* rules, providers and modules; one rule each, such as `native-java-library` |
-| `native-package` | Checks for native.package usage |
-| `native-proto` | Checks for native proto_* rules |
-| `native-py` | Checks for native py_* rules |
-
-### Compatibility Rules
-
-| Rule | Description |
-|------|-------------|
-| `integer-division` | Checks for `/` between integers, which is float division; no automatic fix |
-| `string-iteration` | Checks for string iteration compatibility |
+| Rule | Category | Description |
+|------|----------|-------------|
+| `load` | `imports` | Unused load statement |
+| `unused-variable` | `unused` | Unused variable |
+| `unreachable` | `unused` | Unreachable code |
+| `no-effect` | `unused` | Statement with no effect |
+| `print` | `style` | `print` call |
+| `name-conventions` | `style` | Naming conventions |
+| `module-docstring` | `documentation` | Missing module docstring |
+| `function-docstring` | `documentation` | Missing function docstring |
+| `return-value` | `control-flow` | Some paths return a value and others do not |
+| `rule-impl-return` | `control-flow` | Rule implementation returns a struct instead of providers |
+| `native-cc-library` | `native-rules` | Native `cc_library` needs a `load` |
+| `integer-division` | `compatibility` | `/` between integers gives a float; no automatic fix |
 
 ## Configuration
 

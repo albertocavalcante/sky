@@ -5,7 +5,8 @@ description: Interactive Starlark REPL with built-in modules
 
 import { Aside } from '@astrojs/starlight/components';
 
-An interactive Read-Eval-Print Loop (REPL) for Starlark with built-in modules for JSON, math, and time operations. Use it to experiment with Starlark code, test expressions, or run scripts.
+Try Starlark expressions in an interactive prompt, or run a script. skyrepl adds
+the `json`, `math` and `time` modules.
 
 ## Installation
 
@@ -43,6 +44,9 @@ skyrepl -showenv script.star
 | `-recursion` | Allow recursion and while statements inside functions |
 | `-version` | Print version and exit |
 
+The [CLI flags reference](/sky/reference/cli-flags/#skyrepl) is generated from the
+source.
+
 ## Interactive Mode
 
 When started without arguments, skyrepl enters interactive mode:
@@ -51,7 +55,6 @@ When started without arguments, skyrepl enters interactive mode:
 $ skyrepl
 skyrepl <version> (Starlark REPL)
 Type expressions to evaluate. Use Ctrl-D or exit() to exit.
-Built-in modules: json, math, time
 
 >>> 1 + 1
 2
@@ -251,9 +254,10 @@ Enabling recursion allows unbounded loops. Be careful with recursive functions t
 ```
 >>> start = time.parse_time("2024-01-01T00:00:00Z")
 >>> duration = time.parse_duration("24h")
->>> # Time arithmetic works with the time module
->>> start
-2024-01-01 00:00:00 +0000 UTC
+>>> start + duration
+2024-01-02 00:00:00 +0000 UTC
+>>> (start + duration) - start
+24h0m0s
 ```
 
 ### Building Configuration

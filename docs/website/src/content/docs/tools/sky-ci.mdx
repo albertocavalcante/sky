@@ -3,8 +3,9 @@ title: sky-ci
 description: Report Sky test results in CI
 ---
 
-`sky-ci` reads `skytest -json` results from standard input and emits output
-for the detected CI environment. It can check a separate coverage profile.
+Report `skytest -json` results to your CI system, and fail the job below a
+coverage threshold. `sky-ci` reads the results from standard input and writes
+output for the CI system it detects.
 The `v0.1.0-rc.1` release does not include `sky-ci`; use a current snapshot or
 [source build](/sky/getting-started/installation/).
 
@@ -29,11 +30,12 @@ profile path and threshold; explicit flags take precedence.
 | `-coverage-threshold` | Require a minimum measured percentage; `0` disables the check. |
 | `-annotations` | Enable CI annotations; default `true`. |
 | `-summary` | Write a job summary; default `true`. |
-| `-quiet` | Request suppressed standard output. |
+| `-quiet` | Suppress standard output, including GitHub annotations. |
 
 GitHub Actions, GitLab CI, CircleCI, Azure DevOps and Jenkins are detected from
 the environment; other environments use generic reporting. See the
 [CI coverage guide](/sky/coverage/ci-integration/) for report conversion and
 [Sky Test Action](/sky/tools/action/)
 for the composite GitHub Action. The action and reporter have separate inputs:
-set the action's `coverage: true` when enforcing a coverage threshold.
+set the action's `coverage: true` when enforcing a coverage threshold. The
+[CLI flags reference](/sky/reference/cli-flags/#sky-ci) is generated from the source.

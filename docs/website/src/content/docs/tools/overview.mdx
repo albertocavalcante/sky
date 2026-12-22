@@ -5,12 +5,14 @@ description: Overview of all Sky tools for Starlark development
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-Sky provides a comprehensive suite of tools for Starlark development. Each tool is installable individually or all at once.
+Find the Sky tool for a task. You can install each tool on its own or all of them.
 
 ## Quick Install
 
 Download release binaries or build from a clone. See
-[Installation](/sky/getting-started/installation/).
+[Installation](/sky/getting-started/installation/). The examples describe current
+`main`; some flags are newer than the v0.1.0-rc.1 binaries, and each tool page
+says which.
 
 ## Tool Categories
 
@@ -68,7 +70,8 @@ skycheck --format=sarif src/     # SARIF output for GitHub
 
 ### skyfmt
 
-Code formatter for consistent style across your codebase. Compatible with Buildifier formatting.
+Code formatter. It follows buildifier's style, with
+[documented differences](/sky/tools/skyfmt/#compatibility-with-buildifier).
 
 ```bash
 skyfmt file.star                 # Format and print to stdout
@@ -160,14 +163,17 @@ skyrepl
 
 ## Tool Comparison
 
-| Tool | Purpose | Speed | Output Formats |
-|------|---------|-------|----------------|
-| skylint | Linting | Fast | Text, JSON, SARIF |
-| skycheck | Semantic checks | Slower | Text, JSON, SARIF |
-| skyfmt | Formatting | Fast | - |
-| skytest | Testing | Medium | Text, JSON, JUnit, Markdown |
-| skycov | Coverage | Fast | Text, JSON, HTML, Cobertura, LCOV |
-| skydoc | Documentation | Medium | Markdown, JSON |
+| Tool | Purpose | Output formats |
+|------|---------|----------------|
+| skylint | Linting | Text, compact, JSON, GitHub, SARIF |
+| skycheck | Semantic checks | Text, JSON, SARIF |
+| skyfmt | Formatting | Formatted source or diff |
+| skytest | Testing | Text, JSON, JUnit, Markdown, GitHub |
+| skycov | Coverage | Text, JSON, HTML, Cobertura, LCOV |
+| skydoc | Documentation | Markdown, JSON |
+| skyquery | Codebase queries | Name, location, JSON, count |
+| skyrepl | Interactive evaluation | Text |
+| [skyls](/sky/lsp/) | Language server for editors | LSP |
 
 ## CI Integration
 
