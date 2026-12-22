@@ -36,6 +36,10 @@ the generated file.
 | `sky-starlark.server.path`  | Absolute path to the `skyls` binary. User or remote settings only | `""` (uses PATH) |
 | `sky-starlark.trace.server` | Trace LSP communication                                           | `"off"`          |
 
+To trace, also set the log level of the **Sky - Starlark** output to **Trace**, with
+**Developer: Set Log Level...**. At any other level nothing is traced, and at that
+level `off` counts as `messages`.
+
 VS Code ignores `sky-starlark.server.path` in workspace settings, so a repository
 cannot choose which program the extension runs. If you set it in
 `.vscode/settings.json`, move it to your user settings.

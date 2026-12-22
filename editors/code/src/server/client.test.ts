@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   watcher: { dispose: vi.fn() },
   status: { text: "", tooltip: "", show: vi.fn(), dispose: vi.fn() },
   config: { path: "" },
+  output: { info: vi.fn(), dispose: vi.fn() },
   showErrorMessage: vi.fn().mockResolvedValue(undefined),
   createWatcher: vi.fn(),
   findExecutable: vi.fn(),
@@ -52,7 +53,7 @@ function setUp(extensionMode = 1): Setup {
   });
   const ctx = new ExtensionContext(
     { extensionMode } as vscode.ExtensionContext,
-    { info: vi.fn(), dispose: vi.fn() } as unknown as vscode.LogOutputChannel
+    mocks.output as unknown as vscode.LogOutputChannel
   );
   createServer(ctx);
   const launch = async (signal = new AbortController().signal): Promise<LaunchSpec> =>
@@ -96,6 +97,16 @@ describe("createServer", () => {
     expect(mocks.showErrorMessage).not.toHaveBeenCalled();
   });
 
+  it("shows a popup when a server that was missing is there but broken", async () => {
+    const { launch, report } = setUp();
+    await expect(launch()).rejects.toThrow("was not found");
+    report(failed);
+    mocks.config.path = "/broken/skyls";
+    await launch();
+    report(failed);
+    expect(mocks.showErrorMessage).toHaveBeenCalledOnce();
+  });
+
   it("does not take a cancelled lookup for a missing server", async () => {
     const { launch, report } = setUp();
     await expect(launch(AbortSignal.abort())).rejects.toThrow();
@@ -131,5 +142,6 @@ describe("createServer", () => {
     ctx.dispose();
     expect(mocks.watcher.dispose).toHaveBeenCalledOnce();
     expect(mocks.status.dispose).toHaveBeenCalledOnce();
+    expect(mocks.output.dispose).toHaveBeenCalledOnce();
   });
 });
