@@ -103,7 +103,7 @@ func TestSignatureHelp_ActiveParameter(t *testing.T) {
 
 	sigHelp := result.(*protocol.SignatureHelp)
 	if *sigHelp.ActiveParameter != 1 {
-		t.Errorf("ActiveParameter = %d, want 1 (second param)", sigHelp.ActiveParameter)
+		t.Errorf("ActiveParameter = %d, want 1 (second param)", *sigHelp.ActiveParameter)
 	}
 }
 
@@ -366,7 +366,7 @@ func TestSignatureHelp_MultipleParameters(t *testing.T) {
 
 			sigHelp := result.(*protocol.SignatureHelp)
 			if *sigHelp.ActiveParameter != tt.wantActive {
-				t.Errorf("ActiveParameter = %d, want %d", sigHelp.ActiveParameter, tt.wantActive)
+				t.Errorf("ActiveParameter = %d, want %d", *sigHelp.ActiveParameter, tt.wantActive)
 			}
 		})
 	}
@@ -486,7 +486,7 @@ func TestSignatureHelp_MultilineCall(t *testing.T) {
 
 	// Should be on second parameter (after the comma)
 	if *sigHelp.ActiveParameter != 1 {
-		t.Errorf("ActiveParameter = %d, want 1 (second param after comma)", sigHelp.ActiveParameter)
+		t.Errorf("ActiveParameter = %d, want 1 (second param after comma)", *sigHelp.ActiveParameter)
 	}
 }
 
@@ -528,7 +528,7 @@ func TestSignatureHelp_StringWithComma(t *testing.T) {
 	sigHelp := result.(*protocol.SignatureHelp)
 	// Should be on second parameter (only one real comma)
 	if *sigHelp.ActiveParameter != 1 {
-		t.Errorf("ActiveParameter = %d, want 1 (commas in string should not count)", sigHelp.ActiveParameter)
+		t.Errorf("ActiveParameter = %d, want 1 (commas in string should not count)", *sigHelp.ActiveParameter)
 	}
 }
 
