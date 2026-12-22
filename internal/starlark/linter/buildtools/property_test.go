@@ -49,9 +49,11 @@ var fixableCorpus = []struct{ rule, path, src string }{
 // pass must parse and keep every comment, the passes must reach a fixed
 // point, and the result must not depend on the run.
 func TestFixProperties(t *testing.T) {
+	t.Parallel()
 	const maxPasses = 8
 	for _, c := range fixableCorpus {
 		t.Run(c.rule, func(t *testing.T) {
+			t.Parallel()
 			if _, err := build.Parse(c.path, []byte(c.src)); err != nil {
 				t.Fatalf("corpus source does not parse: %v", err)
 			}
@@ -74,6 +76,7 @@ func TestFixProperties(t *testing.T) {
 	}
 	for _, c := range sameStatementCorpus {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			first := fixToFixedPoint(t, allRulesDriver(t), c.path, c.src, maxPasses)
 			for run := 1; run < 5; run++ {
 				if got := fixToFixedPoint(t, allRulesDriver(t), c.path, c.src, maxPasses); got != first {
@@ -98,6 +101,7 @@ func TestFixProperties(t *testing.T) {
 			}
 			src := a.src + "\n" + b.src
 			t.Run(fmt.Sprintf("%s+%s", a.rule, b.rule), func(t *testing.T) {
+				t.Parallel()
 				first := fixToFixedPoint(t, allRulesDriver(t), a.path, src, maxPasses)
 				if got := fixToFixedPoint(t, allRulesDriver(t), a.path, src, maxPasses); got != first {
 					t.Fatalf("second run differs:\n%s\nfirst run:\n%s", got, first)
@@ -202,6 +206,7 @@ func mergeKeys(a, b map[string]int) map[string]bool {
 }
 
 func TestFixContentMatchesRepeatedPasses(t *testing.T) {
+	t.Parallel()
 	const cap = 10
 	for i, a := range fixableCorpus {
 		inputs := []string{a.src}
@@ -210,12 +215,15 @@ func TestFixContentMatchesRepeatedPasses(t *testing.T) {
 				inputs = append(inputs, a.src+"\n"+b.src)
 			}
 		}
-		for n, src := range inputs {
-			want := fixToFixedPoint(t, allRulesDriver(t), a.path, src, cap)
-			got, _, err := allRulesDriver(t).FixContent(context.Background(), a.path, []byte(src), cap)
-			if err != nil || string(got.FixedContent) != want {
-				t.Errorf("%s pair %d: err=%v\ngot:\n%s\nwant:\n%s", a.rule, n, err, got.FixedContent, want)
+		t.Run(a.rule, func(t *testing.T) {
+			t.Parallel()
+			for n, src := range inputs {
+				want := fixToFixedPoint(t, allRulesDriver(t), a.path, src, cap)
+				got, _, err := allRulesDriver(t).FixContent(context.Background(), a.path, []byte(src), cap)
+				if err != nil || string(got.FixedContent) != want {
+					t.Errorf("%s pair %d: err=%v\ngot:\n%s\nwant:\n%s", a.rule, n, err, got.FixedContent, want)
+				}
 			}
-		}
+		})
 	}
 }
