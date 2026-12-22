@@ -15,15 +15,54 @@ Starlark has three major implementations, each with different strengths. This gu
 |---------|-------------|----------------------|----------------------|
 | **Language** | Go | Rust | Java |
 | **Maintainer** | Google | Meta | Bazel team |
-| **Type annotations** | ✅ Basic | ✅ Full | ✅ via Java |
+| **Type annotations** | ❌ (a parse error) | ✅ Full | ✅ In `.bzl` files of Bazel 9 |
 | **`record` type** | ❌ | ✅ | ❌ |
 | **`enum` type** | ❌ | ✅ | ❌ |
-| **Union types** | ❌ | ✅ | ❌ |
+| **Union types** | ❌ | ✅ | ⚠️ In annotations of Bazel 9 |
 | **LSP support** | ❌ | ✅ | ❌ |
 | **DAP debugging** | ❌ | ✅ | ❌ |
 | **Static analysis** | ⚠️ Limited | ✅ Experimental | ⚠️ WIP |
-| **REPL** | ✅ | ✅ | ❌ |
+| **REPL** | ✅ | ✅ | ✅ [In Bazel's source](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/cmd/Main.java) |
 | **Profiling** | ✅ | ✅ | ✅ |
+
+## Language Differences
+
+The same file can work in one tool and fail in another. Some differences come from the implementation, and some from options that the host sets.
+
+| Syntax | starlark-go | starlark-java (Bazel) | starlark-rust |
+|--------|-------------|-----------------------|---------------|
+| `while` | Option | Never | Never |
+| Tabs for indentation | Yes | Error | Yes, a tab counts as 8 columns |
+| Bytes literals, `b"abc"` | Yes | Error | Since 0.14 |
+| `set()` | Yes; option in the API, and refused by default in older versions | Since Bazel 8.1 | Yes |
+| Type annotations | Error | `.bzl` files in Bazel 9; error in 7 | Option |
+| F-strings, `f"{name}"` | Error | Error | Option |
+| `if` and `for` at top level | Option | Error | Option |
+| Assigning a global twice | Option | Option | Yes |
+| Recursive functions | Option | Error | Yes |
+| `"\x41"` | Yes | Error | Yes |
+
+How each column was checked:
+
+- **starlark-go**: run with [`43101ead`](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/syntax/options.go#L25-L32), once without options and once with all of them. The older default of `set` is in [`resolve.go` of May 2024](https://github.com/google/starlark-go/blob/f457c4c2b267186711d0fadc15024e46b98186c5/resolve/resolve.go#L104).
+- **starlark-java**: run with the interpreters of Bazel 7.6.1 and 9.4.0 and the options of `.bzl` files. The options are in [`FileOptions.java`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L48-L113). Annotations were also run with `bazel query`: 9.4.0 accepts them by default, 9.0.0 does not know `list[int]` yet, and [`--noexperimental_starlark_type_syntax`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/BuildLanguageOptions.java#L685) turns them off. `set()` is on by default [since 8.1.0](https://github.com/bazelbuild/bazel/blob/8.1.0/src/main/java/net/starlark/java/eval/MethodLibrary.java#L646).
+- **starlark-rust**: from its source at `103793e9`, not run: [`lexer.rs`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs) and [`dialect.rs`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/dialect.rs#L39-L66), the [test for assigning twice](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark/src/eval/compiler/scope/tests.rs#L181), its [changelog](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/CHANGELOG.md) for bytes, and its [README](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/README.md#compatibility) for recursion.
+
+### Options by Host
+
+| Host | Implementation | What it allows |
+|------|----------------|----------------|
+| [Tilt](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/starkit/environment.go#L19-L25) | Go | `set`, `while`, `if` and `for` at top level, assigning a global twice, recursion |
+| [Delve](https://github.com/go-delve/delve/blob/3dec3831421c56c7637ed2b7172de231a3e0215f/pkg/terminal/starbind/starlark.go#L39-L45) | Go | The same five as Tilt |
+| [Cirrus CLI](https://github.com/cirruslabs/cirrus-cli/blob/1769788a20dc72f6aef85bcdc92abaa1bf061cdc/pkg/larker/larker.go#L98) | Go | Defaults, with a version that has `set` |
+| [Drone](https://github.com/drone/drone/blob/08d05e97a250dcf1b43f2bbf3258cdfde4fc60af/app/pipeline/converter/starlark/starlark.go#L80) | Go | Defaults, with an [older version](https://github.com/drone/drone/blob/08d05e97a250dcf1b43f2bbf3258cdfde4fc60af/go.mod#L98) that refuses `set` |
+| Bazel, `.bzl` files | Java | [Defaults](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L105-L113): `load` comes first, a global is assigned once. Annotations in Bazel 9 |
+| Bazel, `BUILD` files | Java | [`load` anywhere, assigning twice](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/skyframe/PackageFunction.java#L1356-L1362); [no `def`, `if`, `for`, `*args` or `**kwargs`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/DotBazelFileSyntaxChecker.java) |
+| [Copybara](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/config/SkylarkParser.java#L220-L227) | Java | Assigning a global twice; `load` comes first only with strict validation |
+| [Buck2, `.bzl` and `.bxl` files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L51-L80) | Rust | Annotations, `if` and `for` at top level, keyword-only parameters, f-strings |
+| [Buck2, `BUCK` and `PACKAGE` files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L29-L50) | Rust | F-strings; no `def`, annotations, keyword-only parameters, or `if` and `for` at top level |
+
+These options come from the source of each host. Only the annotations in Bazel were also run.
 
 ## starlark-go
 
@@ -42,7 +81,7 @@ go get go.starlark.net/starlark
 
 ### Limitations
 
-- No advanced type features (records, enums)
+- No type annotations, records or enums
 - No built-in LSP or debugging
 - Limited static analysis
 
@@ -81,7 +120,7 @@ Meta's implementation in Rust. Powers Buck2 and has the most advanced type syste
 
 ```bash
 # Add to Cargo.toml
-starlark = "0.12"
+starlark = "0.14"
 ```
 
 ### Strengths
@@ -145,12 +184,11 @@ Bazel's native implementation. Tightly integrated with the Bazel build system.
 
 ### Type System
 
-Bazel is working on static types (Issue [#27370](https://github.com/bazelbuild/bazel/issues/27370)):
+Bazel is working on static types (Issue [#27370](https://github.com/bazelbuild/bazel/issues/27370)). Bazel 9 accepts annotations in `.bzl` files. Checking them is a [separate flag that is off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37):
 
 ```starlark
-# Proposed syntax for Bazel static types
-def my_rule_impl(ctx: ctx) -> list[Provider]:
-    ...
+def join(names: list[str], sep: str) -> str:
+    return sep.join(names)
 ```
 
 <Aside type="note">
@@ -181,7 +219,7 @@ Java annotations can expose type information to IDE tooling, providing some type
 
 ## Specification Compliance
 
-All implementations follow the [Starlark specification](https://github.com/bazelbuild/starlark/blob/master/spec.md). Language changes are decided at the spec level, not by individual implementations.
+The implementations share the [Starlark specification](https://github.com/bazelbuild/starlark/blob/master/spec.md), but none of them matches it in every detail. [Language Differences](#language-differences) lists the ones that users meet most.
 
 <Aside type="caution">
 Features like `record` and `enum` are implementation-specific extensions, not part of the core spec. Code using them is not portable across implementations.
