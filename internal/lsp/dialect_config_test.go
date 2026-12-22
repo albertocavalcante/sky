@@ -2,10 +2,14 @@ package lsp
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -13,7 +17,9 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/cmd/skycheck"
 	"github.com/albertocavalcante/sky/internal/cmd/skyfmt"
+	"github.com/albertocavalcante/sky/internal/cmd/skylint"
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
 )
@@ -89,6 +95,27 @@ func dialectOf(t *testing.T, path string, lint, check bool) string {
 	return "buck2"
 }
 
+// sameReason compares why the editor and a command take a file for a dialect.
+func sameReason(t *testing.T, tool string, want classifier.Classification, report []byte) {
+	t.Helper()
+	var got struct{ Dialects []classifier.FileDialect }
+	if err := json.Unmarshal(report, &got); err != nil || len(got.Dialects) != 1 {
+		t.Fatalf("%s: %v: %s", tool, err, report)
+	}
+	d := got.Dialects[0]
+	// The command found the configuration from its working directory, which has no
+	// symlinks on some systems.
+	resolved := func(r classifier.Reason) classifier.Reason {
+		if path, err := filepath.EvalSymlinks(r.File); err == nil {
+			r.File = path
+		}
+		return r
+	}
+	if d.Dialect != want.Dialect || !reflect.DeepEqual(resolved(d.Reason), resolved(want.Reason)) {
+		t.Errorf("%s: %s because of %+v, the editor: %s because of %+v", tool, d.Dialect, d.Reason, want.Dialect, want.Reason)
+	}
+}
+
 // The editor and the commands take a file for the same dialect.
 func TestDialectConfigMatchesCommands(t *testing.T) {
 	const rules = "[[dialect.rules]]\npaths = [\"pkg/lib\"]\nuse = \"buck2\"\n"
@@ -104,6 +131,10 @@ func TestDialectConfigMatchesCommands(t *testing.T) {
 		{"rule over default", map[string]string{"sky.toml": "[dialect]\ndefault = \"buck2\"\n[[dialect.rules]]\npaths = [\"**/lib/**\"]\nuse = \"bazel\"\n"}, "", "buck2 bazel"},
 		{"JSON selects the rules", map[string]string{"sky.toml": rules, "pkg/.skylint.json": "{}"}, "", "bazel buck2"},
 		{"nearest file", map[string]string{"sky.toml": buck2Table, "pkg/sky.toml": ""}, "", "bazel bazel"},
+		{"marker", map[string]string{".buckconfig": ""}, "", "buck2 buck2"},
+		{"nearest marker", map[string]string{".buckconfig": "", "pkg/lib/WORKSPACE": ""}, "", "buck2 bazel"},
+		{"two markers", map[string]string{".buckconfig": "", "MODULE.bazel": ""}, "", "bazel bazel"},
+		{"table over marker", map[string]string{"sky.toml": rules, "MODULE.bazel": "", "pkg/lib/REPO.bazel": ""}, "", "bazel buck2"},
 		{"environment", map[string]string{"env/x.toml": buck2Table, "sky.toml": ""}, "env/x.toml", "buck2 buck2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -122,7 +153,17 @@ func TestDialectConfigMatchesCommands(t *testing.T) {
 				path := filepath.Join(base, name)
 				editor = append(editor, editorDialect(t, s, path))
 				lint := slices.Contains(commandRules(t, path), "native-java-library")
+				class, err := s.dialects.Classify(path)
+				if err != nil {
+					t.Fatal(err)
+				}
 				var stdout, stderr bytes.Buffer
+				skylint.RunWithIO(t.Context(), []string{"--format=json", path}, nil, &stdout, &stderr)
+				sameReason(t, "skylint", class, stdout.Bytes())
+				stdout.Reset()
+				skycheck.RunWithIO(t.Context(), []string{"--json", path}, nil, &stdout, &stderr)
+				sameReason(t, "skycheck", class, stdout.Bytes())
+				stdout.Reset()
 				skycheck.RunWithIO(t.Context(), []string{"a.bzl"}, nil, &stdout, &stderr)
 				command = append(command, dialectOf(t, path, lint, strings.Contains(stdout.String(), "undefined: attrs")))
 
@@ -178,15 +219,48 @@ func TestDialectConfigReachesEveryFeature(t *testing.T) {
 // A quick fix does not add a Bazel load to a file of Buck2.
 func TestDialectConfigQuickFix(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
-	for config, want := range map[string]int{"": 1, buck2Table: 0} {
+	const (
+		bazelTable = "[dialect]\ndefault = \"bazel\"\n"
+		starlark   = "def configure():\n    return {%q: {}}\n"
+	)
+	for _, tc := range []struct {
+		name, content string
+		markers       []string
+		want          int
+	}{
+		{"sky.toml", "", nil, 1},
+		{"sky.toml", buck2Table, nil, 0},
+		{"sky.toml", "", []string{".buckconfig"}, 0},
+		{"sky.toml", "", []string{"MODULE.bazel"}, 1},
+		// Two markers leave it open, until the table says it.
+		{"sky.toml", "", []string{".buckconfig", "MODULE.bazel"}, 0},
+		{"sky.toml", bazelTable, []string{".buckconfig", "MODULE.bazel"}, 1},
+		// A table that cannot be used might say Buck2.
+		{"sky.toml", "[dialect", []string{"MODULE.bazel"}, 0},
+		{"sky.toml", bazelTable + strings.Repeat("#", maxConfigBytes), nil, 0},
+		{"config.sky", fmt.Sprintf(starlark, "dialect"), nil, 0},
+		{"config.sky", fmt.Sprintf(starlark, "lint"), nil, 1},
+		{"config.sky", strings.Repeat("#", maxConfigBytes+1), nil, 0},
+	} {
+		config, want := tc.name+" "+tc.content[:min(len(tc.content), 60)]+strings.Join(tc.markers, " "), tc.want
 		base := t.TempDir()
-		createTestFile(t, base, "sky.toml", config)
+		createTestFile(t, base, tc.name, tc.content)
+		for _, name := range tc.markers {
+			createTestFile(t, base, name, "")
+		}
 		s, _ := projectServer(t)
 		s.rootURI = pathToURI(base) // there are no fixes outside the opened folder
 		uri := pathToURI(filepath.Join(base, "BUILD"))
 		openDoc(s, uri, buildtoolsLintSource)
 		if got := requestCodeActions(t, s, uri, protocol.Range{End: protocol.Position{Line: 1}}); len(got) != want {
 			t.Errorf("config %q: %d actions, want %d: %+v", config, len(got), want, got)
+		}
+		found := false
+		for _, d := range s.computeDiagnostics(t.Context(), uri, buildtoolsLintSource) {
+			found = found || strings.HasPrefix(fmt.Sprint(d.Code.Value), "native-")
+		}
+		if buck2 := tc.content == buck2Table || len(tc.markers) == 1 && tc.markers[0] == ".buckconfig"; found == buck2 {
+			t.Errorf("config %q: finding shown: %v", config, found)
 		}
 	}
 }
@@ -273,6 +347,75 @@ func TestDialectConfigDoesNotRunStarlark(t *testing.T) {
 				t.Errorf("messages = %q", got)
 			}
 		})
+	}
+}
+
+// While a table that was valid is broken, the editor keeps its dialects but offers no
+// fix that depends on them.
+func TestDialectConfigQuickFixWhileBroken(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	s, _ := projectServer(t)
+	s.rootURI = pathToURI(base)
+	uri := pathToURI(filepath.Join(base, "BUILD"))
+	openDoc(s, uri, buildtoolsLintSource)
+	for _, step := range []struct {
+		config string
+		want   int
+	}{{"[dialect]\ndefault = \"bazel\"\n", 1}, {"[dialect", 0}, {"[dialect]\ndefault = \"bazel\" \n", 1}} {
+		createTestFile(t, base, "sky.toml", step.config)
+		s.computeDiagnostics(t.Context(), uri, buildtoolsLintSource)
+		if got := requestCodeActions(t, s, uri, protocol.Range{End: protocol.Position{Line: 1}}); len(got) != step.want {
+			t.Errorf("%q: %d actions, want %d", step.config, len(got), step.want)
+		}
+	}
+}
+
+// A marker counts at the next check of a document, and at once when it is reported.
+func TestDialectMarkerReload(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	path := filepath.Join(base, "sub", "a.bzl")
+	s, _ := projectServer(t)
+	dialect := func() string { d, _ := s.getDialectAndKind(pathToURI(path)); return d }
+	if got := dialect(); got != "bazel" {
+		t.Fatalf("without a marker: %s", got)
+	}
+	createTestFile(t, base, ".buckconfig", "")
+	if got := dialect(); got != "bazel" {
+		t.Errorf("a request looked at the disk again: %s", got)
+	}
+	if got := editorDialect(t, s, path); got != "buck2" || dialect() != got {
+		t.Errorf("new marker: diagnostics %s, others %s", got, dialect())
+	}
+	if err := os.Remove(filepath.Join(base, ".buckconfig")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lspCall(t, s, "workspace/didChangeWatchedFiles", map[string]any{
+		"changes": []map[string]any{{"uri": pathToURI(filepath.Join(base, ".buckconfig")), "type": 3}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := dialect(); got != "bazel" {
+		t.Errorf("after the report: %s", got)
+	}
+}
+
+// The path of a document that is not a local file says nothing about local markers.
+func TestDialectMarkersOnlyForLocalDocuments(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, ".buckconfig", "")
+	t.Chdir(base)
+	s, _ := projectServer(t)
+	remote := "vscode-vfs://host" + strings.TrimPrefix(pathToURI(filepath.Join(base, "BUILD")), "file://")
+	for _, uri := range []string{"untitled:a.bzl", "a.bzl", remote} {
+		if got, _ := s.getDialectAndKind(uri); got != "bazel" {
+			t.Errorf("%s: %s", uri, got)
+		}
+	}
+	if got := editorFormat(t, s, remote, dialectBuildSource); got == dialectBuildSource {
+		t.Error("a remote document follows a local marker")
 	}
 }
 
@@ -395,6 +538,19 @@ func TestDialectConfigMissingFile(t *testing.T) {
 		if got := messages(t, out); len(got) != 1 || !strings.Contains(got[0], name) || !strings.Contains(got[0], "SKY_CONFIG") {
 			t.Errorf("messages = %q", got)
 		}
+		if class := classify(s.classifier, filepath.Join(base, "a.bzl")); !class.Unsure {
+			t.Error("the dialect is certain although the file might say another one")
+		}
+	}
+}
+
+// Without an answer to which file applies, there may be a table that nobody read.
+func TestDialectConfigSearchFails(t *testing.T) {
+	base := t.TempDir()
+	s, _ := projectServer(t)
+	s.dialects.find = func(string) (lintconfig.Source, error) { return lintconfig.Source{}, errors.New("denied") }
+	if class := classify(s.classifier, filepath.Join(base, "a.bzl")); class.Dialect != "bazel" || !class.Unsure {
+		t.Errorf("%+v, want an unsure Bazel", class)
 	}
 }
 

@@ -27,7 +27,8 @@ indexing uses the same classifier for files it already discovers. Classifying
 a new extension does not add that extension to workspace discovery.
 
 `lsp.NewProjectServer(onExit, provider, logger)` is what `skyls` runs. It classifies
-by the `[dialect]` table of each project's `sky.toml`. See `dialect_config.go`.
+by the `[dialect]` table of each project's `sky.toml`, and by marker files such as
+`.buckconfig`. See `dialect_config.go`.
 
 ## Lint configuration
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
@@ -118,7 +119,11 @@ func (s *Server) refreshLintConfig(ctx context.Context, params json.RawMessage) 
 }
 
 func isLintConfigURI(uri string) bool {
-	return strings.HasPrefix(uri, "file://") && lintconfig.IsConfigName(filepath.Base(uriToPath(uri)))
+	return strings.HasPrefix(uri, "file://") && isConfigOrMarker(filepath.Base(uriToPath(uri)))
+}
+
+func isConfigOrMarker(name string) bool {
+	return lintconfig.IsConfigName(name) || choice.IsMarkerName(name)
 }
 
 func (s *Server) configChangedLocked(ctx context.Context) {
