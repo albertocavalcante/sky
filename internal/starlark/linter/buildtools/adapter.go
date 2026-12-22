@@ -206,32 +206,19 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 		}
 	}
 
-	// Buildtools treats keyword argument names as provider uses. A shared
-	// insertion may contain both false and real names, so withhold the entire
-	// insertion when any of its findings is a keyword.
-	var keywordStarts map[int]bool
-	if strings.HasPrefix(name, "native-") {
-		keywordStarts = make(map[int]bool)
-		build.Walk(pristine, func(expr build.Expr, _ []build.Expr) {
-			call, ok := expr.(*build.CallExpr)
-			if !ok {
-				return
-			}
-			for _, arg := range call.List {
-				if a, ok := arg.(*build.AssignExpr); ok && a.Op == "=" {
-					if id, ok := a.LHS.(*build.Ident); ok {
-						start, _ := id.Span()
-						keywordStarts[start.Byte] = true
-					}
-				}
-			}
-		})
+	// Buildtools treats keyword argument names, and the names that a load takes
+	// from the other file, as uses of a global. A shared load insertion may
+	// contain both false and real names, so withhold the entire insertion when
+	// any of its findings is false.
+	var falseUses map[int]bool
+	if strings.HasPrefix(name, "native-") || name == "package-name" || name == "repository-name" {
+		falseUses = nonUses(pristine)
 	}
-	hasKeywordFinding := false
-	if keywordStarts != nil {
+	sharedFixUnsafe := false
+	if insertsLoad(name) {
 		for _, f := range found {
-			if f != nil && keywordStarts[f.Start.Byte] {
-				hasKeywordFinding = true
+			if f != nil && falseUses[f.Start.Byte] {
+				sharedFixUnsafe = true
 			}
 		}
 	}
@@ -243,14 +230,14 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 	var fixes *fixSynthesizer
 	var findings []linter.Finding
 	for _, lf := range found {
-		if lf == nil || facts.disabledAt(lf.Start.Line) || (strings.HasPrefix(name, "native-") && keywordStarts[lf.Start.Byte]) {
+		if lf == nil || facts.disabledAt(lf.Start.Line) || falseUses[lf.Start.Byte] {
 			continue
 		}
 		finding := convertFinding(lf, name)
 		if name == "integer-division" {
 			finding.Message = integerDivisionMessage
 		}
-		if len(lf.Replacement) > 0 && !hasKeywordFinding && nativeSafe && safeWarningFix(pristine, content, name, lf) {
+		if len(lf.Replacement) > 0 && !sharedFixUnsafe && nativeSafe && safeWarningFix(pristine, content, name, lf) {
 			if fixes == nil {
 				fixes = newFixSynthesizer(tree, facts, orig, tree.Stmt)
 			}
@@ -263,6 +250,33 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 
 // integerDivisionMessage replaces upstream's claim that "/" is deprecated.
 const integerDivisionMessage = `"/" is float division, also between two integers. Use "//" if the result must be an integer.`
+
+// nonUses returns the start offsets of the identifiers that name a keyword
+// argument or the symbol a load takes from the other file.
+func nonUses(tree *build.File) map[int]bool {
+	starts := make(map[int]bool)
+	add := func(id *build.Ident) {
+		start, _ := id.Span()
+		starts[start.Byte] = true
+	}
+	build.Walk(tree, func(expr build.Expr, _ []build.Expr) {
+		switch x := expr.(type) {
+		case *build.LoadStmt:
+			for _, from := range x.From {
+				add(from)
+			}
+		case *build.CallExpr:
+			for _, arg := range x.List {
+				if a, ok := arg.(*build.AssignExpr); ok && a.Op == "=" {
+					if id, ok := a.LHS.(*build.Ident); ok {
+						add(id)
+					}
+				}
+			}
+		}
+	})
+	return starts
+}
 
 // nativeFixSafe checks once per warning pass, not once per finding. Only
 // native members reported by this rule can be rewritten by its shared fix.

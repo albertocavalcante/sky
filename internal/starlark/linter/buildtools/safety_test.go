@@ -1,6 +1,7 @@
 package buildtools
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -835,5 +836,44 @@ func TestRepositoryRuleBindingCollisionWithholdsFix(t *testing.T) {
 	const safe = "def f():\n    native.http_archive(name = \"x\")\n"
 	if fixes := fixesOf(t, allRulesDriver(t), "defs.bzl", safe, "http-archive"); len(fixes) != 1 || fixes[0] == nil {
 		t.Errorf("safe fix withheld: %v", fixes)
+	}
+}
+
+// The name a load takes from another file, and the name of a keyword
+// argument, do not use the global of that name.
+func TestLoadedAndKeywordNamesAreNotUses(t *testing.T) {
+	for _, tc := range []struct {
+		rule, src string
+		want      int
+	}{
+		{"native-cc-info", "load(\"@rules_cc//cc/common:cc_info.bzl\", MyInfo = \"CcInfo\")\n\nX = MyInfo\n", 0},
+		{"native-java-info", "load(\":x.bzl\", MyInfo = \"JavaInfo\")\n\nX = MyInfo\n", 0},
+		{"native-cc-common", "load(\":x.bzl\", my_common = \"cc_common\")\n\nX = my_common\n", 0},
+		{"native-java-common", "load(\":x.bzl\", my_common = \"java_common\")\n\nX = my_common\n", 0},
+		{"package-name", "load(\":x.bzl\", _P = \"PACKAGE_NAME\")\n\nX = _P\n", 0},
+		{"repository-name", "load(\":x.bzl\", _R = \"REPOSITORY_NAME\")\n\nX = _R\n", 0},
+		{"package-name", "X = f(PACKAGE_NAME = 2)\n", 0},
+		{"repository-name", "X = f(REPOSITORY_NAME = 2)\n", 0},
+		{"package-name", "X = f(PACKAGE_NAME = PACKAGE_NAME)\n", 1},
+	} {
+		if got := len(fixesOf(t, allRulesDriver(t), "defs.bzl", tc.src, tc.rule)); got != tc.want {
+			t.Errorf("%s: %d findings, want %d in:\n%s", tc.rule, got, tc.want, tc.src)
+		}
+	}
+	const src = "X = f(PACKAGE_NAME = PACKAGE_NAME)\n"
+	if got, want := fixOne(t, "defs.bzl", src, "package-name"), "X = f(PACKAGE_NAME = native.package_name())\n"; got != want {
+		t.Errorf("fixed = %q, want %q", got, want)
+	}
+}
+
+// An aliased provider load used to make --fix fail for the whole file.
+func TestAliasedProviderLoadDoesNotBlockOtherFixes(t *testing.T) {
+	const src = "load(\"@rules_cc//cc/common:cc_info.bzl\", RulesCcInfo = \"CcInfo\")\n\ndef f(d):\n    return d[RulesCcInfo], PACKAGE_NAME\n"
+	result, _, err := allRulesDriver(t).FixContent(context.Background(), "defs.bzl", []byte(src), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(result.FixedContent), strings.Replace(src, "PACKAGE_NAME", "native.package_name()", 1); got != want {
+		t.Errorf("fixed =\n%s\nwant\n%s", got, want)
 	}
 }
