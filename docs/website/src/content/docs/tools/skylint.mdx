@@ -62,9 +62,9 @@ default = "buck2"
 
 The dialects are `bazel`, `buck2` and `starlark`. The flag wins over the
 configuration. Neither changes a file whose name belongs to one tool, such as
-`MODULE.bazel` or `BUCK`. The configuration can also choose by path, and it applies
-when `.skylint.json` or `--config` selects the rules: see
-[Dialect configuration](/sky/reference/configuration/#dialect-configuration).
+`MODULE.bazel` or `BUCK`. The configuration can also choose by path. When
+`.skylint.json` or `--config` selects the rules, only a table in `sky.toml` counts, not
+one in `config.sky`: see [Dialect configuration](/sky/reference/configuration/#dialect-configuration).
 
 ## Output Formats
 

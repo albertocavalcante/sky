@@ -174,14 +174,20 @@ the names or rules of a build tool. The first of these that has an answer decide
 | 5 | The file name, as without a configuration | `.bzl` and `BUILD` are Bazel's, `.star` is plain Starlark |
 
 Because of the first step, `--dialect=buck2 .` is safe in a repository that also
-has Bazel files: `MODULE.bazel` stays Bazel's.
+has Bazel files: `MODULE.bazel` stays Bazel's. If you name such a file on the
+command line, a note on stderr says that the flag does not apply to it.
 
 | Names that a choice changes | Names that keep their tool |
 | --------------------------- | -------------------------- |
 | `*.bzl` | `*.scl`, `*.bxl`, `BUCK`, `Tiltfile` |
 | `BUILD`, `*.BUILD`, `BUILD.<word>` | `BUILD.bazel` and every other name that ends in `.bazel`, `WORKSPACE`, `*.plz` |
 | `*.star`, `*.starlark`, `*.sky` | `*_test.star`, `test_*.star` and `conftest.star` (skytest), `config.sky` and `sky.star`, `*.bara.sky` |
-| Other files named on the command line, such as `TARGETS` | `*.skyi`, `*.axl`, `*.ipd`, `*.pconf`, `*.pinc`, `*.mpconf` |
+| Other files named on the command line, such as `notes.txt` | `*.skyi`, `*.axl`, `*.ipd`, `*.pconf`, `*.pinc`, `*.mpconf` |
+
+With `buck2`, files named `BUILD`, `TARGETS`, `BUCK.<word>` or `TARGETS.<word>` are
+build files like `BUCK`, and any other file is checked like a `.bzl` file. Sky does
+not read the `[buildfile]` names in `.buckconfig`, and a search through a directory
+does not find `TARGETS`: name it on the command line.
 
 ### Path patterns
 
@@ -196,7 +202,12 @@ has Bazel files: `MODULE.bazel` stays Bazel's.
 - Rules are tried from top to bottom, and the first match wins. Put the narrow
   rules first.
 - Use `/` on every system, also on Windows. A `\` in a pattern is an error, and so
-  are `..`, an absolute path and an unknown dialect. Letter case matters.
+  are `..`, an absolute path and an unknown dialect.
+- A pattern that ends in the plain name of a file that keeps another tool, such as
+  `BUCK` with `use = "bazel"`, is an error, because the rule would do nothing. For a
+  directory of that name, write `BUCK/`. A wildcard may match such files.
+- Letter case matters, also where the file system ignores it, as on most Macs and on
+  Windows. A rule for `Lib` does not match files that you name as `lib/a.bzl`.
 
 In `config.sky`:
 
@@ -215,9 +226,17 @@ def configure():
 Both tools read files only, not standard input, so there is no file name to give
 for piped text.
 
-skylint uses these dialects also when `.skylint.json` or `--config` selects its
-rules. It therefore reads the unified configuration in that case too, and stops if
-that file is not valid.
+### With `.skylint.json` or `--config`
+
+A JSON file selects the lint rules, but it says nothing about dialects. skylint then
+reads the `[dialect]` table from `sky.toml`:
+
+- If `sky.toml` is not valid, skylint stops. Before this table existed, it ignored
+  the file. This is the only change for projects without the flag and the table.
+- skylint does not run `config.sky` or `sky.star` in this case. If the text of that
+  file contains `dialect`, a note says that its dialects are not used. Use the flag,
+  or replace the file by a `sky.toml`.
+- With `--dialect`, skylint reads neither file.
 
 <Aside type="caution" title="Only skycheck and skylint use this table">
 The editor (skyls), skyfmt and the other tools accept a file with `[dialect]`, but
@@ -230,7 +249,8 @@ tracks the other tools.
 <Aside type="caution" title="Older versions of Sky">
 Every Sky tool from before this table that reads the configuration refuses the whole
 file with `unknown key "dialect"`. That includes skytest, and the editor, which then
-uses its default lint rules. Update them all before you add the table. Until then, use the flag.
+uses its default lint rules. Update them all before you add the table. Until then, pass the flag to the tools that
+you have updated.
 </Aside>
 
 ## TOML Configuration Reference

@@ -1,17 +1,21 @@
 package skylint
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
@@ -132,19 +136,30 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writef(stderr, "skylint: working directory: %v\n", err)
 		return exitError
 	}
-	project, projectPath, err := loader.DiscoverConfig(cwd)
+	config, source, project, err := loadLintConfig(configFlag, cwd)
 	if err != nil {
 		cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
 		return exitError
 	}
-	config, configSource, err := loadLintConfig(configFlag, cwd, project)
-	if err != nil {
-		cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
-		return exitError
+	configSource := source.Path
+	var table skyconfig.DialectConfig
+	tablePath := configSource
+	if project != nil {
+		table = project.Dialect
+	} else if source.JSON && dialectFlag == "" {
+		// The dialects describe the files, not the rules, so they also apply when
+		// a JSON file selects the rules.
+		var note string
+		table, tablePath, note, err = staticDialects(cwd)
+		if err != nil {
+			cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
+			return exitError
+		}
+		if note != "" {
+			cli.Writef(stderr, "skylint: %s\n", note)
+		}
 	}
-	// The dialects describe the files, not the rules, so they also apply when a
-	// JSON file selects the rules.
-	dialects, err := choice.New(dialectFlag, project.Dialect, projectPath)
+	dialects, err := choice.New(dialectFlag, table, tablePath)
 	if err != nil {
 		cli.Writef(stderr, "skylint: %v\n", err)
 		return exitError
@@ -235,6 +250,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fail := func(_ *linter.Result, prefix string, err error) int {
 		cli.Writef(stderr, "skylint: %s%v\n", prefix, err)
 		return exitError
+	}
+
+	if note := dialects.FlagNote(paths); note != "" {
+		cli.Writef(stderr, "skylint: %s\n", note)
 	}
 
 	// Create driver and run linter
@@ -374,19 +393,52 @@ func hintFor(err error) string {
 	return ""
 }
 
-// loadLintConfig reads the explicit JSON config, or else the .skylint.json for dir,
-// or else takes the rules of project, the unified config for dir.
-func loadLintConfig(path, dir string, project *skyconfig.Config) (*linter.Config, string, error) {
-	if path != "" {
-		cfg, err := linter.LoadConfig(path)
-		return cfg, path, err
+// loadLintConfig reads the explicit JSON config, or the one of the project. It also
+// returns the unified config if the rules come from it, and nil otherwise.
+func loadLintConfig(path, dir string) (*linter.Config, lintconfig.Source, *skyconfig.Config, error) {
+	source := lintconfig.Source{Path: path, JSON: true}
+	if path == "" {
+		var err error
+		if source, err = lintconfig.Find(dir); err != nil {
+			return nil, source, nil, err
+		}
 	}
-	source, err := lintconfig.Find(dir)
+	var project *skyconfig.Config
+	rules, err := source.Load(func(path string) (*skyconfig.Config, error) {
+		var err error
+		project, err = loader.LoadConfig(path)
+		return project, err
+	})
+	return rules, source, project, err
+}
+
+// staticDialects returns the [dialect] table of the unified config for dir and the
+// path of that file, when a JSON file selects the rules. It never runs a Starlark
+// config. The note tells about a table that is not used. Only a TOML config that is
+// not valid is an error: a fix for the wrong dialect would damage files.
+func staticDialects(dir string) (table skyconfig.DialectConfig, path, note string, err error) {
+	paths, err := skyconfig.FindConfigs(dir)
 	if err != nil {
-		return nil, "", err
+		return table, "", "", err
 	}
-	cfg, err := source.Load(func(string) (*skyconfig.Config, error) { return project, nil })
-	return cfg, source.Path, err
+	for _, found := range paths {
+		if filepath.Ext(found) != ".toml" {
+			// A Starlark config cannot load other files, so the key is in its text.
+			if text, err := filekind.ReadRegularFile(found); err == nil && bytes.Contains(text, []byte("dialect")) {
+				note = fmt.Sprintf("note: a JSON file selects the lint rules, so %s is not run and its dialects are not used (use --dialect, or replace it by a sky.toml)", found)
+			}
+			continue
+		}
+		if info, err := os.Stat(found); os.IsNotExist(err) || err == nil && !info.Mode().IsRegular() {
+			continue // it holds no table: a wrong SKY_CONFIG, for example
+		}
+		project, err := skyconfig.LoadStaticConfig(found)
+		if err != nil {
+			return table, "", "", err
+		}
+		table, path = project.Dialect, found
+	}
+	return table, path, note, nil
 }
 
 // exitCodeFor maps lint results to a process exit code.

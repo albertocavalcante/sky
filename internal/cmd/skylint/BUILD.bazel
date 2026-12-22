@@ -10,6 +10,7 @@ go_library(
         "//internal/skyconfig",
         "//internal/skyconfig/loader",
         "//internal/starlark/dialects/choice",
+        "//internal/starlark/filekind",
         "//internal/starlark/linter",
         "//internal/starlark/linter/buildtools",
         "//internal/starlark/linter/lintconfig",
@@ -33,7 +34,6 @@ go_test(
     ],
     embed = [":skylint"],
     deps = [
-        "//internal/skyconfig/loader",
         "//internal/starlark/linter",
         "//internal/starlark/tester",
     ],
