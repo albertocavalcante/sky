@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"bytes"
 	"regexp"
 	"slices"
 	"strings"
@@ -71,6 +72,10 @@ type SuppressionParser struct {
 // parsed syntax tree (which may be nil) to resolve what an own-line comment
 // applies to.
 func NewSuppressionParserForFile(content []byte, file *build.File) *SuppressionParser {
+	// Most files have no directive.
+	if !bytes.Contains(content, []byte("skylint:")) {
+		return &SuppressionParser{}
+	}
 	source := string(content)
 	lines := strings.Split(source, "\n")
 

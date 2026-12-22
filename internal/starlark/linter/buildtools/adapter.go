@@ -3,18 +3,16 @@ package buildtools
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"github.com/bazelbuild/buildtools/build"
 	"github.com/bazelbuild/buildtools/warn"
 
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
-	"github.com/albertocavalcante/sky/internal/starlark/printer"
 )
 
 // AllRules returns all buildtools lint rules wrapped as linter.Rule
@@ -30,11 +28,10 @@ func wrapRules(keep func(string) bool) []*linter.Rule {
 		slices.Collect(maps.Keys(warn.RuleWarningMap)),
 	)
 	slices.Sort(names)
-	cache := &treeCache{}
 	var rules []*linter.Rule
 	for _, name := range slices.Compact(names) {
 		if keep(name) {
-			rules = append(rules, newRule(name, cache))
+			rules = append(rules, newRule(name))
 		}
 	}
 	return rules
@@ -58,6 +55,9 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 			if insertsLoad(name) {
 				return mappedExternalFindings(f, readFile, fn)
 			}
+			if name == "deprecated-function" {
+				readFile = onlyDeprecated(readFile)
+			}
 			fileReader := warn.NewFileReader(readFile)
 			if name == "unnamed-macro" {
 				return unnamedMacroFindings(f, fileReader, fn)
@@ -76,6 +76,21 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 		return findings
 	}
 }
+
+// onlyDeprecated leaves out the files that cannot have a deprecated function.
+// Upstream parses each file that it gets, and ignores a file that it cannot read.
+func onlyDeprecated(readFile func(string) ([]byte, error)) func(string) ([]byte, error) {
+	return func(name string) ([]byte, error) {
+		data, err := readFile(name)
+		// An escape in a docstring can hide the word.
+		if err == nil && !bytes.Contains(data, []byte("Deprecated")) && !bytes.ContainsRune(data, '\\') {
+			return nil, errNotDeprecated
+		}
+		return data, err
+	}
+}
+
+var errNotDeprecated = errors.New("no deprecated function")
 
 // insertsLoad reports whether a rule's fix loads a symbol, and rewrites
 // native.<symbol> to <symbol>.
@@ -128,7 +143,7 @@ var portableWarnings = map[string]bool{
 // allows it, as an extension: see builtins.Environment.RebindGlobals.
 var exceptDialects = map[string][]string{"redefined-variable": {"buck2"}}
 
-func newRule(name string, cache *treeCache) *linter.Rule {
+func newRule(name string) *linter.Rule {
 	var dialects []string
 	if !portableWarnings[name] {
 		dialects = []string{"bazel"}
@@ -144,7 +159,11 @@ func newRule(name string, cache *treeCache) *linter.Rule {
 		Dialects:          dialects,
 		ExceptDialects:    exceptDialects[name],
 		Run: func(pass *linter.Pass) (any, error) {
-			findings, err := runWarning(cache, pass.File, pass.Content, name, buildtoolsCheck(name, pass.ReadFile))
+			state := linter.Shared(pass, func() *fileState { return newFileState(pass.File, pass.Content) })
+			if !state.canReport(name) {
+				return nil, nil
+			}
+			findings, err := runWarning(state, name, buildtoolsCheck(name, pass.ReadFile))
 			if err != nil {
 				return nil, err
 			}
@@ -172,14 +191,20 @@ func newRule(name string, cache *treeCache) *linter.Rule {
 // (pristine): buildtools checks edit the tree they are given while
 // detecting findings. Load insertion adds a nil placeholder statement, and
 // attr-cfg shifts a call's arguments in place.
-func runWarning(cache *treeCache, pristine *build.File, content []byte, name string, check func(*build.File) []*warn.LinterFinding) ([]linter.Finding, error) {
-	scratch, err := cache.get(pristine, content)
+func runWarning(state *fileState, name string, check func(*build.File) []*warn.LinterFinding) ([]linter.Finding, error) {
+	stats.checks.Add(1)
+	tree, err := state.takeTree()
 	if err != nil {
 		return nil, fmt.Errorf("parsing for %s: %w", name, err)
 	}
-	defer cache.put(scratch)
-	tree := scratch.file
-	orig := slices.Clone(tree.Stmt)
+	stmts, orig := tree.Stmt, state.orig
+	defer func() {
+		// The nil placeholders of load insertion live in a new statement list
+		// and are dropped by restoring the parsed one.
+		tree.Stmt = stmts
+		state.returnTree(tree)
+	}()
+	pristine, content := state.pristine, state.content
 	// buildtools attr-cfg removes an argument through a shallow copy of the
 	// call, mutating the original backing slice. Save its slots so the fix
 	// verifier sees the unmodified tree.
@@ -210,6 +235,9 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 			copy(call.List, args)
 		}
 	}
+	if len(found) == 0 {
+		return nil, nil
+	}
 
 	// Buildtools treats keyword argument names, the names that a load takes
 	// from the other file, and lambda parameters as uses of a global. A shared
@@ -217,7 +245,7 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 	// entire insertion when any of its findings is false.
 	var falseUses map[int]bool
 	if insertsLoad(name) || name == "package-name" || name == "repository-name" {
-		falseUses = nonUses(pristine)
+		falseUses = state.falseUses()
 	}
 	sharedFixUnsafe := false
 	if insertsLoad(name) {
@@ -227,7 +255,7 @@ func runWarning(cache *treeCache, pristine *build.File, content []byte, name str
 			}
 		}
 	}
-	facts := newFileFacts(pristine, content, name)
+	facts := newFileFacts(state, name)
 	bindingsSafe := true
 	if insertsLoad(name) {
 		bindingsSafe = nativeFixSafe(pristine, found)
@@ -506,173 +534,6 @@ func keywordOr(arg build.Expr, name string) bool {
 	}
 	id, ok := assign.LHS.(*build.Ident)
 	return ok && id.Name == name
-}
-
-// treeCache hands each check a private parse of the file. A check that
-// leaves its tree as parsed passes it on to the next check, which saves a
-// parse per check. Every expression slot of the tree and its formatted text
-// are recorded when it is parsed; a check that changed a slot (attr-cfg
-// does) or anything that formatting shows causes a fresh parse for the next
-// check. Fixes do not rely on this: the statements a fix replaces
-// are compared with the shared tree's.
-//
-// A nil cache parses for every check. The cache is safe for concurrent use:
-// a check takes the tree out of the cache, so checks running at the same
-// time never share one.
-type treeCache struct {
-	mu    sync.Mutex
-	entry *scratchTree
-}
-
-type scratchTree struct {
-	file      *build.File
-	content   []byte
-	stmts     []build.Expr // the statement list as parsed
-	slots     []slotValue
-	formatted []byte // the tree formatted as parsed
-}
-
-// stats counts the adapter's expensive operations, so tests can check that
-// the work grows linearly without relying on wall-clock time.
-var stats struct {
-	parses atomic.Int64 // parses of a file for a check
-	fixes  atomic.Int64 // fix computations (findings that share an edit list share one)
-}
-
-type slotValue struct {
-	slot  *build.Expr
-	value build.Expr
-}
-
-func (c *treeCache) get(pristine *build.File, content []byte) (*scratchTree, error) {
-	var e *scratchTree
-	if c != nil {
-		c.mu.Lock()
-		e, c.entry = c.entry, nil
-		c.mu.Unlock()
-	}
-	if e == nil || e.file.Type != pristine.Type || e.file.Path != pristine.Path || !bytes.Equal(e.content, content) {
-		tree, err := parseAs(pristine.Type, pristine.Path, content)
-		if err != nil {
-			return nil, err
-		}
-		stats.parses.Add(1)
-		e = &scratchTree{file: tree, content: bytes.Clone(content), stmts: tree.Stmt}
-		build.WalkPointers(tree, func(x *build.Expr, _ []build.Expr) {
-			e.slots = append(e.slots, slotValue{x, *x})
-		})
-		e.formatted = printer.FormatWithoutRewriting(tree)
-	}
-	e.file.Pkg, e.file.Label, e.file.WorkspaceRoot = pristine.Pkg, pristine.Label, pristine.WorkspaceRoot
-	return e, nil
-}
-
-// put keeps e for the next check if the last check left it as parsed. The
-// nil placeholder statements of load insertion live in a new statement list
-// and are dropped by restoring the parsed one.
-func (c *treeCache) put(e *scratchTree) {
-	if c == nil {
-		return
-	}
-	e.file.Stmt = e.stmts
-	for _, s := range e.slots {
-		if *s.slot != s.value {
-			return
-		}
-	}
-	// An edit that leaves every slot in place (a name, a string value, a
-	// comment or a load symbol changed in place) shows in the formatted text.
-	if !bytes.Equal(printer.FormatWithoutRewriting(e.file), e.formatted) {
-		return
-	}
-	c.mu.Lock()
-	c.entry = e
-	c.mu.Unlock()
-}
-
-// fileFacts holds what one rule's findings need to know about the file,
-// computed once per rule and only when needed.
-type fileFacts struct {
-	pristine *build.File
-	content  []byte
-	rule     string
-
-	disabled   [][2]int // line ranges where a buildifier comment disables rule
-	suppressor *linter.SuppressionParser
-	natives    map[string]bool
-}
-
-func newFileFacts(pristine *build.File, content []byte, rule string) *fileFacts {
-	return &fileFacts{
-		pristine: pristine,
-		content:  content,
-		rule:     rule,
-		disabled: disabledLines(pristine, content, rule),
-	}
-}
-
-// disabledLines returns the line ranges of the nodes whose comments disable
-// rule, with the same matching and extent as warn.DisabledWarning, which
-// buildifier calls once per finding.
-func disabledLines(f *build.File, content []byte, rule string) [][2]int {
-	if !bytes.Contains(bytes.ToLower(content), []byte("disable=")) {
-		return nil
-	}
-	var ranges [][2]int
-	build.Walk(f, func(expr build.Expr, _ []build.Expr) {
-		if expr == nil || !warn.HasDisablingComment(expr, rule) {
-			return
-		}
-		start, end := expr.Span()
-		comments := expr.Comment()
-		if len(comments.Before) > 0 {
-			start, _ = comments.Before[0].Span()
-		}
-		if len(comments.After) > 0 {
-			_, end = comments.After[len(comments.After)-1].Span()
-		}
-		ranges = append(ranges, [2]int{start.Line, end.Line})
-	})
-	return ranges
-}
-
-func (f *fileFacts) disabledAt(line int) bool {
-	for _, r := range f.disabled {
-		if r[0] <= line && line <= r[1] {
-			return true
-		}
-	}
-	return false
-}
-
-// suppressedIn reports whether the rule is suppressed on any line in
-// [from, to], by a buildifier comment or a skylint suppression comment.
-func (f *fileFacts) suppressedIn(from, to int) bool {
-	if f.suppressor == nil {
-		f.suppressor = linter.NewSuppressionParserForFile(f.content, f.pristine)
-	}
-	for line := from; line <= to; line++ {
-		if f.disabledAt(line) || f.suppressor.IsSuppressed(linter.Finding{Line: line, Rule: f.rule}) {
-			return true
-		}
-	}
-	return false
-}
-
-// nativeRefs returns the names used as native.<name> in the file. The
-// native-* fixes rewrite native.<name> to <name>, which then needs a load.
-func (f *fileFacts) nativeRefs() map[string]bool {
-	if f.natives == nil {
-		f.natives = make(map[string]bool)
-		build.Walk(f.pristine, func(expr build.Expr, _ []build.Expr) {
-			if dot, ok := expr.(*build.DotExpr); ok {
-				if x, ok := dot.X.(*build.Ident); ok && x.Name == "native" {
-					f.natives[dot.Name] = true
-				}
-			}
-		})
-	}
-	return f.natives
 }
 
 // rewritesComments reports whether the rule's fixes reword comments
