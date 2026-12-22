@@ -3,6 +3,7 @@ package buildtools
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -52,6 +53,7 @@ func TestLoadFixPreservesFormattedOrder(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, src string }{
 		{"repository order", "load(\"@bazel_skylib//lib:paths.bzl\", \"paths\")\n\ncc_library(\n    name = paths.basename(\"a/x\"),\n)\n"},
+		{"double not", "load(\"@bazel_skylib//lib:paths.bzl\", \"paths\")\n\ncc_library(\n    name = paths.basename(\"a/x\"),\n    linkstatic = not not \"é\" in \"é\",\n)\n"},
 		{"comments and local load", "# preserve the paths load\nload(\"@bazel_skylib//lib:paths.bzl\", \"paths\")\nload(\":local.bzl\", \"local\")  # preserve local\n\ncc_library(\n    name = paths.basename(\"a/x\"),\n)\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -163,6 +165,53 @@ func TestChecksDoNotEditTheSharedTree(t *testing.T) {
 	}
 	if after := string(build.FormatWithoutRewriting(f)); after != before {
 		t.Errorf("tree changed:\n%s\nwant\n%s", after, before)
+	}
+}
+
+// TestFixesRestorePrintedTrees checks that printing, which edits a tree for a
+// moment, leaves no trace in the shared tree or in the check's own tree.
+func TestFixesRestorePrintedTrees(t *testing.T) {
+	const src = "load(\"a.bzl\", \"é\")\n\n" +
+		"def f(a, b):\n    s = 'é'\n    if not not a in b:\n        return 1 / 2\n    return 3 / 4\n\n" +
+		"x = not not a in '''b\r\n'''\n"
+	const rule = "integer-division"
+	parsed := func() *build.File {
+		f, err := build.Parse("defs.bzl", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+
+	tree, s, found := synthFor(t, "defs.bzl", src, rule, checkFor(t, rule))
+	if len(found) != 2 {
+		t.Fatalf("got %d findings, want 2", len(found))
+	}
+	for _, lf := range found {
+		if s.replacement(lf.Replacement) == nil {
+			t.Errorf("no fix for %q", lf.Message)
+		}
+		if _, status := s.fullEdit(lf.Replacement); status != editReady {
+			t.Errorf("full edit status %d for %q", status, lf.Message)
+		}
+	}
+	if !reflect.DeepEqual(tree, parsed()) {
+		t.Error("the check's tree changed")
+	}
+	if !reflect.DeepEqual(s.facts.pristine, parsed()) {
+		t.Error("the shared tree changed")
+	}
+
+	// A check that changes nothing leaves its tree in the cache.
+	cache := &treeCache{}
+	before := opCounts()
+	for range 2 {
+		if _, err := runWarning(cache, parsed(), []byte(src), rule, checkFor(t, rule)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := opCounts().minus(before).parses; n != 1 {
+		t.Errorf("parsed %d times, want 1", n)
 	}
 }
 
@@ -324,6 +373,66 @@ var fixCases = []struct {
 		path: "defs.bzl",
 		src:  "\"\"\"Macros.\"\"\"\n\ndef m():\n    native.cc_library(name = \"x\")\n",
 		want: "\"\"\"Macros.\"\"\"\n\nload(\"@rules_cc//cc:cc_library.bzl\", \"cc_library\")\n\ndef m():\n    cc_library(name = \"x\")\n",
+	},
+	// Issue #386: buildtools escapes non-ASCII text and carriage returns when it
+	// requotes a string, and Starlark cannot load the escapes.
+	{
+		name: "requoted strings keep two-, three- and four-byte characters",
+		rule: "integer-division",
+		path: "defs.bzl",
+		src:  "def f():\n    s = 'é€😀'\n    return 1 / 2, s\n",
+		want: "def f():\n    s = \"é€😀\"\n    return 1 // 2, s\n",
+	},
+	{
+		name: "requoted multi-line string keeps CRLF",
+		rule: "integer-division",
+		path: "defs.bzl",
+		src:  "def f():\r\n    s = '''a\r\nb'''\r\n    return 1 / 2, s\r\n",
+		want: "def f():\r\n    s = \"\"\"a\r\nb\"\"\"\r\n    return 1 // 2, s\r\n",
+	},
+	{
+		name: "requoted multi-line string keeps CRLF in an LF file",
+		rule: "integer-division",
+		path: "defs.bzl",
+		src:  "def f():\n    s = '''a\r\nb'''\n    return 1 / 2, s\n",
+		want: "def f():\n    s = \"\"\"a\r\nb\"\"\"\n    return 1 // 2, s\n",
+	},
+	{
+		name: "requoted multi-line string keeps continued CRLF line",
+		rule: "integer-division",
+		path: "defs.bzl",
+		src:  "def f():\r\n    s = '''é\\\r\nb'''\r\n    return 1 / 2, s\r\n",
+		want: "def f():\r\n    s = \"\"\"é\\\r\nb\"\"\"\r\n    return 1 // 2, s\r\n",
+	},
+	{
+		name: "load keeps non-ASCII symbol",
+		rule: "load",
+		path: "BUILD",
+		src:  "load(\":defs.bzl\", \"a\", \"é\")\n\né(name = \"x\")\n",
+		want: "load(\":defs.bzl\", \"é\")\n\né(name = \"x\")\n",
+	},
+	// Issue #413: buildtools reads "not not a in b" as "(not (not a)) in b" and
+	// adds parentheses that change the meaning.
+	{
+		name: "double not in the statement around the fix",
+		rule: "integer-division",
+		path: "defs.bzl",
+		src:  "def f(a, b):\n    if not not a in b:\n        return 1 / 2\n",
+		want: "def f(a, b):\n    if not not a in b:\n        return 1 // 2\n",
+	},
+	{
+		name: "double not in an argument of the fixed call",
+		rule: "attr-non-empty",
+		path: "defs.bzl",
+		src:  "x = attr.label_list(non_empty = True, default = not not a in b)\n",
+		want: "x = attr.label_list(allow_empty = False, default = not not a in b)\n",
+	},
+	{
+		name: "double not around the fixed operator",
+		rule: "integer-division",
+		path: "defs.bzl",
+		src:  "x = not not a + 1 / 2 in b\n",
+		want: "x = not not a + 1 // 2 in b\n",
 	},
 }
 

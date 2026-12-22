@@ -10,6 +10,7 @@ import (
 	"github.com/bazelbuild/buildtools/warn"
 
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
+	"github.com/albertocavalcante/sky/internal/starlark/printer"
 )
 
 // A buildtools fix is a list of syntax tree edits, not text: each
@@ -169,7 +170,7 @@ func (s *fixSynthesizer) sortedLoadInsertion(start, end int, text string) (int, 
 		return start, end, text
 	}
 	original, err := parseAs(s.tree.Type, s.tree.Path, s.content)
-	if err != nil || !bytes.Equal(build.Format(original), s.content) {
+	if err != nil || !bytes.Equal(printer.Format(original), s.content) {
 		return start, end, text
 	}
 	modified := make([]byte, 0, len(s.content)+len(text))
@@ -180,7 +181,7 @@ func (s *fixSynthesizer) sortedLoadInsertion(start, end int, text string) (int, 
 	if err != nil {
 		return start, end, text
 	}
-	formatted := build.Format(fixed)
+	formatted := printer.Format(fixed)
 	for offset := 0; offset <= len(formatted)-len(line); {
 		i := bytes.Index(formatted[offset:], []byte(line))
 		if i < 0 {
@@ -451,7 +452,7 @@ func (s *fixSynthesizer) window(before build.Expr, stmts []build.Expr, after bui
 	if after == nil {
 		w.After = s.tree.After
 	}
-	text := string(build.FormatWithoutRewriting(w))
+	text := string(printer.FormatWithoutRewriting(w))
 	parsed, err := parseAs(s.tree.Type, "", []byte(text))
 	if err != nil || len(parsed.Stmt) != len(all) {
 		return window{}, false
@@ -758,7 +759,7 @@ func scanLiterals(src string) literals {
 }
 
 // formatEach formats every statement on its own. FormatWithoutRewriting is
-// used because build.Format rewrites (sorts, normalizes) the tree in place.
+// used because printer.Format rewrites (sorts, normalizes) the tree in place.
 func formatEach(t build.FileType, stmts []build.Expr) []string {
 	out := make([]string, len(stmts))
 	for i, stmt := range stmts {
@@ -768,12 +769,12 @@ func formatEach(t build.FileType, stmts []build.Expr) []string {
 }
 
 func formatStmts(t build.FileType, stmts []build.Expr) string {
-	return string(build.FormatWithoutRewriting(&build.File{Type: t, Stmt: stmts}))
+	return string(printer.FormatWithoutRewriting(&build.File{Type: t, Stmt: stmts}))
 }
 
 // commentsText formats file-level comments.
 func commentsText(t build.FileType, comments []build.Comment) string {
-	return string(build.FormatWithoutRewriting(&build.File{Type: t, Comments: build.Comments{After: comments}}))
+	return string(printer.FormatWithoutRewriting(&build.File{Type: t, Comments: build.Comments{After: comments}}))
 }
 
 // parseAs parses data as a file of type t. The buildtools parser does not

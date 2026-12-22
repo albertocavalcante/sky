@@ -7,7 +7,6 @@ go_library(
         "engine_buildtools.go",
         "engine_cst.go",
         "formatter.go",
-        "nested_not.go",
         "semantic_guard.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/formatter",
