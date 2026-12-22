@@ -10,8 +10,12 @@ import (
 
 // TypesHint names the dialects that a user can choose for the file and that
 // accept type annotations, which are an extension and not in the Starlark spec,
-// or returns "".
+// or returns "". It names none for the build and package files of Buck2: they have
+// no types there, and no other tool reads them.
 func TypesHint(p builtins.EnvironmentProvider, path string) string {
+	if choice.Buck2BuildFile(path) {
+		return ""
+	}
 	var names []string
 	for _, name := range choice.Names() {
 		cl, err := choice.New(name, skyconfig.DialectConfig{}, "", nil)
