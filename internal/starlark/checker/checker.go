@@ -134,6 +134,9 @@ type Options struct {
 	// Buck2Escapes accepts the escapes in string literals that only Buck2 does.
 	Buck2Escapes bool
 
+	// RebindGlobals accepts more than one binding of a top-level name.
+	RebindGlobals bool
+
 	// Syntax lists constructs the host rejects in the file, reported as
 	// errors with code "rejected-syntax".
 	Syntax builtins.SyntaxRules
@@ -311,6 +314,9 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 				}
 				if ignored[e.Pos] {
 					continue
+				}
+				if c.opts.RebindGlobals && strings.HasPrefix(e.Msg, "cannot reassign ") {
+					continue // the resolver goes on with the first binding
 				}
 				d := Diagnostic{
 					Pos:      e.Pos,
@@ -738,8 +744,8 @@ func (c *Checker) findUnusedBindings(f *syntax.File) []Diagnostic {
 					if !skip[n] {
 						bindings[n] = false
 					}
-				} else if !stores[n] {
-					// This is a use (a plain store is not)
+				} else if !stores[n] && !(c.opts.RebindGlobals && loads[n]) {
+					// This is a use (a plain store or a valid second load is not)
 					uses[n.Name] = append(uses[n.Name], n)
 				}
 			case resolve.Free:

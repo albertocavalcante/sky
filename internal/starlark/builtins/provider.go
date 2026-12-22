@@ -212,6 +212,14 @@ type Environment struct {
 	// with allowToplevelRebinding(true).
 	GlobalReassign bool
 
+	// RebindGlobals permits rebinding a top-level name too, with any statement and
+	// also within one load. Unlike GlobalReassign, it does not change what a name
+	// means: a use sees every binding of the file, also a later one. Extension of
+	// starlark-rust, not in the Starlark spec: see collect_assign_ident in
+	// starlark-rust/starlark/src/eval/compiler/scope.rs of facebook/buck2 at
+	// 588f3e828a606321a670492562b4f4c7697f2201.
+	RebindGlobals bool
+
 	// TopLevelControl permits if and for statements outside functions, as in
 	// Buck2's .bzl files. Extension, not in the Starlark spec; starlark-go and
 	// starlark-rust have it by option. SyntaxRules.NoControl is for hosts that

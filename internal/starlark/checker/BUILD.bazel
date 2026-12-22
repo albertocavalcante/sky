@@ -27,6 +27,7 @@ go_test(
     name = "checker_test",
     srcs = [
         "annotation_test.go",
+        "buck2_rebinding_test.go",
         "checker_test.go",
         "control_test.go",
         "environment_test.go",

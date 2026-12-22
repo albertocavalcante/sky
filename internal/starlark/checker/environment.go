@@ -69,6 +69,7 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 	o.Predeclared = predeclared
 	o.Openness = max(o.Openness, env.Openness)
 	o.Buck2Escapes = o.Buck2Escapes || env.Buck2Escapes
+	o.RebindGlobals = o.RebindGlobals || env.RebindGlobals
 	o.Types = max(o.Types, env.Types)
 	if len(env.Namespaces) > 0 {
 		namespaces := maps.Clone(env.Namespaces)
