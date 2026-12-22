@@ -52,8 +52,8 @@ type File struct {
 	// FStrings are the f-strings that are not inside another one, in order.
 	FStrings []Literal
 
-	calls map[place]bool // the start of each call
-	ends  map[place]end  // of the fields: the "," or "]" that Src has for each
+	calls map[place]int32 // the start of each call, and the length of the prefix
+	ends  map[place]end   // of the fields: the "," or "]" that Src has for each
 }
 
 // end is where the expression of a field ends.
@@ -78,7 +78,7 @@ func rewrite(filename string, src []byte) (*File, []Literal, error) {
 	if !bytes.Contains(src, []byte(`f"`)) && !bytes.Contains(src, []byte(`f'`)) && !bytes.Contains(src, []byte(`fr"`)) && !bytes.Contains(src, []byte(`fr'`)) {
 		return &File{Src: src}, nil, nil
 	}
-	s := &scanner{filename: filename, src: src, line: 1, col: 1, calls: make(map[place]bool), ends: make(map[place]end)}
+	s := &scanner{filename: filename, src: src, line: 1, col: 1, calls: make(map[place]int32), ends: make(map[place]end)}
 	s.code(false)
 	if s.err != nil {
 		return nil, s.literals, s.err
@@ -91,7 +91,7 @@ func rewrite(filename string, src []byte) (*File, []Literal, error) {
 }
 
 // IsFString reports whether an f-string starts at a position.
-func (file *File) IsFString(pos syntax.Position) bool { return file.calls[placeOf(pos)] }
+func (file *File) IsFString(pos syntax.Position) bool { return file.calls[placeOf(pos)] > 0 }
 
 // Restore turns the calls in f, the syntax tree of Src, into nodes that do not
 // use the name "f". It reports an f-string where none can be.
@@ -118,10 +118,16 @@ func (file *File) Restore(f *syntax.File) error {
 		if !ok {
 			return true
 		}
-		if !left[placeOf(id.NamePos)] {
+		if left[placeOf(id.NamePos)] == 0 {
 			return true
 		}
 		delete(left, placeOf(id.NamePos))
+		if len(call.Args) == 1 {
+			// The scanner takes "1for" for one word. For the parser it is two.
+			if c, ok := call.Args[0].(*syntax.Comprehension); ok && wrong == nil {
+				wrong = syntax.Error{Pos: c.Clauses[0].(*syntax.ForClause).For, Msg: gotFor}
+			}
+		}
 		call.Fn = &syntax.Literal{Token: syntax.STRING, TokenPos: id.NamePos, Raw: `""`, Value: ""}
 		return true
 	})
@@ -161,7 +167,10 @@ func (file *File) assigned(target syntax.Expr) error {
 	return nil
 }
 
-const notHere = "an f-string is not allowed here"
+const (
+	notHere = "an f-string is not allowed here"
+	gotFor  = "got for, want '}' of the f-string"
+)
 
 // Explain returns an error of go.starlark.net for Src in the words of the source,
 // which has no calls and brackets around the expressions.
@@ -171,27 +180,36 @@ func (file *File) Explain(err error) error {
 		return err
 	}
 	at := placeOf(e.Pos)
-	for prefix := int32(1); prefix <= 2; prefix++ {
-		if file.calls[place{at.line, at.col - prefix}] {
+	for before := int32(1); before <= 3; before++ {
+		if length := file.calls[place{at.line, at.col - before}]; length > 0 && before <= length+1 {
 			// The error is about "f" or "fr", or the "(" behind it.
-			e.Pos.Col -= prefix
+			e.Pos.Col -= before
 			e.Msg = notHere
 			return e
 		}
 	}
-	if end, ok := file.ends[at]; ok {
-		_, want, found := strings.Cut(e.Msg, ", want ")
-		if found && (strings.HasPrefix(e.Msg, "got ','") || strings.HasPrefix(e.Msg, "got ']'")) {
-			e.Pos, e.Msg = end.pos, "got '"+string(end.char)+"' of the f-string, want "+want
-			return e
-		}
+	inside := slices.ContainsFunc(file.FStrings, func(l Literal) bool {
+		return placeOf(l.Pos).before(at) && at.before(placeOf(l.EndPos))
+	})
+	if !inside {
+		return e
 	}
-	for _, l := range file.FStrings {
-		if placeOf(l.Pos).before(at) && at.before(placeOf(l.EndPos)) {
-			if got, _, ok := strings.Cut(e.Msg, ", want ']'"); ok {
-				e.Msg = got + " in an f-string"
-			}
-		}
+	got, want, _ := strings.Cut(e.Msg, ", want ")
+	// The brackets and commas that the parser wants can be those of Src.
+	if strings.ContainsAny(want, "()[],") {
+		want = ""
+	}
+	if want != "primary expression" {
+		at.col-- // the parser gives the place behind the token
+	}
+	if end, ok := file.ends[at]; ok && (got == "got ','" || got == "got ']'") {
+		e.Pos, got = end.pos, "got '"+string(end.char)+"' of the f-string"
+	} else if want == "" {
+		got += " in an f-string"
+	}
+	e.Msg = got
+	if want != "" {
+		e.Msg += ", want " + want
 	}
 	return e
 }
@@ -208,7 +226,7 @@ type scanner struct {
 
 	depth    int // of f-strings
 	literals []Literal
-	calls    map[place]bool
+	calls    map[place]int32
 	ends     map[place]end
 	err      error
 }
@@ -289,7 +307,7 @@ func (s *scanner) code(field bool) bool {
 			}
 			word := string(s.src[start:s.pos])
 			if word == "for" && field && depth == 0 {
-				s.fail(start, "got for, want '}' of the f-string")
+				s.fail(start, gotFor)
 				return false
 			}
 			if quote := s.byteAt(s.pos); (quote == '"' || quote == '\'') && (word == "f" || word == "fr") {
@@ -354,7 +372,7 @@ func (s *scanner) skipString() bool {
 func (s *scanner) literal(start int) {
 	s.keep(start)
 	pos, quote := s.position(), s.pos
-	s.calls[placeOf(pos)] = true
+	s.calls[placeOf(pos)] = int32(quote - start)
 	quotes := s.quotes(quote)
 	if s.depth == 0 {
 		s.literals = append(s.literals, Literal{Start: start, Quote: quote, End: len(s.src), Pos: pos})
