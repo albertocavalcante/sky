@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -340,6 +341,55 @@ func TestDialectConfigFixesMatchSkylint(t *testing.T) {
 			}
 			if diff, stderr := lint("--fix", "--diff", "--dialect=bazel"); !strings.Contains(diff, "+load(") || strings.Contains(stderr, note) {
 				t.Errorf("--dialect=bazel: %s%s", diff, stderr)
+			}
+		})
+	}
+}
+
+// A .bzl file of Buck2 may have type annotations, also when only the project says that
+// it is Buck2's.
+func TestDialectConfigAnnotatedFiles(t *testing.T) {
+	const (
+		source     = "\"\"\"D.\"\"\"\n\nload(\":t.bzl\", \"T\")\n\ndef f(x: list[T]) -> str | None:\n    \"\"\"D.\"\"\"\n    return x\n"
+		notAllowed = "type annotations are not allowed"
+	)
+	for _, tc := range []struct {
+		name, content string
+		accepted      bool
+	}{
+		{"sky.toml", buck2Table, true},
+		{"sky.toml", "[[dialect.rules]]\npaths = [\"*.bzl\"]\nuse = \"buck2\"\n", true},
+		{".buckconfig", "", true},
+		{"MODULE.bazel", "", false},
+		{"sky.toml", "", false},
+	} {
+		t.Run(tc.name+" "+tc.content, func(t *testing.T) {
+			t.Setenv("SKY_CONFIG", "")
+			base := t.TempDir()
+			t.Chdir(base)
+			createTestFile(t, base, tc.name, tc.content)
+			createTestFile(t, base, "a.bzl", source)
+			s, _ := projectServer(t)
+			var editor []string
+			for _, d := range s.computeDiagnostics(t.Context(), pathToURI(filepath.Join(base, "a.bzl")), source) {
+				editor = append(editor, d.Message)
+			}
+			run := func(tool func(context.Context, []string, io.Reader, io.Writer, io.Writer) int) (int, string) {
+				var out bytes.Buffer
+				code := tool(t.Context(), []string{"a.bzl"}, nil, &out, &out)
+				return code, out.String()
+			}
+			lintCode, lint := run(skylint.RunWithIO)
+			checkCode, check := run(skycheck.RunWithIO)
+			if lintCode != 0 {
+				t.Errorf("skylint: code %d, %s", lintCode, lint)
+			}
+			if tc.accepted {
+				if len(editor) != 0 || checkCode != 0 {
+					t.Errorf("editor: %q, skycheck: code %d, %s", editor, checkCode, check)
+				}
+			} else if !strings.Contains(strings.Join(editor, "\n"), notAllowed) || !strings.Contains(check, notAllowed) {
+				t.Errorf("accepted: editor %q, skycheck %s", editor, check)
 			}
 		})
 	}
