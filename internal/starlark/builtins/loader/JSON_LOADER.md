@@ -6,14 +6,14 @@ The JSON loader provides a simple, human-readable format for defining Starlark b
 
 The JSON loader (`JSONProvider`) is part of the dual-format builtins loading system:
 
-- **Proto Loader**: Binary format, efficient, used for standard dialects (Bazel, Buck2)
-- **JSON Loader**: Text format, easy to edit, used for custom dialects and extensions
+- **Proto Loader**: binary format, serves the Bazel builtins
+- **JSON Loader**: text format, serves the core Starlark and `.skyi` builtins
 
 Both loaders implement the same `Provider` interface and can be chained together using `ChainProvider`.
 
 ## JSON Schema
 
-The JSON schema maps directly to the `builtins.Builtins` Go struct, requiring **zero conversion** - just direct unmarshaling.
+The JSON schema maps directly to the `builtins.Builtins` Go struct, so the loader unmarshals it directly.
 
 ### Top-Level Structure
 
@@ -282,16 +282,13 @@ JSON files are organized by dialect and file kind:
 
 ```
 internal/starlark/builtins/loader/data/json/
-├── bazel-build.json      # Bazel BUILD files
-├── bazel-bzl.json        # Bazel .bzl files
-├── bazel-workspace.json  # Bazel WORKSPACE files
-├── bazel-module.json     # Bazel MODULE.bazel files
-├── bazel-bzlmod.json     # Bazel bzlmod extension .bzl files
-├── buck2-buck.json       # Buck2 BUCK files
-├── buck2-bzl.json        # Buck2 .bzl files
 ├── starlark-core.json    # Core Starlark builtins
-└── ...
+├── starlark-skyi.json    # Sky interface files
+└── example-schema.json   # Schema example, not loaded
 ```
+
+The loader embeds only the files listed in `json_loader.go`. To add one, add an
+`//go:embed` variable and a case in `ReadFile`.
 
 ## Conversion from starpls
 
@@ -307,6 +304,9 @@ go build
   -input=/path/to/starpls/data \
   -output=../../internal/starlark/builtins/loader/data/json
 ```
+
+The loader does not embed or serve these `bazel-*.json` files; Bazel builtins
+come from the proto loader.
 
 The tool converts:
 
@@ -325,16 +325,6 @@ The JSON provider includes built-in caching:
 2. Subsequent loads: Returns cached result (no I/O or parsing)
 3. Thread-safe: Uses `sync.RWMutex` for concurrent access
 
-### Performance
-
-Benchmarks (approximate):
-
-- **First load**: ~1-2ms (file I/O + JSON parsing)
-- **Cached load**: ~50-100µs (memory lookup only)
-- **JSON unmarshal**: ~500µs-1ms (for typical builtin files)
-
-JSON is slightly faster than proto for small files, but proto scales better for large datasets.
-
 ### Error Handling
 
 The loader handles errors gracefully:
@@ -345,40 +335,35 @@ The loader handles errors gracefully:
 
 ## Supported Dialects and File Kinds
 
-### Bazel
+`JSONProvider` supports the `starlark` dialect:
 
-- `KindBUILD`: BUILD files (e.g., `BUILD`, `BUILD.bazel`)
-- `KindBzl`: .bzl files (Starlark extensions)
-- `KindWORKSPACE`: WORKSPACE files
-- `KindMODULE`: MODULE.bazel files
-- `KindBzlmod`: .bzl files used in bzlmod extensions
-
-### Buck2
-
-- `KindBUCK`: BUCK files
-- `KindBzlBuck`: .bzl files (Buck2 extensions)
-- `KindBuckconfig`: .buckconfig files
-
-### Starlark
-
-- `KindStarlark`: Generic Starlark files (`.star`, `.sky`)
+- `KindStarlark`: generic Starlark files (`.star`, `.sky`)
 - `KindSkyI`: Sky interface files (`.skyi`)
+
+`ProtoProvider` supports the `bazel` dialect, with data for:
+
+- `KindBUILD`: BUILD files (`BUILD`, `BUILD.bazel`)
+- `KindBzl`: `.bzl` files
+- `KindWORKSPACE`: WORKSPACE files
+- `KindMODULE`: `MODULE.bazel` files
+
+Neither loader has Buck2 data. `internal/starlark/dialects` composes the
+builtins for Buck2 and other dialects.
 
 ## Comparison with Proto Loader
 
-| Feature           | JSON Loader                 | Proto Loader                      |
-| ----------------- | --------------------------- | --------------------------------- |
-| Format            | Text (JSON)                 | Binary (protobuf)                 |
-| Human-readable    | Yes                         | No (binary), Yes (pbtxt)          |
-| Easy to edit      | Yes                         | Requires proto tools              |
-| Performance       | Fast                        | Faster for large files            |
-| Size on disk      | Larger                      | Smaller (binary)                  |
-| Conversion needed | No                          | Yes (from proto schema)           |
-| Best for          | Custom dialects, extensions | Standard dialects, large datasets |
+| Feature           | JSON Loader            | Proto Loader             |
+| ----------------- | ---------------------- | ------------------------ |
+| Format            | Text (JSON)            | Binary (protobuf)        |
+| Human-readable    | Yes                    | No (binary), Yes (pbtxt) |
+| Easy to edit      | Yes                    | Requires proto tools     |
+| Size on disk      | Larger                 | Smaller (binary)         |
+| Conversion needed | No                     | Yes (from proto schema)  |
+| Best for          | Core Starlark, `.skyi` | Bazel                    |
 
 ## Testing
 
-The JSON loader includes comprehensive tests:
+The JSON loader has these tests:
 
 - **Unit tests**: `json_loader_test.go`
   - Filename mapping
