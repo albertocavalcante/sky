@@ -1,6 +1,7 @@
 package annotation_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -140,6 +141,33 @@ func TestParseErrors(t *testing.T) {
 		_, err := annotation.Parse(opts, "t.bzl", []byte(tc.src), 0, annotation.Buck2)
 		if err == nil || tc.want != "" && err.Error() != tc.want {
 			t.Errorf("%q: got %v, want %s", tc.src, err, tc.want)
+		}
+	}
+}
+
+// Dots that touch something are not an ellipsis with a number or a name.
+func TestParseDots(t *testing.T) {
+	for _, rules := range []annotation.Rules{annotation.Buck2, annotation.Bazel} {
+		for _, dots := range []string{"....", ".....", "......", "...5", "...5e1", "...e5", "5...", "1.5...", "0x1...", "a...", "...a", "..._", "...\"\"", "\"\"...", "...'a'", "r...", "...\u00e9"} {
+			for _, format := range []string{"x: %s = 1\n", "x: a[%s] = 1\n", "def f(a: a[b, %s]): pass\n", "def f() -> %s: pass\n", "cast(%s, 1)\n", "cast(a[%s], 1)\n"} {
+				src := fmt.Sprintf(format, dots)
+				if f, err := annotation.Parse(opts, "t.bzl", []byte(src), 0, rules); err == nil {
+					t.Errorf("rules %v: %q gives %v, want an error", rules, src, f.Types)
+				}
+			}
+		}
+		// These would be errors with a number for the dots too, but about a number
+		// that is not in the source.
+		for _, left := range []string{"a", "A", "Z", "_", "0x1", "\u00e9", "\"\"", "''"} {
+			src := "x: " + left + "... = 1\n"
+			if _, err := annotation.Parse(opts, "t.bzl", []byte(src), 0, rules); err == nil || strings.Contains(err.Error(), "float literal") {
+				t.Errorf("rules %v: %q: got %v, want an error about the dots", rules, src, err)
+			}
+		}
+		for _, src := range []string{"x: a[...] = 1\n", "x: a[..., b] = 1\n", "x: a[b,...] = 1\n", "x: a[ ... ] = 1\n"} {
+			if _, err := annotation.Parse(opts, "t.bzl", []byte(src), 0, rules); err != nil {
+				t.Errorf("rules %v: %q: %v", rules, src, err)
+			}
 		}
 	}
 }

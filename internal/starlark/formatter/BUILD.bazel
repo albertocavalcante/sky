@@ -37,8 +37,10 @@ go_test(
     srcs = [
         "annotation_test.go",
         "argument_order_test.go",
+        "buck2_syntax_test.go",
         "engine_buildtools_conditional_test.go",
         "engine_buildtools_guard_test.go",
+        "engine_cst_backslash_test.go",
         "engine_cst_internal_test.go",
         "engine_cst_verify_test.go",
         "engine_test.go",

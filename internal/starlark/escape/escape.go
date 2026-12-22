@@ -26,12 +26,16 @@ func Mask(src []byte) []byte {
 	tokens, _ := lexer.Lex(src)
 	out := src
 	for _, token := range tokens {
-		if token.Kind != syntax.KindString && token.Kind != syntax.KindBytes {
+		// go.starlark.net rejects an f-string, but reads the string after its prefix
+		// first. For the error about the f-string, that string has to be valid. A
+		// raw one counts too, as the prefix "fr" is a name to go.starlark.net.
+		isFString := token.Kind == syntax.KindFString
+		if token.Kind != syntax.KindString && token.Kind != syntax.KindBytes && !isFString {
 			continue
 		}
 		text := string(src[token.Span.Start:token.Span.End])
 		quote := strings.IndexAny(text, `"'`)
-		if quote < 0 || strings.ContainsAny(text[:quote], "rR") {
+		if quote < 0 || !isFString && strings.ContainsAny(text[:quote], "rR") {
 			continue
 		}
 		for i := quote; i+1 < len(text); i++ {

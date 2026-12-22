@@ -180,8 +180,8 @@ func (f *finder) function(owner int) {
 		return
 	}
 	f.next++
-	if f.kind(0) == cst.KindMinus && f.kind(1) == cst.KindGt && f.tokens[f.next].Span.End == f.tokens[f.next+1].Span.Start {
-		f.annotation(result, owner, 2, cst.KindColon)
+	if f.kind(0) == cst.KindArrow {
+		f.annotation(result, owner, 1, cst.KindColon)
 	}
 	if f.kind(0) == cst.KindColon {
 		f.next++

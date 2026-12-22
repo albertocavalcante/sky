@@ -6,11 +6,11 @@ toolchain go1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.3.2
-	github.com/albertocavalcante/bazel-cst-go v0.0.0-20261213172057-b159a45f8695
+	github.com/albertocavalcante/bazel-cst-go v0.0.0-20261222161110-13a203b10fce
 	github.com/albertocavalcante/sarif-go v0.1.1-0.20261221023942-3df38937e72a
-	github.com/albertocavalcante/starlark-cst-go v0.0.0-20261213155120-173435549cd0
-	github.com/albertocavalcante/starlark-format-go v0.0.0-20261213163310-8c6b4eb01944
-	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261221160744-d0979a769940
+	github.com/albertocavalcante/starlark-cst-go v0.0.0-20261222161758-c06103c9d726
+	github.com/albertocavalcante/starlark-format-go v0.0.0-20261222155302-42d0101386e9
+	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261222160024-1a31a8b79d35
 	github.com/bazelbuild/buildtools v0.0.0-20251231073631-eb7356da6895
 	github.com/chzyer/readline v1.5.1
 	github.com/fsnotify/fsnotify v1.9.0
@@ -29,7 +29,7 @@ require (
 )
 
 require (
-	github.com/albertocavalcante/cst-go v0.5.0 // indirect
+	github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d // indirect
 	github.com/golang/protobuf v1.5.0 // indirect
 	github.com/gostaticanalysis/analysisutil v0.7.1 // indirect
 	github.com/gostaticanalysis/comment v1.4.2 // indirect

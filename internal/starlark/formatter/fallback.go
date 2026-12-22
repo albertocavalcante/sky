@@ -75,16 +75,31 @@ func atToken(src []byte, err error) error {
 		if token.Text == "" || !isToken(token, got) {
 			continue
 		}
-		line, column := position(src, token.Span.Start)
+		start := token.Span.Start
+		if token.Kind == cstsyntax.KindFString {
+			// go.starlark.net reads the prefix as a name, and the string can end
+			// at a quote in the braces.
+			start += strings.IndexAny(token.Text, "\"'")
+		}
+		line, column := position(src, start)
 		if line == int(e.Pos.Line) && column == int(e.Pos.Col) {
 			return err
 		}
-		if endLine, endColumn := position(src, token.Span.End); endLine == int(e.Pos.Line) && endColumn == int(e.Pos.Col) {
+		endLine, endColumn := position(src, token.Span.End)
+		atEnd := endLine == int(e.Pos.Line) && endColumn == int(e.Pos.Col)
+		inside := token.Kind == cstsyntax.KindFString && isBetween(e.Pos, line, column, endLine, endColumn)
+		if atEnd || inside {
 			e.Pos.Line, e.Pos.Col = int32(line), int32(column)
 			return e
 		}
 	}
 	return err
+}
+
+// isBetween reports whether pos is after the first position and before the second.
+func isBetween(pos syntax.Position, line, column, endLine, endColumn int) bool {
+	l, c := int(pos.Line), int(pos.Col)
+	return (l > line || l == line && c > column) && (l < endLine || l == endLine && c < endColumn)
 }
 
 // isToken reports whether go.starlark.net describes the token by this name.
@@ -93,7 +108,7 @@ func isToken(token lexer.Token, name string) bool {
 	case "identifier":
 		return token.Kind == cstsyntax.KindIdentifier
 	case "string literal":
-		return token.Kind == cstsyntax.KindString
+		return token.Kind == cstsyntax.KindString || token.Kind == cstsyntax.KindFString
 	case "bytes literal":
 		return token.Kind == cstsyntax.KindBytes
 	case "int literal":
