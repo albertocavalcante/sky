@@ -113,7 +113,6 @@ async function activateLanguageServer(
   ctx.setStatus("starting");
 
   const serverPath = await findServerBinary(ctx, signal);
-  signal.throwIfAborted();
   if (serverPath === undefined) {
     ctx.setStatus("error", "Language server binary not found");
     return;
@@ -265,6 +264,7 @@ async function findServerBinary(
 
   // 2. Check if server is in PATH
   const which = await findExecutableOnPath(SERVER_BINARY_NAME, signal);
+  signal.throwIfAborted();
   if (which !== undefined) {
     ctx.outputChannel.info(`Found ${SERVER_BINARY_NAME} in PATH: ${which}`);
     return which;

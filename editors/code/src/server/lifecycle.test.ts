@@ -60,15 +60,27 @@ interface Ui {
   path: string;
   text: string;
   errors: string[];
+  log: string[];
+}
+
+class Disposable {
+  constructor(readonly dispose: () => void) {}
+}
+
+function createOutputChannel(ui: Ui): object {
+  const log = (message: unknown): void => {
+    ui.log.push(String(message));
+  };
+  return anything({ info: log, warn: log, error: log, append: log, appendLine: log });
 }
 
 function createVscode(ui: Ui): object {
-  const outputChannel = anything();
   return anything({
     version: "1.85.0",
+    ["Disposable"]: Disposable,
     ["EventEmitter"]: EventEmitter,
     window: anything({
-      createOutputChannel: () => outputChannel,
+      createOutputChannel: () => createOutputChannel(ui),
       createStatusBarItem: () => ({
         set text(value: string) {
           ui.text = value;
@@ -123,7 +135,8 @@ process.stdin.on("data", (data) => {
     if (message.id === undefined) continue;
     const reply = { jsonrpc: "2.0", id: message.id };
     if (mode === "refuse") reply.error = { code: -32603, message: "no thanks" };
-    else reply.result = message.method === "initialize" ? { capabilities: {} } : null;
+    else reply.result = message.method === "initialize" ? { capabilities: { hoverProvider: true, semanticTokensProvider: {
+      legend: { tokenTypes: [], tokenModifiers: [] }, full: true } } } : null;
     const body = JSON.stringify(reply);
     process.stdout.write("Content-Length: " + body.length + "\\r\\n\\r\\n" + body);
   }
@@ -151,7 +164,7 @@ class Harness {
   private readonly directory = realpathSync(mkdtempSync(join(tmpdir(), "sky-server-")));
 
   constructor() {
-    this.ui = { path: join(this.directory, "skyls"), text: "", errors: [] };
+    this.ui = { path: join(this.directory, "skyls"), text: "", errors: [], log: [] };
     const vscodeStub = createVscode(this.ui);
     const nodeRequire = createRequire(__filename);
     const module = { exports: {} };
@@ -165,7 +178,7 @@ class Harness {
     this.bundle = module.exports as Bundle;
     this.ctx = new this.bundle.ExtensionContext(
       {} as vscode.ExtensionContext,
-      anything() as vscode.LogOutputChannel
+      createOutputChannel(this.ui) as vscode.LogOutputChannel
     );
   }
 
@@ -275,6 +288,7 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
       await h.ctx.dispose();
       expect(h.alive()).toEqual([false, false]);
       expect(h.ui.errors).toEqual([]);
+      expect(h.ui.log.join("\n")).not.toMatch(/did not shut down cleanly|process ended/u);
     })
   );
 

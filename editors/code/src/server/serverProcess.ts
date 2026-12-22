@@ -99,7 +99,8 @@ export class ServerProcess {
     this._exit = undefined;
     child.once("exit", (code, signal) => {
       this._exit = signal ?? `exit code ${String(code)}`;
-      if (!this._killed && code !== 0) {
+      // After kill() a signal is ours, but an exit code can still explain a failure.
+      if (code !== 0 && (code !== null || !this._killed)) {
         this.log(`Language server process ended: ${this._exit}`);
       }
     });
