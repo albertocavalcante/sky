@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"time"
 
@@ -248,18 +249,27 @@ func parseTestConfig(d *starlark.Dict, cfg *TestConfig) error {
 	}
 
 	// prelude
-	if v, found, _ := d.Get(starlark.String("prelude")); found {
-		list, ok := v.(*starlark.List)
+	if err := parseStringList(d, "prelude", &cfg.Prelude); err != nil {
+		return err
+	}
+
+	// repos
+	if v, found, _ := d.Get(starlark.String("repos")); found {
+		dict, ok := v.(*starlark.Dict)
 		if !ok {
-			return fmt.Errorf("prelude must be a list, got %s", v.Type())
+			return fmt.Errorf("repos must be a dict, got %s", v.Type())
 		}
-		cfg.Prelude = nil
-		for i := 0; i < list.Len(); i++ {
-			s, ok := starlark.AsString(list.Index(i))
+		cfg.Repos = make(map[string]string, dict.Len())
+		for _, item := range dict.Items() {
+			name, ok := starlark.AsString(item[0])
 			if !ok {
-				return fmt.Errorf("prelude[%d] must be a string", i)
+				return fmt.Errorf("repos key must be a string, got %s", item[0].Type())
 			}
-			cfg.Prelude = append(cfg.Prelude, s)
+			dir, ok := starlark.AsString(item[1])
+			if !ok {
+				return fmt.Errorf("repos[%q] must be a string, got %s", name, item[1].Type())
+			}
+			cfg.Repos[name] = dir
 		}
 	}
 
@@ -343,6 +353,28 @@ func parseCoverageConfig(d *starlark.Dict, cfg *CoverageConfig) error {
 		cfg.Output = s
 	}
 
+	// repos
+	return parseStringList(d, "repos", &cfg.Repos)
+}
+
+// parseStringList sets dst to the list of strings at key, if there is one.
+func parseStringList(d *starlark.Dict, key string, dst *[]string) error {
+	v, found, _ := d.Get(starlark.String(key))
+	if !found {
+		return nil
+	}
+	list, ok := v.(*starlark.List)
+	if !ok {
+		return fmt.Errorf("%s must be a list, got %s", key, v.Type())
+	}
+	*dst = nil
+	for i := range list.Len() {
+		s, ok := starlark.AsString(list.Index(i))
+		if !ok {
+			return fmt.Errorf("%s[%d] must be a string", key, i)
+		}
+		*dst = append(*dst, s)
+	}
 	return nil
 }
 
@@ -400,6 +432,7 @@ func unknownDictKeys(d *starlark.Dict, prefix string, known []string) []string {
 	for _, k := range known {
 		isKnown[k] = true
 	}
+	free := freeTables(known)
 	var unknown []string
 	items := d.Items()
 	sort.Slice(items, func(i, j int) bool { return items[i][0].String() < items[j][0].String() })
@@ -415,7 +448,7 @@ func unknownDictKeys(d *starlark.Dict, prefix string, known []string) []string {
 			continue
 		}
 		// Descend into tables so nested typos (test.coverage.fail_unde) are found.
-		if sub, ok := kv[1].(*starlark.Dict); ok {
+		if sub, ok := kv[1].(*starlark.Dict); ok && !slices.Contains(free, path) {
 			unknown = append(unknown, unknownDictKeys(sub, path+".", known)...)
 		}
 	}

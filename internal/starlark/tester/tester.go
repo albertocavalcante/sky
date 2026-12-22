@@ -211,6 +211,14 @@ type Options struct {
 	// Prelude globals become available in the test scope.
 	Preludes []string
 
+	// Loads says where load labels point. The zero value has no repositories:
+	// only relative paths and ":file" labels work.
+	Loads LoadOptions
+
+	// CoverageRepos names the mapped repositories whose files count in coverage.
+	// The others are dependencies. The repository of the test always counts.
+	CoverageRepos []string
+
 	// Timeout is the maximum duration for each test.
 	// If zero, no timeout is applied.
 	Timeout time.Duration
@@ -244,6 +252,7 @@ type Runner struct {
 	coverage *coverage.DefaultCollector
 	snapshot *SnapshotManager
 	mock     *MockManager
+	paths    *loadPaths // of the current run
 	load     func(*starlark.Thread, string) (starlark.StringDict, error)
 
 	covMu   sync.Mutex
@@ -331,56 +340,6 @@ func (r *Runner) execFile(thread *starlark.Thread, filename string, src []byte, 
 	return starlark.ExecFile(thread, filename, source.WithoutBOM(src), predeclared)
 }
 
-// newModuleLoader resolves local loads relative to their importing file. A
-// fresh cache per RunFile prevents state leaking between independent runs.
-func (r *Runner) newModuleLoader(predeclared starlark.StringDict) func(*starlark.Thread, string) (starlark.StringDict, error) {
-	type entry struct {
-		globals starlark.StringDict
-		err     error
-	}
-	cache := make(map[string]*entry)
-	load := func(parent *starlark.Thread, module string) (starlark.StringDict, error) {
-		if module == "" || strings.HasPrefix(module, "//") || strings.HasPrefix(module, "@") || filepath.IsAbs(module) {
-			return nil, fmt.Errorf("unsupported load path %q", module)
-		}
-		if parent.CallStackDepth() == 0 {
-			return nil, fmt.Errorf("load %q has no importing file", module)
-		}
-		importer := parent.CallFrame(0).Pos.Filename()
-		path, err := filepath.Abs(filepath.Join(filepath.Dir(importer), module))
-		if err != nil {
-			return nil, err
-		}
-		path, err = filepath.EvalSymlinks(path)
-		if err != nil {
-			return nil, fmt.Errorf("resolving load %q: %w", module, err)
-		}
-		if previous, ok := cache[path]; ok {
-			if previous == nil {
-				return nil, fmt.Errorf("load cycle involving %s", path)
-			}
-			return previous.globals, previous.err
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return nil, err
-		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("load %q is not a regular file", module)
-		}
-		cache[path] = nil
-		// Reuse the importing thread so its timeout and output also apply to
-		// nested module initialization. Execution remains synchronous.
-		globals, err := starlark.ExecFile(parent, path, nil, predeclared)
-		if err == nil {
-			r.registerGlobalsCoverage(globals)
-		}
-		cache[path] = &entry{globals: globals, err: err}
-		return globals, err
-	}
-	return load
-}
-
 // RunFile runs all tests in a single file.
 func (r *Runner) RunFile(filename string, src []byte) (*FileResult, error) {
 	return r.RunFileContext(context.Background(), filename, src)
@@ -407,7 +366,8 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 
 	// Build predeclared with assert module
 	basePredeclared := r.buildPredeclared()
-	r.load = r.newModuleLoader(basePredeclared)
+	r.paths = newLoadPaths(r.opts.Loads, filename)
+	r.load = r.newModuleLoader(r.paths, basePredeclared)
 
 	// Load preludes (if any) to get additional predeclared values
 	predeclared, err := r.loadPreludes(basePredeclared)

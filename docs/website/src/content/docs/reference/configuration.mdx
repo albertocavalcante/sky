@@ -193,9 +193,20 @@ output = "coverage.json"
 | `timeout`   | string | `"30s"`           | Per-test timeout in Go duration format |
 | `parallel`  | string | `""` (sequential) | `"auto"`, `"1"`, or a specific number  |
 | `prelude`   | list   | `[]`              | Prelude files to load before tests     |
+| `repos`     | table  | `{}`              | Local directory of each repository name, for `@name//` loads |
 | `prefix`    | string | `"test_"`         | Test function name prefix              |
 | `fail_fast` | bool   | `false`           | Stop on first failure                  |
 | `verbose`   | bool   | `false`           | Enable verbose output                  |
+
+Paths in `prelude` and `repos` are relative to the directory of the configuration
+file. `repos` is a table of names that you choose:
+
+```toml
+[test.repos]
+bazel_skylib = "../bazel-skylib"
+```
+
+In `config.sky`, use a dictionary: `"repos": {"bazel_skylib": "../bazel-skylib"}`.
 
 ### Coverage Configuration Options
 
@@ -204,6 +215,7 @@ output = "coverage.json"
 | `enabled`    | bool   | `false`           | Enable coverage collection  |
 | `fail_under` | float  | `0`               | Minimum coverage percentage |
 | `output`     | string | `"coverage.json"` | Coverage output file path   |
+| `repos`      | list   | `[]`              | Names from `test.repos` whose files count in coverage |
 
 ### Lint Configuration Options
 

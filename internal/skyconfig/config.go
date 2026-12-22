@@ -76,6 +76,10 @@ type TestConfig struct {
 	// Prelude is a list of prelude files to load before tests.
 	Prelude []string `json:"prelude" toml:"prelude"`
 
+	// Repos maps a repository name to a local directory, for loads such as
+	// "@name//pkg:file.bzl".
+	Repos map[string]string `json:"repos" toml:"repos"`
+
 	// Prefix is the test function prefix (default: "test_").
 	Prefix string `json:"prefix" toml:"prefix"`
 
@@ -99,6 +103,9 @@ type CoverageConfig struct {
 
 	// Output is the coverage output file path.
 	Output string `json:"output" toml:"output"`
+
+	// Repos names the mapped repositories whose files count in coverage.
+	Repos []string `json:"repos" toml:"repos"`
 }
 
 // LintConfig contains unified linter configuration.
@@ -358,6 +365,12 @@ func (c *Config) Merge(other *Config) {
 	if len(other.Test.Prelude) > 0 {
 		c.Test.Prelude = append(c.Test.Prelude, other.Test.Prelude...)
 	}
+	for name, dir := range other.Test.Repos {
+		if c.Test.Repos == nil {
+			c.Test.Repos = make(map[string]string)
+		}
+		c.Test.Repos[name] = dir
+	}
 	if other.Test.Prefix != "" {
 		c.Test.Prefix = other.Test.Prefix
 	}
@@ -377,6 +390,9 @@ func (c *Config) Merge(other *Config) {
 	}
 	if other.Test.Coverage.Output != "" {
 		c.Test.Coverage.Output = other.Test.Coverage.Output
+	}
+	if len(other.Test.Coverage.Repos) > 0 {
+		c.Test.Coverage.Repos = append(c.Test.Coverage.Repos, other.Test.Coverage.Repos...)
 	}
 
 	// Merge lint config

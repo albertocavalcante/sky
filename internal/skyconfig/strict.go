@@ -11,10 +11,15 @@ import (
 // key such as test.coverage.fail_unde would otherwise silently disable the
 // setting it was meant to configure. Both sky.toml and config.sky are checked
 // against the same key set, derived from the Config struct's toml tags, so
-// the two formats cannot drift apart. No table is free-form.
+// the two formats cannot drift apart. Only a table that maps names chosen by the
+// user, such as test.repos, is free-form.
+
+// anyKey ends the path of a table with free-form keys.
+const anyKey = ".*"
 
 // knownKeyPaths returns every valid dotted key path of Config (tables and
-// leaves), such as "test", "test.coverage" and "test.coverage.fail_under".
+// leaves), such as "test", "test.coverage" and "test.coverage.fail_under". A
+// free-form table is listed twice, as "test.repos" and "test.repos.*".
 func knownKeyPaths() []string {
 	var out []string
 	var walk func(t reflect.Type, prefix string)
@@ -26,7 +31,10 @@ func knownKeyPaths() []string {
 			}
 			full := prefix + name
 			out = append(out, full)
-			if ft := t.Field(i).Type; ft.Kind() == reflect.Struct && ft != reflect.TypeOf(Duration{}) {
+			switch ft := t.Field(i).Type; {
+			case ft.Kind() == reflect.Map:
+				out = append(out, full+anyKey)
+			case ft.Kind() == reflect.Struct && ft != reflect.TypeOf(Duration{}):
 				walk(ft, full+".")
 			}
 		}
@@ -44,14 +52,26 @@ func unknownKeys(keys, known []string) []string {
 	for _, k := range known {
 		isKnown[k] = true
 	}
+	free := freeTables(known)
 	var unknown []string
 	for _, key := range keys {
-		if isKnown[key] || underAny(key, unknown) {
+		if isKnown[key] || underAny(key, unknown) || underAny(key, free) {
 			continue
 		}
 		unknown = append(unknown, key)
 	}
 	return unknown
+}
+
+// freeTables returns the paths of the tables with free-form keys.
+func freeTables(known []string) []string {
+	var free []string
+	for _, k := range known {
+		if table, ok := strings.CutSuffix(k, anyKey); ok {
+			free = append(free, table)
+		}
+	}
+	return free
 }
 
 func underAny(key string, prefixes []string) bool {

@@ -363,6 +363,7 @@ Features:
   - Multiple output formats (text, JSON, JUnit, Markdown)
   - Test filtering with -k flag
   - Prelude files for shared helpers (--prelude)
+  - Label loads from the repository root and local directories (--repo)
   - Per-test timeouts (--timeout)
   - Fail-fast mode (--bail / -x)
   - Parallel test execution (-j)
@@ -385,6 +386,8 @@ Flags:
         collect coverage data (EXPERIMENTAL)
   -coverage-json-version int
         coverage JSON schema: 1 (legacy map) or 2 (shared report) (default 2)
+  -coverage-repo NAME
+        include the files of the mapped repository NAME in coverage (can be specified multiple times)
   -coverprofile string
         coverage output file (default: from config or coverage.json)
   -duration
@@ -408,6 +411,8 @@ Flags:
   -prelude value
         prelude file to load before tests (can be specified multiple times)
   -r    search directories recursively
+  -repo NAME=DIR
+        map a repository NAME=DIR so that @NAME//pkg:file loads from the local directory DIR (can be specified multiple times)
   -timeout duration
         timeout per test (0 disables; default: from config or 30s)
   -u    update snapshots (short for --update-snapshots)
@@ -429,6 +434,7 @@ Examples:
   skytest -k 'not slow'           # Exclude tests containing 'slow'
   skytest test.star::test_foo     # Run specific test function
   skytest --prelude=helpers.star  # Load prelude before tests
+  skytest --repo=dep=../dep .     # Load @dep//... from ../dep
   skytest --timeout=10s           # Set test timeout
   skytest --timeout=0             # Disable timeouts
   skytest --bail                  # Stop on first failure
@@ -457,6 +463,8 @@ Configuration:
     timeout = "60s"
     parallel = "auto"
     prelude = ["test/helpers.star"]
+    [test.repos]
+    bazel_skylib = "third_party/bazel_skylib"
 
   config.sky example (dynamic):
     def configure():
