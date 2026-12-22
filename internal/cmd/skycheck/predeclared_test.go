@@ -367,7 +367,11 @@ http_archive(name = "b", urls = ["u"])
 		{".star reassignment", "lib.star", "x = 1\nx = 2\n", exitError, []string{"lib.star:2:resolve-error"}},
 		{".scl reassignment", "defs.scl", "x = 1\nx = 2\n", exitError, []string{"defs.scl:2:resolve-error"}},
 		{"MODULE.bazel reassignment", "MODULE.bazel", "x = 1\nx = 2\n", exitError, []string{"MODULE.bazel:2:resolve-error"}},
-		{"BUCK reassignment", "BUCK", "x = 1\nx = 2\n", exitError, []string{"BUCK:2:resolve-error"}},
+
+		// Buck2 always allows it, also in one load.
+		{"BUCK reassignment", "BUCK", "x = 1\nx = 2\n", exitOK, nil},
+		{"BUCK duplicate name in one load", "BUCK", "load(\"//:a.bzl\", \"f\", \"f\")\nf()\n", exitOK, nil},
+		{"BXL reassignment", "a.bxl", reassign, exitOK, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

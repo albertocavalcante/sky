@@ -149,8 +149,9 @@ The rules come from the sources of Bazel 7.7.3, 8.9.0 and 9.3.2.
 
 By name alone, every `BUILD` file is checked as Bazel's, including those of other
 build systems such as Please, which allows `def` and `for` there. Every `.bzl` file
-is checked as Bazel's too, although Buck2 allows a late `load()`, bytes literals, and `if` and `for` outside a
-function. The last is an extension: the Starlark spec has no `if` or `for` there.
+is checked as Bazel's too, although Buck2 allows a late `load()`, bytes literals, `if` and `for` outside a
+function, and setting a global twice. The last two are extensions: they are errors by the
+Starlark spec.
 For Buck2, [choose the dialect](#choosing-the-dialect). For Please, whose build rules
 skycheck does not know, make these findings warnings, which exit with 2, not 1. The
 `starlark` dialect does not help there: it reports `genrule` and `glob` as undefined.
@@ -409,7 +410,7 @@ $ skycheck --json lib.star
 | Code | Severity | Description |
 |------|----------|-------------|
 | `undefined` | Error | Reference to an undefined name in a context where the host cannot supply the name |
-| `resolve-error` | Error | Other name-resolution errors, such as reassigning a global binding (allowed in Bazel `BUILD` and `WORKSPACE` files, as in Bazel) or passing a positional argument after a keyword argument |
+| `resolve-error` | Error | Other name-resolution errors, such as reassigning a global binding (an error by the Starlark spec, but allowed in Bazel `BUILD` and `WORKSPACE` files, as in Bazel, and in all Buck2 files, as in Buck2) or passing a positional argument after a keyword argument |
 | `unknown-name` | Warning | Reference to a name that is not defined, loaded or a known builtin, where the host may still provide it: a name called outside function bodies in Bazel `BUILD` and `WORKSPACE` files and Buck2 `BUCK` files, any name in Bazel and Buck2 `.bzl` files and Buck2 `.bxl` files |
 | `unused` | Warning | Local variable defined but never used |
 | `parse-error` | Error | Syntax error in the file |
