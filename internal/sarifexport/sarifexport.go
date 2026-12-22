@@ -60,6 +60,7 @@ type Report struct {
 	findings                    []sarif.Finding
 	notes                       []string
 	omitted                     []string
+	remark                      string
 	requireComplete             bool
 }
 
@@ -106,6 +107,20 @@ func (r *Report) AddSource(file string, content []byte) {
 // read. The message should name the file.
 func (r *Report) Fail(message string) {
 	r.notes = append(r.notes, message)
+}
+
+// Note sets a remark about the run. Unlike a failure, it leaves the run successful. An
+// empty message is none.
+func (r *Report) Note(message string) { r.remark = message }
+
+// Name returns how the text of a report names a file: relative to the root, like the
+// results, or without its directories if it is not below the root. Reports are shared, so
+// they should not tell where the checkout is.
+func (r *Report) Name(file string) string {
+	if rel, _ := r.relative(file); rel != "" {
+		return rel
+	}
+	return filepath.Base(file)
 }
 
 // Add exports one finding, degrading it rather than dropping it.
@@ -164,6 +179,11 @@ func (r *Report) Write(w io.Writer, tool sarif.Tool) error {
 		}
 		if report, err = sarif.Build(tool, kept, notes); err != nil {
 			return fmt.Errorf("building SARIF report: %w", err)
+		}
+	}
+	if r.remark != "" {
+		if err := report.Notify("note", r.remark); err != nil {
+			return err
 		}
 	}
 	var buf bytes.Buffer

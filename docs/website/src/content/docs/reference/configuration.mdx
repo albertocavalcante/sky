@@ -216,7 +216,8 @@ each directory above, and the first directory with one of them decides:
 | Files of both | Bazel's, but this is a guess: no fix adds or removes a `load` or removes `native.` until a flag, a table or a definition says which tool it is |
 
 - If a directory has files of both, `skylint` says so once on standard error. JSON output
-  has the reason for each file instead.
+  has the reason for each file instead. A SARIF report of `skylint` or `skycheck` has it as
+  a notification with the level `note`.
 - The search ends with the root of the Git repository, which is the first directory with a
   `.git`. So a submodule needs a project file of its own.
 - Sky does not look into your home directory, where a `.buckconfig` holds personal
