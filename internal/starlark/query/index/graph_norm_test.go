@@ -1,6 +1,8 @@
 package index
 
 import (
+	"fmt"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -164,5 +166,94 @@ func TestMainRepositoryLabelSpellingsInLoadGraph(t *testing.T) {
 	}
 	if got := moduleToPath("@external//a:x.bzl"); got != "" {
 		t.Fatalf("external path=%q", got)
+	}
+}
+
+// A load with no "//", ":" or "@" names a file relative to the loading file.
+func TestLoadGraph_FileRelativeLoads(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"base.star":            `load("ROOTONLY.star", "q")`,
+		"sub/mid.star":         `load("base.star", "h")`,
+		"sub/base.star":        `load("./leaf.star", "z")`,
+		"sub/leaf.star":        `z = 1`,
+		"sub/deep/up.star":     `load("../leaf.star", "z")`,
+		"sub/deep/down.star":   `load("more/x.star", "x")`,
+		"sub/deep/more/x.star": `x = 1`,
+		"top.star":             `load("sub/leaf.star", "z")`,
+		"escape.star":          `load("../base.star", "q")`,
+		"sub/escape.star":      `load("../../base.star", "q")`,
+		"c/a.star":             `load("b.star", "b")`,
+		"c/b.star":             `load("a.star", "a")`,
+		// Modules that are not file-relative paths stay as written. Where one
+		// could be read as a path, the file that reading names exists.
+		"keep/repo.star":        `load("@r//a:b", "b")`,
+		"keep/repopath.star":    `load("@r//a/b.star", "b")`,
+		"keep/cell.star":        `load("cell//p:f.bzl", "f")`,
+		"keep/scheme.star":      `load("ext://x", "x")`,
+		"keep/abs.star":         `load("/abs/x.star", "x")`,
+		"keep/empty.star":       `load("", "x")`,
+		"keep/@r/a/b.star":      `b = 1`,
+		"keep/abs/x.star":       `x = 1`,
+		"keep/cell/p:f.bzl":     `f = 1`,
+		"keep/ext:/x":           `x = 1`,
+		"dotdot.star":           `load("..", "x")`,
+		"sub/deep/dotdot2.star": `load("../../..", "x")`,
+	}
+	for name, content := range files {
+		writeTree(t, root, name)
+		if err := writeContent(root, name, content+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idx := New(root)
+	if _, errs := idx.AddPattern("//..."); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	g := idx.BuildLoadGraph()
+
+	for query, want := range map[string][]string{
+		"//sub:base.star":        {"sub/mid.star"},
+		"sub/base.star":          {"sub/mid.star"},
+		"//sub:leaf.star":        {"sub/base.star", "sub/deep/up.star", "top.star"},
+		"//sub/deep:more/x.star": {"sub/deep/down.star"},
+		"//sub/deep/more:x.star": {"sub/deep/down.star"},
+		"//:base.star":           nil,
+		"//:ROOTONLY.star":       {"base.star"},
+		"//sub:ROOTONLY.star":    nil,
+	} {
+		got := slices.Sorted(slices.Values(g.LoadedBy(query)))
+		if !slices.Equal(got, want) {
+			t.Errorf("LoadedBy(%q) = %v, want %v", query, got, want)
+		}
+	}
+
+	for file, want := range map[string][]string{
+		"sub/mid.star":     {"//sub:base.star", "//sub:leaf.star"},
+		"sub/deep/up.star": {"//sub:leaf.star"},
+		"base.star":        {"//:ROOTONLY.star"},
+		// Paths leaving the workspace never match a file inside it.
+		"escape.star":     {"../base.star"},
+		"sub/escape.star": {"../base.star"},
+
+		"keep/repo.star":        {"@r//a:b"},
+		"keep/repopath.star":    {"@r//a/b.star"},
+		"keep/cell.star":        {"cell//p:f.bzl"},
+		"keep/scheme.star":      {"ext://x"},
+		"keep/abs.star":         {"/abs/x.star"},
+		"keep/empty.star":       {""},
+		"dotdot.star":           {".."},
+		"sub/deep/dotdot2.star": {".."},
+	} {
+		if got := g.AllLoads(file); !slices.Equal(got, want) {
+			t.Errorf("AllLoads(%q) = %v, want %v", file, got, want)
+		}
+	}
+
+	if got := g.LoadLine("sub/mid.star", "//sub:base.star"); got != 1 {
+		t.Errorf("LoadLine = %d, want 1", got)
+	}
+	if got, want := fmt.Sprint(g.DetectCycles()), "[[c/a.star c/b.star c/a.star]]"; got != want {
+		t.Errorf("DetectCycles = %s, want %s", got, want)
 	}
 }

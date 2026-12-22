@@ -114,6 +114,7 @@ func extractLoads(f *build.File, path string) []Load {
 			Symbols: symbols,
 			File:    path,
 			Line:    start.Line,
+			Offset:  start.Byte,
 		})
 	}
 
@@ -133,7 +134,7 @@ func extractCalls(f *build.File, path string) []Call {
 			return
 		}
 		start, _ := call.Span()
-		calls = append(calls, Call{Function: name, Args: extractArgs(call.List), File: path, Line: start.Line})
+		calls = append(calls, Call{Function: name, Args: extractArgs(call.List), File: path, Line: start.Line, Offset: call.ListStart.Byte})
 	})
 	return calls
 }
@@ -244,9 +245,10 @@ func extractAssigns(f *build.File, path string) []Assign {
 		start, _ := assignExpr.Span()
 		for _, id := range AssignmentIdentifiers(assignExpr.LHS) {
 			assigns = append(assigns, Assign{
-				Name: id.Name,
-				File: path,
-				Line: start.Line,
+				Name:   id.Name,
+				File:   path,
+				Line:   start.Line,
+				Offset: id.NamePos.Byte,
 			})
 		}
 	}

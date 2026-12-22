@@ -50,9 +50,9 @@ func (idx *Index) BuildLoadGraph() *LoadGraph {
 	for _, f := range idx.sortedFiles(nil) {
 		var modules []string
 		for _, load := range f.Loads {
-			// Resolve package-relative labels (":x.bzl") against the loading
-			// file's package so they are not confused with root-package files.
-			module := resolveRelativeLabel(idx.packageDir(f.Path), load.Module)
+			// Resolve relative loads here so that they are not confused with
+			// root files; every graph lookup sees only the resolved form.
+			module := idx.resolveLoad(f.Path, load.Module)
 			modules = append(modules, module)
 			if g.lines[f.Path] == nil {
 				g.lines[f.Path] = make(map[string]int)
@@ -132,13 +132,25 @@ func (idx *Index) packageDir(file string) string {
 	return filepath.ToSlash(rel)
 }
 
-// resolveRelativeLabel resolves a package-relative label (":x.bzl") against
-// the given package directory. Other labels are returned unchanged.
-func resolveRelativeLabel(pkgDir, module string) string {
-	if !strings.HasPrefix(module, ":") {
+// resolveLoad resolves the module of a load statement in file. A ":x" label is
+// relative to the enclosing package. A module with no "//", ":" or "@" is a
+// path relative to the loading file's directory, as the skytest loader reads
+// it. Bazel rejects that form, so .bzl files get the same rule. A path that
+// leaves the workspace stays a "../" path, which matches no indexed file.
+// Other modules are returned unchanged. The caller must hold idx.mu.
+func (idx *Index) resolveLoad(file, module string) string {
+	switch {
+	case strings.HasPrefix(module, ":"):
+		return "//" + idx.packageDir(file) + module
+	case module == "" || path.IsAbs(module) || strings.HasPrefix(module, "@") || strings.Contains(module, ":"):
 		return module
 	}
-	return "//" + pkgDir + module
+	joined := path.Join(path.Dir(file), module)
+	if joined == ".." || strings.HasPrefix(joined, "../") {
+		return joined
+	}
+	dir, base := path.Split(joined)
+	return "//" + strings.TrimSuffix(dir, "/") + ":" + base
 }
 
 // canonicalLabel normalizes a module reference to the "//pkg:name" form.

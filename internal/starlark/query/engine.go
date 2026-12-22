@@ -26,6 +26,9 @@ type Item struct {
 	// Line is the 1-based line number where this item starts.
 	Line int
 
+	// Offset tells apart items with the same name on one line.
+	Offset int
+
 	// Root is the queried root file for transitive loads.
 	Root string
 
@@ -35,7 +38,7 @@ type Item struct {
 
 // key returns a unique key for this item for deduplication.
 func (i Item) key() string {
-	return fmt.Sprintf("%s:%s:%s:%d:%s", i.Type, i.File, i.Name, i.Line, i.Root)
+	return fmt.Sprintf("%s:%s:%s:%d:%d:%s", i.Type, i.File, i.Name, i.Line, i.Offset, i.Root)
 }
 
 // Engine evaluates queries against an index.
@@ -104,8 +107,9 @@ func (e *Engine) eval(expr Expr) (*Result, error) {
 	case *CallExpr:
 		return e.evalCall(ex)
 	case *StringExpr:
-		// A bare string expression evaluates to an empty result
-		return &Result{}, nil
+		// Quoting does not change a pattern. Functions taking a regex, function
+		// name or module label read the string without evaluating it.
+		return e.evalLiteral(&LiteralExpr{Pattern: ex.Value})
 	case *BinaryExpr:
 		return e.evalBinary(ex)
 	default:

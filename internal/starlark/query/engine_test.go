@@ -1,6 +1,9 @@
 package query
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -285,3 +288,108 @@ func hasItemType(result *Result, itemType string) bool {
 
 // Placeholder for filekind usage to prevent import error
 var _ = filekind.KindBzl
+
+// A quoted pattern means the same as the unquoted one wherever a file pattern
+// is accepted, so quoting does not empty a result.
+func TestEngine_QuotedPatternMatchesUnquoted(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"lib/x.bzl": "load(\"//lib:y.bzl\", \"y\")\n\nZ = y()\n\ndef dep(n):\n    return n\n",
+		"lib/y.bzl": "def y():\n    pass\n",
+	}
+	for name, content := range files {
+		full := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idx := index.New(root)
+	if _, errs := idx.AddPattern("//..."); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	engine := NewEngine(idx)
+
+	names := func(q string) []string {
+		t.Helper()
+		result, err := engine.EvalString(q)
+		if err != nil {
+			t.Fatalf("EvalString(%q): %v", q, err)
+		}
+		var out []string
+		for _, item := range result.Items {
+			out = append(out, item.Type+" "+item.File+" "+item.Name)
+		}
+		return out
+	}
+
+	for _, tt := range []struct{ quoted, unquoted string }{
+		{`"//..."`, `//...`},
+		{`"//lib:x.bzl"`, `//lib:x.bzl`},
+		{`("//lib/...")`, `//lib/...`},
+		{`files("//lib/...")`, `files(//lib/...)`},
+		{`defs("//...")`, `defs(//...)`},
+		{`loads("//...")`, `loads(//...)`},
+		{`assigns("//...")`, `assigns(//...)`},
+		{`calls("y", "//...")`, `calls(y, //...)`},
+		{`allloads("//lib:x.bzl")`, `allloads(//lib:x.bzl)`},
+		{`filter("^d", defs("//..."))`, `filter("^d", defs(//...))`},
+		{`filter("x", "//...")`, `filter("x", //...)`},
+		{`defs("//lib:x.bzl" + "//lib:y.bzl")`, `defs(//...)`},
+		{`defs(files("//...") - "//lib:y.bzl")`, `defs(//lib:x.bzl)`},
+	} {
+		want := names(tt.unquoted)
+		if len(want) == 0 {
+			t.Fatalf("%s matches nothing; bad test case", tt.unquoted)
+		}
+		if got := names(tt.quoted); !slices.Equal(got, want) {
+			t.Errorf("%s = %v, want %v", tt.quoted, got, want)
+		}
+	}
+}
+
+// Items sharing a name and a line are distinct, so a ^ a and a + a equal a.
+func TestEngine_SetOperatorsKeepSameLineItems(t *testing.T) {
+	root := t.TempDir()
+	src := "load(\"//:a.star\", \"a\"); load(\"//:a.star\", \"b\")\n" +
+		"x = 1; x = 2\n" +
+		"y, y = 1, 2\n" +
+		"z = [dep(\"a\"), dep(\"b\")]\n" +
+		"w = dep(\"a\").strip().strip()\n" +
+		"v = dep(\"a\")()\n"
+	if err := os.WriteFile(filepath.Join(root, "x.star"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	idx := index.New(root)
+	if _, errs := idx.AddPattern("//..."); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	engine := NewEngine(idx)
+
+	count := func(q string) int {
+		t.Helper()
+		result, err := engine.EvalString(q)
+		if err != nil {
+			t.Fatalf("EvalString(%q): %v", q, err)
+		}
+		return len(result.Items)
+	}
+
+	for a, want := range map[string]int{
+		"loads(//...)":      2,
+		"assigns(//...)":    7,
+		"calls(dep, //...)": 4,
+		"calls(*, //...)":   6,
+	} {
+		for _, q := range []string{a, a + " ^ " + a, a + " + " + a, a + " - (" + a + " - " + a + ")"} {
+			if got := count(q); got != want {
+				t.Errorf("%s: got %d items, want %d", q, got, want)
+			}
+		}
+		if got := count(a + " - " + a); got != 0 {
+			t.Errorf("%s - itself: got %d items, want 0", a, got)
+		}
+	}
+}
