@@ -195,7 +195,7 @@ Files with comments inside a multiline conditional expression use the trivia-awa
 
 skyfmt keeps comments that `buildifier` deletes. When it drops a repeated list entry or load symbol, its comments move to the entry that stays. Two loads of the same file are merged only if the later one has no comment on the whole statement and the first one has no `disable` or `@unused` comment.
 
-A comment stays with its statement. A comment at the end of a `def`, `if` or `for` header stays there, also after a line with only `):`. If joining lines would leave two comments at the end of one line, the second goes above the list element, argument or statement that it is in. One run gives the final result, so `skyfmt -check` passes after `skyfmt -w`.
+A comment stays in its statement. A comment at the end of a `def`, `if` or `for` header stays there, also after a line with only `):`. If a comment inside brackets has no place in the result, for example the second of two at the end of a joined line, it goes above the list element, argument or statement that it is in. There is one exception: in the condition of an `elif` without parentheses around it, such a comment goes to the first line of the block. One run gives the final result, so `skyfmt -check` passes after `skyfmt -w`. If a comment would be lost or joined to another one, skyfmt refuses the file and leaves it unchanged.
 
 skyfmt has no style options, like `gofmt`. The Bazel corpus is compared with a pinned `buildifier`. A separate `BUCK` corpus is compared with Buck2's pinned `starlark_fmt` and configuration. Each oracle checks both engines and tracks any approved differences separately.
 

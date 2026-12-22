@@ -40,6 +40,8 @@ go_test(
         "nested_not_internal_test.go",
         "nested_not_test.go",
         "properties_test.go",
+        "random_test.go",
+        "stable_internal_test.go",
         "stable_test.go",
         "strings_test.go",
     ],
@@ -50,7 +52,9 @@ go_test(
     embed = [":formatter"],
     deps = [
         "//internal/starlark/filekind",
+        "@com_github_albertocavalcante_starlark_cst_go//lexer",
         "@com_github_albertocavalcante_starlark_cst_go//parser",
+        "@com_github_albertocavalcante_starlark_cst_go//syntax",
         "@com_github_bazelbuild_buildtools//build",
         "@com_github_bazelbuild_buildtools//tables",
         "@net_starlark_go//starlark",

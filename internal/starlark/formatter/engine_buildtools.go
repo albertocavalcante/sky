@@ -23,9 +23,19 @@ var Buildtools Engine = buildtoolsEngine{}
 
 type buildtoolsEngine struct{}
 
+var byteOrderMark = []byte("\ufeff")
+
 func (buildtoolsEngine) Name() string { return "buildtools" }
 
-func (buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
+func (e buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
+	// Upstream would move a byte order mark with the first statement.
+	if rest, ok := bytes.CutPrefix(src, byteOrderMark); ok {
+		out, err := e.Format(rest, path, kind)
+		if err != nil {
+			return nil, err
+		}
+		return slices.Concat(byteOrderMark, out), nil
+	}
 	if err := validateSource(src, path); err != nil {
 		return nil, err
 	}
@@ -45,8 +55,27 @@ func (buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]b
 	if bytes.ContainsRune(src, '#') && bytes.Contains(src, []byte("else")) && hasCommentedConditional(f) {
 		return formatCommentedConditional(src, path, kind, f)
 	}
-	out, err := stableOutput(src, formatBuildtoolsTree(f, kind), path, kind)
+	return checkedOutput(src, formatBuildtoolsTree(f, kind), path, func(out []byte) ([]byte, error) {
+		f, err := parse(out, path, kind)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
+		}
+		return formatBuildtoolsTree(f, kind), nil
+	})
+}
+
+// checkedOutput returns the final result for src if it is stable and keeps the
+// comments and the operands of not. out is the first result, and format formats
+// a result again.
+func checkedOutput(src, out []byte, path string, format func([]byte) ([]byte, error)) ([]byte, error) {
+	if sameLines(src, out) {
+		return out, nil
+	}
+	out, err := stableOutput(out, path, format)
 	if err != nil {
+		return nil, err
+	}
+	if err := verifyComments(src, out, path); err != nil {
 		return nil, err
 	}
 	if err := verifyNotBindings(src, out, path); err != nil {
@@ -55,29 +84,48 @@ func (buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]b
 	return out, nil
 }
 
-// stableOutput formats out, the first result for src, until that changes nothing.
+// sameLines reports whether out is src, or src with other line endings. Such a
+// result needs no further check: it is the text that was parsed.
+func sameLines(src, out []byte) bool {
+	if len(src) == len(out) {
+		return bytes.Equal(src, out)
+	}
+	return len(src) > len(out) && bytes.Equal(bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n")), out)
+}
+
+// stableOutput formats out, the first result, until that changes nothing.
 // The upstream printer can place a comment or a blank line where its parser
 // reads it differently, and then a second run would change the file again.
 //
-// It also validates the output: the printer can emit invalid syntax, for
-// example a trailing comma in an unparenthesized tuple subscript.
-func stableOutput(src, out []byte, path string, kind filekind.Kind) ([]byte, error) {
-	if bytes.Equal(src, out) {
-		return out, nil
-	}
+// format must reject invalid syntax: the printer can emit it, for example a
+// trailing comma in an unparenthesized tuple subscript.
+func stableOutput(out []byte, path string, format func([]byte) ([]byte, error)) ([]byte, error) {
 	const maxPasses = 4
 	for range maxPasses {
-		f, err := parse(out, path, kind)
+		next, err := format(out)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
+			return nil, err
 		}
-		next := formatBuildtoolsTree(f, kind)
 		if bytes.Equal(out, next) {
 			return out, nil
 		}
 		out = next
 	}
 	return nil, fmt.Errorf("%w: %s: formatting does not settle", ErrInvalidFormattedOutput, path)
+}
+
+// verifyComments checks that out has the comments of src. Their order is not
+// compared, because the rewrites sort the code they belong to.
+func verifyComments(src, out []byte, path string) error {
+	if !bytes.ContainsRune(src, '#') {
+		return nil
+	}
+	before, _ := lexer.Lex(src)
+	after, _ := lexer.Lex(out)
+	if !maps.Equal(commentCounts(before), commentCounts(after)) {
+		return fmt.Errorf("%w: %s: formatting loses or joins comments", ErrInvalidFormattedOutput, path)
+	}
+	return nil
 }
 
 // formatBuildtoolsTree applies the ordinary dialect-specific printer without
@@ -194,7 +242,7 @@ func commentCounts(tokens []lexer.Token) map[string]int {
 		for _, list := range [][]syntax.Trivia{token.Leading, token.Trailing} {
 			for _, trivia := range list {
 				if trivia.Kind() == syntax.TriviaComment {
-					counts[trivia.Text()]++
+					counts[strings.TrimRight(trivia.Text(), " \t\f")]++
 				}
 			}
 		}

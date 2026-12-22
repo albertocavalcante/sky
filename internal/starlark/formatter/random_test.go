@@ -1,0 +1,233 @@
+package formatter_test
+
+import (
+	"fmt"
+	"maps"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/albertocavalcante/starlark-cst-go/lexer"
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
+
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/formatter"
+)
+
+const randomPrograms = 500
+
+// TestBuildtoolsKeepsRandomPrograms formats random programs with comments in
+// all places where Starlark allows them.
+func TestBuildtoolsKeepsRandomPrograms(t *testing.T) {
+	for seed := range uint64(randomPrograms) {
+		src := randomProgram(seed)
+		kind := propertyKinds[seed%uint64(len(propertyKinds))].kind
+		if problem := checkRandomProgram(src, kind); problem != "" {
+			t.Fatalf("seed %d, %s: %s\n%s", seed, kind, problem, src)
+		}
+	}
+}
+
+func checkRandomProgram(src string, kind filekind.Kind) (problem string) {
+	out, err := formatter.Buildtools.Format([]byte(src), kindPath(kind), kind)
+	if err != nil {
+		if strings.Contains(err.Error(), "conditional") {
+			return ""
+		}
+		return err.Error()
+	}
+	again, err := formatter.Buildtools.Format(out, kindPath(kind), kind)
+	if err != nil || string(again) != string(out) {
+		return fmt.Sprintf("unstable: %v\n%s\n=>\n%s", err, out, again)
+	}
+	code, comments := readProgram(src)
+	gotCode, gotComments := readProgram(string(out))
+	if !slices.Equal(gotCode, code) {
+		return "the program changed:\n" + string(out)
+	}
+	if !maps.Equal(gotComments, comments) {
+		return fmt.Sprintf("comments changed, %v, %v:\n%s", comments, gotComments, out)
+	}
+	return ""
+}
+
+// readProgram returns the tokens of src without commas and parentheses, which
+// formatting changes, and the number of the statement of each comment.
+func readProgram(src string) (code []string, comments map[string]int) {
+	tokens, _ := lexer.Lex([]byte(src))
+	comments = map[string]int{}
+	end, depth, statement := 0, 0, 0
+	for _, token := range tokens {
+		if token.Text == "" && token.Kind != syntax.KindEOF {
+			if token.Kind != syntax.KindNewline {
+				code = append(code, fmt.Sprint(token.Kind)) // indentation
+			}
+			continue
+		}
+		if token.Span.Start < end {
+			continue
+		}
+		gap := src[end:token.Span.Start]
+		next := statement
+		if end == 0 || depth == 0 && strings.Contains(gap, "\n") {
+			next++
+		}
+		for i, line := range strings.Split(gap, "\n") {
+			if _, comment, ok := strings.Cut(line, "#"); ok {
+				comments[comment] = next
+				if i == 0 && end > 0 { // after code
+					comments[comment] = statement
+				}
+			}
+		}
+		statement, end = next, token.Span.End
+		switch token.Text {
+		case "(", "[", "{":
+			depth++
+		case ")", "]", "}":
+			depth--
+		}
+		if token.Text != "," && token.Text != "(" && token.Text != ")" {
+			code = append(code, token.Text)
+		}
+	}
+	return code, comments
+}
+
+type randomSource struct {
+	*rand.Rand
+	strings.Builder
+	density  int // one in density gaps gets a comment
+	comments int
+}
+
+func randomProgram(seed uint64) string {
+	r := &randomSource{Rand: rand.New(rand.NewPCG(seed, 1))}
+	r.density = []int{1, 2, 5, 12}[r.IntN(4)]
+	if r.IntN(2) == 0 {
+		r.WriteString("load( ")
+		r.tokens(0, `":a.bzl" , "b" , c = "d"`)
+		r.WriteString(")\n")
+	}
+	r.block("", 2)
+	return r.String()
+}
+
+// comment writes a comment that is unique in the program.
+func (r *randomSource) comment() {
+	r.comments++
+	fmt.Fprintf(r, "# c%d\n", r.comments)
+}
+
+// gap writes the space between two tokens inside brackets.
+func (r *randomSource) gap() {
+	r.WriteString(" ")
+	if r.IntN(r.density) == 0 {
+		r.comment()
+	}
+	if r.IntN(r.density) == 0 {
+		r.WriteString([]string{"\n", "\n\n"}[r.IntN(2)] + "  ")
+		if r.IntN(2) == 0 {
+			r.comment()
+		}
+	}
+}
+
+// tokens writes tokens with a gap after each. A "$" is an expression.
+func (r *randomSource) tokens(depth int, text string) {
+	for token := range strings.FieldsSeq(text) {
+		if token == "$" {
+			r.expr(depth - 1)
+		} else {
+			r.WriteString(token)
+		}
+		r.gap()
+	}
+}
+
+// expr writes an expression that can have line breaks inside.
+func (r *randomSource) expr(depth int) {
+	atoms := []string{"a", "b", "1", `"s"`, "None"}
+	if depth <= 0 {
+		r.WriteString(atoms[r.IntN(len(atoms))])
+		return
+	}
+	forms := []string{
+		"[ $ , $ ]", "[ $ , ]", "[ ]", "{ $ : $ , $ : $ }", "( $ , $ )", "( $ )",
+		"f ( $ , x = $ )", "f ( x = $ , y = $ , )", "f ( )", "f ( * $ , ** $ )",
+		"[ $ for x in a if $ ]", "a [ $ ]", "a [ $ : $ ]", "a . b", "$ + b", "$ == b",
+		"not $", "not not $", "- a", "lambda x : $", "( $ if $ else ( $ ) )",
+	}
+	r.WriteString("( ")
+	r.tokens(depth, forms[r.IntN(len(forms))])
+	r.WriteString(")")
+}
+
+func (r *randomSource) block(indent string, depth int) {
+	for range 1 + r.IntN(3) {
+		r.WriteString(indent)
+		if r.IntN(r.density) == 0 {
+			r.comment()
+			r.WriteString(indent)
+		}
+		end := func(text string) {
+			r.WriteString(text)
+			if r.IntN(r.density) == 0 {
+				r.WriteString("  ")
+				r.comment()
+			} else {
+				r.WriteString("\n")
+			}
+		}
+		form := r.IntN(7)
+		if depth == 0 {
+			form %= 4
+		}
+		switch form {
+		case 0:
+			r.WriteString("x = ")
+			r.expr(3)
+			end("")
+		case 1:
+			r.WriteString("g(")
+			r.tokens(3, []string{"$ , name = $", "$", ""}[r.IntN(3)])
+			end(")")
+		case 2:
+			end("pass")
+		case 3:
+			r.WriteString("x += a[")
+			r.tokens(2, "$")
+			end("]")
+		case 4:
+			r.WriteString("def f(")
+			r.tokens(2, []string{"", "p", "p ,", "p , q = $", "p , * args", "** kwargs"}[r.IntN(6)])
+			end("):")
+			if r.IntN(3) == 0 {
+				r.WriteString(indent + "    \"\"\"Doc.\"\"\"\n")
+			}
+			r.block(indent+"    ", depth-1)
+		case 5:
+			r.WriteString("for x in ")
+			r.expr(2)
+			end(":")
+			r.block(indent+"    ", depth-1)
+		case 6:
+			for _, keyword := range []string{"if ", "elif "}[:1+r.IntN(2)] {
+				if keyword == "elif " {
+					r.WriteString(indent)
+				}
+				r.WriteString(keyword)
+				r.expr(2)
+				end(":")
+				r.block(indent+"    ", depth-1)
+			}
+			if r.IntN(2) == 0 {
+				r.WriteString(indent)
+				end("else:")
+				r.WriteString(indent + "    pass\n") // else and if print as elif
+				r.block(indent+"    ", depth-1)
+			}
+		}
+	}
+}

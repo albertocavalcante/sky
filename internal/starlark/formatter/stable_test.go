@@ -28,7 +28,7 @@ func TestBuildtoolsOutputIsStable(t *testing.T) {
 		{
 			"blank line before a comment in the parameters",
 			"def f(a\n\n      # why\n):\n    pass\n",
-			"def f(a):\n    # why\n    pass\n",
+			"def f(\n        a,\n        # why\n        ):\n    pass\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -37,5 +37,17 @@ func TestBuildtoolsOutputIsStable(t *testing.T) {
 				t.Fatalf("got\n%s(%v)\nwant\n%s", out, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestBuildtoolsKeepsByteOrderMarkFirst(t *testing.T) {
+	src := "\ufeffload(\":z.bzl\", \"b\")\nload(\":a.bzl\", \"c\")\n"
+	want := "\ufeffload(\":a.bzl\", \"c\")\nload(\":z.bzl\", \"b\")\n"
+	out, err := checkIdempotent(t, formatter.Buildtools, []byte(src), filekind.KindBzl)
+	if err != nil || string(out) != want {
+		t.Fatalf("got %q (%v), want %q", out, err, want)
+	}
+	if out, err := formatter.Buildtools.Format([]byte("\ufeffx = "), "a.bzl", filekind.KindBzl); err == nil {
+		t.Fatalf("got %q for a syntax error", out)
 	}
 }
