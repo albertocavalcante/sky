@@ -231,12 +231,17 @@ def test_comparisons():
 | Function | Description |
 |----------|-------------|
 | `assert.contains(container, item, msg=None)` | Assert `item` in `container` |
+| `assert.len(container, expected, msg=None)` | Assert `len(container) == expected` |
+| `assert.empty(container, msg=None)` | Assert `len(container) == 0` |
+| `assert.not_empty(container, msg=None)` | Assert `len(container) > 0` |
 
 ```starlark
 def test_contains():
     assert.contains([1, 2, 3], 2)
     assert.contains({"a": 1, "b": 2}, "a")
     assert.contains("hello world", "world")
+    assert.contains(range(3), 1)
+    assert.len(range(3), 3)
 ```
 
 ### Error Assertions

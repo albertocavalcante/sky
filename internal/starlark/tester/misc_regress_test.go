@@ -82,6 +82,37 @@ def test_other():
 	}
 }
 
+func TestAssertContainersAcceptRange(t *testing.T) {
+	res := runSrc(t, "range_test.star", `
+def test_range():
+    assert.contains(range(3), 1)
+    assert.contains(range(0, 10, 5), 5)
+    assert.len(range(3), 3)
+    assert.empty(range(0))
+    assert.not_empty(range(3))
+    assert.fails(lambda: assert.contains(range(3), 3), "expected range(3) to contain 3")
+    assert.fails(lambda: assert.contains(range(3), "1"), "expected range(3) to contain")
+    assert.fails(lambda: assert.len(range(3), 2), "expected len(range) == 2, got 3")
+    assert.fails(lambda: assert.empty(range(3)), "expected range to be empty, got length 3")
+    assert.fails(lambda: assert.not_empty(range(0)), "expected range to not be empty")
+
+def test_unsupported():
+    for v, name in [(1, "int"), (None, "NoneType"), (struct(a = 1), "struct"), (len, "builtin_function_or_method")]:
+        assert.fails(lambda: assert.contains(v, 1), "assert.contains: unsupported container type " + name)
+        assert.fails(lambda: assert.len(v, 1), "assert.len: type " + name + " has no len()")
+        assert.fails(lambda: assert.empty(v), "assert.empty: type " + name + " has no len()")
+        assert.fails(lambda: assert.not_empty(v), "assert.not_empty: type " + name + " has no len()")
+`, DefaultOptions())
+	if len(res.Tests) != 2 {
+		t.Fatalf("got %d tests, want 2", len(res.Tests))
+	}
+	for _, r := range res.Tests {
+		if !r.Passed {
+			t.Errorf("%s: %v", r.Name, r.Error)
+		}
+	}
+}
+
 func TestInvalidTestParamsAreErrors(t *testing.T) {
 	for _, tc := range []struct{ name, params, want string }{
 		{"non-dict case", `{"test_p": [{"x": 1}, ("bad", 2)]}`, "case 1"},

@@ -165,6 +165,10 @@ func assertContains(thread *starlark.Thread, b *starlark.Builtin, args starlark.
 				return starlark.None, nil
 			}
 		}
+	case starlark.Container: // range, whose type starlark does not export
+		if found, _ := c.Has(item); found {
+			return starlark.None, nil
+		}
 	default:
 		return nil, fmt.Errorf("assert.contains: unsupported container type %s", container.Type())
 	}
@@ -342,22 +346,11 @@ func assertNotEmpty(thread *starlark.Thread, b *starlark.Builtin, args starlark.
 
 // getLength returns the length of a Starlark value, or an error if it doesn't support len().
 func getLength(v starlark.Value) (int, error) {
-	switch c := v.(type) {
-	case *starlark.List:
-		return c.Len(), nil
-	case starlark.Tuple:
-		return c.Len(), nil
-	case *starlark.Dict:
-		return c.Len(), nil
-	case *starlark.Set:
-		return c.Len(), nil
-	case starlark.String:
-		return c.Len(), nil
-	case starlark.Bytes:
-		return c.Len(), nil
-	default:
+	n := starlark.Len(v)
+	if n < 0 {
 		return 0, fmt.Errorf("type %s has no len()", v.Type())
 	}
+	return n, nil
 }
 
 // assertionError creates an assertion error with optional custom message.
