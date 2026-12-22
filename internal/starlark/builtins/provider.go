@@ -212,6 +212,11 @@ type Environment struct {
 	// with allowToplevelRebinding(true).
 	GlobalReassign bool
 
+	// TopLevelControl permits if and for statements outside functions, as in
+	// Buck2's .bzl files. SyntaxRules.NoControl is for hosts that report them in
+	// their own words.
+	TopLevelControl bool
+
 	// LoadBindsGlobally makes a load statement bind a global name, as in
 	// Bazel's BUILD and WORKSPACE files (loadBindsGlobally(true)), instead
 	// of a file-local one.
