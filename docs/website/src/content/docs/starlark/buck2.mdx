@@ -6,7 +6,7 @@ description: "Starlark in Buck2: files, rules, providers, BXL and the dialect"
 import { Aside, FileTree } from '@astrojs/starlight/components';
 import BuckGraph from '../../../components/diagrams/BuckGraph.astro';
 
-This page shows the Starlark that you write for [Buck2](https://buck2.build/): its files, rules, providers, BXL scripts, and where its dialect differs. Buck2 is Meta's build system, a rewrite of Buck1 in Rust. [All of its rules are written in Starlark](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L67), in a library called the prelude.
+This page shows the Starlark that you write for [Buck2](https://buck2.build/): its files, rules, providers, BXL scripts, and where its dialect differs. Buck2 is Meta's build system, a rewrite of Buck1 in Rust. [All of its rules are written in Starlark](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L67), in a library called the prelude.
 
 <Aside type="note">
 Buck2 uses **starlark-rust**, which adds `record`, `enum` and type annotations with checks at run time. These are extensions: the Starlark spec has none of them.
@@ -66,11 +66,11 @@ Each cell can have its own prelude and configuration.
 
 ## The DICE Model
 
-Buck2 computes everything in one graph, which [**DICE**](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/dice/README.md) (Dynamic Incremental Computation Engine) keeps up to date:
+Buck2 computes everything in one graph, which [**DICE**](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/dice/README.md) (Dynamic Incremental Computation Engine) keeps up to date:
 
 <BuckGraph />
 
-Buck2 is [not phased](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L97): there is no separate target graph and action graph, only one graph that DICE computes incrementally. The arrows show how the results depend on each other.
+Buck2 is [not phased](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L97): there is no separate target graph and action graph, only one graph that DICE computes incrementally. The arrows show how the results depend on each other.
 
 ## The Prelude System
 
@@ -169,7 +169,7 @@ my_rule = rule(
 
 ### Type Annotations
 
-Buck2 checks type annotations in `.bzl` and `.bxl` files. In `BUCK` and `PACKAGE` files they are [switched off](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L27-L62). Annotations are an extension, only [proposed](https://github.com/bazelbuild/starlark/pull/362) for the Starlark spec:
+Buck2 checks type annotations in `.bzl` and `.bxl` files. In `BUCK` and `PACKAGE` files they are [switched off](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L27-L62). Annotations are an extension, only [proposed](https://github.com/bazelbuild/starlark/pull/362) for the Starlark spec:
 
 ```python
 def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
@@ -182,7 +182,7 @@ def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
     return [DefaultInfo(default_output = output)]
 ```
 
-Every rule has the attribute `name`. Buck2 defines it, and [rejects a rule that defines it again](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_node/src/attrs/spec.rs#L75).
+Every rule has the attribute `name`. Buck2 defines it, and [rejects a rule that defines it again](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_node/src/attrs/spec.rs#L75).
 
 ### Records and Enums
 
@@ -276,7 +276,7 @@ ctx.actions.run(
 )
 ```
 
-`category` is [required](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_action_impl/src/context/run.rs#L268) in `ctx.actions.run`.
+`category` is [required](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_action_impl/src/context/run.rs#L268) in `ctx.actions.run`.
 
 ### Actions
 
@@ -333,7 +333,7 @@ Run with:
 buck2 bxl //my/my_query.bxl:main -- --target //my:target
 ```
 
-The calls are those of the [BXL tutorial](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/bxl/tutorial.md?plain=1#L170-L245).
+The calls are those of the [BXL tutorial](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/bxl/tutorial.md?plain=1#L170-L245).
 
 ### BXL Use Cases
 
@@ -345,7 +345,7 @@ The calls are those of the [BXL tutorial](https://github.com/facebook/buck2/blob
 
 ## Dynamic Dependencies
 
-A rule can [read an artifact and then declare more actions](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/dynamic_dependencies.md?plain=1#L17):
+A rule can [read an artifact and then declare more actions](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/dynamic_dependencies.md?plain=1#L17):
 
 ```python
 def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
@@ -365,7 +365,7 @@ def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
     return [DefaultInfo(default_output = out)]
 ```
 
-`dynamic_output_new` is [the newer version](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/dynamic_dependencies.md?plain=1#L144) of this function. [Anonymous targets](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/anon_targets.md) are a different feature: they let rules share work that is not in the target graph.
+`dynamic_output_new` is [the newer version](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/dynamic_dependencies.md?plain=1#L144) of this function. [Anonymous targets](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/anon_targets.md) are a different feature: they let rules share work that is not in the target graph.
 
 ## Starlark Dialect
 
@@ -377,8 +377,8 @@ These features are extensions. None of them is in the [Starlark spec](https://gi
 | Type annotations | In `.bzl` and `.bxl` files, checked at run time |
 | `record` type | Built-in |
 | `enum` type | Built-in |
-| Top-level `for` and `if` | [Only in `.bzl` and `.bxl` files](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L27-L80) |
-| f-strings | [On in the open-source build](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L28) |
+| Top-level `for` and `if` | [Only in `.bzl` and `.bxl` files](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L27-L80) |
+| f-strings | [On in the open-source build](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L28) |
 
 Buck2 also supports debugging through the Debug Adapter Protocol (DAP).
 
@@ -387,14 +387,14 @@ Buck2 also supports debugging through the Debug Adapter Protocol (DAP).
 - [Buck2 Documentation](https://buck2.build/docs/)
 - [Writing Rules](https://buck2.build/docs/rule_authors/writing_rules/)
 - [BXL Guide](https://buck2.build/docs/bxl/)
-- [starlark-rust](https://github.com/facebook/starlark-rust)
+- [starlark-rust](https://github.com/meta/starlark-rust)
 - [For comparison with Bazel](/sky/starlark/build-systems-comparison/)
 
 ## Source References
 
-Checked on 2026-12-22 against Buck2 at commit [`9304051`](https://github.com/facebook/buck2/tree/93040510de38656a29357dbac66cfd81f36da0ab). The samples were read against that source, not run:
+Checked on 2026-12-22 against Buck2 at commit [`9304051`](https://github.com/meta/buck2/tree/93040510de38656a29357dbac66cfd81f36da0ab). The samples were read against that source, not run:
 
-- [starlark-rust (embedded)](https://github.com/facebook/buck2/tree/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust)
-- [prelude rules](https://github.com/facebook/buck2/tree/93040510de38656a29357dbac66cfd81f36da0ab/prelude)
-- [record.rs](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust/starlark/src/values/types/record.rs) - Record type implementation
-- [Writing rules guide](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/writing_rules.md)
+- [starlark-rust (embedded)](https://github.com/meta/buck2/tree/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust)
+- [prelude rules](https://github.com/meta/buck2/tree/93040510de38656a29357dbac66cfd81f36da0ab/prelude)
+- [record.rs](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust/starlark/src/values/types/record.rs) - Record type implementation
+- [Writing rules guide](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/writing_rules.md)

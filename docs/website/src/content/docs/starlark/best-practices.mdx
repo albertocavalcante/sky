@@ -9,7 +9,7 @@ Performance tips, memory optimization, and coding patterns for writing efficient
 
 ## Memory Management
 
-In Buck2, garbage collection runs [only between top-level statements](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/users/faq/starlark_peak_mem.md?plain=1#L13-L17), not inside function calls. So memory can build up during a long call. starlark-go and Bazel use the garbage collectors of Go and Java.
+In Buck2, garbage collection runs [only between top-level statements](https://github.com/meta/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/users/faq/starlark_peak_mem.md?plain=1#L13-L17), not inside function calls. So memory can build up during a long call. starlark-go and Bazel use the garbage collectors of Go and Java.
 
 The samples on this page use placeholders, such as `process`, for your own functions. Loops are inside a function, because the spec has [no `for` at top level](/sky/starlark/implementations/#language-differences).
 
@@ -47,7 +47,7 @@ def run_one_by_one(n):
 
 ### Beware of dict.items() and dict.keys()
 
-These methods [allocate a new list on every call](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/users/faq/starlark_peak_mem.md?plain=1#L126-L146). A single loop calls `items()` once, so this matters only when the loop itself runs again and again:
+These methods [allocate a new list on every call](https://github.com/meta/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/users/faq/starlark_peak_mem.md?plain=1#L126-L146). A single loop calls `items()` once, so this matters only when the loop itself runs again and again:
 
 ```starlark
 # Bad: a new list for every target
@@ -137,7 +137,7 @@ def configure_all(targets):
 
 ### Keep Build Files Simple
 
-Build files are declarative: `for` and `if` statements are an error in [Bazel's `BUILD` files](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/DotBazelFileSyntaxChecker.java) and in [Buck2's `BUCK` files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L29-L39). The samples in this section are for Buck2; Bazel has [`py_library`](https://github.com/bazel-contrib/rules_python) instead of `python_library`.
+Build files are declarative: `for` and `if` statements are an error in [Bazel's `BUILD` files](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/DotBazelFileSyntaxChecker.java) and in [Buck2's `BUCK` files](https://github.com/meta/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L29-L39). The samples in this section are for Buck2; Bazel has [`py_library`](https://github.com/bazel-contrib/rules_python) instead of `python_library`.
 
 ```starlark
 # BUCK
@@ -155,7 +155,7 @@ python_library(
 
 ### Move Logic to .bzl Files
 
-Complex logic belongs in separate `.bzl` files. There, Buck2's rules are [called as `native.<rule>`](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/rule_authors/custom_macros.md?plain=1#L25-L26):
+Complex logic belongs in separate `.bzl` files. There, Buck2's rules are [called as `native.<rule>`](https://github.com/meta/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/rule_authors/custom_macros.md?plain=1#L25-L26):
 
 ```starlark
 # macros.bzl
@@ -226,7 +226,7 @@ def create_library(name, srcs, deps = None):
 
 ## Profiling
 
-Buck2 has [profilers](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/rule_authors/optimization.md?plain=1#L25-L60) to find bottlenecks. The output path is a directory:
+Buck2 has [profilers](https://github.com/meta/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/rule_authors/optimization.md?plain=1#L25-L60) to find bottlenecks. The output path is a directory:
 
 ```bash
 # Profile loading phase
@@ -241,7 +241,7 @@ buck2 profile analysis --mode=heap-summary-allocated -o heap-summary //path:targ
 | Mode | Description |
 |------|-------------|
 | `heap-summary-allocated` | Time and allocations per function |
-| `heap-summary-retained` | Memory retained after freezing. [Not for loading](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_client/src/commands/profile.rs#L120-L122), only for analysis |
+| `heap-summary-retained` | Memory retained after freezing. [Not for loading](https://github.com/meta/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_client/src/commands/profile.rs#L120-L122), only for analysis |
 | `time-flame` | Flamegraph of time spent |
 | `statement` | Time per statement |
 

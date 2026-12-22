@@ -55,7 +55,7 @@ The variable name becomes the name of the command. [`task()`](https://github.com
 
 ## How AXL Differs from Starlark
 
-AXL runs on [starlark-rust](https://github.com/facebook/starlark-rust), the interpreter of Buck2. It [switches on](https://github.com/aspect-build/aspect-cli/blob/92787dc56ec7f891939cd3b5e58a41a694c6937d/crates/axl-runtime/src/eval/api.rs#L38-L51) features that are not in the [Starlark spec](https://github.com/bazelbuild/starlark/blob/a83fe3cff2932d3e52b9c6896a3d3f83434b2ad5/spec.md):
+AXL runs on [starlark-rust](https://github.com/meta/starlark-rust), the interpreter of Buck2. It [switches on](https://github.com/aspect-build/aspect-cli/blob/92787dc56ec7f891939cd3b5e58a41a694c6937d/crates/axl-runtime/src/eval/api.rs#L38-L51) features that are not in the [Starlark spec](https://github.com/bazelbuild/starlark/blob/a83fe3cff2932d3e52b9c6896a3d3f83434b2ad5/spec.md):
 
 - type annotations, such as `ctx: TaskContext` above
 - f-strings
