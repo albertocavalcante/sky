@@ -1,39 +1,31 @@
 import { homedir } from "node:os";
-import { createLanguageServer, type LanguageServer, type LaunchSpec } from "basevsc/server";
+import { createLanguageServer, type LanguageServer } from "basevsc/server";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
-import { findExecutableOnPath } from "./pathLookup";
 
 const SERVER_BINARY_NAME = "skyls";
 
-/** How long the server gets from finding it to its answer to `initialize`. */
+/** How long the server gets to answer `initialize`. */
 const START_TIMEOUT_SECONDS = 30;
+
+const NOT_INSTALLED =
+  `'${SERVER_BINARY_NAME}' was not found on PATH. ` +
+  "Install it or set 'sky-starlark.server.path' in your user settings.";
 
 /** Runs `skyls` and shows its state. The caller starts and disposes it. */
 export function createServer(
   ctx: ExtensionContext,
   startTimeoutSeconds: () => number = () => START_TIMEOUT_SECONDS
 ): LanguageServer {
-  // A server that is not installed is a hint in the status bar, not an error popup.
-  let notInstalled = false;
-
   const server = createLanguageServer({
     id: "sky-starlark",
     name: "Sky - Starlark Language Server",
     context: ctx.extensionContext,
     log: ctx.outputChannel,
     startTimeoutSeconds,
-    launch: async (signal): Promise<LaunchSpec> => {
-      notInstalled = false;
-      const command = await findServerBinary(ctx, signal);
-      signal.throwIfAborted();
-      if (command === undefined) {
-        notInstalled = true;
-        throw new Error(
-          `'${SERVER_BINARY_NAME}' was not found. ` +
-            "Install it or set 'sky-starlark.server.path' in your user settings."
-        );
-      }
+    launch: () => {
+      const command = configuredPath() || SERVER_BINARY_NAME;
+      ctx.outputChannel.info(`Server command: ${command}`);
       const development = ctx.extensionContext.extensionMode === vscode.ExtensionMode.Development;
       return {
         command,
@@ -66,8 +58,10 @@ export function createServer(
         ctx.setStatus("stopped");
         break;
       case "failed":
-        if (notInstalled) {
-          ctx.setStatus("error", "Language server binary not found");
+        if (state.reason === "not-found" && configuredPath() === "") {
+          // Not installed: a hint, not an error popup.
+          ctx.setStatus("error", NOT_INSTALLED);
+          ctx.outputChannel.warn(NOT_INSTALLED);
         } else {
           ctx.setStatus("error", "Language server failed; see output for details");
           void vscode.window.showErrorMessage(`Sky - Starlark: ${state.message}`);
@@ -78,18 +72,7 @@ export function createServer(
   return server;
 }
 
-async function findServerBinary(
-  ctx: ExtensionContext,
-  signal: AbortSignal
-): Promise<string | undefined> {
-  const configured = vscode.workspace.getConfiguration("sky-starlark").get<string>("server.path");
-  if (configured !== undefined && configured !== "") {
-    ctx.outputChannel.info(`Using configured server path: ${configured}`);
-    return configured;
-  }
-  const found = await findExecutableOnPath(SERVER_BINARY_NAME, signal);
-  if (found !== undefined) {
-    ctx.outputChannel.info(`Found ${SERVER_BINARY_NAME} in PATH: ${found}`);
-  }
-  return found;
+/** Empty when the user has not chosen a binary; `skyls` is then looked up on PATH. */
+function configuredPath(): string {
+  return vscode.workspace.getConfiguration("sky-starlark").get<string>("server.path") ?? "";
 }
