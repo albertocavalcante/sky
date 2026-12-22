@@ -370,8 +370,8 @@ func TestCommentedConditionalFallback(t *testing.T) {
 }
 
 func TestCommentedConditionalRefused(t *testing.T) {
-	// The CST engine sorts the arguments, which changes the order of the calls.
-	_, err := formatter.Buildtools.Format([]byte(unkeepable+"f(b=g(), a=h())\n"), "defs.bzl", filekind.KindBzl)
+	// The engines spell this escape differently, so the check refuses the result.
+	_, err := formatter.Buildtools.Format([]byte(unkeepable+"y = '\\8'\n"), "defs.bzl", filekind.KindBzl)
 	if !errors.Is(err, formatter.ErrInvalidFormattedOutput) || !strings.Contains(err.Error(), "defs.bzl:2: a comment") {
 		t.Errorf("got %v", err)
 	}

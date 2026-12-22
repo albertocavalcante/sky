@@ -147,9 +147,8 @@ func TestCSTEngine_FormatsStarlarkFile(t *testing.T) {
 }
 
 func TestCSTEngine_FormatsBUCKThroughBuildifier(t *testing.T) {
-	// Buck2 files route through buck2-cst-go/format/buildifier — the
-	// same 7 dialect-agnostic passes as the Bazel path, sourced from
-	// starlark-refactor-go.
+	// Buck2 files get the dialect-agnostic passes of the Bazel path that
+	// keep the order of arguments, sourced from starlark-refactor-go.
 	//
 	// Canonical short call must round-trip unchanged.
 	src := []byte(`cxx_library(name = "foo")
@@ -165,9 +164,8 @@ func TestCSTEngine_FormatsBUCKThroughBuildifier(t *testing.T) {
 
 func TestCSTEngine_FormatsBUCKAppliesDialectAgnosticPasses(t *testing.T) {
 	// A BUCK file that has multiple buildifier-detectable issues
-	// should be cleaned up: load symbols sorted, attribute kwargs
-	// reordered (name first), trailing comma added on the multi-line
-	// list. Proves the pipeline (not just Neutral) ran.
+	// should be cleaned up: load symbols sorted, trailing comma added
+	// on the multi-line list. The arguments keep their order. Proves the pipeline (not just Neutral) ran.
 	src := []byte(`load("@prelude//:rules.bzl", "cxx_library", "cxx_binary")
 
 cxx_binary(
@@ -182,12 +180,12 @@ cxx_binary(
 	want := []byte(`load("@prelude//:rules.bzl", "cxx_binary", "cxx_library")
 
 cxx_binary(
-    name = "main",
-    srcs = ["main.cpp"],
     deps = [
         ":bar",
         ":foo",
     ],
+    name = "main",
+    srcs = ["main.cpp"],
 )
 `)
 	out, err := formatter.CST.Format(src, "BUCK", filekind.KindBUCK)

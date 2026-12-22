@@ -99,8 +99,8 @@ func formatConservatively(src []byte, path string, kind filekind.Kind, first fun
 	}
 	places := conditionalPlaces(src, before)
 	moved := movedComments(places, conditionalPlaces(out, after), commentedConditionals(src, before, places))
-	// The usual output is the same if only the layout differs. This finds
-	// sorted arguments in files where their order matters. It changes the trees.
+	// The usual output is the same if only the layout differs. It changes the
+	// trees.
 	if len(moved) > 0 || !bytes.Equal(formatKeeping(before, src, kind, nil), formatKeeping(after, out, kind, nil)) {
 		return nil, fmt.Errorf("%w: %s: cannot preserve conditional comments", ErrInvalidFormattedOutput, path)
 	}
