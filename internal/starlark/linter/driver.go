@@ -415,7 +415,7 @@ func (d *Driver) expandPath(ctx context.Context, path string) ([]string, error) 
 		}
 
 		// Check if it's a Starlark file
-		if filekind.IsStarlarkFile(entry.Name()) {
+		if classifier.IsSource(d.classifier, p) {
 			files = append(files, p)
 		}
 

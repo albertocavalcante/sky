@@ -186,11 +186,11 @@ command line, a note on stderr says that the flag does not apply to it.
 | `*.star`, `*.starlark`, `*.sky` | `*_test.star`, `test_*.star` and `conftest.star` (skytest), `config.sky` and `sky.star`, `*.bara.sky` |
 | Other files named on the command line, such as `notes.txt` | `*.skyi`, `*.axl`, `*.ipd`, `*.pconf`, `*.pinc`, `*.mpconf` |
 
-With `buck2`, files named `BUILD`, `TARGETS`, `BUCK.<word>` or `TARGETS.<word>` are
-build files like `BUCK`, and any other file is checked like a `.bzl` file. Sky does
-not read the `[buildfile]` names in `.buckconfig`, and a search through a directory
-does not find `TARGETS`, `TARGETS.<word>` or `BUCK.<word>`: name them on the command
-line.
+With `buck2`, files named `BUILD`, `TARGETS`, `BUCK.<word>`, `TARGETS.<word>`, `PACKAGE`
+or `BUCK_TREE` are read like `BUCK`, and any other file is checked like a `.bzl` file. Sky
+does not read the `[buildfile]` names in `.buckconfig`. In a Buck2 project, a search
+through a directory finds `PACKAGE` and `BUCK_TREE`, but not `TARGETS`, `TARGETS.<word>`
+or `BUCK.<word>`: name them on the command line.
 
 ### Project files
 
@@ -213,6 +213,8 @@ each directory above, and the first directory with one of them decides:
   the root of a Git repository, as in some CI systems, it counts like any other.
 - Only the existence of these files counts. Sky does not read them, and a directory of that
   name does not count.
+- `PACKAGE` and `BUCK_TREE` files are Buck2's in the first case. In the others they are not
+  Starlark files.
 - The path as you give it counts, also when a directory on it is a symbolic link.
 
 ### Why a file has its dialect

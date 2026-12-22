@@ -371,3 +371,15 @@ func TestDialectFlagNote(t *testing.T) {
 		}
 	}
 }
+
+// A walk finds the PACKAGE files of Buck2, and of no other project.
+func TestWalkFindsPackageFiles(t *testing.T) {
+	const src = "load(\":a.bzl\", \"A\")\n"
+	for marker, want := range map[string]int{"p/.buckconfig": 2, "p/MODULE.bazel": 0} {
+		enterTree(t, map[string]string{marker: "", "PACKAGE": src, "p/PACKAGE": src, "p/q/BUCK_TREE": src, "p/README": src})
+		_, stdout, stderr := lint("--enable=load", ".")
+		if got := strings.Count(stdout, `"A"`); got != want || stderr != "" {
+			t.Errorf("%s: %d findings, want %d: %s%s", marker, got, want, stdout, stderr)
+		}
+	}
+}

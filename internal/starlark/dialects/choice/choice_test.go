@@ -87,7 +87,7 @@ func TestChoiceByName(t *testing.T) {
 		} {
 			for name := range sharedNames {
 				want := map[string]string{bazel: "bazel bzl", buck2: "buck2 bzl", starlark: "starlark starlark"}[dialect]
-				if dialect == buck2 && (name == "TARGETS" || name == "TARGETS.v2" || name == "BUCK.v2") {
+				if dialect == buck2 && (name == "PACKAGE" || name == "TARGETS" || name == "TARGETS.v2" || name == "BUCK.v2") {
 					want = "buck2 BUCK"
 				}
 				if strings.Contains(name, "BUILD") {

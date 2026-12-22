@@ -205,7 +205,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 		// Expand each match (handles directories)
 		for _, match := range matches {
-			expanded, err := expandPathWithPolicy(ctx, match, formatFlag == "sarif", excludes...)
+			expanded, err := expandPathWithPolicy(ctx, dialects, match, formatFlag == "sarif", excludes...)
 			if err := ctx.Err(); err != nil {
 				return failed(err)
 			}
@@ -538,10 +538,10 @@ var starlarkKeywords = []string{
 // expandPath expands a path to a list of files to check.
 // If path is a directory, it recursively finds all Starlark files.
 func expandPath(path string, excludes ...string) ([]string, error) {
-	return expandPathWithPolicy(context.Background(), path, false, excludes...)
+	return expandPathWithPolicy(context.Background(), classifier.NewDefaultClassifier(), path, false, excludes...)
 }
 
-func expandPathWithPolicy(ctx context.Context, path string, strict bool, excludes ...string) ([]string, error) {
+func expandPathWithPolicy(ctx context.Context, cl classifier.Classifier, path string, strict bool, excludes ...string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -583,7 +583,7 @@ func expandPathWithPolicy(ctx context.Context, path string, strict bool, exclude
 			}
 			return nil
 		}
-		if filekind.IsStarlarkFile(d.Name()) {
+		if classifier.IsSource(cl, p) {
 			if isRegularEntry(p, d) {
 				files = append(files, p)
 			} else if strict {

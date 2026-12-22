@@ -149,7 +149,8 @@ The rules come from the sources of Bazel 7.7.3, 8.9.0 and 9.3.2.
 
 By name alone, every `BUILD` file is checked as Bazel's, including those of other
 build systems such as Please, which allows `def` and `for` there. Every `.bzl` file
-is checked as Bazel's too, although Buck2 allows a late `load()` and bytes literals.
+is checked as Bazel's too, although Buck2 allows a late `load()`, bytes literals, and `if` and `for` outside a
+function.
 For Buck2, [choose the dialect](#choosing-the-dialect). For Please, whose build rules
 skycheck does not know, make these findings warnings, which exit with 2, not 1. The
 `starlark` dialect does not help there: it reports `genrule` and `glob` as undefined.
@@ -177,7 +178,7 @@ plus the host globals for its kind:
 | `MODULE.bazel`, `*.MODULE.bazel` | Bazel MODULE | `module`, `bazel_dep`, `use_extension`, `use_repo`, `use_repo_rule`, `include`, `register_toolchains`, `register_execution_platforms`, `inject_repo`, `override_repo`, `flag_alias` and the `*_override` functions ([MODULE.bazel globals](https://bazel.build/rules/lib/globals/module)) | `undefined` error |
 | `WORKSPACE`, `WORKSPACE.bazel`, `WORKSPACE.*.bazel`, `WORKSPACE.oss`, `WORKSPACE.*.oss`, `WORKSPACE.bzlmod` | Bazel WORKSPACE | `workspace`, `bind`, `register_toolchains`, `register_execution_platforms`, `select`, `depset`, `json`, native repository rules such as `local_repository`, and every native rule a BUILD file sees | `unknown-name` warning when called, `undefined` error otherwise |
 | `REPO.bazel`, `VENDOR.bazel` | Bazel repository files | `repo` and `ignore_directories` ([REPO.bazel](https://bazel.build/rules/lib/globals/repo)); `ignore` and `pin` ([VENDOR.bazel](https://bazel.build/rules/lib/globals/vendor)). Each file accepts only its own names | `undefined` error |
-| `BUCK` | Buck2 BUCK | [Build API globals](https://buck2.build/docs/api/build/) such as `glob`, `select`, `read_config`, `package_name`, `host_info`, `load_symbols`, `struct` and `json`, and the prelude's `native`. Not the prelude's rules | `unknown-name` warning when called, `undefined` error otherwise |
+| `BUCK`, and `PACKAGE` or `BUCK_TREE` in a Buck2 project | Buck2 BUCK | [Build API globals](https://buck2.build/docs/api/build/) such as `glob`, `select`, `read_config`, `package_name`, `host_info`, `load_symbols`, `struct` and `json`, and the prelude's `native`. Not the prelude's rules | `unknown-name` warning when called, `undefined` error otherwise |
 | `*.bzl` with the `buck2` dialect chosen | Buck2 .bzl | The Buck2 globals above, such as `attrs`, `record` and `provider`, plus the types and providers of the build API, such as `Artifact` and `AnalysisContext`. Not the prelude's rules, which are members of `native` | `unknown-name` warning |
 | `*.bxl` | Buck2 BXL | The names of a Buck2 `.bzl` file plus the BXL API, such as `bxl_main` and `cli_args` | `unknown-name` warning |
 | `*_test.star`, `test_*.star`, `conftest.star` | [skytest](/sky/tools/skytest/) files, plain Starlark | `assert`, `json` and `struct` | `undefined` error |
@@ -194,6 +195,9 @@ that is not defined, loaded or known is reported as an `unknown-name`
 `cc_libary(...)` is still reported, and the run still exits non-zero, but
 with 2, not 1, and `--quiet` hides it. Any other unknown name, such as
 `actual = SRCS_TYPO` or a misspelt local variable, is an `undefined` error.
+
+`PACKAGE` and `BUCK_TREE` files are checked like `BUCK`. Buck2 does not give them the
+rules of the prelude, but skycheck does not report a call of such a rule there.
 
 Bazel and Buck2 `.bzl` and Buck2 `.bxl` files also use version-dependent providers
 and modules as values, such as `CcInfo` or `RunInfo`, so there every unknown

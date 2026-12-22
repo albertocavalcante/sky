@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 )
 
 func TestRunCancelledContextDoesNotPublishResults(t *testing.T) {
@@ -52,7 +54,7 @@ func TestExpandPathStopsOnCancellation(t *testing.T) {
 		}
 	}
 	ctx := &cancelDuringWalk{Context: context.Background()}
-	_, err := expandPathWithPolicy(ctx, root, true)
+	_, err := expandPathWithPolicy(ctx, classifier.NewDefaultClassifier(), root, true)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
