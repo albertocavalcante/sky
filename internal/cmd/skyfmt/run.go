@@ -15,7 +15,6 @@ import (
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/diffutil"
-	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
@@ -173,7 +172,10 @@ func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Wri
 	var project choice.Project
 	if kind == "" && dialect == "" && len(paths) > 0 {
 		var err error
-		if project, err = choice.FindProject(""); err != nil {
+		if project, err = choice.FindProject(""); err == nil {
+			err = project.Unread
+		}
+		if err != nil {
 			return nil, fmt.Errorf("failed to load config: %w (--dialect or --type formats without it)", err)
 		}
 		if project.Ignored != "" {
@@ -185,7 +187,7 @@ func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Wri
 		return nil, err
 	}
 	if kind != "" {
-		kind = choice.FormatKind(classifier.Classification{Dialect: dialect, FileKind: kind})
+		kind = choice.TypeKind(dialect, kind)
 		return func(string) filekind.Kind { return kind }, nil
 	}
 	if note := dialects.FlagNote(paths); note != "" {

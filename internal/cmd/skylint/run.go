@@ -152,6 +152,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
 			return exitError
 		}
+		// A SKY_CONFIG that names no usable file (found.Unread) stops skylint only when
+		// that file would select the rules.
 		if found.Ignored != "" {
 			cli.Writef(stderr, "skylint: note: a JSON file selects the lint rules, so %s is not run and its dialects are not used (use --dialect, or replace it by a sky.toml)\n", found.Ignored)
 		}

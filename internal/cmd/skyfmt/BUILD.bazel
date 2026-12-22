@@ -12,7 +12,6 @@ go_library(
         "//internal/atomicfile",
         "//internal/cli",
         "//internal/diffutil",
-        "//internal/starlark/classifier",
         "//internal/starlark/dialects/choice",
         "//internal/starlark/filekind",
         "//internal/starlark/formatter",

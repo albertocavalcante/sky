@@ -312,7 +312,8 @@ fixes follow it too.
   [`[dialect]` table](/sky/reference/configuration/#dialect-configuration) of
   `sky.toml` for diagnostics, quick fixes, formatting, completion, hover and rename, also
   when a `.skylint.json` selects the rules. A table that is not valid is reported, and
-  its last valid version stays.
+  its last valid version stays. If it was never valid, or `SKY_CONFIG` names a file that
+  does not exist, the file names decide, and skyls does not format, as `skyfmt` refuses to.
 - **Dialects in `config.sky`**: skyls does not run that file. If its text contains
   `dialect`, a message says that the dialects are not used. Replace the file by a
   `sky.toml` to use them in the editor. If both exist, skyls takes the dialects from

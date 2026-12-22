@@ -311,37 +311,90 @@ func TestDialectConfigInvalid(t *testing.T) {
 	}
 }
 
-// Formatting goes on by the file names when the table was never valid, and the user
-// has had one message. skyfmt stops there.
+// The editor formats nothing where skyfmt refuses to: with a table that was never
+// valid. After a valid one, that one stays in use.
 func TestDialectConfigInvalidFormatting(t *testing.T) {
-	t.Setenv("SKY_CONFIG", "")
-	base := t.TempDir()
-	createTestFile(t, base, "sky.toml", "[dialect]\ndefault = \"no\"\n")
-	s, out := projectServer(t)
-	path := filepath.Join(base, "BUILD")
-	for range 2 {
-		s.computeDiagnostics(t.Context(), pathToURI(path), dialectBuildSource)
-		if got := editorFormat(t, s, pathToURI(path), dialectBuildSource); !strings.Contains(got, `["//a/b"]`) {
-			t.Errorf("formatted = %s, want the form of a BUILD file of Bazel", got)
-		}
-	}
-	if got := messages(t, out); len(got) != 1 || !strings.Contains(got[0], "goes by the file names") {
-		t.Errorf("messages = %q, want one", got)
+	const invalid = "[dialect]\ndefault = \"no\"\n"
+	const starlark = "def configure():\n    return {\"dialect\": {}}\n"
+	bazelForm := func(text string) bool { return strings.Contains(text, `["//a/b"]`) }
+	for _, tc := range []struct {
+		name          string
+		env           string
+		file, content string
+		formats       bool
+		messages      int
+	}{
+		{"never valid", "", "sky.toml", invalid, false, 1},
+		{"too large", "", "sky.toml", strings.Repeat("#", maxConfigBytes+1), false, 1},
+		{"missing file", "gone.toml", "sky.toml", "", false, 1},
+		{"missing Starlark file", "gone.sky", "sky.toml", "", false, 1},
+		{"a directory", "dir.toml", "dir.toml/x", "", false, 1},
+		{"another format", "x.yaml", "x.yaml", "", false, 1},
+		{"no table", "", "sky.toml", "", true, 0},
+		{"Starlark that is not run", "", "config.sky", starlark, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			t.Setenv("SKY_CONFIG", "")
+			if tc.env != "" {
+				t.Setenv("SKY_CONFIG", filepath.Join(base, tc.env))
+			}
+			createTestFile(t, base, tc.file, tc.content)
+			createTestFile(t, base, "BUILD.bazel", dialectBuildSource)
+			t.Chdir(base)
+			s, out := projectServer(t)
+			for _, name := range []string{"BUILD", "BUILD.bazel"} {
+				uri := pathToURI(filepath.Join(base, name))
+				s.computeDiagnostics(t.Context(), uri, dialectBuildSource)
+				if got := editorFormat(t, s, uri, dialectBuildSource); bazelForm(got) != tc.formats || !tc.formats && got != dialectBuildSource {
+					t.Errorf("%s: formatted = %s", name, got)
+				}
+			}
+			if got := messages(t, out); len(got) != tc.messages {
+				t.Errorf("messages = %q, want %d", got, tc.messages)
+			}
+			// The editor refuses files that are larger than those of a command.
+			var stdout, stderr bytes.Buffer
+			code := skyfmt.RunWithIO(t.Context(), []string{"BUILD.bazel"}, nil, &stdout, &stderr)
+			if tc.name != "too large" && ((code == 0) != tc.formats || bazelForm(stdout.String()) != tc.formats) {
+				t.Errorf("skyfmt: code %d, %s%s", code, stdout.String(), stderr.String())
+			}
+		})
 	}
 }
 
-// SKY_CONFIG without a file has no table that could be missed. skylint says nothing
-// either when a JSON file selects the rules.
-func TestDialectConfigMissingFile(t *testing.T) {
+func TestDialectConfigFormattingKeepsTheLastTable(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()
-	t.Setenv("SKY_CONFIG", filepath.Join(base, "gone.toml"))
-	createTestFile(t, base, ".skylint.json", "{}")
-	s, out := projectServer(t)
-	if got := editorDialect(t, s, filepath.Join(base, "a.bzl")); got != "bazel" {
-		t.Errorf("dialect = %s", got)
+	s, _ := projectServer(t)
+	uri := pathToURI(filepath.Join(base, "BUILD"))
+	for _, step := range []struct {
+		config string
+		bazel  bool
+	}{{"[dialect]\ndefault = \"bazel\"\n", true}, {"[dialect", true}, {buck2Table, false}} {
+		createTestFile(t, base, "sky.toml", step.config)
+		if got := editorFormat(t, s, uri, dialectBuildSource); (got != dialectBuildSource) != step.bazel {
+			t.Errorf("%q: formatted = %s", step.config, got)
+		}
 	}
-	if got := messages(t, out); len(got) != 0 {
-		t.Errorf("messages = %q", got)
+}
+
+// If SKY_CONFIG names a file that does not exist, the user is told, also when a JSON
+// file selects the lint rules. The file names decide.
+func TestDialectConfigMissingFile(t *testing.T) {
+	for _, name := range []string{"gone.toml", "gone.sky"} {
+		base := t.TempDir()
+		t.Setenv("SKY_CONFIG", filepath.Join(base, name))
+		createTestFile(t, base, ".skylint.json", "{}")
+		s, out := projectServer(t)
+		for range 2 {
+			if got := editorDialect(t, s, filepath.Join(base, "a.bzl")); got != "bazel" {
+				t.Errorf("dialect = %s", got)
+			}
+		}
+		if got := messages(t, out); len(got) != 1 || !strings.Contains(got[0], name) || !strings.Contains(got[0], "SKY_CONFIG") {
+			t.Errorf("messages = %q", got)
+		}
 	}
 }
 

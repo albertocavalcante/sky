@@ -3,6 +3,7 @@ package skyfmt
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,6 +129,68 @@ func TestDialectSelectsTheKind(t *testing.T) {
 	}
 }
 
+// The table in docs/website/src/content/docs/tools/skyfmt.mdx.
+func TestDocumentedCombinations(t *testing.T) {
+	const build, bzl = filekind.KindBUILD, filekind.KindBzl
+	for _, tc := range []struct {
+		table, dialect string
+		kind           filekind.Kind
+		path           string
+		want           filekind.Kind
+	}{
+		{"", "", "", "BUILD", build},
+		{buck2Table, "", "", "BUILD", filekind.KindBUCK},
+		{buck2Table, "bazel", "", "BUILD", build},
+		{buck2Table, "buck2", "", "BUILD.bazel", build},
+		{buck2Table, "", build, "BUCK", build},
+		{"", "buck2", build, "BUILD.bazel", filekind.KindBUCK},
+		{buck2Table, "", "", stdinName, filekind.KindStarlark},
+		{"", "buck2", "", stdinName, filekind.KindBzlBuck},
+		{"", "buck2", build, stdinName, filekind.KindBUCK},
+		{buck2Table, "", build, stdinName, build},
+		{"", "buck2", bzl, "BUILD", filekind.KindBzlBuck},
+		{"", "buck2", filekind.KindMODULE, "BUILD", filekind.KindMODULE},
+		{"", "starlark", build, "BUILD", filekind.KindStarlark},
+		{"", "starlark", bzl, "BUILD", filekind.KindStarlark},
+		{"", "starlark", filekind.KindWORKSPACE, "BUILD", filekind.KindWORKSPACE},
+		{"", "", "", "x.plz", build},
+	} {
+		enter(t, map[string]string{"sky.toml": tc.table})
+		var paths []string
+		if tc.path != stdinName {
+			paths = []string{tc.path}
+		}
+		kindOf, err := fileKinds(tc.kind, tc.dialect, paths, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := kindOf(tc.path); got != tc.want {
+			t.Errorf("%+v: %q", tc, got)
+		}
+	}
+}
+
+// SKY_CONFIG names one file on purpose, so skyfmt does not go on without it.
+func TestNamedConfigMustExist(t *testing.T) {
+	for _, name := range []string{"gone.toml", "gone.sky", "dir.toml", "x.yaml"} {
+		enter(t, map[string]string{"sky.toml": buck2Table, "BUILD": buildSource, "dir.toml/x": "", "x.yaml": ""})
+		t.Setenv("SKY_CONFIG", name)
+		code, stdout, stderr := skyfmt("", "-w", "BUILD")
+		if code != exitError || stdout != "" || !strings.Contains(stderr, "SKY_CONFIG: ") || !strings.Contains(stderr, name) {
+			t.Errorf("%s: code %d, %s%s", name, code, stdout, stderr)
+		}
+		if got, err := os.ReadFile("BUILD"); err != nil || string(got) != buildSource {
+			t.Errorf("%s changed the file: %s, %v", name, got, err)
+		}
+		// Nothing asks for the file here.
+		for _, args := range [][]string{{"--dialect=buck2", "BUILD"}, {"--type=build", "BUILD"}, nil} {
+			if code, _, stderr := skyfmt(buildSource, args...); code != exitOK {
+				t.Errorf("%s: %q: code %d, %s", name, args, code, stderr)
+			}
+		}
+	}
+}
+
 // Input without a name follows the flag, but not the table: the table is about paths.
 func TestDialectOfStdin(t *testing.T) {
 	enter(t, map[string]string{"sky.toml": buck2Table})
@@ -140,6 +203,14 @@ func TestDialectOfStdin(t *testing.T) {
 	} {
 		if code, stdout, stderr := skyfmt(buildSource, strings.Fields(args)...); code != exitOK || stdout != want || stderr != "" {
 			t.Errorf("%q: code %d, stderr %q, got\n%s", args, code, stderr, stdout)
+		}
+		// The engines differ on this source as a build file (#479).
+		if !strings.Contains(args, "build") {
+			continue
+		}
+		_, stdout, _ := skyfmt(buildSource, append(strings.Fields(args), "--engine=compare")...)
+		if stdout == "" || strings.Contains(stdout, "-    deps = [\"//a/b\"],") != (want == buildBazel) {
+			t.Errorf("%q: compare: %s", args, stdout)
 		}
 	}
 	// So a broken table does not matter.

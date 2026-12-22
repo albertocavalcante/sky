@@ -41,6 +41,7 @@ type configFile[T any] struct {
 	mu      sync.Mutex
 	info    os.FileInfo // identifies the content that was read last
 	problem string      // of that content
+	err     error       // what the problem is about
 	valid   bool        // whether value is set
 	value   T           // from the last valid content
 }
@@ -57,12 +58,12 @@ func newConfigCache[T any](defaults T, find func(string) (lintconfig.Source, err
 // when it changed. While it is invalid, its last valid content applies, or else the
 // default. A problem is returned the first time it is seen.
 func (d *configCache[T]) forDir(dir string) (value T, problem string) {
-	value, key, problem := d.lookup(dir)
-	if problem == "" {
-		d.resolve(key)
-		return value, ""
+	found := d.lookup(dir)
+	if found.problem == "" {
+		d.resolve(found.key)
+		return found.value, ""
 	}
-	return value, d.note(key, problem)
+	return found.value, d.note(found.key, found.problem)
 }
 
 // stored is forDir without a new look at the disk for a directory that was looked
@@ -83,8 +84,7 @@ func (d *configCache[T]) stored(dir string) T {
 			return value
 		}
 	}
-	value, _, _ := d.lookup(dir)
-	return value
+	return d.lookup(dir).value
 }
 
 // forget makes stored look every directory up again.
@@ -94,35 +94,47 @@ func (d *configCache[T]) forget() {
 	clear(d.known)
 }
 
-// lookup returns the value for dir, and the current problem with its key.
-func (d *configCache[T]) lookup(dir string) (value T, key, problem string) {
+// configLookup is what a config means for a directory.
+type configLookup[T any] struct {
+	value   T
+	key     string // the path of the config, or the directory
+	problem string // for the user, or ""
+	err     error  // set if there is a config, but no valid content of it so far
+}
+
+func (d *configCache[T]) lookup(dir string) configLookup[T] {
+	none := configLookup[T]{value: d.defaults, key: dir}
 	if !filepath.IsAbs(dir) {
-		return d.defaults, dir, "" // an unsaved document
+		return none // an unsaved document
 	}
 	source, err := d.find(dir)
 	if err != nil {
-		return d.defaults, dir, d.describe("", err, false)
+		none.problem, none.err = d.describe("", err, false), err
+		return none
 	}
 	file := d.selectFile(dir, source.Path)
 	if file == nil {
-		return d.defaults, dir, ""
+		return none
 	}
 	file.mu.Lock()
 	defer file.mu.Unlock()
 	info, err := os.Stat(source.Path)
 	if err != nil || !sameFileState(file.info, info) {
 		file.info, file.problem = info, ""
+		var value T
 		value, err = d.loadChecked(source, info, err)
+		file.err = err
 		if err == nil {
 			file.value, file.valid = value, true
 		} else {
 			file.problem = d.describe(source.Path, err, file.valid)
 		}
 	}
-	if !file.valid {
-		return d.defaults, source.Path, file.problem
+	found := configLookup[T]{value: d.defaults, key: source.Path, problem: file.problem, err: file.err}
+	if file.valid {
+		found.value, found.err = file.value, nil
 	}
-	return file.value, source.Path, file.problem
+	return found
 }
 
 // selectFile records which config dir uses and returns its entry, or nil for no

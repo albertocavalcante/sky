@@ -81,16 +81,36 @@ skyfmt -w --dialect=buck2 .
 default = "buck2"
 ```
 
-- The flag wins over the table, and names such as `BUCK` or `MODULE.bazel` win over
-  both. See [Dialect configuration](/sky/reference/configuration/#dialect-configuration).
-- `-type` says what a file is for, and `--dialect` whose file it is:
-  `-type=build --dialect=buck2` formats like a `BUCK` file. With `-type`, skyfmt does not
-  read the table.
-- The table is about paths, so it does not apply to standard input. Use the flag there,
-  for example in an editor plugin that pipes the file.
-- skyfmt reads `sky.toml` only and never runs `config.sky`. If `sky.toml` is not valid,
-  skyfmt stops with exit code 2 and changes nothing. With `--dialect` or `-type` it does
-  not read the file.
+There is one rule for each of two cases:
+
+- **With `-type`**, only the flags count, not the file name and not the table. `-type` says
+  what the file is for, and `--dialect` whose file it is. Without `--dialect` it is
+  Bazel's.
+- **Without `-type`**, the first of these decides: a name that only one tool uses, such as
+  `BUCK` or `MODULE.bazel`, then `--dialect`, then the
+  [table](/sky/reference/configuration/#dialect-configuration), then the file name.
+
+Standard input has no name, and the table is about paths, so only the flags count there. An
+editor plugin that pipes a build file of Buck2 needs both flags.
+
+| Command | Formats like |
+|---------|--------------|
+| `skyfmt BUILD` | a `BUILD` file of Bazel, or a `BUCK` file if the table says `buck2` |
+| `skyfmt --dialect=bazel BUILD` | a `BUILD` file of Bazel, whatever the table says |
+| `skyfmt --dialect=buck2 BUILD.bazel` | a `BUILD` file of Bazel, and a note says so |
+| `skyfmt -type=build BUCK` | a `BUILD` file of Bazel |
+| `skyfmt -type=build --dialect=buck2 BUILD.bazel` | a `BUCK` file |
+| `skyfmt < BUILD` | plain Starlark |
+| `skyfmt --dialect=buck2 < BUILD` | a `.bzl` file of Buck2 |
+| `skyfmt -type=build --dialect=buck2 < BUILD` | a `BUCK` file |
+| `skyfmt -type=build < BUILD` | a `BUILD` file of Bazel |
+
+With `--dialect=starlark`, all of these format like plain Starlark, except
+`BUILD.bazel` without `-type`. `--dialect` changes nothing for `-type=workspace`, `module` and `default`.
+
+skyfmt reads `sky.toml` only and never runs `config.sky`. If `sky.toml` is not valid, or
+`SKY_CONFIG` names a file that does not exist, skyfmt stops with exit code 2 and changes
+nothing. It reads no configuration with `--dialect`, with `-type` or for standard input.
 
 ## Supported File Extensions
 
