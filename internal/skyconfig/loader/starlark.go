@@ -254,6 +254,11 @@ func parseTestConfig(d *starlark.Dict, cfg *skyconfig.TestConfig) error {
 		return err
 	}
 
+	// stubs
+	if err := parseStringList(d, "stubs", &cfg.Stubs); err != nil {
+		return err
+	}
+
 	// repos
 	if v, found, _ := d.Get(starlark.String("repos")); found {
 		dict, ok := v.(*starlark.Dict)

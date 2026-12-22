@@ -105,6 +105,88 @@ a link to another place.
 
 Without a repository root, relative loads are not restricted.
 
+## Host stubs
+
+A `.bzl` file calls functions of its host, such as `rule()` and `provider()`.
+`skytest` has no host, so the file fails with `undefined: rule`. A stub file
+supplies the missing names:
+
+```bash
+skytest -stubs bazel_stubs.star .
+```
+
+For Bazel, copy
+[`bazel_stubs.star`](https://github.com/albertocavalcante/sky/blob/main/examples/skytest-bazel/bazel_stubs.star)
+from the example, which also has a rule file and its test.
+
+| | `-stubs` | `-prelude` |
+|---|---|---|
+| Names visible in the test and in `conftest.star` | Yes | Yes |
+| Names visible in loaded files | Yes | No |
+| Can load other files | No | Yes |
+| In coverage | No | Yes |
+
+A stub file is ordinary Starlark. It runs once for each test file, before
+everything else. Its public names are then frozen and visible in every file.
+Each stub file also sees the names of the earlier ones, and can replace them.
+
+### Placeholders
+
+Write a real function where you know the right result. For the rest, a stub file
+has a module named `stub`:
+
+| Function | Result |
+|---|---|
+| `stub.value(name, type)` | A value that can be stored and passed on |
+| `stub.module(name, **members)` | The same, with members |
+| `stub.record(type, fields = None, init = None)` | A constructor of structs, like a Bazel provider. Two records are equal only if one constructor made both. With `init`, the result is a pair of that constructor and one that skips `init` |
+
+```python
+def rule(*args, **kwargs):
+    return stub.value("rule(...)", type = "rule")
+
+native = stub.module("native", glob = stub.value("native.glob", type = "builtin_function_or_method"))
+```
+
+With these stubs `my_rule = rule(...)` works. Calling `my_rule` or `native.glob`
+does not: the test fails with `host stub native.glob has no implementation`.
+
+This works with a placeholder:
+
+- storing it in a variable, list, dictionary value or struct field, and passing
+  or returning it;
+- reading a member that the stub file gave to a module;
+- `type()`, which returns the type from the stub file;
+- comparing a placeholder with itself.
+
+Other operations fail the test, even if `assert.fails` catches the error or the
+test is marked `xfail`. That includes a comparison with `None` or any other
+value, a condition such as `if value:`, and a conversion to a string. A file
+that does one of these while it loads does not load. The exceptions are below.
+
+A placeholder cannot have the type `string`, `bytes`, `int`, `float`, `bool`,
+`NoneType`, `tuple` or `dict`. Write a real value instead, for example
+`bazel_version = "9.3.2"`.
+
+Some operations give the result that a value of any other type gives, and are
+not reported. A placeholder `v` is not among the strings of a list or tuple, so
+`v in ["a"]` is `False`, and `["a"].index(v)` and `["a"].remove(v)` are errors.
+`"a" % v` and `"%(key)s" % v` are errors too.
+
+`skytest` trusts the stub file. A wrong `type`, a function with a wrong result,
+or one placeholder returned by several calls can make a test pass.
+
+### Limits of the Bazel example
+
+- `provider()` makes working providers, with declared fields, `init` and
+  equality. Converting a provider to a string fails the test; converting its
+  instances works.
+- `rule()`, `attr.*` and other declarations accept any arguments.
+- `Label()`, `depset()` and `select()` return placeholders. Replace them in your
+  copy if your tests need their contents. A file that calls `str(Label(...))` at
+  the top level does not load without this.
+- Built-in providers such as `DefaultInfo` cannot be created.
+
 ## Flags
 
 This table describes current `main`. The release candidate listed on the
@@ -130,6 +212,7 @@ features. Run `skytest -h` to see the flags your installed version supports.
 | `-bail`, `-x` | Fail fast on test failure |
 | `-timeout` | Timeout per test, such as `10s`; `0` disables it (default: from config or `30s`) |
 | `-prelude` | Load shared Starlark helpers before tests; repeat for multiple files, appended after configured preludes; CLI paths use the current directory, while configured paths use the config directory |
+| `-stubs` | Starlark file with stand-ins for host functions, visible in tests and in loaded files; repeat for more files, appended after configured stubs |
 | `-repo` | `NAME=DIR`: load `@NAME//pkg:file` from a local directory; repeat for more repositories. Relative to the current directory, and wins over the configuration |
 | `-watch`, `-w` | Watch for file changes and rerun tests |
 | `-affected-only` | In watch mode, rerun only tests affected by changes |

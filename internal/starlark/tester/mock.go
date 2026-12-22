@@ -58,12 +58,12 @@ func (c mockCall) equal(other mockCall) (bool, error) {
 		}
 	}
 	for i := range c.args {
-		if eq, err := starlark.Equal(c.args[i], other.args[i]); err != nil || !eq {
+		if eq, err := valuesEqual(c.args[i], other.args[i]); err != nil || !eq {
 			return false, err
 		}
 	}
 	for i := range x {
-		if eq, err := starlark.Equal(x[i][1], y[i][1]); err != nil || !eq {
+		if eq, err := valuesEqual(x[i][1], y[i][1]); err != nil || !eq {
 			return false, err
 		}
 	}

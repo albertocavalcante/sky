@@ -1,0 +1,6 @@
+# internal/cmd/skytest tests these files.
+exports_files([
+    "bazel_stubs.star",
+    "greeting.bzl",
+    "greeting_test.star",
+])

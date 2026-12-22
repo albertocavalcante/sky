@@ -104,6 +104,7 @@ func TestAllKnownKeysAreAccepted(t *testing.T) {
 timeout = "60s"
 parallel = "auto"
 prelude = ["a.star"]
+stubs = ["host.star"]
 prefix = "t_"
 fail_fast = true
 verbose = true
@@ -129,6 +130,7 @@ def configure():
     return {
         "test": {
             "timeout": "60s", "parallel": "auto", "prelude": ["a.star"],
+            "stubs": ["host.star"],
             "prefix": "t_", "fail_fast": True, "verbose": True,
             "repos": {"rules_x": "../rules_x", "rules_x+": "third_party/x", "a.b": "c"},
             "coverage": {"enabled": True, "fail_under": 80.5, "output": "c.json", "repos": ["rules_x"]},
@@ -151,6 +153,9 @@ def configure():
 	}
 	if !slices.Equal(a.Test.Coverage.Repos, []string{"rules_x"}) || !slices.Equal(b.Test.Coverage.Repos, a.Test.Coverage.Repos) || len(b.Test.Prelude) != 1 {
 		t.Errorf("coverage repos = %v / %v, prelude = %v", a.Test.Coverage.Repos, b.Test.Coverage.Repos, b.Test.Prelude)
+	}
+	if !slices.Equal(a.Test.Stubs, []string{"host.star"}) || !slices.Equal(b.Test.Stubs, a.Test.Stubs) {
+		t.Errorf("stubs = %v / %v", a.Test.Stubs, b.Test.Stubs)
 	}
 	want := map[string]string{"rules_x": "../rules_x", "rules_x+": "third_party/x", "a.b": "c"}
 	if !maps.Equal(a.Test.Repos, want) || !maps.Equal(b.Test.Repos, want) {

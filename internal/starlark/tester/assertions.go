@@ -50,6 +50,12 @@ func NewAssertModule() *starlarkstruct.Module {
 	}
 }
 
+// valuesEqual is starlark.Equal without its shortcut for a string on the left,
+// which would not ask a host stub on the right.
+func valuesEqual(x, y starlark.Value) (bool, error) {
+	return starlark.Compare(syntax.EQL, x, y)
+}
+
 // assertEq asserts that two values are equal.
 func assertEq(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var a, expected starlark.Value
@@ -58,7 +64,7 @@ func assertEq(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple,
 		return nil, err
 	}
 
-	eq, err := starlark.Equal(a, expected)
+	eq, err := valuesEqual(a, expected)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +82,7 @@ func assertNe(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple,
 		return nil, err
 	}
 
-	eq, err := starlark.Equal(a, unexpected)
+	eq, err := valuesEqual(a, unexpected)
 	if err != nil {
 		return nil, err
 	}
@@ -126,14 +132,14 @@ func assertContains(thread *starlark.Thread, b *starlark.Builtin, args starlark.
 	switch c := container.(type) {
 	case *starlark.List:
 		for i := 0; i < c.Len(); i++ {
-			eq, _ := starlark.Equal(c.Index(i), item)
+			eq, _ := valuesEqual(c.Index(i), item)
 			if eq {
 				return starlark.None, nil
 			}
 		}
 	case starlark.Tuple:
 		for i := 0; i < c.Len(); i++ {
-			eq, _ := starlark.Equal(c.Index(i), item)
+			eq, _ := valuesEqual(c.Index(i), item)
 			if eq {
 				return starlark.None, nil
 			}
@@ -172,6 +178,7 @@ func assertContains(thread *starlark.Thread, b *starlark.Builtin, args starlark.
 	default:
 		return nil, fmt.Errorf("assert.contains: unsupported container type %s", container.Type())
 	}
+	_ = item.Type() // records a host stub, even if msg replaces the default text
 
 	return nil, assertionError(msg, "expected %s to contain %s", container, item)
 }
