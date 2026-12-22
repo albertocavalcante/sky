@@ -286,7 +286,7 @@ The Buck2 oracle currently covers `BUCK` files. Buck2 `.bzl` files are not cover
 
 ## Compatibility with Buck2's starlark_fmt
 
-Buck2 has its own formatter, [`starlark_fmt`](https://github.com/facebook/buck2/tree/5dfdf1e344924cf034eeb3ef0352ad3ae6659022/tools/starlark_fmt), written in Rust. **In `BUCK` and `TARGETS` files, skyfmt does not give the same result.** The most important difference is sorting: `starlark_fmt` sorts named arguments and lists such as `deps`. skyfmt keeps the order that you wrote, except in lists with `# keep sorted`. The layout differs too.
+Buck2 has its own formatter, [`starlark_fmt`](https://github.com/facebook/buck2/tree/5dfdf1e344924cf034eeb3ef0352ad3ae6659022/tools/starlark_fmt), written in Rust. **In `BUCK` and `TARGETS` files, skyfmt does not give the same result.** The most important difference is sorting: `starlark_fmt` sorts named arguments and lists such as `deps`. skyfmt keeps the order that you wrote. The one exception is a list with `# keep sorted`, which the default engine sorts and the CST engine does not. The layout differs too.
 
 ```python
 # Source, and the order that skyfmt keeps
@@ -310,7 +310,7 @@ This table is for `BUCK` files. `buildifier` treats a file with this name as pla
 | Fix spaces around operators and after commas | yes | yes | yes | yes | no |
 | Layout of `r(name = "n", deps = [":a"])` | one line | one line | one argument per line | one argument per line | one line |
 
-In `.bzl` and `.bxl` files, `starlark_fmt`, `buildifier` and skyfmt all keep the order of arguments, and of lists such as `deps` without `# keep sorted`. Only `buildifier -type=build` sorts them. `starlark_fmt` still sorts dict keys and removes unused `load` symbols there.
+In `.bzl` and `.bxl` files, `starlark_fmt`, `buildifier` and skyfmt all keep the order of arguments, and of lists such as `deps` without `# keep sorted`. Only `buildifier -type=build` sorts them. A list with `# keep sorted` is sorted by all of them except the CST engine of skyfmt. `starlark_fmt` still sorts dict keys and removes unused `load` symbols there.
 
 Sorting arguments is more than layout. Starlark evaluates them in the order in which they are written, so in `r(b = first(), a = second())` sorting makes `second()` run first.
 
