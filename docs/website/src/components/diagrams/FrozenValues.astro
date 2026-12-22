@@ -1,0 +1,48 @@
+---
+import Arrow from './Arrow.astro';
+import Box from './Box.astro';
+import Diagram from './Diagram.astro';
+
+// Source: spec.md in bazelbuild/starlark at c0af0ea, "Freezing a value",
+// "Load statements", "Module execution" and "list·append".
+const spec =
+	'https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1';
+---
+
+<Diagram
+	id="frozen-values"
+	title="When the global values of a file freeze"
+	desc="While a file runs, it can change its own global list: names.append works. When the file ends, the list is frozen, with every value that it reaches. Another file that loads the list can read it, so names[0] works, but names.append is an error there."
+	wide={[600, 137]}
+	narrow={[280, 336]}
+>
+	<Fragment slot="wide">
+		<text class="d-tag" x="0" y="11">The file that defines names</text>
+		<text class="d-tag" x="420" y="11">A file that loads names</text>
+		<Box x={0} y={42} w={168} title="While it runs" code={'names.append("red")'} lines={['works']} />
+		<Arrow points={[[168, 79.5], [200, 79.5]]} />
+		<Box x={200} y={42} w={168} title="When it ends" accent lines={['names is frozen, with', 'every value in it']} />
+		<Arrow accent points={[[368, 79.5], [420, 79.5]]} />
+		<rect class="d-box" x="420" y="24" width="180" height="113" />
+		<text class="d-code" x="432" y="48">names[0]</text>
+		<text class="d-text" x="432" y="67">works</text>
+		<text class="d-code" x="432" y="101">names.append("blue")</text>
+		<text class="d-text" x="432" y="120">is an error</text>
+	</Fragment>
+	<Fragment slot="narrow">
+		<text class="d-tag" x="0" y="11">The file that defines names</text>
+		<Box x={0} y={22} w={280} title="While it runs" code={'names.append("red")'} lines={['works']} />
+		<Arrow points={[[24, 97], [24, 121]]} />
+		<Box x={0} y={121} w={280} title="When it ends" accent lines={['names is frozen, with every value in it']} />
+		<Arrow accent points={[[24, 177], [24, 223]]} />
+		<text class="d-tag" x="38" y="212">A file that loads names</text>
+		<rect class="d-box" x="0" y="223" width="280" height="113" />
+		<text class="d-code" x="12" y="247">names[0]</text>
+		<text class="d-text" x="12" y="266">works</text>
+		<text class="d-code" x="12" y="300">names.append("blue")</text>
+		<text class="d-text" x="12" y="319">is an error</text>
+	</Fragment>
+	<Fragment slot="caption">
+		The spec calls this <a href={`${spec}#L1713-L1728`}>freezing</a>. It also holds for functions: one that you load cannot change a global list of its own file.
+	</Fragment>
+</Diagram>
