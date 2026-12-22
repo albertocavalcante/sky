@@ -5,9 +5,9 @@ description: Extend Sky with custom plugins
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-Sky is **plugin-first**. Core commands stay minimal; most features ship as plugins.
-If a command is not built into `sky`, it attempts to resolve and run an installed
-plugin with the same name.
+Plugins add your own subcommands to `sky`. The core tools, such as `fmt`, `lint`
+and `test`, are [built in](/sky/tools/sky/). When a command is not a core tool,
+`sky` runs the installed plugin with that name.
 
 ## Plugin Types
 
@@ -41,7 +41,7 @@ skip provenance checks. Review the installed plugin before running it.
 
 ## Quick Start
 
-Create your first plugin in seconds:
+Create, build, install and run a native plugin:
 
 ```bash
 # Create a native plugin
@@ -54,7 +54,7 @@ sky my-plugin
 
 <LinkCard
   title="Quick Start Tutorial"
-  description="Build your first plugin in 5 minutes"
+  description="The same steps, explained"
   href="/sky/plugins/quick-start/"
 />
 
@@ -71,7 +71,8 @@ letters, digits, or hyphens.
 
 ## What Can Plugins Do?
 
-Plugins can do anything a standalone CLI tool can do:
+A native plugin can do anything a command-line program can do. A WASM plugin is
+limited to what the [sandbox](/sky/plugins/wasm/) allows. Common uses:
 
 - **Analyze Starlark files** - Parse and check code using buildtools
 - **Custom lint rules** - Enforce project-specific coding standards

@@ -22,7 +22,8 @@ Each tool is published as a plain executable named `<tool>-<os>-<arch>`
 `linux-arm64` and `windows-amd64`. The tools are `sky`, `skycheck`, `skydoc`,
 `skyfmt`, `skylint`, `skyls`, `skyquery`, `skyrepl` and `skytest`, plus
 `sky_full`, a single binary with every tool embedded. `skycov` and `sky-ci` are
-not in this release.
+not in this release. See
+[Releases and change history](/sky/reference/releases/) for release notes.
 
 Pick the asset for your machine from the output of `uname -sm`:
 
@@ -134,14 +135,15 @@ Building from source is meant for contributors. It needs:
   `toolchain go1.27.5`. With the default `GOTOOLCHAIN=auto`, a Go older than
   1.27.5 (Go 1.21 or later) downloads and uses `go1.27.5` automatically. A newer
   local Go is used as is.
-- **Access to private modules.** `go.mod` depends on
+- **Access to private modules, for some tools.** `skycheck`, `skydoc`,
+  `skylint`, `skyfmt`, `skyls`, `skyquery` and `sky_full` import
   `starlark-cst-go`, `bazel-cst-go`, `starlark-format-go`,
-  `starlark-refactor-go` and `cst-go`, which are private repositories. You need
-  read access to them, Git credentials that work for HTTPS clones of
-  `github.com/albertocavalcante/*`, and
+  `starlark-refactor-go` or `cst-go`, which are private repositories. To build them you need read access to those, Git
+  credentials that work for HTTPS clones of `github.com/albertocavalcante/*`, and
   `GOPRIVATE=github.com/albertocavalcante/*` in your environment so Go does not
-  use the public module proxy for them. Without these, `go build` fails while
-  downloading them. If you do not have access, use the release binaries above.
+  use the public module proxy for them. `sky`, `sky-ci`, `skytest`, `skycov`
+  and `skyrepl` do not import them. If you do not have access, build only
+  those, or use the release binaries above.
 - Git.
 
 ```bash
@@ -150,7 +152,8 @@ cd sky
 go build -o bin/ ./cmd/...
 ```
 
-This writes every tool to `bin/`. To install them into `$(go env GOBIN)`
+This writes every tool to `bin/`, so it needs the private modules. To build one
+tool, name it, for example `go build -o bin/ ./cmd/skytest`. To install every tool into `$(go env GOBIN)`
 (default `$(go env GOPATH)/bin`) from the clone instead, run
 `go install ./cmd/...`.
 

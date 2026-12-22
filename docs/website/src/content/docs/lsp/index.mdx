@@ -7,22 +7,24 @@ sidebar:
 
 import { Aside, Tabs, TabItem, Card, CardGrid } from '@astrojs/starlight/components';
 
-`skyls` is a Language Server Protocol (LSP) implementation for Starlark files. It provides IDE features like diagnostics, completion, hover documentation, go-to-definition, and formatting.
+Set up `skyls` in your editor to get diagnostics, completion, hover, go to
+definition, rename and formatting for Starlark files. `skyls` speaks the Language
+Server Protocol (LSP).
 
 ## Features
 
 <CardGrid>
   <Card title="Diagnostics" icon="warning">
-    Real-time error detection including undefined names, unused variables, and style issues via skylint rules.
+    Parse errors, undefined names and unused variables as you type, and skylint findings.
   </Card>
   <Card title="Completion" icon="pencil">
     Autocomplete for keywords, builtins, modules, and document symbols. Context-aware suggestions.
   </Card>
   <Card title="Hover" icon="information">
-    Documentation on hover for functions and variables defined in the current file. Default expressions are truncated to 80 Unicode characters in hover signatures. Signatures include type annotations, an extension that is not in the Starlark spec, in files whose dialect has them.
+    Documentation for functions, globals and local bindings in the current file, for builtins and for dialect names. Default values in signatures are cut at 80 Unicode characters. Signatures include type annotations, an extension that is not in the Starlark spec, in files whose dialect has them.
   </Card>
   <Card title="Formatting" icon="document">
-    Format documents using buildifier-compatible formatting via skyfmt.
+    Format documents the way skyfmt does.
   </Card>
   <Card title="Go to Definition" icon="right-arrow">
     Jump to function definitions, variable assignments, and load statement sources.
@@ -176,6 +178,7 @@ skyls [options]
 
 | Option | Description |
 |--------|-------------|
+| `-v` | Log details to standard error |
 | `--version` | Print version and exit |
 | `--help` | Show help message |
 
@@ -205,11 +208,15 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 
 | Method | Support |
 |--------|---------|
-| `textDocument/hover` | Functions and globals in current file |
+| `textDocument/hover` | Functions, globals and local bindings in the current file, builtins and dialect names |
 | `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters and loaded names. A name is offered once, as the innermost binding |
 | `textDocument/definition` | Same-file bindings and resolvable loaded symbols within the workspace |
 | `textDocument/documentSymbol` | Functions and top-level assignments |
 | `textDocument/formatting` | Full document formatting |
+| `textDocument/foldingRange` | Full |
+| `textDocument/documentLink` | Links on `load()` strings that resolve |
+| `textDocument/semanticTokens/full`, `textDocument/semanticTokens/range` | Full |
+| `textDocument/inlayHint` | Type hints for variables and parameters |
 | `textDocument/references` | Same-file references to the binding under the cursor |
 | `textDocument/prepareRename`, `textDocument/rename` | Same-file rename of a binding (see [Rename and references](#rename-and-references)) |
 | `textDocument/signatureHelp` | Parameter hints for builtins and functions defined in the current file. Default values are shown as in hover, cut at 80 Unicode characters. The active parameter follows keyword arguments, `*args`, `**kwargs` and a bare `*`; when none applies it is sent as `null` to clients that announce `noActiveParameterSupport`, and otherwise as an index past the last parameter. A name that the file binds in another way (parameter, local, loop target, `load`, assignment), or binds twice in one scope, shows nothing. A method call shows a signature only for the rules of `native` or a bundled module method that has parameter data. Bazel-internal attributes (`$`, `:`) are not listed |
@@ -242,20 +249,17 @@ directories, and directories that it cannot read. `skyls -v` logs the latter.
 
 ## Diagnostics
 
-skyls provides two types of diagnostics:
+skyls reports three groups of diagnostics. The source and code of each one say
+where it comes from.
 
-### Semantic Checks (skycheck)
+| Source | Codes | What it reports |
+|--------|-------|-----------------|
+| `skycheck` | `undefined`, `unknown-name`, `unused`, `rejected-syntax`, `invalid-type`, `parse-error`, `resolve-error` | The [skycheck diagnostics](/sky/tools/skycheck/#diagnostic-codes) |
+| `skylint` | The rule name, such as `unused-variable`, or `unsupported-syntax` | [skylint](/sky/tools/skylint/) findings |
+| `skyls` | `mixed-indentation`, `tab-indentation` | [Tab indentation](#tab-indentation) |
 
-- **undefined-name**: Reference to undefined variable or function
-- **unused-variable**: Local variable defined but never used
-
-### Style Checks (skylint)
-
-Buildtools-compatible lint rules including:
-- Docstring requirements
-- Load statement ordering
-- Naming conventions
-- And more (see [skylint documentation](/sky/tools/skylint/))
+Where skylint already reports an unused variable or load, skyls drops the
+`unused` finding of skycheck for the same position.
 
 The rules come from the same configuration as `skylint` run in the directory of
 the file: `.skylint.json`, otherwise `sky.toml` (see
@@ -303,18 +307,22 @@ document, also above the opened folder. It does not read them.
 </Aside>
 
 <Aside type="tip">
-Diagnostics are published on file open and save. Changes trigger re-analysis automatically.
+skyls publishes diagnostics when you open a file, when you save it, and shortly
+after each change.
 </Aside>
 
 ## Completion
 
-skyls provides context-aware completions:
+skyls completes these names:
 
 ### Global Scope
 
 - **Keywords**: `def`, `if`, `for`, `return`, `load`, etc.
 - **Builtins**: `len`, `range`, `str`, `dict`, `list`, etc.
-- **Modules**: `json`, `math`, `time`
+- **Modules**: `json`, `math`, `time`. skyls offers them also where the host of
+  the file does not have them. The exceptions are Bazel `.scl` files, and files
+  of a [custom dialect](/sky/reference/dialect-files/), which get the modules that
+  the dialect file declares
 - **Document symbols**: Functions and variables defined in the current file
 
 ### Module Members
@@ -475,9 +483,7 @@ functions is fine.
 
 ## Current Limitations
 
-<Aside type="caution">
-The following features are planned but not yet implemented:
-</Aside>
+skyls does not do the following:
 
 1. **Custom dialect configuration**: skyls does not read workspace `.starlark/config.json` files (see [Custom Dialects](/sky/lsp/custom-dialects/)). It reads the [dialect files](/sky/reference/dialect-files/) that `sky.toml` names.
 2. **Cross-file rename and references**: Rename and references cover only the current file
@@ -498,9 +504,8 @@ The following features are planned but not yet implemented:
 
 ### No diagnostics appearing
 
-1. Ensure the file is saved (diagnostics run on save)
-2. Check the editor's LSP logs for errors
-3. Verify the file type is correctly detected
+1. Check the editor's LSP logs for errors
+2. Verify the file type is correctly detected
 
 ### Slow performance
 

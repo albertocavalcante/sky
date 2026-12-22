@@ -5,11 +5,15 @@ description: Documentation generator for Starlark files
 
 import { Aside } from '@astrojs/starlight/components';
 
-A documentation generator that extracts docstrings from a Starlark file and generates formatted documentation in Markdown or JSON format. It documents one file per run. Supports Python-style docstrings with `Args:`, `Returns:`, and other sections.
+Generate Markdown or JSON reference pages from the docstrings of a Starlark file.
+skydoc documents one file per run and reads Python-style sections such as `Args:`
+and `Returns:`.
 
 ## Installation
 
 See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
+`-dialect` and [type annotations](#type-annotations) are newer than
+v0.1.0-rc.1, the release that the [CI workflow](#ci-integration) below installs.
 
 ## Usage
 
@@ -44,6 +48,9 @@ skydoc -toc=false lib.star
 | `-dialect` | Dialect of a file whose name does not settle it: `bazel`, `buck2` or `starlark`; see [Type annotations](#type-annotations) |
 | `-toc` | Include table of contents (default: `true`) |
 | `-version` | Print version and exit |
+
+The [CLI flags reference](/sky/reference/cli-flags/#skydoc) is generated from the
+source.
 
 ## Type annotations
 
@@ -337,18 +344,17 @@ skydoc -private lib.star
 
 ## CI Integration
 
-### Generate Documentation on Push
+This workflow fails a pull request when the committed pages in `docs/api/` do not
+match the source:
 
 ```yaml
 # .github/workflows/docs.yml
-name: Generate Docs
+name: Check API docs
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - '**/*.star'
-      - '**/*.bzl'
+on: pull_request
+
+permissions:
+  contents: read
 
 jobs:
   docs:
@@ -366,45 +372,20 @@ jobs:
           install -m 0755 skydoc-linux-amd64 "$HOME/.local/bin/skydoc"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Generate documentation
+      - name: Check generated documentation
         run: |
+          mkdir -p docs/api
           for file in lib/*.star; do
             name=$(basename "$file" .star)
             skydoc -o "docs/api/${name}.md" "$file"
           done
-
-      - name: Commit docs
-        run: |
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-          git add docs/
-          git diff --staged --quiet || git commit -m "docs: update API documentation"
-          git push
+          git add --intent-to-add docs/api
+          git diff --exit-code docs/api
 ```
 
-### Documentation Freshness Check
-
-```yaml
-- name: Check documentation is up to date
-  run: |
-    skydoc -o /tmp/lib.md lib/utils.star
-    diff docs/api/utils.md /tmp/lib.md || {
-      echo "Documentation is out of date. Run: skydoc -o docs/api/utils.md lib/utils.star"
-      exit 1
-    }
-```
+To fix a failure, run the same loop and commit the result.
 
 ## Examples
-
-### Generate Full API Documentation
-
-```bash
-# Generate docs for all library files
-for file in lib/*.star; do
-  name=$(basename "$file" .star)
-  skydoc -o "docs/api/${name}.md" -title "$(basename $file)" "$file"
-done
-```
 
 ### JSON for Static Site Generators
 
@@ -425,18 +406,20 @@ skydoc -private -title "Internal API" -o docs/internal.md lib/internal.star
 
 ### Batch Processing
 
+This script mirrors the source tree under `docs/api`, so two files with the same
+name do not overwrite each other:
+
 ```bash
-#!/bin/bash
+#!/usr/bin/env bash
 # generate-docs.sh
+set -euo pipefail
 
-OUTPUT_DIR="docs/api"
-mkdir -p "$OUTPUT_DIR"
-
-for file in $(find . -name "*.star" -o -name "*.bzl" | grep -v test); do
-  name=$(basename "$file" | sed 's/\.[^.]*$//')
-  echo "Generating docs for $file -> $OUTPUT_DIR/${name}.md"
-  skydoc -o "$OUTPUT_DIR/${name}.md" "$file"
-done
+find . \( -name '*.star' -o -name '*.bzl' \) ! -name '*_test.star' ! -name 'test_*.star' -print0 |
+  while IFS= read -r -d '' file; do
+    out="docs/api/${file#./}.md"
+    mkdir -p "$(dirname "$out")"
+    skydoc -o "$out" "$file"
+  done
 ```
 
 ## Exit Codes

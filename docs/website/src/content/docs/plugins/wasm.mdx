@@ -3,41 +3,25 @@ title: WASM Plugins
 description: Build portable WebAssembly plugins for Sky
 ---
 
-import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Steps, Aside } from '@astrojs/starlight/components';
 
-WASM plugins are WebAssembly modules that run in a sandboxed environment.
-They're portable across platforms and secure by default.
+A WASM plugin is a WebAssembly (WASI) module that Sky runs in a sandbox. One
+build runs on every platform Sky supports. Use one for text transformation and
+pure computation.
 
-## Advantages
+## Sandbox limits
 
-- **Cross-Platform**: Build once, run on any platform Sky supports
-- **Secure Sandbox**: No filesystem or network access by default
-- **Safe Distribution**: Download and run plugins from URLs safely
-- **Small Footprint**: TinyGo produces very compact binaries
-
-## Limitations
-
-WASM plugins run in a restricted environment:
-
-- **No Filesystem Access**: Cannot read/write files directly
-- **No Network Access**: Cannot make HTTP requests
-- **Limited Memory**: Default ~16MB (configurable)
-- **No Subprocesses**: Cannot spawn other programs
+- **No files by default.** You can mount the workspace and configuration
+  directories read-only. See [Explicit capabilities](#explicit-capabilities).
+- **No network access.**
+- **No subprocesses.**
+- **Memory is capped at 256 MiB.** You cannot change the cap.
+- **No real clock or random source by default.** You can grant both.
 
 <Aside type="caution">
-If your plugin needs filesystem access, network requests, or subprocess
-execution, use a [native plugin](/sky/plugins/native/) instead.
+If your plugin needs to write files, use the network or start other programs, use
+a [native plugin](/sky/plugins/native/) instead.
 </Aside>
-
-## When to Use WASM Plugins
-
-WASM plugins are ideal for:
-
-- Text transformation (stdin → stdout)
-- Pure computation
-- Cross-platform distribution
-- Security-sensitive environments
-- URL-based plugin installation
 
 ## Creating a WASM Plugin
 
@@ -78,7 +62,8 @@ WASM plugins are ideal for:
 ## Explicit capabilities
 
 WASM plugins start without host directory, clock, or random-source grants. To
-run an installed plugin with selected capabilities, pass flags before its name:
+run an installed plugin with selected capabilities, pass flags before its name.
+`sky plugin run` and these flags are newer than v0.1.0-rc.1:
 
 ```bash
 sky plugin run --wasi-workspace "$PWD" --wasi-clock --wasi-random my-wasm --plugin-flag
@@ -92,69 +77,22 @@ system trees such as `/proc` should not be mounted. Directory mounts are not
 supported on Windows. Metadata inspection receives no grants. Arguments after
 the plugin name are passed to the plugin without interpretation.
 
-## Build Options
+## Build options
 
-<Tabs>
-<TabItem label="Go (Standard)">
+The Go toolchain (1.21 or later) builds the module:
 
 ```bash
 GOOS=wasip1 GOARCH=wasm go build -o plugin.wasm
 ```
 
-**Pros:**
-- Full Go compatibility
-- All standard library features
-- Reliable builds
-
-**Cons:**
-- Larger binaries (~2-3 MB)
-
-</TabItem>
-<TabItem label="TinyGo">
+[TinyGo](https://tinygo.org/) usually produces smaller binaries:
 
 ```bash
 tinygo build -o plugin.wasm -target=wasip1 .
 ```
 
-**Pros:**
-- Much smaller binaries (~100-500 KB)
-- Faster startup
-
-**Cons:**
-- No `reflect` package (limits JSON)
-- No `flag` package
-- Some stdlib limitations
-
-</TabItem>
-</Tabs>
-
-## TinyGo Compatibility
-
-When building with TinyGo, avoid these packages:
-
-- `flag` - Use manual argument parsing
-- `reflect` - Limits `encoding/json` functionality
-- `net/http` - No network in WASM anyway
-
-### Argument Parsing Without `flag`
-
-```go
-func parseArgs(args []string) (name string, verbose bool) {
-    name = "World"  // default
-
-    for i, arg := range args {
-        switch arg {
-        case "-n", "--name":
-            if i+1 < len(args) {
-                name = args[i+1]
-            }
-        case "-v", "--verbose":
-            verbose = true
-        }
-    }
-    return
-}
-```
+TinyGo supports only part of the Go standard library. Check its documentation
+before you depend on a package.
 
 ## Complete Example
 
@@ -252,22 +190,21 @@ func printHelp() {
 
 ## Working with Environment Variables
 
-Since WASM plugins can't access the filesystem, use environment variables
-to receive information from Sky:
+Sky passes the [protocol variables](/sky/plugins/protocol/#environment-variables)
+to the module. `SKY_WORKSPACE_ROOT` and `SKY_CONFIG_DIR` are set only when you
+mount the matching directory, and they hold the path inside the sandbox:
 
 ```go
-func main() {
-    // Workspace root is provided via environment
-    root := os.Getenv("SKY_WORKSPACE_ROOT")
-    if root != "" {
+func report() {
+    // "/workspace" with --wasi-workspace, otherwise empty
+    if root := os.Getenv("SKY_WORKSPACE_ROOT"); root != "" {
         fmt.Println("Workspace:", root)
     }
 
-    // Config directory
-    configDir := os.Getenv("SKY_CONFIG_DIR")
-
-    // Output format preference
-    outputJSON := os.Getenv("SKY_OUTPUT_FORMAT") == "json"
+    // "/config" with --wasi-config, otherwise empty
+    if dir := os.Getenv("SKY_CONFIG_DIR"); dir != "" {
+        fmt.Println("Config:", dir)
+    }
 }
 ```
 
@@ -282,62 +219,54 @@ cat file.star | sky word-counter
 # Or use shell redirection
 sky word-counter < file.star
 
-# Pipe to other tools
-sky word-counter < file.star | jq .words
+# Pipe JSON to other tools
+SKY_OUTPUT_FORMAT=json sky word-counter < file.star | jq .words
 ```
-
-## Size Comparison
-
-| Compiler | Example Size |
-|----------|--------------|
-| Go 1.21 | ~2-3 MB |
-| TinyGo 0.30 | ~100-500 KB |
-
-For distribution, TinyGo is recommended when possible.
 
 ## Distribution via URL
 
-WASM plugins can be safely installed from URLs:
+Users can install a WASM plugin from a URL. Sky recognizes the `.wasm` suffix:
 
 ```bash
 sky plugin install --url https://example.com/my-plugin.wasm my-plugin
 ```
 
-The sandbox ensures downloaded plugins can't access your filesystem
-or network.
+The sandbox limits what an installed plugin can reach, but it does not tell you
+who wrote it. Publish a checksum and ask users to pass it with `--sha256`. See
+[Trust and checksums](/sky/plugins/#trust-and-checksums).
 
 ## Testing WASM Plugins
 
-Test locally before building for WASM:
+`main.go` has the `wasip1` build tag, so `go test` on your machine does not compile
+it. Put the logic you want to test in a package without the tag:
 
-```go
-// main_native_test.go
-//go:build !wasip1
+```go title="wordcount/wordcount.go"
+package wordcount
 
-package main
+import "strings"
 
-import (
-    "os"
-    "testing"
-)
-
-func TestRun(t *testing.T) {
-    os.Setenv("SKY_PLUGIN", "1")
-    defer os.Unsetenv("SKY_PLUGIN")
-
-    // Test your logic
-    run()
+// Count returns the number of words in the input.
+func Count(input string) int {
+    return len(strings.Fields(input))
 }
 ```
 
-Build and run tests normally:
+```go title="wordcount/wordcount_test.go"
+package wordcount
+
+import "testing"
+
+func TestCount(t *testing.T) {
+    if got := Count("hello sandbox world"); got != 3 {
+        t.Errorf("Count() = %d, want 3", got)
+    }
+}
+```
+
+Import it from `main.go` as `my-wasm/wordcount`, run the tests natively, then
+build for WASM:
 
 ```bash
 go test ./...
-```
-
-Then build for WASM:
-
-```bash
 GOOS=wasip1 GOARCH=wasm go build -o plugin.wasm
 ```

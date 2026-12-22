@@ -3,23 +3,41 @@ title: sky
 description: Run Sky tools and installed plugins
 ---
 
-`sky` is the unified command dispatcher. For core command aliases it looks
-for an embedded tool, then a standalone binary beside `sky` or on `PATH`, then
-an installed plugin.
-For example:
+Run any Sky tool or installed plugin through one command.
+
+| Command | Runs |
+|---------|------|
+| `sky fmt` | [skyfmt](/sky/tools/skyfmt/) |
+| `sky lint` | [skylint](/sky/tools/skylint/) |
+| `sky check` | [skycheck](/sky/tools/skycheck/) |
+| `sky query` | [skyquery](/sky/tools/skyquery/) |
+| `sky repl` | [skyrepl](/sky/tools/skyrepl/) |
+| `sky test` | [skytest](/sky/tools/skytest/) |
+| `sky doc` | [skydoc](/sky/tools/skydoc/) |
+| `sky ls` | [skyls](/sky/lsp/), the language server |
+| `sky cov` | [skycov](/sky/tools/skycov/) |
+| `sky ci` | [sky-ci](/sky/tools/sky-ci/) |
+| `sky plugin` | [Plugin management](/sky/plugins/) |
+| `sky version` | Print the version |
+| `sky help` | Show the commands |
+
+For a tool command, `sky` uses the tool built into it, if any (builds with the
+`sky_full` tag have them all), then a binary beside `sky`, then one on `PATH`, then
+an installed plugin with the same name. Any other command name runs the installed
+plugin of that name.
 
 ```bash
 sky fmt -w file.star
 sky lint file.star
 sky check file.star
 sky test -r tests/
+sky doc lib.star
+sky query 'defs(//...)'
+sky repl
 sky cov -format=text coverage.json
 ```
 
-`sky ci` dispatches to the CI reporter when it is available. See
-[sky-ci](/sky/tools/sky-ci/) for its input and flags. The older `v0.1.0-rc.1`
-release predates some current tools and behavior; check the
-[installation guide](/sky/getting-started/installation/) for distributions.
-
-Use `sky plugin --help` for plugin management and the
+`sky cov` and `sky ci` are newer than v0.1.0-rc.1; check the
+[installation guide](/sky/getting-started/installation/) for distributions. Use
+`sky plugin --help` for plugin management and the
 [plugin guide](/sky/plugins/) for installation and trust considerations.

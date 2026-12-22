@@ -5,8 +5,10 @@ description: Complete specification of the Sky plugin protocol
 
 import { Aside } from '@astrojs/starlight/components';
 
-The Sky plugin protocol defines how plugins communicate with the Sky CLI.
-Both native and WASM plugins use the same protocol.
+Use this page to write a plugin without the [SDK](/sky/plugins/sdk/), or to see
+what Sky passes to a plugin. A plugin reads environment variables and command-line
+arguments, and writes to stdout and stderr. Native and WASM plugins use the same
+protocol.
 
 ## Protocol Version
 
@@ -27,7 +29,7 @@ When Sky runs a plugin:
 
 ## Environment Variables
 
-Sky sets these environment variables when running plugins:
+Sky passes these environment variables to a plugin:
 
 | Variable | Since | Description |
 |----------|-------|-------------|
@@ -39,6 +41,11 @@ Sky sets these environment variables when running plugins:
 | `SKY_OUTPUT_FORMAT` | v1.1 | `"text"` or `"json"` |
 | `SKY_NO_COLOR` | v1.1 | `"1"` if color should be disabled |
 | `SKY_VERBOSE` | v1.1 | Verbosity level (`0`-`3`) |
+
+Sky does not choose an output format, color setting or verbosity itself. It passes
+`SKY_OUTPUT_FORMAT` and `SKY_VERBOSE` through only when you set them, and sets
+`SKY_NO_COLOR=1` when you set `SKY_NO_COLOR=1` or a non-empty `NO_COLOR`. A native
+plugin also inherits the rest of your environment. A WASM plugin does not.
 
 ### SKY_PLUGIN
 
@@ -78,7 +85,7 @@ not be set by older Sky versions.
 
 ### SKY_OUTPUT_FORMAT
 
-The user's preferred output format:
+The output format the user asked for. Treat an unset variable as `text`.
 
 - **`text`** (default): Human-readable text output
 - **`json`**: Machine-readable JSON output
@@ -115,11 +122,12 @@ Verbosity level from `0` (quiet) to `3` (debug):
 
 ## Metadata Mode
 
-When `SKY_PLUGIN_MODE=metadata`, the plugin must:
+Sky asks for metadata when you run `sky plugin inspect <name>`, and records the
+reported version and summary. In this mode the plugin must:
 
 1. Print a JSON object to stdout
 2. Exit with status code `0`
-3. Not print any other output (no logs, no banners)
+3. Print nothing else to stdout (no logs, no banners)
 
 ### Metadata JSON Schema
 
@@ -147,14 +155,14 @@ When `SKY_PLUGIN_MODE=metadata`, the plugin must:
 | Field | Type | Description |
 |-------|------|-------------|
 | `api_version` | integer | Must be `1` |
-| `name` | string | Plugin name (must match installed name) |
 
 ### Optional Fields
 
 | Field | Type | Description |
 |-------|------|-------------|
+| `name` | string | Plugin name. If set, it must match the installed name |
 | `version` | string | Semantic version (e.g., `"1.0.0"`) |
-| `summary` | string | Brief description for `sky plugin list` |
+| `summary` | string | Shown by `sky plugin list` after `sky plugin inspect` |
 | `commands` | array | List of commands the plugin provides |
 
 ### Command Object

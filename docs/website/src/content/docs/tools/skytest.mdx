@@ -5,11 +5,19 @@ description: Starlark test runner with built-in assertions
 
 import { Aside } from '@astrojs/starlight/components';
 
-A Starlark test runner that discovers and executes test functions, provides a built-in assertion module, and supports multiple output formats including JUnit XML for CI integration.
+Run Starlark test functions, check results with the built-in `assert` module, and
+report them as text, JSON, JUnit XML, Markdown or GitHub annotations.
 
 ## Installation
 
 See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
+
+This page describes current `main`. Test selection with `::` and parameterized
+tests are newer than v0.1.0-rc.1 in the form shown here. In that release, a
+selector that matches nothing exits 0, `.::name` runs every test, and
+`::test_add` runs no case when `test_add` has parameters. A parameter with a
+default value fails as a missing fixture, and mistakes in `__test_params__` or
+colliding snapshot names are not reported as such.
 
 ## Usage
 
@@ -22,6 +30,9 @@ skytest -r .
 
 # Run a specific test file
 skytest math_test.star
+
+# Run one test function in that file
+skytest math_test.star::test_addition
 
 # Run with verbose output
 skytest -v .
@@ -39,11 +50,93 @@ skytest -duration .
 skytest -prefix="check_" .
 ```
 
-## Shared fixtures
+A `file::test_name` selector runs one test, and `.::test_name` searches the
+current directory for it. `dir::name` searches only that directory unless you give
+`-r`. A glob before `::` is rejected. A selector that names a test that does not
+exist is an error. `-k` applies on top of a selector.
+
+## Fixtures, parameters and snapshots
+
+### Fixtures
+
+A function named `fixture_<name>` supplies a value. A test, or another fixture,
+with a parameter called `<name>` receives it:
+
+```starlark
+def fixture_base():
+    return 40
+
+def fixture_total(base):
+    return base + 2
+
+def test_total(total):
+    assert.eq(total, 42)
+```
+
+Each test gets a new value. To share one value between the tests of a file, set
+the scope in the file that defines the fixture:
+
+```starlark
+__fixture_config__ = {"total": "file"}
+```
+
+The scopes are `test` (the default) and `file`. A parameter that has a default
+value and names no fixture keeps its default. A dependency cycle between fixtures
+is an error. The `mock` fixture is built in; see [Mocks](#mocks).
+
+### Shared fixtures
 
 `skytest` looks for regular `conftest.star` files in the test directory and its ancestors, stopping after the nearest project marker (`config.sky`, `sky.star`, `sky.toml`, `.git`, `MODULE.bazel`, `WORKSPACE`, or `WORKSPACE.bazel`). Without a marker, the current working directory is the boundary when it contains the test file. For files outside that directory, ancestor lookup continues but excludes the filesystem root.
 
-`print()` output is captured instead of being written directly to stderr. JSON includes captured module and test output in `output` fields, and JUnit uses `system-out` elements. Verbose text output shows captured module and test output. Each module or test output stream is limited to 1 MiB, followed by a truncation marker when exceeded. Output produced during initialization that fails is currently not included in the result. The test timeout also bounds initialization of each test file, prelude, and conftest file.
+A fixture in the test file replaces one of the same name from `conftest.star`, and
+a closer `conftest.star` replaces a farther one.
+
+### Parameters
+
+`__test_params__` maps a test name to a list of cases, each a dictionary. The test
+runs once for each case. Its first positional parameter receives the whole case,
+and any other parameters are fixtures.
+
+```starlark
+def add(a, b):
+    return a + b
+
+def test_add(case):
+    assert.eq(add(case["a"], case["b"]), case["want"])
+
+__test_params__ = {
+    "test_add": [
+        {"name": "zeros", "a": 0, "b": 0, "want": 0},
+        {"name": "mixed", "a": -1, "b": 3, "want": 2},
+    ],
+}
+```
+
+The cases are reported as `test_add[zeros]` and `test_add[mixed]`. A case without
+a `name` uses its index. `-k` matches this full name, `::test_add` selects every
+case, and a `__test_meta__` entry for `test_add` applies to every case.
+
+An unknown test name, a value that is not a list, an empty list, a case that is
+not a dictionary, and an empty or repeated case name are errors.
+
+### Snapshots
+
+`assert.snapshot(value, name)` compares a value with a stored baseline. Both
+arguments are required.
+
+```starlark
+def test_attributes():
+    assert.snapshot({"srcs": ["a.go"], "deps": []}, "go_library")
+```
+
+Baselines are `.snap` files in `__snapshots__/<test file name without extension>/`,
+next to the test file. The first run creates a missing baseline. A later mismatch
+fails the test with a diff, and `skytest -u` replaces the baseline. Two names that
+map to one file are an error.
+
+Whole-number floats in snapshots include a decimal point (for example, `2.0`) so
+they differ from integers. Existing baselines containing whole floats must be
+updated with `skytest -u`.
 
 ## Loading files
 
@@ -187,9 +280,13 @@ or one placeholder returned by several calls can make a test pass.
 
 ## Flags
 
-This table describes current `main`. The release candidate listed on the
-[installation page](/sky/getting-started/installation/) predates some of these
-features. Run `skytest -h` to see the flags your installed version supports.
+This table describes current `main`. Loading files by label, `-stubs`, `-repo`,
+`-coverage-repo`, `-coverage-json-version` and `-allow-empty` are newer than
+v0.1.0-rc.1, the release on the
+[installation page](/sky/getting-started/installation/). Run `skytest -h` to see
+the flags your installed version supports. The
+[CLI flags reference](/sky/reference/cli-flags/#skytest) is generated from the
+source.
 
 | Flag | Description |
 |------|-------------|
@@ -204,6 +301,7 @@ features. Run `skytest -h` to see the flags your installed version supports.
 | `-coverage` | Collect coverage data (EXPERIMENTAL) |
 | `-coverprofile` | Coverage output file (default: from config or `coverage.json`) |
 | `-coverage-repo` | Include the files of this mapped repository in coverage; repeat for more, added to the configured ones |
+| `-coverage-json-version` | Coverage JSON schema: `2` (default) or `1`, the older path-keyed map |
 | `-k` | Select test names containing a case-insensitive substring; use `not ` before the substring to exclude matches |
 | `-m` | Select a case-insensitive marker name; use `not ` before the marker to exclude matches |
 | `-j` | Number of parallel test files: `auto` uses available CPUs, a positive integer sets the worker count (default: from config or `1`) |
@@ -435,6 +533,13 @@ the last one wins.
 
 ## Output Formats
 
+`skytest` captures `print()` output instead of writing it to stderr. Verbose text
+output shows it, JSON puts it in `output` fields, and JUnit puts it in
+`system-out` elements. Each module or test stream is limited to 1 MiB, followed by
+a truncation marker. Output from an initialization that fails is not included in
+the result. The test timeout also bounds the initialization of each test file,
+prelude and `conftest.star`.
+
 ### Text Output (Default)
 
 ```
@@ -479,10 +584,10 @@ skytest -junit . > results.xml
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuites tests="2" failures="0" time="0.001">
-  <testsuite name="math_test.star" tests="2" failures="0">
-    <testcase name="test_addition" time="0.0001"/>
-    <testcase name="test_subtraction" time="0.00005"/>
+<testsuites tests="2" failures="0" skipped="0" errors="0" time="0.001">
+  <testsuite name="/home/you/project/math_test.star" tests="2" failures="0" skipped="0" errors="0" time="0.001">
+    <testcase name="test_addition" classname="/home/you/project/math_test.star" time="0.0001"></testcase>
+    <testcase name="test_subtraction" classname="/home/you/project/math_test.star" time="0.00005"></testcase>
   </testsuite>
 </testsuites>
 ```
@@ -509,6 +614,16 @@ Output (GitHub-flavored Markdown for job summaries):
 
 Failed tests appear in collapsible `<details>` blocks with error messages.
 
+### GitHub Annotations
+
+```bash
+skytest -github -r .
+```
+
+This writes GitHub Actions workflow commands: a log group for each file, an error
+annotation with file and line for each failed test, and a notice for each skipped
+test. A result summary follows.
+
 ## CI Integration
 
 ### GitHub Actions
@@ -530,9 +645,29 @@ Failed tests appear in collapsible `<details>` blocks with error messages.
   run: skytest -r .
 ```
 
-#### With PR Annotations (Recommended)
+#### Annotations
 
-Use [dorny/test-reporter](https://github.com/marketplace/actions/test-reporter) to show test results in PR checks:
+To mark failures on the lines of a pull request, replace the test step above with:
+
+```yaml
+- name: Run Starlark tests
+  run: skytest -github -r .
+```
+
+#### Test report check
+
+[dorny/test-reporter](https://github.com/marketplace/actions/test-reporter) turns
+the JUnit XML into a check run with a pass and fail summary and each test case.
+The XML does not record source lines, so use `-github` for annotations. The action
+needs permission to create the check run:
+
+```yaml
+permissions:
+  contents: read
+  checks: write
+```
+
+Add these steps to the job:
 
 ```yaml
 - name: Install skytest
@@ -558,14 +693,9 @@ Use [dorny/test-reporter](https://github.com/marketplace/actions/test-reporter) 
     fail-on-error: false
 ```
 
-This displays test results directly in the GitHub PR checks tab with:
-- Pass/fail summary
-- Individual test case results
-- File annotations on failures
+#### Job summary
 
-#### With Job Summary (Recommended)
-
-Use `-markdown` flag for native GitHub job summaries:
+Use `-markdown` to write a job summary:
 
 ```yaml
 # After the "Install skytest" step shown above:
@@ -574,7 +704,7 @@ Use `-markdown` flag for native GitHub job summaries:
     skytest -markdown -r . >> $GITHUB_STEP_SUMMARY
 ```
 
-This produces a formatted summary with pass/fail counts, emoji indicators, and collapsible error details.
+The summary has pass and fail counts and collapsible error details.
 
 ### GitLab CI
 
@@ -631,12 +761,13 @@ skycov coverage.json
 | 1 | One or more tests failed |
 | 2 | Error occurred (file not found, parse error, no test files found, etc.) |
 
-A selection that matches nothing is an error (exit 2), not a pass: a
-`file::test_name` or `.::test_name` selector naming a test that does not exist,
-or `-k` / `-m` filters that match no test (pass `-allow-empty` to accept an empty filter result, for example in a CI shard; a bad `::name` is always an error). `-k` applies on top of a `::name` selector. A glob before `::` is rejected, and `dir::name` searches only that directory unless `-r` is given. A requested coverage report
-(`-coverage`, `-coverprofile`) that cannot be written also exits 2. Failed tests
-still take precedence and exit 1. A test file that simply contains no tests,
-run without a selector or filter, passes.
+A selection that matches nothing is an error (exit 2), not a pass. That applies to
+a [`::name` selector](#usage) naming a test that does not exist, and to `-k` or
+`-m` filters that match no test. Pass `-allow-empty` to accept an empty filter
+result, for example in a CI shard; a bad `::name` is always an error. A requested
+coverage report (`-coverage`, `-coverprofile`) that cannot be written also exits 2.
+Failed tests still take precedence and exit 1. A test file that simply contains no
+tests, run without a selector or filter, passes.
 
 ## Examples
 
@@ -690,5 +821,3 @@ skytest tests/*_test.star
 # Run tests recursively from project root
 skytest -r .
 ```
-
-Whole-number floats in snapshots include a decimal point (for example, `2.0`) so they differ from integers. Existing baselines containing whole floats must be updated with `skytest -u`.

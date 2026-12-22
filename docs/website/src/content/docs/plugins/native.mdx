@@ -5,25 +5,11 @@ description: Build feature-rich native Go plugins for Sky
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Native plugins are compiled executables that run directly on the host system.
-They have full access to system resources and are ideal for feature-rich tools.
-
-## Advantages
-
-- **Full System Access**: Read/write files, make network requests, spawn processes
-- **No Memory Limits**: Use as much memory as the system provides
-- **Maximum Performance**: Native code runs at full speed
-- **Rich Ecosystem**: Use any Go library
-
-## When to Use Native Plugins
-
-Native plugins are the best choice when you need:
-
-- Filesystem operations (reading/writing files)
-- Network requests (API calls, downloads)
-- External process execution
-- High memory usage
-- Maximum performance
+A native plugin is a program that runs directly on your machine, usually written
+in Go. Use one when it needs to write files, use the network, start other
+programs, or use more memory than a [WASM plugin](/sky/plugins/wasm/) gets. It
+runs with your full operating-system access, so read
+[Trust and checksums](/sky/plugins/#trust-and-checksums) before you install one.
 
 ## Creating a Native Plugin
 
@@ -215,6 +201,13 @@ func analyzeFile(path string) error {
 Good plugins respect the environment variables set by Sky:
 
 ```go
+import (
+    "encoding/json"
+    "fmt"
+    "os"
+    "strconv"
+)
+
 func outputResult(result any, textFn func() string) {
     if os.Getenv("SKY_OUTPUT_FORMAT") == "json" {
         json.NewEncoder(os.Stdout).Encode(result)

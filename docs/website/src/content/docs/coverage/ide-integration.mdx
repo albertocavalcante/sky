@@ -3,9 +3,10 @@ title: IDE Integration
 description: View Starlark coverage in VS Code and other editors
 ---
 
-import { Tabs, TabItem, Aside, Steps, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Aside, Steps, LinkCard } from '@astrojs/starlight/components';
 
-View coverage directly in your editor. Covered lines show green, uncovered lines show red.
+See which lines your tests ran, in your editor or in a browser. Covered lines
+show green and uncovered lines show red.
 
 <Aside type="tip">
 **No Sky-specific plugin needed.** Collect JSON coverage with `skytest`, then convert it to standard LCOV format with `skycov` for existing coverage viewer extensions.
@@ -16,15 +17,6 @@ View coverage directly in your editor. Covered lines show green, uncovered lines
 ## VS Code (Recommended)
 
 The **Coverage Gutters** extension is the best way to view LCOV coverage in VS Code.
-
-<CardGrid>
-  <Card title="805K+ Installs" icon="star">
-    Most popular VS Code coverage extension
-  </Card>
-  <Card title="5/5 Rating" icon="approve-check">
-    Highly rated with active maintenance
-  </Card>
-</CardGrid>
 
 <LinkCard
   title="Coverage Gutters on VS Code Marketplace"
@@ -61,23 +53,14 @@ The **Coverage Gutters** extension is the best way to view LCOV coverage in VS C
 
 ### What You'll See
 
-After enabling coverage display:
-
-```
-  1  │ covered │ def add(a, b):
-  2  │ covered │     return a + b
-  3  │         │
-  4  │ covered │ def divide(a, b):
-  5  │ covered │     if b == 0:
-  6  │ missed  │         return None    ← not covered
-  7  │ covered │     return a / b
-```
+After you turn on the display, each measured line gets a colored mark in the
+gutter:
 
 | Gutter Color | Meaning |
 |--------------|---------|
 | Green | Line was executed |
 | Red | Line was NOT executed |
-| No color | Non-executable (blank, comment) |
+| No color | Not measured, for example a blank line or a comment |
 
 ### Keyboard Shortcuts
 
@@ -114,13 +97,9 @@ Optional settings in `.vscode/settings.json`:
 
 ## JetBrains IDEs
 
-<Aside type="caution">
-JetBrains IDEs (IntelliJ, GoLand, WebStorm) do **not** natively support LCOV file import. They use their own coverage formats (`.ic`, JaCoCo `.exec`).
-</Aside>
-
 ### Recommended: Use HTML Output
 
-The simplest approach for JetBrains users is to generate an HTML report:
+To read coverage next to a JetBrains IDE, generate an HTML report:
 
 ```bash
 skytest -coverage -coverprofile coverage.json tests/ &&
@@ -135,37 +114,8 @@ The HTML report opens in your browser with:
 
 ### Alternative: Use genhtml
 
-Generate a browsable HTML report from LCOV:
-
-```bash
-# Generate LCOV
-skytest -coverage -coverprofile coverage.json tests/ &&
-  skycov -format=lcov -o coverage.lcov coverage.json
-
-# Convert to HTML (requires lcov package)
-genhtml coverage.lcov --output-directory coverage-html
-
-# Open in browser
-open coverage-html/index.html
-```
-
-<Tabs>
-  <TabItem label="macOS">
-```bash
-brew install lcov
-```
-  </TabItem>
-  <TabItem label="Ubuntu/Debian">
-```bash
-apt-get install lcov
-```
-  </TabItem>
-  <TabItem label="Fedora">
-```bash
-dnf install lcov
-```
-  </TabItem>
-</Tabs>
+To browse an HTML report built from LCOV instead, see
+[Generate HTML with genhtml](/sky/coverage/output-formats/#generate-html-with-genhtml).
 
 ---
 
@@ -201,10 +151,10 @@ skytest -coverage -coverprofile coverage.json tests/ &&
 ```
 
 ```vim
-:CoverageLoad       " Load coverage.lcov
-:CoverageShow       " Show coverage signs
-:CoverageToggle     " Toggle display
-:CoverageSummary    " Show summary
+:CoverageLoadLcov coverage.lcov  " Load the report
+:CoverageShow                    " Show coverage signs
+:CoverageToggle                  " Toggle display
+:CoverageSummary                 " Show summary
 ```
 
 ---

@@ -5,11 +5,15 @@ description: Starlark code formatter with support for multiple file types
 
 import { Aside } from '@astrojs/starlight/components';
 
-A Starlark code formatter that wraps [buildtools](https://github.com/bazelbuild/buildtools) formatting with a modern CLI interface. Supports multiple Bazel/Starlark file types and provides check mode for CI integration.
+Format Starlark files, or check in CI that they are formatted. skyfmt formats with
+[buildtools](https://github.com/bazelbuild/buildtools), the library behind
+buildifier.
 
 ## Installation
 
-See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
+See [Installation](/sky/getting-started/installation/) for release binaries and
+building from source. The `-engine`, `--dialect` and `--exclude` flags are newer
+than v0.1.0-rc.1.
 
 Recursive discovery skips hidden directories and `node_modules`. Use `--exclude=vendor,third_party` to skip additional directory names. Explicit file and directory paths are processed even if their names are excluded. The default includes `vendor` and `third_party` because they can contain project-owned code.
 
@@ -45,7 +49,11 @@ cat BUILD.bazel | skyfmt
 | `-type` | Explicit file type: `build`, `bzl`, `workspace`, `module`, `default` |
 | `--dialect` | Whose files these are when the name does not say it: `bazel`, `buck2`, `starlark`, or a dialect that [a file describes](/sky/reference/dialect-files/). See [Choosing the dialect](#choosing-the-dialect) |
 | `-engine` | Format engine: `buildtools` (default, the upstream bazelbuild/buildtools library), `cst` (the native engine, opt-in while it is migrated) or `compare` (run both, report divergence, write nothing; cannot be combined with `-w`) |
+| `--exclude` | Directory names to skip during recursive discovery, comma-separated |
 | `-version` | Print version and exit |
+
+The [CLI flags reference](/sky/reference/cli-flags/#skyfmt) is generated from the
+source.
 
 <Aside type="note">
 The `-w` and `-d` flags cannot be used together. Similarly, `-w` and `--check` are mutually exclusive. `-w` requires an explicit file or directory path. Combine `--check -d` to display differences and return a nonzero status when formatting is needed.
@@ -116,7 +124,7 @@ nothing. It reads no configuration with `--dialect`, with `-type` or for standar
 
 ## Supported File Extensions
 
-skyfmt recognizes and formats a wide variety of Starlark files:
+skyfmt recognizes and formats these files:
 
 | Extension | Description |
 |-----------|-------------|
@@ -126,7 +134,7 @@ skyfmt recognizes and formats a wide variety of Starlark files:
 | `.starlark` | Generic Starlark |
 | `.sky` | Skycfg, Copybara |
 | `.skyi` | Type stub files |
-| `.axl` | Starlark config |
+| `.axl` | Aspect CLI extensions |
 | `.ipd` | Isopod (Kubernetes) |
 | `.plz` | Please Build |
 | `.pconf`, `.pinc`, `.mpconf` | Protoconf |
@@ -276,7 +284,10 @@ skyfmt has no style options, like `gofmt`. The Bazel corpus is compared with a p
 
 The Buck2 oracle currently covers `BUCK` files. Buck2 `.bzl` files are not covered. Plain `.star` and `.sky` files have parse and idempotence checks, but no host-specific oracle. The distinction between formatter profiles is tracked on [issue #140](https://github.com/albertocavalcante/sky/issues/140).
 
-### Running the oracle test
+## For contributors: the formatter oracle test
+
+You do not need this section to use skyfmt. It is for changes to the formatter.
+
 
 The `bazel` profile is checked by a differential test. For each file in `internal/starlark/formatter/testdata/corpus/bazel/` (a mix of canonical and deliberately unformatted BUILD, `.bzl`, `MODULE.bazel` and `WORKSPACE` inputs) it runs `skyfmt -engine=buildtools`, `skyfmt -engine=cst` and a pinned `buildifier`, with the file type passed explicitly to every tool, and compares the output byte for byte.
 

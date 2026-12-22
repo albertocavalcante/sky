@@ -90,10 +90,10 @@ Marketplaces use a JSON index format:
 | Field | Required | Description |
 |-------|----------|-------------|
 | `name` | Yes | Plugin name (lowercase, alphanumeric, dashes) |
-| `version` | Yes | Semantic version |
-| `description` | Yes | Brief description |
+| `version` | No | Semantic version |
+| `description` | No | Brief description, matched by `sky plugin search` |
 | `url` | Yes | Download URL |
-| `sha256` | Yes | SHA256 checksum of the binary |
+| `sha256` | Yes | SHA256 checksum of the binary. Sky refuses to install an entry without one |
 | `type` | No | `"exe"` (default) or `"wasm"` |
 
 ### Platform-Specific URLs

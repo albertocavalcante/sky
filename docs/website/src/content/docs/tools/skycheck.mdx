@@ -5,11 +5,14 @@ description: Static analysis for Starlark files
 
 import { Aside } from '@astrojs/starlight/components';
 
-A static analysis tool for Starlark files that checks for undefined names, unused variables, parse errors, and syntax that Bazel rejects, without executing the code.
+Find undefined names, unused variables, parse errors and syntax that Bazel rejects
+in Starlark files, without running them.
 
 ## Installation
 
-See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
+See [Installation](/sky/getting-started/installation/) for release binaries and
+building from source. The release candidate, v0.1.0-rc.1, has only the `--json`,
+`--quiet` and `--version` flags; the other flags on this page need a newer build.
 
 Recursive discovery skips hidden directories and `node_modules`. Use `--exclude=vendor,third_party` to skip additional directory names. Explicit file and directory paths are processed even if their names are excluded. The default includes `vendor` and `third_party` because they can contain project-owned code.
 
@@ -57,8 +60,14 @@ The same settings are accepted in `config.sky` and `sky.star` as nested dictiona
 | `--sarif-root` | Checkout root for SARIF source URIs; defaults to the current directory |
 | `--dialect` | `bazel`, `buck2`, `starlark`, or a [dialect file](/sky/reference/dialect-files/), for files whose name does not settle it. See [Choosing the dialect](#choosing-the-dialect) |
 | `--quiet` | Only output errors, suppress warnings |
+| `--warnings-as-errors` | Treat warnings as errors. See [Warning severity](#warning-severity) |
+| `--severity` | `code=error` or `code=warning` for `unknown-name`, `unused` or `rejected-syntax`; repeatable |
+| `--exclude` | Directory names to skip during recursive discovery, comma-separated |
 | `--predeclared` | Comma-separated names to treat as predeclared in every file; repeatable. See [Predeclared names](#predeclared-names) |
 | `--version` | Print version and exit |
+
+The [CLI flags reference](/sky/reference/cli-flags/#skycheck) is generated from the
+source.
 
 When at least one file is discovered, SARIF mode writes a report and retains
 the normal exit codes and any diagnostics collected before a processing failure.
@@ -535,8 +544,8 @@ A pipeline that passes on exit 2 lets it through. See
 # Check all .star files
 skycheck *.star
 
-# Check files in subdirectories (shell glob)
-skycheck **/*.star
+# Check every Starlark file under the current directory
+skycheck .
 
 # Check specific directories
 skycheck rules/*.bzl internal/*.star
@@ -586,4 +595,5 @@ skycheck --json *.star | jq '.diagnostics[] | select(.severity == "error")'
 | Auto-fix | No | Yes |
 | Buildtools rules | No | Yes |
 
-Use skycheck for semantic analysis (undefined names, unused variables) and skylint for style/formatting issues. Both tools complement each other.
+Use skycheck to find undefined names, and skylint to find style problems and the
+buildtools warnings.

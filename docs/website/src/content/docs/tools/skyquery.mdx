@@ -3,9 +3,8 @@ title: skyquery
 description: Query language for Starlark source analysis
 ---
 
-import { Aside } from '@astrojs/starlight/components';
-
-A query tool for analyzing Starlark source code. Find function definitions, load statements, and function calls across your codebase using a simple query language.
+Search Starlark sources for function definitions, `load` statements, calls and
+top-level assignments. skyquery reads the files and does not run them.
 
 ## Installation
 
@@ -42,79 +41,75 @@ skyquery --output=count 'files(//...)'
 | `--keep_going` | Continue when a file or directory cannot be read or parsed |
 | `--version` | Print version and exit |
 
+The [CLI flags reference](/sky/reference/cli-flags/#skyquery) is generated from the
+source.
+
 ## Query Language
 
-skyquery uses a simple functional query language to find elements in Starlark source files.
+A query is a file pattern, a function, or a combination of them with set
+operators. Pass it as one argument, in quotes.
 
-### Target Patterns
+skyquery indexes every Starlark file under the workspace before it evaluates the
+query. It skips directories whose names start with `.`. It does not skip
+`node_modules`, and it has no flag to exclude a directory.
 
-Target patterns specify which files to analyze:
+### File Patterns
 
-| Pattern | Description |
-|---------|-------------|
-| `//...` | All files in workspace recursively |
-| `//path/...` | All files under `path/` recursively |
-| `//path:file.star` | Specific file |
+A pattern selects files. Paths are relative to the workspace root.
 
-A pattern may be quoted: `defs("//lib/...")` is the same query as
-`defs(//lib/...)`.
+| Pattern | Files |
+|---------|-------|
+| `//...` | Every file |
+| `//path/...` | Every file under `path/` |
+| `//path:file.star` or `//path/file.star` | One file |
+| `path/file.star` | One file |
+| `*.star`, `lib/*.bzl`, `**/*.bzl` | A glob: `*` stays in one directory, `**` matches any depth |
 
-### Query Functions
+A glob must not start with `//`. A pattern may be quoted: `defs("//lib/...")` is
+the same query as `defs(//lib/...)`. Quote a pattern that contains `?` or `[`.
 
-#### defs(pattern)
+A query that is only a pattern returns the matched files.
 
-Find function definitions:
+### Functions
+
+| Function | Returns |
+|----------|---------|
+| `files(pattern)` | The files that match a pattern |
+| `defs(query)` | Top-level function definitions |
+| `loads(query)` | `load` statements, named by module |
+| `calls(name, query)` | Calls of a function, at any depth; `*` means every call |
+| `assigns(query)` | Names that top-level assignments bind |
+| `filter("regex", query)` | The results whose name matches a regular expression |
+| `loadedby(module)` | The files that load a module |
+| `allloads(query)` | Direct and transitive loads |
+
+`defs`, `loads`, `calls`, `assigns` and `allloads` search the files that their
+query argument points to. So you can pass a pattern or another query:
 
 ```bash
 # All function definitions
 skyquery 'defs(//...)'
 
-# Functions in a specific directory
-skyquery 'defs(//lib/...)'
-```
-
-#### loads(pattern)
-
-Find load statements:
-
-```bash
 # All load statements
 skyquery 'loads(//...)'
 
-# Loads in BUILD files
-skyquery 'loads(//...)'
-```
-
-#### calls(function, pattern)
-
-Find function calls:
-
-```bash
-# Find all calls to 'cc_library'
+# All calls to cc_library, and to a method of native
 skyquery 'calls(cc_library, //...)'
+skyquery 'calls(native.cc_library, //...)'
 
-# Find all calls to 'rule'
-skyquery 'calls(rule, //...)'
+# Top-level names in one file
+skyquery 'assigns(//lib:versions.bzl)'
+
+# Functions defined in the files that load a module
+skyquery 'defs(loadedby("//lib:utils.star"))'
 ```
 
 `load()` is a statement, not a function call, so `calls(load, //...)` returns
-nothing. Use `loads(//...)` to list load statements.
+nothing and prints a warning. Use `loads(//...)`.
 
-#### files(pattern)
-
-List matching files:
-
-```bash
-# Count all Starlark files
-skyquery --output=count 'files(//...)'
-
-# List all files in a directory
-skyquery 'files(//internal/...)'
-```
-
-#### filter(regex, query)
-
-Filter query results by name:
+The first argument of `filter` is a quoted Go regular expression. It matches any
+part of the name unless you anchor it. The name of a result is the function,
+variable or module name, or the path of a file:
 
 ```bash
 # Find test functions
@@ -122,12 +117,9 @@ skyquery 'filter("^test_", defs(//...))'
 
 # Find private functions
 skyquery 'filter("^_", defs(//...))'
-
-# Find functions ending with _impl
-skyquery 'filter("_impl$", defs(//...))'
 ```
 
-#### loadedby(module) and allloads(pattern)
+### Loads Across Files
 
 `loadedby` lists the files that load a module. `allloads` lists the direct and
 transitive loads of the matched files:
@@ -143,11 +135,31 @@ resolve it that way, and `allloads` reports it as a label such as
 `//sub:base.star`. A path that leaves the workspace stays a `../` path and
 matches no file. The `loadedby` argument is always workspace-relative.
 
+### Set Operators
+
+| Operator | Result |
+|----------|--------|
+| `a + b` | Results in `a` or in `b` |
+| `a - b` | Results in `a` that are not in `b` |
+| `a ^ b` | Results in both |
+
+The operators have equal precedence and apply from left to right. Use parentheses
+to group. Put spaces around `-`, because a pattern can contain it. Two results are
+the same when their kind, file, name and position match.
+
+```bash
+# Functions whose names do not start with an underscore
+skyquery 'defs(//...) - filter("^_", defs(//...))'
+
+# Files under app/ that load a module
+skyquery 'loadedby("//lib:utils.star") ^ files(//app/...)'
+```
+
 ## Output Formats
 
 ### name (Default)
 
-Outputs just the names, one per line:
+Outputs just the names, one per line, sorted by file and line:
 
 ```bash
 $ skyquery 'defs(//lib/...)'
@@ -199,6 +211,10 @@ $ skyquery --output=json 'defs(//lib/...)'
 }
 ```
 
+Every result has `type`, `name`, `file` and `line`. A definition can also have
+`params` and `docstring`, a `load` has `module` and `symbols`, and a call has
+`function`.
+
 For `allloads(...)`, `file` and `line` identify the load statement that first
 introduced each module during depth-first traversal. JSON also includes `root`,
 the workspace-relative file selected by the query. If multiple paths reach a
@@ -219,13 +235,6 @@ $ skyquery --output=count 'files(//...)'
 ```
 
 ## Examples
-
-### Find All Public Functions
-
-```bash
-# Functions not starting with underscore
-skyquery 'filter("^[^_]", defs(//...))'
-```
 
 ### Analyze Dependencies
 
@@ -250,19 +259,6 @@ done
 # Get JSON and filter for empty docstrings
 skyquery --output=json 'defs(//...)' | \
   jq '.results[] | select((.docstring // "") == "") | .name'
-```
-
-### Search for Specific Patterns
-
-```bash
-# Find all rule implementations
-skyquery 'filter("_impl$", defs(//...))'
-
-# Find all test functions
-skyquery 'filter("^test_", defs(//...))'
-
-# Find all setup functions
-skyquery 'filter("^setup", defs(//...))'
 ```
 
 ### Generate Function Index
@@ -292,7 +288,7 @@ diff baseline_count.txt current_count.txt || echo "Function count changed"
 ### Enforce Naming Conventions
 
 ```bash
-# Fail if any public function doesn't follow naming convention
+# Fail if a function name starts with an uppercase letter
 bad_names=$(skyquery 'filter("^[A-Z]", defs(//...))' | wc -l)
 if [ "$bad_names" -gt 0 ]; then
   echo "Error: Found $bad_names functions starting with uppercase"
@@ -309,18 +305,10 @@ fi
     skyquery --output=json 'defs(//...)' > docs/function-index.json
 ```
 
-## Working with Large Codebases
+## Large Workspaces
 
-### Use Specific Patterns
-
-```bash
-# Instead of scanning everything:
-skyquery 'defs(//...)'
-
-# Scan specific directories:
-skyquery 'defs(//lib/...)'
-skyquery 'defs(//rules/...)'
-```
+A narrow pattern such as `defs(//lib/...)` shortens the output. skyquery still
+indexes the whole workspace. Use `--workspace` to make it smaller.
 
 ### Continue on Errors
 
@@ -342,29 +330,23 @@ skyquery --workspace=/path/to/project 'defs(//...)'
 
 | Code | Meaning |
 |------|---------|
-| 0 | Success |
-| 1 | Error (invalid query, no files found, etc.) |
+| 0 | The query ran, with or without results |
+| 1 | Usage error, invalid query or workspace, or a file that cannot be read or parsed without `--keep_going` |
 
 ## Query Language Grammar
 
 ```
-query       = function "(" args ")"
-function    = "defs" | "loads" | "calls" | "files" | "filter"
-args        = arg ("," arg)*
-arg         = pattern | string | query
-pattern     = "//" path "..."
-string      = "\"" chars "\""
+query    = term { ("+" | "-" | "^") term }
+term     = pattern | string | call | "(" query ")"
+call     = function "(" [ query { "," query } ] ")"
+function = "files" | "defs" | "loads" | "calls" | "assigns"
+         | "filter" | "loadedby" | "allloads"
 ```
+
+A string is in double quotes. It understands the escapes `\n`, `\t`, `\r`, `\\` and
+`\"`, and keeps any other backslash.
 
 ## Comparison with Bazel Query
 
-| Feature | skyquery | bazel query |
-|---------|----------|-------------|
-| Scope | Starlark source files | Build graph |
-| Speed | Fast (no build) | Requires loading |
-| Function defs | Yes | No |
-| Load statements | Yes | Limited |
-| Dependencies | No | Yes |
-| Targets | No | Yes |
-
-skyquery is designed for source code analysis, not build graph queries. Use Bazel's query for dependency analysis and skyquery for source-level analysis.
+skyquery answers questions about source files: definitions, calls, assignments and
+loads. It does not know targets or the build graph. Use `bazel query` for those.
