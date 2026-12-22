@@ -249,7 +249,7 @@ func TestDefinedDialectAndMarkers(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()
 	for name, text := range map[string]string{
-		"deploy.pyi": "dialect(name = \"deploy\", files = [\"*.bzl\"])\nregion: str\n", "sky.toml": deployTable,
+		"deploy.pyi": "dialect(name = \"deploy\", files = [\"*.bzl\", \"BUCK\", \"PACKAGE\"])\nregion: str\n", "sky.toml": deployTable,
 		".buckconfig": "", "both/.buckconfig": "", "both/MODULE.bazel": "",
 	} {
 		createTestFile(t, base, name, text)
@@ -258,6 +258,9 @@ func TestDefinedDialectAndMarkers(t *testing.T) {
 	for name, want := range map[string]classifier.Classification{
 		"a.bzl":      {Dialect: "deploy", Reason: classifier.Reason{By: "definition"}},
 		"both/a.bzl": {Dialect: "deploy", Reason: classifier.Reason{By: "definition"}},
+		"BUCK":       {Dialect: "deploy", Reason: classifier.Reason{By: "definition"}},
+		"PACKAGE":    {Dialect: "deploy", Reason: classifier.Reason{By: "definition"}},
+		"BUCK_TREE":  {Dialect: "buck2", Reason: classifier.Reason{By: "marker"}},
 		"BUILD":      {Dialect: "buck2", Reason: classifier.Reason{By: "marker"}},
 		"both/BUILD": {Dialect: "bazel", Reason: classifier.Reason{By: "name"}, Unsure: true},
 	} {
@@ -266,9 +269,35 @@ func TestDefinedDialectAndMarkers(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", name, got, want)
 		}
 	}
-	for _, name := range []string{"a.bzl", "both/a.bzl"} {
+	for _, name := range []string{"a.bzl", "both/a.bzl", "BUCK", "PACKAGE"} {
 		if got := undefinedNames(t, s, pathToURI(filepath.Join(base, filepath.FromSlash(name))), "x = region\ny = rule\n"); len(got) != 1 || !strings.Contains(got[0], "rule") {
 			t.Errorf("%s: %q", name, got)
 		}
+	}
+}
+
+// Project files such as .buckconfig also count where the table gives no answer, because
+// a dialect file has a mistake or the configuration is in Starlark.
+func TestMarkersBesideOtherConfigs(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"broken dialect file": {"sky.toml": deployTable, "deploy.pyi": "x"},
+		"config.sky":          {"config.sky": "def configure():\n    return {}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SKY_CONFIG", "")
+			base := t.TempDir()
+			createTestFile(t, base, ".buckconfig", "")
+			for file, text := range files {
+				createTestFile(t, base, file, text)
+			}
+			s, _ := projectServer(t)
+			path := filepath.Join(base, "BUILD")
+			if got, err := s.formatKind(pathToURI(path)); err != nil || got != filekind.KindBUCK {
+				t.Errorf("formatted as %q, %v", got, err)
+			}
+			if got := classify(s.classifier, path); got.Dialect != "buck2" || got.Reason.By != "marker" {
+				t.Errorf("classified as %+v", got)
+			}
+		})
 	}
 }
