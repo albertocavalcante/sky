@@ -47,6 +47,22 @@ other files in the directory keep the dialect that they have without the flag. I
 dialect has no `files`, it applies to all files there whose name does not belong to
 another tool.
 
+Tools such as [pre-commit](https://pre-commit.com/) name each changed file. There,
+`--dialect` would also take a `BUILD` file for one of your tool. Use `definitions` in
+`sky.toml` and leave the flag out, so that the name of each file decides:
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: local
+    hooks:
+      - id: skycheck
+        name: skycheck
+        language: system
+        entry: skycheck
+        files: '(^|/)(Deployfile|BUILD|BUILD\.bazel)$|\.(deploy|bzl)$'
+```
+
 | Tool | What it takes from a dialect file |
 | ---- | --------------------------------- |
 | `skycheck` | Everything |
@@ -153,7 +169,7 @@ Parameters are as in Python: `*` and `/` stand alone to say that the ones after 
 passed by name, or the ones before it by position. Defaults, types and descriptions are
 optional. Write `...` for a default that is hard to express. Sky does not check the
 arguments of a call. A method needs no `self`. If your file comes from a Python stub and
-has it, Sky leaves it out.
+has it, Sky leaves it out. Leave out imports and decorators such as `@overload`.
 
 ### Types
 
@@ -171,7 +187,9 @@ extends:
 | `Any` | Anything, also for a type that you do not want to describe |
 
 Members are checked if the type is a class alone, not with `Env | None` or `list[Env]`.
-Types of parameters and results can have any name. Sky only shows them.
+Sky shows the types of parameters and results, but does not look them up yet. So a
+misspelt `-> Servce` passes today. A later version may warn about a name that neither the
+file nor the table above has.
 
 The names of core Starlark, such as `len`, are always there.
 
