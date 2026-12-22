@@ -302,6 +302,28 @@ func parseSARIF(t *testing.T, data []byte) sarifSummary {
 	return s
 }
 
+// Files of two hosts in one directory make the dialect a guess. The report says so.
+func TestSARIFSaysThatTheDialectIsAGuess(t *testing.T) {
+	enterTree(t, map[string]string{"p/.buckconfig": "", "p/MODULE.bazel": "", "p/a.bzl": buck2Macro, "p/x/b.bzl": buck2Macro})
+	const want = "found p/.buckconfig and p/MODULE.bazel, so .bzl and BUILD files there are only taken for Bazel's; "
+	for _, args := range [][]string{{"."}, {"--fix", "."}} {
+		_, stdout, _ := lint(append([]string{"--format=sarif", "--disable=module-docstring"}, args...)...)
+		got := parseSARIF(t, []byte(stdout))
+		if !got.success || len(got.notes) != 1 || !strings.HasPrefix(got.notes[0], want) || strings.Count(stdout, `"level": "note"`) != 1 {
+			t.Errorf("%v: %+v", args, got)
+		}
+	}
+	// Outside of the root, the note does not tell where the files are.
+	_, stdout, _ := lint("--format=sarif", "--disable=all", "--sarif-root=p/x", "p/x")
+	if got := parseSARIF(t, []byte(stdout)); len(got.notes) != 1 || !strings.HasPrefix(got.notes[0], "found .buckconfig and MODULE.bazel, so ") {
+		t.Errorf("--sarif-root: %+v", got)
+	}
+	_, stdout, _ = lint("--format=sarif", "--dialect=bazel", ".")
+	if got := parseSARIF(t, []byte(stdout)); !got.success || len(got.notes) != 0 {
+		t.Errorf("--dialect: %+v", got)
+	}
+}
+
 func TestSARIFCleanScannedFileStillProducesReport(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "clean.star")

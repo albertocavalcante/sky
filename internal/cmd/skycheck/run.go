@@ -255,6 +255,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Check all files
 	result.FileCount = len(files)
+	var reasons []classifier.Reason
 	fileDialects := make([]classifier.FileDialect, 0, len(files))
 	for _, path := range files {
 		if err := ctx.Err(); err != nil {
@@ -272,8 +273,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if formatFlag == "sarif" {
 			sources[path] = src
 		}
-		if class, err := dialects.Classify(path); err == nil && jsonFlag {
-			fileDialects = append(fileDialects, classifier.FileDialect{Path: path, Dialect: class.Dialect, Reason: class.Reason})
+		if class, err := dialects.Classify(path); err == nil {
+			reasons = append(reasons, class.Reason)
+			if jsonFlag {
+				fileDialects = append(fileDialects, classifier.FileDialect{Path: path, Dialect: class.Dialect, Reason: class.Reason})
+			}
 		}
 
 		diags, err := checkFile(path, src)
@@ -339,7 +343,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			cli.Writeln(stderr, "skycheck: incomplete scan; SARIF report not written")
 			return exitError
 		}
-		return outputSARIF(stdout, stderr, sarifRoot, result, sources, nil)
+		return outputSARIF(stdout, stderr, sarifRoot, result, sources, nil, reasons)
 	}
 	var code int
 	if jsonFlag {

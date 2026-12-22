@@ -2,6 +2,9 @@
 package classifier
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -40,6 +43,35 @@ type Reason struct {
 	// Conflict lists marker files of several hosts in one directory. They cancel each
 	// other out, so the file name decided.
 	Conflict []string `json:"conflict,omitempty"`
+}
+
+// SayWhose is the way out if marker files of two hosts are in one directory.
+const SayWhose = "set [dialect] in the config or use --dialect to say whose files these are"
+
+// ConflictNote says that marker files of two hosts leave open whose some of the files
+// are, or returns "". It shows the marker files of the first such directory by name.
+func ConflictNote(reasons []Reason, name func(path string) string) string {
+	var files []string // of the first directory
+	dirs := make(map[string]bool)
+	for _, r := range reasons {
+		if len(r.Conflict) == 0 {
+			continue
+		}
+		dirs[r.Conflict[0]] = true
+		if files == nil {
+			for _, path := range r.Conflict {
+				files = append(files, name(path))
+			}
+		}
+	}
+	if files == nil {
+		return ""
+	}
+	more := ""
+	if len(dirs) > 1 {
+		more = fmt.Sprintf(" (one of %d such directories)", len(dirs))
+	}
+	return "found " + strings.Join(files, " and ") + more + ", so .bzl and BUILD files there are only taken for Bazel's; " + SayWhose
 }
 
 // FileDialect is the dialect of one file and the reason, as tools report it.

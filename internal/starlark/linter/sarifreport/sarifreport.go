@@ -15,6 +15,9 @@ import (
 type Reporter struct {
 	Root, Version string
 	Rules         []*linter.Rule
+	// Note returns a remark about the run, or "", with the paths as name gives them. It
+	// does not make the run a failure.
+	Note func(result *linter.Result, name func(path string) string) string
 }
 
 func (r *Reporter) Report(w io.Writer, result *linter.Result) error {
@@ -53,6 +56,9 @@ func (r *Reporter) Report(w io.Writer, result *linter.Result) error {
 			message = failure.Path + ": " + message
 		}
 		report.Fail(message)
+	}
+	if r.Note != nil {
+		report.Note(r.Note(result, report.Name))
 	}
 	return report.Write(w, tool)
 }

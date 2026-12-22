@@ -14,6 +14,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
@@ -237,7 +238,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	case "github":
 		reporter = linter.NewGitHubReporter()
 	case "sarif":
-		reporter = &sarifreport.Reporter{Root: sarifRoot, Version: version.String(), Rules: registry.AllRules()}
+		reporter = &sarifreport.Reporter{Root: sarifRoot, Version: version.String(), Rules: registry.AllRules(), Note: conflictNote}
 	default:
 		cli.Writef(stderr, "skylint: unknown format: %s\n", formatFlag)
 		return exitError
@@ -306,7 +307,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		note = withheldNote(result, doubt)
 	}
 	if note == "" && formatFlag != "json" { // JSON has the reason for each file
-		note = conflictNote(result)
+		if note = conflictNote(result, func(path string) string { return path }); note != "" {
+			note = "note: " + note
+		}
 	}
 	if note != "" {
 		cli.Writef(stderr, "skylint: %s\n", note)
@@ -444,17 +447,13 @@ func loadLintConfig(path, dir string) (*linter.Config, lintconfig.Source, *skyco
 
 // conflictNote says once that marker files of two hosts leave open whose files are
 // linted, or returns "".
-func conflictNote(result *linter.Result) string {
+func conflictNote(result *linter.Result, name func(path string) string) string {
+	var reasons []classifier.Reason
 	for _, path := range slices.Sorted(maps.Keys(result.Dialects)) {
-		if conflict := result.Dialects[path].Reason.Conflict; len(conflict) > 0 {
-			return fmt.Sprintf("note: found %s, so .bzl and BUILD files there are only taken for Bazel's; %s", strings.Join(conflict, " and "), sayWhose)
-		}
+		reasons = append(reasons, result.Dialects[path].Reason)
 	}
-	return ""
+	return classifier.ConflictNote(reasons, name)
 }
-
-// sayWhose is the way out if marker files of two hosts are in one directory.
-const sayWhose = "set [dialect] in the config or use --dialect to say whose files these are"
 
 // withheldNote tells about the fixes that are not applied because marker files of two
 // hosts, or the doubt about the config, leave open whose the files are. It returns ""
@@ -475,7 +474,7 @@ func withheldNote(result *linter.Result, doubt string) string {
 	if doubt != "" {
 		return fmt.Sprintf("note: %d fix(es) for Bazel not applied: %s", count, doubt)
 	}
-	return fmt.Sprintf("note: %d fix(es) for Bazel not applied: found %s; %s", count, first, sayWhose)
+	return fmt.Sprintf("note: %d fix(es) for Bazel not applied: found %s; %s", count, first, classifier.SayWhose)
 }
 
 // exitCodeFor maps lint results to a process exit code.

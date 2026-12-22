@@ -264,6 +264,33 @@ func writeTree(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
+// Files of two hosts in one directory make the dialect a guess. The report says so.
+func TestSARIFSaysThatTheDialectIsAGuess(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	t.Chdir(t.TempDir())
+	for _, name := range []string{"p/.buckconfig", "p/MODULE.bazel", "p/a.bzl", "p/b.bzl", "q/.buckconfig", "q/WORKSPACE", "q/a.bzl"} {
+		if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for flag, want := range map[string]int{"--quiet=false": 1, "--dialect=bazel": 0} {
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), []string{"--format=sarif", flag, "."}, nil, &stdout, &stderr)
+		got := parseSARIF(t, stdout.Bytes())
+		if code != exitOK || !got.success || len(got.notes) != want || strings.Count(stdout.String(), `"level": "note"`) != want || stderr.Len() != 0 {
+			t.Errorf("%s: exit %d, %+v, stderr %q", flag, code, got, stderr.String())
+		}
+		for _, note := range got.notes {
+			if !strings.HasPrefix(note, "found p/.buckconfig and p/MODULE.bazel (one of 2 such directories), so .bzl and BUILD files there ") {
+				t.Errorf("note: %q", note)
+			}
+		}
+	}
+}
+
 type sarifSummary struct {
 	results []string
 	notes   []string
