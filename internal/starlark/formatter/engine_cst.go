@@ -10,10 +10,10 @@ import (
 	"unicode/utf8"
 
 	bzlbuildifier "github.com/albertocavalcante/bazel-cst-go/format/buildifier"
-	buck2buildifier "github.com/albertocavalcante/buck2-cst-go/format/buildifier"
 	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	neutral "github.com/albertocavalcante/starlark-format-go"
+	refactor "github.com/albertocavalcante/starlark-refactor-go"
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -28,21 +28,20 @@ import (
 //	What it does: maps sky's filekind.Kind to one of three formatter
 //	handlers:
 //	  - bazel-cst-go/format/buildifier (Bazel-flavored opinionated
-//	    pipeline matching buildifier's output for BUILD/MODULE/.bzl)
-//	  - buck2-cst-go/format/buildifier (Buck2-flavored opinionated
-//	    pipeline — same 7 dialect-agnostic passes as Bazel, sans the
-//	    MODULE.bazel-specific ones)
+//	    pipeline for BUILD/MODULE/WORKSPACE)
+//	  - keepOrder (the same dialect-agnostic passes for .bzl and
+//	    Buck2 files, except those that sort arguments and lists)
 //	  - starlark-format-go/Neutral (spec-only — trivia normalisation,
 //	    no opinionated reformats)
 //
-//	Why this particular dispatch: both Bazel and Buck2 files now get
-//	full buildifier-style formatting. The two dialects share the same
+//	Why this particular dispatch: both Bazel and Buck2 files get
+//	buildifier-style formatting. The two dialects share the
 //	dialect-agnostic refactor passes (load sorting, quote
-//	normalization, attribute ordering, trailing-comma insertion,
-//	line reflow at 79 cols, comment-block spacing) via
-//	starlark-refactor-go; only MODULE.bazel-specific passes live in
-//	bazel-cst-go. Files outside both dialects (generic .star,
-//	skylark-internal, unknown) get Neutral.
+//	normalization, trailing-comma insertion, line reflow at 79 cols,
+//	comment-block spacing) via starlark-refactor-go. Only build files
+//	of Bazel have their arguments sorted, as with buildifier. Files
+//	outside both dialects (generic .star, skylark-internal, unknown)
+//	get Neutral.
 //
 //	Why deferred (no per-path inference for *.bzl ambiguity): we
 //	could try harder to detect Buck2-ness from .bzl content
@@ -51,11 +50,11 @@ import (
 //	vs-Buck2 distinction by file location.
 //
 //	Source-of-truth pointer: engine_test.go pins each dispatch case
-//	(BUILD → buildifier, BUCK → buildifier (Buck2), .star → neutral).
+//	(BUILD → buildifier, BUCK → keepOrder, .star → neutral).
 //
 // See bazel-cst-go/format/buildifier/DIFFERENCES.md for what the Bazel
-// path does NOT yet do relative to upstream buildifier; Buck2 inherits
-// the same gaps via the shared starlark-refactor-go pipeline.
+// path does NOT yet do relative to upstream buildifier; keepOrder has
+// the same gaps via the shared starlark-refactor-go passes.
 var CST Engine = cstEngine{}
 
 type cstEngine struct{}
@@ -96,7 +95,7 @@ func formatVerified(src []byte, path string, kind filekind.Kind, format cstPipel
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyCSTOutput(parsed.Root().Green(), src, out, path); err != nil {
+	if err := verifyCSTOutput(parsed.Root().Green(), src, out, path, kind); err != nil {
 		return nil, err
 	}
 	if loadsFirst(kind) {
@@ -134,14 +133,12 @@ func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, erro
 	switch kind {
 	case filekind.KindBUILD,
 		filekind.KindWORKSPACE,
-		filekind.KindMODULE,
-		filekind.KindBzl,
-		filekind.KindBzlmod:
+		filekind.KindMODULE:
 		mode = "bazel-buildifier"
 		out, err = (bzlbuildifier.Formatter{}).Format(parsed.SyntaxTree(), src)
-	case filekind.KindBUCK, filekind.KindBzlBuck:
-		mode = "buck2-buildifier"
-		out, err = (buck2buildifier.Formatter{}).Format(parsed.SyntaxTree(), src)
+	case filekind.KindBzl, filekind.KindBzlmod, filekind.KindBUCK, filekind.KindBzlBuck:
+		mode = "keep-order"
+		out, err = formatKeepingOrder(parsed.SyntaxTree(), src)
 	default:
 		mode = "neutral"
 		out, err = (neutral.Neutral{}).Format(parsed.SyntaxTree(), src)
@@ -152,12 +149,47 @@ func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, erro
 	return out, nil
 }
 
+// sortsArguments reports whether named arguments and lists of strings in them are
+// sorted. buildifier does so only in build files. Elsewhere the order of the
+// arguments is the order of evaluation, and a list can be any value. The default
+// engine does not sort them in BUCK files either.
+func sortsArguments(kind filekind.Kind) bool {
+	switch kind {
+	case filekind.KindBUILD, filekind.KindWORKSPACE, filekind.KindMODULE:
+		return true
+	}
+	return false
+}
+
+// keepOrder has the passes of the buildifier packages of bazel-cst-go and
+// buck2-cst-go for these files, without those that sort arguments and lists.
+var keepOrder = refactor.ChainNamed(
+	refactor.NamedStep{Name: "normalize-quotes", Pass: refactor.NormalizeStringQuotes},
+	refactor.NamedStep{Name: "sort-loads", Pass: refactor.SortLoads},
+	refactor.NamedStep{Name: "sort-load-syms", Pass: refactor.SortLoadSymbols},
+	refactor.NamedStep{Name: "add-trailing-comma", Pass: refactor.AddTrailingCommaInCollections},
+	refactor.NamedStep{Name: "expand-long-calls", Pass: refactor.ExpandLongCalls},
+	refactor.NamedStep{Name: "insert-blank-before-commented", Pass: refactor.InsertBlankBeforeCommentedStmt},
+)
+
+func formatKeepingOrder(tree *syntax.Tree, src []byte) ([]byte, error) {
+	out, err := neutral.Neutral{}.Format(tree, src)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(out, src) {
+		tree = nil // the passes parse again
+	}
+	out, _, err = keepOrder(tree, out)
+	return out, err
+}
+
 // verifyCSTOutput parses out again and checks that it is the program in before
 // with the same comments. The refactoring passes edit text, so a pass that
 // joins code to a line comment changes the program without reporting an error.
 //
 // It does not check where a comment is attached.
-func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string) error {
+func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string, kind filekind.Kind) error {
 	if bytes.Equal(src, out) {
 		return nil
 	}
@@ -167,8 +199,8 @@ func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string) err
 			return fmt.Errorf("%w: %s: syntax error at byte %d of the output: %s", ErrInvalidFormattedOutput, path, diagnostic.Span.Start, diagnostic.Message)
 		}
 	}
-	a := programHasher{seed: maphash.MakeSeed(), comments: map[string]int{}}
-	b := programHasher{seed: a.seed, comments: map[string]int{}}
+	a := programHasher{seed: maphash.MakeSeed(), sorted: sortsArguments(kind), comments: map[string]int{}}
+	b := programHasher{seed: a.seed, sorted: a.sorted, comments: map[string]int{}}
 	sameProgram := a.node(before, false) == b.node(parsed.Root().Green(), false)
 	if !maps.Equal(a.comments, b.comments) {
 		return fmt.Errorf("%w: %s: formatting changes the comments", ErrInvalidFormattedOutput, path)
@@ -182,10 +214,11 @@ func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string) err
 // programHasher hashes a syntax tree without its layout and counts its
 // comments. Trees that differ only in the changes the passes make on purpose
 // have the same hash: quotes, trailing commas, and the order of adjacent
-// loads, load symbols, named arguments, repositories in use_repo, and strings
-// in a list that is a named argument.
+// loads and load symbols. With sorted, the order of named arguments, repositories
+// in use_repo, and strings in a list that is a named argument may differ too.
 type programHasher struct {
 	seed     maphash.Seed
+	sorted   bool
 	comments map[string]int
 }
 
@@ -199,7 +232,7 @@ func (h programHasher) node(n *syntax.GreenNode, sortable bool) uint64 {
 		run = len(hashes)
 	}
 	useRepo := n.Kind() == syntax.KindCallExpr && isUseRepo(n)
-	stringList := sortable && n.Kind() == syntax.KindListExpr && isStringList(n)
+	stringList := h.sorted && sortable && n.Kind() == syntax.KindListExpr && isStringList(n)
 	arguments := 0
 	for child := range n.Children() {
 		if token, ok := child.Token(); ok {
@@ -219,7 +252,7 @@ func (h programHasher) node(n *syntax.GreenNode, sortable bool) uint64 {
 			movable = true
 		case syntax.KindCallArg:
 			arguments++
-			movable = firstChildKind(node) == syntax.KindAssignmentExpr || useRepo && arguments > 1
+			movable = h.sorted && (firstChildKind(node) == syntax.KindAssignmentExpr || useRepo && arguments > 1)
 		case syntax.KindLiteralExpr:
 			movable = stringList
 		}

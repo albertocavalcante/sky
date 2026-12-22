@@ -2,8 +2,6 @@ github.com/BurntSushi/toml v1.3.2 h1:o7IhLm0Msx3BaB+n3Ag7L8EVlByGnpq14C4YWiu/gL8
 github.com/BurntSushi/toml v1.3.2/go.mod h1:CxXYINrC8qIiEnFrOxCa7Jy5BFHlXnUU2pbicEuybxQ=
 github.com/albertocavalcante/bazel-cst-go v0.0.0-20261213172057-b159a45f8695 h1:3ojt9F7dLG1VkRxCUulAgFqe3VP2i/KMIF+liD/N1qs=
 github.com/albertocavalcante/bazel-cst-go v0.0.0-20261213172057-b159a45f8695/go.mod h1:fnHhbxSy4GSlTA5rfT2QiXZ90ZWbPDSPlE5Rwrccs0A=
-github.com/albertocavalcante/buck2-cst-go v0.0.0-20261213172637-b139ee568b0d h1:E0iZ3v9HqfZv+gYDChHmtVV0t2YGkiuSKdf6HWsOmZg=
-github.com/albertocavalcante/buck2-cst-go v0.0.0-20261213172637-b139ee568b0d/go.mod h1:ujjkPyr5qHZXQ9rpsJcK9roTzBm1b+AnvBDQLqFfh7o=
 github.com/albertocavalcante/cst-go v0.5.0 h1:g7KRiv/6Mh556K3lOoofVtXtKYTjOidPGtpYyceH0dI=
 github.com/albertocavalcante/cst-go v0.5.0/go.mod h1:HExK7FQSt887O72MHy3xV7staVnIQqF932Fng6zE0kw=
 github.com/albertocavalcante/sarif-go v0.1.1-0.20261221023942-3df38937e72a h1:bXnXgIXGJFCDLQ7X1GT3/wiZIZnfdm1jOfOVzvx+AKY=

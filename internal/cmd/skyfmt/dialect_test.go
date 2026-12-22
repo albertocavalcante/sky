@@ -89,10 +89,9 @@ func TestDialect(t *testing.T) {
 			if code != exitOK || stdout != want || !strings.HasPrefix(stderr, tc.note) || (tc.note == "") != (stderr == "") {
 				t.Errorf("code %d, stderr %q, got\n%swant\n%s", code, stderr, stdout, want)
 			}
-			// The engines differ on this source (#479), so the report shows what the
-			// default one did.
+			// Only the default engine sorts this source, and only for Bazel.
 			_, stdout, _ = skyfmt("", append([]string{"--engine=compare"}, strings.Fields(tc.args)...)...)
-			if stdout == "" || strings.Contains(stdout, "-    deps = [\"//a/b\"],") == tc.buck2 {
+			if (stdout == "") != tc.buck2 || strings.Contains(stdout, "-    deps = [\"//a/b\"],") == tc.buck2 {
 				t.Errorf("compare: %s", stdout)
 			}
 		})
@@ -204,12 +203,12 @@ func TestDialectOfStdin(t *testing.T) {
 		if code, stdout, stderr := skyfmt(buildSource, strings.Fields(args)...); code != exitOK || stdout != want || stderr != "" {
 			t.Errorf("%q: code %d, stderr %q, got\n%s", args, code, stderr, stdout)
 		}
-		// The engines differ on this source as a build file (#479).
+		// Only the default engine sorts this source, and only as a build file of Bazel.
 		if !strings.Contains(args, "build") {
 			continue
 		}
 		_, stdout, _ := skyfmt(buildSource, append(strings.Fields(args), "--engine=compare")...)
-		if stdout == "" || strings.Contains(stdout, "-    deps = [\"//a/b\"],") != (want == buildBazel) {
+		if (stdout == "") != (want == buildSource) || strings.Contains(stdout, "-    deps = [\"//a/b\"],") != (want == buildBazel) {
 			t.Errorf("%q: compare: %s", args, stdout)
 		}
 	}

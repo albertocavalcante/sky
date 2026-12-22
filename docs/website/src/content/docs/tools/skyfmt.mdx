@@ -235,7 +235,7 @@ $ echo $?
 
 ### Syntax errors and indentation
 
-The CST engine rejects syntax errors before writing a file and ensures formatted non-empty output ends with one newline. Before returning a changed file it parses the result again and compares the code and the comments with the source. If they differ in more than the intended rewrites, such as sorting, it reports `invalid formatted output`, exits with status 2 and leaves the file alone.
+The CST engine rejects syntax errors before writing a file and ensures formatted non-empty output ends with one newline. Before returning a changed file it parses the result again and compares the code and the comments with the source. The order of named arguments, and of the strings in a list given to one, may differ only in `BUILD`, `WORKSPACE` and `MODULE.bazel` files: like the default engine, the CST engine does not sort them in `.bzl` and Buck2 files. If the two differ in more than the intended rewrites, it reports `invalid formatted output`, exits with status 2 and leaves the file alone.
 
 The buildtools engine cannot read some files that Starlark hosts run:
 

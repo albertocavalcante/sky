@@ -58,20 +58,23 @@ func TestVerifyProgram(t *testing.T) {
 	}
 }
 
-// Both engines check the order, but only in files that are not Bazel's.
+// Both engines check the order in plain files. In files of Bazel and Buck2, CST
+// checks it where nothing sorts arguments; the default engine relies on tests.
 func TestEnginesVerifyOrder(t *testing.T) {
 	src, sorted := []byte("f(b = c(), a = d())\n"), []byte("f(a = d(), b = c())\n")
-	for kind, refused := range map[filekind.Kind]bool{
-		filekind.KindStarlark: true,
-		filekind.KindBzl:      false,
-		filekind.KindBUCK:     false,
+	for kind, refused := range map[filekind.Kind]struct{ buildtools, cst bool }{
+		filekind.KindStarlark: {true, true},
+		filekind.KindBzl:      {false, true},
+		filekind.KindBzlBuck:  {false, true},
+		filekind.KindBUCK:     {false, true},
+		filekind.KindBUILD:    {false, false},
 	} {
 		_, err := checkedOutput(src, sorted, "test", kind, func(out []byte) ([]byte, error) { return out, nil })
-		if errors.Is(err, ErrInvalidFormattedOutput) != refused {
+		if errors.Is(err, ErrInvalidFormattedOutput) != refused.buildtools {
 			t.Errorf("buildtools, %s: got %v", kind, err)
 		}
 		_, err = formatVerified(src, "test", kind, func(parser.Tree, []byte, filekind.Kind) ([]byte, error) { return sorted, nil })
-		if errors.Is(err, ErrInvalidFormattedOutput) != refused {
+		if errors.Is(err, ErrInvalidFormattedOutput) != refused.cst {
 			t.Errorf("cst, %s: got %v", kind, err)
 		}
 	}

@@ -37,11 +37,40 @@ func TestVerifyCSTOutput(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := parser.ParseFile([]byte(tc.before))
-			err := verifyCSTOutput(before.Root().Green(), []byte(tc.before), []byte(tc.after), "test.bzl")
+			err := verifyCSTOutput(before.Root().Green(), []byte(tc.before), []byte(tc.after), "test.bzl", filekind.KindBUILD)
 			if (err == nil) != tc.want || err != nil && !errors.Is(err, ErrInvalidFormattedOutput) {
 				t.Fatalf("verifyCSTOutput = %v, want accepted = %v", err, tc.want)
 			}
 		})
+	}
+}
+
+// Where nothing sorts arguments, a changed order is damage.
+func TestVerifyCSTOutputKeepsOrder(t *testing.T) {
+	for _, tc := range []struct{ name, before, after string }{
+		{"arguments", "f(b = 2, a = 1)\n", "f(a = 1, b = 2)\n"},
+		{"nested arguments", "x = [f(b = 2, a = 1)]\n", "x = [f(a = 1, b = 2)]\n"},
+		{"list", "f(deps = [\"b\", \"a\"])\n", "f(deps = [\"a\", \"b\"])\n"},
+		{"use_repo", "use_repo(e, \"b\", \"a\")\n", "use_repo(e, \"a\", \"b\")\n"},
+	} {
+		for _, k := range []struct {
+			kind  filekind.Kind
+			sorts bool
+		}{
+			{filekind.KindBUILD, true}, {filekind.KindMODULE, true}, {filekind.KindWORKSPACE, true},
+			{filekind.KindBzl, false}, {filekind.KindBzlmod, false}, {filekind.KindBUCK, false}, {filekind.KindBzlBuck, false},
+		} {
+			before := parser.ParseFile([]byte(tc.before))
+			err := verifyCSTOutput(before.Root().Green(), []byte(tc.before), []byte(tc.after), "test", k.kind)
+			if (err == nil) != k.sorts {
+				t.Errorf("%s, %s: got %v", tc.name, k.kind, err)
+			}
+		}
+	}
+	const src, sorted = "load(\"b\", \"d\", \"c\")\nload(\"a\", \"a\")\n", "load(\"a\", \"a\")\nload(\"b\", \"c\", \"d\")\n"
+	parsed := parser.ParseFile([]byte(src))
+	if err := verifyCSTOutput(parsed.Root().Green(), []byte(src), []byte(sorted), "x.bzl", filekind.KindBzl); err != nil {
+		t.Errorf("sorted loads: %v", err)
 	}
 }
 
