@@ -159,6 +159,7 @@ export default defineConfig({
 					label: 'Language Server',
 					items: [
 						{ label: 'Overview', slug: 'lsp' },
+						{ label: 'Custom Dialects', slug: 'lsp/custom-dialects' },
 					],
 				},
 				{
