@@ -19,6 +19,12 @@ class Env:
     def get(key: str, default = None): ...
 ```
 
+The form of this file is Sky's own. It looks like a Python stub, and most of it, such as
+`class` and types, is not in the [Starlark
+specification](https://github.com/bazelbuild/starlark/blob/master/spec.md). So a
+`class` here does not mean that your Starlark files can have one. The setting
+[`syntax`](#syntax) says what they can have beyond the specification.
+
 Save it as `sky/deploy.pyi` and name it in `sky.toml`:
 
 ```toml
@@ -96,17 +102,18 @@ it, a version of Sky that is too old for your file can say so.
 
 Except for `no_set`, the words are the options of
 [go.starlark.net](https://pkg.go.dev/go.starlark.net/syntax#FileOptions). If the tool is
-written in Go, look for `FileOptions` in its source.
+written in Go, look for `FileOptions` in its source. Most of them are extensions, which
+some tools have and the specification does not.
 
-| Word | What it allows |
-| ---- | -------------- |
-| `set` | The function `set`. Sky allows it anyway, so this is only a note |
-| `no_set` | Nothing: it says that the tool has no function `set`, and Sky reports it as undefined |
-| `while` | `while` loops |
-| `top_level_control` | `if`, `for` and `while` outside a function |
-| `global_reassign` | Giving a new value to a top-level name |
-| `load_binds_globally` | Names from `load` are globals of the file, so other files can load them from it |
-| `recursion` | Functions that call themselves. Sky records it, but reports recursion in no dialect |
+| Word | What it allows | In the specification |
+| ---- | -------------- | -------------------- |
+| `set` | The function `set`. Sky allows it anyway, so this is only a note | Yes |
+| `no_set` | Nothing: it says that the tool has no function `set`, and Sky reports it as undefined | No, the specification has `set` |
+| `while` | `while` loops | No, extension |
+| `top_level_control` | `if`, `for` and `while` outside a function | No, extension |
+| `global_reassign` | Giving a new value to a top-level name | No, extension |
+| `load_binds_globally` | Names from `load` are globals of the file, so other files can load them from it | No, extension |
+| `recursion` | Functions that call themselves. Sky records it, but reports recursion in no dialect | No, but it lets an implementation allow it |
 
 Without a word for it, `while`, top-level control and new values for top-level names are
 errors, and `set` is allowed. Whether a tool has `set` depends on the version of
@@ -117,7 +124,8 @@ An option that the implementation does not have is an error. Java and Rust have 
 `while`, and Java has no `top_level_control`. Sky still reads every file with the Go
 syntax, so it does not yet report some things that Java or Rust reject, such as lines
 indented with tabs. skyfmt and skylint cannot parse `while` in any dialect.
-There is no word for type annotations in your Starlark files yet.
+Type annotations in your Starlark files are an extension too, and there is no word for
+them yet.
 
 ## The names
 
@@ -191,7 +199,8 @@ Sky shows the types of parameters and results, but does not look them up yet. So
 misspelt `-> Servce` passes today. A later version may warn about a name that neither the
 file nor the table above has.
 
-The names of core Starlark, such as `len`, are always there.
+The built-in names of starlark-go, such as `len`, are always there. Except for `chr` and
+`ord`, which are extensions, all of them are in the specification.
 
 ### What `...` costs
 

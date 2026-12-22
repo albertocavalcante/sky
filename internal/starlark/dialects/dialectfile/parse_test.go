@@ -375,6 +375,8 @@ func TestStubHabits(t *testing.T) {
 		{"pass", `x:2:1: write "..." and not "pass"`},
 		{"a: Optional[str]", `x:2:4: unknown type Optional: write str | None and not Optional[str]`},
 		{"a: list[Union[int, str]]", `x:2:9: unknown type Union: write int | str and not Union[int, str]`},
+		{"a: Mapping[str, int]", `x:2:4: unknown type Mapping: write dict[str, int] and not Mapping[str, int]`},
+		{"a: object", `x:2:4: unknown type object: write Any, or describe a class if it has members`},
 		{"a: Dict[str, int]", `x:2:4: unknown type Dict: write dict`},
 	} {
 		f, err := Parse("x", []byte(h+tt.text))

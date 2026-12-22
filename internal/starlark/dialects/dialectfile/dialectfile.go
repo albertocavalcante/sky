@@ -64,7 +64,9 @@ type Pattern struct {
 }
 
 // Option is an entry of the setting syntax. The names are those of the options of
-// go.starlark.net, and noSet.
+// go.starlark.net (https://pkg.go.dev/go.starlark.net/syntax#FileOptions), and noSet.
+// Only set is in the Starlark spec. The others are extensions, and a host has them only
+// if its dialect file says so.
 type Option struct {
 	Name      string
 	line, col int

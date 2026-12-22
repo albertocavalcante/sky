@@ -213,6 +213,10 @@ func unknownType(name string) string {
 		advice = "write str | None and not Optional[str]"
 	case name == "Union":
 		advice = "write int | str and not Union[int, str]"
+	case name == "Mapping":
+		advice = "write dict[str, int] and not Mapping[str, int]"
+	case name == "object":
+		advice = "write Any, or describe a class if it has members"
 	case slices.Contains(CoreTypes, lower): // List, Dict and others from typing
 		advice = "write " + lower
 	}

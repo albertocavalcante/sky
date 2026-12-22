@@ -224,7 +224,8 @@ type Environment struct {
 	LoadBindsGlobally bool
 
 	// While permits while statements. Extension, not in the Starlark spec; starlark-go
-	// has it by option (https://pkg.go.dev/go.starlark.net/syntax#FileOptions).
+	// has it by option, off by default
+	// (https://pkg.go.dev/go.starlark.net/syntax#FileOptions).
 	While bool
 
 	// Namespaces describes the members of names that are values, such as os. A name

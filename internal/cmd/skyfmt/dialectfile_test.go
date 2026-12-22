@@ -72,3 +72,18 @@ func TestDialectFileIsNotFormatted(t *testing.T) {
 		}
 	}
 }
+
+// In a tool that only a dialect file describes, a load can run where it stands. So its
+// files keep the order, also with a name that Bazel uses.
+func TestDialectFileKeepsLoadsInPlace(t *testing.T) {
+	const source = "x = 1\n\nload(\"b\", \"c\")\nload(\"a\", \"d\")\n"
+	for files, moved := range map[string]bool{"*.bzl": false, "*.other": true} {
+		enter(t, map[string]string{
+			"sky.toml": "[dialect]\ndefinitions = [\"d.pyi\"]\n",
+			"d.pyi":    "dialect(name = \"deploy\", files = [\"" + files + "\"])\n", "a.bzl": source,
+		})
+		if code, stdout, stderr := skyfmt("", "a.bzl"); code != exitOK || (stdout != source) != moved {
+			t.Errorf("%s: code %d, %s\n%s", files, code, stderr, stdout)
+		}
+	}
+}
