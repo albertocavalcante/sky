@@ -8,7 +8,15 @@
 A Go toolchain for Starlark, the configuration language used by Bazel, Buck,
 and other build systems.
 
+> [!WARNING]
+> **Sky is pre-release software and not stable yet.** Expect breaking changes to
+> its commands, flags, output, settings, configuration files and Go packages,
+> without a deprecation period.
+
 ## Tools
+
+The status compares the tools with each other. None of them is stable, including
+those marked Beta.
 
 | Tool       | Description                            | Status       |
 | ---------- | -------------------------------------- | ------------ |

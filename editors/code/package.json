@@ -3,6 +3,7 @@
   "displayName": "Sky - Starlark",
   "description": "Starlark language support with formatting, linting, and analysis",
   "version": "0.1.0",
+  "preview": true,
   "publisher": "sky-tools",
   "license": "MIT",
   "keywords": [],
