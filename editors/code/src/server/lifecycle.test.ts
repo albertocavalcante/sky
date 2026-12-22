@@ -2,6 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import type { LanguageServer } from "basevsc/server";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
@@ -76,7 +77,7 @@ function createOutputChannel(ui: Ui): object {
 
 function createVscode(ui: Ui): object {
   return anything({
-    version: "1.85.0",
+    version: "1.107.0",
     ["Disposable"]: Disposable,
     ["EventEmitter"]: EventEmitter,
     window: anything({
@@ -105,6 +106,13 @@ function createVscode(ui: Ui): object {
     }),
   });
 }
+
+/** A shell script that starts the server and waits for it, instead of using `exec`. */
+const WRAPPER = `#!/bin/sh
+echo "$$ $PWD" >> "$(dirname "$0")/wrappers"
+"$(dirname "$0")/skyls" "$@"
+exit $?
+`;
 
 /** A server in the shape of skyls: LSP over stdio, and no `--stdio` flag. */
 const SERVER = `
@@ -161,6 +169,8 @@ class Harness {
   readonly ui: Ui;
   readonly ctx: context.ExtensionContext;
   readonly bundle: Bundle;
+  private readonly server: LanguageServer;
+  private timeoutSeconds = 30;
   private readonly directory = realpathSync(mkdtempSync(join(tmpdir(), "sky-server-")));
 
   constructor() {
@@ -177,9 +187,24 @@ class Harness {
     );
     this.bundle = module.exports as Bundle;
     this.ctx = new this.bundle.ExtensionContext(
-      {} as vscode.ExtensionContext,
+      this.extensionContext(),
       createOutputChannel(this.ui) as vscode.LogOutputChannel
     );
+    this.server = this.bundle.createServer(this.ctx, () => this.timeoutSeconds);
+  }
+
+  extensionContext(): vscode.ExtensionContext {
+    return {
+      subscriptions: [],
+      globalStorageUri: { fsPath: join(this.directory, "storage") },
+    } as unknown as vscode.ExtensionContext;
+  }
+
+  /** Put a wrapper script in front of the installed server. */
+  wrap(): void {
+    this.ui.path = join(this.directory, "wrapper");
+    writeFileSync(this.ui.path, WRAPPER);
+    chmodSync(this.ui.path, 0o755);
   }
 
   /** Install a server that behaves as each mode in turn, then repeats the last. */
@@ -191,14 +216,20 @@ class Harness {
     chmodSync(this.ui.path, 0o755);
   }
 
-  async restart(timeoutMs?: number): Promise<void> {
-    return this.bundle.restartLanguageServer(this.ctx, timeoutMs);
+  async restart(timeoutSeconds = 30): Promise<void> {
+    this.timeoutSeconds = timeoutSeconds;
+    await this.server.restart();
   }
 
-  runs(): { pid: number; cwd: string }[] {
+  async dispose(): Promise<void> {
+    await this.server.dispose();
+    this.ctx.dispose();
+  }
+
+  runs(file: "runs" | "wrappers" = "runs"): { pid: number; cwd: string }[] {
     let text = "";
     try {
-      text = readFileSync(join(this.directory, "runs"), "utf-8");
+      text = readFileSync(join(this.directory, file), "utf-8");
     } catch {
       // Never started.
     }
@@ -208,8 +239,8 @@ class Harness {
       .map((line) => ({ pid: parseInt(line, 10), cwd: line.slice(line.indexOf(" ") + 1) }));
   }
 
-  alive(): boolean[] {
-    return this.runs().map(({ pid }) => isAlive(pid));
+  alive(file: "runs" | "wrappers" = "runs"): boolean[] {
+    return this.runs(file).map(({ pid }) => isAlive(pid));
   }
 
   async waitForRuns(count: number): Promise<void> {
@@ -229,8 +260,8 @@ class Harness {
   }
 
   async cleanUp(): Promise<void> {
-    await this.ctx.dispose();
-    for (const { pid } of this.runs()) {
+    await this.dispose();
+    for (const { pid } of [...this.runs(), ...this.runs("wrappers")]) {
       if (isAlive(pid)) {
         process.kill(pid, "SIGKILL");
       }
@@ -251,7 +282,7 @@ const withHarness =
   };
 
 /** Long enough for a working fake server to start on a busy machine. */
-const DEADLINE_MS = 1_500;
+const DEADLINE_SECONDS = 1.5;
 
 const options = { concurrent: true, timeout: 20_000 };
 
@@ -285,7 +316,7 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
       expect(h.runs()[0]?.cwd).toBe(realpathSync(homedir()));
       await h.restart();
       expect(h.alive()).toEqual([false, true]);
-      await h.ctx.dispose();
+      await h.dispose();
       expect(h.alive()).toEqual([false, false]);
       expect(h.ui.errors).toEqual([]);
       expect(h.ui.log.join("\n")).not.toMatch(/did not shut down cleanly|process ended/u);
@@ -296,12 +327,10 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
     "kills a %s server at the deadline",
     withHarness(async (h, mode: Mode) => {
       h.install(mode, "good");
-      await h.restart(DEADLINE_MS);
+      await h.restart(DEADLINE_SECONDS);
       expect(h.alive()).toEqual([false]);
       expect(h.ui.text).toContain("$(error)");
-      expect(h.ui.errors).toEqual([
-        expect.stringContaining("did not answer within 1.5 seconds and was stopped"),
-      ]);
+      expect(h.ui.errors).toEqual([expect.stringContaining("did not start within 1.5 seconds")]);
       await h.restart();
       expect(h.ui.text).toContain("$(check)");
     })
@@ -314,11 +343,10 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
       const first = h.restart();
       await h.waitForRuns(1);
       const second = h.restart();
-      await first;
-      expect(h.alive()[0]).toBe(false);
       await h.waitForRuns(2);
-      await h.ctx.dispose();
-      await second;
+      expect(h.alive()[0]).toBe(false);
+      await h.dispose();
+      await Promise.all([first, second]);
       expect(h.alive()).toEqual([false, false]);
       expect(h.ui.errors).toEqual([]);
     })
@@ -331,9 +359,7 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
       await h.restart();
       expect(h.ui.text).toContain("$(error)");
       expect(h.ui.errors).toEqual([
-        expect.stringContaining(
-          mode === "exit" ? "skyls stopped before it was ready (exit code 3)" : "no thanks"
-        ),
+        expect.stringContaining(mode === "exit" ? "exited with code 3" : "no thanks"),
       ]);
       expect(h.alive()).toEqual([false]);
       await h.restart();
@@ -386,11 +412,11 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
     })
   );
 
-  it.each<Mode>(["stubborn", "exit", "refuse"])(
-    "stops a crash restart that fails: %s",
-    withHarness(async (h, mode: Mode) => {
-      h.install("good", mode, "good");
-      await h.restart(DEADLINE_MS);
+  it(
+    "stops a crash restart that never answers",
+    withHarness(async (h) => {
+      h.install("good", "stubborn", "good");
+      await h.restart(DEADLINE_SECONDS);
       h.crash();
       await h.waitForRuns(2);
       await vi.waitFor(
@@ -403,6 +429,57 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
       expect(h.ui.errors).toHaveLength(1);
       await h.restart();
       expect(h.ui.text).toContain("$(check)");
+    })
+  );
+
+  it.each<Mode>(["exit", "refuse"])(
+    "tries again when a crash restart fails: %s",
+    withHarness(async (h, mode: Mode) => {
+      h.install("good", mode, "good");
+      await h.restart();
+      h.crash();
+      await h.waitForRuns(3);
+      await vi.waitFor(() => {
+        expect(h.ui.text).toContain("$(check)");
+      });
+      expect(h.alive()).toEqual([false, false, true]);
+      expect(h.ui.errors).toEqual([]);
+    })
+  );
+
+  it(
+    "gives up on a server that keeps failing after a crash",
+    withHarness(async (h) => {
+      h.install("good", "exit");
+      await h.restart();
+      h.crash();
+      await vi.waitFor(
+        () => {
+          expect(h.ui.text).toContain("$(error)");
+        },
+        { timeout: 5_000 }
+      );
+      expect(h.runs()).toHaveLength(5);
+      expect(h.ui.errors).toHaveLength(1);
+    })
+  );
+
+  it.each<Mode>(["good", "stubborn"])(
+    "stops a %s server behind a wrapper script",
+    withHarness(async (h, mode: Mode) => {
+      h.install(mode);
+      h.wrap();
+      const start = h.restart();
+      await h.waitForRuns(1);
+      if (mode === "good") {
+        await start;
+        expect(h.ui.text).toContain("$(check)");
+      }
+      await h.dispose();
+      expect(h.alive("wrappers")).toEqual([false]);
+      await vi.waitFor(() => {
+        expect(h.alive()).toEqual([false]);
+      });
     })
   );
 
@@ -424,7 +501,7 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
     "does not hold activation, and stops the server on deactivation",
     withHarness(async (h) => {
       h.install("stubborn");
-      h.bundle.activate({ subscriptions: [] } as unknown as vscode.ExtensionContext);
+      h.bundle.activate(h.extensionContext());
       await h.waitForRuns(1);
       await h.bundle.deactivate();
       expect(h.alive()).toEqual([false]);

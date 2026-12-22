@@ -13,7 +13,7 @@
     "url": "https://github.com/sky-tools/sky-starlark.git"
   },
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.107.0"
   },
   "categories": [
     "Programming Languages"
@@ -103,7 +103,7 @@
             "verbose"
           ],
           "default": "off",
-          "description": "Trace communication with the language server."
+          "description": "How much of the communication with the language server to trace. Only takes effect while the log level of the Sky - Starlark output is Trace; that level also turns 'off' into 'messages'."
         }
       }
     }

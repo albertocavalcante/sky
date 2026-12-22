@@ -45,7 +45,7 @@ and shows an error. Use **Sky - Starlark: Restart Language Server** to try again
 
 ## Requirements
 
-- VS Code 1.85.0 or later
+- VS Code 1.107.0 or later, or an editor based on it
 - `skyls` language server in PATH (or configure path in settings)
 
 ## Commands

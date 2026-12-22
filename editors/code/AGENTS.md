@@ -16,8 +16,8 @@ src/
 ├── extension.ts      # Entry point: activate/deactivate
 ├── context.ts        # Shared state (ExtensionContext)
 └── server/
-    ├── client.ts     # LSP client lifecycle
-    └── serverProcess.ts  # Starts and kills the skyls process
+    ├── client.ts      # Runs skyls through basevsc/server and shows its state
+    └── pathLookup.ts  # Finds skyls on PATH
 syntaxes/
 └── starlark.tmLanguage.json  # TextMate grammar
 ```
