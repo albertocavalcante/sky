@@ -280,7 +280,7 @@ func parseType(opts *syntax.FileOptions, filename string, src []byte, a annotati
 	if !ok { // find does not return a type such as "a)(b"
 		return nil, syntax.Error{Pos: pos, Msg: "invalid type annotation"}
 	}
-	if _, ok := paren.X.(*syntax.TupleExpr); ok {
+	if tuple, ok := paren.X.(*syntax.TupleExpr); ok && len(tuple.List) > 0 { // not "()"
 		return nil, syntax.Error{Pos: pos, Msg: "invalid type annotation: a tuple of types needs parentheses"}
 	}
 	return paren.X, nil

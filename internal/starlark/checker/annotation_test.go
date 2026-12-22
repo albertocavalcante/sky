@@ -118,6 +118,8 @@ func TestBazelAnnotations(t *testing.T) {
 		{"def f(x: Unknown.a[1], *a: \"str\", b: g(1), **c: 1 if x else 2) -> [d for d in e]:\n    return x, a, b, c\n", nil},
 		{"x: tuple[int, ...] = 1\n", nil},
 		{"x: (int, str) = 1\n", nil},
+		{"def f(x: (), y: ( ) = 1) -> ():\n    z: () = 1\n    return x, y, z\n", nil},
+		{"y = cast((), 1)\n", nil},
 		{"def f(t):\n    x: t = 1\n    return x\n", nil},
 		{"x: int\n", nil},
 		{"def f():\n    x: int\n    x = 1\n    return x\n", nil},
@@ -143,14 +145,19 @@ func TestBazelAnnotations(t *testing.T) {
 		{"def f():\n    type A = int\n", []string{"2:5 error invalid-type: a type statement is not allowed in a function or block"}},
 		{"x: int, str = 1\n", []string{"1:4 error parse-error: invalid type annotation: a tuple of types needs parentheses"}},
 		{"x = ...\n", []string{"1:5 error parse-error: got '.', want primary expression"}},
+		{"y = cast(int, ...)\n", []string{"1:15 error parse-error: got '.', want primary expression"}},
+		{"y = cast(list[...], [...])\n", []string{"1:22 error parse-error: got '.', want primary expression"}},
 		{"def f[](): pass\n", []string{"1:7 error parse-error: got '[', want '('"}},
 	} {
 		if got := check(t, opts, tc.src); !slices.Equal(got, tc.want) {
 			t.Errorf("%q:\ngot  %q\nwant %q", tc.src, got, tc.want)
 		}
 	}
-	// Buck2 has none of this.
 	buck2 := OptionsFor(predeclared.Provider{}, "buck2", filekind.KindBzlBuck)
+	if got := check(t, buck2, "x: () = 1\n"); len(got) != 0 {
+		t.Errorf("buck2: got %q for an empty tuple", got)
+	}
+	// Buck2 has none of the rest.
 	for _, src := range []string{"x: int\n", "type A = int\n", "def f[T](x: T): pass\n", "y = cast(list[...], 1)\n", "x: 1 = 1\n"} {
 		if got := check(t, buck2, src); len(got) == 0 || !strings.Contains(got[0], " error ") {
 			t.Errorf("buck2: %q: got %q, want an error", src, got)
