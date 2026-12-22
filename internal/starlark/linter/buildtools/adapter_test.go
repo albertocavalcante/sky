@@ -892,3 +892,39 @@ func TestRegistrationHonorsAllUpstreamDefaults(t *testing.T) {
 		t.Fatal("explicit opt-in not enabled")
 	}
 }
+
+// Upstream names the first rule call it finds in map order. The message must
+// name the first one in the source, on every run.
+func TestUnnamedMacroMessageIsStable(t *testing.T) {
+	const src = `"""D."""
+
+load(":other.bzl", "helper")
+
+def _inner(x):
+    native.alias(name = x)
+
+def one():
+    helper()
+    native.glob(["*"])
+    [_inner(x) for x in "ab".elems()]
+    native.filegroup(name = "a")
+    native.genrule(name = "b")
+    native.alias(name = "c")
+    native.filegroup(name = "d")
+
+def two():
+    native.genrule(name = str(native.alias(name = "x")))
+    one()
+`
+	for range 30 {
+		findings := lintWith(t, "defs.bzl", src, "unnamed-macro")
+		if len(findings) != 2 {
+			t.Fatalf("findings = %+v", findings)
+		}
+		for i, want := range []string{`another macro "_inner" on line 11.`, `another macro "native.genrule" on line 18.`} {
+			if !strings.Contains(findings[i].Message, want) {
+				t.Fatalf("message %q does not contain %q", findings[i].Message, want)
+			}
+		}
+	}
+}

@@ -66,6 +66,9 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 				return mappedExternalFindings(f, readFile, fn)
 			}
 			fileReader := warn.NewFileReader(readFile)
+			if name == "unnamed-macro" {
+				return unnamedMacroFindings(f, fileReader, fn)
+			}
 			return fn(f, fileReader)
 		}
 	}
