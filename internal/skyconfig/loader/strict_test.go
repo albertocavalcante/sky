@@ -1,8 +1,10 @@
 package loader
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +63,11 @@ func TestUnknownKeysAreRejected(t *testing.T) {
 			[]string{`unknown key "Test"`, `did you mean "test"`},
 		},
 		{
+			"free-form keys do not hide a sibling typo", "sky.toml",
+			"[test.repo]\nx = \"y\"\n",
+			[]string{`unknown key "test.repo"`, `did you mean "test.repos"`},
+		},
+		{
 			"legacy sky.star", "sky.star",
 			"def configure():\n    return {\"lint\": {\"enabel\": []}}\n",
 			[]string{`unknown key "lint.enabel"`, `did you mean "lint.enable"`},
@@ -100,10 +107,15 @@ prelude = ["a.star"]
 prefix = "t_"
 fail_fast = true
 verbose = true
+[test.repos]
+rules_x = "../rules_x"
+"rules_x+" = "third_party/x"
+"a.b" = "c"
 [test.coverage]
 enabled = true
 fail_under = 80.5
 output = "c.json"
+repos = ["rules_x"]
 [lint]
 enable = ["all"]
 disable = ["x"]
@@ -118,7 +130,8 @@ def configure():
         "test": {
             "timeout": "60s", "parallel": "auto", "prelude": ["a.star"],
             "prefix": "t_", "fail_fast": True, "verbose": True,
-            "coverage": {"enabled": True, "fail_under": 80.5, "output": "c.json"},
+            "repos": {"rules_x": "../rules_x", "rules_x+": "third_party/x", "a.b": "c"},
+            "coverage": {"enabled": True, "fail_under": 80.5, "output": "c.json", "repos": ["rules_x"]},
         },
         "lint": {"enable": ["all"], "disable": ["x"], "warnings_as_errors": True},
     }
@@ -135,6 +148,13 @@ def configure():
 	}
 	if a.Test.Coverage.FailUnder != 80.5 || b.Test.Coverage.FailUnder != 80.5 || !a.Lint.WarningsAsErrors || !b.Lint.WarningsAsErrors {
 		t.Errorf("values not loaded: %+v / %+v", a, b)
+	}
+	if !slices.Equal(a.Test.Coverage.Repos, []string{"rules_x"}) || !slices.Equal(b.Test.Coverage.Repos, a.Test.Coverage.Repos) || len(b.Test.Prelude) != 1 {
+		t.Errorf("coverage repos = %v / %v, prelude = %v", a.Test.Coverage.Repos, b.Test.Coverage.Repos, b.Test.Prelude)
+	}
+	want := map[string]string{"rules_x": "../rules_x", "rules_x+": "third_party/x", "a.b": "c"}
+	if !maps.Equal(a.Test.Repos, want) || !maps.Equal(b.Test.Repos, want) {
+		t.Errorf("repos = %v / %v, want %v", a.Test.Repos, b.Test.Repos, want)
 	}
 }
 
@@ -185,5 +205,27 @@ func TestUnknownTableIsNotSearched(t *testing.T) {
 	_ = d.SetKey(starlark.String("zz"), inner)
 	if got := unknownDictKeys(d, "", nil); len(got) != 1 {
 		t.Errorf("unknown keys = %q, want only zz", got)
+	}
+}
+
+// The names in test.repos are free, their values are not. A table can hold
+// itself, which must not be followed.
+func TestReposMustMapNamesToStrings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.sky")
+	for body, want := range map[string]string{
+		`{"repos": "x"}`:             "repos must be a dict",
+		`{"repos": {1: "x"}}`:        "repos key must be a string",
+		`{"repos": {"a": ["x"]}}`:    `repos["a"] must be a string`,
+		`{"repos": {"a": {"b": 1}}}`: `repos["a"] must be a string`,
+		`{"repos": loop("a")}`:       `repos["a"] must be a string, got dict`,
+		`loop("repos")`:              `repos["repos"] must be a string, got dict`,
+	} {
+		source := "def loop(key):\n    d = {}\n    d[key] = d\n    return d\n\ndef configure():\n    return {\"test\": " + body + "}\n"
+		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadConfig(path); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("test = %s: error %v, want %q", body, err, want)
+		}
 	}
 }

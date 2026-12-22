@@ -47,6 +47,64 @@ skytest -prefix="check_" .
 
 `print()` output is captured instead of being written directly to stderr. JSON includes captured module and test output in `output` fields, and JUnit uses `system-out` elements. Verbose text output shows captured module and test output. Each module or test output stream is limited to 1 MiB, followed by a truncation marker when exceeded. Output produced during initialization that fails is currently not included in the result. The test timeout also bounds initialization of each test file, prelude, and conftest file.
 
+## Loading files
+
+A test can load any Starlark file by path or by label:
+
+| Form | File |
+|------|------|
+| `lib.bzl`, `../lib.bzl` | Relative to the file that contains the `load` |
+| `:lib.bzl` | In the same package: the nearest directory above with a `BUILD` or `BUILD.bazel` file, or else the directory of the file |
+| `//pkg:lib.bzl` | Relative to the repository root of the file that contains the `load` |
+| `@//pkg:lib.bzl` | Relative to the repository root of the test file |
+| `@repo//pkg:lib.bzl` | In the directory mapped to `repo` |
+
+`//pkg/lib.bzl` is an error, as in Bazel; the message shows the form to use.
+
+The repository root is the nearest directory above the file that is mapped to a
+name or contains `MODULE.bazel`, `REPO.bazel`, `WORKSPACE.bazel` or `WORKSPACE`.
+
+`skytest` never downloads anything. Map each external repository to a local
+directory with `-repo` or in the [configuration](/sky/reference/configuration/):
+
+```bash
+skytest -repo bazel_skylib=../bazel-skylib -repo rules_go=third_party/rules_go -r .
+```
+
+- A repository can use its own name without a mapping. The name comes from a
+  literal `name` or `repo_name` in the `module()` call of `MODULE.bazel`, which
+  is read but not run.
+- One mapping applies to every file, also inside mapped repositories.
+- A file runs once per test file, even if it is loaded through different labels.
+- A `BUILD` file is not required, and visibility is not checked. Bazel can
+  refuse a load that works here.
+- Coverage leaves out the files of mapped repositories, except in the repository
+  of the test file. Add your own sibling repositories with `-coverage-repo NAME`
+  or `repos` in `[test.coverage]`.
+
+### What a load may read
+
+A load may read only from the repository of the file that contains it, the
+repository of the test file, and mapped directories. Symlinks are resolved
+first, so a link inside a repository that points elsewhere is an error. To allow
+it, map the repository that it points into.
+
+A nested module is a separate repository. If `mono/examples/foo` has its own
+`MODULE.bazel`, a file there cannot load `../../lib.bzl` until you map the outer
+one, for example with `-repo mono=.` from the `mono` directory.
+
+A mapped directory may itself be a symlink. This makes the `external` directory
+of a Bazel output base usable:
+
+```bash
+skytest -repo "bazel_skylib=$(bazel info output_base)/external/bazel_skylib+" .
+```
+
+A runfiles tree does not work without extra mappings, because each file in it is
+a link to another place.
+
+Without a repository root, relative loads are not restricted.
+
 ## Flags
 
 This table describes current `main`. The release candidate listed on the
@@ -65,12 +123,14 @@ features. Run `skytest -h` to see the flags your installed version supports.
 | `-duration` | Show test durations |
 | `-coverage` | Collect coverage data (EXPERIMENTAL) |
 | `-coverprofile` | Coverage output file (default: from config or `coverage.json`) |
+| `-coverage-repo` | Include the files of this mapped repository in coverage; repeat for more, added to the configured ones |
 | `-k` | Select test names containing a case-insensitive substring; use `not ` before the substring to exclude matches |
 | `-m` | Select a case-insensitive marker name; use `not ` before the marker to exclude matches |
 | `-j` | Number of parallel test files: `auto` uses available CPUs, a positive integer sets the worker count (default: from config or `1`) |
 | `-bail`, `-x` | Fail fast on test failure |
 | `-timeout` | Timeout per test, such as `10s`; `0` disables it (default: from config or `30s`) |
 | `-prelude` | Load shared Starlark helpers before tests; repeat for multiple files, appended after configured preludes; CLI paths use the current directory, while configured paths use the config directory |
+| `-repo` | `NAME=DIR`: load `@NAME//pkg:file` from a local directory; repeat for more repositories. Relative to the current directory, and wins over the configuration |
 | `-watch`, `-w` | Watch for file changes and rerun tests |
 | `-affected-only` | In watch mode, rerun only tests affected by changes |
 | `-update-snapshots`, `-u` | Update snapshots instead of comparing against existing ones |

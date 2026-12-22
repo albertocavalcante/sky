@@ -35,13 +35,24 @@ type covFuncKey struct {
 // or lines beyond this bound) are only counted once they execute.
 const maxProbePC = 1 << 13
 
+// coveredPath returns the path that fn is reported under, or "" if its file is
+// not code under test: it belongs to a mapped repository that the caller did
+// not select.
+func (r *Runner) coveredPath(fn *starlark.Function) string {
+	path := coveragePath(fn.Position().Filename())
+	if r.paths != nil && !r.paths.underTest(path, r.opts.CoverageRepos) {
+		return ""
+	}
+	return path
+}
+
 // registerFunctionCoverage registers every line the compiler attributes to
 // fn's instructions, so lines never executed count as missing. It uses the
 // same pc-to-line table the OnExec hook reports from, keeping registration
 // and observation consistent (the compiler attaches positions to calls,
-// indexing, identifiers etc., not to statement starts).
-func (r *Runner) registerFunctionCoverage(fn *starlark.Function) {
-	if r.coverage == nil {
+// indexing, identifiers etc., not to statement starts). path is coveredPath(fn).
+func (r *Runner) registerFunctionCoverage(fn *starlark.Function, path string) {
+	if r.coverage == nil || path == "" {
 		return
 	}
 	// Position alone is not an identity: a module whose first statement is a
@@ -57,7 +68,6 @@ func (r *Runner) registerFunctionCoverage(fn *starlark.Function) {
 	if seen {
 		return
 	}
-	path := coveragePath(fn.Position().Filename())
 	var last int32 = -1
 	for pc := uint32(0); pc < maxProbePC; pc++ {
 		pos := fn.PositionAt(pc)
@@ -75,7 +85,7 @@ func (r *Runner) registerGlobalsCoverage(globals starlark.StringDict) {
 	}
 	for _, v := range globals {
 		if fn, ok := v.(*starlark.Function); ok {
-			r.registerFunctionCoverage(fn)
+			r.registerFunctionCoverage(fn, r.coveredPath(fn))
 		}
 	}
 }
@@ -97,8 +107,11 @@ func (r *Runner) setupCoverageHook(thread *starlark.Thread) {
 	thread.OnExec = func(fn *starlark.Function, pc uint32) {
 		if fn != lastFn {
 			lastFn = fn
-			path = coveragePath(fn.Position().Filename())
-			r.registerFunctionCoverage(fn)
+			path = r.coveredPath(fn)
+			r.registerFunctionCoverage(fn, path)
+		}
+		if path == "" {
+			return
 		}
 		pos := fn.PositionAt(pc)
 		if pos.Line > 0 {

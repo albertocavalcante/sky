@@ -49,7 +49,16 @@ func ParseLabel(module string) (Label, error) {
 		rest, label.Canonical = strings.CutPrefix(after, "@")
 		repo, below, ok := strings.Cut(rest, "//")
 		if !ok {
-			return invalid("it names no file; write %q", module+"//pkg:file.bzl")
+			if i := strings.IndexAny(rest, "/:"); i >= 0 && !strings.HasSuffix(rest, "/") && !strings.HasSuffix(rest, ":") {
+				// A single slash or none before the package.
+				at, below := strings.TrimSuffix(module, rest), strings.TrimPrefix(rest[i:], "/")
+				if !strings.Contains(below, ":") {
+					dir, base := path.Split(below)
+					below = strings.TrimSuffix(dir, "/") + ":" + base
+				}
+				return invalid("write %q", at+rest[:i]+"//"+below)
+			}
+			return invalid("it names no file; write %q", strings.TrimRight(module, "/:")+"//pkg:file.bzl")
 		}
 		label.Repo, label.Main = repo, repo == ""
 		rest = "//" + below

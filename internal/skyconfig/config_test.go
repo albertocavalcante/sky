@@ -133,22 +133,31 @@ func TestConfigMerge(t *testing.T) {
 	base := DefaultConfig()
 	base.Test.Timeout = Duration{Duration: 30 * time.Second}
 	base.Test.Parallel = "auto"
+	base.Test.Repos = map[string]string{"a": "old", "b": "kept"}
 
 	other := &Config{
 		Test: TestConfig{
+			Repos:    map[string]string{"a": "new"},
 			Timeout:  Duration{Duration: 60 * time.Second},
 			Prelude:  []string{"helpers.star"},
+			Coverage: CoverageConfig{Repos: []string{"dep"}},
 			FailFast: true,
 		},
 	}
 
 	base.Merge(other)
 
+	if r := base.Test.Repos; len(r) != 2 || r["a"] != "new" || r["b"] != "kept" {
+		t.Errorf("repos = %v", r)
+	}
 	if base.Test.Timeout.Duration != 60*time.Second {
 		t.Errorf("timeout = %v, want 60s", base.Test.Timeout.Duration)
 	}
 	if base.Test.Parallel != "auto" {
 		t.Errorf("parallel = %q, want %q (should keep original)", base.Test.Parallel, "auto")
+	}
+	if len(base.Test.Coverage.Repos) != 1 || base.Test.Coverage.Repos[0] != "dep" {
+		t.Errorf("coverage repos = %v, want [dep]", base.Test.Coverage.Repos)
 	}
 	if len(base.Test.Prelude) != 1 || base.Test.Prelude[0] != "helpers.star" {
 		t.Errorf("prelude = %v, want [helpers.star]", base.Test.Prelude)

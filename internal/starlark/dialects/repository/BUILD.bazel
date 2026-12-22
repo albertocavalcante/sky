@@ -13,6 +13,9 @@ go_library(
 
 go_test(
     name = "repository_test",
-    srcs = ["repository_test.go"],
+    srcs = [
+        "repository_test.go",
+        "repository_unix_test.go",
+    ],
     embed = [":repository"],
 )
