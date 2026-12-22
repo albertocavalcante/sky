@@ -1,30 +1,28 @@
 ---
-description: Strict, deterministic workflow for addressing PR review feedback and verifying CI health in the sky monorepo
+description: Steps for addressing PR review feedback and checking CI in the sky monorepo
 ---
 
 # /review
 
-<purpose>
-A STRICT, DETERMINISTIC workflow for addressing PR review feedback in the sky monorepo. This is "God Mode" — every step is explicit, every decision has a rule, every action has verification.
-</purpose>
+Steps for addressing PR review feedback in the sky monorepo.
 
-<ironclad_rules>
+## Rules
 
-1. **NEVER IGNORE ANY COMMENT** — Every thread MUST be accounted for
-2. **GRAPHQL IS TRUTH** — Use saved queries for authoritative thread state
-3. **DIFF FIRST** — ALWAYS read `gh pr diff` before ANY action
-4. **TEMP FILES MANDATORY** — Dump ALL API output to `/tmp/pr-<N>-*.json`
-5. **REPLY THEN RESOLVE** — Every addressed thread gets a reply AND explicit resolution
-6. **NO BROWSER** — `gh` CLI exclusively
-7. **VERIFY BEFORE COMMIT** — Run `bazel test` and `make lint` for EVERY code change </ironclad_rules>
+1. Account for every review thread.
+2. Take thread state from the saved GraphQL queries.
+3. Read `gh pr diff` before you act.
+4. Save API output to `/tmp/pr-<N>-*.json`.
+5. Reply to every thread. Resolve those you fix or defer.
+6. Use the `gh` CLI, not a browser.
+7. Run `bazel test` and `just lint` for every code change.
 
 ---
 
-## Phase 0: Understand the PR (MANDATORY FIRST STEP)
+## Phase 0: Understand the PR
 
 <critical>
-You MUST understand what the PR does BEFORE looking at review comments.
-Skipping this step leads to incorrect fixes and wasted cycles.
+Understand what the PR does before you read review comments.
+Otherwise fixes go wrong.
 </critical>
 
 ### 0.1 Get PR Metadata
@@ -34,7 +32,7 @@ gh pr view <PR_NUMBER> --json title,body,headRefName,baseRefName,state,author \
   --jq '{title, body: (.body[:500] + "..."), branch: .headRefName, base: .baseRefName, state, author: .author.login}'
 ```
 
-### 0.2 Read the Diff (SOURCE OF TRUTH FOR CHANGES)
+### 0.2 Read the Diff
 
 ```bash
 # Full diff to file for reference
@@ -47,14 +45,18 @@ gh pr diff <PR_NUMBER> --name-only
 gh pr view <PR_NUMBER> --json files --jq '.files[] | "\(.path) +\(.additions) -\(.deletions)"'
 ```
 
-<decision_tree id="diff-analysis"> BEFORE proceeding, answer these questions by reading the diff:
+<decision_tree id="diff-analysis">
+
+Before you continue, answer these questions from the diff:
 
 1. What is the PRIMARY change? (feature/fix/refactor/test)
 2. Which files are CORE to the change vs supporting?
 3. Are there any RISKY changes? (public API, config, build, concurrency)
 4. What tests cover this change?
 
-Document answers mentally before Phase 1. </decision_tree>
+Answer them before Phase 1.
+
+</decision_tree>
 
 ---
 
@@ -67,7 +69,7 @@ gh pr view <PR_NUMBER> --json state,statusCheckRollup \
   --jq '{state: .state, checks: [.statusCheckRollup[]? | {name: .name, status: .status, conclusion: .conclusion}]}'
 ```
 
-### 1.2 Fetch Review Threads (GraphQL Source of Truth)
+### 1.2 Fetch Review Threads
 
 ```bash
 # NOTE: ':owner' and ':repo' are gh CLI magic variables that auto-resolve from git remote
@@ -98,31 +100,20 @@ jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved==fal
 ## Phase 2: Evaluate Each Thread
 
 <critical>
-For EACH actionable thread, you MUST classify it using this decision tree.
-NO EXCEPTIONS. NO SKIPPING.
+Classify each actionable thread with this decision tree.
 </critical>
 
 <decision_tree id="thread-classification">
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    THREAD CLASSIFICATION                     │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  Q1: Is this feedback VALID?                                │
-│      ├─ NO  → REJECT (explain why, cite evidence)           │
-│      │        (Note: Handle false positives here)           │
-│      └─ YES → Continue to Q2                                │
-│                                                             │
-│  Q2: Is this IN SCOPE for this PR?                          │
-│      ├─ NO  → DEFER (create issue, link in reply)           │
-│      └─ YES → Continue to Q3                                │
-│                                                             │
-│  Q3: Is this a QUICK FIX (< 5 min)?                         │
-│      ├─ YES → FIX immediately                               │
-│      └─ NO  → FIX with dedicated commit                     │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    thread[Thread] --> valid{Valid?}
+    valid -->|no| reject[Reject: reply with evidence]
+    valid -->|yes| scope{In scope for this PR?}
+    scope -->|no| defer[Defer: open an issue]
+    scope -->|yes| quick{Under 5 minutes?}
+    quick -->|yes| now[Fix now]
+    quick -->|no| commit[Fix in its own commit]
 ```
 
 </decision_tree>
@@ -134,7 +125,7 @@ NO EXCEPTIONS. NO SKIPPING.
 2. Cross-reference with `/tmp/pr-<PR_NUMBER>-diff.patch`
 3. Make the code change
 4. Run relevant tests: `bazel test //path/to/pkg:pkg_test`
-5. Verify build and dependencies: `make gazelle && bazel build //...`
+5. Verify build and dependencies: `just gazelle && bazel build //...`
 6. Commit: `git commit -m "fix: address review - <brief description>"`
 </action>
 
@@ -142,11 +133,11 @@ NO EXCEPTIONS. NO SKIPPING.
 1. Formulate clear technical reasoning (e.g., performance impact, Starlark spec compatibility)
 2. Cite specific code/docs or external references (e.g., Bazel docs) as evidence
 3. Reply with explanation (Phase 3)
-4. Do NOT resolve — let reviewer respond
+4. Do not resolve; let the reviewer respond
 </action>
 
 <action id="DEFER">
-1. Follow `/defer` workflow to create GitHub issue
+1. Open a GitHub issue
 2. Reply: "Created #NNN to track this. Out of scope for this PR because [reason]."
 3. Resolve thread after reply
 </action>
@@ -180,7 +171,7 @@ NO EXCEPTIONS. NO SKIPPING.
 <classification>FIX</classification>
 <action>
 1. Add the import in the Go file.
-2. Run `make gazelle` to update BUILD.bazel automatically.
+2. Run `just gazelle` to update BUILD.bazel automatically.
 </action>
 <reply>"Fixed in abc123. Ran gazelle to sync BUILD files."</reply>
 </example>
@@ -215,8 +206,8 @@ NO EXCEPTIONS. NO SKIPPING.
 ## Phase 3: Reply & Resolve (GraphQL Mutations)
 
 <critical>
-You need TWO primary IDs from Phase 1 data for mutations:
-- `THREAD_NODE_ID`: From thread's `.id` (Used for BOTH replying and resolving)
+You need two IDs from Phase 1 data for mutations:
+- `THREAD_NODE_ID`: From thread's `.id` (used for both replying and resolving)
 - `COMMENT_NODE_ID`: From thread's `.comments.nodes[0].id` (Optional, for context)
 </critical>
 
@@ -250,9 +241,9 @@ gh api graphql \
 
 <pitfalls>
 1. **GraphQL Variable Mismatch**: `addPullRequestReviewThreadReply` uses `pullRequestReviewThreadId` (mapped to `$threadId` in our query), NOT the PR ID.
-2. **Broken Syntax on Replace**: When using the `replace` tool on complex blocks (e.g., adding a new function after an existing one), ALWAYS verify that closing braces `}` of the surrounding scope are preserved.
+2. **Broken Syntax on Replace**: When using the `replace` tool on complex blocks (e.g., adding a new function after an existing one), check that closing braces `}` of the surrounding scope are preserved.
 3. **Stale ID State**: If a review has multiple comments in one thread, ensure you are targeting the `threadId` and not just the latest `commentId`.
-4. **Bazel Build Latency**: CI might report success while your local state is dirty. Always run `make format` and `bazel test //...` before pushing.
+4. **Bazel Build Latency**: CI might report success while your local state is dirty. Run `just format` and `bazel test //...` before pushing.
 </pitfalls>
 
 <reply_templates>
@@ -264,7 +255,8 @@ gh api graphql \
 | Deferred             | "Created #NNN to track this. [reason for deferral]"                                    |
 | Rejected             | "[Technical reasoning]. [Evidence/citation]. Happy to discuss."                        |
 | Clarification needed | "Could you clarify [specific question]? I want to make sure I address this correctly." |
-| </reply_templates>   |                                                                                        |
+
+</reply_templates>
 
 ---
 
@@ -283,8 +275,8 @@ git status
 bazel test //...
 
 # Run lint and format
-make lint
-make format
+just lint
+just format
 ```
 
 ### 4.2 Push
@@ -333,7 +325,8 @@ gh run view <RUN_ID> --log-failed
 ## Phase 5: Final Verification (ZERO CHECK)
 
 <critical>
-This phase is NON-NEGOTIABLE. You MUST verify zero unresolved threads.
+Check that no thread is left unhandled. Rejected threads and threads awaiting
+clarification stay unresolved.
 </critical>
 
 ### 5.1 Re-Fetch Threads
@@ -351,13 +344,13 @@ jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == 
 ```
 
 <assertion>
-**RESULT MUST BE 0**
+The count must equal the number of threads you rejected or asked to clarify.
 
-If not zero:
+If it is higher:
 
 1. List remaining threads
 2. Return to Phase 2
-3. DO NOT proceed until zero
+3. Do not continue until the counts match
    </assertion>
 
 ---
@@ -375,25 +368,25 @@ rm -f /tmp/pr-<PR_NUMBER>-*.json /tmp/pr-<PR_NUMBER>-*.patch
 ```markdown
 ## PR #<NUMBER> Review Summary
 
-| Metric            | Value             |
-| ----------------- | ----------------- |
-| Threads Addressed | X                 |
-| Commits Added     | Y                 |
-| Latest Commit     | `<SHORT_SHA>`     |
-| CI Status         | ✅ Pass / ❌ Fail |
-| Unresolved        | 0                 |
+| Metric            | Value         |
+| ----------------- | ------------- |
+| Threads Addressed | X             |
+| Commits Added     | Y             |
+| Latest Commit     | `<SHORT_SHA>` |
+| CI Status         | Pass / Fail   |
+| Unresolved        | Z             |
 
 ### Actions Taken
 
-#### 🛠 Fixed
+#### Fixed
 
 - `<file>:<line>`: [Brief explanation of fix] (addressed in `<SHA>`)
 
-#### ⏩ Deferred
+#### Deferred
 
 - `<file>:<line>`: Created #NNN to track [reason]
 
-#### 🚫 Rejected
+#### Rejected
 
 - `<file>:<line>`: [Technical reasoning/Citation]
 ```
