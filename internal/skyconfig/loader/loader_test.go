@@ -3,6 +3,7 @@ package loader
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -628,6 +629,31 @@ func TestCheckSeverityTOMLAndStarlark(t *testing.T) {
 		cfg, err := LoadConfig(path)
 		if err != nil || !cfg.Check.WarningsAsErrors || cfg.Check.Severity.UnknownName != "error" || cfg.Check.Severity.Unused != "warning" || cfg.Check.Severity.RejectedSyntax != "warning" {
 			t.Fatalf("%s: cfg=%+v err=%v", tc.name, cfg, err)
+		}
+	}
+}
+
+// A section may set any one of its keys: the others keep their defaults.
+func TestLoadStarlarkConfigPartialSections(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want func(*skyconfig.Config)
+	}{
+		{`{"test": {"verbose": True}}`, func(c *skyconfig.Config) { c.Test.Verbose = true }},
+		{`{"test": {"timeout": "0s"}}`, func(c *skyconfig.Config) { c.Test.Timeout = skyconfig.Duration{Set: true} }},
+		{`{"test": {"coverage": {"fail_under": 80}}}`, func(c *skyconfig.Config) { c.Test.Coverage.FailUnder = 80 }},
+		{`{"lint": {"enable": ["a"]}}`, func(c *skyconfig.Config) { c.Lint.Enable = []string{"a"} }},
+		{`{"test": {"prefix": "t_"}}`, func(c *skyconfig.Config) { c.Test.Prefix = "t_" }},
+	} {
+		path := filepath.Join(t.TempDir(), "config.sky")
+		if err := os.WriteFile(path, []byte("def configure():\n    return "+tc.body+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadConfig(path)
+		want := skyconfig.DefaultConfig()
+		tc.want(want)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, %v", tc.body, got, err)
 		}
 	}
 }

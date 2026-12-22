@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -544,5 +545,76 @@ func TestRenameShadowedBuiltinUsesClassifier(t *testing.T) {
 	edits := got.(*protocol.WorkspaceEdit).Changes[uri]
 	if len(edits) != 2 {
 		t.Fatalf("expected parameter and reference edits, got %+v", edits)
+	}
+}
+
+// renameAtCursor sends textDocument/rename for the single "|" in src, through
+// the handler, and returns the document with the edits applied.
+func renameAtCursor(t *testing.T, src, newName string) (string, error) {
+	t.Helper()
+	offset := strings.Index(src, "|")
+	src = strings.Replace(src, "|", "", 1)
+	s := NewServer(nil)
+	uri := "file:///ws/a.bzl"
+	openDoc(s, uri, src)
+	line, col := offsetToPosition(src, offset)
+	params, err := json.Marshal(protocol.RenameParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+		Position:     protocol.Position{Line: line, Character: col},
+		NewName:      newName,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.handleRename(context.Background(), params)
+	if err != nil || result == nil {
+		return "", err
+	}
+	return applyEdits(t, src, result.(*protocol.WorkspaceEdit).Changes[uri]), nil
+}
+
+const renameLocalSource = "def f():\n    |x = 1\n    return x\n"
+
+// The handler must refuse the name itself: an accepted one would be written
+// into the file, which then no longer parses.
+func TestRenameHandlerRejectsInvalidNewNames(t *testing.T) {
+	for _, name := range []string{"", "1a", "a-b", "a b", "def", "None", "class"} {
+		got, err := renameAtCursor(t, renameLocalSource, name)
+		var re *ResponseError
+		if !errors.As(err, &re) || re.Code != CodeInvalidParams {
+			t.Errorf("NewName %q: got %q, err = %v, want InvalidParams", name, got, err)
+		}
+	}
+}
+
+// Digits are legal after the first rune, including in the second position.
+func TestRenameAcceptsDigitsInNewName(t *testing.T) {
+	for _, name := range []string{"a1", "_1", "a0", "x9y", "é2"} {
+		got, err := renameAtCursor(t, renameLocalSource, name)
+		if want := "def f():\n    " + name + " = 1\n    return " + name + "\n"; err != nil || got != want {
+			t.Errorf("%q: got %q, %v", name, got, err)
+		}
+	}
+}
+
+// Neither a keyword argument of a call nor a use in another function collides
+// with a new local name, so refusing these renames would be wrong.
+func TestRenameAcceptsNameThatDoesNotCollide(t *testing.T) {
+	for _, tc := range []struct{ name, src, newName, want string }{
+		{
+			"keyword argument is not a binding",
+			"def f(g):\n    g(y = 1)\n    |x = 2\n    return x\n", "y",
+			"def f(g):\n    g(y = 1)\n    y = 2\n    return y\n",
+		},
+		{
+			"use in an unrelated function",
+			"def f():\n    |x = 1\n    return x\n\ndef g():\n    print(1)\n", "print",
+			"def f():\n    print = 1\n    return print\n\ndef g():\n    print(1)\n",
+		},
+	} {
+		got, err := renameAtCursor(t, tc.src, tc.newName)
+		if err != nil || got != tc.want {
+			t.Errorf("%s: got %q, %v", tc.name, got, err)
+		}
 	}
 }

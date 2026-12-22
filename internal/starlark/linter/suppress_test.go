@@ -647,3 +647,21 @@ func TestCommentStartsCRLFContinuedString(t *testing.T) {
 		t.Errorf("comment inside continued string at %d", starts[1])
 	}
 }
+
+// A triple-quoted string must be consumed as a whole. Losing track of it would
+// read a later comment as string content and ignore its directive.
+func TestSuppressionAfterTripleQuotedString(t *testing.T) {
+	for _, src := range []string{
+		`x = """d"""# skylint: disable=r`,
+		"x = \"\"\"\n\"\"\"# skylint: disable=r",
+		`x = """\""""# skylint: disable=r`,
+		`x = """""" # skylint: disable=r`,
+		`""""a""" # skylint: disable=r`,
+	} {
+		line := strings.Count(src, "\n") + 1
+		p := NewSuppressionParser([]byte(src + "\n"))
+		if !p.IsSuppressed(Finding{Line: line, Rule: "r"}) {
+			t.Errorf("%q: not suppressed", src)
+		}
+	}
+}

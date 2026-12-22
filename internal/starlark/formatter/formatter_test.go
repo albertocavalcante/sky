@@ -389,3 +389,17 @@ func BenchmarkFormatCST(b *testing.B) {
 		}
 	}
 }
+
+// Without the detected kind a BUILD file gets generic formatting, which does
+// not sort attributes or lists.
+func TestFormatFileDetectsKind(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "BUILD")
+	if err := os.WriteFile(path, []byte("cc_library(srcs = [\"b.cc\", \"a.cc\"], name = \"a\")\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result := FormatFile(path)
+	const want = "cc_library(\n    name = \"a\",\n    srcs = [\n        \"a.cc\",\n        \"b.cc\",\n    ],\n)\n"
+	if result.Err != nil || string(result.Formatted) != want {
+		t.Fatalf("err = %v, formatted = %q", result.Err, result.Formatted)
+	}
+}

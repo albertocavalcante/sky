@@ -67,3 +67,13 @@ func TestCommentedConditionalAllowsOtherRewrites(t *testing.T) {
 		})
 	}
 }
+
+// A later conditional without comments must not undo the protection of an
+// earlier commented one.
+func TestBuildtoolsKeepsCommentedConditionalBeforePlainOne(t *testing.T) {
+	const src = "x = (\n    1  # one\n    if a  # two\n    else 2  # three\n)\ny = 1 if b else 2\n"
+	out, err := formatter.Buildtools.Format([]byte(src), "test.bzl", filekind.KindBzl)
+	if err != nil || string(out) != src {
+		t.Fatalf("got %q, %v", out, err)
+	}
+}

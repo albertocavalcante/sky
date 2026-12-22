@@ -238,3 +238,39 @@ func TestRenameAttributeCollisionMessageRegression(t *testing.T) {
 		t.Errorf("unexpected refusal: %v", err)
 	}
 }
+
+// Renaming an implementation parameter is safe only while the function is
+// reachable through rule() alone. An initializer, unpacked arguments or a
+// positional call can hand it to code that passes the old keyword.
+func TestRenameImplementationParameterRuleDeclarations(t *testing.T) {
+	const rule = "a = rule(implementation = _impl)\n"
+	for _, tc := range []struct {
+		name, decl string
+		accept     bool
+	}{
+		{"two rules", rule + "b = rule(implementation = _impl)\n", true},
+		{"after a constant", "X = 1\n" + rule, true},
+		{"after an unrelated call", "y = other()\n" + rule, true},
+		{"initializer", "def _init(**kwargs):\n    return kwargs\n\na = rule(implementation = _impl, initializer = _init)\n", false},
+		{"unpacked keywords", "a = rule(implementation = _impl, **kw)\n", false},
+		{"positional arguments", "a = rule(_impl, *extra)\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newBundledServer()
+			uri := "file:///wrapper.bzl"
+			openDoc(s, uri, "def _impl(ctx):\n    return ctx\n"+tc.decl)
+			params, err := json.Marshal(protocol.RenameParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+				Position:     protocol.Position{Line: 0, Character: 11},
+				NewName:      "context",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.handleRename(context.Background(), params)
+			if (err == nil) != tc.accept {
+				t.Errorf("err = %v, want accept = %v", err, tc.accept)
+			}
+		})
+	}
+}

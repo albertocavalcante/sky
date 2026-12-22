@@ -3,6 +3,8 @@ package checker
 import (
 	"strings"
 	"testing"
+
+	"go.starlark.net/starlark"
 )
 
 func TestChecker_UndefinedName(t *testing.T) {
@@ -231,6 +233,30 @@ def foo():
 	for _, d := range diags {
 		if d.Code == "unused" {
 			t.Errorf("unexpected unused diagnostic: %v", d)
+		}
+	}
+}
+
+// Warnings alone must not make a run fail.
+func TestResult_WarningsAreNotErrors(t *testing.T) {
+	r := Result{Diagnostics: []Diagnostic{{Severity: SeverityWarning}, {Severity: SeverityWarning}, {Severity: SeverityInfo}}}
+	if r.HasErrors() {
+		t.Error("HasErrors() = true for warnings only")
+	}
+	if got := r.ErrorCount(); got != 0 {
+		t.Errorf("ErrorCount() = %d, want 0", got)
+	}
+	if got := r.WarningCount(); got != 2 {
+		t.Errorf("WarningCount() = %d, want 2", got)
+	}
+}
+
+// A universal name missing from the defaults is reported as undefined in
+// valid code.
+func TestDefaultOptions_EveryUniversalNameResolves(t *testing.T) {
+	for name := range starlark.Universe {
+		if diags := checkSrc(t, "_x = "+name+"\n"); len(diags) != 0 {
+			t.Errorf("%s: %v", name, diags)
 		}
 	}
 }

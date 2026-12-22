@@ -366,3 +366,17 @@ func TestLoadBindsGloballyKeepsUnusedLoadWarning(t *testing.T) {
 		t.Fatalf("diagnostics = %+v, want one unused-load warning for unused", diags)
 	}
 }
+
+// An environment's flags are added to the file options. Rebuilding the options
+// must keep set() and what the caller had already enabled.
+func TestChecker_WithEnvironmentKeepsFileOptions(t *testing.T) {
+	env := builtins.Environment{GlobalReassign: true}
+	if diags := nameDiagnostics(t, DefaultOptions().WithEnvironment(env), "_x = set([1])\n"); len(diags) != 0 {
+		t.Errorf("set() with an environment flag: %v", diags)
+	}
+
+	opts := Options{FileOptions: &syntax.FileOptions{While: true}}.WithEnvironment(env)
+	if want := (syntax.FileOptions{While: true, GlobalReassign: true}); *opts.FileOptions != want {
+		t.Errorf("FileOptions = %+v, want %+v", *opts.FileOptions, want)
+	}
+}
