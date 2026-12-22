@@ -1,6 +1,7 @@
 package tester
 
 import (
+	"sync"
 	"testing"
 
 	"go.starlark.net/starlark"
@@ -129,8 +130,8 @@ func TestMockManager_SetReturnForArgs(t *testing.T) {
 	wrapper, _ := mm.Wrap(fn)
 
 	// Configure return for specific args
-	argsKey := argsToKey(starlark.Tuple{starlark.String("special")}, nil)
-	mm.setReturnForArgs(wrapper, argsKey, starlark.String("mocked"))
+	special := mockCall{args: starlark.Tuple{starlark.String("special")}}
+	mm.setReturnForArgs(wrapper, special, starlark.String("mocked"))
 
 	// Configure default return
 	mm.setReturn(wrapper, starlark.String("default"))
@@ -293,7 +294,7 @@ func TestMockWrapperSurvivesResetWithFreshState(t *testing.T) {
 		t.Fatal(err)
 	}
 	mm.Reset()
-	if mm.callCount(w) != 0 || mm.getReturn(w, nil, nil) != nil {
+	if ret, err := mm.getReturn(w, nil, nil); mm.callCount(w) != 0 || ret != nil || err != nil {
 		t.Fatal("state not cleared by reset")
 	}
 	if _, err := w.CallInternal(&starlark.Thread{}, nil, nil); err != nil {
@@ -327,4 +328,31 @@ func TestMockManagerWrapUncomparableCallable(t *testing.T) {
 	if _, err := NewMockManager().Wrap(uncomparableCallable{1}); err == nil {
 		t.Fatal("expected error")
 	}
+}
+
+func TestMockWrapper_ConcurrentCalledWith(t *testing.T) {
+	mm := NewMockManager()
+	real := starlark.NewBuiltin("real", func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+		return starlark.String("real"), nil
+	})
+	wrapper, err := mm.Wrap(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			arg := starlark.Tuple{starlark.MakeInt(i)}
+			for n := range 50 {
+				want := starlark.MakeInt(n)
+				mm.setReturnForArgs(wrapper, mockCall{args: arg}, want)
+				got, err := wrapper.CallInternal(&starlark.Thread{}, arg, nil)
+				if err != nil || got != want {
+					t.Errorf("call(%d) = %v, %v, want %v", i, got, err, want)
+				}
+			}
+		})
+	}
+	wg.Wait()
 }

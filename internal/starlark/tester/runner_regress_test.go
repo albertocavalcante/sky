@@ -141,6 +141,95 @@ def test_mock(mock):
 	}
 }
 
+func TestMockCalledWithComparesValues(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"dict order", `
+    when(m).called_with({"a": 1, "b": 2}).then_return("stub")
+    assert.eq(m({"b": 2, "a": 1}), "stub")`},
+		{"int and float", `
+    when(m).called_with(1).then_return("stub")
+    assert.eq(m(1.0), "stub")
+    assert.eq(m("1"), "real")`},
+		{"functions by identity", `
+    f = lambda x: 1
+    when(m).called_with(f).then_return("stub")
+    assert.eq(m(f), "stub")
+    assert.eq(m(lambda x: 2), "real")`},
+		{"unhashable arguments", `
+    when(m).called_with([1, {"k": [2]}], k = {"a": []}).then_return("stub")
+    assert.eq(m([1, {"k": [2]}], k = {"a": []}), "stub")
+    assert.eq(m([1, {"k": [3]}], k = {"a": []}), "real")`},
+		{"keyword order and names", `
+    when(m).called_with(x = 1, y = 2).then_return("stub")
+    assert.eq(m(y = 2, x = 1), "stub")
+    assert.eq(m(x = 2, y = 1), "real")
+    assert.eq(m(x = 1, z = 2), "real")
+    assert.eq(m(x = 1), "real")
+    assert.eq(m(1, y = 2), "real")`},
+		{"last definition wins", `
+    when(m).called_with({"a": 1, "b": 2}).then_return("first")
+    when(m).called_with(3).then_return("other")
+    when(m).called_with({"b": 2, "a": 1}).then_return("last")
+    assert.eq(m({"a": 1, "b": 2}), "last")
+    assert.eq(m(3), "other")`},
+		{"specific before default", `
+    when(m).called_with(1).then_return("one")
+    when(m).then_return("default")
+    assert.eq(m(1), "one")
+    assert.eq(m(2), "default")`},
+		{"argument count", `
+    when(m).called_with(1).then_return("stub")
+    assert.eq(m(1), "stub")
+    assert.eq(m(1, 2), "real")
+    assert.eq(m(), "real")`},
+		{"bound method is a new value each time", `
+    l = []
+    f = l.append
+    when(m).called_with(f).then_return("stub")
+    assert.eq(m(f), "stub")
+    assert.eq(m(l.append), "real")`},
+		{"argument changed after called_with", `
+    l = [1]
+    when(m).called_with(l).then_return("stub")
+    l.append(2)
+    assert.eq(m([1]), "real")
+    assert.eq(m([1, 2]), "stub")`},
+		{"calls keep their keyword order", `
+    when(m).called_with(x = 1, y = 2).then_return("stub")
+    assert.eq(m(y = 2, x = 1), "stub")
+    assert.eq(mock.calls(m)[0]["kwargs"].keys(), ["y", "x"])`},
+		{"cyclic keyword value is an error", `
+    c = []
+    c.append(c)
+    when(m).called_with(k = c).then_return("stub")
+    assert.fails(lambda: m(k = c), "comparison exceeded maximum recursion depth")`},
+		{"deep nesting is an error for the same object", `
+    deep = []
+    for _ in range(12):
+        deep = [deep]
+    when(m).called_with(deep).then_return("stub")
+    assert.fails(lambda: m(deep), "comparison exceeded maximum recursion depth")`},
+		{"cyclic argument is an error", `
+    def cyclic():
+        x = []
+        x.append(x)
+        return x
+    when(m).called_with(cyclic()).then_return("stub")
+    assert.eq(m([]), "real")
+    c = cyclic()
+    assert.fails(lambda: m(c), "comparing arguments with called_with: comparison exceeded maximum recursion depth")`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "def real(*args, **kwargs): return \"real\"\n" +
+				"def test_mock(mock):\n    when = mock.when\n    m = mock.wrap(real)" + tc.body + "\n"
+			res := runSrc(t, "mock.star", src, DefaultOptions())
+			if len(res.Tests) != 1 || !res.Tests[0].Passed {
+				t.Fatalf("got %+v", res.Tests)
+			}
+		})
+	}
+}
+
 func TestAssertFailsExplicitNone(t *testing.T) {
 	res := runSrc(t, "fails.star", `
 def broken(): fail("boom")
@@ -350,5 +439,71 @@ func TestLoadModuleInitializationHonorsTimeout(t *testing.T) {
 	_, err := New(opts).RunFile(filepath.Join(dir, "test.star"), []byte("load('slow.star', 'value')\n"))
 	if err == nil || !strings.Contains(err.Error(), "timeout") {
 		t.Fatalf("expected timeout, got %v", err)
+	}
+}
+
+func TestXFailCoversOnlyTheTestBody(t *testing.T) {
+	const xfail = `__test_meta__ = {"test_a": {"xfail": "bug"}}` + "\n"
+	const params = `__test_params__ = {"test_a": [{"x": 1}]}` + "\n"
+	const failing = "    fail(\"body broke\")\n"
+	for _, tc := range []struct {
+		name, src string
+		wantErr   []string // empty: an expected failure
+	}{
+		{"body", "def test_a():\n" + failing, nil},
+		{"body with cleanup", "def setup(): pass\ndef teardown(): pass\ndef test_a():\n" + failing, nil},
+		{"setup", "def setup(): fail(\"setup broke\")\ndef test_a(): pass\n", []string{"setup broke"}},
+		{"teardown after pass", "def teardown(): fail(\"teardown broke\")\ndef test_a(): pass\n", []string{"teardown broke"}},
+		{"teardown after failure", "def teardown(): fail(\"teardown broke\")\ndef test_a():\n" + failing, []string{"body broke", "teardown broke"}},
+		{"missing fixture", "def test_a(tmpdri): pass\n", []string{"tmpdri"}},
+		{"failing fixture", "def fixture_db(): fail(\"fixture broke\")\ndef test_a(db): pass\n", []string{"fixture broke"}},
+		{"case body", params + "def test_a(case):\n" + failing, nil},
+		{"case setup", params + "def setup(): fail(\"setup broke\")\ndef test_a(case): pass\n", []string{"setup broke"}},
+		{"case teardown", params + "def teardown(): fail(\"teardown broke\")\ndef test_a(case): pass\n", []string{"teardown broke"}},
+		{"case missing fixture", params + "def test_a(case, tmpdri): pass\n", []string{"tmpdri"}},
+		{"case not accepted", params + "def test_a(): pass\n", []string{"accepts no arguments"}},
+		{"case not accepted by keyword-only", params + "def test_a(*, case = None, **kwargs): pass\n", []string{"positional"}},
+		{"case in varargs", params + "def test_a(*args):\n" + failing, nil},
+		{"case in varargs with fixture", params + "def fixture_db(): return 7\ndef test_a(*args, db):\n    if args == ({\"x\": 1},) and db == 7: fail(\"body broke\")\n", nil},
+		{"case in varargs with missing fixture", params + "def test_a(*args, tmpdri): pass\n", []string{"\"tmpdri\" not found"}},
+		{"case in varargs with failing fixture", params + "def fixture_db(): fail(\"fixture broke\")\ndef test_a(*args, db): pass\n", []string{"fixture broke"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := runSrc(t, "xfail.star", xfail+tc.src, DefaultOptions())
+			if len(res.Tests) != 1 {
+				t.Fatalf("got %d tests, want 1", len(res.Tests))
+			}
+			got := res.Tests[0]
+			if len(tc.wantErr) == 0 {
+				if !got.Passed || !got.XFail || res.HasFailures() {
+					t.Fatalf("got %+v, want an expected failure", got)
+				}
+				if got.XFailReason != "bug" || got.Error != nil {
+					t.Fatalf("reason = %q, error = %v, want \"bug\" and no error", got.XFailReason, got.Error)
+				}
+				return
+			}
+			if got.Passed || got.XFail || got.XPass || got.Error == nil || !res.HasFailures() {
+				t.Fatalf("got %+v, want a plain failure", got)
+			}
+			for _, want := range tc.wantErr {
+				if !strings.Contains(got.Error.Error(), want) {
+					t.Errorf("error = %v, want mentioning %q", got.Error, want)
+				}
+			}
+		})
+	}
+}
+
+func TestParametrizedVarargsWithFixture(t *testing.T) {
+	res := runSrc(t, "varargs.star", `
+def fixture_db(): return 7
+__test_params__ = {"test_a": [{"x": 1}]}
+def test_a(*args, db):
+    assert.eq(args, ({"x": 1},))
+    assert.eq(db, 7)
+`, DefaultOptions())
+	if len(res.Tests) != 1 || !res.Tests[0].Passed {
+		t.Fatalf("got %+v, want a pass", res.Tests)
 	}
 }

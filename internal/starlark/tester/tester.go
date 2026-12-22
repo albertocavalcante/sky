@@ -60,6 +60,29 @@ type TestResult struct {
 
 	// Output contains any output captured during the test.
 	Output string
+
+	// bodyFailed is set when the only error came from the test body, not from
+	// setup, fixtures or teardown.
+	bodyFailed bool
+}
+
+// applyXFail applies the xfail mark. It expects the test body to fail: an error
+// in setup, fixtures or teardown stays an ordinary failure.
+func (t *TestResult) applyXFail(meta TestMeta) {
+	if !meta.XFail || (!t.Passed && !t.bodyFailed) {
+		return
+	}
+	t.XFail = true
+	t.XFailReason = meta.XFailReason
+	if t.Passed {
+		// Test passed but was expected to fail - this is XPASS (failure)
+		t.XPass = true
+		t.Passed = false
+	} else {
+		// Test failed as expected - this is success
+		t.Passed = true
+		t.Error = nil
+	}
 }
 
 // FileResult represents the results of running all tests in a file.
@@ -426,13 +449,16 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	fixtureRegistry.RegisterBuiltin("mock", NewMockFixture(r.mock))
 
 	// Extract __test_params__ for parametrized tests
-	testParams, err := r.extractTestParams(globals, testFuncs)
+	testParams, err := r.extractTestParams(globals)
 	if err != nil {
 		return nil, err
 	}
 
 	// Extract __test_meta__ for markers, skip, xfail
-	testMeta := r.extractTestMeta(globals)
+	testMeta, err := r.extractTestMeta(globals)
+	if err != nil {
+		return nil, err
+	}
 
 	// Look for setup and teardown
 	setupFn, _ := globals["setup"].(*starlark.Function)
@@ -481,20 +507,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 				testResult := r.runParametrizedTest(thread, virtualName, filename, fn, setupFn, teardownFn, predeclared, fixtureRegistry, pc.caseDict)
 				testResult.File = filename
 
-				// Handle xfail
-				if meta.XFail {
-					testResult.XFail = true
-					testResult.XFailReason = meta.XFailReason
-					if testResult.Passed {
-						// Test passed but was expected to fail - this is XPASS (failure)
-						testResult.XPass = true
-						testResult.Passed = false
-					} else {
-						// Test failed as expected - this is success
-						testResult.Passed = true
-						testResult.Error = nil
-					}
-				}
+				testResult.applyXFail(meta)
 
 				result.Tests = append(result.Tests, testResult)
 
@@ -533,20 +546,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 			testResult := r.runSingleTest(thread, name, filename, fn, setupFn, teardownFn, predeclared, fixtureRegistry)
 			testResult.File = filename
 
-			// Handle xfail
-			if meta.XFail {
-				testResult.XFail = true
-				testResult.XFailReason = meta.XFailReason
-				if testResult.Passed {
-					// Test passed but was expected to fail - this is XPASS (failure)
-					testResult.XPass = true
-					testResult.Passed = false
-				} else {
-					// Test failed as expected - this is success
-					testResult.Passed = true
-					testResult.Error = nil
-				}
-			}
+			testResult.applyXFail(meta)
 
 			result.Tests = append(result.Tests, testResult)
 
@@ -751,6 +751,13 @@ func (r *Runner) findTestFunctions(globals starlark.StringDict) []string {
 	return names
 }
 
+// definesFunction reports whether the file defines a function called name. It
+// ignores the test prefix, so metadata stays valid when -prefix selects others.
+func definesFunction(globals starlark.StringDict, name string) bool {
+	_, ok := globals[name].(*starlark.Function)
+	return ok
+}
+
 // TestMeta holds metadata for a test function from __test_meta__.
 type TestMeta struct {
 	// Skip indicates the test should be skipped.
@@ -766,70 +773,70 @@ type TestMeta struct {
 }
 
 // extractTestMeta extracts __test_meta__ from globals.
-// Returns a map from test name to metadata.
-func (r *Runner) extractTestMeta(globals starlark.StringDict) map[string]TestMeta {
+// Returns a map from test name to metadata. A malformed entry is an error, but
+// an unsupported option is ignored.
+func (r *Runner) extractTestMeta(globals starlark.StringDict) (map[string]TestMeta, error) {
 	result := make(map[string]TestMeta)
-
 	metaVal, ok := globals["__test_meta__"]
 	if !ok {
-		return result
+		return result, nil
 	}
-
 	metaDict, ok := metaVal.(*starlark.Dict)
 	if !ok {
-		return result
+		return nil, fmt.Errorf("__test_meta__ must be a dict, got %s", metaVal.Type())
 	}
-
 	for _, item := range metaDict.Items() {
 		testName, ok := starlark.AsString(item[0])
 		if !ok {
-			continue
+			return nil, fmt.Errorf("__test_meta__ key must be a test name string, got %s", item[0].Type())
 		}
-
-		testMetaDict, ok := item[1].(*starlark.Dict)
+		if !definesFunction(globals, testName) {
+			return nil, fmt.Errorf("__test_meta__: unknown test %q", testName)
+		}
+		options, ok := item[1].(*starlark.Dict)
 		if !ok {
-			continue
+			return nil, fmt.Errorf("__test_meta__[%q] must be a dict, got %s", testName, item[1].Type())
 		}
-
-		meta := TestMeta{}
-
-		// Check for "skip" key
-		if skipVal, found, _ := testMetaDict.Get(starlark.String("skip")); found {
-			switch v := skipVal.(type) {
-			case starlark.Bool:
-				meta.Skip = bool(v)
-			case starlark.String:
-				meta.Skip = true
-				meta.SkipReason = string(v)
+		var meta TestMeta
+		var err error
+		if meta.Skip, meta.SkipReason, err = flagOrReason(options, "skip"); err != nil {
+			return nil, fmt.Errorf("__test_meta__[%q] %w", testName, err)
+		}
+		if meta.XFail, meta.XFailReason, err = flagOrReason(options, "xfail"); err != nil {
+			return nil, fmt.Errorf("__test_meta__[%q] %w", testName, err)
+		}
+		if markersVal, found, _ := options.Get(starlark.String("markers")); found {
+			markers, ok := markersVal.(*starlark.List)
+			if !ok {
+				return nil, fmt.Errorf("__test_meta__[%q] markers must be a list, got %s", testName, markersVal.Type())
 			}
-		}
-
-		// Check for "xfail" key
-		if xfailVal, found, _ := testMetaDict.Get(starlark.String("xfail")); found {
-			switch v := xfailVal.(type) {
-			case starlark.Bool:
-				meta.XFail = bool(v)
-			case starlark.String:
-				meta.XFail = true
-				meta.XFailReason = string(v)
-			}
-		}
-
-		// Check for "markers" key
-		if markersVal, found, _ := testMetaDict.Get(starlark.String("markers")); found {
-			if markersList, ok := markersVal.(*starlark.List); ok {
-				for i := 0; i < markersList.Len(); i++ {
-					if marker, ok := starlark.AsString(markersList.Index(i)); ok {
-						meta.Markers = append(meta.Markers, marker)
-					}
+			for idx := 0; idx < markers.Len(); idx++ {
+				marker, ok := starlark.AsString(markers.Index(idx))
+				if !ok {
+					return nil, fmt.Errorf("__test_meta__[%q] marker %d must be a string, got %s", testName, idx, markers.Index(idx).Type())
 				}
+				meta.Markers = append(meta.Markers, marker)
 			}
 		}
-
 		result[testName] = meta
 	}
+	return result, nil
+}
 
-	return result
+// flagOrReason reads an option that is a bool, or a string that sets it and
+// gives the reason.
+func flagOrReason(options *starlark.Dict, key string) (set bool, reason string, err error) {
+	val, found, _ := options.Get(starlark.String(key))
+	if !found {
+		return false, "", nil
+	}
+	switch v := val.(type) {
+	case starlark.Bool:
+		return bool(v), "", nil
+	case starlark.String:
+		return true, string(v), nil
+	}
+	return false, "", fmt.Errorf("%s must be a bool or a reason string, got %s", key, val.Type())
 }
 
 // matchesMarkerFilter checks if a test matches the marker filter.
@@ -973,6 +980,7 @@ func (r *Runner) runSingleTest(
 	_, err := starlark.Call(testThread, testFn, args, kwargs)
 	if err != nil {
 		result.Error = err
+		result.bodyFailed = true
 	} else {
 		result.Passed = true
 	}
@@ -1002,6 +1010,7 @@ func (r *Runner) runTeardown(result *TestResult, fn *starlark.Function, filename
 	if _, err := starlark.Call(thread, fn, nil, nil); err != nil {
 		result.Error = errors.Join(result.Error, fmt.Errorf("teardown failed: %w", err))
 		result.Passed = false
+		result.bodyFailed = false
 	}
 }
 
@@ -1019,7 +1028,7 @@ func (pc *paramCase) virtualName(testName string) string {
 
 // extractTestParams extracts __test_params__ from globals.
 // Returns a map from test function name to list of parameter cases.
-func (r *Runner) extractTestParams(globals starlark.StringDict, testFuncs []string) (map[string][]paramCase, error) {
+func (r *Runner) extractTestParams(globals starlark.StringDict) (map[string][]paramCase, error) {
 	result := make(map[string][]paramCase)
 	paramsVal, ok := globals["__test_params__"]
 	if !ok {
@@ -1029,16 +1038,12 @@ func (r *Runner) extractTestParams(globals starlark.StringDict, testFuncs []stri
 	if !ok {
 		return nil, fmt.Errorf("__test_params__ must be a dict, got %s", paramsVal.Type())
 	}
-	known := make(map[string]bool, len(testFuncs))
-	for _, name := range testFuncs {
-		known[name] = true
-	}
 	for _, item := range paramsDict.Items() {
 		testName, ok := starlark.AsString(item[0])
 		if !ok {
 			return nil, fmt.Errorf("__test_params__ key must be a test name string, got %s", item[0].Type())
 		}
-		if !known[testName] {
+		if !definesFunction(globals, testName) {
 			return nil, fmt.Errorf("__test_params__: unknown test %q", testName)
 		}
 		casesList, ok := item[1].(*starlark.List)
@@ -1128,11 +1133,19 @@ func (r *Runner) runParametrizedTest(
 	args := starlark.Tuple{caseDict}
 	var kwargs []starlark.Tuple
 
-	// If the test function expects additional fixture arguments beyond the first,
-	// resolve them from the fixture registry
-	if fixtureRegistry != nil && testFn.NumParams() > 1 {
-		// Skip the first parameter (case dict) and resolve fixtures for the rest
-		fixtureArgs, fixtureKwargs, err := resolveFunctionArgs(testThread, testFn, fixtureRegistry, 1)
+	// The first named positional parameter takes the case dict. Without one it
+	// goes to *args, or the call fails.
+	positional := testFn.NumParams() - testFn.NumKwonlyParams()
+	if testFn.HasVarargs() {
+		positional--
+	}
+	if testFn.HasKwargs() {
+		positional--
+	}
+
+	// Resolve the other parameters from the fixture registry
+	if fixtureRegistry != nil {
+		fixtureArgs, fixtureKwargs, err := resolveFunctionArgs(testThread, testFn, fixtureRegistry, min(positional, 1))
 		if err != nil {
 			result.Error = err
 			result.Duration = time.Since(start)
@@ -1146,6 +1159,8 @@ func (r *Runner) runParametrizedTest(
 	_, err := starlark.Call(testThread, testFn, args, kwargs)
 	if err != nil {
 		result.Error = err
+		// The body never ran if the function cannot take the case dict.
+		result.bodyFailed = positional > 0 || testFn.HasVarargs()
 	} else {
 		result.Passed = true
 	}

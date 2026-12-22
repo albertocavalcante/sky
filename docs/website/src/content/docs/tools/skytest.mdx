@@ -141,6 +141,43 @@ def test_query():
     assert.eq(2 + 2, 4)
 ```
 
+### Test Metadata
+
+A module-level `__test_meta__` dictionary maps test names to options:
+
+```starlark
+def test_known_bug():
+    assert.eq(1, 2)
+
+def test_not_ready():
+    pass
+
+def test_big_input():
+    assert.eq(len(range(1000)), 1000)
+
+__test_meta__ = {
+    "test_known_bug": {"xfail": "Bug #123"},
+    "test_not_ready": {"skip": "Not implemented yet"},
+    "test_big_input": {"markers": ["slow"]},
+}
+```
+
+| Key | Value | Effect |
+|-----|-------|--------|
+| `skip` | `True` or a reason | The test does not run and is reported as `SKIP` |
+| `xfail` | `True` or a reason | The test body is expected to fail |
+| `markers` | List of names | Selects the test with `-m` |
+
+An `xfail` test whose body fails is reported as `XFAIL` and counts as passed. If
+the body succeeds, it is reported as `XPASS` and fails the run. `xfail` covers
+only the test body: an error in `setup()`, `teardown()` or a fixture, including
+a fixture that does not exist, still fails the run.
+
+A malformed entry is an error with exit code 2: a name that is not a function in
+the file, or a value of the wrong type, such as a tuple for `markers`. An entry
+for a function that `-prefix` leaves out is valid. Keys that are not in the table
+are ignored.
+
 ## Assert Module
 
 skytest provides a built-in `assert` module with the following functions:
@@ -195,12 +232,17 @@ def test_comparisons():
 | Function | Description |
 |----------|-------------|
 | `assert.contains(container, item, msg=None)` | Assert `item` in `container` |
+| `assert.len(container, expected, msg=None)` | Assert `len(container) == expected` |
+| `assert.empty(container, msg=None)` | Assert `len(container) == 0` |
+| `assert.not_empty(container, msg=None)` | Assert `len(container) > 0` |
 
 ```starlark
 def test_contains():
     assert.contains([1, 2, 3], 2)
     assert.contains({"a": 1, "b": 2}, "a")
     assert.contains("hello world", "world")
+    assert.contains(range(3), 1)
+    assert.len(range(3), 3)
 ```
 
 ### Error Assertions
@@ -217,6 +259,38 @@ def test_fails():
     assert.fails(bad_function)
     assert.fails(bad_function, "went wrong")  # pattern matching
 ```
+
+## Mocks
+
+A test that takes a `mock` parameter can wrap a function and choose what it
+returns:
+
+```starlark
+def fetch(url, retries=0):
+    return "real"
+
+def test_fetch(mock):
+    fake = mock.wrap(fetch)
+    mock.when(fake).then_return("default")
+    mock.when(fake).called_with("/a", retries=2).then_return("a")
+    assert.eq(fake("/a", retries=2), "a")
+    assert.eq(fake("/b"), "default")
+    assert.eq(mock.call_count(fake), 2)
+```
+
+`called_with` compares arguments with `==`, when the mock is called:
+
+- Dictionary order does not matter, and `1` matches `1.0`.
+- A function matches only itself. A method such as `items.append` is a new value
+  each time it is read, so store it in a variable to match it.
+- A list or dictionary that changes after `called_with` is compared in its
+  changed state.
+- Arguments that `==` cannot compare make the call fail, even if they are the
+  same object. Examples are a list that contains itself and values nested more
+  than about 10 levels deep.
+
+The order of keyword arguments does not matter. If several definitions match,
+the last one wins.
 
 ## Output Formats
 
