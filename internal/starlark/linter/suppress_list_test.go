@@ -19,3 +19,16 @@ func TestSuppressionParser_SpaceAfterComma(t *testing.T) {
 		t.Error("trailing prose must not become a rule")
 	}
 }
+
+func TestSuppressionParser_AllInList(t *testing.T) {
+	src := "x = 1  # skylint: disable=load,all\n# skylint: disable-next-line=all, load\ny = 2\nz = 3  # skylint: disable=load,allx\n"
+	p := NewSuppressionParser([]byte(src))
+	for _, line := range []int{1, 3} {
+		if !p.IsSuppressed(Finding{Line: line, Rule: "print"}) {
+			t.Errorf("line %d: \"all\" in a list should suppress every rule", line)
+		}
+	}
+	if p.IsSuppressed(Finding{Line: 4, Rule: "print"}) {
+		t.Error("line 4: only the listed rules should be suppressed")
+	}
+}

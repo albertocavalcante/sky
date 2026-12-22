@@ -356,7 +356,8 @@ How each form is scoped:
   Placed before a nested `def`, it covers only that function.
 - A `disable=` comment after code applies to that line only.
 - `disable-next-line=` applies to the single line after the comment.
-- `disable=all`, or `disable=` with no names, covers every rule.
+- `disable=all`, or `disable=` with no names, covers every rule. So does a
+  list that contains `all`.
 
 Multiple rules can be suppressed with commas:
 
