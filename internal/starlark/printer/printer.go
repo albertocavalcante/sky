@@ -6,8 +6,8 @@
 // ending turned into "\r" changes the value. This package prepares the tree so
 // that upstream prints such strings as they were written.
 //
-// Upstream also groups "not not a in b" wrongly; see joinNestedNots. Everything
-// else is printed by upstream.
+// Upstream also groups "not not a in b" wrongly (see joinNestedNots) and deletes
+// comments (see keepComments). Everything else is printed by upstream.
 package printer
 
 import (
@@ -34,7 +34,67 @@ func Rewrite(f *build.File) {
 	// The tree is not printed again after the rewrites, so it is not restored.
 	var undo []func()
 	joinNestedNots(f, &undo)
+	keepStatementComments(f, &undo)
+	restore := keepComments(f)
+	alignDocstrings(f)
 	build.Rewrite(f)
+	restore()
+	repairFloats(f)
+}
+
+// alignDocstrings makes upstream indent docstrings like the code around them.
+//
+// Upstream moves a docstring from its column to four times its depth in the
+// tree. An elif is an if statement inside the previous one, so its body is
+// deeper in the tree than it is printed. The columns are not used otherwise.
+func alignDocstrings(f *build.File) {
+	build.Walk(f, func(e build.Expr, stack []build.Expr) {
+		def, ok := e.(*build.DefStmt)
+		if !ok || len(def.Body) == 0 {
+			return
+		}
+		docstring, ok := def.Body[0].(*build.StringExpr)
+		if !ok {
+			return
+		}
+		for i := 1; i < len(stack); i++ {
+			if isElif(stack[i-1], stack[i]) {
+				docstring.Start.LineRune += 4
+			}
+		}
+	})
+}
+
+// repairFloats corrects what upstream does to unusual floats: it writes 00.5 as
+// an octal number, 0o0.5, and drops the exponent of 1.5e0.
+func repairFloats(f *build.File) {
+	walk(f, func(e build.Expr) {
+		literal, ok := e.(*build.LiteralExpr)
+		if !ok {
+			return
+		}
+		if digits, ok := strings.CutPrefix(literal.Token, "0o"); ok && strings.ContainsAny(digits, ".eE") {
+			literal.Token = strings.TrimLeft(digits, "0")
+			if !isDigit(literal.Token[0]) {
+				literal.Token = "0" + literal.Token
+			}
+		}
+		if strings.Contains(literal.Token, ".") && strings.HasSuffix(literal.Token, "e") {
+			literal.Token += "0"
+		}
+	})
+}
+
+func isDigit(c byte) bool { return '0' <= c && c <= '9' }
+
+// isElif reports whether upstream prints inner as an elif of outer.
+func isElif(outer, inner build.Expr) bool {
+	block, ok := outer.(*build.IfStmt)
+	if !ok || len(block.False) != 1 || block.False[0] != inner || len(block.ElsePos.Suffix) != 0 {
+		return false
+	}
+	next, ok := inner.(*build.IfStmt)
+	return ok && len(next.Before) == 0
 }
 
 // FormatWithoutRewriting prints f, like [build.FormatWithoutRewriting].
@@ -50,6 +110,14 @@ func FormatWithoutRewriting(f *build.File) []byte {
 		}
 	}()
 	joinNestedNots(f, &undo)
+	keepStatementComments(f, &undo)
+	keepIndexComments(f, &undo)
+	for _, stmt := range f.Stmt {
+		if load, ok := stmt.(*build.LoadStmt); ok {
+			keepAliasComments(load, &undo)
+		}
+	}
+	separateComments(f, &undo)
 
 	var loads []*build.Ident
 	walk(f, func(e build.Expr) {

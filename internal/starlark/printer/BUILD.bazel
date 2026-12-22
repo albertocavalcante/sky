@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "printer",
     srcs = [
+        "comments.go",
         "nested_not.go",
         "printer.go",
     ],
@@ -14,6 +15,7 @@ go_library(
 go_test(
     name = "printer_test",
     srcs = [
+        "comments_test.go",
         "nested_not_test.go",
         "printer_test.go",
     ],

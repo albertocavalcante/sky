@@ -137,7 +137,7 @@ func TestFormatNestedNotOutput(t *testing.T) {
 			"comments",
 			"x = (\n    # one\n    not  # two\n    # three\n    not  # four\n    # five\n    a in b  # six\n)\n",
 			// Upstream moves the comments that follow "not" to the top.
-			"x = (\n    # two\n    # four\n    # one\n    not not\n    # three\n    # five\n    a in b  # six\n)\n",
+			"x = (\n    # one\n    # two\n    # four\n    not not\n    # three\n    # five\n    a in b  # six\n)\n",
 		},
 	}
 	for _, tt := range tests {
