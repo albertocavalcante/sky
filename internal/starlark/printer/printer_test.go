@@ -1,6 +1,7 @@
 package printer_test
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -149,5 +150,34 @@ func TestFormatWithoutRewritingRestoresTree(t *testing.T) {
 	}
 	if second := printer.FormatWithoutRewriting(f); string(second) != string(first) {
 		t.Errorf("printed %q then %q", first, second)
+	}
+}
+
+// Upstream counts an elif as one more level of nesting.
+func TestFormatDocstringIndentation(t *testing.T) {
+	const def = "def g():\n%[1]s    \"\"\"Doc.\n\n%[1]s    More.\n%[1]s    \"\"\"\n%[1]s    pass\n"
+	tests := []struct{ name, before, indent, after string }{
+		{"if", "    if a:\n", "        ", ""},
+		{"elif", "    if a:\n        pass\n    elif b:\n", "        ", ""},
+		{"second elif", "    if a:\n        pass\n    elif b:\n        pass\n    elif c:\n", "        ", ""},
+		{"else after elif", "    if a:\n        pass\n    elif b:\n        pass\n    else:\n", "        ", ""},
+		{"if in elif", "    if a:\n        pass\n    elif b:\n        if c:\n", "            ", ""},
+		{"if in else", "    if a:\n        pass\n    else:\n        if b:\n", "            ", "        pass\n"},
+		{"commented else", "    if a:\n        pass\n    else:  # why\n        if b:\n", "            ", ""},
+		{"commented if in else", "    if a:\n        pass\n    else:\n        # why\n        if b:\n", "            ", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "def f():\n" + tt.before + tt.indent + fmt.Sprintf(def, tt.indent) + tt.after
+			if got := formatAs(t, build.TypeBzl, src); got != src {
+				t.Errorf("got\n%s\nwant\n%s", got, src)
+			}
+		})
+	}
+	// "else:" with a lone "if" is printed as "elif".
+	got := formatAs(t, build.TypeBzl, "def f():\n    if a:\n        pass\n    else:\n        if b:\n            "+fmt.Sprintf(def, "            "))
+	want := "def f():\n    if a:\n        pass\n    elif b:\n        " + fmt.Sprintf(def, "        ")
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

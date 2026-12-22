@@ -35,8 +35,42 @@ func Rewrite(f *build.File) {
 	var undo []func()
 	joinNestedNots(f, &undo)
 	restore := keepComments(f)
+	alignDocstrings(f)
 	build.Rewrite(f)
 	restore()
+}
+
+// alignDocstrings makes upstream indent docstrings like the code around them.
+//
+// Upstream moves a docstring from its column to four times its depth in the
+// tree. An elif is an if statement inside the previous one, so its body is
+// deeper in the tree than it is printed. The columns are not used otherwise.
+func alignDocstrings(f *build.File) {
+	build.Walk(f, func(e build.Expr, stack []build.Expr) {
+		def, ok := e.(*build.DefStmt)
+		if !ok || len(def.Body) == 0 {
+			return
+		}
+		docstring, ok := def.Body[0].(*build.StringExpr)
+		if !ok {
+			return
+		}
+		for i := 1; i < len(stack); i++ {
+			if isElif(stack[i-1], stack[i]) {
+				docstring.Start.LineRune += 4
+			}
+		}
+	})
+}
+
+// isElif reports whether upstream prints inner as an elif of outer.
+func isElif(outer, inner build.Expr) bool {
+	block, ok := outer.(*build.IfStmt)
+	if !ok || len(block.False) != 1 || block.False[0] != inner || len(block.ElsePos.Suffix) != 0 {
+		return false
+	}
+	next, ok := inner.(*build.IfStmt)
+	return ok && len(next.Before) == 0
 }
 
 // FormatWithoutRewriting prints f, like [build.FormatWithoutRewriting].
