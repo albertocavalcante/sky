@@ -87,6 +87,28 @@ func (e *resolverError) Error() string {
 	return e.msg
 }
 
+// RepositoryRoot returns the nearest directory at or above file that holds a
+// marker file or that isRoot, which may be nil, accepts. It returns "" when
+// there is none or when file is not an absolute path.
+func RepositoryRoot(file string, markers []string, isRoot func(dir string) bool) string {
+	if !filepath.IsAbs(file) {
+		return ""
+	}
+	for dir := filepath.Dir(file); ; dir = filepath.Dir(dir) {
+		if isRoot != nil && isRoot(dir) {
+			return dir
+		}
+		for _, name := range markers {
+			if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
+				return dir
+			}
+		}
+		if dir == filepath.Dir(dir) {
+			return ""
+		}
+	}
+}
+
 // PackageDir finds the nearest package containing file, bounded by root.
 // indexed reports whether a workspace-relative BUILD file is present in memory.
 func PackageDir(root, file string, indexed func(string) bool) string {

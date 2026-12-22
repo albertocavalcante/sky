@@ -86,19 +86,10 @@ func (s *Server) repositoryMarkers(path string) []string {
 // a marker, or workspaceRoot when there is none. The nearest marker can be
 // above workspaceRoot when the client opened a subdirectory of a repository.
 func repositoryRoot(fromPath, workspaceRoot string, markers []string) string {
-	if len(markers) == 0 || !filepath.IsAbs(fromPath) {
-		return workspaceRoot
+	if root := resolver.RepositoryRoot(fromPath, markers, nil); root != "" {
+		return root
 	}
-	for dir := filepath.Dir(fromPath); ; dir = filepath.Dir(dir) {
-		for _, name := range markers {
-			if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
-				return dir
-			}
-		}
-		if dir == filepath.Dir(dir) {
-			return workspaceRoot
-		}
-	}
+	return workspaceRoot
 }
 
 // repositoryAbove returns the root of the repository that holds the file at
