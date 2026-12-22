@@ -35,7 +35,7 @@ func (r Resolution) OK() bool {
 
 // LoadResolver resolves load() statements to file paths.
 //
-// Planned: the one load resolver of #456, phases 2 and 5.
+// Planned: one load resolver for all tools and dialects (#540).
 type LoadResolver interface {
 	// ResolveLoad resolves a load string from a source file.
 	//
