@@ -1,0 +1,28 @@
+---
+/** A line through `points` with a head at the last one. Draw horizontal and vertical segments. */
+interface Props {
+	points: [number, number][];
+	accent?: boolean;
+}
+
+const { points, accent = false } = Astro.props;
+const HEAD = 8;
+const [px, py] = points[points.length - 2];
+const [tx, ty] = points[points.length - 1];
+const length = Math.hypot(tx - px, ty - py);
+const [ux, uy] = [(tx - px) / length, (ty - py) / length];
+// The line stops where the head starts, so that the tip stays sharp.
+const [bx, by] = [tx - ux * HEAD, ty - uy * HEAD];
+const line = [...points.slice(0, -1), [bx, by]].map((point) => point.join(' ')).join(' L');
+const side = HEAD * 0.55;
+const head = [
+	[tx, ty],
+	[bx - uy * side, by + ux * side],
+	[bx + uy * side, by - ux * side],
+].map((point) => point.join(',')).join(' ');
+---
+
+<g class:list={['d-arrow', { 'd-arrow-accent': accent }]}>
+	<path d={`M${line}`} />
+	<polygon points={head} />
+</g>

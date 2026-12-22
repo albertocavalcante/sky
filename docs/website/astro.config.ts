@@ -5,7 +5,6 @@ import starlightLinksValidator from 'starlight-links-validator';
 // Currently disabled due to gitpkg.vercel.app rate limits (402 error)
 // import starlightSidebarOrphanPages from '@albertocavalcante/starlight-sidebar-orphan-pages';
 import sitemap from '@astrojs/sitemap';
-import d2 from 'astro-d2';
 import fs from 'node:fs';
 
 // Load TextMate grammars for syntax highlighting
@@ -21,15 +20,6 @@ export default defineConfig({
 	base: '/sky',
 
 	integrations: [
-		d2({
-			skipGeneration: process.env.SKIP_D2 === 'true',
-			layout: 'dagre',
-			theme: {
-				default: '0',   // Neutral default for light mode
-				dark: '200',    // Dark Mauve for dark mode
-			},
-			pad: 20,
-		}),
 		sitemap(),
 		starlight({
 			plugins: [

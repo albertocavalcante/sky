@@ -1,0 +1,149 @@
+---
+/**
+ * The frame every diagram uses: a figure, two hand-drawn SVG layouts and a caption.
+ *
+ * `wide` is about 600 units across and shows when the figure has room for it.
+ * `narrow` is 280 units across and shows on phones. Only one is displayed, so
+ * a screen reader meets one image. Units are CSS pixels at full size, which
+ * keeps the text at the sizes set below.
+ *
+ * The drawing vocabulary is Box.astro, Arrow.astro and the `d-` classes here.
+ * All colours come from the `--d-` tokens, which follow Starlight's theme.
+ */
+interface Props {
+	/** Unique on the page. Prefixes the ids of the title and description. */
+	id: string;
+	/** Short name of the picture. */
+	title: string;
+	/** What the picture says, for people who cannot see it. */
+	desc: string;
+	/** Width and height of the wide layout. */
+	wide: [number, number];
+	/** Width and height of the narrow layout. */
+	narrow: [number, number];
+}
+
+const { id, title, desc, wide, narrow } = Astro.props;
+---
+
+<figure class="diagram not-content">
+	<svg class="d-wide" viewBox={`-1 -1 ${wide[0] + 2} ${wide[1] + 2}`} style={`max-width:${wide[0]}px`} role="img" aria-labelledby={`${id}-wide-title ${id}-wide-desc`}>
+		<title id={`${id}-wide-title`}>{title}</title>
+		<desc id={`${id}-wide-desc`}>{desc}</desc>
+		<slot name="wide" />
+	</svg>
+	<svg class="d-narrow" viewBox={`-1 -1 ${narrow[0] + 2} ${narrow[1] + 2}`} style={`max-width:${narrow[0] * 1.15}px`} role="img" aria-labelledby={`${id}-narrow-title ${id}-narrow-desc`}>
+		<title id={`${id}-narrow-title`}>{title}</title>
+		<desc id={`${id}-narrow-desc`}>{desc}</desc>
+		<slot name="narrow" />
+	</svg>
+	<figcaption><slot name="caption" /></figcaption>
+</figure>
+
+<style is:global>
+	.diagram {
+		--d-panel: var(--sl-color-gray-7, var(--sl-color-gray-6));
+		--d-box: var(--sl-color-bg);
+		--d-line: var(--sl-color-gray-3);
+		--d-ink: var(--sl-color-white);
+		--d-ink-soft: var(--sl-color-gray-2);
+		--d-accent: var(--sl-color-accent);
+		--d-accent-ink: var(--sl-color-text-accent);
+		--d-accent-fill: var(--sl-color-accent-low);
+
+		container-type: inline-size;
+		margin: 1.5rem 0;
+		padding: 1.25rem 1rem 1rem;
+		background: var(--d-panel);
+		border: 1px solid var(--sl-color-hairline-light);
+	}
+
+	.diagram svg {
+		display: block;
+		width: 100%;
+		height: auto;
+		margin-inline: auto;
+		font-family: var(--__sl-font);
+	}
+
+	.diagram .d-wide {
+		display: none;
+	}
+
+	@container (min-width: 35rem) {
+		.diagram .d-wide {
+			display: block;
+		}
+		.diagram .d-narrow {
+			display: none;
+		}
+	}
+
+	/* The smallest phones: give the drawing the room, so that its text stays readable. */
+	@media (max-width: 23rem) {
+		.diagram {
+			padding-inline: 0.5rem;
+		}
+	}
+
+	.diagram figcaption {
+		margin-top: 1rem;
+		padding-top: 0.75rem;
+		border-top: 1px solid var(--sl-color-hairline-light);
+		color: var(--d-ink-soft);
+		font-size: var(--sl-text-sm);
+		line-height: 1.55;
+	}
+
+	.diagram figcaption a {
+		color: var(--d-accent-ink);
+	}
+
+	.d-box {
+		fill: var(--d-box);
+		stroke: var(--d-line);
+	}
+	.d-box-accent {
+		fill: var(--d-accent-fill);
+		stroke: var(--d-accent);
+		stroke-width: 1.5;
+	}
+	.d-group {
+		fill: none;
+		stroke: var(--d-accent);
+		stroke-width: 1.5;
+	}
+	.d-arrow path {
+		fill: none;
+		stroke: var(--d-line);
+		stroke-width: 1.5;
+	}
+	.d-arrow polygon {
+		fill: var(--d-line);
+	}
+	.d-arrow-accent path {
+		stroke: var(--d-accent);
+	}
+	.d-arrow-accent polygon {
+		fill: var(--d-accent);
+	}
+	.d-title {
+		fill: var(--d-ink);
+		font-size: 15px;
+		font-weight: 600;
+	}
+	.d-text {
+		fill: var(--d-ink-soft);
+		font-size: 13px;
+	}
+	.d-code {
+		fill: var(--d-ink-soft);
+		font-family: var(--__sl-font-mono);
+		font-size: 12px;
+	}
+	.d-tag {
+		fill: var(--d-accent-ink);
+		font-size: 12px;
+		font-weight: 600;
+	}
+</style>
