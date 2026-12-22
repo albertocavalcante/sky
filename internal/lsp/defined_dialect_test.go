@@ -1,0 +1,303 @@
+package lsp
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+)
+
+const deployDialect = `dialect(name = "deploy", files = ["Deployfile"], syntax = ["top_level_control", "no_set"])
+
+def service(name: str, *, port: int = 80) -> Service:
+    """Start <img src=x> a service."""
+
+def len(x): 
+    """Our own."""
+
+env: Env
+class Env:
+    """The machine."""
+    region: str
+    """Where it is."""
+    path: Path
+class Path:
+    """Paths."""
+    def join(first, /, *parts) -> str: ...
+    up: Env
+`
+
+const deployTable = "[dialect]\ndefinitions = [\"deploy.pyi\"]\n"
+
+// deployProject returns a server and the URI of a file of a project with a dialect file.
+func deployProject(t *testing.T) (s *Server, out *syncBuffer, base, uri string) {
+	t.Helper()
+	t.Setenv("SKY_CONFIG", "")
+	base = t.TempDir()
+	createTestFile(t, base, "deploy.pyi", strings.ReplaceAll(deployDialect, ": \n", ":\n"))
+	createTestFile(t, base, "sky.toml", deployTable)
+	s, out = projectServer(t)
+	return s, out, base, pathToURI(filepath.Join(base, "Deployfile"))
+}
+
+func TestDefinedDialectCompletion(t *testing.T) {
+	s, _, base, uri := deployProject(t)
+	for text, want := range map[string]string{
+		"serv":                  "service",
+		"en":                    "enumerate env", // not env.path
+		"env.":                  "path region",
+		"env.r":                 "region",
+		"env.path.":             "join up",
+		"env.path.up.r":         "region",
+		"En":                    "", // a class is not a name
+		"env.nothing.":          "",
+		"env = 1\nx = env.r":    "",
+		"env = 1\nenv.path.j":   "",
+		"def f(env):\n  env.r":  "",
+		"x = le":                "len",
+		"x = se":                "service", // there is no set
+		"for x in []:\n  servi": "service",
+	} {
+		want := strings.Fields(want)
+		got := labels(complete(t, s, uri, text))
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+	// Another file has none of the names.
+	if got := labels(complete(t, s, pathToURI(filepath.Join(base, "a.star")), "serv")); len(got) != 0 {
+		t.Errorf("a.star: %q", got)
+	}
+}
+
+func hoverAt(t *testing.T, s *Server, uri, text string, line, char int) string {
+	t.Helper()
+	openDoc(s, uri, text)
+	params, err := json.Marshal(protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: uint32(line), Character: uint32(char)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.handleHover(t.Context(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hover, ok := got.(*protocol.Hover)
+	if !ok {
+		return ""
+	}
+	return hover.Contents.Value.(protocol.MarkupContent).Value
+}
+
+func TestDefinedDialectHover(t *testing.T) {
+	s, _, _, uri := deployProject(t)
+	for _, tt := range []struct {
+		text       string
+		line, char int
+		want       string // "" for no hover at all
+	}{
+		{"service()", 0, 2, "service(name: str, *, port: int = 80) -> Service"},
+		{"x = env.region", 0, 5, "env: Env"},
+		{"x = env.region", 0, 9, "env.region: str"},
+		{"x = env.region", 0, 9, "Where it is."},
+		{"x = [env.path.join('a')]", 0, 15, "env.path.join(first, /, *parts) -> str"},
+		{"x = env.path", 0, 9, "env.path: Path"},
+		{"x = env.path", 0, 9, "Paths."},
+		{"x = env.path.up.region", 0, 17, "env.path.up.region: str"},
+		{"len('é', env.region)", 0, 14, "env.region: str"},
+		{"len([])", 0, 1, "Our own."},
+		{"sorted([])", 0, 1, "sorted("}, // from core Starlark
+		{"def f(env):\n    return env.region", 1, 17, ""},
+		{"x = f().region", 0, 10, ""},
+		{"x = env.unknown", 0, 10, ""},
+		{"service = 1\nservice", 1, 2, "service = 1"},
+	} {
+		got := hoverAt(t, s, uri, tt.text, tt.line, tt.char)
+		if !strings.Contains(got, tt.want) || tt.want == "" && got != "" && !strings.HasPrefix(got, "Local binding") {
+			t.Errorf("%q at %d: %q, want %q", tt.text, tt.char, got, tt.want)
+		}
+	}
+	// The description is escaped like a docstring.
+	if got := hoverAt(t, s, uri, "service()", 0, 2); strings.Contains(got, "<img") {
+		t.Errorf("HTML in %q", got)
+	}
+}
+
+func undefinedNames(t *testing.T, s *Server, uri, text string) []string {
+	t.Helper()
+	var found []string
+	for _, d := range s.computeDiagnostics(t.Context(), uri, text) {
+		if d.Code.Value == "undefined" {
+			found = append(found, d.Message)
+		}
+	}
+	return found
+}
+
+func TestDefinedDialectDiagnostics(t *testing.T) {
+	s, _, _, uri := deployProject(t)
+	text := "if env.region:\n    service('a')\nservce(env.regoin, set([]))\n"
+	got := strings.Join(undefinedNames(t, s, uri, text), "\n")
+	for _, want := range []string{"servce", "env.regoin", "undefined: set"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in %q", want, got)
+		}
+	}
+	if strings.Count(got, "undefined") != 3 {
+		t.Errorf("got %q", got)
+	}
+}
+
+// Two projects can use one name for different dialects.
+func TestDefinedDialectsOfTwoProjects(t *testing.T) {
+	s, _, _, first := deployProject(t)
+	other := t.TempDir()
+	createTestFile(t, other, "deploy.pyi", "dialect(name = \"deploy\", files = [\"Deployfile\"])\nother: int\n")
+	createTestFile(t, other, "sky.toml", deployTable)
+	second := pathToURI(filepath.Join(other, "Deployfile"))
+	for range 2 {
+		if got := undefinedNames(t, s, first, "service"); len(got) != 0 {
+			t.Errorf("first: %q", got)
+		}
+		if got := undefinedNames(t, s, second, "x = other\nservice"); len(got) != 1 {
+			t.Errorf("second: %q", got)
+		}
+	}
+}
+
+// A change of the dialect file counts without a change of sky.toml.
+func TestDefinedDialectReload(t *testing.T) {
+	s, out, base, uri := deployProject(t)
+	count := func() int { return len(undefinedNames(t, s, uri, "x = service\ny = later")) }
+	if got := count(); got != 1 {
+		t.Fatalf("at first: %d", got)
+	}
+	createTestFile(t, base, "deploy.pyi", "dialect(name = \"deploy\", files = [\"Deployfile\"])\nservice: int\nlater: int\n")
+	if got := count(); got != 0 {
+		t.Errorf("after a change: %d", got)
+	}
+	createTestFile(t, base, "deploy.pyi", "dialect(name = \"deploy\")\nlater = 1\n")
+	if got := count(); got != 0 {
+		t.Errorf("with a mistake the last valid content does not apply: %d", got)
+	}
+	if got := strings.Join(messages(t, out), "\n"); !strings.Contains(got, "deploy.pyi:2:1: expected later: type") {
+		t.Errorf("messages %q", got)
+	}
+	createTestFile(t, base, "deploy.pyi", "dialect(name = \"deploy\", files = [\"Deployfile\"])\n")
+	if got := count(); got != 2 {
+		t.Errorf("after the repair: %d", got)
+	}
+}
+
+// A dialect file that is missing at first is found when it appears.
+func TestDefinedDialectMissing(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "sky.toml", deployTable)
+	s, out := projectServer(t)
+	uri := pathToURI(filepath.Join(base, "Deployfile"))
+	if got := undefinedNames(t, s, uri, "later"); len(got) != 1 {
+		t.Errorf("without the file: %q", got)
+	}
+	if got := strings.Join(messages(t, out), "\n"); !strings.Contains(got, "deploy.pyi") {
+		t.Errorf("messages %q", got)
+	}
+	createTestFile(t, base, "deploy.pyi", "dialect(name = \"deploy\", files = [\"Deployfile\"])\nlater: int\n")
+	if got := undefinedNames(t, s, uri, "later"); len(got) != 0 {
+		t.Errorf("with the file: %q", got)
+	}
+}
+
+// A name of the dialect replaces the core one also if it is of another kind.
+func TestDefinedDialectReplacesCoreNames(t *testing.T) {
+	s, _, base, uri := deployProject(t)
+	createTestFile(t, base, "deploy.pyi", "dialect(name = \"deploy\", files = [\"Deployfile\"])\nlen: int\n")
+	s.computeDiagnostics(t.Context(), uri, "") // reads the file again
+	if sig := s.getBuiltinSignature("len", uri); sig != nil {
+		t.Errorf("signature of the core function: %+v", sig)
+	}
+	if sig := s.getBuiltinSignature("sorted", uri); sig == nil {
+		t.Error("no signature for sorted")
+	}
+}
+
+// Formatting does not need the names, so a mistake in a dialect file does not stop it.
+func TestFormatWithBrokenDialectFile(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "sky.toml", deployTable+"[[dialect.rules]]\npaths = [\"lib\"]\nuse = \"deploy\"\n")
+	createTestFile(t, base, "deploy.pyi", "x")
+	s, _ := projectServer(t)
+	for name, want := range map[string]filekind.Kind{"BUILD": filekind.KindBUILD, "lib/BUILD": filekind.KindStarlark} {
+		if got, err := s.formatKind(pathToURI(filepath.Join(base, filepath.FromSlash(name)))); err != nil || got != want {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+}
+
+// The editor decides in the same order as the commands: a definition wins over project
+// files such as .buckconfig and is certain, and other files still go by those.
+func TestDefinedDialectAndMarkers(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	for name, text := range map[string]string{
+		"deploy.pyi": "dialect(name = \"deploy\", files = [\"*.bzl\", \"BUCK\", \"PACKAGE\"])\nregion: str\n", "sky.toml": deployTable,
+		".buckconfig": "", "both/.buckconfig": "", "both/MODULE.bazel": "",
+	} {
+		createTestFile(t, base, name, text)
+	}
+	s, _ := projectServer(t)
+	for name, want := range map[string]classifier.Classification{
+		"a.bzl":      {Dialect: "deploy", Reason: classifier.Reason{By: "definition"}},
+		"both/a.bzl": {Dialect: "deploy", Reason: classifier.Reason{By: "definition"}},
+		"BUCK":       {Dialect: "deploy", Reason: classifier.Reason{By: "definition"}},
+		"PACKAGE":    {Dialect: "deploy", Reason: classifier.Reason{By: "definition"}},
+		"BUCK_TREE":  {Dialect: "buck2", Reason: classifier.Reason{By: "marker"}},
+		"BUILD":      {Dialect: "buck2", Reason: classifier.Reason{By: "marker"}},
+		"both/BUILD": {Dialect: "bazel", Reason: classifier.Reason{By: "name"}, Unsure: true},
+	} {
+		got := classify(s.classifier, filepath.Join(base, filepath.FromSlash(name)))
+		if got.Dialect != want.Dialect || got.Reason.By != want.Reason.By || got.Unsure != want.Unsure {
+			t.Errorf("%s: %+v, want %+v", name, got, want)
+		}
+	}
+	for _, name := range []string{"a.bzl", "both/a.bzl", "BUCK", "PACKAGE"} {
+		if got := undefinedNames(t, s, pathToURI(filepath.Join(base, filepath.FromSlash(name))), "x = region\ny = rule\n"); len(got) != 1 || !strings.Contains(got[0], "rule") {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// Project files such as .buckconfig also count where the table gives no answer, because
+// a dialect file has a mistake or the configuration is in Starlark.
+func TestMarkersBesideOtherConfigs(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"broken dialect file": {"sky.toml": deployTable, "deploy.pyi": "x"},
+		"config.sky":          {"config.sky": "def configure():\n    return {}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SKY_CONFIG", "")
+			base := t.TempDir()
+			createTestFile(t, base, ".buckconfig", "")
+			for file, text := range files {
+				createTestFile(t, base, file, text)
+			}
+			s, _ := projectServer(t)
+			path := filepath.Join(base, "BUILD")
+			if got, err := s.formatKind(pathToURI(path)); err != nil || got != filekind.KindBUCK {
+				t.Errorf("formatted as %q, %v", got, err)
+			}
+			if got := classify(s.classifier, path); got.Dialect != "buck2" || got.Reason.By != "marker" {
+				t.Errorf("classified as %+v", got)
+			}
+		})
+	}
+}

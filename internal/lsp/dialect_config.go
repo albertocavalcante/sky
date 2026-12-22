@@ -14,6 +14,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectfile"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
@@ -22,10 +23,18 @@ import (
 // projectDialects classifies each file by the [dialect] table that applies to its
 // directory, like skylint and skycheck, except that it never runs a Starlark config.
 type projectDialects struct {
-	*configCache[*choice.Classifier]
+	*configCache[projectClassifier]
 	names   *choice.Classifier // for documents that are not on this file system
 	markers *choice.Markers
 }
+
+// projectClassifier is a classifier with the dialect files that it was made from.
+type projectClassifier struct {
+	*choice.Classifier
+	files fileStates
+}
+
+func (c projectClassifier) readFiles() fileStates { return c.files }
 
 var _ classifier.Classifier = projectDialects{}
 
@@ -42,10 +51,10 @@ func NewProjectServer(onExit func(), provider builtins.Provider, logger *log.Log
 		return nil, err
 	}
 	dialects := projectDialects{names: names, markers: markers}
-	dialects.configCache = newConfigCache(defaults, findDialects, func(source lintconfig.Source) (*choice.Classifier, error) {
+	dialects.configCache = newConfigCache(projectClassifier{defaults, nil}, findDialects, func(source lintconfig.Source) (projectClassifier, error) {
 		return loadDialects(source, markers)
 	}, dialectProblem)
-	dialects.doubt = (*choice.Classifier).Unsure
+	dialects.doubt = func(c projectClassifier) projectClassifier { return projectClassifier{c.Unsure(), c.files} }
 	s := NewServerWithDialectAndLogger(onExit, dialects, provider, logger)
 	s.dialects = &dialects
 	return s, nil
@@ -72,6 +81,9 @@ func (s *Server) formatKind(uri string) (filekind.Kind, error) {
 		return choice.FormatKind(classify(s.dialects.names, name)), nil
 	}
 	found := s.dialects.lookup(filepath.Dir(name))
+	if input := (*inputError)(nil); errors.As(found.err, &input) && input.kinds != nil {
+		return choice.FormatKind(classify(input.kinds, name)), nil
+	}
 	// skyfmt also goes on beside a Starlark config, which it does not run.
 	if found.err != nil && (!isStarlarkConfig(found.key) || errors.Is(found.err, fs.ErrNotExist)) {
 		return "", found.err
@@ -85,7 +97,7 @@ func isStarlarkConfig(path string) bool {
 }
 
 // forDir also looks for marker files again, because not every editor reports them.
-func (p projectDialects) forDir(dir string) (*choice.Classifier, string) {
+func (p projectDialects) forDir(dir string) (projectClassifier, string) {
 	p.markers.Forget()
 	return p.configCache.forDir(dir)
 }
@@ -94,6 +106,11 @@ func (p projectDialects) forDir(dir string) (*choice.Classifier, string) {
 func (p projectDialects) forget() {
 	p.markers.Forget()
 	p.configCache.forget()
+}
+
+// definedFor implements dialectDefiner.
+func (p projectDialects) definedFor(path string) *dialectfile.Set {
+	return p.stored(filepath.Dir(path)).Defined()
 }
 
 // SupportsDialect implements classifier.Classifier.
@@ -114,27 +131,48 @@ func findDialects(dir string) (lintconfig.Source, error) {
 
 var errDialectsNotRead = errors.New("the dialects are in a Starlark configuration")
 
-func loadDialects(source lintconfig.Source, markers *choice.Markers) (*choice.Classifier, error) {
+func loadDialects(source lintconfig.Source, markers *choice.Markers) (none projectClassifier, _ error) {
 	config, err := skyconfig.LoadStaticConfig(source.Path)
 	if errors.Is(err, skyconfig.ErrStarlarkConfig) {
 		if choice.MentionsDialect(source.Path) {
-			return nil, errDialectsNotRead
+			return none, errDialectsNotRead
 		}
-		return choice.New("", skyconfig.DialectConfig{}, "", markers)
+		names, err := choice.New("", skyconfig.DialectConfig{}, "", markers)
+		return projectClassifier{Classifier: names}, err
 	}
 	if err != nil {
-		return nil, err
+		return none, err
 	}
-	return choice.New("", config.Dialect, source.Path, markers)
+	var paths []string
+	for _, name := range config.Dialect.Definitions[:min(len(config.Dialect.Definitions), maxWatchedInputs)] {
+		if local, err := filepath.Localize(name); err == nil {
+			paths = append(paths, filepath.Join(filepath.Dir(source.Path), local))
+		}
+	}
+	files := statFiles(paths)
+	names, err := choice.New("", config.Dialect, source.Path, markers)
+	if err != nil {
+		// Like skyfmt, the formatter does not need the names of the dialects.
+		kinds, _, kindsErr := choice.NewForKinds("", config.Dialect, source.Path, markers)
+		if kindsErr != nil {
+			kinds = nil
+		}
+		return none, &inputError{err, files, kinds}
+	}
+	return projectClassifier{names, files}, nil
 }
+
+// maxWatchedInputs is more than the dialect files that a project can have.
+const maxWatchedInputs = 64
 
 // dialectProblem tells the user why the dialects of a config do not apply.
 func dialectProblem(path string, err error, kept bool) string {
+	input := new(inputError)
 	switch {
 	case errors.Is(err, errDialectsNotRead):
 		return fmt.Sprintf("Sky does not run Starlark configurations in the editor, so it does not use the dialects of %s and goes by the file names. "+
 			"To use the same dialects everywhere, replace that file by a sky.toml.", path)
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrNotExist) && !errors.As(err, &input):
 		if os.Getenv(skyconfig.EnvConfig) == "" {
 			return "" // the file was removed after the search
 		}

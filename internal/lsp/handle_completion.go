@@ -13,6 +13,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectnames"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
 )
@@ -61,8 +62,9 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 	if dotIdx := strings.LastIndex(prefix, "."); dotIdx >= 0 {
 		moduleName := prefix[:dotIdx]
 		memberPrefix := prefix[dotIdx+1:]
-		if i := slices.IndexFunc(modules, func(m builtins.TypeDef) bool { return m.Name == moduleName }); i >= 0 && !bound(moduleName) {
-			items = getModuleMemberCompletions(modules[i], memberPrefix)
+		root, _, _ := strings.Cut(moduleName, ".")
+		if module, ok := s.moduleOf(docURI, modules, moduleName); ok && !bound(root) {
+			items = getModuleMemberCompletions(module, memberPrefix)
 		}
 	} else {
 		// Complete keywords, builtins, and document symbols
@@ -185,7 +187,8 @@ func keywordCompletionsFiltered(prefix string, providerItems []protocol.Completi
 // Uses dialect/kind detection based on the document URI to return appropriate builtins.
 func (s *Server) getProviderBuiltinCompletions(prefix string, uri string) []protocol.CompletionItem {
 	// Fall back to hardcoded builtins if no provider
-	if s.builtins == nil {
+	provider := s.providerFor(uri)
+	if provider == nil {
 		return getBuiltinCompletions(prefix)
 	}
 
@@ -193,7 +196,7 @@ func (s *Server) getProviderBuiltinCompletions(prefix string, uri string) []prot
 	dialect, kind := s.getDialectAndKind(uri)
 
 	// Get builtins from provider for this dialect/kind
-	b, err := s.builtins.Builtins(dialect, kind)
+	b, err := provider.Builtins(dialect, kind)
 	if err != nil {
 		// Fall back to hardcoded on error
 		return getBuiltinCompletions(prefix)
@@ -253,12 +256,25 @@ func formatFunctionDetail(fn builtins.Signature) string {
 
 // documentModules returns the modules the provider predeclares for uri.
 func (s *Server) documentModules(uri string) []builtins.TypeDef {
-	provider, ok := s.builtins.(builtins.ModuleProvider)
+	provider, ok := s.providerFor(uri).(builtins.ModuleProvider)
 	if !ok {
 		return nil
 	}
 	dialect, kind := s.getDialectAndKind(uri)
 	return provider.Modules(dialect, kind)
+}
+
+// moduleOf returns the module with this name. In a dialect file, a module can contain
+// others, such as "os.path".
+func (s *Server) moduleOf(uri string, modules []builtins.TypeDef, name string) (builtins.TypeDef, bool) {
+	if d, ok := s.definedDialect(uriToPath(uri)); ok {
+		return dialectnames.Module(d.names, name)
+	}
+	i := slices.IndexFunc(modules, func(m builtins.TypeDef) bool { return m.Name == name })
+	if i < 0 {
+		return builtins.TypeDef{}, false
+	}
+	return modules[i], true
 }
 
 func getModuleCompletions(modules []builtins.TypeDef, prefix string, bound func(string) bool) []protocol.CompletionItem {

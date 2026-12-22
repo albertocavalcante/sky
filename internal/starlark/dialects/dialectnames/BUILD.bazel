@@ -2,7 +2,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "dialectnames",
-    srcs = ["dialectnames.go"],
+    srcs = [
+        "dialectnames.go",
+        "editor.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects/dialectnames",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -15,7 +18,10 @@ go_library(
 
 go_test(
     name = "dialectnames_test",
-    srcs = ["dialectnames_test.go"],
+    srcs = [
+        "dialectnames_test.go",
+        "editor_test.go",
+    ],
     embed = [":dialectnames"],
     deps = [
         "//internal/starlark/builtins",

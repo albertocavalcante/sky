@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
 )
@@ -38,7 +37,7 @@ func TestConfigReplacedByFIFO(t *testing.T) {
 			go func() { defer close(done); s.lintDrivers.forDir(base) }()
 		} else {
 			load := s.dialects.load
-			s.dialects.load = func(source lintconfig.Source) (*choice.Classifier, error) { swap(); return load(source) }
+			s.dialects.load = func(source lintconfig.Source) (projectClassifier, error) { swap(); return load(source) }
 			go func() { defer close(done); s.getDialectAndKind(pathToURI(filepath.Join(base, "a.bzl"))) }()
 		}
 		select {

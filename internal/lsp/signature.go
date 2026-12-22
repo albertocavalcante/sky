@@ -497,12 +497,13 @@ func lineCharToOffset(content string, line, char int) int {
 // method signatures from TypeDef.Methods. Example: getBuiltinMethodSignature("list", "append")
 // would return the signature for list.append().
 func (s *Server) getBuiltinSignature(name string, uri string) *builtins.Signature {
-	if s.builtins == nil {
+	provider := s.providerFor(uri)
+	if provider == nil {
 		return nil
 	}
 
 	dialect, kind := s.getDialectAndKind(uri)
-	b, err := s.builtins.Builtins(dialect, kind)
+	b, err := provider.Builtins(dialect, kind)
 	if err != nil {
 		return nil
 	}

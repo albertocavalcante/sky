@@ -46,6 +46,15 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 		return nil, nil
 	}
 
+	defined, isDefined := s.definedDialect(path)
+	if isDefined {
+		if name, at := memberAt(file, doc.lineIndex(), word, p.Position); at != nil {
+			if text := defined.hover(name); text != "" {
+				return markdownHover(text, *at), nil
+			}
+		}
+	}
+
 	target, local, occurrence := bindingAt(file, doc.lineIndex(), word, p.Position)
 	if occurrence == nil {
 		return nil, nil
@@ -56,7 +65,10 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 		markdown = localBindingHover(file, target, word)
 	}
 	// Even undocumented bindings (for example, imports) shadow builtins.
-	if target == nil && s.builtins != nil {
+	if target == nil && isDefined {
+		markdown = defined.hover(word)
+	}
+	if target == nil && markdown == "" && s.builtins != nil {
 		markdown = s.getBuiltinHover(word, p.TextDocument.Uri)
 	}
 
@@ -92,13 +104,17 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 		return nil, nil // No documentation found
 	}
 
+	return markdownHover(markdown, *occurrence), nil
+}
+
+func markdownHover(markdown string, at protocol.Range) *protocol.Hover {
 	return &protocol.Hover{
-		Range: *occurrence,
+		Range: at,
 		Contents: protocol.Or_ArrMarkedString_MarkedString_MarkupContent{Value: protocol.MarkupContent{
 			Kind:  protocol.MarkupKindMarkdown,
 			Value: markdown},
 		},
-	}, nil
+	}
 }
 
 // A declaration describes the binding, not its value after reassignment.
@@ -207,7 +223,7 @@ func (s *Server) getBuiltinHover(word string, uri string) string {
 	// Get dialect and file kind from URI
 	dialect, kind := s.getDialectAndKind(uri)
 
-	b, err := s.builtins.Builtins(dialect, kind)
+	b, err := s.providerFor(uri).Builtins(dialect, kind)
 	if err == nil {
 		if hover := formatBuiltinHover(b, word); hover != "" {
 			return hover
@@ -250,6 +266,21 @@ func formatBuiltinFunctionHover(fn builtins.Signature) string {
 
 	// Signature
 	b.WriteString("```python\n")
+	b.WriteString(signatureText(fn))
+	b.WriteString("\n```\n\n")
+
+	// Documentation
+	if fn.Doc != "" {
+		b.WriteString(fn.Doc)
+		b.WriteString("\n")
+	}
+
+	return b.String()
+}
+
+// signatureText writes a signature as in Starlark, on one line.
+func signatureText(fn builtins.Signature) string {
+	var b strings.Builder
 	b.WriteString(fn.Name)
 	b.WriteString("(")
 	for i, p := range fn.Params {
@@ -277,14 +308,6 @@ func formatBuiltinFunctionHover(fn builtins.Signature) string {
 		b.WriteString(" -> ")
 		b.WriteString(fn.ReturnType)
 	}
-	b.WriteString("\n```\n\n")
-
-	// Documentation
-	if fn.Doc != "" {
-		b.WriteString(fn.Doc)
-		b.WriteString("\n")
-	}
-
 	return b.String()
 }
 
