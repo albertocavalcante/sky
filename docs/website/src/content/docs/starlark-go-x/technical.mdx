@@ -51,20 +51,19 @@ def abs(x):
     return x
 ```
 
-Compiles to (simplified):
+Compiles to this. The numbers are byte offsets, which is what `pc` counts:
 
 ```
 abs:
-  0: LOCAL 0        # load x
-  1: CONSTANT 0     # load 0
-  2: LT             # x < 0
-  3: CJMP 7         # if true, jump to 7  ← OnBranch fires here
-  4: LOCAL 0        # load x
-  5: RETURN         # return x
-  6: JMP 9          # skip else branch
-  7: LOCAL 0        # load x
-  8: UMINUS         # negate
-  9: RETURN         # return -x
+   0: local x
+   2: constant 0
+   4: lt
+   5: cjmp 13       # if x < 0, jump to 13  ← OnBranch fires here
+  10: local x
+  12: return        # return x
+  13: local x
+  15: uminus
+  16: return        # return -x
 ```
 
 ## Hook Implementation Details
@@ -73,16 +72,7 @@ abs:
 
 **Location**: `starlark/interp.go` in the main interpreter loop
 
-**Implementation**:
-```go
-// Before each instruction
-fr.pc = pc
-if thread.OnExec != nil {
-    thread.OnExec(fn, pc)
-}
-op := compile.Opcode(code[pc])
-// ... execute instruction
-```
+**Implementation**: [`interp.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/interp.go#L134-L143), in the revision that Sky uses
 
 **Key Points**:
 - Fires **before** each bytecode instruction
@@ -107,31 +97,20 @@ thread.OnExec = func(fn *starlark.Function, pc uint32) {
 
 **Location**: `starlark/interp.go` at `case compile.CJMP`
 
-**Implementation**:
-```go
-case compile.CJMP:
-    cond := stack[sp-1].Truth()
-    taken := bool(cond)
-    if taken {
-        pc = arg  // jump to target
-    }
-    sp--
-    if thread.OnBranch != nil {
-        thread.OnBranch(fn, fr.pc, taken)
-    }
-```
+**Implementation**: [`interp.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/interp.go#L563-L582)
 
 **Key Points**:
 - Fires **after** the branch decision is made
 - `taken=true` means the condition was truthy (branch taken)
 - `taken=false` means the condition was falsy (fall through)
+- For `if not x`, `taken` reports `x`, because the compiler removes the `not`
 - `fr.pc` points to the CJMP instruction itself
 
 **What Generates CJMP**:
 - `if` / `elif` conditions
-- `while` conditions (if enabled in dialect)
-- `and` short-circuit (jumps if first operand is falsy)
-- `or` short-circuit (jumps if first operand is truthy)
+- `while` conditions (an extension of starlark-go, off by default)
+- `and` short-circuit (jumps to the second operand if the first is truthy)
+- `or` short-circuit (jumps past the second operand if the first is truthy)
 - Ternary `x if cond else y`
 - Comprehension filters `[x for x in items if cond]`
 
@@ -139,38 +118,13 @@ case compile.CJMP:
 
 **Location**: `starlark/interp.go` in `CallInternal`
 
-**Implementation**:
-```go
-func (fn *Function) CallInternal(thread *Thread, args Tuple, kwargs []Tuple) (Value, error) {
-    // ... argument binding ...
-
-    var result Value
-
-    // Notify function entry
-    if thread.OnFunctionEnter != nil {
-        thread.OnFunctionEnter(fn)
-    }
-
-    defer func() {
-        // Notify function exit (captures result by reference)
-        if thread.OnFunctionExit != nil {
-            thread.OnFunctionExit(fn, result)
-        }
-        // ... cleanup ...
-    }()
-
-    // ... interpreter loop ...
-    // result is set when RETURN executes
-
-    return result, err
-}
-```
+**Implementation**: [`interp.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/interp.go#L108-L130). The exit hook runs in its own `defer`
 
 **Key Points**:
 - `OnFunctionEnter` fires after argument binding, before execution
 - `OnFunctionExit` fires on all exit paths (return, error, panic)
 - The `<toplevel>` pseudo-function also triggers these hooks
-- `result` may be `nil` if the function raised an error
+- `result` is `nil` if the function did not finish because of an error or a panic. A function without `return` gives `None`
 
 **Profiling Use Case**:
 ```go
@@ -196,25 +150,12 @@ thread.OnFunctionExit = func(fn *starlark.Function, result starlark.Value) {
 
 **Location**: `starlark/interp.go` at `case compile.ITERJMP`
 
-**Implementation**:
-```go
-case compile.ITERJMP:
-    iter := iterstack[len(iterstack)-1]
-    continued := iter.Next(&stack[sp])
-    if continued {
-        sp++  // push next element
-    } else {
-        pc = arg  // jump to end of loop
-    }
-    if thread.OnIteration != nil {
-        thread.OnIteration(fn, fr.pc, continued)
-    }
-```
+**Implementation**: [`interp.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/interp.go#L427-L439)
 
 **Key Points**:
 - Fires **after** each iteration decision
 - `continued=true` means the loop has another element
-- `continued=false` means the loop is exhausted (exits)
+- `continued=false` means the loop is exhausted. A loop that ends with `break` or `return` does not report it
 - Empty loops (`for x in []`) fire once with `continued=false`
 - Useful for detecting loops that execute 0, 1, or N times
 
@@ -280,10 +221,7 @@ thread.OnExec = func(fn *starlark.Function, pc uint32) {
 
 ```go
 type Thread struct {
-    Name       string
-    Print      func(thread *Thread, msg string)
-    Load       func(thread *Thread, module string) (StringDict, error)
-    OnMaxSteps func(thread *Thread)
+    // ... fields of starlark-go ...
 
     // Coverage hooks (our additions)
     OnExec          func(fn *Function, pc uint32)
@@ -292,29 +230,12 @@ type Thread struct {
     OnFunctionExit  func(fn *Function, result Value)
     OnIteration     func(fn *Function, pc uint32, continued bool)
 
-    Steps, maxSteps uint64
-    // ... other fields
+    // ...
 }
 ```
 
-Each hook is a function pointer (8 bytes on 64-bit systems). When `nil`, the hook has zero runtime cost (single pointer comparison).
+The full struct is in [`eval.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/eval.go#L31-L111). Each hook is a function value (8 bytes on 64-bit systems). When it is `nil`, the cost is one pointer comparison at each place that could call it.
 
 ## Files Modified
 
-| File | Changes |
-|------|---------|
-| `starlark/eval.go` | Thread struct with hook fields |
-| `starlark/interp.go` | Hook invocations in interpreter loop |
-| `starlark/value.go` | `PositionAt` method on Function |
-| `starlark/eval_test.go` | Tests for all hooks |
-
-## Diff Summary
-
-```
-trunk vs upstream (google/starlark-go):
-  starlark/eval.go      | +25 lines (hook fields)
-  starlark/interp.go    | +40 lines (hook invocations)
-  starlark/value.go     | +8 lines (PositionAt method)
-  starlark/eval_test.go | +400 lines (tests)
-  syntax/*.go           | +223 lines (type annotations)
-```
+The fork keeps the list of its changes in [`fork/manifest.json`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/fork/manifest.json). The hooks are in `starlark/eval.go`, `starlark/interp.go` and `starlark/value.go`. Other changes, such as parsing type annotations in `syntax/`, are not part of the hooks.

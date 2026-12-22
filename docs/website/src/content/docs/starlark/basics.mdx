@@ -50,9 +50,11 @@ person = {
     "languages": ["Python", "Go"],
 }
 
-# Sets (via dict keys)
+# Unique values, with the keys of a dict
 unique = {x: True for x in [1, 2, 2, 3]}.keys()  # [1, 2, 3]
 ```
+
+The spec also has [`set()`](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3595), as in `set([1, 2, 2, 3])`. It is off by default in starlark-go, and Bazel has it since 8.1: see [Language Differences](/sky/starlark/implementations/#language-differences).
 
 ## Functions
 
@@ -171,10 +173,10 @@ name.replace("ark", "fish")  # "Starlfish"
 
 ```starlark
 # Load symbols from another file
-load("//lib:utils.star", "helper", "CONSTANT")
+load("//lib:utils.bzl", "helper", "CONSTANT")
 
 # Load with alias
-load("//lib:math.star", my_add = "add")
+load("//lib:math.bzl", my_add = "add")
 
 # Use loaded symbols
 result = helper()
@@ -182,8 +184,10 @@ value = CONSTANT
 sum = my_add(1, 2)
 ```
 
+The host decides [what the first string means](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3130-L3131). The ones above are labels, as in Bazel, which [loads only `.bzl` and `.scl` files](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/skyframe/BzlLoadFunction.java#L983).
+
 <Aside>
-Unlike Python's `import`, Starlark's `load()` executes at parse time and only imports specific symbols.
+Unlike Python's `import`, `load()` binds only the names that it lists. The spec says that it [takes effect during execution](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3133-L3137), and typically runs the other file once and keeps the result.
 </Aside>
 
 ## Structs

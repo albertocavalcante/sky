@@ -191,18 +191,22 @@ log(LogLevel("info"), "Server started")
 
 Types can be checked at different times:
 
-1. **Runtime** - As functions execute (most common)
-2. **Static analysis** - Without execution (tooling)
-3. **Compile time** - During loading (build systems)
+1. **At run time**, when a function is called: [starlark-rust](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/docs/types.md?plain=1), if the host turns annotations on
+2. **Before running**: an experiment in starlark-rust, and in Bazel 9 with a flag that is [off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37)
+3. **Not at all**: Bazel, unless that flag is on
 
 ```starlark
-# Runtime checking: error raised when called with wrong type
+# An extension: starlark-rust and Bazel accept it, the spec and starlark-go do not
 def square(n: int) -> int:
     return n * n
 
 square(5)      # OK: returns 25
-square("5")    # Runtime error: expected int, got str
+square("5")
+# starlark-rust: Value `5` of type `string` does not match the type annotation `int`
+# Bazel 9.4.0:   unsupported binary operation: string * string
 ```
+
+Bazel did not check the annotation: the error comes from the multiplication (run with the interpreter of 9.4.0). The message of starlark-rust has the form that its [documentation shows](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark/src/lib.rs#L210); it was not run.
 
 ## Best Practices
 

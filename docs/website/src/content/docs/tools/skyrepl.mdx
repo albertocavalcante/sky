@@ -51,8 +51,8 @@ When started without arguments, skyrepl enters interactive mode:
 
 ```
 $ skyrepl
-skyrepl v0.1.0 (Starlark REPL)
-Type expressions to evaluate. Use Ctrl-D to exit.
+skyrepl <version> (Starlark REPL)
+Type expressions to evaluate. Use Ctrl-D or exit() to exit.
 Built-in modules: json, math, time
 
 >>> 1 + 1
@@ -128,12 +128,12 @@ skyrepl includes three built-in modules from the starlark-go standard library:
 
 ```starlark
 >>> time.now()
-time.time(2024-01-15T10:30:00Z)
+2024-01-15 10:30:00.123456 +0000 UTC
 >>> t = time.parse_time("2024-01-15T10:30:00Z")
 >>> t.year
 2024
 >>> time.parse_duration("1h30m")
-time.duration(1h30m0s)
+1h30m0s
 ```
 
 | Function | Description |
@@ -167,7 +167,7 @@ Use `-showenv` to see all defined variables after execution:
 $ skyrepl -showenv script.star
 Hello, World!
 greet = <function greet>
-message = Hello, World!
+message = "Hello, World!"
 ```
 
 ## Preloading Files
@@ -255,7 +255,7 @@ Enabling recursion allows unbounded loops. Be careful with recursive functions t
 >>> duration = time.parse_duration("24h")
 >>> # Time arithmetic works with the time module
 >>> start
-time.time(2024-01-01T00:00:00Z)
+2024-01-01 00:00:00 +0000 UTC
 ```
 
 ### Building Configuration

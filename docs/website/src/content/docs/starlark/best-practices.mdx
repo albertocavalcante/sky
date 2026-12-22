@@ -11,49 +11,59 @@ Performance tips, memory optimization, and coding patterns for writing efficient
 
 ## Memory Management
 
-Starlark uses garbage collection, but GC only runs between top-level statements—not inside function calls. This means memory can accumulate during execution.
+In Buck2, garbage collection runs [only between top-level statements](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/users/faq/starlark_peak_mem.md?plain=1#L13-L17), not inside function calls. So memory can build up during a long call. starlark-go and Bazel use the garbage collectors of Go and Java.
+
+The samples on this page use placeholders, such as `process`, for your own functions. Loops are inside a function, because the spec has [no `for` at top level](/sky/starlark/implementations/#language-differences).
 
 ### Avoid Allocations in Loops
 
 ```starlark
 # Bad: allocates memory on every iteration
-for target in huge_target_list:
-    result = memory_intensive_function(x, y)
-    process(target, result)
+def process_all_slow(targets, x, y):
+    for target in targets:
+        result = memory_intensive_function(x, y)
+        process(target, result)
 
 # Good: hoist allocation outside the loop
-result = memory_intensive_function(x, y)
-for target in huge_target_list:
-    process(target, result)
+def process_all(targets, x, y):
+    result = memory_intensive_function(x, y)
+    for target in targets:
+        process(target, result)
 ```
 
 ### Process Data Incrementally
 
 ```starlark
 # Bad: stores all targets in memory
-targets = generate_all_targets(n)
-for target in targets:
-    process(target)
+def run_all_at_once(n):
+    targets = generate_all_targets(n)
+    for target in targets:
+        process(target)
 
 # Good: process as you generate
-for i in range(n):
-    target = generate_target(i)
-    process(target)
+def run_one_by_one(n):
+    for i in range(n):
+        target = generate_target(i)
+        process(target)
 ```
 
 ### Beware of dict.items() and dict.keys()
 
-These methods allocate a new list on every call:
+These methods [allocate a new list on every call](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/users/faq/starlark_peak_mem.md?plain=1#L126-L146). A single loop calls `items()` once, so this matters only when the loop itself runs again and again:
 
 ```starlark
-# Bad: allocates a new list each iteration if called in loop
-for key, value in config.items():  # Allocates!
-    process(key, value)
+# Bad: a new list for every target
+def apply_slow(targets, config):
+    for target in targets:
+        for key, value in config.items():
+            process(target, key, value)
 
-# Good: cache the items if iterating multiple times
-items = config.items()
-for key, value in items:
-    process(key, value)
+# Good: one list for all targets, if config does not change in the loop
+def apply(targets, config):
+    items = config.items()
+    for target in targets:
+        for key, value in items:
+            process(target, key, value)
 ```
 
 ### Avoid Large Data Structures
@@ -61,9 +71,9 @@ for key, value in items:
 ```starlark
 # Bad: creates a billion-element list
 million = [1 for i in range(1 << 20)]
-billion = million * (1 << 10)  # 1GB+ memory!
+billion = million * (1 << 10)  # starlark-go refuses this: "excessive repeat"
 
-# Good: process in chunks or use generators
+# Good: process one range at a time (Starlark has no generators)
 def process_range(start, end):
     for i in range(start, end):
         process(i)
@@ -75,7 +85,7 @@ def process_range(start, end):
 
 ```starlark
 # Bad: processes all items even when one fails
-def validate_all(items):
+def validate_all_slow(items):
     errors = []
     for item in items:
         if not is_valid(item):
@@ -94,7 +104,7 @@ def validate_all(items):
 
 ```starlark
 # Bad: O(n) lookup
-def find_by_name(items, name):
+def find_by_name_slow(items, name):
     for item in items:
         if item.name == name:
             return item
@@ -113,31 +123,33 @@ def find_by_name(name):
 def get_config():
     return expensive_computation()
 
-for target in targets:
-    cfg = get_config()  # Called N times!
-    process(target, cfg)
+def configure_all_slow(targets):
+    for target in targets:
+        cfg = get_config()  # Called N times!
+        process(target, cfg)
 
 # Good: compute once
-config = expensive_computation()
-for target in targets:
-    process(target, config)
+def configure_all(targets):
+    config = expensive_computation()
+    for target in targets:
+        process(target, config)
 ```
 
 ## Code Organization
 
 ### Keep Build Files Simple
 
-Build files (BUCK, BUILD.bazel) should be declarative:
+Build files are declarative: `for` and `if` statements are an error in [Bazel's `BUILD` files](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/DotBazelFileSyntaxChecker.java) and in [Buck2's `BUCK` files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L29-L39). The samples in this section are for Buck2; Bazel has [`py_library`](https://github.com/bazel-contrib/rules_python) instead of `python_library`.
 
 ```starlark
-# Good: simple, declarative
+# BUCK
 python_library(
     name = "mylib",
     srcs = glob(["*.py"]),
     deps = [":utils"],
 )
 
-# Avoid: complex logic in build files
+# Not allowed in a build file:
 # for x in some_list:
 #     if condition(x):
 #         python_library(...)
@@ -145,22 +157,22 @@ python_library(
 
 ### Move Logic to .bzl Files
 
-Complex logic belongs in separate `.bzl` files:
+Complex logic belongs in separate `.bzl` files. There, Buck2's rules are [called as `native.<rule>`](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/rule_authors/custom_macros.md?plain=1#L25-L26):
 
 ```starlark
 # macros.bzl
 def my_python_library(name, srcs, deps = []):
     """Wrapper with team defaults."""
-    python_library(
+    native.python_library(
         name = name,
         srcs = srcs,
         deps = deps + ["//common:base"],
-        visibility = ["//..."],
+        visibility = ["PUBLIC"],
     )
 ```
 
 ```starlark
-# BUCK or BUILD.bazel
+# BUCK
 load("//tools:macros.bzl", "my_python_library")
 
 my_python_library(
@@ -211,19 +223,19 @@ def create_library(name, srcs, deps = None):
         fail("deps must be a list, got: " + type(deps))
 
     # Proceed with valid inputs
-    native.library(name = name, srcs = srcs, deps = deps)
+    my_library(name = name, srcs = srcs, deps = deps)  # placeholder for your rule
 ```
 
 ## Profiling
 
-Build systems like Buck2 offer profiling to identify bottlenecks:
+Buck2 has [profilers](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/docs/rule_authors/optimization.md?plain=1#L25-L60) to find bottlenecks. The output path is a directory:
 
 ```bash
 # Profile loading phase
-buck2 profile loading --mode=heap-summary-allocated -o profile.csv //path:target
+buck2 profile loading --mode=heap-summary-allocated -o heap-summary //path:
 
 # Profile analysis phase
-buck2 profile analysis --mode=heap-summary-allocated -o profile.csv //path:target
+buck2 profile analysis --mode=heap-summary-allocated -o heap-summary //path:target
 ```
 
 ### Profiling Modes
@@ -231,12 +243,12 @@ buck2 profile analysis --mode=heap-summary-allocated -o profile.csv //path:targe
 | Mode | Description |
 |------|-------------|
 | `heap-summary-allocated` | Time and allocations per function |
-| `heap-summary-retained` | Memory retained after freezing |
+| `heap-summary-retained` | Memory retained after freezing. [Not for loading](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_client/src/commands/profile.rs#L120-L122), only for analysis |
 | `time-flame` | Flamegraph of time spent |
 | `statement` | Time per statement |
 
 <Aside type="tip">
-For `skytest`, use the `-v` flag for verbose output and timing information.
+For `skytest`, use `-v` for verbose output and `-duration` for the time of each test.
 </Aside>
 
 ## Common Pitfalls
@@ -260,7 +272,7 @@ For `skytest`, use the `-v` flag for verbose output and timing information.
 
 1. **Minimize allocations in loops** - Hoist computations outside
 2. **Process incrementally** - Don't build huge intermediate structures
-3. **Cache dict.items()** - It allocates on every call
+3. **Cache dict.items()** - It allocates on every call, so keep the list if a loop runs many times
 4. **Fail fast** - Validate early, return early
 5. **Use dicts for lookups** - O(1) vs O(n)
 6. **Keep build files simple** - Move logic to .bzl files

@@ -13,15 +13,15 @@ This page tracks the current status of starlark-go-x, what's been accomplished, 
 
 ### Implemented Features <Badge text="Complete" variant="success" />
 
-| Feature | Status | Branch | Description |
-|---------|--------|--------|-------------|
-| OnExec | ✅ Done | `coverage-hooks` | Line coverage instrumentation |
-| OnBranch | ✅ Done | `branch-coverage` | Branch coverage (if/else, and/or) |
-| OnFunctionEnter | ✅ Done | `function-coverage` | Function entry tracking |
-| OnFunctionExit | ✅ Done | `function-coverage` | Function exit + return value |
-| OnIteration | ✅ Done | `loop-coverage` | For-loop iteration tracking |
-| PositionAt | ✅ Done | `coverage-hooks` | Map PC to source position |
-| Type Annotations | ✅ Done | `type-hints` | Parse Python-style type hints. Not for upstream until the Starlark spec has them |
+| Feature | Status | Description |
+|---------|--------|-------------|
+| OnExec | ✅ Done | Line coverage instrumentation |
+| OnBranch | ✅ Done | Branch coverage (if/else, and/or) |
+| OnFunctionEnter | ✅ Done | Function entry tracking |
+| OnFunctionExit | ✅ Done | Function exit + return value |
+| OnIteration | ✅ Done | For-loop iteration tracking |
+| PositionAt | ✅ Done | Map PC to source position |
+| Type Annotations | ✅ Done | Parse Python-style type hints. Not for upstream until the Starlark spec has them |
 
 All features are merged into the `trunk` branch.
 
@@ -69,20 +69,12 @@ Critical: We must validate that the hooks have zero or negligible overhead when 
 4. **Document Results**
 
    - If hooks disabled shows >1% regression: investigate and fix
-   - If hooks enabled shows expected overhead: document it
+   - If hooks enabled shows overhead: document it
    - Create benchmark comparison table for upstream proposal
 
 </Steps>
 
-#### Expected Results
-
-| Scenario | Expected Overhead |
-|----------|------------------|
-| Hooks nil (disabled) | ~0% (nil pointer check only) |
-| OnExec enabled | 5-15% per instruction |
-| OnBranch enabled | &lt;1% (only on branches) |
-| OnFunctionEnter/Exit | &lt;1% (only on calls) |
-| OnIteration enabled | &lt;1% (only on loops) |
+No results yet: the overhead of the hooks has not been measured.
 
 ### 2. Code Style Cleanup <Badge text="Required" variant="caution" />
 
@@ -137,7 +129,7 @@ Additional tests needed:
 - [ ] Test hooks with recursive functions
 - [ ] Test hooks with nested functions (closures)
 - [ ] Test hooks with comprehensions
-- [ ] Test hooks with exceptions/errors
+- [x] Test hooks with errors, panics and cancellation ([`hook_cleanup_test.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/hook_cleanup_test.go), [`hook_panic_test.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/hook_panic_test.go), [`hook_backedge_test.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/hook_backedge_test.go))
 - [ ] Test thread-safety with concurrent execution
 - [ ] Benchmark tests (see above)
 
@@ -187,39 +179,10 @@ These are rarely needed outside safety-critical systems and would require signif
 - [ ] Update skycov reporters (Cobertura branch-rate, LCOV BRDA)
 - [ ] Add branch/function coverage to skytest output
 
-## Timeline Estimate
+## Working on the Fork
 
-| Phase | Task | Effort |
-|-------|------|--------|
-| 1 | Performance benchmarking | 2-4 hours |
-| 2 | Additional tests | 2-3 hours |
-| 3 | Code cleanup | 1-2 hours |
-| 4 | Upstream proposal draft | 2-3 hours |
-| 5 | Sky integration (branch/function) | 3-4 hours |
-
-## Contributing
-
-To work on starlark-go-x:
+Changes go to the `trunk` branch, and history stays linear. Run the tests from the root of a clone:
 
 ```bash
-# Clone with worktrees
-git clone --bare https://github.com/albertocavalcante/starlark-go-x.git .bare
-echo "gitdir: ./.bare" > .git
-
-# Create worktrees
-git worktree add main main
-git worktree add trunk trunk
-
-# Work on new feature
-git branch my-feature trunk
-git worktree add my-feature my-feature
-cd my-feature
-# ... make changes ...
 go test ./...
-git commit -m "feat: my feature"
-
-# Merge to trunk (linear history)
-cd ../trunk
-git merge --ff-only my-feature
-git push origin trunk
 ```

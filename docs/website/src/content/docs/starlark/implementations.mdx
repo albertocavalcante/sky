@@ -14,13 +14,13 @@ Starlark has three major implementations, each with different strengths. This gu
 | Feature | starlark-go | starlark-rust (Buck2) | starlark-java (Bazel) |
 |---------|-------------|----------------------|----------------------|
 | **Language** | Go | Rust | Java |
-| **Maintainer** | Google | Meta | Bazel team |
-| **Type annotations** | ❌ (a parse error) | ✅ Full | ✅ In `.bzl` files since Bazel 8.8 |
+| **Maintainer** | The Bazel Authors, in Google's GitHub organization ([not an official Google product](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/README.md?plain=1#L243)) | Meta | Bazel team |
+| **Type annotations** | ❌ (a parse error) | ⚠️ Option, off by default, checked at run time; ["highly experimental"](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/docs/types.md?plain=1#L3) | ✅ In `.bzl` files since Bazel 8.8 |
 | **`record` type** | ❌ | ✅ | ❌ |
 | **`enum` type** | ❌ | ✅ | ❌ |
 | **Union types** | ❌ | ✅ | ⚠️ In annotations since Bazel 8.8 |
 | **LSP support** | ❌ | ✅ | ❌ |
-| **DAP debugging** | ❌ | ✅ | ❌ |
+| **DAP debugging** | ❌ | ✅ | ❌ (Bazel has a debug server with [its own protocol](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/starlarkdebug/proto/starlark_debugging.proto)) |
 | **Static analysis** | ⚠️ Limited | ✅ Experimental | ⚠️ WIP |
 | **REPL** | ✅ | ✅ | ✅ [In Bazel's source](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/cmd/Main.java) |
 | **Profiling** | ✅ | ✅ | ✅ |
@@ -33,26 +33,28 @@ What Starlark is, only the [specification](https://github.com/bazelbuild/starlar
 
 | Syntax | In the spec | starlark-go | starlark-java (Bazel) | starlark-rust |
 |--------|-------------|-------------|-----------------------|---------------|
-| `while` | No, a [reserved word](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L288) | Option | Never | Never |
+| `while` | No, a [reserved word](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L288) | Option, off by default | Never | Never |
 | Tabs for indentation | No, [spaces only](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L532) | Yes | Error | Error |
 | Tabs inside brackets | Yes, as [white space](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L242) | Yes | Yes | Error |
 | Bytes literals, `b"abc"` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L496) | Yes | Error | Since 0.14 |
-| `set()` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3595) | Yes; option in the API, and refused by default in older versions | Since Bazel 8.1 | Library extension, which the host adds |
-| Type annotations | No, [proposed](https://github.com/bazelbuild/starlark/pull/362) | Error | `.bzl` files since Bazel 8.8, by default; error in 7 | Option |
-| F-strings, `f"{name}"` and `f"{n + 1}"` | No, [proposed](https://github.com/bazelbuild/starlark/pull/365) | Error | Error | Option |
-| `if` and `for` at top level | No, an [error](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3041) | Option | Error | Option |
-| Assigning a global twice | No, an [error](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1624) | Option | Option | Yes |
-| Recursive functions | No, an error, but [an implementation may allow it](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1433) | Option | Error | Yes |
+| `set()` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3595) | Option, off by default. The deprecated `ExecFile` [allows it](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/resolve/resolve.go#L119) since [October 2025](https://github.com/google/starlark-go/commit/a29b5b85e0) | Since Bazel 8.1 | Library extension, off unless the host adds it |
+| Type annotations | No, [proposed](https://github.com/bazelbuild/starlark/pull/362) | Error | `.bzl` files since Bazel 8.8, by default; error in 7 | Option, off by default |
+| F-strings, `f"{name}"` and `f"{n + 1}"` | No, [proposed](https://github.com/bazelbuild/starlark/pull/365) | Error | Error | Option, off by default |
+| `if` and `for` at top level | No, an error for [`if`](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3041) and for [`for`](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3080) | Option, off by default | Error | Option, off by default |
+| Assigning a global twice | No, an [error](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1624) | Option, off by default | Option, off by default; on in `BUILD` files | Yes |
+| Recursive functions | No, an error, but [an implementation may allow it](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1433) | Option, off by default | Error in Bazel; [option for other hosts](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/StarlarkSemantics.java#L258-L261), off by default | Yes |
 | `"\x41"` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L404) | Yes | Error | Yes |
-| Keyword-only parameters after a bare `*`, `def f(a, *, b)` | Yes in the [grammar](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L4732); the [text](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L2912) also asks for an optional parameter after the `*`, as in `b=2` | Yes | Yes | Option |
-| Positional-only parameters, `def f(a, /, b)` | No, [discussed](https://github.com/bazelbuild/starlark/issues/247) | Error | Error | Option |
+| Keyword-only parameters after a bare `*`, `def f(a, *, b)` | Yes in the [grammar](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L4732); the [text](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L2912) also asks for an optional parameter after the `*`, as in `b=2` | Yes | Yes | Option, off by default |
+| Positional-only parameters, `def f(a, /, b)` | No, [discussed](https://github.com/bazelbuild/starlark/issues/247) | Error | Error | Option, off by default |
+
+The spec's rules imply that every program ends, so Starlark is [not Turing-complete](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1430-L1434): a loop goes over a finite sequence, and recursion is an error. A host that allows `while` or recursion gives that up. It can limit the execution steps instead, in starlark-go with [`Thread.SetMaxExecutionSteps`](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/starlark/eval.go#L77-L84), which is [not set by default](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/starlark/eval.go#L1217-L1218). Ending is also not the same as ending soon: a program without either can still [use up all time and memory](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/README.md?plain=1#L115-L123).
 
 How each column was checked:
 
 - **In the spec**: read on 2026-12-22 in [`spec.md` at `c0af0ea0`](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md). "Yes" means that the text or the grammar has it.
-- **starlark-go**: run with [`43101ead`](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/syntax/options.go#L25-L32), once without options and once with all of them. The older default of `set` is in [`resolve.go` of May 2024](https://github.com/google/starlark-go/blob/f457c4c2b267186711d0fadc15024e46b98186c5/resolve/resolve.go#L104).
-- **starlark-java**: run with the interpreters of Bazel 7.6.1 and 9.4.0 and the options of `.bzl` files. The options are in [`FileOptions.java`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L48-L113). Annotations were also run with `bazel query`: Bazel accepts them by default in 9.x ([`FlagConstants.java` at 9.0.0](https://github.com/bazelbuild/bazel/blob/9.0.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36)), but 9.0.0 refuses `list[int]` in a function signature. From the source, not run: 9.2.0 [refuses it too](https://github.com/bazelbuild/bazel/blob/9.2.0/src/main/java/net/starlark/java/syntax/Resolver.java#L1041), and 9.3.0 [looks at types only when it checks them](https://github.com/bazelbuild/bazel/blob/9.3.0/src/main/java/net/starlark/java/syntax/Program.java#L108-L109). [8.8.0](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L43) has the same default, and [accepts any expression as a type](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/skyframe/BzlCompileFunction.java#L209-L211) (read, not run). [`--noexperimental_starlark_type_syntax`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/BuildLanguageOptions.java#L685) turns them off. `set()` is on by default [since 8.1.0](https://github.com/bazelbuild/bazel/blob/8.1.0/src/main/java/net/starlark/java/eval/MethodLibrary.java#L646).
-- **starlark-rust**: run with 0.14.2, once with `Dialect::Standard` and once with these options: `enable_types`, `enable_f_strings`, `enable_top_level_stmt`, `enable_keyword_only_arguments`, `enable_positional_only_arguments`, and the library extensions `SetType` and `Typing`. "Option" means an error in the first run and success in the second. Buck2 itself was not run. In the source:
+- **starlark-go**: run with [`43101ead`](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/syntax/options.go#L25-L32), once without options and once with all of them. "Option, off by default" means an error in the first run and success in the second. The default is `&syntax.FileOptions{}`, passed to `ExecFileOptions`. Until October 2025, the deprecated `ExecFile` refused `set`: see [`resolve.go` of May 2024](https://github.com/google/starlark-go/blob/f457c4c2b267186711d0fadc15024e46b98186c5/resolve/resolve.go#L104).
+- **starlark-java**: run with the interpreters of Bazel 7.6.1 and 9.4.0 and the options of `.bzl` files. The options are in [`FileOptions.java`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L48-L113). Annotations were also run with `bazel query`: Bazel accepts them by default in 9.x ([`FlagConstants.java` at 9.0.0](https://github.com/bazelbuild/bazel/blob/9.0.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36)), but with its default flags 9.0.0 accepts only `None`, `bool`, `int`, `float`, `str` and unions of them. It refuses `list`, `list[int]`, `dict[str, int]`, `tuple[int, int]`, `Label` and `typing.Any`, which 9.4.0 accepts (both run). From the source, not run: 9.1.0 and 9.2.0 [refuse them too](https://github.com/bazelbuild/bazel/blob/9.2.0/src/main/java/net/starlark/java/syntax/Resolver.java#L957-L988), and 9.3.0 [looks at types only when it checks them](https://github.com/bazelbuild/bazel/blob/9.3.0/src/main/java/net/starlark/java/syntax/Program.java#L108-L109). [8.8.0](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L43) has the same default, and [accepts any expression as a type](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/skyframe/BzlCompileFunction.java#L209-L211) (read, not run). [`--noexperimental_starlark_type_syntax`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/BuildLanguageOptions.java#L685) turns them off. `set()` is on by default [since 8.1.0](https://github.com/bazelbuild/bazel/blob/8.1.0/src/main/java/net/starlark/java/eval/MethodLibrary.java#L646).
+- **starlark-rust**: run with 0.14.2 (0.14.3 came out on 2026-11-21 and was not run), once with `Dialect::Standard` and once with these options: `enable_types`, `enable_f_strings`, `enable_top_level_stmt`, `enable_keyword_only_arguments`, `enable_positional_only_arguments`, and the library extensions `SetType` and `Typing`. "Option, off by default" means an error in the first run and success in the second; `Standard` [is the default](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/dialect.rs#L73-L97). Buck2 itself was not run. In the source:
   - `while` is a [reserved word](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L1285) without a statement
   - a tab in the indentation gives the [error `InvalidTab`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L224-L226)
   - bytes literals are [tokens](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L1255-L1265), new [in 0.14](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/CHANGELOG.md?plain=1#L55)
@@ -76,7 +78,7 @@ A rule that passes a test on starlark-go can still fail in Bazel, or give anothe
 | `{}.get("a", default = 1)` | [Go, Rust](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3210) | Error: no keywords | `1` | Error: no keywords |
 | `bytes("abc")` | [Go, Rust](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3242) | Works | Not defined | Works |
 | `chr(65)`, `ord("A")` | Extension, only [a TODO there](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L878) | Work | Not defined | Work |
-| `load("m.star", "n")`, then `n = 2` | Go without options, Java in `.bzl` files: [an error](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1535) | Option | Error in `.bzl` files, works in `BUILD` files | Works |
+| `load("m.star", "n")`, then `n = 2` | Go without options, Java in `.bzl` files: [an error](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1535) | Option, off by default | Error in `.bzl` files, works in `BUILD` files | Works |
 
 The others are rarer:
 
@@ -105,14 +107,14 @@ The others are rarer:
 | Bazel, `.bzl` files | Java | [Defaults](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L105-L113): `load` comes first, a global is assigned once. Annotations since Bazel 8.8 |
 | Bazel, `BUILD` files | Java | [`load` anywhere, assigning twice](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/skyframe/PackageFunction.java#L1356-L1362); [no `def`, `if`, `for`, `*args` or `**kwargs`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/DotBazelFileSyntaxChecker.java) |
 | [Copybara](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/config/SkylarkParser.java#L220-L227) | Java | Assigning a global twice; `load` comes first only with strict validation |
-| [Buck2, `.bzl` and `.bxl` files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L51-L80) | Rust | Annotations, `if` and `for` at top level, keyword-only parameters, f-strings |
-| [Buck2, `BUCK` and `PACKAGE` files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L29-L50) | Rust | F-strings; no `def`, annotations, keyword-only parameters, or `if` and `for` at top level |
+| [Buck2, `.bzl` and `.bxl` files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L51-L80) | Rust | Annotations, `if` and `for` at top level, keyword-only parameters. F-strings [only in open-source builds](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L28) of Buck2 |
+| [Buck2, `BUCK` and `PACKAGE` files](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L29-L50) | Rust | F-strings [only in open-source builds](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L28) of Buck2; no `def`, annotations, keyword-only parameters, or `if` and `for` at top level |
 
 These options come from the source of each host. Only the annotations in Bazel were also run.
 
 ## starlark-go
 
-Google's reference implementation in Go. Best for embedding in Go applications.
+An implementation in Go by the Bazel Authors, made to be embedded in Go programs. It [strives to match the Java implementation](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/README.md?plain=1#L184) in Bazel, which is the [reference implementation](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/process.md?plain=1#L20).
 
 ```bash
 go get go.starlark.net/starlark
@@ -120,16 +122,14 @@ go get go.starlark.net/starlark
 
 ### Strengths
 
-- **Simple API** - Easy to embed in Go projects
-- **Stable** - Well-tested, production-ready
-- **Lightweight** - Small binary size
-- **Good documentation** - Clear examples and guides
+- **Few dependencies** - Outside the standard library, the `starlark` package needs only `golang.org/x/sys` (`go list -deps` at `43101ead`)
 
 ### Limitations
 
 - No type annotations, records or enums
 - No built-in LSP or debugging
 - Limited static analysis
+- No promise of stability: its authors [reserve the right to break the language and the API](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/README.md?plain=1#L209)
 
 ### Example: Embedding
 
@@ -141,11 +141,13 @@ import (
     "log"
 
     "go.starlark.net/starlark"
+    "go.starlark.net/syntax"
 )
 
 func main() {
     thread := &starlark.Thread{Name: "main"}
-    globals, err := starlark.ExecFile(thread, "config.star", nil, nil)
+    // The zero FileOptions turns every option off, such as while and set.
+    globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, thread, "config.star", nil, nil)
     if err != nil {
         log.Fatal(err)
     }
@@ -157,12 +159,12 @@ func main() {
 ```
 
 <Aside type="note">
-Some features missing from starlark-go are available in experimental forks like [starlark-go-x](https://github.com/albertocavalcante/starlark-go-x). The goal of such forks is to upstream improvements back to the official implementation, not to fragment the ecosystem.
+[starlark-go-x](https://github.com/albertocavalcante/starlark-go-x), the fork that Sky uses, adds coverage hooks, which are meant for upstream. It can also parse type annotations, but not run them: see [its limits](/sky/starlark-go-x/type-annotations/).
 </Aside>
 
 ## starlark-rust
 
-Meta's implementation in Rust. Powers Buck2 and has the most advanced type system.
+Meta's implementation in Rust, used by Buck2. Of the three, it is the only one with records and enums.
 
 ```bash
 # Add to Cargo.toml
@@ -173,14 +175,12 @@ starlark = "0.14"
 
 - **Rich type system** - Records, enums, union types
 - **Developer tools** - Built-in LSP and DAP
-- **Performance** - Optimized for large codebases
 - **Static analysis** - Experimental type checking
 
 ### Limitations
 
-- More complex API than Go version
-- Rust ecosystem required
-- Heavier dependency
+- Needs a Rust toolchain
+- [No aim for API stability or few dependencies](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/README.md?plain=1#L66-L71), as its README says
 
 ### Example: Type-safe Code
 
@@ -205,7 +205,8 @@ The starlark-rust LSP provides:
 - Go to definition
 - Hover documentation
 - Diagnostics
-- Signature help
+
+Its server [announces the first three](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_lsp/src/server.rs#L415-L429).
 
 ## starlark-java
 
@@ -214,15 +215,13 @@ Bazel's native implementation. Tightly integrated with the Bazel build system.
 ### Strengths
 
 - **Bazel integration** - Native to Bazel's rule system
-- **Java interop** - Easy to add Java-based builtins
-- **Mature** - Powers Bazel's entire rule ecosystem
+- **Java interop** - Built-in functions are written in Java
 
 ### Limitations
 
 - Primarily designed for Bazel
 - JVM dependency
-- Less portable than Go/Rust versions
-- Not published as a standalone library (lives inside Bazel's monorepo)
+- Lives [in Bazel's repository](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java). We found no standalone release by the Bazel team, but could not verify that there is none
 
 <Aside type="caution">
 **Standalone extraction (experimental)**: A Copybara-synced extraction of starlark-java is available at [github.com/albertocavalcante/starlark-java](https://github.com/albertocavalcante/starlark-java) for research and experimentation. **Do not rely on this for production code** - it's an unofficial mirror and may lag behind or diverge from Bazel's internal version.
@@ -237,24 +236,18 @@ def join(names: list[str], sep: str) -> str:
     return sep.join(names)
 ```
 
-Bazel 9.0 to 9.2 refuse `list[str]` in a signature. 8.8, 8.9, and 9.3 or later accept it.
-
-<Aside type="note">
-Java annotations can expose type information to IDE tooling, providing some type checking benefits even without full static types.
-</Aside>
+Bazel 9.0 to 9.2 refuse `list[str]` in a signature, and also `list` and `Label`. 8.8, 8.9, and 9.3 or later accept them. [How this was checked](#language-differences).
 
 ## Choosing an Implementation
 
 ### Use starlark-go when:
 
 - Building a Go application
-- Need simple embedding
-- Want minimal dependencies
-- Targeting lightweight deployments
+- You want few dependencies
 
 ### Use starlark-rust when:
 
-- Building with Rust or need best performance
+- Building with Rust
 - Need advanced type features (records, enums)
 - Want built-in LSP/DAP support
 - Building a build system like Buck2
@@ -277,9 +270,10 @@ Features like `record` and `enum` are implementation-specific extensions, not pa
 
 To propose new Starlark language features:
 
-1. Open an issue on [bazelbuild/starlark](https://github.com/bazelbuild/starlark)
-2. Discuss with maintainers from all implementations
-3. If accepted, update the specification
-4. Implementations add support
+The [process](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/process.md?plain=1#L49-L66) is in the repository of the spec:
+
+1. File an issue in [bazelbuild/starlark](https://github.com/bazelbuild/starlark) for early feedback
+2. Write a proposal and follow the Bazel review process
+3. The proposal is announced on a mailing list
 
 Example: Type annotations were requested via starlark-go [#610](https://github.com/google/starlark-go/issues/610), but redirected to the spec repo [#106](https://github.com/bazelbuild/starlark/issues/106) for cross-implementation discussion.
