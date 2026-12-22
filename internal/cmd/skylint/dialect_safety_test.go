@@ -69,6 +69,46 @@ func TestRedefinedVariableIsNotForBuck2(t *testing.T) {
 	}
 }
 
+// Buck2 lets a file load two symbols under one name: the later one wins from there on.
+// The Starlark spec and Bazel's .bzl files do not.
+func TestTwoLoadsOfOneName(t *testing.T) {
+	const two = "load(\":a.bzl\", \"X\")\nload(\":b.bzl\", \"X\")\n\nY = X\n"
+	for _, tc := range []struct {
+		file, dialect, src, want string
+	}{
+		{"a.bzl", "buck2", two, ""},
+		{"BUCK", "", two, ""},
+		{"a.bxl", "", two, ""},
+		{"a.bzl", "", two, "2:17"},
+		{"BUILD", "", two, "2:17"},
+		{"a.star", "", two, "2:17"},
+		{"a.bzl", "buck2", "load(\":a.bzl\", X = \"A\")\nload(\":a.bzl\", X = \"B\", Z = \"Z\")\n\nY = X\n", "2:25"}, // Z is unused
+		{"a.bzl", "buck2", "load(\":a.bzl\", \"X\")\nload(\":b.bzl\", \"X\")\n", "1:17"},                             // X is unused
+		{"a.bzl", "buck2", "load(\":a.bzl\", \"X\")\nload(\":a.bzl\", \"X\")\n\nY = X\n", "2:17"},                    // the same symbol again
+	} {
+		path := filepath.Join(t.TempDir(), tc.file)
+		if err := os.WriteFile(path, []byte(tc.src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"--disable=all", "--enable=load", path}
+		if tc.dialect != "" {
+			args = append([]string{"--dialect=" + tc.dialect}, args...)
+		}
+		var out, stderr bytes.Buffer
+		RunWithIO(t.Context(), args, nil, &out, &stderr)
+		var places []string
+		for line := range strings.Lines(out.String()) {
+			if rest, ok := strings.CutPrefix(line, path+":"); ok {
+				place, _, _ := strings.Cut(rest, ": ")
+				places = append(places, place)
+			}
+		}
+		if got := strings.Join(places, " "); got != tc.want || stderr.Len() != 0 {
+			t.Errorf("%s --dialect=%s: %q: got %q, want %q: %s%s", tc.file, tc.dialect, tc.src, got, tc.want, out.String(), stderr.String())
+		}
+	}
+}
+
 func assertStarlarkTestPasses(t *testing.T, path string, src []byte) {
 	t.Helper()
 	result, err := tester.New(tester.DefaultOptions()).RunFile(path, src)
