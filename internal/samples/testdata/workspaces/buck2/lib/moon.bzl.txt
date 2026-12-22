@@ -15,6 +15,7 @@ def phase(day: int) -> str:
     index = day % DAYS * len(PHASES) // DAYS
     return PHASES[index]
 
+# sky#591: skylint asks for other names for the types Tide and Level.
 Tide = record(
     station = str,
     height = field(float, default = 0.0),

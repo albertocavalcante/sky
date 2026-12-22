@@ -9,6 +9,8 @@ go_test(
         "//internal/cmd/skyfmt",
         "//internal/cmd/skylint",
         "//internal/diffutil",
+        "//internal/skyconfig",
+        "//internal/starlark/linter",
         "@com_github_bazelbuild_buildtools//build",
     ],
 )

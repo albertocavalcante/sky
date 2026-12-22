@@ -16,7 +16,7 @@ Consider using a new variable instead. (redefined-variable)
 pricing.star:13:1: warning: The function "price" has no docstring.
 A docstring is a string literal (not a comment) which should be the first statement of a function body (it may follow comment lines). (function-docstring)
 Error processing manifest.star: parsing file: manifest.star:5:25: syntax error near "FERRY\x00\x01"
-Error processing newer.star: parsing file: newer.star:3:27: syntax error near "hello {name}"
+Error processing newer.star: parsing file: newer.star:3:27: syntax error near "hello {name}" (buildtools cannot read f-strings, an extension that is not in the Starlark spec)
 
 Found 5 warnings in 4 file(s)
 [exit code 1]

@@ -29,6 +29,8 @@ import (
 	"github.com/albertocavalcante/sky/internal/cmd/skyfmt"
 	"github.com/albertocavalcante/sky/internal/cmd/skylint"
 	"github.com/albertocavalcante/sky/internal/diffutil"
+	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
 var record = flag.Bool("record", false, "write the output of the tools to testdata/expected")
@@ -63,7 +65,7 @@ func TestSamples(t *testing.T) {
 
 // run returns the output of the tools for a project.
 func run(t *testing.T, project tree, version string) tree {
-	dir := t.TempDir()
+	dir := isolated(t)
 	write(t, dir, project, "")
 	t.Chdir(dir)
 	got := tree{
@@ -76,10 +78,11 @@ func run(t *testing.T, project tree, version string) tree {
 	if !maps.Equal(formatted, read(t, dir)) {
 		t.Error("a second run of skyfmt changes files again")
 	}
+	checkNotSkipped(t, dir, project, formatted)
 
 	refused := "buildtools " + version + "\n"
 	for _, name := range slices.Sorted(maps.Keys(project)) {
-		if base := path.Base(name); base == ".buckconfig" || base == "sky.toml" {
+		if isConfig(name) {
 			continue
 		}
 		got["skyfmt/"+name] = formatted[name]
@@ -93,6 +96,47 @@ func run(t *testing.T, project tree, version string) tree {
 	}
 	got["buildifier"] = refused
 	return got
+}
+
+// isolated returns an empty directory where the tools read no setting from outside.
+func isolated(t *testing.T) string {
+	t.Helper()
+	t.Setenv(skyconfig.EnvConfig, "") // the only variable that these tools read
+	dir := t.TempDir()
+	// The search for sky.toml, config.sky and .buckconfig ends at a Git work tree.
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The one for .skylint.json does not.
+	if above, err := linter.FindConfigFile(dir); err != nil || above != "" {
+		t.Fatalf("a lint config above the temporary directory would change the output: %s %v", above, err)
+	}
+	return dir
+}
+
+// checkNotSkipped finds the files that skyfmt leaves out without a word, which the
+// recorded output does not show for a clean file: it adds blank lines to every file,
+// and skyfmt has to remove them or name the file.
+func checkNotSkipped(t *testing.T, dir string, project, formatted tree) {
+	t.Helper()
+	untidy := tree{}
+	for name, content := range formatted {
+		if !isConfig(name) {
+			untidy[name] = content + "\n\n"
+		}
+	}
+	write(t, dir, untidy, "")
+	text := command(project, "skyfmt", skyfmt.RunWithIO, "-w", ".")
+	now := read(t, dir)
+	for name := range untidy {
+		if now[name] != formatted[name] && !strings.Contains(text, "skyfmt: "+name+":") {
+			t.Errorf("skyfmt skips %s without a message", name)
+		}
+	}
+}
+
+func isConfig(name string) bool {
+	return path.Base(name) == ".buckconfig" || path.Base(name) == "sky.toml"
 }
 
 type tool func(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int
@@ -114,7 +158,9 @@ func compare(t *testing.T, want, got tree) {
 	all := maps.Clone(want)
 	maps.Copy(all, got)
 	for _, name := range slices.Sorted(maps.Keys(all)) {
-		if want[name] != got[name] {
+		_, recorded := want[name]
+		_, printed := got[name]
+		if recorded != printed || want[name] != got[name] {
 			t.Errorf("%s changed:\n%s", name, diffutil.Unified("recorded/"+name, "now/"+name, []byte(want[name]), []byte(got[name])))
 		}
 	}
