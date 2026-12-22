@@ -131,3 +131,19 @@ func TestCommaAfterLastStar(t *testing.T) {
 		}
 	}
 }
+
+// buildtools before 10.3.0 could not read any of these files.
+func TestFormatNewTypeSyntax(t *testing.T) {
+	for src, want := range map[string]string{
+		"type A=int\n":                        "type A = int\n",
+		"type P[T]=tuple[T,T]\n":              "type P[T] = tuple[T, T]\n",
+		"W:list[str]\n":                       "W: list[str]\n",
+		"def f[T](x:T)->T: pass\n":            "def f[T](x: T) -> T:\n    pass\n",
+		"def f(x:Callable[...,None]): pass\n": "def f(x: Callable[..., None]):\n    pass\n",
+	} {
+		out, err := formatter.Format([]byte(src), "f.bzl", filekind.KindBzl)
+		if err != nil || string(out) != want {
+			t.Errorf("Format(%q) = %q, %v; want %q", src, out, err, want)
+		}
+	}
+}

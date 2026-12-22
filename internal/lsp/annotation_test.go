@@ -51,3 +51,46 @@ func TestTabIndentationBehindAnnotation(t *testing.T) {
 		t.Errorf("a dedent between two levels must be rejected: %+v", got)
 	}
 }
+
+// buildtools before 10.3.0 could not read any of these files. Types are an
+// extension, so plain Starlark still refuses them.
+func TestNewTypeSyntax(t *testing.T) {
+	const f = "def f(n: int) -> str:\n    \"\"\"Doc of f.\"\"\"\n    return n\n"
+	for _, src := range []string{
+		"type A = int\n",
+		"type P[T] = tuple[T, T]\n",
+		"W: list[str]\n",
+		"def g[T](x: T) -> T:\n    return x\n",
+		"def g(cb: Callable[..., None]):\n    return cb\n",
+	} {
+		s := newBundledServer()
+		if got := hoverAt(t, s, "file:///ws/a.bzl", src+"len\n", strings.Count(src, "\n"), 1); !strings.Contains(got, "len") {
+			t.Errorf("no hover after %q", src)
+		}
+		if got := hoverAt(t, s, "file:///ws/a.bzl", src+f, strings.Count(src, "\n"), 4); !strings.Contains(got, "def f(n: int) -> str") || !strings.Contains(got, "Doc of f.") {
+			t.Errorf("hover of f after %q: %q", src, got)
+		}
+		const refusal = "type annotations are not allowed in the starlark dialect"
+		openDoc(s, "file:///ws/a.star", src)
+		if !slices.ContainsFunc(s.computeDiagnostics(t.Context(), "file:///ws/a.star", src), func(d protocol.Diagnostic) bool {
+			return strings.Contains(d.Message, refusal)
+		}) {
+			t.Errorf("a.star: no error %q for %q", refusal, src)
+		}
+	}
+}
+
+func TestHoverOfNewTypeSyntax(t *testing.T) {
+	for _, tc := range []struct {
+		src, want string
+		char      int
+	}{
+		{"def f[T](x: T) -> T:\n    return x\n", "def f[T](x: T) -> T", 4},
+		{"def f(cb: Callable[..., None]):\n    return cb\n", "Callable[..., None]", 4},
+		{"W: list[str]\nW = []\n", "W", 0},
+	} {
+		if got := hoverAt(t, newBundledServer(), "file:///ws/a.bzl", tc.src, 0, tc.char); !strings.Contains(got, tc.want) {
+			t.Errorf("hover in %q: %q, want %q", tc.src, got, tc.want)
+		}
+	}
+}
