@@ -380,6 +380,9 @@ func TestFormatterPreservesNotComparisonMeaning(t *testing.T) {
 		{"not not a not in b", starlark.NewList([]starlark.Value{starlark.MakeInt(1)})},
 		{"not not a == b", starlark.MakeInt(2)},
 		{"not not a < b", starlark.MakeInt(2)},
+		{"not not a % b", starlark.MakeInt(1)},
+		{"not not a - b", starlark.MakeInt(1)},
+		{"not not a & b", starlark.MakeInt(2)},
 		{"not a in b", starlark.NewList([]starlark.Value{starlark.MakeInt(2)})},
 		{"not (a == b)", starlark.MakeInt(2)},
 	} {
@@ -396,12 +399,7 @@ func TestFormatterPreservesNotComparisonMeaning(t *testing.T) {
 				}
 				out, err := engine.Format(src, "test.star", filekind.KindStarlark)
 				if err != nil {
-					// A formatter unable to preserve the binding must refuse
-					// to return a writable result.
-					if !errors.Is(err, formatter.ErrInvalidFormattedOutput) || !strings.Contains(err.Error(), "not/comparison binding") || out != nil || !strings.HasPrefix(tc.expr, "not not") {
-						t.Fatalf("unexpected formatting refusal: %q (%v)", out, err)
-					}
-					return
+					t.Fatalf("format: %v", err)
 				}
 				got, err := eval(out)
 				if err != nil {
@@ -419,7 +417,7 @@ func TestFormatterPreservesNotComparisonMeaning(t *testing.T) {
 func TestBuildtoolsRefusesUnverifiableComparisonInDialectFile(t *testing.T) {
 	src := []byte("x = {1, 2}\ndef f(a, b):\n    return not not a in b\n")
 	out, err := formatter.Buildtools.Format(src, "test.bzl", filekind.KindBzl)
-	if out != nil || !errors.Is(err, formatter.ErrInvalidFormattedOutput) || !strings.Contains(err.Error(), "cannot verify not/comparison binding") {
+	if out != nil || !errors.Is(err, formatter.ErrInvalidFormattedOutput) || !strings.Contains(err.Error(), "cannot verify the operand of not") {
 		t.Fatalf("expected explicit refusal, got %q (%v)", out, err)
 	}
 	// The keyword must be an actual token. A string or comment containing

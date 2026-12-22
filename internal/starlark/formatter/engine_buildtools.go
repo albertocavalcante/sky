@@ -52,7 +52,7 @@ func (buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]b
 	if _, err := parse(out, path, kind); err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
 	}
-	if err := verifyComparisonBindings(src, out, path); err != nil {
+	if err := verifyNotBindings(src, out, path); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -61,6 +61,7 @@ func (buildtoolsEngine) Format(src []byte, path string, kind filekind.Kind) ([]b
 // formatBuildtoolsTree applies the ordinary dialect-specific printer without
 // re-entering the conditional fallback.
 func formatBuildtoolsTree(f *build.File, kind filekind.Kind) []byte {
+	joinNestedNots(f)
 	if kind == filekind.KindBUCK {
 		// Use generic Starlark rewrites with the BUILD printer layout.
 		// Bazel-only label shortening, argument/list ordering and other

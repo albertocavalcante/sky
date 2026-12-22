@@ -12,13 +12,14 @@ import (
 
 // A formatter may make dialect-specific structural changes (such as sorting
 // rule attributes or normalizing Bazel labels), so compare the binding of
-// unary not to comparison operators independently of those rewrites.
-type comparisonBinding struct {
+// unary not to the operators that bind tighter than it independently of those
+// rewrites.
+type operatorBinding struct {
 	operator                        syntax.Token
 	enclosingNot, leftNot, rightNot int
 }
 
-func verifyComparisonBindings(src, out []byte, path string) error {
+func verifyNotBindings(src, out []byte, path string) error {
 	if !bytes.Contains(src, []byte("not")) || bytes.Equal(src, out) {
 		return nil
 	}
@@ -38,28 +39,28 @@ func verifyComparisonBindings(src, out []byte, path string) error {
 	if err != nil {
 		// An unrelated dialect extension can prevent the runtime parser
 		// from checking a risky expression. Refuse an unverified rewrite.
-		return fmt.Errorf("%w: %s: cannot verify not/comparison binding: %w", ErrInvalidFormattedOutput, path, err)
+		return fmt.Errorf("%w: %s: cannot verify the operand of not: %w", ErrInvalidFormattedOutput, path, err)
 	}
 	after, err := opts.Parse(path, out, 0)
 	if err != nil {
 		return fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
 	}
-	if !maps.Equal(comparisonBindings(before), comparisonBindings(after)) {
-		return fmt.Errorf("%w: %s: formatting changes not/comparison binding", ErrInvalidFormattedOutput, path)
+	if !maps.Equal(operatorBindings(before), operatorBindings(after)) {
+		return fmt.Errorf("%w: %s: formatting changes the operand of not", ErrInvalidFormattedOutput, path)
 	}
 	return nil
 }
 
-func comparisonBindings(file *syntax.File) map[comparisonBinding]int {
-	bindings := make(map[comparisonBinding]int)
+func operatorBindings(file *syntax.File) map[operatorBinding]int {
+	bindings := make(map[operatorBinding]int)
 	var ancestors []syntax.Node
 	syntax.Walk(file, func(node syntax.Node) bool {
 		if node == nil {
 			ancestors = ancestors[:len(ancestors)-1]
 			return true
 		}
-		if expr, ok := node.(*syntax.BinaryExpr); ok && isComparison(expr.Op) {
-			binding := comparisonBinding{
+		if expr, ok := node.(*syntax.BinaryExpr); ok && bindsTighterThanNot(expr.Op) {
+			binding := operatorBinding{
 				operator: expr.Op,
 				leftNot:  leadingNot(expr.X),
 				rightNot: leadingNot(expr.Y),
@@ -104,11 +105,6 @@ func leadingNot(expr syntax.Expr) int {
 	}
 }
 
-func isComparison(op syntax.Token) bool {
-	switch op {
-	case syntax.IN, syntax.NOT_IN, syntax.EQL, syntax.NEQ, syntax.LT, syntax.LE, syntax.GT, syntax.GE:
-		return true
-	default:
-		return false
-	}
+func bindsTighterThanNot(op syntax.Token) bool {
+	return op != syntax.AND && op != syntax.OR
 }
