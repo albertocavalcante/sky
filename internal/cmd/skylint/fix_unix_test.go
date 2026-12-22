@@ -53,3 +53,62 @@ func TestFixWriteFailureKeepsOriginal(t *testing.T) {
 		t.Errorf("leftover files: %v", ents)
 	}
 }
+
+// A file that is also reachable through a symlink is fixed and written once.
+func TestFixWritesEachRealFileOnce(t *testing.T) {
+	const src = "\"\"\"D.\"\"\"\n\nX = PACKAGE_NAME\n"
+	const want = "\"\"\"D.\"\"\"\n\nX = native.package_name()\n"
+	setup := func(t *testing.T) {
+		t.Helper()
+		t.Chdir(t.TempDir())
+		for _, dir := range []string{"sub", "outside"} {
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range []string{"sub/b.bzl", "sub/z.bzl", "outside/o.bzl"} {
+			if err := os.WriteFile(name, []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for link, target := range map[string]string{"sub/a.bzl": "b.bzl", "sub/c.bzl": "b.bzl", "dir": "sub"} {
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	run := func(t *testing.T, args ...string) (string, string, int) {
+		t.Helper()
+		var out, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), args, nil, &out, &stderr)
+		return out.String(), stderr.String(), code
+	}
+
+	t.Run("fix", func(t *testing.T) {
+		setup(t)
+		out, stderr, code := run(t, "--fix", "sub", "dir")
+		if code != exitOK || !strings.Contains(stderr, "Fixed 2 issue(s) in 2 file(s)") {
+			t.Fatalf("exit %d\n%s%s", code, out, stderr)
+		}
+		for _, name := range []string{"sub/b.bzl", "sub/z.bzl"} {
+			if got, _ := os.ReadFile(name); string(got) != want {
+				t.Errorf("%s = %q", name, got)
+			}
+		}
+		for _, name := range []string{"sub/a.bzl", "sub/c.bzl"} {
+			if fi, err := os.Lstat(name); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+				t.Errorf("%s is no longer a symlink (%v)", name, err)
+			}
+		}
+		if got, _ := os.ReadFile("outside/o.bzl"); string(got) != src {
+			t.Errorf("unlisted file changed: %q", got)
+		}
+	})
+	t.Run("diff", func(t *testing.T) {
+		setup(t)
+		out, stderr, _ := run(t, "--fix", "--diff", "sub")
+		if strings.Count(out, "+X = native") != 2 || !strings.Contains(out, "sub/b.bzl") || strings.Contains(out, "sub/a.bzl") {
+			t.Errorf("diff:\n%s%s", out, stderr)
+		}
+	})
+}
