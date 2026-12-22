@@ -5,9 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 )
 
 // openFolders returns a server initialized with the folders and scanned.
@@ -374,5 +376,98 @@ func TestRenameReadsFilesWithBOM(t *testing.T) {
 		if (len(importers) == 0) != tc.want {
 			t.Errorf("%q: importers = %v", tc.other, importers)
 		}
+	}
+}
+
+// Lint findings that need another file must not depend on which of two nested
+// folders is nearer.
+func TestWorkspaceFoldersLint(t *testing.T) {
+	const deprecated = "def old():\n    \"\"\"Old.\n\n    Deprecated:\n        use new.\n    \"\"\"\n    pass\n"
+	const use = "load(\"//:defs.bzl\", \"old\")\n\nold()\n"
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  bool
+	}{
+		{"marker in the outer folder", map[string]string{"MODULE.bazel": "", "defs.bzl": deprecated}, true},
+		{"marker in both", map[string]string{"MODULE.bazel": "", "defs.bzl": "def old():\n    pass\n", "sub/MODULE.bazel": "", "sub/defs.bzl": deprecated}, true},
+		{"inner file is not deprecated", map[string]string{"MODULE.bazel": "", "defs.bzl": deprecated, "sub/MODULE.bazel": "", "sub/defs.bzl": "def old():\n    pass\n"}, false},
+	} {
+		for _, swap := range []bool{false, true} {
+			root := t.TempDir()
+			for name, content := range tc.files {
+				createTestFile(t, root, name, content)
+			}
+			createTestFile(t, root, "sub/u.bzl", use)
+			s := NewServerWithDialect(nil, classifier.NewDefaultClassifier(), nil)
+			s.rootURI, s.moreFolderURIs = pathToURI(root), []string{pathToURI(filepath.Join(root, "sub"))}
+			if swap {
+				s.rootURI, s.moreFolderURIs = s.moreFolderURIs[0], []string{s.rootURI}
+			}
+			findings, err := s.lintBuffer(filepath.Join(root, "sub", "u.bzl"), use)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := false
+			for _, f := range findings {
+				got = got || f.Rule == "deprecated-function"
+			}
+			if got != tc.want {
+				t.Errorf("%s, swap %v: deprecated-function reported %v, want %v", tc.name, swap, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestNestedFolderLinkedFileEvent(t *testing.T) {
+	base := t.TempDir()
+	createTestFile(t, base, "n/outer.txt", "sym_outer = 1\n")
+	createTestFile(t, base, "secret.txt", "sym_secret = 1\n")
+	inner := filepath.Join(base, "n", "in")
+	if err := os.MkdirAll(inner, 0755); err != nil {
+		t.Fatal(err)
+	}
+	links := []string{filepath.Join(inner, "ln.bzl"), filepath.Join(inner, "escape.bzl")}
+	for i, target := range []string{"../outer.txt", "../../secret.txt"} {
+		if err := os.Symlink(target, links[i]); err != nil {
+			t.Skip(err)
+		}
+	}
+	s := openFolders(t, pathToURI(filepath.Join(base, "n")), pathToURI(inner))
+	wantSymbols(t, s, "sym_", "sym_outer")
+	sendFileEvents(t, s, 2, links...)
+	wantSymbols(t, s, "sym_", "sym_outer")
+}
+
+func TestUnrelatedDeletesAreSkipped(t *testing.T) {
+	base := t.TempDir()
+	createTestFile(t, base, "root/a.bzl", "sym_a = 1\n")
+	s := openFolders(t, pathToURI(filepath.Join(base, "root")))
+	before := s.workspace.snapshot()
+	sendFileEvents(t, s, 3, filepath.Join(base, "other"), filepath.Join(base, "root2", "a.bzl"))
+	if s.workspace.snapshot() != before {
+		t.Error("a delete outside every folder was recorded")
+	}
+	sendFileEvents(t, s, 3, base)
+	wantSymbols(t, s, "sym_")
+}
+
+// Files of a nested folder count once toward the size limit of the proof.
+func TestNestedFolderRenameSizeLimit(t *testing.T) {
+	const macro = "def macro(name):\n    return name\n"
+	root := t.TempDir()
+	createTestFile(t, root, "defs.bzl", macro)
+	for i := range 9 {
+		name := "sub/" + strconv.Itoa(i) + ".txt"
+		createTestFile(t, root, name, "")
+		if err := os.Truncate(filepath.Join(root, name), 2<<20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := openFolders(t, pathToURI(root), pathToURI(filepath.Join(root, "sub")))
+	uri := pathToURI(filepath.Join(root, "defs.bzl"))
+	openDoc(s, uri, macro)
+	if got, err := tryRenameParam(t, s, uri); err != nil || got == nil {
+		t.Errorf("rename = %v, %v", got, err)
 	}
 }

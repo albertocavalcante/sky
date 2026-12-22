@@ -159,6 +159,27 @@ func (w *WorkspaceIndex) rootsFor(path string) []string {
 	return w.roots[:1]
 }
 
+// lintRoot returns the outermost root that holds path, because the linter looks
+// for the nearest repository marker below it. A folder reached through a link
+// is not readable from an outer root and keeps its own.
+func (w *WorkspaceIndex) lintRoot(path string) string {
+	roots := w.rootsFor(path)
+	for _, root := range slices.Backward(roots) {
+		if withinWorkspace(root, path) {
+			return root
+		}
+	}
+	return roots[0]
+}
+
+// holds reports whether path can have indexed files at or below it: it is in a
+// root, or a directory above one.
+func (w *WorkspaceIndex) holds(path string) bool {
+	return slices.ContainsFunc(w.roots, func(root string) bool {
+		return atOrBelow(root, path) || atOrBelow(path, root)
+	})
+}
+
 // resolveLoad resolves a load path against the nearest root of the importing
 // file. An outer root applies only when it has the file and a nearer one does
 // not. See resolveLoadPath.
@@ -252,26 +273,26 @@ func (w *WorkspaceIndex) publish(path string, symbols func() []SymbolDef, scan *
 }
 
 // workspacePath applies the same file policy to editor saves and disk events.
-// It returns the nearest root and the file path below it, or empty strings.
-func (w *WorkspaceIndex) workspacePath(uri string) (root, rel string) {
+// It returns an empty path for a file that is not indexed.
+func (w *WorkspaceIndex) workspacePath(uri string) string {
 	if !strings.HasPrefix(uri, "file://") {
-		return "", ""
+		return ""
 	}
 	path := filepath.Clean(uriToPath(uri))
 	roots := w.containing(path)
 	if len(roots) == 0 || !index.IsStarlarkFile(filepath.Base(path)) {
-		return "", ""
+		return ""
 	}
 	rel, err := filepath.Rel(roots[0], path)
 	if err != nil {
-		return "", ""
+		return ""
 	}
 	for _, dir := range strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/") {
 		if dir != "." && strings.HasPrefix(dir, ".") {
-			return "", ""
+			return ""
 		}
 	}
-	return roots[0], rel
+	return path
 }
 
 func (s *Server) indexSavedDocument(uri, content string) {
@@ -279,8 +300,7 @@ func (s *Server) indexSavedDocument(uri, content string) {
 	if w == nil {
 		return
 	}
-	if root, rel := w.workspacePath(uri); rel != "" {
-		path := filepath.Join(root, rel)
+	if path := w.workspacePath(uri); path != "" {
 		w.publish(path, sync.OnceValue(func() []SymbolDef { return w.fileSymbols(path, content) }), nil)
 	}
 }
@@ -306,24 +326,38 @@ func (w *WorkspaceIndex) readSymbols(root *os.Root, path, rel string) ([]SymbolD
 
 // A query may arrive midway through a replacement. Retry transient read
 // errors, but cache a successful read even when the file declares no names.
-func (w *WorkspaceIndex) diskSymbols(rootPath, rel string) func() []SymbolDef {
+// A link in a nested folder may point to a file that only an outer root holds,
+// so each root is tried. Every read stays beneath the root it opens.
+func (w *WorkspaceIndex) diskSymbols(path string) func() []SymbolDef {
 	var mu sync.Mutex
 	var defs []SymbolDef
 	var loaded bool
 	return func() []SymbolDef {
 		mu.Lock()
 		defer mu.Unlock()
-		if !loaded {
-			root, err := os.OpenRoot(rootPath)
-			if err != nil {
-				return nil
+		for _, root := range w.containing(path) {
+			if loaded {
+				break
 			}
-			defer func() { _ = root.Close() }()
-			defs, err = w.readSymbols(root, filepath.Join(rootPath, rel), rel)
+			var err error
+			defs, err = w.readBelow(root, path)
 			loaded = err == nil
 		}
 		return defs
 	}
+}
+
+func (w *WorkspaceIndex) readBelow(rootPath, path string) ([]SymbolDef, error) {
+	rel, err := filepath.Rel(rootPath, path)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(rootPath)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return w.readSymbols(root, path, rel)
 }
 
 func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
@@ -354,14 +388,14 @@ func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
 	for _, change := range slices.Compact(p.Changes) {
 		switch change.Type {
 		case changed:
-			if root, rel := w.workspacePath(change.URI); rel != "" {
+			if path := w.workspacePath(change.URI); path != "" {
 				w.remove(removed...)
 				removed = nil
-				w.publish(filepath.Join(root, rel), w.diskSymbols(root, rel), nil)
+				w.publish(path, w.diskSymbols(path), nil)
 			}
 		case deleted:
-			if strings.HasPrefix(change.URI, "file://") {
-				removed = append(removed, filepath.Clean(uriToPath(change.URI)))
+			if path := filepath.Clean(uriToPath(change.URI)); strings.HasPrefix(change.URI, "file://") && w.holds(path) {
+				removed = append(removed, path)
 			}
 		}
 	}
