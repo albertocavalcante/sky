@@ -1,0 +1,25 @@
+"""The phases of the moon."""
+
+MoonInfo = provider(fields = ["phases"])
+
+PHASES = ["new", "waxing", "full"]
+
+# Buck2 lets a file set a global twice. The Starlark spec does not.
+PHASES = PHASES + ["waning"]
+
+DAYS = 29 if len(PHASES) < 4 else (
+    30  # rounded up
+)
+
+def phase(day: int) -> str:
+    """Returns the phase on a day."""
+    index = day % DAYS * len(PHASES) // DAYS
+    return PHASES[index]
+
+Tide = record(
+    station = str,
+    height = field(float, default = 0.0),
+    moon = field([str, None], None),
+)
+
+Level = enum("low", "high")

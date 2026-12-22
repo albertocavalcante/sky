@@ -110,6 +110,22 @@ primary source or a run.
   does not exist.
 - Say what is not verified, or leave it out. Give no number without its source.
 
+## Show changed output on the sample projects
+
+`internal/samples` has small invented projects and the recorded output of skyfmt,
+skycheck and skylint for them. Its test fails when the output changes.
+
+- Run `just record-samples` after a change of output that you want, also after an
+  update of buildtools. Never record only to make the test pass.
+- Read the whole diff before you commit it. A recorded output says what Sky does,
+  not that it is right.
+- The PR explains each kind of change in the diff, not each line.
+- Output that is known to be wrong has the number of its issue in a comment beside
+  the code. Remove the comment with the fix.
+- Keep it small: add lines to a file before you add a file, and a file only for
+  something that no other file shows. All code is invented.
+- Rules, edge cases and invariants still need their own tests.
+
 ## READ BEFORE ACTING
 
 | IF task involves...           | THEN read                       |

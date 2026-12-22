@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_test")
+
+go_test(
+    name = "samples_test",
+    srcs = ["samples_test.go"],
+    data = glob(["testdata/**"]) + ["//:go.mod"],
+    deps = [
+        "//internal/cmd/skycheck",
+        "//internal/cmd/skyfmt",
+        "//internal/cmd/skylint",
+        "//internal/diffutil",
+        "@com_github_bazelbuild_buildtools//build",
+    ],
+)

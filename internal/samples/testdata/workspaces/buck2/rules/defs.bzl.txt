@@ -1,0 +1,30 @@
+"""Rules that compute tide tables."""
+
+load("//lib:moon.bzl", "MoonInfo", "phase")
+
+TideInfo = provider(fields = {"table": provider_field(Artifact), "offset": provider_field(int, default = 0)})
+
+def _tide_table_impl(ctx: AnalysisContext) -> list[Provider]:
+    out = ctx.actions.declare_output("{}.csv".format(ctx.label.name))
+    moons = [dep[MoonInfo] for dep in ctx.attrs.deps if MoonInfo in dep]
+    cmd = cmd_args(ctx.attrs._tool[RunInfo], "--offset", str(ctx.attrs.offset), ctx.attrs.srcs, "--out", out.as_output())
+    if not (moons): # a table without the moon is only a guess
+        cmd.add("--guess")
+    ctx.actions.run(cmd, category = "tide", identifier = ctx.label.name, prefer_local = False, env = {"TZ": "UTC"})
+    return [DefaultInfo(default_output = out), TideInfo(table = out, offset = ctx.attrs.offset)]
+
+tide_table = rule(impl = _tide_table_impl, attrs = {
+    "srcs": attrs.list(attrs.source()),
+    "deps": attrs.list(attrs.dep(), default = []),
+    "offset": attrs.int(default = 0),
+    "labels": attrs.list(attrs.string(), default = []),
+    "_tool": attrs.exec_dep(default = "//lib:tides"),
+})
+
+def tide_tables(names: list[str], offset: int | None = None, **kwargs) -> None:
+    for name in names:
+        tide_table(name = name, srcs = ["stations/{}.csv".format(name)], offset = offset or 0, **kwargs)
+
+def high_tide(day: int, pick: typing.Callable[[int], str] = phase) -> (str, bool):
+    moon = pick(day)
+    return moon, moon in ('full', 'new') and not day < 0

@@ -1,0 +1,31 @@
+load("//rules:defs.bzl", "tide_table", "tide_tables")
+load("@prelude//:rules.bzl", "filegroup")
+
+oncall("harbor")
+
+# The order of the arguments is part of how people read a target. It must stay.
+tide_table(
+    srcs = glob(["stations/*.csv"], exclude = ["stations/old_*.csv"]),
+    name = "north",
+    visibility = ["PUBLIC"],
+    offset = select({"DEFAULT": 0, "ovr_config//os:linux": 1}),
+    deps = [":zones", "//lib:moon", ":archive"],
+)
+
+filegroup(name = "zones", srcs = ["zones.csv"])
+filegroup(
+    srcs = {"old.csv": "stations/old_2019.csv", "older.csv": "stations/old_1987.csv"}, # renamed in the output
+    name = "archive"
+)
+
+tide_tables(names = ["east", "west"], offset = 2, deps = [":zones", "//lib:moon"], labels = ["nightly", "slow"])
+
+tide_table(
+    name = "south",
+    srcs = ["stations/%s.csv" % s for s in ["cape", "bay"]],
+    deps = [
+        # The moon comes first: later tables can replace its values.
+        "//lib:moon",
+        ":zones",
+    ],
+)

@@ -1,0 +1,22 @@
+$ skylint .
+app/beam.bzl:7:5: warning: Argument "extra" is not documented.
+
+If the documentation for the argument exists but is not recognized by Buildifier
+make sure it follows the line "Args:" which has the same indentation as the opening """,
+and the argument description starts with "<argument_name>:" and indented with at least
+one (preferably two) space more than "Args:", for example:
+
+    def beam_sources(extra):
+        """Function description.
+
+        Args:
+          extra: argument description, can be
+            multiline with additional indentation.
+        """ (function-docstring-args)
+app/beam.bzl:7:5: warning: Return value of "beam_sources" is not documented. (function-docstring-return)
+app/beam.bzl:13:1: warning: Variable "BEAM_COPTS" has already been defined. 
+Redefining a global value is discouraged and will be forbidden in the future.
+Consider using a new variable instead. (redefined-variable)
+
+Found 3 warnings in 5 file(s)
+[exit code 2]

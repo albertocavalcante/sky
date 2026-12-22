@@ -1,0 +1,17 @@
+# This file has mistakes on purpose, for skycheck and skylint.
+load(":moon.bzl", "fase", "phase")
+
+def helper(name):
+    return name + "_lib"
+
+python_binary(
+    name = "tides",
+    main = "tides.py",
+    deps = [":moon"],
+)
+
+python_library(
+    name = "moon",
+    srcs = glob(["*.py"]),
+    visibility = [PUBLIC],
+)

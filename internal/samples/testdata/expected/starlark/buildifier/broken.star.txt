@@ -1,0 +1,11 @@
+# This file has mistakes on purpose, for skycheck and skylint.
+load("pricing.star", "discount", "price")
+
+def refund(ticket):
+    amount = price(ticket.kind, tiket.age)
+    if amount > 100:
+        fee = 10
+    return amount
+
+limit = 3
+limit = 4

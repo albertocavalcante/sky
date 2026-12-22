@@ -1,0 +1,4 @@
+$ skyfmt -w .
+skyfmt: manifest.star: note: only spaces at line ends and blank lines were cleaned, because the full formatter cannot read tab indentation
+skyfmt: newer.star: parsing newer.star: newer.star:3:13: got string literal, want newline
+[exit code 2]

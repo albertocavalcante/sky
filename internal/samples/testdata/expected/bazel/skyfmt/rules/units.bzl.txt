@@ -1,0 +1,25 @@
+"""Weights and volumes."""
+
+# Grams for one of each.
+UNITS = {
+    "g": 1,
+    "kg": 1000,
+    "cup": 0x7d,
+    "oz": 28,
+}
+
+def to_grams(amount, unit):
+    """Converts an amount.
+
+    Args:
+      amount: how many
+      unit: a key of UNITS
+
+    Returns:
+      whole grams
+    """
+    factor = UNITS.get(unit)
+    if (factor == None):
+        fail("unknown unit: " + unit)
+
+    return amount * factor

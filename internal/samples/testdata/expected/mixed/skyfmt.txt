@@ -1,0 +1,2 @@
+$ skyfmt -w .
+[exit code 0]

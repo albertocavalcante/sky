@@ -169,6 +169,12 @@ formatdiff-update file:
 formatdiff-update-all:
     @just formatdiff -update
 
+# Record the output of skyfmt, skycheck and skylint for the sample projects in
+# internal/samples again. Read the diff: it says what changes for users, and the PR
+# has to explain each kind of change. CI only compares.
+record-samples:
+    go test ./internal/samples -count=1 -record
+
 # Remove the downloaded buildifier and the build outputs of `just formatdiff`.
 formatdiff-clean:
     rm -rf build/formatdiff

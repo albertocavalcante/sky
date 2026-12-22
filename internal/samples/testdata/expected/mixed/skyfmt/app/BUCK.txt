@@ -1,0 +1,23 @@
+load("//buck:defs.bzl", "lamp_library")
+load(":beam.bzl", "BEAM_COPTS", "beam_sources")
+
+lamp_library(
+    name = "beam",
+    headers = ["beam.h"],
+    srcs = beam_sources(),
+    copts = BEAM_COPTS,
+    deps = [
+        "//lens:lens",
+        "//lamp:lamp",
+    ],
+)
+
+cxx_binary(
+    name = "lighthouse",
+    srcs = ["main.cc"],
+    deps = [":beam"],
+    linker_flags = select({
+        "ovr_config//os:windows": [],
+        "DEFAULT": ["-lm"],
+    }),
+)

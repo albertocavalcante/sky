@@ -1,0 +1,25 @@
+$ skylint .
+lib/BUCK:2:20: warning: Loaded symbol "phase" is unused. Please remove it.
+To disable the warning, add '@unused' in a comment. (load)
+lib/BUCK:2:29: warning: Loaded symbol "fase" is unused. Please remove it.
+To disable the warning, add '@unused' in a comment. (load)
+lib/BUCK:4:1: warning: Function "helper" is unused. Please remove it. (unused-variable)
+
+lib/broken.bzl:2:1: warning: The file has no module docstring.
+A module docstring is a string literal (not a comment) which should be the first statement of a file (it may follow comment lines). (module-docstring)
+lib/broken.bzl:2:20: warning: Loaded symbol "MoonInfo" is unused. Please remove it.
+To disable the warning, add '@unused' in a comment.
+If you want to re-export a symbol, use the following pattern:
+
+    load(..., _MoonInfo = "MoonInfo", ...)
+    MoonInfo = _MoonInfo
+ (load)
+lib/broken.bzl:4:1: warning: The function "highest" has no docstring.
+A docstring is a string literal (not a comment) which should be the first statement of a function body (it may follow comment lines). (function-docstring)
+lib/broken.bzl:6:5: warning: Variable "unused" is unused. Please remove it. (unused-variable)
+
+lib/moon.bzl:18:1: warning: Variable name "Tide" should be lower_snake_case (for variables), UPPER_SNAKE_CASE (for constants), or UpperCamelCase ending with 'Info' (for providers). (name-conventions)
+lib/moon.bzl:24:1: warning: Variable name "Level" should be lower_snake_case (for variables), UPPER_SNAKE_CASE (for constants), or UpperCamelCase ending with 'Info' (for providers). (name-conventions)
+
+Found 9 warnings in 6 file(s)
+[exit code 2]

@@ -1,0 +1,16 @@
+# This package has mistakes on purpose, for skycheck and skylint.
+load("//rules:recipe.bzl", "recipe_card", "recipe_library")
+load(":menu.bzl", "menu")
+
+menu(name = "lunch", dishes = ["soup", "rye"])
+
+recipe_library(
+    name = "soup",
+    srcs = ["soup.recipe"],
+    srcs = ["stock.recipe"],
+)
+
+recipe_library(name = "soup", srcs = glob(["soup/*.recipe"]), deps = [PANTRY])
+
+def price(dish):
+    return 3

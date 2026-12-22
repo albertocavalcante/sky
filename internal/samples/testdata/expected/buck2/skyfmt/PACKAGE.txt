@@ -1,0 +1,8 @@
+# Settings for every target below this directory.
+package(
+    visibility = [
+        "//lib/...",
+        "//rules/...",
+    ],
+    within_view = ["PUBLIC"],
+)

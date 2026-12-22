@@ -1,0 +1,34 @@
+$ skylint .
+menu/BUILD.bazel:2:29: warning: Loaded symbol "recipe_card" is unused. Please remove it.
+To disable the warning, add '@unused' in a comment. (load)
+menu/BUILD.bazel:13:23: warning: A rule with name "soup" was already found on line 7. Even if it's valid for Blaze, this may confuse other tools. Please rename it and use different names. (duplicated-name)
+menu/BUILD.bazel:15:1: warning: Function "price" is unused. Please remove it. (unused-variable)
+menu/BUILD.bazel:15:11: warning: Variable "dish" is unused. Please remove it. (unused-variable)
+
+menu/menu.bzl:2:1: warning: The file has no module docstring.
+A module docstring is a string literal (not a comment) which should be the first statement of a file (it may follow comment lines). (module-docstring)
+menu/menu.bzl:2:29: warning: Loaded symbol "RecipeInfo" is unused. Please remove it.
+To disable the warning, add '@unused' in a comment.
+If you want to re-export a symbol, use the following pattern:
+
+    load(..., _RecipeInfo = "RecipeInfo", ...)
+    RecipeInfo = _RecipeInfo
+ (load)
+menu/menu.bzl:3:28: warning: Loaded symbol "to_grams" is unused. Please remove it.
+To disable the warning, add '@unused' in a comment.
+If you want to re-export a symbol, use the following pattern:
+
+    load(..., _to_grams = "to_grams", ...)
+    to_grams = _to_grams
+ (load)
+menu/menu.bzl:5:1: warning: Function "_total" is unused. Please remove it. (unused-variable)
+menu/menu.bzl:8:9: warning: Variable "weight" is unused. Please remove it. (unused-variable)
+menu/menu.bzl:12:12: warning: "/" is float division, also between two integers. Use "//" if the result must be an integer. (integer-division)
+menu/menu.bzl:12:23: warning: Variable "label" may not have been initialized. (uninitialized)
+menu/menu.bzl:13:5: warning: "print()" is a debug function and shouldn't be submitted. (print)
+menu/menu.bzl:13:5: warning: The statement is unreachable. (unreachable)
+menu/menu.bzl:15:24: warning: Variable "prices" is unused. Please remove it. (unused-variable)
+menu/menu.bzl:17:5: warning: Variable "names" is unused. Please remove it. (unused-variable)
+
+Found 15 warnings in 7 file(s)
+[exit code 2]

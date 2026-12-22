@@ -1,0 +1,9 @@
+"""Buck2 only: the types here are an extension that Bazel reads in another way."""
+
+COLORS = ["white", "red"]
+COLORS = COLORS + ["green"]
+
+def lamp_library(name: str, srcs: list[str], copts: list[str] = [], color: str | None = None, **kwargs) -> None:
+    if color != None and not color in COLORS:
+        fail("no lamp in {}".format(color))
+    native.cxx_library(name = name, srcs = srcs, compiler_flags = copts + (["-DCOLOR=" + color] if color else []), **kwargs)
