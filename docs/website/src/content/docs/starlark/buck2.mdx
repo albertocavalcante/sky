@@ -3,14 +3,14 @@ title: Starlark in Buck2
 description: How Starlark powers Meta's Buck2 build system
 ---
 
-import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Aside } from '@astrojs/starlight/components';
 
 # Starlark in Buck2
 
-[Buck2](https://buck2.build/) is Meta's next-generation build system, a complete rewrite of Buck1 in Rust. Unlike Bazel, Buck2 implements **100% of its rules in Starlark** through its prelude system.
+[Buck2](https://buck2.build/) is Meta's next-generation build system, a complete rewrite of Buck1 in Rust. [All of its rules are written in Starlark](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L67), in a library called the prelude.
 
 <Aside type="note">
-Buck2 uses **starlark-rust**, which provides advanced type system features not available in other Starlark implementations: `record`, `enum`, type annotations with runtime checking, and more.
+Buck2 uses **starlark-rust**, which adds `record`, `enum` and type annotations with checks at run time. These are extensions: the Starlark spec has none of them.
 </Aside>
 
 ## Key Concepts
@@ -93,13 +93,7 @@ dice: DICE Graph {
 }
 ```
 
-Unlike Bazel's phased model, DICE computes everything incrementally in a single graph with fine-grained invalidation.
-
-Unlike Bazel's phased model, DICE:
-- Computes everything incrementally in a single graph
-- Enables fine-grained invalidation
-- Was designed for remote execution from day one
-- Provides better parallelism through Rust's async runtime
+Buck2 is [not phased](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L98): there is no separate target graph and action graph, only one graph that DICE computes incrementally. The arrows show how the results depend on each other.
 
 ## The Prelude System
 
@@ -112,13 +106,13 @@ prelude/
 │   ├── rust_library.bzl
 │   └── ...
 ├── cxx/
-│   ├── cxx_binary.bzl
+│   ├── cxx.bzl
 │   ├── cxx_library.bzl
 │   └── ...
 ├── python/
 ├── go/
 ├── java/
-└── ... (50+ directories)
+└── ...
 ```
 
 <Aside type="tip">
@@ -127,8 +121,9 @@ You can customize or replace prelude rules entirely. Fork the prelude, modify ru
 
 ### Prelude Structure
 
+This is a simplified example of a rule in that style, not the source of the prelude:
+
 ```python
-# prelude/rust/rust_binary.bzl
 
 def rust_binary_impl(ctx: AnalysisContext) -> list[Provider]:
     # All rule logic is here in Starlark
@@ -153,7 +148,6 @@ def rust_binary_impl(ctx: AnalysisContext) -> list[Provider]:
 rust_binary = rule(
     impl = rust_binary_impl,
     attrs = {
-        "name": attrs.string(),
         "srcs": attrs.list(attrs.source()),
         "deps": attrs.list(attrs.dep()),
         "_rust_toolchain": attrs.toolchain_dep(
@@ -196,7 +190,7 @@ my_rule = rule(
 
 ### Type Annotations
 
-Buck2's starlark-rust supports full type annotations. They are an extension, only [proposed](https://github.com/bazelbuild/starlark/pull/362) for the Starlark spec:
+Buck2 checks type annotations in `.bzl` and `.bxl` files. In `BUCK` and `PACKAGE` files they are [switched off](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L27-L62). Annotations are an extension, only [proposed](https://github.com/bazelbuild/starlark/pull/362) for the Starlark spec:
 
 ```python
 def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
@@ -209,9 +203,11 @@ def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
     return [DefaultInfo(default_output = output)]
 ```
 
+Every rule has the attribute `name`. Buck2 defines it, and [rejects a rule that defines it again](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_node/src/attrs/spec.rs#L75).
+
 ### Records and Enums
 
-starlark-rust provides structured types:
+starlark-rust has two more types that are not in the spec:
 
 ```python
 # Define a record (like a struct)
@@ -269,16 +265,17 @@ def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
 ```python
 # Define a transitive set type
 MyTSet = transitive_set()
+FilesInfo = provider(fields = {"files": provider_field(MyTSet)})
 
 def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
     # Create a transitive set
     my_files = ctx.actions.tset(
         MyTSet,
         value = ctx.attrs.srcs,
-        children = [dep[MyInfo].files for dep in ctx.attrs.deps],
+        children = [dep[FilesInfo].files for dep in ctx.attrs.deps],
     )
 
-    return [MyInfo(files = my_files)]
+    return [DefaultInfo(), FilesInfo(files = my_files)]
 ```
 
 Transitive sets support **projections** for efficient transformations:
@@ -295,8 +292,11 @@ ctx.actions.run(
         "process",
         my_tset.project_as_args("as_args"),
     ),
+    category = "process",
 )
 ```
+
+`category` is [required](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_action_impl/src/context/run.rs#L268) in `ctx.actions.run`.
 
 ### Actions
 
@@ -327,35 +327,33 @@ ctx.actions.symlinked_dir(output, {
 
 ## BXL (Buck Extension Language)
 
-BXL scripts provide powerful introspection and custom commands:
+BXL scripts query the graph, analyze targets and run actions. This one prints the default outputs of a target and its dependencies:
 
 ```python
-# my_query.bxl
+# my/my_query.bxl
 def _impl(ctx: bxl.Context) -> None:
-    # Query the build graph
-    targets = ctx.uquery().deps("//my:target")
+    # Configure the target and all that it depends on
+    universe = ctx.target_universe(ctx.cli_args.target)
+    results = ctx.analysis(universe.universe_target_set())
 
-    for target in targets:
-        ctx.output.print(target.label)
-
-        # Access providers
-        analysis = ctx.analysis(target)
-        if DefaultInfo in analysis.providers():
-            info = analysis.providers()[DefaultInfo]
-            ctx.output.print(f"  outputs: {info.default_outputs}")
+    for label, result in results.items():
+        info = result.as_dependency()[DefaultInfo]
+        ctx.output.print(label, info.default_outputs)
 
 main = bxl_main(
     impl = _impl,
     cli_args = {
-        "target": cli_args.target_expr(),
+        "target": cli_args.target_label(),
     },
 )
 ```
 
 Run with:
 ```bash
-buck2 bxl //my:my_query.bxl:main -- --target //my:target
+buck2 bxl //my/my_query.bxl:main -- --target //my:target
 ```
+
+The calls are those of the [BXL tutorial](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/bxl/tutorial.md?plain=1#L170-L245).
 
 ### BXL Use Cases
 
@@ -367,26 +365,27 @@ buck2 bxl //my:my_query.bxl:main -- --target //my:target
 
 ## Dynamic Dependencies
 
-Buck2 supports dynamic dependencies through anonymous targets:
+A rule can [read an artifact and then declare more actions](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/dynamic_dependencies.md?plain=1#L17):
 
 ```python
 def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
-    # Create a dynamic action that depends on file contents
-    def dynamic_impl(ctx, artifacts, outputs):
-        content = artifacts[input].read_string()
-        deps = parse_deps(content)
+    src = ctx.attrs.src
+    out = ctx.actions.declare_output("out.txt")
 
-        for dep in deps:
-            # Process each discovered dependency
-            pass
+    def dynamic_impl(ctx, artifacts, outputs):
+        content = artifacts[src].read_string()
+        ctx.actions.write(outputs[out], content.upper())
 
     ctx.actions.dynamic_output(
-        dynamic = [input],
+        dynamic = [src],
         inputs = [],
-        outputs = [output.as_output()],
+        outputs = [out.as_output()],
         f = dynamic_impl,
     )
+    return [DefaultInfo(default_output = out)]
 ```
+
+`dynamic_output_new` is [the newer version](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/dynamic_dependencies.md?plain=1#L144) of this function. [Anonymous targets](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/anon_targets.md) are a different feature: they let rules share work that is not in the target graph.
 
 ## Starlark Dialect
 
@@ -395,10 +394,11 @@ These features are extensions. None of them is in the [Starlark spec](https://gi
 | Feature | Buck2 (starlark-rust) |
 |---------|----------------------|
 | Recursion | Supported |
-| Type annotations | Full support with runtime checking |
+| Type annotations | In `.bzl` and `.bxl` files, checked at run time |
 | `record` type | Built-in |
 | `enum` type | Built-in |
-| Top-level `for` | Supported |
+| Top-level `for` and `if` | [Only in `.bzl` and `.bxl` files](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L27-L80) |
+| f-strings | [On in the open-source build](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L28) |
 
 Buck2 also supports debugging through the Debug Adapter Protocol (DAP).
 
@@ -406,15 +406,15 @@ Buck2 also supports debugging through the Debug Adapter Protocol (DAP).
 
 - [Buck2 Documentation](https://buck2.build/docs/)
 - [Writing Rules](https://buck2.build/docs/rule_authors/writing_rules/)
-- [BXL Guide](https://buck2.build/docs/bxl/bxl/)
+- [BXL Guide](https://buck2.build/docs/bxl/)
 - [starlark-rust](https://github.com/facebook/starlark-rust)
 - [For comparison with Bazel](/sky/starlark/build-systems-comparison/)
 
 ## Source References
 
-This documentation is based on Buck2 source code at commit [`824de34`](https://github.com/facebook/buck2/tree/824de3447009387d2b30e1409fcb7229e997fd05):
+Checked on 2026-12-22 against Buck2 at commit [`9304051`](https://github.com/facebook/buck2/tree/93040510de38656a29357dbac66cfd81f36da0ab). The samples were read against that source, not run:
 
-- [starlark-rust (embedded)](https://github.com/facebook/buck2/tree/824de3447009387d2b30e1409fcb7229e997fd05/starlark-rust)
-- [prelude rules](https://github.com/facebook/buck2/tree/824de3447009387d2b30e1409fcb7229e997fd05/prelude) - 87 directories of Starlark rules
-- [record.rs](https://github.com/facebook/buck2/blob/824de3447009387d2b30e1409fcb7229e997fd05/starlark-rust/starlark/src/values/types/record.rs) - Record type implementation
-- [Writing rules guide](https://github.com/facebook/buck2/blob/824de3447009387d2b30e1409fcb7229e997fd05/docs/rule_authors/writing_rules.md)
+- [starlark-rust (embedded)](https://github.com/facebook/buck2/tree/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust)
+- [prelude rules](https://github.com/facebook/buck2/tree/93040510de38656a29357dbac66cfd81f36da0ab/prelude)
+- [record.rs](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust/starlark/src/values/types/record.rs) - Record type implementation
+- [Writing rules guide](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/writing_rules.md)
