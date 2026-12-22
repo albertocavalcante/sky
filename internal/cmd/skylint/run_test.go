@@ -441,17 +441,17 @@ func TestProjectLintConfigFallbackAndJSONPrecedence(t *testing.T) {
 	if err := os.WriteFile(project, []byte("[lint]\ndisable = ['module-docstring']\nwarnings_as_errors = true\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, source, err := loadLintConfig("", dir)
-	if err != nil || source != project || !cfg.WarningsAsErrors || len(cfg.Disable) != 1 {
-		t.Fatalf("cfg=%+v source=%q err=%v", cfg, source, err)
+	cfg, source, _, err := loadLintConfig("", dir)
+	if err != nil || source.Path != project || !cfg.WarningsAsErrors || len(cfg.Disable) != 1 {
+		t.Fatalf("cfg=%+v source=%v err=%v", cfg, source, err)
 	}
 	legacy := filepath.Join(dir, ".skylint.json")
 	if err := os.WriteFile(legacy, []byte(`{"warnings_as_errors":false}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, source, err = loadLintConfig("", dir)
-	if err != nil || source != legacy || cfg.WarningsAsErrors {
-		t.Fatalf("cfg=%+v source=%q err=%v", cfg, source, err)
+	cfg, source, _, err = loadLintConfig("", dir)
+	if err != nil || source.Path != legacy || cfg.WarningsAsErrors {
+		t.Fatalf("cfg=%+v source=%v err=%v", cfg, source, err)
 	}
 }
 
@@ -484,9 +484,9 @@ func TestExplicitLintJSONOverridesUnifiedConfig(t *testing.T) {
 	if err := os.WriteFile(legacy, []byte(`{"warnings_as_errors":false}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, source, err := loadLintConfig(legacy, dir)
-	if err != nil || source != legacy || cfg.WarningsAsErrors {
-		t.Fatalf("cfg=%+v source=%q err=%v", cfg, source, err)
+	cfg, source, _, err := loadLintConfig(legacy, dir)
+	if err != nil || source.Path != legacy || cfg.WarningsAsErrors {
+		t.Fatalf("cfg=%+v source=%v err=%v", cfg, source, err)
 	}
 }
 

@@ -1,15 +1,21 @@
 package skylint
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/cli"
+	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
@@ -46,6 +52,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		fixFlag            bool
 		diffFlag           bool
 		excludeFlag        string
+		dialectFlag        string
 	)
 
 	fs := flag.NewFlagSet("skylint", flag.ContinueOnError)
@@ -63,6 +70,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.BoolVar(&fixFlag, "fix", false, "automatically fix issues where possible (atomic write: needs a writable directory)")
 	fs.BoolVar(&diffFlag, "diff", false, "show diff of fixes without applying (use with --fix)")
 	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
+	fs.Func("dialect", choice.FlagHelp, func(value string) error {
+		dialectFlag = value
+		return choice.CheckName(value)
+	})
 
 	fs.Usage = func() {
 		cli.Writeln(stderr, "Usage: skylint [flags] path ...")
@@ -82,6 +93,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "  skylint --list-rules             # List all available rules")
 		cli.Writeln(stderr, "  skylint --explain=load           # Explain the 'load' rule")
 		cli.Writeln(stderr, "  skylint --format=sarif src/      # Output as SARIF 2.1.0")
+		cli.Writeln(stderr, "  skylint --dialect=buck2 .        # Lint .bzl files as Buck2's")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -124,9 +136,32 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writef(stderr, "skylint: working directory: %v\n", err)
 		return exitError
 	}
-	config, configSource, err := loadLintConfig(configFlag, cwd)
+	config, source, project, err := loadLintConfig(configFlag, cwd)
 	if err != nil {
 		cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
+		return exitError
+	}
+	configSource := source.Path
+	var table skyconfig.DialectConfig
+	tablePath := configSource
+	if project != nil {
+		table = project.Dialect
+	} else if source.JSON && dialectFlag == "" {
+		// The dialects describe the files, not the rules, so they also apply when
+		// a JSON file selects the rules.
+		var note string
+		table, tablePath, note, err = staticDialects(cwd)
+		if err != nil {
+			cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
+			return exitError
+		}
+		if note != "" {
+			cli.Writef(stderr, "skylint: %s\n", note)
+		}
+	}
+	dialects, err := choice.New(dialectFlag, table, tablePath)
+	if err != nil {
+		cli.Writef(stderr, "skylint: %v\n", err)
 		return exitError
 	}
 
@@ -217,8 +252,12 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
+	if note := dialects.FlagNote(paths); note != "" {
+		cli.Writef(stderr, "skylint: %s\n", note)
+	}
+
 	// Create driver and run linter
-	driver := linter.NewDriver(registry)
+	driver := linter.NewDriverWithClassifier(registry, dialects)
 	driver.ExcludeDirectories = parseCommaSeparated(excludeFlag)
 	driver.CaptureSources = formatFlag == "sarif"
 	result, err := driver.Run(ctx, paths)
@@ -354,18 +393,52 @@ func hintFor(err error) string {
 	return ""
 }
 
-// loadLintConfig reads the explicit JSON config, or the one of the project.
-func loadLintConfig(path, dir string) (*linter.Config, string, error) {
-	if path != "" {
-		cfg, err := linter.LoadConfig(path)
-		return cfg, path, err
+// loadLintConfig reads the explicit JSON config, or the one of the project. It also
+// returns the unified config if the rules come from it, and nil otherwise.
+func loadLintConfig(path, dir string) (*linter.Config, lintconfig.Source, *skyconfig.Config, error) {
+	source := lintconfig.Source{Path: path, JSON: true}
+	if path == "" {
+		var err error
+		if source, err = lintconfig.Find(dir); err != nil {
+			return nil, source, nil, err
+		}
 	}
-	source, err := lintconfig.Find(dir)
+	var project *skyconfig.Config
+	rules, err := source.Load(func(path string) (*skyconfig.Config, error) {
+		var err error
+		project, err = loader.LoadConfig(path)
+		return project, err
+	})
+	return rules, source, project, err
+}
+
+// staticDialects returns the [dialect] table of the unified config for dir and the
+// path of that file, when a JSON file selects the rules. It never runs a Starlark
+// config. The note tells about a table that is not used. Only a TOML config that is
+// not valid is an error: a fix for the wrong dialect would damage files.
+func staticDialects(dir string) (table skyconfig.DialectConfig, path, note string, err error) {
+	paths, err := skyconfig.FindConfigs(dir)
 	if err != nil {
-		return nil, "", err
+		return table, "", "", err
 	}
-	cfg, err := source.Load(loader.LoadConfig)
-	return cfg, source.Path, err
+	for _, found := range paths {
+		if filepath.Ext(found) != ".toml" {
+			// A Starlark config cannot load other files, so the key is in its text.
+			if text, err := filekind.ReadRegularFile(found); err == nil && bytes.Contains(text, []byte("dialect")) {
+				note = fmt.Sprintf("note: a JSON file selects the lint rules, so %s is not run and its dialects are not used (use --dialect, or replace it by a sky.toml)", found)
+			}
+			continue
+		}
+		if info, err := os.Stat(found); os.IsNotExist(err) || err == nil && !info.Mode().IsRegular() {
+			continue // it holds no table: a wrong SKY_CONFIG, for example
+		}
+		project, err := skyconfig.LoadStaticConfig(found)
+		if err != nil {
+			return table, "", "", err
+		}
+		table, path = project.Dialect, found
+	}
+	return table, path, note, nil
 }
 
 // exitCodeFor maps lint results to a process exit code.

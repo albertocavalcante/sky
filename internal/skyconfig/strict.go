@@ -19,7 +19,8 @@ const AnyKey = ".*"
 
 // KnownKeyPaths returns every valid dotted key path of Config (tables and
 // leaves), such as "test", "test.coverage" and "test.coverage.fail_under". A
-// free-form table is listed twice, as "test.repos" and "test.repos" + AnyKey.
+// free-form table is listed twice, as "test.repos" and "test.repos" + AnyKey. The
+// keys of a list of tables have no index: "dialect.rules", "dialect.rules.use".
 func KnownKeyPaths() []string {
 	var out []string
 	var walk func(t reflect.Type, prefix string)
@@ -36,6 +37,8 @@ func KnownKeyPaths() []string {
 				out = append(out, full+AnyKey)
 			case ft.Kind() == reflect.Struct && ft != reflect.TypeOf(Duration{}):
 				walk(ft, full+".")
+			case ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.Struct:
+				walk(ft.Elem(), full+".")
 			}
 		}
 	}

@@ -1,0 +1,31 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "choice",
+    srcs = [
+        "choice.go",
+        "pattern.go",
+    ],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects/choice",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/skyconfig",
+        "//internal/starlark/classifier",
+        "//internal/starlark/dialects/predeclared",
+        "//internal/starlark/filekind",
+    ],
+)
+
+go_test(
+    name = "choice_test",
+    srcs = [
+        "choice_test.go",
+        "pattern_test.go",
+    ],
+    embed = [":choice"],
+    deps = [
+        "//internal/skyconfig",
+        "//internal/starlark/classifier",
+        "//internal/starlark/filekind",
+    ],
+)

@@ -15,7 +15,7 @@ See [Installation](/sky/getting-started/installation/) for release binaries and 
 
 Recursive discovery skips hidden directories and `node_modules`. Use `--exclude=vendor,third_party` to skip additional directory names. Explicit file and directory paths are processed even if their names are excluded. The default includes `vendor` and `third_party` because they can contain project-owned code.
 
-Buildtools rules follow their upstream default-enabled policy; opt-in rules such as `unsorted-dict-items` remain available with `--enable`. Bazel-specific checks run only for the Bazel dialect; generic and Buck2 files receive a conservative portable subset. In non-Bazel files, the unused-load diagnostic does not offer an autofix because loading may have side effects. Repeated `--enable` and `--disable` flags apply in command-line order after configuration. The standalone filename classifier treats ambiguous `.bzl` files as Bazel, including Buck2 extensions; avoid Bazel-only fixes for those files until their dialect can be identified. An embedding host can supply a Buck2 classifier to the language server.
+Buildtools rules follow their upstream default-enabled policy; opt-in rules such as `unsorted-dict-items` remain available with `--enable`. Bazel-specific checks run only for the Bazel dialect; generic and Buck2 files receive a conservative portable subset. In non-Bazel files, the unused-load diagnostic does not offer an autofix because loading may have side effects. Repeated `--enable` and `--disable` flags apply in command-line order after configuration. By name alone, a `.bzl` file counts as Bazel's, also in a Buck2 repository: [choose the dialect](#choosing-the-dialect) there before you use `--fix`. An embedding host can supply a Buck2 classifier to the language server.
 
 ## Usage
 
@@ -44,6 +44,27 @@ skylint --format=github .
 # SARIF 2.1.0 for code scanning
 skylint --format=sarif --sarif-root=. src/ > findings.sarif
 ```
+
+## Choosing the dialect
+
+In a Buck2 repository, `skylint --fix` would add Bazel `load` statements to `.bzl`
+files, because their name does not say that they are Buck2's. Say so with the flag,
+or for the whole project in `sky.toml`:
+
+```bash
+skylint --fix --dialect=buck2 .
+```
+
+```toml
+[dialect]
+default = "buck2"
+```
+
+The dialects are `bazel`, `buck2` and `starlark`. The flag wins over the
+configuration. Neither changes a file whose name belongs to one tool, such as
+`MODULE.bazel` or `BUCK`. The configuration can also choose by path. When
+`.skylint.json` or `--config` selects the rules, only a table in `sky.toml` counts, not
+one in `config.sky`: see [Dialect configuration](/sky/reference/configuration/#dialect-configuration).
 
 ## Output Formats
 

@@ -7,7 +7,10 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/cli",
+        "//internal/skyconfig",
         "//internal/skyconfig/loader",
+        "//internal/starlark/dialects/choice",
+        "//internal/starlark/filekind",
         "//internal/starlark/linter",
         "//internal/starlark/linter/buildtools",
         "//internal/starlark/linter/lintconfig",
@@ -21,6 +24,7 @@ go_test(
     srcs = [
         "bom_test.go",
         "dialect_safety_test.go",
+        "dialect_test.go",
         "discovery_failures_test.go",
         "discovery_test.go",
         "fix_unix_test.go",

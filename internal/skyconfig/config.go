@@ -21,6 +21,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -51,6 +52,28 @@ type Config struct {
 
 	// Lint contains linter configuration (future use).
 	Lint LintConfig `json:"lint" toml:"lint"`
+
+	// Dialect says which dialect the files use.
+	Dialect DialectConfig `json:"dialect" toml:"dialect"`
+}
+
+// DialectConfig chooses the dialect of files whose name does not settle it. It
+// holds the text of the file: package dialects/choice checks and applies it.
+type DialectConfig struct {
+	// Default is the dialect of files that no rule matches.
+	Default string `json:"default" toml:"default"`
+
+	// Rules choose by path. The first one that matches wins.
+	Rules []DialectRule `json:"rules" toml:"rules"`
+}
+
+// DialectRule gives the files at some paths a dialect.
+type DialectRule struct {
+	// Paths are patterns relative to the directory of the config file.
+	Paths []string `json:"paths" toml:"paths"`
+
+	// Use is the name of the dialect.
+	Use string `json:"use" toml:"use"`
 }
 
 // CheckConfig controls skycheck diagnostic severity.
@@ -213,23 +236,40 @@ func LoadStaticConfig(path string) (*Config, error) {
 //
 // If multiple config files exist in the same directory, an error is returned.
 func FindConfig(startDir string) (string, error) {
+	paths, err := FindConfigs(startDir)
+	if err != nil || len(paths) == 0 {
+		return "", err
+	}
+	if len(paths) > 1 {
+		var names []string
+		for _, path := range paths {
+			names = append(names, filepath.Base(path))
+		}
+		return "", fmt.Errorf("%w: found %s in %s", ErrConflict, strings.Join(names, ", "), filepath.Dir(paths[0]))
+	}
+	return paths[0], nil
+}
+
+// FindConfigs is FindConfig for a caller that can go on when a directory has
+// several config files: it returns all of them, in the order above.
+func FindConfigs(startDir string) ([]string, error) {
 	// Check environment variable first
 	if envPath := os.Getenv(EnvConfig); envPath != "" {
-		return envPath, nil
+		return []string{envPath}, nil
 	}
 
 	if startDir == "" {
 		var err error
 		startDir, err = os.Getwd()
 		if err != nil {
-			return "", fmt.Errorf("getting working directory: %w", err)
+			return nil, fmt.Errorf("getting working directory: %w", err)
 		}
 	}
 
 	// Make path absolute
 	absDir, err := filepath.Abs(startDir)
 	if err != nil {
-		return "", fmt.Errorf("resolving path: %w", err)
+		return nil, fmt.Errorf("resolving path: %w", err)
 	}
 
 	// Find git root to limit search
@@ -239,71 +279,33 @@ func FindConfig(startDir string) (string, error) {
 	dir := absDir
 	for {
 		// Check for config files in this directory
-		configPath, err := findConfigInDir(dir)
-		if err != nil || configPath != "" {
-			return configPath, err
+		if paths := configsInDir(dir); len(paths) > 0 {
+			return paths, nil
 		}
 
 		// Stop at git root
 		if gitRoot != "" && dir == gitRoot {
-			return "", nil
+			return nil, nil
 		}
 
 		// Move to parent
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", nil // reached filesystem root
+			return nil, nil // reached filesystem root
 		}
 		dir = parent
 	}
 }
 
-// findConfigInDir looks for config files in a directory.
-// Returns the path to the config file if exactly one is found.
-// Returns an error if multiple config files exist.
-// Returns ("", nil) if no config files exist.
-func findConfigInDir(dir string) (string, error) {
-	configSkyPath := filepath.Join(dir, ConfigSky)
-	skyStarPath := filepath.Join(dir, ConfigStarLegacy)
-	skyTomlPath := filepath.Join(dir, ConfigTOML)
-
-	configSkyExists := fileExists(configSkyPath)
-	skyStarExists := fileExists(skyStarPath)
-	skyTomlExists := fileExists(skyTomlPath)
-
-	// Count how many config files exist
-	count := 0
-	var found []string
-	if configSkyExists {
-		count++
-		found = append(found, ConfigSky)
+// configsInDir returns the config files in a directory, in priority order.
+func configsInDir(dir string) []string {
+	var paths []string
+	for _, name := range []string{ConfigSky, ConfigStarLegacy, ConfigTOML} {
+		if path := filepath.Join(dir, name); fileExists(path) {
+			paths = append(paths, path)
+		}
 	}
-	if skyStarExists {
-		count++
-		found = append(found, ConfigStarLegacy)
-	}
-	if skyTomlExists {
-		count++
-		found = append(found, ConfigTOML)
-	}
-
-	// Error if multiple exist
-	if count > 1 {
-		return "", fmt.Errorf("%w: found %s in %s", ErrConflict, strings.Join(found, ", "), dir)
-	}
-
-	// Return the one that exists (in priority order)
-	if configSkyExists {
-		return configSkyPath, nil
-	}
-	if skyStarExists {
-		return skyStarPath, nil
-	}
-	if skyTomlExists {
-		return skyTomlPath, nil
-	}
-
-	return "", nil
+	return paths
 }
 
 // fileExists returns true if the file exists.
@@ -390,4 +392,11 @@ func (c *Config) Merge(other *Config) {
 	if other.Lint.WarningsAsErrors {
 		c.Lint.WarningsAsErrors = true
 	}
+
+	// Merge dialect config. The first matching rule wins, so those of other
+	// go before.
+	if other.Dialect.Default != "" {
+		c.Dialect.Default = other.Dialect.Default
+	}
+	c.Dialect.Rules = slices.Concat(other.Dialect.Rules, c.Dialect.Rules)
 }

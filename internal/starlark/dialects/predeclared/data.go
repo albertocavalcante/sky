@@ -123,8 +123,37 @@ var buck2Globals = []string{
 	"native",
 }
 
+// buck2Types are the names of Buck2 types and of the providers that
+// buck2Globals lacks: the pages of https://buck2.build/docs/api/build/, checked
+// on 2026-12-22 against the names that facebook/buck2 commit
+// 588f3e828a606321a670492562b4f4c7697f2201 registers as globals (type_symbol
+// and internal_provider). Extension files use them, mostly in annotations.
+var buck2Types = []string{
+	"ActionErrorCtx", "ActionSubError", "AnalysisActions", "AnalysisContext",
+	"AnonTarget", "AnonTargets", "Artifact", "ArtifactMetadata", "ArtifactTag",
+	"ArtifactValue", "AssembledDirEntry", "Attr", "BuckRegex", "CellPath",
+	"CellRoot", "CmdArgsInput", "CmdArgsLike", "CommandExecutorConfig",
+	"CommandLineInputs", "ConfigurationInfo", "ConfiguredProvidersLabel",
+	"ConfiguredTargetLabel", "DepFileFingerprint", "DepOnlyIncompatibleInfo",
+	"DepOnlyIncompatibleRollout", "Dependency", "DigestConfig",
+	"DynamicActions", "DynamicActionsCallable", "DynamicValue", "ExecGroup",
+	"ExecutionPlatformInfo", "ExecutionPlatformRegistrationInfo",
+	"ExternalRunnerTestInfo", "InstallInfo", "InternalRunnerTestInfo",
+	"LocalResourceInfo", "OutputArtifact", "PackagePath", "ProjectRoot",
+	"Promise", "Provider", "ProviderCollection", "ProvidersLabel",
+	"RequiredTestLocalResource", "ResolvedDynamicValue",
+	"ResolvedStringWithMacros", "Rule", "Select", "TaggedCommandLine",
+	"TaggedValue", "TargetLabel", "TemplatePlaceholderInfo", "TransitionInfo",
+	"TransitiveSet", "TransitiveSetArgsProjection",
+	"TransitiveSetArgsProjectionIterator", "TransitiveSetDefinition",
+	"TransitiveSetIterator", "TransitiveSetJsonProjection", "ValidationInfo",
+	"ValidationSpec", "WorkerInfo", "WorkerRunInfo", "WriteJsonCliArgs",
+}
+
 var buck2Environments = map[filekind.Kind]builtins.Environment{
 	filekind.KindBUCK: {Openness: builtins.OpenCallees, Names: buck2Globals},
+	// A .bzl file that the user says is Buck2's. No file name leads here.
+	filekind.KindBzl: {Openness: builtins.Open, Names: slices.Concat(buck2Globals, buck2Types)},
 	// BXL files add the BXL API.
 	filekind.KindBzlBuck: {Openness: builtins.Open, Names: slices.Concat(buck2Globals, []string{
 		"bxl", "bxl_main", "cli_args", "ctarget_set", "fail_no_stacktrace",

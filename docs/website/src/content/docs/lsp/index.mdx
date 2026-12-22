@@ -308,6 +308,11 @@ fixes follow it too.
   an error instead.
 - **Not used**: `warnings_as_errors` changes only the exit code of `skylint`.
   Disabling `unused-variable` does not disable the `unused` check of skycheck.
+- **Dialects are not used yet**: skyls accepts a configuration with a
+  [`[dialect]` table](/sky/reference/configuration/#dialect-configuration) but
+  ignores the table. A `.bzl` file that you gave to Buck2 keeps its Bazel warnings
+  here, and a quick fix can still add a Bazel `load` to it. `skylint` and
+  `skycheck` do follow the table.
 
 <Aside type="caution">
 A configuration arrives with the project, and skyls reads it when you open a

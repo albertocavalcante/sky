@@ -17,6 +17,7 @@ go_library(
 go_test(
     name = "loader_test",
     srcs = [
+        "dialect_test.go",
         "loader_test.go",
         "names_test.go",
         "strict_test.go",

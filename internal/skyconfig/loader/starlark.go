@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
@@ -183,7 +185,47 @@ func dictToConfig(d *starlark.Dict) (*skyconfig.Config, error) {
 		}
 	}
 
+	if value, found, _ := d.Get(starlark.String("dialect")); found {
+		section, ok := value.(*starlark.Dict)
+		if !ok {
+			return nil, fmt.Errorf("dialect must be a dict, got %s", value.Type())
+		}
+		if err := parseDialectConfig(section, &cfg.Dialect); err != nil {
+			return nil, fmt.Errorf("parsing dialect config: %w", err)
+		}
+	}
+
 	return cfg, nil
+}
+
+// parseDialectConfig parses the dialect section from a Starlark dict.
+func parseDialectConfig(d *starlark.Dict, cfg *skyconfig.DialectConfig) error {
+	if err := parseString(d, "default", &cfg.Default); err != nil {
+		return err
+	}
+	value, found, _ := d.Get(starlark.String("rules"))
+	if !found {
+		return nil
+	}
+	list, ok := value.(*starlark.List)
+	if !ok {
+		return fmt.Errorf("rules must be a list, got %s", value.Type())
+	}
+	for i := range list.Len() {
+		dict, ok := list.Index(i).(*starlark.Dict)
+		if !ok {
+			return fmt.Errorf("rules[%d] must be a dict, got %s", i, list.Index(i).Type())
+		}
+		var rule skyconfig.DialectRule
+		if err := parseStringList(dict, "paths", &rule.Paths); err != nil {
+			return fmt.Errorf("rules[%d]: %w", i, err)
+		}
+		if err := parseString(dict, "use", &rule.Use); err != nil {
+			return fmt.Errorf("rules[%d]: %w", i, err)
+		}
+		cfg.Rules = append(cfg.Rules, rule)
+	}
+	return nil
 }
 
 func parseCheckConfig(d *starlark.Dict, cfg *skyconfig.CheckConfig) error {
@@ -363,6 +405,20 @@ func parseCoverageConfig(d *starlark.Dict, cfg *skyconfig.CoverageConfig) error 
 	return parseStringList(d, "repos", &cfg.Repos)
 }
 
+// parseString sets dst to the string at key, if there is one.
+func parseString(d *starlark.Dict, key string, dst *string) error {
+	v, found, _ := d.Get(starlark.String(key))
+	if !found {
+		return nil
+	}
+	s, ok := starlark.AsString(v)
+	if !ok {
+		return fmt.Errorf("%s must be a string, got %s", key, v.Type())
+	}
+	*dst = s
+	return nil
+}
+
 // parseStringList sets dst to the list of strings at key, if there is one.
 func parseStringList(d *starlark.Dict, key string, dst *[]string) error {
 	v, found, _ := d.Get(starlark.String(key))
@@ -454,8 +510,22 @@ func unknownDictKeys(d *starlark.Dict, prefix string, known []string) []string {
 		}
 		// Descend into tables so nested typos (test.coverage.fail_unde) are found,
 		// but not into free-form ones, which can also hold themselves.
-		if sub, ok := kv[1].(*starlark.Dict); ok && !isKnown[path+skyconfig.AnyKey] {
-			unknown = append(unknown, unknownDictKeys(sub, path+".", known)...)
+		if isKnown[path+skyconfig.AnyKey] {
+			continue
+		}
+		switch value := kv[1].(type) {
+		case *starlark.Dict:
+			unknown = append(unknown, unknownDictKeys(value, path+".", known)...)
+		case *starlark.List:
+			// Only a list of tables has keys. The others report a wrong element.
+			if !slices.ContainsFunc(known, func(k string) bool { return strings.HasPrefix(k, path+".") }) {
+				continue
+			}
+			for i := range value.Len() {
+				if sub, ok := value.Index(i).(*starlark.Dict); ok {
+					unknown = append(unknown, unknownDictKeys(sub, path+".", known)...)
+				}
+			}
 		}
 	}
 	return unknown
