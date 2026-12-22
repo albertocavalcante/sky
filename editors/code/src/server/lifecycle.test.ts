@@ -316,7 +316,11 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
       h.install(mode, "good");
       await h.restart();
       expect(h.ui.text).toContain("$(error)");
-      expect(h.ui.errors).toHaveLength(1);
+      expect(h.ui.errors).toEqual([
+        expect.stringContaining(
+          mode === "exit" ? "skyls stopped before it was ready (exit code 3)" : "no thanks"
+        ),
+      ]);
       expect(h.alive()).toEqual([false]);
       await h.restart();
       expect(h.ui.text).toContain("$(check)");
@@ -329,6 +333,16 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
       await h.restart();
       expect(h.ui.text).toContain("$(error)");
       expect(h.ui.errors).toEqual([expect.stringContaining("ENOENT")]);
+    })
+  );
+
+  it(
+    "reports a file that is not a program once",
+    withHarness(async (h) => {
+      h.install("good");
+      h.ui.path = join(h.ui.path, "skyls");
+      await h.restart();
+      expect(h.ui.errors).toEqual([expect.stringContaining("ENOTDIR")]);
     })
   );
 

@@ -18,6 +18,8 @@ const SERVER_BINARY_NAME = "skyls";
 const START_TIMEOUT_MS = 30_000;
 
 class ServerClient extends LanguageClient {
+  private stopping = false;
+
   constructor(
     private readonly server: ServerProcess,
     clientOptions: LanguageClientOptions
@@ -32,13 +34,15 @@ class ServerClient extends LanguageClient {
 
   /** The base class rejects unless the client is running, and leaves the process alive. */
   override async stop(timeout?: number): Promise<void> {
+    this.stopping = true;
     try {
       if (this.state === State.Running) {
         await super.stop(timeout);
         await this.server.waitForExit();
       }
-    } catch {
-      // Already logged by the base class. Killing the process stops it anyway.
+    } catch (error) {
+      // Not fatal: killing the process stops it anyway.
+      super.error("Language server did not shut down cleanly", error, false);
     } finally {
       await this.server.kill();
     }
@@ -46,7 +50,7 @@ class ServerClient extends LanguageClient {
 
   /** No popups about a server the extension stopped itself; it reports that once. */
   override error(message: string, data?: unknown, showNotification?: boolean | "force"): void {
-    super.error(message, data, this.server.killed ? false : showNotification);
+    super.error(message, data, this.stopping || this.server.killed ? false : showNotification);
   }
 }
 
@@ -108,7 +112,7 @@ async function activateLanguageServer(
 ): Promise<void> {
   ctx.setStatus("starting");
 
-  const serverPath = await findServerBinary(ctx);
+  const serverPath = await findServerBinary(ctx, signal);
   signal.throwIfAborted();
   if (serverPath === undefined) {
     ctx.setStatus("error", "Language server binary not found");
@@ -117,9 +121,11 @@ async function activateLanguageServer(
 
   const development = ctx.extensionContext.extensionMode === vscode.ExtensionMode.Development;
   // skyls always speaks LSP over stdio and rejects a `--stdio` flag.
-  const server = new ServerProcess(serverPath, development ? ["-v"] : [], (error) => {
-    ctx.outputChannel.error(`Language server process error: ${error.message}`);
+  const server = new ServerProcess(serverPath, development ? ["-v"] : [], (message) => {
+    ctx.outputChannel.error(message);
   });
+  let connectionLost = false;
+  const lostConnection = (): boolean => connectionLost;
 
   let defaultErrorHandler: ErrorHandler | undefined;
   const fallback = (): ErrorHandler => (defaultErrorHandler ??= client.createDefaultErrorHandler());
@@ -142,6 +148,7 @@ async function activateLanguageServer(
         if (client.state === State.Running) {
           return fallback().closed();
         }
+        connectionLost = true;
         await new Promise((resolve) => setImmediate(resolve));
         return { action: CloseAction.DoNotRestart, handled: true };
       },
@@ -170,7 +177,9 @@ async function activateLanguageServer(
       case State.Stopped:
         if (wasRunning && event.oldState === State.Starting) {
           failCrashRestart(
-            new Error(`${SERVER_BINARY_NAME} exited while restarting after a crash`)
+            new Error(
+              `${SERVER_BINARY_NAME} could not be restarted after a crash; see output for details`
+            )
           );
         } else {
           ctx.setStatus("stopped");
@@ -197,7 +206,18 @@ async function activateLanguageServer(
     },
   };
 
-  await startWithDeadline(client, signal, timeoutMs);
+  try {
+    await startWithDeadline(client, signal, timeoutMs);
+  } catch (error) {
+    if (!lostConnection() || signal.aborted) {
+      throw error;
+    }
+    // The library only says that a pending response was rejected.
+    await server.waitForExit();
+    throw new Error(
+      `${SERVER_BINARY_NAME} stopped before it was ready (${server.exit ?? "connection closed"})`
+    );
+  }
 }
 
 /** `start()` has no time limit of its own. The caller stops the client if this rejects. */
@@ -226,11 +246,14 @@ async function startWithDeadline(
   }
   // start() can also resolve when the server exits before it is ready.
   if (client.state !== State.Running) {
-    throw new Error(`${SERVER_BINARY_NAME} exited before it was ready`);
+    throw new Error(`${SERVER_BINARY_NAME} stopped before it was ready`);
   }
 }
 
-async function findServerBinary(ctx: ExtensionContext): Promise<string | undefined> {
+async function findServerBinary(
+  ctx: ExtensionContext,
+  signal: AbortSignal
+): Promise<string | undefined> {
   const config = vscode.workspace.getConfiguration("sky-starlark");
   const explicitPath = config.get<string>("server.path");
 
@@ -241,7 +264,7 @@ async function findServerBinary(ctx: ExtensionContext): Promise<string | undefin
   }
 
   // 2. Check if server is in PATH
-  const which = await findExecutableOnPath(SERVER_BINARY_NAME);
+  const which = await findExecutableOnPath(SERVER_BINARY_NAME, signal);
   if (which !== undefined) {
     ctx.outputChannel.info(`Found ${SERVER_BINARY_NAME} in PATH: ${which}`);
     return which;

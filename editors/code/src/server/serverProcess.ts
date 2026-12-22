@@ -56,16 +56,22 @@ async function terminate(child: ChildProcess): Promise<void> {
 export class ServerProcess {
   private child: ChildProcess | undefined;
   private _killed = false;
+  private _exit: string | undefined;
 
   constructor(
     private readonly command: string,
     private readonly args: string[],
-    private readonly onError: (error: Error) => void
+    private readonly log: (message: string) => void
   ) {}
 
   /** Also true if the process could not be started. No further one is started. */
   get killed(): boolean {
     return this._killed;
+  }
+
+  /** How the last process ended, if it has. */
+  get exit(): string | undefined {
+    return this._exit;
   }
 
   /** Start the process; also called when the client restarts a crashed server. */
@@ -77,17 +83,31 @@ export class ServerProcess {
       throw new Error("Language server was stopped");
     }
     // Not the workspace folder: opening one must not affect what the server loads.
-    const child = spawn(this.command, this.args, {
-      cwd: homedir(),
-      stdio: "pipe",
-      windowsHide: true,
-    });
+    let child: ChildProcess;
+    try {
+      child = spawn(this.command, this.args, {
+        cwd: homedir(),
+        stdio: "pipe",
+        windowsHide: true,
+      });
+    } catch (error) {
+      // Some failures, such as a file that is not a program, are thrown here.
+      this._killed = true;
+      throw error;
+    }
     this.child = child;
+    this._exit = undefined;
+    child.once("exit", (code, signal) => {
+      this._exit = signal ?? `exit code ${String(code)}`;
+      if (!this._killed && code !== 0) {
+        this.log(`Language server process ended: ${this._exit}`);
+      }
+    });
     await new Promise<void>((resolve, reject) => {
       child.once("spawn", resolve);
       // Stays registered: a later error must not become an uncaught exception.
       child.on("error", (error) => {
-        this.onError(error);
+        this.log(`Language server process error: ${error.message}`);
         if (child.pid === undefined) {
           this._killed = true;
         }
