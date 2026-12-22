@@ -143,6 +143,12 @@ var portableWarnings = map[string]bool{
 // allows it, as an extension: see builtins.Environment.RebindGlobals.
 var exceptDialects = map[string][]string{"redefined-variable": {"buck2"}}
 
+// loadedTwice begins the finding of the load rule about two symbols that are loaded
+// under one name. The Starlark spec and Bazel's .bzl files allow no such thing. Buck2 does,
+// as an extension: each load sets the name again (eval_load in eval/compiler/module.rs of
+// starlark-rust, read at facebook/buck2 588f3e828a606321a670492562b4f4c7697f2201).
+const loadedTwice = "A different symbol "
+
 func newRule(name string) *linter.Rule {
 	var dialects []string
 	if !portableWarnings[name] {
@@ -171,6 +177,9 @@ func newRule(name string) *linter.Rule {
 				findings = withoutTypeNames(findings, pass.File)
 			}
 			for _, f := range findings {
+				if name == "load" && pass.Dialect == "buck2" && strings.HasPrefix(f.Message, loadedTwice) {
+					continue
+				}
 				// A generic host may execute side effects while loading a
 				// module, so removing an unused load is not semantics-safe.
 				if name == "load" && pass.Dialect != "bazel" {
