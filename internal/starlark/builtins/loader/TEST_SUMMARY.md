@@ -200,7 +200,6 @@ Added `go_test` target with:
 ### Quick Test
 
 ```bash
-cd /Users/adsc/dev/ws/sky/main
 go test ./internal/starlark/builtins/loader/...
 ```
 

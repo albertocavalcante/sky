@@ -45,7 +45,6 @@ STARLARK_GO_X="${STARLARK_GO_X:-}"
 if [[ -z "$STARLARK_GO_X" ]]; then
   # Try common locations
   for dir in \
-    "/Users/adsc/dev/ws/starlark-go-x/trunk" \
     "../starlark-go-x/trunk" \
     "../../starlark-go-x/trunk" \
     "$HOME/starlark-go-x/trunk"; do

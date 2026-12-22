@@ -146,7 +146,7 @@ my_task = task(
 )
 ```
 
-**Source**: This pattern is demonstrated in `/Users/adsc/dev/refs/aspect-cli/.aspect/user-task.axl`
+**Source**: This pattern is demonstrated in [`.aspect/user-task.axl`](https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/.aspect/user-task.axl)
 
 ### The TaskContext Object
 
@@ -181,7 +181,7 @@ def impl(ctx: TaskContext) -> int:
 AXL provides a rich argument system:
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/crates/axl-runtime/src/builtins/aspect/build.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/crates/axl-runtime/src/builtins/aspect/build.axl
 
 build = task(
     implementation = impl,
@@ -214,7 +214,7 @@ build = task(
 Tasks can be organized into groups for better CLI organization:
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/.aspect/axl.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/.aspect/axl.axl
 
 axl = task(
     group = ["tests"],  # Shows under 'aspect tests axl'
@@ -224,7 +224,7 @@ axl = task(
 ```
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/.aspect/modules/dev/build.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/.aspect/modules/dev/build.axl
 
 build = task(
     implementation = _build_impl,
@@ -240,7 +240,7 @@ build = task(
 Tasks can define configuration schemas that can be customized:
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/.aspect/user-task.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/.aspect/user-task.axl
 
 UserTaskConfig = record(
     message=field(str, "hello world"),
@@ -265,7 +265,7 @@ user_task = task(
 Configuration can be customized in `.aspect/config.axl`:
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/.aspect/config.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/.aspect/config.axl
 
 def config(ctx: ConfigContext):
     # Customize a task's configuration
@@ -287,7 +287,7 @@ def config(ctx: ConfigContext):
 AXL provides a non-blocking API for Bazel builds:
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/crates/axl-runtime/src/builtins/aspect/build.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/crates/axl-runtime/src/builtins/aspect/build.axl
 
 def impl(ctx: TaskContext) -> int:
     # Build with options
@@ -322,7 +322,7 @@ def impl(ctx: TaskContext) -> int:
 AXL can process the Build Event Stream for custom UIs:
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/.aspect/modules/dev/lib/tui.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/.aspect/modules/dev/lib/tui.axl
 
 def _fancy_tui(ctx: TaskContext, build: bazel.build.Build) -> int:
     events = build.build_events()
@@ -358,7 +358,7 @@ def _fancy_tui(ctx: TaskContext, build: bazel.build.Build) -> int:
 AXL provides a fluent API for Bazel queries:
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/.aspect/modules/dev/query.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/.aspect/modules/dev/query.axl
 
 def _query_impl(ctx: TaskContext) -> int:
     # Simple query using raw expression
@@ -393,7 +393,7 @@ path_query = ctx.bazel.query().raw("somepath(//start, //end)")
 The test API mirrors the build API:
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/crates/axl-runtime/src/builtins/aspect/test.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/crates/axl-runtime/src/builtins/aspect/test.axl
 
 def _test_impl(ctx: TaskContext) -> int:
     test = ctx.bazel.test(
@@ -443,7 +443,7 @@ def impl(ctx: TaskContext) -> int:
 ### Filesystem (std.fs)
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/.aspect/axl.axl (comprehensive test suite)
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/.aspect/axl.axl (comprehensive test suite)
 
 def test_fs(ctx: TaskContext) -> int:
     fs = ctx.std.fs
@@ -569,7 +569,7 @@ def impl(ctx: TaskContext) -> int:
 ### Downloading Files
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/.aspect/axl.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/.aspect/axl.axl
 
 def test_http(ctx: TaskContext) -> int:
     url = "https://raw.githubusercontent.com/aspect-build/aspect-cli/refs/heads/main/LICENSE"
@@ -643,7 +643,7 @@ result = ctx.template.liquid(
 
 AXL uses `load` statements similar to Starlark, with security-focused restrictions.
 
-**Source**: `/Users/adsc/dev/refs/aspect-cli/docs/load.md`
+**Source**: [`docs/load.md`](https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/docs/load.md)
 
 ```python
 # Relative paths (from current file's directory)
@@ -670,7 +670,7 @@ load("@module_name/path.axl", "function")
 The `MODULE.aspect` file configures AXL dependencies:
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/MODULE.aspect
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/MODULE.aspect
 
 # Local development module
 axl_local_dep(
@@ -714,7 +714,7 @@ aspect axl add gh:owner/repo@v1.0.0
 aspect axl add gh:owner/repo --name=custom_name
 ```
 
-**Source**: The `axl add` implementation in `/Users/adsc/dev/refs/aspect-cli/crates/axl-runtime/src/builtins/aspect/axl_add.axl` shows the full workflow:
+**Source**: The `axl add` implementation in [`crates/axl-runtime/src/builtins/aspect/axl_add.axl`](https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/crates/axl-runtime/src/builtins/aspect/axl_add.axl) shows the full workflow:
 
 1. Parse dependency specification
 2. Query GitHub API for release information
@@ -730,7 +730,7 @@ AXL includes experimental WebAssembly support for extending tasks with compiled 
 ### Basic WASM Usage
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/examples/dummywasm/.aspect/dummy.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/examples/dummywasm/.aspect/dummy.axl
 
 def impl(ctx: TaskContext) -> int:
     wasm_path = ctx.std.env.current_dir() + "/dummy.wasm"
@@ -770,7 +770,7 @@ def add_numbers(a: int, b: int) -> int:
 ```
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/examples/dummywasm/.aspect/host_test.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/examples/dummywasm/.aspect/host_test.axl
 
 load("./host_funcs.axl", "get_magic_number", "add_numbers")
 
@@ -923,7 +923,7 @@ The `.aspect/config.axl` file runs during CLI initialization.
 ### ConfigContext
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/.aspect/config.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/.aspect/config.axl
 
 def config(ctx: ConfigContext):
     # Access standard library
@@ -954,7 +954,7 @@ def config(ctx: ConfigContext):
 ### Dynamic Task Registration
 
 ```python
-# From /Users/adsc/dev/refs/aspect-cli/.aspect/config.axl
+# From https://github.com/aspect-build/aspect-cli/blob/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/.aspect/config.axl
 
 def _user_task_impl(ctx: TaskContext) -> int:
     print("I am a task added by .aspect/config.axl")
@@ -1044,7 +1044,7 @@ test = task(
 
 The Aspect CLI repository is organized into several Rust crates:
 
-**Source**: `/Users/adsc/dev/refs/aspect-cli/crates/`
+**Source**: [`crates/`](https://github.com/aspect-build/aspect-cli/tree/ed00c5207191a9aae0551e60f5aba026bb9fcd4f/crates)
 
 | Crate | Purpose |
 |-------|---------|

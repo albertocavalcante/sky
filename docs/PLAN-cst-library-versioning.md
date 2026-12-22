@@ -57,16 +57,16 @@ Independent of Phase 3 — can happen before or after.
 
 ## Local dev workflow
 
-A `go.work` file at sky's root (gitignored) overrides the pseudo-versions with absolute paths to sibling clones. Mine:
+A `go.work` file at sky's root (gitignored) overrides the pseudo-versions with paths to sibling clones:
 
 ```
 go 1.26
 
 use .
 
-replace github.com/albertocavalcante/starlark-cst-go    => /Volumes/T9/dev/ws/starlark-cst-go
-replace github.com/albertocavalcante/bazel-cst-go       => /Volumes/T9/dev/ws/bazel-cst-go
-replace github.com/albertocavalcante/starlark-format-go => /Volumes/T9/dev/ws/starlark-format-go
+replace github.com/albertocavalcante/starlark-cst-go    => ../starlark-cst-go
+replace github.com/albertocavalcante/bazel-cst-go       => ../bazel-cst-go
+replace github.com/albertocavalcante/starlark-format-go => ../starlark-format-go
 ```
 
 Without `go.work`, sky builds against the pinned pseudo-versions (CI behaviour).

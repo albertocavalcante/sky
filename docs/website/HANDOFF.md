@@ -149,11 +149,9 @@ Supported directives:
 
 ## Reference Materials
 
-Local references available:
-
-- `/Users/adsc/dev/refs/buck2/` - Buck2 source with starlark-rust
-- `/Users/adsc/dev/refs/bazel/` - Bazel source with Java implementation
-- `/Users/adsc/dev/refs/starlark-lang.org/` - Community site source
+- [facebook/buck2](https://github.com/facebook/buck2) - Buck2 source with starlark-rust
+- [bazelbuild/bazel](https://github.com/bazelbuild/bazel) - Bazel source with Java implementation
+- [starlark-lang.org](https://starlark-lang.org/) - Community site
 
 ## Goal
 
