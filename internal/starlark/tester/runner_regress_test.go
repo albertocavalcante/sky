@@ -432,6 +432,9 @@ func TestXFailCoversOnlyTheTestBody(t *testing.T) {
 		{"case not accepted", params + "def test_a(): pass\n", []string{"accepts no arguments"}},
 		{"case not accepted by keyword-only", params + "def test_a(*, case = None, **kwargs): pass\n", []string{"positional"}},
 		{"case in varargs", params + "def test_a(*args):\n" + failing, nil},
+		{"case in varargs with fixture", params + "def fixture_db(): return 7\ndef test_a(*args, db):\n    if args == ({\"x\": 1},) and db == 7: fail(\"body broke\")\n", nil},
+		{"case in varargs with missing fixture", params + "def test_a(*args, tmpdri): pass\n", []string{"\"tmpdri\" not found"}},
+		{"case in varargs with failing fixture", params + "def fixture_db(): fail(\"fixture broke\")\ndef test_a(*args, db): pass\n", []string{"fixture broke"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res := runSrc(t, "xfail.star", xfail+tc.src, DefaultOptions())
@@ -442,6 +445,9 @@ func TestXFailCoversOnlyTheTestBody(t *testing.T) {
 			if len(tc.wantErr) == 0 {
 				if !got.Passed || !got.XFail || res.HasFailures() {
 					t.Fatalf("got %+v, want an expected failure", got)
+				}
+				if got.XFailReason != "bug" || got.Error != nil {
+					t.Fatalf("reason = %q, error = %v, want \"bug\" and no error", got.XFailReason, got.Error)
 				}
 				return
 			}
@@ -454,5 +460,18 @@ func TestXFailCoversOnlyTheTestBody(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestParametrizedVarargsWithFixture(t *testing.T) {
+	res := runSrc(t, "varargs.star", `
+def fixture_db(): return 7
+__test_params__ = {"test_a": [{"x": 1}]}
+def test_a(*args, db):
+    assert.eq(args, ({"x": 1},))
+    assert.eq(db, 7)
+`, DefaultOptions())
+	if len(res.Tests) != 1 || !res.Tests[0].Passed {
+		t.Fatalf("got %+v, want a pass", res.Tests)
 	}
 }

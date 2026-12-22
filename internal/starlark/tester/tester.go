@@ -1131,11 +1131,19 @@ func (r *Runner) runParametrizedTest(
 	args := starlark.Tuple{caseDict}
 	var kwargs []starlark.Tuple
 
-	// If the test function expects additional fixture arguments beyond the first,
-	// resolve them from the fixture registry
-	if fixtureRegistry != nil && testFn.NumParams() > 1 {
-		// Skip the first parameter (case dict) and resolve fixtures for the rest
-		fixtureArgs, fixtureKwargs, err := resolveFunctionArgs(testThread, testFn, fixtureRegistry, 1)
+	// The first named positional parameter takes the case dict. Without one it
+	// goes to *args, or the call fails.
+	positional := testFn.NumParams() - testFn.NumKwonlyParams()
+	if testFn.HasVarargs() {
+		positional--
+	}
+	if testFn.HasKwargs() {
+		positional--
+	}
+
+	// Resolve the other parameters from the fixture registry
+	if fixtureRegistry != nil {
+		fixtureArgs, fixtureKwargs, err := resolveFunctionArgs(testThread, testFn, fixtureRegistry, min(positional, 1))
 		if err != nil {
 			result.Error = err
 			result.Duration = time.Since(start)
@@ -1150,11 +1158,7 @@ func (r *Runner) runParametrizedTest(
 	if err != nil {
 		result.Error = err
 		// The body never ran if the function cannot take the case dict.
-		positional := testFn.NumParams() - testFn.NumKwonlyParams()
-		if testFn.HasKwargs() {
-			positional--
-		}
-		result.bodyFailed = positional > 0
+		result.bodyFailed = positional > 0 || testFn.HasVarargs()
 	} else {
 		result.Passed = true
 	}
