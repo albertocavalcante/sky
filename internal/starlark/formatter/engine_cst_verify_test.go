@@ -8,6 +8,24 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
 
+// The list cannot be sorted without joining an element or the bracket to the
+// comment, so it must stay in its order.
+func TestCSTKeepsListWithLineComment(t *testing.T) {
+	for _, tc := range []struct{ name, src, want string }{
+		{"bracket after comment", "x(srcs = [\n    \"b\",  # why\n    \"a\"])\n", "x(srcs = [\n    \"b\",  # why\n    \"a\"])\n"},
+		{"element after comment", "x(srcs = [\"b\", \"a\"  # why\n])\n", "x(srcs = [\"b\", \"a\",  # why\n])\n"},
+	} {
+		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBUCK} {
+			t.Run(tc.name+"/"+string(kind), func(t *testing.T) {
+				out, err := checkIdempotent(t, formatter.CST, []byte(tc.src), kind)
+				if err != nil || string(out) != tc.want {
+					t.Fatalf("got\n%s(%v)\nwant\n%s", out, err, tc.want)
+				}
+			})
+		}
+	}
+}
+
 // The verification must accept every rewrite that the engine makes on purpose.
 func TestCSTVerificationAcceptsRewrites(t *testing.T) {
 	for _, tc := range []struct{ name, src, want string }{
