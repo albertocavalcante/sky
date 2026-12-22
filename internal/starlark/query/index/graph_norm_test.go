@@ -185,6 +185,20 @@ func TestLoadGraph_FileRelativeLoads(t *testing.T) {
 		"sub/escape.star":      `load("../../base.star", "q")`,
 		"c/a.star":             `load("b.star", "b")`,
 		"c/b.star":             `load("a.star", "a")`,
+		// Modules that are not file-relative paths stay as written. Where one
+		// could be read as a path, the file that reading names exists.
+		"keep/repo.star":        `load("@r//a:b", "b")`,
+		"keep/repopath.star":    `load("@r//a/b.star", "b")`,
+		"keep/cell.star":        `load("cell//p:f.bzl", "f")`,
+		"keep/scheme.star":      `load("ext://x", "x")`,
+		"keep/abs.star":         `load("/abs/x.star", "x")`,
+		"keep/empty.star":       `load("", "x")`,
+		"keep/@r/a/b.star":      `b = 1`,
+		"keep/abs/x.star":       `x = 1`,
+		"keep/cell/p:f.bzl":     `f = 1`,
+		"keep/ext:/x":           `x = 1`,
+		"dotdot.star":           `load("..", "x")`,
+		"sub/deep/dotdot2.star": `load("../../..", "x")`,
 	}
 	for name, content := range files {
 		writeTree(t, root, name)
@@ -221,6 +235,15 @@ func TestLoadGraph_FileRelativeLoads(t *testing.T) {
 		// Paths leaving the workspace never match a file inside it.
 		"escape.star":     {"../base.star"},
 		"sub/escape.star": {"../base.star"},
+
+		"keep/repo.star":        {"@r//a:b"},
+		"keep/repopath.star":    {"@r//a/b.star"},
+		"keep/cell.star":        {"cell//p:f.bzl"},
+		"keep/scheme.star":      {"ext://x"},
+		"keep/abs.star":         {"/abs/x.star"},
+		"keep/empty.star":       {""},
+		"dotdot.star":           {".."},
+		"sub/deep/dotdot2.star": {".."},
 	} {
 		if got := g.AllLoads(file); !slices.Equal(got, want) {
 			t.Errorf("AllLoads(%q) = %v, want %v", file, got, want)

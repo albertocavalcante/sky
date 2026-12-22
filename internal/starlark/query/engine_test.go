@@ -290,7 +290,7 @@ func hasItemType(result *Result, itemType string) bool {
 var _ = filekind.KindBzl
 
 // A quoted pattern means the same as the unquoted one wherever a file pattern
-// is accepted, so a quoted query can never pass vacuously.
+// is accepted, so quoting does not empty a result.
 func TestEngine_QuotedPatternMatchesUnquoted(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{
