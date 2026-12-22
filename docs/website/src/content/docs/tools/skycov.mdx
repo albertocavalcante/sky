@@ -177,7 +177,7 @@ end_of_record
 Each `DA` record contains the measured line number and hit count. `LF` counts measured lines and `LH` counts covered lines. Function counts (`FNF` and `FNH`) are zero for a raw skytest profile.
 
 To build HTML pages from LCOV, see
-[Generate HTML with genhtml](/sky/coverage/ide-integration/#generate-html-with-genhtml).
+[Generate HTML with genhtml](/sky/coverage/output-formats/#generate-html-with-genhtml).
 
 ### HTML Format
 
@@ -215,7 +215,10 @@ older schema 1, which `skytest -coverage-json-version=1` writes:
         "2": 0
       }
     }
-  }
+  },
+  "total_lines": 2,
+  "covered_lines": 1,
+  "percentage": 50
 }
 ```
 
