@@ -8,6 +8,8 @@ is [Sky documentation](https://albertocavalcante.github.io/sky/).
 
 - [Bun](https://bun.sh). CI uses version 1.5.0, set in the
   [documentation workflow](../../.github/workflows/docs.yml).
+- [Node.js](https://nodejs.org) 22.23.4 or later, which Astro needs. CI uses the
+  version in `.node-version`.
 
 ## Develop and validate
 
@@ -65,7 +67,7 @@ path. Keep installation instructions in the canonical
 - **Words, not emoji.** Write Yes, No, Partial, Planned, or the fact itself
   ("Option, off by default"). A label can use Starlight's `<Badge>`. If a
   sample shows what a tool really prints, keep its glyphs and mark the fence:
-  ` ```markdown verbatim-output `. Check the source of the tool first.
+  `` ```markdown verbatim-output ``. Check the source of the tool first.
 - **No D2.** Draw the diagram as described below.
 
 ### Add a diagram
@@ -94,8 +96,12 @@ source, and name the source in a comment in the file.
 
 ### Pitfalls
 
-- Astro drops text that starts with `//` in a component's markup, as in
-  `<code>//app</code>`. Write `<code>{'//app'}</code>`.
+- Astro removes the space between two inline elements that are on separate lines
+  of a component. Keep them on one line, or write `{' '}` between them.
+- Markdown turns straight quotes and `--` into typographic ones outside code. Put
+  flags and code in backticks, also in headings.
+- In a heading, a `<Badge>` after the text adds a hyphen to the end of the
+  anchor: `## Rules <Badge … />` is `#rules-`.
 - An SVG in an `<img>` cannot see the page's CSS, so it ignores the theme
   switch. That is why the diagrams are inline.
 - Starlight's own CSS is in cascade layers. Everything in `global.css` wins over

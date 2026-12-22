@@ -38,8 +38,6 @@ export default defineConfig({
 			description: 'A comprehensive toolkit for Starlark development',
 			favicon: '/favicon.svg',
 			lastUpdated: true,
-			// src/content/docs/404.md already makes this route.
-			disable404Route: true,
 			defaultLocale: 'root',
 			locales: {
 				root: {
@@ -169,7 +167,7 @@ export default defineConfig({
 				},
 				{
 					label: 'Reference',
-					autogenerate: { directory: 'reference' },
+					items: [{ autogenerate: { directory: 'reference' } }],
 				},
 			],
 		}),
