@@ -60,7 +60,7 @@ func TestNamesInFStrings(t *testing.T) {
 		"Y = f\"{x\"\n":                                                                        {"1:7 error parse-error: the '{' of the f-string has no '}'"},
 		"Y = f\"{Y Y}\"\n":                                                                     {"1:11 error parse-error: got identifier in an f-string"},
 		"\ufeffY = f\"{}\"\n":                                                                  {"1:8 error parse-error: no expression between '{' and '}' of the f-string"},
-		"f\"{str}\" = 1\n":                                                                     {"1:1 error resolve-error: can't assign to callexpr"},
+		"f\"{str}\" = 1\n":                                                                     {"1:1 error parse-error: can't assign to an f-string"},
 		"f = 1\nY = f([f\"{f}\"])\n":                                                           nil,
 	} {
 		if got := check(t, opts, src); !slices.Equal(got, want) {
