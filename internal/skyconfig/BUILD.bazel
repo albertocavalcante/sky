@@ -19,6 +19,7 @@ go_test(
     srcs = [
         "config_test.go",
         "coverage_test.go",
+        "free_table_test.go",
         "nesting_test.go",
         "strict_test.go",
     ],
