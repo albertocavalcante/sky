@@ -27,10 +27,17 @@ the generated file.
 
 ## Configuration
 
-| Setting                     | Description             | Default          |
-| --------------------------- | ----------------------- | ---------------- |
-| `sky-starlark.server.path`  | Path to `skyls` binary  | `""` (uses PATH) |
-| `sky-starlark.trace.server` | Trace LSP communication | `"off"`          |
+| Setting                     | Description                                                       | Default          |
+| --------------------------- | ----------------------------------------------------------------- | ---------------- |
+| `sky-starlark.server.path`  | Absolute path to the `skyls` binary. User or remote settings only | `""` (uses PATH) |
+| `sky-starlark.trace.server` | Trace LSP communication                                           | `"off"`          |
+
+VS Code ignores `sky-starlark.server.path` in workspace settings, so a repository
+cannot choose which program the extension runs. If you set it in
+`.vscode/settings.json`, move it to your user settings.
+
+If `skyls` does not answer within 30 seconds of starting, the extension stops it
+and shows an error. Use **Sky - Starlark: Restart Language Server** to try again.
 
 ## Requirements
 

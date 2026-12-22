@@ -64,7 +64,8 @@ and select the generated `.vsix` file.
 
 Install `skyls` separately using the [installation guide](/sky/getting-started/installation/).
 The extension looks for the executable on PATH by default. If it is elsewhere,
-add its absolute path to your `settings.json`:
+add its absolute path to your user `settings.json`. VS Code ignores this setting
+in a workspace's `.vscode/settings.json`:
 
 ```json
 {

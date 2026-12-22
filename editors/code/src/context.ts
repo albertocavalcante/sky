@@ -16,6 +16,7 @@ export class ExtensionContext {
   private readonly disposables: vscode.Disposable[] = [];
   private readonly statusBarItem: vscode.StatusBarItem;
   private pending: Promise<void> = Promise.resolve();
+  private startRequest = new AbortController();
   private disposed = false;
   private disposal: Promise<void> | undefined;
 
@@ -62,6 +63,13 @@ export class ExtensionContext {
     this.statusBarItem.show();
   }
 
+  /** Cancel the start in flight and any queued ones; the signal belongs to the new request. */
+  supersedeStarts(): AbortSignal {
+    this.startRequest.abort();
+    this.startRequest = new AbortController();
+    return this.startRequest.signal;
+  }
+
   async schedule(task: () => Promise<void>): Promise<void> {
     if (this.disposed) {
       return;
@@ -91,6 +99,7 @@ export class ExtensionContext {
       return this.disposal;
     }
     this.disposed = true;
+    this.startRequest.abort();
     this.disposal = this.pending.then(async () => {
       try {
         await this.disposeClient();
