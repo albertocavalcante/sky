@@ -167,8 +167,8 @@ importers:
   .:
     dependencies:
       basevsc:
-        specifier: https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.1/basevsc-0.1.0-alpha.1.tgz
-        version: https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.1/basevsc-0.1.0-alpha.1.tgz(vscode-languageclient@12.0.0)
+        specifier: https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.3/basevsc-0.1.0-alpha.3.tgz
+        version: https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.3/basevsc-0.1.0-alpha.3.tgz(vscode-languageclient@12.0.0)
       vscode-languageclient:
         specifier: ^12.0.0
         version: 12.0.0
@@ -1113,10 +1113,10 @@ packages:
   base64-js@1.5.1:
     resolution: {integrity: sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==}
 
-  basevsc@https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.1/basevsc-0.1.0-alpha.1.tgz:
-    resolution: {integrity: sha512-cKoPAqmOxLFkHNUbM0L88XhfE38t4kAtqVXfEnjMjNuUZoHPT62604yQRGnME4aDB4em7AaLYMf0Y9qncp+mUg==, tarball: https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.1/basevsc-0.1.0-alpha.1.tgz}
-    version: 0.1.0-alpha.1
-    engines: {node: '>=22', vscode: ^1.144.0}
+  basevsc@https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.3/basevsc-0.1.0-alpha.3.tgz:
+    resolution: {integrity: sha512-MAzc6XGAJOldSiwJCo6fRBhdXQOWgY1JPM5RN1DAWTN4tl8wnqNadJ/3kD8ukwqJXttdK27RUujlXN+A3l55/A==, tarball: https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.3/basevsc-0.1.0-alpha.3.tgz}
+    version: 0.1.0-alpha.3
+    engines: {node: '>=22', vscode: ^1.107.0}
     peerDependencies:
       vscode-languageclient: ^12.0.0
     peerDependenciesMeta:
@@ -3312,7 +3312,7 @@ snapshots:
   base64-js@1.5.1:
     optional: true
 
-  basevsc@https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.1/basevsc-0.1.0-alpha.1.tgz(vscode-languageclient@12.0.0):
+  basevsc@https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.3/basevsc-0.1.0-alpha.3.tgz(vscode-languageclient@12.0.0):
     optionalDependencies:
       vscode-languageclient: 12.0.0
 
