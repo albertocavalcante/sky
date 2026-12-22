@@ -7,7 +7,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 # Starlark Type System
 
-Starlark supports optional type annotations similar to Python's type hints. Different implementations offer varying levels of type checking.
+Type annotations are not in the Starlark spec. They are [proposed](https://github.com/bazelbuild/starlark/pull/362), and the proposal is open. starlark-rust and Bazel accept them already, as an [extension](/sky/starlark/implementations/#language-differences), and check them to different degrees. `record` and `enum` exist only in starlark-rust and are not in the spec either.
 
 <Aside type="note">
 Type annotation support varies by implementation. The examples on this page

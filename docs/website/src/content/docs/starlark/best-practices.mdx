@@ -243,16 +243,16 @@ For `skytest`, use the `-v` flag for verbose output and timing information.
 
 <CardGrid>
   <Card title="No while loops" icon="warning">
-    Use `for i in range(n)` instead of `while`. Starlark forbids `while` to prevent infinite loops.
+    Use `for i in range(n)` instead of `while`. The Starlark spec has no `while`; some hosts of starlark-go, such as Tilt, add it.
   </Card>
   <Card title="No recursion" icon="warning">
-    Recursion is disabled in standard Starlark. Use iteration instead.
+    Recursion is an error in the Starlark spec, though an implementation may allow it. Use iteration instead.
   </Card>
   <Card title="Frozen values" icon="warning">
     Values become immutable after a module loads. Don't rely on mutation across files.
   </Card>
   <Card title="No classes" icon="warning">
-    Use `struct()` or `record()` instead of classes. Starlark has no OOP.
+    Starlark has no classes. Many hosts add `struct()`, and Buck2 adds `record()`; neither is in the spec.
   </Card>
 </CardGrid>
 

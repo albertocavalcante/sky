@@ -14,7 +14,8 @@ annotations of Buck2 files without this API: see
 these syntaxes in code intended for those tools.
 </Aside>
 
-The pinned starlark-go-x fork can **parse** annotations on function parameters
+Annotations are not in the Starlark spec; [#362](https://github.com/bazelbuild/starlark/pull/362) proposes them
+and is open. The pinned starlark-go-x fork can **parse** annotations on function parameters
 and return values when a caller explicitly selects parse-only mode. This API is
 for tooling that needs a syntax tree; parsing does not make the program
 executable. The default mode rejects annotation syntax, and the resolver rejects

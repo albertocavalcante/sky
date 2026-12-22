@@ -303,12 +303,12 @@ my_aspect = aspect(
 
 ## Starlark Dialect
 
-Bazel's Starlark has some restrictions compared to standard Starlark:
+How Bazel handles features that users ask about. The first two are errors in the [Starlark spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md) too, so they are not restrictions of Bazel:
 
 | Feature | Bazel Starlark |
 |---------|----------------|
-| Recursion | Disabled by default |
-| Top-level `for` | Disabled by default |
+| Recursion | Error, as in the spec |
+| Top-level `for` | Error in `.bzl` and `BUILD` files, as in the spec |
 | `print()` | Available (outputs to console) |
 | `load()` | Only at top level |
 | Mutable globals | Frozen after load |

@@ -64,6 +64,37 @@ shared LSP handler.
 Existing host-specific logic in shared code is migration work, not a pattern
 for new features. Move it in focused changes with behavior tests.
 
+## Say what is in the Starlark spec and what is an extension
+
+The spec decides what Starlark is:
+[`spec.md` in bazelbuild/starlark](https://github.com/bazelbuild/starlark/blob/master/spec.md).
+An implementation (Go, Java, Rust) does not, and a proposal is not the spec
+until it is merged. Sky may read more, so that one tool works for Bazel,
+Buck2 and Tilt.
+
+- Look a feature up in `spec.md` before you call it Starlark. Do not go by
+  memory or by what an interpreter accepts. The table in
+  [`implementations.mdx`](docs/website/src/content/docs/starlark/implementations.mdx)
+  has the common cases and the date they were read.
+- Say "valid Starlark" or "standard Starlark" only of what the spec has.
+  Otherwise name who accepts it: "starlark-go accepts tabs for indentation".
+- Mark an extension where the code reads it, in the name or the doc comment:
+  its status (proposed, or only in an implementation), who has it, and a link.
+
+  ```go
+  // parseFString reads an f-string. Extension, not in the Starlark spec:
+  // proposed in bazelbuild/starlark#365; starlark-rust has it by option.
+  ```
+
+- For plain Starlark, an extension is off by default. A dialect or an option
+  turns it on. The one exception is what starlark-go always accepts and has
+  no option for, such as tabs for indentation: Go hosts must work without
+  settings. It is still an extension, so mark it as one. Some code does not
+  follow this yet; see
+  [#505](https://github.com/albertocavalcante/sky/issues/505).
+- In messages, "not in the Starlark spec" and "Bazel does not support this"
+  are different statements. Use the one that is true.
+
 ## READ BEFORE ACTING
 
 | IF task involves...           | THEN read                       |

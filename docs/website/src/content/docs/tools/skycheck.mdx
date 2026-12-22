@@ -130,8 +130,9 @@ def broken(
 
 ### Syntax Bazel rejects
 
-Some valid Starlark fails as soon as Bazel loads the file. skycheck reports
-it as a `rejected-syntax` error:
+Some code that other Starlark tools accept fails as soon as Bazel loads the file. skycheck
+reports it as a `rejected-syntax` error. Top-level `if` and `for` are errors in the
+[Starlark spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md) too; the other rows are rules of Bazel:
 
 | Files | Rejected |
 |-------|----------|
@@ -229,7 +230,8 @@ path: see [Dialect configuration](/sky/reference/configuration/#dialect-configur
 
 ### Type annotations
 
-Many Buck2 files say what type a value has. skycheck accepts that where Buck2 does:
+Many Buck2 files say what type a value has. Annotations are an extension, only
+[proposed](https://github.com/bazelbuild/starlark/pull/362) for the Starlark spec. skycheck accepts them where Buck2 does:
 
 ```python
 load(":info.bzl", "ToolInfo")
@@ -252,8 +254,8 @@ the function, so a parameter or local variable there is an `invalid-type` error.
 anything that Buck2 does not take for a type, such as the string `"str"` or a call.
 skycheck does not compare values with their types.
 
-skycheck does not read Buck2's f-strings, such as `f"{name}.o"`. They are still a
-`parse-error`.
+skycheck does not read Buck2's f-strings, such as `f"{name}.o"`, another extension that is
+[proposed](https://github.com/bazelbuild/starlark/pull/365) for the spec. They are still a `parse-error`.
 
 <Aside type="caution">
 If CI should fail on a misspelt rule call or a missing `load()` in Bazel or

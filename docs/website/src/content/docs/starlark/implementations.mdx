@@ -29,24 +29,27 @@ Starlark has three major implementations, each with different strengths. This gu
 
 The same file can work in one tool and fail in another. Some differences come from the implementation, and some from options that the host sets.
 
-| Syntax | starlark-go | starlark-java (Bazel) | starlark-rust |
-|--------|-------------|-----------------------|---------------|
-| `while` | Option | Never | Never |
-| Tabs for indentation | Yes | Error | Error |
-| Tabs inside brackets | Yes | Yes | Error |
-| Bytes literals, `b"abc"` | Yes | Error | Since 0.14 |
-| `set()` | Yes; option in the API, and refused by default in older versions | Since Bazel 8.1 | Library extension, which the host adds |
-| Type annotations | Error | `.bzl` files since Bazel 8.8, by default; error in 7 | Option |
-| F-strings, `f"{name}"` and `f"{n + 1}"` | Error | Error | Option |
-| `if` and `for` at top level | Option | Error | Option |
-| Assigning a global twice | Option | Option | Yes |
-| Recursive functions | Option | Error | Yes |
-| `"\x41"` | Yes | Error | Yes |
-| Keyword-only parameters after a bare `*`, `def f(a, *, b)` | Yes | Yes | Option |
-| Positional-only parameters, `def f(a, /, b)` | Error | Error | Option |
+What Starlark is, only the [specification](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md) says. What an implementation adds is an extension, also when several of them have it. Two extensions are proposed for the spec and still open: type annotations in [#362](https://github.com/bazelbuild/starlark/pull/362) and f-strings in [#365](https://github.com/bazelbuild/starlark/pull/365). Java and Rust did not wait for the spec with annotations, nor Rust with f-strings. starlark-go waits: its maintainer sent both requests on to the spec, for [f-strings](https://github.com/google/starlark-go/issues/416#issuecomment-1216825185) and for [annotations](https://github.com/google/starlark-go/issues/610#issuecomment-3275143082).
+
+| Syntax | In the spec | starlark-go | starlark-java (Bazel) | starlark-rust |
+|--------|-------------|-------------|-----------------------|---------------|
+| `while` | No, a [reserved word](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L288) | Option | Never | Never |
+| Tabs for indentation | No, [spaces only](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L532) | Yes | Error | Error |
+| Tabs inside brackets | Yes, as [white space](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L242) | Yes | Yes | Error |
+| Bytes literals, `b"abc"` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L496) | Yes | Error | Since 0.14 |
+| `set()` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3595) | Yes; option in the API, and refused by default in older versions | Since Bazel 8.1 | Library extension, which the host adds |
+| Type annotations | No, [proposed](https://github.com/bazelbuild/starlark/pull/362) | Error | `.bzl` files since Bazel 8.8, by default; error in 7 | Option |
+| F-strings, `f"{name}"` and `f"{n + 1}"` | No, [proposed](https://github.com/bazelbuild/starlark/pull/365) | Error | Error | Option |
+| `if` and `for` at top level | No, an [error](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3041) | Option | Error | Option |
+| Assigning a global twice | No, an [error](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1624) | Option | Option | Yes |
+| Recursive functions | No, an error, but [an implementation may allow it](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1433) | Option | Error | Yes |
+| `"\x41"` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L404) | Yes | Error | Yes |
+| Keyword-only parameters after a bare `*`, `def f(a, *, b)` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L2908) | Yes | Yes | Option |
+| Positional-only parameters, `def f(a, /, b)` | No, [discussed](https://github.com/bazelbuild/starlark/issues/247) | Error | Error | Option |
 
 How each column was checked:
 
+- **In the spec**: read on 2026-12-22 in [`spec.md` at `c0af0ea0`](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md). "Yes" means that the text or the grammar has it.
 - **starlark-go**: run with [`43101ead`](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/syntax/options.go#L25-L32), once without options and once with all of them. The older default of `set` is in [`resolve.go` of May 2024](https://github.com/google/starlark-go/blob/f457c4c2b267186711d0fadc15024e46b98186c5/resolve/resolve.go#L104).
 - **starlark-java**: run with the interpreters of Bazel 7.6.1 and 9.4.0 and the options of `.bzl` files. The options are in [`FileOptions.java`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/FileOptions.java#L48-L113). Annotations were also run with `bazel query`: Bazel accepts them by default in 9.x ([`FlagConstants.java` at 9.0.0](https://github.com/bazelbuild/bazel/blob/9.0.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36)), but 9.0.0 refuses `list[int]` in a function signature. From the source, not run: 9.2.0 [refuses it too](https://github.com/bazelbuild/bazel/blob/9.2.0/src/main/java/net/starlark/java/syntax/Resolver.java#L1041), and 9.3.0 [looks at types only when it checks them](https://github.com/bazelbuild/bazel/blob/9.3.0/src/main/java/net/starlark/java/syntax/Program.java#L108-L109). [8.8.0](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L43) has the same default, and [accepts any expression as a type](https://github.com/bazelbuild/bazel/blob/8.8.0/src/main/java/com/google/devtools/build/lib/skyframe/BzlCompileFunction.java#L209-L211) (read, not run). [`--noexperimental_starlark_type_syntax`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/BuildLanguageOptions.java#L685) turns them off. `set()` is on by default [since 8.1.0](https://github.com/bazelbuild/bazel/blob/8.1.0/src/main/java/net/starlark/java/eval/MethodLibrary.java#L646).
 - **starlark-rust**: run with 0.14.2, once with `Dialect::Standard` and once with these options: `enable_types`, `enable_f_strings`, `enable_top_level_stmt`, `enable_keyword_only_arguments`, `enable_positional_only_arguments`, and the library extensions `SetType` and `Typing`. "Option" means an error in the first run and success in the second. Buck2 itself was not run. In the source:
@@ -63,32 +66,33 @@ How each column was checked:
 
 A rule that passes a test on starlark-go can still fail in Bazel, or give another value there. These are the lines that rule authors are most likely to meet:
 
-| Example | starlark-go | starlark-java (Bazel) | starlark-rust |
-|---------|-------------|-----------------------|---------------|
-| `d.setdefault("a", 2)`, where another file has `d = {"a": 1}` | `1` | Error: `d` is frozen | Error: `d` is frozen |
-| `str(1e6)` | `1e+06` | `1000000.0` | `1e+06` |
-| `"É".lower() == "é"` | `True` | `False`: `lower()` and `upper()` change only ASCII letters | `True` |
-| `"%i" % 5` | `5` | Error; use `%d` | Error; use `%d` |
-| `"%x" % -255` | `-ff` | `ffffff01` | `-ff` |
-| `{}.get("a", default = 1)` | Error: no keywords | `1` | Error: no keywords |
-| `bytes("abc")`, `chr(65)`, `ord("A")` | Work | Not defined | Work |
-| `load("m.star", "n")`, then `n = 2` | Option | Error in `.bzl` files, works in `BUILD` files | Works |
+| Example | The spec agrees with | starlark-go | starlark-java (Bazel) | starlark-rust |
+|---------|----------------------|-------------|-----------------------|---------------|
+| `d.setdefault("a", 2)`, where another file has `d = {"a": 1}` | [Java, Rust](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3793) | `1` | Error: `d` is frozen | Error: `d` is frozen |
+| `str(1e6)` | Not settled | `1e+06` | `1000000.0` | `1e+06` |
+| `"É".lower() == "é"` | [Go, Rust](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L4480) | `True` | `False`: `lower()` and `upper()` change only ASCII letters | `True` |
+| `"%i" % 5` | [Java, Rust](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L2369): it has no `%i` | `5` | Error; use `%d` | Error; use `%d` |
+| `"%x" % -255` | [Go, Rust](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L2375) | `-ff` | `ffffff01` | `-ff` |
+| `{}.get("a", default = 1)` | [Go, Rust](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3210) | Error: no keywords | `1` | Error: no keywords |
+| `bytes("abc")` | [Go, Rust](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3242) | Works | Not defined | Works |
+| `chr(65)`, `ord("A")` | Extension, only [a TODO there](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L878) | Work | Not defined | Work |
+| `load("m.star", "n")`, then `n = 2` | Go without options, Java in `.bzl` files: [an error](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1535) | Option | Error in `.bzl` files, works in `BUILD` files | Works |
 
 The others are rarer:
 
-| Example | starlark-go | starlark-java (Bazel) | starlark-rust |
-|---------|-------------|-----------------------|---------------|
-| `[] in {}` | `False` | Error: a list has no hash | Error: a list has no hash |
-| `{len: 1}`, a built-in function as a key | Works | Error | Works |
-| `s.clear()`, where another file has `s = set()` | `None` | Error: `s` is frozen | Error: `s` is frozen |
-| `1 << 31` | `2147483648` | `2147483648` | `-2147483648`; [fixed on its main branch](https://github.com/facebook/starlark-rust/commit/4ab492790eefda55d911e5a7e963e4ed31f5e8b2) |
-| `int(9223372036854775808.0)` | `9223372036854775808` | `9223372036854775807` | `9223372036854775808` |
-| `"%f" % 1e23` | `99999999999999991611392.000000` | `100000000000000000000000.000000` | `99999999999999991611392.000000` |
-| `len()` of a string that is the byte `FF`, which is not UTF-8 | `3` | `1` | Error: files are [read as UTF-8](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/syntax/module.rs#L137) |
+| Example | The spec agrees with | starlark-go | starlark-java (Bazel) | starlark-rust |
+|---------|----------------------|-------------|-----------------------|---------------|
+| `[] in {}` | Not settled | `False` | Error: a list has no hash | Error: a list has no hash |
+| `{len: 1}`, a built-in function as a key | [Go, Rust](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1750) | Works | Error | Works |
+| `s.clear()`, where another file has `s = set()` | [Java, Rust](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3989) | `None` | Error: `s` is frozen | Error: `s` is frozen |
+| `1 << 31` | [Go, Java](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L544) | `2147483648` | `2147483648` | `-2147483648`; [fixed on its main branch](https://github.com/facebook/starlark-rust/commit/4ab492790eefda55d911e5a7e963e4ed31f5e8b2) |
+| `int(9223372036854775808.0)` | [Go, Rust](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3410) | `9223372036854775808` | `9223372036854775807` | `9223372036854775808` |
+| `"%f" % 1e23` | Not settled | `99999999999999991611392.000000` | `100000000000000000000000.000000` | `99999999999999991611392.000000` |
+| `len()` of a string that is the byte `FF`, which is not UTF-8 | Rust: a file [is UTF-8](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L216) | `3` | `1` | Error: files are [read as UTF-8](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/syntax/module.rs#L137) |
 
-The versions are those of the syntax table: starlark-go `43101ead`, Bazel 9.4.0 and 7.6.1, and starlark-rust 0.14.2 with the options named there. The `s.clear()` row needs the `set` option of starlark-go. Bazel 7.6.1 and 9.4.0 agree, except that 7.6.1 has no `set`. The last cell for starlark-rust was read in its source, not run.
+"Not settled" means that the spec does not say enough to decide. The versions are those of the syntax table: starlark-go `43101ead`, Bazel 9.4.0 and 7.6.1, and starlark-rust 0.14.2 with the options named there. The `s.clear()` row needs the `set` option of starlark-go. Bazel 7.6.1 and 9.4.0 agree, except that 7.6.1 has no `set`. The last cell for starlark-rust was read in its source, not run.
 
-`skytest` runs every file with starlark-go, so a test of a `.bzl` file sees the first column ([#500](https://github.com/albertocavalcante/sky/issues/500)).
+`skytest` runs every file with starlark-go, so a test of a `.bzl` file sees the results of the starlark-go column ([#500](https://github.com/albertocavalcante/sky/issues/500)).
 
 ### Options by Host
 

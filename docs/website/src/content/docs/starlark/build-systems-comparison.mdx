@@ -92,14 +92,16 @@ Buck2 uses [starlark-rust](https://github.com/facebook/starlark-rust), a Rust im
 
 ### Language Extensions Comparison
 
+None of these is in the [Starlark spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md). Recursion and top-level `for` are errors there.
+
 | Feature | starlark-java (Bazel) | starlark-rust (Buck2) |
 |---------|----------------------|----------------------|
-| Recursion | Disabled by default | Supported |
-| Top-level `for` | Disabled by default | Supported |
+| Recursion | Error | Supported |
+| Top-level `for` | Error | Supported in `.bzl` and `.bxl` files |
 | Type annotations | Limited checking | Runtime enforcement |
 | `record` type | Not available | Built-in |
 | `enum` type | Not available | Built-in |
-| Union types | Not available | Built-in (`A \| B`) |
+| Union types | In annotations since Bazel 8.8 | Built-in (`A \| B`) |
 | `struct` type | Via struct() builtin | Via record |
 
 ---

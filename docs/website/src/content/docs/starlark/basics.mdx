@@ -130,7 +130,7 @@ for i in range(5):
 ```
 
 <Aside>
-Starlark has no `while` loops to prevent infinite execution. Use `for` with `range()` instead.
+The Starlark spec has no `while` loops, to prevent infinite execution. Use `for` with `range()` instead. In the spec, `for` and `if` statements must be inside a function; the loops above are shown without one to keep them short. Some hosts [allow both](/sky/starlark/implementations/#language-differences).
 </Aside>
 
 ## Comprehensions
@@ -188,7 +188,7 @@ Unlike Python's `import`, Starlark's `load()` executes at parse time and only im
 
 ## Structs
 
-Starlark doesn't have classes, but you can use structs for structured data:
+Starlark doesn't have classes. Many hosts, such as Bazel and Tilt, add `struct` for structured data. It is not in the Starlark spec:
 
 ```starlark
 # Create a struct constructor
