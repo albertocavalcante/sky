@@ -95,10 +95,17 @@ func (r *Registry) Disable(names ...string) error {
 	return r.setEnabled(false, names)
 }
 
+// removedRules are the rules that buildtools dropped. Turning one off is no
+// mistake, so that a config for an older version still works.
+var removedRules = []string{"canonical-repository", "external-path"}
+
 func (r *Registry) setEnabled(enabled bool, names []string) error {
 	var unknown []string
 	for _, name := range names {
 		matched := r.resolve(name)
+		if len(matched) == 0 && !enabled && slices.Contains(removedRules, name) {
+			continue
+		}
 		if len(matched) == 0 && name != "all" {
 			unknown = append(unknown, name)
 			continue
