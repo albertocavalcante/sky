@@ -19,6 +19,13 @@ export default defineConfig({
 	site: 'https://albertocavalcante.github.io',
 	base: '/sky',
 
+	// Pages that were merged into others. Astro does not add `base` to a destination.
+	redirects: {
+		'/starlark/types-roadmap': '/sky/starlark/types/',
+		'/starlark-go-x/roadmap': '/sky/starlark-go-x/overview/',
+		'/starlark-go-x/technical': '/sky/starlark-go-x/hooks/',
+	},
+
 	integrations: [
 		sitemap(),
 		starlight({
@@ -151,7 +158,6 @@ export default defineConfig({
 					items: [
 						{ label: 'Overview', slug: 'starlark-go-x/overview' },
 						{ label: 'Coverage Hooks API', slug: 'starlark-go-x/hooks' },
-						{ label: 'Technical Deep Dive', slug: 'starlark-go-x/technical' },
 						{ label: 'Type Annotations', slug: 'starlark-go-x/type-annotations' },
 					],
 				},

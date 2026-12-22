@@ -1,15 +1,15 @@
 ---
 title: Coverage Hooks API
-description: Complete API reference for all starlark-go-x instrumentation hooks
+description: When each starlark-go-x callback fires, and how to use it for coverage or profiling
 ---
 
-import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Aside } from '@astrojs/starlight/components';
 
-This page documents all instrumentation hooks available in starlark-go-x.
+Use this page to collect coverage or profiles from Starlark code. It describes the five callbacks that [starlark-go-x](/sky/starlark-go-x/overview/) adds to starlark-go, the statement markers, and how to turn a bytecode position into a source line. The fork also has a [resource budget](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/fork/USAGE.md#logical-resource-budget), which this page does not cover.
 
-## Thread Configuration
+## Thread fields
 
-All hooks are fields on the `starlark.Thread` struct:
+All callbacks are fields of the `starlark.Thread` struct:
 
 ```go
 type Thread struct {
@@ -24,9 +24,61 @@ type Thread struct {
 }
 ```
 
-All hooks default to `nil` (disabled). A hook that is `nil` costs one pointer comparison at each place that could call it.
+All hooks default to `nil` (disabled). A hook that is `nil` costs one pointer comparison at each place that could call it. The full struct is in [`eval.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/eval.go#L31-L111).
 
----
+Callbacks run synchronously on the goroutine that executes the code. If you run threads concurrently and their callbacks share data, protect the data:
+
+```go
+var mu sync.Mutex
+coverage := make(map[string]map[int]int)
+
+thread.OnExec = func(fn *starlark.Function, pc uint32) {
+    pos := fn.PositionAt(pc)
+    mu.Lock()
+    defer mu.Unlock()
+
+    if coverage[pos.Filename()] == nil {
+        coverage[pos.Filename()] = make(map[int]int)
+    }
+    coverage[pos.Filename()][int(pos.Line)]++
+}
+```
+
+## Where the hooks fire
+
+starlark-go compiles a file to bytecode for a stack machine. The program counter, `pc`, is a byte offset in the bytecode of one function. These instructions matter here:
+
+| Opcode | What it does | Hook |
+|--------|--------------|------|
+| `JMP` | Unconditional jump | None |
+| `CJMP` | Jumps if the value on top of the stack is true | `OnBranch` |
+| `ITERJMP` | Takes the next element of a loop, or jumps out of the loop | `OnIteration` |
+| `RETURN` | Returns from the function | `OnFunctionExit` |
+| `CALL*` | Calls a function | `OnFunctionEnter`, in a Starlark function |
+
+For example, this function:
+
+```starlark
+def abs(x):
+    if x < 0:
+        return -x
+    return x
+```
+
+compiles to this. The numbers are the values of `pc`:
+
+```text
+abs:
+   0: local x
+   2: constant 0
+   4: lt
+   5: cjmp 13       # if x < 0, jump to 13; OnBranch fires here
+  10: local x
+  12: return        # return x
+  13: local x
+  15: uminus
+  16: return        # return -x
+```
 
 ## OnExec
 
@@ -41,7 +93,7 @@ OnExec func(fn *Function, pc uint32)
 - `fn` - The Starlark function currently executing
 - `pc` - Program counter (bytecode offset) about to execute
 
-**When Called**: Before each bytecode instruction is executed.
+**When Called**: Before each bytecode instruction is executed ([`interp.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/interp.go#L134-L143)).
 
 **Example**:
 ```go
@@ -84,7 +136,7 @@ OnBranch func(fn *Function, pc uint32, taken bool)
 - `pc` - Program counter of the CJMP instruction
 - `taken` - `true` if condition was truthy (branch taken), `false` if falsy (fell through). For `if not x` it reports `x`, because the compiler removes the `not`
 
-**When Called**: After each conditional jump (CJMP) instruction.
+**When Called**: After each conditional jump (CJMP) instruction ([`interp.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/interp.go#L563-L581)).
 
 **Constructs That Fire OnBranch**:
 - `if` / `elif` conditions
@@ -130,7 +182,7 @@ thread := &starlark.Thread{
 fullyCovered := hit.TrueCount > 0 && hit.FalseCount > 0
 
 // Branch coverage percentage
-branchCoverage := (coveredBranches / totalBranches) * 100
+branchCoverage := float64(coveredBranches) / float64(totalBranches) * 100
 ```
 
 ---
@@ -147,7 +199,7 @@ OnFunctionEnter func(fn *Function)
 **Parameters**:
 - `fn` - The Starlark function being entered
 
-**When Called**: After argument binding, before the function body executes.
+**When Called**: After argument binding, before the function body executes ([`interp.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/interp.go#L109-L113)). A call that fails to bind its arguments does not fire it.
 
 **Example**:
 ```go
@@ -180,7 +232,7 @@ OnFunctionExit func(fn *Function, result Value)
 - `fn` - The Starlark function exiting
 - `result` - The return value, which is `None` for a function without `return`. It is `nil` only if the function did not finish because of an error or a panic
 
-**When Called**: When the function ends: by `return`, at its end, or after an error or a panic.
+**When Called**: When the function ends: by `return`, at its end, or after an error or a panic. It runs in [its own `defer`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/interp.go#L125-L130).
 
 **Example - Profiling**:
 ```go
@@ -232,7 +284,7 @@ OnIteration func(fn *Function, pc uint32, continued bool)
 - `pc` - Program counter of the ITERJMP instruction
 - `continued` - `true` if loop has more iterations, `false` if loop exits
 
-**When Called**: After each for-loop iteration decision.
+**When Called**: After each for-loop iteration decision, also in comprehensions ([`interp.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/interp.go#L427-L439)).
 
 **Example**:
 ```go
@@ -281,25 +333,68 @@ thread := &starlark.Thread{
 
 ---
 
-## Helper Method: PositionAt
+## Statement coverage
 
-**Purpose**: Map program counter to source position
+To count statements, compile with statement markers. `OnExec` then asks `StatementAt` whether the instruction starts a statement. `StatementPositions` lists all statements before the program runs, so code that never runs counts as missed. `skytest --coverage` [works this way](https://github.com/albertocavalcante/sky/blob/main/internal/starlark/tester/coverage_hook.go).
 
-**Signature**:
+```go
+// src holds the Starlark source.
+predeclared := starlark.StringDict{}
+markers := starlark.CompileOptions{StatementCoverage: true}
+_, program, err := starlark.SourceProgramWithCompileOptions(
+    &syntax.FileOptions{}, markers, "example.star", src, predeclared.Has)
+if err != nil {
+    return err
+}
+
+hits := make(map[int32]int) // line number to count
+for _, pos := range program.StatementPositions() {
+    hits[pos.Line] = 0 // known, not yet run
+}
+
+thread := &starlark.Thread{
+    OnExec: func(fn *starlark.Function, pc uint32) {
+        if pos, ok := fn.StatementAt(pc); ok {
+            hits[pos.Line]++
+        }
+    },
+}
+_, err = program.Init(thread, predeclared)
+```
+
+Several statements can share a line. The list [leaves out](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/starlark/eval.go#L353-L358) expression statements that are only a literal, such as docstrings, and code that the compiler removes as unreachable.
+
+## Source positions
+
+`PositionAt` maps a program counter to a source position:
+
 ```go
 func (fn *Function) PositionAt(pc uint32) syntax.Position
 ```
 
-**Returns**: `syntax.Position` with:
-- `Filename()` - Source file path
-- `Line` - 1-based line number
-- `Col` - 1-based column number
+The result has `Filename()`, `Line` and `Col`. Line and column start at 1.
 
-**Example**:
 ```go
 thread.OnExec = func(fn *starlark.Function, pc uint32) {
     pos := fn.PositionAt(pc)
     fmt.Printf("%s:%d:%d\n", pos.Filename(), pos.Line, pos.Col)
+}
+```
+
+Each call does a [binary search](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/internal/compile/compile.go#L433-L449) in the line table of the function, and `OnExec` fires for every instruction. If you need each position only once, remember which instructions you have seen. A `pc` is unique only within its function, so use both as the key:
+
+```go
+type site struct {
+    fn *starlark.Function
+    pc uint32
+}
+seen := make(map[site]bool)
+
+thread.OnExec = func(fn *starlark.Function, pc uint32) {
+    if key := (site{fn, pc}); !seen[key] {
+        seen[key] = true
+        record(fn.PositionAt(pc))
+    }
 }
 ```
 
