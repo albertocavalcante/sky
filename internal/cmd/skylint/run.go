@@ -6,7 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/cli"
@@ -296,11 +298,19 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
+	note := ""
+	if fixFlag {
+		note = withheldNote(result, doubt)
+	}
+	if note == "" && formatFlag != "json" { // JSON has the reason for each file
+		note = conflictNote(result)
+	}
+	if note != "" {
+		cli.Writef(stderr, "skylint: %s\n", note)
+	}
+
 	// Handle --fix mode
 	if fixFlag {
-		if note := withheldNote(result, doubt); note != "" {
-			cli.Writef(stderr, "skylint: %s\n", note)
-		}
 		fixableCount := linter.FixableCount(result.Findings)
 		if fixableCount == 0 {
 			cli.Writeln(stderr, "skylint: no fixable issues found")
@@ -429,6 +439,20 @@ func loadLintConfig(path, dir string) (*linter.Config, lintconfig.Source, *skyco
 	return rules, source, project, err
 }
 
+// conflictNote says once that marker files of two hosts leave open whose files are
+// linted, or returns "".
+func conflictNote(result *linter.Result) string {
+	for _, path := range slices.Sorted(maps.Keys(result.Dialects)) {
+		if conflict := result.Dialects[path].Reason.Conflict; len(conflict) > 0 {
+			return fmt.Sprintf("note: found %s, so .bzl and BUILD files there are only taken for Bazel's; %s", strings.Join(conflict, " and "), sayWhose)
+		}
+	}
+	return ""
+}
+
+// sayWhose is the way out if marker files of two hosts are in one directory.
+const sayWhose = "set [dialect] in the config or use --dialect to say whose files these are"
+
 // withheldNote tells about the fixes that are not applied because marker files of two
 // hosts, or the doubt about the config, leave open whose the files are. It returns ""
 // if there are none.
@@ -448,7 +472,7 @@ func withheldNote(result *linter.Result, doubt string) string {
 	if doubt != "" {
 		return fmt.Sprintf("note: %d fix(es) for Bazel not applied: %s", count, doubt)
 	}
-	return fmt.Sprintf("note: %d fix(es) for Bazel not applied: found %s; set [dialect] in the config or use --dialect to say whose files these are", count, first)
+	return fmt.Sprintf("note: %d fix(es) for Bazel not applied: found %s; %s", count, first, sayWhose)
 }
 
 // exitCodeFor maps lint results to a process exit code.

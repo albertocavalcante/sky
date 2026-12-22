@@ -99,8 +99,16 @@ func TestFixFollowsTheMarkers(t *testing.T) {
 		}
 		root := enterTree(t, files)
 		_, stdout, stderr := lint("--disable=module-docstring", ".")
-		if got := strings.Count(stdout, "(native-java-library)"); (got == 2) != tc.found || stderr != "" {
+		if got := strings.Count(stdout, "(native-java-library)"); (got == 2) != tc.found {
 			t.Errorf("%q: %d findings:\n%s%s", tc.markers, got, stdout, stderr)
+		}
+		// Without --fix, one note for the run gives the reason. JSON has it for each file.
+		reason := "skylint: note: found " + filepath.Join(root, ".buckconfig") + " and " + filepath.Join(root, "MODULE.bazel") + ", so "
+		if got := strings.Count(noDir(stderr), noDir(reason)); (got == 1) != tc.told || !tc.told && stderr != "" || strings.Count(stderr, "\n") > 1 {
+			t.Errorf("%q: stderr without --fix:\n%s", tc.markers, stderr)
+		}
+		if _, _, stderr := lint("--format=json", "."); stderr != "" {
+			t.Errorf("%q: stderr with JSON:\n%s", tc.markers, stderr)
 		}
 		_, diff, _ := lint("--disable=module-docstring", "--fix", "--diff", ".")
 		if (diff != "") != tc.fixed {
@@ -108,7 +116,7 @@ func TestFixFollowsTheMarkers(t *testing.T) {
 		}
 		_, _, stderr = lint("--disable=module-docstring", "--fix", ".")
 		note := "note: 2 fix(es) for Bazel not applied: found " + filepath.Join(root, ".buckconfig") + " and " + filepath.Join(root, "MODULE.bazel") + "; set [dialect]"
-		if got := strings.Count(noDir(stderr), noDir(note)); (got == 1) != tc.told || got > 1 {
+		if got := strings.Count(noDir(stderr), noDir(note)); (got == 1) != tc.told || strings.Count(stderr, "note: ") != got {
 			t.Errorf("%q: stderr:\n%s", tc.markers, stderr)
 		}
 		got, err := os.ReadFile("a.bzl")
