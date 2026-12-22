@@ -1,0 +1,199 @@
+package annotation
+
+import (
+	"strings"
+	"unicode/utf8"
+
+	"go.starlark.net/syntax"
+)
+
+// File is a parsed file that may have annotations.
+type File struct {
+	// File is the tree without annotations. In front of each statement that has
+	// some, it holds an expression statement per type. A type is resolved in the
+	// scope around its statement, so the resolver binds the names in it correctly.
+	*syntax.File
+
+	// Types are the types in the tree, in source order.
+	Types []syntax.Expr
+
+	// Invalid are the annotations that Buck2 refuses although they parse, such as
+	// a string as the type.
+	Invalid []syntax.Error
+}
+
+// First returns the position of the first annotation in src, if there is one.
+func First(filename string, src []byte) (syntax.Position, bool) {
+	annotations := find(src)
+	if len(annotations) == 0 {
+		return syntax.Position{}, false
+	}
+	return (&locator{filename: filename, src: src, line: 1, col: 1}).at(annotations[0].mark), true
+}
+
+// Parse is like opts.Parse for a source that may have annotations.
+func Parse(opts *syntax.FileOptions, filename string, src []byte, mode syntax.Mode) (*File, error) {
+	// A source with annotations does not parse, so any other keeps its cost.
+	tree, err := opts.Parse(filename, src, mode)
+	if err == nil {
+		return &File{File: tree}, nil
+	}
+	annotations := find(src)
+	if len(annotations) == 0 {
+		return nil, err
+	}
+	tree, treeErr := opts.Parse(filename, erase(src, annotations), mode)
+	f := &File{File: tree}
+	owners := make(map[place][]owned)
+	loc := &locator{filename: filename, src: src, line: 1, col: 1}
+	var owner syntax.Position
+	for i, a := range annotations {
+		// The annotations of a def share their owner, and come in source order.
+		if i == 0 || annotations[i-1].owner != a.owner {
+			owner = loc.at(a.owner)
+		}
+		mark, start := loc.at(a.mark), loc.at(a.start)
+		if before(treeErr, mark) {
+			return nil, treeErr
+		}
+		typ, err := parseType(opts, filename, src, a, start)
+		if err != nil {
+			return nil, err
+		}
+		if err, bad := checkType(typ); bad {
+			f.Invalid = append(f.Invalid, err)
+		} else if offset, what := literal(a); what != "" {
+			f.Invalid = append(f.Invalid, syntax.Error{Pos: loc.at(offset), Msg: what + notAllowed})
+		}
+		f.Types = append(f.Types, typ)
+		key := place{owner.Line, owner.Col}
+		owners[key] = append(owners[key], owned{typ: typ, mark: mark, end: loc.at(a.end), site: a.site})
+	}
+	if treeErr != nil {
+		return nil, treeErr
+	}
+	tree.Stmts, err = f.insert(tree.Stmts, owners)
+	return f, err
+}
+
+// before reports whether err is a syntax error in front of pos.
+func before(err error, pos syntax.Position) bool {
+	serr, ok := err.(syntax.Error)
+	return err != nil && (!ok || serr.Pos.Line < pos.Line || serr.Pos.Line == pos.Line && serr.Pos.Col < pos.Col)
+}
+
+type place struct{ line, col int32 }
+
+type owned struct {
+	typ       syntax.Expr
+	mark, end syntax.Position
+	site      site
+}
+
+// insert puts the types in front of their statements.
+func (f *File) insert(stmts []syntax.Stmt, owners map[place][]owned) (out []syntax.Stmt, err error) {
+	into := func(body *[]syntax.Stmt) {
+		if err == nil {
+			*body, err = f.insert(*body, owners)
+		}
+	}
+	for _, stmt := range stmts {
+		start, _ := stmt.Span()
+		for _, o := range owners[place{start.Line, start.Col}] {
+			if o.site == assignment {
+				assign, ok := stmt.(*syntax.AssignStmt)
+				if !ok {
+					return nil, syntax.Error{Pos: o.end, Msg: "want '=' and a value after a type annotation"}
+				}
+				if what := annotatedTarget(assign); what != "" {
+					f.Invalid = append(f.Invalid, syntax.Error{Pos: o.mark, Msg: "a type annotation is not allowed on " + what})
+				}
+			}
+			out = append(out, &syntax.ExprStmt{X: o.typ})
+		}
+		out = append(out, stmt)
+		switch stmt := stmt.(type) {
+		case *syntax.DefStmt:
+			into(&stmt.Body)
+		case *syntax.IfStmt:
+			into(&stmt.True)
+			into(&stmt.False)
+		case *syntax.ForStmt:
+			into(&stmt.Body)
+		case *syntax.WhileStmt:
+			into(&stmt.Body)
+		}
+	}
+	return out, err
+}
+
+// annotatedTarget says why an assignment cannot have an annotation, or returns "".
+func annotatedTarget(stmt *syntax.AssignStmt) string {
+	if stmt.Op != syntax.EQ {
+		return "an augmented assignment"
+	}
+	switch unparen(stmt.LHS).(type) {
+	case *syntax.TupleExpr, *syntax.ListExpr:
+		return "an assignment to several targets"
+	}
+	return ""
+}
+
+// locator turns ascending offsets into positions, as the scanner of
+// go.starlark.net counts them.
+type locator struct {
+	filename  string
+	src       []byte
+	offset    int
+	line, col int32
+}
+
+func (l *locator) at(offset int) syntax.Position {
+	for l.offset < offset {
+		r, size := utf8.DecodeRune(l.src[l.offset:])
+		l.offset += size
+		switch {
+		case r == '\r' && l.offset < len(l.src) && l.src[l.offset] == '\n':
+			// The "\n" ends the line.
+		case r == '\n' || r == '\r':
+			l.line++
+			l.col = 1
+		default:
+			l.col++
+		}
+	}
+	return syntax.MakePosition(&l.filename, l.line, l.col)
+}
+
+// ellipsis stands for "...", which go.starlark.net does not know. It is as long,
+// and no other number is left in a valid type.
+const ellipsis = "0.0"
+
+// parseType parses the type of a, which starts at pos.
+func parseType(opts *syntax.FileOptions, filename string, src []byte, a annotation, pos syntax.Position) (syntax.Expr, error) {
+	// The parentheses allow a type with line breaks.
+	text := make([]byte, 0, a.end-a.start+2)
+	text = append(append(append(text, '('), src[a.start:a.end]...), ')')
+	for i := 0; i+2 < len(a.tokens); i++ {
+		if dots := a.tokens[i : i+3]; isEllipsis(dots) {
+			copy(text[1+dots[0].Span.Start-a.start:], ellipsis)
+			i += 2
+		}
+	}
+	expr, err := opts.ParseExpr(filename, syntax.FilePortion{Content: text, FirstLine: pos.Line, FirstCol: pos.Col - 1}, 0)
+	if err != nil {
+		if serr, ok := err.(syntax.Error); ok {
+			serr.Msg = "invalid type annotation: " + strings.TrimSuffix(serr.Msg, ", want ')'")
+			err = serr
+		}
+		return nil, err
+	}
+	paren, ok := expr.(*syntax.ParenExpr)
+	if !ok { // find does not return a type such as "a)(b"
+		return nil, syntax.Error{Pos: pos, Msg: "invalid type annotation"}
+	}
+	if _, ok := paren.X.(*syntax.TupleExpr); ok {
+		return nil, syntax.Error{Pos: pos, Msg: "invalid type annotation: a tuple of types needs parentheses"}
+	}
+	return paren.X, nil
+}

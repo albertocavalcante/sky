@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "annotation",
+    srcs = [
+        "annotation.go",
+        "parse.go",
+        "types.go",
+    ],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/annotation",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "@com_github_albertocavalcante_starlark_cst_go//lexer",
+        "@com_github_albertocavalcante_starlark_cst_go//syntax",
+        "@net_starlark_go//syntax",
+    ],
+)
+
+go_test(
+    name = "annotation_test",
+    srcs = ["annotation_test.go"],
+    deps = [
+        ":annotation",
+        "//internal/starlark/annotation/annotationtest",
+        "@net_starlark_go//syntax",
+    ],
+)

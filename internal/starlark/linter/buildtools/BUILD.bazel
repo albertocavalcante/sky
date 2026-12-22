@@ -4,6 +4,7 @@ go_library(
     name = "buildtools",
     srcs = [
         "adapter.go",
+        "annotations.go",
         "module_mapping.go",
         "replacement.go",
         "unnamed_macro.go",
@@ -26,15 +27,19 @@ go_test(
     name = "buildtools_test",
     srcs = [
         "adapter_test.go",
+        "annotations_test.go",
         "property_test.go",
         "safety_test.go",
     ],
     embed = [":buildtools"],
     deps = [
+        "//internal/starlark/annotation",
+        "//internal/starlark/annotation/annotationtest",
         "//internal/starlark/filekind",
         "//internal/starlark/formatter",
         "//internal/starlark/linter",
         "@com_github_bazelbuild_buildtools//build",
         "@com_github_bazelbuild_buildtools//warn",
+        "@net_starlark_go//syntax",
     ],
 )

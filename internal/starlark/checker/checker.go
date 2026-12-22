@@ -9,11 +9,13 @@
 package checker
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 
@@ -127,6 +129,13 @@ type Options struct {
 	// errors with code "rejected-syntax".
 	Syntax builtins.SyntaxRules
 
+	// TypeAnnotations accepts type annotations and checks the names in them.
+	TypeAnnotations bool
+
+	// Files says what is checked in the message for an annotation that is not
+	// accepted, such as "the starlark dialect". Empty means "this file".
+	Files string
+
 	// ReportUnused enables reporting of unused bindings.
 	ReportUnused bool
 }
@@ -218,7 +227,7 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 		}()
 	}
 	// Parse the file
-	f, err := c.opts.FileOptions.Parse(filename, parsed, syntax.RetainComments)
+	f, err := c.parse(filename, parsed)
 	if err != nil {
 		// Parse errors are reported as diagnostics
 		if serr, ok := err.(syntax.Error); ok {
@@ -236,9 +245,33 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 	return c.checkParsedFile(f)
 }
 
+// AnnotationsNotAllowed starts the message of the parse error for a type
+// annotation that the options do not accept.
+const AnnotationsNotAllowed = "type annotations are not allowed"
+
+// parse parses a file and says so if it has type annotations that it may not have.
+func (c *Checker) parse(filename string, src []byte) (*annotation.File, error) {
+	if c.opts.TypeAnnotations {
+		return annotation.Parse(c.opts.FileOptions, filename, src, syntax.RetainComments)
+	}
+	f, err := c.opts.FileOptions.Parse(filename, src, syntax.RetainComments)
+	if serr, ok := err.(syntax.Error); ok {
+		// The parser stops at an annotation, or behind its colon.
+		first, ok := annotation.First(filename, src)
+		if ok && first.Line == serr.Pos.Line && (first.Col == serr.Pos.Col || first.Col+1 == serr.Pos.Col) {
+			err = syntax.Error{Pos: first, Msg: AnnotationsNotAllowed + " in " + cmp.Or(c.opts.Files, "this file")}
+		}
+	}
+	return &annotation.File{File: f}, err
+}
+
 // checkParsedFile analyzes a parsed file.
-func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
+func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, error) {
+	f := annotated.File
 	diagnostics, rejectedLoads := rejectedSyntax(f, c.opts.Syntax)
+	for _, e := range annotated.Invalid {
+		diagnostics = append(diagnostics, Diagnostic{Pos: e.Pos, End: e.Pos, Severity: SeverityError, Code: "invalid-type", Message: e.Msg})
+	}
 
 	// Run name resolution
 	isPredeclared := func(name string) bool { return c.opts.Predeclared[name] }
@@ -282,6 +315,8 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 		}
 	}
 
+	diagnostics = append(diagnostics, localTypes(f, annotated.Types)...)
+
 	// With GlobalReassign the resolver accepts a name bound twice, but Bazel
 	// still rejects a single load statement that binds one name twice.
 	if c.opts.FileOptions.GlobalReassign {
@@ -301,6 +336,45 @@ func (c *Checker) checkParsedFile(f *syntax.File) ([]Diagnostic, error) {
 	)
 
 	return diagnostics, nil
+}
+
+// localTypes reports the names in types that a function binds. A host evaluates a
+// type when it compiles the function, so only the names of the module exist.
+func localTypes(f *syntax.File, types []syntax.Expr) []Diagnostic {
+	if len(types) == 0 {
+		return nil
+	}
+	loaded := make(map[*syntax.Ident]bool)
+	for _, stmt := range f.Stmts {
+		if load, ok := stmt.(*syntax.LoadStmt); ok {
+			for _, id := range load.To {
+				loaded[id] = true
+			}
+		}
+	}
+	var diagnostics []Diagnostic
+	for _, typ := range types {
+		syntax.Walk(typ, func(n syntax.Node) bool {
+			id, ok := n.(*syntax.Ident)
+			if !ok {
+				return true
+			}
+			b, ok := id.Binding.(*resolve.Binding)
+			if !ok || loaded[b.First] {
+				return true
+			}
+			switch b.Scope {
+			case resolve.Local, resolve.Cell, resolve.Free:
+				_, end := id.Span()
+				diagnostics = append(diagnostics, Diagnostic{
+					Pos: id.NamePos, End: end, Severity: SeverityError, Code: "invalid-type",
+					Message: fmt.Sprintf("the local variable %q cannot be used in a type annotation", id.Name),
+				})
+			}
+			return true
+		})
+	}
+	return diagnostics
 }
 
 // duplicateLoadNames reports each name that one load statement binds more

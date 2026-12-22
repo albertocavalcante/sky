@@ -228,6 +228,10 @@ type Environment struct {
 
 	// Syntax lists constructs the host rejects in this kind of file.
 	Syntax SyntaxRules
+
+	// TypeAnnotations says that the host accepts type annotations such as
+	// "x: int", which go.starlark.net rejects.
+	TypeAnnotations bool
 }
 
 // SyntaxRules lists constructs that go.starlark.net accepts but a host

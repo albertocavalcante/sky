@@ -66,6 +66,10 @@ configuration. Neither changes a file whose name belongs to one tool, such as
 `.skylint.json` or `--config` selects the rules, only a table in `sky.toml` counts, not
 one in `config.sky`: see [Dialect configuration](/sky/reference/configuration/#dialect-configuration).
 
+Type annotations, as in `def f(x: ToolInfo | None)`, count as uses: skylint keeps a
+`load` that only a type needs. It cannot read `...` in a type, as in `tuple[str, ...]`,
+and reports `syntax error near .` for such a file without changing it.
+
 ## Output Formats
 
 | Format | Description |

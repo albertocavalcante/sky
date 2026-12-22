@@ -31,7 +31,20 @@ func OptionsFor(p builtins.EnvironmentProvider, dialectName string, kind filekin
 	if !known {
 		return opts
 	}
+	opts.Files = describe(dialectName, kind, env)
 	return opts.WithEnvironment(env)
+}
+
+// describe names the files of a dialect and kind in a message.
+func describe(dialectName string, kind filekind.Kind, env builtins.Environment) string {
+	where := "the " + dialectName + " dialect"
+	switch {
+	case env.Syntax.Files != "":
+		return env.Syntax.Files + " of " + where
+	case kind.IsTopLevel():
+		return kind.String() + " files of " + where
+	}
+	return where
 }
 
 // WithEnvironment returns a copy of the options whose predeclared names
@@ -55,6 +68,7 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 	}
 	o.Predeclared = predeclared
 	o.Openness = max(o.Openness, env.Openness)
+	o.TypeAnnotations = o.TypeAnnotations || env.TypeAnnotations
 	if env.Syntax.NoControl || env.GlobalReassign || env.LoadBindsGlobally {
 		opts := syntax.FileOptions{Set: true}
 		if o.FileOptions != nil {
@@ -70,8 +84,9 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 }
 
 // WithDialect applies the resolver feature that the current Starlark runtime
-// supports. Annotation and f-string features are intentionally not mapped:
-// the runtime cannot resolve annotations or parse f-strings.
+// supports. F-string features are intentionally not mapped: the runtime cannot
+// parse them. Type annotations depend on the kind of file, so they are a part of
+// its environment.
 func (o Options) WithDialect(d dialect.Dialect) Options {
 	opts := syntax.FileOptions{Set: true}
 	if o.FileOptions != nil {
