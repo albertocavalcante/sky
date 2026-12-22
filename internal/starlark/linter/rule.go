@@ -171,21 +171,6 @@ type Replacement struct {
 	End int
 }
 
-// ToDiagnostic converts a Finding to a validator.Diagnostic.
-func (f Finding) ToDiagnostic(filePath string) validator.Diagnostic {
-	return validator.Diagnostic{
-		Severity:  f.Severity,
-		Message:   f.Message,
-		File:      filePath,
-		Line:      f.Line,
-		Column:    f.Column,
-		EndLine:   f.EndLine,
-		EndColumn: f.EndColumn,
-		Code:      f.Rule,
-		Source:    "skylint",
-	}
-}
-
 // Result represents the outcome of linting one or more files.
 type Result struct {
 	// Sources retains the exact source snapshots that produced Findings.

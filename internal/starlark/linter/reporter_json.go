@@ -103,7 +103,7 @@ func (r *JSONReporter) buildOutput(result *Result) jsonOutput {
 			jf.Findings = append(jf.Findings, jsonFinding{
 				Rule:      f.Rule,
 				Category:  f.Category,
-				Severity:  severityToString(f.Severity),
+				Severity:  f.Severity.String(),
 				Message:   f.Message,
 				Line:      f.Line,
 				Column:    f.Column,
@@ -129,7 +129,7 @@ func (r *JSONReporter) buildOutput(result *Result) jsonOutput {
 
 	// Count by severity
 	for _, finding := range result.Findings {
-		sevStr := severityToString(finding.Severity)
+		sevStr := finding.Severity.String()
 		summary.BySeverity[sevStr]++
 
 		switch finding.Severity {
@@ -173,21 +173,5 @@ func (r *JSONReporter) buildOutput(result *Result) jsonOutput {
 		Files:    files,
 		Summary:  summary,
 		Dialects: dialects,
-	}
-}
-
-// severityToString converts a Severity to its string representation.
-func severityToString(s Severity) string {
-	switch s {
-	case SeverityError:
-		return "error"
-	case SeverityWarning:
-		return "warning"
-	case SeverityInfo:
-		return "info"
-	case SeverityHint:
-		return "hint"
-	default:
-		return "unknown"
 	}
 }
