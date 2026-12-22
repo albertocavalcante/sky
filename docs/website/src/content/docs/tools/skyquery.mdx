@@ -58,6 +58,9 @@ Target patterns specify which files to analyze:
 | `//path/...` | All files under `path/` recursively |
 | `//path:file.star` | Specific file |
 
+A pattern may be quoted: `defs("//lib/...")` is the same query as
+`defs(//lib/...)`.
+
 ### Query Functions
 
 #### defs(pattern)

@@ -104,8 +104,9 @@ func (e *Engine) eval(expr Expr) (*Result, error) {
 	case *CallExpr:
 		return e.evalCall(ex)
 	case *StringExpr:
-		// A bare string expression evaluates to an empty result
-		return &Result{}, nil
+		// Quoting does not change a pattern. Functions taking a regex, function
+		// name or module label read the string without evaluating it.
+		return e.evalLiteral(&LiteralExpr{Pattern: ex.Value})
 	case *BinaryExpr:
 		return e.evalBinary(ex)
 	default:
