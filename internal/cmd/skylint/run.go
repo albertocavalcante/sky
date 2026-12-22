@@ -71,7 +71,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
 	fs.Func("dialect", choice.FlagHelp, func(value string) error {
 		dialectFlag = value
-		return choice.CheckName(value)
+		return choice.CheckFlag(value)
 	})
 
 	fs.Usage = func() {
@@ -146,7 +146,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	doubt := "" // why the table of the project may be another one, or ""
 	if project != nil {
 		table = project.Dialect
-	} else if source.JSON && dialectFlag == "" {
+	} else if source.JSON && (dialectFlag == "" || choice.NeedsTable(dialectFlag)) {
 		// The dialects describe the files, not the rules, so they also apply when
 		// a JSON file selects the rules.
 		// Only sky.toml counts then: a fix for the wrong dialect would damage
@@ -267,8 +267,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
-	if note := dialects.FlagNote(paths); note != "" {
+	if note := dialects.NameFiles(paths); note != "" {
 		cli.Writef(stderr, "skylint: %s\n", note)
+	}
+	for _, warning := range dialects.Warnings() {
+		cli.Writef(stderr, "skylint: warning: %s\n", warning)
 	}
 
 	// Create driver and run linter

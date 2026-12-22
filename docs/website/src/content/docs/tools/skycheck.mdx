@@ -57,7 +57,7 @@ The same settings are accepted in `config.sky` and `sky.star` as nested dictiona
 | `--json` | Output diagnostics as JSON |
 | `--format` | Output format: `text`, `json`, or `sarif`; conflicts with `--json` unless set to `json` |
 | `--sarif-root` | Checkout root for SARIF source URIs; defaults to the current directory |
-| `--dialect` | `bazel`, `buck2` or `starlark`, for files whose name does not settle it. See [Choosing the dialect](#choosing-the-dialect) |
+| `--dialect` | `bazel`, `buck2`, `starlark`, or a [dialect file](/sky/reference/dialect-files/), for files whose name does not settle it. See [Choosing the dialect](#choosing-the-dialect) |
 | `--quiet` | Only output errors, suppress warnings |
 | `--predeclared` | Comma-separated names to treat as predeclared in every file; repeatable. See [Predeclared names](#predeclared-names) |
 | `--version` | Print version and exit |
@@ -232,6 +232,9 @@ default = "buck2"
 The flag wins over the configuration. Neither changes a file whose name belongs to
 one tool, such as `MODULE.bazel` or `BUCK`. The configuration can also choose by
 path: see [Dialect configuration](/sky/reference/configuration/#dialect-configuration).
+
+For Tilt, Copybara or a tool of your own, a file can list the names that skycheck
+should know: see [Describe your own dialect](/sky/reference/dialect-files/).
 
 ### Escapes in Buck2 strings
 

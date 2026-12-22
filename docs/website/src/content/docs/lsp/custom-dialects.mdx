@@ -12,13 +12,15 @@ import { Aside } from '@astrojs/starlight/components';
 
 A dialect is what a tool adds to Starlark: names such as `cc_library` or `docker_build`, and sometimes syntax. The word is not from the Starlark spec.
 
+For a tool that Sky does not know, a small file can list the names: see [Describe your own dialect](/sky/reference/dialect-files/).
+
 <Aside type="caution" title="Not implemented">
-You cannot define a dialect of your own yet. Sky does not read `.starlark/config.json`, and it loads no files with definitions of builtins. The [configuration schema](/sky/reference/config-schema/) and the [builtin formats](/sky/lsp/builtin-formats/) are proposals.
+Sky does not read `.starlark/config.json`. The [configuration schema](/sky/reference/config-schema/) and the [builtin formats](/sky/lsp/builtin-formats/) are proposals.
 </Aside>
 
 ## What Sky Knows
 
-You can choose one of three dialects:
+Three dialects are built in:
 
 | Dialect | Files |
 |---------|-------|
@@ -37,16 +39,25 @@ default = "buck2"
 
 ## Other Tools
 
-Sky has no dialect for Tilt, Copybara, Kurtosis and others. It checks their files as plain Starlark, so skycheck reports each name of the tool:
+Sky has no built-in dialect for Tilt, Copybara, Kurtosis and others. Without a description it checks their files as plain Starlark, so skycheck reports each name of the tool:
 
 ```
 Tiltfile:1:1: error: undefined: docker_build [undefined]
 ```
 
-Tell skycheck the names that you use:
+The repository of Sky has [descriptions of Tilt and Copybara](https://github.com/albertocavalcante/sky/tree/main/dialects). Copy the file into your project and name it in `sky.toml`:
+
+```toml
+[dialect]
+definitions = ["tilt.pyi"]
+```
+
+skycheck, skylint and skyfmt read it. The editor does not yet.
+
+For a few names you need no file:
 
 ```bash
 skycheck --predeclared=docker_build,k8s_yaml Tiltfile
 ```
 
-`--predeclared` applies to every file of that run. The editor has no such setting. It adds names, not syntax: skycheck still reports an `if`, `for` or `while` at the top level of a Tiltfile as an error, although [Tilt accepts them](/sky/starlark/tilt/).
+`--predeclared` applies to every file of that run. The editor has no such setting. It adds names, not syntax: without a description, skycheck still reports an `if`, `for` or `while` at the top level of a Tiltfile as an error, although [Tilt accepts them](/sky/starlark/tilt/).

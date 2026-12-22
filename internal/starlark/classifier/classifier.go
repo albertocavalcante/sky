@@ -29,9 +29,11 @@ type Classification struct {
 
 // Reason is what decided the dialect of a file.
 type Reason struct {
-	// By is "name" for the file name, "flag", "rule", "default" or "marker".
+	// By is "name" for the file name, "flag", "rule", "definition" for a pattern of a
+	// dialect file, "default" or "marker".
 	By string `json:"by"`
-	// File is the configuration with the rule or default, or the marker file.
+	// File is the configuration with the rule or default, the dialect file, or the
+	// marker file.
 	File string `json:"file,omitempty"`
 	// Rule is the key of the rule in File, such as "dialect.rules[0]".
 	Rule string `json:"rule,omitempty"`

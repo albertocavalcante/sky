@@ -21,8 +21,8 @@ func loadDialectSky(t *testing.T, body string) (*skyconfig.Config, error) {
 }
 
 func TestDialectConfigStarlark(t *testing.T) {
-	cfg, err := loadDialectSky(t, `{"dialect": {"default": "buck2", "rules": [{"paths": ["third_party/**", "a.bzl"], "use": "bazel"}, struct(paths = ["lib"], use = "starlark")]}}`)
-	want := skyconfig.DialectConfig{Default: "buck2", Rules: []skyconfig.DialectRule{
+	cfg, err := loadDialectSky(t, `{"dialect": {"definitions": ["d.pyi"], "default": "buck2", "rules": [{"paths": ["third_party/**", "a.bzl"], "use": "bazel"}, struct(paths = ["lib"], use = "starlark")]}}`)
+	want := skyconfig.DialectConfig{Definitions: []string{"d.pyi"}, Default: "buck2", Rules: []skyconfig.DialectRule{
 		{Paths: []string{"third_party/**", "a.bzl"}, Use: "bazel"},
 		{Paths: []string{"lib"}, Use: "starlark"},
 	}}
@@ -35,6 +35,7 @@ func TestDialectConfigStarlarkRejects(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"dialect": "buck2"}`:                               "dialect must be a dict, got string",
 		`{"dialect": {"default": 1}}`:                        "default must be a string, got int",
+		`{"dialect": {"definitions": "d.pyi"}}`:              "definitions must be a list, got string",
 		`{"dialect": {"rules": {}}}`:                         "rules must be a list, got dict",
 		`{"dialect": {"rules": ["bazel"]}}`:                  "rules[0] must be a dict, got string",
 		`{"dialect": {"rules": [{"paths": "a"}]}}`:           "rules[0]: paths must be a list, got string",

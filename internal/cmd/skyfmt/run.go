@@ -63,7 +63,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
 	fs.Func("dialect", choice.FlagHelp, func(value string) error {
 		dialectFlag = value
-		return choice.CheckName(value)
+		return choice.CheckFlag(value)
 	})
 
 	fs.Usage = func() {
@@ -165,36 +165,39 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 // stdinName stands for the standard input, which has no name to go by.
 const stdinName = "<stdin>"
 
-// fileKinds returns the functions that decide how each file is formatted and which
-// files a walk of a directory reads. An explicit type wins over the name, and then
-// the project's dialects are not read.
+// fileKinds returns the function that decides how each file is formatted, and the one
+// that says which files a walk of a directory reads. An explicit type wins over the
+// name, and then the project's dialects are only read to understand the flag.
 func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Writer) (kindOf func(path string) filekind.Kind, isSource func(path string) bool, err error) {
 	var project choice.Project
-	if kind == "" && dialect == "" && len(paths) > 0 {
+	if kind == "" && dialect == "" && len(paths) > 0 || dialect != "" && choice.NeedsTable(dialect) {
 		var err error
 		if project, err = choice.FindProject(""); err == nil {
 			err = project.Unread
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to load config: %w (--dialect or --type formats without it)", err)
+			return nil, nil, fmt.Errorf("failed to load config: %w (--dialect=starlark or --type formats without it)", err)
 		}
 		if project.Ignored != "" {
 			cli.Writef(stderr, "skyfmt: note: %s is not run, so its dialects are not used (use --dialect, or replace it by a sky.toml)\n", project.Ignored)
 		}
 	}
-	dialects, err := choice.New(dialect, project.Table, project.Path, choice.NewMarkers())
+	dialects, note, err := choice.NewForKinds(dialect, project.Table, project.Path, choice.NewMarkers())
 	if err != nil {
 		return nil, nil, err
+	}
+	if note != "" {
+		cli.Writef(stderr, "skyfmt: note: formatting without what a dialect file says: %s\n", note)
 	}
 	if kind != "" {
 		kind = choice.TypeKind(dialect, kind)
 		return func(string) filekind.Kind { return kind }, dialects.IsSource, nil
 	}
-	if note := dialects.FlagNote(paths); note != "" {
+	if note := dialects.NameFiles(paths); note != "" {
 		cli.Writef(stderr, "skyfmt: %s\n", note)
 	}
 	return func(path string) filekind.Kind {
-		if path == stdinName && dialect == "" {
+		if path == stdinName && (dialect == "" || choice.NeedsTable(dialect)) {
 			return filekind.KindStarlark
 		}
 		class, err := dialects.Classify(path)

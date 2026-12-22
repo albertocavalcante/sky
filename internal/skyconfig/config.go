@@ -60,6 +60,10 @@ type Config struct {
 // DialectConfig chooses the dialect of files whose name does not settle it. It
 // holds the text of the file: package dialects/choice checks and applies it.
 type DialectConfig struct {
+	// Definitions are the paths of dialect files, relative to the directory of the
+	// config file. Package dialects/dialectfile describes them.
+	Definitions []string `json:"definitions" toml:"definitions"`
+
 	// Default is the dialect of files that no rule matches.
 	Default string `json:"default" toml:"default"`
 
@@ -398,5 +402,6 @@ func (c *Config) Merge(other *Config) {
 	if other.Dialect.Default != "" {
 		c.Dialect.Default = other.Dialect.Default
 	}
+	c.Dialect.Definitions = slices.Concat(other.Dialect.Definitions, c.Dialect.Definitions)
 	c.Dialect.Rules = slices.Concat(other.Dialect.Rules, c.Dialect.Rules)
 }

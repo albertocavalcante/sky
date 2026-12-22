@@ -379,6 +379,18 @@ for svc in services:
     docker_build('myapp/' + svc, './' + svc)
 ```
 
+## Checking these files with Sky
+
+Copy [`tilt.pyi`](https://github.com/albertocavalcante/sky/blob/main/dialects/tilt.pyi) into your
+project and name it in `sky.toml`. skycheck then knows the names, and reports misspelt ones:
+
+```toml
+[dialect]
+definitions = ["tilt.pyi"]
+```
+
+See [Describe your own dialect](/sky/reference/dialect-files/).
+
 ## Further Reading
 
 - [Tilt Documentation](https://docs.tilt.dev/)

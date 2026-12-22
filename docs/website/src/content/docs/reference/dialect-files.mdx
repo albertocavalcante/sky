@@ -1,0 +1,219 @@
+---
+title: Describe your own dialect
+description: Teach Sky the names of any tool that uses Starlark, with one file and no change to Sky.
+---
+
+Many tools read Starlark files, and each adds its own names. Without them,
+skycheck calls every one of these names undefined. Describe the tool in one file:
+
+```python
+dialect(format = 1, name = "deploy", files = ["Deployfile", "*.deploy"])
+
+def service(name: str, port: int = 80) -> Service:
+    """Start a service."""
+
+env: Env
+class Env:
+    """The machine that runs the file."""
+    region: str
+    def get(key: str, default = None): ...
+```
+
+Save it as `sky/deploy.pyi` and name it in `sky.toml`:
+
+```toml
+[dialect]
+definitions = ["sky/deploy.pyi"]
+```
+
+Now `skycheck .` finds `Deployfile` and every `*.deploy` file, knows `service` and
+`env.region`, and still reports a misspelt name:
+
+```text
+Deployfile:3:1: error: undefined: servce (did you mean service?) [undefined]
+Deployfile:4:7: error: undefined: env.regoin (did you mean env.region?) [undefined]
+```
+
+To try a file without a configuration, or to use one that is outside the project,
+give its path. A value with a `.` or a `/` is a path, and any other is a name:
+
+```bash
+skycheck --dialect=./sky/deploy.pyi .
+```
+
+**`--dialect` applies to every file that you name, and in a directory to the files
+that match `files`.** This is the same for a path and for a name from `sky.toml`. The
+other files in the directory keep the dialect that they have without the flag. If the
+dialect has no `files`, it applies to all files there whose name does not belong to
+another tool.
+
+| Tool | What it takes from a dialect file |
+| ---- | --------------------------------- |
+| `skycheck` | Everything |
+| `skylint` | Which files a directory has, and that no rule for Bazel or Buck2 applies to them |
+| `skyfmt` | The same. The names do not matter for it, so a mistake in a file from `definitions` is only a note |
+
+The other tools do not use these files yet.
+
+## Ready-made files
+
+The folder [`dialects`](https://github.com/albertocavalcante/sky/tree/main/dialects) has
+files for Tilt (`tilt.pyi`) and Copybara (`copybara.pyi`). They are not part of the
+programs: copy the one that you need into your project. The first lines say which
+version of the tool the names come from.
+
+## The header
+
+`dialect(...)` comes first. Only `name` is required, but write `format = 1` too: with
+it, a version of Sky that is too old for your file can say so.
+
+| Setting | Meaning |
+| ------- | ------- |
+| `format` | The version of the file format, now `1`. A file without it is read as format 1, also by later versions of Sky. It must be the first setting |
+| `name` | What `--dialect`, `default` and `use` call the dialect: lower case letters, digits, `-` and `_` |
+| `files` | Names of the files, with `*`, `?` and `[ab]`. They are compared with the name only, so they have no directory. If patterns of two dialects match a file, the dialect that comes first in `definitions` gets it |
+| `extends` | The dialect whose names, syntax and implementation this one also has: `starlark`, which is the default, or another dialect in `definitions`. A name that both describe comes from this file |
+| `implementation` | The Starlark interpreter that the tool uses: `go` (the default), `java` or `rust` |
+| `syntax` | What the tool switches on, see below |
+
+### Syntax
+
+Except for `no_set`, the words are the options of
+[go.starlark.net](https://pkg.go.dev/go.starlark.net/syntax#FileOptions). If the tool is
+written in Go, look for `FileOptions` in its source.
+
+| Word | What it allows |
+| ---- | -------------- |
+| `set` | The function `set`. Sky allows it anyway, so this is only a note |
+| `no_set` | Nothing: it says that the tool has no function `set`, and Sky reports it as undefined |
+| `while` | `while` loops |
+| `top_level_control` | `if`, `for` and `while` outside a function |
+| `global_reassign` | Giving a new value to a top-level name |
+| `load_binds_globally` | Names from `load` are globals of the file, so other files can load them from it |
+| `recursion` | Functions that call themselves. Sky records it, but reports recursion in no dialect |
+
+Without a word for it, `while`, top-level control and new values for top-level names are
+errors, and `set` is allowed. Whether a tool has `set` depends on the version of
+go.starlark.net that it was built with. [Drone](https://github.com/drone/drone), for example, uses
+one from 2023 that refuses `set` by default. A dialect for it would say `no_set`.
+
+An option that the implementation does not have is an error. Java and Rust have no
+`while`, and Java has no `top_level_control`. Sky still reads every file with the Go
+syntax, so it does not yet report some things that Java or Rust reject, such as lines
+indented with tabs. skyfmt and skylint cannot parse `while` in any dialect.
+There is no word for type annotations in your Starlark files yet.
+
+## The names
+
+| You write | It describes |
+| --------- | ------------ |
+| `def name(...): ...` | A function. A docstring can replace the `...` or come before it |
+| `name: type` | A value. A string on the next line describes it |
+| `class Name:` | A type, with its members. It is not a global name |
+| `name: Name` | A namespace: a value whose type is a class. Sky reports a member that the class does not have |
+| `...` on its own line | There are more names here that the file does not list |
+
+The order does not matter, and a class and a value can have the same name. A member
+can have a class as its type too, which gives nested namespaces:
+
+```python
+dialect(format = 1, name = "shell")
+
+os: Os
+
+class Os:
+    environ: dict[str, str]
+    path: OsPath
+
+class OsPath:
+    def join(first: str, /, *more: str) -> str: ...
+```
+
+Now `os.path.join` is known, `os.path.jion` is an error, and `OsPath` is not a name
+that a Starlark file can use. If a file asks `hasattr(os, "new")`, it can use `os.new`
+without an error.
+
+Some tools have a function with the name of the type that it creates. Describe both:
+
+```python
+dialect(format = 1, name = "ports")
+
+def Port(number: int) -> Port: ...
+
+class Port:
+    number: int
+```
+
+A class that nothing in the file uses is probably a namespace without its
+`name: Name`, so skycheck and skylint print a warning. It does not change the result.
+
+### Functions
+
+Parameters are as in Python: `*` and `/` stand alone to say that the ones after it are
+passed by name, or the ones before it by position. Defaults, types and descriptions are
+optional. Write `...` for a default that is hard to express. Sky does not check the
+arguments of a call. A method needs no `self`. If your file comes from a Python stub and
+has it, Sky leaves it out.
+
+### Types
+
+In `name: type`, Sky looks up the type, because a misspelt one would switch the check of
+the members off. It is one of these, or a class of the file or of a dialect that it
+extends:
+
+| Type | Meaning |
+| ---- | ------- |
+| `str`, `bytes`, `int`, `float`, `bool`, `None` | Simple values |
+| `list[T]`, `tuple[A, B]`, `tuple[T, ...]`, `set[T]`, `dict[K, V]`, `range` | Collections. The part in brackets is optional |
+| `Iterable[T]`, `Sequence[T]` | Anything that a `for` accepts, or that also has an order and a length |
+| `Callable` | A function. `Callable[[A, B], R]` also says what it takes and returns, and `Callable[..., R]` leaves out what it takes |
+| `A \| B` | One of the two, such as `str \| None` |
+| `Any` | Anything, also for a type that you do not want to describe |
+
+Members are checked if the type is a class alone, not with `Env | None` or `list[Env]`.
+Types of parameters and results can have any name. Sky only shows them.
+
+The names of core Starlark, such as `len`, are always there.
+
+### What `...` costs
+
+Use it to start with a few names and add others later. The price is that Sky can no
+longer tell a misspelt name from a missing one:
+
+- In a class, no unknown member is reported.
+- At the top level, an unknown name is an `unknown-name` warning, not an error.
+
+## Which dialect a file gets
+
+A name that only your tool uses, such as `Deployfile`, belongs to the dialect that
+lists it, whatever another flag says. General names, such as `*.star` or `*.bzl`, can
+belong to anyone. There, the flag and the rules in `sky.toml` come first, but the pattern wins over
+`default` and over project files such as `.buckconfig` or `MODULE.bazel`. A pattern
+cannot claim the names of Bazel, Buck2 and Sky itself, such as `MODULE.bazel`, `BUCK`
+or `*_test.star`. skycheck and skylint print a warning for such a pattern. To check one
+of these files anyway, name it: `skycheck --dialect=deploy BUCK`. See [Dialect
+configuration](/sky/reference/configuration/#dialect-configuration) for the whole order.
+
+## Safety and limits
+
+A dialect file is data. Sky reads it and never runs it, so it is safe to open a
+project of someone else.
+
+- Files in `definitions` must be inside the directory of `sky.toml`, also after
+  symbolic links are followed. Only the file that you name with `--dialect` can be
+  anywhere. A dialect file cannot name another file.
+- A file has at most 1 MB, 10,000 names and 100 patterns, and brackets are nested at
+  most 32 deep. A project has at most 32 files, and 8 can extend each other.
+- A mistake stops skycheck and skylint with the file, the line and the column.
+- In a Starlark file with thousands of misspelt names, only the first ones get a
+  suggestion.
+
+## Why this format
+
+The file looks like a Python stub because the people who write one already write
+Starlark, which looks the same, and often have the signatures at hand in the tool's
+documentation. In JSON or TOML, a function with five parameters takes twenty lines, or
+a signature inside a string that no editor checks. The ending `.pyi` is a
+recommendation: Python editors then highlight and fold the file, because it is valid
+Python, and only call `dialect` unknown. Sky accepts any ending. If most of these files
+were written by programs, JSON would be the better choice.

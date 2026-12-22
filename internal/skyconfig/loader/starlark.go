@@ -204,6 +204,9 @@ func parseDialectConfig(d *starlark.Dict, cfg *skyconfig.DialectConfig) error {
 	if err := parseString(d, "default", &cfg.Default); err != nil {
 		return err
 	}
+	if err := parseStringList(d, "definitions", &cfg.Definitions); err != nil {
+		return err
+	}
 	value, found, _ := d.Get(starlark.String("rules"))
 	if !found {
 		return nil

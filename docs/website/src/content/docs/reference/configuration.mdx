@@ -164,16 +164,25 @@ use = "bazel"
 ```
 
 The dialects are `bazel`, `buck2` and `starlark`, which is plain Starlark without
-the names or rules of a build tool. The first of these that has an answer decides:
+the names or rules of a build tool. `definitions` adds dialects that a file
+describes, see [Describe your own dialect](/sky/reference/dialect-files/):
+
+```toml
+[dialect]
+definitions = ["sky/tilt.pyi"]
+```
+
+The first of these that has an answer decides, in every tool and in the editor:
 
 | Order | What decides | Example |
 | ----- | ------------ | ------- |
-| 1 | A name that only one tool uses | `MODULE.bazel` is Bazel's, `BUCK` is Buck2's |
-| 2 | The `--dialect` flag | `skylint --dialect=buck2 .` |
+| 1 | A name that only one tool uses, or that a definition lists | `MODULE.bazel` is Bazel's, `BUCK` is Buck2's, `Tiltfile` is Tilt's with the definition above |
+| 2 | The `--dialect` flag. One from a definition with `files` [applies to those](/sky/reference/dialect-files/) and to files that you name | `skylint --dialect=buck2 .` |
 | 3 | The first rule that matches the path | `third_party/bazel/defs.bzl` above |
-| 4 | `default` | Any other `.bzl` file above is Buck2's |
-| 5 | For `*.bzl` and `BUILD` files, the [nearest project file](#project-files) | Below a `.buckconfig` they are Buck2's |
-| 6 | The file name | `.bzl` and `BUILD` are Bazel's, `.star` is plain Starlark |
+| 4 | A definition that lists a general name, such as `*.star` or `*.bzl` | Any `.star` file without a rule |
+| 5 | `default` | Any other `.bzl` file above is Buck2's |
+| 6 | For `*.bzl` and `BUILD` files, the [nearest project file](#project-files) | Below a `.buckconfig` they are Buck2's |
+| 7 | The file name | `.bzl` and `BUILD` are Bazel's, `.star` is plain Starlark |
 
 Because of the first step, `--dialect=buck2 .` is safe in a repository that also
 has Bazel files: `MODULE.bazel` stays Bazel's. If you name such a file on the
@@ -202,7 +211,7 @@ each directory above, and the first directory with one of them decides:
 | ----------------- | -------------------------------------- |
 | Only `.buckconfig` | Buck2's |
 | Only files of Bazel | Bazel's |
-| Files of both | Bazel's, but this is a guess: no fix adds or removes a `load` or removes `native.` until a flag or a table says which tool it is |
+| Files of both | Bazel's, but this is a guess: no fix adds or removes a `load` or removes `native.` until a flag, a table or a definition says which tool it is |
 
 - If a directory has files of both, `skylint` says so once on standard error. JSON output
   has the reason for each file instead.
@@ -234,6 +243,7 @@ each directory above, and the first directory with one of them decides:
 | `name` | The file name | `conflict` lists the project files if two tools claim the directory |
 | `flag` | `--dialect` | |
 | `rule` | A path rule | `file` is the configuration, and `rule` counts from 0 |
+| `definition` | A file pattern of a definition | `file` is the file with the definition |
 | `default` | `default` in the table | `file` is the configuration |
 | `marker` | The nearest project file | `file` is that file |
 
@@ -288,7 +298,7 @@ reads the `[dialect]` table from `sky.toml`:
   `sky.toml`.
 - If `SKY_CONFIG` names a file that does not exist, skylint goes on, but a warning says
   that its dialects are not used. `--fix` then holds back the same fixes.
-- With `--dialect`, skylint reads neither file.
+- With `--dialect` and a built-in name, skylint reads neither file.
 
 ### Which tools use it
 
@@ -296,7 +306,7 @@ reads the `[dialect]` table from `sky.toml`:
 | ---- | ------------------------ | ---- | -------------------- |
 | `skycheck` | Known names and syntax rules | `--dialect` | `sky.toml`, `config.sky` |
 | `skylint` | Which rules and fixes apply | `--dialect` | `sky.toml`, `config.sky` |
-| `skyfmt` | Order of arguments and short labels in build files | `--dialect` | `sky.toml` |
+| `skyfmt` | Order of arguments and short labels in build files, and which files a directory has | `--dialect` | `sky.toml` |
 | skyls (editor) | All of the above, completion and hover | none | `sky.toml` |
 
 `skyfmt` and the editor never run `config.sky`. They say so if that file mentions
@@ -403,6 +413,7 @@ See [Dialect configuration](#dialect-configuration) for what they do.
 
 | Option    | Type           | Default | Description                              |
 | --------- | -------------- | ------- | ---------------------------------------- |
+| `definitions` | list of strings | `[]` | Files that describe more dialects, below the directory of the configuration file and relative to it |
 | `default` | string         | `""`    | Dialect of the files that no rule matches |
 | `rules`   | list of tables | `[]`    | Rules by path; the first match wins      |
 
@@ -929,33 +940,7 @@ When sky tools analyze your Starlark files, they need to know:
 
 ### How Dialects Relate to sky.toml
 
-The `sky.toml` configuration focuses on **tool behavior** (timeouts, parallelism, preludes). Its [`[dialect]` table](#dialect-configuration) chooses between the dialects that Sky knows. A separate proposal for `.starlark/config.json` focuses on **language understanding** (builtins, type definitions).
-
-<Aside type="caution" title="Design proposal (not implemented)">
-Current skyls does not read `.starlark/config.json`. The JSON examples in this section illustrate the proposed design.
-</Aside>
-
-<Tabs>
-<TabItem label="sky.toml">
-```toml
-# Tool behavior configuration
-[test]
-timeout = "60s"
-parallel = "auto"
-```
-</TabItem>
-<TabItem label=".starlark/config.json (proposal)">
-```json
-{
-  "version": 1,
-  "dialect": "bazel",
-  "settings": {
-    "reportUndefinedNames": true
-  }
-}
-```
-</TabItem>
-</Tabs>
+The [`[dialect]` table](#dialect-configuration) says which dialect each file has. Sky knows Bazel, Buck2 and plain Starlark. For any other tool, [a small file](/sky/reference/dialect-files/) lists the names.
 
 ### Common Dialect Scenarios
 
@@ -963,36 +948,17 @@ parallel = "auto"
 
 **Bazel monorepo** - Default dialect detection usually works. Set lint rules separately in `.skylint.json` as shown in [Lint configuration](#lint-configuration).
 
-**Tilt project (proposal)** - Example of a future explicit dialect configuration:
-```json
-// .starlark/config.json
-{
-  "version": 1,
-  "rules": [
-    {"files": ["Tiltfile"], "dialect": "tilt"}
-  ]
-}
+**Tilt, Copybara or a tool of your own** - Name a file that describes it:
+
+```toml
+[dialect]
+definitions = ["sky/tilt.pyi", "sky/copybara.pyi"]
 ```
 
-**Multi-tool monorepo (proposal)** - Example mapping files to dialects:
-```json
-// .starlark/config.json
-{
-  "version": 1,
-  "rules": [
-    {"files": ["Tiltfile"], "dialect": "tilt"},
-    {"files": ["*.bara.sky"], "dialect": "copybara"},
-    {"files": ["BUILD", "**/*.bzl"], "dialect": "bazel"}
-  ]
-}
-```
-
-<Aside type="tip">
-For the dialects that Sky knows today, see [Custom Dialects](/sky/lsp/custom-dialects/).
-</Aside>
+See [Describe your own dialect](/sky/reference/dialect-files/).
 
 ## Related Documentation
 
 - [skytest](/sky/tools/skytest/) - Test runner documentation
-- [Configuration Schema proposal](/sky/reference/config-schema/) - Planned LSP dialect configuration
 - [Custom Dialects](/sky/lsp/custom-dialects/) - Which dialects Sky knows
+- [Describe your own dialect](/sky/reference/dialect-files/) - Names of other tools

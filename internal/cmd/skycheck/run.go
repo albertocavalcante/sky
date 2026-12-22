@@ -21,6 +21,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectnames"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/version"
@@ -78,7 +79,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	})
 	fs.Func("dialect", choice.FlagHelp, func(value string) error {
 		dialectFlag = value
-		return choice.CheckName(value)
+		return choice.CheckFlag(value)
 	})
 	fs.Func("predeclared", "comma-separated names to treat as predeclared in every file (repeatable)", func(value string) error {
 		names, err := parseNames(value)
@@ -110,6 +111,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "  skycheck --format=sarif src/    # Output as SARIF 2.1.0")
 		cli.Writeln(stderr, "  skycheck --predeclared=x,y .    # Also accept the names x and y")
 		cli.Writeln(stderr, "  skycheck --dialect=buck2 .      # Check .bzl files as Buck2's")
+		cli.Writeln(stderr, "  skycheck --dialect=my.pyi .     # Check files of the host that my.pyi describes")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -179,8 +181,13 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
-	if note := dialects.FlagNote(paths); note != "" {
+	if note := dialects.NameFiles(paths); note != "" {
 		cli.Writef(stderr, "skycheck: %s\n", note)
+	}
+	if !quietFlag {
+		for _, warning := range dialects.Warnings() {
+			cli.Writef(stderr, "skycheck: warning: %s\n", warning)
+		}
 	}
 
 	// Expand paths (handle globs and directories)
@@ -244,7 +251,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	// Each file gets the predeclared names of its dialect and kind.
-	checkFile := newFileChecker(dialects, predeclared.Provider{}, extraNames)
+	checkFile := newFileChecker(dialects, dialectnames.Provider{Set: dialects.Defined()}, extraNames)
 
 	// Check all files
 	result.FileCount = len(files)

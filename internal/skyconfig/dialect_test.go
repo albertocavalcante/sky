@@ -18,13 +18,13 @@ func loadDialectTOML(t *testing.T, content string) (*Config, error) {
 }
 
 func TestDialectConfigTOML(t *testing.T) {
-	want := DialectConfig{Default: "buck2", Rules: []DialectRule{
+	want := DialectConfig{Definitions: []string{"sky/d.pyi"}, Default: "buck2", Rules: []DialectRule{
 		{Paths: []string{"third_party/bazel/**", "a.bzl"}, Use: "bazel"},
 		{Paths: []string{"lib"}, Use: "starlark"},
 	}}
 	for name, content := range map[string]string{
-		"tables": "[dialect]\ndefault = \"buck2\"\n[[dialect.rules]]\npaths = [\"third_party/bazel/**\", \"a.bzl\"]\nuse = \"bazel\"\n[[dialect.rules]]\npaths = [\"lib\"]\nuse = \"starlark\"\n",
-		"inline": "[dialect]\ndefault = \"buck2\"\nrules = [{paths = [\"third_party/bazel/**\", \"a.bzl\"], use = \"bazel\"}, {paths = [\"lib\"], use = \"starlark\"}]\n",
+		"tables": "[dialect]\ndefinitions = [\"sky/d.pyi\"]\ndefault = \"buck2\"\n[[dialect.rules]]\npaths = [\"third_party/bazel/**\", \"a.bzl\"]\nuse = \"bazel\"\n[[dialect.rules]]\npaths = [\"lib\"]\nuse = \"starlark\"\n",
+		"inline": "[dialect]\ndefinitions = [\"sky/d.pyi\"]\ndefault = \"buck2\"\nrules = [{paths = [\"third_party/bazel/**\", \"a.bzl\"], use = \"bazel\"}, {paths = [\"lib\"], use = \"starlark\"}]\n",
 	} {
 		cfg, err := loadDialectTOML(t, content)
 		if err != nil || !reflect.DeepEqual(cfg.Dialect, want) {
@@ -62,8 +62,9 @@ func TestMergeDialect(t *testing.T) {
 	if base.Dialect.Default != "buck2" || len(base.Dialect.Rules) != 1 {
 		t.Errorf("an empty config changed the dialects: %+v", base.Dialect)
 	}
-	base.Merge(&Config{Dialect: DialectConfig{Default: "bazel", Rules: []DialectRule{rule("bazel")}}})
-	if want := (DialectConfig{Default: "bazel", Rules: []DialectRule{rule("bazel"), rule("buck2")}}); !reflect.DeepEqual(base.Dialect, want) {
+	base.Dialect.Definitions = []string{"a.pyi"}
+	base.Merge(&Config{Dialect: DialectConfig{Definitions: []string{"b.pyi"}, Default: "bazel", Rules: []DialectRule{rule("bazel")}}})
+	if want := (DialectConfig{Definitions: []string{"b.pyi", "a.pyi"}, Default: "bazel", Rules: []DialectRule{rule("bazel"), rule("buck2")}}); !reflect.DeepEqual(base.Dialect, want) {
 		t.Errorf("merged %+v, want %+v", base.Dialect, want)
 	}
 }

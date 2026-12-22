@@ -1,0 +1,74 @@
+package skyfmt
+
+import (
+	"maps"
+	"os"
+	"strings"
+	"testing"
+)
+
+// skyfmt takes from a dialect file only which files are not build files, and which files
+// a directory has.
+func TestDialectFile(t *testing.T) {
+	const deploy = "dialect(name = \"deploy\", files = [\"*.deploy\"])\n"
+	const table = "[dialect]\ndefinitions = [\"d.pyi\"]\n"
+	rule := table + "[[dialect.rules]]\npaths = [\"BUILD\"]\nuse = \"deploy\"\n"
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		args  string
+		build bool   // the source is sorted as in a build file
+		note  string // a part of stderr
+		fails bool
+	}{
+		{"without a file", nil, "BUILD", true, "", false},
+		{"rule", map[string]string{"sky.toml": rule}, "BUILD", false, "", false},
+		{"no rule", map[string]string{"sky.toml": table}, "BUILD", true, "", false},
+		{"name", map[string]string{"sky.toml": table}, "--dialect=deploy BUILD", false, "", false},
+		{"path", nil, "--dialect=./d.pyi BUILD", false, "", false},
+		{"stdin", map[string]string{"sky.toml": table}, "--dialect=deploy", false, "", false},
+		{"type", map[string]string{"sky.toml": table}, "--type=build --dialect=deploy BUILD", false, "", false},
+		{"directory", map[string]string{"sky.toml": table, "sub/a.deploy": buildSource}, "sub", false, "", false},
+		{"directory and path", map[string]string{"sub/a.deploy": buildSource}, "--dialect=./d.pyi sub", false, "", false},
+		{"directory without the dialect", map[string]string{"sub/a.deploy": buildSource}, "sub", false, "no files to format", true},
+		{"unused class", map[string]string{"sky.toml": table, "d.pyi": deploy + "class C: ..."}, "BUILD", true, "", false},
+		{"broken file", map[string]string{"sky.toml": table, "d.pyi": deploy + "x = 1"}, "BUILD", true, "d.pyi:2:1: expected x: type", false},
+		{"broken file with a rule", map[string]string{"sky.toml": rule, "d.pyi": deploy + "x = 1"}, "BUILD", false, "d.pyi:2:1: expected x: type", false},
+		{"broken file and name", map[string]string{"sky.toml": table, "d.pyi": deploy + "x = 1"}, "--dialect=deploy BUILD", false, "d.pyi:2:1: expected x: type", false},
+		{"missing file", map[string]string{"sky.toml": strings.Replace(table, "d.pyi", "gone.pyi", 1)}, "BUILD", true, "gone.pyi: ", false},
+		{"unknown name", map[string]string{"sky.toml": table}, "--dialect=deploi BUILD", false, `unknown dialect "deploi" (expected bazel, buck2, starlark, deploy)`, true},
+		{"unknown name without a table", nil, "--dialect=deploy BUILD", false, `unknown dialect "deploy"`, true},
+		{"broken file in the flag", map[string]string{"d.pyi": "x"}, "--dialect=./d.pyi BUILD", false, "d.pyi:1:1: ", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{"BUILD": buildSource, "d.pyi": deploy}
+			maps.Copy(files, tc.files)
+			enter(t, files)
+			code, stdout, stderr := skyfmt(buildSource, strings.Fields(tc.args)...)
+			want := buildSource
+			if tc.build {
+				want = buildBazel
+			}
+			if tc.fails {
+				want = ""
+			}
+			if stdout != want || !strings.Contains(stderr, tc.note) || (tc.note == "") != (stderr == "") || code == exitError != (tc.fails && tc.name != "directory without the dialect") {
+				t.Errorf("code %d, stderr %q, got\n%s", code, stderr, stdout)
+			}
+		})
+	}
+}
+
+// Writing a directory leaves the dialect file alone, although it looks like Starlark.
+func TestDialectFileIsNotFormatted(t *testing.T) {
+	const text = "dialect(name='deploy', files=['*.deploy'])\n"
+	enter(t, map[string]string{"sky.toml": "[dialect]\ndefinitions = [\"d.pyi\"]\n", "d.pyi": text, "a.deploy": "x=1\n"})
+	if code, _, stderr := skyfmt("", "-w", "."); code != exitOK {
+		t.Fatalf("code %d, %s", code, stderr)
+	}
+	for name, want := range map[string]string{"d.pyi": text, "a.deploy": "x = 1\n"} {
+		if got, err := os.ReadFile(name); err != nil || string(got) != want {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+}
