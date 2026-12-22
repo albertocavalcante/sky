@@ -3,7 +3,7 @@ title: Sky
 description: A comprehensive toolkit for Starlark development
 template: splash
 hero:
-  tagline: Lint, format, test, and analyze your Starlark code with confidence.
+  tagline: Tools to lint, format, test and analyze Starlark code, on the command line and in your editor.
   actions:
     - text: Get Started
       link: /sky/getting-started/introduction/
@@ -14,43 +14,24 @@ hero:
       variant: minimal
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import ToolIndex from '../../components/ToolIndex.astro';
 
-## Features
+## The tools
 
-<CardGrid stagger>
-  <Card title="Linting" icon="warning">
-    Catch bugs and enforce best practices with `skylint`. Configurable rules and multiple output formats.
-  </Card>
-  <Card title="Formatting" icon="document">
-    Consistent code style with `skyfmt`. Compatible with Buildifier.
-  </Card>
-  <Card title="Testing" icon="rocket">
-    Full-featured test runner with `skytest`. Built-in assertions, setup/teardown, JSON and JUnit output.
-  </Card>
-  <Card title="Coverage" icon="approve-check">
-    Code coverage collection with `skycov`. Supports text, JSON, Cobertura, and LCOV formats.
-  </Card>
-  <Card title="Documentation" icon="open-book">
-    Generate docs from docstrings with `skydoc`. Markdown and JSON output.
-  </Card>
-  <Card title="Analysis" icon="magnifier">
-    Static analysis with `skycheck`. Finds undefined names, unused variables, and syntax that the dialect refuses.
-  </Card>
-</CardGrid>
+<ToolIndex />
 
-## Quick Example
+## A first run
+
+[Install](/sky/getting-started/installation/) the tools, then run them on your files:
 
 ```bash
-# Install: see https://albertocavalcante.github.io/sky/getting-started/installation/
-
-# Lint your code
+skyfmt -d src/
 skylint src/
-
-# Run tests with coverage
 skytest --coverage tests/
 skycov coverage.json
 ```
+
+The [quick start](/sky/getting-started/quick-start/) goes through these steps with one file and its test.
 
 ## Powered by starlark-go-x
 
@@ -61,4 +42,4 @@ Sky uses [starlark-go-x](https://github.com/albertocavalcante/starlark-go-x), ou
 
 starlark-go itself has no annotations. Others have [open pull requests for them](https://github.com/google/starlark-go/pull/684); Sky does not propose them there. Its maintainer [sends such requests to the spec](https://github.com/google/starlark-go/issues/610#issuecomment-3275143082).
 
-[Learn more →](/sky/starlark-go-x/overview/)
+[More about starlark-go-x](/sky/starlark-go-x/overview/)
