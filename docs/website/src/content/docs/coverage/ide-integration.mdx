@@ -97,13 +97,9 @@ Optional settings in `.vscode/settings.json`:
 
 ## JetBrains IDEs
 
-<Aside type="caution">
-JetBrains IDEs (IntelliJ, GoLand, WebStorm) do **not** natively support LCOV file import. They use their own coverage formats (`.ic`, JaCoCo `.exec`).
-</Aside>
-
 ### Recommended: Use HTML Output
 
-The simplest approach for JetBrains users is to generate an HTML report:
+To read coverage next to a JetBrains IDE, generate an HTML report:
 
 ```bash
 skytest -coverage -coverprofile coverage.json tests/ &&

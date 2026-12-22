@@ -319,8 +319,10 @@ skyls completes these names:
 
 - **Keywords**: `def`, `if`, `for`, `return`, `load`, etc.
 - **Builtins**: `len`, `range`, `str`, `dict`, `list`, etc.
-- **Modules**: `json`, `math`, `time`. skyls offers them in every file except
-  Bazel `.scl`, also where the host of the file does not have them
+- **Modules**: `json`, `math`, `time`. skyls offers them also where the host of
+  the file does not have them. The exceptions are Bazel `.scl` files, and files
+  of a [custom dialect](/sky/reference/dialect-files/), which get the modules that
+  the dialect file declares
 - **Document symbols**: Functions and variables defined in the current file
 
 ### Module Members

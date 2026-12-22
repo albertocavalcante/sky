@@ -135,14 +135,14 @@ Building from source is meant for contributors. It needs:
   `toolchain go1.27.5`. With the default `GOTOOLCHAIN=auto`, a Go older than
   1.27.5 (Go 1.21 or later) downloads and uses `go1.27.5` automatically. A newer
   local Go is used as is.
-- **Access to private modules, for some tools.** `skycheck`, `skylint`,
-  `skyfmt`, `skyls`, `skyquery` and `sky_full` import `starlark-cst-go`,
-  `bazel-cst-go`, `starlark-format-go`, `starlark-refactor-go` or `cst-go`, which
-  are private repositories. To build them you need read access to those, Git
+- **Access to private modules, for some tools.** `skycheck`, `skydoc`,
+  `skylint`, `skyfmt`, `skyls`, `skyquery` and `sky_full` import
+  `starlark-cst-go`, `bazel-cst-go`, `starlark-format-go`,
+  `starlark-refactor-go` or `cst-go`, which are private repositories. To build them you need read access to those, Git
   credentials that work for HTTPS clones of `github.com/albertocavalcante/*`, and
   `GOPRIVATE=github.com/albertocavalcante/*` in your environment so Go does not
-  use the public module proxy for them. `sky`, `sky-ci`, `skytest`, `skycov`,
-  `skydoc` and `skyrepl` do not import them. If you do not have access, build only
+  use the public module proxy for them. `sky`, `sky-ci`, `skytest`, `skycov`
+  and `skyrepl` do not import them. If you do not have access, build only
   those, or use the release binaries above.
 - Git.
 

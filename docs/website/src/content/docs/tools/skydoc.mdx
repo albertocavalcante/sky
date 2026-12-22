@@ -12,6 +12,8 @@ and `Returns:`.
 ## Installation
 
 See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
+`-dialect` and [type annotations](#type-annotations) are newer than
+v0.1.0-rc.1, the release that the [CI workflow](#ci-integration) below installs.
 
 ## Usage
 
@@ -412,7 +414,7 @@ name do not overwrite each other:
 # generate-docs.sh
 set -euo pipefail
 
-find . \( -name '*.star' -o -name '*.bzl' \) ! -name '*_test.star' -print0 |
+find . \( -name '*.star' -o -name '*.bzl' \) ! -name '*_test.star' ! -name 'test_*.star' -print0 |
   while IFS= read -r -d '' file; do
     out="docs/api/${file#./}.md"
     mkdir -p "$(dirname "$out")"
