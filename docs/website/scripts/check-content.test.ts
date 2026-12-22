@@ -8,16 +8,39 @@ describe('second H1', () => {
 	test.each([
 		['a hash heading', '# Page'],
 		['an indented hash heading', '   # Page'],
+		['a hash heading at any indent, as MDX has no indented code', '    # Page'],
+		['a hash heading indented with a tab', '\t# Page'],
+		['a hash heading in a quote', '> # Page'],
+		['a hash heading in a list', '- # Page'],
+		['a hash heading in a numbered quote', '1. > # Page'],
+		['a hash heading before a comment', '# Page {/* note'],
 		['an HTML heading', '<h1 class="x">Page</h1>'],
+		['an HTML heading with its attributes on the next line', '<h1\n  class="x">Page</h1>'],
 	])('reports %s', (_, body) => expect(lines(body)).toEqual([5]));
 
-	test('reports an underlined heading', () => expect(lines('Page\n====')).toEqual([6]));
+	test.each(['Page\n====', '    Page\n    ====', '> Page\n> ===='])(
+		'reports an underlined heading: %j',
+		(body) => expect(lines(body)).toEqual([6])
+	);
+
+	test('reports a heading in a component and in a list step', () =>
+		expect(lines('<TabItem>\n    # Page\n</TabItem>\n1. step\n\n    # Page')).toEqual([6, 10]));
 
 	test.each([
 		['lower headings', '## Section\n\n### Part'],
 		['a comment in a fence', '```bash\n# install\n```'],
 		['a comment in a fence inside a list', '- step\n\n  ```bash\n  # install\n  ```'],
 		['a comment in a tilde fence', '~~~python\n# note\n~~~'],
+		['a comment in a fence inside a quote', '> ```bash\n> # install\n> ```'],
+		['a comment in a fence that starts a list item', '- ```bash\n  # install\n  ```'],
+		['a quoted fence shown in a fence', '```md\n> ```\n# Page\n```'],
+		['a heading tag in inline code', 'Starlight renders the `<h1>` and ``a ` <h1>``.'],
+		['a heading tag in an MDX comment', '{/* <h1> */}'],
+		['a heading in an MDX comment', '{/*\n# Page\n```\n*/}\ntext'],
+		['a heading in an HTML comment', '<!--\n# Page\n<h1>\n-->\ntext'],
+		['a comment opener in inline code', 'Write `{/*` or `<!--`.'],
+		['a hash without a space', '#535 is merged'],
+		['a line of equals signs after an empty line', 'text\n\n===='],
 		['a fence that contains a shorter fence', '````md\n```\n# Page\n```\n````'],
 	])('allows %s', (_, body) => expect(lines(body)).toEqual([]));
 
@@ -27,13 +50,25 @@ describe('second H1', () => {
 	test('allows a comment in the frontmatter', () =>
 		expect(checkContent('---\n# note\ntitle: Page\n---\n')).toEqual([]));
 
+	test('sees a heading after a comment has closed', () =>
+		expect(lines('{/*\nnote\n*/}\n# Page')).toEqual([8]));
+
 	test('sees a heading after a fence has closed', () =>
 		expect(lines('```bash\n# install\n```\n# Page')).toEqual([8]));
 });
 
 describe('glyphs', () => {
-	test.each(['✅', '⚠️', '⏭️', '🧪', '✓', '✗', '★'])('reports %s', (glyph) =>
+	test.each(['✅', '⚠️', '⏭️', '🧪', '✓', '✗', '★', '🇧🇷', '1️⃣', '#⃣'])('reports %s', (glyph) =>
 		expect(lines(`| Tests | ${glyph} |`)).toEqual([5])
+	);
+
+	test.each(['&#x2705;', '&#9989;', '&check;', '&cross;', '&#x1F1E7;'])('reports %s', (entity) =>
+		expect(lines(`| Tests | ${entity} |`)).toEqual([5])
+	);
+
+	test.each(['&amp; &lt; &#123; &#x2192; &#xFFFFFFFF;', '`&#x2705;`', 'Step 1, item #2, 3*4'])(
+		'allows %s',
+		(body) => expect(lines(body)).toEqual([])
 	);
 
 	test('reports a glyph in the title', () =>
