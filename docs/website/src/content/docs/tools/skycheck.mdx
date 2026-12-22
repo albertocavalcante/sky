@@ -153,6 +153,11 @@ Any other `lambda` is allowed. Both constructs are in the Starlark spec, and Buc
 them in `.bzl` and `.bxl` files. The rules come from the source of Buck2 at
 [588f3e82](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L29-L50).
 
+Buck2 [refuses a file with a tab](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter_for_build/src/interpreter/interpreter_for_dir.rs#L404-L410)
+anywhere, also in strings and comments. For Buck2 files, skycheck reports the first tab as
+`rejected-syntax`. In a string, write `\t`. The Starlark spec allows tabs, but
+not for indentation.
+
 By name alone, every `BUILD` file is checked as Bazel's, including those of other
 build systems such as Please, which allows `def` and `for` there. Every `.bzl` file
 is checked as Bazel's too, although Buck2 allows a late `load()`, bytes literals, `if` and `for` outside a

@@ -36,6 +36,7 @@ go_test(
         "members_test.go",
         "rebinding_test.go",
         "regress_test.go",
+        "tabs_test.go",
     ],
     embed = [":checker"],
     deps = [

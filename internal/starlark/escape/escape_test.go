@@ -22,6 +22,7 @@ func TestMask(t *testing.T) {
 		`"\177\200\377\400\8\0"`:   `"\177?200?377\400?8\0"`,
 		`"\1a\47\1778\2008"`:       `"\1a\47\1778?2008"`,
 		`"\u0041\ud800\U1"`:        `"\u0041\ud800\U1"`,
+		`R"\d" + bR'\x85'`:         `R"\d" + bR'\x85'`,
 		`"\N{x}\é\ "`:              `"?N{x}?é? "`,
 		`"\a\b\f\n\r\t\v\\\'\""`:   `"\a\b\f\n\r\t\v\\\'\""`,
 		"\"a\\\nb\\\r\nc\"":        "\"a\\\nb\\\r\nc\"",
@@ -33,7 +34,9 @@ func TestMask(t *testing.T) {
 		`f"\d{a}\n" + fr'\d'`:      `f"?d{a}\n" + fr'?d'`,
 		``:                         ``,
 	} {
-		if got := string(escape.Mask([]byte(src))); got != want {
+		masked, mark := escape.Mask([]byte(src))
+		want = strings.ReplaceAll(want, "?", string(rune(mark)))
+		if got := string(masked); got != want {
 			t.Errorf("%s: got %s, want %s", src, got, want)
 		}
 	}
@@ -113,7 +116,8 @@ func TestMaskRandomStrings(t *testing.T) {
 		}
 		quote := []string{`"`, `'`, `"""`, `'''`}[r.IntN(4)]
 		src := []string{"", "b"}[r.IntN(2)] + quote + text + quote
-		masked := string(escape.Mask([]byte(src)))
+		out, _ := escape.Mask([]byte(src))
+		masked := string(out)
 		if len(masked) != len(src) || utf8.RuneCountInString(masked) != utf8.RuneCountInString(src) {
 			t.Fatalf("%s became %s", src, masked)
 		}

@@ -315,6 +315,12 @@ type SyntaxRules struct {
 
 	// NoBytes rejects bytes literals such as b"abc".
 	NoBytes bool
+
+	// NoTabs rejects a tab anywhere in the file. The Starlark spec has tabs as
+	// white space inside brackets; Buck2 refuses them: see parse in
+	// app/buck2_interpreter_for_build/src/interpreter/interpreter_for_dir.rs of
+	// facebook/buck2 at 588f3e828a606321a670492562b4f4c7697f2201.
+	NoTabs bool
 }
 
 // Openness says which names outside an [Environment]'s list its host may

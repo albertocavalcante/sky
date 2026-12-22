@@ -45,7 +45,12 @@ func First(filename string, src []byte) (syntax.Position, bool) {
 	if len(annotations) == 0 {
 		return syntax.Position{}, false
 	}
-	return (&locator{filename: filename, src: src, line: 1, col: 1}).at(annotations[0].mark), true
+	return PositionAt(filename, src, annotations[0].mark), true
+}
+
+// PositionAt returns the position of an offset in src, as go.starlark.net counts it.
+func PositionAt(filename string, src []byte, offset int) syntax.Position {
+	return (&locator{filename: filename, src: src, line: 1, col: 1}).at(offset)
 }
 
 // Parse is like opts.Parse for a source that may have annotations.
