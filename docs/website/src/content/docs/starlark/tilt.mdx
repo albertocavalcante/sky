@@ -1,12 +1,12 @@
 ---
 title: Starlark in Tilt
-description: How Starlark powers Tilt's Kubernetes development workflow
+description: "Starlark in Tilt: the Tiltfile, live updates, extensions and the dialect"
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 import TiltUpdate from '../../../components/diagrams/TiltUpdate.astro';
 
-[Tilt](https://tilt.dev/) is a development tool for Kubernetes that uses Starlark through **Tiltfiles** to define local development workflows. It automates building, pushing, and deploying containers with live updates.
+This page shows how to write a **Tiltfile**, the Starlark file that tells [Tilt](https://tilt.dev/) how to build, deploy and update your services. Tilt is a development tool for Kubernetes.
 
 <Aside type="note">
 Tilt uses [**starlark-go**](https://github.com/google/starlark-go) (`go.starlark.net`), a Go implementation of Starlark. This is the same implementation used by Skycfg and other Go-based tools.
@@ -20,7 +20,7 @@ Tilt watches your filesystem, rebuilds containers, and updates running services:
 
 <TiltUpdate />
 
-Tilt monitors source files, Dockerfiles, and K8s manifests, syncing changes to running containers.
+Whether a changed file updates the running container, rebuilds the image or does neither depends on where it is: see [Live Update](#live-update).
 
 ## Tiltfile Basics
 
@@ -149,7 +149,12 @@ dc_resource('redis', labels=['infra'])
 
 ## Live Update
 
-Live Update syncs changes to running containers without rebuilding:
+Live Update copies changed files into the running container instead of building the image again. When a file changes, Tilt [decides in this order](https://docs.tilt.dev/live_update_reference.html):
+
+1. The file matches `fall_back_on`: build and deploy again.
+2. The file matches a `sync`: copy it, then run the `run` steps. A `run` with a `trigger` runs only if a changed file matches it.
+3. The file matches no `sync` but is in the build context: build and deploy again.
+4. The file is outside the build context: nothing happens to the image.
 
 ```python
 docker_build(
@@ -165,12 +170,11 @@ docker_build(
 
         # Run commands after sync
         run('npm run build', trigger=['./src']),
-
-        # For Docker Compose: restart the process
-        restart_container(),
     ],
 )
 ```
+
+If your process has to restart after a sync, use `docker_build_with_restart` from the [`restart_process` extension](#extensions). `restart_container()` is only for Docker Compose: on a Kubernetes resource it is [an error](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/tiltfile_state.go#L1392-L1406).
 
 ### Live Update Steps
 
@@ -268,8 +272,8 @@ Read configuration files:
 content = read_file('config.txt')
 
 # Read and parse YAML
-config = read_yaml('settings.yaml')
-print(config['database']['host'])
+settings = read_yaml('settings.yaml')
+print(settings['database']['host'])
 
 # Read and parse JSON
 package = read_json('package.json')

@@ -5,7 +5,7 @@ description: Learn Starlark syntax and core features
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-A quick tour of Starlark syntax and features.
+Learn the syntax that you need to write a Starlark file: data types, functions, control flow, strings and `load()`.
 
 ## Data Types
 
@@ -220,15 +220,8 @@ def _my_rule_impl(ctx):
     )]
 ```
 
-## Best Practices
+## Next Steps
 
-1. **Prefer immutability** - Don't modify data after creation
-2. **Use descriptive names** - Starlark code is often configuration
-3. **Keep functions pure** - Same inputs, same outputs
-4. **Document with docstrings** - Tools like `skydoc` extract them
-5. **Test your Starlark** - Use `skytest` for unit tests
-
-## Try It Online
-
-Practice Starlark in the browser:
-- [Starlark Playground](https://starlark-lang.org/playground.html)
+- [Best Practices](/sky/starlark/best-practices/) covers memory, speed and code organization.
+- [Tooling](/sky/starlark/tooling/) covers editors, linters and test runners.
+- Try samples in the [Starlark Playground](https://starlark-lang.org/playground.html).

@@ -1,35 +1,28 @@
 ---
 title: Type annotations in starlark-go-x
-description: Parse-only annotation support and current limits
+description: Parse type annotations with the parse-only mode of the fork
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-<Aside type="caution">
-Sky does not execute or type-check annotated programs. skycheck reads the
-annotations of Bazel and Buck2 files without this API: see
-[Type annotations](/sky/tools/skycheck/#type-annotations). Python-style f-strings are also unsupported. Do not use
-these syntaxes in code intended for those tools.
-</Aside>
+Use this API to read type annotations from a Go program. starlark-go-x can parse annotations on function parameters and return values. It cannot run or check an annotated program.
 
-Annotations are not in the Starlark spec; [#362](https://github.com/bazelbuild/starlark/pull/362) proposes them
-and is open. The pinned starlark-go-x fork can **parse** annotations on function parameters
-and return values when a caller explicitly selects parse-only mode. This API is
-for tooling that needs a syntax tree; parsing does not make the program
-executable. The default mode rejects annotation syntax, and the resolver rejects
-annotated parameters when compiling or evaluating a program.
+Annotations are not in the Starlark spec; [#362](https://github.com/bazelbuild/starlark/pull/362) proposes them and is open.
+
+<Aside type="caution">
+skytest cannot run annotated programs. skycheck accepts annotations in Bazel and Buck2 files, without this API, but does not compare values with their types: see [Type annotations](/sky/tools/skycheck/#type-annotations). The fork does not parse f-strings.
+</Aside>
 
 ## Parse-only API
 
-A Go caller can select `syntax.TypesParseOnly` when constructing file options:
+Select `syntax.TypesParseOnly` in the file options. The default mode rejects annotation syntax.
 
 ```go
 opts := syntax.FileOptions{Types: syntax.TypesParseOnly}
 tree, err := opts.Parse("example.star", src, 0)
 ```
 
-Here `src` is the Starlark source supplied by the caller. For example, the
-parser can represent a parameter and return annotation in:
+Here `src` is your Starlark source. The parser can read, for example, these parameter and return annotations:
 
 ```starlark
 def greet(name: str) -> str:
@@ -42,11 +35,7 @@ expression. A `syntax.DefStmt` stores its return annotation in `ReturnType`.
 These structures are not a type checker, and callers must not infer that
 `starlark.ExecFile` accepts annotated programs from successful parsing.
 
-`syntax.TypesEnabled` is reserved for future checking; it does not enable
-resolution or evaluation of annotated programs. Variable annotations and
-f-strings are not supported by this API. Sky's indentation oracle uses
-parse-only mode for validation, independently of the checker's execution
-options.
+`syntax.TypesEnabled` is reserved. It does not enable resolution or evaluation of annotated programs. This API does not support variable annotations or f-strings. Sky's language server uses parse-only mode to check indentation.
 
 See the pinned fork's [`syntax/options.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/syntax/options.go),
 [`syntax/syntax.go`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/syntax/syntax.go),

@@ -1,135 +1,103 @@
 ---
 title: starlark-go-x Overview
-description: Enhanced Starlark interpreter fork with coverage instrumentation hooks
+description: What the fork of starlark-go that Sky uses adds, and how to use it
 ---
 
-import { Aside, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { LinkCard } from '@astrojs/starlight/components';
 
-[starlark-go-x](https://github.com/albertocavalcante/starlark-go-x) is our enhanced fork of Google's official [starlark-go](https://github.com/google/starlark-go) interpreter. It adds instrumentation hooks that enable coverage collection, profiling, and debugging without modifying user code.
+This page shows what starlark-go-x adds to starlark-go, which parts Sky uses, and how to use it in a Go program.
 
-<Aside type="tip">
-The hooks are designed for upstream contribution to google/starlark-go. We maintain TODO comments to track changes needed before proposing. Type annotations are not: starlark-go [waits for the spec](https://github.com/google/starlark-go/issues/610#issuecomment-3275143082).
-</Aside>
+[starlark-go-x](https://github.com/albertocavalcante/starlark-go-x) is a fork of [starlark-go](https://github.com/google/starlark-go), the Go implementation of Starlark in Google's GitHub organization. It keeps the module path `go.starlark.net`, so your imports stay the same.
 
-## Why a Fork?
+## What the fork adds
 
-The official starlark-go interpreter doesn't expose hooks for:
-- Tracking which lines of code execute
-- Monitoring branch decisions (if/else outcomes)
-- Observing function entry/exit
-- Counting loop iterations
+starlark-go does not have these APIs:
 
-These hooks are essential for building coverage tools like `skycov` and `skytest --coverage`.
+| API | What it does |
+|-----|--------------|
+| `Thread.OnExec` | Calls you before each bytecode instruction |
+| `Thread.OnBranch` | Calls you after each conditional jump |
+| `Thread.OnFunctionEnter`, `Thread.OnFunctionExit` | Call you when a function starts and ends |
+| `Thread.OnIteration` | Calls you at each step of a `for` loop |
+| `Function.PositionAt` | Gives the file, line and column of a bytecode instruction |
+| `CompileOptions.StatementCoverage`, `Function.StatementAt` | Mark where each statement starts, so a tool can count statements |
+| `Thread.Budget` | Limits some allocations, and work that the host declares. It does [not bound memory](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/fork/USAGE.md#logical-resource-budget) |
+| `syntax.TypesParseOnly` | [Parses type annotations](/sky/starlark-go-x/type-annotations/), an extension of the Starlark spec. Annotated programs do not run |
 
-## Features at a Glance
+[`fork/manifest.json`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/fork/manifest.json) lists every change, with the reason for it.
 
-<CardGrid>
-  <Card title="OnExec" icon="rocket">
-    Line coverage - fires before each bytecode instruction
-  </Card>
-  <Card title="OnBranch" icon="random">
-    Branch coverage - fires after each conditional jump
-  </Card>
-  <Card title="OnFunctionEnter/Exit" icon="seti:todo">
-    Function coverage - fires on function entry and return
-  </Card>
-  <Card title="OnIteration" icon="loop">
-    Loop coverage - fires on each for-loop iteration decision
-  </Card>
-</CardGrid>
+## What Sky uses
 
-## Quick Start
+- `skytest --coverage` compiles with statement markers and counts them in `OnExec`: see [`coverage_hook.go`](https://github.com/albertocavalcante/sky/blob/main/internal/starlark/tester/coverage_hook.go). It does not use the branch, function or iteration hooks.
+- The language server uses the parse-only mode when it [checks indentation in files indented with tabs](https://github.com/albertocavalcante/sky/blob/main/internal/lsp/tabindent.go).
 
-### Installation
+## Use it in your module
 
-Add to your `go.mod`:
+Select a fixed revision with a `replace` directive. Sky's [`go.mod`](https://github.com/albertocavalcante/sky/blob/main/go.mod) records the one that Sky uses. These pages describe this one:
 
-```go
-// Replace upstream starlark-go with our fork
-replace go.starlark.net => github.com/albertocavalcante/starlark-go-x trunk
+```bash
+go mod edit -replace=go.starlark.net=github.com/albertocavalcante/starlark-go-x@v0.0.0-20261222071543-89e5090aa8c8
 ```
 
-Then run `go mod tidy`. It replaces `trunk` by the version of the latest commit on that branch.
+Only the `replace` directives of your main module apply. A library that you import cannot select the fork for you.
 
-Or use a local path during development:
+To work on the fork at the same time, point the directive at your clone:
 
 ```go
-replace go.starlark.net => ../starlark-go-x/trunk
+replace go.starlark.net => ../starlark-go-x
 ```
 
-### Basic Usage
+### A first hook
+
+This program is the example of [`fork/USAGE.md`](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/fork/USAGE.md#run-a-hook-example-in-a-fresh-module), which asks for Go 1.25 or newer.
 
 ```go
+package main
+
 import (
-    "fmt"
+	"fmt"
+	"log"
 
-    "go.starlark.net/starlark"
-    "go.starlark.net/syntax"
+	"go.starlark.net/starlark"
 )
 
-thread := &starlark.Thread{
-    Name: "my-thread",
-
-    // Line coverage
-    OnExec: func(fn *starlark.Function, pc uint32) {
-        pos := fn.PositionAt(pc)
-        fmt.Printf("Executing %s:%d\n", pos.Filename(), pos.Line)
-    },
-
-    // Branch coverage
-    OnBranch: func(fn *starlark.Function, pc uint32, taken bool) {
-        pos := fn.PositionAt(pc)
-        fmt.Printf("Branch at %s:%d -> %v\n", pos.Filename(), pos.Line, taken)
-    },
+func main() {
+	calls := 0
+	thread := &starlark.Thread{
+		Name: "example",
+		OnExec: func(fn *starlark.Function, pc uint32) {
+			calls++
+		},
+	}
+	globals, err := starlark.ExecFile(thread, "example.star", "answer = 40 + 2", nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("answer =", globals["answer"])
+	fmt.Println("instruction hook observed =", calls > 0)
 }
-
-// Execute Starlark code with instrumentation
-_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, thread, "example.star", src, nil)
 ```
 
-## Branch Structure
+Run with the revision above, it prints:
 
-| Branch | Purpose | Status |
-|--------|---------|--------|
-| `main` | A copy of google/starlark-go from January 2026 | Read-only |
-| `trunk` | All features combined | **Use this** |
-| `coverage-hooks` | OnExec hook only | Merged to trunk |
-| `type-hints` | Parse-only function annotation syntax | Merged to trunk; annotated programs cannot be resolved or evaluated |
+```text
+answer = 42
+instruction hook observed = true
+```
 
-## Coverage Metrics Enabled
+## Branches
 
-| Metric | Hook | Description |
-|--------|------|-------------|
-| **Line Coverage** | `OnExec` | Tracks which source lines execute |
-| **Branch Coverage** | `OnBranch` | Tracks if/else and short-circuit outcomes |
-| **Function Coverage** | `OnFunctionEnter` | Tracks which functions are called |
-| **Loop Coverage** | `OnIteration` | Tracks for-loop iteration counts |
+| Branch | Content |
+|--------|---------|
+| `trunk` | starlark-go at [`4f4267fb`](https://github.com/google/starlark-go/commit/4f4267fb140d1e8b91c9bce55cee2f809e8840dd), of 2026-10-21, plus the changes in the manifest. Take revisions from this branch |
+| `main` | A copy of google/starlark-go from January 2026 |
 
-## Starlark Constructs Mapped
+## Speed
 
-| Construct | Bytecode | Hook |
-|-----------|----------|------|
-| `if/elif/else` | CJMP | OnBranch |
-| `for x in items` | ITERJMP | OnIteration |
-| `a and b` | CJMP | OnBranch |
-| `a or b` | CJMP | OnBranch |
-| `x if cond else y` | CJMP | OnBranch |
-| `[x for x in items]` | ITERJMP | OnIteration |
-| `def f(): ...` calls | CALL | OnFunctionEnter/Exit |
-
-## Upstream Contribution Plan
-
-We intend to propose these changes to google/starlark-go:
-
-1. **Phase 1**: `OnExec` hook (most impactful, enables line coverage)
-2. **Phase 2**: `OnBranch` hook (branch coverage)
-3. **Phase 3**: `OnFunctionEnter/Exit` hooks (function coverage, profiling)
-4. **Phase 4**: `OnIteration` hook (loop coverage)
-
-A hook that is not used costs one nil check at its call site. The effect on speed is [not measured yet](/sky/starlark-go-x/roadmap/).
+A hook that is not set costs one `nil` check at each place that could call it. No published benchmark covers the revision that Sky uses. The fork has a [benchmark harness](https://github.com/albertocavalcante/starlark-go-x/blob/89e5090aa8c88970938e1286f2201090e7523993/fork/bench/README.md) that compares it with starlark-go. The Sky repository has [results from February 2026](https://github.com/albertocavalcante/sky/blob/main/docs/benchmark-results.md), for an older revision.
 
 <LinkCard
-  title="Technical Deep Dive"
-  description="Detailed implementation notes and bytecode analysis"
-  href="/sky/starlark-go-x/technical"
+  title="Coverage Hooks API"
+  description="When each hook fires, and how to use it"
+  href="/sky/starlark-go-x/hooks/"
 />

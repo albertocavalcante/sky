@@ -8,7 +8,7 @@ import { Aside } from '@astrojs/starlight/components';
 Bazel and Buck2 both use Starlark and `.bzl` files, but a rule written for one does not work in the other: the functions and their parameters have other names, and Buck2 adds features to the language.
 
 <Aside type="note">
-Checked on 2026-12-22 against Bazel at [`59391be`](https://github.com/bazelbuild/bazel/tree/59391be796e3083eafa9966f535ea7618e599e42) and Buck2 at [`9304051`](https://github.com/facebook/buck2/tree/93040510de38656a29357dbac66cfd81f36da0ab). This page has no speed or memory comparison, because we have not measured any.
+Checked on 2026-12-22 against Bazel at [`59391be`](https://github.com/bazelbuild/bazel/tree/59391be796e3083eafa9966f535ea7618e599e42) and Buck2 at [`9304051`](https://github.com/meta/buck2/tree/93040510de38656a29357dbac66cfd81f36da0ab). This page has no speed or memory comparison, because we have not measured any.
 </Aside>
 
 ## The Language
@@ -17,13 +17,13 @@ The [Starlark spec](https://github.com/bazelbuild/starlark/blob/a83fe3cff2932d3e
 
 | Feature | Bazel | Buck2 |
 |---------|-------|-------|
-| Implementation | [Java](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java), part of Bazel | [Rust](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust/README.md) |
-| Recursion | [Error](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L642-L643) | [Allowed](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust/README.md?plain=1#L113) |
-| `for` and `if` outside a function | [Error](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/syntax/Resolver.java#L879) in `.bzl` files | [Allowed](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L27-L80) in `.bzl` and `.bxl` files, not in `BUCK` files |
+| Implementation | [Java](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java), part of Bazel | [Rust](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust/README.md) |
+| Recursion | [Error](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L642-L643) | [Allowed](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust/README.md?plain=1#L113) |
+| `for` and `if` outside a function | [Error](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/syntax/Resolver.java#L879) in `.bzl` files | [Allowed](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L27-L80) in `.bzl` and `.bxl` files, not in `BUCK` files |
 | Type annotations | In `.bzl` files. [On by default, but not checked by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L36-L37) in 9.4 | In `.bzl` and `.bxl` files, checked at run time |
-| Check types without a build | No command that we know of | [`buck2 starlark typecheck`](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_cmd_starlark_client/src/typecheck.rs) |
-| `record` and `enum` | No | [Yes](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust/starlark/src/values/types/record.rs) |
-| f-strings | No | [Yes, in the open-source build](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L28) |
+| Check types without a build | No command that we know of | [`buck2 starlark typecheck`](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_cmd_starlark_client/src/typecheck.rs) |
+| `record` and `enum` | No | [Yes](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust/starlark/src/values/types/record.rs) |
+| f-strings | No | [Yes, in the open-source build](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L28) |
 
 Neither has `while`.
 
@@ -31,12 +31,12 @@ Neither has `while`.
 
 | Subject | Bazel | Buck2 |
 |---------|-------|-------|
-| Released as open source | [March 2015](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L22) | [2023](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L127-L128) |
-| Phases | [Loading, analysis, execution](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/concepts.mdx?plain=1#L47-L61). Loading and analysis are [interleaved](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/reference/glossary.mdx?plain=1#L345) | [No phases](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L97), one graph for everything |
-| Rules | In Starlark, in modules such as `rules_cc`. Some are part of Bazel | [All in Starlark](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L67), in the prelude. New projects use the [copy inside the binary](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/getting_started/new_project.md?plain=1#L92-L97) |
-| Remote execution | [Remote Execution API](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/remote/rbe.mdx?plain=1#L22) | [The same API](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/users/remote_execution.md?plain=1#L7). Buck2 names EngFlow, BuildBarn and BuildBuddy as tested |
-| Outputs known only during the build | [`ctx.actions.map_directory`](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/com/google/devtools/build/lib/starlarkbuildapi/StarlarkActionFactoryApi.java#L904) | [`ctx.actions.dynamic_output`](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/dynamic_dependencies.md) |
-| Persistent workers | [Bazel's protocol](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/remote/persistent.mdx) | [Its own protocol for local workers, Bazel's for remote ones](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/persistent_workers.md?plain=1#L170-L179) |
+| Released as open source | [March 2015](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L22) | [2023](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L127-L128) |
+| Phases | [Loading, analysis, execution](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/concepts.mdx?plain=1#L47-L61). Loading and analysis are [interleaved](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/reference/glossary.mdx?plain=1#L345) | [No phases](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L97), one graph for everything |
+| Rules | In Starlark, in modules such as `rules_cc`. Some are part of Bazel | [All in Starlark](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md?plain=1#L67), in the prelude. New projects use the [copy inside the binary](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/getting_started/new_project.md?plain=1#L92-L97) |
+| Remote execution | [Remote Execution API](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/remote/rbe.mdx?plain=1#L22) | [The same API](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/users/remote_execution.md?plain=1#L7). Buck2 names EngFlow, BuildBarn and BuildBuddy as tested |
+| Outputs known only during the build | [`ctx.actions.map_directory`](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/com/google/devtools/build/lib/starlarkbuildapi/StarlarkActionFactoryApi.java#L904) | [`ctx.actions.dynamic_output`](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/dynamic_dependencies.md) |
+| Persistent workers | [Bazel's protocol](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/remote/persistent.mdx) | [Its own protocol for local workers, Bazel's for remote ones](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/persistent_workers.md?plain=1#L170-L179) |
 
 ## Names in Rules
 
@@ -47,29 +47,29 @@ Neither has `while`.
 | Read an attribute | `ctx.attr.name` | `ctx.attrs.name` |
 | Declare an output | `ctx.actions.declare_file("x")` | `ctx.actions.declare_output("x")` |
 | Return the output | `DefaultInfo(files = depset([out]))` | `DefaultInfo(default_output = out)` |
-| Collect from dependencies | [`depset`](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/depsets.mdx?plain=1#L115) | [`transitive_set`](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/transitive_sets.md) |
+| Collect from dependencies | [`depset`](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/depsets.mdx?plain=1#L115) | [`transitive_set`](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/transitive_sets.md) |
 
-Orders have the same names but not the same rules: read [Bazel's three](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/depsets.mdx?plain=1#L115-L121) and [Buck2's five](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/transitive_sets.md?plain=1#L204-L210).
+Orders have the same names but not the same rules: read [Bazel's three](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/depsets.mdx?plain=1#L115-L121) and [Buck2's five](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/transitive_sets.md?plain=1#L204-L210).
 
 ## Aspects and BXL
 
 These are not two versions of one feature:
 
 - An [aspect](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/aspects.mdx) of Bazel adds information and actions to targets that already exist, during a build.
-- A [BXL script](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/bxl/index.md) of Buck2 is a program that you start with `buck2 bxl`. It can query the graph, analyze targets and build them.
+- A [BXL script](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/bxl/index.md) of Buck2 is a program that you start with `buck2 bxl`. It can query the graph, analyze targets and build them.
 
 ## Tools
 
 | Tool | Bazel | Buck2 |
 |------|-------|-------|
-| Language server | [starpls](https://github.com/withered-magic/starpls), [bazel-lsp](https://github.com/cameron-martin/bazel-lsp) | [`buck2 lsp`](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_client/src/commands/lsp.rs) |
-| Starlark debugger | [vscode-bazel](https://github.com/bazelbuild/vscode-bazel/blob/cbd75ad402de108fac9f1e8e63f8d205a9c406dc/README.md?plain=1#L66-L73) | [`buck2 starlark debug-attach`](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_cmd_starlark_client/src/debug.rs#L37-L41) |
+| Language server | [starpls](https://github.com/withered-magic/starpls), [bazel-lsp](https://github.com/cameron-martin/bazel-lsp) | [`buck2 lsp`](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_client/src/commands/lsp.rs) |
+| Starlark debugger | [vscode-bazel](https://github.com/bazelbuild/vscode-bazel/blob/cbd75ad402de108fac9f1e8e63f8d205a9c406dc/README.md?plain=1#L66-L73) | [`buck2 starlark debug-attach`](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_cmd_starlark_client/src/debug.rs#L37-L41) |
 
 Sky checks files of both: see [how it tells them apart](/sky/reference/configuration/#dialect-configuration).
 
 ## Read More
 
 - [Bazel](/sky/starlark/bazel/) and [Buck2](/sky/starlark/buck2/) in this guide
-- [Why Buck2](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md), by its authors
+- [Why Buck2](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/about/why.md), by its authors
 - [Bazel documentation](https://bazel.build/)
 - [Buck2 documentation](https://buck2.build/docs/)
