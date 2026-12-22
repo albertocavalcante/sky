@@ -286,27 +286,27 @@ const DEADLINE_SECONDS = 1.5;
 
 const options = { concurrent: true, timeout: 20_000 };
 
+beforeAll(async () => {
+  const result = await build({
+    stdin: {
+      contents: `
+        export * from "./src/context";
+        export * from "./src/extension";
+        export * from "./src/server/client";
+      `,
+      resolveDir: process.cwd(),
+    },
+    bundle: true,
+    write: false,
+    external: ["vscode"],
+    format: "cjs",
+    platform: "node",
+  });
+  code = result.outputFiles[0]?.text ?? "";
+});
+
 // Windows cannot run the fake server's `#!` line.
 describe.skipIf(process.platform === "win32")("server process", options, () => {
-  beforeAll(async () => {
-    const result = await build({
-      stdin: {
-        contents: `
-          export * from "./src/context";
-          export * from "./src/extension";
-          export * from "./src/server/client";
-        `,
-        resolveDir: process.cwd(),
-      },
-      bundle: true,
-      write: false,
-      external: ["vscode"],
-      format: "cjs",
-      platform: "node",
-    });
-    code = result.outputFiles[0]?.text ?? "";
-  });
-
   it(
     "starts outside the workspace, restarts and stops a working server",
     withHarness(async (h) => {
@@ -372,7 +372,7 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
     withHarness(async (h) => {
       await h.restart();
       expect(h.ui.text).toContain("$(error)");
-      expect(h.ui.errors).toEqual([expect.stringContaining("ENOENT")]);
+      expect(h.ui.errors).toEqual([expect.stringContaining(`not found: ${h.ui.path}`)]);
     })
   );
 
@@ -409,6 +409,7 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
         expect(h.ui.text).toContain("$(check)");
       });
       expect(h.ui.errors).toEqual([]);
+      expect(h.ui.log.join("\n")).toContain("was ended by SIGKILL");
     })
   );
 
@@ -505,6 +506,25 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
       await h.waitForRuns(1);
       await h.bundle.deactivate();
       expect(h.alive()).toEqual([false]);
+    })
+  );
+});
+
+// Not concurrent: the other tests need the real PATH.
+describe.skipIf(process.platform === "win32")("server lookup", () => {
+  it(
+    "does not show a popup when skyls is not on PATH",
+    withHarness(async (h) => {
+      h.ui.path = "";
+      vi.stubEnv("PATH", h.extensionContext().globalStorageUri.fsPath);
+      try {
+        await h.restart();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      expect(h.ui.text).toContain("$(error)");
+      expect(h.ui.errors).toEqual([]);
+      expect(h.ui.log.join("\n")).toContain("'skyls' was not found on PATH");
     })
   );
 });

@@ -16,8 +16,7 @@ src/
 ├── extension.ts      # Entry point: activate/deactivate
 ├── context.ts        # Shared state (ExtensionContext)
 └── server/
-    ├── client.ts      # Runs skyls through basevsc/server and shows its state
-    └── pathLookup.ts  # Finds skyls on PATH
+    └── client.ts     # Runs skyls through basevsc/server and shows its state
 syntaxes/
 └── starlark.tmLanguage.json  # TextMate grammar
 ```

@@ -11,10 +11,9 @@ const mocks = vi.hoisted(() => ({
   watcher: { dispose: vi.fn() },
   status: { text: "", tooltip: "", show: vi.fn(), dispose: vi.fn() },
   config: { path: "" },
-  output: { info: vi.fn(), dispose: vi.fn() },
+  output: { info: vi.fn(), warn: vi.fn(), dispose: vi.fn() },
   showErrorMessage: vi.fn().mockResolvedValue(undefined),
   createWatcher: vi.fn(),
-  findExecutable: vi.fn(),
   createLanguageServer: vi.fn(),
 }));
 
@@ -30,13 +29,12 @@ vi.mock("vscode", () => ({
   ["ExtensionMode"]: { ["Production"]: 1, ["Development"]: 2 },
   ["StatusBarAlignment"]: { ["Left"]: 1 },
 }));
-vi.mock("./pathLookup", () => ({ findExecutableOnPath: mocks.findExecutable }));
 vi.mock("basevsc/server", () => ({ createLanguageServer: mocks.createLanguageServer }));
 
 interface Setup {
   ctx: ExtensionContext;
   options: LanguageServerOptions;
-  launch: (signal?: AbortSignal) => Promise<LaunchSpec>;
+  launch: () => LaunchSpec | Promise<LaunchSpec>;
   report: (state: ServerState) => void;
 }
 
@@ -56,62 +54,50 @@ function setUp(extensionMode = 1): Setup {
     mocks.output as unknown as vscode.LogOutputChannel
   );
   createServer(ctx);
-  const launch = async (signal = new AbortController().signal): Promise<LaunchSpec> =>
-    options.launch(signal);
+  const launch = (): LaunchSpec | Promise<LaunchSpec> =>
+    options.launch(new AbortController().signal);
   return { ctx, options, launch, report };
 }
 
 const failed: ServerState = { status: "failed", reason: "start-failed", message: "it broke" };
+const missing: ServerState = { status: "failed", reason: "not-found", message: "not found" };
 
 describe("createServer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.config.path = "";
-    mocks.findExecutable.mockResolvedValue(undefined);
   });
 
-  it("runs the configured path outside the workspace, with fresh settings each time", async () => {
+  it("runs the configured path outside the workspace, with fresh settings each time", () => {
     const { launch } = setUp();
     mocks.config.path = "/first/skyls";
-    await expect(launch()).resolves.toEqual({
+    expect(launch()).toEqual({
       command: "/first/skyls",
       args: [],
       cwd: homedir(),
     });
     mocks.config.path = "/second/skyls";
-    await expect(launch()).resolves.toMatchObject({ command: "/second/skyls" });
-    expect(mocks.findExecutable).not.toHaveBeenCalled();
+    expect(launch()).toMatchObject({ command: "/second/skyls" });
   });
 
-  it("looks for skyls on PATH, and is verbose in development", async () => {
-    mocks.findExecutable.mockResolvedValue("/bin/skyls");
-    await expect(setUp(2).launch()).resolves.toMatchObject({ command: "/bin/skyls", args: ["-v"] });
+  it("runs skyls from PATH by default, and is verbose in development", () => {
+    expect(setUp(2).launch()).toMatchObject({ command: "skyls", args: ["-v"] });
   });
 
-  it("shows a missing server only in the status bar", async () => {
-    const { launch, report } = setUp();
-    await expect(launch()).rejects.toThrow("'skyls' was not found");
-    report(failed);
+  it("shows a server that is not installed only in the status bar and the log", () => {
+    const { report } = setUp();
+    report(missing);
     expect(mocks.status.text).toContain("$(error)");
-    expect(mocks.status.tooltip).toContain("not found");
+    expect(mocks.status.tooltip).toContain("Install it or set 'sky-starlark.server.path'");
+    expect(mocks.output.warn).toHaveBeenCalledOnce();
     expect(mocks.showErrorMessage).not.toHaveBeenCalled();
   });
 
-  it("shows a popup when a server that was missing is there but broken", async () => {
-    const { launch, report } = setUp();
-    await expect(launch()).rejects.toThrow("was not found");
-    report(failed);
-    mocks.config.path = "/broken/skyls";
-    await launch();
-    report(failed);
-    expect(mocks.showErrorMessage).toHaveBeenCalledOnce();
-  });
-
-  it("does not take a cancelled lookup for a missing server", async () => {
-    const { launch, report } = setUp();
-    await expect(launch(AbortSignal.abort())).rejects.toThrow();
-    report(failed);
-    expect(mocks.showErrorMessage).toHaveBeenCalledOnce();
+  it("shows a popup for a configured path that does not exist", () => {
+    const { report } = setUp();
+    mocks.config.path = "/missing/skyls";
+    report(missing);
+    expect(mocks.showErrorMessage).toHaveBeenCalledExactlyOnceWith("Sky - Starlark: not found");
   });
 
   it("shows each state, and one popup for a failure", () => {
