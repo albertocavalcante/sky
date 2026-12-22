@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { LanguageServer } from "basevsc/server";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -512,6 +512,22 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
 
 // Not concurrent: the other tests need the real PATH.
 describe.skipIf(process.platform === "win32")("server lookup", () => {
+  it(
+    "runs skyls from PATH",
+    withHarness(async (h) => {
+      h.install("good");
+      vi.stubEnv("PATH", dirname(h.ui.path));
+      h.ui.path = "";
+      try {
+        await h.restart();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      expect(h.ui.text).toContain("$(check)");
+      expect(h.alive()).toEqual([true]);
+    })
+  );
+
   it(
     "does not show a popup when skyls is not on PATH",
     withHarness(async (h) => {
