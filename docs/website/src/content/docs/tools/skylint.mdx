@@ -243,6 +243,10 @@ skylint uses `.skylint.json` when present, otherwise the `[lint]` table in the d
 
 The optional top-level `$schema` string is accepted for editor integration and ignored by skylint.
 
+`all` in `enable` or `disable` is applied first, and the other names refine
+it: `"disable": ["all"]` with `"enable": ["print"]` runs only `print`. A name
+in both lists is disabled.
+
 Keys other than those above (and `severity` / `options` under a rule) are an
 error that names the key and the file, with a suggestion for near misses such
 as `warnings_as_error`.
