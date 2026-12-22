@@ -1,11 +1,14 @@
 package lsp
 
 import (
+	"bytes"
 	"encoding/json"
+	stdlog "log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -469,5 +472,43 @@ func TestNestedFolderRenameSizeLimit(t *testing.T) {
 	openDoc(s, uri, macro)
 	if got, err := tryRenameParam(t, s, uri); err != nil || got == nil {
 		t.Errorf("rename = %v, %v", got, err)
+	}
+}
+
+// One unreadable directory hides only its own files. Rename still refuses,
+// because an importer could be in that directory.
+func TestWorkspaceWithUnreadableDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read mode 000 directories")
+	}
+	const macro = "def macro(name):\n    return name\n"
+	root := t.TempDir()
+	createTestFile(t, root, "defs.bzl", macro)
+	createTestFile(t, root, "mid/hidden.bzl", "macro_hidden = 1\n")
+	createTestFile(t, root, "z/b.bzl", "macro_b = 1\n")
+	uri := pathToURI(filepath.Join(root, "defs.bzl"))
+	locked := filepath.Join(root, "mid")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0755) })
+
+	var log bytes.Buffer
+	s := NewServerWithDialectAndLogger(nil, nil, nil, stdlog.New(&log, "", 0))
+	s.rootURI, s.initialized = pathToURI(root), true
+	s.buildWorkspaceIndexSync()
+	wantSymbols(t, s, "macro", "macro", "macro_b")
+	if !strings.Contains(log.String(), "mid: permission denied") {
+		t.Errorf("the skipped directory was not logged: %s", log.String())
+	}
+	openDoc(s, uri, macro)
+	if got, err := tryRenameParam(t, s, uri); err == nil {
+		t.Errorf("rename = %v with an unreadable directory", got)
+	}
+	if err := os.Chmod(locked, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tryRenameParam(t, s, uri); err != nil || got == nil {
+		t.Errorf("rename = %v, %v once the directory is readable", got, err)
 	}
 }

@@ -541,13 +541,13 @@ func (w *WorkspaceIndex) buildRoot(ctx context.Context, rootPath string, scan *w
 		return
 	}
 	defer func() { _ = root.Close() }()
-	// Unlike "//...", this form also follows a root that is a symbolic link.
-	paths, err := index.DiscoverContext(ctx, "//./...", rootPath)
-	if err != nil {
-		if ctx.Err() == nil {
-			w.logger.Printf("workspace discovery error: %v", err)
-		}
+	paths, err := index.DiscoverContext(ctx, "//...", rootPath)
+	if ctx.Err() != nil {
 		return
+	}
+	if err != nil {
+		// Only the directories in the error are missing from paths.
+		w.logger.Printf("workspace discovery skipped: %v", err)
 	}
 	for _, path := range paths {
 		if ctx.Err() != nil {

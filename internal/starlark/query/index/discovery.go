@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,10 @@ import (
 //   - "//path/to/file.star" - specific file
 //   - "*.bzl" - glob in current directory
 //   - "**/*.star" - recursive glob
+//
+// A recursive pattern skips a directory that cannot be read. The result then
+// has both the files found and an error that joins one error for each skipped
+// directory.
 func Discover(pattern string, root string) ([]string, error) {
 	return DiscoverContext(context.Background(), pattern, root)
 }
@@ -42,24 +47,7 @@ func discoverBazelPattern(ctx context.Context, pattern string, root string) ([]s
 	// Check if it's a recursive pattern
 	if strings.HasSuffix(pattern, "/...") {
 		// Recursive pattern: //pkg/...
-		pkg := strings.TrimSuffix(pattern, "/...")
-		searchPath := filepath.Join(root, pkg)
-		resolved, err := filepath.EvalSymlinks(searchPath)
-		if err != nil {
-			return nil, err
-		}
-		files, err := discoverRecursive(ctx, resolved)
-		for i, file := range files {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			rel, relErr := filepath.Rel(resolved, file)
-			if relErr != nil {
-				return nil, relErr
-			}
-			files[i] = filepath.Join(searchPath, rel)
-		}
-		return files, err
+		return discoverRecursive(ctx, filepath.Join(root, strings.TrimSuffix(pattern, "/...")))
 	} else if pattern == "..." {
 		// Root recursive pattern: //...
 		return discoverRecursive(ctx, root)
@@ -123,35 +111,49 @@ func discoverGlobPattern(ctx context.Context, pattern string, root string) ([]st
 
 // discoverRecursive finds all Starlark files recursively under a directory.
 func discoverRecursive(ctx context.Context, dir string) ([]string, error) {
-	var files []string
+	return walkSources(ctx, dir,
+		func(name string) bool { return !strings.HasPrefix(name, ".") },
+		func(string) bool { return true })
+}
 
-	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+// walkSources returns the Starlark files below root whose root-relative slash
+// path is kept, in lexical order. It enters root, also through a symbolic link,
+// and every directory whose name is accepted. See Discover for its errors.
+func walkSources(ctx context.Context, root string, enter, keep func(string) bool) ([]string, error) {
+	// WalkDir does not follow a link, so walk the target.
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	var skipped []error
+	err = filepath.WalkDir(resolved, func(path string, entry os.DirEntry, err error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if err != nil {
-			return err
-		}
-
-		// Skip hidden directories
-		if entry.IsDir() && path != dir && strings.HasPrefix(entry.Name(), ".") {
-			return filepath.SkipDir
-		}
-
-		// Skip non-files
-		if entry.IsDir() {
+			skipped = append(skipped, err)
 			return nil
 		}
-
-		// Check if it's a Starlark file
-		if IsStarlarkFile(entry.Name()) && isFileEntry(path, entry) {
-			files = append(files, path)
+		if entry.IsDir() {
+			if path != resolved && !enter(entry.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
 		}
-
+		rel, err := filepath.Rel(resolved, path)
+		if err != nil {
+			return err
+		}
+		if IsStarlarkFile(entry.Name()) && keep(filepath.ToSlash(rel)) && isFileEntry(path, entry) {
+			files = append(files, filepath.Join(root, rel))
+		}
 		return nil
 	})
-
-	return files, err
+	if err != nil {
+		return nil, err
+	}
+	return files, errors.Join(skipped...)
 }
 
 // discoverInDirectory finds all Starlark files in a single directory (non-recursive).
@@ -181,42 +183,15 @@ func discoverInDirectory(ctx context.Context, dir string) ([]string, error) {
 // discoverRecursiveGlob walks root and returns Starlark files whose
 // root-relative slash path matches pattern.
 func discoverRecursiveGlob(ctx context.Context, root string, pattern string) ([]string, error) {
-	var files []string
 	explicitHidden := make(map[string]bool)
 	for _, part := range strings.Split(filepath.ToSlash(pattern), "/") {
 		if strings.HasPrefix(part, ".") && !hasGlobMeta(part) {
 			explicitHidden[part] = true
 		}
 	}
-
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err != nil {
-			return err
-		}
-
-		if entry.IsDir() {
-			// Skip hidden directories, but never the walk root itself.
-			if path != root && strings.HasPrefix(entry.Name(), ".") && !explicitHidden[entry.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return nil
-		}
-		if IsStarlarkFile(entry.Name()) && matchGlob(pattern, filepath.ToSlash(rel)) && isFileEntry(path, entry) {
-			files = append(files, path)
-		}
-
-		return nil
-	})
-
-	return files, err
+	return walkSources(ctx, root,
+		func(name string) bool { return !strings.HasPrefix(name, ".") || explicitHidden[name] },
+		func(rel string) bool { return matchGlob(pattern, rel) })
 }
 
 // isFileEntry reports whether a directory entry that is not itself a directory

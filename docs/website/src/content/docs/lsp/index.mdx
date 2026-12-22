@@ -252,7 +252,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 
 skyls indexes the Starlark files of every folder that the client lists in
 `workspaceFolders`, or of `rootUri` when there is no list. It skips hidden
-directories.
+directories, and directories that it cannot read. `skyls -v` logs the latter.
 
 - `workspace/symbol` searches all folders. A file that two nested folders
   contain is listed once. A folder opened under two spellings, such as two

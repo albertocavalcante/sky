@@ -82,7 +82,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.SetOutput(stderr)
 	fs.StringVar(&outputFormat, "output", "name", "output format: name, location, json, count")
 	fs.StringVar(&workspace, "workspace", ".", "workspace root directory")
-	fs.BoolVar(&keepGoing, "keep_going", false, "continue on parse errors")
+	fs.BoolVar(&keepGoing, "keep_going", false, "continue when a file or directory cannot be read or parsed")
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 
 	fs.Usage = func() {
@@ -171,7 +171,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			if count == 0 {
 				cli.Writeln(stderr, "skyquery: no files indexed (use --keep_going to continue)")
 			} else {
-				cli.Writeln(stderr, "skyquery: parse errors found (use --keep_going to continue)")
+				cli.Writeln(stderr, "skyquery: some sources could not be read or parsed (use --keep_going to continue)")
 			}
 			return exitError
 		}

@@ -107,7 +107,8 @@ func (idx *Index) Add(path string) error {
 
 // AddPattern adds all files matching a pattern to the index.
 // Returns the number of files added and any errors encountered.
-// Non-fatal errors (e.g., parse errors) are collected but don't stop processing.
+// Non-fatal errors (e.g., parse errors or an unreadable directory) are collected
+// but don't stop processing.
 func (idx *Index) AddPattern(pattern string) (int, []error) {
 	return idx.AddPatternContext(context.Background(), pattern)
 }
@@ -116,11 +117,12 @@ func (idx *Index) AddPattern(pattern string) (int, []error) {
 // between files. An in-progress file read or parse cannot be interrupted.
 func (idx *Index) AddPatternContext(ctx context.Context, pattern string) (int, []error) {
 	paths, err := DiscoverContext(ctx, pattern, idx.root)
-	if err != nil {
+	var errors []error
+	if skipped, ok := err.(interface{ Unwrap() []error }); ok {
+		errors = skipped.Unwrap() // one for each unreadable directory
+	} else if err != nil {
 		return 0, []error{err}
 	}
-
-	var errors []error
 	count := 0
 
 	for _, path := range paths {
