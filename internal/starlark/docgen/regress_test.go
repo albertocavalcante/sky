@@ -229,7 +229,7 @@ func TestParseDocstringDedentEndsSection(t *testing.T) {
 func TestParseDocstringKeepsUnindentedSections(t *testing.T) {
 	// Entries written at the header's own indentation.
 	p := ParseDocstring("S.\n\nArgs:\na: first\n    more\nb: second\n\nReturns:\nvalue\n\nstill the value\n")
-	if len(p.Args) != 2 || p.Args["a"] != "first more" || p.Args["b"] != "second" || p.Description != "" {
+	if len(p.Args) != 2 || p.Args["a"] != "first\nmore" || p.Args["b"] != "second" || p.Description != "" {
 		t.Errorf("Args = %q, Description = %q", p.Args, p.Description)
 	}
 	if p.Returns != "value\n\nstill the value" {

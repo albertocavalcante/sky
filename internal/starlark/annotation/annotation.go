@@ -43,6 +43,8 @@ type annotation struct {
 	start, end int           // the type
 	owner      int           // the statement that has the annotation
 	tokens     []lexer.Token // the tokens of the type
+	name       int           // of a parameter: its name
+	bare       bool          // of an assignment: there is no value
 }
 
 // find returns the annotations of src in source order. It looks at tokens only, so
@@ -88,6 +90,9 @@ func (f *finder) statement() {
 		}
 		if f.skip(cst.KindColon, cst.KindAssign) == cst.KindColon {
 			f.annotation(assignment, owner, 1, cst.KindAssign, cst.KindColon)
+			if n := len(f.found); n > 0 && f.found[n-1].owner == owner && f.kind(0) != cst.KindAssign {
+				f.found[n-1].bare = true
+			}
 		}
 		for !endsStatement(f.kind(0)) {
 			f.next++
@@ -158,8 +163,13 @@ func (f *finder) function(owner int) {
 			f.next++
 		}
 		if f.kind(0) == cst.KindIdentifier && f.kind(1) == cst.KindColon {
+			name := f.tokens[f.next].Span.Start
 			f.next++
+			n := len(f.found)
 			f.annotation(parameter, owner, 1, cst.KindAssign, cst.KindComma)
+			if len(f.found) > n {
+				f.found[n].name = name
+			}
 		}
 		if f.skip(cst.KindComma) != cst.KindComma {
 			break

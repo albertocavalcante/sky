@@ -4,14 +4,24 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
+	"go.starlark.net/syntax"
+
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/cli"
+	"github.com/albertocavalcante/sky/internal/starlark/annotation"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectnames"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 	"github.com/albertocavalcante/sky/internal/version"
 )
 
@@ -30,6 +40,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		titleFlag   string
 		tocFlag     bool
 		versionFlag bool
+		dialectFlag string
 	)
 
 	fs := flag.NewFlagSet("skydoc", flag.ContinueOnError)
@@ -41,6 +52,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.BoolVar(&tocFlag, "toc", true, "include table of contents")
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 
+	fs.Func("dialect", choice.FlagHelp, func(value string) error {
+		dialectFlag = value
+		return choice.CheckFlag(value)
+	})
+
 	fs.Usage = func() {
 		cli.Writeln(stderr, "Usage: skydoc [flags] <file.star>")
 		cli.Writeln(stderr)
@@ -48,6 +64,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Extracts docstrings and generates formatted documentation.")
 		cli.Writeln(stderr, "Supports Python-style docstrings with Args:, Returns:, etc.")
+		cli.Writeln(stderr, "Shows type annotations, an extension that is not in the Starlark spec,")
+		cli.Writeln(stderr, "in files of a dialect that has them, such as Bazel's and Buck2's .bzl files.")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
@@ -114,7 +132,39 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	opts := docgen.Options{
 		IncludePrivate: privateFlag,
 	}
+	// Only a file that standard Starlark refuses reads differently from one
+	// dialect to another, so for any other no config is read and no marker file is
+	// looked for, unless --dialect asks for something that has to be checked.
+	var env builtins.Environment
+	var files string
+	var envErr error
+	if dialectFlag != "" {
+		if env, files, envErr = environment(filename, dialectFlag, stderr); envErr != nil {
+			cli.Writef(stderr, "skydoc: %v\n", envErr)
+			return 1
+		}
+	}
 	doc, err := docgen.ExtractFile(filename, src, opts)
+	var serr syntax.Error
+	if errors.As(err, &serr) {
+		clean := source.WithoutBOM(src)
+		if dialectFlag == "" {
+			env, files, envErr = environment(filename, dialectFlag, stderr)
+		}
+		switch {
+		case envErr != nil && extended(filename, clean):
+			cli.Writef(stderr, "skydoc: %v\n", envErr)
+			return 1
+		case envErr != nil: // a syntax error, whatever the config says
+		case env.Types != builtins.NoTypes:
+			opts.Types = env.Types
+			doc, err = docgen.ExtractFile(filename, src, opts)
+		default:
+			if told := annotation.Refuse(filename, clean, serr, files); told != error(serr) {
+				err = fmt.Errorf("%w%s", told, predeclared.TypesHint(predeclared.Provider{}, filename))
+			}
+		}
+	}
 	if err != nil {
 		cli.Writef(stderr, "skydoc: %v\n", err)
 		return 1
@@ -183,6 +233,58 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	return 0
+}
+
+// extended reports whether a file that standard Starlark refuses has syntax that
+// an extension allows, so that its dialect decides. First finds annotations. The
+// "..." in the type of a cast, which is Bazel's, shows only by parsing.
+func extended(filename string, src []byte) bool {
+	if _, annotated := annotation.First(filename, src); annotated {
+		return true
+	}
+	_, err := annotation.Parse(syntax.LegacyFileOptions(), filename, src, 0, annotation.Bazel)
+	return err == nil
+}
+
+// environment returns what the dialect of a file defines, and names the files of
+// that dialect and kind. The dialect is chosen as for every tool: by the file
+// name, --dialect, the [dialect] config or the nearest marker file.
+func environment(filename, dialectFlag string, stderr io.Writer) (builtins.Environment, string, error) {
+	var none builtins.Environment
+	// Without a flag, or with one that the [dialect] table can define, the table
+	// of the project counts. It is read without running any code.
+	var project choice.Project
+	if dialectFlag == "" || choice.NeedsTable(dialectFlag) {
+		var err error
+		if project, err = choice.FindProject(""); err != nil {
+			return none, "", fmt.Errorf("failed to load config: %w", err)
+		}
+		if project.Unread != nil {
+			if dialectFlag == "" {
+				return none, "", fmt.Errorf("failed to load config: %w (--dialect=bazel, buck2 or starlark works without it)", project.Unread)
+			}
+			cli.Writef(stderr, "skydoc: warning: %v; its dialects are not used\n", project.Unread)
+		}
+		if project.Ignored != "" {
+			cli.Writef(stderr, "skydoc: note: %s is not run, so its dialects are not used (use --dialect, or replace it by a sky.toml)\n", project.Ignored)
+		}
+	}
+	dialects, err := choice.New(dialectFlag, project.Table, project.Path, choice.NewMarkers())
+	if err != nil {
+		return none, "", err
+	}
+	if note := dialects.NameFiles([]string{filename}); note != "" {
+		cli.Writef(stderr, "skydoc: %s\n", note)
+	}
+	for _, warning := range dialects.Warnings() {
+		cli.Writef(stderr, "skydoc: warning: %s\n", warning)
+	}
+	class, err := dialects.Classify(filename)
+	if err != nil {
+		return none, "", fmt.Errorf("classifying %s: %w", filename, err)
+	}
+	env, _ := dialectnames.Provider{Set: dialects.Defined()}.Environment(class.Dialect, class.FileKind)
+	return env, env.Describe(class.Dialect, class.FileKind), nil
 }
 
 // writeFileAtomic atomically replaces path, preserving an existing file's

@@ -43,8 +43,38 @@ skydoc -toc=false lib.star
 | `-format` | Output format: `markdown`, `json` (default: `markdown`) |
 | `-private` | Include private symbols (starting with `_`) |
 | `-title` | Document title (default: filename) |
+| `-dialect` | Dialect of a file whose name does not settle it: `bazel`, `buck2` or `starlark`; see [Type annotations](#type-annotations) |
 | `-toc` | Include table of contents (default: `true`) |
 | `-version` | Print version and exit |
+
+## Type annotations
+
+Annotations such as `x: int` and `-> str` are an extension, not part of the
+Starlark specification. skydoc reads them where the dialect of the file has
+them, chosen as for `skycheck`: by the file name, `--dialect`, the
+`[dialect]` table of `sky.toml`, or the nearest marker file such as
+`.buckconfig`. `--dialect` also takes the path of a
+[dialect file](/sky/reference/dialect-files/) or a name that the `[dialect]` table defines.
+A dialect file cannot say that its host accepts annotations, so a file of such a
+dialect is refused if it has them.
+
+| File | Annotations |
+|------|-------------|
+| Bazel `.bzl` | any expression as a type, type parameters (`def f[T]`), declarations (`x: int`) and `type` statements |
+| Buck2 `.bzl` and `.bxl` | only what is a type: a string or a number as a type is an error |
+| plain Starlark, `BUILD`, `BUCK`, `.scl` | none: the file is refused |
+
+Types appear in the signature and in front of a variable's value, as written
+but without comments and on one line; only a triple-quoted string in a type
+keeps its line breaks. A declaration without a value and a `type` statement are not
+listed. In JSON they are `Type` of a parameter or global, and `ReturnType` and
+`TypeParams` of a function; a field is left out where there is no annotation.
+
+```console
+$ skydoc lib.bzl
+...
+def greet(name: str, times: int = 1) -> str
+```
 
 ## Docstring Format
 
@@ -203,6 +233,13 @@ as in `x, y = f()`, also has a `Target` field holding the left side, here
 
 Lists are never `null`: a file without globals or functions has `"Globals": []`
 or `"Functions": []`, and a function without parameters has `"Params": []`.
+
+An entry keeps its lines, so lists, paragraphs and fenced code in it stay
+as written. In the arguments table, where a description is one line of
+Markdown, wrapped lines are joined, a blank line, a list item or an indented
+line starts a new line, and fenced code becomes a `<pre>` block. In JSON the
+text has its newlines.
+
 Text in an `Args:` or `Raises:` section that is not a `name:` entry (lines
 before the first entry) is kept in `ArgsText` and `RaisesText`, and shown above
 the arguments table and the raises list in Markdown. A line before the first

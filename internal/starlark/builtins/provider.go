@@ -346,3 +346,15 @@ type ModuleProvider interface {
 type RepositoryProvider interface {
 	RepositoryMarkers(dialect string) []string
 }
+
+// Describe names the files of a dialect and kind in a message.
+func (e Environment) Describe(dialect string, kind filekind.Kind) string {
+	where := "the " + dialect + " dialect"
+	switch {
+	case e.Syntax.Files != "":
+		return e.Syntax.Files + " of " + where
+	case kind.IsTopLevel():
+		return kind.String() + " files of " + where
+	}
+	return where
+}
