@@ -12,6 +12,11 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 )
 
+// publishFile publishes symbols that do not come from a file on disk.
+func (w *WorkspaceIndex) publishFile(path string, defs []SymbolDef, scan *workspaceScan) {
+	w.publish(path, func() indexedContent { return indexedContent{symbols: defs} }, scan)
+}
+
 // buildWorkspaceIndexSync fills missing files during startup. Clear the
 // index first if a full rescan is needed.
 func (s *Server) buildWorkspaceIndexSync() {

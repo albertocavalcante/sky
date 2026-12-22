@@ -315,6 +315,9 @@ func TestDeletedDirectoryInFlight(t *testing.T) {
 	s.PrepareRequest(req)
 	w := s.workspace
 	before, scan := w.snapshot(), w.startScan()
+	if err := os.RemoveAll(pkg); err != nil {
+		t.Fatal(err)
+	}
 	sendFileEvents(t, s, 3, pkg)
 
 	if !w.changedSince(lib, before) || w.changedSince(lib2, before) {

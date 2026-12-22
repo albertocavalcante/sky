@@ -268,6 +268,9 @@ directories, and directories that it cannot read. `skyls -v` logs the latter.
   every file below it. A client that watches only file names, such as the
   bundled VS Code extension, may not send that event. The deleted files then
   stay in the results until the server restarts.
+- Go to definition also works without these events: it checks the loaded file on
+  disk, and reads it again when it is new, changed or deleted. `workspace/symbol`
+  shows a file that changed without an event only after such a lookup.
 
 ## Diagnostics
 
