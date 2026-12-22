@@ -1,22 +1,22 @@
 {
   "comment": "Per-binary size budget in bytes (linux/amd64, CGO_ENABLED=0, -trimpath, -ldflags=\"-s -w\"). Regenerate with `just size-update` and explain the change in the PR.",
-  "go_version": "go1.26.9",
+  "go_version": "go1.27.5",
   "threshold": {
     "percent": 5,
     "min_bytes": 262144
   },
   "binaries": {
-    "sky": 9240738,
-    "sky-ci": 3510434,
-    "sky_full": 19136674,
-    "skycheck": 4231330,
-    "skycov": 4853922,
-    "skydoc": 3727522,
-    "skyfmt": 4362402,
-    "skylint": 8200354,
-    "skyls": 9973922,
-    "skyquery": 3039394,
-    "skyrepl": 3686562,
-    "skytest": 5238946
+    "sky": 9805984,
+    "sky-ci": 4022432,
+    "sky_full": 19853472,
+    "skycheck": 4772000,
+    "skycov": 4886688,
+    "skydoc": 4255904,
+    "skyfmt": 4423840,
+    "skylint": 9011360,
+    "skyls": 10285216,
+    "skyquery": 3674272,
+    "skyrepl": 4161696,
+    "skytest": 5677216
   }
 }
