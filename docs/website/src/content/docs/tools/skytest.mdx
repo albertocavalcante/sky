@@ -162,12 +162,16 @@ This works with a placeholder:
 Other operations fail the test, even if `assert.fails` catches the error or the
 test is marked `xfail`. That includes a comparison with `None` or any other
 value, a condition such as `if value:`, and a conversion to a string. A file
-that does one of these while it loads does not load.
+that does one of these while it loads does not load. The exceptions are below.
 
-**One operation is not caught.** The interpreter compares a string in a list or
-tuple without asking the other value. With a placeholder `v`, `v in ["a"]` is
-`False`, and `["a"].index(v)` and `["a"].remove(v)` report a missing value. A
-test can pass because of that. Fixing it needs a change to the interpreter.
+A placeholder cannot have the type `string`, `bytes`, `int`, `float`, `bool`,
+`NoneType`, `tuple` or `dict`. Write a real value instead, for example
+`bazel_version = "9.3.2"`.
+
+Some operations give the result that a value of any other type gives, and are
+not reported. A placeholder `v` is not among the strings of a list or tuple, so
+`v in ["a"]` is `False`, and `["a"].index(v)` and `["a"].remove(v)` are errors.
+`"a" % v` and `"%(key)s" % v` are errors too.
 
 `skytest` trusts the stub file. A wrong `type`, a function with a wrong result,
 or one placeholder returned by several calls can make a test pass.

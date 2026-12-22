@@ -76,7 +76,6 @@ var (
 	_ starlark.HasBinary  = (*hostValue)(nil)
 	_ starlark.HasUnary   = (*hostValue)(nil)
 	_ starlark.Comparable = (*hostValue)(nil)
-	_ starlark.Mapping    = (*hostValue)(nil)
 	_ starlark.Sequence   = (*hostValue)(nil)
 )
 
@@ -131,10 +130,6 @@ func (v *hostValue) CompareSameType(op syntax.Token, y starlark.Value, _ int) (b
 		return op == syntax.EQL, nil
 	}
 	return false, v.log.record(v.name, "compared")
-}
-
-func (v *hostValue) Get(starlark.Value) (starlark.Value, bool, error) {
-	return nil, false, v.log.record(v.name, "indexed")
 }
 
 func (v *hostValue) Len() int {
@@ -220,18 +215,28 @@ func (r *Runner) typeOf(thread *starlark.Thread, _ *starlark.Builtin, args starl
 			}
 		}
 	}
-	return starlark.Call(thread, starlark.Universe["type"], args, kwargs)
+	return callUniverse(thread, "type", args, kwargs)
 }
 
 // intOf replaces the int function where stubs are in use. With a base, int
 // rejects a value that is not a string without asking for its type.
 func intOf(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	if len(args) > 0 {
-		if v, ok := args[0].(*hostValue); ok {
+	values := slices.Clone(args)
+	for _, kwarg := range kwargs {
+		values = append(values, kwarg[1])
+	}
+	for _, arg := range values {
+		if v, ok := arg.(*hostValue); ok {
 			return nil, v.log.record(v.name, "converted to an int")
 		}
 	}
-	return starlark.Call(thread, starlark.Universe["int"], args, kwargs)
+	return callUniverse(thread, "int", args, kwargs)
+}
+
+// callUniverse calls a function of the language without a line of its own in
+// tracebacks.
+func callUniverse(thread *starlark.Thread, name string, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	return starlark.Universe[name].(*starlark.Builtin).CallInternal(thread, args, kwargs)
 }
 
 func (r *Runner) inStubFile(fn *starlark.Function) bool {
@@ -244,6 +249,22 @@ var coreTypes = []string{"NoneType", "bool", "builtin_function_or_method", "byte
 
 var errEmptyType = errors.New("the type must not be empty")
 
+// realTypes are the types that a placeholder may not have. The interpreter
+// finds a string unequal to anything else without asking the other value, and
+// the % operator treats tuples and dicts specially. The others are plain values
+// that a stub file can write down as well.
+var realTypes = []string{"string", "bytes", "int", "float", "bool", "NoneType", "tuple", "dict"}
+
+func checkPlaceholderType(typ string) error {
+	if typ == "" {
+		return errEmptyType
+	}
+	if slices.Contains(realTypes, typ) {
+		return fmt.Errorf("a placeholder cannot have type %q: give a real value", typ)
+	}
+	return nil
+}
+
 // newStubModule returns the module "stub", predeclared only in stub files.
 func newStubModule(log *stubLog) starlark.Value {
 	return &starlarkstruct.Module{Name: "stub", Members: starlark.StringDict{
@@ -252,8 +273,8 @@ func newStubModule(log *stubLog) starlark.Value {
 			if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &v.name, "type", &v.typ); err != nil {
 				return nil, err
 			}
-			if v.typ == "" {
-				return nil, fmt.Errorf("%s: %w", b.Name(), errEmptyType)
+			if err := checkPlaceholderType(v.typ); err != nil {
+				return nil, fmt.Errorf("%s: %w", b.Name(), err)
 			}
 			return v, nil
 		}),
@@ -267,8 +288,8 @@ func newStubModule(log *stubLog) starlark.Value {
 			}
 			// A host names the type of a module after the module.
 			v.typ = v.name
-			if v.typ == "" {
-				return nil, fmt.Errorf("%s: %w", b.Name(), errEmptyType)
+			if err := checkPlaceholderType(v.typ); err != nil {
+				return nil, fmt.Errorf("%s: %w", b.Name(), err)
 			}
 			return v, nil
 		}),

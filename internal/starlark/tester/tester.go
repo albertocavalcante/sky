@@ -378,7 +378,6 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	if err := r.loadStubs(basePredeclared); err != nil {
 		return nil, err
 	}
-	r.load = r.newModuleLoader(newLoadPaths(r.opts.Loads, filename), basePredeclared)
 
 	// Load preludes (if any) to get additional predeclared values
 	predeclared, err := r.loadPreludes(basePredeclared)

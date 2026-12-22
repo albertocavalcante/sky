@@ -1,12 +1,15 @@
 package tester
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"go.starlark.net/starlark"
 )
 
 const testStubs = `
@@ -17,7 +20,7 @@ def twice(x):
     return 2 * x
 
 host = stub.module("host", known = declare, limit = 3)
-opaque = stub.value("opaque", type = "string")
+opaque = stub.value("opaque", type = "Label")
 other = stub.value("other", "list")
 Any = stub.record("Provider")
 Pair = stub.record("Provider", fields = ["b", "a"])
@@ -136,6 +139,10 @@ func TestUsingAPlaceholderFails(t *testing.T) {
 		{"opaque.join(['a'])", "opaque.join"},
 		{"int(opaque)", "opaque"},
 		{"int(opaque, 10)", "opaque"},
+		{"int(x = opaque)", "opaque"},
+		{"int(x = opaque, base = 10)", "opaque"},
+		{"int(base = 10, x = opaque)", "opaque"},
+		{"int('1', base = opaque)", "opaque"},
 		{"float(opaque)", "opaque"},
 		{"range(opaque)", "opaque"},
 		{"abs(opaque)", "opaque"},
@@ -232,16 +239,44 @@ func TestMisuseReport(t *testing.T) {
 }
 
 // The interpreter compares a string with anything in one step, without asking
-// the other value. The documentation lists these cases. If this test fails, a
-// change to starlark.Equal closed the gap: update the documentation.
-func TestStringMembershipIsNotCaught(t *testing.T) {
-	for _, body := range []string{
-		"assert.false(opaque in ['7.0'])",
-		"assert.false(opaque in ('7.0',))",
-		"assert.fails(lambda: ['7.0'].index(opaque))",
-		"assert.fails(lambda: ['7.0'].remove(opaque))",
-	} {
-		if res, err := runStubbed(t, "", body); err != nil || !res.Passed {
+// the other value. "Not equal" is right for every type that a stub may have.
+func TestStringsNeverEqualAPlaceholder(t *testing.T) {
+	res, err := runStubbed(t, "", `assert.false(opaque in ["7.0"])
+assert.false(opaque in ("7.0",))
+assert.fails(lambda: ["7.0"].index(opaque), "value not in list")
+assert.fails(lambda: "a" % opaque, "too many arguments")
+assert.fails(lambda: "%(k)s" % opaque, "requires a mapping")`)
+	if err != nil || !res.Passed {
+		t.Errorf("%v, %v", res.Error, err)
+	}
+	for _, typ := range []string{"string", "bytes", "int", "float", "bool", "NoneType", "tuple", "dict"} {
+		for _, stub := range []string{"stub.value('x', type = '" + typ + "')", "stub.module('" + typ + "')"} {
+			dir, opts := stubTree(t, "x = "+stub, nil)
+			_, err := New(opts).RunFile(filepath.Join(dir, "t.star"), nil)
+			wantLoadError(t, err, "a placeholder cannot have type \""+typ+"\": give a real value")
+		}
+	}
+}
+
+// Without stubs, a run keeps the functions of the language.
+func TestNoStubsNoReplacements(t *testing.T) {
+	names := starlark.StringDict{}
+	if err := New(Options{}).loadStubs(names); err != nil || len(names) != 0 {
+		t.Errorf("names = %v, %v", names, err)
+	}
+}
+
+func backtrace(err error) string {
+	if evalErr := (*starlark.EvalError)(nil); errors.As(err, &evalErr) {
+		return evalErr.Backtrace()
+	}
+	return "<builtin> not known: no backtrace"
+}
+
+func TestReplacedFunctionsAddNoTracebackLine(t *testing.T) {
+	for _, body := range []string{"int([])", "type()"} {
+		res, err := runStubbed(t, "", body)
+		if err != nil || res.Passed || strings.Contains(backtrace(res.Error), "<builtin>") {
 			t.Errorf("%s: %v, %v", body, res.Error, err)
 		}
 	}
@@ -286,9 +321,11 @@ func TestMocksDoNotHidePlaceholders(t *testing.T) {
 func TestHarmlessUseOfPlaceholders(t *testing.T) {
 	res, err := runStubbed(t, "def stub_type(): pass\nmy_rule = declare(1, x = opaque)\nALL = {'r': my_rule, 'o': [opaque]}", `
 assert.eq(type(my_rule), "Declared")
-assert.eq((type(opaque), type(other), type(declare), type(stub_type)), ("string", "list", "builtin_function_or_method", "function"))
+assert.eq((type(opaque), type(other), type(declare), type(stub_type)), ("Label", "list", "builtin_function_or_method", "function"))
 assert.eq((type(1), type(len), type(type), type(struct)), ("int", "builtin_function_or_method", "builtin_function_or_method", "builtin_function_or_method"))
 assert.fails(lambda: type(), "got 0 arguments")
+assert.fails(lambda: type(opaque, 1), "got 2 arguments")
+assert.fails(lambda: type(opaque, x = 1), "does not accept keyword arguments")
 assert.eq((int("ff", 16), int("7"), int(2.5), int("0x10", base = 0)), (255, 7, 2, 16))
 assert.eq(type(host), "host")
 assert.eq(my_rule, my_rule)
