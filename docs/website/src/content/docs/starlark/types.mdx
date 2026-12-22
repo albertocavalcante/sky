@@ -191,8 +191,8 @@ log(LogLevel("info"), "Server started")
 
 Types can be checked at different times:
 
-1. **At run time**, when a function is called: [starlark-rust](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/docs/types.md?plain=1), if the host turns annotations on
-2. **Before running**: an experiment in starlark-rust, and in Bazel 9 with a flag that is [off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37)
+1. **At run time**, when a function is called: [starlark-rust](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/docs/types.md?plain=1), if the host turns annotations on, and [Bazel 9](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L546-L585) with a flag that is [off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37)
+2. **Before running**: an experiment in starlark-rust. Bazel 9.4.0 has no such check; its [development branch](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/syntax/TypeChecker.java#L48) does
 3. **Not at all**: Bazel, unless that flag is on
 
 ```starlark
@@ -236,7 +236,7 @@ def create_user_bad(name, age):
 | Union types | ✅ | ⚠️ In annotations since Bazel 8.8 | ❌ |
 | `record` type | ✅ | ❌ | ❌ |
 | `enum` type | ✅ | ❌ | ❌ |
-| Static checking | ✅ | ⚠️ WIP | ❌ |
+| Static checking | ⚠️ Experimental | ❌ Not in Bazel 9.4 | ❌ |
 
 <Aside type="note">
 starlark-go is used by tools like Tilt and Delve. Bazel and Copybara use the Java implementation (starlark-java).

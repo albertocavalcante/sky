@@ -89,9 +89,10 @@ def add(x: int, y: int) -> int:
 - ⚠️ Other types, such as `list[int]`, `list` and `Label`: Bazel 9.0 to 9.2 refuse them in parameters and return types. 8.8, 8.9 and 9.3 or later accept them
 
 **Off by default:**
-- ⚠️ Type checking, with `--experimental_starlark_type_checking` in Bazel 9. Bazel 8 has no such option
+- ⚠️ Type checking [at run time](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L546-L585), when a function is called and when it returns, with `--experimental_starlark_type_checking` in Bazel 9. Bazel 8 has no such option
 
 **Not available:**
+- ❌ Static checking: in Bazel 9.0.0 and 9.4.0, a wrong call is an error only when it runs (run with both interpreters)
 - ❌ Annotations before Bazel 8.8, in `BUILD` and in `.scl` files
 - ❌ `record` type
 - ❌ `enum` type
@@ -130,14 +131,14 @@ Type annotations were requested in starlark-go [#610](https://github.com/google/
 
 ### Static Type Checking
 
-starlark-rust has it as an experiment, and Bazel 9 has it behind `--experimental_starlark_type_checking`, which is [off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37):
+A static checker finds a wrong type without running the code. starlark-rust has one as an experiment. Bazel 9.4.0 has none, also not with `--experimental_starlark_type_checking`, but its [development branch](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/syntax/TypeChecker.java#L48) does:
 
 ```starlark
-# With static types, this error is caught before execution
 def greet(name: str) -> str:
     return "Hello, " + name
 
-greet(42)  # Error: expected str, got int
+def main():
+    greet(42)  # A static checker reports this, even if main() is never called
 ```
 
 **Benefits:**
@@ -247,7 +248,7 @@ Starlark has [no exceptions](https://github.com/bazelbuild/starlark/blob/c0af0ea
 | Basic annotations | ⚠️ Option, off by default | ❌ Syntax error | ✅ In `.bzl` files since Bazel 8.8 |
 | Runtime checking | ✅ When annotations are on | ❌ No | ⚠️ Off by default |
 | Records/Enums | ✅ Now | ❌ N/A | ❌ N/A |
-| Static checking | ⚠️ Experimental | ❌ No | ⚠️ Bazel 9, off by default |
+| Static checking | ⚠️ Experimental | ❌ No | ❌ Not in Bazel 9.4 |
 
 <Aside type="caution">
 This is the state of December 2026. Check the repository of each implementation for the current one.

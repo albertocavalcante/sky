@@ -21,7 +21,7 @@ Starlark has three major implementations, each with different strengths. This gu
 | **Union types** | ❌ | ✅ | ⚠️ In annotations since Bazel 8.8 |
 | **LSP support** | ❌ | ✅ | ❌ |
 | **DAP debugging** | ❌ | ✅ | ❌ (Bazel has a debug server with [its own protocol](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/starlarkdebug/proto/starlark_debugging.proto)) |
-| **Static analysis** | ⚠️ Limited | ✅ Experimental | ⚠️ WIP |
+| **Static analysis** | ⚠️ Limited | ✅ Experimental | ⚠️ A type checker is [in development](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/syntax/TypeChecker.java#L48), not in Bazel 9.4 |
 | **REPL** | ✅ | ✅ | ✅ [In Bazel's source](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/cmd/Main.java) |
 | **Profiling** | ✅ | ✅ | ✅ |
 
@@ -47,7 +47,9 @@ What Starlark is, only the [specification](https://github.com/bazelbuild/starlar
 | Keyword-only parameters after a bare `*`, `def f(a, *, b)` | Yes in the [grammar](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L4732); the [text](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L2912) also asks for an optional parameter after the `*`, as in `b=2` | Yes | Yes | Option, off by default |
 | Positional-only parameters, `def f(a, /, b)` | No, [discussed](https://github.com/bazelbuild/starlark/issues/247) | Error | Error | Option, off by default |
 
-The spec's rules imply that every program ends, so Starlark is [not Turing-complete](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1430-L1434): a loop goes over a finite sequence, and recursion is an error. A host that allows `while` or recursion gives that up. It can limit the execution steps instead, in starlark-go with [`Thread.SetMaxExecutionSteps`](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/starlark/eval.go#L77-L84), which is [not set by default](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/starlark/eval.go#L1217-L1218). Ending is also not the same as ending soon: a program without either can still [use up all time and memory](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/README.md?plain=1#L115-L123).
+The spec says that [execution is finite](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L42) and that Starlark programs are [not Turing-complete](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1430-L1434): a loop goes over a finite sequence, and recursion is an error. A host that allows `while` or recursion gives that up. In starlark-go, such a host can limit the execution steps with [`Thread.SetMaxExecutionSteps`](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/starlark/eval.go#L77-L84), which is [not set by default](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/starlark/eval.go#L1217-L1218). A step limit bounds [neither time nor memory](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/README.md?plain=1#L127-L132): one step can be a slow call or use much memory.
+
+Do not rely on finite execution for code that you do not trust. The README of starlark-go describes [an endless loop without recursion](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/README.md?plain=1#L117-L120), in which a built-in operator meets a list that contains itself.
 
 How each column was checked:
 
@@ -229,7 +231,7 @@ Bazel's native implementation. Tightly integrated with the Bazel build system.
 
 ### Type System
 
-Bazel is working on static types (Issue [#27370](https://github.com/bazelbuild/bazel/issues/27370)). Bazel accepts annotations in `.bzl` files since 8.8.0. Bazel 9 can also check them, with a [separate flag that is off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37):
+Bazel is working on static types (Issue [#27370](https://github.com/bazelbuild/bazel/issues/27370)). Bazel accepts annotations in `.bzl` files since 8.8.0. Bazel 9 can also check them [at run time](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L546-L585), with a [separate flag that is off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37):
 
 ```starlark
 def join(names: list[str], sep: str) -> str:

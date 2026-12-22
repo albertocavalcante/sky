@@ -129,7 +129,7 @@ Rename, references, and code actions are experimental.
 vim.lsp.config('skyls', {
   cmd = { 'skyls' },
   filetypes = { 'bzl', 'starlark' },
-  root_markers = { 'WORKSPACE', 'MODULE.bazel', '.git' },
+  root_markers = { 'WORKSPACE', 'WORKSPACE.bazel', 'MODULE.bazel', '.buckconfig', 'Tiltfile', '.git' },
 })
 vim.lsp.enable('skyls')
 ```
