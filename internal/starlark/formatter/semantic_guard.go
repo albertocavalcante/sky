@@ -53,31 +53,69 @@ func verifyNotBindings(src, out []byte, path string) error {
 	return nil
 }
 
-// plainSource replaces what does not matter for operators and what buildtools
-// reads but the runtime parser can reject: the values of strings and numbers,
-// such as "\d" in Buck2 and 0644, and the names async and await.
+// plainSource replaces what does not matter for operators and what the runtime
+// parser can reject: the values of strings and numbers, such as "\d" in Buck2 and
+// 0644, and the names async and await. It also replaces f-strings and the "/" in
+// parameters, which are extensions of Buck2 and not in the Starlark spec. The
+// other checks compare their text.
+//
+// Every token keeps its place, so that an error names the right line.
 func plainSource(src []byte) []byte {
 	tokens, _ := lexer.Lex(src)
-	var plain []byte
-	end := 0
-	for _, token := range tokens {
-		text := ""
+	plain := bytes.Clone(src)
+	for i, token := range tokens {
+		text := plain[token.Span.Start:token.Span.End]
 		switch token.Kind {
-		case cstsyntax.KindString, cstsyntax.KindBytes:
-			text = `"s"`
+		case cstsyntax.KindString, cstsyntax.KindBytes, cstsyntax.KindFString:
+			blankString(text)
 		case cstsyntax.KindInteger, cstsyntax.KindFloat:
-			text = "0"
-		default:
-			if token.Text != "async" && token.Text != "await" {
-				continue
+			fill(text, "0")
+		case cstsyntax.KindSlash:
+			// An operator cannot follow a comma.
+			if i > 0 && tokens[i-1].Kind == cstsyntax.KindComma {
+				fill(text, "")
+				fill(plain[tokens[i-1].Span.Start:tokens[i-1].Span.End], "")
 			}
-			text = "name"
+		default:
+			if token.Text == "async" || token.Text == "await" {
+				fill(text, "name")
+			}
 		}
-		plain = append(plain, src[end:token.Span.Start]...)
-		plain = append(plain, text...)
-		end = token.Span.End
 	}
-	return append(plain, src[end:]...)
+	return plain
+}
+
+// fill replaces text with the shorter value and spaces.
+func fill(text []byte, value string) {
+	for i := copy(text, value); i < len(text); i++ {
+		text[i] = ' '
+	}
+}
+
+// blankString replaces a string literal with one that has only spaces and the
+// same line breaks. The prefix moves to the end, because a space in front of a
+// statement would indent it.
+func blankString(literal []byte) {
+	prefix := max(0, bytes.IndexAny(literal, `"'`))
+	copy(literal, literal[prefix:])
+	fill(literal[len(literal)-prefix:], "")
+	literal = literal[:len(literal)-prefix]
+	quote := 1
+	if len(literal) >= 6 && literal[1] == literal[0] && literal[2] == literal[0] {
+		quote = 3
+	}
+	for i := quote; i < len(literal)-quote; i++ {
+		escape := literal[i] == '\\' && (literal[i+1] == '\n' || literal[i+1] == '\r')
+		switch {
+		case escape && bytes.HasPrefix(literal[i+1:], []byte("\r\n")):
+			i += 2
+		case escape:
+			i++
+		case quote == 3 && (literal[i] == '\n' || literal[i] == '\r'):
+		default:
+			literal[i] = ' '
+		}
+	}
 }
 
 func operatorBindings(file *syntax.File) map[operatorBinding]int {

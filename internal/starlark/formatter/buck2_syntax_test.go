@@ -15,6 +15,7 @@ func TestCSTFormatsBuck2Syntax(t *testing.T) {
 		{"def f(a: list['T'], b: tuple[str, ...]) -> 'T':\n    pass\n", "def f(a: list[\"T\"], b: tuple[str, ...]) -> \"T\":\n    pass\n"},
 		{"def f(a, /, b):\n    pass\n", "def f(a, /, b):\n    pass\n"},
 		{"x = ['b', f'{a}', 'a']\n", "x = [\"b\", f'{a}', \"a\"]\n"},
+		{"def f(a: 'T', /):\n    return not f'{a}'\n", "def f(a: \"T\", /):\n    return not f'{a}'\n"},
 	} {
 		for _, src := range []string{tc.src, tc.want} {
 			got, err := formatter.CST.Format([]byte(src), "x.bzl", filekind.KindBzlBuck)
