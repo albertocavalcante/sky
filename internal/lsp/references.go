@@ -13,6 +13,7 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 )
 
 // handleReferences returns all references to the symbol at the given position.
@@ -128,7 +129,7 @@ func classifyIdents(file *build.File) (decl, skip map[*build.Ident]bool) {
 		}
 	}
 
-	build.Walk(file, func(expr build.Expr, stack []build.Expr) {
+	treewalk.Walk(file, func(expr build.Expr, stack []build.Expr) {
 		var parent build.Expr
 		if len(stack) > 0 {
 			parent = stack[len(stack)-1]
@@ -207,7 +208,7 @@ func targetAt(file *build.File, lines *lineIndex, word string, pos protocol.Posi
 // cursor, or nil.
 func keywordLabelCall(file *build.File, lines *lineIndex, word string, pos protocol.Position) *build.CallExpr {
 	var found *build.CallExpr
-	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
+	treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
 		call, ok := expr.(*build.CallExpr)
 		if !ok || found != nil {
 			return
@@ -501,7 +502,7 @@ func keywordSitesWithForeign(file *build.File, target symbolTarget, newName stri
 		if def != nil {
 			names[def.Name] = true
 		}
-		build.Walk(file, func(expr build.Expr, stack []build.Expr) {
+		treewalk.Walk(file, func(expr build.Expr, stack []build.Expr) {
 			if lambda, ok := expr.(*build.LambdaExpr); ok && expr == fn && !isCallee(lambda, stack) {
 				escapes = true
 			}
@@ -716,13 +717,13 @@ func annotationMentions(file *build.File, names ...string) bool {
 		if annotation == nil {
 			return
 		}
-		build.Walk(annotation, func(expr build.Expr, _ []build.Expr) {
+		treewalk.Walk(annotation, func(expr build.Expr, _ []build.Expr) {
 			if id, ok := expr.(*build.Ident); ok && slices.Contains(names, id.Name) {
 				found = true
 			}
 		})
 	}
-	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
+	treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
 		switch e := expr.(type) {
 		case *build.DefStmt:
 			check(e.Type)

@@ -151,3 +151,42 @@ func TestCachedIncompleteDocumentKeepsFallbacks(t *testing.T) {
 		}
 	}
 }
+
+// Handlers share one cached tree, so none of them may write to it, not even
+// the value a node already holds. Meaningful under -race.
+func TestConcurrentHandlersOnlyReadCachedTree(t *testing.T) {
+	const uri = "file:///race.star"
+	const source = "load(\":m.bzl\", \"foo\", bar = \"baz\")\n\ndef f(x = [1]):\n    y = x\n    return foo(y, bar)\n\nfoo()\n"
+	at := map[string]any{"line": 6, "character": 1}
+	requests := map[string]map[string]any{
+		"textDocument/documentSymbol":      {},
+		"textDocument/foldingRange":        {},
+		"textDocument/documentLink":        {},
+		"textDocument/semanticTokens/full": {},
+		"textDocument/inlayHint":           {"range": map[string]any{"start": at, "end": at}},
+		"textDocument/hover":               {"position": at},
+		"textDocument/definition":          {"position": at},
+		"textDocument/completion":          {"position": at},
+		"textDocument/signatureHelp":       {"position": map[string]any{"line": 6, "character": 4}},
+		"textDocument/references":          {"position": at, "context": map[string]any{"includeDeclaration": true}},
+		"textDocument/prepareRename":       {"position": at},
+		"textDocument/rename":              {"position": map[string]any{"line": 3, "character": 4}, "newName": "renamed"},
+	}
+	for range 10 {
+		s := tabTestServer(t, uri, source)
+		s.initialized = true
+		var wg sync.WaitGroup
+		for method, params := range requests {
+			body := map[string]any{"textDocument": map[string]any{"uri": uri}}
+			for key, value := range params {
+				body[key] = value
+			}
+			wg.Go(func() {
+				if _, err := lspCall(t, s, method, body); err != nil {
+					t.Errorf("%s: %v", method, err)
+				}
+			})
+		}
+		wg.Wait()
+	}
+}

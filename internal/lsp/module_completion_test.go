@@ -377,3 +377,35 @@ func TestBazel9NativeRuleCompletions(t *testing.T) {
 		}
 	}
 }
+
+// A name is offered once, as the innermost binding that the cursor can see.
+func TestCompletionOffersEachNameOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		want          map[string]string // label to detail
+	}{
+		{"tuple assignment", "first, second = 1, 2\nse", map[string]string{"second": "variable"}},
+		{"nested targets", "(sea, [seb, sec]) = v\nse", map[string]string{"sea": "variable", "seb": "variable", "sec": "variable"}},
+		{"reassigned", "value = 1\nvalue = 2\nval", map[string]string{"value": "variable"}},
+		{"reassigned function", "def value():\n    pass\n\nvalue = 2\nval", map[string]string{"value": "variable"}},
+		{"parameter over global", "value = 1\ndef f(value):\n    val", map[string]string{"value": "parameter"}},
+		{"function over builtin", "def len(x):\n    pass\n\nle", map[string]string{"len": "function"}},
+		{"parameter over builtin", "def f(len):\n    le", map[string]string{"len": "parameter"}},
+		{"load over global", "load(\":m.bzl\", \"value\")\ndef f():\n    val", map[string]string{"value": "loaded symbol"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := map[string]string{}
+			for _, item := range complete(t, NewServer(nil), "file:///a.star", tc.content) {
+				if previous, twice := got[item.Label]; twice {
+					t.Errorf("%q offered as %q and %q", item.Label, previous, item.Detail)
+				}
+				got[item.Label] = item.Detail
+			}
+			for label, detail := range tc.want {
+				if got[label] != detail {
+					t.Errorf("%q offered as %q, want %q", label, got[label], detail)
+				}
+			}
+		})
+	}
+}

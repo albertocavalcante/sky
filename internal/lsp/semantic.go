@@ -12,6 +12,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 	"github.com/bazelbuild/buildtools/build"
 )
 
@@ -361,7 +362,7 @@ func collectComments(file *build.File) []SemanticToken {
 		add(end.Comments.Suffix)
 		add(end.Comments.After)
 	}
-	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
+	treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
 		c := expr.Comment()
 		add(c.Before)
 		add(c.Suffix)

@@ -119,6 +119,37 @@ func signatureWith(t *testing.T, name, src string, crlf, nullable bool, newServe
 	return view
 }
 
+// The defaults in a signature are the ones the user wrote, as hover shows them.
+func TestSignatureHelpDefaults(t *testing.T) {
+	long := strings.Repeat("x", 100)
+	for _, tc := range []struct{ name, params, want string }{
+		{"collections", `a=[1, 2], b={"k": 1}, c=-1, d=("x",)`, `a=[1, 2], b={"k": 1}, c=-1, d=("x",)`},
+		{"empty collections", `a=[], b={}, c=()`, `a=[], b={}, c=()`},
+		{"expressions", `a=X.y, b=g(1, k=2), c=1 + 2, d=not Z, e=lambda q: q`, `a=X.y, b=g(1, k=2), c=1 + 2, d=not Z, e=lambda q: q`},
+		{"multiline with a comment", "a=[\n    1,  # one\n    2,\n]", "a=[1, 2]"},
+		{"long value", `a="` + long + `"`, `a="` + long[:hoverDefaultLimit-4] + `...`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			def := "def f(" + tc.params + "):\n    pass\n"
+			got := signatureAt(t, "a.star", def+"f(|", false)
+			if got == nil || got.Label != "f("+tc.want+")" {
+				t.Errorf("signature = %+v, want f(%s)", got, tc.want)
+			}
+			s := tabTestServer(t, "file:///a.star", def)
+			s.initialized = true
+			hover, err := lspCall(t, s, "textDocument/hover", map[string]any{
+				"textDocument": map[string]any{"uri": "file:///a.star"}, "position": map[string]any{"line": 0, "character": 4}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := hover.(*protocol.Hover).Contents.Value.(protocol.MarkupContent).Value
+			if !strings.Contains(text, "def f("+tc.want+")") {
+				t.Errorf("hover = %q, want def f(%s)", text, tc.want)
+			}
+		})
+	}
+}
+
 func TestSignatureHelpActiveParameter(t *testing.T) {
 	for _, tc := range []struct {
 		name, file, src, label, active string

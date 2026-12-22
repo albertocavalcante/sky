@@ -13,6 +13,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
+	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 )
 
 func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, error) {
@@ -103,7 +104,7 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 // A declaration describes the binding, not its value after reassignment.
 func localBindingHover(file *build.File, target build.Expr, word string) string {
 	text := "Local binding `" + word + "`"
-	build.Walk(file, func(node build.Expr, _ []build.Expr) {
+	treewalk.Walk(file, func(node build.Expr, _ []build.Expr) {
 		assign, ok := node.(*build.AssignExpr)
 		if !ok || assign.LHS != target || assign.Op != "=" {
 			return

@@ -6,6 +6,7 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 )
 
 // ExtractFile extracts index data from a parsed build.File.
@@ -124,7 +125,7 @@ func extractLoads(f *build.File, path string) []Load {
 // extractCalls collects named calls at every expression depth in source order.
 func extractCalls(f *build.File, path string) []Call {
 	var calls []Call
-	build.Walk(f, func(expr build.Expr, _ []build.Expr) {
+	treewalk.Walk(f, func(expr build.Expr, _ []build.Expr) {
 		call, ok := expr.(*build.CallExpr)
 		if !ok {
 			return

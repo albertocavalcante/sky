@@ -93,7 +93,8 @@ type documentParseResult struct {
 }
 
 // parse returns an immutable tree owned by this document snapshot. Callers
-// must never edit it. Path is part of the key because positions carry it.
+// must never edit it: walk it with treewalk, because build.Walk writes to load
+// statements. Path is part of the key because positions carry it.
 func (d *Document) parse(path string, kind filekind.Kind) (*build.File, error) {
 	d.cacheMu.Lock()
 	defer d.cacheMu.Unlock()

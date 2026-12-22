@@ -20,6 +20,9 @@ func exprToString(expr syntax.Expr) string {
 	return b.String()
 }
 
+// FormatExpr renders an expression the way generated documentation does.
+func FormatExpr(expr syntax.Expr) string { return exprToString(expr) }
+
 // truncateValue returns the source text of expr, cut to maxValueRunes runes
 // (never inside a UTF-8 sequence) and ended with "..." when it was longer.
 func truncateValue(expr syntax.Expr) string {

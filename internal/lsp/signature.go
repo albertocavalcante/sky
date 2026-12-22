@@ -10,9 +10,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/bazelbuild/buildtools/build"
+	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/docgen"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -663,7 +665,7 @@ func defParam(param build.Expr) (builtins.Param, bool) {
 			return p, false
 		}
 		p.Required = false
-		p.Default = exprToString(pt.RHS)
+		p.Default = signatureDefault(pt.RHS)
 		return p, true
 	case *build.UnaryExpr:
 		if pt.X == nil && pt.Op == "*" {
@@ -681,22 +683,14 @@ func defParam(param build.Expr) (builtins.Param, bool) {
 	return builtins.Param{}, false
 }
 
-// exprToString converts a build.Expr to a string representation for defaults.
-func exprToString(expr build.Expr) string {
-	switch e := expr.(type) {
-	case *build.StringExpr:
-		return fmt.Sprintf("%q", e.Value)
-	case *build.LiteralExpr:
-		return e.Token
-	case *build.Ident:
-		return e.Name
-	case *build.ListExpr:
-		return "[]"
-	case *build.DictExpr:
-		return "{}"
-	default:
+// signatureDefault renders a default value as hover does: on one line, and cut
+// when it is long.
+func signatureDefault(value build.Expr) string {
+	parsed, err := (&syntax.FileOptions{Set: true}).ParseExpr("", build.FormatString(value), 0)
+	if err != nil {
 		return "..."
 	}
+	return hoverDefault(docgen.FormatExpr(parsed))
 }
 
 // keywordOnlyMarker is the name of the bare "*" that ends the positional
