@@ -1,0 +1,42 @@
+---
+import Arrow from './Arrow.astro';
+import Box from './Box.astro';
+import Diagram from './Diagram.astro';
+
+// Source: google/copybara at 3245bfb. README.md for the authoritative repository
+// and the state label; core.workflow in docs/reference.md for the modes.
+---
+
+<Diagram
+	id="copybara-workflows"
+	title="Two Copybara workflows, one for each direction"
+	desc="An export workflow reads the authoritative repository, transforms the files and commits them to the other repository, whose commit message keeps the label GitOrigin-RevId. An import workflow in CHANGE_REQUEST mode takes a pull request from the other repository, transforms it and proposes it to the authoritative repository."
+	wide={[600, 174]}
+	narrow={[280, 333]}
+>
+	<Fragment slot="wide">
+		<Box x={0} y={0} w={142} h={174} title="Source of truth" lines={['the authoritative', 'repository']} />
+		<Box x={458} y={0} w={142} h={174} title="Other repository" lines={['transformed copy,', 'commits carry']} />
+		<text class="d-code" x="470" y="81">GitOrigin-RevId</text>
+		<Box x={190} y={0} w={220} title="Export" tag="Copybara" accent code={'mode = "SQUASH"'} lines={['selects and transforms files']} />
+		<Box x={190} y={99} w={220} title="Import" tag="Copybara" accent code={'mode = "CHANGE_REQUEST"'} lines={['brings back a pull request']} />
+		<Arrow points={[[142, 37.5], [190, 37.5]]} />
+		<Arrow points={[[410, 37.5], [458, 37.5]]} />
+		<Arrow points={[[458, 136.5], [410, 136.5]]} />
+		<Arrow points={[[190, 136.5], [142, 136.5]]} />
+	</Fragment>
+	<Fragment slot="narrow">
+		<Box x={0} y={0} w={280} title="Source of truth" lines={['the authoritative repository']} />
+		<Arrow points={[[66, 56], [66, 96]]} />
+		<Arrow points={[[214, 96], [214, 56]]} />
+		<Box x={0} y={96} w={132} title="Export" accent code="SQUASH" lines={['Copybara selects', 'and transforms', 'files']} />
+		<Box x={148} y={96} w={132} title="Import" accent code="CHANGE_REQUEST" lines={['Copybara brings', 'back a pull', 'request']} />
+		<Arrow points={[[66, 209], [66, 249]]} />
+		<Arrow points={[[214, 249], [214, 209]]} />
+		<Box x={0} y={249} w={280} h={84} title="Other repository" lines={['a transformed copy; its commits carry']} />
+		<text class="d-code" x="12" y="312">GitOrigin-RevId</text>
+	</Fragment>
+	<Fragment slot="caption">
+		A workflow moves code one way, so two directions need two workflows. The label in the commit message is <a href="https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/README.md?plain=1#L30-L32">how Copybara knows</a> what it moved last.
+	</Fragment>
+</Diagram>

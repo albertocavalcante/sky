@@ -4,8 +4,7 @@ description: How Starlark powers Tilt's Kubernetes development workflow
 ---
 
 import { Aside } from '@astrojs/starlight/components';
-
-# Starlark in Tilt
+import TiltUpdate from '../../../components/diagrams/TiltUpdate.astro';
 
 [Tilt](https://tilt.dev/) is a development tool for Kubernetes that uses Starlark through **Tiltfiles** to define local development workflows. It automates building, pushing, and deploying containers with live updates.
 
@@ -19,22 +18,7 @@ Tilt uses [**starlark-go**](https://github.com/google/starlark-go) (`go.starlark
 
 Tilt watches your filesystem, rebuilds containers, and updates running services:
 
-```d2
-direction: right
-
-edit: Edit Code {
-  icon: ../../../assets/icons/edit.svg
-}
-detect: Tilt Detects {
-  icon: ../../../assets/icons/eye.svg
-}
-update: Live Update {
-  icon: ../../../assets/icons/refresh.svg
-}
-
-edit -> detect: file change
-detect -> update: rebuild
-```
+<TiltUpdate />
 
 Tilt monitors source files, Dockerfiles, and K8s manifests, syncing changes to running containers.
 

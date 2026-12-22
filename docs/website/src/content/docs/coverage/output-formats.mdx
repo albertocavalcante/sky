@@ -5,8 +5,6 @@ description: Detailed guide to all coverage output formats - Text, JSON, Cobertu
 
 import { Tabs, TabItem, Aside, Card, CardGrid } from '@astrojs/starlight/components';
 
-# Output Formats
-
 Skytest collects a JSON profile, regardless of the output filename. Skycov converts that profile into any of the five report formats using `-format`. By default, Skytest writes the shared version 2 report format. Consumers expecting the older path-keyed profile can use `--coverage-json-version=1` during migration. Skycov and sky-ci accept both formats.
 
 These commands target the current source build. Follow [Installation](/sky/getting-started/installation/) to build both tools, then collect coverage once:
@@ -333,9 +331,9 @@ skycov -format=html -o coverage.html coverage.json
 - **Dark theme** - Easy on the eyes
 - **Collapsible files** - Click to expand/collapse per-file details
 - **Color-coded badges**:
-  - 🟢 Green: ≥80% coverage
-  - 🟡 Yellow: 50-79% coverage
-  - 🔴 Red: &lt;50% coverage
+  - Green: ≥80% coverage
+  - Yellow: 50-79% coverage
+  - Red: &lt;50% coverage
 - **Per-line hit counts** - See each measured line number and its statement-entry count
 - **No external dependencies** - Single file, works offline
 
@@ -406,10 +404,10 @@ LCOV merging combines hit counts for matching source paths and line numbers. Use
 
 | Feature | Text | JSON | Cobertura | LCOV | HTML |
 |---------|------|------|-----------|------|------|
-| Human readable | ✅ | ❌ | ❌ | ❌ | ✅ |
-| Machine parseable | ❌ | ✅ | ✅ | ✅ | ❌ |
-| CI integration | ❌ | ⚠️ | ✅ | ⚠️ | ❌ |
-| IDE support | ❌ | ❌ | ❌ | ✅ | ❌ |
-| Self-contained | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Function coverage from skytest | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Hit counts | ❌ | ❌ | ✅ | ✅ | ✅ |
+| Human readable | Yes | No | No | No | Yes |
+| Machine parseable | No | Yes | Yes | Yes | No |
+| CI integration | No | Partial | Yes | Partial | No |
+| IDE support | No | No | No | Yes | No |
+| Self-contained | Yes | Yes | Yes | Yes | Yes |
+| Function coverage from skytest | No | No | No | No | No |
+| Hit counts | No | No | Yes | Yes | Yes |

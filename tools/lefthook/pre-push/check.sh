@@ -27,7 +27,7 @@ if (($# >= 2)); then
     git diff-tree -r --no-commit-id --no-renames --name-only -z "$base" "$local_oid" -- >"$paths"
     while IFS= read -r -d '' path; do
       case "$path" in
-        docs/website/* | .github/workflows/docs.yml | .github/actions/setup-d2-verified/*) docs=true ;;
+        docs/website/* | .github/workflows/docs.yml) docs=true ;;
         lefthook.yml | tools/lefthook/*) hooks=true ;;
         docs/* | .github/* | CONTRIBUTING.md) ;;
         *) code=true ;;
@@ -57,9 +57,9 @@ if "$code"; then
   fi
 fi
 if "$docs"; then
-  if ! command -v bun >/dev/null || ! command -v d2 >/dev/null || [[ ! -d docs/website/node_modules ]]; then
-    echo "Docs build deferred to CI: install bun, d2 and website dependencies to build locally."
+  if ! command -v bun >/dev/null || [[ ! -d docs/website/node_modules ]]; then
+    echo "Docs build deferred to CI: install bun and website dependencies to build locally."
   else
-    (cd docs/website && bun run build)
+    (cd docs/website && bun run check && bun run build)
   fi
 fi

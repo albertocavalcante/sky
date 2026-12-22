@@ -1,0 +1,65 @@
+---
+import Arrow from './Arrow.astro';
+import Box from './Box.astro';
+import Diagram from './Diagram.astro';
+
+// Source: facebook/buck2 at 9304051. Stages: docs/concepts/architecture.md,
+// "Execution Model". Edges between targets: gather_deps in
+// app/buck2_configured/src/nodes.rs (configured dependencies) and
+// get_dep_analysis in app/buck2_analysis/src/analysis/calculation.rs (providers).
+const columns = [16, 165, 314, 463];
+const rows = [94, 174, 254, 334];
+// The narrow layout has no room for labels on the arrows between targets, so
+// the boxes of //app name what they use.
+const stages = [
+	{ title: 'Evaluate', lib: 'the BUCK file', app: 'the BUCK file' },
+	{ title: 'Configure', lib: 'its selects', app: 'uses lib target' },
+	{ title: 'Analyze', lib: 'the rule', app: 'uses providers' },
+	{ title: 'Execute', lib: 'its actions', app: 'uses outputs' },
+];
+---
+
+<Diagram
+	id="buck-graph"
+	title="One DICE graph for two Buck2 targets"
+	desc="The target //app depends on the target //lib. Each is evaluated, configured, analyzed and executed in turn. Configuring //app uses the configured //lib. Analyzing //app uses the providers of //lib. Executing //app uses the outputs of //lib. All eight computations are in one graph."
+	wide={[600, 254]}
+	narrow={[280, 374]}
+>
+	<Fragment slot="wide">
+		<rect class="d-group" x="0" y="0" width="600" height="254" />
+		<text class="d-tag" x="16" y="24">One DICE graph</text>
+		<text class="d-code" x="16" y="52">{'//lib'}</text>
+		<text class="d-code" x="16" y="172">{'//app'}</text>
+		{stages.map((stage, i) => (
+			<>
+				<Box x={columns[i]} y={62} w={120} title={stage.title} lines={[stage.lib]} />
+				<Box x={columns[i]} y={182} w={120} title={stage.title} lines={[stage.lib]} />
+				{i > 0 && <Arrow points={[[columns[i] - 29, 90], [columns[i], 90]]} />}
+				{i > 0 && <Arrow points={[[columns[i] - 29, 210], [columns[i], 210]]} />}
+				{i > 0 && <Arrow accent points={[[columns[i] + 20, 118], [columns[i] + 20, 182]]} />}
+			</>
+		))}
+		<text class="d-text" x="195" y="155">configured target</text>
+		<text class="d-text" x="344" y="155">providers</text>
+		<text class="d-text" x="493" y="155">outputs</text>
+	</Fragment>
+	<Fragment slot="narrow">
+		<rect class="d-group" x="0" y="0" width="280" height="374" />
+		<text class="d-tag" x="12" y="24">One DICE graph</text>
+		<text class="d-code" x="12" y="54">{'//lib'}</text>
+		<text class="d-code" x="152" y="54">{'//app'}</text>
+		{stages.map((stage, i) => (
+			<>
+				<Box x={12} y={rows[i] - 28} w={116} title={stage.title} lines={[stage.lib]} />
+				<Box x={152} y={rows[i] - 28} w={116} title={stage.title} lines={[stage.app]} />
+				{i > 0 && <Arrow points={[[36, rows[i] - 52], [36, rows[i] - 28]]} />}
+				{i > 0 && <Arrow points={[[176, rows[i] - 52], [176, rows[i] - 28]]} />}
+				{i > 0 && <Arrow accent points={[[128, rows[i]], [152, rows[i]]]} />}
+			</>
+		))}
+	</Fragment>
+	<Fragment slot="caption">
+		Here <code>{'//app'}</code> depends on <code>{'//lib'}</code>. An arrow goes from a result to the computation that uses it, so <code>{'//app'}</code> waits for the results it needs and not for a whole phase to end.
+	</Fragment>
+</Diagram>

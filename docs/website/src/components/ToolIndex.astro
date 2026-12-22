@@ -1,0 +1,107 @@
+---
+/** The home page's list of tools: what you type, and what it does. */
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+// Each line follows the opening sentence of the page it links to.
+const groups = [
+	{
+		name: 'Check',
+		tools: [
+			['skylint', 'Reports style and correctness problems, and fixes some of them.'],
+			['skyfmt', 'Formats files in a style compatible with Buildifier.'],
+			['skycheck', 'Finds undefined names, unused variables and syntax that the dialect refuses.'],
+		],
+	},
+	{
+		name: 'Test',
+		tools: [
+			['skytest', 'Runs test functions, with assertions built in.'],
+			['skycov', 'Turns coverage data into text, JSON, HTML, Cobertura or LCOV reports.'],
+			['sky-ci', 'Reports skytest results to the CI system it detects.'],
+		],
+	},
+	{
+		name: 'Explore',
+		tools: [
+			['skyquery', 'Finds definitions, loads and calls across a codebase.'],
+			['skydoc', 'Writes Markdown or JSON documentation from docstrings.'],
+			['skyrepl', 'Runs Starlark interactively, with JSON, math and time modules.'],
+		],
+	},
+	{
+		name: 'Edit',
+		tools: [['skyls', 'Gives editors diagnostics, completion, hover and formatting.']],
+	},
+	{
+		name: 'Run',
+		tools: [['sky', 'Runs the other tools, as in sky fmt, and installed plugins.']],
+	},
+];
+---
+
+<div class="tool-index not-content">
+	{
+		groups.map((group) => (
+			<section>
+				<h3>{group.name}</h3>
+				<ul>
+					{group.tools.map(([name, text]) => (
+						<li>
+							<a href={`${base}/tools/${name}/`}>{name}</a>
+							<span>{text}</span>
+						</li>
+					))}
+				</ul>
+			</section>
+		))
+	}
+</div>
+
+<style>
+	.tool-index {
+		margin-top: 1.5rem;
+		border-bottom: 1px solid var(--sl-color-hairline-light);
+	}
+	section {
+		display: grid;
+		gap: 0.5rem 2rem;
+		padding-block: 1.25rem;
+		border-top: 1px solid var(--sl-color-hairline-light);
+	}
+	h3 {
+		color: var(--sl-color-white);
+		font-size: var(--sl-text-lg);
+		font-weight: 600;
+		line-height: 1.75rem;
+	}
+	ul {
+		display: grid;
+		gap: 0.75rem;
+		padding: 0;
+		list-style: none;
+	}
+	li {
+		display: grid;
+		gap: 0 1.5rem;
+	}
+	a {
+		justify-self: start;
+		color: var(--sl-color-text-accent);
+		font-family: var(--__sl-font-mono);
+		line-height: 1.75rem;
+		text-underline-offset: 0.2em;
+	}
+	a:hover {
+		color: var(--sl-color-white);
+	}
+	@media (min-width: 40rem) {
+		li {
+			grid-template-columns: 7rem 1fr;
+		}
+	}
+	@media (min-width: 50rem) {
+		section {
+			grid-template-columns: 9rem 1fr;
+		}
+	}
+</style>

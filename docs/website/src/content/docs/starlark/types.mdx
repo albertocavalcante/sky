@@ -1,11 +1,9 @@
 ---
-title: Type System
+title: Starlark Type System
 description: Starlark type annotations and type checking
 ---
 
 import { Aside } from '@astrojs/starlight/components';
-
-# Starlark Type System
 
 Type annotations are not in the Starlark spec. They are [proposed](https://github.com/bazelbuild/starlark/pull/362), and the proposal is open. starlark-rust and Bazel accept them already, as an [extension](/sky/starlark/implementations/#language-differences), and check them to different degrees. `record` and `enum` exist only in starlark-rust and are not in the spec either.
 
@@ -231,12 +229,12 @@ def create_user_bad(name, age):
 
 | Feature | starlark-rust (Buck2) | starlark-java (Bazel) | starlark-go |
 |---------|----------------------|----------------------|-------------|
-| Basic annotations | ✅ | ✅ In `.bzl` files since Bazel 8.8 | ❌ |
-| Generic types | ✅ | ⚠️ Limited | ❌ |
-| Union types | ✅ | ⚠️ In annotations since Bazel 8.8 | ❌ |
-| `record` type | ✅ | ❌ | ❌ |
-| `enum` type | ✅ | ❌ | ❌ |
-| Static checking | ⚠️ Experimental | ❌ Not in Bazel 9.4 | ❌ |
+| Basic annotations | Yes | Yes, in `.bzl` files since Bazel 8.8 | No |
+| Generic types | Yes | Limited | No |
+| Union types | Yes | In annotations since Bazel 8.8 | No |
+| `record` type | Yes | No | No |
+| `enum` type | Yes | No | No |
+| Static checking | Experimental | Not in Bazel 9.4 | No |
 
 <Aside type="note">
 starlark-go is used by tools like Tilt and Delve. Bazel and Copybara use the Java implementation (starlark-java).

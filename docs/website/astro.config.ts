@@ -5,8 +5,6 @@ import starlightLinksValidator from 'starlight-links-validator';
 // Currently disabled due to gitpkg.vercel.app rate limits (402 error)
 // import starlightSidebarOrphanPages from '@albertocavalcante/starlight-sidebar-orphan-pages';
 import sitemap from '@astrojs/sitemap';
-import d2 from 'astro-d2';
-import tailwindcss from '@tailwindcss/vite';
 import fs from 'node:fs';
 
 // Load TextMate grammars for syntax highlighting
@@ -21,20 +19,7 @@ export default defineConfig({
 	site: 'https://albertocavalcante.github.io',
 	base: '/sky',
 
-	vite: {
-		plugins: [tailwindcss()],
-	},
-
 	integrations: [
-		d2({
-			skipGeneration: process.env.SKIP_D2 === 'true',
-			layout: 'dagre',
-			theme: {
-				default: '0',   // Neutral default for light mode
-				dark: '200',    // Dark Mauve for dark mode
-			},
-			pad: 20,
-		}),
 		sitemap(),
 		starlight({
 			plugins: [
@@ -46,6 +31,8 @@ export default defineConfig({
 			description: 'A comprehensive toolkit for Starlark development',
 			favicon: '/favicon.svg',
 			lastUpdated: true,
+			// src/content/docs/404.md already makes this route.
+			disable404Route: true,
 			defaultLocale: 'root',
 			locales: {
 				root: {
@@ -72,9 +59,6 @@ export default defineConfig({
 					},
 				},
 				styleOverrides: {
-					borderRadius: '0.625rem',
-					codeFontFamily: "'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace",
-					codeFontSize: '0.875rem',
 					codeLineHeight: '1.65',
 				},
 			},

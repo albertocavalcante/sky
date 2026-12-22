@@ -1,0 +1,42 @@
+---
+import Arrow from './Arrow.astro';
+import Box from './Box.astro';
+import Diagram from './Diagram.astro';
+
+// Source: "Evaluation model" in docs/extending/concepts.mdx and the phase
+// entries of docs/reference/glossary.mdx, bazelbuild/bazel at 59391be.
+const glossary =
+	'https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/reference/glossary.mdx?plain=1#L341-L346';
+---
+
+<Diagram
+	id="bazel-phases"
+	title="The three phases of a Bazel build"
+	desc="Loading evaluates BUILD and .bzl files, expands macros and produces the target graph. Analysis calls the rule functions, which declare actions, and produces the action graph. Execution runs the commands that the build needs. Macros run in the loading phase and rule functions in the analysis phase; both are Starlark."
+	wide={[600, 94]}
+	narrow={[280, 317]}
+>
+	<Fragment slot="wide">
+		<Box x={0} y={0} w={152} title="Loading" tag="Starlark" accent code="BUILD, *.bzl" lines={['Reads the files,', 'expands macros']} />
+		<Arrow points={[[152, 47], [224, 47]]} />
+		<text class="d-text" x="186" y="21" text-anchor="middle">target</text>
+		<text class="d-text" x="186" y="37" text-anchor="middle">graph</text>
+		<Box x={224} y={0} w={152} title="Analysis" tag="Starlark" accent code="def _impl(ctx)" lines={['Calls the rules,', 'declares actions']} />
+		<Arrow points={[[376, 47], [448, 47]]} />
+		<text class="d-text" x="410" y="21" text-anchor="middle">action</text>
+		<text class="d-text" x="410" y="37" text-anchor="middle">graph</text>
+		<Box x={448} y={0} w={152} title="Execution" lines={['Runs the commands', 'the build needs:', 'compilers, scripts']} />
+	</Fragment>
+	<Fragment slot="narrow">
+		<Box x={0} y={0} w={280} title="Loading" tag="Starlark" accent code="BUILD, *.bzl" lines={['Reads the files, expands macros']} />
+		<Arrow points={[[24, 75], [24, 121]]} />
+		<text class="d-text" x="38" y="102">target graph</text>
+		<Box x={0} y={121} w={280} title="Analysis" tag="Starlark" accent code="def _impl(ctx)" lines={['Calls the rules, declares actions']} />
+		<Arrow points={[[24, 196], [24, 242]]} />
+		<text class="d-text" x="38" y="223">action graph</text>
+		<Box x={0} y={242} w={280} title="Execution" lines={['Runs the commands the build needs:', 'compilers, scripts']} />
+	</Fragment>
+	<Fragment slot="caption">
+		Your macros run while Bazel loads files, and your rule functions run during analysis. Bazel <a href={glossary}>interleaves</a> these two phases.
+	</Fragment>
+</Diagram>

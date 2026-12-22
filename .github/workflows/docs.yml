@@ -7,13 +7,11 @@ on:
     paths:
       - "docs/website/**"
       - ".github/workflows/docs.yml"
-      - ".github/actions/setup-d2-verified/**"
   # Build-only check (no deploy, no secrets, read-only token), safe for forks.
   pull_request:
     paths:
       - "docs/website/**"
       - ".github/workflows/docs.yml"
-      - ".github/actions/setup-d2-verified/**"
   workflow_dispatch:
 
 permissions:
@@ -36,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 0 # Starlight takes each page's "Last updated" date from git history
           persist-credentials: false
 
       - name: Setup Bun
@@ -44,12 +42,13 @@ jobs:
         with:
           bun-version: "1.5.0" # version the docs build was verified with; bump deliberately
 
-      - name: Setup D2
-        uses: ./.github/actions/setup-d2-verified
-
       - name: Install dependencies
         working-directory: docs/website
         run: bun install --frozen-lockfile
+
+      - name: Check page sources
+        working-directory: docs/website
+        run: bun run check
 
       - name: Build documentation
         working-directory: docs/website

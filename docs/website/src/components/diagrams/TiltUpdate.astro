@@ -1,0 +1,48 @@
+---
+import Arrow from './Arrow.astro';
+import Box from './Box.astro';
+import Diagram from './Diagram.astro';
+
+// Source: docs/live_update_reference.md in tilt-dev/tilt.build at a92f664.
+const reference =
+	'https://github.com/tilt-dev/tilt.build/blob/a92f66435f2fe4ea3bd8d011d7ce158a08cd15fa/docs/live_update_reference.md?plain=1';
+---
+
+<Diagram
+	id="tilt-update"
+	title="What Tilt does when a watched file changes"
+	desc="Tilt compares the changed file with the live_update steps of the image. If the file matches fall_back_on, or no sync path, Tilt builds the image and deploys it again. If it matches a sync path and not fall_back_on, Tilt copies it into the running container and then runs the run steps that apply."
+	wide={[600, 186]}
+	narrow={[280, 309]}
+>
+	<Fragment slot="wide">
+		<Box x={0} y={55.5} w={112} title="Save" lines={['a file that Tilt', 'watches']} />
+		<Arrow points={[[112, 93], [136, 93]]} />
+		<Box x={136} y={55.5} w={114} h={75} title="Compare" lines={['to the steps in']} />
+		<text class="d-code" x="148" y="117.5">live_update</text>
+		<Arrow accent points={[[250, 93], [264, 93], [264, 37.5], [420, 37.5]]} />
+		<text class="d-text" x="274" y="29">matches <tspan class="d-code">sync()</tspan></text>
+		<text class="d-text" x="274" y="56">not <tspan class="d-code">fall_back_on()</tspan></text>
+		<Arrow points={[[250, 93], [264, 93], [264, 148.5], [420, 148.5]]} />
+		<text class="d-code" x="274" y="140">fall_back_on()</text>
+		<text class="d-text" x="274" y="167">or no match</text>
+		<Box x={420} y={0} w={180} title="Live Update" accent lines={['copies the file, then runs', 'the run() steps that apply']} />
+		<Box x={420} y={111} w={180} title="Full rebuild" lines={['builds the image and', 'deploys it again']} />
+	</Fragment>
+	<Fragment slot="narrow">
+		<Box x={0} y={0} w={280} title="Save" lines={['a file that Tilt watches']} />
+		<Arrow points={[[24, 56], [24, 84]]} />
+		<Box x={0} y={84} w={280} title="Compare" lines={['to the steps in live_update']} />
+		<Arrow accent points={[[10, 140], [10, 196]]} />
+		<text class="d-text" x="24" y="164">matches <tspan class="d-code">sync()</tspan></text>
+		<text class="d-text" x="24" y="181">not <tspan class="d-code">fall_back_on()</tspan></text>
+		<Arrow points={[[158, 140], [158, 196]]} />
+		<text class="d-code" x="172" y="164">fall_back_on()</text>
+		<text class="d-text" x="172" y="181">or no match</text>
+		<Box x={0} y={196} w={132} h={113} title="Live Update" accent lines={['copies the file,', 'then runs the', 'run() steps', 'that apply']} />
+		<Box x={148} y={196} w={132} h={113} title="Full rebuild" lines={['builds the image', 'and deploys it', 'again']} />
+	</Fragment>
+	<Fragment slot="caption">
+		The first build is always a full one. After that, the <a href={reference}>steps in <code>live_update</code></a> decide which path a change takes. A <code>run()</code> step with a <code>trigger</code> applies only if a changed file matches the trigger. A change outside the build context of the image does not update it, but a change to the Tiltfile, or to a file it reads, runs the Tiltfile again.
+	</Fragment>
+</Diagram>

@@ -1,11 +1,9 @@
 ---
-title: Implementations
+title: Starlark Implementations
 description: Compare Starlark implementations across Go, Rust, and Java
 ---
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
-
-# Starlark Implementations
 
 Starlark has three major implementations, each with different strengths. This guide helps you choose the right one for your project.
 
@@ -15,15 +13,15 @@ Starlark has three major implementations, each with different strengths. This gu
 |---------|-------------|----------------------|----------------------|
 | **Language** | Go | Rust | Java |
 | **Maintainer** | The Bazel Authors, in Google's GitHub organization ([not an official Google product](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/README.md?plain=1#L243)) | Meta | Bazel team |
-| **Type annotations** | ❌ (a parse error) | ⚠️ Option, off by default, checked at run time; ["highly experimental"](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/docs/types.md?plain=1#L3) | ✅ In `.bzl` files since Bazel 8.8 |
-| **`record` type** | ❌ | ✅ | ❌ |
-| **`enum` type** | ❌ | ✅ | ❌ |
-| **Union types** | ❌ | ✅ | ⚠️ In annotations since Bazel 8.8 |
-| **LSP support** | ❌ | ✅ | ❌ |
-| **DAP debugging** | ❌ | ✅ | ❌ (Bazel has a debug server with [its own protocol](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/starlarkdebug/proto/starlark_debugging.proto)) |
-| **Static analysis** | ⚠️ Limited | ✅ Experimental | ⚠️ A type checker is [in development](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/syntax/TypeChecker.java#L48), not in Bazel 9.4 |
-| **REPL** | ✅ | ✅ | ✅ [In Bazel's source](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/cmd/Main.java) |
-| **Profiling** | ✅ | ✅ | ✅ |
+| **Type annotations** | No (a parse error) | Option, off by default, checked at run time; ["highly experimental"](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/docs/types.md?plain=1#L3) | Yes, in `.bzl` files since Bazel 8.8 |
+| **`record` type** | No | Yes | No |
+| **`enum` type** | No | Yes | No |
+| **Union types** | No | Yes | In annotations since Bazel 8.8 |
+| **LSP support** | No | Yes | No |
+| **DAP debugging** | No | Yes | No (Bazel has a debug server with [its own protocol](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/starlarkdebug/proto/starlark_debugging.proto)) |
+| **Static analysis** | Limited | Experimental | A type checker is [in development](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/syntax/TypeChecker.java#L48), not in Bazel 9.4 |
+| **REPL** | Yes | Yes | Yes, [in Bazel's source](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/cmd/Main.java) |
+| **Profiling** | Yes | Yes | Yes |
 
 ## Language Differences
 

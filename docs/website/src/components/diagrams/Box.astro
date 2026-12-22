@@ -1,0 +1,33 @@
+---
+/** A box with a title, an optional line of code and lines of text, from the top left corner. */
+interface Props {
+	x: number;
+	y: number;
+	w: number;
+	/** Fits the text when left out: 37 + 19 for each line under the title. */
+	h?: number;
+	title: string;
+	code?: string;
+	lines?: string[];
+	/** A short word in the top right corner. Use it to say what the accent means. */
+	tag?: string;
+	accent?: boolean;
+}
+
+const { x, y, w, title, code, lines = [], tag, accent = false } = Astro.props;
+const PAD = 12;
+const FIRST = 23;
+const STEP = 19;
+const rows = [
+	...(code ? [{ text: code, class: 'd-code' }] : []),
+	...lines.map((text) => ({ text, class: 'd-text' })),
+];
+const h = Astro.props.h ?? FIRST + 14 + STEP * rows.length;
+---
+
+<g>
+	<rect class:list={['d-box', { 'd-box-accent': accent }]} x={x} y={y} width={w} height={h} />
+	<text class="d-title" x={x + PAD} y={y + FIRST}>{title}</text>
+	{tag && <text class="d-tag" x={x + w - PAD} y={y + FIRST} text-anchor="end">{tag}</text>}
+	{rows.map((row, i) => <text class={row.class} x={x + PAD} y={y + FIRST + 1 + STEP * (i + 1)}>{row.text}</text>)}
+</g>
