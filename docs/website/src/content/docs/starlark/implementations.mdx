@@ -234,7 +234,7 @@ Bazel's native implementation. Tightly integrated with the Bazel build system.
 
 ### Type System
 
-Bazel is working on static types (Issue [#27370](https://github.com/bazelbuild/bazel/issues/27370)). Bazel accepts annotations in `.bzl` files since 8.8.0. Bazel 9 can also check them [at run time](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L546-L585), with a [separate flag that is off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37). The release candidates of Bazel 10.0 also check [before running](/sky/starlark/types/#bazel-starlark-java), off by default:
+Bazel is working on static types (Issue [#27370](https://github.com/bazelbuild/bazel/issues/27370)). Bazel accepts annotations in `.bzl` files since 8.8.0. Bazel 9 can also check them [at run time](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L546-L585), with a [separate flag that is off by default](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/packages/semantics/FlagConstants.java#L37). The release candidates of Bazel 10.0 can also [check them before running](/sky/starlark/types/#bazel-starlark-java), with another flag that is off by default. An annotated function:
 
 ```starlark
 def join(names: list[str], sep: str) -> str:
