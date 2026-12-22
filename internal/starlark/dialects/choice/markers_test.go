@@ -168,6 +168,29 @@ func TestMarkersIgnoreHome(t *testing.T) {
 	}
 }
 
+// A CI may check out the project into the home directory.
+func TestMarkersInHomeThatIsAWorkTree(t *testing.T) {
+	for _, git := range []string{"home/.git/", "home/.git"} {
+		base := t.TempDir()
+		home := filepath.Join(base, "home")
+		tree(t, base, ".buckconfig", "home/WORKSPACE", "home/p/", git)
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		for _, name := range []string{"home/a.bzl", "home/p/a.bzl"} {
+			if got := explain(t, withMarkers(t, "", table{}, ""), base, name); got != "bazel marker home/WORKSPACE" {
+				t.Errorf("%s: %s: %s", git, name, got)
+			}
+		}
+		// The search still ends there.
+		if err := os.Remove(filepath.Join(home, "WORKSPACE")); err != nil {
+			t.Fatal(err)
+		}
+		if got := explain(t, withMarkers(t, "", table{}, ""), base, "home/a.bzl"); got != "bazel name" {
+			t.Errorf("%s: %s", git, got)
+		}
+	}
+}
+
 // The path as given counts, also through a symlink, as in an editor.
 func TestMarkersThroughSymlink(t *testing.T) {
 	base := t.TempDir()

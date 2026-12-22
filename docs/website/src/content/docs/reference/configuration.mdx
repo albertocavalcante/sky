@@ -207,7 +207,8 @@ each directory above, and the first directory with one of them decides:
 - The search ends with the root of the Git repository, which is the first directory with a
   `.git`. So a submodule needs a project file of its own.
 - Sky does not look into your home directory, where a `.buckconfig` holds personal
-  settings, nor into the root directory of the file system.
+  settings, nor into the root directory of the file system. If the home directory is itself
+  the root of a Git repository, as in some CI systems, it counts like any other.
 - Only the existence of these files counts. Sky does not read them, and a directory of that
   name does not count.
 - The path as you give it counts, also when a directory on it is a symbolic link.

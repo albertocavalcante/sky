@@ -30,8 +30,8 @@ func IsMarkerName(name string) bool {
 //
 // The search goes up from the directory, which need not exist, and the nearest
 // directory with a marker decides. It ends with the root of a Git work tree. It
-// looks neither into the home directory, where a .buckconfig is a personal setting,
-// nor into the root of the file system.
+// does not look into the root of the file system, nor into the home directory, where a
+// .buckconfig is a personal setting, unless that is a work tree itself, as in some CI.
 type Markers struct {
 	home os.FileInfo // or nil
 
@@ -73,13 +73,15 @@ func (m *Markers) nearest(dir string) []found {
 		}
 		passed = append(passed, dir)
 		parent := filepath.Dir(dir)
-		if parent == dir || m.isHome(dir) {
+		_, err := os.Lstat(filepath.Join(dir, ".git"))
+		workTree := err == nil
+		if parent == dir || !workTree && m.isHome(dir) {
 			break
 		}
 		if answer = markersIn(dir); len(answer) > 0 {
 			break
 		}
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		if workTree {
 			break
 		}
 		dir = parent
