@@ -156,9 +156,9 @@ var buck2Types = []string{
 var buck2Environments = map[filekind.Kind]builtins.Environment{
 	filekind.KindBUCK: {Openness: builtins.OpenCallees, Names: buck2Globals, Buck2Escapes: true},
 	// A .bzl file that the user says is Buck2's. No file name leads here.
-	filekind.KindBzl: {Openness: builtins.Open, Names: slices.Concat(buck2Globals, buck2Types), Buck2Escapes: true, Types: builtins.ResolvedTypes},
+	filekind.KindBzl: {Openness: builtins.Open, Names: slices.Concat(buck2Globals, buck2Types), Buck2Escapes: true, TopLevelControl: true, Types: builtins.ResolvedTypes},
 	// BXL files add the BXL API.
-	filekind.KindBzlBuck: {Openness: builtins.Open, Buck2Escapes: true, Types: builtins.ResolvedTypes, Names: slices.Concat(buck2Globals, buck2Types, []string{
+	filekind.KindBzlBuck: {Openness: builtins.Open, Buck2Escapes: true, TopLevelControl: true, Types: builtins.ResolvedTypes, Names: slices.Concat(buck2Globals, buck2Types, []string{
 		"bxl", "bxl_main", "cli_args", "ctarget_set", "fail_no_stacktrace",
 		"get_path_without_materialization", "get_paths_without_materialization",
 		"now", "utarget_set",
