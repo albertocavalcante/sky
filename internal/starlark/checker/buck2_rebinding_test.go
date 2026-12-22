@@ -88,6 +88,7 @@ func TestReplacedLoads(t *testing.T) {
 		load + "def X():\n    return 1\nX()\n":           first,
 		load + "X = 1\ndef f():\n    return X\nf()\n":    first,
 		load + "X = 1\nX += X\n":                         first,
+		load + "X = 1\nprint(X)\nX = 2\n":                first,
 		load + load + "print(X)\n":                       first,
 		load + load + "X = 1\nprint(X)\n":                {first[0], `2:17 warning unused: loaded symbol "X" is never used`},
 		"load(\":a.bzl\", \"X\", X = \"Y\")\nprint(X)\n": first,
@@ -118,7 +119,7 @@ func TestReplacedLoads(t *testing.T) {
 				t.Errorf("%s: %q: got %q, want %q", kind, src, got, want)
 			}
 		}
-		// Bazel refuses the second binding, so nothing changes there.
+		// Bazel's .bzl files refuse the second binding, so nothing changes there.
 		opts := OptionsFor(predeclared.Provider{}, "bazel", filekind.KindBzl)
 		opts.ReportUnused = true
 		for _, got := range check(t, opts, src) {
