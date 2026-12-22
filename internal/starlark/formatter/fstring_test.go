@@ -31,10 +31,15 @@ func TestCSTFStrings(t *testing.T) {
 // The CST parser ends an f-string in single quotes at a line break, also inside the
 // braces, so it can take the rest for code. Then the engine must refuse the file.
 func TestCSTRefusesToChangeFStrings(t *testing.T) {
-	for _, kind := range []filekind.Kind{filekind.KindBzl, filekind.KindBUCK, filekind.KindBzlBuck} {
-		got, err := formatter.CST.Format([]byte("x(f'{ fr'{ a # }\n}'!=1}a !'  )\n"), "a.bzl", kind)
-		if !errors.Is(err, formatter.ErrInvalidFormattedOutput) {
-			t.Errorf("%s: got %q (%v)", kind, got, err)
+	for _, src := range []string{
+		"x(f'{ fr'{ a # }\n}'!=1}a !'  )\n",
+		"x(  f'{ (a\n) # }\n}'  )\n", // the output has as many f-strings
+	} {
+		for _, kind := range []filekind.Kind{filekind.KindBzl, filekind.KindBUCK, filekind.KindBzlBuck} {
+			got, err := formatter.CST.Format([]byte(src), "a.bzl", kind)
+			if !errors.Is(err, formatter.ErrInvalidFormattedOutput) {
+				t.Errorf("%s: %q: got %q (%v)", kind, src, got, err)
+			}
 		}
 	}
 }

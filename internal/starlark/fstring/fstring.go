@@ -53,6 +53,13 @@ type File struct {
 	FStrings []Literal
 
 	calls map[place]bool // the start of each call
+	ends  map[place]end  // of the fields: the "," or "]" that Src has for each
+}
+
+// end is where the expression of a field ends.
+type end struct {
+	pos  syntax.Position // of char
+	char byte            // "}" or "!"
 }
 
 type place struct{ line, col int32 }
@@ -71,7 +78,7 @@ func rewrite(filename string, src []byte) (*File, []Literal, error) {
 	if !bytes.Contains(src, []byte(`f"`)) && !bytes.Contains(src, []byte(`f'`)) && !bytes.Contains(src, []byte(`fr"`)) && !bytes.Contains(src, []byte(`fr'`)) {
 		return &File{Src: src}, nil, nil
 	}
-	s := &scanner{filename: filename, src: src, line: 1, col: 1, calls: make(map[place]bool)}
+	s := &scanner{filename: filename, src: src, line: 1, col: 1, calls: make(map[place]bool), ends: make(map[place]end)}
 	s.code(false)
 	if s.err != nil {
 		return nil, s.literals, s.err
@@ -80,7 +87,7 @@ func rewrite(filename string, src []byte) (*File, []Literal, error) {
 		return &File{Src: src}, nil, nil
 	}
 	s.keep(len(src))
-	return &File{Src: s.out, FStrings: s.literals, calls: s.calls}, s.literals, nil
+	return &File{Src: s.out, FStrings: s.literals, calls: s.calls, ends: s.ends}, s.literals, nil
 }
 
 // IsFString reports whether an f-string starts at a position.
@@ -95,6 +102,14 @@ func (file *File) Restore(f *syntax.File) error {
 	left := maps.Clone(file.calls)
 	var wrong error
 	syntax.Walk(f, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.AssignStmt:
+			wrong = cmp.Or(wrong, file.assigned(n.LHS))
+		case *syntax.ForStmt:
+			wrong = cmp.Or(wrong, file.assigned(n.Vars))
+		case *syntax.ForClause:
+			wrong = cmp.Or(wrong, file.assigned(n.Vars))
+		}
 		call, ok := n.(*syntax.CallExpr)
 		if !ok {
 			return true
@@ -107,11 +122,6 @@ func (file *File) Restore(f *syntax.File) error {
 			return true
 		}
 		delete(left, placeOf(id.NamePos))
-		if len(call.Args) == 1 {
-			if c, ok := call.Args[0].(*syntax.Comprehension); ok && wrong == nil {
-				wrong = syntax.Error{Pos: c.Clauses[0].(*syntax.ForClause).For, Msg: "got for, want '}' of the f-string"}
-			}
-		}
 		call.Fn = &syntax.Literal{Token: syntax.STRING, TokenPos: id.NamePos, Raw: `""`, Value: ""}
 		return true
 	})
@@ -126,6 +136,29 @@ func (file *File) Restore(f *syntax.File) error {
 	})
 	filename := f.Path
 	return syntax.Error{Pos: syntax.MakePosition(&filename, first.line, first.col), Msg: notHere}
+}
+
+// assigned returns an error for the first f-string that gets a value in target.
+func (file *File) assigned(target syntax.Expr) error {
+	var parts []syntax.Expr
+	switch t := target.(type) {
+	case *syntax.ParenExpr:
+		parts = []syntax.Expr{t.X}
+	case *syntax.TupleExpr:
+		parts = t.List
+	case *syntax.ListExpr:
+		parts = t.List
+	case *syntax.CallExpr:
+		if id, ok := t.Fn.(*syntax.Ident); ok && file.IsFString(id.NamePos) {
+			return syntax.Error{Pos: id.NamePos, Msg: "can't assign to an f-string"}
+		}
+	}
+	for _, part := range parts {
+		if err := file.assigned(part); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const notHere = "an f-string is not allowed here"
@@ -143,6 +176,13 @@ func (file *File) Explain(err error) error {
 			// The error is about "f" or "fr", or the "(" behind it.
 			e.Pos.Col -= prefix
 			e.Msg = notHere
+			return e
+		}
+	}
+	if end, ok := file.ends[at]; ok {
+		_, want, found := strings.Cut(e.Msg, ", want ")
+		if found && (strings.HasPrefix(e.Msg, "got ','") || strings.HasPrefix(e.Msg, "got ']'")) {
+			e.Pos, e.Msg = end.pos, "got '"+string(end.char)+"' of the f-string, want "+want
 			return e
 		}
 	}
@@ -169,6 +209,7 @@ type scanner struct {
 	depth    int // of f-strings
 	literals []Literal
 	calls    map[place]bool
+	ends     map[place]end
 	err      error
 }
 
@@ -232,9 +273,7 @@ func (s *scanner) code(field bool) bool {
 	for s.pos < len(s.src) && s.err == nil {
 		switch c := s.src[s.pos]; {
 		case c == '#':
-			for s.pos < len(s.src) && s.src[s.pos] != '\n' && s.src[s.pos] != '\r' {
-				s.pos++
-			}
+			s.skipComment()
 		case c == '"' || c == '\'':
 			if !s.skipString() {
 				return false
@@ -249,6 +288,10 @@ func (s *scanner) code(field bool) bool {
 				s.pos += size
 			}
 			word := string(s.src[start:s.pos])
+			if word == "for" && field && depth == 0 {
+				s.fail(start, "got for, want '}' of the f-string")
+				return false
+			}
 			if quote := s.byteAt(s.pos); (quote == '"' || quote == '\'') && (word == "f" || word == "fr") {
 				s.literal(start)
 			}
@@ -324,6 +367,7 @@ func (s *scanner) literal(start int) {
 	s.pos += len(quotes)
 
 	fields := 0
+	var last end
 	text := []byte(quotes) // a string with the text around the fields
 	for part := s.pos; ; {
 		if s.pos >= len(s.src) || s.src[s.pos] == '\n' && len(quotes) == 1 {
@@ -348,13 +392,14 @@ func (s *scanner) literal(start int) {
 			}
 			s.pos += len(quotes)
 			if fields > 0 {
+				s.ends[placeOf(s.position())] = last
 				s.write("]") // for the "}" or "!" behind the last expression
 			}
 			s.blank(s.pos - 1)
 			s.write(")")
 			if s.depth == 1 {
-				last := &s.literals[len(s.literals)-1]
-				last.End, last.EndPos = s.pos, s.position()
+				l := &s.literals[len(s.literals)-1]
+				l.End, l.EndPos = s.pos, s.position()
 			}
 			return
 		case (c == '{' || c == '}') && s.byteAt(s.pos+1) == c:
@@ -369,10 +414,11 @@ func (s *scanner) literal(start int) {
 			if fields == 0 {
 				s.write("[")
 			} else {
+				s.ends[placeOf(brace)] = last
 				s.write(",")
 			}
 			fields++
-			if !s.field(brace) {
+			if last = s.field(brace); s.err != nil {
 				return
 			}
 			part = s.pos
@@ -383,29 +429,55 @@ func (s *scanner) literal(start int) {
 }
 
 // field copies the expression between "{" and "}", without a conversion such as
-// "!r", and moves pos behind the "}". It reports whether all is well.
-func (s *scanner) field(brace syntax.Position) bool {
+// "!r", and moves pos behind the "}". It returns the end of the expression.
+func (s *scanner) field(brace syntax.Position) end {
 	s.pos++
 	start := s.pos
 	if !s.code(true) {
 		s.failAt(brace, "the '{' of the f-string has no '}'")
-		return false
+		return end{}
 	}
 	if len(bytes.TrimSpace(s.src[start:s.pos])) == 0 {
 		s.failAt(brace, "no expression between '{' and '}' of the f-string")
-		return false
+		return end{}
 	}
 	s.keep(s.pos)
-	if s.src[s.pos] == '!' {
-		conversion, _, ok := bytes.Cut(s.src[s.pos+1:], []byte("}"))
-		if name := string(bytes.TrimSpace(conversion)); !ok || name != "s" && name != "r" {
-			s.fail(s.pos, "want 's' or 'r' and '}' behind the '!' of the f-string")
-			return false
+	last := end{s.position(), s.src[s.pos]}
+	if last.char == '!' {
+		s.pos++
+		s.skipBlank()
+		name := s.byteAt(s.pos)
+		s.pos++
+		s.skipBlank()
+		if name != 's' && name != 'r' || s.byteAt(s.pos) != '}' {
+			s.failAt(last.pos, "want 's' or 'r' and '}' behind the '!' of the f-string")
+			return end{}
 		}
-		s.pos += 1 + len(conversion)
 	}
 	s.pos++
-	return true
+	return last
+}
+
+// skipBlank skips blanks, line breaks and comments in a field.
+func (s *scanner) skipBlank() {
+	for s.pos < len(s.src) {
+		switch rest := s.src[s.pos:]; {
+		case rest[0] == ' ' || rest[0] == '\t' || rest[0] == '\r' || rest[0] == '\n':
+			s.pos++
+		case bytes.HasPrefix(rest, []byte("\\\n")) || bytes.HasPrefix(rest, []byte("\\\r\n")):
+			s.pos += 2
+		case rest[0] == '#':
+			s.skipComment()
+		default:
+			return
+		}
+	}
+}
+
+func (s *scanner) skipComment() {
+	for s.pos < len(s.src) && s.src[s.pos] != '\n' && s.src[s.pos] != '\r' {
+		s.pos++
+	}
 }
 
 // failAt reports an error at a position.

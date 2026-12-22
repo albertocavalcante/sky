@@ -15,26 +15,28 @@ import (
 
 func TestRewrite(t *testing.T) {
 	for src, want := range map[string]string{
-		`f""`:                      `f()`,
-		`f"abc"`:                   `f(   )`,
-		`f"{x}"`:                   `f([x])`,
-		`f"a {b} c {d}"`:           `f(  [b    ,d])`,
-		`f'{x}{y}'`:                `f([x ,y])`,
-		`fr"\d{x}\"{y}"`:           `fr(  [x   ,y])`,
-		`f"é{x}é"; y`:              `f( [x] ); y`,
-		`f"{{}}{x}{{"`:             `f(    [x]  )`,
-		`f"{x!r}{ y ! s }"`:        `f([x   , y ]    )`,
-		`f"{x != y!s}"`:            `f([x != y]  )`,
-		"f\"\"\"a\n{x}\r\nb\"\"\"": "f(   \n[x]\r\n   )",
-		`f"{d["k"]}{f"{x}"}"`:      `f([d["k"] ,f([x])])`,
-		"f\"{\n  x # }\n}\"":       "f([\n  x # }\n])",
-		`f"{ {"a": 1}["a"] }"`:     `f([ {"a": 1}["a"] ])`,
-		`f"{lambda x: x}"`:         `f([lambda x: x])`,
-		`# f"{"`:                   `# f"{"`,
-		`"f'{x}'" + 'f"'`:          `"f'{x}'" + 'f"'`,
-		`rf"{x}" + bf"{x}"`:        `rf"{x}" + bf"{x}"`,
-		`xf"{x}" + f`:              `xf"{x}" + f`,
-		`r"\" f'{x}'"`:             `r"\" f'{x}'"`,
+		`f""`:                       `f()`,
+		`f"abc"`:                    `f(   )`,
+		`f"{x}"`:                    `f([x])`,
+		`f"a {b} c {d}"`:            `f(  [b    ,d])`,
+		`f'{x}{y}'`:                 `f([x ,y])`,
+		`fr"\d{x}\"{y}"`:            `fr(  [x   ,y])`,
+		`f"é{x}é"; y`:               `f( [x] ); y`,
+		`f"{{}}{x}{{"`:              `f(    [x]  )`,
+		`f"{x!r}{ y ! s }"`:         `f([x   , y ]    )`,
+		`f"{x != y!s}"`:             `f([x != y]  )`,
+		"f\"\"\"a\n{x}\r\nb\"\"\"":  "f(   \n[x]\r\n   )",
+		`f"{d["k"]}{f"{x}"}"`:       `f([d["k"] ,f([x])])`,
+		"f\"{x!r # c}\n}\"":         "f([x]      \n )",
+		"f\"{x! # c}\n s\\\n}{y}\"": "f([x      \n   \n ,y])",
+		"f\"{\n  x # }\n}\"":        "f([\n  x # }\n])",
+		`f"{ {"a": 1}["a"] }"`:      `f([ {"a": 1}["a"] ])`,
+		`f"{lambda x: x}"`:          `f([lambda x: x])`,
+		`# f"{"`:                    `# f"{"`,
+		`"f'{x}'" + 'f"'`:           `"f'{x}'" + 'f"'`,
+		`rf"{x}" + bf"{x}"`:         `rf"{x}" + bf"{x}"`,
+		`xf"{x}" + f`:               `xf"{x}" + f`,
+		`r"\" f'{x}'"`:              `r"\" f'{x}'"`,
 	} {
 		file, err := fstring.Rewrite("a", []byte(src))
 		if err != nil {
@@ -42,7 +44,7 @@ func TestRewrite(t *testing.T) {
 			continue
 		}
 		if string(file.Src) != want {
-			t.Errorf("%s: got %s, want %s", src, file.Src, want)
+			t.Errorf("%q: got %q, want %q", src, file.Src, want)
 		}
 	}
 }
@@ -91,34 +93,46 @@ func TestNamesInFStrings(t *testing.T) {
 
 func TestErrors(t *testing.T) {
 	for src, want := range map[string]string{
-		"x = f\"{y":               "a:1:7: the '{' of the f-string has no '}'",
-		"x = f\"{y\"":             "a:1:7: the '{' of the f-string has no '}'",
-		"x = f\"{y\n\"":           "a:1:7: the '{' of the f-string has no '}'",
-		"x = f\"a":                "a:1:5: unfinished f-string",
-		"x = f\"a\n\"":            "a:1:5: unfinished f-string",
-		"x = f\"}\"":              "a:1:7: single '}' in an f-string, use '}}' for the character",
-		"x = f\"{}\"":             "a:1:7: no expression between '{' and '}' of the f-string",
-		"x = f\"{ }\"":            "a:1:7: no expression between '{' and '}' of the f-string",
-		"x = f\"{y, z}\"":         "a:1:9: got ',', want '}' of the f-string",
-		"x = f\"{y,}\"":           "a:1:9: got ',', want '}' of the f-string",
-		"x = f\"{y z}\"":          "a:1:11: got identifier in an f-string",
-		"x = f\"{y:>3}\"":         "a:1:10: got ':' in an f-string",
-		"x = f\"{y=}\"":           "a:1:10: got '=' in an f-string",
-		"x = f\"{*y}\"":           "a:1:8: got '*', want primary expression",
-		"x = f\"{y for y in z}\"": "a:1:10: got for, want '}' of the f-string",
-		"x = f\"{y)}\"":           "a:1:9: got ')', want '}' of the f-string",
-		"x = f\"{(y}\"":           "a:1:7: the '{' of the f-string has no '}'",
-		"x = f\"{y!}\"":           "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
-		"x = f\"{y!a}\"":          "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
-		"x = f\"{y!r:3}\"":        "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
-		"x = f\"{y!r\"":           "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
-		"x = f\"\\400\"":          "a:1:5: non-ASCII octal escape \\400 (use \\u0100 for the UTF-8 encoding of U+0100)",
-		"x = f\"\\x{y}41\"":       "a:1:5: invalid escape sequence \\x{4",
-		"x f\"{y}\"":              "a:1:3: an f-string is not allowed here",
-		"f\"{x}\" \"a\"":          "a:1:11: got string literal, want newline",
-		"x.f\"{y}\"":              "a:1:3: an f-string is not allowed here",
-		"def f\"a\": pass":        "a:1:5: an f-string is not allowed here",
-		"load(\"a\", f\"b\")":     "a:1:11: an f-string is not allowed here",
+		"x = f\"{y":                  "a:1:7: the '{' of the f-string has no '}'",
+		"x = f\"{y\"":                "a:1:7: the '{' of the f-string has no '}'",
+		"x = f\"{y\n\"":              "a:1:7: the '{' of the f-string has no '}'",
+		"x = f\"a":                   "a:1:5: unfinished f-string",
+		"x = f\"a\n\"":               "a:1:5: unfinished f-string",
+		"x = f\"}\"":                 "a:1:7: single '}' in an f-string, use '}}' for the character",
+		"x = f\"{}\"":                "a:1:7: no expression between '{' and '}' of the f-string",
+		"x = f\"{ }\"":               "a:1:7: no expression between '{' and '}' of the f-string",
+		"x = f\"{y, z}\"":            "a:1:9: got ',', want '}' of the f-string",
+		"x = f\"{y,}\"":              "a:1:9: got ',', want '}' of the f-string",
+		"x = f\"{y z}\"":             "a:1:11: got identifier in an f-string",
+		"x = f\"{y:>3}\"":            "a:1:10: got ':' in an f-string",
+		"x = f\"{y=}\"":              "a:1:10: got '=' in an f-string",
+		"x = f\"{*y}\"":              "a:1:8: got '*', want primary expression",
+		"x = f\"{y for y in z}\"":    "a:1:10: got for, want '}' of the f-string",
+		"x = f\"{y)}\"":              "a:1:9: got ')', want '}' of the f-string",
+		"x = f\"{(y}\"":              "a:1:7: the '{' of the f-string has no '}'",
+		"x = f\"{y!}\"":              "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
+		"x = f\"{y!a}\"":             "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
+		"x = f\"{y!r:3}\"":           "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
+		"x = f\"{y!r\"":              "a:1:9: want 's' or 'r' and '}' behind the '!' of the f-string",
+		"x = f\"{1 +}\"":             "a:1:11: got '}' of the f-string, want primary expression",
+		"x = f\"{1 +}é {2}\"":        "a:1:11: got '}' of the f-string, want primary expression",
+		"x = f\"{1 + !r }{2}\"":      "a:1:12: got '!' of the f-string, want primary expression",
+		"x = f\"{not}\"":             "a:1:11: got '}' of the f-string, want primary expression",
+		"x = f\"{y for y in z}{2}\"": "a:1:10: got for, want '}' of the f-string",
+		"x = f\"{f\"{1 +}\"}\"":      "a:1:14: got '}' of the f-string, want primary expression",
+		"x = f\"{[1 +]}\"":           "a:1:12: got ']', want primary expression",
+		"f\"a\" = 1":                 "a:1:1: can't assign to an f-string",
+		"f\"a\" += 1":                "a:1:1: can't assign to an f-string",
+		"x, (y, [f\"a\"]) = z":       "a:1:9: can't assign to an f-string",
+		"for f\"{x}\" in y: pass":    "a:1:5: can't assign to an f-string",
+		"x = [y for f\"a\" in z]":    "a:1:12: can't assign to an f-string",
+		"x = f\"\\400\"":             "a:1:5: non-ASCII octal escape \\400 (use \\u0100 for the UTF-8 encoding of U+0100)",
+		"x = f\"\\x{y}41\"":          "a:1:5: invalid escape sequence \\x{4",
+		"x f\"{y}\"":                 "a:1:3: an f-string is not allowed here",
+		"f\"{x}\" \"a\"":             "a:1:11: got string literal, want newline",
+		"x.f\"{y}\"":                 "a:1:3: an f-string is not allowed here",
+		"def f\"a\": pass":           "a:1:5: an f-string is not allowed here",
+		"load(\"a\", f\"b\")":        "a:1:11: an f-string is not allowed here",
 	} {
 		_, err := parse(src + "\n")
 		if err == nil || err.Error() != want {
@@ -209,7 +223,7 @@ func (p *printer) fstring(depth int) {
 		p.pick(" ", "\n") // "{{" is no field
 		p.expr(depth - 1)
 		p.pick("", " ", " # }\n", " if 1 else 2", "!=1")
-		p.pick("", "", "!r", "! s\n")
+		p.pick("", "", "!r", "! s\n", "!r # }\n", "! # \"\n s")
 		p.print("}")
 	}
 	p.print(quote)
