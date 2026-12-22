@@ -95,6 +95,21 @@ Buck2 and Tilt.
 - In messages, "not in the Starlark spec" and "Bazel does not support this"
   are different statements. Use the one that is true.
 
+## Check every fact in the docs
+
+Each fact in the docs about Starlark, an implementation or a host needs a
+primary source or a run.
+
+- A primary source is the spec, source code at a fixed commit or tag, or
+  official documentation. Link it beside the fact if a reader could doubt it.
+  Memory, blogs and other pages of these docs are not sources.
+- For a run, say the version and the options. Code samples must run, or say
+  why they do not. A sample that needs an extension says so.
+- "Option" is half a fact: also say the default.
+- An empty search, a 404 or a failed download is not evidence that something
+  does not exist.
+- Say what is not verified, or leave it out. Give no number without its source.
+
 ## READ BEFORE ACTING
 
 | IF task involves...           | THEN read                       |

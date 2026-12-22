@@ -122,16 +122,16 @@ Rename, references, and code actions are experimental.
 }
 ```
 
-**Neovim (nvim-lspconfig):**
+**Neovim (0.11 or later):**
 
 ```lua
--- Custom LSP setup (skyls is not yet in lspconfig defaults)
-vim.lsp.start({
-  name = 'skyls',
+-- nvim-lspconfig has no entry for skyls (checked 2026-12-22)
+vim.lsp.config('skyls', {
   cmd = { 'skyls' },
-  filetypes = { 'star', 'bzl', 'starlark' },
-  root_dir = vim.fs.dirname(vim.fs.find({'WORKSPACE', 'MODULE.bazel', '.git'}, { upward = true })[1]),
+  filetypes = { 'bzl', 'starlark', 'tiltfile' },
+  root_markers = { 'WORKSPACE', 'WORKSPACE.bazel', 'MODULE.bazel', '.buckconfig', 'Tiltfile', '.git' },
 })
+vim.lsp.enable('skyls')
 ```
 
 ## Plugin System
@@ -201,7 +201,7 @@ go build ./cmd/sky
 # Fat binary with all tools embedded
 go build -tags=sky_full ./cmd/sky
 
-# Cross-compile for all platforms
+# Cross-compile for Linux (amd64, arm64), macOS (arm64) and Windows (amd64)
 just dist-all
 ```
 

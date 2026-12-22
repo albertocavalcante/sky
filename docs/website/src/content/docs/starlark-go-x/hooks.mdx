@@ -26,7 +26,7 @@ type Thread struct {
 }
 ```
 
-All hooks default to `nil` (disabled). When `nil`, there is no runtime overhead beyond a pointer comparison.
+All hooks default to `nil` (disabled). A hook that is `nil` costs one pointer comparison at each place that could call it.
 
 ---
 
@@ -84,12 +84,13 @@ OnBranch func(fn *Function, pc uint32, taken bool)
 **Parameters**:
 - `fn` - The Starlark function currently executing
 - `pc` - Program counter of the CJMP instruction
-- `taken` - `true` if condition was truthy (branch taken), `false` if falsy (fell through)
+- `taken` - `true` if condition was truthy (branch taken), `false` if falsy (fell through). For `if not x` it reports `x`, because the compiler removes the `not`
 
 **When Called**: After each conditional jump (CJMP) instruction.
 
 **Constructs That Fire OnBranch**:
 - `if` / `elif` conditions
+- `while` conditions, if the host allows `while` (an extension of starlark-go, off by default)
 - `and` operator (short-circuit)
 - `or` operator (short-circuit)
 - Ternary expression `x if cond else y`
@@ -179,9 +180,9 @@ OnFunctionExit func(fn *Function, result Value)
 
 **Parameters**:
 - `fn` - The Starlark function exiting
-- `result` - The return value (may be `nil` if function raised an error)
+- `result` - The return value, which is `None` for a function without `return`. It is `nil` only if the function did not finish because of an error or a panic
 
-**When Called**: When the function returns (via `return` statement or falling off end).
+**When Called**: When the function ends: by `return`, at its end, or after an error or a panic.
 
 **Example - Profiling**:
 ```go
@@ -211,7 +212,7 @@ thread := &starlark.Thread{
         if result != nil {
             fmt.Printf("%s returned %s\n", fn.Name(), result.String())
         } else {
-            fmt.Printf("%s returned (error or None)\n", fn.Name())
+            fmt.Printf("%s did not finish\n", fn.Name())
         }
     },
 }
@@ -239,7 +240,7 @@ OnIteration func(fn *Function, pc uint32, continued bool)
 ```go
 type LoopHit struct {
     Iterations int  // Number of times loop continued
-    Exits      int  // Number of times loop exited (always 1 per loop execution)
+    Exits      int  // Number of times loop exited (0 if it ends with break or return)
 }
 loops := make(map[string]map[int32]*LoopHit)
 
@@ -275,6 +276,9 @@ thread := &starlark.Thread{
 
 // Multiple iterations: for x in [1, 2, 3]: ...
 // OnIteration fires 3x continued=true, then 1x continued=false
+
+// Loop with break: for x in [1, 2, 3]: break
+// OnIteration fires once with continued=true
 ```
 
 ---
@@ -315,6 +319,7 @@ import (
     "sync"
 
     "go.starlark.net/starlark"
+    "go.starlark.net/syntax"
 )
 
 type Coverage struct {
@@ -404,7 +409,9 @@ for i in [1, 2, 3]:
     print(greet("World" if i > 1 else ""))
 `
 
-    _, err := starlark.ExecFile(thread, "example.star", src, nil)
+    // The loop in src is at top level, which is an error in the Starlark spec.
+    opts := &syntax.FileOptions{TopLevelControl: true}
+    _, err := starlark.ExecFileOptions(opts, thread, "example.star", src, nil)
     if err != nil {
         fmt.Printf("Error: %v\n", err)
     }

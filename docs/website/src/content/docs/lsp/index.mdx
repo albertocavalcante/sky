@@ -74,60 +74,29 @@ add its absolute path to your `settings.json`:
 
 Open a `.star` or `.sky` file to activate the extension.
 
-### Neovim (nvim-lspconfig)
+### Neovim
 
-Add to your Neovim configuration:
+This needs Neovim 0.11 or later, and no plugin. Add to your `init.lua`:
 
 ```lua
--- lua/plugins/lsp.lua or init.lua
-local lspconfig = require('lspconfig')
-local configs = require('lspconfig.configs')
-
--- Register skyls if not already defined
-if not configs.skyls then
-  configs.skyls = {
-    default_config = {
-      cmd = { 'skyls' },
-      filetypes = { 'starlark', 'bzl', 'bazel', 'star' },
-      root_dir = lspconfig.util.root_pattern(
-        'WORKSPACE',
-        'WORKSPACE.bazel',
-        'MODULE.bazel',
-        '.buckconfig',
-        'Tiltfile',
-        '.git'
-      ),
-      settings = {},
-    },
-  }
-end
-
-lspconfig.skyls.setup({
-  on_attach = on_attach,  -- your on_attach function
-  capabilities = capabilities,  -- your capabilities
+vim.lsp.config('skyls', {
+  cmd = { 'skyls' },
+  filetypes = { 'bzl', 'starlark', 'tiltfile' },
+  root_markers = { 'WORKSPACE', 'WORKSPACE.bazel', 'MODULE.bazel', '.buckconfig', 'Tiltfile', '.git' },
 })
+vim.lsp.enable('skyls')
 ```
 
-Add filetype detection in `~/.config/nvim/filetype.lua`:
+Neovim already has the file types `bzl`, for [`.bzl` and `.bazel`](https://github.com/neovim/neovim/blob/v0.11.0/runtime/lua/vim/filetype.lua#L273-L275) and for [`BUILD`, `BUCK` and `WORKSPACE`](https://github.com/neovim/neovim/blob/v0.11.0/runtime/lua/vim/filetype.lua#L1472-L1475), and `starlark`, for [`.star`](https://github.com/neovim/neovim/blob/v0.11.0/runtime/lua/vim/filetype.lua#L1171). Which other names it knows depends on the version: 0.13 still has none for `.axl` and `.scl`, and 0.11 has none for a `Tiltfile`, `.bxl` and `.sky` either. This adds them all:
 
 ```lua
 vim.filetype.add({
-  extension = {
-    star = 'starlark',
-    bzl = 'bzl',
-    bazel = 'bazel',
-  },
-  filename = {
-    ['BUILD'] = 'bazel',
-    ['BUILD.bazel'] = 'bazel',
-    ['WORKSPACE'] = 'bazel',
-    ['WORKSPACE.bazel'] = 'bazel',
-    ['MODULE.bazel'] = 'bazel',
-    ['BUCK'] = 'bzl',
-    ['Tiltfile'] = 'starlark',
-  },
+  extension = { axl = 'starlark', bxl = 'bzl', scl = 'bzl', sky = 'starlark' },
+  filename = { ['Tiltfile'] = 'tiltfile' },
 })
 ```
+
+skyls takes the dialect from the file name and your configuration, not from the file type.
 
 ### Helix
 

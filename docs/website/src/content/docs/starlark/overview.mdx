@@ -3,7 +3,7 @@ title: What is Starlark?
 description: Introduction to the Starlark programming language
 ---
 
-import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Aside, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 # Starlark
 
@@ -16,15 +16,21 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
     Same inputs always produce same outputs. No randomness, no timestamps.
   </Card>
   <Card title="Hermetic" icon="seti:lock">
-    No filesystem, network, or system access. Safe for untrusted code.
+    The language has no access to files, network or clock. A host can add functions that do.
   </Card>
   <Card title="Parallel" icon="rocket">
-    Modules load concurrently. Immutable data ensures thread safety.
+    Modules can be loaded in parallel, because shared data is frozen.
   </Card>
   <Card title="Python-like" icon="seti:python">
     Familiar syntax reduces learning curve for Python developers.
   </Card>
 </CardGrid>
+
+These are [design principles of the language](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/README.md?plain=1#L32-L45). They hold for what the language itself has. Hosts add more: a Tiltfile, for example, can run commands with [`local()`](https://docs.tilt.dev/api.html#api.local).
+
+<Aside type="caution">
+To run code that you do not trust, also limit its time and memory. A program can [use up all of both](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/README.md?plain=1#L115-L123), and the README of starlark-go warns about code from an untrusted source for that reason.
+</Aside>
 
 ## Quick Example
 
@@ -52,8 +58,8 @@ print(greet(", ".join(adults)))  # Hello, Alice, Bob!
 | Use Case | Benefit |
 |----------|---------|
 | **Build systems** | Reproducible builds via determinism |
-| **Configuration** | Type-safe, programmable configs |
-| **Sandboxed scripting** | Safe execution of user code |
+| **Configuration** | Functions, loops and reuse, without a general-purpose language |
+| **Sandboxed scripting** | No access to files or network, unless the host adds it |
 | **CI/CD pipelines** | Consistent behavior across runs |
 
 ## Who Uses Starlark?
@@ -62,7 +68,7 @@ print(greet(", ".join(adults)))  # Hello, Alice, Bob!
 - **[Buck2](https://buck2.build/)** - Meta's build system
 - **[Tilt](https://tilt.dev/)** - Kubernetes development
 - **[Drone CI](https://drone.io/)** - Continuous integration
-- **[Kurtosis](https://kurtosis.com/)** - Development environments
+- **[Kurtosis](https://kurtosis.com/)** - Packaging and launching blockchain infrastructure, as [its repository](https://github.com/kurtosis-tech/kurtosis) says
 - **[ytt](https://carvel.dev/ytt/)** - YAML templating
 
 ## Differences from Python
@@ -73,7 +79,7 @@ While Starlark looks like Python, key differences ensure determinism:
 |---------|--------|----------|
 | Mutation | Allowed | Allowed until the module has run; then its global values are [frozen](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1720) |
 | Global variables | Can be assigned again | [Assigned once](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L1624), then frozen |
-| Recursion | Yes | No (prevents infinite loops), but an implementation may allow it |
+| Recursion | Yes | No, but an implementation may allow it |
 | `while` loops | Yes | No (use `for` with ranges) |
 | `import` | Yes | Use `load()` instead |
 | Classes | Yes | No (many hosts add `struct`) |

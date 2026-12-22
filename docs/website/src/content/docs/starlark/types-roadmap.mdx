@@ -7,13 +7,13 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 # Type System Roadmap
 
-The Starlark spec has no type annotations yet; [#362](https://github.com/bazelbuild/starlark/pull/362) proposes their syntax and is open. What this page describes are extensions: starlark-rust and Bazel have annotations, and only starlark-rust has `record` and `enum`. This page tracks the current state and future direction across implementations.
+The Starlark spec has no type annotations yet; [#362](https://github.com/bazelbuild/starlark/pull/362) proposes their syntax and is open. What this page describes are extensions: starlark-rust and Bazel have annotations, and only starlark-rust has `record` and `enum`. This page tracks the current state across implementations.
 
 ## Current State
 
-### starlark-rust (Most Advanced)
+### starlark-rust
 
-Meta's Rust implementation has the most complete type system:
+Meta's Rust implementation checks annotations at run time, and has records and enums. Annotations are an [option of the host](/sky/starlark/implementations/#language-differences), off by default. Its documentation calls the extension ["highly experimental and likely to be modified in the future"](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/docs/types.md?plain=1#L3-L4):
 
 ```starlark
 # Full type annotations
@@ -38,15 +38,16 @@ def handle(input: str | int) -> str:
     return str(input)
 ```
 
-**Available now:**
+**Available now, when the host turns them on:**
 - ✅ Function parameter and return types
 - ✅ Generic types (`list[T]`, `dict[K, V]`)
 - ✅ Union types (`A | B`)
 - ✅ `record` for structured data
 - ✅ `enum` for constrained values
 - ✅ `typing` module (`Any`, `Callable`, `Iterable`)
+- ✅ Type aliases, as in [`MyList = list[int]`](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark/src/typing/tests/golden/type_alias.golden#L8-L11)
 
-**Experimental:**
+**Not finished:**
 - ⚠️ Static type checking (compile-time)
 - ⚠️ Type inference
 
@@ -85,12 +86,13 @@ def add(x: int, y: int) -> int:
 
 **Available now:**
 - ✅ Annotations in `.bzl` files, such as `int` and `str | int`
-- ⚠️ `list[int]` in parameters and return types: Bazel 9.0 to 9.2 refuse it, 8.8, 8.9 and 9.3 or later accept it
+- ⚠️ Other types, such as `list[int]`, `list` and `Label`: Bazel 9.0 to 9.2 refuse them in parameters and return types. 8.8, 8.9 and 9.3 or later accept them
 
 **Off by default:**
-- ⚠️ Type checking, with `--experimental_starlark_type_checking` in Bazel 9. Bazel 8 has no such option
+- ⚠️ Type checking [at run time](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/StarlarkFunction.java#L546-L585), when a function is called and when it returns, with `--experimental_starlark_type_checking` in Bazel 9. Bazel 8 has no such option
 
 **Not available:**
+- ❌ Static checking: in Bazel 9.0.0 and 9.4.0, a wrong call is an error only when it runs (run with both interpreters)
 - ❌ Annotations before Bazel 8.8, in `BUILD` and in `.scl` files
 - ❌ `record` type
 - ❌ `enum` type
@@ -105,11 +107,11 @@ See [Implementations](/sky/starlark/implementations/#language-differences) for h
 
 1. **Proposal**
 
-   New type features are proposed on [bazelbuild/starlark](https://github.com/bazelbuild/starlark)
+   First an issue in [bazelbuild/starlark](https://github.com/bazelbuild/starlark) for early feedback, then a proposal, as [`process.md`](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/process.md?plain=1#L49-L66) says
 
-2. **Discussion**
+2. **Review**
 
-   Maintainers from all implementations discuss feasibility and design
+   The proposal follows the Bazel review process and is announced on a mailing list
 
 3. **Specification Update**
 
@@ -117,7 +119,7 @@ See [Implementations](/sky/starlark/implementations/#language-differences) for h
 
 4. **Implementation**
 
-   Each implementation adds support at their own pace. Bazel and starlark-rust added annotations before steps 2 and 3 were done; starlark-go waits for the spec
+   Each implementation adds support by itself. Bazel and starlark-rust added annotations before steps 2 and 3 were done; starlark-go waits for the spec
 
 </Steps>
 
@@ -129,21 +131,20 @@ Type annotations were requested in starlark-go [#610](https://github.com/google/
 
 ### Static Type Checking
 
-The biggest upcoming change is compile-time type verification:
+A static checker finds a wrong type without running the code. starlark-rust has one as an experiment. Bazel 9.4.0 has none, also not with `--experimental_starlark_type_checking`, but its [development branch](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/src/main/java/net/starlark/java/syntax/TypeChecker.java#L48) does:
 
 ```starlark
-# With static types, this error is caught before execution
 def greet(name: str) -> str:
     return "Hello, " + name
 
-greet(42)  # Error: expected str, got int
+def main():
+    greet(42)  # A static checker reports this, even if main() is never called
 ```
 
 **Benefits:**
 - Catch errors earlier in development
 - Better IDE support (completion, refactoring)
 - Documentation through types
-- Performance optimizations
 
 **Challenges:**
 - Maintaining Starlark's simplicity
@@ -152,7 +153,7 @@ greet(42)  # Error: expected str, got int
 
 ### Gradual Typing
 
-The likely path forward is gradual typing:
+Typing is already gradual: functions with and without annotations work together. This file runs with the interpreters of Bazel 9.0.0 and 9.4.0, and `result` is `20`:
 
 ```starlark
 # Fully typed function
@@ -172,33 +173,19 @@ This allows:
 - Legacy code compatibility
 - Opt-in strictness
 
-### Protocol Types
-
-Similar to Python's protocols for structural typing:
-
-```starlark
-# Hypothetical future syntax
-Printable = protocol(
-    to_string = typing.Callable[[], str],
-)
-
-def print_all(items: list[Printable]) -> None:
-    for item in items:
-        print(item.to_string())
-```
-
 ### Type Aliases
 
-For complex type definitions:
+starlark-rust has them today. Its [tests](https://github.com/facebook/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark/src/typing/tests/golden/type_alias.golden#L8-L11) contain this file:
 
 ```starlark
-# Hypothetical future syntax
-StringMap = dict[str, str]
-Callback = typing.Callable[[int], str]
+# starlark-rust only
+MyList = list[int]
 
-def process(data: StringMap, handler: Callback) -> None:
-    ...
+def f(x: MyList):
+    pass
 ```
+
+Bazel 9.4.0 refuses the first line when the file runs, because `list` is a function there.
 
 ## Writing Future-Proof Code
 
@@ -228,12 +215,12 @@ def make_config(name: str, value: int) -> Config:
 
 ```starlark
 # Avoid: Partial typing is confusing
-def process(data, count: int):  # data untyped, count typed
-    ...
+def process_mixed(data, count: int):  # data untyped, count typed
+    pass
 
 # Better: All typed or all untyped
 def process(data: dict[str, str], count: int) -> list[str]:
-    ...
+    return data.keys()[:count]
 ```
 
 ### Don't: Depend on Runtime Type Checking
@@ -243,10 +230,7 @@ def process(data: dict[str, str], count: int) -> list[str]:
 def risky(x: int) -> int:
     return x * 2
 
-try:
-    risky("not an int")  # May not error in all implementations
-except:
-    ...
+risky("ab")  # "abab" in Bazel 9.4.0, which does not check; an error in starlark-rust
 
 # Better: Explicit validation
 def safe(x) -> int:
@@ -255,17 +239,19 @@ def safe(x) -> int:
     return x * 2
 ```
 
-## Implementation Timeline
+Starlark has [no exceptions](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/design.md?plain=1#L74-L76), so a file cannot catch such an error.
+
+## Summary
 
 | Feature | starlark-rust | starlark-go | starlark-java |
 |---------|---------------|-------------|---------------|
-| Basic annotations | ✅ Now | ❌ Syntax error | ✅ In `.bzl` files since Bazel 8.8 |
-| Runtime checking | ✅ Now | ❌ No | ⚠️ Off by default |
+| Basic annotations | ⚠️ Option, off by default | ❌ Syntax error | ✅ In `.bzl` files since Bazel 8.8 |
+| Runtime checking | ✅ When annotations are on | ❌ No | ⚠️ Off by default |
 | Records/Enums | ✅ Now | ❌ N/A | ❌ N/A |
-| Static checking | ⚠️ Experimental | ❌ No | 🔜 In Progress |
+| Static checking | ⚠️ Experimental | ❌ No | ❌ Not in Bazel 9.4 |
 
 <Aside type="caution">
-Timeline estimates are unofficial. Check implementation repositories for current status.
+This is the state of December 2026. Check the repository of each implementation for the current one.
 </Aside>
 
 ## Resources
