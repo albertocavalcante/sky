@@ -232,7 +232,24 @@ $ echo $?
 
 ### Syntax errors and indentation
 
-The CST engine rejects syntax errors before writing a file and ensures formatted non-empty output ends with one newline. Before returning a changed file it parses the result again and compares the code and the comments with the source. If they differ in more than the intended rewrites, such as sorting, it reports `invalid formatted output`, exits with status 2 and leaves the file alone. The buildtools engine does not support tab indentation reliably. If parsing fails with a tab-indentation diagnostic, convert the leading indentation to spaces, including files that mix tabs and spaces.
+The CST engine rejects syntax errors before writing a file and ensures formatted non-empty output ends with one newline. Before returning a changed file it parses the result again and compares the code and the comments with the source. If they differ in more than the intended rewrites, such as sorting, it reports `invalid formatted output`, exits with status 2 and leaves the file alone.
+
+The buildtools engine cannot read some files that Starlark hosts run:
+
+- Bytes literals (`b"abc"`) are part of the [Starlark spec](https://github.com/bazelbuild/starlark/blob/master/spec.md).
+- Tab indentation is an extension of starlark-go, which hosts such as Tilt use. The spec allows only spaces.
+
+What skyfmt does with such a file depends on its kind:
+
+- **Bazel and Buck2 files** are refused. skyfmt does not know `PACKAGE` and `BUCK.v2` as Buck2 files by their names, so it cleans them like other files, unless you pass `--dialect=buck2`. If the error mentions tab indentation, convert the leading indentation to spaces, including files that mix tabs and spaces.
+- **Other files**, such as `.star` files and a `Tiltfile`, are cleaned lightly by the CST engine: spaces at line ends, line endings and blank lines. The rest of the layout stays, and a note on standard error says so. Tabs stay tabs, so the file still does not follow the spec. `--check` looks only at the light clean-up of such a file, so exit code 0 does not mean that its layout was checked:
+
+```text
+$ skyfmt --check tabs.star
+skyfmt: tabs.star: note: only spaces at line ends and blank lines were cleaned, because the full formatter cannot read tab indentation
+```
+
+An explicit `-engine=buildtools` refuses these files too. `while` loops, another extension of starlark-go, are not supported yet by either engine.
 
 ### Stdin/stdout pipeline
 

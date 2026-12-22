@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	bzlbuildifier "github.com/albertocavalcante/bazel-cst-go/format/buildifier"
 	buck2buildifier "github.com/albertocavalcante/buck2-cst-go/format/buildifier"
@@ -79,7 +80,8 @@ func formatVerified(src []byte, path string, kind filekind.Kind, format cstPipel
 	parsed := parser.ParseFile(src)
 	for _, diagnostic := range parsed.Diagnostics() {
 		if diagnostic.Severity == syntax.SeverityError {
-			return nil, fmt.Errorf("parsing %s: syntax error at byte %d: %s", path, diagnostic.Span.Start, diagnostic.Message)
+			line, column := position(src, diagnostic.Span.Start)
+			return nil, fmt.Errorf("parsing %s: %s:%d:%d: syntax error: %s", path, path, line, column, diagnostic.Message)
 		}
 	}
 
@@ -115,6 +117,14 @@ func formatVerified(src []byte, path string, kind filekind.Kind, format cstPipel
 		return out, nil
 	}
 	return append(bytes.Clone(trimmed), '\n'), nil
+}
+
+// position returns the line and the column in characters of an offset, both
+// from 1, as in the errors of the other parsers.
+func position(src []byte, offset int) (line, column int) {
+	before := src[:min(offset, len(src))]
+	start := bytes.LastIndexByte(before, '\n') + 1
+	return bytes.Count(before, []byte("\n")) + 1, utf8.RuneCount(before[start:]) + 1
 }
 
 func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, error) {

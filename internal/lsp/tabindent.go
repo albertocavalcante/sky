@@ -12,10 +12,12 @@ import (
 
 // Tab-indented Starlark.
 //
-// Starlark allows tabs for indentation (go.starlark.net advances a tab to the
-// next multiple of 8 relative to the character's index in the line), but the buildtools parser behind most
-// language features does not count a tab at all: in `def f(a):\n\treturn a` the
-// body is indented by zero columns and the parse fails.
+// Extension, not in the Starlark spec: go.starlark.net allows tabs for
+// indentation, always and without an option. It advances a tab to the next
+// multiple of 8 relative to the character's index in the line. The buildtools
+// parser behind most language features does not count a tab at all: in
+// `def f(a):\n\treturn a` the body is indented by zero columns and the parse
+// fails.
 //
 // parseableSource gives the buildtools parser a shadow copy of the buffer in
 // which only the indentation of each logical line is rewritten. The rewrite
@@ -29,7 +31,7 @@ import (
 // where r is the line's nesting depth (0 for no indentation, 1 for the first
 // level, and so on). Each level needs at least one character, so r <= n holds
 // unless one block of lines mixes styles, for example four spaces for one
-// level and a single tab, which Starlark counts as eight columns, for the
+// level and a single tab, which go.starlark.net counts as eight columns, for the
 // next: the tab cannot become two spaces without changing the line length. Such files are reported with a
 // diagnostic instead of being silently dropped.
 
@@ -86,9 +88,9 @@ func analyzeIndentation(src []byte) indentAnalysis {
 	if !res.HasTabs {
 		return res // tabs only inside brackets, strings or comments
 	}
-	// Starlark accepts tab indentation but not every use of it. Only rewrite
-	// what Starlark accepts, so features never run on a file whose
-	// indentation Starlark rejects. Any other syntax error is not this
+	// go.starlark.net accepts tab indentation but not every use of it. Only
+	// rewrite what it accepts, so features never run on a file whose
+	// indentation it rejects. Any other syntax error is not this
 	// function's business: the file goes through the shadow and buildtools
 	// like a space-indented one.
 	_, err := oracleOptions.Parse("", src, 0)

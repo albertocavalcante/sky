@@ -180,8 +180,8 @@ func TestToolsHandleWhatStarlarkGoAccepts(t *testing.T) {
 				t.Parallel()
 				c := check{t: t, program: p, dir: t.TempDir(), got: got}
 				c.skycheck()
-				c.skyfmt("buildtools")
-				c.skyfmt("cst")
+				c.skyfmt("skyfmt")
+				c.skyfmt("skyfmt-cst", "-engine=cst")
 				c.skylint()
 				for _, src := range []string{p.src, p.src + "\ndef test_planted():\n    pass\n"} {
 					c.skydoc(src)
@@ -337,12 +337,15 @@ func (c check) skycheck() {
 	}
 }
 
-func (c check) skyfmt(engine string) {
-	tool := "skyfmt-" + engine
+func (c check) skyfmt(tool string, flags ...string) {
 	format := func(src string) (string, bool) {
-		code, out, errs := run(c.t, skyfmt.RunWithIO, "-engine="+engine, c.write("x.star", src))
+		code, out, errs := run(c.t, skyfmt.RunWithIO, append(slices.Clone(flags), c.write("x.star", src))...)
 		if code != 0 {
 			c.fail(tool, "refused: %s", c.withLine(errs))
+		}
+		light := strings.Contains(errs, "note: only spaces")
+		if want := len(flags) == 0 && slices.Contains(strings.Fields(formattedLightly), c.id); code == 0 && light != want {
+			c.fail(tool, "formatted lightly: %t, want %t as in formattedLightly", light, want)
 		}
 		return out, code == 0
 	}

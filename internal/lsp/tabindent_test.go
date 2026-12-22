@@ -199,7 +199,7 @@ func TestTabIndentedExactPositions(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("rename edits = %+v, want %+v", got, want)
 		}
-		// Applying the edits to the original buffer keeps it valid Starlark.
+		// Applying the edits to the original buffer keeps it a file that go.starlark.net accepts.
 		renamed := src
 		for i := len(edit.Changes[uri]) - 1; i >= 0; i-- {
 			e := edit.Changes[uri][i]
@@ -291,11 +291,10 @@ func TestSpaceIndentedFilesGetNoIndentationDiagnostic(t *testing.T) {
 	}
 }
 
-// Formatting a tab-indented def body fails in skyfmt (the buildtools parser
-// does not count tabs). Like a syntax error it returns no edits, never an LSP
-// error, and a diagnostic on the file says why.
+// The buildtools parser does not count tabs, so in a file of Bazel formatting
+// returns no edits, never an LSP error, and a diagnostic on the file says why.
 func TestFormattingTabIndentedReturnsNoEditsAndDiagnoses(t *testing.T) {
-	const uri = "file:///tmp/does-not-exist-sky/tabs.star"
+	const uri = "file:///tmp/does-not-exist-sky/tabs.bzl"
 	for _, src := range []string{
 		"def f(a):\n\treturn a\n",
 		"def f(a):\n\t    if a:\n\t\treturn 1\n",
@@ -316,6 +315,35 @@ func TestFormattingTabIndentedReturnsNoEditsAndDiagnoses(t *testing.T) {
 			t.Errorf("%q: no tab-indentation diagnostic", src)
 		} else if !strings.Contains(d.Message, "formatter") {
 			t.Errorf("message = %q, want it to mention the formatter", d.Message)
+		}
+	}
+}
+
+// In a plain file only line ends and blank lines are cleaned. The diagnostic
+// says so, and one message per file does, also for a file without tabs.
+func TestFormattingLightlyTellsTheUserOnce(t *testing.T) {
+	for _, tc := range []struct{ name, src, want string }{
+		{"tabs.star", "def f(a):\n\treturn  a  \n", "def f(a):\n\treturn  a\n"},
+		{"Tiltfile", "x = b'a'  \n", "x = b'a'\n"},
+	} {
+		uri := "file:///tmp/does-not-exist-sky/" + tc.name
+		s, out := publishRecorder(t)
+		openDoc(s, uri, tc.src)
+		for range 2 {
+			res, err := lspCall(t, s, "textDocument/formatting", protocol.DocumentFormattingParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+			})
+			if edits, _ := res.([]protocol.TextEdit); err != nil || len(edits) != 1 || edits[0].NewText != tc.want {
+				t.Fatalf("%s: got %+v, %v, want %q", tc.name, res, err, tc.want)
+			}
+		}
+		if got := strings.Count(out.String(), tc.name+": only spaces at line ends"); got != 1 {
+			t.Errorf("%s: %d messages, want 1: %s", tc.name, got, out.String())
+		}
+		s.publishDiagnostics(context.Background(), uri, tc.src)
+		d := findDiagnostic(t, out.String(), "tab-indentation")
+		if tabs := strings.Contains(tc.src, "\t"); (d != nil) != tabs || tabs && !strings.Contains(d.Message, "cleans only") {
+			t.Errorf("%s: diagnostic %+v", tc.name, d)
 		}
 	}
 }
@@ -371,7 +399,7 @@ func TestEditsOnTabIndentedFilesKeepFileValid(t *testing.T) {
 	}
 	for _, src := range inputs {
 		if _, err := syntax.Parse("fix.star", src, 0); err != nil {
-			t.Fatalf("test input is not valid Starlark: %v", err)
+			t.Fatalf("go.starlark.net rejects the test input: %v", err)
 		}
 		s := tabTestServer(t, uri, src)
 		lines := strings.Count(src, "\n")

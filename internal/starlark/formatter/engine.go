@@ -98,7 +98,9 @@ var ErrInvalidFormattedOutput = errors.New("formatter: invalid formatted output"
 //
 // Override by passing an explicit engine via formatter.FormatWith or the
 // skyfmt -engine flag.
-var Default Engine = Buildtools
+//
+// For a plain Starlark file that buildtools cannot read, see defaultEngine.
+var Default Engine = defaultEngine{}
 
 // Engines returns the engines registered in this build, keyed by Name().
 // Useful for CLIs that surface --engine help.
