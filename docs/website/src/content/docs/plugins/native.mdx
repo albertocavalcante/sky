@@ -246,7 +246,7 @@ GOOS=windows GOARCH=amd64 go build -o plugin-windows-amd64.exe
 
 <Aside type="tip" title="Recommendations">
 1. **Always validate SKY_PLUGIN** - Ensure your plugin only runs through Sky
-2. **Support --help and --version** - Standard CLI conventions
+2. **Support `--help` and `--version`** - Standard CLI conventions
 3. **Respect SKY_OUTPUT_FORMAT** - Support both text and JSON output
 4. **Use exit codes correctly** - 0 for success, 1 for errors, 2 for usage errors
 5. **Handle interrupts gracefully** - Catch SIGINT/SIGTERM

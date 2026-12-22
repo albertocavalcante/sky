@@ -42,6 +42,13 @@ jobs:
         with:
           bun-version: "1.5.0" # version the docs build was verified with; bump deliberately
 
+      # `bun run build` starts the astro command, which runs on Node.
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: docs/website/.node-version
+          package-manager-cache: false
+
       - name: Install dependencies
         working-directory: docs/website
         run: bun install --frozen-lockfile

@@ -29,8 +29,8 @@ const stages = [
 	<Fragment slot="wide">
 		<rect class="d-group" x="0" y="0" width="600" height="254" />
 		<text class="d-tag" x="16" y="24">One DICE graph</text>
-		<text class="d-code" x="16" y="52">{'//lib'}</text>
-		<text class="d-code" x="16" y="172">{'//app'}</text>
+		<text class="d-code" x="16" y="52">//lib</text>
+		<text class="d-code" x="16" y="172">//app</text>
 		{stages.map((stage, i) => (
 			<>
 				<Box x={columns[i]} y={62} w={120} title={stage.title} lines={[stage.lib]} />
@@ -47,8 +47,8 @@ const stages = [
 	<Fragment slot="narrow">
 		<rect class="d-group" x="0" y="0" width="280" height="374" />
 		<text class="d-tag" x="12" y="24">One DICE graph</text>
-		<text class="d-code" x="12" y="54">{'//lib'}</text>
-		<text class="d-code" x="152" y="54">{'//app'}</text>
+		<text class="d-code" x="12" y="54">//lib</text>
+		<text class="d-code" x="152" y="54">//app</text>
 		{stages.map((stage, i) => (
 			<>
 				<Box x={12} y={rows[i] - 28} w={116} title={stage.title} lines={[stage.lib]} />
@@ -60,6 +60,6 @@ const stages = [
 		))}
 	</Fragment>
 	<Fragment slot="caption">
-		Here <code>{'//app'}</code> depends on <code>{'//lib'}</code>. An arrow goes from a result to the computation that uses it, so <code>{'//app'}</code> waits for the results it needs and not for a whole phase to end.
+		Here <code>//app</code> depends on <code>//lib</code>. An arrow goes from a result to the computation that uses it, so <code>//app</code> waits for the results it needs and not for a whole phase to end.
 	</Fragment>
 </Diagram>

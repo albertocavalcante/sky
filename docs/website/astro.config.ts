@@ -15,6 +15,27 @@ const textprotoGrammar = JSON.parse(
 	fs.readFileSync(new URL('./textproto.tmLanguage.json', import.meta.url), 'utf-8')
 );
 
+// A table wider than the page scrolls inside its own box. Browsers do not all
+// let the keyboard reach such a box, so give it a tab stop, but only while it
+// is too wide, and name it after the heading above it.
+const focusableWideTables = `
+const headings = [...document.querySelectorAll('main :is(h1, h2, h3, h4, h5, h6)[id]')];
+const headingAbove = (table) =>
+	headings.findLast((h) => h.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING);
+const update = (table) => {
+	if (table.scrollWidth > table.clientWidth + 1) {
+		table.tabIndex = 0;
+		const heading = headingAbove(table);
+		if (heading) table.setAttribute('aria-labelledby', heading.id);
+	} else {
+		table.removeAttribute('tabindex');
+		table.removeAttribute('aria-labelledby');
+	}
+};
+const observer = new ResizeObserver((entries) => entries.forEach(({ target }) => update(target)));
+document.querySelectorAll('.sl-markdown-content table').forEach((table) => observer.observe(table));
+`;
+
 export default defineConfig({
 	site: 'https://albertocavalcante.github.io',
 	base: '/sky',
@@ -38,8 +59,6 @@ export default defineConfig({
 			description: 'A comprehensive toolkit for Starlark development',
 			favicon: '/favicon.svg',
 			lastUpdated: true,
-			// src/content/docs/404.md already makes this route.
-			disable404Route: true,
 			defaultLocale: 'root',
 			locales: {
 				root: {
@@ -76,6 +95,7 @@ export default defineConfig({
 				baseUrl: 'https://github.com/albertocavalcante/sky/edit/main/docs/website/',
 			},
 			customCss: ['./src/styles/global.css'],
+			head: [{ tag: 'script', attrs: { type: 'module' }, content: focusableWideTables }],
 			sidebar: [
 				{
 					label: 'Getting Started',
@@ -169,7 +189,7 @@ export default defineConfig({
 				},
 				{
 					label: 'Reference',
-					autogenerate: { directory: 'reference' },
+					items: [{ autogenerate: { directory: 'reference' } }],
 				},
 			],
 		}),
