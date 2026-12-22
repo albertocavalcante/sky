@@ -56,6 +56,8 @@ Checks for:
   - Syntax that Bazel rejects in the file's kind, such as def in BUILD
 
 Flags:
+  -dialect dialect
+        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the file name)
   -exclude string
         comma-separated directory names to skip during recursive discovery
   -format string
@@ -81,6 +83,7 @@ Examples:
   skycheck --json file.star       # Output as JSON
   skycheck --format=sarif src/    # Output as SARIF 2.1.0
   skycheck --predeclared=x,y .    # Also accept the names x and y
+  skycheck --dialect=buck2 .      # Check .bzl files as Buck2's
 ```
 
 ## skycov
@@ -212,6 +215,8 @@ Lints Starlark files.
 Flags:
   -config string
         JSON config path (default: .skylint.json, otherwise sky.toml/config.sky/sky.star)
+  -dialect dialect
+        dialect of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the file name)
   -diff
         show diff of fixes without applying (use with --fix)
   -disable string
@@ -247,6 +252,7 @@ Examples:
   skylint --list-rules             # List all available rules
   skylint --explain=load           # Explain the 'load' rule
   skylint --format=sarif src/      # Output as SARIF 2.1.0
+  skylint --dialect=buck2 .        # Lint .bzl files as Buck2's
 ```
 
 ## skyls

@@ -147,10 +147,96 @@ skylint --config=.skylint.json src/
 
 `skycheck` reads `[check]` from the unified configuration. Set `warnings_as_errors = true` to promote warnings, then use `[check.severity]` keys `unknown_name`, `unused` and `rejected_syntax` to override individual codes with `"error"` or `"warning"`. CLI `--warnings-as-errors=false` and `--severity=unknown-name=warning` override their respective project settings; within each source, code-specific settings take precedence over the global setting.
 
+## Dialect Configuration
+
+Some file names do not say which build tool reads them. Bazel and Buck2 both use
+`.bzl`, for example, and Sky takes such a file for Bazel's. `[dialect]` tells
+`skycheck` and `skylint` what your files are:
+
+```toml
+[dialect]
+default = "buck2"
+
+[[dialect.rules]]
+paths = ["third_party/bazel/**"]
+use = "bazel"
+```
+
+The dialects are `bazel`, `buck2` and `starlark`, which is plain Starlark without
+the names or rules of a build tool. The first of these that has an answer decides:
+
+| Order | What decides | Example |
+| ----- | ------------ | ------- |
+| 1 | A name that only one tool uses | `MODULE.bazel` is Bazel's, `BUCK` is Buck2's |
+| 2 | The `--dialect` flag | `skylint --dialect=buck2 .` |
+| 3 | The first rule that matches the path | `third_party/bazel/defs.bzl` above |
+| 4 | `default` | Any other `.bzl` file above is Buck2's |
+| 5 | The file name, as without a configuration | `.bzl` and `BUILD` are Bazel's, `.star` is plain Starlark |
+
+Because of the first step, `--dialect=buck2 .` is safe in a repository that also
+has Bazel files: `MODULE.bazel` stays Bazel's.
+
+| Names that a choice changes | Names that keep their tool |
+| --------------------------- | -------------------------- |
+| `*.bzl` | `*.scl`, `*.bxl`, `BUCK`, `Tiltfile` |
+| `BUILD`, `*.BUILD`, `BUILD.<word>` | `BUILD.bazel` and every other name that ends in `.bazel`, `WORKSPACE`, `*.plz` |
+| `*.star`, `*.starlark`, `*.sky` | `*_test.star`, `test_*.star` and `conftest.star` (skytest), `config.sky` and `sky.star`, `*.bara.sky` |
+| Other files named on the command line, such as `TARGETS` | `*.skyi`, `*.axl`, `*.ipd`, `*.pconf`, `*.pinc`, `*.mpconf` |
+
+### Path patterns
+
+- A pattern is relative to the directory of the configuration file, not to the
+  directory where the command runs. This is also true for a file that `SKY_CONFIG`
+  names. No rule matches a file outside that directory, but `default` applies to it.
+- `*` and `?` match within one part of the path, `[ab]` matches one of the
+  characters, and `**` matches any number of directories. So `*.bzl` matches only
+  beside the configuration file, and `**/*.bzl` matches everywhere below it.
+- A pattern that matches a directory covers everything below it: `third_party`,
+  `third_party/` and `third_party/**` mean the same for the files in it.
+- Rules are tried from top to bottom, and the first match wins. Put the narrow
+  rules first.
+- Use `/` on every system, also on Windows. A `\` in a pattern is an error, and so
+  are `..`, an absolute path and an unknown dialect. Letter case matters.
+
+In `config.sky`:
+
+```python
+def configure():
+    return {
+        "dialect": {
+            "default": "buck2",
+            "rules": [
+                {"paths": ["third_party/bazel/**"], "use": "bazel"},
+            ],
+        },
+    }
+```
+
+Both tools read files only, not standard input, so there is no file name to give
+for piped text.
+
+skylint uses these dialects also when `.skylint.json` or `--config` selects its
+rules. It therefore reads the unified configuration in that case too, and stops if
+that file is not valid.
+
+<Aside type="caution" title="Only skycheck and skylint use this table">
+The editor (skyls), skyfmt and the other tools accept a file with `[dialect]`, but
+they still go by the file name. In the editor, a `.bzl` file that you gave to Buck2
+keeps its Bazel warnings, and a quick fix can still add a Bazel `load` to it. Use
+`skylint --fix` for such files. [Issue 456](https://github.com/albertocavalcante/sky/issues/456)
+tracks the other tools.
+</Aside>
+
+<Aside type="caution" title="Older versions of Sky">
+Every Sky tool from before this table that reads the configuration refuses the whole
+file with `unknown key "dialect"`. That includes skytest, and the editor, which then
+uses its default lint rules. Update them all before you add the table. Until then, use the flag.
+</Aside>
+
 ## TOML Configuration Reference
 
 <Aside type="caution">
-Unknown keys are errors. A misspelled key such as `fail_unde` under `[test.coverage]` is rejected with a message naming the file and the key (and a "did you mean" suggestion), instead of being silently ignored. This applies to `sky.toml`, `config.sky` and `sky.star`. Keys are case-sensitive, and only the `[test]`, `[test.coverage]`, `[lint]`, and `[check]` keys listed below are valid. Values and dotted keys can be nested at most 8 levels deep, more than any setting needs. There is no escape hatch for forward compatibility: a config that uses a key added in a newer sky is rejected by an older binary.
+Unknown keys are errors. A misspelled key such as `fail_unde` under `[test.coverage]` is rejected with a message naming the file and the key (and a "did you mean" suggestion), instead of being silently ignored. This applies to `sky.toml`, `config.sky` and `sky.star`. Keys are case-sensitive, and only the `[test]`, `[test.coverage]`, `[lint]`, `[check]` and `[dialect]` keys listed on this page are valid. Values and dotted keys can be nested at most 8 levels deep, more than any setting needs. There is no escape hatch for forward compatibility: a config that uses a key added in a newer sky is rejected by an older binary.
 </Aside>
 
 ### Complete Example
@@ -229,6 +315,22 @@ These keys configure skylint when no `.skylint.json` is selected.
 | `enable`             | list | `[]`    | Rules or categories to enable |
 | `disable`            | list | `[]`    | Rules or patterns to disable  |
 | `warnings_as_errors` | bool | `false` | Treat warnings as errors      |
+
+### Dialect Configuration Options
+
+See [Dialect configuration](#dialect-configuration) for what they do.
+
+| Option    | Type           | Default | Description                              |
+| --------- | -------------- | ------- | ---------------------------------------- |
+| `default` | string         | `""`    | Dialect of the files that no rule matches |
+| `rules`   | list of tables | `[]`    | Rules by path; the first match wins      |
+
+Each rule needs both of its keys:
+
+| Option  | Type   | Description                                             |
+| ------- | ------ | ------------------------------------------------------- |
+| `paths` | list   | Patterns relative to the directory of the configuration file |
+| `use`   | string | `"bazel"`, `"buck2"` or `"starlark"`                    |
 
 ### Duration Format
 
@@ -746,7 +848,7 @@ When sky tools analyze your Starlark files, they need to know:
 
 ### How Dialects Relate to sky.toml
 
-The `sky.toml` configuration focuses on **tool behavior** (timeouts, parallelism, preludes). A separate proposal for `.starlark/config.json` focuses on **language understanding** (builtins, type definitions).
+The `sky.toml` configuration focuses on **tool behavior** (timeouts, parallelism, preludes). Its [`[dialect]` table](#dialect-configuration) chooses between the dialects that Sky knows. A separate proposal for `.starlark/config.json` focuses on **language understanding** (builtins, type definitions).
 
 <Aside type="caution" title="Design proposal (not implemented)">
 Current skyls does not read `.starlark/config.json`. The JSON examples in this section illustrate the proposed design.
@@ -775,6 +877,8 @@ parallel = "auto"
 </Tabs>
 
 ### Common Dialect Scenarios
+
+**Bazel and Buck2 in one repository** - Use the [`[dialect]` table](#dialect-configuration).
 
 **Bazel monorepo** - Default dialect detection usually works. Set lint rules separately in `.skylint.json` as shown in [Lint configuration](#lint-configuration).
 
