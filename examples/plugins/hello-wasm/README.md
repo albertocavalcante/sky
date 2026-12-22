@@ -54,14 +54,19 @@ sky hello-wasm --help
 
 ```
 Hello from WASM, World!
-Workspace: /workspace
 (Running in WASM sandbox)
 ```
 
-The `Workspace:` line appears only when you mount a workspace:
+Mount a workspace to see its path:
 
 ```bash
 sky plugin run --wasi-workspace . hello-wasm
+```
+
+```
+Hello from WASM, World!
+Workspace: /workspace
+(Running in WASM sandbox)
 ```
 
 ## WASI Limitations

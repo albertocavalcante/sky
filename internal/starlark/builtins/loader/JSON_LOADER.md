@@ -1,6 +1,6 @@
 # JSON Builtins Loader
 
-The JSON loader provides a simple, human-readable format for defining Starlark builtins. It complements the proto loader by offering an easier authoring experience for custom dialects and extensions.
+The JSON loader provides a simple, human-readable format for defining Starlark builtins. It complements the proto loader by offering a text format that is easier to edit.
 
 ## Overview
 
@@ -343,9 +343,10 @@ The loader handles errors gracefully:
 `ProtoProvider` supports the `bazel` dialect, with data for:
 
 - `KindBUILD`: BUILD files (`BUILD`, `BUILD.bazel`)
-- `KindBzl`: `.bzl` files
 - `KindWORKSPACE`: WORKSPACE files
-- `KindMODULE`: `MODULE.bazel` files
+
+The data files for `.bzl` and `MODULE.bazel` are empty placeholders, so
+`ProtoProvider` returns `ErrEmptyData` for `KindBzl` and `KindMODULE`.
 
 Neither loader has Buck2 data. `internal/starlark/dialects` composes the
 builtins for Buck2 and other dialects.

@@ -14,7 +14,7 @@
 - `github.com/albertocavalcante/starlark-refactor-go` — rewrite passes
 - `github.com/albertocavalcante/cst-go` — indirect dependency
 
-All are **private** GitHub repos and intentionally **pre-1.0** — APIs are still evolving, so semver-tagged releases would be premature. Pinning happens via Go pseudo-versions (`v0.0.0-YYYYMMDDhhmmss-{12-char-hash}`), which give exact-commit reproducibility without making a stability promise.
+All are **private** GitHub repos and intentionally **pre-1.0** — APIs are still evolving, so semver-tagged releases would be premature. Pinning mostly uses Go pseudo-versions (`v0.0.0-YYYYMMDDhhmmss-{12-char-hash}`), which give exact-commit reproducibility without making a stability promise. The exception is the indirect dependency `cst-go`, pinned to the tag `v0.5.0`.
 
 ## Migration phases
 
@@ -26,7 +26,7 @@ All are **private** GitHub repos and intentionally **pre-1.0** — APIs are stil
 
 ### Phase 2 — Go pseudo-versions + octo-sts module auth (done, current)
 
-- `go.mod` requires real pseudo-versions for each lib (`v0.0.0-{ts}-{hash}`)
+- `go.mod` requires a pseudo-version (`v0.0.0-{ts}-{hash}`) for each direct lib, and the tag `v0.5.0` for `cst-go`
 - `replace` directives gone from `go.mod`
 - `.github/actions/setup-cst-private-auth` composite mints 6 short-lived (1h) octo-sts tokens via OIDC and configures `GOPRIVATE` + per-repo `git insteadOf` so `go mod download` transparently authenticates
 - Single-checkout CI — no more `path: sky` shuffle

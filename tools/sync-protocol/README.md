@@ -27,16 +27,16 @@ This tool extracts selected types from gopls.
 go run ./tools/sync-protocol -output=/tmp/protocol_types.go
 
 # Use existing golang/tools checkout
-go run ./tools/sync-protocol -gopls-dir=/path/to/golang/tools
+go run ./tools/sync-protocol -gopls-dir=/path/to/golang/tools -dry-run
 
 # Preview without writing
 go run ./tools/sync-protocol -dry-run
 
 # Extract specific types
-go run ./tools/sync-protocol -types=InlayHint,InlayHintKind,InlayHintParams
+go run ./tools/sync-protocol -types=InlayHint,InlayHintKind,InlayHintParams -dry-run
 
 # Verbose output
-go run ./tools/sync-protocol -verbose
+go run ./tools/sync-protocol -verbose -dry-run
 ```
 
 ## Options
@@ -62,7 +62,7 @@ go run ./tools/sync-protocol -verbose
 To extract additional LSP 3.17+ types:
 
 ```bash
-go run ./tools/sync-protocol -types=InlayHint,InlayHintKind,TypeHierarchyItem
+go run ./tools/sync-protocol -types=InlayHint,InlayHintKind,TypeHierarchyItem -dry-run
 ```
 
 ## How It Works
