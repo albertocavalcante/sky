@@ -208,6 +208,8 @@ example_rule = rule(
 )
 ```
 
+A rule can also change the configuration of its dependencies, for example to compile them for another CPU. This is a [transition](https://github.com/bazelbuild/bazel/blob/59391be796e3083eafa9966f535ea7618e599e42/docs/extending/config.mdx?plain=1#L423-L465). You define it with `transition()`, which takes a function, the build settings that it reads and those that it writes.
+
 ## Core APIs
 
 ### Providers

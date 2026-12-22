@@ -44,7 +44,7 @@ For comprehensive coverage of major Starlark-powered tools, see our deep dive gu
 |----------|------|----------|
 | **Build Systems** | [Bazel](/sky/starlark/build-systems-comparison/), [Buck2](/sky/starlark/build-systems-comparison/) | Monorepo builds, hermetic compilation |
 | **Config Generation** | [Skycfg](/sky/starlark/skycfg-deep-dive/), [ytt](/sky/starlark/ytt-deep-dive/) | Kubernetes, Envoy, Terraform configs |
-| **Dev Environments** | Tilt, Kurtosis | Local K8s dev, test environments |
+| **Dev Environments** | Tilt, Kurtosis | Local K8s dev, short-lived dev and test stacks |
 | **CI/CD** | Drone CI | Pipeline definitions |
 | **Code Transform** | Copybara | Repository migration, sync |
 
@@ -121,7 +121,7 @@ Tilt's [extension system](https://github.com/tilt-dev/tilt-extensions) provides 
 
 ## Kurtosis: Infrastructure as Code
 
-[Kurtosis](https://kurtosis.com/) uses Starlark to define reproducible development and test environments.
+[Kurtosis](https://kurtosis.com/) uses Starlark to define [short-lived dev and test stacks](https://github.com/kurtosis-tech/kurtosis/blob/a2d73a2f9564f1de23138ad7f17b01d6819582f6/README.md?plain=1#L12).
 
 ### What Kurtosis Does
 

@@ -563,7 +563,7 @@ Besides `end`, ytt accepts more than the [Starlark spec](https://github.com/baze
 | `if` and `for` outside a function | An error | On, templates need them |
 | `while` | Not in the language | Works |
 
-So a ytt template can run forever. A program that follows the spec cannot.
+So a ytt template can run forever, although the spec promises that [execution is finite](https://github.com/bazelbuild/starlark/blob/a83fe3cff2932d3e52b9c6896a3d3f83434b2ad5/spec.md?plain=1#L42).
 
 The vendored code is a [version from July 2020](https://github.com/carvel-dev/starlark-go/tree/3a5c849cc3682d66a7dcdcd491591067fe9b3761). Later changes of starlark-go are not in it.
 
