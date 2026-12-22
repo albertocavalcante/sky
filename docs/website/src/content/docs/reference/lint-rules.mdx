@@ -16,7 +16,7 @@ bazel-api (6 rules):
   provider-params                 Checks provider parameter usage
 
 compatibility (2 rules):
-  integer-division                Checks for integer division compatibility
+  integer-division                Checks for / between integers, which is float division
   string-iteration                Checks for string iteration compatibility
 
 control-flow (2 rules):
@@ -568,10 +568,10 @@ Documentation:
 Rule: integer-division
 Category: compatibility
 Severity: warning
-Auto-fix: true
+Auto-fix: false
 
 Description:
-  Checks for integer division compatibility
+  Checks for / between integers, which is float division
 
 Documentation:
   https://github.com/bazelbuild/buildtools/blob/master/WARNINGS.md#integer-division
