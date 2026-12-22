@@ -26,6 +26,7 @@ go_test(
     srcs = [
         "cancel_test.go",
         "coverage_gate_test.go",
+        "coverage_parallel_test.go",
         "coverage_write_test.go",
         "loads_test.go",
         "parallel_test.go",

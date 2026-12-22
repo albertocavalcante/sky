@@ -614,7 +614,7 @@ stage('Test') {
 ## Coverage (Experimental)
 
 <Aside type="caution">
-Coverage collection requires starlark-go-x with the OnExec hook, which is not yet available upstream. This feature is experimental.
+Coverage counts the lines on which a statement starts. It does not measure branches or functions separately. See [what counts](/sky/coverage/getting-started/#coverage-metrics).
 </Aside>
 
 ```bash

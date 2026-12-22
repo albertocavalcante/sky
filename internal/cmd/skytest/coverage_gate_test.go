@@ -23,9 +23,7 @@ import (
 func gateFixture(t *testing.T, failUnder string) []string {
 	t.Helper()
 	dir := t.TempDir()
-	// The compiler only attributes lines to calls, and a function that is
-	// never called registers its lines with zero hits, so unused() leaves
-	// missing lines.
+	// The compiled but uncalled function contributes uncovered statements.
 	src := "def unused():\n    a = len(\"a\")\n    b = len(\"b\")\n    return a + b\n\ndef test_a():\n    assert.eq(len(\"a\"), 1)\n"
 	file := filepath.Join(dir, "test_a.star")
 	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
@@ -41,9 +39,6 @@ func gateFixture(t *testing.T, failUnder string) []string {
 func TestRun_FailUnderMetPasses(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := RunWithIO(context.Background(), gateFixture(t, "1"), nil, &stdout, &stderr)
-	if strings.Contains(stderr.String(), "coverage unavailable") {
-		t.Skip("coverage hook not enabled in this build")
-	}
 	if code != exitOK {
 		t.Fatalf("exit = %d, want 0\nstderr: %s", code, stderr.String())
 	}
@@ -54,9 +49,6 @@ func TestRun_FailUnderMetPasses(t *testing.T) {
 func TestRun_FailUnderBelowThresholdExits1(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := RunWithIO(context.Background(), gateFixture(t, "80"), nil, &stdout, &stderr)
-	if strings.Contains(stderr.String(), "coverage unavailable") {
-		t.Skip("coverage hook not enabled in this build")
-	}
 	if code != exitFailed {
 		t.Fatalf("exit = %d, want %d\nstderr: %s", code, exitFailed, stderr.String())
 	}
@@ -67,12 +59,13 @@ func TestRun_FailUnderBelowThresholdExits1(t *testing.T) {
 
 // sizedGateFixture is like gateFixture but measures exactly total lines of
 // which covered are hit: unused() holds the uncovered call lines, test_a the
-// covered ones (plus the two def lines and one assert).
+// covered ones (plus the two def lines and one assert). The uncalled
+// function's return is also a measured, uncovered statement.
 func sizedGateFixture(t *testing.T, failUnder string, covered, total int) []string {
 	t.Helper()
 	var src strings.Builder
 	src.WriteString("def unused():\n")
-	for i := 0; i < total-covered; i++ {
+	for i := 0; i < total-covered-1; i++ {
 		src.WriteString("    a" + strconv.Itoa(i) + " = len(\"a\")\n")
 	}
 	src.WriteString("    return 1\n\ndef test_a():\n")
@@ -92,14 +85,30 @@ func sizedGateFixture(t *testing.T, failUnder string, covered, total int) []stri
 	return []string{"--config", cfg, "--coverage", "--coverprofile=" + filepath.Join(dir, "cov.json"), file}
 }
 
+func assertGateFixtureCounts(t *testing.T, args []string, covered, total int) {
+	t.Helper()
+	path := strings.TrimPrefix(args[3], "--coverprofile=")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading coverage profile: %v", err)
+	}
+	report, err := coverage.DecodeJSON(data)
+	if err != nil {
+		t.Fatalf("decoding coverage profile: %v", err)
+	}
+	report.Compute()
+	if report.CoveredLines != covered || report.TotalLines != total {
+		t.Fatalf("coverage fixture measured %d/%d lines; want %d/%d", report.CoveredLines, report.TotalLines, covered, total)
+	}
+}
+
 // 64.4*250 is 16100.000000000002 in float64, so a float product comparison
 // fails 161 of 250 lines (exactly 64.4%) at fail_under = 64.4.
 func TestRun_FailUnderEqualToCoveragePasses(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := RunWithIO(context.Background(), sizedGateFixture(t, "64.4", 161, 250), nil, &stdout, &stderr)
-	if strings.Contains(stderr.String(), "coverage unavailable") {
-		t.Skip("coverage hook not enabled in this build")
-	}
+	args := sizedGateFixture(t, "64.4", 161, 250)
+	code := RunWithIO(context.Background(), args, nil, &stdout, &stderr)
+	assertGateFixtureCounts(t, args, 161, 250)
 	if code != exitOK {
 		t.Fatalf("exit = %d, want 0 (161 of 250 lines = 64.4%%, threshold 64.4)\nstderr: %s", code, stderr.String())
 	}
@@ -110,10 +119,9 @@ func TestRun_FailUnderEqualToCoveragePasses(t *testing.T) {
 // that proves the exact comparison.
 func TestRun_FailUnderOneLineShortStillFails_Guard(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := RunWithIO(context.Background(), sizedGateFixture(t, "64.4", 160, 250), nil, &stdout, &stderr)
-	if strings.Contains(stderr.String(), "coverage unavailable") {
-		t.Skip("coverage hook not enabled in this build")
-	}
+	args := sizedGateFixture(t, "64.4", 160, 250)
+	code := RunWithIO(context.Background(), args, nil, &stdout, &stderr)
+	assertGateFixtureCounts(t, args, 160, 250)
 	if code != exitFailed {
 		t.Fatalf("exit = %d, want %d (160 of 250 lines = 64%%, threshold 64.4)\nstderr: %s", code, exitFailed, stderr.String())
 	}
