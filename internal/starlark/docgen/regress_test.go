@@ -3,7 +3,9 @@ package docgen
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -251,5 +253,32 @@ func TestParseDocstringKeepsUnindentedSections(t *testing.T) {
 	}
 	if p.Description != "Tail." {
 		t.Errorf("Description = %q", p.Description)
+	}
+}
+
+func TestExtractFile_DestructuredGlobals(t *testing.T) {
+	src := "A, B = 1, 2\n" +
+		"[D] = [3]\n" +
+		"(E, [F, _G]) = (4, [5, 6])\n" +
+		"H, I = pair()\n" +
+		"s.x, d[0], J = 1, 2, 3\n" +
+		"B = 7\n" +
+		"(K) = 8\n"
+	for _, private := range []bool{false, true} {
+		doc, err := ExtractFile("a.bzl", []byte(src), Options{IncludePrivate: private})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, g := range doc.Globals {
+			got = append(got, fmt.Sprintf("%s=%s:%d", g.Name, g.Value, g.Line))
+		}
+		want := []string{"A=1:1", "B=7:1", "D=3:2", "E=4:3", "F=5:3", "H=pair():4", "I=pair():4", "J=3:5", "K=8:7"}
+		if private {
+			want = slices.Insert(want, 5, "_G=6:3")
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("private=%v: globals = %q, want %q", private, got, want)
+		}
 	}
 }

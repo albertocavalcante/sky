@@ -258,7 +258,9 @@ def create_target(name, srcs, deps=None, visibility=None):
 ### Variables and Constants
 
 Top-level `NAME = value` assignments are listed under Variables with their
-value, shortened to 50 characters. Comments and strings after an assignment
+value, shortened to 50 characters. Each name in `A, B = 1, 2` or
+`[C] = [3]` is listed with its own element; when the right side is not a tuple
+or list of the same length, as in `A, B = f()`, each shows the whole expression. Comments and strings after an assignment
 are not attached to it.
 
 ```starlark

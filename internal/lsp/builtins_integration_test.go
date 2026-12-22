@@ -646,7 +646,7 @@ func TestHoverModuleBinding(t *testing.T) {
 		{"default", "len = 42\ndef f(len = len):\n    pass", "42"},
 		{"load", "load(\"other.star\", \"len\")\nvalue = len", ""},
 		{"alias", "load(\"other.star\", len = \"size\")\nvalue = len", ""},
-		{"tuple", "len, size = (1, 2)\nvalue = len", ""},
+		{"tuple", "len, size = (1, 2)\nvalue = len", "len = 1"},
 		{"attribute", "value = obj.len", ""},
 		{"keyword", "f(len = 1)", ""},
 		{"foreign name", "load(\"other.star\", size = \"len\")", ""},

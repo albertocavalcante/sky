@@ -125,20 +125,22 @@ func ExtractFile(filename string, src []byte, opts Options) (*ModuleDoc, error) 
 			}
 
 		case *syntax.AssignStmt:
-			// Only simple assignments (x = value); augmented assignments
-			// (x += value) are not new definitions.
-			if ident, ok := s.LHS.(*syntax.Ident); ok && s.Op == syntax.EQ {
+			// Augmented assignments (x += value) are not new definitions.
+			if s.Op != syntax.EQ {
+				continue
+			}
+			for _, a := range assignments(s.LHS, s.RHS) {
 				// A reassignment updates the existing entry instead of
 				// emitting a duplicate global.
-				if i, seen := globalIdx[ident.Name]; seen {
-					doc.Globals[i].Value = truncateValue(s.RHS)
+				if i, seen := globalIdx[a.name]; seen {
+					doc.Globals[i].Value = truncateValue(a.value)
 					continue
 				}
 				globalDoc := GlobalDoc{
-					Name:      ident.Name,
-					Value:     truncateValue(s.RHS),
+					Name:      a.name,
+					Value:     truncateValue(a.value),
 					Line:      int(s.OpPos.Line),
-					IsPrivate: strings.HasPrefix(ident.Name, "_"),
+					IsPrivate: strings.HasPrefix(a.name, "_"),
 				}
 				if opts.IncludePrivate || !globalDoc.IsPrivate {
 					globalIdx[globalDoc.Name] = len(doc.Globals)
@@ -154,6 +156,48 @@ func ExtractFile(filename string, src []byte, opts Options) (*ModuleDoc, error) 
 	})
 
 	return doc, nil
+}
+
+// assignment is one name bound by an assignment statement.
+type assignment struct {
+	name  string
+	value syntax.Expr
+}
+
+// assignments returns the names bound by lhs = rhs in source order. A name in a
+// tuple or list gets the matching element of rhs, or all of rhs when rhs is not
+// a tuple or list of the same length. Index and attribute targets bind no name.
+func assignments(lhs, rhs syntax.Expr) []assignment {
+	switch l := lhs.(type) {
+	case *syntax.Ident:
+		return []assignment{{l.Name, rhs}}
+	case *syntax.ParenExpr:
+		return assignments(l.X, rhs)
+	}
+	targets := elements(lhs)
+	values := elements(rhs)
+	var result []assignment
+	for i, target := range targets {
+		value := rhs
+		if len(values) == len(targets) {
+			value = values[i]
+		}
+		result = append(result, assignments(target, value)...)
+	}
+	return result
+}
+
+// elements returns the items of a tuple or list expression, or nil.
+func elements(expr syntax.Expr) []syntax.Expr {
+	switch e := expr.(type) {
+	case *syntax.ParenExpr:
+		return elements(e.X)
+	case *syntax.TupleExpr:
+		return e.List
+	case *syntax.ListExpr:
+		return e.List
+	}
+	return nil
 }
 
 // extractFunctionDoc extracts documentation from a function definition.
