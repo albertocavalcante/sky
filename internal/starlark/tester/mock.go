@@ -4,7 +4,7 @@ package tester
 import (
 	"fmt"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -27,8 +27,8 @@ type MockManager struct {
 type mockConfig struct {
 	// returnValue is the default return value
 	returnValue starlark.Value
-	// returnValues maps argument patterns to return values
-	returnValues map[string]starlark.Value
+	// returns holds the called_with definitions, oldest first
+	returns []mockReturn
 	// calls tracks all calls made to this mock
 	calls []mockCall
 }
@@ -37,6 +37,48 @@ type mockConfig struct {
 type mockCall struct {
 	args   starlark.Tuple
 	kwargs []starlark.Tuple
+}
+
+// mockReturn is the value to return for calls equal to call.
+type mockReturn struct {
+	call  mockCall
+	value starlark.Value
+}
+
+// equal reports whether both calls pass equal arguments, in the sense of the
+// Starlark == operator. Keyword order does not matter.
+func (c mockCall) equal(other mockCall) (bool, error) {
+	if len(c.args) != len(other.args) || len(c.kwargs) != len(other.kwargs) {
+		return false, nil
+	}
+	x, y := sortedKwargs(c.kwargs), sortedKwargs(other.kwargs)
+	for i := range x {
+		if x[i][0] != y[i][0] {
+			return false, nil
+		}
+	}
+	for i := range c.args {
+		if eq, err := starlark.Equal(c.args[i], other.args[i]); err != nil || !eq {
+			return false, err
+		}
+	}
+	for i := range x {
+		if eq, err := starlark.Equal(x[i][1], y[i][1]); err != nil || !eq {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// sortedKwargs returns a copy of kwargs ordered by name.
+func sortedKwargs(kwargs []starlark.Tuple) []starlark.Tuple {
+	sorted := slices.Clone(kwargs)
+	slices.SortStableFunc(sorted, func(a, b starlark.Tuple) int {
+		x, _ := starlark.AsString(a[0])
+		y, _ := starlark.AsString(b[0])
+		return strings.Compare(x, y)
+	})
+	return sorted
 }
 
 // NewMockManager creates a new mock manager.
@@ -62,7 +104,7 @@ func (mm *MockManager) Reset() {
 // The caller must hold mm.mu.
 func (mm *MockManager) config(w *MockWrapper) *mockConfig {
 	if w.cfg == nil || w.gen != mm.gen {
-		w.cfg = &mockConfig{returnValues: make(map[string]starlark.Value)}
+		w.cfg = &mockConfig{}
 		w.gen = mm.gen
 	}
 	return w.cfg
@@ -118,32 +160,36 @@ func (mm *MockManager) setReturn(wrapper *MockWrapper, value starlark.Value) {
 }
 
 // setReturnForArgs sets the return value for specific arguments.
-func (mm *MockManager) setReturnForArgs(wrapper *MockWrapper, argsKey string, value starlark.Value) {
+func (mm *MockManager) setReturnForArgs(wrapper *MockWrapper, call mockCall, value starlark.Value) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
 	cfg := mm.config(wrapper)
 	if cfg != nil {
-		cfg.returnValues[argsKey] = value
+		cfg.returns = append(cfg.returns, mockReturn{call: call, value: value})
 	}
 }
 
-// getReturn returns the configured return value for given arguments.
-func (mm *MockManager) getReturn(wrapper *MockWrapper, args starlark.Tuple, kwargs []starlark.Tuple) starlark.Value {
+// getReturn returns the configured return value for given arguments. The last
+// matching called_with definition wins over earlier ones and over the default.
+func (mm *MockManager) getReturn(wrapper *MockWrapper, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	mm.mu.Lock()
-	defer mm.mu.Unlock()
 	cfg := mm.config(wrapper)
-	if cfg == nil {
-		return nil
-	}
+	returns, fallback := cfg.returns, cfg.returnValue
+	mm.mu.Unlock()
 
-	// Check for specific args match
-	argsKey := argsToKey(args, kwargs)
-	if ret, ok := cfg.returnValues[argsKey]; ok {
-		return ret
+	// Compare without the lock: returns is append-only, and comparing can call
+	// into values that this package does not control.
+	call := mockCall{args: args, kwargs: kwargs}
+	for _, ret := range slices.Backward(returns) {
+		eq, err := ret.call.equal(call)
+		if err != nil {
+			return nil, fmt.Errorf("mock: comparing arguments with called_with: %w", err)
+		}
+		if eq {
+			return ret.value, nil
+		}
 	}
-
-	// Fall back to default return value
-	return cfg.returnValue
+	return fallback, nil
 }
 
 // wasCalled returns true if the mock was called at least once.
@@ -177,16 +223,6 @@ func (mm *MockManager) getCalls(wrapper *MockWrapper) []mockCall {
 	result := make([]mockCall, len(cfg.calls))
 	copy(result, cfg.calls)
 	return result
-}
-
-// argsToKey converts arguments to a string key for lookup.
-func argsToKey(args starlark.Tuple, kwargs []starlark.Tuple) string {
-	keys := make([]string, 0, len(kwargs))
-	for _, kw := range kwargs {
-		keys = append(keys, kw.String())
-	}
-	sort.Strings(keys)
-	return args.String() + "|" + strings.Join(keys, "|")
 }
 
 // MockWrapper wraps a callable to track calls and configure behavior.
@@ -236,7 +272,11 @@ func (m *MockWrapper) CallInternal(thread *starlark.Thread, args starlark.Tuple,
 	m.manager.recordCall(m, args, kwargs)
 
 	// Check for configured return value
-	if ret := m.manager.getReturn(m, args, kwargs); ret != nil {
+	ret, err := m.manager.getReturn(m, args, kwargs)
+	if err != nil {
+		return nil, err
+	}
+	if ret != nil {
 		return ret, nil
 	}
 
@@ -306,7 +346,7 @@ func (w *MockWhen) thenReturn(thread *starlark.Thread, b *starlark.Builtin, args
 
 	if w.hasArgs {
 		// Set return for specific args
-		w.wrapper.manager.setReturnForArgs(w.wrapper, argsToKey(w.args, w.kwargs), value)
+		w.wrapper.manager.setReturnForArgs(w.wrapper, mockCall{args: w.args, kwargs: w.kwargs}, value)
 	} else {
 		// Set default return
 		w.wrapper.manager.setReturn(w.wrapper, value)

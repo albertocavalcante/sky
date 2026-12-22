@@ -254,6 +254,30 @@ def test_fails():
     assert.fails(bad_function, "went wrong")  # pattern matching
 ```
 
+## Mocks
+
+A test that takes a `mock` parameter can wrap a function and choose what it
+returns:
+
+```starlark
+def fetch(url, retries=0):
+    return "real"
+
+def test_fetch(mock):
+    fake = mock.wrap(fetch)
+    mock.when(fake).then_return("default")
+    mock.when(fake).called_with("/a", retries=2).then_return("a")
+    assert.eq(fake("/a", retries=2), "a")
+    assert.eq(fake("/b"), "default")
+    assert.eq(mock.call_count(fake), 2)
+```
+
+`called_with` compares arguments with `==`, so dictionary order does not matter,
+`1` matches `1.0`, and a function matches only itself. The order of keyword
+arguments does not matter. If several definitions match, the last one wins.
+Arguments that `==` cannot compare, such as a list that contains itself, make
+the call fail.
+
 ## Output Formats
 
 ### Text Output (Default)

@@ -141,6 +141,63 @@ def test_mock(mock):
 	}
 }
 
+func TestMockCalledWithComparesValues(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"dict order", `
+    when(m).called_with({"a": 1, "b": 2}).then_return("stub")
+    assert.eq(m({"b": 2, "a": 1}), "stub")`},
+		{"int and float", `
+    when(m).called_with(1).then_return("stub")
+    assert.eq(m(1.0), "stub")
+    assert.eq(m("1"), "real")`},
+		{"functions by identity", `
+    f = lambda x: 1
+    when(m).called_with(f).then_return("stub")
+    assert.eq(m(f), "stub")
+    assert.eq(m(lambda x: 2), "real")`},
+		{"unhashable arguments", `
+    when(m).called_with([1, {"k": [2]}], k = {"a": []}).then_return("stub")
+    assert.eq(m([1, {"k": [2]}], k = {"a": []}), "stub")
+    assert.eq(m([1, {"k": [3]}], k = {"a": []}), "real")`},
+		{"keyword order and names", `
+    when(m).called_with(x = 1, y = 2).then_return("stub")
+    assert.eq(m(y = 2, x = 1), "stub")
+    assert.eq(m(x = 2, y = 1), "real")
+    assert.eq(m(x = 1, z = 2), "real")
+    assert.eq(m(x = 1), "real")
+    assert.eq(m(1, y = 2), "real")`},
+		{"last definition wins", `
+    when(m).called_with({"a": 1, "b": 2}).then_return("first")
+    when(m).called_with(3).then_return("other")
+    when(m).called_with({"b": 2, "a": 1}).then_return("last")
+    assert.eq(m({"a": 1, "b": 2}), "last")
+    assert.eq(m(3), "other")`},
+		{"specific before default", `
+    when(m).called_with(1).then_return("one")
+    when(m).then_return("default")
+    assert.eq(m(1), "one")
+    assert.eq(m(2), "default")`},
+		{"cyclic argument is an error", `
+    def cyclic():
+        x = []
+        x.append(x)
+        return x
+    when(m).called_with(cyclic()).then_return("stub")
+    assert.eq(m([]), "real")
+    c = cyclic()
+    assert.fails(lambda: m(c), "comparing arguments with called_with: comparison exceeded maximum recursion depth")`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "def real(*args, **kwargs): return \"real\"\n" +
+				"def test_mock(mock):\n    when = mock.when\n    m = mock.wrap(real)" + tc.body + "\n"
+			res := runSrc(t, "mock.star", src, DefaultOptions())
+			if len(res.Tests) != 1 || !res.Tests[0].Passed {
+				t.Fatalf("got %+v", res.Tests)
+			}
+		})
+	}
+}
+
 func TestAssertFailsExplicitNone(t *testing.T) {
 	res := runSrc(t, "fails.star", `
 def broken(): fail("boom")
