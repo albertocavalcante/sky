@@ -784,43 +784,6 @@ func (w *Watcher) WatchedFiles() []string {
 	return files
 }
 
-// AffectedTestFiles returns all test files affected by changes to the given file.
-func (w *Watcher) AffectedTestFiles(file string) []string {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-
-	absPath, err := filepath.Abs(file)
-	if err != nil {
-		w.sendErr(fmt.Errorf("resolve absolute path for %s: %w", file, err))
-		return nil
-	}
-
-	var affected []string
-
-	// If it's a test file itself
-	if w.testFiles[absPath] {
-		affected = append(affected, absPath)
-	}
-
-	// All test files that depend on this file
-	if deps, ok := w.dependencies[absPath]; ok {
-		for testFile := range deps {
-			found := false
-			for _, a := range affected {
-				if a == testFile {
-					found = true
-					break
-				}
-			}
-			if !found {
-				affected = append(affected, testFile)
-			}
-		}
-	}
-
-	return affected
-}
-
 // RefreshDependencies re-parses a file and updates the dependency graph.
 // The file may be a watched test file or a helper loaded by one; in the
 // latter case every test depending on it is re-tracked.
