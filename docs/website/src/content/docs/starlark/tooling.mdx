@@ -29,12 +29,7 @@ Language servers provide IDE features like completion, diagnostics, and navigati
 <Tabs>
   <TabItem label="Homebrew">
 ```bash
-brew install starpls
-```
-  </TabItem>
-  <TabItem label="Cargo">
-```bash
-cargo install starpls
+brew install withered-magic/brew/starpls
 ```
   </TabItem>
   <TabItem label="Binary">
@@ -65,7 +60,7 @@ Starpls integrates with VS Code through the [vscode-bazel extension](https://mar
 ```
 
 <Aside type="note">
-The vscode-bazel extension supports both starpls and bazel-lsp. Both are under active development with no official recommendation between them.
+The vscode-bazel extension [supports both starpls and bazel-lsp](https://github.com/bazelbuild/vscode-bazel/blob/cbd75ad402de108fac9f1e8e63f8d205a9c406dc/README.md?plain=1#L90-L91).
 </Aside>
 
 ### Buck2 LSP
@@ -76,51 +71,21 @@ Buck2 includes a built-in language server for its Starlark dialect.
 buck2 lsp
 ```
 
-**Features:**
-- Full Buck2 API completion
-- Target navigation
-- Provider documentation
-- BXL support
-
-**VS Code Setup:**
-
-See [Buck2 VS Code extension](https://marketplace.visualstudio.com/items?itemName=nicholasyang.buck2) for integration.
+It offers [go to definition, completion and hover](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/starlark-rust/starlark_lsp/src/server.rs#L415-L430).
 
 ## Debugging (DAP)
 
 ### Buck2 DAP
 
-Buck2 provides Debug Adapter Protocol support for stepping through Starlark:
-
 ```bash
 buck2 starlark debug-attach
 ```
 
-**Features:**
-- Breakpoints
-- Step in/out/over
-- Variable inspection
-- Call stack viewing
+This command speaks the Debug Adapter Protocol [over standard input and output](https://github.com/facebook/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_cmd_starlark_client/src/debug.rs#L37-L41), so an editor has to start it.
 
-**VS Code launch.json:**
+### Bazel
 
-```json
-{
-  "version": "0.2.0",
-  "configurations": [
-    {
-      "type": "buck2-starlark",
-      "request": "attach",
-      "name": "Attach to Buck2 Starlark",
-      "port": 4567
-    }
-  ]
-}
-```
-
-<Aside type="note">
-DAP support is primarily available in starlark-rust. Other implementations may require print-based debugging.
-</Aside>
+The vscode-bazel extension [debugs Starlark code in the analysis phase](https://github.com/bazelbuild/vscode-bazel/blob/cbd75ad402de108fac9f1e8e63f8d205a9c406dc/README.md?plain=1#L66-L73), with breakpoints in `.bzl` files.
 
 ## IDE Extensions
 
@@ -133,14 +98,8 @@ DAP support is primarily available in starlark-rust. Other implementations may r
     [Install](https://marketplace.visualstudio.com/items?itemName=BazelBuild.vscode-bazel)
   </Card>
 
-  <Card title="Buck2" icon="seti:code">
-    Buck2 integration
-
-    [Install](https://marketplace.visualstudio.com/items?itemName=nicholasyang.buck2)
-  </Card>
-
   <Card title="Kurtosis" icon="seti:code">
-    Kurtosis Starlark
+    Kurtosis Starlark (last updated in 2023)
 
     [Install](https://marketplace.visualstudio.com/items?itemName=Kurtosis.kurtosis-extension)
   </Card>
@@ -150,26 +109,14 @@ DAP support is primarily available in starlark-rust. Other implementations may r
 
 | Plugin | IDE | Features |
 |--------|-----|----------|
-| [Bazel](https://plugins.jetbrains.com/plugin/8609-bazel) | IntelliJ, CLion | BUILD syntax, completion |
-| [Buck](https://plugins.jetbrains.com/plugin/7826-buck-for-idea) | IntelliJ | Buck file support |
+| [Bazel](https://plugins.jetbrains.com/plugin/22977-bazel) | IntelliJ | Bazel projects |
 
 ### Neovim
 
-Using nvim-lspconfig:
+With nvim-lspconfig installed:
 
 ```lua
-require('lspconfig').starpls.setup({
-  cmd = { 'starpls' },
-  filetypes = { 'starlark', 'bzl', 'star' },
-})
-```
-
-Or with Mason:
-
-```lua
-require('mason-lspconfig').setup({
-  ensure_installed = { 'starpls' },
-})
+vim.lsp.enable('starpls')
 ```
 
 ## Formatters
@@ -193,9 +140,8 @@ buildifier -mode=check -r .
 
 ```json
 {
-  "version": "6.0.0",
   "lint": "warn",
-  "warnings": ["attr-cfg", "attr-license"]
+  "warningsList": ["attr-cfg", "attr-license"]
 }
 ```
 
@@ -232,10 +178,12 @@ skylint path/to/file.star
 ```
 
 Checks include:
-- Unused imports and variables
-- Naming conventions
-- Performance issues
-- Security concerns
+- Correctness, control flow and compatibility
+- Unused loads and variables
+- Bazel API use, native rules and deprecated features
+- Documentation and style
+
+`skylint -list-categories` prints all categories.
 
 ## Testing
 
@@ -255,12 +203,12 @@ skytest path/to/test.star
 load("math.star", "add", "multiply")
 
 def test_add():
-    assert_eq(add(1, 2), 3)
-    assert_eq(add(-1, 1), 0)
+    assert.eq(add(1, 2), 3)
+    assert.eq(add(-1, 1), 0)
 
 def test_multiply():
-    assert_eq(multiply(2, 3), 6)
-    assert_eq(multiply(0, 5), 0)
+    assert.eq(multiply(2, 3), 6)
+    assert.eq(multiply(0, 5), 0)
 ```
 
 ### unittest.bzl
@@ -302,13 +250,7 @@ skyrepl
 ### starlark-go REPL
 
 ```bash
-go run go.starlark.net/cmd/starlark
-```
-
-### Buck2 REPL
-
-```bash
-buck2 starlark repl
+go run go.starlark.net/cmd/starlark@latest
 ```
 
 ## Documentation Generators
@@ -319,7 +261,7 @@ Bazel's documentation generator:
 
 ```starlark
 # BUILD.bazel
-load("@io_bazel_stardoc//stardoc:stardoc.bzl", "stardoc")
+load("@stardoc//stardoc:stardoc.bzl", "stardoc")
 
 stardoc(
     name = "my_rules_docs",
@@ -333,7 +275,7 @@ stardoc(
 Sky's documentation generator:
 
 ```bash
-skydoc path/to/module.star -o docs/
+skydoc -o docs/module.md path/to/module.star
 ```
 
 Generates markdown from docstrings:
@@ -350,7 +292,7 @@ def build_target(name, srcs, deps = []):
     Returns:
         A target object
     """
-    ...
+    pass
 ```
 
 ## Recommended Setup
@@ -360,7 +302,7 @@ def build_target(name, srcs, deps = []):
 1. **Install Starpls**
 
    ```bash
-   brew install starpls
+   brew install withered-magic/brew/starpls
    ```
 
 2. **Configure VS Code**
@@ -395,24 +337,10 @@ def build_target(name, srcs, deps = []):
    # .pre-commit-config.yaml
    repos:
      - repo: https://github.com/keith/pre-commit-buildifier
-       rev: 6.4.0
+       rev: 10.3.0
        hooks:
          - id: buildifier
          - id: buildifier-lint
    ```
 
 </Steps>
-
-## Tooling Comparison
-
-| Tool | starlark-rust | starlark-go | starlark-java |
-|------|---------------|-------------|---------------|
-| LSP | ✅ Built-in | ⚠️ Starpls | ⚠️ Starpls |
-| DAP | ✅ Built-in | ❌ | ❌ |
-| REPL | ✅ | ✅ | ❌ |
-| Formatter | ✅ Buildifier | ✅ Buildifier | ✅ Buildifier |
-| Linter | ✅ Buildifier | ✅ Buildifier | ✅ Buildifier |
-
-<Aside type="tip">
-For the best development experience, use starlark-rust with Buck2 or combine Starpls with Buildifier for other implementations.
-</Aside>

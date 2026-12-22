@@ -3,7 +3,7 @@ title: Starlark Resources
 description: Official documentation, tools, and community resources
 ---
 
-import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 # Starlark Resources
 
@@ -12,11 +12,6 @@ Curated resources for learning and working with Starlark.
 ## Official Resources
 
 <CardGrid>
-  <LinkCard
-    title="starlark-lang.org"
-    href="https://starlark-lang.org/"
-    description="Unofficial community site with playground"
-  />
   <LinkCard
     title="Language Specification"
     href="https://github.com/bazelbuild/starlark/blob/master/spec.md"
@@ -35,18 +30,18 @@ Curated resources for learning and working with Starlark.
 |----------------|----------|------------|
 | [starlark-go](https://github.com/google/starlark-go) | Go | Google |
 | [starlark-rust](https://github.com/facebook/starlark-rust) | Rust | Meta |
-| [starlark (Java)](https://github.com/bazelbuild/bazel/tree/master/src/main/java/net/starlark/java) | Java | Bazel team |
+| [starlark (Java)](https://github.com/bazelbuild/bazel/tree/master/src/main/java/net/starlark/java) | Java | Bazel team. Copybara uses it too |
 
 *[starlark-go-x](https://github.com/albertocavalcante/starlark-go-x) is an experimental fork of starlark-go exploring additional features. The goal is to upstream improvements, not fragment the ecosystem.*
 
 ## Developer Tools
 
-### Formatters & Linters
+### Editors, Formatters and Linters
 
 | Tool | Description |
 |------|-------------|
 | **[Sky](https://github.com/albertocavalcante/sky)** | Full toolkit: lint, format, test, coverage |
-| [Buildifier](https://github.com/bazelbuild/buildtools) | Official formatter for BUILD files |
+| [Buildifier](https://github.com/bazelbuild/buildtools) | Bazel's formatter and linter for BUILD and .bzl files |
 | [Starpls](https://github.com/withered-magic/starpls) | Language server for IDE support |
 
 ### Documentation
@@ -71,27 +66,26 @@ Curated resources for learning and working with Starlark.
 |---------|-------------|
 | [Starlib](https://github.com/qri-io/starlib) | Standard library extensions |
 | [Starlet](https://github.com/1set/starlet) | Wrapper with module system |
-| [starlark-go-nethttp](https://github.com/nicholaswmin/starlark-go-nethttp) | HTTP utilities |
-| [starlark-re](https://github.com/nicholaswmin/starlark-re) | Regular expressions |
+| [starlark-go-nethttp](https://github.com/pcj/starlark-go-nethttp) | HTTP utilities |
+| [starlark-re](https://github.com/magnetde/starlark-re) | Regular expressions |
 
 ### Configuration Tools
 
 | Tool | Description |
 |------|-------------|
-| [Skycfg](https://github.com/stripe/skycfg) | Type-safe Protobuf configuration (Stripe) - [Deep Dive](/sky/starlark/skycfg-deep-dive/) |
-| [ytt](https://carvel.dev/ytt/) | Structural YAML templating (Carvel/VMware) - [Deep Dive](/sky/starlark/ytt-deep-dive/) |
+| [Skycfg](https://github.com/stripe/skycfg) | Protobuf configuration (Stripe) - [Deep Dive](/sky/starlark/skycfg-deep-dive/) |
+| [ytt](https://carvel.dev/ytt/) | Structural YAML templating (Carvel) - [Deep Dive](/sky/starlark/ytt-deep-dive/) |
 
 ## Learning Resources
 
 ### Tutorials
 
 - [Starlark Language Overview](https://laurent.le-brun.eu/blog/an-overview-of-starlark) - Laurent Le Brun (2024)
-- [A practical introduction to Starlark](https://laurent.le-brun.eu/blog/a-practical-introduction-to-starlark) - Laurent Le Brun (2024)
-- [Embedding Starlark in Go](https://medium.com/learning-the-go-programming-language/embedding-starlark-in-go-programs-80a6e3ceb91e) - Vladimir Vivien (2023)
+- [A practical introduction to Starlark](https://laurent.le-brun.eu/blog/a-practical-introduction-to-the-starlark-language) - Laurent Le Brun (2024)
 
 ### Talks
 
-- [The Starlark Configuration Language](https://www.youtube.com/watch?v=9P_YKVhncWI) - Alan Donovan, GothamGo 2017
+- [A Go implementation of the Skylark Configuration Language](https://www.youtube.com/watch?v=9P_YKVhncWI) - Alan Donovan, GothamGo 2017
 
 ### Playgrounds
 
@@ -100,8 +94,9 @@ Curated resources for learning and working with Starlark.
 
 ## Community
 
+- [starlark-lang.org](https://starlark-lang.org/) - Unofficial community site with a playground
 - [awesome-starlark](https://github.com/laurentlb/awesome-starlark) - Curated resource list
-- [Bazel Slack](https://slack.bazel.build/) - `#starlark` channel
+- [Bazel Slack](https://slack.bazel.build/) - Chat of the Bazel community
 - [r/bazel](https://reddit.com/r/bazel) - Reddit community
 
 ## Projects Using Starlark
