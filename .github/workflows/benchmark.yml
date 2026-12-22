@@ -240,7 +240,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/runtime-benchmark"
-          for spec in 'upstream https://github.com/google/starlark-go.git 4f4267fb140d1e8b91c9bce55cee2f809e8840dd' 'fork https://github.com/albertocavalcante/starlark-go-x.git 29330a31ded85bbc547ac653ffcff934c839b1c2'; do
+          for spec in 'upstream https://github.com/google/starlark-go.git 4f4267fb140d1e8b91c9bce55cee2f809e8840dd' 'fork https://github.com/albertocavalcante/starlark-go-x.git 89e5090aa8c88970938e1286f2201090e7523993'; do
             read -r name url revision <<< "$spec"
             git init -q "$SKY_CI_SCRATCH/$name"
             git -C "$SKY_CI_SCRATCH/$name" fetch --depth=1 "$url" "$revision"
