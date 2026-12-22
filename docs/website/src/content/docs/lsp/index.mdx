@@ -246,7 +246,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | `textDocument/prepareRename`, `textDocument/rename` | Same-file rename of a binding (see [Rename and references](#rename-and-references)) |
 | `textDocument/signatureHelp` | Parameter hints for builtins and functions defined in the current file. Default values are shown as in hover, cut at 80 Unicode characters. The active parameter follows keyword arguments, `*args`, `**kwargs` and a bare `*`; when none applies it is sent as `null` to clients that announce `noActiveParameterSupport`, and otherwise as an index past the last parameter. A name that the file binds in another way (parameter, local, loop target, `load`, assignment), or binds twice in one scope, shows nothing. A method call shows a signature only for the rules of `native` or a bundled module method that has parameter data. Bazel-internal attributes (`$`, `:`) are not listed |
 | `textDocument/codeAction` | Quick fixes for lint findings with available replacements |
-| `workspace/symbol` | Search declarations in indexed workspace files (see [Workspace folders](#workspace-folders)) |
+| `workspace/symbol` | Search declarations in indexed workspace files (see [Workspace folders](#workspace-folders)). An empty query lists the first 1000 |
 
 ### Workspace folders
 

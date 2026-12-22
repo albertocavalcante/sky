@@ -151,3 +151,44 @@ func TestConcurrentDefinitionRefresh(t *testing.T) {
 		}
 	}
 }
+
+// Editors send an empty query when the symbol picker opens.
+func TestWorkspaceSymbolEmptyQueryAndOrder(t *testing.T) {
+	root := t.TempDir()
+	var want []string
+	for i := range 20 {
+		n := strconv.Itoa(10 + i)
+		createTestFile(t, root, "f"+n+".bzl", "z"+n+" = 1\na"+n+" = 1\n")
+		want = append(want, "z"+n, "a"+n)
+	}
+	s := openFolders(t, pathToURI(root))
+	names := func(query string) (got []string) {
+		symbols, _ := callLSP(t, s, "workspace/symbol", map[string]any{"query": query}).([]protocol.SymbolInformation)
+		for _, symbol := range symbols {
+			got = append(got, symbol.Name)
+		}
+		return got
+	}
+	for _, query := range []string{"", "1", "1"} {
+		wanted := want
+		if query != "" {
+			wanted = slices.DeleteFunc(slices.Clone(want), func(name string) bool { return !strings.Contains(name, query) })
+		}
+		if got := names(query); !slices.Equal(got, wanted) {
+			t.Errorf("query %q: %v, want %v", query, got, wanted)
+		}
+	}
+
+	// Only the empty query is cut.
+	many := make([]SymbolDef, 2000)
+	for i := range many {
+		many[i].Name = "many"
+	}
+	s.workspace.publishFile(filepath.Join(root, "g.bzl"), many, nil)
+	if got := names(""); len(got) != 1000 || got[0] != want[0] {
+		t.Errorf("empty query gave %d symbols, want 1000", len(got))
+	}
+	if got := names("many"); len(got) != 2000 {
+		t.Errorf("query gave %d symbols, want 2000", len(got))
+	}
+}

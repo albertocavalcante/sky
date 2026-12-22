@@ -471,25 +471,29 @@ func eachDeclaration(tree *build.File, add func(string, protocol.SymbolKind, bui
 	}
 }
 
-// Search searches for symbols matching the query.
-// The search is case-insensitive and matches symbols that contain the query.
+// maxUnfilteredSymbols bounds the answer to an empty query, which editors send
+// when the symbol picker opens.
+const maxUnfilteredSymbols = 1000
+
+// Search returns the symbols whose name contains the query, ignoring case, by
+// path and then in file order. An empty query returns the first
+// maxUnfilteredSymbols symbols.
 func (w *WorkspaceIndex) Search(query string) []SymbolDef {
-	if query == "" {
-		return nil
-	}
 	w.mu.RLock()
-	providers := make([]func() indexedContent, 0, len(w.files))
-	for _, file := range w.files {
-		providers = append(providers, file.content)
-	}
+	files := maps.Clone(w.files)
 	w.mu.RUnlock()
 
+	unfiltered := query == ""
 	query = strings.ToLower(query)
 	var results []SymbolDef
-	for _, content := range providers {
-		for _, def := range content().symbols {
-			if strings.Contains(strings.ToLower(def.Name), query) {
-				results = append(results, def)
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		for _, def := range files[path].content().symbols {
+			if !strings.Contains(strings.ToLower(def.Name), query) {
+				continue
+			}
+			results = append(results, def)
+			if unfiltered && len(results) == maxUnfilteredSymbols {
+				return results
 			}
 		}
 	}
