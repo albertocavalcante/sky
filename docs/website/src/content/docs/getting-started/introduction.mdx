@@ -1,11 +1,12 @@
 ---
 title: Introduction
-description: Sky - A comprehensive toolkit for Starlark development
+description: What Sky does and which tool to use for each task
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-**Sky** is a comprehensive toolkit for [Starlark](https://github.com/bazelbuild/starlark) development, providing linting, formatting, testing, coverage, and documentation tools.
+**Sky** is a set of tools for [Starlark](https://github.com/bazelbuild/starlark). Use
+it to lint, format, check, test, measure coverage of and document your files.
 
 ## What is Starlark?
 
@@ -40,6 +41,9 @@ Starlark is a configuration language originally designed for [Bazel](https://baz
 | `skycheck` | Static analyzer |
 | `skyquery` | Query tool for Starlark codebases |
 | `skyrepl` | Interactive REPL |
+| `skyls` | [Language server](/sky/lsp/) for editors |
+| `sky` | [One command](/sky/tools/sky/) that runs the other tools and plugins |
+| `sky-ci` | [CI reporter](/sky/tools/sky-ci/) for `skytest` results |
 
 ## Getting Started
 
@@ -48,9 +52,12 @@ See [Installation](/sky/getting-started/installation/) for both.
 
 ## starlark-go-x
 
-Sky is powered by [starlark-go-x](https://github.com/albertocavalcante/starlark-go-x), our enhanced fork of the official starlark-go interpreter with:
+Sky builds against [starlark-go-x](https://github.com/albertocavalcante/starlark-go-x),
+a fork of [starlark-go](https://github.com/google/starlark-go), the Go
+implementation of Starlark in Google's GitHub organization. The fork has two
+things that Sky uses:
 
-- **OnExec hook** for coverage instrumentation
-- **Type annotation** parsing support, an extension of the Starlark spec
+- an **`OnExec` hook**, which `skytest` uses to collect coverage
+- **parsing of type annotations**, an extension of the Starlark spec
 
-The hook is meant for [google/starlark-go](https://github.com/google/starlark-go), but is [not proposed yet](/sky/starlark-go-x/roadmap/). starlark-go itself has no annotations. Others have [open pull requests for them](https://github.com/google/starlark-go/pull/684); Sky does not propose them there. Its maintainer [sends such requests to the spec](https://github.com/google/starlark-go/issues/610#issuecomment-3275143082).
+See [starlark-go-x](/sky/starlark-go-x/overview/) for what the fork adds.
