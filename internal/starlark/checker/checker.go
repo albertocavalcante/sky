@@ -222,6 +222,9 @@ func New(opts Options) *Checker {
 	return &Checker{opts: opts}
 }
 
+// Types says which type annotations the files of c may have.
+func (c *Checker) Types() builtins.TypeSyntax { return c.opts.Types }
+
 // CheckFile checks a single file and returns diagnostics.
 func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnostic, checkErr error) {
 	parsed := source.WithoutBOM(src)

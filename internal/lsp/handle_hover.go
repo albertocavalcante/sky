@@ -75,7 +75,8 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 	// Look up module documentation for functions and globals.
 	if markdown == "" {
 		// Extract documentation
-		moduleDoc, err := docgen.ExtractFile(path, []byte(doc.Content), docgen.Options{IncludePrivate: true})
+		moduleDoc, err := docgen.ExtractFile(path, []byte(doc.Content), docgen.Options{
+			IncludePrivate: true, Types: s.checkerFor(path).Types()})
 		if err != nil {
 			s.logger.Printf("hover: docgen error: %v", err)
 			return nil, nil
@@ -150,20 +151,12 @@ func hoverCodeBlock(content string) string {
 
 // formatFunctionHover formats a FunctionDoc as Markdown for hover display.
 func formatFunctionHover(fn docgen.FunctionDoc) string {
-	var signature strings.Builder
-	signature.WriteString("def " + fn.Name + "(")
-	for i, p := range fn.Params {
-		if i > 0 {
-			signature.WriteString(", ")
-		}
-		signature.WriteString(p.Name)
-		if p.HasDefault {
-			signature.WriteString("=" + hoverDefault(p.Default))
-		}
+	fn.Params = slices.Clone(fn.Params)
+	for i := range fn.Params {
+		fn.Params[i].Default = hoverDefault(fn.Params[i].Default)
 	}
-	signature.WriteString(")")
 	var b strings.Builder
-	b.WriteString(hoverCodeBlock(signature.String()) + "\n")
+	b.WriteString(hoverCodeBlock(docgen.Signature(fn)) + "\n")
 	if fn.Parsed != nil && fn.Parsed.Summary != "" {
 		b.WriteString(docgen.EscapeMarkdown(fn.Parsed.Summary) + "\n")
 		if fn.Parsed.Description != "" {
@@ -210,7 +203,11 @@ func formatFunctionHover(fn docgen.FunctionDoc) string {
 }
 
 func formatGlobalHover(g docgen.GlobalDoc) string {
-	return hoverCodeBlock(cmp.Or(g.Target, g.Name) + " = " + hoverDefault(g.Value))
+	target := cmp.Or(g.Target, g.Name)
+	if g.Type != "" && g.Target == "" {
+		target += ": " + g.Type
+	}
+	return hoverCodeBlock(target + " = " + hoverDefault(g.Value))
 }
 
 // getBuiltinHover returns hover markdown for a builtin symbol from the provider.
