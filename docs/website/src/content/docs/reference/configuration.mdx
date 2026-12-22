@@ -7,7 +7,8 @@ sidebar:
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Use project-level config files to define consistent settings for `skytest` without repeating flags on every invocation.
+Set defaults for `skytest`, `skylint` and `skycheck`, and choose the dialect of
+files, in one project file instead of repeating flags.
 
 <Aside type="note">
 skylint reads `.skylint.json` when present; otherwise it reads the `[lint]` table from the discovered unified config. See [Lint configuration](#lint-configuration).
@@ -15,7 +16,7 @@ skylint reads `.skylint.json` when present; otherwise it reads the `[lint]` tabl
 
 ## Configuration Formats
 
-The unified test configuration supports two formats:
+The unified configuration has two formats:
 
 | Format       | File                                            | Best For                           |
 | ------------ | ----------------------------------------------- | ---------------------------------- |
@@ -124,7 +125,7 @@ CLI flags always override config file settings:
 
 skylint searches upward for `.skylint.json`; when found, it wins over the unified config and skylint prints a notice. Otherwise, skylint discovers `sky.toml`, `config.sky`, or `sky.star` and uses its `[lint]` settings. An explicit `--config` selects a JSON file.
 
-The language server uses the same file, but it does not run `config.sky` or `sky.star`. With one of those, the editor shows the default rules. See [Style checks](/sky/lsp/#style-checks-skylint).
+The language server uses the same file, but it does not run `config.sky` or `sky.star`. With one of those, the editor shows the default rules. See [Diagnostics](/sky/lsp/#diagnostics).
 
 ```json
 {
@@ -632,12 +633,12 @@ def configure():
     timeout = "30s"
     parallel = "auto"
 
-    # Windows often needs longer timeouts
+    # A longer timeout and fewer workers on Windows
     if host_os == "windows":
         timeout = "60s"
-        parallel = "4"  # Windows handles fewer parallel processes well
+        parallel = "4"
 
-    # macOS with Apple Silicon is fast
+    # A shorter timeout on Apple silicon
     if host_os == "darwin" and host_arch == "arm64":
         timeout = "15s"
         parallel = "auto"
@@ -916,47 +917,6 @@ No changes to the file contents are needed - the format is identical.
    ```bash
    skytest -v tests/
    ```
-
-## Understanding Starlark Dialects
-
-Sky tools need to understand which "flavor" of Starlark you are using. Different tools extend vanilla Starlark with their own builtins, and sky needs to know about these extensions to provide accurate diagnostics.
-
-### What is a Dialect?
-
-A "dialect" describes how a specific tool extends the core Starlark language. This is similar to how Python frameworks extend Python:
-
-| Python Parallel | Starlark Equivalent |
-|-----------------|---------------------|
-| Django templates (Python-like but not Python) | Bazel BUILD files (Starlark with build rules) |
-| Jinja2 templates | Tiltfiles (Starlark with K8s functions) |
-| NumPy array extensions | Buck2's `record` and `enum` types |
-
-### Why Dialects Matter for Configuration
-
-When sky tools analyze your Starlark files, they need to know:
-
-1. **Which builtins exist**: Is `docker_build()` a valid function? (Yes in Tilt, no in Bazel)
-2. **What parameters are valid**: Does `cc_library` have an `hdrs` or `headers` parameter?
-3. **Which lint rules apply**: Should we enforce Bazel-specific conventions?
-
-### How Dialects Relate to sky.toml
-
-The [`[dialect]` table](#dialect-configuration) says which dialect each file has. Sky knows Bazel, Buck2 and plain Starlark. For any other tool, [a small file](/sky/reference/dialect-files/) lists the names.
-
-### Common Dialect Scenarios
-
-**Bazel and Buck2 in one repository** - Use the [`[dialect]` table](#dialect-configuration).
-
-**Bazel monorepo** - Default dialect detection usually works. Set lint rules separately in `.skylint.json` as shown in [Lint configuration](#lint-configuration).
-
-**Tilt, Copybara or a tool of your own** - Name a file that describes it:
-
-```toml
-[dialect]
-definitions = ["sky/tilt.pyi", "sky/copybara.pyi"]
-```
-
-See [Describe your own dialect](/sky/reference/dialect-files/).
 
 ## Related Documentation
 
