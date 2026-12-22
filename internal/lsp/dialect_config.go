@@ -23,6 +23,8 @@ import (
 // directory, like skylint and skycheck, except that it never runs a Starlark config.
 type projectDialects struct {
 	*configCache[*choice.Classifier]
+	names   *choice.Classifier // for documents that are not on this file system
+	markers *choice.Markers
 }
 
 var _ classifier.Classifier = projectDialects{}
@@ -30,11 +32,20 @@ var _ classifier.Classifier = projectDialects{}
 // NewProjectServer is NewServerWithDialectAndLogger with the dialects that each
 // project chooses in its sky.toml.
 func NewProjectServer(onExit func(), provider builtins.Provider, logger *log.Logger) (*Server, error) {
-	names, err := choice.New("", skyconfig.DialectConfig{}, "")
+	names, err := choice.New("", skyconfig.DialectConfig{}, "", nil)
 	if err != nil {
 		return nil, err
 	}
-	dialects := projectDialects{newConfigCache(names, findDialects, loadDialects, dialectProblem)}
+	markers := choice.NewMarkers()
+	defaults, err := choice.New("", skyconfig.DialectConfig{}, "", markers)
+	if err != nil {
+		return nil, err
+	}
+	dialects := projectDialects{names: names, markers: markers}
+	dialects.configCache = newConfigCache(defaults, findDialects, func(source lintconfig.Source) (*choice.Classifier, error) {
+		return loadDialects(source, markers)
+	}, dialectProblem)
+	dialects.doubt = (*choice.Classifier).Unsure
 	s := NewServerWithDialectAndLogger(onExit, dialects, provider, logger)
 	s.dialects = &dialects
 	return s, nil
@@ -43,6 +54,9 @@ func NewProjectServer(onExit func(), provider builtins.Provider, logger *log.Log
 // Classify implements classifier.Classifier. The scan of a workspace calls it for
 // every file, so it looks a directory up only once.
 func (p projectDialects) Classify(path string) (classifier.Classification, error) {
+	if !filepath.IsAbs(path) {
+		return p.names.Classify(path) // an unsaved document
+	}
 	return p.stored(filepath.Dir(path)).Classify(path)
 }
 
@@ -55,7 +69,7 @@ func (s *Server) formatKind(uri string) (filekind.Kind, error) {
 	}
 	if !strings.HasPrefix(uri, "file://") {
 		// The path is not one of this file system.
-		return choice.FormatKind(classify(s.dialects.defaults, name)), nil
+		return choice.FormatKind(classify(s.dialects.names, name)), nil
 	}
 	found := s.dialects.lookup(filepath.Dir(name))
 	// skyfmt also goes on beside a Starlark config, which it does not run.
@@ -68,6 +82,18 @@ func (s *Server) formatKind(uri string) (filekind.Kind, error) {
 func isStarlarkConfig(path string) bool {
 	ext := filepath.Ext(path)
 	return ext == ".sky" || ext == ".star"
+}
+
+// forDir also looks for marker files again, because not every editor reports them.
+func (p projectDialects) forDir(dir string) (*choice.Classifier, string) {
+	p.markers.Forget()
+	return p.configCache.forDir(dir)
+}
+
+// forget makes every document look up its config and its markers again.
+func (p projectDialects) forget() {
+	p.markers.Forget()
+	p.configCache.forget()
 }
 
 // SupportsDialect implements classifier.Classifier.
@@ -88,18 +114,18 @@ func findDialects(dir string) (lintconfig.Source, error) {
 
 var errDialectsNotRead = errors.New("the dialects are in a Starlark configuration")
 
-func loadDialects(source lintconfig.Source) (*choice.Classifier, error) {
+func loadDialects(source lintconfig.Source, markers *choice.Markers) (*choice.Classifier, error) {
 	config, err := skyconfig.LoadStaticConfig(source.Path)
 	if errors.Is(err, skyconfig.ErrStarlarkConfig) {
 		if choice.MentionsDialect(source.Path) {
 			return nil, errDialectsNotRead
 		}
-		return choice.New("", skyconfig.DialectConfig{}, "")
+		return choice.New("", skyconfig.DialectConfig{}, "", markers)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return choice.New("", config.Dialect, source.Path)
+	return choice.New("", config.Dialect, source.Path, markers)
 }
 
 // dialectProblem tells the user why the dialects of a config do not apply.

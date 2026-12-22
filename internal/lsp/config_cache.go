@@ -29,6 +29,8 @@ type configCache[T any] struct {
 	// none. The path is empty when find failed, and kept says whether an earlier
 	// valid content still applies.
 	describe func(path string, err error, kept bool) string
+	// doubt marks a value that applies although a config cannot be used, or is nil.
+	doubt func(T) T
 
 	mu       sync.Mutex                // not held while a config is read
 	files    map[string]*configFile[T] // by config path
@@ -41,9 +43,28 @@ type configFile[T any] struct {
 	mu      sync.Mutex
 	info    os.FileInfo // identifies the content that was read last
 	problem string      // of that content
-	err     error       // what the problem is about
+	err     error       // why that content cannot be used, told or not
 	valid   bool        // whether value is set
 	value   T           // from the last valid content
+}
+
+// inUse returns what applies for the content of file, whose lock is held.
+func (d *configCache[T]) inUse(file *configFile[T]) T {
+	value := d.defaults
+	if file.valid {
+		value = file.value
+	}
+	if file.err != nil {
+		value = d.doubted(value)
+	}
+	return value
+}
+
+func (d *configCache[T]) doubted(value T) T {
+	if d.doubt == nil {
+		return value
+	}
+	return d.doubt(value)
 }
 
 func newConfigCache[T any](defaults T, find func(string) (lintconfig.Source, error), load func(lintconfig.Source) (T, error), describe func(string, error, bool) string) *configCache[T] {
@@ -78,7 +99,7 @@ func (d *configCache[T]) stored(dir string) T {
 	}
 	if known && file != nil {
 		file.mu.Lock()
-		value, valid := file.value, file.valid
+		value, valid := d.inUse(file), file.valid
 		file.mu.Unlock()
 		if valid {
 			return value
@@ -109,7 +130,7 @@ func (d *configCache[T]) lookup(dir string) configLookup[T] {
 	}
 	source, err := d.find(dir)
 	if err != nil {
-		none.problem, none.err = d.describe("", err, false), err
+		none.value, none.problem, none.err = d.doubted(d.defaults), d.describe("", err, false), err
 		return none
 	}
 	file := d.selectFile(dir, source.Path)
@@ -130,9 +151,9 @@ func (d *configCache[T]) lookup(dir string) configLookup[T] {
 			file.problem = d.describe(source.Path, err, file.valid)
 		}
 	}
-	found := configLookup[T]{value: d.defaults, key: source.Path, problem: file.problem, err: file.err}
-	if file.valid {
-		found.value, found.err = file.value, nil
+	found := configLookup[T]{value: d.inUse(file), key: source.Path, problem: file.problem}
+	if !file.valid {
+		found.err = file.err
 	}
 	return found
 }

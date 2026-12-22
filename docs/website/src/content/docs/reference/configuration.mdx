@@ -150,8 +150,9 @@ skylint --config=.skylint.json src/
 ## Dialect Configuration
 
 Some file names do not say which build tool reads them. Bazel and Buck2 both use
-`.bzl`, for example, and Sky takes such a file for Bazel's. `[dialect]` tells
-Sky what your files are:
+`.bzl`, for example. Sky then looks for a project file such as `.buckconfig` or
+`MODULE.bazel`, and otherwise takes the file for Bazel's. `[dialect]` tells Sky what your
+files are:
 
 ```toml
 [dialect]
@@ -171,7 +172,8 @@ the names or rules of a build tool. The first of these that has an answer decide
 | 2 | The `--dialect` flag | `skylint --dialect=buck2 .` |
 | 3 | The first rule that matches the path | `third_party/bazel/defs.bzl` above |
 | 4 | `default` | Any other `.bzl` file above is Buck2's |
-| 5 | The file name, as without a configuration | `.bzl` and `BUILD` are Bazel's, `.star` is plain Starlark |
+| 5 | For `*.bzl` and `BUILD` files, the [nearest project file](#project-files) | Below a `.buckconfig` they are Buck2's |
+| 6 | The file name | `.bzl` and `BUILD` are Bazel's, `.star` is plain Starlark |
 
 Because of the first step, `--dialect=buck2 .` is safe in a repository that also
 has Bazel files: `MODULE.bazel` stays Bazel's. If you name such a file on the
@@ -189,6 +191,49 @@ build files like `BUCK`, and any other file is checked like a `.bzl` file. Sky d
 not read the `[buildfile]` names in `.buckconfig`, and a search through a directory
 does not find `TARGETS`, `TARGETS.<word>` or `BUCK.<word>`: name them on the command
 line.
+
+### Project files
+
+A `.buckconfig` marks a Buck2 project. `MODULE.bazel`, `REPO.bazel`, `WORKSPACE.bazel` and
+`WORKSPACE` mark one of Bazel. Sky looks for them in the directory of the file and then in
+each directory above, and the first directory with one of them decides:
+
+| In that directory | `*.bzl` and `BUILD` files below it are |
+| ----------------- | -------------------------------------- |
+| Only `.buckconfig` | Buck2's |
+| Only files of Bazel | Bazel's |
+| Files of both | Bazel's, but this is a guess: no fix adds or removes a `load` or removes `native.` until a flag or a table says which tool it is |
+
+- If a directory has files of both, `skylint` says so once on standard error. JSON output
+  has the reason for each file instead.
+- The search ends with the root of the Git repository, which is the first directory with a
+  `.git`. So a submodule needs a project file of its own.
+- Sky does not look into your home directory, where a `.buckconfig` holds personal
+  settings, nor into the root directory of the file system. If the home directory is itself
+  the root of a Git repository, as in some CI systems, it counts like any other.
+- Only the existence of these files counts. Sky does not read them, and a directory of that
+  name does not count.
+- The path as you give it counts, also when a directory on it is a symbolic link.
+
+### Why a file has its dialect
+
+`skylint --format=json` and `skycheck --json` list every file under `dialects`:
+
+```json
+{
+  "path": "lib/defs.bzl",
+  "dialect": "buck2",
+  "reason": { "by": "rule", "file": "/src/app/sky.toml", "rule": "dialect.rules[0]" }
+}
+```
+
+| `by` | What decided | Other fields |
+| ---- | ------------ | ------------ |
+| `name` | The file name | `conflict` lists the project files if two tools claim the directory |
+| `flag` | `--dialect` | |
+| `rule` | A path rule | `file` is the configuration, and `rule` counts from 0 |
+| `default` | `default` in the table | `file` is the configuration |
+| `marker` | The nearest project file | `file` is that file |
 
 ### Path patterns
 
@@ -235,8 +280,12 @@ reads the `[dialect]` table from `sky.toml`:
 - If `sky.toml` is not valid, skylint stops. Before this table existed, it ignored
   the file. This is the only change for projects without the flag and the table.
 - skylint does not run `config.sky` or `sky.star` in this case. If the text of that
-  file contains `dialect`, a note says that its dialects are not used. Use the flag,
-  or replace the file by a `sky.toml`.
+  file contains `dialect`, a note says that its dialects are not used. Without a
+  `sky.toml` beside it, `--fix` then applies no fix that adds or removes a `load` or
+  removes `native.`, like the editor, and says so. Use the flag, or replace the file by a
+  `sky.toml`.
+- If `SKY_CONFIG` names a file that does not exist, skylint goes on, but a warning says
+  that its dialects are not used. `--fix` then holds back the same fixes.
 - With `--dialect`, skylint reads neither file.
 
 ### Which tools use it

@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/cli"
@@ -140,6 +143,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	configSource := source.Path
 	var table skyconfig.DialectConfig
 	tablePath := configSource
+	doubt := "" // why the table of the project may be another one, or ""
 	if project != nil {
 		table = project.Dialect
 	} else if source.JSON && dialectFlag == "" {
@@ -152,17 +156,28 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
 			return exitError
 		}
-		// A SKY_CONFIG that names no usable file (found.Unread) stops skylint only when
-		// that file would select the rules.
+		// That stops skylint only when the file would select the rules.
+		if found.Unread != nil {
+			cli.Writef(stderr, "skylint: warning: %v; its dialects are not used\n", found.Unread)
+		}
 		if found.Ignored != "" {
 			cli.Writef(stderr, "skylint: note: a JSON file selects the lint rules, so %s is not run and its dialects are not used (use --dialect, or replace it by a sky.toml)\n", found.Ignored)
 		}
 		table, tablePath = found.Table, found.Path
+		if found.Unread != nil {
+			doubt = "the config that SKY_CONFIG names may say that these files are not Bazel's; use --dialect, or correct SKY_CONFIG"
+		} else if found.Ignored != "" && found.Path == "" {
+			doubt = found.Ignored + " may say that these files are not Bazel's; use --dialect, or replace it by a sky.toml"
+		}
 	}
-	dialects, err := choice.New(dialectFlag, table, tablePath)
+	dialects, err := choice.New(dialectFlag, table, tablePath, choice.NewMarkers())
 	if err != nil {
 		cli.Writef(stderr, "skylint: %v\n", err)
 		return exitError
+	}
+
+	if doubt != "" {
+		dialects = dialects.Unsure()
 	}
 
 	if configFlag == "" && strings.HasSuffix(configSource, ".skylint.json") {
@@ -281,6 +296,17 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, result) {
 		return exitError
+	}
+
+	note := ""
+	if fixFlag {
+		note = withheldNote(result, doubt)
+	}
+	if note == "" && formatFlag != "json" { // JSON has the reason for each file
+		note = conflictNote(result)
+	}
+	if note != "" {
+		cli.Writef(stderr, "skylint: %s\n", note)
 	}
 
 	// Handle --fix mode
@@ -411,6 +437,42 @@ func loadLintConfig(path, dir string) (*linter.Config, lintconfig.Source, *skyco
 		return project, err
 	})
 	return rules, source, project, err
+}
+
+// conflictNote says once that marker files of two hosts leave open whose files are
+// linted, or returns "".
+func conflictNote(result *linter.Result) string {
+	for _, path := range slices.Sorted(maps.Keys(result.Dialects)) {
+		if conflict := result.Dialects[path].Reason.Conflict; len(conflict) > 0 {
+			return fmt.Sprintf("note: found %s, so .bzl and BUILD files there are only taken for Bazel's; %s", strings.Join(conflict, " and "), sayWhose)
+		}
+	}
+	return ""
+}
+
+// sayWhose is the way out if marker files of two hosts are in one directory.
+const sayWhose = "set [dialect] in the config or use --dialect to say whose files these are"
+
+// withheldNote tells about the fixes that are not applied because marker files of two
+// hosts, or the doubt about the config, leave open whose the files are. It returns ""
+// if there are none.
+func withheldNote(result *linter.Result, doubt string) string {
+	count, first := 0, ""
+	for _, f := range result.Findings {
+		if !f.FixWithheld {
+			continue
+		}
+		if count++; first == "" {
+			first = strings.Join(result.Dialects[f.FilePath].Reason.Conflict, " and ")
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	if doubt != "" {
+		return fmt.Sprintf("note: %d fix(es) for Bazel not applied: %s", count, doubt)
+	}
+	return fmt.Sprintf("note: %d fix(es) for Bazel not applied: found %s; %s", count, first, sayWhose)
 }
 
 // exitCodeFor maps lint results to a process exit code.

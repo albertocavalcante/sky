@@ -34,7 +34,7 @@ func classify(t *testing.T, c *Classifier, path string) string {
 
 func mustNew(t *testing.T, flag string, table table, config string) *Classifier {
 	t.Helper()
-	c, err := New(flag, table, config)
+	c, err := New(flag, table, config, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestNamesWithoutAChoice(t *testing.T) {
 	for _, names := range []map[string]string{sharedNames, hostNames} {
 		for name, want := range names {
 			got, err := c.Classify(name)
-			if old, oldErr := def.Classify(name); err != nil || oldErr != nil || got != old {
+			if old, oldErr := def.Classify(name); err != nil || oldErr != nil || got.Dialect != old.Dialect || got.FileKind != old.FileKind || got.ConfigPath != "" || got.Reason.By != "name" || got.Unsure {
 				t.Errorf("%s: %+v (%v), by name alone %+v (%v)", name, got, err, old, oldErr)
 			}
 			if s := classify(t, c, name); s != want {
@@ -232,7 +232,7 @@ func TestNewRejects(t *testing.T) {
 		{"", table{Rules: rules("a/config.sky", "buck2")}, "a file named config.sky is always starlark"},
 		{"", table{Rules: rules("a ../b", "bazel")}, `dialect.rules[0].paths: pattern "../b"`},
 	} {
-		c, err := New(tc.flag, tc.table, "p/sky.toml")
+		c, err := New(tc.flag, tc.table, "p/sky.toml", nil)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("flag %q, table %+v: %v, error %v, want %q", tc.flag, tc.table, c, err, tc.want)
 		}
@@ -243,7 +243,7 @@ func TestNewRejects(t *testing.T) {
 // name is not an error.
 func TestRulesBesideFilesOfOneHost(t *testing.T) {
 	for _, r := range [][2]string{{"BUCK/", "bazel"}, {"**/*.bazel", "buck2"}, {"*_test.star", "buck2"}, {"?.bxl", "bazel"}, {"[ab].bxl", "bazel"}, {"BUCK", "buck2"}, {"MODULE.bazel/a.bzl", "buck2"}, {"BUILD TARGETS defs.bzl third_party", "buck2"}} {
-		if _, err := New("", table{Rules: rules(r[0], r[1])}, "sky.toml"); err != nil {
+		if _, err := New("", table{Rules: rules(r[0], r[1])}, "sky.toml", nil); err != nil {
 			t.Errorf("%s as %s: %v", r[0], r[1], err)
 		}
 	}

@@ -211,9 +211,10 @@ or Copybara are not recognized from the file name, so pass their names with
 ### Choosing the dialect
 
 A name such as `defs.bzl` does not say whether Bazel or Buck2 reads the file.
-skycheck takes it for Bazel's, so Buck2 names such as `read_config` there are
-`unknown-name` warnings. Say what the files are with the flag, or for the whole
-project in `sky.toml`:
+skycheck takes it for Buck2's below a `.buckconfig`, and for Bazel's otherwise. Then
+Buck2 names such as `read_config` are `unknown-name` warnings. If a directory has files
+of both tools, or none, say what the files are with the flag, or for the whole project in
+`sky.toml`:
 
 ```bash
 skycheck --dialect=buck2 .
@@ -368,9 +369,21 @@ $ skycheck --json lib.star
       "code": "unused",
       "message": "local variable \"temp\" is assigned but never used"
     }
+  ],
+  "dialects": [
+    {
+      "path": "lib.star",
+      "dialect": "starlark",
+      "reason": {
+        "by": "name"
+      }
+    }
   ]
 }
 ```
+
+`dialects` has an entry for every file, and
+[`reason`](/sky/reference/configuration/#why-a-file-has-its-dialect) says what decided it.
 
 ## Diagnostic Codes
 

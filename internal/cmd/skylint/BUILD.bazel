@@ -33,6 +33,7 @@ go_test(
     ],
     embed = [":skylint"],
     deps = [
+        "//internal/starlark/classifier",
         "//internal/starlark/linter",
         "//internal/starlark/tester",
     ],

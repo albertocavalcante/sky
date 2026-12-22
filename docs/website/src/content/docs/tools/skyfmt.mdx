@@ -68,9 +68,10 @@ skyfmt automatically detects file types based on filename, but you can override 
 ## Choosing the dialect
 
 In a `BUILD` file, skyfmt sorts the arguments of a rule and shortens `//a/b:b` to
-`//a/b`, as Bazel projects expect. In a `BUCK` file it does neither. If your Buck2
-project uses the name `BUILD`, say so with the flag, or in `sky.toml` for the whole
-project:
+`//a/b`, as Bazel projects expect. In a `BUCK` file it does neither, nor in a `BUILD`
+file whose nearest project file is a `.buckconfig`. If the same directory also has a
+`MODULE.bazel` or `WORKSPACE`, say what the files are with the flag, or in `sky.toml` for
+the whole project:
 
 ```bash
 skyfmt -w --dialect=buck2 .
@@ -88,14 +89,15 @@ There is one rule for each of two cases:
   Bazel's.
 - **Without `-type`**, the first of these decides: a name that only one tool uses, such as
   `BUCK` or `MODULE.bazel`, then `--dialect`, then the
-  [table](/sky/reference/configuration/#dialect-configuration), then the file name.
+  [table](/sky/reference/configuration/#dialect-configuration), then the nearest
+  `.buckconfig` or `MODULE.bazel`, then the file name.
 
 Standard input has no name, and the table is about paths, so only the flags count there. An
 editor plugin that pipes a build file of Buck2 needs both flags.
 
 | Command | Formats like |
 |---------|--------------|
-| `skyfmt BUILD` | a `BUILD` file of Bazel, or a `BUCK` file if the table says `buck2` |
+| `skyfmt BUILD` | a `BUILD` file of Bazel, or a `BUCK` file if the table or the nearest project file says Buck2 |
 | `skyfmt --dialect=bazel BUILD` | a `BUILD` file of Bazel, whatever the table says |
 | `skyfmt --dialect=buck2 BUILD.bazel` | a `BUILD` file of Bazel, and a note says so |
 | `skyfmt -type=build BUCK` | a `BUILD` file of Bazel |

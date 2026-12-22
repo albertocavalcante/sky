@@ -1,7 +1,7 @@
 // Package choice decides the dialect of each file. A name that only one host uses
 // settles it. For any other file the first answer wins: the --dialect flag, a path
-// rule of the [dialect] table in the project configuration, its default, and last
-// the file name.
+// rule of the [dialect] table in the project configuration, its default, the nearest
+// marker file such as .buckconfig, and last the file name.
 package choice
 
 import (
@@ -27,7 +27,7 @@ const (
 func Names() []string { return []string{bazel, buck2, starlark} }
 
 // FlagHelp describes the --dialect flag of every tool.
-const FlagHelp = "`dialect` of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the file name)"
+const FlagHelp = "`dialect` of files whose name does not settle it, such as .bzl: bazel, buck2 or starlark (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)"
 
 // CheckName returns an error that lists the valid names unless name is one.
 func CheckName(name string) error {
@@ -45,6 +45,8 @@ type Classifier struct {
 	fallback string
 	config   string // the config file, or ""
 	root     string // the directory that rules are relative to
+	markers  *Markers
+	unsure   bool // a table exists that could not be used
 }
 
 var _ classifier.Classifier = (*Classifier)(nil)
@@ -55,11 +57,12 @@ type rule struct {
 }
 
 // New returns the classifier for a value of --dialect, or "", and the [dialect]
-// table of the config file at configPath. Without both it classifies like
+// table of the config file at configPath. Nil markers are for paths that are not on
+// this file system. Without all of them it classifies like
 // classifier.DefaultClassifier. It returns an error for a table that is not valid,
 // also when the flag makes it irrelevant.
-func New(flag string, table skyconfig.DialectConfig, configPath string) (*Classifier, error) {
-	c := &Classifier{names: classifier.NewDefaultClassifier(), flag: flag, fallback: table.Default, config: configPath}
+func New(flag string, table skyconfig.DialectConfig, configPath string, markers *Markers) (*Classifier, error) {
+	c := &Classifier{names: classifier.NewDefaultClassifier(), flag: flag, fallback: table.Default, config: configPath, markers: markers}
 	if flag != "" {
 		if err := CheckName(flag); err != nil {
 			return nil, err
@@ -153,34 +156,72 @@ func (c *Classifier) FlagNote(named []string) string {
 // SupportsDialect implements classifier.Classifier.
 func (c *Classifier) SupportsDialect(dialect string) bool { return CheckName(dialect) == nil }
 
+// Unsure returns a classifier with the same answers that calls each of them a guess,
+// for a project with a table that cannot be used. File names of one host stay certain.
+func (c *Classifier) Unsure() *Classifier {
+	unsure := *c
+	unsure.unsure = true
+	return &unsure
+}
+
 // Classify implements classifier.Classifier. ConfigPath is set when the project
 // configuration decided.
 func (c *Classifier) Classify(path string) (classifier.Classification, error) {
 	class, err := c.names.Classify(path)
-	if err != nil || oneHost(filepath.Base(path), class.FileKind) {
+	if err != nil {
 		return class, err
 	}
+	kind := class.FileKind
+	class.Reason.By = "name"
+	if oneHost(filepath.Base(path), kind) {
+		return class, nil
+	}
 	if c.flag != "" {
-		return chosen(c.flag, path, class.FileKind, ""), nil
+		class = chosen(c.flag, path, kind, "")
+		class.Reason.By = "flag"
+	} else if i := firstMatch(c.rules, c.relative(path)); i >= 0 {
+		class = chosen(c.rules[i].dialect, path, kind, c.config)
+		class.Reason = classifier.Reason{By: "rule", File: c.config, Rule: fmt.Sprintf("dialect.rules[%d]", i)}
+	} else if c.fallback != "" {
+		class = chosen(c.fallback, path, kind, c.config)
+		class.Reason = classifier.Reason{By: "default", File: c.config}
+	} else if kind == filekind.KindBUILD || kind == filekind.KindBzl {
+		class = c.byMarker(class, path)
 	}
-	if dialect := firstMatch(c.rules, c.relative(path)); dialect != "" {
-		return chosen(dialect, path, class.FileKind, c.config), nil
-	}
-	if c.fallback != "" {
-		return chosen(c.fallback, path, class.FileKind, c.config), nil
-	}
+	class.Unsure = class.Unsure || c.unsure
 	return class, nil
 }
 
-// firstMatch returns the dialect of the first rule that matches path, or "". No
-// rule matches an empty path.
-func firstMatch(rules []rule, path []string) string {
-	for _, r := range rules {
-		if slices.ContainsFunc(r.patterns, func(p pattern) bool { return p.match(path) }) {
-			return r.dialect
+// byMarker decides a build or extension file, which several hosts name alike. Other
+// files, such as .star, are plain Starlark wherever they are.
+func (c *Classifier) byMarker(class classifier.Classification, path string) classifier.Classification {
+	if c.markers == nil {
+		return class
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return class
+	}
+	switch nearest := c.markers.nearest(filepath.Dir(abs)); len(nearest) {
+	case 0:
+	case 1:
+		class = chosen(nearest[0].dialect, path, class.FileKind, "")
+		class.Reason = classifier.Reason{By: "marker", File: nearest[0].path}
+	default:
+		class.Unsure = true
+		for _, f := range nearest {
+			class.Reason.Conflict = append(class.Reason.Conflict, f.path)
 		}
 	}
-	return ""
+	return class
+}
+
+// firstMatch returns the index of the first rule that matches path, or -1. No rule
+// matches an empty path.
+func firstMatch(rules []rule, path []string) int {
+	return slices.IndexFunc(rules, func(r rule) bool {
+		return slices.ContainsFunc(r.patterns, func(p pattern) bool { return p.match(path) })
+	})
 }
 
 // relative returns the parts of path below the directory of the config file, or

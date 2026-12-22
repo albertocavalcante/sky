@@ -313,7 +313,14 @@ fixes follow it too.
   `sky.toml` for diagnostics, quick fixes, formatting, completion, hover and rename, also
   when a `.skylint.json` selects the rules. A table that is not valid is reported, and
   its last valid version stays. If it was never valid, or `SKY_CONFIG` names a file that
-  does not exist, the file names decide, and skyls does not format, as `skyfmt` refuses to.
+  does not exist, skyls does not format, as `skyfmt` refuses to. Without an answer from
+  the table, the nearest `.buckconfig`, `MODULE.bazel` or similar file above the document
+  decides.
+- **Fixes that skyls holds back**: quick fixes that add or remove a `load`, or remove
+  `native.`, are
+  only offered when the dialect is certain. They are missing when a directory has files
+  of both Bazel and Buck2, and while a `sky.toml` or `config.sky` that may choose the
+  dialects cannot be used. The findings stay.
 - **Dialects in `config.sky`**: skyls does not run that file. If its text contains
   `dialect`, a message says that the dialects are not used. Replace the file by a
   `sky.toml` to use them in the editor. If both exist, skyls takes the dialects from
@@ -322,7 +329,9 @@ fixes follow it too.
 <Aside type="caution">
 A configuration arrives with the project, and skyls reads it when you open a
 file. It can only select lint rules and dialects, and skyls never runs code from it. Files
-over 16 KiB are refused, and so is TOML with more than 8 nested levels.
+over 16 KiB are refused, and so is TOML with more than 8 nested levels. To find the
+dialect, skyls asks whether files such as `.buckconfig` exist in the directories above a
+document, also above the opened folder. It does not read them.
 </Aside>
 
 <Aside type="tip">
