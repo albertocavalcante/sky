@@ -200,3 +200,56 @@ func TestReturnsAndYieldsRemainDistinct(t *testing.T) {
 		}
 	}
 }
+
+// A line dedented to column 0 after indented content ends the section; its
+// text joins the description instead of becoming an argument.
+func TestParseDocstringDedentEndsSection(t *testing.T) {
+	p := ParseDocstring("S.\n\nArgs:\n  a: first\n\nThis follows the section: not an argument.\nMore prose.\n\nReturns:\n  a value\n\nAfter returns.\n")
+	if len(p.Args) != 1 || p.Args["a"] != "first" {
+		t.Errorf("Args = %q", p.Args)
+	}
+	if p.Returns != "a value" {
+		t.Errorf("Returns = %q", p.Returns)
+	}
+	want := "This follows the section: not an argument.\nMore prose.\n\nAfter returns."
+	if p.Summary != "S." || p.Description != want {
+		t.Errorf("Summary = %q, Description = %q, want %q", p.Summary, p.Description, want)
+	}
+
+	p = ParseDocstring("S.\n\nLonger.\n\nRaises:\n  E: bad\nTail.\n")
+	if len(p.Raises) != 1 || p.Raises["E"] != "bad" || p.Description != "Longer.\n\nTail." {
+		t.Errorf("Raises = %q, Description = %q", p.Raises, p.Description)
+	}
+}
+
+func TestParseDocstringKeepsUnindentedSections(t *testing.T) {
+	// Entries written at the header's own indentation.
+	p := ParseDocstring("S.\n\nArgs:\na: first\n    more\nb: second\n\nReturns:\nvalue\n\nstill the value\n")
+	if len(p.Args) != 2 || p.Args["a"] != "first more" || p.Args["b"] != "second" || p.Description != "" {
+		t.Errorf("Args = %q, Description = %q", p.Args, p.Description)
+	}
+	if p.Returns != "value\n\nstill the value" {
+		t.Errorf("Returns = %q", p.Returns)
+	}
+
+	// Text on the header line, wrapped without indentation.
+	p = ParseDocstring("S.\n\nDeprecated: use g\ninstead.\n")
+	if p.Deprecated != "use g\ninstead." || p.Description != "" {
+		t.Errorf("Deprecated = %q, Description = %q", p.Deprecated, p.Description)
+	}
+
+	// A header inside a barely indented fence is still code.
+	p = ParseDocstring("S.\n\nExample:\n  ```\nWarning: code\nflush\n  ```\n")
+	if p.Warning != "" || p.Description != "" || !strings.Contains(p.Example, "flush") {
+		t.Errorf("Warning = %q, Description = %q, Example = %q", p.Warning, p.Description, p.Example)
+	}
+
+	// Column 0 lines inside an indented code fence are code.
+	p = ParseDocstring("S.\n\nExample:\n    ```\n    x = \"\"\"\ny\n\"\"\"\n    ```\n\nTail.\n")
+	if !strings.Contains(p.Example, "\ny\n") || !strings.HasSuffix(p.Example, "```") {
+		t.Errorf("Example = %q", p.Example)
+	}
+	if p.Description != "Tail." {
+		t.Errorf("Description = %q", p.Description)
+	}
+}

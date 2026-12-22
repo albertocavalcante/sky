@@ -91,6 +91,11 @@ indentation inside the triple quotes does not turn a paragraph into a code
 block. Names in `Args:` may be written with or without the stars of
 `*args` and `**kwargs`, and may carry a type, as in `count (int): ...`.
 
+When a section's content is indented, the first line with no indentation ends
+it, and that text is added to the description. A section written at the same
+indentation as its header runs to the next header. Flush-left lines inside an
+indented code fence stay in the section.
+
 ## Output Formats
 
 ### Markdown Output
@@ -194,7 +199,8 @@ Text in an `Args:` or `Raises:` section that is not a `name:` entry (lines
 before the first entry) is kept in `ArgsText` and `RaisesText`, and shown above
 the arguments table and the raises list in Markdown. A line before the first
 entry that contains a colon (`See: guide`) is read as an entry named `See`,
-and text after an entry belongs to that entry's description.
+and text after an entry belongs to that entry's description until the section
+ends.
 
 ## Documenting Different Elements
 
