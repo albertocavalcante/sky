@@ -6,7 +6,7 @@ Starlark language support with formatting, linting, and analysis
 
 - Syntax highlighting for starlark files
 - Language server integration via `skyls`
-- Auto-completion, diagnostics, and more
+- Completion, diagnostics, hover, go to definition and formatting through `skyls`
 
 ## Installation
 

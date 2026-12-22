@@ -46,18 +46,25 @@ two generated version comments. Commit both the schema and regenerated Go file.
 
 ## Versioning
 
-The project is not using release tags yet. Builds are identified by immutable
-commit metadata:
+Two release candidates are tagged: `v0.1.0-rc.0` and `v0.1.0-rc.1`. Other
+builds are identified by immutable commit metadata:
 
 ```text
 v0.0.0-YYYYMMDDHHMMSS-<commit12>
 ```
 
-Use commit hashes for reproducible installs:
+`go install` by module path with a version suffix does not work, because
+`go.mod` has a `replace` directive. For a reproducible build, check out the
+commit and build it:
 
 ```bash
-go install github.com/albertocavalcante/sky/cmd/sky@<commit-sha>
+git clone https://github.com/albertocavalcante/sky.git
+cd sky
+git checkout <commit-sha>
+go build -o bin/ ./cmd/...
 ```
+
+The build needs read access to the private CST modules listed in `go.mod`.
 
 ## Local Review Flow
 

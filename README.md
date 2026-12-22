@@ -109,7 +109,10 @@ skydoc -format json file.star  # Generate JSON docs
 - Diagnostics (errors/warnings from skylint + skycheck)
 - Hover documentation
 - Go to definition
-- Document symbols
+- Completion and signature help
+- Semantic highlighting
+- Document and workspace symbols
+- Folding ranges, document links and inlay hints
 - Code formatting
 
 Rename, references, and code actions are experimental.
@@ -137,7 +140,7 @@ vim.lsp.enable('skyls')
 ## Plugin System
 
 `sky` supports a plugin-first architecture. Unknown commands are resolved to
-installed plugins, enabling extensibility without modifying the core.
+installed plugins, so you can add commands without changing Sky.
 
 ```bash
 # Install a plugin
@@ -158,6 +161,7 @@ See [docs/PLUGINS.md](docs/PLUGINS.md) for plugin development details.
 cmd/           CLI entrypoints
 internal/      Tool implementations, LSP, analysis, configuration and plugins
 pkg/           Public plugin SDK
+dialects/      Dialect files (builtins declarations)
 editors/       Editor integrations
 sky-action/    GitHub Action
 docs/          Website, design notes and contributor guides
