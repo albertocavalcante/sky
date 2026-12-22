@@ -123,7 +123,7 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 		if workspace == nil || i >= len(load.From) {
 			return id, nil, nil
 		}
-		source := resolveLoadPath(load.Module.Value, path, workspace.root, s.repositoryMarkers(path)...)
+		source := workspace.resolveLoad(load.Module.Value, path, s.repositoryMarkers(path))
 		if source == "" {
 			module := load.Module.Value
 			if strings.HasPrefix(module, "@") && !strings.HasPrefix(module, "@//") && !strings.HasPrefix(module, "@@//") {
@@ -131,9 +131,8 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 			}
 			return nil, nil, nil
 		}
-		// Keep open-buffer lookup within the lexical workspace root.
-		rel, err := filepath.Rel(workspace.root, source)
-		if err != nil || !filepath.IsLocal(rel) {
+		// Keep open-buffer lookup within the lexical workspace roots.
+		if len(workspace.containing(source)) == 0 {
 			return nil, nil, nil
 		}
 		name := load.From[i].Name

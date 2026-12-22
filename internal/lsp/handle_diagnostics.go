@@ -198,9 +198,7 @@ func (s *Server) lintBuffer(path, content string) ([]linter.Finding, error) {
 func (s *Server) lintBufferContext(ctx context.Context, path, content string) ([]linter.Finding, error) {
 	// The linter parses with buildtools; give it the same-length shadow of a
 	// tab-indented buffer (see tabindent.go), so findings keep their offsets.
-	s.mu.RLock()
-	root := uriToPath(s.rootURI)
-	s.mu.RUnlock()
+	root := s.ensureWorkspace().lintRoot(path)
 	return s.lintDriver.RunContentInWorkspaceContext(ctx, path, parseableSource([]byte(content)), root)
 }
 
