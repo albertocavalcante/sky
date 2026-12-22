@@ -291,8 +291,8 @@ func TestLoadRemovalKeptWhenNativeRewriteNeedsIt(t *testing.T) {
 		t.Errorf("one --fix pass leaves cc_library undefined:\n%s", once)
 	}
 	got := fixToFixedPoint(t, d, "defs.bzl", src, 5)
-	if !strings.Contains(got, load) || !strings.Contains(got, "    native.cc_library(name = name)") {
-		t.Errorf("fixed point must preserve the collision and its load:\n%s", got)
+	if want := strings.Replace(src, "native.cc_library", "cc_library", 1); got != want {
+		t.Errorf("fixed point =\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -732,17 +732,32 @@ func TestNativeRuleModuleReadFailureWithholdsFix(t *testing.T) {
 }
 
 func TestNativeRuleDoesNotDuplicateMappedLoad(t *testing.T) {
-	src := "load(\"@my_cc//cc:cc_library.bzl\", \"cc_library\")\nnative.cc_library(name = \"x\")\n"
+	const load = "load(\"@my_cc//cc:cc_library.bzl\", "
 	readFile := func(string) ([]byte, error) {
 		return []byte("bazel_dep(name = \"rules_cc\", repo_name = \"my_cc\")\n"), nil
 	}
-	file, err := build.ParseBzl("defs.bzl", []byte(src))
-	if err != nil {
-		t.Fatal(err)
-	}
-	findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
-	if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
-		t.Fatalf("findings=%+v err=%v", findings, err)
+	for _, tc := range []struct{ symbols, want string }{
+		{"\"cc_library\")\n", load + "\"cc_library\")\n\ndef f():\n    cc_library(name = \"x\")\n"},
+		{"\"other\")\n", ""}, // the symbol is not loaded yet
+		{"cc_library = \"other\")\n", ""},
+		{"my_library = \"cc_library\")\n", ""},
+	} {
+		src := load + tc.symbols + "\ndef f():\n    native.cc_library(name = \"x\")\n"
+		file, err := build.ParseBzl("defs.bzl", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings, err := runWarning(nil, file, []byte(src), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
+		if err != nil || len(findings) != 1 {
+			t.Fatalf("findings=%+v err=%v", findings, err)
+		}
+		got := ""
+		if findings[0].Replacement != nil {
+			got = applyOne(src, findings[0].Replacement)
+		}
+		if got != tc.want {
+			t.Errorf("%s: fixed =\n%s\nwant\n%s", src, got, tc.want)
+		}
 	}
 }
 
@@ -829,6 +844,8 @@ func TestRepositoryRuleBindingCollisionWithholdsFix(t *testing.T) {
 		{"http-archive", "def http_archive(name, **kwargs):\n    native.http_archive(name = name, **kwargs)\n"},
 		{"http-archive", "def f(native):\n    native.http_archive(name = \"x\")\n"},
 		{"git-repository", "load(\"//third_party:repo.bzl\", \"git_repository\")\n\ndef f():\n    git_repository(name = \"x\")\n    native.git_repository(name = \"y\")\n"},
+		{"http-archive", "load(\"@bazel_tools//tools/build_defs/repo:http.bzl\", http_archive = \"http_file\")\n\ndef f():\n    native.http_archive(name = \"x\")\n"},
+		{"http-archive", "load(\"@bazel_tools//tools/build_defs/repo:http.bzl\", \"http_archive\")\n\ndef f(http_archive):\n    native.http_archive(name = \"x\")\n"},
 		{"git-repository", "def git_repository(name):\n    native.git_repository(name = name)\n"},
 	} {
 		checkUnfixed(t, "defs.bzl", tc.src, tc.rule, 1)
@@ -882,6 +899,8 @@ func TestPackageOnTopFixKeepsBindingsFirst(t *testing.T) {
 	const rule = "package-on-top"
 	checkUnfixed(t, "BUILD", "filegroup(name = \"a\")\n\nload(\":v.bzl\", \"VIS\")\n\npackage(default_visibility = VIS)\n", rule, 1)
 	checkUnfixed(t, "defs.bzl", "def package(**kwargs):\n    pass\n\npackage(name = \"x\")\n", rule, 1)
+	checkUnfixed(t, "defs.bzl", "if True:\n    VIS = []\n\npackage(default_visibility = VIS)\n", rule, 1)
+	checkUnfixed(t, "defs.bzl", "for VIS in [[]]:\n    pass\n\npackage(default_visibility = VIS)\n", rule, 1)
 	// A load above the first rule stays above package().
 	const src = "load(\":v.bzl\", \"VIS\")\n\nfilegroup(name = \"a\")\n\npackage(default_visibility = VIS)\n"
 	const want = "load(\":v.bzl\", \"VIS\")\n\npackage(default_visibility = VIS)\n\nfilegroup(name = \"a\")\n"
@@ -900,7 +919,133 @@ func TestShadowedModuleWithholdsFix(t *testing.T) {
 		{"attr-cfg", "def f(attr):\n    return attr.label(cfg = \"host\")\n"},
 		{"attr-non-empty", "X = [attr.items(non_empty = True) for attr in Y]\n"},
 		{"attr-single-file", "load(\":x.bzl\", \"attr\")\n\nX = attr.file(single_file = True)\n"},
+		{"output-group", "def f(ctx, OutputGroupInfo):\n    return ctx.attr.dep.output_group\n"},
+		{"output-group", "load(\":x.bzl\", OutputGroupInfo = \"Mine\")\n\ndef f(ctx):\n    return ctx.attr.dep.output_group\n"},
+		{"package-name", "X = [PACKAGE_NAME for a, (native, b) in Y]\n"},
+		{"package-name", "X = lambda a, *native: PACKAGE_NAME\n"},
+		{"package-name", "def f():\n    def native():\n        pass\n    return PACKAGE_NAME\n"},
+		{"package-name", "def f():\n    for native in Y:\n        pass\n    return PACKAGE_NAME\n"},
+		{"package-name", "(native) = Z\nX = PACKAGE_NAME\n"},
 	} {
 		checkUnfixed(t, "defs.bzl", tc.src, tc.rule, 1)
 	}
+}
+
+// Uses of a name, unlike bindings, do not make a fix unsafe. They are common:
+// the first pass of a fix adds them, together with the load they need.
+func TestNamesInUseAreNotCollisions(t *testing.T) {
+	const http = "load(\"@bazel_tools//tools/build_defs/repo:http.bzl\", \"http_archive\")\n\n"
+	const git = "load(\"@bazel_tools//tools/build_defs/repo:git.bzl\", \"git_repository\", \"new_git_repository\")\n\n"
+	const cc = "load(\"@rules_cc//cc:cc_library.bzl\", \"cc_library\")\n\n"
+	const py = "load(\"@rules_python//python:defs.bzl\", \"py_library\", \"py_test\")\n\n"
+	const proto = "load(\"@com_google_protobuf//bazel:proto_library.bzl\", \"proto_library\")\n\n"
+	for _, tc := range []struct{ rule, path, src, want string }{
+		{"http-archive", "defs.bzl", "def f():\n    native.http_archive(name = \"a\")\n    native.http_archive(name = \"b\")\n", http + "def f():\n    http_archive(name = \"a\")\n    http_archive(name = \"b\")\n"},
+		{"http-archive", "defs.bzl", "def f():\n    native.http_archive(name = \"a\")\n\ndef g():\n    native.http_archive(name = \"b\")\n", http + "def f():\n    http_archive(name = \"a\")\n\ndef g():\n    http_archive(name = \"b\")\n"},
+		{"http-archive", "defs.bzl", http + "def f():\n    native.http_archive(name = \"a\")\n", http + "def f():\n    http_archive(name = \"a\")\n"},
+		{"git-repository", "defs.bzl", "def f():\n    native.git_repository(name = \"a\")\n    native.new_git_repository(name = \"b\")\n", git + "def f():\n    git_repository(name = \"a\")\n    new_git_repository(name = \"b\")\n"},
+		{"native-cc-library", "defs.bzl", "def f():\n    native.cc_library(name = \"a\")\n    native.cc_library(name = \"b\")\n", cc + "def f():\n    cc_library(name = \"a\")\n    cc_library(name = \"b\")\n"},
+		{"http-archive", "defs.bzl", strings.Replace(http, "\"http_archive\"", "_http = \"http_archive\"", 1) + "def f():\n    _http(name = \"a\")\n    native.http_archive(name = \"b\")\n", strings.Replace(http, "\"http_archive\"", "_http = \"http_archive\", \"http_archive\"", 1) + "def f():\n    _http(name = \"a\")\n    http_archive(name = \"b\")\n"},
+		{"native-cc-library", "defs.bzl", "def f():\n    cc_library(name = \"a\")\n    native.cc_library(name = \"b\")\n", cc + "def f():\n    cc_library(name = \"a\")\n    cc_library(name = \"b\")\n"},
+		{"native-py", "defs.bzl", "def f():\n    native.py_library(name = \"a\")\n    native.py_test(name = \"b\")\n    native.py_library(name = \"c\")\n", py + "def f():\n    py_library(name = \"a\")\n    py_test(name = \"b\")\n    py_library(name = \"c\")\n"},
+		// The apparent repository name differs from the one buildtools uses.
+		{"native-proto", "defs.bzl", "def f():\n    native.proto_library(name = \"a\")\n    native.proto_library(name = \"b\")\n", proto + "def f():\n    proto_library(name = \"a\")\n    proto_library(name = \"b\")\n"},
+		{"native-build", "BUILD", "filegroup(\n    name = \"a\",\n    srcs = native.glob([\"a\"]) + glob([\"b\"]),\n)\n", "filegroup(\n    name = \"a\",\n    srcs = glob([\"a\"]) + glob([\"b\"]),\n)\n"},
+		{"output-group", "defs.bzl", "def f(ctx):\n    return [ctx.attr.a.output_group, ctx.attr.b.output_group, ctx.attr.c[OutputGroupInfo]]\n", "def f(ctx):\n    return [ctx.attr.a[OutputGroupInfo], ctx.attr.b[OutputGroupInfo], ctx.attr.c[OutputGroupInfo]]\n"},
+		{"package-name", "defs.bzl", "X = f(native = 1) + PACKAGE_NAME\n", "X = f(native = 1) + native.package_name()\n"},
+		{"package-name", "defs.bzl", "X = f(native) + PACKAGE_NAME\n", "X = f(native) + native.package_name()\n"},
+	} {
+		t.Chdir(t.TempDir()) // no MODULE.bazel
+		if got := fixAll(t, tc.path, tc.src, tc.rule); got != tc.want {
+			t.Errorf("%s: fixed =\n%s\nwant\n%s", tc.rule, got, tc.want)
+		}
+	}
+}
+
+// fixAll fixes src with one rule until nothing changes, as skylint --fix does.
+func fixAll(t *testing.T, path, src, rule string) string {
+	t.Helper()
+	registry := linter.NewRegistry()
+	if err := registry.Register(AllRules()...); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Disable("all"); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Enable(rule); err != nil {
+		t.Fatal(err)
+	}
+	result, _, err := linter.NewDriver(registry).FixContent(context.Background(), path, []byte(src), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(result.FixedContent)
+}
+
+func TestLambdaParametersAreAScope(t *testing.T) {
+	for _, tc := range []struct{ rule, src, want string }{
+		{"package-name", "F = lambda PACKAGE_NAME: PACKAGE_NAME.x\n", ""},
+		{"package-name", "F = lambda PACKAGE_NAME: [lambda y: PACKAGE_NAME + y for y in PACKAGE_NAME]\n", ""},
+		{"package-name", "F = lambda *PACKAGE_NAME: PACKAGE_NAME\n", ""},
+		{"repository-name", "F = lambda x, **REPOSITORY_NAME: REPOSITORY_NAME\n", ""},
+		{"native-java-info", "F = lambda JavaInfo: JavaInfo.x\n", ""},
+		{"native-cc-library", "F = lambda cc_library: cc_library(name = \"x\")\n", ""},
+		{"http-archive", "F = lambda http_archive: http_archive(name = \"x\")\n", ""},
+		// A default is evaluated outside of the lambda, the rest of it inside.
+		{"package-name", "F = lambda PACKAGE_NAME = PACKAGE_NAME: PACKAGE_NAME\n", "F = lambda PACKAGE_NAME = native.package_name(): PACKAGE_NAME\n"},
+		{"package-name", "F = lambda PACKAGE_NAME: lambda x = PACKAGE_NAME: x\n", ""},
+		{"package-name", "F = lambda x: PACKAGE_NAME + x\n", "F = lambda x: native.package_name() + x\n"},
+		{"package-name", "F = [lambda PACKAGE_NAME: PACKAGE_NAME, PACKAGE_NAME]\n", "F = [lambda PACKAGE_NAME: PACKAGE_NAME, native.package_name()]\n"},
+	} {
+		want, findings := tc.want, 1
+		if want == "" {
+			want, findings = tc.src, 0
+		}
+		if got := len(lintWith(t, "defs.bzl", tc.src, tc.rule)); got != findings {
+			t.Errorf("%s: %d findings, want %d in:\n%s", tc.rule, got, findings, tc.src)
+		}
+		if got := fixAll(t, "defs.bzl", tc.src, tc.rule); got != want {
+			t.Errorf("%s: fixed =\n%s\nwant\n%s", tc.rule, got, want)
+		}
+	}
+}
+
+// The arguments decide which new API replaces a ctx call. The finding stays,
+// without a fix, when they do not say.
+func TestCtxActionsFixNeedsKnownArguments(t *testing.T) {
+	const rule = "ctx-actions"
+	for _, tc := range []struct{ call, want string }{
+		{"new_file(\"a\")", "actions.declare_file(\"a\")"},
+		{"new_file(filename = \"a\")", "actions.declare_file(filename = \"a\")"},
+		{"new_file(x, \"a\")", "actions.declare_file(\"a\", sibling = x)"},
+		{"new_file(x, filename = \"a\")", "actions.declare_file(\"a\", sibling = x)"},
+		{"new_file(sibling_file = x, filename = \"a\")", "actions.declare_file(\"a\", sibling = x)"},
+		{"new_file(filename = \"a\", sibling_file = x)", ""},
+		{"new_file(ctx.bin_dir, \"a\")", ""},
+		{"new_file(ctx.configuration.genfiles_dir, \"a\")", ""},
+		{"new_file(*args)", ""},
+		{"new_file(**kw)", ""},
+		{"new_file(x, *args)", ""},
+		{"new_file(\"a\", **kw)", ""},
+		{"action(**kw)", ""},
+		{"action(outputs = [x], **kw)", ""},
+		{"action(command = \"a\", **kw)", "actions.run_shell(command = \"a\", **kw)"},
+		{"action(executable = x, **kw)", "actions.run(executable = x, **kw)"},
+		{"action(executable = x)", "actions.run(executable = x)"},
+		{"file_action(x, \"a\", **kw)", ""},
+		{"file_action(x, \"a\", executable = True, **kw)", "actions.write(x, \"a\", is_executable = True, **kw)"},
+		{"template_action(**kw)", ""},
+		{"template_action(output = x)", "actions.expand_template(output = x)"},
+		{"empty_action(**kw)", "actions.do_nothing(**kw)"},
+		{"experimental_new_directory(**kw)", "actions.declare_directory(**kw)"},
+	} {
+		const head = "def f(ctx, x, *args, **kw):\n    ctx."
+		src := head + tc.call + "\n"
+		if tc.want == "" {
+			checkUnfixed(t, "defs.bzl", src, rule, 1)
+		} else if got, want := fixAll(t, "defs.bzl", src, rule), head+tc.want+"\n"; got != want {
+			t.Errorf("fixed =\n%s\nwant\n%s", got, want)
+		}
+	}
+	checkUnfixed(t, "defs.bzl", "def f(**kw):\n    return attr.label(single_file = True, **kw)\n", "attr-single-file", 1)
 }
