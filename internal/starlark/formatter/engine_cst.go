@@ -17,6 +17,7 @@ import (
 	"github.com/bazelbuild/buildtools/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/fstring"
 )
 
 // CST is the formatter built on the native Roslyn-style starlark-cst-go +
@@ -96,6 +97,9 @@ func formatVerified(src []byte, path string, kind filekind.Kind, format cstPipel
 		return nil, err
 	}
 	if err := verifyCSTOutput(parsed.Root().Green(), src, out, path, kind); err != nil {
+		return nil, err
+	}
+	if err := verifyFStrings(src, out, path, kind); err != nil {
 		return nil, err
 	}
 	if loadsFirst(kind) {
@@ -209,6 +213,39 @@ func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string, kin
 		return fmt.Errorf("%w: %s: formatting changes the program", ErrInvalidFormattedOutput, path)
 	}
 	return nil
+}
+
+// verifyFStrings checks that out has the f-strings of src, byte for byte, and the same
+// program around them. F-strings are an extension, not in the Starlark spec: see
+// package fstring. The CST parser ends one in single quotes at a line break, also inside
+// the braces, where Buck2 allows it. It can take what follows for code.
+func verifyFStrings(src, out []byte, path string, kind filekind.Kind) error {
+	if bytes.Equal(src, out) {
+		return nil
+	}
+	before, err := fstring.Rewrite(path, src)
+	if err != nil {
+		return fmt.Errorf("parsing %s: %w", path, err)
+	}
+	if len(before.FStrings) == 0 {
+		return nil
+	}
+	after, err := fstring.Rewrite(path, out)
+	if err != nil {
+		return fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
+	}
+	texts := func(src []byte, file *fstring.File) (texts []string) {
+		for _, l := range file.FStrings {
+			texts = append(texts, string(src[l.Start:l.End]))
+		}
+		slices.Sort(texts) // named arguments can move
+		return texts
+	}
+	if !slices.Equal(texts(src, before), texts(out, after)) {
+		return fmt.Errorf("%w: %s: formatting changes an f-string", ErrInvalidFormattedOutput, path)
+	}
+	parsed := parser.ParseFile(before.Src)
+	return verifyCSTOutput(parsed.Root().Green(), before.Src, after.Src, path, kind)
 }
 
 // programHasher hashes a syntax tree without its layout and counts its
