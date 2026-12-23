@@ -13,6 +13,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **Releases:** every archive is run on its own system (Linux, macOS and Windows)
   before it is published.
+- **Check who built a file:** releases have a signed statement from GitHub, starting
+  with this one. See the
+  [installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/#check-who-built-a-file).
 
 ## v0.1.0-rc.2 (2026-12-23)
 

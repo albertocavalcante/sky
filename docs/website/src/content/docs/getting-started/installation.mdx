@@ -34,10 +34,10 @@ Pick the platform from the output of `uname -sm`. On Windows it is
 | `Linux x86_64` | `linux-amd64` |
 | `Linux aarch64` | `linux-arm64` |
 
-The checksums detect a corrupted or incomplete download. The releases are not
-signed, so a checksum from the same release page does not prove who built the
-file. See [Releases and change history](/sky/reference/releases/) for release
-notes.
+The checksums detect a corrupted or incomplete download. They are on the same
+release page as the files, so they do not prove who built them; see
+[Check who built a file](#check-who-built-a-file). Release notes are in
+[Releases and change history](/sky/reference/releases/).
 
 ### macOS and Linux
 
@@ -98,6 +98,28 @@ if (($UserPath -split ";") -notcontains "$HOME\bin") {
     [Environment]::SetEnvironmentVariable("Path", "$HOME\bin;$UserPath", "User")
 }
 ```
+
+## Check who built a file
+
+Newer releases have an attestation for each file: a signed statement from GitHub
+that Sky's release workflow built it. With the [GitHub CLI](https://cli.github.com/),
+signed in, check a file that you downloaded:
+
+```bash
+gh attestation verify sky-darwin-arm64.tar.gz \
+  --repo albertocavalcante/sky \
+  --signer-workflow albertocavalcante/sky/.github/workflows/release.yml \
+  --source-ref refs/heads/main \
+  --deny-self-hosted-runners
+```
+
+It prints the workflow and exits with 0 if the statement is right. `HTTP 404` means
+that there is no statement for this file. The
+[changelog](https://github.com/albertocavalcante/sky/blob/main/CHANGELOG.md) says with
+which release they start.
+
+An attestation says where a file comes from, not that it is free of mistakes. macOS
+and Windows do not read it and can still warn about an unknown developer.
 
 ## Snapshot artifacts
 
