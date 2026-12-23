@@ -76,5 +76,5 @@ pnpm run watch
 
 ## License
 
-MIT. The packaged extension includes other people's software; `ThirdPartyNotices.txt` in it
-lists that software with its licences.
+Apache-2.0. The packaged extension includes other people's software; `ThirdPartyNotices.txt` in
+it lists that software with its licences.
