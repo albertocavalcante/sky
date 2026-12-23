@@ -12,8 +12,6 @@ and `Returns:`.
 ## Installation
 
 See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
-`-dialect` and [type annotations](#type-annotations) are newer than
-v0.1.0-rc.1, the release that the [CI workflow](#ci-integration) below installs.
 
 ## Usage
 
@@ -364,12 +362,13 @@ jobs:
 
       - name: Install skydoc
         run: |
-          BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
-          curl -fsSLO "$BASE/skydoc-linux-amd64"
+          BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2
+          curl -fsSLO "$BASE/sky-tools-linux-amd64.tar.gz"
           curl -fsSLO "$BASE/checksums.txt"
-          grep ' skydoc-linux-amd64$' checksums.txt | sha256sum -c -
+          grep ' sky-tools-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -
+          tar -xzf sky-tools-linux-amd64.tar.gz
           mkdir -p "$HOME/.local/bin"
-          install -m 0755 skydoc-linux-amd64 "$HOME/.local/bin/skydoc"
+          install -m 0755 sky-tools-linux-amd64/skydoc "$HOME/.local/bin/skydoc"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Check generated documentation

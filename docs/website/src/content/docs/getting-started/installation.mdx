@@ -13,21 +13,21 @@ Get Sky from a release binary, a recent snapshot artifact, or a source build.
 ## Release binaries
 
 The latest release is
-[`v0.1.0-rc.1`](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.1)
-(2026-02-06). It is a release candidate and **predates the current `main`
-branch**: later fixes and features are not in it.
+[`v0.1.0-rc.2`](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.2)
+(2026-12-23). It is a pre-release: commands, flags and output can still change.
 
-Each tool is published as a plain executable named `<tool>-<os>-<arch>`
-(`.exe` on Windows) for `darwin-amd64`, `darwin-arm64`, `linux-amd64`,
-`linux-arm64` and `windows-amd64`. The tools are `sky`, `skycheck`, `skydoc`,
-`skyfmt`, `skylint`, `skyls`, `skyquery`, `skyrepl` and `skytest`, plus
-`sky_full`, a single binary with every tool embedded. `skycov` and `sky-ci` are
-not in this release. See
-[Releases and change history](/sky/reference/releases/) for release notes.
+Each platform has two archives. Both have the licences of Sky and of the code
+inside it:
 
-Pick the asset for your machine from the output of `uname -sm`:
+| Archive | Content |
+|---|---|
+| `sky-<os>-<arch>` | One program, `sky`, with every tool: `sky fmt`, `sky lint`, `sky check`, `sky test` and others |
+| `sky-tools-<os>-<arch>` | One program for each tool: `skyfmt`, `skylint`, `skycheck`, `skytest`, `skyls` and others |
 
-| `uname -sm` prints | Asset suffix |
+Pick the platform from the output of `uname -sm`. On Windows it is
+`windows-amd64`, and the archives are `.zip` files:
+
+| `uname -sm` prints | Platform |
 |---|---|
 | `Darwin arm64` | `darwin-arm64` |
 | `Darwin x86_64` | `darwin-amd64` |
@@ -36,35 +36,36 @@ Pick the asset for your machine from the output of `uname -sm`:
 
 The checksums detect a corrupted or incomplete download. The releases are not
 signed, so a checksum from the same release page does not prove who built the
-file.
+file. See [Releases and change history](/sky/reference/releases/) for release
+notes.
 
 ### macOS and Linux
 
-This example installs `skyfmt` on Apple silicon. Change `TOOL` and `SUFFIX` for
-other tools and platforms. The `&&` chain installs the file only if the checksum
+This example installs `sky` on Apple silicon. Change `ARCHIVE` for another
+platform, or for the separate tools. The `&&` chain installs only if the checksum
 check prints `OK`; do not continue if it does not.
 
 ```bash
-TOOL=skyfmt
-SUFFIX=darwin-arm64
-BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
-curl -fsSLO "$BASE/$TOOL-$SUFFIX" &&
+ARCHIVE=sky-darwin-arm64
+BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2
+curl -fsSLO "$BASE/$ARCHIVE.tar.gz" &&
   curl -fsSLO "$BASE/checksums.txt" &&
-  grep " $TOOL-$SUFFIX\$" checksums.txt | shasum -a 256 -c - &&
+  grep " $ARCHIVE.tar.gz\$" checksums.txt | shasum -a 256 -c - &&
+  tar -xzf "$ARCHIVE.tar.gz" &&
   mkdir -p ~/.local/bin &&
-  install -m 0755 "$TOOL-$SUFFIX" ~/.local/bin/"$TOOL"
+  install -m 0755 "$ARCHIVE"/sky* ~/.local/bin/
 ```
 
 On Linux, use `sha256sum -c -` instead of `shasum -a 256 -c -`. A passing check
 prints:
 
 ```text
-skyfmt-darwin-arm64: OK
+sky-darwin-arm64.tar.gz: OK
 ```
 
 A mismatch prints `FAILED`, exits non-zero, and nothing is installed.
 
-`~/.local/bin` may not be on your `PATH`. If `skyfmt` is not found, add it for
+`~/.local/bin` may not be on your `PATH`. If `sky` is not found, add it for
 the current shell, and to your shell profile to keep it:
 
 ```bash
@@ -73,21 +74,22 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ### Windows (PowerShell)
 
-This example installs `skytest`. The script stops with an error if the hash
-does not match the one in `checksums.txt`.
+This example installs `sky`. The script stops with an error if the hash does not
+match the one in `checksums.txt`.
 
 ```powershell
-$Tool = "skytest"
-$Base = "https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1"
-Invoke-WebRequest "$Base/$Tool-windows-amd64.exe" -OutFile "$Tool.exe"
+$Archive = "sky-windows-amd64"
+$Base = "https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2"
+Invoke-WebRequest "$Base/$Archive.zip" -OutFile "$Archive.zip"
 Invoke-WebRequest "$Base/checksums.txt" -OutFile checksums.txt
 
-$Expected = ((Select-String -Path checksums.txt -Pattern " $Tool-windows-amd64\.exe$").Line -split "\s+")[0]
-$Actual = (Get-FileHash ".\$Tool.exe" -Algorithm SHA256).Hash
-if ($Actual -ne $Expected) { throw "Checksum mismatch for $Tool.exe" }
+$Expected = ((Select-String -Path checksums.txt -Pattern " $Archive\.zip$").Line -split "\s+")[0]
+$Actual = (Get-FileHash ".\$Archive.zip" -Algorithm SHA256).Hash
+if ($Actual -ne $Expected) { throw "Checksum mismatch for $Archive.zip" }
 
+Expand-Archive -Force ".\$Archive.zip" .
 New-Item -ItemType Directory -Force "$HOME\bin" | Out-Null
-Move-Item -Force ".\$Tool.exe" "$HOME\bin\$Tool.exe"
+Move-Item -Force ".\$Archive\*.exe" "$HOME\bin"
 # Add the folder to your user PATH (open a new terminal afterwards):
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if (($UserPath -split ";") -notcontains "$HOME\bin") {
@@ -107,24 +109,24 @@ download them. A snapshot is a CI artifact, not a tagged
 release; like the release checksums, its checksum alone does not authenticate
 the publisher.
 
-Snapshots include `skycov` and `sky-ci`, which are absent from `v0.1.0-rc.1`.
 See [Releases and Snapshots](https://github.com/albertocavalcante/sky/blob/main/docs/RELEASES.md)
 for version and provenance details.
 
 ## Use in CI
 
-The same download works in CI. This GitHub Actions step installs `skytest` on a
+The same download works in CI. This GitHub Actions step installs `sky` on a
 Linux runner:
 
 ```yaml
-- name: Install skytest
+- name: Install sky
   run: |
-    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
-    curl -fsSLO "$BASE/skytest-linux-amd64"
+    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2
+    curl -fsSLO "$BASE/sky-linux-amd64.tar.gz"
     curl -fsSLO "$BASE/checksums.txt"
-    grep ' skytest-linux-amd64$' checksums.txt | sha256sum -c -
+    grep ' sky-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -
+    tar -xzf sky-linux-amd64.tar.gz
     mkdir -p "$HOME/.local/bin"
-    install -m 0755 skytest-linux-amd64 "$HOME/.local/bin/skytest"
+    install -m 0755 sky-linux-amd64/sky "$HOME/.local/bin/sky"
     echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 ```
 
@@ -170,18 +172,16 @@ Plain `go build` and `go test` do not need Bazel. The `just build`,
 ## Verify the installation
 
 ```bash
-skyfmt -version
-skytest -version
+sky version      # from the sky archive
+skyfmt -version  # from the sky-tools archive
 ```
 
-Each tool prints a version line and exits. The `v0.1.0-rc.1` binaries print
-`dev (commit none, built unknown)`. See the
+Each prints its version, commit and build date. See the
 [tools overview](/sky/tools/overview/) for what each tool does.
 
 ## Coverage
 
 Coverage collection is experimental. Current source builds use the
 instrumented Starlark fork; see [Coverage Getting Started](/sky/coverage/getting-started/)
-for supported commands and attribution limits. The older release candidate
-does not include `skycov`, so use a current snapshot or source build for the
-conversion examples.
+for supported commands and attribution limits. The release has `skycov`,
+also as `sky cov`.

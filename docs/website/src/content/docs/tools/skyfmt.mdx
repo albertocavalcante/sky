@@ -12,8 +12,7 @@ buildifier.
 ## Installation
 
 See [Installation](/sky/getting-started/installation/) for release binaries and
-building from source. The `-engine`, `--dialect` and `--exclude` flags are newer
-than v0.1.0-rc.1.
+building from source.
 
 Recursive discovery skips hidden directories and `node_modules`. Use `--exclude=vendor,third_party` to skip additional directory names. Explicit file and directory paths are processed even if their names are excluded. The default includes `vendor` and `third_party` because they can contain project-owned code.
 
@@ -174,12 +173,13 @@ Hidden directories (starting with `.`) are automatically skipped.
 ```yaml
 - name: Install skyfmt
   run: |
-    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
-    curl -fsSLO "$BASE/skyfmt-linux-amd64"
+    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2
+    curl -fsSLO "$BASE/sky-tools-linux-amd64.tar.gz"
     curl -fsSLO "$BASE/checksums.txt"
-    grep ' skyfmt-linux-amd64$' checksums.txt | sha256sum -c -
+    grep ' sky-tools-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -
+    tar -xzf sky-tools-linux-amd64.tar.gz
     mkdir -p "$HOME/.local/bin"
-    install -m 0755 skyfmt-linux-amd64 "$HOME/.local/bin/skyfmt"
+    install -m 0755 sky-tools-linux-amd64/skyfmt "$HOME/.local/bin/skyfmt"
     echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
 - name: Check Starlark formatting

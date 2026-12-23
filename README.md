@@ -140,8 +140,8 @@ passing test does not replace a build.
 
 | Option       | What you get                                                                                                                                                                                                                                                           |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Release**  | [`v0.1.0-rc.2`](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.2), a pre-release for Linux, macOS and Windows. `sky-<os>-<arch>` is one program with every tool, `sky-tools-<os>-<arch>` has one program for each.                                    |
 | **Snapshot** | All tools, built from `main` for Linux, macOS and Windows. Open a successful [Snapshot run](https://github.com/albertocavalcante/sky/actions/workflows/release.yml) and download the artifact. Artifacts expire after 30 days, and you need to be signed in to GitHub. |
-| **Release**  | [`v0.1.0-rc.1`](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.1), from February 2026. It has no `skycov` or `sky-ci`, and lacks many current flags.                                                                                                  |
 | **Source**   | `sky`, `skytest`, `skycov`, `sky-ci` and `skyrepl` build from a public clone with Go 1.27 or later. The other tools depend on modules that are still private.                                                                                                          |
 
 ```bash

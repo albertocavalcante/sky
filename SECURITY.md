@@ -22,8 +22,8 @@ In the private report, include:
 
 ## Supported versions
 
-Fixes go to `main`. The only releases, `v0.1.0-rc.0` and `v0.1.0-rc.1`
-(February 2026), are not updated. A newer build comes from a
+Fixes go to `main`. The pre-releases, up to `v0.1.0-rc.2` (December 2026), are
+not updated. A newer build comes from a
 [Snapshot workflow run](https://github.com/albertocavalcante/sky/actions/workflows/release.yml)
 (artifacts expire) or from building from source, which for most tools needs
 [private modules](CONTRIBUTING.md#what-builds-without-private-access).
