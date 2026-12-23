@@ -25,8 +25,12 @@ guide=$(cd -- "$(dirname -- "$0")/../.." && pwd)/docs/website/src/content/docs/g
 work=$(mktemp -d)
 server_pid=
 cleanup() {
-  [[ -z $server_pid ]] || kill "$server_pid" 2>/dev/null || :
-  rm -rf "$work"
+  if [[ -n $server_pid ]]; then
+    kill "$server_pid" 2>/dev/null || :
+    wait "$server_pid" 2>/dev/null || :
+  fi
+  # A file that Windows still holds must not turn a passed test into a failure.
+  rm -rf "$work" || :
 }
 trap cleanup EXIT
 
@@ -92,7 +96,7 @@ test_tools() {
   expect 1 'undefined: missing_name' tool check undefined.star
   expect 0 'test_double' tool query 'defs(//...)'
   expect 0 'Return x times two.' tool doc lib.star
-  expect 0 '2' tool repl -e '1 + 1'
+  expect 0 '12340' tool repl -e '20 * 617'
   expect 0 '1 passed, 0 failed' tool test -coverage -coverprofile cov.json lib_test.star
   expect 0 'Total: 100.0%' tool cov cov.json
   tool test -json lib_test.star >results.json || fail 'skytest -json'
@@ -130,7 +134,10 @@ installed() {
 }
 
 test_guide() {
-  local home=$work/home shell port
+  local home=$work/home shell port urls
+  urls=$(grep -o 'https://[^" ]*/releases/download/[^" ]*' "$guide" | sort -u)
+  [[ $urls =~ ^https://github.com/albertocavalcante/sky/releases/download/[^/[:space:]]+$ ]] ||
+    fail "the guide must download everything from one release: $urls"
   (cd "$files" && exec "$python" -u -m http.server 0 --bind 127.0.0.1) >"$work/server" 2>&1 &
   server_pid=$!
   # On macOS the server first looks up a host name, which can take a while.
@@ -141,6 +148,7 @@ test_guide() {
   done
   [[ -n $port ]] || fail 'the local web server did not start'
   server=http://127.0.0.1:$port
+  echo 'ok: local web server'
 
   for archive in "sky-$platform" "sky-tools-$platform"; do
     if [[ $platform == windows-* ]]; then
@@ -152,6 +160,7 @@ test_guide() {
         (cd "$work/download" && "$shell" -NoProfile -NonInteractive -ExecutionPolicy Bypass \
           -Command "\$ErrorActionPreference = 'Stop'; . ../install.ps1") || fail "install $archive with $shell"
         installed "$archive" "$HOME/bin"
+        echo "ok: $shell"
       done
     else
       # The guide says to change ARCHIVE, and on Linux the checksum program.
@@ -174,6 +183,9 @@ test_guide() {
   fi
 }
 
+# The logs are also a record of how the machines differ.
+"$python" -c 'import os, platform; print("machine:", platform.platform(), platform.machine(), os.cpu_count(), "processors")'
+
 for archive in "sky-$platform" "sky-tools-$platform"; do
   cd "$files"
   grep -F " $archive.$extension" checksums.txt | $sha256 -c - || fail "checksum of $archive"
@@ -188,8 +200,17 @@ for archive in "sky-$platform" "sky-tools-$platform"; do
   bin=$work/$archive
   [[ -s $bin/LICENSE && -s $bin/ThirdPartyNotices.txt ]] || fail "$archive lacks its licences"
 
+  # A program that is new in the release needs a test here first.
+  want='LICENSE ThirdPartyNotices.txt sky'
+  [[ $archive != sky-tools-* ]] ||
+    want+=' sky-ci skycheck skycov skydoc skyfmt skylint skyls skyquery skyrepl skytest'
+  got=$(cd "$bin" && for file in *; do echo "${file%"$exe"}"; done | LC_ALL=C sort | xargs)
+  [[ $got == "$want" ]] || fail "$archive has: $got; want: $want"
+
   expect 0 "sky $version " "$bin/sky$exe" version
   if [[ $archive == sky-tools-* ]]; then
+    # This sky starts the programs beside it.
+    expect 0 'Usage: skyfmt' "$bin/sky$exe" fmt --help
     # sky-ci has no version flag; test_tools runs it.
     for name in fmt lint check query doc test repl ls cov; do
       expect 0 "sky$name $version " "$bin/sky$name$exe" -version

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release.yml'
+      - '.github/workflows/test-release.yml'
       - '.github/scripts/*snapshot*.sh'
       - '.github/scripts/*package-release.sh'
   workflow_dispatch:

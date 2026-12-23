@@ -84,8 +84,8 @@ each one, `.github/scripts/test-release.sh` checks:
 - the checksum, the licences and the version
 - every tool on a small project, and that `skyls` starts and shuts down
 - the install commands of the installation guide, in PowerShell 5.1 and 7 on
-  Windows. The test takes them from the page and only changes the address and the
-  archive name.
+  Windows. The test takes them from the page. It changes the address, the archive
+  name and, on Linux, the checksum program, as the guide says.
 
 These jobs run the new programs, so they have no secrets and cannot write. The
 draft job checks that it uploads the same files that were packed before the tests.
