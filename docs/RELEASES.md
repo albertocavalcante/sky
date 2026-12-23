@@ -71,8 +71,9 @@ on:
 4. Write the release notes and publish the draft. That creates the tag on the
    commit that was built.
 5. Put the new version in `docs/website/latest-release.json`. The website shows it
-   everywhere, and its checks fail for a version of Sky that is written into any
-   other page, except `CHANGELOG.md` and `docs/archive`.
+   everywhere. Its checks fail for a pre-release version, or a link to a release of
+   Sky, that is written into any other page, except `CHANGELOG.md` and
+   `docs/archive`.
 
 ## Testing the archives
 

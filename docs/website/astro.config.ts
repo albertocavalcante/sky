@@ -37,13 +37,13 @@ const observer = new ResizeObserver((entries) => entries.forEach(({ target }) =>
 document.querySelectorAll('.sl-markdown-content table').forEach((table) => observer.observe(table));
 `;
 
-// Pages write LATEST_RELEASE, in text, links and code. The version is only in
+// The body of an .mdx page writes LATEST_RELEASE, in text, links and code. The version is only in
 // latest-release.json.
 const fillInLatestRelease = {
 	name: 'latest-release',
 	enforce: 'pre' as const,
 	transform(code: string, id: string) {
-		if (/\.mdx?(\?|$)/.test(id)) return code.replaceAll('LATEST_RELEASE', latestRelease.version);
+		if (/\.mdx(\?|$)/.test(id)) return code.replaceAll('LATEST_RELEASE', latestRelease.version);
 	},
 };
 

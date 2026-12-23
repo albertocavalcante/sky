@@ -56,9 +56,10 @@ and their navigation work.
 | `starlark.tmLanguage.json`, `textproto.tmLanguage.json` | Code highlighting grammars                         |
 | `package.json`, `bun.lock`                              | Site dependencies and scripts                      |
 
-Write `LATEST_RELEASE` where a page needs the version of the latest release, also
-in links and code. The build fills it in from `latest-release.json`, and
-`bun run check` fails for a version that is written out.
+Write `LATEST_RELEASE` where the body of an `.mdx` page needs the version of the
+latest release, also in links and code. The build fills it in from `latest-release.json`, and
+`bun run check` fails for a pre-release version, or a link to a release of Sky,
+that is written out.
 
 When adding pages, update the sidebar in `astro.config.ts` if users should
 reach them through the navigation. Site links must include the `/sky/` base
