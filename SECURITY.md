@@ -65,15 +65,10 @@ does not make it safe to run:
 - Loads are limited to the repository and its mapped repositories inside a tree
   with a Bazel repository marker, such as `MODULE.bazel`. Relative loads from a
   file outside any such tree are not limited.
-- Snapshot tests create and update files in the Git repository of the test file, but
-  not in `.git`. Without a repository, they stay in the directory of the test file.
-  If the test file is a link, the snapshot next to the original is also read, and a
-  mismatch shows it.
-- A config chooses where the coverage report goes, in the Git repository of the
-  current directory but not in `.git`. Without a repository, it stays in the current
-  directory. In there, a config can make `skytest` replace any file. Do not run
-  `skytest` from your home directory or another project with the config of a project
-  you do not trust.
+- Snapshot tests create and update files. They follow symbolic links, also out of the
+  repository.
+- With coverage on, `skytest` replaces the file that the config names as
+  `test.coverage.output`, which can be outside the repository.
 - The config can change or disable the test timeout. Memory is not limited.
 
 ### Network

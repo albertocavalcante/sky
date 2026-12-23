@@ -12,7 +12,6 @@ go_library(
     deps = [
         "//internal/atomicfile",
         "//internal/cli",
-        "//internal/repobound",
         "//internal/reportpath",
         "//internal/skyconfig",
         "//internal/skyconfig/loader",
@@ -28,7 +27,6 @@ go_test(
     srcs = [
         "cancel_test.go",
         "coverage_gate_test.go",
-        "coverage_output_test.go",
         "coverage_parallel_test.go",
         "coverage_write_test.go",
         "loads_test.go",
