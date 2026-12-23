@@ -15,6 +15,7 @@
 - [ ] `just format`, `just format-sh`, `just lint`, `just lint-sh`
 - [ ] Reviewed `git diff main...HEAD`, not just the last commit
 - [ ] Docs/help text updated for user-visible changes
+- [ ] Entry in `CHANGELOG.md` if users notice the change
 
 ## Review
 
