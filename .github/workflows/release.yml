@@ -29,7 +29,7 @@ permissions:
 # group is per commit (and per dispatch selection), so every push to main gets
 # its own run and only an identical request waits for, or replaces, a pending one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.sha, inputs.ref) }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}-{3}', github.event_name, github.sha, inputs.ref, inputs.release) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -310,6 +310,11 @@ jobs:
           VERSION: ${{ needs.resolve.outputs.version }}
           COMMIT: ${{ needs.resolve.outputs.commit }}
         run: |
+          # gh allows several drafts of one version, for example after a retry.
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release refused: $VERSION exists, perhaps as a draft; delete that draft first"
+            exit 1
+          fi
           gh release create "$VERSION" release/* --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
             --draft --prerelease --title "Sky $VERSION" \
             --notes "Built from $COMMIT by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
