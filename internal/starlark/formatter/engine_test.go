@@ -147,8 +147,8 @@ func TestCSTEngine_FormatsStarlarkFile(t *testing.T) {
 }
 
 func TestCSTEngine_FormatsBUCKThroughBuildifier(t *testing.T) {
-	// Buck2 files get the dialect-agnostic passes of the Bazel path that
-	// keep the order of arguments, sourced from starlark-refactor-go.
+	// Buck2 files go through buck2-cst-go/format/buildifier, which keeps the
+	// order of arguments.
 	//
 	// Canonical short call must round-trip unchanged.
 	src := []byte(`cxx_library(name = "foo")

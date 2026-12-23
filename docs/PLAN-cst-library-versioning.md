@@ -10,8 +10,9 @@
 
 - `github.com/albertocavalcante/starlark-cst-go` — Roslyn-style green/red CST + parser
 - `github.com/albertocavalcante/bazel-cst-go` — Bazel dialect (BUILD/.bzl/MODULE)
+- `github.com/albertocavalcante/buck2-cst-go` — Buck2 dialect (BUCK/TARGETS/.bzl/.bxl)
 - `github.com/albertocavalcante/starlark-format-go` — neutral spec-only formatter
-- `github.com/albertocavalcante/starlark-refactor-go` — rewrite passes
+- `github.com/albertocavalcante/starlark-refactor-go` — rewrite passes, an indirect dependency
 - `github.com/albertocavalcante/cst-go` — language-neutral CST core, an indirect dependency
 
 All are **private** GitHub repos and intentionally **pre-1.0** — APIs are still evolving, so semver-tagged releases would be premature. Pinning uses Go pseudo-versions (`v0.0.0-YYYYMMDDhhmmss-{12-char-hash}`), which give exact-commit reproducibility without making a stability promise. `cst-go` has tags, so its pseudo-version starts with `v0.5.1-0.`: a commit after `v0.5.0`.
@@ -68,6 +69,7 @@ use .
 
 replace github.com/albertocavalcante/starlark-cst-go    => ../starlark-cst-go
 replace github.com/albertocavalcante/bazel-cst-go       => ../bazel-cst-go
+replace github.com/albertocavalcante/buck2-cst-go       => ../buck2-cst-go
 replace github.com/albertocavalcante/starlark-format-go => ../starlark-format-go
 replace github.com/albertocavalcante/starlark-refactor-go => ../starlark-refactor-go
 replace github.com/albertocavalcante/cst-go => ../cst-go
@@ -97,4 +99,3 @@ When stability lands, flip to tagged releases (Phase 3) without changing the aut
 ## Out of scope
 
 - Bazel-side integration — tracked in #54
-- `buck2-cst-go` — not in `go.mod`, although the auth action mints a token for it
