@@ -272,7 +272,8 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 		return nil, fmt.Errorf("parsing %s: %w", filename, err)
 	}
 
-	return c.checkParsedFile(f)
+	diagnostics, err = c.checkParsedFile(f)
+	return dropSilenced(diagnostics, filename, parsed), err
 }
 
 // withTab adds the finding for the first tab, at an offset in src.
@@ -419,8 +420,7 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 
 	// Check for unused bindings
 	if c.opts.ReportUnused {
-		unused := c.findUnusedBindings(f)
-		diagnostics = append(diagnostics, unused...)
+		diagnostics = append(diagnostics, c.findUnusedBindings(f)...)
 	}
 
 	// Sort diagnostics by position
