@@ -39,7 +39,9 @@ on:
 - `LICENSE`: Sky's own licence.
 - `ThirdPartyNotices.txt`: the licences of the code inside the binaries.
   `tools/notices` writes it from the modules recorded in them. The build fails if
-  a module has no licence, or one that is not accepted there.
+  a module has no licence, or one that is not accepted there. It does not find
+  licences that are only in comments of source files. Code or data copied into
+  Sky's own source has to be added to the tool by hand.
 
 ## Running the Snapshot workflow
 

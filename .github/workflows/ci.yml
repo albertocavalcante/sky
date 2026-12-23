@@ -95,10 +95,10 @@ jobs:
       # Snapshots ship these licences; find a missing one before the merge.
       - name: Check the licences of the code in the binaries
         run: |
-          mkdir "$SKY_CI_SCRATCH/bin"
-          CGO_ENABLED=0 go build -trimpath -tags=sky_full -o "$SKY_CI_SCRATCH/bin/" ./cmd/...
+          mkdir "$SKY_CI_SCRATCH/notices-bin"
+          CGO_ENABLED=0 go build -trimpath -tags=sky_full -o "$SKY_CI_SCRATCH/notices-bin/" ./cmd/...
           go run ./tools/notices -goroot "$(go env GOROOT)" -modcache "$(go env GOMODCACHE)" \
-            -o "$SKY_CI_SCRATCH/ThirdPartyNotices.txt" "$SKY_CI_SCRATCH"/bin/*
+            -o "$SKY_CI_SCRATCH/ThirdPartyNotices.txt" "$SKY_CI_SCRATCH"/notices-bin/*
 
   # ===========================================================================
   # Job 2: Bazel Build & Test (primary build system)

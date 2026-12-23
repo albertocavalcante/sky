@@ -47,6 +47,7 @@ func TestNotices(t *testing.T) {
 	goroot, modcache := fixture(t, map[string]string{
 		"example.com/!upper@v1.0.0/LICENSE":          "Copyright Upper\n" + mit,
 		"example.com/!upper@v1.0.0/NOTICE":           "Upper notice",
+		"example.com/!upper@v1.0.0/FORK_NOTICE":      "Fork notice",
 		"example.com/!upper@v1.0.0/sub/COPYING":      "Copyright Sub\n" + mit,
 		"example.com/!upper@v1.0.0/license.go":       "package upper",
 		"example.com/!upper@v1.0.0/testdata/LICENSE": "not shipped",
@@ -67,7 +68,7 @@ func TestNotices(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"Copyright Upper\n", "Upper notice", "Copyright Sub", "Vendored.", "Copyright Fork\n", "bazelbuild/bazel",
+		"Copyright Upper\n", "Upper notice", "Fork notice", "Copyright Sub", "Vendored.", "Copyright Fork\n", "bazelbuild/bazel", "(c) Microsoft",
 		// The same text appears once, for everything that uses it.
 		"Go standard library go1.2.3\nexample.com/same v1.0.0\n",
 	} {

@@ -12,6 +12,7 @@
     "sky-action/*",
     ".github/workflows/*",
     ".github/actions/*",
+    "tools/notices/*",
     "go.mod",
     "go.sum",
     "MODULE.bazel",

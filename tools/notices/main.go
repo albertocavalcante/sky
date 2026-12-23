@@ -2,7 +2,8 @@
 // binaries, to be shipped next to them.
 //
 // The list of modules comes from the binaries themselves. The command fails
-// when a licence is missing or is not one that Sky has accepted.
+// when a licence is missing or is not one that Sky has accepted. It does not
+// find a licence that is only in a comment of a source file.
 //
 // It uses only the standard library: the Snapshot workflow runs it from the
 // trusted checkout, without fetching modules.
@@ -28,22 +29,43 @@ import (
 	"unicode"
 )
 
-// embeddedData credits data files that are part of Sky's source. No module
-// lists them, so add an entry here when such a file is added.
-const embeddedData = `The descriptions of built-in functions and rules embedded in Sky are based on:
+// ownSource credits data and code in Sky's own source that come from other
+// projects. No module lists them, so add an entry here when adding such a file.
+const ownSource = `The descriptions of built-in functions and rules embedded in Sky are based on:
 
 - Bazel, https://github.com/bazelbuild/bazel, Apache License 2.0
 - starpls, https://github.com/withered-magic/starpls, Apache License 2.0
 
 They were converted to another format and changed for Sky. The Apache License
 2.0 is in the LICENSE file next to this one.
+
+The types of the Language Server Protocol in Sky are generated from
+https://github.com/microsoft/vscode-languageserver-node, which has this licence:
+
+Copyright (c) Microsoft Corporation
+
+All rights reserved.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 `
 
 const separator = "================================================================================"
 
 var (
 	licenceFile = regexp.MustCompile(`(?i)^(licen[cs]e|copying|unlicense)`)
-	noticeFile  = regexp.MustCompile(`(?i)^(notice|patents|copyright|third.?party)`)
+	noticeFile  = regexp.MustCompile(`(?i)(^|[_.-])notice|^(patents|copyright|third.?party)`)
 	spaces      = regexp.MustCompile(`\s+`)
 
 	// accepted has a phrase of each licence that allows shipping binaries when
@@ -240,7 +262,7 @@ func render(users map[string][]string) string {
 	var b strings.Builder
 	b.WriteString("Sky's binaries contain the following third-party software.\n")
 	b.WriteString("Not every binary contains all of it.\n\n")
-	b.WriteString(embeddedData)
+	b.WriteString(ownSource)
 	for _, s := range sections {
 		fmt.Fprintf(&b, "\n%s\n%s\n%s\n\n%s\n", separator, s.title, separator, s.text)
 	}
