@@ -15,6 +15,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/diffutil"
+	"github.com/albertocavalcante/sky/internal/repobound"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
@@ -157,6 +158,9 @@ func (sm *SnapshotManager) Compare(value starlark.Value, name string) error {
 	if err != nil {
 		return fmt.Errorf("resolve snapshot path %q: %w", snapPath, err)
 	}
+	if err := sm.checkSnapshotFile(key); err != nil {
+		return fmt.Errorf("snapshot %q: refusing to follow %s: %w", name, snapPath, err)
+	}
 	if err := sm.claimPathLocked(snapPath, name, key); err != nil {
 		return err
 	}
@@ -245,8 +249,27 @@ func (sm *SnapshotManager) claimPathLocked(path, name, key string) error {
 	return fmt.Errorf("snapshot %q of test %q in %s and snapshot %q of test %q in %s map to the same file %s; rename one", prev.name, prev.testName, prev.testFile, name, me.testName, me.testFile, path)
 }
 
+// checkSnapshotFile refuses a resolved snapshot path that a symbolic link led out
+// of the repository of the test, into .git, or to a file that is no snapshot.
+// Links come with a repository, and a snapshot is shown in a diff and replaced
+// in update mode.
+func (sm *SnapshotManager) checkSnapshotFile(real string) error {
+	testDir, err := canonicalSnapshotPath(filepath.Dir(sm.testFile))
+	if err != nil {
+		return err
+	}
+	if err := repobound.Around(testDir).Check(real); err != nil {
+		return err
+	}
+	if filepath.Ext(real) != ".snap" {
+		return fmt.Errorf("%s is not a .snap file", real)
+	}
+	return nil
+}
+
 // canonicalSnapshotPath resolves the longest existing prefix, including parent
-// symlinks when a snapshot directory has not been created yet.
+// symlinks when a snapshot directory has not been created yet. A dangling
+// symlink is an error: the prefix above it says nothing about where it leads.
 func canonicalSnapshotPath(path string) (string, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
@@ -264,6 +287,9 @@ func canonicalSnapshotPath(path string) (string, error) {
 		}
 		if !os.IsNotExist(err) {
 			return "", err
+		}
+		if _, lerr := os.Lstat(current); lerr == nil {
+			return "", fmt.Errorf("%s is a dangling symlink: %w", current, err)
 		}
 		parent := filepath.Dir(current)
 		if parent == current {

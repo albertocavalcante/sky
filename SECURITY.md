@@ -65,7 +65,10 @@ does not make it safe to run:
 - Loads are limited to the repository and its mapped repositories inside a tree
   with a Bazel repository marker, such as `MODULE.bazel`. Relative loads from a
   file outside any such tree are not limited.
-- Snapshot tests create and update files.
+- Snapshot tests create and update files, and a config chooses where the coverage
+  report goes. Both stay inside the Git repository and out of `.git`, or inside the
+  directory of the test or the current directory when there is no repository. In
+  there, a config can still make `skytest` replace any file.
 - The config can change or disable the test timeout. Memory is not limited.
 
 ### Network

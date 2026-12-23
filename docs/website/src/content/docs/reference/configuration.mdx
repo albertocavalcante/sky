@@ -367,7 +367,8 @@ enabled = false
 # Fail if coverage falls below this percentage
 fail_under = 80.0
 
-# Coverage output file path
+# Coverage output file, relative to the current directory. Must be inside the
+# repository; use -coverprofile to write elsewhere
 output = "coverage.json"
 ```
 
@@ -400,7 +401,7 @@ In `config.sky`, use a dictionary: `"repos": {"bazel_skylib": "../bazel-skylib"}
 | ------------ | ------ | ----------------- | --------------------------- |
 | `enabled`    | bool   | `false`           | Enable coverage collection  |
 | `fail_under` | float  | `0`               | Minimum coverage percentage |
-| `output`     | string | `"coverage.json"` | Coverage output file path   |
+| `output`     | string | `"coverage.json"` | Coverage output file, inside the repository |
 | `repos`      | list   | `[]`              | Names from `test.repos` whose files count in coverage |
 
 ### Lint Configuration Options
