@@ -55,7 +55,7 @@ func buildtoolsCheck(name string, loads *loads) func(*build.File) []*warn.Linter
 				if loads == nil {
 					return fn(f, nil)
 				}
-				return fn(f, loads.reader(privateFiles))
+				return loads.run(f, privateFiles, fn)
 			}
 			if loads == nil {
 				return nil
@@ -64,12 +64,14 @@ func buildtoolsCheck(name string, loads *loads) func(*build.File) []*warn.Linter
 				return mappedExternalFindings(f, loads.readFile, fn)
 			}
 			if name == "deprecated-function" {
-				return fn(f, loads.reader(deprecatedFiles))
+				return loads.run(f, deprecatedFiles, fn)
 			}
 			if name == "unnamed-macro" {
-				return unnamedMacroFindings(f, loads.reader(allFiles), fn)
+				return loads.run(f, allFiles, func(f *build.File, reader *warn.FileReader) []*warn.LinterFinding {
+					return unnamedMacroFindings(f, reader, fn)
+				})
 			}
-			return fn(f, loads.reader(allFiles))
+			return loads.run(f, allFiles, fn)
 		}
 	}
 	fn := warn.RuleWarningMap[name]

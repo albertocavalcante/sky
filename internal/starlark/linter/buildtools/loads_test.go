@@ -115,6 +115,57 @@ func TestLoadCacheKeepsWorkspacesApart(t *testing.T) {
 	}
 }
 
+// Two labels can name one file and give it different packages. Its relative loads
+// then mean different files, so the first label must not decide for the second.
+func TestLoadCacheKeepsPackagesApart(t *testing.T) {
+	const helper = "load(\":impl.bzl\", \"impl\")\n\ndef helper(name):\n    impl(name)\n"
+	call := func(label string) string {
+		return "load(\"" + label + "\", \"helper\")\n\nhelper(\"x\")\n"
+	}
+	via := func(label string) string {
+		return "load(\"" + label + "\", inner = \"helper\")\n\ndef helper(name):\n    inner(name)\n"
+	}
+	for name, files := range map[string]map[string]string{
+		"direct": {
+			"a/BUILD": call("//:tools/helper.bzl"),
+			"b/BUILD": call("//tools:helper.bzl"),
+		},
+		"both in one file": {
+			"a/BUILD": "load(\"//:tools/helper.bzl\", other = \"helper\")\n" + call("//:tools/helper.bzl"),
+			"b/BUILD": "load(\"//:tools/helper.bzl\", other = \"missing\")\nload(\"//via:two.bzl\", \"helper\")\n\nhelper(\"x\")\n",
+
+			"via/BUILD":   "",
+			"via/two.bzl": via("//tools:helper.bzl"),
+		},
+		"through another file": {
+			"a/BUILD":     call("//via:one.bzl"),
+			"b/BUILD":     call("//via:two.bzl"),
+			"via/BUILD":   "",
+			"via/one.bzl": via("//:tools/helper.bzl"),
+			"via/two.bzl": via("//tools:helper.bzl"),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files["MODULE.bazel"] = ""
+			files["tools/BUILD"] = ""
+			files["tools/helper.bzl"] = helper
+			files["tools/impl.bzl"] = "def impl(name):\n    native.genrule(name = name)\n"
+			root := writeWorkspace(t, files)
+			a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+			for _, paths := range [][]string{{a, b}, {b, a}, {a, b, a, b}} {
+				off, _ := runWith(t, 0, paths...)
+				on, _ := runWith(t, linter.DefaultLoadCacheBytes, paths...)
+				if !reflect.DeepEqual(on, off) {
+					t.Errorf("findings depend on the cache:\noff %+v\non  %+v", off, on)
+				}
+				if got := countRule(off, "positional-args"); got != 1 {
+					t.Errorf("%d positional-args findings, want the one of b", got)
+				}
+			}
+		})
+	}
+}
+
 // An editor keeps its driver and lints a buffer again after another file changed.
 func TestLoadCacheDoesNotOutliveACall(t *testing.T) {
 	root := writeWorkspace(t, sharedHelper(1, currentHelper))

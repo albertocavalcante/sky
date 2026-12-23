@@ -2,10 +2,25 @@ package skylint
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
+
+var loadCacheHelp = fmt.Sprintf("about how much memory to keep parsed loaded files in, as a `size` such as 32MB. "+
+	"0 keeps none, which is slower. The findings are the same (default %dMB)", linter.DefaultLoadCacheBytes>>20)
+
+// newDriver takes the limit as a parameter, so that a caller cannot forget it. A
+// driver without it gives the same findings, so no other test would notice.
+func newDriver(registry *linter.Registry, cls classifier.Classifier, loadCacheBytes int64) *linter.Driver {
+	driver := linter.NewDriverWithClassifier(registry, cls)
+	driver.LoadCacheBytes = loadCacheBytes
+	return driver
+}
 
 // parseSize reads a number of bytes, with KB, MB or GB for multiples of 1024.
 func parseSize(value string) (int64, error) {

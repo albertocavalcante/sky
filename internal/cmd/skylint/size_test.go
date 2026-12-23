@@ -1,6 +1,18 @@
 package skylint
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
+)
+
+func TestDriverGetsTheLoadCacheLimit(t *testing.T) {
+	for _, want := range []int64{0, 5 << 20} {
+		if got := newDriver(linter.NewRegistry(), nil, want).LoadCacheBytes; got != want {
+			t.Errorf("limit = %d, want %d", got, want)
+		}
+	}
+}
 
 func TestParseSize(t *testing.T) {
 	for value, want := range map[string]int64{
