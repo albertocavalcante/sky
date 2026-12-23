@@ -35,8 +35,8 @@ export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 # skytest and sky-ci must not write to the files of the CI job.
 unset SKY_CONFIG GITHUB_ACTIONS GITHUB_OUTPUT GITHUB_STEP_SUMMARY
 
-exe='' extension=tar.gz
-[[ $platform != windows-* ]] || exe=.exe extension=zip
+exe='' extension=tar.gz python=python3
+[[ $platform != windows-* ]] || exe=.exe extension=zip python=python
 sha256='sha256sum'
 [[ $platform != darwin-* ]] || sha256='shasum -a 256'
 
@@ -130,11 +130,11 @@ installed() {
 }
 
 test_guide() {
-  local python=python3 home=$work/home shell port
-  [[ $platform != windows-* ]] || python=python
+  local home=$work/home shell port
   (cd "$files" && exec "$python" -u -m http.server 0 --bind 127.0.0.1) >"$work/server" 2>&1 &
   server_pid=$!
-  for _ in {1..50}; do
+  # On macOS the server first looks up a host name, which can take a while.
+  for _ in {1..300}; do
     port=$(sed -n 's/^Serving HTTP on .* port \([0-9]*\).*/\1/p' "$work/server")
     [[ -z $port ]] || break
     sleep 0.2
@@ -180,7 +180,8 @@ for archive in "sky-$platform" "sky-tools-$platform"; do
 
   cd "$work"
   if [[ $extension == zip ]]; then
-    unzip -q "$files/$archive.zip"
+    # Git Bash has no unzip.
+    (cd "$files" && "$python" -m zipfile -e "$archive.zip" "$(cygpath -w "$work")")
   else
     tar -xzf "$files/$archive.tar.gz"
   fi
