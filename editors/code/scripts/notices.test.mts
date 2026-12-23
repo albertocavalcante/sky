@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { build } from "esbuild";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createNotices } from "./notices.mts";
+import { bundledFiles, createNotices } from "./notices.mts";
 
 let root = "";
 
@@ -46,6 +47,46 @@ describe("createNotices", () => {
     expect(notices).toContain("Copyright One");
     expect(notices).toContain("Copyright Two");
     expect(notices).not.toContain("not a licence");
+  });
+
+  it("includes what a prebuilt file already contains", () => {
+    const file = install("outer", "MIT", ["LICENSE", "Copyright Outer"]);
+    install("@scope/inner", "MIT", ["LICENSE", "Copyright Inner"]);
+    const manifest = { name: "outer", version: "1.0.0", license: "MIT" };
+    const outer = join(root, "node_modules/outer/package.json");
+    const sources = ["../src/index.ts", "../../node_modules/@scope/inner/src/index.ts"];
+    writeFileSync(`${file}.map`, JSON.stringify({ sources }));
+
+    expect(() => createNotices([file])).toThrow("contains @scope/inner, whose licence is not");
+
+    const dependencies = { ["@scope/inner"]: "^1.0.0" };
+    writeFileSync(outer, JSON.stringify({ ...manifest, dependencies }));
+    expect(createNotices([file])).toContain("Copyright Inner");
+  });
+
+  it("refuses a minified file without a source map", () => {
+    const file = install("one", "MIT", ["LICENSE", "text"]).replace("index.js", "index.min.js");
+    expect(() => createNotices([file])).toThrow("its contents are unknown");
+  });
+
+  it("covers what the real bundle contains", async () => {
+    const { metafile } = await build({
+      entryPoints: ["src/extension.ts"],
+      bundle: true,
+      external: ["vscode"],
+      metafile: true,
+      platform: "node",
+      write: false,
+    });
+    const notices = createNotices(bundledFiles(metafile));
+    for (const name of ["basevsc", "vscode-languageclient", "minimatch", "balanced-match"]) {
+      expect(notices).toMatch(new RegExp(`^${name} \\d`, "mu"));
+    }
+  });
+
+  it("leaves out files that esbuild dropped", () => {
+    const inputs = { used: { bytesInOutput: 1 }, dropped: { bytesInOutput: 0 } };
+    expect(bundledFiles({ outputs: { out: { inputs } } })).toEqual(["used"]);
   });
 
   it("includes the files copied from other projects", () => {

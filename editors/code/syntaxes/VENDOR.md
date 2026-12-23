@@ -12,11 +12,11 @@ This directory contains TextMate grammar files vendored from the
 
 ## Files
 
-| File                        | License           | Description                                 |
-| --------------------------- | ----------------- | ------------------------------------------- |
-| starlark.tmLanguage.json    | MIT (MagicPython) | TextMate grammar for Starlark               |
-| starlark.tmLanguage.license | -                 | License for the grammar file                |
-| starlark.configuration.json | Apache 2.0        | Language configuration (brackets, comments) |
+| File                        | License           | Description                         |
+| --------------------------- | ----------------- | ----------------------------------- |
+| starlark.tmLanguage.json    | MIT (MagicPython) | TextMate grammar for Starlark       |
+| starlark.tmLanguage.license | -                 | License for the grammar file        |
+| vscode-bazel.LICENSE        | -                 | License of the vscode-bazel project |
 
 ## Licenses
 
@@ -27,8 +27,8 @@ The Starlark grammar is derived from MagicPython and is licensed under the
 
 ### Other files
 
-Other files are from the vscode-bazel project and are licensed under the
-**Apache License 2.0**.
+The vscode-bazel project is licensed under the **Apache License 2.0**. See
+vscode-bazel.LICENSE for the full license text.
 
 ## Updating
 
@@ -48,7 +48,10 @@ go run ./tools/vendor-grammar -ref v0.10.0
 
 If you make local modifications to these files, document them here:
 
-- (none yet)
+- The files in this directory: none.
+- language-configuration.json, one directory up, started from the
+  starlark.configuration.json of vscode-bazel. Sky added folding and indentation rules
+  and rewrote the bracket pairs.
 
 ## Attribution
 

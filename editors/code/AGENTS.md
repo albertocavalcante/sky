@@ -18,7 +18,7 @@ src/
 └── server/
     └── client.ts     # Runs skyls through basevsc/server and shows its state
 scripts/
-└── notices.mts      # Writes ThirdPartyNotices.txt when packaging
+└── notices.mts      # Collects the licences for ThirdPartyNotices.txt when packaging
 syntaxes/
 └── starlark.tmLanguage.json  # TextMate grammar
 ```

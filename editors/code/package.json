@@ -110,7 +110,7 @@
   },
   "scripts": {
     "build": "esbuild ./src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node --target=node20 --sourcemap",
-    "build:prod": "esbuild ./src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node --target=node20 --minify --metafile=out/meta.json && node -e \"require('node:fs').rmSync('out/extension.js.map', { force: true })\" && node scripts/notices.mts",
+    "build:prod": "esbuild ./src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node --target=node20 --minify --metafile=out/meta.json && node -e \"require('node:fs').rmSync('out/extension.js.map', { force: true })\" && node scripts/write-notices.mts",
     "watch": "esbuild ./src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node --target=node20 --sourcemap --watch",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src scripts --max-warnings 0",
