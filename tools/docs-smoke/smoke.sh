@@ -173,12 +173,14 @@ mkdir readme
   mv fixed.bzl image.bzl
   expect_exit 0 skycheck image.bzl
   expect_exit 0 skytest -v -coverage -coverprofile cov.json .
-  grep -Fxq 'PASS  test_default_tag' "$task_tmp/stdout"
+  pass=$(grep -F 'PASS  ' "$task_tmp/stdout")
+  grep -Fxq -- "$pass" "$repo/README.md"
   expect_exit 0 skycov cov.json
   total=$(grep -F 'Total:' "$task_tmp/stdout")
   grep -Fxq -- "$total" "$repo/README.md"
   expect_exit 0 skycov -v cov.json
-  grep -Eq 'Missing: 5$' "$task_tmp/stdout"
+  missing=$(sed -n 's/^  Missing: //p' "$task_tmp/stdout")
+  grep -Fq -- "line $missing, the \`fail\`" "$repo/README.md"
 )
 rm -r readme
 
