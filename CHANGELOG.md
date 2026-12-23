@@ -16,6 +16,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Better
 
+- **`skylint`:** does up to five times less work on repositories where many files load
+  the same `.bzl` files. It takes about 15 MB more memory for that; `--load-cache` sets
+  how much.
 - **`skycheck` and the editor:** an unused name marked with `# @unused` or
   `# buildifier: disable=unused-variable` is no longer reported.
 - **Releases:** every archive is run on its own system (Linux, macOS and Windows)

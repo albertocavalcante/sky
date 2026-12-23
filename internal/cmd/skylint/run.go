@@ -53,6 +53,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		diffFlag           bool
 		excludeFlag        string
 		dialectFlag        string
+		loadCache          int64 = linter.DefaultLoadCacheBytes
 	)
 
 	fs := flag.NewFlagSet("skylint", flag.ContinueOnError)
@@ -73,6 +74,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.Func("dialect", choice.FlagHelp, func(value string) error {
 		dialectFlag = value
 		return choice.CheckFlag(value)
+	})
+	fs.Func("load-cache", "about how much memory to keep parsed loaded files in, as a `size` such as 32MB. 0 keeps none, which is slower. The findings are the same (default 16MB)", func(value string) error {
+		var err error
+		loadCache, err = parseSize(value)
+		return err
 	})
 
 	fs.Usage = func() {
@@ -279,6 +285,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	driver := linter.NewDriverWithClassifier(registry, dialects)
 	driver.ExcludeDirectories = parseCommaSeparated(excludeFlag)
 	driver.CaptureSources = formatFlag == "sarif"
+	driver.LoadCacheBytes = loadCache
 	result, err := driver.Run(ctx, paths)
 	if formatFlag == "sarif" && result != nil && result.Files == 0 {
 		if err != nil {

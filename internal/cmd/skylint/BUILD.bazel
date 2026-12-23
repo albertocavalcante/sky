@@ -2,7 +2,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "skylint",
-    srcs = ["run.go"],
+    srcs = [
+        "run.go",
+        "size.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skylint",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -31,6 +34,7 @@ go_test(
         "fix_unix_test.go",
         "run_test.go",
         "sarif_test.go",
+        "size_test.go",
         "unreadable_unix_test.go",
     ],
     embed = [":skylint"],

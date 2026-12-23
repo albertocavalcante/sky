@@ -60,6 +60,7 @@ skylint --format=sarif --sarif-root=. src/ > findings.sarif
 | `--warnings-as-errors` | Treat warnings as errors |
 | `--dialect` | Dialect of the files whose names do not say |
 | `--exclude` | Directory names to skip during recursive discovery, comma-separated |
+| `--load-cache` | [Memory for loaded files](#speed-and-memory), such as `32MB`; `0` for none (default: `16MB`) |
 | `--list-rules` | List every rule |
 | `--list-categories` | List the rule categories |
 | `--explain` | Describe one rule |
@@ -67,6 +68,19 @@ skylint --format=sarif --sarif-root=. src/ > findings.sarif
 
 The [CLI flags reference](/sky/reference/cli-flags/#skylint) is generated from the
 source.
+
+## Speed and memory
+
+Some rules also read the files that a file loads. Many files often load the same ones,
+so skylint keeps them in memory, in about 16 MB. The limit is an estimate and covers
+only this cache, not the whole program.
+
+```bash
+skylint --load-cache=0 .      # Least memory: read loaded files again each time
+skylint --load-cache=64MB .   # For a very large repository
+```
+
+The findings are the same with every size.
 
 ## Choosing the dialect
 

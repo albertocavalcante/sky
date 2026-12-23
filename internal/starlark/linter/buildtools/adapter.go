@@ -2,8 +2,6 @@
 package buildtools
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -38,8 +36,8 @@ func wrapRules(keep func(string) bool) []*linter.Rule {
 }
 
 // buildtoolsCheck returns the buildtools check named name as a function of
-// the file.
-func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*build.File) []*warn.LinterFinding {
+// the file. A nil loads means that the check reads no other file.
+func buildtoolsCheck(name string, loads *loads) func(*build.File) []*warn.LinterFinding {
 	if fn, ok := warn.FileWarningMap[name]; ok {
 		switch name {
 		case "uninitialized":
@@ -54,25 +52,24 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 			// Read dependencies from the filesystem.
 			if name == "bzl-visibility" {
 				// The other files can only take findings away.
-				if readFile == nil {
+				if loads == nil {
 					return fn(f, nil)
 				}
-				return fn(f, warn.NewFileReader(onlyPrivate(readFile)))
+				return fn(f, loads.reader(privateFiles))
 			}
-			if readFile == nil {
+			if loads == nil {
 				return nil
 			}
 			if insertsLoad(name) {
-				return mappedExternalFindings(f, readFile, fn)
+				return mappedExternalFindings(f, loads.readFile, fn)
 			}
 			if name == "deprecated-function" {
-				readFile = onlyDeprecated(readFile)
+				return fn(f, loads.reader(deprecatedFiles))
 			}
-			fileReader := warn.NewFileReader(readFile)
 			if name == "unnamed-macro" {
-				return unnamedMacroFindings(f, fileReader, fn)
+				return unnamedMacroFindings(f, loads.reader(allFiles), fn)
 			}
-			return fn(f, fileReader)
+			return fn(f, loads.reader(allFiles))
 		}
 	}
 	fn := warn.RuleWarningMap[name]
@@ -86,34 +83,6 @@ func buildtoolsCheck(name string, readFile func(string) ([]byte, error)) func(*b
 		return findings
 	}
 }
-
-// onlyDeprecated leaves out the files that cannot have a deprecated function.
-// Upstream parses each file that it gets, and ignores a file that it cannot read.
-func onlyDeprecated(readFile func(string) ([]byte, error)) func(string) ([]byte, error) {
-	return func(name string) ([]byte, error) {
-		data, err := readFile(name)
-		// An escape in a docstring can hide the word.
-		if err == nil && !bytes.Contains(data, []byte("Deprecated")) && !bytes.ContainsRune(data, '\\') {
-			return nil, errNotDeprecated
-		}
-		return data, err
-	}
-}
-
-// onlyPrivate leaves out the files that bzl-visibility reports in no case.
-// Upstream parses every loaded file before it looks at the path.
-func onlyPrivate(readFile func(string) ([]byte, error)) func(string) ([]byte, error) {
-	return func(name string) ([]byte, error) {
-		if !strings.Contains(name, "internal") && !strings.Contains(name, "private") {
-			return nil, errNotPrivate
-		}
-		return readFile(name)
-	}
-}
-
-var errNotPrivate = errors.New("not a private file")
-
-var errNotDeprecated = errors.New("no deprecated function")
 
 // insertsLoad reports whether a rule's fix loads a symbol, and rewrites
 // native.<symbol> to <symbol>.
@@ -192,7 +161,7 @@ func newRule(name string) *linter.Rule {
 			if !state.canReport(name) {
 				return nil, nil
 			}
-			findings, err := runWarning(state, name, buildtoolsCheck(name, pass.ReadFile))
+			findings, err := runWarning(state, name, buildtoolsCheck(name, loadsOf(pass)))
 			if err != nil {
 				return nil, err
 			}

@@ -26,9 +26,17 @@ type Driver struct {
 	CaptureSources bool
 	// ExcludeDirectories names additional directories skipped during recursive discovery.
 	ExcludeDirectories []string
-	registry           *Registry
-	classifier         classifier.Classifier
+	// LoadCacheBytes is about how much memory a run may use to keep parsed loaded
+	// files, so that the next file that loads them does not parse them again.
+	// 0 turns this off. The findings are the same.
+	LoadCacheBytes int64
+	registry       *Registry
+	classifier     classifier.Classifier
 }
+
+// DefaultLoadCacheBytes is the LoadCacheBytes of a new driver. On four large
+// repositories, more memory made almost no difference (#671).
+const DefaultLoadCacheBytes = 16 << 20
 
 // NewDriver creates a new driver with the given registry.
 func NewDriver(registry *Registry) *Driver {
@@ -41,7 +49,7 @@ func NewDriverWithClassifier(registry *Registry, cls classifier.Classifier) *Dri
 	if cls == nil {
 		cls = classifier.NewDefaultClassifier()
 	}
-	return &Driver{registry: registry, classifier: cls}
+	return &Driver{registry: registry, classifier: cls, LoadCacheBytes: DefaultLoadCacheBytes}
 }
 
 // Run executes all enabled rules on the specified files and returns the results.
@@ -147,11 +155,21 @@ type operation struct {
 	// Workspace discovery is cached only here, so later editor changes to
 	// workspace markers are observed by the next operation.
 	locator *workspaceLocator
+
+	loadCacheBytes int64
+	shared         map[reflect.Type]any // see RunShared
 }
 
 func (d *Driver) newOperation() *operation {
 	rules, err := d.registry.EnabledRules()
-	return &operation{registry: d.registry, rules: rules, rulesErr: err, locator: newWorkspaceLocator()}
+	return &operation{
+		registry:       d.registry,
+		rules:          rules,
+		rulesErr:       err,
+		locator:        newWorkspaceLocator(),
+		loadCacheBytes: d.LoadCacheBytes,
+		shared:         make(map[reflect.Type]any),
+	}
 }
 
 func (op *operation) runContent(ctx context.Context, path string, content []byte, classification classifier.Classification, limit string, bounded bool) ([]Finding, error) {
@@ -255,7 +273,10 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 
 			Content:  content,
 			ReadFile: readFile,
+			ReadRoot: readRoot,
 			Config:   config,
+
+			LoadCacheBytes: op.loadCacheBytes,
 			Report: func(f Finding) {
 				// Set the file path
 				f.FilePath = path
@@ -268,7 +289,8 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 			ResultOf: func(r *Rule) any {
 				return results[r]
 			},
-			shared: shared,
+			shared:    shared,
+			runShared: op.shared,
 		}
 
 		// Execute the rule
