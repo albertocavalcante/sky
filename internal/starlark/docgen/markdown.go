@@ -201,7 +201,7 @@ func renderParsedDocstring(w io.Writer, fn FunctionDoc) {
 			writef(w, "%s\n\n", escapeBlock(p.RaisesText))
 		}
 		for _, name := range sortedKeys(p.Raises) {
-			writef(w, "- %s: %s\n", mdfence.Code(name), itemBlock(p.Raises[name]))
+			writef(w, "- %s: %s\n", codeSpan(name), itemBlock(p.Raises[name]))
 		}
 		writeln(w, "")
 	}
@@ -238,7 +238,7 @@ type argRow struct{ name, desc string }
 // behind the name, where it cannot be code. A tab goes to another column once
 // its line is indented, so the indentation is written with spaces.
 func itemBlock(s string) string {
-	lines := strings.Split(strings.TrimLeft(s, " \t\n"), "\n")
+	lines := strings.Split(strings.TrimLeft(strings.ReplaceAll(s, "\r", "\n"), " \t\n"), "\n")
 	for i, line := range lines {
 		lines[i] = spaceIndent(line)
 	}
@@ -274,6 +274,15 @@ func spaceIndent(line string) string {
 	return line
 }
 
+// codeSpan writes a name or a value as code. A "<" in it is never written as it is,
+// because the text before it decides whether Markdown sees a code span.
+func codeSpan(s string) string {
+	if markup.MatchString(s) {
+		return htmlCode("", s)
+	}
+	return mdfence.Code(s)
+}
+
 // argRows lists the signature parameters in order, then documented arguments
 // that are not parameters, sorted by name. A parameter written *args or
 // **kwargs matches an Args entry named with or without its stars.
@@ -293,13 +302,13 @@ func argRows(fn FunctionDoc) []argRow {
 			cell = "*No description*"
 		}
 		if param.HasDefault {
-			cell += " (default: " + cellText(mdfence.Code(param.Default)) + ")"
+			cell += " (default: " + cellText(codeSpan(param.Default)) + ")"
 		}
-		rows = append(rows, argRow{cellText(mdfence.Code(param.Name)), cell})
+		rows = append(rows, argRow{cellText(codeSpan(param.Name)), cell})
 	}
 	for _, name := range sortedKeys(fn.Parsed.Args) {
 		if !used[name] {
-			rows = append(rows, argRow{cellText(mdfence.Code(name)), cellBlock(fn.Parsed.Args[name])})
+			rows = append(rows, argRow{cellText(codeSpan(name)), cellBlock(fn.Parsed.Args[name])})
 		}
 	}
 	return rows

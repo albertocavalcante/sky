@@ -2,66 +2,72 @@ package docgen
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/mdfence"
 )
 
-// escapeInline makes docstring text safe to embed in Markdown. Inline code
-// spans are kept verbatim, so documented `code` still renders as code; outside
-// them "<" and "&" are escaped (a docstring mentioning List<T> or <name> would
-// otherwise be read as HTML and vanish), and a backtick run that never closes
-// is backslash-escaped so it cannot swallow the text that follows. With cell
-// set the result is also safe inside a table cell: "|" is escaped (also inside
-// code spans, where GFM still splits cells) and line breaks become spaces.
-func escapeInline(s string, cell bool) string {
+// escapeInline makes docstring text safe to embed in Markdown. Inline code spans are
+// kept; outside them "<" and "&" are escaped (a docstring mentioning List<T> or <name>
+// would otherwise be read as HTML and vanish), and a backtick run that never closes is
+// written as references so it cannot swallow the text that follows. With cell set the
+// result is also safe inside a table cell: "|" is escaped (also inside code spans, where
+// GFM still splits cells) and line breaks become spaces.
+//
+// Renderers do not agree on where a code span begins, for example behind a URL. So no
+// "<" of s is in the result, and no character reference: what has one in a code span
+// goes through code, which writes it as text.
+func escapeInline(s string, cell bool, code func(span, content string) string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		switch c := s[i]; c {
 		case '`':
 			n := backtickRun(s[i:])
-			if end := closingRun(s[i+n:], n); end >= 0 {
-				span := s[i : i+n+end+n]
-				if cell {
-					span = cellText(span)
-				}
-				b.WriteString(span)
-				i += n + end + n
-			} else {
-				b.WriteString(strings.Repeat("\\`", n))
+			end := closingRun(s[i+n:], n)
+			if end < 0 {
+				b.WriteString(strings.Repeat("&#96;", n))
 				i += n
+				continue
 			}
+			span, content := s[i:i+n+end+n], s[i+n:i+n+end]
+			i += len(span)
+			if markup.MatchString(content) {
+				span = code(span, content)
+			}
+			if cell {
+				span = cellText(span)
+			}
+			b.WriteString(span)
 		case '\\':
-			// A backslash-escaped "<" or "&" (or backslash) is literal
-			// text in CommonMark; keep the pair so it stays inert.
-			if i+1 < len(s) && (s[i+1] == '<' || s[i+1] == '&' || s[i+1] == '\\' || s[i+1] == '`') {
-				b.WriteString(s[i : i+2])
+			// What a backslash escapes is literal text in CommonMark, but behind a
+			// URL the backslash is a part of that, so it is written as a reference.
+			if i+1 < len(s) && strings.IndexByte("<`&", s[i+1]) >= 0 {
+				b.WriteString(codeText(s[i+1 : i+2]))
+				i += 2
+			} else if i+1 < len(s) && s[i+1] == '\\' {
+				b.WriteString(`\\`)
 				i += 2
 			} else {
 				b.WriteByte(c)
 				i++
 			}
 		case '<':
-			if n := autolinkLen(s[i:]); n > 0 {
-				b.WriteString(plainOrCell(s[i:i+n], cell))
-				i += n
+			// GitHub and editors make a link of an address without the brackets too.
+			if link := autolink.FindString(s[i:]); link != "" {
+				b.WriteString(escapeInline(link[1:len(link)-1], cell, code))
+				i += len(link)
 			} else {
 				b.WriteString("&lt;")
 				i++
 			}
 		case '&':
-			if n := characterRefLen(s[i:]); n > 0 {
+			if characterRef.MatchString(s[i:]) {
 				b.WriteString("&amp;")
 			} else {
 				b.WriteByte('&')
 			}
 			i++
-		case 'h', 'w':
-			if n := bareURLLen(s, i); n > 0 {
-				b.WriteString(plainOrCell(s[i:i+n], cell))
-				i += n
-			} else {
-				b.WriteByte(c)
-				i++
-			}
 		case '|', '\n', '\r':
 			switch {
 			case c == '|' && cell:
@@ -84,8 +90,25 @@ func escapeInline(s string, cell bool) string {
 			i++
 		}
 	}
-	return b.String()
+	return defuseLinks(b.String())
 }
+
+// spanText keeps what a link definition or a table around a code span is made of. Without
+// a "]" or "|" in the span, other text could become one.
+var spanText = strings.NewReplacer("&#91;", "[", "&#93;", "]", "&#124;", "|", "(", "&#40;")
+
+// htmlCode writes a code span for the page.
+func htmlCode(_, content string) string {
+	content = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(content)
+	if strings.HasPrefix(content, " ") && strings.HasSuffix(content, " ") {
+		content = content[1 : len(content)-1]
+	}
+	return "<code>" + spanText.Replace(codeText(content)) + "</code>"
+}
+
+// plainCode writes a code span for the hover text of an editor, as text with its
+// backticks. VS Code drops HTML tags there, and other editors show them.
+func plainCode(span, _ string) string { return spanText.Replace(codeText(span)) }
 
 // cellText escapes pipes and flattens line breaks for a table cell.
 func cellText(s string) string {
@@ -93,164 +116,142 @@ func cellText(s string) string {
 	return strings.ReplaceAll(s, "|", `\|`)
 }
 
-// escapeBlock escapes multi-line docstring prose with escapeInline. Fenced
-// code blocks pass through untouched. A line indented 4+ columns is an indented
-// code block only when it does not continue a paragraph or a list item (that is,
-// after a blank line outside any list); otherwise CommonMark treats it as
-// paragraph text, which must be escaped like any other. Paragraphs are escaped
-// as units so a code span may wrap lines.
+// escapeBlock escapes multi-line docstring prose with escapeInline, for the page.
+func escapeBlock(s string) string {
+	text, _ := escapeLines(s, htmlCode)
+	return text
+}
+
+// escapeLines escapes paragraphs as units so a code span may wrap lines. Fenced code
+// blocks keep their text. A line indented 4+ columns is an indented code block
+// only when it does not continue a paragraph or a list item (that is, after a blank
+// line outside any list); otherwise CommonMark treats it as paragraph text, which must
+// be escaped like any other. Indented code with HTML becomes a fenced block, because
+// some renderers read indented lines as the text of a footnote. A fence ends that.
 //
 // Where it is not certain that a line is code, it is escaped: that is only ugly,
 // while a live tag is not. So a list, once begun, ends only with a line that is
 // not indented and comes after a blank line or opens a fence.
-func escapeBlock(s string) string {
+//
+// The result has no other fences than those of code, whose lines are fenced.
+func escapeLines(s string, code func(span, content string) string) (text string, fenced []string) {
 	s = strings.ReplaceAll(s, "\r", "\n") // Markdown ends a line there too
-	var out, para []string
-	wrapped := false // a code span of this paragraph was taken to wrap lines
+	var out, para, codeLines []string
+	fence, opening := "", "" // the open fence, and its line
+	writeCode := func() {
+		// Some renderers take a line like "```~" for the end, so none in the code is
+		// as long as the fence.
+		marker, lines := fence[:1], strings.Join(codeLines, "\n")
+		if strings.Contains(lines, fence) {
+			long := strings.ReplaceAll(mdfence.Fence(strings.ReplaceAll(lines, marker, "`")), "`", marker)
+			opening = strings.Replace(opening, fence, long, 1)
+			fence = long
+		}
+		out = append(append(append(out, opening), codeLines...), fence)
+		fenced = append(fenced, codeLines...)
+		fence, codeLines = "", nil
+	}
 	flush := func() {
 		if len(para) > 0 {
-			text := strings.Join(para, "\n")
-			wrapped = wrapped || codeSpanWraps(text)
-			out = append(out, escapeInline(text, false))
+			for line := range strings.SplitSeq(escapeInline(strings.Join(para, "\n"), false, code), "\n") {
+				// Escaping can make a fence: "``` a ``" is none until its last backticks,
+				// which close nothing, are references. In a list, a fence is text.
+				text := strings.TrimLeft(line, " \t")
+				if run := fenceOpen(text); run != "" {
+					line = line[:len(line)-len(text)] + codeText(run) + text[len(run):]
+				}
+				out = append(out, line)
+			}
 			para = nil
 		}
+		end := len(codeLines) // of indented code, without the blank lines behind it
+		for end > 0 && isBlank(codeLines[end-1]) {
+			end--
+		}
+		blanks := codeLines[end:]
+		codeLines = codeLines[:end]
+		if markup.MatchString(strings.Join(codeLines, "\n")) {
+			for i, line := range codeLines {
+				codeLines[i] = strings.TrimPrefix(spaceIndent(line), "    ")
+			}
+			fence, opening = "```", "```"
+			writeCode()
+		}
+		out = append(append(out, codeLines...), blanks...)
+		codeLines = nil
 	}
-	fence := ""
 	prevBlank := true // start of input counts as a blank line
-	inCode := false
 	inList := false
-	closedFence := false // the previous line closed a fenced block
 	for _, line := range strings.Split(s, "\n") {
-		trimmed := strings.Trim(line, " \t") // what Markdown takes for blank
+		blank := isBlank(line)
 		indented := strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")
+		opens := fenceOpen(line)
 		if fence == "" {
-			item := listItem.MatchString(line)
-			if item {
+			if listItem.MatchString(line) {
 				flush()
 				inList = true
-			} else if inList && (prevBlank || fenceOpen(line) != "") && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") && trimmed != "" {
-				flush()
+			} else if inList && (prevBlank || opens != "") && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") && !blank {
 				inList = false
 			}
 		}
+		closed := false
 		switch {
 		case fence != "":
-			out = append(out, line)
-			if fenceClose(line, fence) {
-				fence = ""
-				closedFence = true
+			if closed = fenceClose(line, fence); closed {
+				writeCode()
+			} else {
+				codeLines = append(codeLines, line)
 			}
-		case fenceOpen(line) != "" && inList:
-			// List indentation changes fence boundaries. Escape the delimiter so
-			// a later dedent cannot expose unchecked HTML as a new block.
+		case opens != "" && !inList: // where indentation would change the end of the fence
 			flush()
-			out = append(out, escapeInline(strings.NewReplacer("`", "\\`", "~", "\\~").Replace(line), false))
-			inCode = false
-		case fenceOpen(line) != "":
-			flush()
-			fence = fenceOpen(line)
-			out = append(out, line)
-			inCode = false
-		case trimmed == "":
+			fence, opening = opens, line
+		case blank && len(codeLines) > 0:
+			codeLines = append(codeLines, line)
+		case blank:
 			flush()
 			out = append(out, line)
-		case indented && len(para) == 0 && !inList && (prevBlank || inCode):
-			out = append(out, line)
-			inCode = true
-		case strings.Contains(line, "<"):
-			// HTML blocks can interrupt a paragraph even while an apparent
-			// multiline code span is open. Isolate the line before escaping.
-			flush()
-			text := escapeInline(line, false)
-			if wrapped {
-				// If Markdown does not see that span as this did, say because
-				// one of its lines is code, a backtick above may pair with one
-				// here and end what looks like a code span on this line.
-				text = strings.ReplaceAll(text, "<", "&lt;")
-			}
-			out = append(out, text)
-			inCode = false
+		case indented && len(para) == 0 && !inList && (prevBlank || len(codeLines) > 0):
+			codeLines = append(codeLines, line)
 		default:
-			inCode = false
-			// A line that may begin a block of Markdown ends a code span that was
-			// open before it, so it is not escaped together with the lines above.
-			if blockStart.MatchString(line) {
-				flush()
+			if len(codeLines) > 0 || opens != "" || blockStart.MatchString(line) {
+				flush() // a code span does not reach into another block
 			}
 			para = append(para, line)
 			if oneLineBlock.MatchString(line) {
 				flush()
 			}
 		}
-		// A span cannot reach over a blank line or a fence.
-		wrapped = wrapped && fence == "" && !closedFence && trimmed != ""
-		prevBlank = trimmed == "" || closedFence
-		closedFence = false
+		prevBlank = blank || closed
 	}
-	flush()
 	if fence != "" {
 		// An unclosed fence would swallow whatever the caller renders next.
-		out = append(out, fence)
+		writeCode()
 	}
-	return strings.Join(out, "\n")
+	flush()
+	return defuseLinks(strings.Join(out, "\n")), fenced
 }
+
+// isBlank reports whether Markdown takes a line for blank.
+func isBlank(line string) bool { return strings.Trim(line, " \t") == "" }
+
+const reference = `&(#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`
 
 var (
 	listItem     = regexp.MustCompile(`^\s*([-*+]|[0-9]{1,9}[.)])(\s|$)`)
 	blockStart   = regexp.MustCompile(`^\s*([-#>|=*_+]|[0-9]{1,9}[.)])`)
 	oneLineBlock = regexp.MustCompile(`^\s*([#|]|[-=*_][-=*_ \t]*$)`)
-	autolink     = regexp.MustCompile(`^<((?i:https?|mailto):[^\s<>]*|[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)>`)
-	characterRef = regexp.MustCompile(`^&(#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`)
-	bareURL      = regexp.MustCompile(`^(https?://|www\.)[^\s<` + "`" + `]+`)
+	autolink     = regexp.MustCompile(`^<((?i:https?|mailto):[^\s<>]*|[A-Za-z0-9][A-Za-z0-9.!#$%&'*+/=?^_{|}~-]*@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)>`)
+	characterRef = regexp.MustCompile(`^` + reference)
+	markup       = regexp.MustCompile(`<|` + reference) // what HTML reads as more than text
+	scriptLink   = regexp.MustCompile(`\][(:]([\pZ\pC>]*(?i:javascript|vbscript|data)\\?:)`)
 )
 
-// codeSpanWraps reports whether a code span of s, as escapeInline reads it,
-// reaches over more than one line.
-func codeSpanWraps(s string) bool {
-	for i := 0; i < len(s); {
-		switch s[i] {
-		case '\\':
-			i += 2
-		case '`':
-			n := backtickRun(s[i:])
-			end := closingRun(s[i+n:], n)
-			if end < 0 {
-				i += n
-				continue
-			}
-			if strings.Contains(s[i+n:i+n+end], "\n") {
-				return true
-			}
-			i += n + end + n
-		default:
-			i++
-		}
-	}
-	return false
-}
-
-// autolinkLen returns the length of a <scheme:...> or <email> autolink at the
-// start of s, or 0.
-func autolinkLen(s string) int { return len(autolink.FindString(s)) }
-
-// characterRefLen returns the length of an HTML character reference such as
-// &lt; or &#60; at the start of s, or 0.
-func characterRefLen(s string) int { return len(characterRef.FindString(s)) }
-
-// bareURLLen returns the length of a bare http(s):// or www. URL starting at
-// s[i] when it begins a word, or 0. Its "&" characters are left alone.
-func bareURLLen(s string, i int) int {
-	if i > 0 && s[i-1] != ' ' && s[i-1] != '\n' && s[i-1] != '\t' && s[i-1] != '(' {
-		return 0
-	}
-	return len(bareURL.FindString(s[i:]))
-}
-
-func plainOrCell(s string, cell bool) string {
-	if cell {
-		return cellText(s)
-	}
-	return s
+// defuseLinks turns the links and link definitions of Markdown that run a script
+// into text. It works on the finished text, also in code, so that it does not depend
+// on what is a link: a reference never begins its target. The scheme cannot hide
+// behind a reference, because the finished text has none from the docstring.
+func defuseLinks(s string) string {
+	return scriptLink.ReplaceAllStringFunc(s, func(link string) string { return "]&#" + strconv.Itoa(int(link[1])) + ";" + link[2:] })
 }
 
 // backtickRun returns the length of the run of backticks at the start of s.
@@ -315,10 +316,13 @@ func fenceClose(line, fence string) bool {
 	return j-i >= len(fence) && strings.Trim(line[j:], " \t") == ""
 }
 
-// EscapeMarkdown makes docstring prose safe in Markdown while preserving code spans and blocks.
-func EscapeMarkdown(s string) string { return escapeBlock(s) }
+// EscapeMarkdown makes docstring prose safe in the hover text of an editor.
+func EscapeMarkdown(s string) string {
+	text, _ := escapeLines(s, plainCode)
+	return text
+}
 
-// EscapeInlineMarkdown escapes prose for an inline Markdown context, flattening line breaks.
+// EscapeInlineMarkdown is EscapeMarkdown for text within a line; it flattens line breaks.
 func EscapeInlineMarkdown(s string) string {
-	return escapeInline(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s), false)
+	return escapeInline(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s), false, plainCode)
 }

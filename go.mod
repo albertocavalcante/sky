@@ -21,6 +21,7 @@ require (
 	github.com/rogpeppe/go-internal v1.14.1
 	github.com/tetratelabs/wazero v1.11.0
 	github.com/timakin/bodyclose v0.0.0-20241222091800-1db5c5ca4d67
+	github.com/yuin/goldmark v1.8.2
 	go.starlark.net v0.0.0-20260102030733-3fee463870c9
 	golang.org/x/sys v0.48.0
 	golang.org/x/term v0.41.0

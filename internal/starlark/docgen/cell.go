@@ -12,7 +12,7 @@ func cellBlock(s string) string {
 	sep := ""                  // to write before the next run
 	flush := func() {
 		if run.Len() > 0 {
-			b.WriteString(escapeInline(run.String(), true))
+			b.WriteString(escapeInline(run.String(), true, htmlCode))
 			run.Reset()
 		}
 	}

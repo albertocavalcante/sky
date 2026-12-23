@@ -28,8 +28,16 @@ go_test(
         "docgen_test.go",
         "freetext_test.go",
         "html_test.go",
+        "inert_test.go",
         "regress_test.go",
         "render_test.go",
     ],
     embed = [":docgen"],
+    deps = [
+        "@com_github_yuin_goldmark//:goldmark",
+        "@com_github_yuin_goldmark//ast",
+        "@com_github_yuin_goldmark//extension",
+        "@com_github_yuin_goldmark//text",
+        "@com_github_yuin_goldmark//util",
+    ],
 )
