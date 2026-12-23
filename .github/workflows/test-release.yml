@@ -3,8 +3,8 @@ name: Test Release
 # Runs the archives of a release on every system that they are for.
 #
 #   workflow_call      release.yml: the archives of this run, before the draft
-#   workflow_dispatch  a published release, or by default the one in the guide
-#   pull_request       the release in the guide, when these files change
+#   workflow_dispatch  a published release, by default the latest
+#   pull_request       the latest release, when these files change
 #
 # This workflow runs the released programs. Keep it without secrets and without
 # write permissions; a caller must not pass any.
@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "A published release (empty: the one in the installation guide)"
+        description: "A published release (empty: the latest)"
         required: false
         type: string
         default: ""
@@ -36,6 +36,7 @@ on:
       - '.github/workflows/test-release.yml'
       - '.github/scripts/test-release.sh'
       - 'docs/website/src/content/docs/getting-started/installation.mdx'
+      - 'docs/website/latest-release.json'
 
 permissions:
   contents: read
@@ -83,8 +84,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           PLATFORM: ${{ matrix.platform }}
         run: |
-          guide=docs/website/src/content/docs/getting-started/installation.mdx
-          version=${VERSION:-$(sed -n 's|.*/releases/download/\(v[^" ]*\).*|\1|p' "$guide" | head -1)}
+          version=${VERSION:-$(sed -n 's|.*"version": "\(.*\)".*|\1|p' docs/website/latest-release.json)}
           extension=tar.gz
           [[ $PLATFORM != windows-* ]] || extension=zip
           mkdir release

@@ -49,11 +49,17 @@ and their navigation work.
 | `src/components/ToolIndex.astro`                        | The list of tools on the home page                 |
 | `src/styles/global.css`                                 | Theme colours and shared site styles               |
 | `astro.config.ts`                                       | Site base path, sidebar and Starlight options      |
-| `scripts/check-content.ts`                              | The checks that `bun run check` runs on the pages  |
+| `scripts/check-*.ts`                                    | The checks of `bun run check` and `bun run build`  |
+| `latest-release.json`                                   | The version that the pages show                    |
 | `public/`                                               | Static assets                                      |
 | `src/content.config.ts`                                 | Starlight documentation collection                 |
 | `starlark.tmLanguage.json`, `textproto.tmLanguage.json` | Code highlighting grammars                         |
 | `package.json`, `bun.lock`                              | Site dependencies and scripts                      |
+
+Write `LATEST_RELEASE` where the body of an `.mdx` page needs the version of the
+latest release, also in links and code. The build fills it in from `latest-release.json`, and
+`bun run check` fails for a pre-release version, or a link to a release of Sky,
+that is written out.
 
 When adding pages, update the sidebar in `astro.config.ts` if users should
 reach them through the navigation. Site links must include the `/sky/` base

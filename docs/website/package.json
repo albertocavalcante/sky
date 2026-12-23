@@ -8,8 +8,8 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "check": "bun test scripts && bun scripts/check-content.ts",
-    "build": "astro build",
+    "check": "bun test scripts && bun scripts/check-content.ts && bun scripts/check-release-version.ts",
+    "build": "astro build && bun scripts/check-build.ts",
     "preview": "astro preview",
     "astro": "astro"
   },
