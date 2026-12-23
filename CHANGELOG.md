@@ -9,6 +9,11 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
+### Changed
+
+- **`skytest`:** writes the coverage report and snapshots outside the repository again
+  when the config or a link says so. Only v0.1.0-rc.2 refused that.
+
 ### Better
 
 - **`skycheck` and the editor:** an unused name marked with `# @unused` or
