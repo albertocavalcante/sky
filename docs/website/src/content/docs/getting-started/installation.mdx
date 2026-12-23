@@ -13,8 +13,8 @@ Get Sky from a release binary, a recent snapshot artifact, or a source build.
 ## Release binaries
 
 The latest release is
-[`v0.1.0-rc.2`](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.2)
-(2026-12-23). It is a pre-release: commands, flags and output can still change.
+[`LATEST_RELEASE`](https://github.com/albertocavalcante/sky/releases/tag/LATEST_RELEASE).
+It is a pre-release: commands, flags and output can still change.
 
 Each platform has two archives. Both have the licences of Sky and of the code
 inside it:
@@ -47,7 +47,7 @@ check prints `OK`; do not continue if it does not.
 
 ```bash
 ARCHIVE=sky-darwin-arm64
-BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2
+BASE=https://github.com/albertocavalcante/sky/releases/download/LATEST_RELEASE
 curl -fsSLO "$BASE/$ARCHIVE.tar.gz" &&
   curl -fsSLO "$BASE/checksums.txt" &&
   grep " $ARCHIVE.tar.gz\$" checksums.txt | shasum -a 256 -c - &&
@@ -79,7 +79,7 @@ match the one in `checksums.txt`.
 
 ```powershell
 $Archive = "sky-windows-amd64"
-$Base = "https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2"
+$Base = "https://github.com/albertocavalcante/sky/releases/download/LATEST_RELEASE"
 Invoke-WebRequest "$Base/$Archive.zip" -OutFile "$Archive.zip"
 Invoke-WebRequest "$Base/checksums.txt" -OutFile checksums.txt
 
@@ -120,7 +120,7 @@ Linux runner:
 ```yaml
 - name: Install sky
   run: |
-    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2
+    BASE=https://github.com/albertocavalcante/sky/releases/download/LATEST_RELEASE
     curl -fsSLO "$BASE/sky-linux-amd64.tar.gz"
     curl -fsSLO "$BASE/checksums.txt"
     grep ' sky-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -

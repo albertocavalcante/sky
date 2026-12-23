@@ -6,6 +6,7 @@ import starlightLinksValidator from 'starlight-links-validator';
 // import starlightSidebarOrphanPages from '@albertocavalcante/starlight-sidebar-orphan-pages';
 import sitemap from '@astrojs/sitemap';
 import fs from 'node:fs';
+import latestRelease from './latest-release.json';
 
 // Load TextMate grammars for syntax highlighting
 const starlarkGrammar = JSON.parse(
@@ -36,9 +37,20 @@ const observer = new ResizeObserver((entries) => entries.forEach(({ target }) =>
 document.querySelectorAll('.sl-markdown-content table').forEach((table) => observer.observe(table));
 `;
 
+// Pages write LATEST_RELEASE, in text, links and code. The version is only in
+// latest-release.json.
+const fillInLatestRelease = {
+	name: 'latest-release',
+	enforce: 'pre' as const,
+	transform(code: string, id: string) {
+		if (/\.mdx?(\?|$)/.test(id)) return code.replaceAll('LATEST_RELEASE', latestRelease.version);
+	},
+};
+
 export default defineConfig({
 	site: 'https://albertocavalcante.github.io',
 	base: '/sky',
+	vite: { plugins: [fillInLatestRelease] },
 
 	// Pages that were merged into others. Astro does not add `base` to a destination.
 	redirects: {
