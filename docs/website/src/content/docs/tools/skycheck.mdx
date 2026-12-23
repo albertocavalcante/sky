@@ -218,9 +218,8 @@ plus the host globals for its kind:
 | `MODULE.bazel`, `*.MODULE.bazel` | Bazel MODULE | `module`, `bazel_dep`, `use_extension`, `use_repo`, `use_repo_rule`, `include`, `register_toolchains`, `register_execution_platforms`, `inject_repo`, `override_repo`, `flag_alias` and the `*_override` functions ([MODULE.bazel globals](https://bazel.build/rules/lib/globals/module)) | `undefined` error |
 | `WORKSPACE`, `WORKSPACE.bazel`, `WORKSPACE.*.bazel`, `WORKSPACE.oss`, `WORKSPACE.*.oss`, `WORKSPACE.bzlmod` | Bazel WORKSPACE | `workspace`, `bind`, `register_toolchains`, `register_execution_platforms`, `select`, `depset`, `json`, native repository rules such as `local_repository`, and every native rule a BUILD file sees | `unknown-name` warning when called, `undefined` error otherwise |
 | `REPO.bazel`, `VENDOR.bazel` | Bazel repository files | `repo` and `ignore_directories` ([REPO.bazel](https://bazel.build/rules/lib/globals/repo)); `ignore` and `pin` ([VENDOR.bazel](https://bazel.build/rules/lib/globals/vendor)). Each file accepts only its own names | `undefined` error |
-| `BUCK`, and `PACKAGE` or `BUCK_TREE` in a Buck2 project | Buck2 BUCK | [Build API globals](https://buck2.build/docs/api/build/) such as `glob`, `select`, `read_config`, `package_name`, `host_info`, `load_symbols`, `struct` and `json`, and the prelude's `native`. Not the prelude's rules | `unknown-name` warning when called, `undefined` error otherwise |
-| `*.bzl` with the `buck2` dialect chosen | Buck2 .bzl | The Buck2 globals above, such as `attrs`, `record` and `provider`, plus the types and providers of the build API, such as `Artifact` and `AnalysisContext`. Not the prelude's rules, which are members of `native` | `unknown-name` warning |
-| `*.bxl` | Buck2 BXL | The names of a Buck2 `.bzl` file plus the BXL API, such as `bxl_main` and `cli_args` | `unknown-name` warning |
+| `BUCK`, and `PACKAGE` or `BUCK_TREE` in a Buck2 project | Buck2 BUCK | The names Buck2 gives to [all its files](https://github.com/facebook/buck2/blob/5dfdf1e344924cf034eeb3ef0352ad3ae6659022/app/buck2_interpreter_for_build/src/interpreter/globals.rs): functions such as `glob`, `select` and `read_config`, types and providers such as `Artifact` and `DefaultInfo`, and the BXL API, such as `bxl_main`. Also the prelude's `native` and the rules of the standard prelude | `unknown-name` warning when called, `undefined` error otherwise |
+| `*.bzl` with the `buck2` dialect chosen, and `*.bxl` | Buck2 .bzl and BXL | The names of a `BUCK` file without the prelude's rules, which are members of `native` | `unknown-name` warning |
 | `*_test.star`, `test_*.star`, `conftest.star` | [skytest](/sky/tools/skytest/) files, plain Starlark | `assert`, `json` and `struct` | `undefined` error |
 | `config.sky`, `sky.star` | [sky configuration](/sky/reference/configuration/), plain Starlark | `getenv`, `duration`, `struct`, `host_os` and `host_arch` | `undefined` error |
 | Other `*.star`, `*.sky`, `Tiltfile`, Please `*.plz` files and other Starlark files | Plain Starlark | Nothing | `undefined` error |
@@ -393,10 +392,13 @@ defines.
 - The host globals are listed in
   `internal/starlark/dialects/predeclared/data.go`. Bazel's come from the API
   reference pages linked above and were checked against Bazel 9.0.0 by
-  referencing each name in a probe workspace; Buck2's come from the Buck2
-  build API reference and were checked the same way. Names that newer Bazel
+  referencing each name in a probe workspace. Names that newer Bazel
   versions removed stay listed, so files written for older versions still
   check cleanly.
+- Buck2's own names are what the release of 2026-12-15 lists in its global
+  `__buck2_builtins__`. `gen_buck2_names.go` in the same directory runs a Buck2
+  binary and writes them to `buck2_names.go`. `data.go` adds the few that the
+  release does not list, such as `soft_error`, which older releases have.
 
 ## Output Formats
 

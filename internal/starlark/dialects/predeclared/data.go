@@ -27,10 +27,10 @@ import (
 // file does. To refresh, compare the lists with the pages of a new release
 // and repeat the probe.
 //
-// Buck2 names come from https://buck2.build/docs/api/build/ and were checked
-// with `buck2 uquery` in a cell without a prelude; the BXL additions come
-// from Buck2's bxl starlark_defs sources. BUCK, .bzl and PACKAGE files share
-// them. The prelude adds `native` and, in BUCK files, each rule.
+// Buck2 gives the same names to all its files, BXL names included: see
+// base_globals in its globals.rs. gen_buck2_names.go asks a Buck2 binary for
+// them, and buck2OtherNames has the few it does not list. The prelude adds each
+// rule in BUCK files.
 //
 // Kinds whose host binds names no list can pin down are open. Bazel BUILD
 // and WORKSPACE files get the native rules of whatever Bazel version runs
@@ -97,72 +97,35 @@ var bzlGlobals = []string{
 	"RunEnvironmentInfo",
 	// Providers that Bazel 9 only predeclares through autoloads.
 	"JavaInfo", "JavaPluginInfo", "ProtoInfo", "PyInfo", "PyRuntimeInfo",
-	// Not listed: py_internal and proto_common_do_not_use, which Bazel binds
-	// only in .bzl files of the few repositories allowlisted to use them, so a
-	// reference elsewhere is a real error.
+	// Undocumented names that protobuf and rules_python use. Bazel 9.0.0 reports
+	// py_internal outside rules_python, tools/build_defs/python and its own files:
+	// BazelRuleClassProvider.java. A file name does not tell which repository it is.
+	"proto_common_do_not_use", "py_internal",
+	// Not listed: providers and build_options. Only the file of
+	// `bazel cquery --starlark:file` has them.
 }
 
-var buck2Globals = []string{
-	// Functions.
-	"anon_rule", "dedupe", "dynamic_actions", "get_base_path", "get_cell_name",
-	"get_parent_modifiers", "glob", "host_info", "implicit_package_symbol",
-	"load_symbols", "oncall", "package", "package_name", "provider",
-	"provider_field", "read_config", "read_oncall", "read_package_value",
-	"read_parent_package_value", "read_root_config", "regex_match",
-	"repository_name", "rule", "rule_exists", "select", "select_map",
-	"select_test", "set_cfg_constructor", "set_modifiers", "sha1", "sha256",
-	"soft_error", "transition", "transitive_set", "warning",
-	"write_package_value",
-	// Modules and helpers.
-	"attrs", "breakpoint", "call_stack", "cmd_args", "debug", "dynattrs",
-	"enum", "eval_type", "field", "filter", "isinstance", "json", "map",
-	"partial", "plugins", "pprint", "prepr", "pstr", "record", "struct",
-	"typing",
-	// Providers and types commonly named in build files.
-	"ConstraintSettingInfo", "ConstraintValueInfo", "DefaultInfo", "Label",
-	"PlatformInfo", "RunInfo",
+// buck2OtherNames are the names that buck2Names lacks.
+var buck2OtherNames = []string{
+	// dir(__buck2_builtins__) leaves out the two namespaces of base_globals.
+	"__buck2_builtins__", "__internal__",
 	// The one public symbol of the standard prelude.bzl. The rules it carries,
 	// which BUCK files also see as globals, depend on the repository's prelude.
 	"native",
+	// In facebook/buck2 commit 588f3e828a606321a670492562b4f4c7697f2201, which is
+	// newer than the release that buck2Names comes from.
+	"ArtifactMetadata",
+	// Legacy: in release 2026-01-24, and removed before 2026-12-15.
+	"PromiseArtifact", "implicit_package_symbol", "soft_error", "warning",
 }
 
-// buck2Types are the names of Buck2 types and of the providers that
-// buck2Globals lacks: the pages of https://buck2.build/docs/api/build/, checked
-// on 2026-12-22 against the names that facebook/buck2 commit
-// 588f3e828a606321a670492562b4f4c7697f2201 registers as globals (type_symbol
-// and internal_provider). Extension files use them, mostly in annotations.
-var buck2Types = []string{
-	"ActionErrorCtx", "ActionSubError", "AnalysisActions", "AnalysisContext",
-	"AnonTarget", "AnonTargets", "Artifact", "ArtifactMetadata", "ArtifactTag",
-	"ArtifactValue", "AssembledDirEntry", "Attr", "BuckRegex", "CellPath",
-	"CellRoot", "CmdArgsInput", "CmdArgsLike", "CommandExecutorConfig",
-	"CommandLineInputs", "ConfigurationInfo", "ConfiguredProvidersLabel",
-	"ConfiguredTargetLabel", "DepFileFingerprint", "DepOnlyIncompatibleInfo",
-	"DepOnlyIncompatibleRollout", "Dependency", "DigestConfig",
-	"DynamicActions", "DynamicActionsCallable", "DynamicValue", "ExecGroup",
-	"ExecutionPlatformInfo", "ExecutionPlatformRegistrationInfo",
-	"ExternalRunnerTestInfo", "InstallInfo", "InternalRunnerTestInfo",
-	"LocalResourceInfo", "OutputArtifact", "PackagePath", "ProjectRoot",
-	"Promise", "Provider", "ProviderCollection", "ProvidersLabel",
-	"RequiredTestLocalResource", "ResolvedDynamicValue",
-	"ResolvedStringWithMacros", "Rule", "Select", "TaggedCommandLine",
-	"TaggedValue", "TargetLabel", "TemplatePlaceholderInfo", "TransitionInfo",
-	"TransitiveSet", "TransitiveSetArgsProjection",
-	"TransitiveSetArgsProjectionIterator", "TransitiveSetDefinition",
-	"TransitiveSetIterator", "TransitiveSetJsonProjection", "ValidationInfo",
-	"ValidationSpec", "WorkerInfo", "WorkerRunInfo", "WriteJsonCliArgs",
-}
+var buck2Globals = slices.Concat(buck2Names, buck2OtherNames)
 
 var buck2Environments = map[filekind.Kind]builtins.Environment{
 	filekind.KindBUCK: {Openness: builtins.OpenCallees, Names: buck2Globals, Buck2Escapes: true, FStrings: true, RebindGlobals: true, Syntax: builtins.SyntaxRules{Files: "build files", NoDef: true, NoKeywordOnly: true, NoTabs: true}},
 	// A .bzl file that the user says is Buck2's. No file name leads here.
-	filekind.KindBzl: {Openness: builtins.Open, Names: slices.Concat(buck2Globals, buck2Types), Buck2Escapes: true, FStrings: true, RebindGlobals: true, Syntax: builtins.SyntaxRules{NoTabs: true}, TopLevelControl: true, Types: builtins.ResolvedTypes},
-	// BXL files add the BXL API.
-	filekind.KindBzlBuck: {Openness: builtins.Open, Buck2Escapes: true, FStrings: true, RebindGlobals: true, Syntax: builtins.SyntaxRules{NoTabs: true}, TopLevelControl: true, Types: builtins.ResolvedTypes, Names: slices.Concat(buck2Globals, buck2Types, []string{
-		"bxl", "bxl_main", "cli_args", "ctarget_set", "fail_no_stacktrace",
-		"get_path_without_materialization", "get_paths_without_materialization",
-		"now", "utarget_set",
-	})},
+	filekind.KindBzl:     {Openness: builtins.Open, Names: buck2Globals, Buck2Escapes: true, FStrings: true, RebindGlobals: true, Syntax: builtins.SyntaxRules{NoTabs: true}, TopLevelControl: true, Types: builtins.ResolvedTypes},
+	filekind.KindBzlBuck: {Openness: builtins.Open, Names: buck2Globals, Buck2Escapes: true, FStrings: true, RebindGlobals: true, Syntax: builtins.SyntaxRules{NoTabs: true}, TopLevelControl: true, Types: builtins.ResolvedTypes},
 }
 
 // buck2PreludeNames is a sorted snapshot of the open-source standard prelude

@@ -100,7 +100,7 @@ func TestDialectRulesFromASubdirectory(t *testing.T) {
 
 // TARGETS is a build file: its rules come from the prelude, as in BUCK.
 func TestDialectForBuck2BuildFileNames(t *testing.T) {
-	const source = "cxx_library(name = \"a\")\ny = Artifact\n"
+	const source = "cxx_library(name = \"a\")\ny = Artefact\n"
 	checkTree(t, map[string]string{"BUCK": source, "TARGETS": source, "BUCK.v2": source})
 	var want string
 	for _, name := range []string{"BUCK", "TARGETS", "BUCK.v2"} {
@@ -110,7 +110,7 @@ func TestDialectForBuck2BuildFileNames(t *testing.T) {
 		if want == "" {
 			want = got
 		}
-		if got != want || strings.Contains(got, "cxx_library") || !strings.Contains(got, "error: undefined: Artifact") || stderr.Len() != 0 {
+		if got != want || strings.Contains(got, "cxx_library") || !strings.Contains(got, "error: undefined: Artefact") || stderr.Len() != 0 {
 			t.Errorf("%s: %s%s, want as for BUCK: %s", name, got, stderr.String(), want)
 		}
 	}
