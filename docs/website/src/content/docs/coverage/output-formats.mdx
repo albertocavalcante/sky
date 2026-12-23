@@ -8,7 +8,7 @@ import { Tabs, TabItem, Aside, Card, CardGrid } from '@astrojs/starlight/compone
 Turn a coverage profile into a text, JSON, Cobertura, LCOV or HTML report with
 `skycov -format`. Skytest writes the profile as JSON, whatever the output filename. By default, Skytest writes the shared version 2 report format. Consumers expecting the older path-keyed profile can use `--coverage-json-version=1` during migration. Skycov and sky-ci accept both formats.
 
-These commands target the current source build. Follow [Installation](/sky/getting-started/installation/) to build both tools, then collect coverage once:
+[Install](/sky/getting-started/installation/) both tools, then collect coverage once:
 
 ```bash
 skytest -coverage -coverprofile coverage.json -r tests/

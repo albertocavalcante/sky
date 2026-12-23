@@ -11,8 +11,7 @@ in Starlark files, without running them.
 ## Installation
 
 See [Installation](/sky/getting-started/installation/) for release binaries and
-building from source. The release candidate, v0.1.0-rc.1, has only the `--json`,
-`--quiet` and `--version` flags; the other flags on this page need a newer build.
+building from source.
 
 Recursive discovery skips hidden directories and `node_modules`. Use `--exclude=vendor,third_party` to skip additional directory names. Explicit file and directory paths are processed even if their names are excluded. The default includes `vendor` and `third_party` because they can contain project-owned code.
 
@@ -461,12 +460,13 @@ $ skycheck --json lib.star
 ```yaml
 - name: Install skycheck
   run: |
-    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
-    curl -fsSLO "$BASE/skycheck-linux-amd64"
+    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2
+    curl -fsSLO "$BASE/sky-tools-linux-amd64.tar.gz"
     curl -fsSLO "$BASE/checksums.txt"
-    grep ' skycheck-linux-amd64$' checksums.txt | sha256sum -c -
+    grep ' sky-tools-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -
+    tar -xzf sky-tools-linux-amd64.tar.gz
     mkdir -p "$HOME/.local/bin"
-    install -m 0755 skycheck-linux-amd64 "$HOME/.local/bin/skycheck"
+    install -m 0755 sky-tools-linux-amd64/skycheck "$HOME/.local/bin/skycheck"
     echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
 - name: Check Starlark files

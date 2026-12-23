@@ -12,13 +12,6 @@ report them as text, JSON, JUnit XML, Markdown or GitHub annotations.
 
 See [Installation](/sky/getting-started/installation/) for release binaries and building from source.
 
-This page describes current `main`. Test selection with `::` and parameterized
-tests are newer than v0.1.0-rc.1 in the form shown here. In that release, a
-selector that matches nothing exits 0, `.::name` runs every test, and
-`::test_add` runs no case when `test_add` has parameters. A parameter with a
-default value fails as a missing fixture, and mistakes in `__test_params__` or
-colliding snapshot names are not reported as such.
-
 ## Usage
 
 ```bash
@@ -286,10 +279,7 @@ or one placeholder returned by several calls can make a test pass.
 
 ## Flags
 
-This table describes current `main`. Loading files by label, `-stubs`, `-repo`,
-`-coverage-repo`, `-coverage-json-version` and `-allow-empty` are newer than
-v0.1.0-rc.1, the release on the
-[installation page](/sky/getting-started/installation/). Run `skytest -h` to see
+This table describes current `main`. Run `skytest -h` to see
 the flags your installed version supports. The
 [CLI flags reference](/sky/reference/cli-flags/#skytest) is generated from the
 source.
@@ -643,12 +633,13 @@ test. A result summary follows.
 ```yaml
 - name: Install skytest
   run: |
-    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
-    curl -fsSLO "$BASE/skytest-linux-amd64"
+    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2
+    curl -fsSLO "$BASE/sky-tools-linux-amd64.tar.gz"
     curl -fsSLO "$BASE/checksums.txt"
-    grep ' skytest-linux-amd64$' checksums.txt | sha256sum -c -
+    grep ' sky-tools-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -
+    tar -xzf sky-tools-linux-amd64.tar.gz
     mkdir -p "$HOME/.local/bin"
-    install -m 0755 skytest-linux-amd64 "$HOME/.local/bin/skytest"
+    install -m 0755 sky-tools-linux-amd64/skytest "$HOME/.local/bin/skytest"
     echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
 - name: Run Starlark tests
@@ -682,12 +673,13 @@ Add these steps to the job:
 ```yaml
 - name: Install skytest
   run: |
-    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
-    curl -fsSLO "$BASE/skytest-linux-amd64"
+    BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2
+    curl -fsSLO "$BASE/sky-tools-linux-amd64.tar.gz"
     curl -fsSLO "$BASE/checksums.txt"
-    grep ' skytest-linux-amd64$' checksums.txt | sha256sum -c -
+    grep ' sky-tools-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -
+    tar -xzf sky-tools-linux-amd64.tar.gz
     mkdir -p "$HOME/.local/bin"
-    install -m 0755 skytest-linux-amd64 "$HOME/.local/bin/skytest"
+    install -m 0755 sky-tools-linux-amd64/skytest "$HOME/.local/bin/skytest"
     echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
 - name: Run tests
@@ -718,17 +710,18 @@ The summary has pass and fail counts and collapsible error details.
 
 ### GitLab CI
 
-The job image needs `curl`, `sha256sum` (GNU coreutils) and `grep`.
+The job image needs `curl`, `tar`, `sha256sum` (GNU coreutils) and `grep`.
 
 ```yaml
 test:
   script:
-    - BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.1
-    - curl -fsSLO "$BASE/skytest-linux-amd64"
+    - BASE=https://github.com/albertocavalcante/sky/releases/download/v0.1.0-rc.2
+    - curl -fsSLO "$BASE/sky-tools-linux-amd64.tar.gz"
     - curl -fsSLO "$BASE/checksums.txt"
-    - grep ' skytest-linux-amd64$' checksums.txt | sha256sum -c -
+    - grep ' sky-tools-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -
+    - tar -xzf sky-tools-linux-amd64.tar.gz
     - mkdir -p "$CI_PROJECT_DIR/bin"
-    - install -m 0755 skytest-linux-amd64 "$CI_PROJECT_DIR/bin/skytest"
+    - install -m 0755 sky-tools-linux-amd64/skytest "$CI_PROJECT_DIR/bin/skytest"
     - export PATH="$CI_PROJECT_DIR/bin:$PATH"
     - skytest -junit -r . > report.xml
   artifacts:

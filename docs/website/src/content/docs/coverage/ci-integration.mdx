@@ -14,7 +14,7 @@ coverage is below a minimum.
 
 1. **Provision the coverage tools**
 
-   Install `skytest` and `skycov` from the same current snapshot or source revision and put them on your runner's PATH. Follow [Installation](/sky/getting-started/installation/) for snapshot and source-build requirements. The release candidate does not include a standalone skycov binary.
+   Install `skytest` and `skycov` from the same `sky-tools` archive, snapshot or source revision and put them on your runner's PATH. See [Installation](/sky/getting-started/installation/).
 
 2. **Collect raw coverage**
 
@@ -52,7 +52,7 @@ See [Output Formats](/sky/coverage/output-formats/) for conversion options.
 
 ### Tests, annotations, and coverage artifact
 
-Add these steps to your existing job, after checking out the project and provisioning the current source-build Sky tools. The built-in `-github` reporter emits GitHub workflow annotations for test failures.
+Add these steps to your existing job, after checking out the project and installing `skytest` and `skycov`. The built-in `-github` reporter emits GitHub workflow annotations for test failures.
 
 ```yaml
 - name: Run tests with coverage
@@ -211,8 +211,8 @@ integrations have not been executed as part of Sky's documentation checks.
 
 ## Troubleshooting
 
-- **No measured lines:** use the current source build with its pinned
-  instrumented Starlark fork. A profile with zero measured lines cannot pass a
+- **No measured lines:** use a release or source build of Sky, which
+  has the instrumented Starlark fork. A profile with zero measured lines cannot pass a
   positive threshold. See [coverage limitations](/sky/coverage/getting-started/).
 - **Missing GitLab annotations:** confirm the job produced `coverage.xml` and
   that the artifact path matches `coverage_report.path`. GitLab also needs the

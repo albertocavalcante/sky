@@ -62,8 +62,7 @@ a [native plugin](/sky/plugins/native/) instead.
 ## Explicit capabilities
 
 WASM plugins start without host directory, clock, or random-source grants. To
-run an installed plugin with selected capabilities, pass flags before its name.
-`sky plugin run` and these flags are newer than v0.1.0-rc.1:
+run an installed plugin with selected capabilities, pass flags before its name:
 
 ```bash
 sky plugin run --wasi-workspace "$PWD" --wasi-clock --wasi-random my-wasm --plugin-flag
