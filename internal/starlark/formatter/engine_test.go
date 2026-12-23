@@ -37,12 +37,12 @@ func TestEnginesHandleUnicodeAfterBackslash(t *testing.T) {
 					t.Fatalf("valid source %q: %v", src, err)
 				}
 			}
-			// Uppercase raw prefixes are accepted by the CST parser. Buildtools
-			// may reject them, but neither engine may panic while handling them.
+			// No implementation has a raw prefix in upper case. The engines may not
+			// panic.
 			for _, src := range []string{"x = R\"\\雪\"\n", "x = R'\"\\雪'\n"} {
 				_, panicked, err := safeFormat(engine, []byte(src), "test.bzl", filekind.KindBzl)
-				if panicked != nil || (engine == formatter.CST && err != nil) {
-					t.Fatalf("raw source %q: panic %v, error %v", src, panicked, err)
+				if panicked != nil || err == nil {
+					t.Fatalf("source %q: panic %v, error %v", src, panicked, err)
 				}
 			}
 		})

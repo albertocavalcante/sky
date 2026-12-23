@@ -353,11 +353,11 @@ func (s *Server) indentationDiagnostics(uri, content string) []protocol.Diagnost
 				"until the file indents consistently with spaces or tabs.",
 		}}
 	case ind.HasTabs && !ind.Rejected:
-		kind, err := s.formatKind(uri)
+		engine, kind, err := s.formatRule(uri)
 		if err != nil {
 			return nil // another message says why the file is not formatted
 		}
-		result := formatter.FormatSource(formatter.Default, []byte(content), documentName(uri), kind)
+		result := formatter.FormatSource(engine, []byte(content), documentName(uri), kind)
 		message := ""
 		switch {
 		case result.Note != "":

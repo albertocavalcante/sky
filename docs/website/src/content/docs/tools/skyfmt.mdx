@@ -262,7 +262,9 @@ $ skyfmt --check tabs.star
 skyfmt: tabs.star: note: only spaces at line ends and blank lines were cleaned, because the full formatter cannot read tab indentation
 ```
 
-An explicit `-engine=buildtools` refuses these files too. `while` loops, another extension of starlark-go, are not supported yet by either engine.
+An explicit `-engine=buildtools` refuses these files too.
+
+`while` loops are another extension of starlark-go, which reads them only if the host switches them on. So skyfmt refuses them, unless the file has a dialect from a [dialect file](/sky/reference/dialect-files/#syntax) with `while` in its `syntax`. Such a file is cleaned lightly, also with `-engine=cst`.
 
 ### Stdin/stdout pipeline
 

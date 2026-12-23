@@ -73,7 +73,7 @@ func TestEnginesVerifyOrder(t *testing.T) {
 		if errors.Is(err, ErrInvalidFormattedOutput) != refused.buildtools {
 			t.Errorf("buildtools, %s: got %v", kind, err)
 		}
-		_, err = formatVerified(src, "test", kind, func(parser.Tree, []byte, filekind.Kind) ([]byte, error) { return sorted, nil })
+		_, err = cstEngine{}.formatVerified(src, "test", kind, func(parser.Tree, []byte, filekind.Kind) ([]byte, error) { return sorted, nil })
 		if errors.Is(err, ErrInvalidFormattedOutput) != refused.cst {
 			t.Errorf("cst, %s: got %v", kind, err)
 		}

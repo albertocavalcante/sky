@@ -69,26 +69,33 @@ func (p projectDialects) Classify(path string) (classifier.Classification, error
 	return p.stored(filepath.Dir(path)).Classify(path)
 }
 
-// formatKind returns the kind that skyfmt gives a document. Like skyfmt, it returns an
-// error if there is a table that was never valid.
-func (s *Server) formatKind(uri string) (filekind.Kind, error) {
+// formatRule returns the engine and the kind that skyfmt uses for a document. Like
+// skyfmt, it returns an error if there is a table that was never valid.
+func (s *Server) formatRule(uri string) (formatter.Engine, filekind.Kind, error) {
 	name := documentName(uri)
 	if s.dialects == nil {
-		return formatter.DetectKind(name), nil
+		return formatter.Default, formatter.DetectKind(name), nil
+	}
+	rule := func(names *choice.Classifier) (formatter.Engine, filekind.Kind, error) {
+		class, engine := classify(names, name), formatter.Default
+		if names.AllowsWhile(class.Dialect) {
+			engine = formatter.AllowWhile(engine)
+		}
+		return engine, choice.FormatKind(class), nil
 	}
 	if !strings.HasPrefix(uri, "file://") {
 		// The path is not one of this file system.
-		return choice.FormatKind(classify(s.dialects.names, name)), nil
+		return rule(s.dialects.names)
 	}
 	found := s.dialects.lookup(filepath.Dir(name))
 	if input := (*inputError)(nil); errors.As(found.err, &input) && input.kinds != nil {
-		return choice.FormatKind(classify(input.kinds, name)), nil
+		return rule(input.kinds)
 	}
 	// skyfmt also goes on beside a Starlark config, which it does not run.
 	if found.err != nil && (!isStarlarkConfig(found.key) || errors.Is(found.err, fs.ErrNotExist)) {
-		return "", found.err
+		return nil, "", found.err
 	}
-	return choice.FormatKind(classify(found.value, name)), nil
+	return rule(found.value.Classifier)
 }
 
 func isStarlarkConfig(path string) bool {

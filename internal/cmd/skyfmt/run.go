@@ -137,7 +137,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return exitError
 	}
 
-	kindOf, isSource, err := fileKinds(kind, dialectFlag, paths, stderr)
+	ruleOf, isSource, err := fileRules(kind, dialectFlag, paths, stderr)
 	if err != nil {
 		cli.Writef(stderr, "skyfmt: %v\n", err)
 		return exitError
@@ -148,27 +148,41 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	// divergence report goes to stdout instead).
 	if isCompare {
 		if len(paths) == 0 {
-			return compareStdin(ctx, stdin, stdout, stderr, kindOf(stdinName))
+			return compareStdin(ctx, stdin, stdout, stderr, ruleOf(stdinName))
 		}
-		return comparePaths(ctx, paths, stdout, stderr, kindOf, isSource, excludes...)
+		return comparePaths(ctx, paths, stdout, stderr, ruleOf, isSource, excludes...)
 	}
 
 	// No paths: read from stdin
 	if len(paths) == 0 {
-		return formatStdinWith(ctx, engine, stdin, stdout, stderr, kindOf(stdinName), checkFlag, diffFlag)
+		return formatStdinWith(ctx, engine, stdin, stdout, stderr, ruleOf(stdinName), checkFlag, diffFlag)
 	}
 
 	// Format files
-	return formatPathsWith(ctx, engine, paths, stdout, stderr, kindOf, isSource, writeFlag, diffFlag, checkFlag, excludes...)
+	return formatPathsWith(ctx, engine, paths, stdout, stderr, ruleOf, isSource, writeFlag, diffFlag, checkFlag, excludes...)
 }
 
 // stdinName stands for the standard input, which has no name to go by.
 const stdinName = "<stdin>"
 
-// fileKinds returns the function that decides how each file is formatted, and the one
+// rule says how a file is formatted.
+type rule struct {
+	kind  filekind.Kind
+	while bool // the dialect allows while: see formatter.AllowWhile
+}
+
+// engine returns e with the extensions that the rule allows.
+func (r rule) engine(e formatter.Engine) formatter.Engine {
+	if r.while {
+		return formatter.AllowWhile(e)
+	}
+	return e
+}
+
+// fileRules returns the function that decides how each file is formatted, and the one
 // that says which files a walk of a directory reads. An explicit type wins over the
 // name, and then the project's dialects are only read to understand the flag.
-func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Writer) (kindOf func(path string) filekind.Kind, isSource func(path string) bool, err error) {
+func fileRules(kind filekind.Kind, dialect string, paths []string, stderr io.Writer) (ruleOf func(path string) rule, isSource func(path string) bool, err error) {
 	var project choice.Project
 	if kind == "" && dialect == "" && len(paths) > 0 || dialect != "" && choice.NeedsTable(dialect) {
 		var err error
@@ -189,22 +203,23 @@ func fileKinds(kind filekind.Kind, dialect string, paths []string, stderr io.Wri
 	if note != "" {
 		cli.Writef(stderr, "skyfmt: note: formatting without what a dialect file says: %s\n", note)
 	}
+	flagWhile := dialects.AllowsWhile(dialects.FlagDialect())
 	if kind != "" {
-		kind = choice.TypeKind(dialect, kind)
-		return func(string) filekind.Kind { return kind }, dialects.IsSource, nil
+		fixed := rule{choice.TypeKind(dialect, kind), flagWhile}
+		return func(string) rule { return fixed }, dialects.IsSource, nil
 	}
 	if note := dialects.NameFiles(paths); note != "" {
 		cli.Writef(stderr, "skyfmt: %s\n", note)
 	}
-	return func(path string) filekind.Kind {
+	return func(path string) rule {
 		if path == stdinName && (dialect == "" || choice.NeedsTable(dialect)) {
-			return filekind.KindStarlark
+			return rule{filekind.KindStarlark, flagWhile}
 		}
 		class, err := dialects.Classify(path)
 		if err != nil {
-			return filekind.KindUnknown
+			return rule{kind: filekind.KindUnknown}
 		}
-		return choice.FormatKind(class)
+		return rule{choice.FormatKind(class), dialects.AllowsWhile(class.Dialect)}
 	}, dialects.IsSource, nil
 }
 
@@ -247,7 +262,7 @@ func parseTypeFlag(t string) (filekind.Kind, error) {
 	}
 }
 
-func formatStdinWith(ctx context.Context, engine formatter.Engine, stdin io.Reader, stdout, stderr io.Writer, kind filekind.Kind, checkFlag, diffFlag bool) int {
+func formatStdinWith(ctx context.Context, engine formatter.Engine, stdin io.Reader, stdout, stderr io.Writer, r rule, checkFlag, diffFlag bool) int {
 	src, err := io.ReadAll(stdin)
 	if err != nil {
 		cli.Writef(stderr, "skyfmt: reading stdin: %v\n", err)
@@ -258,7 +273,7 @@ func formatStdinWith(ctx context.Context, engine formatter.Engine, stdin io.Read
 		return exitError
 	}
 
-	result := formatter.FormatSource(engine, src, stdinName, kind)
+	result := formatter.FormatSource(r.engine(engine), src, stdinName, r.kind)
 	if result.Err != nil {
 		cli.Writef(stderr, "skyfmt: %v\n", result.Err)
 		return exitError
@@ -287,7 +302,7 @@ func formatStdinWith(ctx context.Context, engine formatter.Engine, stdin io.Read
 	return exitOK
 }
 
-func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []string, stdout, stderr io.Writer, kindOf func(string) filekind.Kind, isSource func(string) bool, writeFlag, diffFlag, checkFlag bool, excludes ...string) int {
+func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []string, stdout, stderr io.Writer, ruleOf func(string) rule, isSource func(string) bool, writeFlag, diffFlag, checkFlag bool, excludes ...string) int {
 	var files []string
 	hasError := false
 
@@ -322,7 +337,8 @@ func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []strin
 		if canceled(ctx, stderr) {
 			return exitError
 		}
-		result := formatter.FormatFileWith(engine, path, kindOf(path))
+		r := ruleOf(path)
+		result := formatter.FormatFileWith(r.engine(engine), path, r.kind)
 		if canceled(ctx, stderr) {
 			return exitError
 		}

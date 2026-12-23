@@ -94,11 +94,25 @@ func TestCSTRefusesDamagedOutput(t *testing.T) {
 				faulty := func(parser.Tree, []byte, filekind.Kind) ([]byte, error) {
 					return []byte(tc.faulty), nil
 				}
-				out, err := formatVerified([]byte(tc.src), "test", kind, faulty)
+				out, err := cstEngine{}.formatVerified([]byte(tc.src), "test", kind, faulty)
 				if out != nil || !errors.Is(err, ErrInvalidFormattedOutput) {
 					t.Fatalf("expected a refusal, got %q (%v)", out, err)
 				}
 			})
+		}
+	}
+}
+
+// verifyFStrings reads the f-strings apart from the CST parser.
+func TestVerifyFStrings(t *testing.T) {
+	const src = "x = f'a {b}'  # c\n"
+	for out, want := range map[string]bool{
+		src: true, "x  =  f'a {b}'\n# c\n": true,
+		"x = f'a  {b}'  # c\n": false, "x = f\"a {b}\"  # c\n": false, "x = 'a {b}'  # c\n": false, "y = f'a {b}'  # c\n": false,
+	} {
+		err := verifyFStrings([]byte(src), []byte(out), "x.bzl", filekind.KindBzlBuck)
+		if (err == nil) != want || err != nil && !errors.Is(err, ErrInvalidFormattedOutput) {
+			t.Errorf("%q: %v", out, err)
 		}
 	}
 }

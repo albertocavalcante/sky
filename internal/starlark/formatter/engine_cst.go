@@ -57,12 +57,12 @@ import (
 // the same gaps via the shared starlark-refactor-go passes.
 var CST Engine = cstEngine{}
 
-type cstEngine struct{}
+type cstEngine struct{ while bool } // see AllowWhile
 
 func (cstEngine) Name() string { return "cst" }
 
-func (cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
-	return formatVerified(src, path, kind, formatCST)
+func (e cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
+	return e.formatVerified(src, path, kind, formatCST)
 }
 
 // cstPipeline formats the tree of src. Tests use a faulty one.
@@ -70,7 +70,7 @@ type cstPipeline func(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byt
 
 // formatVerified returns the output of format only if it is still the program
 // in src.
-func formatVerified(src []byte, path string, kind filekind.Kind, format cstPipeline) ([]byte, error) {
+func (e cstEngine) formatVerified(src []byte, path string, kind filekind.Kind, format cstPipeline) ([]byte, error) {
 	if err := validateSource(src, path); err != nil {
 		return nil, err
 	}
@@ -82,6 +82,9 @@ func formatVerified(src []byte, path string, kind filekind.Kind, format cstPipel
 			line, column := position(src, diagnostic.Span.Start)
 			return nil, fmt.Errorf("parsing %s: %s:%d:%d: syntax error: %s", path, path, line, column, diagnostic.Message)
 		}
+	}
+	if err := e.refuseExtensions(parsed, src, path); err != nil {
+		return nil, err
 	}
 
 	// A file with only ASCII whitespace contains no statements or comments.
@@ -216,8 +219,7 @@ func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string, kin
 
 // verifyFStrings checks that out has the f-strings of src, byte for byte, and the same
 // program around them. F-strings are an extension, not in the Starlark spec: see
-// package fstring. The CST parser ends one in single quotes at a line break, also inside
-// the braces, where Buck2 allows it. It can take what follows for code.
+// package fstring, which reads them apart from the CST parser.
 func verifyFStrings(src, out []byte, path string, kind filekind.Kind) error {
 	if bytes.Equal(src, out) {
 		return nil

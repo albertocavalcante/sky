@@ -118,11 +118,11 @@ func TestDialectSelectsTheKind(t *testing.T) {
 		{"", "", stdinName, filekind.KindStarlark},
 		{"", filekind.KindBzl, "BUCK", filekind.KindBzl},
 	} {
-		kindOf, _, err := fileKinds(tc.kind, tc.dialect, nil, os.Stderr)
+		ruleOf, _, err := fileRules(tc.kind, tc.dialect, nil, os.Stderr)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := kindOf(tc.path); got != tc.want {
+		if got := ruleOf(tc.path).kind; got != tc.want {
 			t.Errorf("--dialect=%s --type=%s %s: %q, want %q", tc.dialect, tc.kind, tc.path, got, tc.want)
 		}
 	}
@@ -159,11 +159,11 @@ func TestDocumentedCombinations(t *testing.T) {
 		if tc.path != stdinName {
 			paths = []string{tc.path}
 		}
-		kindOf, _, err := fileKinds(tc.kind, tc.dialect, paths, io.Discard)
+		ruleOf, _, err := fileRules(tc.kind, tc.dialect, paths, io.Discard)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := kindOf(tc.path); got != tc.want {
+		if got := ruleOf(tc.path).kind; got != tc.want {
 			t.Errorf("%+v: %q", tc, got)
 		}
 	}
@@ -240,12 +240,12 @@ func TestDialectErrors(t *testing.T) {
 // Without a flag and a table, a file is formatted as before: by its name alone.
 func TestDialectDefaultIsTheName(t *testing.T) {
 	enter(t, map[string]string{"sky.toml": "[test]\nverbose = true\n"})
-	kindOf, _, err := fileKinds("", "", []string{"x"}, os.Stderr)
+	ruleOf, _, err := fileRules("", "", []string{"x"}, os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"BUILD", "BUILD.zlib", "BUCK", "TARGETS", "a.bzl", "a.scl", "a.bxl", "a.star", "MODULE.bazel", "WORKSPACE", "Tiltfile", "a.txt", "a.skyi", "x.plz", "config.sky"} {
-		if got, want := kindOf(name), formatter.DetectKind(name); got != want {
+		if got, want := ruleOf(name).kind, formatter.DetectKind(name); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
 		}
 	}

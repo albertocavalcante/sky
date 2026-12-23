@@ -165,8 +165,8 @@ func run(t *testing.T, cmd command, args ...string) (code int, stdout, stderr st
 }
 
 // TestToolsHandleWhatStarlarkGoAccepts runs each program through each tool the
-// way a user can: with no options, because there is no way to set the ones that
-// a host may choose. When there is one (#456), use it here.
+// way a user can. Only skyfmt gets an option that a host may choose, while, from a
+// dialect file. The other tools run without options; that is left of #456.
 //
 // Every check looks for something that the tool must print, so that a tool
 // which does nothing fails. Where the program itself gives a tool nothing to
@@ -338,13 +338,17 @@ func (c check) skycheck() {
 }
 
 func (c check) skyfmt(tool string, flags ...string) {
+	isDefault := len(flags) == 0
+	if c.options.While { // an extension, which a host must allow
+		flags = append(slices.Clone(flags), "--dialect="+c.write("host.pyi", "dialect(name = \"host\", syntax = [\"while\"])\n"))
+	}
 	format := func(src string) (string, bool) {
 		code, out, errs := run(c.t, skyfmt.RunWithIO, append(slices.Clone(flags), c.write("x.star", src))...)
 		if code != 0 {
 			c.fail(tool, "refused: %s", c.withLine(errs))
 		}
 		light := strings.Contains(errs, "note: only spaces")
-		if want := len(flags) == 0 && slices.Contains(strings.Fields(formattedLightly), c.id); code == 0 && light != want {
+		if want := isDefault && slices.Contains(strings.Fields(formattedLightly), c.id); code == 0 && light != want {
 			c.fail(tool, "formatted lightly: %t, want %t as in formattedLightly", light, want)
 		}
 		return out, code == 0

@@ -7,16 +7,16 @@
   },
   "binaries": {
     "sky": 9805984,
-    "sky-ci": 4022432,
-    "sky_full": 19853472,
-    "skycheck": 4772000,
+    "sky-ci": 4030624,
+    "sky_full": 20156576,
+    "skycheck": 4845728,
     "skycov": 4886688,
-    "skydoc": 4255904,
-    "skyfmt": 4419744,
-    "skylint": 9011360,
-    "skyls": 10285216,
-    "skyquery": 3674272,
+    "skydoc": 4288672,
+    "skyfmt": 4575392,
+    "skylint": 9269408,
+    "skyls": 10625184,
+    "skyquery": 3776672,
     "skyrepl": 4161696,
-    "skytest": 5677216
+    "skytest": 5685408
   }
 }
