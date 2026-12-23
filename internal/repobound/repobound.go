@@ -39,17 +39,14 @@ func (b Boundary) Check(path string) error {
 	if err != nil || !filepath.IsLocal(rel) {
 		return fmt.Errorf("%s is outside %s", path, b.Root)
 	}
+	dir := b.Root
 	for part := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
-		if strings.EqualFold(part, ".git") {
+		// A file system can accept other spellings of .git: HFS+ ignores zero-width
+		// characters, and Windows has short names and drops trailing dots.
+		if strings.EqualFold(part, ".git") || sameFile(filepath.Join(dir, part), filepath.Join(dir, ".git")) {
 			return fmt.Errorf("%s is Git's own data", path)
 		}
-	}
-	// A file system can accept other spellings of .git: HFS+ ignores zero-width
-	// characters, and Windows has short names and drops trailing dots.
-	for p := path; p != b.Root; p = filepath.Dir(p) {
-		if sameFile(p, filepath.Join(filepath.Dir(p), ".git")) {
-			return fmt.Errorf("%s is Git's own data", path)
-		}
+		dir = filepath.Join(dir, part)
 	}
 	return nil
 }

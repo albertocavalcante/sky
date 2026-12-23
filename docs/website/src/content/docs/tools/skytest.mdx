@@ -138,7 +138,7 @@ A symbolic link in the baseline's path must lead to a `.snap` file inside the sa
 Git repository, and not into `.git`. Outside a Git repository it must stay in the
 directory of the test file. Otherwise the test fails, and nothing is read or written.
 If the test file is itself a link, as in a Bazel sandbox, the baseline next to the
-original test file is also read, but `-u` does not change it.
+original test file is also read, but never created or changed.
 
 Whole-number floats in snapshots include a decimal point (for example, `2.0`) so
 they differ from integers. Existing baselines containing whole floats must be

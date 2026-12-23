@@ -165,6 +165,12 @@ func (sm *SnapshotManager) Compare(value starlark.Value, name string) error {
 			return linkErr
 		}
 	}
+	write := func() error {
+		if linkErr != nil {
+			return linkErr // readable, see isLinkedWithTest, but never written
+		}
+		return sm.writeSnapshot(snapPath, serialized)
+	}
 	if err := sm.claimPathLocked(snapPath, name, key); err != nil {
 		return err
 	}
@@ -178,7 +184,7 @@ func (sm *SnapshotManager) Compare(value starlark.Value, name string) error {
 	existing, err := os.ReadFile(snapPath)
 	if os.IsNotExist(err) {
 		// No existing snapshot - create it
-		if err := sm.writeSnapshot(snapPath, serialized); err != nil {
+		if err := write(); err != nil {
 			return fmt.Errorf("failed to create snapshot %q: %w", name, err)
 		}
 		sm.updates = append(sm.updates, name)
@@ -198,11 +204,8 @@ func (sm *SnapshotManager) Compare(value starlark.Value, name string) error {
 
 	// Mismatch
 	if sm.UpdateMode {
-		if linkErr != nil {
-			return linkErr // readable, see isLinkedWithTest, but never written
-		}
 		// Update mode - write new snapshot
-		if err := sm.writeSnapshot(snapPath, serialized); err != nil {
+		if err := write(); err != nil {
 			return fmt.Errorf("failed to update snapshot %q: %w", name, err)
 		}
 		sm.updates = append(sm.updates, name)
@@ -278,11 +281,8 @@ func (sm *SnapshotManager) checkSnapshotFile(real string) error {
 // the snapshot next to the file it leads to. Bazel lays out a test like this: it
 // links each file to the source tree, in directories outside any repository.
 func (sm *SnapshotManager) isLinkedWithTest(snapPath, real string) bool {
-	test, err := filepath.EvalSymlinks(sm.testFile)
+	test, err := canonicalSnapshotPath(sm.testFile)
 	if err != nil {
-		return false
-	}
-	if test, err = filepath.Abs(test); err != nil {
 		return false
 	}
 	source := SnapshotManager{testFile: test}

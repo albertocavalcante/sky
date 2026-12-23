@@ -139,6 +139,30 @@ func TestSnapshotLinkedTogetherWithTest(t *testing.T) {
 	}
 }
 
+// A repository can link to a test of another one and to its snapshots directory.
+// That must not add files there.
+func TestSnapshotLinkedTestDoesNotCreate(t *testing.T) {
+	for _, update := range []bool{false, true} {
+		other, repo, sm := snapshotRepo(t, update)
+		snapshots := filepath.Join(other, "pkg", "__snapshots__")
+		writeTestFile(t, filepath.Join(other, "pkg", "a_test.star"), "")
+		for _, dir := range []string{snapshots, filepath.Join(repo, "pkg")} {
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		symlink(t, filepath.Join(other, "pkg", "a_test.star"), filepath.Join(repo, "pkg", "a_test.star"))
+		symlink(t, snapshots, filepath.Join(repo, "pkg", "__snapshots__"))
+		sm.SetContext(filepath.Join(repo, "pkg", "a_test.star"), "test_a")
+		if err := sm.Compare(starlark.String("v"), "n"); err == nil {
+			t.Errorf("update %v: want an error", update)
+		}
+		if got := dirNames(t, snapshots); got != "" {
+			t.Errorf("update %v: created %q", update, got)
+		}
+	}
+}
+
 // Links between the snapshots of one repository keep working.
 func TestSnapshotLinksInsideRepository(t *testing.T) {
 	t.Run("directory", func(t *testing.T) {
