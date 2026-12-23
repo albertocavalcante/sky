@@ -4,19 +4,21 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/albertocavalcante/sky/internal/reportpath"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 )
 
 // execModule runs a source file. Positions, and so tracebacks and the errors in
-// reports, have its reportpath.Name; r.files leads back to the path. With coverage on, a file under test is
-// compiled with a marker at the start of each statement, and all of its
-// statements are registered before it runs. So code that never runs counts as
-// missing, also in functions that nothing calls and in a file that fails.
+// reports, have its name for reports, which does not lead back to the path.
+//
+// With coverage on, a file under test is compiled with a marker at the start of
+// each statement, and all of its statements are registered before it runs. So
+// code that never runs counts as missing, also in functions that nothing calls
+// and in a file that fails.
 func (r *Runner) execModule(thread *starlark.Thread, filename string, src []byte, predeclared starlark.StringDict) (starlark.StringDict, error) {
-	name := reportpath.Name(filename)
-	r.files[name] = filename
+	defer func(outer string) { r.importer = outer }(r.importer)
+	r.importer = filename
+	name := r.names.Name(filename)
 	path := r.coveredPath(filename)
 	if path == "" {
 		return starlark.ExecFile(thread, name, src, predeclared)
@@ -40,14 +42,14 @@ func (r *Runner) execModule(thread *starlark.Thread, filename string, src []byte
 // not count: coverage is off, the file belongs to a mapped repository that the
 // caller did not select, or it is a stub file, which stands for the host.
 func (r *Runner) coveredPath(filename string) string {
-	if r.coverage == nil || slices.Contains(r.opts.Stubs, filename) {
+	if r.coverage == nil || slices.Contains(r.stubNames, r.names.Name(filename)) {
 		return ""
 	}
 	path := coveragePath(filename)
 	if r.paths != nil && !r.paths.underTest(path, r.opts.CoverageRepos) {
 		return ""
 	}
-	return reportpath.Name(path)
+	return r.names.Name(path)
 }
 
 // setupCoverageHook counts each statement that thread enters.

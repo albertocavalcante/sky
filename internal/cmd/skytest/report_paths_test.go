@@ -3,6 +3,7 @@ package skytest
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"maps"
 	"os"
@@ -155,5 +156,81 @@ func TestAnnotationsBelowTheWorkspace(t *testing.T) {
 	// Other reports keep to the working directory and name files outside it in full.
 	if got := reports["junit"]; !strings.Contains(got, `classname="a_test.star"`) || !strings.Contains(got, filepath.Join(root, "lib", "defs.bzl")) {
 		t.Errorf("junit:\n%s", got)
+	}
+}
+
+// spellings returns a directory that is also the working directory, and a link to it.
+func spellings(t *testing.T, files map[string]string) (dir, link string) {
+	t.Helper()
+	dir = writeTree(t, files)
+	link = filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip(err)
+	}
+	t.Chdir(dir)
+	return dir, link
+}
+
+// Reports rename files, but a selection is judged by the path that was asked for.
+func TestSelectorWithAnotherSpelling(t *testing.T) {
+	dir, link := spellings(t, map[string]string{"sub/a_test.star": "def test_a():\n    pass\n"})
+	for _, root := range []string{".", dir, link} {
+		for _, path := range []string{filepath.Join(root, "sub", "a_test.star"), filepath.Join(root, "sub")} {
+			if code, out, errOut := runSkytest(t, path+"::test_a"); code != exitOK || !strings.Contains(out, "1 passed") {
+				t.Errorf("%s::test_a: exit %d\n%s%s", path, code, out, errOut)
+			}
+			if code, _, errOut := runSkytest(t, path+"::test_nope"); code != exitError || !strings.Contains(errOut, `no test named "test_nope"`) {
+				t.Errorf("%s::test_nope: exit %d: %s", path, code, errOut)
+			}
+		}
+	}
+}
+
+// A stub file stays one when a test also loads it, and its lines never count.
+func TestLoadedStubFileWithAnotherSpelling(t *testing.T) {
+	dir, link := spellings(t, map[string]string{
+		"host.star": "def native():\n    pass\n\nother = 1\n",
+		"a_test.star": `load("host.star", "other")
+
+def test_type():
+    native()
+    assert.eq((type(native), other), ("builtin_function_or_method", 1))
+`,
+	})
+	for _, root := range []string{".", dir, link} {
+		stubs, profile := filepath.Join(root, "host.star"), filepath.Join(t.TempDir(), "coverage.json")
+		if code, out, errOut := runSkytest(t, "-coverage", "-coverprofile="+profile, "-stubs", stubs, "a_test.star"); code != exitOK {
+			t.Errorf("-stubs %s: exit %d\n%s%s", stubs, code, out, errOut)
+		}
+		if data, err := os.ReadFile(profile); err != nil || strings.Contains(string(data), "host.star") {
+			t.Errorf("-stubs %s: %v\n%s", stubs, err, data)
+		}
+	}
+}
+
+// Statements are counted by the name of their file, whatever its spelling.
+func TestCoverageWithAnotherSpelling(t *testing.T) {
+	dir, link := spellings(t, map[string]string{
+		"lib.star":    "def f():\n    return 1\n",
+		"a_test.star": "load(\"lib.star\", \"f\")\n\ndef test_f():\n    assert.eq(f(), 1)\n",
+	})
+	for _, root := range []string{".", dir, link} {
+		profile := filepath.Join(t.TempDir(), "coverage.json")
+		runSkytest(t, "-coverage", "-coverprofile="+profile, filepath.Join(root, "a_test.star"))
+		data, err := os.ReadFile(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report struct {
+			Files []struct{ Path string }
+			Total int `json:"total_lines"`
+			Hit   int `json:"covered_lines"`
+		}
+		if err := json.Unmarshal(data, &report); err != nil {
+			t.Fatal(err)
+		}
+		if len(report.Files) != 2 || report.Total != 5 || report.Hit != 5 {
+			t.Errorf("%s: %+v, want 5 of 5 lines in 2 files", root, report)
+		}
 	}
 }

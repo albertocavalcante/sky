@@ -87,8 +87,12 @@ func (t *TestResult) applyXFail(meta TestMeta) {
 
 // FileResult represents the results of running all tests in a file.
 type FileResult struct {
-	// File is the path to the test file.
+	// File is the name of the test file for reports. It can be another spelling
+	// of the path, so do not compare it with one.
 	File string
+
+	// Path is the path that the caller gave.
+	Path string
 
 	// Output contains output captured while loading the test file.
 	Output string
@@ -236,6 +240,10 @@ type Options struct {
 	// collisions are detected across test files. Optional: a runner without it
 	// detects collisions only among its own tests.
 	SnapshotOwners *SnapshotOwners
+
+	// Names is shared by all runners of one run, so that they look up directories
+	// once. Optional.
+	Names *reportpath.Names
 }
 
 // DefaultOptions returns sensible defaults.
@@ -258,8 +266,10 @@ type Runner struct {
 	stubs    stubLog
 	load     func(*starlark.Thread, string) (starlark.StringDict, error)
 
-	files   map[string]string // path of each file of this run by its name in positions
-	covered map[string]string // the same for files that count in coverage: name in the report
+	names     *reportpath.Names
+	stubNames []string          // names of the stub files
+	importer  string            // path of the file whose top level runs; only that can load
+	covered   map[string]string // name in the coverage report by name in positions, of files that count
 }
 
 // New creates a new test runner.
@@ -367,9 +377,16 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	start := time.Now()
 	r.output.Reset()
 	r.stubs = stubLog{}
-	r.files, r.covered = make(map[string]string), make(map[string]string)
-	shown := reportpath.Name(filename)
-	result = &FileResult{File: shown}
+	r.covered = make(map[string]string)
+	if r.names = r.opts.Names; r.names == nil {
+		r.names = reportpath.New()
+	}
+	r.stubNames = nil
+	for _, path := range r.opts.Stubs {
+		r.stubNames = append(r.stubNames, r.names.Name(path))
+	}
+	shown := r.names.Name(filename)
+	result = &FileResult{File: shown, Path: filename}
 
 	// Build predeclared with assert module
 	basePredeclared := r.buildPredeclared()
@@ -398,7 +415,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 
 	globals, err := r.execFile(thread, filename, src, predeclared)
 	if err != nil {
-		return nil, fmt.Errorf("executing %s: %w", filename, err)
+		return nil, fmt.Errorf("executing %s: %w", shown, err)
 	}
 	result.Output = r.output.String()
 
@@ -553,7 +570,7 @@ func (r *Runner) loadConftestFixtures(filename string, predeclared starlark.Stri
 		r.setupCoverageHook(thread)
 		globals, err := r.execFile(thread, conftestPath, src, predeclared)
 		if err != nil {
-			return nil, fmt.Errorf("executing conftest %s: %w", conftestPath, err)
+			return nil, fmt.Errorf("executing conftest %s: %w", r.names.Name(conftestPath), err)
 		}
 
 		// Extract fixtures from conftest
@@ -691,7 +708,7 @@ func (r *Runner) loadPreludes(basePredeclared starlark.StringDict) (starlark.Str
 		r.setupCoverageHook(thread)
 		globals, err := r.execFile(thread, preludePath, src, combined)
 		if err != nil {
-			return nil, fmt.Errorf("executing prelude %s: %w", preludePath, err)
+			return nil, fmt.Errorf("executing prelude %s: %w", r.names.Name(preludePath), err)
 		}
 
 		// Add prelude globals to combined (later preludes can shadow earlier ones)

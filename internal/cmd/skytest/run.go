@@ -21,6 +21,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/cli"
+	"github.com/albertocavalcante/sky/internal/reportpath"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
@@ -746,6 +747,17 @@ func runWatchMode(
 	}
 }
 
+// shareRun adds what the per-file runners of one run share: a registry, so that
+// snapshot names that share a file are detected across files too, and the names
+// of files in reports.
+func shareRun(opts tester.Options) tester.Options {
+	if opts.SnapshotOwners == nil {
+		opts.SnapshotOwners = tester.NewSnapshotOwners()
+	}
+	opts.Names = reportpath.New()
+	return opts
+}
+
 // runTests runs the given test files and reports results.
 func runTests(
 	ctx context.Context,
@@ -758,11 +770,7 @@ func runTests(
 	result := &tester.RunResult{}
 	start := time.Now()
 
-	// One registry per run, shared by the per-file runners, so snapshot names
-	// that share a file are detected across files too.
-	if opts.SnapshotOwners == nil {
-		opts.SnapshotOwners = tester.NewSnapshotOwners()
-	}
+	opts = shareRun(opts)
 
 	for _, file := range files {
 		if ctx.Err() != nil {
@@ -863,11 +871,7 @@ func runSequential(
 	result := &tester.RunResult{}
 	start := time.Now()
 
-	// One registry per run, shared by the per-file runners, so snapshot names
-	// that share a file are detected across files too.
-	if opts.SnapshotOwners == nil {
-		opts.SnapshotOwners = tester.NewSnapshotOwners()
-	}
+	opts = shareRun(opts)
 
 	for _, file := range files {
 		if err := ctx.Err(); err != nil {
@@ -938,11 +942,7 @@ func runParallel(
 ) (*tester.RunResult, error) {
 	start := time.Now()
 
-	// One registry per run, shared by the per-file runners, so snapshot names
-	// that share a file are detected across files too.
-	if opts.SnapshotOwners == nil {
-		opts.SnapshotOwners = tester.NewSnapshotOwners()
-	}
+	opts = shareRun(opts)
 
 	// Channel for file paths to process
 	jobs := make(chan string, len(files))

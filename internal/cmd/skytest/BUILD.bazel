@@ -12,6 +12,7 @@ go_library(
     deps = [
         "//internal/atomicfile",
         "//internal/cli",
+        "//internal/reportpath",
         "//internal/skyconfig",
         "//internal/skyconfig/loader",
         "//internal/starlark/coverage",

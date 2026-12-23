@@ -242,7 +242,7 @@ func TestParseSelectors_GlobRejectionSkipsExistingPaths(t *testing.T) {
 // files; a selector for an unaffected file must not be reported.
 func TestCheckSelection_AffectedSubsetIsNotJudged(t *testing.T) {
 	all := []string{"a_test.star", "b_test.star"}
-	result := &tester.RunResult{Files: []tester.FileResult{{File: "a_test.star", Tests: []tester.TestResult{{Name: "test_a", Passed: true}}}}}
+	result := &tester.RunResult{Files: []tester.FileResult{{Path: "a_test.star", Tests: []tester.TestResult{{Name: "test_a", Passed: true}}}}}
 	problems, _ := checkSelection(result, selectionInput{Files: all, Selectors: []selector{{path: "b_test.star", name: "test_b"}}})
 	if len(problems) != 0 {
 		t.Errorf("problems = %v", problems)
