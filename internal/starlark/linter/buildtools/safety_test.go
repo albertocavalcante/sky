@@ -692,7 +692,7 @@ func TestNativeRuleBindingCollisionWithholdsFix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", func(string) ([]byte, error) { return nil, fmt.Errorf("not found") }))
+		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", readingWith(func(string) ([]byte, error) { return nil, fmt.Errorf("not found") })))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -716,7 +716,7 @@ func TestProviderKeywordIsNotAUse(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		findings, err := runWarning(newFileState(file, []byte(tc.src)), tc.rule, buildtoolsCheck(tc.rule, func(string) ([]byte, error) { return nil, fmt.Errorf("not found") }))
+		findings, err := runWarning(newFileState(file, []byte(tc.src)), tc.rule, buildtoolsCheck(tc.rule, readingWith(func(string) ([]byte, error) { return nil, fmt.Errorf("not found") })))
 		if err != nil || len(findings) != 0 {
 			t.Fatalf("%s: findings=%+v err=%v", tc.rule, findings, err)
 		}
@@ -758,7 +758,7 @@ func TestNativeRuleUsesCurrentWorkspaceModuleMapping(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", reader))
+		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", readingWith(reader)))
 		if err != nil || len(findings) != 1 || findings[0].Replacement == nil {
 			t.Fatalf("findings=%+v err=%v", findings, err)
 		}
@@ -784,7 +784,7 @@ func TestNativeRuleModuleReadFailureWithholdsFix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
+		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", readingWith(readFile)))
 		if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
 			t.Fatalf("findings=%+v err=%v", findings, err)
 		}
@@ -807,7 +807,7 @@ func TestNativeRuleDoesNotDuplicateMappedLoad(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", readFile))
+		findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-library", buildtoolsCheck("native-cc-library", readingWith(readFile)))
 		if err != nil || len(findings) != 1 {
 			t.Fatalf("findings=%+v err=%v", findings, err)
 		}
@@ -828,7 +828,7 @@ func TestProviderKeywordDoesNotContaminateRealUseFix(t *testing.T) {
 		t.Fatal(err)
 	}
 	read := func(string) ([]byte, error) { return nil, os.ErrNotExist }
-	findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-info", buildtoolsCheck("native-cc-info", read))
+	findings, err := runWarning(newFileState(file, []byte(src)), "native-cc-info", buildtoolsCheck("native-cc-info", readingWith(read)))
 	if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
 		t.Fatalf("findings=%+v err=%v", findings, err)
 	}

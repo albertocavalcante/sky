@@ -191,12 +191,12 @@ func init() {
 
 // triggerCheck returns the check without its trigger.
 func triggerCheck(rule string) func(*build.File) []*warn.LinterFinding {
-	return buildtoolsCheck(rule, func(name string) ([]byte, error) {
+	return buildtoolsCheck(rule, readingWith(func(name string) ([]byte, error) {
 		if src, ok := loadable[name]; ok {
 			return []byte(src), nil
 		}
 		return nil, os.ErrNotExist
-	})
+	}))
 }
 
 // forEachType calls f with the state of src as each type of file that can have it.

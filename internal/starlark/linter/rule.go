@@ -96,6 +96,14 @@ type Pass struct {
 	// The function is valid only while the rule is running.
 	ReadFile func(string) ([]byte, error)
 
+	// ReadRoot is the directory that ReadFile reads below, or "" if it reads
+	// nothing. ReadFile gives the same files for each Pass of a run with this root.
+	ReadRoot string
+
+	// LoadCacheBytes is about how much memory the rules may use, all together, to
+	// keep loaded files for the next files of the run. 0 means that they keep none.
+	LoadCacheBytes int64
+
 	// Config holds per-rule configuration options.
 	Config RuleConfig
 
@@ -108,6 +116,9 @@ type Pass struct {
 
 	// shared has one value of each type; see Shared.
 	shared map[reflect.Type]any
+
+	// runShared has one value of each type; see RunShared.
+	runShared map[reflect.Type]any
 }
 
 // Shared returns the value of type T that the rules of one lint of one file
@@ -122,6 +133,21 @@ func Shared[T any](p *Pass, create func() T) T {
 	value := create()
 	if p.shared != nil {
 		p.shared[key] = value
+	}
+	return value
+}
+
+// RunShared is Shared for all files of one call of the driver. The driver lints
+// them one after another, so the value needs no lock. An editor makes one call for
+// each lint, so nothing in the value outlives an edit.
+func RunShared[T any](p *Pass, create func() T) T {
+	key := reflect.TypeFor[T]()
+	if value, ok := p.runShared[key]; ok {
+		return value.(T)
+	}
+	value := create()
+	if p.runShared != nil {
+		p.runShared[key] = value
 	}
 	return value
 }

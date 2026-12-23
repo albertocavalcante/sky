@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "adapter.go",
         "file_state.go",
+        "loads.go",
         "module_mapping.go",
         "replacement.go",
         "same_tree.go",
@@ -33,6 +34,7 @@ go_test(
     srcs = [
         "adapter_test.go",
         "annotations_test.go",
+        "loads_test.go",
         "property_test.go",
         "safety_test.go",
         "same_tree_test.go",

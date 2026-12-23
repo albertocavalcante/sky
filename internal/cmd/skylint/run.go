@@ -53,6 +53,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		diffFlag           bool
 		excludeFlag        string
 		dialectFlag        string
+		loadCache          int64 = linter.DefaultLoadCacheBytes
 	)
 
 	fs := flag.NewFlagSet("skylint", flag.ContinueOnError)
@@ -73,6 +74,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.Func("dialect", choice.FlagHelp, func(value string) error {
 		dialectFlag = value
 		return choice.CheckFlag(value)
+	})
+	fs.Func("load-cache", loadCacheHelp, func(value string) error {
+		var err error
+		loadCache, err = parseSize(value)
+		return err
 	})
 
 	fs.Usage = func() {
@@ -276,7 +282,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	// Create driver and run linter
-	driver := linter.NewDriverWithClassifier(registry, dialects)
+	driver := newDriver(registry, dialects, loadCache)
 	driver.ExcludeDirectories = parseCommaSeparated(excludeFlag)
 	driver.CaptureSources = formatFlag == "sarif"
 	result, err := driver.Run(ctx, paths)
