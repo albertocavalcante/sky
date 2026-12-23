@@ -131,12 +131,15 @@ first. This deletes only a draft:
   gh release download "$VERSION" --repo "$REPO" --dir draft --clobber
   ```
 
-- [ ] The attestation of every file is found and names the release workflow:
+- [ ] The attestation of every file is found and names the release workflow, `main`
+      and the commit of the draft:
 
   ```bash
+  COMMIT=$(gh release view "$VERSION" --repo "$REPO" --json targetCommitish --jq .targetCommitish)
   for file in draft/*; do
     gh attestation verify "$file" --repo "$REPO" \
-      --signer-workflow "$REPO/.github/workflows/release.yml" || echo "FAILED: $file"
+      --signer-workflow "$REPO/.github/workflows/release.yml" --source-ref refs/heads/main \
+      --source-digest "$COMMIT" --deny-self-hosted-runners || echo "FAILED: $file"
   done
   ```
 
@@ -242,7 +245,7 @@ gh workflow run test-release.yml --ref main -f version="$VERSION"
 ## Attestations
 
 The `attest` job of `release.yml` signs a statement for each file of a release: this
-workflow made it, in this repository, from this commit, on a runner of GitHub. The
+workflow made it, in this repository, from this commit. The
 [installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/)
 shows how users check it.
 
@@ -250,7 +253,9 @@ shows how users check it.
 - **Public and permanent.** The statement goes into a public log, also for a draft
   that is deleted later.
 - **Keep the build on GitHub's runners.** The statement is only worth as much as the
-  machine that built the file. The job and the guide refuse other runners.
+  machine that built the file, and it names only the machine of the `attest` job.
+  `--deny-self-hosted-runners` therefore does not notice when `build` or `package`
+  move to another machine. The review of a change has to.
 - It says where a file comes from, not that it is safe. It does not replace the
   signatures that macOS and Windows look for.
 

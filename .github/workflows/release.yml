@@ -337,7 +337,8 @@ jobs:
       checksums: ${{ needs.package.outputs.checksums }}
 
   # Signs a statement that this workflow made these files from this commit, and
-  # puts it in a public log. The only job that can do so; it runs none of them.
+  # puts it in a public log. The only job that can add attestations to the
+  # repository. It runs none of the files.
   attest:
     name: Attest
     if: inputs.release != ''

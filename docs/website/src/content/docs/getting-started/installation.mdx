@@ -36,8 +36,8 @@ Pick the platform from the output of `uname -sm`. On Windows it is
 
 The checksums detect a corrupted or incomplete download. They are on the same
 release page as the files, so they do not prove who built them; see
-[Check who built a file](#check-who-built-a-file). See [Releases and change history](/sky/reference/releases/) for release
-notes.
+[Check who built a file](#check-who-built-a-file). Release notes are in
+[Releases and change history](/sky/reference/releases/).
 
 ### macOS and Linux
 
@@ -109,6 +109,7 @@ signed in, check a file that you downloaded:
 gh attestation verify sky-darwin-arm64.tar.gz \
   --repo albertocavalcante/sky \
   --signer-workflow albertocavalcante/sky/.github/workflows/release.yml \
+  --source-ref refs/heads/main \
   --deny-self-hosted-runners
 ```
 
