@@ -80,7 +80,8 @@ VERSION=v...
 - [ ] The installation guide on `main` fits the new archives. The rehearsal runs its
       commands, so if names or commands changed, change the guide first. The release
       test of that pull request then fails, because it runs the new commands on the
-      last release. Ask the owner before you merge over it.
+      last release. Ask the owner before you merge over it. Merge it just before the
+      draft: until step 6, the website shows the new commands with the old release.
 
 - [ ] `CHANGELOG.md` is complete. Read the commits since the last release for what
       users notice and nobody wrote down. Then rename **Unreleased** to
@@ -181,9 +182,9 @@ gh release edit "$VERSION" --repo "$REPO" --draft=false
 
 ### A bad release
 
-**First, stop new installs of it:** revert the pull request of step 6, so that the
-website names the last good version again. That needs no permission. Then tell the
-owner.
+**First, stop new installs of it**, unless only the notes are wrong: revert the pull
+request of step 6, and the change of the guide in step 1 if there was one. The website
+then names the last good version again. That needs no permission. Then tell the owner.
 
 | Problem                                          | What the owner decides                                                                                                       |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
