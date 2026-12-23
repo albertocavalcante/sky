@@ -11,6 +11,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Better
 
+- **`skycheck` and the editor:** an unused name marked with `# @unused` or
+  `# buildifier: disable=unused-variable` is no longer reported.
 - **Releases:** every archive is run on its own system (Linux, macOS and Windows)
   before it is published.
 - **Check who built a file:** releases have a signed statement from GitHub, starting

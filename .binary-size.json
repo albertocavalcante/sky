@@ -9,7 +9,7 @@
     "sky": 9805984,
     "sky-ci": 4030624,
     "sky_full": 20201632,
-    "skycheck": 4845728,
+    "skycheck": 5247136,
     "skycov": 4886688,
     "skydoc": 4288672,
     "skyfmt": 4616352,
@@ -56,6 +56,7 @@
       "github.com/albertocavalcante/cst-go",
       "github.com/albertocavalcante/sarif-go",
       "github.com/albertocavalcante/starlark-cst-go",
+      "github.com/bazel-contrib/buildtools/v10",
       "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
       "golang.org/x/sys"
     ],

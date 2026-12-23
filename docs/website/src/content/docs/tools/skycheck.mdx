@@ -128,6 +128,25 @@ def example():
     return "result"
 ```
 
+Loaded names that are never used are reported too. To keep a name on purpose, start
+it with `_`, or mark it with a comment that
+[buildifier](https://github.com/bazelbuild/buildtools/blob/main/WARNINGS.md) also reads:
+
+```starlark
+load(":defs.bzl", "helper")  # @unused
+
+def example():
+    first = 1  # @unused
+    second = 2  # buildifier: disable=unused-variable
+```
+
+- `@unused` covers the assignment or `load` that it follows, or stands directly above.
+- `buildifier: disable=unused-variable` does the same. Above a `def`, `if` or `for`, it
+  covers everything inside. For a `load`, the rule is `load`.
+
+These comments only silence unused names, not errors. They have no effect in a file
+that buildifier's parser cannot read, such as one with f-strings or tab indentation.
+
 ### Parse Errors
 
 Syntax errors that prevent the file from being parsed:
