@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -141,6 +142,11 @@ func TestSameDialectsAsSkycheck(t *testing.T) {
 		seen := map[string]bool{}
 		for _, d := range fromLint.Dialects {
 			seen[d.Reason.By] = true
+			for _, file := range append(d.Reason.Conflict, d.Reason.File) {
+				if filepath.IsAbs(file) || strings.Contains(file, `\`) {
+					t.Errorf("--dialect=%s: the reason for %s names %s", flag, d.Path, file)
+				}
+			}
 		}
 		for _, want := range strings.Fields(by) {
 			if !seen[want] {

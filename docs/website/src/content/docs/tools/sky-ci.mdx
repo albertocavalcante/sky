@@ -15,6 +15,9 @@ skytest -json -coverage -coverprofile coverage.json -r tests/ |
   sky-ci -coverage-file coverage.json -coverage-threshold 80
 ```
 
+Run `sky-ci` in the same directory as `skytest`, because the results name files
+relative to it.
+
 `pipefail` preserves an error from either command. The threshold requires a
 fresh profile with measured lines. A threshold below zero or above 100 is
 invalid; zero disables enforcement. `sky-ci` returns 0 on success, 1 for test

@@ -237,9 +237,12 @@ each directory above, and the first directory with one of them decides:
 {
   "path": "lib/defs.bzl",
   "dialect": "buck2",
-  "reason": { "by": "rule", "file": "/src/app/sky.toml", "rule": "dialect.rules[0]" }
+  "reason": { "by": "rule", "file": "sky.toml", "rule": "dialect.rules[0]" }
 }
 ```
+
+The files in `reason` are relative to the working directory, or have their full path
+if they are outside it.
 
 | `by` | What decided | Other fields |
 | ---- | ------------ | ------------ |

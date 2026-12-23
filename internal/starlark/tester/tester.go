@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/albertocavalcante/sky/internal/reportpath"
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 
@@ -86,8 +87,12 @@ func (t *TestResult) applyXFail(meta TestMeta) {
 
 // FileResult represents the results of running all tests in a file.
 type FileResult struct {
-	// File is the path to the test file.
+	// File is the name of the test file for reports. It can be another spelling
+	// of the path, so do not compare it with one.
 	File string
+
+	// Path is the path that the caller gave.
+	Path string
 
 	// Output contains output captured while loading the test file.
 	Output string
@@ -235,6 +240,10 @@ type Options struct {
 	// collisions are detected across test files. Optional: a runner without it
 	// detects collisions only among its own tests.
 	SnapshotOwners *SnapshotOwners
+
+	// Names is shared by all runners of one run, so that they look up directories
+	// once. Optional.
+	Names *reportpath.Names
 }
 
 // DefaultOptions returns sensible defaults.
@@ -257,7 +266,10 @@ type Runner struct {
 	stubs    stubLog
 	load     func(*starlark.Thread, string) (starlark.StringDict, error)
 
-	covered map[string]string // report path of each file of this run that counts in coverage
+	names     *reportpath.Names
+	stubNames []string          // names of the stub files
+	importer  string            // path of the file whose top level runs; only that can load
+	covered   map[string]string // name in the coverage report by name in positions, of files that count
 }
 
 // New creates a new test runner.
@@ -366,7 +378,15 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	r.output.Reset()
 	r.stubs = stubLog{}
 	r.covered = make(map[string]string)
-	result = &FileResult{File: filename}
+	if r.names = r.opts.Names; r.names == nil {
+		r.names = reportpath.New()
+	}
+	r.stubNames = nil
+	for _, path := range r.opts.Stubs {
+		r.stubNames = append(r.stubNames, r.names.Name(path))
+	}
+	shown := r.names.Name(filename)
+	result = &FileResult{File: shown, Path: filename}
 
 	// Build predeclared with assert module
 	basePredeclared := r.buildPredeclared()
@@ -395,7 +415,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 
 	globals, err := r.execFile(thread, filename, src, predeclared)
 	if err != nil {
-		return nil, fmt.Errorf("executing %s: %w", filename, err)
+		return nil, fmt.Errorf("executing %s: %w", shown, err)
 	}
 	result.Output = r.output.String()
 
@@ -458,7 +478,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 				if meta.Skip {
 					testResult := TestResult{
 						Name:       virtualName,
-						File:       filename,
+						File:       shown,
 						Skipped:    true,
 						SkipReason: meta.SkipReason,
 						Passed:     true, // Skipped counts as passed for exit code
@@ -467,8 +487,8 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 					continue
 				}
 
-				testResult := r.runParametrizedTest(thread, virtualName, filename, fn, setupFn, teardownFn, predeclared, fixtureRegistry, pc.caseDict)
-				testResult.File = filename
+				testResult := r.runParametrizedTest(thread, virtualName, shown, fn, setupFn, teardownFn, predeclared, fixtureRegistry, pc.caseDict)
+				testResult.File = shown
 
 				r.applyStubMisuse(&testResult, fixtureRegistry)
 				testResult.applyXFail(meta)
@@ -498,7 +518,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 			if meta.Skip {
 				testResult := TestResult{
 					Name:       name,
-					File:       filename,
+					File:       shown,
 					Skipped:    true,
 					SkipReason: meta.SkipReason,
 					Passed:     true, // Skipped counts as passed for exit code
@@ -507,8 +527,8 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 				continue
 			}
 
-			testResult := r.runSingleTest(thread, name, filename, fn, setupFn, teardownFn, predeclared, fixtureRegistry)
-			testResult.File = filename
+			testResult := r.runSingleTest(thread, name, shown, fn, setupFn, teardownFn, predeclared, fixtureRegistry)
+			testResult.File = shown
 
 			r.applyStubMisuse(&testResult, fixtureRegistry)
 			testResult.applyXFail(meta)
@@ -550,7 +570,7 @@ func (r *Runner) loadConftestFixtures(filename string, predeclared starlark.Stri
 		r.setupCoverageHook(thread)
 		globals, err := r.execFile(thread, conftestPath, src, predeclared)
 		if err != nil {
-			return nil, fmt.Errorf("executing conftest %s: %w", conftestPath, err)
+			return nil, fmt.Errorf("executing conftest %s: %w", r.names.Name(conftestPath), err)
 		}
 
 		// Extract fixtures from conftest
@@ -688,7 +708,7 @@ func (r *Runner) loadPreludes(basePredeclared starlark.StringDict) (starlark.Str
 		r.setupCoverageHook(thread)
 		globals, err := r.execFile(thread, preludePath, src, combined)
 		if err != nil {
-			return nil, fmt.Errorf("executing prelude %s: %w", preludePath, err)
+			return nil, fmt.Errorf("executing prelude %s: %w", r.names.Name(preludePath), err)
 		}
 
 		// Add prelude globals to combined (later preludes can shadow earlier ones)

@@ -10,6 +10,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/ci/annotation"
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/mdfence"
+	"github.com/albertocavalcante/sky/internal/reportpath"
 )
 
 // GitHubHandler outputs test results in GitHub Actions format.
@@ -42,14 +43,6 @@ func (h *GitHubHandler) Handle(results *TestResults, stdout, stderr io.Writer) e
 // writeAnnotations outputs GitHub workflow commands for PR annotations.
 func (h *GitHubHandler) writeAnnotations(results *TestResults, w io.Writer) {
 	for _, file := range results.Results {
-		// Make path relative for cleaner annotations
-		relPath := file.File
-		if cwd, err := os.Getwd(); err == nil {
-			if rel, err := filepath.Rel(cwd, file.File); err == nil {
-				relPath = rel
-			}
-		}
-
 		for _, test := range file.Tests {
 			if test.Passed {
 				continue
@@ -59,7 +52,7 @@ func (h *GitHubHandler) writeAnnotations(results *TestResults, w io.Writer) {
 				errMsg = "test failed"
 			}
 			cli.Writef(w, "::error file=%s::%s\n",
-				EscapeProperty(relPath),
+				EscapeProperty(reportpath.Annotation(file.File)),
 				EscapeData(test.Name+": "+errMsg))
 		}
 	}

@@ -126,7 +126,7 @@ func allRan(result *tester.RunResult, files []string) bool {
 	for _, f := range files {
 		ran := false
 		for _, fr := range result.Files {
-			if sameFile(fr.File, f) {
+			if sameFile(fr.Path, f) {
 				ran = true
 				break
 			}
@@ -149,7 +149,7 @@ func sameFile(a, b string) bool {
 
 func selectorMatched(result *tester.RunResult, s selector) bool {
 	for _, fr := range result.Files {
-		if !s.covers(fr.File) {
+		if !s.covers(fr.Path) {
 			continue
 		}
 		for _, t := range fr.Tests {

@@ -429,19 +429,21 @@ func (r *CoberturaReporter) Report(w io.Writer, report *Report) error {
 	return ew.err
 }
 
-// relativePath strips SourceDir only when path is inside it.
+// relativePath strips SourceDir only when path is inside it. A relative path
+// starts at the working directory.
 func (r *CoberturaReporter) relativePath(path string) string {
-	if r.SourceDir == "" || !filepath.IsAbs(path) {
+	if r.SourceDir == "" {
 		return path
 	}
-	source, err := filepath.Abs(r.SourceDir)
-	if err != nil {
+	source, sourceErr := filepath.Abs(r.SourceDir)
+	absolute, pathErr := filepath.Abs(path)
+	if sourceErr != nil || pathErr != nil {
 		return path
 	}
 	// Resolve existing paths before checking containment, so a symlink
 	// escaping the source directory cannot be reported as an in-tree file.
 	// Fall back to lexical paths when a covered file no longer exists.
-	originalPath := path
+	originalPath, path := path, absolute
 	resolvedSource, sourceErr := filepath.EvalSymlinks(source)
 	resolvedPath, pathErr := filepath.EvalSymlinks(path)
 	if sourceErr == nil && pathErr == nil {

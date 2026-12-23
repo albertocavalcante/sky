@@ -399,7 +399,7 @@ func (r *Runner) newModuleLoader(paths *loadPaths, predeclared starlark.StringDi
 		if parent.CallStackDepth() == 0 {
 			return nil, fmt.Errorf("load %q has no importing file", module)
 		}
-		importer, err := filepath.Abs(parent.CallFrame(0).Pos.Filename())
+		importer, err := filepath.Abs(r.importer)
 		if err != nil {
 			return nil, err
 		}

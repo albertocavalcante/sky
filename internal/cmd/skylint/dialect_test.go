@@ -161,7 +161,7 @@ func TestUnusedLoadFollowsTheMarkers(t *testing.T) {
 }
 
 func TestJSONTellsTheDialects(t *testing.T) {
-	root := enterTree(t, map[string]string{".buckconfig": "", "a.bzl": "\"\"\"D.\"\"\"\n", "x/MODULE.bazel": "", "x/b.bzl": buck2Macro})
+	enterTree(t, map[string]string{".buckconfig": "", "a.bzl": "\"\"\"D.\"\"\"\n", "x/MODULE.bazel": "", "x/b.bzl": buck2Macro})
 	_, stdout, stderr := lint("--format=json", ".")
 	var report struct {
 		Files    []any
@@ -170,22 +170,9 @@ func TestJSONTellsTheDialects(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &report); err != nil {
 		t.Fatal(err, stderr)
 	}
-	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var got []string
 	for _, d := range report.Dialects {
-		file := ""
-		if d.Reason.File != "" {
-			if file, err = filepath.EvalSymlinks(d.Reason.File); err != nil {
-				t.Fatal(err)
-			}
-			if file, err = filepath.Rel(root, file); err != nil {
-				t.Fatal(err)
-			}
-		}
-		got = append(got, filepath.ToSlash(d.Path+" "+d.Dialect+" "+d.Reason.By+" "+file))
+		got = append(got, filepath.ToSlash(d.Path)+" "+d.Dialect+" "+d.Reason.By+" "+d.Reason.File)
 	}
 	want := []string{"a.bzl buck2 marker .buckconfig", "x/MODULE.bazel bazel name ", "x/b.bzl bazel marker x/MODULE.bazel"}
 	if !slices.Equal(got, want) || len(report.Files) != 1 {

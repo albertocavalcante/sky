@@ -165,8 +165,7 @@ func (r *JSONReporter) buildOutput(result *Result) jsonOutput {
 
 	var dialects []classifier.FileDialect
 	for _, path := range slices.Sorted(maps.Keys(result.Dialects)) {
-		class := result.Dialects[path]
-		dialects = append(dialects, classifier.FileDialect{Path: path, Dialect: class.Dialect, Reason: class.Reason})
+		dialects = append(dialects, classifier.NewFileDialect(path, result.Dialects[path]))
 	}
 
 	return jsonOutput{

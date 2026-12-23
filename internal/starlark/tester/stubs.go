@@ -240,7 +240,7 @@ func callUniverse(thread *starlark.Thread, name string, args starlark.Tuple, kwa
 }
 
 func (r *Runner) inStubFile(fn *starlark.Function) bool {
-	return slices.Contains(r.opts.Stubs, fn.Position().Filename())
+	return slices.Contains(r.stubNames, fn.Position().Filename())
 }
 
 // coreTypes are the names that type() returns for the values of the language.
@@ -357,7 +357,7 @@ func (r *Runner) loadStubs(predeclared starlark.StringDict) error {
 		}}
 		globals, err := r.execFile(thread, path, src, env)
 		if err != nil {
-			return fmt.Errorf("executing stubs %s: %w", path, err)
+			return fmt.Errorf("executing stubs %s: %w", r.names.Name(path), err)
 		}
 		for name, value := range globals {
 			if !strings.HasPrefix(name, "_") {

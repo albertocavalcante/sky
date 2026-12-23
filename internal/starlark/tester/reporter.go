@@ -6,14 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/mdfence"
+	"github.com/albertocavalcante/sky/internal/reportpath"
 	"go.starlark.net/starlark"
 )
 
@@ -38,7 +37,7 @@ type TextReporter struct {
 // Report implements Reporter.
 func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 	if r.Verbose && result.Output != "" {
-		if _, err := fmt.Fprintf(w, "FILE OUTPUT  %s\n", safeLogText(displayPath(result.File))); err != nil {
+		if _, err := fmt.Fprintf(w, "FILE OUTPUT  %s\n", safeLogText(result.File)); err != nil {
 			return err
 		}
 		for _, line := range strings.Split(strings.TrimSuffix(result.Output, "\n"), "\n") {
@@ -55,7 +54,7 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 	}
 
 	if len(result.Tests) > 0 {
-		if _, err := fmt.Fprintf(w, "FILE  %s\n", safeLogText(displayPath(result.File))); err != nil {
+		if _, err := fmt.Fprintf(w, "FILE  %s\n", safeLogText(result.File)); err != nil {
 			return err
 		}
 	}
@@ -482,7 +481,7 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 	if result.SetupError != nil {
 		// Output setup error as an error annotation
 		if _, err := fmt.Fprintf(w, "::error file=%s,title=Setup Failed::%s\n",
-			escapeGitHubValue(result.File),
+			escapeGitHubValue(reportpath.Annotation(result.File)),
 			escapeGitHubMessage(errorText(result.SetupError))); err != nil {
 			return err
 		}
@@ -494,14 +493,14 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 			// Skipped tests as notices
 			if t.SkipReason != "" {
 				if _, err := fmt.Fprintf(w, "::notice file=%s,title=Skipped::%s - %s\n",
-					escapeGitHubValue(result.File),
+					escapeGitHubValue(reportpath.Annotation(result.File)),
 					escapeGitHubMessage(t.Name),
 					escapeGitHubMessage(t.SkipReason)); err != nil {
 					return err
 				}
 			} else {
 				if _, err := fmt.Fprintf(w, "::notice file=%s,title=Skipped::%s\n",
-					escapeGitHubValue(result.File),
+					escapeGitHubValue(reportpath.Annotation(result.File)),
 					escapeGitHubMessage(t.Name)); err != nil {
 					return err
 				}
@@ -513,7 +512,7 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 		case t.XPass:
 			// Unexpected pass is a failure
 			if _, err := fmt.Fprintf(w, "::error file=%s,title=Unexpected Pass::%s passed but was expected to fail\n",
-				escapeGitHubValue(result.File),
+				escapeGitHubValue(reportpath.Annotation(result.File)),
 				escapeGitHubMessage(t.Name)); err != nil {
 				return err
 			}
@@ -542,12 +541,12 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 
 			if line > 0 {
 				if _, err := fmt.Fprintf(w, "::error file=%s,line=%d,title=Test Failed::%s\n",
-					escapeGitHubValue(file), line, escapeGitHubMessage(errMsg)); err != nil {
+					escapeGitHubValue(reportpath.Annotation(file)), line, escapeGitHubMessage(errMsg)); err != nil {
 					return err
 				}
 			} else {
 				if _, err := fmt.Fprintf(w, "::error file=%s,title=Test Failed::%s - %s\n",
-					escapeGitHubValue(file),
+					escapeGitHubValue(reportpath.Annotation(file)),
 					escapeGitHubMessage(t.Name),
 					escapeGitHubMessage(errMsg)); err != nil {
 					return err
@@ -561,7 +560,7 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 
 	if result.TeardownError != nil {
 		if _, err := fmt.Fprintf(w, "::error file=%s,title=Teardown Failed::%s\n",
-			escapeGitHubValue(result.File),
+			escapeGitHubValue(reportpath.Annotation(result.File)),
 			escapeGitHubMessage(errorText(result.TeardownError))); err != nil {
 			return err
 		}
@@ -729,21 +728,4 @@ func escapeGitHubValue(s string) string {
 	s = strings.ReplaceAll(s, ":", "%3A")
 	s = strings.ReplaceAll(s, ",", "%2C")
 	return s
-}
-
-// displayPath shows file relative to the working directory when it lies below
-// it, so output is stable across checkouts; otherwise it is returned as is.
-func displayPath(file string) string {
-	if !filepath.IsAbs(file) {
-		return file
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return file
-	}
-	rel, err := filepath.Rel(cwd, file)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return file
-	}
-	return rel
 }

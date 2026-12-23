@@ -49,7 +49,7 @@ skycov -demo
 | `-format` | Output format: `text`, `json`, `html`, `cobertura`, `lcov` (default: `text`) |
 | `-o` | Output file (default: stdout) |
 | `-min` | Minimum coverage percentage (0–100, default: 0, which disables the gate) |
-| `-source` | Source directory recorded in the Cobertura report |
+| `-source` | Source directory recorded in the Cobertura report, whose file names are then relative to it. Run `skycov` in the same directory as `skytest`, because the profile names files relative to it |
 | `-v` | Show per-file details and missing measured lines in text reports |
 | `-demo` | Render built-in sample data; cannot be combined with a positive `-min` |
 | `-version` | Print version and exit |

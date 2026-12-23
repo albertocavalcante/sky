@@ -119,12 +119,20 @@ func sameReason(t *testing.T, tool string, want classifier.Classification, repor
 		t.Fatalf("%s: %v: %s", tool, err, report)
 	}
 	d := got.Dialects[0]
-	// The command found the configuration from its working directory, which has no
+	// The command names files relative to its working directory, which has no
 	// symlinks on some systems.
 	resolved := func(r classifier.Reason) classifier.Reason {
-		if path, err := filepath.EvalSymlinks(r.File); err == nil {
-			r.File = path
+		if r.File == "" {
+			return r
 		}
+		path, err := filepath.Abs(r.File)
+		if err == nil {
+			path, err = filepath.EvalSymlinks(path)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.File = path
 		return r
 	}
 	if d.Dialect != want.Dialect || !reflect.DeepEqual(resolved(d.Reason), resolved(want.Reason)) {
