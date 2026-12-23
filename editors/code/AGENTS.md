@@ -17,6 +17,8 @@ src/
 ├── context.ts        # Shared state (ExtensionContext)
 └── server/
     └── client.ts     # Runs skyls through basevsc/server and shows its state
+scripts/
+└── notices.mts      # Collects the licences for ThirdPartyNotices.txt when packaging
 syntaxes/
 └── starlark.tmLanguage.json  # TextMate grammar
 ```
@@ -87,5 +89,6 @@ pnpm run package
 <constraints>
   <never>Use `any` type - use `unknown` with narrowing</never>
   <never>Add dependencies without justification</never>
+  <never>Ship other people's code or files without their licence text; list copied files in scripts/notices.mts</never>
   <never>Skip type checking or linting</never>
 </constraints>

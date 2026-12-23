@@ -10,6 +10,7 @@ node_modules/
 out/
 dist/
 *.vsix
+ThirdPartyNotices.txt
 
 # VS Code test
 .vscode-test/

@@ -76,4 +76,5 @@ pnpm run watch
 
 ## License
 
-MIT
+MIT. The packaged extension includes other people's software; `ThirdPartyNotices.txt` in it
+lists that software with its licences.
