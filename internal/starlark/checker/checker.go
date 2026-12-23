@@ -420,7 +420,8 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 
 	// Check for unused bindings
 	if c.opts.ReportUnused {
-		diagnostics = append(diagnostics, c.findUnusedBindings(f)...)
+		unused := c.findUnusedBindings(f)
+		diagnostics = append(diagnostics, unused...)
 	}
 
 	// Sort diagnostics by position

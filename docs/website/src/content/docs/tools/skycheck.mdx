@@ -144,7 +144,8 @@ def example():
 - `buildifier: disable=unused-variable` does the same. Above a `def`, `if` or `for`, it
   covers everything inside. For a `load`, the rule is `load`.
 
-These comments only silence unused names, not errors.
+These comments only silence unused names, not errors. They have no effect in a file
+that buildifier's parser cannot read, such as one with f-strings or tab indentation.
 
 ### Parse Errors
 
