@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# Copyright 2026 Alberto Cavalcante. See LICENSE for licensing terms.
+# Usage: test-release.sh DIR PLATFORM VERSION
+#
+# Runs the release files in DIR (from package-release.sh) for PLATFORM, such as
+# linux-amd64, on a machine of that platform:
+#
+#   - checksum, licences and version of both archives
+#   - every tool on a small project, and a start and shutdown of the server
+#   - the install commands of the installation guide, from a local web server
+#
+# On Windows it runs in Git Bash. There the commands of the guide install into
+# ~/bin and change the PATH of the user, so use a machine that you can throw away.
+set -euo pipefail
+
+[[ $# == 3 ]] || {
+  echo "usage: $0 DIR PLATFORM VERSION" >&2
+  exit 2
+}
+files=$(cd -- "$1" && pwd)
+platform=$2
+version=$3
+guide=$(cd -- "$(dirname -- "$0")/../.." && pwd)/docs/website/src/content/docs/getting-started/installation.mdx
+
+work=$(mktemp -d)
+server_pid=
+cleanup() {
+  [[ -z $server_pid ]] || kill "$server_pid" 2>/dev/null || :
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+# Git Bash must not rewrite arguments such as defs(//...) into Windows paths.
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+# skytest and sky-ci must not write to the files of the CI job.
+unset SKY_CONFIG GITHUB_ACTIONS GITHUB_OUTPUT GITHUB_STEP_SUMMARY
+
+exe='' extension=tar.gz
+[[ $platform != windows-* ]] || exe=.exe extension=zip
+sha256='sha256sum'
+[[ $platform != darwin-* ]] || sha256='shasum -a 256'
+
+fail() {
+  echo "FAILED: $*" >&2
+  exit 1
+}
+
+# expect EXIT TEXT COMMAND... runs COMMAND: it must exit with EXIT and print TEXT
+# (empty: any output).
+expect() {
+  local want=$1 text=$2 got=0
+  shift 2
+  "$@" >"$work/output" 2>&1 || got=$?
+  if [[ $got != "$want" ]] || { [[ -n $text ]] && ! grep -Fq -- "$text" "$work/output"; }; then
+    cat "$work/output" >&2
+    fail "want exit $want and \"$text\", got exit $got: $*"
+  fi
+}
+
+# tool NAME ARGS... runs a tool of the archive that is under test.
+tool() {
+  local name=$1
+  shift
+  case $archive in
+    sky-tools-*)
+      [[ $name != ci ]] || name=-ci
+      "$bin/sky$name$exe" "$@"
+      ;;
+    *) "$bin/sky$exe" "$name" "$@" ;;
+  esac
+}
+
+message() {
+  printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"
+}
+
+test_tools() {
+  mkdir "$work/project"
+  cd "$work/project"
+  printf '"""A small module."""\n\ndef double(x):\n    """Return x times two."""\n    return x * 2\n' >lib.star
+  printf 'load("lib.star", "double")\n\ndef test_double():\n    assert.eq(double(2), 4)\n' >lib_test.star
+  printf '"""Bad."""\n\nload("lib.star", "double")\n' >unused.star
+  printf 'def f():\n    return missing_name\n' >undefined.star
+  printf 'x=1\n' >format.star
+
+  expect 1 'format.star' tool fmt -check format.star
+  expect 0 '' tool fmt -w format.star
+  [[ $(cat format.star) == 'x = 1' ]] || fail 'skyfmt -w did not format the file'
+  expect 0 '' tool lint lib.star
+  expect 2 '"double" is unused' tool lint unused.star
+  expect 0 'no issues found' tool check lib.star
+  expect 1 'undefined: missing_name' tool check undefined.star
+  expect 0 'test_double' tool query 'defs(//...)'
+  expect 0 'Return x times two.' tool doc lib.star
+  expect 0 '2' tool repl -e '1 + 1'
+  expect 0 '1 passed, 0 failed' tool test -coverage -coverprofile cov.json lib_test.star
+  expect 0 'Total: 100.0%' tool cov cov.json
+  tool test -json lib_test.star >results.json || fail 'skytest -json'
+  expect 0 'Passed:  1' tool ci <results.json
+
+  {
+    message '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+    message '{"jsonrpc":"2.0","method":"initialized","params":{}}'
+    message '{"jsonrpc":"2.0","id":2,"method":"shutdown"}'
+    message '{"jsonrpc":"2.0","method":"exit"}'
+  } >server.in
+  expect 0 '"hoverProvider":true' tool ls <server.in
+  grep -Fq '"id":2,"result":null' "$work/output" || fail 'skyls did not answer shutdown'
+
+  cd "$work"
+  rm -r "$work/project"
+}
+
+# commands LANGUAGE prints the first example of the guide in that language that
+# downloads a release, changed to download from the local server.
+commands() {
+  awk -v fence="\`\`\`$1" '
+    $0 == "```" { if (copy && text ~ /releases\/download/) { printf "%s", text; exit } copy = 0 }
+    copy { text = text $0 "\n" }
+    $0 == fence { copy = 1; text = "" }
+  ' "$guide" | sed "s|https://github.com/[^\" ]*/releases/download/[^\" ]*|$server|" >"$work/commands"
+  grep -Fq "$server" "$work/commands" || fail "no $1 example with a download in the guide"
+  cat "$work/commands"
+}
+
+# installed ARCHIVE DIR checks what the commands of the guide put into DIR.
+installed() {
+  expect 0 "sky $version " "$2/sky$exe" version
+  [[ $1 != sky-tools-* ]] || expect 0 "skyls $version " "$2/skyls$exe" -version
+}
+
+test_guide() {
+  local python=python3 home=$work/home shell port
+  [[ $platform != windows-* ]] || python=python
+  (cd "$files" && exec "$python" -u -m http.server 0 --bind 127.0.0.1) >"$work/server" 2>&1 &
+  server_pid=$!
+  for _ in {1..50}; do
+    port=$(sed -n 's/^Serving HTTP on .* port \([0-9]*\).*/\1/p' "$work/server")
+    [[ -z $port ]] || break
+    sleep 0.2
+  done
+  [[ -n $port ]] || fail 'the local web server did not start'
+  server=http://127.0.0.1:$port
+
+  for archive in "sky-$platform" "sky-tools-$platform"; do
+    if [[ $platform == windows-* ]]; then
+      commands powershell | sed "s|^\\\$Archive = .*|\$Archive = \"$archive\"|" >"$work/install.ps1"
+      # Windows has PowerShell 5.1 (powershell); 7 and later is pwsh.
+      for shell in powershell pwsh; do
+        rm -rf "$work/download" "$HOME"/bin/sky*.exe
+        mkdir "$work/download"
+        (cd "$work/download" && "$shell" -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+          -Command "\$ErrorActionPreference = 'Stop'; . ../install.ps1") || fail "install $archive with $shell"
+        installed "$archive" "$HOME/bin"
+      done
+    else
+      # The guide says to change ARCHIVE, and on Linux the checksum program.
+      commands bash | sed "s|^ARCHIVE=.*|ARCHIVE=$archive|; s|shasum -a 256|$sha256|" >"$work/install.sh"
+      rm -rf "$work/download" "$home"
+      mkdir "$work/download" "$home"
+      (cd "$work/download" && HOME=$home bash -e ../install.sh) || fail "install $archive"
+      installed "$archive" "$home/.local/bin"
+    fi
+    echo "ok: installed $archive with the commands of the guide"
+  done
+
+  if [[ $platform == linux-amd64 ]]; then
+    commands yaml | sed -n '/run: |/,$ s/^    //p' >"$work/ci.sh"
+    rm -rf "$work/download" "$home"
+    mkdir "$work/download" "$home"
+    (cd "$work/download" && HOME=$home GITHUB_PATH=$work/path bash -e ../ci.sh) || fail 'the CI example'
+    installed "sky-$platform" "$(cat "$work/path")"
+    echo 'ok: the CI example of the guide'
+  fi
+}
+
+for archive in "sky-$platform" "sky-tools-$platform"; do
+  cd "$files"
+  grep -F " $archive.$extension" checksums.txt | $sha256 -c - || fail "checksum of $archive"
+
+  cd "$work"
+  if [[ $extension == zip ]]; then
+    unzip -q "$files/$archive.zip"
+  else
+    tar -xzf "$files/$archive.tar.gz"
+  fi
+  bin=$work/$archive
+  [[ -s $bin/LICENSE && -s $bin/ThirdPartyNotices.txt ]] || fail "$archive lacks its licences"
+
+  expect 0 "sky $version " "$bin/sky$exe" version
+  if [[ $archive == sky-tools-* ]]; then
+    # sky-ci has no version flag; test_tools runs it.
+    for name in fmt lint check query doc test repl ls cov; do
+      expect 0 "sky$name $version " "$bin/sky$name$exe" -version
+    done
+  fi
+  test_tools
+  echo "ok: $archive runs"
+done
+test_guide
+echo "test-release: $platform $version ok"

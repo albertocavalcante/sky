@@ -1,0 +1,110 @@
+name: Test Release
+
+# Runs the archives of a release on every system that they are for.
+#
+#   workflow_call      release.yml: the archives of this run, before the draft
+#   workflow_dispatch  a published release, or by default the one in the guide
+#   pull_request       the release in the guide, when these files change
+#
+# This workflow runs the released programs. Keep it without secrets and without
+# write permissions; a caller must not pass any.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version that the programs must print"
+        required: true
+        type: string
+      artifact:
+        description: "Artifact of this run with the archives and checksums.txt"
+        required: true
+        type: string
+      checksums:
+        description: "SHA-256 of checksums.txt"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "A published release (empty: the one in the installation guide)"
+        required: false
+        type: string
+        default: ""
+  pull_request:
+    paths:
+      - '.github/workflows/test-release.yml'
+      - '.github/scripts/test-release.sh'
+      - 'docs/website/src/content/docs/getting-started/installation.mdx'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.platform }}
+    # GitHub-hosted only: the programs are not trusted yet.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-amd64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: darwin-amd64
+            runner: macos-15-intel
+          - platform: darwin-arm64
+            runner: macos-15
+          - platform: windows-amd64
+            runner: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Take the archives of this run
+        if: inputs.artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: release
+
+      - name: Download a published release
+        if: inputs.artifact == ''
+        env:
+          VERSION: ${{ inputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          guide=docs/website/src/content/docs/getting-started/installation.mdx
+          version=${VERSION:-$(sed -n 's|.*/releases/download/\(v[^" ]*\).*|\1|p' "$guide" | head -1)}
+          extension=tar.gz
+          [[ $PLATFORM != windows-* ]] || extension=zip
+          mkdir release
+          cd release
+          for file in checksums.txt "sky-$PLATFORM.$extension" "sky-tools-$PLATFORM.$extension"; do
+            curl -fsSL --retry 3 -O "https://github.com/$GITHUB_REPOSITORY/releases/download/$version/$file"
+          done
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+
+      - name: Check that these are the archives of the caller
+        if: inputs.artifact != ''
+        env:
+          CHECKSUMS: ${{ inputs.checksums }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          actual=$(openssl dgst -sha256 -r release/checksums.txt)
+          [[ ${actual%% *} == "$CHECKSUMS" ]]
+          echo "VERSION=$VERSION" >>"$GITHUB_ENV"
+
+      - name: Test the archives
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: .github/scripts/test-release.sh release "$PLATFORM" "$VERSION"
