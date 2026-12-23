@@ -12,8 +12,9 @@ type failure struct {
 // skyfmt cleans only their line ends and blank lines, and says so. Any other
 // program with that note is a failure: the fallback must not hide that the full
 // formatter broke.
-const formattedLightly = "bytes_fmt cr_in_string floats ident_op_adj rawbytes starlark_bytes_0 " +
-	"starlark_recursion_0 syntax_errors_13 syntax_errors_14 tab_eight tab_mixed"
+const formattedLightly = "bytes_fmt cr_in_string floats ident_op_adj rawbytes resolve_resolve_21 " +
+	"resolve_resolve_22 resolve_resolve_23 starlark_bytes_0 starlark_recursion_0 starlark_while_0 " +
+	"syntax_errors_13 syntax_errors_14 tab_eight tab_mixed while_ while_fn"
 
 // known only gets shorter: remove an entry together with the fix. The number at
 // the end of a name counts the programs of one test file of starlark-go.
@@ -45,11 +46,7 @@ var known = []failure{
 		"skyls-outline": "cr_in_string",
 		"skyquery":      "cr_in_string",
 	}},
-	{"while is refused by parsers that do not know it", `in line "( |\\t)*while .*syntax error near|unsupported Starlark statement: while`, 481, map[string]string{
-		"skyfmt": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 starlark_while_0 while_ " +
-			"while_fn",
-		"skyfmt-cst": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 starlark_while_0 while_ " +
-			"while_fn",
+	{"while is refused by parsers that do not know it", `in line "( |\\t)*while .*syntax error near`, 481, map[string]string{
 		"skylint": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 while_ " +
 			"while_fn",
 		"skyls-outline": "resolve_resolve_21 resolve_resolve_22 resolve_resolve_23 starlark_while_0 while_ " +

@@ -81,6 +81,17 @@ func (c *Classifier) readDefined(flag string, table skyconfig.DialectConfig, nam
 // Defined returns the dialects that files describe.
 func (c *Classifier) Defined() *dialectfile.Set { return c.defined }
 
+// AllowsWhile reports whether the files of a dialect can have while statements.
+// Extension, not in the Starlark spec: starlark-go has it by option. A dialect file
+// switches it on; no dialect that Sky has built in does.
+func (c *Classifier) AllowsWhile(dialect string) bool {
+	d := c.defined.Dialect(dialect)
+	return d != nil && slices.Contains(d.Syntax, "while")
+}
+
+// FlagDialect returns the name of the dialect that the --dialect flag asks for, or "".
+func (c *Classifier) FlagDialect() string { return c.flag }
+
 // Warnings returns what is probably a mistake in the dialect files.
 func (c *Classifier) Warnings() []string {
 	warnings := slices.Clone(c.defined.Warnings())

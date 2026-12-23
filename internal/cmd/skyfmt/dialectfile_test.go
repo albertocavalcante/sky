@@ -59,6 +59,46 @@ func TestDialectFile(t *testing.T) {
 	}
 }
 
+// A dialect file can allow while, an extension of starlark-go that is not in the
+// Starlark spec. Without it, both engines refuse the statement.
+func TestDialectFileAllowsWhile(t *testing.T) {
+	const src, clean = "x = 1   \n\nwhile x:\n    x = 0\n", "x = 1\n\nwhile x:\n    x = 0\n"
+	const table = "[dialect]\ndefinitions = [\"d.pyi\"]\n"
+	for _, tc := range []struct{ syntax, args, want string }{
+		{"while", "a.deploy", clean},
+		{"while", "-engine=cst a.deploy", clean},
+		{"while", "--dialect=deploy", clean},
+		{"while", "--dialect=./d.pyi -engine=cst a.star", clean},
+		{"while", "--dialect=deploy --type=default a.star", clean},
+		{"while", "a.star", ""},
+		{"while", "", ""},
+		{"while", "--type=default a.deploy", ""}, // the type wins over the name
+		{"while", "--dialect=starlark a.star", ""},
+		{"while", "--dialect=bazel -engine=cst a.bzl", ""},
+		{"while", "--dialect=buck2 -engine=cst a.bzl", ""},
+		{"while", "-engine=buildtools a.deploy", ""},
+		{"set", "a.deploy", ""},
+		{"set", "-engine=cst a.deploy", ""},
+	} {
+		enter(t, map[string]string{
+			"sky.toml": table, "d.pyi": "dialect(name = \"deploy\", files = [\"*.deploy\"], syntax = [\"" + tc.syntax + "\"])\n",
+			"a.deploy": src, "a.star": src, "a.bzl": src,
+		})
+		code, stdout, stderr := skyfmt(src, strings.Fields(tc.args)...)
+		if stdout != tc.want || (code == exitOK) != (tc.want != "") {
+			t.Errorf("%s, %q: code %d, stderr %q, got\n%s", tc.syntax, tc.args, code, stderr, stdout)
+		}
+	}
+	// compare needs both engines, and buildtools has no while.
+	if code, _, stderr := skyfmt("", "-engine=compare", "a.star"); code != exitOK {
+		t.Errorf("refused by both: code %d, %s", code, stderr)
+	}
+	enter(t, map[string]string{"d.pyi": "dialect(name = \"deploy\", syntax = [\"while\"])\n", "a.star": src})
+	if code, _, stderr := skyfmt("", "-engine=compare", "--dialect=./d.pyi", "a.star"); code != exitError || !strings.Contains(stderr, "buildtools failed") {
+		t.Errorf("refused by one: code %d, %s", code, stderr)
+	}
+}
+
 // Writing a directory leaves the dialect file alone, although it looks like Starlark.
 func TestDialectFileIsNotFormatted(t *testing.T) {
 	const text = "dialect(name='deploy', files=['*.deploy'])\n"

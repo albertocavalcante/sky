@@ -18,10 +18,11 @@ import (
 // defaultEngine is Buildtools, except for a plain file that go.starlark.net
 // accepts and the buildtools parser cannot read. It can have syntax of the
 // Starlark spec, such as a bytes literal, or an extension of go.starlark.net:
-// tab indentation, which the spec forbids. Go hosts run both.
+// tab indentation, which the spec forbids, or while if the dialect allows it (see
+// AllowWhile). Go hosts run them.
 // CST formats such a file. It keeps the layout, with its tabs, and cleans only
 // line ends and blank lines.
-type defaultEngine struct{}
+type defaultEngine struct{ while bool } // see AllowWhile
 
 func (defaultEngine) Name() string { return Buildtools.Name() }
 
@@ -31,7 +32,7 @@ func (e defaultEngine) Format(src []byte, path string, kind filekind.Kind) ([]by
 }
 
 // format also returns a note for the user if the layout was not formatted.
-func (defaultEngine) format(src []byte, path string, kind filekind.Kind) (out []byte, note string, err error) {
+func (e defaultEngine) format(src []byte, path string, kind filekind.Kind) (out []byte, note string, err error) {
 	out, err = Buildtools.Format(src, path, kind)
 	if err == nil || loadsFirst(kind) || errors.Is(err, ErrInvalidFormattedOutput) || parsecompat.FStrings(err) || validateSource(src, path) != nil {
 		return out, "", err
@@ -42,7 +43,7 @@ func (defaultEngine) format(src []byte, path string, kind filekind.Kind) (out []
 	if _, parseErr := annotation.Parse(&syntax.FileOptions{}, path, code, 0, annotation.Buck2); parseErr != nil {
 		return nil, "", fmt.Errorf("parsing %s: %w", path, atToken(code, parseErr))
 	}
-	light, lightErr := CST.Format(code, path, kind)
+	light, lightErr := cstEngine{while: e.while}.Format(code, path, kind)
 	if lightErr != nil {
 		return nil, "", lightErr
 	}

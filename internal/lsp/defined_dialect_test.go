@@ -237,8 +237,28 @@ func TestFormatWithBrokenDialectFile(t *testing.T) {
 	createTestFile(t, base, "deploy.pyi", "x")
 	s, _ := projectServer(t)
 	for name, want := range map[string]filekind.Kind{"BUILD": filekind.KindBUILD, "lib/BUILD": filekind.KindStarlark} {
-		if got, err := s.formatKind(pathToURI(filepath.Join(base, filepath.FromSlash(name)))); err != nil || got != want {
+		if _, got, err := s.formatRule(pathToURI(filepath.Join(base, filepath.FromSlash(name)))); err != nil || got != want {
 			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+}
+
+// The formatter gets the extension while, which is not in the Starlark spec, from the
+// dialect. Without it, a file with while stays as it is.
+func TestFormatWhile(t *testing.T) {
+	const src = "def f(a):\n    while a:\n        a -= 1   \n"
+	for _, tc := range []struct{ syntax, want, tabs string }{
+		{"\"while\"", strings.ReplaceAll(src, "   \n", "\n"), "cleans only spaces"},
+		{"", src, "changes nothing"},
+	} {
+		s, _, base, uri := deployProject(t)
+		createTestFile(t, base, "deploy.pyi", "dialect(name = \"deploy\", files = [\"Deployfile\"], syntax = ["+tc.syntax+"])\n")
+		if got := editorFormat(t, s, uri, src); got != tc.want {
+			t.Errorf("syntax [%s]: %q", tc.syntax, got)
+		}
+		found := s.indentationDiagnostics(uri, strings.ReplaceAll(src, "    ", "\t"))
+		if len(found) != 1 || !strings.Contains(found[0].Message, tc.tabs) {
+			t.Errorf("syntax [%s], tabs: %+v", tc.syntax, found)
 		}
 	}
 }
@@ -292,7 +312,7 @@ func TestMarkersBesideOtherConfigs(t *testing.T) {
 			}
 			s, _ := projectServer(t)
 			path := filepath.Join(base, "BUILD")
-			if got, err := s.formatKind(pathToURI(path)); err != nil || got != filekind.KindBUCK {
+			if _, got, err := s.formatRule(pathToURI(path)); err != nil || got != filekind.KindBUCK {
 				t.Errorf("formatted as %q, %v", got, err)
 			}
 			if got := classify(s.classifier, path); got.Dialect != "buck2" || got.Reason.By != "marker" {

@@ -144,7 +144,7 @@ func TestDefaultRefusesInvalidPlainFiles(t *testing.T) {
 		{"f() \"\"\"a\nb\"\"\"\n", "x.star:1:5: got string literal"},
 		{"{x: 1, 2}\n", "x.star:1:9: got '}'"},
 		{",\n", "x.star:1:1: got ','"},
-		{"x = 1\nwhile a:\n    f()\n", "x.star:2:1: syntax error: unsupported Starlark statement: while"},
+		{"x = 1\nwhile a:\n    f()\n", "x.star:2:1: while is not in the Starlark spec"},
 		{"x = '\xff'\n", "invalid UTF-8"},
 		{"x = '\\\u00e9'\n", "invalid non-ASCII escape"},
 		{"x = f'a'\n", "buildtools cannot read f-strings"}, // they are not in the Starlark spec

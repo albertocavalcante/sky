@@ -10,7 +10,6 @@ import (
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/diffutil"
 
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
 
@@ -19,7 +18,7 @@ import (
 // one returns ErrEngineDoesNotSupport, which is treated as a known
 // abstention rather than disagreement). Returns exitNeedsFormat on any
 // real divergence.
-func compareStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, kind filekind.Kind) int {
+func compareStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, r rule) int {
 	src, err := io.ReadAll(stdin)
 	if err != nil {
 		cli.Writef(stderr, "skyfmt: reading stdin: %v\n", err)
@@ -28,7 +27,7 @@ func compareStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer
 	if canceled(ctx, stderr) {
 		return exitError
 	}
-	status := reportCompare(ctx, stdout, stderr, stdinName, src, kind)
+	status := reportCompare(ctx, stdout, stderr, stdinName, src, r)
 	if status == statusUnsupported {
 		return exitOK
 	}
@@ -43,7 +42,7 @@ func compareStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer
 //	exitOK           — every file agreed
 //	exitNeedsFormat  — at least one file diverged
 //	exitError        — IO or unexpected error
-func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer, kindOf func(string) filekind.Kind, isSource func(string) bool, excludes ...string) int {
+func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer, ruleOf func(string) rule, isSource func(string) bool, excludes ...string) int {
 	var files []string
 	discoveryErrors := 0
 	for _, path := range paths {
@@ -89,7 +88,7 @@ func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer,
 		if canceled(ctx, stderr) {
 			return exitError
 		}
-		status := reportCompare(ctx, stdout, stderr, path, src, kindOf(path))
+		status := reportCompare(ctx, stdout, stderr, path, src, ruleOf(path))
 		switch status {
 		case exitOK:
 			agreed++
@@ -126,9 +125,9 @@ const statusUnsupported = 99
 
 // reportCompare runs both engines on src and writes a unified diff to
 // stdout when they disagree.
-func reportCompare(ctx context.Context, stdout, stderr io.Writer, path string, src []byte, kind filekind.Kind) int {
-	btOut, btErr := formatter.Buildtools.Format(src, path, kind)
-	cstOut, cstErr := formatter.CST.Format(src, path, kind)
+func reportCompare(ctx context.Context, stdout, stderr io.Writer, path string, src []byte, r rule) int {
+	btOut, btErr := formatter.Buildtools.Format(src, path, r.kind)
+	cstOut, cstErr := r.engine(formatter.CST).Format(src, path, r.kind)
 	if canceled(ctx, stderr) {
 		return exitError
 	}

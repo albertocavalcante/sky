@@ -126,7 +126,8 @@ one from 2023 that refuses `set` by default. A dialect for it would say `no_set`
 An option that the implementation does not have is an error. Java and Rust have no
 `while`, and Java has no `top_level_control`. Sky still reads every file with the Go
 syntax, so it does not yet report some things that Java or Rust reject, such as lines
-indented with tabs. skyfmt and skylint cannot parse `while` in any dialect.
+indented with tabs. skylint cannot parse `while` in any dialect. skyfmt reads it only in a dialect
+that lists it, and then [cleans the file lightly](/sky/tools/skyfmt/#syntax-errors-and-indentation).
 Type annotations in your Starlark files are an extension too, and there is no word for
 them yet.
 
