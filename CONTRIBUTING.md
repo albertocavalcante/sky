@@ -66,7 +66,8 @@ Without private access, run the formatters, `just lint-sh` and the tests of the
 packages you changed.
 
 CI also runs golangci-lint (`.golangci.toml`), checks that module files and
-generated files are current, and compares binary sizes with their budget
+generated files are current, and compares the size and linked modules of each
+binary with their budget
 (`just size-check`, see [docs/binary-size.md](docs/binary-size.md)).
 
 The pre-push hook runs `go test -race ./...` and `bazel build //...` for most

@@ -2,7 +2,8 @@
 # binary-size.sh
 #
 # Builds every CLI under cmd/ for linux/amd64 with the release flags and
-# compares the byte sizes with the checked-in budget (.binary-size.json).
+# compares the byte sizes and the linked modules with the checked-in budget
+# (.binary-size.json).
 #
 # Usage:
 #   tools/binary-size/binary-size.sh [measure|check|update] [options]
@@ -11,11 +12,13 @@
 #   measure  Print a table of sizes (default).
 #   check    Fail when a binary grew past the budget by more than
 #            max(5%, 256 KiB). Shrinking past the same threshold only
-#            prints a notice asking for a budget update.
-#   update   Rewrite the budget file with the measured sizes.
+#            prints a notice asking for a budget update. Also fail when a
+#            binary links a module that the budget does not list, or no longer
+#            links one that it does. Versions do not count.
+#   update   Rewrite the budget file with the measured sizes and modules.
 #
 # Options:
-#   --json FILE     Also write the measured sizes as JSON ({"binaries": {...}}).
+#   --json FILE     Also write the measured sizes as JSON ({"binaries": {...}, "modules": {...}}).
 #   --budget FILE   Budget file (default: .binary-size.json at the repo root).
 #   --summary FILE  Append a Markdown table to FILE (check mode; defaults to
 #                   $GITHUB_STEP_SUMMARY when that is set).
@@ -120,7 +123,9 @@ if [ "$mode" = check ]; then
 fi
 
 sizes="$work/sizes.json"
+modules="$work/modules.json"
 echo '{}' >"$sizes"
+echo '{}' >"$modules"
 for target in "${targets[@]}"; do
   IFS=: read -r name pkg tags <<<"$target"
   echo "building $name ($go_version linux/amd64)..." >&2
@@ -131,22 +136,33 @@ for target in "${targets[@]}"; do
       -o "$work/$name" "$pkg"
   )
   bytes=$(wc -c <"$work/$name" | tr -d '[:space:]')
+  go version -m "$work/$name" |
+    awk -F '\t' '
+      $2 == "dep" { if (path) print path; path = $3 }
+      $2 == "=>" { path = path " => " $3 }
+      END { if (path) print path }' |
+    jq -R . | jq -s 'sort' >"$work/linked.json"
   rm -f "$work/$name"
   jq -S --arg n "$name" --argjson b "$bytes" '.[$n] = $b' "$sizes" >"$sizes.tmp"
   mv "$sizes.tmp" "$sizes"
+  jq -S --arg n "$name" --slurpfile m "$work/linked.json" '.[$n] = $m[0]' "$modules" >"$modules.tmp"
+  mv "$modules.tmp" "$modules"
 done
 
 if [ -n "$json_out" ]; then
-  jq --arg go "$go_version" '{go_version: $go, binaries: .}' "$sizes" >"$json_out"
+  jq --arg go "$go_version" --slurpfile m "$modules" \
+    '{go_version: $go, binaries: ., modules: $m[0]}' "$sizes" >"$json_out"
 fi
 
 if [ "$mode" = update ]; then
   jq --arg go "$go_version" --argjson p "$percent" --argjson m "$min_bytes" \
+    --slurpfile modules "$modules" \
     '{
-      comment: "Per-binary size budget in bytes (linux/amd64, CGO_ENABLED=0, -trimpath, -ldflags=\"-s -w\"). Regenerate with `just size-update` and explain the change in the PR.",
+      comment: "Per-binary size budget in bytes and the Go modules that each binary links (linux/amd64, CGO_ENABLED=0, -trimpath, -ldflags=\"-s -w\"). Regenerate with `just size-update` and explain the change in the PR.",
       go_version: $go,
       threshold: {percent: $p, min_bytes: $m},
-      binaries: .
+      binaries: .,
+      modules: $modules[0]
     }' "$sizes" >"$budget"
   echo "wrote $budget" >&2
   mode=measure
@@ -214,6 +230,17 @@ while read -r name; do
   fi
 done < <(jq -r '.binaries | keys[]' "$budget")
 
+# Modules that a binary gained or lost: name, sign, module path.
+module_changes=$(jq -rn --slurpfile now "$modules" --slurpfile budget "$budget" '
+  $now[0] as $now | ($budget[0].modules // {}) as $old
+  | $now | keys[] as $name
+  | ((.[$name] - ($old[$name] // []))[] | "\($name)\t+\t\(.)"),
+    ((($old[$name] // []) - .[$name])[] | "\($name)\t-\t\(.)")')
+if [ -n "$module_changes" ]; then
+  printf '\nLinked modules that differ from the budget:\n%s\n' "$(tr '\t' ' ' <<<"$module_changes")"
+  failed=1
+fi
+
 if [ -n "$summary" ]; then
   {
     echo "## Binary size"
@@ -226,6 +253,14 @@ if [ -n "$summary" ]; then
     echo
     echo "Headroom is the growth still allowed before the check fails. Squash merges are not rebuilt together, so PRs that each pass can add up past the budget: \`LOW HEADROOM\` means under ${low_room_percent}% of the allowance is left; shrink the binary or re-baseline before merging more growth."
     echo
+    if [ -n "$module_changes" ]; then
+      echo "### Linked modules that differ from the budget"
+      echo
+      echo '```diff'
+      awk -F '\t' '{ print $2 " " $1 ": " $3 }' <<<"$module_changes"
+      echo '```'
+      echo
+    fi
   } >>"$summary"
 fi
 
@@ -233,8 +268,9 @@ if [ "$failed" -ne 0 ]; then
   cat >&2 <<MSG
 
 Binary size check failed.
-Shrink the binary (see docs/binary-size.md), or raise the budget in this PR with
-a reason: run 'just size-update' and explain the growth in the PR description.
+Shrink the binary or drop the new module (see docs/binary-size.md), or update the
+budget in this PR with a reason: run 'just size-update' and explain the growth or
+the module in the PR description.
 MSG
   exit 1
 fi

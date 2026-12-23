@@ -2,8 +2,8 @@
 
 Every CLI under `cmd/` is built on each pull request and compared with the
 sizes recorded in [`.binary-size.json`](../.binary-size.json). The `Binary
-Size` CI job fails when a binary grows past its budget and writes a
-current-versus-budget table to the job summary.
+Size` CI job fails when a binary grows past its budget, or links other Go modules
+than the file lists. It writes a current-versus-budget table to the job summary.
 
 ## What is measured
 
@@ -24,6 +24,13 @@ current-versus-budget table to the job summary.
 | Binary grows by more than `max(5%, 256 KiB)` over its budget | CI fails |
 | Binary shrinks by more than the same threshold | CI passes with a notice to update the budget |
 | New or removed binary not in the budget | CI fails until the budget is updated |
+| Binary links a new module, or no longer links a listed one | CI fails until the budget is updated |
+
+The last rule makes the cost of a dependency visible in the PR that adds it, also
+when it is too small for the size rule. It compares module paths and
+replacements, not versions, so an upgrade triggers it only if the set of linked
+modules changes. Put the size change and the reason for the module in the PR
+description.
 
 The job summary also lists the remaining headroom per binary. A binary with
 under 20% of its allowance left is marked `LOW HEADROOM` (and raises a CI
@@ -32,7 +39,7 @@ combined result, so PRs that each pass can add up past the budget on `main`;
 treat the warning as a cue to shrink the binary or re-baseline in your PR.
 Tune the cut-off with `SKY_SIZE_LOW_HEADROOM_PERCENT`.
 
-When CI fails, either shrink the binary or run `just size-update` and commit
+When CI fails, either fix the binary or run `just size-update` and commit
 the new `.binary-size.json` in the same PR, with the reason in the PR
 description. When a binary shrinks, run `just size-update` to lock in the gain.
 
@@ -63,21 +70,3 @@ dependencies dominate. Heavy imports such as `net/http` (with `crypto/tls`),
 `google.golang.org/protobuf` and `wazero` are linked into every binary that
 reaches them, even for a single call. Check with `go list -deps` whether a
 dependency is reachable from a CLI before blaming code in this repository.
-
-## Known heavy dependency chains
-
-SARIF export (`--format=sarif`, added in #104) links this chain into `skylint`,
-`skycheck` and `skyls` (through `internal/starlark/linter`):
-
-```text
-internal/sarifexport -> github.com/albertocavalcante/sarif-go
-  -> github.com/owenrumney/go-sarif/v3 (pkg/report/v210/sarif)
-  -> github.com/xeipuuv/gojsonschema (+ gojsonpointer, gojsonreference)
-  -> net/http -> crypto/tls, crypto/x509, net/mail, mime, text/template
-```
-
-Verify with
-`go list -f '{{.ImportPath}}: {{join .Imports " "}}' -deps ./cmd/skylint | grep ' net/http\b'`
-(the importer is `gojsonschema`). Unstripped symbol bytes in `skylint` after
-#104: `net/http` 318 KB, `crypto/*` 1.05 MB, `text/template` 129 KB,
-`gojsonschema` and friends 131 KB, `go-sarif` 74 KB, `sarif-go` 20 KB.

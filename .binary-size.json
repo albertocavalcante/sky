@@ -1,5 +1,5 @@
 {
-  "comment": "Per-binary size budget in bytes (linux/amd64, CGO_ENABLED=0, -trimpath, -ldflags=\"-s -w\"). Regenerate with `just size-update` and explain the change in the PR.",
+  "comment": "Per-binary size budget in bytes and the Go modules that each binary links (linux/amd64, CGO_ENABLED=0, -trimpath, -ldflags=\"-s -w\"). Regenerate with `just size-update` and explain the change in the PR.",
   "go_version": "go1.27.5",
   "threshold": {
     "percent": 5,
@@ -8,15 +8,122 @@
   "binaries": {
     "sky": 9805984,
     "sky-ci": 4030624,
-    "sky_full": 20156576,
+    "sky_full": 20201632,
     "skycheck": 4845728,
     "skycov": 4886688,
     "skydoc": 4288672,
-    "skyfmt": 4575392,
+    "skyfmt": 4616352,
     "skylint": 9269408,
-    "skyls": 10625184,
+    "skyls": 10666144,
     "skyquery": 3776672,
     "skyrepl": 4161696,
-    "skytest": 5685408
+    "skytest": 5693600
+  },
+  "modules": {
+    "sky": [
+      "github.com/gofrs/flock",
+      "github.com/tetratelabs/wazero",
+      "golang.org/x/sys"
+    ],
+    "sky-ci": [
+      "github.com/BurntSushi/toml",
+      "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
+      "golang.org/x/sys"
+    ],
+    "sky_full": [
+      "github.com/BurntSushi/toml",
+      "github.com/albertocavalcante/bazel-cst-go",
+      "github.com/albertocavalcante/buck2-cst-go",
+      "github.com/albertocavalcante/cst-go",
+      "github.com/albertocavalcante/sarif-go",
+      "github.com/albertocavalcante/starlark-cst-go",
+      "github.com/albertocavalcante/starlark-format-go",
+      "github.com/albertocavalcante/starlark-refactor-go",
+      "github.com/bazel-contrib/buildtools/v10",
+      "github.com/chzyer/readline",
+      "github.com/fsnotify/fsnotify",
+      "github.com/gofrs/flock",
+      "github.com/golang/protobuf",
+      "github.com/pmezard/go-difflib",
+      "github.com/tetratelabs/wazero",
+      "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
+      "golang.org/x/sys",
+      "golang.org/x/term",
+      "google.golang.org/protobuf"
+    ],
+    "skycheck": [
+      "github.com/BurntSushi/toml",
+      "github.com/albertocavalcante/cst-go",
+      "github.com/albertocavalcante/sarif-go",
+      "github.com/albertocavalcante/starlark-cst-go",
+      "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
+      "golang.org/x/sys"
+    ],
+    "skycov": [
+      "github.com/BurntSushi/toml"
+    ],
+    "skydoc": [
+      "github.com/BurntSushi/toml",
+      "github.com/albertocavalcante/cst-go",
+      "github.com/albertocavalcante/starlark-cst-go",
+      "go.starlark.net => github.com/albertocavalcante/starlark-go-x"
+    ],
+    "skyfmt": [
+      "github.com/BurntSushi/toml",
+      "github.com/albertocavalcante/bazel-cst-go",
+      "github.com/albertocavalcante/buck2-cst-go",
+      "github.com/albertocavalcante/cst-go",
+      "github.com/albertocavalcante/starlark-cst-go",
+      "github.com/albertocavalcante/starlark-format-go",
+      "github.com/albertocavalcante/starlark-refactor-go",
+      "github.com/bazel-contrib/buildtools/v10",
+      "github.com/pmezard/go-difflib",
+      "go.starlark.net => github.com/albertocavalcante/starlark-go-x"
+    ],
+    "skylint": [
+      "github.com/BurntSushi/toml",
+      "github.com/albertocavalcante/cst-go",
+      "github.com/albertocavalcante/sarif-go",
+      "github.com/albertocavalcante/starlark-cst-go",
+      "github.com/bazel-contrib/buildtools/v10",
+      "github.com/golang/protobuf",
+      "github.com/pmezard/go-difflib",
+      "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
+      "golang.org/x/sys",
+      "google.golang.org/protobuf"
+    ],
+    "skyls": [
+      "github.com/BurntSushi/toml",
+      "github.com/albertocavalcante/bazel-cst-go",
+      "github.com/albertocavalcante/buck2-cst-go",
+      "github.com/albertocavalcante/cst-go",
+      "github.com/albertocavalcante/starlark-cst-go",
+      "github.com/albertocavalcante/starlark-format-go",
+      "github.com/albertocavalcante/starlark-refactor-go",
+      "github.com/bazel-contrib/buildtools/v10",
+      "github.com/golang/protobuf",
+      "github.com/pmezard/go-difflib",
+      "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
+      "google.golang.org/protobuf"
+    ],
+    "skyquery": [
+      "github.com/albertocavalcante/cst-go",
+      "github.com/albertocavalcante/starlark-cst-go",
+      "github.com/bazel-contrib/buildtools/v10",
+      "go.starlark.net => github.com/albertocavalcante/starlark-go-x"
+    ],
+    "skyrepl": [
+      "github.com/chzyer/readline",
+      "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
+      "golang.org/x/sys",
+      "golang.org/x/term"
+    ],
+    "skytest": [
+      "github.com/BurntSushi/toml",
+      "github.com/fsnotify/fsnotify",
+      "github.com/pmezard/go-difflib",
+      "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
+      "golang.org/x/sys"
+    ]
   }
 }
