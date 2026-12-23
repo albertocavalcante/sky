@@ -47,7 +47,7 @@ func TestFunctionHoverInlineDescriptionsFlattenBlocks(t *testing.T) {
 	if !strings.Contains(got, "- `arg`:     &lt;script>alert(1)&lt;/script> text") {
 		t.Errorf("unsafe argument: %s", got)
 	}
-	if !strings.Contains(got, "**Returns:** ``` <script>alert(1)</script> ``` &lt;other>") {
+	if !strings.Contains(got, "**Returns:** &#96;&#96;&#96; &lt;script&gt;alert&#40;1)&lt;/script&gt; &#96;&#96;&#96; &lt;other>") {
 		t.Errorf("unsafe return: %s", got)
 	}
 }

@@ -177,7 +177,7 @@ func TestTableCellEscaping(t *testing.T) {
 			t.Errorf("row has %d unescaped pipes, want 3: %s", cells, r)
 		}
 	}
-	for _, want := range []string{`x \| y`, "`p\\|q`", "List&lt;T>", "&lt;name>", " & ", "\\`unbalanced"} {
+	for _, want := range []string{`x \| y`, "`p\\|q`", "List&lt;T>", "&lt;name>", " & ", "&#96;unbalanced"} {
 		if !strings.Contains(rows[0], want) {
 			t.Errorf("row missing %q: %s", want, rows[0])
 		}
@@ -193,7 +193,7 @@ func TestTableCellEscaping(t *testing.T) {
 func TestProseEscapesHTMLButKeepsCode(t *testing.T) {
 	src := "def f():\n    \"\"\"Takes <name> and `List<T>`.\n\n    Returns:\n        A <b>value</b>.\n    \"\"\"\n"
 	out := render(t, extract(t, src))
-	if !strings.Contains(out, "Takes &lt;name> and `List<T>`.") {
+	if !strings.Contains(out, "Takes &lt;name> and <code>List&lt;T&gt;</code>.") {
 		t.Errorf("summary:\n%s", out)
 	}
 	if !strings.Contains(out, "A &lt;b>value&lt;/b>.") {
@@ -261,24 +261,51 @@ func TestIndentedContinuationLinesAreEscaped(t *testing.T) {
 	}
 }
 
-func TestIndentedCodeBlockAfterBlankKept(t *testing.T) {
-	const in = "Intro\n\n    <raw> code\n\nMore"
-	if got := escapeBlock(in); got != in {
-		t.Errorf("code block escaped: %q", got)
+func TestBlocksStay(t *testing.T) {
+	for in, want := range map[string]string{
+		"Intro\n\n    code &\n\nMore":             "Intro\n\n    code &\n\nMore",
+		"Intro\n\n    <raw> code\n\nMore":         "Intro\n\n```\n<raw> code\n```\n\nMore",
+		"\t<raw>\n\n     ```\n    x\n  \n\nMore":  "````\n<raw>\n\n ```\nx\n````\n  \n\nMore",
+		"```\nx\n```\n    <raw> code":             "```\nx\n```\n```\n<raw> code\n```",
+		"a ```\n``` b ````\n\n```\n<b>\n```":      "a ```\n&#96;&#96;&#96; b &#96;&#96;&#96;&#96;\n\n```\n<b>\n```",
+		"[a `<]` b]: x":                           "[a <code>&lt;]</code> b]: x",       // no link definition
+		"`a<|b` | c\n---|---":                     "<code>a&lt;|b</code> | c\n---|---", // no table
+		"- a ```\n      ``` b ````":               "- a ```\n      &#96;&#96;&#96; b &#96;&#96;&#96;&#96;",
+		"- a ``` <b>\n  ```\n  <c>\n  ```":        "- a &#96;&#96;&#96; &lt;b>\n  &#96;&#96;&#96;\n  &lt;c>\n  &#96;&#96;&#96;",
+		"`[x](y) <`":                              "<code>[x]&#40;y) &lt;</code>", // no link
+		"~~~\r~~~\r<kbd>":                         "~~~\n~~~\n&lt;kbd>",
+		"x[^1]\n\n[^1]: a\n\n    b &lt;\nno code": "x[^1]\n\n[^1]: a\n\n```\nb &lt;\n```\nno code",
+	} {
+		if got := escapeBlock(in); got != want {
+			t.Errorf("escapeBlock(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestFencedCode(t *testing.T) {
+	for in, want := range map[string]string{
+		"```py\n<raw>\n```\n<b>":        "```py\n<raw>\n```\n&lt;b>",
+		"````\n```\n<raw>\n````\n<b>":   "````\n```\n<raw>\n````\n&lt;b>",
+		"```\nx\n```~\n<raw>\n```\n<b>": "````\nx\n```~\n<raw>\n````\n&lt;b>",
+		" ~~~py\n ~~~~~`\n<raw>":        " ~~~~~~~py\n ~~~~~`\n<raw>\n~~~~~~~",
+	} {
+		if got := escapeBlock(in); got != want {
+			t.Errorf("escapeBlock(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 
 func TestAutolinksAndURLsKept(t *testing.T) {
 	tests := []struct{ in, want string }{
-		{"see <https://example.com>.", "see <https://example.com>."},
-		{"mail <a.b@example.com>", "mail <a.b@example.com>"},
+		{"see <https://example.com>.", "see https://example.com."},
+		{"mail <a.b@example.com>", "mail a.b@example.com"},
 		{"https://e.com/?a=1&b=2 ok", "https://e.com/?a=1&b=2 ok"},
 		{"a & b", "a & b"},
 		{"&lt; and &#60; and &amp;", "&amp;lt; and &amp;#60; and &amp;amp;"},
 		{"<name> and <b>", "&lt;name> and &lt;b>"},
 	}
 	for _, tc := range tests {
-		if got := escapeInline(tc.in, false); got != tc.want {
+		if got := escapeInline(tc.in, false, htmlCode); got != tc.want {
 			t.Errorf("escapeInline(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -297,13 +324,13 @@ func TestSectionBodiesDedented(t *testing.T) {
 }
 
 func TestBackslashBeforePipeInCell(t *testing.T) {
-	if got, want := escapeInline(`a\|b`, true), `a\\\|b`; got != want {
+	if got, want := escapeInline(`a\|b`, true, htmlCode), `a\\\|b`; got != want {
 		t.Errorf("text: %q, want %q", got, want)
 	}
-	if got, want := escapeInline("`a\\|b`", true), "`a\\\\|b`"; got != want {
+	if got, want := escapeInline("`a\\|b`", true, htmlCode), "`a\\\\|b`"; got != want {
 		t.Errorf("code span: %q, want %q", got, want)
 	}
-	if got, want := escapeInline(`a|b`, true), `a\|b`; got != want {
+	if got, want := escapeInline(`a|b`, true, htmlCode), `a\|b`; got != want {
 		t.Errorf("plain: %q, want %q", got, want)
 	}
 }
@@ -320,8 +347,8 @@ func TestDuplicateFunctionAnchors(t *testing.T) {
 func TestAutolinkAllowList(t *testing.T) {
 	kept := []string{"<https://example.com>", "<HTTP://example.com/a?b=1&c=2>", "<mailto:a@b.co>", "<MailTo:a@b.co>", "<a.b@example.com>"}
 	for _, in := range kept {
-		if got := escapeInline(in, false); got != in {
-			t.Errorf("escapeInline(%q) = %q, want unchanged", in, got)
+		if got := escapeInline(in, false, htmlCode); got != strings.Trim(in, "<>") {
+			t.Errorf("escapeInline(%q) = %q, want the address", in, got)
 		}
 	}
 	escaped := map[string]string{
@@ -335,7 +362,7 @@ func TestAutolinkAllowList(t *testing.T) {
 		"<javascript:x@example.com>": "&lt;javascript:x@example.com>",
 	}
 	for in, want := range escaped {
-		if got := escapeInline(in, false); got != want {
+		if got := escapeInline(in, false, htmlCode); got != want {
 			t.Errorf("escapeInline(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -357,32 +384,71 @@ func TestFunctionNamedLikeFixedHeading(t *testing.T) {
 
 func TestBackslashEscapedMarkupStaysInert(t *testing.T) {
 	tests := []struct{ in, want string }{
-		{`a \<b> c`, `a \<b> c`},
-		{`R\&D`, `R\&D`},
-		{`\<script>alert(1)</script>`, `\<script>alert(1)&lt;/script>`},
+		{`a \<b> c`, `a &lt;b> c`},
+		{`R\&D`, `R&amp;D`},
+		{`\<script>alert(1)</script>`, `&lt;script>alert(1)&lt;/script>`},
 		{`\\<script>`, `\\&lt;script>`},
-		{`\\\<b>`, `\\\<b>`},
+		{`\\\<b>`, `\\&lt;b>`},
 	}
 	for _, tc := range tests {
-		if got := escapeInline(tc.in, false); got != tc.want {
+		if got := escapeInline(tc.in, false, htmlCode); got != tc.want {
 			t.Errorf("escapeInline(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }
 
 func TestBacktickEndsBareURL(t *testing.T) {
-	got := escapeInline("see https://e.com/a`b and more", false)
-	if want := "see https://e.com/a\\`b and more"; got != want {
+	got := escapeInline("see https://e.com/a`b and more", false, htmlCode)
+	if want := "see https://e.com/a&#96;b and more"; got != want {
 		t.Errorf("got %q, want %q", got, want)
-	}
-	if got := escapeInline("https://e.com/`x`", false); got != "https://e.com/`x`" {
-		t.Errorf("balanced span after URL: %q", got)
 	}
 }
 
-func TestIndentedCodeAfterFenceKept(t *testing.T) {
-	in := "```\nx\n```\n    <raw> code"
-	if got := escapeBlock(in); got != in {
-		t.Errorf("got %q", got)
+// Renderers see code spans in different places, so none has a "<" as it is.
+func TestCodeSpanWithHTML(t *testing.T) {
+	for in, want := range map[string][2]string{ // on the page and in an editor
+		"`List<T>`":            {"<code>List&lt;T&gt;</code>", "&#96;List&lt;T&gt;&#96;"},
+		"[a](b) ` *a* <\nb> `": {"<code>&#42;a&#42; &lt; b&gt;</code>", "&#96; &#42;a&#42; &lt; b&gt; &#96;"},
+		"``&lt; ` ``":          {"<code>&amp;lt; &#96; </code>", "&#96;&#96;&amp;lt; &#96; &#96;&#96;"},
+		"`a & b`, `[x](y)`":    {"`a & b`, `[x](y)`", "`a & b`, `[x](y)`"},
+		`http://x.io/\<kbd>`:   {"http://x.io/&lt;kbd>", "http://x.io/&lt;kbd>"},
+	} {
+		if page, hover := escapeInline(in, true, htmlCode), EscapeInlineMarkdown(in); !strings.HasSuffix(page, want[0]) || !strings.HasSuffix(hover, want[1]) {
+			t.Errorf("%q\n got %q, %q\nwant %q", in, page, hover, want)
+		}
+	}
+	out := render(t, extract(t, "def f(a = \"<b>\", c = 1):\n    \"\"\"S.\n\n    Args:\n        a: b\n        c: d\n    \"\"\"\n"))
+	if want := "(default: <code>&quot;&lt;b&gt;&quot;</code>)"; !strings.Contains(out, want) || !strings.Contains(out, "(default: `1`)") {
+		t.Errorf("no %q:\n%s", want, out)
+	}
+}
+
+func TestScriptLinksAreText(t *testing.T) {
+	for _, in := range []string{
+		"[a](javascript:alert(1))", "[a]( JavaScript:alert(1))", "![a](data:text/html,x)", "[a](vbscript:x)",
+		"[a](\u00a0javascript:x)", "[a](\ufeff\u2028 data:x)", "[a](\x01\u200bjavascript:x)",
+		`[a](javascript\:alert(1))`, "[a](\n> javascript:alert(1))", "[a]: javascript:alert(1)", "- [a]:\n  javascript:alert('<')",
+	} {
+		want := strings.NewReplacer("](", "]&#40;", "]:", "]&#58;", "'<'", "'&lt;'").Replace(in)
+		if got := escapeBlock(in); got != want {
+			t.Errorf("escapeBlock(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, in := range []string{
+		"[a](http://x.io)", "[a](mailto:a@b.co)", "[a](#top)", "[a](b.md)", "[a]: https://x.io", "- [a]:", "dict[str, int]", "x[a]: data",
+	} {
+		if got := escapeBlock(in); got != in {
+			t.Errorf("escapeBlock(%q) = %q, want it unchanged", in, got)
+		}
+	}
+}
+
+// The examples of #537 on the page, in a table cell and in prose.
+func TestURLsAndLinksOnThePage(t *testing.T) {
+	const text = "see http://x.io/`<kbd>x</kbd>` or [click](javascript:alert(1)) or [this](https://x.io)"
+	out := render(t, extract(t, "def f(a):\n    \"\"\""+text+"\n\n    Args:\n        a: "+text+"\n    \"\"\"\n"))
+	const want = "see http://x.io/<code>&lt;kbd&gt;x&lt;/kbd&gt;</code> or [click]&#40;javascript:alert(1)) or [this](https://x.io)"
+	if got := strings.Count(out, want); got != strings.Count(out, "see ") || got < 2 {
+		t.Errorf("%d times %q:\n%s", got, want, out)
 	}
 }
