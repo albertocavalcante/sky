@@ -1,0 +1,67 @@
+# Changelog
+
+What changes for people who use Sky. Internal work is only in the
+[commit history](https://github.com/albertocavalcante/sky/commits/main/). To get
+a release, see the
+[installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/).
+
+Sky is a pre-release: commands, flags and output can still change.
+
+## Unreleased
+
+### Better
+
+- **Releases:** every archive is run on its own system (Linux, macOS and Windows)
+  before it is published.
+
+## v0.1.0-rc.2 (2026-12-23)
+
+[Download](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.2) ·
+[All changes](https://github.com/albertocavalcante/sky/compare/v0.1.0-rc.1...v0.1.0-rc.2)
+
+### Changed
+
+- **Archives replace the bare binaries.** Every download now has the licences of
+  Sky and of the code inside it. `sky-<os>-<arch>` is one program with every tool,
+  and `sky-tools-<os>-<arch>` has one program for each tool.
+- **Plugin SDK:** needs Go 1.27 or later.
+
+### New
+
+- **`skycov` and `sky-ci`** are in the release.
+- **Buck2:** its files are formatted and checked with their own rules, including
+  type annotations and f-strings.
+- **Your own dialect:** describe the names of a Starlark host in a
+  [dialect file](https://albertocavalcante.github.io/sky/reference/dialect-files/),
+  for `skycheck`, `skylint` and the editor.
+- **`skycheck`:** reports syntax that Bazel rejects, and lets you set the severity
+  of messages.
+- **`skytest`:** loads files by label, and has stubs for host names in loaded
+  files.
+- **SARIF reports** from `skycheck` and `skylint`, for code scanning.
+
+### Better
+
+- **`skylint --fix` and `skyfmt`:** many fixes that keep comments and the meaning
+  of a file.
+- **`skylint`** does much less work on Bazel files. It now uses less CPU than
+  buildifier in our measurements.
+- **`skyls`:** many fixes to completion, hover, rename and go to definition.
+- **Plugins:** permissions for each run of a WASI plugin, safer installs, and
+  fixes for Windows.
+
+### Known limits
+
+- The files are not signed.
+- The Linux and Windows files were run only after the release was published. They
+  passed.
+- `skydoc`
+  [shows no docs for rules and providers](https://github.com/albertocavalcante/sky/issues/517).
+
+## Older releases
+
+- [v0.1.0-rc.1](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.1)
+  (2026-02-06): more of `skytest` (fixtures, parameters, markers, snapshots, mocks,
+  watch and parallel runs) and of the language server.
+- [v0.1.0-rc.0](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.0)
+  (2026-02-04): the first pre-release.
