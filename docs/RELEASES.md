@@ -4,8 +4,8 @@ Sky has published two pre-releases, `v0.1.0-rc.0` and `v0.1.0-rc.1`,
 with binaries and a `checksums.txt` file on their
 [GitHub Releases](https://github.com/albertocavalcante/sky/releases) pages. See
 the [installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/)
-for how to use them. The automated Snapshot workflow is separate: every other
-build is untagged and is identified by commit metadata:
+for how to use them. Every other build is a snapshot: it is untagged and is
+identified by commit metadata:
 
 ```text
 v0.0.0-YYYYMMDDHHMMSS-<commit12>
@@ -30,8 +30,8 @@ go build -trimpath -ldflags="-s -w ${ldflags}" -o dist/sky ./cmd/sky
 ## GitHub Artifacts
 
 The Snapshot workflow builds binaries for Linux, macOS, and Windows. It attaches
-artifacts to the workflow run. It does not create tags or GitHub Releases; the
-release candidates above were published outside it.
+artifacts to the workflow run. It does not create tags or publish GitHub
+Releases. It can draft a pre-release, described below.
 
 Each artifact also has two files. Keep them with the binaries when you pass them
 on:
@@ -42,6 +42,35 @@ on:
   a module has no licence, or one that is not accepted there. It does not find
   licences that are only in comments of source files. Code or data copied into
   Sky's own source has to be added to the tool by hand.
+
+## Publishing a pre-release
+
+1. Run the Snapshot workflow from `main` with `release` set to the new version,
+   for example `v0.1.0-rc.2`. It must not exist yet, not even as a draft: delete
+   the draft of a failed run before you retry.
+
+   ```bash
+   gh workflow run release.yml --ref main -f release=v0.1.0-rc.2
+   ```
+
+2. The binaries get that version, and the workflow creates a draft release that
+   only maintainers can see:
+
+   | File                    | Content                                      |
+   | ----------------------- | -------------------------------------------- |
+   | `sky-<os>-<arch>`       | One program, `sky`, with every tool          |
+   | `sky-tools-<os>-<arch>` | One program for each tool, such as `skylint` |
+   | `checksums.txt`         | SHA-256 of the archives                      |
+
+   The archives are `.tar.gz` files, and `.zip` files for Windows. Each has
+   `LICENSE` and `ThirdPartyNotices.txt`.
+   Release the current `main`. GitHub refuses the draft if workflow files differ
+   between the built commit and `main`; run the workflow again in that case.
+3. Download the archives from the draft and test them.
+4. Write the release notes and publish the draft. That creates the tag on the
+   commit that was built.
+5. Update the places that name the latest release: the installation guide and
+   release page of the website, `README.md`, `SECURITY.md` and this file.
 
 ## Running the Snapshot workflow
 

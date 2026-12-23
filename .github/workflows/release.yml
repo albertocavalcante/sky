@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - '.github/scripts/*snapshot*.sh'
+      - '.github/scripts/*package-release.sh'
   workflow_dispatch:
     inputs:
       ref:
@@ -12,6 +13,11 @@ on:
         required: false
         type: string
         default: "main"
+      release:
+        description: "Also draft this pre-release, for example v0.1.0-rc.2 (empty: snapshot only)"
+        required: false
+        type: string
+        default: ""
   push:
     branches:
       - main
@@ -23,7 +29,7 @@ permissions:
 # group is per commit (and per dispatch selection), so every push to main gets
 # its own run and only an identical request waits for, or replaces, a pending one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.sha, inputs.ref) }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}-{3}', github.event_name, github.sha, inputs.ref, inputs.release) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -51,6 +57,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash .github/scripts/test-snapshot-ref.sh
+      - run: bash .github/scripts/test-package-release.sh
 
   resolve:
     name: Resolve trusted snapshot
@@ -86,16 +93,26 @@ jobs:
         id: select
         env:
           INPUT_REF: ${{ inputs.ref }}
+          INPUT_RELEASE: ${{ inputs.release }}
         shell: bash
         run: |
+          if [[ -n "$INPUT_RELEASE" && ! "$INPUT_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            echo "::error::Release refused: use a version such as v0.1.0-rc.2"
+            exit 1
+          fi
           read_git() { GIT_GRAFT_FILE=/dev/null git --no-replace-objects -C "$GITHUB_WORKSPACE" -c core.hooksPath=/dev/null -c advice.graftFileDeprecated=false "$@"; }
           commit=$(.github/scripts/resolve-snapshot.sh "$GITHUB_WORKSPACE")
           commit_date=$(read_git show -s --format=%cI "$commit")
           timestamp=$(date -u -d "$commit_date" +%Y%m%d%H%M%S)
+          if [[ -n "$INPUT_RELEASE" ]] && read_git show-ref --verify --quiet "refs/tags/$INPUT_RELEASE"; then
+            echo "::error::Release refused: $INPUT_RELEASE exists"
+            exit 1
+          fi
+          version=${INPUT_RELEASE:-v0.0.0-$timestamp-${commit:0:12}}
           {
             printf 'commit=%s\n' "$commit"
             printf 'date=%s\n' "$commit_date"
-            printf 'version=v0.0.0-%s-%s\n' "$timestamp" "${commit:0:12}"
+            printf 'version=%s\n' "$version"
           } >>"$GITHUB_OUTPUT"
 
   build:
@@ -267,6 +284,41 @@ jobs:
           chmod -R u+w "$SNAPSHOT_SCRATCH"
           rm -rf -- "$SNAPSHOT_SCRATCH"
 
+  # The only job that can write to the repository. It never runs code from the
+  # selected commit; the binaries are data. A person publishes the draft.
+  draft:
+    name: Draft Release
+    if: inputs.release != ''
+    needs: [resolve, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: snapshots
+      - run: .github/scripts/package-release.sh snapshots release
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          COMMIT: ${{ needs.resolve.outputs.commit }}
+        run: |
+          # gh allows several drafts of one version, for example after a retry.
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release refused: $VERSION exists, perhaps as a draft; delete that draft first"
+            exit 1
+          fi
+          gh release create "$VERSION" release/* --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
+            --draft --prerelease --title "Sky $VERSION" \
+            --notes "Built from $COMMIT by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
   summary:
     name: Snapshot Summary
     runs-on: ubuntu-24.04
@@ -283,6 +335,6 @@ jobs:
         run: |
           {
             printf '## Snapshot\n\n- Version: %s\n- Commit: %s\n- Build result: %s\n' "$SNAPSHOT_VERSION" "$SNAPSHOT_COMMIT" "$BUILD_RESULT"
-            printf '\nNo tag or GitHub Release was created. Successful artifacts are attached to this run.\n'
+            printf '\nNo tag was created, and no GitHub Release was published. Successful artifacts are attached to this run.\n'
           } >>"$GITHUB_STEP_SUMMARY"
           test "$BUILD_RESULT" = success
