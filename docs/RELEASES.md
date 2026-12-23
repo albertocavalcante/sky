@@ -90,17 +90,19 @@ VERSION=v...
 
 ### 2. Draft
 
-Release the current `main`. GitHub refuses the draft if workflow files differ
-between the built commit and `main`; run the workflow again in that case.
+Release the current `main`; the workflow refuses an older commit. GitHub refuses the
+draft if workflow files differ between the built commit and `main`; run the workflow
+again in that case.
 
 ```bash
 gh workflow run release.yml --repo "$REPO" --ref main -f release="$VERSION"
 ```
 
 The binaries get that version. The workflow packs them, runs every archive on its
-own system (see [Testing the archives](#testing-the-archives)), and then creates a
-draft that only maintainers can see. There is no draft if a test fails. If a machine
-was the reason, run the failed job again; else fix it on `main` and start over.
+own system (see [Testing the archives](#testing-the-archives)), signs an
+[attestation](#attestations) for them, and then creates a draft that only maintainers
+can see. There is no draft if one of these steps fails. If a machine was the reason,
+run the failed job again; else fix it on `main` and start over.
 
 | File                    | Content                                      |
 | ----------------------- | -------------------------------------------- |
@@ -127,6 +129,15 @@ first. This deletes only a draft:
 
   ```bash
   gh release download "$VERSION" --repo "$REPO" --dir draft --clobber
+  ```
+
+- [ ] The attestation of every file is found and names the release workflow:
+
+  ```bash
+  for file in draft/*; do
+    gh attestation verify "$file" --repo "$REPO" \
+      --signer-workflow "$REPO/.github/workflows/release.yml" || echo "FAILED: $file"
+  done
   ```
 
 ### 4. Notes
@@ -227,6 +238,21 @@ gh workflow run test-release.yml --ref main -f version="$VERSION"
 # Test the archives for this machine. DIR has them and checksums.txt.
 .github/scripts/test-release.sh DIR darwin-arm64 "$VERSION"
 ```
+
+## Attestations
+
+The `attest` job of `release.yml` signs a statement for each file of a release: this
+workflow made it, in this repository, from this commit, on a runner of GitHub. The
+[installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/)
+shows how users check it.
+
+- **Only for releases.** A rehearsal signs nothing, so it does not test this job.
+- **Public and permanent.** The statement goes into a public log, also for a draft
+  that is deleted later.
+- **Keep the build on GitHub's runners.** The statement is only worth as much as the
+  machine that built the file. The job and the guide refuse other runners.
+- It says where a file comes from, not that it is safe. It does not replace the
+  signatures that macOS and Windows look for.
 
 ## Running the Snapshot workflow
 

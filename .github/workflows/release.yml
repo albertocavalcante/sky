@@ -103,6 +103,11 @@ jobs:
           fi
           read_git() { GIT_GRAFT_FILE=/dev/null git --no-replace-objects -C "$GITHUB_WORKSPACE" -c core.hooksPath=/dev/null -c advice.graftFileDeprecated=false "$@"; }
           commit=$(.github/scripts/resolve-snapshot.sh "$GITHUB_WORKSPACE")
+          # The attestation names the commit of this run as the source.
+          if [[ -n "$INPUT_RELEASE" && "$commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Release refused: release the current main, not an older commit"
+            exit 1
+          fi
           commit_date=$(read_git show -s --format=%cI "$commit")
           timestamp=$(date -u -d "$commit_date" +%Y%m%d%H%M%S)
           if [[ -n "$INPUT_RELEASE" ]] && read_git show-ref --verify --quiet "refs/tags/$INPUT_RELEASE"; then
@@ -331,12 +336,54 @@ jobs:
       artifact: release-archives
       checksums: ${{ needs.package.outputs.checksums }}
 
+  # Signs a statement that this workflow made these files from this commit, and
+  # puts it in a public log. The only job that can do so; it runs none of them.
+  attest:
+    name: Attest
+    if: inputs.release != ''
+    needs: [resolve, package, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-archives
+          path: release
+      # The same check as in the draft job, for the same reason.
+      - name: Require the files of the package job
+        working-directory: release
+        env:
+          CHECKSUMS: ${{ needs.package.outputs.checksums }}
+        run: |
+          echo "$CHECKSUMS  checksums.txt" | sha256sum -c -
+          sha256sum -c checksums.txt
+          expected=$( (echo checksums.txt; sed 's/^[0-9a-f]*  //' checksums.txt) | sort)
+          [[ $(find . -mindepth 1 -printf '%P\n' | sort) == "$expected" ]]
+      - id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*
+      - name: Verify what was signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          COMMIT: ${{ needs.resolve.outputs.commit }}
+        run: |
+          for file in release/*; do
+            gh attestation verify "$file" --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref refs/heads/main --source-digest "$COMMIT" --deny-self-hosted-runners
+          done
+
   # The only job that can write to the repository. It never runs code from the
   # selected commit; the binaries are data. A person publishes the draft.
   draft:
     name: Draft Release
     if: inputs.release != ''
-    needs: [resolve, package, test]
+    needs: [resolve, package, test, attest]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
