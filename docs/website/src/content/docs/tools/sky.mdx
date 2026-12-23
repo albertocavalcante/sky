@@ -30,14 +30,19 @@ A tool command can find its tool in four places. `sky` tries them in this order:
 For example:
 
 ```bash
-sky fmt -w file.star
+sky fmt file.star
 sky lint file.star
 sky check file.star
-sky test -r tests/
-sky doc lib.star
+sky doc file.star
+sky test -json tests/ | sky ci
 sky query 'defs(//...)'
 sky repl
 sky cov -format=text coverage.json
+sky ls
+
+sky plugin search formatter
+sky plugin install my-plugin
+sky plugin list
 ```
 
 `sky cov` and `sky ci` are newer than v0.1.0-rc.1; check the
