@@ -100,9 +100,10 @@ if (($UserPath -split ";") -notcontains "$HOME\bin") {
 The [Snapshot workflow](https://github.com/albertocavalcante/sky/actions/workflows/release.yml)
 builds the current protected `main` revision for Linux, macOS and Windows.
 Open a successful run, check its commit and download the artifact for your
-platform. The artifact includes the binaries and a platform-specific checksum
-file; verify it before installing. Artifacts expire after 30 days and GitHub
-may require sign-in to download them. A snapshot is a CI artifact, not a tagged
+platform. The artifact includes the binaries, their licences (`LICENSE` and
+`ThirdPartyNotices.txt`) and a platform-specific checksum file; verify it before
+installing. Artifacts expire after 30 days and GitHub may require sign-in to
+download them. A snapshot is a CI artifact, not a tagged
 release; like the release checksums, its checksum alone does not authenticate
 the publisher.
 

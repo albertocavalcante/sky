@@ -157,7 +157,9 @@ jobs:
           ref: ${{ github.sha }}
           path: .trusted
           fetch-depth: 1
-          sparse-checkout: .github/actions
+          sparse-checkout: |
+            .github/actions
+            tools/notices
           persist-credentials: false
       - name: Check out selected sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -233,6 +235,16 @@ jobs:
               -o "$SNAPSHOT_DIST/$tool-$SNAPSHOT_PLATFORM$SNAPSHOT_SUFFIX" \
               "./cmd/$tool"
           done
+
+      # Runs trusted code only; the binaries and the module cache are data.
+      - name: Add the licences of the code in the binaries
+        run: |
+          goroot=$(cd src && go env GOROOT)
+          cp .trusted/LICENSE "$SNAPSHOT_DIST/LICENSE"
+          cd .trusted
+          go run ./tools/notices -goroot "$goroot" -modcache "$GOMODCACHE" \
+            -o "$RUNNER_TEMP/ThirdPartyNotices.txt" "$SNAPSHOT_DIST"/*sky*"$SNAPSHOT_SUFFIX"
+          mv "$RUNNER_TEMP/ThirdPartyNotices.txt" "$SNAPSHOT_DIST/"
 
       - name: Create checksums
         run: |

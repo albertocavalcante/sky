@@ -33,6 +33,16 @@ The Snapshot workflow builds binaries for Linux, macOS, and Windows. It attaches
 artifacts to the workflow run. It does not create tags or GitHub Releases; the
 release candidates above were published outside it.
 
+Each artifact also has two files. Keep them with the binaries when you pass them
+on:
+
+- `LICENSE`: Sky's own licence.
+- `ThirdPartyNotices.txt`: the licences of the code inside the binaries.
+  `tools/notices` writes it from the modules recorded in them. The build fails if
+  a module has no licence, or one that is not accepted there. It does not find
+  licences that are only in comments of source files. Code or data copied into
+  Sky's own source has to be added to the tool by hand.
+
 ## Running the Snapshot workflow
 
 Run the Snapshot workflow from protected `main`. Leave `ref` as `main` to build
@@ -48,9 +58,10 @@ line, not that it was reviewed: the `main` ruleset requires a pull request but
 no approvals, administrators can bypass it, and rebase merges put every commit
 of a pull request on that line.
 
-The build job loads the auth and Go setup actions from the workflow's own
-commit, checked out to `.trusted/`, and checks the selected commit out into
-`src/` as sources only, so the selected commit cannot supply action code. The
+The build job loads the auth and Go setup actions and `tools/notices` from the
+workflow's own commit, checked out to `.trusted/`, and checks the selected commit
+out into `src/` as sources only, so the selected commit cannot supply code that
+the job runs. The
 two trees are siblings, workspaces are off (`GOWORK=off`), and the build stops
 unless Go uses `src/go.mod`. Builds run on GitHub-hosted runners with the Go
 build and module caches in a private scratch directory that is deleted

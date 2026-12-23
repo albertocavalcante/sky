@@ -1,0 +1,20 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+
+go_library(
+    name = "notices_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/albertocavalcante/sky/tools/notices",
+    visibility = ["//visibility:private"],
+)
+
+go_binary(
+    name = "notices",
+    embed = [":notices_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "notices_test",
+    srcs = ["main_test.go"],
+    embed = [":notices_lib"],
+)
