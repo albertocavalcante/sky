@@ -14,8 +14,8 @@ directly.
 
 > [!WARNING]
 > **Sky is pre-release software.** Commands, flags, output and configuration can
-> change without notice. The [published release](#install) is also much older than
-> `main`, which this page describes.
+> change without notice. This page describes `main`, which can be newer than the
+> [published release](#install).
 
 ## What it looks like
 

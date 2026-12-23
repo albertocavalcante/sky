@@ -1,6 +1,6 @@
 # Releases and Snapshots
 
-Sky has published three pre-releases, the latest is `v0.1.0-rc.2`. The binaries
+Sky has published three pre-releases. The latest is `v0.1.0-rc.2`. The binaries
 and a `checksums.txt` file are on their
 [GitHub Releases](https://github.com/albertocavalcante/sky/releases) pages. See
 the [installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/)
@@ -70,7 +70,8 @@ on:
 4. Write the release notes and publish the draft. That creates the tag on the
    commit that was built.
 5. Update the places that name the latest release: the installation guide and
-   release page of the website, `README.md`, `SECURITY.md` and this file.
+   release page of the website, the CI examples on its tool pages, `README.md`,
+   `SECURITY.md` and this file. `git grep 'v0\.1\.0-rc'` finds them.
 
 ## Running the Snapshot workflow
 

@@ -42,7 +42,7 @@ notes.
 ### macOS and Linux
 
 This example installs `sky` on Apple silicon. Change `ARCHIVE` for another
-platform, or for the separate tools. The `&&` chain installs only if the checksum
+platform, or to `sky-tools-darwin-arm64` for the separate tools. The `&&` chain installs only if the checksum
 check prints `OK`; do not continue if it does not.
 
 ```bash
@@ -181,7 +181,7 @@ Each prints its version, commit and build date. See the
 
 ## Coverage
 
-Coverage collection is experimental. Current source builds use the
-instrumented Starlark fork; see [Coverage Getting Started](/sky/coverage/getting-started/)
+Coverage collection is experimental. Sky uses an instrumented
+Starlark fork for it; see [Coverage Getting Started](/sky/coverage/getting-started/)
 for supported commands and attribution limits. The release has `skycov`,
 also as `sky cov`.
