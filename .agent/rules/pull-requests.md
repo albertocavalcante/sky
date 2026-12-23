@@ -38,7 +38,12 @@ A change is ready only when all of these hold. Do not open the PR before they do
    `just gazelle`. Never hand-edit `BUILD.bazel` without running Bazel.
 6. **User-visible behavior is documented.** Update `docs/`, command help text
    and READMEs when flags, output, exit codes or config keys change.
-7. **No unrelated changes.** No drive-by reformatting, no generated binaries,
+7. **`CHANGELOG.md` has an entry if users notice the change.** Write it by hand
+   under **Unreleased**, in the same PR, as one short point that says what
+   changes for them compared with the last release. A change that they do not
+   notice (tests, CI, refactoring, a fix for something not released yet) needs
+   none.
+8. **No unrelated changes.** No drive-by reformatting, no generated binaries,
    no local build output. Review `git diff --cached` before every commit.
 
 ## Scope
