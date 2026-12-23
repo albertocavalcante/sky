@@ -75,6 +75,7 @@ func names(buck2 string) ([]string, error) {
 	run := func(args ...string) ([]byte, error) {
 		cmd := exec.Command(buck2, args...)
 		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "HOME="+dir) // Buck2 keeps state in ~/.buck.
 		return cmd.CombinedOutput()
 	}
 	defer run("kill") // The daemon that the query starts.

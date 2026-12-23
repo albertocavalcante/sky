@@ -123,6 +123,8 @@ func (p provider) withCore(kind filekind.Kind) (builtins.Builtins, error) {
 	for _, m := range bundledModules {
 		known[m.Name] = true
 	}
+	// These exist, but new code should not use them: do not offer them.
+	known["proto_common_do_not_use"], known["py_internal"] = true, true
 	env, _ := (predeclared.Provider{}).Environment("bazel", kind)
 	for _, name := range env.Names {
 		if !known[name] {

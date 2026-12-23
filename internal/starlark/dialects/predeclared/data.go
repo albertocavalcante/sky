@@ -115,7 +115,8 @@ var buck2OtherNames = []string{
 	// In facebook/buck2 commit 588f3e828a606321a670492562b4f4c7697f2201, which is
 	// newer than the release that buck2Names comes from.
 	"ArtifactMetadata",
-	// Legacy: in release 2026-01-24, and removed before 2026-12-15.
+	// Legacy: in a build of commit 7e3d2cbc338b085ecdc236c5c326ab6bfd30eb17 of
+	// 2026-01-24, and removed before release 2026-12-15.
 	"PromiseArtifact", "implicit_package_symbol", "soft_error", "warning",
 }
 
