@@ -50,7 +50,7 @@ function setUp(extensionMode = 1): Setup {
     };
   });
   const ctx = new ExtensionContext(
-    { extensionMode } as vscode.ExtensionContext,
+    { extensionMode } as unknown as vscode.ExtensionContext,
     mocks.output as unknown as vscode.LogOutputChannel
   );
   createServer(ctx);

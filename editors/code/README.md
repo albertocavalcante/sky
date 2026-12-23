@@ -16,7 +16,7 @@ Starlark language support with formatting, linting, and analysis
 
 ### Build and install a VSIX
 
-From a clone of this repository, use Node.js 22 and pnpm to build the extension:
+From a clone of this repository, use Node.js 22.18 or later and pnpm to build the extension:
 
 ```bash
 cd editors/code

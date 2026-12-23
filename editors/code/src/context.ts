@@ -8,7 +8,7 @@ type ServerStatus = "starting" | "ready" | "error" | "stopped";
 export class ExtensionContext {
   readonly fileWatcher: vscode.FileSystemWatcher;
 
-  private readonly disposables: vscode.Disposable[] = [];
+  private readonly disposables: { dispose: () => unknown }[] = [];
   private readonly statusBarItem: vscode.StatusBarItem;
 
   constructor(
