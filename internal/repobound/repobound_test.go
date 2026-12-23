@@ -22,6 +22,17 @@ func TestCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Another name for the same file stands for the spellings that only some
+	// file systems accept.
+	alias := "worktree/alias"
+	if err := os.Link(at("worktree/.git"), at(alias)); err != nil {
+		t.Fatal(err)
+	}
+	// This one is the same directory on HFS+, and a missing one elsewhere.
+	zeroWidth := "repo/.g\u200cit"
+	_, err = os.Stat(at(zeroWidth))
+	hfs := err == nil
+
 	for _, tc := range []struct {
 		dir, path string
 		ok        bool
@@ -38,6 +49,8 @@ func TestCheck(t *testing.T) {
 		{"repo", "repo/a/.git/config", false},
 		{"worktree/a", "worktree/x", true},
 		{"worktree/a", "worktree/.git", false},
+		{"worktree/a", alias, false},
+		{"repo", zeroWidth + "/config", !hfs},
 		{"plain/a", "plain/a/x", true},
 		{"plain/a", "plain/x", false},
 	} {

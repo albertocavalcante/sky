@@ -433,8 +433,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	hadStaleReport := false
 	if effectiveCoverage {
 		if coverageOut == "" && cfg.Test.Coverage.Output != "" {
-			if err := checkConfigCoverageOutput(effectiveCoverageOut); err != nil {
-				cli.Writef(stderr, "skytest: test.coverage.output: %v; use -coverprofile to write there\n", err)
+			if err := checkConfigCoverageOutput(effectiveCoverageOut, configDir); err != nil {
+				cli.Writef(stderr, "skytest: test.coverage.output: %v\n", err)
 				return exitError
 			}
 		}
@@ -562,7 +562,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 // the working directory. The path from the config belongs to the repository, not
 // to the user, and skytest removes and replaces the file there. A link in the
 // last place is fine, because it is replaced and not followed.
-func checkConfigCoverageOutput(out string) error {
+//
+// If the config is in a repository below that one, for example with -config from
+// the parent directory of a clone, the file must be in the config's repository.
+func checkConfigCoverageOutput(out, configDir string) error {
 	wd, err := realPath(".")
 	if err != nil {
 		return err
@@ -571,7 +574,18 @@ func checkConfigCoverageOutput(out string) error {
 	if err != nil {
 		return err
 	}
-	return repobound.Around(wd).Check(filepath.Join(dir, filepath.Base(out)))
+	configDir, err = realPath(configDir)
+	if err != nil {
+		return err
+	}
+	bound := repobound.Around(wd)
+	if repo := repobound.Around(configDir); repo.Git && bound.Check(repo.Root) == nil {
+		bound = repo
+	}
+	if err := bound.Check(filepath.Join(dir, filepath.Base(out))); err != nil {
+		return fmt.Errorf("%w; use -coverprofile to write there", err)
+	}
+	return nil
 }
 
 // realPath returns the absolute path without symbolic links.

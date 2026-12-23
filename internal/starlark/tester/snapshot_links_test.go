@@ -106,6 +106,39 @@ func TestSnapshotFileLinkIsConfined(t *testing.T) {
 	}
 }
 
+// Bazel links the test and its baselines, file by file, into a directory that is
+// not in the repository. They can be compared there, but not changed.
+func TestSnapshotLinkedTogetherWithTest(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		update, ok  bool
+	}{
+		{"equal", "v", false, true},
+		{"equal with update", "v", true, true},
+		{"different", "w", false, false},
+		{"different with update", "w", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, runfiles, sm := snapshotRepo(t, tc.update)
+			const snap = "pkg/__snapshots__/a_test/test_a__n.snap"
+			for path, content := range map[string]string{"pkg/a_test.star": "", snap: `"v"`} {
+				writeTestFile(t, filepath.Join(repo, path), content)
+				if err := os.MkdirAll(filepath.Join(runfiles, filepath.Dir(path)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				symlink(t, filepath.Join(repo, path), filepath.Join(runfiles, path))
+			}
+			sm.SetContext(filepath.Join(runfiles, "pkg", "a_test.star"), "test_a")
+			if err := sm.Compare(starlark.String(tc.value), "n"); (err == nil) != tc.ok {
+				t.Errorf("err = %v, want ok = %v", err, tc.ok)
+			}
+			if b, _ := os.ReadFile(filepath.Join(repo, snap)); string(b) != `"v"` {
+				t.Errorf("baseline changed: %q", b)
+			}
+		})
+	}
+}
+
 // Links between the snapshots of one repository keep working.
 func TestSnapshotLinksInsideRepository(t *testing.T) {
 	t.Run("directory", func(t *testing.T) {

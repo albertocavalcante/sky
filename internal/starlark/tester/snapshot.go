@@ -158,8 +158,12 @@ func (sm *SnapshotManager) Compare(value starlark.Value, name string) error {
 	if err != nil {
 		return fmt.Errorf("resolve snapshot path %q: %w", snapPath, err)
 	}
-	if err := sm.checkSnapshotFile(key); err != nil {
-		return fmt.Errorf("snapshot %q: refusing to follow %s: %w", name, snapPath, err)
+	linkErr := sm.checkSnapshotFile(key)
+	if linkErr != nil {
+		linkErr = fmt.Errorf("snapshot %q: refusing to follow %s: %w", name, snapPath, linkErr)
+		if !sm.isLinkedWithTest(snapPath, key) {
+			return linkErr
+		}
 	}
 	if err := sm.claimPathLocked(snapPath, name, key); err != nil {
 		return err
@@ -194,6 +198,9 @@ func (sm *SnapshotManager) Compare(value starlark.Value, name string) error {
 
 	// Mismatch
 	if sm.UpdateMode {
+		if linkErr != nil {
+			return linkErr // readable, see isLinkedWithTest, but never written
+		}
 		// Update mode - write new snapshot
 		if err := sm.writeSnapshot(snapPath, serialized); err != nil {
 			return fmt.Errorf("failed to update snapshot %q: %w", name, err)
@@ -265,6 +272,21 @@ func (sm *SnapshotManager) checkSnapshotFile(real string) error {
 		return fmt.Errorf("%s is not a .snap file", real)
 	}
 	return nil
+}
+
+// isLinkedWithTest reports whether the test file is itself a link, and real is
+// the snapshot next to the file it leads to. Bazel lays out a test like this: it
+// links each file to the source tree, in directories outside any repository.
+func (sm *SnapshotManager) isLinkedWithTest(snapPath, real string) bool {
+	test, err := filepath.EvalSymlinks(sm.testFile)
+	if err != nil {
+		return false
+	}
+	if test, err = filepath.Abs(test); err != nil {
+		return false
+	}
+	source := SnapshotManager{testFile: test}
+	return filepath.Join(source.snapshotDir(), filepath.Base(snapPath)) == real
 }
 
 // canonicalSnapshotPath resolves the longest existing prefix, including parent

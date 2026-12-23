@@ -81,6 +81,11 @@ func TestConfigCoverageOutputStaysInRepository(t *testing.T) {
 		repo, outside := coverageRepo(t, "../outside/victim", ".")
 		refused(t, filepath.Join(outside, "victim"), "-config", filepath.Join(repo, "sky.toml"))
 	})
+	t.Run("config of a clone, from its parent directory", func(t *testing.T) {
+		repo, _ := coverageRepo(t, "victim", ".")
+		t.Chdir("..")
+		refused(t, filepath.Join(filepath.Dir(repo), "victim"), "-config", filepath.Join("repo", "sky.toml"))
+	})
 	t.Run("without git", func(t *testing.T) {
 		repo, outside := coverageRepo(t, "../outside/victim", ".")
 		if err := os.Remove(filepath.Join(repo, ".git")); err != nil {
@@ -127,6 +132,20 @@ func TestConfigCoverageOutputInsideRepository(t *testing.T) {
 		_, outside := coverageRepo(t, "../outside/refused", ".")
 		out := filepath.Join(outside, "cov.json")
 		written(t, out, "-coverprofile", out)
+	})
+	t.Run("shared config of another place", func(t *testing.T) {
+		repo, outside := coverageRepo(t, "unused", ".")
+		config := filepath.Join(outside, "ci.toml")
+		write(t, config, "[test.coverage]\nenabled = true\noutput = 'cov.json'\n")
+		written(t, filepath.Join(repo, "cov.json"), "-config", config)
+	})
+	// -coverprofile would not help here, so the message must not suggest it.
+	t.Run("missing directory", func(t *testing.T) {
+		coverageRepo(t, "missing/cov.json", ".")
+		code, _, stderr := runSkytest(t, "-r", ".")
+		if code != exitError || !strings.Contains(stderr, "missing") || strings.Contains(stderr, "-coverprofile") {
+			t.Errorf("exit = %d, stderr = %q", code, stderr)
+		}
 	})
 	t.Run("coverage off", func(t *testing.T) {
 		_, outside := coverageRepo(t, "../outside/victim", ".")
