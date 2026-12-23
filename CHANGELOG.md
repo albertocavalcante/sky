@@ -44,7 +44,7 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **`skylint --fix` and `skyfmt`:** many fixes that keep comments and the meaning
   of a file.
-- **`skylint`:** much less work on Bazel files; it now uses less CPU than
+- **`skylint`** does much less work on Bazel files. It now uses less CPU than
   buildifier in our measurements.
 - **`skyls`:** many fixes to completion, hover, rename and go to definition.
 - **Plugins:** permissions for each run of a WASI plugin, safer installs, and
@@ -53,6 +53,8 @@ Sky is a pre-release: commands, flags and output can still change.
 ### Known limits
 
 - The files are not signed.
+- The Linux and Windows files were run only after the release was published. They
+  passed.
 - `skydoc`
   [shows no docs for rules and providers](https://github.com/albertocavalcante/sky/issues/517).
 
