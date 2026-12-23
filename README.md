@@ -94,7 +94,7 @@ each one.
 ### `skycheck` or `skylint`?
 
 `skycheck` looks for undefined names, unused code and rejected syntax. `skylint`
-runs buildifier's warnings: style, deprecated APIs and some likely bugs, a few of
+runs buildifier's warnings: style, deprecated APIs and some likely bugs, many of
 which it can fix. They overlap on unused code. If you already run buildifier, you
 have most of `skylint`, so add `skycheck` first.
 
