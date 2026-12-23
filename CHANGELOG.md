@@ -18,6 +18,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **`skycheck` and the editor:** an unused name marked with `# @unused` or
   `# buildifier: disable=unused-variable` is no longer reported.
+- **`skycheck` and the editor:** know all the names that Buck2 gives to its files,
+  such as `regex`, `exec_group` and `bxl`, and `proto_common_do_not_use` and
+  `py_internal` in Bazel files. They were reported as undefined.
 - **Releases:** every archive is run on its own system (Linux, macOS and Windows)
   before it is published.
 - **Check who built a file:** releases have a signed statement from GitHub, starting

@@ -11,6 +11,7 @@ import (
 )
 
 //go:generate go run gen_native_rules.go
+// buck2_names.go needs a Buck2 binary: see gen_buck2_names.go.
 
 // Provider reports the environments of the bundled dialects.
 type Provider struct{}

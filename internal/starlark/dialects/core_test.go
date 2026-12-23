@@ -96,6 +96,12 @@ func TestBzlPredeclaredNamesAreOffered(t *testing.T) {
 			t.Errorf("missing %s", want)
 		}
 	}
+	// skycheck knows these, but completion must not suggest them.
+	for _, internal := range []string{"proto_common_do_not_use", "py_internal"} {
+		if slices.Contains(names(got), internal) {
+			t.Errorf("%s is offered", internal)
+		}
+	}
 }
 
 func TestBazelHostDocumentationWinsOverCore(t *testing.T) {

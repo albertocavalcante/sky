@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "predeclared",
     srcs = [
+        "buck2_names.go",
         "data.go",
         "environment.go",
         "native_rules.go",

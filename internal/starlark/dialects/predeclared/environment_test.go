@@ -34,8 +34,8 @@ func TestEnvironment(t *testing.T) {
 		},
 		{
 			file:      "defs.bzl",
-			defined:   []string{"rule", "attr", "provider", "struct", "depset", "select", "native", "aspect", "macro", "repository_rule", "module_extension", "tag_class", "transition", "Label", "visibility", "json", "proto", "DefaultInfo", "OutputGroupInfo", "CcInfo", "CcSharedLibraryInfo", "JavaInfo", "AnalysisFailureInfo", "config_common", "platform_common", "testing"},
-			undefined: []string{"glob", "package", "cc_library", "http_archive", "local_repository", "module", "bazel_dep", "ToolchainInfo", "py_internal", "proto_common_do_not_use", "strcut"},
+			defined:   []string{"rule", "attr", "provider", "struct", "depset", "select", "native", "aspect", "macro", "repository_rule", "module_extension", "tag_class", "transition", "Label", "visibility", "json", "proto", "DefaultInfo", "OutputGroupInfo", "CcInfo", "CcSharedLibraryInfo", "JavaInfo", "AnalysisFailureInfo", "config_common", "platform_common", "testing", "py_internal", "proto_common_do_not_use"},
+			undefined: []string{"glob", "package", "cc_library", "http_archive", "local_repository", "module", "bazel_dep", "ToolchainInfo", "providers", "build_options", "strcut"},
 			openness:  builtins.Open,
 		},
 		{
@@ -213,40 +213,47 @@ func TestBuck2PreludeSnapshot(t *testing.T) {
 	}
 }
 
-// No file name gives Buck2's .bzl environment, so the user has to choose it. The
-// names of its types must not reach BUCK files, whose findings would change without
-// a choice. A .bxl file needs them for its type annotations.
-func TestBuck2ExtensionFiles(t *testing.T) {
-	opts := checker.OptionsFor(Provider{}, "buck2", filekind.KindBzl)
-	c := checker.New(opts)
-	for _, name := range []string{"attrs", "record", "field", "read_config", "native", "Artifact", "AnalysisContext", "Dependency", "bytes", "ord"} {
-		if diags := check(t, c, "defs.bzl", "_x = "+name+"\n"); len(diags) != 0 {
-			t.Errorf("%s should be predeclared, got %v", name, diags)
+// Buck2 gives every kind of file the same names. Only BUCK files also have the
+// rules of the prelude.
+func TestBuck2Names(t *testing.T) {
+	names := []string{
+		// Issue #667.
+		"DefaultExecGroup", "__buck2_builtins__", "__internal__", "assembled_dir", "bxl",
+		"call_stack_frame", "deprecation", "exec_group", "namespace", "regex",
+		// Older and newer releases than the one that the list comes from.
+		"ArtifactMetadata", "PromiseArtifact", "soft_error", "warning",
+		"AnalysisContext", "Artifact", "Dependency", "attrs", "bxl_main", "bytes", "field",
+		"native", "ord", "read_config", "record",
+	}
+	for _, kind := range []filekind.Kind{filekind.KindBUCK, filekind.KindBzl, filekind.KindBzlBuck} {
+		c := checker.New(checker.OptionsFor(Provider{}, "buck2", kind))
+		for _, name := range names {
+			if diags := check(t, c, "f", "_x = "+name+"\n"); len(diags) != 0 {
+				t.Errorf("%s: %s should be predeclared, got %v", kind, name, diags)
+			}
+		}
+		for _, name := range []string{"attr", "depset", "atrs", "Artefact", "regexp"} {
+			if diags := check(t, c, "f", "_x = "+name+"\n"); len(diags) != 1 {
+				t.Errorf("%s: %s should be reported once, got %v", kind, name, diags)
+			}
 		}
 	}
-	for _, name := range []string{"attr", "depset", "atrs", "Artefact", "cxx_library", "bxl_main"} {
-		diags := check(t, c, "defs.bzl", "_x = "+name+"\n")
-		if len(diags) != 1 || diags[0].Code != "unknown-name" || diags[0].Severity != checker.SeverityWarning {
-			t.Errorf("%s should be an unknown name, got %v", name, diags)
+	for _, name := range buck2OtherNames {
+		if slices.Contains(buck2Names, name) {
+			t.Errorf("%s is in the generated list too: remove it from buck2OtherNames", name)
 		}
+	}
+}
+
+// No file name gives Buck2's .bzl environment, so the user has to choose it.
+func TestBuck2ExtensionFiles(t *testing.T) {
+	c := checker.New(checker.OptionsFor(Provider{}, "buck2", filekind.KindBzl))
+	diags := check(t, c, "defs.bzl", "_x = cxx_library\n")
+	if len(diags) != 1 || diags[0].Code != "unknown-name" || diags[0].Severity != checker.SeverityWarning {
+		t.Errorf("a rule of the prelude should be an unknown name, got %v", diags)
 	}
 	// Bazel rejects both statements.
 	if diags := check(t, c, "defs.bzl", "X = b\"a\"\nload(\"//a:b.bzl\", \"y\")\nZ = y\n"); len(diags) != 0 {
 		t.Errorf("Buck2 syntax is reported: %v", diags)
-	}
-	// Update the count with the list. It catches a name that is lost by accident.
-	if len(buck2Types) != 65 || !slices.IsSorted(buck2Types) {
-		t.Errorf("%d types, want 65 sorted ones", len(buck2Types))
-	}
-	for _, name := range buck2Types {
-		if slices.Contains(buck2Globals, name) {
-			t.Errorf("%s is listed twice", name)
-		}
-		if env, _ := (Provider{}).Environment("buck2", filekind.KindBUCK); slices.Contains(env.Names, name) {
-			t.Errorf("%s leaked to BUCK files", name)
-		}
-		if env, _ := (Provider{}).Environment("buck2", filekind.KindBzlBuck); !slices.Contains(env.Names, name) {
-			t.Errorf("%s is missing in .bxl files", name)
-		}
 	}
 }
