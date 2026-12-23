@@ -42,38 +42,146 @@ on:
   licences that are only in comments of source files. Code or data copied into
   Sky's own source has to be added to the tool by hand.
 
-## Publishing a pre-release
+## Releasing
 
-1. Run the Snapshot workflow from `main` with `release` set to the new version,
-   such as `v<major>.<minor>.<patch>-rc.<number>`. It must not exist yet, not even as a draft: delete
-   the draft of a failed run before you retry.
+Follow the steps in this order. **Only the owner decides to publish, to delete a
+release or to change a published one**; the rest anyone with write access can do.
 
-   ```bash
-   gh workflow run release.yml --ref main -f release="$VERSION"
-   ```
+```mermaid
+flowchart LR
+  B[1 Before] --> D[2 Draft] --> T[3 Test] --> N[4 Notes] --> P[5 Publish]
+  P --> W[6 Docs] --> C[7 Check]
+  T -->|problem| F[fix on main] --> B
+  C -->|problem| X[bad release]
+```
 
-2. The binaries get that version. The workflow packs them, runs every archive on
-   its own system (see [Testing the archives](#testing-the-archives)) and then
-   creates a draft release that only maintainers can see. There is no draft if a
-   test fails:
+The commands use these variables. Versions look like
+`v<major>.<minor>.<patch>-rc.<number>`; the workflow refuses others.
 
-   | File                    | Content                                      |
-   | ----------------------- | -------------------------------------------- |
-   | `sky-<os>-<arch>`       | One program, `sky`, with every tool          |
-   | `sky-tools-<os>-<arch>` | One program for each tool, such as `skylint` |
-   | `checksums.txt`         | SHA-256 of the archives                      |
+```bash
+REPO=albertocavalcante/sky
+VERSION=v...
+```
 
-   The archives are `.tar.gz` files, and `.zip` files for Windows. Each has
-   `LICENSE` and `ThirdPartyNotices.txt`.
-   Release the current `main`. GitHub refuses the draft if workflow files differ
-   between the built commit and `main`; run the workflow again in that case.
-3. Read the results of the test jobs, and try the archive for your own system.
-4. Write the release notes and publish the draft. That creates the tag on the
-   commit that was built.
-5. Put the new version in `docs/website/latest-release.json`. The website shows it
-   everywhere. Its checks fail for a pre-release version, or a link to a release of
-   Sky, that is written into any other page, except `CHANGELOG.md` and
-   `docs/archive`.
+### 1. Before
+
+- [ ] CI of the last commit on `main` is green, and no
+      [open issue](https://github.com/albertocavalcante/sky/issues) has to be fixed
+      first.
+- [ ] A rehearsal passes. It builds, packs and tests `main`, and drafts nothing:
+
+  ```bash
+  gh workflow run release.yml --repo "$REPO" --ref main
+  ```
+
+- [ ] `CHANGELOG.md` is complete. Read the commits since the last release for what
+      users notice and nobody wrote down. Then rename **Unreleased** to
+      `<version> (<date>)`, add the download and comparison links as in the older
+      entries, and put a new, empty **Unreleased** above it. Merge that.
+
+### 2. Draft
+
+Release the current `main`. GitHub refuses the draft if workflow files differ
+between the built commit and `main`; run the workflow again in that case.
+
+```bash
+gh workflow run release.yml --repo "$REPO" --ref main -f release="$VERSION"
+```
+
+The binaries get that version. The workflow packs them, runs every archive on its
+own system (see [Testing the archives](#testing-the-archives)), and then creates a
+draft that only maintainers can see. There is no draft if a test fails. If a machine
+was the reason, run the failed job again; else fix it on `main` and start over.
+
+| File                    | Content                                      |
+| ----------------------- | -------------------------------------------- |
+| `sky-<os>-<arch>`       | One program, `sky`, with every tool          |
+| `sky-tools-<os>-<arch>` | One program for each tool, such as `skylint` |
+| `checksums.txt`         | SHA-256 of the archives                      |
+
+The archives are `.tar.gz` files, and `.zip` files for Windows. Each has `LICENSE`
+and `ThirdPartyNotices.txt`.
+
+The version must not exist yet, not even as a draft. To retry, delete the old draft
+first. Look at what you delete: this command must print `true`.
+
+```bash
+gh release view "$VERSION" --repo "$REPO" --json isDraft --jq .isDraft
+gh release delete "$VERSION" --repo "$REPO"
+```
+
+### 3. Test
+
+- [ ] The five test jobs of the run passed.
+- [ ] Download the archive for your own system from the draft, and use it on a real
+      project: format, lint, run the tests, open a file in the editor.
+
+  ```bash
+  gh release download "$VERSION" --repo "$REPO" --dir draft
+  ```
+
+### 4. Notes
+
+Start from the entry in the changelog:
+
+```bash
+awk -v entry="## $VERSION " 'index($0, entry) == 1 { on = 1; next } /^## / { on = 0 } on' \
+  CHANGELOG.md >notes.md
+```
+
+Put above it a warning that this is a pre-release, the table of archives, and a link
+to the [installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/).
+Keep it short, and say what was not tested. The notes of the last release show the
+form. Then:
+
+```bash
+gh release edit "$VERSION" --repo "$REPO" --notes-file notes.md
+```
+
+### 5. Publish
+
+Needs the yes of the owner for this version. Publishing creates the tag on the
+commit that was built.
+
+```bash
+gh release edit "$VERSION" --repo "$REPO" --draft=false
+```
+
+### 6. Docs
+
+- [ ] Put the version in `docs/website/latest-release.json` and merge that. The
+      website shows it everywhere, and the pull request runs the published files on
+      every system. The checks of the website fail for a version of Sky that is
+      written into any other page, except `CHANGELOG.md` and `docs/archive`.
+- [ ] If names or commands changed, change the installation guide in the same pull
+      request.
+
+### 7. Check
+
+- [ ] The release is a pre-release, has 11 files, and its tag is the built commit:
+
+  ```bash
+  gh release view "$VERSION" --repo "$REPO" --json isPrerelease,assets --jq '.isPrerelease, (.assets | length)'
+  gh api "repos/$REPO/commits/$VERSION" --jq .sha
+  ```
+
+- [ ] The [installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/)
+      shows the new version, and its commands work on your machine.
+
+### A bad release
+
+Never replace a file of a published release and never move its tag: people may have
+the old file, and its checksum would look like an attack. Publish a new version.
+
+| Problem                                          | What to do                                                                                                                                                     |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Found in the draft                               | Delete the draft, fix `main`, start again with the same version                                                                                                |
+| A tool is broken after publishing                | Say so at the top of the notes, with what to use instead. Put the last good version back in `latest-release.json`. Fix `main` and release the next number      |
+| It can harm users: data loss, a leak, a bad file | Ask the owner at once whether to delete the release. Its files are then gone, but copies stay with everyone who has them. Follow [SECURITY.md](../SECURITY.md) |
+| Only the notes or the docs are wrong             | Ask the owner, then correct the notes; the files stay as they are                                                                                              |
+
+Afterwards, write a test in `.github/scripts/test-release.sh` that would have found
+it, if one is possible.
 
 ## Testing the archives
 
