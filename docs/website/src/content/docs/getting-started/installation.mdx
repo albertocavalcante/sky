@@ -78,6 +78,8 @@ This example installs `sky`. The script stops with an error if the hash does not
 match the one in `checksums.txt`.
 
 ```powershell
+# Without this, Windows PowerShell 5.1 is very slow.
+$ProgressPreference = "SilentlyContinue"
 $Archive = "sky-windows-amd64"
 $Base = "https://github.com/albertocavalcante/sky/releases/download/LATEST_RELEASE"
 Invoke-WebRequest "$Base/$Archive.zip" -OutFile "$Archive.zip"
