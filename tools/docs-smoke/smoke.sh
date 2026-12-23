@@ -14,22 +14,21 @@ require_example() {
     exit 1
   fi
 }
-require_example README.md 'sky ls'
+require_example docs/website/src/content/docs/tools/sky.mdx 'sky ls'
 require_example docs/website/src/content/docs/lsp/index.mdx 'skyls --version'
 require_example docs/website/src/content/docs/tools/skytest.mdx 'skytest -r -watch -affected-only tests/'
-require_example README.md 'sky fmt file.star'
-require_example README.md 'sky lint file.star'
-require_example README.md 'sky check file.star'
-require_example README.md 'sky doc file.star'
-require_example README.md 'sky test -json tests/ | sky ci'
-require_example README.md 'sky plugin install my-plugin'
-require_example README.md 'sky plugin list'
-require_example README.md 'sky plugin search formatter'
+require_example docs/website/src/content/docs/tools/sky.mdx 'sky fmt file.star'
+require_example docs/website/src/content/docs/tools/sky.mdx 'sky lint file.star'
+require_example docs/website/src/content/docs/tools/sky.mdx 'sky check file.star'
+require_example docs/website/src/content/docs/tools/sky.mdx 'sky doc file.star'
+require_example docs/website/src/content/docs/tools/sky.mdx 'sky test -json tests/ | sky ci'
+require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin install my-plugin'
+require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin list'
+require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin search formatter'
 require_example docs/website/src/content/docs/plugins/publishing.mdx 'sky plugin marketplace add my-org https://plugins.example.com/index.json'
-require_example README.md 'skyfmt -w file.star'
-require_example README.md 'skylint file.star'
-require_example README.md 'skycheck file.star'
-require_example README.md 'skydoc -format json file.star'
+require_example README.md 'skycheck image.bzl'
+require_example README.md 'skytest -v -coverage -coverprofile cov.json .'
+require_example README.md 'skycov cov.json'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -w .'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt --check .'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -d lib.bzl'
@@ -152,6 +151,36 @@ grep -Fq '"completionProvider":' "$task_tmp/stdout"
 grep -Fq '"id":2,"result":null' "$task_tmp/stdout"
 expect_exit 0 skyls --version
 grep -Fq 'skyls' "$task_tmp/stdout"
+
+# The README's example: skycheck finds the typo; once fixed, the test passes and
+# coverage names the line that never ran.
+mkdir readme
+(
+  cd readme
+  for name in image.bzl image_test.star; do
+    awk -v first="# $name" '
+      $0 == "```" { copy = 0 }
+      previous == "```python" && $0 == first { copy = 1 }
+      copy { print }
+      { previous = $0 }
+    ' "$repo/README.md" >"$name"
+    [[ -s $name ]]
+  done
+  expect_exit 2 skycheck image.bzl
+  finding=$(grep -F 'image.bzl:' "$task_tmp/stdout" "$task_tmp/stderr" -h)
+  grep -Fxq -- "$finding" "$repo/README.md"
+  sed 's/tga/tag/' image.bzl >fixed.bzl
+  mv fixed.bzl image.bzl
+  expect_exit 0 skycheck image.bzl
+  expect_exit 0 skytest -v -coverage -coverprofile cov.json .
+  grep -Fxq 'PASS  test_default_tag' "$task_tmp/stdout"
+  expect_exit 0 skycov cov.json
+  total=$(grep -F 'Total:' "$task_tmp/stdout")
+  grep -Fxq -- "$total" "$repo/README.md"
+  expect_exit 0 skycov -v cov.json
+  grep -Eq 'Missing: 5$' "$task_tmp/stdout"
+)
+rm -r readme
 
 expect_exit 0 sky fmt file.star
 grep -Fq 'def answer()' "$task_tmp/stdout"

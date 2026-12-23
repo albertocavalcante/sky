@@ -6,7 +6,8 @@ fixtures directly from their fenced blocks, and runs selected command lines
 checked against their source pages. It uses a private temporary workspace and
 removes it on exit. Private module dependencies must already be accessible.
 
-The gate covers the README wrapper and standalone examples; quick-start
+The gate covers the README example, whose files and output it checks; the
+`sky` wrapper and standalone examples; quick-start
 formatting, linting, and prelude tests; representative query definitions,
 loads, calls and filtering; Markdown and JSON documentation; expression mode
 in the REPL, including preload, environment and piped input; query workspace,
