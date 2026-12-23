@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release.yml'
+      - '.github/workflows/test-release.yml'
       - '.github/scripts/*snapshot*.sh'
       - '.github/scripts/*package-release.sh'
   workflow_dispatch:
@@ -14,7 +15,7 @@ on:
         type: string
         default: "main"
       release:
-        description: "Also draft this pre-release, for example v0.1.0-rc.2 (empty: snapshot only)"
+        description: "Also draft this pre-release, for example v0.1.0-rc.2 (empty: pack and test a snapshot, no draft)"
         required: false
         type: string
         default: ""
@@ -284,16 +285,18 @@ jobs:
           chmod -R u+w "$SNAPSHOT_SCRATCH"
           rm -rf -- "$SNAPSHOT_SCRATCH"
 
-  # The only job that can write to the repository. It never runs code from the
-  # selected commit; the binaries are data. A person publishes the draft.
-  draft:
-    name: Draft Release
-    if: inputs.release != ''
+  # Packs the archives of a release. A manual run without `release` packs and
+  # tests a snapshot in the same way, and stops before the draft.
+  package:
+    name: Package
+    if: github.event_name == 'workflow_dispatch'
     needs: [resolve, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      checksums: ${{ steps.package.outputs.checksums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -303,7 +306,57 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: snapshots
-      - run: .github/scripts/package-release.sh snapshots release
+          pattern: sky-*
+      - id: package
+        run: |
+          .github/scripts/package-release.sh snapshots release
+          checksums=$(sha256sum release/checksums.txt)
+          echo "checksums=${checksums%% *}" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-archives
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The only jobs that run the programs. They have no secrets and cannot write.
+  test:
+    name: Test
+    needs: [resolve, package]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test-release.yml
+    with:
+      version: ${{ needs.resolve.outputs.version }}
+      artifact: release-archives
+      checksums: ${{ needs.package.outputs.checksums }}
+
+  # The only job that can write to the repository. It never runs code from the
+  # selected commit; the binaries are data. A person publishes the draft.
+  draft:
+    name: Draft Release
+    if: inputs.release != ''
+    needs: [resolve, package, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-archives
+          path: release
+      # A program that ran in a test job could have replaced the artifact. The
+      # checksum comes from the package job, which ran before the tests.
+      - name: Require the files of the package job
+        working-directory: release
+        env:
+          CHECKSUMS: ${{ needs.package.outputs.checksums }}
+        run: |
+          echo "$CHECKSUMS  checksums.txt" | sha256sum -c -
+          sha256sum -c checksums.txt
+          expected=$( (echo checksums.txt; sed 's/^[0-9a-f]*  //' checksums.txt) | sort)
+          [[ $(find . -mindepth 1 -printf '%P\n' | sort) == "$expected" ]]
       - name: Create the draft
         env:
           GH_TOKEN: ${{ github.token }}

@@ -53,8 +53,10 @@ on:
    gh workflow run release.yml --ref main -f release=v0.1.0-rc.2
    ```
 
-2. The binaries get that version, and the workflow creates a draft release that
-   only maintainers can see:
+2. The binaries get that version. The workflow packs them, runs every archive on
+   its own system (see [Testing the archives](#testing-the-archives)) and then
+   creates a draft release that only maintainers can see. There is no draft if a
+   test fails:
 
    | File                    | Content                                      |
    | ----------------------- | -------------------------------------------- |
@@ -66,12 +68,38 @@ on:
    `LICENSE` and `ThirdPartyNotices.txt`.
    Release the current `main`. GitHub refuses the draft if workflow files differ
    between the built commit and `main`; run the workflow again in that case.
-3. Download the archives from the draft and test them.
+3. Read the results of the test jobs, and try the archive for your own system.
 4. Write the release notes and publish the draft. That creates the tag on the
    commit that was built.
 5. Update the places that name the latest release: the installation guide and
    release page of the website, the CI examples on its tool pages, `README.md`,
    `SECURITY.md` and this file. `git grep 'v0\.1\.0-rc'` finds them.
+
+## Testing the archives
+
+`.github/workflows/test-release.yml` runs both archives of each platform on a
+machine of that platform: Linux and macOS on amd64 and arm64, and Windows. For
+each one, `.github/scripts/test-release.sh` checks:
+
+- the checksum, the licences and the version
+- every tool on a small project, and that `skyls` starts and shuts down
+- the install commands of the installation guide, in PowerShell 5.1 and 7 on
+  Windows. The test takes them from the page. It changes the address, the archive
+  name and, on Linux, the checksum program, as the guide says.
+
+These jobs run the new programs, so they have no secrets and cannot write. The
+draft job checks that it uploads the same files that were packed before the tests.
+
+```bash
+# Rehearse a release: build, pack and test main, without a draft.
+gh workflow run release.yml --ref main
+
+# Test a published release again.
+gh workflow run test-release.yml --ref main -f version=v0.1.0-rc.2
+
+# Test the archives for this machine. DIR has them and checksums.txt.
+.github/scripts/test-release.sh DIR darwin-arm64 v0.1.0-rc.2
+```
 
 ## Running the Snapshot workflow
 
