@@ -148,7 +148,7 @@ skytest -coverage -r tests/
 skytest -coverage -r -coverprofile coverage.json tests/
 ```
 
-The `-coverprofile` flag overrides the configured output path. The default path is `coverage.json`. Both are relative to the current directory. A configured path must be inside the Git repository of the current directory, and not in `.git`. Outside a Git repository it must be inside the current directory. If you name a config in a repository below that, the path must be inside that repository. Otherwise skytest exits with code 2. To write the report anywhere else, use `-coverprofile`. Set the collection threshold in config, or check a saved profile with `skycov -min`.
+The `-coverprofile` flag overrides the configured output path. The default path is `coverage.json`. Both are relative to the current directory. Set the collection threshold in config, or check a saved profile with `skycov -min`.
 
 ## Output Format Selection
 

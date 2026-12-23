@@ -127,12 +127,6 @@ next to the test file. The first run creates a missing baseline. A later mismatc
 fails the test with a diff, and `skytest -u` replaces the baseline. Two names that
 map to one file are an error.
 
-A symbolic link in the baseline's path must lead to a `.snap` file inside the same
-Git repository, and not into `.git`. Outside a Git repository it must stay in the
-directory of the test file. Otherwise the test fails, and nothing is read or written.
-If the test file is itself a link, as in a Bazel sandbox, the baseline next to the
-original test file is also read, but never created or changed.
-
 Whole-number floats in snapshots include a decimal point (for example, `2.0`) so
 they differ from integers. Existing baselines containing whole floats must be
 updated with `skytest -u`.
