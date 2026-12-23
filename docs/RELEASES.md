@@ -1,8 +1,7 @@
 # Releases and Snapshots
 
-Sky has published three pre-releases. The latest is `v0.1.0-rc.2`. The binaries
-and a `checksums.txt` file are on their
-[GitHub Releases](https://github.com/albertocavalcante/sky/releases) pages. See
+Sky has published pre-releases. The binaries and a `checksums.txt` file are on
+their [GitHub Releases](https://github.com/albertocavalcante/sky/releases) pages. See
 the [installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/)
 for how to use them. Every other build is a snapshot: it is untagged and is
 identified by commit metadata:
@@ -46,11 +45,11 @@ on:
 ## Publishing a pre-release
 
 1. Run the Snapshot workflow from `main` with `release` set to the new version,
-   for example `v0.1.0-rc.2`. It must not exist yet, not even as a draft: delete
+   such as `v<major>.<minor>.<patch>-rc.<number>`. It must not exist yet, not even as a draft: delete
    the draft of a failed run before you retry.
 
    ```bash
-   gh workflow run release.yml --ref main -f release=v0.1.0-rc.2
+   gh workflow run release.yml --ref main -f release="$VERSION"
    ```
 
 2. The binaries get that version. The workflow packs them, runs every archive on
@@ -71,9 +70,9 @@ on:
 3. Read the results of the test jobs, and try the archive for your own system.
 4. Write the release notes and publish the draft. That creates the tag on the
    commit that was built.
-5. Update the places that name the latest release: the installation guide and
-   release page of the website, the CI examples on its tool pages, `README.md`,
-   `SECURITY.md` and this file. `git grep 'v0\.1\.0-rc'` finds them.
+5. Put the new version in `docs/website/latest-release.json`. The website shows it
+   everywhere, and its checks fail for a version of Sky that is written into any
+   other page, except `CHANGELOG.md` and `docs/archive`.
 
 ## Testing the archives
 
@@ -95,10 +94,10 @@ draft job checks that it uploads the same files that were packed before the test
 gh workflow run release.yml --ref main
 
 # Test a published release again.
-gh workflow run test-release.yml --ref main -f version=v0.1.0-rc.2
+gh workflow run test-release.yml --ref main -f version="$VERSION"
 
 # Test the archives for this machine. DIR has them and checksums.txt.
-.github/scripts/test-release.sh DIR darwin-arm64 v0.1.0-rc.2
+.github/scripts/test-release.sh DIR darwin-arm64 "$VERSION"
 ```
 
 ## Running the Snapshot workflow

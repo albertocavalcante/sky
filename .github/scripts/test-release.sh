@@ -138,11 +138,17 @@ test_guide() {
   urls=$(grep -o 'https://[^" ]*/releases/download/[^" ]*' "$guide" | sort -u)
   [[ $urls =~ ^https://github.com/albertocavalcante/sky/releases/download/[^/[:space:]]+$ ]] ||
     fail "the guide must download everything from one release: $urls"
-  (cd "$files" && exec "$python" -u -m http.server 0 --bind 127.0.0.1) >"$work/server" 2>&1 &
+  # Not `python -m http.server`: it looks up the name of the host first, which
+  # took 35 seconds on an Intel Mac of GitHub.
+  (cd "$files" && exec "$python" -u -c '
+import http.server, socketserver
+server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler)
+print("port", server.server_address[1])
+server.serve_forever()
+') >"$work/server" 2>&1 &
   server_pid=$!
-  # On macOS the server first looks up a host name, which can take a while.
-  for _ in {1..300}; do
-    port=$(sed -n 's/^Serving HTTP on .* port \([0-9]*\).*/\1/p' "$work/server")
+  for _ in {1..100}; do
+    port=$(sed -n 's/^port \([0-9]*\).*/\1/p' "$work/server")
     [[ -z $port ]] || break
     sleep 0.2
   done
@@ -209,8 +215,13 @@ for archive in "sky-$platform" "sky-tools-$platform"; do
 
   expect 0 "sky $version " "$bin/sky$exe" version
   if [[ $archive == sky-tools-* ]]; then
-    # This sky starts the programs beside it.
+    # This sky has no tools inside: it starts the programs beside it.
     expect 0 'Usage: skyfmt' "$bin/sky$exe" fmt --help
+    mkdir "$work/alone"
+    cp "$bin/sky$exe" "$work/alone/"
+    if PATH=/usr/bin:/bin "$work/alone/sky$exe" fmt --help >"$work/output" 2>&1; then
+      fail "$archive has the sky with every tool"
+    fi
     # sky-ci has no version flag; test_tools runs it.
     for name in fmt lint check query doc test repl ls cov; do
       expect 0 "sky$name $version " "$bin/sky$name$exe" -version
