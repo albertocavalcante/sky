@@ -21,6 +21,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/cli"
+	"github.com/albertocavalcante/sky/internal/repobound"
 	"github.com/albertocavalcante/sky/internal/reportpath"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
@@ -350,9 +351,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	// Coverage output: CLI > config > default
-	effectiveCoverageOut := cfg.Test.Coverage.Output
-	if effectiveCoverageOut == "" {
-		effectiveCoverageOut = "coverage.json"
+	effectiveCoverageOut := "coverage.json"
+	if cfg.Test.Coverage.Output != "" {
+		// Clean, so that checkConfigCoverageOutput sees the path that is used.
+		effectiveCoverageOut = filepath.Clean(cfg.Test.Coverage.Output)
 	}
 	if coverageOut != "" {
 		effectiveCoverageOut = coverageOut
@@ -430,6 +432,12 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	coverageMode := os.FileMode(0o666) // umask applies to a new report
 	hadStaleReport := false
 	if effectiveCoverage {
+		if coverageOut == "" && cfg.Test.Coverage.Output != "" {
+			if err := checkConfigCoverageOutput(effectiveCoverageOut, configDir); err != nil {
+				cli.Writef(stderr, "skytest: test.coverage.output: %v\n", err)
+				return exitError
+			}
+		}
 		opts.CoverageCollector = coverage.NewCollector()
 		coverageRunner = tester.New(opts)
 		// Remember the stale report's permissions so the fresh one keeps them.
@@ -548,6 +556,45 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 	return gateCode
+}
+
+// checkConfigCoverageOutput refuses a coverage file outside the repository of
+// the working directory. The path from the config belongs to the repository, not
+// to the user, and skytest removes and replaces the file there. A link in the
+// last place is fine, because it is replaced and not followed.
+//
+// If the config is in a repository below that one, for example with -config from
+// the parent directory of a clone, the file must be in the config's repository.
+func checkConfigCoverageOutput(out, configDir string) error {
+	wd, err := realPath(".")
+	if err != nil {
+		return err
+	}
+	dir, err := realPath(filepath.Dir(out))
+	if err != nil {
+		return err
+	}
+	configDir, err = realPath(configDir)
+	if err != nil {
+		return err
+	}
+	bound := repobound.Around(wd)
+	if repo := repobound.Around(configDir); repo.Git && bound.Check(repo.Root) == nil {
+		bound = repo
+	}
+	if err := bound.Check(filepath.Join(dir, filepath.Base(out))); err != nil {
+		return fmt.Errorf("%w; use -coverprofile to write there", err)
+	}
+	return nil
+}
+
+// realPath returns the absolute path without symbolic links.
+func realPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
 }
 
 // reportSelection prints the problems and notes from checkSelection and
