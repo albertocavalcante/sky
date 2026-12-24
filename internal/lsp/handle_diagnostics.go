@@ -130,7 +130,13 @@ func (s *Server) scheduleDiagnosticsLocked(parent context.Context, doc *Document
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if ctx.Err() != nil || s.shutdown || s.exited || s.documents[doc.URI] != doc || s.diagnosticJobs[doc.URI] != job || s.getConn() != conn {
+		stale := ctx.Err() != nil ||
+			s.shutdown ||
+			s.exited ||
+			s.documents[doc.URI] != doc ||
+			s.diagnosticJobs[doc.URI] != job ||
+			s.getConn() != conn
+		if stale {
 			return
 		}
 		conn.enqueue(body)

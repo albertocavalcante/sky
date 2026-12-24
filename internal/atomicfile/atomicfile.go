@@ -210,7 +210,10 @@ func writeTemp(path string, data []byte, mode os.FileMode, applyUmask bool) erro
 		return fmt.Errorf("hold identity of temporary file %s: %w", full(name), err)
 	}
 	defer releaseIdentity()
-	fail := func(err error) error { _ = tmp.Close(); return errors.Join(err, ops.cleanup(name, identity)) }
+	fail := func(err error) error {
+		_ = tmp.Close()
+		return errors.Join(err, ops.cleanup(name, identity))
+	}
 	if applyUmask {
 		mode = identity.Mode().Perm() & mode.Perm()
 	}

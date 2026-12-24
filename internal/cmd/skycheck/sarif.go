@@ -40,7 +40,32 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 		report.Fail(failure)
 	}
 	report.Note(classifier.ConflictNote(reasons, report.Name))
-	rules := []sarif.Rule{{ID: "parse-error", Description: "Starlark syntax error"}, {ID: "undefined", Description: "Reference to an undefined name"}, {ID: "resolve-error", Description: "Starlark name-resolution error"}, {ID: "rejected-syntax", Description: "Syntax that the file's host rejects"}, {ID: "unknown-name", Description: "Reference to a name that is not defined, loaded or a known builtin of the file's host"}, {ID: "unused", Description: "Unused local binding"}}
+	rules := []sarif.Rule{
+		{
+			ID:          "parse-error",
+			Description: "Starlark syntax error",
+		},
+		{
+			ID:          "undefined",
+			Description: "Reference to an undefined name",
+		},
+		{
+			ID:          "resolve-error",
+			Description: "Starlark name-resolution error",
+		},
+		{
+			ID:          "rejected-syntax",
+			Description: "Syntax that the file's host rejects",
+		},
+		{
+			ID:          "unknown-name",
+			Description: "Reference to a name that is not defined, loaded or a known builtin of the file's host",
+		},
+		{
+			ID:          "unused",
+			Description: "Unused local binding",
+		},
+	}
 	if slices.ContainsFunc(result.Diagnostics, func(d checker.Diagnostic) bool { return d.Code == "invalid-type" }) {
 		rules = append(rules, sarif.Rule{ID: "invalid-type", Description: "Type annotation that the file's host does not accept"})
 	}

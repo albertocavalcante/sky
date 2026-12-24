@@ -339,7 +339,10 @@ func (b *captureBuffer) print(_ *starlark.Thread, msg string) {
 	b.writeText("\n")
 }
 func (b *captureBuffer) String() string { return b.text.String() }
-func (b *captureBuffer) Reset()         { b.text.Reset(); b.truncated = false }
+func (b *captureBuffer) Reset() {
+	b.text.Reset()
+	b.truncated = false
+}
 
 func (r *Runner) capturePrint(thread *starlark.Thread, msg string) { r.output.print(thread, msg) }
 

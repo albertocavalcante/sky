@@ -229,7 +229,11 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	signal.Notify(sigChan, os.Interrupt)
 	signalDone := make(chan struct{})
 	signalExited := make(chan struct{})
-	defer func() { signal.Stop(sigChan); close(signalDone); <-signalExited }()
+	defer func() {
+		signal.Stop(sigChan)
+		close(signalDone)
+		<-signalExited
+	}()
 	go func() {
 		defer close(signalExited)
 		var last gosystime.Time

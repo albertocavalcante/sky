@@ -115,7 +115,13 @@ func localPath(source string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid file URL: %w", err)
 	}
-	if u.User != nil || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) || u.RawQuery != "" || u.ForceQuery || strings.Contains(source, "#") || u.Opaque != "" {
+	unsupported := u.User != nil ||
+		(u.Host != "" && !strings.EqualFold(u.Host, "localhost")) ||
+		u.RawQuery != "" ||
+		u.ForceQuery ||
+		strings.Contains(source, "#") ||
+		u.Opaque != ""
+	if unsupported {
 		return "", fmt.Errorf("unsupported file URL %q", source)
 	}
 	path := u.Path
