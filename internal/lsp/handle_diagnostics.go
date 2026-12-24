@@ -8,6 +8,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
+	"github.com/albertocavalcante/sky/internal/starlark/dedupe"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
@@ -147,19 +148,12 @@ func (s *Server) scheduleDiagnosticsLocked(parent context.Context, doc *Document
 func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []protocol.Diagnostic {
 	path := uriToPath(uri)
 	var diagnostics []protocol.Diagnostic
-	unusedBindings := make(map[protocol.Position]bool)
 
 	// Run linter on the in-memory buffer (see lintBuffer)
-	if findings, err := s.lintBufferContext(ctx, path, content); err == nil {
+	findings, err := s.lintBufferContext(ctx, path, content)
+	if err == nil {
 		for _, f := range findings {
-			diagnostic := lintFindingToDiagnosticIn(content, f)
-			// Rule "load" reports unused loaded symbols. It also reports
-			// repeated loads, but at a later binding than the one the checker
-			// calls unused, so those never match below.
-			if f.Rule == "unused-variable" || f.Rule == "load" {
-				unusedBindings[diagnostic.Range.Start] = true
-			}
-			diagnostics = append(diagnostics, diagnostic)
+			diagnostics = append(diagnostics, lintFindingToDiagnosticIn(content, f))
 		}
 	} else if ctx.Err() == nil {
 		var unsupported *parsecompat.UnsupportedError
@@ -179,14 +173,8 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 
 	// Run semantic checker (uses content from memory)
 	if checkerDiags, err := s.checkerFor(path).CheckFile(path, []byte(content)); err == nil {
-		for _, d := range checkerDiags {
-			diagnostic := checkerDiagnosticToLSPIn(content, d)
-			// Both tools locate the binding identifier at its start. Preserve
-			// skylint's diagnostic and suppress only a matching checker unused.
-			if d.Code == "unused" && unusedBindings[diagnostic.Range.Start] {
-				continue
-			}
-			diagnostics = append(diagnostics, diagnostic)
+		for _, d := range dedupe.Diagnostics(checkerDiags, findings) {
+			diagnostics = append(diagnostics, checkerDiagnosticToLSPIn(content, d))
 		}
 	} else {
 		s.logger.Printf("checker error: %v", err)

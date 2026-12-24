@@ -41,6 +41,7 @@ go_library(
         "//internal/starlark/builtins",
         "//internal/starlark/checker",
         "//internal/starlark/classifier",
+        "//internal/starlark/dedupe",
         "//internal/starlark/dialects/choice",
         "//internal/starlark/dialects/dialectfile",
         "//internal/starlark/dialects/dialectnames",
