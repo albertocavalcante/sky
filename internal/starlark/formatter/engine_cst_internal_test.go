@@ -74,6 +74,46 @@ func TestVerifyCSTOutputKeepsOrder(t *testing.T) {
 	}
 }
 
+// A list with "# keep sorted" is sorted in all files of Bazel and Buck2.
+func TestVerifyCSTOutputKeepSorted(t *testing.T) {
+	const mark = "  # keep sorted\n"
+	for _, tc := range []struct {
+		name, before, after string
+		want                bool
+	}{
+		{"order", "x = [\"b\", \"a\"]" + mark, "x = [\"a\", \"b\"]" + mark, true},
+		{"repeated", "x = [\"b\", \"a\", 'b']" + mark, "x = [\"a\", \"b\"]" + mark, true},
+		{"around another item", "x = [\"b\", \"a\", v, \"d\", \"c\"]" + mark, "x = [\"a\", \"b\", v, \"c\", \"d\"]" + mark, true},
+		{"parentheses", "x = [(\"b\"), \"a\"]" + mark, "x = [\"a\", (\"b\")]" + mark, true},
+		{"past another item", "x = [\"b\", v, \"a\"]" + mark, "x = [\"a\", v, \"b\"]" + mark, false},
+		{"repeated past another item", "x = [\"b\", v, \"b\"]" + mark, "x = [\"b\", v]" + mark, true},
+		{"first of two past another item", "x = [\"b\", v, \"b\"]" + mark, "x = [v, \"b\"]" + mark, false},
+		{"repeated other item", "x = [v, v]" + mark, "x = [v]" + mark, false},
+		{"lost string", "x = [\"b\", \"a\"]" + mark, "x = [\"a\"]" + mark, false},
+		{"other items", "x = [w, v]" + mark, "x = [v, w]" + mark, false},
+		{"tuple", "x = (\"b\", \"a\")" + mark, "x = (\"a\", \"b\")" + mark, false},
+		{"arguments", "f(\"b\", \"a\")" + mark, "f(\"a\", \"b\")" + mark, false},
+		{"lost comment", "x = [\"b\", \"a\"]" + mark, "x = [\"a\", \"b\"]\n", false},
+		{"lost comment in front of parentheses", "# keep sorted\nx = [\n    # why\n    (\"a\"),\n]\n", "# keep sorted\nx = [\n    (\"a\"),\n]\n", false},
+		{"lost comment in parentheses", "# keep sorted\nx = [\n    (\"a\"  # why\n    ),\n]\n", "# keep sorted\nx = [\n    (\"a\"),\n]\n", false},
+		{"lost comment in nested parentheses", "# keep sorted\nx = [\n    ((\"a\")  # why\n    ),\n]\n", "# keep sorted\nx = [\n    ((\"a\")),\n]\n", false},
+		{"lost comment of a repeated string in parentheses", "# keep sorted\nx = [\n    \"a\",\n    # why\n    (\"a\"),\n]\n", "# keep sorted\nx = [\n    \"a\",\n]\n", false},
+		{"lost comment of a comma", "# keep sorted\nx = [\n    \"a\",\n    \"a\"\n    # why\n    ,\n]\n", "# keep sorted\nx = [\n    \"a\",\n]\n", false},
+		{"comment moves to parentheses", "# keep sorted\nx = [\n    \"c\",  # why\n    \"a\",\n    (\"d\"),\n]\n", "# keep sorted\nx = [\n    \"a\",\n    \"c\",  # why\n    (\"d\"),\n]\n", true},
+	} {
+		for kind, sorts := range map[filekind.Kind]bool{
+			filekind.KindBUILD: true, filekind.KindBzl: true, filekind.KindBUCK: true, filekind.KindScl: true,
+			filekind.KindStarlark: false,
+		} {
+			before := parser.ParseFile([]byte(tc.before))
+			err := verifyCSTOutput(before.Root().Green(), []byte(tc.before), []byte(tc.after), "test", kind)
+			if (err == nil) != (tc.want && sorts) {
+				t.Errorf("%s, %s: got %v", tc.name, kind, err)
+			}
+		}
+	}
+}
+
 // The engine must refuse the output of a faulty pipeline instead of returning
 // a damaged file. Both outputs join code to a line comment.
 func TestCSTRefusesDamagedOutput(t *testing.T) {
