@@ -17,6 +17,7 @@ import (
 	neutral "github.com/albertocavalcante/starlark-format-go"
 	"github.com/albertocavalcante/starlark-refactor-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
+	"github.com/bazel-contrib/buildtools/v10/tables"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/fstring"
@@ -202,7 +203,7 @@ func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string, kin
 	a := programHasher{seed: maphash.MakeSeed(), sorted: sortsArguments(kind), kept: loadsFirst(kind) && mayKeepSorted(src), comments: map[string]int{}}
 	b := a
 	b.comments = map[string]int{}
-	sameProgram := a.node(before, false) == b.node(parsed.Root().Green(), false)
+	sameProgram := a.node(before, elsewhere) == b.node(parsed.Root().Green(), elsewhere)
 	if !maps.Equal(a.comments, b.comments) {
 		return fmt.Errorf("%w: %s: formatting changes the comments", ErrInvalidFormattedOutput, path)
 	}
@@ -248,7 +249,9 @@ func verifyFStrings(src, out []byte, path string, kind filekind.Kind) error {
 // comments. Trees that differ only in the changes the passes make on purpose
 // have the same hash: quotes, trailing commas, and the order of adjacent
 // loads and load symbols. With sorted, the order of named arguments, repositories
-// in use_repo, and strings in a list that is a named argument may differ too.
+// in use_repo, and strings in a list that is a named argument may differ too. In a list
+// that the default engine sorts by the name of the argument, a repeated string may also
+// be missing.
 // With kept, the strings between two other items of any list may be in another
 // order, and a string may be missing if the same one is further up in the list.
 type programHasher struct {
@@ -258,19 +261,78 @@ type programHasher struct {
 	comments map[string]int
 }
 
-// node returns the hash of n. sortable means that n is the value of a named
-// argument, so if it is a list of strings they may be permuted.
-func (h programHasher) node(n *syntax.GreenNode, sortable bool) uint64 {
+// place says what a node is in the tree.
+type place int
+
+const (
+	elsewhere      place = iota
+	topLevel             // a statement of the file, or its expression
+	argument             // a named argument, or its value
+	sortedArgument       // an argument of a top-level call that is sorted by its name
+)
+
+// placeOf returns the place of node, a child of n at place at.
+func placeOf(node, n *syntax.GreenNode, at place) place {
+	switch n.Kind() {
+	case syntax.KindFile:
+		return topLevel
+	case syntax.KindStatement:
+		if at == topLevel && node.Kind() == syntax.KindCallExpr {
+			return topLevel
+		}
+	case syntax.KindCallExpr:
+		if node.Kind() != syntax.KindCallArg || firstChildKind(node) != syntax.KindAssignmentExpr {
+			return elsewhere
+		}
+		if at == topLevel && isSortedArgument(n, node) {
+			return sortedArgument
+		}
+		return argument
+	case syntax.KindCallArg, syntax.KindAssignmentExpr:
+		if at >= argument {
+			return at
+		}
+	}
+	return elsewhere
+}
+
+// isSortedArgument reports whether buildtools sorts a list that is the value of arg, a
+// named argument of call. It then also removes repeated strings.
+func isSortedArgument(call, arg *syntax.GreenNode) bool {
+	child, _ := arg.Child(0)
+	assignment, _ := child.Node()
+	name := identifier(assignment)
+	return tables.IsSortableListArg[name] && !tables.SortableDenylist[identifier(call)+"."+name]
+}
+
+// identifier returns the name that is the first child of n, or "" if that is no name.
+func identifier(n *syntax.GreenNode) string {
+	if firstChildKind(n) != syntax.KindIdentifierExpr {
+		return ""
+	}
+	child, _ := n.Child(0)
+	name, _ := child.Node()
+	child, _ = name.Child(0)
+	token, _ := child.Token()
+	return token.Text()
+}
+
+// node returns the hash of n. If n is a list of strings, at says whether they may be
+// permuted, and whether repeated ones may be missing. Then parentheses around a string
+// do not count.
+func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 	keptList := h.kept && n.Kind() == syntax.KindListExpr
+	stringList := h.sorted && at >= argument && n.Kind() == syntax.KindListExpr && isStringList(n, at == sortedArgument)
+	dropsRepeated := keptList || stringList && at == sortedArgument
 	var hashes []uint64
 	run := 0 // start of the current run of children that may be permuted
 	var seen map[uint64]bool
-	if keptList {
+	if dropsRepeated {
 		seen = map[uint64]bool{}
 	}
 	endRun := func() {
 		slices.Sort(hashes[run:])
-		if keptList {
+		if dropsRepeated {
 			hashes = append(hashes[:run], slices.DeleteFunc(hashes[run:], func(hash uint64) bool {
 				repeated := seen[hash]
 				seen[hash] = true
@@ -279,8 +341,7 @@ func (h programHasher) node(n *syntax.GreenNode, sortable bool) uint64 {
 		}
 		run = len(hashes)
 	}
-	useRepo := n.Kind() == syntax.KindCallExpr && isUseRepo(n)
-	stringList := h.sorted && sortable && n.Kind() == syntax.KindListExpr && isStringList(n)
+	useRepo := n.Kind() == syntax.KindCallExpr && identifier(n) == "use_repo"
 	arguments := 0
 	for child := range n.Children() {
 		if token, ok := child.Token(); ok {
@@ -304,7 +365,7 @@ func (h programHasher) node(n *syntax.GreenNode, sortable bool) uint64 {
 		case syntax.KindLiteralExpr:
 			movable = stringList
 		}
-		if keptList {
+		if dropsRepeated {
 			if literal := stringInParens(node); literal != nil {
 				h.countCommentsAround(literal, node)
 				node, movable = literal, true
@@ -313,7 +374,7 @@ func (h programHasher) node(n *syntax.GreenNode, sortable bool) uint64 {
 		if !movable {
 			endRun()
 		}
-		hashes = append(hashes, h.node(node, n.Kind() == syntax.KindCallArg || sortable && n.Kind() == syntax.KindAssignmentExpr))
+		hashes = append(hashes, h.node(node, placeOf(node, n, at)))
 		if !movable {
 			run = len(hashes)
 		}
@@ -388,14 +449,6 @@ func firstChildKind(n *syntax.GreenNode) syntax.Kind {
 	return syntax.KindUnknown
 }
 
-func isUseRepo(call *syntax.GreenNode) bool {
-	child, _ := call.Child(0)
-	name, _ := child.Node()
-	child, _ = name.Child(0)
-	token, ok := child.Token()
-	return ok && token.Kind() == syntax.KindIdentifier && token.Text() == "use_repo"
-}
-
 // mayKeepSorted reports whether src can have a list with "# keep sorted", which the
 // engines sort in all files of Bazel and Buck2. Which one it is does not matter here:
 // the tests compare that with buildtools.
@@ -428,17 +481,15 @@ func stringInParens(n *syntax.GreenNode) *syntax.GreenNode {
 	return n
 }
 
-func isStringList(list *syntax.GreenNode) bool {
+// isStringList reports whether all items of list are strings, with inParens also in
+// parentheses.
+func isStringList(list *syntax.GreenNode, inParens bool) bool {
 	for child := range list.Children() {
 		node, ok := child.Node()
 		if !ok {
 			continue
 		}
-		if node.Kind() != syntax.KindLiteralExpr {
-			return false
-		}
-		literal, _ := node.Child(0)
-		if token, ok := literal.Token(); !ok || token.Kind() != syntax.KindString {
+		if node.Kind() != syntax.KindLiteralExpr && !inParens || stringInParens(node) == nil {
 			return false
 		}
 	}

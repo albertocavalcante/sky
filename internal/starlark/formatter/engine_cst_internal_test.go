@@ -23,7 +23,6 @@ func TestVerifyCSTOutput(t *testing.T) {
 		{"lost comment", "x = 1  # a\n", "x = 1\n", false},
 		{"repeated comment", "x = 1  # a\n", "x = 1  # a\n# a\n", false},
 		{"lost element", "f(deps = [\"a\", \"b\"])\n", "f(deps = [\"a\"])\n", false},
-		{"lost duplicate", "f(deps = [\"a\", \"a\"])\n", "f(deps = [\"a\"])\n", false},
 		{"changed string", "x = \"a\"\n", "x = \"b\"\n", false},
 		{"string became a name", "x = \"a\"\n", "x = a\n", false},
 		{"reordered plain list", "x = [\"b\", \"a\"]\n", "x = [\"a\", \"b\"]\n", false},
@@ -71,6 +70,61 @@ func TestVerifyCSTOutputKeepsOrder(t *testing.T) {
 	parsed := parser.ParseFile([]byte(src))
 	if err := verifyCSTOutput(parsed.Root().Green(), []byte(src), []byte(sorted), "x.bzl", filekind.KindBzl); err != nil {
 		t.Errorf("sorted loads: %v", err)
+	}
+}
+
+// A repeated string may be missing only from a list that is sorted by the name of its
+// argument, in a top-level call of a build file.
+func TestVerifyCSTOutputRepeatedStrings(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, after string
+		want                bool
+	}{
+		{"repeated", "f(deps = [\"b\", \"a\", \"b\"])\n", "f(deps = [\"a\", \"b\"])\n", true},
+		{"other quotes", "f(srcs = ['a', \"a\"])\n", "f(srcs = [\"a\"])\n", true},
+		{"escape", "f(data = [\"\\x61\", \"a\"])\n", "f(data = [\"a\"])\n", true},
+		{"three times", "f(deps = [\"a\", \"a\", \"a\"])\n", "f(deps = [\"a\"])\n", true},
+		{"method", "f.g(deps = [\"a\", \"a\"])\n", "f.g(deps = [\"a\"])\n", true},
+		{"moved comment", "f(deps = [\n    \"a\",\n    \"a\",  # why\n])\n", "f(deps = [\n    \"a\",  # why\n])\n", true},
+		{"parentheses", "f(deps = [\"b\", (\"a\"), \"b\", ((\"b\"))])\n", "f(deps = [(\"a\"), \"b\"])\n", true},
+
+		{"other string in parentheses", "f(deps = [\"b\", (\"a\")])\n", "f(deps = [\"b\"])\n", false},
+		{"lost comment in parentheses", "f(deps = [\n    \"a\",\n    (\"a\"  # why\n    ),\n])\n", "f(deps = [\n    \"a\",\n])\n", false},
+		{"tuple in the list", "f(deps = [\"a\", (\"a\",)])\n", "f(deps = [\"a\"])\n", false},
+		{"sum in parentheses", "f(deps = [\"a\", (\"a\" + \"b\")])\n", "f(deps = [\"a\"])\n", false},
+		{"copts in parentheses", "f(copts = [\"b\", (\"a\")])\n", "f(copts = [(\"a\"), \"b\"])\n", false},
+		{"not repeated", "f(deps = [\"b\", \"a\", \"b\"])\n", "f(deps = [\"b\"])\n", false},
+		{"all of them", "f(deps = [\"b\", \"a\", \"b\"])\n", "f(deps = [\"a\"])\n", false},
+		{"in another list", "f(deps = [\"a\"], srcs = [\"a\"])\n", "f(deps = [\"a\"], srcs = [])\n", false},
+		{"bytes", "f(deps = [\"a\", b\"a\"])\n", "f(deps = [\"a\"])\n", false},
+		{"lost comment", "f(deps = [\n    \"a\",\n    \"a\",  # why\n])\n", "f(deps = [\n    \"a\",\n])\n", false},
+		{"copts", "f(copts = [\"a\", \"a\"])\n", "f(copts = [\"a\"])\n", false},
+		{"genrule.srcs", "genrule(srcs = [\"a\", \"a\"])\n", "genrule(srcs = [\"a\"])\n", false},
+		{"mixed list", "f(deps = [\"a\", v, \"a\"])\n", "f(deps = [\"a\", v])\n", false},
+		{"names", "f(deps = [v, v])\n", "f(deps = [v])\n", false},
+		{"tuple", "f(deps = (\"a\", \"a\"))\n", "f(deps = (\"a\",))\n", false},
+		{"list in a list", "f(deps = [[\"a\", \"a\"]])\n", "f(deps = [[\"a\"]])\n", false},
+		{"list in a dict", "f(deps = {\"k\": [\"a\", \"a\"]})\n", "f(deps = {\"k\": [\"a\"]})\n", false},
+		{"sum of lists", "f(deps = [\"a\", \"a\"] + v)\n", "f(deps = [\"a\"] + v)\n", false},
+		{"positional argument", "f([\"a\", \"a\"])\n", "f([\"a\"])\n", false},
+		{"variable", "deps = [\"a\", \"a\"]\n", "deps = [\"a\"]\n", false},
+		{"call in an argument", "f(deps = g(deps = [\"a\", \"a\"]))\n", "f(deps = g(deps = [\"a\"]))\n", false},
+		{"call in a list", "[f(deps = [\"a\", \"a\"]) for x in y]\n", "[f(deps = [\"a\"]) for x in y]\n", false},
+		{"assigned call", "x = f(deps = [\"a\", \"a\"])\n", "x = f(deps = [\"a\"])\n", false},
+		{"called result", "f(deps = [\"a\", \"a\"])()\n", "f(deps = [\"a\"])()\n", false},
+		{"call in a block", "if x:\n    f(deps = [\"a\", \"a\"])\n", "if x:\n    f(deps = [\"a\"])\n", false},
+	} {
+		for kind, sorts := range map[filekind.Kind]bool{
+			filekind.KindBUILD: true, filekind.KindMODULE: true, filekind.KindWORKSPACE: true,
+			filekind.KindBzl: false, filekind.KindBzlmod: false, filekind.KindBUCK: false, filekind.KindBzlBuck: false,
+			filekind.KindStarlark: false,
+		} {
+			before := parser.ParseFile([]byte(tc.before))
+			err := verifyCSTOutput(before.Root().Green(), []byte(tc.before), []byte(tc.after), "test", kind)
+			if (err == nil) != (tc.want && sorts) {
+				t.Errorf("%s, %s: got %v", tc.name, kind, err)
+			}
+		}
 	}
 }
 

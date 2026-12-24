@@ -32,6 +32,7 @@ go_library(
         "@com_github_albertocavalcante_starlark_format_go//:starlark-format-go",
         "@com_github_albertocavalcante_starlark_refactor_go//:starlark-refactor-go",
         "@com_github_bazel_contrib_buildtools_v10//build",
+        "@com_github_bazel_contrib_buildtools_v10//tables",
         "@net_starlark_go//syntax",
     ],
 )
