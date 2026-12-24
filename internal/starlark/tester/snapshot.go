@@ -539,8 +539,9 @@ func encodeFileComponent(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c < 0x20 || c == 0x7f || c == '%' || c == '/' || c == '\\' ||
-			c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' {
+		mustEncode := c < 0x20 || c == 0x7f || c == '%' || c == '/' || c == '\\' ||
+			c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|'
+		if mustEncode {
 			fmt.Fprintf(&b, "%%%02X", c)
 			continue
 		}
