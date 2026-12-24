@@ -94,6 +94,12 @@ func TestVerifyCSTOutputKeepSorted(t *testing.T) {
 		{"tuple", "x = (\"b\", \"a\")" + mark, "x = (\"a\", \"b\")" + mark, false},
 		{"arguments", "f(\"b\", \"a\")" + mark, "f(\"a\", \"b\")" + mark, false},
 		{"lost comment", "x = [\"b\", \"a\"]" + mark, "x = [\"a\", \"b\"]\n", false},
+		{"lost comment in front of parentheses", "# keep sorted\nx = [\n    # why\n    (\"a\"),\n]\n", "# keep sorted\nx = [\n    (\"a\"),\n]\n", false},
+		{"lost comment in parentheses", "# keep sorted\nx = [\n    (\"a\"  # why\n    ),\n]\n", "# keep sorted\nx = [\n    (\"a\"),\n]\n", false},
+		{"lost comment in nested parentheses", "# keep sorted\nx = [\n    ((\"a\")  # why\n    ),\n]\n", "# keep sorted\nx = [\n    ((\"a\")),\n]\n", false},
+		{"lost comment of a repeated string in parentheses", "# keep sorted\nx = [\n    \"a\",\n    # why\n    (\"a\"),\n]\n", "# keep sorted\nx = [\n    \"a\",\n]\n", false},
+		{"lost comment of a comma", "# keep sorted\nx = [\n    \"a\",\n    \"a\"\n    # why\n    ,\n]\n", "# keep sorted\nx = [\n    \"a\",\n]\n", false},
+		{"comment moves to parentheses", "# keep sorted\nx = [\n    \"c\",  # why\n    \"a\",\n    (\"d\"),\n]\n", "# keep sorted\nx = [\n    \"a\",\n    \"c\",  # why\n    (\"d\"),\n]\n", true},
 	} {
 		for kind, sorts := range map[filekind.Kind]bool{
 			filekind.KindBUILD: true, filekind.KindBzl: true, filekind.KindBUCK: true, filekind.KindScl: true,

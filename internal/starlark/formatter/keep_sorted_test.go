@@ -61,6 +61,24 @@ func TestKeepSortedAfterArgument(t *testing.T) {
 	}
 }
 
+// The comment behind "c" moves in front of the parentheses. In build files, the default
+// engine removes them.
+func TestKeepSortedInFrontOfParentheses(t *testing.T) {
+	const src = "x = [\n    \"c\",  # keep sorted\n    \"a\",\n    (\"d\"),\n]\n"
+	const want = "x = [\n    \"a\",\n    \"c\",  # keep sorted\n    (\"d\"),\n]\n"
+	for _, kind := range allKinds {
+		if !kind.IsBazel() && !kind.IsBuck() {
+			continue
+		}
+		for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
+			out, err := checkIdempotent(t, engine, []byte(src), kind)
+			if err != nil || string(out) != want && string(out) != strings.Replace(want, `("d")`, `"d"`, 1) {
+				t.Errorf("%s, %s: got\n%s(%v)\nwant\n%s", kind, engine.Name(), out, err, want)
+			}
+		}
+	}
+}
+
 // keptLists writes files with lists and comments that can ask for sorting.
 type keptLists struct {
 	*rand.Rand
@@ -82,6 +100,10 @@ func (g *keptLists) list(indent string, depth int) string {
 			sb.WriteString(indent + "    " + g.comment() + "\n")
 		}
 		item := g.pick(`"a"`, `"b"`, `"c"`, `"a.b"`, `"b-a"`, `":a"`, `":b"`, `"B"`, `"@x"`, `"v"`)
+		if g.IntN(8) == 0 {
+			item = g.pick("(", "((") + item
+			item += strings.Repeat(")", strings.Count(item, "("))
+		}
 		if g.IntN(8) == 0 {
 			item = "v"
 			if depth > 0 {
@@ -169,7 +191,18 @@ func stringsInLists(t *testing.T, src []byte) []string {
 		}
 		var sb strings.Builder
 		for _, item := range list.List {
-			for _, c := range item.Comment().Before {
+			// In build files, buildtools removes parentheses, and the CST engine does not.
+			before, suffix := item.Comment().Before, item.Comment().Suffix
+			for {
+				parens, ok := item.(*build.ParenExpr)
+				if !ok {
+					break
+				}
+				item = parens.X
+				before = slices.Concat(before, item.Comment().Before)
+				suffix = slices.Concat(item.Comment().Suffix, suffix)
+			}
+			for _, c := range before {
 				sb.WriteString(c.Token + "\n")
 			}
 			if s, ok := item.(*build.StringExpr); ok {
@@ -177,7 +210,7 @@ func stringsInLists(t *testing.T, src []byte) []string {
 			} else {
 				fmt.Fprintf(&sb, "%T", item)
 			}
-			for _, c := range item.Comment().Suffix {
+			for _, c := range suffix {
 				sb.WriteString("  " + c.Token)
 			}
 			sb.WriteString("\n")

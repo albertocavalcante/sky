@@ -306,6 +306,7 @@ func (h programHasher) node(n *syntax.GreenNode, sortable bool) uint64 {
 		}
 		if keptList {
 			if literal := stringInParens(node); literal != nil {
+				h.countCommentsAround(literal, node)
 				node, movable = literal, true
 			}
 		}
@@ -325,6 +326,21 @@ func (h programHasher) node(n *syntax.GreenNode, sortable bool) uint64 {
 		maphash.WriteComparable(&hash, child)
 	}
 	return hash.Sum64()
+}
+
+// countCommentsAround counts the comments of the parentheses n around literal.
+func (h programHasher) countCommentsAround(literal, n *syntax.GreenNode) {
+	for n != literal {
+		var inner *syntax.GreenNode
+		for child := range n.Children() {
+			if token, ok := child.Token(); ok {
+				h.token(token)
+			} else {
+				inner, _ = child.Node()
+			}
+		}
+		n = inner
+	}
 }
 
 // token counts the comments of t and returns its hash, or false if t is only
