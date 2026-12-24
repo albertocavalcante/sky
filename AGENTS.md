@@ -64,6 +64,29 @@ shared LSP handler.
 Existing host-specific logic in shared code is migration work, not a pattern
 for new features. Move it in focused changes with behavior tests.
 
+## Put name lookup in one place
+
+Sky has several pieces of code that work out what a name refers to: `lexicalScan` and
+`Scope` in `internal/lsp`, and `Scope` in `internal/types`. Do not add another one, and
+do not extend these beyond a bug fix. New code of this kind belongs in
+`starlark-hir-go`, the semantic model on top of `starlark-cst-go`. Sky does not import
+it yet. The plan and its state are in
+[#674](https://github.com/albertocavalcante/sky/issues/674): read it before you work on
+scopes, definitions, references, rename, completion or highlighting.
+
+What you need to answer the question decides where the code goes:
+
+| You need                         | Layer                                         |
+| -------------------------------- | --------------------------------------------- |
+| only the text of this construct  | Syntax tree, `starlark-cst-go`                |
+| the other names in this file     | Semantic model, `starlark-hir-go`             |
+| what Bazel, Buck2 or a host adds | Dialect data, `internal/starlark/dialects`    |
+| another file                     | Load resolution, `internal/starlark/resolver` |
+| an opinion                       | Lint rule, `internal/starlark/linter`         |
+
+Comparing the text of a name is not name lookup. `cc_library` can be Bazel's rule, a
+function of this file or a loaded symbol.
+
 ## Say what is in the Starlark spec and what is an extension
 
 The spec decides what Starlark is:
