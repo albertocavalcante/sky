@@ -46,6 +46,7 @@ func TestMerge(t *testing.T) {
 		{"name loaded twice and unused", "a.bzl", strings.TrimSuffix(twice, "f()\n"), "load", []string{"2:20 resolve-error"}, []string{"1:20 load", "2:20 load"}, []string{"2:20 resolve-error"}, []string{"1:20 load"}},
 
 		// Two problems at one place: both stay.
+		{"other advice about a global set twice", "a.bzl", "A = [1]\nA += [2]\n", "list-append", []string{"2:1 resolve-error"}, []string{"2:1 list-append"}, []string{"2:1 resolve-error"}, []string{"2:1 list-append"}},
 		{"private name that is also unused", "a.bzl", "load(\"//a:b.bzl\", \"_f\")\n", "load", []string{"1:20 resolve-error"}, []string{"1:20 load"}, []string{"1:20 resolve-error"}, []string{"1:20 load"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
