@@ -96,17 +96,27 @@ func dialectOf(t *testing.T, path string, lint, check bool) string {
 	return "buck2"
 }
 
-// Buck2 lets a file set a global twice.
+// A global that is set twice gets one message: an error where the host rejects the
+// file, skylint's warning where it is allowed, and nothing in the files of Buck2.
 func TestRedefinedVariableInTheEditor(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
-	for file, want := range map[string]bool{"BUCK": false, "q.bxl": false, "BUILD": true, "defs.bzl": true, "a.star": true} {
+	for file, want := range map[string][]string{
+		"BUCK":     nil,
+		"q.bxl":    nil,
+		"BUILD":    {"redefined-variable"},
+		"defs.bzl": {"resolve-error"},
+		"a.star":   {"resolve-error"},
+	} {
 		s, _ := projectServer(t)
 		uri := pathToURI(filepath.Join(t.TempDir(), file))
-		got := slices.ContainsFunc(s.computeDiagnostics(t.Context(), uri, "VERSION = \"1\"\nVERSION = \"2\"\n"), func(d protocol.Diagnostic) bool {
-			return d.Code.Value == "redefined-variable"
-		})
-		if got != want {
-			t.Errorf("%s: got %v, want %v", file, got, want)
+		var got []string
+		for _, d := range s.computeDiagnostics(t.Context(), uri, "VERSION = \"1\"\nVERSION = \"2\"\n") {
+			if d.Range.Start.Line == 1 {
+				got = append(got, fmt.Sprint(d.Code.Value))
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", file, got, want)
 		}
 	}
 }

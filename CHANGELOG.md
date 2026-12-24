@@ -24,6 +24,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skycheck` and the editor:** know all the names that Buck2 gives to its files,
   such as `regex`, `exec_group` and `bxl`, and `proto_common_do_not_use` and
   `py_internal` in Bazel files. They were reported as undefined.
+- **The editor:** shows one message, not two, for a global that is set twice or a name
+  that is loaded twice.
 - **Releases:** every archive is run on its own system (Linux, macOS and Windows)
   before it is published.
 - **Check who built a file:** releases have a signed statement from GitHub, starting

@@ -259,7 +259,8 @@ where it comes from.
 | `skyls` | `mixed-indentation`, `tab-indentation` | [Tab indentation](#tab-indentation) |
 
 Where skylint already reports an unused variable or load, skyls drops the
-`unused` finding of skycheck for the same position.
+`unused` finding of skycheck for the same position. Where skycheck reports that a name
+is bound twice, skyls drops the `redefined-variable` or `load` finding of skylint there.
 
 The rules come from the same configuration as `skylint` run in the directory of
 the file: `.skylint.json`, otherwise `sky.toml` (see

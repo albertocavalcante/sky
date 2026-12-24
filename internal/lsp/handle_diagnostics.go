@@ -151,17 +151,13 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 
 	// Run linter on the in-memory buffer (see lintBuffer)
 	findings, err := s.lintBufferContext(ctx, path, content)
-	if err == nil {
-		for _, f := range findings {
-			diagnostics = append(diagnostics, lintFindingToDiagnosticIn(content, f))
-		}
-	} else if ctx.Err() == nil {
+	if err != nil && ctx.Err() == nil {
 		var unsupported *parsecompat.UnsupportedError
 		if errors.As(err, &unsupported) {
-			diagnostics = append(diagnostics, lintFindingToDiagnosticIn(content, linter.Finding{
+			findings = []linter.Finding{{
 				Severity: linter.SeverityWarning, Rule: "unsupported-syntax", Message: unsupported.Error(),
 				Line: unsupported.Line, Column: unsupported.Column, EndLine: unsupported.Line, EndColumn: unsupported.EndColumn,
-			}))
+			}}
 		} else {
 			s.logger.Printf("linter error: %v", err)
 		}
@@ -172,16 +168,22 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 	}
 
 	// Run semantic checker (uses content from memory)
-	if checkerDiags, err := s.checkerFor(path).CheckFile(path, []byte(content)); err == nil {
-		for _, d := range dedupe.Diagnostics(checkerDiags, findings) {
-			diagnostics = append(diagnostics, checkerDiagnosticToLSPIn(content, d))
-		}
-	} else {
+	checkerDiags, err := s.checkerFor(path).CheckFile(path, []byte(content))
+	if err != nil {
 		s.logger.Printf("checker error: %v", err)
+		checkerDiags = nil
 	}
 
 	if ctx.Err() != nil {
 		return nil
+	}
+
+	checkerDiags, findings = dedupe.Merge(checkerDiags, findings)
+	for _, f := range findings {
+		diagnostics = append(diagnostics, lintFindingToDiagnosticIn(content, f))
+	}
+	for _, d := range checkerDiags {
+		diagnostics = append(diagnostics, checkerDiagnosticToLSPIn(content, d))
 	}
 	diagnostics = append(diagnostics, s.indentationDiagnostics(uri, content)...)
 
