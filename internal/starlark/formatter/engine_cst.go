@@ -15,6 +15,7 @@ import (
 	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	neutral "github.com/albertocavalcante/starlark-format-go"
+	"github.com/albertocavalcante/starlark-refactor-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -31,11 +32,13 @@ import (
 //	handlers:
 //	  - bazel-cst-go/format/buildifier (Bazel-flavored opinionated
 //	    pipeline; it sorts arguments and lists only in BUILD,
-//	    MODULE and WORKSPACE)
+//	    MODULE and WORKSPACE, and lists with "# keep sorted" in
+//	    every file)
 //	  - buck2-cst-go/format/buildifier (the Buck2 pipeline, which
-//	    never sorts arguments or lists)
+//	    never sorts arguments, and lists only with "# keep sorted")
 //	  - starlark-format-go/Neutral (spec-only — trivia normalisation,
-//	    no opinionated reformats)
+//	    no opinionated reformats). In the remaining files of Bazel and
+//	    Buck2, such as .scl, it also sorts lists with "# keep sorted"
 //
 //	Why this particular dispatch: both Bazel and Buck2 files get
 //	buildifier-style formatting. The two dialects share the
@@ -158,6 +161,10 @@ func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, erro
 	default:
 		mode = "neutral"
 		out, err = (neutral.Neutral{}).Format(parsed.SyntaxTree(), src)
+		if err == nil && loadsFirst(kind) {
+			// The other formatters do this, too.
+			out, _, err = refactor.SortKeptLists(nil, out)
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("cst/%s: %w", mode, err)
@@ -192,8 +199,9 @@ func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string, kin
 			return fmt.Errorf("%w: %s: syntax error at byte %d of the output: %s", ErrInvalidFormattedOutput, path, diagnostic.Span.Start, diagnostic.Message)
 		}
 	}
-	a := programHasher{seed: maphash.MakeSeed(), sorted: sortsArguments(kind), comments: map[string]int{}}
-	b := programHasher{seed: a.seed, sorted: a.sorted, comments: map[string]int{}}
+	a := programHasher{seed: maphash.MakeSeed(), sorted: sortsArguments(kind), kept: loadsFirst(kind) && mayKeepSorted(src), comments: map[string]int{}}
+	b := a
+	b.comments = map[string]int{}
 	sameProgram := a.node(before, false) == b.node(parsed.Root().Green(), false)
 	if !maps.Equal(a.comments, b.comments) {
 		return fmt.Errorf("%w: %s: formatting changes the comments", ErrInvalidFormattedOutput, path)
@@ -241,19 +249,34 @@ func verifyFStrings(src, out []byte, path string, kind filekind.Kind) error {
 // have the same hash: quotes, trailing commas, and the order of adjacent
 // loads and load symbols. With sorted, the order of named arguments, repositories
 // in use_repo, and strings in a list that is a named argument may differ too.
+// With kept, the strings between two other items of any list may be in another
+// order, and a string may be missing if the same one is further up in the list.
 type programHasher struct {
 	seed     maphash.Seed
 	sorted   bool
+	kept     bool
 	comments map[string]int
 }
 
 // node returns the hash of n. sortable means that n is the value of a named
 // argument, so if it is a list of strings they may be permuted.
 func (h programHasher) node(n *syntax.GreenNode, sortable bool) uint64 {
+	keptList := h.kept && n.Kind() == syntax.KindListExpr
 	var hashes []uint64
 	run := 0 // start of the current run of children that may be permuted
+	var seen map[uint64]bool
+	if keptList {
+		seen = map[uint64]bool{}
+	}
 	endRun := func() {
 		slices.Sort(hashes[run:])
+		if keptList {
+			hashes = append(hashes[:run], slices.DeleteFunc(hashes[run:], func(hash uint64) bool {
+				repeated := seen[hash]
+				seen[hash] = true
+				return repeated
+			})...)
+		}
 		run = len(hashes)
 	}
 	useRepo := n.Kind() == syntax.KindCallExpr && isUseRepo(n)
@@ -280,6 +303,11 @@ func (h programHasher) node(n *syntax.GreenNode, sortable bool) uint64 {
 			movable = h.sorted && (firstChildKind(node) == syntax.KindAssignmentExpr || useRepo && arguments > 1)
 		case syntax.KindLiteralExpr:
 			movable = stringList
+		}
+		if keptList {
+			if literal := stringInParens(node); literal != nil {
+				node, movable = literal, true
+			}
 		}
 		if !movable {
 			endRun()
@@ -350,6 +378,38 @@ func isUseRepo(call *syntax.GreenNode) bool {
 	child, _ = name.Child(0)
 	token, ok := child.Token()
 	return ok && token.Kind() == syntax.KindIdentifier && token.Text() == "use_repo"
+}
+
+// mayKeepSorted reports whether src can have a list with "# keep sorted", which the
+// engines sort in all files of Bazel and Buck2. Which one it is does not matter here:
+// the tests compare that with buildtools.
+func mayKeepSorted(src []byte) bool {
+	return bytes.Contains(bytes.ToLower(src), []byte("keep sorted"))
+}
+
+// stringInParens returns the string literal that n is, or that is in the parentheses
+// n. Of a build file, the default engine removes these.
+func stringInParens(n *syntax.GreenNode) *syntax.GreenNode {
+	for n.Kind() == syntax.KindParenExpr {
+		var inner *syntax.GreenNode
+		for child := range n.Children() {
+			if node, ok := child.Node(); ok {
+				inner = node
+			}
+		}
+		if inner == nil {
+			return nil
+		}
+		n = inner
+	}
+	if n.Kind() != syntax.KindLiteralExpr {
+		return nil
+	}
+	literal, _ := n.Child(0)
+	if token, ok := literal.Token(); !ok || token.Kind() != syntax.KindString {
+		return nil
+	}
+	return n
 }
 
 func isStringList(list *syntax.GreenNode) bool {

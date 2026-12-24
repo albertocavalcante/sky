@@ -81,8 +81,8 @@ var ErrInvalidFormattedOutput = errors.New("formatter: invalid formatted output"
 //
 // It is Buildtools for now. CST still gives a different result for some files
 // that are not formatted yet: for example, in a BUCK file it does not move a
-// late load to the top or sort a list with "# keep sorted". Making CST the
-// default today would change what users of skyfmt get. The table in
+// late load to the top. Making CST the default today would change what users of
+// skyfmt get. The table in
 // docs/website/src/content/docs/tools/skyfmt.mdx compares the two on BUCK
 // files, and format/buildifier/DIFFERENCES.md in bazel-cst-go lists the gaps of
 // the Bazel formatter.
