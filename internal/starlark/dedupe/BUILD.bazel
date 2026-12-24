@@ -17,6 +17,8 @@ go_test(
     embed = [":dedupe"],
     deps = [
         "//internal/starlark/checker",
+        "//internal/starlark/dialects/predeclared",
+        "//internal/starlark/filekind",
         "//internal/starlark/linter",
         "//internal/starlark/linter/buildtools",
     ],
