@@ -25,10 +25,10 @@ type LoadGraph struct {
 	// accepted spelling of a module finds them.
 	reverseByPath map[string][]string
 
-	// lines maps a loading file to the resolved module label and the line of
-	// the first direct load statement naming it. Forward only keeps resolved
-	// labels, so this preserves where each direct load was written.
-	lines map[string]map[string]int
+	// loads maps a loading file to the resolved module label and the first
+	// direct load statement naming it. Forward only keeps resolved labels, so
+	// this preserves where each direct load was written.
+	loads map[string]map[string]Load
 }
 
 // BuildLoadGraph builds the load graph from indexed files.
@@ -42,7 +42,7 @@ func (idx *Index) BuildLoadGraph() *LoadGraph {
 		Reverse: make(map[string][]string),
 
 		reverseByPath: make(map[string][]string),
-		lines:         make(map[string]map[string]int),
+		loads:         make(map[string]map[string]Load),
 	}
 
 	// Visit files in path order so the per-module loader lists in Reverse are
@@ -54,11 +54,11 @@ func (idx *Index) BuildLoadGraph() *LoadGraph {
 			// root files; every graph lookup sees only the resolved form.
 			module := idx.resolveLoad(f.Path, load.Module)
 			modules = append(modules, module)
-			if g.lines[f.Path] == nil {
-				g.lines[f.Path] = make(map[string]int)
+			if g.loads[f.Path] == nil {
+				g.loads[f.Path] = make(map[string]Load)
 			}
-			if _, seen := g.lines[f.Path][module]; !seen {
-				g.lines[f.Path][module] = load.Line
+			if _, seen := g.loads[f.Path][module]; !seen {
+				g.loads[f.Path][module] = load
 			}
 			key := canonicalLabel(module)
 			g.Reverse[key] = append(g.Reverse[key], f.Path)
@@ -106,14 +106,10 @@ func (g *LoadGraph) LoadedBy(module string) []string {
 	return result
 }
 
-// LoadLine returns the 1-based line of the direct load statement in file that
-// loads the resolved module label (as listed in Forward), or 0 if file has no
-// such direct load.
-func (g *LoadGraph) LoadLine(file, module string) int {
-	if g == nil {
-		return 0
-	}
-	return g.lines[normalizeLookup(file)][module]
+// directLoad returns the first load statement in file that loads the resolved
+// module label (as listed in Forward), or the zero Load if there is none.
+func (g *LoadGraph) directLoad(file, module string) Load {
+	return g.loads[normalizeLookup(file)][module]
 }
 
 // packageDir returns the slash-separated directory of the Bazel package that
@@ -173,9 +169,9 @@ func canonicalLabel(module string) string {
 
 // LoadEdge describes the first encountered load statement introducing a module.
 type LoadEdge struct {
+	// Module is the resolved label. Load.Module is the text of the statement.
 	Module string
-	File   string
-	Line   int
+	Load   Load
 }
 
 // AllLoadEdges returns transitive loads and their introducing statements in
@@ -197,7 +193,7 @@ func (g *LoadGraph) AllLoadEdges(file string) []LoadEdge {
 				continue
 			}
 			visited[key] = true
-			result = append(result, LoadEdge{Module: module, File: file, Line: g.LoadLine(file, module)})
+			result = append(result, LoadEdge{Module: module, Load: g.directLoad(file, module)})
 			visit(moduleToPath(module))
 		}
 	}
