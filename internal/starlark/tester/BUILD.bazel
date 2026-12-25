@@ -42,6 +42,7 @@ go_test(
         "context_test.go",
         "coverage_exact_test.go",
         "coverage_regress_test.go",
+        "discovery_unreadable_unix_test.go",
         "loads_test.go",
         "misc_regress_test.go",
         "mock_test.go",
