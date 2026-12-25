@@ -107,20 +107,31 @@ func (s *Server) repositoryAbove(path string) string {
 	return root
 }
 
+// inAnotherRepository reports whether a load path names a repository: "@repo//", "ext://"
+// for an extension, or "cell//" of a Buck2 label. "@//" and "@@//" are the main repository. A
+// path can have "//", but no ":".
+func inAnotherRepository(module string) bool {
+	if strings.HasPrefix(module, "@") {
+		return !strings.HasPrefix(module, "@//") && !strings.HasPrefix(module, "@@//")
+	}
+	before, _, found := strings.Cut(module, "//")
+	return found && before != "" && strings.Contains(module, ":") && !strings.HasPrefix(module, ":")
+}
+
 // splitLoadPath splits a load path into its anchor and the file path below it.
 // The anchor is "//" for a repository root, ":" for a package, or "" for the
 // directory of the importing file. The file path is empty when the load path
 // names no file or belongs to an external repository.
 func splitLoadPath(module string) (anchor, file string) {
+	// External repo - cannot resolve locally
+	if inAnotherRepository(module) {
+		return "", ""
+	}
 	if strings.HasPrefix(module, "@@//") {
 		module = strings.TrimPrefix(module, "@@")
 	}
 	if strings.HasPrefix(module, "@//") {
 		module = strings.TrimPrefix(module, "@")
-	}
-	// External repo - cannot resolve locally
-	if strings.HasPrefix(module, "@") {
-		return "", ""
 	}
 	if rel, ok := strings.CutPrefix(module, "//"); ok {
 		if pkg, name, ok := strings.Cut(rel, ":"); ok {

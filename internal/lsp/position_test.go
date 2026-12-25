@@ -189,6 +189,45 @@ func TestResolveLoadPathPackageAndMainRepo(t *testing.T) {
 	}
 }
 
+// "ext://" of Tilt and a cell of Buck2 without "@" name something outside the project.
+// Neither form is in the Starlark spec. The files that a wrong reading names exist here.
+func TestResolveLoadPathOtherRepository(t *testing.T) {
+	root := t.TempDir()
+	from := filepath.Join(root, "app", "BUCK")
+	for _, dir := range []string{"app/ext:/lib", "app/prelude/rust", "app/lib"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Skip(err) // Windows has no ":" in names
+		}
+	}
+
+	for _, module := range []string{
+		"ext://restart_process", "ext://lib/x.star", "prelude//:rules.bzl", "prelude//rust:rules.bzl", "@prelude//:rules.bzl",
+	} {
+		if got := resolveLoadPath(module, from, root); got != "" {
+			t.Errorf("%q: %q, want nothing", module, got)
+		}
+		if target := filepath.Join(root, "app", filepath.FromSlash(module)); loadMayReach(module, from, target) {
+			t.Errorf("%q may reach %q", module, target)
+		}
+	}
+
+	// Paths and labels of the project still resolve. Plain Starlark hosts such as
+	// skytest read "lib//x.star" as a path.
+	for module, want := range map[string]string{
+		"lib/x.star":     "app/lib/x.star",
+		"lib//x.star":    "app/lib/x.star",
+		"//lib:x.bzl":    "lib/x.bzl",
+		"@//lib:x.bzl":   "lib/x.bzl",
+		"//lib/x.bzl":    "lib/x.bzl",
+		"//lib:a//x.bzl": "lib/a/x.bzl",
+		":a//x.bzl":      "app/a/x.bzl",
+	} {
+		if got, want := resolveLoadPath(module, from, root), filepath.Join(root, filepath.FromSlash(want)); got != want {
+			t.Errorf("%q: %q, want %q", module, got, want)
+		}
+	}
+}
+
 func TestResolveLoadPathContainment(t *testing.T) {
 	root := t.TempDir()
 	from := filepath.Join(root, "pkg", "file.bzl")
