@@ -20,7 +20,8 @@ const formattedLightly = "bytes_fmt cr_in_string floats ident_op_adj rawbytes re
 // the end of a name counts the programs of one test file of starlark-go.
 var known = []failure{
 	{"skyfmt indents docstrings again, which changes their text", `^the indentation in a docstring changes`, 481, map[string]string{
-		"skyfmt": "crlf_doc docstring_esc docstring_nested docstring_two",
+		"skyfmt":     "crlf_doc docstring_esc docstring_nested docstring_two",
+		"skyfmt-cst": "crlf_doc docstring_esc docstring_nested docstring_two",
 	}},
 	{"tab indentation is refused", `^(refused: )?in line " *\\t.*(syntax error near|unexpected indentation)`, 480, map[string]string{
 		"skylint":  "starlark_recursion_0 starlark_while_0 syntax_errors_13 syntax_errors_14 tab_eight tab_mixed",

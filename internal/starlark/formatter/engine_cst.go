@@ -37,10 +37,9 @@ import (
 //	    every file)
 //	  - buck2-cst-go/format/buildifier (the Buck2 pipeline, which
 //	    never sorts arguments, and lists only with "# keep sorted")
-//	  - starlark-format-go/Neutral (spec-only — trivia normalisation,
-//	    no opinionated reformats), and then formatInBrackets. In the
-//	    remaining files of Bazel and Buck2, such as .scl, it also sorts
-//	    lists with "# keep sorted"
+//	  - formatPlain, which has the layout of buildifier and changes
+//	    nothing else. In the remaining files of Bazel and Buck2, such
+//	    as .scl, it also sorts lists with "# keep sorted"
 //
 //	Why this particular dispatch: both Bazel and Buck2 files get
 //	buildifier-style formatting. The two dialects share the
@@ -49,7 +48,7 @@ import (
 //	comment-block spacing) via starlark-refactor-go. Only build files
 //	of Bazel have their arguments sorted, as with buildifier. Files
 //	outside both dialects (generic .star, skylark-internal, unknown)
-//	get Neutral and the steps that are the same in every file.
+//	get only the steps that are the same in every file.
 //
 //	Why deferred (no per-path inference for *.bzl ambiguity): we
 //	could try harder to detect Buck2-ness from .bzl content
@@ -76,13 +75,14 @@ type cstEngine struct {
 func (cstEngine) Name() string { return "cst" }
 
 func (e cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
-	return e.formatVerified(src, path, kind, func(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, error) {
+	return e.formatVerified(src, path, kind, func(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, *syntax.Tree, error) {
 		return formatCST(parsed, src, kind, e.light)
 	})
 }
 
-// cstPipeline formats the tree of src. Tests use a faulty one.
-type cstPipeline func(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, error)
+// cstPipeline formats the tree of src. It also returns the tree of the result, or nil if it
+// has none. Tests use a faulty one.
+type cstPipeline func(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, *syntax.Tree, error)
 
 // formatVerified returns the output of format only if it is still the program
 // in src.
@@ -110,23 +110,14 @@ func (e cstEngine) formatVerified(src []byte, path string, kind filekind.Kind, f
 		return src[:0], nil
 	}
 
-	out, err := format(parsed, src, kind)
+	out, tree, err := format(parsed, src, kind)
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyCSTOutput(parsed.Root().Green(), src, out, path, kind); err != nil {
-		return nil, err
-	}
-	if err := verifyFStrings(src, out, path, kind); err != nil {
-		return nil, err
-	}
-	if loadsFirst(kind) {
-		err = verifyNotBindings(src, out, path)
-	} else {
-		err = verifyProgram(src, out, path, kind)
-	}
-	if err != nil {
-		return nil, err
+	if !bytes.Equal(src, out) {
+		if err := verifyChange(parsed.Root().Green(), src, out, tree, path, kind); err != nil {
+			return nil, err
+		}
 	}
 	if len(out) == 0 {
 		return out, nil
@@ -140,6 +131,35 @@ func (e cstEngine) formatVerified(src []byte, path string, kind filekind.Kind, f
 	return append(bytes.Clone(trimmed), '\n'), nil
 }
 
+// verifyChange checks that out is the program in before. tree is that of out, or nil.
+func verifyChange(before *syntax.GreenNode, src, out []byte, tree *syntax.Tree, path string, kind filekind.Kind) error {
+	var err error
+	if tree != nil && !hasSyntaxError(tree) && tree.Root().AppendText() == string(out) {
+		err = verifySameProgram(before, tree.Root().Green(), src, path, kind)
+	} else {
+		err = verifyCSTOutput(before, src, out, path, kind)
+	}
+	if err != nil {
+		return err
+	}
+	if err := verifyFStrings(src, out, path, kind); err != nil {
+		return err
+	}
+	if loadsFirst(kind) {
+		return verifyNotBindings(src, out, path)
+	}
+	return verifyProgram(src, out, path, kind)
+}
+
+func hasSyntaxError(tree *syntax.Tree) bool {
+	for diagnostic := range tree.Diagnostics() {
+		if diagnostic.Severity == syntax.SeverityError {
+			return true
+		}
+	}
+	return false
+}
+
 // position returns the line and the column in characters of an offset, both
 // from 1, as in the errors of the other parsers.
 func position(src []byte, offset int) (line, column int) {
@@ -148,15 +168,44 @@ func position(src []byte, offset int) (line, column int) {
 	return bytes.Count(before, []byte("\n")) + 1, utf8.RuneCount(before[start:]) + 1
 }
 
-// formatInBrackets has the steps for files outside both dialects. They must not move or
-// merge loads, which can run where they stand in these files, nor sort lists.
+// formatInBrackets has the steps in brackets for a file that refactor.Layout leaves alone.
 var formatInBrackets = refactor.Chain(
 	refactor.RemoveBlankLinesInBrackets,
 	refactor.AddTrailingCommaInCollections,
 )
 
-func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind, light bool) ([]byte, error) {
+// formatPlain formats a file outside both dialects, and returns the tree of the result if it
+// has one. It must not move or merge loads, which can run where they stand in these files, nor
+// sort lists.
+//
+// refactor.Layout leaves a file alone that is indented with tabs. Such a file gets clean
+// line ends, and the steps in brackets, which work with any indentation. With light, every
+// file gets only clean line ends.
+func formatPlain(tree *syntax.Tree, src []byte, light bool) ([]byte, *syntax.Tree, error) {
+	if light {
+		out, err := neutral.Neutral{}.Format(tree, src)
+		return out, nil, err
+	}
+	out, tree, err := refactor.Layout(tree, src)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !bytes.Equal(out, src) && bytes.IndexByte(out, '\r') < 0 {
+		return out, tree, nil
+	}
+	// Layout left the file alone, or kept the line breaks of Windows.
+	if out, err = (neutral.Neutral{}).Format(tree, out); err != nil {
+		return nil, nil, err
+	}
+	if hasTabIndentation(out) {
+		return formatInBrackets(nil, out)
+	}
+	return out, nil, nil
+}
+
+func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind, light bool) ([]byte, *syntax.Tree, error) {
 	var out []byte
+	var tree *syntax.Tree // of out
 	var err error
 	var mode string
 	switch kind {
@@ -177,19 +226,16 @@ func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind, light bool) (
 		out, err = buck2buildifier.Formatter{}.Format(parsed.SyntaxTree(), src)
 	default:
 		mode = "neutral"
-		out, err = (neutral.Neutral{}).Format(parsed.SyntaxTree(), src)
+		out, tree, err = formatPlain(parsed.SyntaxTree(), src, light)
 		if err == nil && loadsFirst(kind) {
 			// The other formatters do this, too.
-			out, _, err = refactor.SortKeptLists(nil, out)
-		}
-		if err == nil && !light {
-			out, _, err = formatInBrackets(nil, out)
+			out, tree, err = refactor.SortKeptLists(tree, out)
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cst/%s: %w", mode, err)
+		return nil, nil, fmt.Errorf("cst/%s: %w", mode, err)
 	}
-	return out, nil
+	return out, tree, nil
 }
 
 // sortsArguments reports whether named arguments and lists of strings in them are
@@ -219,13 +265,19 @@ func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string, kin
 			return fmt.Errorf("%w: %s: syntax error at byte %d of the output: %s", ErrInvalidFormattedOutput, path, diagnostic.Span.Start, diagnostic.Message)
 		}
 	}
+	return verifySameProgram(before, parsed.Root().Green(), src, path, kind)
+}
+
+// verifySameProgram checks that after is the program in before, the tree of src, with the
+// same comments.
+func verifySameProgram(before, after *syntax.GreenNode, src []byte, path string, kind filekind.Kind) error {
 	a := programHasher{seed: maphash.MakeSeed(), sorted: sortsArguments(kind), comments: map[string]int{}}
 	if loadsFirst(kind) && mayKeepSorted(src) {
 		a.marked = keepSortedStatements(before)
 	}
 	b := a
 	b.comments = map[string]int{}
-	sameProgram := a.node(before, elsewhere) == b.node(parsed.Root().Green(), elsewhere)
+	sameProgram := a.node(before, elsewhere) == b.node(after, elsewhere)
 	if !maps.Equal(a.comments, b.comments) {
 		return fmt.Errorf("%w: %s: formatting changes the comments", ErrInvalidFormattedOutput, path)
 	}
@@ -269,9 +321,10 @@ func verifyFStrings(src, out []byte, path string, kind filekind.Kind) error {
 
 // programHasher hashes a syntax tree without its layout and counts its
 // comments. Trees that differ only in the changes the passes make on purpose
-// have the same hash: quotes, trailing commas, and the order of adjacent
-// loads and load symbols. With sorted, the order of named arguments, repositories
-// in use_repo, and strings in a list that is a named argument may differ too. In a list
+// have the same hash: quotes, trailing commas, semicolons, the indentation of docstrings,
+// and the order of adjacent loads and load symbols. With sorted, the order of named
+// arguments, repositories in use_repo, and strings in a list that is a named argument may
+// differ too. In a list
 // that the default engine sorts by the name of the argument, a repeated string may also
 // be missing.
 // With kept, the strings between two other items of any list may be in another
@@ -291,6 +344,8 @@ type place int
 const (
 	elsewhere      place = iota
 	topLevel             // a statement of the file, or its expression
+	functionBody         // the body of a def
+	docstring            // the first statement of a body, or its expression
 	argument             // a named argument, or its value
 	sortedArgument       // an argument of a top-level call that is sorted by its name
 )
@@ -303,6 +358,16 @@ func placeOf(node, n *syntax.GreenNode, at place) place {
 	case syntax.KindStatement:
 		if at == topLevel && node.Kind() == syntax.KindCallExpr {
 			return topLevel
+		}
+		if node.Kind() == syntax.KindSuite && firstChildKind(n) == syntax.KindDefStmt {
+			return functionBody
+		}
+		if at == docstring && node.Kind() == syntax.KindLiteralExpr {
+			return docstring
+		}
+	case syntax.KindSuite:
+		if at == functionBody && node == firstNode(n) {
+			return docstring
 		}
 	case syntax.KindCallExpr:
 		if node.Kind() != syntax.KindCallArg || firstChildKind(node) != syntax.KindAssignmentExpr {
@@ -370,7 +435,7 @@ func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 	statements := 0 // of the file, without loads
 	for child := range n.Children() {
 		if token, ok := child.Token(); ok {
-			if hash, ok := h.token(token); ok {
+			if hash, ok := h.token(token, at == docstring && n.Kind() == syntax.KindLiteralExpr); ok {
 				endRun()
 				hashes = append(hashes, hash)
 				run = len(hashes)
@@ -426,7 +491,7 @@ func (h programHasher) countCommentsAround(literal, n *syntax.GreenNode) {
 		var inner *syntax.GreenNode
 		for child := range n.Children() {
 			if token, ok := child.Token(); ok {
-				h.token(token)
+				h.token(token, false)
 			} else {
 				inner, _ = child.Node()
 			}
@@ -436,8 +501,8 @@ func (h programHasher) countCommentsAround(literal, n *syntax.GreenNode) {
 }
 
 // token counts the comments of t and returns its hash, or false if t is only
-// layout.
-func (h programHasher) token(t *syntax.Token) (uint64, bool) {
+// layout. The indentation of a docstring does not count.
+func (h programHasher) token(t *syntax.Token, isDocstring bool) (uint64, bool) {
 	for _, list := range [][]syntax.Trivia{t.LeadingTriviaSlice(), t.TrailingTriviaSlice()} {
 		for _, trivia := range list {
 			if trivia.Kind() == syntax.TriviaComment {
@@ -447,9 +512,12 @@ func (h programHasher) token(t *syntax.Token) (uint64, bool) {
 	}
 	text := t.Text()
 	switch t.Kind() {
-	case syntax.KindNewline, syntax.KindIndent, syntax.KindDedent, syntax.KindEOF, syntax.KindComma:
+	case syntax.KindNewline, syntax.KindIndent, syntax.KindDedent, syntax.KindEOF, syntax.KindSemi, syntax.KindComma:
 		return 0, false
 	case syntax.KindString, syntax.KindBytes:
+		if isDocstring {
+			text = withoutIndentation(text)
+		}
 		quote := strings.IndexAny(text, "\"'")
 		if quote < 0 {
 			break
@@ -467,6 +535,38 @@ func (h programHasher) token(t *syntax.Token) (uint64, bool) {
 	maphash.WriteComparable(&hash, t.Kind())
 	hash.WriteString(text)
 	return hash.Sum64(), true
+}
+
+// withoutIndentation returns a string over several lines without the indentation that all
+// its lines have, except the first one, and without white space at line ends.
+func withoutIndentation(text string) string {
+	if !strings.HasSuffix(text, `"""`) && !strings.HasSuffix(text, "'''") {
+		return text
+	}
+	quotes := text[len(text)-3:]
+	lines := strings.Split(strings.TrimSuffix(text, quotes), "\n")
+	common := len(text)
+	for i, line := range lines[1:] {
+		line = strings.TrimRight(line, " \t\r")
+		lines[i+1] = line
+		if line != "" {
+			common = min(common, len(line)-len(strings.TrimLeft(line, " ")))
+		}
+	}
+	for i, line := range lines[1:] {
+		lines[i+1] = line[min(common, len(line)):]
+	}
+	return strings.Join(lines, "\n") + quotes
+}
+
+// firstNode returns the first child of n that is a node, or nil.
+func firstNode(n *syntax.GreenNode) *syntax.GreenNode {
+	for child := range n.Children() {
+		if node, ok := child.Node(); ok {
+			return node
+		}
+	}
+	return nil
 }
 
 func firstChildKind(n *syntax.GreenNode) syntax.Kind {

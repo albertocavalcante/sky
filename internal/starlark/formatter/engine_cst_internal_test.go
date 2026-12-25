@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/albertocavalcante/starlark-cst-go/parser"
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -235,12 +236,20 @@ func TestCSTRefusesDamagedOutput(t *testing.T) {
 	} {
 		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBUCK, filekind.KindStarlark} {
 			t.Run(tc.name+"/"+string(kind), func(t *testing.T) {
-				faulty := func(parser.Tree, []byte, filekind.Kind) ([]byte, error) {
-					return []byte(tc.faulty), nil
+				var tree *syntax.Tree
+				faulty := func(parser.Tree, []byte, filekind.Kind) ([]byte, *syntax.Tree, error) {
+					return []byte(tc.faulty), tree, nil
 				}
-				out, err := cstEngine{}.formatVerified([]byte(tc.src), "test", kind, faulty)
-				if out != nil || !errors.Is(err, ErrInvalidFormattedOutput) {
-					t.Fatalf("expected a refusal, got %q (%v)", out, err)
+				// The tree of the source must not hide what is in the result.
+				for _, text := range []string{"", tc.src, tc.faulty} {
+					if text != "" {
+						parsed := parser.ParseFile([]byte(text))
+						tree = parsed.SyntaxTree()
+					}
+					out, err := cstEngine{}.formatVerified([]byte(tc.src), "test", kind, faulty)
+					if out != nil || !errors.Is(err, ErrInvalidFormattedOutput) {
+						t.Fatalf("expected a refusal, got %q (%v)", out, err)
+					}
 				}
 			})
 		}
@@ -257,6 +266,37 @@ func TestVerifyFStrings(t *testing.T) {
 		err := verifyFStrings([]byte(src), []byte(out), "x.bzl", filekind.KindBzlBuck)
 		if (err == nil) != want || err != nil && !errors.Is(err, ErrInvalidFormattedOutput) {
 			t.Errorf("%q: %v", out, err)
+		}
+	}
+}
+
+// Only the indentation of a docstring can change, and no other string.
+func TestVerifyCSTOutputDocstring(t *testing.T) {
+	const doc, moved = "\"\"\"a\n\n  b \n    c\n  \"\"\"\n", "\"\"\"a\n\n    b\n      c\n    \"\"\"\n"
+	for _, tc := range []struct {
+		name, before, after string
+		want                bool
+	}{
+		{"docstring", "def f():\n  " + doc, "def f():\n    " + moved, true},
+		{"raw", "def f():\n  r" + doc, "def f():\n    r" + moved, true},
+		{"in a function in a block", "if x:\n  def f():\n    " + doc + "    y\n", "if x:\n  def f():\n    " + moved + "    y\n", true},
+		{"one line", "def f(): " + doc, "def f():\n    " + moved, true},
+		{"semicolon", "def f():\n  a;b\n", "def f():\n  a\n  b\n", true},
+
+		{"text", "def f():\n  " + doc, "def f():\n    \"\"\"a\n\n    b\n      d\n    \"\"\"\n", false},
+		{"indentation of one line", "def f():\n  " + doc, "def f():\n    \"\"\"a\n\n    b\n        c\n    \"\"\"\n", false},
+		{"first line", "def f():\n  " + doc, "def f():\n    \"\"\" a\n\n    b\n      c\n    \"\"\"\n", false},
+		{"one quote", "def f():\n  'a\\\n  b'\n", "def f():\n    'a\\\n    b'\n", false},
+		{"second string", "def f():\n  1\n  " + doc, "def f():\n    1\n    " + moved, false},
+		{"string of a file", doc, moved, false},
+		{"string of a block", "if x:\n  " + doc, "if x:\n    " + moved, false},
+		{"value", "def f():\n  x = " + doc, "def f():\n    x = " + moved, false},
+		{"part of an expression", "def f():\n  " + doc[:len(doc)-1] + ".x\n", "def f():\n    " + moved[:len(moved)-1] + ".x\n", false},
+	} {
+		before := parser.ParseFile([]byte(tc.before))
+		err := verifyCSTOutput(before.Root().Green(), []byte(tc.before), []byte(tc.after), "test", filekind.KindStarlark)
+		if (err == nil) != tc.want {
+			t.Errorf("%s: got %v", tc.name, err)
 		}
 	}
 }

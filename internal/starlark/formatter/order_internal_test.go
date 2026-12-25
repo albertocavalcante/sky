@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/albertocavalcante/starlark-cst-go/parser"
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -73,7 +74,7 @@ func TestEnginesVerifyOrder(t *testing.T) {
 		if errors.Is(err, ErrInvalidFormattedOutput) != refused.buildtools {
 			t.Errorf("buildtools, %s: got %v", kind, err)
 		}
-		_, err = cstEngine{}.formatVerified(src, "test", kind, func(parser.Tree, []byte, filekind.Kind) ([]byte, error) { return sorted, nil })
+		_, err = cstEngine{}.formatVerified(src, "test", kind, func(parser.Tree, []byte, filekind.Kind) ([]byte, *syntax.Tree, error) { return sorted, nil, nil })
 		if errors.Is(err, ErrInvalidFormattedOutput) != refused.cst {
 			t.Errorf("cst, %s: got %v", kind, err)
 		}

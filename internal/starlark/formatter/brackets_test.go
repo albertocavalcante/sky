@@ -52,7 +52,7 @@ func TestLastCommaInCalls(t *testing.T) {
 
 // Loads can run where they stand in these files, and the order of a list can matter.
 func TestCSTMovesNothingInPlainFiles(t *testing.T) {
-	const src = "f()\nload(\"z\", \"z\", \"b\")\nload(\"a\", \"a\")\nload(\"a\", \"c\")\nr(\n    srcs = [\"b\", \"a\", \"b\"],\n    name = \"\\d\",\n)\nx = [\n    # keep sorted\n    \"b\",\n    \"a\",\n]\n"
+	const src = "f()\n\nload(\"z\", \"z\", \"b\")\nload(\"a\", \"a\")\nload(\"a\", \"c\")\n\nr(\n    srcs = [\"b\", \"a\", \"b\"],\n    name = \"\\d\",\n)\nx = [\n    # keep sorted\n    \"b\",\n    \"a\",\n]\n"
 	for _, kind := range []filekind.Kind{filekind.KindStarlark, filekind.KindSkyI, filekind.KindUnknown} {
 		if got, err := checkIdempotent(t, formatter.CST, []byte(src), kind); err != nil || string(got) != src {
 			t.Errorf("%s: got\n%s(%v)", kind, got, err)
