@@ -215,7 +215,8 @@ $ skyquery --output=json 'defs(//lib/...)'
 
 Every result has `type`, `name`, `file` and `line`. A definition can also have
 `params` and `docstring`, a `load` has `module` and `symbols`, and a call has
-`function`.
+`function`. `module` is the text in the file, also where `allloads` shows a label as the
+`name`.
 
 For `allloads(...)`, `file` and `line` identify the load statement that first
 introduced each module during depth-first traversal. JSON also includes `root`,

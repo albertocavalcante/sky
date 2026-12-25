@@ -275,7 +275,7 @@ func (e *Engine) evalAllLoads(args []Expr) (*Result, error) {
 				Line:   edge.Load.Line,
 				Offset: edge.Load.Offset,
 				Root:   f.Path,
-				Data:   edge.Module,
+				Data:   edge.Load,
 			})
 		}
 	}
