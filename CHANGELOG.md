@@ -23,6 +23,8 @@ Sky is a pre-release: commands, flags and output can still change.
   search cannot be read, such as a hidden one, or any without `-r`.
 - **`skytest`:** `mock.calls` shows the right arguments for a mock that is the `key` of
   `min` or `max`. It showed the last one for every call.
+- **`skycheck`:** reports the findings of the other files also if it cannot read one. It
+  still exits with 1, and `--json` output is valid then.
 - **`skylint`:** does up to five times less work on repositories where many files load
   the same `.bzl` files. It takes about 15 MB more memory for that; `--load-cache` sets
   how much.

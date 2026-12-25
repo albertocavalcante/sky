@@ -459,7 +459,7 @@ $ skycheck --json lib.star
 }
 ```
 
-`dialects` has an entry for every file, and
+`files` counts the files that were checked. `dialects` has an entry for each of them, and
 [`reason`](/sky/reference/configuration/#why-a-file-has-its-dialect) says what decided it.
 
 ## Diagnostic Codes
@@ -558,8 +558,11 @@ check:
 | Code | Meaning |
 |------|---------|
 | 0 | No issues found |
-| 1 | Errors found |
+| 1 | Errors found, or a file or directory could not be read |
 | 2 | Only warnings found (no errors) |
+
+If a file cannot be read, the error is on standard error and the other files are still
+checked. The text and JSON output have their findings. SARIF mode writes no report then.
 
 <Aside type="tip">
 Use exit code 2 to distinguish between "has warnings but no errors" and "has errors". This can be useful in CI pipelines where you want to fail on errors but only warn about warnings.

@@ -254,7 +254,6 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	checkFile := newFileChecker(dialects, dialectnames.Provider{Set: dialects.Defined()}, extraNames)
 
 	// Check all files
-	result.FileCount = len(files)
 	var reasons []classifier.Reason
 	fileDialects := make([]classifier.FileDialect, 0, len(files))
 	for _, path := range files {
@@ -263,13 +262,15 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 		src, err := filekind.ReadRegularFile(path)
 		if err != nil {
+			// The findings of the other files are still worth reporting.
 			err = fmt.Errorf("%s: %w", path, err)
-			if formatFlag == "sarif" {
-				failures = append(failures, err.Error())
-				continue
+			failures = append(failures, err.Error())
+			if formatFlag != "sarif" {
+				cli.Writef(stderr, "skycheck: %v\n", err)
 			}
-			return failed(err)
+			continue
 		}
+		result.FileCount++
 		if formatFlag == "sarif" {
 			sources[path] = src
 		}
