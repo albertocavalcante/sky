@@ -21,6 +21,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **`skytest`:** runs the tests of a directory also if a subdirectory that it does not
   search cannot be read, such as a hidden one, or any without `-r`.
+- **`skytest`:** `mock.calls` shows the right arguments for a mock that is the `key` of
+  `min` or `max`. It showed the last one for every call.
 - **`skylint`:** does up to five times less work on repositories where many files load
   the same `.bzl` files. It takes about 15 MB more memory for that; `--load-cache` sets
   how much.
