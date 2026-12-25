@@ -5,6 +5,7 @@ package skycheck
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,4 +40,68 @@ func TestUnreadableDirectoryKeepsOtherFiles(t *testing.T) {
 		t.Fatalf("SARIF exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 	}
 
+}
+
+// One unreadable file must not hide the findings of the others, before and after it.
+func TestUnreadableFileKeepsOtherFiles(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, content string) string {
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	write("a.star", "x = missing_a\n")
+	write("z.star", "x = missing_z\n")
+	blocked := write("m.star", "x = 1\n")
+	if err := os.Chmod(blocked, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(blocked); err == nil {
+		t.Skip("permissions do not prevent file reads")
+	}
+
+	run := func(args ...string) (code int, stdout, stderr string) {
+		var out, errOut bytes.Buffer
+		code = RunWithIO(context.Background(), args, nil, &out, &errOut)
+		if strings.Count(errOut.String(), "skycheck: "+blocked+": ") != 1 {
+			t.Errorf("%q: stderr %q, want one error about %s", args, errOut.String(), blocked)
+		}
+		return code, out.String(), errOut.String()
+	}
+
+	code, stdout, _ := run("--json", root)
+	var report jsonOutput
+	if err := json.Unmarshal([]byte(stdout), &report); err != nil {
+		t.Fatalf("stdout %q: %v", stdout, err)
+	}
+	if code != exitError || report.Files != 2 || report.Errors != 2 || len(report.Dialects) != 2 {
+		t.Errorf("exit %d, report %+v, want 2 files with an error each", code, report)
+	}
+
+	code, stdout, _ = run(root)
+	if code != exitError ||
+		!strings.Contains(stdout, "missing_a") ||
+		!strings.Contains(stdout, "missing_z") ||
+		!strings.Contains(stdout, "in 2 file(s)") {
+		t.Errorf("exit %d, stdout %q", code, stdout)
+	}
+
+	// Without findings, or with only warnings, the exit code still says that the run is
+	// incomplete.
+	write("a.star", "def f():\n    unused = 1\n")
+	write("z.star", "x = 1\n")
+	if code, stdout, _ := run(root); code != exitError || !strings.Contains(stdout, "1 warning(s)") {
+		t.Errorf("only warnings: exit %d, stdout %q", code, stdout)
+	}
+	write("a.star", "x = 1\n")
+	if code, _, _ := run(root); code != exitError {
+		t.Errorf("no findings: exit %d", code)
+	}
+
+	// An incomplete SARIF report would close existing alerts, so there is none.
+	if code, stdout, _ := run("--format=sarif", root); code != exitError || stdout != "" {
+		t.Errorf("SARIF: exit %d, stdout %q", code, stdout)
+	}
 }
