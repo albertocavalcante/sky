@@ -60,14 +60,11 @@ y = [
 ]
 `
 	const want = `x = 0
+
 load(":a.bzl", "a")
 load(":b.bzl", "c", "d")
-foo(
-    name = "a_name_that_is_long_enough",
-    deps = second(),
-    args = ["-b", "-a"],
-    visibility = [],
-)
+
+foo(name = "a_name_that_is_long_enough", deps = second(), args = ["-b", "-a"], visibility = [])
 x = 1
 
 # Comment.

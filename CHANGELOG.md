@@ -61,6 +61,13 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skyfmt -engine=cst`:** gives `MODULE.bazel` files the layout of the default engine:
   spaces, indentation, line breaks and blank lines. Files that are indented with tabs keep
   their layout.
+- **`skyfmt -engine=cst`:** gives `.bzl` and `.bxl` files the layout of the default engine:
+  spaces, indentation, line breaks and blank lines. `BUCK` files get it, too, but there
+  the default engine also puts each argument on its own line. A call of more than 79
+  columns is no longer split in all these files. Files that are indented with tabs keep
+  their layout.
+- **`skyfmt -engine=cst`:** puts names without an alias first in a `load`, and sorts the
+  others by their alias, as the default engine does.
 - **`skyfmt -engine=cst`:** no longer takes seconds or minutes for generated files with
   thousands of unsorted calls or new blank lines.
 - **The editor:** shows one message, not two, for a global that is set twice or a name

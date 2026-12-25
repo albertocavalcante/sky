@@ -9,23 +9,24 @@ import (
 )
 
 // A line that holds only a backslash is valid. The statements around it must
-// stay apart.
+// stay apart. The layout of BUCK files removes the line, as buildifier does.
 func TestCSTBackslashLines(t *testing.T) {
-	for _, tc := range []struct{ name, src, want string }{
-		{"between statements", "x = 1\n\\\ny = 2\n", "x = 1\n\\\ny = 2\n"},
-		{"end of a statement", "x = 1 \\\n\ny = 2\n", "x = 1 \\\n\ny = 2\n"},
+	for _, tc := range []struct{ name, src, build, buck string }{
+		{"between statements", "x = 1\n\\\ny = 2\n", "x = 1\n\\\ny = 2\n", "x = 1\n\ny = 2\n"},
+		{"end of a statement", "x = 1 \\\n\ny = 2\n", "x = 1 \\\n\ny = 2\n", "x = 1\n\ny = 2\n"},
 		{
 			"between loads",
 			"load(\"//b\", \"z\", \"y\")\n\\\nload(\"//a\", \"x\")\n",
 			"load(\"//a\", \"x\")\n\\\nload(\"//b\", \"y\", \"z\")\n",
+			"load(\"//a\", \"x\")\nload(\"//b\", \"y\", \"z\")\n",
 		},
-		{"CRLF in a string", "x = 'a\\\r\nb'  \r\n", "x = \"a\\\r\nb\"\n"},
+		{"CRLF in a string", "x = 'a\\\r\nb'  \r\n", "x = \"a\\\r\nb\"\n", "x = \"a\\\r\nb\"\n"},
 	} {
-		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBUCK} {
+		for kind, want := range map[filekind.Kind]string{filekind.KindBUILD: tc.build, filekind.KindBUCK: tc.buck} {
 			t.Run(tc.name+"/"+string(kind), func(t *testing.T) {
 				out, err := checkIdempotent(t, formatter.CST, []byte(tc.src), kind)
-				if err != nil || string(out) != tc.want {
-					t.Fatalf("got %q (%v), want %q", out, err, tc.want)
+				if err != nil || string(out) != want {
+					t.Fatalf("got %q (%v), want %q", out, err, want)
 				}
 			})
 		}

@@ -262,7 +262,7 @@ $ skyfmt --check tabs.star
 skyfmt: tabs.star: note: only spaces at line ends and blank lines were cleaned, because the full formatter cannot read tab indentation
 ```
 
-An explicit `-engine=buildtools` refuses these files too. An explicit `-engine=cst` gives all plain files the layout of the default engine, also those with bytes literals: spaces, indentation, line breaks and blank lines. It keeps the quotes and the spelling of numbers. In a file that is indented with tabs, it only cleans line ends, limits blank lines, removes them in brackets, and adds the comma behind the last item above a closing bracket. Tabs stay tabs there. A plain file that would grow by more than 64 MiB also gets no more than clean line ends. `MODULE.bazel` files get the layout of the default engine too, and keep their layout if they are indented with tabs.
+An explicit `-engine=buildtools` refuses these files too. An explicit `-engine=cst` gives all plain files the layout of the default engine, also those with bytes literals: spaces, indentation, line breaks and blank lines. It keeps the quotes and the spelling of numbers. In a file that is indented with tabs, it only cleans line ends, limits blank lines, removes them in brackets, and adds the comma behind the last item above a closing bracket. Tabs stay tabs there. A plain file that would grow by more than 64 MiB also gets no more than clean line ends. `MODULE.bazel`, `.bzl` and Buck2 files get this layout too, and keep their own if they are indented with tabs. In `BUCK` files, unlike the default engine, a call on one line stays on one line.
 
 `while` loops are another extension of starlark-go, which reads them only if the host switches them on. So skyfmt refuses them, unless the file has a dialect from a [dialect file](/sky/reference/dialect-files/#syntax) with `while` in its `syntax`. The default engine cleans such a file lightly, and `-engine=cst` lays it out like the others.
 
@@ -313,7 +313,7 @@ This table is for `BUCK` files. `buildifier` treats a file with this name as pla
 | Remove unused `load` symbols | yes | no | no | no | no |
 | Sort `load` statements and their symbols | yes | yes | yes | yes | yes |
 | Move a late `load` to the top | yes | yes | yes | yes | no |
-| Fix spaces around operators and after commas | yes | yes | yes | yes | no |
+| Fix spaces around operators and after commas | yes | yes | yes | yes | yes |
 | Layout of `r(name = "n", deps = [":a"])` | one line | one line | one argument per line | one argument per line | one line |
 
 In `.bzl` and `.bxl` files, `starlark_fmt`, `buildifier` and skyfmt all keep the order of arguments, and of lists such as `deps` without `# keep sorted`. Only `buildifier -type=build` sorts them. `buildifier` 10.3.0 also sorts the lists given to a function named `visibility` in `.bzl` files, and removes repeated strings. The default engine of skyfmt does the same for Bazel, where `visibility()` is a builtin, but not for Buck2 and plain Starlark. A list with `# keep sorted` is sorted by all of them. `starlark_fmt` still sorts dict keys and removes unused `load` symbols there.
