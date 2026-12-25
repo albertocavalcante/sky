@@ -21,6 +21,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **`skytest`:** runs the tests of a directory also if a subdirectory that it does not
   search cannot be read, such as a hidden one, or any without `-r`.
+- **`skytest`:** runs the other files also if it cannot read one test file, and shows that
+  file as a failed test in every report. It still exits with 2 if nothing else failed.
 - **`skytest`:** `mock.calls` shows the right arguments for a mock that is the `key` of
   `min` or `max`. It showed the last one for every call.
 - **`skycheck`:** reports the findings of the other files also if it cannot read one. It
