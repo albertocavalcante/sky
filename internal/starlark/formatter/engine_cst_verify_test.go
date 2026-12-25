@@ -36,7 +36,7 @@ func TestCSTVerificationAcceptsRewrites(t *testing.T) {
 		},
 		{"attributes", "cc_library(\n    srcs = [\"a.c\"],\n    name = \"a\",\n)\n", "    name = \"a\",\n    srcs = [\"a.c\"],\n)"},
 		{"loads", "load(\":b.bzl\", \"z\", y = \"a\")\nload(\":a.bzl\", \"x\")\n", "load(\":a.bzl\", \"x\")\nload(\":b.bzl\", y = \"a\", \"z\")\n"},
-		{"quotes", "x = ['it\\'s', r'\\d', b'it\\'s', 'a\\\"\\8']\n", "x = [\"it's\", r\"\\d\", b\"it's\", \"a\\\"\\8\"]\n"},
+		{"quotes", "x = ['it\\'s', r'\\d', b'it\\'s', 'a\\\"\\8']\n", "x = [\n    \"it's\",\n    r\"\\d\",\n    b\"it's\",\n    \"a\\\"\\8\",\n]\n"},
 		{"trailing comma", "x = [\n    1,\n    2\n]\n", "    2,\n]\n"},
 		{"use_repo", "use_repo(ext, \"b\", \"a\")\n", "use_repo(ext, \"a\", \"b\")\n"},
 		{"trailing space in comment", "x = 1  # why  \n", "x = 1  # why\n"},

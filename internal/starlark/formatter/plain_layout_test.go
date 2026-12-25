@@ -33,6 +33,23 @@ func TestLayoutOfPlainFiles(t *testing.T) {
 	}
 }
 
+// Both engines give MODULE.bazel files the same layout.
+func TestLayoutOfModuleFiles(t *testing.T) {
+	for _, tc := range []struct{ name, src, want string }{
+		{"calls", "module(name = \"a\", version = \"1\")\nbazel_dep(name=\"b\",version=\"2\")\n", "module(\n    name = \"a\",\n    version = \"1\",\n)\n\nbazel_dep(name = \"b\", version = \"2\")\n"},
+		{"lists", "a = [1]\nb = [ 1,2 ]\n", "a = [1]\n\nb = [\n    1,\n    2,\n]\n"},
+		{"blank lines", "bazel_dep(name = \"a\")\n\nbazel_dep(name = \"b\")\nbazel_dep(name = \"c\", dev_dependency = True)\n\n\n# d\ninclude(\"e\")\n", "bazel_dep(name = \"a\")\nbazel_dep(name = \"b\")\n\nbazel_dep(name = \"c\", dev_dependency = True)\n\n# d\ninclude(\"e\")\n"},
+		{"extension", "e = use_extension(\"a\", \"e\")\n\nuse_repo(e, \"b\",\n  \"c\")\nf()", "e = use_extension(\"a\", \"e\")\nuse_repo(\n    e,\n    \"b\",\n    \"c\",\n)\n\nf()\n"},
+	} {
+		for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
+			got, err := checkIdempotent(t, engine, []byte(tc.src), filekind.KindMODULE)
+			if err != nil || string(got) != tc.want {
+				t.Errorf("%s, %s: got\n%s(%v)\nwant\n%s", tc.name, engine.Name(), got, err, tc.want)
+			}
+		}
+	}
+}
+
 // buildifier cannot read these files. Those with tabs keep the layout outside brackets.
 func TestCSTLayoutWithoutBuildifier(t *testing.T) {
 	for _, tc := range []struct{ name, src, want string }{

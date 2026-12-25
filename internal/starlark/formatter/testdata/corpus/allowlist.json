@@ -144,22 +144,6 @@
     "output_sha256": "f6ed7b347bf63662cbcce7a0d3a5f7649ca08d092b7488b56d982a0002710faa"
   },
   {
-    "file": "bazel/module/bazel_dep_messy.MODULE.bazel.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "Keyword spacing in bazel_dep(name=\"x\",version=\"y\") is kept",
-    "issue": "#149",
-    "output_sha256": "467b9ca1dfbeb55a695787c4843396652267bd89af021fa2a53d34b0bd066adc"
-  },
-  {
-    "file": "bazel/module/overrides_messy.MODULE.bazel.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "Compact kwarg spacing and one-line lists in overrides are kept, and positional-only register_toolchains(...) is expanded although buildifier keeps it compact",
-    "issue": "#148, #149, #153",
-    "output_sha256": "9d6bd537eee058c06ba575a8cd0a955014297dc9e7f72fb672f15c975a8d21de"
-  },
-  {
     "file": "bazel/workspace/comments_messy.WORKSPACE.txt",
     "engine": "cst",
     "oracle": "buildifier",
