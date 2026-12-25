@@ -75,7 +75,8 @@ func keepConditionalComments(src []byte, f *build.File, path string, kind fileki
 // conditionals as they are. It is for files that keepConditionalComments cannot
 // format. first is the default way, with its checks.
 func formatConservatively(src []byte, path string, kind filekind.Kind, first func([]byte) ([]byte, error)) ([]byte, error) {
-	out, err := CST.Format(src, path, kind)
+	engine := cstEngine{light: true}
+	out, err := engine.Format(src, path, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +85,7 @@ func formatConservatively(src []byte, path string, kind filekind.Kind, first fun
 		if next, err := first(out); err == nil {
 			return next, nil
 		}
-		return CST.Format(out, path, kind)
+		return engine.Format(out, path, kind)
 	})
 	if err != nil {
 		return nil, err

@@ -43,7 +43,7 @@ func (e defaultEngine) format(src []byte, path string, kind filekind.Kind) (out 
 	if _, parseErr := annotation.Parse(&syntax.FileOptions{}, path, code, 0, annotation.Buck2); parseErr != nil {
 		return nil, "", fmt.Errorf("parsing %s: %w", path, atToken(code, parseErr))
 	}
-	light, lightErr := cstEngine(e).Format(code, path, kind)
+	light, lightErr := cstEngine{while: e.while, light: true}.Format(code, path, kind)
 	if lightErr != nil {
 		return nil, "", lightErr
 	}
