@@ -96,6 +96,49 @@ func TestNestedRepositoryNavigation(t *testing.T) {
 	}
 }
 
+func TestNoLinkToAnotherRepository(t *testing.T) {
+	for file, module := range map[string]string{
+		"Tiltfile":        "ext://restart_process",
+		"app/BUCK":        "prelude//:rules.bzl",
+		"app/a.star":      "ext://x",
+		"app/BUILD.bazel": "@r//:x.bzl",
+	} {
+		root := t.TempDir()
+		content := "load(\"" + module + "\", \"x\")\n"
+		if got := linkTargets(t, bundledServer(root), filepath.Join(root, file), content); len(got) != 0 {
+			t.Errorf("%s: %s links to %v", file, module, got)
+		}
+	}
+}
+
+// The definition of a name from another repository is the name in the load.
+func TestDefinitionFromAnotherRepository(t *testing.T) {
+	for _, module := range []string{"@r//:x.bzl", "ext://x", "cell//p:x.bzl"} {
+		root := t.TempDir()
+		s := bundledServer(root)
+		s.buildWorkspaceIndexSync()
+		uri := pathToURI(filepath.Join(root, "Tiltfile"))
+		openDoc(s, uri, "load(\""+module+"\", \"f\")\nf()\n")
+		params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+			Position:     protocol.Position{Line: 1},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := s.Handle(t.Context(), &Request{
+			Method: "textDocument/definition",
+			ID:     rawID(1),
+			Params: params,
+		})
+		loc, ok := got.([]protocol.Location)
+		if err != nil || !ok || len(loc) != 1 || loc[0].Uri != uri || loc[0].Range.Start.Line != 0 {
+			t.Errorf("%s: definition = %v, %v; want the load", module, got, err)
+		}
+	}
+}
+
 func TestRepositoryRootBoundaries(t *testing.T) {
 	load := "load(\"//:defs.bzl\", \"x\")\n"
 	t.Run("directory named like a marker", func(t *testing.T) {

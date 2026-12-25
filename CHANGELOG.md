@@ -40,6 +40,8 @@ Sky is a pre-release: commands, flags and output can still change.
   file describes with `/`.
 - **The editor:** completing the name of a function before an existing `(` no longer adds a
   second pair of parentheses.
+- **The editor:** a `load` of a Tilt extension, such as `ext://restart_process`, no longer
+  gets a link to a file that does not exist.
 - **`skylint`:** does up to five times less work on repositories where many files load
   the same `.bzl` files. It takes about 15 MB more memory for that; `--load-cache` sets
   how much.

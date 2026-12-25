@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
-	"strings"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 
@@ -125,8 +124,7 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 		}
 		source := workspace.resolveLoad(load.Module.Value, path, s.repositoryMarkers(path))
 		if source == "" {
-			module := load.Module.Value
-			if strings.HasPrefix(module, "@") && !strings.HasPrefix(module, "@//") && !strings.HasPrefix(module, "@@//") {
+			if inAnotherRepository(load.Module.Value) {
 				return id, nil, nil
 			}
 			return nil, nil, nil
