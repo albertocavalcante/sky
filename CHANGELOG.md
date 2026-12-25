@@ -77,7 +77,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skyfmt -engine=cst`:** gives `BUILD` and `WORKSPACE` files the layout of the default
   engine: spaces, indentation, line breaks and blank lines. A call of more than 79 columns
   is no longer split because of its length. Files that are indented with tabs keep their
-  layout.
+  layout. One difference is left, also in `MODULE.bazel` files: a list on the line below a
+  `+` gets another layout, which buildifier can reject (#740).
 - **`skyfmt -engine=cst`:** puts names without an alias first in a `load`, and sorts the
   others by their alias, as the default engine does.
 - **`skyfmt -engine=cst`:** sorts `load` statements like the default engine also if they

@@ -8,6 +8,14 @@
     "output_sha256": "7305a4f36e0c9448f01adf4eac07f2561aec48f2774845b48752bc3ffc7d504e"
   },
   {
+    "file": "bazel/build/plus_comment_canonical.BUILD.txt",
+    "engine": "cst",
+    "oracle": "buildifier",
+    "reason": "A list on the line below a + is indented to the +",
+    "issue": "#740",
+    "output_sha256": "9626532b50fcb2e4daddae53759688a90fd6db369181daa9d95ba3a414d3bb04"
+  },
+  {
     "file": "bazel/build/select_messy.BUILD.txt",
     "engine": "cst",
     "oracle": "buildifier",
