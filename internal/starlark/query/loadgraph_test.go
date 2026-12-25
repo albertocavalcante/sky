@@ -1,8 +1,10 @@
 package query
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 
@@ -560,5 +562,62 @@ func TestEngineRefreshesBetweenQueries(t *testing.T) {
 	}
 	if len(got.Items) != 1 || got.Items[0].Name != "//:c.bzl" {
 		t.Errorf("stale graph: %+v", got.Items)
+	}
+}
+
+// A load is the same result however it was found: by loads, or by allloads from any
+// file. A load of the same module elsewhere on the line is another one.
+func TestSetOperatorsWithAllLoads(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"a.star": "# no load at offset 0\nload(\"//:b.star\", \"x\"); load(\"//:b.star\", y = \"x\")\n",
+		"b.star": "x = 1\n",
+		"c.star": "load(\"//:a.star\", \"x\")\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idx := index.New(root)
+	if _, errs := idx.AddPattern("//..."); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+
+	// The file, offset and name of a load, and the root that allloads adds.
+	const (
+		loadsFirst  = "a.star:22 //:b.star ()"
+		loadsSecond = "a.star:46 //:b.star ()"
+		firstFromA  = "a.star:22 //:b.star (a.star)"
+		firstFromC  = "a.star:22 //:b.star (c.star)"
+		ofC         = "c.star:0 //:a.star (c.star)"
+	)
+	for query, want := range map[string][]string{
+		"loads(//:a.star)":    {loadsFirst, loadsSecond},
+		"allloads(//:a.star)": {firstFromA},
+		"allloads(//...)":     {firstFromA, ofC, firstFromC},
+
+		"allloads(//:a.star) ^ loads(//:a.star)":    {firstFromA},
+		"loads(//:a.star) ^ allloads(//:a.star)":    {loadsFirst},
+		"loads(//:a.star) - allloads(//:a.star)":    {loadsSecond},
+		"allloads(//:a.star) - loads(//:a.star)":    nil,
+		"allloads(//:a.star) + loads(//:a.star)":    {firstFromA, loadsSecond},
+		"allloads(//:c.star) ^ allloads(//:a.star)": {firstFromC},
+		"allloads(//:c.star) - allloads(//:a.star)": {ofC},
+		"allloads(//:a.star) + allloads(//:c.star)": {firstFromA, ofC},
+	} {
+		result, err := NewEngine(idx).EvalString(query)
+		if err != nil {
+			t.Errorf("%s: %v", query, err)
+			continue
+		}
+
+		var got []string
+		for _, item := range result.Items {
+			got = append(got, fmt.Sprintf("%s:%d %s (%s)", item.File, item.Offset, item.Name, item.Root))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s = %q, want %q", query, got, want)
+		}
 	}
 }

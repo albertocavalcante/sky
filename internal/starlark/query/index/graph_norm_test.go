@@ -112,7 +112,7 @@ func TestLoadGraph_LoadedByMergesSpellings(t *testing.T) {
 	}
 }
 
-func TestLoadGraph_LoadLine(t *testing.T) {
+func TestLoadGraph_DirectLoad(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, "pkg/BUILD", "pkg/base.bzl")
 	src := "# c\n\n\nload(\":base.bzl\", \"x\")\n"
@@ -124,11 +124,11 @@ func TestLoadGraph_LoadLine(t *testing.T) {
 		t.Fatal(errs)
 	}
 	g := idx.BuildLoadGraph()
-	if got := g.LoadLine("pkg/a.bzl", "//pkg:base.bzl"); got != 4 {
-		t.Errorf("LoadLine = %d, want 4", got)
+	if got := g.directLoad("pkg/a.bzl", "//pkg:base.bzl").Line; got != 4 {
+		t.Errorf("line = %d, want 4", got)
 	}
-	if got := g.LoadLine("pkg/a.bzl", "//pkg:other.bzl"); got != 0 {
-		t.Errorf("LoadLine for unknown module = %d, want 0", got)
+	if got := g.directLoad("pkg/a.bzl", "//pkg:other.bzl").Line; got != 0 {
+		t.Errorf("line for unknown module = %d, want 0", got)
 	}
 }
 
@@ -250,8 +250,8 @@ func TestLoadGraph_FileRelativeLoads(t *testing.T) {
 		}
 	}
 
-	if got := g.LoadLine("sub/mid.star", "//sub:base.star"); got != 1 {
-		t.Errorf("LoadLine = %d, want 1", got)
+	if got := g.directLoad("sub/mid.star", "//sub:base.star").Line; got != 1 {
+		t.Errorf("line = %d, want 1", got)
 	}
 	if got, want := fmt.Sprint(g.DetectCycles()), "[[c/a.star c/b.star c/a.star]]"; got != want {
 		t.Errorf("DetectCycles = %s, want %s", got, want)

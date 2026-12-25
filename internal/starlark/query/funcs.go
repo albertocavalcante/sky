@@ -268,7 +268,15 @@ func (e *Engine) evalAllLoads(args []Expr) (*Result, error) {
 
 	for _, f := range files {
 		for _, edge := range graph.AllLoadEdges(f.Path) {
-			items = append(items, Item{Type: "load", Name: edge.Module, File: edge.File, Line: edge.Line, Root: f.Path, Data: edge.Module})
+			items = append(items, Item{
+				Type:   "load",
+				Name:   edge.Module,
+				File:   edge.Load.File,
+				Line:   edge.Load.Line,
+				Offset: edge.Load.Offset,
+				Root:   f.Path,
+				Data:   edge.Module,
+			})
 		}
 	}
 

@@ -29,16 +29,17 @@ type Item struct {
 	// Offset tells apart items with the same name on one line.
 	Offset int
 
-	// Root is the queried root file for transitive loads.
+	// Root is the queried root file for transitive loads. It says how the item was
+	// found, not what it is, so the set operators do not compare it.
 	Root string
 
 	// Data is the original data (index.Def, index.Load, etc.).
 	Data any
 }
 
-// key returns a unique key for this item for deduplication.
+// key identifies this item in the set operators.
 func (i Item) key() string {
-	return fmt.Sprintf("%s:%s:%s:%d:%d:%s", i.Type, i.File, i.Name, i.Line, i.Offset, i.Root)
+	return fmt.Sprintf("%s:%s:%s:%d:%d", i.Type, i.File, i.Name, i.Line, i.Offset)
 }
 
 // Engine evaluates queries against an index.
