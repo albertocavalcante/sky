@@ -147,3 +147,58 @@ func TestRun_LoadIsNotACall(t *testing.T) {
 		t.Error("loads(//...) found no load statements")
 	}
 }
+
+// A load has the same fields whichever function found it. Only allloads adds the root,
+// and names the module by its label.
+func TestAllLoadsJSONHasModuleAndSymbols(t *testing.T) {
+	root := t.TempDir()
+	for name, content := range map[string]string{
+		"a.star":     "load(\"//lib:b.star\", \"x\", z = \"y\")\n",
+		"lib/b.star": "load(\"c.star\", \"x\", \"y\")\n",
+		"lib/c.star": "x = 1\ny = 2\n",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := runQuery(t, root, "json", "allloads(//:a.star)")
+	want := `{
+  "query": "allloads(//:a.star)",
+  "count": 2,
+  "results": [
+    {
+      "root": "a.star",
+      "type": "load",
+      "name": "//lib:b.star",
+      "file": "a.star",
+      "line": 1,
+      "module": "//lib:b.star",
+      "symbols": {
+        "x": "x",
+        "z": "y"
+      }
+    },
+    {
+      "root": "a.star",
+      "type": "load",
+      "name": "//lib:c.star",
+      "file": "lib/b.star",
+      "line": 1,
+      "module": "c.star",
+      "symbols": {
+        "x": "x",
+        "y": "y"
+      }
+    }
+  ]
+}
+`
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
