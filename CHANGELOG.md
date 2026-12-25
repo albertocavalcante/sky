@@ -42,6 +42,8 @@ Sky is a pre-release: commands, flags and output can still change.
   second pair of parentheses.
 - **The editor:** a `load` of a Tilt extension, such as `ext://restart_process`, no longer
   gets a link to a file that does not exist.
+- **The editor:** `load(":defs.bzl", ...)` in a Buck2 file opens the file beside it, not one
+  in a directory above that has a `BUILD` file.
 - **`skylint`:** does up to five times less work on repositories where many files load
   the same `.bzl` files. It takes about 15 MB more memory for that; `--load-cache` sets
   how much.

@@ -223,20 +223,24 @@ func TestPackageDirBoundaryAndIndexed(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "x.bzl")
-	if got := PackageDir(root, file, nil); got != dir {
+	names := []string{"BUILD.bazel", "BUILD"}
+	if got := PackageDir(root, file, names, nil); got != dir {
 		t.Errorf("fallback = %q, want %q", got, dir)
 	}
-	if got := PackageDir(root, file, func(name string) bool { return name == "pkg/BUILD" }); got != filepath.Join(root, "pkg") {
+	if got := PackageDir(root, file, names, func(name string) bool { return name == "pkg/BUILD" }); got != filepath.Join(root, "pkg") {
 		t.Errorf("indexed = %q", got)
 	}
 	if err := os.WriteFile(filepath.Join(root, "BUILD.bazel"), nil, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if got := PackageDir(root, file, nil); got != root {
+	if got := PackageDir(root, file, names, nil); got != root {
 		t.Errorf("root package = %q, want %q", got, root)
 	}
+	if got := PackageDir(root, file, nil, nil); got != dir {
+		t.Errorf("without names = %q, want %q", got, dir)
+	}
 	outside := filepath.Join(parent, "other", "x.bzl")
-	if got := PackageDir(root, outside, nil); got != filepath.Dir(outside) {
+	if got := PackageDir(root, outside, names, nil); got != filepath.Dir(outside) {
 		t.Errorf("outside = %q", got)
 	}
 }

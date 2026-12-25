@@ -48,7 +48,12 @@ func symlink(t *testing.T, target, link string) {
 
 func labelOptions(repos map[string]string) Options {
 	opts := DefaultOptions()
-	opts.Loads = LoadOptions{Markers: repository.Markers("bazel"), Repos: repos, RepoName: repository.BazelName}
+	opts.Loads = LoadOptions{
+		Markers:      repository.Markers("bazel"),
+		PackageFiles: repository.PackageFiles("bazel"),
+		Repos:        repos,
+		RepoName:     repository.BazelName,
+	}
 	return opts
 }
 
@@ -551,8 +556,10 @@ func TestWatcherFollowsLabelLoads(t *testing.T) {
 		t.Errorf("without load options: %v", got)
 	}
 	w.SetLoads(LoadOptions{
-		Markers: repository.Markers("bazel"), RepoName: repository.BazelName,
-		Repos: map[string]string{"dep": at("dep"), "real": at("real")},
+		Markers:      repository.Markers("bazel"),
+		PackageFiles: repository.PackageFiles("bazel"),
+		RepoName:     repository.BazelName,
+		Repos:        map[string]string{"dep": at("dep"), "real": at("real")},
 	})
 	for _, name := range []string{"ws/p/a.bzl", "ws/p/later.bzl", "dep/q/b.bzl", "dep/c.bzl", "dep/q/sub/d.bzl", "dep/q/moved.bzl", "real/next.bzl", "ws/out.bzl"} {
 		if got := w.AffectedTestFiles(at(name)); !sameSet(got, []string{test}) {
@@ -579,7 +586,10 @@ func TestWatcherFollowsLoadsOfPreludesAndCycles(t *testing.T) {
 		"a.star": "load('//:b.star', 'x')\n", "b.star": "load(':a.star', 'x')\n", "c.star": "",
 	})
 	w := newDepsWatcher(t, root, nil)
-	w.SetLoads(LoadOptions{Markers: repository.Markers("bazel")})
+	w.SetLoads(LoadOptions{
+		Markers:      repository.Markers("bazel"),
+		PackageFiles: repository.PackageFiles("bazel"),
+	})
 	if err := w.SetPreludes([]string{filepath.Join(root, "p", "prelude.star")}); err != nil {
 		t.Fatal(err)
 	}
@@ -604,7 +614,10 @@ func TestWatcherKeepsSpellingBelowSymlink(t *testing.T) {
 	link := filepath.Join(top, "link")
 	symlink(t, filepath.Join(top, "real"), link)
 	w := newDepsWatcher(t, link, nil)
-	w.SetLoads(LoadOptions{Markers: repository.Markers("bazel")})
+	w.SetLoads(LoadOptions{
+		Markers:      repository.Markers("bazel"),
+		PackageFiles: repository.PackageFiles("bazel"),
+	})
 	test := filepath.Join(link, "t_test.star")
 	if err := w.Add(test); err != nil {
 		t.Fatal(err)

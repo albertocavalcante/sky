@@ -374,6 +374,15 @@ type RepositoryProvider interface {
 	RepositoryMarkers(dialect string) []string
 }
 
+// PackageProvider optionally names the files that mark a package. A label such
+// as :file is relative to the nearest directory, at or above the importing file
+// and inside its repository, that holds one of them, or else to the directory
+// of that file. Without this capability the names are those of plain Starlark.
+// Callers treat the result as read-only.
+type PackageProvider interface {
+	PackageFiles(dialect string) []string
+}
+
 // Describe names the files of a dialect and kind in a message.
 func (e Environment) Describe(dialect string, kind filekind.Kind) string {
 	where := "the " + dialect + " dialect"

@@ -111,9 +111,10 @@ func RepositoryRoot(file string, markers []string, isRoot func(dir string) bool)
 	}
 }
 
-// PackageDir finds the nearest package containing file, bounded by root.
-// indexed reports whether a workspace-relative BUILD file is present in memory.
-func PackageDir(root, file string, indexed func(string) bool) string {
+// PackageDir finds the nearest directory at or above file, bounded by root, that
+// holds a file with one of names. Without one it is the directory of file.
+// indexed reports whether a workspace-relative file is present in memory.
+func PackageDir(root, file string, names []string, indexed func(string) bool) string {
 	root = filepath.Clean(root)
 	dir := filepath.Dir(file)
 	rel, err := filepath.Rel(root, dir)
@@ -122,7 +123,7 @@ func PackageDir(root, file string, indexed func(string) bool) string {
 	}
 	for current := rel; ; current = filepath.Dir(current) {
 		d := filepath.Join(root, current)
-		for _, name := range []string{"BUILD.bazel", "BUILD"} {
+		for _, name := range names {
 			candidate := filepath.Join(d, name)
 			r := filepath.Join(current, name)
 			if indexed != nil && indexed(filepath.ToSlash(r)) {

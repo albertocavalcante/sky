@@ -10,6 +10,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/repository"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/resolver"
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -35,7 +36,7 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 		return []protocol.DocumentLink{}, nil
 	}
 
-	markers := s.repositoryMarkers(path)
+	rules := s.loadRules(path)
 	workspace := s.ensureWorkspace()
 	var links []protocol.DocumentLink
 	for _, stmt := range file.Stmt {
@@ -45,7 +46,7 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 		}
 
 		// Resolve the load path
-		targetPath := workspace.resolveLoad(load.Module.Value, path, markers)
+		targetPath := workspace.resolveLoad(load.Module.Value, path, rules)
 		if targetPath == "" {
 			continue
 		}
@@ -72,6 +73,16 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 	return links, nil
 }
 
+// loadRules is what the host of a file decides about load paths.
+type loadRules struct {
+	markers      []string // files that mark a repository root
+	packageFiles []string // files that mark a package
+}
+
+func (s *Server) loadRules(path string) loadRules {
+	return loadRules{markers: s.repositoryMarkers(path), packageFiles: s.packageFiles(path)}
+}
+
 // repositoryMarkers returns the names of files that mark a repository root for
 // the host of the file at path.
 func (s *Server) repositoryMarkers(path string) []string {
@@ -80,6 +91,16 @@ func (s *Server) repositoryMarkers(path string) []string {
 		return nil
 	}
 	return provider.RepositoryMarkers(classify(s.classifier, path).Dialect)
+}
+
+// packageFiles returns the names of files that mark a package for the host of the file at
+// path.
+func (s *Server) packageFiles(path string) []string {
+	dialect := classify(s.classifier, path).Dialect
+	if provider, ok := s.builtins.(builtins.PackageProvider); ok {
+		return provider.PackageFiles(dialect)
+	}
+	return repository.PackageFiles("")
 }
 
 // repositoryRoot returns the nearest directory at or above the file that holds
@@ -149,10 +170,10 @@ func splitLoadPath(module string) (anchor, file string) {
 }
 
 // resolveLoadPath resolves a Starlark load path to an absolute file path.
-// Labels are relative to the nearest repository root named by markers. The
+// Labels are relative to the repository root or the package that rules name. The
 // result is always inside workspaceRoot. Returns empty string if the path
 // cannot be resolved (e.g., external repos).
-func resolveLoadPath(module, fromPath, workspaceRoot string, markers ...string) string {
+func resolveLoadPath(module, fromPath, workspaceRoot string, rules loadRules) string {
 	anchor, file := splitLoadPath(module)
 	if file == "" {
 		return ""
@@ -167,9 +188,10 @@ func resolveLoadPath(module, fromPath, workspaceRoot string, markers ...string) 
 	base := filepath.Dir(fromPath)
 	switch anchor {
 	case "//":
-		base = repositoryRoot(fromPath, workspaceRoot, markers)
+		base = repositoryRoot(fromPath, workspaceRoot, rules.markers)
 	case ":":
-		base = resolver.PackageDir(repositoryRoot(fromPath, workspaceRoot, markers), fromPath, nil)
+		root := repositoryRoot(fromPath, workspaceRoot, rules.markers)
+		base = resolver.PackageDir(root, fromPath, rules.packageFiles, nil)
 	}
 	target := filepath.Join(base, file)
 	// A marker above the opened folder may belong to something else, such as

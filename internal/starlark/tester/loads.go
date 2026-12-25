@@ -22,6 +22,10 @@ type LoadOptions struct {
 	// Markers are the names of files that mark a repository root.
 	Markers []string
 
+	// PackageFiles are the names of files that mark a package, where a label such
+	// as ":lib.bzl" starts. Without them, that is the directory of the loading file.
+	PackageFiles []string
+
 	// Repos maps a repository name, as written after "@", to its directory.
 	// Nothing is ever downloaded.
 	Repos map[string]string
@@ -197,7 +201,7 @@ func (p *loadPaths) locate(importer, module string) (string, error) {
 		if root == "" {
 			return filepath.Join(filepath.Dir(importer), file), nil
 		}
-		return filepath.Join(resolver.PackageDir(root, importer, nil), file), nil
+		return filepath.Join(resolver.PackageDir(root, importer, p.opts.PackageFiles, nil), file), nil
 	}
 	root, err := p.repository(label, importer)
 	if err != nil {

@@ -179,6 +179,112 @@ func TestRepositoryRootBoundaries(t *testing.T) {
 	})
 }
 
+// What ":" means depends on the host of the file: Buck2 looks beside the file, and Bazel
+// in the package.
+func TestPackageDirectoryComesFromTheDialect(t *testing.T) {
+	files := map[string]string{
+		"BUILD.bazel":      "",
+		"defs.bzl":         "x = 'root'\n",
+		"pkg/BUCK":         "",
+		"pkg/defs.bzl":     "x = 'pkg'\n",
+		"pkg/sub/defs.bzl": "x = 'sub'\n",
+	}
+	const load = "load(\":defs.bzl\", \"x\")\n"
+	for _, tc := range []struct {
+		name, extra, file, want string
+	}{
+		{"BUCK", "", "pkg/BUCK", "pkg/defs.bzl"},
+		{"BUCK in a Buck2 project", ".buckconfig", "pkg/BUCK", "pkg/defs.bzl"},
+		{"BUCK without its own file", "", "other/BUCK", "other/defs.bzl"},
+		{"BUILD.bazel", "pkg/BUILD.bazel", "pkg/BUILD.bazel", "pkg/defs.bzl"},
+		{"below a Bazel package", "pkg/BUILD.bazel", "pkg/sub/a.bzl", "pkg/defs.bzl"},
+		{"BUCK is no Bazel package", "", "pkg/sub/a.bzl", "defs.bzl"},
+		{"plain Starlark", "", "pkg/sub/a.star", "defs.bzl"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, files)
+			if tc.extra != "" {
+				createTestFile(t, root, tc.extra, "")
+			}
+			s := bundledServer(root)
+			from := filepath.Join(root, filepath.FromSlash(tc.file))
+			want := filepath.Join(root, filepath.FromSlash(tc.want))
+			if got := linkTargets(t, s, from, load); len(got) != 1 || got[0] != want {
+				t.Errorf("links = %v, want %s", got, want)
+			}
+		})
+	}
+}
+
+// packagedProvider is a synthetic host whose packages have a file "pkg.cfg".
+type packagedProvider struct{ builtins.Provider }
+
+func (packagedProvider) PackageFiles(string) []string { return []string{"pkg.cfg"} }
+
+func TestPackageFilesComeFromTheProvider(t *testing.T) {
+	custom := classifier.ClassifierFunc(func(string) (classifier.Classification, error) {
+		return classifier.Classification{Dialect: "custom", FileKind: filekind.KindStarlark}, nil
+	})
+	for _, tc := range []struct {
+		name, want string
+		server     *Server
+	}{
+		{"synthetic host", "a", NewServerWithDialect(nil, custom, packagedProvider{NewDefaultProvider()})},
+		{"host without the capability", "a/b", NewServerWithDialect(nil, custom, NewDefaultProvider())},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{
+				"a/pkg.cfg":    "",
+				"a/b/BUILD":    "",
+				"a/b/c/x.star": "",
+			})
+			tc.server.initialized = true
+			tc.server.rootURI = pathToURI(root)
+			got := linkTargets(t, tc.server, filepath.Join(root, "a", "b", "c", "a.star"), "load(\":defs.star\", \"x\")\n")
+			if want := filepath.Join(root, filepath.FromSlash(tc.want), "defs.star"); len(got) != 1 || got[0] != want {
+				t.Errorf("links = %v, want %s", got, want)
+			}
+		})
+	}
+}
+
+func TestDefinitionInBuck2Package(t *testing.T) {
+	root := t.TempDir()
+	const build = "load(\":defs.bzl\", \"x\")\nprint(x)\n"
+	writeFiles(t, root, map[string]string{
+		"BUILD.bazel":  "",
+		"defs.bzl":     "x = 'root'\n",
+		"pkg/BUCK":     build,
+		"pkg/defs.bzl": "x = 'pkg'\n",
+	})
+	s := bundledServer(root)
+	s.buildWorkspaceIndexSync()
+	uri := pathToURI(filepath.Join(root, "pkg", "BUCK"))
+	openDoc(s, uri, build)
+	params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+		Position: protocol.Position{
+			Line:      1,
+			Character: 6,
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.Handle(t.Context(), &Request{
+		Method: "textDocument/definition",
+		ID:     rawID(1),
+		Params: params,
+	})
+	loc, ok := got.([]protocol.Location)
+	if want := filepath.Join(root, "pkg", "defs.bzl"); err != nil || !ok || len(loc) != 1 || uriToPath(loc[0].Uri) != want {
+		t.Errorf("definition = %v, %v; want %s", got, err, want)
+	}
+}
+
 // markedProvider is a synthetic host whose repositories are marked by project.cfg.
 type markedProvider struct{ builtins.Provider }
 

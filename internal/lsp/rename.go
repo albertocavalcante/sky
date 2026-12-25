@@ -346,7 +346,7 @@ func (s *Server) knownRenameImporters(ctx context.Context, path, name string) []
 				if from.Name != name {
 					continue
 				}
-				resolved := workspace.resolveLoad(load.Module.Value, p, s.repositoryMarkers(p))
+				resolved := workspace.resolveLoad(load.Module.Value, p, s.loadRules(p))
 				if resolved == "" || loadMayReach(load.Module.Value, p, path) {
 					found = append(found, p)
 					break
