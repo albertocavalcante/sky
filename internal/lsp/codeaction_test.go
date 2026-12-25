@@ -3,6 +3,8 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -57,7 +59,7 @@ func TestCodeAction_SingleFix(t *testing.T) {
 
 	// Test the conversion function directly
 	content := "old_code\nmore content"
-	actions := findingsToCodeActions("file:///test.star", []linter.Finding{finding}, content)
+	actions := findingsToCodeActions("file:///test.star", []linter.Finding{finding}, newLineIndex(content))
 
 	if len(actions) != 1 {
 		t.Fatalf("expected 1 code action, got %d", len(actions))
@@ -139,7 +141,7 @@ func TestCodeAction_MultipleFixes(t *testing.T) {
 	}
 
 	content := "test\nline\nmore"
-	actions := findingsToCodeActions("file:///test.star", findings, content)
+	actions := findingsToCodeActions("file:///test.star", findings, newLineIndex(content))
 
 	// Should have 2 code actions (only for findings with replacements)
 	if len(actions) != 2 {
@@ -250,12 +252,9 @@ func TestCodeAction_ByteOffsetToPosition(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			line, col := byteOffsetToPosition(tt.content, tt.offset)
-			if line != tt.wantLine {
-				t.Errorf("line = %d, want %d", line, tt.wantLine)
-			}
-			if col != tt.wantColumn {
-				t.Errorf("column = %d, want %d", col, tt.wantColumn)
+			got := newLineIndex(tt.content).position(tt.offset)
+			if want := (protocol.Position{Line: tt.wantLine, Character: tt.wantColumn}); got != want {
+				t.Errorf("position = %+v, want %+v", got, want)
 			}
 		})
 	}
@@ -298,7 +297,7 @@ func TestCodeAction_FilterByRange(t *testing.T) {
 	}
 
 	actions := filterCodeActionsByRange(
-		findingsToCodeActions("file:///test.star", findings, content),
+		findingsToCodeActions("file:///test.star", findings, newLineIndex(content)),
 		requestRange,
 	)
 
@@ -367,6 +366,26 @@ func TestCodeAction_Only(t *testing.T) {
 	}
 }
 
+// The edit must hit its place in the file, also below other lines.
+func TestCodeActionEditBelowOtherLines(t *testing.T) {
+	server := newBazelLintServer()
+	initializeServer(t, server)
+	const (
+		uri    = "file:///defs.bzl"
+		before = "# é\n\nX = attr.label(cfg = \"host\")\n"
+		after  = "# é\n\nX = attr.label(cfg = \"exec\")\n"
+	)
+	openDocument(t, server, uri, before)
+
+	var results []string
+	for _, action := range requestCodeActions(t, server, uri, protocol.Range{End: protocol.Position{Line: 3}}) {
+		results = append(results, applyEdits(t, before, action.Edit.Changes[uri]))
+	}
+	if !slices.Contains(results, after) {
+		t.Errorf("fixes give %q, want %q", results, after)
+	}
+}
+
 // Helper function for code action tests
 // Note: initializeServer and openDocument are defined in rename_test.go
 
@@ -394,4 +413,89 @@ func requestCodeActions(t *testing.T, server *Server, uri string, rng protocol.R
 	}
 
 	return actions
+}
+
+// manyFixes returns a file with n lines and a finding with a fix on each of them.
+func manyFixes(n int) (content string, findings []linter.Finding) {
+	const line = "x = \"é\"\n"
+	for i := range n {
+		start := i * len(line)
+		findings = append(findings, linter.Finding{
+			Rule:      "r",
+			Line:      i + 1,
+			Column:    5,
+			EndLine:   i + 1,
+			EndColumn: 8,
+			Replacement: &linter.Replacement{
+				Content: "1",
+				Start:   start + 4,
+				End:     start + len(line) - 1,
+			},
+		})
+	}
+	return strings.Repeat(line, n), findings
+}
+
+func TestFindingsToCodeActionsLinear(t *testing.T) {
+	checkLinear(t, 200, func(n int) func() {
+		content, findings := manyFixes(n)
+		return func() {
+			actions := findingsToCodeActions("file:///a.bzl", findings, newLineIndex(content))
+			last := actions[len(actions)-1]
+			line := uint32(n - 1)
+			want := protocol.Range{
+				Start: protocol.Position{Line: line, Character: 4},
+				End:   protocol.Position{Line: line, Character: 7},
+			}
+			if got := last.Edit.Changes["file:///a.bzl"][0].Range; len(actions) != n || got != want || last.Diagnostics[0].Range != want {
+				t.Fatalf("%d actions, last %+v, want %d and %+v", len(actions), last, n, want)
+			}
+		}
+	})
+}
+
+func TestLintDiagnosticsLinear(t *testing.T) {
+	checkLinear(t, 200, func(n int) func() {
+		content, findings := manyFixes(n)
+		return func() {
+			lines := newLineIndex(content)
+			for _, f := range findings {
+				lintFindingToDiagnosticIn(lines, f)
+			}
+		}
+	})
+}
+
+// A replacement is safe if it touches no indentation, looked up here line by line.
+func TestReplacementSafeOnTabIndentedEveryRange(t *testing.T) {
+	content := "if x:\n\ty = 1\n\n\tif z:\n\t\tw = 2\n"
+	lines := indentLines([]byte(content))
+	for start := range len(content) {
+		for end := start; end <= len(content); end++ {
+			want := true
+			for _, l := range lines {
+				want = want && (start >= l.end || end <= l.start)
+			}
+			if got := replacementSafeOnTabIndented(lines, start, end, "z"); got != want {
+				t.Errorf("bytes %d to %d: safe %v, want %v", start, end, got, want)
+			}
+		}
+	}
+}
+
+func TestReplacementSafeOnTabIndentedLinear(t *testing.T) {
+	checkLinear(t, 500, func(n int) func() {
+		lines := indentLines([]byte(strings.Repeat("if x:\n\ty = 1\n", n)))
+		return func() {
+			for i := range n {
+				start := i * len("if x:\n\ty = 1\n")
+				if replacementSafeOnTabIndented(lines, start+6, start+7, "") {
+					t.Fatalf("replacement %d of an indentation is safe", i)
+				}
+				if !replacementSafeOnTabIndented(lines, start+7, start+8, "z") {
+					t.Fatalf("replacement %d behind an indentation is not safe", i)
+				}
+			}
+		}
+	})
 }

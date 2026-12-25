@@ -57,7 +57,7 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 		}
 		findings = kept
 	}
-	actions := findingsToCodeActions(string(p.TextDocument.Uri), findings, doc.Content)
+	actions := findingsToCodeActions(string(p.TextDocument.Uri), findings, doc.lineIndex())
 
 	// Filter by requested range
 	actions = filterCodeActionsByRange(actions, p.Range)
@@ -67,7 +67,7 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 }
 
 // findingsToCodeActions converts linter findings with replacements to LSP code actions.
-func findingsToCodeActions(uri string, findings []linter.Finding, content string) []protocol.CodeAction {
+func findingsToCodeActions(uri string, findings []linter.Finding, lines *lineIndex) []protocol.CodeAction {
 	var actions []protocol.CodeAction
 
 	for _, f := range findings {
@@ -76,21 +76,17 @@ func findingsToCodeActions(uri string, findings []linter.Finding, content string
 			continue
 		}
 
-		// Convert byte offsets to line/column positions
-		startLine, startCol := byteOffsetToPosition(content, f.Replacement.Start)
-		endLine, endCol := byteOffsetToPosition(content, f.Replacement.End)
-
 		// Create the text edit
 		edit := protocol.TextEdit{
 			Range: protocol.Range{
-				Start: protocol.Position{Line: startLine, Character: startCol},
-				End:   protocol.Position{Line: endLine, Character: endCol},
+				Start: lines.position(f.Replacement.Start),
+				End:   lines.position(f.Replacement.End),
 			},
 			NewText: f.Replacement.Content,
 		}
 
 		// Create the diagnostic that this action fixes
-		diag := lintFindingToDiagnosticIn(content, f)
+		diag := lintFindingToDiagnosticIn(lines, f)
 
 		// Create the code action
 		action := protocol.CodeAction{
@@ -110,12 +106,6 @@ func findingsToCodeActions(uri string, findings []linter.Finding, content string
 	}
 
 	return actions
-}
-
-// byteOffsetToPosition converts a byte offset in content to a 0-based line and
-// UTF-16 column.
-func byteOffsetToPosition(content string, offset int) (line, col uint32) {
-	return offsetToPosition(content, offset)
 }
 
 // filterCodeActionsByRange filters code actions to only include those

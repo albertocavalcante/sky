@@ -3,6 +3,7 @@ package lsp
 import (
 	"bytes"
 	"errors"
+	"sort"
 	"strings"
 
 	"go.starlark.net/syntax"
@@ -177,12 +178,9 @@ func replacementSafeOnTabIndented(lines []indentLine, start, end int, text strin
 	if strings.Contains(text, "\n") {
 		return false
 	}
-	for _, l := range lines {
-		if start < l.end && end > l.start {
-			return false
-		}
-	}
-	return true
+	// The lines are in order, so the first one that ends behind start decides.
+	i := sort.Search(len(lines), func(i int) bool { return lines[i].end > start })
+	return i == len(lines) || end <= lines[i].start
 }
 
 // parseableSource returns src with tab indentation rewritten so that the

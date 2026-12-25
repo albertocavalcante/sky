@@ -38,7 +38,7 @@ func TestCheckerDiagnostic_RuneColumns(t *testing.T) {
 	// is UTF-16 col 10 (the emoji takes 2 units): 0-based rune 9 -> 10.
 	content := "s = \"😀\"; missing\n"
 	d := checker.Diagnostic{Pos: posAt(1, 10), End: posAt(1, 17), Severity: checker.SeverityError}
-	got := checkerDiagnosticToLSPIn(content, d)
+	got := checkerDiagnosticToLSPIn(newLineIndex(content), d)
 	if got.Range.Start.Character != 10 || got.Range.End.Character != 17 {
 		t.Errorf("range = %+v, want 10..17", got.Range)
 	}
@@ -237,7 +237,7 @@ func TestExitNotBlockedByStalledClient(t *testing.T) {
 func TestCheckerDiagnosticUnknownEndKeepsVisibleRange(t *testing.T) {
 	pos := posAt(1, 2)
 	d := checker.Diagnostic{Pos: pos, End: pos}
-	got := checkerDiagnosticToLSPIn("abc", d)
+	got := checkerDiagnosticToLSPIn(newLineIndex("abc"), d)
 	if got.Range.Start.Character != 1 || got.Range.End.Character != 2 {
 		t.Errorf("range = %+v", got.Range)
 	}
@@ -281,7 +281,7 @@ func TestCheckerBOMDiagnosticRange(t *testing.T) {
 	if err != nil || len(diags) != 1 {
 		t.Fatalf("diagnostics=%+v err=%v", diags, err)
 	}
-	got := checkerDiagnosticToLSPIn(content, diags[0])
+	got := checkerDiagnosticToLSPIn(newLineIndex(content), diags[0])
 	if got.Range.Start.Character != 1 || got.Range.End.Character != 8 {
 		t.Fatalf("range=%+v", got.Range)
 	}

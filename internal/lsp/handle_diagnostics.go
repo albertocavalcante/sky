@@ -179,11 +179,12 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 	}
 
 	checkerDiags, findings = dedupe.Merge(checkerDiags, findings)
+	lines := newLineIndex(content)
 	for _, f := range findings {
-		diagnostics = append(diagnostics, lintFindingToDiagnosticIn(content, f))
+		diagnostics = append(diagnostics, lintFindingToDiagnosticIn(lines, f))
 	}
 	for _, d := range checkerDiags {
-		diagnostics = append(diagnostics, checkerDiagnosticToLSPIn(content, d))
+		diagnostics = append(diagnostics, checkerDiagnosticToLSPIn(lines, d))
 	}
 	diagnostics = append(diagnostics, s.indentationDiagnostics(uri, content)...)
 
@@ -206,14 +207,13 @@ func (s *Server) lintBufferContext(ctx context.Context, path, content string) ([
 }
 
 // lintFindingToDiagnosticIn converts a linter finding (1-based line and
-// rune column) to an LSP diagnostic with UTF-16 columns computed against content.
-func lintFindingToDiagnosticIn(content string, f linter.Finding) protocol.Diagnostic {
+// rune column) to an LSP diagnostic with UTF-16 columns computed against lines.
+func lintFindingToDiagnosticIn(lines *lineIndex, f linter.Finding) protocol.Diagnostic {
 	col := func(line, c int) uint32 {
 		if c <= 0 {
 			return 0
 		}
-		text, _ := lineText(content, line-1)
-		return uint32(runeColToUTF16(text, c-1))
+		return uint32(lines.utf16Col(line-1, c-1))
 	}
 	// Convert 1-based to 0-based positions
 	startLine := uint32(0)
@@ -247,17 +247,13 @@ func lintFindingToDiagnosticIn(content string, f linter.Finding) protocol.Diagno
 }
 
 // checkerDiagnosticToLSPIn converts a checker diagnostic (1-based line and
-// rune column, as defined by syntax.Position) to an LSP diagnostic with UTF-16 columns computed against content.
-func checkerDiagnosticToLSPIn(content string, d checker.Diagnostic) protocol.Diagnostic {
+// rune column, as defined by syntax.Position) to an LSP diagnostic with UTF-16 columns computed against lines.
+func checkerDiagnosticToLSPIn(lines *lineIndex, d checker.Diagnostic) protocol.Diagnostic {
 	col := func(line, c int) uint32 {
 		if c <= 0 {
 			return 0
 		}
-		text, ok := lineText(content, line-1)
-		if !ok {
-			return uint32(c - 1)
-		}
-		return uint32(runeColToUTF16(text, c-1))
+		return uint32(lines.utf16Col(line-1, c-1))
 	}
 	// Convert 1-based to 0-based positions
 	startLine := uint32(0)
