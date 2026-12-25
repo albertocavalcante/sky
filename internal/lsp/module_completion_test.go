@@ -316,6 +316,44 @@ func TestCompletionSnippetCapabilityRegression(t *testing.T) {
 	}
 }
 
+// A call that already has its "(" gets only the name.
+func TestCompletionBeforeExistingParenthesis(t *testing.T) {
+	const helper = "def helper(x):\n    return x\n\n"
+	for _, tc := range []struct{ before, after, label, want string }{
+		{"prin", "(\"x\")\n", "print", "print"},
+		{helper + "x = [hel", "(1)]\n", "helper", "helper"},
+		{"json.enc", "(1)\n", "encode", "encode"},
+		{"pr", "in(\"x\")\n", "print", "print"}, // the cursor is inside the name
+		{"prin", " \t(\"x\")\n", "print", "print"},
+		{"prin", "(\"x\")\r\n", "print", "print"},
+		{"x = \"\U0001F600\"; prin", "(\"x\")\n", "print", "print"},
+
+		{"prin", "", "print", "print($0)"},
+		{"prin", "\n(1, 2)\n", "print", "print($0)"},
+		{"x = [prin", ", (1, 2)]\n", "print", "print($0)"},
+		{"f(prin", ")\n", "print", "print($0)"},
+		{"prin", "  # (x)\n", "print", "print($0)"},
+	} {
+		t.Run(tc.before+"|"+tc.after, func(t *testing.T) {
+			s := newBundledServer()
+			s.snippetSupport = true
+			items := completeAt(t, s, "file:///ws/main.star", tc.before+tc.after, tc.before)
+			i := slices.IndexFunc(items, func(item protocol.CompletionItem) bool { return item.Label == tc.label })
+			if i < 0 {
+				t.Fatalf("no %q in %v", tc.label, labels(items))
+			}
+
+			format := protocol.InsertTextFormatPlainText
+			if strings.Contains(tc.want, "$0") {
+				format = protocol.InsertTextFormatSnippet
+			}
+			if got := items[i]; got.InsertText != tc.want || got.InsertTextFormat != format {
+				t.Errorf("inserts %q with format %d, want %q with %d", got.InsertText, got.InsertTextFormat, tc.want, format)
+			}
+		})
+	}
+}
+
 type failingCompletionProvider struct{ builtins.Provider }
 
 func (f failingCompletionProvider) Builtins(string, filekind.Kind) (builtins.Builtins, error) {

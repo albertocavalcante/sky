@@ -80,7 +80,7 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 		)
 	}
 
-	if !snippetSupport {
+	if !snippetSupport || parenFollows(content, offset) {
 		for i := range items {
 			if items[i].InsertTextFormat == protocol.InsertTextFormatSnippet {
 				items[i].InsertText = items[i].Label
@@ -98,6 +98,16 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 		IsIncomplete: false,
 		Items:        items,
 	}, nil
+}
+
+// parenFollows reports whether the name at offset already has the "(" of a call: it is the
+// next character on the line after the rest of the name and spaces.
+func parenFollows(content string, offset int) bool {
+	if offset < 0 {
+		return false
+	}
+	rest := strings.TrimLeftFunc(content[offset:], isIdentRune)
+	return strings.HasPrefix(strings.TrimLeft(rest, " \t"), "(")
 }
 
 // getCompletionPrefix extracts the identifier prefix at the cursor position.
