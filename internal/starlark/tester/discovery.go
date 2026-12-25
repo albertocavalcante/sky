@@ -1,7 +1,9 @@
 package tester
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +41,7 @@ func DiscoverFilesFunc(dir string, patterns []string, recursive bool, onSkip fun
 	var files []string
 	seen := make(map[string]bool)
 
-	walkFn := func(path string, info os.FileInfo, err error) error {
+	walkFn := func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -51,14 +53,14 @@ func DiscoverFilesFunc(dir string, patterns []string, recursive bool, onSkip fun
 		displayPath := filepath.Join(dir, rel)
 		// Skip directories (unless at root in non-recursive mode). The root
 		// is never skipped: naming a directory explicitly always searches it.
-		if info.IsDir() {
+		if entry.IsDir() {
 			if path == walkRoot {
 				return nil
 			}
 			if !recursive {
 				return filepath.SkipDir
 			}
-			if skipDirName(info.Name()) {
+			if skipDirName(entry.Name()) {
 				if onSkip != nil {
 					onSkip(displayPath)
 				}
@@ -67,38 +69,51 @@ func DiscoverFilesFunc(dir string, patterns []string, recursive bool, onSkip fun
 			return nil
 		}
 
-		// Only regular files are safe to read; skip pipes, devices and sockets.
-		if info.Mode()&os.ModeSymlink != 0 {
-			target, statErr := os.Stat(path)
-			if statErr != nil || !target.Mode().IsRegular() {
-				return nil
-			}
-		} else if !info.Mode().IsRegular() {
+		matched, err := matchesPattern(entry.Name(), patterns)
+		if err != nil {
+			return err
+		}
+		if !matched || seen[displayPath] {
 			return nil
 		}
 
-		// Check if file matches any pattern
-		base := filepath.Base(path)
-		for _, pattern := range patterns {
-			matched, err := filepath.Match(pattern, base)
-			if err != nil {
-				return err
+		// Only regular files are safe to read; skip pipes, devices and sockets.
+		if entry.Type()&os.ModeSymlink != 0 {
+			target, statErr := os.Stat(path)
+			// The link may lead to a test, so do not drop it without a word.
+			if errors.Is(statErr, fs.ErrPermission) {
+				return statErr
 			}
-			if matched && !seen[displayPath] {
-				files = append(files, displayPath)
-				seen[displayPath] = true
-				break
+			if statErr != nil || !target.Mode().IsRegular() {
+				return nil
 			}
+		} else if !entry.Type().IsRegular() {
+			return nil
 		}
 
+		files = append(files, displayPath)
+		seen[displayPath] = true
 		return nil
 	}
 
-	if err := filepath.Walk(walkRoot, walkFn); err != nil {
+	// Unlike Walk, WalkDir calls walkFn before it reads a directory, so a skipped
+	// one does not have to be readable.
+	if err := filepath.WalkDir(walkRoot, walkFn); err != nil {
 		return nil, err
 	}
 
 	return files, nil
+}
+
+// matchesPattern reports whether a file name matches one of the patterns.
+func matchesPattern(name string, patterns []string) (bool, error) {
+	for _, pattern := range patterns {
+		matched, err := filepath.Match(pattern, name)
+		if matched || err != nil {
+			return matched, err
+		}
+	}
+	return false, nil
 }
 
 // skippedDirs are directory names never searched during a walk besides hidden
