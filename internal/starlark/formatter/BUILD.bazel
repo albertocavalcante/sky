@@ -32,6 +32,7 @@ go_library(
         "@com_github_albertocavalcante_starlark_format_go//:starlark-format-go",
         "@com_github_albertocavalcante_starlark_refactor_go//:starlark-refactor-go",
         "@com_github_bazel_contrib_buildtools_v10//build",
+        "@com_github_bazel_contrib_buildtools_v10//tables",
         "@net_starlark_go//syntax",
     ],
 )
@@ -60,6 +61,7 @@ go_test(
         "order_test.go",
         "properties_test.go",
         "random_test.go",
+        "repeated_strings_test.go",
         "stable_internal_test.go",
         "stable_test.go",
         "strings_test.go",
