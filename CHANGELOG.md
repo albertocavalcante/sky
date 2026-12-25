@@ -32,6 +32,10 @@ Sky is a pre-release: commands, flags and output can still change.
   `deps`, as the default engine does.
 - **`skyfmt -engine=cst`:** no longer mixes line endings in a file with `\r\n` and a
   string over more than one line.
+- **`skyfmt -engine=cst`:** puts a blank line above a comment between two statements also
+  if the first one has a comment at its end, as the default engine does.
+- **`skyfmt -engine=cst`:** no longer takes seconds or minutes for generated files with
+  thousands of unsorted calls or new blank lines.
 - **The editor:** shows one message, not two, for a global that is set twice or a name
   that is loaded twice.
 - **Releases:** every archive is run on its own system (Linux, macOS and Windows)
