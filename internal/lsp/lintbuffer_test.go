@@ -6,7 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
+
+func (s *Server) lintBuffer(path, content string) ([]linter.Finding, error) {
+	return s.lintBufferContext(context.Background(), path, content)
+}
 
 // Linting uses the in-memory buffer: findings and replacement offsets must
 // describe the buffer even when the file on disk is different (here the disk
