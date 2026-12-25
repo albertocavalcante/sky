@@ -1,7 +1,10 @@
 package types
 
 import (
+	"slices"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestNamedType_String(t *testing.T) {
@@ -390,5 +393,40 @@ func TestSimplify_Recursive(t *testing.T) {
 				t.Errorf("Simplify(%s) = %s, want %s", tc.in.String(), got.String(), tc.want.String())
 			}
 		})
+	}
+}
+
+func TestTextUpToStopsEarly(t *testing.T) {
+	typ := Int()
+	for range 3 {
+		typ = Tuple(slices.Repeat([]TypeRef{typ}, 40)...)
+	}
+	if got := TextUpTo(typ, 50); len(got) > 60 {
+		t.Errorf("%d characters for a limit of 50", len(got))
+	}
+}
+
+func TestTextUpToIsTheStartOfString(t *testing.T) {
+	inner := Union(Func([]ParamType{
+		{Name: "é", Type: List(Str())},
+		{Type: Int()},
+		{Name: "args", IsArgs: true},
+		{Name: "kwargs", Type: Any(), IsKwargs: true},
+		{},
+	}, nil), &FunctionType{AnyParams: true, Return: Dict(Str(), Int())}, None())
+	const text = "((é: list[str], int, *args, **kwargs: Any, ?) -> None) | ((...) -> dict[str, int]) | None"
+	if got := inner.String(); got != text {
+		t.Fatalf("String() = %q, want %q", got, text)
+	}
+
+	for _, typ := range []TypeRef{Int(), Unknown(), inner, Tuple(inner, inner), Func(nil, inner)} {
+		all := typ.String()
+		size := utf8.RuneCountInString(all)
+		for limit := range size + 2 {
+			got := TextUpTo(typ, limit)
+			if !strings.HasPrefix(all, got) || utf8.RuneCountInString(got) < min(limit, size) {
+				t.Errorf("limit %d: %q is not the start of %q", limit, got, all)
+			}
+		}
 	}
 }

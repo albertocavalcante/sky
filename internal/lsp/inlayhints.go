@@ -341,16 +341,21 @@ func (c *inlayHintCollector) addParameterTypeHint(param build.Expr, typeRef type
 
 // formatType formats a type for display, potentially truncating if too long.
 func (c *inlayHintCollector) formatType(typeRef types.TypeRef) string {
-	s := typeRef.String()
-	runes := []rune(s)
 	limit := c.config.MaxHintLength
-	if limit > 0 && len(runes) > limit {
-		if limit <= 3 {
-			return strings.Repeat(".", limit)
-		}
-		return string(runes[:limit-3]) + "..."
+	if limit <= 0 {
+		return typeRef.String()
 	}
-	return s
+
+	// One character more than the limit shows that the text is too long.
+	s := types.TextUpTo(typeRef, limit+1)
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	if limit <= 3 {
+		return strings.Repeat(".", limit)
+	}
+	return string(runes[:limit-3]) + "..."
 }
 
 // inRange checks if a position is within the requested range.
