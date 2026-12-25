@@ -88,60 +88,12 @@
     "output_sha256": "aed17e88f2a8aa0264a3fa1bcdf4fa02972a8135e40c6b70c0e858fbf630596b"
   },
   {
-    "file": "bazel/bzl/blank_lines_messy.bzl.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "No blank line is inserted after the module docstring, after load, or around def, and blank lines between statements are not normalised",
-    "issue": "#150",
-    "output_sha256": "5f577207053df87a92acc3641ede192ec07c4e586281a43423a5e078346ccfe6"
-  },
-  {
-    "file": "bazel/bzl/comprehension_lambda_messy.bzl.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "Operator, comma, colon and keyword-argument spacing is kept as written (x*2, k:v, key=lambda)",
-    "issue": "#149",
-    "output_sha256": "e698c4fea072113d208b8b82b50f24690a7132bb8ef1be0ae4dbd0c5a4a65f14"
-  },
-  {
-    "file": "bazel/bzl/control_flow_messy.bzl.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "One-line elif and for bodies are not moved onto their own lines",
-    "issue": "#149",
-    "output_sha256": "d22c74c6a95e87c98c815dd6337dd92b3e6d30ba4bce1a829039bf7408363c3a"
-  },
-  {
     "file": "bazel/bzl/docstring_messy.bzl.txt",
     "engine": "cst",
     "oracle": "buildifier",
-    "reason": "A single-quoted triple-quoted docstring is not rewritten to triple double quotes and no blank line is inserted before def",
-    "issue": "#150, #151",
-    "output_sha256": "79c12503022b2bae9bea196f3acd3a01e6e039b35dc1a8570fedc379c31f63a4"
-  },
-  {
-    "file": "bazel/bzl/load_bzl_messy.bzl.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "Extra spaces between load arguments are kept and no blank line is inserted after the load block",
-    "issue": "#149, #150",
-    "output_sha256": "7c839c7aed6e63d06ca156be4ee4bee2bc4ac56cff9fa96e6e6991d2787a70b7"
-  },
-  {
-    "file": "bazel/bzl/macro_messy.bzl.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "Two-space indentation and compact parameter spacing (deps=[]) are kept and no blank line is inserted before def",
-    "issue": "#149, #150",
-    "output_sha256": "46b68fab7ba0077c6e3fc8a02f307a683751cc8c27bcee3dc9f96aa0e59602a1"
-  },
-  {
-    "file": "bazel/bzl/rule_def_messy.bzl.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "No blank line is inserted between the def and the following top-level assignment",
-    "issue": "#150",
-    "output_sha256": "f6ed7b347bf63662cbcce7a0d3a5f7649ca08d092b7488b56d982a0002710faa"
+    "reason": "The quotes of a docstring in ''' are kept",
+    "issue": "#151",
+    "output_sha256": "2513a43acb08d8de40c248052a197b44e833bad90151ea9a6e60d9763386c02b"
   },
   {
     "file": "bazel/workspace/comments_messy.WORKSPACE.txt",

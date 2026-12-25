@@ -362,11 +362,22 @@ func TestCommentedConditionalKeepsNoMoreThanNeeded(t *testing.T) {
 }
 
 // Upstream drops the no-break space at the end of the comment, so the default way
-// cannot keep the comment.
+// cannot keep the comment. The fallback formats the file instead: it lays out .bzl files and
+// only cleans the others.
 const unkeepable = "x = a if (\n    b) else c  # d\u00a0\n"
 
 func TestCommentedConditionalFallback(t *testing.T) {
-	checkFormatted(t, unkeepable+"\n\n\n\ny = 1   \n", unkeepable+"\n\ny = 1\n")
+	const cleaned = unkeepable + "\n\ny = 1\n"
+	for kind, want := range map[filekind.Kind]string{
+		filekind.KindBzl:      "x = a if (\n    b\n) else c  # d\u00a0\n\ny = 1\n",
+		filekind.KindBUILD:    cleaned,
+		filekind.KindStarlark: cleaned,
+	} {
+		out, err := checkIdempotent(t, formatter.Buildtools, []byte(unkeepable+"\n\n\n\ny = 1   \n"), kind)
+		if err != nil || string(out) != want {
+			t.Errorf("%s: got\n%q (%v)\nwant\n%q", kind, out, err, want)
+		}
+	}
 }
 
 func TestCommentedConditionalRefused(t *testing.T) {

@@ -1,13 +1,14 @@
 package formatter_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
 
-// Both engines give files outside Bazel and Buck2 the same layout.
+// Both engines give these files the same layout.
 func TestLayoutOfPlainFiles(t *testing.T) {
 	for _, tc := range []struct{ name, src, want string }{
 		{"spaces", "x=a+b*-c\nf( a,b=1 )[ 0 ]\n", "x = a + b * -c\nf(a, b = 1)[0]\n"},
@@ -22,7 +23,7 @@ func TestLayoutOfPlainFiles(t *testing.T) {
 		{"blank lines at the end", "a\n\n\n", "a\n"},
 		{"line breaks of Windows", "if a:\r\n  b\r\n\r\n\r\nc\r\n", "if a:\n    b\n\nc\n"},
 	} {
-		for _, kind := range bracketKinds {
+		for _, kind := range slices.Concat(bracketKinds, []filekind.Kind{filekind.KindBzl, filekind.KindBzlmod, filekind.KindBzlBuck}) {
 			for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
 				got, err := checkIdempotent(t, engine, []byte(tc.src), kind)
 				if err != nil || string(got) != tc.want {
@@ -47,6 +48,16 @@ func TestLayoutOfModuleFiles(t *testing.T) {
 				t.Errorf("%s, %s: got\n%s(%v)\nwant\n%s", tc.name, engine.Name(), got, err, tc.want)
 			}
 		}
+	}
+}
+
+// The default engine puts each argument of a call in a BUCK file on its own line. The CST
+// engine keeps the call on one line, as buildifier and starlark_fmt do.
+func TestCSTLayoutOfBuckFiles(t *testing.T) {
+	const src = "a(name=\"b\",deps=[ \":c\" ])\n\n\n\nx=1\n"
+	const want = "a(name = \"b\", deps = [\":c\"])\n\nx = 1\n"
+	if got, err := checkIdempotent(t, formatter.CST, []byte(src), filekind.KindBUCK); err != nil || string(got) != want {
+		t.Errorf("got\n%s(%v)\nwant\n%s", got, err, want)
 	}
 }
 

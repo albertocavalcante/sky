@@ -11,9 +11,9 @@
     "file": "buck2/build/comments_messy.BUCK.txt",
     "engine": "cst",
     "oracle": "starlark_fmt",
-    "reason": "CST preserves the source list order and the unformatted indentation and spacing inside the rule call; starlark_fmt sorts sources and normalizes both.",
-    "issue": "#149",
-    "output_sha256": "655b77f407f4690ca03fa21fbe245bce0ebaa3cd63e4d59ced41fddccfcdd417"
+    "reason": "CST keeps the order of the sources and puts a blank line between the load and the rule; starlark_fmt sorts the sources.",
+    "issue": "#578",
+    "output_sha256": "e96a057fccc27730aa8611481931de314b9d52b515af6f4ededa7e29fa67ed68"
   },
   {
     "file": "buck2/build/rule_messy.BUCK.txt",
@@ -27,8 +27,8 @@
     "file": "buck2/build/rule_messy.BUCK.txt",
     "engine": "cst",
     "oracle": "starlark_fmt",
-    "reason": "CST preserves original keyword and string-list order and compact punctuation spacing inside load and the rule call; starlark_fmt sorts and normalizes spacing.",
-    "issue": "#149",
-    "output_sha256": "dd6797a3b5fdc80fc70ab5023ba3d955fe797427402880b185188494c06cd195"
+    "reason": "CST keeps the order of the arguments and lists and puts a blank line between the load and the rule; starlark_fmt sorts them.",
+    "issue": "#578",
+    "output_sha256": "1596170b5f0b5606a97d1efafb17d3b7c67987de4e371dfaed9131fe2667bd3e"
   }
 ]

@@ -28,17 +28,16 @@ func TestCSTFStrings(t *testing.T) {
 }
 
 // A line break in the braces does not end an f-string in single quotes, as in
-// starlark-rust. So the spaces before the last parenthesis stay: they are not at the
-// end of a line.
+// starlark-rust.
 func TestCSTFStringsWithLineBreak(t *testing.T) {
-	for _, src := range []string{
-		"x(f'{ fr'{ a # }\n}'!=1}a !'  )\n",
-		"x(  f'{ (a\n) # }\n}'  )\n",
+	for src, want := range map[string]string{
+		"x(f'{ fr'{ a # }\n}'!=1}a !'  )\n": "x(f'{ fr'{ a # }\n}'!=1}a !')\n",
+		"x(  f'{ (a\n) # }\n}'  )\n":        "x(f'{ (a\n) # }\n}')\n",
 	} {
 		for _, kind := range []filekind.Kind{filekind.KindBzl, filekind.KindBUCK, filekind.KindBzlBuck} {
 			got, err := formatter.CST.Format([]byte(src), "a.bzl", kind)
-			if err != nil || string(got) != src {
-				t.Errorf("%s: %q: got %q (%v)", kind, src, got, err)
+			if err != nil || string(got) != want {
+				t.Errorf("%s: %q: got %q (%v), want %q", kind, src, got, err, want)
 			}
 		}
 	}
