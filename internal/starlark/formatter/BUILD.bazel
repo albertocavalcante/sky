@@ -61,6 +61,7 @@ go_test(
         "nested_not_test.go",
         "order_internal_test.go",
         "order_test.go",
+        "plain_layout_test.go",
         "properties_test.go",
         "random_test.go",
         "repeated_strings_test.go",
