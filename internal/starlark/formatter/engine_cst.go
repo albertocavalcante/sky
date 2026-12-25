@@ -38,8 +38,9 @@ import (
 //	  - buck2-cst-go/format/buildifier (the Buck2 pipeline, which
 //	    never sorts arguments, and lists only with "# keep sorted")
 //	  - starlark-format-go/Neutral (spec-only — trivia normalisation,
-//	    no opinionated reformats). In the remaining files of Bazel and
-//	    Buck2, such as .scl, it also sorts lists with "# keep sorted"
+//	    no opinionated reformats), and then formatInBrackets. In the
+//	    remaining files of Bazel and Buck2, such as .scl, it also sorts
+//	    lists with "# keep sorted"
 //
 //	Why this particular dispatch: both Bazel and Buck2 files get
 //	buildifier-style formatting. The two dialects share the
@@ -48,7 +49,7 @@ import (
 //	comment-block spacing) via starlark-refactor-go. Only build files
 //	of Bazel have their arguments sorted, as with buildifier. Files
 //	outside both dialects (generic .star, skylark-internal, unknown)
-//	get Neutral.
+//	get Neutral and the steps that are the same in every file.
 //
 //	Why deferred (no per-path inference for *.bzl ambiguity): we
 //	could try harder to detect Buck2-ness from .bzl content
@@ -64,12 +65,20 @@ import (
 // the same gaps via the shared starlark-refactor-go passes.
 var CST Engine = cstEngine{}
 
-type cstEngine struct{ while bool } // see AllowWhile
+type cstEngine struct {
+	while bool // see AllowWhile
+	// light leaves the layout of files outside both dialects as it is, except for line
+	// ends and blank lines between statements. The default engine cleans files that way
+	// that it cannot format itself.
+	light bool
+}
 
 func (cstEngine) Name() string { return "cst" }
 
 func (e cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
-	return e.formatVerified(src, path, kind, formatCST)
+	return e.formatVerified(src, path, kind, func(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, error) {
+		return formatCST(parsed, src, kind, e.light)
+	})
 }
 
 // cstPipeline formats the tree of src. Tests use a faulty one.
@@ -139,7 +148,14 @@ func position(src []byte, offset int) (line, column int) {
 	return bytes.Count(before, []byte("\n")) + 1, utf8.RuneCount(before[start:]) + 1
 }
 
-func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, error) {
+// formatInBrackets has the steps for files outside both dialects. They must not move or
+// merge loads, which can run where they stand in these files, nor sort lists.
+var formatInBrackets = refactor.Chain(
+	refactor.RemoveBlankLinesInBrackets,
+	refactor.AddTrailingCommaInCollections,
+)
+
+func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind, light bool) ([]byte, error) {
 	var out []byte
 	var err error
 	var mode string
@@ -165,6 +181,9 @@ func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, erro
 		if err == nil && loadsFirst(kind) {
 			// The other formatters do this, too.
 			out, _, err = refactor.SortKeptLists(nil, out)
+		}
+		if err == nil && !light {
+			out, _, err = formatInBrackets(nil, out)
 		}
 	}
 	if err != nil {

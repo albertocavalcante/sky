@@ -75,9 +75,9 @@
     "file": "bazel/build/trailing_commas_messy.BUILD.txt",
     "engine": "cst",
     "oracle": "buildifier",
-    "reason": "Trailing commas are not added or removed, compact lists stay on one line and spacing such as foo(a, b,) is kept",
+    "reason": "Trailing commas are not removed, compact lists stay on one line and spacing such as foo(a, b,) is kept",
     "issue": "#148, #149",
-    "output_sha256": "af472129b17882d18386b7a8305863764ed909e028adcd8c8ba80b2f89e319cd"
+    "output_sha256": "1e77b625054e3708e861c743bbb4d757a0b915fef0425b413dff9a714e8c37d0"
   },
   {
     "file": "bazel/build/whitespace_messy.BUILD.txt",
@@ -157,7 +157,7 @@
     "oracle": "buildifier",
     "reason": "Compact kwarg spacing and one-line lists in overrides are kept, and positional-only register_toolchains(...) is expanded although buildifier keeps it compact",
     "issue": "#148, #149, #153",
-    "output_sha256": "fd92f7f0c707a297138d80c851b7b22aff95bedde9307985f813c19098179e25"
+    "output_sha256": "9d6bd537eee058c06ba575a8cd0a955014297dc9e7f72fb672f15c975a8d21de"
   },
   {
     "file": "bazel/workspace/comments_messy.WORKSPACE.txt",

@@ -262,9 +262,9 @@ $ skyfmt --check tabs.star
 skyfmt: tabs.star: note: only spaces at line ends and blank lines were cleaned, because the full formatter cannot read tab indentation
 ```
 
-An explicit `-engine=buildtools` refuses these files too.
+An explicit `-engine=buildtools` refuses these files too. An explicit `-engine=cst` does a little more in all plain files: it also removes blank lines in brackets and adds the comma behind the last item above a closing bracket. Tabs stay tabs there too.
 
-`while` loops are another extension of starlark-go, which reads them only if the host switches them on. So skyfmt refuses them, unless the file has a dialect from a [dialect file](/sky/reference/dialect-files/#syntax) with `while` in its `syntax`. Such a file is cleaned lightly, also with `-engine=cst`.
+`while` loops are another extension of starlark-go, which reads them only if the host switches them on. So skyfmt refuses them, unless the file has a dialect from a [dialect file](/sky/reference/dialect-files/#syntax) with `while` in its `syntax`. Such a file is cleaned lightly.
 
 ### Stdin/stdout pipeline
 

@@ -43,6 +43,7 @@ go_test(
         "annotation_test.go",
         "argument_order_test.go",
         "blank_line_test.go",
+        "brackets_test.go",
         "buck2_syntax_test.go",
         "engine_buildtools_conditional_test.go",
         "engine_buildtools_guard_test.go",
