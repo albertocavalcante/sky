@@ -82,12 +82,13 @@ func belowAny(key string, tables map[string]bool) bool {
 
 // UnknownKeysError reports the unknown dotted key paths found in file, adding
 // a "did you mean" for the closest valid key of each. The message names the
-// file itself, so callers must not wrap it with the file name again.
+// file itself, so callers must not wrap it with the file name again. A key can equal
+// a valid path if it was not written as one, and then has no suggestion.
 func UnknownKeysError(file string, unknown, known []string) error {
 	msgs := make([]string, 0, len(unknown))
 	for _, key := range unknown {
 		msg := fmt.Sprintf("unknown key %q", key)
-		if s := suggestKey(key, known); s != "" {
+		if s := suggestKey(key, known); s != "" && s != key {
 			msg += fmt.Sprintf(" (did you mean %q?)", s)
 		}
 		msgs = append(msgs, msg)

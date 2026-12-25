@@ -213,6 +213,73 @@ func TestUnknownTableIsNotSearched(t *testing.T) {
 	}
 }
 
+// A dot joins tables only in messages. A key that contains one is never read, so
+// it must be an error, or a coverage gate can be off without a word.
+func TestDottedKeysAreRejected(t *testing.T) {
+	const note = `use nested tables, such as {"test": {"coverage": {"fail_under": 90}}}`
+	for body, want := range map[string]string{
+		`{"test": {"coverage.fail_under": 90}}`:          `unknown key "test.coverage.fail_under"`,
+		`{"test.coverage.fail_under": 90}`:               `unknown key "test.coverage.fail_under"`,
+		`{"test.coverage": {"fail_under": 90}}`:          `unknown key "test.coverage"`,
+		`{"dialect.default": "buck2"}`:                   `unknown key "dialect.default"`,
+		`{"dialect": {"rules": [{"rules.use": "x"}]}}`:   `unknown key "dialect.rules.rules.use"`,
+		`{"dialect.rules": [{"use": "buck2"}]}`:          `unknown key "dialect.rules"`,
+		`{"test": {"repos.a": "x"}}`:                     `unknown key "test.repos.a"`,
+		`{"test": {"repos.*": "x"}}`:                     `unknown key "test.repos.*"`,
+		`{"test": {"coverage.fail_unde": 90}}`:           `(did you mean "test.coverage.fail_under"?)`,
+		`{"coverage": {"fail_under": 90}, "a.b": "c.d"}`: `unknown key "a.b"`,
+	} {
+		for _, name := range []string{"config.sky", "sky.star"} {
+			path := filepath.Join(t.TempDir(), name)
+			source := "def configure():\n    return " + body + "\n"
+			if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err := LoadConfig(path)
+			if err == nil {
+				t.Errorf("%s: %s: no error", name, body)
+				continue
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, want) || !strings.Contains(msg, note) {
+				t.Errorf("%s: %s: error %q, want %q and %q", name, body, msg, want, note)
+			}
+		}
+	}
+}
+
+// The hint shows a path with dots, so a message about config.sky says how to write
+// it. It must not suggest the very key that it refuses.
+func TestUnknownKeyHintForDictionaries(t *testing.T) {
+	load := func(name, source string) string {
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadConfig(path)
+		if err == nil {
+			t.Fatalf("%s: no error", source)
+		}
+		return err.Error()
+	}
+
+	exact := load("config.sky", "def configure():\n    return {\"test.coverage.fail_under\": 90}\n")
+	if strings.Contains(exact, "did you mean") {
+		t.Errorf("suggests the refused key: %s", exact)
+	}
+
+	typo := load("config.sky", "def configure():\n    return {\"fail_unde\": 90}\n")
+	if !strings.Contains(typo, `did you mean "test.coverage.fail_under"`) || !strings.Contains(typo, "use nested tables") {
+		t.Errorf("does not say how to write the suggested key: %s", typo)
+	}
+
+	toml := load("sky.toml", "[test]\nfail_unde = 90\n")
+	if strings.Contains(toml, "nested tables") {
+		t.Errorf("dotted keys are fine in TOML: %s", toml)
+	}
+}
+
 // The names in test.repos are free, their values are not. A table can hold
 // itself, which must not be followed.
 func TestReposMustMapNamesToStrings(t *testing.T) {

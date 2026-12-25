@@ -13,6 +13,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **`skytest`:** writes the coverage report and snapshots outside the repository again
   when the config or a link says so. Only v0.1.0-rc.2 refused that.
+- **`config.sky` and `sky.star`:** a key with a dot, such as `"coverage.fail_under"`, is
+  an error. It was ignored, so a coverage gate could be off without a message. Use nested
+  dictionaries.
 
 ### Better
 

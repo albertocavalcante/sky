@@ -333,7 +333,7 @@ you have updated.
 ## TOML Configuration Reference
 
 <Aside type="caution">
-Unknown keys are errors. A misspelled key such as `fail_unde` under `[test.coverage]` is rejected with a message naming the file and the key (and a "did you mean" suggestion), instead of being silently ignored. This applies to `sky.toml`, `config.sky` and `sky.star`. Keys are case-sensitive, and only the `[test]`, `[test.coverage]`, `[lint]`, `[check]` and `[dialect]` keys listed on this page are valid. Values and dotted keys can be nested at most 8 levels deep, more than any setting needs. There is no escape hatch for forward compatibility: a config that uses a key added in a newer sky is rejected by an older binary.
+Unknown keys are errors. A misspelled key such as `fail_unde` under `[test.coverage]` is rejected with a message naming the file and the key (and a "did you mean" suggestion), instead of being silently ignored. This applies to `sky.toml`, `config.sky` and `sky.star`. In `config.sky` and `sky.star`, a key with a dot such as `"coverage.fail_under"` is an unknown key too: use nested dictionaries. Only the names in `test.repos` can have dots. Keys are case-sensitive, and only the `[test]`, `[test.coverage]`, `[lint]`, `[check]` and `[dialect]` keys listed on this page are valid. Values and dotted keys can be nested at most 8 levels deep, more than any setting needs. There is no escape hatch for forward compatibility: a config that uses a key added in a newer sky is rejected by an older binary.
 </Aside>
 
 ### Complete Example
