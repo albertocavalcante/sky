@@ -11,6 +11,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -615,6 +616,52 @@ func TestRenameAcceptsNameThatDoesNotCollide(t *testing.T) {
 		got, err := renameAtCursor(t, tc.src, tc.newName)
 		if err != nil || got != tc.want {
 			t.Errorf("%s: got %q, %v", tc.name, got, err)
+		}
+	}
+}
+
+// Bazel and Buck2 reserve assert, as the Starlark spec does. go.starlark.net does not,
+// and test files of skytest use it.
+func TestRenameToAssertDependsOnTheDialect(t *testing.T) {
+	for _, tc := range []struct {
+		dialect, file string
+		refused       bool
+	}{
+		{"", "b.bzl", true},
+		{"", "BUILD.bazel", true},
+		{"", "MODULE.bazel", true},
+		{"", "BUCK", true},
+		{"buck2", "b.bzl", true},
+		{"", "b.star", false},
+		{"", "b_test.star", false},
+		{"", "Tiltfile", false},
+	} {
+		var c classifier.Classifier = classifier.NewDefaultClassifier()
+		if tc.dialect != "" {
+			c = classifier.ClassifierFunc(func(string) (classifier.Classification, error) {
+				return classifier.Classification{
+					Dialect:  tc.dialect,
+					FileKind: filekind.KindBzl,
+				}, nil
+			})
+		}
+		s := NewServerWithDialect(nil, c, dialects.NewProvider())
+		uri := "file:///ws/" + tc.file
+		openDoc(s, uri, "[x for x in [1]]\n")
+		params, err := json.Marshal(protocol.RenameParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+			Position:     protocol.Position{Character: 1},
+			NewName:      "assert",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := s.handleRename(t.Context(), params)
+		var response *ResponseError
+		refused := errors.As(err, &response) && response.Code == CodeInvalidParams
+		if refused != tc.refused || (!refused && (err != nil || got == nil)) {
+			t.Errorf("%s %s: %v, %v, want refused %v", tc.dialect, tc.file, got, err, tc.refused)
 		}
 	}
 }

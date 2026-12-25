@@ -36,9 +36,14 @@ func (Provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 			env.Names = append(env.Names, bazelNativeRules[filekind.KindBUILD]...)
 		}
 		env.Syntax = bazelSyntax[kind]
+		// Lexer.java, line 571 of 9.3.2; also in 7.7.3 and 8.9.0.
+		env.Syntax.ReservesAssert = true
 		env.MissingCore = slices.Clone(bazelMissingCore)
 	case "buck2":
 		env, ok = buck2Environments[kind]
+		// Token::Reserved in starlark-rust/starlark_syntax/src/lexer.rs of
+		// facebook/buck2 at 4d9a01bed416a28a1c85f1acaf5fbe602f8de819.
+		env.Syntax.ReservesAssert = true
 		if kind == filekind.KindBUCK {
 			env.Names = slices.Concat(env.Names, buck2PreludeNames)
 		} else {

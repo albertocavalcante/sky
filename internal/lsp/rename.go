@@ -101,7 +101,8 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 		return nil, nil
 	}
 
-	if !isValidIdentifier(p.NewName) || isKeyword(p.NewName) {
+	if !isValidIdentifier(p.NewName) || isKeyword(p.NewName) ||
+		(p.NewName == "assert" && s.reservesAssert(p.TextDocument.Uri)) {
 		return nil, &ResponseError{
 			Code:    CodeInvalidParams,
 			Message: fmt.Sprintf("%q is not a valid identifier", p.NewName),
@@ -438,6 +439,17 @@ func isValidIdentifier(name string) bool {
 // isKeyword returns true if the word is a Starlark keyword.
 func isKeyword(word string) bool {
 	return starlarkKeywordSet[word]
+}
+
+// reservesAssert reports whether assert is a keyword for the host of a file.
+func (s *Server) reservesAssert(uri string) bool {
+	class := classify(s.classifier, uriToPath(uri))
+	p, ok := s.providerFor(uri).(builtins.EnvironmentProvider)
+	if !ok {
+		return false
+	}
+	env, _ := p.Environment(class.Dialect, class.FileKind)
+	return env.Syntax.ReservesAssert
 }
 
 // parameterDefaults distinguishes default arguments from assignment
