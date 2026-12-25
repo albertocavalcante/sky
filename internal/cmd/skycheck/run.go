@@ -243,11 +243,19 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			cli.Writeln(stderr, "skycheck: no files to check; SARIF report not written")
 			return exitError
 		}
+		if len(failures) == 0 {
+			cli.Writeln(stderr, "skycheck: no files to check")
+		}
+
+		// Empty output is not valid JSON.
+		code := exitOK
+		if jsonFlag {
+			code = outputJSON(stdout, result, []classifier.FileDialect{})
+		}
 		if len(failures) > 0 {
 			return exitError
 		}
-		cli.Writeln(stderr, "skycheck: no files to check")
-		return exitOK
+		return code
 	}
 
 	// Each file gets the predeclared names of its dialect and kind.
