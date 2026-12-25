@@ -445,3 +445,47 @@ func TestInvalidConfiguredSeverityOrder(t *testing.T) {
 		}
 	}
 }
+
+// Without a file to check, the JSON output is still a report, also if nothing was found
+// because of an error.
+func TestJSONWithoutFilesIsAReport(t *testing.T) {
+	const want = `{"files":0,"errors":0,"warnings":0,"diagnostics":[],"dialects":[]}`
+
+	empty := t.TempDir()
+	missing := filepath.Join(empty, "missing.star")
+	for _, tc := range []struct {
+		name   string
+		path   string
+		code   int
+		stderr string
+	}{
+		{"empty directory", empty, exitOK, "no files to check"},
+		{"missing file", missing, exitError, "missing.star"},
+	} {
+		for _, flag := range []string{"--json", "--format=json"} {
+			t.Run(tc.name+" "+flag, func(t *testing.T) {
+				var out, stderr bytes.Buffer
+				code := RunWithIO(context.Background(), []string{flag, tc.path}, nil, &out, &stderr)
+				if code != tc.code || !strings.Contains(stderr.String(), tc.stderr) {
+					t.Errorf("exit %d, stderr %q, want exit %d and %q", code, stderr.String(), tc.code, tc.stderr)
+				}
+
+				var got bytes.Buffer
+				if err := json.Compact(&got, out.Bytes()); err != nil {
+					t.Fatalf("stdout %q: %v", out.String(), err)
+				}
+				if got.String() != want {
+					t.Errorf("stdout %s, want %s", got.String(), want)
+				}
+			})
+		}
+
+		t.Run(tc.name+" text", func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			code := RunWithIO(context.Background(), []string{tc.path}, nil, &out, &stderr)
+			if code != tc.code || out.Len() != 0 {
+				t.Errorf("exit %d, stdout %q, want exit %d and nothing", code, out.String(), tc.code)
+			}
+		})
+	}
+}
