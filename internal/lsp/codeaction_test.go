@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -59,7 +60,10 @@ func TestCodeAction_SingleFix(t *testing.T) {
 
 	// Test the conversion function directly
 	content := "old_code\nmore content"
-	actions := findingsToCodeActions("file:///test.star", []linter.Finding{finding}, newLineIndex(content))
+	actions, err := findingsToCodeActions(t.Context(), "file:///test.star", []linter.Finding{finding}, newLineIndex(content))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if len(actions) != 1 {
 		t.Fatalf("expected 1 code action, got %d", len(actions))
@@ -141,7 +145,10 @@ func TestCodeAction_MultipleFixes(t *testing.T) {
 	}
 
 	content := "test\nline\nmore"
-	actions := findingsToCodeActions("file:///test.star", findings, newLineIndex(content))
+	actions, err := findingsToCodeActions(t.Context(), "file:///test.star", findings, newLineIndex(content))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// Should have 2 code actions (only for findings with replacements)
 	if len(actions) != 2 {
@@ -296,10 +303,11 @@ func TestCodeAction_FilterByRange(t *testing.T) {
 		End:   protocol.Position{Line: 1, Character: 10},
 	}
 
-	actions := filterCodeActionsByRange(
-		findingsToCodeActions("file:///test.star", findings, newLineIndex(content)),
-		requestRange,
-	)
+	all, err := findingsToCodeActions(t.Context(), "file:///test.star", findings, newLineIndex(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	actions := filterCodeActionsByRange(all, requestRange)
 
 	// Should only have 1 code action (the one in range)
 	if len(actions) != 1 {
@@ -440,7 +448,10 @@ func TestFindingsToCodeActionsLinear(t *testing.T) {
 	checkLinear(t, 200, func(n int) func() {
 		content, findings := manyFixes(n)
 		return func() {
-			actions := findingsToCodeActions("file:///a.bzl", findings, newLineIndex(content))
+			actions, err := findingsToCodeActions(t.Context(), "file:///a.bzl", findings, newLineIndex(content))
+			if err != nil {
+				t.Fatal(err)
+			}
 			last := actions[len(actions)-1]
 			line := uint32(n - 1)
 			want := protocol.Range{
@@ -498,4 +509,67 @@ func TestReplacementSafeOnTabIndentedLinear(t *testing.T) {
 			}
 		}
 	})
+}
+
+// cancelAfter is cancelled once it was asked a number of times.
+type cancelAfter struct {
+	context.Context
+	left      int
+	cancelled bool
+}
+
+func (c *cancelAfter) Err() error {
+	if c.left == 0 {
+		c.cancelled = true
+		return context.Canceled
+	}
+	c.left--
+	return nil
+}
+
+// A cancelled request must stop, wherever it is, and not answer as if there were no fix.
+func TestCodeActionStopsWhenCancelled(t *testing.T) {
+	const uri = "file:///ws/a.bzl"
+
+	// checks cancels a request after 0, 1, 2 and more checks, until it ends before
+	// the cancel. It returns how often the request looked whether it is cancelled.
+	checks := func(fixes int) int {
+		content := strings.Repeat("X = rule(attrs = {\"a\": attr.label(cfg = \"data\")})\n", fixes)
+		params, err := json.Marshal(protocol.CodeActionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+			Range:        protocol.Range{End: protocol.Position{Line: uint32(fixes)}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for n := range 10000 {
+			s := newBazelLintServer()
+			openDoc(s, uri, content)
+			ctx := &cancelAfter{Context: t.Context(), left: n}
+			got, err := s.handleCodeAction(ctx, params)
+
+			if !ctx.cancelled {
+				if actions, ok := got.([]protocol.CodeAction); err != nil || !ok || len(actions) < fixes {
+					t.Errorf("not cancelled: %v, %v, want at least %d fixes", got, err, fixes)
+				}
+				return n
+			}
+
+			var response *ResponseError
+			if !errors.As(err, &response) || response.Code != CodeRequestCancelled || got != nil {
+				t.Fatalf("cancelled after %d checks: %v, %v, want code %d", n, got, err, CodeRequestCancelled)
+			}
+		}
+		t.Fatal("the request does not end")
+		return 0
+	}
+
+	one, five := checks(1), checks(5)
+	if one < 10 {
+		t.Errorf("%d checks for one fix, want one for each rule", one)
+	}
+	if five < one+4 {
+		t.Errorf("%d checks for 5 fixes and %d for one, want one more for each fix", five, one)
+	}
 }

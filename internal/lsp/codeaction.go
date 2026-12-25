@@ -36,7 +36,14 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 	// Run linter to get findings with replacements
 	// (the primary buffer is linted from memory, so replacement offsets match
 	// the document; dependency rules may still read other files from disk)
-	findings, err := s.lintBuffer(path, doc.Content)
+	cancelled := &ResponseError{
+		Code:    CodeRequestCancelled,
+		Message: "code action request cancelled",
+	}
+	findings, err := s.lintBufferContext(ctx, path, doc.Content)
+	if ctx.Err() != nil {
+		return nil, cancelled
+	}
 	if err != nil {
 		s.logger.Printf("codeAction: linter error: %v", err)
 		return []protocol.CodeAction{}, nil
@@ -57,7 +64,10 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 		}
 		findings = kept
 	}
-	actions := findingsToCodeActions(string(p.TextDocument.Uri), findings, doc.lineIndex())
+	actions, err := findingsToCodeActions(ctx, string(p.TextDocument.Uri), findings, doc.lineIndex())
+	if err != nil {
+		return nil, cancelled
+	}
 
 	// Filter by requested range
 	actions = filterCodeActionsByRange(actions, p.Range)
@@ -66,11 +76,16 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 	return actions, nil
 }
 
-// findingsToCodeActions converts linter findings with replacements to LSP code actions.
-func findingsToCodeActions(uri string, findings []linter.Finding, lines *lineIndex) []protocol.CodeAction {
+// findingsToCodeActions converts linter findings with replacements to LSP code
+// actions. It fails only if ctx is cancelled.
+func findingsToCodeActions(ctx context.Context, uri string, findings []linter.Finding, lines *lineIndex) ([]protocol.CodeAction, error) {
 	var actions []protocol.CodeAction
 
 	for _, f := range findings {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
 		// Skip findings without replacements (not fixable)
 		if f.Replacement == nil {
 			continue
@@ -105,7 +120,7 @@ func findingsToCodeActions(uri string, findings []linter.Finding, lines *lineInd
 		actions = append(actions, action)
 	}
 
-	return actions
+	return actions, nil
 }
 
 // filterCodeActionsByRange filters code actions to only include those

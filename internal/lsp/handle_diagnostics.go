@@ -149,7 +149,7 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 	path := uriToPath(uri)
 	var diagnostics []protocol.Diagnostic
 
-	// Run linter on the in-memory buffer (see lintBuffer)
+	// Run linter on the in-memory buffer (see lintBufferContext)
 	findings, err := s.lintBufferContext(ctx, path, content)
 	if err != nil && ctx.Err() == nil {
 		var unsupported *parsecompat.UnsupportedError
@@ -191,13 +191,9 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 	return diagnostics
 }
 
-// lintBuffer lints the in-memory document content. Findings for the primary
-// file describe exactly the given bytes, never the on-disk file; rules that
-// inspect other files (multifile rules) may still read those from disk.
-func (s *Server) lintBuffer(path, content string) ([]linter.Finding, error) {
-	return s.lintBufferContext(context.Background(), path, content)
-}
-
+// lintBufferContext lints the in-memory document content. Findings for the
+// primary file describe exactly the given bytes, never the on-disk file; rules
+// that inspect other files (multifile rules) may still read those from disk.
 func (s *Server) lintBufferContext(ctx context.Context, path, content string) ([]linter.Finding, error) {
 	// The linter parses with buildtools; give it the same-length shadow of a
 	// tab-indented buffer (see tabindent.go), so findings keep their offsets.
