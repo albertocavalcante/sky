@@ -38,6 +38,8 @@ Sky is a pre-release: commands, flags and output can still change.
   the name of the called function.
 - **The editor:** signature help marks the right parameter of a function that a dialect
   file describes with `/`.
+- **The editor:** completing the name of a function before an existing `(` no longer adds a
+  second pair of parentheses.
 - **`skylint`:** does up to five times less work on repositories where many files load
   the same `.bzl` files. It takes about 15 MB more memory for that; `--load-cache` sets
   how much.
