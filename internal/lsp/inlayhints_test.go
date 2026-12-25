@@ -509,3 +509,36 @@ func TestInlayHints_ShadowedBuiltinsAndAbs(t *testing.T) {
 		})
 	}
 }
+
+// The work for a hint depends on the text that is shown, not on the size of the type.
+func TestInlayHintDoesNotWriteTheWholeType(t *testing.T) {
+	typ := types.Int()
+	for range 3 {
+		typ = types.Tuple(slices.Repeat([]types.TypeRef{typ}, 40)...)
+	}
+	collector := newInlayHintCollector("", protocol.Range{}, DefaultInlayHintConfig)
+
+	const want = "tuple[tuple[tuple[int, int, int, int, int, int,..."
+	if got := collector.formatType(typ); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if allocs := testing.AllocsPerRun(5, func() { collector.formatType(typ) }); allocs > 30 {
+		t.Errorf("%.0f allocations for a text of %d characters", allocs, len(want))
+	}
+}
+
+// Stopping early must not change what is shown.
+func TestInlayHintIsTheStartOfTheType(t *testing.T) {
+	typ := types.Union(types.Dict(types.Str(), types.Int()), types.Func(nil, types.None()), types.None())
+	all := typ.String()
+	for limit := range len(all) + 3 {
+		want := all
+		if limit > 0 && limit < len(all) {
+			want = all[:max(limit-3, 0)] + "..."[:min(limit, 3)]
+		}
+		collector := newInlayHintCollector("", protocol.Range{}, InlayHintConfig{MaxHintLength: limit})
+		if got := collector.formatType(typ); got != want {
+			t.Errorf("limit %d: got %q, want %q", limit, got, want)
+		}
+	}
+}

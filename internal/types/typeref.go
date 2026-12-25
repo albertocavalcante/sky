@@ -8,9 +8,9 @@
 package types
 
 import (
-	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // TypeRef represents a type reference in Starlark code.
@@ -27,6 +27,52 @@ type TypeRef interface {
 
 	// IsUnknown returns true if this type is unknown/unresolved.
 	IsUnknown() bool
+}
+
+// textWriter writes the text of a type and can stop early. A type can have its
+// members many times, so its text can be much larger than the type itself.
+type textWriter struct {
+	strings.Builder
+	limited bool
+	left    int // characters until the limit
+}
+
+func (w *textWriter) text(s string) {
+	if w.full() {
+		return
+	}
+	w.WriteString(s)
+	if w.limited {
+		w.left -= utf8.RuneCountInString(s)
+	}
+}
+
+func (w *textWriter) full() bool { return w.limited && w.left <= 0 }
+
+// typeRef writes a type. The types that contain others write themselves.
+func (w *textWriter) typeRef(t TypeRef) {
+	if w.full() {
+		return
+	}
+	if t, ok := t.(interface{ write(*textWriter) }); ok {
+		t.write(w)
+		return
+	}
+	w.text(t.String())
+}
+
+func typeText(t TypeRef) string {
+	var w textWriter
+	w.typeRef(t)
+	return w.String()
+}
+
+// TextUpTo returns the start of t.String(): all of it, or at least limit
+// characters. The work depends on the limit and not on the size of the text.
+func TextUpTo(t TypeRef, limit int) string {
+	w := textWriter{limited: true, left: limit}
+	w.typeRef(t)
+	return w.String()
 }
 
 // Ensure all type variants implement TypeRef.
@@ -48,15 +94,25 @@ type NamedType struct {
 
 func (*NamedType) typeRef() {}
 
-func (t *NamedType) String() string {
+func (t *NamedType) String() string { return typeText(t) }
+
+func (t *NamedType) write(w *textWriter) {
+	w.text(t.Name)
 	if len(t.Args) == 0 {
-		return t.Name
+		return
 	}
-	args := make([]string, len(t.Args))
+
+	w.text("[")
 	for i, arg := range t.Args {
-		args[i] = arg.String()
+		if i > 0 {
+			w.text(", ")
+		}
+		if w.full() {
+			return
+		}
+		w.typeRef(arg)
 	}
-	return fmt.Sprintf("%s[%s]", t.Name, strings.Join(args, ", "))
+	w.text("]")
 }
 
 func (t *NamedType) Equal(other TypeRef) bool {
@@ -90,17 +146,27 @@ type UnionType struct {
 
 func (*UnionType) typeRef() {}
 
-func (t *UnionType) String() string {
-	parts := make([]string, len(t.Types))
+func (t *UnionType) String() string { return typeText(t) }
+
+func (t *UnionType) write(w *textWriter) {
 	for i, typ := range t.Types {
-		parts[i] = typ.String()
-		if IsFunction(typ) {
-			// "|" binds tighter than "->": without parentheses, the next
-			// member would read as part of the function's return type.
-			parts[i] = "(" + parts[i] + ")"
+		if i > 0 {
+			w.text(" | ")
 		}
+		if w.full() {
+			return
+		}
+
+		// "|" binds tighter than "->": without parentheses, the next
+		// member would read as part of the function's return type.
+		if IsFunction(typ) {
+			w.text("(")
+			w.typeRef(typ)
+			w.text(")")
+			continue
+		}
+		w.typeRef(typ)
 	}
-	return strings.Join(parts, " | ")
 }
 
 func (t *UnionType) Equal(other TypeRef) bool {
@@ -153,35 +219,49 @@ type ParamType struct {
 
 func (*FunctionType) typeRef() {}
 
-func (t *FunctionType) String() string {
-	ret := "None"
-	if t.Return != nil {
-		ret = t.Return.String()
-	}
-	if t.AnyParams {
-		return fmt.Sprintf("(...) -> %s", ret)
-	}
+func (t *FunctionType) String() string { return typeText(t) }
 
-	params := make([]string, len(t.Params))
+func (t *FunctionType) write(w *textWriter) {
+	w.text("(")
+	if t.AnyParams {
+		w.text("...")
+	} else {
+		t.writeParams(w)
+	}
+	w.text(") -> ")
+	if t.Return == nil {
+		w.text("None")
+		return
+	}
+	w.typeRef(t.Return)
+}
+
+func (t *FunctionType) writeParams(w *textWriter) {
 	for i, p := range t.Params {
-		if p.Name != "" && p.Type != nil {
-			params[i] = fmt.Sprintf("%s: %s", p.Name, p.Type.String())
-		} else if p.Type != nil {
-			params[i] = p.Type.String()
-		} else if p.Name != "" {
-			params[i] = p.Name
-		} else {
-			params[i] = "?"
+		if i > 0 {
+			w.text(", ")
+		}
+		if w.full() {
+			return
+		}
+
+		if p.IsKwargs {
+			w.text("**")
 		}
 		if p.IsArgs {
-			params[i] = "*" + params[i]
+			w.text("*")
 		}
-		if p.IsKwargs {
-			params[i] = "**" + params[i]
+		w.text(p.Name)
+		switch {
+		case p.Type != nil && p.Name != "":
+			w.text(": ")
+			w.typeRef(p.Type)
+		case p.Type != nil:
+			w.typeRef(p.Type)
+		case p.Name == "":
+			w.text("?")
 		}
 	}
-
-	return fmt.Sprintf("(%s) -> %s", strings.Join(params, ", "), ret)
 }
 
 func (t *FunctionType) Equal(other TypeRef) bool {

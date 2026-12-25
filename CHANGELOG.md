@@ -47,6 +47,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **The editor:** stops looking for quick fixes when the editor cancels the request.
 - **The editor:** quick fixes and problems no longer take much longer for a file with
   thousands of them. The time now grows with the size of the file, not with its square.
+- **The editor:** type hints no longer need gigabytes of memory for a short line with
+  nested, repeated tuples, such as `(((1,) * 1000,) * 1000,) * 1000`.
 - **`skylint`:** does up to five times less work on repositories where many files load
   the same `.bzl` files. It takes about 15 MB more memory for that; `--load-cache` sets
   how much.
