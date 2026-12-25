@@ -105,3 +105,39 @@ func TestUnreadableFileKeepsOtherFiles(t *testing.T) {
 		t.Errorf("SARIF: exit %d, stdout %q", code, stdout)
 	}
 }
+
+// "Checked 0 file(s), no issues found" reads like a success if the errors are elsewhere.
+func TestOnlyUnreadableFilesHaveNoSummary(t *testing.T) {
+	blocked := filepath.Join(t.TempDir(), "a.star")
+	if err := os.WriteFile(blocked, []byte("x = 1\n"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(blocked); err == nil {
+		t.Skip("permissions do not prevent file reads")
+	}
+
+	run := func(args ...string) string {
+		var out, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), args, nil, &out, &stderr)
+		if code != exitError || !strings.Contains(stderr.String(), blocked) {
+			t.Errorf("%q: exit %d, stderr %q, want exit 1 and the read error", args, code, stderr.String())
+		}
+		return out.String()
+	}
+
+	if stdout := run(blocked); stdout != "" {
+		t.Errorf("text: stdout %q, want nothing", stdout)
+	}
+	if stdout := run("--json", blocked); !strings.Contains(stdout, `"files": 0`) {
+		t.Errorf("JSON: stdout %q, want a report", stdout)
+	}
+
+	// One file that was checked is enough for the summary.
+	readable := filepath.Join(t.TempDir(), "b.star")
+	if err := os.WriteFile(readable, []byte("x = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if stdout := run(blocked, readable); stdout != "Checked 1 file(s), no issues found\n" {
+		t.Errorf("with a readable file: stdout %q", stdout)
+	}
+}
