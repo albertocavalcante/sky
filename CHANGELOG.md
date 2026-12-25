@@ -42,6 +42,9 @@ Sky is a pre-release: commands, flags and output can still change.
   and `*.bara.sky`, the layout of the default engine: spaces, indentation, line breaks and
   blank lines. Nothing moves. Files that are indented with tabs keep their layout, except
   for blank lines and the last comma in brackets.
+- **`skyfmt -engine=cst`:** gives `MODULE.bazel` files the layout of the default engine:
+  spaces, indentation, line breaks and blank lines. Files that are indented with tabs keep
+  their layout.
 - **`skyfmt -engine=cst`:** no longer takes seconds or minutes for generated files with
   thousands of unsorted calls or new blank lines.
 - **The editor:** shows one message, not two, for a global that is set twice or a name

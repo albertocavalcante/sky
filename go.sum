@@ -1,7 +1,7 @@
 github.com/BurntSushi/toml v1.3.2 h1:o7IhLm0Msx3BaB+n3Ag7L8EVlByGnpq14C4YWiu/gL8=
 github.com/BurntSushi/toml v1.3.2/go.mod h1:CxXYINrC8qIiEnFrOxCa7Jy5BFHlXnUU2pbicEuybxQ=
-github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225034703-09dde26963c8 h1:15fiBHFOT6GBAtJfUp7JxRvD4v2cafmElxrts49jDP8=
-github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225034703-09dde26963c8/go.mod h1:cfem0JA98nwF6M67LOf9+L2CFuy67MuWE0xsWgpCfYE=
+github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225132741-331034790e45 h1:4/oUTP9XqWS//kqVqpL6V1ojIwQuDt8mfa1POhL9FqI=
+github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225132741-331034790e45/go.mod h1:KQINyyGINEldFT+YRs1/92g6KGVkP/vukFS5ky1n/mY=
 github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225034712-f61ef94db3c4 h1:xuOuS6909GgRT/+HN80B44zc4bX2e7h3ouRpjuNqa7c=
 github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225034712-f61ef94db3c4/go.mod h1:gdP/zJgyKYsqy8oD+5GuJC34qdkN62GFpgw6R8/TJv8=
 github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d h1:KjL8PqY+Q1+X7+3Yrhp+StQXc7BO1cIVXUH9j7jYePc=
@@ -14,8 +14,8 @@ github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d
 github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d88/go.mod h1:wZbQs4+6G4EIz0ULGNGJczKxxQpLDBJnlwpR0K/1Q0g=
 github.com/albertocavalcante/starlark-go-x v0.0.0-20261222071543-89e5090aa8c8 h1:pGAsYQhqioW4XlJCN16aTmSKqgJVTpDZl/6OZ0UdYr0=
 github.com/albertocavalcante/starlark-go-x v0.0.0-20261222071543-89e5090aa8c8/go.mod h1:Iue6g6iirlfLoVi/DYCi5/x0h/bAOuWF3dULTKpt2Vo=
-github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225084510-6fc2e2686cce h1:Kgpk1s8DY9fGvJMZs/+BvPLznhPYNjQb4dg7r6d96c8=
-github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225084510-6fc2e2686cce/go.mod h1:2bmxA6MvXOv5aM8XY/8x0B4eA25Ns7Hivd5KREaaeJE=
+github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225123232-e08338f069f6 h1:7zFfAhFHC7SKCBn687nfxeFFFVZMeLOIS6ClhkqTqWk=
+github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225123232-e08338f069f6/go.mod h1:2bmxA6MvXOv5aM8XY/8x0B4eA25Ns7Hivd5KREaaeJE=
 github.com/bazel-contrib/buildtools/v10 v10.3.0 h1:91EUWvlRpspdDRUOKLCZRtH4AfomVe15BpOmtj7jRK8=
 github.com/bazel-contrib/buildtools/v10 v10.3.0/go.mod h1:ki7BUbFJMYbXhf0GDESEkLNAiF6x3ZNyJxVxHvmFz8k=
 github.com/chzyer/logex v1.2.1 h1:XHDu3E6q+gdHgsdTPH6ImJMIp436vR6MPtH8gP05QzM=
