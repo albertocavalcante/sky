@@ -356,3 +356,43 @@ func TestMockWrapper_ConcurrentCalledWith(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// min and max of starlark-go use one argument tuple for all calls of key and
+// overwrite its element, so a mock must not keep that tuple.
+func TestMockCallsOfKeyFunction(t *testing.T) {
+	res := runSrc(t, "key_test.star", `
+def neg(x):
+    return -x
+
+def test_max(mock):
+    m = mock.wrap(neg)
+    assert.eq(max([3, 1, 2], key = m), 1)
+    assert.eq([c["args"] for c in mock.calls(m)], [(3,), (1,), (2,)])
+
+def test_min(mock):
+    m = mock.wrap(neg)
+    assert.eq(min([3, 1, 2], key = m), 3)
+    assert.eq([c["args"] for c in mock.calls(m)], [(3,), (1,), (2,)])
+
+def test_sorted(mock):
+    m = mock.wrap(neg)
+    assert.eq(sorted([3, 1, 2], key = m), [3, 2, 1])
+    assert.eq([c["args"] for c in mock.calls(m)], [(3,), (1,), (2,)])
+
+# The arguments are kept, not copied in depth: a list is still the same list.
+def test_list_argument(mock):
+    m = mock.wrap(len)
+    items = [1]
+    m(items)
+    items.append(2)
+    assert.eq(mock.calls(m)[0]["args"], ([1, 2],))
+`, DefaultOptions())
+	for _, test := range res.Tests {
+		if !test.Passed {
+			t.Errorf("%s: %v", test.Name, test.Error)
+		}
+	}
+	if len(res.Tests) != 4 {
+		t.Errorf("ran %d tests, want 4", len(res.Tests))
+	}
+}

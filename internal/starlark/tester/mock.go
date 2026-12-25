@@ -138,13 +138,14 @@ func (mm *MockManager) Wrap(fn starlark.Value) (*MockWrapper, error) {
 	return wrapper, nil
 }
 
-// recordCall records a call to a mock.
+// recordCall records a call to a mock. It keeps a copy of args: starlark-go's min
+// and max use one tuple for all calls of their key function.
 func (mm *MockManager) recordCall(wrapper *MockWrapper, args starlark.Tuple, kwargs []starlark.Tuple) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
 	cfg := mm.config(wrapper)
 	if cfg != nil {
-		cfg.calls = append(cfg.calls, mockCall{args: args, kwargs: kwargs})
+		cfg.calls = append(cfg.calls, mockCall{args: slices.Clone(args), kwargs: kwargs})
 	}
 }
 
