@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -349,6 +351,57 @@ func TestSignatureHelpLabelKeepsKeywordOnlyMarker(t *testing.T) {
 	}
 	if n := len(h.Params); n != 2 {
 		t.Errorf("%d parameters, want 2 (the marker is not one)", n)
+	}
+}
+
+// "/" is not in the Starlark spec. A dialect file can have it, as in Python: the
+// parameters before it are given by position only.
+func TestSignatureHelpPositionalOnlyMarker(t *testing.T) {
+	const dialect = `dialect(name = "svc", files = ["Svcfile"])
+
+def service(name, /, port, host): ...
+def only(a, b, /): ...
+def both(a, /, b, *, c): ...
+def rest(a, /, **kw): ...
+`
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "svc.pyi", dialect)
+	createTestFile(t, base, "sky.toml", "[dialect]\ndefinitions = [\"svc.pyi\"]\n")
+	newServer := func() *Server {
+		s, _ := projectServer(t)
+		return s
+	}
+
+	const service, both, rest = "service(name, /, port, host)", "both(a, /, b, *, c)", "rest(a, /, **kw)"
+	for _, tc := range []struct{ src, label, active string }{
+		{"service(|", service, "name"},
+		{`service("a", |`, service, "port"},
+		{`service("a", 1, |`, service, "host"},
+		{`service("a", 1, 2, |`, service, ""},
+		{`service("a", host = |`, service, "host"},
+		{`service("a", port = 1, |`, service, "host"},
+		{"service(name = |", service, ""},
+		{"service(name = 1, |", service, "name"},
+		{"only(1, |", "only(a, b, /)", "b"},
+		{"only(1, 2, |", "only(a, b, /)", ""},
+		{"both(1, |", both, "b"},
+		{"both(1, 2, |", both, ""},
+		{"both(1, c = |", both, "c"},
+		{"rest(a = |", rest, "**kw"},
+	} {
+		t.Run(tc.src, func(t *testing.T) {
+			got := signatureWith(t, filepath.Join(strings.TrimPrefix(filepath.ToSlash(base), "/"), "Svcfile"), tc.src, false, false, newServer)
+			if got == nil {
+				t.Fatal("no signature help")
+			}
+			if got.Label != tc.label || got.Active != tc.active {
+				t.Errorf("signature %q with %q active, want %q with %q", got.Label, got.Active, tc.label, tc.active)
+			}
+			if slices.Contains(got.Params, "/") || slices.Contains(got.Params, "*") {
+				t.Errorf("parameters %q have a marker", got.Params)
+			}
+		})
 	}
 }
 

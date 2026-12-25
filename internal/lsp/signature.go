@@ -711,25 +711,39 @@ func signatureDefault(value build.Expr) string {
 // parameters of a def. It is part of the label but is not a parameter.
 const keywordOnlyMarker = "*"
 
+// positionalOnlyMarker is the name of the "/" that ends the parameters without a
+// keyword in a dialect file. "/" is not in the Starlark spec; the files follow Python.
+const positionalOnlyMarker = "/"
+
 func isKeywordOnlyMarker(p builtins.Param) bool {
 	return p.Name == keywordOnlyMarker && !p.Variadic && !p.KWArgs
+}
+
+func isPositionalOnlyMarker(p builtins.Param) bool {
+	return p.Name == positionalOnlyMarker && !p.Variadic && !p.KWArgs
 }
 
 // noActiveParameter asks buildSignatureHelp to highlight nothing.
 const noActiveParameter = -1
 
 // activeParameter returns the index, among the parameters a caller can bind
-// (the bare "*" excluded), that the cursor is on, or noActiveParameter.
+// (the bare "*" and "/" excluded), that the cursor is on, or noActiveParameter.
 //   - A keyword argument is the parameter of that name, or **kwargs when no
 //     parameter has it. An argument starting with * or ** is *args or **kwargs.
 //   - Any other argument is the first positional parameter that no earlier
 //     positional or keyword argument has given, else *args when no keyword
 //     was given.
-//   - Parameters after *args or a bare "*" are reachable only by keyword.
+//   - Parameters after *args or a bare "*" are reachable only by keyword, and those
+//     before a "/" only by position.
 func activeParameter(sig *builtins.Signature, call *callContext) int {
 	var params []builtins.Param
-	positional := -1 // count of parameters before a bare "*"
+	positional := -1    // count of parameters before a bare "*"
+	positionalOnly := 0 // count of parameters before a "/"
 	for _, p := range sig.Params {
+		if isPositionalOnlyMarker(p) {
+			positionalOnly = len(params)
+			continue
+		}
 		if isKeywordOnlyMarker(p) {
 			positional = len(params)
 			continue
@@ -757,14 +771,14 @@ func activeParameter(sig *builtins.Signature, call *callContext) int {
 		return variadic
 	case call.Keyword != "":
 		for i, p := range params {
-			if p.Name == call.Keyword && !p.Variadic && !p.KWArgs {
+			if i >= positionalOnly && p.Name == call.Keyword && !p.Variadic && !p.KWArgs {
 				return i
 			}
 		}
 		return kwargs
 	}
 	for i := call.Positional; i < positional; i++ {
-		if !slices.Contains(call.Keywords, params[i].Name) {
+		if i < positionalOnly || !slices.Contains(call.Keywords, params[i].Name) {
 			return i
 		}
 	}
@@ -807,7 +821,7 @@ func buildSignatureHelp(sig *builtins.Signature, activeParam int) *protocol.Sign
 			label.WriteString(p.Default)
 		}
 
-		if isKeywordOnlyMarker(p) {
+		if isKeywordOnlyMarker(p) || isPositionalOnlyMarker(p) {
 			continue // shown in the label, but nothing to bind
 		}
 		paramInfo := protocol.ParameterInformation{
