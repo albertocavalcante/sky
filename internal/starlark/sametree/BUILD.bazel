@@ -2,7 +2,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "sametree",
-    srcs = ["sametree.go"],
+    srcs = [
+        "equal.go",
+        "sametree.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/sametree",
     visibility = ["//:__subpackages__"],
     deps = ["@net_starlark_go//syntax"],

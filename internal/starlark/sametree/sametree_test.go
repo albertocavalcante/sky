@@ -2,6 +2,7 @@ package sametree_test
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +18,19 @@ func parse(t *testing.T, src string) *syntax.File {
 		t.Fatal(err)
 	}
 	return f
+}
+
+// same reports whether a and b have the same text, and checks that Equal agrees.
+func same(t *testing.T, a, b []syntax.Stmt, opts sametree.Options) bool {
+	t.Helper()
+	want := sametree.Dump(a, opts) == sametree.Dump(b, opts)
+	if sametree.Equal(a, b, opts) != want || sametree.Equal(b, a, opts) != want {
+		t.Errorf("Equal is not %v, as for the texts\n%s\n%s", want, sametree.Dump(a, opts), sametree.Dump(b, opts))
+	}
+	if !sametree.Equal(a, a, opts) || !sametree.Equal(b, b, opts) {
+		t.Errorf("a tree is not equal to itself\n%s\n%s", sametree.Dump(a, opts), sametree.Dump(b, opts))
+	}
+	return want
 }
 
 func TestDump(t *testing.T) {
@@ -55,9 +69,9 @@ func TestDump(t *testing.T) {
 		{"load('a', 'b')\nx = 1", "x = 1\nload('a', 'b')", false},
 		{"load('a', 'b')\nload('a', 'c')", "load('a', 'b', 'c')", false},
 	} {
-		before, after := sametree.Dump(parse(t, tc.before).Stmts, sametree.Options{}), sametree.Dump(parse(t, tc.after).Stmts, sametree.Options{})
-		if (before == after) != tc.same {
-			t.Errorf("%q and %q: want same %v\n%s\n%s", tc.before, tc.after, tc.same, before, after)
+		before, after := parse(t, tc.before).Stmts, parse(t, tc.after).Stmts
+		if same(t, before, after, sametree.Options{}) != tc.same {
+			t.Errorf("%q and %q: want same %v", tc.before, tc.after, tc.same)
 		}
 	}
 }
@@ -85,10 +99,10 @@ func TestIgnoreStringStatementSpace(t *testing.T) {
 	} {
 		before, after := parse(t, tc.before).Stmts, parse(t, tc.after).Stmts
 		loose := sametree.Options{IgnoreStringStatementSpace: true}
-		if got := sametree.Dump(before, loose) == sametree.Dump(after, loose); got != tc.same {
+		if got := same(t, before, after, loose); got != tc.same {
 			t.Errorf("%q and %q: same is %v", tc.before, tc.after, got)
 		}
-		if sametree.Dump(before, sametree.Options{}) == sametree.Dump(after, sametree.Options{}) {
+		if same(t, before, after, sametree.Options{}) {
 			t.Errorf("%q and %q: same without the option", tc.before, tc.after)
 		}
 	}
@@ -160,7 +174,7 @@ var fieldPairs = map[string][2]string{
 func TestDumpFields(t *testing.T) {
 	// No two programs differ only here: the parser has no {a for a in b}.
 	list, dict := &syntax.Comprehension{}, &syntax.Comprehension{Curly: true}
-	if sametree.Dump(list, sametree.Options{}) == sametree.Dump(dict, sametree.Options{}) {
+	if same(t, []syntax.Stmt{&syntax.ExprStmt{X: list}}, []syntax.Stmt{&syntax.ExprStmt{X: dict}}, sametree.Options{}) {
 		t.Error("Comprehension.Curly makes no difference")
 	}
 	// The others say nothing about the program.
@@ -169,14 +183,14 @@ func TestDumpFields(t *testing.T) {
 	fields := map[string]bool{}
 	for name, pair := range fieldPairs {
 		typeName, fieldName, _ := strings.Cut(name, ".")
-		var trees, others [2]string // others are without the field
+		var files [2]*syntax.File
+		var nodes [2][]reflect.Value // those with the field
 		for i, src := range pair {
 			f, err := opts.Parse("x.star", src, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
-			trees[i] = sametree.Dump(f.Stmts, sametree.Options{})
-			var nodes []reflect.Value
+			files[i] = f
 			syntax.Walk(f, func(n syntax.Node) bool {
 				if n == nil {
 					return true
@@ -188,19 +202,18 @@ func TestDumpFields(t *testing.T) {
 					}
 				}
 				if node.Type().Name() == typeName {
-					nodes = append(nodes, node)
+					nodes[i] = append(nodes[i], node)
 				}
 				return true
 			})
-			for _, node := range nodes {
-				node.FieldByName(fieldName).SetZero()
-			}
-			others[i] = sametree.Dump(f.Stmts, sametree.Options{})
 		}
-		if trees[0] == trees[1] {
+		if same(t, files[0].Stmts, files[1].Stmts, sametree.Options{}) {
 			t.Errorf("%s: %q and %q have the same tree", name, pair[0], pair[1])
 		}
-		if others[0] != others[1] {
+		for _, node := range slices.Concat(nodes[0], nodes[1]) {
+			node.FieldByName(fieldName).SetZero()
+		}
+		if !same(t, files[0].Stmts, files[1].Stmts, sametree.Options{}) {
 			t.Errorf("%s: %q and %q differ in more than this field", name, pair[0], pair[1])
 		}
 	}
@@ -212,6 +225,69 @@ func TestDumpFields(t *testing.T) {
 	for field := range fieldPairs {
 		if !fields[field] {
 			t.Errorf("%s is not a field of a parsed node", field)
+		}
+	}
+}
+
+// Each program is compared with all others, so that the two trees can also differ in the
+// type of a node or in the number of its children.
+func TestEqualAllPairs(t *testing.T) {
+	opts := syntax.FileOptions{
+		Set:             true,
+		While:           true,
+		TopLevelControl: true,
+		Types:           syntax.TypesParseOnly,
+	}
+	programs := []string{
+		"", "'a b'", "('a  b')", "b'a b'", "'ab'; c", "pass", "x = 1.0", "x = 0x1", "x = 16", "x = 0x10",
+		"x = 100000000000000000000", "x = 0x56bc75e2d63100000", "x = 100000000000000000001", "a[:]", "a[::]", "a[b:]",
+		"((a))", "(((b)))", "load('a', 'b', 'c')", "load('a', b = 'b', d = 'c')",
+	}
+	for _, pair := range fieldPairs {
+		programs = append(programs, pair[0], pair[1])
+	}
+	slices.Sort(programs)
+	programs = slices.Compact(programs)
+	var trees [][]syntax.Stmt
+	for _, src := range programs {
+		f, err := opts.Parse("x.star", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		trees = append(trees, f.Stmts)
+	}
+	for _, opts := range []sametree.Options{{}, {IgnoreStringStatementSpace: true}} {
+		for i, a := range trees {
+			for _, b := range trees[i:] {
+				same(t, a, b, opts)
+			}
+		}
+	}
+}
+
+type unknownStmt struct{ syntax.Stmt }
+
+type unknownExpr struct{ syntax.Expr }
+
+// The parser returns none of these trees. Equal must not take them for equal.
+func TestEqualUnknown(t *testing.T) {
+	name, module := &syntax.Ident{Name: "a"}, &syntax.Literal{Token: syntax.STRING, Value: "a"}
+	expr := func(x syntax.Expr) syntax.Stmt { return &syntax.ExprStmt{X: x} }
+	clause := func(n syntax.Node) syntax.Stmt {
+		return expr(&syntax.Comprehension{Body: name, Clauses: []syntax.Node{n}})
+	}
+	for _, tc := range []struct {
+		what string
+		a, b syntax.Stmt
+	}{
+		{"statement", unknownStmt{expr(name)}, unknownStmt{expr(module)}},
+		{"expression", expr(unknownExpr{name}), expr(unknownExpr{module})},
+		{"clause", clause(name), clause(module)},
+		{"no name", expr(&syntax.DotExpr{X: name}), expr(&syntax.DotExpr{X: name, Name: name})},
+		{"no module", &syntax.LoadStmt{}, &syntax.LoadStmt{Module: module}},
+	} {
+		if sametree.Equal([]syntax.Stmt{tc.a}, []syntax.Stmt{tc.b}, sametree.Options{}) || sametree.Equal([]syntax.Stmt{tc.b}, []syntax.Stmt{tc.a}, sametree.Options{}) {
+			t.Errorf("%s: equal", tc.what)
 		}
 	}
 }

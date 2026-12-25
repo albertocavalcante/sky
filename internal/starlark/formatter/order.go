@@ -32,21 +32,22 @@ func verifyProgram(src, out []byte, path string, kind filekind.Kind) error {
 	if err != nil {
 		return fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
 	}
-	if before != after {
+	// The formatter indents docstrings again, so whitespace in strings that are
+	// statements does not count.
+	if !sametree.Equal(before, after, sametree.Options{IgnoreStringStatementSpace: true}) {
 		return fmt.Errorf("%w: %s: formatting changes the program", ErrInvalidFormattedOutput, path)
 	}
 	return nil
 }
 
-// programTree returns the syntax tree of src as text. The formatter indents
-// docstrings again, so whitespace in strings that are statements does not count.
-func programTree(src []byte, path string) (string, error) {
+// programTree returns the statements of src.
+func programTree(src []byte, path string) ([]syntax.Stmt, error) {
 	// These rules keep each type in front of its statement, so a moved one counts.
 	f, err := annotation.Parse(&syntax.FileOptions{}, path, src, 0, annotation.Buck2)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return sametree.Dump(f.Stmts, sametree.Options{IgnoreStringStatementSpace: true}), nil
+	return f.Stmts, nil
 }
 
 // sameStatementOrder reports whether the top-level statements of src and out
