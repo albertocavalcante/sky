@@ -85,7 +85,9 @@ func LoadStarlarkConfig(path string, timeout time.Duration) (*skyconfig.Config, 
 
 	known := skyconfig.KnownKeyPaths()
 	if unknown := unknownDictKeys(dict, "", known); len(unknown) > 0 {
-		return nil, skyconfig.UnknownKeysError(path, unknown, known)
+		// The paths in the error have dots, but a dictionary key must not.
+		const nested = `use nested tables, such as {"test": {"coverage": {"fail_under": 90}}}, not keys with dots`
+		return nil, fmt.Errorf("%w; %s", skyconfig.UnknownKeysError(path, unknown, known), nested)
 	}
 
 	return dictToConfig(dict)
@@ -492,7 +494,8 @@ func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 
 // unknownDictKeys returns the dotted paths of keys in d (a table at prefix)
 // that are not valid configuration keys, in a stable order. Non-string keys
-// are reported too.
+// are reported too, and keys with a dot, which look like the path of a nested key
+// but are never read.
 func unknownDictKeys(d *starlark.Dict, prefix string, known []string) []string {
 	isKnown := make(map[string]bool, len(known))
 	for _, k := range known {
@@ -508,7 +511,7 @@ func unknownDictKeys(d *starlark.Dict, prefix string, known []string) []string {
 			continue
 		}
 		path := prefix + name
-		if !isKnown[path] {
+		if !isKnown[path] || strings.Contains(name, ".") {
 			unknown = append(unknown, path)
 			continue
 		}
