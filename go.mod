@@ -9,9 +9,9 @@ require (
 	github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225034703-09dde26963c8
 	github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225034712-f61ef94db3c4
 	github.com/albertocavalcante/sarif-go v0.1.1-0.20261222232224-d6f265ea827a
-	github.com/albertocavalcante/starlark-cst-go v0.0.0-20261223034204-b73f04b88de5
+	github.com/albertocavalcante/starlark-cst-go v0.0.0-20261225055648-208f146a3d38
 	github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d88
-	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225043714-994806368026
+	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225084510-6fc2e2686cce
 	github.com/bazel-contrib/buildtools/v10 v10.3.0
 	github.com/chzyer/readline v1.5.1
 	github.com/fsnotify/fsnotify v1.9.0

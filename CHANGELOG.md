@@ -38,8 +38,10 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skyfmt -engine=cst`:** adds the comma behind the last argument of a call, a `load` or
   a `def` if the closing bracket is on its own line, also after `*args` and `**kwargs`, as
   the default engine does. That is new in `BUILD`, `.bzl`, `BUCK` and all other files.
-- **`skyfmt -engine=cst`:** formats more in plain Starlark files, such as `.star` files, a
-  `Tiltfile` and `*.bara.sky`: it removes blank lines in brackets and adds the last comma.
+- **`skyfmt -engine=cst`:** gives plain Starlark files, such as `.star` files, a `Tiltfile`
+  and `*.bara.sky`, the layout of the default engine: spaces, indentation, line breaks and
+  blank lines. Nothing moves. Files that are indented with tabs keep their layout, except
+  for blank lines and the last comma in brackets.
 - **`skyfmt -engine=cst`:** no longer takes seconds or minutes for generated files with
   thousands of unsorted calls or new blank lines.
 - **The editor:** shows one message, not two, for a global that is set twice or a name
