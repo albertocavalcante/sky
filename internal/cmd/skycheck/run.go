@@ -357,7 +357,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	var code int
 	if jsonFlag {
 		code = outputJSON(stdout, result, fileDialects)
-	} else {
+	} else if result.FileCount > 0 {
+		// Without a checked file, "no issues found" would hide the read errors.
 		code = outputText(stdout, result)
 	}
 	if len(failures) > 0 {

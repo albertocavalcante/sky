@@ -564,7 +564,8 @@ check:
 | 2 | Only warnings found (no errors) |
 
 If a file cannot be read, the error is on standard error and the other files are still
-checked. The text and JSON output have their findings. SARIF mode writes no report then.
+checked. The text and JSON output have their findings. If no file could be read, text
+output is empty. SARIF mode writes no report then.
 
 <Aside type="tip">
 Use exit code 2 to distinguish between "has warnings but no errors" and "has errors". This can be useful in CI pipelines where you want to fail on errors but only warn about warnings.
