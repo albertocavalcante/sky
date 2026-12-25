@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -306,6 +307,35 @@ func TestSignatureHelpMethodCallsIgnoreGlobals(t *testing.T) {
 func TestSignatureHelpDefNameIsNotACall(t *testing.T) {
 	if h := signatureAt(t, "a.star", "def hash(|", false); h != nil {
 		t.Errorf("def header shows %q", h.Label)
+	}
+}
+
+// A comment before a "(" neither gives the name of the callee nor hides it.
+func TestSignatureHelpCommentBeforeParen(t *testing.T) {
+	const foo = "def foo(a, b):\n    pass\n"
+	for name, tc := range map[string]struct{ src, label, active string }{
+		"tuple below a comment":           {"PAIRS = [\n    # name and hash\n    (\"a\",| \"b\"),\n]\n", "", ""},
+		"tuple in a call":                 {foo + "foo(\n    # default args\n    (1,| 2),\n)\n", "foo(a, b)", "a"},
+		"tuple after two comments":        {foo + "foo(\n    # hash\n    # hash\n    (1,| 2),\n)\n", "foo(a, b)", "a"},
+		"tuple after an argument":         {foo + "foo(1,  # hash\n    (1,| 2),\n)\n", "foo(a, b)", "b"},
+		"comment with a string and a dot": {foo + "foo(\n    # don't use json.\n    (1,| 2),\n)\n", "foo(a, b)", "a"},
+		"comment that is not ASCII":       {foo + "foo(\n    # é\U0001F600 hash\n    (1,| 2),\n)\n", "foo(a, b)", "a"},
+		"after the name":                  {foo + "x = [foo  # why not\n    (1, |)]\n", "foo(a, b)", "b"},
+		"after a dot":                     {"x = [json.  # why not\n    encode(1, |)]\n", "encode(value, indent)", "indent"},
+		"after the receiver":              {"x = [json  # why not\n    .encode(1, |)]\n", "encode(value, indent)", "indent"},
+		"no comment but a string":         {foo + "foo(\"# hash\", (1,| 2))\n", "foo(a, b)", "b"},
+	} {
+		for _, crlf := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/crlf=%t", name, crlf), func(t *testing.T) {
+				got := signatureAt(t, "a.star", tc.src, crlf)
+				if got == nil {
+					got = &sigView{}
+				}
+				if got.Label != tc.label || got.Active != tc.active {
+					t.Errorf("signature %q with %q active, want %q with %q", got.Label, got.Active, tc.label, tc.active)
+				}
+			})
+		}
 	}
 }
 

@@ -34,6 +34,8 @@ Sky is a pre-release: commands, flags and output can still change.
   those of `loads` do.
 - **`skycheck --json`:** prints a report with 0 files if there is no file to check. It
   printed nothing, which is not valid JSON.
+- **The editor:** signature help no longer takes the last word of a comment before a `(` for
+  the name of the called function.
 - **`skylint`:** does up to five times less work on repositories where many files load
   the same `.bzl` files. It takes about 15 MB more memory for that; `--load-cache` sets
   how much.

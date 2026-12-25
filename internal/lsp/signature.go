@@ -207,6 +207,7 @@ func findCallContext(content string, line, char int) *callContext {
 		lambda     bool // inside the parameters of a lambda: commas separate them
 	}
 	var stack []frame
+	code := blankComments(content, offset)
 	for i := 0; i < offset; {
 		ch := content[i]
 		if next, _, trivia := skipCompletionTrivia(content, i, offset); trivia {
@@ -223,7 +224,7 @@ func findCallContext(content string, line, char int) *callContext {
 		case '(', '[', '{':
 			f := frame{delimiter: ch, argStart: i + 1}
 			if ch == '(' {
-				f.callee = calleeBefore(content, i)
+				f.callee = calleeBefore(code, i)
 			}
 			stack = append(stack, f)
 		case ')', ']', '}':
@@ -405,6 +406,28 @@ func skipCompletionTrivia(content string, start, limit int) (next int, inside, t
 	return limit, true, true
 }
 
+// blankComments returns content[:end] with spaces instead of comments, for code that reads
+// backwards and cannot see where a comment starts. Offsets stay the same.
+func blankComments(content string, end int) string {
+	var b strings.Builder
+	copied := 0
+	for i := 0; i < end; {
+		next, _, trivia := skipCompletionTrivia(content, i, end)
+		if !trivia {
+			i++
+			continue
+		}
+		if content[i] == '#' {
+			b.WriteString(content[copied:i])
+			b.WriteString(strings.Repeat(" ", next-i))
+			copied = next
+		}
+		i = next
+	}
+	b.WriteString(content[copied:end])
+	return b.String()
+}
+
 func completionInCommentOrString(content string, offset int) bool {
 	for i := 0; i < offset; {
 		if next, inside, trivia := skipCompletionTrivia(content, i, offset); trivia {
@@ -458,8 +481,8 @@ func identBefore(content string, end int) (name string, start int) {
 	return content[start:end], start
 }
 
-// calleeBefore describes the callee before the opening paren at parenPos. It
-// returns the zero value when the paren is not a call: a tuple, grouping, or
+// calleeBefore describes the callee before the opening paren at parenPos in
+// content without comments, see blankComments. It returns the zero value when the paren is not a call: a tuple, grouping, or
 // the parameter list after "def".
 func calleeBefore(content string, parenPos int) callee {
 	name, start := identBefore(content, parenPos)
