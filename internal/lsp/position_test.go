@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/protocol"
 )
 
 func TestUTF16Conversions(t *testing.T) {
@@ -83,10 +85,20 @@ func TestLineCharToOffset_UTF16(t *testing.T) {
 	}
 }
 
-func TestByteOffsetToPosition_UTF16(t *testing.T) {
-	l, c := byteOffsetToPosition("😀x", 4)
-	if l != 0 || c != 2 {
-		t.Errorf("got %d:%d, want 0:2", l, c)
+// The two ways to convert an offset give the same position, also outside the content.
+func TestLineIndexPositionIsOffsetToPosition(t *testing.T) {
+	for _, content := range []string{"", "\n", "😀x", "a\nb", "é = 1\r\n\r\n  😀\n\nx\n", "no end"} {
+		lines := newLineIndex(content)
+		for offset := -1; offset <= len(content)+1; offset++ {
+			line, col := offsetToPosition(content, offset)
+			want := protocol.Position{Line: line, Character: col}
+			if got := lines.position(offset); got != want {
+				t.Errorf("%q at %d: %+v, want %+v", content, offset, got, want)
+			}
+		}
+	}
+	if got := newLineIndex("😀x").position(4); got != (protocol.Position{Character: 2}) {
+		t.Errorf("behind an emoji: %+v, want column 2", got)
 	}
 }
 

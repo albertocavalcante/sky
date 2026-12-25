@@ -294,13 +294,38 @@ func collectBindingRefsWithLines(file *build.File, target symbolTarget, lines *l
 // rune-column to UTF-16 mapping, so position conversion is linear in the
 // file size even when a single line holds many positions.
 type lineIndex struct {
-	lines []string
-	mu    sync.Mutex
-	cols  map[int][]int // line -> UTF-16 offset of each rune index; nil entry = ASCII line
+	lines  []string
+	starts []int // byte offset of each line
+	mu     sync.Mutex
+	cols   map[int][]int // line -> UTF-16 offset of each rune index; nil entry = ASCII line
 }
 
 func newLineIndex(content string) *lineIndex {
-	return &lineIndex{lines: strings.Split(content, "\n"), cols: map[int][]int{}}
+	lines := strings.Split(content, "\n")
+	starts := make([]int, len(lines))
+	for i := range lines[1:] {
+		starts[i+1] = starts[i] + len(lines[i]) + 1
+	}
+	return &lineIndex{
+		lines:  lines,
+		starts: starts,
+		cols:   map[int][]int{},
+	}
+}
+
+// position converts a byte offset to a position with a UTF-16 column, as
+// offsetToPosition does, without reading the file from its start.
+func (li *lineIndex) position(offset int) protocol.Position {
+	if offset < 0 {
+		return protocol.Position{}
+	}
+	next, _ := slices.BinarySearch(li.starts, offset+1)
+	n := next - 1
+	text := li.lines[n]
+	return protocol.Position{
+		Line:      uint32(n),
+		Character: uint32(utf16Len(text[:min(offset-li.starts[n], len(text))])),
+	}
 }
 
 // line returns the 0-based line without its "\r", or "" when out of range.
