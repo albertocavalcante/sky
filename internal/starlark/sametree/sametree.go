@@ -51,7 +51,7 @@ func (opts Options) dump(b *strings.Builder, v reflect.Value) {
 		case *syntax.ExprStmt:
 			if opts.IgnoreStringStatementSpace {
 				if text, ok := stringOf(n.X); ok {
-					_, _ = fmt.Fprintf(b, "string statement %q\n", strings.Join(strings.Fields(text), ""))
+					_, _ = fmt.Fprintf(b, "string statement %q\n", withoutSpace(text))
 					return
 				}
 			}
@@ -86,14 +86,7 @@ func (opts Options) dump(b *strings.Builder, v reflect.Value) {
 }
 
 func stringOf(e syntax.Expr) (string, bool) {
-	for {
-		paren, ok := e.(*syntax.ParenExpr)
-		if !ok {
-			break
-		}
-		e = paren.X
-	}
-	if literal, ok := e.(*syntax.Literal); ok && literal.Token == syntax.STRING {
+	if literal, ok := unparen(e).(*syntax.Literal); ok && literal.Token == syntax.STRING {
 		return literal.Value.(string), true
 	}
 	return "", false

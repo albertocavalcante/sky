@@ -2,6 +2,9 @@ package formatter
 
 import (
 	"errors"
+	"hash/maphash"
+	"maps"
+	"strconv"
 	"testing"
 
 	"github.com/albertocavalcante/starlark-cst-go/parser"
@@ -307,5 +310,49 @@ func TestVerifyCSTOutputDocstring(t *testing.T) {
 		if (err == nil) != tc.want {
 			t.Errorf("%s: got %v", tc.name, err)
 		}
+	}
+}
+
+// The parser has no comments behind a token, and no names in front of the module of a load.
+// The hash must see both in case that changes.
+func TestProgramHasherBuiltTrees(t *testing.T) {
+	seed := maphash.MakeSeed()
+	hash := func(children ...syntax.GreenElement) (uint64, map[string]int) {
+		h := programHasher{
+			seed:     seed,
+			comments: map[string]int{},
+			stack:    new([]uint64),
+		}
+		sum := h.node(syntax.NewGreenNode(syntax.KindLoadStmt, children), elsewhere)
+		if len(*h.stack) != 0 {
+			t.Errorf("%d hashes are left on the stack", len(*h.stack))
+		}
+		return sum, h.comments
+	}
+	token := func(text string, trailing ...syntax.Trivia) syntax.GreenElement {
+		return syntax.TokenElement(syntax.NewToken(syntax.KindIdentifier, text, nil, trailing))
+	}
+	binding := func(name string) syntax.GreenElement {
+		return syntax.NodeElement(syntax.NewGreenNode(syntax.KindLoadBinding, []syntax.GreenElement{token(name)}))
+	}
+
+	_, comments := hash(token("a", syntax.NewTrivia(syntax.TriviaComment, "# c ")))
+	if !maps.Equal(comments, map[string]int{"# c": 1}) {
+		t.Errorf("comment behind a token: got %v", comments)
+	}
+
+	// The order of the hashes is random, so one name can be right by chance.
+	for i := range 20 {
+		name := strconv.Itoa(i)
+		before, _ := hash(token("m"), binding(name))
+		after, _ := hash(binding(name), token("m"))
+		if before == after {
+			t.Errorf("name %s can move to the front of the module", name)
+		}
+	}
+	ab, _ := hash(token("m"), binding("a"), binding("b"))
+	ba, _ := hash(token("m"), binding("b"), binding("a"))
+	if ab != ba {
+		t.Error("names cannot change places")
 	}
 }

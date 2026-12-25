@@ -276,7 +276,12 @@ func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string, kin
 // verifySameProgram checks that after is the program in before, the tree of src, with the
 // same comments.
 func verifySameProgram(before, after *syntax.GreenNode, src []byte, path string, kind filekind.Kind) error {
-	a := programHasher{seed: maphash.MakeSeed(), sorted: sortsArguments(kind), comments: map[string]int{}}
+	a := programHasher{
+		seed:     maphash.MakeSeed(),
+		sorted:   sortsArguments(kind),
+		comments: map[string]int{},
+		stack:    new([]uint64),
+	}
 	if loadsFirst(kind) && mayKeepSorted(src) {
 		a.marked = keepSortedStatements(before)
 	}
@@ -341,6 +346,7 @@ type programHasher struct {
 	marked   []bool // the statements of the file with "# keep sorted", see keepSortedStatements
 	kept     bool   // in a marked statement
 	comments map[string]int
+	stack    *[]uint64 // the hashes of children, first those of the outer nodes
 }
 
 // place says what a node is in the tree.
@@ -418,13 +424,16 @@ func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 	keptList := h.kept && n.Kind() == syntax.KindListExpr
 	stringList := h.sorted && at >= argument && n.Kind() == syntax.KindListExpr && isStringList(n, at == sortedArgument)
 	dropsRepeated := keptList || stringList && at == sortedArgument
-	var hashes []uint64
-	run := 0 // start of the current run of children that may be permuted
+
+	start := len(*h.stack)
+	run := start // start of the current run of children that may be permuted
 	var seen map[uint64]bool
 	if dropsRepeated {
 		seen = map[uint64]bool{}
 	}
+	add := func(hash uint64) { *h.stack = append(*h.stack, hash) }
 	endRun := func() {
+		hashes := *h.stack
 		slices.Sort(hashes[run:])
 		if dropsRepeated {
 			hashes = append(hashes[:run], slices.DeleteFunc(hashes[run:], func(hash uint64) bool {
@@ -432,9 +441,11 @@ func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 				seen[hash] = true
 				return repeated
 			})...)
+			*h.stack = hashes
 		}
 		run = len(hashes)
 	}
+
 	useRepo := n.Kind() == syntax.KindCallExpr && identifier(n) == "use_repo"
 	arguments := 0
 	statements := 0 // of the file, without loads
@@ -442,8 +453,8 @@ func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 		if token, ok := child.Token(); ok {
 			if hash, ok := h.token(token, at == docstring && n.Kind() == syntax.KindLiteralExpr); ok {
 				endRun()
-				hashes = append(hashes, hash)
-				run = len(hashes)
+				add(hash)
+				run = len(*h.stack)
 			}
 			continue
 		}
@@ -475,18 +486,20 @@ func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 		if !movable {
 			endRun()
 		}
-		hashes = append(hashes, h.node(node, placeOf(node, n, at)))
+		add(h.node(node, placeOf(node, n, at)))
 		if !movable {
-			run = len(hashes)
+			run = len(*h.stack)
 		}
 	}
 	endRun()
+
 	var hash maphash.Hash
 	hash.SetSeed(h.seed)
 	maphash.WriteComparable(&hash, n.Kind())
-	for _, child := range hashes {
+	for _, child := range (*h.stack)[start:] {
 		maphash.WriteComparable(&hash, child)
 	}
+	*h.stack = (*h.stack)[:start]
 	return hash.Sum64()
 }
 
@@ -508,12 +521,16 @@ func (h programHasher) countCommentsAround(literal, n *syntax.GreenNode) {
 // token counts the comments of t and returns its hash, or false if t is only
 // layout. The indentation of a docstring does not count.
 func (h programHasher) token(t *syntax.Token, isDocstring bool) (uint64, bool) {
-	for _, list := range [][]syntax.Trivia{t.LeadingTriviaSlice(), t.TrailingTriviaSlice()} {
-		for _, trivia := range list {
-			if trivia.Kind() == syntax.TriviaComment {
-				h.comments[strings.TrimRight(trivia.Text(), " \t\f")]++
-			}
+	count := func(trivia syntax.Trivia) {
+		if trivia.Kind() == syntax.TriviaComment {
+			h.comments[strings.TrimRight(trivia.Text(), " \t\f")]++
 		}
+	}
+	for trivia := range t.LeadingTrivia() {
+		count(trivia)
+	}
+	for trivia := range t.TrailingTrivia() {
+		count(trivia)
 	}
 	text := t.Text()
 	switch t.Kind() {
