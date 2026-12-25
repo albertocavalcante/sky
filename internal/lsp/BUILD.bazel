@@ -46,6 +46,7 @@ go_library(
         "//internal/starlark/dialects/dialectfile",
         "//internal/starlark/dialects/dialectnames",
         "//internal/starlark/dialects/predeclared",
+        "//internal/starlark/dialects/repository",
         "//internal/starlark/docgen",
         "//internal/starlark/filekind",
         "//internal/starlark/formatter",

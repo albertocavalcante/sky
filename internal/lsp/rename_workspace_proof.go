@@ -232,7 +232,7 @@ func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *buil
 			if !ok {
 				continue
 			}
-			resolved := workspace.resolveLoad(load.Module.Value, p, s.repositoryMarkers(p))
+			resolved := workspace.resolveLoad(load.Module.Value, p, s.loadRules(p))
 			if resolved == "" || inGitMetadata(resolved) || !exists[filepath.Clean(resolved)] {
 				return false
 			}

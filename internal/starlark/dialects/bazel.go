@@ -78,3 +78,8 @@ func adaptBazelCore(fn builtins.Signature) builtins.Signature {
 func (provider) RepositoryMarkers(dialect string) []string {
 	return repository.Markers(dialect)
 }
+
+// PackageFiles implements builtins.PackageProvider.
+func (provider) PackageFiles(dialect string) []string {
+	return repository.PackageFiles(dialect)
+}

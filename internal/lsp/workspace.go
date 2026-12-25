@@ -200,10 +200,10 @@ func (w *WorkspaceIndex) holds(path string) bool {
 // resolveLoad resolves a load path against the nearest root of the importing
 // file. An outer root applies only when it has the file and a nearer one does
 // not. See resolveLoadPath.
-func (w *WorkspaceIndex) resolveLoad(module, fromPath string, markers []string) string {
+func (w *WorkspaceIndex) resolveLoad(module, fromPath string, rules loadRules) string {
 	var missing string
 	for _, root := range w.rootsFor(fromPath) {
-		target := resolveLoadPath(module, fromPath, root, markers...)
+		target := resolveLoadPath(module, fromPath, root, rules)
 		if target == "" {
 			continue
 		}

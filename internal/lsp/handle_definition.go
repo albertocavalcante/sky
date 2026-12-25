@@ -122,7 +122,7 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 		if workspace == nil || i >= len(load.From) {
 			return id, nil, nil
 		}
-		source := workspace.resolveLoad(load.Module.Value, path, s.repositoryMarkers(path))
+		source := workspace.resolveLoad(load.Module.Value, path, s.loadRules(path))
 		if source == "" {
 			if inAnotherRepository(load.Module.Value) {
 				return id, nil, nil

@@ -59,8 +59,9 @@ func loadOptions(configured map[string]string, configDir string, flags repoFlag)
 		}
 	}
 	return tester.LoadOptions{
-		Markers:  repository.Markers("bazel"),
-		Repos:    repos,
-		RepoName: repository.BazelName,
+		Markers:      repository.Markers("bazel"),
+		PackageFiles: repository.PackageFiles("bazel"),
+		Repos:        repos,
+		RepoName:     repository.BazelName,
 	}, nil
 }

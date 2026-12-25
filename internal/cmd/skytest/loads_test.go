@@ -134,3 +134,18 @@ func TestWatchFollowsMappedRepository(t *testing.T) {
 	watchUntilFailure(t, filepath.Join(dir, "dep", "x.bzl"), "x = \"changed\"\n",
 		"-repo", "dep="+filepath.Join(dir, "dep"), filepath.Join(dir, "ws", "x_test.star"))
 }
+
+// ":" is the package, as in Bazel, and not the directory of the test file.
+func TestRelativeLabelLoadsFromThePackage(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"MODULE.bazel":        "",
+		"pkg/BUILD.bazel":     "",
+		"pkg/x.bzl":           "x = 'package'\n",
+		"pkg/sub/x.bzl":       "x = 'below'\n",
+		"pkg/sub/a_test.star": "load(':x.bzl', 'x')\ndef test_x():\n    assert.eq(x, 'package')\n",
+	})
+	code, out, errOut := runSkytest(t, filepath.Join(dir, "pkg", "sub", "a_test.star"))
+	if code != exitOK || !strings.Contains(out, "PASS  test_x") {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+}

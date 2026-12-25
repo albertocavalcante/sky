@@ -124,7 +124,7 @@ func TestResolveLoadPath_EncodedRootURI(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip()
 	}
-	got := resolveLoadPath("//pkg:f.bzl", "/ws/a.bzl", "file:///my%20ws")
+	got := resolveLoadPath("//pkg:f.bzl", "/ws/a.bzl", "file:///my%20ws", loadRules{})
 	if got != "/my ws/pkg/f.bzl" {
 		t.Errorf("got %q", got)
 	}
@@ -170,6 +170,8 @@ func TestDocumentLinkRangeUTF16(t *testing.T) {
 	}
 }
 
+var bazelLoadRules = loadRules{packageFiles: []string{"BUILD.bazel", "BUILD"}}
+
 func TestResolveLoadPathPackageAndMainRepo(t *testing.T) {
 	root := t.TempDir()
 	pkg := filepath.Join(root, "pkg")
@@ -182,7 +184,7 @@ func TestResolveLoadPathPackageAndMainRepo(t *testing.T) {
 	from := filepath.Join(pkg, "internal", "impl.bzl")
 	for _, module := range []string{":defs.bzl", "@//pkg:defs.bzl", "@@//pkg:defs.bzl"} {
 		t.Run(module, func(t *testing.T) {
-			if got, want := resolveLoadPath(module, from, root), filepath.Join(pkg, "defs.bzl"); got != want {
+			if got, want := resolveLoadPath(module, from, root, bazelLoadRules), filepath.Join(pkg, "defs.bzl"); got != want {
 				t.Errorf("got %q, want %q", got, want)
 			}
 		})
@@ -203,7 +205,7 @@ func TestResolveLoadPathOtherRepository(t *testing.T) {
 	for _, module := range []string{
 		"ext://restart_process", "ext://lib/x.star", "prelude//:rules.bzl", "prelude//rust:rules.bzl", "@prelude//:rules.bzl",
 	} {
-		if got := resolveLoadPath(module, from, root); got != "" {
+		if got := resolveLoadPath(module, from, root, bazelLoadRules); got != "" {
 			t.Errorf("%q: %q, want nothing", module, got)
 		}
 		if target := filepath.Join(root, "app", filepath.FromSlash(module)); loadMayReach(module, from, target) {
@@ -222,7 +224,7 @@ func TestResolveLoadPathOtherRepository(t *testing.T) {
 		"//lib:a//x.bzl": "lib/a/x.bzl",
 		":a//x.bzl":      "app/a/x.bzl",
 	} {
-		if got, want := resolveLoadPath(module, from, root), filepath.Join(root, filepath.FromSlash(want)); got != want {
+		if got, want := resolveLoadPath(module, from, root, bazelLoadRules), filepath.Join(root, filepath.FromSlash(want)); got != want {
 			t.Errorf("%q: %q, want %q", module, got, want)
 		}
 	}
@@ -236,7 +238,7 @@ func TestResolveLoadPathContainment(t *testing.T) {
 	}
 	for _, module := range []string{"", ":", "//", "//:", "@//../secret.bzl", "@@//../secret.bzl", "//pkg:../../secret.bzl", "../../secret.bzl", ":../../secret.bzl", "//pkg"} {
 		t.Run(module, func(t *testing.T) {
-			if got := resolveLoadPath(module, from, root); got != "" {
+			if got := resolveLoadPath(module, from, root, bazelLoadRules); got != "" {
 				t.Errorf("got %q, want rejected", got)
 			}
 		})
@@ -247,14 +249,14 @@ func TestResolveLoadPathContainment(t *testing.T) {
 			t.Skipf("symlink unavailable: %v", err)
 		}
 		for _, module := range []string{"//escape:secret.bzl", "../escape/secret.bzl"} {
-			if got := resolveLoadPath(module, from, root); got != "" {
+			if got := resolveLoadPath(module, from, root, bazelLoadRules); got != "" {
 				t.Errorf("%s: got %q", module, got)
 			}
 		}
 	})
 
 	for _, module := range []string{"//pkg:file.bzl", "@//pkg:file.bzl", ":defs.bzl", "../defs.bzl"} {
-		if got := resolveLoadPath(module, from, root); got == "" {
+		if got := resolveLoadPath(module, from, root, bazelLoadRules); got == "" {
 			t.Errorf("%q unexpectedly rejected", module)
 		}
 	}

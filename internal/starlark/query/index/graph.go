@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/repository"
 	"github.com/albertocavalcante/sky/internal/starlark/resolver"
 )
 
@@ -117,7 +118,7 @@ func (g *LoadGraph) directLoad(file, module string) Load {
 // file (indexed or on disk). When there is none (plain Starlark trees), it
 // falls back to the file's own directory. The caller must hold idx.mu.
 func (idx *Index) packageDir(file string) string {
-	abs := resolver.PackageDir(idx.root, filepath.Join(idx.root, filepath.FromSlash(file)), func(name string) bool {
+	abs := resolver.PackageDir(idx.root, filepath.Join(idx.root, filepath.FromSlash(file)), repository.PackageFiles("bazel"), func(name string) bool {
 		_, ok := idx.files[name]
 		return ok
 	})

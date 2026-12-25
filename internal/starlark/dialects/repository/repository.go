@@ -26,6 +26,23 @@ func Markers(dialect string) []string {
 	return nil
 }
 
+// Bazel's names for the file that makes a directory a package.
+// https://bazel.build/concepts/build-files
+var bazelPackageFiles = []string{"BUILD.bazel", "BUILD"}
+
+// PackageFiles returns the names of files that mark the directory in which a label such as
+// ":defs.bzl" starts in dialect. Without one, it is the directory of the loading file.
+// That is always so in Buck2: parse_import_with_config in
+// app/buck2_interpreter/src/parse_import.rs of facebook/buck2 at
+// 4d9a01bed416a28a1c85f1acaf5fbe602f8de819 joins the name to the current directory.
+// Hosts of plain Starlark have no rule for labels; Sky reads them as Bazel does.
+func PackageFiles(dialect string) []string {
+	if strings.EqualFold(dialect, "buck2") {
+		return nil
+	}
+	return slices.Clone(bazelPackageFiles)
+}
+
 // BazelName returns the name by which the Bazel module rooted at dir refers to
 // itself: repo_name of the module() call in MODULE.bazel, or else its name. The
 // file is parsed, never run, so a name that is not a string literal is unknown.
