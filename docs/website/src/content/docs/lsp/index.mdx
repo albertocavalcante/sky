@@ -384,6 +384,8 @@ r = f(a = x)
 Rename refuses, with a message, when it cannot prove the edit is safe:
 
 - The new name would capture or merge with another variable.
+- The new name is a keyword or a reserved word, such as `class`. `assert` is one in
+  Bazel and Buck2 files; other Starlark files can use it.
 - A call that passes the parameter by keyword may reach the function but
   cannot be resolved to it. Examples are an alias, a lambda held in a variable,
   a shadowed or rebound name, a computed callee, or `**kwargs` unpacking. An

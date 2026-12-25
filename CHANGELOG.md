@@ -44,6 +44,8 @@ Sky is a pre-release: commands, flags and output can still change.
   gets a link to a file that does not exist.
 - **The editor:** `load(":defs.bzl", ...)` in a Buck2 file opens the file beside it, not one
   in a directory above that has a `BUILD` file.
+- **The editor:** does not rename to `assert` in Bazel and Buck2 files, which cannot have
+  that name.
 - **The editor:** stops looking for quick fixes when the editor cancels the request.
 - **The editor:** quick fixes and problems no longer take much longer for a file with
   thousands of them. The time now grows with the size of the file, not with its square.

@@ -326,6 +326,11 @@ type SyntaxRules struct {
 	// app/buck2_interpreter_for_build/src/interpreter/interpreter_for_dir.rs of
 	// facebook/buck2 at 588f3e828a606321a670492562b4f4c7697f2201.
 	NoTabs bool
+
+	// ReservesAssert says that assert is a keyword and never a name, as the Starlark
+	// spec has it. go.starlark.net accepts it as a name, so that test frameworks can
+	// bind it.
+	ReservesAssert bool
 }
 
 // Openness says which names outside an [Environment]'s list its host may
