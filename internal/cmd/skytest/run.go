@@ -525,6 +525,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// Report summary
 	reporter.ReportSummary(stdout, result)
 
+	unreadable := 0
+	for _, file := range result.Files {
+		if err := readErrorOf(file); err != nil {
+			writeRunError(stderr, err)
+			unreadable++
+		}
+	}
+
 	// A requested selection that ran nothing is an error, not a pass: a typo
 	// in a test name or -k pattern must not look like a green run.
 	selectionErr := reportSelection(result, selection, stderr)
@@ -541,10 +549,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		gateCode = checkCoverageThreshold(measured, failUnder, effectiveCoverage, stderr)
 	}
 
-	if result.HasFailures() {
+	if _, failed, _ := result.Summary(); failed > unreadable {
 		return exitFailed
 	}
-	if selectionErr || coverageErr {
+	if unreadable > 0 || selectionErr || coverageErr {
 		return exitError
 	}
 	return gateCode
@@ -858,8 +866,56 @@ func parseParallelism(flag string) int {
 	return n
 }
 
+// runFile runs the tests of one file. The result of a file that cannot be read is a
+// failed test: it must not hide the other files, and every report has to show it.
+func runFile(ctx context.Context, file string, opts tester.Options, selectors []selector) (*tester.FileResult, error) {
+	// Convert to absolute path for clearer output
+	absPath, _ := filepath.Abs(file)
+	if absPath == "" {
+		absPath = file
+	}
+
+	src, err := os.ReadFile(file)
+	if err != nil {
+		name := opts.Names.Name(absPath)
+		failure := tester.TestResult{
+			Name:  "read file",
+			File:  name,
+			Error: &readError{file, err},
+		}
+		return &tester.FileResult{
+			File:  name,
+			Path:  absPath,
+			Tests: []tester.TestResult{failure},
+		}, nil
+	}
+
+	// Create a runner with the appropriate test names for this file
+	opts.TestNames = testNamesFor(file, selectors)
+	return tester.New(opts).RunFileContext(ctx, absPath, src)
+}
+
+// readError says that a test file could not be read.
+type readError struct {
+	file string
+	err  error
+}
+
+func (e *readError) Error() string { return fmt.Sprintf("reading file %s: %v", e.file, e.err) }
+func (e *readError) Unwrap() error { return e.err }
+
+// readErrorOf returns the error of a file that could not be read, or nil.
+func readErrorOf(result tester.FileResult) error {
+	for _, t := range result.Tests {
+		if _, ok := t.Error.(*readError); ok {
+			return t.Error
+		}
+	}
+	return nil
+}
+
 // runSequential runs test files sequentially.
-// Returns an error if a file cannot be read or has a syntax error.
+// Returns an error if a file has a syntax error.
 func runSequential(
 	ctx context.Context,
 	files []string,
@@ -877,23 +933,8 @@ func runSequential(
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		src, err := os.ReadFile(file)
-		if err != nil {
-			return nil, fmt.Errorf("reading file %s: %w", file, err)
-		}
 
-		// Convert to absolute path for clearer output
-		absPath, _ := filepath.Abs(file)
-		if absPath == "" {
-			absPath = file
-		}
-
-		// Create a runner with the appropriate test names for this file
-		fileOpts := opts
-		fileOpts.TestNames = testNamesFor(file, selectors)
-		fileRunner := tester.New(fileOpts)
-
-		fileResult, err := fileRunner.RunFileContext(ctx, absPath, src)
+		fileResult, err := runFile(ctx, file, opts, selectors)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
@@ -930,7 +971,7 @@ type fileRunResult struct {
 }
 
 // runParallel runs test files in parallel using a worker pool.
-// Returns an error if any file cannot be read or has a syntax error.
+// Returns an error if any file has a syntax error.
 func runParallel(
 	ctx context.Context,
 	files []string,
@@ -1052,24 +1093,7 @@ func runFileForParallel(
 ) fileRunResult {
 	result := fileRunResult{file: file}
 
-	src, err := os.ReadFile(file)
-	if err != nil {
-		result.err = err
-		return result
-	}
-
-	// Convert to absolute path for clearer output
-	absPath, _ := filepath.Abs(file)
-	if absPath == "" {
-		absPath = file
-	}
-
-	// Create a runner with the appropriate test names for this file
-	fileOpts := opts
-	fileOpts.TestNames = testNamesFor(file, selectors)
-	fileRunner := tester.New(fileOpts)
-
-	fileResult, err := fileRunner.RunFileContext(ctx, absPath, src)
+	fileResult, err := runFile(ctx, file, opts, selectors)
 	if err != nil {
 		result.err = err
 		return result

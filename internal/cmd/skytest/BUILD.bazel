@@ -35,6 +35,7 @@ go_test(
         "run_test.go",
         "selection_test.go",
         "stubs_test.go",
+        "unreadable_unix_test.go",
     ],
     data = [
         "//examples/skytest-bazel:bazel_stubs.star",
