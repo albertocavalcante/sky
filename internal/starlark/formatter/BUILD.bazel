@@ -61,6 +61,7 @@ go_test(
         "order_test.go",
         "properties_test.go",
         "random_test.go",
+        "repeated_strings_test.go",
         "stable_internal_test.go",
         "stable_test.go",
         "strings_test.go",

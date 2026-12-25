@@ -26,6 +26,12 @@ Sky is a pre-release: commands, flags and output can still change.
   `py_internal` in Bazel files. They were reported as undefined.
 - **`skyfmt -engine=cst`:** sorts a list with `# keep sorted` in every Bazel and Buck2
   file, and removes repeated strings from it, as the default engine does.
+- **`skyfmt -engine=cst`:** removes repeated strings from lists such as `deps` and
+  `srcs` in `BUILD`, `WORKSPACE` and `MODULE.bazel` files. It also sorts six more
+  attributes, such as `data` and `configs`, and puts `implementation_deps` next to
+  `deps`, as the default engine does.
+- **`skyfmt -engine=cst`:** no longer mixes line endings in a file with `\r\n` and a
+  string over more than one line.
 - **The editor:** shows one message, not two, for a global that is set twice or a name
   that is loaded twice.
 - **Releases:** every archive is run on its own system (Linux, macOS and Windows)
