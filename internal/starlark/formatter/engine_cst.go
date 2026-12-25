@@ -168,7 +168,7 @@ func position(src []byte, offset int) (line, column int) {
 	return bytes.Count(before, []byte("\n")) + 1, utf8.RuneCount(before[start:]) + 1
 }
 
-// formatInBrackets has the steps in brackets for a file that refactor.Layout leaves alone.
+// formatInBrackets has the steps in brackets for a file that is indented with tabs.
 var formatInBrackets = refactor.Chain(
 	refactor.RemoveBlankLinesInBrackets,
 	refactor.AddTrailingCommaInCollections,
@@ -178,9 +178,14 @@ var formatInBrackets = refactor.Chain(
 // has one. It must not move or merge loads, which can run where they stand in these files, nor
 // sort lists.
 //
-// refactor.Layout leaves a file alone that is indented with tabs. Such a file gets clean
-// line ends, and the steps in brackets, which work with any indentation. With light, every
-// file gets only clean line ends.
+// refactor.Layout leaves these files alone, which then get less:
+//   - One that is indented with tabs gets clean line ends, and the steps in brackets, which
+//     work with any indentation.
+//   - One that has a lambda in the variables of a loop, which no program can run, or that
+//     would gain more than 64 MiB gets only clean line ends. It does not get the last comma
+//     in brackets either.
+//
+// With light, every file gets only clean line ends.
 func formatPlain(tree *syntax.Tree, src []byte, light bool) ([]byte, *syntax.Tree, error) {
 	if light {
 		out, err := neutral.Neutral{}.Format(tree, src)
@@ -537,26 +542,50 @@ func (h programHasher) token(t *syntax.Token, isDocstring bool) (uint64, bool) {
 	return hash.Sum64(), true
 }
 
-// withoutIndentation returns a string over several lines without the indentation that all
-// its lines have, except the first one, and without white space at line ends.
+// withoutIndentation returns a string over several lines without what refactor.Layout can
+// change in a docstring: the spaces that all lines but the first one start with, and spaces
+// at line ends. A space behind a backslash there counts, because the backslash would join two
+// lines without it. Tabs always count.
 func withoutIndentation(text string) string {
 	if !strings.HasSuffix(text, `"""`) && !strings.HasSuffix(text, "'''") {
 		return text
 	}
 	quotes := text[len(text)-3:]
 	lines := strings.Split(strings.TrimSuffix(text, quotes), "\n")
+	last := len(lines) - 1
 	common := len(text)
-	for i, line := range lines[1:] {
-		line = strings.TrimRight(line, " \t\r")
-		lines[i+1] = line
-		if line != "" {
+	for i, line := range lines {
+		if i == 0 {
+			continue
+		}
+		if i < last { // behind the last line are the quotes
+			line = trimLineEnd(line)
+			lines[i] = line
+		}
+		if strings.TrimSpace(line) != "" {
 			common = min(common, len(line)-len(strings.TrimLeft(line, " ")))
 		}
 	}
-	for i, line := range lines[1:] {
-		lines[i+1] = line[min(common, len(line)):]
+	for i, line := range lines {
+		if i > 0 {
+			spaces := len(line) - len(strings.TrimLeft(line, " "))
+			lines[i] = line[min(common, spaces):]
+		}
 	}
 	return strings.Join(lines, "\n") + quotes
+}
+
+// trimLineEnd returns a line of a string without the spaces at its end, unless they are behind
+// a backslash.
+func trimLineEnd(line string) string {
+	line, isWindows := strings.CutSuffix(line, "\r")
+	if trimmed := strings.TrimRight(line, " "); !strings.HasSuffix(trimmed, `\`) {
+		line = trimmed
+	}
+	if isWindows {
+		line += "\r"
+	}
+	return line
 }
 
 // firstNode returns the first child of n that is a node, or nil.

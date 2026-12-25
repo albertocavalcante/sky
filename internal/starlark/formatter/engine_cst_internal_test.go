@@ -283,6 +283,15 @@ func TestVerifyCSTOutputDocstring(t *testing.T) {
 		{"one line", "def f(): " + doc, "def f():\n    " + moved, true},
 		{"semicolon", "def f():\n  a;b\n", "def f():\n  a\n  b\n", true},
 
+		{"spaces at line ends", "def f():\n  \"\"\"a\n  b  \n   \n  c\"\"\"\n", "def f():\n    \"\"\"a\n    b\n\n    c\"\"\"\n", true},
+		{"spaces at line ends of Windows", "def f():\n  \"\"\"a\r\n  b  \r\n  c\"\"\"\n", "def f():\n    \"\"\"a\r\n    b\r\n    c\"\"\"\n", true},
+		{"few spaces before the last quotes", "def f():\n    \"\"\"a\n    b\n  \"\"\"\n", "def f():\n  \"\"\"a\n  b\n\"\"\"\n", true},
+
+		{"tab at a line end", "def f():\n  \"\"\"a\n  b\t\n  \"\"\"\n", "def f():\n  \"\"\"a\n  b\n  \"\"\"\n", false},
+		{"tab on an empty line", "def f():\n  \"\"\"a\n\t\n  b\"\"\"\n", "def f():\n  \"\"\"a\n\n  b\"\"\"\n", false},
+		{"space behind a backslash", "def f():\n  \"\"\"a\n  b\\ \n  c\"\"\"\n", "def f():\n  \"\"\"a\n  b\\\n  c\"\"\"\n", false},
+		{"space behind the first line", "def f():\n  \"\"\"a \n  b\"\"\"\n", "def f():\n  \"\"\"a\n  b\"\"\"\n", false},
+		{"space before the last quotes", "def f():\n  \"\"\"a\n  b \"\"\"\n", "def f():\n  \"\"\"a\n  b\"\"\"\n", false},
 		{"text", "def f():\n  " + doc, "def f():\n    \"\"\"a\n\n    b\n      d\n    \"\"\"\n", false},
 		{"indentation of one line", "def f():\n  " + doc, "def f():\n    \"\"\"a\n\n    b\n        c\n    \"\"\"\n", false},
 		{"first line", "def f():\n  " + doc, "def f():\n    \"\"\" a\n\n    b\n      c\n    \"\"\"\n", false},
