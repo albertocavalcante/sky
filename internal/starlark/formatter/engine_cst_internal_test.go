@@ -168,6 +168,56 @@ func TestVerifyCSTOutputKeepSorted(t *testing.T) {
 	}
 }
 
+// "# keep sorted" counts only for the statement of the file that has it.
+func TestVerifyCSTOutputKeepSortedElsewhere(t *testing.T) {
+	const list, sorted = "x = [\"b\", \"a\", \"b\"]", "x = [\"a\", \"b\"]"
+	for _, tc := range []struct {
+		name, before, after string // around the list
+		want                bool
+	}{
+		{"above", "# keep sorted\n", "\n", true},
+		{"above, with a line between", "# keep sorted\n# why\n", "\n", true},
+		{"other case", "# Keep Sorted: why\n", "\n", true},
+		{"behind", "", "  # keep sorted\n", true},
+		{"behind, at the end", "", "  # keep sorted", true},
+		{"behind, before a statement", "", "  # keep sorted\ny = 1\n", true},
+		{"below", "", "\n# keep sorted\n\ny = 1\n", true},
+		{"below, before a load", "", "\n# keep sorted\n\nload(\"c\", \"c\")\n", true},
+		{"below, at the end", "", "\n# keep sorted\n", true},
+		{"after a load", "load(\"c\", \"c\")\n# keep sorted\n", "\n", true},
+		{"after two statements on a line", "y = 1; z = 2\n# keep sorted\n", "\n", true},
+		{"in a def", "def f():\n    # keep sorted\n    ", "\n    return x\n", true},
+
+		{"in the statement above", "y = [1]  # keep sorted\n", "\n", false},
+		{"behind a load above", "load(\"c\", \"c\")  # keep sorted\n", "\n", false},
+		{"above the statement above", "# keep sorted\ny = 1\n", "\n", false},
+		{"in the statement below", "", "\ny = [\n    1,  # keep sorted\n]\n", false},
+		{"behind the statement below", "", "\ny = 1  # keep sorted\n", false},
+		{"above a load", "# keep sorted\nload(\"c\", \"c\")\n", "\n", false},
+		{"in a load below", "", "\nload(\n    \"c\",\n    \"c\",  # keep sorted\n)\n", false},
+		{"below a load below", "", "\nload(\"c\", \"c\")\n# keep sorted\ny = 1\n", false},
+		{"in a string", "y = \"# keep sorted\"\n", "\n", false},
+		{"in a string of the statement", "", " + [\"# keep sorted\", v]\n", false},
+	} {
+		src, out := tc.before+list+tc.after, tc.before+sorted+tc.after
+		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBzl, filekind.KindBUCK, filekind.KindScl} {
+			before := parser.ParseFile([]byte(src))
+			err := verifyCSTOutput(before.Root().Green(), []byte(src), []byte(out), "test", kind)
+			if (err == nil) != tc.want {
+				t.Errorf("%s, %s: got %v", tc.name, kind, err)
+			}
+		}
+	}
+
+	// Loads can change places. The statements around them do not.
+	const src = "load(\"b\", \"b\")\nload(\"a\", \"a\")\ny = 1\n# keep sorted\nx = [\"b\", \"a\"]\n"
+	const want = "load(\"a\", \"a\")\nload(\"b\", \"b\")\ny = 1\n# keep sorted\nx = [\"a\", \"b\"]\n"
+	before := parser.ParseFile([]byte(src))
+	if err := verifyCSTOutput(before.Root().Green(), []byte(src), []byte(want), "x.bzl", filekind.KindBzl); err != nil {
+		t.Errorf("sorted loads: %v", err)
+	}
+}
+
 // The engine must refuse the output of a faulty pipeline instead of returning
 // a damaged file. Both outputs join code to a line comment.
 func TestCSTRefusesDamagedOutput(t *testing.T) {

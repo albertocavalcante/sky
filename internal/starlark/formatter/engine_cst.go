@@ -200,7 +200,10 @@ func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string, kin
 			return fmt.Errorf("%w: %s: syntax error at byte %d of the output: %s", ErrInvalidFormattedOutput, path, diagnostic.Span.Start, diagnostic.Message)
 		}
 	}
-	a := programHasher{seed: maphash.MakeSeed(), sorted: sortsArguments(kind), kept: loadsFirst(kind) && mayKeepSorted(src), comments: map[string]int{}}
+	a := programHasher{seed: maphash.MakeSeed(), sorted: sortsArguments(kind), comments: map[string]int{}}
+	if loadsFirst(kind) && mayKeepSorted(src) {
+		a.marked = keepSortedStatements(before)
+	}
 	b := a
 	b.comments = map[string]int{}
 	sameProgram := a.node(before, elsewhere) == b.node(parsed.Root().Green(), elsewhere)
@@ -253,11 +256,13 @@ func verifyFStrings(src, out []byte, path string, kind filekind.Kind) error {
 // that the default engine sorts by the name of the argument, a repeated string may also
 // be missing.
 // With kept, the strings between two other items of any list may be in another
-// order, and a string may be missing if the same one is further up in the list.
+// order, and a string may be missing if the same one is further up in the list. That is
+// for the statements in marked.
 type programHasher struct {
 	seed     maphash.Seed
 	sorted   bool
-	kept     bool
+	marked   []bool // the statements of the file with "# keep sorted", see keepSortedStatements
+	kept     bool   // in a marked statement
 	comments map[string]int
 }
 
@@ -343,6 +348,7 @@ func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 	}
 	useRepo := n.Kind() == syntax.KindCallExpr && identifier(n) == "use_repo"
 	arguments := 0
+	statements := 0 // of the file, without loads
 	for child := range n.Children() {
 		if token, ok := child.Token(); ok {
 			if hash, ok := h.token(token); ok {
@@ -356,7 +362,13 @@ func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 		movable := false
 		switch node.Kind() {
 		case syntax.KindStatement:
-			movable = n.Kind() == syntax.KindFile && firstChildKind(node) == syntax.KindLoadStmt
+			if n.Kind() == syntax.KindFile {
+				movable = firstChildKind(node) == syntax.KindLoadStmt
+				h.kept = !movable && statements < len(h.marked) && h.marked[statements]
+				if !movable {
+					statements++
+				}
+			}
 		case syntax.KindLoadBinding:
 			movable = true
 		case syntax.KindCallArg:
@@ -450,10 +462,64 @@ func firstChildKind(n *syntax.GreenNode) syntax.Kind {
 }
 
 // mayKeepSorted reports whether src can have a list with "# keep sorted", which the
-// engines sort in all files of Bazel and Buck2. Which one it is does not matter here:
-// the tests compare that with buildtools.
-func mayKeepSorted(src []byte) bool {
-	return bytes.Contains(bytes.ToLower(src), []byte("keep sorted"))
+// engines sort in all files of Bazel and Buck2.
+func mayKeepSorted[T string | []byte](src T) bool {
+	return bytes.Contains(bytes.ToLower([]byte(src)), []byte("keep sorted"))
+}
+
+// keepSortedStatements reports which statements of file have a comment "keep sorted".
+// It leaves out the loads, which have no lists and can change places. Which list the
+// comment is for does not matter here: the tests compare that with buildtools.
+//
+// A comment on a line between two statements can belong to either, so it counts for both.
+func keepSortedStatements(file *syntax.GreenNode) []bool {
+	var marked []bool
+	above, current := -1, -1 // -1 is a load, or no statement
+	mark := func(statement int, trivia []syntax.Trivia) {
+		if statement >= 0 && slices.ContainsFunc(trivia, saysKeepSorted) {
+			marked[statement] = true
+		}
+	}
+	isFirst := false // the next token is the first one of current, and not of the file
+	visit := func(t *syntax.Token) {
+		leading := t.LeadingTriviaSlice()
+		if isFirst {
+			mark(above, leading)
+			// What comes before the line break is behind the statement above.
+			leading = leading[max(0, slices.IndexFunc(leading, isNewline)):]
+		}
+		isFirst = false
+		mark(current, leading)
+	}
+	for i, child := range slices.Collect(file.Children()) {
+		node, ok := child.Node()
+		if !ok {
+			token, _ := child.Token()
+			visit(token)
+			continue
+		}
+		above, current, isFirst = current, -1, i > 0
+		if firstChildKind(node) != syntax.KindLoadStmt {
+			current = len(marked)
+			marked = append(marked, false)
+		}
+		visitTokens(node, visit)
+	}
+	return marked
+}
+
+func saysKeepSorted(t syntax.Trivia) bool { return mayKeepSorted(t.Text()) }
+
+func isNewline(t syntax.Trivia) bool { return t.Kind() == syntax.TriviaNewline }
+
+func visitTokens(n *syntax.GreenNode, visit func(*syntax.Token)) {
+	for child := range n.Children() {
+		if token, ok := child.Token(); ok {
+			visit(token)
+		} else if node, ok := child.Node(); ok {
+			visitTokens(node, visit)
+		}
+	}
 }
 
 // stringInParens returns the string literal that n is, or that is in the parentheses
