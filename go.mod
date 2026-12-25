@@ -6,12 +6,12 @@ toolchain go1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.3.2
-	github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225145105-3bdf27c0638a
-	github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225145112-02248c3945c9
+	github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225171102-95ba8d61bb19
+	github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225164804-16a4d0a6f12b
 	github.com/albertocavalcante/sarif-go v0.1.1-0.20261222232224-d6f265ea827a
 	github.com/albertocavalcante/starlark-cst-go v0.0.0-20261225102840-6c221481548d
 	github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d88
-	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225141843-c9d65082959e
+	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225171431-68360276f91c
 	github.com/bazel-contrib/buildtools/v10 v10.3.0
 	github.com/chzyer/readline v1.5.1
 	github.com/fsnotify/fsnotify v1.9.0

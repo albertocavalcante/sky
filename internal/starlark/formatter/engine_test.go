@@ -223,7 +223,11 @@ cc_library(deps = [], name = "foo", srcs = ["a.c"])
 	want := `load("@a", "m", "n")
 load("@b", "x", "y")
 
-cc_library(name = "foo", srcs = ["a.c"], deps = [])
+cc_library(
+    name = "foo",
+    srcs = ["a.c"],
+    deps = [],
+)
 `
 	if string(out) != want {
 		t.Errorf("CST output:\n%s\nwant:\n%s", out, want)

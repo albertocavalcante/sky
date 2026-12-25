@@ -262,7 +262,7 @@ $ skyfmt --check tabs.star
 skyfmt: tabs.star: note: only spaces at line ends and blank lines were cleaned, because the full formatter cannot read tab indentation
 ```
 
-An explicit `-engine=buildtools` refuses these files too. An explicit `-engine=cst` gives all plain files the layout of the default engine, also those with bytes literals: spaces, indentation, line breaks and blank lines. It keeps the quotes and the spelling of numbers. In a file that is indented with tabs, it only cleans line ends, limits blank lines, removes them in brackets, and adds the comma behind the last item above a closing bracket. Tabs stay tabs there. A plain file that would grow by more than 64 MiB also gets no more than clean line ends. `MODULE.bazel`, `.bzl` and Buck2 files get this layout too, and keep their own if they are indented with tabs. In `BUCK` files, unlike the default engine, a call on one line stays on one line.
+An explicit `-engine=buildtools` refuses these files too. An explicit `-engine=cst` gives all plain files the layout of the default engine, also those with bytes literals: spaces, indentation, line breaks and blank lines. It keeps the quotes and the spelling of numbers. In a file that is indented with tabs, it only cleans line ends, limits blank lines, removes them in brackets, and adds the comma behind the last item above a closing bracket. Tabs stay tabs there. A plain file that would grow by more than 64 MiB also gets no more than clean line ends. Files of Bazel and Buck2 get this layout too, and keep their own if they are indented with tabs. In `BUILD`, `WORKSPACE` and `MODULE.bazel` files, a list on the line below a `+` still gets another layout than from the default engine, and buildifier can reject it. In `BUCK` files, unlike the default engine, a call on one line stays on one line.
 
 `while` loops are another extension of starlark-go, which reads them only if the host switches them on. So skyfmt refuses them, unless the file has a dialect from a [dialect file](/sky/reference/dialect-files/#syntax) with `while` in its `syntax`. The default engine cleans such a file lightly, and `-engine=cst` lays it out like the others.
 
@@ -359,7 +359,7 @@ Corpus files live at `<dialect>/<type>/<file>`; the `<type>` directory (`build`,
   "file": "bazel/build/select_messy.BUILD.txt",
   "engine": "cst",
   "oracle": "buildifier",
-  "reason": "Lists inside select() are neither sorted nor expanded",
+  "reason": "Lists inside select() are not sorted",
   "issue": "#152",
   "output_sha256": "pending"
 }

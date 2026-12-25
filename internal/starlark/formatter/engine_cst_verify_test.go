@@ -8,20 +8,20 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
 
-// In a BUILD file, the list cannot be sorted without joining an element or the bracket to the
-// comment, so it must stay in its order. In a BUCK file it is laid out, but never sorted.
-func TestCSTKeepsListWithLineComment(t *testing.T) {
+// The list cannot be sorted as it is without joining an element or the bracket to the comment.
+// The layout gives each its own line first. In a BUCK file the list is never sorted.
+func TestCSTListWithLineComment(t *testing.T) {
 	for _, tc := range []struct{ name, src, build, buck string }{
 		{
 			"bracket after comment",
 			"x(srcs = [\n    \"b\",  # why\n    \"a\"])\n",
-			"x(srcs = [\n    \"b\",  # why\n    \"a\"])\n",
+			"x(srcs = [\n    \"a\",\n    \"b\",  # why\n])\n",
 			"x(srcs = [\n    \"b\",  # why\n    \"a\",\n])\n",
 		},
 		{
 			"element after comment",
 			"x(srcs = [\"b\", \"a\"  # why\n])\n",
-			"x(srcs = [\"b\", \"a\",  # why\n])\n",
+			"x(srcs = [\n    \"a\",  # why\n    \"b\",\n])\n",
 			"x(srcs = [\n    \"b\",\n    \"a\",  # why\n])\n",
 		},
 	} {
