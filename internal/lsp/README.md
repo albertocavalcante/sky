@@ -40,6 +40,10 @@ meaning to `native`. An optional `builtins.SemanticProvider` can supply label
 prefixes and namespace names for each document. Lexical bindings take
 precedence over namespace names. Full and range requests use the same rules.
 
+What a name refers to comes from `starlark-hir-go`, not from code in this
+package. An optional `builtins.EnvironmentProvider` says which core names the
+host has and how it binds names. Without it, a document is plain Starlark.
+
 The bundled provider recognizes strings starting with `//`, `:` or `@` in
 Bazel and Buck2 files. This is a highlighting heuristic. It does not validate
 or resolve labels. Only Bazel extension files get the `native` namespace.

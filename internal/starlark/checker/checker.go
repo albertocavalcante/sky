@@ -168,45 +168,11 @@ func DefaultOptions() Options {
 
 // defaultUniversal returns the set of Starlark universal builtins.
 func defaultUniversal() map[string]bool {
-	// Core Starlark builtins (from the spec)
-	return map[string]bool{
-		// Types
-		"None":  true,
-		"True":  true,
-		"False": true,
-
-		// Functions
-		"abs":       true,
-		"all":       true,
-		"any":       true,
-		"bool":      true,
-		"bytes":     true,
-		"chr":       true,
-		"dict":      true,
-		"dir":       true,
-		"enumerate": true,
-		"fail":      true,
-		"float":     true,
-		"getattr":   true,
-		"hasattr":   true,
-		"hash":      true,
-		"int":       true,
-		"len":       true,
-		"list":      true,
-		"max":       true,
-		"min":       true,
-		"ord":       true,
-		"print":     true,
-		"range":     true,
-		"repr":      true,
-		"reversed":  true,
-		"set":       true,
-		"sorted":    true,
-		"str":       true,
-		"tuple":     true,
-		"type":      true,
-		"zip":       true,
+	names := make(map[string]bool)
+	for _, name := range builtins.CoreNames() {
+		names[name] = true
 	}
+	return names
 }
 
 // Checker performs static analysis on Starlark files.

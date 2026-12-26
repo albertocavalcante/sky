@@ -1,9 +1,9 @@
 name: Setup CST private module auth
 description: |
-  Configure `go mod download` to fetch the 6 private CST library
+  Configure `go mod download` to fetch the 7 private CST library
   dependencies (starlark-cst-go, bazel-cst-go, buck2-cst-go,
-  starlark-format-go, starlark-refactor-go, cst-go) via short-lived
-  octo-sts tokens.
+  starlark-format-go, starlark-refactor-go, starlark-hir-go, cst-go) via
+  short-lived octo-sts tokens.
 
   No PATs in sky's secrets. Each token is scoped to a single
   repository, lasts 1 hour, and is delivered via `git insteadOf`
@@ -16,7 +16,7 @@ description: |
       permissions:
         id-token: write   # required for OIDC token federation
         contents: read
-  - octo-sts GitHub App must be installed on each of the 6 library
+  - octo-sts GitHub App must be installed on each of the 7 library
     repos: https://github.com/apps/octo-sts
   - Each library repo must have a trust policy at
       .github/chainguard/sky.sts.yaml
@@ -25,7 +25,7 @@ description: |
   Side effects
   ------------
   - Sets GOPRIVATE for the current job (via $GITHUB_ENV)
-  - Adds 6 `git config --global url.<token>@github.com/<repo>.insteadOf`
+  - Adds 7 `git config --global url.<token>@github.com/<repo>.insteadOf`
     entries — one per private CST repo — so plain `go mod download`
     transparently authenticates.
 
@@ -88,6 +88,13 @@ runs:
         scope: albertocavalcante/starlark-refactor-go
         identity: sky
 
+    - name: STS token — starlark-hir-go
+      id: sts-starlark-hir-go
+      uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
+      with:
+        scope: albertocavalcante/starlark-hir-go
+        identity: sky
+
     - name: STS token — cst-go
       id: sts-cst-go
       uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
@@ -103,11 +110,12 @@ runs:
         TOKEN_FORMAT: ${{ steps.sts-starlark-format-go.outputs.token }}
         TOKEN_BUCK2: ${{ steps.sts-buck2-cst-go.outputs.token }}
         TOKEN_REFACTOR: ${{ steps.sts-starlark-refactor-go.outputs.token }}
+        TOKEN_HIR: ${{ steps.sts-starlark-hir-go.outputs.token }}
         TOKEN_CST_GO: ${{ steps.sts-cst-go.outputs.token }}
       run: |
         set -euo pipefail
         # Tell Go to bypass proxy.golang.org for the albertocavalcante org.
-        # Wildcard rather than explicit list: covers the 6 CST repos here
+        # Wildcard rather than explicit list: covers the 7 CST repos here
         # plus any other private module from the same org without needing
         # to maintain a list. The one public-ish dep currently under this
         # prefix (starlark-go-x) still works — it's public, no auth
@@ -126,7 +134,9 @@ runs:
           "https://github.com/albertocavalcante/buck2-cst-go"
         git config --global url."https://x-access-token:${TOKEN_REFACTOR}@github.com/albertocavalcante/starlark-refactor-go".insteadOf \
           "https://github.com/albertocavalcante/starlark-refactor-go"
+        git config --global url."https://x-access-token:${TOKEN_HIR}@github.com/albertocavalcante/starlark-hir-go".insteadOf \
+          "https://github.com/albertocavalcante/starlark-hir-go"
         git config --global url."https://x-access-token:${TOKEN_CST_GO}@github.com/albertocavalcante/cst-go".insteadOf \
           "https://github.com/albertocavalcante/cst-go"
 
-        echo "GOPRIVATE and git insteadOf configured for 6 private CST repos."
+        echo "GOPRIVATE and git insteadOf configured for 7 private CST repos."

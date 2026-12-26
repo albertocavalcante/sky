@@ -8,16 +8,16 @@
   "binaries": {
     "sky": 9805984,
     "sky-ci": 4030624,
-    "sky_full": 20201632,
-    "skycheck": 5247136,
+    "sky_full": 20660384,
+    "skycheck": 5263520,
     "skycov": 4886688,
-    "skydoc": 4288672,
-    "skyfmt": 4616352,
-    "skylint": 9269408,
-    "skyls": 10666144,
-    "skyquery": 3776672,
+    "skydoc": 4300960,
+    "skyfmt": 4862112,
+    "skylint": 9293984,
+    "skyls": 11128992,
+    "skyquery": 3793056,
     "skyrepl": 4161696,
-    "skytest": 5693600
+    "skytest": 5685408
   },
   "modules": {
     "sky": [
@@ -38,6 +38,7 @@
       "github.com/albertocavalcante/sarif-go",
       "github.com/albertocavalcante/starlark-cst-go",
       "github.com/albertocavalcante/starlark-format-go",
+      "github.com/albertocavalcante/starlark-hir-go",
       "github.com/albertocavalcante/starlark-refactor-go",
       "github.com/bazel-contrib/buildtools/v10",
       "github.com/chzyer/readline",
@@ -100,6 +101,7 @@
       "github.com/albertocavalcante/cst-go",
       "github.com/albertocavalcante/starlark-cst-go",
       "github.com/albertocavalcante/starlark-format-go",
+      "github.com/albertocavalcante/starlark-hir-go",
       "github.com/albertocavalcante/starlark-refactor-go",
       "github.com/bazel-contrib/buildtools/v10",
       "github.com/golang/protobuf",

@@ -1,8 +1,11 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "builtins",
-    srcs = ["provider.go"],
+    srcs = [
+        "core.go",
+        "provider.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/builtins",
     visibility = ["//:__subpackages__"],
     deps = ["//internal/starlark/filekind"],
@@ -18,4 +21,10 @@ filegroup(
         allow_empty = True,
     ),
     visibility = ["//:__subpackages__"],
+)
+
+go_test(
+    name = "builtins_test",
+    srcs = ["core_test.go"],
+    embed = [":builtins"],
 )
