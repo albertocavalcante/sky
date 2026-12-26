@@ -32,20 +32,6 @@ pre-commit:
       glob: "*.{go,mod,sum}"
       run: go mod tidy -diff
 
-    # Verify Go build
-    go-build:
-      glob: "*.go"
-      run: go build ./...
-
-    # Run Go tests (only on changed packages)
-    go-test:
-      glob: "*.go"
-      # Git exports GIT_DIR to hooks. Without the unset, tests that run git in
-      # a temporary directory act on this repository.
-      run: |
-        unset $(git rev-parse --local-env-vars)
-        go test -short ./...
-
 source_dir: tools/lefthook
 
 pre-push:

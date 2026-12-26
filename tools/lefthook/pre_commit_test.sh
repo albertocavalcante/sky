@@ -31,4 +31,11 @@ grep -Fxq "shellcheck <--> <$sh_file>" "$HOOK_LOG"
 grep -Fxq "shfmt <-d> <-i> <2> <-ci> <--> <$sh_file>" "$HOOK_LOG"
 test ! -e INJECTED
 test ! -e INJECTED.sh
+: >"$HOOK_LOG"
+lefthook run pre-commit >/dev/null
+# Building and testing belong to the push hook and to CI.
+if grep -Eq '^go <(build|test|vet)>' "$HOOK_LOG"; then
+  echo 'FAIL: pre-commit built or tested' >&2
+  exit 1
+fi
 echo 'pre-commit staged paths passed'
