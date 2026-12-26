@@ -48,7 +48,9 @@ Sky is a pre-release: commands, flags and output can still change.
   that name.
 - **The editor:** colours the type of a result, such as the `int` in `def f() -> int:`,
   the names in a type with brackets, such as `list[int]`, and a type alias, such as
-  `type A = list[int]`. It shows `set`, `chr` and `ord` as built-in functions. A core name
+  `type A = list[int]`, the type parameters of a `def` and the comments inside a type. A
+  trailing comma in a type, such as `list[int,]`, no longer leaves the file without
+  colours for names. It shows `set`, `chr` and `ord` as built-in functions. A core name
   that the host does not have, such as `bytes` in a Bazel file, is no longer shown as
   built in.
 - **The editor:** stops looking for quick fixes when the editor cancels the request.
