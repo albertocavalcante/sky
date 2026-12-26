@@ -47,8 +47,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **The editor:** does not rename to `assert` in Bazel and Buck2 files, which cannot have
   that name.
 - **The editor:** colours the type of a result, such as the `int` in `def f() -> int:`,
-  and shows `set`, `chr` and `ord` as built-in functions. A core name that the host does not
-  have, such as `bytes` in a Bazel file, is no longer shown as built in.
+  and the names in a type with brackets, such as `list[int]`. It shows `set`, `chr` and
+  `ord` as built-in functions. A core name that the host does not have, such as `bytes` in
+  a Bazel file, is no longer shown as built in.
 - **The editor:** stops looking for quick fixes when the editor cancels the request.
 - **The editor:** quick fixes and problems no longer take much longer for a file with
   thousands of them. The time now grows with the size of the file, not with its square.
