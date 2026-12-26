@@ -70,11 +70,17 @@ generated files are current, and compares the size and linked modules of each
 binary with their budget
 (`just size-check`, see [docs/binary-size.md](docs/binary-size.md)).
 
-The pre-push hook runs `go test -race ./...` and `bazel build //...` for most
-changes outside `docs/` and `.github/`, the website checks for `docs/website/`, and a hook test for hook
-changes. It does not run `just test`. On hosts that queue heavy builds, set
-`SKY_BAZEL_WRAPPER=build-slot`. A wrapper must accept `--` followed by the
-command.
+The hooks only run quick checks of what you changed. Committing checks formatting,
+shell scripts and `go.mod`. Pushing runs `go test`, without the race detector, for
+the changed packages and those that import them, or for all after a change of
+`go.mod`, `dialects/` or `examples/`. It also runs the website checks for
+`docs/website/` and the hook tests for hook changes.
+
+CI runs all tests with the race detector and with Bazel. Wait for it before a
+merge: `main` does not require it. `just verify` runs the race and Bazel checks on
+your machine. On a host that queues heavy
+builds, set `SKY_HOOK_WRAPPER=build-slot`. A wrapper must accept `--` followed by
+the command.
 
 ## Branches, review and merging
 

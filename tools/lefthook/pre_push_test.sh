@@ -11,10 +11,14 @@ while IFS= read -r variable; do
   unset "$variable"
 done < <(git rev-parse --local-env-vars)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset SKY_BAZEL_WRAPPER
+unset SKY_HOOK_WRAPPER
 export HOOK_LOG="$tmp/log"
 mkdir -p "$tmp/bin"
-for tool in go bazel bun; do
+# The binary itself: a version manager's shim would find the stub again.
+REAL_GO=$(go env GOROOT)/bin/go
+export REAL_GO
+export GOWORK=off
+for tool in bazel bun; do
   cat >"$tmp/bin/$tool" <<'TOOL'
 #!/bin/sh
 printf '%s %s\n' "${0##*/}" "$*" >>"$HOOK_LOG"
@@ -22,6 +26,14 @@ printf '%s %s\n' "${0##*/}" "$*" >>"$HOOK_LOG"
 TOOL
   chmod +x "$tmp/bin/$tool"
 done
+# go lists the fixture for real, and only records what it would run.
+cat >"$tmp/bin/go" <<'TOOL'
+#!/bin/sh
+[ "$1" != list ] || exec "$REAL_GO" "$@"
+printf 'go %s\n' "$*" >>"$HOOK_LOG"
+[ -z "${GIT_DIR:-}" ] || printf 'GIT_DIR leaked to go\n' >>"$HOOK_LOG"
+TOOL
+chmod +x "$tmp/bin/go"
 cat >"$tmp/bin/wrapper" <<'WRAPPER'
 #!/bin/sh
 printf 'wrapper %s\n' "$*" >>"$HOOK_LOG"
@@ -40,17 +52,23 @@ git config user.name Fixture
 git config user.email fixture@example.com
 git remote add upstream "$tmp/remote.git"
 cp "$here/lefthook.yml" .
-mkdir -p docs/website/node_modules internal/pkg tools/lefthook/pre-push
+mkdir -p docs/website/node_modules internal/pkg internal/user internal/tested internal/other tools/lefthook/pre-push
 cp "$here/tools/lefthook/pre-push/check.sh" tools/lefthook/pre-push/
+printf '#!/bin/sh\n' >tools/lefthook/pre_commit_test.sh
 cat >tools/lefthook/pre_push_test.sh <<'STUB'
 #!/bin/sh
 printf 'hook regression\n' >>"$HOOK_LOG"
 STUB
+# user imports pkg, tested imports it only in a test, other does not.
 printf 'package pkg\n' >internal/pkg/source.go
-printf 'module example.com/fixture\n' >go.mod
+printf 'package user\n\nimport _ "example.com/fixture/internal/pkg"\n' >internal/user/user.go
+printf 'package tested\n' >internal/tested/tested.go
+printf 'package tested_test\n\nimport _ "example.com/fixture/internal/pkg"\n' >internal/tested/tested_test.go
+printf 'package other\n' >internal/other/other.go
+printf 'module example.com/fixture\n\ngo 1.22\n' >go.mod
 touch go.sum
 printf 'base\n' >docs/website/README.md
-git add lefthook.yml tools/lefthook/pre-push/check.sh tools/lefthook/pre_push_test.sh internal/pkg/source.go docs/website/README.md go.mod go.sum
+git add lefthook.yml tools internal docs/website/README.md go.mod go.sum
 git commit -qm 'test: initial fixture'
 git push -qu upstream main
 lefthook install >/dev/null
@@ -74,14 +92,29 @@ assert_push() {
 
 printf 'docs\n' >>docs/website/README.md
 assert_push docs $'bun run build\nbun run check' docs/website/README.md
+importers='go test example.com/fixture/internal/pkg example.com/fixture/internal/tested example.com/fixture/internal/user'
 printf '\n// code\n' >>internal/pkg/source.go
-gofmt -w internal/pkg/source.go
-assert_push code $'bazel build //...\ngo test -race ./...' internal/pkg/source.go
-export SKY_BAZEL_WRAPPER="$tmp/bin/wrapper"
-printf '\n// wrapped\n' >>internal/pkg/source.go
-gofmt -w internal/pkg/source.go
-assert_push wrapper $'bazel build //...\ngo test -race ./...\nwrapper -- bazel build //...' internal/pkg/source.go
-unset SKY_BAZEL_WRAPPER
+assert_push code "$importers" internal/pkg/source.go
+printf '\n// code\n' >>internal/other/other.go
+assert_push one-package 'go test example.com/fixture/internal/other' internal/other/other.go
+mkdir -p internal/other/testdata
+printf 'x\n' >internal/other/testdata/input.txt
+assert_push testdata 'go test example.com/fixture/internal/other' internal/other/testdata/input.txt
+printf 'load()\n' >internal/other/BUILD.bazel
+assert_push build-file '' internal/other/BUILD.bazel
+mkdir -p dialects internal/other/testdata internal/own_test
+printf 'x\n' >dialects/tilt.pyi
+assert_push dialects 'go test ./...' dialects/tilt.pyi
+printf 'x\n' >internal/other/testdata/rules.bzl
+assert_push testdata-bzl 'go test example.com/fixture/internal/other' internal/other/testdata/rules.bzl
+printf 'package own\n' >internal/own_test/own.go
+assert_push suffix 'go test example.com/fixture/internal/own_test' internal/own_test/own.go
+export SKY_HOOK_WRAPPER="$tmp/bin/wrapper"
+printf '\n// wrapped\n' >>internal/other/other.go
+assert_push wrapper $'go test example.com/fixture/internal/other\nwrapper -- go test example.com/fixture/internal/other' internal/other/other.go
+unset SKY_HOOK_WRAPPER
+printf '// more\n' >>go.mod
+assert_push module 'go test ./...' go.mod
 mkdir -p .github/workflows
 printf 'name: fixture\n' >.github/workflows/ci.yml
 assert_push workflow '' .github/workflows/ci.yml
@@ -97,8 +130,19 @@ assert_push no-doc-deps '' docs/website/README.md
   exit 1
 }
 
+rm internal/other/other.go
+assert_push deleted-code 'go test ./...' internal/other/other.go
+
+# A package that others still import is gone: go list fails, and so does the push.
 rm internal/pkg/source.go
-assert_push deleted-code $'bazel build //...\ngo test -race ./...' internal/pkg/source.go
+git add internal/pkg/source.go
+git commit -qm 'test: broken imports'
+: >"$HOOK_LOG"
+if git push -q upstream HEAD >/dev/null 2>&1; then
+  echo 'FAIL: pushed with a package missing' >&2
+  exit 1
+fi
+git reset -q --hard HEAD^
 printf '# hook change\n' >>lefthook.yml
 assert_push hook 'hook regression' lefthook.yml
 
@@ -106,7 +150,7 @@ mkdir -p docs/website/node_modules
 : >"$HOOK_LOG"
 # Git sets GIT_DIR for hooks run from a linked worktree. Checks must not see it.
 GIT_DIR="$repo/.git" lefthook run pre-push </dev/null
-expected=$'bazel build //...\nbun run build\nbun run check\ngo test -race ./...\nhook regression'
+expected=$'bun run build\nbun run check\ngo test ./...\nhook regression'
 [[ $(sort "$HOOK_LOG") == "$expected" ]] || {
   echo 'FAIL: manual run' >&2
   exit 1
