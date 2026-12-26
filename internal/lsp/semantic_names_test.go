@@ -70,6 +70,36 @@ func TestSemanticTokensNames(t *testing.T) {
 			{2, 4, TokenFunction, ModDefaultLibrary},
 			{2, 9, TokenVariable, 0},
 		}},
+		{"comments inside types", "def f(a: dict[\n    str,  # key\n    int]) -> list[\n    # item\n    int]:\n    b: list[  # one\n        int] = a\ntype A = dict[\n    str,  # k\n    int]\n", []wantToken{
+			{1, 10, TokenComment, 0},
+			{3, 4, TokenComment, 0},
+			{5, 14, TokenComment, 0},
+			{8, 10, TokenComment, 0},
+		}},
+		{"type parameters of a def", "def f[T, U](a: T) -> U:\n    b: T = a\n", []wantToken{
+			{0, 6, TokenParameter, ModDeclaration},
+			{0, 9, TokenParameter, ModDeclaration},
+			{0, 15, TokenParameter, 0},
+			{0, 21, TokenParameter, 0},
+			{1, 7, TokenParameter, 0},
+		}},
+		// buildtools refuses these commas.
+		{"trailing commas in types", "def f(a: list[\n    int,  # é\n]) -> dict[str, int,]:\n    b: list[int ,] = a\n    return b[1]\ntype A = list[int,\n    # c\n]\n", []wantToken{
+			{0, 4, TokenFunction, ModDeclaration | ModDefinition},
+			{0, 9, TokenFunction, ModDefaultLibrary},
+			{1, 4, TokenFunction, ModDefaultLibrary},
+			{1, 10, TokenComment, 0},
+			{2, 6, TokenFunction, ModDefaultLibrary},
+			{2, 16, TokenFunction, ModDefaultLibrary},
+			{3, 4, TokenVariable, ModDeclaration},
+			{4, 11, TokenVariable, 0},
+			{5, 5, TokenVariable, ModDeclaration},
+			{5, 14, TokenFunction, ModDefaultLibrary},
+			{6, 4, TokenComment, 0},
+		}},
+		{"trailing comma behind a byte order mark", "\ufeffx: list[int,] = []\n", []wantToken{
+			{0, 9, TokenFunction, ModDefaultLibrary},
+		}},
 		{"a type in brackets that a parameter hides", "def f(int, a: list[int]):\n    b: list[int] = a\n", []wantToken{
 			{0, 19, TokenFunction, ModDefaultLibrary},
 			{1, 12, TokenParameter, 0},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -12,7 +13,8 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/hirhost"
-	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
+	"github.com/albertocavalcante/starlark-cst-go/parser"
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 )
@@ -141,6 +143,11 @@ func dropCoveredKeywords(tokens []SemanticToken) []SemanticToken {
 func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRules, host hir.Host, file *build.File, err error, lines *lineIndex, logger *log.Logger) []SemanticToken {
 	var tokens []SemanticToken
 	if err != nil {
+		if text, ok := withoutTypeCommas(content); ok {
+			file, err = parseStarlarkFile([]byte(text), "", filekind.KindStarlark)
+		}
+	}
+	if err != nil {
 		// Preserve only lexically certain tokens while the file is incomplete.
 		logger.Printf("semantic tokenize parse error: %v", err)
 		return lexicalSemanticFallbackWithLines(content, lines)
@@ -148,9 +155,9 @@ func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRul
 
 	names := newDocumentNames(content, host, rules, lines)
 
-	// Collect comments from all statements
-	tokens = append(tokens, collectComments(file)...)
-	tokens = append(tokens, lexicalKeywordTokens(content)...)
+	// Keywords and comments come from the text. The tree has no position for some
+	// keywords, and a walk of it does not reach the comments inside types.
+	tokens = append(tokens, lexicalKeywordAndCommentTokens(content)...)
 
 	// Second pass: tokenize all statements
 	for _, stmt := range file.Stmt {
@@ -169,22 +176,60 @@ func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRul
 // lexicalSemanticFallback highlights unambiguous lexical categories without
 // guessing bindings in an invalid or incomplete syntax tree.
 func lexicalSemanticFallbackWithLines(content string, lines *lineIndex) []SemanticToken {
-	return tokensToUTF16(lexicalTokens(content, true), lines)
+	return tokensToUTF16(lexicalTokens(content), lines)
 }
 
-// lexicalKeywordTokens returns one keyword token per keyword in content, in
-// source order, found by a single linear scan that skips strings and
-// comments. Keywords are lexical: the parse tree does not record the position
-// of operators such as and, or, not and in, so one scan is the single source
-// for every keyword, with or without a valid parse tree. Columns are rune
+// lexicalKeywordAndCommentTokens returns the keyword and comment tokens of
+// content, in source order, with or without a valid parse tree. Columns are rune
 // counts, as tokensToUTF16 expects.
-func lexicalKeywordTokens(content string) []SemanticToken {
-	return lexicalTokens(content, false)
+func lexicalKeywordAndCommentTokens(content string) []SemanticToken {
+	return slices.DeleteFunc(lexicalTokens(content), func(t SemanticToken) bool {
+		return t.Type != TokenKeyword && t.Type != TokenComment
+	})
 }
 
-// lexicalTokens scans content once. It always emits keywords and, with
-// literals set, also comments, strings and standalone integers.
-func lexicalTokens(content string, literals bool) []SemanticToken {
+// withoutTypeCommas returns content with a space for each comma before a "]" in
+// a type, and whether there is one. buildtools refuses `list[int,]`. Every
+// position stays as it is.
+func withoutTypeCommas(content string) (string, bool) {
+	text := withoutBOM(content)
+	bom := len(content) - len(text)
+	out := []byte(content)
+	found := false
+	tree := parser.ParseFile([]byte(text))
+	for _, node := range tree.SyntaxTree().Walk() {
+		if node.Kind() != syntax.KindTypeAnnotation && node.Kind() != syntax.KindTypeAliasStmt {
+			continue
+		}
+		for token := range node.DescendantTokens() {
+			if token.Kind() == syntax.KindComma && closesBracket(text[token.Span().End:]) {
+				out[bom+token.Span().Start] = ' '
+				found = true
+			}
+		}
+	}
+	return string(out), found
+}
+
+// closesBracket reports whether the first thing in text, behind space and
+// comments, is "]".
+func closesBracket(text string) bool {
+	for i := 0; i < len(text); {
+		switch text[i] {
+		case ' ', '\t', '\f', '\r', '\n', '\\':
+			i++
+		case '#':
+			i = triviaEnd(text, i)
+		default:
+			return text[i] == ']'
+		}
+	}
+	return false
+}
+
+// lexicalTokens scans content once. It emits keywords, comments, strings and
+// standalone integers.
+func lexicalTokens(content string) []SemanticToken {
 	var tokens []SemanticToken
 	line, col := 0, 0
 	advance := func(text string) {
@@ -205,7 +250,7 @@ func lexicalTokens(content string, literals bool) []SemanticToken {
 			if n == 0 {
 				start = col
 			}
-			if size := utf8.RuneCountInString(part); size > 0 && (literals || typ == TokenKeyword) {
+			if size := utf8.RuneCountInString(part); size > 0 {
 				tokens = append(tokens, SemanticToken{Line: uint32(line + n), StartChar: uint32(start), Length: uint32(size), Type: typ})
 			}
 		}
@@ -246,7 +291,7 @@ func lexicalTokens(content string, literals bool) []SemanticToken {
 					standalone = false
 				}
 			}
-			if standalone && literals {
+			if standalone {
 				emit(content[i:end], TokenNumber)
 			}
 			advance(content[i:end])
@@ -329,76 +374,6 @@ func tokensToUTF16(tokens []SemanticToken, li *lineIndex) []SemanticToken {
 	return tokens
 }
 
-// collectComments visits every syntax node, including comments attached to
-// closing delimiters. A comment can be attached more than once.
-func collectComments(file *build.File) []SemanticToken {
-	var tokens []SemanticToken
-	seen := make(map[build.Position]bool)
-	add := func(comments []build.Comment) {
-		for _, c := range comments {
-			// buildtools records a blank line before a comment as an empty
-			// comment at the same position as the comment itself.
-			if c.Token == "" {
-				continue
-			}
-			if !seen[c.Start] {
-				seen[c.Start] = true
-				tokens = append(tokens, tokenizeComment(c)...)
-			}
-		}
-	}
-	addEnd := func(end build.End) {
-		add(end.Comments.Before)
-		add(end.Comments.Suffix)
-		add(end.Comments.After)
-	}
-	treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
-		c := expr.Comment()
-		add(c.Before)
-		add(c.Suffix)
-		add(c.After)
-		switch e := expr.(type) {
-		case *build.ListExpr:
-			addEnd(e.End)
-		case *build.CallExpr:
-			addEnd(e.End)
-		case *build.DictExpr:
-			addEnd(e.End)
-		case *build.SetExpr:
-			addEnd(e.End)
-		case *build.TupleExpr:
-			addEnd(e.End)
-		case *build.ParenExpr:
-			addEnd(e.End)
-		case *build.Comprehension:
-			addEnd(e.End)
-		case *build.LoadStmt:
-			addEnd(e.Rparen)
-		case *build.IfStmt:
-			addEnd(e.ElsePos)
-		}
-	})
-	return tokens
-}
-
-// tokenizeComment creates tokens for a comment.
-func tokenizeComment(comment build.Comment) []SemanticToken {
-	var tokens []SemanticToken
-
-	start := comment.Start
-	text := strings.TrimRight(comment.Token, "\r")
-
-	tokens = append(tokens, SemanticToken{
-		Line:      uint32(start.Line - 1), // 0-based
-		StartChar: uint32(start.LineRune - 1),
-		Length:    uint32(utf8.RuneCountInString(text)), // converted to UTF-16 later
-		Type:      TokenComment,
-		Modifiers: 0,
-	})
-
-	return tokens
-}
-
 // tokenizeStmt tokenizes a statement.
 func tokenizeStmt(stmt build.Expr, names *documentNames, content string) []SemanticToken {
 	var tokens []SemanticToken
@@ -443,6 +418,8 @@ func tokenizeDefStmt(def *build.DefStmt, names *documentNames, content string) [
 			Modifiers: ModDeclaration | ModDefinition,
 		})
 	}
+
+	tokens = append(tokens, tokenizeTypeParams(def.TypeParams)...)
 
 	// Parameters
 	for _, param := range def.Params {
