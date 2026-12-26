@@ -746,6 +746,12 @@ func tokenizeExpr(expr build.Expr, names *documentNames, content string) []Seman
 		tokens = append(tokens, tokenizeExpr(e.X, names, content)...)
 		tokens = append(tokens, tokenizeExpr(e.Y, names, content)...)
 
+	case *build.TypeAppExpr: // a type such as list[int]
+		tokens = append(tokens, tokenizeExpr(e.Type, names, content)...)
+		for _, arg := range e.Args {
+			tokens = append(tokens, tokenizeExpr(arg, names, content)...)
+		}
+
 	case *build.SliceExpr:
 		tokens = append(tokens, tokenizeExpr(e.X, names, content)...)
 		if e.From != nil {
