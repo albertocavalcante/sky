@@ -418,6 +418,8 @@ func tokenizeStmt(stmt build.Expr, names *documentNames, content string) []Seman
 		tokens = append(tokens, tokenizeAssignExpr(s, names, content)...)
 	case *build.CallExpr:
 		tokens = append(tokens, tokenizeCallExpr(s, names, content)...)
+	case *build.TypeAliasStmt:
+		tokens = append(tokens, tokenizeTypeAliasStmt(s, names, content)...)
 	default:
 		// For other expressions, tokenize recursively
 		tokens = append(tokens, tokenizeExpr(stmt, names, content)...)
@@ -457,6 +459,35 @@ func tokenizeDefStmt(def *build.DefStmt, names *documentNames, content string) [
 		tokens = append(tokens, tokenizeStmt(stmt, names, content)...)
 	}
 
+	return tokens
+}
+
+// tokenizeTypeAliasStmt tokenizes "type A[T] = list[T]".
+func tokenizeTypeAliasStmt(alias *build.TypeAliasStmt, names *documentNames, content string) []SemanticToken {
+	// The word type is a keyword only here, so the lexical scan leaves it out.
+	tokens := []SemanticToken{{
+		Line:      uint32(alias.TypePos.Line - 1),
+		StartChar: uint32(alias.TypePos.LineRune - 1),
+		Length:    uint32(len("type")),
+		Type:      TokenKeyword,
+	}}
+	tokens = append(tokens, tokenizeExpr(alias.Name, names, content)...)
+	tokens = append(tokens, tokenizeTypeParams(alias.TypeParams)...)
+	return append(tokens, tokenizeExpr(alias.Type, names, content)...)
+}
+
+// tokenizeTypeParams tokenizes the names in "[T, U]". params can be nil.
+func tokenizeTypeParams(params build.Expr) []SemanticToken {
+	list, ok := params.(*build.ListExpr)
+	if !ok {
+		return nil
+	}
+	var tokens []SemanticToken
+	for _, param := range list.List {
+		if ident, ok := param.(*build.Ident); ok {
+			tokens = append(tokens, tokenizeParameterName(ident)...)
+		}
+	}
 	return tokens
 }
 
