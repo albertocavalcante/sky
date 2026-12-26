@@ -1,0 +1,131 @@
+package lsp
+
+import "testing"
+
+// nameToken returns the only token at a position, with columns in UTF-16.
+func nameToken(t *testing.T, tokens []SemanticToken, line, col uint32) SemanticToken {
+	t.Helper()
+	var found []SemanticToken
+	for _, tok := range tokens {
+		if tok.Line == line && tok.StartChar == col {
+			found = append(found, tok)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("tokens at %d:%d = %+v, want one", line, col, found)
+	}
+	return found[0]
+}
+
+type wantToken struct{ line, col, typ, mods uint32 }
+
+func checkTokens(t *testing.T, tokens []SemanticToken, want []wantToken) {
+	t.Helper()
+	for _, w := range want {
+		if got := nameToken(t, tokens, w.line, w.col); got.Type != w.typ || got.Modifiers != w.mods {
+			t.Errorf("%d:%d = type %s, modifiers %d; want %s, %d", w.line, w.col,
+				TokenTypeNames[got.Type], got.Modifiers, TokenTypeNames[w.typ], w.mods)
+		}
+	}
+}
+
+func TestSemanticTokensNames(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		want         []wantToken
+	}{
+		{"type of the result", "def f(a: int, b: str) -> int:\n    return a\n", []wantToken{
+			{0, 9, TokenFunction, ModDefaultLibrary},
+			{0, 25, TokenFunction, ModDefaultLibrary},
+		}},
+		{"type of the result is outside the function", "def f(int) -> int:\n    return int\n", []wantToken{
+			{0, 14, TokenFunction, ModDefaultLibrary},
+			{1, 11, TokenParameter, 0},
+		}},
+		{"every core function", "set([1])\nchr(1)\nord('a')\nx = set\n", []wantToken{
+			{0, 0, TokenFunction, ModDefaultLibrary},
+			{1, 0, TokenFunction, ModDefaultLibrary},
+			{2, 0, TokenFunction, ModDefaultLibrary},
+			{3, 4, TokenFunction, ModDefaultLibrary},
+		}},
+		{"constants", "x = None\nf(True)\n", []wantToken{
+			{0, 4, TokenVariable, ModReadonly | ModDefaultLibrary},
+			{1, 2, TokenVariable, ModReadonly | ModDefaultLibrary},
+		}},
+		{"only the first binding is a declaration", "x = 1\nx = 2\nfor x in y:\n    pass\n", []wantToken{
+			{0, 0, TokenVariable, ModDeclaration},
+			{1, 0, TokenVariable, 0},
+			{2, 4, TokenVariable, 0},
+		}},
+		{"nested function", "def f(a):\n    def g(b = a):\n        a = b\n        return a\n    return g\n", []wantToken{
+			{1, 14, TokenParameter, 0},
+			{2, 8, TokenVariable, ModDeclaration},
+			{3, 15, TokenVariable, 0},
+			{4, 11, TokenFunction, 0},
+		}},
+		// One column for each UTF-16 unit, but two bytes for é and four for 😀.
+		{"offsets behind other characters", "é = '😀'; b = 1\r\ndef f(a): return '😀', é, a, b\r\n", []wantToken{
+			{0, 0, TokenVariable, ModDeclaration},
+			{0, 10, TokenVariable, ModDeclaration},
+			{1, 23, TokenVariable, 0},
+			{1, 26, TokenParameter, 0},
+			{1, 29, TokenVariable, 0},
+		}},
+		{"tabs", "def f(a):\n\tif a:\n\t\tb = a\n\treturn f\n", []wantToken{
+			{2, 2, TokenVariable, ModDeclaration},
+			{2, 6, TokenParameter, 0},
+			{3, 8, TokenFunction, 0},
+		}},
+		// buildtools takes the mark for a part of the first name.
+		{"byte order mark", "\ufeffx = 1\ndef f(a): return a\ny = f\n", []wantToken{
+			{0, 0, TokenVariable, ModDeclaration},
+			{1, 17, TokenParameter, 0},
+			{2, 4, TokenFunction, 0},
+		}},
+		// Another parser reads the text, and buildtools refuses this name.
+		{"cast as a name", "cast = 1\nx = cast\n", []wantToken{
+			{0, 0, TokenVariable, ModDeclaration},
+			{1, 4, TokenVariable, 0},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkTokens(t, tokenizeContent(tc.source), tc.want)
+		})
+	}
+}
+
+// Hosts differ in the core names that they have and in what a name means before the
+// file binds it.
+func TestSemanticTokensFollowHost(t *testing.T) {
+	const source = "bytes(1)\nx = len([])\nlen = 1\ny = len\n"
+	bundled := newBundledServer()
+	for _, tc := range []struct {
+		uri  string
+		want []wantToken
+	}{
+		{"file:///w/a.star", []wantToken{ // a use sees every binding of the file
+			{0, 0, TokenFunction, ModDefaultLibrary},
+			{1, 4, TokenFunction, 0},
+			{3, 4, TokenVariable, 0},
+		}},
+		{"file:///w/a.bzl", []wantToken{{0, 0, TokenFunction, 0}, {1, 4, TokenFunction, 0}}},
+		{"file:///w/BUILD", []wantToken{ // statements run in order
+			{0, 0, TokenFunction, 0},
+			{1, 4, TokenFunction, ModDefaultLibrary},
+			{3, 4, TokenVariable, 0},
+		}},
+		{"file:///w/BUCK", []wantToken{{0, 0, TokenFunction, ModDefaultLibrary}, {1, 4, TokenFunction, 0}}},
+	} {
+		t.Run(tc.uri, func(t *testing.T) {
+			checkTokens(t, bundled.tokenizeDocument(tc.uri, source, false), tc.want)
+		})
+	}
+
+	// This one comes from a dialect file, which leaves out set.
+	s, _, _, uri := deployProject(t)
+	checkTokens(t, s.tokenizeDocument(uri, "set(1)\nlen(1)\nservice(1)\n", false), []wantToken{
+		{0, 0, TokenFunction, 0},
+		{1, 0, TokenFunction, ModDefaultLibrary},
+		{2, 0, TokenFunction, 0},
+	})
+}

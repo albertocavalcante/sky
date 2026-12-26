@@ -13,6 +13,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/hirhost"
 )
 
 // =============================================================================
@@ -40,7 +41,7 @@ func parseDefault(path string, content []byte) (*build.File, error) {
 // range.
 func tokenizeContentWith(content string, overlapping bool, rules builtins.SemanticRules) []SemanticToken {
 	file, err := parseDefault("", []byte(content))
-	return tokenizeParsed(content, overlapping, rules, file, err, newLineIndex(content), log.Default())
+	return tokenizeParsed(content, overlapping, rules, hirhost.For(nil, "", ""), file, err, newLineIndex(content), log.Default())
 }
 
 func TestEncodeTokens_Empty(t *testing.T) {
@@ -317,58 +318,6 @@ z = None`
 
 	if len(consts) < 3 {
 		t.Errorf("expected at least 3 constant tokens, got %d", len(consts))
-	}
-}
-
-// =============================================================================
-// Scope Tests
-// =============================================================================
-
-func TestScope_Basic(t *testing.T) {
-	scope := NewScope(nil)
-	scope.Define("x", SymbolLocal)
-
-	kind, ok := scope.Lookup("x")
-	if !ok {
-		t.Fatal("expected to find 'x' in scope")
-	}
-	if kind != SymbolLocal {
-		t.Errorf("expected SymbolLocal, got %d", kind)
-	}
-}
-
-func TestScope_Nested(t *testing.T) {
-	parent := NewScope(nil)
-	parent.Define("global_var", SymbolGlobal)
-
-	child := NewScope(parent)
-	child.Define("local_var", SymbolLocal)
-
-	// Child should see both
-	if _, ok := child.Lookup("local_var"); !ok {
-		t.Error("child should see local_var")
-	}
-	if _, ok := child.Lookup("global_var"); !ok {
-		t.Error("child should see global_var from parent")
-	}
-
-	// Parent should not see child's var
-	if _, ok := parent.Lookup("local_var"); ok {
-		t.Error("parent should not see child's local_var")
-	}
-}
-
-func TestScope_Shadowing(t *testing.T) {
-	parent := NewScope(nil)
-	parent.Define("x", SymbolGlobal)
-
-	child := NewScope(parent)
-	child.Define("x", SymbolLocal)
-
-	// Child's definition should shadow parent's
-	kind, _ := child.Lookup("x")
-	if kind != SymbolLocal {
-		t.Error("child's 'x' should shadow parent's")
 	}
 }
 

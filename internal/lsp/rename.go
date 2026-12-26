@@ -504,24 +504,15 @@ func (s *lexicalScan) resolve(o lexicalOccurrence) any {
 // lexicalBindings records declarations and the evaluation scope of each
 // requested name. Definition and rename must agree on when a binding is
 // visible, including inside defaults and comprehension iterables.
-// With no requested names it collects just the declarations for highlighting.
 func lexicalBindings(file *build.File, names ...string) (map[any]map[string]build.Expr, []lexicalOccurrence) {
-	var want func(string) bool
-	if len(names) != 0 {
-		want = func(name string) bool { return slices.Contains(names, name) }
-	}
-	scan := scanLexical(file, want)
+	scan := scanLexical(file, func(name string) bool { return slices.Contains(names, name) })
 	return scan.binds, scan.occs
 }
 
 // scanLexical resolves file in one walk. Occurrences are recorded only for
-// names accepted by want; a nil want records none.
+// names accepted by want.
 func scanLexical(file *build.File, want func(string) bool) *lexicalScan {
-	var skip map[*build.Ident]bool
-	if want != nil {
-		_, skip = classifyIdents(file)
-	}
-
+	_, skip := classifyIdents(file)
 	withDefault := parameterDefaults(file)
 
 	isScope := func(e build.Expr) bool {
@@ -593,7 +584,7 @@ func scanLexical(file *build.File, want func(string) bool) *lexicalScan {
 	}
 
 	note := func(name string, stack []build.Expr, node build.Expr) {
-		if want != nil && want(name) {
+		if want(name) {
 			scan.occs = append(scan.occs, lexicalOccurrence{name, node, useChain(append(stack[:len(stack):len(stack)], node))})
 		}
 	}

@@ -8,12 +8,14 @@ github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d h1:KjL8
 github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d/go.mod h1:HExK7FQSt887O72MHy3xV7staVnIQqF932Fng6zE0kw=
 github.com/albertocavalcante/sarif-go v0.1.1-0.20261222232224-d6f265ea827a h1:h6F6pGE+itd1dojHjSLDuCA6Z3ML6WejN5dAK08P2TA=
 github.com/albertocavalcante/sarif-go v0.1.1-0.20261222232224-d6f265ea827a/go.mod h1:vkjq8Gb1s8f3gbdc11WUXCqDM8WUiaPRq/dEJjfpx2Y=
-github.com/albertocavalcante/starlark-cst-go v0.0.0-20261225102840-6c221481548d h1:azdUIwTUbmAn0Q2WGC4bSVuYWnte1O3TnJevN6uSXiY=
-github.com/albertocavalcante/starlark-cst-go v0.0.0-20261225102840-6c221481548d/go.mod h1:4q5Di068lpZgKjnOwKbjlI6zRjvfeX6QcIPL1VaTtR4=
+github.com/albertocavalcante/starlark-cst-go v0.0.0-20261226050948-94fae81e28c5 h1:MZrNeJCFMpneV3vyFu7pqh9sPSd7/PNPraBJsAHMr3A=
+github.com/albertocavalcante/starlark-cst-go v0.0.0-20261226050948-94fae81e28c5/go.mod h1:4q5Di068lpZgKjnOwKbjlI6zRjvfeX6QcIPL1VaTtR4=
 github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d88 h1:XKP9c02fR5cg+DoFWVWD9kaYop0d10akakey8gOHjkE=
 github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d88/go.mod h1:wZbQs4+6G4EIz0ULGNGJczKxxQpLDBJnlwpR0K/1Q0g=
 github.com/albertocavalcante/starlark-go-x v0.0.0-20261222071543-89e5090aa8c8 h1:pGAsYQhqioW4XlJCN16aTmSKqgJVTpDZl/6OZ0UdYr0=
 github.com/albertocavalcante/starlark-go-x v0.0.0-20261222071543-89e5090aa8c8/go.mod h1:Iue6g6iirlfLoVi/DYCi5/x0h/bAOuWF3dULTKpt2Vo=
+github.com/albertocavalcante/starlark-hir-go v0.0.0-20261226062411-afe48f56b4d6 h1:oQPNTCrKrkAZBnJv7BYzm1C3hvV5u9KUwojJVqbPaOE=
+github.com/albertocavalcante/starlark-hir-go v0.0.0-20261226062411-afe48f56b4d6/go.mod h1:X4sbIeZc0y4agFtlhLVhQjHhfEaD6p3WnP0KuVNq3ls=
 github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225171431-68360276f91c h1:gRvF3wtf2PbXddcNI0fuNoTDcFQJKEK7uGBCnwl/uCQ=
 github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225171431-68360276f91c/go.mod h1:2bmxA6MvXOv5aM8XY/8x0B4eA25Ns7Hivd5KREaaeJE=
 github.com/bazel-contrib/buildtools/v10 v10.3.0 h1:91EUWvlRpspdDRUOKLCZRtH4AfomVe15BpOmtj7jRK8=

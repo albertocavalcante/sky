@@ -1,0 +1,25 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "hirhost",
+    srcs = ["hirhost.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/hirhost",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/starlark/builtins",
+        "//internal/starlark/filekind",
+        "@com_github_albertocavalcante_starlark_hir_go//:starlark-hir-go",
+    ],
+)
+
+go_test(
+    name = "hirhost_test",
+    srcs = ["hirhost_test.go"],
+    embed = [":hirhost"],
+    deps = [
+        "//internal/starlark/builtins",
+        "//internal/starlark/dialects/predeclared",
+        "//internal/starlark/filekind",
+        "@com_github_albertocavalcante_starlark_hir_go//:starlark-hir-go",
+    ],
+)

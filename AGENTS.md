@@ -66,17 +66,17 @@ for new features. Move it in focused changes with behavior tests.
 
 ## Put name lookup in one place
 
-`skyls` has several pieces of code that work out what a name refers to: `lexicalScan` and
-`Scope` in `internal/lsp`, and `Scope` in `internal/types`. Fix bugs in them, but do not
-extend them and do not add another one. They will be replaced by
 `github.com/albertocavalcante/starlark-hir-go`, a semantic model on top of
-`starlark-cst-go`. [#674](https://github.com/albertocavalcante/sky/issues/674) has the
-plan. Read it before you work on scopes, definitions, references, rename, completion or
-highlighting.
+`starlark-cst-go`, says what a name refers to. Semantic highlighting uses it, with the names
+of the host from `internal/starlark/hirhost`. `skyls` still has two older pieces of code for
+this: `lexicalScan` in `internal/lsp` and `Scope` in `internal/types`. Fix bugs in them, but
+do not extend them and do not add another one. The library will replace them.
+[#674](https://github.com/albertocavalcante/sky/issues/674) has the plan. Read it before you
+work on scopes, definitions, references, rename, completion or highlighting.
 
-Sky does not import that library yet, and it is private, like the other CST libraries.
-Add it to `go.mod` only as a step of #674. If your task needs new name lookup before
-that, write on #674 what is missing and tell the owner, instead of a local copy.
+The library is private, like the other CST libraries. Use it for another feature only as a
+step of #674. If the library cannot answer what your task needs, write on #674 what is
+missing and tell the owner, instead of a local copy.
 
 `skycheck` uses `go.starlark.net/resolve`, the resolver of the Go interpreter, and stays
 on it.

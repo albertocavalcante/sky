@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log"
-	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -12,7 +11,9 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/hirhost"
 	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
+	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
@@ -89,7 +90,14 @@ func (s *Server) tokenizeSnapshot(doc *Document, overlapping bool) []SemanticTok
 		rules = provider.SemanticRules(dialect, kind)
 	}
 	file, err := doc.parse("", filekind.KindStarlark)
-	return tokenizeParsed(doc.Content, overlapping, rules, file, err, doc.lineIndex(), s.logger)
+	return tokenizeParsed(doc.Content, overlapping, rules, s.hostFor(doc.URI), file, err, doc.lineIndex(), s.logger)
+}
+
+// hostFor describes how the program that runs a document binds names.
+func (s *Server) hostFor(uri string) hir.Host {
+	provider, _ := s.providerFor(uri).(builtins.EnvironmentProvider)
+	dialect, kind := s.getDialectAndKind(uri)
+	return hirhost.For(provider, dialect, kind)
 }
 
 // dropDuplicateRanges keeps one token per exact range. Tokens must be sorted.
@@ -130,7 +138,7 @@ func dropCoveredKeywords(tokens []SemanticToken) []SemanticToken {
 	return out
 }
 
-func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRules, file *build.File, err error, lines *lineIndex, logger *log.Logger) []SemanticToken {
+func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRules, host hir.Host, file *build.File, err error, lines *lineIndex, logger *log.Logger) []SemanticToken {
 	var tokens []SemanticToken
 	if err != nil {
 		// Preserve only lexically certain tokens while the file is incomplete.
@@ -138,13 +146,7 @@ func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRul
 		return lexicalSemanticFallbackWithLines(content, lines)
 	}
 
-	// Build global scope
-	globalScope := NewScope(nil)
-	globalScope.rules = rules
-	globalScope.lines = lines
-
-	globalScope.bindings, _ = lexicalBindings(file)
-	globalScope.declarations = globalScope.bindings[file]
+	names := newDocumentNames(content, host, rules, lines)
 
 	// Collect comments from all statements
 	tokens = append(tokens, collectComments(file)...)
@@ -152,7 +154,7 @@ func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRul
 
 	// Second pass: tokenize all statements
 	for _, stmt := range file.Stmt {
-		tokens = append(tokens, tokenizeStmt(stmt, globalScope, content)...)
+		tokens = append(tokens, tokenizeStmt(stmt, names, content)...)
 	}
 
 	// Sort tokens by position (line, then character)
@@ -161,7 +163,7 @@ func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRul
 		tokens = dropCoveredKeywords(dropDuplicateRanges(tokens))
 	}
 
-	return tokensToUTF16(tokens, globalScope.lines)
+	return tokensToUTF16(tokens, names.lines)
 }
 
 // lexicalSemanticFallback highlights unambiguous lexical categories without
@@ -398,38 +400,38 @@ func tokenizeComment(comment build.Comment) []SemanticToken {
 }
 
 // tokenizeStmt tokenizes a statement.
-func tokenizeStmt(stmt build.Expr, scope *Scope, content string) []SemanticToken {
+func tokenizeStmt(stmt build.Expr, names *documentNames, content string) []SemanticToken {
 	var tokens []SemanticToken
 
 	switch s := stmt.(type) {
 	case *build.DefStmt:
-		tokens = append(tokens, tokenizeDefStmt(s, scope, content)...)
+		tokens = append(tokens, tokenizeDefStmt(s, names, content)...)
 	case *build.LoadStmt:
-		tokens = append(tokens, tokenizeLoadStmt(s, scope.lines)...)
+		tokens = append(tokens, tokenizeLoadStmt(s, names.lines)...)
 	case *build.ForStmt:
-		tokens = append(tokens, tokenizeForStmt(s, scope, content)...)
+		tokens = append(tokens, tokenizeForStmt(s, names, content)...)
 	case *build.IfStmt:
-		tokens = append(tokens, tokenizeIfStmt(s, scope, content)...)
+		tokens = append(tokens, tokenizeIfStmt(s, names, content)...)
 	case *build.ReturnStmt:
-		tokens = append(tokens, tokenizeReturnStmt(s, scope, content)...)
+		tokens = append(tokens, tokenizeReturnStmt(s, names, content)...)
 	case *build.AssignExpr:
-		tokens = append(tokens, tokenizeAssignExpr(s, scope, content)...)
+		tokens = append(tokens, tokenizeAssignExpr(s, names, content)...)
 	case *build.CallExpr:
-		tokens = append(tokens, tokenizeCallExpr(s, scope, content)...)
+		tokens = append(tokens, tokenizeCallExpr(s, names, content)...)
 	default:
 		// For other expressions, tokenize recursively
-		tokens = append(tokens, tokenizeExpr(stmt, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(stmt, names, content)...)
 	}
 
 	return tokens
 }
 
 // tokenizeDefStmt tokenizes a function definition.
-func tokenizeDefStmt(def *build.DefStmt, parentScope *Scope, content string) []SemanticToken {
+func tokenizeDefStmt(def *build.DefStmt, names *documentNames, content string) []SemanticToken {
 	var tokens []SemanticToken
 
 	// Function name
-	nameStart, _ := defNamePosition(parentScope.lines, def)
+	nameStart, _ := defNamePosition(names.lines, def)
 	if nameStart.Line > 0 {
 		tokens = append(tokens, SemanticToken{
 			Line:      uint32(nameStart.Line - 1),
@@ -440,17 +442,19 @@ func tokenizeDefStmt(def *build.DefStmt, parentScope *Scope, content string) []S
 		})
 	}
 
-	// Create function scope
-	funcScope := parentScope.child(def)
-
 	// Parameters
 	for _, param := range def.Params {
-		tokens = append(tokens, tokenizeParameter(param, funcScope, content)...)
+		tokens = append(tokens, tokenizeParameter(param, names, content)...)
+	}
+
+	// Type of the result
+	if def.Type != nil {
+		tokens = append(tokens, tokenizeExpr(def.Type, names, content)...)
 	}
 
 	// Function body
 	for _, stmt := range def.Body {
-		tokens = append(tokens, tokenizeStmt(stmt, funcScope, content)...)
+		tokens = append(tokens, tokenizeStmt(stmt, names, content)...)
 	}
 
 	return tokens
@@ -458,29 +462,24 @@ func tokenizeDefStmt(def *build.DefStmt, parentScope *Scope, content string) []S
 
 // tokenizeParameter tokenizes a function parameter: name, name: type,
 // name = default, name: type = default, *args and **kwargs (each optionally
-// annotated). Types and defaults are evaluated in the enclosing scope.
-func tokenizeParameter(param build.Expr, scope *Scope, content string) []SemanticToken {
-	outer := scope.parent
-	if outer == nil {
-		outer = scope
-	}
+// annotated).
+func tokenizeParameter(param build.Expr, names *documentNames, content string) []SemanticToken {
 	switch p := param.(type) {
 	case *build.AssignExpr:
-		tokens := tokenizeParameter(p.LHS, scope, content)
-		return append(tokens, tokenizeExpr(p.RHS, outer, content)...)
+		tokens := tokenizeParameter(p.LHS, names, content)
+		return append(tokens, tokenizeExpr(p.RHS, names, content)...)
 	case *build.UnaryExpr:
-		return tokenizeParameter(p.X, scope, content)
+		return tokenizeParameter(p.X, names, content)
 	case *build.TypedIdent:
-		tokens := tokenizeExpr(p.Type, outer, content)
-		return append(tokens, tokenizeParameterName(p.GetIdent(), scope)...)
+		tokens := tokenizeExpr(p.Type, names, content)
+		return append(tokens, tokenizeParameterName(p.GetIdent())...)
 	case *build.Ident:
-		return tokenizeParameterName(p, scope)
+		return tokenizeParameterName(p)
 	}
 	return nil
 }
 
-func tokenizeParameterName(ident *build.Ident, scope *Scope) []SemanticToken {
-	scope.Define(ident.Name, SymbolParameter)
+func tokenizeParameterName(ident *build.Ident) []SemanticToken {
 	start, _ := ident.Span()
 	return []SemanticToken{{
 		Line:      uint32(start.Line - 1),
@@ -525,84 +524,84 @@ func tokenizeLoadStmt(load *build.LoadStmt, lines *lineIndex) []SemanticToken {
 }
 
 // tokenizeForStmt tokenizes a for loop.
-func tokenizeForStmt(f *build.ForStmt, parentScope *Scope, content string) []SemanticToken {
+func tokenizeForStmt(f *build.ForStmt, names *documentNames, content string) []SemanticToken {
 	var tokens []SemanticToken
 
 	// Loop variable(s)
-	tokens = append(tokens, tokenizeExpr(f.Vars, parentScope, content)...)
+	tokens = append(tokens, tokenizeExpr(f.Vars, names, content)...)
 
-	tokens = append(tokens, tokenizeExpr(f.X, parentScope, content)...)
+	tokens = append(tokens, tokenizeExpr(f.X, names, content)...)
 
 	// Body
 	for _, stmt := range f.Body {
-		tokens = append(tokens, tokenizeStmt(stmt, parentScope, content)...)
+		tokens = append(tokens, tokenizeStmt(stmt, names, content)...)
 	}
 
 	return tokens
 }
 
 // tokenizeIfStmt tokenizes an if statement.
-func tokenizeIfStmt(i *build.IfStmt, scope *Scope, content string) []SemanticToken {
+func tokenizeIfStmt(i *build.IfStmt, names *documentNames, content string) []SemanticToken {
 	var tokens []SemanticToken
 
 	// Condition
-	tokens = append(tokens, tokenizeExpr(i.Cond, scope, content)...)
+	tokens = append(tokens, tokenizeExpr(i.Cond, names, content)...)
 
 	// True branch
 	for _, stmt := range i.True {
-		tokens = append(tokens, tokenizeStmt(stmt, scope, content)...)
+		tokens = append(tokens, tokenizeStmt(stmt, names, content)...)
 	}
 
 	// An elif is a nested IfStmt beginning at ElsePos; a nested if under
 	// a real else has a distinct position and must keep its own if token.
 	if len(i.False) == 1 {
 		if nested, ok := i.False[0].(*build.IfStmt); ok && nested.If == i.ElsePos.Pos {
-			tokens = append(tokens, tokenizeIfStmt(nested, scope, content)...)
+			tokens = append(tokens, tokenizeIfStmt(nested, names, content)...)
 			return tokens
 		}
 	}
 	for _, stmt := range i.False {
-		tokens = append(tokens, tokenizeStmt(stmt, scope, content)...)
+		tokens = append(tokens, tokenizeStmt(stmt, names, content)...)
 	}
 
 	return tokens
 }
 
 // tokenizeReturnStmt tokenizes a return statement.
-func tokenizeReturnStmt(r *build.ReturnStmt, scope *Scope, content string) []SemanticToken {
+func tokenizeReturnStmt(r *build.ReturnStmt, names *documentNames, content string) []SemanticToken {
 	var tokens []SemanticToken
 
 	// Return value
 	if r.Result != nil {
-		tokens = append(tokens, tokenizeExpr(r.Result, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(r.Result, names, content)...)
 	}
 
 	return tokens
 }
 
 // tokenizeAssignExpr tokenizes an assignment.
-func tokenizeAssignExpr(a *build.AssignExpr, scope *Scope, content string) []SemanticToken {
+func tokenizeAssignExpr(a *build.AssignExpr, names *documentNames, content string) []SemanticToken {
 	var tokens []SemanticToken
 
-	tokens = append(tokens, tokenizeExpr(a.LHS, scope, content)...)
+	tokens = append(tokens, tokenizeExpr(a.LHS, names, content)...)
 	// RHS
-	tokens = append(tokens, tokenizeExpr(a.RHS, scope, content)...)
+	tokens = append(tokens, tokenizeExpr(a.RHS, names, content)...)
 
 	return tokens
 }
 
 // tokenizeCallExpr tokenizes a function call.
-func tokenizeCallExpr(c *build.CallExpr, scope *Scope, content string) []SemanticToken {
+func tokenizeCallExpr(c *build.CallExpr, names *documentNames, content string) []SemanticToken {
 	var tokens []SemanticToken
 
 	// Function being called
 	switch fn := c.X.(type) {
 	case *build.Ident:
-		tokens = append(tokens, tokenizeIdentInCallContext(fn, scope)...)
+		tokens = append(tokens, tokenizeIdentInCallContext(fn, names)...)
 
 	case *build.DotExpr:
 		// x.method()
-		tokens = append(tokens, tokenizeExpr(fn.X, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(fn.X, names, content)...)
 
 		// Method name
 		nameStart, _ := fn.NamePos, fn.NamePos
@@ -615,7 +614,7 @@ func tokenizeCallExpr(c *build.CallExpr, scope *Scope, content string) []Semanti
 		})
 
 	default:
-		tokens = append(tokens, tokenizeExpr(c.X, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(c.X, names, content)...)
 	}
 
 	// Arguments
@@ -633,9 +632,9 @@ func tokenizeCallExpr(c *build.CallExpr, scope *Scope, content string) []Semanti
 					Modifiers: 0,
 				})
 			}
-			tokens = append(tokens, tokenizeExpr(a.RHS, scope, content)...)
+			tokens = append(tokens, tokenizeExpr(a.RHS, names, content)...)
 		default:
-			tokens = append(tokens, tokenizeExpr(arg, scope, content)...)
+			tokens = append(tokens, tokenizeExpr(arg, names, content)...)
 		}
 	}
 
@@ -643,7 +642,7 @@ func tokenizeCallExpr(c *build.CallExpr, scope *Scope, content string) []Semanti
 }
 
 // tokenizeIdentInCallContext tokenizes an identifier in function call position.
-func tokenizeIdentInCallContext(ident *build.Ident, scope *Scope) []SemanticToken {
+func tokenizeIdentInCallContext(ident *build.Ident, names *documentNames) []SemanticToken {
 	var tokens []SemanticToken
 
 	start, _ := ident.Span()
@@ -652,12 +651,12 @@ func tokenizeIdentInCallContext(ident *build.Ident, scope *Scope) []SemanticToke
 	typ := TokenFunction
 	mods := uint32(0)
 
-	_, bound := scope.Lookup(name)
-	if !bound && IsStarlarkBuiltinFunc(name) {
-		mods |= ModDefaultLibrary
-	} else if !bound && slices.Contains(scope.rules.Namespaces, name) {
+	switch names.kind(ident) {
+	case coreFunction:
+		mods = ModDefaultLibrary
+	case hostNamespace:
 		typ = TokenNamespace
-		mods |= ModDefaultLibrary | ModReadonly
+		mods = ModDefaultLibrary | ModReadonly
 	}
 
 	tokens = append(tokens, SemanticToken{
@@ -672,17 +671,17 @@ func tokenizeIdentInCallContext(ident *build.Ident, scope *Scope) []SemanticToke
 }
 
 // tokenizeExpr tokenizes a general expression.
-func tokenizeExpr(expr build.Expr, scope *Scope, content string) []SemanticToken {
+func tokenizeExpr(expr build.Expr, names *documentNames, content string) []SemanticToken {
 	var tokens []SemanticToken
 
 	switch e := expr.(type) {
 	case *build.Ident:
-		tokens = append(tokens, tokenizeIdent(e, scope)...)
+		tokens = append(tokens, tokenizeIdent(e, names)...)
 	case *build.ParenExpr:
-		tokens = append(tokens, tokenizeExpr(e.X, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(e.X, names, content)...)
 
 	case *build.StringExpr:
-		tokens = append(tokens, tokenizeString(e, scope.rules, scope.lines)...)
+		tokens = append(tokens, tokenizeString(e, names.rules, names.lines)...)
 
 	case *build.LiteralExpr:
 		start, end := e.Span()
@@ -696,44 +695,44 @@ func tokenizeExpr(expr build.Expr, scope *Scope, content string) []SemanticToken
 
 	case *build.ListExpr:
 		for _, elem := range e.List {
-			tokens = append(tokens, tokenizeExpr(elem, scope, content)...)
+			tokens = append(tokens, tokenizeExpr(elem, names, content)...)
 		}
 
 	case *build.DictExpr:
 		for _, entry := range e.List {
-			tokens = append(tokens, tokenizeExpr(entry, scope, content)...)
+			tokens = append(tokens, tokenizeExpr(entry, names, content)...)
 		}
 
 	case *build.SetExpr:
 		for _, elem := range e.List {
-			tokens = append(tokens, tokenizeExpr(elem, scope, content)...)
+			tokens = append(tokens, tokenizeExpr(elem, names, content)...)
 		}
 
 	case *build.KeyValueExpr:
-		tokens = append(tokens, tokenizeExpr(e.Key, scope, content)...)
-		tokens = append(tokens, tokenizeExpr(e.Value, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(e.Key, names, content)...)
+		tokens = append(tokens, tokenizeExpr(e.Value, names, content)...)
 
 	case *build.TypedIdent:
-		tokens = append(tokens, tokenizeExpr(e.Ident, scope, content)...)
-		tokens = append(tokens, tokenizeExpr(e.Type, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(e.Ident, names, content)...)
+		tokens = append(tokens, tokenizeExpr(e.Type, names, content)...)
 
 	case *build.TupleExpr:
 		for _, elem := range e.List {
-			tokens = append(tokens, tokenizeExpr(elem, scope, content)...)
+			tokens = append(tokens, tokenizeExpr(elem, names, content)...)
 		}
 
 	case *build.CallExpr:
-		tokens = append(tokens, tokenizeCallExpr(e, scope, content)...)
+		tokens = append(tokens, tokenizeCallExpr(e, names, content)...)
 
 	case *build.BinaryExpr:
-		tokens = append(tokens, tokenizeExpr(e.X, scope, content)...)
-		tokens = append(tokens, tokenizeExpr(e.Y, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(e.X, names, content)...)
+		tokens = append(tokens, tokenizeExpr(e.Y, names, content)...)
 
 	case *build.UnaryExpr:
-		tokens = append(tokens, tokenizeExpr(e.X, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(e.X, names, content)...)
 
 	case *build.DotExpr:
-		tokens = append(tokens, tokenizeExpr(e.X, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(e.X, names, content)...)
 		// Attribute
 		tokens = append(tokens, SemanticToken{
 			Line:      uint32(e.NamePos.Line - 1),
@@ -744,58 +743,52 @@ func tokenizeExpr(expr build.Expr, scope *Scope, content string) []SemanticToken
 		})
 
 	case *build.IndexExpr:
-		tokens = append(tokens, tokenizeExpr(e.X, scope, content)...)
-		tokens = append(tokens, tokenizeExpr(e.Y, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(e.X, names, content)...)
+		tokens = append(tokens, tokenizeExpr(e.Y, names, content)...)
 
 	case *build.SliceExpr:
-		tokens = append(tokens, tokenizeExpr(e.X, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(e.X, names, content)...)
 		if e.From != nil {
-			tokens = append(tokens, tokenizeExpr(e.From, scope, content)...)
+			tokens = append(tokens, tokenizeExpr(e.From, names, content)...)
 		}
 		if e.To != nil {
-			tokens = append(tokens, tokenizeExpr(e.To, scope, content)...)
+			tokens = append(tokens, tokenizeExpr(e.To, names, content)...)
 		}
 		if e.Step != nil {
-			tokens = append(tokens, tokenizeExpr(e.Step, scope, content)...)
+			tokens = append(tokens, tokenizeExpr(e.Step, names, content)...)
 		}
 
 	case *build.LambdaExpr:
-		lambdaScope := scope.child(e)
 		for _, param := range e.Function.Params {
-			tokens = append(tokens, tokenizeParameter(param, lambdaScope, content)...)
+			tokens = append(tokens, tokenizeParameter(param, names, content)...)
 		}
 		for _, bodyExpr := range e.Function.Body {
-			tokens = append(tokens, tokenizeExpr(bodyExpr, lambdaScope, content)...)
+			tokens = append(tokens, tokenizeExpr(bodyExpr, names, content)...)
 		}
 
 	case *build.Comprehension:
-		compScope := scope.child(e)
-		tokens = append(tokens, tokenizeExpr(e.Body, compScope, content)...)
-		for i, clause := range e.Clauses {
+		tokens = append(tokens, tokenizeExpr(e.Body, names, content)...)
+		for _, clause := range e.Clauses {
 			if fc, ok := clause.(*build.ForClause); ok {
-				tokens = append(tokens, tokenizeExpr(fc.Vars, compScope, content)...)
-				iterScope := compScope
-				if i == 0 {
-					iterScope = scope
-				}
-				tokens = append(tokens, tokenizeExpr(fc.X, iterScope, content)...)
+				tokens = append(tokens, tokenizeExpr(fc.Vars, names, content)...)
+				tokens = append(tokens, tokenizeExpr(fc.X, names, content)...)
 			}
 			if ic, ok := clause.(*build.IfClause); ok {
-				tokens = append(tokens, tokenizeExpr(ic.Cond, compScope, content)...)
+				tokens = append(tokens, tokenizeExpr(ic.Cond, names, content)...)
 			}
 		}
 
 	case *build.ConditionalExpr:
-		tokens = append(tokens, tokenizeExpr(e.Then, scope, content)...)
-		tokens = append(tokens, tokenizeExpr(e.Test, scope, content)...)
-		tokens = append(tokens, tokenizeExpr(e.Else, scope, content)...)
+		tokens = append(tokens, tokenizeExpr(e.Then, names, content)...)
+		tokens = append(tokens, tokenizeExpr(e.Test, names, content)...)
+		tokens = append(tokens, tokenizeExpr(e.Else, names, content)...)
 	}
 
 	return tokens
 }
 
 // tokenizeIdent tokenizes an identifier.
-func tokenizeIdent(ident *build.Ident, scope *Scope) []SemanticToken {
+func tokenizeIdent(ident *build.Ident, names *documentNames) []SemanticToken {
 	var tokens []SemanticToken
 
 	start, _ := ident.Span()
@@ -804,26 +797,21 @@ func tokenizeIdent(ident *build.Ident, scope *Scope) []SemanticToken {
 	typ := TokenVariable
 	mods := uint32(0)
 
-	if scope.declarations[name] == ident {
+	switch names.kind(ident) {
+	case declaration:
 		mods = ModDeclaration
-	} else if kind, ok := scope.Lookup(name); ok {
-		switch kind {
-		case SymbolParameter:
-			typ = TokenParameter
-		case SymbolFunction:
-			typ = TokenFunction
-		case SymbolBuiltin:
-			typ = TokenFunction
-			mods |= ModDefaultLibrary
-		}
-	} else if IsStarlarkConstant(name) {
-		mods |= ModReadonly | ModDefaultLibrary
-	} else if IsStarlarkBuiltinFunc(name) {
+	case parameter:
+		typ = TokenParameter
+	case function:
 		typ = TokenFunction
-		mods |= ModDefaultLibrary
-	} else if slices.Contains(scope.rules.Namespaces, name) {
+	case coreConstant:
+		mods = ModReadonly | ModDefaultLibrary
+	case coreFunction:
+		typ = TokenFunction
+		mods = ModDefaultLibrary
+	case hostNamespace:
 		typ = TokenNamespace
-		mods |= ModDefaultLibrary | ModReadonly
+		mods = ModDefaultLibrary | ModReadonly
 	}
 
 	tokens = append(tokens, SemanticToken{
