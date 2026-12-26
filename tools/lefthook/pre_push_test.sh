@@ -54,6 +54,7 @@ git remote add upstream "$tmp/remote.git"
 cp "$here/lefthook.yml" .
 mkdir -p docs/website/node_modules internal/pkg internal/user internal/tested internal/other tools/lefthook/pre-push
 cp "$here/tools/lefthook/pre-push/check.sh" tools/lefthook/pre-push/
+printf '#!/bin/sh\n' >tools/lefthook/pre_commit_test.sh
 cat >tools/lefthook/pre_push_test.sh <<'STUB'
 #!/bin/sh
 printf 'hook regression\n' >>"$HOOK_LOG"
@@ -101,6 +102,13 @@ printf 'x\n' >internal/other/testdata/input.txt
 assert_push testdata 'go test example.com/fixture/internal/other' internal/other/testdata/input.txt
 printf 'load()\n' >internal/other/BUILD.bazel
 assert_push build-file '' internal/other/BUILD.bazel
+mkdir -p dialects internal/other/testdata internal/own_test
+printf 'x\n' >dialects/tilt.pyi
+assert_push dialects 'go test ./...' dialects/tilt.pyi
+printf 'x\n' >internal/other/testdata/rules.bzl
+assert_push testdata-bzl 'go test example.com/fixture/internal/other' internal/other/testdata/rules.bzl
+printf 'package own\n' >internal/own_test/own.go
+assert_push suffix 'go test example.com/fixture/internal/own_test' internal/own_test/own.go
 export SKY_HOOK_WRAPPER="$tmp/bin/wrapper"
 printf '\n// wrapped\n' >>internal/other/other.go
 assert_push wrapper $'go test example.com/fixture/internal/other\nwrapper -- go test example.com/fixture/internal/other' internal/other/other.go

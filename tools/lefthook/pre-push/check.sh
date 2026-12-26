@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Use Git's pre-push ref list: Lefthook's push_files omits deleted paths.
 set -euo pipefail
-# Quick local checks of what a push changes. CI runs everything, with the race
-# detector and Bazel, before a merge; `just verify` does that here.
+# Quick local checks of what a push changes. CI runs the rest, with the race
+# detector and Bazel; `just verify` runs those two here.
 remote=${1:-origin}
 all=false
 docs=false
@@ -32,7 +32,9 @@ if (($# >= 2)); then
       case "$path" in
         docs/website/* | .github/workflows/docs.yml) docs=true ;;
         lefthook.yml | tools/lefthook/*) hooks=true ;;
-        go.mod | go.sum) all=true ;;
+        # Tests read these, and no package owns them.
+        go.mod | go.sum | dialects/* | examples/*) all=true ;;
+        */testdata/*) files+=$path$'\n' ;;
         docs/* | .github/* | CONTRIBUTING.md) ;;
         BUILD.bazel | */BUILD.bazel | MODULE.bazel | MODULE.bazel.lock | *.bzl) ;;
         *) files+=$path$'\n' ;;
@@ -95,17 +97,20 @@ affected() {
       {
         name = $1
         sub(/ .*/, "", name)
-        sub(/(\.test|_test)$/, "", name)
+        sub(/\.test$/, "", name)
         hit = name in want
         m = split($2, deps, " ")
         for (i = 1; i <= m && !hit; i++) hit = deps[i] in want
-        if (hit) print name
+        # p_test is the external test of p, or a package of its own. The last
+        # filter keeps the real ones.
+        if (hit) { print name; sub(/_test$/, "", name); print name }
       }' |
     sort -u |
     awk -F'|' 'NR == FNR { real[$2] = 1; next } $0 in real' <(printf '%s\n' "$packages") -
 }
 
 if "$hooks"; then
+  bash tools/lefthook/pre_commit_test.sh
   bash tools/lefthook/pre_push_test.sh
 fi
 if "$all"; then
