@@ -427,3 +427,29 @@ jobs:
             exit 0
           fi
           exit "$rc"
+
+  # ===========================================================================
+  # CI result: the one check that the main branch ruleset requires. It runs even
+  # when a job fails or is skipped, so that neither can let a change through.
+  # ===========================================================================
+  ci-result:
+    name: CI result
+    needs:
+      - go-build
+      - binary-size
+      - bazel-build
+      - lint
+      - format
+      - shell-lint
+      - cross-vet
+    if: always()
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every job to have succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null
