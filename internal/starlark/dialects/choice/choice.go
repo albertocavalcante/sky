@@ -16,6 +16,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectfile"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/project"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -266,6 +267,15 @@ func (c *Classifier) choose(path string, class classifier.Classification) classi
 	return class
 }
 
+// Markers is the shared project marker cache used by the classifier.
+type Markers = project.Markers
+
+// NewMarkers returns an empty cache for one run of a tool.
+func NewMarkers() *Markers { return project.NewMarkers() }
+
+// IsMarkerName reports whether a change may affect host selection or load roots.
+func IsMarkerName(name string) bool { return project.IsMarkerName(name) }
+
 // byMarker decides a build or extension file, which several hosts name alike, and a
 // PACKAGE file, which means something to Buck2 only. Other files, such as .star, are
 // plain Starlark wherever they are.
@@ -278,21 +288,17 @@ func (c *Classifier) byMarker(class classifier.Classification, path string) clas
 	if err != nil {
 		return class
 	}
-	switch nearest := c.markers.nearest(filepath.Dir(abs)); len(nearest) {
-	case 0:
-		class.Ownership = "unowned"
-	case 1:
-		if class.FileKind == filekind.KindUnknown && nearest[0].dialect != buck2 {
-			return class
-		}
-		class = chosen(nearest[0].dialect, path, class.FileKind, "")
-		class.Reason = classifier.Reason{By: "marker", File: nearest[0].path}
-	default:
+	owner := c.markers.Owner(abs)
+	switch {
+	case len(owner.Conflict) > 0:
 		class.Ownership = "conflicting"
 		class.Unsure = true
-		for _, f := range nearest {
-			class.Reason.Conflict = append(class.Reason.Conflict, f.path)
-		}
+		class.Reason.Conflict = owner.Conflict
+	case owner.Dialect == "":
+		class.Ownership = "unowned"
+	case class.FileKind != filekind.KindUnknown || owner.Dialect == buck2:
+		class = chosen(owner.Dialect, path, class.FileKind, "")
+		class.Reason = classifier.Reason{By: "marker", File: owner.Marker}
 	}
 	return class
 }

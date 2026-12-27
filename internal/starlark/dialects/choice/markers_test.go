@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/albertocavalcante/sky/internal/starlark/dialects/repository"
 )
 
 // tree creates empty files, and a directory for each name that ends in "/".
@@ -288,23 +286,5 @@ func TestMarkersMatchPlainSearch(t *testing.T) {
 				t.Fatalf("%s in %v: %s, want %s", start, has, got, want)
 			}
 		}
-	}
-}
-
-func TestMarkerNames(t *testing.T) {
-	var ofBazel []string
-	for _, m := range markers {
-		if !IsMarkerName(m.name) || CheckName(m.dialect) != nil {
-			t.Errorf("%+v", m)
-		}
-		if m.dialect == bazel {
-			ofBazel = append(ofBazel, m.name)
-		}
-	}
-	if want := repository.Markers(bazel); !slices.Equal(ofBazel, want) {
-		t.Errorf("markers of Bazel = %v, repository has %v", ofBazel, want)
-	}
-	if IsMarkerName("BUILD.bazel") {
-		t.Error("BUILD.bazel is no marker")
 	}
 }

@@ -1,4 +1,5 @@
-package choice
+// Package project finds dialect markers without loading project configuration.
+package project
 
 import (
 	"os"
@@ -13,11 +14,11 @@ type marker struct{ name, dialect string }
 // markers is data only. The names of Bazel are those of the package repository, which
 // skyfmt does not link because it needs a parser.
 var markers = []marker{
-	{".buckconfig", buck2},
-	{"MODULE.bazel", bazel},
-	{"REPO.bazel", bazel},
-	{"WORKSPACE.bazel", bazel},
-	{"WORKSPACE", bazel},
+	{".buckconfig", "buck2"},
+	{"MODULE.bazel", "bazel"},
+	{"REPO.bazel", "bazel"},
+	{"WORKSPACE.bazel", "bazel"},
+	{"WORKSPACE", "bazel"},
 }
 
 // IsMarkerName reports whether this name can affect host selection or load roots.
@@ -60,6 +61,35 @@ func (m *Markers) Forget() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	clear(m.known)
+}
+
+// Owner records the nearest marker or, when hosts disagree, all competing
+// markers. The zero value means that no marker claimed the file.
+type Owner struct {
+	Dir      string // also set for conflicts in this directory
+	Dialect  string
+	Marker   string
+	Conflict []string
+}
+
+// Owner returns the evidence for a file whose name does not settle its dialect.
+func (m *Markers) Owner(file string) Owner {
+	if !filepath.IsAbs(file) {
+		return Owner{}
+	}
+	found := m.nearest(filepath.Dir(file))
+	switch len(found) {
+	case 0:
+		return Owner{}
+	case 1:
+		return Owner{Dir: filepath.Dir(found[0].path), Dialect: found[0].dialect, Marker: found[0].path}
+	default:
+		owner := Owner{Dir: filepath.Dir(found[0].path)}
+		for _, f := range found {
+			owner.Conflict = append(owner.Conflict, f.path)
+		}
+		return owner
+	}
 }
 
 // ProjectRoot returns the directory of the nearest marker if it belongs

@@ -1,13 +1,16 @@
 package index
 
 import (
+	"cmp"
 	"maps"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/project"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/repository"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/resolver"
 )
 
@@ -35,8 +38,16 @@ type LoadGraph struct {
 // BuildLoadGraph builds the load graph from indexed files.
 // It scans all files in the index and extracts load relationships.
 func (idx *Index) BuildLoadGraph() *LoadGraph {
-	idx.mu.RLock()
-	defer idx.mu.RUnlock()
+	// Snapshot the sorted files before looking for markers on disk. Rebuilding
+	// the graph picks up marker changes even when the source text is unchanged.
+	files := idx.Files()
+	markers := project.NewMarkers()
+	indexed := func(name string) bool {
+		_, ok := slices.BinarySearchFunc(files, name, func(f *File, key string) int {
+			return cmp.Compare(f.Path, key)
+		})
+		return ok
+	}
 
 	g := &LoadGraph{
 		Forward: make(map[string][]string),
@@ -48,12 +59,16 @@ func (idx *Index) BuildLoadGraph() *LoadGraph {
 
 	// Visit files in path order so the per-module loader lists in Reverse are
 	// deterministic.
-	for _, f := range idx.sortedFiles(nil) {
+	for _, f := range files {
 		var modules []string
+		var pkg string
+		if slices.ContainsFunc(f.Loads, func(l Load) bool { return strings.HasPrefix(l.Module, ":") }) {
+			pkg = idx.packageDir(f.Path, markers, indexed)
+		}
 		for _, load := range f.Loads {
 			// Resolve relative loads here so that they are not confused with
 			// root files; every graph lookup sees only the resolved form.
-			module := idx.resolveLoad(f.Path, load.Module)
+			module := resolveLoad(f.Path, load.Module, pkg)
 			modules = append(modules, module)
 			if g.loads[f.Path] == nil {
 				g.loads[f.Path] = make(map[string]Load)
@@ -113,18 +128,31 @@ func (g *LoadGraph) directLoad(file, module string) Load {
 	return g.loads[normalizeLookup(file)][module]
 }
 
-// packageDir uses the importing file's package rules. A host without package
-// markers starts a colon load in the file's directory. The caller holds idx.mu.
-func (idx *Index) packageDir(file string) string {
+// A nested repository bounds package lookup. Index keys and the returned
+// package path are still relative to the outer workspace.
+func (idx *Index) packageDir(file string, markers *project.Markers, indexed func(string) bool) string {
 	host, err := idx.classifier.Classify(file)
 	if err != nil {
 		// Match the plain Starlark fallback in Read.
 		host.Dialect = ""
 	}
-	names := repository.PackageFiles(host.Dialect)
-	abs := resolver.PackageDir(idx.root, filepath.Join(idx.root, filepath.FromSlash(file)), names, func(name string) bool {
-		_, ok := idx.files[name]
-		return ok
+	absFile := idx.absolutePath(file)
+	var prefix string
+	if host.FileKind == filekind.KindBzl && filepath.IsLocal(filepath.FromSlash(file)) {
+		owner := markers.Owner(absFile)
+		// Keep the filename fallback for absent or conflicting markers.
+		if owner.Dialect != "" {
+			host.Dialect = owner.Dialect
+		}
+		// A marker above the workspace can decide the dialect, but it
+		// must not extend the search beyond the indexed tree.
+		if rel, err := filepath.Rel(idx.root, owner.Dir); err == nil && filepath.IsLocal(rel) {
+			prefix = filepath.ToSlash(rel)
+		}
+	}
+	root := filepath.Join(idx.root, prefix)
+	abs := resolver.PackageDir(root, absFile, repository.PackageFiles(host.Dialect), func(name string) bool {
+		return indexed(path.Join(prefix, name))
 	})
 	rel, err := filepath.Rel(idx.root, abs)
 	if err != nil || rel == "." {
@@ -138,11 +166,11 @@ func (idx *Index) packageDir(file string) string {
 // path relative to the loading file's directory, as the skytest loader reads
 // it. Bazel rejects that form, so .bzl files get the same rule. A path that
 // leaves the workspace stays a "../" path, which matches no indexed file.
-// Other modules are returned unchanged. The caller must hold idx.mu.
-func (idx *Index) resolveLoad(file, module string) string {
+// Other modules are returned unchanged.
+func resolveLoad(file, module, pkg string) string {
 	switch {
 	case strings.HasPrefix(module, ":"):
-		return "//" + idx.packageDir(file) + module
+		return "//" + pkg + module
 	case module == "" || path.IsAbs(module) || strings.HasPrefix(module, "@") || strings.Contains(module, ":"):
 		return module
 	}

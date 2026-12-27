@@ -257,3 +257,49 @@ func TestLoadGraph_FileRelativeLoads(t *testing.T) {
 		t.Errorf("DetectCycles = %s, want %s", got, want)
 	}
 }
+
+func TestLoadGraphExtensionOwnership(t *testing.T) {
+	const (
+		importer = "pkg/use.bzl"
+		outer    = "//:defs.bzl"
+		sibling  = "//pkg:defs.bzl"
+	)
+	for _, tc := range []struct {
+		name    string
+		markers []string
+		want    string
+	}{
+		{"Buck2", []string{".buckconfig"}, sibling},
+		{"Bazel", []string{"MODULE.bazel"}, outer},
+		{"unowned", nil, outer},
+		{"conflicting", []string{".buckconfig", "MODULE.bazel"}, outer},
+		{"Bazel inside Buck2", []string{".buckconfig", "pkg/MODULE.bazel"}, sibling},
+		{"Buck2 inside Bazel", []string{"MODULE.bazel", "pkg/.buckconfig"}, sibling},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTree(t, root, ".git", "BUILD.bazel", "defs.bzl", "pkg/defs.bzl", importer)
+			writeTree(t, root, tc.markers...)
+			if err := writeContent(root, importer, "load(\":defs.bzl\", \"x\")\n"); err != nil {
+				t.Fatal(err)
+			}
+			idx := New(root)
+			if err := idx.Add(importer); err != nil {
+				t.Fatal(err)
+			}
+			g := idx.BuildLoadGraph()
+			if got := g.AllLoads(importer); !slices.Equal(got, []string{tc.want}) {
+				t.Errorf("AllLoads = %v, want [%s]", got, tc.want)
+			}
+			for _, label := range []string{outer, sibling} {
+				var want []string
+				if label == tc.want {
+					want = []string{importer}
+				}
+				if got := g.LoadedBy(label); !slices.Equal(got, want) {
+					t.Errorf("LoadedBy(%q) = %v, want %v", label, got, want)
+				}
+			}
+		})
+	}
+}

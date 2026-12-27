@@ -138,8 +138,15 @@ matches no file. The `loadedby` argument is always workspace-relative.
 In a `BUCK` or `.bxl` file, `load(":defs.bzl", "x")` refers to the file next
 to the importer, even with a `BUILD.bazel` higher up. For example,
 `allloads(//pkg/BUCK)` reports `//pkg:defs.bzl`, and
-`loadedby(//pkg/defs.bzl)` lists `pkg/BUCK`. `skyquery` still treats `.bzl`
-files as Bazel files when resolving these labels.
+`loadedby(//pkg/defs.bzl)` lists `pkg/BUCK`.
+
+For a `.bzl` importer, `skyquery` looks for the nearest directory containing
+`.buckconfig` or a Bazel marker (`MODULE.bazel`, `REPO.bazel`, `WORKSPACE.bazel`
+or `WORKSPACE`). A lone Buck2 marker gives the same result as for `BUCK`.
+With a Bazel marker, both kinds of marker together, or no marker, the search
+for `BUILD.bazel` or `BUILD` starts beside the importer. It stops at the
+project or workspace boundary. If no build file is found, `skyquery` uses
+the importer’s directory. Results stay relative to the workspace root.
 
 ### Set Operators
 
