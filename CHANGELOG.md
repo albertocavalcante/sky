@@ -11,6 +11,10 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Completion** suggests unused keyword arguments for local and directly
+  imported functions, including aliases. Editing an argument name keeps
+  its existing value.
+
 - **Signature help** follows functions imported with `load()`, including
   aliases. Parameter hints update as you edit the defining file, before
   you save it.

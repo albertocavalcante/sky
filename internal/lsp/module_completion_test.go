@@ -30,7 +30,7 @@ func complete(t *testing.T, s *Server, uri, content string) []protocol.Completio
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := s.handleCompletion(t.Context(), params)
+	result, err := s.handleCompletion(t.Context(), params, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func completeAt(t *testing.T, s *Server, uri, content, upTo string) []protocol.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := s.handleCompletion(t.Context(), params)
+	result, err := s.handleCompletion(t.Context(), params, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestCompletionSnippetCapabilityRegression(t *testing.T) {
 		uri := "file:///test.star"
 		server.documents[uri] = &Document{URI: uri, Content: "len"}
 		params, _ := json.Marshal(protocol.CompletionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Character: 3}}})
-		result, err := server.handleCompletion(context.Background(), params)
+		result, err := server.handleCompletion(context.Background(), params, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -18,35 +18,30 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
 )
 
-func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (any, error) {
+func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
 	var p protocol.CompletionParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, fmt.Errorf("parsing completion params: %w", err)
 	}
 
-	// Copy document content while holding lock to avoid race conditions
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	snippetSupport := s.snippetSupport
-	var content string
-	var docURI string
-	if ok {
-		content = doc.Content
-		docURI = doc.URI
+	if ctx.Err() != nil {
+		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "completion request cancelled"}
 	}
-	s.mu.RUnlock()
-
-	if !ok {
+	if snap == nil {
+		snap = s.captureDefinition(p.TextDocument.Uri)
+	}
+	doc := snap.caller
+	if doc == nil {
 		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
 	}
-
+	s.mu.RLock()
+	snippetSupport := s.snippetSupport
+	s.mu.RUnlock()
+	content, docURI := doc.Content, doc.URI
 	offset := lineCharToOffset(content, int(p.Position.Line), int(p.Position.Character))
 	if offset >= 0 && completionInCommentOrString(content, offset) {
 		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
 	}
-
-	// Reuse the immutable snapshot captured above.
-	docSnapshot := doc
 
 	// Get the prefix being typed
 	prefix := getCompletionPrefix(content, int(p.Position.Line), int(p.Position.Character))
@@ -70,16 +65,24 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage) (
 		// Complete keywords, builtins, and document symbols
 		// Use provider-aware keyword completions to avoid duplicates
 		providerItems := s.getProviderBuiltinCompletions(prefix, p.TextDocument.Uri)
+		keywords, err := s.callKeywords(snap, int(p.Position.Line), offset, prefix)
+		if err != nil {
+			return nil, err
+		}
 		items = visibleCompletions(
 			keywordCompletionsFiltered(prefix, providerItems),
 			providerItems,
 			getModuleCompletions(modules, prefix, bound),
-			s.getDocumentSymbolCompletions(docSnapshot, scope(), prefix),
+			s.getDocumentSymbolCompletions(doc, scope(), prefix),
 			getParameterCompletions(scope(), prefix),
 			getLoadedCompletions(scope(), prefix),
+			keywords,
 		)
 	}
 
+	if ctx.Err() != nil {
+		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "completion request cancelled"}
+	}
 	if !snippetSupport || parenFollows(content, offset) {
 		for i := range items {
 			if items[i].InsertTextFormat == protocol.InsertTextFormatSnippet {
@@ -393,12 +396,8 @@ func missingClosers(content string) string {
 			continue
 		}
 		switch ch := content[i]; ch {
-		case '(':
-			closers = append(closers, ')')
-		case '[':
-			closers = append(closers, ']')
-		case '{':
-			closers = append(closers, '}')
+		case '(', '[', '{':
+			closers = append(closers, closingBracket(ch))
 		case ')', ']', '}':
 			if n := len(closers); n > 0 && closers[n-1] == ch {
 				closers = closers[:n-1]

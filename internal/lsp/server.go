@@ -188,7 +188,7 @@ func (s *Server) PrepareRequest(req *Request) {
 		return
 	}
 	switch req.Method {
-	case "textDocument/definition", "textDocument/documentLink", "textDocument/signatureHelp":
+	case "textDocument/definition", "textDocument/documentLink", "textDocument/signatureHelp", "textDocument/completion":
 		req.snapshot = s.captureDefinition(p.TextDocument.URI)
 		return
 	}
@@ -220,7 +220,7 @@ func (s *Server) Handle(ctx context.Context, req *Request) (any, error) {
 	snap, ok := req.snapshot.(*Document)
 	if definition, isDefinition := req.snapshot.(*definitionSnapshot); isDefinition {
 		snap, ok = definition.caller, definition.caller != nil
-		if definition.mapped || req.Method == "textDocument/signatureHelp" {
+		if definition.mapped || req.Method == "textDocument/signatureHelp" || req.Method == "textDocument/completion" {
 			s.mu.RLock()
 			changed := definition.configRevision != s.configRevision
 			s.mu.RUnlock()
@@ -304,7 +304,8 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 		snap, _ := req.snapshot.(*definitionSnapshot)
 		return s.handleDefinition(ctx, req.Params, snap)
 	case "textDocument/completion":
-		return s.handleCompletion(ctx, req.Params)
+		snap, _ := req.snapshot.(*definitionSnapshot)
+		return s.handleCompletion(ctx, req.Params, snap)
 	case "textDocument/formatting":
 		return s.handleFormatting(ctx, req.Params)
 	case "textDocument/documentSymbol":

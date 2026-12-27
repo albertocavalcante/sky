@@ -46,7 +46,7 @@ func completionLabels(t *testing.T, s *Server, uri string, line, char uint32) []
 		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
 		Position:     protocol.Position{Line: line, Character: char},
 	}})
-	result, err := s.handleCompletion(context.Background(), params)
+	result, err := s.handleCompletion(context.Background(), params, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
