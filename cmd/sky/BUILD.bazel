@@ -50,7 +50,10 @@ go_test(
     name = "sky_test",
     srcs = ["main_test.go"],
     embed = [":sky_lib"],
-    deps = ["//internal/cmd/skylint"],
+    deps = [
+        "//internal/cmd/skylint",
+        "//internal/plugins",
+    ],
 )
 
 # Full build - all tools embedded
@@ -76,5 +79,8 @@ go_test(
     name = "sky_full_test",
     srcs = ["main_test.go"],
     embed = [":sky_full_lib"],
-    deps = ["//internal/cmd/skylint"],
+    deps = [
+        "//internal/cmd/skylint",
+        "//internal/plugins",
+    ],
 )
