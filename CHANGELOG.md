@@ -21,6 +21,10 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Better
 
+- **Go to Definition** and document links follow Buck2 loads across
+  [local cells](https://albertocavalcante.github.io/sky/lsp/#buck2-cell-loads),
+  including aliases defined by the importing cell.
+
 - **Go to Definition** on the path in a `load()` statement opens the local
   file at its first line, even while that file has syntax errors.
 - **The editor** reads a project's saved `.bazelversion` to adjust hints for

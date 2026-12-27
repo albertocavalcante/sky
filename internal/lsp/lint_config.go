@@ -127,6 +127,7 @@ func isConfigOrMarker(name string) bool {
 }
 
 func (s *Server) configChangedLocked(ctx context.Context) {
+	s.configRevision++
 	if s.dialects != nil {
 		s.dialects.forget()
 	}

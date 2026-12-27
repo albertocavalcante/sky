@@ -238,7 +238,7 @@ directories, and directories that it cannot read. `skyls -v` logs the latter.
 - `workspace/symbol` searches all folders. A file that two nested folders
   contain is listed once. A folder opened under two spellings, such as two
   letter cases or a symbolic link and its target, counts as two folders.
-- A load is resolved in the folder that holds the importing file. When folders
+- A local load is resolved in the folder that holds the importing file. When folders
   are nested, the nearest one comes first, and an outer one is used for files
   that the nearest one does not have. A load from one folder into a separate
   one is not followed.
@@ -254,6 +254,47 @@ directories, and directories that it cannot read. `skyls -v` logs the latter.
 - Even without file events, Go to Definition checks the loaded file on
   disk, and reads it again when it is new or changed. `workspace/symbol` notices
   a file that changed or was deleted without an event only after such a lookup.
+
+### Buck2 cell loads
+
+In a Buck2 file, use **Go to Definition** on `@lib//sub:defs.bzl` to open
+the module. Use it on `emit()` to jump to the declaration, including
+unsaved edits. A document link opens the same module.
+
+For example, save this `.buckconfig` in the workspace root.
+
+```ini
+[cells]
+root = .
+tools = tools
+app = app
+vendor = vendor
+
+[cell_aliases]
+lib = tools
+```
+
+By default, `load("@lib//sub:defs.bzl", "emit")` leads to
+`tools/sub/defs.bzl`. To send the same load in `app/BUCK` to
+`vendor/sub/defs.bzl`, put this override in `app/.buckconfig`.
+
+```ini
+[cell_aliases]
+lib = vendor
+```
+
+Sky reads the saved [Buck2 cell configuration](https://buck2.build/docs/concepts/buckconfig/)
+inside the nearest open workspace folder. It uses the outermost `.buckconfig`
+above the caller, stopping at the nearest [`.buckroot`](https://buck2.build/docs/concepts/key_concepts/#projects)
+or the workspace folder. The root defines cells. The importing cell can override aliases.
+Sky also recognizes `[repositories]` and `[repository_aliases]`.
+
+This supports explicit local paths. Sky does not run Buck2, expand includes,
+or fetch external cells. Sky skips mappings if the project or importing cell
+has a `.buckconfig.local` or `.buckconfig.d` override.
+When it cannot resolve a mapping, the module has no
+link and a symbol can take you back to the local load binding. Rename stays
+within one file and can refuse an edit if another cell might import the name.
 
 ## Diagnostics
 

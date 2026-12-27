@@ -4,6 +4,7 @@ go_library(
     name = "dialects",
     srcs = [
         "bazel.go",
+        "buck_cells.go",
         "environment.go",
         "provider.go",
     ],
@@ -21,6 +22,7 @@ go_library(
 go_test(
     name = "dialects_test",
     srcs = [
+        "buck_cells_test.go",
         "core_test.go",
         "environment_test.go",
     ],
