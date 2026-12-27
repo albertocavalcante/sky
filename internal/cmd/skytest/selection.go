@@ -71,6 +71,7 @@ func testNamesFor(file string, selectors []selector) []string {
 // selectionInput is what checkSelection needs to judge a run.
 type selectionInput struct {
 	Files      []string // every test file that was meant to run
+	Paths      []string // command-line paths used to discover Files
 	Selectors  []selector
 	Filter     string // -k
 	Marker     string // -m

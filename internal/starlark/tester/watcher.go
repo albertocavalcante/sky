@@ -79,6 +79,12 @@ type Watcher struct {
 	// loadOpts resolves load labels as the runner does.
 	loadOpts LoadOptions
 
+	// discoverPaths, discoverPatterns, and discoverRecursive remember the
+	// command-line discovery roots so newly created test files are added and run.
+	discoverPaths     []string
+	discoverPatterns  []string
+	discoverRecursive bool
+
 	// pollInterval is how often polled paths are checked.
 	pollInterval time.Duration
 
@@ -388,6 +394,73 @@ func (w *Watcher) SetPreludes(paths []string) error {
 	return nil
 }
 
+// SetDiscovery configures the path arguments used to discover new test files
+// while watching. Directories among paths are also watched directly so newly
+// created test files are noticed promptly.
+func (w *Watcher) SetDiscovery(paths, patterns []string, recursive bool) {
+	w.mu.Lock()
+	w.discoverPaths = append([]string(nil), paths...)
+	w.discoverPatterns = append([]string(nil), patterns...)
+	w.discoverRecursive = recursive
+	w.mu.Unlock()
+
+	w.watchMu.Lock()
+	defer w.watchMu.Unlock()
+	for _, p := range paths {
+		if info, err := os.Stat(p); err == nil && info.IsDir() {
+			if abs, err := filepath.Abs(p); err == nil {
+				_ = w.fsWatcher.Add(abs)
+			}
+		}
+	}
+}
+
+// discoverNewTests re-runs discovery over the configured roots, adds any newly
+// created test files to the watcher, and emits a Create event for them.
+func (w *Watcher) discoverNewTests() {
+	w.mu.RLock()
+	if len(w.discoverPaths) == 0 {
+		w.mu.RUnlock()
+		return
+	}
+	paths := append([]string(nil), w.discoverPaths...)
+	patterns := append([]string(nil), w.discoverPatterns...)
+	recursive := w.discoverRecursive
+	w.mu.RUnlock()
+
+	found, err := ExpandPaths(paths, patterns, recursive)
+	if err != nil {
+		return
+	}
+	var added []string
+	for _, p := range found {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			continue
+		}
+		if w.isTestFile(abs) {
+			continue
+		}
+		info, err := os.Stat(abs)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if err := w.Add(abs); err != nil {
+			w.sendErr(err)
+			continue
+		}
+		added = append(added, abs)
+	}
+	if len(added) == 0 {
+		return
+	}
+	sort.Strings(added)
+	select {
+	case w.Events <- WatchEvent{File: added[0], Op: fsnotify.Create, AffectedTests: added}:
+	case <-w.done:
+	}
+}
+
 // Remove removes a test file from watching.
 func (w *Watcher) Remove(testFile string) error {
 	w.watchMu.Lock()
@@ -492,11 +565,21 @@ func (w *Watcher) run() {
 			return
 		case <-ticker.C:
 			w.poll()
+			w.discoverNewTests()
 			w.rearmTests(false)
 		case <-w.wake:
 			pending, overflow := w.takePending()
+			needDiscover := overflow
 			for name, op := range pending {
+				if op&(fsnotify.Create|fsnotify.Rename) != 0 {
+					if abs, err := filepath.Abs(name); err == nil && !w.isTestFile(abs) {
+						needDiscover = true
+					}
+				}
 				w.process(fsnotify.Event{Name: name, Op: op})
+			}
+			if needDiscover {
+				w.discoverNewTests()
 			}
 			if overflow {
 				w.rearmTests(true)

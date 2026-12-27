@@ -469,7 +469,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	selection := selectionInput{
-		Files: files, Selectors: selectors, Filter: filterFlag, Marker: markerFilter,
+		Files: files, Paths: cleanPaths, Selectors: selectors, Filter: filterFlag, Marker: markerFilter,
 		Recursive: recursiveFlag, AllowEmpty: allowEmptyFlag,
 	}
 
@@ -707,6 +707,10 @@ func runWatchMode(
 		}
 	}
 
+	if len(sel.Paths) > 0 {
+		watcher.SetDiscovery(sel.Paths, nil, sel.Recursive)
+	}
+
 	cli.Writef(stdout, "\n🔍 Watch mode active. Watching %d test file(s).\n", len(files))
 	cli.Writef(stdout, "   Press Ctrl+C to stop.\n\n")
 
@@ -724,6 +728,13 @@ func runWatchMode(
 			cli.Writef(stdout, "\033[2J\033[H") // ANSI escape to clear screen and move cursor home
 
 			cli.Writef(stdout, "📝 File changed: %s\n\n", filepath.Base(event.File))
+
+			if len(sel.Paths) > 0 {
+				if latest, err := tester.ExpandPathsFunc(sel.Paths, nil, sel.Recursive, nil); err == nil && len(latest) > 0 {
+					files = latest
+					sel.Files = latest
+				}
+			}
 
 			// Determine which files to run
 			var filesToRun []string

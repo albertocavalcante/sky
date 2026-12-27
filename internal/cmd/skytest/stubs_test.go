@@ -150,6 +150,51 @@ func TestWatchFollowsStubs(t *testing.T) {
 	watchUntilFailure(t, filepath.Join(dir, "host.stubs"), "x = 2\n", "-stubs", filepath.Join(dir, "host.stubs"), filepath.Join(dir, "x_test.star"))
 }
 
+func TestWatchDiscoversNewTestFile(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"a_test.star": "def test_a():\n    assert.eq(1, 1)\n",
+	})
+
+	reader, writer := io.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	go func() {
+		done <- RunWithIO(ctx, []string{"-watch", dir}, nil, writer, io.Discard)
+		_ = writer.Close()
+	}()
+	timeout := time.AfterFunc(30*time.Second, func() { _ = reader.CloseWithError(errors.New("new test file did not run within 30 seconds")) })
+	defer timeout.Stop()
+
+	created, ranNew, editedA, ranBothAfterEdit := false, false, false, false
+	lines := bufio.NewScanner(reader)
+	for !ranBothAfterEdit && lines.Scan() {
+		line := lines.Text()
+		switch {
+		case !created && strings.Contains(line, "1 passed"):
+			created = true
+			if err := os.WriteFile(filepath.Join(dir, "b_test.star"), []byte("def test_b():\n    assert.eq(1, 2)\n"), 0o644); err != nil {
+				t.Error(err)
+			}
+		case created && !ranNew && strings.Contains(line, "1 failed") && strings.Contains(line, "2 total"):
+			ranNew = true
+			editedA = true
+			if err := os.WriteFile(filepath.Join(dir, "a_test.star"), []byte("def test_a():\n    assert.eq(2, 2)\n"), 0o644); err != nil {
+				t.Error(err)
+			}
+		case editedA && strings.Contains(line, "1 failed") && strings.Contains(line, "2 total"):
+			ranBothAfterEdit = true
+		}
+	}
+	if !ranNew {
+		t.Errorf("creating b_test.star did not run it in watch mode: %v", lines.Err())
+	} else if !ranBothAfterEdit {
+		t.Errorf("editing a_test.star did not include newly discovered b_test.star: %v", lines.Err())
+	}
+	cancel()
+	go func() { _, _ = io.Copy(io.Discard, reader) }()
+	<-done
+}
+
 // watchUntilFailure starts watch mode with args, whose tests pass, replaces
 // file with src and waits for a rerun that fails.
 func watchUntilFailure(t *testing.T, file, src string, args ...string) {
