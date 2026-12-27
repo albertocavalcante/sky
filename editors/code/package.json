@@ -137,6 +137,27 @@
                 "type": "string",
                 "description": "Host for TCP skydap connection when port is set.",
                 "default": "127.0.0.1"
+              },
+              "substitutePath": {
+                "type": "array",
+                "description": "Source path substitution rules mapping client paths to server paths.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "description": "Client-side path prefix."
+                    },
+                    "to": {
+                      "type": "string",
+                      "description": "Server-side path prefix."
+                    }
+                  }
+                }
               }
             }
           }

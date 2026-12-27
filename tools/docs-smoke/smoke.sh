@@ -102,7 +102,7 @@ require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov -demo'
 
 # Install all exercised commands in a single Go invocation; no network access
 # is needed after this step when dependencies are already available.
-(cd "$repo" && GOBIN="$task_tmp/bin" go install -p=1 ./cmd/sky ./cmd/skyfmt ./cmd/skylint ./cmd/skycheck ./cmd/skydoc ./cmd/skyquery ./cmd/skytest ./cmd/skycov ./cmd/sky-ci ./cmd/skyrepl ./cmd/skyls)
+(cd "$repo" && GOBIN="$task_tmp/bin" go install -p=1 ./cmd/sky ./cmd/skyfmt ./cmd/skylint ./cmd/skycheck ./cmd/skydoc ./cmd/skyquery ./cmd/skytest ./cmd/skycov ./cmd/sky-ci ./cmd/skyrepl ./cmd/skyls ./cmd/skydap)
 export PATH="$task_tmp/bin:$PATH"
 cd "$task_tmp/work"
 # Prevent host-specific CI detection and user configuration from changing the
@@ -151,6 +151,16 @@ grep -Fq '"completionProvider":' "$task_tmp/stdout"
 grep -Fq '"id":2,"result":null' "$task_tmp/stdout"
 expect_exit 0 skyls --version
 grep -Fq 'skyls' "$task_tmp/stdout"
+
+{
+  lsp_frame '{"seq":1,"type":"request","command":"initialize","arguments":{"adapterID":"docs-smoke"}}'
+  lsp_frame '{"seq":2,"type":"request","command":"disconnect","arguments":{}}'
+} >"$task_tmp/dap.in"
+expect_exit 0 sky dap <"$task_tmp/dap.in"
+grep -Fq '"supportsConditionalBreakpoints":true' "$task_tmp/stdout"
+grep -Fq '"request_seq":2,"success":true,"command":"disconnect"' "$task_tmp/stdout"
+expect_exit 0 skydap --version
+grep -Fq 'skydap' "$task_tmp/stdout"
 
 # The README's example: skycheck finds the typo; once fixed, the test passes and
 # coverage names the line that never ran.

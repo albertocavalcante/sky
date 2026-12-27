@@ -111,6 +111,13 @@ test_tools() {
   expect 0 '"hoverProvider":true' tool ls <server.in
   grep -Fq '"id":2,"result":null' "$work/output" || fail 'skyls did not answer shutdown'
 
+  {
+    message '{"seq":1,"type":"request","command":"initialize","arguments":{"adapterID":"test"}}'
+    message '{"seq":2,"type":"request","command":"disconnect","arguments":{}}'
+  } >dap.in
+  expect 0 '"supportsConditionalBreakpoints":true' tool dap <dap.in
+  grep -Fq '"request_seq":2,"success":true,"command":"disconnect"' "$work/output" || fail 'skydap did not answer disconnect'
+
   cd "$work"
   rm -r "$work/project"
 }
@@ -130,7 +137,10 @@ commands() {
 # installed ARCHIVE DIR checks what the commands of the guide put into DIR.
 installed() {
   expect 0 "sky $version " "$2/sky$exe" version
-  [[ $1 != sky-tools-* ]] || expect 0 "skyls $version " "$2/skyls$exe" -version
+  if [[ $1 == sky-tools-* ]]; then
+    expect 0 "skyls $version " "$2/skyls$exe" -version
+    expect 0 "skydap $version " "$2/skydap$exe" -version
+  fi
 }
 
 test_guide() {
@@ -209,7 +219,7 @@ for archive in "sky-$platform" "sky-tools-$platform"; do
   # A program that is new in the release needs a test here first.
   want='LICENSE ThirdPartyNotices.txt sky'
   [[ $archive != sky-tools-* ]] ||
-    want+=' sky-ci skycheck skycov skydoc skyfmt skylint skyls skyquery skyrepl skytest'
+    want+=' sky-ci skycheck skycov skydap skydoc skyfmt skylint skyls skyquery skyrepl skytest'
   got=$(cd "$bin" && for file in *; do echo "${file%"$exe"}"; done | LC_ALL=C sort | xargs)
   [[ $got == "$want" ]] || fail "$archive has: $got; want: $want"
 
@@ -223,7 +233,7 @@ for archive in "sky-$platform" "sky-tools-$platform"; do
       fail "$archive has the sky with every tool"
     fi
     # sky-ci has no version flag; test_tools runs it.
-    for name in fmt lint check query doc test repl ls cov; do
+    for name in fmt lint check query doc test repl ls cov dap; do
       expect 0 "sky$name $version " "$bin/sky$name$exe" -version
     done
   fi
