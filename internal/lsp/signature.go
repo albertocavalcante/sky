@@ -12,6 +12,7 @@ import (
 	"github.com/bazel-contrib/buildtools/v10/build"
 	"go.starlark.net/syntax"
 
+	"github.com/albertocavalcante/sky/internal/mdfence"
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
@@ -723,13 +724,90 @@ func defSignature(def *build.DefStmt) *builtins.Signature {
 		}
 	}
 
-	// Extract docstring (first statement may be a StringExpr directly)
+	// Extract and render docstring as escaped Markdown (matching hover).
 	if len(def.Body) > 0 {
 		if str, ok := def.Body[0].(*build.StringExpr); ok {
-			sig.Doc = str.Value
+			sig.Doc = formatSignatureDoc(str.Value, sig.Params)
 		}
 	}
 	return sig
+}
+
+// formatSignatureDoc parses a Starlark docstring and renders it as escaped
+// Markdown so indented sections do not turn into code blocks and angle-bracket
+// placeholders do not disappear as raw HTML.
+func formatSignatureDoc(raw string, params []builtins.Param) string {
+	cleaned := docgen.CleanDocstring(raw)
+	if cleaned == "" {
+		return ""
+	}
+	parsed := docgen.ParseDocstring(cleaned)
+	if parsed == nil {
+		return docgen.EscapeMarkdown(cleaned)
+	}
+	var b strings.Builder
+	if parsed.Summary != "" {
+		b.WriteString(docgen.EscapeMarkdown(parsed.Summary))
+		b.WriteString("\n")
+	}
+	if parsed.Description != "" {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(docgen.EscapeMarkdown(parsed.Description))
+		b.WriteString("\n")
+	}
+	if len(parsed.Args) > 0 || parsed.ArgsText != "" {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("**Args:**\n")
+		if parsed.ArgsText != "" {
+			b.WriteString(docgen.EscapeMarkdown(parsed.ArgsText))
+			b.WriteString("\n")
+		}
+		seen := make(map[string]bool, len(parsed.Args))
+		var names []string
+		for _, p := range params {
+			if _, ok := parsed.Args[p.Name]; ok && !seen[p.Name] {
+				names = append(names, p.Name)
+				seen[p.Name] = true
+			}
+		}
+		var extra []string
+		for name := range parsed.Args {
+			if !seen[name] {
+				extra = append(extra, name)
+			}
+		}
+		slices.Sort(extra)
+		names = append(names, extra...)
+		for _, name := range names {
+			b.WriteString("- " + mdfence.Code(name) + ": " + docgen.EscapeInlineMarkdown(parsed.Args[name]) + "\n")
+		}
+	}
+	if parsed.Returns != "" {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("**Returns:** " + docgen.EscapeInlineMarkdown(parsed.Returns) + "\n")
+	}
+	if parsed.Yields != "" {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("**Yields:** " + docgen.EscapeInlineMarkdown(parsed.Yields) + "\n")
+	}
+	if parsed.Example != "" {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("**Example:**\n" + hoverCodeBlock(parsed.Example))
+	}
+	if b.Len() == 0 {
+		return docgen.EscapeMarkdown(cleaned)
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // defParam converts one parameter of a def: "a", "a: T", "a=v", "a: T = v",

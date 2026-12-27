@@ -190,6 +190,13 @@ func writeLiteral(b *strings.Builder, lit *syntax.Literal) {
 	}
 }
 
+// CleanDocstring normalizes a docstring the way PEP 257 describes (and
+// inspect.cleandoc implements), removing shared indentation and outer blank
+// lines before structured parsing or Markdown rendering.
+func CleanDocstring(s string) string {
+	return dedentDocstring(s)
+}
+
 // dedentDocstring normalizes a docstring the way PEP 257 describes (and
 // inspect.cleandoc implements), which Starlark docstring conventions share:
 // leading tabs expand to 8 columns, the first line is stripped, the common

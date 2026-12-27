@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bazel-contrib/buildtools/v10/build"
+
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 )
@@ -707,5 +709,45 @@ func TestFindCallContextNewlineOutsideBrackets(t *testing.T) {
 				t.Errorf("findCallContext(%q) = %+v, want %q", tc.src, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestSignatureHelpDocstringRenderedAsEscapedMarkdown(t *testing.T) {
+	src := strings.Join([]string{
+		`def my_rule(name, srcs = []):`,
+		`    """Builds <name> from srcs.`,
+		``,
+		`    Args:`,
+		`        name: target name, e.g. my_lib_2.`,
+		`        srcs: files matching *.cc and *.h.`,
+		`    """`,
+		`    pass`,
+	}, "\n") + "\n"
+	file, err := build.ParseDefault("defs.bzl", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := file.Stmt[0].(*build.DefStmt)
+	help := buildSignatureHelp(defSignature(def), 0)
+	mc, ok := help.Signatures[0].Documentation.Value.(protocol.MarkupContent)
+	if !ok {
+		t.Fatalf("expected MarkupContent, got %T", help.Signatures[0].Documentation.Value)
+	}
+	if mc.Kind != protocol.MarkupKindMarkdown {
+		t.Errorf("kind = %q, want markdown", mc.Kind)
+	}
+	if strings.Contains(mc.Value, "<name>") {
+		t.Errorf("raw HTML <name> leaked into signature doc:\n%s", mc.Value)
+	}
+	if !strings.Contains(mc.Value, "&lt;name>") {
+		t.Errorf("expected escaped &lt;name> in signature doc:\n%s", mc.Value)
+	}
+	for line := range strings.SplitSeq(mc.Value, "\n") {
+		if strings.HasPrefix(line, "    ") {
+			t.Errorf("indented code-block line %q leaked into signature doc:\n%s", line, mc.Value)
+		}
+	}
+	if !strings.Contains(mc.Value, "**Args:**") || !strings.Contains(mc.Value, "- `name`:") {
+		t.Errorf("expected formatted Args list in signature doc:\n%s", mc.Value)
 	}
 }
