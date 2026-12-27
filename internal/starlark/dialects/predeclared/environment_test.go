@@ -49,9 +49,11 @@ func TestEnvironment(t *testing.T) {
 			undefined: []string{"glob"},
 		},
 		{
-			file:      "WORKSPACE",
-			defined:   []string{"workspace", "register_toolchains", "register_execution_platforms", "bind", "local_repository", "new_local_repository", "select", "__workspace_dir__", "filegroup"},
-			undefined: []string{"module", "bazel_dep", "glob", "rule"},
+			file:    "WORKSPACE",
+			defined: []string{"workspace", "register_toolchains", "register_execution_platforms", "bind", "local_repository", "new_local_repository", "select", "__workspace_dir__", "filegroup"},
+			// Label() is only predeclared in .bzl files (StarlarkRuleFunctionsApi /
+			// StarlarkGlobalsImpl.getFixedBzlToplevels); WorkspaceFactory does not bind it.
+			undefined: []string{"module", "bazel_dep", "glob", "rule", "Label"},
 			openness:  builtins.OpenCallees,
 		},
 		{
