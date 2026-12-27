@@ -886,3 +886,47 @@ func TestDialectConfigConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestBuck2ExtensionBuiltins(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "MODULE.bazel", "")
+	createTestFile(t, base, "cell/.buckconfig", "")
+	createTestFile(t, base, "sky.toml", "[[dialect.rules]]\npaths = [\"rules/**\"]\nuse = \"buck2\"\n")
+	s, _ := projectServer(t)
+	s.rootURI = pathToURI(base)
+
+	for _, path := range []string{"cell/defs.bzl", "rules/defs.bzl", "defs.bzl"} {
+		t.Run(path, func(t *testing.T) {
+			uri := pathToURI(filepath.Join(base, path))
+			buck := path != "defs.bzl"
+			for _, name := range []string{"bytes", "len"} {
+				want := buck || name == "len"
+				if got := labels(complete(t, s, uri, name[:2])); slices.Contains(got, name) != want {
+					t.Errorf("completion of %s = %v, want present %v", name, got, want)
+				}
+				if got := hoverAt(t, s, uri, name+"()", 0, 1); strings.Contains(got, name+"(") != want {
+					t.Errorf("hover on %s = %q, want builtin %v", name, got, want)
+				}
+				openDoc(s, uri, name+"()")
+				got, err := lspCall(t, s, "textDocument/signatureHelp", protocol.SignatureHelpParams{
+					TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+						TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+						Position:     protocol.Position{Character: uint32(len(name) + 1)},
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				help, _ := got.(*protocol.SignatureHelp)
+				shown := help != nil && len(help.Signatures) > 0 && strings.HasPrefix(help.Signatures[0].Label, name+"(")
+				if shown != want {
+					t.Errorf("signature of %s = %+v, want builtin %v", name, got, want)
+				}
+			}
+			if got := hoverAt(t, s, uri, "bytes = 1\nbytes()", 1, 1); strings.Contains(got, "bytes(") {
+				t.Errorf("shadowed bytes has builtin hover %q", got)
+			}
+		})
+	}
+}

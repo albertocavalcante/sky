@@ -11,6 +11,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **The editor** shows hover and signature help for `bytes`, `len` and other
+  core functions in Buck2 `.bzl` files, as it already did in `BUCK` and `.bxl` files.
 - **`skytest`:** writes the coverage report and snapshots outside the repository again
   when the config or a link says so. Only v0.1.0-rc.2 refused that.
 - **`config.sky` and `sky.star`:** a key with a dot, such as `"coverage.fail_under"`, is

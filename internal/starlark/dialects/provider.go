@@ -57,8 +57,12 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 	if strings.EqualFold(dialect, "bazel") && bazelCoreKinds[kind] {
 		return p.withCore(kind)
 	}
-	if strings.EqualFold(dialect, "buck2") && (kind == filekind.KindBUCK || kind == filekind.KindBzlBuck) {
-		return p.buck2Core()
+	if strings.EqualFold(dialect, "buck2") {
+		// A project can select Buck2 for a .bzl file while keeping KindBzl.
+		switch kind {
+		case filekind.KindBUCK, filekind.KindBzl, filekind.KindBzlBuck:
+			return p.buck2Core()
+		}
 	}
 	// The classifier gives Please's .plz files the generic dialect.
 	if strings.EqualFold(dialect, "starlark") && kind == filekind.KindBUILD {
