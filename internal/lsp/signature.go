@@ -265,7 +265,7 @@ func callContextAt(content string, offset int) *callContext {
 		case '(', '[', '{':
 			f := frame{delimiter: ch, argStart: i + 1}
 			if ch == '(' {
-				f.callee = calleeBefore(code, i)
+				f.callee = calleeBefore(code, i, len(stack) > 0)
 			}
 			stack = append(stack, f)
 		case ')', ']', '}':
@@ -503,15 +503,37 @@ var reservedBeforeParen = map[string]bool{
 	"not": true, "or": true, "pass": true, "return": true,
 }
 
-// identBefore returns the identifier that ends at end, ignoring whitespace
-// between them, and the offset where it starts.
-func identBefore(content string, end int) (name string, start int) {
+// skipSpaceBefore walks backwards over whitespace in content[:end]. When
+// allowNewline is false, line endings stop the scan unless escaped by a
+// trailing backslash line continuation.
+func skipSpaceBefore(content string, end int, allowNewline bool) int {
 	for end > 0 {
 		r, size := utf8.DecodeLastRuneInString(content[:end])
 		if !unicode.IsSpace(r) {
 			break
 		}
+		if !allowNewline && (r == '\n' || r == '\r') {
+			prev := end - size
+			if r == '\n' && prev > 0 && content[prev-1] == '\r' {
+				prev--
+			}
+			if prev > 0 && content[prev-1] == '\\' {
+				end = prev - 1
+				continue
+			}
+			return -1
+		}
 		end -= size
+	}
+	return end
+}
+
+// identBefore returns the identifier that ends at end, ignoring whitespace
+// between them, and the offset where it starts.
+func identBefore(content string, end int, allowNewline bool) (name string, start int) {
+	end = skipSpaceBefore(content, end, allowNewline)
+	if end <= 0 {
+		return "", 0
 	}
 	start = end
 	for start > 0 {
@@ -527,23 +549,25 @@ func identBefore(content string, end int) (name string, start int) {
 // calleeBefore describes the callee before the opening paren at parenPos in
 // content without comments, see blankComments. It returns the zero value when the paren is not a call: a tuple, grouping, or
 // the parameter list after "def".
-func calleeBefore(content string, parenPos int) callee {
-	name, start := identBefore(content, parenPos)
+func calleeBefore(content string, parenPos int, allowNewline bool) callee {
+	name, start := identBefore(content, parenPos, allowNewline)
 	if name == "" || reservedBeforeParen[name] {
 		return callee{}
 	}
-	if prev, _ := identBefore(content, start); prev == "def" {
+	if prev, _ := identBefore(content, start, allowNewline); prev == "def" {
 		return callee{}
 	}
-	before := strings.TrimRightFunc(content[:start], unicode.IsSpace)
-	if !strings.HasSuffix(before, ".") {
+	dotEnd := skipSpaceBefore(content, start, allowNewline)
+	if dotEnd <= 0 || content[dotEnd-1] != '.' {
 		return callee{name: name, nameStart: start}
 	}
-	receiver, recvStart := identBefore(content, len(before)-1)
+	receiver, recvStart := identBefore(content, dotEnd-1, allowNewline)
 	// An identifier glued to the dot is the receiver only when nothing like a
 	// number or another dot makes it part of a longer expression.
-	if receiver != "" && recvStart > 0 && strings.HasSuffix(strings.TrimRightFunc(content[:recvStart], unicode.IsSpace), ".") {
-		receiver = "" // a.b.name(: the receiver is a field access
+	if receiver != "" && recvStart > 0 {
+		if prevEnd := skipSpaceBefore(content, recvStart, allowNewline); prevEnd > 0 && content[prevEnd-1] == '.' {
+			receiver = "" // a.b.name(: the receiver is a field access
+		}
 	}
 	return callee{name: name, hasReceiver: true, receiver: receiver, nameStart: start, receiverStart: recvStart}
 }

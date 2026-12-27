@@ -614,7 +614,7 @@ func TestFindCallContextLexicalRegression(t *testing.T) {
 		{`foo("a#b", [1, 2], `, "foo", 2},
 		{`foo(r"a\",b", `, "foo", 1},
 		{"foo(\"\"\"a,\n#b\"\"\", ", "foo", 1},
-		{"café\r\n(", "café", 0},
+		{"outer(café\r\n(", "café", 0},
 		{"foo([bar(1, ", "bar", 1},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
@@ -673,5 +673,39 @@ func TestSignatureHelpLocalShadowIncompleteString(t *testing.T) {
 	}
 	if got := result.(*protocol.SignatureHelp).Signatures[0].Label; got != "print(local_arg)" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestFindCallContextNewlineOutsideBrackets(t *testing.T) {
+	for _, src := range []string{
+		"x = foo\n(1, 2)",
+		"x = foo  # comment\n(1, 2)",
+		"café\r\n(1)",
+	} {
+		t.Run(src, func(t *testing.T) {
+			pos := strings.IndexByte(src, '(') + 1
+			line, col := offsetToPosition(src, pos)
+			if got := findCallContext(src, int(line), int(col)); got != nil {
+				t.Errorf("findCallContext(%q) = %+v, want nil", src, got)
+			}
+		})
+	}
+
+	// Inside brackets or with explicit line continuation, a newline before "(" is still a call.
+	for _, tc := range []struct {
+		src  string
+		want string
+	}{
+		{"f(g\n(1))", "g"},
+		{"foo\\\n(1)", "foo"},
+	} {
+		t.Run(tc.src, func(t *testing.T) {
+			pos := strings.LastIndexByte(tc.src, '(') + 1
+			line, col := offsetToPosition(tc.src, pos)
+			got := findCallContext(tc.src, int(line), int(col))
+			if got == nil || got.FunctionName != tc.want {
+				t.Errorf("findCallContext(%q) = %+v, want %q", tc.src, got, tc.want)
+			}
+		})
 	}
 }
