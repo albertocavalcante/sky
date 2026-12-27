@@ -64,12 +64,8 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 	if strings.EqualFold(dialect, "bazel") && bazelCoreKinds[kind] {
 		return p.withCore(kind)
 	}
-	if strings.EqualFold(dialect, "buck2") {
-		// A project can select Buck2 for a .bzl file while keeping KindBzl.
-		switch kind {
-		case filekind.KindBUCK, filekind.KindBzl, filekind.KindBzlBuck:
-			return p.buck2Core()
-		}
+	if p.UsesNativeCatalog(dialect, kind) {
+		return p.buck2Core()
 	}
 	// The classifier gives Please's .plz files the generic dialect.
 	if strings.EqualFold(dialect, "starlark") && kind == filekind.KindBUILD {
@@ -171,6 +167,19 @@ func (p provider) HoverFallback(dialect string, _ filekind.Kind, name string) bu
 		return bazelCoreHover(p, name)
 	}
 	return builtins.Builtins{}
+}
+
+// A project can select Buck2 for a .bzl file while keeping KindBzl.
+func (provider) UsesNativeCatalog(dialect string, kind filekind.Kind) bool {
+	return strings.EqualFold(dialect, "buck2") && (kind == filekind.KindBUCK || kind == filekind.KindBzl || kind == filekind.KindBzlBuck)
+}
+
+func (p provider) NativeCatalog() (string, []builtins.Signature) {
+	core, err := p.buck2Core()
+	if err != nil {
+		return "", nil
+	}
+	return "Sky’s bundled Buck2 core functions", core.Functions
 }
 
 // buck2Core returns the core Starlark builtins that starlark-rust, Buck2's

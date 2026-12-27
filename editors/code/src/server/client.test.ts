@@ -14,12 +14,14 @@ const mocks = vi.hoisted(() => ({
   output: { info: vi.fn(), warn: vi.fn(), dispose: vi.fn() },
   showErrorMessage: vi.fn().mockResolvedValue(undefined),
   createWatcher: vi.fn(),
+  registerProvider: vi.fn().mockReturnValue({ dispose: vi.fn() }),
   createLanguageServer: vi.fn(),
 }));
 
 vi.mock("vscode", () => ({
   workspace: {
     createFileSystemWatcher: mocks.createWatcher.mockReturnValue(mocks.watcher),
+    registerTextDocumentContentProvider: mocks.registerProvider,
     getConfiguration: (): { get: () => string } => ({ get: (): string => mocks.config.path }),
   },
   window: {
@@ -114,6 +116,23 @@ describe("createServer", () => {
     report(failed);
     expect(mocks.status.text).toContain("$(error)");
     expect(mocks.showErrorMessage).toHaveBeenCalledExactlyOnceWith("Sky - Starlark: it broke");
+  });
+
+  it("registers one provider, advertises it on each session, and disposes it", () => {
+    const { ctx, options } = setUp();
+    expect(mocks.registerProvider).toHaveBeenCalledOnce();
+    expect(mocks.registerProvider.mock.calls[0]?.[0]).toBe("starlark");
+    const session = {} as Parameters<LanguageServerOptions["client"]>[0];
+    for (let i = 0; i < 2; i++) {
+      expect(options.client(session).initializationOptions).toEqual({ starlarkFileContents: true });
+      expect(options.client(session).documentSelector).toEqual([
+        { scheme: "file", language: "starlark" },
+        { scheme: "untitled", language: "starlark" },
+      ]);
+    }
+    const registration = mocks.registerProvider.mock.results[0]?.value as { dispose: () => void };
+    ctx.dispose();
+    expect(registration.dispose).toHaveBeenCalledOnce();
   });
 
   it("shares one file watcher between all servers and disposes it", () => {

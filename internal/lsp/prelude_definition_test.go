@@ -96,11 +96,11 @@ func TestPreludeDefinitionPending(t *testing.T) {
 
 type implicitProvider struct{ builtins.Provider }
 
-func (implicitProvider) ImplicitSource(dialect, root, from, name string) string {
+func (implicitProvider) ImplicitSource(dialect, root, from, name string) (string, bool) {
 	if dialect == "starlark" && from == filepath.Join(root, "entry.star") && name == "welcome" {
-		return filepath.Join(root, "globals.star")
+		return filepath.Join(root, "globals.star"), true
 	}
-	return ""
+	return "", false
 }
 
 func TestPreludeDefinitionProvider(t *testing.T) {

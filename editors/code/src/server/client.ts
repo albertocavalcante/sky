@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { createLanguageServer, type LanguageServer } from "basevsc/server";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
+import { nativeContentProvider } from "./nativeContent";
 
 const SERVER_BINARY_NAME = "skyls";
 
@@ -39,10 +40,18 @@ export function createServer(
         { scheme: "file", language: "starlark" },
         { scheme: "untitled", language: "starlark" },
       ],
+      initializationOptions: { starlarkFileContents: true },
       synchronize: { fileEvents: ctx.fileWatcher },
       traceOutputChannel: ctx.outputChannel,
     }),
   });
+
+  ctx.registerDisposable(
+    vscode.workspace.registerTextDocumentContentProvider(
+      "starlark",
+      nativeContentProvider(() => server.session)
+    )
+  );
 
   server.onDidChangeState((state) => {
     switch (state.status) {

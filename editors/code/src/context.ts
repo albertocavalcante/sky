@@ -26,6 +26,10 @@ export class ExtensionContext {
     this.disposables.push(this.statusBarItem);
   }
 
+  registerDisposable(disposable: vscode.Disposable): void {
+    this.disposables.push(disposable);
+  }
+
   registerCommand(command: string, callback: (...args: unknown[]) => Promise<void> | void): void {
     const disposable = vscode.commands.registerCommand(command, callback);
     this.extensionContext.subscriptions.push(disposable);

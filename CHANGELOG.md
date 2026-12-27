@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Go to Definition** in VS Code opens a read-only reference for Buck2
+  core functions such as `len`, `range` and `sorted`.
+
 - **Go to Definition** opens a public declaration in the Buck2 prelude
   when the current file has no local binding or explicit import for it.
 

@@ -340,6 +340,26 @@ a `BUCK` file can use these globals, while a `.bzl` helper needs an explicit
 binding. Sky does not run the prelude, follow re-exports or expand generated
 symbols.
 
+### Open a Buck2 builtin in VS Code
+
+In a Buck2 file, place the cursor on `len` in `len([])` and choose
+**Go to Definition**. A read-only tab shows the signature, documentation
+and source of the entry. Sky generates the text from the same bundled Buck2
+core functions it uses for hover. It does not run Buck2 or fetch source code.
+
+Local bindings, imports and prelude definitions take priority. Sky needs
+a local cell configuration it can resolve. If a configured prelude is
+external, unreadable or ambiguous, Sky skips the builtin jump.
+
+Other clients can set `initializationOptions.starlarkFileContents` to
+`true` when they can open read-only `starlark:` documents. Look for
+`capabilities.experimental.starlarkFileContents` in the initialization
+response. To read a definition, send `starlark/fileContents` with
+`{"uri":"starlark:/native/len.bzl"}`. The response has a `contents`
+field with the text, or `null` for an unknown name. Only canonical
+native document URIs are accepted. Without opt-in, clients can still
+use hover and signature help.
+
 ## Diagnostics
 
 skyls reports three groups of diagnostics. The source and code of each one say
