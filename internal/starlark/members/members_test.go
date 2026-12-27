@@ -101,3 +101,59 @@ d["|"]`, []string{"good"}},
 		})
 	}
 }
+
+func TestIndexedFields(t *testing.T) {
+	env := builtins.Environment{Names: []string{"struct"}, StructConstructor: "struct"}
+	tests := []struct{ name, src, want string }{
+		{"first", "xs = [struct(a = 1), struct(b = 2)]\nxs[0]._|", "a"},
+		{"second unicode", "# 🍵\nxs = [struct(a = 1), struct(taste = 2)]\nxs[1]._|", "taste"},
+		{"local", "def f():\n    xs = [struct(a = 1)]\n    xs[0]._|", "a"},
+		{"out of range", "xs = [struct(a = 1)]\nxs[1]._|", ""},
+		{"negative", "xs = [struct(a = 1)]\nxs[-1]._|", ""},
+		{"hex", "xs = [struct(a = 1)]\nxs[0x0]._|", ""},
+		{"dynamic", "xs = [struct(a = 1)]\nxs[n]._|", ""},
+		{"slice", "xs = [struct(a = 1)]\nxs[0:]._|", ""},
+		{"alias", "ys = [struct(a = 1)]\nxs = ys\nxs[0]._|", ""},
+		{"rebind", "xs = [struct(a = 1)]\nxs = [struct(b = 2)]\nxs[0]._|", ""},
+		{"mutate", "xs = [struct(a = 1)]\nxs.append(struct(b = 2))\nxs[0]._|", ""},
+		{"escape", "xs = [struct(a = 1)]\nf(xs)\nxs[0]._|", ""},
+		{"parameter", "def f(xs):\n    xs[0]._|", ""},
+		{"early closure", "def mutate():\n    xs.append(1)\nxs = [struct(a = 1)]\nmutate()\nxs[0]._|", ""},
+		{"captured", "xs = [struct(a = 1)]\ndef f():\n    xs[0]._|", ""},
+		{"loop", "xs = [struct(a = 1)]\nfor x in y:\n    xs[0]._|", ""},
+		{"comprehension", "xs = [struct(a = x) for x in ys]\nxs[0]._|", ""},
+		{"shadowed", "struct = f\nxs = [struct(a = 1)]\nxs[0]._|", ""},
+		{"prior read", "xs = [struct(a = 1)]\nprint(xs)\nxs[0]._|", ""},
+		{"other symbol", "xs = [struct(a = 1)]\ndef f(xs):\n    xs.clear()\nxs[0]._|", "a"},
+		{"tuple index", "xs = [struct(a = 1)]\nxs[0, 1]._|", ""},
+		{"bad argument", "xs = [struct(a = 1, **args)]\nxs[0]._|", ""},
+		{"oversized index", "xs = [struct(a = 1)]\nxs[9999999999999999999999999]._|", ""},
+		{"leading zero", "xs = [struct(a = 1)]\nxs[00]._|", ""},
+		{"lambda", "xs = [struct(a = 1)]\nf = lambda: xs[0]._|", ""},
+		{"comprehension result", "xs = [struct(a = 1)]\n[xs[0]._| for item in f(xs)]", ""},
+		{"condition runs first", "xs = [struct(a = 1)]\nxs[0]._| if mutate(xs) else 0", ""},
+		{"mutation after use", "xs = [struct(a = 1)]\nxs[0]._|\nxs.clear()", "a"},
+		{"unclosed outer call", "xs = [struct(a = 1)]\nprint(xs[0]._|", "a"},
+		{"bad list", "xs = [struct(a = 1),,]\nxs[0]._|", ""},
+		{"bad index", "xs = [struct(a = 1)]\nxs[0._|", ""},
+		{"later recovery", "xs = [struct(a = 1)]\nxs[0]._|\ny = [1,,2]", "a"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.Replace(tc.src, "|", "", 1)
+			dot := strings.LastIndex(src[:strings.Index(tc.src, "|")], ".")
+			got := IndexedFields([]byte(src), dot, env)
+			if tc.want == "" {
+				if len(got) != 0 {
+					t.Fatalf("got %+v, want none", got)
+				}
+				return
+			}
+			start := strings.Index(src, tc.want+" =")
+			want := Field{Name: tc.want, Span: syntax.Span{Start: start, End: start + len(tc.want)}}
+			if len(got) != 1 || got[0] != want {
+				t.Fatalf("got %+v, want %+v", got, want)
+			}
+		})
+	}
+}

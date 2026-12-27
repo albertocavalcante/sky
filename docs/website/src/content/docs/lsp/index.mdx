@@ -306,6 +306,25 @@ assignment to a variable and a host that supplies the constructor. They
 skip shadowed constructors, repeated bindings, aliases and calls with
 unpacked arguments. Plain Starlark has no built-in `struct`.
 
+#### Fields after a list index
+
+You can also complete a field on an element of a directly assigned list.
+In this example, request completion after the last dot.
+
+```python
+cups = [struct(taste = "mint"), struct(color = "green")]
+sample = cups[0].
+```
+
+Index `0` offers `taste`. Change it to `1` to get `color`. Use an in-range
+nonnegative decimal integer without leading zeros. This shortcut supports
+completion only.
+
+Use the list in the same scope as its assignment. Sky skips slices,
+loops, comprehensions and captured lists. To avoid suggesting a field
+after a possible mutation, it also skips lists already used since their
+assignment, even if that use was a read.
+
 ### Load symbols
 
 Request completion inside a quoted symbol name in a `load()` statement.

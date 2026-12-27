@@ -16,6 +16,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Completion** suggests fields of the selected struct after a literal
+  list index such as `cups[0].` in Bazel and Buck2 files.
+
 - **Completion** suggests string keys inside quoted dictionary lookups
   such as `prices["mi"]` and keeps the surrounding quotes.
 

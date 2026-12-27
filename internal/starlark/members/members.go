@@ -2,6 +2,8 @@
 package members
 
 import (
+	"strconv"
+
 	"github.com/albertocavalcante/starlark-cst-go/ast"
 	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
@@ -49,18 +51,164 @@ func At(src []byte, receiver syntax.Span, env builtins.Environment) Set {
 	if !ok {
 		return Set{Methods: literalMethods(value.Node(), env.LiteralMethods)}
 	}
+	return Set{Fields: constructorFields(call, model, env)}
+}
+
+// IndexedFields returns fields for a selector such as cups[0].taste.
+// dot is the byte offset of the selector dot in src without a BOM.
+func IndexedFields(src []byte, dot int, env builtins.Environment) []Field {
+	if env.StructConstructor == "" || dot < 0 || dot >= len(src)-1 || src[dot] != '.' {
+		return nil
+	}
+	tree := parser.ParseFile(src)
+	file, ok := ast.AsFile(tree.Root())
+	if !ok {
+		return nil
+	}
+	name, ok := file.Node().NodeAt(dot + 1)
+	if !ok || name.Kind() != syntax.KindIdentifierExpr {
+		return nil
+	}
+	parent, ok := name.Parent()
+	if !ok || parent.Kind() != syntax.KindSelectorExpr {
+		return nil
+	}
+	expr, _ := ast.AsExpression(parent)
+	selector, _ := expr.AsSelector()
+	indexed, ok := selector.Receiver()
+	if !ok || indexed.Node().Span().End > dot {
+		return nil
+	}
+	receiver, key, ok := literalIndex(indexed.Node(), tree.Diagnostics())
+	if !ok || key.Kind() != syntax.KindInteger {
+		return nil
+	}
+	// Only canonical decimal indices. In particular, avoid interpreting
+	// a leading zero differently from the host.
+	text := key.Text()
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 0 || strconv.Itoa(n) != text {
+		return nil
+	}
+	model := hir.New(file, "", hirhost.Of(env))
+	value, ok := uniqueAssignedValue(file, model, tree.Diagnostics(), receiver.Span())
+	if !ok {
+		return nil
+	}
+	list, ok := value.AsList()
+	if !ok || value.Node().HasChildOfKind(syntax.KindComprehensionClause) {
+		return nil
+	}
+	elements := list.Elements()
+	if n >= len(elements) || !firstListUse(model, value.Node(), receiver) {
+		return nil
+	}
+	call, ok := elements[n].AsCall()
+	if !ok {
+		return nil
+	}
+	return constructorFields(call, model, env)
+}
+
+// A previous reference could mutate the list or pass it to another function.
+// Treat the whole statement as one use: in "xs[0].a if f(xs) else b", f
+// runs first even though it appears later in the source.
+func firstListUse(model *hir.Model, value, receiver syntax.RedNode) bool {
+	sym, ok := model.SymbolAt(receiver.Span())
+	if !ok {
+		return false
+	}
+	scope, end, ok := listUseScope(receiver)
+	if !ok {
+		return false
+	}
+	origin, _, ok := listUseScope(value)
+	if !ok || scope != origin {
+		return false
+	}
+	for _, ref := range model.References(sym) {
+		if !ref.Context.IsDeclaration() && ref.Span != receiver.Span() && ref.Span.Start < end {
+			return false
+		}
+	}
+	return true
+}
+
+// Return the enclosing function (zero span at file scope) and statement
+// boundary. Skip deferred and repeated expressions where order is uncertain.
+func listUseScope(node syntax.RedNode) (scope syntax.Span, end int, ok bool) {
+	for parent := range node.Ancestors() {
+		switch parent.Kind() {
+		case syntax.KindStatement:
+			if end == 0 {
+				end = parent.Span().End
+			}
+			if parent.HasChildOfKind(syntax.KindForStmt) || parent.HasChildOfKind(syntax.KindWhileStmt) {
+				return scope, end, false
+			}
+			if parent.HasChildOfKind(syntax.KindDefStmt) {
+				return parent.Span(), end, true
+			}
+		case syntax.KindLambdaExpr, syntax.KindComprehensionClause:
+			return scope, end, false
+		case syntax.KindListExpr, syntax.KindDictExpr:
+			if parent.HasChildOfKind(syntax.KindComprehensionClause) {
+				return scope, end, false
+			}
+		}
+	}
+	return scope, end, end != 0
+}
+
+// literalIndex accepts a complete name[literal] even when a surrounding
+// expression is unfinished. Slices and multi-part indices also have KindIndexExpr.
+func literalIndex(node syntax.RedNode, diagnostics []syntax.Diagnostic) (receiver syntax.RedNode, key syntax.RedToken, ok bool) {
+	if node.Kind() != syntax.KindIndexExpr {
+		return receiver, key, false
+	}
+	expr, _ := ast.AsExpression(node)
+	index, _ := expr.AsIndex()
+	base, ok := index.Receiver()
+	if !ok || base.Kind() != syntax.KindIdentifierExpr {
+		return receiver, key, false
+	}
+	subscript, ok := index.Index()
+	if !ok || subscript.Kind() != syntax.KindLiteralExpr {
+		return receiver, key, false
+	}
+	for _, d := range diagnostics {
+		if d.Span.Start >= node.Span().Start && d.Span.Start < node.Span().End {
+			return receiver, key, false
+		}
+	}
+	closed := false
+	for child := range node.Children() {
+		if tok, ok := child.Token(); ok {
+			switch tok.Kind() {
+			case syntax.KindColon, syntax.KindComma:
+				return receiver, key, false
+			case syntax.KindRBracket:
+				closed = tok.Text() == "]"
+			}
+		}
+	}
+	key, ok = subscript.Node().FirstToken()
+	return base.Node(), key, ok && closed
+}
+
+func constructorFields(call ast.CallExpression, model *hir.Model, env builtins.Environment) []Field {
 	if env.StructConstructor == "" {
-		return Set{}
+		return nil
 	}
 	callee, ok := call.Callee()
 	if !ok || callee.Kind() != syntax.KindIdentifierExpr {
-		return Set{}
+		return nil
 	}
 	constructor, ok := model.SymbolAt(callee.Node().Span())
 	if !ok || constructor.Kind != hir.SymbolBuiltin || constructor.Name != env.StructConstructor {
-		return Set{}
+		return nil
 	}
-	return Set{Fields: namedFields(call)}
+	return namedFields(call)
 }
 
 // DictionaryKeys resolves a direct dictionary assignment for a bare receiver.
@@ -78,49 +226,19 @@ func DictionaryKeys(src []byte, start int, host hir.Host) []string {
 	if !ok || node.Kind() != syntax.KindLiteralExpr || node.Span().Start != start {
 		return nil
 	}
-	token, ok := node.FirstToken()
-	if !ok || token.Kind() != syntax.KindString || token.Span().Start != start {
-		return nil
-	}
-	if _, ok := syntax.Unquote(token.Text()); !ok {
-		return nil
-	}
 	parent, ok := node.Parent()
-	if !ok || parent.Kind() != syntax.KindIndexExpr {
+	if !ok {
 		return nil
 	}
-	expr, _ := ast.AsExpression(parent)
-	index, _ := expr.AsIndex()
-	indexed, ok := index.Index()
-	if !ok || indexed.Node().Span() != node.Span() {
+	receiver, key, ok := literalIndex(parent, tree.Diagnostics())
+	if !ok || key.Kind() != syntax.KindString || key.Span().Start != start {
 		return nil
 	}
-	receiver, ok := index.Receiver()
-	if !ok || receiver.Kind() != syntax.KindIdentifierExpr {
+	if _, ok := syntax.Unquote(key.Text()); !ok {
 		return nil
-	}
-	// Slices also use IndexExpr, including d["key":].
-	closed := false
-	for child := range parent.Children() {
-		if tok, ok := child.Token(); ok {
-			switch tok.Kind() {
-			case syntax.KindColon:
-				return nil
-			case syntax.KindRBracket:
-				closed = tok.Text() == "]"
-			}
-		}
-	}
-	if !closed {
-		return nil
-	}
-	for _, d := range tree.Diagnostics() {
-		if d.Span.Start >= parent.Span().Start && d.Span.Start <= parent.Span().End {
-			return nil
-		}
 	}
 	model := hir.New(file, "", host)
-	value, ok := uniqueAssignedValue(file, model, tree.Diagnostics(), receiver.Node().Span())
+	value, ok := uniqueAssignedValue(file, model, tree.Diagnostics(), receiver.Span())
 	if !ok {
 		return nil
 	}

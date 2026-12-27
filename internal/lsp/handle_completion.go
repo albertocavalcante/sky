@@ -326,25 +326,35 @@ func getModuleCompletions(modules []builtins.TypeDef, prefix string, bound func(
 // valueMemberCompletions replaces only the member, including the suffix
 // after the cursor. Keep the rest of the buffer for shadowing checks.
 func (s *Server) valueMemberCompletions(doc *Document, offset int, receiver, prefix string, snippets bool) []protocol.CompletionItem {
-	if receiver == "" || strings.Contains(receiver, ".") {
+	if strings.Contains(receiver, ".") {
+		return nil
+	}
+	start := offset - len(prefix)
+	// The identifier prefix stops at ']'. Leave the index and its
+	// receiver to the syntax tree, including when the field is empty.
+	indexed := receiver == ""
+	if indexed && (start < 2 || !strings.HasSuffix(strings.TrimRight(doc.Content[:start-1], " \t"), "]")) {
 		return nil
 	}
 	env, ok := s.memberEnvironment(doc.URI)
-	if !ok {
+	if !ok || (indexed && env.StructConstructor == "") {
 		return nil
 	}
 
-	start := offset - len(prefix)
 	end := len(doc.Content) - len(strings.TrimLeftFunc(doc.Content[offset:], isIdentRune))
 	// Even an empty member or a keyword prefix needs a selector node.
 	head := withoutBOM(doc.Content[:start])
 	dot := len(head) - 1
-	span := syntax.Span{Start: dot - len(receiver), End: dot}
 	src := make([]byte, 0, len(head)+1+len(doc.Content)-end)
 	src = append(src, head...)
 	src = append(src, '_')
 	src = append(src, doc.Content[end:]...)
-	set := members.At(src, span, env)
+	var set members.Set
+	if indexed {
+		set.Fields = members.IndexedFields(src, dot, env)
+	} else {
+		set = members.At(src, syntax.Span{Start: dot - len(receiver), End: dot}, env)
+	}
 	if len(set.Fields) == 0 && len(set.Methods) == 0 {
 		return nil
 	}
