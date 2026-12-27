@@ -23,10 +23,10 @@ var bazelBuildPB []byte
 //go:embed data/proto/bazel_workspace.pb
 var bazelWorkspacePB []byte
 
-//go:embed data/proto/bazel_bzl.pb
+//go:embed data/proto/bazel/9.0.0/bazel_bzl.pb
 var bazelBzlPB []byte
 
-//go:embed data/proto/bazel_module.pb
+//go:embed data/proto/bazel/9.0.0/bazel_module.pb
 var bazelModulePB []byte
 
 // ErrEmptyData reports an embedded data file with no content. Such a file is

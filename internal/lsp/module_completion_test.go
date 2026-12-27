@@ -92,7 +92,7 @@ func (recipeModules) Modules(dialect string, kind filekind.Kind) []builtins.Type
 	return []builtins.TypeDef{{
 		Name:    "kitchen",
 		Doc:     "Kitchen helpers.",
-		Methods: []builtins.Signature{{Name: "bake"}, {Name: "boil"}},
+		Methods: []builtins.Signature{{Name: "bake", Doc: "Bake a recipe."}, {Name: "boil"}},
 		Fields:  []builtins.Field{{Name: "oven_temp", Type: "int"}},
 	}, {Name: "input"}}
 }
@@ -153,7 +153,14 @@ func TestBundledModuleCompletionsPreserved(t *testing.T) {
 		"file:///ws/MODULE.bazel", "file:///ws/BUCK", "file:///ws/Tiltfile",
 	}
 	for _, uri := range uris {
-		if got := labelsOfKind(complete(t, s, uri, ""), protocol.CompletionItemKindModule); !slices.Equal(got, []string{"json", "math", "time"}) {
+		want := []string{"json", "math", "time"}
+		if strings.HasSuffix(uri, ".bzl") {
+			want = append(want, "attr")
+		}
+		slices.Sort(want)
+		got := labelsOfKind(complete(t, s, uri, ""), protocol.CompletionItemKindModule)
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
 			t.Errorf("%s modules = %v", uri, got)
 		}
 		if got := labels(complete(t, s, uri, "json.en")); !slices.Equal(got, []string{"encode"}) {
@@ -445,5 +452,34 @@ func TestCompletionOffersEachNameOnce(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSyntheticModuleMemberHover(t *testing.T) {
+	s := newRecipeServer()
+	for _, tc := range []struct {
+		uri, text  string
+		line, char int
+		want       string
+	}{
+		{"file:///dinner.menu", "kitchen.bake()", 0, 9, "bake("},
+		{"file:///dinner.menu", "kitchen.boil()", 0, 9, ""},
+		{"file:///dinner.menu", "kitchen.oven_temp", 0, 10, "oven_temp: int"},
+		{"file:///main.star", "kitchen.bake()", 0, 9, ""},
+		{"file:///dinner.menu", "kitchen = 1\nkitchen.bake()", 1, 9, ""},
+	} {
+		got := hoverAt(t, s, tc.uri, tc.text, tc.line, tc.char)
+		if tc.want == "" && got != "" || tc.want != "" && !strings.Contains(got, tc.want) {
+			t.Errorf("%s %q: hover = %q, want %q", tc.uri, tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestUndocumentedBundledModuleMemberHover(t *testing.T) {
+	s := newBundledServer()
+	for _, text := range []string{"math.sqrt(4)", "json.encode(4)"} {
+		if got := hoverAt(t, s, "file:///main.star", text, 0, strings.IndexByte(text, '.')+2); got != "" {
+			t.Errorf("%q: unexpected hover %q", text, got)
+		}
 	}
 }

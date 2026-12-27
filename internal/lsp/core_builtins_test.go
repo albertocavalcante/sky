@@ -283,3 +283,76 @@ func TestStarlarkOnlyCoreBuiltinsStayOutOfBazelFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestBazelAPIArgumentModes(t *testing.T) {
+	for _, tc := range []struct{ file, call, prefix, active string }{
+		{"MODULE.bazel", "register_toolchains(|)", "register_toolchains(*toolchain_labels, dev_dependency", "*toolchain_labels"},
+		{"MODULE.bazel", "register_execution_platforms(dev_dependency = |)", "register_execution_platforms(*platform_labels, dev_dependency", "dev_dependency"},
+		{"MODULE.bazel", "bazel_dep(name = |)", "bazel_dep(*, name", "name"},
+		{"MODULE.bazel", "bazel_dep(|)", "bazel_dep(*, name", ""},
+		{"defs.bzl", "rule(|)", "rule(implementation: function, *, test", "implementation"},
+		{"defs.bzl", "Label(|)", "Label(input: string | Label, /", "input"},
+	} {
+		got := signatureWith(t, tc.file, tc.call, false, true, newBundledServer)
+		if got == nil || !strings.HasPrefix(got.Label, tc.prefix) || !strings.HasPrefix(got.Active, tc.active) ||
+			(tc.active == "" && got.ActiveRaw != "null") {
+			t.Errorf("%s: got %+v, want prefix %q and active %q", tc.call, got, tc.prefix, tc.active)
+		}
+	}
+}
+
+func TestBazelAPIEditorFeatures(t *testing.T) {
+	for _, tc := range []struct{ file, name string }{
+		{"defs.bzl", "rule"}, {"defs.bzl", "provider"}, {"defs.bzl", "depset"},
+		{"MODULE.bazel", "bazel_dep"}, {"MODULE.bazel", "use_extension"}, {"MODULE.bazel", "flag_alias"},
+	} {
+		t.Run(tc.file+"/"+tc.name, func(t *testing.T) {
+			uri := "file:///" + tc.file
+			if got := hoverAt(t, newBundledServer(), uri, tc.name+"()", 0, 1); !strings.Contains(got, tc.name+"(") {
+				t.Errorf("hover = %q", got)
+			}
+			if got := signatureWith(t, tc.file, tc.name+"(|)", false, false, newBundledServer); got == nil || !strings.HasPrefix(got.Label, tc.name+"(") || len(got.Params) == 0 {
+				t.Errorf("signature = %+v", got)
+			}
+		})
+	}
+	s := newBundledServer()
+	if got := labels(complete(t, s, "file:///defs.bzl", "attr.")); !slices.Contains(got, "label_list_dict") {
+		t.Errorf("attr completion = %v", got)
+	}
+	if got := hoverAt(t, s, "file:///defs.bzl", "attr.label_list_dict()", 0, 8); !strings.Contains(got, "label_list_dict(") {
+		t.Errorf("attr hover = %q", got)
+	}
+	if got := signatureWith(t, "defs.bzl", "attr.label_list_dict(|)", false, false, newBundledServer); got == nil || !strings.HasPrefix(got.Label, "label_list_dict(") || len(got.Params) == 0 {
+		t.Errorf("attr signature = %+v", got)
+	}
+	if got := hoverAt(t, s, "file:///MODULE.bazel", "bazel_dep()", 0, 2); !strings.Contains(got, "repo_name") || !strings.Contains(got, "None") {
+		t.Errorf("bazel_dep hover missing repo_name or None: %q", got)
+	}
+	for _, file := range []string{"main.star", "BUCK", "Tiltfile"} {
+		if got := hoverAt(t, s, "file:///"+file, "bazel_dep()", 0, 2); got != "" {
+			t.Errorf("%s: unexpected Bazel hover %q", file, got)
+		}
+		if got := signatureWith(t, file, "bazel_dep(|)", false, false, newBundledServer); got != nil {
+			t.Errorf("%s: unexpected Bazel signature %+v", file, got)
+		}
+		if got := labels(complete(t, s, "file:///"+file, "attr.")); len(got) != 0 {
+			t.Errorf("%s: unexpected attr completion %v", file, got)
+		}
+	}
+	if got := hoverAt(t, s, "file:///defs.bzl", "attr = 1\nattr.label_list_dict()", 1, 8); got != "" {
+		t.Errorf("shadowed attr hover = %q", got)
+	}
+	if got := labels(complete(t, s, "file:///defs.bzl", "attr = 1\nattr.")); len(got) != 0 {
+		t.Errorf("shadowed attr completion = %v", got)
+	}
+	if got := signatureWith(t, "defs.bzl", "rule = 1\nrule(|)", false, false, newBundledServer); got != nil {
+		t.Errorf("shadowed rule signature = %+v", got)
+	}
+	if got := hoverAt(t, s, "file:///defs.bzl", "rule = 1\nrule()", 1, 1); strings.Contains(got, "rule(") {
+		t.Errorf("shadowed rule hover = %q", got)
+	}
+	if got := signatureWith(t, "defs.bzl", "attr = 1\nattr.label_list_dict(|)", false, false, newBundledServer); got != nil {
+		t.Errorf("shadowed attr signature = %+v", got)
+	}
+}

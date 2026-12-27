@@ -800,9 +800,9 @@ func TestBuiltins_Interface(t *testing.T) {
 		}
 	})
 
-	t.Run("embedded data that exists is not empty", func(t *testing.T) {
+	t.Run("every embedded Bazel file has functions", func(t *testing.T) {
 		provider := NewProtoProvider()
-		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindWORKSPACE} {
+		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindWORKSPACE, filekind.KindBzl, filekind.KindMODULE} {
 			result, err := provider.Builtins("bazel", kind)
 			if err != nil || len(result.Functions) == 0 {
 				t.Errorf("Builtins(bazel, %s) = %d functions, %v", kind, len(result.Functions), err)

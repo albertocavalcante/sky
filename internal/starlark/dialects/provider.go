@@ -119,6 +119,11 @@ func (p provider) withCore(kind filekind.Kind) (builtins.Builtins, error) {
 		}
 	}
 	note(result)
+	// The proto stores attr's methods on a type. Offer it once, as a
+	// module, so completion never inserts a constructor call for attr.
+	if kind == filekind.KindBzl {
+		result.Types = slices.DeleteFunc(result.Types, func(t builtins.TypeDef) bool { return t.Name == "attr" })
+	}
 	// Modules are offered separately, see Modules.
 	for _, m := range bundledModules {
 		known[m.Name] = true
@@ -241,13 +246,21 @@ func (provider) SemanticRules(dialect string, kind filekind.Kind) builtins.Seman
 	return rules
 }
 
-// Modules preserves the modules the bundled server has always suggested in
-// every file. Hosts differ in which of them they predeclare.
-func (provider) Modules(dialect string, kind filekind.Kind) []builtins.TypeDef {
+// Modules adds Bazel's attr namespace only in .bzl files.
+func (p provider) Modules(dialect string, kind filekind.Kind) []builtins.TypeDef {
 	if strings.EqualFold(dialect, "bazel") && kind == filekind.KindScl {
 		return nil
 	}
-	return (builtins.Builtins{Types: bundledModules}).Clone().Types
+	modules := (builtins.Builtins{Types: bundledModules}).Clone().Types
+	if strings.EqualFold(dialect, "bazel") && kind == filekind.KindBzl {
+		source, _ := p.ChainProvider.Builtins("bazel", kind)
+		for _, t := range source.Types {
+			if t.Name == "attr" {
+				modules = append(modules, t)
+			}
+		}
+	}
+	return modules
 }
 
 var bundledModules = []builtins.TypeDef{

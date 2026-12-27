@@ -104,6 +104,41 @@ func TestBzlPredeclaredNamesAreOffered(t *testing.T) {
 	}
 }
 
+func TestBazelAPIMetadata(t *testing.T) {
+	p := NewProvider()
+	module, err := p.Builtins("bazel", filekind.KindMODULE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"flag_alias", "use_extension", "bazel_dep"} {
+		i := slices.IndexFunc(module.Functions, func(f builtins.Signature) bool { return f.Name == name })
+		if i < 0 || module.Functions[i].Doc == "" || len(module.Functions[i].Params) == 0 {
+			t.Errorf("missing module API for %s", name)
+		} else if name == "bazel_dep" && !slices.ContainsFunc(module.Functions[i].Params, func(p builtins.Param) bool {
+			return p.Name == "repo_name" && p.Type == "string | None" && !p.Required
+		}) {
+			t.Error("bazel_dep must accept None for repo_name")
+		}
+	}
+	modules := p.(builtins.ModuleProvider)
+	for _, kind := range bazelKinds {
+		found := false
+		for _, m := range modules.Modules("bazel", kind) {
+			if m.Name == "attr" {
+				found = true
+				if !slices.ContainsFunc(m.Methods, func(f builtins.Signature) bool {
+					return f.Name == "label_list_dict" && f.Doc != "" && len(f.Params) > 0
+				}) {
+					t.Error("missing attr.label_list_dict metadata")
+				}
+			}
+		}
+		if found != (kind == filekind.KindBzl) {
+			t.Errorf("attr in %s = %v", kind, found)
+		}
+	}
+}
+
 func TestBazelHostDocumentationWinsOverCore(t *testing.T) {
 	got, err := NewProvider().Builtins("bazel", filekind.KindBUILD)
 	if err != nil {

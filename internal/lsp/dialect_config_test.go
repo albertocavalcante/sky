@@ -250,6 +250,37 @@ func TestDialectConfigReachesEveryFeature(t *testing.T) {
 	}
 }
 
+func TestBazelAPIFollowsProjectDialect(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "MODULE.bazel", "")
+	createTestFile(t, base, "cell/.buckconfig", "")
+	createTestFile(t, base, "cell/nested/REPO.bazel", "")
+	createTestFile(t, base, "mixed/.buckconfig", "")
+	createTestFile(t, base, "mixed/MODULE.bazel", "")
+	createTestFile(t, base, "mixed/sky.toml", buck2Table)
+	s, _ := projectServer(t)
+	s.rootURI = pathToURI(base)
+	for _, tc := range []struct {
+		path  string
+		bazel bool
+	}{
+		{"defs.bzl", true},
+		{"cell/defs.bzl", false},
+		{"cell/nested/defs.bzl", true},
+		{"mixed/defs.bzl", false},
+	} {
+		uri := pathToURI(filepath.Join(base, tc.path))
+		got := labels(complete(t, s, uri, "attr."))
+		if slices.Contains(got, "label_list_dict") != tc.bazel {
+			t.Errorf("%s: attr completion = %v", tc.path, got)
+		}
+		if hover := hoverAt(t, s, uri, "rule()", 0, 1); strings.Contains(hover, "implementation") != tc.bazel {
+			t.Errorf("%s: rule hover = %q", tc.path, hover)
+		}
+	}
+}
+
 // A quick fix does not add a Bazel load to a file of Buck2.
 func TestDialectConfigQuickFix(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
