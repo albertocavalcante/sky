@@ -38,6 +38,12 @@ func (Provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 		env.Syntax = bazelSyntax[kind]
 		// Lexer.java, line 571 of 9.3.2; also in 7.7.3 and 8.9.0.
 		env.Syntax.ReservesAssert = true
+		// Bazel accepts octal escapes \200-\377 unless stringLiteralsAreAsciiOnly
+		// is set, which only .scl files do: Lexer.java:389-394 and
+		// BzlCompileFunction.java:211 of bazelbuild/bazel at 9.4.0.
+		if kind != filekind.KindScl {
+			env.Escapes = builtins.BazelEscapes
+		}
 		env.MissingCore = slices.Clone(bazelMissingCore)
 	case "buck2":
 		env, ok = buck2Environments[kind]

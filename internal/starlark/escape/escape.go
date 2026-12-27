@@ -5,6 +5,11 @@
 // to "\xff" and "\200" to "\377" in strings, not only in bytes: see escape and
 // escape_bytes in starlark-rust/starlark_syntax/src/lexer.rs of facebook/buck2 at
 // 588f3e828a606321a670492562b4f4c7697f2201.
+//
+// Bazel accepts non-ASCII octal escapes "\200" to "\377" in string literals when
+// stringLiteralsAreAsciiOnly is false (all Bazel file kinds except .scl): see
+// escapedStringLiteral in src/main/java/net/starlark/java/syntax/Lexer.java and
+// BzlCompileFunction.java of bazelbuild/bazel at 9.4.0.
 package escape
 
 import (
@@ -17,11 +22,23 @@ import (
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 )
 
-// Mask returns src with a mark for the backslash of each escape that only Buck2
-// accepts, so that go.starlark.net can parse it. Positions stay the same, but the
-// values of these strings do not. Without such an escape it returns src itself.
-// Unmask needs the mark, a control character that src does not have.
-func Mask(src []byte) (masked []byte, mark byte) {
+// Rules selects which host's extra string escapes [Mask] hides from go.starlark.net.
+type Rules int
+
+const (
+	// Buck2 accepts unknown escapes such as "\d", "\x80" to "\xff", and "\200"
+	// to "\377" in strings, and unknown escapes in bytes.
+	Buck2 Rules = iota
+	// Bazel accepts non-ASCII octal escapes "\200" to "\377" in strings.
+	Bazel
+)
+
+// Mask returns src with a mark for the backslash of each escape that the host
+// selected by rules accepts beyond go.starlark.net, so that go.starlark.net can
+// parse it. Positions stay the same, but the values of these strings do not.
+// Without such an escape it returns src itself. Unmask needs the mark, a control
+// character that src does not have.
+func Mask(src []byte, rules Rules) (masked []byte, mark byte) {
 	if !bytes.Contains(src, []byte(`\`)) {
 		return src, 0
 	}
@@ -41,7 +58,7 @@ func Mask(src []byte) (masked []byte, mark byte) {
 			if text[i] != '\\' {
 				continue
 			}
-			if onlyBuck2(text[i+1:], token.Kind == syntax.KindBytes) {
+			if maskEscape(text[i+1:], token.Kind == syntax.KindBytes, rules) {
 				if &out[0] == &src[0] {
 					out = bytes.Clone(src)
 				}
@@ -76,23 +93,44 @@ func Unmask(message string, mark byte) string {
 	return strings.NewReplacer(`\\`, `\\`, string(rune(mark)), `\`, quoted, `\`).Replace(message)
 }
 
+// maskEscape reports whether the host selected by rules accepts an escape that
+// go.starlark.net rejects. s starts behind its backslash and is not empty.
+func maskEscape(s string, isBytes bool, rules Rules) bool {
+	switch rules {
+	case Bazel:
+		return !isBytes && isNonASCIIOctal(s)
+	case Buck2:
+		return onlyBuck2(s, isBytes)
+	default:
+		return false
+	}
+}
+
+// isNonASCIIOctal reports whether s begins with a valid octal escape in \200-\377.
+func isNonASCIIOctal(s string) bool {
+	digits := ""
+	for len(digits) < 3 && len(digits) < len(s) && '0' <= s[len(digits)] && s[len(digits)] <= '7' {
+		digits = s[:len(digits)+1]
+	}
+	if digits == "" {
+		return false
+	}
+	n, err := strconv.ParseUint(digits, 8, 8)
+	return err == nil && n >= 0x80
+}
+
 // onlyBuck2 reports whether only Buck2 accepts an escape. s starts behind its
 // backslash and is not empty.
 func onlyBuck2(s string, isBytes bool) bool {
-	digits, base := "", 16
 	switch c := s[0]; {
 	case strings.IndexByte("abfnrtvuU\\'\"\r\n", c) >= 0:
 		return false // The same in both, or an error in both.
 	case c == 'x':
-		digits = s[1:min(3, len(s))]
+		n, err := strconv.ParseUint(s[1:min(3, len(s))], 16, 8)
+		return err == nil && n >= 0x80 && !isBytes
 	case '0' <= c && c <= '7':
-		base = 8
-		for len(digits) < 3 && len(digits) < len(s) && '0' <= s[len(digits)] && s[len(digits)] <= '7' {
-			digits = s[:len(digits)+1]
-		}
+		return !isBytes && isNonASCIIOctal(s)
 	default:
 		return true
 	}
-	n, err := strconv.ParseUint(digits, base, 8)
-	return err == nil && n >= 0x80 && !isBytes
 }

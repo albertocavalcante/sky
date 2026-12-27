@@ -82,8 +82,18 @@ func TestRun_BazelFileSyntax(t *testing.T) {
 		{"a.bzl", load + "def g():\n    return _x\n\nload(\"//:c.bzl\", \"c\")\nload(\"//:d.bzl\", \"d\")\n", []string{"5" + rejected, "6" + rejected}},
 		{"a.bzl", def + "f2 = lambda *a, **k: f(*a, **k)\n", nil},
 		{"a.bzl", bytesLit, []string{"1" + rejected}},
+		{"a.bzl", "x = \"\\200\\377\"\n", nil},
+		{"a.bzl", "x = \"\\400\"\n", []string{"1:parse-error"}},
+		{"a.bzl", "x = \"\\x80\"\n", []string{"1:parse-error"}},
+		{"a.bzl", "x = \"\\d\"\n", []string{"1:parse-error"}},
+		{"BUILD", "x = \"\\200\\377\"\n", nil},
+		{"MODULE.bazel", "x = \"\\200\\377\"\n", nil},
+		{"WORKSPACE", "x = \"\\200\\377\"\n", nil},
+		{"REPO.bazel", "x = \"\\200\\377\"\n", nil},
+		{"VENDOR.bazel", "x = \"\\200\\377\"\n", nil},
 		{"a.scl", lateLoad, []string{"2" + rejected}},
 		{"a.scl", bytesLit, []string{"1" + rejected}},
+		{"a.scl", "x = \"\\200\"\n", []string{"1:parse-error"}},
 		// Buck2 .bzl files, which have all three, are checked as Bazel's,
 		// so these are warnings like any other name the host may bind.
 		{"a.bzl", "x = [bytes(\"a\"), chr(65), ord(\"a\")]\n", []string{"1:unknown-name", "1:unknown-name", "1:unknown-name"}},
@@ -91,6 +101,7 @@ func TestRun_BazelFileSyntax(t *testing.T) {
 
 		// Other files keep what go.starlark.net accepts.
 		{"a.star", lateLoad + "y = [b\"abc\", bytes(\"a\"), chr(65), ord(\"a\")]\n", nil},
+		{"a.star", "x = \"\\200\"\n", []string{"1:parse-error"}},
 		{"a.bzl", ifStmt, []string{"1:resolve-error"}},
 		{"a.star", forStmt, []string{"1:resolve-error"}},
 		{"a.star", def + "f2 = lambda: 1\nprint(*[1], **{\"sep\": \"a\"})\n", nil},

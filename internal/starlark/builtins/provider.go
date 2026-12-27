@@ -265,9 +265,9 @@ type Environment struct {
 	// bind. Callers treat the slice as read-only.
 	MissingCore []string
 
-	// Buck2Escapes says that string literals may have the escapes that only
-	// Buck2 accepts, such as "\d" and "\x85". See package escape.
-	Buck2Escapes bool
+	// Escapes says which host-specific escapes string literals may have beyond
+	// what go.starlark.net accepts. See package escape.
+	Escapes EscapeSyntax
 
 	// FStrings accepts f-strings such as f"{name}.o". Extension, not in the
 	// Starlark spec: proposed in https://github.com/bazelbuild/starlark/pull/365;
@@ -281,6 +281,21 @@ type Environment struct {
 	// rejects them.
 	Types TypeSyntax
 }
+
+// EscapeSyntax says which extra escapes in string literals a host accepts
+// beyond go.starlark.net. See package escape.
+type EscapeSyntax int
+
+const (
+	// StandardEscapes accepts only the escapes of go.starlark.net.
+	StandardEscapes EscapeSyntax = iota
+	// BazelEscapes also accepts non-ASCII octal escapes "\200" to "\377" in
+	// string literals.
+	BazelEscapes
+	// Buck2Escapes also accepts non-ASCII hex escapes "\x80" to "\xff" in
+	// string literals and unknown escapes such as "\d" in strings and bytes.
+	Buck2Escapes
+)
 
 // TypeSyntax says which type annotations, such as "x: int", a host accepts. Extension,
 // not in the Starlark spec: see package annotation.
