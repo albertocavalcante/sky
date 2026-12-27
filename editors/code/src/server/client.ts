@@ -41,7 +41,7 @@ export function createServer(
         { scheme: "untitled", language: "starlark" },
       ],
       initializationOptions: { starlarkFileContents: true },
-      synchronize: { fileEvents: ctx.fileWatcher },
+      synchronize: { fileEvents: [ctx.fileWatcher, ctx.directoryDeleteWatcher] },
       traceOutputChannel: ctx.outputChannel,
     }),
   });
