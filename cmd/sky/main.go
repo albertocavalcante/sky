@@ -358,7 +358,30 @@ func runPluginInstall(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	writef(stdout, "installed %s (%s)\n", terminalCell(plugin.Name), terminalCell(plugin.Version))
+	if *path != "" {
+		metaCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		metadata, metaErr := (plugins.Runner{}).Metadata(metaCtx, plugin)
+		cancel()
+		if metaErr == nil {
+			version := plugin.Version
+			if version == "" {
+				version = metadata.Version
+			}
+			description := metadata.Summary
+			if version != plugin.Version || description != plugin.Description {
+				if updated, updateErr := store.UpdatePluginMetadata(plugin.Name, plugin.InstalledAt, version, description); updateErr == nil && updated {
+					plugin.Version = version
+					plugin.Description = description
+				}
+			}
+		}
+	}
+
+	if plugin.Version != "" {
+		writef(stdout, "installed %s (%s)\n", terminalCell(plugin.Name), terminalCell(plugin.Version))
+	} else {
+		writef(stdout, "installed %s\n", terminalCell(plugin.Name))
+	}
 	return 0
 }
 

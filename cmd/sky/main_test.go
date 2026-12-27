@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/cmd/skylint"
+	"github.com/albertocavalcante/sky/internal/plugins"
 )
 
 func TestPluginSubcommandHelp(t *testing.T) {
@@ -310,5 +311,70 @@ func TestMarketplaceSearchWarnsAboutUnavailableSource(t *testing.T) {
 	}
 	if code := run([]string{"plugin", "search", "demo"}, &out, &stderr); code != 0 || !strings.Contains(out.String(), "demo") || !strings.Contains(stderr.String(), "warning") || !strings.Contains(stderr.String(), "bad") {
 		t.Fatalf("search: code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
+	}
+}
+
+func TestPluginInstallPathRecordsMetadata(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell executable fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("SKY_CONFIG_DIR", filepath.Join(dir, "config"))
+
+	good := filepath.Join(dir, "hello")
+	script := "#!/bin/sh\nif [ \"$SKY_PLUGIN_MODE\" = \"metadata\" ]; then\n  printf '%s\\n' '{\"api_version\":1,\"name\":\"hello\",\"version\":\"1.2.3\",\"summary\":\"Greets users\"}'\nfi\n"
+	if err := os.WriteFile(good, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, stderr bytes.Buffer
+	if code := run([]string{"plugin", "install", "--path", good, "hello"}, &out, &stderr); code != 0 {
+		t.Fatalf("install: code=%d stderr=%q", code, stderr.String())
+	}
+	if got := strings.TrimSpace(out.String()); got != "installed hello (1.2.3)" {
+		t.Fatalf("stdout = %q, want %q", got, "installed hello (1.2.3)")
+	}
+	store, err := plugins.DefaultStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := store.FindPlugin("hello")
+	if err != nil || p == nil {
+		t.Fatalf("FindPlugin: p=%v err=%v", p, err)
+	}
+	if p.Version != "1.2.3" || p.Description != "Greets users" {
+		t.Fatalf("stored plugin = %+v, want version=1.2.3 description=%q", p, "Greets users")
+	}
+
+	// Explicit --version overrides metadata version while keeping metadata summary.
+	out.Reset()
+	stderr.Reset()
+	if code := run([]string{"plugin", "install", "--path", good, "--version", "9.9.9", "hello"}, &out, &stderr); code != 0 {
+		t.Fatalf("install with --version: code=%d stderr=%q", code, stderr.String())
+	}
+	if got := strings.TrimSpace(out.String()); got != "installed hello (9.9.9)" {
+		t.Fatalf("stdout = %q, want %q", got, "installed hello (9.9.9)")
+	}
+	p, err = store.FindPlugin("hello")
+	if err != nil || p == nil || p.Version != "9.9.9" || p.Description != "Greets users" {
+		t.Fatalf("stored plugin = %+v, want version=9.9.9 description=%q", p, "Greets users")
+	}
+
+	// Failing metadata call still installs cleanly without printing empty parentheses.
+	bad := filepath.Join(dir, "broken")
+	if err := os.WriteFile(bad, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	stderr.Reset()
+	if code := run([]string{"plugin", "install", "--path", bad, "broken"}, &out, &stderr); code != 0 {
+		t.Fatalf("install failing metadata: code=%d stderr=%q", code, stderr.String())
+	}
+	if got := strings.TrimSpace(out.String()); got != "installed broken" {
+		t.Fatalf("stdout = %q, want %q (no empty parentheses)", got, "installed broken")
+	}
+	p, err = store.FindPlugin("broken")
+	if err != nil || p == nil || p.Version != "" || p.Description != "" {
+		t.Fatalf("stored broken plugin = %+v, want empty version and description", p)
 	}
 }
