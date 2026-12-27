@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Hover** keeps showing help for a function in the current file while
+  you finish a call or fix a syntax error elsewhere in the file.
+
 - **Completion** offers public names inside `load()` symbol strings.
   Choosing a name preserves aliases and quotes and uses unsaved edits in
   the loaded file.

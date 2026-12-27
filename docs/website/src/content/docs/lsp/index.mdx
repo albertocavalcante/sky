@@ -208,7 +208,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 
 | Method | Support |
 |--------|---------|
-| `textDocument/hover` | Functions, globals and local bindings in the current file, builtins and dialect names |
+| `textDocument/hover` | Functions, globals and local bindings in the current file, builtins and dialect names. See [hover while editing](#hover-while-editing). |
 | `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters, loaded names, [symbols inside load strings](#load-symbols) and [keyword arguments](#keyword-arguments). A name is offered once, as the innermost binding |
 | `textDocument/definition` | Same-file bindings, loaded symbols and [local load paths](#workspace-folders) within the workspace |
 | `textDocument/documentSymbol` | Functions and top-level assignments |
@@ -222,6 +222,24 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | `textDocument/signatureHelp` | Parameter hints for builtins, local functions and [directly loaded functions](#loaded-functions). Default values are shown as in hover, cut at 80 Unicode characters. The active parameter follows keyword arguments, `*args`, `**kwargs`, a bare `*` and the `/` of a dialect file; when none applies it is sent as `null` to clients that announce `noActiveParameterSupport`, and otherwise as an index past the last parameter. A name that the file binds in another way (parameter, local, loop target, assignment), or binds twice in one scope, shows nothing. A method call shows a signature only for the rules of `native` or a bundled module method that has parameter data. Bazel-internal attributes (`$`, `:`) are not listed |
 | `textDocument/codeAction` | Quick fixes for lint findings with available replacements |
 | `workspace/symbol` | Search declarations in indexed workspace files (see [Workspace folders](#workspace-folders)). An empty query lists the first 1000 |
+
+### Hover while editing
+
+Hover over `brew` on the last line to see its parameters and documentation
+while the call is still open.
+
+```python
+def brew(flavor, size = 1):
+    """Prepare a drink."""
+    return flavor
+
+cup = brew(
+```
+
+A syntax error on a later line can leave the same help available.
+When the file fails to parse, Sky only shows help if it can trace the name
+to one intact top-level function in the current buffer. It skips uncertain
+names, including names that might shadow a builtin.
 
 ### Load symbols
 

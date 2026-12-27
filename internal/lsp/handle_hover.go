@@ -8,6 +8,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/albertocavalcante/starlark-cst-go/ast"
+	"github.com/albertocavalcante/starlark-cst-go/parser"
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
+	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/mdfence"
@@ -44,7 +48,11 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 
 	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
-		// An incomplete buffer can hide a local binding that shadows a builtin.
+		// An incomplete buffer can hide a binding that shadows a builtin.
+		// Only offer help for a function we can still resolve in this buffer.
+		if hover := s.recoveredFunctionHover(doc, path, word, p.Position); hover != nil {
+			return hover, nil
+		}
 		return nil, nil
 	}
 
@@ -111,6 +119,56 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 	}
 
 	return markdownHover(markdown, *occurrence), nil
+}
+
+// recoveredFunctionHover uses the error-tolerant tree for binding identity,
+// then asks the normal documentation parser to validate just that declaration.
+func (s *Server) recoveredFunctionHover(doc *Document, path, word string, pos protocol.Position) *protocol.Hover {
+	src := withoutBOM(doc.Content)
+	bom := len(doc.Content) - len(src)
+	offset := positionToOffset(doc.Content, int(pos.Line), int(pos.Character))
+	start := len(strings.TrimRightFunc(doc.Content[:offset], isIdentRune))
+	if start < bom {
+		return nil
+	}
+	lines := doc.lineIndex()
+	occurrence := protocol.Range{Start: lines.position(start), End: lines.position(start + len(word))}
+	if pos.Character > occurrence.End.Character {
+		return nil
+	}
+
+	source := []byte(src)
+	tree := parser.ParseFile(source)
+	file, ok := ast.AsFile(tree.Root())
+	if !ok {
+		return nil
+	}
+	model := hir.New(file, "", s.hostFor(doc.URI))
+	sym, ok := model.SymbolAt(syntax.Span{Start: start - bom, End: start - bom + len(word)})
+	if !ok || sym.Kind != hir.SymbolFunction || sym.Name != word {
+		return nil
+	}
+	defs := model.Definitions(sym)
+	if len(defs) != 1 {
+		return nil
+	}
+	for _, stmt := range file.Statements() {
+		def, ok := stmt.Def()
+		if !ok || def.NameSpan() != defs[0].Span {
+			continue
+		}
+		// The def node covers the header. Its enclosing statement also
+		// contains the suite, including the docstring.
+		span := stmt.Node().Span()
+		mod, err := docgen.ExtractFile(path, source[span.Start:span.End], docgen.Options{
+			IncludePrivate: true, Types: s.checkerFor(path).Types(),
+		})
+		if err != nil || len(mod.Functions) != 1 || mod.Functions[0].Name != word {
+			return nil
+		}
+		return markdownHover(formatFunctionHover(mod.Functions[0]), occurrence)
+	}
+	return nil
 }
 
 // dialectNote explains builtin help in files that Bazel and Buck2 name
