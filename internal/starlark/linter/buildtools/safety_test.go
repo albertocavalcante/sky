@@ -3,6 +3,7 @@ package buildtools
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -336,25 +337,29 @@ func TestFixDoesNotReformatStatementsBetweenChanges(t *testing.T) {
 }
 
 // Review finding 7: cost grew quadratically with the number of findings.
-// The work is checked by counting parses and fix computations, which do
-// not depend on the machine; the wall-clock bound only catches a gross
-// regression, leaves room for a busy machine under the race detector, and is
-// skipped with -short.
+// The work is checked by counting parses and fix computations, which do not
+// depend on the machine, and by comparing the scaling of many small inputs
+// against one large input of the same total size. Both sides share any host
+// load, so a busy machine does not trip a fixed wall-clock limit while a
+// quadratic regression still stands out.
 func TestManyFindingsStayFast(t *testing.T) {
-	var b strings.Builder
-	for i := 0; i < 5000; i++ {
-		fmt.Fprintf(&b, "cc_library(name = \"l%d\")\n\n", i)
+	buildInput := func(n int) []byte {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, "cc_library(name = \"l%d\")\n\n", i)
+		}
+		return []byte(b.String())
 	}
+
 	rules := AllRules()
 	registry := linter.NewRegistry()
 	if err := registry.Register(rules...); err != nil {
 		t.Fatal(err)
 	}
 	d := linter.NewDriver(registry)
+
 	before := opCounts()
-	start := time.Now()
-	findings, err := d.RunContent("BUILD", []byte(b.String()))
-	elapsed := time.Since(start)
+	findings, err := d.RunContent("BUILD", buildInput(5000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,9 +375,62 @@ func TestManyFindingsStayFast(t *testing.T) {
 	if ops.fixes > 5 {
 		t.Errorf("%d fix computations for 5,000 findings with one shared fix", ops.fixes)
 	}
-	if !testing.Short() && elapsed > 2*time.Minute {
-		t.Errorf("5,000 findings took %v", elapsed)
+	if testing.Short() {
+		return
 	}
+
+	checkLinearLint(t, 200, func(n int) func() {
+		src := buildInput(n)
+		return func() {
+			got, err := d.RunContent("BUILD", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) < n {
+				t.Fatalf("findings = %d, want at least %d", len(got), n)
+			}
+		}
+	})
+}
+
+// checkLinearLint compares running factor small inputs against one input of
+// size factor*small. Linear work takes roughly the same time on both sides
+// (ratio ~1); quadratic work takes roughly factor times as long.
+func checkLinearLint(t *testing.T, small int, prepare func(n int) func()) {
+	t.Helper()
+	const (
+		factor    = 10
+		maxRatio  = 4
+		minRounds = 3
+		maxRounds = 10
+		budget    = 30 * time.Second
+	)
+	workSmall, workLarge := prepare(small), prepare(factor*small)
+	smallTime, largeTime := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	var ratio float64
+	begin := time.Now()
+	for round := 1; round <= maxRounds; round++ {
+		start := time.Now()
+		for range factor {
+			workSmall()
+		}
+		smallTime = min(smallTime, time.Since(start))
+		start = time.Now()
+		workLarge()
+		largeTime = min(largeTime, time.Since(start))
+		ratio = float64(largeTime) / float64(smallTime)
+		if round < minRounds {
+			continue
+		}
+		if ratio <= maxRatio {
+			return
+		}
+		if time.Since(begin) > budget {
+			break
+		}
+	}
+	t.Errorf("%d inputs of size %d took %v, one of size %d took %v: %.1f times as long, want at most %d",
+		factor, small, smallTime, factor*small, largeTime, ratio, maxRatio)
 }
 
 // Follow-up review E: a check that edits a name in place, without touching
