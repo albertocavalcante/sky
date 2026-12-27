@@ -66,8 +66,48 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 			Description: "Unused local binding",
 		},
 	}
-	if slices.ContainsFunc(result.Diagnostics, func(d checker.Diagnostic) bool { return d.Code == "invalid-type" }) {
-		rules = append(rules, sarif.Rule{ID: "invalid-type", Description: "Type annotation that the file's host does not accept"})
+	optionalRules := []sarif.Rule{
+		{
+			ID:          "invalid-type",
+			Description: "Type annotation that the file's host does not accept",
+		},
+		{
+			ID:          "attr-executable-missing-cfg",
+			Description: "Executable attr.label missing mandatory cfg parameter",
+		},
+		{
+			ID:          "duplicate-label-in-list",
+			Description: "Duplicate label in a Bazel label_list attribute",
+		},
+		{
+			ID:          "rule-attr-accessor-mismatch",
+			Description: "Rule attribute accessed through an incompatible ctx accessor",
+		},
+		{
+			ID:          "rule-unknown-attr",
+			Description: "Access to an undeclared Bazel rule or repository_rule attribute",
+		},
+		{
+			ID:          "run-executable-is-target",
+			Description: "ctx.actions.run executable passed a Target from ctx.attr instead of a File or FilesToRunProvider",
+		},
+		{
+			ID:          "ctx-repo-ctx-confusion",
+			Description: "Build rule ctx and repository_ctx APIs mixed",
+		},
+		{
+			ID:          "provider-unknown-field",
+			Description: "Unknown field on a closed-schema Bazel provider",
+		},
+		{
+			ID:          "callback-signature-mismatch",
+			Description: "Bazel callback implementation has an incompatible parameter signature",
+		},
+	}
+	for _, rule := range optionalRules {
+		if slices.ContainsFunc(result.Diagnostics, func(d checker.Diagnostic) bool { return d.Code == rule.ID }) {
+			rules = append(rules, rule)
+		}
 	}
 	for i := range rules {
 		rules[i].HelpURI = "https://albertocavalcante.github.io/sky/tools/skycheck/"

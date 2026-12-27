@@ -31,6 +31,14 @@ func OptionsFor(p builtins.EnvironmentProvider, dialectName string, kind filekin
 	if !known {
 		return opts
 	}
+	if dialectName == "bazel" {
+		switch kind {
+		case filekind.KindBzl, filekind.KindBzlmod:
+			opts.BazelContracts = BazelContractsBzl
+		case filekind.KindBUILD:
+			opts.BazelContracts = BazelContractsBUILD
+		}
+	}
 	opts.Files = env.Describe(dialectName, kind)
 	return opts.WithEnvironment(env)
 }

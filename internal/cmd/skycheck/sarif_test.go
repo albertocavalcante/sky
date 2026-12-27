@@ -403,3 +403,54 @@ func TestSARIFBOMFirstLineColumns(t *testing.T) {
 		t.Fatalf("results=%v", got.results)
 	}
 }
+
+func TestSARIFBazelContractRulesRegistered(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"MODULE.bazel": `module(name = "demo")` + "\n",
+		"BUILD.bazel":  `filegroup(name = "fg", srcs = [":a.txt", "a.txt"])` + "\n",
+		"defs.bzl": `
+MyInfo = provider(fields = ["a"])
+
+def _bad_sig():
+    return []
+
+def _impl(ctx):
+    out = ctx.actions.declare_file("out")
+    ctx.actions.run(executable = ctx.attr.tool, outputs = [out])
+    ctx.download(url = "https://example.com", output = "x")
+    _ = MyInfo(unknown_kw = 1)
+    return [ctx.file.tool, ctx.attr.missing]
+
+r_bad = rule(implementation = _bad_sig)
+r = rule(
+    implementation = _impl,
+    attrs = {"tool": attr.label(executable = True)},
+)
+`,
+	})
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--format=sarif", "--sarif-root=" + root, filepath.Join(root, "BUILD.bazel"), filepath.Join(root, "defs.bzl")}, nil, &out, &stderr)
+	if code != exitError {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	wantRuleIDs := []string{
+		"attr-executable-missing-cfg",
+		"duplicate-label-in-list",
+		"rule-attr-accessor-mismatch",
+		"rule-unknown-attr",
+		"run-executable-is-target",
+		"ctx-repo-ctx-confusion",
+		"provider-unknown-field",
+		"callback-signature-mismatch",
+	}
+	text := out.String()
+	for _, id := range wantRuleIDs {
+		if !strings.Contains(text, `"ruleId": "`+id+`"`) {
+			t.Errorf("SARIF lacks result ruleId %q:\n%s", id, text)
+		}
+		if !strings.Contains(text, `"id": "`+id+`"`) {
+			t.Errorf("SARIF lacks tool driver rule definition %q:\n%s", id, text)
+		}
+	}
+}
