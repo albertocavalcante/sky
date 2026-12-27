@@ -15,7 +15,7 @@ import (
 // Only the root defines cells. An importing cell can override inherited aliases.
 // https://buck2.build/docs/concepts/buckconfig/#cells
 func (provider) MappedLoads(dialect, workspace, from string) func(string) string {
-	lookup := buckCells(dialect, workspace, from)
+	lookup := buckCells(dialect, workspace, from, importerAliases)
 	if lookup == nil {
 		return nil
 	}
@@ -46,9 +46,34 @@ func buckLabel(label string) (name, pkg, leaf string, ok bool) {
 	return name, filepath.FromSlash(pkg), filepath.FromSlash(leaf), true
 }
 
+// ImplicitSource resolves Buck2's prelude through the root aliases, even
+// when the importing cell overrides the same name for explicit loads.
+// https://github.com/meta/buck2/blob/1bcce3f0aa0bb54131e76c282b3aed7026f757ac/app/buck2_interpreter/src/prelude_path.rs#L41-L52
+func (provider) ImplicitSource(dialect, workspace, from, name string) string {
+	if strings.HasPrefix(name, "_") {
+		return ""
+	}
+	lookup := buckCells(dialect, workspace, from, preludeAliases)
+	if lookup == nil {
+		return ""
+	}
+	cell := lookup("prelude", ".")
+	if cell == "" {
+		return ""
+	}
+	return filepath.Join(workspace, cell, "prelude.bzl")
+}
+
+type buckAliasScope uint8
+
+const (
+	importerAliases buckAliasScope = iota
+	preludeAliases
+)
+
 // buckCells resolves a caller's alias and verifies that a directory stays
 // in the selected cell. It returns the cell root relative to the workspace.
-func buckCells(dialect, workspace, from string) func(name, dir string) string {
+func buckCells(dialect, workspace, from string, scope buckAliasScope) func(name, dir string) string {
 	if !strings.EqualFold(dialect, "buck2") || !filepath.IsAbs(workspace) {
 		return nil
 	}
@@ -147,8 +172,10 @@ func buckCells(dialect, workspace, from string) func(name, dir string) string {
 		if !ok {
 			return nil
 		}
-		for k, v := range local.aliases {
-			cfg.aliases[k] = v
+		if scope == importerAliases {
+			for k, v := range local.aliases {
+				cfg.aliases[k] = v
+			}
 		}
 	}
 	for alias, target := range cfg.aliases {
@@ -161,7 +188,10 @@ func buckCells(dialect, workspace, from string) func(name, dir string) string {
 			name = alias
 		}
 		cell, ok := cfg.cells[name]
-		if !ok || !dirs[cell] {
+		// Build files in the prelude cell receive its globals. Its own
+		// extension modules cannot implicitly depend on the prelude.
+		// https://github.com/meta/buck2/blob/1bcce3f0aa0bb54131e76c282b3aed7026f757ac/prelude/prelude.bzl#L28-L29
+		if !ok || !dirs[cell] || scope == preludeAliases && cell == importer && filepath.Ext(from) == ".bzl" {
 			return ""
 		}
 		candidate := filepath.Join(cell, dir)
@@ -241,7 +271,7 @@ func (provider) TargetFiles(dialect, workspace, from, literal string) ([]string,
 			return nil, "", ""
 		}
 	}
-	lookup := buckCells(dialect, workspace, from)
+	lookup := buckCells(dialect, workspace, from, importerAliases)
 	if lookup == nil {
 		return nil, "", ""
 	}

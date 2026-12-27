@@ -393,6 +393,13 @@ type MappedLoadProvider interface {
 	MappedLoads(dialect, workspace, from string) func(module string) string
 }
 
+// ImplicitSourceProvider optionally locates a source file for an unbound
+// identifier. Return an absolute candidate under the workspace, or "".
+// The editor still checks the file for a unique direct declaration.
+type ImplicitSourceProvider interface {
+	ImplicitSource(dialect, workspace, from, name string) string
+}
+
 // TargetProvider optionally maps a literal to an ordered list of absolute
 // package files and a named source call. An empty list declines navigation.
 // The editor selects the first available file, including open documents.

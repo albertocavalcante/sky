@@ -324,6 +324,22 @@ component. A list with an unsupported filename or more than 32 entries
 disables target navigation for that cell. Sky skips paths through symlinks,
 ambiguous open buffers and build files larger than 4 MiB on disk.
 
+### Find a Buck2 prelude definition
+
+If your project maps `prelude` to a local cell, use **Go to Definition**
+on a name such as `welcome` in `welcome()`. Sky looks for a public function
+or assignment in `prelude.bzl` at the root of that cell. It uses the
+[project root’s mapping](https://github.com/meta/buck2/blob/1bcce3f0aa0bb54131e76c282b3aed7026f757ac/app/buck2_interpreter/src/prelude_path.rs#L41-L52).
+An importing cell’s alias override can redirect explicit loads and
+target labels. It does not choose the implicit prelude.
+
+Local bindings and explicit imports take priority. Unsaved changes in the
+prelude take priority over its saved text. Sky skips private names beginning
+with an underscore and ambiguous declarations. Inside the prelude cell,
+a `BUCK` file can use these globals, while a `.bzl` helper needs an explicit
+binding. Sky does not run the prelude, follow re-exports or expand generated
+symbols.
+
 ## Diagnostics
 
 skyls reports three groups of diagnostics. The source and code of each one say

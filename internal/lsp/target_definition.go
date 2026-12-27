@@ -48,6 +48,14 @@ func (s *Server) targetDefinition(provider builtins.TargetProvider, from, litera
 	if len(paths) == 0 || keyword == "" || name == "" {
 		return nil, nil
 	}
+	return s.mappedDefinition(root, paths, snap, func(doc *Document, path string) *protocol.Location {
+		return s.namedCall(doc, path, keyword, name)
+	})
+}
+
+// mappedDefinition reads a provider's candidates in order. An open buffer
+// shadows disk even if it no longer parses or declares the expected name.
+func (s *Server) mappedDefinition(root string, paths []string, snap *definitionSnapshot, locate func(*Document, string) *protocol.Location) (any, error) {
 	snap.mapped = true
 	for i, path := range paths {
 		rel, ok := mappedRelative(root, path)
@@ -60,7 +68,7 @@ func (s *Server) targetDefinition(provider builtins.TargetProvider, from, litera
 		}
 		doc := open
 		if doc == nil {
-			source, err := readTarget(root, rel)
+			source, err := readMappedSource(root, rel)
 			if os.IsNotExist(err) {
 				continue
 			}
@@ -69,7 +77,7 @@ func (s *Server) targetDefinition(provider builtins.TargetProvider, from, litera
 			}
 			doc = &Document{URI: pathToURI(path), Content: string(source)}
 		}
-		loc := s.namedCall(doc, path, keyword, name)
+		loc := locate(doc, path)
 		// A newly opened higher priority file can change the destination.
 		for _, prior := range paths[:i] {
 			if s.targetChanged(prior, snap, nil, true) {
@@ -88,10 +96,10 @@ func (s *Server) targetDefinition(provider builtins.TargetProvider, from, litera
 }
 
 func staleTarget() error {
-	return &ResponseError{Code: CodeContentModified, Message: "package changed during target navigation"}
+	return &ResponseError{Code: CodeContentModified, Message: "source changed during navigation"}
 }
 
-func readTarget(root, rel string) ([]byte, error) {
+func readMappedSource(root, rel string) ([]byte, error) {
 	folder, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, err
