@@ -65,17 +65,66 @@ func TestStructFields(t *testing.T) {
 	}
 }
 
+func TestIndexedStructFields(t *testing.T) {
+	s, _ := projectServer(t)
+	root := t.TempDir()
+	createTestFile(t, root, "MODULE.bazel", "")
+	path := filepath.Join(root, "index_result.bzl")
+	fieldChoices(t, s, path, "xs = [struct(taste = \"a\")]\nx = xs[0].|\n", "taste")
+	const def = "cups = [struct(taste='mint', append=1), struct(color='green'), 42]\n"
+	fieldChoices(t, s, path, def+"sample = cups[0].|", "append", "taste")
+	fieldChoices(t, s, path, def+"sample = cups[1].co|", "color")
+	fieldChoices(t, s, path, def+"print(cups[0].t|", "taste")
+	fieldChoices(t, s, path, def+"cups[1].|\nbroken = [", "color")
+	fieldChoices(t, s, path, "def f():\n    "+def+"    return cups[1].|", "color")
+	for _, use := range []string{
+		"cups[2].|", "cups[3].|", "cups[i].|", "cups[-1].|", "cups[0:].|",
+		"cups[0].other.|", "cups[0].c|", "obj.cups[0].|", "cups[0][0].|",
+		"cups[0] = other\ncups[0].|", "alias = cups\nalias[0].|",
+		"alias = cups\nalias.clear()\ncups[0].|", "cups.pop()\ncups[0].|",
+		"mutate(cups)\ncups[1].|", "cups = other\ncups[1].|", "# cups[0].|",
+	} {
+		fieldChoices(t, s, path, def+use)
+	}
+	fieldChoices(t, s, path, "struct = custom\n"+def+"cups[0].|")
+}
+
+func TestIndexedFieldsAfterDialectChange(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	s, _ := projectServer(t)
+	root := t.TempDir()
+	s.rootURI = pathToURI(root)
+	createTestFile(t, root, ".buckconfig", "")
+	path := filepath.Join(root, "defs.bzl")
+	const src = "cups = [struct(taste='mint')]\ncups[0].|"
+	fieldChoices(t, s, path, src, "taste")
+	for _, tc := range []struct {
+		dialect string
+		want    []string
+	}{
+		{"starlark", nil}, {"bazel", []string{"taste"}},
+	} {
+		createTestFile(t, root, "sky.toml", "[dialect]\ndefault = \""+tc.dialect+"\"\n")
+		_, err := lspCall(t, s, "workspace/didChangeWatchedFiles", map[string]any{
+			"changes": []map[string]any{{"uri": pathToURI(filepath.Join(root, "sky.toml")), "type": 2}},
+		})
+		must(t, err)
+		fieldChoices(t, s, path, src, tc.want...)
+	}
+}
+
 func TestStructFieldEdit(t *testing.T) {
 	s, _ := projectServer(t)
 	s.snippetSupport = true
 	root := t.TempDir()
 	createTestFile(t, root, ".buckconfig", "")
 	path := filepath.Join(root, "defs.bzl")
-	const def = "\ufefftea = struct(flavor = \"mint\", strength = 2)\r\n"
+	const def = "\ufefftea = struct(flavor = \"mint\", strength = 2)\r\ncups = [struct(flavor=1)]\r\n"
 	for _, tc := range []struct{ src, want string }{
 		{"cup = tea.f|", "cup = tea.flavor"},
 		{"x = [\"🍵\", tea.fl|vor] # keep", "x = [\"🍵\", tea.flavor] # keep"},
 		{"tea.f|xyz()", "tea.flavor()"},
+		{"x = ['🍵', cups[0].fl|xyz] # keep", "x = ['🍵', cups[0].flavor] # keep"},
 	} {
 		items := fieldChoices(t, s, path, def+tc.src, "flavor")
 		if len(items) != 1 {
@@ -116,6 +165,7 @@ func TestStructFieldHosts(t *testing.T) {
 			want = []string{"flavor"}
 		}
 		fieldChoices(t, s, filepath.Join(root, tc.name), src, want...)
+		fieldChoices(t, s, filepath.Join(root, tc.name), "s = [struct(flavor=1)]\ns[0].|", want...)
 	}
 }
 
@@ -124,19 +174,20 @@ func TestStructFieldRequests(t *testing.T) {
 	root := t.TempDir()
 	createTestFile(t, root, "MODULE.bazel", "")
 	path := filepath.Join(root, "defs.bzl")
-	const src = "s = struct(f=1)\ns.|"
-	req := keywordRequest(t, s, path, src)
-	fieldChoices(t, s, path, "s = struct(g=1)\ns.|", "g")
-	result, err := s.Handle(t.Context(), req)
-	if e, ok := err.(*ResponseError); !ok || e.Code != CodeContentModified || result != nil {
-		t.Errorf("stale request got %v, %v", result, err)
-	}
-	fieldChoices(t, s, path, src, "f")
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	result, err = s.Handle(ctx, keywordRequest(t, s, path, src))
-	if e, ok := err.(*ResponseError); !ok || e.Code != CodeRequestCancelled || result != nil {
-		t.Errorf("cancelled request got %v, %v", result, err)
+	for _, src := range []string{"s = struct(f=1)\ns.|", "s = [struct(f=1)]\ns[0].|"} {
+		req := keywordRequest(t, s, path, src)
+		fieldChoices(t, s, path, strings.Replace(src, "f=1", "g=1", 1), "g")
+		result, err := s.Handle(t.Context(), req)
+		if e, ok := err.(*ResponseError); !ok || e.Code != CodeContentModified || result != nil {
+			t.Errorf("stale request got %v, %v", result, err)
+		}
+		fieldChoices(t, s, path, src, "f")
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		result, err = s.Handle(ctx, keywordRequest(t, s, path, src))
+		if e, ok := err.(*ResponseError); !ok || e.Code != CodeRequestCancelled || result != nil {
+			t.Errorf("cancelled request got %v, %v", result, err)
+		}
 	}
 }
 
@@ -150,6 +201,8 @@ func TestStructFieldProvider(t *testing.T) {
 	s := NewServerWithProvider(nil, fieldProvider{&mockProvider{dialects: []string{"starlark"}}})
 	s.initialized = true
 	path := filepath.Join(t.TempDir(), "example.star")
+	fieldChoices(t, s, path, "s = [record(custom = 1)]\ns[0].|", "custom")
+	fieldChoices(t, s, path, "s = [struct(ignored = 1)]\ns[0].|")
 	fieldChoices(t, s, path, "s = record(custom = 1)\ns.|", "custom")
 	fieldChoices(t, s, path, "s = struct(ignored = 1)\ns.|")
 	fieldChoices(t, s, path, "record = custom\ns = record(ignored = 1)\ns.|")
