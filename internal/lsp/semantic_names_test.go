@@ -1,6 +1,9 @@
 package lsp
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // nameToken returns the only token at a position, with columns in UTF-16.
 func nameToken(t *testing.T, tokens []SemanticToken, line, col uint32) SemanticToken {
@@ -138,11 +141,23 @@ func TestSemanticTokensNames(t *testing.T) {
 			{2, 6, TokenParameter, 0},
 			{3, 8, TokenFunction, 0},
 		}},
-		// buildtools takes the mark for a part of the first name.
+		// Byte order mark is stripped before buildtools parses, and line 0
+		// tokens are shifted past it.
 		{"byte order mark", "\ufeffx = 1\ndef f(a): return a\ny = f\n", []wantToken{
-			{0, 0, TokenVariable, ModDeclaration},
+			{0, 1, TokenVariable, ModDeclaration},
 			{1, 17, TokenParameter, 0},
 			{2, 4, TokenFunction, 0},
+		}},
+		{"byte order mark before type alias", "\ufefftype A = int\n", []wantToken{
+			{0, 6, TokenVariable, ModDeclaration},
+			{0, 10, TokenFunction, ModDefaultLibrary},
+		}},
+		{"trailing comma in subscript outside annotation", "x = 1\ny = cast(list[int,], x)\n", []wantToken{
+			{0, 0, TokenVariable, ModDeclaration},
+			{1, 0, TokenVariable, ModDeclaration},
+			{1, 9, TokenFunction, ModDefaultLibrary},
+			{1, 14, TokenFunction, ModDefaultLibrary},
+			{1, 21, TokenVariable, 0},
 		}},
 		// Another parser reads the text, and buildtools refuses this name.
 		{"cast as a name", "cast = 1\nx = cast\n", []wantToken{
@@ -154,6 +169,14 @@ func TestSemanticTokensNames(t *testing.T) {
 			checkTokens(t, tokenizeContent(tc.source), tc.want)
 		})
 	}
+
+	t.Run("byte order mark before comment", func(t *testing.T) {
+		tokens := tokenizeContent("\ufeff# hello\n")
+		want := []SemanticToken{{Line: 0, StartChar: 1, Length: 7, Type: TokenComment}}
+		if !slices.Equal(tokens, want) {
+			t.Errorf("tokens = %+v, want %+v", tokens, want)
+		}
+	})
 }
 
 // Hosts differ in the core names that they have and in what a name means before the
