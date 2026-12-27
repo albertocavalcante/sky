@@ -25,7 +25,7 @@ func TestCompletion_EmptyItemsJSON(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := s.handleCompletion(t.Context(), params)
+			result, err := s.handleCompletion(t.Context(), params, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,7 +68,7 @@ func TestCompletion_BuiltinFunctions(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := s.handleCompletion(context.Background(), paramsJSON)
+	result, err := s.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}
@@ -118,7 +118,7 @@ func TestCompletion_BuiltinModules(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := s.handleCompletion(context.Background(), paramsJSON)
+	result, err := s.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}
@@ -161,7 +161,7 @@ func TestCompletion_SclUniverse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := s.handleCompletion(t.Context(), params)
+			result, err := s.handleCompletion(t.Context(), params, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -201,7 +201,7 @@ func TestCompletion_ModuleMembers(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := s.handleCompletion(context.Background(), paramsJSON)
+	result, err := s.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}
@@ -242,7 +242,7 @@ func TestCompletion_LocalVariables(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := s.handleCompletion(context.Background(), paramsJSON)
+	result, err := s.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}
@@ -283,7 +283,7 @@ func TestCompletion_FunctionParameters(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := s.handleCompletion(context.Background(), paramsJSON)
+	result, err := s.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}
@@ -330,7 +330,7 @@ func TestCompletion_Keywords(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := s.handleCompletion(context.Background(), paramsJSON)
+	result, err := s.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}
@@ -371,7 +371,7 @@ func TestCompletion_EmptyFile(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := s.handleCompletion(context.Background(), paramsJSON)
+	result, err := s.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}

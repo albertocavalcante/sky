@@ -161,7 +161,7 @@ func TestCompletion_IncludesBuiltinFunctions(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleCompletion(context.Background(), paramsJSON)
+	result, err := server.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}
@@ -212,7 +212,7 @@ func TestCompletion_IncludesBuiltinTypes(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleCompletion(context.Background(), paramsJSON)
+	result, err := server.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}
@@ -261,7 +261,7 @@ func TestCompletion_BuiltinDocumentation(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleCompletion(context.Background(), paramsJSON)
+	result, err := server.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}
@@ -310,7 +310,7 @@ func TestCompletion_BuiltinGlobals(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleCompletion(context.Background(), paramsJSON)
+	result, err := server.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}
@@ -564,7 +564,7 @@ func TestCompletion_WithEmptyProvider(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleCompletion(context.Background(), paramsJSON)
+	result, err := server.handleCompletion(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}

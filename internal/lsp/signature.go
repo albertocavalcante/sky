@@ -105,30 +105,38 @@ func (h nullActiveParameter) MarshalJSON() ([]byte, error) {
 // would be the wrong function.
 func (s *Server) resolveCallee(snap *definitionSnapshot, call *callContext, cursorLine int) (*builtins.Signature, error) {
 	doc := snap.caller
-	// A loaded callee is resolved by HIR even if the legacy call parser
-	// cannot recover a complete statement around the cursor.
-	if !call.HasReceiver && snap.workspace != nil && strings.Contains(doc.Content, "load") {
-		if origin, loaded := s.callOrigin(doc, call); loaded {
-			return s.loadedSignature(snap, origin, call.FunctionName)
-		}
-	}
-	scope := s.callScope(doc, call, cursorLine)
 	if call.HasReceiver {
 		if call.Receiver == "" {
 			return nil, nil
 		}
+		scope := s.callScope(doc, call, cursorLine)
 		if bound, _ := scope.lookup(call.Receiver, call.ReceiverOffset); bound {
 			return nil, nil
 		}
 		return s.getPredeclaredMethodSignature(call.Receiver, call.FunctionName, doc.URI), nil
 	}
-	if bound, def := scope.lookup(call.FunctionName, call.NameOffset); bound {
-		if def == nil {
-			return nil, nil
-		}
-		return defSignature(def), nil
+	if sig, bound, err := s.sourceCallee(snap, call, cursorLine); bound {
+		return sig, err
 	}
 	return s.getBuiltinSignature(call.FunctionName, doc.URI), nil
+}
+
+// sourceCallee looks up a bare call in source. A binding without a unique
+// function still shadows a builtin of the same name.
+func (s *Server) sourceCallee(snap *definitionSnapshot, call *callContext, cursorLine int) (sig *builtins.Signature, bound bool, err error) {
+	doc := snap.caller
+	if snap.workspace != nil && strings.Contains(doc.Content, "load") {
+		if origin, loaded := s.callOrigin(doc, call); loaded {
+			sig, err = s.loadedSignature(snap, origin, call.FunctionName)
+			return sig, true, err
+		}
+	}
+	scope := s.callScope(doc, call, cursorLine)
+	bound, def := scope.lookup(call.FunctionName, call.NameOffset)
+	if def == nil {
+		return nil, bound, nil
+	}
+	return defSignature(def), true, nil
 }
 
 // getPredeclaredMethodSignature resolves namespace.name and module.name calls.
@@ -187,6 +195,8 @@ type callContext struct {
 	Receiver    string
 	// NameOffset and ReceiverOffset are the byte offsets of those names.
 	NameOffset, ReceiverOffset int
+	// ArgumentStart is the byte offset just after the opening paren or last comma.
+	ArgumentStart int
 	// ArgumentIndex counts the commas before the cursor in this call.
 	ArgumentIndex int
 	// Positional counts the arguments before the current one that are neither
@@ -207,8 +217,22 @@ type callContext struct {
 // findCallContext analyzes the content to find the function call context at the given position.
 // It returns nil if the cursor is not inside a function call.
 func findCallContext(content string, line, char int) *callContext {
-	// Convert line/char to absolute offset
-	offset := lineCharToOffset(content, line, char)
+	return callContextAt(content, lineCharToOffset(content, line, char))
+}
+
+func closingBracket(open byte) byte {
+	switch open {
+	case '(':
+		return ')'
+	case '[':
+		return ']'
+	case '{':
+		return '}'
+	}
+	return 0
+}
+
+func callContextAt(content string, offset int) *callContext {
 	if offset < 0 || offset > len(content) {
 		return nil
 	}
@@ -247,7 +271,7 @@ func findCallContext(content string, line, char int) *callContext {
 		case ')', ']', '}':
 			if len(stack) > 0 {
 				open := stack[len(stack)-1].delimiter
-				if (open == '(' && ch == ')') || (open == '[' && ch == ']') || (open == '{' && ch == '}') {
+				if closingBracket(open) == ch {
 					stack = stack[:len(stack)-1]
 				}
 			}
@@ -276,7 +300,7 @@ func findCallContext(content string, line, char int) *callContext {
 	}
 	var closers []byte
 	for i := len(stack) - 1; i >= 0; i-- {
-		closers = append(closers, map[byte]byte{'(': ')', '[': ']', '{': '}'}[stack[i].delimiter])
+		closers = append(closers, closingBracket(stack[i].delimiter))
 	}
 	for i := len(stack) - 1; i >= 0; i-- {
 		f := stack[i]
@@ -290,6 +314,7 @@ func findCallContext(content string, line, char int) *callContext {
 			Receiver:       f.callee.receiver,
 			NameOffset:     f.callee.nameStart,
 			ReceiverOffset: f.callee.receiverStart,
+			ArgumentStart:  f.argStart,
 			ArgumentIndex:  f.arguments,
 			Positional:     f.positional,
 			Keywords:       f.keywords,
@@ -743,16 +768,15 @@ func isPositionalOnlyMarker(p builtins.Param) bool {
 // noActiveParameter asks buildSignatureHelp to highlight nothing.
 const noActiveParameter = -1
 
-// activeParameter returns the index, among the parameters a caller can bind
-// (the bare "*" and "/" excluded), that the cursor is on, or noActiveParameter.
-//   - A keyword argument is the parameter of that name, or **kwargs when no
-//     parameter has it. An argument starting with * or ** is *args or **kwargs.
-//   - Any other argument is the first positional parameter that no earlier
-//     positional or keyword argument has given, else *args when no keyword
-//     was given.
-//   - Parameters after *args or a bare "*" are reachable only by keyword, and those
-//     before a "/" only by position.
-func activeParameter(sig *builtins.Signature, call *callContext) int {
+// callParameters gives signature help and keyword completion the same
+// parameter indices, excluding the two separator markers.
+type callParameters struct {
+	params                     []builtins.Param
+	positional, positionalOnly int
+	variadic, kwargs           int
+}
+
+func parametersOf(sig *builtins.Signature) callParameters {
 	var params []builtins.Param
 	positional := -1    // count of parameters before a bare "*"
 	positionalOnly := 0 // count of parameters before a "/"
@@ -781,28 +805,42 @@ func activeParameter(sig *builtins.Signature, call *callContext) int {
 		}
 	}
 
+	return callParameters{params, positional, positionalOnly, variadic, kwargs}
+}
+
+// activeParameter returns the index, among the parameters a caller can bind
+// (the bare "*" and "/" excluded), that the cursor is on, or noActiveParameter.
+//   - A keyword argument is the parameter of that name, or **kwargs when no
+//     parameter has it. An argument starting with * or ** is *args or **kwargs.
+//   - Any other argument is the first positional parameter that no earlier
+//     positional or keyword argument has given, else *args when no keyword
+//     was given.
+//   - Parameters after *args or a bare "*" are reachable only by keyword, and those
+//     before a "/" only by position.
+func activeParameter(sig *builtins.Signature, call *callContext) int {
+	p := parametersOf(sig)
 	switch {
 	case call.Unpack == "**":
-		return kwargs
+		return p.kwargs
 	case call.Unpack == "*":
-		return variadic
+		return p.variadic
 	case call.Keyword != "":
-		for i, p := range params {
-			if i >= positionalOnly && p.Name == call.Keyword && !p.Variadic && !p.KWArgs {
+		for i, param := range p.params {
+			if i >= p.positionalOnly && param.Name == call.Keyword && !param.Variadic && !param.KWArgs {
 				return i
 			}
 		}
-		return kwargs
+		return p.kwargs
 	}
-	for i := call.Positional; i < positional; i++ {
-		if i < positionalOnly || !slices.Contains(call.Keywords, params[i].Name) {
+	for i := call.Positional; i < p.positional; i++ {
+		if i < p.positionalOnly || !slices.Contains(call.Keywords, p.params[i].Name) {
 			return i
 		}
 	}
 	if len(call.Keywords) > 0 {
 		return noActiveParameter
 	}
-	return variadic
+	return p.variadic
 }
 
 // buildSignatureHelp creates a SignatureHelp response from a signature.

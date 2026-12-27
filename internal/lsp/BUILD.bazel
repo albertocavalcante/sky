@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "lsp",
     srcs = [
+        "call_keywords.go",
         "codeaction.go",
         "config_cache.go",
         "defined_dialect.go",
@@ -79,6 +80,7 @@ go_test(
         "annotation_test.go",
         "async_diagnostics_test.go",
         "builtins_integration_test.go",
+        "call_keywords_test.go",
         "codeaction_test.go",
         "completion_test.go",
         "constructors_test.go",
