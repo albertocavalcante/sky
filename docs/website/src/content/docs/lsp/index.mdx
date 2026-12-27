@@ -584,17 +584,20 @@ and request completion again. Hover and signature help follow the same choice
 without a server restart.
 
 Sky starts with the bundled Bazel 9.0.0 snapshot and adjusts three hints
-using [calls tested with these exact releases](https://github.com/albertocavalcante/sky/issues/772#issuecomment-8108444077).
+using calls tested with the exact releases below. The [original probes](https://github.com/albertocavalcante/sky/issues/772#issuecomment-8108444077)
+show why a single minimum version can give the wrong answer.
 A dash means the snapshot remains in use because that call was untested.
 
 | Project pin | `flag_alias` | `bazel_dep` accepts `repo_name = None` | `attr.label_list_dict` |
 | --- | --- | --- | --- |
-| 6.6.0 | No | No | No |
+| 6.6.0, 7.0.0 | No | No | No |
 | 7.5.0, 8.0.0, 8.1.1 | No | No | — |
 | 7.6.0, 8.2.0, 8.4.2 | No | Yes | — |
 | 7.7.0, 8.5.0 | Yes | Yes | — |
+| 8.6.0 | Yes | Yes | No |
 | 7.7.3, 8.9.0 | — | — | No |
-| 9.0.0, 10.0.0rc5 (preview) | Yes | Yes | Yes |
+| 9.0.0, 9.0.1, 9.3.3, 9.4.0 | Yes | Yes | Yes |
+| 10.0.0rc5 (preview) | Yes | Yes | Yes |
 
 Sky first [chooses the dialect](/sky/reference/configuration/#dialect-configuration).
 When Sky can identify a Bazel file with confidence, it looks for the pin

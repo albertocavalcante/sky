@@ -1004,6 +1004,25 @@ func TestProjectBazelPin(t *testing.T) {
 			t.Errorf("%s: %s", pin, label)
 		}
 	}
+	// A recognized pin must be distinguishable from a matching snapshot.
+	for _, tc := range []struct {
+		pin              string
+		flag, none, attr bool
+	}{
+		{"7.0.0", false, false, false},
+		{"8.6.0", true, true, false},
+		{"9.0.1", true, true, true},
+		{"9.3.3", true, true, true},
+		{"9.4.0", true, true, true},
+	} {
+		createTestFile(t, base, "old/.bazelversion", tc.pin+"\n")
+		check(path, "fl", "flag_alias", tc.flag)
+		check("old/defs.bzl", "attr.", "label_list_dict", tc.attr)
+		got := hoverAt(t, s, uri(path), "bazel_dep()", 0, 2)
+		if !strings.Contains(got, "Project pin "+tc.pin+".") || strings.Contains(got, "string | None") != tc.none {
+			t.Errorf("hover for %s = %q", tc.pin, got)
+		}
+	}
 }
 
 func TestProjectPinFallback(t *testing.T) {
@@ -1020,7 +1039,7 @@ func TestProjectPinFallback(t *testing.T) {
 		}
 	}
 	check()
-	for _, pin := range []string{"latest", "8.0.1", "8.0.0\nuntrusted", "8.0.0" + strings.Repeat(" ", 256), "[untrusted](command:run)"} {
+	for _, pin := range []string{"latest", "8.0.1", "9.0.2", "8.0.0\nuntrusted", "8.0.0" + strings.Repeat(" ", 256), "[untrusted](command:run)"} {
 		createTestFile(t, base, ".bazelversion", pin)
 		check()
 	}
