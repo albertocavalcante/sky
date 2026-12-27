@@ -177,7 +177,7 @@ gh release edit "$VERSION" --repo "$REPO" --draft=false
       website shows it everywhere, and the pull request runs the published files on
       every system. The checks of the website fail for a pre-release version,
       or a link to a release of Sky, that is written into any other page, except
-      `CHANGELOG.md` and `docs/archive`.
+      `CHANGELOG.md`.
 
 ### 7. Check
 

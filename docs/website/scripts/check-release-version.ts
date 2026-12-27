@@ -1,7 +1,7 @@
 // Finds versions of Sky written into a page, which are outdated after the next
 // release. Only latest-release.json has the version: the website's pages write
-// LATEST_RELEASE, and other files link to the releases page. CHANGELOG.md and the
-// archive are history.
+// LATEST_RELEASE, and other files link to the releases page. CHANGELOG.md is
+// history.
 //
 // Run with `bun run check`.
 
@@ -21,7 +21,7 @@ export function writtenVersions(source: string): { line: number; version: string
 
 if (import.meta.main) {
 	const root = fileURLToPath(new URL('../../../', import.meta.url));
-	const listed = await $`git ls-files -z -- '*.md' '*.mdx' ':!CHANGELOG.md' ':!docs/archive'`.cwd(root).text();
+	const listed = await $`git ls-files -z -- '*.md' '*.mdx' ':!CHANGELOG.md'`.cwd(root).text();
 	const files = listed.split('\0').filter(Boolean);
 	if (files.length === 0) throw new Error(`check-release-version: no pages in ${root}`);
 

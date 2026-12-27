@@ -1,7 +1,30 @@
 # Contributing
 
-Keep patches small, with clear behavior. Project rules are in
-[AGENTS.md](AGENTS.md).
+Keep patches small, with clear behavior.
+
+## Design rules
+
+- **The core is independent of applications.** Shared features (scopes,
+  positions, protocol, rendering) do not branch on an application name, file
+  convention or provider. Host rules live in dialect data and adapters under
+  `internal/starlark/dialects`. Check a dialect case, an unrelated dialect and a
+  plain file.
+- **Name lookup lives in one place**, the private module `starlark-hir-go`. Fix
+  bugs in `lexicalScan` (`internal/lsp`) and `Scope` (`internal/types`), but do
+  not extend them or add another.
+  [#674](https://github.com/albertocavalcante/sky/issues/674) has the plan.
+- **The [Starlark spec](https://github.com/bazelbuild/starlark/blob/master/spec.md)
+  decides what Starlark is**, not an implementation or a proposal. Mark an
+  extension in the code, with its status and a link, and keep it off for plain
+  Starlark unless starlark-go always accepts it.
+- **Facts in the docs need a primary source or a run**, with the version and the
+  options. Say what is not verified, or leave it out.
+- **Test hostile input** for anything that parses protocol, config or files.
+- **Known traps:** LSP positions are UTF-16 code units
+  (`internal/lsp/position.go`); file URIs are percent-encoded; handle every
+  variant of a generated `Or_*` union; a directory walk must not skip a root
+  that starts with `.`; a check that finds problems exits non-zero; write
+  user-supplied output paths atomically.
 
 ## What builds without private access
 
@@ -50,7 +73,8 @@ just         # list all recipes
 
 ## Before a pull request
 
-For a bug fix, write the regression test first and see it fail. Then run:
+For a bug fix, write the regression test first and see it fail. When users will
+notice a change, add a line under **Unreleased** in `CHANGELOG.md`. Then run:
 
 ```bash
 just format && just format-sh
@@ -89,9 +113,8 @@ the command.
 - Use [Conventional Commits](https://www.conventionalcommits.org/), for example
   `fix(skylint): handle empty files`. Stage files by name.
 - Fill in the pull request template. Say what you could not run.
-- Every change is reviewed. Higher-risk paths (`.agent/review-tiers.json`) and
-  large diffs are reviewed before merge. Others may be reviewed after. See
-  [the pull request rules](.agent/rules/pull-requests.md).
+- Every change is reviewed. Large changes and higher-risk areas (transport,
+  install and store code, protocol, CI, manifests) are reviewed before merge.
 - Pull requests are squash-merged. A maintainer merges contributions from
   outside.
 
@@ -101,8 +124,7 @@ the command.
 | --------------- | --------------------------------------------------------------------------------- |
 | `docs/website/` | The [published site](https://albertocavalcante.github.io/sky/). User docs go here |
 | `docs/*.md`     | Maintainer notes: Bazel, releases, analyzers, binary size                         |
-| `docs/archive/` | Old material                                                                      |
-| `editors/code/` | VS Code extension, with its own `README.md` and `AGENTS.md`                       |
+| `editors/code/` | VS Code extension, with its own `README.md`                                       |
 | `SECURITY.md`   | Reporting vulnerabilities, and what Sky runs                                      |
 
 Update the docs and help text when behavior that users see changes. To check the

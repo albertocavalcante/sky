@@ -50,10 +50,9 @@ replace go.starlark.net => github.com/albertocavalcante/starlark-go-x v0.0.0-202
 // pseudo-version mechanism so we can iterate without managing semver. Bump
 // by running `go get github.com/albertocavalcante/<repo>@<commit-or-main>`.
 //
-// Local dev: gitignored go.work (see docs/PLAN-cst-library-versioning.md)
-// overrides these requires with relative paths into sibling clones, so you
-// can iterate across repos without publishing a new pseudo-version on every
-// change.
+// Local dev: a gitignored go.work overrides these requires with relative paths
+// into sibling clones, so you can iterate across repos without publishing a
+// new pseudo-version on every change.
 //
 // CI auth: libraries are private, so `go mod download` needs GitHub creds.
 // .github/actions/setup-cst-private-auth mints a short-lived octo-sts token
