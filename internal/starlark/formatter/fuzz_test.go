@@ -9,6 +9,7 @@ import (
 
 	"go.starlark.net/syntax"
 
+	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
@@ -94,7 +95,22 @@ func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
 			t.Fatalf("%s/%s: panic on unparsable input: %v\ninput: %q", e.Name(), kind, p, data)
 		}
 		if e == formatter.Buildtools && err == nil {
-			t.Fatalf("%s/%s: accepted input the parser rejects (%v)\ninput: %q\noutput: %q", e.Name(), kind, perr, data, out)
+			// Buildtools uses parsecompat to accept valid Starlark/Bazel syntax
+			// that raw buildtools v10 rejects (such as cast/isinstance as names
+			// and arbitrary expressions in type annotations, e.g. "A:(0)"). Only
+			// treat acceptance as a failure when the independent Starlark parser
+			// with Bazel annotations rejects the input too; otherwise still check
+			// idempotence and that the formatted output parses.
+			if _, starErr := annotation.Parse(&syntax.FileOptions{}, path, data, 0, annotation.Bazel); starErr != nil {
+				t.Fatalf("%s/%s: accepted input the parser rejects (%v; starlark: %v)\ninput: %q\noutput: %q", e.Name(), kind, perr, starErr, data, out)
+			}
+			formatted, idemErr := checkIdempotent(t, e, data, kind)
+			if idemErr != nil {
+				t.Fatalf("%s/%s: formatted output failed idempotence (%v)\ninput: %q\noutput: %q", e.Name(), kind, idemErr, data, out)
+			}
+			if _, outErr := annotation.Parse(&syntax.FileOptions{}, path, formatted, 0, annotation.Bazel); outErr != nil {
+				t.Fatalf("%s/%s: output does not parse: %v\ninput: %q\noutput: %q", e.Name(), kind, outErr, data, formatted)
+			}
 		}
 		return
 	}
