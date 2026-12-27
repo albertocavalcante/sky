@@ -141,9 +141,15 @@ func dropCoveredKeywords(tokens []SemanticToken) []SemanticToken {
 }
 
 func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRules, host hir.Host, file *build.File, err error, lines *lineIndex, logger *log.Logger) []SemanticToken {
+	hasBOM := strings.HasPrefix(content, "\ufeff")
+	parseContent := content
+	if hasBOM {
+		parseContent = withoutBOM(content)
+		file, err = parseStarlarkFile([]byte(parseContent), "", filekind.KindStarlark)
+	}
 	var tokens []SemanticToken
 	if err != nil {
-		if text, ok := withoutTypeCommas(content); ok {
+		if text, ok := withoutTypeCommas(parseContent); ok {
 			file, err = parseStarlarkFile([]byte(text), "", filekind.KindStarlark)
 		}
 	}
@@ -153,15 +159,19 @@ func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRul
 		return lexicalSemanticFallbackWithLines(content, lines)
 	}
 
-	names := newDocumentNames(content, host, rules, lines)
+	parseLines := lines
+	if hasBOM {
+		parseLines = newLineIndex(parseContent)
+	}
+	names := newDocumentNames(parseContent, host, rules, parseLines)
 
 	// Keywords and comments come from the text. The tree has no position for some
 	// keywords, and a walk of it does not reach the comments inside types.
-	tokens = append(tokens, lexicalKeywordAndCommentTokens(content)...)
+	tokens = append(tokens, lexicalKeywordAndCommentTokens(parseContent)...)
 
 	// Second pass: tokenize all statements
 	for _, stmt := range file.Stmt {
-		tokens = append(tokens, tokenizeStmt(stmt, names, content)...)
+		tokens = append(tokens, tokenizeStmt(stmt, names, parseContent)...)
 	}
 
 	// Sort tokens by position (line, then character)
@@ -170,7 +180,15 @@ func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRul
 		tokens = dropCoveredKeywords(dropDuplicateRanges(tokens))
 	}
 
-	return tokensToUTF16(tokens, names.lines)
+	if hasBOM {
+		for i := range tokens {
+			if tokens[i].Line == 0 {
+				tokens[i].StartChar++
+			}
+		}
+	}
+
+	return tokensToUTF16(tokens, lines)
 }
 
 // lexicalSemanticFallback highlights unambiguous lexical categories without
@@ -189,8 +207,9 @@ func lexicalKeywordAndCommentTokens(content string) []SemanticToken {
 }
 
 // withoutTypeCommas returns content with a space for each comma before a "]" in
-// a type, and whether there is one. buildtools refuses `list[int,]`. Every
-// position stays as it is.
+// a type or subscript, and whether there is one. buildtools refuses
+// `list[int,]` both inside type annotations and in ordinary subscript
+// expressions such as `cast(list[int,], x)`. Every position stays as it is.
 func withoutTypeCommas(content string) (string, bool) {
 	text := withoutBOM(content)
 	bom := len(content) - len(text)
@@ -198,7 +217,7 @@ func withoutTypeCommas(content string) (string, bool) {
 	found := false
 	tree := parser.ParseFile([]byte(text))
 	for _, node := range tree.SyntaxTree().Walk() {
-		if node.Kind() != syntax.KindTypeAnnotation && node.Kind() != syntax.KindTypeAliasStmt {
+		if node.Kind() != syntax.KindTypeAnnotation && node.Kind() != syntax.KindTypeAliasStmt && node.Kind() != syntax.KindIndexExpr {
 			continue
 		}
 		for token := range node.DescendantTokens() {
