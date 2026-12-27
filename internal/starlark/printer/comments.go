@@ -181,10 +181,105 @@ func hasDirective(e build.Expr) bool {
 // upstream gives them to another one.
 func keepStatementComments(f *build.File, undo *[]func()) {
 	keepStartComments(f, undo)
+	keepComprehensionComments(f, undo)
 }
 
+// keepComprehensionComments keeps a comment written after "in" in a
+// comprehension clause (for i in  # why\n z) inside the comprehension instead
+// of letting upstream flush it after the closing bracket.
+func keepComprehensionComments(f *build.File, undo *[]func()) {
+	walk(f, func(e build.Expr) {
+		comp, ok := e.(*build.Comprehension)
+		if !ok {
+			return
+		}
+		for _, clause := range comp.Clauses {
+			fc, ok := clause.(*build.ForClause)
+			if !ok || fc.Vars == nil || fc.X == nil {
+				continue
+			}
+			xStart, _ := fc.X.Span()
+			_, varsEnd := fc.Vars.Span()
+			if xStart.Line == 0 || varsEnd.Byte == 0 {
+				continue
+			}
+			var targets []*build.Comments
+			walk(fc.Vars, func(sub build.Expr) {
+				if len(sub.Comment().Suffix) > 0 {
+					targets = append(targets, sub.Comment())
+				}
+			})
+			for _, tc := range targets {
+				var moved []build.Comment
+				for _, c := range tc.Suffix {
+					if c.Start.Line > 0 && c.Start.Line < xStart.Line && c.Start.Byte >= varsEnd.Byte {
+						moved = append(moved, c)
+					}
+				}
+				if len(moved) == 0 {
+					continue
+				}
+				oldSuffix := tc.Suffix
+				xComments := fc.X.Comment()
+				oldBefore := xComments.Before
+				oldMulti := comp.ForceMultiLine
+				*undo = append(*undo, func() {
+					tc.Suffix = oldSuffix
+					xComments.Before = oldBefore
+					comp.ForceMultiLine = oldMulti
+				})
+				tc.Suffix = slices.DeleteFunc(slices.Clone(oldSuffix), func(c build.Comment) bool {
+					return slices.Contains(moved, c)
+				})
+				for _, c := range moved {
+					xComments.Before = insertComment(xComments.Before, c)
+				}
+				comp.ForceMultiLine = true
+			}
+		}
+	})
+}
+
+// attachBefore inserts c into holder's Before comments. If holder is an
+// unparenthesized elif condition, it wraps the condition in parentheses first
+// so the comment stays in the condition instead of turning the elif into else
+// or moving into the body block.
+func attachBefore(holder commentHolder, c build.Comment, undo *[]func()) {
+	if holder.elif != nil {
+		orig := holder.elif.Cond
+		if paren, ok := orig.(*build.ParenExpr); ok {
+			target := paren.X.Comment()
+			oldBefore := target.Before
+			*undo = append(*undo, func() { target.Before = oldBefore })
+			target.Before = insertComment(oldBefore, c)
+			return
+		}
+		target := orig.Comment()
+		oldBefore := target.Before
+		*undo = append(*undo, func() {
+			holder.elif.Cond = orig
+			target.Before = oldBefore
+		})
+		holder.elif.Cond = &build.ParenExpr{X: orig, ForceMultiLine: true}
+		target.Before = insertComment(oldBefore, c)
+		return
+	}
+	target := holder.node.Comment()
+	oldBefore := target.Before
+	*undo = append(*undo, func() { target.Before = oldBefore })
+	target.Before = insertComment(oldBefore, c)
+}
+
+type commentHolder struct {
+	node build.Expr
+	elif *build.IfStmt // set when the holder is an unparenthesized elif condition
+}
+
+func (h commentHolder) empty() bool { return h.node == nil && h.elif == nil }
+
 // keepStartComments moves comments that upstream gives to a node on an earlier
-// line. It takes the last node that ends before the comment, but in
+// line (or an earlier sibling on the same line). It takes the last node that
+// ends before the comment, but in
 //
 //	y = 1
 //	if (not  # why
@@ -198,33 +293,61 @@ func keepStartComments(f *build.File, undo *[]func()) {
 	type candidate struct {
 		comments *[]build.Comment // where upstream put it
 		comment  build.Comment
-		node     int        // start of the node with comments
-		inner    int        // start of the innermost node around the comment
-		holder   build.Expr // the lineHolder there
+		node     int           // start of the node with comments
+		inner    int           // start of the innermost node around the comment
+		holder   commentHolder // the lineHolder there
 	}
 	var candidates []candidate
-	add := func(comments *[]build.Comment, node int, line int) {
+	addAfterLine := func(comments *[]build.Comment, node int, line int) {
 		for _, c := range *comments {
 			if c.Start.Line > line {
-				candidates = append(candidates, candidate{comments, c, node, -1, nil})
+				candidates = append(candidates, candidate{comments, c, node, -1, commentHolder{}})
+			}
+		}
+	}
+	addAfterByte := func(comments *[]build.Comment, node int, endByte int) {
+		for _, c := range *comments {
+			if c.Start.Byte >= endByte {
+				candidates = append(candidates, candidate{comments, c, node, -1, commentHolder{}})
 			}
 		}
 	}
 	if len(f.Stmt) > 0 {
 		if start, _ := f.Stmt[0].Span(); start.Line != 0 {
-			add(&f.Before, -1, start.Line-1)
+			addAfterLine(&f.Before, -1, start.Line-1)
 		}
 	}
+	noBracketTupleElems := map[build.Expr]bool{}
+	walk(f, func(e build.Expr) {
+		if t, ok := e.(*build.TupleExpr); ok && t.NoBrackets {
+			for _, elem := range t.List {
+				noBracketTupleElems[elem] = true
+			}
+		}
+	})
 	walk(f, func(e build.Expr) {
 		if comments := &e.Comment().Suffix; len(*comments) > 0 {
 			if start, end := e.Span(); end.Line != 0 {
-				add(comments, start.Byte, end.Line)
+				if noBracketTupleElems[e] {
+					addAfterLine(comments, start.Byte, end.Line)
+				} else {
+					addAfterByte(comments, start.Byte, end.Byte)
+				}
 			}
 		}
-		// With a comment here, upstream prints an elif as an if in an else.
-		if block, ok := e.(*build.IfStmt); ok && len(block.False) == 1 {
-			if next, ok := block.False[0].(*build.IfStmt); ok && next.If == block.ElsePos.Pos {
-				add(&block.ElsePos.Suffix, -1, 0)
+		if block, ok := e.(*build.IfStmt); ok && len(block.ElsePos.Suffix) > 0 {
+			// With a comment here, upstream prints an elif as an if in an else.
+			isElifBlock := false
+			if len(block.False) == 1 {
+				if next, ok := block.False[0].(*build.IfStmt); ok && next.If == block.ElsePos.Pos {
+					isElifBlock = true
+					addAfterLine(&block.ElsePos.Suffix, -1, 0)
+				}
+			}
+			// Upstream also attaches a comment from the first statement of an
+			// else body (e.g. "if (not # why" or "(not # why") to ElsePos.Suffix.
+			if !isElifBlock && block.ElsePos.Pos.Line != 0 {
+				addAfterLine(&block.ElsePos.Suffix, block.ElsePos.Pos.Byte, block.ElsePos.Pos.Line)
 			}
 		}
 	})
@@ -236,21 +359,20 @@ func keepStartComments(f *build.File, undo *[]func()) {
 		for i := range candidates {
 			c := &candidates[i]
 			if start.Byte <= c.comment.Start.Byte && c.comment.Start.Byte < end.Byte && len(stack) > 0 {
-				if holder := lineHolder(e, stack); holder != nil {
+				if holder := lineHolder(e, stack); !holder.empty() {
 					c.inner, c.holder = start.Byte, holder
 				}
 			}
 		}
 	})
 	for _, c := range candidates {
-		if c.holder == nil || c.node >= c.inner {
+		if c.holder.empty() || c.node >= c.inner {
 			continue
 		}
-		old, before := *c.comments, &c.holder.Comment().Before
-		oldBefore := *before
-		*undo = append(*undo, func() { *c.comments, *before = old, oldBefore })
+		old := *c.comments
+		*undo = append(*undo, func() { *c.comments = old })
 		*c.comments = slices.DeleteFunc(slices.Clone(old), func(other build.Comment) bool { return other == c.comment })
-		*before = insertComment(*before, c.comment)
+		attachBefore(c.holder, c.comment, undo)
 	}
 }
 
@@ -274,13 +396,13 @@ func insertComment(comments []build.Comment, c build.Comment) []build.Comment {
 func keepIndexComments(f *build.File, undo *[]func()) {
 	type index struct {
 		start, end int
-		holder     build.Expr
+		holder     commentHolder
 	}
 	var indexes []index
 	add := func(e build.Expr, stack []build.Expr, x build.Expr, end build.Position) {
 		// Without a line break there is no comment.
 		if _, start := x.Span(); start.Line != end.Line {
-			if holder := lineHolder(e, stack); holder != nil {
+			if holder := lineHolder(e, stack); !holder.empty() {
 				indexes = append(indexes, index{start.Byte, end.Byte, holder})
 			}
 		}
@@ -305,15 +427,12 @@ func keepIndexComments(f *build.File, undo *[]func()) {
 			if !slices.ContainsFunc(*comments, inside) {
 				continue
 			}
-			old, holder := *comments, x.holder.Comment()
+			old := *comments
 			*undo = append(*undo, func() { *comments = old })
 			*comments = slices.DeleteFunc(slices.Clone(old), inside)
-			before := holder.Before // comments can be the same list
-			*undo = append(*undo, func() { holder.Before = before })
-			holder.Before = slices.Clone(before)
 			for _, c := range old {
 				if inside(c) {
-					holder.Before = append(holder.Before, c)
+					attachBefore(x.holder, c, undo)
 				}
 			}
 		}
@@ -342,15 +461,15 @@ func separateComments(f *build.File, undo *[]func()) {
 	for {
 		moved := false
 		for _, s := range misplacedSuffixes(f) {
-			if s.holder == nil {
+			if s.holder.empty() {
 				continue
 			}
 			moved = true
-			node, holder := s.node.Comment(), s.holder.Comment()
-			suffix, before := node.Suffix, holder.Before
-			*undo = append(*undo, func() { node.Suffix, holder.Before = suffix, before })
+			node := s.node.Comment()
+			suffix := node.Suffix
+			*undo = append(*undo, func() { node.Suffix = suffix })
 			node.Suffix = slices.DeleteFunc(slices.Clone(suffix), func(c build.Comment) bool { return c == s.comment })
-			holder.Before = insertComment(before, s.comment)
+			attachBefore(s.holder, s.comment, undo)
 		}
 		if !moved {
 			return
@@ -359,8 +478,37 @@ func separateComments(f *build.File, undo *[]func()) {
 }
 
 type suffixComment struct {
-	comment      build.Comment
-	node, holder build.Expr // holder is the lineHolder of node
+	comment   build.Comment
+	node      build.Expr
+	holder    commentHolder // the lineHolder of node
+	container bool          // node owns an opening bracket whose suffix belongs above its first element
+}
+
+func ownsOpeningBracket(e build.Expr, stack []build.Expr) bool {
+	if isBracketOwner(e) {
+		return true
+	}
+	if len(stack) > 0 {
+		switch p := stack[len(stack)-1].(type) {
+		case *build.IndexExpr:
+			return p.X == e
+		case *build.SliceExpr:
+			return p.X == e
+		case *build.CallExpr:
+			return p.X == e
+		}
+	}
+	return false
+}
+
+func isBracketOwner(e build.Expr) bool {
+	switch e.(type) {
+	case *build.CallExpr, *build.ListExpr, *build.DictExpr, *build.TupleExpr,
+		*build.ParenExpr, *build.SetExpr, *build.LoadStmt, *build.Comprehension,
+		*build.DefStmt, *build.IndexExpr, *build.SliceExpr:
+		return true
+	}
+	return false
 }
 
 // misplacedSuffixes returns the comments after nodes that upstream does not
@@ -370,13 +518,11 @@ func misplacedSuffixes(f *build.File) []suffixComment {
 	const marker = "#\x00"
 	var suffixes []suffixComment
 	var restore []func()
-	comments := 0
 	build.Walk(f, func(e build.Expr, stack []build.Expr) {
 		c := e.Comment()
 		if len(c.Before)+len(c.Suffix) == 0 {
 			return
 		}
-		comments += len(c.Before) + len(c.Suffix)
 		old := *c
 		restore = append(restore, func() { *c = old })
 		c.Before, c.Suffix = slices.Clone(c.Before), slices.Clone(c.Suffix)
@@ -385,13 +531,14 @@ func misplacedSuffixes(f *build.File) []suffixComment {
 				c.Before[i].Token = marker
 			}
 		}
+		owner := ownsOpeningBracket(e, stack)
 		for i := range c.Suffix {
 			c.Suffix[i].Token = fmt.Sprintf("%s%d\x00", marker, len(suffixes))
-			suffixes = append(suffixes, suffixComment{old.Suffix[i], e, lineHolder(e, stack)})
+			suffixes = append(suffixes, suffixComment{old.Suffix[i], e, lineHolder(e, stack), owner})
 		}
 	})
 	var out []byte
-	if len(suffixes) > 0 && comments > 1 {
+	if len(suffixes) > 0 {
 		out = build.FormatWithoutRewriting(f)
 	}
 	for _, fn := range restore {
@@ -407,13 +554,16 @@ func misplacedSuffixes(f *build.File) []suffixComment {
 			afterBracket = bytes.HasSuffix(line, []byte("(")) || bytes.HasSuffix(line, []byte("[")) || bytes.HasSuffix(line, []byte("{"))
 			continue
 		}
+		joined := false
 		if i := bytes.Index(text, []byte(marker)); i >= 0 {
 			text = text[i+len(marker):] // joined to a comment line
-		} else if afterBracket {
-			continue // upstream puts these above the first element
+			joined = true
 		}
 		if number, _, ok := bytes.Cut(text, []byte("\x00")); ok {
 			if i, err := strconv.Atoi(string(number)); err == nil {
+				if !joined && afterBracket && suffixes[i].container {
+					continue // upstream puts a container's own bracket suffix above its first element
+				}
 				misplaced = append(misplaced, suffixes[i])
 			}
 		}
@@ -438,48 +588,48 @@ func keepAliasComments(load *build.LoadStmt, undo *[]func()) {
 
 // lineHolder returns the innermost node around e, or e itself, that can have a
 // comment line above it: a statement or something between brackets.
-func lineHolder(e build.Expr, stack []build.Expr) build.Expr {
+func lineHolder(e build.Expr, stack []build.Expr) commentHolder {
 	for i, parent := range slices.Backward(stack) {
 		switch p := parent.(type) {
 		case *build.DefStmt:
 			if e != p.Type && e != p.TypeParams && e != p.ParamsEnd && e != p.ColonPos {
-				return e
+				return commentHolder{node: e}
 			}
 		case *build.File, *build.ListExpr, *build.SetExpr, *build.DictExpr, *build.ParenExpr, *build.Comprehension:
-			return e
+			return commentHolder{node: e}
 		case *build.TupleExpr:
 			if !p.NoBrackets {
-				return e
+				return commentHolder{node: e}
 			}
 		case *build.LoadStmt:
 			// The comments above a symbol are printed from its local name.
 			for i, from := range p.From {
 				if e == build.Expr(from) {
-					return p.To[i]
+					return commentHolder{node: p.To[i]}
 				}
 			}
-			return e
+			return commentHolder{node: e}
 		case *build.CallExpr:
 			if e != p.X {
-				return e
+				return commentHolder{node: e}
 			}
 		case *build.ForStmt:
 			if e != p.Vars && e != p.X {
-				return e
+				return commentHolder{node: e}
 			}
 		case *build.IfStmt:
 			if e != p.Cond {
-				return e
+				return commentHolder{node: e}
 			}
 			// A comment above an elif would turn it into an else.
 			if i > 0 && isElif(stack[i-1], p) {
 				if cond, ok := p.Cond.(*build.ParenExpr); ok {
-					return cond.X
+					return commentHolder{node: cond.X}
 				}
-				return p.True[0]
+				return commentHolder{elif: p}
 			}
 		}
 		e = parent
 	}
-	return nil
+	return commentHolder{}
 }

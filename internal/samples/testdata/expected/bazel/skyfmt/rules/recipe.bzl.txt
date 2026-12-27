@@ -35,10 +35,10 @@ def _recipe_card_impl(ctx):
                 not ctx.attr.fonts)
 
     # sky#474: skyfmt moves the comment behind the margin.
-    photo = [
-        margin,  # a draft has no photo
-        (not is_draft),
-    ]
+    photo = [margin, (
+        # a draft has no photo
+        not is_draft
+    )]
     args = ctx.actions.args()
     args.add_all(["--margin", size, "--scale", scale])
     args.add_all(recipe.files)
