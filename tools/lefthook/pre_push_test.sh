@@ -54,7 +54,9 @@ git remote add upstream "$tmp/remote.git"
 cp "$here/lefthook.yml" .
 mkdir -p docs/website/node_modules internal/pkg internal/user internal/tested internal/other tools/lefthook/pre-push
 cp "$here/tools/lefthook/pre-push/check.sh" tools/lefthook/pre-push/
+cp "$here/tools/lefthook/check-local-paths.sh" tools/lefthook/
 printf '#!/bin/sh\n' >tools/lefthook/pre_commit_test.sh
+printf '#!/bin/sh\n' >tools/lefthook/check_local_paths_test.sh
 cat >tools/lefthook/pre_push_test.sh <<'STUB'
 #!/bin/sh
 printf 'hook regression\n' >>"$HOOK_LOG"

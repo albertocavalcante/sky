@@ -32,6 +32,15 @@ pre-commit:
       glob: "*.{go,mod,sum}"
       run: go mod tidy -diff
 
+    # Refuse local absolute paths (home dirs, mounted volumes) in added lines
+    local-paths:
+      run: bash tools/lefthook/check-local-paths.sh --staged
+
+commit-msg:
+  commands:
+    local-paths:
+      run: bash tools/lefthook/check-local-paths.sh --commit-msg {1}
+
 source_dir: tools/lefthook
 
 pre-push:
