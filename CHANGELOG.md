@@ -11,6 +11,10 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Completion** offers public names inside `load()` symbol strings.
+  Choosing a name preserves aliases and quotes and uses unsaved edits in
+  the loaded file.
+
 - **Completion** suggests unused keyword arguments for local and directly
   imported functions, including aliases. Editing an argument name keeps
   its existing value.

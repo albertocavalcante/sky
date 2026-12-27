@@ -39,8 +39,18 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, s
 	s.mu.RUnlock()
 	content, docURI := doc.Content, doc.URI
 	offset := lineCharToOffset(content, int(p.Position.Line), int(p.Position.Character))
-	if offset >= 0 && completionInCommentOrString(content, offset) {
-		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
+	if start, inside := completionTriviaAt(content, offset); inside {
+		items, err := s.loadSymbolCompletions(snap, start, offset)
+		if ctx.Err() != nil {
+			return nil, &ResponseError{Code: CodeRequestCancelled, Message: "completion request cancelled"}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if items == nil {
+			items = []protocol.CompletionItem{}
+		}
+		return &protocol.CompletionList{Items: items}, nil
 	}
 
 	// Get the prefix being typed
