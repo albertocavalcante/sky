@@ -21,6 +21,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Better
 
+- **Go to Definition** on the path in a `load()` statement opens the local
+  file at its first line, even while that file has syntax errors.
 - **The editor** reads a project's saved `.bazelversion` to adjust hints for
   `flag_alias`, `bazel_dep(repo_name = …)` and `attr.label_list_dict` on
   [selected releases](https://albertocavalcante.github.io/sky/lsp/#bazel-version-hints).

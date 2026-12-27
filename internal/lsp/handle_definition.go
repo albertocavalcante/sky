@@ -3,12 +3,15 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
 func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
@@ -39,6 +42,25 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 
 	path := uriToPath(p.TextDocument.Uri)
 
+	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
+	if err != nil {
+		s.logger.Printf("definition: parse error: %v", err)
+		return nil, nil
+	}
+
+	lines := doc.lineIndex()
+	// A load path is a string, so it can include punctuation and whitespace.
+	for _, stmt := range file.Stmt {
+		load, ok := stmt.(*build.LoadStmt)
+		if !ok {
+			continue
+		}
+		r := definitionRange(lines, load.Module)
+		if p.Position != r.End && rangesIntersect(r, protocol.Range{Start: p.Position, End: p.Position}) {
+			return s.moduleDefinition(load.Module.Value, path, snap)
+		}
+	}
+
 	// Find the word at the cursor position
 	word := getWordAtPosition(doc.Content, int(p.Position.Line), int(p.Position.Character))
 	if word == "" {
@@ -47,13 +69,6 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 
 	s.logger.Printf("definition: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
-	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
-	if err != nil {
-		s.logger.Printf("definition: parse error: %v", err)
-		return nil, nil
-	}
-
-	lines := doc.lineIndex()
 	target, _, _ := bindingAt(file, lines, word, p.Position)
 	if target == nil {
 		return nil, nil
@@ -109,6 +124,73 @@ func definitionRange(lines *lineIndex, node build.Expr) protocol.Range {
 		return protocol.Position{Line: uint32(p.Line - 1), Character: uint32(lines.utf16Col(p.Line-1, p.LineRune-1))}
 	}
 	return protocol.Range{Start: pos(start), End: pos(end)}
+}
+
+// moduleDefinition opens a local load at the start of its file. A module
+// need not parse or export any names to be a valid navigation destination.
+func (s *Server) moduleDefinition(module, path string, snap *definitionSnapshot) (any, error) {
+	if snap.workspace == nil {
+		return nil, nil
+	}
+	rules := s.loadRules(path)
+	var missing []string
+	// An unsaved buffer in a nearer folder takes precedence over a file
+	// on disk in an outer folder. Only a missing candidate falls through.
+	for _, dir := range snap.workspace.containing(path) {
+		source := resolveLoadPath(module, path, dir, rules)
+		if source == "" || !atOrBelow(dir, source) {
+			continue
+		}
+		doc, unique := loadTarget(snap.documents, source)
+		if !unique {
+			return nil, nil
+		}
+		uri := pathToURI(source)
+		if doc != nil {
+			uri = doc.URI
+		} else if err := checkModuleFile(dir, source); err != nil {
+			if os.IsNotExist(err) {
+				missing = append(missing, source)
+				continue
+			}
+			return nil, nil
+		}
+		// A nearer candidate may have been opened or saved after dispatch.
+		if s.targetChanged(source, snap, doc, unique) || slices.ContainsFunc(missing, func(path string) bool {
+			return s.targetChanged(path, snap, nil, true)
+		}) {
+			return nil, &ResponseError{Code: CodeContentModified, Message: "loaded document changed during definition lookup"}
+		}
+		return []protocol.Location{{Uri: uri}}, nil
+	}
+	return nil, nil
+}
+
+// checkModuleFile checks access without reading or indexing the module.
+// Resolve absolute symlinks before opening the relative path under os.Root.
+func checkModuleFile(dir, path string) error {
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	realPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(realDir, realPath)
+	if err != nil || !filepath.IsLocal(rel) {
+		return os.ErrPermission
+	}
+	root, err := os.OpenRoot(realDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	f, err := filekind.OpenRegularFileIn(root, rel)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // loadedDefinition uses the current request's syntax tree even when a
