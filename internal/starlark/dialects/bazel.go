@@ -1,6 +1,11 @@
 package dialects
 
 import (
+	"io"
+	"os"
+	"slices"
+	"strings"
+
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/repository"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -82,4 +87,116 @@ func (provider) RepositoryMarkers(dialect string) []string {
 // PackageFiles implements builtins.PackageProvider.
 func (provider) PackageFiles(dialect string) []string {
 	return repository.PackageFiles(dialect)
+}
+
+// Each fact describes one call under default semantics. An untested call
+// retains the bundled signature. See the native probes in
+// https://github.com/albertocavalcante/sky/issues/772.
+type availability uint8
+
+const (
+	untested availability = iota
+	accepted
+	rejected
+)
+
+type bazelRelease struct {
+	flagAlias, repoNameNone, labelListDict availability
+}
+
+// Use exact releases. Some 7.x releases received changes after 8.0 branched.
+var bazelReleases = map[string]bazelRelease{
+	"6.6.0":     {rejected, rejected, rejected},
+	"7.5.0":     {rejected, rejected, untested},
+	"7.6.0":     {rejected, accepted, untested},
+	"7.7.0":     {accepted, accepted, untested},
+	"7.7.3":     {untested, untested, rejected},
+	"8.0.0":     {rejected, rejected, untested},
+	"8.1.1":     {rejected, rejected, untested},
+	"8.2.0":     {rejected, accepted, untested},
+	"8.4.2":     {rejected, accepted, untested},
+	"8.5.0":     {accepted, accepted, untested},
+	"8.9.0":     {untested, untested, rejected},
+	"9.0.0":     {accepted, accepted, accepted},
+	"10.0.0rc5": {accepted, accepted, accepted},
+}
+
+type bazelPin struct {
+	version string
+	bazelRelease
+}
+
+// Read only the selected project's saved pin. No launcher or environment
+// lookup. Re-read it on demand so changing the pin needs no editor restart.
+func (p provider) bazelPin() bazelPin {
+	if p.root == "" {
+		return bazelPin{}
+	}
+	root, err := os.OpenRoot(p.root)
+	if err != nil {
+		return bazelPin{}
+	}
+	defer func() { _ = root.Close() }()
+	f, err := filekind.OpenRegularFileIn(root, ".bazelversion")
+	if err != nil {
+		return bazelPin{}
+	}
+	defer func() { _ = f.Close() }()
+	const limit = 128
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || len(data) > limit {
+		return bazelPin{}
+	}
+	version := strings.TrimSpace(string(data))
+	release, ok := bazelReleases[version]
+	if !ok {
+		return bazelPin{}
+	}
+	return bazelPin{version, release}
+}
+
+func (p bazelPin) note(fact availability) string {
+	const snapshot = " Based on the Bazel 9.0.0 snapshot."
+	if p.version == "" {
+		return snapshot
+	}
+	if fact == untested {
+		return snapshot + " Unverified for the project pin " + p.version + "."
+	}
+	return snapshot + " Project pin " + p.version + "."
+}
+
+func (p bazelPin) adjustModule(b *builtins.Builtins) {
+	if p.flagAlias == rejected {
+		b.Functions = slices.DeleteFunc(b.Functions, func(f builtins.Signature) bool { return f.Name == "flag_alias" })
+		b.Globals = slices.DeleteFunc(b.Globals, func(g builtins.Field) bool { return g.Name == "flag_alias" })
+	}
+	for i := range b.Functions {
+		fn := &b.Functions[i]
+		switch fn.Name {
+		case "flag_alias":
+			fn.Doc += p.note(p.flagAlias)
+		case "bazel_dep":
+			fn.Doc += p.note(p.repoNameNone)
+			if p.repoNameNone == rejected {
+				for j, param := range fn.Params {
+					if param.Name == "repo_name" {
+						fn.Params[j].Type = "string"
+					}
+				}
+			}
+		}
+	}
+}
+
+func (p bazelPin) adjustAttr(attr *builtins.TypeDef) {
+	if p.labelListDict == rejected {
+		attr.Methods = slices.DeleteFunc(attr.Methods, func(m builtins.Signature) bool { return m.Name == "label_list_dict" })
+		return
+	}
+	for i := range attr.Methods {
+		if attr.Methods[i].Name == "label_list_dict" {
+			attr.Methods[i].Doc += p.note(p.labelListDict)
+		}
+	}
 }

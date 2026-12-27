@@ -503,3 +503,29 @@ func TestLintUsesInjectedDialect(t *testing.T) {
 		})
 	}
 }
+
+type testProjectProvider struct{ builtins.Provider }
+
+func (p testProjectProvider) ForProject(root string) builtins.Provider {
+	return builtins.ProviderFunc(func(string, filekind.Kind) (builtins.Builtins, error) {
+		return builtins.Builtins{Functions: []builtins.Signature{{Name: "custom", Doc: filepath.Base(root)}}}, nil
+	})
+}
+
+func TestProjectProviderUsesSelectedRoot(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "MODULE.bazel", "")
+	createTestFile(t, base, "sub/.buckconfig", "")
+	createTestFile(t, base, "sub/sky.toml", "[dialect]\ndefault = \"bazel\"\n")
+	s, _ := projectServer(t)
+	s.builtins = testProjectProvider{builtins.ProviderFunc(func(string, filekind.Kind) (builtins.Builtins, error) {
+		return builtins.Builtins{}, nil
+	})}
+	for path, want := range map[string]bool{"lib/x.bzl": true, "sub/x.bzl": false, "lib/x.star": false} {
+		got := hoverAt(t, s, pathToURI(filepath.Join(base, path)), "custom()", 0, 1)
+		if strings.Contains(got, filepath.Base(base)) != want {
+			t.Errorf("%s: got %q, want project provider %v", path, got, want)
+		}
+	}
+}

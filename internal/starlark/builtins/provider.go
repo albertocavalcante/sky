@@ -122,6 +122,12 @@ type Provider interface {
 	SupportedDialects() []string
 }
 
+// ProjectProvider can scope a provider to the directory of a project marker.
+// The returned provider must leave the shared provider unchanged.
+type ProjectProvider interface {
+	ForProject(root string) Provider
+}
+
 // HoverFallback is an optional provider capability for documentation that
 // should only be consulted after a successful lookup has no matching name.
 // These declarations do not participate in completion or signature help.

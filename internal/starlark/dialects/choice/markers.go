@@ -58,6 +58,20 @@ func (m *Markers) Forget() {
 	clear(m.known)
 }
 
+// ProjectRoot returns the directory of the nearest marker if it belongs
+// to dialect. Never cross another host's boundary looking for a match.
+func (m *Markers) ProjectRoot(path, dialect string) string {
+	if !filepath.IsAbs(path) || !slices.ContainsFunc(markers, func(f marker) bool { return f.dialect == dialect }) {
+		return ""
+	}
+	for _, f := range m.nearest(filepath.Dir(path)) {
+		if f.dialect == dialect {
+			return filepath.Dir(f.path)
+		}
+	}
+	return ""
+}
+
 // nearest returns what decides for the absolute path dir: nothing, one marker, or
 // one marker for each of the dialects that claim the same directory.
 func (m *Markers) nearest(dir string) []found {
