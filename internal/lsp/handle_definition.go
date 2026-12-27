@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/structfields"
 )
 
 func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
@@ -79,6 +81,9 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 	target, _, occurrence := bindingAt(file, lines, word, p.Position)
 	if target == nil {
 		if occurrence == nil {
+			if loc := s.structFieldDefinition(doc, file, word, p.Position); loc != nil {
+				return []protocol.Location{*loc}, nil
+			}
 			return nil, nil
 		}
 		return s.implicitDefinition(path, word, snap)
@@ -97,6 +102,39 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 		target = alias
 	}
 	return []protocol.Location{{Uri: p.TextDocument.Uri, Range: definitionRange(lines, target)}}, nil
+}
+
+// Field names are outside lexical lookup. Resolve the receiver in the same
+// snapshot as the selector, even when a local variable has the field's name.
+func (s *Server) structFieldDefinition(doc *Document, file *build.File, word string, pos protocol.Position) *protocol.Location {
+	lines := doc.lineIndex()
+	dot, _ := selectorAt(file, lines, word, pos)
+	if dot == nil {
+		return nil
+	}
+	receiver, ok := dot.X.(*build.Ident)
+	if !ok {
+		return nil
+	}
+	env, ok := s.structEnvironment(doc.URI)
+	if !ok {
+		return nil
+	}
+
+	// Buildtools counts the BOM. The shared syntax and field spans exclude it.
+	src := withoutBOM(doc.Content)
+	bom := len(doc.Content) - len(src)
+	start := receiver.NamePos.Byte - bom
+	span := syntax.Span{Start: start, End: start + len(receiver.Name)}
+	for _, field := range structfields.At([]byte(src), span, env) {
+		if field.Name == word {
+			return &protocol.Location{Uri: doc.URI, Range: protocol.Range{
+				Start: lines.position(field.Span.Start + bom),
+				End:   lines.position(field.Span.End + bom),
+			}}
+		}
+	}
+	return nil
 }
 
 // implicitDefinition runs only for an unresolved name. A missing explicit

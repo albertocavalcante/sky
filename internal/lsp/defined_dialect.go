@@ -119,10 +119,9 @@ func (d definedDialect) hover(name string) string {
 	return hoverCodeBlock(text) + "\n" + docgen.EscapeMarkdown(dialectnames.Doc(n))
 }
 
-// memberAt returns the full name of the member at a position, such as "env.region",
-// and its range, if it starts with a name that the file does not bind.
-func memberAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (string, *protocol.Range) {
-	var name string
+// selectorAt matches the member name only. The receiver has its own binding.
+func selectorAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (*build.DotExpr, *protocol.Range) {
+	var selector *build.DotExpr
 	var found *protocol.Range
 	treewalk.Walk(file, func(node build.Expr, _ []build.Expr) {
 		dot, ok := node.(*build.DotExpr)
@@ -133,22 +132,32 @@ func memberAt(file *build.File, lines *lineIndex, word string, pos protocol.Posi
 		if r.Start.Line != pos.Line || pos.Character < r.Start.Character || pos.Character > r.End.Character {
 			return
 		}
-		parts := []string{dot.Name}
-		for x := dot.X; ; {
-			switch e := x.(type) {
-			case *build.DotExpr:
-				parts, x = append(parts, e.Name), e.X
-				continue
-			case *build.Ident:
-				start := definitionRange(lines, e).Start
-				if target, _, use := bindingAt(file, lines, e.Name, start); target == nil && use != nil {
-					parts = append(parts, e.Name)
-					slices.Reverse(parts)
-					name, found = strings.Join(parts, "."), &r
-				}
-			}
-			return
-		}
+		selector, found = dot, &r
 	})
-	return name, found
+	return selector, found
+}
+
+// memberAt returns the full name of the member at a position, such as "env.region",
+// and its range, if it starts with a name that the file does not bind.
+func memberAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (string, *protocol.Range) {
+	dot, at := selectorAt(file, lines, word, pos)
+	if dot == nil {
+		return "", nil
+	}
+	parts := []string{dot.Name}
+	for x := dot.X; ; {
+		switch e := x.(type) {
+		case *build.DotExpr:
+			parts, x = append(parts, e.Name), e.X
+			continue
+		case *build.Ident:
+			start := definitionRange(lines, e).Start
+			if target, _, use := bindingAt(file, lines, e.Name, start); target == nil && use != nil {
+				parts = append(parts, e.Name)
+				slices.Reverse(parts)
+				return strings.Join(parts, "."), at
+			}
+		}
+		return "", nil
+	}
 }

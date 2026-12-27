@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -18,4 +19,15 @@ func classify(cls classifier.Classifier, path string) classifier.Classification 
 func (s *Server) getDialectAndKind(uri string) (string, filekind.Kind) {
 	c := classify(s.classifier, uriToPath(uri))
 	return c.Dialect, c.FileKind
+}
+
+// Completion and definition must agree on which constructor creates fields.
+func (s *Server) structEnvironment(uri string) (builtins.Environment, bool) {
+	provider, ok := s.providerFor(uri).(builtins.EnvironmentProvider)
+	if !ok {
+		return builtins.Environment{}, false
+	}
+	dialect, kind := s.getDialectAndKind(uri)
+	env, ok := provider.Environment(dialect, kind)
+	return env, ok && env.StructConstructor != ""
 }
