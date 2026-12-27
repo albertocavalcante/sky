@@ -247,6 +247,9 @@ func (c *inlayHintCollector) collectFor(f *build.ForStmt) {
 func (c *inlayHintCollector) collectLoopVarsHint(vars build.Expr, elemType types.TypeRef) {
 	switch v := vars.(type) {
 	case *build.Ident:
+		if elemType == nil || elemType.IsUnknown() {
+			return
+		}
 		if c.config.HideForSingleChar && len(v.Name) == 1 {
 			return
 		}
