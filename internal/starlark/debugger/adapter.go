@@ -658,13 +658,16 @@ func (a *Adapter) StepOut(_ context.Context, sess *server.Session, _ *dap.StepOu
 
 // Pause requests that execution stop at the next statement boundary. If
 // execution is already paused, the request is satisfied without queuing a
-// stale pause for after Continue.
-func (a *Adapter) Pause(_ context.Context, _ *server.Session, _ *dap.PauseRequest) (*dap.PauseResponse, error) {
-	a.mu.Lock()
-	if a.activePause == nil {
-		a.pauseReq.Store(true)
-	}
-	a.mu.Unlock()
+// stale pause for after Continue. Setting pauseReq via sess.Defer guarantees
+// PauseResponse is always flushed before the resulting StoppedEvent.
+func (a *Adapter) Pause(_ context.Context, sess *server.Session, _ *dap.PauseRequest) (*dap.PauseResponse, error) {
+	sess.Defer(func() {
+		a.mu.Lock()
+		if a.activePause == nil {
+			a.pauseReq.Store(true)
+		}
+		a.mu.Unlock()
+	})
 	return &dap.PauseResponse{}, nil
 }
 
