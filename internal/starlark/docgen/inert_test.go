@@ -184,6 +184,30 @@ var inertSeeds = []string{
 	"```a\r@```<img> ",
 	"| a | b |\n|---|---|\n| `x | <img src=x> ` |",
 	"| a | b |\n|---|---|\n| ` | ` `<img src=x>` |",
+	"~~~ <img src=x>|b\n---|---\n~~~",
+	"[^1]:\n~~~~~\n<img src=x>\n~~~~~",
+}
+
+func TestEscapeMarkdownFenceEdgeCases(t *testing.T) {
+	t.Run("fence info string escapes angle brackets", func(t *testing.T) {
+		got := EscapeMarkdown("~~~ <img src=x>|b\n---|---\n~~~")
+		if strings.Contains(got, "<img") {
+			t.Errorf("EscapeMarkdown left raw <img in fence info string:\n%s", got)
+		}
+		if !strings.Contains(got, "&lt;img") {
+			t.Errorf("expected &lt;img in fence info string:\n%s", got)
+		}
+	})
+
+	t.Run("link definition directly before fence is neutralized", func(t *testing.T) {
+		got := EscapeMarkdown("[^1]:\n~~~~~\n<img src=x>\n~~~~~")
+		if strings.HasPrefix(got, "[^1]:\n") {
+			t.Errorf("EscapeMarkdown left bare link definition directly above fence:\n%s", got)
+		}
+		if !strings.Contains(got, "[^1]&#58;\n~~~~~\n<img src=x>\n~~~~~") {
+			t.Errorf("unexpected output:\n%s", got)
+		}
+	})
 }
 
 func FuzzMarkdownIsInert(f *testing.F) {
