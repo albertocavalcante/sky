@@ -15,6 +15,7 @@ _EMBEDDED_TOOL_DEPS = [
     "//internal/ci",
     "//internal/cmd/skycheck",
     "//internal/cmd/skycov",
+    "//internal/cmd/skydap",
     "//internal/cmd/skydoc",
     "//internal/cmd/skyfmt",
     "//internal/cmd/skylint",

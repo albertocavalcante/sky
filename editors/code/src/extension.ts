@@ -1,6 +1,7 @@
 import type { LanguageServer } from "basevsc/server";
 import * as vscode from "vscode";
 import { ExtensionContext } from "./context";
+import { registerDebugger } from "./debug/adapter";
 import { createServer } from "./server/client";
 
 let running: { ctx: ExtensionContext; server: LanguageServer } | undefined;
@@ -12,6 +13,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const ctx = new ExtensionContext(context, outputChannel);
   const server = createServer(ctx);
   running = { ctx, server };
+
+  registerDebugger(ctx);
 
   ctx.registerCommand("sky-starlark.restartServer", async () => {
     outputChannel.info("Restarting language server...");

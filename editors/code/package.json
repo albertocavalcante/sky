@@ -84,6 +84,71 @@
       {
         "command": "sky-starlark.restartServer",
         "title": "Sky - Starlark: Restart Language Server"
+      },
+      {
+        "command": "sky-starlark.debugCurrentFile",
+        "title": "Sky - Starlark: Debug Current File"
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "starlark"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "sky-starlark",
+        "label": "Sky - Starlark",
+        "languages": [
+          "starlark"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Path to the Starlark file to debug.",
+                "default": "${file}"
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory for resolving relative loads.",
+                "default": "${workspaceFolder}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Pause on the first executable statement.",
+                "default": false
+              },
+              "recursion": {
+                "type": "boolean",
+                "description": "Allow recursive Starlark functions.",
+                "default": false
+              },
+              "port": {
+                "type": "number",
+                "description": "Connect to an already running skydap --listen TCP server instead of spawning skydap."
+              },
+              "host": {
+                "type": "string",
+                "description": "Host for TCP skydap connection when port is set.",
+                "default": "127.0.0.1"
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "sky-starlark",
+            "request": "launch",
+            "name": "Launch Starlark File",
+            "program": "${file}",
+            "cwd": "${workspaceFolder}"
+          }
+        ]
       }
     ],
     "configuration": {
@@ -94,6 +159,12 @@
           "scope": "machine",
           "default": "",
           "description": "Absolute path to skyls binary. Leave empty to use PATH. Ignored in workspace settings."
+        },
+        "sky-starlark.debugger.path": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Absolute path to skydap binary. Leave empty to use PATH. Ignored in workspace settings."
         },
         "sky-starlark.trace.server": {
           "type": "string",
