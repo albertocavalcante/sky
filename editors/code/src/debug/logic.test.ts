@@ -8,13 +8,32 @@ describe("extractEvaluatableRange", () => {
     expect(match?.expression).toBe("ctx.attr.deps");
   });
 
-  it("extracts subscripted member expressions", () => {
+  it("extracts subscripted member expressions with safe keys", () => {
     const line = "    first = cfg.items[0].name";
     const match = extractEvaluatableRange(line, line.indexOf("name"));
     expect(match?.expression).toBe("cfg.items[0].name");
+
+    const strKey = '    val = data["a.b"].count';
+    expect(extractEvaluatableRange(strKey, strKey.indexOf("count"))?.expression).toBe(
+      'data["a.b"].count'
+    );
+
+    const closingBracket = "    x = items[0]";
+    expect(extractEvaluatableRange(closingBracket, closingBracket.indexOf("]"))?.expression).toBe(
+      "items[0]"
+    );
   });
 
-  it("ignores keywords and comments", () => {
+  it("rejects calls inside subscripts, bare call subscripts, strings, keywords, and comments", () => {
+    const mutating = "    v = items[queue.pop()].name";
+    expect(extractEvaluatableRange(mutating, mutating.indexOf("name"))).toBeUndefined();
+
+    const callSubscript = "    v = foo()[0]";
+    expect(extractEvaluatableRange(callSubscript, callSubscript.indexOf("]"))).toBeUndefined();
+
+    const insideString = '    s = "items[0]"';
+    expect(extractEvaluatableRange(insideString, insideString.indexOf("items"))).toBeUndefined();
+
     expect(extractEvaluatableRange("return value", 2)).toBeUndefined();
     expect(extractEvaluatableRange("x = 1 # ctx.attr", 10)).toBeUndefined();
   });

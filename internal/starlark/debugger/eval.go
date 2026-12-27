@@ -2,6 +2,7 @@ package debugger
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,15 +40,15 @@ func (a *Adapter) initConsole() {
 	})
 	r.Register(console.Command{
 		Name:    "steps",
-		Summary: "Show Starlark execution steps for the active thread",
+		Summary: "Show Starlark execution steps for the paused thread",
 		Run: func(_ context.Context, _ []string) (string, error) {
-			a.mu.Lock()
-			th := a.thread
-			a.mu.Unlock()
-			if th == nil {
-				return "0", nil
+			var steps uint64
+			if err := a.withPaused(func(p *pausedContext) {
+				steps = p.thread.ExecutionSteps()
+			}); err != nil {
+				return "(thread not paused)", nil
 			}
-			return strconv.FormatUint(th.ExecutionSteps(), 10), nil
+			return strconv.FormatUint(steps, 10), nil
 		},
 	})
 	r.Register(console.Command{
@@ -91,9 +92,14 @@ func (a *Adapter) runProgram() {
 	defer close(a.execDone)
 
 	a.mu.Lock()
+	if a.terminated {
+		sess := a.sess
+		a.mu.Unlock()
+		a.emitExitOnce(sess, 1)
+		return
+	}
 	sess := a.sess
 	launch := a.launch
-	a.mu.Unlock()
 
 	thread := &starlark.Thread{
 		Name: filepath.Base(launch.Program),
@@ -101,24 +107,21 @@ func (a *Adapter) runProgram() {
 			_ = sess.SendOutput("stdout", msg+"\n")
 		},
 	}
-	thread.Load = a.makeLoader(filepath.Dir(launch.Program))
-
+	thread.Load = a.makeLoader(filepath.Dir(launch.Program), launch.NoDebug)
 	if !launch.NoDebug {
 		thread.OnExec = func(fn *starlark.Function, pc uint32) {
 			a.onExec(thread, fn, pc)
 		}
 	}
-
-	a.mu.Lock()
 	a.thread = thread
 	a.mu.Unlock()
 
 	exitCode := 0
-	if _, err := a.execInstrumented(thread, launch.Program); err != nil {
+	if _, err := a.execInstrumented(thread, launch.Program, launch.NoDebug); err != nil {
 		exitCode = 1
-		if !a.terminated.Load() {
+		if !a.isTerminated() {
 			var evalErr *starlark.EvalError
-			if ok := asEvalError(err, &evalErr); ok {
+			if errors.As(err, &evalErr) {
 				_ = sess.SendOutput("stderr", evalErr.Backtrace()+"\n")
 			} else {
 				_ = sess.SendOutput("stderr", err.Error()+"\n")
@@ -126,21 +129,10 @@ func (a *Adapter) runProgram() {
 		}
 	}
 
-	if !a.terminated.Load() {
-		_ = sess.SendExited(exitCode)
-		_ = sess.SendTerminated(nil)
-	}
+	a.emitExitOnce(sess, exitCode)
 }
 
-func asEvalError(err error, target **starlark.EvalError) bool {
-	evalErr, ok := err.(*starlark.EvalError)
-	if ok {
-		*target = evalErr
-	}
-	return ok
-}
-
-func (a *Adapter) makeLoader(baseDir string) func(*starlark.Thread, string) (starlark.StringDict, error) {
+func (a *Adapter) makeLoader(baseDir string, noDebug bool) func(*starlark.Thread, string) (starlark.StringDict, error) {
 	return func(thread *starlark.Thread, module string) (starlark.StringDict, error) {
 		callerDir := baseDir
 		if thread.CallStackDepth() > 0 {
@@ -166,7 +158,7 @@ func (a *Adapter) makeLoader(baseDir string) func(*starlark.Thread, string) (sta
 		a.modules[target] = nil
 		a.mu.Unlock()
 
-		globals, err := a.execInstrumented(thread, target)
+		globals, err := a.execInstrumented(thread, target, noDebug)
 		if err == nil {
 			globals.Freeze()
 		}
@@ -178,19 +170,19 @@ func (a *Adapter) makeLoader(baseDir string) func(*starlark.Thread, string) (sta
 	}
 }
 
-func (a *Adapter) execInstrumented(thread *starlark.Thread, serverPath string) (starlark.StringDict, error) {
+func (a *Adapter) execInstrumented(thread *starlark.Thread, serverPath string, noDebug bool) (starlark.StringDict, error) {
 	src, err := os.ReadFile(serverPath)
 	if err != nil {
 		return nil, err
 	}
 	pre := a.predeclared()
-	markers := starlark.CompileOptions{StatementCoverage: !a.launch.NoDebug}
+	markers := starlark.CompileOptions{StatementCoverage: !noDebug}
 	_, prog, err := starlark.SourceProgramWithCompileOptions(a.fileOptions(), markers, serverPath, src, pre.Has)
 	if err != nil {
 		return nil, err
 	}
 
-	if !a.launch.NoDebug {
+	if !noDebug {
 		lineSet := make(map[int]struct{})
 		for _, pos := range prog.StatementPositions() {
 			lineSet[int(pos.Line)] = struct{}{}
@@ -227,7 +219,14 @@ func (a *Adapter) makeBreakpointBuiltin() *starlark.Builtin {
 		if err := starlark.UnpackArgs(fn.Name(), args, kwargs); err != nil {
 			return nil, err
 		}
-		if a.launch.NoDebug || a.terminated.Load() {
+		// Never suspend scratch evaluation threads (prevents nested pauseLoop deadlocks).
+		if thread != a.activeThread() {
+			return starlark.None, nil
+		}
+		a.mu.Lock()
+		skip := a.launch.NoDebug || a.terminated
+		a.mu.Unlock()
+		if skip {
 			return starlark.None, nil
 		}
 		// Frame 0 is this builtin; frame 1 is the Starlark caller.
@@ -241,10 +240,10 @@ func (a *Adapter) makeBreakpointBuiltin() *starlark.Builtin {
 }
 
 func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint32) {
-	if a.terminated.Load() {
+	if a.isTerminated() {
 		return
 	}
-	// Fast path: skip lookup unless paused, stepping, or breakpoints exist.
+	// Fast path: skip lookup unless pause, stepping, or breakpoints exist.
 	if !a.pauseReq.Load() && !a.stepping.Load() && !a.hasBPs.Load() {
 		return
 	}
@@ -254,13 +253,41 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 		return
 	}
 
+	// Always process source breakpoints/logpoints first so stepping onto a line
+	// still emits logpoint output and accurately increments hit counters.
+	bpHit := false
+	if a.hasBPs.Load() {
+		file := canonicalPath(pos.Filename())
+		line := int(pos.Line)
+
+		a.mu.Lock()
+		var bps []*lineBreakpoint
+		if fileMap, exists := a.breakpoints[file]; exists {
+			bps = append(bps, fileMap[line]...)
+		}
+		sess := a.sess
+		a.mu.Unlock()
+
+		for _, bp := range bps {
+			if a.shouldTriggerBreakpoint(thread, bp) {
+				if bp.logMessage != "" {
+					rendered := a.renderLogpoint(thread, bp.logMessage)
+					if sess != nil {
+						_ = sess.SendOutput("console", rendered+"\n")
+					}
+				} else {
+					bpHit = true
+				}
+			}
+		}
+	}
+
 	var reason string
 	if a.pauseReq.Swap(false) {
 		reason = "pause"
 	}
 
-	// Check stepping condition.
-	if reason == "" && a.stepping.Load() {
+	if a.stepping.Load() {
 		a.mu.Lock()
 		mode := a.stepMode
 		targetDepth := a.stepDepth
@@ -277,7 +304,7 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 		case stepOut:
 			hitStep = depth < targetDepth
 		}
-		if hitStep {
+		if hitStep && reason == "" {
 			if configuredReason != "" {
 				reason = configuredReason
 			} else {
@@ -286,37 +313,11 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 		}
 	}
 
-	// Check source breakpoints (including conditional, hit-count, and logpoints).
-	if reason == "" && a.hasBPs.Load() {
-		file := canonicalPath(pos.Filename())
-		line := int(pos.Line)
-
-		a.mu.Lock()
-		var bp *lineBreakpoint
-		if fileMap, exists := a.breakpoints[file]; exists {
-			bp = fileMap[line]
-		}
-		a.mu.Unlock()
-
-		if bp != nil {
-			if a.shouldTriggerBreakpoint(thread, bp) {
-				if bp.logMessage != "" {
-					// Logpoint: interpolate {expr} and emit output without stopping.
-					rendered := a.renderLogpoint(thread, bp.logMessage)
-					a.mu.Lock()
-					sess := a.sess
-					a.mu.Unlock()
-					if sess != nil {
-						_ = sess.SendOutput("console", rendered+"\n")
-					}
-				} else {
-					reason = "breakpoint"
-				}
-			}
-		}
+	if bpHit && reason == "" {
+		reason = "breakpoint"
 	}
 
-	if reason != "" {
+	if reason != "" && !a.isTerminated() {
 		a.pauseLoop(thread, pos, reason, 0)
 	}
 }
@@ -325,7 +326,6 @@ func (a *Adapter) shouldTriggerBreakpoint(thread *starlark.Thread, bp *lineBreak
 	if bp.condition != "" {
 		val, err := a.evalInFrame(thread, 0, bp.condition)
 		if err != nil {
-			// Match Bazel & starlark-rust: stop and report condition errors.
 			a.mu.Lock()
 			sess := a.sess
 			a.mu.Unlock()
@@ -342,64 +342,65 @@ func (a *Adapter) shouldTriggerBreakpoint(thread *starlark.Thread, bp *lineBreak
 	a.mu.Lock()
 	bp.hits++
 	hits := bp.hits
-	hitCond := bp.hitCondition
+	hc := bp.hitCond
 	a.mu.Unlock()
 
-	if hitCond == "" {
+	return hc.matches(hits)
+}
+
+func (h hitCondOp) matches(hits int) bool {
+	switch h.op {
+	case "":
 		return true
+	case "==":
+		return hits == h.count
+	case ">=":
+		return hits >= h.count
+	case "<=":
+		return hits <= h.count
+	case ">":
+		return hits > h.count
+	case "<":
+		return hits < h.count
+	case "%":
+		return h.count > 0 && hits%h.count == 0
+	default:
+		return false
 	}
-	return matchHitCondition(hitCond, hits)
 }
 
-func matchHitCondition(cond string, hits int) bool {
-	cond = strings.TrimSpace(cond)
-	if n, err := strconv.Atoi(cond); err == nil {
-		return hits == n
-	}
-	for _, op := range []string{"==", ">=", "<=", ">", "<", "%"} {
-		if strings.HasPrefix(cond, op) {
-			rhs := strings.TrimSpace(strings.TrimPrefix(cond, op))
-			n, err := strconv.Atoi(rhs)
-			if err != nil {
-				return true
-			}
-			switch op {
-			case "==":
-				return hits == n
-			case ">=":
-				return hits >= n
-			case "<=":
-				return hits <= n
-			case ">":
-				return hits > n
-			case "<":
-				return hits < n
-			case "%":
-				return n > 0 && hits%n == 0
-			}
-		}
-	}
-	return true
-}
-
+// renderLogpoint interpolates `{expr}` placeholders with quote- and brace-aware
+// scanning (supporting nested dict literals, quoted braces, and `{{`/`}}` escapes).
 func (a *Adapter) renderLogpoint(thread *starlark.Thread, template string) string {
 	var out strings.Builder
 	for i := 0; i < len(template); {
 		if template[i] == '{' {
-			end := strings.IndexByte(template[i+1:], '}')
-			if end >= 0 {
-				expr := strings.TrimSpace(template[i+1 : i+1+end])
-				val, err := a.evalInFrame(thread, 0, expr)
-				if err != nil {
-					fmt.Fprintf(&out, "<error: %v>", err)
-				} else if s, ok := val.(starlark.String); ok {
-					out.WriteString(string(s))
-				} else {
-					out.WriteString(val.String())
-				}
-				i += end + 2
+			if i+1 < len(template) && template[i+1] == '{' {
+				out.WriteByte('{')
+				i += 2
 				continue
 			}
+			end := findBalancedBrace(template, i+1)
+			if end < 0 {
+				out.WriteString("<error: unterminated '{' in logpoint>")
+				break
+			}
+			expr := strings.TrimSpace(template[i+1 : end])
+			val, err := a.evalInFrame(thread, 0, expr)
+			if err != nil {
+				fmt.Fprintf(&out, "<error: %v>", err)
+			} else if s, ok := val.(starlark.String); ok {
+				out.WriteString(string(s))
+			} else {
+				out.WriteString(val.String())
+			}
+			i = end + 1
+			continue
+		}
+		if template[i] == '}' && i+1 < len(template) && template[i+1] == '}' {
+			out.WriteByte('}')
+			i += 2
+			continue
 		}
 		out.WriteByte(template[i])
 		i++
@@ -407,14 +408,51 @@ func (a *Adapter) renderLogpoint(thread *starlark.Thread, template string) strin
 	return out.String()
 }
 
+func findBalancedBrace(s string, start int) int {
+	depth := 1
+	var quote byte
+	for i := start; i < len(s); i++ {
+		ch := s[i]
+		if quote != 0 {
+			if ch == '\\' {
+				i++
+			} else if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch ch {
+		case '"', '\'':
+			quote = ch
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
 func (a *Adapter) pauseLoop(thread *starlark.Thread, pos syntax.Position, reason string, frameSkip int) {
+	ps := &pauseState{
+		cmdCh: make(chan evalCmd),
+		done:  make(chan struct{}),
+	}
+
 	a.mu.Lock()
+	if a.terminated {
+		a.mu.Unlock()
+		return
+	}
+	a.pauseReq.Store(false)
 	a.stepMode = stepNone
 	a.stopReason = ""
 	a.stepping.Store(false)
-	a.paused = true
+	a.activePause = ps
 	sess := a.sess
-	cancelCh := a.cancelPause
 	a.mu.Unlock()
 
 	if sess != nil {
@@ -431,38 +469,32 @@ func (a *Adapter) pauseLoop(thread *starlark.Thread, pos syntax.Position, reason
 		frameSkip: frameSkip,
 	}
 
-	for {
-		select {
-		case cmd := <-a.cmdCh:
-			act := cmd.fn(pctx)
-			if act.terminate {
-				a.mu.Lock()
-				a.paused = false
-				a.mu.Unlock()
-				return
-			}
-			if act.resume {
-				a.mu.Lock()
-				a.paused = false
-				a.stepMode = act.step
-				a.stepDepth = act.stepDepth
-				a.stopReason = ""
-				a.stepping.Store(act.step != stepNone)
-				a.mu.Unlock()
-				return
-			}
-		case <-cancelCh:
+	for cmd := range ps.cmdCh {
+		act := cmd.fn(pctx)
+		if act.terminate {
 			a.mu.Lock()
-			a.paused = false
+			a.activePause = nil
 			a.mu.Unlock()
+			close(ps.done)
+			return
+		}
+		if act.resume {
+			a.mu.Lock()
+			a.activePause = nil
+			a.stepMode = act.step
+			a.stepDepth = act.stepDepth
+			a.stopReason = ""
+			a.stepping.Store(act.step != stepNone)
+			a.mu.Unlock()
+			close(ps.done)
 			return
 		}
 	}
 }
 
 // evalInFrame evaluates expr in the lexical scope of the paused frame at
-// frameIdx using a scratch child Thread with OnExec == nil so debugger
-// evaluations never re-trigger breakpoints or consume Thread.Steps.
+// frameIdx using a bounded, cancellable scratch child Thread with OnExec == nil
+// so debugger evaluations never re-trigger breakpoints or consume Thread.Steps.
 func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, expr string) (starlark.Value, error) {
 	if frameIdx < 0 || frameIdx >= thread.CallStackDepth() {
 		return nil, fmt.Errorf("frame index %d out of range", frameIdx)
@@ -488,12 +520,17 @@ func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, expr string
 		binding, val := starFn.FreeVar(i)
 		if val != nil {
 			env[binding.Name] = val
+		} else {
+			delete(env, binding.Name)
 		}
 	}
 	for i := range fr.NumLocals() {
 		binding, val := fr.Local(i)
 		if val != nil {
 			env[binding.Name] = val
+		} else {
+			// Uninitialized local must shadow outer globals/predeclared rather than leaking them.
+			delete(env, binding.Name)
 		}
 	}
 
@@ -502,7 +539,66 @@ func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, expr string
 		Print: thread.Print,
 		Load:  thread.Load,
 	}
+	scratch.SetMaxExecutionSteps(defaultEvalMaxSteps)
+
+	a.mu.Lock()
+	if a.terminated {
+		a.mu.Unlock()
+		return nil, fmt.Errorf("debugger terminated")
+	}
+	a.evalThread = scratch
+	a.mu.Unlock()
+
+	defer func() {
+		a.mu.Lock()
+		if a.evalThread == scratch {
+			a.evalThread = nil
+		}
+		a.mu.Unlock()
+	}()
+
 	return starlark.EvalOptions(a.fileOptions(), scratch, "<debug>", expr, env)
+}
+
+// isSafeHoverExpr verifies via Starlark's parser that a hover expression is
+// strictly side-effect free (identifiers, attribute reads, and subscripts with
+// literal or safe-path keys — no function calls or comprehensions).
+func isSafeHoverExpr(src string) bool {
+	if strings.TrimSpace(src) == "" {
+		return false
+	}
+	expr, err := syntax.LegacyFileOptions().ParseExpr("<hover>", src, 0)
+	if err != nil {
+		return false
+	}
+	return isSafeReadExpr(expr)
+}
+
+func isSafeReadExpr(e syntax.Expr) bool {
+	switch x := e.(type) {
+	case *syntax.Ident:
+		return true
+	case *syntax.DotExpr:
+		return isSafeReadExpr(x.X)
+	case *syntax.IndexExpr:
+		return isSafeReadExpr(x.X) && isSafeIndexKey(x.Y)
+	case *syntax.ParenExpr:
+		return isSafeReadExpr(x.X)
+	default:
+		return false
+	}
+}
+
+func isSafeIndexKey(e syntax.Expr) bool {
+	switch x := e.(type) {
+	case *syntax.Literal:
+		return true
+	case *syntax.UnaryExpr:
+		_, ok := x.X.(*syntax.Literal)
+		return (x.Op == syntax.MINUS || x.Op == syntax.PLUS) && ok
+	default:
+		return isSafeReadExpr(e)
+	}
 }
 
 func (a *Adapter) expandScope(p *pausedContext, frameIdx int, scopeName string, start, count int) []dap.Variable {
@@ -640,9 +736,6 @@ func (a *Adapter) formatVariable(name string, val starlark.Value, frameIdx int) 
 			indexed = v.Len()
 			ref = a.varHandles.Create(varHandle{frameIdx: frameIdx, value: v})
 		}
-		if isFrozenValue(v) {
-			typ = "list (frozen)"
-		}
 	case starlark.Tuple:
 		if v.Len() > 0 {
 			indexed = v.Len()
@@ -653,16 +746,10 @@ func (a *Adapter) formatVariable(name string, val starlark.Value, frameIdx int) 
 			named = v.Len()
 			ref = a.varHandles.Create(varHandle{frameIdx: frameIdx, value: v})
 		}
-		if isFrozenValue(v) {
-			typ = "dict (frozen)"
-		}
 	case *starlark.Set:
 		if v.Len() > 0 {
 			indexed = v.Len()
 			ref = a.varHandles.Create(varHandle{frameIdx: frameIdx, value: v})
-		}
-		if isFrozenValue(v) {
-			typ = "set (frozen)"
 		}
 	case *starlarkstruct.Struct:
 		names := v.AttrNames()
@@ -670,7 +757,12 @@ func (a *Adapter) formatVariable(name string, val starlark.Value, frameIdx int) 
 			named = len(names)
 			ref = a.varHandles.Create(varHandle{frameIdx: frameIdx, value: v})
 		}
-		typ = "struct (frozen)"
+	case *starlarkstruct.Module:
+		names := v.AttrNames()
+		if len(names) > 0 {
+			named = len(names)
+			ref = a.varHandles.Create(varHandle{frameIdx: frameIdx, value: v})
+		}
 	}
 
 	return dap.Variable{
@@ -680,23 +772,6 @@ func (a *Adapter) formatVariable(name string, val starlark.Value, frameIdx int) 
 		VariablesReference: ref,
 		IndexedVariables:   indexed,
 		NamedVariables:     named,
-	}
-}
-
-// isFrozenValue reports whether a mutable Starlark container has been frozen
-// without mutating it.
-func isFrozenValue(val starlark.Value) bool {
-	switch v := val.(type) {
-	case *starlark.List:
-		// Starlark's List.Hash() returns an error for mutable lists and succeeds
-		// only if elements are hashable; instead probe SetIndex on empty/non-empty
-		// safely? No—never mutate! Use a non-mutating check: Append is mutating,
-		// so check via starlark.List.Clear? Also mutating! Wait: does Dict/Set/List
-		// expose Frozen? Let's check safely without mutating.
-		return false
-	default:
-		_ = v
-		return false
 	}
 }
 

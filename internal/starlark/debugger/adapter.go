@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,8 +31,9 @@ import (
 )
 
 const (
-	mainThreadID = 1
-	maxValueLen  = 4096
+	mainThreadID        = 1
+	maxValueLen         = 4096
+	defaultEvalMaxSteps = 1_000_000
 )
 
 // LaunchArgs defines the JSON launch arguments accepted by Adapter.Launch.
@@ -53,12 +55,22 @@ const (
 	stepOut
 )
 
+type hitCondOp struct {
+	op    string // "", "==", ">=", "<=", ">", "<", "%"
+	count int
+}
+
 type lineBreakpoint struct {
-	line         int
-	condition    string
-	hitCondition string
-	logMessage   string
-	hits         int
+	line       int
+	condition  string
+	hitCond    hitCondOp
+	logMessage string
+	hits       int
+}
+
+type rawFileBPs struct {
+	clientPath string
+	bps        []dap.SourceBreakpoint
 }
 
 type evalCmd struct {
@@ -78,6 +90,13 @@ type pausedContext struct {
 	frameSkip int
 }
 
+// pauseState isolates one stop's command channel and lifetime signal so
+// overlapping requests from a stale stop fail promptly when execution resumes.
+type pauseState struct {
+	cmdCh chan evalCmd
+	done  chan struct{}
+}
+
 type varHandle struct {
 	isScope   bool
 	frameIdx  int
@@ -89,21 +108,25 @@ type varHandle struct {
 type Adapter struct {
 	server.UnimplementedHandler
 
-	mu          sync.Mutex
-	sess        *server.Session
-	launch      LaunchArgs
-	launched    bool
-	running     bool
-	paused      bool
-	terminated  atomic.Bool
-	pauseReq    atomic.Bool
-	hasBPs      atomic.Bool
-	stepping    atomic.Bool
+	mu                 sync.Mutex
+	sess               *server.Session
+	launch             LaunchArgs
+	launched           bool
+	running            bool
+	terminated         bool
+	suppressExitEvents bool
+	exitSent           bool
+
+	pauseReq atomic.Bool
+	hasBPs   atomic.Bool
+	stepping atomic.Bool
+
 	stepMode    stepKind
 	stepDepth   int
 	stopReason  string
-	breakpoints map[string]map[int]*lineBreakpoint // canonical server path -> line -> bp
-	stmtLines   map[string][]int                   // canonical server path -> sorted executable lines
+	breakpoints map[string]map[int][]*lineBreakpoint // canonical server path -> line -> bps
+	rawBPs      map[string]rawFileBPs                // clientPath -> raw requested BPs for re-resolution after launch
+	stmtLines   map[string][]int                     // canonical server path -> sorted executable lines
 	loadedPaths []string
 	modules     map[string]*loadedModule
 
@@ -113,8 +136,8 @@ type Adapter struct {
 	cmdRouter  *console.Router
 
 	thread      *starlark.Thread
-	cmdCh       chan evalCmd
-	cancelPause chan struct{}
+	evalThread  *starlark.Thread
+	activePause *pauseState
 	execDone    chan struct{}
 }
 
@@ -126,14 +149,13 @@ type loadedModule struct {
 // NewAdapter constructs a fresh Starlark DAP handler for one debug session.
 func NewAdapter() *Adapter {
 	a := &Adapter{
-		breakpoints: make(map[string]map[int]*lineBreakpoint),
+		breakpoints: make(map[string]map[int][]*lineBreakpoint),
+		rawBPs:      make(map[string]rawFileBPs),
 		stmtLines:   make(map[string][]int),
 		modules:     make(map[string]*loadedModule),
 		pathMapper:  pathmap.New(),
 		varHandles:  handles.New[varHandle](),
 		srcHandles:  handles.New[string](),
-		cmdCh:       make(chan evalCmd),
-		cancelPause: make(chan struct{}),
 	}
 	a.initConsole()
 	return a
@@ -163,8 +185,8 @@ func (a *Adapter) Initialize(_ context.Context, sess *server.Session, _ *dap.Ini
 	}, nil
 }
 
-// Launch validates launch arguments, configures path substitution, and emits
-// InitializedEvent so the client proceeds to setBreakpoints and configurationDone.
+// Launch validates launch arguments once, configures path substitution, and
+// re-resolves any breakpoints registered prior to launch.
 func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.LaunchRequest) (*dap.LaunchResponse, error) {
 	var args LaunchArgs
 	if len(req.Arguments) > 0 {
@@ -176,15 +198,29 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		return nil, server.UserError(server.ErrInvalidArgs, "launch requires a non-empty \"program\" path")
 	}
 
+	// Validate program path using a candidate mapper before mutating session state.
+	candidateMapper := pathmap.New(args.SubstitutePath...)
+	mappedProgram := candidateMapper.ToServer(args.Program)
+	if !filepath.IsAbs(mappedProgram) && args.Cwd != "" {
+		mappedProgram = filepath.Join(args.Cwd, mappedProgram)
+	}
+	program := canonicalPath(mappedProgram)
+	if _, err := os.Stat(program); err != nil {
+		return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("program %q not accessible: %v", program, err))
+	}
+
 	a.mu.Lock()
+	if a.terminated {
+		a.mu.Unlock()
+		return nil, server.UserError(server.ErrInvalidState, "debug session is terminated")
+	}
+	if a.launched {
+		a.mu.Unlock()
+		return nil, server.UserError(server.ErrInvalidState, "launch has already been configured for this session")
+	}
 	a.sess = sess
 	for _, r := range args.SubstitutePath {
 		a.pathMapper.Add(r.Client, r.Server)
-	}
-	program := a.resolveLaunchPath(args.Program, args.Cwd)
-	if _, err := os.Stat(program); err != nil {
-		a.mu.Unlock()
-		return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("program %q not accessible: %v", program, err))
 	}
 	args.Program = program
 	a.launch = args
@@ -194,11 +230,16 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		a.stopReason = "entry"
 		a.stepping.Store(true)
 	}
+	earlyBPs := make([]rawFileBPs, 0, len(a.rawBPs))
+	for _, entry := range a.rawBPs {
+		earlyBPs = append(earlyBPs, entry)
+	}
 	a.mu.Unlock()
 
-	// Pre-register executable statements of the entry program so setBreakpoints
-	// can verify and snap lines immediately.
 	_, _ = a.ensureStatementLines(program)
+	for _, entry := range earlyBPs {
+		_ = a.applyFileBreakpoints(entry.clientPath, entry.bps)
+	}
 
 	return &dap.LaunchResponse{}, nil
 }
@@ -207,14 +248,30 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 // snapping requested lines to compiler-emitted executable statement lines.
 func (a *Adapter) SetBreakpoints(_ context.Context, _ *server.Session, req *dap.SetBreakpointsRequest) (*dap.SetBreakpointsResponse, error) {
 	clientPath := req.Arguments.Source.Path
-	serverPath := canonicalPath(a.pathMapper.ToServer(clientPath))
 
+	a.mu.Lock()
+	a.rawBPs[clientPath] = rawFileBPs{
+		clientPath: clientPath,
+		bps:        slices.Clone(req.Arguments.Breakpoints),
+	}
+	a.mu.Unlock()
+
+	respBPs := a.applyFileBreakpoints(clientPath, req.Arguments.Breakpoints)
+	return &dap.SetBreakpointsResponse{
+		Body: dap.SetBreakpointsResponseBody{
+			Breakpoints: respBPs,
+		},
+	}, nil
+}
+
+func (a *Adapter) applyFileBreakpoints(clientPath string, requested []dap.SourceBreakpoint) []dap.Breakpoint {
+	serverPath := canonicalPath(a.pathMapper.ToServer(clientPath))
 	lines, compileErr := a.ensureStatementLines(serverPath)
 
-	fileBPs := make(map[int]*lineBreakpoint, len(req.Arguments.Breakpoints))
-	respBPs := make([]dap.Breakpoint, 0, len(req.Arguments.Breakpoints))
+	fileBPs := make(map[int][]*lineBreakpoint)
+	respBPs := make([]dap.Breakpoint, 0, len(requested))
 
-	for _, sbp := range req.Arguments.Breakpoints {
+	for _, sbp := range requested {
 		if compileErr != nil {
 			respBPs = append(respBPs, dap.Breakpoint{
 				Verified: false,
@@ -233,13 +290,23 @@ func (a *Adapter) SetBreakpoints(_ context.Context, _ *server.Session, req *dap.
 			continue
 		}
 
-		bp := &lineBreakpoint{
-			line:         snapped,
-			condition:    strings.TrimSpace(sbp.Condition),
-			hitCondition: strings.TrimSpace(sbp.HitCondition),
-			logMessage:   sbp.LogMessage,
+		hc, hcErr := parseHitCondition(sbp.HitCondition)
+		if hcErr != nil {
+			respBPs = append(respBPs, dap.Breakpoint{
+				Verified: false,
+				Line:     snapped,
+				Message:  hcErr.Error(),
+			})
+			continue
 		}
-		fileBPs[snapped] = bp
+
+		bp := &lineBreakpoint{
+			line:       snapped,
+			condition:  strings.TrimSpace(sbp.Condition),
+			hitCond:    hc,
+			logMessage: sbp.LogMessage,
+		}
+		fileBPs[snapped] = append(fileBPs[snapped], bp)
 		respBPs = append(respBPs, dap.Breakpoint{
 			Verified: true,
 			Line:     snapped,
@@ -256,16 +323,16 @@ func (a *Adapter) SetBreakpoints(_ context.Context, _ *server.Session, req *dap.
 	a.hasBPs.Store(len(a.breakpoints) > 0)
 	a.mu.Unlock()
 
-	return &dap.SetBreakpointsResponse{
-		Body: dap.SetBreakpointsResponseBody{
-			Breakpoints: respBPs,
-		},
-	}, nil
+	return respBPs
 }
 
 // ConfigurationDone starts executing the launched Starlark program.
 func (a *Adapter) ConfigurationDone(_ context.Context, sess *server.Session, _ *dap.ConfigurationDoneRequest) (*dap.ConfigurationDoneResponse, error) {
 	a.mu.Lock()
+	if a.terminated {
+		a.mu.Unlock()
+		return nil, server.UserError(server.ErrInvalidState, "debug session is terminated")
+	}
 	if !a.launched {
 		a.mu.Unlock()
 		return nil, server.UserError(server.ErrInvalidState, "configurationDone received before launch")
@@ -344,7 +411,7 @@ func (a *Adapter) Scopes(_ context.Context, _ *server.Session, req *dap.ScopesRe
 	var scopes []dap.Scope
 	err := a.withPaused(func(p *pausedContext) {
 		actualIdx := req.Arguments.FrameId + p.frameSkip
-		if actualIdx < p.frameSkip || actualIdx >= p.thread.CallStackDepth() {
+		if req.Arguments.FrameId < 0 || actualIdx < p.frameSkip || actualIdx >= p.thread.CallStackDepth() {
 			return
 		}
 		fr := p.thread.DebugFrame(actualIdx)
@@ -384,13 +451,16 @@ func (a *Adapter) Scopes(_ context.Context, _ *server.Session, req *dap.ScopesRe
 
 // Variables expands a scope or compound Starlark value lazily with paging.
 func (a *Adapter) Variables(_ context.Context, _ *server.Session, req *dap.VariablesRequest) (*dap.VariablesResponse, error) {
-	h, ok := a.varHandles.Get(req.Arguments.VariablesReference)
-	if !ok {
-		return nil, server.SilentError(server.ErrInvalidArgs, "unknown variablesReference")
-	}
-
-	var vars []dap.Variable
+	var (
+		vars   []dap.Variable
+		notFnd bool
+	)
 	err := a.withPaused(func(p *pausedContext) {
+		h, ok := a.varHandles.Get(req.Arguments.VariablesReference)
+		if !ok {
+			notFnd = true
+			return
+		}
 		if h.isScope {
 			vars = a.expandScope(p, h.frameIdx, h.scopeName, req.Arguments.Start, req.Arguments.Count)
 		} else {
@@ -400,13 +470,17 @@ func (a *Adapter) Variables(_ context.Context, _ *server.Session, req *dap.Varia
 	if err != nil {
 		return nil, err
 	}
+	if notFnd {
+		return nil, server.SilentError(server.ErrInvalidArgs, "unknown variablesReference")
+	}
 	return &dap.VariablesResponse{
 		Body: dap.VariablesResponseBody{Variables: vars},
 	}, nil
 }
 
 // Evaluate handles Debug Console (:sky commands or Starlark expressions), watch,
-// and hover evaluations in any selected stack frame.
+// and hover evaluations in any selected stack frame. Hover requests are
+// restricted to side-effect-free member/index expressions.
 func (a *Adapter) Evaluate(ctx context.Context, _ *server.Session, req *dap.EvaluateRequest) (*dap.EvaluateResponse, error) {
 	expr := strings.TrimSpace(req.Arguments.Expression)
 	if req.Arguments.Context == "repl" {
@@ -421,48 +495,59 @@ func (a *Adapter) Evaluate(ctx context.Context, _ *server.Session, req *dap.Eval
 		}
 	}
 
+	if req.Arguments.Context == "hover" {
+		if !isSafeHoverExpr(expr) {
+			return nil, server.SilentError(server.ErrEvalFailed, "expression is not side-effect free for hover evaluation")
+		}
+	}
+
 	var (
-		val     starlark.Value
-		evalErr error
+		formatted dap.Variable
+		evalErr   error
 	)
 	err := a.withPaused(func(p *pausedContext) {
 		actualIdx := req.Arguments.FrameId + p.frameSkip
-		if actualIdx < p.frameSkip || actualIdx >= p.thread.CallStackDepth() {
-			actualIdx = p.frameSkip
+		if req.Arguments.FrameId < 0 || actualIdx < p.frameSkip || actualIdx >= p.thread.CallStackDepth() {
+			evalErr = fmt.Errorf("invalid frameId %d", req.Arguments.FrameId)
+			return
 		}
-		val, evalErr = a.evalInFrame(p.thread, actualIdx, expr)
+		val, err := a.evalInFrame(p.thread, actualIdx, expr)
+		if err != nil {
+			evalErr = err
+			return
+		}
+		formatted = a.formatVariable("", val, actualIdx)
 	})
 	if err != nil {
 		return nil, err
 	}
 	if evalErr != nil {
-		// Hover and watch misses must not trigger modal dialogs (Delve ShowUser discipline).
 		if req.Arguments.Context == "hover" || req.Arguments.Context == "watch" {
 			return nil, server.SilentError(server.ErrEvalFailed, evalErr.Error())
 		}
 		return nil, server.UserError(server.ErrEvalFailed, evalErr.Error())
 	}
 
-	v := a.formatVariable("", val, req.Arguments.FrameId)
 	return &dap.EvaluateResponse{
 		Body: dap.EvaluateResponseBody{
-			Result:             v.Value,
-			Type:               v.Type,
-			VariablesReference: v.VariablesReference,
-			IndexedVariables:   v.IndexedVariables,
-			NamedVariables:     v.NamedVariables,
+			Result:             formatted.Value,
+			Type:               formatted.Type,
+			VariablesReference: formatted.VariablesReference,
+			IndexedVariables:   formatted.IndexedVariables,
+			NamedVariables:     formatted.NamedVariables,
 		},
 	}, nil
 }
 
 // Continue resumes Starlark execution without stepping.
 func (a *Adapter) Continue(_ context.Context, sess *server.Session, _ *dap.ContinueRequest) (*dap.ContinueResponse, error) {
-	if err := a.ensurePaused(); err != nil {
+	ps, err := a.currentPause()
+	if err != nil {
 		return nil, err
 	}
 	sess.Defer(func() {
 		_ = sess.SendContinued(mainThreadID, true)
-		_ = a.resume(resumeAction{resume: true, step: stepNone})
+		_ = a.resume(ps, resumeAction{resume: true, step: stepNone})
 	})
 	return &dap.ContinueResponse{
 		Body: dap.ContinueResponseBody{AllThreadsContinued: true},
@@ -471,43 +556,53 @@ func (a *Adapter) Continue(_ context.Context, sess *server.Session, _ *dap.Conti
 
 // Next steps over to the next statement at or above the current call depth.
 func (a *Adapter) Next(_ context.Context, sess *server.Session, _ *dap.NextRequest) (*dap.NextResponse, error) {
-	if err := a.ensurePaused(); err != nil {
+	ps, err := a.currentPause()
+	if err != nil {
 		return nil, err
 	}
 	sess.Defer(func() {
 		_ = sess.SendContinued(mainThreadID, true)
-		_ = a.resume(resumeAction{resume: true, step: stepOver})
+		_ = a.resume(ps, resumeAction{resume: true, step: stepOver})
 	})
 	return &dap.NextResponse{}, nil
 }
 
 // StepIn steps into the next executed statement (including inside callees).
 func (a *Adapter) StepIn(_ context.Context, sess *server.Session, _ *dap.StepInRequest) (*dap.StepInResponse, error) {
-	if err := a.ensurePaused(); err != nil {
+	ps, err := a.currentPause()
+	if err != nil {
 		return nil, err
 	}
 	sess.Defer(func() {
 		_ = sess.SendContinued(mainThreadID, true)
-		_ = a.resume(resumeAction{resume: true, step: stepIn})
+		_ = a.resume(ps, resumeAction{resume: true, step: stepIn})
 	})
 	return &dap.StepInResponse{}, nil
 }
 
 // StepOut runs until execution returns to a caller frame.
 func (a *Adapter) StepOut(_ context.Context, sess *server.Session, _ *dap.StepOutRequest) (*dap.StepOutResponse, error) {
-	if err := a.ensurePaused(); err != nil {
+	ps, err := a.currentPause()
+	if err != nil {
 		return nil, err
 	}
 	sess.Defer(func() {
 		_ = sess.SendContinued(mainThreadID, true)
-		_ = a.resume(resumeAction{resume: true, step: stepOut})
+		_ = a.resume(ps, resumeAction{resume: true, step: stepOut})
 	})
 	return &dap.StepOutResponse{}, nil
 }
 
-// Pause requests that execution stop at the next statement boundary.
+// Pause requests that execution stop at the next statement boundary. If
+// execution is already paused, the request is satisfied without queuing a
+// stale pause for after Continue.
 func (a *Adapter) Pause(_ context.Context, _ *server.Session, _ *dap.PauseRequest) (*dap.PauseResponse, error) {
-	a.pauseReq.Store(true)
+	a.mu.Lock()
+	alreadyPaused := a.activePause != nil
+	a.mu.Unlock()
+	if !alreadyPaused {
+		a.pauseReq.Store(true)
+	}
 	return &dap.PauseResponse{}, nil
 }
 
@@ -529,45 +624,98 @@ func (a *Adapter) Source(_ context.Context, _ *server.Session, req *dap.SourceRe
 	}, nil
 }
 
-// Terminate cancels any running or paused Starlark execution.
-func (a *Adapter) Terminate(_ context.Context, _ *server.Session, _ *dap.TerminateRequest) (*dap.TerminateResponse, error) {
-	a.stopExecution()
+// Terminate cancels any running or paused Starlark execution and guarantees
+// that a single terminated event is emitted once execution stops.
+func (a *Adapter) Terminate(_ context.Context, sess *server.Session, _ *dap.TerminateRequest) (*dap.TerminateResponse, error) {
+	sess.Defer(func() {
+		a.stopExecution(false)
+		a.emitExitOnce(sess, 1)
+	})
 	return &dap.TerminateResponse{}, nil
 }
 
-// Disconnect cancels execution and waits for clean teardown.
+// Disconnect cancels execution, suppresses further exit events, and waits for
+// clean teardown.
 func (a *Adapter) Disconnect(_ context.Context, _ *server.Session, _ *dap.DisconnectRequest) (*dap.DisconnectResponse, error) {
-	a.stopExecution()
+	a.stopExecution(true)
 	return &dap.DisconnectResponse{}, nil
 }
 
-func (a *Adapter) stopExecution() {
-	if a.terminated.Swap(true) {
+func (a *Adapter) emitExitOnce(sess *server.Session, exitCode int) {
+	a.mu.Lock()
+	if a.exitSent || a.suppressExitEvents {
+		a.mu.Unlock()
 		return
 	}
-	a.mu.Lock()
-	th := a.thread
-	done := a.execDone
-	cancelCh := a.cancelPause
+	a.exitSent = true
+	if sess == nil {
+		sess = a.sess
+	}
 	a.mu.Unlock()
 
+	if sess != nil {
+		_ = sess.SendExited(exitCode)
+		_ = sess.SendTerminated(nil)
+	}
+}
+
+func (a *Adapter) stopExecution(suppressEvents bool) {
+	a.mu.Lock()
+	a.terminated = true
+	if suppressEvents {
+		a.suppressExitEvents = true
+	}
+	th := a.thread
+	evalTh := a.evalThread
+	ps := a.activePause
+	done := a.execDone
+	a.mu.Unlock()
+
+	if evalTh != nil {
+		evalTh.Cancel("debugger terminated")
+	}
 	if th != nil {
 		th.Cancel("debugger terminated")
 	}
-	close(cancelCh)
-
+	if ps != nil {
+		select {
+		case ps.cmdCh <- evalCmd{fn: func(_ *pausedContext) resumeAction {
+			return resumeAction{terminate: true}
+		}}:
+		case <-ps.done:
+		}
+	}
 	if done != nil {
 		<-done
 	}
 }
 
-func (a *Adapter) withPaused(fn func(p *pausedContext)) error {
+func (a *Adapter) isTerminated() bool {
 	a.mu.Lock()
-	paused := a.paused
-	cancelCh := a.cancelPause
+	defer a.mu.Unlock()
+	return a.terminated
+}
+
+func (a *Adapter) activeThread() *starlark.Thread {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.thread
+}
+
+func (a *Adapter) currentPause() (*pauseState, error) {
+	a.mu.Lock()
+	ps := a.activePause
 	a.mu.Unlock()
-	if !paused {
-		return server.SilentError(server.ErrInvalidState, "thread is not paused")
+	if ps == nil {
+		return nil, server.SilentError(server.ErrInvalidState, "thread is not paused")
+	}
+	return ps, nil
+}
+
+func (a *Adapter) withPaused(fn func(p *pausedContext)) error {
+	ps, err := a.currentPause()
+	if err != nil {
+		return err
 	}
 
 	reply := make(chan struct{})
@@ -580,69 +728,43 @@ func (a *Adapter) withPaused(fn func(p *pausedContext)) error {
 	}
 
 	select {
-	case a.cmdCh <- cmd:
-	case <-cancelCh:
-		return server.SilentError(server.ErrInvalidState, "debug session terminated")
+	case ps.cmdCh <- cmd:
+	case <-ps.done:
+		return server.SilentError(server.ErrInvalidState, "thread is no longer paused")
 	}
 
 	select {
 	case <-reply:
 		return nil
-	case <-cancelCh:
-		return server.SilentError(server.ErrInvalidState, "debug session terminated")
+	case <-ps.done:
+		return server.SilentError(server.ErrInvalidState, "thread is no longer paused")
 	}
 }
 
-func (a *Adapter) ensurePaused() error {
-	a.mu.Lock()
-	paused := a.paused
-	a.mu.Unlock()
-	if !paused {
-		return server.SilentError(server.ErrInvalidState, "thread is not paused")
-	}
-	return nil
-}
-
-func (a *Adapter) resume(action resumeAction) error {
-	a.mu.Lock()
-	paused := a.paused
-	cancelCh := a.cancelPause
-	a.mu.Unlock()
-	if !paused {
-		return server.SilentError(server.ErrInvalidState, "thread is not paused")
-	}
-
+func (a *Adapter) resume(ps *pauseState, action resumeAction) error {
 	reply := make(chan struct{})
 	cmd := evalCmd{
 		fn: func(p *pausedContext) resumeAction {
 			a.varHandles.Reset()
-			effectiveDepth := p.thread.CallStackDepth() - p.frameSkip
-			action.stepDepth = effectiveDepth
-			close(reply)
+			action.stepDepth = p.thread.CallStackDepth() - p.frameSkip
+			// Signal completion only after pauseLoop commits state and closes ps.done.
+			defer close(reply)
 			return action
 		},
 	}
 
 	select {
-	case a.cmdCh <- cmd:
-	case <-cancelCh:
-		return server.SilentError(server.ErrInvalidState, "debug session terminated")
+	case ps.cmdCh <- cmd:
+	case <-ps.done:
+		return server.SilentError(server.ErrInvalidState, "thread is no longer paused")
 	}
 
 	select {
 	case <-reply:
 		return nil
-	case <-cancelCh:
-		return server.SilentError(server.ErrInvalidState, "debug session terminated")
+	case <-ps.done:
+		return nil
 	}
-}
-
-func (a *Adapter) resolveLaunchPath(program, cwd string) string {
-	mapped := a.pathMapper.ToServer(program)
-	if !filepath.IsAbs(mapped) && cwd != "" {
-		mapped = filepath.Join(cwd, mapped)
-	}
-	return canonicalPath(mapped)
 }
 
 func (a *Adapter) sourceForFilename(filename string) *dap.Source {
@@ -650,7 +772,6 @@ func (a *Adapter) sourceForFilename(filename string) *dap.Source {
 		return nil
 	}
 	if _, err := os.Stat(filename); err != nil {
-		// Synthetic / virtual source: register if not already stored.
 		ref := a.srcHandles.Create(fmt.Sprintf("# virtual source: %s\n", filename))
 		return &dap.Source{
 			Name:            filename,
@@ -736,6 +857,33 @@ func snapLine(sortedLines []int, requested int) (int, bool) {
 		return sortedLines[idx], true
 	}
 	return 0, false
+}
+
+func parseHitCondition(cond string) (hitCondOp, error) {
+	cond = strings.TrimSpace(cond)
+	if cond == "" {
+		return hitCondOp{}, nil
+	}
+	if n, err := strconv.Atoi(cond); err == nil {
+		if n <= 0 {
+			return hitCondOp{}, fmt.Errorf("invalid hitCondition %q: count must be positive", cond)
+		}
+		return hitCondOp{op: "==", count: n}, nil
+	}
+	for _, op := range []string{"==", ">=", "<=", ">", "<", "%"} {
+		if strings.HasPrefix(cond, op) {
+			rhs := strings.TrimSpace(strings.TrimPrefix(cond, op))
+			n, err := strconv.Atoi(rhs)
+			if err != nil {
+				return hitCondOp{}, fmt.Errorf("invalid hitCondition %q: %w", cond, err)
+			}
+			if op == "%" && n <= 0 {
+				return hitCondOp{}, fmt.Errorf("invalid hitCondition %q: modulo divisor must be positive", cond)
+			}
+			return hitCondOp{op: op, count: n}, nil
+		}
+	}
+	return hitCondOp{}, fmt.Errorf("unsupported hitCondition %q", cond)
 }
 
 func canonicalPath(p string) string {

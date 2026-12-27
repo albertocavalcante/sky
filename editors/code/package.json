@@ -22,7 +22,8 @@
     "workspace"
   ],
   "activationEvents": [
-    "onLanguage:starlark"
+    "onLanguage:starlark",
+    "onDebugResolve:sky-starlark"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -115,7 +116,7 @@
               },
               "cwd": {
                 "type": "string",
-                "description": "Working directory for resolving relative loads.",
+                "description": "Base directory for resolving a relative program path.",
                 "default": "${workspaceFolder}"
               },
               "stopOnEntry": {

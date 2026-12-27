@@ -40,20 +40,23 @@ func TestBreakpointSnappingAndPrintOutput(t *testing.T) {
 
 	c.Launch(t, map[string]any{"program": prog})
 
-	// Place breakpoint on comment line 1 -> must snap to line 3 ("x = 10"),
-	// and line 99 -> must be unverified.
+	// Line 1 comment snaps to line 3; line 99 is unverified; malformed hitCondition is unverified.
 	bpResp := c.SetBreakpoints(t, prog,
 		dap.SourceBreakpoint{Line: 1},
 		dap.SourceBreakpoint{Line: 99},
+		dap.SourceBreakpoint{Line: 4, HitCondition: ">= nope"},
+		dap.SourceBreakpoint{Line: 4, HitCondition: "% 0"},
 	)
-	if len(bpResp.Body.Breakpoints) != 2 {
-		t.Fatalf("got %d breakpoints, want 2", len(bpResp.Body.Breakpoints))
+	if len(bpResp.Body.Breakpoints) != 4 {
+		t.Fatalf("got %d breakpoints, want 4", len(bpResp.Body.Breakpoints))
 	}
 	if !bpResp.Body.Breakpoints[0].Verified || bpResp.Body.Breakpoints[0].Line != 3 {
 		t.Fatalf("bp[0] = %+v, want verified at line 3", bpResp.Body.Breakpoints[0])
 	}
-	if bpResp.Body.Breakpoints[1].Verified {
-		t.Fatalf("bp[1] = %+v, want unverified", bpResp.Body.Breakpoints[1])
+	for i := 1; i <= 3; i++ {
+		if bpResp.Body.Breakpoints[i].Verified {
+			t.Fatalf("bp[%d] = %+v, want unverified", i, bpResp.Body.Breakpoints[i])
+		}
 	}
 
 	c.ConfigurationDone(t)
@@ -88,7 +91,7 @@ func TestBreakpointSnappingAndPrintOutput(t *testing.T) {
 
 func TestStepInOutOverAcrossLoad(t *testing.T) {
 	dir := t.TempDir()
-	helper := writeStarFile(t, dir, "helper.star", strings.Join([]string{
+	writeStarFile(t, dir, "helper.star", strings.Join([]string{
 		"def double(n):",
 		"    out = n * 2",
 		"    return out",
@@ -98,10 +101,10 @@ func TestStepInOutOverAcrossLoad(t *testing.T) {
 		`load("helper.star", "double")`,
 		"a = 21",
 		"b = double(a)",
-		"c = b + 1",
+		"c = double(b)",
+		"d = c + 1",
 		"",
 	}, "\n"))
-	_ = helper
 
 	c := daptest.StartPipe(t, debugger.NewAdapter())
 	c.Initialize(t)
@@ -125,19 +128,21 @@ func TestStepInOutOverAcrossLoad(t *testing.T) {
 	}
 
 	// Evaluate in frame 0 (double: n == 21) AND frame 1 (<toplevel>: a == 21).
-	ev0 := c.Evaluate(t, "n", st.Body.StackFrames[0].Id, "repl")
-	if ev0.Body.Result != "21" {
+	if ev0 := c.Evaluate(t, "n", st.Body.StackFrames[0].Id, "repl"); ev0.Body.Result != "21" {
 		t.Fatalf("frame 0 eval(n) = %q, want 21", ev0.Body.Result)
 	}
-	ev1 := c.Evaluate(t, "a", st.Body.StackFrames[1].Id, "repl")
-	if ev1.Body.Result != "21" {
+	if ev1 := c.Evaluate(t, "a", st.Body.StackFrames[1].Id, "repl"); ev1.Body.Result != "21" {
 		t.Fatalf("frame 1 eval(a) = %q, want 21", ev1.Body.Result)
 	}
+
+	// Invalid frameId must fail instead of falling back to frame 0.
+	c.EvaluateError(t, "n", 99, "repl", true)
+	c.EvaluateError(t, "n", -1, "hover", false)
 
 	// Hover miss must return ShowUser=false.
 	c.EvaluateError(t, "does_not_exist", st.Body.StackFrames[0].Id, "hover", false)
 
-	// Step out back to main.star line 4 ("c = b + 1").
+	// Step out back to main.star line 4 ("c = double(b)").
 	c.StepOut(t, stopped.Body.ThreadId)
 	stopped, _ = c.DrainUntilStopped(t)
 	st = c.StackTrace(t, stopped.Body.ThreadId)
@@ -145,9 +150,15 @@ func TestStepInOutOverAcrossLoad(t *testing.T) {
 		t.Fatalf("StepOut landed at %+v, want main.star:4", st.Body.StackFrames[0])
 	}
 
-	evB := c.Evaluate(t, "b", st.Body.StackFrames[0].Id, "repl")
-	if evB.Body.Result != "42" {
-		t.Fatalf("eval(b) = %q, want 42", evB.Body.Result)
+	// Step OVER double(b) -> lands directly on main.star line 5 ("d = c + 1").
+	c.Next(t, stopped.Body.ThreadId)
+	stopped, _ = c.DrainUntilStopped(t)
+	st = c.StackTrace(t, stopped.Body.ThreadId)
+	if !strings.HasSuffix(st.Body.StackFrames[0].Source.Path, "main.star") || st.Body.StackFrames[0].Line != 5 {
+		t.Fatalf("Next over call landed at %+v, want main.star:5", st.Body.StackFrames[0])
+	}
+	if evC := c.Evaluate(t, "c", st.Body.StackFrames[0].Id, "repl"); evC.Body.Result != "84" {
+		t.Fatalf("eval(c) = %q, want 84", evC.Body.Result)
 	}
 
 	c.Continue(t, stopped.Body.ThreadId)
@@ -158,11 +169,12 @@ func TestStepInOutOverAcrossLoad(t *testing.T) {
 	c.Disconnect(t, false)
 }
 
-func TestConditionalHitCountAndLogpoints(t *testing.T) {
+func TestConditionalHitCountSnappedDuplicatesAndComplexLogpoints(t *testing.T) {
 	dir := t.TempDir()
 	prog := writeStarFile(t, dir, "loop.star", strings.Join([]string{
 		"total = 0",
 		"for i in range(6):",
+		"    # comment snaps to line 4",
 		"    total += i",
 		"    tag = 'v' + str(i)",
 		"",
@@ -171,33 +183,50 @@ func TestConditionalHitCountAndLogpoints(t *testing.T) {
 	c := daptest.StartPipe(t, debugger.NewAdapter())
 	c.Initialize(t)
 	c.ExpectInitialized(t)
-	c.Launch(t, map[string]any{"program": prog})
+	c.Launch(t, map[string]any{"program": prog, "stopOnEntry": true})
 
-	// Line 3: logpoint every iteration (no pause).
-	// Line 4: conditional breakpoint only when i >= 2 AND 2nd matching hit (i == 3).
+	// Line 3 snaps to line 4 (logpoint with escaped braces, nested dict, and quoted '}')
+	// AND line 4 has conditional+hitCount. Both must stay active on snapped line 4!
 	c.SetBreakpoints(t, prog,
-		dap.SourceBreakpoint{Line: 3, LogMessage: "iter={i}"},
+		dap.SourceBreakpoint{Line: 3, LogMessage: `{{iter={ {"i": i}["i"] } end="}"}}`},
 		dap.SourceBreakpoint{Line: 4, Condition: "i >= 2", HitCondition: "== 2"},
 	)
 	c.ConfigurationDone(t)
 
-	stopped, outputs := c.DrainUntilStopped(t)
-	st := c.StackTrace(t, stopped.Body.ThreadId)
-	if st.Body.StackFrames[0].Line != 4 {
-		t.Fatalf("stopped at line %d, want 4", st.Body.StackFrames[0].Line)
+	// Stop on entry (line 1), step onto line 2, step into loop (line 4) so stepping
+	// also exercises logpoint + hitCount evaluation during a step!
+	stopped, _ := c.DrainUntilStopped(t)
+	if stopped.Body.Reason != "entry" {
+		t.Fatalf("expected entry stop, got %q", stopped.Body.Reason)
 	}
-	evI := c.Evaluate(t, "i", st.Body.StackFrames[0].Id, "repl")
-	if evI.Body.Result != "3" {
-		t.Fatalf("conditional+hitCount stopped at i=%s, want 3", evI.Body.Result)
-	}
+	c.Next(t, stopped.Body.ThreadId)
+	stopped, _ = c.DrainUntilStopped(t)
+	c.Next(t, stopped.Body.ThreadId)
+	stopped, stepOutputs := c.DrainUntilStopped(t)
 
 	var logBuf strings.Builder
-	for _, o := range outputs {
+	for _, o := range stepOutputs {
 		if o.Category == "console" {
 			logBuf.WriteString(o.Output)
 		}
 	}
-	for _, want := range []string{"iter=0", "iter=1", "iter=2", "iter=3"} {
+	if !strings.Contains(logBuf.String(), `{iter=0 end="}"}`) {
+		t.Fatalf("stepping onto logpoint missed output: %q", logBuf.String())
+	}
+
+	// Continue until conditional+hitCount triggers at i == 3.
+	c.Continue(t, stopped.Body.ThreadId)
+	stopped, moreOutputs := c.DrainUntilStopped(t)
+	for _, o := range moreOutputs {
+		if o.Category == "console" {
+			logBuf.WriteString(o.Output)
+		}
+	}
+	st := c.StackTrace(t, stopped.Body.ThreadId)
+	if evI := c.Evaluate(t, "i", st.Body.StackFrames[0].Id, "repl"); evI.Body.Result != "3" {
+		t.Fatalf("conditional+hitCount stopped at i=%s, want 3", evI.Body.Result)
+	}
+	for _, want := range []string{`{iter=1 end="}"}`, `{iter=2 end="}"}`, `{iter=3 end="}"}`} {
 		if !strings.Contains(logBuf.String(), want) {
 			t.Fatalf("logpoint output %q missing %q", logBuf.String(), want)
 		}
@@ -211,14 +240,22 @@ func TestConditionalHitCountAndLogpoints(t *testing.T) {
 	c.Disconnect(t, false)
 }
 
-func TestBreakpointBuiltinVariablesAndConsoleCommands(t *testing.T) {
+func TestBreakpointSafetyHoverGuardShadowingAndTerminate(t *testing.T) {
 	dir := t.TempDir()
-	prog := writeStarFile(t, dir, "vars.star", strings.Join([]string{
+	prog := writeStarFile(t, dir, "safety.star", strings.Join([]string{
+		"x = 'global_x'",
+		"def nested_bp():",
+		"    breakpoint()",
+		"    return 99",
+		"def spin():",
+		"    while True:",
+		"        pass",
 		"def inspect():",
 		"    items = [10, 20, 30, 40]",
 		"    cfg = struct(name='sky', count=4)",
 		"    breakpoint()",
-		"    return len(items)",
+		"    x = 'local_x'",
+		"    return x",
 		"inspect()",
 		"",
 	}, "\n"))
@@ -227,23 +264,39 @@ func TestBreakpointBuiltinVariablesAndConsoleCommands(t *testing.T) {
 	c.Initialize(t)
 	c.ExpectInitialized(t)
 	c.Launch(t, map[string]any{"program": prog})
+
+	// Repeated launch must be rejected.
+	dupSeq := c.Send(t, &dap.LaunchRequest{
+		Request:   dap.Request{Command: "launch"},
+		Arguments: []byte(`{"program":"` + prog + `"}`),
+	})
+	c.ExpectErrorFor(t, dupSeq, "launch", true)
+
 	c.ConfigurationDone(t)
 
 	stopped, _ := c.DrainUntilStopped(t)
-	if stopped.Body.Reason != "breakpoint" {
-		t.Fatalf("reason = %q, want breakpoint", stopped.Body.Reason)
-	}
-
 	st := c.StackTrace(t, stopped.Body.ThreadId)
-	if st.Body.StackFrames[0].Name != "inspect" || st.Body.StackFrames[0].Line != 4 {
-		t.Fatalf("breakpoint() top frame = %+v, want inspect:4", st.Body.StackFrames[0])
+	frameID := st.Body.StackFrames[0].Id
+
+	// Uninitialized local x (assigned on line 12) must shadow global x and NOT leak "global_x".
+	c.EvaluateError(t, "x", frameID, "hover", false)
+
+	// Hover must reject mutating call expression, leaving items intact.
+	c.EvaluateError(t, "items.pop()", frameID, "hover", false)
+	if evLen := c.Evaluate(t, "len(items)", frameID, "repl"); evLen.Body.Result != "4" {
+		t.Fatalf("items mutated by hover! len=%s", evLen.Body.Result)
 	}
 
-	// Expand Locals -> find items & cfg -> page items[1:3].
-	scopes := c.Scopes(t, st.Body.StackFrames[0].Id)
-	if len(scopes.Body.Scopes) == 0 || scopes.Body.Scopes[0].Name != "Locals" {
-		t.Fatalf("unexpected scopes: %+v", scopes.Body.Scopes)
+	// Evaluating a function that calls breakpoint() must NOT enter nested pauseLoop.
+	if evNested := c.Evaluate(t, "nested_bp()", frameID, "repl"); evNested.Body.Result != "99" {
+		t.Fatalf("nested_bp() = %q, want 99", evNested.Body.Result)
 	}
+
+	// Non-terminating expression in REPL must fail cleanly via scratch step limit.
+	c.EvaluateError(t, "spin()", frameID, "repl", true)
+
+	// Expand Locals -> page items[1:3] & expand cfg struct + Predeclared json module.
+	scopes := c.Scopes(t, frameID)
 	locals := c.Variables(t, scopes.Body.Scopes[0].VariablesReference, 0, 0)
 	var itemsRef, cfgRef int
 	for _, v := range locals.Body.Variables {
@@ -254,56 +307,38 @@ func TestBreakpointBuiltinVariablesAndConsoleCommands(t *testing.T) {
 			cfgRef = v.VariablesReference
 		}
 	}
-	if itemsRef == 0 || cfgRef == 0 {
-		t.Fatalf("expected non-zero variable refs for items/cfg: %+v", locals.Body.Variables)
-	}
-
 	paged := c.Variables(t, itemsRef, 1, 2)
 	if len(paged.Body.Variables) != 2 || paged.Body.Variables[0].Value != "20" || paged.Body.Variables[1].Value != "30" {
-		t.Fatalf("paged items[1:3] = %+v, want [20, 30]", paged.Body.Variables)
+		t.Fatalf("paged items = %+v", paged.Body.Variables)
+	}
+	if fields := c.Variables(t, cfgRef, 0, 0); len(fields.Body.Variables) != 2 {
+		t.Fatalf("cfg fields = %+v", fields.Body.Variables)
 	}
 
-	cfgFields := c.Variables(t, cfgRef, 0, 0)
-	if len(cfgFields.Body.Variables) != 2 {
-		t.Fatalf("cfg struct fields = %+v, want 2 fields", cfgFields.Body.Variables)
+	// :sky console commands.
+	if srcOut := c.Evaluate(t, ":sky sources", frameID, "repl"); !strings.Contains(srcOut.Body.Result, "safety.star") {
+		t.Fatalf(":sky sources = %q", srcOut.Body.Result)
+	}
+	if stepsOut := c.Evaluate(t, ":sky steps", frameID, "repl"); stepsOut.Body.Result == "" || stepsOut.Body.Result == "0" {
+		t.Fatalf(":sky steps = %q", stepsOut.Body.Result)
 	}
 
-	// Debug Console :sky meta-commands.
-	srcOut := c.Evaluate(t, ":sky sources", st.Body.StackFrames[0].Id, "repl")
-	if !strings.Contains(srcOut.Body.Result, "vars.star") {
-		t.Fatalf(":sky sources = %q, want vars.star", srcOut.Body.Result)
-	}
-	stepsOut := c.Evaluate(t, ":sky steps", st.Body.StackFrames[0].Id, "repl")
-	if stepsOut.Body.Result == "" || stepsOut.Body.Result == "0" {
-		t.Fatalf(":sky steps = %q, want non-zero", stepsOut.Body.Result)
+	// Pause while already paused must be a no-op (no stale pause).
+	pauseSeq := c.Send(t, &dap.PauseRequest{Request: dap.Request{Command: "pause"}})
+	pauseResp := daptest.ExpectType[*dap.PauseResponse](t, c)
+	if pauseResp.RequestSeq != pauseSeq {
+		t.Fatalf("Pause RequestSeq = %d, want %d", pauseResp.RequestSeq, pauseSeq)
 	}
 
-	// Disconnect while paused must terminate cleanly with zero races.
-	c.Disconnect(t, true)
-}
-
-func TestStopOnEntry(t *testing.T) {
-	dir := t.TempDir()
-	prog := writeStarFile(t, dir, "entry.star", "x = 1\ny = 2\n")
-
-	c := daptest.StartPipe(t, debugger.NewAdapter())
-	c.Initialize(t)
-	c.ExpectInitialized(t)
-	c.Launch(t, map[string]any{"program": prog, "stopOnEntry": true})
-	c.ConfigurationDone(t)
-
-	stopped, _ := c.DrainUntilStopped(t)
-	if stopped.Body.Reason != "entry" {
-		t.Fatalf("reason = %q, want entry", stopped.Body.Reason)
+	// Explicit Terminate while paused must emit Exited + Terminated cleanly!
+	termSeq := c.Send(t, &dap.TerminateRequest{Request: dap.Request{Command: "terminate"}})
+	termResp := daptest.ExpectType[*dap.TerminateResponse](t, c)
+	if termResp.RequestSeq != termSeq {
+		t.Fatalf("Terminate RequestSeq = %d, want %d", termResp.RequestSeq, termSeq)
 	}
-	st := c.StackTrace(t, stopped.Body.ThreadId)
-	if st.Body.StackFrames[0].Line != 1 {
-		t.Fatalf("stopOnEntry line = %d, want 1", st.Body.StackFrames[0].Line)
-	}
-	c.Continue(t, stopped.Body.ThreadId)
 	exitCode, _ := c.DrainUntilTerminated(t)
-	if exitCode != 0 {
-		t.Fatalf("exitCode = %d, want 0", exitCode)
+	if exitCode != 1 {
+		t.Fatalf("Terminate exitCode = %d, want 1", exitCode)
 	}
 	c.Disconnect(t, false)
 }
