@@ -139,6 +139,7 @@ def drain(n):
         n -= 1
     return set([n])
 print(drain(3))
+local_resource("web", serve_cmd="serve")
 while names:
     names.pop()
 `}

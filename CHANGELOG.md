@@ -19,6 +19,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Better
 
+- **The editor:** shows the signatures of Tilt functions as Tilt accepts them, when you use
+  `dialects/tilt.pyi`. For example, `local_resource` does not need `cmd`, and `os.unsetenv`
+  takes only `key`. Copy the file again if you have your own copy.
 - **`skytest`:** runs the tests of a directory also if a subdirectory that it does not
   search cannot be read, such as a hidden one, or any without `-r`.
 - **`skytest`:** runs the other files also if it cannot read one test file, and shows that

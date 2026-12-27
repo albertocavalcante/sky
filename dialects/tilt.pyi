@@ -2,7 +2,8 @@
 #
 # From Tilt v0.38.0 (commit 56d5c6be58a630cee75c8ab96429b280e3b00aa4):
 #   names       every AddBuiltin and AddValue call in internal/tiltfile
-#   signatures  internal/tiltfile/api, published at https://docs.tilt.dev/api.html
+#   signatures  what each function in internal/tiltfile reads, mostly by UnpackArgs;
+#               https://docs.tilt.dev/api.html differs in places
 #   syntax      internal/tiltfile/starkit/environment.go, lines 19 to 25
 # The descriptions are our own.
 
@@ -32,7 +33,7 @@ def allow_k8s_contexts(contexts: str | list[str]):
 def analytics_settings(enable: bool):
     """Turn usage reports on or off."""
 
-def blob(contents: str) -> Blob:
+def blob(input: str) -> Blob:
     """Wrap a string, for functions that take a path or a blob."""
 
 def ci_settings(k8s_grace_period: str = "", timeout: str = "30m", readiness_timeout: str = "5m"):
@@ -49,6 +50,7 @@ def custom_build(
     match_in_env_vars: bool = False,
     ignore: str | list[str] = [],
     entrypoint: str | list[str] = [],
+    container_args: list[str] = None,
     command_bat_val: str = "",
     outputs_image_ref_to: str = "",
     command_bat: str | list[str] = "",
@@ -60,14 +62,15 @@ def custom_build(
 
 def dc_resource(
     name: str,
+    image: str = "",
     trigger_mode: TriggerMode = TRIGGER_MODE_AUTO,
     resource_deps: list[str] = [],
+    infer_links: bool = True,
     links: str | Link | list[str | Link] = [],
     labels: str | list[str] = [],
     auto_init: bool = True,
     project_name: str = "",
     new_name: str = "",
-    infer_links: bool = True,
 ):
     """Configure a Docker Compose service."""
 
@@ -92,17 +95,18 @@ def docker_build(
     build_args: dict[str, str] = {},
     dockerfile: str = "Dockerfile",
     dockerfile_contents: str | Blob = "",
+    cache: str | list[str] = [],  # obsolete: Tilt warns and ignores it
     live_update: list[LiveUpdateStep] = [],
     match_in_env_vars: bool = False,
     ignore: str | list[str] = [],
     only: str | list[str] = [],
     entrypoint: str | list[str] = [],
+    container_args: list[str] = None,
     target: str = "",
     ssh: str | list[str] = "",
-    network: str = "",
     secret: str | list[str] = "",
+    network: str = "",
     extra_tag: str | list[str] = "",
-    container_args: list[str] = None,
     cache_from: str | list[str] = [],
     pull: bool = False,
     platform: str = "",
@@ -128,7 +132,7 @@ def docker_prune_settings(
 ):
     """Configure how Tilt removes old images."""
 
-def enable_feature(feature_name: str):
+def enable_feature(msg: str):
     """Turn a feature flag on."""
 
 def encode_json(obj: StructuredDataType) -> Blob:
@@ -143,13 +147,13 @@ def encode_yaml_stream(objs: list[StructuredDataType]) -> Blob:
 def exec_action(command: list[str]) -> ExecAction:
     """Probe with a command."""
 
-def exit(code: Any):
+def exit(code: Any = None):
     """Stop without an error."""
 
 def fail(msg: str):
     """Stop with an error."""
 
-def fall_back_on(files: str | list[str]) -> LiveUpdateStep:
+def fall_back_on(paths: str | list[str]) -> LiveUpdateStep:
     """Rebuild the whole image when one of these files changes."""
 
 def filter_yaml(
@@ -163,7 +167,7 @@ def filter_yaml(
     """Split YAML into the objects that match and the rest."""
 
 def helm(
-    pathToChartDir: str,
+    paths: str,
     name: str = "",
     namespace: str = "",
     values: str | list[str] = [],
@@ -210,10 +214,10 @@ def k8s_custom_deploy(
 
 def k8s_kind(
     kind: str,
-    api_version: str = None,
     *,
     image_json_path: str | list[str] = [],
-    image_object_json_path: dict = None,
+    api_version: str = None,
+    image_object: dict = None,
     pod_readiness: str = "",
 ):
     """Describe a custom kind of Kubernetes object, such as where it names images."""
@@ -240,13 +244,13 @@ def k8s_resource(
 def k8s_yaml(yaml: str | list[str] | Blob, allow_duplicates: bool = False):
     """Deploy the Kubernetes objects of a YAML file or blob."""
 
-def kustomize(pathToDir: str, kustomize_bin: str = None, flags: list[str] = []) -> Blob:
+def kustomize(paths: str, kustomize_bin: str = None, flags: list[str] = []) -> Blob:
     """Run kustomize on a directory and return the YAML."""
 
-def link(url: str, name: str | None) -> Link:
+def link(url: str, name: str = "") -> Link:
     """Describe a link that the UI shows for a resource."""
 
-def listdir(directory: str, recursive: bool = False) -> list[str]:
+def listdir(dir: str, recursive: bool = False) -> list[str]:
     """List the files of a directory."""
 
 def load_dynamic(path: str) -> dict[str, Any]:
@@ -265,7 +269,7 @@ def local(
 
 def local_resource(
     name: str,
-    cmd: str | list[str],
+    cmd: str | list[str] = "",
     deps: str | list[str] = None,
     trigger_mode: TriggerMode = TRIGGER_MODE_AUTO,
     resource_deps: list[str] = [],
@@ -283,7 +287,7 @@ def local_resource(
     dir: str = "",
     serve_dir: str = "",
 ):
-    """Run a command or a server on the host as a resource."""
+    """Run a command or a server on the host as a resource. Needs cmd, serve_cmd or both."""
 
 def port_forward(
     local_port: int,
@@ -306,17 +310,17 @@ def probe(
 ) -> Probe:
     """Describe a check of whether a local resource is ready."""
 
-def read_file(file_path: str, default: str = None) -> Blob:
+def read_file(paths: str, default: str = None) -> Blob:
     """Read a file, and run the Tiltfile again when it changes."""
 
-def read_json(path: str, default: str = None) -> StructuredDataType:
+def read_json(paths: str, default: str = None) -> StructuredDataType:
     """Read and parse a JSON file."""
 
-def read_yaml(path: str, default: StructuredDataType = None) -> StructuredDataType:
+def read_yaml(paths: str, default: StructuredDataType = None) -> StructuredDataType:
     """Read and parse a YAML file."""
 
 def read_yaml_stream(
-    path: str,
+    paths: str,
     default: list[StructuredDataType] = None,
 ) -> list[StructuredDataType]:
     """Read and parse a YAML file with several documents."""
@@ -331,7 +335,7 @@ def run(
 ) -> LiveUpdateStep:
     """Run a command in the container after files are synced."""
 
-def secret_settings(disable_scrub: bool = False):
+def secret_settings(disable_scrub: bool):
     """Configure how secrets are hidden in logs."""
 
 def set_team(team_id: str):
@@ -363,18 +367,18 @@ def version_settings(check_updates: bool = True, constraint: str = ""):
 def warn(msg: str):
     """Print a warning."""
 
-def watch_file(file_path: str):
+def watch_file(paths: str):
     """Run the Tiltfile again when the file changes."""
 
-def watch_settings(ignore: str | list[str]):
+def watch_settings(ignore: str | list[str] = []):
     """Ignore files in all watches."""
 
-def workload_to_resource_function(fn: Callable[[K8sObjectID], str]):
+def workload_to_resource_function(func: Callable[[K8sObjectID], str]):
     """Set the function that names resources after their workloads."""
 
 def test(
     name: str,
-    cmd: str | list[str],
+    cmd: str | list[str] = "",
     deps: str | list[str] = None,
     trigger_mode: TriggerMode = TRIGGER_MODE_AUTO,
     resource_deps: list[str] = [],
@@ -397,7 +401,7 @@ def test(
 def disable_feature(msg: str):
     """Turn a feature flag off."""
 
-def module(name: str, **kwargs):
+def module(name: str, /, **kwargs):
     """Create a module value with these fields."""
 
 def k8s_image_json_path(
@@ -481,7 +485,7 @@ class Os:
     def putenv(key: str, value: str):
         """Set an environment variable for later commands."""
 
-    def unsetenv(key: str, value: str):
+    def unsetenv(key: str):
         """Remove an environment variable."""
 
     path: OsPath
@@ -492,7 +496,7 @@ shlex: Shlex
 class Shlex:
     """Quote text for a shell."""
 
-    def quote(s: str) -> str:
+    def quote(name: str) -> str:
         """Quote a string as one word for a shell."""
 
 sys: Sys
@@ -549,6 +553,8 @@ class V1alpha1:
         annotations: dict[str, str] = None,
         url: str = "",
         ref: str = "",
+        load_host: str = "",
+        git_subpath: str = "",
     ):
         """Name a place that has extensions."""
 
@@ -575,8 +581,11 @@ class V1alpha1:
         pod_log_stream_template_spec: PodLogStreamTemplateSpec | None = None,
         discovery_strategy: str = "",
         disable_source: DisableSource | None = None,
-        cmd: KubernetesApplyCmd | None = None,
+        apply_cmd: KubernetesApplyCmd | None = None,
         restart_on: RestartOnSpec | None = None,
+        delete_cmd: KubernetesApplyCmd | None = None,
+        cluster: str = "",
+        server_side_apply: bool = False,
     ):
         """Deploy YAML to a cluster."""
 
@@ -588,6 +597,7 @@ class V1alpha1:
         extra_selectors: list[LabelSelector] = None,
         port_forward_template_spec: PortForwardTemplateSpec | None = None,
         pod_log_stream_template_spec: PodLogStreamTemplateSpec | None = None,
+        cluster: str = "",
     ):
         """Watch the pods of a resource."""
 
@@ -608,13 +618,22 @@ class V1alpha1:
     def config_map_disable_source(name: str = "", key: str = "") -> ConfigMapDisableSource:
         """Turn an object off with a key of a config map."""
 
-    def disable_source(config_map: ConfigMapDisableSource | None = None) -> DisableSource:
+    def disable_source(
+        config_map: ConfigMapDisableSource | None = None,
+        every_config_map: list[ConfigMapDisableSource] = None,
+    ) -> DisableSource:
         """Say what turns an object off."""
 
     def exec_action(command: list[str] = None) -> ExecAction:
         """Probe with a command."""
 
-    def forward(local_port: int = 0, container_port: int = 0, host: str = "") -> Forward:
+    def forward(
+        local_port: int = 0,
+        container_port: int = 0,
+        host: str = "",
+        name: str = "",
+        path: str = "",
+    ) -> Forward:
         """Describe one port forward."""
 
     def http_get_action(
@@ -693,6 +712,7 @@ class V1alpha1:
         """Select objects by name, kind or namespace."""
 
     def pod_log_stream_template_spec(
+        since_time: str = None,  # Tilt takes the name and then rejects a value
         only_containers: list[str] = None,
         ignore_containers: list[str] = None,
     ) -> PodLogStreamTemplateSpec:
@@ -702,7 +722,7 @@ class V1alpha1:
         """Describe the port forwards of a resource."""
 
     def probe(
-        handler: Handler = None,
+        handler: Handler = None,  # Tilt takes the name and then rejects a value
         initial_delay_seconds: int = 0,
         timeout_seconds: int = 0,
         period_seconds: int = 0,
@@ -717,7 +737,10 @@ class V1alpha1:
     ) -> RestartOnSpec:
         """Say what restarts an object."""
 
-    def start_on_spec(ui_buttons: list[str] = None) -> StartOnSpec:
+    def start_on_spec(
+        start_after: str = None,  # Tilt takes the name and then rejects a value
+        ui_buttons: list[str] = None,
+    ) -> StartOnSpec:
         """Say what starts an object."""
 
     def tcp_socket_action(port: int = 0, host: str = "") -> TCPSocketAction:
@@ -745,13 +768,14 @@ class V1alpha1:
         text: UITextInputSpec | None = None,
         bool: UIBoolInputSpec | None = None,
         hidden: UIHiddenInputSpec | None = None,
+        choice: UIChoiceInputSpec | None = None,
     ) -> UIInputSpec:
         """Describe an input of a button."""
 
     def ui_text_input_spec(default_value: str = "", placeholder: str = "") -> UITextInputSpec:
         """Describe a text field."""
 
-    def ui_choice_input_spec(choices: list[str] = ...):
+    def ui_choice_input_spec(choices: list[str] = ...) -> UIChoiceInputSpec:
         """Describe a list to choose from."""
 
 class OsPath:
@@ -772,7 +796,7 @@ class OsPath:
     def exists(path: str) -> bool:
         """Tell whether a file or directory exists."""
 
-    def join(path, *paths: str) -> str:
+    def join(*paths: str) -> str:
         """Join parts of a path."""
 
     def realpath(path: str) -> str:
