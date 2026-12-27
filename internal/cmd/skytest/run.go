@@ -525,11 +525,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// Report summary
 	reporter.ReportSummary(stdout, result)
 
-	unreadable := 0
+	fileErrors := 0
 	for _, file := range result.Files {
-		if err := readErrorOf(file); err != nil {
+		if err := fileErrorOf(file); err != nil {
 			writeRunError(stderr, err)
-			unreadable++
+			fileErrors++
 		}
 	}
 
@@ -549,10 +549,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		gateCode = checkCoverageThreshold(measured, failUnder, effectiveCoverage, stderr)
 	}
 
-	if _, failed, _ := result.Summary(); failed > unreadable {
+	if _, failed, _ := result.Summary(); failed > fileErrors {
 		return exitFailed
 	}
-	if unreadable > 0 || selectionErr || coverageErr {
+	if fileErrors > 0 || selectionErr || coverageErr {
 		return exitError
 	}
 	return gateCode
@@ -892,7 +892,24 @@ func runFile(ctx context.Context, file string, opts tester.Options, selectors []
 
 	// Create a runner with the appropriate test names for this file
 	opts.TestNames = testNamesFor(file, selectors)
-	return tester.New(opts).RunFileContext(ctx, absPath, src)
+	fileResult, err := tester.New(opts).RunFileContext(ctx, absPath, src)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		name := opts.Names.Name(absPath)
+		failure := tester.TestResult{
+			Name:  "load file",
+			File:  name,
+			Error: &loadError{file, err},
+		}
+		return &tester.FileResult{
+			File:  name,
+			Path:  absPath,
+			Tests: []tester.TestResult{failure},
+		}, nil
+	}
+	return fileResult, nil
 }
 
 // readError says that a test file could not be read.
@@ -904,10 +921,20 @@ type readError struct {
 func (e *readError) Error() string { return fmt.Sprintf("reading file %s: %v", e.file, e.err) }
 func (e *readError) Unwrap() error { return e.err }
 
-// readErrorOf returns the error of a file that could not be read, or nil.
-func readErrorOf(result tester.FileResult) error {
+// loadError says that a test file failed to parse or load.
+type loadError struct {
+	file string
+	err  error
+}
+
+func (e *loadError) Error() string { return fmt.Sprintf("%s: %v", e.file, e.err) }
+func (e *loadError) Unwrap() error { return e.err }
+
+// fileErrorOf returns the file-level read or load error of a test file, or nil.
+func fileErrorOf(result tester.FileResult) error {
 	for _, t := range result.Tests {
-		if _, ok := t.Error.(*readError); ok {
+		switch t.Error.(type) {
+		case *readError, *loadError:
 			return t.Error
 		}
 	}
