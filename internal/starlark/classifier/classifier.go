@@ -29,6 +29,10 @@ type Classification struct {
 	// belong to another host. A finding may still be told, but a fix that is right
 	// only for Dialect may break the file.
 	Unsure bool
+
+	// Ownership describes the evidence for the standalone file's dialect.
+	// This is independent of the policy for fixes, which still uses Unsure.
+	Ownership string
 }
 
 // Reason is what decided the dialect of a file.
@@ -77,9 +81,11 @@ func ConflictNote(reasons []Reason, name func(path string) string) string {
 
 // FileDialect is the dialect of one file and the reason, as tools report it.
 type FileDialect struct {
-	Path    string `json:"path"`
-	Dialect string `json:"dialect"`
-	Reason  Reason `json:"reason"`
+	Path      string        `json:"path"`
+	Dialect   string        `json:"dialect"`
+	Kind      filekind.Kind `json:"kind"`
+	Ownership string        `json:"ownership"`
+	Reason    Reason        `json:"reason"`
 }
 
 // NewFileDialect returns the entry of a report for the file at path. The files in
@@ -91,7 +97,10 @@ func NewFileDialect(path string, class Classification) FileDialect {
 	for _, file := range class.Reason.Conflict {
 		reason.Conflict = append(reason.Conflict, reportpath.Name(file))
 	}
-	return FileDialect{Path: path, Dialect: class.Dialect, Reason: reason}
+	return FileDialect{
+		Path: path, Dialect: class.Dialect, Kind: class.FileKind,
+		Ownership: class.Ownership, Reason: reason,
+	}
 }
 
 // Classifier determines the dialect and file kind for a given path.

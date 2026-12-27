@@ -289,6 +289,11 @@ fixes follow it too.
   does not exist, skyls does not format, as `skyfmt` refuses to. Without an answer from
   the table, the nearest `.buckconfig`, `MODULE.bazel` or similar file above the document
   decides.
+- **Checking the choice**. In a `.bzl` or `BUILD` file, hover over a builtin such
+  as `len` to see why Sky chose Bazel or Buck2. If both hosts claim a directory,
+  the hover names both markers. If neither claims the file, the hover explains
+  the filename fallback. Use a [path rule](/sky/reference/configuration/#dialect-configuration)
+  to pick a host for part of the tree.
 - **Fixes that skyls holds back**: quick fixes that add or remove a `load`, or remove
   `native.`, are
   only offered when the dialect is certain. They are missing when a directory has files

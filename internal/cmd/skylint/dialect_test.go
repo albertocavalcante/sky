@@ -370,3 +370,45 @@ func TestWalkFindsPackageFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestDialectOwnershipJSON(t *testing.T) {
+	enterTree(t, map[string]string{
+		".git": "", "a.bzl": "", "BUILD": "", "BUILD.bazel": "",
+		"cell/.buckconfig": "", "cell/b.bzl": "",
+		"both/.buckconfig": "", "both/WORKSPACE": "", "both/c.bzl": "",
+	})
+	for _, flag := range []string{"", "--dialect=buck2"} {
+		args := []string{"--format=json", "."}
+		if flag != "" {
+			args = append([]string{flag}, args...)
+		}
+		_, stdout, stderr := lint(args...)
+		var report struct {
+			Dialects []struct{ Path, Dialect, Kind, Ownership string }
+		}
+		if err := json.Unmarshal([]byte(stdout), &report); err != nil {
+			t.Fatal(err, stderr)
+		}
+		want := map[string]string{
+			"a.bzl": "bazel bzl unowned", "BUILD": "bazel BUILD unowned",
+			"BUILD.bazel": "bazel BUILD decided", "cell/b.bzl": "buck2 bzl decided",
+			"both/c.bzl": "bazel bzl conflicting",
+		}
+		if flag != "" {
+			want["a.bzl"], want["both/c.bzl"] = "buck2 bzl decided", "buck2 bzl decided"
+			want["BUILD"] = "buck2 BUCK decided"
+		}
+		for _, d := range report.Dialects {
+			path := filepath.ToSlash(d.Path)
+			if expected, ok := want[path]; ok {
+				if got := d.Dialect + " " + d.Kind + " " + d.Ownership; got != expected {
+					t.Errorf("%s %s: got %q, want %q", flag, path, got, expected)
+				}
+				delete(want, path)
+			}
+		}
+		if len(want) > 0 {
+			t.Errorf("missing dialects: %v", want)
+		}
+	}
+}

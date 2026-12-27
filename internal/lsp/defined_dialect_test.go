@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -319,5 +320,89 @@ func TestMarkersBesideOtherConfigs(t *testing.T) {
 				t.Errorf("classified as %+v", got)
 			}
 		})
+	}
+}
+
+func TestBuiltinHoverExplainsDialect(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, ".git", "")
+	s, _ := projectServer(t)
+	s.rootURI = pathToURI(base)
+	uri := pathToURI(filepath.Join(base, "defs.bzl"))
+	openDoc(s, uri, "len([])")
+	check := func(want string) {
+		t.Helper()
+		got, err := lspCall(t, s, "textDocument/hover", protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Character: 1},
+		}})
+		h, ok := got.(*protocol.Hover)
+		if err != nil || !ok || h == nil {
+			t.Fatalf("hover = %v, %v", got, err)
+		}
+		content, ok := h.Contents.Value.(protocol.MarkupContent)
+		if !ok {
+			t.Fatalf("expected Markdown, got %T", h.Contents.Value)
+		}
+		text := content.Value
+		if !strings.Contains(text, want) || strings.Contains(text, base) {
+			t.Errorf("hover = %q, want %q and no absolute path", text, want)
+		}
+	}
+	change := func(name, contents string) {
+		t.Helper()
+		path := filepath.Join(base, name)
+		kind := 1
+		if contents == "" {
+			kind = 3
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			createTestFile(t, base, name, contents)
+		}
+		if _, err := lspCall(t, s, "workspace/didChangeWatchedFiles", map[string]any{
+			"changes": []map[string]any{{"uri": pathToURI(path), "type": kind}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("Sky assumes Bazel from the file name")
+	change("MODULE.bazel", "# project")
+	check("Sky chose Bazel from `MODULE.bazel`")
+	change(".buckconfig", "# cell")
+	check("`.buckconfig` and `MODULE.bazel` conflict")
+	change("sky.toml", "[[dialect.rules]]\npaths = [\"*.bzl\"]\nuse = \"buck2\"\n")
+	check("Sky chose Buck2 from `dialect.rules[0]`")
+	change("sky.toml", "")
+	check("`.buckconfig` and `MODULE.bazel` conflict")
+	change("MODULE.bazel", "")
+	check("Sky chose Buck2 from `.buckconfig`")
+	change("sky.toml", "[dialect]\ndefault = \"bazel\"\n")
+	check("Sky chose Bazel from `dialect.default`")
+	if got := hoverAt(t, s, uri, "attr.label_list_dict()", 0, 8); !strings.Contains(got, "Sky chose Bazel") {
+		t.Errorf("missing module provenance: %q", got)
+	}
+	if got := hoverAt(t, s, pathToURI(filepath.Join(base, "BUILD.bazel")), "len([])", 0, 1); strings.Contains(got, "Sky chose") {
+		t.Errorf("host-specific name has a note: %q", got)
+	}
+	if got := hoverAt(t, s, uri, "len = 1\nlen", 1, 1); strings.Contains(got, "Sky chose") {
+		t.Errorf("local hover claims a host: %q", got)
+	}
+}
+
+func TestBuiltinHoverWithoutProjectEvidence(t *testing.T) {
+	base := t.TempDir()
+	createTestFile(t, base, ".buckconfig", "")
+	createTestFile(t, base, "MODULE.bazel", "")
+	t.Setenv("SKY_CONFIG", filepath.Join(base, "missing.toml"))
+	s, _ := projectServer(t)
+	got := hoverAt(t, s, pathToURI(filepath.Join(base, "defs.bzl")), "len([])", 0, 1)
+	if !strings.Contains(got, "Check the dialect configuration") || !strings.Contains(got, "`.buckconfig` and `MODULE.bazel` conflict") {
+		t.Errorf("hover = %q, want both configuration and marker warnings", got)
+	}
+	got = hoverAt(t, s, "untitled:defs.bzl", "len([])", 0, 1)
+	if !strings.Contains(got, "cannot check project markers") || strings.Contains(got, ".buckconfig") {
+		t.Errorf("untitled hover = %q, want unavailable project markers", got)
 	}
 }
