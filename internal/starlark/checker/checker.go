@@ -400,6 +400,8 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 
 	diagnostics = append(diagnostics, c.unknownMembers(f)...)
 	diagnostics = append(diagnostics, c.checkBazelContracts(f)...)
+	diagnostics = append(diagnostics, checkFormatStrings(f)...)
+	diagnostics = append(diagnostics, c.checkStaticBugs(f)...)
 
 	// Check for unused bindings
 	if c.opts.ReportUnused {

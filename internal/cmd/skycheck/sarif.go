@@ -132,6 +132,26 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 			ID:          "callback-signature-mismatch",
 			Description: "Bazel callback implementation has an incompatible parameter signature",
 		},
+		{
+			ID:          "format-percent-mismatch",
+			Description: "Invalid Starlark '%' format string or mismatched operand count",
+		},
+		{
+			ID:          "format-method-mismatch",
+			Description: "Invalid Starlark str.format() template or missing arguments",
+		},
+		{
+			ID:          "type-compare-nonstring",
+			Description: "Comparison of type() result with a non-string builtin or None",
+		},
+		{
+			ID:          "unhashable-element",
+			Description: "Unhashable list or dict literal used as a dict key or set/depset element",
+		},
+		{
+			ID:          "frozen-global-mutation",
+			Description: "Mutation of a frozen module-level container after module load",
+		},
 	}
 	for _, rule := range optionalRules {
 		if slices.ContainsFunc(result.Diagnostics, func(d checker.Diagnostic) bool { return d.Code == rule.ID }) {
