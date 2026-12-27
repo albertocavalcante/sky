@@ -4,13 +4,13 @@
   "description": "Starlark language support with formatting, linting, and analysis",
   "version": "0.1.0",
   "preview": true,
-  "publisher": "sky-tools",
+  "publisher": "albertocavalcante",
   "license": "Apache-2.0",
   "keywords": [],
   "type": "commonjs",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sky-tools/sky-starlark.git"
+    "url": "https://github.com/albertocavalcante/sky.git"
   },
   "engines": {
     "vscode": "^1.107.0"

@@ -8,6 +8,8 @@ interface Setting {
 }
 
 const manifest = JSON.parse(readFileSync(join(__dirname, "../package.json"), "utf-8")) as {
+  publisher: string;
+  repository: { type: string; url: string };
   contributes: { configuration: { properties: Record<string, Setting> } };
 };
 
@@ -30,5 +32,12 @@ describe("package.json settings", () => {
 
   it.each(settings)("does not let a workspace choose what runs: %s", (_key, setting) => {
     expect(setting.scope).toBe("machine");
+  });
+});
+
+describe("package.json identity", () => {
+  it("uses the albertocavalcante publisher and points at the sky repository", () => {
+    expect(manifest.publisher).toBe("albertocavalcante");
+    expect(manifest.repository.url).toBe("https://github.com/albertocavalcante/sky.git");
   });
 });
