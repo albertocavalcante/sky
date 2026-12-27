@@ -575,3 +575,66 @@ func TestInlayHints_UnknownTupleLoopMemberSkipped(t *testing.T) {
 		})
 	}
 }
+
+func TestInlayHints_TypeSourcesRegressions(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    []string
+	}{
+		{
+			name:    "bare star does not shift function type comment",
+			content: "def f(name, *, deps):  # type: (str, list[str]) -> None\n    pass\n",
+			want:    []string{": str", ": list[str]"},
+		},
+		{
+			name:    "type ignore comment produces no hint",
+			content: "count = compute()  # type: ignore\nother = compute()  # type: ignore[attr]\n",
+			want:    nil,
+		},
+		{
+			name: "docstring Attributes section does not leak into Args",
+			content: strings.Join([]string{
+				`def k(name, deps):`,
+				`    """Do.`,
+				``,
+				`    Args:`,
+				`        name (str): the name.`,
+				``,
+				`    Attributes:`,
+				`        deps (dict): not a param doc.`,
+				`    """`,
+				`    pass`,
+			}, "\n") + "\n",
+			want: []string{": str"},
+		},
+		{
+			name: "docstring Notes section does not leak into Args",
+			content: strings.Join([]string{
+				`def k(name, deps):`,
+				`    """Do.`,
+				``,
+				`    Args:`,
+				`        name (str): the name.`,
+				``,
+				`    Notes:`,
+				`        deps (dict): not a param doc.`,
+				`    """`,
+				`    pass`,
+			}, "\n") + "\n",
+			want: []string{": str"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, hint := range getInlayHints(t, tc.content) {
+				got = append(got, hint.Label.Value.(string))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("hints = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

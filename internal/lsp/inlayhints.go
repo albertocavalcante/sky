@@ -201,18 +201,23 @@ func (c *inlayHintCollector) collectFunction(def *build.DefStmt) {
 	docInfo := c.getDocstringInfo(def)
 
 	// Process parameters
-	for i, param := range def.Params {
+	typeIdx := 0
+	for _, param := range def.Params {
+		if isBareStarParam(param) {
+			continue
+		}
 		var paramType types.TypeRef
 
 		// Priority: type comment > docstring
-		if funcType != nil && i < len(funcType.Params) && funcType.Params[i].Type != nil {
-			paramType = funcType.Params[i].Type
+		if funcType != nil && typeIdx < len(funcType.Params) && funcType.Params[typeIdx].Type != nil {
+			paramType = funcType.Params[typeIdx].Type
 		} else if docInfo != nil {
 			paramName := getParamName(param)
 			if pdoc, ok := docInfo[paramName]; ok {
 				paramType = pdoc
 			}
 		}
+		typeIdx++
 
 		// Add hint for parameter if we have a type
 		if paramType != nil && !paramType.IsUnknown() {
@@ -449,37 +454,34 @@ func parseDocstringArgs(docstring string) map[string]types.TypeRef {
 
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
+		lineIndent := len(line) - len(strings.TrimLeft(line, " \t"))
 
-		// Detect section headers
-		if trimmed == "Args:" {
+		// Detect Args section header
+		if trimmed == "Args:" || trimmed == "Arguments:" || trimmed == "Parameters:" ||
+			trimmed == "Keyword Args:" || trimmed == "Keyword Arguments:" {
 			inArgs = true
-			// Calculate indent of Args:
-			argsIndent = len(line) - len(strings.TrimLeft(line, " \t"))
-			continue
-		}
-		if trimmed == "Returns:" || trimmed == "Raises:" || trimmed == "Example:" ||
-			trimmed == "Examples:" || trimmed == "Note:" || trimmed == "Yields:" {
-			inArgs = false
+			argsIndent = lineIndent
 			continue
 		}
 
-		// Parse parameter lines in Args section
-		// Parameter lines should be indented more than Args:
-		if inArgs && argsIndent >= 0 && len(line) > 0 {
-			lineIndent := len(line) - len(strings.TrimLeft(line, " \t"))
+		if inArgs && trimmed != "" {
+			// Any non-empty line at or less than the Args: header indent
+			// ends the Args section (another Google-style section such as
+			// Attributes:, Notes:, Warning:, See Also:, Todo:, Deprecated:,
+			// Returns:, or trailing prose).
+			if lineIndent <= argsIndent {
+				inArgs = false
+				continue
+			}
 
-			// Parameter lines are typically 4 spaces more than Args:
-			// They should have content (not just whitespace)
-			if lineIndent > argsIndent && trimmed != "" {
-				// Check this is a parameter line (has colon) not a continuation
-				if strings.Contains(trimmed, ":") {
-					// Extract parameter name and type
-					name, typeStr := parseParamLine(trimmed)
-					if name != "" && typeStr != "" {
-						// Try to parse the type
-						if typeRef, err := types.ParseTypeString(typeStr); err == nil {
-							result[name] = typeRef
-						}
+			// Check this is a parameter line (has colon) not a continuation
+			if strings.Contains(trimmed, ":") {
+				// Extract parameter name and type
+				name, typeStr := parseParamLine(trimmed)
+				if name != "" && typeStr != "" {
+					// Try to parse the type
+					if typeRef, err := types.ParseTypeString(typeStr); err == nil {
+						result[name] = typeRef
 					}
 				}
 			}
@@ -487,6 +489,11 @@ func parseDocstringArgs(docstring string) map[string]types.TypeRef {
 	}
 
 	return result
+}
+
+func isBareStarParam(param build.Expr) bool {
+	u, ok := param.(*build.UnaryExpr)
+	return ok && u.Op == "*" && u.X == nil
 }
 
 // parseParamLine parses a docstring parameter line.

@@ -50,6 +50,9 @@ func ParseTypeComment(comment string) (TypeRef, error) {
 	if typeStr == "" {
 		return nil, fmt.Errorf("empty type in comment")
 	}
+	if isTypeIgnore(typeStr) {
+		return nil, fmt.Errorf("type ignore comment is not a type annotation: %q", comment)
+	}
 
 	p := &typeParser{input: typeStr}
 	typ, err := p.parseType()
@@ -64,6 +67,20 @@ func ParseTypeComment(comment string) (TypeRef, error) {
 	}
 
 	return typ, nil
+}
+
+// isTypeIgnore reports whether typeStr is a PEP 484 type-checker ignore
+// directive ("ignore" or "ignore[code, ...]"), which is not a type annotation.
+func isTypeIgnore(s string) bool {
+	rest, ok := strings.CutPrefix(s, "ignore")
+	if !ok {
+		return false
+	}
+	if rest == "" {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
+	return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_'
 }
 
 // ParseTypeString parses a type expression string (without the # type: prefix).
