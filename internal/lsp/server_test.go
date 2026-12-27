@@ -824,7 +824,8 @@ func TestDefinitionLexicalPositions(t *testing.T) {
 		{"comment", "x = 1\n# x\n", 1, 2, -1, 0},
 		{"string", "x = 1\ny = 'x'\n", 1, 5, -1, 0},
 		{"unicode", "def f(a='💡', x=2):\n    return x\n", 1, 11, 0, 14},
-		{"malformed", "x = 1\nf(x\n", 1, 2, -1, 0},
+		{"malformed", "x = 1\nf(x\n", 1, 2, 0, 0},
+		{"malformed unresolvable", "f(x\n", 0, 2, -1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := NewServer(nil)

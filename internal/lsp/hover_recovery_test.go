@@ -127,3 +127,86 @@ func TestHoverRecoveryStale(t *testing.T) {
 		}
 	}
 }
+
+func TestDefinitionRecovery(t *testing.T) {
+	root := t.TempDir()
+	createTestFile(t, root, "MODULE.bazel", "")
+	otherPath := filepath.Join(root, "other.bzl")
+	createTestFile(t, root, "other.bzl", "def exported():\n    return 1\n")
+
+	s, _ := projectServer(t)
+	s.mu.Lock()
+	s.rootURI = pathToURI(root)
+	s.workspace = nil
+	s.mu.Unlock()
+	s.ensureWorkspace()
+
+	uri := pathToURI(filepath.Join(root, "defs.bzl"))
+	callDef := func(src string) []protocol.Location {
+		t.Helper()
+		before, after, ok := strings.Cut(src, "|")
+		if !ok {
+			t.Fatalf("missing | cursor marker in %q", src)
+		}
+		text := before + after
+		line, col := offsetToPosition(text, len(before))
+		openDoc(s, uri, text)
+		params, err := json.Marshal(protocol.DefinitionParams{
+			TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+				Position:     protocol.Position{Line: line, Character: col},
+			},
+		})
+		must(t, err)
+		res, err := s.handleDefinition(t.Context(), params, nil)
+		must(t, err)
+		if res == nil {
+			return nil
+		}
+		locs, ok := res.([]protocol.Location)
+		if !ok {
+			t.Fatalf("definition = %T (%v), want []protocol.Location", res, res)
+		}
+		return locs
+	}
+
+	t.Run("local def with unfinished line", func(t *testing.T) {
+		locs := callDef("def brew(flavor):\n    return flavor\n\ncup = br|ew(\n")
+		if len(locs) != 1 || locs[0].Uri != uri || locs[0].Range.Start.Line != 0 || locs[0].Range.Start.Character != 4 {
+			t.Fatalf("got %+v, want defs.bzl:0:4", locs)
+		}
+	})
+
+	t.Run("parameter shadowing outer global", func(t *testing.T) {
+		locs := callDef("flavor = 1\ndef brew(flavor):\n    return fla|vor\ny = [\n")
+		if len(locs) != 1 || locs[0].Uri != uri || locs[0].Range.Start.Line != 1 || locs[0].Range.Start.Character != 9 {
+			t.Fatalf("got %+v, want defs.bzl:1:9", locs)
+		}
+	})
+
+	t.Run("loaded symbol with unfinished call", func(t *testing.T) {
+		locs := callDef("load(\":other.bzl\", \"exported\")\nx = expor|ted(\n")
+		if len(locs) != 1 || locs[0].Uri != pathToURI(otherPath) || locs[0].Range.Start.Line != 0 {
+			t.Fatalf("got %+v, want other.bzl:0", locs)
+		}
+	})
+
+	t.Run("load module path with later syntax error", func(t *testing.T) {
+		locs := callDef("load(\":oth|er.bzl\", \"exported\")\ny = [\n")
+		if len(locs) != 1 || locs[0].Uri != pathToURI(otherPath) {
+			t.Fatalf("got %+v, want other.bzl", locs)
+		}
+	})
+
+	t.Run("attribute or comment or builtin returns nothing", func(t *testing.T) {
+		for _, src := range []string{
+			"def brew(): pass\nx = obj.br|ew(\n",
+			"def brew(): pass\n# br|ew\ny = [\n",
+			"x = le|n(\n",
+		} {
+			if locs := callDef(src); len(locs) != 0 {
+				t.Errorf("%q: got %+v, want none", src, locs)
+			}
+		}
+	})
+}

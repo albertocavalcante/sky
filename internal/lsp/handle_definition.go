@@ -6,8 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
+	"github.com/albertocavalcante/starlark-cst-go/ast"
+	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
+	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -48,7 +52,7 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		s.logger.Printf("definition: parse error: %v", err)
-		return nil, nil
+		return s.recoveredDefinition(doc, path, p.Position, snap)
 	}
 
 	lines := doc.lineIndex()
@@ -337,6 +341,125 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 
 func parseDefinitionFile(cls classifier.Classifier, path, content string) (*build.File, error) {
 	return parseStarlarkFile([]byte(content), path, classify(cls, path).FileKind)
+}
+
+// recoveredDefinition uses the error-tolerant CST and HIR model to answer
+// go-to-definition requests while another line in the buffer is incomplete.
+func (s *Server) recoveredDefinition(doc *Document, path string, pos protocol.Position, snap *definitionSnapshot) (any, error) {
+	src := withoutBOM(doc.Content)
+	bom := len(doc.Content) - len(src)
+	lines := doc.lineIndex()
+	tree := parser.ParseFile([]byte(src))
+	file, ok := ast.AsFile(tree.Root())
+	if !ok {
+		return nil, nil
+	}
+
+	// Module string in a load() statement.
+	for _, stmt := range file.Statements() {
+		load, ok := stmt.Load()
+		if !ok {
+			continue
+		}
+		module, ok := load.ModuleName()
+		if !ok {
+			continue
+		}
+		span := load.ModuleSpan()
+		r := protocol.Range{
+			Start: lines.position(span.Start + bom),
+			End:   lines.position(span.End + bom),
+		}
+		if pos != r.End && rangesIntersect(r, protocol.Range{Start: pos, End: pos}) {
+			return s.moduleDefinition(module, path, snap)
+		}
+	}
+
+	word := getWordAtPosition(doc.Content, int(pos.Line), int(pos.Character))
+	if word == "" {
+		return nil, nil
+	}
+	offset := positionToOffset(doc.Content, int(pos.Line), int(pos.Character))
+	start := len(strings.TrimRightFunc(doc.Content[:offset], isIdentRune))
+	if start < bom {
+		return nil, nil
+	}
+	occurrence := protocol.Range{Start: lines.position(start), End: lines.position(start + len(word))}
+	if pos.Character > occurrence.End.Character {
+		return nil, nil
+	}
+
+	model := hir.New(file, "", s.hostFor(doc.URI))
+	sym, ok := model.SymbolAt(syntax.Span{Start: start - bom, End: start - bom + len(word)})
+	if !ok || sym.Name != word || sym.Kind == hir.SymbolBuiltin {
+		return nil, nil
+	}
+	if sym.Kind == hir.SymbolLoaded {
+		origin, unique := model.Origin(sym)
+		defs := model.Definitions(sym)
+		if !unique || len(defs) != 1 {
+			return nil, nil
+		}
+		loc, fallback, err := s.loadedSymbolLocation(origin.Module, origin.Name, path, snap)
+		if err != nil {
+			return nil, err
+		}
+		if loc != nil {
+			return []protocol.Location{*loc}, nil
+		}
+		if !fallback {
+			return nil, nil
+		}
+		span := defs[0].Span
+		return []protocol.Location{{
+			Uri: doc.URI,
+			Range: protocol.Range{
+				Start: lines.position(span.Start + bom),
+				End:   lines.position(span.End + bom),
+			},
+		}}, nil
+	}
+
+	def, ok := model.Definition(sym)
+	if !ok {
+		return nil, nil
+	}
+	return []protocol.Location{{
+		Uri: doc.URI,
+		Range: protocol.Range{
+			Start: lines.position(def.Span.Start + bom),
+			End:   lines.position(def.Span.End + bom),
+		},
+	}}, nil
+}
+
+func (s *Server) loadedSymbolLocation(module, name, path string, snap *definitionSnapshot) (loc *protocol.Location, fallback bool, err error) {
+	workspace := snap.workspace
+	if workspace == nil {
+		return nil, true, nil
+	}
+	source, err := s.loadedSource(module, path, snap)
+	if err != nil || (source == "" && inAnotherRepository(module)) {
+		return nil, true, err
+	}
+	if source == "" || len(workspace.containing(source)) == 0 {
+		return nil, false, nil
+	}
+	doc, unique := loadTarget(snap.documents, source)
+	fallback = true
+	switch {
+	case !unique:
+		fallback = false
+	case doc == nil:
+		loc = workspace.FindDefinitionInFile(name, source)
+	default:
+		loc = s.openDefinition(doc, source, name)
+		fallback = false
+	}
+	if s.targetChanged(source, snap, doc, unique) {
+		return nil, false, &ResponseError{Code: CodeContentModified, Message: "loaded document changed during definition lookup"}
+	}
+	return loc, fallback, nil
 }
 
 func (s *Server) openDefinition(doc *Document, path, name string) *protocol.Location {
