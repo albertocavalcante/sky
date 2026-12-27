@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -8,8 +9,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-
-	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
 )
 
 // ErrUnknownRule is returned (wrapped) when a name matches no rule, category
@@ -184,7 +183,7 @@ func (r *Registry) AllRules() []*Rule {
 	}
 
 	// Sort by name for consistent ordering
-	sortutil.ByName(rules, func(r *Rule) string { return r.Name })
+	slices.SortFunc(rules, func(a, b *Rule) int { return cmp.Compare(a.Name, b.Name) })
 
 	return rules
 }
@@ -286,7 +285,7 @@ func matchGlob(pattern, str string) bool {
 // Returns an error if a dependency cycle is detected.
 func topologicalSort(rules []*Rule) ([]*Rule, error) {
 	rules = slices.Clone(rules)
-	sortutil.ByName(rules, func(r *Rule) string { return r.Name })
+	slices.SortFunc(rules, func(a, b *Rule) int { return cmp.Compare(a.Name, b.Name) })
 	// Build adjacency map and in-degree count
 	deps := make(map[string][]*Rule)  // rule -> rules that depend on it
 	inDegree := make(map[string]int)  // rule -> number of dependencies

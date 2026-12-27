@@ -2,12 +2,24 @@
 package output
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
-
-	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
+	"slices"
 )
+
+func sortItems(items []Item) []Item {
+	sorted := slices.Clone(items)
+	slices.SortFunc(sorted, func(a, b Item) int {
+		return cmp.Or(
+			cmp.Compare(a.File(), b.File()),
+			cmp.Compare(a.Line(), b.Line()),
+			cmp.Compare(a.Name(), b.Name()),
+		)
+	})
+	return sorted
+}
 
 // Format defines the output format for query results.
 type Format string
@@ -131,13 +143,7 @@ func (f *Formatter) Write(w io.Writer, result Result) error {
 func (f *Formatter) formatName(w io.Writer, result Result) error {
 	items := result.Items()
 	// Sort by file, then line, then name for deterministic output
-	sorted := make([]Item, len(items))
-	copy(sorted, items)
-	sortutil.ByFileLineName(sorted,
-		func(i Item) string { return i.File() },
-		func(i Item) int { return i.Line() },
-		func(i Item) string { return i.Name() },
-	)
+	sorted := sortItems(items)
 
 	for _, item := range sorted {
 		if _, err := fmt.Fprintln(w, item.Name()); err != nil {
@@ -151,13 +157,7 @@ func (f *Formatter) formatName(w io.Writer, result Result) error {
 func (f *Formatter) formatLocation(w io.Writer, result Result) error {
 	items := result.Items()
 	// Sort by file, then line and name.
-	sorted := make([]Item, len(items))
-	copy(sorted, items)
-	sortutil.ByFileLineName(sorted,
-		func(i Item) string { return i.File() },
-		func(i Item) int { return i.Line() },
-		func(i Item) string { return i.Name() },
-	)
+	sorted := sortItems(items)
 
 	for _, item := range sorted {
 		if _, err := fmt.Fprintf(w, "%s:%d: %s\n", item.File(), item.Line(), item.Name()); err != nil {
@@ -193,13 +193,7 @@ func (f *Formatter) formatJSON(w io.Writer, result Result) error {
 	items := result.Items()
 
 	// Sort for deterministic output
-	sorted := make([]Item, len(items))
-	copy(sorted, items)
-	sortutil.ByFileLineName(sorted,
-		func(i Item) string { return i.File() },
-		func(i Item) int { return i.Line() },
-		func(i Item) string { return i.Name() },
-	)
+	sorted := sortItems(items)
 
 	output := jsonOutput{
 		Query:   result.Query(),
