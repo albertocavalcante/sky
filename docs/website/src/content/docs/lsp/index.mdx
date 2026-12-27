@@ -296,6 +296,34 @@ When it cannot resolve a mapping, the module has no
 link and a symbol can take you back to the local load binding. Rename stays
 within one file and can refuse an edit if another cell might import the name.
 
+### Navigate a Buck2 target
+
+Use **Go to Definition** inside a string such as `"lib//sub:thing"`. With
+the configuration above, a caller in `app` opens `vendor/sub/BUCK`. A caller
+in the root cell opens `tools/sub/BUCK`. Both `lib//sub:thing` and
+`@lib//sub:thing` work. A file named `thing` does not take precedence.
+
+Sky looks for a single top-level call such as `emit(name = "thing")`,
+including unsaved edits. If no literal name matches, Sky opens the start
+of the package file. A macro may create the target at build time. This
+jump does not confirm that the target exists. Multiple matching calls or
+a parse error leave the cursor in place.
+
+The destination cell can set an ordered list in its own `.buckconfig`.
+
+```ini
+[buildfile]
+name = TARGETS,BUCK
+```
+
+Sky uses the first available name, defaulting to `BUCK` when the setting
+is absent. The same local configuration limits apply to the destination
+cell. Use explicit cell names, a colon and a target name. Sky supports
+letters A–Z and a–z, digits, dots, underscores and hyphens in each
+component. A list with an unsupported filename or more than 32 entries
+disables target navigation for that cell. Sky skips paths through symlinks,
+ambiguous open buffers and build files larger than 4 MiB on disk.
+
 ## Diagnostics
 
 skyls reports three groups of diagnostics. The source and code of each one say

@@ -10,6 +10,7 @@ import (
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -58,6 +59,12 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 		r := definitionRange(lines, load.Module)
 		if p.Position != r.End && rangesIntersect(r, protocol.Range{Start: p.Position, End: p.Position}) {
 			return s.moduleDefinition(load.Module.Value, path, snap)
+		}
+	}
+
+	if provider, ok := s.builtins.(builtins.TargetProvider); ok && snap.workspace != nil {
+		if literal := literalAt(file, lines, p.Position); literal != nil {
+			return s.targetDefinition(provider, path, literal.Value, snap)
 		}
 	}
 
