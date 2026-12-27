@@ -310,6 +310,26 @@ func TestReadNamedFile(t *testing.T) {
 	}
 }
 
+func TestLoadSuffixInheritance(t *testing.T) {
+	base := parse(t, "base.pyi", `dialect(name = "base", load_suffix = ".ext")`)
+	child := parse(t, "child.pyi", `dialect(name = "child", extends = "base")`)
+	override := parse(t, "override.pyi", `dialect(name = "override", extends = "base", load_suffix = ".other")`)
+
+	set, err := NewSet([]*File{base, child, override}, []string{"bazel", "starlark"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := set.Dialect("base").LoadSuffix; got != ".ext" {
+		t.Errorf("base.LoadSuffix = %q, want .ext", got)
+	}
+	if got := set.Dialect("child").LoadSuffix; got != ".ext" {
+		t.Errorf("child.LoadSuffix = %q, want .ext", got)
+	}
+	if got := set.Dialect("override").LoadSuffix; got != ".other" {
+		t.Errorf("override.LoadSuffix = %q, want .other", got)
+	}
+}
+
 // 500 names is several times the largest host that Sky has data for.
 func BenchmarkRead500Names(b *testing.B) {
 	var text strings.Builder

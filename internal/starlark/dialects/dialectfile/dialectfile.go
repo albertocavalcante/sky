@@ -47,10 +47,12 @@ type File struct {
 	Syntax   []Option // what the host switches on
 	// Implementation is the name of the interpreter, or "" if the file does not say.
 	Implementation string
-	Doc            string
-	Decls          []Decl
-	Classes        []Class
-	More           bool // the host has names that the file does not list
+	// LoadSuffix is appended by the host to load() module paths that do not already end with it.
+	LoadSuffix string
+	Doc        string
+	Decls      []Decl
+	Classes    []Class
+	More       bool // the host has names that the file does not list
 
 	line               int // of the header
 	implementationLine int
@@ -132,6 +134,23 @@ var CoreTypes = []string{
 func validName(name string) bool {
 	return name != "" && len(name) <= 64 && name[0] >= 'a' && name[0] <= 'z' &&
 		strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789-_") == ""
+}
+
+// checkLoadSuffix returns what is wrong with a load_suffix value, or "".
+func checkLoadSuffix(suffix string) string {
+	if suffix == "" || !strings.HasPrefix(suffix, ".") || len(suffix) == 1 {
+		return `it must start with "." followed by a file extension, such as ".ext"`
+	}
+	if len(suffix) > maxPattern {
+		return "no file has such a long suffix"
+	}
+	if strings.ContainsAny(suffix, `/\`) {
+		return "it is a file suffix, so it cannot contain a directory"
+	}
+	if strings.ContainsFunc(suffix, func(r rune) bool { return r < ' ' }) {
+		return "it contains a control character"
+	}
+	return ""
 }
 
 // checkFilePattern returns what is wrong with a pattern for file names, or "".

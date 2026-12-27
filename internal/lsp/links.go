@@ -142,10 +142,24 @@ func mappedRelative(root, source string) (string, bool) {
 type loadRules struct {
 	markers      []string // files that mark a repository root
 	packageFiles []string // files that mark a package
+	loadSuffix   string   // optional suffix appended to load paths without it
 }
 
 func (s *Server) loadRules(path string) loadRules {
-	return loadRules{markers: s.repositoryMarkers(path), packageFiles: s.packageFiles(path)}
+	return loadRules{
+		markers:      s.repositoryMarkers(path),
+		packageFiles: s.packageFiles(path),
+		loadSuffix:   s.loadSuffix(path),
+	}
+}
+
+// loadSuffix returns the file suffix that the host appends to load() module
+// paths when omitted, or "" when the host resolves load paths verbatim.
+func (s *Server) loadSuffix(path string) string {
+	if d, ok := s.definedDialect(path); ok {
+		return d.names.LoadSuffix
+	}
+	return ""
 }
 
 // repositoryMarkers returns the names of files that mark a repository root for
@@ -243,6 +257,9 @@ func resolveLoadPath(module, fromPath, workspaceRoot string, rules loadRules) st
 	if file == "" {
 		return ""
 	}
+	if rules.loadSuffix != "" && !strings.HasSuffix(file, rules.loadSuffix) {
+		file += rules.loadSuffix
+	}
 
 	// Strip file:// prefix from workspace root
 	workspaceRoot = uriToPath(workspaceRoot)
@@ -286,9 +303,16 @@ func resolveLoadPath(module, fromPath, workspaceRoot string, rules loadRules) st
 // used for another directory. So any target whose path ends in the label's path
 // counts. Use this to rule a reference out, not to navigate.
 func loadMayReach(module, fromPath, target string) bool {
+	return loadMayReachWithSuffix(module, fromPath, target, "")
+}
+
+func loadMayReachWithSuffix(module, fromPath, target, suffix string) bool {
 	anchor, file := splitLoadPath(module)
 	if file == "" {
 		return false
+	}
+	if suffix != "" && !strings.HasSuffix(file, suffix) {
+		file += suffix
 	}
 	if anchor == "//" && hasPathSuffix(target, file) {
 		return true

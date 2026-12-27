@@ -14,6 +14,7 @@ dialect(
     extends = "starlark",
     files = ["copy.bara.sky", "*.bara.sky"],
     implementation = "java",
+    load_suffix = ".bara.sky",
     syntax = ["global_reassign", "load_binds_globally"],
 )
 
