@@ -111,12 +111,23 @@ func (s *Server) implicitDefinition(path, word string, snap *definitionSnapshot)
 		return nil, nil
 	}
 	root := roots[0]
-	source := provider.ImplicitSource(classify(s.classifier, path).Dialect, root, path, word)
+	source, known := provider.ImplicitSource(classify(s.classifier, path).Dialect, root, path, word)
+	if !known {
+		return nil, nil
+	}
+	snap.mapped = true
 	if source == "" {
+		if loc := s.nativeDefinition(snap.caller, word, nil); loc != nil {
+			return []protocol.Location{*loc}, nil
+		}
 		return nil, nil
 	}
 	return s.mappedDefinition(root, []string{source}, snap, func(doc *Document, source string) *protocol.Location {
-		return s.openDefinition(doc, source, word)
+		loc, unmatched := s.sourceDeclaration(doc, source, word)
+		if unmatched != nil {
+			return s.nativeDefinition(snap.caller, word, unmatched)
+		}
+		return loc
 	})
 }
 
@@ -287,9 +298,16 @@ func parseDefinitionFile(cls classifier.Classifier, path, content string) (*buil
 }
 
 func (s *Server) openDefinition(doc *Document, path, name string) *protocol.Location {
+	loc, _ := s.sourceDeclaration(doc, path, name)
+	return loc
+}
+
+// Return the parsed source for further checks only when no declaration
+// or import matches. Broken or ambiguous sources preclude fallback.
+func (s *Server) sourceDeclaration(doc *Document, path, name string) (loc *protocol.Location, unmatched *build.File) {
 	tree, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	var match build.Expr
 	ambiguous := false
@@ -299,10 +317,22 @@ func (s *Server) openDefinition(doc *Document, path, name string) *protocol.Loca
 			match = node
 		}
 	})
-	if match == nil || ambiguous {
-		return nil
+	if match == nil {
+		for _, stmt := range tree.Stmt {
+			if load, ok := stmt.(*build.LoadStmt); ok {
+				for _, local := range load.To {
+					if local.Name == name {
+						return nil, nil
+					}
+				}
+			}
+		}
+		return nil, tree
 	}
-	return &protocol.Location{Uri: doc.URI, Range: definitionRange(doc.lineIndex(), match)}
+	if ambiguous {
+		return nil, nil
+	}
+	return &protocol.Location{Uri: doc.URI, Range: definitionRange(doc.lineIndex(), match)}, nil
 }
 
 // loadTarget compares decoded paths while preserving the client's URI.

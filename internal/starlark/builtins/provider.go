@@ -393,11 +393,22 @@ type MappedLoadProvider interface {
 	MappedLoads(dialect, workspace, from string) func(module string) string
 }
 
-// ImplicitSourceProvider optionally locates a source file for an unbound
-// identifier. Return an absolute candidate under the workspace, or "".
-// The editor still checks the file for a unique direct declaration.
+// ImplicitSourceProvider locates the source to check before builtins.
+// An empty path with known=true means there is no implicit source.
+// Unknown configuration must suppress fallback.
 type ImplicitSourceProvider interface {
-	ImplicitSource(dialect, workspace, from, name string) string
+	ImplicitSource(dialect, workspace, from, name string) (path string, known bool)
+}
+
+// NativeProvider supplies one immutable catalog for the server lifetime.
+// Only opt a file into it when these exact signatures apply. A virtual
+// document URI carries no workspace or invocation identity.
+type NativeProvider interface {
+	NativeCatalog() (origin string, functions []Signature)
+	// DynamicExporter names the function that can add exports that are
+	// invisible to a declaration scan. Return "" if there is none.
+	DynamicExporter() string
+	UsesNativeCatalog(dialect string, kind filekind.Kind) bool
 }
 
 // TargetProvider optionally maps a literal to an ordered list of absolute

@@ -42,6 +42,7 @@ type Server struct {
 	// textDocument.semanticTokens.overlappingTokenSupport.
 	overlappingTokens bool
 	snippetSupport    bool
+	nativeDocuments   map[string]string // immutable after initialize
 	// noActiveParameterSupport is true when the client accepts a null
 	// signatureHelp.activeParameter (LSP 3.18).
 	noActiveParameterSupport bool
@@ -294,6 +295,8 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 		return s.handleDidSave(ctx, req.Params)
 
 	// Language features
+	case "starlark/fileContents":
+		return s.nativeContents(req.Params)
 	case "textDocument/hover":
 		return s.handleHover(ctx, req.Params)
 	case "textDocument/definition":
@@ -376,6 +379,10 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 		return nil, &ResponseError{Code: CodeInvalidRequest, Message: "server already initialized"}
 	}
 	s.initializeStarted = true
+	options, _ := p.InitializationOptions.Value.(protocol.LSPObject)
+	if options["starlarkFileContents"].Value == true {
+		s.nativeDocuments = nativeDocuments(s.builtins)
+	}
 	s.overlappingTokens = p.Capabilities.TextDocument.SemanticTokens.OverlappingTokenSupport
 	s.snippetSupport = p.Capabilities.TextDocument.Completion.CompletionItem.SnippetSupport
 	s.noActiveParameterSupport = p.Capabilities.TextDocument.SignatureHelp.SignatureInformation.NoActiveParameterSupport
@@ -436,6 +443,9 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 		"inlayHintProvider": true,
 	}
 
+	if len(s.nativeDocuments) > 0 {
+		capabilities["experimental"] = map[string]bool{"starlarkFileContents": true}
+	}
 	return map[string]interface{}{
 		"capabilities": capabilities,
 		"serverInfo": map[string]string{
