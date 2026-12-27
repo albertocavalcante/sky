@@ -342,3 +342,209 @@ func TestBreakpointSafetyHoverGuardShadowingAndTerminate(t *testing.T) {
 	}
 	c.Disconnect(t, false)
 }
+
+func TestContinueImmediatePauseStress(t *testing.T) {
+	dir := t.TempDir()
+	prog := writeStarFile(t, dir, "spin.star", strings.Join([]string{
+		"n = 0",
+		"while True:",
+		"    n += 1",
+		"",
+	}, "\n"))
+
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "stopOnEntry": true})
+	c.ConfigurationDone(t)
+
+	stopped, _ := c.DrainUntilStopped(t)
+	if stopped.Body.Reason != "entry" {
+		t.Fatalf("expected initial entry stop, got %q", stopped.Body.Reason)
+	}
+
+	for iter := range 10 {
+		c.Continue(t, stopped.Body.ThreadId)
+		pauseSeq := c.Send(t, &dap.PauseRequest{Request: dap.Request{Command: "pause"}})
+		// Drain ContinuedEvent (if already queued) until PauseResponse arrives.
+		var gotPauseResp bool
+		for !gotPauseResp {
+			msg := c.ReadMessage(t)
+			switch m := msg.(type) {
+			case *dap.PauseResponse:
+				if m.RequestSeq != pauseSeq || !m.Success {
+					t.Fatalf("iter %d: unexpected PauseResponse: %+v", iter, m)
+				}
+				gotPauseResp = true
+			case *dap.ContinuedEvent:
+				// expected from Continue
+			default:
+				t.Fatalf("iter %d: unexpected message before PauseResponse: %T %+v", iter, msg, msg)
+			}
+		}
+
+		stopped, _ = c.DrainUntilStopped(t)
+		if stopped.Body.Reason != "pause" {
+			t.Fatalf("iter %d: stopped reason = %q, want pause", iter, stopped.Body.Reason)
+		}
+	}
+
+	termSeq := c.Send(t, &dap.TerminateRequest{Request: dap.Request{Command: "terminate"}})
+	termResp := daptest.ExpectType[*dap.TerminateResponse](t, c)
+	if termResp.RequestSeq != termSeq {
+		t.Fatalf("Terminate RequestSeq = %d, want %d", termResp.RequestSeq, termSeq)
+	}
+	c.DrainUntilTerminated(t)
+	c.Disconnect(t, false)
+}
+
+func TestEarlyBreakpointsSubstitutePathAndChangedEvent(t *testing.T) {
+	dir := t.TempDir()
+	prog := writeStarFile(t, dir, "early.star", strings.Join([]string{
+		"# comment line 1",
+		"x = 1",
+		"y = x + 2",
+		"",
+	}, "\n"))
+	virtualClientPath := "/virtual/client/early.star"
+
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+
+	// Set breakpoint BEFORE Launch using an unmapped client path: initially unverified, with a stable ID.
+	earlyResp := c.SetBreakpoints(t, virtualClientPath, dap.SourceBreakpoint{Line: 1})
+	if len(earlyResp.Body.Breakpoints) != 1 {
+		t.Fatalf("got %d breakpoints, want 1", len(earlyResp.Body.Breakpoints))
+	}
+	earlyBP := earlyResp.Body.Breakpoints[0]
+	if earlyBP.Verified || earlyBP.Id == 0 {
+		t.Fatalf("earlyBP = %+v, want unverified with non-zero Id", earlyBP)
+	}
+
+	// Launch supplies substitutePath mapping /virtual/client -> dir.
+	c.Launch(t, map[string]any{
+		"program": prog,
+		"substitutePath": []map[string]string{
+			{"from": "/virtual/client", "to": dir},
+		},
+	})
+
+	// Launch must emit a BreakpointEvent ("changed") updating earlyBP.Id to verified at snapped line 2.
+	changedEv := daptest.ExpectType[*dap.BreakpointEvent](t, c)
+	if changedEv.Body.Reason != "changed" ||
+		changedEv.Body.Breakpoint.Id != earlyBP.Id ||
+		!changedEv.Body.Breakpoint.Verified ||
+		changedEv.Body.Breakpoint.Line != 2 {
+		t.Fatalf("unexpected BreakpointEvent: %+v", changedEv.Body)
+	}
+
+	c.ConfigurationDone(t)
+	stopped, _ := c.DrainUntilStopped(t)
+	if stopped.Body.Reason != "breakpoint" {
+		t.Fatalf("stopped reason = %q, want breakpoint", stopped.Body.Reason)
+	}
+	st := c.StackTrace(t, stopped.Body.ThreadId)
+	if len(st.Body.StackFrames) == 0 || st.Body.StackFrames[0].Line != 2 {
+		t.Fatalf("unexpected stack frame: %+v", st.Body.StackFrames)
+	}
+
+	c.Continue(t, stopped.Body.ThreadId)
+	exitCode, _ := c.DrainUntilTerminated(t)
+	if exitCode != 0 {
+		t.Fatalf("exitCode = %d, want 0", exitCode)
+	}
+	c.Disconnect(t, false)
+}
+
+func TestExponentialDAGPreviewAndCapturedLocalSafety(t *testing.T) {
+	dir := t.TempDir()
+	prog := writeStarFile(t, dir, "edge.star", strings.Join([]string{
+		"x = 'outer_global'",
+		"def outer():",
+		"    dag = [1]",
+		"    for _ in range(30):",
+		"        dag = [dag, dag]",
+		"    x = 42",
+		"    g = lambda: x",
+		"    breakpoint()",
+		"    y = g()",
+		"    return y",
+		"outer()",
+		"",
+	}, "\n"))
+
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog})
+	// Conditional breakpoint referencing captured local `x` must not panic (*cell.Truth).
+	c.SetBreakpoints(t, prog, dap.SourceBreakpoint{Line: 9, Condition: "x"})
+	c.ConfigurationDone(t)
+
+	stopped, _ := c.DrainUntilStopped(t)
+	st := c.StackTrace(t, stopped.Body.ThreadId)
+	frameID := st.Body.StackFrames[0].Id
+
+	// Evaluating 2^30-element shared DAG returns an O(1) preview instead of OOM/hanging.
+	dagEval := c.Evaluate(t, "dag", frameID, "repl")
+	if dagEval.Body.Result != "<list, len=2>" {
+		t.Fatalf("eval(dag) = %q, want <list, len=2>", dagEval.Body.Result)
+	}
+
+	// Locals scope renders both `dag` and captured local `x` safely without panic.
+	scopes := c.Scopes(t, frameID)
+	locals := c.Variables(t, scopes.Body.Scopes[0].VariablesReference, 0, 0)
+	var sawDAG, sawX bool
+	for _, v := range locals.Body.Variables {
+		switch v.Name {
+		case "dag":
+			sawDAG = true
+			if v.Value != "<list, len=2>" {
+				t.Fatalf("Locals dag = %q, want <list, len=2>", v.Value)
+			}
+		case "x":
+			sawX = true
+			// Accepts either "<captured local>" (current fork) or "42" (once fork unwraps cell).
+			if v.Value != "<captured local>" && v.Value != "42" {
+				t.Fatalf("Locals x = %q, want <captured local> or 42", v.Value)
+			}
+		}
+	}
+	if !sawDAG || !sawX {
+		t.Fatalf("missing expected locals (dag=%v, x=%v): %+v", sawDAG, sawX, locals.Body.Variables)
+	}
+
+	// Evaluating captured local `x` must NOT leak outer global 'outer_global' or panic.
+	evalSeq := c.Send(t, &dap.EvaluateRequest{
+		Request:   dap.Request{Command: "evaluate"},
+		Arguments: dap.EvaluateArguments{Expression: "x", FrameId: frameID, Context: "repl"},
+	})
+	evalMsg := c.ReadMessage(t)
+	switch m := evalMsg.(type) {
+	case *dap.ErrorResponse:
+		if m.RequestSeq != evalSeq {
+			t.Fatalf("unexpected ErrorResponse seq %d != %d", m.RequestSeq, evalSeq)
+		}
+	case *dap.EvaluateResponse:
+		if m.Body.Result != "42" {
+			t.Fatalf("captured local x evaluated to %q (must not leak outer_global)", m.Body.Result)
+		}
+	default:
+		t.Fatalf("unexpected response to eval(x): %T %+v", evalMsg, evalMsg)
+	}
+
+	// Continue onto line 9 (condition: "x"): condition fails cleanly without panicking and stops.
+	c.Continue(t, stopped.Body.ThreadId)
+	stopped, _ = c.DrainUntilStopped(t)
+	if stopped.Body.Reason != "breakpoint" {
+		t.Fatalf("expected breakpoint stop on line 9 condition error, got %q", stopped.Body.Reason)
+	}
+
+	c.Continue(t, stopped.Body.ThreadId)
+	exitCode, _ := c.DrainUntilTerminated(t)
+	if exitCode != 0 {
+		t.Fatalf("exitCode = %d, want 0", exitCode)
+	}
+	c.Disconnect(t, false)
+}

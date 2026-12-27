@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -257,7 +258,7 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 	// still emits logpoint output and accurately increments hit counters.
 	bpHit := false
 	if a.hasBPs.Load() {
-		file := canonicalPath(pos.Filename())
+		file := a.cachedCanonicalPath(pos.Filename())
 		line := int(pos.Line)
 
 		a.mu.Lock()
@@ -390,9 +391,9 @@ func (a *Adapter) renderLogpoint(thread *starlark.Thread, template string) strin
 			if err != nil {
 				fmt.Fprintf(&out, "<error: %v>", err)
 			} else if s, ok := val.(starlark.String); ok {
-				out.WriteString(string(s))
+				out.WriteString(truncateUTF8(string(s), maxValueLen))
 			} else {
-				out.WriteString(val.String())
+				out.WriteString(formatValuePreview(val))
 			}
 			i = end + 1
 			continue
@@ -485,7 +486,11 @@ func (a *Adapter) pauseLoop(thread *starlark.Thread, pos syntax.Position, reason
 			a.stepDepth = act.stepDepth
 			a.stopReason = ""
 			a.stepping.Store(act.step != stepNone)
+			resumeSess := a.sess
 			a.mu.Unlock()
+			if resumeSess != nil {
+				_ = resumeSess.SendContinued(mainThreadID, true)
+			}
 			close(ps.done)
 			return
 		}
@@ -524,8 +529,20 @@ func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, expr string
 			delete(env, binding.Name)
 		}
 	}
+	var capturedLocals map[string]struct{}
 	for i := range fr.NumLocals() {
 		binding, val := fr.Local(i)
+		if isInternalStarlarkCell(val) {
+			// starlark-go-x's DebugFrame.Local currently returns raw *cell values
+			// for closure-captured locals whose Truth/Hash panic("unreachable").
+			// Shadow any outer binding without inserting the internal cell.
+			delete(env, binding.Name)
+			if capturedLocals == nil {
+				capturedLocals = make(map[string]struct{})
+			}
+			capturedLocals[binding.Name] = struct{}{}
+			continue
+		}
 		if val != nil {
 			env[binding.Name] = val
 		} else {
@@ -557,7 +574,27 @@ func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, expr string
 		a.mu.Unlock()
 	}()
 
-	return starlark.EvalOptions(a.fileOptions(), scratch, "<debug>", expr, env)
+	val, err := starlark.EvalOptions(a.fileOptions(), scratch, "<debug>", expr, env)
+	if err != nil && len(capturedLocals) > 0 {
+		for name := range capturedLocals {
+			if strings.Contains(err.Error(), "undefined: "+name) {
+				return nil, fmt.Errorf("local %q is captured by a closure and cannot be evaluated in this starlark-go-x version: %w", name, err)
+			}
+		}
+	}
+	return val, err
+}
+
+// isInternalStarlarkCell detects unexported *starlark.cell values returned by
+// DebugFrame.Local for locals captured by nested closures.
+func isInternalStarlarkCell(v starlark.Value) bool {
+	if v == nil || v.Type() != "cell" {
+		return false
+	}
+	t := reflect.TypeOf(v)
+	return t != nil && t.Kind() == reflect.Pointer &&
+		t.Elem().PkgPath() == "go.starlark.net/starlark" &&
+		t.Elem().Name() == "cell"
 }
 
 // isSafeHoverExpr verifies via Starlark's parser that a hover expression is
@@ -717,9 +754,49 @@ func (a *Adapter) expandValue(val starlark.Value, frameIdx, start, count int) []
 	}
 }
 
+func formatValuePreview(val starlark.Value) string {
+	if val == nil {
+		return "<uninitialized>"
+	}
+	if isInternalStarlarkCell(val) {
+		return "<captured local>"
+	}
+	switch v := val.(type) {
+	case *starlark.List:
+		if v.Len() == 0 {
+			return "[]"
+		}
+		return fmt.Sprintf("<list, len=%d>", v.Len())
+	case starlark.Tuple:
+		if v.Len() == 0 {
+			return "()"
+		}
+		return fmt.Sprintf("<tuple, len=%d>", v.Len())
+	case *starlark.Dict:
+		if v.Len() == 0 {
+			return "{}"
+		}
+		return fmt.Sprintf("<dict, len=%d>", v.Len())
+	case *starlark.Set:
+		if v.Len() == 0 {
+			return "set()"
+		}
+		return fmt.Sprintf("<set, len=%d>", v.Len())
+	case *starlarkstruct.Struct:
+		return fmt.Sprintf("<struct, fields=%d>", len(v.AttrNames()))
+	case *starlarkstruct.Module:
+		return fmt.Sprintf("<module %s, attrs=%d>", v.Name, len(v.AttrNames()))
+	default:
+		return truncateUTF8(val.String(), maxValueLen)
+	}
+}
+
 func (a *Adapter) formatVariable(name string, val starlark.Value, frameIdx int) dap.Variable {
 	if val == nil {
 		return dap.Variable{Name: name, Value: "<uninitialized>", Type: "NoneType"}
+	}
+	if isInternalStarlarkCell(val) {
+		return dap.Variable{Name: name, Value: "<captured local>", Type: "cell"}
 	}
 
 	var (
@@ -727,7 +804,7 @@ func (a *Adapter) formatVariable(name string, val starlark.Value, frameIdx int) 
 		indexed int
 		named   int
 		typ     = val.Type()
-		display = truncateUTF8(val.String(), maxValueLen)
+		display = formatValuePreview(val)
 	)
 
 	switch v := val.(type) {
@@ -752,15 +829,13 @@ func (a *Adapter) formatVariable(name string, val starlark.Value, frameIdx int) 
 			ref = a.varHandles.Create(varHandle{frameIdx: frameIdx, value: v})
 		}
 	case *starlarkstruct.Struct:
-		names := v.AttrNames()
-		if len(names) > 0 {
-			named = len(names)
+		if n := len(v.AttrNames()); n > 0 {
+			named = n
 			ref = a.varHandles.Create(varHandle{frameIdx: frameIdx, value: v})
 		}
 	case *starlarkstruct.Module:
-		names := v.AttrNames()
-		if len(names) > 0 {
-			named = len(names)
+		if n := len(v.AttrNames()); n > 0 {
+			named = n
 			ref = a.varHandles.Create(varHandle{frameIdx: frameIdx, value: v})
 		}
 	}

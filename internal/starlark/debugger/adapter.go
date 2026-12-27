@@ -71,6 +71,8 @@ type lineBreakpoint struct {
 type rawFileBPs struct {
 	clientPath string
 	bps        []dap.SourceBreakpoint
+	ids        []int
+	lastResp   []dap.Breakpoint
 }
 
 type evalCmd struct {
@@ -124,9 +126,11 @@ type Adapter struct {
 	stepMode    stepKind
 	stepDepth   int
 	stopReason  string
+	nextBPID    int
 	breakpoints map[string]map[int][]*lineBreakpoint // canonical server path -> line -> bps
 	rawBPs      map[string]rawFileBPs                // clientPath -> raw requested BPs for re-resolution after launch
 	stmtLines   map[string][]int                     // canonical server path -> sorted executable lines
+	canonCache  sync.Map                             // raw path -> canonical path (avoids per-statement EvalSymlinks)
 	loadedPaths []string
 	modules     map[string]*loadedModule
 
@@ -234,11 +238,40 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 	for _, entry := range a.rawBPs {
 		earlyBPs = append(earlyBPs, entry)
 	}
+	// Clear any pre-launch breakpoints stored under unmapped paths before
+	// re-resolving them with the newly configured path substitution rules.
+	clear(a.breakpoints)
+	a.hasBPs.Store(false)
 	a.mu.Unlock()
 
 	_, _ = a.ensureStatementLines(program)
+	var changed []dap.Breakpoint
 	for _, entry := range earlyBPs {
-		_ = a.applyFileBreakpoints(entry.clientPath, entry.bps)
+		updated := a.applyFileBreakpoints(entry.clientPath, entry.bps, entry.ids)
+		a.mu.Lock()
+		if cur, ok := a.rawBPs[entry.clientPath]; ok {
+			cur.lastResp = slices.Clone(updated)
+			a.rawBPs[entry.clientPath] = cur
+		}
+		a.mu.Unlock()
+		for i, nb := range updated {
+			if i >= len(entry.lastResp) || breakpointChanged(entry.lastResp[i], nb) {
+				changed = append(changed, nb)
+			}
+		}
+	}
+	if len(changed) > 0 {
+		sess.Defer(func() {
+			for _, bp := range changed {
+				_ = sess.SendEvent(&dap.BreakpointEvent{
+					Event: dap.Event{Event: "breakpoint"},
+					Body: dap.BreakpointEventBody{
+						Reason:     "changed",
+						Breakpoint: bp,
+					},
+				})
+			}
+		})
 	}
 
 	return &dap.LaunchResponse{}, nil
@@ -248,15 +281,27 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 // snapping requested lines to compiler-emitted executable statement lines.
 func (a *Adapter) SetBreakpoints(_ context.Context, _ *server.Session, req *dap.SetBreakpointsRequest) (*dap.SetBreakpointsResponse, error) {
 	clientPath := req.Arguments.Source.Path
+	requested := slices.Clone(req.Arguments.Breakpoints)
+
+	a.mu.Lock()
+	ids := make([]int, len(requested))
+	for i := range requested {
+		a.nextBPID++
+		ids[i] = a.nextBPID
+	}
+	a.mu.Unlock()
+
+	respBPs := a.applyFileBreakpoints(clientPath, requested, ids)
 
 	a.mu.Lock()
 	a.rawBPs[clientPath] = rawFileBPs{
 		clientPath: clientPath,
-		bps:        slices.Clone(req.Arguments.Breakpoints),
+		bps:        requested,
+		ids:        ids,
+		lastResp:   slices.Clone(respBPs),
 	}
 	a.mu.Unlock()
 
-	respBPs := a.applyFileBreakpoints(clientPath, req.Arguments.Breakpoints)
 	return &dap.SetBreakpointsResponse{
 		Body: dap.SetBreakpointsResponseBody{
 			Breakpoints: respBPs,
@@ -264,16 +309,35 @@ func (a *Adapter) SetBreakpoints(_ context.Context, _ *server.Session, req *dap.
 	}, nil
 }
 
-func (a *Adapter) applyFileBreakpoints(clientPath string, requested []dap.SourceBreakpoint) []dap.Breakpoint {
+func breakpointChanged(prev, next dap.Breakpoint) bool {
+	if prev.Verified != next.Verified || prev.Line != next.Line || prev.Message != next.Message {
+		return true
+	}
+	var prevPath, nextPath string
+	if prev.Source != nil {
+		prevPath = prev.Source.Path
+	}
+	if next.Source != nil {
+		nextPath = next.Source.Path
+	}
+	return prevPath != nextPath
+}
+
+func (a *Adapter) applyFileBreakpoints(clientPath string, requested []dap.SourceBreakpoint, ids []int) []dap.Breakpoint {
 	serverPath := canonicalPath(a.pathMapper.ToServer(clientPath))
 	lines, compileErr := a.ensureStatementLines(serverPath)
 
 	fileBPs := make(map[int][]*lineBreakpoint)
 	respBPs := make([]dap.Breakpoint, 0, len(requested))
 
-	for _, sbp := range requested {
+	for i, sbp := range requested {
+		bpID := 0
+		if i < len(ids) {
+			bpID = ids[i]
+		}
 		if compileErr != nil {
 			respBPs = append(respBPs, dap.Breakpoint{
+				Id:       bpID,
 				Verified: false,
 				Line:     sbp.Line,
 				Message:  compileErr.Error(),
@@ -283,6 +347,7 @@ func (a *Adapter) applyFileBreakpoints(clientPath string, requested []dap.Source
 		snapped, ok := snapLine(lines, sbp.Line)
 		if !ok {
 			respBPs = append(respBPs, dap.Breakpoint{
+				Id:       bpID,
 				Verified: false,
 				Line:     sbp.Line,
 				Message:  fmt.Sprintf("no executable statement at or after line %d", sbp.Line),
@@ -293,6 +358,7 @@ func (a *Adapter) applyFileBreakpoints(clientPath string, requested []dap.Source
 		hc, hcErr := parseHitCondition(sbp.HitCondition)
 		if hcErr != nil {
 			respBPs = append(respBPs, dap.Breakpoint{
+				Id:       bpID,
 				Verified: false,
 				Line:     snapped,
 				Message:  hcErr.Error(),
@@ -308,6 +374,7 @@ func (a *Adapter) applyFileBreakpoints(clientPath string, requested []dap.Source
 		}
 		fileBPs[snapped] = append(fileBPs[snapped], bp)
 		respBPs = append(respBPs, dap.Breakpoint{
+			Id:       bpID,
 			Verified: true,
 			Line:     snapped,
 			Source:   &dap.Source{Path: a.pathMapper.ToClient(serverPath)},
@@ -546,7 +613,6 @@ func (a *Adapter) Continue(_ context.Context, sess *server.Session, _ *dap.Conti
 		return nil, err
 	}
 	sess.Defer(func() {
-		_ = sess.SendContinued(mainThreadID, true)
 		_ = a.resume(ps, resumeAction{resume: true, step: stepNone})
 	})
 	return &dap.ContinueResponse{
@@ -561,7 +627,6 @@ func (a *Adapter) Next(_ context.Context, sess *server.Session, _ *dap.NextReque
 		return nil, err
 	}
 	sess.Defer(func() {
-		_ = sess.SendContinued(mainThreadID, true)
 		_ = a.resume(ps, resumeAction{resume: true, step: stepOver})
 	})
 	return &dap.NextResponse{}, nil
@@ -574,7 +639,6 @@ func (a *Adapter) StepIn(_ context.Context, sess *server.Session, _ *dap.StepInR
 		return nil, err
 	}
 	sess.Defer(func() {
-		_ = sess.SendContinued(mainThreadID, true)
 		_ = a.resume(ps, resumeAction{resume: true, step: stepIn})
 	})
 	return &dap.StepInResponse{}, nil
@@ -587,7 +651,6 @@ func (a *Adapter) StepOut(_ context.Context, sess *server.Session, _ *dap.StepOu
 		return nil, err
 	}
 	sess.Defer(func() {
-		_ = sess.SendContinued(mainThreadID, true)
 		_ = a.resume(ps, resumeAction{resume: true, step: stepOut})
 	})
 	return &dap.StepOutResponse{}, nil
@@ -598,11 +661,10 @@ func (a *Adapter) StepOut(_ context.Context, sess *server.Session, _ *dap.StepOu
 // stale pause for after Continue.
 func (a *Adapter) Pause(_ context.Context, _ *server.Session, _ *dap.PauseRequest) (*dap.PauseResponse, error) {
 	a.mu.Lock()
-	alreadyPaused := a.activePause != nil
-	a.mu.Unlock()
-	if !alreadyPaused {
+	if a.activePause == nil {
 		a.pauseReq.Store(true)
 	}
+	a.mu.Unlock()
 	return &dap.PauseResponse{}, nil
 }
 
@@ -742,13 +804,10 @@ func (a *Adapter) withPaused(fn func(p *pausedContext)) error {
 }
 
 func (a *Adapter) resume(ps *pauseState, action resumeAction) error {
-	reply := make(chan struct{})
 	cmd := evalCmd{
 		fn: func(p *pausedContext) resumeAction {
 			a.varHandles.Reset()
 			action.stepDepth = p.thread.CallStackDepth() - p.frameSkip
-			// Signal completion only after pauseLoop commits state and closes ps.done.
-			defer close(reply)
 			return action
 		},
 	}
@@ -759,12 +818,19 @@ func (a *Adapter) resume(ps *pauseState, action resumeAction) error {
 		return server.SilentError(server.ErrInvalidState, "thread is no longer paused")
 	}
 
-	select {
-	case <-reply:
-		return nil
-	case <-ps.done:
-		return nil
+	// Wait for pauseLoop to commit activePause=nil, update stepping state,
+	// emit ContinuedEvent, and close ps.done before accepting the next request.
+	<-ps.done
+	return nil
+}
+
+func (a *Adapter) cachedCanonicalPath(p string) string {
+	if cached, ok := a.canonCache.Load(p); ok {
+		return cached.(string)
 	}
+	resolved := canonicalPath(p)
+	a.canonCache.Store(p, resolved)
+	return resolved
 }
 
 func (a *Adapter) sourceForFilename(filename string) *dap.Source {
