@@ -463,13 +463,15 @@ func outputJSON(w io.Writer, result checker.Result, dialects []classifier.FileDi
 // newFileChecker returns a function that checks a file with the environment
 // the provider reports for the file's dialect and kind, plus the names skytest
 // binds if it is a test file, the names sky binds if it is one of its config
-// files, and the extra names. Files with the same environment share a checker.
+// files, any shebang-identified host environment, and the extra names. Files
+// with the same environment share a checker.
 func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, extra []string) func(path string, src []byte) ([]checker.Diagnostic, error) {
 	type key struct {
 		dialect string
 		kind    filekind.Kind
 		test    bool
 		config  bool
+		shebang string
 	}
 	cache := make(map[key]*checker.Checker)
 	return func(path string, src []byte) ([]checker.Diagnostic, error) {
@@ -479,10 +481,14 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 		}
 		testEnv, isTest := predeclared.Skytest(path)
 		configEnv, isConfig := predeclared.SkyConfig(path)
-		k := key{class.Dialect, class.FileKind, isTest, isConfig}
+		shebangEnv, shebangHost, _ := predeclared.ShebangFor(path, class, src)
+		k := key{class.Dialect, class.FileKind, isTest, isConfig, shebangHost}
 		c, ok := cache[k]
 		if !ok {
-			opts := checker.OptionsFor(p, k.dialect, k.kind).WithEnvironment(testEnv).WithEnvironment(configEnv)
+			opts := checker.OptionsFor(p, k.dialect, k.kind).
+				WithEnvironment(testEnv).
+				WithEnvironment(configEnv).
+				WithEnvironment(shebangEnv)
 			c = checker.New(opts.WithEnvironment(builtins.Environment{Names: extra}))
 			cache[k] = c
 		}

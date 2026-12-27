@@ -133,6 +133,7 @@ go_test(
         "semantic_test.go",
         "semantic_unicode_test.go",
         "server_test.go",
+        "shebang_test.go",
         "signature_args_test.go",
         "signature_test.go",
         "struct_definition_test.go",

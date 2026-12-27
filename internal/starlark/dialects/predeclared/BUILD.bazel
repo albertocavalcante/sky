@@ -7,6 +7,7 @@ go_library(
         "data.go",
         "environment.go",
         "native_rules.go",
+        "shebang.go",
         "skyconfig.go",
         "skytest.go",
         "syntax.go",
@@ -17,14 +18,19 @@ go_library(
     deps = [
         "//internal/skyconfig",
         "//internal/starlark/builtins",
+        "//internal/starlark/classifier",
         "//internal/starlark/dialects/choice",
         "//internal/starlark/filekind",
+        "//internal/starlark/source",
     ],
 )
 
 go_test(
     name = "predeclared_test",
-    srcs = ["environment_test.go"],
+    srcs = [
+        "environment_test.go",
+        "shebang_test.go",
+    ],
     embed = [":predeclared"],
     deps = [
         "//internal/starlark/builtins",

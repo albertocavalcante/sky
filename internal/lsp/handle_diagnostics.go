@@ -22,12 +22,19 @@ import (
 type checkerKey struct {
 	dialect string
 	kind    filekind.Kind
-	test    bool // the file gets the names skytest binds
-	config  bool // the file gets the names of sky's config files
+	test    bool   // the file gets the names skytest binds
+	config  bool   // the file gets the names of sky's config files
+	shebang string // host inferred from a leading #! line, if any
 }
 
 // checkerFor caches immutable checkers by classified environment.
 func (s *Server) checkerFor(path string) *checker.Checker {
+	return s.checkerForSource(path, nil)
+}
+
+// checkerForSource caches immutable checkers by classified environment,
+// including any host inferred from a leading #! shebang in src.
+func (s *Server) checkerForSource(path string, src []byte) *checker.Checker {
 	if d, ok := s.definedDialect(path); ok {
 		// Not cached: another project can have another dialect with this name.
 		return checker.New(checker.OptionsFor(d, d.name, filekind.KindStarlark))
@@ -35,14 +42,18 @@ func (s *Server) checkerFor(path string) *checker.Checker {
 	class := classify(s.classifier, path)
 	testEnv, isTest := predeclared.Skytest(path)
 	configEnv, isConfig := predeclared.SkyConfig(path)
-	key := checkerKey{dialect: class.Dialect, kind: class.FileKind, test: isTest, config: isConfig}
+	shebangEnv, shebangHost, _ := predeclared.ShebangFor(path, class, src)
+	key := checkerKey{dialect: class.Dialect, kind: class.FileKind, test: isTest, config: isConfig, shebang: shebangHost}
 	s.checkerMu.Lock()
 	defer s.checkerMu.Unlock()
 	if existing := s.checkers[key]; existing != nil {
 		return existing
 	}
 	env, _ := s.builtins.(builtins.EnvironmentProvider)
-	result := checker.New(checker.OptionsFor(env, class.Dialect, class.FileKind).WithEnvironment(testEnv).WithEnvironment(configEnv))
+	result := checker.New(checker.OptionsFor(env, class.Dialect, class.FileKind).
+		WithEnvironment(testEnv).
+		WithEnvironment(configEnv).
+		WithEnvironment(shebangEnv))
 	if s.checkers == nil {
 		s.checkers = make(map[checkerKey]*checker.Checker)
 	}
@@ -171,7 +182,8 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 	}
 
 	// Run semantic checker (uses content from memory)
-	checkerDiags, err := s.checkerFor(path).CheckFile(path, []byte(content))
+	src := []byte(content)
+	checkerDiags, err := s.checkerForSource(path, src).CheckFile(path, src)
 	if err != nil {
 		s.logger.Printf("checker error: %v", err)
 		checkerDiags = nil
