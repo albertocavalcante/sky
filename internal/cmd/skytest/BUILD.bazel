@@ -25,6 +25,7 @@ go_library(
 go_test(
     name = "skytest_test",
     srcs = [
+        "bail_parallel_test.go",
         "cancel_test.go",
         "coverage_gate_test.go",
         "coverage_parallel_test.go",
