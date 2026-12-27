@@ -26,17 +26,20 @@ import (
 // 1. Extend calleeBefore, which already reports the receiver, for method call syntax (e.g., "mylist.append" -> receiver="mylist", method="append")
 // 2. Infer the type of the receiver variable (requires analyzing assignments, function returns, etc.)
 // 3. Look up the method signature from the inferred type's Methods list
-func (s *Server) handleSignatureHelp(ctx context.Context, params json.RawMessage) (any, error) {
+func (s *Server) handleSignatureHelp(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
 	var p protocol.SignatureHelpParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, fmt.Errorf("parsing signature help params: %w", err)
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	s.mu.RUnlock()
-
-	if !ok {
+	if ctx.Err() != nil {
+		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "signature request cancelled"}
+	}
+	if snap == nil {
+		snap = s.captureDefinition(p.TextDocument.Uri)
+	}
+	doc := snap.caller
+	if doc == nil {
 		return nil, nil
 	}
 
@@ -46,7 +49,13 @@ func (s *Server) handleSignatureHelp(ctx context.Context, params json.RawMessage
 		return nil, nil // Not inside a function call
 	}
 
-	sig := s.resolveCallee(doc, callCtx, int(p.Position.Line))
+	sig, err := s.resolveCallee(snap, callCtx, int(p.Position.Line))
+	if ctx.Err() != nil {
+		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "signature request cancelled"}
+	}
+	if err != nil {
+		return nil, err
+	}
 	if sig == nil {
 		return nil, nil // No signature found
 	}
@@ -94,24 +103,32 @@ func (h nullActiveParameter) MarshalJSON() ([]byte, error) {
 // receiver is a predeclared namespace or module: without type inference the
 // receiver of any other method is unknown, so the global of the same name
 // would be the wrong function.
-func (s *Server) resolveCallee(doc *Document, call *callContext, cursorLine int) *builtins.Signature {
+func (s *Server) resolveCallee(snap *definitionSnapshot, call *callContext, cursorLine int) (*builtins.Signature, error) {
+	doc := snap.caller
+	// A loaded callee is resolved by HIR even if the legacy call parser
+	// cannot recover a complete statement around the cursor.
+	if !call.HasReceiver && snap.workspace != nil && strings.Contains(doc.Content, "load") {
+		if origin, loaded := s.callOrigin(doc, call); loaded {
+			return s.loadedSignature(snap, origin, call.FunctionName)
+		}
+	}
 	scope := s.callScope(doc, call, cursorLine)
 	if call.HasReceiver {
 		if call.Receiver == "" {
-			return nil
+			return nil, nil
 		}
 		if bound, _ := scope.lookup(call.Receiver, call.ReceiverOffset); bound {
-			return nil
+			return nil, nil
 		}
-		return s.getPredeclaredMethodSignature(call.Receiver, call.FunctionName, doc.URI)
+		return s.getPredeclaredMethodSignature(call.Receiver, call.FunctionName, doc.URI), nil
 	}
 	if bound, def := scope.lookup(call.FunctionName, call.NameOffset); bound {
 		if def == nil {
-			return nil
+			return nil, nil
 		}
-		return defSignature(def)
+		return defSignature(def), nil
 	}
-	return s.getBuiltinSignature(call.FunctionName, doc.URI)
+	return s.getBuiltinSignature(call.FunctionName, doc.URI), nil
 }
 
 // getPredeclaredMethodSignature resolves namespace.name and module.name calls.

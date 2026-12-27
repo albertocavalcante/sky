@@ -11,6 +11,10 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Signature help** follows functions imported with `load()`, including
+  aliases. Parameter hints update as you edit the defining file, before
+  you save it.
+
 - **The editor** recognizes Bazel pins `7.0.0`, `8.6.0`, `9.0.1`, `9.3.3`
   and `9.4.0`. For example, completion on `8.6.0` offers `flag_alias` in
   `MODULE.bazel` and omits `attr.label_list_dict` in extensions.

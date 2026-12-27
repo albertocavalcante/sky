@@ -93,7 +93,7 @@ func TestCoreBuiltinsInEveryFileKind(t *testing.T) {
 				TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
 				Position:     protocol.Position{Character: 4},
 			}})
-			result, err := s.handleSignatureHelp(context.Background(), params)
+			result, err := s.handleSignatureHelp(context.Background(), params, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -255,7 +255,7 @@ func TestStarlarkOnlyCoreBuiltinsStayOutOfBazelFiles(t *testing.T) {
 					TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
 					Position:     protocol.Position{Character: uint32(len(fn) + 1)},
 				}})
-				result, err := s.handleSignatureHelp(context.Background(), params)
+				result, err := s.handleSignatureHelp(context.Background(), params, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
