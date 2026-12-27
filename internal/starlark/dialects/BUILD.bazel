@@ -6,6 +6,7 @@ go_library(
         "bazel.go",
         "buck_cells.go",
         "environment.go",
+        "literal_methods.go",
         "provider.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects",
@@ -25,11 +26,13 @@ go_test(
         "buck_cells_test.go",
         "core_test.go",
         "environment_test.go",
+        "literal_methods_test.go",
     ],
     data = glob(["testdata/**"]),
     embed = [":dialects"],
     deps = [
         "//internal/starlark/builtins",
         "//internal/starlark/filekind",
+        "@net_starlark_go//starlark",
     ],
 )

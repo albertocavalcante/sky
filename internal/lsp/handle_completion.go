@@ -16,8 +16,8 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectnames"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/members"
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
-	"github.com/albertocavalcante/sky/internal/starlark/structfields"
 )
 
 func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
@@ -55,6 +55,8 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, s
 		return &protocol.CompletionList{Items: items}, nil
 	}
 
+	useSnippets := snippetSupport && !parenFollows(content, offset)
+
 	// Get the prefix being typed
 	prefix := getCompletionPrefix(content, int(p.Position.Line), int(p.Position.Character))
 
@@ -73,7 +75,7 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, s
 		if module, ok := s.moduleOf(docURI, modules, moduleName); ok && !bound(root) {
 			items = getModuleMemberCompletions(module, memberPrefix)
 		} else {
-			items = s.structFieldCompletions(doc, offset, moduleName, memberPrefix)
+			items = s.valueMemberCompletions(doc, offset, moduleName, memberPrefix, useSnippets)
 		}
 	} else {
 		// Complete keywords, builtins, and document symbols
@@ -97,7 +99,7 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, s
 	if ctx.Err() != nil {
 		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "completion request cancelled"}
 	}
-	if !snippetSupport || parenFollows(content, offset) {
+	if !useSnippets {
 		for i := range items {
 			if items[i].InsertTextFormat == protocol.InsertTextFormatSnippet {
 				items[i].InsertText = items[i].Label
@@ -318,13 +320,13 @@ func getModuleCompletions(modules []builtins.TypeDef, prefix string, bound func(
 	return items
 }
 
-// structFieldCompletions replaces only the member, including the suffix
+// valueMemberCompletions replaces only the member, including the suffix
 // after the cursor. Keep the rest of the buffer for shadowing checks.
-func (s *Server) structFieldCompletions(doc *Document, offset int, receiver, prefix string) []protocol.CompletionItem {
+func (s *Server) valueMemberCompletions(doc *Document, offset int, receiver, prefix string, snippets bool) []protocol.CompletionItem {
 	if receiver == "" || strings.Contains(receiver, ".") {
 		return nil
 	}
-	env, ok := s.structEnvironment(doc.URI)
+	env, ok := s.memberEnvironment(doc.URI)
 	if !ok {
 		return nil
 	}
@@ -339,14 +341,14 @@ func (s *Server) structFieldCompletions(doc *Document, offset int, receiver, pre
 	src = append(src, head...)
 	src = append(src, '_')
 	src = append(src, doc.Content[end:]...)
-	fields := structfields.At(src, span, env)
-	if len(fields) == 0 {
+	set := members.At(src, span, env)
+	if len(set.Fields) == 0 && len(set.Methods) == 0 {
 		return nil
 	}
 	lines := doc.lineIndex()
 	editRange := protocol.Range{Start: lines.position(start), End: lines.position(end)}
 	var items []protocol.CompletionItem
-	for _, field := range fields {
+	for _, field := range set.Fields {
 		if !strings.HasPrefix(field.Name, prefix) {
 			continue
 		}
@@ -355,8 +357,21 @@ func (s *Server) structFieldCompletions(doc *Document, offset int, receiver, pre
 			TextEdit: protocol.Or_InsertReplaceEdit_TextEdit{Value: protocol.TextEdit{Range: editRange, NewText: field.Name}},
 		})
 	}
+	for _, name := range set.Methods {
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		item := protocol.CompletionItem{Label: name, Kind: protocol.CompletionItemKindMethod}
+		text := name
+		if snippets {
+			text += "($0)"
+			item.InsertTextFormat = protocol.InsertTextFormatSnippet
+		}
+		item.TextEdit.Value = protocol.TextEdit{Range: editRange, NewText: text}
+		items = append(items, item)
+	}
 	slices.SortFunc(items, func(a, b protocol.CompletionItem) int { return strings.Compare(a.Label, b.Label) })
-	return items
+	return slices.CompactFunc(items, func(a, b protocol.CompletionItem) bool { return a.Label == b.Label })
 }
 
 func getModuleMemberCompletions(mod builtins.TypeDef, prefix string) []protocol.CompletionItem {

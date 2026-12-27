@@ -205,6 +205,12 @@ type SemanticProvider interface {
 	SemanticRules(dialect string, kind filekind.Kind) SemanticRules
 }
 
+// LiteralMethods lists the methods available on each literal type.
+// Callers treat the slices as read-only. Empty means no known methods.
+type LiteralMethods struct {
+	String, List, Dict []string
+}
+
 // Environment lists the names a host binds before a file runs, in addition
 // to the core Starlark universe. Unlike [Builtins], which documents what a
 // file may call, an environment must name every binding it knows, documented
@@ -215,6 +221,7 @@ type Environment struct {
 	// StructConstructor names a predeclared function whose keyword arguments
 	// become fields. Empty when the host has no such constructor.
 	StructConstructor string
+	LiteralMethods    LiteralMethods
 
 	// GlobalReassign permits rebinding a top-level name, including a name
 	// that a load statement bound. Bazel parses BUILD and WORKSPACE files
