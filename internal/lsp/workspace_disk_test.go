@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -290,5 +291,49 @@ func TestWorkspaceSymbolEmptyQueryAndOrder(t *testing.T) {
 	}
 	if got := names("many"); len(got) != 2000 {
 		t.Errorf("query gave %d symbols, want 2000", len(got))
+	}
+}
+
+// Publish the startup scan between dispatch and handling without relying on
+// scheduler timing. Only a real edit to the loaded file invalidates the request.
+func TestDefinitionDuringInitialScan(t *testing.T) {
+	for _, change := range []string{"none", "unrelated", "target"} {
+		t.Run(change, func(t *testing.T) {
+			root := t.TempDir()
+			createTestFile(t, root, "defs.bzl", "answer = 1\n")
+			s := NewServer(nil)
+			s.rootURI = pathToURI(root)
+			w := s.ensureWorkspace()
+			scan := w.startScan()
+			caller := pathToURI(filepath.Join(root, "main.bzl"))
+			openDoc(s, caller, "load(\":defs.bzl\", \"answer\")\nprint(answer)\n")
+			params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: caller}, Position: protocol.Position{Line: 1, Character: 7},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: params}
+			s.PrepareRequest(req)
+			target := filepath.Join(root, "defs.bzl")
+			switch change {
+			case "unrelated":
+				w.publishFile(filepath.Join(root, "other.bzl"), nil, nil)
+			case "target":
+				w.publishFile(target, nil, nil)
+			}
+			w.build(scan)
+			got, err := s.Handle(t.Context(), req)
+			if change == "target" {
+				if re, ok := err.(*ResponseError); !ok || re.Code != CodeContentModified || got != nil {
+					t.Fatalf("expected ContentModified, got %v, %v", got, err)
+				}
+				return
+			}
+			locs, ok := got.([]protocol.Location)
+			if err != nil || !ok || len(locs) != 1 || locs[0].Uri != pathToURI(target) {
+				t.Fatalf("expected loaded definition during startup, got %v, %v", got, err)
+			}
+		})
 	}
 }

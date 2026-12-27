@@ -33,6 +33,7 @@ type WorkspaceIndex struct {
 	mu         sync.RWMutex
 
 	roots                       []string // in the client's order, without duplicates
+	scanStarted                 bool
 	generation, clearGeneration uint64
 	files                       map[string]indexedFile
 	deletions                   *deletion
@@ -257,11 +258,20 @@ func withoutBOM(content string) string {
 // once and keep its path only until this scan finishes.
 type workspaceScan struct {
 	indexSnapshot
+	initial bool
 	deleted map[string]bool
 }
 
 func (w *WorkspaceIndex) startScan() *workspaceScan {
-	return &workspaceScan{indexSnapshot: w.snapshot(), deleted: make(map[string]bool)}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	scan := &workspaceScan{
+		indexSnapshot: indexSnapshot{generation: w.generation, deletions: w.deletions},
+		initial:       !w.scanStarted,
+		deleted:       make(map[string]bool),
+	}
+	w.scanStarted = true
+	return scan
 }
 
 // publish atomically replaces one file. Background discovery can only
@@ -278,6 +288,13 @@ func (w *WorkspaceIndex) publish(path string, content func() indexedContent, sca
 			scan.deletions = scan.deletions.next
 		}
 		if _, exists := w.files[path]; exists || hasAncestor(scan.deleted, path) {
+			return
+		}
+		// The first scan discovers existing files. It cannot invalidate a
+		// request dispatched after the scan began. Later scans can discover
+		// a recreated file and must still advance its generation.
+		if scan.initial {
+			w.files[path] = indexedFile{generation: scan.generation, content: content}
 			return
 		}
 	}
