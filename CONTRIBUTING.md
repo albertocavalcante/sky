@@ -13,6 +13,7 @@ Keep patches small, with clear behavior.
   bugs in `lexicalScan` (`internal/lsp`) and `Scope` (`internal/types`), but do
   not extend them or add another.
   [#674](https://github.com/albertocavalcante/sky/issues/674) has the plan.
+  `skycheck` stays on `go.starlark.net/resolve`.
 - **The [Starlark spec](https://github.com/bazelbuild/starlark/blob/master/spec.md)
   decides what Starlark is**, not an implementation or a proposal. Mark an
   extension in the code, with its status and a link, and keep it off for plain
@@ -25,6 +26,8 @@ Keep patches small, with clear behavior.
   variant of a generated `Or_*` union; a directory walk must not skip a root
   that starts with `.`; a check that finds problems exits non-zero; write
   user-supplied output paths atomically.
+- **Report a crash or hang of an interpreter privately**, as
+  [SECURITY.md](SECURITY.md) says, not in a public issue.
 
 ## What builds without private access
 
