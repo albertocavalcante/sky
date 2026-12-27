@@ -29,7 +29,8 @@ type Dialect struct {
 	Names          []Name
 	More           bool // the host has names that Names does not list
 	Syntax         []string
-	NoSet          bool // the host has no function set
+	NoSet          bool   // the host has no function set
+	LoadSuffix     string // optional suffix appended to load() paths that lack it
 }
 
 // Name is a global name, or a member of a class.
@@ -181,6 +182,9 @@ func resolve(chain []*File, types map[*File]map[string]*Type) (*Dialect, error) 
 			r.Syntax = append(r.Syntax, option.Name)
 		}
 		r.More = r.More || f.More
+		if r.LoadSuffix == "" && f.LoadSuffix != "" {
+			r.LoadSuffix = f.LoadSuffix
+		}
 	}
 	// The nearest dialect that says something about set decides.
 	i := slices.IndexFunc(r.Syntax, func(o string) bool { return o == "set" || o == noSet })

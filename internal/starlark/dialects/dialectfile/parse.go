@@ -160,7 +160,7 @@ func (p *parser) file(name string) (*File, error) {
 }
 
 // settings are the arguments of dialect(...).
-var settings = []string{"format", "name", "extends", "files", "implementation", "syntax"}
+var settings = []string{"format", "name", "extends", "files", "implementation", "syntax", "load_suffix"}
 
 // header reads dialect(...). It stops at a newer format before it looks at what
 // that format may have added.
@@ -231,6 +231,13 @@ func (p *parser) header(f *File) error {
 			if f.Implementation, err = p.text(); err == nil {
 				if _, ok := findImplementation(f.Implementation); !ok {
 					err = p.failAt(value, "unknown implementation %q (known: %s%s)", shorten(f.Implementation), implementationNames(), update)
+				}
+			}
+		case "load_suffix":
+			value := p.tok
+			if f.LoadSuffix, err = p.text(); err == nil {
+				if msg := checkLoadSuffix(f.LoadSuffix); msg != "" {
+					err = p.failAt(value, "load_suffix %q: %s", shorten(f.LoadSuffix), msg)
 				}
 			}
 		}

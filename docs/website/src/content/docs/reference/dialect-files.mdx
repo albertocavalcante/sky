@@ -99,6 +99,7 @@ it, a version of Sky that is too old for your file can say so.
 | `files` | Names of the files, with `*`, `?` and `[ab]`. They are compared with the name only, so they have no directory. If patterns of two dialects match a file, the dialect that comes first in `definitions` gets it |
 | `extends` | The dialect whose names, syntax and implementation this one also has: `starlark`, which is the default, or another dialect in `definitions`. A name that both describe comes from this file |
 | `implementation` | The Starlark interpreter that the tool uses: `go` (the default), `java` or `rust` |
+| `load_suffix` | Optional file suffix (such as `.ext`) that the host appends to `load()` module paths when omitted |
 | `syntax` | What the tool switches on, see below |
 
 ### Syntax

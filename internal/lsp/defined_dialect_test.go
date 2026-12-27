@@ -406,3 +406,91 @@ func TestBuiltinHoverWithoutProjectEvidence(t *testing.T) {
 		t.Errorf("untitled hover = %q, want unavailable project markers", got)
 	}
 }
+
+func TestDefinedDialectLoadSuffix(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	copybaraStub := `dialect(
+    format = 1,
+    name = "copybara",
+    extends = "starlark",
+    files = ["copy.bara.sky", "*.bara.sky"],
+    implementation = "java",
+    load_suffix = ".bara.sky",
+    syntax = ["global_reassign", "load_binds_globally"],
+)
+`
+	createTestFile(t, base, "copybara.pyi", copybaraStub)
+	createTestFile(t, base, "sky.toml", "[dialect]\ndefinitions = [\"copybara.pyi\"]\n")
+	commonPath := filepath.Join(base, "common.bara.sky")
+	createTestFile(t, base, "common.bara.sky", "def helper():\n    return 1\n")
+	subPath := filepath.Join(base, "sub", "shared.bara.sky")
+	createTestFile(t, base, filepath.Join("sub", "shared.bara.sky"), "VALUE = 2\n")
+	mainPath := filepath.Join(base, "copy.bara.sky")
+	mainContent := strings.Join([]string{
+		`load("common", "helper")`,
+		`load("//sub/shared", "VALUE")`,
+		`load("common.bara.sky", h = "helper")`,
+		`x = helper()`,
+	}, "\n") + "\n"
+	createTestFile(t, base, "copy.bara.sky", mainContent)
+
+	s, _ := projectServer(t)
+	s.mu.Lock()
+	s.rootURI = pathToURI(base)
+	s.workspace = nil
+	s.mu.Unlock()
+
+	mainURI := pathToURI(mainPath)
+	openDoc(s, mainURI, mainContent)
+
+	params, err := json.Marshal(protocol.DocumentLinkParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: mainURI},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawLinks, err := s.handleDocumentLink(t.Context(), params, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	links, ok := rawLinks.([]protocol.DocumentLink)
+	if !ok {
+		t.Fatalf("expected []protocol.DocumentLink, got %T", rawLinks)
+	}
+	wantTargets := []string{
+		pathToURI(commonPath),
+		pathToURI(subPath),
+		pathToURI(commonPath),
+	}
+	if len(links) != len(wantTargets) {
+		t.Fatalf("got %d links (%+v), want %d", len(links), links, len(wantTargets))
+	}
+	for i, want := range wantTargets {
+		if links[i].Target != want {
+			t.Errorf("link[%d].Target = %q, want %q", i, links[i].Target, want)
+		}
+	}
+
+	// Go-to-definition on helper() also resolves through load_suffix.
+	defParams, err := json.Marshal(protocol.DefinitionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: mainURI},
+			Position:     protocol.Position{Line: 3, Character: 5},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawDef, err := s.handleDefinition(t.Context(), defParams, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locs, ok := rawDef.([]protocol.Location)
+	if !ok || len(locs) != 1 {
+		t.Fatalf("definition = %T (%v), want 1 []protocol.Location", rawDef, rawDef)
+	}
+	if locs[0].Uri != pathToURI(commonPath) {
+		t.Errorf("definition URI = %q, want %q", locs[0].Uri, pathToURI(commonPath))
+	}
+}
