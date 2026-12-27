@@ -297,7 +297,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/ci-scratch
 
@@ -344,6 +344,21 @@ jobs:
         run: bash .github/actions/setup-go-verified/test-install.sh
       - name: Test sky-action flags
         run: bash sky-action/action_test.sh
+      - name: Test local absolute path check
+        run: bash tools/lefthook/check_local_paths_test.sh
+      - name: Check commits and added lines for local absolute paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE" ]; then
+            bash tools/lefthook/check-local-paths.sh --range "${PR_BASE}..HEAD"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            bash tools/lefthook/check-local-paths.sh --range "${PUSH_BEFORE}..HEAD"
+          else
+            bash tools/lefthook/check-local-paths.sh --tree
+          fi
       - name: Run shellcheck
         run: |
           mapfile -d '' sky_shell_files < <(find . -name '*.sh' -not -path './vendor/*' -not -path './bazel-*' -print0)

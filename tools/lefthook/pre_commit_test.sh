@@ -20,6 +20,8 @@ export PATH="$tmp/bin:$PATH"
 cd "$tmp/repo"
 git init -q
 cp "$here/lefthook.yml" .
+mkdir -p tools/lefthook
+cp "$here/tools/lefthook/check-local-paths.sh" tools/lefthook/check-local-paths.sh
 go_file="space \$(touch INJECTED).go"
 sh_file='shell ; touch INJECTED.sh'
 touch "$go_file" "$sh_file"
