@@ -147,6 +147,10 @@ func escapeLines(s string, code func(span, content string) string) (text string,
 			opening = strings.Replace(opening, fence, long, 1)
 			fence = long
 		}
+		// Escape `<` in the fence info string so table-aware renderers such as
+		// markdown-it-py cannot read a line like `~~~ <img src=x>|b` as a table
+		// header and emit live HTML.
+		opening = strings.ReplaceAll(opening, "<", "&lt;")
 		out = append(append(append(out, opening), codeLines...), fence)
 		fenced = append(fenced, codeLines...)
 		fence, codeLines = "", nil
@@ -204,6 +208,14 @@ func escapeLines(s string, code func(span, content string) string) (text string,
 			}
 		case opens != "" && !inList: // where indentation would change the end of the fence
 			flush()
+			if len(out) > 0 && bareLinkDef.MatchString(out[len(out)-1]) {
+				// Prevent renderers such as marked from absorbing an opening
+				// fence as the destination of a preceding link definition (e.g. `[^1]:`).
+				last := out[len(out)-1]
+				if idx := strings.LastIndex(last, "]:"); idx >= 0 {
+					out[len(out)-1] = last[:idx] + "]&#58;" + last[idx+2:]
+				}
+			}
 			fence, opening = opens, line
 		case blank && len(codeLines) > 0:
 			codeLines = append(codeLines, line)
@@ -243,6 +255,7 @@ var (
 	autolink     = regexp.MustCompile(`^<((?i:https?|mailto):[^\s<>]*|[A-Za-z0-9][A-Za-z0-9.!#$%&'*+/=?^_{|}~-]*@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)>`)
 	characterRef = regexp.MustCompile(`^` + reference)
 	markup       = regexp.MustCompile(`<|` + reference) // what HTML reads as more than text
+	bareLinkDef  = regexp.MustCompile(`^[ \t]*\[(?:\\.|[^]\\[])+\]:[ \t]*$`)
 	scriptLink   = regexp.MustCompile(`\][(:]([\pZ\pC>]*(?i:javascript|vbscript|data)\\?:)`)
 )
 
