@@ -7,9 +7,9 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
-// skyquery has no --dialect: whose file it is changes the kind, and the kind changes
-// nothing in the answers. If this fails, skyquery has to follow the project's dialects.
-func TestAnswersDoNotDependOnTheDialect(t *testing.T) {
+// Extraction preserves the written loads. The graph later applies the
+// importing file's package rules to package-relative labels.
+func TestExtractionDoesNotDependOnTheDialect(t *testing.T) {
 	const source = `"""D."""
 load("//a:b.bzl", "x", y = "z")
 load("@prelude//:rules.bzl", "x")

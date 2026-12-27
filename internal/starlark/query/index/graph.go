@@ -113,12 +113,16 @@ func (g *LoadGraph) directLoad(file, module string) Load {
 	return g.loads[normalizeLookup(file)][module]
 }
 
-// packageDir returns the slash-separated directory of the Bazel package that
-// contains file: the nearest ancestor directory holding a BUILD or BUILD.bazel
-// file (indexed or on disk). When there is none (plain Starlark trees), it
-// falls back to the file's own directory. The caller must hold idx.mu.
+// packageDir uses the importing file's package rules. A host without package
+// markers starts a colon load in the file's directory. The caller holds idx.mu.
 func (idx *Index) packageDir(file string) string {
-	abs := resolver.PackageDir(idx.root, filepath.Join(idx.root, filepath.FromSlash(file)), repository.PackageFiles("bazel"), func(name string) bool {
+	host, err := idx.classifier.Classify(file)
+	if err != nil {
+		// Match the plain Starlark fallback in Read.
+		host.Dialect = ""
+	}
+	names := repository.PackageFiles(host.Dialect)
+	abs := resolver.PackageDir(idx.root, filepath.Join(idx.root, filepath.FromSlash(file)), names, func(name string) bool {
 		_, ok := idx.files[name]
 		return ok
 	})

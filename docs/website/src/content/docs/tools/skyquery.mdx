@@ -135,6 +135,12 @@ resolve it that way, and `allloads` reports it as a label such as
 `//sub:base.star`. A path that leaves the workspace stays a `../` path and
 matches no file. The `loadedby` argument is always workspace-relative.
 
+In a `BUCK` or `.bxl` file, `load(":defs.bzl", "x")` refers to the file next
+to the importer, even with a `BUILD.bazel` higher up. For example,
+`allloads(//pkg/BUCK)` reports `//pkg:defs.bzl`, and
+`loadedby(//pkg/defs.bzl)` lists `pkg/BUCK`. `skyquery` still treats `.bzl`
+files as Bazel files when resolving these labels.
+
 ### Set Operators
 
 | Operator | Result |

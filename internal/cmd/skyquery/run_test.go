@@ -388,3 +388,46 @@ func TestUnsupportedLiteralReportsAndKeepGoing(t *testing.T) {
 		}
 	}
 }
+
+func TestColonLoadsUseImporterPackage(t *testing.T) {
+	for _, tc := range []struct{ file, label string }{
+		{"BUCK", "//pkg:defs.bzl"},
+		{"query.bxl", "//pkg:defs.bzl"},
+		{"rules.bzl", "//:defs.bzl"},
+		{"plain.star", "//:defs.bzl"},
+		{"Tiltfile", "//:defs.bzl"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, "pkg"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			importer := "pkg/" + tc.file
+			for name, contents := range map[string]string{
+				".buckconfig":  "",
+				"BUILD.bazel":  "",
+				"defs.bzl":     "x = 1\n",
+				"pkg/defs.bzl": "x = 2\n",
+				importer:       "load(\":defs.bzl\", \"x\")\n",
+			} {
+				if err := os.WriteFile(filepath.Join(root, name), []byte(contents), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := func(query, want string) {
+				t.Helper()
+				if got := strings.TrimSpace(runQuery(t, root, "name", query)); got != want {
+					t.Errorf("%s = %q, want %q", query, got, want)
+				}
+			}
+			check("allloads(//"+importer+")", tc.label)
+			if tc.label == "//pkg:defs.bzl" {
+				check("loadedby(//pkg/defs.bzl)", importer)
+				check("loadedby(//defs.bzl)", "")
+			} else {
+				check("loadedby(//pkg/defs.bzl)", "")
+				check("loadedby(//defs.bzl)", importer)
+			}
+		})
+	}
+}

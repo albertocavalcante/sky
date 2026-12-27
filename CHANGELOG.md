@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **`skyquery`** resolves `:defs.bzl` beside the importing `BUCK` or `.bxl`
+  file, even when a parent directory contains a Bazel build file.
+
 - **The editor** shows hover and signature help for `bytes`, `len` and other
   core functions in Buck2 `.bzl` files, as it already did in `BUCK` and `.bxl` files.
 - **`skytest`:** writes the coverage report and snapshots outside the repository again
