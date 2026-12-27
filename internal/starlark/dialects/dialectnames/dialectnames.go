@@ -35,6 +35,12 @@ func (p Provider) Environment(dialect string, kind filekind.Kind) (builtins.Envi
 	if d.NoSet {
 		env.MissingCore = []string{"set"}
 	}
+	if d.Implementation.ReservesAssert {
+		env.Syntax.ReservesAssert = true
+		if env.Syntax.Files == "" {
+			env.Syntax.Files = dialect + " files"
+		}
+	}
 	if d.More {
 		env.Openness = builtins.Open
 	}

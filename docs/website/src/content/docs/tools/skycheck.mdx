@@ -167,7 +167,7 @@ reports it as a `rejected-syntax` error. Top-level `if` and `for` are errors in 
 | `BUILD`, `WORKSPACE` | Top-level `if` and `for`, `def`, `lambda`, and `*args` and `**kwargs` in calls |
 | `MODULE.bazel`, `REPO.bazel`, `VENDOR.bazel` | The same, and `load()`. `MODULE.bazel` allows `**` before a literal dict: `tag(**{"a": 1})` |
 | `.bzl`, `.scl` | `load()` after any other statement, except a docstring or other bare string |
-| All of these | Bytes literals such as `b"abc"` |
+| All of these | Bytes literals such as `b"abc"`, and using `assert` as an identifier |
 
 `bytes`, `chr` and `ord` are not Bazel builtins either. They are treated like
 any other unknown name in the file, so they are only a warning in `.bzl`
@@ -178,7 +178,8 @@ The rules come from the sources of Bazel 7.7.3, 8.9.0 and 9.3.2.
 Buck2 has two rules of its own, for `BUCK`, `PACKAGE` and its other build files. It
 rejects `def`, and a bare `*` in the parameters of a `lambda`, as in `lambda *, a: a`.
 Any other `lambda` is allowed. Both constructs are in the Starlark spec, and Buck2 allows
-them in `.bzl` and `.bxl` files. The rules come from the source of Buck2 at
+them in `.bzl` and `.bxl` files. Buck2 also reserves `assert` as a keyword in all of its
+files (as Bazel and the Starlark spec do). The rules come from the source of Buck2 at
 [588f3e82](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter/src/file_type.rs#L29-L50).
 
 Buck2 [refuses a file with a tab](https://github.com/facebook/buck2/blob/588f3e828a606321a670492562b4f4c7697f2201/app/buck2_interpreter_for_build/src/interpreter/interpreter_for_dir.rs#L404-L410)

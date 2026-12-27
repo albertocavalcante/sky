@@ -28,6 +28,10 @@ func rejectedSyntax(f *syntax.File, rules builtins.SyntaxRules) (diagnostics []D
 			Pos: start, End: end, Severity: SeverityError, Code: "rejected-syntax", Message: message,
 		})
 	}
+	files := rules.Files
+	if files == "" {
+		files = "this dialect"
+	}
 
 	if rules.LoadsFirst {
 		seenOther := false
@@ -91,7 +95,25 @@ func rejectedSyntax(f *syntax.File, rules builtins.SyntaxRules) (diagnostics []D
 		case *syntax.LoadStmt:
 			if rules.NoLoad {
 				start, end := n.Span()
-				report(start, end, "load statements may not be used in "+rules.Files)
+				report(start, end, "load statements may not be used in "+files)
+				return false
+			}
+			if rules.ReservesAssert {
+				// Report local bindings named "assert" (both `load(..., assert = "b")`
+				// and `load(..., "assert")`), but do not report string source names in
+				// `load(..., a = "assert")`.
+				for _, to := range n.To {
+					if to.Name == "assert" {
+						start, end := to.Span()
+						report(start, end, `"assert" is a reserved keyword in `+files)
+					}
+				}
+			}
+			return false
+		case *syntax.Ident:
+			if rules.ReservesAssert && n.Name == "assert" {
+				start, end := n.Span()
+				report(start, end, `"assert" is a reserved keyword in `+files)
 			}
 		case *syntax.CallExpr:
 			if rules.NoStarArgs {

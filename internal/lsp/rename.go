@@ -20,12 +20,9 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 )
 
-// Starlark keywords that cannot be renamed
-var starlarkKeywordSet = map[string]bool{
-	"and": true, "break": true, "continue": true, "def": true, "elif": true,
-	"else": true, "for": true, "if": true, "in": true, "lambda": true,
-	"load": true, "not": true, "or": true, "pass": true, "return": true,
-	"while": true, "True": true, "False": true, "None": true,
+// Starlark keywords and predeclared constants that cannot be renamed.
+var starlarkConstants = map[string]bool{
+	"True": true, "False": true, "None": true,
 }
 
 // handlePrepareRename validates that a symbol at the given position can be renamed.
@@ -411,20 +408,11 @@ func isIdentRune(r rune) bool {
 	return r == '_' || unicode.IsLetter(r) || (r >= '0' && r <= '9')
 }
 
-// starlarkReservedSet holds the words the Starlark scanner reserves (they
-// are not valid identifiers) beyond the language keywords.
-var starlarkReservedSet = map[string]bool{
-	"as": true, "async": true, "await": true, "class": true, "del": true,
-	"except": true, "finally": true, "from": true, "global": true,
-	"import": true, "is": true, "nonlocal": true, "raise": true, "try": true,
-	"with": true, "yield": true,
-}
-
 // isValidIdentifier reports whether name is a valid Starlark identifier:
 // a Unicode letter or '_' followed by letters, digits or '_', and not a
-// keyword or reserved word.
+// keyword, reserved word, or boolean/None constant.
 func isValidIdentifier(name string) bool {
-	if name == "" || starlarkKeywordSet[name] || starlarkReservedSet[name] {
+	if name == "" || source.IsReservedWord(name) || starlarkConstants[name] {
 		return false
 	}
 	for i, r := range name {
@@ -436,9 +424,9 @@ func isValidIdentifier(name string) bool {
 	return true
 }
 
-// isKeyword returns true if the word is a Starlark keyword.
+// isKeyword returns true if the word is a Starlark keyword or boolean/None constant.
 func isKeyword(word string) bool {
-	return starlarkKeywordSet[word]
+	return source.IsReservedWord(word) || starlarkConstants[word]
 }
 
 // reservesAssert reports whether assert is a keyword for the host of a file.
