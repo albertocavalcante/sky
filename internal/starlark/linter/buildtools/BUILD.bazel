@@ -34,6 +34,7 @@ go_test(
     srcs = [
         "adapter_test.go",
         "annotations_test.go",
+        "attr_cfg_perf_test.go",
         "loads_test.go",
         "property_test.go",
         "safety_test.go",

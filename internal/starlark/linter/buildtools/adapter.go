@@ -2,6 +2,7 @@
 package buildtools
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -163,7 +164,7 @@ func newRule(name string) *linter.Rule {
 			if !state.canReport(name) {
 				return nil, nil
 			}
-			findings, err := runWarning(state, name, buildtoolsCheck(name, loadsOf(pass)))
+			findings, err := runWarningContext(pass.Context, state, name, buildtoolsCheck(name, loadsOf(pass)))
 			if err != nil {
 				return nil, err
 			}
@@ -198,6 +199,13 @@ func newRule(name string) *linter.Rule {
 // detecting findings. Load insertion adds a nil placeholder statement, and
 // attr-cfg shifts a call's arguments in place.
 func runWarning(state *fileState, name string, check func(*build.File) []*warn.LinterFinding) ([]linter.Finding, error) {
+	return runWarningContext(nil, state, name, check)
+}
+
+func runWarningContext(ctx context.Context, state *fileState, name string, check func(*build.File) []*warn.LinterFinding) ([]linter.Finding, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	stats.checks.Add(1)
 	tree, err := state.takeTree()
 	if err != nil {
@@ -244,6 +252,9 @@ func runWarning(state *fileState, name string, check func(*build.File) []*warn.L
 	if len(found) == 0 {
 		return nil, nil
 	}
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 
 	// Buildtools treats keyword argument names, the names that a load takes
 	// from the other file, and lambda parameters as uses of a global. A shared
@@ -270,7 +281,10 @@ func runWarning(state *fileState, name string, check func(*build.File) []*warn.L
 	}
 	var fixes *fixSynthesizer
 	var findings []linter.Finding
-	for _, lf := range found {
+	for i, lf := range found {
+		if ctx != nil && i&15 == 0 && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if lf == nil || facts.disabledAt(lf.Start.Line) || falseUses[lf.Start.Byte] {
 			continue
 		}
