@@ -324,13 +324,8 @@ func (s *Server) structFieldCompletions(doc *Document, offset int, receiver, pre
 	if receiver == "" || strings.Contains(receiver, ".") {
 		return nil
 	}
-	provider, ok := s.providerFor(doc.URI).(builtins.EnvironmentProvider)
+	env, ok := s.structEnvironment(doc.URI)
 	if !ok {
-		return nil
-	}
-	dialect, kind := s.getDialectAndKind(doc.URI)
-	env, ok := provider.Environment(dialect, kind)
-	if !ok || env.StructConstructor == "" {
 		return nil
 	}
 

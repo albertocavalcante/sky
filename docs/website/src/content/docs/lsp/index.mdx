@@ -210,7 +210,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 |--------|---------|
 | `textDocument/hover` | Functions, globals and local bindings in the current file, builtins and dialect names. See [hover while editing](#hover-while-editing). |
 | `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters, loaded names, [struct fields](#struct-fields), [symbols inside load strings](#load-symbols) and [keyword arguments](#keyword-arguments). A name is offered once, as the innermost binding |
-| `textDocument/definition` | Same-file bindings, loaded symbols and [local load paths](#workspace-folders) within the workspace |
+| `textDocument/definition` | Same-file bindings, [struct fields](#struct-fields), loaded symbols and [local load paths](#workspace-folders) within the workspace |
 | `textDocument/documentSymbol` | Functions and top-level assignments |
 | `textDocument/formatting` | Full document formatting |
 | `textDocument/foldingRange` | Full |
@@ -254,9 +254,13 @@ cup = tea.
 Choose `flavor` to get `cup = tea.flavor`. If you have already typed part
 of the field name, Sky replaces just that name and leaves the dot in place.
 
-Sky uses the assignment in the current buffer. It needs a single direct
-assignment to a variable and a host that supplies the constructor. It
-skips shadowed constructors, repeated bindings, aliases and calls with
+With the cursor on `flavor` in `tea.flavor`, run **Go to Definition**.
+Sky takes you to the `flavor` keyword in `struct(flavor = "mint", strength = 2)`.
+On `tea`, the same command takes you to the variable instead.
+
+Both features use the current buffer. They need a single direct
+assignment to a variable and a host that supplies the constructor. They
+skip shadowed constructors, repeated bindings, aliases and calls with
 unpacked arguments. Plain Starlark has no built-in `struct`.
 
 ### Load symbols

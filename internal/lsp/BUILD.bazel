@@ -132,6 +132,7 @@ go_test(
         "server_test.go",
         "signature_args_test.go",
         "signature_test.go",
+        "struct_definition_test.go",
         "struct_fields_test.go",
         "tabindent_core_test.go",
         "tabindent_test.go",

@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Go to Definition** takes you from a field use such as `tea.flavor`
+  to the keyword that declares it in a directly assigned `struct`.
+
 - **Completion** suggests the named fields of a directly assigned
   `struct` in Bazel and Buck2 files that provide the constructor.
 
