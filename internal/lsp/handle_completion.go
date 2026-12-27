@@ -43,6 +43,9 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, s
 	offset := lineCharToOffset(content, int(p.Position.Line), int(p.Position.Character))
 	if start, inside := completionTriviaAt(content, offset); inside {
 		items, err := s.loadSymbolCompletions(snap, start, offset)
+		if err == nil && items == nil {
+			items = s.dictionaryKeyCompletions(doc, start, offset)
+		}
 		if ctx.Err() != nil {
 			return nil, &ResponseError{Code: CodeRequestCancelled, Message: "completion request cancelled"}
 		}

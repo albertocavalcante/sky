@@ -209,7 +209,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | Method | Support |
 |--------|---------|
 | `textDocument/hover` | Functions, globals and local bindings in the current file, builtins and dialect names. See [hover while editing](#hover-while-editing). |
-| `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters, loaded names, [literal methods](#literal-methods), [struct fields](#struct-fields), [symbols inside load strings](#load-symbols) and [keyword arguments](#keyword-arguments). A name is offered once, as the innermost binding |
+| `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters, loaded names, [literal methods](#literal-methods), [dictionary keys](#dictionary-keys), [struct fields](#struct-fields), [symbols inside load strings](#load-symbols) and [keyword arguments](#keyword-arguments). A name is offered once, as the innermost binding |
 | `textDocument/definition` | Same-file bindings, [struct fields](#struct-fields), loaded symbols and [local load paths](#workspace-folders) within the workspace |
 | `textDocument/documentSymbol` | Functions and top-level assignments |
 | `textDocument/formatting` | Full document formatting |
@@ -264,6 +264,25 @@ Sky follows a single direct assignment in the current buffer. It skips
 aliases, function results and ambiguous bindings. Method names depend on
 the host. For example, `codepoints` is available on strings in Buck2 and
 plain Starlark, but not in Sky’s Bazel catalog.
+
+### Dictionary keys
+
+After assigning a dictionary literal, place the cursor after `mi` inside
+the quotes and request completion (Ctrl+Space in VS Code).
+
+```python
+prices = {"mint": 2, "vanilla": 3}
+cost = prices["mi"]
+```
+
+Choose `mint` to get `cost = prices["mint"]`. Sky replaces the text
+between the quotes, including any suffix after the cursor. At `prices.`
+you still get dictionary methods such as `keys`.
+
+Use ordinary single or double quotes for the lookup. Sky suggests printable
+string keys from a single direct assignment in the current file. It skips
+raw strings, aliases and computed keys. Suggestions describe the literal
+as written. A later mutation can change which keys exist at runtime.
 
 ### Struct fields
 

@@ -36,7 +36,7 @@ func TestLiteralMethodIdentity(t *testing.T) {
 	fieldChoices(t, s, path, defs+"d.sta|")
 	fieldChoices(t, s, path, defs+"lst.sta|")
 	fieldChoices(t, s, path, defs+"s.ap|")
-	fieldChoices(t, s, path, defs+"x = d['ap|']")
+	fieldChoices(t, s, path, defs+"x = d['ap|']", "append")
 	fieldChoices(t, s, path, defs+"def f():\n    s = {}\n    return s.ke|", "keys")
 	fieldChoices(t, s, path, "json = []\njson.ap|", "append")
 	fieldChoices(t, s, path, "s = r'mint'\nprint(s.sta|", "startswith")
