@@ -1,0 +1,26 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "structfields",
+    srcs = ["fields.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/structfields",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/starlark/builtins",
+        "//internal/starlark/hirhost",
+        "@com_github_albertocavalcante_starlark_cst_go//ast",
+        "@com_github_albertocavalcante_starlark_cst_go//parser",
+        "@com_github_albertocavalcante_starlark_cst_go//syntax",
+        "@com_github_albertocavalcante_starlark_hir_go//:starlark-hir-go",
+    ],
+)
+
+go_test(
+    name = "structfields_test",
+    srcs = ["fields_test.go"],
+    embed = [":structfields"],
+    deps = [
+        "//internal/starlark/builtins",
+        "@com_github_albertocavalcante_starlark_cst_go//syntax",
+    ],
+)

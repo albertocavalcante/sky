@@ -9,6 +9,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -16,6 +17,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectnames"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
+	"github.com/albertocavalcante/sky/internal/starlark/structfields"
 )
 
 func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
@@ -63,13 +65,15 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, s
 	})
 	bound := func(name string) bool { return scope().bound(name) }
 
-	// Check if we're completing a module member (e.g., "json.")
+	// A member can belong to a host module or a value bound in the file.
 	if dotIdx := strings.LastIndex(prefix, "."); dotIdx >= 0 {
 		moduleName := prefix[:dotIdx]
 		memberPrefix := prefix[dotIdx+1:]
 		root, _, _ := strings.Cut(moduleName, ".")
 		if module, ok := s.moduleOf(docURI, modules, moduleName); ok && !bound(root) {
 			items = getModuleMemberCompletions(module, memberPrefix)
+		} else {
+			items = s.structFieldCompletions(doc, offset, moduleName, memberPrefix)
 		}
 	} else {
 		// Complete keywords, builtins, and document symbols
@@ -311,6 +315,52 @@ func getModuleCompletions(modules []builtins.TypeDef, prefix string, bound func(
 			items = append(items, completionItem(mod.Name, protocol.CompletionItemKindModule, "module", false))
 		}
 	}
+	return items
+}
+
+// structFieldCompletions replaces only the member, including the suffix
+// after the cursor. Keep the rest of the buffer for shadowing checks.
+func (s *Server) structFieldCompletions(doc *Document, offset int, receiver, prefix string) []protocol.CompletionItem {
+	if receiver == "" || strings.Contains(receiver, ".") {
+		return nil
+	}
+	provider, ok := s.providerFor(doc.URI).(builtins.EnvironmentProvider)
+	if !ok {
+		return nil
+	}
+	dialect, kind := s.getDialectAndKind(doc.URI)
+	env, ok := provider.Environment(dialect, kind)
+	if !ok || env.StructConstructor == "" {
+		return nil
+	}
+
+	start := offset - len(prefix)
+	end := len(doc.Content) - len(strings.TrimLeftFunc(doc.Content[offset:], isIdentRune))
+	// Even an empty member or a keyword prefix needs a selector node.
+	head := withoutBOM(doc.Content[:start])
+	dot := len(head) - 1
+	span := syntax.Span{Start: dot - len(receiver), End: dot}
+	src := make([]byte, 0, len(head)+1+len(doc.Content)-end)
+	src = append(src, head...)
+	src = append(src, '_')
+	src = append(src, doc.Content[end:]...)
+	fields := structfields.At(src, span, env)
+	if len(fields) == 0 {
+		return nil
+	}
+	lines := doc.lineIndex()
+	editRange := protocol.Range{Start: lines.position(start), End: lines.position(end)}
+	var items []protocol.CompletionItem
+	for _, field := range fields {
+		if !strings.HasPrefix(field.Name, prefix) {
+			continue
+		}
+		items = append(items, protocol.CompletionItem{
+			Label: field.Name, Kind: protocol.CompletionItemKindField,
+			TextEdit: protocol.Or_InsertReplaceEdit_TextEdit{Value: protocol.TextEdit{Range: editRange, NewText: field.Name}},
+		})
+	}
+	slices.SortFunc(items, func(a, b protocol.CompletionItem) int { return strings.Compare(a.Label, b.Label) })
 	return items
 }
 
