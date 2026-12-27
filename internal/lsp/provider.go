@@ -28,5 +28,8 @@ func (s *Server) memberEnvironment(uri string) (builtins.Environment, bool) {
 		return builtins.Environment{}, false
 	}
 	dialect, kind := s.getDialectAndKind(uri)
-	return provider.Environment(dialect, kind)
+	env, ok := provider.Environment(dialect, kind)
+	// Skip buffer repair and analysis when this host cannot supply members.
+	m := env.LiteralMethods
+	return env, ok && (env.StructConstructor != "" || len(m.String)+len(m.List)+len(m.Dict) > 0)
 }

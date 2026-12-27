@@ -113,16 +113,26 @@ func TestLiteralMethodHosts(t *testing.T) {
 	}
 }
 
-type methodProvider struct{ *mockProvider }
+type methodProvider struct {
+	*mockProvider
+	methods builtins.LiteralMethods
+}
 
-func (methodProvider) Environment(string, filekind.Kind) (builtins.Environment, bool) {
-	return builtins.Environment{LiteralMethods: builtins.LiteralMethods{String: []string{"zip", "blend", "zip"}}}, true
+func (p methodProvider) Environment(string, filekind.Kind) (builtins.Environment, bool) {
+	return builtins.Environment{LiteralMethods: p.methods}, true
 }
 
 func TestLiteralMethodProvider(t *testing.T) {
-	s := NewServerWithProvider(nil, methodProvider{&mockProvider{dialects: []string{"starlark"}}})
-	s.initialized = true
+	host := methodProvider{mockProvider: &mockProvider{dialects: []string{"starlark"}}}
 	path := filepath.Join(t.TempDir(), "example.star")
+	empty := NewServerWithProvider(nil, host)
+	if _, ok := empty.memberEnvironment(pathToURI(path)); ok {
+		t.Error("empty host should skip member analysis")
+	}
+
+	host.methods.String = []string{"zip", "blend", "zip"}
+	s := NewServerWithProvider(nil, host)
+	s.initialized = true
 	fieldChoices(t, s, path, "s = 'mint'\ns.|", "blend", "zip")
 	fieldChoices(t, s, path, "s = []\ns.|")
 }
