@@ -50,7 +50,7 @@ func TestTimeoutKillsGrandchildren(t *testing.T) {
 			t.Fatalf("command exited before writing pid file: %v", err)
 		case <-startDeadline.C:
 			cancel()
-			<-errCh
+			_ = <-errCh
 			t.Fatal("timed out waiting for shell to write pid file")
 		case <-ticker.C:
 			data, err := os.ReadFile(pidFile)
@@ -59,13 +59,13 @@ func TestTimeoutKillsGrandchildren(t *testing.T) {
 					continue
 				}
 				cancel()
-				<-errCh
+				_ = <-errCh
 				t.Fatal(err)
 			}
 			n, err := strconv.Atoi(strings.TrimSpace(string(data)))
 			if err != nil {
 				cancel()
-				<-errCh
+				_ = <-errCh
 				t.Fatal(err)
 			}
 			pid = n
