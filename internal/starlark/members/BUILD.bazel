@@ -21,6 +21,7 @@ go_test(
     embed = [":members"],
     deps = [
         "//internal/starlark/builtins",
+        "//internal/starlark/hirhost",
         "@com_github_albertocavalcante_starlark_cst_go//syntax",
     ],
 )

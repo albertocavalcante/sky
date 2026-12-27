@@ -41,24 +41,9 @@ func At(src []byte, receiver syntax.Span, env builtins.Environment) Set {
 	}
 
 	model := hir.New(file, "", hirhost.Of(env))
-	sym, ok := model.SymbolAt(receiver)
-	if !ok || (sym.Kind != hir.SymbolGlobal && sym.Kind != hir.SymbolLocal) {
+	value, ok := uniqueAssignedValue(file, model, tree.Diagnostics(), receiver)
+	if !ok {
 		return Set{}
-	}
-	defs := model.Definitions(sym)
-	if len(defs) != 1 {
-		return Set{}
-	}
-	value, ok := assignedValue(file, defs[0].Span)
-	if !ok || value.Node().Span().End > receiver.Start {
-		return Set{}
-	}
-	// Errors elsewhere in the buffer do not invalidate this assignment.
-	end := value.Node().Span().End
-	for _, d := range tree.Diagnostics() {
-		if d.Span.Start >= defs[0].Span.Start && d.Span.Start <= end {
-			return Set{}
-		}
 	}
 	call, ok := value.AsCall()
 	if !ok {
@@ -76,6 +61,113 @@ func At(src []byte, receiver syntax.Span, env builtins.Environment) Set {
 		return Set{}
 	}
 	return Set{Fields: namedFields(call)}
+}
+
+// DictionaryKeys resolves a direct dictionary assignment for a bare receiver.
+// Offsets are bytes in src without a byte order mark.
+func DictionaryKeys(src []byte, start int, host hir.Host) []string {
+	if start < 0 || start >= len(src) {
+		return nil
+	}
+	tree := parser.ParseFile(src)
+	file, ok := ast.AsFile(tree.Root())
+	if !ok {
+		return nil
+	}
+	node, ok := file.Node().NodeAt(start)
+	if !ok || node.Kind() != syntax.KindLiteralExpr || node.Span().Start != start {
+		return nil
+	}
+	token, ok := node.FirstToken()
+	if !ok || token.Kind() != syntax.KindString || token.Span().Start != start {
+		return nil
+	}
+	if _, ok := syntax.Unquote(token.Text()); !ok {
+		return nil
+	}
+	parent, ok := node.Parent()
+	if !ok || parent.Kind() != syntax.KindIndexExpr {
+		return nil
+	}
+	expr, _ := ast.AsExpression(parent)
+	index, _ := expr.AsIndex()
+	indexed, ok := index.Index()
+	if !ok || indexed.Node().Span() != node.Span() {
+		return nil
+	}
+	receiver, ok := index.Receiver()
+	if !ok || receiver.Kind() != syntax.KindIdentifierExpr {
+		return nil
+	}
+	// Slices also use IndexExpr, including d["key":].
+	closed := false
+	for child := range parent.Children() {
+		if tok, ok := child.Token(); ok {
+			switch tok.Kind() {
+			case syntax.KindColon:
+				return nil
+			case syntax.KindRBracket:
+				closed = tok.Text() == "]"
+			}
+		}
+	}
+	if !closed {
+		return nil
+	}
+	for _, d := range tree.Diagnostics() {
+		if d.Span.Start >= parent.Span().Start && d.Span.Start <= parent.Span().End {
+			return nil
+		}
+	}
+	model := hir.New(file, "", host)
+	value, ok := uniqueAssignedValue(file, model, tree.Diagnostics(), receiver.Node().Span())
+	if !ok {
+		return nil
+	}
+	dict, ok := value.AsDict()
+	if !ok {
+		return nil
+	}
+	var keys []string
+	for _, entry := range dict.Entries() {
+		if entry.Key.Kind() != syntax.KindLiteralExpr {
+			continue
+		}
+		tok, ok := entry.Key.Node().FirstToken()
+		// Skip raw keys because hosts disagree about escaped quotes in them.
+		if !ok || tok.Kind() != syntax.KindString || !ordinaryString(tok.Text()) {
+			continue
+		}
+		if key, ok := syntax.Unquote(tok.Text()); ok {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+func ordinaryString(text string) bool {
+	return len(text) > 0 && (text[0] == '\'' || text[0] == '"')
+}
+
+func uniqueAssignedValue(file ast.File, model *hir.Model, diagnostics []syntax.Diagnostic, receiver syntax.Span) (ast.Expression, bool) {
+	sym, ok := model.SymbolAt(receiver)
+	if !ok || (sym.Kind != hir.SymbolGlobal && sym.Kind != hir.SymbolLocal) {
+		return ast.Expression{}, false
+	}
+	defs := model.Definitions(sym)
+	if len(defs) != 1 {
+		return ast.Expression{}, false
+	}
+	value, ok := assignedValue(file, defs[0].Span)
+	if !ok || value.Node().Span().End > receiver.Start {
+		return ast.Expression{}, false
+	}
+	for _, d := range diagnostics {
+		if d.Span.Start >= defs[0].Span.Start && d.Span.Start <= value.Node().Span().End {
+			return ast.Expression{}, false
+		}
+	}
+	return value, true
 }
 
 func literalMethods(node syntax.RedNode, methods builtins.LiteralMethods) []string {

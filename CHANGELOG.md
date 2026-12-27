@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Completion** suggests string keys inside quoted dictionary lookups
+  such as `prices["mi"]` and keeps the surrounding quotes.
+
 - **Completion** suggests methods on variables assigned a string, list or
   dictionary literal in Bazel, Buck2 and plain Starlark files.
 
