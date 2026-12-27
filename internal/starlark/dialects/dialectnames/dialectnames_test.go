@@ -68,3 +68,54 @@ class Part:
 		}
 	}
 }
+
+func TestEnvironmentMissingCoreFromImplementation(t *testing.T) {
+	var files []*dialectfile.File
+	for _, text := range []string{
+		`dialect(name = "java_host", implementation = "java")`,
+		`dialect(name = "java_noset", implementation = "java", syntax = ["no_set"])`,
+		`dialect(name = "rust_host", implementation = "rust")`,
+		`dialect(name = "go_host", implementation = "go")`,
+	} {
+		f, err := dialectfile.Parse("x", []byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
+	}
+	set, err := dialectfile.NewSet(files, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Provider{Set: set}
+
+	env, ok := p.Environment("java_host", filekind.KindStarlark)
+	if !ok {
+		t.Fatal("java_host missing")
+	}
+	for _, name := range []string{"bytes", "chr", "ord"} {
+		if !slices.Contains(env.MissingCore, name) {
+			t.Errorf("java_host MissingCore = %v, want %q included", env.MissingCore, name)
+		}
+	}
+
+	env, ok = p.Environment("java_noset", filekind.KindStarlark)
+	if !ok {
+		t.Fatal("java_noset missing")
+	}
+	for _, name := range []string{"set", "bytes", "chr", "ord"} {
+		if !slices.Contains(env.MissingCore, name) {
+			t.Errorf("java_noset MissingCore = %v, want %q included", env.MissingCore, name)
+		}
+	}
+
+	for _, name := range []string{"rust_host", "go_host"} {
+		env, ok := p.Environment(name, filekind.KindStarlark)
+		if !ok {
+			t.Fatalf("%s missing", name)
+		}
+		if len(env.MissingCore) != 0 {
+			t.Errorf("%s MissingCore = %v, want empty", name, env.MissingCore)
+		}
+	}
+}

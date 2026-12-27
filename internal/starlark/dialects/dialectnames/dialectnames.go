@@ -32,8 +32,17 @@ func (p Provider) Environment(dialect string, kind filekind.Kind) (builtins.Envi
 		LoadBindsGlobally: slices.Contains(d.Syntax, "load_binds_globally"),
 		Namespaces:        map[string]*builtins.Namespace{},
 	}
+	var missing []string
 	if d.NoSet {
-		env.MissingCore = []string{"set"}
+		missing = append(missing, "set")
+	}
+	for _, name := range d.Implementation.NoNames {
+		if !slices.Contains(missing, name) {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		env.MissingCore = missing
 	}
 	if d.More {
 		env.Openness = builtins.Open
