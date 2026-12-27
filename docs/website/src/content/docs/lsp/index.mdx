@@ -437,6 +437,16 @@ Completion, signature help and hover know the core builtins each host has:
 | Please (`*.plz`) | `all`, `any`, `bool`, `chr`, `enumerate`, `fail`, `int`, `len`, `max`, `min`, `ord`, `range`, `reversed`, `sorted`, `str`, `zip`; `dict` and `list` as type names |
 | Type stubs (`*.skyi`) | None: a stub declares names itself |
 
+In a Bazel `.bzl` file, try signature help inside `rule(` or complete
+`attr.` and hover over `attr.label_list_dict`. In `MODULE.bazel`, try
+`bazel_dep(` or `use_extension(`. These hints use the bundled
+[Bazel 9.0.0 API](https://github.com/bazelbuild/bazel/tree/93f38093f8e24875c1d015e67311853756bdb27e/src/main/java/com/google/devtools/build/lib).
+They do not check the project's Bazel version or active flags.
+
+Sky uses the project's dialect choice for shared `.bzl` names. In a mixed
+repository, a [dialect rule](/sky/reference/configuration/#dialect-configuration)
+can select Buck2 for a subtree even when the root contains `MODULE.bazel`.
+
 `BUCK.v2` and `TARGETS` are not recognized file names.
 
 Formatting uses the same file names and [dialects](/sky/reference/configuration/#dialect-configuration) as `skyfmt`, so formatting a document in

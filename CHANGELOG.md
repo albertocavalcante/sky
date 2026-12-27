@@ -19,6 +19,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Better
 
+- **The editor** shows parameter lists and hover help for Bazel functions
+  such as `rule` in `.bzl` files and `bazel_dep` in `MODULE.bazel`. Type
+  `attr.` in a Bazel extension to see the available attribute constructors.
 - **The editor:** shows the signatures of Tilt functions as Tilt accepts them, when you use
   `dialects/tilt.pyi`. For example, `local_resource` does not need `cmd`, and `os.unsetenv`
   takes only `key`. Copy the file again if you have your own copy.

@@ -47,11 +47,14 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 	}
 
 	defined, isDefined := s.definedDialect(path)
-	if isDefined {
-		if name, at := memberAt(file, doc.lineIndex(), word, p.Position); at != nil {
+	if name, at := memberAt(file, doc.lineIndex(), word, p.Position); at != nil {
+		if isDefined {
 			if text := defined.hover(name); text != "" {
 				return markdownHover(text, *at), nil
 			}
+		}
+		if text := s.moduleMemberHover(p.TextDocument.Uri, name); text != "" {
+			return markdownHover(text, *at), nil
 		}
 	}
 
@@ -106,6 +109,33 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 	}
 
 	return markdownHover(markdown, *occurrence), nil
+}
+
+// moduleMemberHover describes a member of a predeclared module. Without
+// parameter data or documentation, a method's empty signature is unknown.
+func (s *Server) moduleMemberHover(uri, name string) string {
+	split := strings.LastIndexByte(name, '.')
+	if split < 0 {
+		return ""
+	}
+	module, ok := s.moduleOf(uri, s.documentModules(uri), name[:split])
+	if !ok {
+		return ""
+	}
+	member := name[split+1:]
+	for _, method := range module.Methods {
+		if method.Name == member && (len(method.Params) > 0 || method.Doc != "") {
+			method.Name = name
+			return formatBuiltinFunctionHover(method)
+		}
+	}
+	for _, field := range module.Fields {
+		if field.Name == member {
+			field.Name = name
+			return formatBuiltinGlobalHover(field)
+		}
+	}
+	return ""
 }
 
 func markdownHover(markdown string, at protocol.Range) *protocol.Hover {

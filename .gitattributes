@@ -12,4 +12,4 @@
 /internal/samples/testdata/**/.buckconfig.txt linguist-language=INI
 
 # Serialized builtin data is a binary protobuf.
-internal/starlark/builtins/loader/data/proto/*.pb binary
+internal/starlark/builtins/loader/data/proto/**/*.pb binary

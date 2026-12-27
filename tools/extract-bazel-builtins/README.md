@@ -40,3 +40,30 @@ on a resource-constrained host.
 
 Run `TestNativeRulesMatchBuiltinData` after applying the artifacts. Keep legacy
 rules until a versioned policy replaces them.
+
+## Extension and module APIs
+
+`bazel info build-language` describes BUILD rules. For extension functions,
+`attr` methods and module directives, read the Starlark annotations in
+the [Bazel 9.0.0 release](https://github.com/bazelbuild/bazel/releases/tag/9.0.0).
+The generated parameter data and abridged summaries derive from
+[Bazel](https://github.com/bazelbuild/bazel/tree/93f38093f8e24875c1d015e67311853756bdb27e/src/main/java/com/google/devtools/build/lib),
+copyright The Bazel Authors, [Apache 2.0](https://github.com/bazelbuild/bazel/blob/93f38093f8e24875c1d015e67311853756bdb27e/LICENSE).
+
+From the repository root, use JDK 21, `unzip`, `shasum` and `protoc`
+(tested with 36.2). Pass the actual release binary, not a Bazelisk launcher.
+The script accepts the pinned macOS arm64 and Linux arm64 and x86-64
+distributions. It checks the digest before loading any classes.
+
+```sh
+tools/extract-bazel-builtins/api.sh /path/to/bazel-9.0.0-darwin-arm64 new-api
+diff -r internal/starlark/builtins/loader/data/proto/bazel/9.0.0 new-api
+```
+
+Review differences before replacing both files. The generator sorts
+functions, preserves positional and keyword argument boundaries and selects
+documented members and parameters under the annotation flag defaults.
+It omits private parameters and leaves a type blank when it cannot map
+every alternative. The snapshot does not record
+the history of a flag or return types. Use this snapshot
+for editor hints only. It cannot establish availability in other versions.
