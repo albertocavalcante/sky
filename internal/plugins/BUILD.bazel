@@ -81,6 +81,7 @@ go_test(
     ],
     embed = [":plugins"],
     deps = [
+        "//internal/skyconfig",
         "@com_github_tetratelabs_wazero//:wazero",
     ] + select({
         "@rules_go//go/platform:windows": [
