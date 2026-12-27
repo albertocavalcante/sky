@@ -1,6 +1,7 @@
 package formatter
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -58,6 +59,63 @@ func TestMovedComments(t *testing.T) {
 			}
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("movedComments = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCheckedOutputRejectsReorderedArgs(t *testing.T) {
+	noop := func(out []byte) ([]byte, error) { return out, nil }
+
+	for _, tc := range []struct {
+		name, src, out string
+		kind           filekind.Kind
+		wantErr        bool
+	}{
+		{
+			name:    "reordered keyword args in bzl rejected",
+			src:     "foo(b = first(), a = second())\n",
+			out:     "foo(a = second(), b = first())\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "reordered positional call args in bzl rejected",
+			src:     "foo(first(), second())\n",
+			out:     "foo(second(), first())\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "reordered keyword args in buck bzl rejected",
+			src:     "foo(b = first(), a = second())\n",
+			out:     "foo(a = second(), b = first())\n",
+			kind:    filekind.KindBzlBuck,
+			wantErr: true,
+		},
+		{
+			name:    "reordered keyword args in BUILD accepted",
+			src:     "foo(b = first(), a = second())\n",
+			out:     "foo(a = second(), b = first())\n",
+			kind:    filekind.KindBUILD,
+			wantErr: false,
+		},
+		{
+			name:    "same arg order with quote normalization in bzl accepted",
+			src:     "foo(b = 'x', a = 'y')\n",
+			out:     "foo(b = \"x\", a = \"y\")\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := checkedOutput([]byte(tc.src), []byte(tc.out), "a.bzl", tc.kind, noop)
+			if tc.wantErr {
+				if !errors.Is(err, ErrInvalidFormattedOutput) {
+					t.Fatalf("checkedOutput err = %v, want ErrInvalidFormattedOutput", err)
+				}
+			} else if err != nil {
+				t.Fatalf("checkedOutput unexpected err: %v", err)
 			}
 		})
 	}

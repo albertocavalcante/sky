@@ -59,15 +59,14 @@ func TestVerifyProgram(t *testing.T) {
 	}
 }
 
-// Both engines check the order in plain files. In files of Bazel and Buck2, CST
-// checks it where nothing sorts arguments; the default engine relies on tests.
+// Both engines check call argument order whenever nothing sorts arguments.
 func TestEnginesVerifyOrder(t *testing.T) {
 	src, sorted := []byte("f(b = c(), a = d())\n"), []byte("f(a = d(), b = c())\n")
 	for kind, refused := range map[filekind.Kind]struct{ buildtools, cst bool }{
 		filekind.KindStarlark: {true, true},
-		filekind.KindBzl:      {false, true},
-		filekind.KindBzlBuck:  {false, true},
-		filekind.KindBUCK:     {false, true},
+		filekind.KindBzl:      {true, true},
+		filekind.KindBzlBuck:  {true, true},
+		filekind.KindBUCK:     {true, true},
 		filekind.KindBUILD:    {false, false},
 	} {
 		_, err := checkedOutput(src, sorted, "test", kind, func(out []byte) ([]byte, error) { return out, nil })
