@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Go to Definition** opens a public declaration in the Buck2 prelude
+  when the current file has no local binding or explicit import for it.
+
 - **Go to Definition** follows Buck2 target labels such as `lib//sub:thing`
   to the matching call in the destination cell’s build file.
 

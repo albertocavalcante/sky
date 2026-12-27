@@ -76,9 +76,12 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 
 	s.logger.Printf("definition: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
-	target, _, _ := bindingAt(file, lines, word, p.Position)
+	target, _, occurrence := bindingAt(file, lines, word, p.Position)
 	if target == nil {
-		return nil, nil
+		if occurrence == nil {
+			return nil, nil
+		}
+		return s.implicitDefinition(path, word, snap)
 	}
 	if load, loaded := target.(*build.LoadStmt); loaded {
 		alias, loc, err := s.loadedDefinition(load, word, path, snap)
@@ -94,6 +97,27 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 		target = alias
 	}
 	return []protocol.Location{{Uri: p.TextDocument.Uri, Range: definitionRange(lines, target)}}, nil
+}
+
+// implicitDefinition runs only for an unresolved name. A missing explicit
+// import must never be redirected to an implicit declaration.
+func (s *Server) implicitDefinition(path, word string, snap *definitionSnapshot) (any, error) {
+	provider, ok := s.builtins.(builtins.ImplicitSourceProvider)
+	if !ok || snap.workspace == nil {
+		return nil, nil
+	}
+	roots := snap.workspace.containing(path)
+	if len(roots) == 0 {
+		return nil, nil
+	}
+	root := roots[0]
+	source := provider.ImplicitSource(classify(s.classifier, path).Dialect, root, path, word)
+	if source == "" {
+		return nil, nil
+	}
+	return s.mappedDefinition(root, []string{source}, snap, func(doc *Document, source string) *protocol.Location {
+		return s.openDefinition(doc, source, word)
+	})
 }
 
 // bindingAt returns the range of the identifier at pos even if it has no
