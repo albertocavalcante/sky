@@ -1,8 +1,11 @@
 package lsp
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -187,8 +190,47 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 		diagnostics = append(diagnostics, checkerDiagnosticToLSPIn(lines, d))
 	}
 	diagnostics = append(diagnostics, s.indentationDiagnostics(uri, content)...)
+	sortDiagnostics(diagnostics)
 
 	return diagnostics
+}
+
+func sortDiagnostics(diagnostics []protocol.Diagnostic) {
+	slices.SortFunc(diagnostics, func(a, b protocol.Diagnostic) int {
+		if c := cmp.Compare(a.Range.Start.Line, b.Range.Start.Line); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Range.Start.Character, b.Range.Start.Character); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Range.End.Line, b.Range.End.Line); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Range.End.Character, b.Range.End.Character); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Source, b.Source); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(diagnosticCodeString(a.Code), diagnosticCodeString(b.Code)); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Severity, b.Severity); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Message, b.Message)
+	})
+}
+
+func diagnosticCodeString(code protocol.Or_int32_string) string {
+	switch v := code.Value.(type) {
+	case string:
+		return v
+	case int32:
+		return fmt.Sprintf("%d", v)
+	default:
+		return ""
+	}
 }
 
 // lintBufferContext lints the in-memory document content. Findings for the

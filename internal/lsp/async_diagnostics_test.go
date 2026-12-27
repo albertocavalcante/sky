@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -301,5 +303,38 @@ func TestAsyncDiagnosticsStopsOnConnectionCancellation(t *testing.T) {
 	waitDiagnosticTest(t, done)
 	if got := decodeResponses(t, out.String()); len(got) != 0 {
 		t.Fatalf("publish after connection cancellation: %v", got)
+	}
+}
+
+func TestComputeDiagnosticsOrderDeterministicAndSorted(t *testing.T) {
+	s := NewServer(nil)
+	uri := "file:///ws/defs.bzl"
+	content := strings.Join([]string{
+		`def f(a, b):`,
+		`    x = unknown_two`,
+		`    y = unknown_one`,
+		`    return 1`,
+		`z = unknown_top`,
+	}, "\n") + "\n"
+
+	first := s.computeDiagnostics(context.Background(), uri, content)
+	if len(first) < 3 {
+		t.Fatalf("expected at least 3 diagnostics, got %d: %+v", len(first), first)
+	}
+	for i := 1; i < len(first); i++ {
+		prev, cur := first[i-1], first[i]
+		if cur.Range.Start.Line < prev.Range.Start.Line ||
+			(cur.Range.Start.Line == prev.Range.Start.Line && cur.Range.Start.Character < prev.Range.Start.Character) {
+			t.Fatalf("diagnostics out of position order at %d: %+v before %+v", i, prev, cur)
+		}
+	}
+	for run := range 20 {
+		got := s.computeDiagnostics(context.Background(), uri, content)
+		if len(got) != len(first) {
+			t.Fatalf("run %d: len=%d, want %d", run, len(got), len(first))
+		}
+		if !reflect.DeepEqual(got, first) {
+			t.Fatalf("run %d: got %+v, want %+v", run, got, first)
+		}
 	}
 }
