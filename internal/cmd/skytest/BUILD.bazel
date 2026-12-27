@@ -35,6 +35,7 @@ go_test(
         "run_test.go",
         "selection_test.go",
         "stubs_test.go",
+        "syntax_error_test.go",
         "unreadable_unix_test.go",
     ],
     data = [

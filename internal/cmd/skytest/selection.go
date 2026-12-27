@@ -126,7 +126,7 @@ func allRan(result *tester.RunResult, files []string) bool {
 	for _, f := range files {
 		ran := false
 		for _, fr := range result.Files {
-			if sameFile(fr.Path, f) && readErrorOf(fr) == nil {
+			if sameFile(fr.Path, f) && fileErrorOf(fr) == nil {
 				ran = true
 				break
 			}
