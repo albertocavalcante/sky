@@ -36,6 +36,13 @@ func TestTimeoutKillsGrandchildren(t *testing.T) {
 		errCh <- err
 	}()
 
+	stopAndWait := func() {
+		cancel()
+		if runErr := <-errCh; runErr != nil {
+			t.Logf("command exited after cancel: %v", runErr)
+		}
+	}
+
 	// Wait for the shell to spawn sleep and publish its PID before cancelling,
 	// so slow shell startup on a busy machine cannot beat the timeout.
 	var pid int
@@ -49,8 +56,7 @@ func TestTimeoutKillsGrandchildren(t *testing.T) {
 		case err := <-errCh:
 			t.Fatalf("command exited before writing pid file: %v", err)
 		case <-startDeadline.C:
-			cancel()
-			_ = <-errCh
+			stopAndWait()
 			t.Fatal("timed out waiting for shell to write pid file")
 		case <-ticker.C:
 			data, err := os.ReadFile(pidFile)
@@ -58,14 +64,12 @@ func TestTimeoutKillsGrandchildren(t *testing.T) {
 				if errors.Is(err, os.ErrNotExist) {
 					continue
 				}
-				cancel()
-				_ = <-errCh
+				stopAndWait()
 				t.Fatal(err)
 			}
 			n, err := strconv.Atoi(strings.TrimSpace(string(data)))
 			if err != nil {
-				cancel()
-				_ = <-errCh
+				stopAndWait()
 				t.Fatal(err)
 			}
 			pid = n
