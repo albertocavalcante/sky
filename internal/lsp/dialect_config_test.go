@@ -930,3 +930,107 @@ func TestBuck2ExtensionBuiltins(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectBazelPin(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	for dir, pin := range map[string]string{
+		"old": "8.0.0", "backport": "7.7.0", "new": "9.0.0",
+		"old/nested": "8.9.0", "old/unpinned": "",
+	} {
+		createTestFile(t, base, dir+"/MODULE.bazel", "")
+		if pin != "" {
+			createTestFile(t, base, dir+"/.bazelversion", pin+"\n")
+		}
+	}
+	createTestFile(t, base, "old/cell/.buckconfig", "")
+	createTestFile(t, base, "old/cell/.bazelversion", "9.0.0")
+	createTestFile(t, base, "old/mixed/.buckconfig", "")
+	createTestFile(t, base, "old/mixed/MODULE.bazel", "")
+	createTestFile(t, base, "old/mixed/.bazelversion", "8.9.0")
+	s, _ := projectServer(t)
+	s.rootURI = pathToURI(base)
+	uri := func(name string) string { return pathToURI(filepath.Join(base, name)) }
+	signature := func(path, call string) string {
+		t.Helper()
+		result, err := lspCall(t, s, "textDocument/signatureHelp", protocol.SignatureHelpParams{
+			TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: uri(path)},
+				Position:     protocol.Position{Character: uint32(len(call) + 1)},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if help, _ := result.(*protocol.SignatureHelp); help != nil && len(help.Signatures) > 0 {
+			return help.Signatures[0].Label
+		}
+		return ""
+	}
+	check := func(path, prefix, name string, want bool) {
+		t.Helper()
+		if got := labels(complete(t, s, uri(path), prefix)); slices.Contains(got, name) != want {
+			t.Errorf("%s: completion of %s in %v, want %v", path, name, got, want)
+		}
+		call := name
+		if prefix == "attr." {
+			call = prefix + name
+		}
+		got := hoverAt(t, s, uri(path), call+"()", 0, len(prefix)+1)
+		if strings.Contains(got, name+"(") != want {
+			t.Errorf("%s: hover on %s = %q, want present %v", path, name, got, want)
+		}
+		if got := signature(path, call); strings.Contains(got, name+"(") != want {
+			t.Errorf("%s: signature of %s = %q, want present %v", path, name, got, want)
+		}
+	}
+	check("old/MODULE.bazel", "fl", "flag_alias", false)
+	check("backport/MODULE.bazel", "fl", "flag_alias", true)
+	check("old/unpinned/MODULE.bazel", "fl", "flag_alias", true)
+	check("old/nested/pkg/defs.bzl", "attr.", "label_list_dict", false)
+	check("new/defs.bzl", "attr.", "label_list_dict", true)
+	check("old/cell/defs.bzl", "attr.", "label_list_dict", false)
+	check("old/mixed/defs.bzl", "attr.", "label_list_dict", true)
+	check("old/nested/pkg/defs.bzl", "attr.", "string", true)
+	// Change only the pin on disk. Keep the same open buffer and document version.
+	const path = "old/MODULE.bazel"
+	got := hoverAt(t, s, uri(path), "bazel_dep()", 0, 2)
+	if !strings.Contains(got, "8.0.0") || strings.Contains(got, "string | None") {
+		t.Errorf("hover for 8.0.0 = %q", got)
+	}
+	for _, pin := range []string{"8.0.0", "8.2.0", "8.0.0", "latest"} {
+		createTestFile(t, base, "old/.bazelversion", pin+"\n")
+		if label := signature(path, "bazel_dep"); !strings.Contains(label, "repo_name: string") || strings.Contains(label, "string | None") != (pin != "8.0.0") {
+			t.Errorf("%s: %s", pin, label)
+		}
+	}
+}
+
+func TestProjectPinFallback(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "MODULE.bazel", "")
+	s, _ := projectServer(t)
+	uri := pathToURI(filepath.Join(base, "MODULE.bazel"))
+	check := func() {
+		t.Helper()
+		got := hoverAt(t, s, uri, "flag_alias()", 0, 1)
+		if !strings.Contains(got, "Bazel 9.0.0 snapshot") || strings.Contains(got, "Project pin") || strings.Contains(got, "untrusted") {
+			t.Errorf("fallback hover = %q", got)
+		}
+	}
+	check()
+	for _, pin := range []string{"latest", "8.0.1", "8.0.0\nuntrusted", "8.0.0" + strings.Repeat(" ", 256), "[untrusted](command:run)"} {
+		createTestFile(t, base, ".bazelversion", pin)
+		check()
+	}
+	pin := filepath.Join(base, ".bazelversion")
+	if err := os.Remove(pin); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	createTestFile(t, outside, "pin", "8.0.0")
+	if err := os.Symlink(filepath.Join(outside, "pin"), pin); err == nil {
+		check()
+	}
+}

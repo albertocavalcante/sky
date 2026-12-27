@@ -446,7 +446,7 @@ In a Bazel `.bzl` file, try signature help inside `rule(` or complete
 `attr.` and hover over `attr.label_list_dict`. In `MODULE.bazel`, try
 `bazel_dep(` or `use_extension(`. These hints use the bundled
 [Bazel 9.0.0 API](https://github.com/bazelbuild/bazel/tree/93f38093f8e24875c1d015e67311853756bdb27e/src/main/java/com/google/devtools/build/lib).
-They do not check the project's Bazel version or active flags.
+See [Bazel version hints](#bazel-version-hints) for the three exceptions.
 
 Sky uses the project's dialect choice for shared `.bzl` names. In a mixed
 repository, a [dialect rule](/sky/reference/configuration/#dialect-configuration)
@@ -461,6 +461,38 @@ The kind comes from the last path segment of the document URI, also for
 non-`file:` URIs such as `vscode-vfs://host/pkg/BUILD`. An untitled buffer, or
 any name without a known kind, is formatted as plain Starlark, like `skyfmt`
 reading standard input.
+
+## Bazel version hints
+
+With a saved `.bazelversion` containing `8.9.0` beside `MODULE.bazel`,
+`attr.` in a Bazel extension omits `label_list_dict`. Save `9.0.0` instead
+and request completion again. Hover and signature help follow the same choice
+without a server restart.
+
+Sky starts with the bundled Bazel 9.0.0 snapshot and adjusts three hints
+using [calls tested with these exact releases](https://github.com/albertocavalcante/sky/issues/772#issuecomment-8108444077).
+A dash means the snapshot remains in use because that call was untested.
+
+| Project pin | `flag_alias` | `bazel_dep` accepts `repo_name = None` | `attr.label_list_dict` |
+| --- | --- | --- | --- |
+| 6.6.0 | No | No | No |
+| 7.5.0, 8.0.0, 8.1.1 | No | No | — |
+| 7.6.0, 8.2.0, 8.4.2 | No | Yes | — |
+| 7.7.0, 8.5.0 | Yes | Yes | — |
+| 7.7.3, 8.9.0 | — | — | No |
+| 9.0.0, 10.0.0rc5 (preview) | Yes | Yes | Yes |
+
+Sky first [chooses the dialect](/sky/reference/configuration/#dialect-configuration).
+When Sky can identify a Bazel file with confidence, it looks for the pin
+beside the nearest Bazel project marker.
+A nested project or Buck2 cell stops the search. A version file alone cannot
+claim a shared extension. With no matching project or exact tested pin, including
+`latest`, the editor keeps the snapshot.
+
+This is an editing aid for the file you open. Sky accepts pin files up to
+128 bytes, runs no launcher and ignores environment overrides and build
+flags. A build importing the file may use another release. Diagnostics and
+command-line checks do not use these hints.
 
 ## Tab indentation
 

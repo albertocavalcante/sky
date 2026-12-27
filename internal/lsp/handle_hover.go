@@ -306,13 +306,14 @@ func (s *Server) getBuiltinHover(word string, uri string) string {
 	class := classify(s.classifier, path)
 	dialect, kind := class.Dialect, class.FileKind
 
-	b, err := s.providerFor(uri).Builtins(dialect, kind)
+	provider := s.providerFor(uri)
+	b, err := provider.Builtins(dialect, kind)
 	if err == nil {
 		if hover := formatBuiltinHover(b, word); hover != "" {
 			return hover + dialectNote(path, class)
 		}
 	}
-	if fallback, ok := s.builtins.(builtins.HoverFallback); ok {
+	if fallback, ok := provider.(builtins.HoverFallback); ok {
 		if hover := formatBuiltinHover(fallback.HoverFallback(dialect, kind, word), word); hover != "" {
 			return hover + dialectNote(path, class)
 		}

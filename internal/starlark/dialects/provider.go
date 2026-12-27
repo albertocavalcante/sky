@@ -14,11 +14,18 @@ import (
 
 // NewProvider combines dialect metadata and core documentation.
 func NewProvider() builtins.Provider {
-	return provider{builtins.NewChainProvider(loader.NewProtoProvider(), loader.NewJSONProvider())}
+	return provider{ChainProvider: builtins.NewChainProvider(loader.NewProtoProvider(), loader.NewJSONProvider())}
 }
 
 type provider struct {
 	*builtins.ChainProvider
+	root string
+}
+
+// ForProject returns a copy. Only the embedded data cache is shared.
+func (p provider) ForProject(root string) builtins.Provider {
+	p.root = root
+	return p
 }
 
 // Builtins returns the names a file of the given kind can use.
@@ -151,6 +158,11 @@ func (p provider) withCore(kind filekind.Kind) (builtins.Builtins, error) {
 			result.Globals = append(result.Globals, g)
 		}
 	}
+	// Apply release differences last so the predeclared names above cannot
+	// restore a function that the project pin excludes.
+	if kind == filekind.KindMODULE {
+		p.bazelPin().adjustModule(&result)
+	}
 	return result, nil
 }
 
@@ -260,6 +272,7 @@ func (p provider) Modules(dialect string, kind filekind.Kind) []builtins.TypeDef
 		source, _ := p.ChainProvider.Builtins("bazel", kind)
 		for _, t := range source.Types {
 			if t.Name == "attr" {
+				p.bazelPin().adjustAttr(&t)
 				modules = append(modules, t)
 			}
 		}

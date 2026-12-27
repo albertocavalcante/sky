@@ -48,8 +48,19 @@ func (s *Server) definedDialect(path string) (definedDialect, bool) {
 
 // providerFor returns the provider of the names in a document.
 func (s *Server) providerFor(uri string) builtins.Provider {
-	if d, ok := s.definedDialect(uriToPath(uri)); ok {
+	path := uriToPath(uri)
+	if d, ok := s.definedDialect(path); ok {
 		return d
+	}
+	p, ok := s.builtins.(builtins.ProjectProvider)
+	if !ok || s.dialects == nil || !strings.HasPrefix(uri, "file://") {
+		return s.builtins
+	}
+	class := classify(s.classifier, path)
+	if class.Ownership == "decided" {
+		if root := s.dialects.markers.ProjectRoot(path, class.Dialect); root != "" {
+			return p.ForProject(root)
+		}
 	}
 	return s.builtins
 }

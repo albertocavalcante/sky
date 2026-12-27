@@ -21,6 +21,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Better
 
+- **The editor** reads a project's saved `.bazelversion` to adjust hints for
+  `flag_alias`, `bazel_dep(repo_name = …)` and `attr.label_list_dict` on
+  [selected releases](https://albertocavalcante.github.io/sky/lsp/#bazel-version-hints).
 - **Dialect selection** is easier to check in mixed projects. Hover over a
   builtin in a `.bzl` or `BUILD` file to see why Sky chose Bazel or Buck2.
   The JSON reports of `skycheck` and `skylint` now include `kind` and `ownership`.
