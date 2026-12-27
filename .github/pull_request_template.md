@@ -19,7 +19,7 @@
 
 ## Review
 
-<!-- Tier (A, B or C). For tier A: reviewed head SHA and where the independent review is posted. -->
+<!-- For large or higher-risk changes: who reviewed which head SHA. -->
 
 ## Risk
 

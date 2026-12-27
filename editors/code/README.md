@@ -70,9 +70,15 @@ pnpm run build
 # Watch mode
 pnpm run watch
 
+# Checks to run before a pull request
+pnpm run typecheck && pnpm run lint && pnpm run format:check
+
 # Launch Extension Development Host
 # Press F5 in VS Code
 ```
+
+List files copied from other projects in `scripts/notices.mts`, so that the package keeps their
+licence texts.
 
 ## License
 
