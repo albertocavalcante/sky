@@ -1,0 +1,16 @@
+dialect(
+    format = 1,
+    name = "tilt",
+    extends = "starlark",
+    files = ["Tiltfile", "*.tilt"],
+    syntax = ["set", "while", "top_level_control", "global_reassign", "recursion"],
+)
+
+def docker_build(ref: str, context: str, dockerfile: str = ""):
+    """Build a container image for local development."""
+
+def k8s_yaml(yaml: str | list[str]):
+    """Register Kubernetes manifests with Tilt."""
+
+def local_resource(name: str, cmd: str = "", deps: list[str] = []):
+    """Run a local command whenever its dependencies change."""

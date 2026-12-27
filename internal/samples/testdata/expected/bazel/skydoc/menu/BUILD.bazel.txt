@@ -1,0 +1,22 @@
+$ skydoc menu/BUILD.bazel
+# BUILD.bazel
+
+## Contents
+
+### Functions
+
+- [`price`](#price)
+
+---
+
+## Functions
+
+### `price`
+
+```python
+def price(dish)
+```
+
+---
+
+[exit code 0]

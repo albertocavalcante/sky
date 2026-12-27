@@ -1,0 +1,61 @@
+$ skydoc pricing.star
+# pricing.star
+
+Prices of a ferry, in plain Starlark for a host that is written in Go.
+
+## Contents
+
+### Functions
+
+- [`discount`](#discount)
+- [`price`](#price)
+- [`table`](#table)
+
+### Variables
+
+- `BASE`
+- `tickets`
+
+---
+
+## Functions
+
+### `discount`
+
+```python
+def discount(age, member=False)
+```
+
+---
+
+### `price`
+
+```python
+def price(kind, age, member=False, *extras, **options)
+```
+
+---
+
+### `table`
+
+```python
+def table(ages)
+```
+
+---
+
+## Variables
+
+### `BASE`
+
+```python
+BASE = {"car": 1200, "bike": 300, "foot": 150}
+```
+
+### `tickets`
+
+```python
+tickets = table([4, 12, 40])
+```
+
+[exit code 0]

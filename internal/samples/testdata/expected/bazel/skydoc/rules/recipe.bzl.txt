@@ -1,0 +1,59 @@
+$ skydoc rules/recipe.bzl
+# recipe.bzl
+
+Rules for recipes and the cards that are printed from them.
+
+## Contents
+
+### Functions
+
+- [`scaled`](#scaled)
+
+### Variables
+
+- `RecipeInfo`
+- `recipe_library`
+- `recipe_card`
+
+---
+
+## Functions
+
+### `scaled`
+
+```python
+def scaled(amounts, unit="g")
+```
+
+Returns the amounts in grams.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `amounts` | *No description* |
+| `unit` | *No description* (default: `"g"`) |
+
+---
+
+## Variables
+
+### `RecipeInfo`
+
+```python
+RecipeInfo = provider(doc="Recipes and all that they build o...
+```
+
+### `recipe_library`
+
+```python
+recipe_library = rule(implementation=_recipe_library_impl, attrs...
+```
+
+### `recipe_card`
+
+```python
+recipe_card = rule(implementation=_recipe_card_impl, attrs={"...
+```
+
+[exit code 0]

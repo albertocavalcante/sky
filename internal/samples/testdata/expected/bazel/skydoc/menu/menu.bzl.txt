@@ -1,0 +1,32 @@
+$ skydoc menu/menu.bzl
+# menu.bzl
+
+## Contents
+
+### Functions
+
+- [`menu`](#menu)
+
+---
+
+## Functions
+
+### `menu`
+
+```python
+def menu(name, dishes, prices={})
+```
+
+Makes a menu.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `name` | *No description* |
+| `dishes` | *No description* |
+| `prices` | *No description* (default: `{}`) |
+
+---
+
+[exit code 0]

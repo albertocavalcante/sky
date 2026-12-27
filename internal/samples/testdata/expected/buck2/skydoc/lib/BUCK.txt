@@ -1,0 +1,22 @@
+$ skydoc lib/BUCK
+# BUCK
+
+## Contents
+
+### Functions
+
+- [`helper`](#helper)
+
+---
+
+## Functions
+
+### `helper`
+
+```python
+def helper(name)
+```
+
+---
+
+[exit code 0]

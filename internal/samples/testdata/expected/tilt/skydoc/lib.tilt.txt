@@ -1,0 +1,36 @@
+$ skydoc lib.tilt
+# lib.tilt
+
+Helpers shared by the Tilt sample workspace.
+
+## Contents
+
+### Functions
+
+- [`service_name`](#service_name)
+
+---
+
+## Functions
+
+### `service_name`
+
+```python
+def service_name(env)
+```
+
+Build the service image name for an environment.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `env` | Target environment label. |
+
+**Returns:**
+
+Formatted image reference string.
+
+---
+
+[exit code 0]

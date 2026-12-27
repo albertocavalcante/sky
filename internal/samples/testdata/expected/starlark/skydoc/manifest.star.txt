@@ -1,0 +1,52 @@
+$ skydoc manifest.star
+# manifest.star
+
+Tabs and bytes, as some Go hosts use them.
+
+## Contents
+
+### Functions
+
+- [`header`](#header)
+- [`pack`](#pack)
+
+### Variables
+
+- `MAGIC`
+- `manifest`
+
+---
+
+## Functions
+
+### `header`
+
+```python
+def header(version)
+```
+
+---
+
+### `pack`
+
+```python
+def pack(rows)
+```
+
+---
+
+## Variables
+
+### `MAGIC`
+
+```python
+MAGIC = b"FERRY\x00\x01"
+```
+
+### `manifest`
+
+```python
+manifest = pack([("car", 40, 1400), ("foot", 4, 0)])
+```
+
+[exit code 0]

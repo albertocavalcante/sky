@@ -1,0 +1,164 @@
+{
+  "completion": [
+    "len"
+  ],
+  "definition": [
+    {
+      "uri": "file:///workspace/menu/menu.bzl",
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 4
+        },
+        "end": {
+          "line": 4,
+          "character": 10
+        }
+      }
+    }
+  ],
+  "file": "menu/menu.bzl",
+  "hover": {
+    "contents": {
+      "kind": "markdown",
+      "value": "```python\ndef _total(dishes)\n```\n\n"
+    },
+    "range": {
+      "start": {
+        "line": 4,
+        "character": 4
+      },
+      "end": {
+        "line": 4,
+        "character": 10
+      }
+    }
+  },
+  "links": [
+    {
+      "range": {
+        "start": {
+          "line": 1,
+          "character": 5
+        },
+        "end": {
+          "line": 1,
+          "character": 25
+        }
+      },
+      "target": "file:///workspace/rules/recipe.bzl"
+    },
+    {
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 5
+        },
+        "end": {
+          "line": 2,
+          "character": 24
+        }
+      },
+      "target": "file:///workspace/rules/units.bzl"
+    }
+  ],
+  "rename": {
+    "changes": {
+      "file:///workspace/menu/menu.bzl": [
+        {
+          "range": {
+            "start": {
+              "line": 5,
+              "character": 4
+            },
+            "end": {
+              "line": 5,
+              "character": 9
+            }
+          },
+          "newText": "count_renamed"
+        },
+        {
+          "range": {
+            "start": {
+              "line": 9,
+              "character": 12
+            },
+            "end": {
+              "line": 9,
+              "character": 17
+            }
+          },
+          "newText": "count_renamed"
+        },
+        {
+          "range": {
+            "start": {
+              "line": 11,
+              "character": 11
+            },
+            "end": {
+              "line": 11,
+              "character": 16
+            }
+          },
+          "newText": "count_renamed"
+        }
+      ]
+    }
+  },
+  "rename_sym": "count",
+  "symbol": "_total",
+  "symbols": [
+    {
+      "name": "_total",
+      "detail": "def _total(dishes)",
+      "kind": 12,
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 0
+        },
+        "end": {
+          "line": 12,
+          "character": 17
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 4,
+          "character": 4
+        },
+        "end": {
+          "line": 4,
+          "character": 10
+        }
+      }
+    },
+    {
+      "name": "menu",
+      "detail": "def menu(name, dishes, prices)",
+      "kind": 12,
+      "range": {
+        "start": {
+          "line": 14,
+          "character": 0
+        },
+        "end": {
+          "line": 18,
+          "character": 69
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 14,
+          "character": 4
+        },
+        "end": {
+          "line": 14,
+          "character": 8
+        }
+      }
+    }
+  ]
+}

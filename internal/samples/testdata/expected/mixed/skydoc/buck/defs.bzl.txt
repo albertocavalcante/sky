@@ -1,0 +1,36 @@
+$ skydoc buck/defs.bzl
+# defs.bzl
+
+Buck2 only: the types here are an extension that Bazel reads in another way.
+
+## Contents
+
+### Functions
+
+- [`lamp_library`](#lamp_library)
+
+### Variables
+
+- `COLORS`
+
+---
+
+## Functions
+
+### `lamp_library`
+
+```python
+def lamp_library(name: str, srcs: list[str], copts: list[str] = [], color: str | None = None, **kwargs) -> None
+```
+
+---
+
+## Variables
+
+### `COLORS`
+
+```python
+COLORS = COLORS + ["green"]
+```
+
+[exit code 0]

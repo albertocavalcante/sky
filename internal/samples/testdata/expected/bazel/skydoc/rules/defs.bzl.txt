@@ -1,0 +1,54 @@
+$ skydoc rules/defs.bzl
+# defs.bzl
+
+Macros for the bakery.
+
+## Contents
+
+### Functions
+
+- [`holiday_card`](#holiday_card)
+- [`seasonal_cards`](#seasonal_cards)
+
+---
+
+## Functions
+
+### `holiday_card`
+
+```python
+def holiday_card(name, **kwargs)
+```
+
+Makes a card for one holiday.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `name` | name of the card |
+| `**kwargs` | passed to the card |
+
+---
+
+### `seasonal_cards`
+
+```python
+def seasonal_cards(name, months, recipes, title=None, **kwargs)
+```
+
+Makes one card for each month.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `name` | the prefix of all cards |
+| `months` | two digits for each month |
+| `recipes` | the libraries to print |
+| `title` | printed at the top (default: `None`) |
+| `**kwargs` | passed to each card |
+
+---
+
+[exit code 0]

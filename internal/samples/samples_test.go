@@ -9,12 +9,15 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"maps"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -26,10 +29,15 @@ import (
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/cmd/skycheck"
+	"github.com/albertocavalcante/sky/internal/cmd/skydoc"
 	"github.com/albertocavalcante/sky/internal/cmd/skyfmt"
 	"github.com/albertocavalcante/sky/internal/cmd/skylint"
+	"github.com/albertocavalcante/sky/internal/cmd/skyquery"
 	"github.com/albertocavalcante/sky/internal/diffutil"
+	"github.com/albertocavalcante/sky/internal/lsp"
+	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
@@ -38,11 +46,13 @@ var record = flag.Bool("record", false, "write the output of the tools to testda
 // tree has the content of files by their path with slashes.
 type tree map[string]string
 
+var workspaces = []string{"bazel", "buck2", "mixed", "tilt", "copybara", "starlark"}
+
 func TestSamples(t *testing.T) {
 	if *record && os.Getenv("CI") != "" {
 		t.Fatal("CI compares, it does not record")
 	}
-	for _, name := range []string{"bazel", "buck2", "mixed", "starlark"} {
+	for _, name := range workspaces {
 		t.Run(name, func(t *testing.T) {
 			version := buildtoolsVersion(t)
 			project := read(t, filepath.Join("testdata", "workspaces", name))
@@ -50,7 +60,7 @@ func TestSamples(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := run(t, project, version)
+			got := run(t, name, project, version)
 			if *record {
 				if err := os.RemoveAll(expected); err != nil {
 					t.Fatal(err)
@@ -64,17 +74,25 @@ func TestSamples(t *testing.T) {
 }
 
 // run returns the output of the tools for a project.
-func run(t *testing.T, project tree, version string) tree {
+func run(t *testing.T, workspace string, project tree, version string) tree {
 	dir := isolated(t)
 	write(t, dir, project, "")
 	t.Chdir(dir)
 	got := tree{
-		"skycheck": command(project, "skycheck", skycheck.RunWithIO, "."),
-		"skylint":  command(project, "skylint", skylint.RunWithIO, "."),
-		"skyfmt":   command(project, "skyfmt", skyfmt.RunWithIO, "-w", "."),
+		"skycheck": command(dir, project, "skycheck", skycheck.RunWithIO, "."),
+		"skylint":  command(dir, project, "skylint", skylint.RunWithIO, "."),
+		"skyquery": command(dir, project, "skyquery", skyquery.RunWithIO, "--keep_going", "defs(.)") + "\n" +
+			command(dir, project, "skyquery", skyquery.RunWithIO, "--keep_going", "loads(.)"),
+		"skyls.json": runLSP(t, dir, workspace, project),
+		"skyfmt":     command(dir, project, "skyfmt", skyfmt.RunWithIO, "-w", "."),
+	}
+	for _, name := range slices.Sorted(maps.Keys(project)) {
+		if isDocSource(name, project[name]) {
+			got["skydoc/"+name] = command(dir, project, "skydoc", skydoc.RunWithIO, name)
+		}
 	}
 	formatted := read(t, dir)
-	command(project, "skyfmt", skyfmt.RunWithIO, "-w", ".")
+	command(dir, project, "skyfmt", skyfmt.RunWithIO, "-w", ".")
 	if !maps.Equal(formatted, read(t, dir)) {
 		t.Error("a second run of skyfmt changes files again")
 	}
@@ -100,7 +118,7 @@ func run(t *testing.T, project tree, version string) tree {
 
 // Reports in SARIF are shared, so no message in them may tell where the project is.
 func TestReportsDoNotTellThePath(t *testing.T) {
-	for _, name := range []string{"bazel", "buck2", "mixed", "starlark"} {
+	for _, name := range workspaces {
 		project := read(t, filepath.Join("testdata", "workspaces", name))
 		dir := isolated(t)
 		write(t, dir, project, "")
@@ -153,7 +171,7 @@ func checkNotSkipped(t *testing.T, dir string, project, formatted tree) {
 		}
 	}
 	write(t, dir, untidy, "")
-	text := command(project, "skyfmt", skyfmt.RunWithIO, "-w", ".")
+	text := command(dir, project, "skyfmt", skyfmt.RunWithIO, "-w", ".")
 	now := read(t, dir)
 	for name := range untidy {
 		if now[name] != formatted[name] && !strings.Contains(text, "skyfmt: "+name+":") {
@@ -163,16 +181,185 @@ func checkNotSkipped(t *testing.T, dir string, project, formatted tree) {
 }
 
 func isConfig(name string) bool {
-	return path.Base(name) == ".buckconfig" || path.Base(name) == "sky.toml"
+	return path.Base(name) == ".buckconfig" || path.Base(name) == "sky.toml" || strings.HasSuffix(name, ".pyi")
+}
+
+func isDocSource(name, content string) bool {
+	if isConfig(name) || strings.Contains(path.Base(name), "broken") {
+		return false
+	}
+	return strings.Contains(content, "\ndef ") || strings.HasPrefix(content, "def ")
+}
+
+type lspProbe struct {
+	file       string
+	symbol     string // identifier to hover and jump-to-definition
+	rename     string // local/private identifier to rename
+	completion string // prefix to complete (cursor right after prefix)
+}
+
+var workspaceLSPProbes = map[string]lspProbe{
+	"bazel":    {file: "menu/menu.bzl", symbol: "_total", rename: "count", completion: "len"},
+	"buck2":    {file: "lib/moon.bzl", symbol: "DAYS", rename: "index", completion: "len"},
+	"mixed":    {file: "app/beam.bzl", symbol: "beam_sources", rename: "sources", completion: "len"},
+	"tilt":     {file: "Tiltfile", symbol: "service_name", rename: "_image", completion: "docker_"},
+	"copybara": {file: "copy.bara.sky", symbol: "default_author", rename: "_author", completion: "new_"},
+	"starlark": {file: "pricing.star", symbol: "discount", rename: "total", completion: "len"},
+}
+
+func runLSP(t *testing.T, dir, workspace string, project tree) string {
+	t.Helper()
+	probe, ok := workspaceLSPProbes[workspace]
+	if !ok {
+		t.Fatalf("missing LSP probe for workspace %q", workspace)
+	}
+	content, ok := project[probe.file]
+	if !ok {
+		t.Fatalf("workspace %q missing probe file %q", workspace, probe.file)
+	}
+	rootURI := (&url.URL{Scheme: "file", Path: filepath.ToSlash(dir)}).String()
+	docURI := rootURI + "/" + probe.file
+
+	srv := lsp.NewServerWithDialectAndLogger(nil, nil, dialects.NewProvider(), log.New(io.Discard, "", 0))
+	ctx := context.Background()
+	call := func(method string, params any) any {
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatalf("%s marshal: %v", method, err)
+		}
+		res, err := srv.Handle(ctx, &lsp.Request{Method: method, Params: raw})
+		if err != nil {
+			t.Fatalf("%s(%s): %v", workspace, method, err)
+		}
+		return res
+	}
+	notify := func(method string, params any) {
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatalf("%s marshal: %v", method, err)
+		}
+		if _, err := srv.Handle(ctx, &lsp.Request{Method: method, Params: raw}); err != nil {
+			t.Fatalf("%s(%s): %v", workspace, method, err)
+		}
+	}
+
+	call("initialize", map[string]any{
+		"workspaceFolders": []map[string]any{{"uri": rootURI, "name": workspace}},
+	})
+	notify("initialized", map[string]any{})
+	notify("textDocument/didOpen", map[string]any{
+		"textDocument": map[string]any{
+			"uri":        docURI,
+			"languageId": "starlark",
+			"version":    1,
+			"text":       content,
+		},
+	})
+
+	line, col := findIdentifier(t, content, probe.symbol)
+	pos := map[string]any{"line": line, "character": col}
+	renameLine, renameCol := findIdentifier(t, content, probe.rename)
+	renamePos := map[string]any{"line": renameLine, "character": renameCol}
+	td := map[string]any{"uri": docURI}
+
+	symbolsRes := call("textDocument/documentSymbol", map[string]any{"textDocument": td})
+	linksRes := call("textDocument/documentLink", map[string]any{"textDocument": td})
+	hoverRes := call("textDocument/hover", map[string]any{"textDocument": td, "position": pos})
+	defRes := call("textDocument/definition", map[string]any{"textDocument": td, "position": pos})
+	renameRes := call("textDocument/rename", map[string]any{
+		"textDocument": td,
+		"position":     renamePos,
+		"newName":      probe.rename + "_renamed",
+	})
+
+	// Request completion at the end of a fresh line containing probe.completion.
+	compContent := content + "\n" + probe.completion
+	compLine := uint32(strings.Count(content, "\n") + 1)
+	compCol := uint32(len(probe.completion))
+	notify("textDocument/didChange", map[string]any{
+		"textDocument":   map[string]any{"uri": docURI, "version": 2},
+		"contentChanges": []map[string]any{{"text": compContent}},
+	})
+	compRes := call("textDocument/completion", map[string]any{
+		"textDocument": td,
+		"position":     map[string]any{"line": compLine, "character": compCol},
+	})
+	var compLabels []string
+	if list, ok := compRes.(*protocol.CompletionList); ok && list != nil {
+		for _, item := range list.Items {
+			if strings.HasPrefix(item.Label, probe.completion) {
+				compLabels = append(compLabels, item.Label)
+			}
+		}
+		slices.Sort(compLabels)
+	}
+
+	out := map[string]any{
+		"file":       probe.file,
+		"symbol":     probe.symbol,
+		"rename_sym": probe.rename,
+		"symbols":    symbolsRes,
+		"links":      linksRes,
+		"hover":      hoverRes,
+		"definition": defRes,
+		"completion": compLabels,
+		"rename":     renameRes,
+	}
+	raw, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(raw), rootURI, "file:///workspace")
+	text = strings.ReplaceAll(text, filepath.ToSlash(dir), "/workspace")
+	return text + "\n"
+}
+
+func findIdentifier(t *testing.T, content, ident string) (uint32, uint32) {
+	t.Helper()
+	isIdent := func(b byte) bool {
+		return b == '_' || ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z') || ('0' <= b && b <= '9')
+	}
+	lines := strings.Split(content, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "\"\"\"") {
+			continue
+		}
+		for pos := len(line); pos >= 0; {
+			idx := strings.LastIndex(line[:pos], ident)
+			if idx < 0 {
+				break
+			}
+			beforeOK := idx == 0 || !isIdent(line[idx-1])
+			afterIdx := idx + len(ident)
+			afterOK := afterIdx == len(line) || !isIdent(line[afterIdx])
+			if beforeOK && afterOK {
+				return uint32(i), uint32(idx)
+			}
+			pos = idx
+		}
+	}
+	t.Fatalf("identifier %q not found in content:\n%s", ident, content)
+	return 0, 0
 }
 
 type tool func(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 
-// command returns what a user sees in the terminal, with slashes in the paths.
-func command(project tree, name string, run tool, args ...string) string {
+// command returns what a user sees in the terminal, with slashes in the paths
+// and temporary workspace prefixes stripped so output is machine-independent.
+func command(dir string, project tree, name string, run tool, args ...string) string {
 	var out bytes.Buffer
 	code := run(context.Background(), args, strings.NewReader(""), &out, &out)
 	text := out.String()
+	// Strip temp workspace root (both native and slash forms) before normalizing
+	// relative file paths.
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != dir {
+		text = strings.ReplaceAll(text, resolved+string(filepath.Separator), "")
+		text = strings.ReplaceAll(text, filepath.ToSlash(resolved)+"/", "")
+	}
+	text = strings.ReplaceAll(text, dir+string(filepath.Separator), "")
+	text = strings.ReplaceAll(text, filepath.ToSlash(dir)+"/", "")
 	longestFirst := func(a, b string) int { return cmp.Compare(len(b), len(a)) }
 	for _, file := range slices.SortedFunc(maps.Keys(project), longestFirst) {
 		text = strings.ReplaceAll(text, filepath.FromSlash(file), file)

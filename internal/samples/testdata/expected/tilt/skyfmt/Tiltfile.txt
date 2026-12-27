@@ -1,0 +1,6 @@
+load("./lib.tilt", "service_name")
+
+_image = service_name("dev")
+docker_build(_image, ".")
+k8s_yaml(["k8s/deploy.yaml"])
+local_resource("lint", cmd = "echo ok", deps = ["lib.tilt"])

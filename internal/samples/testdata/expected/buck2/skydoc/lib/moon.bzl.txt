@@ -1,0 +1,72 @@
+$ skydoc lib/moon.bzl
+# moon.bzl
+
+The phases of the moon.
+
+## Contents
+
+### Functions
+
+- [`phase`](#phase)
+
+### Variables
+
+- `MoonInfo`
+- `PHASES`
+- `DAYS`
+- `Tide`
+- `Level`
+
+---
+
+## Functions
+
+### `phase`
+
+```python
+def phase(day: int) -> str
+```
+
+Returns the phase on a day.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `day` | *No description* |
+
+---
+
+## Variables
+
+### `MoonInfo`
+
+```python
+MoonInfo = provider(fields=["phases"])
+```
+
+### `PHASES`
+
+```python
+PHASES = PHASES + ["waning"]
+```
+
+### `DAYS`
+
+```python
+DAYS = 29 if len(PHASES) < 4 else (30)
+```
+
+### `Tide`
+
+```python
+Tide = record(station=str, height=field(float, default...
+```
+
+### `Level`
+
+```python
+Level = enum("low", "high")
+```
+
+[exit code 0]

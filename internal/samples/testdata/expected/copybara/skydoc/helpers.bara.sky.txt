@@ -1,0 +1,30 @@
+$ skydoc helpers.bara.sky
+# helpers.bara.sky
+
+Shared helpers for the Copybara sample workspace.
+
+## Contents
+
+### Functions
+
+- [`default_author`](#default_author)
+
+---
+
+## Functions
+
+### `default_author`
+
+```python
+def default_author()
+```
+
+Return the default workflow author identity.
+
+**Returns:**
+
+Author value created via new_author.
+
+---
+
+[exit code 0]
