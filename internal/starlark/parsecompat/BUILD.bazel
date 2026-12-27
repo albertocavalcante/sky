@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "parsecompat",
     srcs = [
+        "extensions.go",
         "parse.go",
         "parsecompat.go",
     ],
@@ -12,6 +13,7 @@ go_library(
         "//internal/starlark/annotation",
         "//internal/starlark/fstring",
         "@com_github_albertocavalcante_starlark_cst_go//lexer",
+        "@com_github_albertocavalcante_starlark_cst_go//parser",
         "@com_github_albertocavalcante_starlark_cst_go//syntax",
         "@com_github_bazel_contrib_buildtools_v10//build",
         "@net_starlark_go//syntax",
@@ -21,10 +23,15 @@ go_library(
 go_test(
     name = "parsecompat_test",
     srcs = [
+        "extensions_test.go",
         "fstring_test.go",
         "parse_test.go",
         "parsecompat_test.go",
     ],
     embed = [":parsecompat"],
-    deps = ["@com_github_bazel_contrib_buildtools_v10//build"],
+    deps = [
+        "@com_github_albertocavalcante_starlark_cst_go//parser",
+        "@com_github_albertocavalcante_starlark_cst_go//syntax",
+        "@com_github_bazel_contrib_buildtools_v10//build",
+    ],
 )
