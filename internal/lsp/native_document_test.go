@@ -142,7 +142,14 @@ func TestNativeDocumentShadow(t *testing.T) {
 	if got := nativeJump(t, s, path, use, 0, 5); got != "" {
 		t.Errorf("unreadable prelude: %q", got)
 	}
-	for _, text := range []string{"def len(xs): pass\n", "def len(", "len = 1\nlen = 2\n", "load(\":missing.bzl\", \"len\")\n"} {
+	for _, text := range []string{
+		"def len(xs): pass\n",
+		"def len(",
+		"len = 1\nlen = 2\n",
+		"load(\":missing.bzl\", \"len\")\n",
+		"def _custom(xs): return 7\nload_symbols({\"len\": _custom})\n",
+		"_export = load_symbols\n_export(exports)\n",
+	} {
 		openDoc(s, pathToURI(prelude), text)
 		got := nativeJump(t, s, path, use, 0, 5)
 		if strings.Contains(text, "pass") && got != pathToURI(prelude) || got == nativeLen {
@@ -191,6 +198,7 @@ func (syntheticNative) NativeCatalog() (string, []builtins.Signature) {
 	}
 }
 
+func (syntheticNative) DynamicExporter() string                                      { return "" }
 func (syntheticNative) UsesNativeCatalog(string, filekind.Kind) bool                 { return true }
 func (syntheticNative) ImplicitSource(string, string, string, string) (string, bool) { return "", true }
 

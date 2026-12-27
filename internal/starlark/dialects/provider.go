@@ -174,6 +174,8 @@ func (provider) UsesNativeCatalog(dialect string, kind filekind.Kind) bool {
 	return strings.EqualFold(dialect, "buck2") && (kind == filekind.KindBUCK || kind == filekind.KindBzl || kind == filekind.KindBzlBuck)
 }
 
+func (provider) DynamicExporter() string { return "load_symbols" }
+
 func (p provider) NativeCatalog() (string, []builtins.Signature) {
 	core, err := p.buck2Core()
 	if err != nil {

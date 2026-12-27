@@ -405,6 +405,9 @@ type ImplicitSourceProvider interface {
 // document URI carries no workspace or invocation identity.
 type NativeProvider interface {
 	NativeCatalog() (origin string, functions []Signature)
+	// DynamicExporter names the function that can add exports that are
+	// invisible to a declaration scan. Return "" if there is none.
+	DynamicExporter() string
 	UsesNativeCatalog(dialect string, kind filekind.Kind) bool
 }
 

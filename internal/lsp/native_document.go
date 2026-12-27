@@ -5,8 +5,11 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/bazel-contrib/buildtools/v10/build"
+
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 )
 
 var nativeURI = regexp.MustCompile(`^starlark:/native/[a-zA-Z_][a-zA-Z0-9_]*\.bzl$`)
@@ -56,7 +59,7 @@ func (s *Server) nativeContents(raw json.RawMessage) (any, error) {
 	return result, nil
 }
 
-func (s *Server) nativeDefinition(doc *Document, word string) *protocol.Location {
+func (s *Server) nativeDefinition(doc *Document, word string, source *build.File) *protocol.Location {
 	uri := nativePath(word)
 	if _, ok := s.nativeDocuments[uri]; !ok {
 		return nil
@@ -68,6 +71,19 @@ func (s *Server) nativeDefinition(doc *Document, word string) *protocol.Location
 	dialect, kind := s.getDialectAndKind(doc.URI)
 	if !p.UsesNativeCatalog(dialect, kind) {
 		return nil
+	}
+	// Even an alias of the exporter can install a shadowing definition.
+	// A declaration scan cannot determine the keys of a computed map.
+	if exporter := p.DynamicExporter(); source != nil && exporter != "" {
+		dynamic := false
+		treewalk.Walk(source, func(node build.Expr, _ []build.Expr) {
+			if id, ok := node.(*build.Ident); ok && id.Name == exporter {
+				dynamic = true
+			}
+		})
+		if dynamic {
+			return nil
+		}
 	}
 	return &protocol.Location{Uri: uri}
 }

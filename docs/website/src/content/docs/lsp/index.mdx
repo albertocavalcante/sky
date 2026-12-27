@@ -349,7 +349,8 @@ core functions it uses for hover. It does not run Buck2 or fetch source code.
 
 Local bindings, imports and prelude definitions take priority. Sky needs
 a local cell configuration it can resolve. If a configured prelude is
-external, unreadable or ambiguous, Sky skips the builtin jump.
+external, unreadable, ambiguous or uses `load_symbols` to generate exports,
+Sky skips the builtin jump.
 
 Other clients can set `initializationOptions.starlarkFileContents` to
 `true` when they can open read-only `starlark:` documents. Look for
