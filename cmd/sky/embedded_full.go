@@ -9,6 +9,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/ci"
 	"github.com/albertocavalcante/sky/internal/cmd/skycheck"
 	"github.com/albertocavalcante/sky/internal/cmd/skycov"
+	"github.com/albertocavalcante/sky/internal/cmd/skydap"
 	"github.com/albertocavalcante/sky/internal/cmd/skydoc"
 	"github.com/albertocavalcante/sky/internal/cmd/skyfmt"
 	"github.com/albertocavalcante/sky/internal/cmd/skylint"
@@ -34,6 +35,7 @@ func init() {
 		"cov":   skycov.RunWithIO,
 		"ci":    ciTool,
 		"ls":    skyls.RunWithIO,
+		"dap":   skydap.RunWithIO,
 
 		// Full binary names for direct access
 		"skyfmt":   skyfmt.RunWithIO,
@@ -46,5 +48,6 @@ func init() {
 		"skycov":   skycov.RunWithIO,
 		"sky-ci":   ciTool,
 		"skyls":    skyls.RunWithIO,
+		"skydap":   skydap.RunWithIO,
 	}
 }
