@@ -36,3 +36,20 @@ func TestWatchedFileReplacedByFIFO(t *testing.T) {
 		t.Fatal("waiting for a FIFO writer")
 	}
 }
+
+func TestLoadModuleRefusesFIFO(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "defs.bzl")
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A second descriptor lets even a regressed blocking reader return.
+	f, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := checkModuleFile(root, path); err == nil {
+		t.Error("a pipe is not a module destination")
+	}
+}

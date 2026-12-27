@@ -210,7 +210,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 |--------|---------|
 | `textDocument/hover` | Functions, globals and local bindings in the current file, builtins and dialect names |
 | `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters and loaded names. A name is offered once, as the innermost binding |
-| `textDocument/definition` | Same-file bindings and resolvable loaded symbols within the workspace |
+| `textDocument/definition` | Same-file bindings, loaded symbols and [local load paths](#workspace-folders) within the workspace |
 | `textDocument/documentSymbol` | Functions and top-level assignments |
 | `textDocument/formatting` | Full document formatting |
 | `textDocument/foldingRange` | Full |
@@ -224,6 +224,12 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | `workspace/symbol` | Search declarations in indexed workspace files (see [Workspace folders](#workspace-folders)). An empty query lists the first 1000 |
 
 ### Workspace folders
+
+In `load(":defs.bzl", "emit")`, use **Go to Definition** on the path to open
+the start of `defs.bzl`. Use it on a call to `emit` to jump to the declaration.
+The path works even while the loaded file has syntax errors. Sky follows a
+unique open buffer or a readable local file in the workspace. It skips
+unresolved external repositories and cells.
 
 skyls indexes the Starlark files of every folder that the client lists in
 `workspaceFolders`, or of `rootUri` when there is no list. It skips hidden

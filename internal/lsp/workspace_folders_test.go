@@ -515,3 +515,36 @@ func TestWorkspaceWithUnreadableDirectory(t *testing.T) {
 		t.Errorf("rename = %v, %v once the directory is readable", got, err)
 	}
 }
+
+func TestLoadModuleNestedBuffer(t *testing.T) {
+	root := t.TempDir()
+	createTestFile(t, root, "defs.bzl", "outer = 1\n")
+	createTestFile(t, root, "sub/main.star", "")
+	uri := func(name string) string { return pathToURI(filepath.Join(root, name)) }
+	s := openFolders(t, uri("."), uri("sub"))
+	caller := uri("sub/main.star")
+	openDoc(s, caller, "load(\"//defs.bzl\", \"x\")\n")
+	params := map[string]any{
+		"textDocument": map[string]any{"uri": caller}, "position": map[string]any{"line": 0, "character": 8},
+	}
+	check := func(want string) {
+		t.Helper()
+		got, _ := callLSP(t, s, "textDocument/definition", params).([]protocol.Location)
+		if len(got) != 1 || got[0].Uri != want {
+			t.Errorf("module = %v, want %s", got, want)
+		}
+	}
+	check(uri("defs.bzl"))
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: raw}
+	s.PrepareRequest(req)
+	openDoc(s, uri("sub/defs.bzl"), "inner = 1\n")
+	got, err := s.Handle(t.Context(), req)
+	if re, ok := err.(*ResponseError); !ok || re.Code != CodeContentModified || got != nil {
+		t.Fatalf("stale outer destination: got %v, %v", got, err)
+	}
+	check(uri("sub/defs.bzl"))
+}

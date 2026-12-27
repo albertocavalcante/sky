@@ -1248,3 +1248,105 @@ func TestInitializedScanCancelledByShutdown(t *testing.T) {
 		t.Fatal("shutdown did not cancel initialized scan context")
 	}
 }
+
+// A click on the module itself opens the file, even before it parses.
+func TestLoadModuleDefinition(t *testing.T) {
+	root := t.TempDir()
+	const name = "💡 my lib.bzl"
+	createTestFile(t, root, "BUILD.bazel", "")
+	createTestFile(t, root, name, "root = 1\n")
+	createTestFile(t, root, "pkg/"+name, "def unfinished(")
+	createTestFile(t, root, "pkg/dir/file.bzl", "")
+	s := bundledServer(root)
+	s.buildWorkspaceIndexSync()
+	caller := pathToURI(filepath.Join(root, "pkg", "BUCK"))
+	target := pathToURI(filepath.Join(root, "pkg", name))
+	const module = `":💡 my lib.bzl"`
+	const content = "load(" + module + ", alias = \"emit\")\r\nprint(" + module + ")\r\n"
+	if links := linkTargets(t, s, uriToPath(caller), content); len(links) != 1 || links[0] != uriToPath(target) {
+		t.Fatalf("module link = %v, want %s", links, target)
+	}
+	check := func(line, col int, want string) {
+		t.Helper()
+		result, err := lspCall(t, s, "textDocument/definition", protocol.DefinitionParams{
+			TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: caller},
+				Position:     protocol.Position{Line: uint32(line), Character: uint32(col)},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == "" {
+			if result != nil {
+				t.Errorf("at %d,%d got %+v, want no target", line, col, result)
+			}
+			return
+		}
+		loc, ok := result.([]protocol.Location)
+		if !ok || len(loc) != 1 || loc[0].Uri != want || loc[0].Range != (protocol.Range{}) {
+			t.Errorf("at %d,%d got %+v, want start of %s", line, col, result, want)
+		}
+	}
+	end := utf16Len("load(" + module)
+	check(0, 6, target) // colon
+	check(0, 9, target) // space after the emoji
+	check(0, end-1, target)
+	check(0, end, "")    // comma
+	check(0, end+12, "") // imported name
+	check(1, 9, "")      // ordinary string
+	for _, path := range []string{":missing.bzl", ":dir", "@unknown//:defs.bzl", "../../../outside.bzl"} {
+		openDoc(s, caller, "load(\""+path+"\", \"emit\")\n")
+		check(0, 7, "")
+	}
+	link := filepath.Join(root, "pkg", "link.bzl")
+	if err := os.Symlink(uriToPath(target), link); err == nil {
+		openDoc(s, caller, "load(\":link.bzl\", \"emit\")\n")
+		check(0, 9, pathToURI(link))
+	}
+	outside := t.TempDir()
+	createTestFile(t, outside, "outside.bzl", "")
+	if err := os.Symlink(outside, filepath.Join(root, "pkg", "escape")); err == nil {
+		openDoc(s, caller, "load(\":escape/outside.bzl\", \"emit\")\n")
+		check(0, 9, "")
+	}
+	// Bazel's package marker selects the file one directory higher.
+	caller = pathToURI(filepath.Join(root, "pkg", "caller.bzl"))
+	openDoc(s, caller, content)
+	check(0, 7, pathToURI(filepath.Join(root, name)))
+
+	openDoc(s, caller, "load(\"//pkg:dir/file.bzl\", \"emit\")\n")
+	check(0, 11, pathToURI(filepath.Join(root, "pkg", "dir", "file.bzl")))
+
+	caller = pathToURI(filepath.Join(root, "pkg", "caller.star"))
+	openDoc(s, caller, "load(\"draft.bzl\", \"emit\")\n")
+	draft := pathToURI(filepath.Join(root, "pkg", "draft.bzl"))
+	alternate := strings.Replace(draft, "file://", "file://localhost", 1)
+	openDoc(s, alternate, "def unfinished(")
+	check(0, 7, alternate)
+	openDoc(s, draft, "")
+	check(0, 7, "") // two buffers for one file
+}
+
+func TestLoadModuleDefinitionChanged(t *testing.T) {
+	root := t.TempDir()
+	s := bundledServer(root)
+	s.buildWorkspaceIndexSync()
+	caller := pathToURI(filepath.Join(root, "BUCK"))
+	target := pathToURI(filepath.Join(root, "defs.bzl"))
+	openDoc(s, caller, "load(\":defs.bzl\", \"x\")\n")
+	openDoc(s, target, "x = 1\n")
+	params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: caller}, Position: protocol.Position{Character: 8},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: params}
+	s.PrepareRequest(req)
+	openDoc(s, target, "x = 2\n")
+	got, err := s.Handle(t.Context(), req)
+	if re, ok := err.(*ResponseError); !ok || re.Code != CodeContentModified || got != nil {
+		t.Fatalf("stale module destination: got %v, %v", got, err)
+	}
+}
