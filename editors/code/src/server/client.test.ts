@@ -123,7 +123,7 @@ describe("createServer", () => {
       expect(options.client(session).synchronize?.fileEvents).toBe(mocks.watcher);
     }
     expect(mocks.createWatcher).toHaveBeenCalledExactlyOnceWith(
-      "**/{*.bzl,*.scl,*.bxl,*.star,*.starlark,*.sky,*.skyi,*.axl,*.ipd,*.plz,*.pconf,*.pinc,*.mpconf,*.BUILD,*.BUILD.bazel,BUILD,BUILD.bazel,BUILD.oss,BUILD.*.bazel,BUILD.*.oss,WORKSPACE,WORKSPACE.bazel,WORKSPACE.oss,WORKSPACE.bzlmod,WORKSPACE.*.bazel,WORKSPACE.*.oss,*MODULE.bazel,REPO.bazel,VENDOR.bazel,BUCK,.buckconfig,Tiltfile,.skylint.json,sky.toml}"
+      "**/{*.bzl,*.scl,*.bxl,*.star,*.starlark,*.sky,*.skyi,*.axl,*.ipd,*.plz,*.pconf,*.pinc,*.mpconf,*.BUILD,*.BUILD.bazel,BUILD,BUILD.bazel,BUILD.oss,BUILD.*.bazel,BUILD.*.oss,WORKSPACE,WORKSPACE.bazel,WORKSPACE.oss,WORKSPACE.bzlmod,WORKSPACE.*.bazel,WORKSPACE.*.oss,*MODULE.bazel,REPO.bazel,VENDOR.bazel,BUCK,.buckconfig,.buckroot,.buckconfig.local,.buckconfig.d,Tiltfile,.skylint.json,sky.toml}"
     );
     ctx.dispose();
     expect(mocks.watcher.dispose).toHaveBeenCalledOnce();

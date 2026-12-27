@@ -126,11 +126,18 @@ func definitionRange(lines *lineIndex, node build.Expr) protocol.Range {
 	return protocol.Range{Start: pos(start), End: pos(end)}
 }
 
-// moduleDefinition opens a local load at the start of its file. A module
+// moduleDefinition opens a resolved load at the start of its file. A module
 // need not parse or export any names to be a valid navigation destination.
 func (s *Server) moduleDefinition(module, path string, snap *definitionSnapshot) (any, error) {
 	if snap.workspace == nil {
 		return nil, nil
+	}
+	if inAnotherRepository(module) {
+		_, uri, err := s.mappedTarget(module, path, snap)
+		if err != nil || uri == "" {
+			return nil, err
+		}
+		return []protocol.Location{{Uri: uri}}, nil
 	}
 	rules := s.loadRules(path)
 	var missing []string
@@ -204,12 +211,19 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 		if workspace == nil || i >= len(load.From) {
 			return id, nil, nil
 		}
-		source := workspace.resolveLoad(load.Module.Value, path, s.loadRules(path))
-		if source == "" {
-			if inAnotherRepository(load.Module.Value) {
-				return id, nil, nil
+		module := load.Module.Value
+		var source string
+		if inAnotherRepository(module) {
+			mapped, _, err := s.mappedTarget(module, path, snap)
+			if err != nil || mapped == "" {
+				return id, nil, err
 			}
-			return nil, nil, nil
+			source = mapped
+		} else {
+			source = workspace.resolveLoad(module, path, s.loadRules(path))
+			if source == "" {
+				return nil, nil, nil
+			}
 		}
 		// Keep open-buffer lookup within the lexical workspace roots.
 		if len(workspace.containing(source)) == 0 {

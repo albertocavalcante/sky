@@ -62,10 +62,11 @@ type Server struct {
 	dialects   *projectDialects // the classifier if it follows the project, or nil
 
 	// Workspace index for cross-file features
-	workspace   *WorkspaceIndex
-	scanCancel  context.CancelFunc
-	scanStopped bool
-	scanWG      sync.WaitGroup
+	workspace      *WorkspaceIndex
+	configRevision uint64
+	scanCancel     context.CancelFunc
+	scanStopped    bool
+	scanWG         sync.WaitGroup
 
 	// Callbacks
 	onExit func()
@@ -158,10 +159,14 @@ func (s *Server) ExitStatus() (code int, exited bool) {
 // definitionSnapshot retains document pointers, not document contents. The index
 // generation lets a worker detect a save to a target that was closed again.
 type definitionSnapshot struct {
-	caller    *Document
-	documents map[string]*Document
-	workspace *WorkspaceIndex
-	index     indexSnapshot
+	caller         *Document
+	documents      map[string]*Document
+	workspace      *WorkspaceIndex
+	index          indexSnapshot
+	configRevision uint64
+	// Only the request worker initializes the lookup, on the first qualified load.
+	mapped bool
+	lookup func(string) string
 }
 
 // PrepareRequest implements requestPreparer. Requests are dispatched to
@@ -181,7 +186,7 @@ func (s *Server) PrepareRequest(req *Request) {
 	if len(req.Params) == 0 || json.Unmarshal(req.Params, &p) != nil || p.TextDocument.URI == "" {
 		return
 	}
-	if req.Method == "textDocument/definition" {
+	if req.Method == "textDocument/definition" || req.Method == "textDocument/documentLink" {
 		req.snapshot = s.captureDefinition(p.TextDocument.URI)
 		return
 	}
@@ -196,7 +201,7 @@ func (s *Server) PrepareRequest(req *Request) {
 func (s *Server) captureDefinition(uri string) *definitionSnapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	snap := &definitionSnapshot{caller: s.documents[uri], workspace: s.workspace}
+	snap := &definitionSnapshot{caller: s.documents[uri], workspace: s.workspace, configRevision: s.configRevision}
 	if snap.caller != nil && snap.workspace != nil {
 		snap.documents = maps.Clone(s.documents)
 		snap.index = snap.workspace.snapshot()
@@ -213,6 +218,14 @@ func (s *Server) Handle(ctx context.Context, req *Request) (any, error) {
 	snap, ok := req.snapshot.(*Document)
 	if definition, isDefinition := req.snapshot.(*definitionSnapshot); isDefinition {
 		snap, ok = definition.caller, definition.caller != nil
+		if definition.mapped {
+			s.mu.RLock()
+			changed := definition.configRevision != s.configRevision
+			s.mu.RUnlock()
+			if changed {
+				return nil, &ResponseError{Code: CodeContentModified, Message: "load configuration changed during navigation"}
+			}
+		}
 	}
 	if ok {
 		s.mu.RLock()
@@ -295,7 +308,8 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 	case "textDocument/foldingRange":
 		return s.handleFoldingRange(ctx, req.Params)
 	case "textDocument/documentLink":
-		return s.handleDocumentLink(ctx, req.Params)
+		snap, _ := req.snapshot.(*definitionSnapshot)
+		return s.handleDocumentLink(ctx, req.Params, snap)
 	case "textDocument/signatureHelp":
 		return s.handleSignatureHelp(ctx, req.Params)
 	case "textDocument/codeAction":

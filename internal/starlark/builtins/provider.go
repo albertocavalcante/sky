@@ -385,6 +385,14 @@ type RepositoryProvider interface {
 	RepositoryMarkers(dialect string) []string
 }
 
+// MappedLoadProvider optionally resolves explicit repository-qualified loads
+// for navigation. The importing file and workspace folder are absolute paths.
+// The returned lookup is scoped to one request. It yields an absolute candidate
+// or an empty string. A nil lookup means there is no mapping for this file.
+type MappedLoadProvider interface {
+	MappedLoads(dialect, workspace, from string) func(module string) string
+}
+
 // PackageProvider optionally names the files that mark a package. A label such
 // as :file is relative to the nearest directory, at or above the importing file
 // and inside its repository, that holds one of them, or else to the directory

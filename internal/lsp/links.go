@@ -17,16 +17,18 @@ import (
 )
 
 // handleDocumentLink returns document links for load() statements.
-func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage) (any, error) {
+func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
 	var p protocol.DocumentLinkParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	s.mu.RUnlock()
-	if !ok {
+	if snap == nil {
+		s.ensureWorkspace()
+		snap = s.captureDefinition(p.TextDocument.Uri)
+	}
+	doc := snap.caller
+	if doc == nil {
 		return []protocol.DocumentLink{}, nil
 	}
 
@@ -37,7 +39,7 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 	}
 
 	rules := s.loadRules(path)
-	workspace := s.ensureWorkspace()
+	workspace := snap.workspace
 	var links []protocol.DocumentLink
 	for _, stmt := range file.Stmt {
 		load, ok := stmt.(*build.LoadStmt)
@@ -45,15 +47,21 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 			continue
 		}
 
-		// Resolve the load path
-		targetPath := workspace.resolveLoad(load.Module.Value, path, rules)
-		if targetPath == "" {
+		module := load.Module.Value
+		var targetURI string
+		if inAnotherRepository(module) {
+			_, uri, err := s.mappedTarget(module, path, snap)
+			if err != nil {
+				return nil, err
+			}
+			targetURI = uri
+		} else if target := workspace.resolveLoad(module, path, rules); target != "" {
+			targetURI = pathToURI(target)
+		}
+		if targetURI == "" {
 			continue
 		}
-
-		// Get the range of the module string
 		start, end := load.Module.Span()
-		targetURI := pathToURI(targetPath)
 
 		links = append(links, protocol.DocumentLink{
 			Range: protocol.Range{
@@ -71,6 +79,59 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage)
 	}
 
 	return links, nil
+}
+
+// mappedTarget resolves explicit host mappings only for read-only navigation.
+// Rename must keep treating such imports as unproven until the workspace edit
+// proof understands the same mappings.
+func (s *Server) mappedTarget(module, path string, snap *definitionSnapshot) (source, uri string, err error) {
+	provider, ok := s.builtins.(builtins.MappedLoadProvider)
+	if !ok || snap.workspace == nil {
+		return "", "", nil
+	}
+	roots := snap.workspace.containing(path)
+	if len(roots) == 0 {
+		return "", "", nil
+	}
+	root := roots[0]
+	if !snap.mapped {
+		snap.mapped = true
+		snap.lookup = provider.MappedLoads(classify(s.classifier, path).Dialect, root, path)
+	}
+	if snap.lookup == nil {
+		return "", "", nil
+	}
+	source = snap.lookup(module)
+	// A link can redirect a label into a different mapped root, even inside
+	// the workspace. Only accept the literal path beneath the real folder.
+	rel, err := filepath.Rel(root, source)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." {
+		return "", "", nil
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", "", nil
+	}
+	realSource, err := resolvedExistingPrefix(source)
+	if err != nil || realSource != filepath.Join(realRoot, rel) {
+		return "", "", nil
+	}
+	doc, unique := loadTarget(snap.documents, source)
+	if !unique {
+		return "", "", nil
+	}
+	if doc != nil {
+		uri = doc.URI
+	} else {
+		if checkModuleFile(root, source) != nil {
+			return "", "", nil
+		}
+		uri = pathToURI(source)
+	}
+	if s.targetChanged(source, snap, doc, unique) {
+		return "", "", &ResponseError{Code: CodeContentModified, Message: "loaded document changed during navigation"}
+	}
+	return source, uri, nil
 }
 
 // loadRules is what the host of a file decides about load paths.

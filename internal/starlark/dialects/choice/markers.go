@@ -20,8 +20,12 @@ var markers = []marker{
 	{"WORKSPACE", bazel},
 }
 
-// IsMarkerName reports whether a file of this name can decide the dialect of others.
+// IsMarkerName reports whether this name can affect host selection or load roots.
 func IsMarkerName(name string) bool {
+	switch name {
+	case ".buckroot", ".buckconfig.local", ".buckconfig.d":
+		return true
+	}
 	return slices.ContainsFunc(markers, func(m marker) bool { return m.name == name })
 }
 
