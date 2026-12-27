@@ -199,7 +199,7 @@ func newRule(name string) *linter.Rule {
 // detecting findings. Load insertion adds a nil placeholder statement, and
 // attr-cfg shifts a call's arguments in place.
 func runWarning(state *fileState, name string, check func(*build.File) []*warn.LinterFinding) ([]linter.Finding, error) {
-	return runWarningContext(nil, state, name, check)
+	return runWarningContext(context.Background(), state, name, check)
 }
 
 func runWarningContext(ctx context.Context, state *fileState, name string, check func(*build.File) []*warn.LinterFinding) ([]linter.Finding, error) {
