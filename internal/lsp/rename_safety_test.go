@@ -274,3 +274,91 @@ func TestRenameImplementationParameterRuleDeclarations(t *testing.T) {
 		})
 	}
 }
+
+func TestRename_LambdaAndNestedDefParameterSafety(t *testing.T) {
+	tests := []struct {
+		name    string
+		code    string
+		line    uint32
+		char    uint32
+		newName string
+		accept  bool
+	}{
+		{
+			name:    "top-level lambda assigned to public name refused",
+			code:    "double = lambda x: x * 2\n",
+			line:    0,
+			char:    16,
+			newName: "y",
+			accept:  false,
+		},
+		{
+			name:    "nested def passed to loaded function refused",
+			code:    "load(\"util.star\", \"apply\")\n\ndef test_m():\n    def g(a):\n        return a\n    return apply(g, a = 1)\n",
+			line:    3,
+			char:    10,
+			newName: "b",
+			accept:  false,
+		},
+		{
+			name:    "nested def returned from function refused",
+			code:    "def make():\n    def g(x):\n        return x * 2\n    return g\n",
+			line:    1,
+			char:    10,
+			newName: "y",
+			accept:  false,
+		},
+		{
+			name:    "lambda returned from function refused",
+			code:    "def make():\n    return lambda x: x * 2\n",
+			line:    1,
+			char:    18,
+			newName: "y",
+			accept:  false,
+		},
+		{
+			name:    "nested def only called directly allowed",
+			code:    "def outer():\n    def g(a):\n        return a\n    return g(a = 1)\n",
+			line:    1,
+			char:    10,
+			newName: "b",
+			accept:  true,
+		},
+		{
+			name:    "immediately called lambda allowed",
+			code:    "res = (lambda a: a)(a = 1)\n",
+			line:    0,
+			char:    14,
+			newName: "b",
+			accept:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := NewServer(nil)
+			uri := "file:///defs.star"
+			openDoc(s, uri, tc.code)
+			params, err := json.Marshal(protocol.RenameParams{
+				TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+				Position:     protocol.Position{Line: tc.line, Character: tc.char},
+				NewName:      tc.newName,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.handleRename(context.Background(), params)
+			if tc.accept && err != nil {
+				t.Fatalf("rename should succeed, got error: %v", err)
+			}
+			if !tc.accept {
+				if err == nil {
+					t.Fatalf("rename must be refused for %q", tc.name)
+				}
+				if !strings.Contains(err.Error(), "workspace-wide references cannot be verified") {
+					t.Errorf("error = %q, want workspace-wide refusal", err.Error())
+				}
+			}
+		})
+	}
+}

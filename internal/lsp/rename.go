@@ -134,8 +134,16 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 	if def, ok := target.scope.(*build.DefStmt); ok {
 		privateImpl = privateRuleImplementation(file, def, scan, factories)
 	}
-	if exported := externallyRelevantBinding(file, target); exported != "" && !privateImpl && !s.macroWorkspaceSafe(ctx, path, file, target, doc) {
-		importers := s.knownRenameImporters(ctx, path, exported)
+	exported := externallyRelevantBinding(file, target)
+	escapesNested, escapedExport := escapingNestedOrLambda(file, target)
+	if exported == "" {
+		exported = escapedExport
+	}
+	if (exported != "" && !privateImpl && !s.macroWorkspaceSafe(ctx, path, file, target, doc)) || escapesNested {
+		var importers []string
+		if exported != "" {
+			importers = s.knownRenameImporters(ctx, path, exported)
+		}
 		message := fmt.Sprintf("cannot rename %q: workspace-wide references cannot be verified", word)
 		if def, ok := target.scope.(*build.DefStmt); ok && namedParam(def, target.name) {
 			if above := s.repositoryAbove(path); above != "" {
@@ -274,24 +282,93 @@ func externallyRelevantBinding(file *build.File, target symbolTarget) string {
 		return target.name
 	}
 	if def, ok := target.scope.(*build.DefStmt); ok && namedParam(def, target.name) {
-		topLevel := false
-		treewalk.Walk(file, func(expr build.Expr, stack []build.Expr) {
-			if expr != def {
-				return
-			}
-			topLevel = true
-			for _, parent := range stack {
-				switch parent.(type) {
-				case *build.DefStmt, *build.LambdaExpr:
-					topLevel = false
-				}
-			}
-		})
-		if topLevel {
+		if isTopLevelDef(file, def) {
 			return def.Name
 		}
 	}
 	return ""
+}
+
+func isTopLevelDef(file *build.File, def *build.DefStmt) bool {
+	topLevel := false
+	treewalk.Walk(file, func(expr build.Expr, stack []build.Expr) {
+		if expr != def {
+			return
+		}
+		topLevel = true
+		for _, parent := range stack {
+			switch parent.(type) {
+			case *build.DefStmt, *build.LambdaExpr:
+				topLevel = false
+			}
+		}
+	})
+	return topLevel
+}
+
+// escapingNestedOrLambda reports whether target is a named parameter of a
+// lambda or nested def that is used as a value (assigned, returned, stored, or
+// passed as an argument), so external or indirect callers could break if the
+// parameter is renamed. A nested def that is only called directly, or an
+// immediately called lambda, does not escape. When a lambda is assigned to a
+// top-level public name, exportedName is that name for importer hints.
+func escapingNestedOrLambda(file *build.File, target symbolTarget) (escapes bool, exportedName string) {
+	fn, ok := target.scope.(build.Expr)
+	if !ok || !namedParam(fn, target.name) {
+		return false, ""
+	}
+	switch fn := fn.(type) {
+	case *build.LambdaExpr:
+		treewalk.Walk(file, func(expr build.Expr, stack []build.Expr) {
+			if expr != fn {
+				return
+			}
+			if !isCallee(fn, stack) {
+				escapes = true
+			}
+			// If assigned directly to a top-level public binding (e.g. double = lambda x: ...),
+			// surface that binding name for possible-importer hints.
+			for i := len(stack) - 1; i >= 0; i-- {
+				if _, paren := stack[i].(*build.ParenExpr); paren {
+					continue
+				}
+				if assign, ok := stack[i].(*build.AssignExpr); ok && assign.Op == "=" && unwrapParens(assign.RHS) == fn {
+					if lhs, ok := assign.LHS.(*build.Ident); ok && !strings.HasPrefix(lhs.Name, "_") {
+						inFunc := false
+						for _, anc := range stack[:i] {
+							switch anc.(type) {
+							case *build.DefStmt, *build.LambdaExpr:
+								inFunc = true
+							}
+						}
+						if !inFunc {
+							exportedName = lhs.Name
+						}
+					}
+				}
+				break
+			}
+		})
+		return escapes, exportedName
+
+	case *build.DefStmt:
+		if isTopLevelDef(file, fn) {
+			return false, ""
+		}
+		callees := map[build.Expr]bool{}
+		treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
+			if call, ok := expr.(*build.CallExpr); ok {
+				callees[unwrapParens(call.X)] = true
+			}
+		})
+		scan := scanLexical(file, func(name string) bool { return name == fn.Name })
+		for _, o := range scan.occs {
+			if o.name == fn.Name && !callees[o.node] && o.node != fn && scan.binds[scan.resolve(o)][fn.Name] == fn {
+				return true, ""
+			}
+		}
+	}
+	return false, ""
 }
 
 // Known importers make refusals actionable; a missing result is never treated

@@ -583,7 +583,14 @@ func keywordSitesWithForeign(file *build.File, target symbolTarget, newName stri
 		callee, kind := resolver.callee(call)
 		switch {
 		case kind == calleeForeign, kind == calleeFunc && callee != fn:
-			continue // certainly another function
+			if escapes && callPassesFunc(call, fn, scan) {
+				if rewrites && escaped == "" {
+					escaped = calleeName(call)
+				} else if passesNew && attributeCollision == "" {
+					attributeCollision = calleeName(call)
+				}
+			}
+			continue // certainly another function unless fn is passed to it
 		case kind == calleeAttribute:
 			// An attribute of a value this file builds can hold fn once
 			// fn is used as a value.
@@ -631,6 +638,40 @@ func keywordSitesWithForeign(file *build.File, target symbolTarget, newName stri
 		return scan, labels, fmt.Errorf("cannot safely rename parameter %q: its function is used as a value (stored or passed on), so the attribute call %s(...) may reach it and its keyword argument could be left stale", target.name, escaped)
 	}
 	return scan, labels, nil
+}
+
+// callPassesFunc reports whether any argument expression of call contains fn
+// (directly for a lambda, or via a reference resolving to fn for a def).
+func callPassesFunc(call *build.CallExpr, fn build.Expr, scan *lexicalScan) bool {
+	def, _ := fn.(*build.DefStmt)
+	occ := map[build.Expr]lexicalOccurrence{}
+	if def != nil && scan != nil {
+		for _, o := range scan.occs {
+			if o.name == def.Name {
+				occ[o.node] = o
+			}
+		}
+	}
+	found := false
+	for _, arg := range call.List {
+		treewalk.Walk(arg, func(expr build.Expr, _ []build.Expr) {
+			if found {
+				return
+			}
+			if expr == fn {
+				found = true
+				return
+			}
+			if def != nil {
+				if id, ok := expr.(*build.Ident); ok && id.Name == def.Name {
+					if o, ok := occ[id]; ok && scan.binds[scan.resolve(o)][def.Name] == def {
+						found = true
+					}
+				}
+			}
+		})
+	}
+	return found
 }
 
 // labelName returns the keyword of a call argument name=value, or "".
