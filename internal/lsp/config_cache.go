@@ -34,6 +34,7 @@ type configCache[T any] struct {
 	doubt func(T) T
 
 	mu       sync.Mutex                // not held while a config is read
+	revision uint64                    // incremented by forget
 	files    map[string]*configFile[T] // by config path
 	selected map[string]string         // the config path last found, by directory
 	known    map[string]bool           // the directories looked up since forget
@@ -114,6 +115,7 @@ func (d *configCache[T]) stored(dir string) T {
 func (d *configCache[T]) forget() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.revision++
 	clear(d.known)
 }
 
@@ -130,12 +132,11 @@ func (d *configCache[T]) lookup(dir string) configLookup[T] {
 	if !filepath.IsAbs(dir) {
 		return none // an unsaved document
 	}
-	source, err := d.find(dir)
+	source, file, err := d.findFile(dir)
 	if err != nil {
 		none.value, none.problem, none.err = d.doubted(d.defaults), d.describe("", err, false), err
 		return none
 	}
-	file := d.selectFile(dir, source.Path)
 	if file == nil {
 		return none
 	}
@@ -166,11 +167,34 @@ func (d *configCache[T]) lookup(dir string) configLookup[T] {
 	return found
 }
 
-// selectFile records which config dir uses and returns its entry, or nil for no
-// config. A config that was used before and is gone is forgotten.
-func (d *configCache[T]) selectFile(dir, path string) *configFile[T] {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+// findFile keeps a slow directory search from undoing a later forget.
+// Search without the lock, but verify the revision and record the selection
+// together. If a change arrived during discovery, search again.
+func (d *configCache[T]) findFile(dir string) (lintconfig.Source, *configFile[T], error) {
+	for {
+		d.mu.Lock()
+		revision := d.revision
+		d.mu.Unlock()
+
+		source, err := d.find(dir)
+
+		d.mu.Lock()
+		if revision != d.revision {
+			d.mu.Unlock()
+			continue
+		}
+		var file *configFile[T]
+		if err == nil {
+			file = d.selectFileLocked(dir, source.Path)
+		}
+		d.mu.Unlock()
+		return source, file, err
+	}
+}
+
+// selectFileLocked records which config dir uses and returns its entry, or
+// nil for no config. A previously selected file that is gone is forgotten.
+func (d *configCache[T]) selectFileLocked(dir, path string) *configFile[T] {
 	d.resolveLocked(dir)
 	d.known[dir] = true
 	if old := d.selected[dir]; old != path {

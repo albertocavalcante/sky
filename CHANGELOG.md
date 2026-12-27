@@ -9,6 +9,11 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
+### Fixed
+
+- **Dialect detection** respects a change to `sky.toml` even when an
+  earlier project search finishes after the editor reports the change.
+
 ### Changed
 
 - **Completion** suggests string keys inside quoted dictionary lookups
