@@ -3,8 +3,22 @@ package plugins
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/skyconfig"
 )
+
+func TestWorkspaceMarkersMatchSkyconfig(t *testing.T) {
+	wantPrefix := []string{
+		skyconfig.ConfigSky,
+		skyconfig.ConfigStarLegacy,
+		skyconfig.ConfigTOML,
+	}
+	if len(WorkspaceMarkers) < len(wantPrefix) || !slices.Equal(WorkspaceMarkers[:len(wantPrefix)], wantPrefix) {
+		t.Fatalf("WorkspaceMarkers = %v, want prefix %v", WorkspaceMarkers, wantPrefix)
+	}
+}
 
 func TestFindWorkspaceRootFrom(t *testing.T) {
 	tests := []struct {
@@ -14,17 +28,25 @@ func TestFindWorkspaceRootFrom(t *testing.T) {
 		expectRelRoot string           // expected root relative to temp dir
 	}{
 		{
-			name: "sky config file",
+			name: "config.sky file",
 			setup: func(dir string) {
-				_ = os.WriteFile(filepath.Join(dir, ".sky.yaml"), []byte(""), 0644)
+				_ = os.WriteFile(filepath.Join(dir, "config.sky"), []byte(""), 0644)
 			},
 			startSubdir:   "",
 			expectRelRoot: "",
 		},
 		{
-			name: "sky yml config file",
+			name: "sky.star file",
 			setup: func(dir string) {
-				_ = os.WriteFile(filepath.Join(dir, ".sky.yml"), []byte(""), 0644)
+				_ = os.WriteFile(filepath.Join(dir, "sky.star"), []byte(""), 0644)
+			},
+			startSubdir:   "",
+			expectRelRoot: "",
+		},
+		{
+			name: "sky.toml file",
+			setup: func(dir string) {
+				_ = os.WriteFile(filepath.Join(dir, "sky.toml"), []byte(""), 0644)
 			},
 			startSubdir:   "",
 			expectRelRoot: "",
@@ -47,13 +69,14 @@ func TestFindWorkspaceRootFrom(t *testing.T) {
 			expectRelRoot: "",
 		},
 		{
-			name: "sky config takes precedence over git",
+			name: "nested sky.toml wins over outer git root",
 			setup: func(dir string) {
 				_ = os.Mkdir(filepath.Join(dir, ".git"), 0755)
-				_ = os.WriteFile(filepath.Join(dir, ".sky.yaml"), []byte(""), 0644)
+				_ = os.MkdirAll(filepath.Join(dir, "tools", "starlark", "sub"), 0755)
+				_ = os.WriteFile(filepath.Join(dir, "tools", "starlark", "sky.toml"), []byte("[lint]\n"), 0644)
 			},
-			startSubdir:   "",
-			expectRelRoot: "",
+			startSubdir:   "tools/starlark/sub",
+			expectRelRoot: "tools/starlark",
 		},
 		{
 			name: "no markers returns start dir",
@@ -64,10 +87,10 @@ func TestFindWorkspaceRootFrom(t *testing.T) {
 			expectRelRoot: "some/nested/dir",
 		},
 		{
-			name: "nested sky config",
+			name: "nested config.sky",
 			setup: func(dir string) {
 				_ = os.MkdirAll(filepath.Join(dir, "project", "src"), 0755)
-				_ = os.WriteFile(filepath.Join(dir, "project", ".sky.yaml"), []byte(""), 0644)
+				_ = os.WriteFile(filepath.Join(dir, "project", "config.sky"), []byte(""), 0644)
 			},
 			startSubdir:   "project/src",
 			expectRelRoot: "project",
@@ -105,7 +128,7 @@ func TestFindWorkspaceRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_ = os.WriteFile(filepath.Join(tmpDir, ".sky.yaml"), []byte(""), 0644)
+	_ = os.WriteFile(filepath.Join(tmpDir, "sky.toml"), []byte(""), 0644)
 	_ = os.MkdirAll(filepath.Join(tmpDir, "sub", "dir"), 0755)
 
 	if err := os.Chdir(filepath.Join(tmpDir, "sub", "dir")); err != nil {

@@ -5,16 +5,18 @@ import (
 	"path/filepath"
 )
 
-// WorkspaceMarkers are files that indicate the root of a workspace.
+// WorkspaceMarkers are files that indicate the root of a workspace, in
+// priority order. Config file names must match internal/skyconfig.
 var WorkspaceMarkers = []string{
-	".sky.yaml",
-	".sky.yml",
+	"config.sky",
+	"sky.star",
+	"sky.toml",
 	".git",
 }
 
 // FindWorkspaceRoot locates the workspace root by searching for marker files.
 // It searches upward from the current working directory for:
-//  1. .sky.yaml or .sky.yml (Sky config files)
+//  1. config.sky, sky.star, or sky.toml (Sky config files)
 //  2. .git directory (version control root)
 //
 // If no markers are found, it returns the current working directory.
