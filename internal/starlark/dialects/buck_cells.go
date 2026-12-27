@@ -15,6 +15,40 @@ import (
 // Only the root defines cells. An importing cell can override inherited aliases.
 // https://buck2.build/docs/concepts/buckconfig/#cells
 func (provider) MappedLoads(dialect, workspace, from string) func(string) string {
+	lookup := buckCells(dialect, workspace, from)
+	if lookup == nil {
+		return nil
+	}
+	return func(module string) string {
+		name, pkg, file, ok := buckLabel(module)
+		if !ok {
+			return ""
+		}
+		cell := lookup(name, filepath.Join(pkg, filepath.Dir(file)))
+		if cell == "" {
+			return ""
+		}
+		return filepath.Join(workspace, cell, pkg, file)
+	}
+}
+
+// buckLabel accepts only explicit cell and package syntax. The last
+// component can be a module path or a target name, depending on the caller.
+func buckLabel(label string) (name, pkg, leaf string, ok bool) {
+	name, rest, ok := strings.Cut(strings.TrimPrefix(label, "@"), "//")
+	if !ok || !buckName(name) {
+		return "", "", "", false
+	}
+	pkg, leaf, ok = strings.Cut(rest, ":")
+	if !ok || !safeBuckPath(leaf) || pkg != "" && !safeBuckPath(pkg) {
+		return "", "", "", false
+	}
+	return name, filepath.FromSlash(pkg), filepath.FromSlash(leaf), true
+}
+
+// buckCells resolves a caller's alias and verifies that a directory stays
+// in the selected cell. It returns the cell root relative to the workspace.
+func buckCells(dialect, workspace, from string) func(name, dir string) string {
 	if !strings.EqualFold(dialect, "buck2") || !filepath.IsAbs(workspace) {
 		return nil
 	}
@@ -122,11 +156,7 @@ func (provider) MappedLoads(dialect, workspace, from string) func(string) string
 			return nil
 		}
 	}
-	return func(module string) string {
-		name, rest, ok := strings.Cut(strings.TrimPrefix(module, "@"), "//")
-		if !ok || !buckName(name) {
-			return ""
-		}
+	return func(name, dir string) string {
 		if alias, ok := cfg.aliases[name]; ok {
 			name = alias
 		}
@@ -134,20 +164,16 @@ func (provider) MappedLoads(dialect, workspace, from string) func(string) string
 		if !ok || !dirs[cell] {
 			return ""
 		}
-		pkg, file, ok := strings.Cut(rest, ":")
-		if !ok || !safeBuckPath(file) || pkg != "" && !safeBuckPath(pkg) {
-			return ""
-		}
-		candidate := filepath.Join(cell, filepath.FromSlash(pkg), filepath.FromSlash(file))
+		candidate := filepath.Join(cell, dir)
 		folder, err := os.OpenRoot(workspace)
 		if err != nil {
 			return ""
 		}
 		defer func() { _ = folder.Close() }()
-		if owner(folder, filepath.Dir(candidate)) != cell {
+		if owner(folder, candidate) != cell {
 			return ""
 		}
-		return filepath.Join(workspace, candidate)
+		return cell
 	}
 }
 
@@ -200,7 +226,57 @@ func buckName(s string) bool {
 	return s != "" && s != "." && s != ".."
 }
 
-type buckConfig struct{ cells, aliases, external map[string]string }
+type buckConfig struct{ cells, aliases, external, buildfile map[string]string }
+
+// TargetFiles resolves explicit Buck2 labels without evaluating a package.
+// The destination cell chooses the search order, independently of the caller.
+// https://github.com/meta/buck2/blob/1bcce3f0aa0bb54131e76c282b3aed7026f757ac/app/buck2_common/src/buildfiles.rs#L30-L58
+func (provider) TargetFiles(dialect, workspace, from, literal string) ([]string, string, string) {
+	name, pkg, target, ok := buckLabel(literal)
+	if !ok || !buckName(target) {
+		return nil, "", ""
+	}
+	for part := range strings.SplitSeq(filepath.ToSlash(pkg), "/") {
+		if pkg != "" && !buckName(part) {
+			return nil, "", ""
+		}
+	}
+	lookup := buckCells(dialect, workspace, from)
+	if lookup == nil {
+		return nil, "", ""
+	}
+	cell := lookup(name, pkg)
+	if cell == "" {
+		return nil, "", ""
+	}
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return nil, "", ""
+	}
+	defer func() { _ = root.Close() }()
+	cfg, ok := readBuckConfig(root, cell, true)
+	if !ok {
+		return nil, "", ""
+	}
+	names, configured := cfg.buildfile["name"]
+	if !configured {
+		names = "BUCK"
+	}
+	if extra, ok := cfg.buildfile["extra_for_test"]; ok {
+		if !buckName(extra) {
+			return nil, "", ""
+		}
+		names += "," + extra
+	}
+	var paths []string
+	for file := range strings.SplitSeq(names, ",") {
+		if !buckName(file) || len(paths) >= 32 {
+			return nil, "", ""
+		}
+		paths = append(paths, filepath.Join(workspace, cell, pkg, file))
+	}
+	return paths, "name", target
+}
 
 func readBuckConfig(root *os.Root, dir string, optional bool) (buckConfig, bool) {
 	var cfg buckConfig
@@ -232,7 +308,7 @@ func readBuckConfig(root *os.Root, dir string, optional bool) (buckConfig, bool)
 // parseBuckConfig accepts literal assignments. Decline includes, computed mappings,
 // competing spellings of the same section and repeated mapping keys.
 func parseBuckConfig(input io.Reader) (buckConfig, bool) {
-	cfg := buckConfig{map[string]string{}, map[string]string{}, map[string]string{}}
+	cfg := buckConfig{cells: map[string]string{}, aliases: map[string]string{}, external: map[string]string{}, buildfile: map[string]string{}}
 	var entries map[string]string
 	var cells, aliases, section string
 	scanner := bufio.NewScanner(input)
@@ -289,6 +365,13 @@ func parseBuckConfig(input io.Reader) (buckConfig, bool) {
 		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
 		if !ok || section == "" || key == "" || strings.ContainsAny(key, "[]") {
 			return cfg, false
+		}
+		// Invalid build-file settings should only disable target navigation.
+		if section == "buildfile" && (key == "name" || key == "extra_for_test") {
+			if _, seen := cfg.buildfile[key]; seen {
+				value = ""
+			}
+			cfg.buildfile[key] = value
 		}
 		if entries != nil {
 			if entries[key] != "" || value == "" {

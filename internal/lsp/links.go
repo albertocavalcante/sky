@@ -102,18 +102,7 @@ func (s *Server) mappedTarget(module, path string, snap *definitionSnapshot) (so
 		return "", "", nil
 	}
 	source = snap.lookup(module)
-	// A link can redirect a label into a different mapped root, even inside
-	// the workspace. Only accept the literal path beneath the real folder.
-	rel, err := filepath.Rel(root, source)
-	if err != nil || !filepath.IsLocal(rel) || rel == "." {
-		return "", "", nil
-	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return "", "", nil
-	}
-	realSource, err := resolvedExistingPrefix(source)
-	if err != nil || realSource != filepath.Join(realRoot, rel) {
+	if _, ok := mappedRelative(root, source); !ok {
 		return "", "", nil
 	}
 	doc, unique := loadTarget(snap.documents, source)
@@ -132,6 +121,21 @@ func (s *Server) mappedTarget(module, path string, snap *definitionSnapshot) (so
 		return "", "", &ResponseError{Code: CodeContentModified, Message: "loaded document changed during navigation"}
 	}
 	return source, uri, nil
+}
+
+// A link can redirect a label into a different mapped root, even inside
+// the workspace. Only accept the literal path beneath the real folder.
+func mappedRelative(root, source string) (string, bool) {
+	rel, err := filepath.Rel(root, source)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." {
+		return "", false
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", false
+	}
+	realSource, err := resolvedExistingPrefix(source)
+	return rel, err == nil && realSource == filepath.Join(realRoot, rel)
 }
 
 // loadRules is what the host of a file decides about load paths.

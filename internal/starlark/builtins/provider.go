@@ -393,6 +393,13 @@ type MappedLoadProvider interface {
 	MappedLoads(dialect, workspace, from string) func(module string) string
 }
 
+// TargetProvider optionally maps a literal to an ordered list of absolute
+// package files and a named source call. An empty list declines navigation.
+// The editor selects the first available file, including open documents.
+type TargetProvider interface {
+	TargetFiles(dialect, workspace, from, literal string) (paths []string, keyword, value string)
+}
+
 // PackageProvider optionally names the files that mark a package. A label such
 // as :file is relative to the nearest directory, at or above the importing file
 // and inside its repository, that holds one of them, or else to the directory
