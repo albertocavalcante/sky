@@ -542,3 +542,36 @@ func TestInlayHintIsTheStartOfTheType(t *testing.T) {
 		}
 	}
 }
+
+func TestInlayHints_UnknownTupleLoopMemberSkipped(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		want          []string
+	}{
+		{
+			name:    "enumerate unknown element",
+			content: "def f(srcs):\n    for idx, src in enumerate(srcs):\n        pass\n",
+			want:    []string{": int"},
+		},
+		{
+			name:    "dict items unknown value",
+			content: "for key, value in {\"a\": foo()}.items():\n    pass\n",
+			want:    []string{": str"},
+		},
+		{
+			name:    "unknown tuple member does not block later typed assignment",
+			content: "def f(srcs):\n    for idx, src in enumerate(srcs):\n        src = \"known\"\n",
+			want:    []string{": int", ": str"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, hint := range getInlayHints(t, tc.content) {
+				got = append(got, hint.Label.Value.(string))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("hints = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
