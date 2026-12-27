@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -961,7 +962,7 @@ func runSequential(
 			return nil, err
 		}
 
-		fileResult, err := runFile(ctx, file, opts, selectors)
+		fileResult, err := runFileFn(ctx, file, opts, selectors)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
@@ -997,6 +998,14 @@ type fileRunResult struct {
 	output     []byte // Buffered output for this file
 }
 
+type parallelJob struct {
+	index int
+	file  string
+}
+
+// runFileFn allows tests to synchronize parallel worker execution deterministically.
+var runFileFn = runFile
+
 // runParallel runs test files in parallel using a worker pool.
 // Returns an error if any file has a syntax error.
 func runParallel(
@@ -1013,17 +1022,27 @@ func runParallel(
 	opts = shareRun(opts)
 
 	// Channel for file paths to process
-	jobs := make(chan string, len(files))
+	jobs := make(chan parallelJob, len(files))
 	// Channel for results
 	results := make(chan fileRunResult, len(files))
 
-	// Track if we should stop early (fail-fast or error)
-	var stopFlag int32 // 0 = running, 1 = stop
-	shouldStop := func() bool {
-		return atomic.LoadInt32(&stopFlag) == 1
+	// Track the earliest file index that triggered a stop (fail-fast or error).
+	// Workers still execute any file whose index precedes firstStop so that
+	// files before the first failure are never dropped.
+	firstStop := int64(math.MaxInt64)
+	shouldSkip := func(index int) bool {
+		return int64(index) > atomic.LoadInt64(&firstStop)
 	}
-	setStop := func() {
-		atomic.StoreInt32(&stopFlag, 1)
+	recordStop := func(index int) {
+		for {
+			cur := atomic.LoadInt64(&firstStop)
+			if int64(index) >= cur {
+				return
+			}
+			if atomic.CompareAndSwapInt64(&firstStop, cur, int64(index)) {
+				return
+			}
+		}
 	}
 
 	// Start workers
@@ -1032,28 +1051,28 @@ func runParallel(
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for file := range jobs {
-				// Check if we should stop early
-				if shouldStop() || ctx.Err() != nil {
+			for job := range jobs {
+				// Only skip files that come after an earlier failure/error.
+				if shouldSkip(job.index) || ctx.Err() != nil {
 					continue // Drain the channel but don't process
 				}
 
-				result := runFileForParallel(ctx, file, opts, selectors, reporter)
+				result := runFileForParallel(ctx, job.file, opts, selectors, reporter)
 				results <- result
 
-				// Set stop flag on error or fail-fast failure
+				// Record stop index on error or fail-fast failure
 				if result.err != nil {
-					setStop()
+					recordStop(job.index)
 				} else if opts.FailFast && result.fileResult != nil && result.fileResult.HasFailures() {
-					setStop()
+					recordStop(job.index)
 				}
 			}
 		}()
 	}
 
-	// Send jobs
-	for _, file := range files {
-		jobs <- file
+	// Send jobs in file order
+	for i, file := range files {
+		jobs <- parallelJob{index: i, file: file}
 	}
 	close(jobs)
 
@@ -1120,7 +1139,7 @@ func runFileForParallel(
 ) fileRunResult {
 	result := fileRunResult{file: file}
 
-	fileResult, err := runFile(ctx, file, opts, selectors)
+	fileResult, err := runFileFn(ctx, file, opts, selectors)
 	if err != nil {
 		result.err = err
 		return result
