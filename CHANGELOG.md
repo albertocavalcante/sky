@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Completion** suggests methods on variables assigned a string, list or
+  dictionary literal in Bazel, Buck2 and plain Starlark files.
+
 - **Go to Definition** takes you from a field use such as `tea.flavor`
   to the keyword that declares it in a directly assigned `struct`.
 

@@ -263,7 +263,8 @@ func TestModuleCompletionIncompleteEdits(t *testing.T) {
 		want    []string
 	}{
 		{"trailing dot", "x = json.", []string{"decode", "encode", "indent"}},
-		{"bound trailing dot", "json = {}\nx = json.", nil},
+		{"bound trailing dot", "json = {}\nx = json.", []string{"clear", "get", "items", "keys", "pop", "popitem", "setdefault", "update", "values"}},
+		{"unknown trailing dot", "json = make()\nx = json.", nil},
 		{"open call", "print(json.en", []string{"encode"}},
 		{"bound open call", "json = {}\nprint(json.en", nil},
 		{"parameter in open call", "def f(json):\n    return str(json.", nil},

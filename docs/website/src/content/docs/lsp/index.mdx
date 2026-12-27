@@ -209,7 +209,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | Method | Support |
 |--------|---------|
 | `textDocument/hover` | Functions, globals and local bindings in the current file, builtins and dialect names. See [hover while editing](#hover-while-editing). |
-| `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters, loaded names, [struct fields](#struct-fields), [symbols inside load strings](#load-symbols) and [keyword arguments](#keyword-arguments). A name is offered once, as the innermost binding |
+| `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters, loaded names, [literal methods](#literal-methods), [struct fields](#struct-fields), [symbols inside load strings](#load-symbols) and [keyword arguments](#keyword-arguments). A name is offered once, as the innermost binding |
 | `textDocument/definition` | Same-file bindings, [struct fields](#struct-fields), loaded symbols and [local load paths](#workspace-folders) within the workspace |
 | `textDocument/documentSymbol` | Functions and top-level assignments |
 | `textDocument/formatting` | Full document formatting |
@@ -240,6 +240,30 @@ A syntax error on a later line can leave the same help available.
 When the file fails to parse, Sky only shows help if it can trace the name
 to one intact top-level function in the current buffer. It skips uncertain
 names, including names that might shadow a builtin.
+
+### Literal methods
+
+Assign a literal to a variable, then request completion after the dot.
+For example, type `flavors.ap` after this assignment and choose `append`.
+
+```python
+flavors = ["mint"]
+```
+
+| Assignment | Type | Suggested method |
+| --- | --- | --- |
+| `name = "mint"` | `name.sta` | `startswith` |
+| `flavors = ["mint"]` | `flavors.ap` | `append` |
+| `prices = {"mint": 2}` | `prices.ke` | `keys` |
+
+With snippets enabled, Sky adds parentheses and puts the cursor inside.
+It keeps existing parentheses. Clients without snippets insert the name
+alone. Dictionary keys are data, so they do not appear as methods.
+
+Sky follows a single direct assignment in the current buffer. It skips
+aliases, function results and ambiguous bindings. Method names depend on
+the host. For example, `codepoints` is available on strings in Buck2 and
+plain Starlark, but not in Sky’s Bazel catalog.
 
 ### Struct fields
 

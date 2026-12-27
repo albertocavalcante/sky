@@ -21,13 +21,12 @@ func (s *Server) getDialectAndKind(uri string) (string, filekind.Kind) {
 	return c.Dialect, c.FileKind
 }
 
-// Completion and definition must agree on which constructor creates fields.
-func (s *Server) structEnvironment(uri string) (builtins.Environment, bool) {
+// Completion and definition use the same host for a document.
+func (s *Server) memberEnvironment(uri string) (builtins.Environment, bool) {
 	provider, ok := s.providerFor(uri).(builtins.EnvironmentProvider)
 	if !ok {
 		return builtins.Environment{}, false
 	}
 	dialect, kind := s.getDialectAndKind(uri)
-	env, ok := provider.Environment(dialect, kind)
-	return env, ok && env.StructConstructor != ""
+	return provider.Environment(dialect, kind)
 }

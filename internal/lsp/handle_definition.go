@@ -14,7 +14,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
-	"github.com/albertocavalcante/sky/internal/starlark/structfields"
+	"github.com/albertocavalcante/sky/internal/starlark/members"
 )
 
 func (s *Server) handleDefinition(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
@@ -116,8 +116,8 @@ func (s *Server) structFieldDefinition(doc *Document, file *build.File, word str
 	if !ok {
 		return nil
 	}
-	env, ok := s.structEnvironment(doc.URI)
-	if !ok {
+	env, ok := s.memberEnvironment(doc.URI)
+	if !ok || env.StructConstructor == "" {
 		return nil
 	}
 
@@ -126,7 +126,7 @@ func (s *Server) structFieldDefinition(doc *Document, file *build.File, word str
 	bom := len(doc.Content) - len(src)
 	start := receiver.NamePos.Byte - bom
 	span := syntax.Span{Start: start, End: start + len(receiver.Name)}
-	for _, field := range structfields.At([]byte(src), span, env) {
+	for _, field := range members.At([]byte(src), span, env).Fields {
 		if field.Name == word {
 			return &protocol.Location{Uri: doc.URI, Range: protocol.Range{
 				Start: lines.position(field.Span.Start + bom),

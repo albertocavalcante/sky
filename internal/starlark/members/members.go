@@ -1,5 +1,5 @@
-// Package structfields finds named fields of a directly assigned struct.
-package structfields
+// Package members resolves fields and methods of directly assigned values.
+package members
 
 import (
 	"github.com/albertocavalcante/starlark-cst-go/ast"
@@ -17,77 +17,101 @@ type Field struct {
 	Span syntax.Span
 }
 
+// Set contains either declared fields with source spans or host methods.
+type Set struct {
+	Fields  []Field
+	Methods []string
+}
+
 // At resolves the bare receiver of a selector to one preceding assignment.
 // Offsets and returned spans are bytes in src, without a byte order mark.
-func At(src []byte, receiver syntax.Span, env builtins.Environment) []Field {
-	if env.StructConstructor == "" {
-		return nil
-	}
+func At(src []byte, receiver syntax.Span, env builtins.Environment) Set {
 	tree := parser.ParseFile(src)
 	file, ok := ast.AsFile(tree.Root())
 	if !ok {
-		return nil
+		return Set{}
 	}
 	node, ok := file.Node().NodeAt(receiver.Start)
 	if !ok || node.Kind() != syntax.KindIdentifierExpr || node.Span() != receiver {
-		return nil
+		return Set{}
 	}
 	parent, ok := node.Parent()
 	if !ok || parent.Kind() != syntax.KindSelectorExpr || parent.Span().Start != receiver.Start {
-		return nil
+		return Set{}
 	}
 
 	model := hir.New(file, "", hirhost.Of(env))
 	sym, ok := model.SymbolAt(receiver)
 	if !ok || (sym.Kind != hir.SymbolGlobal && sym.Kind != hir.SymbolLocal) {
-		return nil
+		return Set{}
 	}
 	defs := model.Definitions(sym)
 	if len(defs) != 1 {
-		return nil
+		return Set{}
 	}
-	call, ok := assignedCall(file, defs[0].Span)
-	if !ok || call.Node().Span().End > receiver.Start {
-		return nil
+	value, ok := assignedValue(file, defs[0].Span)
+	if !ok || value.Node().Span().End > receiver.Start {
+		return Set{}
 	}
 	// Errors elsewhere in the buffer do not invalidate this assignment.
-	end := call.Node().Span().End
+	end := value.Node().Span().End
 	for _, d := range tree.Diagnostics() {
 		if d.Span.Start >= defs[0].Span.Start && d.Span.Start <= end {
-			return nil
+			return Set{}
 		}
+	}
+	call, ok := value.AsCall()
+	if !ok {
+		return Set{Methods: literalMethods(value.Node(), env.LiteralMethods)}
+	}
+	if env.StructConstructor == "" {
+		return Set{}
 	}
 	callee, ok := call.Callee()
 	if !ok || callee.Kind() != syntax.KindIdentifierExpr {
-		return nil
+		return Set{}
 	}
 	constructor, ok := model.SymbolAt(callee.Node().Span())
 	if !ok || constructor.Kind != hir.SymbolBuiltin || constructor.Name != env.StructConstructor {
-		return nil
+		return Set{}
 	}
-	return namedFields(call)
+	return Set{Fields: namedFields(call)}
+}
+
+func literalMethods(node syntax.RedNode, methods builtins.LiteralMethods) []string {
+	switch node.Kind() {
+	case syntax.KindLiteralExpr:
+		if token, ok := node.FirstToken(); ok && token.Kind() == syntax.KindString {
+			return methods.String
+		}
+	case syntax.KindListExpr:
+		return methods.List
+	case syntax.KindDictExpr:
+		return methods.Dict
+	}
+	return nil
 }
 
 // Only a plain assignment directly in a file or function is unconditional.
 // An assignment in a branch or loop needs flow analysis.
-func assignedCall(file ast.File, decl syntax.Span) (ast.CallExpression, bool) {
+func assignedValue(file ast.File, decl syntax.Span) (ast.Expression, bool) {
 	left, ok := file.Node().NodeAt(decl.Start)
 	if !ok || left.Kind() != syntax.KindIdentifierExpr || left.Span() != decl {
-		return ast.CallExpression{}, false
+		return ast.Expression{}, false
 	}
 	node, ok := left.Parent()
 	if !ok || node.Kind() != syntax.KindAssignmentExpr {
-		return ast.CallExpression{}, false
+		return ast.Expression{}, false
 	}
 	stmt, ok := node.Parent()
 	if !ok || stmt.Kind() != syntax.KindStatement {
-		return ast.CallExpression{}, false
+		return ast.Expression{}, false
 	}
 	for ancestor := range stmt.Ancestors() {
 		if ancestor.Kind() == syntax.KindSuite {
 			owner, ok := ancestor.Parent()
 			if !ok || !owner.HasChildOfKind(syntax.KindDefStmt) {
-				return ast.CallExpression{}, false
+				return ast.Expression{}, false
 			}
 		}
 	}
@@ -95,13 +119,9 @@ func assignedCall(file ast.File, decl syntax.Span) (ast.CallExpression, bool) {
 	assign, _ := expr.AsAssignment()
 	op, ok := assign.Operator()
 	if !ok || op.Kind() != syntax.KindAssign {
-		return ast.CallExpression{}, false
+		return ast.Expression{}, false
 	}
-	right, ok := assign.Right()
-	if !ok {
-		return ast.CallExpression{}, false
-	}
-	return right.AsCall()
+	return assign.Right()
 }
 
 func namedFields(call ast.CallExpression) []Field {
