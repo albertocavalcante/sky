@@ -24,6 +24,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectnames"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 	"github.com/albertocavalcante/sky/internal/version"
 )
 
@@ -512,7 +513,7 @@ func parseNames(value string) ([]string, error) {
 // isIdentifier reports whether name is a Starlark identifier: a letter or
 // underscore, then letters, digits or underscores, and not a keyword.
 func isIdentifier(name string) bool {
-	if name == "" || slices.Contains(starlarkKeywords, name) {
+	if name == "" || source.IsReservedWord(name) {
 		return false
 	}
 	for i, r := range name {
@@ -521,16 +522,6 @@ func isIdentifier(name string) bool {
 		}
 	}
 	return true
-}
-
-// starlarkKeywords are the keywords and reserved words of go.starlark.net,
-// which parses the files. It leaves out assert, which the specification
-// reserves, because test frameworks such as skytest bind it.
-var starlarkKeywords = []string{
-	"and", "as", "async", "await", "break", "class", "continue",
-	"def", "del", "elif", "else", "except", "finally", "for", "from", "global",
-	"if", "import", "in", "is", "lambda", "load", "nonlocal", "not", "or",
-	"pass", "raise", "return", "try", "while", "with", "yield",
 }
 
 func expandPathWithPolicy(ctx context.Context, cl classifier.Classifier, path string, strict bool, excludes ...string) ([]string, error) {

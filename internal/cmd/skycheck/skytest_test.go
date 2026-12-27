@@ -20,8 +20,10 @@ func TestRun_SkytestFiles(t *testing.T) {
 	}
 	code, got := runJSON(t, files)
 	want := []string{
+		"defs_test.bzl:2:rejected-syntax",
 		"defs_test.bzl:2:unknown-name",
 		"lib.star:2:undefined",
+		"o_test.star.BUILD:1:rejected-syntax",
 		"o_test.star.BUILD:1:undefined",
 		"typo_test.star:2:undefined",
 	}
