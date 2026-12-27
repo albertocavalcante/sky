@@ -860,6 +860,38 @@ func TestDialectConfigOneMessage(t *testing.T) {
 	}
 }
 
+// Finish a search for the old directory contents after the next request
+// has already seen the new config. No scheduler timing is involved.
+func TestDialectConfigChangeDuringSearch(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, ".git", "")
+	createTestFile(t, base, ".buckconfig", "")
+	uri := pathToURI(filepath.Join(base, "defs.bzl"))
+	s, _ := projectServer(t)
+	dialect := func() string { d, _ := s.getDialectAndKind(uri); return d }
+	find := s.dialects.find
+	first := true
+	s.dialects.find = func(dir string) (lintconfig.Source, error) {
+		source, err := find(dir)
+		if first {
+			first = false
+			createTestFile(t, base, "sky.toml", "[dialect]\ndefault = \"bazel\"\n")
+			s.dialects.forget()
+			if got := dialect(); got != "bazel" {
+				t.Fatalf("fresh search returned %q", got)
+			}
+		}
+		return source, err
+	}
+	if got := dialect(); got != "bazel" {
+		t.Errorf("interrupted search returned %q, want bazel", got)
+	}
+	if got := dialect(); got != "bazel" {
+		t.Fatalf("old search restored %q after the switch to Bazel", got)
+	}
+}
+
 // Requests, checks and change reports run at the same time.
 func TestDialectConfigConcurrent(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
