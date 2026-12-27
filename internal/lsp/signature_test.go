@@ -36,7 +36,7 @@ func TestSignatureHelp_BuiltinFunction(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleSignatureHelp(context.Background(), paramsJSON)
+	result, err := server.handleSignatureHelp(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleSignatureHelp() error = %v", err)
 	}
@@ -92,7 +92,7 @@ func TestSignatureHelp_ActiveParameter(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleSignatureHelp(context.Background(), paramsJSON)
+	result, err := server.handleSignatureHelp(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleSignatureHelp() error = %v", err)
 	}
@@ -133,7 +133,7 @@ func TestSignatureHelp_NestedCalls(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleSignatureHelp(context.Background(), paramsJSON)
+	result, err := server.handleSignatureHelp(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleSignatureHelp() error = %v", err)
 	}
@@ -189,7 +189,7 @@ my_func(`
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleSignatureHelp(context.Background(), paramsJSON)
+	result, err := server.handleSignatureHelp(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleSignatureHelp() error = %v", err)
 	}
@@ -248,7 +248,7 @@ func TestSignatureHelp_OutsideCall(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleSignatureHelp(context.Background(), paramsJSON)
+	result, err := server.handleSignatureHelp(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleSignatureHelp() error = %v", err)
 	}
@@ -288,7 +288,7 @@ func TestSignatureHelp_ClosedParen(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleSignatureHelp(context.Background(), paramsJSON)
+	result, err := server.handleSignatureHelp(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleSignatureHelp() error = %v", err)
 	}
@@ -355,7 +355,7 @@ func TestSignatureHelp_MultipleParameters(t *testing.T) {
 			}
 			paramsJSON, _ := json.Marshal(params)
 
-			result, err := server.handleSignatureHelp(context.Background(), paramsJSON)
+			result, err := server.handleSignatureHelp(context.Background(), paramsJSON, nil)
 			if err != nil {
 				t.Fatalf("handleSignatureHelp() error = %v", err)
 			}
@@ -416,7 +416,7 @@ func TestSignatureHelp_BuiltinType(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleSignatureHelp(context.Background(), paramsJSON)
+	result, err := server.handleSignatureHelp(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleSignatureHelp() error = %v", err)
 	}
@@ -465,7 +465,7 @@ func TestSignatureHelp_MultilineCall(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleSignatureHelp(context.Background(), paramsJSON)
+	result, err := server.handleSignatureHelp(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleSignatureHelp() error = %v", err)
 	}
@@ -516,7 +516,7 @@ func TestSignatureHelp_StringWithComma(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleSignatureHelp(context.Background(), paramsJSON)
+	result, err := server.handleSignatureHelp(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleSignatureHelp() error = %v", err)
 	}
@@ -642,7 +642,7 @@ func TestSignatureHelpLocalShadowsBuiltinRegression(t *testing.T) {
 	server.documents[uri] = &Document{URI: uri, Content: content}
 	line, col := offsetToPosition(content, len(content))
 	params, _ := json.Marshal(protocol.SignatureHelpParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: line, Character: col}}})
-	result, err := server.handleSignatureHelp(context.Background(), params)
+	result, err := server.handleSignatureHelp(context.Background(), params, nil)
 	if err != nil || result == nil {
 		t.Fatalf("got %v, %v", result, err)
 	}
@@ -667,7 +667,7 @@ func TestSignatureHelpLocalShadowIncompleteString(t *testing.T) {
 	server.documents[uri] = &Document{URI: uri, Content: content}
 	line, col := offsetToPosition(content, len(content))
 	params, _ := json.Marshal(protocol.SignatureHelpParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: line, Character: col}}})
-	result, err := server.handleSignatureHelp(context.Background(), params)
+	result, err := server.handleSignatureHelp(context.Background(), params, nil)
 	if err != nil || result == nil {
 		t.Fatalf("got %v, %v", result, err)
 	}

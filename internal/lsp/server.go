@@ -187,7 +187,8 @@ func (s *Server) PrepareRequest(req *Request) {
 	if len(req.Params) == 0 || json.Unmarshal(req.Params, &p) != nil || p.TextDocument.URI == "" {
 		return
 	}
-	if req.Method == "textDocument/definition" || req.Method == "textDocument/documentLink" {
+	switch req.Method {
+	case "textDocument/definition", "textDocument/documentLink", "textDocument/signatureHelp":
 		req.snapshot = s.captureDefinition(p.TextDocument.URI)
 		return
 	}
@@ -219,12 +220,12 @@ func (s *Server) Handle(ctx context.Context, req *Request) (any, error) {
 	snap, ok := req.snapshot.(*Document)
 	if definition, isDefinition := req.snapshot.(*definitionSnapshot); isDefinition {
 		snap, ok = definition.caller, definition.caller != nil
-		if definition.mapped {
+		if definition.mapped || req.Method == "textDocument/signatureHelp" {
 			s.mu.RLock()
 			changed := definition.configRevision != s.configRevision
 			s.mu.RUnlock()
 			if changed {
-				return nil, &ResponseError{Code: CodeContentModified, Message: "load configuration changed during navigation"}
+				return nil, &ResponseError{Code: CodeContentModified, Message: "load configuration changed during request"}
 			}
 		}
 	}
@@ -314,7 +315,8 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 		snap, _ := req.snapshot.(*definitionSnapshot)
 		return s.handleDocumentLink(ctx, req.Params, snap)
 	case "textDocument/signatureHelp":
-		return s.handleSignatureHelp(ctx, req.Params)
+		snap, _ := req.snapshot.(*definitionSnapshot)
+		return s.handleSignatureHelp(ctx, req.Params, snap)
 	case "textDocument/codeAction":
 		return s.handleCodeAction(ctx, req.Params)
 	case "textDocument/references":

@@ -242,6 +242,16 @@ func checkModuleFile(dir, path string) error {
 	return f.Close()
 }
 
+// loadedSource resolves an import relative to its caller for read-only
+// features. The caller checks the open buffers before reading from disk.
+func (s *Server) loadedSource(module, path string, snap *definitionSnapshot) (string, error) {
+	if inAnotherRepository(module) {
+		source, _, err := s.mappedTarget(module, path, snap)
+		return source, err
+	}
+	return snap.workspace.resolveLoad(module, path, s.loadRules(path)), nil
+}
+
 // loadedDefinition uses the current request's syntax tree even when a
 // subsequent edit has already changed the server's open document.
 func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap *definitionSnapshot) (*build.Ident, *protocol.Location, error) {
@@ -254,18 +264,12 @@ func (s *Server) loadedDefinition(load *build.LoadStmt, word, path string, snap 
 			return id, nil, nil
 		}
 		module := load.Module.Value
-		var source string
-		if inAnotherRepository(module) {
-			mapped, _, err := s.mappedTarget(module, path, snap)
-			if err != nil || mapped == "" {
-				return id, nil, err
-			}
-			source = mapped
-		} else {
-			source = workspace.resolveLoad(module, path, s.loadRules(path))
-			if source == "" {
-				return nil, nil, nil
-			}
+		source, err := s.loadedSource(module, path, snap)
+		if err != nil || (source == "" && inAnotherRepository(module)) {
+			return id, nil, err
+		}
+		if source == "" {
+			return nil, nil, nil
 		}
 		// Keep open-buffer lookup within the lexical workspace roots.
 		if len(workspace.containing(source)) == 0 {
@@ -305,6 +309,16 @@ func (s *Server) openDefinition(doc *Document, path, name string) *protocol.Loca
 // Return the parsed source for further checks only when no declaration
 // or import matches. Broken or ambiguous sources preclude fallback.
 func (s *Server) sourceDeclaration(doc *Document, path, name string) (loc *protocol.Location, unmatched *build.File) {
+	match, unmatched := s.declarationNode(doc, path, name)
+	if match == nil {
+		return nil, unmatched
+	}
+	return &protocol.Location{Uri: doc.URI, Range: definitionRange(doc.lineIndex(), match)}, nil
+}
+
+// declarationNode returns a unique top-level declaration. It never follows
+// another load, so an import cycle cannot recurse through this lookup.
+func (s *Server) declarationNode(doc *Document, path, name string) (build.Expr, *build.File) {
 	tree, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		return nil, nil
@@ -317,22 +331,22 @@ func (s *Server) sourceDeclaration(doc *Document, path, name string) (loc *proto
 			match = node
 		}
 	})
-	if match == nil {
-		for _, stmt := range tree.Stmt {
-			if load, ok := stmt.(*build.LoadStmt); ok {
-				for _, local := range load.To {
-					if local.Name == name {
-						return nil, nil
-					}
-				}
-			}
-		}
-		return nil, tree
-	}
 	if ambiguous {
 		return nil, nil
 	}
-	return &protocol.Location{Uri: doc.URI, Range: definitionRange(doc.lineIndex(), match)}, nil
+	for _, stmt := range tree.Stmt {
+		if load, ok := stmt.(*build.LoadStmt); ok {
+			for _, local := range load.To {
+				if local.Name == name {
+					return nil, nil
+				}
+			}
+		}
+	}
+	if match == nil {
+		return nil, tree
+	}
+	return match, nil
 }
 
 // loadTarget compares decoded paths while preserving the client's URI.

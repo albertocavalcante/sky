@@ -86,7 +86,7 @@ func signatureWith(t *testing.T, name, src string, crlf, nullable bool, newServe
 	line, col := offsetToPosition(src, offset)
 	params, _ := json.Marshal(protocol.SignatureHelpParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
 		TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: line, Character: col}}})
-	result, err := server.handleSignatureHelp(context.Background(), params)
+	result, err := server.handleSignatureHelp(context.Background(), params, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

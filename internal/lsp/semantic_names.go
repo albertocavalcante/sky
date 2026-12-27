@@ -37,10 +37,15 @@ type documentNames struct {
 }
 
 func newDocumentNames(content string, host hir.Host, rules builtins.SemanticRules, lines *lineIndex) *documentNames {
+	model, bom := documentModel(content, host)
+	return &documentNames{lines, rules, model, bom}
+}
+
+func documentModel(content string, host hir.Host) (*hir.Model, int) {
 	text := withoutBOM(content)
 	tree := parser.ParseFile([]byte(text))
 	file, _ := ast.AsFile(tree.Root())
-	return &documentNames{lines, rules, hir.New(file, "", host), len(content) - len(text)}
+	return hir.New(file, "", host), len(content) - len(text)
 }
 
 func (n *documentNames) kind(ident *build.Ident) nameKind {
