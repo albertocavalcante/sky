@@ -131,3 +131,48 @@ func TestWatcher_AtomicSave(t *testing.T) {
 		}
 	}
 }
+
+func TestWatcher_DiscoverNewTestFile(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "a_test.star")
+	if err := os.WriteFile(existing, []byte("def test_a():\n    pass\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w, err := newWatcher(dir, 50*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	if err := w.Add(existing); err != nil {
+		t.Fatal(err)
+	}
+	w.SetDiscovery([]string{dir}, nil, true)
+
+	// Non-test file should not emit an event.
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-w.Events:
+		t.Fatalf("unexpected event for non-test file: %+v", ev)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// New test file in a newly created subdirectory should be discovered.
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	added := filepath.Join(sub, "b_test.star")
+	if err := os.WriteFile(added, []byte("def test_b():\n    pass\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-w.Events:
+		if len(ev.AffectedTests) != 1 || ev.AffectedTests[0] != added {
+			t.Fatalf("event = %+v, want AffectedTests=[%s]", ev, added)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for newly created test file event")
+	}
+}
