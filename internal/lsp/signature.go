@@ -470,18 +470,19 @@ func blankComments(content string, end int) string {
 	return b.String()
 }
 
-func completionInCommentOrString(content string, offset int) bool {
+// completionTriviaAt returns the start of a comment or string containing the cursor.
+func completionTriviaAt(content string, offset int) (int, bool) {
 	for i := 0; i < offset; {
 		if next, inside, trivia := skipCompletionTrivia(content, i, offset); trivia {
 			if inside {
-				return true
+				return i, true
 			}
 			i = next
 			continue
 		}
 		i++
 	}
-	return false
+	return 0, false
 }
 
 // callee is what precedes a "(" when it is a call.

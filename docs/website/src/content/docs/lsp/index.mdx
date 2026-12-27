@@ -209,7 +209,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | Method | Support |
 |--------|---------|
 | `textDocument/hover` | Functions, globals and local bindings in the current file, builtins and dialect names |
-| `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters, loaded names and [keyword arguments](#keyword-arguments). A name is offered once, as the innermost binding |
+| `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters, loaded names, [symbols inside load strings](#load-symbols) and [keyword arguments](#keyword-arguments). A name is offered once, as the innermost binding |
 | `textDocument/definition` | Same-file bindings, loaded symbols and [local load paths](#workspace-folders) within the workspace |
 | `textDocument/documentSymbol` | Functions and top-level assignments |
 | `textDocument/formatting` | Full document formatting |
@@ -222,6 +222,25 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | `textDocument/signatureHelp` | Parameter hints for builtins, local functions and [directly loaded functions](#loaded-functions). Default values are shown as in hover, cut at 80 Unicode characters. The active parameter follows keyword arguments, `*args`, `**kwargs`, a bare `*` and the `/` of a dialect file; when none applies it is sent as `null` to clients that announce `noActiveParameterSupport`, and otherwise as an index past the last parameter. A name that the file binds in another way (parameter, local, loop target, assignment), or binds twice in one scope, shows nothing. A method call shows a signature only for the rules of `native` or a bundled module method that has parameter data. Bazel-internal attributes (`$`, `:`) are not listed |
 | `textDocument/codeAction` | Quick fixes for lint findings with available replacements |
 | `workspace/symbol` | Search declarations in indexed workspace files (see [Workspace folders](#workspace-folders)). An empty query lists the first 1000 |
+
+### Load symbols
+
+Request completion inside a quoted symbol name in a `load()` statement.
+If `defs.bzl` defines `blend`, choosing it after `bl` in either example
+replaces just the text inside the quotes.
+
+```python
+load(":defs.bzl", "bl")
+```
+
+```python
+load(":defs.bzl", mix = 'bl')
+```
+
+The second example keeps the local name `mix` and the single quotes.
+Sky reads unsaved changes in the loaded file first. It suggests public
+top-level functions and assignments and skips ambiguous names and
+re-exports. The first string names the module and gets no symbol suggestions.
 
 ### Keyword arguments
 
