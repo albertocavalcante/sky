@@ -393,7 +393,7 @@ func TestColonLoadsUseImporterPackage(t *testing.T) {
 	for _, tc := range []struct{ file, label string }{
 		{"BUCK", "//pkg:defs.bzl"},
 		{"query.bxl", "//pkg:defs.bzl"},
-		{"rules.bzl", "//:defs.bzl"},
+		{"rules.bzl", "//pkg:defs.bzl"},
 		{"plain.star", "//:defs.bzl"},
 		{"Tiltfile", "//:defs.bzl"},
 	} {

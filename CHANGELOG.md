@@ -24,8 +24,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **Go to Definition** follows Buck2 target labels such as `lib//sub:thing`
   to the matching call in the destination cell’s build file.
 
-- **`skyquery`** resolves `:defs.bzl` beside the importing `BUCK` or `.bxl`
-  file, even when a parent directory contains a Bazel build file.
+- **`skyquery`** resolves `:defs.bzl` beside the importing `BUCK`, `.bxl` or
+  Buck2-owned `.bzl` file, even with a Bazel build file higher up. A nested
+  Bazel project's `.bzl` files also stop looking for packages at its root.
 
 - **The editor** shows hover and signature help for `bytes`, `len` and other
   core functions in Buck2 `.bzl` files, as it already did in `BUCK` and `.bxl` files.

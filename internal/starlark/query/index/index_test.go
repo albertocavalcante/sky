@@ -468,3 +468,40 @@ func BenchmarkIndex_MatchFiles(b *testing.B) {
 		_ = idx.MatchFiles(pattern)
 	}
 }
+
+func TestLoadGraphRebuildAfterProjectChange(t *testing.T) {
+	const importer = "lib/pkg/sub/use.bzl"
+	root := t.TempDir()
+	writeTree(t, root, ".git", "BUILD", "lib/MODULE.bazel", "lib/pkg/BUILD", importer)
+	if err := writeContent(root, importer, "load(\":defs.bzl\", \"x\")\n"); err != nil {
+		t.Fatal(err)
+	}
+	idx := New(root)
+	for _, file := range []string{importer, "lib/pkg/BUILD", "BUILD"} {
+		if err := idx.Add(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The package file now exists only in the index. Its key includes lib/.
+	if err := os.Remove(filepath.Join(root, "lib/pkg/BUILD")); err != nil {
+		t.Fatal(err)
+	}
+	check := func(g *LoadGraph, want string) {
+		t.Helper()
+		if got := g.AllLoads(importer); len(got) != 1 || got[0] != want {
+			t.Errorf("AllLoads = %v, want [%s]", got, want)
+		}
+		if got := idx.Get(importer).Kind; got != filekind.KindBzl {
+			t.Errorf("kind = %v, want bzl", got)
+		}
+	}
+	before := idx.BuildLoadGraph()
+	check(before, "//lib/pkg:defs.bzl")
+	writeTree(t, root, "lib/pkg/.buckconfig")
+	check(idx.BuildLoadGraph(), "//lib/pkg/sub:defs.bzl")
+	check(before, "//lib/pkg:defs.bzl")
+	if err := os.Remove(filepath.Join(root, "lib/pkg/.buckconfig")); err != nil {
+		t.Fatal(err)
+	}
+	check(idx.BuildLoadGraph(), "//lib/pkg:defs.bzl")
+}
