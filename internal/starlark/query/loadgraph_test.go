@@ -621,3 +621,55 @@ func TestSetOperatorsWithAllLoads(t *testing.T) {
 		}
 	}
 }
+
+// Relative loads (":r.star" and bare "r.star") must match between loads() and
+// allloads() under ^, + and -, even though loads() keeps the written text and
+// allloads() names the resolved label.
+func TestSetOperatorsWithRelativeLoads(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"pkg/p.star": "load(\":r.star\", \"x\")\nload(\"s.star\", \"y\")\n",
+		"pkg/r.star": "x = 1\n",
+		"pkg/s.star": "y = 2\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idx := index.New(root)
+	if _, errs := idx.AddPattern("//..."); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+
+	const (
+		loadsR    = "pkg/p.star:0 :r.star ()"
+		loadsS    = "pkg/p.star:21 s.star ()"
+		allLoadsR = "pkg/p.star:0 //pkg:r.star (pkg/p.star)"
+		allLoadsS = "pkg/p.star:21 //pkg:s.star (pkg/p.star)"
+	)
+	for query, want := range map[string][]string{
+		"loads(//pkg:p.star) ^ allloads(//pkg:p.star)": {loadsR, loadsS},
+		"allloads(//pkg:p.star) ^ loads(//pkg:p.star)": {allLoadsR, allLoadsS},
+		"loads(//pkg:p.star) + allloads(//pkg:p.star)": {loadsR, loadsS},
+		"allloads(//pkg:p.star) + loads(//pkg:p.star)": {allLoadsR, allLoadsS},
+		"loads(//pkg:p.star) - allloads(//pkg:p.star)": nil,
+		"allloads(//pkg:p.star) - loads(//pkg:p.star)": nil,
+	} {
+		result, err := NewEngine(idx).EvalString(query)
+		if err != nil {
+			t.Errorf("%s: %v", query, err)
+			continue
+		}
+		var got []string
+		for _, item := range result.Items {
+			got = append(got, fmt.Sprintf("%s:%d %s (%s)", item.File, item.Offset, item.Name, item.Root))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s = %q, want %q", query, got, want)
+		}
+	}
+}

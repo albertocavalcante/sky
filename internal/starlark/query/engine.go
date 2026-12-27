@@ -39,7 +39,15 @@ type Item struct {
 
 // key identifies this item in the set operators.
 func (i Item) key() string {
-	return fmt.Sprintf("%s:%s:%s:%d:%d", i.Type, i.File, i.Name, i.Line, i.Offset)
+	name := i.Name
+	if i.Type == "load" {
+		if load, ok := i.Data.(index.Load); ok && load.Module != "" {
+			// loads() stores the written module string in Name while allloads()
+			// stores the resolved label; both carry the same index.Load.
+			name = load.Module
+		}
+	}
+	return fmt.Sprintf("%s:%s:%s:%d:%d", i.Type, i.File, name, i.Line, i.Offset)
 }
 
 // Engine evaluates queries against an index.
