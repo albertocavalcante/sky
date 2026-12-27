@@ -21,6 +21,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Better
 
+- **Dialect selection** is easier to check in mixed projects. Hover over a
+  builtin in a `.bzl` or `BUILD` file to see why Sky chose Bazel or Buck2.
+  The JSON reports of `skycheck` and `skylint` now include `kind` and `ownership`.
 - **The editor** shows parameter lists and hover help for Bazel functions
   such as `rule` in `.bzl` files and `bazel_dep` in `MODULE.bazel`. Type
   `attr.` in a Bazel extension to see the available attribute constructors.

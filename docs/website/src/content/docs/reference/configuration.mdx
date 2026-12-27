@@ -237,9 +237,25 @@ each directory above, and the first directory with one of them decides:
 {
   "path": "lib/defs.bzl",
   "dialect": "buck2",
+  "kind": "bzl",
+  "ownership": "decided",
   "reason": { "by": "rule", "file": "sky.toml", "rule": "dialect.rules[0]" }
 }
 ```
+
+`kind` is the file kind within that dialect. A shared extension can have kind
+`bzl` with either dialect. Read `ownership` to tell how Sky chose the dialect
+for this file on its own.
+
+| Ownership | Evidence |
+| --------- | -------- |
+| `decided` | A setting, a project marker or the file name settled the choice. |
+| `unowned` | No setting or marker claimed a shared build or extension file. Sky assumes Bazel from the name. |
+| `conflicting` | Different hosts have markers in the same directory. Check `reason.conflict` or set a path rule. |
+| `uncertain` | Sky could not establish a reliable choice, for example because the configuration was unusable or the document has no local path. |
+
+These fields describe how Sky selected a dialect. They do not identify the
+version of a build tool or change which fixes Sky applies.
 
 The files in `reason` are relative to the working directory, or have their full path
 if they are outside it.

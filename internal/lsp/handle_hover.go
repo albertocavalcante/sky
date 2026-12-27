@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/mdfence"
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
 	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 )
@@ -111,6 +113,56 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 	return markdownHover(markdown, *occurrence), nil
 }
 
+// dialectNote explains builtin help in files that Bazel and Buck2 name
+// alike. Show only marker names, never their absolute paths.
+func dialectNote(path string, c classifier.Classification) string {
+	if (filepath.Ext(path) != ".bzl" && filepath.Base(path) != "BUILD") || c.Reason.By == "" {
+		return ""
+	}
+	var host string
+	switch c.Dialect {
+	case "bazel":
+		host = "Bazel"
+	case "buck2":
+		host = "Buck2"
+	default:
+		return ""
+	}
+
+	const override = " Set `dialect.rules` in `sky.toml` to choose the host."
+	var conflict string
+	if len(c.Reason.Conflict) != 0 {
+		var files []string
+		for _, file := range c.Reason.Conflict {
+			files = append(files, mdfence.Code(filepath.Base(file)))
+		}
+		conflict = strings.Join(files, " and ") + " conflict. "
+	}
+	switch c.Ownership {
+	case "conflicting":
+		return "\n\n" + conflict + "Sky assumes " + host + "." + override
+	case "unowned":
+		return "\n\nSky assumes " + host + " from the file name." + override
+	case "uncertain":
+		if c.Unsure {
+			return "\n\n" + conflict + "Sky is using " + host + " provisionally. Check the dialect configuration."
+		}
+		return "\n\nSky assumes " + host + " from the file name because it cannot check project markers."
+	}
+	var source string
+	switch c.Reason.By {
+	case "marker":
+		source = filepath.Base(c.Reason.File)
+	case "rule":
+		source = c.Reason.Rule
+	case "default":
+		source = "dialect.default"
+	default:
+		return ""
+	}
+	return "\n\nSky chose " + host + " from " + mdfence.Code(source) + "."
+}
+
 // moduleMemberHover describes a member of a predeclared module. Without
 // parameter data or documentation, a method's empty signature is unknown.
 func (s *Server) moduleMemberHover(uri, name string) string {
@@ -118,7 +170,9 @@ func (s *Server) moduleMemberHover(uri, name string) string {
 	if split < 0 {
 		return ""
 	}
-	module, ok := s.moduleOf(uri, s.documentModules(uri), name[:split])
+	path := uriToPath(uri)
+	class := classify(s.classifier, path)
+	module, ok := s.moduleOf(uri, s.modulesFor(uri, class.Dialect, class.FileKind), name[:split])
 	if !ok {
 		return ""
 	}
@@ -126,13 +180,13 @@ func (s *Server) moduleMemberHover(uri, name string) string {
 	for _, method := range module.Methods {
 		if method.Name == member && (len(method.Params) > 0 || method.Doc != "") {
 			method.Name = name
-			return formatBuiltinFunctionHover(method)
+			return formatBuiltinFunctionHover(method) + dialectNote(path, class)
 		}
 	}
 	for _, field := range module.Fields {
 		if field.Name == member {
 			field.Name = name
-			return formatBuiltinGlobalHover(field)
+			return formatBuiltinGlobalHover(field) + dialectNote(path, class)
 		}
 	}
 	return ""
@@ -248,16 +302,20 @@ func (s *Server) getBuiltinHover(word string, uri string) string {
 	}
 
 	// Get dialect and file kind from URI
-	dialect, kind := s.getDialectAndKind(uri)
+	path := uriToPath(uri)
+	class := classify(s.classifier, path)
+	dialect, kind := class.Dialect, class.FileKind
 
 	b, err := s.providerFor(uri).Builtins(dialect, kind)
 	if err == nil {
 		if hover := formatBuiltinHover(b, word); hover != "" {
-			return hover
+			return hover + dialectNote(path, class)
 		}
 	}
 	if fallback, ok := s.builtins.(builtins.HoverFallback); ok {
-		return formatBuiltinHover(fallback.HoverFallback(dialect, kind, word), word)
+		if hover := formatBuiltinHover(fallback.HoverFallback(dialect, kind, word), word); hover != "" {
+			return hover + dialectNote(path, class)
+		}
 	}
 	return ""
 }

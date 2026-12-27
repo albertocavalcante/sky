@@ -199,6 +199,14 @@ func (c *Classifier) Unsure() *Classifier {
 // Classify implements classifier.Classifier. ConfigPath is set when the project
 // configuration decided.
 func (c *Classifier) Classify(path string) (classifier.Classification, error) {
+	class, err := c.classify(path)
+	if err == nil && class.Ownership == "" {
+		class.Ownership = "decided"
+	}
+	return class, err
+}
+
+func (c *Classifier) classify(path string) (classifier.Classification, error) {
 	class, err := c.names.Classify(path)
 	if err != nil {
 		return class, err
@@ -216,7 +224,11 @@ func (c *Classifier) Classify(path string) (classifier.Classification, error) {
 		return class, nil
 	}
 	class = c.choose(path, class)
-	class.Unsure = class.Unsure || c.unsure
+	if c.unsure {
+		// The unavailable table might have overridden even conflicting markers.
+		class.Unsure = true
+		class.Ownership = "uncertain"
+	}
 	return class, nil
 }
 
@@ -258,6 +270,7 @@ func (c *Classifier) choose(path string, class classifier.Classification) classi
 // PACKAGE file, which means something to Buck2 only. Other files, such as .star, are
 // plain Starlark wherever they are.
 func (c *Classifier) byMarker(class classifier.Classification, path string) classifier.Classification {
+	class.Ownership = "uncertain" // no local marker search possible
 	if c.markers == nil {
 		return class
 	}
@@ -267,6 +280,7 @@ func (c *Classifier) byMarker(class classifier.Classification, path string) clas
 	}
 	switch nearest := c.markers.nearest(filepath.Dir(abs)); len(nearest) {
 	case 0:
+		class.Ownership = "unowned"
 	case 1:
 		if class.FileKind == filekind.KindUnknown && nearest[0].dialect != buck2 {
 			return class
@@ -274,6 +288,7 @@ func (c *Classifier) byMarker(class classifier.Classification, path string) clas
 		class = chosen(nearest[0].dialect, path, class.FileKind, "")
 		class.Reason = classifier.Reason{By: "marker", File: nearest[0].path}
 	default:
+		class.Ownership = "conflicting"
 		class.Unsure = true
 		for _, f := range nearest {
 			class.Reason.Conflict = append(class.Reason.Conflict, f.path)

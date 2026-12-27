@@ -266,11 +266,15 @@ func formatFunctionDetail(fn builtins.Signature) string {
 
 // documentModules returns the modules the provider predeclares for uri.
 func (s *Server) documentModules(uri string) []builtins.TypeDef {
+	dialect, kind := s.getDialectAndKind(uri)
+	return s.modulesFor(uri, dialect, kind)
+}
+
+func (s *Server) modulesFor(uri, dialect string, kind filekind.Kind) []builtins.TypeDef {
 	provider, ok := s.providerFor(uri).(builtins.ModuleProvider)
 	if !ok {
 		return nil
 	}
-	dialect, kind := s.getDialectAndKind(uri)
 	return provider.Modules(dialect, kind)
 }
 
