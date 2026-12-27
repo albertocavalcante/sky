@@ -29,7 +29,9 @@ func TestAttrCfgLinearScaling(t *testing.T) {
 	reg := linter.NewRegistry()
 	for _, r := range buildtools.AllRules() {
 		if r.Name == "attr-cfg" {
-			reg.Register(r)
+			if err := reg.Register(r); err != nil {
+				t.Fatal(err)
+			}
 			break
 		}
 	}
@@ -71,7 +73,9 @@ func TestAttrCfgContextCancellation(t *testing.T) {
 	reg := linter.NewRegistry()
 	for _, r := range buildtools.AllRules() {
 		if r.Name == "attr-cfg" {
-			reg.Register(r)
+			if err := reg.Register(r); err != nil {
+				t.Fatal(err)
+			}
 			break
 		}
 	}
