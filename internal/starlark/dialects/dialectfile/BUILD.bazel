@@ -25,6 +25,7 @@ go_test(
         "long_test.go",
         "parse_test.go",
         "set_test.go",
+        "tilt_test.go",
     ],
     data = glob(["testdata/**"]) + ["//dialects"],
     embed = [":dialectfile"],
