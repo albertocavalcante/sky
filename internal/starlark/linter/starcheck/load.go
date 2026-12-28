@@ -3,8 +3,10 @@
 // it, never the language server.
 //
 // A check reads one file and can only report findings. Its modules are read
-// from the directory of the project, and each module and each call has a budget
-// of execution steps. Its memory is not bounded.
+// from the directory of the project. Each module and each call has a budget of
+// execution steps, but neither the budget nor cancellation interrupts a single
+// built-in, such as all(range(1 << 62)), and memory is not bounded. Only
+// stopping the process does, so this is for projects that the user trusts.
 package starcheck
 
 import (
@@ -60,6 +62,9 @@ type Options struct {
 // each check, in the same order. ctx cancels the loading; a rule is cancelled
 // by the context of its pass.
 func Rules(ctx context.Context, root string, checks []Check, options Options) ([]*linter.Rule, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	// A finding and file.path are relative to the root, however it is written.
 	root, err := filepath.Abs(root)
 	if err != nil {
@@ -108,6 +113,9 @@ type module struct {
 }
 
 func (l *loader) load(ctx context.Context, name string) (starlark.StringDict, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if done, seen := l.modules[name]; seen {
 		if done == nil {
 			return nil, fmt.Errorf("%s loads itself", name)

@@ -99,22 +99,23 @@ go_library(name = "z")
 // A check that cannot run fails the file, so that it never passes unnoticed.
 func TestCheckFailures(t *testing.T) {
 	for name, test := range map[string]struct{ checks, want string }{
-		"raises":       {"def f(ctx, file):\n    fail(\"boom\")\n", "boom"},
-		"endless":      {"def f(ctx, file):\n    for i in range(1000000000):\n        pass\n", "too many steps"},
-		"message":      {"def f(ctx, file):\n    ctx.report(file, \"\")\n", "empty"},
-		"target":       {"def f(ctx, file):\n    ctx.report(ctx, \"x\")\n", "cannot report"},
-		"flood":        {"def f(ctx, file):\n    for i in range(2000):\n        ctx.report(file, \"x\")\n", "more than"},
-		"pattern":      {"def f(ctx, file):\n    file.calls(\"[\")\n", "bad pattern"},
-		"no function":  {"def g(ctx, file):\n    pass\n", "no function"},
-		"parameters":   {"def f(file):\n    pass\n", "must take"},
-		"syntax":       {"def f(:\n", "checks.star"},
-		"endless init": {"X = [i for i in range(1000000000)]\ndef f(ctx, file):\n    pass\n", "checks.star"},
-		"global state": {"S = []\ndef f(ctx, file):\n    S.append(1)\n", "frozen"},
-		"missing load": {"load(\"no.star\", \"x\")\n", "no.star"},
-		"outside":      {"load(\"../x.star\", \"x\")\n", "x.star"},
-		"absolute":     {"load(\"/etc/passwd\", \"x\")\n", "relative"},
-		"label":        {"load(\"//a:b.star\", \"x\")\n", "relative"},
-		"loads itself": {"load(\"checks.star\", \"x\")\n", "itself"},
+		"raises":        {"def f(ctx, file):\n    fail(\"boom\")\n", "boom"},
+		"endless":       {"def f(ctx, file):\n    for i in range(1000000000):\n        pass\n", "too many steps"},
+		"message":       {"def f(ctx, file):\n    ctx.report(file, \"\")\n", "empty"},
+		"target":        {"def f(ctx, file):\n    ctx.report(ctx, \"x\")\n", "cannot report"},
+		"flood":         {"def f(ctx, file):\n    for i in range(2000):\n        ctx.report(file, \"x\")\n", "more than"},
+		"pattern":       {"def f(ctx, file):\n    file.calls(\"[\")\n", "bad pattern"},
+		"empty pattern": {"def f(ctx, file):\n    file.calls(\"\")\n", "bad pattern"},
+		"no function":   {"def g(ctx, file):\n    pass\n", "no function"},
+		"parameters":    {"def f(file):\n    pass\n", "must take"},
+		"syntax":        {"def f(:\n", "checks.star"},
+		"endless init":  {"X = [i for i in range(1000000000)]\ndef f(ctx, file):\n    pass\n", "checks.star"},
+		"global state":  {"S = []\ndef f(ctx, file):\n    S.append(1)\n", "frozen"},
+		"missing load":  {"load(\"no.star\", \"x\")\n", "no.star"},
+		"outside":       {"load(\"../x.star\", \"x\")\n", "x.star"},
+		"absolute":      {"load(\"/etc/passwd\", \"x\")\n", "relative"},
+		"label":         {"load(\"//a:b.star\", \"x\")\n", "relative"},
+		"loads itself":  {"load(\"checks.star\", \"x\")\n", "itself"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := lint(t, test.checks, "a()\n")
@@ -140,13 +141,13 @@ func TestModules(t *testing.T) {
 		t.Errorf("findings %v, error %v", got, err)
 	}
 
-	outside := project(t, map[string]string{"secret.star": "X = 1\n"})
+	outside := project(t, map[string]string{"secret.star": "def f(ctx, file):\n    pass\n"})
 	if err := os.Symlink(filepath.Join(outside, "secret.star"), filepath.Join(root, "link.star")); err != nil {
 		t.Skip("no symbolic links:", err)
 	}
 	checks[0].File = "link.star"
-	if _, err := Rules(t.Context(), root, checks, Options{}); err == nil {
-		t.Error("a link out of the project was read")
+	if _, err := Rules(t.Context(), root, checks, Options{}); err == nil || !strings.Contains(err.Error(), "reading link.star") {
+		t.Error("a link out of the project was read:", err)
 	}
 }
 
@@ -236,5 +237,37 @@ func TestPathsAndContext(t *testing.T) {
 		if _, err := Rules(ctx, at, []Check{{ID: "acme/f", File: "c.star", Function: "f"}}, Options{}); !errors.Is(err, context.Canceled) {
 			t.Errorf("loading: error = %v", err)
 		}
+	}
+}
+
+func TestValuesAndOutput(t *testing.T) {
+	const checks = `
+def f(ctx, file):
+    for call in file.calls():
+        value = call.arg("n")
+        ctx.report(call, "\x1b[31m%s %s %s" % (value.kind, value.value, value == call.arg("n")))
+`
+	got, err := lint(t, checks, "a(n = -(1))\n")
+	if err != nil || messages(got) != "1:1 [31mint -1 True" {
+		t.Errorf("findings %q, error %v", messages(got), err)
+	}
+}
+
+func TestPathThroughALink(t *testing.T) {
+	root := project(t, map[string]string{"c.star": "def f(ctx, file):\n    ctx.report(file, file.path)\n", "pkg/BUILD": ""})
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skip("no symbolic links:", err)
+	}
+	rules, err := Rules(t.Context(), link, []Check{{ID: "acme/f", File: "c.star", Function: "f", Doc: "two\nlines"}}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rules[0].Doc != "two lines" {
+		t.Errorf("doc %q", rules[0].Doc)
+	}
+	got, err := run(t, rules, filepath.Join(root, "pkg", "BUILD"), "")
+	if err != nil || messages(got) != "1:1 pkg/BUILD" {
+		t.Errorf("findings %q, error %v", messages(got), err)
 	}
 }

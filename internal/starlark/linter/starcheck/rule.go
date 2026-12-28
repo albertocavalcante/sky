@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"go.starlark.net/starlark"
 
@@ -24,10 +25,10 @@ func rule(root string, check Check, function *starlark.Function, options Options
 		Name:     check.ID,
 		Category: Category,
 		Severity: severity,
-		Doc:      check.Doc,
+		Doc:      oneLine(check.Doc),
 	}
 	if rule.Doc == "" {
-		rule.Doc = fmt.Sprintf("Project check %s in %s.", check.Function, check.File)
+		rule.Doc = oneLine(fmt.Sprintf("Project check %s in %s.", check.Function, check.File))
 	}
 	rule.Run = func(p *linter.Pass) (any, error) {
 		ctx := p.Context
@@ -74,17 +75,45 @@ func rule(root string, check Check, function *starlark.Function, options Options
 	return rule
 }
 
+// oneLine is text without line breaks or other control characters, which a
+// terminal would obey.
+func oneLine(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
 // relative is the path below root with slashes, or the path itself for a file
 // outside it.
 func relative(root, path string) string {
 	absolute, err := filepath.Abs(path)
-	if err == nil {
-		var from string
-		if from, err = filepath.Rel(root, absolute); err == nil && filepath.IsLocal(from) {
-			return filepath.ToSlash(from)
+	if err != nil {
+		return filepath.ToSlash(path)
+	}
+	if from, ok := below(root, absolute); ok {
+		return from
+	}
+	// The two may reach the same directory through different links.
+	realRoot, rootErr := filepath.EvalSymlinks(root)
+	realDir, dirErr := filepath.EvalSymlinks(filepath.Dir(absolute))
+	if rootErr == nil && dirErr == nil {
+		if from, ok := below(realRoot, filepath.Join(realDir, filepath.Base(absolute))); ok {
+			return from
 		}
 	}
 	return filepath.ToSlash(path)
+}
+
+func below(root, path string) (string, bool) {
+	from, err := filepath.Rel(root, path)
+	if err != nil || !filepath.IsLocal(from) {
+		return "", false
+	}
+	return filepath.ToSlash(from), true
 }
 
 func contextValue(report func(*node, string) error) starlark.Value {
@@ -100,7 +129,7 @@ func contextValue(report func(*node, string) error) starlark.Value {
 				return nil, fmt.Errorf("report: cannot report at a %s", at.Type())
 			}
 			// A finding is one line in most formats.
-			message = strings.Join(strings.Fields(message), " ")
+			message = oneLine(message)
 			if message == "" {
 				return nil, errors.New("report: the message is empty")
 			}
