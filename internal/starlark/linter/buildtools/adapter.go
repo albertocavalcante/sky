@@ -249,11 +249,11 @@ func runWarningContext(ctx context.Context, state *fileState, name string, check
 			copy(call.List, args)
 		}
 	}
-	if len(found) == 0 {
-		return nil, nil
-	}
 	if ctx != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if len(found) == 0 {
+		return nil, nil
 	}
 
 	// Buildtools treats keyword argument names, the names that a load takes
