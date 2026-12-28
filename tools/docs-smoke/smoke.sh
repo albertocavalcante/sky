@@ -311,6 +311,7 @@ BASH
     grep -Fxq 'Checked 5 file(s), no issues found' "$task_tmp/stdout"
   )
 )
+mv readme/sky "$task_tmp/sky-full"
 rm -r readme
 
 expect_exit 0 sky fmt file.star
@@ -727,14 +728,40 @@ if grep -Fq 'my-plugin' "$task_tmp/stdout"; then exit 1; fi
 # The quick-start fixtures are extracted from the page itself, not copies.
 mkdir quick-start
 cd quick-start
-awk '/^```starlark title="hello.star"$/ { copy=1; next } copy && /^```$/ { exit } copy { print }' "$repo/docs/website/src/content/docs/getting-started/quick-start.mdx" >hello.star
-awk '/^```starlark title="hello_test.star"$/ { copy=1; next } copy && /^```$/ { exit } copy { print }' "$repo/docs/website/src/content/docs/getting-started/quick-start.mdx" >hello_test.star
-test -s hello.star && test -s hello_test.star
+guides="$repo/docs/website/src/content/docs"
+greeting_file() {
+  awk -v title="title=\"$2\"" '
+    $1 == "```starlark" && $2 == title { copy = 1; next }
+    copy && $0 == "```" { exit }
+    copy { print }
+  ' "$guides/$1.mdx"
+}
+for name in hello.star hello_test.star; do
+  greeting_file getting-started/quick-start "$name" >"./$name"
+  test -s "$name"
+  greeting_file coverage/getting-started "$name" | diff -u "$name" -
+done
 expect_exit 0 skyfmt -check hello.star
 expect_exit 0 skylint hello.star
 expect_exit 0 skytest --prelude=hello.star hello_test.star
 grep -Fq 'PASS  test_greet' "$task_tmp/stdout"
 grep -Fq 'PASS  test_greet_empty' "$task_tmp/stdout"
+
+# Reuse both Quick Start files to run one test, then both, with the bundle.
+lesson=docs/website/src/content/docs/coverage/getting-started.mdx
+grep -Fxq './sky test --prelude=hello.star -coverage -coverprofile before.json hello_test.star::test_greet' "$repo/$lesson"
+grep -Fxq './sky test --prelude=hello.star -coverage -coverprofile after.json hello_test.star' "$repo/$lesson"
+mv "$task_tmp/sky-full" ./sky
+PATH=/usr/bin:/bin expect_exit 0 ./sky test --prelude=hello.star -coverage -coverprofile before.json hello_test.star::test_greet
+grep -Fq '1 passed, 0 failed' "$task_tmp/stdout"
+PATH=/usr/bin:/bin expect_exit 0 ./sky cov -v before.json
+grep -Fxq '  Missing: 6' "$task_tmp/stdout"
+grep -Fxq '  Missing: 5' "$task_tmp/stdout"
+grep -Fq '77.8% (7/9 lines)' "$task_tmp/stdout"
+PATH=/usr/bin:/bin expect_exit 0 ./sky test --prelude=hello.star -coverage -coverprofile after.json hello_test.star
+grep -Fq '2 passed, 0 failed' "$task_tmp/stdout"
+PATH=/usr/bin:/bin expect_exit 0 ./sky cov -v after.json
+grep -Fq '100.0% (9/9 lines)' "$task_tmp/stdout"
 cd ..
 
 # Failure exit is part of the CLI contract, not a successful empty report.

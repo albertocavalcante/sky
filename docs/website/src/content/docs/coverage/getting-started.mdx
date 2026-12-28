@@ -1,6 +1,6 @@
 ---
 title: Read your first coverage report
-description: Find a line that a passing test missed, add an empty-name test and see which lines ran.
+description: Compare one passing test with two and see which test reaches the empty-name greeting.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -8,23 +8,29 @@ import desktopReport from '../../../assets/greeting-coverage.png';
 import mobileReport from '../../../assets/greeting-coverage-mobile.png';
 import CoveragePipeline from '../../../components/diagrams/CoveragePipeline.astro';
 
-A test for `greet("Sky")` passes. What happens if someone leaves the name
-blank? Use the report to find the line that handles an empty name, then
-write a test that reaches it.
+Does a passing test for `greet("Sky")` tell you what happens when the name
+is empty? Run that test on its own, then run both tests and compare the
+lines they reached.
 
 ## Set up the greeting
 
-Choose **Release** for line counts or **Snapshot** to see the code
-beside them. Your choice also updates the test commands below.
+Use `hello.star` and `hello_test.star` from the
+[Quick Start](/sky/getting-started/quick-start/). Choose your build
+to update the test commands below.
 
 <Tabs syncKey="sky-coverage-build">
 <TabItem label="Release">
 
-[Install the Sky bundle](/sky/getting-started/installation/) and open a
-terminal in the folder that contains `sky`.
+If you finished the Quick Start, stay in the same folder. Check that
+both tests pass after you restore `World`.
+
+Starting here? [Download Sky](/sky/getting-started/installation/) and
+open a terminal in the folder that contains `sky`.
 
 </TabItem>
 <TabItem label="Snapshot">
+
+Use a snapshot to see the source code beside the counts.
 
 1. [Download a snapshot](/sky/getting-started/installation/#snapshot-artifacts)
    for your platform. Extract it into a new folder and open a terminal there.
@@ -48,17 +54,20 @@ terminal in the folder that contains `sky`.
 4. Open a terminal in that folder. On macOS or Linux, run `chmod +x sky`.
    Run `./sky test -help` or, on Windows, `.\sky.exe test -help`.
    Check for `-coverage-source`. If it’s missing, use a newer snapshot.
+5. If you finished the Quick Start, copy `hello.star` and `hello_test.star`
+   into this folder.
 
 </TabItem>
 </Tabs>
 
 On Windows, use `.\sky.exe` in place of `./sky` throughout this guide.
 
-If you finished the [Quick Start](/sky/getting-started/quick-start/),
-keep a copy of your two files. This version puts the fallback on its own
-line so you can see whether it ran. Start with just the first test.
+If you don’t have the files or your greeting uses `name or "World"`,
+save the examples below beside `sky`. Keep a copy of any earlier work.
+This version puts the empty-name greeting on its own line.
 
-Save these two files beside `sky`.
+<details>
+<summary>Show the two example files</summary>
 
 ```starlark title="hello.star" showLineNumbers
 """Greeting helpers."""
@@ -72,21 +81,27 @@ def greet(name):
 print(greet("Sky"))
 ```
 
-```starlark title="hello_test.star"
+```starlark title="hello_test.star" showLineNumbers
 def test_greet():
     assert.eq(greet("Sky"), "Hello, Sky!")
+
+def test_greet_empty():
+    assert.eq(greet(""), "Hello, World!")
 ```
+
+</details>
 
 ## Find the missed line
 
-Run the test and save the line counts in `before.json`.
-`--prelude=hello.star` makes `greet` available to the test.
+Run only `test_greet` and save the line counts in `before.json`.
+The `::test_greet` suffix selects one test from `hello_test.star`.
+The `--prelude` option loads `hello.star` so the test can call `greet`.
 
 <Tabs syncKey="sky-coverage-build">
 <TabItem label="Release">
 
 ```bash wrap
-./sky test --prelude=hello.star -coverage -coverprofile before.json hello_test.star
+./sky test --prelude=hello.star -coverage -coverprofile before.json hello_test.star::test_greet
 ```
 
 </TabItem>
@@ -96,31 +111,36 @@ Run the test and save the line counts in `before.json`.
 Check their contents before sharing either file.
 
 ```bash wrap
-./sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star
+./sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet
 ```
 
 </TabItem>
 </Tabs>
 
-Look for `PASS  test_greet`. Now ask Sky which lines the test missed.
+Check that only `test_greet` passed. Then list the lines it missed.
 
 ```bash
 ./sky cov -v before.json
 ```
 
-Under `hello.star`, look for **`Missing: 6`**. The total is **6 of 7 lines**
-(85.7%). Four of the five measured lines in `hello.star` ran. Both lines
-in the test ran too.
+Sky reports **7 of 9 lines** (77.8%). It counts both files.
+
+- **`hello.star`** shows `Missing: 6`. The test passed `"Sky"`, so
+  `greet` skipped `return "Hello, World!"`.
+- **`hello_test.star`** shows `Missing: 5`. That assertion belongs to
+  `test_greet_empty`, the test you left out.
 
 ## Open the report in a browser
+
+Turn the saved counts into an HTML file.
 
 ```bash wrap
 ./sky cov -format=html -o coverage.html before.json
 ```
 
-Open `coverage.html` from the same folder. Expand **hello.star** if it’s
-closed. In the release, compare the line numbers with the code above.
-The snapshot below shows the source alongside the counts.
+Open `coverage.html` from the same folder and find line 6 under
+**hello.star**. The release shows line numbers and counts. The snapshot
+also shows the code, as in this report.
 
 <picture>
   <source media="(max-width: 34rem)" srcset={mobileReport.src} width={mobileReport.width} height={mobileReport.height} />
@@ -128,22 +148,15 @@ The snapshot below shows the source alongside the counts.
     alt="Sky’s HTML report shows 0× beside the return on line 6. The condition on line 5 ran twice." />
 </picture>
 
-**Why did line 5 run twice and line 6 never run?** The `print` call
+**Why did line 5 of `hello.star` run twice?** The `print` call
 and the test both pass `"Sky"`. Each call checks `if not name` and skips
 the fallback. A blank count beside the docstring means Sky didn’t
 measure that line.
 
 ## Cover the empty name
 
-Append this test to `hello_test.star`. Keep the first test.
-
-```starlark
-def test_greet_empty():
-    assert.eq(greet(""), "Hello, World!")
-```
-
-Run both tests. Save the new counts in `after.json` so you can compare
-the two runs.
+Remove `::test_greet` to run both tests in `hello_test.star`. Save the
+counts in `after.json` so you can compare the runs.
 
 <Tabs syncKey="sky-coverage-build">
 <TabItem label="Release">
@@ -162,7 +175,8 @@ the two runs.
 </TabItem>
 </Tabs>
 
-Check that both tests pass. Rebuild the report and refresh the browser.
+Check that both tests pass. Rebuild the report, then refresh
+`coverage.html` in your browser.
 
 ```bash wrap
 ./sky cov -format=html -o coverage.html after.json
@@ -172,11 +186,11 @@ Check that both tests pass. Rebuild the report and refresh the browser.
 | --- | ---: | ---: |
 | Calls that reached line 6 | 0 | 1 |
 | Lines covered in `hello.star` | 4 of 5 | 5 of 5 |
-| Lines covered in `hello_test.star` | 2 of 2 | 4 of 4 |
-| Total | 6 of 7 | 9 of 9 |
+| Lines covered in `hello_test.star` | 3 of 4 | 4 of 4 |
+| Total | 7 of 9 | 9 of 9 |
 
-The new test adds two measured lines of its own. That’s why the total
-grew from seven to nine.
+The assertion on line 5 of `hello_test.star` calls `greet("")`. That call
+reaches line 6 of `hello.star`, covering both missing lines.
 
 ## Can a test fail at 100% coverage?
 
