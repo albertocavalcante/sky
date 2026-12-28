@@ -69,6 +69,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **VS Code debugging** no longer logs an adapter read error after a normal session ends.
 
+- **skydap --attach-buck2** ends when Buck2 exits, instead of waiting for the
+  editor. If Buck2 failed, it shows Buck2's message and no longer reports success.
+
 - **sky help check** and **sky check --help** show the same examples and flags
   on stdout. A mistyped check flag gets a short hint on stderr.
 
