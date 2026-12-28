@@ -247,6 +247,10 @@ type Options struct {
 	// Names is shared by all runners of one run, so that they look up directories
 	// once. Optional.
 	Names *reportpath.Names
+
+	// Programs is shared by all runners of one run, so that they compile a
+	// library once. Optional.
+	Programs *Programs
 }
 
 // DefaultOptions returns sensible defaults.
@@ -271,6 +275,7 @@ type Runner struct {
 
 	names     *reportpath.Names
 	stubNames []string          // names of the stub files
+	testFile  string            // path of the current run
 	importer  string            // path of the file whose top level runs; only that can load
 	covered   map[string]string // name in the coverage report by name in positions, of files that count
 }
@@ -415,6 +420,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	// Build predeclared with assert module
 	basePredeclared := r.buildPredeclared()
 	r.paths = newLoadPaths(r.opts.Loads, filename)
+	r.testFile = filename
 	r.load = newModuleLoader(r.paths, func(*starlark.Thread) string { return r.importer }, func(thread *starlark.Thread, path string, src []byte) (starlark.StringDict, error) {
 		globals, err := r.execModule(thread, path, src, basePredeclared)
 		return globals, r.stubs.Take(err)

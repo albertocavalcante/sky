@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"go.starlark.net/starlark"
-	"go.starlark.net/syntax"
 )
 
 // execModule runs a source file. Positions, and so tracebacks and the errors in
@@ -20,24 +19,24 @@ func (r *Runner) execModule(thread *starlark.Thread, filename string, src []byte
 	r.importer = filename
 	name := r.names.Name(filename)
 	path := r.coveredPath(filename)
-	if path == "" {
-		return starlark.ExecFile(thread, name, src, predeclared)
+	programs := r.opts.Programs
+	if filename == r.testFile {
+		programs = nil // runs once, so keeping it would only cost memory
 	}
-	// The language options are those of ExecFile.
-	markers := starlark.CompileOptions{StatementCoverage: true}
-	_, program, err := starlark.SourceProgramWithCompileOptions(syntax.LegacyFileOptions(), markers, name, src, predeclared.Has)
-	if err != nil {
-		return nil, err
+	program := programs.compile(name, src, path != "", predeclared)
+	if program.err != nil {
+		return nil, program.err
 	}
-	positions := program.StatementPositions()
-	if r.opts.CoverageSource && len(positions) > 0 {
-		r.coverage.RecordSource(path, src)
+	if path != "" {
+		if r.opts.CoverageSource && len(program.positions) > 0 {
+			r.coverage.RecordSource(path, src)
+		}
+		for _, pos := range program.positions {
+			r.coverage.RegisterLine(path, int(pos.Line))
+		}
+		r.covered[name] = path
 	}
-	for _, pos := range positions {
-		r.coverage.RegisterLine(path, int(pos.Line))
-	}
-	r.covered[name] = path
-	globals, err := program.Init(thread, predeclared)
+	globals, err := program.code.Init(thread, predeclared)
 	globals.Freeze()
 	return globals, err
 }
