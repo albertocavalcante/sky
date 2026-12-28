@@ -195,7 +195,7 @@ describe("VS Code Testing", () => {
   const other = {
     scheme: "file",
     fsPath: "/a b/test_closed.star",
-    toString: (): "file:///closed" => "file:///closed",
+    toString: (): "file:///suite/closed_test.star" => "file:///suite/closed_test.star",
   };
   const closed = { spans: [{ name: "test_tag", line: 0, hasParams: false }], lineLengths: [15, 8] };
   it("does no search on open, refreshes only names, and runs just the expanded closed file", async () => {
@@ -218,6 +218,52 @@ describe("VS Code Testing", () => {
     await start([root]);
     expect(execute.mock.calls[0]?.[1]).toEqual(["-json", "/a b/test_closed.star::test_tag"]);
     expect(run.passed).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the open buffer when an older disk read finishes", async () => {
+    mocks.find.mockResolvedValue([other]);
+    await mocks.controller.refreshHandler?.(run.token);
+    let resume!: (value: typeof closed) => void;
+    mocks.read.mockReturnValueOnce(
+      new Promise<typeof closed>((resolve) => {
+        resume = resolve;
+      })
+    );
+    const loading = mocks.controller.resolveHandler?.(mocks.roots.get(other.toString()));
+    mocks.open.mock.calls[0]?.[0]({
+      ...document,
+      uri: other,
+      getText: () => "def test_live():\n    pass",
+    });
+    resume(closed);
+    await loading;
+    expect(
+      [...items.values()].filter((item) => item.uri === other).map((item) => item.label)
+    ).toEqual(["test_live"]);
+  });
+
+  it("ignores unrelated deletes while searching and removes deleted directories", async () => {
+    mocks.find.mockResolvedValue([other]);
+    const refreshing = mocks.controller.refreshHandler?.(run.token);
+    mocks.deleteFile.mock.calls.at(-1)?.[0]({ toString: () => "file:///unrelated" });
+    await refreshing;
+    expect(mocks.roots.has(other.toString())).toBe(true);
+    mocks.deleteFile.mock.calls.at(-1)?.[0]({ toString: () => "file:///suite" });
+    expect(mocks.roots.has(other.toString())).toBe(false);
+  });
+
+  it("ignores an older refresh completing after a newer refresh", async () => {
+    let resume!: (value: (typeof other)[]) => void;
+    mocks.find.mockReturnValueOnce(
+      new Promise<(typeof other)[]>((resolve) => {
+        resume = resolve;
+      })
+    );
+    const loading = mocks.controller.refreshHandler?.(run.token);
+    await mocks.controller.refreshHandler?.(run.token);
+    resume([other]);
+    await loading;
+    expect(mocks.roots.size).toBe(1);
   });
 
   it("does not put back a deleted file when an earlier read completes", async () => {

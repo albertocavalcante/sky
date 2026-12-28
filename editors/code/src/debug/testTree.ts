@@ -28,7 +28,10 @@ export function createTestTree(
 } {
   const files = new Map<string, TestFile>();
   const pending = new Map<vscode.TextDocument, ReturnType<typeof setTimeout>>();
-  let generation = 0;
+  // Record only deletes that race the active search. A build removing an
+  // unrelated output file should neither restart discovery nor walk the tree.
+  let scanning: Set<string> | undefined;
+  const directories = new Set<string>();
   let disposed = false;
   const get = (uri: vscode.Uri): TestFile => {
     const key = uri.toString();
@@ -160,11 +163,38 @@ export function createTestTree(
     }
   }
   async function refresh(token: vscode.CancellationToken): Promise<void> {
-    const request = ++generation;
-    const found = await findTestFiles(token);
-    if (disposed || request !== generation || token.isCancellationRequested) {
-      return;
+    const deleted = new Set<string>();
+    scanning = deleted;
+    let found: vscode.Uri[];
+    try {
+      found = await findTestFiles(token);
+      if (disposed || scanning !== deleted || token.isCancellationRequested) {
+        return;
+      }
+    } finally {
+      if (scanning === deleted) {
+        scanning = undefined;
+      }
     }
+    directories.clear();
+    found = found.filter((uri) => {
+      const key = uri.toString();
+      if (deleted.has(key)) {
+        return false;
+      }
+      for (
+        let i = key.lastIndexOf("/");
+        i > key.indexOf("://") + 2;
+        i = key.lastIndexOf("/", i - 1)
+      ) {
+        const directory = key.slice(0, i);
+        if (deleted.has(directory)) {
+          return false;
+        }
+        directories.add(directory);
+      }
+      return true;
+    });
     const keys = new Set(found.map((uri) => uri.toString()));
     files.forEach((file) => {
       file.indexed = keys.has(file.node.id);
@@ -231,9 +261,19 @@ export function createTestTree(
   ctx.registerDisposable(
     ctx.directoryDeleteWatcher.onDidDelete((uri) => {
       const key = uri.toString();
-      generation++;
+      scanning?.add(key);
+      const direct = files.get(key);
+      if (direct) {
+        direct.indexed = false;
+        if (!direct.document) {
+          clear(direct);
+        }
+      }
+      if (!directories.delete(key)) {
+        return;
+      }
       files.forEach((file) => {
-        if (file.node.id === key || file.node.id.startsWith(key + "/")) {
+        if (file.node.id.startsWith(key + "/")) {
           file.indexed = false;
           if (!file.document) {
             clear(file);
@@ -244,7 +284,8 @@ export function createTestTree(
   );
   ctx.registerDisposable(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
-      generation++;
+      scanning = undefined;
+      directories.clear();
       files.forEach((file) => {
         file.indexed = false;
         if (!file.document) {

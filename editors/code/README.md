@@ -122,7 +122,21 @@ def test_empty_repo():
 
 To run the test from the keyboard, put the cursor on line 4 and choose
 **Test: Run Test at Cursor** or **Test: Debug Test at Cursor** in the
-Command Palette. Sky finds tests in open test files.
+Command Palette. The gutter works as soon as you open a test file.
+
+### Find tests across a workspace
+
+Choose **Sky - Starlark: Discover Workspace Tests** in the Command Palette.
+Expand a file in **Testing** to see its tests, or run the whole file without
+opening it. **Test: Refresh Tests** picks up new files. Run All includes
+discovered files as well as open tests.
+
+Discovery searches trusted local folders for `*_test.star` and `test_*.star`.
+It skips common build and dependency directories. Each folder can contain
+up to 10,000 matching files. To run tests in a file larger than 2 MiB,
+open it in the editor. Sky reads closed files only when you expand or run them.
+
+### Choose how to run tests
 
 Prefer just the gutter icons? Set `sky-starlark.test.codeLens` to `false`.
 The default is `true`, which keeps **Run Test** and **Debug Test** above

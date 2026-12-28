@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **VS Code** can find workspace tests on request. Expand a file in
+  Test Explorer to see its tests without opening an editor.
+
 - **VS Code** shows statement coverage for selected tests in the editor and
   the Test Coverage view.
 
