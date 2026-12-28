@@ -290,31 +290,6 @@ internal/starlark/builtins/loader/data/json/
 The loader embeds only the files listed in `json_loader.go`. To add one, add an
 `//go:embed` variable and a case in `ReadFile`.
 
-## Conversion from starpls
-
-Use the `convert-starpls-json` tool to convert starpls JSON format to our format:
-
-```bash
-# Build the tool
-cd tools/convert-starpls-json
-go build
-
-# Run conversion
-./convert-starpls-json \
-  -input=/path/to/starpls/data \
-  -output=../../internal/starlark/builtins/loader/data/json
-```
-
-The loader does not embed or serve these `bazel-*.json` files; Bazel builtins
-come from the proto loader.
-
-The tool converts:
-
-- `build.builtins.json` → `bazel-build.json`
-- `bzl.builtins.json` → `bazel-bzl.json`
-- `workspace.builtins.json` → `bazel-workspace.json`
-- `module-bazel.builtins.json` → `bazel-module.json`
-
 ## Implementation Details
 
 ### Caching
