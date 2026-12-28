@@ -312,6 +312,11 @@ func (a *Adapter) execInstrumented(thread *starlark.Thread, serverPath string, n
 		return nil, err
 	}
 
+	a.mu.Lock()
+	if !containsString(a.loadedPaths, serverPath) {
+		a.loadedPaths = append(a.loadedPaths, serverPath)
+		sort.Strings(a.loadedPaths)
+	}
 	if !noDebug {
 		lineSet := make(map[int]struct{})
 		for _, pos := range prog.StatementPositions() {
@@ -322,15 +327,9 @@ func (a *Adapter) execInstrumented(thread *starlark.Thread, serverPath string, n
 			lines = append(lines, ln)
 		}
 		sort.Ints(lines)
-
-		a.mu.Lock()
 		a.stmtLines[serverPath] = lines
-		if !containsString(a.loadedPaths, serverPath) {
-			a.loadedPaths = append(a.loadedPaths, serverPath)
-			sort.Strings(a.loadedPaths)
-		}
-		a.mu.Unlock()
 	}
+	a.mu.Unlock()
 
 	return prog.Init(thread, pre)
 }
@@ -432,8 +431,11 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 	if a.isTerminated() {
 		return
 	}
-	// Fast path: skip lookup unless pause, stepping, or breakpoints exist.
-	if !a.pauseReq.Load() && !a.stepping.Load() && !a.hasBPs.Load() && !a.hasFnBPs.Load() {
+	// Fast path: skip lookup unless pause, stepping, breakpoints, or pending
+	// function-entry markers exist (pending markers must still be consumed at
+	// the first statement even if function breakpoints were just cleared).
+	hasPendingEntry := len(a.pendingFnEntries) > 0
+	if !hasPendingEntry && !a.pauseReq.Load() && !a.stepping.Load() && !a.hasBPs.Load() && !a.hasFnBPs.Load() {
 		return
 	}
 

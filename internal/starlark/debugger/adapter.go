@@ -365,7 +365,9 @@ func (a *Adapter) SetBreakpoints(_ context.Context, _ *server.Session, req *dap.
 
 // SetFunctionBreakpoints registers function-entry breakpoints by function name
 // (or optional "file.bzl:func_name" basename-qualified form), with optional
-// condition and hitCondition expressions.
+// condition and hitCondition expressions. Verified: true indicates that the
+// breakpoint specification is syntactically valid and armed for runtime
+// function entries (including functions in lazily loaded modules).
 func (a *Adapter) SetFunctionBreakpoints(_ context.Context, _ *server.Session, req *dap.SetFunctionBreakpointsRequest) (*dap.SetFunctionBreakpointsResponse, error) {
 	requested := req.Arguments.Breakpoints
 	respBPs := make([]dap.Breakpoint, 0, len(requested))
@@ -437,8 +439,11 @@ func (a *Adapter) SetExceptionBreakpoints(_ context.Context, _ *server.Session, 
 // HandleRequest implements dap-go/server.FallbackHandler for additional DAP
 // commands (exceptionInfo, loadedSources).
 func (a *Adapter) HandleRequest(_ context.Context, _ *server.Session, msg dap.RequestMessage) (dap.ResponseMessage, error) {
-	switch msg.(type) {
+	switch req := msg.(type) {
 	case *dap.ExceptionInfoRequest:
+		if req.Arguments.ThreadId != mainThreadID {
+			return nil, server.SilentError(server.ErrInvalidArgs, fmt.Sprintf("unknown threadId %d", req.Arguments.ThreadId))
+		}
 		a.mu.Lock()
 		active := a.activePause != nil
 		var exc exceptionState
@@ -489,6 +494,9 @@ func parseFunctionBreakpointSpec(raw string) (fileFilter, name string, err error
 		name = strings.TrimSpace(spec[idx+1:])
 		if fileFilter == "" || name == "" {
 			return "", "", fmt.Errorf("invalid function breakpoint %q: want \"func\" or \"file.bzl:func\"", raw)
+		}
+		if strings.ContainsAny(fileFilter, "/\\:") {
+			return "", "", fmt.Errorf("file filter %q must be a plain basename (e.g. \"lib.bzl:func\")", fileFilter)
 		}
 		return fileFilter, name, nil
 	}
@@ -1105,10 +1113,6 @@ func (a *Adapter) ensureStatementLines(serverPath string) ([]int, error) {
 
 	a.mu.Lock()
 	a.stmtLines[serverPath] = lines
-	if !slices.Contains(a.loadedPaths, serverPath) {
-		a.loadedPaths = append(a.loadedPaths, serverPath)
-		sort.Strings(a.loadedPaths)
-	}
 	a.mu.Unlock()
 	return lines, nil
 }
