@@ -8,13 +8,13 @@
   "binaries": {
     "sky": 9805984,
     "sky-ci": 4030624,
-    "sky_full": 22237344,
+    "sky_full": 22266016,
     "skycheck": 5976224,
     "skycov": 4886688,
     "skydap": 5910688,
     "skydoc": 4309152,
     "skyfmt": 4870304,
-    "skylint": 9306272,
+    "skylint": 9769120,
     "skyls": 11583648,
     "skyquery": 3809440,
     "skyrepl": 4161696,
@@ -104,8 +104,10 @@
       "github.com/bazel-contrib/buildtools/v10",
       "github.com/golang/protobuf",
       "github.com/pmezard/go-difflib",
+      "github.com/rivo/uniseg",
       "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
       "golang.org/x/sys",
+      "golang.org/x/term",
       "google.golang.org/protobuf"
     ],
     "skyls": [
