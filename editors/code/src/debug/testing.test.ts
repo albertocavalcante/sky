@@ -32,6 +32,11 @@ const mocks = vi.hoisted(() => ({
   },
   debug: vi.fn(),
   profile: vi.fn(),
+  publish: vi.fn(),
+  collect: vi.fn(
+    async (_uri: vscode.Uri, _cwd: string, invoke: (args: string[]) => Promise<unknown>) =>
+      invoke(["-coverage", "-coverprofile=private.json"])
+  ),
   invalidate: vi.fn(),
   open: vi.fn(),
   change: vi.fn(),
@@ -53,6 +58,13 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("./coverage", () => ({
+  ["CoverageRun"]: class {
+    collect = mocks.collect;
+    publish = mocks.publish;
+  },
+  loadDetailedCoverage: vi.fn(),
+}));
 vi.mock("./testDebug", () => ({ debugTest: mocks.debug }));
 vi.mock("node:child_process", () => ({ execFile: mocks.execute }));
 vi.mock("vscode", () => ({
@@ -68,7 +80,7 @@ vi.mock("vscode", () => ({
   ["TestTag"]: class {
     constructor(public id: string) {}
   },
-  ["TestRunProfileKind"]: { ["Run"]: 1, ["Debug"]: 2 },
+  ["TestRunProfileKind"]: { ["Run"]: 1, ["Debug"]: 2, ["Coverage"]: 3 },
   ["TestMessage"]: class {
     constructor(public message: string) {}
     static diff(message: string, expectedOutput: string, actualOutput: string): object {
@@ -136,6 +148,8 @@ describe("VS Code Testing", () => {
     vi.clearAllMocks();
     document.version++;
     execute.mockReset();
+    mocks.change.mockImplementation(() => ({ dispose: vi.fn() }));
+    mocks.profile.mockImplementation(() => ({}));
     items.clear();
     document.isDirty = false;
     run.token.isCancellationRequested = false;
@@ -259,6 +273,57 @@ describe("VS Code Testing", () => {
       expect.anything()
     );
     expect(run.end).toHaveBeenCalledOnce();
+  });
+
+  it("only collects coverage on request and preserves exact selection", async () => {
+    const index = mocks.profile.mock.calls.findIndex(
+      (args) => args[1] === vscode.TestRunProfileKind.Coverage
+    );
+    const handler = mocks.profile.mock.calls[index]?.[2] as vscode.TestRunProfile["runHandler"];
+    expect(handler).toBeDefined();
+    expect(mocks.profile.mock.results[index]?.value).toHaveProperty("loadDetailedCoverage");
+    expect(mocks.collect).not.toHaveBeenCalled();
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(null, ok, "warning\nskytest: coverage written to private.json\n");
+    });
+    await handler(new vscode.TestRunRequest([...items.values()].slice(0, 1)), run.token);
+    expect(execute.mock.calls[0]?.[1]).toEqual([
+      "-json",
+      "-coverage",
+      "-coverprofile=private.json",
+      "/a b/image_test.star::test_tag",
+    ]);
+    expect(run.passed).toHaveBeenCalledOnce();
+    expect(run.appendOutput.mock.calls[0]?.[0]).toBe("warning\r\n");
+    expect(mocks.publish).toHaveBeenCalledWith(run);
+    expect(run.end).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a real failure when skytest did not write a coverage profile", async () => {
+    mocks.collect.mockImplementationOnce(async (_uri, _cwd, invoke) => {
+      await invoke(["-coverage"]);
+      throw new Error("missing profile");
+    });
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(
+        { code: 1 },
+        JSON.stringify({
+          results: [{ tests: [{ name: "test_tag", passed: false, error: "expected 3" }] }],
+        }),
+        ""
+      );
+    });
+    const profile = mocks.profile.mock.calls.find(
+      (args) => args[1] === vscode.TestRunProfileKind.Coverage
+    );
+    const handler = profile?.[2] as vscode.TestRunProfile["runHandler"];
+    await handler(new vscode.TestRunRequest([...items.values()].slice(0, 1)), run.token);
+    expect(run.failed).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ message: "expected 3" })
+    );
+    expect(run.errored).not.toHaveBeenCalled();
+    expect(run.appendOutput).toHaveBeenCalledWith(expect.stringContaining("Coverage unavailable"));
   });
 
   it("links the failing line and shows expected before actual without parsing assertion text", async () => {

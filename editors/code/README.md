@@ -136,6 +136,12 @@ This requires a version of `skytest` that reports the line and comparison
 in JSON. Older versions still show the error text. A custom `assert.eq`
 message replaces the comparison.
 
+For coverage, put the cursor on line 4 and choose **Test: Run Test at
+Cursor with Coverage**. Line 5 runs, but line 8 belongs to the other test.
+Open **Test Coverage** in the Testing view for the totals. Sky counts
+lines where statements start. The extension deletes its temporary report
+after reading it. A regular run does not request coverage.
+
 When you select several tests in the Testing view, Sky starts `skytest`
 once per file. Tests in that file share file-scoped fixtures. Running a
 single test from the gutter still selects just that function.

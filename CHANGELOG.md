@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **VS Code** shows statement coverage for selected tests in the editor and
+  the Test Coverage view.
+
 - **skytest** includes the failing test line and default `assert.eq` values
   in JSON when available. VS Code links the failure and shows the difference.
 
