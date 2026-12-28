@@ -3,6 +3,7 @@ package formatter
 import (
 	"bytes"
 	"fmt"
+	"hash/maphash"
 	"maps"
 	"slices"
 
@@ -190,8 +191,9 @@ func verifyCallArgumentOrder(src, out []byte, path string) error {
 	}
 	beforeTree := cstparser.ParseFile(src)
 	afterTree := cstparser.ParseFile(out)
-	before := callArgumentOrders(beforeTree.Root().Green())
-	after := callArgumentOrders(afterTree.Root().Green())
+	seed := maphash.MakeSeed()
+	before := callArgumentOrders(beforeTree.Root().Green(), seed)
+	after := callArgumentOrders(afterTree.Root().Green(), seed)
 	if !slices.EqualFunc(before, after, func(a, b callArgOrder) bool {
 		return slices.Equal(a.pos, b.pos) && slices.Equal(a.kw, b.kw)
 	}) {
@@ -201,14 +203,16 @@ func verifyCallArgumentOrder(src, out []byte, path string) error {
 }
 
 type callArgOrder struct {
-	pos []string
+	pos []uint64
 	kw  []string
 }
 
-func callArgumentOrders(root *cstsyntax.GreenNode) []callArgOrder {
+func callArgumentOrders(root *cstsyntax.GreenNode, seed maphash.Seed) []callArgOrder {
 	var calls []callArgOrder
-	var walk func(n *cstsyntax.GreenNode)
-	walk = func(n *cstsyntax.GreenNode) {
+	marked := keepSortedStatements(root)
+	statement := 0
+	var walk func(n *cstsyntax.GreenNode, kept bool)
+	walk = func(n *cstsyntax.GreenNode, kept bool) {
 		if n.Kind() == cstsyntax.KindCallExpr {
 			var order callArgOrder
 			for child := range n.Children() {
@@ -221,7 +225,8 @@ func callArgumentOrders(root *cstsyntax.GreenNode) []callArgOrder {
 				case "kw":
 					order.kw = append(order.kw, key)
 				case "pos":
-					order.pos = append(order.pos, key)
+					hasher := programHasher{seed: seed, kept: kept, comments: map[string]int{}, stack: new([]uint64)}
+					order.pos = append(order.pos, hasher.node(node, elsewhere))
 				}
 			}
 			if len(order.pos) > 1 || len(order.kw) > 1 {
@@ -230,11 +235,16 @@ func callArgumentOrders(root *cstsyntax.GreenNode) []callArgOrder {
 		}
 		for child := range n.Children() {
 			if node, ok := child.Node(); ok {
-				walk(node)
+				childKept := kept
+				if n.Kind() == cstsyntax.KindFile && node.Kind() == cstsyntax.KindStatement && firstChildKind(node) != cstsyntax.KindLoadStmt {
+					childKept = statement < len(marked) && marked[statement]
+					statement++
+				}
+				walk(node, childKept)
 			}
 		}
 	}
-	walk(root)
+	walk(root, false)
 	return calls
 }
 
@@ -247,46 +257,9 @@ func callArgKindKey(arg *cstsyntax.GreenNode) (string, string) {
 		if node.Kind() == cstsyntax.KindAssignmentExpr {
 			return "kw", identifier(node)
 		}
-		if callName := firstCallCallee(node); callName != "" {
-			return "pos", callName
-		}
+
 		return "pos", ""
 	}
 	// Starred (*args) or double-starred (**kwargs) arguments start with a token.
 	return "star", ""
-}
-
-func firstCallCallee(n *cstsyntax.GreenNode) string {
-	if n.Kind() == cstsyntax.KindCallExpr {
-		if name := identifier(n); name != "" {
-			return name
-		}
-		if first, ok := n.Child(0); ok {
-			if node, ok := first.Node(); ok {
-				return firstTokenText(node)
-			}
-		}
-	}
-	for child := range n.Children() {
-		if node, ok := child.Node(); ok {
-			if name := firstCallCallee(node); name != "" {
-				return name
-			}
-		}
-	}
-	return ""
-}
-
-func firstTokenText(n *cstsyntax.GreenNode) string {
-	for child := range n.Children() {
-		if tok, ok := child.Token(); ok {
-			return tok.Text()
-		}
-		if node, ok := child.Node(); ok {
-			if text := firstTokenText(node); text != "" {
-				return text
-			}
-		}
-	}
-	return ""
 }

@@ -73,6 +73,48 @@ func TestCheckedOutputRejectsReorderedArgs(t *testing.T) {
 		wantErr        bool
 	}{
 		{
+			name:    "reordered literal positional arguments rejected",
+			src:     "foo(1, 2)\n",
+			out:     "foo(2, 1)\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "reordered same callee arguments rejected",
+			src:     "foo(f(1), f(2))\n",
+			out:     "foo(f(2), f(1))\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "nested star argument normalization accepted",
+			src:     "f(g(a = 1, *xs), 2)\n",
+			out:     "f(g(*xs, a = 1), 2)\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
+			name:    "load movement accepted",
+			src:     "f(1, 2)\nload(\"a\", \"a\")\n",
+			out:     "load(\"a\", \"a\")\nf(1, 2)\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
+			name:    "marked positional list sorting accepted",
+			src:     "# keep sorted\nf([\"b\", \"a\"], 1)\n",
+			out:     "# keep sorted\nf([\"a\", \"b\"], 1)\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
+			name:    "positional quote normalization accepted",
+			src:     "foo('x', 'y')\n",
+			out:     "foo(\"x\", \"y\")\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
 			name:    "reordered keyword args in bzl rejected",
 			src:     "foo(b = first(), a = second())\n",
 			out:     "foo(a = second(), b = first())\n",
