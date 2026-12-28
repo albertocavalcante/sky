@@ -108,7 +108,7 @@ func checkedOutput(src, out []byte, path string, kind filekind.Kind, format func
 			return nil, err
 		}
 		if !sortsArguments(kind) {
-			err = verifyCallArgumentOrder(src, out, path)
+			err = verifyCallArguments(src, out, path)
 		}
 	} else {
 		err = verifyProgram(src, out, path, kind)
