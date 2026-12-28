@@ -45,6 +45,7 @@ type LaunchArgs struct {
 	Mode           string         `json:"mode,omitempty"` // "", "run", or "test"
 	TestName       string         `json:"testName,omitempty"`
 	Stubs          []string       `json:"stubs,omitempty"`
+	Preludes       []string       `json:"preludes,omitempty"`
 	StopOnEntry    bool           `json:"stopOnEntry,omitempty"`
 	NoDebug        bool           `json:"noDebug,omitempty"`
 	Recursion      bool           `json:"recursion,omitempty"`
@@ -274,19 +275,28 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("program %q not accessible: %v", program, err))
 	}
 
-	if len(args.Stubs) > 0 && args.Mode != "test" {
-		return nil, server.UserError(server.ErrInvalidArgs, "stubs require test mode")
+	resolveFiles := func(kind string, paths []string) error {
+		if len(paths) > 0 && args.Mode != "test" {
+			return server.UserError(server.ErrInvalidArgs, kind+" require test mode")
+		}
+		for i, path := range paths {
+			mapped := candidateMapper.ToServer(path)
+			if !filepath.IsAbs(mapped) && args.Cwd != "" {
+				mapped = filepath.Join(args.Cwd, mapped)
+			}
+			path = canonicalPath(mapped)
+			if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+				return server.UserError(server.ErrInvalidArgs, fmt.Sprintf("%s[%d] must name an accessible regular file: %q", kind, i, path))
+			}
+			paths[i] = path
+		}
+		return nil
 	}
-	for i, path := range args.Stubs {
-		mapped := candidateMapper.ToServer(path)
-		if !filepath.IsAbs(mapped) && args.Cwd != "" {
-			mapped = filepath.Join(args.Cwd, mapped)
-		}
-		path = canonicalPath(mapped)
-		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-			return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("stubs[%d] must name an accessible regular file: %q", i, path))
-		}
-		args.Stubs[i] = path
+	if err := resolveFiles("stubs", args.Stubs); err != nil {
+		return nil, err
+	}
+	if err := resolveFiles("preludes", args.Preludes); err != nil {
+		return nil, err
 	}
 
 	a.bpMu.Lock()
@@ -315,28 +325,32 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 	clear(a.stmtLines)
 	a.mu.Unlock()
 	_, _ = a.ensureStatementLines(program)
-	if changed := a.refreshBreakpoints(); len(changed) > 0 {
+	if changed := a.refreshBreakpoints(""); len(changed) > 0 {
 		sess.Defer(func() { sendBreakpointChanges(sess, changed) })
 	}
 	return &dap.LaunchResponse{}, nil
 }
 
 // refreshBreakpoints requires bpMu. Keep the original IDs so clients can
-// update pending breakpoints in place.
-func (a *Adapter) refreshBreakpoints() []dap.Breakpoint {
+// update pending breakpoints in place. An empty path refreshes every file.
+func (a *Adapter) refreshBreakpoints(path string) []dap.Breakpoint {
 	a.mu.Lock()
 	earlyBPs := make([]rawFileBPs, 0, len(a.rawBPs))
 	for _, entry := range a.rawBPs {
 		earlyBPs = append(earlyBPs, entry)
 	}
-	// Clear any pre-launch breakpoints stored under unmapped paths before
-	// re-resolving them with the configured paths and environment.
-	clear(a.breakpoints)
-	a.hasBPs.Store(false)
+	if path == "" {
+		// A new path mapping can invalidate every pre-launch entry.
+		clear(a.breakpoints)
+		a.hasBPs.Store(false)
+	}
 	a.mu.Unlock()
 
 	var changed []dap.Breakpoint
 	for _, entry := range earlyBPs {
+		if path != "" && canonicalPath(a.pathMapper.ToServer(entry.clientPath)) != path {
+			continue // Preserve hit counts in other files.
+		}
 		updated := a.applyFileBreakpoints(entry.clientPath, entry.bps, entry.ids)
 		a.mu.Lock()
 		if cur, ok := a.rawBPs[entry.clientPath]; ok {
@@ -1118,6 +1132,12 @@ func (a *Adapter) fileOptions() *syntax.FileOptions {
 	}
 }
 
+// A prelude may first execute through load(), before its position in the
+// prelude list. Wait for the compiler to see the actual environment.
+func (args *LaunchArgs) awaitPreludeCompilation(path string) bool {
+	return len(args.Preludes) > 0 && (path == args.Program || slices.Contains(args.Preludes, path))
+}
+
 func (a *Adapter) ensureStatementLines(serverPath string) ([]int, error) {
 	a.mu.Lock()
 	if len(a.launch.Stubs) > 0 && a.testEnv == nil {
@@ -1127,6 +1147,10 @@ func (a *Adapter) ensureStatementLines(serverPath string) ([]int, error) {
 	if lines, ok := a.stmtLines[serverPath]; ok {
 		a.mu.Unlock()
 		return lines, nil
+	}
+	if a.launch.awaitPreludeCompilation(serverPath) {
+		a.mu.Unlock()
+		return nil, errors.New("waiting for test preludes")
 	}
 	a.mu.Unlock()
 

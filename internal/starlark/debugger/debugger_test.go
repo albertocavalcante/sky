@@ -1098,3 +1098,161 @@ func TestDebugStubInputs(t *testing.T) {
 	}
 	c.Disconnect(t, false)
 }
+
+func TestDebugTestPreludes(t *testing.T) {
+	dir := t.TempDir()
+	writeStarFile(t, dir, "stub.star", "def host():\n    return 7\n")
+	writeStarFile(t, dir, "shared.bzl", "def shared():\n    return host()\n")
+	writeStarFile(t, dir, "first.star", "load(':shared.bzl', 'shared')\nshared_fn = shared\nvalue = 'first'\noriginal = value\n")
+	writeStarFile(t, dir, "second.star", "value = 'second'\nfrom_prelude = shared_fn\nstub_result = host()\n")
+	prog := writeStarFile(t, dir, "main_test.star", `load(":shared.bzl", "shared")
+def test_prelude():
+    assert.eq(original, "first")
+    assert.eq(value, "second")
+    assert.eq(from_prelude, shared)
+    assert.eq(shared(), 7)
+    assert.eq(stub_result, 7)
+`)
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{
+		"program": prog, "cwd": dir, "mode": "test", "noDebug": true,
+		"preludes": []string{"first.star", "second.star"}, "stubs": []string{"stub.star"},
+	})
+	c.ConfigurationDone(t)
+	code, outputs := c.DrainUntilTerminated(t)
+	if code != 0 {
+		t.Fatalf("prelude test exit %d: %+v", code, outputs)
+	}
+	c.Disconnect(t, false)
+}
+
+func TestDebugTestPreludeFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name, prelude, helper, test, want string
+	}{
+		{"isolation", "secret = 42\n", "result = secret\n", "load(':helper.bzl', 'result')\ndef test_run():\n    pass\n", "undefined: secret"},
+		{"frozen", "items = []\n", "unused = 0\n", "def test_run():\n    items.append(1)\n", "frozen"},
+		{"placeholder", "result = bool(host)\n", "unused = 0\n", "def test_run():\n    pass\n", "host stub rule"},
+		{"execution", "fail('prelude failed')\n", "unused = 0\n", "def test_run():\n    pass\n", "prelude failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeStarFile(t, dir, "prelude.star", tc.prelude)
+			writeStarFile(t, dir, "stub.star", "host = stub.value('rule', type = 'host')\n")
+			writeStarFile(t, dir, "helper.bzl", tc.helper)
+			prog := writeStarFile(t, dir, "main_test.star", tc.test)
+			c := daptest.StartPipe(t, debugger.NewAdapter())
+			c.Initialize(t)
+			c.ExpectInitialized(t)
+			c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "noDebug": true, "stubs": []string{"stub.star"}, "preludes": []string{"prelude.star"}})
+			c.ConfigurationDone(t)
+			code, outputs := c.DrainUntilTerminated(t)
+			var output strings.Builder
+			for _, o := range outputs {
+				output.WriteString(o.Output)
+			}
+			if code != 1 || !strings.Contains(output.String(), tc.want) {
+				t.Fatalf("exit %d, output %q; want failure containing %q", code, output.String(), tc.want)
+			}
+			c.Disconnect(t, false)
+		})
+	}
+}
+
+func TestDebugPreludeBreakpoint(t *testing.T) {
+	dir := t.TempDir()
+	prelude := writeStarFile(t, dir, "prelude.star", "def helper():\n    return 42\n")
+	prog := writeStarFile(t, dir, "main_test.star", "def test_run():\n    assert.eq(helper(), 42)\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "preludes": []string{"prelude.star"}})
+	pending := c.SetBreakpoints(t, prelude, dap.SourceBreakpoint{Line: 2}).Body.Breakpoints[0]
+	if pending.Verified {
+		t.Fatalf("prelude breakpoint should be pending: %+v", pending)
+	}
+	c.ConfigurationDone(t)
+	changed, ok := c.ReadMessage(t).(*dap.BreakpointEvent)
+	if !ok || !changed.Body.Breakpoint.Verified || changed.Body.Breakpoint.Id != pending.Id {
+		t.Fatalf("prelude breakpoint not re-verified: %+v", changed)
+	}
+	stopped, _ := c.DrainUntilStopped(t)
+	frame := c.StackTrace(t, stopped.Body.ThreadId).Body.StackFrames[0]
+	if frame.Name != "helper" || frame.Line != 2 {
+		t.Fatalf("stopped at %+v", frame)
+	}
+	c.Continue(t, stopped.Body.ThreadId)
+	code, outputs := c.DrainUntilTerminated(t)
+	if code != 0 {
+		t.Fatalf("prelude breakpoint exit %d: %+v", code, outputs)
+	}
+	c.Disconnect(t, false)
+}
+
+func TestDebugPreludeLaunchAndTerminate(t *testing.T) {
+	dir := t.TempDir()
+	prog := writeStarFile(t, dir, "main_test.star", "def test_run():\n    fail('must not run')\n")
+	prelude := writeStarFile(t, dir, "setup.star", "breakpoint()\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	for _, tc := range []struct{ mode, path string }{
+		{"run", prelude}, {"test", dir}, {"test", prelude + ".missing"},
+	} {
+		args, err := json.Marshal(debugger.LaunchArgs{Program: prog, Mode: tc.mode, Preludes: []string{tc.path}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		seq := c.Send(t, &dap.LaunchRequest{Request: dap.Request{Command: "launch"}, Arguments: args})
+		c.ExpectErrorFor(t, seq, "launch", true)
+	}
+	c.Launch(t, map[string]any{"program": prog, "testName": "test_run", "preludes": []string{prelude}})
+	c.ConfigurationDone(t)
+	stopped, _ := c.DrainUntilStopped(t)
+	frame := c.StackTrace(t, stopped.Body.ThreadId).Body.StackFrames[0]
+	if frame.Source == nil || filepath.Base(frame.Source.Path) != "setup.star" {
+		t.Fatalf("expected prelude frame, got %+v", frame)
+	}
+	c.Send(t, &dap.TerminateRequest{Request: dap.Request{Command: "terminate"}})
+	daptest.ExpectType[*dap.TerminateResponse](t, c)
+	code, outputs := c.DrainUntilTerminated(t)
+	if code != 1 || len(outputs) != 0 {
+		t.Fatalf("termination exit %d: %+v", code, outputs)
+	}
+	c.Disconnect(t, false)
+}
+
+func TestPreloadedPreludeBreakpoints(t *testing.T) {
+	dir := t.TempDir()
+	writeStarFile(t, dir, "first.star", "load(':second.star', 'item')\n")
+	second := writeStarFile(t, dir, "second.star", "item = 1\nnext_item = 2\n")
+	prog := writeStarFile(t, dir, "main_test.star", "def test_run():\n    assert.eq(next_item, 2)\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "preludes": []string{"first.star", "second.star"}})
+	c.SetBreakpoints(t, second, dap.SourceBreakpoint{Line: 1}, dap.SourceBreakpoint{Line: 2, HitCondition: "== 2"})
+	c.ConfigurationDone(t)
+	for range 2 {
+		if ev := daptest.ExpectType[*dap.BreakpointEvent](t, c); !ev.Body.Breakpoint.Verified {
+			t.Fatalf("not verified: %+v", ev)
+		}
+	}
+	// Line 1 runs first via load(), then at explicit initialization. Line
+	// 2 should stop only on the second execution, with its hit count intact.
+	for _, want := range []int{1, 1, 2} {
+		stopped, _ := c.DrainUntilStopped(t)
+		frame := c.StackTrace(t, stopped.Body.ThreadId).Body.StackFrames[0]
+		if frame.Line != want {
+			t.Fatalf("stopped on %d, want %d", frame.Line, want)
+		}
+		c.Continue(t, stopped.Body.ThreadId)
+	}
+	code, outputs := c.DrainUntilTerminated(t)
+	if code != 0 {
+		t.Fatalf("exit %d: %+v", code, outputs)
+	}
+	c.Disconnect(t, false)
+}
