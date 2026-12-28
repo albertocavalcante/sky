@@ -6,20 +6,63 @@ go_library(
         "client.go",
         "event.go",
         "framing.go",
+        "pathresolver.go",
         "proto.go",
         "request.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/bazeldebug",
     visibility = ["//:__subpackages__"],
-    deps = ["@org_golang_google_protobuf//encoding/protowire"],
+    deps = [
+        "@com_github_albertocavalcante_dap_go//pathmap",
+        "@com_github_google_go_dap//:go-dap",
+        "@org_golang_google_protobuf//encoding/protowire",
+    ],
 )
 
 go_test(
     name = "bazeldebug_test",
     srcs = [
         "client_test.go",
+        "pathresolver_test.go",
         "proto_test.go",
     ],
     embed = [":bazeldebug"],
-    deps = ["@org_golang_google_protobuf//encoding/protowire"],
+    deps = [
+        "@org_golang_google_protobuf//encoding/protowire",
+    ] + select({
+        "@rules_go//go/platform:aix": [
+            "@com_github_albertocavalcante_dap_go//pathmap",
+        ],
+        "@rules_go//go/platform:android": [
+            "@com_github_albertocavalcante_dap_go//pathmap",
+        ],
+        "@rules_go//go/platform:darwin": [
+            "@com_github_albertocavalcante_dap_go//pathmap",
+        ],
+        "@rules_go//go/platform:dragonfly": [
+            "@com_github_albertocavalcante_dap_go//pathmap",
+        ],
+        "@rules_go//go/platform:freebsd": [
+            "@com_github_albertocavalcante_dap_go//pathmap",
+        ],
+        "@rules_go//go/platform:illumos": [
+            "@com_github_albertocavalcante_dap_go//pathmap",
+        ],
+        "@rules_go//go/platform:ios": [
+            "@com_github_albertocavalcante_dap_go//pathmap",
+        ],
+        "@rules_go//go/platform:linux": [
+            "@com_github_albertocavalcante_dap_go//pathmap",
+        ],
+        "@rules_go//go/platform:netbsd": [
+            "@com_github_albertocavalcante_dap_go//pathmap",
+        ],
+        "@rules_go//go/platform:openbsd": [
+            "@com_github_albertocavalcante_dap_go//pathmap",
+        ],
+        "@rules_go//go/platform:solaris": [
+            "@com_github_albertocavalcante_dap_go//pathmap",
+        ],
+        "//conditions:default": [],
+    }),
 )
