@@ -16,6 +16,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **VS Code** runs tests selected from the same file together, so file-scoped
+  fixtures are shared just as they are on the command line.
+
 - **sky check** marks partial checks as incomplete and lists input failures in JSON.
 
 - **VS Code debugging** no longer logs an adapter read error after a normal session ends.

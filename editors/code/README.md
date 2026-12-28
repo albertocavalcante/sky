@@ -125,6 +125,10 @@ To run the test from the keyboard, put the cursor on line 4 and choose
 open test files. Older builds that lack the play button can still run the
 test from **Run Test** above the function. Check the terminal for that result.
 
+When you select several tests in the Testing view, Sky starts `skytest`
+once per file. Tests in that file share file-scoped fixtures. Running a
+single test from the gutter still selects just that function.
+
 Try **Debug Test** above `test_empty_repo` with the same breakpoint. The
 test passes without reaching `return` because `assert.fails` catches the
 error on line 5. Move the breakpoint to that line to see the empty `repo`.

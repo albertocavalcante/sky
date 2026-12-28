@@ -100,6 +100,7 @@ async function start(include?: vscode.TestItem[], exclude?: vscode.TestItem[]): 
 describe("VS Code Testing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    execute.mockReset();
     items.clear();
     document.isDirty = false;
     run.token.isCancellationRequested = false;
@@ -140,6 +141,116 @@ describe("VS Code Testing", () => {
     expect(run.end).toHaveBeenCalledOnce();
   });
 
+  it("shares one file run and reports mixed fixture results per function", async () => {
+    const [first, second] = items.values();
+    execute.mockImplementation((_cmd, _args, _opts, done) => {
+      done(
+        { code: 1 },
+        JSON.stringify({
+          results: [
+            {
+              tests: [
+                { name: "test_tag", passed: true },
+                { name: "test_tag_more[a]", passed: true },
+                { name: "test_tag_more[b]", passed: false, error: "shared value changed" },
+              ],
+            },
+          ],
+        }),
+        ""
+      );
+    });
+    await start();
+    expect(execute).toHaveBeenCalledExactlyOnceWith(
+      "/bin/skytest",
+      ["-json", "/a b/image_test.star::test_tag", "/a b/image_test.star::test_tag_more"],
+      expect.objectContaining({ cwd: "/a b" }),
+      expect.any(Function)
+    );
+    expect(run.passed).toHaveBeenCalledWith(first);
+    expect(run.failed).toHaveBeenCalledWith(
+      second,
+      expect.objectContaining({ message: "shared value changed" })
+    );
+    expect(run.errored).not.toHaveBeenCalled();
+  });
+
+  it("does not broaden an empty selection or duplicate a selected test", async () => {
+    await start([]);
+    expect(execute).not.toHaveBeenCalled();
+    const one = [...items.values()].slice(0, 1);
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(null, ok, "");
+    });
+    await start([...one, ...one]);
+    expect(run.passed).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.[1]).toEqual(["-json", "/a b/image_test.star::test_tag"]);
+  });
+
+  it("does not invent passes for missing selectors in a partial report", async () => {
+    execute.mockImplementation((_cmd, _args, _opts, done) => {
+      done({ code: 2 }, ok, "missing selector");
+    });
+    await start();
+    expect(run.passed).toHaveBeenCalledOnce();
+    expect(run.errored).toHaveBeenCalledOnce();
+  });
+
+  it("keeps two files with matching names separate and saves once per file", async () => {
+    const other = {
+      ...document,
+      uri: {
+        ...document.uri,
+        fsPath: "/other/test_more.star",
+        toString: (): string => "file:///other/test_more.star",
+      },
+    };
+    mocks.change.mock.calls[0]?.[0]({ document: other, contentChanges: [{}] });
+    document.isDirty = true;
+    document.save.mockImplementationOnce(() => {
+      document.isDirty = false;
+      return true;
+    });
+    execute.mockImplementation((_cmd, _args, _opts, done) => {
+      done(
+        null,
+        JSON.stringify({
+          results: [
+            {
+              tests: [
+                { name: "test_tag", passed: true },
+                { name: "test_tag_more", passed: true },
+              ],
+            },
+          ],
+        }),
+        ""
+      );
+    });
+    await start();
+    expect(document.save).toHaveBeenCalledOnce();
+    expect(execute.mock.calls.map((call) => call[1])).toEqual([
+      ["-json", "/a b/image_test.star::test_tag", "/a b/image_test.star::test_tag_more"],
+      ["-json", "/other/test_more.star::test_tag", "/other/test_more.star::test_tag_more"],
+    ]);
+    expect(run.passed).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps large reports bounded without retrying or broadening a failed batch", async () => {
+    execute.mockImplementation((_cmd, _args, _opts, done) => {
+      done(
+        { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", message: "stdout maxBuffer length exceeded" },
+        "",
+        ""
+      );
+    });
+    await start();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.[2]).toMatchObject({ maxBuffer: 16 * 1024 * 1024 });
+    expect(run.errored).toHaveBeenCalledTimes(2);
+    expect(run.passed).not.toHaveBeenCalled();
+  });
+
   it("honors exclusions and reports failures from skytest", async () => {
     const failure = JSON.stringify({
       results: [{ tests: [{ name: "test_tag", passed: false, error: "wrong tag" }] }],
@@ -156,14 +267,10 @@ describe("VS Code Testing", () => {
     expect(run.passed).not.toHaveBeenCalled();
   });
 
-  it("never passes an empty selection or a missing tool", async () => {
-    execute
-      .mockImplementationOnce((_cmd, _args, _opts, done) => {
-        done(null, '{"results":[]}', "");
-      })
-      .mockImplementationOnce((_cmd, _args, _opts, done) => {
-        done(new Error("ENOENT"), "", "");
-      });
+  it.each(["empty selection", "missing tool"])("never passes on %s", async (problem) => {
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(problem === "missing tool" ? new Error("ENOENT") : null, '{"results":[]}', "");
+    });
     await start();
     expect(run.errored).toHaveBeenCalledTimes(2);
     expect(run.passed).not.toHaveBeenCalled();
@@ -208,7 +315,7 @@ describe("VS Code Testing", () => {
     });
     await start();
     expect(execute).toHaveBeenCalledOnce();
-    expect(run.skipped).toHaveBeenCalledOnce();
+    expect(run.skipped).toHaveBeenCalledTimes(2);
     expect(run.passed).not.toHaveBeenCalled();
   });
 
