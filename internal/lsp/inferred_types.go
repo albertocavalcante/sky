@@ -29,15 +29,20 @@ func (d *Document) types(env builtins.Environment) *typeinfo.File {
 	return d.typed
 }
 
-// typeOfName returns the type of the variable whose name is at a place in doc, see
-// typeinfo.File.Variable.
-func (s *Server) typeOfName(ctx context.Context, doc *Document, at protocol.Range) (t types.Type, once bool, err error) {
+// typesOf returns the types of the values in doc, see types.
+func (s *Server) typesOf(doc *Document) *typeinfo.File {
 	var env builtins.Environment
 	if provider, ok := s.providerFor(doc.URI).(builtins.EnvironmentProvider); ok {
 		dialect, kind := s.getDialectAndKind(doc.URI)
 		env, _ = provider.Environment(dialect, kind)
 	}
-	typed := doc.types(env)
+	return doc.types(env)
+}
+
+// typeOfName returns the type of the variable whose name is at a place in doc, see
+// typeinfo.File.Variable.
+func (s *Server) typeOfName(ctx context.Context, doc *Document, at protocol.Range) (t types.Type, once bool, err error) {
+	typed := s.typesOf(doc)
 	if typed == nil {
 		return nil, false, nil
 	}

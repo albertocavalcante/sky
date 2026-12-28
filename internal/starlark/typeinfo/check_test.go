@@ -1,0 +1,99 @@
+package typeinfo
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"go.starlark.net/syntax"
+
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/checker"
+)
+
+func TestCheck(t *testing.T) {
+	for _, tt := range []struct{ name, src, at, want string }{
+		{"operator", `x = 1 + "a"`, `1 + "a"`, `operator "+" not supported for types "Literal[1]" and "Literal["a"]"`},
+		{"unary operator", `x = -"a"`, `-"a"`, `operator "-" is not supported for type "Literal["a"]"`},
+		{"member", `x = "a".pour()`, `"a".pour`, `cannot access field "pour" for type "Literal["a"]"`},
+		{"member of a list", "def f():\n  tea = [1]\n  tea.pour()", "tea.pour", `cannot access field "pour" for type "list[int]"`},
+		{"index", `x = [1]["a"]`, `[1]["a"]`, `cannot index "list[int]" with type "Literal["a"]"`},
+		{"index of a tuple", `x = (1, 2)[5]`, `(1, 2)[5]`, `index 5 is out of range for type tuple[Literal[1], Literal[2]]`},
+		{"no index", `x = 1[0]`, `1[0]`, `type "Literal[1]" is not indexable`},
+		{"call", `x = [1]()`, `[1]()`, `type "list[int]" is not callable`},
+		{"loop", "def f():\n  for x in 1:\n    pass", `1`, `type "Literal[1]" is not iterable`},
+		{"unpacking", `a, b = (1, 2, 3)`, `(1, 2, 3)`, `tuple size mismatch, 2 on left-hand side and 3 on right-hand side`},
+		{"annotation", `x: int = None`, `None`, `expression of type "None" cannot be assigned to variable of type "int"`},
+
+		{name: "right operator", src: `x = "a" + "b" * 2`},
+		{name: "value of a caller", src: "def f(tea):\n  return tea.pour() + 1"},
+		{name: "loaded", src: "load('a', 'tea')\nx = tea[1].pour"},
+		{name: "one type of two fits", src: "def f(c):\n  tea = 1\n  if c:\n    tea = 'a'\n  return tea.upper()"},
+		{name: "None behind a condition", src: "tea = None\nx = tea.pour() if tea else 1"},
+		{name: "broken condition on None", src: "tea = None\ndef f():\n  return tea[0] + tea if tea else -tea"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := open(t, tt.src, builtins.Environment{}).Check(t.Context(), "a.star", []byte(tt.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.want == "" {
+				if len(got) != 0 {
+					t.Errorf("problems: %v, want none", got)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].Message != tt.want || textOf(tt.src, got[0]) != tt.at {
+				t.Errorf("problems: %v, want %q at %q", got, tt.want, tt.at)
+			}
+		})
+	}
+}
+
+// textOf returns the text of a problem that is on one line.
+func textOf(src string, d checker.Diagnostic) string {
+	line := []rune(strings.Split(src, "\n")[d.Pos.Line-1])
+	return string(line[d.Pos.Col-1 : d.End.Col-1])
+}
+
+// Columns count characters, and a byte order mark as one, like those of the checker.
+func TestCheckPosition(t *testing.T) {
+	src := "\ufeffx = ['é😀', 1 + 'a']"
+	got, err := open(t, strings.TrimPrefix(src, "\ufeff"), builtins.Environment{}).Check(t.Context(), "a.star", []byte(src))
+	if err != nil || len(got) != 1 || textOf(src, got[0]) != "1 + 'a'" {
+		t.Errorf("problems: %v, %v", got, err)
+	}
+}
+
+func TestAddCheck(t *testing.T) {
+	src := "a = 1\nb = 1 + 'a'\nc = 1\n"
+	at := func(line int32, code string) checker.Diagnostic {
+		return checker.Diagnostic{Pos: syntax.MakePosition(nil, line, 1), Code: code}
+	}
+	for _, tt := range []struct {
+		found []checker.Diagnostic
+		want  []string
+	}{
+		{nil, []string{"type-error"}},
+		{[]checker.Diagnostic{at(1, "unused"), at(3, "undefined")}, []string{"unused", "type-error", "undefined"}},
+		{[]checker.Diagnostic{at(3, "parse-error")}, []string{"parse-error"}},
+	} {
+		all, err := open(t, src, builtins.Environment{}).AddCheck(t.Context(), "a.star", []byte(src), tt.found)
+		var got []string
+		for _, d := range all {
+			got = append(got, d.Code)
+		}
+		if err != nil || !slices.Equal(got, tt.want) {
+			t.Errorf("codes: %v, %v, want %v", got, err, tt.want)
+		}
+	}
+}
+
+func TestCheckCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := open(t, "x = 1 + 'a'", builtins.Environment{}).Check(ctx, "a.star", nil); err == nil {
+		t.Error("no error after the context ended")
+	}
+}
