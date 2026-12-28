@@ -318,11 +318,13 @@ limit octal escapes in ordinary strings to 127.
 [Bazel 9.4 allows up to 255](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/Lexer.java#L373-L395)
 and [applies the ASCII limit to `.scl` files](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/skyframe/BzlCompileFunction.java#L206-L213).
 
-If `skycheck --dialect=bazel` reports a non-ASCII octal escape in either
-file, check `skycheck --version` before rewriting the table. Sky at
-`dbc0613` reported both as errors. [Sky since `47620cb`](https://github.com/albertocavalcante/sky/blob/47620cbcb79baf0a28575ac5f852cbcd0644b2ea/internal/cmd/skycheck/bazelsyntax_test.go#L85-L104)
-accepts that range in Bazel `.bzl` files and still rejects it in `.scl` and
-plain Starlark files. The Bazel check still rejects `"\d"` and `"\x80"`.
+If the Bazel check reports a non-ASCII octal escape in either file,
+check your version before rewriting the table. Run `./sky check --version`
+with the bundle or `skycheck --version` with the standalone tool.
+The pre-release built from `dbc0613` flagged both files with `--dialect=bazel`.
+The [subsequent fix in `47620cb`](https://github.com/albertocavalcante/sky/blob/47620cbcb79baf0a28575ac5f852cbcd0644b2ea/internal/cmd/skycheck/bazelsyntax_test.go#L85-L104)
+allows that range in Bazel `.bzl` files and keeps the limit of 127 in
+`.scl` and plain Starlark files. The Bazel check still rejects `"\d"` and `"\x80"`.
 
 ### Type annotations
 
