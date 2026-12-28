@@ -56,9 +56,14 @@ export function registerDebugger(ctx: ExtensionContext): void {
 
   const trackerFactory: vscode.DebugAdapterTrackerFactory = {
     createDebugAdapterTracker(session: vscode.DebugSession): vscode.DebugAdapterTracker {
-      const lifecycle = new AdapterLifecycle((message) => {
-        reportGuard.report(message);
-      });
+      const cfg = session.configuration as StarlarkDebugConfig;
+      const expectExit = !(typeof cfg.port === "number" && cfg.port > 0);
+      const lifecycle = new AdapterLifecycle(
+        (message) => {
+          reportGuard.report(message);
+        },
+        { expectExit }
+      );
       return {
         onWillStartSession: (): void => {
           ctx.outputChannel.debug(`DAP session starting: ${session.id}`);

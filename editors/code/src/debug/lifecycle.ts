@@ -15,6 +15,11 @@ export class ReportGuard {
   }
 }
 
+export interface AdapterLifecycleOptions {
+  /** False for server-backed sessions (`DebugAdapterServer`) that never fire `onExit`. */
+  expectExit?: boolean;
+}
+
 /** Classifies VS Code's generic stdout-close error using this session's lifecycle. */
 export class AdapterLifecycle {
   private closing = false;
@@ -22,8 +27,14 @@ export class AdapterLifecycle {
     { code: number | undefined; signal: string | null | undefined; closing: boolean } | undefined;
   private pending: ReturnType<typeof setTimeout> | undefined;
   private closingAtError = false;
+  private readonly expectExit: boolean;
 
-  constructor(private readonly report: (message: string) => void) {}
+  constructor(
+    private readonly report: (message: string) => void,
+    options?: AdapterLifecycleOptions
+  ) {
+    this.expectExit = options?.expectExit ?? true;
+  }
 
   received(message: unknown): void {
     if (isMessage(message, "request", "command", "disconnect")) {
@@ -40,6 +51,12 @@ export class AdapterLifecycle {
   error(error: Error): void {
     if (error.message !== "read error") {
       this.report(error.message);
+      return;
+    }
+    if (!this.expectExit) {
+      if (!this.closing) {
+        this.report("read error");
+      }
       return;
     }
     if (this.exitResult !== undefined) {
