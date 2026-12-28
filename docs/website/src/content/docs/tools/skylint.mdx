@@ -135,7 +135,13 @@ or change it, also with `--fix`. skycheck does read them.
 | `json` | Machine-readable JSON |
 | `github` | GitHub Actions annotations |
 
-Use `--format=rich` for source excerpts from the analyzed input. Rich output supports `--color=auto|always|never` and optional `--hyperlinks`; preview available fixes with `--fix --diff`. Other output formats do not receive terminal styling.
+Run `sky lint --format=rich file.bzl` to see the source that produced each
+finding. For a fixable finding, preview the patch with
+`sky lint --fix --diff file.bzl`. The patch contains no report styling.
+
+Use `--color=auto|always|never` to control color and `--hyperlinks` to link
+local paths. Automatic color respects `NO_COLOR` and `FORCE_COLOR`.
+`--no-color` overrides all color settings. These options affect rich output only.
 
 `--sarif-root` selects the checkout root for SARIF paths and defaults to the
 current directory. Input paths are resolved from the working directory. When
