@@ -461,13 +461,15 @@ func TestExponentialDAGPreviewAndCapturedLocalSafety(t *testing.T) {
 	dir := t.TempDir()
 	prog := writeStarFile(t, dir, "edge.star", strings.Join([]string{
 		"x = 'outer_global'",
+		"later = 'outer_later'",
 		"def outer():",
 		"    dag = [1]",
 		"    for _ in range(30):",
 		"        dag = [dag, dag]",
 		"    x = 42",
-		"    g = lambda: x",
 		"    breakpoint()",
+		"    later = 'inner_later'",
+		"    g = lambda: (x, later)",
 		"    y = g()",
 		"    return y",
 		"outer()",
@@ -478,8 +480,12 @@ func TestExponentialDAGPreviewAndCapturedLocalSafety(t *testing.T) {
 	c.Initialize(t)
 	c.ExpectInitialized(t)
 	c.Launch(t, map[string]any{"program": prog})
-	// Conditional breakpoint referencing captured local `x` must not panic (*cell.Truth).
-	c.SetBreakpoints(t, prog, dap.SourceBreakpoint{Line: 9, Condition: "x"})
+	// Conditional breakpoints on captured local `x`: line 9 (`x == 99`) must be
+	// skipped, while line 11 (`x == 42`) must stop cleanly with no error output.
+	c.SetBreakpoints(t, prog,
+		dap.SourceBreakpoint{Line: 9, Condition: "x == 99"},
+		dap.SourceBreakpoint{Line: 11, Condition: "x == 42"},
+	)
 	c.ConfigurationDone(t)
 
 	stopped, _ := c.DrainUntilStopped(t)
@@ -492,7 +498,8 @@ func TestExponentialDAGPreviewAndCapturedLocalSafety(t *testing.T) {
 		t.Fatalf("eval(dag) = %q, want <list, len=2>", dagEval.Body.Result)
 	}
 
-	// Locals scope renders both `dag` and captured local `x` safely without panic.
+	// Locals scope renders `dag` with O(1) preview and unwrapped captured local `x == 42`,
+	// while omitting unassigned captured local `later`.
 	scopes := c.Scopes(t, frameID)
 	locals := c.Variables(t, scopes.Body.Scopes[0].VariablesReference, 0, 0)
 	var sawDAG, sawX bool
@@ -505,40 +512,42 @@ func TestExponentialDAGPreviewAndCapturedLocalSafety(t *testing.T) {
 			}
 		case "x":
 			sawX = true
-			// Accepts either "<captured local>" (current fork) or "42" (once fork unwraps cell).
-			if v.Value != "<captured local>" && v.Value != "42" {
-				t.Fatalf("Locals x = %q, want <captured local> or 42", v.Value)
+			if v.Value != "42" {
+				t.Fatalf("Locals x = %q, want 42", v.Value)
 			}
+		case "later":
+			t.Fatalf("unassigned captured local `later` unexpectedly present in Locals: %+v", v)
 		}
 	}
 	if !sawDAG || !sawX {
 		t.Fatalf("missing expected locals (dag=%v, x=%v): %+v", sawDAG, sawX, locals.Body.Variables)
 	}
 
-	// Evaluating captured local `x` must NOT leak outer global 'outer_global' or panic.
-	evalSeq := c.Send(t, &dap.EvaluateRequest{
-		Request:   dap.Request{Command: "evaluate"},
-		Arguments: dap.EvaluateArguments{Expression: "x", FrameId: frameID, Context: "repl"},
-	})
-	evalMsg := c.ReadMessage(t)
-	switch m := evalMsg.(type) {
-	case *dap.ErrorResponse:
-		if m.RequestSeq != evalSeq {
-			t.Fatalf("unexpected ErrorResponse seq %d != %d", m.RequestSeq, evalSeq)
-		}
-	case *dap.EvaluateResponse:
-		if m.Body.Result != "42" {
-			t.Fatalf("captured local x evaluated to %q (must not leak outer_global)", m.Body.Result)
-		}
-	default:
-		t.Fatalf("unexpected response to eval(x): %T %+v", evalMsg, evalMsg)
+	// Evaluating assigned captured local `x` and arithmetic on it works directly.
+	if evX := c.Evaluate(t, "x", frameID, "repl"); evX.Body.Result != "42" {
+		t.Fatalf("eval(x) = %q, want 42", evX.Body.Result)
+	}
+	if evX1 := c.Evaluate(t, "x + 1", frameID, "repl"); evX1.Body.Result != "43" {
+		t.Fatalf("eval(x + 1) = %q, want 43", evX1.Body.Result)
 	}
 
-	// Continue onto line 9 (condition: "x"): condition fails cleanly without panicking and stops.
+	// Evaluating unassigned captured local `later` must shadow outer global `outer_later`.
+	c.EvaluateError(t, "later", frameID, "hover", false)
+
+	// Continue: line 9 (`x == 99`) is skipped, line 11 (`x == 42`) stops with no error output.
 	c.Continue(t, stopped.Body.ThreadId)
-	stopped, _ = c.DrainUntilStopped(t)
+	stopped, outputs := c.DrainUntilStopped(t)
 	if stopped.Body.Reason != "breakpoint" {
-		t.Fatalf("expected breakpoint stop on line 9 condition error, got %q", stopped.Body.Reason)
+		t.Fatalf("expected breakpoint stop on line 11, got %q", stopped.Body.Reason)
+	}
+	for _, o := range outputs {
+		if strings.Contains(o.Output, "breakpoint condition error") {
+			t.Fatalf("unexpected condition error output: %q", o.Output)
+		}
+	}
+	st = c.StackTrace(t, stopped.Body.ThreadId)
+	if len(st.Body.StackFrames) == 0 || st.Body.StackFrames[0].Line != 11 {
+		t.Fatalf("stopped at %+v, want line 11", st.Body.StackFrames)
 	}
 
 	c.Continue(t, stopped.Body.ThreadId)
