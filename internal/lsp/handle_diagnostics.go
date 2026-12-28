@@ -525,7 +525,13 @@ func checkerDiagnosticToLSPIn(lines *lineIndex, d checker.Diagnostic) protocol.D
 		}
 	}
 
+	var tags []protocol.DiagnosticTag
+	if d.Code == checker.CodeDeprecatedArgument {
+		tags = []protocol.DiagnosticTag{protocol.DiagnosticTagDeprecated}
+	}
+
 	return protocol.Diagnostic{
+		Tags: tags,
 		Range: protocol.Range{
 			Start: protocol.Position{Line: startLine, Character: startChar},
 			End:   protocol.Position{Line: endLine, Character: endChar},

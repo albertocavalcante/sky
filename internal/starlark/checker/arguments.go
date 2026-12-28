@@ -38,11 +38,16 @@ func definitionSignature(def *syntax.DefStmt) builtins.Signature {
 	return sig
 }
 
+// CodeDeprecatedArgument is the code of a call that passes a deprecated
+// argument. Editors can mark its range as deprecated.
+const CodeDeprecatedArgument = "deprecated-argument"
+
 // checkArguments reports only mismatches that are certain without evaluating
 // expansions. It leaves duplicate arguments and malformed syntax to the resolver.
 func checkArguments(call *syntax.CallExpr, name string, sig builtins.Signature) []Diagnostic {
 	// The map records both recognized keywords and whether they were supplied.
 	supplied := make(map[string]bool)
+	deprecated := make(map[string]string)
 	acceptsArgs, acceptsKeywords := false, false
 	for _, p := range sig.Params {
 		switch {
@@ -52,6 +57,9 @@ func checkArguments(call *syntax.CallExpr, name string, sig builtins.Signature) 
 			acceptsKeywords = true
 		default:
 			supplied[p.Name] = false
+			if p.Deprecated != "" {
+				deprecated[p.Name] = p.Deprecated
+			}
 		}
 	}
 	var diagnostics []Diagnostic
@@ -76,6 +84,13 @@ func checkArguments(call *syntax.CallExpr, name string, sig builtins.Signature) 
 			if id, ok := x.X.(*syntax.Ident); ok {
 				if _, known := supplied[id.Name]; known {
 					supplied[id.Name] = true
+					if advice, old := deprecated[id.Name]; old {
+						start, end := id.Span()
+						diagnostics = append(diagnostics, Diagnostic{
+							Pos: start, End: end, Severity: SeverityWarning, Code: CodeDeprecatedArgument,
+							Message: fmt.Sprintf("%s: argument %q is deprecated; %s", name, id.Name, advice),
+						})
+					}
 				} else if !acceptsKeywords {
 					report(id, fmt.Sprintf("%s: unexpected keyword argument %q", name, id.Name))
 				}
