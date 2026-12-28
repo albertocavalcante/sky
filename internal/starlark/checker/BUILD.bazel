@@ -4,8 +4,10 @@ go_library(
     name = "checker",
     srcs = [
         "bazelcontracts.go",
+        "bugchecks.go",
         "checker.go",
         "environment.go",
+        "formatcheck.go",
         "members.go",
         "silenced.go",
         "syntaxrules.go",
@@ -36,6 +38,7 @@ go_test(
         "bazelcontracts_test.go",
         "buck2_rebinding_test.go",
         "buck2_syntax_test.go",
+        "bugchecks_test.go",
         "checker_test.go",
         "control_test.go",
         "environment_test.go",
