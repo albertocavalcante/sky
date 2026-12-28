@@ -63,6 +63,10 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 			Description: "Reference to a name that is not defined, loaded or a known builtin of the file's host",
 		},
 		{
+			ID:          "duplicate-dict-key",
+			Description: "Duplicate literal key in a dictionary expression",
+		},
+		{
 			ID:          "unused",
 			Description: "Unused local binding",
 		},

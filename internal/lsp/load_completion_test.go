@@ -171,3 +171,24 @@ func TestLoadSymbolMappedAlias(t *testing.T) {
 	}
 	loadChoices(t, s, path, src, "from_tools")
 }
+
+// TestLoadSymbolReexportSemantics locks down Bazel's real .bzl re-export rules
+// (verified against Bazel 9.4.0): neither plain loads nor aliased loads
+// (same-name or renamed) are re-exported; only explicit top-level declarations
+// (such as `foo = _foo` or `bar = loaded`) are exported.
+func TestLoadSymbolReexportSemantics(t *testing.T) {
+	const lib = `load(":a.bzl", "plain")
+load(":a.bzl", same = "same")
+load(":a.bzl", renamed = "orig")
+load(":a.bzl", _priv = "priv")
+
+explicit = _priv
+forwarded = plain
+
+def declared():
+    pass
+`
+	s, root := diskWorkspace(t, lib)
+	path := filepath.Join(root, "client.bzl")
+	loadChoices(t, s, path, `load(":lib.bzl", "|")`, "declared", "explicit", "forwarded")
+}

@@ -196,9 +196,12 @@ func (c *Classifier) definedClass(name string) classifier.Classification {
 }
 
 // IsSource implements classifier.Discoverer: a walk also finds the files that a
-// dialect file claims, and the PACKAGE files of Buck2.
+// dialect file claims, and the PACKAGE files of Buck2, while skipping template files.
 func (c *Classifier) IsSource(path string) bool {
 	base := filepath.Base(path)
+	if filekind.IsTemplateFile(base) {
+		return false
+	}
 	if filekind.IsStarlarkFile(base) || c.defined.ForFile(base) != "" {
 		return true
 	}

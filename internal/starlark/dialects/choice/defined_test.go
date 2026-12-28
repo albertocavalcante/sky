@@ -214,7 +214,23 @@ func TestDefinedDialectErrors(t *testing.T) {
 func TestIsSource(t *testing.T) {
 	config := writeDialects(t, map[string]string{"d.pyi": deploy})
 	c := mustNew(t, "", table{Definitions: []string{"d.pyi"}}, config)
-	for name, want := range map[string]bool{"a.deploy": true, "Deployfile": true, "a.bzl": true, "a.py": false, "d.pyi": false, "p/PACKAGE": true, "p/BUCK_TREE": false} {
+	for name, want := range map[string]bool{
+		"a.deploy":             true,
+		"Deployfile":           true,
+		"a.bzl":                true,
+		"value.tmpl.bzl":       false,
+		"empty.template.bzl":   false,
+		"defs.bzl.tpl":         false,
+		"config.tmpl.star":     false,
+		"config.template.star": false,
+		"BUILD.tmpl":           false,
+		"BUILD.template":       false,
+		"BUILD.tpl":            false,
+		"a.py":                 false,
+		"d.pyi":                false,
+		"p/PACKAGE":            true,
+		"p/BUCK_TREE":          false,
+	} {
 		if got := c.IsSource(name); got != want {
 			t.Errorf("%s: %v", name, got)
 		}

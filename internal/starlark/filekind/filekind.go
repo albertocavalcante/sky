@@ -112,13 +112,40 @@ func AllKinds() []Kind {
 	}
 }
 
-// IsStarlarkFile returns true if the filename is a recognized Starlark file.
+// IsTemplateFile reports whether name is a Bazel or Starlark template file
+// (such as value.tmpl.bzl, empty.template.bzl, defs.bzl.tpl, or BUILD.tmpl)
+// that typically contains template placeholders rather than valid Starlark.
+//
+// Automatic directory discovery skips template files, while callers that name
+// a template file explicitly can still classify and process it.
+func IsTemplateFile(name string) bool {
+	base := filepath.Base(name)
+	switch base {
+	case "BUILD.tmpl", "BUILD.template", "BUILD.tpl":
+		return true
+	}
+	for _, suffix := range []string{
+		".tmpl.bzl",
+		".template.bzl",
+		".bzl.tpl",
+		".tmpl.star",
+		".template.star",
+	} {
+		if strings.HasSuffix(base, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsStarlarkFile returns true if the filename is a recognized Starlark file
+// suitable for automatic directory discovery.
 // Supports files from: Bazel, Buck2, Pants, Please, Skycfg, Kurtosis, Drone CI, Isopod, Cirrus CI, and generic Starlark.
 //
-// It is the discovery predicate used by directory walks and is defined in
+// It excludes template files ([IsTemplateFile]) and is otherwise defined in
 // terms of [FromFilename], so every discovered file has a known kind.
 func IsStarlarkFile(name string) bool {
-	return FromFilename(name) != KindUnknown
+	return !IsTemplateFile(name) && FromFilename(name) != KindUnknown
 }
 
 // FromFilename classifies a file by its base name. It returns [KindUnknown]
