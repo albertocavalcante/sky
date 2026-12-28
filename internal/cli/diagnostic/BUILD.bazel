@@ -4,6 +4,7 @@ go_library(
     name = "diagnostic",
     srcs = [
         "cells.go",
+        "options.go",
         "view.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/cli/diagnostic",
