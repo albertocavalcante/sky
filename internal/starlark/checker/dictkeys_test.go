@@ -126,8 +126,8 @@ func TestDuplicateDictKeys_Positive(t *testing.T) {
 				t.Fatalf("got %d diagnostics %+v, want %d", len(diags), diags, len(tt.wantSpans))
 			}
 			for i, d := range diags {
-				if d.Severity != SeverityWarning {
-					t.Errorf("[%d] severity = %v, want SeverityWarning", i, d.Severity)
+				if d.Severity != SeverityError {
+					t.Errorf("[%d] severity = %v, want SeverityError", i, d.Severity)
 				}
 				gotSpan := fmt.Sprintf("%d:%d-%d:%d", d.Pos.Line, d.Pos.Col, d.End.Line, d.End.Col)
 				if gotSpan != tt.wantSpans[i] {
