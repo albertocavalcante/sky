@@ -39,8 +39,8 @@ func loadInterrupted(t *testing.T) (running *interrupts, load func() (starlark.S
 		})}
 	thread := &starlark.Thread{Name: "REPL"}
 	running.add(thread)
-	loader := makeLoader(t.Context(), &syntax.FileOptions{}, modules, running)
-	return running, func() (starlark.StringDict, error) { return loader(thread, main) }
+	files := newLoader(t.Context(), &syntax.FileOptions{}, modules, running)
+	return running, func() (starlark.StringDict, error) { return files.load(thread, main) }
 }
 
 func TestInterruptStopsLoadedModules(t *testing.T) {
@@ -75,13 +75,13 @@ func TestLoadStartedAfterInterruptStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	running := &interrupts{}
-	loader := makeLoader(t.Context(), &syntax.FileOptions{}, nil, running)
+	files := newLoader(t.Context(), &syntax.FileOptions{}, nil, running)
 	running.interrupt()
-	if globals, err := loader(&starlark.Thread{}, path); err == nil {
+	if globals, err := files.load(&starlark.Thread{}, path); err == nil {
 		t.Fatalf("module ran after an interrupt: %v", globals)
 	}
 	running.reset()
-	if _, err := loader(&starlark.Thread{}, path); err != nil {
+	if _, err := files.load(&starlark.Thread{}, path); err != nil {
 		t.Fatalf("load after reset: %v", err)
 	}
 }
@@ -102,7 +102,7 @@ func TestSignalStopsRunningModule(t *testing.T) {
 			return starlark.None, nil
 		})}
 	opts := &syntax.FileOptions{While: true, TopLevelControl: true}
-	_, err := makeLoader(t.Context(), opts, modules, running)(&starlark.Thread{}, path)
+	_, err := newLoader(t.Context(), opts, modules, running).load(&starlark.Thread{}, path)
 	if err == nil || !strings.Contains(err.Error(), "interrupted") {
 		t.Errorf("error = %v, want it to say interrupted", err)
 	}
@@ -140,9 +140,9 @@ func TestFailedModuleRunsOnce(t *testing.T) {
 			runs++
 			return starlark.None, nil
 		})}
-	loader := makeLoader(t.Context(), &syntax.FileOptions{}, modules, &interrupts{})
+	files := newLoader(t.Context(), &syntax.FileOptions{}, modules, &interrupts{})
 	for range 2 {
-		if _, err := loader(&starlark.Thread{}, path); err == nil {
+		if _, err := files.load(&starlark.Thread{}, path); err == nil {
 			t.Fatal("load succeeded, want an error")
 		}
 	}

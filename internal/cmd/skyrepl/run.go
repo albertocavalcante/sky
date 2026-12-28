@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -72,7 +71,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "REPL shortcuts:")
 		cli.Writeln(stderr, "  _                           # Value of last expression")
-		cli.Writeln(stderr, "  Ctrl-C                      # Cancel current input")
+		cli.Writeln(stderr, "  Ctrl-C                      # Cancel input or stop running code")
 		cli.Writeln(stderr, "  Ctrl-D                      # Exit REPL")
 	}
 
@@ -96,7 +95,8 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	modules := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
 	globals := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
 	running := &interrupts{}
-	thread := &starlark.Thread{Load: makeLoader(ctx, opts, modules, running), Print: func(_ *starlark.Thread, msg string) { cli.Writeln(stdout, msg) }}
+	files := newLoader(ctx, opts, modules, running)
+	thread := &starlark.Thread{Load: files.load, Print: func(_ *starlark.Thread, msg string) { cli.Writeln(stdout, msg) }}
 	thread.SetLocal("context", ctx)
 	running.add(thread)
 	done := make(chan struct{})
@@ -246,7 +246,6 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 
 	var lastReadInterrupt gosystime.Time
 	for !exitRequested.Load() && ctx.Err() == nil {
-		running.reset()
 		eof := false
 		first := true
 		interrupted := false
@@ -288,7 +287,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 			printError(stderr, err)
 			continue
 		}
-		if err := runChunk(f, thread, globals, stdout); errors.Is(err, errExitREPL) {
+		if err := runCommand(f, thread, files, globals, stdout); errors.Is(err, errExitREPL) {
 			break
 		} else if err != nil {
 			printError(stderr, err)
@@ -357,6 +356,18 @@ func runBatch(ctx context.Context, opts *syntax.FileOptions, thread *starlark.Th
 	return ctx.Err()
 }
 
+// runCommand runs one command from the prompt. It forgets interrupts first: one
+// that arrived since the last command must not cancel this one.
+func runCommand(file *syntax.File, thread *starlark.Thread, files *loader, globals starlark.StringDict, stdout io.Writer) error {
+	files.running.reset()
+	// After reset, which also clears a cancellation by the context.
+	if err := files.ctx.Err(); err != nil {
+		return err
+	}
+	files.forgetFailures()
+	return runChunk(file, thread, globals, stdout)
+}
+
 func runChunk(file *syntax.File, thread *starlark.Thread, globals starlark.StringDict, stdout io.Writer) error {
 	if len(file.Stmts) == 1 {
 		if expr, ok := file.Stmts[0].(*syntax.ExprStmt); ok {
@@ -372,40 +383,6 @@ func runChunk(file *syntax.File, thread *starlark.Thread, globals starlark.Strin
 		}
 	}
 	return starlark.ExecREPLChunk(file, thread, globals)
-}
-
-// makeLoader keeps module state local to one invocation and propagates IO and
-// cancellation. A module stopped by an interrupt runs again when next loaded.
-func makeLoader(ctx context.Context, opts *syntax.FileOptions, modules starlark.StringDict, running *interrupts) func(*starlark.Thread, string) (starlark.StringDict, error) {
-	type entry struct {
-		globals starlark.StringDict
-		err     error
-	}
-	cache := make(map[string]*entry)
-	var load func(*starlark.Thread, string) (starlark.StringDict, error)
-	load = func(parent *starlark.Thread, name string) (starlark.StringDict, error) {
-		if cached, exists := cache[name]; exists {
-			if cached == nil {
-				return nil, fmt.Errorf("cycle in load graph: %s", name)
-			}
-			return cached.globals, cached.err
-		}
-		cache[name] = nil
-		child := &starlark.Thread{Name: "exec " + name, Load: load, Print: parent.Print}
-		child.SetLocal("context", ctx)
-		stop := context.AfterFunc(ctx, func() { child.Cancel(ctx.Err().Error()) })
-		running.add(child)
-		globals, err := starlark.ExecFileOptions(opts, child, name, nil, modules)
-		interrupted := running.remove(child)
-		stop()
-		if err != nil && interrupted {
-			delete(cache, name)
-			return nil, err
-		}
-		cache[name] = &entry{globals: globals, err: err}
-		return globals, err
-	}
-	return load
 }
 
 var errExitREPL = errors.New("exit REPL")
