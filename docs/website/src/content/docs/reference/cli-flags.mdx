@@ -227,6 +227,8 @@ Usage: skylint [flags] path ...
 Lints Starlark files.
 
 Flags:
+  -color string
+        color in rich output: auto, always, never (default "auto")
   -config string
         JSON config path (default: .skylint.json, otherwise sky.toml/config.sky/sky.star)
   -dialect dialect
@@ -244,13 +246,17 @@ Flags:
   -fix
         automatically fix issues where possible (atomic write: needs a writable directory)
   -format string
-        output format: text, compact, json, github, sarif (default "text")
+        output format: text, rich, compact, json, github, sarif (default "text")
+  -hyperlinks
+        link local files in rich terminal output
   -list-categories
         list all rule categories
   -list-rules
         list all available rules
   -load-cache size
         about how much memory to keep parsed loaded files in, as a size such as 32MB. 0 keeps none, which is slower. The findings are the same (default 16MB)
+  -no-color
+        disable rich output color even when forced
   -sarif-root string
         checkout root for SARIF source paths (default ".")
   -version
