@@ -27,9 +27,10 @@ type SharedField struct {
 
 // Set contains either declared fields with source spans or host methods.
 type Set struct {
-	SharedFields []SharedField
-	Fields       []Field
-	Methods      []string
+	ProviderFields []ProviderField
+	SharedFields   []SharedField
+	Fields         []Field
+	Methods        []string
 }
 
 // At resolves the bare receiver of a selector to declared fields or methods.
@@ -62,7 +63,10 @@ func At(src []byte, receiver syntax.Span, env builtins.Environment) Set {
 	if !ok {
 		return Set{Methods: literalMethods(value.Node(), env.LiteralMethods)}
 	}
-	return Set{Fields: constructorFields(call, model, env)}
+	if fields := constructorFields(call, model, env); len(fields) > 0 {
+		return Set{Fields: fields}
+	}
+	return Set{ProviderFields: providerFields(file, model, tree.Diagnostics(), call, env.ProviderFactory)}
 }
 
 // IndexedFields returns fields for a selector such as cups[0].taste.

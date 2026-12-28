@@ -37,6 +37,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Bazel field completion** shows documented fields set on a directly
+  constructed provider instance in the same `.bzl` file.
+
 - **Go to Symbol in Editor** lists named Bazel and Buck2 targets alongside
   functions and variables in source order.
 

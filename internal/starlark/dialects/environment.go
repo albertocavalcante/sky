@@ -21,6 +21,9 @@ func (provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 	switch dialect {
 	case "bazel":
 		env.LiteralMethods = bazelMethods
+		if kind == filekind.KindBzl {
+			env.ProviderFactory = builtins.ProviderFactory{Name: "provider", Fields: "fields", Doc: "doc"}
+		}
 	case "buck2":
 		env.LiteralMethods = buck2Methods
 	case "starlark":

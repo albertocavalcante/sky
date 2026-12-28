@@ -205,6 +205,14 @@ type SemanticProvider interface {
 	SemanticRules(dialect string, kind filekind.Kind) SemanticRules
 }
 
+// ProviderFactory describes a predeclared function that creates a constructor.
+// Fields names its dictionary of field descriptions. Doc names an optional
+// documentation argument. Other arguments may change construction semantics.
+// An empty Name disables this inference.
+type ProviderFactory struct {
+	Name, Fields, Doc string
+}
+
 // LiteralMethods lists the methods available on each literal type.
 // Callers treat the slices as read-only. Empty means no known methods.
 type LiteralMethods struct {
@@ -221,6 +229,7 @@ type Environment struct {
 	// StructConstructor names a predeclared function whose keyword arguments
 	// become fields. Empty when the host has no such constructor.
 	StructConstructor string
+	ProviderFactory   ProviderFactory
 	LiteralMethods    LiteralMethods
 
 	// GlobalReassign permits rebinding a top-level name, including a name

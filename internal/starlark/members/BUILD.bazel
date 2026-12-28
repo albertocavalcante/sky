@@ -2,7 +2,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "members",
-    srcs = ["members.go"],
+    srcs = [
+        "members.go",
+        "provider.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/members",
     visibility = ["//:__subpackages__"],
     deps = [

@@ -31,5 +31,5 @@ func (s *Server) memberEnvironment(uri string) (builtins.Environment, bool) {
 	env, ok := provider.Environment(dialect, kind)
 	// Skip buffer repair and analysis when this host cannot supply members.
 	m := env.LiteralMethods
-	return env, ok && (env.StructConstructor != "" || len(m.String)+len(m.List)+len(m.Dict) > 0)
+	return env, ok && (env.StructConstructor != "" || env.ProviderFactory.Name != "" || len(m.String)+len(m.List)+len(m.Dict) > 0)
 }
