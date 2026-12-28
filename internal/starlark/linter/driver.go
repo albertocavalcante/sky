@@ -345,6 +345,10 @@ func shiftFinding(f *Finding, bomLen int) {
 		r := *f.Replacement
 		r.Start += bomLen
 		r.End += bomLen
+		if r.ScopeEnd > 0 {
+			r.ScopeStart += bomLen
+			r.ScopeEnd += bomLen
+		}
 		f.Replacement = &r
 	}
 }

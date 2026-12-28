@@ -35,6 +35,10 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skyls** inlay hints show `range` for a `range()` result instead of
   `list[int]`.
 
+- **sky lint --fix** no longer joins lines, writes a file that does not parse, or
+  gives up when several rules fix one statement. It checks each result, and skips
+  a fix that would lose a statement or a comment.
+
 - **VS Code** runs tests selected from the same file together, so file-scoped
   fixtures are shared just as they are on the command line.
 

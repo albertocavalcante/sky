@@ -51,10 +51,29 @@ func (r *FixResult) Diff() string {
 // Fixes are applied in reverse order (from end to start) to preserve byte offsets.
 // Identical fixes (same Start, End and Content) are applied once. Insertions
 // of whole lines at the same line start (such as two load statements) are
-// applied together, in Content order. Of other fixes that overlap or start
-// at the same offset, the first in (Start, End, Content) order wins and the
-// others are skipped, so the result does not depend on the order of fixes.
+// applied together, in Content order. Of other fixes whose scopes overlap or
+// touch, the first in (Start, End, Content) order wins and the others are
+// skipped, so the result does not depend on the order of fixes. Fixes that touch
+// were not computed for each other: two that both remove a line break at the
+// place where they meet, for example, can join two lines. Only fixes that both
+// have a scope can meet, at the start of a line.
 func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
+	accepted, applied, skipped := acceptFixes(content, fixes)
+	return applyAll(content, accepted), applied, skipped
+}
+
+// applyAll applies fixes from acceptFixes. They start at strictly increasing
+// offsets, so it begins at the end.
+func applyAll(content []byte, accepted []*Replacement) []byte {
+	for i := len(accepted) - 1; i >= 0; i-- {
+		content = applyFix(content, accepted[i])
+	}
+	return content
+}
+
+// acceptFixes returns the fixes that ApplyFixes applies, in source order. A
+// combined insertion counts as several applied fixes.
+func acceptFixes(content []byte, fixes []*Replacement) (accepted []*Replacement, applied, skipped int) {
 	// Filter out nil fixes and validate
 	var validFixes []*Replacement
 	for _, fix := range fixes {
@@ -64,13 +83,12 @@ func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
 		}
 	}
 	slices.SortFunc(validFixes, func(a, b *Replacement) int {
-		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End), strings.Compare(a.Content, b.Content))
+		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End), strings.Compare(a.Content, b.Content),
+			cmp.Compare(a.ScopeStart, b.ScopeStart), cmp.Compare(a.ScopeEnd, b.ScopeEnd))
 	})
 
-	var accepted []*Replacement
-	applied, skipped := 0, 0
 	for i, fix := range validFixes {
-		if i > 0 && *fix == *validFixes[i-1] {
+		if i > 0 && sameEdit(fix, validFixes[i-1]) {
 			continue // a duplicate of the previous fix
 		}
 		if n := len(accepted); n > 0 {
@@ -80,7 +98,10 @@ func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
 				applied++
 				continue
 			}
-			if fix.Start < last.End || fix.Start == last.Start {
+			scopeStart, _ := fix.scope()
+			_, taken := last.scope()
+			meet := scopeStart == taken && fix.ScopeEnd > 0 && last.ScopeEnd > 0 && content[taken-1] == '\n'
+			if scopeStart <= taken && !meet || fix.Start == last.Start {
 				skipped++
 				continue
 			}
@@ -88,13 +109,11 @@ func ApplyFixes(content []byte, fixes []*Replacement) ([]byte, int, int) {
 		accepted = append(accepted, fix)
 		applied++
 	}
+	return accepted, applied, skipped
+}
 
-	// Accepted fixes start at strictly increasing offsets; apply from the end.
-	result := content
-	for i := len(accepted) - 1; i >= 0; i-- {
-		result = applyFix(result, accepted[i])
-	}
-	return result, applied, skipped
+func sameEdit(a, b *Replacement) bool {
+	return a.Start == b.Start && a.End == b.End && a.Content == b.Content
 }
 
 // combineLineInsertions removes only the separator between load insertions;
@@ -111,10 +130,11 @@ func combineLineInsertions(first, second string) string {
 	return first + second
 }
 
-// insertsLines reports whether fix inserts whole lines: it replaces nothing,
-// starts at a line start (or after a byte order mark) and ends with a newline.
+// insertsLines reports whether fix inserts whole lines that belong to no
+// statement: it has no scope, replaces nothing, starts at a line start (or after
+// a byte order mark) and ends with a newline.
 func insertsLines(content []byte, fix *Replacement) bool {
-	return fix.Start == fix.End && strings.HasSuffix(fix.Content, "\n") &&
+	return fix.ScopeEnd == 0 && fix.Start == fix.End && strings.HasSuffix(fix.Content, "\n") &&
 		(fix.Start == len(content)-len(source.WithoutBOM(content)) || content[fix.Start-1] == '\n')
 }
 
@@ -132,8 +152,9 @@ func applyFix(content []byte, fix *Replacement) []byte {
 	return result
 }
 
-// FixContent re-lints each intermediate version until no edit applies. It
-// never writes the file and reports a cycle or exhausted progress budget as
+// FixContent re-lints each intermediate version until no edit applies. Each
+// version keeps the program (see KeepsProgram); a fix that would break it is
+// skipped. FixContent never writes the file and reports a cycle or exhausted progress budget as
 // an error, so callers can avoid publishing a partial result. A lower
 // outstanding fix count renews the budget; repeated growth cannot renew it.
 func (d *Driver) FixContent(ctx context.Context, path string, content []byte, maxPasses int) (FixResult, []Finding, error) {
@@ -158,7 +179,7 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 				fixes = append(fixes, finding.Replacement)
 			}
 		}
-		next, applied, skipped := ApplyFixes(current, fixes)
+		next, applied, skipped := applySafely(path, current, fixes)
 		if applied == 0 || bytes.Equal(current, next) {
 			result.SkippedFixes = skipped
 			result.FixedContent = current

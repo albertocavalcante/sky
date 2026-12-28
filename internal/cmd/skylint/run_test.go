@@ -184,6 +184,24 @@ func TestRun_FixExitReflectsRemainingFindings(t *testing.T) {
 	}
 }
 
+// The fixes of two rules for one statement used to join two of its lines, which
+// put the assignment into the comment.
+func TestRun_FixKeepsStatementBehindComment(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.bzl")
+	const src = "def m():  # Skylark macro\n\n    v2 = PACKAGE_NAME\n    return v2\n"
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"-fix", file}, nil, &stdout, &stderr); code == exitError {
+		t.Fatalf("code = %d\nstderr: %s", code, stderr.String())
+	}
+	const want = "def m():  # Starlark macro\n    v2 = native.package_name()\n    return v2\n"
+	if b, _ := os.ReadFile(file); string(b) != want {
+		t.Errorf("fixed =\n%s\nwant\n%s", b, want)
+	}
+}
+
 func TestRun_FixDiffDoesNotWrite(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a.bzl")
 	if err := os.WriteFile(file, []byte(fixableSrc), 0o644); err != nil {

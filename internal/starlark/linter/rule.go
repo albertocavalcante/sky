@@ -228,6 +228,21 @@ type Replacement struct {
 
 	// End is the byte offset where the replacement ends.
 	End int
+
+	// ScopeStart and ScopeEnd hold the source range that the fix was computed
+	// for, which can be larger than the replaced one: a fix that also changes
+	// the layout of a statement needs the rest of the statement as it is. No
+	// other fix may change the scope in the same pass. The scope is not set if
+	// ScopeEnd is 0.
+	ScopeStart, ScopeEnd int
+}
+
+// scope returns the source range that other fixes must leave alone.
+func (r *Replacement) scope() (start, end int) {
+	if r.ScopeEnd == 0 {
+		return r.Start, r.End
+	}
+	return min(r.Start, r.ScopeStart), max(r.End, r.ScopeEnd)
 }
 
 // Result represents the outcome of linting one or more files.
