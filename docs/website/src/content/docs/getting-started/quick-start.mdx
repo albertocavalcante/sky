@@ -27,7 +27,7 @@ print(greet("Sky"))
 
 Run the file in the same terminal.
 
-```bash
+```bash wrap
 ./sky repl hello.star
 ```
 
@@ -39,7 +39,7 @@ name. You still haven't tried an empty name.
 Run the formatter in check mode, then look for lint problems.
 Neither command changes the file.
 
-```bash
+```bash wrap
 ./sky fmt -check hello.star
 ./sky lint hello.star
 ```
@@ -66,14 +66,14 @@ def test_greet_empty():
 Run the tests. The `--prelude` option runs `hello.star` first so the tests
 can call `greet`.
 
-```bash
+```bash wrap
 ./sky test --prelude=hello.star hello_test.star
 ```
 
 Look for a `PASS` line for each input. Sky captures the greeting printed by
 `hello.star` during the test run.
 
-```text
+```text wrap
 FILE  hello_test.star
 PASS  test_greet
 PASS  test_greet_empty
@@ -85,7 +85,7 @@ Results: 2 passed, 0 failed, 2 total in 1 file(s)
 
 In **`hello.star`**, change only the fallback word.
 
-```diff
+```diff wrap
 -    return "Hello, " + (name or "World") + "!"
 +    return "Hello, " + (name or "friend") + "!"
 ```
@@ -110,7 +110,7 @@ Both tests should pass again.
 If the individual executables are on your `PATH`, use these commands with
 the same two files.
 
-```bash
+```bash wrap
 skyrepl hello.star
 skyfmt -check hello.star
 skylint hello.star
