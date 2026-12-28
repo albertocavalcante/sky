@@ -8,7 +8,6 @@ import (
 	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
-	"github.com/albertocavalcante/sky/internal/starlark/dialect"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -258,16 +257,14 @@ func TestTopLevelControlIsReportedOnce(t *testing.T) {
 	}
 }
 
-func TestDialectWhileResolution(t *testing.T) {
+func TestEnvironmentWhileResolution(t *testing.T) {
 	src := []byte("def f():\n    while True:\n        break\n")
 	for _, tc := range []struct {
 		name    string
 		enabled bool
 	}{{"disabled", false}, {"enabled", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := dialect.Standard()
-			d.Features.EnableWhile = tc.enabled
-			opts := DefaultOptions().WithDialect(d)
+			opts := DefaultOptions().WithEnvironment(builtins.Environment{While: tc.enabled})
 			diags, err := New(opts).CheckFile("x.star", src)
 			if err != nil {
 				t.Fatal(err)
@@ -287,13 +284,11 @@ func TestDialectWhileResolution(t *testing.T) {
 	}
 }
 
-func TestDialectPreservesOtherOptions(t *testing.T) {
+func TestEnvironmentPreservesOtherOptions(t *testing.T) {
 	existing := &syntax.FileOptions{Set: true, TopLevelControl: true, GlobalReassign: true}
 	opts := DefaultOptions()
 	opts.FileOptions = existing
-	d := dialect.Standard()
-	d.Features.EnableWhile = true
-	got := opts.WithDialect(d)
+	got := opts.WithEnvironment(builtins.Environment{While: true})
 	if !got.FileOptions.While || !got.FileOptions.TopLevelControl || !got.FileOptions.GlobalReassign || !got.FileOptions.Set {
 		t.Fatalf("options lost: %+v", got.FileOptions)
 	}
@@ -305,6 +300,9 @@ func TestDialectPreservesOtherOptions(t *testing.T) {
 func TestNamedDialectUsesSupportedFeaturesWithoutProvider(t *testing.T) {
 	for _, name := range []string{"starlark", "bazel", "buck2"} {
 		opts := OptionsFor(nil, name, filekind.KindStarlark)
+		if opts.Dialect != name {
+			t.Errorf("dialect = %q, want %q", opts.Dialect, name)
+		}
 		if opts.FileOptions == nil || opts.FileOptions.While || !opts.FileOptions.Set {
 			t.Errorf("%s options = %+v", name, opts.FileOptions)
 		}

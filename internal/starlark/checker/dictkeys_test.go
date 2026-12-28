@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/albertocavalcante/sky/internal/starlark/dialect"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -363,9 +362,9 @@ func TestDuplicateDictKeys_DialectSeverity(t *testing.T) {
 			wantSev:  SeverityError,
 		},
 		{
-			name:     "WithDialect Bazel",
+			name:     "Bazel without a provider",
 			filename: "defs.bzl",
-			opts:     DefaultOptions().WithDialect(dialect.Bazel()),
+			opts:     OptionsFor(nil, "bazel", filekind.KindBzl),
 			wantSev:  SeverityError,
 		},
 		{

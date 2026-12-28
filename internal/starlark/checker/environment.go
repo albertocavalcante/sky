@@ -6,7 +6,6 @@ import (
 	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
-	"github.com/albertocavalcante/sky/internal/starlark/dialect"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
 
@@ -22,12 +21,8 @@ func OptionsFor(p builtins.EnvironmentProvider, dialectName string, kind filekin
 		opts.Dialect = "bazel"
 	}
 	switch dialectName {
-	case "starlark":
-		opts = opts.WithDialect(dialect.Standard())
-	case "bazel":
-		opts = opts.WithDialect(dialect.Bazel())
-	case "buck2":
-		opts = opts.WithDialect(dialect.Buck2())
+	case "starlark", "bazel", "buck2":
+		opts.FileOptions = &syntax.FileOptions{Set: true}
 	}
 	if p == nil {
 		return opts
@@ -94,21 +89,5 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 		opts.LoadBindsGlobally = opts.LoadBindsGlobally || env.LoadBindsGlobally
 		o.FileOptions = &opts
 	}
-	return o
-}
-
-// WithDialect applies the resolver feature that the current Starlark runtime
-// supports. F-strings and type annotations are a part of the file's
-// environment.
-func (o Options) WithDialect(d dialect.Dialect) Options {
-	if d.Name != "" {
-		o.Dialect = d.Name
-	}
-	opts := syntax.FileOptions{Set: true}
-	if o.FileOptions != nil {
-		opts = *o.FileOptions
-	}
-	opts.While = d.Features.EnableWhile
-	o.FileOptions = &opts
 	return o
 }
