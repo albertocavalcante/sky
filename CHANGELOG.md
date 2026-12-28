@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **Workspace diagnostics** no longer reuse outdated module dependencies or
+  library symbols when a file changes during a background check.
+
 - **Go to Definition and signature help** find loaded symbols in closed
   libraries whose filenames match a project dialect definition.
 

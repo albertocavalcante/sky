@@ -47,6 +47,7 @@ func (c *Checker) getBzlInfo(repo *repoState, absTarget string) *bzlFileInfo {
 		c.mu.Unlock()
 		return info
 	}
+	generation := c.generation
 	c.mu.Unlock()
 
 	info := c.inspectBzlFile(repo, clean)
@@ -56,7 +57,11 @@ func (c *Checker) getBzlInfo(repo *repoState, absTarget string) *bzlFileInfo {
 		c.mu.Unlock()
 		return existing
 	}
-	c.bzlCache[clean] = info
+	// The caller may already hold an obsolete repository snapshot even
+	// when no invalidation occurred during this particular file read.
+	if generation == c.generation && c.repoCache[repo.root] == repo {
+		c.bzlCache[clean] = info
+	}
 	c.mu.Unlock()
 	return info
 }

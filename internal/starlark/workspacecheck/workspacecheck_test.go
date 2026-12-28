@@ -676,3 +676,76 @@ bazel_dep(name = "bazel_features", version = "1.0.0", repo_name = "io_bazel_rule
 		t.Fatalf("BUILD.bazel expected single %s, got %+v", CodeBzlmodRepoNameMismatch, diags)
 	}
 }
+
+func TestInvalidationDuringMetadataRead(t *testing.T) {
+	for _, target := range []string{"MODULE.bazel", "lib.bzl"} {
+		for _, reset := range []bool{false, true} {
+			name := "invalidate"
+			if reset {
+				name = "reset"
+			}
+			t.Run(target+"/"+name, func(t *testing.T) {
+				root := t.TempDir()
+				writeFiles(t, root, map[string]string{
+					"MODULE.bazel": "module(name = \"demo\")\n",
+					"BUILD.bazel":  "",
+					"lib.bzl":      "VALUE = 1\n",
+				})
+				path := filepath.Join(root, target)
+				var c *Checker
+				interrupted := false
+				c = New(Options{ReadFile: func(p string) ([]byte, error) {
+					if p != path || interrupted {
+						return os.ReadFile(p)
+					}
+					// The reader captured the old buffer. Deliver the edit before
+					// it can return and publish the result to the shared cache.
+					interrupted = true
+					if reset {
+						c.Reset()
+					} else {
+						c.Invalidate(path)
+					}
+					if target == "lib.bzl" {
+						return []byte("OLD = 1\n"), nil
+					}
+					return []byte("module(name = \"demo\")\nbazel_dep(name = \"tool\", version = \"1.0.0\", dev_dependency = True)\n"), nil
+				}})
+				check := func() []checker.Diagnostic {
+					return c.CheckFile(filepath.Join(root, "defs.bzl"), []byte("load(\"@tool//:tool.bzl\", \"T\")\nload(\":lib.bzl\", \"VALUE\")\n"))
+				}
+				_ = check()
+				if !interrupted {
+					t.Fatal("metadata was never read")
+				}
+				if got := check(); len(got) != 0 {
+					t.Fatalf("a later check reused stale metadata: %v", codesOf(got))
+				}
+			})
+		}
+	}
+}
+
+func TestLibraryEdgesFollowRepositoryChanges(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel":    "module(name = \"demo\")\n",
+		"BUILD.bazel":     "",
+		"lib.bzl":         "load(\"//sub:other.bzl\", \"F\")\n",
+		"sub/BUILD.bazel": "",
+		"sub/other.bzl":   "F = 1\n",
+	})
+	c := New(Options{})
+	lib := filepath.Join(root, "lib.bzl")
+	old := c.getRepoState(root)
+	if len(c.getBzlInfo(old, lib).intraLoads) != 1 {
+		t.Fatal("missing original load edge")
+	}
+	writeFiles(t, root, map[string]string{".bazelignore": "sub\n"})
+	c.Invalidate(filepath.Join(root, ".bazelignore"))
+	// A check using the previous repository snapshot finishes late.
+	_ = c.getBzlInfo(old, lib)
+	if got := c.getBzlInfo(c.getRepoState(root), lib).intraLoads; len(got) != 0 {
+		t.Fatalf("ignored package still present in load edges: %v", got)
+	}
+}
