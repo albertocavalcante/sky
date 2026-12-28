@@ -84,7 +84,7 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, s
 		// Complete keywords, builtins, and document symbols
 		// Use provider-aware keyword completions to avoid duplicates
 		providerItems := s.getProviderBuiltinCompletions(prefix, p.TextDocument.Uri)
-		keywords, err := s.callKeywords(snap, int(p.Position.Line), offset, prefix)
+		keywords, err := s.callKeywords(snap, int(p.Position.Line), offset, prefix, modules)
 		if err != nil {
 			return nil, err
 		}

@@ -34,11 +34,7 @@ func providerFields(file ast.File, model *hir.Model, diagnostics []syntax.Diagno
 		return nil
 	}
 	callee, ok := declaration.Callee()
-	if !ok || callee.Kind() != syntax.KindIdentifierExpr {
-		return nil
-	}
-	sym, ok := model.SymbolAt(callee.Node().Span())
-	if !ok || sym.Kind != hir.SymbolBuiltin || sym.Name != factory.Name {
+	if !ok || !isBuiltin(model, callee, factory.Name) {
 		return nil
 	}
 
@@ -75,7 +71,7 @@ func providerSchema(call ast.CallExpression, model *hir.Model, factory builtins.
 				return nil
 			}
 			dict, ok := value.AsDict()
-			if !ok || value.Node().HasChildOfKind(syntax.KindComprehensionClause) {
+			if !ok {
 				return nil
 			}
 			fields = fieldDescriptions(dict)
@@ -102,6 +98,31 @@ func providerSchema(call ast.CallExpression, model *hir.Model, factory builtins.
 }
 
 func fieldDescriptions(dict ast.DictExpression) map[string]ProviderField {
+	entries := literalEntries(dict)
+	if len(entries) == 0 {
+		return nil
+	}
+	fields := make(map[string]ProviderField, len(entries))
+	for _, entry := range entries {
+		doc, ok := literalText(entry.Value)
+		if !ok {
+			return nil
+		}
+		fields[entry.Name] = ProviderField{Name: entry.Name, Doc: doc, Span: entry.Span}
+	}
+	return fields
+}
+
+type literalEntry struct {
+	Field
+	Value ast.Expression
+}
+
+// literalEntries preserves source order and rejects ambiguous schemas.
+func literalEntries(dict ast.DictExpression) []literalEntry {
+	if dict.Node().HasChildOfKind(syntax.KindComprehensionClause) {
+		return nil
+	}
 	entries := dict.Entries()
 	// Entries pairs expressions. Require separators too, so a set of
 	// strings cannot be mistaken for a dictionary.
@@ -114,20 +135,15 @@ func fieldDescriptions(dict ast.DictExpression) map[string]ProviderField {
 	if colons != len(entries) {
 		return nil
 	}
-	fields := make(map[string]ProviderField, len(entries))
+	seen := make(map[string]bool, len(entries))
+	fields := make([]literalEntry, 0, len(entries))
 	for _, entry := range entries {
 		name, ok := literalText(entry.Key)
-		if !ok || name == "" {
+		if !ok || name == "" || seen[name] {
 			return nil
 		}
-		if _, duplicate := fields[name]; duplicate {
-			return nil
-		}
-		doc, ok := literalText(entry.Value)
-		if !ok {
-			return nil
-		}
-		fields[name] = ProviderField{Name: name, Doc: doc, Span: entry.Key.Node().Span()}
+		seen[name] = true
+		fields = append(fields, literalEntry{Field: Field{Name: name, Span: entry.Key.Node().Span()}, Value: entry.Value})
 	}
 	return fields
 }

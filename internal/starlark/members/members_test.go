@@ -241,3 +241,16 @@ func TestProviderFieldOrigins(t *testing.T) {
 		t.Errorf("unexpected fields without capability %+v", set)
 	}
 }
+
+func TestRuleAttributeOrigins(t *testing.T) {
+	const src = "candy=rule(implementation=_impl,attrs={'flavor':attr.string()})\ncandy()"
+	start := strings.LastIndex(src, "candy")
+	env := builtins.Environment{Names: []string{"rule", "attr"}, RuleFactory: builtins.RuleFactory{Name: "rule", Implementation: "implementation", Attributes: "attrs", Module: "attr"}}
+	modules := []builtins.TypeDef{{Name: "attr", Methods: []builtins.Signature{{Name: "string"}}}}
+	fields := RuleAttributes([]byte(src), syntax.Span{Start: start, End: start + 5}, env, modules)
+	key := strings.Index(src, "'flavor'")
+	want := Field{Name: "flavor", Span: syntax.Span{Start: key, End: key + 8}}
+	if len(fields) != 1 || fields[0] != want {
+		t.Fatalf("fields = %+v, want %+v", fields, want)
+	}
+}

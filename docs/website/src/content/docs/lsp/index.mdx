@@ -209,7 +209,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | Method | Support |
 |--------|---------|
 | `textDocument/hover` | Functions, globals and local bindings in the current file, builtins and dialect names. See [hover while editing](#hover-while-editing). |
-| `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters, loaded names, [literal methods](#literal-methods), [dictionary keys](#dictionary-keys), [struct fields](#struct-fields), [provider fields](#provider-fields), [symbols inside load strings](#load-symbols) and [keyword arguments](#keyword-arguments). A name is offered once, as the innermost binding |
+| `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters, loaded names, [literal methods](#literal-methods), [dictionary keys](#dictionary-keys), [struct fields](#struct-fields), [provider fields](#provider-fields), [symbols inside load strings](#load-symbols), [keyword arguments](#keyword-arguments) and [Bazel rule attributes](#bazel-rule-attributes). A name is offered once, as the innermost binding |
 | `textDocument/definition` | Same-file bindings, [struct fields](#struct-fields), loaded symbols and [local load paths](#workspace-folders) within the workspace |
 | `textDocument/documentSymbol` | Functions, top-level assignments and named build targets |
 | `textDocument/formatting` | Full document formatting |
@@ -431,6 +431,34 @@ the spaces and the value, giving `strength = 2`.
 Sky omits parameters already supplied anywhere in the call. It skips keyword
 suggestions when an unpacked argument such as `**options` makes the
 remaining names uncertain. Ordinary expression completions stay available.
+
+### Bazel rule attributes
+
+In a Bazel `.bzl` file, put the cursor after `fl` on the last line and
+request completion.
+
+```starlark
+def _impl(ctx):
+    return []
+
+candy = rule(implementation = _impl, attrs = {"flavor": attr.string()})
+
+def mint(name):
+    candy(name = name, fl = "mint")
+```
+
+Choose `flavor=` to get `candy(name = name, flavor = "mint")`. Sky keeps
+the existing value. In an empty argument slot it inserts the equals sign too.
+
+Sky suggests public attributes from a literal `attrs` dictionary on a
+rule declared directly in the same file. Use a named implementation
+function and direct calls such as `attr.string()`. Sky checks the attribute
+methods available for the project's Bazel version.
+
+Sky skips private attributes, names already supplied, loaded rules and
+aliases. It leaves out implicit arguments such as `name`. If the rule
+has a custom initializer, a parent or an option Sky does not recognize,
+it skips the rule. Buck2 rules use a different declaration format.
 
 ### Loaded functions
 
