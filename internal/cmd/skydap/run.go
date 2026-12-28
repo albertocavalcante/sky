@@ -32,17 +32,21 @@ func Run(args []string) int {
 // RunWithIO executes skydap with explicit streams for testing.
 func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var (
-		versionFlag bool
-		listenAddr  string
-		attachBuck2 bool
-		buck2Bin    string
-		buck2Cwd    string
+		versionFlag       bool
+		listenAddr        string
+		persist           bool
+		allowRemoteUnsafe bool
+		attachBuck2       bool
+		buck2Bin          string
+		buck2Cwd          string
 	)
 
 	fs := flag.NewFlagSet("skydap", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 	fs.StringVar(&listenAddr, "listen", "", "listen on TCP address (e.g. 127.0.0.1:0) instead of stdio")
+	fs.BoolVar(&persist, "persist", false, "keep accepting sequential TCP clients when --listen is set")
+	fs.BoolVar(&allowRemoteUnsafe, "allow-remote-unsafe", false, "allow --listen to bind non-loopback addresses (unsafe)")
 	fs.BoolVar(&attachBuck2, "attach-buck2", false, "bridge DAP to `buck2 starlark debug-attach` via dap-go/proxy")
 	fs.StringVar(&buck2Bin, "buck2", "buck2", "path or name of the buck2 executable for --attach-buck2")
 	fs.StringVar(&buck2Cwd, "buck2-cwd", "", "working directory for `buck2 starlark debug-attach`")
@@ -53,7 +57,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		cli.Writeln(stderr, "Starlark Debug Adapter Protocol (DAP) server.")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "By default, communicates over stdio using DAP JSON-RPC framing.")
-		cli.Writeln(stderr, "Pass --listen=127.0.0.1:0 to serve a single DAP client over TCP.")
+		cli.Writeln(stderr, "Pass --listen=127.0.0.1:0 to serve a single DAP client over TCP (add --persist for sequential sessions).")
 		cli.Writeln(stderr, "Pass --attach-buck2 to bridge DAP to `buck2 starlark debug-attach`.")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Flags:")
@@ -72,7 +76,26 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return exitOK
 	}
 
+	if persist && listenAddr == "" {
+		cli.Writeln(stderr, "skydap: --persist requires --listen")
+		return exitError
+	}
+	if allowRemoteUnsafe && listenAddr == "" {
+		cli.Writeln(stderr, "skydap: --allow-remote-unsafe requires --listen")
+		return exitError
+	}
+
 	if attachBuck2 {
+		if persist {
+			cli.Writeln(stderr, "skydap: --persist is not supported with --attach-buck2")
+			return exitError
+		}
+		if listenAddr != "" && !allowRemoteUnsafe {
+			if err := server.ValidateLoopbackAddr(listenAddr); err != nil {
+				cli.Writef(stderr, "skydap: %v\n", err)
+				return exitError
+			}
+		}
 		if err := runBuck2Attach(ctx, buck2Bin, buck2Cwd, fs.Args(), listenAddr, stdin, stdout, stderr); err != nil && ctx.Err() == nil {
 			cli.Writef(stderr, "skydap: %v\n", err)
 			return exitError
@@ -81,14 +104,19 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	}
 
 	if listenAddr != "" {
-		err := server.ListenAndServe(
-			ctx,
-			listenAddr,
-			func() server.Handler { return debugger.NewAdapter() },
-			func(addr net.Addr) {
+		opts := []server.ListenOption{
+			server.WithAllowRemote(allowRemoteUnsafe),
+			server.WithOnListen(func(addr net.Addr) {
 				cli.Writef(stdout, "DAP server listening at: %s\n", addr.String())
-			},
-		)
+			}),
+		}
+		factory := func() server.Handler { return debugger.NewAdapter() }
+		var err error
+		if persist {
+			err = server.ListenAndServeMulti(ctx, listenAddr, factory, opts...)
+		} else {
+			err = server.ListenAndServeOnce(ctx, listenAddr, factory, opts...)
+		}
 		if err != nil && ctx.Err() == nil {
 			cli.Writef(stderr, "skydap: %v\n", err)
 			return exitError
