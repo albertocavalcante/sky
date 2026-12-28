@@ -3,7 +3,6 @@ package skycheck
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -545,70 +544,5 @@ func isIdentifier(name string) bool {
 }
 
 func expandPathWithPolicy(ctx context.Context, cl classifier.Classifier, path string, strict bool, excludes ...string) ([]string, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-
-	if !info.IsDir() {
-		// An explicit non-regular file (FIFO, device, socket) could block
-		// forever when read.
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s: not a regular file", path)
-		}
-		return []string{path}, nil
-	}
-
-	// WalkDir does not follow a symlink given as the root, so a symlink to a
-	// directory would yield nothing. A trailing separator makes it resolve.
-	root := path
-	if li, lerr := os.Lstat(path); lerr == nil && li.Mode()&os.ModeSymlink != 0 {
-		root = path + string(os.PathSeparator)
-	}
-
-	var files []string
-	var failures []error
-	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
-		}
-		if err != nil {
-			failures = append(failures, err)
-			return nil
-		}
-		if d.IsDir() {
-			// Skip hidden directories
-			if p != root && filekind.SkipDirectory(d.Name(), excludes...) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if classifier.IsSource(cl, p) {
-			if isRegularEntry(p, d) {
-				files = append(files, p)
-			} else if strict {
-				failures = append(failures, fmt.Errorf("%s: not a regular file", p))
-			}
-		}
-		return nil
-	})
-	return files, errors.Join(append(failures, err)...)
-}
-
-// isRegularEntry reports whether a walked entry is a regular file, following
-// symlinks. FIFOs, devices and sockets named like a source file are skipped
-// because reading them can block forever. A dangling link is skipped; other
-// stat errors keep the entry so reading it reports the error.
-func isRegularEntry(path string, d os.DirEntry) bool {
-	if d.Type()&os.ModeSymlink == 0 {
-		return d.Type().IsRegular()
-	}
-	st, err := os.Stat(path)
-	if err != nil {
-		return !os.IsNotExist(err)
-	}
-	return st.Mode().IsRegular()
+	return filekind.ExpandPath(ctx, path, func(p string) bool { return classifier.IsSource(cl, p) }, strict, excludes...)
 }
