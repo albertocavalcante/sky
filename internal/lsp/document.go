@@ -36,6 +36,44 @@ type Document struct {
 	host    hir.Host // of model
 }
 
+// documentCache keeps documents of files that open files load. Callers read the
+// file for every request, and get the same Document while its text is the same.
+type documentCache struct {
+	mu   sync.Mutex
+	docs []*Document // least recently used first
+}
+
+// The parts of a document take many times the size of its text.
+const (
+	maxCachedDocuments = 16
+	maxCachedText      = 1 << 20
+)
+
+func (c *documentCache) document(uri, content string) *Document {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	doc := &Document{URI: uri, Content: content}
+	if i := slices.IndexFunc(c.docs, func(d *Document) bool { return d.URI == uri }); i >= 0 {
+		if c.docs[i].Content == content {
+			doc = c.docs[i]
+		}
+		c.docs = slices.Delete(c.docs, i, i+1)
+	}
+	if len(content) > maxCachedText {
+		return doc
+	}
+	c.docs = append(c.docs, doc)
+	size := 0
+	for i, d := range slices.Backward(c.docs) {
+		size += len(d.Content)
+		if size > maxCachedText || len(c.docs)-i > maxCachedDocuments {
+			c.docs = slices.Delete(c.docs, 0, i+1)
+			break
+		}
+	}
+	return doc
+}
+
 type documentParseKey struct {
 	path string
 	kind filekind.Kind
