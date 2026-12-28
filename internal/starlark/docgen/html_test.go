@@ -2,6 +2,7 @@ package docgen
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -179,5 +180,15 @@ func TestNoLiveHTMLAfterList(t *testing.T) {
 		if h != "" {
 			t.Errorf("%q: live %q in:\n%s", docstring, h, out.String())
 		}
+	}
+}
+
+// The patterns are compiled at their first use, so a broken one would not fail at start.
+func TestPatternsCompile(t *testing.T) {
+	for _, pattern := range []func() *regexp.Regexp{
+		listItem, blockStart, oneLineBlock, autolink, characterRef,
+		markup, bareLinkDef, scriptLink, sectionRegex, typedArgRegex,
+	} {
+		pattern()
 	}
 }
