@@ -155,6 +155,7 @@ func TestIsStarlarkFile(t *testing.T) {
 		// Bazel naming variants recognized by buildifier
 		{"zlib.BUILD", true},
 		{"zlib.BUILD.bazel", true},
+		{"zlib_BUILD.bazel", true},
 		{"BUILD.zlib.bazel", true},
 		{"deps.MODULE.bazel", true},
 		{"WORKSPACE.bzlmod", true},
@@ -205,6 +206,8 @@ func TestIsStarlarkFile(t *testing.T) {
 		{"BUILD.zlib", false}, // buildifier does not discover bare BUILD.<word> either
 		{".BUILD", false},
 		{".BUILD.bazel", false},
+		{"_BUILD.bazel", false},
+		{"REBUILD.bazel", false},
 		{"foo.WORKSPACE", false},
 		{"foo.WORKSPACE.bazel", false},
 		{"MODULE.bazel.oss", false},
@@ -236,6 +239,7 @@ func TestFromFilename(t *testing.T) {
 		{"BUILD.bazel", KindBUILD},
 		{"zlib.BUILD", KindBUILD},
 		{"zlib.BUILD.bazel", KindBUILD},
+		{"zlib_BUILD.bazel", KindBUILD},
 		{"BUILD.zlib.bazel", KindBUILD},
 		{"pkg/sub/zlib.BUILD", KindBUILD},
 		{"BUILD.foo.oss", KindBUILD},

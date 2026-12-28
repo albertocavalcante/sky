@@ -49,6 +49,9 @@ Sky is a pre-release: commands, flags and output can still change.
   parses them again only after they change.
 - **skyls** no longer reads and parses the whole workspace at startup. In a large
   workspace, the first symbol search now does that work and takes longer.
+- Files named `*_BUILD.bazel` are Bazel build files for all tools. **skycheck** no
+  longer reports `glob` and native rules in them, and **skyfmt** finds them in
+  directories and sorts their lists.
 
 ### Fixed
 
