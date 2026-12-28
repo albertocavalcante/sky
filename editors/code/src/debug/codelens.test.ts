@@ -10,9 +10,19 @@ const mocks = vi.hoisted(() => ({
   getWorkspaceFolder: vi.fn(),
   trusted: true,
   remoteName: undefined as string | undefined,
+  register: vi.fn(),
+  fire: vi.fn(),
+  configure: vi.fn(),
+  enabled: true,
 }));
 
 vi.mock("vscode", () => ({
+  ["Disposable"]: class {
+    dispose = vi.fn();
+  },
+  ["EventEmitter"]: class {
+    fire = mocks.fire;
+  },
   ["Uri"]: class Uri {
     scheme = "file";
     static file(path: string): Uri {
@@ -28,7 +38,10 @@ vi.mock("vscode", () => ({
       return mocks.trusted;
     },
     getWorkspaceFolder: mocks.getWorkspaceFolder,
-    getConfiguration: (): { get: () => string } => ({ get: (): string => "" }),
+    onDidChangeConfiguration: mocks.configure,
+    getConfiguration: (): object => ({
+      get: (key: string): string | boolean => (key === "test.codeLens" ? mocks.enabled : ""),
+    }),
     textDocuments: [],
   },
   window: { showWarningMessage: mocks.showWarningMessage },
@@ -39,7 +52,7 @@ vi.mock("vscode", () => ({
   },
   debug: { startDebugging: mocks.startDebugging },
   commands: { executeCommand: mocks.executeCommand },
-  languages: { registerCodeLensProvider: (): object => ({}) },
+  languages: { registerCodeLensProvider: mocks.register },
   ["ProcessExecution"]: class ProcessExecution {
     constructor(
       public process: string,
@@ -164,4 +177,29 @@ describe("Debug Test command", () => {
       expect(config["useTestConfig"]).not.toBe(true);
     }
   );
+});
+
+it("can hide Sky CodeLens without reading a document or disabling other providers", () => {
+  registerTestCodeLens({
+    registerCommand: vi.fn(),
+    registerDisposable: vi.fn(),
+  } as unknown as ExtensionContext);
+  const provider = mocks.register.mock.calls.at(-1)?.[1] as vscode.CodeLensProvider;
+  const getText = vi.fn();
+  mocks.enabled = false;
+  try {
+    mocks.configure.mock.calls.at(-1)?.[0]({
+      affectsConfiguration: (key: string): boolean => key === "sky-starlark.test.codeLens",
+    });
+    expect(mocks.fire).toHaveBeenCalledOnce();
+    expect(
+      provider.provideCodeLenses(
+        { uri: vscode.Uri.file("/a_test.star"), getText } as unknown as vscode.TextDocument,
+        {} as vscode.CancellationToken
+      )
+    ).toEqual([]);
+    expect(getText).not.toHaveBeenCalled();
+  } finally {
+    mocks.enabled = true;
+  }
 });

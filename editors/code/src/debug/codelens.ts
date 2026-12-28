@@ -2,15 +2,37 @@ import { basename } from "node:path";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
 import { documentTests } from "./discovery";
-import { DEBUG_TYPE, isStarlarkTestFile } from "./logic";
+import { testLaunchConfiguration } from "./testDebug";
+import { isStarlarkTestFile } from "./logic";
 
 const TEST_BINARY_NAME = "skytest";
 
 /** Registers Run Test / Debug Test CodeLenses and commands for Starlark test files. */
 export function registerTestCodeLens(ctx: ExtensionContext): void {
+  const changed = new vscode.EventEmitter<void>();
+  ctx.registerDisposable(
+    new vscode.Disposable(() => {
+      changed.dispose();
+    })
+  );
+  ctx.registerDisposable(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("sky-starlark.test.codeLens")) {
+        changed.fire();
+      }
+    })
+  );
   const provider: vscode.CodeLensProvider = {
+    onDidChangeCodeLenses: changed.event,
     provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
       if (document.uri.scheme !== "file" || !isStarlarkTestFile(document.uri.fsPath)) {
+        return [];
+      }
+      if (
+        !vscode.workspace
+          .getConfiguration("sky-starlark", document.uri)
+          .get<boolean>("test.codeLens", true)
+      ) {
         return [];
       }
       const tests = documentTests(document);
@@ -59,21 +81,10 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
       return;
     }
     const folder = vscode.workspace.getWorkspaceFolder(targetUri);
-    const started = await vscode.debug.startDebugging(folder, {
-      type: DEBUG_TYPE,
-      name:
-        testName !== undefined
-          ? `Debug ${testName} (${basename(targetUri.fsPath)})`
-          : `Debug ${basename(targetUri.fsPath)}`,
-      request: "launch",
-      mode: "test",
-      program: targetUri.fsPath,
-      testName,
-      cwd: folder?.uri.fsPath,
-      ...(folder?.uri.scheme === "file" && vscode.env.remoteName === undefined
-        ? { useTestConfig: true }
-        : {}),
-    });
+    const started = await vscode.debug.startDebugging(
+      folder,
+      testLaunchConfiguration(folder, targetUri, testName)
+    );
     if (started) {
       await vscode.commands.executeCommand("workbench.view.debug");
     }

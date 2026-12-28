@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
+import { isExpiredTestLaunch } from "./testDebug";
 import { registerTestCodeLens } from "./codelens";
 import { AdapterLifecycle, ReportGuard } from "./lifecycle";
 import {
@@ -30,6 +31,9 @@ export function registerDebugger(ctx: ExtensionContext): void {
     createDebugAdapterDescriptor(
       session: vscode.DebugSession
     ): vscode.ProviderResult<vscode.DebugAdapterDescriptor> {
+      if (isExpiredTestLaunch(session.configuration)) {
+        throw new vscode.CancellationError();
+      }
       const cfg = session.configuration as StarlarkDebugConfig;
       if (typeof cfg.port === "number" && cfg.port > 0) {
         const host = cfg.host ?? "127.0.0.1";

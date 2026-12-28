@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { dirname } from "node:path";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
+import { debugTest } from "./testDebug";
 import { documentTests } from "./discovery";
 import { configuredTestPath } from "./codelens";
 import { isStarlarkTestFile } from "./logic";
@@ -9,6 +10,7 @@ import { isStarlarkTestFile } from "./logic";
 /** Discover open files only. VS Code owns the gutter, keyboard actions and result history. */
 export function registerTests(ctx: ExtensionContext): void {
   const controller = vscode.tests.createTestController("sky-starlark", "Sky - Starlark");
+  const debuggable = new vscode.TestTag("sky-debuggable");
   const files = new Map<vscode.TextDocument, Map<string, vscode.TestItem>>();
   const owners = new WeakMap<vscode.TestItem, vscode.TextDocument>();
   const pending = new Map<vscode.TextDocument, ReturnType<typeof setTimeout>>();
@@ -40,9 +42,14 @@ export function registerTests(ctx: ExtensionContext): void {
     const tests = new Map<string, vscode.TestItem>();
     const description = vscode.workspace.asRelativePath(uri);
     const prefix = uri.toString() + "::";
-    for (const { name, line } of documentTests(document)) {
+    for (const { name, line, hasParams } of documentTests(document)) {
       const id = prefix + name;
       const item = previous?.get(id) ?? controller.createTestItem(id, name, uri);
+      if (hasParams && item.tags.length !== 0) {
+        item.tags = [];
+      } else if (!hasParams && item.tags.length === 0) {
+        item.tags = [debuggable];
+      }
       const end = document.lineAt(line).text.length;
       if (item.range?.start.line !== line || item.range.end.character !== end) {
         item.range = new vscode.Range(line, 0, line, end);
@@ -117,7 +124,19 @@ export function registerTests(ctx: ExtensionContext): void {
   controller.createRunProfile(
     "Run with skytest",
     vscode.TestRunProfileKind.Run,
-    async (request, token) => {
+    handler(false),
+    true
+  );
+  controller.createRunProfile(
+    "Debug with skydap",
+    vscode.TestRunProfileKind.Debug,
+    handler(true),
+    true,
+    debuggable
+  );
+
+  function handler(debug: boolean): vscode.TestRunProfile["runHandler"] {
+    return async (request, token) => {
       const run = controller.createTestRun(request);
       const abort = new AbortController();
       active.add(abort);
@@ -136,6 +155,9 @@ export function registerTests(ctx: ExtensionContext): void {
         const select = (item: vscode.TestItem): void => {
           const doc = owners.get(item);
           if (!doc || excluded.has(item) || files.get(doc)?.get(item.id) !== item) {
+            return;
+          }
+          if (debug && item.tags.length === 0) {
             return;
           }
           const group = groups.get(doc);
@@ -165,12 +187,22 @@ export function registerTests(ctx: ExtensionContext): void {
           if (cancelled()) {
             break;
           }
-          const current = (): boolean => {
-            flush(document);
-            return items.every((item) => files.get(document)?.get(item.id) === item);
-          };
-          if (current()) {
-            await runFile(run, document, items, abort.signal, current);
+          // A debugger launch accepts one testName. Never start multiple
+          // sessions at once or debug a test that gained parameters on save.
+          for (const selected of debug ? items.map((item) => [item]) : [items]) {
+            if (cancelled()) {
+              break;
+            }
+            const current = (): boolean => {
+              flush(document);
+              return selected.every(
+                (item) =>
+                  files.get(document)?.get(item.id) === item && (!debug || item.tags.length > 0)
+              );
+            };
+            if (current()) {
+              await runFile(run, document, selected, abort.signal, current, debug);
+            }
           }
         }
       } finally {
@@ -180,9 +212,8 @@ export function registerTests(ctx: ExtensionContext): void {
         });
         run.end();
       }
-    },
-    true
-  );
+    };
+  }
 }
 
 async function runFile(
@@ -190,7 +221,8 @@ async function runFile(
   document: vscode.TextDocument,
   items: vscode.TestItem[],
   signal: AbortSignal,
-  current: () => boolean
+  current: () => boolean,
+  debug: boolean
 ): Promise<void> {
   for (const item of items) {
     run.started(item);
@@ -211,6 +243,27 @@ async function runFile(
     version = document.version;
     if (stale() || document.isDirty) {
       skip();
+      return;
+    }
+    if (debug) {
+      const item = items[0];
+      if (!item) {
+        return;
+      }
+      const code = await debugTest(document.uri, item.label, signal, run);
+      if (stale()) {
+        skip();
+        return;
+      }
+      run.appendOutput((code === 0 ? "PASS  " : "FAIL  ") + item.label + "\r\n", undefined, item);
+      if (code === 0) {
+        run.passed(item);
+      } else {
+        run.failed(
+          item,
+          new vscode.TestMessage(item.label + " failed. See the Debug Console for details.")
+        );
+      }
       return;
     }
     const report = await execute(

@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
       })),
     },
   },
+  debug: vi.fn(),
   profile: vi.fn(),
   invalidate: vi.fn(),
   open: vi.fn(),
@@ -51,6 +52,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("./testDebug", () => ({ debugTest: mocks.debug }));
 vi.mock("node:child_process", () => ({ execFile: mocks.execute }));
 vi.mock("vscode", () => ({
   ["Disposable"]: class {
@@ -62,7 +64,10 @@ vi.mock("vscode", () => ({
       public exclude?: vscode.TestItem[]
     ) {}
   },
-  ["TestRunProfileKind"]: { ["Run"]: 1 },
+  ["TestTag"]: class {
+    constructor(public id: string) {}
+  },
+  ["TestRunProfileKind"]: { ["Run"]: 1, ["Debug"]: 2 },
   ["TestMessage"]: class {
     constructor(public message: string) {}
   },
@@ -94,7 +99,12 @@ vi.mock("vscode", () => ({
         add: (item: vscode.TestItem): object => mocks.items.set(item.id, item),
         delete: (id: string): boolean => mocks.items.delete(id),
       },
-      createTestItem: (id: string, label: string, uri: vscode.Uri): object => ({ id, label, uri }),
+      createTestItem: (id: string, label: string, uri: vscode.Uri): object => ({
+        id,
+        label,
+        uri,
+        tags: [],
+      }),
       createRunProfile: mocks.profile,
       createTestRun: (): object => mocks.run,
       invalidateTestResults: mocks.invalidate,
@@ -131,6 +141,37 @@ describe("VS Code Testing", () => {
     document.version++;
     mocks.change.mock.calls[0]?.[0]({ document, contentChanges: [{}] });
   }
+
+  it.each([0, 1])(
+    "debug profile uses the actual exit code %i and only supports zero-argument tests",
+    async (code) => {
+      vi.spyOn(document, "getText").mockReturnValue(
+        "def test_tag():\n    pass\ndef test_tag_more(fixture):\n    pass"
+      );
+      edit();
+      vi.runAllTimers();
+      const [eligible, other] = items.values();
+      const profile = mocks.profile.mock.calls.find(
+        (call) => call[1] === vscode.TestRunProfileKind.Debug
+      );
+      expect(profile).toBeDefined();
+      expect(eligible?.tags).toEqual([profile?.[4]]);
+      expect(other?.tags).toEqual([]);
+      mocks.debug.mockResolvedValueOnce(code);
+      const handler = profile?.[2] as vscode.TestRunProfile["runHandler"];
+      await handler(new vscode.TestRunRequest(), run.token);
+      expect(mocks.debug).toHaveBeenCalledExactlyOnceWith(
+        document.uri,
+        "test_tag",
+        expect.any(AbortSignal),
+        run
+      );
+      expect(execute).not.toHaveBeenCalled();
+      expect(run.passed).toHaveBeenCalledTimes(code === 0 ? 1 : 0);
+      expect(run.failed).toHaveBeenCalledTimes(code === 0 ? 0 : 1);
+      expect(run.end).toHaveBeenCalledOnce();
+    }
+  );
 
   it("shares a scan with a second consumer and rescans a reopened URI", () => {
     const read = vi.spyOn(document, "getText");

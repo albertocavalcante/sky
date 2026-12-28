@@ -11,6 +11,10 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **VS Code** lets you right-click the gutter icon to debug a test without
+  parameters. Set `sky-starlark.test.codeLens` to `false` to hide the inline
+  actions without affecting other extensions.
+
 - **skylint and skyls** can warn when a list comprehension visits more than
   one million pairs. Enable `cartesian-expansion` by name to see the count.
 
