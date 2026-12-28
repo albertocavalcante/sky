@@ -3,6 +3,7 @@
 package lintconfig
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -27,8 +28,14 @@ type Source struct {
 // skyconfig.FindConfig selects.
 func Find(dir string) (Source, error) {
 	path, err := linter.FindConfigFile(dir)
-	if err != nil || path != "" {
-		return Source{Path: path, JSON: true}, err
+	if err != nil {
+		return Source{}, err
+	}
+	if path != "" {
+		if shadowed := Shadowed(dir); shadowed != "" {
+			return Source{}, fmt.Errorf("%s has lint bans or requirements, which %s turns off; move its settings into %s and delete it", shadowed, path, shadowed)
+		}
+		return Source{Path: path, JSON: true}, nil
 	}
 	path, err = skyconfig.FindConfig(dir)
 	return Source{Path: path}, err
@@ -94,7 +101,10 @@ func Shadowed(dir string) string {
 		return ""
 	}
 	project, err := skyconfig.LoadStaticConfig(path)
-	if err != nil || len(project.Lint.Bans) == 0 && len(project.Lint.Requirements) == 0 {
+	switch {
+	case errors.Is(err, skyconfig.ErrInvalidPolicy):
+		return path
+	case err != nil || len(project.Lint.Bans) == 0 && len(project.Lint.Requirements) == 0:
 		return ""
 	}
 	return path

@@ -33,8 +33,10 @@ func Policies(policies []linter.Policy, host builtins.EnvironmentProvider) []*li
 // calls are the calls of one file whose function is a name or a dotted name,
 // and the model that says what those names refer to.
 type calls struct {
-	all   []namedCall
-	model *hir.Model // built for the first call that needs it
+	all     []namedCall
+	lambdas map[string]bool // names that the file assigns a lambda
+	model   *hir.Model      // built for the first call that needs it
+	host    map[string]bool // the names of the host
 }
 
 type namedCall struct {
@@ -48,11 +50,13 @@ func policyRule(policy linter.Policy, host builtins.EnvironmentProvider) *linter
 	if policy.HasSeverity {
 		severity = policy.Severity
 	}
+	// A finding is one line in most formats.
+	policy.Message = strings.Join(strings.Fields(policy.Message), " ")
 	rule := &linter.Rule{
 		Name:     policy.ID,
 		Category: PolicyCategory,
 		Severity: severity,
-		Doc:      policyDoc(policy),
+		Doc:      strings.TrimSpace(policyDoc(policy) + " " + policy.Message),
 	}
 	rule.Run = func(p *linter.Pass) (any, error) {
 		report := func(at build.Expr, message string) {
@@ -74,18 +78,11 @@ func policyRule(policy linter.Policy, host builtins.EnvironmentProvider) *linter
 			if matched, _ := path.Match(policy.Call, call.name); !matched {
 				continue
 			}
-			kind, bound := found.binding(p, host, call.root)
-			if len(policy.Args) == 0 {
-				// A ban is about what the host or nothing in this file supplies. A
-				// name that the file binds, such as a wrapper loaded under the name
-				// of a built-in, is another function.
-				if !bound || kind == hir.SymbolBuiltin {
-					report(call.expr.X, policy.Message)
-				}
+			if found.isFilesOwn(p, host, call, len(policy.Args) == 0) {
 				continue
 			}
-			// A function that this file defines has its own signature.
-			if bound && (kind == hir.SymbolFunction || kind == hir.SymbolParam || kind == hir.SymbolLocal) {
+			if len(policy.Args) == 0 {
+				report(call.expr.X, policy.Message)
 				continue
 			}
 			if missing := missingArgs(call.expr, policy.Args); len(missing) > 0 {
@@ -114,14 +111,15 @@ func policyDoc(policy linter.Policy) string {
 }
 
 func bannedLoad(file *build.File, policy linter.Policy, report func(build.Expr, string)) {
-	for _, stmt := range file.Stmt {
-		load, ok := stmt.(*build.LoadStmt)
+	// The Buildtools parser also reads a load that is not at the top level.
+	treewalk.Walk(file, func(node build.Expr, _ []build.Expr) {
+		load, ok := node.(*build.LoadStmt)
 		if !ok || load.Module.Value != policy.Load {
-			continue
+			return
 		}
 		if len(policy.Symbols) == 0 {
 			report(load.Module, policy.Message)
-			continue
+			return
 		}
 		// From is the name in the loaded module, To the name in this file.
 		for _, from := range load.From {
@@ -129,25 +127,32 @@ func bannedLoad(file *build.File, policy linter.Policy, report func(build.Expr, 
 				report(from, policy.Message)
 			}
 		}
-	}
+	})
 }
 
 func namedCalls(file *build.File) *calls {
-	found := &calls{}
+	found := &calls{lambdas: map[string]bool{}}
 	treewalk.Walk(file, func(node build.Expr, _ []build.Expr) {
+		if assign, ok := node.(*build.AssignExpr); ok {
+			if name, ok := assign.LHS.(*build.Ident); ok {
+				if _, lambda := unparen(assign.RHS).(*build.LambdaExpr); lambda {
+					found.lambdas[name.Name] = true
+				}
+			}
+		}
 		call, ok := node.(*build.CallExpr)
 		if !ok {
 			return
 		}
 		var parts []string
-		x := call.X
+		x := unparen(call.X)
 		for {
 			dot, ok := x.(*build.DotExpr)
 			if !ok {
 				break
 			}
 			parts = append(parts, dot.Name)
-			x = dot.X
+			x = unparen(dot.X)
 		}
 		root, ok := x.(*build.Ident)
 		if !ok {
@@ -160,9 +165,9 @@ func namedCalls(file *build.File) *calls {
 	return found
 }
 
-// binding returns what the name at root refers to. It reports false for a name
-// that neither the file nor the host binds.
-func (c *calls) binding(p *linter.Pass, host builtins.EnvironmentProvider, root *build.Ident) (hir.SymbolKind, bool) {
+// isFilesOwn reports whether the call is of something that the file itself
+// supplies, so that a pattern does not mean it.
+func (c *calls) isFilesOwn(p *linter.Pass, host builtins.EnvironmentProvider, call namedCall, ban bool) bool {
 	if c.model == nil {
 		var names hir.Host
 		if host != nil {
@@ -170,17 +175,49 @@ func (c *calls) binding(p *linter.Pass, host builtins.EnvironmentProvider, root 
 				names = hirhost.Of(env)
 			}
 		}
+		c.host = make(map[string]bool, len(names.Names))
+		for _, name := range names.Names {
+			c.host[name] = true
+		}
 		// The tree of a file with a syntax error still has its bindings.
 		tree := parser.ParseFile(p.Content)
 		file, ok := ast.AsFile(tree.Root())
 		if !ok {
-			return 0, false
+			return false
 		}
 		c.model = hir.New(file, "", names)
 	}
-	start, end := root.Span()
-	symbol, ok := c.model.SymbolAt(syntax.Span{Start: start.Byte, End: end.Byte})
-	return symbol.Kind, ok
+	start, end := call.root.Span()
+	symbol, bound := c.model.SymbolAt(syntax.Span{Start: start.Byte, End: end.Byte})
+	if !bound || symbol.Kind == hir.SymbolBuiltin {
+		return false
+	}
+	// A dotted pattern names a member, such as ctx.actions.run of a parameter.
+	// Only a name that hides one of the host, such as native, is something else.
+	if strings.Contains(call.name, ".") {
+		return c.host[call.root.Name]
+	}
+	// A ban skips every name that the file binds, such as a wrapper loaded under
+	// the name of a built-in.
+	if ban {
+		return true
+	}
+	// A function that this file defines has its own signature.
+	switch symbol.Kind {
+	case hir.SymbolFunction, hir.SymbolParam, hir.SymbolLocal:
+		return true
+	}
+	return c.lambdas[call.root.Name]
+}
+
+func unparen(x build.Expr) build.Expr {
+	for {
+		paren, ok := x.(*build.ParenExpr)
+		if !ok {
+			return x
+		}
+		x = paren.X
+	}
 }
 
 // missingArgs returns the required arguments that the call certainly does not

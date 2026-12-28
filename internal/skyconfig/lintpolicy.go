@@ -3,9 +3,9 @@ package skyconfig
 import (
 	"errors"
 	"fmt"
-	"path"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // LintBan forbids a call or a load. It is data: applying it runs no code.
@@ -34,6 +34,14 @@ type LintRequirement struct {
 	Severity string   `json:"severity" toml:"severity"`
 }
 
+// ErrInvalidPolicy is wrapped by the error of ValidatePolicies.
+var ErrInvalidPolicy = errors.New("invalid lint ban or requirement")
+
+var (
+	identifier  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	callPattern = regexp.MustCompile(`^[A-Za-z_*?][A-Za-z0-9_*?]*(\.[A-Za-z_*?][A-Za-z0-9_*?]*)*$`)
+)
+
 var policyID = regexp.MustCompile(`^[a-z]([a-z0-9_-]*[a-z0-9])?/[a-z]([a-z0-9_-]*[a-z0-9])?$`)
 
 // ValidatePolicies reports every ban and requirement that could not be applied
@@ -56,8 +64,11 @@ func (c LintConfig) ValidatePolicies() error {
 			problem("another ban or requirement has this id")
 		}
 		seen[id] = true
-		if _, err := path.Match(call, ""); err != nil {
-			problem("call is not a valid pattern")
+		switch {
+		case call == "load":
+			problem(`a load is not a call; use load = "<module>"`)
+		case call != "" && !callPattern.MatchString(call):
+			problem(`call must be a name or a dotted name, with * as a wildcard`)
 		}
 		if severity != "" && !slices.Contains([]string{"error", "warning", "info", "hint"}, severity) {
 			problem("severity must be error, warning, info or hint")
@@ -72,7 +83,13 @@ func (c LintConfig) ValidatePolicies() error {
 		if len(ban.Symbols) > 0 && ban.Load == "" {
 			problem("symbols needs load")
 		}
-		if ban.Message == "" {
+		if ban.Symbols != nil && len(ban.Symbols) == 0 {
+			problem("symbols is empty; leave it out to ban the whole module")
+		}
+		if slices.ContainsFunc(ban.Symbols, notIdentifier) {
+			problem("symbols must be names")
+		}
+		if strings.TrimSpace(ban.Message) == "" {
 			problem("message is required: say what to do instead")
 		}
 	}
@@ -81,9 +98,14 @@ func (c LintConfig) ValidatePolicies() error {
 		if requirement.Call == "" {
 			problem("call is required")
 		}
-		if len(requirement.Args) == 0 || slices.Contains(requirement.Args, "") {
+		if len(requirement.Args) == 0 || slices.ContainsFunc(requirement.Args, notIdentifier) {
 			problem("args needs the names of the required arguments")
 		}
 	}
-	return errors.Join(problems...)
+	if len(problems) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", ErrInvalidPolicy, errors.Join(problems...))
 }
+
+func notIdentifier(name string) bool { return !identifier.MatchString(name) }

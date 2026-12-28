@@ -35,6 +35,8 @@ func lintPolicies(t *testing.T, path, src string, disable []string, policies ...
 func TestBannedCall(t *testing.T) {
 	ban := linter.Policy{ID: "acme/no-genrule", Call: "genrule", Message: "Use acme_genrule."}
 	native := linter.Policy{ID: "acme/no-native", Call: "native.*", Message: "No native rules."}
+	shell := linter.Policy{ID: "acme/no-shell", Call: "ctx.actions.run_shell", Message: "m"}
+	maven := linter.Policy{ID: "acme/no-maven", Call: "maven.install", Message: "m"}
 	for _, tc := range []struct {
 		name, path, src string
 		want            []string
@@ -45,11 +47,14 @@ func TestBannedCall(t *testing.T) {
 		{"parameter", "a.bzl", "def f(genrule):\n    genrule(name = \"a\")\n", []string{}},
 		{"dotted", "a.bzl", "def f():\n    native.genrule(name = \"a\")\n", []string{"2 acme/no-native"}},
 		{"local struct", "a.bzl", "def f(native):\n    native.genrule(name = \"a\")\n", []string{}},
+		{"parenthesized", "BUILD", "(genrule)(name = \"a\")\n", []string{"1 acme/no-genrule"}},
+		{"member of a parameter", "a.bzl", "def f(ctx):\n    ctx.actions.run_shell(command = \"x\")\n", []string{"2 acme/no-shell"}},
+		{"member of a global", "MODULE.bazel", "maven = use_extension(\"@r//:e.bzl\", \"maven\")\nmaven.install()\n", []string{"2 acme/no-maven"}},
 		{"other name", "BUILD", "my_genrule(name = \"a\")\n", []string{}},
 		{"suppressed", "BUILD", "genrule(name = \"a\")  # skylint: disable=acme/no-genrule\n", []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := lintPolicies(t, tc.path, tc.src, nil, ban, native); !slices.Equal(got, tc.want) {
+			if got := lintPolicies(t, tc.path, tc.src, nil, ban, native, shell, maven); !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -64,6 +69,7 @@ func TestBannedLoad(t *testing.T) {
 		want      []string
 	}{
 		{"module", "load(\"//old:defs.bzl\", \"a\", \"b\")\n", []string{"1 acme/no-old"}},
+		{"not at the top level", "if True:\n    load(\"//old:defs.bzl\", \"a\")\n", []string{"2 acme/no-old"}},
 		{"other module", "load(\"//older:defs.bzl\", \"a\")\n", []string{}},
 		{"symbol", "load(\"@rules_cc//cc:defs.bzl\", \"cc_library\")\n", []string{"1 acme/no-cc"}},
 		{"renamed symbol", "load(\"@rules_cc//cc:defs.bzl\", lib = \"cc_library\")\n", []string{"1 acme/no-cc"}},
@@ -91,6 +97,7 @@ func TestRequiredArgument(t *testing.T) {
 		{"keyword unpacking", "a.bzl", "def f(name, **kwargs):\n    native.cc_test(name = name, **kwargs)\n", []string{}},
 		{"positional unpacking", "BUILD", "go_test(*ARGS)\n", []string{}},
 		{"positional", "BUILD", "go_test(\"a\")\n", []string{}},
+		{"own lambda", "a.bzl", "my_test = lambda name: name\nmy_test(name = \"a\")\n", []string{}},
 		{"own def has its own signature", "a.bzl", "def my_test(name):\n    pass\n\nmy_test(name = \"a\")\n", []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -103,10 +110,13 @@ func TestRequiredArgument(t *testing.T) {
 
 func TestPolicySelectionAndFinding(t *testing.T) {
 	ban := linter.Policy{ID: "acme/no-genrule", Call: "genrule", Message: "Use acme_genrule.", Severity: linter.SeverityError, HasSeverity: true}
-	for _, disable := range [][]string{{"acme/no-genrule"}, {"acme/*"}, {"policy"}, {"all"}} {
+	for _, disable := range [][]string{{"acme/no-genrule"}, {"acme/*"}, {"policy"}, {"all"}, {"*"}} {
 		if got := lintPolicies(t, "BUILD", "genrule(name = \"a\")\n", disable, ban); len(got) != 0 {
 			t.Errorf("--disable=%s: got %q", strings.Join(disable, ","), got)
 		}
+	}
+	if got := lintPolicies(t, "BUILD", "x = 1\n", []string{"policy"}); len(got) != 0 {
+		t.Errorf("--disable=policy without policies: got %q", got)
 	}
 	registry := linter.NewRegistry()
 	if err := registry.Register(Policies([]linter.Policy{ban}, predeclared.Provider{})...); err != nil {

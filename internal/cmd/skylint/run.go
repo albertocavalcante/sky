@@ -211,10 +211,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writef(stderr, "skylint: using %s; unified lint config is ignored\n", configSource)
 	}
 
-	if configFlag == "" && source.JSON {
+	// --config is a deliberate choice, but not an obvious way to lose the bans.
+	if configFlag != "" {
 		if shadowed := lintconfig.Shadowed(cwd); shadowed != "" {
-			cli.Writef(stderr, "skylint: %s has lint bans or requirements, which %s turns off; move its settings into %s and delete it\n", shadowed, configSource, shadowed)
-			return exitError
+			cli.Writef(stderr, "skylint: warning: --config turns off the lint bans and requirements of %s\n", shadowed)
 		}
 	}
 	if err := registry.Register(lintrules.Policies(config.Policies, predeclared.Provider{})...); err != nil {
@@ -556,7 +556,7 @@ func registerStaticPolicies(registry *linter.Registry) error {
 	}
 	config, err := source.Load(skyconfig.LoadStaticConfig)
 	if errors.Is(err, skyconfig.ErrStarlarkConfig) {
-		return nil
+		return fmt.Errorf("%s would have to run to list its rules", source.Path)
 	}
 	if err != nil {
 		return err

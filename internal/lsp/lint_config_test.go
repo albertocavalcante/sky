@@ -395,3 +395,16 @@ func TestCartesianExpansionInEditorAndCommand(t *testing.T) {
 		})
 	}
 }
+
+// A JSON file would turn the bans off without a word, so the editor says so, as
+// skylint does.
+func TestLintConfigShadowedPolicies(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "proj/sky.toml", "[[lint.ban]]\nid = \"acme/no-m\"\nload = \":m.bzl\"\nmessage = \"m\"\n")
+	createTestFile(t, base, "proj/.skylint.json", "{}")
+	_, problem := newBazelLintServer().lintDrivers.forDir(filepath.Join(base, "proj"))
+	if !strings.Contains(problem, "turns off") {
+		t.Errorf("problem = %q", problem)
+	}
+}

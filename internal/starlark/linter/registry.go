@@ -102,7 +102,8 @@ func (r *Registry) setEnabled(enabled bool, names []string) error {
 	var unknown []string
 	for _, name := range names {
 		matched := r.resolve(name)
-		if len(matched) == 0 && !enabled && slices.Contains(removedRules, name) {
+		// Turning off the rules of a project also works where there are none.
+		if len(matched) == 0 && !enabled && (name == "policy" || slices.Contains(removedRules, name)) {
 			continue
 		}
 		if len(matched) == 0 && name != "all" {
@@ -125,7 +126,8 @@ func (r *Registry) setEnabled(enabled bool, names []string) error {
 // resolve returns the rule names selected by name: "all", an exact rule, a
 // category, or a glob pattern, in that order of precedence.
 func (r *Registry) resolve(name string) []string {
-	if name == "all" {
+	// "*" alone also means the rules with a namespace, whose "/" a glob keeps.
+	if name == "all" || name == "*" {
 		return slices.Collect(maps.Keys(r.rules))
 	}
 	if _, exists := r.rules[name]; exists {

@@ -354,7 +354,7 @@ BUILD:12:1: error: go_test is missing size. CI schedules tests by size. (acme/te
 | Key | Where | Meaning |
 |-----|-------|---------|
 | `id` | both | The rule name, as `namespace/name`. Works with `--disable`, `--explain` and suppression comments |
-| `call` | both | The written name of the called function, with `*` wildcards, such as `native.*` |
+| `call` | both | The written name of the called function, with `*` wildcards, such as `native.*`. `genrule` does not match `native.genrule`: ban both |
 | `load` | `ban` | The module string of a `load`, compared as written |
 | `symbols` | `ban` with `load` | Only these names of the module, also when the load renames them |
 | `args` | `require` | Keyword arguments that each matching call must pass |
@@ -363,16 +363,24 @@ BUILD:12:1: error: go_test is missing size. CI schedules tests by size. (acme/te
 
 What a rule leaves alone:
 
-- A banned `call` skips a name that the file binds itself. A wrapper loaded as
-  `genrule` is not the built-in. To ban a loaded function, ban its `load`.
+- A banned `call` without a dot skips a name that the file binds itself. A
+  wrapper loaded as `genrule` is not the built-in. To ban a loaded function,
+  ban its `load`.
+- A dotted `call`, such as `ctx.actions.run_shell`, matches the written name,
+  unless the file binds a name of the host, such as `native`.
 - `require` skips a call with a positional, `*args` or `**kwargs` argument,
   because it may pass the required one, and a function that the file defines.
 - Labels are not resolved: `":cc.bzl"` and `"//tools:cc.bzl"` are two modules.
 
 All these rules have the category `policy`, so `--disable=policy` turns them
-off. A `.skylint.json` takes precedence over `sky.toml`; skylint stops with an
-error instead of dropping the bans and requirements. `config.sky` accepts the
-same `ban` and `require` lists under `lint`, but skyls does not run it.
+off. skylint reads the configuration of the working directory, and skyls that
+of the file's directory.
+
+A `.skylint.json` takes precedence over `sky.toml`. If `sky.toml` has bans or
+requirements, skylint and skyls report that instead of dropping them, and
+`--config` warns. `config.sky` accepts the same `ban` and `require` lists under
+`lint`, but skyls does not run it, and a `.skylint.json` beside it drops them
+with only the usual notice.
 
 ## Auto-fix
 

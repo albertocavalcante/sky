@@ -507,6 +507,10 @@ func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 			parseString(table, "message", &ban.Message),
 			parseString(table, "severity", &ban.Severity),
 		)
+		// An empty list is a mistake that must not ban the whole module.
+		if _, found, _ := table.Get(starlark.String("symbols")); found && ban.Symbols == nil {
+			ban.Symbols = []string{}
+		}
 		cfg.Bans = append(cfg.Bans, ban)
 		return err
 	}); err != nil {
