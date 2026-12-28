@@ -3,6 +3,8 @@ package skytest
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -260,5 +262,53 @@ func TestRunTests_WatchSubsetDoesNotReportUnaffectedSelector(t *testing.T) {
 	runTests(context.Background(), []string{a}, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &errb)
 	if strings.Contains(errb.String(), "no test") {
 		t.Errorf("stderr = %q", errb.String())
+	}
+}
+
+// Discovered and reported paths can be spelled differently, and a file that
+// could not be loaded did not run.
+func TestAllRan(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := tester.FileResult{Path: "b.star", Tests: []tester.TestResult{{Name: "b.star", Error: &loadError{file: "b.star", err: errors.New("load failed")}}}}
+	if fileErrorOf(broken) == nil {
+		t.Fatal("precondition: b.star has no file error")
+	}
+	result := &tester.RunResult{Files: []tester.FileResult{{Path: filepath.Join(wd, "a.star")}, broken, {Path: "c.star"}}}
+	for _, tc := range []struct {
+		files []string
+		want  bool
+	}{
+		{nil, true},
+		{[]string{"a.star"}, true},
+		{[]string{"./a.star", filepath.Join(wd, "c.star")}, true},
+		{[]string{"a.star", "b.star"}, false},
+		{[]string{"a.star", "missing.star"}, false},
+	} {
+		if got := allRan(result, tc.files); got != tc.want {
+			t.Errorf("allRan(%q) = %v, want %v", tc.files, got, tc.want)
+		}
+	}
+}
+
+func BenchmarkCheckSelection(b *testing.B) {
+	for _, n := range []int{250, 1000, 4000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			in := selectionInput{Selectors: []selector{{path: "tests", name: "test_last"}}}
+			result := &tester.RunResult{}
+			for i := range n {
+				path := filepath.Join("tests", fmt.Sprintf("test_%05d.star", i))
+				in.Files = append(in.Files, path)
+				result.Files = append(result.Files, tester.FileResult{Path: path, Tests: []tester.TestResult{{Name: "test_a", Passed: true}}})
+			}
+			result.Files[n-1].Tests[0].Name = "test_last"
+			for b.Loop() {
+				if problems, _ := checkSelection(result, in); len(problems) != 0 {
+					b.Fatal(problems)
+				}
+			}
+		})
 	}
 }

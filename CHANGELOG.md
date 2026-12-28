@@ -38,6 +38,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **sky test** no longer pauses at the end of a run with a `path::test_name`
+  selector that covers many files.
+
 - **sky fmt** and **sky lint** read a backslash at the end of a line in files
   with Windows line endings (`\r\n`), instead of failing with a parse error.
 
