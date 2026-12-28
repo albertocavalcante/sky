@@ -1,6 +1,7 @@
 package formatter
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -60,5 +61,150 @@ func TestMovedComments(t *testing.T) {
 				t.Fatalf("movedComments = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestCheckedOutputRejectsReorderedArgs(t *testing.T) {
+	noop := func(out []byte) ([]byte, error) { return out, nil }
+
+	for _, tc := range []struct {
+		name, src, out string
+		kind           filekind.Kind
+		wantErr        bool
+	}{
+		{
+			name:    "reordered literal positional arguments rejected",
+			src:     "foo(1, 2)\n",
+			out:     "foo(2, 1)\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "reordered same callee arguments rejected",
+			src:     "foo(f(1), f(2))\n",
+			out:     "foo(f(2), f(1))\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "positional and star reorder rejected",
+			src:     "f(1, *xs)\n",
+			out:     "f(*xs, 1)\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "star arguments reorder rejected",
+			src:     "f(*xs, *ys)\n",
+			out:     "f(*ys, *xs)\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "keyword and star movement accepted",
+			src:     "f(k = 1, *xs)\n",
+			out:     "f(*xs, k = 1)\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
+			name:    "nested calls follow moved star argument",
+			src:     "f(k = g(1, 2), *h(3, 4))\n",
+			out:     "f(*h(3, 4), k = g(1, 2))\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
+			name:    "nested star argument normalization accepted",
+			src:     "f(g(a = 1, *xs), 2)\n",
+			out:     "f(g(*xs, a = 1), 2)\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
+			name:    "load movement accepted",
+			src:     "f(1, 2)\nload(\"a\", \"a\")\n",
+			out:     "load(\"a\", \"a\")\nf(1, 2)\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
+			name:    "marked positional list sorting accepted",
+			src:     "f([  # keep sorted\n    \"b\", \"a\"], 1)\n",
+			out:     "f([  # keep sorted\n    \"a\", \"b\"], 1)\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
+			name:    "starred nested string normalization accepted",
+			src:     "f(*g(x = '''x\r\n  y\\\r\n\tz'''), **xs)\n",
+			out:     "f(*g(x = \"\"\"x\r\n  y\\\n\\tz\"\"\"), **xs)\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
+			name:    "positional quote normalization accepted",
+			src:     "foo('x', 'y')\n",
+			out:     "foo(\"x\", \"y\")\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
+			name:    "reordered keyword args in bzl rejected",
+			src:     "foo(b = first(), a = second())\n",
+			out:     "foo(a = second(), b = first())\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "reordered positional call args in bzl rejected",
+			src:     "foo(first(), second())\n",
+			out:     "foo(second(), first())\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "reordered keyword args in buck bzl rejected",
+			src:     "foo(b = first(), a = second())\n",
+			out:     "foo(a = second(), b = first())\n",
+			kind:    filekind.KindBzlBuck,
+			wantErr: true,
+		},
+		{
+			name:    "reordered keyword args in BUILD accepted",
+			src:     "foo(b = first(), a = second())\n",
+			out:     "foo(a = second(), b = first())\n",
+			kind:    filekind.KindBUILD,
+			wantErr: false,
+		},
+		{
+			name:    "same arg order with quote normalization in bzl accepted",
+			src:     "foo(b = 'x', a = 'y')\n",
+			out:     "foo(b = \"x\", a = \"y\")\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := checkedOutput([]byte(tc.src), []byte(tc.out), "a.bzl", tc.kind, noop)
+			if tc.wantErr {
+				if !errors.Is(err, ErrInvalidFormattedOutput) {
+					t.Fatalf("checkedOutput err = %v, want ErrInvalidFormattedOutput", err)
+				}
+			} else if err != nil {
+				t.Fatalf("checkedOutput unexpected err: %v", err)
+			}
+		})
+	}
+}
+
+func TestStarArgumentParserAcceptance(t *testing.T) {
+	for _, src := range []string{
+		"f(1, *xs)\n", "f(*xs, 1)\n", "f(*xs, *ys)\n", "f(*ys, *xs)\n",
+	} {
+		_, err := parse([]byte(src), "a.bzl", filekind.KindBzl)
+		if err != nil {
+			t.Errorf("buildtools parser rejected %q: %v", src, err)
+		}
 	}
 }

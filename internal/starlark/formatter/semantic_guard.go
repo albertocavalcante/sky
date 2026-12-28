@@ -3,9 +3,12 @@ package formatter
 import (
 	"bytes"
 	"fmt"
+	"hash/maphash"
 	"maps"
+	"slices"
 
 	"github.com/albertocavalcante/starlark-cst-go/lexer"
+	cstparser "github.com/albertocavalcante/starlark-cst-go/parser"
 	cstsyntax "github.com/albertocavalcante/starlark-cst-go/syntax"
 	"go.starlark.net/syntax"
 
@@ -174,4 +177,93 @@ func leadingNot(expr syntax.Expr) int {
 
 func bindsTighterThanNot(op syntax.Token) bool {
 	return op != syntax.AND && op != syntax.OR
+}
+
+// verifyCallArgumentOrder checks that formatting a non-build file did not
+// reorder positional and starred arguments among themselves or keyword
+// arguments among themselves. Starlark evaluates arguments left to right, so reordering
+// arguments can change runtime behavior when arguments invoke functions.
+// Moving *args relative to keyword arguments (buildifier's reorderarguments
+// rewrite) is permitted.
+func verifyCallArgumentOrder(src, out []byte, path string) error {
+	if !bytes.ContainsRune(src, '(') || bytes.Equal(src, out) {
+		return nil
+	}
+	beforeTree := cstparser.ParseFile(src)
+	afterTree := cstparser.ParseFile(out)
+	seed := maphash.MakeSeed()
+	before := callArgumentOrders(beforeTree.Root().Green(), seed)
+	after := callArgumentOrders(afterTree.Root().Green(), seed)
+	if !slices.EqualFunc(before, after, func(a, b callArgOrder) bool {
+		return slices.Equal(a.pos, b.pos) && slices.Equal(a.kw, b.kw)
+	}) {
+		return fmt.Errorf("%w: %s: formatting changes call argument order", ErrInvalidFormattedOutput, path)
+	}
+	return nil
+}
+
+type callArgOrder struct {
+	pos []uint64
+	kw  []string
+}
+
+func callArgumentOrders(root *cstsyntax.GreenNode, seed maphash.Seed) []callArgOrder {
+	var calls []callArgOrder
+	marked := keepSortedLists(root)
+	hasher := programHasher{seed: seed, argumentOrder: true, argumentMemo: map[argumentMemoKey]uint64{}, marked: marked, comments: map[string]int{}, stack: new([]uint64)}
+	var walk func(n *cstsyntax.GreenNode)
+	walk = func(n *cstsyntax.GreenNode) {
+		if n.Kind() == cstsyntax.KindCallExpr {
+			var order callArgOrder
+			for child := range n.Children() {
+				node, ok := child.Node()
+				if !ok || node.Kind() != cstsyntax.KindCallArg {
+					continue
+				}
+				kind, key := callArgKindKey(node)
+				switch kind {
+				case "kw":
+					order.kw = append(order.kw, key)
+				case "pos", "star":
+					order.pos = append(order.pos, hasher.node(node, elsewhere))
+				}
+			}
+			if len(order.pos) > 1 || len(order.kw) > 1 {
+				calls = append(calls, order)
+			}
+		}
+		var keywords []*cstsyntax.GreenNode
+		for child := range n.Children() {
+			if node, ok := child.Node(); ok {
+				if n.Kind() == cstsyntax.KindCallExpr && node.Kind() == cstsyntax.KindCallArg {
+					if kind, _ := callArgKindKey(node); kind == "kw" {
+						keywords = append(keywords, node)
+						continue
+					}
+				}
+				walk(node)
+			}
+		}
+		for _, node := range keywords {
+			walk(node)
+		}
+	}
+	walk(root)
+	return calls
+}
+
+func callArgKindKey(arg *cstsyntax.GreenNode) (string, string) {
+	first, ok := arg.Child(0)
+	if !ok {
+		return "", ""
+	}
+	if node, ok := first.Node(); ok {
+		if node.Kind() == cstsyntax.KindAssignmentExpr {
+			return "kw", identifier(node)
+		}
+
+		return "pos", ""
+	}
+	// Starred (*args) or double-starred (**kwargs) arguments start with a token.
+	return "star", ""
 }

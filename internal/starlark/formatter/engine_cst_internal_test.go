@@ -5,6 +5,7 @@ import (
 	"hash/maphash"
 	"maps"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/starlark-cst-go/parser"
@@ -410,5 +411,40 @@ func TestProgramHasherBuiltTrees(t *testing.T) {
 	ba, _ := hash(token("m"), binding("b"), binding("a"))
 	if ab != ba {
 		t.Error("names cannot change places")
+	}
+}
+
+// Each node and context is fingerprinted at most once even when every call
+// argument contains another call. The number of contexts is fixed.
+func TestArgumentFingerprintsMemoizeNestedCalls(t *testing.T) {
+	const depth = 200
+	src := "x = " + strings.Repeat("f(", depth) + "0" + strings.Repeat(", 1)", depth) + "\n"
+	tree := parser.ParseFile([]byte(src))
+	root := tree.Root().Green()
+	memo := map[argumentMemoKey]uint64{}
+	h := programHasher{seed: maphash.MakeSeed(), argumentOrder: true, argumentMemo: memo, comments: map[string]int{}, stack: new([]uint64)}
+	var nodes []*syntax.GreenNode
+	var visit func(*syntax.GreenNode)
+	visit = func(n *syntax.GreenNode) {
+		nodes = append(nodes, n)
+		for child := range n.Children() {
+			if childNode, ok := child.Node(); ok {
+				visit(childNode)
+			}
+		}
+	}
+	visit(root)
+	for _, n := range nodes {
+		h.node(n, elsewhere)
+	}
+	if len(memo) > len(nodes)*int(sortedArgument+1) {
+		t.Fatalf("memo has %d entries for %d syntax nodes", len(memo), len(nodes))
+	}
+	count := len(memo)
+	for _, n := range nodes {
+		h.node(n, elsewhere)
+	}
+	if len(memo) != count {
+		t.Fatalf("repeated fingerprints added %d entries", len(memo)-count)
 	}
 }

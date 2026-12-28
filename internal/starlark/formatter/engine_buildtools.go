@@ -104,7 +104,12 @@ func checkedOutput(src, out []byte, path string, kind filekind.Kind, format func
 		return nil, err
 	}
 	if loadsFirst(kind) {
-		err = verifyNotBindings(src, out, path)
+		if err := verifyNotBindings(src, out, path); err != nil {
+			return nil, err
+		}
+		if !sortsArguments(kind) {
+			err = verifyCallArgumentOrder(src, out, path)
+		}
 	} else {
 		err = verifyProgram(src, out, path, kind)
 	}
