@@ -46,7 +46,7 @@ func TestCSTVerificationAcceptsRewrites(t *testing.T) {
 		},
 		{"attributes", "cc_library(\n    srcs = [\"a.c\"],\n    name = \"a\",\n)\n", "    name = \"a\",\n    srcs = [\"a.c\"],\n)"},
 		{"loads", "load(\":b.bzl\", \"z\", y = \"a\")\nload(\":a.bzl\", \"x\")\n", "load(\":a.bzl\", \"x\")\nload(\":b.bzl\", \"z\", y = \"a\")\n"},
-		{"quotes", "x = ['it\\'s', r'\\d', b'it\\'s', 'a\\\"\\8']\n", "x = [\n    \"it's\",\n    r\"\\d\",\n    b\"it's\",\n    \"a\\\"\\8\",\n]\n"},
+		{"quotes", "x = ['it\\'s', r'\\d', b'it\\'s', 'a\\\"\\8']\n", "x = [\n    \"it's\",\n    r\"\\d\",\n    b\"it's\",\n    'a\\\"\\8',\n]\n"},
 		{"trailing comma", "x = [\n    1,\n    2\n]\n", "    2,\n]\n"},
 		{"use_repo", "use_repo(ext, \"b\", \"a\")\n", "use_repo(ext, \"a\", \"b\")\n"},
 		{"trailing space in comment", "x = 1  # why  \n", "x = 1  # why\n"},
@@ -57,5 +57,17 @@ func TestCSTVerificationAcceptsRewrites(t *testing.T) {
 				t.Fatalf("got %q (%v), want it to contain %q", out, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestCSTKeepsCommentAfterPlus(t *testing.T) {
+	for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindWORKSPACE, filekind.KindMODULE} {
+		for _, rhs := range []string{"[\n        \"b\",\n    ]", "SRCS", `select({":a": ["c"]})`} {
+			src := "x(\n    srcs = [\n        \"a\",\n    ] +\n    # why\n    " + rhs + ",\n)\n"
+			out, err := checkIdempotent(t, formatter.CST, []byte(src), kind)
+			if err != nil || string(out) != src {
+				t.Errorf("%s: got %q (%v), want %q", kind, out, err, src)
+			}
+		}
 	}
 }

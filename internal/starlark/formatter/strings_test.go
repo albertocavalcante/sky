@@ -6,6 +6,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
 
@@ -73,6 +74,21 @@ func TestFormatPreservesNonASCIILoadSymbols(t *testing.T) {
 		}
 		if got := globals["x"]; got != starlark.String("12") {
 			t.Errorf("%s: x = %v, want \"12\"", engine.Name(), got)
+		}
+	}
+}
+
+// A decoded double quote keeps the original single-quoted spelling.
+func TestCSTKeepsEscapedDoubleQuotes(t *testing.T) {
+	for _, literal := range []string{`'a\"b'`, `'a\x22b'`, `'a\042b'`} {
+		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBzl, filekind.KindBUCK} {
+			t.Run(string(kind)+"/"+literal, func(t *testing.T) {
+				src := []byte("x = " + literal + "\n")
+				out, err := checkIdempotent(t, formatter.CST, src, kind)
+				if err != nil || string(out) != string(src) {
+					t.Fatalf("got %q (%v), want %q", out, err, src)
+				}
+			})
 		}
 	}
 }

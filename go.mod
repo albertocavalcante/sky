@@ -13,7 +13,7 @@ require (
 	github.com/albertocavalcante/starlark-cst-go v0.0.0-20261226050948-94fae81e28c5
 	github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d88
 	github.com/albertocavalcante/starlark-hir-go v0.0.0-20261226062411-afe48f56b4d6
-	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225171431-68360276f91c
+	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225200817-cc8d529efa52
 	github.com/bazel-contrib/buildtools/v10 v10.3.0
 	github.com/chzyer/readline v1.5.1
 	github.com/fsnotify/fsnotify v1.9.0
