@@ -150,7 +150,7 @@ func withGlobalType(module *docgen.ModuleDoc, name string, t types.Type, once bo
 	out.Globals = slices.Clone(module.Globals)
 	g := &out.Globals[i]
 	if _, isFunction := t.(*types.Function); g.Target == "" && !isFunction {
-		g.Type = t.String()
+		g.Type = simplified(t).String()
 	} else {
 		// The type of a function or of a part of a value has a line of its own.
 		g.Target = declarationText(name, t) + "\n" + cmp.Or(g.Target, name)
