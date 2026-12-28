@@ -31,10 +31,7 @@ require_example docs/website/src/content/docs/plugins/publishing.mdx 'sky plugin
 require_example README.md 'skycheck image.bzl'
 require_example README.md 'skytest -v -coverage -coverprofile cov.json .'
 require_example README.md 'skycov cov.json'
-require_example README.md 'set -o pipefail'
-require_example README.md 'skytest -json -coverage -coverprofile cov.json . |'
-require_example README.md '  sky-ci -coverage-file cov.json -coverage-threshold 90'
-require_example README.md 'skycheck app/defs.bzl'
+grep -Fxq '$ skycheck app/defs.bzl' "$repo/README.md"
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -w .'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt --check .'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -d lib.bzl'
@@ -178,9 +175,9 @@ mkdir readme
 (
   cd readme
   extract_block() {
-    awk -v first="$1" '
+    awk -v first="$1" -v language="${2:-starlark}" '
       $0 == "```" { copy = 0 }
-      previous == "```starlark" && $0 == first { copy = 1 }
+      previous == ("```" language) && $0 == first { copy = 1 }
       copy { print }
       { previous = $0 }
     ' "$repo/README.md"
@@ -206,6 +203,14 @@ mkdir readme
   grep -Fq -- "line $missing, the \`fail\`" "$repo/README.md"
   grep -Eq '^image\.bzl[[:space:]]+75\.0% \(3/4 lines\)$' "$task_tmp/stdout"
   grep -Eq '^image_test\.star[[:space:]]+100\.0% \(3/3 lines\)$' "$task_tmp/stdout"
+
+  # Compare the entire pipeline as text. Never execute shell from the README.
+  extract_block 'set -o pipefail' bash >"$task_tmp/readme-pipeline"
+  diff -u "$task_tmp/readme-pipeline" - <<'BASH'
+set -o pipefail
+skytest -json -coverage -coverprofile cov.json . |
+  sky-ci -coverage-file cov.json -coverage-threshold 90
+BASH
 
   # skytest must succeed even when sky-ci rejects the coverage percentage.
   check_readme_gate() {
@@ -256,6 +261,7 @@ mkdir readme
     sed 's/image_tag/image_ref/g' app/defs.bzl >app/fixed.bzl
     mv app/fixed.bzl app/defs.bzl
     expect_exit 0 skycheck .
+    grep -Fxq 'Checked 5 file(s), no issues found' "$task_tmp/stdout"
   )
 )
 rm -r readme

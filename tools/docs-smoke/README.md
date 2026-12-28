@@ -1,7 +1,8 @@
 # CLI documentation smoke test
 
 From the repository root, run `bash tools/docs-smoke/smoke.sh`. You need
-access to the private Go dependencies. The script builds the tools in one Go
+`go`, `jq`, `shasum` and access to the private Go dependencies.
+The script builds the tools in one Go
 invocation and removes its temporary workspace on exit.
 
 The script copies Starlark examples from the README and quick start. It checks
