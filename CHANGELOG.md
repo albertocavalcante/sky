@@ -123,6 +123,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Better
 
+- **`skydap` test mode** can read stubs and preludes from the same project
+  configuration as `skytest` when you set `useTestConfig` to `true`.
+
 - **`skydap` test mode** can load ordered `preludes` before a test. You can
   also set breakpoints in the helpers they define.
 

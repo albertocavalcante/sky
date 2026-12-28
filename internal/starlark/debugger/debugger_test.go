@@ -1256,3 +1256,190 @@ func TestPreloadedPreludeBreakpoints(t *testing.T) {
 	}
 	c.Disconnect(t, false)
 }
+
+func TestDebugTestConfigOptIn(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	dir := t.TempDir()
+	writeStarFile(t, dir, "sky.toml", "[test]\nprelude = ['old.star']\n")
+	writeStarFile(t, dir, "new.star", "value = 'from config'\n")
+	prog := writeStarFile(t, dir, "main_test.star", "def test_run():\n    assert.eq(value, 'from config')\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "useTestConfig": true, "noDebug": true})
+	// Discovery must happen after configurationDone, not during launch.
+	writeStarFile(t, dir, "sky.toml", "[test]\nprelude = ['new.star']\n")
+	c.ConfigurationDone(t)
+	code, outputs := c.DrainUntilTerminated(t)
+	if code != 0 {
+		t.Fatalf("configured test exit %d: %+v", code, outputs)
+	}
+	c.Disconnect(t, false)
+}
+
+func TestDebugTestConfigPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SKY_CONFIG", "config/sky.toml")
+	writeStarFile(t, configDir, "sky.toml", "[test]\nstubs = ['stub.star']\nprelude = ['prelude.star']\n")
+	writeStarFile(t, configDir, "stub.star", "def host():\n    return 'config'\n")
+	writeStarFile(t, configDir, "prelude.star", "base = 'config'\nvalue = 'original'\n")
+	writeStarFile(t, dir, "stub.star", "def host():\n    return 'explicit'\n")
+	writeStarFile(t, dir, "prelude.star", "value = base + '-explicit'\n")
+	prog := writeStarFile(t, dir, "main_test.star", "def test_run():\n    assert.eq(host(), 'explicit')\n    assert.eq(value, 'config-explicit')\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "useTestConfig": true, "noDebug": true,
+		"stubs": []string{"stub.star"}, "preludes": []string{"prelude.star"}})
+	c.ConfigurationDone(t)
+	code, outputs := c.DrainUntilTerminated(t)
+	if code != 0 {
+		t.Fatalf("config precedence exit %d: %+v", code, outputs)
+	}
+	c.Disconnect(t, false)
+}
+
+func TestDebugTestConfigOptOutAndErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, config, env, mode, want string
+		optIn                         bool
+		conflict                      bool
+	}{
+		{name: "opt out", config: "invalid [toml", mode: "test"},
+		{name: "malformed", config: "invalid [toml", mode: "test", optIn: true, want: "test config"},
+		{name: "missing env", env: "missing.toml", mode: "test", optIn: true, want: "SKY_CONFIG"},
+		{name: "conflict", config: "[test]\n", mode: "test", optIn: true, conflict: true, want: "config"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SKY_CONFIG", tc.env)
+			dir := t.TempDir()
+			if tc.config != "" {
+				writeStarFile(t, dir, "sky.toml", tc.config)
+			}
+			if tc.conflict {
+				writeStarFile(t, dir, "config.sky", "def configure():\n    return {}\n")
+			}
+			prog := writeStarFile(t, dir, "main_test.star", "def test_run():\n    pass\n")
+			c := daptest.StartPipe(t, debugger.NewAdapter())
+			c.Initialize(t)
+			c.ExpectInitialized(t)
+			c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": tc.mode, "useTestConfig": tc.optIn, "noDebug": true})
+			c.ConfigurationDone(t)
+			code, outputs := c.DrainUntilTerminated(t)
+			var output strings.Builder
+			for _, item := range outputs {
+				output.WriteString(item.Output)
+			}
+			if tc.want == "" && code != 0 || tc.want != "" && (code != 1 || !strings.Contains(output.String(), tc.want)) {
+				t.Fatalf("exit %d, output %q, want %q", code, output.String(), tc.want)
+			}
+			c.Disconnect(t, false)
+		})
+	}
+}
+
+func TestDebugTestConfigRejectsRunMode(t *testing.T) {
+	dir := t.TempDir()
+	prog := writeStarFile(t, dir, "main.star", "pass\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	args, err := json.Marshal(map[string]any{"program": prog, "mode": "run", "useTestConfig": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq := c.Send(t, &dap.LaunchRequest{Request: dap.Request{Command: "launch"}, Arguments: args})
+	c.ExpectErrorFor(t, seq, "launch", true)
+	c.Disconnect(t, false)
+}
+
+func TestDebugTestConfigFilesAndBreakpoint(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	dir := t.TempDir()
+	writeStarFile(t, dir, "sky.toml", "[test]\nprelude = ['helper.star']\n")
+	writeStarFile(t, dir, "helper.star", "value = 42\n")
+	prog := writeStarFile(t, dir, "main_test.star", "def test_run():\n    assert.eq(value, 42)\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "useTestConfig": true})
+	pending := c.SetBreakpoints(t, prog, dap.SourceBreakpoint{Line: 2}).Body.Breakpoints[0]
+	if pending.Verified || !strings.Contains(pending.Message, "config") {
+		t.Fatalf("expected config-pending breakpoint: %+v", pending)
+	}
+	c.ConfigurationDone(t)
+	verified := false
+	for {
+		msg := c.ReadMessage(t)
+		switch event := msg.(type) {
+		case *dap.BreakpointEvent:
+			if event.Body.Breakpoint.Id == pending.Id && event.Body.Breakpoint.Verified {
+				verified = true
+			}
+		case *dap.StoppedEvent:
+			if !verified {
+				t.Fatal("breakpoint stopped without re-verification")
+			}
+			c.Continue(t, event.Body.ThreadId)
+			code, outputs := c.DrainUntilTerminated(t)
+			if code != 0 {
+				t.Fatalf("exit %d: %+v", code, outputs)
+			}
+			c.Disconnect(t, false)
+			return
+		default:
+			t.Fatalf("unexpected message while waiting for breakpoint: %T", msg)
+		}
+	}
+}
+
+func TestDebugTestConfigRejectsInvalidFiles(t *testing.T) {
+	for _, name := range []string{"missing.star", "."} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SKY_CONFIG", "")
+			dir := t.TempDir()
+			writeStarFile(t, dir, "sky.toml", "[test]\nstubs = ['"+name+"']\n")
+			prog := writeStarFile(t, dir, "main_test.star", "def test_run():\n    pass\n")
+			c := daptest.StartPipe(t, debugger.NewAdapter())
+			c.Initialize(t)
+			c.ExpectInitialized(t)
+			c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "useTestConfig": true, "noDebug": true})
+			c.ConfigurationDone(t)
+			code, outputs := c.DrainUntilTerminated(t)
+			var output strings.Builder
+			for _, item := range outputs {
+				output.WriteString(item.Output)
+			}
+			if code != 1 || !strings.Contains(output.String(), "regular file") {
+				t.Fatalf("exit %d, output %q", code, output.String())
+			}
+			c.Disconnect(t, false)
+		})
+	}
+}
+
+func TestDebugTestStarlarkConfig(t *testing.T) {
+	for _, name := range []string{"config.sky", "sky.star"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SKY_CONFIG", "")
+			dir := t.TempDir()
+			writeStarFile(t, dir, name, "def configure():\n    return {'test': {'prelude': ['helper.star']}}\n")
+			writeStarFile(t, dir, "helper.star", "value = 42\n")
+			prog := writeStarFile(t, dir, "main_test.star", "def test_run():\n    assert.eq(value, 42)\n")
+			c := daptest.StartPipe(t, debugger.NewAdapter())
+			c.Initialize(t)
+			c.ExpectInitialized(t)
+			c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "useTestConfig": true, "noDebug": true})
+			c.ConfigurationDone(t)
+			code, outputs := c.DrainUntilTerminated(t)
+			if code != 0 {
+				t.Fatalf("Starlark config exit %d: %+v", code, outputs)
+			}
+			c.Disconnect(t, false)
+		})
+	}
+}

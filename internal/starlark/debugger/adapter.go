@@ -46,6 +46,7 @@ type LaunchArgs struct {
 	TestName       string         `json:"testName,omitempty"`
 	Stubs          []string       `json:"stubs,omitempty"`
 	Preludes       []string       `json:"preludes,omitempty"`
+	UseTestConfig  bool           `json:"useTestConfig,omitempty"`
 	StopOnEntry    bool           `json:"stopOnEntry,omitempty"`
 	NoDebug        bool           `json:"noDebug,omitempty"`
 	Recursion      bool           `json:"recursion,omitempty"`
@@ -136,6 +137,7 @@ type Adapter struct {
 	mu                 sync.Mutex
 	setupCancel        context.CancelFunc
 	testEnv            starlark.StringDict
+	configPending      bool
 	stubLog            *tester.StubLog // execution goroutine only
 	sess               *server.Session
 	launch             LaunchArgs
@@ -275,6 +277,10 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("program %q not accessible: %v", program, err))
 	}
 
+	if args.UseTestConfig && args.Mode != "test" {
+		return nil, server.UserError(server.ErrInvalidArgs, "useTestConfig requires test mode")
+	}
+
 	resolveFiles := func(kind string, paths []string) error {
 		if len(paths) > 0 && args.Mode != "test" {
 			return server.UserError(server.ErrInvalidArgs, kind+" require test mode")
@@ -316,6 +322,7 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 	}
 	args.Program = program
 	a.launch = args
+	a.configPending = args.UseTestConfig
 	a.launched = true
 	if args.StopOnEntry && !args.NoDebug {
 		a.stepMode = stepIn
@@ -1140,6 +1147,10 @@ func (args *LaunchArgs) awaitPreludeCompilation(path string) bool {
 
 func (a *Adapter) ensureStatementLines(serverPath string) ([]int, error) {
 	a.mu.Lock()
+	if a.configPending {
+		a.mu.Unlock()
+		return nil, errors.New("waiting for test config")
+	}
 	if len(a.launch.Stubs) > 0 && a.testEnv == nil {
 		a.mu.Unlock()
 		return nil, errors.New("waiting for test stubs")

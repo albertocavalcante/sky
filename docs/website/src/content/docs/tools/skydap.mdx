@@ -116,6 +116,41 @@ to the test. Loaded modules see the base environment, including stubs, but not
 prelude names. Loads from a prelude and the test share the module cache. Only
 list trusted files. `preludes` requires test mode.
 
+### Loading test configuration
+
+Set `useTestConfig` to `true` in a test launch to read `test.stubs` and
+`test.prelude` from the Sky configuration. The default is `false`. Discovery
+starts at `cwd` (or the adapter's working directory), with `SKY_CONFIG` taking
+precedence. A relative `SKY_CONFIG` is relative to that directory. Otherwise,
+Sky searches upward for `config.sky`, `sky.star`, or `sky.toml` up to the Git
+root (or the filesystem root outside a repository). This can include directories
+above the workspace. Multiple config files in the same directory are an error.
+
+Configured paths are relative to the config file. Configured stubs and preludes
+run before the corresponding explicit launch entries, so explicit entries can
+shadow them. Configuration is read after `configurationDone`. Starlark config
+files execute at that point, so enable this option only for trusted projects.
+This option does not apply other test settings such as `test.repos` or the test
+prefix.
+
+For example, put this in `sky.toml` beside the greeting test.
+
+```toml
+[test]
+stubs = ["bazel_stubs.star"]
+```
+
+Launch from that directory with these arguments.
+
+```json
+{
+  "program": "greeting_test.star",
+  "mode": "test",
+  "cwd": ".",
+  "useTestConfig": true
+}
+```
+
 ## Editor Setup
 
 ### VS Code

@@ -1,6 +1,8 @@
 package loader
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -655,5 +657,33 @@ func TestLoadStarlarkConfigPartialSections(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %+v, %v", tc.body, got, err)
 		}
+	}
+}
+
+func TestDiscoverConfigContextCanceled(t *testing.T) {
+	t.Setenv(skyconfig.EnvConfig, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _, err := DiscoverConfigContext(ctx, t.TempDir())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want context canceled", err)
+	}
+}
+
+// Exercise the execution timeout's parent, independently of the cancellation
+// check before discovery. The child timeout is only a guard against a hang.
+func TestStarlarkConfigParentCancellation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.sky")
+	source := "def configure():\n    for i in range(1000000000): pass\n    return {}\n"
+	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	timer := time.AfterFunc(20*time.Millisecond, cancel)
+	defer timer.Stop()
+	_, err := loadStarlarkConfigContext(ctx, path, 5*time.Second)
+	if err == nil || !strings.Contains(err.Error(), context.Canceled.Error()) {
+		t.Fatalf("got %v, want cancellation from parent", err)
 	}
 }

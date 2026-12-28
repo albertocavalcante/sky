@@ -11,7 +11,7 @@
     "sky_full": 22278304,
     "skycheck": 5976224,
     "skycov": 4886688,
-    "skydap": 5910688,
+    "skydap": 6238368,
     "skydoc": 4309152,
     "skyfmt": 4870304,
     "skylint": 10444960,
@@ -71,6 +71,7 @@
       "github.com/BurntSushi/toml"
     ],
     "skydap": [
+      "github.com/BurntSushi/toml",
       "github.com/albertocavalcante/dap-go",
       "github.com/fsnotify/fsnotify",
       "github.com/google/go-dap",
