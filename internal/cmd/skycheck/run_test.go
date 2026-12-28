@@ -16,7 +16,7 @@ import (
 // expandPath expands a path to a list of files to check.
 // If path is a directory, it recursively finds all Starlark files.
 func expandPath(path string, excludes ...string) ([]string, error) {
-	return expandPathWithPolicy(context.Background(), classifier.NewDefaultClassifier(), path, false, excludes...)
+	return expandPathWithPolicy(context.Background(), classifier.NewDefaultClassifier(), path, nil, false, excludes...)
 }
 
 func TestRunCancelledContextDoesNotPublishResults(t *testing.T) {
@@ -60,7 +60,7 @@ func TestExpandPathStopsOnCancellation(t *testing.T) {
 		}
 	}
 	ctx := &cancelDuringWalk{Context: context.Background()}
-	_, err := expandPathWithPolicy(ctx, classifier.NewDefaultClassifier(), root, true)
+	_, err := expandPathWithPolicy(ctx, classifier.NewDefaultClassifier(), root, nil, true)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}

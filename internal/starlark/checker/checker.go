@@ -510,6 +510,9 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 		diagnostics = append(diagnostics, duplicateLoadNames(f)...)
 	}
 
+	if c.isBazelDialect(f) {
+		diagnostics = append(diagnostics, loadsOfOtherFiles(f, rejectedLoads)...)
+	}
 	diagnostics = append(diagnostics, c.duplicateDictKeys(f)...)
 	diagnostics = append(diagnostics, c.unknownMembers(f)...)
 	diagnostics = append(diagnostics, c.checkBazelContracts(f)...)

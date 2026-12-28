@@ -57,6 +57,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		formatFlag, sarifRoot string
 		extraNames            []string
 		excludeFlag           string
+		extensions            []string
 		dialectFlag           string
 		warningErrors         bool
 		severityFlags         = map[string]string{}
@@ -84,6 +85,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.Func("dialect", choice.FlagHelp, func(value string) error {
 		dialectFlag = value
 		return choice.CheckFlag(value)
+	})
+	fs.Func("ext", "comma-separated file extensions to check as well in directories (repeatable)", func(value string) error {
+		exts, err := parseExtensions(value)
+		extensions = append(extensions, exts...)
+		return err
 	})
 	fs.Func("predeclared", "comma-separated names to treat as predeclared in every file (repeatable)", func(value string) error {
 		names, err := parseNames(value)
@@ -240,7 +246,13 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 		// Expand each match (handles directories)
 		for _, match := range matches {
-			expanded, err := expandPathWithPolicy(ctx, dialects, match, formatFlag == "sarif", excludes...)
+			if ignoredFile(dialects, match, extensions) {
+				if !quietFlag {
+					cli.Writef(stderr, "skycheck: warning: non-Starlark file %q was ignored\n", match)
+				}
+				continue
+			}
+			expanded, err := expandPathWithPolicy(ctx, dialects, match, extensions, formatFlag == "sarif", excludes...)
 			if err := ctx.Err(); err != nil {
 				return failed(err)
 			}
@@ -638,8 +650,48 @@ func isIdentifier(name string) bool {
 	return true
 }
 
-func expandPathWithPolicy(ctx context.Context, cl classifier.Classifier, path string, strict bool, excludes ...string) ([]string, error) {
-	return filekind.ExpandPath(ctx, path, func(p string) bool { return classifier.IsSource(cl, p) }, strict, excludes...)
+func expandPathWithPolicy(ctx context.Context, cl classifier.Classifier, path string, extensions []string, strict bool, excludes ...string) ([]string, error) {
+	isSource := func(p string) bool {
+		return classifier.IsSource(cl, p) || hasExtension(p, extensions) && !filekind.IsTemplateFile(p)
+	}
+	return filekind.ExpandPath(ctx, path, isSource, strict, excludes...)
+}
+
+// otherExtensions are those of files that are surely not Starlark. A file that
+// is named on the command line and has another extension, or none, is checked.
+var otherExtensions = []string{
+	".c", ".cc", ".cpp", ".css", ".csv", ".go", ".h", ".html", ".java", ".js",
+	".json", ".kt", ".md", ".proto", ".rs", ".rst", ".sh", ".toml", ".ts",
+	".txt", ".xml", ".yaml", ".yml",
+}
+
+// ignoredFile reports whether path is a file that is not to be checked although
+// it was named. A dialect or --ext can say that it is Starlark after all.
+func ignoredFile(cl classifier.Classifier, path string, extensions []string) bool {
+	if !slices.Contains(otherExtensions, strings.ToLower(filepath.Ext(path))) ||
+		hasExtension(path, extensions) || classifier.IsSource(cl, path) {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func hasExtension(path string, extensions []string) bool {
+	return slices.ContainsFunc(extensions, func(ext string) bool { return strings.HasSuffix(path, ext) })
+}
+
+// parseExtensions splits a comma-separated list of file extensions, with or
+// without their dots.
+func parseExtensions(value string) ([]string, error) {
+	exts := strings.Split(value, ",")
+	for i, ext := range exts {
+		name := strings.TrimPrefix(strings.TrimSpace(ext), ".")
+		if name == "" || strings.ContainsAny(name, `./\`) {
+			return nil, fmt.Errorf("invalid extension %q", ext)
+		}
+		exts[i] = "." + name
+	}
+	return exts, nil
 }
 
 // writeWrappedHelp keeps descriptions readable in an 80-column terminal.

@@ -70,7 +70,7 @@ func TestAnnotationsByDialect(t *testing.T) {
 func TestNamesInAnnotations(t *testing.T) {
 	opts := DefaultOptions()
 	opts.Types = builtins.ResolvedTypes
-	const load = "load(\"a\", \"Loaded\")\n"
+	const load = "load(\"a.bzl\", \"Loaded\")\n"
 	for _, tc := range []struct {
 		src  string
 		want []string
@@ -79,7 +79,7 @@ func TestNamesInAnnotations(t *testing.T) {
 		{load + "def f() -> Loaded | None: pass\n", nil},
 		{load + "X: list[Loaded] = []\n", nil},
 		{load + "def f():\n    x: dict[str, Loaded.T] = {}\n    return x\n", nil},
-		{load + "def f(Loaded: int): pass\n", []string{`1:12 warning unused: loaded symbol "Loaded" is never used`}},
+		{load + "def f(Loaded: int): pass\n", []string{`1:16 warning unused: loaded symbol "Loaded" is never used`}},
 		{"def f(x: strr): pass\n", []string{"1:10 error undefined: undefined: strr (did you mean str?)"}},
 		{"def f(*args: a, **kwargs: list[b]) -> c: pass\n", []string{"1:14 error undefined: undefined: a", "1:32 error undefined: undefined: b", "1:39 error undefined: undefined: c"}},
 		{load + "def f(a):\n    if a:\n        return 1\n    else:\n        x: Loaded = 1\n        return x\n", nil},
@@ -110,7 +110,7 @@ func TestNamesInAnnotations(t *testing.T) {
 // the default flags, and it refuses the others.
 func TestBazelAnnotations(t *testing.T) {
 	opts := OptionsFor(predeclared.Provider{}, "bazel", filekind.KindBzl)
-	const load = "load(\"a\", \"T\")\n"
+	const load = "load(\"a.bzl\", \"T\")\n"
 	for _, tc := range []struct {
 		src  string
 		want []string
@@ -133,7 +133,7 @@ func TestBazelAnnotations(t *testing.T) {
 		{load + "type A = T\n", nil},
 		{load + "y = cast(T, 1)\n", nil},
 		{load + "x: T\n", nil},
-		{load + "x: int = 1\n", []string{`1:12 warning unused: loaded symbol "T" is never used`}},
+		{load + "x: int = 1\n", []string{`1:16 warning unused: loaded symbol "T" is never used`}},
 		{"y = cast(int, unknown)\n", []string{"1:15 warning unknown-name: undefined: unknown"}},
 		{"def f(x: int = unknown): return x\n", []string{"1:16 warning unknown-name: undefined: unknown"}},
 		{"def f[T](x): return x, T\n", []string{"1:24 warning unknown-name: undefined: T"}},

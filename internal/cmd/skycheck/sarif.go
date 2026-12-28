@@ -105,6 +105,10 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 	}
 	optionalRules := []sarif.Rule{
 		{
+			ID:          "load-not-bzl",
+			Description: "load() of a file that Bazel cannot load",
+		},
+		{
 			ID:          "invalid-type",
 			Description: "Type annotation that the file's host does not accept",
 		},
