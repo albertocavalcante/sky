@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "bazeldebug",
     srcs = [
+        "breakpoints.go",
         "client.go",
         "event.go",
         "framing.go",
@@ -22,12 +23,15 @@ go_library(
 go_test(
     name = "bazeldebug_test",
     srcs = [
+        "breakpoints_test.go",
         "client_test.go",
+        "fake_proto_test.go",
         "pathresolver_test.go",
         "proto_test.go",
     ],
     embed = [":bazeldebug"],
     deps = [
+        "@com_github_google_go_dap//:go-dap",
         "@org_golang_google_protobuf//encoding/protowire",
     ] + select({
         "@rules_go//go/platform:aix": [
