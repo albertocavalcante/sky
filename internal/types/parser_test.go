@@ -628,6 +628,24 @@ func TestParseTypeComment_TrailingComment(t *testing.T) {
 	}
 }
 
+func TestParseTypeComment_TypeIgnoreRejected(t *testing.T) {
+	for _, comment := range []string{
+		"# type: ignore",
+		"# type: ignore[attr]",
+		"# type: ignore[attr, misc]",
+		"# type: ignore  # reason",
+		"#type: ignore",
+	} {
+		if got, err := ParseTypeComment(comment); err == nil {
+			t.Errorf("ParseTypeComment(%q) = %v, want error", comment, got)
+		}
+	}
+	// A type whose name merely starts with "ignore" is still allowed.
+	if got, err := ParseTypeComment("# type: ignored_result"); err != nil || got.String() != "ignored_result" {
+		t.Errorf("ParseTypeComment(# type: ignored_result) = %v, %v", got, err)
+	}
+}
+
 // Helper function
 func contains(s, substr string) bool {
 	return len(s) >= len(substr) && (s == substr || len(substr) == 0 ||
