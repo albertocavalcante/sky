@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -45,7 +46,7 @@ func sendWire(t *testing.T, w io.Writer, h string) {
 }
 
 func TestDetachWaitsForAcknowledgementAndWorkers(t *testing.T) {
-	const ack = "0801b20600"
+	const ack = "0802b20600"
 	const continued1 = "d23e020801"
 	const continued2 = "d23e020802"
 	for name, order := range map[string][]string{
@@ -59,10 +60,11 @@ func TestDetachWaitsForAcknowledgementAndWorkers(t *testing.T) {
 			sendWire(t, remote, "ca3e040a020802")
 			done := make(chan error, 1)
 			go func() { done <- c.Close(2 * time.Second) }()
-			req, err := ReadDelimitedFrame(bufio.NewReader(remote))
-			if err != nil || !bytes.Equal(req, []byte{8, 1, 0xb2, 6, 0}) {
-				t.Fatalf("expected Continue(0), got %x, %v", req, err)
-			}
+			reader := bufio.NewReader(remote)
+			expectDetachRequest(t, reader, 1, 0xaa) // Empty SetBreakpoints.
+			// A busy server might not have answered the clear yet.
+			expectDetachRequest(t, reader, 2, 0xb2) // Continue all.
+			sendWire(t, remote, "0801aa0600")
 			for _, payload := range order {
 				sendWire(t, remote, payload)
 			}
@@ -395,4 +397,70 @@ func TestCancellationAfterWrite(t *testing.T) {
 			}
 		})
 	}
+}
+
+func expectDetachRequest(t *testing.T, reader *bufio.Reader, seq, tag byte) {
+	t.Helper()
+	req, err := ReadDelimitedFrame(reader)
+	if err != nil || !bytes.Equal(req, []byte{8, seq, tag, 6, 0}) {
+		t.Fatalf("want empty request tag %x seq %d, got %x, %v", tag, seq, req, err)
+	}
+}
+
+func TestDetachReleasesWorkerRacingClear(t *testing.T) {
+	for _, ackFirst := range []bool{false, true} {
+		c, remote := testPipe(t, ClientCallbacks{})
+		sendWire(t, remote, "ca3e040a020801")
+		reader := bufio.NewReader(remote)
+		done := make(chan error, 1)
+		go func() { done <- c.Close(2 * time.Second) }()
+		expectDetachRequest(t, reader, 1, 0xaa)
+		sendWire(t, remote, "0801aa0600")
+		expectDetachRequest(t, reader, 2, 0xb2)
+		if ackFirst {
+			sendWire(t, remote, "0802b20600")
+		}
+		// A worker which selected the old breakpoint publishes its stop late.
+		sendWire(t, remote, "ca3e040a020802")
+		expectDetachRequest(t, reader, 3, 0xb2)
+		if !ackFirst {
+			sendWire(t, remote, "0802b20600")
+		}
+		sendWire(t, remote, "d23e020801")
+		sendWire(t, remote, "d23e020802")
+		sendWire(t, remote, "0803b20600")
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("detach failed to drain both workers")
+		}
+	}
+}
+
+// No other worker is visibly paused when the first resume completes.
+func TestDetachCatchesPauseAfterDrain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, remote := testPipe(t, ClientCallbacks{})
+		reader := bufio.NewReader(remote)
+		done := make(chan error, 1)
+		go func() { done <- c.Close(time.Second) }()
+		expectDetachRequest(t, reader, 1, 0xaa)
+		expectDetachRequest(t, reader, 2, 0xb2)
+		sendWire(t, remote, "0801aa0600")
+		sendWire(t, remote, "0802b20600")
+		synctest.Wait()
+		time.Sleep(detachQuietPeriod / 2)
+		sendWire(t, remote, "ca3e040a020802")
+		expectDetachRequest(t, reader, 3, 0xb2)
+		// The first read deadline must no longer be active after the late pause.
+		time.Sleep(2 * detachQuietPeriod)
+		sendWire(t, remote, "0803b20600")
+		sendWire(t, remote, "d23e020802")
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
 }
