@@ -38,8 +38,8 @@ Sky is a pre-release: commands, flags and output can still change.
   loads it.
 - **`skytest --coverage`** gets faster with more workers (`-j`), not slower.
 - **`skytest --watch`** starts tests sooner after an edit of a helper that many
-  tests load. In a large project, a test in a new directory can take about 10
-  seconds to be noticed.
+  tests load. In a large project, a new test in a directory that had no tests can
+  take about 10 seconds to be noticed.
 
 ### Fixed
 
