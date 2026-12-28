@@ -154,6 +154,10 @@ type Options struct {
 	// accepted, such as "the starlark dialect". Empty means "this file".
 	Files string
 
+	// BazelContracts selects which Bazel-specific static contract checks run.
+	// The zero value disables them for non-Bazel dialects.
+	BazelContracts BazelContracts
+
 	// ReportUnused enables reporting of unused bindings.
 	ReportUnused bool
 }
@@ -395,6 +399,7 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 	}
 
 	diagnostics = append(diagnostics, c.unknownMembers(f)...)
+	diagnostics = append(diagnostics, c.checkBazelContracts(f)...)
 
 	// Check for unused bindings
 	if c.opts.ReportUnused {
