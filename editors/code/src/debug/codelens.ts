@@ -45,6 +45,12 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
   );
 
   ctx.registerCommand("sky-starlark.debugTest", async (...rawArgs: unknown[]): Promise<void> => {
+    if (!vscode.workspace.isTrusted) {
+      void vscode.window.showWarningMessage(
+        "Trust this workspace before debugging Starlark tests."
+      );
+      return;
+    }
     const uri = rawArgs[0] instanceof vscode.Uri ? rawArgs[0] : undefined;
     const testName =
       typeof rawArgs[1] === "string" && rawArgs[1].length > 0 ? rawArgs[1] : undefined;
@@ -64,6 +70,9 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
       program: targetUri.fsPath,
       testName,
       cwd: folder?.uri.fsPath,
+      ...(folder?.uri.scheme === "file" && vscode.env.remoteName === undefined
+        ? { useTestConfig: true }
+        : {}),
     });
     if (started) {
       await vscode.commands.executeCommand("workbench.view.debug");

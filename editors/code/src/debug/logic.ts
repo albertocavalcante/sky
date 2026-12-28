@@ -8,6 +8,9 @@ export interface StarlarkDebugConfig {
   cwd?: string;
   mode?: "run" | "test";
   testName?: string;
+  stubs?: string[];
+  preludes?: string[];
+  useTestConfig?: boolean;
   backend?: "skydap" | "buck2";
   buck2Args?: string[];
   host?: string;
