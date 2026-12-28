@@ -98,16 +98,20 @@ type fileResult struct {
 type checkConfig struct {
 	linter   *linter.Driver
 	dialects *choice.Classifier // or nil
+	dialect  string
+	kind     filekind.Kind
 }
 
 // checkConfigFor looks the configuration up on disk, because not every editor
-// reports a change of it.
-func (s *Server) checkConfigFor(path string) checkConfig {
-	dir := filepath.Dir(path)
-	config := checkConfig{linter: s.lintDrivers.lookup(dir).value}
+// reports a change of it. It tells the user about a problem with it.
+func (s *Server) checkConfigFor(ctx context.Context, path string) checkConfig {
+	config := checkConfig{linter: s.lintDriverFor(ctx, path)}
 	if s.dialects != nil {
-		config.dialects = s.dialects.lookup(dir).value.Classifier
+		config.dialects = s.dialects.stored(filepath.Dir(path)).Classifier
 	}
+	// Files such as .buckconfig decide this too. lintDriverFor looks for them again.
+	class := classify(s.classifier, path)
+	config.dialect, config.kind = class.Dialect, class.FileKind
 	return config
 }
 
@@ -165,7 +169,7 @@ func (s *Server) recheckLocked(parent context.Context, doc *Document) {
 		if analyze != nil {
 			diagnostics = analyze(ctx, doc.URI, doc.Content)
 		} else {
-			if result == nil || result.config != s.checkConfigFor(uriToPath(doc.URI)) {
+			if result == nil || result.config != s.checkConfigFor(ctx, uriToPath(doc.URI)) {
 				result = s.checkFile(ctx, doc)
 			}
 			diagnostics = s.withWorkspaceDiagnostics(ctx, result)
@@ -219,7 +223,7 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 func (s *Server) checkFile(ctx context.Context, doc *Document) *fileResult {
 	uri, content := doc.URI, doc.Content
 	path := uriToPath(uri)
-	result := &fileResult{doc: doc, config: s.checkConfigFor(path)}
+	result := &fileResult{doc: doc, config: s.checkConfigFor(ctx, path)}
 
 	// Run linter on the in-memory buffer (see lintBufferContext)
 	findings, err := s.lintBufferContext(ctx, path, content)

@@ -181,8 +181,16 @@ func TestRecheckForgetsResults(t *testing.T) {
 			f.write("sky.toml", "[lint]\ndisable = [\"print\"]\n")
 			f.change("other.bzl", "O = 2\n")
 		}},
+		{"lint configuration without an event", func(f *recheckFixture) {
+			f.write(".skylint.json", "{}") // does not affect dialects
+			f.change("other.bzl", "O = 2\n")
+		}},
 		{"dialects without an event", func(f *recheckFixture) {
 			f.write("deploy.pyi", "dialect(name = \"deploy\", files = [\"*.deploy\"])\nlater: int\n")
+			f.change("other.bzl", "O = 2\n")
+		}},
+		{"marker without an event", func(f *recheckFixture) {
+			f.write(".buckconfig", "")
 			f.change("other.bzl", "O = 2\n")
 		}},
 	} {
@@ -191,6 +199,9 @@ func TestRecheckForgetsResults(t *testing.T) {
 			if strings.HasPrefix(tc.name, "dialects") {
 				files["sky.toml"] = deployTable
 				files["deploy.pyi"] = "dialect(name = \"deploy\", files = [\"*.deploy\"])\n"
+			}
+			if strings.HasPrefix(tc.name, "marker") {
+				delete(files, "MODULE.bazel") // it would decide the dialect
 			}
 			f := newRecheckFixture(t, files)
 			f.open("lib.bzl", recheckFiles["lib.bzl"])
@@ -201,6 +212,21 @@ func TestRecheckForgetsResults(t *testing.T) {
 				t.Error("lib.bzl was not analyzed again")
 			}
 		})
+	}
+}
+
+// A configuration that breaks without an event is reported although the last valid
+// one still applies.
+func TestRecheckReportsBrokenConfig(t *testing.T) {
+	files := maps.Clone(recheckFiles)
+	files["sub/.skylint.json"] = "{}"
+	f := newRecheckFixture(t, files)
+	f.open("sub/BUILD", "")
+	f.open("other.bzl", recheckFiles["other.bzl"])
+	f.write("sub/.skylint.json", "{")
+	f.change("other.bzl", "O = 2\n")
+	if got := messages(t, f.out); len(got) != 1 || !strings.Contains(got[0], ".skylint.json") {
+		t.Errorf("messages = %q, want one about .skylint.json", got)
 	}
 }
 
