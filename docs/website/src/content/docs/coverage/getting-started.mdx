@@ -3,7 +3,6 @@ title: Read your first coverage report
 description: Compare one passing test with two and see which test reaches the empty-name greeting.
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
 import desktopReport from '../../../assets/greeting-coverage.png';
 import mobileReport from '../../../assets/greeting-coverage-mobile.png';
 import CoveragePipeline from '../../../components/diagrams/CoveragePipeline.astro';
@@ -15,50 +14,13 @@ lines they reached.
 ## Set up the greeting
 
 Use `hello.star` and `hello_test.star` from the
-[Quick Start](/sky/getting-started/quick-start/). Choose your build
-to update the test commands below.
-
-<Tabs syncKey="sky-coverage-build">
-<TabItem label="Release">
+[Quick Start](/sky/getting-started/quick-start/).
 
 If you finished the Quick Start, stay in the same folder. Check that
 both tests pass after you restore `World`.
 
 Starting here? [Download Sky](/sky/getting-started/installation/) and
 open a terminal in the folder that contains `sky`.
-
-</TabItem>
-<TabItem label="Snapshot">
-
-Use a snapshot to see the source code beside the counts.
-
-1. [Download a snapshot](/sky/getting-started/installation/#snapshot-artifacts)
-   for your platform. Extract it into a new folder and open a terminal there.
-2. Check the download before renaming anything.
-
-   - On macOS, run `shasum -a 256 -c checksums-*.txt`.
-   - On Linux, run `sha256sum -c checksums-*.txt`.
-   - In Windows PowerShell, run these commands and compare the two hashes.
-     Uppercase and lowercase letters mean the same thing.
-
-     ```powershell wrap
-     Select-String 'sky_full-' .\checksums-windows-amd64.txt
-     (Get-FileHash .\sky_full-windows-amd64.exe -Algorithm SHA256).Hash
-     ```
-
-   On macOS and Linux, every file should show `OK`. If a check fails or
-   the hashes differ, stop and download the snapshot again.
-3. Copy the file that starts with `sky_full-` into an empty folder.
-   Rename the copy to `sky` on macOS or Linux, or `sky.exe` on Windows.
-   The full build includes both the test runner and the report viewer.
-4. Open a terminal in that folder. On macOS or Linux, run `chmod +x sky`.
-   Run `./sky test -help` or, on Windows, `.\sky.exe test -help`.
-   Check for `-coverage-source`. If it’s missing, use a newer snapshot.
-5. If you finished the Quick Start, copy `hello.star` and `hello_test.star`
-   into this folder.
-
-</TabItem>
-</Tabs>
 
 On Windows, use `.\sky.exe` in place of `./sky` throughout this guide.
 
@@ -97,25 +59,12 @@ Run only `test_greet` and save the line counts in `before.json`.
 The `::test_greet` suffix selects one test from `hello_test.star`.
 The `--prelude` option loads `hello.star` so the test can call `greet`.
 
-<Tabs syncKey="sky-coverage-build">
-<TabItem label="Release">
-
-```bash wrap
-./sky test --prelude=hello.star -coverage -coverprofile before.json hello_test.star::test_greet
-```
-
-</TabItem>
-<TabItem label="Snapshot">
-
 `-coverage-source` copies the measured files into the JSON and HTML reports.
 Check their contents before sharing either file.
 
 ```bash wrap
 ./sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet
 ```
-
-</TabItem>
-</Tabs>
 
 Check that only `test_greet` passed. Then list the lines it missed.
 
@@ -139,8 +88,7 @@ Turn the saved counts into an HTML file.
 ```
 
 Open `coverage.html` from the same folder and find line 6 under
-**hello.star**. The release shows line numbers and counts. The snapshot
-also shows the code, as in this report.
+**hello.star**. The report shows the code beside the counts.
 
 <picture>
   <source media="(max-width: 34rem)" srcset={mobileReport.src} width={mobileReport.width} height={mobileReport.height} />
@@ -158,22 +106,9 @@ measure that line.
 Remove `::test_greet` to run both tests in `hello_test.star`. Save the
 counts in `after.json` so you can compare the runs.
 
-<Tabs syncKey="sky-coverage-build">
-<TabItem label="Release">
-
-```bash wrap
-./sky test --prelude=hello.star -coverage -coverprofile after.json hello_test.star
-```
-
-</TabItem>
-<TabItem label="Snapshot">
-
 ```bash wrap
 ./sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star
 ```
-
-</TabItem>
-</Tabs>
 
 Check that both tests pass. Rebuild the report, then refresh
 `coverage.html` in your browser.
