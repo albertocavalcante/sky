@@ -15,6 +15,12 @@ const mocks = vi.hoisted(() => ({
       ) => void
     >(),
   items: new Map<string, vscode.TestItem>(),
+  roots: new Map<string, vscode.TestItem>(),
+  controller: {} as vscode.TestController,
+  find: vi.fn(),
+  read: vi.fn(),
+  changeFile: vi.fn(),
+  deleteFile: vi.fn(),
   run: {
     started: vi.fn(),
     passed: vi.fn(),
@@ -58,6 +64,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("./workspaceTests", () => ({ findTestFiles: mocks.find, readTestFile: mocks.read }));
 vi.mock("./coverage", () => ({
   ["CoverageRun"]: class {
     collect = mocks.collect;
@@ -69,6 +76,11 @@ vi.mock("./testDebug", () => ({ debugTest: mocks.debug }));
 vi.mock("node:child_process", () => ({ execFile: mocks.execute }));
 vi.mock("vscode", () => ({
   ["Disposable"]: class {
+    dispose = vi.fn();
+  },
+  ["CancellationTokenSource"]: class {
+    token = mocks.run.token;
+    cancel = vi.fn();
     dispose = vi.fn();
   },
   ["TestRunRequest"]: class {
@@ -108,6 +120,8 @@ vi.mock("vscode", () => ({
   },
   workspace: {
     textDocuments: [mocks.document],
+    onDidChangeWorkspaceFolders: vi.fn(),
+    isTrusted: true,
     onDidOpenTextDocument: mocks.open,
     onDidChangeTextDocument: mocks.change,
     onDidCloseTextDocument: mocks.close,
@@ -116,21 +130,26 @@ vi.mock("vscode", () => ({
     getConfiguration: (): object => ({ get: (): string => "/bin/skytest" }),
   },
   tests: {
-    createTestController: (): object => ({
-      items: {
-        add: (item: vscode.TestItem): object => mocks.items.set(item.id, item),
-        delete: (id: string): boolean => mocks.items.delete(id),
-      },
-      createTestItem: (id: string, label: string, uri: vscode.Uri): object => ({
-        id,
-        label,
-        uri,
-        tags: [],
+    createTestController: (): object =>
+      Object.assign(mocks.controller, {
+        items: {
+          add: (item: vscode.TestItem): object => mocks.roots.set(item.id, item),
+          delete: (id: string): boolean => mocks.roots.delete(id),
+        },
+        createTestItem: (id: string, label: string, uri: vscode.Uri): object => ({
+          id,
+          label,
+          uri,
+          tags: [],
+          children: {
+            add: (child: vscode.TestItem): object => mocks.items.set(child.id, child),
+            delete: (key: string): boolean => mocks.items.delete(key),
+          },
+        }),
+        createRunProfile: mocks.profile,
+        createTestRun: (): object => mocks.run,
+        invalidateTestResults: mocks.invalidate,
       }),
-      createRunProfile: mocks.profile,
-      createTestRun: (): object => mocks.run,
-      invalidateTestResults: mocks.invalidate,
-    }),
   },
 }));
 
@@ -151,9 +170,16 @@ describe("VS Code Testing", () => {
     mocks.change.mockImplementation(() => ({ dispose: vi.fn() }));
     mocks.profile.mockImplementation(() => ({}));
     items.clear();
+    mocks.roots.clear();
+    mocks.find.mockResolvedValue([]);
     document.isDirty = false;
     run.token.isCancellationRequested = false;
-    registerTests({ registerDisposable: vi.fn() } as unknown as ExtensionContext);
+    registerTests({
+      registerCommand: vi.fn(),
+      registerDisposable: vi.fn(),
+      fileWatcher: { onDidChange: mocks.changeFile, onDidCreate: vi.fn() },
+      directoryDeleteWatcher: { onDidDelete: mocks.deleteFile },
+    } as unknown as ExtensionContext);
   });
 
   afterEach(() => {
@@ -165,6 +191,52 @@ describe("VS Code Testing", () => {
     document.version++;
     mocks.change.mock.calls[0]?.[0]({ document, contentChanges: [{}] });
   }
+
+  const other = {
+    scheme: "file",
+    fsPath: "/a b/test_closed.star",
+    toString: (): "file:///closed" => "file:///closed",
+  };
+  const closed = { spans: [{ name: "test_tag", line: 0, hasParams: false }], lineLengths: [15, 8] };
+  it("does no search on open, refreshes only names, and runs just the expanded closed file", async () => {
+    expect(mocks.find).not.toHaveBeenCalled();
+    mocks.find.mockResolvedValue([document.uri, other]);
+    await mocks.controller.refreshHandler?.(run.token);
+    expect(mocks.read).not.toHaveBeenCalled();
+    expect(mocks.roots.size).toBe(2);
+    const root = mocks.roots.get(other.toString());
+    expect(root?.canResolveChildren).toBe(true);
+    mocks.read.mockResolvedValue(closed);
+    await mocks.controller.resolveHandler?.(root);
+    expect(mocks.read).toHaveBeenCalledOnce();
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(null, ok, "");
+    });
+    if (!root) {
+      throw new Error("missing suite");
+    }
+    await start([root]);
+    expect(execute.mock.calls[0]?.[1]).toEqual(["-json", "/a b/test_closed.star::test_tag"]);
+    expect(run.passed).toHaveBeenCalledOnce();
+  });
+
+  it("does not put back a deleted file when an earlier read completes", async () => {
+    mocks.find.mockResolvedValue([other]);
+    await mocks.controller.refreshHandler?.(run.token);
+    const root = mocks.roots.get(other.toString());
+    let resume!: (value: typeof closed) => void;
+    mocks.read.mockReturnValueOnce(
+      new Promise<typeof closed>((resolve) => {
+        resume = resolve;
+      })
+    );
+    const loading = mocks.controller.resolveHandler?.(root);
+    mocks.deleteFile.mock.calls.at(-1)?.[0](other);
+    resume(closed);
+    await loading;
+    expect(mocks.roots.has(other.toString())).toBe(false);
+    expect(items.size).toBe(2);
+  });
 
   it.each([0, 1])(
     "debug profile uses the actual exit code %i and only supports zero-argument tests",
