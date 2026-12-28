@@ -111,6 +111,12 @@ func (a *Adapter) runProgram() {
 	}
 	thread.Load = a.makeLoader(filepath.Dir(launch.Program), launch.NoDebug)
 	if !launch.NoDebug {
+		thread.OnFunctionEnter = func(fn *starlark.Function) {
+			a.onFunctionEnter(thread, fn)
+		}
+		thread.OnFunctionExit = func(fn *starlark.Function, _ starlark.Value) {
+			a.onFunctionExit(thread, fn)
+		}
 		thread.OnExec = func(fn *starlark.Function, pc uint32) {
 			a.onExec(thread, fn, pc)
 		}
@@ -265,9 +271,9 @@ func (a *Adapter) makeLoader(baseDir string, noDebug bool) func(*starlark.Thread
 				callerDir = filepath.Dir(callerFile)
 			}
 		}
-		target := module
+		target := strings.TrimPrefix(module, ":")
 		if !filepath.IsAbs(target) {
-			target = filepath.Join(callerDir, module)
+			target = filepath.Join(callerDir, target)
 		}
 		target = canonicalPath(target)
 
@@ -306,6 +312,11 @@ func (a *Adapter) execInstrumented(thread *starlark.Thread, serverPath string, n
 		return nil, err
 	}
 
+	a.mu.Lock()
+	if !containsString(a.loadedPaths, serverPath) {
+		a.loadedPaths = append(a.loadedPaths, serverPath)
+		sort.Strings(a.loadedPaths)
+	}
 	if !noDebug {
 		lineSet := make(map[int]struct{})
 		for _, pos := range prog.StatementPositions() {
@@ -316,15 +327,9 @@ func (a *Adapter) execInstrumented(thread *starlark.Thread, serverPath string, n
 			lines = append(lines, ln)
 		}
 		sort.Ints(lines)
-
-		a.mu.Lock()
 		a.stmtLines[serverPath] = lines
-		if !containsString(a.loadedPaths, serverPath) {
-			a.loadedPaths = append(a.loadedPaths, serverPath)
-			sort.Strings(a.loadedPaths)
-		}
-		a.mu.Unlock()
 	}
+	a.mu.Unlock()
 
 	return prog.Init(thread, pre)
 }
@@ -363,12 +368,74 @@ func (a *Adapter) makeBreakpointBuiltin() *starlark.Builtin {
 	})
 }
 
+func (a *Adapter) wrapAssertModule(mod *starlarkstruct.Module) *starlarkstruct.Module {
+	members := make(starlark.StringDict, len(mod.Members))
+	for name, val := range mod.Members {
+		builtin, ok := val.(*starlark.Builtin)
+		if !ok {
+			members[name] = val
+			continue
+		}
+		memberName := name
+		inner := builtin
+		members[memberName] = starlark.NewBuiltin(inner.Name(), func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			var (
+				res starlark.Value
+				err error
+			)
+			if memberName == "fails" {
+				res, err = func() (starlark.Value, error) {
+					a.inAssertFails.Add(1)
+					defer a.inAssertFails.Add(-1)
+					return inner.CallInternal(thread, args, kwargs)
+				}()
+			} else {
+				res, err = inner.CallInternal(thread, args, kwargs)
+			}
+			if err != nil && thread == a.activeThread() && a.inAssertFails.Load() == 0 && a.breakOnAssertion.Load() {
+				a.mu.Lock()
+				skip := a.launch.NoDebug || a.terminated
+				a.mu.Unlock()
+				if !skip {
+					var pos syntax.Position
+					if thread.CallStackDepth() > 1 {
+						pos = thread.DebugFrame(1).Position()
+					}
+					a.pauseLoopDetail(thread, pos, "exception", "Assertion failed", err.Error(), 1, &exceptionState{
+						id:          inner.Name(),
+						description: err.Error(),
+					})
+				}
+			}
+			return res, err
+		})
+	}
+	return &starlarkstruct.Module{
+		Name:    mod.Name,
+		Members: members,
+	}
+}
+
+func (a *Adapter) onFunctionEnter(thread *starlark.Thread, fn *starlark.Function) {
+	if a.isTerminated() || fn == nil || fn.Name() == "<toplevel>" || !a.hasFnBPs.Load() {
+		return
+	}
+	a.pendingFnEntries[thread.CallStackDepth()] = fn
+}
+
+func (a *Adapter) onFunctionExit(thread *starlark.Thread, _ *starlark.Function) {
+	delete(a.pendingFnEntries, thread.CallStackDepth())
+}
+
 func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint32) {
 	if a.isTerminated() {
 		return
 	}
-	// Fast path: skip lookup unless pause, stepping, or breakpoints exist.
-	if !a.pauseReq.Load() && !a.stepping.Load() && !a.hasBPs.Load() {
+	// Fast path: skip lookup unless pause, stepping, breakpoints, or pending
+	// function-entry markers exist (pending markers must still be consumed at
+	// the first statement even if function breakpoints were just cleared).
+	hasPendingEntry := len(a.pendingFnEntries) > 0
+	if !hasPendingEntry && !a.pauseReq.Load() && !a.stepping.Load() && !a.hasBPs.Load() && !a.hasFnBPs.Load() {
 		return
 	}
 
@@ -406,6 +473,24 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 		}
 	}
 
+	fnBPHit := false
+	depth := thread.CallStackDepth()
+	if pendingFn, exists := a.pendingFnEntries[depth]; exists && pendingFn == fn {
+		delete(a.pendingFnEntries, depth)
+		if a.hasFnBPs.Load() {
+			a.mu.Lock()
+			fnBPs := make([]*functionBreakpoint, len(a.fnBreakpoints))
+			copy(fnBPs, a.fnBreakpoints)
+			a.mu.Unlock()
+
+			for _, fbp := range fnBPs {
+				if matchesFunctionBreakpoint(fbp, fn) && a.shouldTriggerFunctionBreakpoint(thread, fbp) {
+					fnBPHit = true
+				}
+			}
+		}
+	}
+
 	var reason string
 	if a.pauseReq.Swap(false) {
 		reason = "pause"
@@ -418,7 +503,6 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 		configuredReason := a.stopReason
 		a.mu.Unlock()
 
-		depth := thread.CallStackDepth()
 		hitStep := false
 		switch mode {
 		case stepIn:
@@ -440,10 +524,49 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 	if bpHit && reason == "" {
 		reason = "breakpoint"
 	}
+	if fnBPHit && reason == "" {
+		reason = "function breakpoint"
+	}
 
 	if reason != "" && !a.isTerminated() {
 		a.pauseLoop(thread, pos, reason, 0)
 	}
+}
+
+func matchesFunctionBreakpoint(bp *functionBreakpoint, fn *starlark.Function) bool {
+	if bp.name != fn.Name() {
+		return false
+	}
+	if bp.fileFilter == "" {
+		return true
+	}
+	return filepath.Base(fn.Position().Filename()) == bp.fileFilter
+}
+
+func (a *Adapter) shouldTriggerFunctionBreakpoint(thread *starlark.Thread, bp *functionBreakpoint) bool {
+	if bp.condition != "" {
+		val, err := a.evalInFrame(thread, 0, bp.condition)
+		if err != nil {
+			a.mu.Lock()
+			sess := a.sess
+			a.mu.Unlock()
+			if sess != nil {
+				_ = sess.SendOutput("console", fmt.Sprintf("function breakpoint condition error (%q): %v\n", bp.condition, err))
+			}
+			return true
+		}
+		if !bool(val.Truth()) {
+			return false
+		}
+	}
+
+	a.mu.Lock()
+	bp.hits++
+	hits := bp.hits
+	hc := bp.hitCond
+	a.mu.Unlock()
+
+	return hc.matches(hits)
 }
 
 func (a *Adapter) shouldTriggerBreakpoint(thread *starlark.Thread, bp *lineBreakpoint) bool {
@@ -561,6 +684,10 @@ func findBalancedBrace(s string, start int) int {
 }
 
 func (a *Adapter) pauseLoop(thread *starlark.Thread, pos syntax.Position, reason string, frameSkip int) {
+	a.pauseLoopDetail(thread, pos, reason, "", "", frameSkip, nil)
+}
+
+func (a *Adapter) pauseLoopDetail(thread *starlark.Thread, pos syntax.Position, reason, description, text string, frameSkip int, exc *exceptionState) {
 	ps := &pauseState{
 		cmdCh: make(chan evalCmd),
 		done:  make(chan struct{}),
@@ -576,12 +703,15 @@ func (a *Adapter) pauseLoop(thread *starlark.Thread, pos syntax.Position, reason
 	a.stopReason = ""
 	a.stepping.Store(false)
 	a.activePause = ps
+	a.lastException = exc
 	sess := a.sess
 	a.mu.Unlock()
 
 	if sess != nil {
 		_ = sess.SendStopped(dap.StoppedEventBody{
 			Reason:            reason,
+			Description:       description,
+			Text:              text,
 			ThreadId:          mainThreadID,
 			AllThreadsStopped: true,
 		})
@@ -598,6 +728,7 @@ func (a *Adapter) pauseLoop(thread *starlark.Thread, pos syntax.Position, reason
 		if act.terminate {
 			a.mu.Lock()
 			a.activePause = nil
+			a.lastException = nil
 			a.mu.Unlock()
 			close(ps.done)
 			return
@@ -605,6 +736,7 @@ func (a *Adapter) pauseLoop(thread *starlark.Thread, pos syntax.Position, reason
 		if act.resume {
 			a.mu.Lock()
 			a.activePause = nil
+			a.lastException = nil
 			a.stepMode = act.step
 			a.stepDepth = act.stepDepth
 			a.stopReason = ""
