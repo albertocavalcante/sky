@@ -64,8 +64,18 @@ func (s Source) Load(load func(path string) (*skyconfig.Config, error)) (*linter
 		Enable:           project.Lint.Enable,
 		Disable:          project.Lint.Disable,
 		WarningsAsErrors: project.Lint.WarningsAsErrors,
+		Rules:            ruleOverrides(project.Lint),
 		Policies:         policies(project.Lint),
 	}, nil
+}
+
+// ruleOverrides turns the settings of single rules into what the linter applies.
+func ruleOverrides(config skyconfig.LintConfig) map[string]linter.RuleConfigOverride {
+	out := make(map[string]linter.RuleConfigOverride, len(config.Rules))
+	for name, rule := range config.Rules {
+		out[name] = linter.RuleConfigOverride{Severity: rule.Severity}
+	}
+	return out
 }
 
 // severities are the values that skyconfig accepts for a policy.

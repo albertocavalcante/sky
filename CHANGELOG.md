@@ -11,6 +11,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **`sky.toml` and `config.sky`** set the severity of one lint rule with
+  `[lint.rules.NAME]`.
 - **skylint** and **skyls** apply a project's own rules from `sky.toml`:
   `[[lint.ban]]` forbids a call or a load, and `[[lint.require]]` asks calls
   for keyword arguments. No project code runs.

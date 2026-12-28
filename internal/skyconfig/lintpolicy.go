@@ -3,6 +3,7 @@ package skyconfig
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -83,6 +84,25 @@ func isDigit(c byte) bool { return '0' <= c && c <= '9' }
 
 func isNameByte(c byte) bool { return isLower(c) || 'A' <= c && c <= 'Z' || isDigit(c) || c == '_' }
 
+// severities are the values of every severity setting.
+var severities = []string{"error", "warning", "info", "hint"}
+
+// LintRule is the settings of one rule.
+type LintRule struct {
+	Severity string `json:"severity" toml:"severity"`
+}
+
+// ValidateRules checks the settings of single rules. The linter checks that the
+// rules exist.
+func (c LintConfig) ValidateRules() error {
+	for _, name := range slices.Sorted(maps.Keys(c.Rules)) {
+		if severity := c.Rules[name].Severity; !slices.Contains(severities, severity) {
+			return fmt.Errorf("lint.rules.%q: severity %q must be one of %s", name, severity, strings.Join(severities, ", "))
+		}
+	}
+	return nil
+}
+
 // ValidatePolicies reports every ban and requirement that could not be applied
 // as written.
 func (c LintConfig) ValidatePolicies() error {
@@ -109,7 +129,7 @@ func (c LintConfig) ValidatePolicies() error {
 		case call != "" && !isCallPattern(call):
 			problem(`call must be a name or a dotted name, with * as a wildcard`)
 		}
-		if severity != "" && !slices.Contains([]string{"error", "warning", "info", "hint"}, severity) {
+		if severity != "" && !slices.Contains(severities, severity) {
 			problem("severity must be error, warning, info or hint")
 		}
 		return problem

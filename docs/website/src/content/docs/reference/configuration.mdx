@@ -429,6 +429,18 @@ These keys configure skylint when no `.skylint.json` is selected.
 | `disable`            | list | `[]`    | Rules or patterns to disable  |
 | `warnings_as_errors` | bool | `false` | Treat warnings as errors      |
 
+`[lint.rules.NAME]` sets how one rule reports. Its only key is `severity`:
+`"error"`, `"warning"`, `"info"` or `"hint"`. It does not turn a rule on.
+Quote the name of a ban or requirement.
+
+```toml
+[lint.rules.print]
+severity = "error"
+
+[lint.rules."acme/no-genrule"]
+severity = "hint"
+```
+
 `[[lint.ban]]` and `[[lint.require]]` state a project's own rules. See
 [Project bans and required arguments](/sky/tools/skylint/#project-bans-and-required-arguments).
 
