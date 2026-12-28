@@ -349,6 +349,36 @@ func TestLoadedFileIsParsedOnce(t *testing.T) {
 	checkLoadedCall(t, s, path, call, "foo(other)", 0)
 }
 
+func TestCallLookupLikeAScanOfTheWholeText(t *testing.T) {
+	for name, source := range map[string]string{
+		"complete":   snapshotSource,
+		"joined":     joinedSource,
+		"incomplete": "f(1)\ng(a, [\nh(b, c = 1)\n)\nk(2)\n",
+		"unmatched":  "f(1))\n]\ng(a, b)\n",
+		"continued":  "f \\\n  (a, 1)\nx = a. \\\r\n  g(1)\r\n",
+		"strings":    "x = \"\"\"f(\n\"\"\"\ny = 'open(\ng('a', \"(\")\n# f( \\\nh(1)\nz = '\\\n('\nk(1)",
+		"receivers":  "a.b(1)\n.c(2)\n(d)(3)\nx[0].e(4)\n",
+	} {
+		doc := &Document{Content: source}
+		for offset := -1; offset <= len(source)+1; offset++ {
+			if got, want := doc.callContextAt(offset), callContextAt(source, offset); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: call at %d = %+v, want %+v", name, offset, got, want)
+			}
+			if offset < 0 || offset > len(source) {
+				continue
+			}
+			at, inside := doc.triviaAt(offset)
+			if wantAt, want := completionTriviaAt(source, offset); at != wantAt || inside != want {
+				t.Errorf("%s: trivia at %d = %d, %v, want %d, %v", name, offset, at, inside, wantAt, want)
+			}
+		}
+	}
+	doc := &Document{Content: benchSource(2)}
+	if start := doc.scanStart(len(doc.Content)); start < len(doc.Content)-100 {
+		t.Errorf("a scan starts %d bytes before the end", len(doc.Content)-start)
+	}
+}
+
 // A later request must not read the whole file again. The number of allocations
 // shows that without a clock.
 func TestWarmRequestsDoNotDependOnFileSize(t *testing.T) {

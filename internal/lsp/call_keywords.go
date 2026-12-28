@@ -16,7 +16,7 @@ import (
 func (s *Server) callKeywords(snap *definitionSnapshot, line, offset int, prefix string, modules []builtins.TypeDef) ([]protocol.CompletionItem, error) {
 	doc := snap.caller
 	text := doc.Content
-	call := callContextAt(text, offset)
+	call := doc.callContextAt(offset)
 	if call == nil || call.HasReceiver {
 		return nil, nil
 	}

@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/albertocavalcante/starlark-cst-go/ast"
@@ -30,6 +31,7 @@ type Document struct {
 	docs   memo[documentDocsKey, documentDocs]
 	lines  lazy[*lineIndex]
 	syntax lazy[documentSyntax]
+	starts lazy[[]int]
 
 	modelMu sync.Mutex
 	model   *hir.Model
@@ -178,6 +180,71 @@ func (d *Document) moduleDocs(path string, types builtins.TypeSyntax) (*docgen.M
 		return documentDocs{module, err}
 	})
 	return docs.module, docs.err
+}
+
+// scanStart returns the last place before offset from which the text can be read
+// as if it began there: a line start outside of any bracket, string and
+// continued line.
+func (d *Document) scanStart(offset int) int {
+	starts := d.starts.get(func() []int { return scanStarts(d.Content) })
+	i, found := slices.BinarySearch(starts, offset)
+	if !found {
+		i--
+	}
+	return starts[max(i, 0)]
+}
+
+func scanStarts(content string) []int {
+	starts := []int{0}
+	var open []byte // closing brackets, as callContextAt matches them
+	for i := 0; i < len(content); {
+		if next, _, trivia := skipCompletionTrivia(content, i, len(content)); trivia {
+			i = next
+			continue
+		}
+		switch ch := content[i]; ch {
+		case '(', '[', '{':
+			open = append(open, closingBracket(ch))
+		case ')', ']', '}':
+			if len(open) > 0 && open[len(open)-1] == ch {
+				open = open[:len(open)-1]
+			}
+		case '\n':
+			if len(open) == 0 && !strings.HasSuffix(strings.TrimSuffix(content[:i], "\r"), "\\") {
+				starts = append(starts, i+1)
+			}
+		}
+		i++
+	}
+	return starts
+}
+
+// callContextAt describes the call around offset.
+func (d *Document) callContextAt(offset int) *callContext {
+	if offset < 0 || offset > len(d.Content) {
+		return nil
+	}
+	start := d.scanStart(offset)
+	call := callContextAt(d.Content[start:], offset-start)
+	if call != nil {
+		call.NameOffset += start
+		if call.Receiver != "" {
+			call.ReceiverOffset += start
+		}
+		call.ArgumentStart += start
+		call.Offset += start
+	}
+	return call
+}
+
+// triviaAt returns the start of the string or comment that offset is in.
+func (d *Document) triviaAt(offset int) (int, bool) {
+	start := d.scanStart(offset)
+	at, inside := completionTriviaAt(d.Content[start:], offset-start)
+	if !inside {
+		return 0, false
+	}
+	return at + start, true
 }
 
 func (d *Document) syntaxTree() documentSyntax {

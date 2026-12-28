@@ -44,7 +44,7 @@ func (s *Server) handleSignatureHelp(ctx context.Context, params json.RawMessage
 	}
 
 	// Find the call context at the cursor position
-	callCtx := findCallContext(doc.Content, int(p.Position.Line), int(p.Position.Character))
+	callCtx := doc.callContextAt(lineCharToOffset(doc.Content, int(p.Position.Line), int(p.Position.Character)))
 	if callCtx == nil {
 		return nil, nil // Not inside a function call
 	}
@@ -568,6 +568,9 @@ func calleeBefore(content string, parenPos int, allowNewline bool) callee {
 		if prevEnd := skipSpaceBefore(content, recvStart, allowNewline); prevEnd > 0 && content[prevEnd-1] == '.' {
 			receiver = "" // a.b.name(: the receiver is a field access
 		}
+	}
+	if receiver == "" {
+		recvStart = 0
 	}
 	return callee{name: name, hasReceiver: true, receiver: receiver, nameStart: start, receiverStart: recvStart}
 }
