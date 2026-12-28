@@ -76,7 +76,7 @@ func TestUnreadableFileKeepsOtherFiles(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &report); err != nil {
 		t.Fatalf("stdout %q: %v", stdout, err)
 	}
-	if code != exitError || report.Files != 2 || report.Errors != 2 || len(report.Dialects) != 2 {
+	if code != exitError || report.Files != 2 || report.Errors != 2 || len(report.Dialects) != 2 || !report.Incomplete || len(report.InputErrors) != 1 || report.InputErrors[0].Path != blocked {
 		t.Errorf("exit %d, report %+v, want 2 files with an error each", code, report)
 	}
 
@@ -132,12 +132,12 @@ func TestOnlyUnreadableFilesHaveNoSummary(t *testing.T) {
 		t.Errorf("JSON: stdout %q, want a report", stdout)
 	}
 
-	// One file that was checked is enough for the summary.
+	// A partial check must not look like a clean run.
 	readable := filepath.Join(t.TempDir(), "b.star")
 	if err := os.WriteFile(readable, []byte("x = 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if stdout := run(blocked, readable); stdout != "Checked 1 file(s), no issues found\n" {
+	if stdout := run(blocked, readable); stdout != "Incomplete check: 1 file checked, 1 input failure\n" {
 		t.Errorf("with a readable file: stdout %q", stdout)
 	}
 }

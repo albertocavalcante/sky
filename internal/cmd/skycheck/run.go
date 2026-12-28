@@ -169,7 +169,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 	sources := map[string][]byte{}
 	result := checker.Result{}
-	var failures []string
+	var failures []inputFailure
 	failed := func(err error) int {
 		cli.Writef(stderr, "skycheck: %v\n", err)
 		return exitError
@@ -218,7 +218,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				return failed(err)
 			}
 			if err != nil {
-				failures = append(failures, err.Error())
+				failures = appendInputFailures(failures, match, err)
 				if formatFlag != "sarif" {
 					cli.Writef(stderr, "skycheck: %v\n", err)
 				}
@@ -239,7 +239,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if len(files) == 0 {
 		if formatFlag == "sarif" {
 			for _, failure := range failures {
-				cli.Writef(stderr, "skycheck: %s\n", failure)
+				cli.Writef(stderr, "skycheck: %s\n", failure.Message)
 			}
 			cli.Writeln(stderr, "skycheck: no files to check; SARIF report not written")
 			return exitError
@@ -251,7 +251,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		// Empty output is not valid JSON.
 		code := exitOK
 		if jsonFlag {
-			code = outputJSON(stdout, result, []classifier.FileDialect{})
+			code = outputJSON(stdout, result, []classifier.FileDialect{}, failures)
 		}
 		if len(failures) > 0 {
 			return exitError
@@ -274,7 +274,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if err != nil {
 			// The findings of the other files are still worth reporting.
 			err = fmt.Errorf("%s: %w", path, err)
-			failures = append(failures, err.Error())
+			failures = append(failures, inputFailure{path, err.Error()})
 			if formatFlag != "sarif" {
 				cli.Writef(stderr, "skycheck: %v\n", err)
 			}
@@ -295,7 +295,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		diags, err := checkFile(path, src)
 		if err != nil {
 			if formatFlag == "sarif" {
-				failures = append(failures, err.Error())
+				failures = append(failures, inputFailure{path, err.Error()})
 				continue
 			}
 			return failed(err)
@@ -314,7 +314,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if formatFlag == "sarif" {
 			for _, d := range diags {
 				if d.Code == "parse-error" {
-					failures = append(failures, fmt.Sprintf("%s: %s", path, d.Message))
+					failures = append(failures, inputFailure{path, fmt.Sprintf("%s: %s", path, d.Message)})
 				}
 			}
 		}
@@ -361,7 +361,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if formatFlag == "sarif" {
 		if len(failures) > 0 {
 			for _, failure := range failures {
-				cli.Writef(stderr, "skycheck: %s\n", failure)
+				cli.Writef(stderr, "skycheck: %s\n", failure.Message)
 			}
 			cli.Writeln(stderr, "skycheck: incomplete scan; SARIF report not written")
 			return exitError
@@ -370,10 +370,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 	var code int
 	if jsonFlag {
-		code = outputJSON(stdout, result, fileDialects)
+		code = outputJSON(stdout, result, fileDialects, failures)
 	} else if result.FileCount > 0 {
 		// Without a checked file, "no issues found" would hide the read errors.
-		code = outputText(stdout, result)
+		code = outputText(stdout, result, len(failures))
 	}
 	if len(failures) > 0 {
 		return exitError
@@ -381,7 +381,26 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	return code
 }
 
-func outputText(w io.Writer, result checker.Result) int {
+type inputFailure struct {
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+
+// A directory walk can return several independent failures for one root.
+func appendInputFailures(dst []inputFailure, root string, err error) []inputFailure {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, child := range joined.Unwrap() {
+			dst = appendInputFailures(dst, root, child)
+		}
+		return dst
+	}
+	if e, ok := err.(*os.PathError); ok {
+		root = e.Path
+	}
+	return append(dst, inputFailure{root, err.Error()})
+}
+
+func outputText(w io.Writer, result checker.Result, failures int) int {
 	// Group by file
 	byFile := make(map[string][]checker.Diagnostic)
 	for _, d := range result.Diagnostics {
@@ -406,8 +425,19 @@ func outputText(w io.Writer, result checker.Result) int {
 	if errors > 0 || warnings > 0 {
 		cli.Writef(w, "Found %d error(s) and %d warning(s) in %d file(s)\n",
 			errors, warnings, result.FileCount)
-	} else {
+	} else if failures == 0 {
 		cli.Writef(w, "Checked %d file(s), no issues found\n", result.FileCount)
+	}
+
+	if failures > 0 {
+		files, inputs := "files", "input failures"
+		if result.FileCount == 1 {
+			files = "file"
+		}
+		if failures == 1 {
+			inputs = "input failure"
+		}
+		cli.Writef(w, "Incomplete check: %d %s checked, %d %s\n", result.FileCount, files, failures, inputs)
 	}
 
 	// Return code
@@ -421,6 +451,8 @@ func outputText(w io.Writer, result checker.Result) int {
 }
 
 type jsonOutput struct {
+	Incomplete  bool             `json:"incomplete,omitempty"`
+	InputErrors []inputFailure   `json:"input_errors,omitempty"`
 	Files       int              `json:"files"`
 	Errors      int              `json:"errors"`
 	Warnings    int              `json:"warnings"`
@@ -438,8 +470,10 @@ type jsonDiagnostic struct {
 	Message  string `json:"message"`
 }
 
-func outputJSON(w io.Writer, result checker.Result, dialects []classifier.FileDialect) int {
+func outputJSON(w io.Writer, result checker.Result, dialects []classifier.FileDialect, failures []inputFailure) int {
 	out := jsonOutput{
+		Incomplete:  len(failures) > 0,
+		InputErrors: failures,
 		Files:       result.FileCount,
 		Errors:      result.ErrorCount(),
 		Warnings:    result.WarningCount(),
