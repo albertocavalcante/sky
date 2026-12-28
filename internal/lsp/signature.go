@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -797,6 +798,32 @@ func formatSignatureDoc(raw string, params []builtins.Param) string {
 			b.WriteString("\n")
 		}
 		b.WriteString("**Yields:** " + docgen.EscapeInlineMarkdown(parsed.Yields) + "\n")
+	}
+	if len(parsed.Raises) > 0 || parsed.RaisesText != "" {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("**Raises:**\n")
+		if parsed.RaisesText != "" {
+			b.WriteString(docgen.EscapeMarkdown(parsed.RaisesText) + "\n")
+		}
+		for _, name := range slices.Sorted(maps.Keys(parsed.Raises)) {
+			b.WriteString("- " + mdfence.Code(name) + ": " + docgen.EscapeInlineMarkdown(parsed.Raises[name]) + "\n")
+		}
+	}
+	for _, section := range []struct{ name, text string }{
+		{"Note", parsed.Note},
+		{"Warning", parsed.Warning},
+		{"Todo", parsed.Todo},
+		{"See Also", parsed.SeeAlso},
+		{"Deprecated", parsed.Deprecated},
+	} {
+		if section.text != "" {
+			if b.Len() > 0 {
+				b.WriteString("\n")
+			}
+			b.WriteString("**" + section.name + ":**\n" + docgen.EscapeMarkdown(section.text) + "\n")
+		}
 	}
 	if parsed.Example != "" {
 		if b.Len() > 0 {

@@ -751,3 +751,18 @@ func TestSignatureHelpDocstringRenderedAsEscapedMarkdown(t *testing.T) {
 		t.Errorf("expected formatted Args list in signature doc:\n%s", mc.Value)
 	}
 }
+
+func TestSignatureHelpPreservesAdditionalDocstringSections(t *testing.T) {
+	raw := "Summary.\n\nRaises:\n  Further <details>.\n  ValueError: Invalid <input>.\n\nNote:\n  Note <value>.\n\nWarning:\n  Warning <value>.\n\nTodo:\n  Todo <value>.\n\nSee Also:\n  See <value>.\n\nDeprecated:\n  Use <replacement>.\n"
+	got := formatSignatureDoc(raw, nil)
+	for _, want := range []string{
+		"**Raises:**", "Further &lt;details>", "`ValueError`: Invalid &lt;input>",
+		"**Note:**", "Note &lt;value>", "**Warning:**", "Warning &lt;value>",
+		"**Todo:**", "Todo &lt;value>", "**See Also:**", "See &lt;value>",
+		"**Deprecated:**", "Use &lt;replacement>",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("signature doc missing %q:\n%s", want, got)
+		}
+	}
+}
