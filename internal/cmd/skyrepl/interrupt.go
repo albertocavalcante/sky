@@ -1,8 +1,10 @@
 package skyrepl
 
 import (
+	"os"
 	"slices"
 	"sync"
+	"time"
 
 	"go.starlark.net/starlark"
 )
@@ -53,5 +55,24 @@ func (i *interrupts) reset() {
 	i.interrupted = false
 	for _, thread := range i.threads {
 		thread.Uncancel()
+	}
+}
+
+// handleInterrupts interrupts running for each signal until done is closed. Two
+// signals within half a second also call exit.
+func handleInterrupts(signals <-chan os.Signal, done <-chan struct{}, running *interrupts, exit func()) {
+	var last time.Time
+	for {
+		select {
+		case <-done:
+			return
+		case <-signals:
+			now := time.Now()
+			if now.Sub(last) < 500*time.Millisecond {
+				exit()
+			}
+			last = now
+			running.interrupt()
+		}
 	}
 }

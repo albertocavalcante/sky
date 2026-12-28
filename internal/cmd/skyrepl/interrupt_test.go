@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
@@ -81,5 +83,70 @@ func TestLoadStartedAfterInterruptStops(t *testing.T) {
 	running.reset()
 	if _, err := loader(&starlark.Thread{}, path); err != nil {
 		t.Fatalf("load after reset: %v", err)
+	}
+}
+
+func TestSignalStopsRunningModule(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "endless.star")
+	if err := os.WriteFile(path, []byte("started()\nwhile True:\n    pass\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	signals, done := make(chan os.Signal, 1), make(chan struct{})
+	defer close(done)
+	running := &interrupts{}
+	go handleInterrupts(signals, done, running, func() { t.Error("one signal asked to exit") })
+
+	modules := starlark.StringDict{"started": starlark.NewBuiltin("started",
+		func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+			signals <- os.Interrupt
+			return starlark.None, nil
+		})}
+	opts := &syntax.FileOptions{While: true, TopLevelControl: true}
+	_, err := makeLoader(t.Context(), opts, modules, running)(&starlark.Thread{}, path)
+	if err == nil || !strings.Contains(err.Error(), "interrupted") {
+		t.Errorf("error = %v, want it to say interrupted", err)
+	}
+}
+
+func TestSecondQuickSignalExits(t *testing.T) {
+	for _, test := range []struct {
+		pause time.Duration
+		want  int
+	}{{100 * time.Millisecond, 1}, {time.Second, 0}} {
+		synctest.Test(t, func(t *testing.T) {
+			signals, done := make(chan os.Signal), make(chan struct{})
+			exits := 0
+			go handleInterrupts(signals, done, &interrupts{}, func() { exits++ })
+			signals <- os.Interrupt
+			time.Sleep(test.pause)
+			signals <- os.Interrupt
+			synctest.Wait()
+			close(done)
+			if exits != test.want {
+				t.Errorf("exits = %d after a pause of %v, want %d", exits, test.pause, test.want)
+			}
+		})
+	}
+}
+
+func TestFailedModuleRunsOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bad.star")
+	if err := os.WriteFile(path, []byte("ran()\nfail(\"bad\")\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	modules := starlark.StringDict{"ran": starlark.NewBuiltin("ran",
+		func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+			runs++
+			return starlark.None, nil
+		})}
+	loader := makeLoader(t.Context(), &syntax.FileOptions{}, modules, &interrupts{})
+	for range 2 {
+		if _, err := loader(&starlark.Thread{}, path); err == nil {
+			t.Fatal("load succeeded, want an error")
+		}
+	}
+	if runs != 1 {
+		t.Errorf("the module ran %d times, want 1", runs)
 	}
 }

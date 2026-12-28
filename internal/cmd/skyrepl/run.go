@@ -238,21 +238,10 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	}()
 	go func() {
 		defer close(signalExited)
-		var last gosystime.Time
-		for {
-			select {
-			case <-signalDone:
-				return
-			case <-sigChan:
-				now := gosystime.Now()
-				if now.Sub(last) < 500*gosystime.Millisecond {
-					exitRequested.Store(true)
-					closeTerminal()
-				}
-				last = now
-				running.interrupt()
-			}
-		}
+		handleInterrupts(sigChan, signalDone, running, func() {
+			exitRequested.Store(true)
+			closeTerminal()
+		})
 	}()
 
 	var lastReadInterrupt gosystime.Time
