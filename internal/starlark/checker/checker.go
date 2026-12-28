@@ -23,7 +23,6 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/fstring"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 
-	"github.com/albertocavalcante/sky/internal/starlark/sortutil"
 	"go.starlark.net/resolve"
 	"go.starlark.net/syntax"
 )
@@ -285,10 +284,7 @@ func (c *Checker) withTab(diagnostics []Diagnostic, filename string, src []byte,
 		Pos: pos, End: pos, Severity: SeverityError, Code: "rejected-syntax",
 		Message: "tabs are not allowed in " + cmp.Or(c.opts.Files, "this file") + ", not even in strings and comments",
 	}}, diagnostics...)
-	sortutil.ByLineColumn(diagnostics,
-		func(d Diagnostic) int { return int(d.Pos.Line) },
-		func(d Diagnostic) int { return int(d.Pos.Col) },
-	)
+	slices.SortFunc(diagnostics, compareDiagnosticPos)
 	return diagnostics
 }
 
@@ -442,12 +438,16 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 	}
 
 	// Sort diagnostics by position
-	sortutil.ByLineColumn(diagnostics,
-		func(d Diagnostic) int { return int(d.Pos.Line) },
-		func(d Diagnostic) int { return int(d.Pos.Col) },
-	)
+	slices.SortFunc(diagnostics, compareDiagnosticPos)
 
 	return diagnostics, nil
+}
+
+func compareDiagnosticPos(a, b Diagnostic) int {
+	return cmp.Or(
+		cmp.Compare(a.Pos.Line, b.Pos.Line),
+		cmp.Compare(a.Pos.Col, b.Pos.Col),
+	)
 }
 
 // ignoredNames returns the positions of the names in types that the host does not

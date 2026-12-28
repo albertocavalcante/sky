@@ -23,7 +23,6 @@ go_library(
         "//internal/starlark/classifier",
         "//internal/starlark/filekind",
         "//internal/starlark/parsecompat",
-        "//internal/starlark/sortutil",
         "//internal/starlark/source",
         "//internal/starlark/validator",
         "@com_github_bazel_contrib_buildtools_v10//build",
