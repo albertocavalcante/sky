@@ -1,0 +1,55 @@
+name: Check Buildtools Release
+
+# Alerts when bazel-contrib/buildtools publishes a newer release than go.mod,
+# including major version bumps (e.g. v10 -> v11) that Go module tools do not
+# surface automatically because the major version is encoded in the module path.
+
+on:
+  schedule:
+    - cron: '0 14 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/check-buildtools-release.yml'
+      - '.github/scripts/check-buildtools-release.sh'
+      - '.github/scripts/test-check-buildtools-release.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  self-test:
+    name: Test buildtools release checker
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Run checker self-tests
+        run: bash .github/scripts/test-check-buildtools-release.sh
+
+  check-release:
+    name: Check upstream buildtools release
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Compare go.mod against latest bazel-contrib/buildtools release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/check-buildtools-release.sh
