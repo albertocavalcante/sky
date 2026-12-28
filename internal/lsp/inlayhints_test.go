@@ -172,7 +172,7 @@ items = range(10)
 	}{
 		{0, ": int"},
 		{1, ": str"},
-		{2, ": list[int]"},
+		{2, ": range"},
 	}
 
 	if len(hints) != len(expected) {

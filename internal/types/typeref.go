@@ -415,6 +415,10 @@ func Tuple(elems ...TypeRef) TypeRef {
 	return &NamedType{Name: "tuple", Args: elems}
 }
 
+// Range creates the type of a range() result: an immutable sequence of ints,
+// distinct from list[int].
+func Range() TypeRef { return &NamedType{Name: "range"} }
+
 // Union type constructors.
 
 // Union creates a union of multiple types.
@@ -559,6 +563,7 @@ func IsCollection(t TypeRef) bool {
 
 // ElementType returns the element type for collections.
 // For list[T] and set[T], returns T.
+// For range, returns int.
 // For dict[K,V], returns V (the value type).
 // For tuple, returns Unknown (heterogeneous).
 // For non-collections, returns nil.
@@ -573,6 +578,8 @@ func ElementType(t TypeRef) TypeRef {
 			return n.Args[0]
 		}
 		return Unknown()
+	case "range":
+		return Int()
 	case "dict":
 		if len(n.Args) > 1 {
 			return n.Args[1]

@@ -506,8 +506,8 @@ func (s *Scope) inferIndex(e *build.IndexExpr) TypeRef {
 		return Str()
 	}
 
-	// List indexing returns element type
-	if elemType := ElementType(baseType); isListType(baseType) && elemType != nil {
+	// List and range indexing return the element type
+	if elemType := ElementType(baseType); (isListType(baseType) || isRangeType(baseType)) && elemType != nil {
 		return elemType
 	}
 
@@ -540,7 +540,7 @@ func (s *Scope) inferSlice(e *build.SliceExpr) TypeRef {
 	if isStringType(baseType) {
 		return Str()
 	}
-	if isListType(baseType) {
+	if isListType(baseType) || isRangeType(baseType) {
 		return baseType
 	}
 	if named, ok := baseType.(*NamedType); ok && named.Name == "tuple" {
@@ -615,6 +615,13 @@ func isNumericType(t TypeRef) bool {
 func isListType(t TypeRef) bool {
 	if named, ok := t.(*NamedType); ok {
 		return named.Name == "list"
+	}
+	return false
+}
+
+func isRangeType(t TypeRef) bool {
+	if named, ok := t.(*NamedType); ok {
+		return named.Name == "range"
 	}
 	return false
 }
