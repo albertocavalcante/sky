@@ -436,6 +436,39 @@ func TestCompletion_ParametersInUnfinishedCode(t *testing.T) {
 	}
 }
 
+func TestCompletionLocals(t *testing.T) {
+	for _, tc := range []struct{ name, text, want string }{
+		{"assigned", "def f():\n    cup_a, (cup_b, _) = g()\n    return cu|", "cup_a:variable cup_b:variable"},
+		{"empty prefix", "def f():\n    cup = 1\n    g(|)", "cup:variable"},
+		{"loop", "def f(xs):\n    for cup in xs:\n        cu|", "cup:variable"},
+		{"nested def", "def f():\n    def cup_of(): pass\n    cu|", "cup_of:function"},
+		{"outer function", "def f():\n    cup = 1\n    def g():\n        return cu|", "cup:variable"},
+		{"comprehension", "x = [cu| for cup in y]", "cup:variable"},
+		{"comprehension source", "def f():\n    cup = 1\n    return [1 for cup_b in cu|]", "cup:variable"},
+		{"after a comprehension", "x = [cup for cup in y]\nz = cu|", ""},
+		{"another function", "def f():\n    cup = 1\ndef g():\n    cu|", ""},
+		{"local over global", "cup = f\ndef g():\n    def cup(): pass\n    return cu|", "cup:function"},
+		{"parameter over outer local", "def f():\n    cup = 1\n    return lambda cup: cu|", "cup:parameter"},
+		{"reassigned parameter", "def f(cup):\n    cup = 1\n    cu|", "cup:parameter"},
+		{"name being typed", "def f():\n    cup|", ""},
+		{"name being bound", "def f():\n    cu| = 1", ""},
+		{"new parameter", "def f():\n    cup = 1\n    return lambda cu|: 1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before, after, _ := strings.Cut(tc.text, "|")
+			var got []string
+			for _, item := range completeAt(t, NewServer(nil), "file:///x.star", before+after, before) {
+				if strings.HasPrefix(item.Label, "cu") {
+					got = append(got, item.Label+":"+item.Detail)
+				}
+			}
+			if s := strings.Join(got, " "); s != tc.want {
+				t.Errorf("got %q, want %q", s, tc.want)
+			}
+		})
+	}
+}
+
 func TestCompletion_TopLevelSymbolsInUnfinishedCode(t *testing.T) {
 	got := labels(complete(t, NewServer(nil), "file:///test.star", "my_variable = 42\nif my_"))
 	if !slices.Equal(got, []string{"my_variable"}) {
