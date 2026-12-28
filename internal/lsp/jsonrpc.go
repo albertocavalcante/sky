@@ -530,7 +530,7 @@ func decodeRequest(body []byte) (*Request, error) {
 	if err := json.Unmarshal(body, &raw); err != nil {
 		var typeErr *json.UnmarshalTypeError
 		if errors.As(err, &typeErr) {
-			return bad(CodeInvalidRequest, err) // valid JSON, but not an object
+			return bad(CodeInvalidRequest, fmt.Errorf("invalid request: want an object, got %s", typeErr.Value))
 		}
 		return bad(CodeParseError, err)
 	}

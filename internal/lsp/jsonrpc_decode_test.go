@@ -34,6 +34,7 @@ func TestDecodeRequest(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"m","params":null}`:             `m, id none, params null`,
 		`{"jsonrpc":"2.0","id":1,"result":null}`:                   `response`,
 		`{"jsonrpc":"2.0","id":1,"error":{}}`:                      `response`,
+		`{"id":1,"result":1}`:                                      `response`, // whatever its version
 		// The id of a bad request is returned whenever it can be read.
 		`{"id":1,`:                                 `error -32700, id none`,
 		`[]`:                                       `error -32600, id none`,
