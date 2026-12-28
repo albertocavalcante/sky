@@ -23,12 +23,6 @@ Sky is a pre-release: commands, flags and output can still change.
   `//pkg:name` and the label of a source file, and loads that name the workspace
   by its own name. It does not run Bazel or follow other repositories.
 
-### Changed
-
-- **skyls** keeps what it learns about each version of an open file. In large files,
-  hover, Go to Definition, Find References, signature help and `load()` completion
-  answer much faster after the first request for a version.
-
 ## v0.1.0-rc.3 (2026-12-28)
 
 [Download](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.3) ·
