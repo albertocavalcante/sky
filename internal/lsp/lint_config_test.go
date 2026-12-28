@@ -452,3 +452,15 @@ func TestLintConfigChecksDoNotRun(t *testing.T) {
 		t.Errorf("after an edit: messages = %q, want one", got)
 	}
 }
+
+// A check that is off is no reason to tell the user anything.
+func TestLintConfigChecksThatAreOff(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "sky.toml", "[lint]\ndisable = [\"check\"]\n[[lint.check]]\nid = \"acme/x\"\nfile = \"x.star\"\nfunction = \"f\"\n")
+	s, out := publishRecorder(t)
+	editorRules(t, s, filepath.Join(base, "a.bzl"))
+	if got := messages(t, out); len(got) != 0 {
+		t.Errorf("messages = %q, want none", got)
+	}
+}

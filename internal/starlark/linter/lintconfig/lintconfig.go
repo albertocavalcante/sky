@@ -143,7 +143,7 @@ func Shadowed(dir string) string {
 
 // policyWords finds a ban, requirement or check in the text of either format.
 // A list tells checks from the [check] table of skycheck.
-var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require|check)\b|["'](ban|require)["']|(?m:^\s*(ban|require)\s*=)|["']check["']\s*:\s*\[|(?m:^\s*check\s*=\s*\[)`)
+var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require|check)\b|["'](ban|require)["']|(?m:^\s*(ban|require)\s*=)|["']check["']\s*[:=]\s*\[|(?m:^\s*check\s*=\s*\[)`)
 
 // MentionsPolicies reports whether the text of a configuration names bans or
 // requirements, for a file that cannot be read without running it or at all.

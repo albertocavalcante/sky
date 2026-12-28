@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -37,15 +38,15 @@ func newLintDrivers(cls classifier.Classifier, host builtins.EnvironmentProvider
 	d := &lintDrivers{classifier: cls, host: host, read: func(source lintconfig.Source) (*linter.Config, error) {
 		return source.Load(skyconfig.LoadStaticConfig)
 	}}
-	defaults, _ := d.build(&linter.Config{})
+	defaults, _, _ := d.build(&linter.Config{})
 	d.configCache = newConfigCache(defaults, lintconfig.Find, func(source lintconfig.Source) (*linter.Driver, error) {
 		config, err := d.read(source)
 		if err != nil {
 			return nil, err
 		}
-		driver, err := d.build(config)
+		driver, checks, err := d.build(config)
 		if err == nil {
-			d.noteUnrun(source.Path, driver, config.Checks)
+			d.noteUnrun(source.Path, driver, checks)
 		}
 		return driver, err
 	}, lintConfigProblem)
@@ -54,12 +55,12 @@ func newLintDrivers(cls classifier.Classifier, host builtins.EnvironmentProvider
 
 // noteUnrun queues a message about the checks of a config, once until their
 // number changes: a config is read again after every edit.
-func (d *lintDrivers) noteUnrun(path string, driver *linter.Driver, checks []linter.Check) {
-	if len(checks) == 0 {
+func (d *lintDrivers) noteUnrun(path string, driver *linter.Driver, checks int) {
+	if checks == 0 {
 		d.told.Delete(path)
 		return
 	}
-	message := fmt.Sprintf("Sky does not run code of a project in the editor, so the %d check(s) of %s do not run here. Run skylint --plugins.", len(checks), path)
+	message := fmt.Sprintf("Sky does not run code of a project in the editor, so the %d check(s) of %s do not run here. Run skylint --plugins.", checks, path)
 	if before, _ := d.told.Swap(path, message); before != message {
 		d.unrun.Store(driver, message)
 	}
@@ -78,24 +79,36 @@ func lintConfigProblem(path string, err error, kept bool) string {
 	return fmt.Sprintf("Sky cannot use the lint configuration %s and uses the default lint rules. %v", path, err)
 }
 
-func (d *lintDrivers) build(config *linter.Config) (*linter.Driver, error) {
+// build returns the linter of a config and how many of its checks are on.
+func (d *lintDrivers) build(config *linter.Config) (*linter.Driver, int, error) {
 	registry := linter.NewRegistry()
 	if err := registry.Register(lintrules.All(d.host)...); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if err := registry.Register(lintrules.Policies(config.Policies, d.host)...); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if err := registry.Register(lintrules.Unrun(config.Checks)...); err != nil {
-		return nil, err
+	unrun := lintrules.Unrun(config.Checks)
+	if err := registry.Register(unrun...); err != nil {
+		return nil, 0, err
 	}
 	if err := config.ApplyToRegistry(registry); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if err := registry.Validate(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return linter.NewDriverWithClassifier(registry, d.classifier), nil
+	enabled, err := registry.EnabledRules()
+	if err != nil {
+		return nil, 0, err
+	}
+	checks := 0
+	for _, rule := range unrun {
+		if slices.Contains(enabled, rule) {
+			checks++
+		}
+	}
+	return linter.NewDriverWithClassifier(registry, d.classifier), checks, nil
 }
 
 // lintDriverFor returns the linter for a document and tells the user about a
