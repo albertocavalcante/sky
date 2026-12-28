@@ -229,8 +229,8 @@ Install the [VS Code extension](editors/code/README.md#installation) (preview)
 and put the separate tools on `PATH`, or set their paths in your user settings.
 Open the folder with [the two tests](#test-an-image-tag-helper) in a trusted workspace.
 
-1. In `image_test.star`, choose [**Run Test** above `test_default_tag`](docs/images/sky-test.png) to run just that test with `skytest`.
-2. In `image.star`, set a breakpoint on [the `return` statement at line 6](docs/images/sky-debug.png). Choose **Debug Test** above the same test using [`skydap`](https://albertocavalcante.github.io/sky/tools/skydap/) from a [snapshot](#try-features-on-main).
+1. In `image_test.star`, click the play button in the gutter beside `test_default_tag` to run just that test with `skytest`.
+2. In `image.star`, set a breakpoint on [the `return` statement at line 6](docs/images/sky-debug.png). Back in `image_test.star`, right-click the gutter icon and choose **Debug Test**, which uses [`skydap`](https://albertocavalcante.github.io/sky/tools/skydap/) from a [snapshot](#try-features-on-main).
 3. Look under **Locals**. The caller passed only `"team/api"`, so `tag` has its default value, `"latest"`.
 
 <picture>

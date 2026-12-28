@@ -8,6 +8,9 @@ file and inspect its arguments without starting a build.
   <img src="https://raw.githubusercontent.com/albertocavalcante/sky/main/docs/images/sky-test.png" alt="Run Test and Debug Test above test_default_tag in image_test.star">
 </picture>
 
+Sky shows test actions in the gutter. The picture has the optional
+[inline actions](#choose-how-to-run-tests) turned on.
+
 **Preview.** [Sky](https://github.com/albertocavalcante/sky) may change the
 extension’s commands, settings and language server without a deprecation period.
 

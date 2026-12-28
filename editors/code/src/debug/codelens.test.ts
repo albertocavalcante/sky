@@ -23,6 +23,20 @@ vi.mock("vscode", () => ({
   ["EventEmitter"]: class {
     fire = mocks.fire;
   },
+  ["Range"]: class {
+    constructor(
+      public startLine: number,
+      public startCharacter: number,
+      public endLine: number,
+      public endCharacter: number
+    ) {}
+  },
+  ["CodeLens"]: class {
+    constructor(
+      public range: unknown,
+      public command: unknown
+    ) {}
+  },
   ["Uri"]: class Uri {
     scheme = "file";
     static file(path: string): Uri {
@@ -204,6 +218,33 @@ it.each([undefined, false])("skips reading test files when Sky CodeLens is %s", 
       )
     ).toEqual([]);
     expect(getText).not.toHaveBeenCalled();
+  } finally {
+    mocks.enabled = undefined;
+  }
+});
+
+it("shows inline actions when Sky CodeLens is on", () => {
+  registerTestCodeLens({
+    registerCommand: vi.fn(),
+    registerDisposable: vi.fn(),
+  } as unknown as ExtensionContext);
+  const provider = mocks.register.mock.calls.at(-1)?.[1] as vscode.CodeLensProvider;
+  mocks.enabled = true;
+  try {
+    const lenses = provider.provideCodeLenses(
+      {
+        uri: vscode.Uri.file("/a_test.star"),
+        version: 1,
+        getText: () => "def test_plain():\n    pass\n\ndef test_fixture(tmp):\n    pass\n",
+      } as unknown as vscode.TextDocument,
+      {} as vscode.CancellationToken
+    ) as vscode.CodeLens[];
+    const uri = vscode.Uri.file("/a_test.star");
+    expect(lenses.map((lens) => lens.command)).toMatchObject([
+      { command: "sky-starlark.runTest", arguments: [uri, "test_plain"] },
+      { command: "sky-starlark.debugTest", arguments: [uri, "test_plain"] },
+      { command: "sky-starlark.runTest", arguments: [uri, "test_fixture"] },
+    ]);
   } finally {
     mocks.enabled = undefined;
   }
