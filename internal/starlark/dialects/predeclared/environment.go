@@ -1,5 +1,5 @@
 // Package predeclared lists the names each dialect binds before a file runs,
-// per kind of file. It holds names only, without documentation, so tools
+// per kind of file. It holds checking data without documentation, so tools
 // that check names do not link the builtin documentation data.
 package predeclared
 
@@ -37,6 +37,14 @@ func (Provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 			env.Names = append(env.Names, bazelNativeRules[filekind.KindBUILD]...)
 		}
 		env.Syntax = bazelSyntax[kind]
+		if slices.Contains(env.Names, "depset") {
+			// https://bazel.build/rules/lib/globals/bzl#depset
+			env.Signatures = map[string]builtins.Signature{
+				"depset": {Name: "depset", Params: []builtins.Param{
+					{Name: "direct"}, {Name: "order"}, {Variadic: true}, {Name: "transitive"},
+				}},
+			}
+		}
 		// Lexer.java, line 571 of 9.3.2; also in 7.7.3 and 8.9.0.
 		env.Syntax.ReservesAssert = true
 		// Bazel accepts octal escapes \200-\377 unless stringLiteralsAreAsciiOnly

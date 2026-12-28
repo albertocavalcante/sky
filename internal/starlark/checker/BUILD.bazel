@@ -3,8 +3,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "checker",
     srcs = [
+        "arguments.go",
         "bazelcontracts.go",
         "bugchecks.go",
+        "calls.go",
         "checker.go",
         "dictkeys.go",
         "environment.go",
@@ -33,11 +35,13 @@ go_test(
     name = "checker_test",
     srcs = [
         "annotation_test.go",
+        "arguments_test.go",
         "assert_test.go",
         "bazelcontracts_test.go",
         "buck2_rebinding_test.go",
         "buck2_syntax_test.go",
         "bugchecks_test.go",
+        "calls_test.go",
         "checker_test.go",
         "control_test.go",
         "dictkeys_test.go",

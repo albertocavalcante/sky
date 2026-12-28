@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/resolver"
@@ -118,6 +119,7 @@ func (c *Checker) checkParsedFile(absFile string, kind filekind.Kind, file *synt
 		!isExcludedFromDevDepLeak(repo.root, absFile, kind)
 	canHaveCycle := isStarlarkModuleFile(absFile)
 	reportedCycleTargets := make(map[string]bool)
+	imports := make(map[*syntax.Ident]builtins.Signature)
 
 	for _, ls := range loads {
 		modStr, ok := ls.Module.Value.(string)
@@ -223,7 +225,8 @@ func (c *Checker) checkParsedFile(absFile string, kind filekind.Kind, file *synt
 		}
 
 		// Rule C6b: bzl-load-visibility-violation.
-		if !targetInfo.vis.allows(callerPkg, res.targetPkgRel, repo.mod) {
+		visible := targetInfo.vis.allows(callerPkg, res.targetPkgRel, repo.mod)
+		if !visible {
 			callerDisplay := "//" + callerPkg
 			diags = append(diags, checker.Diagnostic{
 				Pos:      modStart,
@@ -232,6 +235,13 @@ func (c *Checker) checkParsedFile(absFile string, kind filekind.Kind, file *synt
 				Code:     CodeBzlLoadVisibilityViolation,
 				Message:  fmt.Sprintf("Starlark file %q is not visible for loading from package %q", modStr, callerDisplay),
 			})
+		}
+		if visible {
+			for i, from := range ls.From {
+				if sig, ok := targetInfo.signatures[from.Name]; ok && isPublicSymbol(from.Name) {
+					imports[ls.To[i]] = sig
+				}
+			}
 		}
 
 		// Rule C6: load-missing-symbol.
@@ -258,6 +268,9 @@ func (c *Checker) checkParsedFile(absFile string, kind filekind.Kind, file *synt
 		}
 	}
 
+	if len(imports) > 0 {
+		diags = append(diags, checker.CheckLoadedCalls(file, imports)...)
+	}
 	return diags
 }
 

@@ -228,6 +228,9 @@ type Environment struct {
 	StandardRange bool
 	// Names are the predeclared names. Callers treat the slice as read-only.
 	Names []string
+	// Signatures describes predeclared functions with complete, stable
+	// argument lists. A name alone makes no promises about arguments.
+	Signatures map[string]Signature
 	// StructConstructor names a predeclared function whose keyword arguments
 	// become fields. Empty when the host has no such constructor.
 	StructConstructor string

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 	"go.starlark.net/syntax"
 )
@@ -31,6 +33,7 @@ type bzlFileInfo struct {
 	valid      bool
 	exports    map[string]bool
 	sortedExps []string
+	signatures map[string]builtins.Signature
 	vis        visibilitySpec
 	// intraLoads holds resolved absolute paths of intra-repo .bzl/.scl files
 	// loaded by this file, sorted deterministically without duplicates.
@@ -110,6 +113,7 @@ func (c *Checker) inspectBzlFile(repo *repoState, absTarget string) *bzlFileInfo
 		exports:    exports,
 		sortedExps: slices.Sorted(maps.Keys(exports)),
 		vis:        vis,
+		signatures: checker.FunctionSignatures(file),
 		intraLoads: edges,
 	}
 }

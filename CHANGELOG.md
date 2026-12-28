@@ -21,6 +21,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **sky cov** opens the first file with missed lines in HTML reports. Use
   `sky test -coverage -coverage-source` to see the code beside each count.
 
+- **skycheck** reports missing arguments, unexpected keywords and extra positional
+  arguments in calls to known functions, even in code that never runs.
+
 ### Fixed
 
 - **VS Code** runs tests selected from the same file together, so file-scoped

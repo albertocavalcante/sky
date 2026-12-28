@@ -51,6 +51,10 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 			Description: "Reference to an undefined name",
 		},
 		{
+			ID:          "call-arguments",
+			Description: "Arguments do not match the called function",
+		},
+		{
 			ID:          "resolve-error",
 			Description: "Starlark name-resolution error",
 		},

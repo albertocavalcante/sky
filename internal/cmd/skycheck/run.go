@@ -103,8 +103,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(w, "  skycheck --format=sarif src/    # SARIF diagnostics")
 		cli.Writeln(w, "  skycheck --dialect=buck2 .      # Check .bzl files as Buck2")
 		cli.Writeln(w)
-		cli.Writeln(w, "Checks undefined names, unused locals, parse errors and syntax")
-		cli.Writeln(w, "rejected by the file's Bazel or Buck2 dialect.")
+		cli.Writeln(w, "Checks names, function arguments, unused locals, parse errors")
+		cli.Writeln(w, "and syntax rejected by the file's Bazel or Buck2 dialect.")
 		cli.Writeln(w)
 		cli.Writeln(w, "Flags:")
 		fs.VisitAll(func(f *flag.Flag) {
