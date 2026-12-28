@@ -97,6 +97,30 @@
   "symbol": "discount",
   "symbols": [
     {
+      "name": "BASE",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 0
+        },
+        "end": {
+          "line": 3,
+          "character": 16
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 2,
+          "character": 0
+        },
+        "end": {
+          "line": 2,
+          "character": 4
+        }
+      }
+    },
+    {
       "name": "discount",
       "detail": "def discount(age, member)",
       "kind": 12,
@@ -168,30 +192,6 @@
         "end": {
           "line": 20,
           "character": 9
-        }
-      }
-    },
-    {
-      "name": "BASE",
-      "kind": 13,
-      "range": {
-        "start": {
-          "line": 2,
-          "character": 0
-        },
-        "end": {
-          "line": 3,
-          "character": 16
-        }
-      },
-      "selectionRange": {
-        "start": {
-          "line": 2,
-          "character": 0
-        },
-        "end": {
-          "line": 2,
-          "character": 4
         }
       }
     },

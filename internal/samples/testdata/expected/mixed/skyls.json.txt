@@ -97,6 +97,30 @@
   "symbol": "beam_sources",
   "symbols": [
     {
+      "name": "BEAM_COPTS",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 0
+        },
+        "end": {
+          "line": 3,
+          "character": 20
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 2,
+          "character": 0
+        },
+        "end": {
+          "line": 2,
+          "character": 10
+        }
+      }
+    },
+    {
       "name": "beam_sources",
       "detail": "def beam_sources(extra)",
       "kind": 12,
@@ -118,30 +142,6 @@
         "end": {
           "line": 5,
           "character": 16
-        }
-      }
-    },
-    {
-      "name": "BEAM_COPTS",
-      "kind": 13,
-      "range": {
-        "start": {
-          "line": 2,
-          "character": 0
-        },
-        "end": {
-          "line": 3,
-          "character": 20
-        }
-      },
-      "selectionRange": {
-        "start": {
-          "line": 2,
-          "character": 0
-        },
-        "end": {
-          "line": 2,
-          "character": 10
         }
       }
     },

@@ -30,6 +30,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Go to Symbol in Editor** lists named Bazel and Buck2 targets alongside
+  functions and variables in source order.
+
 - **Completion** suggests the fields shared by both structs when an
   `if` and `else` assign them to the same local variable.
 

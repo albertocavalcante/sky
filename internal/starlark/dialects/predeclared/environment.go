@@ -61,3 +61,18 @@ func (Provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 	}
 	return env, true
 }
+
+// TargetRules keeps the binding policy of the build file but limits the
+// names to rules. Other globals may also accept a name argument.
+func TargetRules(dialect string) builtins.Environment {
+	var env builtins.Environment
+	switch dialect {
+	case "bazel":
+		env = bazelEnvironments[filekind.KindBUILD]
+		env.Names = slices.Clone(bazelNativeRules[filekind.KindBUILD])
+	case "buck2":
+		env = buck2Environments[filekind.KindBUCK]
+		env.Names = slices.Clone(buck2PreludeNames)
+	}
+	return env
+}

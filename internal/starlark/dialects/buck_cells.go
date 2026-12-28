@@ -15,8 +15,8 @@ import (
 // Only the root defines cells. An importing cell can override inherited aliases.
 // https://buck2.build/docs/concepts/buckconfig/#cells
 func (provider) MappedLoads(dialect, workspace, from string) func(string) string {
-	lookup := buckCells(dialect, workspace, from, importerAliases)
-	if lookup == nil {
+	cells := buckCells(dialect, workspace, from, importerAliases)
+	if cells == nil {
 		return nil
 	}
 	return func(module string) string {
@@ -24,7 +24,7 @@ func (provider) MappedLoads(dialect, workspace, from string) func(string) string
 		if !ok {
 			return ""
 		}
-		cell, _ := lookup(name, filepath.Join(pkg, filepath.Dir(file)))
+		cell, _ := cells.lookup(name, filepath.Join(pkg, filepath.Dir(file)))
 		if cell == "" {
 			return ""
 		}
@@ -53,11 +53,11 @@ func (provider) ImplicitSource(dialect, workspace, from, name string) (string, b
 	if strings.HasPrefix(name, "_") {
 		return "", false
 	}
-	lookup := buckCells(dialect, workspace, from, preludeAliases)
-	if lookup == nil {
+	cells := buckCells(dialect, workspace, from, preludeAliases)
+	if cells == nil {
 		return "", false
 	}
-	cell, known := lookup("prelude", ".")
+	cell, known := cells.lookup("prelude", ".")
 	if cell == "" {
 		return "", known
 	}
@@ -71,9 +71,14 @@ const (
 	preludeAliases
 )
 
+type buckCellMap struct {
+	lookup         func(name, dir string) (string, bool)
+	importerConfig buckConfig
+}
+
 // buckCells resolves a caller's alias and verifies that a directory stays
 // in the selected cell. It returns the cell root relative to the workspace.
-func buckCells(dialect, workspace, from string, scope buckAliasScope) func(name, dir string) (string, bool) {
+func buckCells(dialect, workspace, from string, scope buckAliasScope) *buckCellMap {
 	if !strings.EqualFold(dialect, "buck2") || !filepath.IsAbs(workspace) {
 		return nil
 	}
@@ -167,8 +172,9 @@ func buckCells(dialect, workspace, from string, scope buckAliasScope) func(name,
 	if importer == "" {
 		return nil
 	}
+	local := cfg
 	if importer != project {
-		local, ok := readBuckConfig(root, importer, true)
+		local, ok = readBuckConfig(root, importer, true)
 		if !ok {
 			return nil
 		}
@@ -183,7 +189,7 @@ func buckCells(dialect, workspace, from string, scope buckAliasScope) func(name,
 			return nil
 		}
 	}
-	return func(name, dir string) (string, bool) {
+	lookup := func(name, dir string) (string, bool) {
 		if alias, ok := cfg.aliases[name]; ok {
 			name = alias
 		}
@@ -208,6 +214,7 @@ func buckCells(dialect, workspace, from string, scope buckAliasScope) func(name,
 		}
 		return cell, true
 	}
+	return &buckCellMap{lookup: lookup, importerConfig: local}
 }
 
 // buckProject selects the outermost .buckconfig at or below the last
@@ -274,11 +281,11 @@ func (provider) TargetFiles(dialect, workspace, from, literal string) ([]string,
 			return nil, "", ""
 		}
 	}
-	lookup := buckCells(dialect, workspace, from, importerAliases)
-	if lookup == nil {
+	cells := buckCells(dialect, workspace, from, importerAliases)
+	if cells == nil {
 		return nil, "", ""
 	}
-	cell, _ := lookup(name, pkg)
+	cell, _ := cells.lookup(name, pkg)
 	if cell == "" {
 		return nil, "", ""
 	}
@@ -291,24 +298,35 @@ func (provider) TargetFiles(dialect, workspace, from, literal string) ([]string,
 	if !ok {
 		return nil, "", ""
 	}
+	files := cfg.buildFiles()
+	if len(files) == 0 {
+		return nil, "", ""
+	}
+	for i, file := range files {
+		files[i] = filepath.Join(workspace, cell, pkg, file)
+	}
+	return files, "name", target
+}
+
+func (cfg buckConfig) buildFiles() []string {
 	names, configured := cfg.buildfile["name"]
 	if !configured {
 		names = "BUCK"
 	}
 	if extra, ok := cfg.buildfile["extra_for_test"]; ok {
 		if !buckName(extra) {
-			return nil, "", ""
+			return nil
 		}
 		names += "," + extra
 	}
 	var paths []string
 	for file := range strings.SplitSeq(names, ",") {
 		if !buckName(file) || len(paths) >= 32 {
-			return nil, "", ""
+			return nil
 		}
-		paths = append(paths, filepath.Join(workspace, cell, pkg, file))
+		paths = append(paths, file)
 	}
-	return paths, "name", target
+	return paths
 }
 
 func readBuckConfig(root *os.Root, dir string, optional bool) (buckConfig, bool) {
