@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"go.starlark.net/starlark"
+
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
+	"github.com/albertocavalcante/sky/internal/starlark/tester"
 )
 
 // Test files that share a module report into one collector. The counts must not
@@ -136,5 +140,56 @@ func TestCoverageSourceConflicts(t *testing.T) {
 	a.Merge(b)
 	if got := a.GetFile("file.star").Source; got != "" {
 		t.Errorf("merged conflicting source = %q", got)
+	}
+}
+
+// Coverage counts what ran, also in files that fail or are stopped.
+func TestCoverageOfFailedAndCancelledFiles(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a_test.star")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stop := starlark.NewBuiltin("stop", func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+		cancel()
+		return starlark.None, nil
+	})
+	for _, test := range []struct{ name, src string }{
+		{"load error", "x = 1\nfail('no')\n"},
+		{"cancelled", "x = 1\nstop()\ny = [n for n in range(1000000)]\n"},
+	} {
+		collector := coverage.NewCollector()
+		opts := tester.Options{Coverage: true, CoverageCollector: collector, Predeclared: starlark.StringDict{"stop": stop}}
+		if _, err := tester.New(opts).RunFileContext(ctx, file, []byte(test.src)); err == nil {
+			t.Fatalf("%s: the file ran without an error", test.name)
+		}
+		report := collector.Report()
+		if len(report.Files) != 1 {
+			t.Fatalf("%s: files = %v, want 1", test.name, report.FilePaths())
+		}
+		for _, fc := range report.Files {
+			if fc.Lines.Hits[1] != 1 || fc.Lines.Hits[2] != 1 {
+				t.Errorf("%s: hits = %v, want lines 1 and 2 once", test.name, fc.Lines.Hits)
+			}
+		}
+	}
+}
+
+// BenchmarkCoverageWorkers runs eight files that each loop over two statements.
+func BenchmarkCoverageWorkers(b *testing.B) {
+	dir := b.TempDir()
+	const src = "def test_a():\n    n = 0\n    for i in range(200000):\n        n += i\n        n -= 1\n"
+	for i := range 8 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("t%d_test.star", i)), []byte(src), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for _, workers := range []string{"1", "4", "8"} {
+		b.Run("j="+workers, func(b *testing.B) {
+			out := filepath.Join(b.TempDir(), "coverage.json")
+			for b.Loop() {
+				if code := RunWithIO(b.Context(), []string{"-coverage", "-coverprofile", out, "-j", workers, dir}, nil, io.Discard, io.Discard); code != exitOK {
+					b.Fatalf("exit = %d", code)
+				}
+			}
+		})
 	}
 }

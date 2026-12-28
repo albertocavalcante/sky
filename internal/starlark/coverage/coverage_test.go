@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -726,5 +727,32 @@ func TestHTMLEmpty(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), "100.0%") || !strings.Contains(buf.String(), "No lines measured") {
 		t.Fatal("empty report should not claim full coverage")
+	}
+}
+
+// Two collectors that are merged must report what one collector would.
+func TestCollectorMergeMatchesOneCollector(t *testing.T) {
+	record := func(first, second *DefaultCollector) {
+		for _, c := range []*DefaultCollector{first, second} {
+			c.RecordSource("same.star", []byte("a\nb\n"))
+			c.RegisterLine("same.star", 1)
+			c.RegisterLine("same.star", 2)
+			c.BeforeExec("same.star", 1)
+			c.EnterFunction("same.star", "f", 1)
+		}
+		first.RecordSource("changed.star", []byte("old"))
+		second.RecordSource("changed.star", []byte("new"))
+		second.BeforeExec("second.star", 3)
+	}
+	one := NewCollector()
+	record(one, one)
+	a, b, merged := NewCollector(), NewCollector(), NewCollector()
+	record(a, b)
+	merged.Merge(a)
+	merged.Merge(b)
+	merged.Merge(nil)
+	merged.Merge(merged)
+	if got, want := merged.Report(), one.Report(); !reflect.DeepEqual(got.Files, want.Files) || got.TotalLines != want.TotalLines || got.CoveredLines != want.CoveredLines {
+		t.Errorf("merged = %+v, want %+v", got, want)
 	}
 }

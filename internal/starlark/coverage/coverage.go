@@ -5,6 +5,7 @@
 package coverage
 
 import (
+	"maps"
 	"sort"
 	"sync"
 	"unicode/utf8"
@@ -226,7 +227,12 @@ func (r *Report) Merge(other *Report) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.mergeFilesLocked(files)
+	r.computeLocked()
+}
 
+// mergeFilesLocked adds files. It does not update the totals.
+func (r *Report) mergeFilesLocked(files map[string]*FileCoverage) {
 	for path, otherFC := range files {
 		fc, ok := r.Files[path]
 		if !ok {
@@ -258,7 +264,6 @@ func (r *Report) Merge(other *Report) {
 			}
 		}
 	}
-	r.computeLocked()
 }
 
 // -----------------------------------------------------------------------------
@@ -334,6 +339,25 @@ func (c *DefaultCollector) EnterFunction(filename string, name string, line int)
 			Hits:      1,
 		}
 	}
+}
+
+// Merge adds what other has collected. Give each worker a collector of its own and
+// merge it at the end, so that workers do not wait for each other at every
+// statement.
+func (c *DefaultCollector) Merge(other *DefaultCollector) {
+	if other == nil || other == c {
+		return
+	}
+	other.mu.Lock()
+	files, sources := other.report.snapshot().Files, maps.Clone(other.sources)
+	other.mu.Unlock()
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	maps.Copy(c.sources, sources)
+	c.report.mu.Lock()
+	defer c.report.mu.Unlock()
+	c.report.mergeFilesLocked(files) // Report computes the totals
 }
 
 // Report returns a copy of the coverage collected so far.
