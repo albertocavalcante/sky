@@ -324,6 +324,9 @@ func TestPluginInstallPathRecordsMetadata(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("SKY_CONFIG_DIR", filepath.Join(dir, "config"))
 
+	defer func(timeout time.Duration) { installMetadataTimeout = timeout }(installMetadataTimeout)
+	installMetadataTimeout = time.Minute // starting a script is slow on a busy machine
+
 	good := filepath.Join(dir, "hello")
 	script := "#!/bin/sh\nif [ \"$SKY_PLUGIN_MODE\" = \"metadata\" ]; then\n  printf '%s\\n' '{\"api_version\":1,\"name\":\"hello\",\"version\":\"1.2.3\",\"summary\":\"Greets users\"}'\nfi\n"
 	if err := os.WriteFile(good, []byte(script), 0o755); err != nil {
@@ -348,6 +351,18 @@ func TestPluginInstallPathRecordsMetadata(t *testing.T) {
 	if p.Version != "1.2.3" || p.Description != "Greets users" {
 		t.Fatalf("stored plugin = %+v, want version=1.2.3 description=%q", p, "Greets users")
 	}
+
+	// A plugin that takes too long is installed, but not silently.
+	installMetadataTimeout = time.Nanosecond
+	out.Reset()
+	stderr.Reset()
+	if code := run([]string{"plugin", "install", "--path", good, "slow"}, &out, &stderr); code != 0 {
+		t.Fatalf("install of a slow plugin: code=%d stderr=%q", code, stderr.String())
+	}
+	if got := strings.TrimSpace(out.String()); got != "installed slow" || !strings.Contains(stderr.String(), "sky plugin inspect slow") {
+		t.Fatalf("slow plugin: stdout = %q, stderr = %q", got, stderr.String())
+	}
+	installMetadataTimeout = time.Minute
 
 	// Explicit --version overrides metadata version while keeping metadata summary.
 	out.Reset()
