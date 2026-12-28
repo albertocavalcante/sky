@@ -70,6 +70,74 @@ func TestLoadedCallSignature(t *testing.T) {
 	checkLoadedCall(t, s, path, direct, "blend(flavor, strength=1)", 1)
 }
 
+func TestLoadedSymbolHover(t *testing.T) {
+	root := t.TempDir()
+	createTestFile(t, root, "defs.bzl", `"""Tea."""
+load(":far.bzl", "far")
+def blend(flavor, strength = 1):
+    """Blends tea."""
+CUPS = 3
+def twice(): pass
+def twice(x): pass
+A, B = pair()
+`)
+	createTestFile(t, root, "far.bzl", "far = 1\n")
+	s := openFolders(t, pathToURI(root))
+	path := filepath.Join(root, "main.bzl")
+	hover := func(text string) string {
+		t.Helper()
+		req := loadedCallRequest(t, s, path, text)
+		req.Method = "textDocument/hover"
+		s.PrepareRequest(req)
+		result, err := s.Handle(t.Context(), req)
+		must(t, err)
+		if result == nil {
+			return ""
+		}
+		return result.(*protocol.Hover).Contents.Value.(protocol.MarkupContent).Value
+	}
+	const doc = "```starlark\ndef blend(flavor, strength=1)\n```\n\nBlends tea.\n"
+	for _, tc := range []struct{ name, text, want string }{
+		{"call", "load(':defs.bzl', 'blend')\nble|nd(1)", doc},
+		{"in the load", "load(':defs.bzl', 'ble|nd')\n", doc},
+		{"alias", "load(':defs.bzl', mix = 'blend')\nmi|x(1)", strings.Replace(doc, "blend", "mix", 1)},
+		{"global", "load(':defs.bzl', 'CUPS')\nx = CU|PS", "```starlark\nCUPS = 3\n```\n"},
+		{"unpacked global", "load(':defs.bzl', N = 'A')\nx = |N", "```starlark\n(A, B) = pair()\n```\n"},
+		{"shadowed", "load(':defs.bzl', 'blend')\ndef f(blend): return ble|nd", "Local binding `blend`"},
+		{"bound again", "load(':defs.bzl', 'blend')\nblend = 1\nble|nd", "```starlark\nblend = 1\n```\n"},
+		{"ambiguous", "load(':defs.bzl', 'twice')\ntwi|ce()", ""},
+		{"loaded there", "load(':defs.bzl', 'far')\nfa|r", ""},
+		{"no such name", "load(':defs.bzl', 'len')\nle|n", ""},
+		{"no such file", "load(':none.bzl', 'blend')\nble|nd", ""},
+	} {
+		if got := hover(tc.text); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	openDoc(s, pathToURI(filepath.Join(root, "defs.bzl")), "def blend(color): pass\n")
+	if got := hover("load(':defs.bzl', 'blend')\nble|nd"); !strings.Contains(got, "blend(color)") {
+		t.Errorf("open file: %q", got)
+	}
+}
+
+func TestLoadedSymbolHoverPendingRequest(t *testing.T) {
+	s, root := diskWorkspace(t, "def foo(value): pass\n")
+	for name, change := range map[string]func(){
+		"loaded file":   func() { openDoc(s, pathToURI(filepath.Join(root, "lib.bzl")), "def foo(new): pass\n") },
+		"configuration": func() { s.mu.Lock(); s.configRevision++; s.mu.Unlock() },
+	} {
+		req := loadedCallRequest(t, s, filepath.Join(root, "main.bzl"), "load(\":lib.bzl\", \"foo\")\nfo|o()")
+		req.Method = "textDocument/hover"
+		s.PrepareRequest(req)
+		change()
+		result, err := s.Handle(t.Context(), req)
+		if e, ok := err.(*ResponseError); !ok || e.Code != CodeContentModified || result != nil {
+			t.Errorf("%s changed: %+v, %v", name, result, err)
+		}
+	}
+}
+
 func TestLoadedCallPendingRequest(t *testing.T) {
 	s, root := diskWorkspace(t, "def foo(value): pass\n")
 	const call = "load(\":lib.bzl\", \"foo\")\nfoo(|)"

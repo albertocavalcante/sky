@@ -17,6 +17,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skycheck --ext`** checks files with other extensions found in directories.
   A named file that is surely not Starlark, such as `notes.txt`, is now ignored
   with a warning instead of failing to parse.
+- **skyls** shows the signature and documentation of a function or global that
+  comes from `load()` when you hover over it.
 - **`skycheck` and `skyls`** report `load()` of a file that Bazel cannot load,
   one whose name does not end in `.bzl` or `.scl`.
 - **skyls:** Go to Definition follows Bazel labels in strings, such as `:name`,

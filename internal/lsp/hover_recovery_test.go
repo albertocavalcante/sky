@@ -36,7 +36,7 @@ func TestHoverRecovery(t *testing.T) {
 					TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: tc.line, Character: col},
 				}})
 				must(t, err)
-				result, err := s.handleHover(t.Context(), params)
+				result, err := s.handleHover(t.Context(), params, nil)
 				must(t, err)
 				h, ok := result.(*protocol.Hover)
 				if !ok || h == nil || h.Range != wantRange || h.Contents.Value != (protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: want}) {

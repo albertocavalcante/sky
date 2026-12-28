@@ -19,17 +19,17 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
 )
 
-func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, error) {
+func (s *Server) handleHover(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
 	var p protocol.HoverParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	s.mu.RUnlock()
-
-	if !ok {
+	if snap == nil {
+		snap = s.captureDefinition(p.TextDocument.Uri)
+	}
+	doc := snap.caller
+	if doc == nil {
 		return nil, nil
 	}
 
@@ -95,22 +95,13 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 			return nil, nil
 		}
 
-		// Check functions
-		for _, fn := range moduleDoc.Functions {
-			if fn.Name == word {
-				markdown = formatFunctionHover(fn)
-				break
-			}
-		}
+		markdown = documentedHover(moduleDoc, word, word)
+	}
 
-		// Check globals if not found in functions
-		if markdown == "" {
-			for _, g := range moduleDoc.Globals {
-				if g.Name == word {
-					markdown = formatGlobalHover(g)
-					break
-				}
-			}
+	// A name that only a load binds has its documentation in the loaded file.
+	if load, ok := target.(*build.LoadStmt); ok && markdown == "" && names.all.counts[names.file][word] == 1 {
+		if markdown, err = s.loadedHover(snap, load, word); err != nil {
+			return nil, err
 		}
 	}
 
@@ -119,6 +110,45 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 	}
 
 	return markdownHover(markdown, *occurrence), nil
+}
+
+// documentedHover describes the function or global called name, and calls it
+// local. A global that is unpacked with others keeps the names of its file.
+func documentedHover(module *docgen.ModuleDoc, name, local string) string {
+	for _, fn := range module.Functions {
+		if fn.Name == name {
+			fn.Name = local
+			return formatFunctionHover(fn)
+		}
+	}
+	for _, g := range module.Globals {
+		if g.Name == name {
+			g.Name = local
+			return formatGlobalHover(g)
+		}
+	}
+	return ""
+}
+
+// loadedHover describes the declaration that load binds to local.
+func (s *Server) loadedHover(snap *definitionSnapshot, load *build.LoadStmt, local string) (markdown string, err error) {
+	i := slices.IndexFunc(load.To, func(id *build.Ident) bool { return id.Name == local })
+	if i < 0 || i >= len(load.From) {
+		return "", nil
+	}
+	name := load.From[i].Name
+	err = s.withLoadedDocument(snap, load.Module.Value, func(doc *Document, source string) {
+		if node, _ := s.declarationNode(doc, source, name); node == nil {
+			return
+		}
+		if module, err := doc.moduleDocs(source, s.checkerFor(source).Types()); err == nil {
+			markdown = documentedHover(module, name, local)
+		}
+	})
+	if err != nil {
+		return "", err
+	}
+	return markdown, nil
 }
 
 // recoveredFunctionHover uses the error-tolerant tree for binding identity,
