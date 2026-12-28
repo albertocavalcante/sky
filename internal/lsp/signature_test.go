@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bazel-contrib/buildtools/v10/build"
+
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 )
@@ -705,6 +707,91 @@ func TestFindCallContextNewlineOutsideBrackets(t *testing.T) {
 			got := findCallContext(tc.src, int(line), int(col))
 			if got == nil || got.FunctionName != tc.want {
 				t.Errorf("findCallContext(%q) = %+v, want %q", tc.src, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSignatureHelpDocstringRenderedAsEscapedMarkdown(t *testing.T) {
+	src := strings.Join([]string{
+		`def my_rule(name, srcs = []):`,
+		`    """Builds <name> from srcs.`,
+		``,
+		`    Args:`,
+		`        name: target name, e.g. my_lib_2.`,
+		`        srcs: files matching *.cc and *.h.`,
+		`    """`,
+		`    pass`,
+	}, "\n") + "\n"
+	file, err := build.ParseDefault("defs.bzl", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := file.Stmt[0].(*build.DefStmt)
+	help := buildSignatureHelp(defSignature(def), 0)
+	mc, ok := help.Signatures[0].Documentation.Value.(protocol.MarkupContent)
+	if !ok {
+		t.Fatalf("expected MarkupContent, got %T", help.Signatures[0].Documentation.Value)
+	}
+	if mc.Kind != protocol.MarkupKindMarkdown {
+		t.Errorf("kind = %q, want markdown", mc.Kind)
+	}
+	if strings.Contains(mc.Value, "<name>") {
+		t.Errorf("raw HTML <name> leaked into signature doc:\n%s", mc.Value)
+	}
+	if !strings.Contains(mc.Value, "&lt;name>") {
+		t.Errorf("expected escaped &lt;name> in signature doc:\n%s", mc.Value)
+	}
+	for line := range strings.SplitSeq(mc.Value, "\n") {
+		if strings.HasPrefix(line, "    ") {
+			t.Errorf("indented code-block line %q leaked into signature doc:\n%s", line, mc.Value)
+		}
+	}
+	if !strings.Contains(mc.Value, "Args:") || !strings.Contains(mc.Value, "name:") {
+		t.Errorf("expected Args and name in signature doc:\n%s", mc.Value)
+	}
+}
+
+func TestSignatureHelpPreservesAdditionalDocstringSections(t *testing.T) {
+	raw := "Summary.\n\nRaises:\n  Further <details>.\n  ValueError: Invalid <input>.\n\nNote:\n  Note <value>.\n\nWarning:\n  Warning <value>.\n\nTodo:\n  Todo <value>.\n\nSee Also:\n  See <value>.\n\nDeprecated:\n  Use <replacement>.\n"
+	got := formatSignatureDoc(raw)
+	for _, want := range []string{
+		"Raises:", "Further &lt;details>", "ValueError: Invalid &lt;input>",
+		"Note:", "Note &lt;value>", "Warning:", "Warning &lt;value>",
+		"Todo:", "Todo &lt;value>", "See Also:", "See &lt;value>",
+		"Deprecated:", "Use &lt;replacement>",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("signature doc missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestSignatureHelpRetainsRepeatedAndUnknownSections(t *testing.T) {
+	raw := "Summary.\n\nNote:\n  First <note>.\n\nNote:\n  Second <note>.\n\nCustom:\n  Preserve <custom>.\n\nArgs:\n  malformed <arg> without colon\n"
+	got := formatSignatureDoc(raw)
+	for _, want := range []string{"First &lt;note>", "Second &lt;note>", "Custom:", "Preserve &lt;custom>", "malformed &lt;arg> without colon"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("signature doc missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestSignatureHelpPreservesNestedArgExample(t *testing.T) {
+	raw := "Summary.\n\nArgs:\n    x: Example:\n\n        if ok:\n            use(x)\n"
+	got := formatSignatureDoc(raw)
+	if !strings.Contains(got, "if ok:\n          use(x)") {
+		t.Errorf("nested example indentation lost:\n%s", got)
+	}
+}
+
+func TestSignatureHelpPreservesFencedArgExamples(t *testing.T) {
+	for _, fence := range []string{"```", "~~~"} {
+		t.Run(fence, func(t *testing.T) {
+			raw := "Summary.\n\nArgs:\n    x: example\n    " + fence + "python\n    if ok:\n        use(x)\n    " + fence + "\n"
+			got := formatSignatureDoc(raw)
+			if strings.Contains(got, "- if ok:") || !strings.Contains(got, "if ok:\n        use(x)") {
+				t.Errorf("fenced example was changed:\n%s", got)
 			}
 		})
 	}

@@ -723,13 +723,79 @@ func defSignature(def *build.DefStmt) *builtins.Signature {
 		}
 	}
 
-	// Extract docstring (first statement may be a StringExpr directly)
+	// Extract and render docstring as escaped Markdown (matching hover).
 	if len(def.Body) > 0 {
 		if str, ok := def.Body[0].(*build.StringExpr); ok {
-			sig.Doc = str.Value
+			sig.Doc = formatSignatureDoc(str.Value)
 		}
 	}
 	return sig
+}
+
+// formatSignatureDoc keeps all docstring sections in source order while
+// normalizing shared indentation and escaping Markdown.
+func formatSignatureDoc(raw string) string {
+	cleaned := docgen.CleanDocstring(raw)
+	// A fence may contain lines that resemble argument entries. Keep its
+	// indentation and content intact instead of rewriting those lines.
+	if strings.Contains(cleaned, "```") || strings.Contains(cleaned, "~~~") {
+		return docgen.EscapeMarkdown(cleaned)
+	}
+	lines := strings.Split(cleaned, "\n")
+	for i := 0; i < len(lines); i++ {
+		switch lines[i] {
+		case "Args:", "Arguments:", "Parameters:", "Keyword Args:", "Keyword Arguments:", "Other Parameters:", "Optional Args:":
+		default:
+			continue
+		}
+		end, indent := i+1, -1
+		for end < len(lines) {
+			line := lines[end]
+			trimmed := strings.TrimLeft(line, " \t")
+			if trimmed != "" {
+				if trimmed == line {
+					break
+				}
+				if n := len(line) - len(trimmed); indent < 0 || n < indent {
+					indent = n
+				}
+			}
+			end++
+		}
+		if indent > 0 {
+			for j := i + 1; j < end; j++ {
+				line := lines[j]
+				if strings.TrimSpace(line) == "" {
+					continue
+				}
+				content := line[indent:]
+				if strings.HasPrefix(content, " ") || strings.HasPrefix(content, "\t") {
+					lines[j] = "  " + content
+				} else if name, _, ok := strings.Cut(content, ":"); ok && isSignatureDocParamName(name) {
+					lines[j] = "- " + content
+				} else {
+					lines[j] = content
+				}
+			}
+		}
+		i = end - 1
+	}
+	return docgen.EscapeMarkdown(strings.Join(lines, "\n"))
+}
+
+// isSignatureDocParamName recognizes bare parameter names without treating
+// ordinary prose followed by a colon as an argument.
+func isSignatureDocParamName(name string) bool {
+	name = strings.TrimLeft(name, "*")
+	if name == "" {
+		return false
+	}
+	for i, r := range name {
+		if !isIdentRune(r) || (i == 0 && unicode.IsDigit(r)) {
+			return false
+		}
+	}
+	return true
 }
 
 // defParam converts one parameter of a def: "a", "a: T", "a=v", "a: T = v",
