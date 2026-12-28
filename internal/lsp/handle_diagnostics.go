@@ -461,8 +461,10 @@ func (s *Server) rescheduleBazelDiagnostics(ctx context.Context, docs []*Documen
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, doc := range docs {
-		result := s.fileResults[doc.URI]
-		if s.documents[doc.URI] == doc && (bazel[i] || result != nil && result.config.dialect == "bazel") {
+		if result := s.fileResults[doc.URI]; result != nil && strings.HasPrefix(doc.URI, "file://") {
+			bazel[i] = bazel[i] || result.config.dialect == "bazel"
+		}
+		if bazel[i] && s.documents[doc.URI] == doc {
 			schedule(ctx, doc)
 		}
 	}

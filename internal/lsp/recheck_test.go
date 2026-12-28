@@ -162,6 +162,28 @@ func TestRecheckAfterEdit(t *testing.T) {
 	}
 }
 
+// A document that was never saved has no place in a project, so edits of other files
+// do not check it again.
+func TestRecheckSkipsUnsavedDocument(t *testing.T) {
+	f := newRecheckFixture(t, recheckFiles)
+	const uri = "untitled:a.bzl"
+	f.send("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": uri, "version": 1, "languageId": "starlark", "text": "A = 1\n"}})
+	f.open("other.bzl", recheckFiles["other.bzl"])
+	job := func() *diagnosticJob {
+		f.server.mu.RLock()
+		defer f.server.mu.RUnlock()
+		return f.server.diagnosticJobs[uri]
+	}
+	before := job()
+	if before == nil {
+		t.Fatal("the unsaved document was not checked when it was opened")
+	}
+	f.change("other.bzl", "O = 2\n")
+	if job() != before {
+		t.Error("an edit of other.bzl checked the unsaved document again")
+	}
+}
+
 // Lint rules can read other files on disk, so results are kept only while nothing
 // on disk or in the configuration changed.
 func TestRecheckForgetsResults(t *testing.T) {
