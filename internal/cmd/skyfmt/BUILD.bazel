@@ -24,6 +24,7 @@ go_test(
     srcs = [
         "cancel_test.go",
         "compare_test.go",
+        "concurrent_edit_test.go",
         "deps_test.go",
         "dialect_test.go",
         "dialectfile_test.go",

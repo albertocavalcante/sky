@@ -41,6 +41,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **sky fmt -w** no longer overwrites a change saved while it formats the file, or
+  brings back a file deleted in that time. It reports the file and exits with status 2.
+
 - **sky fmt** and **sky lint** read a backslash at the end of a line in files
   with Windows line endings (`\r\n`), instead of failing with a parse error.
 
