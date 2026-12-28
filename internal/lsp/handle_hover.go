@@ -10,6 +10,7 @@ import (
 
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	hir "github.com/albertocavalcante/starlark-hir-go"
+	"github.com/albertocavalcante/starlark-hir-go/types"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/mdfence"
@@ -75,8 +76,15 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage, snap *
 	}
 
 	var markdown string
+	typed, once, err := s.typeOfName(ctx, doc, *occurrence)
+	if err != nil {
+		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "hover request cancelled"}
+	}
 	if local {
 		markdown = localBindingHover(names, target, word)
+		if typed != nil {
+			markdown = mdfence.Starlark(declarationText(word, typed)) + "\n" + markdown
+		}
 	}
 	// Even undocumented bindings (for example, imports) shadow builtins.
 	if target == nil && isDefined {
@@ -95,7 +103,7 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage, snap *
 			return nil, nil
 		}
 
-		markdown = documentedHover(moduleDoc, word, word)
+		markdown = documentedHover(withGlobalType(moduleDoc, word, typed, once), word, word)
 	}
 
 	// A name that only a load binds has its documentation in the loaded file.
@@ -128,6 +136,26 @@ func documentedHover(module *docgen.ModuleDoc, name, local string) string {
 		}
 	}
 	return ""
+}
+
+// withGlobalType returns module with the type of the global called name, unless
+// that has an annotation. The documentation has one value for each global, so a
+// type does not go with it if the file assigns the name more than once.
+func withGlobalType(module *docgen.ModuleDoc, name string, t types.Type, once bool) *docgen.ModuleDoc {
+	i := slices.IndexFunc(module.Globals, func(g docgen.GlobalDoc) bool { return g.Name == name })
+	if t == nil || !once || i < 0 || module.Globals[i].Type != "" {
+		return module
+	}
+	out := *module
+	out.Globals = slices.Clone(module.Globals)
+	g := &out.Globals[i]
+	if _, isFunction := t.(*types.Function); g.Target == "" && !isFunction {
+		g.Type = simplified(t).String()
+	} else {
+		// The type of a function or of a part of a value has a line of its own.
+		g.Target = declarationText(name, t) + "\n" + cmp.Or(g.Target, name)
+	}
+	return &out
 }
 
 // loadedHover describes the declaration that load binds to local.

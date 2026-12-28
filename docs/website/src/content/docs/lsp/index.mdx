@@ -268,6 +268,31 @@ When the file fails to parse, Sky only shows help if it can trace the name
 to one intact top-level function in the current buffer. It skips uncertain
 names, including names that might shadow a builtin.
 
+### Types on hover
+
+Hover over a variable to see its type. Sky works it out from literals, operators,
+the core functions and methods, loops and annotations.
+
+```starlark
+sizes = {"small": 1, "large": 2}
+
+def pour():
+    for size in sizes.values():
+        print(size)
+```
+
+Hover over `sizes` to see `dict[string, int]`, and over `size` to see `int`.
+
+- **Unknown** stands for a part that Sky cannot tell, as in the `list[Unknown]` of
+  `cups = []`. If it can tell nothing, the hover has no type.
+- **Not followed yet**: loaded names, the results of your own functions without an
+  annotation, and the functions that Bazel or Buck2 add, such as `depset`.
+- **A list or dict** has the type of the values that it starts with. Sky does not
+  look at what later statements add to it, such as `cups.append("tea")`.
+- **After several assignments**, a use of a local variable shows all of their types,
+  and each assignment shows its own. A global shows none.
+- **A parameter** with an annotation shows its type where the function uses it.
+
 ### Literal methods
 
 Assign a literal to a variable, then request completion after the dot.
