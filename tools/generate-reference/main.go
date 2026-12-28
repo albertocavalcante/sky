@@ -21,7 +21,8 @@ import (
 	"github.com/albertocavalcante/sky/internal/cmd/skyquery"
 	"github.com/albertocavalcante/sky/internal/cmd/skyrepl"
 	"github.com/albertocavalcante/sky/internal/cmd/skytest"
-	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
+	"github.com/albertocavalcante/sky/internal/starlark/linter/lintrules"
 )
 
 type runFunc func(context.Context, []string, io.Reader, io.Writer, io.Writer) int
@@ -119,7 +120,7 @@ func main() {
 		os.Exit(2)
 	}
 	var names []string
-	for _, rule := range buildtools.AllRules() {
+	for _, rule := range lintrules.All(predeclared.Provider{}) {
 		names = append(names, rule.Name)
 	}
 	pages, err := generate(commands, skylint.RunWithIO, names)

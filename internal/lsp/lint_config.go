@@ -9,11 +9,12 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
-	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
+	"github.com/albertocavalcante/sky/internal/starlark/linter/lintrules"
 )
 
 const lintConfigStarlark = "Sky does not run Starlark configurations in the editor, so it uses the default lint rules and not those of %s. " +
@@ -23,11 +24,12 @@ const lintConfigStarlark = "Sky does not run Starlark configurations in the edit
 type lintDrivers struct {
 	*configCache[*linter.Driver]
 	classifier classifier.Classifier
+	host       builtins.EnvironmentProvider
 	read       func(lintconfig.Source) (*linter.Config, error)
 }
 
-func newLintDrivers(cls classifier.Classifier) *lintDrivers {
-	d := &lintDrivers{classifier: cls, read: func(source lintconfig.Source) (*linter.Config, error) {
+func newLintDrivers(cls classifier.Classifier, host builtins.EnvironmentProvider) *lintDrivers {
+	d := &lintDrivers{classifier: cls, host: host, read: func(source lintconfig.Source) (*linter.Config, error) {
 		return source.Load(skyconfig.LoadStaticConfig)
 	}}
 	defaults, _ := d.build(&linter.Config{})
@@ -56,7 +58,7 @@ func lintConfigProblem(path string, err error, kept bool) string {
 
 func (d *lintDrivers) build(config *linter.Config) (*linter.Driver, error) {
 	registry := linter.NewRegistry()
-	if err := registry.Register(buildtools.AllRules()...); err != nil {
+	if err := registry.Register(lintrules.All(d.host)...); err != nil {
 		return nil, err
 	}
 	if err := config.ApplyToRegistry(registry); err != nil {

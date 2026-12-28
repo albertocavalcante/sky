@@ -5,7 +5,7 @@ title: Skylint rule reference
 This page is generated from `skylint --list-rules` and `--explain`. Run `go run ./tools/generate-reference` after changing rules.
 
 ```text
-Available rules (99 total):
+Available rules (100 total):
 
 bazel-api (6 rules):
   ctx-actions                     Checks for deprecated ctx.action
@@ -114,6 +114,9 @@ native-rules (42 rules):
   native-sh-binary                Buildtools warning: native-sh-binary
   native-sh-library               Buildtools warning: native-sh-library
   native-sh-test                  Buildtools warning: native-sh-test
+
+performance (1 rules):
+  cartesian-expansion             Enable by name to flag list comprehensions over two literal ranges with more than 1000000 candidate pairs.
 
 style (4 rules):
   confusing-name                  Checks for confusing variable names
@@ -1610,4 +1613,16 @@ Description:
 
 Documentation:
   https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md#unused-variable
+```
+
+## cartesian-expansion
+
+```text
+Rule: cartesian-expansion
+Category: performance
+Severity: warning
+Auto-fix: false
+
+Description:
+  Enable by name to flag list comprehensions over two literal ranges with more than 1000000 candidate pairs.
 ```

@@ -38,6 +38,7 @@ go_test(
         "fix_apply_test.go",
         "fix_test.go",
         "fix_write_unix_test.go",
+        "registry_test.go",
         "registry_topo_test.go",
         "reporter_github_test.go",
         "reporter_json_test.go",

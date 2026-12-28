@@ -48,6 +48,10 @@ type Rule struct {
 	// DisabledByDefault keeps a rule discoverable but requires explicit enablement.
 	DisabledByDefault bool
 
+	// ExactEnable keeps the rule disabled by default and requires its exact
+	// name to enable it. Broad selectors may still disable it.
+	ExactEnable bool
+
 	// Dialects restricts a rule to named classifier dialects. Empty means all.
 	Dialects []string
 

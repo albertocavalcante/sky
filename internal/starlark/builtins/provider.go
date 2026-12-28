@@ -224,6 +224,8 @@ type LiteralMethods struct {
 // file may call, an environment must name every binding it knows, documented
 // or not, because a checker reports any other name as undefined.
 type Environment struct {
+	// StandardRange confirms the host supplies the core range function.
+	StandardRange bool
 	// Names are the predeclared names. Callers treat the slice as read-only.
 	Names []string
 	// StructConstructor names a predeclared function whose keyword arguments
