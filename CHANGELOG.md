@@ -40,6 +40,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **skyls** inlay hints show `range` for a `range()` result instead of
   `list[int]`.
+- **sky fmt** no longer refuses `.bzl` and BUCK files whose calls pass several
+  arguments with numbers or operators that it respells, such as `.5` or `--2`.
 
 - **sky lint --fix** no longer joins lines, writes a file that does not parse, or
   gives up when several rules fix one statement. It checks each result, and skips
