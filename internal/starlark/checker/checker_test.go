@@ -357,3 +357,39 @@ func TestSourceRangeRejectsMissingOrStalePositions(t *testing.T) {
 		}
 	}
 }
+
+func TestSuggestionsStayInScope(t *testing.T) {
+	for _, tc := range []struct {
+		name, src, want string
+	}{
+		{"unresolved", "def f():\n    return foo + boo + goo\n", ""},
+		{"sibling", "def g(boo): return boo\ndef f(): return boo + goo\n", ""},
+		{"local", "def g(): return boo\ndef f(boo): return goo\n", "boo"},
+		{"closure", "def f(boo): return lambda: goo\n", "boo"},
+		{"default", "def f(boo): return lambda x=goo: x\n", "boo"},
+		{"default outside body", "def f(): return lambda boo=boo+goo: boo\n", ""},
+		{"outer iterable", "def f(): return [boo for boo in boo+goo]\n", ""},
+		{"comprehension", "x = [goo for boo in []]\n", "boo"},
+		{"outside comprehension", "def f(): return [boo for boo in []] + boo + goo\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := DefaultOptions()
+			opts.ReportUnused = false
+			ds, err := New(opts).CheckFile("example.star", []byte(tc.src))
+			if err != nil || len(ds) == 0 {
+				t.Fatalf("CheckFile = %v, %v", ds, err)
+			}
+			d := ds[len(ds)-1]
+			want := "undefined: goo"
+			var suggestion *Suggestion
+			if tc.want != "" {
+				want += " (did you mean " + tc.want + "?)"
+				suggestion = &Suggestion{Expected: "goo", Replacement: tc.want, Applicability: "review"}
+			}
+			if d.Code != "undefined" || d.Severity != SeverityError || d.Message != want ||
+				(d.Suggestion == nil) != (suggestion == nil) || suggestion != nil && *d.Suggestion != *suggestion {
+				t.Fatalf("got %v with %+v, want %q with %+v", d, d.Suggestion, want, suggestion)
+			}
+		})
+	}
+}
