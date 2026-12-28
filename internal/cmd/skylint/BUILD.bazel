@@ -38,6 +38,7 @@ go_test(
         "policy_test.go",
         "rulesettings_test.go",
         "run_test.go",
+        "scaling_test.go",
         "sarif_test.go",
         "size_test.go",
         "unreadable_unix_test.go",

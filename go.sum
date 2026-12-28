@@ -4,6 +4,8 @@ github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225171102-95ba8d61bb19 h1:
 github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225171102-95ba8d61bb19/go.mod h1:Pakx5tb38IKPKxzbxt0WyKJhtJhsQ8aXY40wXYBmpG8=
 github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225164804-16a4d0a6f12b h1:0bcCkQUPJK1RO/AAbgURU2WPkFEgG2xViQxkatZXf8Y=
 github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225164804-16a4d0a6f12b/go.mod h1:bEFROL3cYohcQXtVbOh+ownrUbx/9dQUFjNoJqtOhzQ=
+github.com/albertocavalcante/buildtools/v10 v10.0.0-20261228175821-cfc377af84da h1:T0CVgSr5cbfdyFMZuS1LyjU7vRbLmOpi7fI1texKHbQ=
+github.com/albertocavalcante/buildtools/v10 v10.0.0-20261228175821-cfc377af84da/go.mod h1:ki7BUbFJMYbXhf0GDESEkLNAiF6x3ZNyJxVxHvmFz8k=
 github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d h1:KjL8PqY+Q1+X7+3Yrhp+StQXc7BO1cIVXUH9j7jYePc=
 github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d/go.mod h1:HExK7FQSt887O72MHy3xV7staVnIQqF932Fng6zE0kw=
 github.com/albertocavalcante/dap-go v0.5.0 h1:tymf8Ci51CFo2rhZELPpglNRuqHQyhaNtdT1H4R4S8M=
@@ -20,8 +22,6 @@ github.com/albertocavalcante/starlark-hir-go v0.0.0-20261226062411-afe48f56b4d6 
 github.com/albertocavalcante/starlark-hir-go v0.0.0-20261226062411-afe48f56b4d6/go.mod h1:X4sbIeZc0y4agFtlhLVhQjHhfEaD6p3WnP0KuVNq3ls=
 github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225203813-b024ae91ca57 h1:zs1/6p4n8+lrRX+zMKcynn57qB+ePO42RoApqKtowSM=
 github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225203813-b024ae91ca57/go.mod h1:2bmxA6MvXOv5aM8XY/8x0B4eA25Ns7Hivd5KREaaeJE=
-github.com/bazel-contrib/buildtools/v10 v10.3.0 h1:91EUWvlRpspdDRUOKLCZRtH4AfomVe15BpOmtj7jRK8=
-github.com/bazel-contrib/buildtools/v10 v10.3.0/go.mod h1:ki7BUbFJMYbXhf0GDESEkLNAiF6x3ZNyJxVxHvmFz8k=
 github.com/chzyer/logex v1.2.1 h1:XHDu3E6q+gdHgsdTPH6ImJMIp436vR6MPtH8gP05QzM=
 github.com/chzyer/logex v1.2.1/go.mod h1:JLbx6lG2kDbNRFnfkgvh4eRJRPX1QCoOIWomwysCBrQ=
 github.com/chzyer/readline v1.5.1 h1:upd/6fQk4src78LMRzh5vItIt361/o4uq553V8B5sGI=

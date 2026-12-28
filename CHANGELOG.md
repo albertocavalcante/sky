@@ -64,6 +64,9 @@ Sky is a pre-release: commands, flags and output can still change.
   restart. Ctrl-C at the prompt no longer cancels the next command.
 - **`skycheck` and `skyls`** check the loads of files with a string such as
   `"\303\251"`, and of files that load them. They skipped these files silently.
+- **skylint** lints a very long expression or `elif` chain, as generated files
+  can have, in time that grows with its length and no longer with the square of
+  it.
 
 ## v0.1.0-rc.3 (2026-12-28)
 

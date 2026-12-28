@@ -48,6 +48,10 @@ require (
 // for coverage. Remove this once upstream has an equivalent.
 replace go.starlark.net => github.com/albertocavalcante/starlark-go-x v0.0.0-20261228092018-efacc2fe1f17
 
+// The fork takes linear time on long expression and elif chains. Remove this
+// once upstream does.
+replace github.com/bazel-contrib/buildtools/v10 => github.com/albertocavalcante/buildtools/v10 v10.0.0-20261228175821-cfc377af84da
+
 // CST library stack — versioned via Go pseudo-versions (v0.0.0-{ts}-{hash}).
 // Libraries are intentionally pre-1.0 and untagged; we pin commits via the
 // pseudo-version mechanism so we can iterate without managing semver. Bump

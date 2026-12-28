@@ -166,21 +166,97 @@ func (p *SuppressionParser) parse() {
 
 // nodeSpans maps each line to the last line of the longest syntax node (a
 // statement, or an element of a bracketed expression) that starts on it.
+//
+// Node.Span follows the first and the last child of a node, so asking it for
+// every node of a long chain takes time in the square of its length.
 func nodeSpans(file *build.File) map[int]int {
 	if file == nil {
 		return nil
 	}
 	spans := make(map[int]int)
-	build.Walk(file, func(expr build.Expr, _ []build.Expr) {
-		if expr == nil {
+	// The last line of each node that ends where its parent does.
+	ends := make(map[build.Expr]int)
+	build.Walk(file, func(expr build.Expr, stack []build.Expr) {
+		// A node that starts with its parent ends no later.
+		if expr == nil || len(stack) > 0 && firstChild(stack[len(stack)-1]) == expr {
 			return
 		}
-		start, end := expr.Span()
-		if end.Line > spans[start.Line] {
-			spans[start.Line] = end.Line
+		end, known := ends[expr]
+		if !known {
+			_, last := expr.Span()
+			end = last.Line
+		}
+		if child := lastChild(expr); child != nil {
+			ends[child] = end
+		}
+		if line := startLine(expr); end > spans[line] {
+			spans[line] = end
 		}
 	})
 	return spans
+}
+
+// firstChild returns the child of a long chain that starts where expr does.
+func firstChild(expr build.Expr) build.Expr {
+	switch expr := expr.(type) {
+	case *build.AssignExpr:
+		return expr.LHS
+	case *build.BinaryExpr:
+		return expr.X
+	case *build.CallExpr:
+		return expr.X
+	case *build.ConditionalExpr:
+		return expr.Then
+	case *build.DotExpr:
+		return expr.X
+	case *build.IndexExpr:
+		return expr.X
+	case *build.SliceExpr:
+		return expr.X
+	}
+	return nil
+}
+
+// lastChild returns the child of a long chain that ends where expr does.
+func lastChild(expr build.Expr) build.Expr {
+	switch expr := expr.(type) {
+	case *build.AssignExpr:
+		return expr.RHS
+	case *build.ConditionalExpr:
+		return expr.Else
+	case *build.IfStmt:
+		// elif is an if statement that is the only one in the else branch.
+		body := expr.False
+		if body == nil {
+			body = expr.True
+		}
+		if len(body) > 0 {
+			return body[len(body)-1]
+		}
+	case *build.UnaryExpr:
+		return expr.X
+	}
+	return nil
+}
+
+// startLine is the first line of expr, found without looking for its end where
+// that takes a walk.
+func startLine(expr build.Expr) int {
+	for {
+		switch e := expr.(type) {
+		case *build.AssignExpr:
+			expr = e.LHS
+		case *build.ConditionalExpr:
+			expr = e.Then
+		case *build.IfStmt:
+			return e.If.Line
+		case *build.UnaryExpr:
+			return e.OpStart.Line
+		default:
+			start, _ := expr.Span()
+			return start.Line
+		}
+	}
 }
 
 // nextStatement returns the 1-based first and last lines of what an own-line

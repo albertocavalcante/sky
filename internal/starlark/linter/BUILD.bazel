@@ -48,6 +48,7 @@ go_test(
         "reporter_github_test.go",
         "reporter_json_test.go",
         "suppress_list_test.go",
+        "suppress_spans_test.go",
         "suppress_test.go",
     ],
     embed = [":linter"],
