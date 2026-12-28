@@ -735,7 +735,13 @@ func defSignature(def *build.DefStmt) *builtins.Signature {
 // formatSignatureDoc keeps all docstring sections in source order while
 // normalizing shared indentation and escaping Markdown.
 func formatSignatureDoc(raw string) string {
-	lines := strings.Split(docgen.CleanDocstring(raw), "\n")
+	cleaned := docgen.CleanDocstring(raw)
+	// A fence may contain lines that resemble argument entries. Keep its
+	// indentation and content intact instead of rewriting those lines.
+	if strings.Contains(cleaned, "```") || strings.Contains(cleaned, "~~~") {
+		return docgen.EscapeMarkdown(cleaned)
+	}
+	lines := strings.Split(cleaned, "\n")
 	for i := 0; i < len(lines); i++ {
 		switch lines[i] {
 		case "Args:", "Arguments:", "Parameters:", "Keyword Args:", "Keyword Arguments:", "Other Parameters:", "Optional Args:":
@@ -765,7 +771,7 @@ func formatSignatureDoc(raw string) string {
 				content := line[indent:]
 				if strings.HasPrefix(content, " ") || strings.HasPrefix(content, "\t") {
 					lines[j] = "  " + content
-				} else if strings.Contains(content, ":") {
+				} else if name, _, ok := strings.Cut(content, ":"); ok && isSignatureDocParamName(name) {
 					lines[j] = "- " + content
 				} else {
 					lines[j] = content
@@ -775,6 +781,21 @@ func formatSignatureDoc(raw string) string {
 		i = end - 1
 	}
 	return docgen.EscapeMarkdown(strings.Join(lines, "\n"))
+}
+
+// isSignatureDocParamName recognizes bare parameter names without treating
+// ordinary prose followed by a colon as an argument.
+func isSignatureDocParamName(name string) bool {
+	name = strings.TrimLeft(name, "*")
+	if name == "" {
+		return false
+	}
+	for i, r := range name {
+		if !isIdentRune(r) || (i == 0 && unicode.IsDigit(r)) {
+			return false
+		}
+	}
+	return true
 }
 
 // defParam converts one parameter of a def: "a", "a: T", "a=v", "a: T = v",

@@ -747,7 +747,6 @@ func TestSignatureHelpDocstringRenderedAsEscapedMarkdown(t *testing.T) {
 			t.Errorf("indented code-block line %q leaked into signature doc:\n%s", line, mc.Value)
 		}
 	}
-	t.Logf("signature Markdown:\n%s", mc.Value)
 	if !strings.Contains(mc.Value, "Args:") || !strings.Contains(mc.Value, "name:") {
 		t.Errorf("expected Args and name in signature doc:\n%s", mc.Value)
 	}
@@ -783,5 +782,17 @@ func TestSignatureHelpPreservesNestedArgExample(t *testing.T) {
 	got := formatSignatureDoc(raw)
 	if !strings.Contains(got, "if ok:\n          use(x)") {
 		t.Errorf("nested example indentation lost:\n%s", got)
+	}
+}
+
+func TestSignatureHelpPreservesFencedArgExamples(t *testing.T) {
+	for _, fence := range []string{"```", "~~~"} {
+		t.Run(fence, func(t *testing.T) {
+			raw := "Summary.\n\nArgs:\n    x: example\n    " + fence + "python\n    if ok:\n        use(x)\n    " + fence + "\n"
+			got := formatSignatureDoc(raw)
+			if strings.Contains(got, "- if ok:") || !strings.Contains(got, "if ok:\n        use(x)") {
+				t.Errorf("fenced example was changed:\n%s", got)
+			}
+		})
 	}
 }
