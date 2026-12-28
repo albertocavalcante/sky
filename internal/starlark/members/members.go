@@ -3,6 +3,7 @@ package members
 
 import (
 	"strconv"
+	"sync"
 
 	"github.com/albertocavalcante/starlark-cst-go/ast"
 	"github.com/albertocavalcante/starlark-cst-go/parser"
@@ -43,14 +44,15 @@ type Source struct {
 	Text        string // without a byte order mark
 	File        ast.File
 	Diagnostics []syntax.Diagnostic // of the parser
-	Model       func() *hir.Model   // called at most once by each function
+	Model       func() *hir.Model   // called more than once
 }
 
 // Read parses text, which has no byte order mark.
 func Read(text string, host hir.Host) Source {
 	tree := parser.ParseFile([]byte(text))
 	file, _ := ast.AsFile(tree.Root())
-	return Source{text, file, tree.Diagnostics(), func() *hir.Model { return hir.New(file, "", host) }}
+	model := sync.OnceValue(func() *hir.Model { return hir.New(file, "", host) })
+	return Source{text, file, tree.Diagnostics(), model}
 }
 
 // At resolves the bare receiver of a selector to declared fields or methods.

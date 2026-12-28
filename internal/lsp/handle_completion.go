@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
+	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -326,6 +327,33 @@ func getModuleCompletions(modules []builtins.TypeDef, prefix string, bound func(
 	return items
 }
 
+// hasUnknownType reports whether the value in front of a dot surely has no type, such
+// as ctx or ctx.attr. That is the most frequent case, and to infer types costs much
+// more than to find out.
+func hasUnknownType(src members.Source, receiver string, dot int) bool {
+	if receiver == "" {
+		return false
+	}
+	if strings.Contains(receiver, ".") {
+		return true // a method, or a member of a value that is not known
+	}
+	variable, _, ok := src.Model().VariableAt(dot - len(receiver))
+	if !ok {
+		return true
+	}
+	if variable.Kind() != hir.SymbolParam {
+		return false
+	}
+	definitions := 0
+	var at syntax.Span
+	for at = range variable.Definitions() {
+		definitions++
+	}
+	isAnnotated := strings.HasPrefix(strings.TrimLeft(src.Text[at.End:], " \t"), ":")
+	isRest := strings.HasSuffix(strings.TrimRight(src.Text[:at.Start], " \t"), "*")
+	return definitions == 1 && !isAnnotated && !isRest
+}
+
 // valueMemberCompletions replaces only the member, including the suffix
 // after the cursor. Keep the rest of the buffer for shadowing checks.
 func (s *Server) valueMemberCompletions(ctx context.Context, doc *Document, offset int, receiver, prefix string, snippets bool) []protocol.CompletionItem {
@@ -356,7 +384,8 @@ func (s *Server) valueMemberCompletions(ctx context.Context, doc *Document, offs
 	case !strings.Contains(receiver, "."):
 		set = members.At(src, syntax.Span{Start: dot - len(receiver), End: dot}, env)
 	}
-	if set.IsEmpty() {
+	methods := env.LiteralMethods
+	if hasMethods := len(methods.String)+len(methods.List)+len(methods.Dict) > 0; set.IsEmpty() && hasMethods && !hasUnknownType(src, receiver, dot) {
 		var typed *typeinfo.File
 		if intact {
 			typed = doc.types(env)
@@ -364,7 +393,7 @@ func (s *Server) valueMemberCompletions(ctx context.Context, doc *Document, offs
 			typed = typeinfo.New(src.File, src.Model(), env)
 		}
 		if typed != nil {
-			set.Methods = typed.Methods(ctx, dot, env.LiteralMethods)
+			set.Methods = typed.Methods(ctx, dot, methods)
 		}
 	}
 	if set.IsEmpty() {

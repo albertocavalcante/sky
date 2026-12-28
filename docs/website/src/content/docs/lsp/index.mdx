@@ -314,7 +314,7 @@ alone. Dictionary keys are data, so they do not appear as methods.
 
 This also works after an expression whose [type](#types-on-hover) Sky knows, such as
 `"a,b".split(",").` or `flavors[0].`. If the value can be, for example, a string or
-a list, Sky offers nothing. Method names depend on the host. For example, `codepoints`
+a list, or a part of its type is not known, Sky offers nothing. Method names depend on the host. For example, `codepoints`
 is available on strings in Buck2 and plain Starlark, but not in Sky’s Bazel catalog.
 
 ### Dictionary keys
