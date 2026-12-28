@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -437,6 +438,52 @@ func TestDetachReleasesWorkerRacingClear(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("detach failed to drain both workers")
 		}
+	}
+}
+
+func TestCancelledEvaluationReleasesWorkers(t *testing.T) {
+	for _, lateReply := range []bool{false, true} {
+		t.Run(map[bool]string{false: "missing", true: "late"}[lateReply], func(t *testing.T) {
+			c, remote := testPipe(t, ClientCallbacks{})
+			sendWire(t, remote, "ca3e040a020801")
+			sendWire(t, remote, "ca3e040a020802")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			result := make(chan error, 1)
+			go func() {
+				_, err := c.Call(ctx, &DebugRequest{Evaluate: &EvaluateRequest{ThreadID: 1, Statement: "1+1"}})
+				result <- err
+			}()
+			reader := bufio.NewReader(remote)
+			if _, err := ReadDelimitedFrame(reader); err != nil {
+				t.Fatal(err)
+			}
+			cancel()
+			<-c.Done()
+			closed := make(chan error, 1)
+			go func() { closed <- c.Close(time.Second) }()
+			if _, err := c.Call(t.Context(), &DebugRequest{ListFrames: &ListFramesRequest{ThreadID: 2}}); !errors.Is(err, context.Canceled) {
+				t.Fatalf("unexpected request after evaluation cancellation: %v", err)
+			}
+			expectDetachRequest(t, reader, 2, 0xaa)
+			if lateReply {
+				sendWire(t, remote, "0801ba0600")
+			}
+			expectDetachRequest(t, reader, 3, 0xb2)
+			sendWire(t, remote, "0802aa0600")
+			sendWire(t, remote, "d23e020801")
+			sendWire(t, remote, "0803b20600")
+			sendWire(t, remote, "d23e020802")
+			if err := <-result; !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "evaluation") || !strings.Contains(err.Error(), "session ended") {
+				t.Fatalf("missing explanation of uncertain evaluation: %v", err)
+			}
+			if err := <-closed; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ReadDelimitedFrame(reader); !errors.Is(err, io.EOF) {
+				t.Fatalf("unexpected retry or incomplete shutdown: %v", err)
+			}
+		})
 	}
 }
 

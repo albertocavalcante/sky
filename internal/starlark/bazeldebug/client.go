@@ -116,7 +116,8 @@ type Client struct {
 	actorDone   chan struct{}
 	readDone    chan struct{}
 	readErr     error // published to actorLoop by closing wireCh
-	closeOnce   sync.Once
+	closeMu     sync.Mutex
+	closeBudget time.Duration
 	closeRet    error
 
 	callbacks ClientCallbacks
@@ -125,7 +126,12 @@ type Client struct {
 // NewClient wraps an established TCP connection (or net.Pipe in tests) and
 // starts the dedicated readLoop -> wireCh -> actorLoop pipeline.
 func NewClient(conn net.Conn, callbacks ClientCallbacks) *Client {
+	return newClient(conn, callbacks, DefaultCloseBudget)
+}
+
+func newClient(conn net.Conn, callbacks ClientCallbacks, closeBudget time.Duration) *Client {
 	c := &Client{
+		closeBudget: closeBudget,
 		conn:        conn,
 		reader:      bufio.NewReader(conn),
 		writeSem:    make(chan struct{}, 1),
@@ -244,9 +250,11 @@ func (c *Client) CallWithWireHook(ctx context.Context, req *DebugRequest, onWire
 			c.deletePending(seq)
 			return nil, ctx.Err()
 		default:
-			err := fmt.Errorf("debug request %d to Bazel has uncertain outcome: %w", seq, ctx.Err())
-			if c.closeIfPending(seq, err) {
-				_ = c.conn.Close()
+			err := fmt.Errorf("debug session ended because Bazel request %d has an uncertain outcome: %w", seq, ctx.Err())
+			if pc.expected == FieldEvaluate {
+				err = fmt.Errorf("debug session ended because the evaluation may still be running in Bazel: %w", ctx.Err())
+			}
+			if retired, _ := c.retire(seq, err, c.closeBudget); retired {
 				return nil, err
 			}
 			res := <-pc.respCh
@@ -279,16 +287,26 @@ func (c *Client) writeRequest(ctx context.Context, payload []byte) error {
 // Close releases paused workers and closes the connection. One absolute
 // deadline covers acquiring the writer, clearing breakpoints, resuming and draining.
 func (c *Client) Close(budget time.Duration) error {
+	_, err := c.retire(0, ErrClientClosed, budget)
+	return err
+}
+
+// retire serializes a user disconnect with cancellation of a written mutation.
+// The winner retires pending calls before releasing workers. A concurrent Close
+// must not close the socket between the clear and resume commands. Transport
+// failures bypass this mutex so a broken writer can always unblock teardown.
+func (c *Client) retire(seq int64, cause error, budget time.Duration) (bool, error) {
+	c.closeMu.Lock()
+	defer c.closeMu.Unlock()
+	if !c.closeIfPending(seq, cause) {
+		return false, c.closeRet
+	}
 	if budget <= 0 {
 		budget = DefaultCloseBudget
 	}
-	c.closeOnce.Do(func() {
-		if c.closeIfPending(0, ErrClientClosed) {
-			c.detach(time.Now().Add(budget))
-		}
-		c.closeRet = c.conn.Close()
-	})
-	return c.closeRet
+	c.detach(time.Now().Add(budget))
+	c.closeRet = c.conn.Close()
+	return true, c.closeRet
 }
 
 func (c *Client) detach(deadline time.Time) {
