@@ -54,6 +54,8 @@ Sky is a pre-release: commands, flags and output can still change.
   in, and the variables of comprehensions.
 - **skyrepl:** a `load()` that failed works once you fix the file, without a
   restart. Ctrl-C at the prompt no longer cancels the next command.
+- **`skycheck` and `skyls`** check the loads of files with a string such as
+  `"\303\251"`, and of files that load them. They skipped these files silently.
 
 ## v0.1.0-rc.3 (2026-12-28)
 

@@ -16,6 +16,7 @@ go_library(
         "//internal/starlark/annotation",
         "//internal/starlark/builtins",
         "//internal/starlark/checker",
+        "//internal/starlark/escape",
         "//internal/starlark/filekind",
         "//internal/starlark/resolver",
         "//internal/starlark/source",

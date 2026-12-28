@@ -1,13 +1,16 @@
 package workspacecheck
 
 import (
+	"bytes"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
+	"github.com/albertocavalcante/sky/internal/starlark/escape"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 	"go.starlark.net/syntax"
@@ -192,10 +195,46 @@ func isOverlayBuildFile(path string, kind filekind.Kind) bool {
 func parseBazelStarlark(filename string, src []byte) (*syntax.File, error) {
 	opts := &syntax.FileOptions{Set: true}
 	af, err := annotation.Parse(opts, filename, src, 0, annotation.Bazel)
-	if err != nil {
+	if err == nil {
+		return af.File, nil
+	}
+	// The parser rejects some escapes that Bazel accepts, such as "\303".
+	masked, mark := escape.Mask(src, escape.Bazel)
+	if bytes.Equal(masked, src) {
 		return nil, err
 	}
+	if af, err = annotation.Parse(opts, filename, masked, 0, annotation.Bazel); err != nil {
+		return nil, err
+	}
+	restoreEscapes(af.File, mark)
 	return af.File, nil
+}
+
+// restoreEscapes gives strings with a masked escape the value they have in Bazel,
+// where "\303\251" is the two bytes of é.
+func restoreEscapes(file *syntax.File, mark byte) {
+	restore := func(s string) string {
+		var out strings.Builder
+		for i := 0; i < len(s); i++ {
+			if s[i] == mark && i+3 < len(s) {
+				if n, err := strconv.ParseUint(s[i+1:i+4], 8, 8); err == nil {
+					out.WriteByte(byte(n))
+					i += 3
+					continue
+				}
+			}
+			out.WriteByte(s[i])
+		}
+		return out.String()
+	}
+	syntax.Walk(file, func(n syntax.Node) bool {
+		if l, ok := n.(*syntax.Literal); ok {
+			if s, ok := l.Value.(string); ok && strings.IndexByte(s, mark) >= 0 {
+				l.Value = restore(s)
+			}
+		}
+		return true
+	})
 }
 
 // hasRepoRootMarker reports whether dir contains a Bazel repository root
