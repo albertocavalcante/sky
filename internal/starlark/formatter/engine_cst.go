@@ -445,6 +445,8 @@ func shareMarks(a, b programHasher, before, after *syntax.GreenNode) {
 		sortedLists: true,
 		comments:    map[string]int{}, // not used
 		stack:       new([]uint64),
+		// Lists in lists are hashed for each list around them.
+		argumentMemo: map[argumentMemoKey]uint64{},
 	}
 	shared := map[uint64]bool{}
 	for _, marked := range []map[*syntax.GreenNode]bool{a.marked, b.marked} {
