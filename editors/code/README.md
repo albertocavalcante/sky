@@ -142,10 +142,11 @@ search for **Sky - Starlark** to work with the active file instead.
 | **Restart Language Server** | Restarts `skyls` after a configuration change or startup failure.                      |
 
 Sky runs scripts and tests in its own interpreter. To debug a live Buck2
-build, use the **Attach to Buck2 Starlark** configuration. See the
-[debugger guide](https://albertocavalcante.github.io/sky/tools/skydap/) for
-attach settings, conditional and function breakpoints, hit counts, logpoints,
-test assertion failures and expression evaluation.
+build, use the **Attach to Buck2 Starlark** configuration. Start with a
+line breakpoint. Buck2 controls the available features. On some versions
+a logpoint can pause the build. See the
+[debugger guide](https://albertocavalcante.github.io/sky/tools/skydap/)
+for standalone features and Buck2 limits.
 
 ## Troubleshooting
 
