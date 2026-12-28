@@ -53,8 +53,49 @@ In `r"\n"`, the `r` preserves two characters, a backslash and the letter
 [raw string](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L473-L489).
 In `f"{name}"`, the `f` asks the host to evaluate an expression. Changing
 it to `r"{name}"` would give you the literal text `{name}`.
-Even an ordinary string can differ across hosts, as two
-[Bazel rulesets illustrate](/sky/tools/skycheck/#octal-escapes-in-bazel-files).
+
+## Check why a rule fails
+
+Start with the hosts the project supports. A Bazel rule can deliberately
+[use all 256 byte values to encode a URL](/sky/tools/skycheck/#octal-escapes-in-bazel-files).
+Keep the byte table when Bazel is the only consumer.
+
+A Go test can also miss a real Bazel bug. This function parses in both
+interpreters. Both reject an invalid mode, but only one tells you why.
+
+```starlark title="defs.bzl"
+def check_mode(mode):
+    if mode not in ["fast", "safe"]:
+        fail("unknown mode {!r}".format(mode))
+```
+
+| Call | Sky's Go-based REPL | Bazel 9.4.0 |
+| --- | --- | --- |
+| `check_mode("fast")` | Returns normally | Returns normally |
+| `check_mode("slow")` | `unknown mode "slow"` | `Missing argument '!r'` |
+
+[Go](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/starlark/library.go#L1816-L1826)
+and [Rust](https://github.com/meta/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark/src/values/types/string/methods.rs#L330-L345)
+support `!r` as a conversion to `repr`. [Bazel looks for a keyword argument
+named `!r`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/eval/FormatParser.java#L103-L137).
+Formatting fails before Bazel can call `fail()`.
+
+Use an ordinary [replacement field](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L4342-L4367)
+and call `repr` explicitly.
+
+```diff
+-        fail("unknown mode {!r}".format(mode))
++        fail("unknown mode {}".format(repr(mode)))
+```
+
+Now both report `unknown mode "slow"`. **Assert that message in the Bazel
+test.** A nonzero exit code alone would miss the regression. Sky's
+[`format-method-mismatch` check](/sky/tools/skycheck/#diagnostic-codes)
+can catch this literal even when tests only exercise `"fast"`.
+
+The table shows the relevant part of each error from `sky repl` at `dbc0613` and
+`Starlark.execFile` in Bazel 9.4.0 with default options. Rust was checked
+against source only.
 
 ## Feature Comparison
 
