@@ -11,6 +11,11 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **`skycheck --ext`** checks files with other extensions found in directories.
+  A named file that is surely not Starlark, such as `notes.txt`, is now ignored
+  with a warning instead of failing to parse.
+- **`skycheck` and `skyls`** report `load()` of a file that Bazel cannot load,
+  one whose name does not end in `.bzl` or `.scl`.
 - **skyls:** Go to Definition follows Bazel labels in strings, such as `:name`,
   `//pkg:name` and the label of a source file, and loads that name the workspace
   by its own name. It does not run Bazel or follow other repositories.
@@ -38,11 +43,6 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skyls** shows help on hover for the keywords `def`, `if`, `for`,
   `return`, `break`, `continue`, `pass` and `load`.
 
-- **`skycheck --ext`** checks files with other extensions found in directories.
-  A named file that is surely not Starlark, such as `notes.txt`, is now ignored
-  with a warning instead of failing to parse.
-- **`skycheck` and `skyls`** report `load()` of a file that Bazel cannot load,
-  one whose name does not end in `.bzl` or `.scl`.
 - **VS Code** can find workspace tests on request. Expand a file in
   Test Explorer to see its tests without opening an editor.
 
