@@ -11,6 +11,8 @@ import (
 // are normalized like others. An f-string stays as it is.
 func TestCSTFormatsBuck2Syntax(t *testing.T) {
 	for _, tc := range []struct{ src, want string }{
+		{"type A=int\n", "type A = int\n"},
+		{"def f(x: 'T', /):\n    return not x\n", "def f(x: \"T\", /):\n    return not x\n"},
 		{"x: 'T' = 'a'\n", "x: \"T\" = \"a\"\n"},
 		{"def f(a: list['T'], b: tuple[str, ...]) -> 'T':\n    pass\n", "def f(a: list[\"T\"], b: tuple[str, ...]) -> \"T\":\n    pass\n"},
 		{"def f(a, /, b):\n    pass\n", "def f(a, /, b):\n    pass\n"},
