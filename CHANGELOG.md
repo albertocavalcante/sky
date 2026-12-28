@@ -38,9 +38,6 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
-- **skydap --attach-buck2** ends when Buck2 exits, instead of waiting for the
-  editor. If Buck2 failed, it shows Buck2's message and no longer reports success.
-
 - **sky fmt** and **sky lint** read a backslash at the end of a line in files
   with Windows line endings (`\r\n`), instead of failing with a parse error.
 
@@ -62,6 +59,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **sky check** marks partial checks as incomplete and lists input failures in JSON.
 
 - **VS Code debugging** no longer logs an adapter read error after a normal session ends.
+
+- **skydap --attach-buck2** ends when Buck2 exits, instead of waiting for the
+  editor. If Buck2 failed, it shows Buck2's message and no longer reports success.
 
 - **sky help check** and **sky check --help** show the same examples and flags
   on stdout. A mistyped check flag gets a short hint on stderr.
