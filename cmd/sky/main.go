@@ -33,6 +33,7 @@ var coreCommands = map[string]string{
 	"test":  "skytest",
 	"doc":   "skydoc",
 	"ls":    "skyls",
+	"dap":   "skydap",
 	"cov":   "skycov",
 	"ci":    "sky-ci",
 }
@@ -716,6 +717,7 @@ var coreCommandDescriptions = map[string]string{
 	"doc":   "generate documentation",
 	"repl":  "interactive REPL",
 	"ls":    "language server (LSP)",
+	"dap":   "debug adapter (DAP)",
 	"cov":   "report test coverage",
 	"ci":    "report test results for CI",
 }
@@ -820,6 +822,7 @@ func printUsage(w io.Writer) {
 	writeln(w, "  doc          generate documentation")
 	writeln(w, "  repl         interactive Starlark REPL")
 	writeln(w, "  ls           language server (LSP)")
+	writeln(w, "  dap          debug adapter (DAP)")
 	writeln(w, "  cov          report test coverage")
 	writeln(w, "  ci           report test results for CI")
 	writeln(w)

@@ -8,14 +8,15 @@
   "binaries": {
     "sky": 9805984,
     "sky-ci": 4030624,
-    "sky_full": 20660384,
-    "skycheck": 5263520,
+    "sky_full": 21299360,
+    "skycheck": 5267616,
     "skycov": 4886688,
-    "skydoc": 4300960,
-    "skyfmt": 4862112,
-    "skylint": 9293984,
-    "skyls": 11128992,
-    "skyquery": 3793056,
+    "skydap": 4968608,
+    "skydoc": 4309152,
+    "skyfmt": 4866208,
+    "skylint": 9302176,
+    "skyls": 11358368,
+    "skyquery": 3809440,
     "skyrepl": 4161696,
     "skytest": 5685408
   },
@@ -35,6 +36,7 @@
       "github.com/albertocavalcante/bazel-cst-go",
       "github.com/albertocavalcante/buck2-cst-go",
       "github.com/albertocavalcante/cst-go",
+      "github.com/albertocavalcante/dap-go",
       "github.com/albertocavalcante/sarif-go",
       "github.com/albertocavalcante/starlark-cst-go",
       "github.com/albertocavalcante/starlark-format-go",
@@ -45,6 +47,7 @@
       "github.com/fsnotify/fsnotify",
       "github.com/gofrs/flock",
       "github.com/golang/protobuf",
+      "github.com/google/go-dap",
       "github.com/pmezard/go-difflib",
       "github.com/tetratelabs/wazero",
       "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
@@ -63,6 +66,12 @@
     ],
     "skycov": [
       "github.com/BurntSushi/toml"
+    ],
+    "skydap": [
+      "github.com/albertocavalcante/dap-go",
+      "github.com/google/go-dap",
+      "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
+      "golang.org/x/sys"
     ],
     "skydoc": [
       "github.com/BurntSushi/toml",

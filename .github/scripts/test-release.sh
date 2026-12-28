@@ -44,6 +44,14 @@ exe='' extension=tar.gz python=python3
 sha256='sha256sum'
 [[ $platform != darwin-* ]] || sha256='shasum -a 256'
 
+# skydap shipped after v0.1.0-rc.2; keep pull_request archive checks against
+# older published releases green while requiring skydap in every snapshot and
+# subsequent release.
+has_dap=1
+case $version in
+  v0.1.0-rc.1 | v0.1.0-rc.2) has_dap=0 ;;
+esac
+
 fail() {
   echo "FAILED: $*" >&2
   exit 1
@@ -111,6 +119,15 @@ test_tools() {
   expect 0 '"hoverProvider":true' tool ls <server.in
   grep -Fq '"id":2,"result":null' "$work/output" || fail 'skyls did not answer shutdown'
 
+  if [[ $has_dap == 1 ]]; then
+    {
+      message '{"seq":1,"type":"request","command":"initialize","arguments":{"adapterID":"test"}}'
+      message '{"seq":2,"type":"request","command":"disconnect","arguments":{}}'
+    } >dap.in
+    expect 0 '"supportsConditionalBreakpoints":true' tool dap <dap.in
+    grep -Fq '"request_seq":2,"success":true,"command":"disconnect"' "$work/output" || fail 'skydap did not answer disconnect'
+  fi
+
   cd "$work"
   rm -r "$work/project"
 }
@@ -130,7 +147,10 @@ commands() {
 # installed ARCHIVE DIR checks what the commands of the guide put into DIR.
 installed() {
   expect 0 "sky $version " "$2/sky$exe" version
-  [[ $1 != sky-tools-* ]] || expect 0 "skyls $version " "$2/skyls$exe" -version
+  if [[ $1 == sky-tools-* ]]; then
+    expect 0 "skyls $version " "$2/skyls$exe" -version
+    [[ $has_dap == 0 ]] || expect 0 "skydap $version " "$2/skydap$exe" -version
+  fi
 }
 
 test_guide() {
@@ -208,8 +228,13 @@ for archive in "sky-$platform" "sky-tools-$platform"; do
 
   # A program that is new in the release needs a test here first.
   want='LICENSE ThirdPartyNotices.txt sky'
-  [[ $archive != sky-tools-* ]] ||
-    want+=' sky-ci skycheck skycov skydoc skyfmt skylint skyls skyquery skyrepl skytest'
+  if [[ $archive == sky-tools-* ]]; then
+    if [[ $has_dap == 1 ]]; then
+      want+=' sky-ci skycheck skycov skydap skydoc skyfmt skylint skyls skyquery skyrepl skytest'
+    else
+      want+=' sky-ci skycheck skycov skydoc skyfmt skylint skyls skyquery skyrepl skytest'
+    fi
+  fi
   got=$(cd "$bin" && for file in *; do echo "${file%"$exe"}"; done | LC_ALL=C sort | xargs)
   [[ $got == "$want" ]] || fail "$archive has: $got; want: $want"
 
@@ -223,7 +248,9 @@ for archive in "sky-$platform" "sky-tools-$platform"; do
       fail "$archive has the sky with every tool"
     fi
     # sky-ci has no version flag; test_tools runs it.
-    for name in fmt lint check query doc test repl ls cov; do
+    tools=(fmt lint check query doc test repl ls cov)
+    [[ $has_dap == 0 ]] || tools+=(dap)
+    for name in "${tools[@]}"; do
       expect 0 "sky$name $version " "$bin/sky$name$exe" -version
     done
   fi

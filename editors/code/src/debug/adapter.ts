@@ -1,0 +1,116 @@
+import * as vscode from "vscode";
+import type { ExtensionContext } from "../context";
+import {
+  DEBUG_TYPE,
+  extractEvaluatableRange,
+  resolveLaunchConfiguration,
+  type StarlarkDebugConfig,
+} from "./logic";
+
+const DEBUGGER_BINARY_NAME = "skydap";
+
+/** Registers DAP adapter factory, trace tracker, hover evaluator, and debug command. */
+export function registerDebugger(ctx: ExtensionContext): void {
+  const configProvider: vscode.DebugConfigurationProvider = {
+    resolveDebugConfiguration(
+      folder: vscode.WorkspaceFolder | undefined,
+      config: vscode.DebugConfiguration
+    ): vscode.ProviderResult<vscode.DebugConfiguration> {
+      const editor = vscode.window.activeTextEditor;
+      const activeFile =
+        editor?.document.languageId === "starlark" ? editor.document.uri.fsPath : undefined;
+      return resolveLaunchConfiguration(config, activeFile, folder?.uri.fsPath);
+    },
+  };
+
+  const descriptorFactory: vscode.DebugAdapterDescriptorFactory = {
+    createDebugAdapterDescriptor(
+      session: vscode.DebugSession
+    ): vscode.ProviderResult<vscode.DebugAdapterDescriptor> {
+      const cfg = session.configuration as StarlarkDebugConfig;
+      if (typeof cfg.port === "number" && cfg.port > 0) {
+        const host = cfg.host ?? "127.0.0.1";
+        ctx.outputChannel.info(`Connecting to Starlark DAP server at ${host}:${String(cfg.port)}`);
+        return new vscode.DebugAdapterServer(cfg.port, host);
+      }
+      const command = configuredDebuggerPath() || DEBUGGER_BINARY_NAME;
+      ctx.outputChannel.info(`Launching Starlark DAP adapter: ${command}`);
+      return new vscode.DebugAdapterExecutable(command, []);
+    },
+  };
+
+  const trackerFactory: vscode.DebugAdapterTrackerFactory = {
+    createDebugAdapterTracker(session: vscode.DebugSession): vscode.DebugAdapterTracker {
+      return {
+        onWillStartSession: (): void => {
+          ctx.outputChannel.debug(`DAP session starting: ${session.id}`);
+        },
+        onWillReceiveMessage: (message: unknown): void => {
+          ctx.outputChannel.trace(`dap -> ${JSON.stringify(message)}`);
+        },
+        onDidSendMessage: (message: unknown): void => {
+          ctx.outputChannel.trace(`dap <- ${JSON.stringify(message)}`);
+        },
+        onError: (error: Error): void => {
+          ctx.outputChannel.error(`DAP adapter error: ${error.message}`);
+        },
+        onExit: (code: number | undefined, signal: string | undefined): void => {
+          ctx.outputChannel.debug(
+            `DAP adapter exited (code=${String(code ?? "none")}, signal=${signal ?? "none"})`
+          );
+        },
+      };
+    },
+  };
+
+  const evalProvider: vscode.EvaluatableExpressionProvider = {
+    provideEvaluatableExpression(
+      document: vscode.TextDocument,
+      position: vscode.Position
+    ): vscode.ProviderResult<vscode.EvaluatableExpression> {
+      const lineText = document.lineAt(position.line).text;
+      const match = extractEvaluatableRange(lineText, position.character);
+      if (match === undefined) {
+        return undefined;
+      }
+      const range = new vscode.Range(position.line, match.start, position.line, match.end);
+      return new vscode.EvaluatableExpression(range, match.expression);
+    },
+  };
+
+  ctx.registerDisposable(
+    vscode.debug.registerDebugConfigurationProvider(DEBUG_TYPE, configProvider)
+  );
+  ctx.registerDisposable(
+    vscode.debug.registerDebugAdapterDescriptorFactory(DEBUG_TYPE, descriptorFactory)
+  );
+  ctx.registerDisposable(
+    vscode.debug.registerDebugAdapterTrackerFactory(DEBUG_TYPE, trackerFactory)
+  );
+  ctx.registerDisposable(
+    vscode.languages.registerEvaluatableExpressionProvider({ language: "starlark" }, evalProvider)
+  );
+
+  ctx.registerCommand("sky-starlark.debugCurrentFile", async () => {
+    const editor = vscode.window.activeTextEditor;
+    if (editor?.document.languageId !== "starlark") {
+      void vscode.window.showWarningMessage("Open a Starlark file to start debugging.");
+      return;
+    }
+    const folder = vscode.workspace.getWorkspaceFolder(editor.document.uri);
+    const started = await vscode.debug.startDebugging(folder, {
+      type: DEBUG_TYPE,
+      name: `Debug ${editor.document.fileName}`,
+      request: "launch",
+      program: editor.document.uri.fsPath,
+      cwd: folder?.uri.fsPath,
+    });
+    if (started) {
+      await vscode.commands.executeCommand("workbench.view.debug");
+    }
+  });
+}
+
+function configuredDebuggerPath(): string {
+  return vscode.workspace.getConfiguration("sky-starlark").get<string>("debugger.path") ?? "";
+}
