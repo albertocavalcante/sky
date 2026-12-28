@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -400,7 +399,7 @@ func (s *Server) knownRenameImporters(ctx context.Context, path, name string) []
 			if !slices.ContainsFunc(workspace.containing(p), func(root string) bool { return withinWorkspace(root, p) }) {
 				continue // a link to a file outside the workspace
 			}
-			data, err := os.ReadFile(p)
+			data, err := filekind.ReadRegularFile(p) // a pipe would block
 			if err != nil {
 				continue
 			}
