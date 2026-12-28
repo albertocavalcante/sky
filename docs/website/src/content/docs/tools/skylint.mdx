@@ -301,6 +301,79 @@ and `skylint --list-categories` show the valid names.
 A `severity` of `error`, `warning`, `info` or `hint` in `rules` overrides the
 rule's default; any other value is an error.
 
+## Project bans and required arguments
+
+State your project's own rules in `sky.toml`. skylint and skyls apply them
+without running any code of the project.
+
+```toml
+[[lint.ban]]
+id = "acme/no-genrule"
+call = "genrule"
+message = "Use acme_genrule from //tools:defs.bzl."
+
+[[lint.ban]]
+id = "acme/cc-wrappers"
+load = "@rules_cc//cc:defs.bzl"
+symbols = ["cc_library", "cc_test"]
+message = "Load the wrappers from //tools:cc.bzl."
+
+[[lint.require]]
+id = "acme/test-size"
+call = "*_test"
+args = ["size"]
+message = "CI schedules tests by size."
+severity = "error"
+```
+
+For this `BUILD` file:
+
+```python
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_go//go:def.bzl", "go_test")
+
+cc_library(name = "core")
+
+genrule(
+    name = "gen",
+    outs = ["gen.txt"],
+    cmd = "echo > $@",
+)
+
+go_test(name = "core_test")
+```
+
+`skylint --format=compact BUILD` reports:
+
+```text
+BUILD:1:33: warning: Load the wrappers from //tools:cc.bzl. (acme/cc-wrappers)
+BUILD:6:1: warning: Use acme_genrule from //tools:defs.bzl. (acme/no-genrule)
+BUILD:12:1: error: go_test is missing size. CI schedules tests by size. (acme/test-size)
+```
+
+| Key | Where | Meaning |
+|-----|-------|---------|
+| `id` | both | The rule name, as `namespace/name`. Works with `--disable`, `--explain` and suppression comments |
+| `call` | both | The written name of the called function, with `*` wildcards, such as `native.*` |
+| `load` | `ban` | The module string of a `load`, compared as written |
+| `symbols` | `ban` with `load` | Only these names of the module, also when the load renames them |
+| `args` | `require` | Keyword arguments that each matching call must pass |
+| `message` | both | What to do instead. Required for a ban |
+| `severity` | both | `error`, `warning` (default), `info` or `hint` |
+
+What a rule leaves alone:
+
+- A banned `call` skips a name that the file binds itself. A wrapper loaded as
+  `genrule` is not the built-in. To ban a loaded function, ban its `load`.
+- `require` skips a call with a positional, `*args` or `**kwargs` argument,
+  because it may pass the required one, and a function that the file defines.
+- Labels are not resolved: `":cc.bzl"` and `"//tools:cc.bzl"` are two modules.
+
+All these rules have the category `policy`, so `--disable=policy` turns them
+off. A `.skylint.json` takes precedence over `sky.toml`; skylint stops with an
+error instead of dropping the bans and requirements. `config.sky` accepts the
+same `ban` and `require` lists under `lint`, but skyls does not run it.
+
 ## Auto-fix
 
 Many rules support automatic fixing:

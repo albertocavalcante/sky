@@ -1,0 +1,58 @@
+package skyconfig
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestLintPoliciesInTOML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ConfigTOML)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`
+[[lint.ban]]
+id = "acme/no-genrule"
+call = "genrule"
+message = "Use acme_genrule."
+
+[[lint.require]]
+id = "acme/test-size"
+call = "*_test"
+args = ["size"]
+severity = "error"
+`)
+	config, err := LoadTOMLConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(config.Lint.Bans) != 1 || config.Lint.Bans[0].Call != "genrule" || len(config.Lint.Requirements) != 1 || config.Lint.Requirements[0].Args[0] != "size" {
+		t.Fatalf("got %+v", config.Lint)
+	}
+
+	for text, want := range map[string]string{
+		`call = "a"` + "\n" + `message = "m"`:                                                     "id must be namespace/name",
+		`id = "genrule"` + "\n" + `call = "a"` + "\n" + `message = "m"`:                           "id must be namespace/name",
+		`id = "a/b"` + "\n" + `message = "m"`:                                                     "exactly one of call and load",
+		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `load = "b"` + "\n" + `message = "m"`:         "exactly one of call and load",
+		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `symbols = ["x"]` + "\n" + `message = "m"`:    "symbols needs load",
+		`id = "a/b"` + "\n" + `call = "a"`:                                                        "message is required",
+		`id = "a/b"` + "\n" + `call = "["` + "\n" + `message = "m"`:                               "not a valid pattern",
+		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `message = "m"` + "\n" + `severity = "fatal"`: "severity must be",
+		`id = "a/b"` + "\n" + `cal = "a"` + "\n" + `message = "m"`:                                `unknown key "lint.ban.cal"`,
+	} {
+		write("[[lint.ban]]\n" + text + "\n")
+		if _, err := LoadTOMLConfig(path); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want %q", text, err, want)
+		}
+	}
+	write("[[lint.ban]]\nid = \"a/b\"\ncall = \"x\"\nmessage = \"m\"\n\n[[lint.require]]\nid = \"a/b\"\ncall = \"y\"\nargs = [\"z\"]\n")
+	if _, err := LoadTOMLConfig(path); err == nil || !strings.Contains(err.Error(), "has this id") {
+		t.Errorf("duplicate id: got %v", err)
+	}
+}

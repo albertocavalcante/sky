@@ -55,7 +55,49 @@ func (s Source) Load(load func(path string) (*skyconfig.Config, error)) (*linter
 		Enable:           project.Lint.Enable,
 		Disable:          project.Lint.Disable,
 		WarningsAsErrors: project.Lint.WarningsAsErrors,
+		Policies:         policies(project.Lint),
 	}, nil
+}
+
+// severities are the values that skyconfig accepts for a policy.
+var severities = map[string]linter.Severity{
+	"error":   linter.SeverityError,
+	"warning": linter.SeverityWarning,
+	"info":    linter.SeverityInfo,
+	"hint":    linter.SeverityHint,
+}
+
+// policies turns the bans and requirements of a validated configuration into
+// what the linter applies.
+func policies(config skyconfig.LintConfig) []linter.Policy {
+	var out []linter.Policy
+	add := func(policy linter.Policy, severity string) {
+		policy.Severity, policy.HasSeverity = severities[severity]
+		out = append(out, policy)
+	}
+	for _, ban := range config.Bans {
+		add(linter.Policy{ID: ban.ID, Message: ban.Message, Call: ban.Call, Load: ban.Load, Symbols: ban.Symbols}, ban.Severity)
+	}
+	for _, requirement := range config.Requirements {
+		add(linter.Policy{ID: requirement.ID, Message: requirement.Message, Call: requirement.Call, Args: requirement.Args}, requirement.Severity)
+	}
+	return out
+}
+
+// Shadowed returns the unified configuration for dir if it has bans or
+// requirements, which a .skylint.json that selects the rules would silently turn
+// off. A Starlark configuration is not run to find out, and a configuration that
+// cannot be read is left to whoever reads it for its own purpose.
+func Shadowed(dir string) string {
+	path, err := skyconfig.FindConfig(dir)
+	if err != nil || path == "" {
+		return ""
+	}
+	project, err := skyconfig.LoadStaticConfig(path)
+	if err != nil || len(project.Lint.Bans) == 0 && len(project.Lint.Requirements) == 0 {
+		return ""
+	}
+	return path
 }
 
 // IsConfigName reports whether a file of this name can configure skylint.

@@ -72,6 +72,7 @@ func TestLintConfigMatchesCommand(t *testing.T) {
 		{"json", map[string]string{"proj/.skylint.json": jsonConfig}, "", []string{"load"}},
 		{"toml", map[string]string{"proj/sky.toml": "[lint]\ndisable = [\"module-docstring\"]\n"}, "", []string{"load", "unused-variable"}},
 		{"distant json over near toml", map[string]string{"proj/.skylint.json": jsonConfig, "proj/pkg/sky.toml": "[lint]\ndisable = [\"load\"]\n"}, "", []string{"load"}},
+		{"project ban", map[string]string{"proj/sky.toml": "[lint]\ndisable = [\"all\"]\nenable = [\"acme/no-m\"]\n[[lint.ban]]\nid = \"acme/no-m\"\nload = \":m.bzl\"\nmessage = \"Use n.bzl.\"\n"}, "", []string{"acme/no-m"}},
 		{"nearest toml", map[string]string{"proj/sky.toml": "[lint]\ndisable = [\"load\"]\n", "proj/pkg/sky.toml": ""}, "", []string{"load", "module-docstring", "unused-variable"}},
 		{"above the opened folder", map[string]string{".skylint.json": jsonConfig}, "", []string{"load"}},
 		{"environment", map[string]string{"env.toml": "[lint]\ndisable = [\"load\"]\n", "proj/sky.toml": ""}, "env.toml", []string{"module-docstring", "unused-variable"}},

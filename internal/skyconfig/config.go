@@ -151,6 +151,12 @@ type LintConfig struct {
 
 	// WarningsAsErrors treats warnings as errors.
 	WarningsAsErrors bool `json:"warnings_as_errors" toml:"warnings_as_errors"`
+
+	// Bans forbid calls and loads.
+	Bans []LintBan `json:"ban" toml:"ban"`
+
+	// Requirements name the arguments that calls must pass.
+	Requirements []LintRequirement `json:"require" toml:"require"`
 }
 
 // ValidateCoverageThreshold reports an error unless v is a finite percentage
@@ -413,6 +419,8 @@ func (c *Config) Merge(other *Config) {
 	if other.Lint.WarningsAsErrors {
 		c.Lint.WarningsAsErrors = true
 	}
+	c.Lint.Bans = append(c.Lint.Bans, other.Lint.Bans...)
+	c.Lint.Requirements = append(c.Lint.Requirements, other.Lint.Requirements...)
 
 	// Merge dialect config. The first matching rule wins, so those of other
 	// go before.

@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **skylint** and **skyls** apply a project's own rules from `sky.toml`:
+  `[[lint.ban]]` forbids a call or a load, and `[[lint.require]]` asks calls
+  for keyword arguments. No project code runs.
 - **`skycheck` and `skyls`** check keywords and required arguments of core
   functions and of Bazel's `rule`, `attr.*`, `provider` and other declaration
   functions, and warn about `fail(msg=)` and `fail(attr=)` in Bazel files.

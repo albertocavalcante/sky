@@ -29,6 +29,10 @@ type Config struct {
 
 	// Rules contains per-rule configuration overrides
 	Rules map[string]RuleConfigOverride `json:"rules,omitempty"`
+
+	// Policies are the project's own bans and required arguments. Only the
+	// unified configuration has them.
+	Policies []Policy `json:"-"`
 }
 
 // RuleConfigOverride allows overriding rule-specific settings.

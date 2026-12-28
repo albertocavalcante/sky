@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "config.go",
         "coverage.go",
+        "lintpolicy.go",
         "nesting.go",
         "strict.go",
         "toml.go",
@@ -24,6 +25,7 @@ go_test(
         "coverage_test.go",
         "dialect_test.go",
         "free_table_test.go",
+        "lintpolicy_test.go",
         "nesting_test.go",
         "strict_test.go",
     ],

@@ -254,9 +254,18 @@ func (r *Registry) validateRule(rule *Rule, visited map[string]bool) error {
 	return nil
 }
 
-// isValidRuleName checks if a rule name follows kebab-case or snake_case convention.
-// Allows lowercase letters, digits, hyphens, and underscores.
+// isValidRuleName checks if a rule name follows kebab-case or snake_case
+// convention. A project's own rules have a namespace: "acme/test-size".
 func isValidRuleName(name string) bool {
+	namespace, rest, found := strings.Cut(name, "/")
+	if found && !isValidNamePart(rest) {
+		return false
+	}
+	return isValidNamePart(namespace)
+}
+
+// isValidNamePart allows lowercase letters, digits, hyphens, and underscores.
+func isValidNamePart(name string) bool {
 	if name == "" {
 		return false
 	}

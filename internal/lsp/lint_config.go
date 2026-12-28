@@ -61,6 +61,9 @@ func (d *lintDrivers) build(config *linter.Config) (*linter.Driver, error) {
 	if err := registry.Register(lintrules.All(d.host)...); err != nil {
 		return nil, err
 	}
+	if err := registry.Register(lintrules.Policies(config.Policies, d.host)...); err != nil {
+		return nil, err
+	}
 	if err := config.ApplyToRegistry(registry); err != nil {
 		return nil, err
 	}

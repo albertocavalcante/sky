@@ -1,0 +1,23 @@
+package linter
+
+// Policy is a rule that a project states as data, so that no code of the project
+// runs. It bans a call or a load, or requires arguments of a call.
+type Policy struct {
+	// ID is the rule name, as namespace/name.
+	ID string
+	// Message tells the reader what to do instead. It is optional for a
+	// required argument.
+	Message string
+	// Call matches the written name of a called function, such as "genrule",
+	// "native.*" or "*_test".
+	Call string
+	// Load is the module string of a banned load, as written.
+	Load string
+	// Symbols limits a banned load to these names of the module.
+	Symbols []string
+	// Args are the keyword arguments that each matching call must have.
+	Args []string
+	// Severity replaces the default, a warning, if HasSeverity is set.
+	Severity    Severity
+	HasSeverity bool
+}

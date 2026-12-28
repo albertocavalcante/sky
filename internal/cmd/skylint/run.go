@@ -133,6 +133,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
+	// The two listings also show the rules of the project. They run no code, and
+	// still work when its configuration is broken.
+	if listRulesFlag || listCategoriesFlag || explainFlag != "" {
+		if err := registerStaticPolicies(registry); err != nil {
+			cli.Writef(stderr, "skylint: warning: the rules of the project are not listed: %v\n", err)
+		}
+	}
+
 	// Handle --list-rules
 	if listRulesFlag {
 		return listRules(stdout, registry)
@@ -201,6 +209,17 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	if configFlag == "" && strings.HasSuffix(configSource, ".skylint.json") {
 		cli.Writef(stderr, "skylint: using %s; unified lint config is ignored\n", configSource)
+	}
+
+	if configFlag == "" && source.JSON {
+		if shadowed := lintconfig.Shadowed(cwd); shadowed != "" {
+			cli.Writef(stderr, "skylint: %s has lint bans or requirements, which %s turns off; move its settings into %s and delete it\n", shadowed, configSource, shadowed)
+			return exitError
+		}
+	}
+	if err := registry.Register(lintrules.Policies(config.Policies, predeclared.Provider{})...); err != nil {
+		cli.Writef(stderr, "skylint: failed to register the rules of the project: %v\n", err)
+		return exitError
 	}
 
 	// Apply config to registry
@@ -522,6 +541,27 @@ func loadLintConfig(path, dir string) (*linter.Config, lintconfig.Source, *skyco
 		return project, err
 	})
 	return rules, source, project, err
+}
+
+// registerStaticPolicies adds the bans and requirements that the configuration
+// of the working directory states without running code.
+func registerStaticPolicies(registry *linter.Registry) error {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	source, err := lintconfig.Find(cwd)
+	if err != nil || source.JSON {
+		return err
+	}
+	config, err := source.Load(skyconfig.LoadStaticConfig)
+	if errors.Is(err, skyconfig.ErrStarlarkConfig) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return registry.Register(lintrules.Policies(config.Policies, predeclared.Provider{})...)
 }
 
 // conflictNote says once that marker files of two hosts leave open whose files are

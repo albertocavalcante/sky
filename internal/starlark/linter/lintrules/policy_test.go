@@ -1,0 +1,126 @@
+package lintrules
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
+)
+
+// lintPolicies returns "line rule" for each finding of the policies on src.
+func lintPolicies(t *testing.T, path, src string, disable []string, policies ...linter.Policy) []string {
+	t.Helper()
+	registry := linter.NewRegistry()
+	if err := registry.Register(Policies(policies, predeclared.Provider{})...); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Disable(disable...); err != nil {
+		t.Fatal(err)
+	}
+	findings, err := linter.NewDriver(registry).RunContent(path, []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, f := range findings {
+		got = append(got, fmt.Sprintf("%d %s", f.Line, f.Rule))
+	}
+	slices.Sort(got)
+	return got
+}
+
+func TestBannedCall(t *testing.T) {
+	ban := linter.Policy{ID: "acme/no-genrule", Call: "genrule", Message: "Use acme_genrule."}
+	native := linter.Policy{ID: "acme/no-native", Call: "native.*", Message: "No native rules."}
+	for _, tc := range []struct {
+		name, path, src string
+		want            []string
+	}{
+		{"builtin", "BUILD", "genrule(name = \"a\")\n", []string{"1 acme/no-genrule"}},
+		{"own wrapper loaded under the name", "BUILD", "load(\"//tools:defs.bzl\", \"genrule\")\ngenrule(name = \"a\")\n", []string{}},
+		{"own def", "a.bzl", "def genrule(name):\n    pass\n\ndef f():\n    genrule(name = \"a\")\n", []string{}},
+		{"parameter", "a.bzl", "def f(genrule):\n    genrule(name = \"a\")\n", []string{}},
+		{"dotted", "a.bzl", "def f():\n    native.genrule(name = \"a\")\n", []string{"2 acme/no-native"}},
+		{"local struct", "a.bzl", "def f(native):\n    native.genrule(name = \"a\")\n", []string{}},
+		{"other name", "BUILD", "my_genrule(name = \"a\")\n", []string{}},
+		{"suppressed", "BUILD", "genrule(name = \"a\")  # skylint: disable=acme/no-genrule\n", []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := lintPolicies(t, tc.path, tc.src, nil, ban, native); !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBannedLoad(t *testing.T) {
+	module := linter.Policy{ID: "acme/no-old", Load: "//old:defs.bzl", Message: "Use //new."}
+	symbol := linter.Policy{ID: "acme/no-cc", Load: "@rules_cc//cc:defs.bzl", Symbols: []string{"cc_library"}, Message: "m"}
+	for _, tc := range []struct {
+		name, src string
+		want      []string
+	}{
+		{"module", "load(\"//old:defs.bzl\", \"a\", \"b\")\n", []string{"1 acme/no-old"}},
+		{"other module", "load(\"//older:defs.bzl\", \"a\")\n", []string{}},
+		{"symbol", "load(\"@rules_cc//cc:defs.bzl\", \"cc_library\")\n", []string{"1 acme/no-cc"}},
+		{"renamed symbol", "load(\"@rules_cc//cc:defs.bzl\", lib = \"cc_library\")\n", []string{"1 acme/no-cc"}},
+		{"other symbol", "load(\"@rules_cc//cc:defs.bzl\", \"cc_test\", cc_library = \"cc_binary\")\n", []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := lintPolicies(t, "BUILD", tc.src, nil, module, symbol); !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRequiredArgument(t *testing.T) {
+	size := linter.Policy{ID: "acme/test-size", Call: "*_test", Args: []string{"size"}}
+	for _, tc := range []struct {
+		name, path, src string
+		want            []string
+	}{
+		{"missing", "BUILD", "go_test(name = \"a\")\n", []string{"1 acme/test-size"}},
+		{"missing on a loaded rule", "BUILD", "load(\"//:d.bzl\", \"go_test\")\ngo_test(name = \"a\")\n", []string{"2 acme/test-size"}},
+		{"set", "BUILD", "go_test(name = \"a\", size = \"small\")\n", []string{}},
+		{"set to a variable", "BUILD", "S = \"small\"\ngo_test(name = \"a\", size = S)\n", []string{}},
+		// Each of these may pass the argument, so there is nothing to report.
+		{"keyword unpacking", "a.bzl", "def f(name, **kwargs):\n    native.cc_test(name = name, **kwargs)\n", []string{}},
+		{"positional unpacking", "BUILD", "go_test(*ARGS)\n", []string{}},
+		{"positional", "BUILD", "go_test(\"a\")\n", []string{}},
+		{"own def has its own signature", "a.bzl", "def my_test(name):\n    pass\n\nmy_test(name = \"a\")\n", []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := lintPolicies(t, tc.path, tc.src, nil, size); !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPolicySelectionAndFinding(t *testing.T) {
+	ban := linter.Policy{ID: "acme/no-genrule", Call: "genrule", Message: "Use acme_genrule.", Severity: linter.SeverityError, HasSeverity: true}
+	for _, disable := range [][]string{{"acme/no-genrule"}, {"acme/*"}, {"policy"}, {"all"}} {
+		if got := lintPolicies(t, "BUILD", "genrule(name = \"a\")\n", disable, ban); len(got) != 0 {
+			t.Errorf("--disable=%s: got %q", strings.Join(disable, ","), got)
+		}
+	}
+	registry := linter.NewRegistry()
+	if err := registry.Register(Policies([]linter.Policy{ban}, predeclared.Provider{})...); err != nil {
+		t.Fatal(err)
+	}
+	findings, err := linter.NewDriver(registry).RunContent("BUILD", []byte("x = 1\ngenrule(name = \"a\")\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("findings: %v", findings)
+	}
+	f := findings[0]
+	if f.Severity != linter.SeverityError || f.Message != "Use acme_genrule." || f.Line != 2 || f.Column != 1 || f.EndColumn != 8 {
+		t.Errorf("got %+v", f)
+	}
+}

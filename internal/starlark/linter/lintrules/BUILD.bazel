@@ -2,7 +2,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "lintrules",
-    srcs = ["cartesian.go"],
+    srcs = [
+        "cartesian.go",
+        "policy.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/linter/lintrules",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -21,7 +24,10 @@ go_library(
 
 go_test(
     name = "lintrules_test",
-    srcs = ["cartesian_test.go"],
+    srcs = [
+        "cartesian_test.go",
+        "policy_test.go",
+    ],
     embed = [":lintrules"],
     deps = [
         "//internal/starlark/builtins",
