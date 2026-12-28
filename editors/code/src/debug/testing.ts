@@ -5,15 +5,11 @@ import type { ExtensionContext } from "../context";
 import { configuredTestPath } from "./codelens";
 import { findTestFunctions, isStarlarkTestFile } from "./logic";
 
-interface Test {
-  document: vscode.TextDocument;
-  item: vscode.TestItem;
-}
-
 /** Discover open files only. VS Code owns the gutter, keyboard actions and result history. */
 export function registerTests(ctx: ExtensionContext): void {
   const controller = vscode.tests.createTestController("sky-starlark", "Sky - Starlark");
-  const files = new Map<vscode.TextDocument, Map<string, Test>>();
+  const files = new Map<vscode.TextDocument, Map<string, vscode.TestItem>>();
+  const owners = new WeakMap<vscode.TestItem, vscode.TextDocument>();
   const active = new Set<AbortController>();
   ctx.registerDisposable(
     new vscode.Disposable(() => {
@@ -34,23 +30,24 @@ export function registerTests(ctx: ExtensionContext): void {
       return;
     }
     const previous = files.get(document);
-    const tests = new Map<string, Test>();
+    const tests = new Map<string, vscode.TestItem>();
     for (const { name, line } of findTestFunctions(document.getText())) {
       const id = uri.toString() + "::" + name;
-      const item = previous?.get(id)?.item ?? controller.createTestItem(id, name, uri);
+      const item = previous?.get(id) ?? controller.createTestItem(id, name, uri);
       item.range = new vscode.Range(line, 0, line, document.lineAt(line).text.length);
       item.description = vscode.workspace.asRelativePath(uri);
-      tests.set(id, { document, item });
+      tests.set(id, item);
     }
-    previous?.forEach(({ item }, id) => {
+    previous?.forEach((item, id) => {
       if (!tests.has(id)) {
         controller.items.delete(id);
       } else {
         controller.invalidateTestResults(item);
       }
     });
-    tests.forEach(({ item }, id) => {
+    tests.forEach((item, id) => {
       if (previous?.has(id) !== true) {
+        owners.set(item, document);
         controller.items.add(item);
       }
     });
@@ -68,7 +65,7 @@ export function registerTests(ctx: ExtensionContext): void {
   );
   ctx.registerDisposable(
     vscode.workspace.onDidCloseTextDocument((document) => {
-      files.get(document)?.forEach(({ item }) => {
+      files.get(document)?.forEach((item) => {
         controller.items.delete(item.id);
       });
       files.delete(document);
@@ -92,25 +89,36 @@ export function registerTests(ctx: ExtensionContext): void {
         run.token.onCancellationRequested(cancel),
       ];
       try {
-        const selected = [...files.values()]
-          .flatMap((tests) => [...tests.values()])
-          .filter(
-            ({ item }) =>
-              (request.include?.includes(item) ?? true) && request.exclude?.includes(item) !== true
-          );
-        for (const { document, item } of selected) {
+        const groups = new Map<vscode.TextDocument, vscode.TestItem[]>();
+        const excluded = new Set(request.exclude);
+        const select = (item: vscode.TestItem): void => {
+          const doc = owners.get(item);
+          if (!doc || excluded.has(item) || files.get(doc)?.get(item.id) !== item) {
+            return;
+          }
+          const group = groups.get(doc);
+          if (group) {
+            group.push(item);
+          } else {
+            groups.set(doc, [item]);
+          }
+        };
+        if (request.include === undefined) {
+          files.forEach((tests) => {
+            tests.forEach(select);
+          });
+        } else {
+          new Set(request.include).forEach(select);
+        }
+        for (const [document, items] of groups) {
           if (cancelled()) {
             break;
           }
-          if (files.get(document)?.get(item.id)?.item !== item) {
-            continue;
+          const current = (): boolean =>
+            items.every((item) => files.get(document)?.get(item.id) === item);
+          if (current()) {
+            await runFile(run, document, items, abort.signal, current);
           }
-          await runTest(
-            run,
-            { document, item },
-            abort.signal,
-            () => files.get(document)?.get(item.id)?.item === item
-          );
         }
       } finally {
         active.delete(abort);
@@ -124,75 +132,114 @@ export function registerTests(ctx: ExtensionContext): void {
   );
 }
 
-async function runTest(
+async function runFile(
   run: vscode.TestRun,
-  { document, item }: Test,
+  document: vscode.TextDocument,
+  items: vscode.TestItem[],
   signal: AbortSignal,
   current: () => boolean
 ): Promise<void> {
-  run.started(item);
+  for (const item of items) {
+    run.started(item);
+  }
   let version = document.version;
   const stale = (): boolean =>
     signal.aborted || !current() || document.isClosed || document.version !== version;
+  const skip = (): void => {
+    for (const item of items) {
+      run.skipped(item);
+    }
+  };
   try {
     if (document.isDirty && !(await document.save())) {
       throw new Error("Save the test file and try again.");
     }
-    // Saving may format the file. Only run the same test on a clean buffer.
+    // Saving may format the file. Only run the same selection on a clean buffer.
     version = document.version;
     if (stale() || document.isDirty) {
-      run.skipped(item);
+      skip();
       return;
     }
-    const result = await execute(document.uri, item.label, signal);
+    const report = await execute(
+      document.uri,
+      items.map((item) => item.label),
+      signal
+    );
     if (stale()) {
-      run.skipped(item);
+      skip();
       return;
     }
-    run.appendOutput(result.output.replace(/\r?\n/gu, "\r\n") + "\r\n", undefined, item);
-    if (result.failure) {
-      run.failed(item, new vscode.TestMessage(result.failure));
-    } else if (result.skipped) {
-      run.skipped(item);
-    } else {
-      run.passed(item);
+    if (report.output) {
+      run.appendOutput(lines(report.output));
+    }
+    for (const item of items) {
+      const result = report.results.get(item.label);
+      if (!result) {
+        run.errored(
+          item,
+          new vscode.TestMessage("No result for " + item.label + ". Check the skytest output.")
+        );
+        continue;
+      }
+      run.appendOutput(lines(result.output.join("\n")), undefined, item);
+      if (result.failures.length) {
+        run.failed(item, new vscode.TestMessage(result.failures.join("\n")));
+      } else if (result.skipped) {
+        run.skipped(item);
+      } else {
+        run.passed(item);
+      }
     }
   } catch (error) {
     if (stale()) {
-      run.skipped(item);
-    } else {
-      run.errored(
-        item,
-        new vscode.TestMessage(error instanceof Error ? error.message : String(error))
-      );
+      skip();
+      return;
+    }
+    const message = new vscode.TestMessage(error instanceof Error ? error.message : String(error));
+    for (const item of items) {
+      run.errored(item, message);
     }
   }
 }
 
-interface Result {
-  output: string;
-  failure: string;
-  skipped: boolean;
+function lines(text: string): string {
+  return text.replace(/\r?\n/gu, "\r\n") + "\r\n";
 }
 
-async function execute(uri: vscode.Uri, name: string, signal: AbortSignal): Promise<Result> {
+interface Result {
+  output: string[];
+  failures: string[];
+  skipped: boolean;
+}
+interface Report {
+  output: string;
+  results: Map<string, Result>;
+}
+
+// Keep a file's selectors together so file-scoped fixtures have CLI semantics.
+async function execute(uri: vscode.Uri, names: string[], signal: AbortSignal): Promise<Report> {
   if (uri.fsPath.includes("::")) {
     throw new Error("Rename the file or folder containing '::' before running a test.");
   }
   const cwd = vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath ?? dirname(uri.fsPath);
-  const args = ["-json", uri.fsPath + "::" + name];
+  const args = ["-json", ...names.map((name) => uri.fsPath + "::" + name)];
   return new Promise((resolve, reject) => {
-    execFile(configuredTestPath(), args, { cwd, signal }, (error, stdout, stderr) => {
-      if (error && error.code !== 1) {
-        reject(new Error(stderr || "Check sky-starlark.test.path. " + error.message));
-        return;
+    execFile(
+      configuredTestPath(),
+      args,
+      { cwd, signal, maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error && error.code !== 1 && error.code !== 2) {
+          reject(new Error(stderr || "Could not run skytest. " + error.message));
+          return;
+        }
+        try {
+          resolve(readReport(stdout, names, error !== null, stderr));
+        } catch (cause) {
+          reject(cause instanceof Error ? cause : new Error(String(cause)));
+        }
       }
-      try {
-        resolve(readResult(stdout, name, error !== null, stderr));
-      } catch (cause) {
-        reject(cause instanceof Error ? cause : new Error(String(cause)));
-      }
-    });
+    );
   });
 }
 
@@ -200,12 +247,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-// A selector can expand into multiple parameterized cases. Never infer a pass
-// from the exit code alone (a skip or an empty selection can also exit zero).
-function readResult(stdout: string, name: string, failed: boolean, stderr: string): Result {
-  const invalid = new Error(
-    stderr || "No valid result for " + name + ". Check your skytest version."
-  );
+function readReport(stdout: string, names: string[], failed: boolean, stderr: string): Report {
+  const invalid = new Error(stderr || "No valid test report. Check your skytest version.");
   let report: unknown;
   try {
     report = JSON.parse(stdout);
@@ -219,39 +262,44 @@ function readResult(stdout: string, name: string, failed: boolean, stderr: strin
   if (!isRecord(file) || !Array.isArray(file["tests"]) || file["tests"].length === 0) {
     throw invalid;
   }
-  const errors: string[] = [];
-  const output: string[] = [stderr];
-  if (typeof file["output"] === "string") {
-    output.push(file["output"]);
-  }
-  let skipped = true;
+  const selected = new Set(names);
+  const results = new Map<string, Result>();
+  let hasFailure = false;
   for (const test of file["tests"] as unknown[]) {
     if (
       !isRecord(test) ||
       typeof test["name"] !== "string" ||
-      (test["name"] !== name && !test["name"].startsWith(name + "[")) ||
       typeof test["passed"] !== "boolean"
     ) {
       throw invalid;
     }
+    // One selector can expand to several test_name[case] results.
+    const fullName = test["name"];
+    const name = fullName.replace(/\[.*\]$/su, "");
+    if (!selected.has(name)) {
+      throw invalid;
+    }
+    const result: Result = results.get(name) ?? { output: [], failures: [], skipped: true };
+    results.set(name, result);
     if (typeof test["output"] === "string") {
-      output.push(test["output"]);
+      result.output.push(test["output"]);
     }
     const status = test["skipped"] === true ? "SKIP" : test["passed"] ? "PASS" : "FAIL";
-    output.push(status + "  " + test["name"]);
-    if (test["skipped"] !== true) {
-      skipped = false;
-      if (!test["passed"]) {
-        errors.push(
-          typeof test["error"] === "string" && test["error"]
-            ? test["error"]
-            : test["name"] + " failed"
-        );
-      }
+    result.output.push(status + "  " + fullName);
+    if (status !== "SKIP") {
+      result.skipped = false;
+    }
+    if (status === "FAIL") {
+      hasFailure = true;
+      result.failures.push(
+        typeof test["error"] === "string" && test["error"] ? test["error"] : fullName + " failed"
+      );
     }
   }
-  if (failed && errors.length === 0) {
+  // A missing selector can produce a partial JSON report and nonzero status.
+  if (failed && !hasFailure && results.size === selected.size) {
     throw invalid;
   }
-  return { output: output.filter(Boolean).join("\n"), failure: errors.join("\n"), skipped };
+  const output = typeof file["output"] === "string" ? file["output"] : "";
+  return { results, output: [stderr, output].filter(Boolean).join("\n") };
 }
