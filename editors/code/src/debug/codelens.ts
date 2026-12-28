@@ -1,7 +1,8 @@
 import { basename } from "node:path";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
-import { DEBUG_TYPE, findTestFunctions, isStarlarkTestFile } from "./logic";
+import { documentTests } from "./discovery";
+import { DEBUG_TYPE, isStarlarkTestFile } from "./logic";
 
 const TEST_BINARY_NAME = "skytest";
 
@@ -12,7 +13,7 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
       if (document.uri.scheme !== "file" || !isStarlarkTestFile(document.uri.fsPath)) {
         return [];
       }
-      const tests = findTestFunctions(document.getText());
+      const tests = documentTests(document);
       const lenses: vscode.CodeLens[] = [];
       for (const fn of tests) {
         const range = new vscode.Range(fn.line, 0, fn.line, 0);

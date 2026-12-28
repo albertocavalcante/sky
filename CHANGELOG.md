@@ -48,6 +48,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **VS Code** shares test discovery between CodeLens and the gutter, and
+  refreshes test positions after a burst of edits.
+
 - **VS Code** shows a play button beside tests in open Starlark test files.
   Run a single test and see the result beside its line number.
 

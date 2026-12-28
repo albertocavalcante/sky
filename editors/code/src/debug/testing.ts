@@ -2,25 +2,32 @@ import { execFile } from "node:child_process";
 import { dirname } from "node:path";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
+import { documentTests } from "./discovery";
 import { configuredTestPath } from "./codelens";
-import { findTestFunctions, isStarlarkTestFile } from "./logic";
+import { isStarlarkTestFile } from "./logic";
 
 /** Discover open files only. VS Code owns the gutter, keyboard actions and result history. */
 export function registerTests(ctx: ExtensionContext): void {
   const controller = vscode.tests.createTestController("sky-starlark", "Sky - Starlark");
   const files = new Map<vscode.TextDocument, Map<string, vscode.TestItem>>();
   const owners = new WeakMap<vscode.TestItem, vscode.TextDocument>();
+  const pending = new Map<vscode.TextDocument, ReturnType<typeof setTimeout>>();
   const active = new Set<AbortController>();
   ctx.registerDisposable(
     new vscode.Disposable(() => {
       for (const abort of active) {
         abort.abort();
       }
+      pending.forEach((timer) => {
+        clearTimeout(timer);
+      });
+      pending.clear();
       controller.dispose();
     })
   );
 
   function update(document: vscode.TextDocument): void {
+    cancelUpdate(document);
     const { uri } = document;
     if (
       uri.scheme !== "file" ||
@@ -31,18 +38,24 @@ export function registerTests(ctx: ExtensionContext): void {
     }
     const previous = files.get(document);
     const tests = new Map<string, vscode.TestItem>();
-    for (const { name, line } of findTestFunctions(document.getText())) {
-      const id = uri.toString() + "::" + name;
+    const description = vscode.workspace.asRelativePath(uri);
+    const prefix = uri.toString() + "::";
+    for (const { name, line } of documentTests(document)) {
+      const id = prefix + name;
       const item = previous?.get(id) ?? controller.createTestItem(id, name, uri);
-      item.range = new vscode.Range(line, 0, line, document.lineAt(line).text.length);
-      item.description = vscode.workspace.asRelativePath(uri);
+      const end = document.lineAt(line).text.length;
+      if (item.range?.start.line !== line || item.range.end.character !== end) {
+        item.range = new vscode.Range(line, 0, line, end);
+      }
+      if (item.description !== description) {
+        item.description = description;
+      }
       tests.set(id, item);
     }
     previous?.forEach((item, id) => {
       if (!tests.has(id)) {
+        owners.delete(item);
         controller.items.delete(id);
-      } else {
-        controller.invalidateTestResults(item);
       }
     });
     tests.forEach((item, id) => {
@@ -54,18 +67,47 @@ export function registerTests(ctx: ExtensionContext): void {
     files.set(document, tests);
   }
 
+  function cancelUpdate(document: vscode.TextDocument): void {
+    const timer = pending.get(document);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      pending.delete(document);
+    }
+  }
+
+  function flush(document: vscode.TextDocument): void {
+    if (pending.has(document)) {
+      update(document);
+    }
+  }
+
   vscode.workspace.textDocuments.forEach(update);
   ctx.registerDisposable(vscode.workspace.onDidOpenTextDocument(update));
   ctx.registerDisposable(
     vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
-      if (contentChanges.length > 0) {
-        update(document);
+      const tests = files.get(document);
+      if (contentChanges.length === 0 || !tests) {
+        return;
       }
+      // A changed helper can affect every result. Retire them immediately,
+      // then publish the new ranges together after a burst of typing.
+      if (!pending.has(document) && tests.size > 0) {
+        controller.invalidateTestResults([...tests.values()]);
+      }
+      cancelUpdate(document);
+      pending.set(
+        document,
+        setTimeout(() => {
+          update(document);
+        }, 50)
+      );
     })
   );
   ctx.registerDisposable(
     vscode.workspace.onDidCloseTextDocument((document) => {
+      cancelUpdate(document);
       files.get(document)?.forEach((item) => {
+        owners.delete(item);
         controller.items.delete(item.id);
       });
       files.delete(document);
@@ -104,18 +146,29 @@ export function registerTests(ctx: ExtensionContext): void {
           }
         };
         if (request.include === undefined) {
+          pending.forEach((_timer, document) => {
+            flush(document);
+          });
           files.forEach((tests) => {
             tests.forEach(select);
           });
         } else {
-          new Set(request.include).forEach(select);
+          new Set(request.include).forEach((item) => {
+            const doc = owners.get(item);
+            if (doc) {
+              flush(doc);
+            }
+            select(item);
+          });
         }
         for (const [document, items] of groups) {
           if (cancelled()) {
             break;
           }
-          const current = (): boolean =>
-            items.every((item) => files.get(document)?.get(item.id) === item);
+          const current = (): boolean => {
+            flush(document);
+            return items.every((item) => files.get(document)?.get(item.id) === item);
+          };
           if (current()) {
             await runFile(run, document, items, abort.signal, current);
           }
