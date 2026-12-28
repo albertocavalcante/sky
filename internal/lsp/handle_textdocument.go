@@ -18,8 +18,11 @@ func (s *Server) handleDidOpen(ctx context.Context, params json.RawMessage) (any
 	s.mu.Lock()
 	doc := &Document{URI: p.TextDocument.Uri, Version: p.TextDocument.Version, Content: p.TextDocument.Text}
 	s.documents[p.TextDocument.Uri] = doc
+	s.invalidateWorkspaceCheck(p.TextDocument.Uri)
 	s.scheduleDiagnosticsLocked(ctx, doc)
+	others := s.otherOpenDocumentsLocked(p.TextDocument.Uri)
 	s.mu.Unlock()
+	s.rescheduleBazelDiagnostics(ctx, others)
 
 	s.logger.Printf("didOpen: %s", p.TextDocument.Uri)
 
@@ -67,6 +70,7 @@ func (s *Server) handleDidChange(ctx context.Context, params json.RawMessage) (a
 	uri := p.TextDocument.Uri
 	var content string
 
+	var others []*Document
 	s.mu.Lock()
 	if doc, ok := s.documents[uri]; ok {
 		content = doc.Content
@@ -77,9 +81,12 @@ func (s *Server) handleDidChange(ctx context.Context, params json.RawMessage) (a
 		// pointer outside the lock, so publish a fresh value.
 		updated := &Document{URI: doc.URI, Version: p.TextDocument.Version, Content: content}
 		s.documents[uri] = updated
+		s.invalidateWorkspaceCheck(uri)
 		s.scheduleDiagnosticsLocked(ctx, updated)
+		others = s.otherOpenDocumentsLocked(uri)
 	}
 	s.mu.Unlock()
+	s.rescheduleBazelDiagnostics(ctx, others)
 
 	s.logger.Printf("didChange: %s v%d", uri, p.TextDocument.Version)
 
@@ -94,6 +101,7 @@ func (s *Server) handleDidClose(ctx context.Context, params json.RawMessage) (an
 
 	s.mu.Lock()
 	delete(s.documents, p.TextDocument.Uri)
+	s.invalidateWorkspaceCheck(p.TextDocument.Uri)
 	if job := s.diagnosticJobs[p.TextDocument.Uri]; job != nil {
 		job.cancel()
 		delete(s.diagnosticJobs, p.TextDocument.Uri)
@@ -105,7 +113,9 @@ func (s *Server) handleDidClose(ctx context.Context, params json.RawMessage) (an
 			s.logger.Printf("failed to clear diagnostics: %v", err)
 		}
 	}
+	others := s.otherOpenDocumentsLocked(p.TextDocument.Uri)
 	s.mu.Unlock()
+	s.rescheduleBazelDiagnostics(ctx, others)
 	s.logger.Printf("didClose: %s", p.TextDocument.Uri)
 
 	return nil, nil
@@ -128,6 +138,7 @@ func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any
 	// saved bytes, but diagnose only the current version of an open document.
 	var content string
 	var known bool
+	var others []*Document
 	s.mu.Lock()
 	doc := s.documents[p.TextDocument.Uri]
 	if p.Text != nil {
@@ -137,15 +148,20 @@ func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any
 		content = doc.Content
 		known = true
 	}
+	s.invalidateWorkspaceCheck(p.TextDocument.Uri)
 	if isLintConfigURI(p.TextDocument.Uri) {
 		s.configChangedLocked(ctx)
-	} else if doc != nil {
-		s.scheduleDiagnosticsLocked(ctx, doc)
+	} else {
+		if doc != nil {
+			s.scheduleDiagnosticsLocked(ctx, doc)
+		}
+		others = s.otherOpenDocumentsLocked(p.TextDocument.Uri)
 	}
 	s.mu.Unlock()
 	if known {
 		s.indexSavedDocument(p.TextDocument.Uri, content)
 	}
+	s.rescheduleBazelDiagnostics(ctx, others)
 
 	return nil, nil
 }

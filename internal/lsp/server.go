@@ -20,6 +20,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
+	"github.com/albertocavalcante/sky/internal/starlark/workspacecheck"
 )
 
 // Server handles LSP requests for Starlark files.
@@ -56,6 +57,7 @@ type Server struct {
 	diagnosticAnalyzer func(context.Context, string, string) []protocol.Diagnostic
 	checkerMu          sync.Mutex
 	checkers           map[checkerKey]*checker.Checker
+	wsChecker          *workspacecheck.Checker
 
 	// Language services are fixed at construction and shared by requests.
 	builtins   builtins.Provider
@@ -127,7 +129,7 @@ func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, pro
 		return classify(cls, path), nil
 	})
 
-	return &Server{
+	s := &Server{
 		logger: logger, documents: make(map[string]*Document),
 		diagnosticJobs:  make(map[string]*diagnosticJob),
 		diagnosticSlots: make(chan struct{}, 2),
@@ -137,6 +139,11 @@ func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, pro
 		classifier:      cls,
 		onExit:          onExit,
 	}
+	s.wsChecker = workspacecheck.New(workspacecheck.Options{
+		ReadFile:   s.workspaceCheckReadFile,
+		FileExists: s.workspaceCheckFileExists,
+	})
+	return s
 }
 
 // SetConn sets the connection for sending notifications.
@@ -329,8 +336,13 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 
 	// Workspace features
 	case "workspace/didChangeWatchedFiles":
-		s.refreshLintConfig(ctx, req.Params)
-		return s.handleWatchedFiles(req.Params)
+		wsChanged := s.invalidateWatchedWorkspaceCheck(req.Params)
+		refreshed := s.refreshLintConfig(ctx, req.Params)
+		res, err := s.handleWatchedFiles(req.Params)
+		if err == nil && wsChanged && !refreshed {
+			s.refreshOpenBazelDiagnostics(ctx)
+		}
+		return res, err
 	case "workspace/symbol":
 		return s.handleWorkspaceSymbol(ctx, req.Params)
 
