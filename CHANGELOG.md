@@ -81,6 +81,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **sky check** marks partial checks as incomplete and lists input failures in JSON.
 
+- **sky fmt**, **sky lint** and **skyls** read `0x1e+5` as a sum. Before, `sky fmt`
+  could delete the `+`, as in `0x1e+5.5`, or parentheses that the sum needs.
+
 - **VS Code debugging** no longer logs an adapter read error after a normal session ends.
 
 - **skyrepl** stops a file that `load()` is running when you press Ctrl-C. Load

@@ -26,6 +26,26 @@ func TestSclRetainsNeutralFormatting(t *testing.T) {
 	}
 }
 
+// buildtools reads 0x1e+5 as one number. It dropped the "+" in the first sum, and in
+// BUILD files the parentheses in the others.
+func TestFormatKeepsHexSums(t *testing.T) {
+	for src, want := range map[string]string{
+		"x = 0x1e+5.5\n":     "x = 0x1e + 5.5\n",
+		"x = (0x1e+5.5)*2\n": "x = (0x1e + 5.5) * 2\n",
+		"x = -(0x1E+y)\n":    "x = -(0x1E + y)\n",
+		"x = (0x1e+f)(1)\n":  "x = (0x1e + f)(1)\n",
+	} {
+		for path, kind := range map[string]filekind.Kind{
+			"BUILD": filekind.KindBUILD, "a.bzl": filekind.KindBzl, "BUCK": filekind.KindBUCK, "a.star": filekind.KindStarlark,
+		} {
+			got, err := Buildtools.Format([]byte(src), path, kind)
+			if err != nil || string(got) != want {
+				t.Errorf("%s: %q became %q (%v), want %q", path, src, got, err, want)
+			}
+		}
+	}
+}
+
 func TestFormat(t *testing.T) {
 	tests := []struct {
 		name    string
