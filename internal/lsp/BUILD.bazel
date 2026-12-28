@@ -102,6 +102,7 @@ go_test(
         "hover_types_test.go",
         "inlayhints_integration_test.go",
         "inlayhints_test.go",
+        "jsonrpc_decode_test.go",
         "jsonrpc_limits_test.go",
         "jsonrpc_order_test.go",
         "jsonrpc_robust_test.go",
