@@ -114,7 +114,7 @@ func (s *Server) mappedDefinition(root string, paths []string, snap *definitionS
 			if err != nil {
 				return nil, nil
 			}
-			doc = &Document{URI: pathToURI(path), Content: string(source)}
+			doc = s.loaded.document(pathToURI(path), string(source))
 		}
 		loc := locate(doc, path)
 		// A newly opened higher priority file can change the destination.

@@ -48,6 +48,8 @@ type Server struct {
 	// signatureHelp.activeParameter (LSP 3.18).
 	noActiveParameterSupport bool
 
+	loaded documentCache // of the files that others load
+
 	// Diagnostics
 	lintDrivers        *lintDrivers
 	diagnosticJobs     map[string]*diagnosticJob

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -81,5 +83,28 @@ func BenchmarkRequest(b *testing.B) {
 				benchCall(b, s, request)
 			}
 		})
+	}
+}
+
+// BenchmarkLoadedSignature measures signature help for a function of a loaded
+// file of 8,000 lines.
+func BenchmarkLoadedSignature(b *testing.B) {
+	root := b.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "lib.bzl"), []byte(benchSource(1000)), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	s := NewServerWithDialectAndLogger(nil, nil, NewDefaultProvider(), log.New(io.Discard, "", 0))
+	init := fmt.Sprintf(`{"rootUri":%q,"capabilities":{}}`, pathToURI(root))
+	if _, err := s.Handle(b.Context(), &Request{Method: "initialize", ID: rawID(1), Params: json.RawMessage(init)}); err != nil {
+		b.Fatal(err)
+	}
+	s.initialized = true
+	s.buildWorkspaceIndexSync()
+	uri := pathToURI(filepath.Join(root, "main.bzl"))
+	s.documents[uri] = &Document{URI: uri, Content: "load(\":lib.bzl\", \"fill_1\")\nfill_1("}
+	request := [2]string{"textDocument/signatureHelp", fmt.Sprintf(`{"textDocument":{"uri":%q},"position":{"line":1,"character":7}}`, uri)}
+	b.ReportAllocs()
+	for b.Loop() {
+		benchCall(b, s, request)
 	}
 }
