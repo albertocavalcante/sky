@@ -105,7 +105,7 @@ func TestIndexedStructFields(t *testing.T) {
 	fieldChoices(t, s, path, def+"cups[1].|\nbroken = [", "color")
 	fieldChoices(t, s, path, "def f():\n    "+def+"    return cups[1].|", "color")
 	for _, use := range []string{
-		"cups[2].|", "cups[3].|", "cups[i].|", "cups[-1].|", "cups[0:].|",
+		"cups[2].|", "cups[3].|", "cups[i].|", "cups[-1].|",
 		"cups[0].other.|", "cups[0].c|", "obj.cups[0].|", "cups[0][0].|",
 		"cups[0] = other\ncups[0].|", "alias = cups\nalias[0].|",
 		"alias = cups\nalias.clear()\ncups[0].|", "cups.pop()\ncups[0].|",
@@ -114,6 +114,7 @@ func TestIndexedStructFields(t *testing.T) {
 		fieldChoices(t, s, path, def+use)
 	}
 	fieldChoices(t, s, path, "struct = custom\n"+def+"cups[0].|")
+	fieldChoices(t, s, path, def+"cups[0:].ap|", "append")
 }
 
 func TestStructFieldsAfterDialectChange(t *testing.T) {

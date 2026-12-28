@@ -32,6 +32,11 @@ type Set struct {
 	Methods        []string
 }
 
+// IsEmpty reports whether nothing is known about the value.
+func (s Set) IsEmpty() bool {
+	return len(s.ProviderFields) == 0 && len(s.SharedFields) == 0 && len(s.Fields) == 0 && len(s.Methods) == 0
+}
+
 // Source is a file to look in. Callers that keep the tree and the model of a file
 // make one from them.
 type Source struct {
