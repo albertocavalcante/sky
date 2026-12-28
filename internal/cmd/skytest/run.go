@@ -311,18 +311,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if configPath != "" {
 		configDir = filepath.Dir(configPath)
 	}
-	fromConfig := func(paths, flags []string) []string {
-		all := make([]string, 0, len(paths)+len(flags))
-		for _, path := range paths {
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(configDir, path)
-			}
-			all = append(all, path)
-		}
-		return append(all, flags...)
-	}
-	effectivePreludes := fromConfig(cfg.Test.Prelude, preludeFlags)
-	effectiveStubs := fromConfig(cfg.Test.Stubs, stubsFlags)
+	effectivePreludes := skyconfig.MergeTestFiles(configPath, cfg.Test.Prelude, preludeFlags)
+	effectiveStubs := skyconfig.MergeTestFiles(configPath, cfg.Test.Stubs, stubsFlags)
 	loads, err := loadOptions(cfg.Test.Repos, configDir, repoFlags)
 	if err != nil {
 		cli.Writef(stderr, "skytest: %v\n", err)

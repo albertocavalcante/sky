@@ -29,13 +29,17 @@ var ErrConfigureReturnType = errors.New("configure() must return a dict")
 // The file must define a configure() function that returns a dict.
 // The execution is sandboxed: no filesystem or network access, with a timeout.
 func LoadStarlarkConfig(path string, timeout time.Duration) (*skyconfig.Config, error) {
+	return loadStarlarkConfigContext(context.Background(), path, timeout)
+}
+
+func loadStarlarkConfigContext(parent context.Context, path string, timeout time.Duration) (*skyconfig.Config, error) {
 	data, err := filekind.ReadConfigFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading config file %s: %w", path, err)
 	}
 
 	// Create a cancellable context for timeout
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
 	// Create thread with timeout
@@ -48,7 +52,11 @@ func LoadStarlarkConfig(path string, timeout time.Duration) (*skyconfig.Config, 
 	go func() {
 		select {
 		case <-ctx.Done():
-			thread.Cancel("execution timeout")
+			reason := ctx.Err().Error()
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				reason = "execution timeout"
+			}
+			thread.Cancel(reason)
 		case <-done:
 		}
 	}()

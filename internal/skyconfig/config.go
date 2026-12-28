@@ -336,6 +336,23 @@ func findGitRoot(startDir string) string {
 	}
 }
 
+// MergeTestFiles resolves config entries relative to their config file and
+// appends explicit entries in caller order. Explicit paths remain unchanged.
+func MergeTestFiles(configPath string, configured, explicit []string) []string {
+	dir := ""
+	if configPath != "" {
+		dir = filepath.Dir(configPath)
+	}
+	result := make([]string, 0, len(configured)+len(explicit))
+	for _, path := range configured {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
+		}
+		result = append(result, path)
+	}
+	return append(result, explicit...)
+}
+
 // Merge merges the other config into this one.
 // Non-zero values from other override values in c.
 func (c *Config) Merge(other *Config) {

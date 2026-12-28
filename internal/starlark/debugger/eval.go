@@ -16,6 +16,8 @@ import (
 	"github.com/albertocavalcante/dap-go/console"
 	"github.com/albertocavalcante/dap-go/handles"
 	"github.com/albertocavalcante/dap-go/server"
+	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
 	"github.com/google/go-dap"
 	"go.starlark.net/starlark"
@@ -129,6 +131,34 @@ func (a *Adapter) runProgram() {
 	a.mu.Unlock()
 	defer cancel()
 
+	if launch.UseTestConfig {
+		var err error
+		launch, err = loadTestConfig(ctx, launch)
+		if err != nil || a.isTerminated() {
+			if err != nil && !a.isTerminated() {
+				_ = sess.SendOutput("stderr", fmt.Sprintf("test config: %v\n", err))
+			}
+			a.emitExitOnce(sess, 1)
+			return
+		}
+		a.bpMu.Lock()
+		a.mu.Lock()
+		if a.terminated {
+			a.mu.Unlock()
+			a.bpMu.Unlock()
+			a.emitExitOnce(sess, 1)
+			return
+		}
+		a.launch.Stubs = launch.Stubs
+		a.launch.Preludes = launch.Preludes
+		a.configPending = false
+		a.mu.Unlock()
+		if len(launch.Stubs) == 0 {
+			sendBreakpointChanges(sess, a.refreshBreakpoints(""))
+		}
+		a.bpMu.Unlock()
+	}
+
 	if len(launch.Stubs) > 0 {
 		pre := a.predeclared()
 		log, err := tester.LoadStubs(ctx, launch.Stubs, pre)
@@ -185,6 +215,38 @@ func (a *Adapter) runProgram() {
 	}
 
 	a.emitExitOnce(sess, exitCode)
+}
+
+// loadTestConfig runs after configurationDone, before any test files execute.
+func loadTestConfig(ctx context.Context, launch LaunchArgs) (LaunchArgs, error) {
+	cwd := launch.Cwd
+	if cwd == "" {
+		var err error
+		cwd, err = os.Getwd()
+		if err != nil {
+			return launch, err
+		}
+	}
+	cfg, path, err := loader.DiscoverConfigContext(ctx, canonicalPath(cwd))
+	if err != nil {
+		return launch, err
+	}
+	launch.Stubs = skyconfig.MergeTestFiles(path, cfg.Test.Stubs, launch.Stubs)
+	launch.Preludes = skyconfig.MergeTestFiles(path, cfg.Test.Prelude, launch.Preludes)
+	for _, files := range []struct {
+		kind  string
+		paths []string
+	}{{"stubs", launch.Stubs}, {"preludes", launch.Preludes}} {
+		for i, name := range files.paths {
+			file := canonicalPath(name)
+			info, err := os.Stat(file)
+			if err != nil || !info.Mode().IsRegular() {
+				return launch, fmt.Errorf("%s[%d] must name an accessible regular file: %q", files.kind, i, file)
+			}
+			files.paths[i] = file
+		}
+	}
+	return launch, nil
 }
 
 type phaseFailure struct {
