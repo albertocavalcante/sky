@@ -99,7 +99,7 @@ func (a *Adapter) runProgram() {
 	defer close(a.execDone)
 
 	a.mu.Lock()
-	if a.terminated {
+	if a.terminated.Load() {
 		sess := a.sess
 		a.mu.Unlock()
 		a.emitExitOnce(sess, 1)
@@ -154,7 +154,7 @@ func (a *Adapter) runProgram() {
 			})
 		a.bpMu.Lock()
 		a.mu.Lock()
-		if a.terminated {
+		if a.terminated.Load() {
 			a.mu.Unlock()
 			a.bpMu.Unlock()
 			a.emitExitOnce(sess, 1)
@@ -514,7 +514,7 @@ func (a *Adapter) makeBreakpointBuiltin() *starlark.Builtin {
 			return starlark.None, nil
 		}
 		a.mu.Lock()
-		skip := a.launch.NoDebug || a.terminated
+		skip := a.launch.NoDebug || a.terminated.Load()
 		a.mu.Unlock()
 		if skip {
 			return starlark.None, nil
@@ -555,7 +555,7 @@ func (a *Adapter) wrapAssertModule(mod *starlarkstruct.Module) *starlarkstruct.M
 			}
 			if err != nil && thread == a.activeThread() && a.inAssertFails.Load() == 0 && a.breakOnAssertion.Load() {
 				a.mu.Lock()
-				skip := a.launch.NoDebug || a.terminated
+				skip := a.launch.NoDebug || a.terminated.Load()
 				a.mu.Unlock()
 				if !skip {
 					var pos syntax.Position
@@ -873,7 +873,7 @@ func (a *Adapter) pauseLoopDetail(thread *starlark.Thread, pos syntax.Position, 
 	}
 
 	a.mu.Lock()
-	if a.terminated {
+	if a.terminated.Load() {
 		a.mu.Unlock()
 		return
 	}
@@ -993,7 +993,7 @@ func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, expr string
 	scratch.SetMaxExecutionSteps(defaultEvalMaxSteps)
 
 	a.mu.Lock()
-	if a.terminated {
+	if a.terminated.Load() {
 		a.mu.Unlock()
 		return nil, fmt.Errorf("debugger terminated")
 	}
