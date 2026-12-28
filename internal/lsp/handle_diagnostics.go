@@ -100,6 +100,7 @@ type checkConfig struct {
 	dialects *choice.Classifier // or nil
 	dialect  string
 	kind     filekind.Kind
+	unsure   bool
 }
 
 // checkConfigFor looks the configuration up on disk, because not every editor
@@ -111,7 +112,7 @@ func (s *Server) checkConfigFor(ctx context.Context, path string) checkConfig {
 	}
 	// Files such as .buckconfig decide this too. lintDriverFor looks for them again.
 	class := classify(s.classifier, path)
-	config.dialect, config.kind = class.Dialect, class.FileKind
+	config.dialect, config.kind, config.unsure = class.Dialect, class.FileKind, class.Unsure
 	return config
 }
 

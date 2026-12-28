@@ -193,6 +193,10 @@ func TestRecheckForgetsResults(t *testing.T) {
 			f.write(".buckconfig", "")
 			f.change("other.bzl", "O = 2\n")
 		}},
+		{"conflicting marker without an event", func(f *recheckFixture) {
+			f.write(".buckconfig", "")
+			f.change("other.bzl", "O = 2\n")
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := maps.Clone(recheckFiles)
