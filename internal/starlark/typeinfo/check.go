@@ -68,7 +68,9 @@ func (f *File) Check(ctx context.Context, filename string, src []byte) ([]checke
 			return nil, err
 		}
 		for _, m := range messages {
-			if m.Kind != infer.WrongType && strings.Contains(m.Text, `"None"`) {
+			// The type of the string "None" is Literal["None"].
+			text := strings.ReplaceAll(m.Text, `["None"]`, "")
+			if m.Kind != infer.WrongType && strings.Contains(text, `"None"`) {
 				continue
 			}
 			at := unit.Span(m.At)
