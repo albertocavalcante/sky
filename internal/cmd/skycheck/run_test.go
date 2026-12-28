@@ -34,7 +34,7 @@ func TestRunCancelledContextDoesNotPublishResults(t *testing.T) {
 		}
 	}
 	var out, stderr bytes.Buffer
-	if code := RunWithIO(ctx, []string{"--help"}, nil, &out, &stderr); code != exitOK || !strings.Contains(stderr.String(), "Usage:") {
+	if code := RunWithIO(ctx, []string{"--help"}, nil, &out, &stderr); code != exitOK || !strings.Contains(out.String(), "Usage:") || stderr.Len() != 0 {
 		t.Fatalf("help exit %d stderr %q", code, stderr.String())
 	}
 }
@@ -540,5 +540,26 @@ func TestPartialCheckReportsInputFailures(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestHelpAndInvalidFlagStreams(t *testing.T) {
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--help"}, nil, &out, &stderr); code != exitOK || stderr.Len() != 0 {
+		t.Fatalf("help exit=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
+	}
+	lines := strings.Split(out.String(), "\n")
+	if len(lines) < 24 || !strings.Contains(strings.Join(lines[:24], "\n"), "skycheck file.star") {
+		t.Errorf("example missing from first 24 lines: %q", out.String())
+	}
+	for _, line := range lines {
+		if len([]rune(line)) > 80 {
+			t.Errorf("help line exceeds 80 columns: %q", line)
+		}
+	}
+	out.Reset()
+	stderr.Reset()
+	if code := RunWithIO(context.Background(), []string{"--formt=json"}, nil, &out, &stderr); code == exitOK || out.Len() != 0 || !strings.Contains(stderr.String(), "--format") || !strings.Contains(stderr.String(), "--help") {
+		t.Fatalf("invalid flag exit=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
 	}
 }

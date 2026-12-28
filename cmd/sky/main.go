@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,7 +45,13 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || isHelp(args[0]) {
-		printUsage(stderr)
+		printUsage(stdout)
+		return 0
+	}
+
+	if len(args) == 2 && ((args[0] == "version" && isHelp(args[1])) || (args[0] == "help" && args[1] == "version")) {
+		writeln(stdout, "Usage: sky version")
+		writeln(stdout, "Show the installed version of Sky.")
 		return 0
 	}
 
@@ -55,9 +62,27 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "plugin":
 		return runPlugin(args[1:], stdout, stderr)
 	case "help":
-		printUsage(stderr)
-		return 0
+		if len(args) == 1 {
+			printUsage(stdout)
+			return 0
+		}
+		if len(args) != 2 {
+			writeln(stderr, "usage: sky help <command>")
+			return 2
+		}
+		if args[1] == "plugin" {
+			printPluginUsage(stdout)
+			return 0
+		}
+		if isCoreName(args[1]) {
+			return runCoreHelp(args[1], stdout, stderr)
+		}
+		writef(stderr, "sky: unknown help topic %q\n", args[1])
+		return 2
 	default:
+		if len(args) == 2 && isHelp(args[1]) && isCoreName(args[0]) {
+			return runCoreHelp(args[0], stdout, stderr)
+		}
 		// Check for core command aliases (fmt, lint, check, etc.)
 		if _, ok := coreCommands[args[0]]; ok {
 			return runCoreCommand(args[0], args[1:], stdout, stderr)
@@ -68,6 +93,58 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return runInstalledPlugin(args, stdout, stderr)
 	}
+}
+
+// isCoreName recognizes both aliases and standalone tool names in either build.
+func isCoreName(name string) bool {
+	if _, ok := coreCommands[name]; ok {
+		return true
+	}
+	for _, binary := range coreCommands {
+		if name == binary {
+			return true
+		}
+	}
+	return false
+}
+
+// runCoreHelp never falls back to plugins. Some embedded tools and external
+// binaries still print help on stderr, so collect both streams for this route.
+func runCoreHelp(name string, stdout, stderr io.Writer) int {
+	var out, errOut bytes.Buffer
+	var code int
+	if tool := getEmbeddedTool(name); tool != nil {
+		code = tool(context.Background(), []string{"--help"}, os.Stdin, &out, &errOut)
+	} else {
+		binary := coreCommands[name]
+		if binary == "" {
+			binary = name
+		}
+		path, err := findCoreBinary(binary)
+		if err != nil {
+			writef(stderr, "sky: %s is not installed; install %s to see its help\n", binary, binary)
+			return 2
+		}
+		cmd := exec.Command(path, "--help")
+		cmd.Stdout, cmd.Stderr, cmd.Stdin = &out, &errOut, os.Stdin
+		code, err = plugins.RunForegroundCommand(cmd)
+		if err != nil {
+			writef(stderr, "sky: %v\n", err)
+			return code
+		}
+	}
+	if code != 0 {
+		_, _ = io.Copy(stderr, &out)
+		_, _ = io.Copy(stderr, &errOut)
+		return code
+	}
+	text := out.String() + errOut.String()
+	if binary, ok := coreCommands[name]; ok {
+		text = strings.ReplaceAll(text, "Usage: "+binary+" ", "Usage: sky "+name+" ")
+		text = strings.ReplaceAll(text, "\n  "+binary+" ", "\n  sky "+name+" ")
+	}
+	_, _ = io.WriteString(stdout, text)
+	return 0
 }
 
 // runCoreCommand runs a core command.
@@ -195,7 +272,7 @@ func endsWithTerminator(fs *flag.FlagSet, consumed []string) bool {
 
 func runPlugin(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || isHelp(args[0]) {
-		printPluginUsage(stderr)
+		printPluginUsage(stdout)
 		return 0
 	}
 
@@ -830,10 +907,8 @@ func printUsage(w io.Writer) {
 	writeln(w, "  plugin       manage plugins")
 	writeln(w, "  version      show version")
 	writeln(w)
-	writeln(w, "plugin-first:")
-	writeln(w, "  unknown commands are resolved to installed plugins")
-	writeln(w)
-	writeln(w, "run \"sky plugin --help\" for plugin commands")
+	writeln(w, "Run \"sky help <command>\" for examples and flags.")
+	writeln(w, "Unknown commands are resolved to installed plugins.")
 }
 
 func runPluginInit(args []string, stdout, stderr io.Writer) int {

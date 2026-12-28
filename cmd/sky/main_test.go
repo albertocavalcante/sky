@@ -68,8 +68,8 @@ func TestFullEmbedsCI(t *testing.T) {
 			t.Errorf("missing embedded %s", name)
 		}
 		var out, stderr bytes.Buffer
-		if code := run([]string{name, "--help"}, &out, &stderr); code != 0 || !strings.Contains(stderr.String(), "Usage: sky ci") {
-			t.Errorf("%s --help: exit %d, stderr %q", name, code, stderr.String())
+		if code := run([]string{name, "--help"}, &out, &stderr); code != 0 || !strings.Contains(out.String(), "Usage: sky ci") || stderr.Len() != 0 {
+			t.Errorf("%s --help: exit %d, stdout %q, stderr %q", name, code, out.String(), stderr.String())
 		}
 	}
 }
@@ -411,6 +411,44 @@ func TestPluginInitWasmLimitsMatchRunner(t *testing.T) {
 		}
 		if !strings.Contains(text, "--wasi-workspace") || !strings.Contains(text, "--wasi-config") {
 			t.Errorf("%s does not document opt-in read-only mounts (--wasi-workspace / --wasi-config)", rel)
+		}
+	}
+}
+
+func TestHelpRoutesCoreWithoutPluginFallback(t *testing.T) {
+	old := embeddedTools
+	t.Cleanup(func() { embeddedTools = old })
+	embeddedTools = map[string]EmbeddedTool{"check": func(_ context.Context, args []string, _ io.Reader, out, _ io.Writer) int {
+		if len(args) != 1 || args[0] != "--help" {
+			t.Errorf("args = %v", args)
+		}
+		_, _ = io.WriteString(out, "Usage: skycheck [flags]\n  skycheck file.star\n")
+		return 0
+	}}
+	var first, second, stderr bytes.Buffer
+	if code := run([]string{"help", "check"}, &first, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("help check: %d, %q", code, stderr.String())
+	}
+	if code := run([]string{"check", "--help"}, &second, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("check --help: %d, %q", code, stderr.String())
+	}
+	if first.String() != second.String() || !strings.Contains(first.String(), "sky check file.star") {
+		t.Errorf("routes: %q, %q", first.String(), second.String())
+	}
+	first.Reset()
+	stderr.Reset()
+	if code := run([]string{"help", "unknown"}, &first, &stderr); code == 0 || first.Len() != 0 {
+		t.Errorf("unknown help: %d stdout=%q stderr=%q", code, first.String(), stderr.String())
+	}
+}
+
+func TestManagementHelpRoutes(t *testing.T) {
+	for _, command := range []string{"plugin", "version"} {
+		var guide, direct, stderr bytes.Buffer
+		a := run([]string{"help", command}, &guide, &stderr)
+		b := run([]string{command, "--help"}, &direct, &stderr)
+		if a != 0 || b != 0 || guide.Len() == 0 || guide.String() != direct.String() || stderr.Len() != 0 {
+			t.Errorf("%s: exits %d and %d, guides %q and %q, stderr %q", command, a, b, guide.String(), direct.String(), stderr.String())
 		}
 	}
 }
