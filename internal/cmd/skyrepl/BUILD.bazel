@@ -4,6 +4,7 @@ go_library(
     name = "skyrepl",
     srcs = [
         "interrupt.go",
+        "loader.go",
         "run.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skyrepl",
@@ -25,6 +26,7 @@ go_test(
     name = "skyrepl_test",
     srcs = [
         "interrupt_test.go",
+        "loader_test.go",
         "run_test.go",
     ],
     embed = [":skyrepl"],
