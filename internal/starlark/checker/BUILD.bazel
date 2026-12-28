@@ -18,7 +18,6 @@ go_library(
     deps = [
         "//internal/starlark/annotation",
         "//internal/starlark/builtins",
-        "//internal/starlark/dialect",
         "//internal/starlark/escape",
         "//internal/starlark/filekind",
         "//internal/starlark/fstring",
@@ -55,7 +54,6 @@ go_test(
     deps = [
         "//internal/starlark/annotation/annotationtest",
         "//internal/starlark/builtins",
-        "//internal/starlark/dialect",
         "//internal/starlark/dialects/dialectfile",
         "//internal/starlark/dialects/dialectnames",
         "//internal/starlark/dialects/predeclared",
