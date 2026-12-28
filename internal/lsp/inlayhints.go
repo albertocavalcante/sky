@@ -172,8 +172,8 @@ func (c *inlayHintCollector) collectAssignment(assign *build.AssignExpr) {
 		typeRef = types.InferExprTypeInScope(assign.RHS, c.scope)
 	}
 
-	// Skip if unknown
-	if typeRef.IsUnknown() {
+	// Skip if unknown (including nested Unknown inside containers)
+	if typeRef.IsUnknown() || types.ContainsUnknown(typeRef) {
 		return
 	}
 
@@ -220,7 +220,7 @@ func (c *inlayHintCollector) collectFunction(def *build.DefStmt) {
 		typeIdx++
 
 		// Add hint for parameter if we have a type
-		if paramType != nil && !paramType.IsUnknown() {
+		if paramType != nil && !paramType.IsUnknown() && !types.ContainsUnknown(paramType) {
 			c.addParameterTypeHint(param, paramType)
 		}
 	}
@@ -252,7 +252,7 @@ func (c *inlayHintCollector) collectFor(f *build.ForStmt) {
 func (c *inlayHintCollector) collectLoopVarsHint(vars build.Expr, elemType types.TypeRef) {
 	switch v := vars.(type) {
 	case *build.Ident:
-		if elemType == nil || elemType.IsUnknown() {
+		if elemType == nil || elemType.IsUnknown() || types.ContainsUnknown(elemType) {
 			return
 		}
 		if c.config.HideForSingleChar && len(v.Name) == 1 {

@@ -109,7 +109,7 @@ func inferLiteral(e *build.LiteralExpr) TypeRef {
 // inferList infers the type of a list literal.
 func (s *Scope) inferList(e *build.ListExpr) TypeRef {
 	if len(e.List) == 0 {
-		return List(Unknown())
+		return List(Empty())
 	}
 
 	var types []TypeRef
@@ -122,7 +122,7 @@ func (s *Scope) inferList(e *build.ListExpr) TypeRef {
 // inferDict infers the type of a dict literal.
 func (s *Scope) inferDict(e *build.DictExpr) TypeRef {
 	if len(e.List) == 0 {
-		return Dict(Unknown(), Unknown())
+		return Dict(Empty(), Empty())
 	}
 
 	var keys, values []TypeRef
@@ -145,7 +145,7 @@ func (s *Scope) inferTuple(e *build.TupleExpr) TypeRef {
 // inferSet infers the type of a set literal.
 func (s *Scope) inferSet(e *build.SetExpr) TypeRef {
 	if len(e.List) == 0 {
-		return Set(Unknown())
+		return Set(Empty())
 	}
 
 	var types []TypeRef
@@ -640,10 +640,10 @@ func mergeCollections(left, right TypeRef, x, y build.Expr) TypeRef {
 	if !lok || !rok || l.Name != r.Name || len(l.Args) != len(r.Args) {
 		return Unknown()
 	}
-	if isEmptyLiteral(x) {
+	if _, empty := isEmptyContainer(left); empty || isEmptyLiteral(x) {
 		return right
 	}
-	if isEmptyLiteral(y) {
+	if _, empty := isEmptyContainer(right); empty || isEmptyLiteral(y) {
 		return left
 	}
 	args := make([]TypeRef, len(l.Args))

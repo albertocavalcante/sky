@@ -82,7 +82,7 @@ func TestInferExprType_Lists(t *testing.T) {
 		code string
 		want string
 	}{
-		{"[]", "list[Unknown]"},
+		{"[]", "list"},
 		{"[1]", "list[int]"},
 		{"[1, 2, 3]", "list[int]"},
 		{`["a", "b"]`, "list[str]"},
@@ -107,7 +107,7 @@ func TestInferExprType_Dicts(t *testing.T) {
 		code string
 		want string
 	}{
-		{"{}", "dict[Unknown, Unknown]"},
+		{"{}", "dict"},
 		{`{"a": 1}`, "dict[str, int]"},
 		{`{"a": 1, "b": 2}`, "dict[str, int]"},
 		{`{1: "a"}`, "dict[int, str]"},
@@ -482,5 +482,32 @@ func TestIssue214SetLiteralAndReturnTypeCopy(t *testing.T) {
 	second := BuiltinReturnType("sorted")
 	if !second.Equal(List(Unknown())) {
 		t.Errorf("return type shared: %s", second)
+	}
+}
+
+func TestInferExprType_EmptyContainerUnions(t *testing.T) {
+	tests := []struct {
+		code string
+		want string
+	}{
+		{"[]", "list"},
+		{"{}", "dict"},
+		{`{"a": []}`, "dict[str, list]"},
+		{"[] if True else [1]", "list[int]"},
+		{"[1] if True else []", "list[int]"},
+		{"[[], [1]]", "list[list[int]]"},
+		{"[] + [1]", "list[int]"},
+		{`{} if True else {"a": 1}`, "dict[str, int]"},
+		{`[] if True else {"a": 1}`, "list | dict[str, int]"},
+		{"[foo()] if cond else [1]", "list[Unknown] | list[int]"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			got := InferExprType(parseExpr(t, tt.code))
+			if got.String() != tt.want {
+				t.Errorf("InferExprType(%q) = %q, want %q", tt.code, got.String(), tt.want)
+			}
+		})
 	}
 }
