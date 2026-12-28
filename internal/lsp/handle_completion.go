@@ -11,14 +11,17 @@ import (
 	"unicode/utf8"
 
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
+	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectnames"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/hirhost"
 	"github.com/albertocavalcante/sky/internal/starlark/members"
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
+	"github.com/albertocavalcante/sky/internal/starlark/typeinfo"
 )
 
 func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
@@ -79,7 +82,7 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, s
 		if module, ok := s.moduleOf(docURI, modules, moduleName); ok && !bound(root) {
 			items = getModuleMemberCompletions(module, memberPrefix)
 		} else {
-			items = s.valueMemberCompletions(doc, offset, moduleName, memberPrefix, useSnippets)
+			items = s.valueMemberCompletions(ctx, doc, offset, moduleName, memberPrefix, useSnippets)
 		}
 	} else {
 		// Complete keywords, builtins, and document symbols
@@ -324,21 +327,39 @@ func getModuleCompletions(modules []builtins.TypeDef, prefix string, bound func(
 	return items
 }
 
+// hasUnknownType reports whether the value in front of a dot surely has no type, such
+// as ctx. That is the most frequent case, and to infer types costs much
+// more than to find out.
+func hasUnknownType(src members.Source, receiver string, dot int) bool {
+	if receiver == "" {
+		return false
+	}
+	variable, _, ok := src.Model().VariableAt(dot - len(receiver))
+	if !ok {
+		return true
+	}
+	if variable.Kind() != hir.SymbolParam {
+		return false
+	}
+	definitions := 0
+	var at syntax.Span
+	for at = range variable.Definitions() {
+		definitions++
+	}
+	isAnnotated := strings.HasPrefix(strings.TrimLeft(src.Text[at.End:], " \t\r\n"), ":")
+	isRest := strings.HasSuffix(strings.TrimRight(src.Text[:at.Start], " \t\r\n"), "*")
+	return definitions == 1 && !isAnnotated && !isRest
+}
+
 // valueMemberCompletions replaces only the member, including the suffix
 // after the cursor. Keep the rest of the buffer for shadowing checks.
-func (s *Server) valueMemberCompletions(doc *Document, offset int, receiver, prefix string, snippets bool) []protocol.CompletionItem {
+func (s *Server) valueMemberCompletions(ctx context.Context, doc *Document, offset int, receiver, prefix string, snippets bool) []protocol.CompletionItem {
 	if strings.Contains(receiver, ".") {
-		return nil
+		return nil // a method, or a member of a value that is not known
 	}
 	start := offset - len(prefix)
-	// The identifier prefix stops at ']'. Leave the index and its
-	// receiver to the syntax tree, including when the field is empty.
-	indexed := receiver == ""
-	if indexed && (start < 2 || !strings.HasSuffix(strings.TrimRight(doc.Content[:start-1], " \t"), "]")) {
-		return nil
-	}
 	env, ok := s.memberEnvironment(doc.URI)
-	if !ok || (indexed && env.StructConstructor == "") {
+	if !ok {
 		return nil
 	}
 
@@ -347,18 +368,34 @@ func (s *Server) valueMemberCompletions(doc *Document, offset int, receiver, pre
 	head := withoutBOM(doc.Content[:start])
 	dot := len(head) - 1
 	var src members.Source
-	if host := s.hostFor(doc.URI); isValidIdentifier(doc.Content[start:end]) {
+	host := hirhost.Of(env)
+	intact := isValidIdentifier(doc.Content[start:end])
+	if intact {
 		src = doc.memberSource(host) // any other member name would do as well
 	} else {
 		src = members.Read(head+"_"+doc.Content[end:], host)
 	}
+	// The identifier prefix stops at a bracket or a quote. Leave what is in front of
+	// the dot to the syntax tree then, including when the field is empty.
 	var set members.Set
-	if indexed {
+	if receiver == "" {
 		set.Fields = members.IndexedFields(src, dot, env)
 	} else {
 		set = members.At(src, syntax.Span{Start: dot - len(receiver), End: dot}, env)
 	}
-	if len(set.Fields) == 0 && len(set.ProviderFields) == 0 && len(set.SharedFields) == 0 && len(set.Methods) == 0 {
+	methods := env.LiteralMethods
+	if hasMethods := len(methods.String)+len(methods.List)+len(methods.Dict) > 0; set.IsEmpty() && hasMethods && !hasUnknownType(src, receiver, dot) {
+		var typed *typeinfo.File
+		if intact {
+			typed = doc.types(env)
+		} else {
+			typed = typeinfo.New(src.File, src.Model(), env)
+		}
+		if typed != nil {
+			set.Methods = typed.Methods(ctx, dot, methods)
+		}
+	}
+	if set.IsEmpty() {
 		return nil
 	}
 	lines := doc.lineIndex()

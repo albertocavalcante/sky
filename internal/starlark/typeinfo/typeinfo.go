@@ -78,6 +78,57 @@ func (f *File) Variable(ctx context.Context, span syntax.Span) (_ types.Type, on
 	return found, definitions == 1, nil
 }
 
+// Methods returns the methods of the value in front of the dot of a selector, such
+// as those of a list for the dot in `f(x)[0].append`. The dot does not count a byte
+// order mark.
+func (f *File) Methods(ctx context.Context, dot int, methods builtins.LiteralMethods) []string {
+	unit, id, ok := f.code.Innermost(syntax.Span{Start: dot, End: dot + 1})
+	if !ok {
+		return nil
+	}
+	selector, ok := unit.Body.Expr(id).(ir.Dot)
+	if !ok || unit.Span(unit.Body.ExprRange(selector.X)).End > dot {
+		return nil
+	}
+	value, err := f.infer.TypeOf(ctx, unit, selector.X)
+	if err != nil {
+		return nil
+	}
+	return methodsOf(value, methods)
+}
+
+// methodsOf returns the methods of a type. A union can say that only some paths assign
+// a variable, as in `string | None`. If one of its types is not known or two of them
+// have methods, it is not clear which ones the value has here.
+func methodsOf(t types.Type, methods builtins.LiteralMethods) []string {
+	switch t := types.Widen(t).(type) {
+	case types.Basic:
+		if t == types.String {
+			return methods.String
+		}
+	case *types.Collection:
+		if t.Kind() == types.List {
+			return methods.List
+		}
+	case *types.Dict:
+		return methods.Dict
+	case *types.Union:
+		var found []string
+		for i := range t.Len() {
+			if member := t.At(i); member == types.Unknown || member == types.Any {
+				return nil
+			}
+			of := methodsOf(t.At(i), methods)
+			if of != nil && found != nil {
+				return nil
+			}
+			found = append(found, of...)
+		}
+		return found
+	}
+	return nil
+}
+
 // isKnown reports whether t says something about every value that it stands for.
 func isKnown(t types.Type) bool {
 	if union, ok := t.(*types.Union); ok {

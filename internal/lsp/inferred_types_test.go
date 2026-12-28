@@ -1,10 +1,14 @@
 package lsp
 
 import (
+	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/albertocavalcante/sky/internal/protocol"
 )
 
 // A | in the source is the position of the request.
@@ -66,6 +70,80 @@ func TestHoverInferredTypes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The cursor is at |. A name behind it is replaced.
+func TestCompleteInferredMembers(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	for _, tt := range []struct{ name, src, want, not string }{
+		{"result of a method", "def f():\n    \"a\".split(\",\").|\n", "append", "split"},
+		{"string literal", "x = \"a\".|\n", "split", "append"},
+		{"started name", "x = \"a\".sp|\n", "split", "upper"},
+		{"started name in front of others", "x = \"a\".sp|lit(\",\")\n", "split", "upper"},
+		{"result of a builtin", "x = sorted([2, 1]).|\n", "append", "keys"},
+		{"alias", "a = {\"k\": 1}\nb = a\nc = b.|\n", "keys", "append"},
+		{"element", "names = [\"a\"]\nx = names[0].|\n", "upper", "append"},
+		{"value of a dict", "d = {\"a\": [1]}\nx = d[\"a\"].|\n", "append", "keys"},
+		{"loop variable", "def f():\n    for n in [\"a\"]:\n        n.|\n", "upper", "append"},
+		{"two branches", "def f(c):\n    x = None\n    if c:\n        x = \"a\"\n    return x.|\n", "upper", "append"},
+		{"annotated parameter", "def f(tea: list[int]):\n    tea.|\n", "append", "split"},
+		{"keyword parameters", "def f(**teas):\n    teas.|\n", "keys", "split"},
+		{"parentheses", "x = (\"a\" + \"b\").|\n", "upper", "append"},
+		{"next line", "x = (\"a\"\n    .|\n)\n", "upper", "append"},
+		{"byte order mark", "\ufeffx = sorted([1]).|\n", "append", "keys"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := completeMarked(t, tt.src)
+			if !slices.Contains(got, tt.want) || slices.Contains(got, tt.not) {
+				t.Errorf("completion = %v, want %s and not %s", got, tt.want, tt.not)
+			}
+		})
+	}
+	for name, src := range map[string]string{
+		"parameter":                    "def f(tea):\n    tea.|\n",
+		"parameter that is set later":  "def f(tea):\n    tea.|\n    tea = \"a\"\n",
+		"parameter of a lambda":        "tea = []\nf = lambda tea: tea.|\n",
+		"comprehension":                "def f(xs):\n    tea = []\n    return [tea.| for tea in xs]\n",
+		"unknown in one branch":        "def f(c, g):\n    tea = \"a\" if c else g()\n    tea.|\n",
+		"unknown in another statement": "def f(c, ctx):\n    tea = ctx.attr.deps\n    if c:\n        tea = \"\"\n    tea.|\n",
+		"string or list":               "def f(c):\n    tea = \"a\" if c else [1]\n    tea.|\n",
+		"member of a string":           "tea = \"a\"\ntea.split.|\n",
+		"loaded":                       "load(\"a.star\", \"tea\")\nx = tea.leaf.|\n",
+		"number":                       "x = 1.|\n",
+		"int":                          "x = len(\"a\").|\n",
+		"nothing":                      ".|\n",
+	} {
+		if got := completeMarked(t, src); len(got) != 0 {
+			t.Errorf("%s: completion = %v, want none", name, got)
+		}
+	}
+}
+
+func completeMarked(t *testing.T, marked string) []string {
+	t.Helper()
+	s, _ := projectServer(t)
+	uri := pathToURI(filepath.Join(t.TempDir(), "a.star"))
+	before, after, _ := strings.Cut(marked, "|")
+	s.documents[uri] = &Document{URI: uri, Content: before + after}
+	params, err := json.Marshal(protocol.CompletionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+		Position: protocol.Position{
+			Line:      uint32(strings.Count(before, "\n")),
+			Character: uint32(len(utf16.Encode([]rune(before[strings.LastIndex(before, "\n")+1:])))),
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.handleCompletion(t.Context(), params, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var labels []string
+	for _, item := range result.(*protocol.CompletionList).Items {
+		labels = append(labels, item.Label)
+	}
+	return labels
 }
 
 // Each host has its own functions, so a core name can be missing or mean another one.
