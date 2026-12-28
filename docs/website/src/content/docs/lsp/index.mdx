@@ -666,7 +666,7 @@ fixes follow it too.
 
 - **Starlark configuration**: skyls does not run `config.sky` or `sky.star`. If
   `skylint` would use one of them, the editor uses the default rules and tells
-  you once. To have the same rules in both, move them to a `.skylint.json` file.
+  you once. To have the same rules in both, move them to a `sky.toml`.
 - **Outside the opened folder**: a configuration in a parent directory applies,
   as it does for the command. `SKY_CONFIG` applies when it is set for the server.
 - **Changes**: the next edit or save of a file uses the new configuration. Open

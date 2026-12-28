@@ -19,7 +19,7 @@ import (
 )
 
 const lintConfigStarlark = "Sky does not run Starlark configurations in the editor, so it uses the default lint rules and not those of %s. " +
-	"The skylint command still runs it. To use the same rules in both, move them to a .skylint.json file."
+	"The skylint command still runs it. To use the same rules in both, move them to a sky.toml."
 
 // lintDrivers holds one linter for each config file in use.
 type lintDrivers struct {
@@ -30,6 +30,7 @@ type lintDrivers struct {
 	// unrun has the message of each linter whose config has checks, until it
 	// is shown.
 	unrun sync.Map // *linter.Driver to string
+	told  sync.Map // config path to the message last queued for it
 }
 
 func newLintDrivers(cls classifier.Classifier, host builtins.EnvironmentProvider) *lintDrivers {
@@ -43,12 +44,25 @@ func newLintDrivers(cls classifier.Classifier, host builtins.EnvironmentProvider
 			return nil, err
 		}
 		driver, err := d.build(config)
-		if err == nil && len(config.Checks) > 0 {
-			d.unrun.Store(driver, fmt.Sprintf("Sky does not run code of a project in the editor, so the %d check(s) of %s do not run here. Run skylint --plugins.", len(config.Checks), source.Path))
+		if err == nil {
+			d.noteUnrun(source.Path, driver, config.Checks)
 		}
 		return driver, err
 	}, lintConfigProblem)
 	return d
+}
+
+// noteUnrun queues a message about the checks of a config, once until their
+// number changes: a config is read again after every edit.
+func (d *lintDrivers) noteUnrun(path string, driver *linter.Driver, checks []linter.Check) {
+	if len(checks) == 0 {
+		d.told.Delete(path)
+		return
+	}
+	message := fmt.Sprintf("Sky does not run code of a project in the editor, so the %d check(s) of %s do not run here. Run skylint --plugins.", len(checks), path)
+	if before, _ := d.told.Swap(path, message); before != message {
+		d.unrun.Store(driver, message)
+	}
 }
 
 // lintConfigProblem tells the user why a config does not select the rules.

@@ -46,10 +46,6 @@ def test_tags(ctx, file):
 	if strings.Contains(out, "add tags") || strings.Contains(errs, "ran on") || !strings.Contains(errs, "pass --plugins") {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errs)
 	}
-	// Settings can name a check that does not run.
-	if code, _, errs := lint("--disable=acme/test-tags", "BUILD"); code != 0 {
-		t.Fatalf("disable: code %d, stderr %q", code, errs)
-	}
 	if _, out, _ := lint("--plugins", "--disable=acme/*", "BUILD"); strings.Contains(out, "add tags") {
 		t.Fatalf("disabled: %q", out)
 	}
@@ -59,6 +55,15 @@ def test_tags(ctx, file):
 	write("BUILD", "go_test(name = \"a\")  # skylint: disable=acme/test-tags\n")
 	if _, out, errs := lint("--plugins", "BUILD"); strings.Contains(out, "add tags") {
 		t.Fatalf("suppressed: stdout %q, stderr %q", out, errs)
+	}
+
+	// A check that is off is not loaded.
+	write("BUILD", "go_test(name = \"a\")\n")
+	write("lint/acme.star", "fail(\"loaded\")\n")
+	for _, args := range [][]string{{"--plugins", "--disable=acme/*"}, {"--plugins", "--disable=check"}, {"--disable=acme/test-tags"}} {
+		if code, out, errs := lint(append(args, "BUILD")...); code != 0 || strings.Contains(out+errs, "loaded") || strings.Contains(errs, "did not run") {
+			t.Fatalf("%v: code %d, stdout %q, stderr %q", args, code, out, errs)
+		}
 	}
 
 	// A check that cannot run is an error.

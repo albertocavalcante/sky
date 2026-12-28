@@ -23,7 +23,7 @@ type Policy struct {
 }
 
 // CheckCategory is the category of every rule made from a check.
-const CheckCategory = "custom"
+const CheckCategory = "check"
 
 // Check declares a rule that a function of a Starlark file of the project
 // implements. Running it runs that code.

@@ -445,4 +445,10 @@ func TestLintConfigChecksDoNotRun(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got[0], "do not run here") || !strings.Contains(got[0], "--plugins") {
 		t.Errorf("messages = %q, want one", got)
 	}
+	// Reading the config again does not say it again.
+	createTestFile(t, base, "sky.toml", "[lint]\ndisable = [\"load\"]\n[[lint.check]]\nid = \"acme/x\"\nfile = \"x.star\"\nfunction = \"f\"\n# edited\n")
+	editorRules(t, s, filepath.Join(base, "a.bzl"))
+	if got := messages(t, out); len(got) != 1 {
+		t.Errorf("after an edit: messages = %q, want one", got)
+	}
 }

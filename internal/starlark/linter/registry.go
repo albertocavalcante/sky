@@ -103,7 +103,7 @@ func (r *Registry) setEnabled(enabled bool, names []string) error {
 	for _, name := range names {
 		matched := r.resolve(name)
 		// Turning off the rules of a project also works where there are none.
-		if len(matched) == 0 && !enabled && (name == "policy" || slices.Contains(removedRules, name)) {
+		if len(matched) == 0 && !enabled && (name == "policy" || name == CheckCategory || slices.Contains(removedRules, name)) {
 			continue
 		}
 		if len(matched) == 0 && name != "all" {

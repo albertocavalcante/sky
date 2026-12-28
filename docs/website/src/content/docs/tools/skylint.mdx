@@ -377,8 +377,8 @@ All these rules have the category `policy`, so `--disable=policy` turns them
 off. skylint reads the configuration of the working directory, and skyls that
 of the file's directory.
 
-A `.skylint.json` takes precedence over `sky.toml`. If `sky.toml` has bans or
-requirements, skylint and skyls report that instead of dropping them, and
+A `.skylint.json` takes precedence over `sky.toml`. If `sky.toml` has bans,
+requirements or [checks](#checks-written-in-starlark), skylint and skyls report that instead of dropping them, and
 `--config` warns. `config.sky` accepts the same `ban` and `require` lists under
 `lint`, but skyls does not run it, and a `.skylint.json` beside it drops them
 with only the usual notice.
@@ -411,7 +411,9 @@ skylint --plugins .
 
 **A check is code of the project.** Without `--plugins`, skylint runs no check
 and says how many did not run, and still exits with 0 if nothing else is wrong.
-So pass the flag in CI. skyls never runs checks. A check cannot read files or
+So pass the flag in CI. skyls never runs checks. The flag is about checks only:
+a `config.sky` or `sky.star` configuration is itself a program, which skylint
+runs with or without it. A check cannot read files or
 reach the network, and each call has a budget of steps, but its memory is not
 limited and one built-in call such as `all(range(1 << 62))` cannot be
 interrupted. Use `--plugins` only on projects you trust.
@@ -419,15 +421,16 @@ interrupted. Use `--plugins` only on projects you trust.
 A check is a rule like any other: `enable`, `disable`, `--disable=acme/*`,
 `[lint.rules."acme/test-tags"]` and `# skylint: disable=acme/test-tags` work.
 `file` is relative to the directory of `sky.toml`. `load()` takes a path relative
-to the loading file, and cannot leave that directory. `config.sky` takes the
-same `check` list under `lint`.
+to the loading file, and cannot leave the directory of `sky.toml`. `config.sky`
+takes the same `check` list under `lint`. `doc` describes a check in
+`--explain`, and all checks have the category `check`.
 
 The function takes `ctx` and `file`, reports with `ctx.report(node, message)`
 and returns nothing. A node is the file, a call, a value, a load or a symbol.
 
 | Value | Members |
 |---|---|
-| `file` | `path` (relative to `sky.toml`), `kind`, `dialect`, `dialect_unsure`, `calls(pattern)`, `loads()` |
+| `file` | `path` (relative to `sky.toml`, or as given for a file outside), `kind`, `dialect`, `dialect_unsure`, `calls(pattern)`, `loads()` |
 | call | `name`, `line`, `args` (positional), `arg(name)`, `surely_lacks(name)`, `has_star_args`, `has_star_kwargs` |
 | value | `kind`, `value`, `items`, `name` |
 | load | `module`, `symbols` |
@@ -438,7 +441,8 @@ and returns nothing. A node is the file, a call, a value, a load or a symbol.
   also sees a function that the file defines under such a name.
 - Nothing is evaluated. `kind` is `string`, `int`, `bool`, `none`, `list`,
   `tuple`, `dict`, `name`, `call` or `other`. `value` is `None` unless the
-  expression is a literal, and `items` is `None` unless it is a list or a tuple.
+  expression is a string, an integer, `True` or `False`, and `items` is `None`
+  unless it is a list or a tuple.
 - `call.arg(name)` returns `None` if the call does not write that argument. Use
   `surely_lacks` to report a missing one: it is false when the call passes
   positional or unpacked arguments, which may include it.

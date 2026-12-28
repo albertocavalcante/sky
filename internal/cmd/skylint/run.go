@@ -225,12 +225,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
-	checks, err := checkRules(ctx, config, pluginsFlag, stderr)
-	if err != nil {
-		cli.Writef(stderr, "skylint: %v\n", err)
-		return exitError
-	}
-	if err := registry.Register(checks...); err != nil {
+	// The checks are registered without their code, so that settings can name
+	// them. Only those that stay on are loaded, after the settings.
+	unrun := lintrules.Unrun(config.Checks)
+	if err := registry.Register(unrun...); err != nil {
 		cli.Writef(stderr, "skylint: failed to register the checks of the project: %v\n", err)
 		return exitError
 	}
@@ -268,6 +266,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	})
 	if !warningsFlagSet {
 		warningsAsErrors = config.WarningsAsErrors
+	}
+
+	if err := loadChecks(ctx, registry, config, unrun, pluginsFlag, stderr); err != nil {
+		cli.Writef(stderr, "skylint: %v\n", err)
+		return exitError
 	}
 
 	// Validate registry
@@ -583,22 +586,43 @@ func registerStaticPolicies(registry *linter.Registry) error {
 	return registry.Register(lintrules.Unrun(config.Checks)...)
 }
 
-// checkRules returns a rule for each check of the project. Without plugins they
-// report nothing, and a note says so.
-func checkRules(ctx context.Context, config *linter.Config, plugins bool, stderr io.Writer) ([]*linter.Rule, error) {
-	switch {
-	case len(config.Checks) == 0:
+// loadChecks gives each check that is on the code of the project, if plugins
+// allows it, and otherwise says how many did not run.
+func loadChecks(ctx context.Context, registry *linter.Registry, config *linter.Config, unrun []*linter.Rule, plugins bool, stderr io.Writer) error {
+	if len(config.Checks) == 0 {
 		if plugins {
 			cli.Writeln(stderr, "skylint: note: --plugins: the configuration has no checks")
 		}
-		return nil, nil
-	case !plugins:
-		cli.Writef(stderr, "skylint: note: %d check(s) of the project did not run; pass --plugins to run its Starlark code\n", len(config.Checks))
-		return lintrules.Unrun(config.Checks), nil
+		return nil
 	}
-	return starcheck.Rules(ctx, config.ChecksDir, config.Checks, starcheck.Options{
+	enabled, err := registry.EnabledRules()
+	if err != nil {
+		return err
+	}
+	var checks []linter.Check
+	var placeholders []*linter.Rule
+	for i, check := range config.Checks {
+		if slices.Contains(enabled, unrun[i]) {
+			checks, placeholders = append(checks, check), append(placeholders, unrun[i])
+		}
+	}
+	if len(checks) == 0 {
+		return nil
+	}
+	if !plugins {
+		cli.Writef(stderr, "skylint: note: %d check(s) of the project did not run; pass --plugins to run its Starlark code\n", len(checks))
+		return nil
+	}
+	rules, err := starcheck.Rules(ctx, config.ChecksDir, checks, starcheck.Options{
 		Print: func(message string) { cli.Writeln(stderr, message) },
 	})
+	if err != nil {
+		return err
+	}
+	for i, rule := range rules {
+		placeholders[i].Doc, placeholders[i].Run = rule.Doc, rule.Run
+	}
+	return nil
 }
 
 // conflictNote says once that marker files of two hosts leave open whose files are

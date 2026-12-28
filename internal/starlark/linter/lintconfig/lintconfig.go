@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -111,7 +112,7 @@ func checks(config skyconfig.LintConfig) []linter.Check {
 	var out []linter.Check
 	for _, check := range config.Checks {
 		severity, has := severities[check.Severity]
-		out = append(out, linter.Check{ID: check.ID, File: check.File, Function: check.Function, Doc: check.Doc, Severity: severity, HasSeverity: has})
+		out = append(out, linter.Check{ID: check.ID, File: check.File, Function: check.Function, Doc: strings.Join(strings.Fields(check.Doc), " "), Severity: severity, HasSeverity: has})
 	}
 	return out
 }
@@ -140,8 +141,9 @@ func Shadowed(dir string) string {
 	return path
 }
 
-// policyWords finds a ban or requirement in the text of either format.
-var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require|check)\b|["'](ban|require)["']|(?m:^\s*(ban|require)\s*=)`)
+// policyWords finds a ban, requirement or check in the text of either format.
+// A list tells checks from the [check] table of skycheck.
+var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require|check)\b|["'](ban|require)["']|(?m:^\s*(ban|require)\s*=)|["']check["']\s*:\s*\[|(?m:^\s*check\s*=\s*\[)`)
 
 // MentionsPolicies reports whether the text of a configuration names bans or
 // requirements, for a file that cannot be read without running it or at all.
