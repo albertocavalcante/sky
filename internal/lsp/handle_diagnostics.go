@@ -252,6 +252,11 @@ func (s *Server) checkFile(ctx context.Context, doc *Document) *fileResult {
 	if err != nil {
 		s.logger.Printf("checker error: %v", err)
 		checkerDiags = nil
+	} else if tree := doc.syntaxTree().tree; len(tree.Diagnostics()) == 0 && ctx.Err() == nil {
+		checkerDiags, err = s.typesOf(doc).AddCheck(ctx, path, src, checkerDiags)
+		if err != nil {
+			return result // ctx ended
+		}
 	}
 	result.checks = checkerDiags
 	result.indentation = s.indentationDiagnostics(uri, content)

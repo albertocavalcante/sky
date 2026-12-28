@@ -23,6 +23,7 @@ go_library(
         "//internal/starlark/dialects/predeclared",
         "//internal/starlark/filekind",
         "//internal/starlark/source",
+        "//internal/starlark/typeinfo",
         "//internal/starlark/workspacecheck",
         "//internal/version",
         "@com_github_albertocavalcante_sarif_go//:sarif-go",

@@ -10,6 +10,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/sarifexport"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/typeinfo"
 	"github.com/albertocavalcante/sky/internal/starlark/workspacecheck"
 	"github.com/albertocavalcante/sky/internal/version"
 )
@@ -159,6 +160,10 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 		{
 			ID:          "type-compare-nonstring",
 			Description: "Comparison of type() result with a non-string builtin or None",
+		},
+		{
+			ID:          typeinfo.CodeTypeError,
+			Description: "Operation that fails for the types of its values",
 		},
 		{
 			ID:          "unhashable-element",

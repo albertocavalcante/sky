@@ -184,6 +184,30 @@ In a project with both `.buckconfig` and `MODULE.bazel`, where the dialect of a
 `.bzl` file is a guess, calls of host functions are not checked and nothing is
 deprecated. [Choose the dialect](#choosing-the-dialect) to check them.
 
+### Type errors
+
+`skycheck` reports a `type-error` warning for an operation that fails for the types
+of its values. It finds this also in a function that no test calls.
+
+```starlark
+def label(size):
+    cups = [size, "tea"]
+    return "cups: " + cups  # operator "+" not supported
+```
+
+It checks operators, indexes, members, loops, unpacking, calls of values that are not
+functions, and assignments to a variable with a type annotation. The types come from
+the file itself, as in the [hover of `skyls`](/sky/lsp/#types-on-hover). There is no
+warning if Sky cannot tell a type, for example that of a parameter or a loaded name.
+
+- **Conditions are not followed yet.** So Sky does not report operations on
+  None, as in `x.name if x else ""`. A warning about code that a check of a constant turns off,
+  such as `if len(VERSION) == 3:`, can be wrong.
+- **A list or dict** has the type of the values that it starts with. If the file adds
+  values of another type later, a warning about an element can be wrong. An annotation
+  such as `dict[str, list[str] | str]` prevents that, but a name for a type, as in
+  `type Value = str | list[str]`, is not followed yet.
+
 ### Unused Local Variables
 
 Variables that are defined but never used:
@@ -582,6 +606,7 @@ If there is no file to check, the report has 0 files and empty lists.
 | `load-not-bzl` | Error | In a Bazel file, `load()` of a file whose name does not end in `.bzl` or `.scl` |
 | `call-arguments` | Error | Arguments that do not match a known signature. See [Function arguments](#function-arguments) |
 | `deprecated-argument` | Warning | A deprecated argument, such as `fail(msg = "x")` in a Bazel file |
+| `type-error` | Warning | An operation that fails for the types of its values, such as `"a" + 1`. See [Type errors](#type-errors) |
 | `rejected-syntax` | Error | Syntax that Bazel or Buck2 rejects in this kind of file. See [Syntax Bazel rejects](#syntax-bazel-rejects) |
 
 The pre-release at `dbc0613` predates `format-method-mismatch`.
@@ -753,6 +778,7 @@ skycheck --json *.star | jq '.diagnostics[] | select(.severity == "error")'
 |---------|----------|---------|
 | Undefined names | Yes | No |
 | Unused variables | Yes | Yes |
+| Type errors | Yes | No |
 | Parse errors | Yes | Yes |
 | Style issues | No | Yes |
 | Auto-fix | No | Yes |

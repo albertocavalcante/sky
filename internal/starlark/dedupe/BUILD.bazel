@@ -8,6 +8,7 @@ go_library(
     deps = [
         "//internal/starlark/checker",
         "//internal/starlark/linter",
+        "//internal/starlark/typeinfo",
     ],
 )
 
@@ -16,10 +17,12 @@ go_test(
     srcs = ["dedupe_test.go"],
     embed = [":dedupe"],
     deps = [
+        "//internal/starlark/builtins",
         "//internal/starlark/checker",
         "//internal/starlark/dialects/predeclared",
         "//internal/starlark/filekind",
         "//internal/starlark/linter",
         "//internal/starlark/linter/buildtools",
+        "//internal/starlark/typeinfo",
     ],
 )

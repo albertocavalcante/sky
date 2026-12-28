@@ -18,8 +18,8 @@ github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d
 github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d88/go.mod h1:wZbQs4+6G4EIz0ULGNGJczKxxQpLDBJnlwpR0K/1Q0g=
 github.com/albertocavalcante/starlark-go-x v0.0.0-20261228092018-efacc2fe1f17 h1:pZJbnZJ/4vJRp/iZQppYYme6lQrFCg3AFcrY8rFceME=
 github.com/albertocavalcante/starlark-go-x v0.0.0-20261228092018-efacc2fe1f17/go.mod h1:Iue6g6iirlfLoVi/DYCi5/x0h/bAOuWF3dULTKpt2Vo=
-github.com/albertocavalcante/starlark-hir-go v0.0.0-20261228182633-60ed5257e4a8 h1:ilGpKU68vp7DWLaHS2/p9adrWZEnGpcUzpiwnDvivBs=
-github.com/albertocavalcante/starlark-hir-go v0.0.0-20261228182633-60ed5257e4a8/go.mod h1:X4sbIeZc0y4agFtlhLVhQjHhfEaD6p3WnP0KuVNq3ls=
+github.com/albertocavalcante/starlark-hir-go v0.0.0-20261228212937-d126dab662c5 h1:06pAtBzxoxs2jDzzL1oFjQDvYs03IBo4yqstfCKGHos=
+github.com/albertocavalcante/starlark-hir-go v0.0.0-20261228212937-d126dab662c5/go.mod h1:X4sbIeZc0y4agFtlhLVhQjHhfEaD6p3WnP0KuVNq3ls=
 github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225203813-b024ae91ca57 h1:zs1/6p4n8+lrRX+zMKcynn57qB+ePO42RoApqKtowSM=
 github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225203813-b024ae91ca57/go.mod h1:2bmxA6MvXOv5aM8XY/8x0B4eA25Ns7Hivd5KREaaeJE=
 github.com/chzyer/logex v1.2.1 h1:XHDu3E6q+gdHgsdTPH6ImJMIp436vR6MPtH8gP05QzM=

@@ -87,6 +87,28 @@ const expectedFindings = `
 skycheck duplicate-dict-key starlark_dict_2 5:5=one
 skycheck format-percent-mismatch starlark_float_0 393:30=%v
 skycheck format-percent-mismatch syntax_scan_0 297:22
+skycheck type-error resolve_resolve_19 4:10=Literal[
+skycheck type-error resolve_resolve_20 3:10=Literal[
+skycheck type-error resolve_resolve_9 3:17=Literal[
+skycheck type-error starlark_assign_1 1:13=Literal[1]
+skycheck type-error starlark_assign_10 1:13=Literal[1]
+skycheck type-error starlark_assign_15 1:6=Literal[1]
+skycheck type-error starlark_assign_2 1:10
+skycheck type-error starlark_assign_3 1:10
+skycheck type-error starlark_assign_4 1:13
+skycheck type-error starlark_assign_5 1:10
+skycheck type-error starlark_assign_6 1:6=Literal[1]
+skycheck type-error starlark_assign_7 1:6
+skycheck type-error starlark_assign_8 1:6
+skycheck type-error starlark_bytes_0 139:22=+ 140:22=+
+skycheck type-error starlark_dict_0 15:22=+
+skycheck type-error starlark_dict_4 27:22=| 68:5=|
+skycheck type-error starlark_float_0 22:34=float 223:22=Literal[ 225:22=range
+skycheck type-error starlark_list_0 47:22=+ 48:22=+ 151:5=+
+skycheck type-error starlark_misc_7 15:22=+ 16:22=+ 17:22=+
+skycheck type-error starlark_set_0 46:23=+ 51:23=| 204:23=set[int]
+skycheck type-error starlark_string_0 26:22=* 145:31 146:32 147:32 147:35 155:22=in 409:14=Literal[ 419:22=| 426:34=Literal[ 472:22=starts_with 473:22=StartsWith 474:22=fin
+skycheck type-error syntax_scan_0 668:20=+ 893:13=+ 1015:13=+ 1119:13=+
 skycheck unhashable-element starlark_dict_1 5:5
 skycheck unused load_rebind 1:17=x
 skycheck unused load_unused 1:17=b
