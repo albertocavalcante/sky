@@ -3,6 +3,7 @@ package query
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
@@ -128,6 +129,19 @@ func TestEvalFiles(t *testing.T) {
 	}
 }
 
+// checkNames compares the item names, ignoring order.
+func checkNames(t *testing.T, result *Result, want []string) {
+	t.Helper()
+	var got []string
+	for _, item := range result.Items {
+		got = append(got, item.Name)
+	}
+	slices.Sort(got)
+	if want := slices.Sorted(slices.Values(want)); !slices.Equal(got, want) {
+		t.Errorf("names = %q, want %q", got, want)
+	}
+}
+
 func TestEvalDefs(t *testing.T) {
 	idx, _ := setupTestIndex(t)
 	engine := NewEngine(idx)
@@ -179,6 +193,7 @@ func TestEvalDefs(t *testing.T) {
 					t.Errorf("item type = %q, want 'def'", item.Type)
 				}
 			}
+			checkNames(t, result, tt.wantNames)
 		})
 	}
 }
@@ -314,6 +329,7 @@ func TestEvalAssigns(t *testing.T) {
 					t.Logf("  assign: %s in %s", item.Name, item.File)
 				}
 			}
+			checkNames(t, result, tt.wantNames)
 		})
 	}
 }

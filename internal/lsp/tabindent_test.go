@@ -389,20 +389,31 @@ func findDiagnostic(t *testing.T, out, code string) *protocol.Diagnostic {
 }
 
 // Every edit the server offers for a tab-indented file must leave a file that
-// still parses; quick-fixes derived from the shadow copy would not.
+// still parses; quick-fixes derived from the shadow copy would not. A fix that
+// touches no indentation is still offered.
 func TestEditsOnTabIndentedFilesKeepFileValid(t *testing.T) {
-	const uri = "file:///tmp/does-not-exist-sky/fix.star"
-	inputs := []string{
-		"\"\"\"Doc.\"\"\"\n\ndef f(a, b):\n\tx = []\n\tx += [a]\n\tfor i in b:\n\t\tx = x + [i]\n\treturn x\n",
-		"\"\"\"Doc.\"\"\"\n\nd = {\n\t\"b\": 1,\n\t\"a\": 2,\n}\ndef f():\n\treturn d\n",
-		"\"\"\"Doc.\"\"\"\n\ndef f(a):\n\tif a:\n\t\tprint(a)\n\treturn a\n",
+	const uri = "file:///tmp/does-not-exist-sky/fix.bzl"
+	tests := []struct {
+		src  string
+		want []string // the file after each offered quick-fix
+	}{
+		{src: "\"\"\"Doc.\"\"\"\n\ndef f(a, b):\n\tx = []\n\tx += [a]\n\tfor i in b:\n\t\tx = x + [i]\n\treturn x\n"},
+		{src: "\"\"\"Doc.\"\"\"\n\nd = {\n\t\"b\": 1,\n\t\"a\": 2,\n}\ndef f():\n\treturn d\n"},
+		{src: "\"\"\"Doc.\"\"\"\n\ndef f(a):\n\tif a:\n\t\tprint(a)\n\treturn a\n"},
+		// The only fix for this one would change the indented lines.
+		{src: "\"\"\"Doc.\"\"\"\n\ndef f():\n\tY = attr.label(cfg = \"host\")\n\treturn Y\n"},
+		{
+			src:  "\"\"\"Doc.\"\"\"\n\ndef f(a):\n\treturn a\n\nX = attr.label(cfg = \"host\")\n",
+			want: []string{"\"\"\"Doc.\"\"\"\n\ndef f(a):\n\treturn a\n\nX = attr.label(cfg = \"exec\")\n"},
+		},
 	}
-	for _, src := range inputs {
-		if _, err := syntax.Parse("fix.star", src, 0); err != nil {
+	for _, tt := range tests {
+		if _, err := syntax.Parse("fix.bzl", tt.src, 0); err != nil {
 			t.Fatalf("go.starlark.net rejects the test input: %v", err)
 		}
-		s := tabTestServer(t, uri, src)
-		lines := strings.Count(src, "\n")
+		s := newBazelLintServer()
+		openDoc(s, uri, tt.src)
+		lines := strings.Count(tt.src, "\n")
 		res, err := lspCall(t, s, "textDocument/codeAction", map[string]any{
 			"textDocument": protocol.TextDocumentIdentifier{Uri: uri},
 			"range":        protocol.Range{End: protocol.Position{Line: uint32(lines + 1)}},
@@ -412,16 +423,19 @@ func TestEditsOnTabIndentedFilesKeepFileValid(t *testing.T) {
 			t.Fatal(err)
 		}
 		actions, _ := res.([]protocol.CodeAction)
+		var fixed []string
 		for _, a := range actions {
+			got := tt.src
 			for _, edit := range a.Edit.Changes[uri] {
-				got := applyContentChange(src, contentChange{Range: &edit.Range, Text: edit.NewText})
-				if _, err := syntax.Parse("fix.star", got, 0); err != nil {
-					t.Errorf("%s corrupts the file: %v\n%q", a.Title, err, got)
-				}
+				got = applyContentChange(got, contentChange{Range: &edit.Range, Text: edit.NewText})
 			}
+			if _, err := syntax.Parse("fix.bzl", got, 0); err != nil {
+				t.Errorf("%s corrupts the file: %v\n%q", a.Title, err, got)
+			}
+			fixed = append(fixed, got)
 		}
-		if len(actions) != 0 {
-			t.Errorf("got %d quick-fixes on a tab-indented file, want none", len(actions))
+		if !slices.Equal(fixed, tt.want) {
+			t.Errorf("%q: files after the quick-fixes = %q, want %q", tt.src, fixed, tt.want)
 		}
 	}
 }

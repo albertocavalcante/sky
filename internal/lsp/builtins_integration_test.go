@@ -237,11 +237,16 @@ func TestCompletion_IncludesBuiltinTypes(t *testing.T) {
 }
 
 func TestCompletion_BuiltinDocumentation(t *testing.T) {
-	provider := &mockProvider{
-		builtins: testBuiltins(),
+	all := testBuiltins()
+	all.Functions = append(all.Functions, builtins.Signature{
+		Name:       "length",
+		ReturnType: "int",
+		Params:     []builtins.Param{{Name: "x"}, {Name: "unit"}},
+	})
+	server := NewServerWithProvider(nil, &mockProvider{
+		builtins: all,
 		dialects: []string{"starlark"},
-	}
-	server := NewServerWithProvider(nil, provider)
+	})
 
 	uri := string("file:///test.star")
 	server.mu.Lock()
@@ -249,7 +254,7 @@ func TestCompletion_BuiltinDocumentation(t *testing.T) {
 	server.documents[uri] = &Document{
 		URI:     uri,
 		Version: 1,
-		Content: "le", // user typing "le" expecting "len" completion
+		Content: "le",
 	}
 	server.mu.Unlock()
 
@@ -266,23 +271,20 @@ func TestCompletion_BuiltinDocumentation(t *testing.T) {
 		t.Fatalf("handleCompletion() error = %v", err)
 	}
 
-	list := result.(*protocol.CompletionList)
+	details := map[string]string{}
+	for _, item := range result.(*protocol.CompletionList).Items {
+		details[item.Label] = item.Detail
+	}
 
-	// Check that "len" has documentation
-	for _, item := range list.Items {
-		if item.Label == "len" {
-			// Check Detail field contains documentation or signature info
-			if item.Detail == "" {
-				t.Error("len completion should have documentation in Detail field")
-			}
-			// The detail should mention it's a builtin or include type info
-			if !strings.Contains(item.Detail, "builtin") && !strings.Contains(item.Detail, "int") {
-				t.Logf("len completion Detail: %q", item.Detail)
-			}
-			return
+	// The doc string when there is one, the signature when there is not.
+	for label, want := range map[string]string{
+		"len":    "Returns the length of a sequence or collection",
+		"length": "length(x, unit) -> int",
+	} {
+		if got, ok := details[label]; !ok || got != want {
+			t.Errorf("%s completion detail = %q (offered: %v), want %q", label, got, ok, want)
 		}
 	}
-	t.Error("handleCompletion() did not return 'len' completion")
 }
 
 func TestCompletion_BuiltinGlobals(t *testing.T) {

@@ -318,14 +318,6 @@ func TestParseSeverity(t *testing.T) {
 	}
 }
 
-// TestConfig_ApplyToRegistry is a placeholder for integration testing with Registry.
-// The full test would require a mock Registry or actual Registry instance.
-func TestConfig_ApplyToRegistry(t *testing.T) {
-	// This would require the Registry type to be available.
-	// For now, we test the logic through the main binary's integration tests.
-	t.Skip("Requires Registry implementation - tested via integration tests")
-}
-
 func TestApplyToRegistry_SeverityErrorOverride(t *testing.T) {
 	reg := NewRegistry()
 	rule := &Rule{Name: "r", Severity: SeverityWarning, Run: func(*Pass) (any, error) { return nil, nil }}
