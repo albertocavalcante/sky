@@ -408,3 +408,21 @@ func TestLintConfigShadowedPolicies(t *testing.T) {
 		t.Errorf("problem = %q", problem)
 	}
 }
+
+// A typo must not turn the bans off either.
+func TestLintConfigShadowedBrokenPolicies(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	for text, want := range map[string]bool{
+		"[[lint.ban]]\ncal = \"genrule\"\n": true,
+		"[[lint.ban]\n":                     true,
+		"zz = 1\n":                          false,
+	} {
+		base := t.TempDir()
+		createTestFile(t, base, "proj/sky.toml", text)
+		createTestFile(t, base, "proj/.skylint.json", "{}")
+		_, problem := newBazelLintServer().lintDrivers.forDir(filepath.Join(base, "proj"))
+		if got := strings.Contains(problem, "turns off"); got != want {
+			t.Errorf("%q: problem = %q", text, problem)
+		}
+	}
+}

@@ -34,9 +34,6 @@ type LintRequirement struct {
 	Severity string   `json:"severity" toml:"severity"`
 }
 
-// ErrInvalidPolicy is wrapped by the error of ValidatePolicies.
-var ErrInvalidPolicy = errors.New("invalid lint ban or requirement")
-
 var (
 	identifier  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	callPattern = regexp.MustCompile(`^[A-Za-z_*?][A-Za-z0-9_*?]*(\.[A-Za-z_*?][A-Za-z0-9_*?]*)*$`)
@@ -102,10 +99,7 @@ func (c LintConfig) ValidatePolicies() error {
 			problem("args needs the names of the required arguments")
 		}
 	}
-	if len(problems) == 0 {
-		return nil
-	}
-	return fmt.Errorf("%w: %w", ErrInvalidPolicy, errors.Join(problems...))
+	return errors.Join(problems...)
 }
 
 func notIdentifier(name string) bool { return !identifier.MatchString(name) }

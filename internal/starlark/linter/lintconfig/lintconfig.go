@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
@@ -93,8 +95,9 @@ func policies(config skyconfig.LintConfig) []linter.Policy {
 
 // Shadowed returns the unified configuration for dir if it has bans or
 // requirements, which a .skylint.json that selects the rules would silently turn
-// off. A Starlark configuration is not run to find out, and a configuration that
-// cannot be read is left to whoever reads it for its own purpose.
+// off. A Starlark configuration is not run to find out. A file that cannot be read
+// counts if it mentions them; other errors are left to whoever reads it for its
+// own purpose.
 func Shadowed(dir string) string {
 	path, err := skyconfig.FindConfig(dir)
 	if err != nil || path == "" {
@@ -102,12 +105,26 @@ func Shadowed(dir string) string {
 	}
 	project, err := skyconfig.LoadStaticConfig(path)
 	switch {
-	case errors.Is(err, skyconfig.ErrInvalidPolicy):
-		return path
-	case err != nil || len(project.Lint.Bans) == 0 && len(project.Lint.Requirements) == 0:
+	case errors.Is(err, skyconfig.ErrStarlarkConfig):
+		return ""
+	case err != nil:
+		if !MentionsPolicies(path) {
+			return ""
+		}
+	case len(project.Lint.Bans) == 0 && len(project.Lint.Requirements) == 0:
 		return ""
 	}
 	return path
+}
+
+// policyWords finds a ban or requirement in the text of either format.
+var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require)\b|["'](ban|require)["']`)
+
+// MentionsPolicies reports whether the text of a configuration names bans or
+// requirements, for a file that cannot be read without running it or at all.
+func MentionsPolicies(path string) bool {
+	data, err := filekind.ReadConfigFile(path)
+	return err == nil && policyWords.Match(data)
 }
 
 // IsConfigName reports whether a file of this name can configure skylint.

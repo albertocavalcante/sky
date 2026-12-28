@@ -556,6 +556,9 @@ func registerStaticPolicies(registry *linter.Registry) error {
 	}
 	config, err := source.Load(skyconfig.LoadStaticConfig)
 	if errors.Is(err, skyconfig.ErrStarlarkConfig) {
+		if !lintconfig.MentionsPolicies(source.Path) {
+			return nil
+		}
 		return fmt.Errorf("%s would have to run to list its rules", source.Path)
 	}
 	if err != nil {

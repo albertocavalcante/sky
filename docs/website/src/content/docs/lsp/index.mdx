@@ -703,7 +703,7 @@ fixes follow it too.
 <Aside type="caution">
 A configuration arrives with the project, and skyls reads it when you open a
 file. It can only select lint rules and dialects, and skyls never runs code from it. Files
-over 16 KiB are refused, and so is TOML with more than 8 nested levels. To find the
+over 256 KiB are refused, and so is TOML with more than 8 nested levels. To find the
 dialect, skyls asks whether files such as `.buckconfig` exist in the directories above a
 document, also above the opened folder. It does not read them.
 </Aside>

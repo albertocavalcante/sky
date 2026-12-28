@@ -50,11 +50,12 @@ func TestBannedCall(t *testing.T) {
 		{"parenthesized", "BUILD", "(genrule)(name = \"a\")\n", []string{"1 acme/no-genrule"}},
 		{"member of a parameter", "a.bzl", "def f(ctx):\n    ctx.actions.run_shell(command = \"x\")\n", []string{"2 acme/no-shell"}},
 		{"member of a global", "MODULE.bazel", "maven = use_extension(\"@r//:e.bzl\", \"maven\")\nmaven.install()\n", []string{"2 acme/no-maven"}},
+		{"member of a loaded struct, pattern without a dot", "a.bzl", "load(\"//:d.bzl\", \"defs\")\ndefs.genrule(name = \"a\")\n", []string{}},
 		{"other name", "BUILD", "my_genrule(name = \"a\")\n", []string{}},
 		{"suppressed", "BUILD", "genrule(name = \"a\")  # skylint: disable=acme/no-genrule\n", []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := lintPolicies(t, tc.path, tc.src, nil, ban, native, shell, maven); !slices.Equal(got, tc.want) {
+			if got := lintPolicies(t, tc.path, tc.src, nil, ban, native, shell, maven, linter.Policy{ID: "acme/no-any", Call: "*.genrule2", Message: "m"}, linter.Policy{ID: "acme/star", Call: "defs*", Message: "m"}); !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -98,6 +99,7 @@ func TestRequiredArgument(t *testing.T) {
 		{"positional unpacking", "BUILD", "go_test(*ARGS)\n", []string{}},
 		{"positional", "BUILD", "go_test(\"a\")\n", []string{}},
 		{"own lambda", "a.bzl", "my_test = lambda name: name\nmy_test(name = \"a\")\n", []string{}},
+		{"a lambda elsewhere hides nothing", "a.bzl", "load(\"//:d.bzl\", \"go_test\")\n\ndef f():\n    go_test = lambda name: name\n\ngo_test(name = \"y\")\n", []string{"6 acme/test-size"}},
 		{"own def has its own signature", "a.bzl", "def my_test(name):\n    pass\n\nmy_test(name = \"a\")\n", []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

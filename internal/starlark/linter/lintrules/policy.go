@@ -34,7 +34,8 @@ func Policies(policies []linter.Policy, host builtins.EnvironmentProvider) []*li
 // and the model that says what those names refer to.
 type calls struct {
 	all     []namedCall
-	lambdas map[string]bool // names that the file assigns a lambda
+	loads   []*build.LoadStmt
+	lambdas map[string]bool // names that the file assigns a lambda at the top
 	model   *hir.Model      // built for the first call that needs it
 	host    map[string]bool // the names of the host
 }
@@ -66,11 +67,11 @@ func policyRule(policy linter.Policy, host builtins.EnvironmentProvider) *linter
 				Line: start.Line, Column: start.LineRune, EndLine: end.Line, EndColumn: end.LineRune,
 			})
 		}
+		found := linter.Shared(p, func() *calls { return namedCalls(p.File) })
 		if policy.Load != "" {
-			bannedLoad(p.File, policy, report)
+			bannedLoad(found.loads, policy, report)
 			return nil, nil
 		}
-		found := linter.Shared(p, func() *calls { return namedCalls(p.File) })
 		for _, call := range found.all {
 			if cancelled(p) {
 				return nil, p.Context.Err()
@@ -78,7 +79,7 @@ func policyRule(policy linter.Policy, host builtins.EnvironmentProvider) *linter
 			if matched, _ := path.Match(policy.Call, call.name); !matched {
 				continue
 			}
-			if found.isFilesOwn(p, host, call, len(policy.Args) == 0) {
+			if found.isFilesOwn(p, host, call, policy) {
 				continue
 			}
 			if len(policy.Args) == 0 {
@@ -110,16 +111,14 @@ func policyDoc(policy linter.Policy) string {
 	return fmt.Sprintf("Project policy: do not call %s.", policy.Call)
 }
 
-func bannedLoad(file *build.File, policy linter.Policy, report func(build.Expr, string)) {
-	// The Buildtools parser also reads a load that is not at the top level.
-	treewalk.Walk(file, func(node build.Expr, _ []build.Expr) {
-		load, ok := node.(*build.LoadStmt)
-		if !ok || load.Module.Value != policy.Load {
-			return
+func bannedLoad(loads []*build.LoadStmt, policy linter.Policy, report func(build.Expr, string)) {
+	for _, load := range loads {
+		if load.Module.Value != policy.Load {
+			continue
 		}
 		if len(policy.Symbols) == 0 {
 			report(load.Module, policy.Message)
-			return
+			continue
 		}
 		// From is the name in the loaded module, To the name in this file.
 		for _, from := range load.From {
@@ -127,18 +126,25 @@ func bannedLoad(file *build.File, policy linter.Policy, report func(build.Expr, 
 				report(from, policy.Message)
 			}
 		}
-	})
+	}
 }
 
+// namedCalls reads the file once for all policies: its calls, its loads, which
+// the Buildtools parser also reads below the top level, and its lambdas.
 func namedCalls(file *build.File) *calls {
 	found := &calls{lambdas: map[string]bool{}}
-	treewalk.Walk(file, func(node build.Expr, _ []build.Expr) {
-		if assign, ok := node.(*build.AssignExpr); ok {
+	for _, stmt := range file.Stmt {
+		if assign, ok := stmt.(*build.AssignExpr); ok {
 			if name, ok := assign.LHS.(*build.Ident); ok {
 				if _, lambda := unparen(assign.RHS).(*build.LambdaExpr); lambda {
 					found.lambdas[name.Name] = true
 				}
 			}
+		}
+	}
+	treewalk.Walk(file, func(node build.Expr, _ []build.Expr) {
+		if load, ok := node.(*build.LoadStmt); ok {
+			found.loads = append(found.loads, load)
 		}
 		call, ok := node.(*build.CallExpr)
 		if !ok {
@@ -167,7 +173,7 @@ func namedCalls(file *build.File) *calls {
 
 // isFilesOwn reports whether the call is of something that the file itself
 // supplies, so that a pattern does not mean it.
-func (c *calls) isFilesOwn(p *linter.Pass, host builtins.EnvironmentProvider, call namedCall, ban bool) bool {
+func (c *calls) isFilesOwn(p *linter.Pass, host builtins.EnvironmentProvider, call namedCall, policy linter.Policy) bool {
 	if c.model == nil {
 		var names hir.Host
 		if host != nil {
@@ -194,12 +200,12 @@ func (c *calls) isFilesOwn(p *linter.Pass, host builtins.EnvironmentProvider, ca
 	}
 	// A dotted pattern names a member, such as ctx.actions.run of a parameter.
 	// Only a name that hides one of the host, such as native, is something else.
-	if strings.Contains(call.name, ".") {
+	if strings.Contains(policy.Call, ".") {
 		return c.host[call.root.Name]
 	}
 	// A ban skips every name that the file binds, such as a wrapper loaded under
 	// the name of a built-in.
-	if ban {
+	if len(policy.Args) == 0 {
 		return true
 	}
 	// A function that this file defines has its own signature.
@@ -207,7 +213,7 @@ func (c *calls) isFilesOwn(p *linter.Pass, host builtins.EnvironmentProvider, ca
 	case hir.SymbolFunction, hir.SymbolParam, hir.SymbolLocal:
 		return true
 	}
-	return c.lambdas[call.root.Name]
+	return symbol.Kind == hir.SymbolGlobal && c.lambdas[call.root.Name]
 }
 
 func unparen(x build.Expr) build.Expr {
