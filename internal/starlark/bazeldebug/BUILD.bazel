@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "bazeldebug",
+    srcs = [
+        "event.go",
+        "framing.go",
+        "proto.go",
+        "request.go",
+    ],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/bazeldebug",
+    visibility = ["//:__subpackages__"],
+    deps = ["@org_golang_google_protobuf//encoding/protowire"],
+)
+
+go_test(
+    name = "bazeldebug_test",
+    srcs = ["proto_test.go"],
+    deps = [
+        ":bazeldebug",
+        "@org_golang_google_protobuf//encoding/protowire",
+    ],
+)
