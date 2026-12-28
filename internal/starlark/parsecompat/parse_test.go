@@ -22,6 +22,7 @@ func TestParseReadsWhatBuildtoolsRefuses(t *testing.T) {
 		"def f(a: \"é\") -> \"ü\":  # é\n    pass\n",
 		"def f(a: \"str\"):\n    return cast(a)\n",
 		"x: [] = 1\n",
+		"load(\"a.bzl\", cast = \"b\", \"isinstance\")\n\ndef cast(*cast, **isinstance) -> cast:\n    return [cast for cast in lambda isinstance: cast.isinstance(cast = 1)]\n",
 		// The syntax of Bazel beside it.
 		"def f(a: \"str\"):\n    return cast(list[str, ...], a)\n",
 	} {
@@ -101,8 +102,44 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+// Where buildtools reads cast or isinstance as part of another token, or of a
+// comment or string, no mask may stand in its place.
+func TestParseMasksOnlyWholeNames(t *testing.T) {
+	// buildtools takes every rune that is not ASCII, and every invalid byte, for a letter.
+	for _, src := range []string{
+		"cast % \xd0cast\n",
+		"€cast = 1\ncast(x)\n",
+		"cast(y\u00a0isinstance)\n",
+		"cast(cast€)\n",
+		"cast(1cast)\n",
+	} {
+		f, err := Parse(build.TypeBzl, "x.bzl", []byte(src))
+		if err != nil {
+			t.Errorf("%q: %v", src, err)
+		} else if got := string(build.FormatWithoutRewriting(f)); got != src {
+			t.Errorf("%q became %q", src, got)
+		}
+	}
+	// The lexer here sees a name where buildtools sees part of a number, a comment or a string.
+	for _, src := range []string{
+		"cast(1e+cast)\n",
+		"# a\rcast\ncast(x)\n",
+		"x = \"a\rcast\"\ncast(x)\n",
+		"load(\"a\", \"b\r\", \"cast\")\ncast(x)  # a\rcast\n",
+		"load(\"a.b\rzl\", \"cast\", x = \"_000\")\n# a\rcast\ncast(x)\n",
+		// The lexer here ends the type at the carriage return, buildtools does not.
+		"x: \"a\"\r | b = 1\n",
+		"def f() -> \"a\"\r | b:\n    pass\n",
+	} {
+		if f, err := Parse(build.TypeBzl, "x.bzl", []byte(src)); err == nil {
+			t.Errorf("%q: read as %q", src, build.FormatWithoutRewriting(f))
+		}
+	}
+}
+
 func FuzzParse(f *testing.F) {
 	f.Add("def f(a: \"str\", b: [\n  x,\n]) -> [cast(int)]:\n  pass\n")
+	f.Add("cast%\xd0cast")
 	f.Fuzz(func(t *testing.T, src string) {
 		file, err := Parse(build.TypeBzl, "x.bzl", []byte(src))
 		if err != nil {

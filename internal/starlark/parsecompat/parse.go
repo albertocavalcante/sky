@@ -80,6 +80,11 @@ func hasLoneCR(src []byte) bool {
 // parseMasked parses src with other text of the same length for what buildtools
 // refuses, and puts the original into the tree. err is the error for src.
 func parseMasked(path string, src []byte, err error) (*build.File, error) {
+	// A lone "\r" ends a comment, a string or a type for the lexer that finds what to
+	// mask, but not for buildtools, so a mask could cover or lose other text.
+	if hasLoneCR(src) {
+		return nil, err
+	}
 	// With the names masked, a cast to a type with "..." does not parse.
 	attempts := []masks{{}}
 	if names := maskNames(src); len(names) > 0 {
@@ -96,8 +101,7 @@ func parseMasked(path string, src []byte, err error) (*build.File, error) {
 			err = later(err, maskedErr, code, src)
 			continue
 		}
-		if restoreTypes(f, types) {
-			names.restore(f)
+		if restoreTypes(f, types) && names.restore(f) {
 			return f, nil
 		}
 	}
@@ -138,7 +142,8 @@ func maskNames(src []byte) masks {
 		var at []int
 		tokens, _ := lexer.Lex(src)
 		for _, token := range tokens {
-			if token.Kind == cstsyntax.KindIdentifier && string(src[token.Span.Start:token.Span.End]) == word {
+			if token.Kind == cstsyntax.KindIdentifier && string(src[token.Span.Start:token.Span.End]) == word &&
+				wholeName(src, token.Span.Start, token.Span.End) {
 				at = append(at, token.Span.Start)
 			}
 		}
@@ -159,6 +164,16 @@ func maskNames(src []byte) masks {
 	return found
 }
 
+// wholeName reports whether src[start:end] is a whole name for buildtools. The
+// lexer here splits what buildtools reads as one name, as in "€cast" and "1cast".
+func wholeName(src []byte, start, end int) bool {
+	part := func(c byte) bool {
+		// buildtools takes every rune that is not ASCII, and every invalid byte, for a letter.
+		return c >= utf8.RuneSelf || c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+	}
+	return (start == 0 || !part(src[start-1])) && (end == len(src) || !part(src[end]))
+}
+
 func (m masks) hide(src []byte) []byte {
 	if len(m) == 0 {
 		return src
@@ -172,14 +187,21 @@ func (m masks) hide(src []byte) []byte {
 	return src
 }
 
-func (m masks) restore(f *build.File) {
+// restore puts the words back into the tree. It reports whether each mask is a name
+// there: one in a comment, a string or a number would change the file.
+func (m masks) restore(f *build.File) bool {
 	if len(m) == 0 {
-		return
+		return true
+	}
+	hidden := 0
+	for _, mask := range m {
+		hidden += len(mask.at)
 	}
 	put := func(name *string) {
 		for _, mask := range m {
 			if *name == mask.name {
 				*name = mask.word
+				hidden--
 			}
 		}
 	}
@@ -193,6 +215,7 @@ func (m masks) restore(f *build.File) {
 			put(&e.Name)
 		}
 	})
+	return hidden == 0
 }
 
 // maskTypes replaces each type that buildtools refuses by a name. It returns the
