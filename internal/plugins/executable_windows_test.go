@@ -23,7 +23,7 @@ func TestWindowsInstalledExecutableRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := NewStore(t.TempDir())
-	plugin, err := store.InstallFromPath("demo", binary, "", TypeExecutable)
+	plugin, err := store.InstallFromPath(context.Background(), "demo", binary, "", TypeExecutable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestWindowsReinstallRemovesLegacyExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plugin, err := store.InstallFromPath("demo", binary, "", TypeExecutable)
+	plugin, err := store.InstallFromPath(context.Background(), "demo", binary, "", TypeExecutable)
 	if err != nil || plugin.Path != old+".exe" {
 		t.Fatalf("plugin=%+v err=%v", plugin, err)
 	}

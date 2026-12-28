@@ -34,7 +34,7 @@ func TestInstall_RejectsFIFO(t *testing.T) {
 	}
 
 	runBounded("InstallFromPath", func() error {
-		_, err := s.InstallFromPath("foo", fifo, "1.0", TypeExecutable)
+		_, err := s.InstallFromPath(context.Background(), "foo", fifo, "1.0", TypeExecutable)
 		return err
 	})
 	runBounded("InstallFromURL", func() error {

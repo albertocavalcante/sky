@@ -11,10 +11,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 	"unicode"
@@ -38,6 +40,10 @@ var coreCommands = map[string]string{
 	"cov":   "skycov",
 	"ci":    "sky-ci",
 }
+
+// exitInterrupted is the status after Ctrl-C or a request to terminate. Shells
+// report the same for a command that Ctrl-C ended.
+const exitInterrupted = 130
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -422,14 +428,22 @@ func runPluginInstall(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	ctx := context.Background()
+	// Handle the first signal, so that a cancelled install deletes its partial
+	// file. A second signal ends the process as usual.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, stop)
 	var plugin plugins.Plugin
 	if *path != "" {
-		plugin, err = store.InstallFromPath(name, *path, *versionFlag, pluginType)
+		plugin, err = store.InstallFromPath(ctx, name, *path, *versionFlag, pluginType)
 	} else if *url != "" {
 		plugin, err = store.InstallFromURL(ctx, name, *url, *sha, *versionFlag, "", pluginType)
 	} else {
 		plugin, err = store.InstallFromMarketplace(ctx, name, *marketplace)
+	}
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		writef(stderr, "sky: cancelled, %s was not installed\n", name)
+		return exitInterrupted
 	}
 	if err != nil {
 		writef(stderr, "sky: %v\n", err)

@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -450,5 +452,40 @@ func TestManagementHelpRoutes(t *testing.T) {
 		if a != 0 || b != 0 || guide.Len() == 0 || guide.String() != direct.String() || stderr.Len() != 0 {
 			t.Errorf("%s: exits %d and %d, guides %q and %q, stderr %q", command, a, b, guide.String(), direct.String(), stderr.String())
 		}
+	}
+}
+
+func TestPluginInstallInterruptedDownload(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a process cannot send itself an interrupt")
+	}
+	config := t.TempDir()
+	t.Setenv("SKY_CONFIG_DIR", config)
+	self, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "partial")
+		_ = http.NewResponseController(w).Flush()
+		if err := self.Signal(os.Interrupt); err != nil {
+			t.Error(err)
+			return
+		}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	var stderr bytes.Buffer
+	code := run([]string{"plugin", "install", "demo", "--url", server.URL + "/demo"}, io.Discard, &stderr)
+	if want := "sky: cancelled, demo was not installed\n"; code != exitInterrupted || stderr.String() != want {
+		t.Errorf("exit = %d, stderr = %q; want %d, %q", code, stderr.String(), exitInterrupted, want)
+	}
+	entries, err := os.ReadDir(filepath.Join(config, "plugins"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("left behind: %v", entries)
 	}
 }
