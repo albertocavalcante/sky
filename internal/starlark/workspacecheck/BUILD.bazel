@@ -4,6 +4,7 @@ go_library(
     name = "workspacecheck",
     srcs = [
         "bzl.go",
+        "check.go",
         "doc.go",
         "module.go",
         "rules.go",
@@ -24,7 +25,10 @@ go_library(
 
 go_test(
     name = "workspacecheck_test",
-    srcs = ["workspacecheck_test.go"],
+    srcs = [
+        "disk_test.go",
+        "workspacecheck_test.go",
+    ],
     embed = [":workspacecheck"],
     deps = ["//internal/starlark/checker"],
 )

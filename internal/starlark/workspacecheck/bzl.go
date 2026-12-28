@@ -38,38 +38,44 @@ type bzlFileInfo struct {
 	// intraLoads holds resolved absolute paths of intra-repo .bzl/.scl files
 	// loaded by this file, sorted deterministically without duplicates.
 	intraLoads []string
+
+	repo   *repoState // that intraLoads were resolved in
+	inputs fileStates
 }
 
 // getBzlInfo loads, parses, and caches exported symbols, visibility, and
 // outgoing intra-repo loads for absTarget within repo.
-func (c *Checker) getBzlInfo(repo *repoState, absTarget string) *bzlFileInfo {
+func (c *check) getBzlInfo(repo *repoState, absTarget string) *bzlFileInfo {
 	clean := filepath.Clean(absTarget)
-
-	c.mu.Lock()
-	if info, ok := c.bzlCache[clean]; ok {
-		c.mu.Unlock()
+	if info, ok := c.bzl[clean]; ok {
 		return info
 	}
-	generation := c.generation
-	c.mu.Unlock()
-
-	info := c.inspectBzlFile(repo, clean)
 
 	c.mu.Lock()
-	if existing, ok := c.bzlCache[clean]; ok {
-		c.mu.Unlock()
-		return existing
+	info := c.bzlCache[clean]
+	generation := c.generation
+	c.mu.Unlock()
+	if info != nil && info.repo == repo && c.upToDate(info.inputs) {
+		c.bzl[clean] = info
+		return info
 	}
+
+	inputs := c.record(func() { info = c.inspectBzlFile(repo, clean) })
+	info.repo, info.inputs = repo, inputs
+	c.bzl[clean] = info
+	settled := c.settled(inputs)
+
+	c.mu.Lock()
 	// The caller may already hold an obsolete repository snapshot even
 	// when no invalidation occurred during this particular file read.
-	if generation == c.generation && c.repoCache[repo.root] == repo {
+	if settled && generation == c.generation && c.repoCache[repo.root] == repo {
 		c.bzlCache[clean] = info
 	}
 	c.mu.Unlock()
 	return info
 }
 
-func (c *Checker) inspectBzlFile(repo *repoState, absTarget string) *bzlFileInfo {
+func (c *check) inspectBzlFile(repo *repoState, absTarget string) *bzlFileInfo {
 	src, err := c.readFile(absTarget)
 	if err != nil {
 		return &bzlFileInfo{valid: false}
@@ -328,7 +334,7 @@ func isStarlarkModuleFile(path string) bool {
 
 // formatBazelLabel formats an absolute file path inside repoRoot as a readable
 // Bazel label (e.g. "//pkg:file.bzl" or "//:file.bzl").
-func (c *Checker) formatBazelLabel(repoRoot, absFile string) string {
+func (c *check) formatBazelLabel(repoRoot, absFile string) string {
 	pkgDir := c.findEnclosingPackageDir(repoRoot, absFile)
 	pkgRel, ok := relSlash(repoRoot, pkgDir)
 	if !ok {

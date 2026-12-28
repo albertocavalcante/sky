@@ -81,6 +81,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **Workspace diagnostics** no longer reuse outdated module dependencies or
   library symbols when a file changes during a background check.
 
+- **skyls** updates errors about loaded files on your next edit after a
+  `git checkout`, also in an editor that does not report changed files.
+
 - **Go to Definition and signature help** find loaded symbols in closed
   libraries whose filenames match a project dialect definition.
 

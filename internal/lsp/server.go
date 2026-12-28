@@ -145,7 +145,7 @@ func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, pro
 	}
 	s.wsChecker = workspacecheck.New(workspacecheck.Options{
 		ReadFile:   s.workspaceCheckReadFile,
-		FileExists: s.workspaceCheckFileExists,
+		FileExists: s.hasOpenDocument,
 	})
 	return s
 }

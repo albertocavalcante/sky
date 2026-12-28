@@ -553,6 +553,65 @@ func TestWorkspaceCheck_ConcurrentRaceSafety(t *testing.T) {
 	wg.Wait()
 }
 
+// The client sends no workspace/didChangeWatchedFiles, as after a git checkout
+// under an editor without file watching. Only main.bzl is edited.
+func TestWorkspaceCheck_DiskChangesWithoutFileEvents(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	root := t.TempDir()
+	const mainSrc = "load(\":lib.bzl\", \"new\")\nload(\"@tool//:tool.bzl\", \"tool\")\n\nnew()\ntool()\n"
+	const module = "module(name = \"m\")\nbazel_dep(name = \"tool\", version = \"1.0.0\""
+	createTestFile(t, root, "MODULE.bazel", module+")\n")
+	createTestFile(t, root, "BUILD.bazel", "")
+	createTestFile(t, root, "lib.bzl", "def old():\n    pass\n")
+	createTestFile(t, root, "main.bzl", mainSrc)
+	mainURI := pathToURI(filepath.Join(root, "main.bzl"))
+	libURI := pathToURI(filepath.Join(root, "lib.bzl"))
+
+	s, _ := projectServer(t)
+	t.Cleanup(s.StopBackground)
+	open := func(uri, text string) {
+		t.Helper()
+		if _, err := lspCall(t, s, "textDocument/didOpen", map[string]any{
+			"textDocument": map[string]any{"uri": uri, "version": 1, "languageId": "starlark", "text": text},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	version := 1
+	expect := func(step string, want ...string) {
+		t.Helper()
+		version++
+		sendDidChange(t, s, mainURI, version, `[{"text":`+mustJSON(t, mainSrc)+`}]`)
+		var got []string
+		for _, d := range s.computeDiagnostics(t.Context(), mainURI, mainSrc) {
+			if code := diagnosticCodeString(d.Code); strings.HasPrefix(code, "load-") || strings.HasPrefix(code, "bzlmod-") {
+				got = append(got, code)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: got %v, want %v", step, got, want)
+		}
+	}
+	open(mainURI, mainSrc)
+	expect("lib.bzl without new", workspacecheck.CodeLoadMissingSymbol)
+	createTestFile(t, root, "lib.bzl", "def new():\n    pass\n")
+	expect("lib.bzl with new")
+	if err := os.Remove(filepath.Join(root, "lib.bzl")); err != nil {
+		t.Fatal(err)
+	}
+	expect("lib.bzl deleted", workspacecheck.CodeLoadUnresolvedTarget)
+	createTestFile(t, root, "lib.bzl", "other = 1\n")
+	expect("lib.bzl added again", workspacecheck.CodeLoadMissingSymbol)
+	createTestFile(t, root, "MODULE.bazel", module+", dev_dependency = True)\n")
+	expect("MODULE.bazel changed", workspacecheck.CodeLoadMissingSymbol, workspacecheck.CodeBzlmodDevDepLeak)
+
+	// An open buffer stays ahead of a change on disk.
+	open(libURI, "def new():\n    pass\n")
+	expect("lib.bzl open", workspacecheck.CodeBzlmodDevDepLeak)
+	createTestFile(t, root, "lib.bzl", "another = 1\n")
+	expect("lib.bzl changed under its buffer", workspacecheck.CodeBzlmodDevDepLeak)
+}
+
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

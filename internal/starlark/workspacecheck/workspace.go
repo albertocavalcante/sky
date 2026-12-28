@@ -1,7 +1,6 @@
 package workspacecheck
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,16 +26,23 @@ type Options struct {
 	// overlay-aware reader for unsaved editor buffers.
 	ReadFile func(path string) ([]byte, error)
 
-	// FileExists reports whether path exists as a regular file. If nil, defaults
-	// to checking os.Stat for a regular file.
+	// FileExists reports whether path exists although it is not a regular file on
+	// disk, such as a new file in an editor. It may be nil.
 	FileExists func(path string) bool
+
+	// AssumeUnchanged keeps cached results without comparing them with the files on
+	// disk. It is for a single run over many files.
+	AssumeUnchanged bool
 }
 
 // Checker performs cross-file and Bzlmod static checks with per-repository and
-// per-file caching. It is safe for concurrent use.
+// per-file caching. A check notices files that changed on disk since they were
+// cached. Changes that only ReadFile and FileExists know about need Invalidate or
+// Reset. It is safe for concurrent use.
 type Checker struct {
-	readFile   func(path string) ([]byte, error)
-	fileExists func(path string) bool
+	read            func(path string) ([]byte, error)
+	isOverlay       func(path string) bool
+	assumeUnchanged bool
 
 	mu         sync.Mutex
 	generation uint64 // changes whenever an in-flight cache fill might be stale
@@ -49,6 +55,7 @@ type repoState struct {
 	ignores          []string
 	mod              *moduleInfo
 	inDevExcludedDir bool
+	inputs           fileStates
 }
 
 // New creates a new workspace Checker.
@@ -57,21 +64,13 @@ func New(opts Options) *Checker {
 	if rf == nil {
 		rf = filekind.ReadRegularFile
 	}
-	fe := opts.FileExists
-	if fe == nil {
-		fe = defaultFileExists
-	}
 	return &Checker{
-		readFile:   rf,
-		fileExists: fe,
-		repoCache:  make(map[string]*repoState),
-		bzlCache:   make(map[string]*bzlFileInfo),
+		read:            rf,
+		isOverlay:       opts.FileExists,
+		assumeUnchanged: opts.AssumeUnchanged,
+		repoCache:       make(map[string]*repoState),
+		bzlCache:        make(map[string]*bzlFileInfo),
 	}
-}
-
-func defaultFileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
 }
 
 // Reset clears all cached repository, MODULE.bazel, and .bzl metadata.
@@ -137,7 +136,7 @@ func (c *Checker) CheckFile(filename string, src []byte) []checker.Diagnostic {
 		absPath = filepath.Clean(filename)
 	}
 
-	diags := c.checkParsedFile(absPath, kind, file)
+	diags := c.newCheck().checkParsedFile(absPath, kind, file)
 	if hasBOM {
 		for i := range diags {
 			if diags[i].Pos.Line == 1 && diags[i].Pos.Col > 0 {
@@ -201,7 +200,7 @@ func parseBazelStarlark(filename string, src []byte) (*syntax.File, error) {
 
 // hasRepoRootMarker reports whether dir contains a Bazel repository root
 // marker file (MODULE.bazel, WORKSPACE.bazel, or WORKSPACE).
-func (c *Checker) hasRepoRootMarker(dir string) bool {
+func (c *check) hasRepoRootMarker(dir string) bool {
 	for _, marker := range repoRootMarkers {
 		if c.fileExists(filepath.Join(dir, marker)) {
 			return true
@@ -212,7 +211,7 @@ func (c *Checker) hasRepoRootMarker(dir string) bool {
 
 // findRepoRoot locates the nearest directory at or above absFile that contains
 // MODULE.bazel, WORKSPACE.bazel, or WORKSPACE. Returns "" if none is found.
-func (c *Checker) findRepoRoot(absFile string) string {
+func (c *check) findRepoRoot(absFile string) string {
 	if !filepath.IsAbs(absFile) {
 		return ""
 	}
@@ -230,7 +229,7 @@ func (c *Checker) findRepoRoot(absFile string) string {
 // isNestedInDevExcludedDir reports whether repoRoot is a nested sub-workspace
 // inside an enclosing Bazel workspace under a dev-excluded directory (such as
 // e2e/ or examples/).
-func (c *Checker) isNestedInDevExcludedDir(repoRoot string) bool {
+func (c *check) isNestedInDevExcludedDir(repoRoot string) bool {
 	cleanRoot := filepath.Clean(repoRoot)
 	if !filepath.IsAbs(cleanRoot) {
 		return false
@@ -256,41 +255,41 @@ func (c *Checker) isNestedInDevExcludedDir(repoRoot string) bool {
 }
 
 // getRepoState returns (and caches) repository metadata for repoRoot.
-func (c *Checker) getRepoState(repoRoot string) *repoState {
+func (c *check) getRepoState(repoRoot string) *repoState {
 	c.mu.Lock()
-	if st, ok := c.repoCache[repoRoot]; ok {
-		c.mu.Unlock()
-		return st
-	}
+	cached := c.repoCache[repoRoot]
 	generation := c.generation
 	c.mu.Unlock()
-
-	ignores := c.loadBazelIgnore(repoRoot)
-	mod := c.loadModuleInfo(repoRoot)
-	inDevExcluded := c.isNestedInDevExcludedDir(repoRoot)
-	st := &repoState{
-		root:             repoRoot,
-		ignores:          ignores,
-		mod:              mod,
-		inDevExcludedDir: inDevExcluded,
+	if cached != nil && c.upToDate(cached.inputs) {
+		return cached
 	}
+
+	st := &repoState{root: repoRoot}
+	st.inputs = c.record(func() {
+		st.ignores = c.loadBazelIgnore(repoRoot)
+		st.mod = c.loadModuleInfo(repoRoot)
+		st.inDevExcludedDir = c.isNestedInDevExcludedDir(repoRoot)
+	})
+	settled := c.settled(st.inputs)
 
 	c.mu.Lock()
-	if existing, ok := c.repoCache[repoRoot]; ok {
-		c.mu.Unlock()
-		return existing
-	}
+	defer c.mu.Unlock()
 	// Overlay callbacks must run outside mu. A superseded read may finish
 	// for its original caller, but must never seed a later check.
-	if generation == c.generation {
-		c.repoCache[repoRoot] = st
+	if !settled || generation != c.generation {
+		return st
 	}
-	c.mu.Unlock()
+	// Another check may have read the same files. Share its result, because
+	// cached libraries belong to one repoState.
+	if existing := c.repoCache[repoRoot]; existing != nil && existing.inputs.same(st.inputs) {
+		return existing
+	}
+	c.repoCache[repoRoot] = st
 	return st
 }
 
 // loadBazelIgnore reads and parses <repoRoot>/.bazelignore if present.
-func (c *Checker) loadBazelIgnore(repoRoot string) []string {
+func (c *check) loadBazelIgnore(repoRoot string) []string {
 	ignorePath := filepath.Join(repoRoot, ".bazelignore")
 	if !c.fileExists(ignorePath) {
 		return nil
@@ -332,7 +331,7 @@ func (r *repoState) isIgnored(relSlash string) bool {
 }
 
 // hasPackageFile reports whether dir contains a BUILD or BUILD.bazel regular file.
-func (c *Checker) hasPackageFile(dir string) bool {
+func (c *check) hasPackageFile(dir string) bool {
 	for _, name := range packageFiles {
 		if c.fileExists(filepath.Join(dir, name)) {
 			return true
@@ -344,7 +343,7 @@ func (c *Checker) hasPackageFile(dir string) bool {
 // findEnclosingPackageDir returns the nearest directory at or above absFile,
 // bounded by repoRoot, that holds BUILD or BUILD.bazel. If none is found, it
 // returns filepath.Dir(absFile).
-func (c *Checker) findEnclosingPackageDir(repoRoot, absFile string) string {
+func (c *check) findEnclosingPackageDir(repoRoot, absFile string) string {
 	dir := filepath.Dir(absFile)
 	rel, err := filepath.Rel(repoRoot, dir)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {

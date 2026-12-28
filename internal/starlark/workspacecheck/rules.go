@@ -60,7 +60,7 @@ var devExcludedDirs = map[string]bool{
 	"third_party":       true,
 }
 
-func (c *Checker) checkParsedFile(absFile string, kind filekind.Kind, file *syntax.File) []checker.Diagnostic {
+func (c *check) checkParsedFile(absFile string, kind filekind.Kind, file *syntax.File) []checker.Diagnostic {
 	var diags []checker.Diagnostic
 
 	// Find repo root (if any).
@@ -276,7 +276,7 @@ func (c *Checker) checkParsedFile(absFile string, kind filekind.Kind, file *synt
 
 // resolveIntraRepoLoad classifies and resolves a load() module string from
 // absFrom within repo.
-func (c *Checker) resolveIntraRepoLoad(repo *repoState, absFrom, modStr string) intraLoadResult {
+func (c *check) resolveIntraRepoLoad(repo *repoState, absFrom, modStr string) intraLoadResult {
 	if !resolver.IsLabel(modStr) {
 		return intraLoadResult{kind: loadSkip}
 	}
@@ -376,7 +376,7 @@ const maxCycleSearchNodes = 4096
 // findCycle searches for a shortest directed path from firstTarget back to
 // startFile in the intra-repo load graph. If found, returns the full cycle
 // [startFile, firstTarget, ..., startFile]; otherwise nil.
-func (c *Checker) findCycle(repo *repoState, startFile, firstTarget string) []string {
+func (c *check) findCycle(repo *repoState, startFile, firstTarget string) []string {
 	if firstTarget == startFile {
 		return []string{startFile, startFile}
 	}
