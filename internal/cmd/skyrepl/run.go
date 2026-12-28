@@ -95,8 +95,10 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	opts := &syntax.FileOptions{Recursion: recursion, While: recursion}
 	modules := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
 	globals := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
-	thread := &starlark.Thread{Load: makeLoader(ctx, opts, modules), Print: func(_ *starlark.Thread, msg string) { cli.Writeln(stdout, msg) }}
+	running := &interrupts{}
+	thread := &starlark.Thread{Load: makeLoader(ctx, opts, modules, running), Print: func(_ *starlark.Thread, msg string) { cli.Writeln(stdout, msg) }}
 	thread.SetLocal("context", ctx)
+	running.add(thread)
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
@@ -248,14 +250,14 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 					closeTerminal()
 				}
 				last = now
-				thread.Cancel("interrupted")
+				running.interrupt()
 			}
 		}
 	}()
 
 	var lastReadInterrupt gosystime.Time
 	for !exitRequested.Load() && ctx.Err() == nil {
-		thread.Uncancel()
+		running.reset()
 		eof := false
 		first := true
 		interrupted := false
@@ -383,8 +385,9 @@ func runChunk(file *syntax.File, thread *starlark.Thread, globals starlark.Strin
 	return starlark.ExecREPLChunk(file, thread, globals)
 }
 
-// makeLoader keeps module state local to one invocation and propagates IO and cancellation.
-func makeLoader(ctx context.Context, opts *syntax.FileOptions, modules starlark.StringDict) func(*starlark.Thread, string) (starlark.StringDict, error) {
+// makeLoader keeps module state local to one invocation and propagates IO and
+// cancellation. A module stopped by an interrupt runs again when next loaded.
+func makeLoader(ctx context.Context, opts *syntax.FileOptions, modules starlark.StringDict, running *interrupts) func(*starlark.Thread, string) (starlark.StringDict, error) {
 	type entry struct {
 		globals starlark.StringDict
 		err     error
@@ -402,8 +405,14 @@ func makeLoader(ctx context.Context, opts *syntax.FileOptions, modules starlark.
 		child := &starlark.Thread{Name: "exec " + name, Load: load, Print: parent.Print}
 		child.SetLocal("context", ctx)
 		stop := context.AfterFunc(ctx, func() { child.Cancel(ctx.Err().Error()) })
+		running.add(child)
 		globals, err := starlark.ExecFileOptions(opts, child, name, nil, modules)
+		interrupted := running.remove(child)
 		stop()
+		if err != nil && interrupted {
+			delete(cache, name)
+			return nil, err
+		}
 		cache[name] = &entry{globals: globals, err: err}
 		return globals, err
 	}

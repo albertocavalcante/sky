@@ -2,7 +2,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "skyrepl",
-    srcs = ["run.go"],
+    srcs = [
+        "interrupt.go",
+        "run.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skyrepl",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -20,7 +23,13 @@ go_library(
 
 go_test(
     name = "skyrepl_test",
-    srcs = ["run_test.go"],
+    srcs = [
+        "interrupt_test.go",
+        "run_test.go",
+    ],
     embed = [":skyrepl"],
-    deps = ["@net_starlark_go//starlark"],
+    deps = [
+        "@net_starlark_go//starlark",
+        "@net_starlark_go//syntax",
+    ],
 )
