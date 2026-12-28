@@ -310,7 +310,9 @@ Bazel accepts `"\200"` through `"\377"` in `.bzl` files. For example,
 [rules_python](https://github.com/bazel-contrib/rules_python/blob/cc646ab89ef8b8fa3c4fb7a747620d9f4d80ed9f/python/private/pypi/sdist_requirement.bzl#L6-L36)
 uses `"\200"` as part of a table for URL encoding.
 [aspect_bazel_lib](https://github.com/aspect-build/bazel-lib/blob/2befef614904d0ebe5161beb271ac31c83e82fd2/lib/private/strings.bzl#L129-L136)
-maps it to 128.
+maps it to 128. The [rules_python test](https://github.com/bazel-contrib/rules_python/blob/cc646ab89ef8b8fa3c4fb7a747620d9f4d80ed9f/tests/pypi/sdist_requirement/sdist_requirement_tests.bzl#L91-L96)
+shows why the high bytes matter. The path segment `café` must become
+`caf%C3%A9`. Both UTF-8 bytes of `é` are above 127.
 
 The [Starlark spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L401-L405)
 and [starlark-go](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/syntax/quote.go#L148-L162)
@@ -528,8 +530,15 @@ If there is no file to check, the report has 0 files and empty lists.
 | `unknown-name` | Warning | Reference to a name that is not defined, loaded or a known builtin, where the host may still provide it: a name called outside function bodies in Bazel `BUILD` and `WORKSPACE` files and Buck2 `BUCK` files, any name in Bazel and Buck2 `.bzl` files and Buck2 `.bxl` files |
 | `unused` | Warning | Local variable defined but never used |
 | `parse-error` | Error | Syntax error in the file |
+| `format-method-mismatch` | Error in Bazel, warning otherwise | A literal `.format()` call uses fields the dialect rejects or arguments that don't match. See [how formatting can hide a validation error](/sky/starlark/implementations/#check-why-a-rule-fails). |
 | `invalid-type` | Error | A type annotation that Bazel or Buck2 does not accept. See [Type annotations](#type-annotations) |
 | `rejected-syntax` | Error | Syntax that Bazel or Buck2 rejects in this kind of file. See [Syntax Bazel rejects](#syntax-bazel-rejects) |
+
+The pre-release at `dbc0613` predates `format-method-mismatch`.
+[Sky added the check in `c4ec929`](https://github.com/albertocavalcante/sky/blob/c4ec92921833756f0f69b81db754228b23ac0680/internal/starlark/checker/bugchecks_test.go#L988-L1009).
+With `--dialect=bazel` it flags `"{!r}".format(name)` even inside a function
+that never runs. It [checks literal format strings](https://github.com/albertocavalcante/sky/blob/c4ec92921833756f0f69b81db754228b23ac0680/internal/starlark/checker/formatcheck.go#L232-L259)
+and skips a format string supplied through a variable.
 
 ## CI Integration
 
