@@ -556,6 +556,26 @@ When it cannot resolve a mapping, the module has no
 link and a symbol can take you back to the local load binding. Rename stays
 within one file and can refuse an edit if another cell might import the name.
 
+### Navigate a Bazel label
+
+In a Bazel file, use **Go to Definition** inside a string:
+
+| String | Opens |
+| --- | --- |
+| `":name"` | the call with `name = "name"` in this package |
+| `"//pkg:name"`, `"//pkg"` | that call in `pkg/BUILD.bazel`, or else in `pkg/BUILD` |
+| `"//pkg:a.cc"` | the source file |
+| `"a.cc"` in a `BUILD` file | the source file, if the package has it |
+
+`@//` and the own name of the workspace also work, as in `"@me//pkg:name"`.
+The name comes from `module()` in `MODULE.bazel`, or without that file from
+`workspace()` in `WORKSPACE`. The same name works in `load()`.
+
+If no call has the literal name, Sky opens the start of the package file,
+because a macro may create the target. This jump does not confirm that the
+target exists. Sky does not run Bazel. It does not follow other repositories,
+symlinks, or a label that enters a subpackage or a nested repository.
+
 ### Navigate a Buck2 target
 
 Use **Go to Definition** inside a string such as `"lib//sub:thing"`. With

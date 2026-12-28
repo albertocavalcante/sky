@@ -45,12 +45,41 @@ func (s *Server) targetDefinition(provider builtins.TargetProvider, from, litera
 	}
 	root := roots[0]
 	paths, keyword, name := provider.TargetFiles(classify(s.classifier, from).Dialect, root, from, literal)
-	if len(paths) == 0 || keyword == "" || name == "" {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	if keyword == "" && name == "" {
+		return s.fileDefinition(root, paths[0], snap)
+	}
+	if keyword == "" || name == "" {
 		return nil, nil
 	}
 	return s.mappedDefinition(root, paths, snap, func(doc *Document, path string) *protocol.Location {
 		return s.namedCall(doc, path, keyword, name)
 	})
+}
+
+// fileDefinition opens a source file at its start. The file need not be
+// Starlark, so it is checked but not read.
+func (s *Server) fileDefinition(root, path string, snap *definitionSnapshot) (any, error) {
+	snap.mapped = true
+	if _, ok := mappedRelative(root, path); !ok {
+		return nil, nil
+	}
+	doc, unique := loadTarget(snap.documents, path)
+	if !unique {
+		return nil, nil
+	}
+	uri := pathToURI(path)
+	if doc != nil {
+		uri = doc.URI
+	} else if checkModuleFile(root, path) != nil {
+		return nil, nil
+	}
+	if s.targetChanged(path, snap, doc, unique) {
+		return nil, staleTarget()
+	}
+	return []protocol.Location{{Uri: uri}}, nil
 }
 
 // mappedDefinition reads a provider's candidates in order. An open buffer

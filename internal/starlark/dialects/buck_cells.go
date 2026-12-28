@@ -15,6 +15,9 @@ import (
 // Only the root defines cells. An importing cell can override inherited aliases.
 // https://buck2.build/docs/concepts/buckconfig/#cells
 func (provider) MappedLoads(dialect, workspace, from string) func(string) string {
+	if strings.EqualFold(dialect, "bazel") {
+		return bazelMappedLoads(workspace, from)
+	}
 	cells := buckCells(dialect, workspace, from, importerAliases)
 	if cells == nil {
 		return nil
@@ -268,10 +271,14 @@ func buckName(s string) bool {
 
 type buckConfig struct{ cells, aliases, external, buildfile map[string]string }
 
-// TargetFiles resolves explicit Buck2 labels without evaluating a package.
-// The destination cell chooses the search order, independently of the caller.
+// TargetFiles resolves explicit Buck2 labels, and for Bazel the labels of the
+// main repository, without evaluating a package.
+// For Buck2 the destination cell chooses the search order, independently of the caller.
 // https://github.com/meta/buck2/blob/1bcce3f0aa0bb54131e76c282b3aed7026f757ac/app/buck2_common/src/buildfiles.rs#L30-L58
 func (provider) TargetFiles(dialect, workspace, from, literal string) ([]string, string, string) {
+	if strings.EqualFold(dialect, "bazel") {
+		return bazelTargetFiles(workspace, from, literal)
+	}
 	name, pkg, target, ok := buckLabel(literal)
 	if !ok || !buckName(target) {
 		return nil, "", ""
