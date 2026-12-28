@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/albertocavalcante/dap-go/daptest"
 	"github.com/albertocavalcante/dap-go/server"
@@ -283,5 +286,49 @@ func TestRunWithIO_AttachBuck2StartupFailureSurfacesStderrTail(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "buck2 fatal: not inside a buck2 project root") {
 		t.Fatalf("stderr = %q, want startup diagnostic tail", stderr.String())
+	}
+}
+
+// inheritedStdin acts like a pipe inherited as stdin: closing it does not
+// interrupt a read that is already blocked.
+type inheritedStdin struct{ io.Reader }
+
+func (inheritedStdin) Close() error { return nil }
+
+// The editor keeps stdin open until skydap exits, so a failure of buck2 must
+// end the session by itself.
+func TestRunWithIO_AttachBuck2ExitWithOpenStdin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake buck2 is a shell script")
+	}
+	for _, tc := range []struct{ name, script string }{
+		{"exits", "echo 'no daemon' >&2; exit 3"},
+		// The child holds buck2's output open until skydap closes its input.
+		{"leaves a child behind", "exec 3<&0; cat <&3 & echo 'no daemon' >&2; exit 3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			buck2 := filepath.Join(t.TempDir(), "buck2")
+			if err := os.WriteFile(buck2, []byte("#!/bin/sh\n"+tc.script+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			stdin, editor := io.Pipe()
+			var stdout, stderr bytes.Buffer
+			done := make(chan int, 1)
+			go func() {
+				done <- skydap.RunWithIO(t.Context(), []string{"--attach-buck2", "--buck2=" + buck2}, inheritedStdin{stdin}, &stdout, &stderr)
+			}()
+			var code int
+			select {
+			case code = <-done:
+			case <-time.After(30 * time.Second): // only reached when it hangs
+				t.Error("skydap waits for stdin after buck2 exited")
+				_ = editor.Close()
+				code = <-done
+			}
+			_ = editor.Close()
+			if code == 0 || !strings.Contains(stderr.String(), "exit status 3") || !strings.Contains(stderr.String(), "no daemon") {
+				t.Errorf("exit %d, stderr %q; want a failure with buck2's status and message", code, stderr.String())
+			}
+		})
 	}
 }

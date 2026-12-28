@@ -168,9 +168,18 @@ func bridgeBuck2Session(
 		waitCh <- cmd.Wait()
 	}()
 
+	// Closing an inherited stdin does not interrupt a read that is already
+	// blocked. The bridge reads from a pipe that it can close, so it ends with
+	// buck2. The copy ends with the client's input, at the latest on exit.
+	clientPipeR, clientPipeW := io.Pipe()
+	go func() {
+		_, err := io.Copy(clientPipeW, clientR)
+		_ = clientPipeW.CloseWithError(err)
+	}()
+
 	runDone := make(chan error, 1)
 	go func() {
-		runDone <- bridge.Run(bridgeCtx, clientR, stdoutR)
+		runDone <- bridge.Run(bridgeCtx, clientPipeR, stdoutR)
 	}()
 
 	var (
@@ -178,6 +187,7 @@ func bridgeBuck2Session(
 		waitErr    error
 		childDone  bool
 		bridgeDone bool
+		killed     bool // buck2 was still running when skydap stopped it
 	)
 
 	select {
@@ -205,6 +215,7 @@ func bridgeBuck2Session(
 		select {
 		case waitErr = <-waitCh:
 		case <-time.After(buck2GracefulTimeout):
+			killed = true
 			cancel()
 			select {
 			case waitErr = <-waitCh:
@@ -225,7 +236,7 @@ func bridgeBuck2Session(
 		}
 	}
 
-	return formatBuck2BridgeError(ctx, bridgeCtx, buck2Bin, runErr, waitErr, stderrTail.String())
+	return formatBuck2BridgeError(ctx, killed, buck2Bin, runErr, waitErr, stderrTail.String())
 }
 
 // forwardStderrUTF8Safe reads stderr in bounded chunks while carrying up to 3
@@ -278,7 +289,7 @@ func trimTrailingIncompleteUTF8(p []byte) int {
 	return len(p)
 }
 
-func formatBuck2BridgeError(ctx, bridgeCtx context.Context, buck2Bin string, runErr, waitErr error, tail string) error {
+func formatBuck2BridgeError(ctx context.Context, killed bool, buck2Bin string, runErr, waitErr error, tail string) error {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -291,7 +302,7 @@ func formatBuck2BridgeError(ctx, bridgeCtx context.Context, buck2Bin string, run
 		}
 		return runErr
 	}
-	if waitErr != nil && bridgeCtx.Err() == nil {
+	if waitErr != nil && !killed {
 		if tail != "" {
 			return fmt.Errorf("%s starlark debug-attach: %w\n%s", buck2Bin, waitErr, tail)
 		}

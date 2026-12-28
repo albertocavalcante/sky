@@ -38,6 +38,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **skydap --attach-buck2** ends with an error and Buck2's message when Buck2
+  exits, instead of waiting for the editor and then reporting success.
+
 - **sky fmt** and **sky lint** read a backslash at the end of a line in files
   with Windows line endings (`\r\n`), instead of failing with a parse error.
 
