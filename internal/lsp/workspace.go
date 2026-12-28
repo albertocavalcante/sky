@@ -329,8 +329,29 @@ func (w *WorkspaceIndex) workspacePath(uri string) string {
 }
 
 func (w *WorkspaceIndex) indexable(path string) bool {
+	return index.IsStarlarkFile(filepath.Base(path)) && w.visible(path)
+}
+
+// An explicit load can name a project-defined source outside the scan's
+// filename set. Check containment before consulting the target's config.
+func (w *WorkspaceIndex) loadable(path string) bool {
+	if !w.visible(path) {
+		return false
+	}
+	if index.IsStarlarkFile(filepath.Base(path)) {
+		return true
+	}
+	for _, root := range w.containing(path) {
+		if withinWorkspace(root, path) {
+			return classifier.IsSource(w.classifier, path)
+		}
+	}
+	return false
+}
+
+func (w *WorkspaceIndex) visible(path string) bool {
 	roots := w.containing(path)
-	if len(roots) == 0 || !index.IsStarlarkFile(filepath.Base(path)) {
+	if len(roots) == 0 {
 		return false
 	}
 	rel, err := filepath.Rel(roots[0], path)
@@ -519,7 +540,7 @@ func (w *WorkspaceIndex) FindDefinitionInFile(name, path string) *protocol.Locat
 	snap := indexSnapshot{generation: w.generation, deletions: w.deletions}
 	file, ok := w.files[path]
 	w.mu.RUnlock()
-	if !ok && !w.indexable(path) {
+	if !ok && !w.loadable(path) {
 		return nil
 	}
 	var known indexedContent
@@ -529,7 +550,9 @@ func (w *WorkspaceIndex) FindDefinitionInFile(name, path string) *protocol.Locat
 	content, err := w.readDisk(path, known)
 	switch {
 	case err == nil:
-		if !known.current(content.info) {
+		// Only cache files maintained by the scan and disk events. A
+		// project can withdraw a custom pattern between requests.
+		if index.IsStarlarkFile(filepath.Base(path)) && !known.current(content.info) {
 			w.storeRefreshed(path, content, snap)
 		}
 	case errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):

@@ -494,3 +494,84 @@ func TestDefinedDialectLoadSuffix(t *testing.T) {
 		t.Errorf("definition URI = %q, want %q", locs[0].Uri, pathToURI(commonPath))
 	}
 }
+
+// A library can have a different dialect from the file that loads it.
+func TestDefinedDialectClosedLibrary(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	root := t.TempDir()
+	createTestFile(t, root, "sky.toml", "[dialect]\ndefinitions = [\"app.pyi\", \"lib.pyi\"]\n")
+	createTestFile(t, root, "app.pyi", `dialect(name = "app", files = ["*.app"])`)
+	createTestFile(t, root, "lib.pyi", `dialect(name = "library", files = ["*.lib"])`)
+	createTestFile(t, root, "tools.lib", "def run(name): pass\n")
+	s, _ := projectServer(t)
+	s.rootURI = pathToURI(root)
+	w := s.ensureWorkspace()
+	main := filepath.Join(root, "main.app")
+	lib := pathToURI(filepath.Join(root, "tools.lib"))
+	uri := pathToURI(main)
+	const src = "load(\"tools.lib\", \"run\")\nrun(|)\n"
+	openDoc(s, uri, strings.ReplaceAll(src, "|", ""))
+
+	want := func(line, col int, target string, row uint32) {
+		t.Helper()
+		got := callLSP(t, s, "textDocument/definition", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     map[string]any{"line": line, "character": col},
+		})
+		locs, ok := got.([]protocol.Location)
+		if !ok || len(locs) != 1 || locs[0].Uri != target || locs[0].Range.Start.Line != row {
+			t.Errorf("definition at %d:%d = %+v, want %s line %d", line, col, got, target, row)
+		}
+	}
+	want(0, 8, lib, 0)
+	want(1, 1, lib, 0)
+	checkLoadedCall(t, s, main, src, "run(name)", 0)
+	createTestFile(t, root, "tools.lib", "# moved\ndef run(name): pass\n")
+	want(1, 1, lib, 1)
+	openDoc(s, lib, "# unsaved\n# edit\ndef run(title): pass\n")
+	want(1, 1, lib, 2)
+	checkLoadedCall(t, s, main, src, "run(title)", 0)
+	callLSP(t, s, "textDocument/didClose", map[string]any{"textDocument": map[string]any{"uri": lib}})
+	want(1, 1, lib, 1)
+	checkLoadedCall(t, s, main, src, "run(name)", 0)
+
+	for _, path := range []string{
+		filepath.Join(root, ".hidden", "tools.lib"),
+		filepath.Join(root, "notes.txt"),
+		filepath.Join(t.TempDir(), "tools.lib"),
+	} {
+		if w.loadable(path) {
+			t.Errorf("unexpected source %s", path)
+		}
+	}
+
+	if got := w.Search("run"); len(got) != 0 {
+		t.Errorf("explicit load populated workspace symbols: %v", got)
+	}
+	changed := func(name string) {
+		t.Helper()
+		callLSP(t, s, "workspace/didChangeWatchedFiles", map[string]any{
+			"changes": []map[string]any{{"uri": pathToURI(filepath.Join(root, name)), "type": 2}},
+		})
+	}
+	// A change in the definition file alone can withdraw the pattern.
+	createTestFile(t, root, "lib.pyi", `dialect(name = "library", files = ["*.other"])`)
+	changed("lib.pyi")
+	want(1, 1, uri, 0)
+	if got := w.Search("run"); len(got) != 0 {
+		t.Errorf("symbols after withdrawing pattern: %v", got)
+	}
+	checkLoadedCall(t, s, main, src, "", 0)
+
+	createTestFile(t, root, "tools.lib", "def other(): pass\n")
+	changed("tools.lib")
+	createTestFile(t, root, "lib.pyi", `dialect(name = "library", files = ["*.lib"])`)
+	changed("lib.pyi")
+	if got := w.Search("run"); len(got) != 0 {
+		t.Errorf("stale symbols after restoring pattern: %v", got)
+	}
+	want(1, 1, uri, 0)
+	createTestFile(t, root, "tools.lib", "def run(restored): pass\n")
+	want(1, 1, lib, 0)
+	checkLoadedCall(t, s, main, src, "run(restored)", 0)
+}
