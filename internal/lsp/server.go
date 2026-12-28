@@ -160,7 +160,7 @@ func (s *Server) PrepareRequest(req *Request) {
 		req.snapshot = outlineSnapshot{uri: p.TextDocument.URI, doc: s.documents[p.TextDocument.URI], config: s.configRevision}
 		s.mu.RUnlock()
 		return
-	case "textDocument/definition", "textDocument/documentLink", "textDocument/signatureHelp", "textDocument/completion":
+	case "textDocument/hover", "textDocument/definition", "textDocument/documentLink", "textDocument/signatureHelp", "textDocument/completion":
 		req.snapshot = s.captureDefinition(p.TextDocument.URI)
 		return
 	}
@@ -200,7 +200,7 @@ func (s *Server) Handle(ctx context.Context, req *Request) (any, error) {
 	snap, ok := req.snapshot.(*Document)
 	if definition, isDefinition := req.snapshot.(*definitionSnapshot); isDefinition {
 		snap, ok = definition.caller, definition.caller != nil
-		if definition.mapped || req.Method == "textDocument/signatureHelp" || req.Method == "textDocument/completion" {
+		if definition.mapped || req.Method == "textDocument/hover" || req.Method == "textDocument/signatureHelp" || req.Method == "textDocument/completion" {
 			s.mu.RLock()
 			changed := definition.configRevision != s.configRevision
 			s.mu.RUnlock()
@@ -279,7 +279,8 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 	case "starlark/fileContents":
 		return s.nativeContents(req.Params)
 	case "textDocument/hover":
-		return s.handleHover(ctx, req.Params)
+		snap, _ := req.snapshot.(*definitionSnapshot)
+		return s.handleHover(ctx, req.Params, snap)
 	case "textDocument/definition":
 		snap, _ := req.snapshot.(*definitionSnapshot)
 		return s.handleDefinition(ctx, req.Params, snap)

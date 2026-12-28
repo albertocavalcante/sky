@@ -363,7 +363,7 @@ func TestHover_BuiltinFunction(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleHover(context.Background(), paramsJSON)
+	result, err := server.handleHover(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleHover() error = %v", err)
 	}
@@ -414,7 +414,7 @@ func TestHover_BuiltinType(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleHover(context.Background(), paramsJSON)
+	result, err := server.handleHover(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleHover() error = %v", err)
 	}
@@ -465,7 +465,7 @@ func TestHover_BuiltinGlobal(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleHover(context.Background(), paramsJSON)
+	result, err := server.handleHover(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleHover() error = %v", err)
 	}
@@ -522,7 +522,7 @@ func TestHover_FallbackToDocumentSymbols(t *testing.T) {
 	}
 	paramsJSON, _ := json.Marshal(params)
 
-	result, err := server.handleHover(context.Background(), paramsJSON)
+	result, err := server.handleHover(context.Background(), paramsJSON, nil)
 	if err != nil {
 		t.Fatalf("handleHover() error = %v", err)
 	}
@@ -607,7 +607,7 @@ func TestHoverLocalBinding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := server.handleHover(t.Context(), params)
+			result, err := server.handleHover(t.Context(), params, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -628,7 +628,7 @@ func TestHoverUnresolvedScope(t *testing.T) {
 	server := NewServerWithProvider(nil, &mockProvider{builtins: testBuiltins(), dialects: []string{"starlark"}})
 	server.documents[uri] = &Document{URI: uri, Content: "def f(len):\n    return len\n\nx = ("}
 	params := json.RawMessage(`{"textDocument":{"uri":"file:///broken.star"},"position":{"line":1,"character":12}}`)
-	result, err := server.handleHover(t.Context(), params)
+	result, err := server.handleHover(t.Context(), params, nil)
 	if err != nil || result != nil {
 		t.Fatalf("hover with unresolved scope: got %v, %v", result, err)
 	}
@@ -639,7 +639,7 @@ func TestHoverKeywordArgs(t *testing.T) {
 	server := NewServer(nil)
 	server.documents[uri] = &Document{URI: uri, Content: "def probe(a, b):\n    \"\"\"S.\n\n    Args:\n      a: first\n\n    Keyword Args:\n      b: second\n    \"\"\"\n"}
 	params := json.RawMessage(`{"textDocument":{"uri":"file:///main.star"},"position":{"line":0,"character":5}}`)
-	result, err := server.handleHover(t.Context(), params)
+	result, err := server.handleHover(t.Context(), params, nil)
 	hover, ok := result.(*protocol.Hover)
 	if err != nil || !ok || hover == nil {
 		t.Fatalf("missing hover: %v, %v", result, err)
@@ -683,7 +683,7 @@ func TestHoverModuleBinding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := server.handleHover(t.Context(), params)
+			result, err := server.handleHover(t.Context(), params, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -757,7 +757,7 @@ func TestBazelHoverRespectsModuleBinding(t *testing.T) {
 	server := newBundledServer()
 	server.documents[uri] = &Document{URI: uri, Content: "len = 42\nvalue = len\n"}
 	params := json.RawMessage(`{"textDocument":{"uri":"file:///main.bzl"},"position":{"line":1,"character":9}}`)
-	result, err := server.handleHover(t.Context(), params)
+	result, err := server.handleHover(t.Context(), params, nil)
 	hover, ok := result.(*protocol.Hover)
 	if err != nil || !ok || hover == nil {
 		t.Fatalf("missing hover: %v, %v", result, err)

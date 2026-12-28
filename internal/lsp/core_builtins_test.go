@@ -107,7 +107,7 @@ func TestCoreBuiltinsInEveryFileKind(t *testing.T) {
 				TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
 				Position:     protocol.Position{Character: 2},
 			}})
-			result, err = s.handleHover(context.Background(), params)
+			result, err = s.handleHover(context.Background(), params, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -267,7 +267,7 @@ func TestStarlarkOnlyCoreBuiltinsStayOutOfBazelFiles(t *testing.T) {
 					TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
 					Position:     protocol.Position{Character: 1},
 				}})
-				result, err = s.handleHover(context.Background(), params)
+				result, err = s.handleHover(context.Background(), params, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

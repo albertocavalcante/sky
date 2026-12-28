@@ -87,7 +87,7 @@ func hoverAt(t *testing.T, s *Server, uri, text string, line, char int) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.handleHover(t.Context(), params)
+	got, err := s.handleHover(t.Context(), params, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
