@@ -259,15 +259,16 @@ func DefaultOptions() Options {
 
 // Runner executes Starlark tests.
 type Runner struct {
-	ctx      context.Context
-	output   captureBuffer
-	opts     Options
-	coverage *coverage.DefaultCollector
-	snapshot *SnapshotManager
-	mock     *MockManager
-	paths    *loadPaths // of the current run
-	stubs    StubLog
-	load     func(*starlark.Thread, string) (starlark.StringDict, error)
+	ctx       context.Context
+	output    captureBuffer
+	opts      Options
+	collected *coverage.DefaultCollector // of all runs, maybe shared with other runners
+	coverage  *coverage.DefaultCollector // of the current run
+	snapshot  *SnapshotManager
+	mock      *MockManager
+	paths     *loadPaths // of the current run
+	stubs     StubLog
+	load      func(*starlark.Thread, string) (starlark.StringDict, error)
 
 	names     *reportpath.Names
 	stubNames []string          // names of the stub files
@@ -289,9 +290,9 @@ func New(opts Options) *Runner {
 	// Set up coverage collector if enabled
 	if opts.Coverage {
 		if opts.CoverageCollector != nil {
-			r.coverage = opts.CoverageCollector
+			r.collected = opts.CoverageCollector
 		} else {
-			r.coverage = coverage.NewCollector()
+			r.collected = coverage.NewCollector()
 		}
 	}
 
@@ -308,10 +309,10 @@ func New(opts Options) *Runner {
 // CoverageReport returns the coverage report if coverage is enabled.
 // Returns nil if coverage is disabled.
 func (r *Runner) CoverageReport() *coverage.Report {
-	if r.coverage == nil {
+	if r.collected == nil {
 		return nil
 	}
-	return r.coverage.Report()
+	return r.collected.Report()
 }
 
 // captureLimit bounds each module or test output stream. The truncation marker
@@ -405,6 +406,10 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	r.output.Reset()
 	r.stubs = StubLog{}
 	r.covered = make(map[string]string)
+	if r.collected != nil {
+		r.coverage = coverage.NewCollector()
+		defer func() { r.collected.Merge(r.coverage) }()
+	}
 	if r.names = r.opts.Names; r.names == nil {
 		r.names = reportpath.New()
 	}
