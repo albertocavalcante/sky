@@ -35,8 +35,8 @@ type WorkspaceIndex struct {
 	roots                       []string // in the client's order, without duplicates
 	scanStarted                 bool
 	generation, clearGeneration uint64
-	files                       map[string]indexedFile
 	descendants                 map[string]int // indexed files below each directory, protected by mu
+	files                       map[string]indexedFile
 	deletions                   *deletion
 }
 
@@ -95,6 +95,9 @@ func (w *WorkspaceIndex) countAncestors(path string, delta int) {
 }
 
 func (w *WorkspaceIndex) setFile(path string, file indexedFile) {
+	if w.descendants == nil {
+		w.descendants = make(map[string]int)
+	}
 	if _, ok := w.files[path]; !ok {
 		w.countAncestors(path, 1)
 	}
@@ -178,7 +181,7 @@ type SymbolDef struct {
 
 // NewWorkspaceIndex creates a new index of the files below the roots.
 func NewWorkspaceIndex(roots ...string) *WorkspaceIndex {
-	return &WorkspaceIndex{roots: roots, logger: log.Default(), deletions: &deletion{}, files: make(map[string]indexedFile), descendants: make(map[string]int)}
+	return &WorkspaceIndex{roots: roots, logger: log.Default(), deletions: &deletion{}, files: make(map[string]indexedFile)}
 }
 
 // containing returns the roots that hold path, nearest first.
