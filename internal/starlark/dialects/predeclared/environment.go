@@ -37,13 +37,12 @@ func (Provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 			env.Names = append(env.Names, bazelNativeRules[filekind.KindBUILD]...)
 		}
 		env.Syntax = bazelSyntax[kind]
+		env.Signatures = bazelSignatures(env.Names)
 		if slices.Contains(env.Names, "depset") {
 			// https://bazel.build/rules/lib/globals/bzl#depset
-			env.Signatures = map[string]builtins.Signature{
-				"depset": {Name: "depset", Params: []builtins.Param{
-					{Name: "direct"}, {Name: "order"}, {Variadic: true}, {Name: "transitive"},
-				}},
-			}
+			env.Signatures["depset"] = builtins.Signature{Name: "depset", Params: []builtins.Param{
+				{Name: "direct"}, {Name: "order"}, {Variadic: true}, {Name: "transitive"},
+			}}
 		}
 		// Lexer.java, line 571 of 9.3.2; also in 7.7.3 and 8.9.0.
 		env.Syntax.ReservesAssert = true

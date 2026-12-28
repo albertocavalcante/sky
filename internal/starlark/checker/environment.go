@@ -2,6 +2,7 @@ package checker
 
 import (
 	"maps"
+	"strings"
 
 	"go.starlark.net/syntax"
 
@@ -45,8 +46,11 @@ func OptionsFor(p builtins.EnvironmentProvider, dialectName string, kind filekin
 
 // ForGuessedHost returns a copy of the options for a file whose host is only a
 // guess, such as a .bzl file in a project with the markers of Bazel and of
-// Buck2: what only one of them rejects is not reported.
+// Buck2: what only one of them rejects is not reported. Hosts give functions of
+// the same name other parameters, so calls of predeclared functions are not
+// checked either.
 func (o Options) ForGuessedHost() Options {
+	o.Signatures = nil
 	o.GuessedHost = true
 	return o
 }
@@ -75,8 +79,15 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 		signatures := make(map[string]builtins.Signature, len(o.Signatures)+len(env.Signatures))
 		maps.Copy(signatures, o.Signatures)
 		// An overlay may replace a known host function with a different one.
+		// A function of a module, such as attr.string, goes with the module.
+		replaced := make(map[string]bool, len(env.Names))
 		for _, name := range env.Names {
-			delete(signatures, name)
+			replaced[name] = true
+		}
+		for name := range signatures {
+			if root, _, _ := strings.Cut(name, "."); replaced[root] {
+				delete(signatures, name)
+			}
 		}
 		maps.Copy(signatures, env.Signatures)
 		o.Signatures = signatures

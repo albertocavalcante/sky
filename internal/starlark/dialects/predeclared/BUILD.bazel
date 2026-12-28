@@ -8,6 +8,7 @@ go_library(
         "environment.go",
         "native_rules.go",
         "shebang.go",
+        "signatures.go",
         "skyconfig.go",
         "skytest.go",
         "syntax.go",

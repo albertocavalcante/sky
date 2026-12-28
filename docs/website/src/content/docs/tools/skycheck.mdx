@@ -173,6 +173,17 @@ The check skips reassigned functions and follows the binding in the current
 scope. If `*args` or `**kwargs` could supply a missing argument, it leaves that
 argument unchecked.
 
+It also checks unknown keywords and missing arguments of core functions, such
+as `len(zz = 1)`, and in Bazel `.bzl` files of `rule`, `attr.string`,
+`provider` and the other declaration functions. A parameter that any supported
+implementation or Bazel version from 6 to 9 accepts is not reported. In a Bazel
+file, passing `msg` or `attr` to `fail` is a `deprecated-argument` warning, which
+editors using `skyls` show as deprecated. A dialect file's host may have its own
+core functions, so they are not checked there.
+In a project with both `.buckconfig` and `MODULE.bazel`, where the dialect of a
+`.bzl` file is a guess, calls of host functions are not checked and nothing is
+deprecated. [Choose the dialect](#choosing-the-dialect) to check them.
+
 ### Unused Local Variables
 
 Variables that are defined but never used:
@@ -569,6 +580,8 @@ If there is no file to check, the report has 0 files and empty lists.
 | `format-method-mismatch` | Error in Bazel, warning otherwise | A literal `.format()` call uses fields the dialect rejects or arguments that don't match. See [how formatting can hide a validation error](/sky/starlark/implementations/#check-why-a-rule-fails). |
 | `invalid-type` | Error | A type annotation that Bazel or Buck2 does not accept. See [Type annotations](#type-annotations) |
 | `load-not-bzl` | Error | In a Bazel file, `load()` of a file whose name does not end in `.bzl` or `.scl` |
+| `call-arguments` | Error | Arguments that do not match a known signature. See [Function arguments](#function-arguments) |
+| `deprecated-argument` | Warning | A deprecated argument, such as `fail(msg = "x")` in a Bazel file |
 | `rejected-syntax` | Error | Syntax that Bazel or Buck2 rejects in this kind of file. See [Syntax Bazel rejects](#syntax-bazel-rejects) |
 
 The pre-release at `dbc0613` predates `format-method-mismatch`.

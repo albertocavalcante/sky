@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"strings"
+
 	"go.starlark.net/resolve"
 	"go.starlark.net/syntax"
 
@@ -39,7 +41,7 @@ func FunctionSignatures(f *syntax.File) map[string]builtins.Signature {
 // bound to a known import. Keys are the local (To) identifiers of its loads.
 func CheckLoadedCalls(f *syntax.File, imports map[*syntax.Ident]builtins.Signature) []Diagnostic {
 	resolveForCalls(f)
-	return checkCalls(f, imports, nil)
+	return checkCalls(f, imports, nil, nil)
 }
 
 func (c *Checker) checkLocalCalls(f *syntax.File) []Diagnostic {
@@ -50,11 +52,25 @@ func (c *Checker) checkLocalCalls(f *syntax.File) []Diagnostic {
 		}
 		return true
 	})
-	return checkCalls(f, definitions, c.opts.Signatures)
+	return checkCalls(f, definitions, c.opts.Signatures, c.coreSignature)
 }
 
-func checkCalls(f *syntax.File, definitions map[*syntax.Ident]builtins.Signature, host map[string]builtins.Signature) []Diagnostic {
-	if len(definitions) == 0 && len(host) == 0 {
+// coreSignature returns the signature of a core function that the file can
+// call. Keys of Options.Universal that the host lacks are already removed.
+func (c *Checker) coreSignature(name string) (builtins.Signature, bool) {
+	dialect := strings.ToLower(c.opts.Dialect)
+	if !c.opts.Universal[name] {
+		return builtins.Signature{}, false
+	}
+	// Plain Starlark has the parameters of every host, and no deprecations.
+	if c.opts.GuessedHost {
+		dialect = "starlark"
+	}
+	return builtins.CoreSignature(dialect, name)
+}
+
+func checkCalls(f *syntax.File, definitions map[*syntax.Ident]builtins.Signature, host map[string]builtins.Signature, core func(string) (builtins.Signature, bool)) []Diagnostic {
+	if len(definitions) == 0 && len(host) == 0 && core == nil {
 		return nil
 	}
 	var stores map[*syntax.Ident]int
@@ -65,6 +81,15 @@ func checkCalls(f *syntax.File, definitions map[*syntax.Ident]builtins.Signature
 		}
 		call, ok := n.(*syntax.CallExpr)
 		if !ok {
+			return true
+		}
+		if dot, ok := unparen(call.Fn).(*syntax.DotExpr); ok {
+			if b := identBinding(dot.X); b != nil && b.Scope == resolve.Predeclared {
+				name := unparen(dot.X).(*syntax.Ident).Name + "." + dot.Name.Name
+				if sig, known := host[name]; known {
+					diags = append(diags, checkArguments(call, name, sig)...)
+				}
+			}
 			return true
 		}
 		id, ok := unparen(call.Fn).(*syntax.Ident)
@@ -78,6 +103,8 @@ func checkCalls(f *syntax.File, definitions map[*syntax.Ident]builtins.Signature
 		sig, known := definitions[binding.First]
 		if binding.Scope == resolve.Predeclared {
 			sig, known = host[id.Name]
+		} else if binding.Scope == resolve.Universal && core != nil {
+			sig, known = core(id.Name)
 		} else if known {
 			if stores == nil {
 				stores = countBindingStores(f)

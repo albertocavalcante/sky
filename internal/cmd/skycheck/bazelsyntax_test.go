@@ -37,7 +37,7 @@ func TestRun_BazelFileSyntax(t *testing.T) {
 		{"BUILD", "f = lambda: print(*[1])\n", []string{"1" + rejected}},
 		{"BUILD", star, []string{"1" + rejected}},
 		{"BUILD", starStar, []string{"1" + rejected}},
-		{"BUILD", "print(\n    a = [\n        str(**{}),\n    ],\n)\n", []string{"3" + rejected}},
+		{"BUILD", "dict(\n    a = [\n        str(**{}),\n    ],\n)\n", []string{"3" + rejected}},
 		{"BUILD", bytesLit, []string{"1" + rejected}},
 		{"BUILD", lateLoad, nil},
 		{"BUILD", valid, nil},

@@ -105,6 +105,10 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 	}
 	optionalRules := []sarif.Rule{
 		{
+			ID:          checker.CodeDeprecatedArgument,
+			Description: "Call that passes a deprecated argument",
+		},
+		{
 			ID:          "load-not-bzl",
 			Description: "load() of a file that Bazel cannot load",
 		},

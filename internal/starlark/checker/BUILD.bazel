@@ -42,6 +42,7 @@ go_test(
         "buck2_rebinding_test.go",
         "buck2_syntax_test.go",
         "bugchecks_test.go",
+        "builtincalls_test.go",
         "calls_test.go",
         "checker_test.go",
         "control_test.go",

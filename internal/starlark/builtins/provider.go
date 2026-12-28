@@ -45,6 +45,9 @@ type Param struct {
 
 	// KWArgs is true if this is a **kwargs parameter.
 	KWArgs bool `json:"kwargs,omitempty"`
+
+	// Deprecated says what to do instead, if passing this argument is deprecated.
+	Deprecated string `json:"deprecated,omitempty"`
 }
 
 // TypeDef represents a type definition (struct, provider, etc.).
