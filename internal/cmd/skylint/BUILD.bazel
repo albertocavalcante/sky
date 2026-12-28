@@ -10,6 +10,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/cli",
+        "//internal/cli/diagnostic",
         "//internal/skyconfig",
         "//internal/skyconfig/loader",
         "//internal/starlark/classifier",
@@ -39,6 +40,7 @@ go_test(
     ],
     embed = [":skylint"],
     deps = [
+        "//internal/cli/diagnostic",
         "//internal/cmd/skycheck",
         "//internal/starlark/classifier",
         "//internal/starlark/linter",

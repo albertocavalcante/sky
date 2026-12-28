@@ -58,6 +58,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **Completion** suggests string keys inside quoted dictionary lookups
   such as `prices["mi"]` and keeps the surrounding quotes.
 
+- **sky lint --format=rich** highlights the source of each finding and tells
+  you how to preview available fixes.
+
 - **Completion** suggests methods on variables assigned a string, list or
   dictionary literal in Bazel, Buck2 and plain Starlark files.
 

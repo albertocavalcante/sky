@@ -227,6 +227,8 @@ Usage: skylint [flags] path ...
 Lints Starlark files.
 
 Flags:
+  -color string
+        color in rich output: auto, always, never (default "auto")
   -config string
         JSON config path (default: .skylint.json, otherwise sky.toml/config.sky/sky.star)
   -dialect dialect
@@ -244,7 +246,9 @@ Flags:
   -fix
         automatically fix issues where possible (atomic write: needs a writable directory)
   -format string
-        output format: text, compact, json, github, sarif (default "text")
+        output format: text, rich, compact, json, github, sarif (default "text")
+  -hyperlinks
+        link local files in rich terminal output
   -list-categories
         list all rule categories
   -list-rules

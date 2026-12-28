@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/cli/diagnostic"
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
 func TestRun_Version(t *testing.T) {
@@ -547,6 +550,9 @@ func TestRunFixConvergesAndDiffDoesNotWrite(t *testing.T) {
 		return stdout.String()
 	}
 	diff := run("--fix", "--diff", "--enable=all")
+	if rich := run("--fix", "--diff", "--enable=all", "--format=rich", "--color=always", "--hyperlinks"); rich != diff {
+		t.Errorf("rich mode changed the patch: %q, want %q", rich, diff)
+	}
 	if !strings.Contains(diff, "allow_empty") || !strings.Contains(diff, "allow_single_file") || !strings.Contains(diff, "cfg = \"exec\"") {
 		t.Errorf("diff misses later-pass fixes: %s", diff)
 	}
@@ -634,5 +640,100 @@ func TestNativeFixWithoutWorkspaceIsWithheld(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(got, src) {
 		t.Fatalf("source=%q err=%v", got, err)
+	}
+}
+
+func TestRichLintUsesCapturedSource(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "example.bzl")
+	src := "def greet(name):\n    print(name)\n"
+	if err := os.WriteFile(path, []byte(src), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(context.Background(), []string{"--format=rich", "--color=never", path}, nil, &out, &stderr)
+	if code != exitWarning {
+		t.Fatalf("exit %d stderr %q", code, stderr.String())
+	}
+	if !strings.Contains(out.String(), "warning[") || !strings.Contains(out.String(), "print(name)") || strings.Contains(out.String(), "\x1b") {
+		t.Fatalf("rich output = %q", out.String())
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != src {
+		t.Fatalf("source changed: %q %v", data, err)
+	}
+}
+
+func TestRichReporterFailuresAndHints(t *testing.T) {
+	r := richReporter{options: diagnostic.Options{Color: "never"}}
+	var out bytes.Buffer
+	result := &linter.Result{Files: 1, Errors: []linter.FileError{{Path: "bad\x1bpath", Err: fmt.Errorf("read\nfailed")}}}
+	if err := r.Report(&out, result); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "no issues found") || strings.Contains(out.String(), "\x1b") || !strings.Contains(out.String(), "read failed") || !strings.Contains(out.String(), "Incomplete lint") {
+		t.Fatalf("file error = %q", out.String())
+	}
+	out.Reset()
+	result = &linter.Result{Files: 1, Findings: []linter.Finding{{FilePath: "x", Line: 1, Column: 1, EndLine: 1, EndColumn: 2, Rule: "rule", Message: "message", Severity: linter.SeverityInfo, Replacement: &linter.Replacement{Start: 0, End: 1, Content: "y"}}}, Sources: map[string][]byte{"x": []byte("x\n")}}
+	if err := r.Report(&out, result); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "--fix --diff") || strings.Contains(out.String(), "no issues found") {
+		t.Fatalf("finding = %q", out.String())
+	}
+	result.Findings[0].FixWithheld = true
+	out.Reset()
+	if err := r.Report(&out, result); err != nil || strings.Contains(out.String(), "--fix --diff") {
+		t.Fatalf("withheld fix: %q %v", out.String(), err)
+	}
+	result.Findings[0].FixWithheld = false
+	result.Findings[0].Replacement = nil
+	out.Reset()
+	if err := r.Report(&out, result); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "--fix --diff") {
+		t.Fatalf("unexpected fix hint: %q", out.String())
+	}
+	if err := r.Report(failingWriter{}, result); err == nil {
+		t.Fatal("missing writer error")
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, fmt.Errorf("write failed") }
+
+func TestRichDialectWarning(t *testing.T) {
+	if os.PathSeparator != '/' {
+		t.Skip("requires control characters in filenames")
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv("SKY_CONFIG", "")
+	for path, contents := range map[string]string{"d\x1b[31m.pyi": "dialect(name = \"d\", files = [\"MODULE.bazel\"])\nclass Env: ...", "a.star": "x = 1\n"} {
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, stderr bytes.Buffer
+	RunWithIO(t.Context(), []string{"--format=rich", "--dialect=./d\x1b[31m.pyi", "a.star"}, nil, &out, &stderr)
+	if !strings.Contains(stderr.String(), "warning:") || strings.ContainsAny(stderr.String(), "\x1b\r") {
+		t.Fatalf("unsafe or missing dialect warning: %q", stderr.String())
+	}
+}
+
+func TestRichLintKeepsReportsPlain(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("example.bzl", []byte("def greet(name):\n    print(name)\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"compact", "text", "json", "github", "sarif"} {
+		var out, stderr bytes.Buffer
+		code := RunWithIO(t.Context(), []string{"--format=" + format, "--color=always", "--hyperlinks", "example.bzl"}, nil, &out, &stderr)
+		if code != exitWarning || out.Len() == 0 || strings.Contains(out.String(), "\x1b") {
+			t.Errorf("%s: exit %d, report %q, stderr %q", format, code, out.String(), stderr.String())
+		}
+		if (format == "json" || format == "sarif") && !json.Valid(out.Bytes()) {
+			t.Errorf("%s: invalid JSON %q", format, out.String())
+		}
 	}
 }

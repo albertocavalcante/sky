@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/cli"
+	"github.com/albertocavalcante/sky/internal/cli/diagnostic"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
@@ -60,7 +61,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.SetOutput(stderr)
 	fs.StringVar(&enableFlag, "enable", "", "enable rules (comma-separated, supports 'all' and categories)")
 	fs.StringVar(&disableFlag, "disable", "", "disable rules (comma-separated, supports patterns like 'native-*')")
-	fs.StringVar(&formatFlag, "format", "text", "output format: text, compact, json, github, sarif")
+	fs.StringVar(&formatFlag, "format", "text", "output format: text, rich, compact, json, github, sarif")
+	var richOptions diagnostic.Options
+	richOptions.Bind(fs)
 	fs.StringVar(&sarifRoot, "sarif-root", ".", "checkout root for SARIF source paths")
 	fs.StringVar(&configFlag, "config", "", "JSON config path (default: .skylint.json, otherwise sky.toml/config.sky/sky.star)")
 	fs.BoolVar(&warningsAsErrors, "warnings-as-errors", false, "treat warnings as errors")
@@ -106,6 +109,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if err == flag.ErrHelp {
 			return exitOK
 		}
+		return exitError
+	}
+
+	if formatFlag == "rich" {
+		stderr = diagnostic.Messages{Out: stderr}
+	}
+	if err := richOptions.Validate(); err != nil {
+		cli.Writef(stderr, "skylint: %v\n", err)
 		return exitError
 	}
 
@@ -237,6 +248,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	switch formatFlag {
 	case "text":
 		reporter = linter.NewTextReporter()
+	case "rich":
+		reporter = &richReporter{options: richOptions}
 	case "compact":
 		reporter = linter.NewCompactReporter()
 	case "json":
@@ -284,7 +297,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// Create driver and run linter
 	driver := newDriver(registry, dialects, loadCache)
 	driver.ExcludeDirectories = parseCommaSeparated(excludeFlag)
-	driver.CaptureSources = formatFlag == "sarif"
+	driver.CaptureSources = formatFlag == "sarif" || formatFlag == "rich"
 	result, err := driver.Run(ctx, paths)
 	if formatFlag == "sarif" && result != nil && result.Files == 0 {
 		if err != nil {
@@ -299,7 +312,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			return fail(result, "", err)
 		}
 		result.Errors = append(result.Errors, linter.FileError{Err: err})
-		if formatFlag != "sarif" {
+		if formatFlag != "sarif" && (formatFlag != "rich" || diffFlag) {
 			cli.Writef(stderr, "skylint: %v\n", err)
 		}
 	}
@@ -418,6 +431,65 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	return exitCodeFor(result, warningsAsErrors)
+}
+
+// richReporter renders excerpts from the exact source snapshots used by the linter.
+type richReporter struct{ options diagnostic.Options }
+
+func (r *richReporter) Report(w io.Writer, result *linter.Result) error {
+	view := r.options.View(w)
+	findings := result.SortedFindings()
+	separator := ""
+	write := func(text string) error {
+		_, err := io.WriteString(w, separator+text)
+		separator = "\n"
+		return err
+	}
+	for i := 0; i < len(findings); {
+		j := i + 1
+		for j < len(findings) && findings[j].FilePath == findings[i].FilePath {
+			j++
+		}
+		group := make([]diagnostic.Finding, 0, j-i)
+		for _, f := range findings[i:j] {
+			d := diagnostic.Finding{Path: f.FilePath, Severity: f.Severity.String(), Code: f.Rule, Message: f.Message,
+				Primary: diagnostic.Span{Line: f.Line, Column: f.Column, EndLine: f.EndLine, EndColumn: f.EndColumn}}
+			if f.Replacement != nil && !f.FixWithheld {
+				d.Help = "Preview fixes with sky lint --fix --diff on the same files."
+			}
+			group = append(group, d)
+		}
+		src := diagnostic.Capture(result.Sources[findings[i].FilePath], group, false)
+		for _, f := range group {
+			if err := write(view.Render(f, src)); err != nil {
+				return err
+			}
+		}
+		i = j
+	}
+	for _, failure := range result.Errors {
+		f := diagnostic.Finding{Path: failure.Path, Severity: "error", Message: fmt.Sprint(failure.Err)}
+		if err := write(view.Render(f, nil)); err != nil {
+			return err
+		}
+	}
+	if len(result.Errors) > 0 {
+		return write("Incomplete lint: " + diagnostic.Count(len(result.Errors), "processing error") + "\n")
+	}
+	if len(findings) > 1 {
+		var summary string
+		errors, warnings := result.ErrorCount(), result.WarningCount()
+		if errors+warnings == len(findings) {
+			summary = diagnostic.Summary(result.Files, errors, warnings)
+		} else {
+			summary = diagnostic.Count(len(findings), "finding") + " in " + diagnostic.Count(result.Files, "file")
+		}
+		return write(summary + "\n")
+	}
+	if len(findings) == 0 {
+		return write(diagnostic.Summary(result.Files, 0, 0) + "\n")
+	}
+	return nil
 }
 
 // listRulesHint follows errors about rule names.

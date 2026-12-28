@@ -43,9 +43,7 @@ func (r *TextReporter) Report(w io.Writer, result *Result) error {
 	}
 
 	// Sort findings by file, then line, then column
-	sortedFindings := make([]Finding, len(result.Findings))
-	copy(sortedFindings, result.Findings)
-	sortFindings(sortedFindings)
+	sortedFindings := result.SortedFindings()
 
 	// Output findings grouped by file
 	var currentFile string
@@ -199,9 +197,7 @@ func (r *CompactReporter) Report(w io.Writer, result *Result) error {
 	}
 
 	// Sort findings by file, then line, then column
-	sortedFindings := make([]Finding, len(result.Findings))
-	copy(sortedFindings, result.Findings)
-	sortFindings(sortedFindings)
+	sortedFindings := result.SortedFindings()
 
 	// Output each finding on a single line
 	for _, finding := range sortedFindings {
@@ -249,6 +245,13 @@ func compactField(s string) string {
 // formatSeverity formats the severity for display.
 func (r *CompactReporter) formatSeverity(s Severity) string {
 	return (&TextReporter{ColorOutput: r.ColorOutput}).formatSeverity(s)
+}
+
+// SortedFindings returns a copy in the same source order used by text reports.
+func (r *Result) SortedFindings() []Finding {
+	findings := slices.Clone(r.Findings)
+	sortFindings(findings)
+	return findings
 }
 
 // sortFindings orders tied diagnostics by their reported fields.
