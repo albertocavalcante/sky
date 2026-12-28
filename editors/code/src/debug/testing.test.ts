@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
+import { documentTests } from "./discovery";
 import { registerTests } from "./testing";
 
 const mocks = vi.hoisted(() => ({
@@ -30,6 +31,8 @@ const mocks = vi.hoisted(() => ({
     },
   },
   profile: vi.fn(),
+  invalidate: vi.fn(),
+  open: vi.fn(),
   change: vi.fn(),
   close: vi.fn(),
   document: {
@@ -64,11 +67,21 @@ vi.mock("vscode", () => ({
     constructor(public message: string) {}
   },
   ["Range"]: class {
-    constructor(public line: number) {}
+    start: { line: number };
+    end: { character: number };
+    constructor(
+      public line: number,
+      _character: number,
+      _endLine: number,
+      end: number
+    ) {
+      this.start = { line };
+      this.end = { character: end };
+    }
   },
   workspace: {
     textDocuments: [mocks.document],
-    onDidOpenTextDocument: vi.fn(),
+    onDidOpenTextDocument: mocks.open,
     onDidChangeTextDocument: mocks.change,
     onDidCloseTextDocument: mocks.close,
     asRelativePath: (): string => "image_test.star",
@@ -84,7 +97,7 @@ vi.mock("vscode", () => ({
       createTestItem: (id: string, label: string, uri: vscode.Uri): object => ({ id, label, uri }),
       createRunProfile: mocks.profile,
       createTestRun: (): object => mocks.run,
-      invalidateTestResults: vi.fn(),
+      invalidateTestResults: mocks.invalidate,
     }),
   },
 }));
@@ -99,12 +112,67 @@ async function start(include?: vscode.TestItem[], exclude?: vscode.TestItem[]): 
 
 describe("VS Code Testing", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     vi.clearAllMocks();
+    document.version++;
     execute.mockReset();
     items.clear();
     document.isDirty = false;
     run.token.isCancellationRequested = false;
     registerTests({ registerDisposable: vi.fn() } as unknown as ExtensionContext);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function edit(): void {
+    document.version++;
+    mocks.change.mock.calls[0]?.[0]({ document, contentChanges: [{}] });
+  }
+
+  it("shares a scan with a second consumer and rescans a reopened URI", () => {
+    const read = vi.spyOn(document, "getText");
+    edit();
+    const current = document as unknown as vscode.TextDocument;
+    const first = documentTests(current);
+    vi.runAllTimers();
+    expect(documentTests(current)).toBe(first);
+    expect(read).toHaveBeenCalledOnce();
+    documentTests({ ...document } as unknown as vscode.TextDocument);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("invalidates once and scans once for a burst of edits, retaining unchanged items", () => {
+    const seen = [...items.values()];
+    const read = vi.spyOn(document, "getText");
+    for (let i = 0; i < 20; i++) {
+      edit();
+    }
+    expect(mocks.invalidate).toHaveBeenCalledExactlyOnceWith(seen);
+    expect(read).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(read).toHaveBeenCalledOnce();
+    expect([...items.values()][0]).toBe(seen[0]);
+  });
+
+  it("flushes pending edits before running and never runs a renamed selection", async () => {
+    const selected = [...items.values()].slice(0, 1);
+    vi.spyOn(document, "getText").mockReturnValue("def test_new():\n    pass");
+    edit();
+    await start(selected);
+    expect(execute).not.toHaveBeenCalled();
+    expect([...items.values()]).toMatchObject([{ label: "test_new" }]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels scheduled scans on close", () => {
+    edit();
+    mocks.close.mock.calls[0]?.[0](document);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.runAllTimers();
+    expect(items.size).toBe(0);
   });
 
   it("places actions on the definitions and removes renamed and closed tests", () => {
@@ -114,7 +182,8 @@ describe("VS Code Testing", () => {
     ]);
     const original = document.getText;
     document.getText = (): string => "\ndef test_other():\n    pass";
-    mocks.change.mock.calls[0]?.[0]({ document, contentChanges: [{}] });
+    edit();
+    vi.runAllTimers();
     document.getText = original;
     expect([...items.values()]).toMatchObject([{ label: "test_other", range: { line: 1 } }]);
     mocks.close.mock.calls[0]?.[0](document);
@@ -205,7 +274,7 @@ describe("VS Code Testing", () => {
         toString: (): string => "file:///other/test_more.star",
       },
     };
-    mocks.change.mock.calls[0]?.[0]({ document: other, contentChanges: [{}] });
+    mocks.open.mock.calls[0]?.[0](other);
     document.isDirty = true;
     document.save.mockImplementationOnce(() => {
       document.isDirty = false;
