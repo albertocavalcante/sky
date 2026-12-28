@@ -318,6 +318,14 @@ use `skytest -github .`. For JUnit XML, use `skytest -junit .`. See the
 
 ## Acknowledgements
 
+A special thank you to [Shashank Bharadwaj](https://github.com/bshashank)
+for first sparking my interest in Starlark.
+
+Thank you to [Alan Donovan](https://github.com/adonovan) for his contributions
+to Starlark’s design and implementation. His
+[GothamGo 2017 talk on implementing Skylark in Go](https://www.youtube.com/watch?v=9P_YKVhncWI&t=9s)
+was an important inspiration for Sky.
+
 Thank you to [Laurent Le Brun](https://github.com/laurentlb) for helping
 design Starlark and making it easier to learn. His work includes
 [starlark-lang.org](https://github.com/laurentlb/starlark-lang.org),
@@ -332,7 +340,9 @@ for discovering what people build with the language.
   [Buildifier](https://github.com/bazel-contrib/buildtools/tree/main/buildifier).
 - Testing, coverage and debugging run on an
   [interpreter fork](https://github.com/albertocavalcante/starlark-go-x)
-  based on [Starlark in Go](https://github.com/google/starlark-go).
+  based on [Starlark in Go](https://github.com/google/starlark-go#credits),
+  written by [Alan Donovan](https://github.com/adonovan) and
+  [Jay Conrod](https://github.com/jayconrod).
 - [Bazel for VS Code](https://github.com/bazel-contrib/vscode-bazel) supplied
   the [Starlark grammar and starting point for Sky’s language configuration](editors/code/syntaxes/VENDOR.md).
   The grammar traces back to [MagicPython](https://github.com/MagicStack/MagicPython).
