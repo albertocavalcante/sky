@@ -98,8 +98,8 @@ func (f *File) Methods(ctx context.Context, dot int, methods builtins.LiteralMet
 }
 
 // methodsOf returns the methods of a type. A union can say that only some paths assign
-// a variable, as in `string | None`. If two of its types have methods, it is not clear
-// which ones the value has here.
+// a variable, as in `string | None`. If one of its types is not known or two of them
+// have methods, it is not clear which ones the value has here.
 func methodsOf(t types.Type, methods builtins.LiteralMethods) []string {
 	switch t := types.Widen(t).(type) {
 	case types.Basic:
@@ -115,6 +115,9 @@ func methodsOf(t types.Type, methods builtins.LiteralMethods) []string {
 	case *types.Union:
 		var found []string
 		for i := range t.Len() {
+			if member := t.At(i); member == types.Unknown || member == types.Any {
+				return nil
+			}
 			of := methodsOf(t.At(i), methods)
 			if of != nil && found != nil {
 				return nil

@@ -86,6 +86,8 @@ func TestCompleteInferredMembers(t *testing.T) {
 		{"value of a dict", "d = {\"a\": [1]}\nx = d[\"a\"].|\n", "append", "keys"},
 		{"loop variable", "def f():\n    for n in [\"a\"]:\n        n.|\n", "upper", "append"},
 		{"two branches", "def f(c):\n    x = None\n    if c:\n        x = \"a\"\n    return x.|\n", "upper", "append"},
+		{"annotated parameter", "def f(tea: list[int]):\n    tea.|\n", "append", "split"},
+		{"keyword parameters", "def f(**teas):\n    teas.|\n", "keys", "split"},
 		{"parentheses", "x = (\"a\" + \"b\").|\n", "upper", "append"},
 		{"next line", "x = (\"a\"\n    .|\n)\n", "upper", "append"},
 		{"byte order mark", "\ufeffx = sorted([1]).|\n", "append", "keys"},
@@ -98,11 +100,18 @@ func TestCompleteInferredMembers(t *testing.T) {
 		})
 	}
 	for name, src := range map[string]string{
-		"parameter": "def f(tea):\n    tea.|\n",
-		"loaded":    "load(\"a.star\", \"tea\")\nx = tea.leaf.|\n",
-		"number":    "x = 1.|\n",
-		"int":       "x = len(\"a\").|\n",
-		"nothing":   ".|\n",
+		"parameter":                    "def f(tea):\n    tea.|\n",
+		"parameter that is set later":  "def f(tea):\n    tea.|\n    tea = \"a\"\n",
+		"parameter of a lambda":        "tea = []\nf = lambda tea: tea.|\n",
+		"comprehension":                "def f(xs):\n    tea = []\n    return [tea.| for tea in xs]\n",
+		"unknown in one branch":        "def f(c, g):\n    tea = \"a\" if c else g()\n    tea.|\n",
+		"unknown in another statement": "def f(c, ctx):\n    tea = ctx.attr.deps\n    if c:\n        tea = \"\"\n    tea.|\n",
+		"string or list":               "def f(c):\n    tea = \"a\" if c else [1]\n    tea.|\n",
+		"member of a string":           "tea = \"a\"\ntea.split.|\n",
+		"loaded":                       "load(\"a.star\", \"tea\")\nx = tea.leaf.|\n",
+		"number":                       "x = 1.|\n",
+		"int":                          "x = len(\"a\").|\n",
+		"nothing":                      ".|\n",
 	} {
 		if got := completeMarked(t, src); len(got) != 0 {
 			t.Errorf("%s: completion = %v, want none", name, got)
