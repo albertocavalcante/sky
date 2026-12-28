@@ -119,7 +119,7 @@ func TestDefinedDialectHover(t *testing.T) {
 		{"def f(env):\n    return env.region", 1, 17, ""},
 		{"x = f().region", 0, 10, ""},
 		{"x = env.unknown", 0, 10, ""},
-		{"service = 1\nservice", 1, 2, "service = 1"},
+		{"service = 1\nservice", 1, 2, "service: int = 1"},
 	} {
 		got := hoverAt(t, s, uri, tt.text, tt.line, tt.char)
 		if !strings.Contains(got, tt.want) || tt.want == "" && got != "" && !strings.HasPrefix(got, "Local binding") {

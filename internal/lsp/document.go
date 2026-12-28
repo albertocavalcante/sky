@@ -15,6 +15,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/members"
+	"github.com/albertocavalcante/sky/internal/starlark/typeinfo"
 )
 
 // Document is one version of a text document. Its text never changes: an edit
@@ -37,6 +38,9 @@ type Document struct {
 	modelMu sync.Mutex
 	model   *hir.Model
 	host    hir.Host // of model
+
+	typesMu sync.Mutex
+	typed   *typeinfo.File
 }
 
 // documentCache keeps documents of files that open files load. Callers read the

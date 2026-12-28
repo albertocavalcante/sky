@@ -24,6 +24,8 @@ Sky is a pre-release: commands, flags and output can still change.
   with a warning instead of failing to parse.
 - **skyls** shows the signature and documentation of a function or global that
   comes from `load()` when you hover over it.
+- **skyls** shows the type of a variable on hover, such as `cups: list[int]`, if
+  the file itself says enough about it.
 - **`skycheck` and `skyls`** report `load()` of a file that Bazel cannot load,
   one whose name does not end in `.bzl` or `.scl`.
 - **skyls:** Go to Definition follows Bazel labels in strings, such as `:name`,

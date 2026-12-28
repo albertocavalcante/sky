@@ -664,7 +664,7 @@ func TestHoverModuleBinding(t *testing.T) {
 		{"default", "len = 42\ndef f(len = len):\n    pass", "42"},
 		{"load", "load(\"other.star\", \"len\")\nvalue = len", ""},
 		{"alias", "load(\"other.star\", len = \"size\")\nvalue = len", ""},
-		{"tuple", "len, size = (1, 2)\nvalue = len", "len = 1"},
+		{"tuple", "len, size = (1, 2)\nvalue = len", "len: int = 1"},
 		{"unmatched tuple", "len, _x = f()\nvalue = len", "(len, _x) = f()"},
 		{"attribute", "value = obj.len", ""},
 		{"keyword", "f(len = 1)", ""},
@@ -763,7 +763,7 @@ func TestBazelHoverRespectsModuleBinding(t *testing.T) {
 		t.Fatalf("missing hover: %v, %v", result, err)
 	}
 	content, ok := hover.Contents.Value.(protocol.MarkupContent)
-	if !ok || !strings.Contains(content.Value, "len = 42") {
+	if !ok || !strings.Contains(content.Value, "len: int = 42") {
 		t.Fatalf("unexpected module hover %q", content.Value)
 	}
 }
