@@ -25,6 +25,8 @@ type Finding struct {
 	Path, Severity, Code, Message, Help string
 	Primary, Related                    Span
 	Label                               string
+	// ContextOnly shows unmarked source for a parser position with no known end.
+	ContextOnly bool
 }
 
 // Source holds only the lines needed to render this file's findings.
@@ -167,7 +169,9 @@ func (v View) Render(f Finding, src Source) string {
 
 	digits := len(strconv.Itoa(max(f.Primary.Line, f.Related.Line)))
 	if v.Width >= digits+16 {
-		if row, ok := v.row(src, f.Primary, digits, color, "^", ""); ok {
+		if f.ContextOnly {
+			v.context(&b, src, f.Primary, digits)
+		} else if row, ok := v.row(src, f.Primary, digits, color, "^", ""); ok {
 			if f.Related.Line > 0 {
 				if earlier, ok := v.row(src, f.Related, digits, "36", "-", f.Label); ok {
 					b.WriteString(earlier)
@@ -193,6 +197,35 @@ func (v View) Render(f Finding, src Source) string {
 		v.paragraph(&b, "help", "36", f.Help)
 	}
 	return b.String()
+}
+
+// context shows the end of the preceding line and the parser position.
+// A position may point just beyond the last rune, including on an empty line.
+func (v View) context(b *strings.Builder, src Source, pos Span, digits int) {
+	line, ok := src[pos.Line]
+	if !ok || !utf8.ValidString(line.text) || pos.Column < 1 || pos.Column > utf8.RuneCountInString(line.text)+1 {
+		return
+	}
+	write := func(n int, line sourceLine, target int) {
+		if !v.Color {
+			line.styles = nil
+		}
+		limit := v.Width - digits - 3
+		text, _, width := excerpt(line, target, target+1, limit)
+		if width == 0 {
+			// Empty lines and zero-width graphemes have no marker cells.
+			var cells int
+			text, cells = expand(line)
+			if cells > limit {
+				return
+			}
+		}
+		fmt.Fprintf(b, "%*d | %s\n", digits, n, text)
+	}
+	if prior, ok := src[pos.Line-1]; ok && utf8.ValidString(prior.text) {
+		write(pos.Line-1, prior, utf8.RuneCountInString(prior.text)-1)
+	}
+	write(pos.Line, line, min(pos.Column-1, utf8.RuneCountInString(line.text)-1))
 }
 
 func (v View) paragraph(b *strings.Builder, label, color, message string) {

@@ -157,3 +157,29 @@ func TestOversizedSourceKeepsPlainExcerpt(t *testing.T) {
 		t.Fatal("expected a plain source line for large input")
 	}
 }
+
+func TestContextOnlyShowsCapturedLinesWithoutMarker(t *testing.T) {
+	v := View{Width: 48}
+	f := Finding{Path: "a.star", Severity: "error", Code: "parse-error", Message: "bad syntax", Primary: Span{2, 1, 2, 1}, ContextOnly: true}
+	for _, ending := range []string{"\n", "\r\n", "\r"} {
+		data := []byte("\t" + strings.Repeat("wide", 20) + ending + ending)
+		src := v.Capture(data, []Finding{f}, true)
+		clear(data)
+		got := v.Render(f, src)
+		if !strings.Contains(got, "a.star:2:1") || !strings.Contains(got, "1 | ") || !strings.Contains(got, "2 | \n") || strings.Contains(got, "^") || !strings.Contains(got, "…") {
+			t.Fatalf("%q: %q", ending, got)
+		}
+		for _, line := range strings.Split(got, "\n") {
+			if uniseg.StringWidth(line) > 48 || strings.ContainsAny(line, "\t\x1b") {
+				t.Fatalf("bad line %q", line)
+			}
+		}
+	}
+	eof := v.Capture([]byte("first\n"), []Finding{f}, true)
+	if got := v.Render(f, eof); !strings.Contains(got, "1 | first\n2 | \n") {
+		t.Fatalf("EOF context: %q", got)
+	}
+	if got := v.Render(f, Source{1: {text: "earlier"}}); strings.Contains(got, "earlier") {
+		t.Fatalf("stale source: %q", got)
+	}
+}

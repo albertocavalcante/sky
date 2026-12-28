@@ -35,6 +35,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **sky check** shows unmarked source context for parser errors without an end position in rich output.
+
 - **skyls** inlay hints show `range` for a `range()` result instead of
   `list[int]`.
 

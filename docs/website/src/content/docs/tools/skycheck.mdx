@@ -58,7 +58,9 @@ The same settings are accepted in `config.sky` and `sky.star` as nested dictiona
 Run `sky check --format=rich file.star` to see the source of a finding. A
 caret marks the primary range. For repeated dictionary keys, dashes mark
 the first key. When Sky cannot place a range, it keeps the message and
-location. Use JSON for exact coordinates and full paths.
+location. Parser errors with no known end show the preceding and current lines
+without a marker when the source is available. Use JSON for exact coordinates
+and full paths.
 
 Color follows the output terminal by default. Keywords, function definitions,
 strings and constants use the terminal palette. Comments use italics. For

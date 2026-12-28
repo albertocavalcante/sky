@@ -80,3 +80,30 @@ func TestRichDialectWarning(t *testing.T) {
 		t.Fatalf("unsafe or missing dialect warning: %q", stderr.String())
 	}
 }
+
+func TestRichParseErrorContext(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("SKY_CONFIG", "")
+	src := "def greet(name)\r\n    return \"Hi \" + name\r\n"
+	if err := os.WriteFile("colon.star", []byte(src), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"rich", "json"} {
+		var out, stderr bytes.Buffer
+		if code := RunWithIO(t.Context(), []string{"--format=" + format, "--color=never", "colon.star"}, nil, &out, &stderr); code != exitError {
+			t.Fatalf("%s exit %d: %s", format, code, stderr.String())
+		}
+		if format == "rich" {
+			for _, part := range []string{"colon.star:2:1", "1 | def greet(name)", "2 |     return \"Hi \" + name"} {
+				if !strings.Contains(out.String(), part) {
+					t.Errorf("missing %q: %q", part, out.String())
+				}
+			}
+			if strings.ContainsAny(out.String(), "^\x1b") {
+				t.Errorf("unexpected marker/color: %q", out.String())
+			}
+		} else if !json.Valid(out.Bytes()) || strings.Contains(out.String(), "end_column") || strings.Contains(out.String(), "suggestions") {
+			t.Errorf("JSON changed: %s", out.String())
+		}
+	}
+}

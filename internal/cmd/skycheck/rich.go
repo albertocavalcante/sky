@@ -16,6 +16,9 @@ func richFinding(d checker.Diagnostic) diagnostic.Finding {
 		Path: d.Pos.Filename(), Code: d.Code, Severity: strings.ToLower(d.Severity.String()), Message: d.Message,
 		Primary: diagnostic.Span{Line: int(d.Pos.Line), Column: int(d.Pos.Col), EndLine: int(d.End.Line), EndColumn: int(d.End.Col)},
 	}
+	if d.Code == "parse-error" && (d.End.Line == 0 && d.End.Col == 0 || d.End == d.Pos) {
+		f.ContextOnly = true
+	}
 	if r := d.Related; r != nil && r.Pos.Filename() == f.Path {
 		f.Related = diagnostic.Span{Line: int(r.Pos.Line), Column: int(r.Pos.Col), EndLine: int(r.End.Line), EndColumn: int(r.End.Col)}
 		f.Label = r.Label
