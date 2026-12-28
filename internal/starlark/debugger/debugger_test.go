@@ -557,3 +557,154 @@ func TestExponentialDAGPreviewAndCapturedLocalSafety(t *testing.T) {
 	}
 	c.Disconnect(t, false)
 }
+
+func TestDebugTestModeSingleAndFailingTests(t *testing.T) {
+	dir := t.TempDir()
+	prog := writeStarFile(t, dir, "math_test.star", strings.Join([]string{
+		"log = []",
+		"def setup():",
+		"    log.append('setup')",
+		"def teardown():",
+		"    log.append('teardown')",
+		"def test_add():",
+		"    res = 2 + 2",
+		"    assert.eq(res, 4)",
+		"def test_fail():",
+		"    assert.eq(1, 2)",
+		"",
+	}, "\n"))
+
+	// 1. Debug a single test (test_add) with a breakpoint inside it.
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{
+		"program":  prog,
+		"mode":     "test",
+		"testName": "test_add",
+	})
+	c.SetBreakpoints(t, prog, dap.SourceBreakpoint{Line: 8})
+	c.ConfigurationDone(t)
+
+	stopped, _ := c.DrainUntilStopped(t)
+	st := c.StackTrace(t, stopped.Body.ThreadId)
+	if len(st.Body.StackFrames) == 0 || st.Body.StackFrames[0].Name != "test_add" || st.Body.StackFrames[0].Line != 8 {
+		t.Fatalf("expected stop inside test_add:8, got %+v", st.Body.StackFrames)
+	}
+	if evRes := c.Evaluate(t, "res", st.Body.StackFrames[0].Id, "repl"); evRes.Body.Result != "4" {
+		t.Fatalf("eval(res) = %q, want 4", evRes.Body.Result)
+	}
+	if evLog := c.Evaluate(t, "len(log)", st.Body.StackFrames[0].Id, "repl"); evLog.Body.Result != "1" {
+		t.Fatalf("expected setup() to have run before test_add; len(log) = %s", evLog.Body.Result)
+	}
+
+	c.Continue(t, stopped.Body.ThreadId)
+	exitCode, outputs := c.DrainUntilTerminated(t)
+	if exitCode != 0 {
+		t.Fatalf("single passing test exitCode = %d, want 0 (outputs=%+v)", exitCode, outputs)
+	}
+	var stdout strings.Builder
+	for _, o := range outputs {
+		if o.Category == "stdout" {
+			stdout.WriteString(o.Output)
+		}
+	}
+	if !strings.Contains(stdout.String(), "PASS test_add") {
+		t.Fatalf("stdout = %q, want PASS test_add", stdout.String())
+	}
+	c.Disconnect(t, false)
+
+	// 2. Run all tests in mode="test": test_add passes, test_fail fails -> exitCode 1.
+	c2 := daptest.StartPipe(t, debugger.NewAdapter())
+	c2.Initialize(t)
+	c2.ExpectInitialized(t)
+	c2.Launch(t, map[string]any{"program": prog, "mode": "test"})
+	c2.ConfigurationDone(t)
+
+	exitCode2, outputs2 := c2.DrainUntilTerminated(t)
+	if exitCode2 != 1 {
+		t.Fatalf("all-tests exitCode = %d, want 1", exitCode2)
+	}
+	var allOut, allErr strings.Builder
+	for _, o := range outputs2 {
+		if o.Category == "stdout" {
+			allOut.WriteString(o.Output)
+		}
+		if o.Category == "stderr" {
+			allErr.WriteString(o.Output)
+		}
+	}
+	if !strings.Contains(allOut.String(), "PASS test_add") || !strings.Contains(allOut.String(), "1 passed, 1 failed") {
+		t.Fatalf("unexpected stdout: %q", allOut.String())
+	}
+	if !strings.Contains(allErr.String(), "FAIL test_fail") {
+		t.Fatalf("unexpected stderr: %q", allErr.String())
+	}
+	c2.Disconnect(t, false)
+}
+
+func TestDebugTestModeValidationAndDualFailures(t *testing.T) {
+	dir := t.TempDir()
+	prog := writeStarFile(t, dir, "edge_test.star", strings.Join([]string{
+		"def setup():",
+		"    pass",
+		"def teardown():",
+		"    fail('teardown_boom')",
+		"def test_both_fail():",
+		"    assert.eq(1, 2)",
+		"def test_needs_param(ctx):",
+		"    pass",
+		"",
+	}, "\n"))
+
+	// 1. Conflicting mode="run" with non-empty testName must be rejected at Launch.
+	c1 := daptest.StartPipe(t, debugger.NewAdapter())
+	c1.Initialize(t)
+	c1.ExpectInitialized(t)
+	badSeq := c1.Send(t, &dap.LaunchRequest{
+		Request:   dap.Request{Command: "launch"},
+		Arguments: []byte(`{"program":"` + prog + `","mode":"run","testName":"test_both_fail"}`),
+	})
+	c1.ExpectErrorFor(t, badSeq, "launch", true)
+	c1.Disconnect(t, false)
+
+	// 2. Named test selection rejects non-test_* names such as "setup" at Launch before running module code.
+	c2 := daptest.StartPipe(t, debugger.NewAdapter())
+	c2.Initialize(t)
+	c2.ExpectInitialized(t)
+	badNameSeq := c2.Send(t, &dap.LaunchRequest{
+		Request:   dap.Request{Command: "launch"},
+		Arguments: []byte(`{"program":"` + prog + `","mode":"test","testName":"setup"}`),
+	})
+	c2.ExpectErrorFor(t, badNameSeq, "launch", true)
+	c2.Disconnect(t, false)
+
+	// 3. Running all tests reports BOTH test body AND teardown failures plus parameterized-test diagnostic.
+	c3 := daptest.StartPipe(t, debugger.NewAdapter())
+	c3.Initialize(t)
+	c3.ExpectInitialized(t)
+	c3.Launch(t, map[string]any{"program": prog, "mode": "test"})
+	c3.ConfigurationDone(t)
+	exit3, out3 := c3.DrainUntilTerminated(t)
+	if exit3 != 1 {
+		t.Fatalf("dual-failure exitCode = %d, want 1", exit3)
+	}
+	var err3, std3 strings.Builder
+	for _, o := range out3 {
+		switch o.Category {
+		case "stderr":
+			err3.WriteString(o.Output)
+		case "stdout":
+			std3.WriteString(o.Output)
+		}
+	}
+	for _, want := range []string{"FAIL test_both_fail:", "FAIL test_both_fail (teardown):", "teardown_boom", "FAIL test_needs_param: parameterized/fixture tests"} {
+		if !strings.Contains(err3.String(), want) {
+			t.Fatalf("stderr %q missing %q", err3.String(), want)
+		}
+	}
+	if !strings.Contains(std3.String(), "0 passed, 2 failed") {
+		t.Fatalf("stdout = %q, want 0 passed, 2 failed", std3.String())
+	}
+	c3.Disconnect(t, false)
+}

@@ -8,17 +8,17 @@
   "binaries": {
     "sky": 9805984,
     "sky-ci": 4030624,
-    "sky_full": 21299360,
-    "skycheck": 5267616,
+    "sky_full": 21397664,
+    "skycheck": 5271712,
     "skycov": 4886688,
-    "skydap": 4968608,
+    "skydap": 5861536,
     "skydoc": 4309152,
     "skyfmt": 4866208,
     "skylint": 9302176,
-    "skyls": 11358368,
-    "skyquery": 3809440,
+    "skyls": 11411616,
+    "skyquery": 3805344,
     "skyrepl": 4161696,
-    "skytest": 5685408
+    "skytest": 5693600
   },
   "modules": {
     "sky": [
@@ -69,7 +69,9 @@
     ],
     "skydap": [
       "github.com/albertocavalcante/dap-go",
+      "github.com/fsnotify/fsnotify",
       "github.com/google/go-dap",
+      "github.com/pmezard/go-difflib",
       "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
       "golang.org/x/sys"
     ],

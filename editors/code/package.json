@@ -89,6 +89,14 @@
       {
         "command": "sky-starlark.debugCurrentFile",
         "title": "Sky - Starlark: Debug Current File"
+      },
+      {
+        "command": "sky-starlark.debugTest",
+        "title": "Sky - Starlark: Debug Test"
+      },
+      {
+        "command": "sky-starlark.runTest",
+        "title": "Sky - Starlark: Run Test"
       }
     ],
     "breakpoints": [
@@ -118,6 +126,19 @@
                 "type": "string",
                 "description": "Base directory for resolving a relative program path.",
                 "default": "${workspaceFolder}"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "run",
+                  "test"
+                ],
+                "description": "Execution mode: run a Starlark file directly or execute skytest functions.",
+                "default": "run"
+              },
+              "testName": {
+                "type": "string",
+                "description": "Specific test_* function to debug when mode is test."
               },
               "stopOnEntry": {
                 "type": "boolean",
@@ -160,6 +181,39 @@
                 }
               }
             }
+          },
+          "attach": {
+            "properties": {
+              "backend": {
+                "type": "string",
+                "enum": [
+                  "buck2"
+                ],
+                "description": "External Starlark debug server backend to bridge via skydap.",
+                "default": "buck2"
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory for running buck2 starlark debug-attach.",
+                "default": "${workspaceFolder}"
+              },
+              "buck2Args": {
+                "type": "array",
+                "description": "Extra arguments forwarded to `buck2 starlark debug-attach`.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "port": {
+                "type": "number",
+                "description": "Connect to an already running skydap --listen TCP server instead of spawning skydap."
+              },
+              "host": {
+                "type": "string",
+                "description": "Host for TCP skydap connection when port is set.",
+                "default": "127.0.0.1"
+              }
+            }
           }
         },
         "initialConfigurations": [
@@ -168,6 +222,13 @@
             "request": "launch",
             "name": "Launch Starlark File",
             "program": "${file}",
+            "cwd": "${workspaceFolder}"
+          },
+          {
+            "type": "sky-starlark",
+            "request": "attach",
+            "name": "Attach to Buck2 Starlark",
+            "backend": "buck2",
             "cwd": "${workspaceFolder}"
           }
         ]
@@ -187,6 +248,18 @@
           "scope": "machine",
           "default": "",
           "description": "Absolute path to skydap binary. Leave empty to use PATH. Ignored in workspace settings."
+        },
+        "sky-starlark.test.path": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Absolute path to skytest binary. Leave empty to use PATH. Ignored in workspace settings."
+        },
+        "sky-starlark.buck2.path": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Absolute path to buck2 binary used for Attach to Buck2 Starlark. Leave empty to use PATH. Ignored in workspace settings."
         },
         "sky-starlark.trace.server": {
           "type": "string",

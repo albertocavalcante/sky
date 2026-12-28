@@ -21,6 +21,7 @@ import (
 	"github.com/albertocavalcante/dap-go/handles"
 	"github.com/albertocavalcante/dap-go/pathmap"
 	"github.com/albertocavalcante/dap-go/server"
+	"github.com/albertocavalcante/sky/internal/starlark/tester"
 	"github.com/google/go-dap"
 	starjson "go.starlark.net/lib/json"
 	"go.starlark.net/lib/math"
@@ -40,6 +41,8 @@ const (
 type LaunchArgs struct {
 	Program        string         `json:"program"`
 	Cwd            string         `json:"cwd,omitempty"`
+	Mode           string         `json:"mode,omitempty"` // "", "run", or "test"
+	TestName       string         `json:"testName,omitempty"`
 	StopOnEntry    bool           `json:"stopOnEntry,omitempty"`
 	NoDebug        bool           `json:"noDebug,omitempty"`
 	Recursion      bool           `json:"recursion,omitempty"`
@@ -200,6 +203,24 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 	}
 	if strings.TrimSpace(args.Program) == "" {
 		return nil, server.UserError(server.ErrInvalidArgs, "launch requires a non-empty \"program\" path")
+	}
+	args.Mode = strings.TrimSpace(args.Mode)
+	args.TestName = strings.TrimSpace(args.TestName)
+	if args.Mode != "" && args.Mode != "run" && args.Mode != "test" {
+		return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("unsupported launch mode %q (want \"run\" or \"test\")", args.Mode))
+	}
+	if args.Mode == "run" && args.TestName != "" {
+		return nil, server.UserError(server.ErrInvalidArgs, "cannot specify \"testName\" when mode is \"run\"")
+	}
+	if args.TestName != "" && !strings.HasPrefix(args.TestName, "test_") {
+		return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("invalid testName %q: testName must begin with \"test_\"", args.TestName))
+	}
+	if args.Mode == "" {
+		if args.TestName != "" {
+			args.Mode = "test"
+		} else {
+			args.Mode = "run"
+		}
 	}
 
 	// Validate program path using a candidate mapper before mutating session state.
@@ -854,14 +875,24 @@ func (a *Adapter) sourceForFilename(filename string) *dap.Source {
 	}
 }
 
+func (a *Adapter) isTestMode() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.launch.Mode == "test"
+}
+
 func (a *Adapter) predeclared() starlark.StringDict {
-	return starlark.StringDict{
+	pre := starlark.StringDict{
 		"json":       starjson.Module,
 		"math":       math.Module,
 		"time":       time.Module,
 		"struct":     starlark.NewBuiltin("struct", starlarkstruct.Make),
 		"breakpoint": a.makeBreakpointBuiltin(),
 	}
+	if a.isTestMode() {
+		pre["assert"] = tester.NewAssertModule()
+	}
+	return pre
 }
 
 func (a *Adapter) fileOptions() *syntax.FileOptions {

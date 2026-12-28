@@ -6,11 +6,21 @@ export interface StarlarkDebugConfig {
   request: string;
   program?: string;
   cwd?: string;
+  mode?: "run" | "test";
+  testName?: string;
+  backend?: "skydap" | "buck2";
+  buck2Args?: string[];
   host?: string;
   port?: number;
   stopOnEntry?: boolean;
   recursion?: boolean;
   [key: string]: unknown;
+}
+
+export interface TestFunctionSpan {
+  name: string;
+  line: number; // 0-indexed line number for VS Code Range
+  hasParams: boolean;
 }
 
 const STARLARK_KEYWORDS = new Set([
@@ -235,27 +245,189 @@ function tokenizeLine(line: string): TokenSpan[] {
   return out;
 }
 
-/** Resolves default launch settings so pressing F5 on a Starlark file works without launch.json. */
+/** Returns true when a Starlark file follows skytest naming conventions. */
+export function isStarlarkTestFile(filePath: string): boolean {
+  const base = filePath.split(/[/\\]/u).pop() ?? "";
+  return base.endsWith("_test.star") || (base.startsWith("test_") && base.endsWith(".star"));
+}
+
+/**
+ * Finds top-level `def test_...(` declarations in a Starlark source file,
+ * ignoring comments, indented nested defs, and triple-quoted string literals.
+ */
+export function findTestFunctions(text: string): TestFunctionSpan[] {
+  const results: TestFunctionSpan[] = [];
+  const lines = text.split(/\r?\n/u);
+  let tripleQuote: '"""' | "'''" | undefined;
+
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx] ?? "";
+    if (tripleQuote === undefined) {
+      const match = /^def\s+(test_[A-Za-z0-9_]*)\s*\(/u.exec(line);
+      if (match?.[1] !== undefined) {
+        results.push({
+          name: match[1],
+          line: lineIdx,
+          hasParams: signatureHasParams(lines, lineIdx, match[0].length),
+        });
+      }
+    }
+    tripleQuote = advanceTripleQuoteState(line, tripleQuote);
+  }
+  return results;
+}
+
+/**
+ * Scans a `def test_...(` signature across one or more lines (skipping comments)
+ * to determine whether any parameter tokens appear before the matching `)`.
+ * Unclosed signatures conservatively return true so Debug Test is omitted.
+ */
+function signatureHasParams(
+  lines: readonly string[],
+  startLine: number,
+  openParenEndCol: number
+): boolean {
+  let depth = 1;
+  let sawParamContent = false;
+  for (let ln = startLine; ln < lines.length; ln++) {
+    const line = lines[ln] ?? "";
+    let i = ln === startLine ? openParenEndCol : 0;
+    while (i < line.length) {
+      const ch = line[i] ?? "";
+      if (ch === "#") {
+        break;
+      }
+      if (ch === " " || ch === "\t") {
+        i++;
+        continue;
+      }
+      if (ch === "(") {
+        depth++;
+        sawParamContent = true;
+        i++;
+        continue;
+      }
+      if (ch === ")") {
+        depth--;
+        if (depth === 0) {
+          return sawParamContent;
+        }
+        i++;
+        continue;
+      }
+      sawParamContent = true;
+      i++;
+    }
+  }
+  return true;
+}
+
+function advanceTripleQuoteState(
+  line: string,
+  active: '"""' | "'''" | undefined
+): '"""' | "'''" | undefined {
+  let state = active;
+  let i = 0;
+  while (i < line.length) {
+    if (state !== undefined) {
+      if (line[i] === "\\") {
+        i += 2;
+        continue;
+      }
+      if (line.startsWith(state, i)) {
+        state = undefined;
+        i += 3;
+        continue;
+      }
+      i++;
+      continue;
+    }
+
+    const ch = line[i];
+    if (ch === "#") {
+      break;
+    }
+    if (line.startsWith('"""', i)) {
+      state = '"""';
+      i += 3;
+      continue;
+    }
+    if (line.startsWith("'''", i)) {
+      state = "'''";
+      i += 3;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i++;
+      while (i < line.length) {
+        if (line[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (line[i] === quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    i++;
+  }
+  return state;
+}
+
+/** Builds CLI arguments passed to skydap based on the launch/attach configuration. */
+export function buildAdapterArgs(cfg: StarlarkDebugConfig, buck2Path: string): string[] {
+  if (cfg.request === "attach" && cfg.backend === "buck2") {
+    const args = ["--attach-buck2"];
+    if (buck2Path.trim() !== "") {
+      args.push(`--buck2=${buck2Path.trim()}`);
+    }
+    if (typeof cfg.cwd === "string" && cfg.cwd.trim() !== "") {
+      args.push(`--buck2-cwd=${cfg.cwd.trim()}`);
+    }
+    if (Array.isArray(cfg.buck2Args) && cfg.buck2Args.length > 0) {
+      // Preserve every string argument in position, including intentional empty strings.
+      const extra = cfg.buck2Args.filter((a): a is string => typeof a === "string");
+      if (extra.length > 0) {
+        args.push("--", ...extra);
+      }
+    }
+    return args;
+  }
+  return [];
+}
+
+/** Resolves default launch/attach settings so F5 works without launch.json. */
 export function resolveLaunchConfiguration(
   config: StarlarkDebugConfig,
   activeFile?: string,
   workspaceFolder?: string
 ): StarlarkDebugConfig | undefined {
+  const request = config.request || "launch";
   const resolved: StarlarkDebugConfig = {
     ...config,
     type: config.type || DEBUG_TYPE,
-    name: config.name || "Launch Starlark File",
-    request: config.request || "launch",
+    name: config.name || (request === "attach" ? "Attach to Starlark" : "Launch Starlark File"),
+    request,
   };
+
+  if ((resolved.cwd === undefined || resolved.cwd === "") && workspaceFolder !== undefined) {
+    resolved.cwd = workspaceFolder;
+  }
+
+  if (request === "attach") {
+    resolved.backend ??= "buck2";
+    return resolved;
+  }
 
   if (resolved.program === undefined || resolved.program === "") {
     if (activeFile === undefined || activeFile === "") {
       return undefined;
     }
     resolved.program = activeFile;
-  }
-  if ((resolved.cwd === undefined || resolved.cwd === "") && workspaceFolder !== undefined) {
-    resolved.cwd = workspaceFolder;
   }
   return resolved;
 }
