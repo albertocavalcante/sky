@@ -9,6 +9,12 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
+### Added
+
+- **skyls:** Go to Definition follows Bazel labels in strings, such as `:name`,
+  `//pkg:name` and the label of a source file, and loads that name the workspace
+  by its own name. It does not run Bazel or follow other repositories.
+
 ## v0.1.0-rc.3 (2026-12-28)
 
 [Download](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.3) ·
@@ -31,9 +37,6 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **skyls** shows help on hover for the keywords `def`, `if`, `for`,
   `return`, `break`, `continue`, `pass` and `load`.
-- **skyls:** Go to Definition follows Bazel labels in strings, such as `:name`,
-  `//pkg:name` and the label of a source file, and loads that name the workspace
-  by its own name. It does not run Bazel or follow other repositories.
 
 - **VS Code** can find workspace tests on request. Expand a file in
   Test Explorer to see its tests without opening an editor.
