@@ -35,6 +35,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **sky fmt** and **sky lint** read a backslash at the end of a line in files
+  with Windows line endings (`\r\n`), instead of failing with a parse error.
+
 - **skyls** inlay hints show `range` for a `range()` result instead of
   `list[int]`.
 

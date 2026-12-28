@@ -45,6 +45,7 @@ go_test(
         "blank_line_test.go",
         "brackets_test.go",
         "buck2_syntax_test.go",
+        "crlf_test.go",
         "engine_buildtools_conditional_test.go",
         "engine_buildtools_guard_test.go",
         "engine_cst_backslash_test.go",

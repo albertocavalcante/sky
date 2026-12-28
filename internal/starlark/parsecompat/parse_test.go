@@ -1,6 +1,7 @@
 package parsecompat
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -113,4 +114,87 @@ func FuzzParse(f *testing.F) {
 			}
 		})
 	})
+}
+
+// A backslash in front of the line break of Windows continues the line, and
+// nothing moves to another line or byte offset.
+func TestParseCRLFContinuations(t *testing.T) {
+	for _, src := range []string{
+		"x = 1 + \\\n    2\ny = x\n",
+		"x = a\\\n\\\n+ b\nif a:\n    \\\n    b\n",
+		"x = \"a\" + \\\n    \"\"\"c\nd\\\ne\"\"\"\n# e \\\ny = 1\n",
+		"x: [str, None] = a and \\\n    b\n",
+	} {
+		crlf := []byte(strings.ReplaceAll(src, "\n", "\r\n"))
+		original := slices.Clone(crlf)
+		got, err := Parse(build.TypeBzl, "x.bzl", crlf)
+		if err != nil {
+			t.Errorf("%q: %v", crlf, err)
+			continue
+		}
+		if !slices.Equal(crlf, original) {
+			t.Errorf("source changed to %q", crlf)
+		}
+		build.Walk(got, func(e build.Expr, _ []build.Expr) {
+			switch e := e.(type) {
+			case *build.Ident:
+				if at := e.NamePos.Byte; string(crlf[at:at+len(e.Name)]) != e.Name {
+					t.Errorf("%q: %s is at byte %d", crlf, e.Name, at)
+				}
+			case *build.StringExpr:
+				start, end := e.Span()
+				value, _, err := build.Unquote(string(crlf[start.Byte:end.Byte]))
+				if err != nil || value != e.Value || e.Token != string(crlf[start.Byte:end.Byte]) {
+					t.Errorf("%q: string %q with value %q at %d", crlf, e.Token, e.Value, start.Byte)
+				}
+			}
+		})
+	}
+}
+
+// The message about syntax that buildtools cannot read stays the same after a
+// continued line.
+func TestDiagnoseCRLFContinuations(t *testing.T) {
+	src := []byte("x = 1 + \\\r\n    2\r\ny = 5.e10\r\n")
+	_, err := Parse(build.TypeDefault, "x.star", src)
+	var unsupported *UnsupportedError
+	if err := Diagnose("x.star", src, err); !errors.As(err, &unsupported) || unsupported.Line != 3 {
+		t.Errorf("got %v", err)
+	}
+}
+
+// A "\r" alone ends no string or comment for buildtools, so what looks like a
+// continuation behind it is left alone.
+func TestJoinContinuationsKeepsSourceWithLoneCR(t *testing.T) {
+	for _, src := range []string{
+		"x = \"a\r \\\r\nb\"\r\n",
+		"# a\r b \\\r\nx=1\r\n",
+	} {
+		if got := joinContinuations([]byte(src)); string(got) != src {
+			t.Errorf("%q became %q", src, got)
+		}
+	}
+}
+
+func TestParseTypedCRLFContinuations(t *testing.T) {
+	for _, src := range []string{
+		"def f(a: [str, None]) -> \\\n  [str, None]:\n    pass\n",
+		"x: \\\n  [str, None] = 1\n",
+		"def f(a: [str, \\\n  None]):\n    pass\n",
+		"def f(a: [str, None]):\n    return cast(a) + \\\n        1\n",
+	} {
+		crlf := strings.ReplaceAll(src, "\n", "\r\n")
+		want, err := Parse(build.TypeDefault, "BUCK", []byte(src))
+		if err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
+		got, err := Parse(build.TypeDefault, "BUCK", []byte(crlf))
+		if err != nil {
+			t.Errorf("%q: %v", crlf, err)
+			continue
+		}
+		if g, w := build.FormatWithoutRewriting(got), build.FormatWithoutRewriting(want); string(g) != string(w) {
+			t.Errorf("%q: got %q, want %q", crlf, g, w)
+		}
+	}
 }

@@ -28,6 +28,7 @@ go_test(
     name = "skylint_test",
     srcs = [
         "bom_test.go",
+        "crlf_test.go",
         "dialect_safety_test.go",
         "dialect_test.go",
         "dialectfile_test.go",
