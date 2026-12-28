@@ -9,7 +9,25 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
+## v0.1.0-rc.3 (2026-12-28)
+
+[Download](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.3) ·
+[All changes](https://github.com/albertocavalcante/sky/compare/v0.1.0-rc.2...v0.1.0-rc.3)
+
 ### Added
+
+- **Debug Starlark** scripts and tests with breakpoints, stepping and variables, in
+  VS Code or any editor that speaks the Debug Adapter Protocol. The new
+  [`skydap`](https://albertocavalcante.github.io/sky/tools/skydap/), also `sky dap`,
+  can connect an editor to Buck2's own debugger too.
+
+- **skycheck and skyls** check `load()` statements across Bazel files. They report a
+  file or name that does not exist, a load that `visibility()` does not allow and files
+  that load each other in a circle. With Bzlmod, they also report some wrong uses of
+  `repo_name` and `dev_dependency` repositories.
+
+- **skycheck** finds more Bazel errors before you build, such as a rule that reads an
+  attribute it does not declare, a wrong provider field or a repeated dictionary key.
 
 - **skyls** shows help on hover for the keywords `def`, `if`, `for`,
   `return`, `break`, `continue`, `pass` and `load`.
@@ -36,8 +54,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **sky cov** opens the first file with missed lines in HTML reports. Use
   `sky test -coverage -coverage-source` to see the code beside each count.
 
-- **skydap --listen --persist** keeps serving clients, one at a time. A client
-  that drops its connection no longer ends the server.
+- **skydap --listen** serves one client over a loopback address such as
+  `127.0.0.1:4711`. Add `--persist` to keep serving clients, one at a time. Other
+  addresses need `--allow-remote-unsafe`, because connections have no password.
 
 - **skycheck** reports missing arguments, unexpected keywords and extra positional
   arguments in calls to known functions, even in code that never runs.
@@ -79,10 +98,6 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skycheck and skyls** spend less time suggesting corrections in large files
   with many undefined names.
 
-- **sky check** and **skyls** spend less time looking for load cycles in
-  repositories where many `.bzl` files load each other. In very large ones they
-  can also find cycles that they missed before.
-
 - **sky check** no longer suggests an undefined name as a spelling
   correction, even if a different function defines it.
 
@@ -91,13 +106,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **sky fmt**, **sky lint** and **skyls** read `0x1e+5` as a sum. Before, `sky fmt`
   could delete the `+`, as in `0x1e+5.5`, or parentheses that the sum needs.
 
-- **VS Code debugging** no longer logs an adapter read error after a normal session ends.
-
 - **skyrepl** stops a file that `load()` is running when you press Ctrl-C. Load
   the file again to run it from the start.
-
-- **skydap --attach-buck2** ends when Buck2 exits, instead of waiting for the
-  editor. If Buck2 failed, it shows Buck2's message and no longer reports success.
 
 - **sky help check** and **sky check --help** show the same examples and flags
   on stdout. A mistyped check flag gets a short hint on stderr.
@@ -126,6 +136,25 @@ Sky is a pre-release: commands, flags and output can still change.
   to disk before putting them in place. If a list is empty or damaged, the error names the
   file and says how to recover. `sky plugin inspect` no longer rewrites an unchanged list.
 
+- **skycheck** no longer reports valid Bazel strings with octal escapes such as `\303`,
+  or the names that `lucicfg` provides to `.star` files that start with its `#!` line.
+
+- **skytest -watch** runs test files that you add while it is running. With `-bail` and
+  `-j`, it no longer skips files before the first one that fails.
+
+- **sky fmt** keeps a comment inside brackets with the element it belongs to.
+
+- **skytest** runs the other files when one has a syntax or load error. Its JSON
+  report includes setup and teardown errors.
+
+- **Rename** in the editor respects the parameters of a `lambda`. Go to Definition
+  also works while the file has a syntax error.
+
+- **The editor:** with `dialects/copybara.pyi`, follows a `load()` path that leaves out
+  `.bara.sky`. Copy the file again if you have your own copy.
+
+- **skydoc** escapes HTML on the opening line of a code block in a docstring.
+
 - **sky test --watch** preserves scrollback and sends status to stderr. Run JSON,
   JUnit and Markdown reports without watch mode.
 
@@ -134,11 +163,10 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
-- **skydap --listen** accepts only loopback addresses such as `127.0.0.1:4711`.
-  `:4711`, `0.0.0.0` and LAN addresses now fail unless you pass
-  `--allow-remote-unsafe`. Without `--persist` or `--attach-buck2`, it also exits
-  with status 1 when the client sends a malformed first message, closes before
-  the session starts or stays silent for 30 seconds.
+- **sky fmt, sky lint and sky check** skip template files such as `*.tmpl.bzl` and
+  `*.template.star` when they search a directory. Name a file to include it.
+
+- **skycheck** reports `assert` used as a name in Bazel files. It is a reserved word.
 
 - **VS Code** shares test discovery between CodeLens and the gutter, and
   refreshes test positions after a burst of edits.
