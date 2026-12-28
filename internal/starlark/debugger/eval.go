@@ -131,9 +131,10 @@ func (a *Adapter) runProgram() {
 	a.mu.Unlock()
 	defer cancel()
 
+	testPrefix := "test_"
 	if launch.UseTestConfig {
 		var err error
-		launch, err = loadTestConfig(ctx, launch)
+		launch, testPrefix, err = loadTestConfig(ctx, launch)
 		if err != nil || a.isTerminated() {
 			if err != nil && !a.isTerminated() {
 				_ = sess.SendOutput("stderr", fmt.Sprintf("test config: %v\n", err))
@@ -211,25 +212,25 @@ func (a *Adapter) runProgram() {
 			}
 		}
 	} else if launch.Mode == "test" {
-		exitCode = a.runTestFunctions(thread, sess, globals, launch.TestName)
+		exitCode = a.runTestFunctions(thread, sess, globals, launch.TestName, testPrefix)
 	}
 
 	a.emitExitOnce(sess, exitCode)
 }
 
 // loadTestConfig runs after configurationDone, before any test files execute.
-func loadTestConfig(ctx context.Context, launch LaunchArgs) (LaunchArgs, error) {
+func loadTestConfig(ctx context.Context, launch LaunchArgs) (LaunchArgs, string, error) {
 	cwd := launch.Cwd
 	if cwd == "" {
 		var err error
 		cwd, err = os.Getwd()
 		if err != nil {
-			return launch, err
+			return launch, "", err
 		}
 	}
 	cfg, path, err := loader.DiscoverConfigContext(ctx, canonicalPath(cwd))
 	if err != nil {
-		return launch, err
+		return launch, "", err
 	}
 	launch.Stubs = skyconfig.MergeTestFiles(path, cfg.Test.Stubs, launch.Stubs)
 	launch.Preludes = skyconfig.MergeTestFiles(path, cfg.Test.Prelude, launch.Preludes)
@@ -241,12 +242,16 @@ func loadTestConfig(ctx context.Context, launch LaunchArgs) (LaunchArgs, error) 
 			file := canonicalPath(name)
 			info, err := os.Stat(file)
 			if err != nil || !info.Mode().IsRegular() {
-				return launch, fmt.Errorf("%s[%d] must name an accessible regular file: %q", files.kind, i, file)
+				return launch, "", fmt.Errorf("%s[%d] must name an accessible regular file: %q", files.kind, i, file)
 			}
 			files.paths[i] = file
 		}
 	}
-	return launch, nil
+	prefix := cfg.Test.Prefix
+	if prefix == "" {
+		prefix = "test_"
+	}
+	return launch, prefix, nil
 }
 
 type phaseFailure struct {
@@ -254,11 +259,14 @@ type phaseFailure struct {
 	err   error
 }
 
-func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session, globals starlark.StringDict, testName string) int {
+func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session, globals starlark.StringDict, testName, testPrefix string) int {
+	if testPrefix == "" {
+		testPrefix = "test_"
+	}
 	var names []string
 	if testName != "" {
-		if !strings.HasPrefix(testName, "test_") {
-			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: testName must begin with \"test_\"\n", testName))
+		if !strings.HasPrefix(testName, testPrefix) {
+			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: testName must begin with %q\n", testName, testPrefix))
 			return 1
 		}
 		val, ok := globals[testName]
@@ -273,7 +281,7 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 		names = []string{testName}
 	} else {
 		for name, val := range globals {
-			if strings.HasPrefix(name, "test_") {
+			if strings.HasPrefix(name, testPrefix) {
 				if _, ok := val.(*starlark.Function); ok {
 					names = append(names, name)
 				}
@@ -281,7 +289,7 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 		}
 		sort.Strings(names)
 		if len(names) == 0 {
-			_ = sess.SendOutput("stdout", "0 passed, 0 failed (no test_* functions found)\n")
+			_ = sess.SendOutput("stdout", fmt.Sprintf("0 passed, 0 failed (no %s* functions found)\n", testPrefix))
 			return 0
 		}
 	}

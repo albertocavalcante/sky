@@ -1443,3 +1443,58 @@ func TestDebugTestStarlarkConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestDebugTestConfigCustomPrefix(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	dir := t.TempDir()
+	writeStarFile(t, dir, "sky.toml", "[test]\nprefix = \"check_\"\n")
+	prog := writeStarFile(t, dir, "suite_test.star", "def check_one():\n    assert.eq(1, 1)\n\ndef test_ignored():\n    fail('must not run')\n")
+
+	// Whole-file discovery runs check_one and skips test_ignored.
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "useTestConfig": true, "noDebug": true})
+	c.ConfigurationDone(t)
+	code, outputs := c.DrainUntilTerminated(t)
+	var out strings.Builder
+	for _, item := range outputs {
+		out.WriteString(item.Output)
+	}
+	if code != 0 || !strings.Contains(out.String(), "PASS check_one") || strings.Contains(out.String(), "test_ignored") {
+		t.Fatalf("all tests: exit %d, output %q", code, out.String())
+	}
+	c.Disconnect(t, false)
+
+	// Single named selection honors configured prefix.
+	c2 := daptest.StartPipe(t, debugger.NewAdapter())
+	c2.Initialize(t)
+	c2.ExpectInitialized(t)
+	c2.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "testName": "check_one", "useTestConfig": true, "noDebug": true})
+	c2.ConfigurationDone(t)
+	code, outputs = c2.DrainUntilTerminated(t)
+	out.Reset()
+	for _, item := range outputs {
+		out.WriteString(item.Output)
+	}
+	if code != 0 || !strings.Contains(out.String(), "PASS check_one") {
+		t.Fatalf("named test: exit %d, output %q", code, out.String())
+	}
+	c2.Disconnect(t, false)
+
+	// Named selection violating the configured prefix fails clearly.
+	c3 := daptest.StartPipe(t, debugger.NewAdapter())
+	c3.Initialize(t)
+	c3.ExpectInitialized(t)
+	c3.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "testName": "test_ignored", "useTestConfig": true, "noDebug": true})
+	c3.ConfigurationDone(t)
+	code, outputs = c3.DrainUntilTerminated(t)
+	out.Reset()
+	for _, item := range outputs {
+		out.WriteString(item.Output)
+	}
+	if code != 1 || !strings.Contains(out.String(), `testName must begin with "check_"`) {
+		t.Fatalf("wrong prefix: exit %d, output %q", code, out.String())
+	}
+	c3.Disconnect(t, false)
+}
