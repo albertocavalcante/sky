@@ -32,9 +32,10 @@ import (
 )
 
 const (
-	mainThreadID        = 1
-	maxValueLen         = 4096
-	defaultEvalMaxSteps = 1_000_000
+	mainThreadID             = 1
+	maxValueLen              = 4096
+	defaultEvalMaxSteps      = 1_000_000
+	exceptionFilterAssertion = "assertion"
 )
 
 // LaunchArgs defines the JSON launch arguments accepted by Adapter.Launch.
@@ -69,6 +70,20 @@ type lineBreakpoint struct {
 	hitCond    hitCondOp
 	logMessage string
 	hits       int
+}
+
+type functionBreakpoint struct {
+	id         int
+	fileFilter string
+	name       string
+	condition  string
+	hitCond    hitCondOp
+	hits       int
+}
+
+type exceptionState struct {
+	id          string
+	description string
 }
 
 type rawFileBPs struct {
@@ -122,20 +137,26 @@ type Adapter struct {
 	suppressExitEvents bool
 	exitSent           bool
 
-	pauseReq atomic.Bool
-	hasBPs   atomic.Bool
-	stepping atomic.Bool
+	pauseReq         atomic.Bool
+	hasBPs           atomic.Bool
+	hasFnBPs         atomic.Bool
+	stepping         atomic.Bool
+	breakOnAssertion atomic.Bool
+	inAssertFails    atomic.Int32
 
-	stepMode    stepKind
-	stepDepth   int
-	stopReason  string
-	nextBPID    int
-	breakpoints map[string]map[int][]*lineBreakpoint // canonical server path -> line -> bps
-	rawBPs      map[string]rawFileBPs                // clientPath -> raw requested BPs for re-resolution after launch
-	stmtLines   map[string][]int                     // canonical server path -> sorted executable lines
-	canonCache  sync.Map                             // raw path -> canonical path (avoids per-statement EvalSymlinks)
-	loadedPaths []string
-	modules     map[string]*loadedModule
+	stepMode         stepKind
+	stepDepth        int
+	stopReason       string
+	nextBPID         int
+	breakpoints      map[string]map[int][]*lineBreakpoint // canonical server path -> line -> bps
+	fnBreakpoints    []*functionBreakpoint
+	rawBPs           map[string]rawFileBPs // clientPath -> raw requested BPs for re-resolution after launch
+	stmtLines        map[string][]int      // canonical server path -> sorted executable lines
+	canonCache       sync.Map              // raw path -> canonical path (avoids per-statement EvalSymlinks)
+	loadedPaths      []string
+	modules          map[string]*loadedModule
+	lastException    *exceptionState
+	pendingFnEntries map[int]*starlark.Function // single Starlark execution goroutine only
 
 	pathMapper *pathmap.Mapper
 	varHandles *handles.Map[varHandle]
@@ -156,13 +177,14 @@ type loadedModule struct {
 // NewAdapter constructs a fresh Starlark DAP handler for one debug session.
 func NewAdapter() *Adapter {
 	a := &Adapter{
-		breakpoints: make(map[string]map[int][]*lineBreakpoint),
-		rawBPs:      make(map[string]rawFileBPs),
-		stmtLines:   make(map[string][]int),
-		modules:     make(map[string]*loadedModule),
-		pathMapper:  pathmap.New(),
-		varHandles:  handles.New[varHandle](),
-		srcHandles:  handles.New[string](),
+		breakpoints:      make(map[string]map[int][]*lineBreakpoint),
+		rawBPs:           make(map[string]rawFileBPs),
+		stmtLines:        make(map[string][]int),
+		modules:          make(map[string]*loadedModule),
+		pendingFnEntries: make(map[int]*starlark.Function),
+		pathMapper:       pathmap.New(),
+		varHandles:       handles.New[varHandle](),
+		srcHandles:       handles.New[string](),
 	}
 	a.initConsole()
 	return a
@@ -182,12 +204,23 @@ func (a *Adapter) Initialize(_ context.Context, sess *server.Session, _ *dap.Ini
 	return &dap.InitializeResponse{
 		Body: dap.Capabilities{
 			SupportsConfigurationDoneRequest:      true,
+			SupportsFunctionBreakpoints:           true,
 			SupportsConditionalBreakpoints:        true,
 			SupportsHitConditionalBreakpoints:     true,
-			SupportsLogPoints:                     true,
 			SupportsEvaluateForHovers:             true,
+			SupportsExceptionInfoRequest:          true,
+			SupportsLoadedSourcesRequest:          true,
+			SupportsLogPoints:                     true,
 			SupportsTerminateRequest:              true,
 			SupportsSingleThreadExecutionRequests: true,
+			ExceptionBreakpointFilters: []dap.ExceptionBreakpointsFilter{
+				{
+					Filter:      exceptionFilterAssertion,
+					Label:       "Assertion failures",
+					Description: "Pause before unwinding when an assert.* check fails in test mode (outside assert.fails).",
+					Default:     false,
+				},
+			},
 		},
 	}, nil
 }
@@ -328,6 +361,138 @@ func (a *Adapter) SetBreakpoints(_ context.Context, _ *server.Session, req *dap.
 			Breakpoints: respBPs,
 		},
 	}, nil
+}
+
+// SetFunctionBreakpoints registers function-entry breakpoints by function name
+// (or optional "file.bzl:func_name" basename-qualified form), with optional
+// condition and hitCondition expressions.
+func (a *Adapter) SetFunctionBreakpoints(_ context.Context, _ *server.Session, req *dap.SetFunctionBreakpointsRequest) (*dap.SetFunctionBreakpointsResponse, error) {
+	requested := req.Arguments.Breakpoints
+	respBPs := make([]dap.Breakpoint, 0, len(requested))
+	valid := make([]*functionBreakpoint, 0, len(requested))
+
+	a.mu.Lock()
+	for _, fbp := range requested {
+		a.nextBPID++
+		bpID := a.nextBPID
+
+		fileFilter, name, err := parseFunctionBreakpointSpec(fbp.Name)
+		if err != nil {
+			respBPs = append(respBPs, dap.Breakpoint{
+				Id:       bpID,
+				Verified: false,
+				Message:  err.Error(),
+			})
+			continue
+		}
+		hc, hcErr := parseHitCondition(fbp.HitCondition)
+		if hcErr != nil {
+			respBPs = append(respBPs, dap.Breakpoint{
+				Id:       bpID,
+				Verified: false,
+				Message:  hcErr.Error(),
+			})
+			continue
+		}
+
+		valid = append(valid, &functionBreakpoint{
+			id:         bpID,
+			fileFilter: fileFilter,
+			name:       name,
+			condition:  strings.TrimSpace(fbp.Condition),
+			hitCond:    hc,
+		})
+		respBPs = append(respBPs, dap.Breakpoint{
+			Id:       bpID,
+			Verified: true,
+		})
+	}
+	a.fnBreakpoints = valid
+	a.hasFnBPs.Store(len(valid) > 0)
+	a.mu.Unlock()
+
+	return &dap.SetFunctionBreakpointsResponse{
+		Body: dap.SetFunctionBreakpointsResponseBody{
+			Breakpoints: respBPs,
+		},
+	}, nil
+}
+
+// SetExceptionBreakpoints enables or disables breaking on Starlark test
+// assertion failures before the failing call frame unwinds.
+func (a *Adapter) SetExceptionBreakpoints(_ context.Context, _ *server.Session, req *dap.SetExceptionBreakpointsRequest) (*dap.SetExceptionBreakpointsResponse, error) {
+	enabled := slices.Contains(req.Arguments.Filters, exceptionFilterAssertion)
+	if !enabled {
+		for _, opt := range req.Arguments.FilterOptions {
+			if opt.FilterId == exceptionFilterAssertion {
+				enabled = true
+				break
+			}
+		}
+	}
+	a.breakOnAssertion.Store(enabled)
+	return &dap.SetExceptionBreakpointsResponse{}, nil
+}
+
+// HandleRequest implements dap-go/server.FallbackHandler for additional DAP
+// commands (exceptionInfo, loadedSources).
+func (a *Adapter) HandleRequest(_ context.Context, _ *server.Session, msg dap.RequestMessage) (dap.ResponseMessage, error) {
+	switch msg.(type) {
+	case *dap.ExceptionInfoRequest:
+		a.mu.Lock()
+		active := a.activePause != nil
+		var exc exceptionState
+		hasExc := active && a.lastException != nil
+		if hasExc {
+			exc = *a.lastException
+		}
+		a.mu.Unlock()
+		if !hasExc {
+			return nil, server.SilentError(server.ErrInvalidState, "no active exception")
+		}
+		return &dap.ExceptionInfoResponse{
+			Body: dap.ExceptionInfoResponseBody{
+				ExceptionId: exc.id,
+				Description: exc.description,
+				BreakMode:   "always",
+			},
+		}, nil
+
+	case *dap.LoadedSourcesRequest:
+		a.mu.Lock()
+		paths := slices.Clone(a.loadedPaths)
+		a.mu.Unlock()
+		sources := make([]dap.Source, 0, len(paths))
+		for _, p := range paths {
+			if src := a.sourceForFilename(p); src != nil {
+				sources = append(sources, *src)
+			}
+		}
+		return &dap.LoadedSourcesResponse{
+			Body: dap.LoadedSourcesResponseBody{
+				Sources: sources,
+			},
+		}, nil
+
+	default:
+		return nil, server.MethodNotSupported(msg.GetRequest().Command)
+	}
+}
+
+func parseFunctionBreakpointSpec(raw string) (fileFilter, name string, err error) {
+	spec := strings.TrimSpace(raw)
+	if spec == "" {
+		return "", "", fmt.Errorf("function name must not be empty")
+	}
+	if idx := strings.LastIndex(spec, ":"); idx >= 0 {
+		fileFilter = strings.TrimSpace(spec[:idx])
+		name = strings.TrimSpace(spec[idx+1:])
+		if fileFilter == "" || name == "" {
+			return "", "", fmt.Errorf("invalid function breakpoint %q: want \"func\" or \"file.bzl:func\"", raw)
+		}
+		return fileFilter, name, nil
+	}
+	return "", spec, nil
 }
 
 func breakpointChanged(prev, next dap.Breakpoint) bool {
@@ -890,7 +1055,7 @@ func (a *Adapter) predeclared() starlark.StringDict {
 		"breakpoint": a.makeBreakpointBuiltin(),
 	}
 	if a.isTestMode() {
-		pre["assert"] = tester.NewAssertModule()
+		pre["assert"] = a.wrapAssertModule(tester.NewAssertModule())
 	}
 	return pre
 }

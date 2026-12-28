@@ -708,3 +708,209 @@ func TestDebugTestModeValidationAndDualFailures(t *testing.T) {
 	}
 	c3.Disconnect(t, false)
 }
+
+func TestFunctionBreakpointsAndLoadedSources(t *testing.T) {
+	dir := t.TempDir()
+	libPath := writeStarFile(t, dir, "lib.bzl", `def compute(n):
+    res = n * 10
+    return res
+`)
+	mainPath := writeStarFile(t, dir, "main.star", `load(":lib.bzl", "compute")
+
+def loop_sum(limit):
+    total = 0
+    i = 0
+    while i < limit:
+        total += i
+        i += 1
+    return total
+
+a = compute(1)
+b = compute(3)
+c = loop_sum(4)
+print(a, b, c)
+`)
+
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	initResp := c.Initialize(t)
+	if !initResp.Body.SupportsFunctionBreakpoints || !initResp.Body.SupportsLoadedSourcesRequest {
+		t.Fatalf("expected function breakpoint and loadedSources capabilities: %+v", initResp.Body)
+	}
+	c.ExpectInitialized(t)
+
+	// Set valid + invalid function breakpoints before Launch and before lib.bzl is loaded.
+	fnSeq := c.Send(t, &dap.SetFunctionBreakpointsRequest{
+		Request: dap.Request{Command: "setFunctionBreakpoints"},
+		Arguments: dap.SetFunctionBreakpointsArguments{
+			Breakpoints: []dap.FunctionBreakpoint{
+				{Name: "lib.bzl:compute", Condition: "n == 3", HitCondition: "== 1"},
+				{Name: "loop_sum"},
+				{Name: ""},
+				{Name: "bad_hit", HitCondition: "nope"},
+			},
+		},
+	})
+	fnMsg := c.ReadMessage(t)
+	fnResp, ok := fnMsg.(*dap.SetFunctionBreakpointsResponse)
+	if !ok || fnResp.RequestSeq != fnSeq || !fnResp.Success {
+		t.Fatalf("unexpected setFunctionBreakpoints response: %T %#v", fnMsg, fnMsg)
+	}
+	if len(fnResp.Body.Breakpoints) != 4 {
+		t.Fatalf("got %d function breakpoints, want 4", len(fnResp.Body.Breakpoints))
+	}
+	if !fnResp.Body.Breakpoints[0].Verified || !fnResp.Body.Breakpoints[1].Verified {
+		t.Fatalf("expected valid function breakpoints to be verified: %+v", fnResp.Body.Breakpoints)
+	}
+	if fnResp.Body.Breakpoints[2].Verified || fnResp.Body.Breakpoints[3].Verified {
+		t.Fatalf("expected invalid function breakpoints to be unverified: %+v", fnResp.Body.Breakpoints)
+	}
+
+	c.Launch(t, map[string]any{"program": mainPath})
+	c.ConfigurationDone(t)
+
+	// First stop: lib.bzl:compute(3) (compute(1) skipped by condition n == 3).
+	stopped1, _ := c.DrainUntilStopped(t)
+	if stopped1.Body.Reason != "function breakpoint" {
+		t.Fatalf("stop1 reason = %q, want %q", stopped1.Body.Reason, "function breakpoint")
+	}
+	st1 := c.StackTrace(t, 1)
+	if len(st1.Body.StackFrames) == 0 || st1.Body.StackFrames[0].Name != "compute" || st1.Body.StackFrames[0].Line != 2 {
+		t.Fatalf("unexpected stop1 stack: %+v", st1.Body.StackFrames)
+	}
+	evN := c.Evaluate(t, "n", st1.Body.StackFrames[0].Id, "watch")
+	if evN.Body.Result != "3" {
+		t.Fatalf("eval n = %q, want 3", evN.Body.Result)
+	}
+
+	// Verify loadedSources returns both main.star and lazily loaded lib.bzl.
+	lsSeq := c.Send(t, &dap.LoadedSourcesRequest{
+		Request: dap.Request{Command: "loadedSources"},
+	})
+	lsMsg := c.ReadMessage(t)
+	lsResp, ok := lsMsg.(*dap.LoadedSourcesResponse)
+	if !ok || lsResp.RequestSeq != lsSeq || !lsResp.Success {
+		t.Fatalf("unexpected loadedSources response: %T %#v", lsMsg, lsMsg)
+	}
+	var loaded []string
+	for _, s := range lsResp.Body.Sources {
+		loaded = append(loaded, filepath.Base(s.Path))
+	}
+	if !strings.Contains(strings.Join(loaded, ","), filepath.Base(mainPath)) ||
+		!strings.Contains(strings.Join(loaded, ","), filepath.Base(libPath)) {
+		t.Fatalf("loadedSources = %v, want both %s and %s", loaded, filepath.Base(mainPath), filepath.Base(libPath))
+	}
+
+	// Second stop: loop_sum(4) triggers ONCE on entry (NOT on each while iteration).
+	c.Continue(t, 1)
+	stopped2, _ := c.DrainUntilStopped(t)
+	if stopped2.Body.Reason != "function breakpoint" {
+		t.Fatalf("stop2 reason = %q, want %q", stopped2.Body.Reason, "function breakpoint")
+	}
+	st2 := c.StackTrace(t, 1)
+	if len(st2.Body.StackFrames) == 0 || st2.Body.StackFrames[0].Name != "loop_sum" || st2.Body.StackFrames[0].Line != 4 {
+		t.Fatalf("unexpected stop2 stack: %+v", st2.Body.StackFrames)
+	}
+
+	// Continue must finish cleanly without re-triggering loop_sum inside the while loop.
+	c.Continue(t, 1)
+	exitCode, outputs := c.DrainUntilTerminated(t)
+	if exitCode != 0 {
+		t.Fatalf("exitCode = %d, want 0 (outputs=%+v)", exitCode, outputs)
+	}
+	c.Disconnect(t, false)
+}
+
+func TestAssertionExceptionBreakpointsAndExceptionInfo(t *testing.T) {
+	dir := t.TempDir()
+	prog := writeStarFile(t, dir, "exc_test.star", `def test_expected_fails():
+    assert.fails(lambda: assert.eq(1, 2))
+
+def test_real_failure():
+    got = 4
+    want = 5
+    assert.eq(got, want)
+`)
+
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	initResp := c.Initialize(t)
+	if !initResp.Body.SupportsExceptionInfoRequest || len(initResp.Body.ExceptionBreakpointFilters) == 0 {
+		t.Fatalf("expected exception breakpoint capabilities: %+v", initResp.Body)
+	}
+	c.ExpectInitialized(t)
+
+	// Enable the "assertion" exception breakpoint filter.
+	excBPSeq := c.Send(t, &dap.SetExceptionBreakpointsRequest{
+		Request: dap.Request{Command: "setExceptionBreakpoints"},
+		Arguments: dap.SetExceptionBreakpointsArguments{
+			Filters: []string{"assertion"},
+		},
+	})
+	excBPMsg := c.ReadMessage(t)
+	excBPResp, ok := excBPMsg.(*dap.SetExceptionBreakpointsResponse)
+	if !ok || excBPResp.RequestSeq != excBPSeq || !excBPResp.Success {
+		t.Fatalf("unexpected setExceptionBreakpoints response: %T %#v", excBPMsg, excBPMsg)
+	}
+
+	c.Launch(t, map[string]any{"program": prog, "mode": "test"})
+	c.ConfigurationDone(t)
+
+	// test_expected_fails must NOT stop; first stop must be test_real_failure at assert.eq(got, want).
+	stopped, preStopOutputs := c.DrainUntilStopped(t)
+	if stopped.Body.Reason != "exception" {
+		t.Fatalf("stopped reason = %q, want %q", stopped.Body.Reason, "exception")
+	}
+	st := c.StackTrace(t, 1)
+	if len(st.Body.StackFrames) == 0 || st.Body.StackFrames[0].Name != "test_real_failure" || st.Body.StackFrames[0].Line != 7 {
+		t.Fatalf("unexpected exception stack: %+v", st.Body.StackFrames)
+	}
+
+	// Inspect live locals before unwinding!
+	frameID := st.Body.StackFrames[0].Id
+	if got := c.Evaluate(t, "got", frameID, "watch").Body.Result; got != "4" {
+		t.Fatalf("eval got = %q, want 4", got)
+	}
+	if want := c.Evaluate(t, "want", frameID, "watch").Body.Result; want != "5" {
+		t.Fatalf("eval want = %q, want 5", want)
+	}
+
+	// Query exceptionInfo while paused.
+	infoSeq := c.Send(t, &dap.ExceptionInfoRequest{
+		Request:   dap.Request{Command: "exceptionInfo"},
+		Arguments: dap.ExceptionInfoArguments{ThreadId: 1},
+	})
+	infoMsg := c.ReadMessage(t)
+	infoResp, ok := infoMsg.(*dap.ExceptionInfoResponse)
+	if !ok || infoResp.RequestSeq != infoSeq || !infoResp.Success {
+		t.Fatalf("unexpected exceptionInfo response: %T %#v", infoMsg, infoMsg)
+	}
+	if infoResp.Body.ExceptionId != "assert.eq" || infoResp.Body.Description == "" {
+		t.Fatalf("unexpected exceptionInfo body: %+v", infoResp.Body)
+	}
+
+	// Resume: failure still propagates normally so test_real_failure reports FAIL and exits 1.
+	c.Continue(t, 1)
+	exitCode, outputs := c.DrainUntilTerminated(t)
+	if exitCode != 1 {
+		t.Fatalf("exitCode = %d, want 1", exitCode)
+	}
+	var stdout, stderr strings.Builder
+	for _, o := range append(preStopOutputs, outputs...) {
+		switch o.Category {
+		case "stdout":
+			stdout.WriteString(o.Output)
+		case "stderr":
+			stderr.WriteString(o.Output)
+		}
+	}
+	if !strings.Contains(stdout.String(), "PASS test_expected_fails") || !strings.Contains(stderr.String(), "FAIL test_real_failure:") {
+		t.Fatalf("unexpected test outputs stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+
+	// ExceptionInfo after termination must fail cleanly.
+	staleSeq := c.Send(t, &dap.ExceptionInfoRequest{
+		Request:   dap.Request{Command: "exceptionInfo"},
+		Arguments: dap.ExceptionInfoArguments{ThreadId: 1},
+	})
+	c.ExpectErrorFor(t, staleSeq, "exceptionInfo", false)
+	c.Disconnect(t, false)
+}
