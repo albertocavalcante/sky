@@ -125,11 +125,10 @@ func (s *Server) structFieldDefinition(doc *Document, names *fileNames, word str
 	}
 
 	// Buildtools counts the BOM. The shared syntax and field spans exclude it.
-	src := withoutBOM(doc.Content)
-	bom := len(doc.Content) - len(src)
+	bom := doc.syntaxTree().bom
 	start := receiver.NamePos.Byte - bom
 	span := syntax.Span{Start: start, End: start + len(receiver.Name)}
-	for _, field := range members.At([]byte(src), span, env).Fields {
+	for _, field := range members.At(doc.memberSource(s.hostFor(doc.URI)), span, env).Fields {
 		if field.Name == word {
 			return &protocol.Location{Uri: doc.URI, Range: protocol.Range{
 				Start: lines.position(field.Span.Start + bom),

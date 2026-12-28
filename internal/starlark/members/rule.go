@@ -5,18 +5,16 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/starlark-cst-go/ast"
-	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	hir "github.com/albertocavalcante/starlark-hir-go"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
-	"github.com/albertocavalcante/sky/internal/starlark/hirhost"
 )
 
 // RuleAttributes returns the explicitly declared public keywords of a rule.
 // callee and the returned dictionary key spans use bytes in src without a BOM.
 // The available attribute constructors come from this document's host modules.
-func RuleAttributes(src []byte, callee syntax.Span, env builtins.Environment, modules []builtins.TypeDef) []Field {
+func RuleAttributes(src Source, callee syntax.Span, env builtins.Environment, modules []builtins.TypeDef) []Field {
 	factory := env.RuleFactory
 	if factory.Name == "" || factory.Module == "" {
 		return nil
@@ -25,17 +23,13 @@ func RuleAttributes(src []byte, callee syntax.Span, env builtins.Environment, mo
 	if i < 0 {
 		return nil
 	}
-	tree := parser.ParseFile(src)
-	file, ok := ast.AsFile(tree.Root())
-	if !ok {
-		return nil
-	}
-	model := hir.New(file, "", hirhost.Of(env))
+	file := src.File
+	model := src.Model()
 	sym, ok := model.SymbolAt(callee)
 	if !ok || sym.Kind != hir.SymbolGlobal {
 		return nil
 	}
-	value, ok := uniqueAssignedValue(file, model, tree.Diagnostics(), callee)
+	value, ok := uniqueAssignedValue(file, model, src.Diagnostics, callee)
 	if !ok {
 		return nil
 	}

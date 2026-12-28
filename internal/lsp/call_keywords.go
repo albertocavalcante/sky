@@ -93,13 +93,12 @@ func (s *Server) ruleKeywords(doc *Document, call *callContext, modules []builti
 	if !ok || env.RuleFactory.Name == "" || !strings.Contains(doc.Content, env.RuleFactory.Name) {
 		return nil
 	}
-	src := withoutBOM(doc.Content)
-	start := call.NameOffset - (len(doc.Content) - len(src))
+	start := call.NameOffset - doc.syntaxTree().bom
 	if start < 0 {
 		return nil
 	}
 	span := syntax.Span{Start: start, End: start + len(call.FunctionName)}
-	fields := members.RuleAttributes([]byte(src), span, env, modules)
+	fields := members.RuleAttributes(doc.memberSource(s.hostFor(doc.URI)), span, env, modules)
 	var params []builtins.Param
 	for _, field := range fields {
 		if !isValidIdentifier(field.Name) || (field.Name == "assert" && env.Syntax.ReservesAssert) {

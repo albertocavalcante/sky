@@ -18,7 +18,7 @@ func TestFieldOrigins(t *testing.T) {
 	env := builtins.Environment{Names: []string{"record"}, StructConstructor: "record"}
 	at := strings.Index(src, "tea.taste")
 	receiver := syntax.Span{Start: at, End: at + 3}
-	fields := At([]byte(src), receiver, env).Fields
+	fields := At(Read(src, hirhost.Of(env)), receiver, env).Fields
 	if len(fields) != 2 {
 		t.Fatalf("fields: %+v", fields)
 	}
@@ -36,7 +36,7 @@ func TestFieldOrigins(t *testing.T) {
 		}
 	}
 	env.Names = nil
-	if got := At([]byte(src), receiver, env).Fields; len(got) != 0 {
+	if got := At(Read(src, hirhost.Of(env)), receiver, env).Fields; len(got) != 0 {
 		t.Errorf("undeclared constructor produced %v", got)
 	}
 }
@@ -54,7 +54,7 @@ func TestLiteralMethods(t *testing.T) {
 		src := "x = " + tc.value + "\nx.member"
 		start := strings.LastIndex(src, "x.member")
 		receiver := syntax.Span{Start: start, End: start + 1}
-		got := At([]byte(src), receiver, builtins.Environment{LiteralMethods: methods})
+		got := At(Read(src, hirhost.Of(builtins.Environment{LiteralMethods: methods})), receiver, builtins.Environment{LiteralMethods: methods})
 		if len(got.Fields) != 0 || !slices.Equal(got.Methods, tc.want) {
 			t.Errorf("%s members = %+v, want methods %v", tc.value, got, tc.want)
 		}
@@ -94,7 +94,7 @@ d["|"]`, []string{"good"}},
 			start := strings.Index(tc.src, "|")
 			src := strings.Replace(tc.src, "|", "", 1)
 			// Marker follows the opening quote.
-			got := DictionaryKeys([]byte(src), start-1, hirhost.Of(builtins.Environment{}))
+			got := DictionaryKeys(Read(src, hirhost.Of(builtins.Environment{})), start-1)
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("DictionaryKeys = %q, want %q", got, tc.want)
 			}
@@ -142,7 +142,7 @@ func TestIndexedFields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			src := strings.Replace(tc.src, "|", "", 1)
 			dot := strings.LastIndex(src[:strings.Index(tc.src, "|")], ".")
-			got := IndexedFields([]byte(src), dot, env)
+			got := IndexedFields(Read(src, hirhost.Of(env)), dot, env)
 			if tc.want == "" {
 				if len(got) != 0 {
 					t.Fatalf("got %+v, want none", got)
@@ -162,7 +162,7 @@ func TestSharedFields(t *testing.T) {
 	env := builtins.Environment{Names: []string{"struct"}, StructConstructor: "struct"}
 	src := "def f(flag):\n    if flag:\n        cup = struct(taste = 1, leaves = 2)\n    else:\n        cup = struct(taste = 3, sugar = 4)\n    return cup.member\n"
 	start := strings.LastIndex(src, "cup.member")
-	got := At([]byte(src), syntax.Span{Start: start, End: start + 3}, env)
+	got := At(Read(src, hirhost.Of(env)), syntax.Span{Start: start, End: start + 3}, env)
 	a, b := strings.Index(src, "taste = 1"), strings.Index(src, "taste = 3")
 	want := SharedField{Name: "taste", Origins: [2]syntax.Span{{Start: a, End: a + 5}, {Start: b, End: b + 5}}}
 	if len(got.Fields) != 0 || len(got.SharedFields) != 1 || got.SharedFields[0] != want {
@@ -193,7 +193,7 @@ func TestSharedFieldsRejectUncertainFlow(t *testing.T) {
 	for name, src := range cases {
 		t.Run(name, func(t *testing.T) {
 			start := strings.Index(src, "x.member")
-			got := At([]byte(src), syntax.Span{Start: start, End: start + 1}, env)
+			got := At(Read(src, hirhost.Of(env)), syntax.Span{Start: start, End: start + 1}, env)
 			if len(got.SharedFields) != 0 {
 				t.Fatalf("got %+v", got)
 			}
@@ -212,7 +212,7 @@ func TestSharedFieldIntersection(t *testing.T) {
 	} {
 		src := "def f(c):\n    if c:\n        x = record(taste=1, leaves=3)\n    else:\n        x = record(" + tc.second + ")\n    x.member"
 		start := strings.LastIndex(src, "x.member")
-		got := At([]byte(src), syntax.Span{Start: start, End: start + 1}, env)
+		got := At(Read(src, hirhost.Of(env)), syntax.Span{Start: start, End: start + 1}, env)
 		var names []string
 		for _, f := range got.SharedFields {
 			names = append(names, f.Name)
@@ -228,7 +228,7 @@ func TestProviderFieldOrigins(t *testing.T) {
 	env := builtins.Environment{Names: []string{"schema"}, ProviderFactory: builtins.ProviderFactory{Name: "schema", Fields: "keys"}}
 	at := strings.LastIndex(src, "item.")
 	receiver := syntax.Span{Start: at, End: at + len("item")}
-	got := At([]byte(src), receiver, env)
+	got := At(Read(src, hirhost.Of(env)), receiver, env)
 	if len(got.ProviderFields) != 1 || len(got.Fields) != 0 {
 		t.Fatalf("unexpected members %+v", got)
 	}
@@ -237,7 +237,7 @@ func TestProviderFieldOrigins(t *testing.T) {
 		t.Errorf("unexpected field %+v", f)
 	}
 	env.ProviderFactory = builtins.ProviderFactory{}
-	if set := At([]byte(src), receiver, env); len(set.ProviderFields) != 0 {
+	if set := At(Read(src, hirhost.Of(env)), receiver, env); len(set.ProviderFields) != 0 {
 		t.Errorf("unexpected fields without capability %+v", set)
 	}
 }
@@ -247,7 +247,7 @@ func TestRuleAttributeOrigins(t *testing.T) {
 	start := strings.LastIndex(src, "candy")
 	env := builtins.Environment{Names: []string{"rule", "attr"}, RuleFactory: builtins.RuleFactory{Name: "rule", Implementation: "implementation", Attributes: "attrs", Module: "attr"}}
 	modules := []builtins.TypeDef{{Name: "attr", Methods: []builtins.Signature{{Name: "string"}}}}
-	fields := RuleAttributes([]byte(src), syntax.Span{Start: start, End: start + 5}, env, modules)
+	fields := RuleAttributes(Read(src, hirhost.Of(env)), syntax.Span{Start: start, End: start + 5}, env, modules)
 	key := strings.Index(src, "'flavor'")
 	want := Field{Name: "flavor", Span: syntax.Span{Start: key, End: key + 8}}
 	if len(fields) != 1 || fields[0] != want {

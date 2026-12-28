@@ -44,8 +44,7 @@ func (s *Server) dictionaryKeyCompletions(doc *Document, start, cursor int) []pr
 		return nil
 	}
 
-	src := withoutBOM(text)
-	keys := members.DictionaryKeys([]byte(src), start-(len(text)-len(src)), s.hostFor(doc.URI))
+	keys := members.DictionaryKeys(doc.memberSource(s.hostFor(doc.URI)), start-doc.syntaxTree().bom)
 	if len(keys) == 0 {
 		return nil
 	}

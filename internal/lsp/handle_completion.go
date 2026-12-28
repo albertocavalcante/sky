@@ -67,7 +67,7 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, s
 	var items []protocol.CompletionItem
 	modules := s.documentModules(docURI)
 	scope := sync.OnceValue(func() *completionScope {
-		return s.completionScopeAt(docURI, content, p.Position, prefix)
+		return s.completionScopeAt(doc, p.Position, prefix)
 	})
 	bound := func(name string) bool { return scope().bound(name) }
 
@@ -346,10 +346,12 @@ func (s *Server) valueMemberCompletions(doc *Document, offset int, receiver, pre
 	// Even an empty member or a keyword prefix needs a selector node.
 	head := withoutBOM(doc.Content[:start])
 	dot := len(head) - 1
-	src := make([]byte, 0, len(head)+1+len(doc.Content)-end)
-	src = append(src, head...)
-	src = append(src, '_')
-	src = append(src, doc.Content[end:]...)
+	var src members.Source
+	if host := s.hostFor(doc.URI); isValidIdentifier(doc.Content[start:end]) {
+		src = doc.memberSource(host) // any other member name would do as well
+	} else {
+		src = members.Read(head+"_"+doc.Content[end:], host)
+	}
 	var set members.Set
 	if indexed {
 		set.Fields = members.IndexedFields(src, dot, env)
@@ -438,7 +440,8 @@ func (c *completionScope) bound(name string) bool {
 // the text after the placeholder is dropped, open brackets are closed and, for
 // an unfinished block header, a body is added. It returns nil for a buffer
 // that cannot be repaired.
-func (s *Server) completionScopeAt(uri, content string, pos protocol.Position, prefix string) *completionScope {
+func (s *Server) completionScopeAt(doc *Document, pos protocol.Position, prefix string) *completionScope {
+	content := doc.Content
 	lineStart := 0
 	for range pos.Line {
 		i := strings.IndexByte(content[lineStart:], '\n')
@@ -453,16 +456,27 @@ func (s *Server) completionScopeAt(uri, content string, pos protocol.Position, p
 	if start < lineStart {
 		return nil
 	}
+	path := uriToPath(doc.URI)
+	if names, err := doc.names(path, classify(s.classifier, path).FileKind); err == nil {
+		if scope := scopeOfUse(names, content[start:], start); scope != nil {
+			return scope
+		}
+	}
+	return s.placeholderScope(path, content[:start], strings.TrimLeftFunc(content[cursor:], isIdentRune))
+}
+
+// placeholderScope resolves the scopes visible between before and after.
+func (s *Server) placeholderScope(path, before, after string) *completionScope {
+	start := len(before)
 	// Any identifier works: its scope chain, not its name, is what matters.
 	// A fixed one avoids prefixes such as "in" that parse as keywords.
 	const ident = "_"
-	head := content[:start] + ident
-	closers := missingClosers(content[:start])
+	head := before + ident
+	closers := missingClosers(before)
 	closed := head + closers
-	path := uriToPath(uri)
 	for _, candidate := range []string{
 		// The rest of the word after the cursor is not part of the prefix.
-		head + strings.TrimLeftFunc(content[cursor:], isIdentRune),
+		head + after,
 		closed,
 		closed + ": pass",          // block header
 		head + " else _" + closers, // conditional expression
@@ -479,6 +493,25 @@ func (s *Server) completionScopeAt(uri, content string, pos protocol.Position, p
 			}
 		}
 		// Text after the cursor can extend the placeholder, as in json.en|code.
+	}
+	return nil
+}
+
+// scopeOfUse returns what is visible at start when the file parses and rest
+// starts with a name that the code there only uses. A placeholder would then
+// give the same answer. A name that is bound at start would complete itself.
+func scopeOfUse(names *fileNames, rest string, start int) *completionScope {
+	word := rest[:len(rest)-len(strings.TrimLeftFunc(rest, isIdentRune))]
+	for _, i := range names.at[word] {
+		use := names.all.occs[i]
+		id, ok := use.node.(*build.Ident)
+		if !ok || id.NamePos.Byte != start {
+			continue
+		}
+		if names.declarations[id] || slices.ContainsFunc(use.scope, func(scope any) bool { return names.all.binds[scope][word] == id }) {
+			return nil
+		}
+		return &completionScope{file: names.file, start: start, chain: use.scope, binds: names.all.binds}
 	}
 	return nil
 }
