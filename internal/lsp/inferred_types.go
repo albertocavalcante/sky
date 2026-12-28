@@ -49,10 +49,42 @@ func (s *Server) typeOfName(ctx context.Context, doc *Document, at protocol.Rang
 }
 
 // declarationText writes the type of a name as Starlark does, such as
-// `x: list[int]`. A function shows its signature.
+// `x: list[int]`. A function that has a def shows its signature.
 func declarationText(name string, t types.Type) string {
-	if function, ok := t.(*types.Function); ok {
+	if function, ok := t.(*types.Function); ok && !function.Signature().Builtin && function.Signature().Name != "lambda" {
 		return strings.TrimSuffix(function.String(), " -> Unknown")
 	}
-	return name + ": " + t.String()
+	return name + ": " + simplified(t).String()
+}
+
+var someFunction = types.NewNamed(&types.Definition{ID: "function", Name: "function"})
+
+// simplified replaces the signatures in t by the word function, because the types
+// around a signature read as a part of it. Literals become their types.
+func simplified(t types.Type) types.Type {
+	switch t := types.Widen(t).(type) {
+	case *types.Function:
+		return someFunction
+	case *types.Collection:
+		return types.NewCollection(t.Kind(), simplified(t.Elem()))
+	case *types.Dict:
+		return types.NewDict(simplified(t.Key()), simplified(t.Value()))
+	case *types.Tuple:
+		if t.Variadic() {
+			return types.NewVariadicTuple(simplified(t.At(0)))
+		}
+		elems := make([]types.Type, t.Len())
+		for i := range elems {
+			elems[i] = simplified(t.At(i))
+		}
+		return types.NewTuple(elems...)
+	case *types.Union:
+		members := make([]types.Type, t.Len())
+		for i := range members {
+			members[i] = simplified(t.At(i))
+		}
+		return types.NewUnion(members...)
+	default:
+		return t
+	}
 }
