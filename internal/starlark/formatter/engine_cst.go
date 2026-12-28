@@ -480,6 +480,7 @@ type programHasher struct {
 	argumentMemo  map[argumentMemoKey]uint64
 	sorted        bool
 	marked        map[*syntax.GreenNode]bool // specific KindListExpr nodes marked with "# keep sorted"
+	sortedLists   bool                       // treat every list as one in marked
 	comments      map[string]int
 	stack         *[]uint64 // the hashes of children, first those of the outer nodes
 }
@@ -564,8 +565,9 @@ func identifier(n *syntax.GreenNode) string {
 }
 
 type argumentMemoKey struct {
-	node *syntax.GreenNode
-	at   place
+	node        *syntax.GreenNode
+	at          place
+	sortedLists bool
 }
 
 // node returns the hash of n. If n is a list of strings, at says whether they may be
@@ -578,7 +580,7 @@ func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 	if h.argumentMemo == nil {
 		return h.nodeUncached(n, at)
 	}
-	key := argumentMemoKey{node: n, at: at}
+	key := argumentMemoKey{node: n, at: at, sortedLists: h.sortedLists}
 	if hash, ok := h.argumentMemo[key]; ok {
 		return hash
 	}
@@ -591,7 +593,7 @@ func (h programHasher) nodeUncached(n *syntax.GreenNode, at place) uint64 {
 	if h.argumentOrder && n.Kind() == syntax.KindCallExpr {
 		return h.callForArgumentOrder(n, at)
 	}
-	keptList := n.Kind() == syntax.KindListExpr && h.marked[n]
+	keptList := n.Kind() == syntax.KindListExpr && (h.sortedLists || h.marked[n])
 	stringList := h.sorted && at >= argument && n.Kind() == syntax.KindListExpr && isStringList(n, at == sortedArgument)
 	dropsRepeated := keptList || stringList && at == sortedArgument
 
@@ -688,6 +690,7 @@ func (h programHasher) callForArgumentOrder(n *syntax.GreenNode, at place) uint6
 	var hash maphash.Hash
 	hash.SetSeed(h.seed)
 	maphash.WriteComparable(&hash, n.Kind())
+	h = h.forCall(n)
 	for child := range n.Children() {
 		if tok, ok := child.Token(); ok {
 			if value, ok := h.token(tok, false); ok {
@@ -701,7 +704,7 @@ func (h programHasher) callForArgumentOrder(n *syntax.GreenNode, at place) uint6
 			maphash.WriteComparable(&hash, value)
 			continue
 		}
-		if kind, _ := callArgKindKey(node); kind == "kw" {
+		if callArgKind(node) == "kw" {
 			keywords = append(keywords, value)
 		} else {
 			other = append(other, value)
@@ -749,6 +752,9 @@ func numberValue(kind syntax.Kind, text string) string {
 		}
 	} else if value, err := strconv.ParseFloat(text, 64); err == nil {
 		return strconv.FormatFloat(value, 'g', -1, 64)
+	} else if value, _, err := big.ParseFloat(text, 10, 53, big.ToNearestEven); err == nil {
+		// Too large for a float64, as .5e999.
+		return value.Text('p', 0)
 	}
 	return text
 }

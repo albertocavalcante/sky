@@ -83,13 +83,26 @@ y = [
 // The order check compares what arguments mean, not how numbers and operators
 // are written: the printer writes .5 as 0.5 and --2 as -(-2).
 func TestEnginesAcceptRespelledArguments(t *testing.T) {
-	for _, arg := range []string{".5", ".5e3", "00", "--2", "- -x", "~~x", "+-x", "not -x", "- -.5"} {
+	for _, arg := range []string{".5", ".5e3", "00", "--2", "- -x", "~~x", "+-x", "not -x", "- -.5", ".5e999"} {
 		for _, k := range propertyKinds {
 			src := []byte("y = f(1, " + arg + ")\n")
 			for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
 				if _, err := engine.Format(src, k.path, k.kind); err != nil {
 					t.Errorf("%q, %s, %s: %v", arg, k.kind, engine.Name(), err)
 				}
+			}
+		}
+	}
+}
+
+// buildifier sorts a list by a "keep sorted" comment that the guard reads
+// differently from it. The result must not depend on the run.
+func TestBuildtoolsAcceptsSortedListsInArguments(t *testing.T) {
+	const src = "f(a = [  # keep sorted\n    [\"b\", \"a\"], [\"d\", \"c\"],\n])\n"
+	for range 20 {
+		for _, k := range propertyKinds {
+			if _, err := formatter.Buildtools.Format([]byte(src), k.path, k.kind); err != nil {
+				t.Fatalf("%s: %v", k.kind, err)
 			}
 		}
 	}
