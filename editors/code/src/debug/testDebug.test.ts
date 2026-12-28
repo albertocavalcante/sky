@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
 
 const mock = vi.hoisted(() => ({
+  trusted: true,
+  remoteName: undefined as string | undefined,
   starts: [] as ((s: vscode.DebugSession) => void)[],
   ends: [] as ((s: vscode.DebugSession) => void)[],
   factories: [] as vscode.DebugAdapterTrackerFactory[],
@@ -21,8 +23,18 @@ vi.mock("vscode", () => {
     };
   }
   return {
+    env: {
+      get remoteName(): string | undefined {
+        return mock.remoteName;
+      },
+    },
     workspace: {
-      getWorkspaceFolder: (): { uri: { fsPath: string } } => ({ uri: { fsPath: "/workspace" } }),
+      get isTrusted(): boolean {
+        return mock.trusted;
+      },
+      getWorkspaceFolder: (): { uri: { fsPath: string; scheme: string } } => ({
+        uri: { scheme: "file", fsPath: "/workspace" },
+      }),
     },
     debug: {
       onDidStartDebugSession: (fn: (s: vscode.DebugSession) => void): { dispose: () => void } =>
@@ -57,6 +69,8 @@ function assertClean(): void {
   expect(mock.factories).toHaveLength(0);
 }
 beforeEach(() => {
+  mock.trusted = true;
+  mock.remoteName = undefined;
   mock.starts.length = 0;
   mock.ends.length = 0;
   mock.factories.length = 0;
@@ -71,7 +85,12 @@ describe("debugTest", () => {
       vscode.DebugConfiguration,
       unknown,
     ];
-    expect(config).toMatchObject({ mode: "test", program: uri.fsPath, testName: "test_a" });
+    expect(config).toMatchObject({
+      mode: "test",
+      program: uri.fsPath,
+      testName: "test_a",
+      useTestConfig: true,
+    });
     expect(isExpiredTestLaunch(config)).toBe(false);
     expect(options).toEqual({ testRun: run });
     mock.ends[0]?.(session({ ...config, skyTestRunToken: "other" }));
@@ -79,6 +98,24 @@ describe("debugTest", () => {
     t.onDidSendMessage?.({ type: "event", event: "exited", body: { exitCode: code } });
     t.onDidSendMessage?.({ type: "event", event: "terminated" });
     await expect(result).resolves.toBe(code);
+    assertClean();
+  });
+  it("does not start a session in an untrusted workspace", async () => {
+    mock.trusted = false;
+    mock.start.mockResolvedValueOnce(false);
+    await expect(debugTest(uri, "test_a", new AbortController().signal, run)).rejects.toThrow(
+      "Trust"
+    );
+    expect(mock.start).not.toHaveBeenCalled();
+    assertClean();
+  });
+  it("skips automatic config discovery on remote hosts", async () => {
+    mock.remoteName = "ssh-remote";
+    mock.start.mockResolvedValueOnce(false);
+    await expect(debugTest(uri, "test_a", new AbortController().signal, run)).rejects.toThrow(
+      "Could not start"
+    );
+    expect(mock.start.mock.calls[0]?.[1]).not.toHaveProperty("useTestConfig");
     assertClean();
   });
   it("rejects termination without an exit code", async () => {

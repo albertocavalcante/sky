@@ -12,6 +12,29 @@ export function isExpiredTestLaunch(config: vscode.DebugConfiguration): boolean 
   return typeof token === "string" && !activeLaunches.has(token);
 }
 
+/** Use the same test helpers from the gutter and CodeLens. */
+export function testLaunchConfiguration(
+  folder: vscode.WorkspaceFolder | undefined,
+  targetUri: vscode.Uri,
+  testName: string | undefined
+): vscode.DebugConfiguration {
+  return {
+    type: DEBUG_TYPE,
+    name:
+      testName !== undefined
+        ? `Debug ${testName} (${basename(targetUri.fsPath)})`
+        : `Debug ${basename(targetUri.fsPath)}`,
+    request: "launch",
+    mode: "test",
+    program: targetUri.fsPath,
+    testName,
+    cwd: folder?.uri.fsPath,
+    ...(folder?.uri.scheme === "file" && vscode.env.remoteName === undefined
+      ? { useTestConfig: true }
+      : {}),
+  };
+}
+
 /** Start a native test debug session and return its DAP exit code. */
 export async function debugTest(
   uri: vscode.Uri,
@@ -23,6 +46,9 @@ export async function debugTest(
     throw new Error("Test debugging cancelled");
   }
 
+  if (!vscode.workspace.isTrusted) {
+    throw new Error("Trust this workspace before debugging Starlark tests.");
+  }
   const token = randomUUID();
   const folder = vscode.workspace.getWorkspaceFolder(uri);
   return new Promise<number>((resolve, reject) => {
@@ -172,12 +198,7 @@ export async function debugTest(
         vscode.debug.startDebugging(
           folder,
           {
-            type: DEBUG_TYPE,
-            name: `Debug ${name} (${basename(uri.fsPath)})`,
-            request: "launch",
-            mode: "test",
-            program: uri.fsPath,
-            testName: name,
+            ...testLaunchConfiguration(folder, uri, name),
             cwd: folder?.uri.fsPath ?? dirname(uri.fsPath),
             skyTestRunToken: token,
           },
