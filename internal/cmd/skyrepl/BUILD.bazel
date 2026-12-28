@@ -11,6 +11,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/cli",
+        "//internal/starlark/filekind",
         "//internal/version",
         "@com_github_chzyer_readline//:readline",
         "@net_starlark_go//lib/json",
@@ -27,6 +28,7 @@ go_test(
     srcs = [
         "interrupt_test.go",
         "loader_test.go",
+        "loader_unix_test.go",
         "run_test.go",
     ],
     embed = [":skyrepl"],

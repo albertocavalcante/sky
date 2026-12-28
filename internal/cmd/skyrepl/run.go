@@ -364,7 +364,7 @@ func runCommand(file *syntax.File, thread *starlark.Thread, files *loader, globa
 	if err := files.ctx.Err(); err != nil {
 		return err
 	}
-	files.forgetFailures()
+	files.refresh()
 	return runChunk(file, thread, globals, stdout)
 }
 
