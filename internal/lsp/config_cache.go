@@ -16,7 +16,7 @@ import (
 // looked at it. It can only select rules and dialects, and a Starlark config is not
 // run. The size limit and the check for a regular file keep a hostile one from
 // blocking the server, and skyconfig limits how deeply TOML is nested.
-const maxConfigBytes = 16 << 10
+const maxConfigBytes = 256 << 10
 
 // maxConfigProblem bounds the error text shown to the user, in runes.
 const maxConfigProblem = 500

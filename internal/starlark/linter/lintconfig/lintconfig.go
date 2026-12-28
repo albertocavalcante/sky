@@ -3,11 +3,14 @@
 package lintconfig
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
@@ -27,8 +30,14 @@ type Source struct {
 // skyconfig.FindConfig selects.
 func Find(dir string) (Source, error) {
 	path, err := linter.FindConfigFile(dir)
-	if err != nil || path != "" {
-		return Source{Path: path, JSON: true}, err
+	if err != nil {
+		return Source{}, err
+	}
+	if path != "" {
+		if shadowed := Shadowed(dir); shadowed != "" {
+			return Source{}, fmt.Errorf("%s has lint bans or requirements, which %s turns off; move its settings into %s and delete it", shadowed, path, shadowed)
+		}
+		return Source{Path: path, JSON: true}, nil
 	}
 	path, err = skyconfig.FindConfig(dir)
 	return Source{Path: path}, err
@@ -55,7 +64,67 @@ func (s Source) Load(load func(path string) (*skyconfig.Config, error)) (*linter
 		Enable:           project.Lint.Enable,
 		Disable:          project.Lint.Disable,
 		WarningsAsErrors: project.Lint.WarningsAsErrors,
+		Policies:         policies(project.Lint),
 	}, nil
+}
+
+// severities are the values that skyconfig accepts for a policy.
+var severities = map[string]linter.Severity{
+	"error":   linter.SeverityError,
+	"warning": linter.SeverityWarning,
+	"info":    linter.SeverityInfo,
+	"hint":    linter.SeverityHint,
+}
+
+// policies turns the bans and requirements of a validated configuration into
+// what the linter applies.
+func policies(config skyconfig.LintConfig) []linter.Policy {
+	var out []linter.Policy
+	add := func(policy linter.Policy, severity string) {
+		policy.Severity, policy.HasSeverity = severities[severity]
+		out = append(out, policy)
+	}
+	for _, ban := range config.Bans {
+		add(linter.Policy{ID: ban.ID, Message: ban.Message, Call: ban.Call, Load: ban.Load, Symbols: ban.Symbols}, ban.Severity)
+	}
+	for _, requirement := range config.Requirements {
+		add(linter.Policy{ID: requirement.ID, Message: requirement.Message, Call: requirement.Call, Args: requirement.Args}, requirement.Severity)
+	}
+	return out
+}
+
+// Shadowed returns the unified configuration for dir if it has bans or
+// requirements, which a .skylint.json that selects the rules would silently turn
+// off. A Starlark configuration is not run to find out. A file that cannot be read
+// counts if it mentions them; other errors are left to whoever reads it for its
+// own purpose.
+func Shadowed(dir string) string {
+	path, err := skyconfig.FindConfig(dir)
+	if err != nil || path == "" {
+		return ""
+	}
+	project, err := skyconfig.LoadStaticConfig(path)
+	switch {
+	case errors.Is(err, skyconfig.ErrStarlarkConfig):
+		return ""
+	case err != nil:
+		if !MentionsPolicies(path) {
+			return ""
+		}
+	case len(project.Lint.Bans) == 0 && len(project.Lint.Requirements) == 0:
+		return ""
+	}
+	return path
+}
+
+// policyWords finds a ban or requirement in the text of either format.
+var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require)\b|["'](ban|require)["']|(?m:^\s*(ban|require)\s*=)`)
+
+// MentionsPolicies reports whether the text of a configuration names bans or
+// requirements, for a file that cannot be read without running it or at all.
+func MentionsPolicies(path string) bool {
+	data, err := filekind.ReadConfigFile(path)
+	return err == nil && policyWords.Match(data)
 }
 
 // IsConfigName reports whether a file of this name can configure skylint.

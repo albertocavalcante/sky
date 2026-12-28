@@ -47,5 +47,9 @@ func LoadTOMLConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("config %s: test.coverage.fail_under: %w", path, err)
 	}
 
+	if err := cfg.Lint.ValidatePolicies(); err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
+	}
+
 	return cfg, nil
 }

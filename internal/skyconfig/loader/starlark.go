@@ -497,6 +497,61 @@ func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 		cfg.WarningsAsErrors = bool(b)
 	}
 
+	if err := parseTables(d, "ban", func(table *starlark.Dict) error {
+		var ban skyconfig.LintBan
+		err := errors.Join(
+			parseString(table, "id", &ban.ID),
+			parseString(table, "call", &ban.Call),
+			parseString(table, "load", &ban.Load),
+			parseStringList(table, "symbols", &ban.Symbols),
+			parseString(table, "message", &ban.Message),
+			parseString(table, "severity", &ban.Severity),
+		)
+		// An empty list is a mistake that must not ban the whole module.
+		if _, found, _ := table.Get(starlark.String("symbols")); found && ban.Symbols == nil {
+			ban.Symbols = []string{}
+		}
+		cfg.Bans = append(cfg.Bans, ban)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := parseTables(d, "require", func(table *starlark.Dict) error {
+		var requirement skyconfig.LintRequirement
+		err := errors.Join(
+			parseString(table, "id", &requirement.ID),
+			parseString(table, "call", &requirement.Call),
+			parseStringList(table, "args", &requirement.Args),
+			parseString(table, "message", &requirement.Message),
+			parseString(table, "severity", &requirement.Severity),
+		)
+		cfg.Requirements = append(cfg.Requirements, requirement)
+		return err
+	}); err != nil {
+		return err
+	}
+	return cfg.ValidatePolicies()
+}
+
+// parseTables calls parse for each dict of the list at key, if there is one.
+func parseTables(d *starlark.Dict, key string, parse func(*starlark.Dict) error) error {
+	value, found, _ := d.Get(starlark.String(key))
+	if !found {
+		return nil
+	}
+	list, ok := value.(*starlark.List)
+	if !ok {
+		return fmt.Errorf("%s must be a list, got %s", key, value.Type())
+	}
+	for i := range list.Len() {
+		table, ok := list.Index(i).(*starlark.Dict)
+		if !ok {
+			return fmt.Errorf("%s[%d] must be a dict, got %s", key, i, list.Index(i).Type())
+		}
+		if err := parse(table); err != nil {
+			return fmt.Errorf("%s[%d]: %w", key, i, err)
+		}
+	}
 	return nil
 }
 

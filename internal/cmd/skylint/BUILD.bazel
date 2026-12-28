@@ -35,6 +35,7 @@ go_test(
         "discovery_failures_test.go",
         "discovery_test.go",
         "fix_unix_test.go",
+        "policy_test.go",
         "run_test.go",
         "sarif_test.go",
         "size_test.go",

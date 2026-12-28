@@ -1,0 +1,145 @@
+package skyconfig
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// LintBan forbids a call or a load. It is data: applying it runs no code.
+type LintBan struct {
+	// ID is the rule name, as namespace/name.
+	ID string `json:"id" toml:"id"`
+	// Call matches the written name of a called function, such as "genrule" or
+	// "native.*", unless the file binds that name itself.
+	Call string `json:"call" toml:"call"`
+	// Load is the module string of a load, as written.
+	Load string `json:"load" toml:"load"`
+	// Symbols limits a banned load to these names of the module.
+	Symbols []string `json:"symbols" toml:"symbols"`
+	// Message tells the reader what to do instead.
+	Message string `json:"message" toml:"message"`
+	// Severity is error, warning (the default), info or hint.
+	Severity string `json:"severity" toml:"severity"`
+}
+
+// LintRequirement says that each matching call passes some keyword arguments.
+type LintRequirement struct {
+	ID       string   `json:"id" toml:"id"`
+	Call     string   `json:"call" toml:"call"`
+	Args     []string `json:"args" toml:"args"`
+	Message  string   `json:"message" toml:"message"`
+	Severity string   `json:"severity" toml:"severity"`
+}
+
+// These checks are written out: regexp would add a quarter of a megabyte to
+// every command that reads a configuration.
+
+// isPolicyID reports whether id is namespace/name, each in lowercase letters,
+// digits, "-" and "_", from a letter to a letter or digit.
+func isPolicyID(id string) bool {
+	namespace, name, found := strings.Cut(id, "/")
+	return found && isIDPart(namespace) && isIDPart(name)
+}
+
+func isIDPart(part string) bool {
+	if part == "" || !isLower(part[0]) || strings.HasSuffix(part, "-") || strings.HasSuffix(part, "_") {
+		return false
+	}
+	return consistsOf(part, func(c byte) bool { return isLower(c) || isDigit(c) || c == '-' || c == '_' })
+}
+
+// isCallPattern reports whether call is a name or a dotted name, in which "*"
+// and "?" stand for other characters.
+func isCallPattern(call string) bool {
+	for part := range strings.SplitSeq(call, ".") {
+		if part == "" || isDigit(part[0]) {
+			return false
+		}
+		if !consistsOf(part, func(c byte) bool { return isNameByte(c) || c == '*' || c == '?' }) {
+			return false
+		}
+	}
+	return true
+}
+
+func notIdentifier(name string) bool {
+	return name == "" || isDigit(name[0]) || !consistsOf(name, isNameByte)
+}
+
+func consistsOf(s string, allowed func(byte) bool) bool {
+	for i := range len(s) {
+		if !allowed(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isLower(c byte) bool { return 'a' <= c && c <= 'z' }
+
+func isDigit(c byte) bool { return '0' <= c && c <= '9' }
+
+func isNameByte(c byte) bool { return isLower(c) || 'A' <= c && c <= 'Z' || isDigit(c) || c == '_' }
+
+// ValidatePolicies reports every ban and requirement that could not be applied
+// as written.
+func (c LintConfig) ValidatePolicies() error {
+	var problems []error
+	seen := map[string]bool{}
+	check := func(table string, index int, id, call, severity string) func(string, ...any) {
+		where := fmt.Sprintf("lint.%s[%d]", table, index)
+		if id != "" {
+			where += " (" + id + ")"
+		}
+		problem := func(format string, args ...any) {
+			problems = append(problems, fmt.Errorf("%s: "+format, append([]any{where}, args...)...))
+		}
+		switch {
+		case !isPolicyID(id):
+			problem(`id must be namespace/name in lowercase, such as "acme/no-genrule"`)
+		case seen[id]:
+			problem("another ban or requirement has this id")
+		}
+		seen[id] = true
+		switch {
+		case call == "load":
+			problem(`a load is not a call; use load = "<module>"`)
+		case call != "" && !isCallPattern(call):
+			problem(`call must be a name or a dotted name, with * as a wildcard`)
+		}
+		if severity != "" && !slices.Contains([]string{"error", "warning", "info", "hint"}, severity) {
+			problem("severity must be error, warning, info or hint")
+		}
+		return problem
+	}
+	for i, ban := range c.Bans {
+		problem := check("ban", i, ban.ID, ban.Call, ban.Severity)
+		if (ban.Call == "") == (ban.Load == "") {
+			problem("set exactly one of call and load")
+		}
+		if len(ban.Symbols) > 0 && ban.Load == "" {
+			problem("symbols needs load")
+		}
+		if ban.Symbols != nil && len(ban.Symbols) == 0 {
+			problem("symbols is empty; leave it out to ban the whole module")
+		}
+		if slices.ContainsFunc(ban.Symbols, notIdentifier) {
+			problem("symbols must be names")
+		}
+		if strings.TrimSpace(ban.Message) == "" {
+			problem("message is required: say what to do instead")
+		}
+	}
+	for i, requirement := range c.Requirements {
+		problem := check("require", i, requirement.ID, requirement.Call, requirement.Severity)
+		if requirement.Call == "" {
+			problem("call is required")
+		}
+		if len(requirement.Args) == 0 || slices.ContainsFunc(requirement.Args, notIdentifier) {
+			problem("args needs the names of the required arguments")
+		}
+	}
+	return errors.Join(problems...)
+}

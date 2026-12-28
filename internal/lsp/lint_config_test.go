@@ -72,6 +72,7 @@ func TestLintConfigMatchesCommand(t *testing.T) {
 		{"json", map[string]string{"proj/.skylint.json": jsonConfig}, "", []string{"load"}},
 		{"toml", map[string]string{"proj/sky.toml": "[lint]\ndisable = [\"module-docstring\"]\n"}, "", []string{"load", "unused-variable"}},
 		{"distant json over near toml", map[string]string{"proj/.skylint.json": jsonConfig, "proj/pkg/sky.toml": "[lint]\ndisable = [\"load\"]\n"}, "", []string{"load"}},
+		{"project ban", map[string]string{"proj/sky.toml": "[lint]\ndisable = [\"all\"]\nenable = [\"acme/no-m\"]\n[[lint.ban]]\nid = \"acme/no-m\"\nload = \":m.bzl\"\nmessage = \"Use n.bzl.\"\n"}, "", []string{"acme/no-m"}},
 		{"nearest toml", map[string]string{"proj/sky.toml": "[lint]\ndisable = [\"load\"]\n", "proj/pkg/sky.toml": ""}, "", []string{"load", "module-docstring", "unused-variable"}},
 		{"above the opened folder", map[string]string{".skylint.json": jsonConfig}, "", []string{"load"}},
 		{"environment", map[string]string{"env.toml": "[lint]\ndisable = [\"load\"]\n", "proj/sky.toml": ""}, "env.toml", []string{"module-docstring", "unused-variable"}},
@@ -392,5 +393,37 @@ func TestCartesianExpansionInEditorAndCommand(t *testing.T) {
 				t.Fatalf("editor diagnostics: %+v", got)
 			}
 		})
+	}
+}
+
+// A JSON file would turn the bans off without a word, so the editor says so, as
+// skylint does.
+func TestLintConfigShadowedPolicies(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "proj/sky.toml", "[[lint.ban]]\nid = \"acme/no-m\"\nload = \":m.bzl\"\nmessage = \"m\"\n")
+	createTestFile(t, base, "proj/.skylint.json", "{}")
+	_, problem := newBazelLintServer().lintDrivers.forDir(filepath.Join(base, "proj"))
+	if !strings.Contains(problem, "turns off") {
+		t.Errorf("problem = %q", problem)
+	}
+}
+
+// A typo must not turn the bans off either.
+func TestLintConfigShadowedBrokenPolicies(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	for text, want := range map[string]bool{
+		"[[lint.ban]]\ncal = \"genrule\"\n":       true,
+		"[[lint.ban]\n":                           true,
+		"[lint]\nban = [{ cal = \"genrule\" }]\n": true,
+		"zz = 1\n": false,
+	} {
+		base := t.TempDir()
+		createTestFile(t, base, "proj/sky.toml", text)
+		createTestFile(t, base, "proj/.skylint.json", "{}")
+		_, problem := newBazelLintServer().lintDrivers.forDir(filepath.Join(base, "proj"))
+		if got := strings.Contains(problem, "turns off"); got != want {
+			t.Errorf("%q: problem = %q", text, problem)
+		}
 	}
 }
