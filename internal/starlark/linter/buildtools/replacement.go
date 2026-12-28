@@ -171,6 +171,8 @@ func (s *fixSynthesizer) compute(repls []warn.LinterReplacement) *linter.Replace
 	if status != editReady || !s.safe(e) {
 		return nil
 	}
+	// No known rule or layout fails the next two checks. They are here in case the
+	// formatter or a rule has a bug.
 	layout := s.layoutOf(e.p, e.q)
 	if e.text != "" && !layout.safe {
 		return nil

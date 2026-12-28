@@ -82,10 +82,7 @@ func acceptFixes(content []byte, fixes []*Replacement) (accepted []*Replacement,
 			validFixes = append(validFixes, fix)
 		}
 	}
-	slices.SortFunc(validFixes, func(a, b *Replacement) int {
-		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End), strings.Compare(a.Content, b.Content),
-			cmp.Compare(a.ScopeStart, b.ScopeStart), cmp.Compare(a.ScopeEnd, b.ScopeEnd))
-	})
+	slices.SortFunc(validFixes, compareFixes)
 
 	for i, fix := range validFixes {
 		if i > 0 && sameEdit(fix, validFixes[i-1]) {
@@ -110,6 +107,11 @@ func acceptFixes(content []byte, fixes []*Replacement) (accepted []*Replacement,
 		applied++
 	}
 	return accepted, applied, skipped
+}
+
+func compareFixes(a, b *Replacement) int {
+	return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End), strings.Compare(a.Content, b.Content),
+		cmp.Compare(a.ScopeStart, b.ScopeStart), cmp.Compare(a.ScopeEnd, b.ScopeEnd))
 }
 
 func sameEdit(a, b *Replacement) bool {
@@ -154,9 +156,10 @@ func applyFix(content []byte, fix *Replacement) []byte {
 
 // FixContent re-lints each intermediate version until no edit applies. Each
 // version keeps the program (see KeepsProgram); a fix that would break it is
-// skipped. FixContent never writes the file and reports a cycle or exhausted progress budget as
-// an error, so callers can avoid publishing a partial result. A lower
-// outstanding fix count renews the budget; repeated growth cannot renew it.
+// skipped. FixContent never writes the file and reports a cycle or exhausted
+// progress budget as an error, so callers can avoid publishing a partial
+// result. A lower outstanding fix count renews the budget; repeated growth
+// cannot renew it.
 func (d *Driver) FixContent(ctx context.Context, path string, content []byte, maxPasses int) (FixResult, []Finding, error) {
 	result := FixResult{Path: path, OriginalContent: bytes.Clone(content)}
 	if maxPasses < 1 {

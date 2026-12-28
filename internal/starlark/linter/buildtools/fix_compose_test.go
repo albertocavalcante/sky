@@ -207,3 +207,48 @@ func TestFirstPlace(t *testing.T) {
 		}
 	}
 }
+
+// A fix claims all of a statement that is not formatted. In a formatted one, it
+// claims every place that its edit could have.
+func TestFixScopes(t *testing.T) {
+	for _, tc := range []struct{ name, src, want string }{
+		{"not formatted", "x = 1\nf(a  =  PACKAGE_NAME)\ny = 2\n", "f(a  =  PACKAGE_NAME)\n"},
+		{"formatted", "x = 1\nf(a = PACKAGE_NAME)\ny = 2\n", "PACKAGE_NAME"},
+		{"formatted, two places", "a = attr.label(cfg = \"data\", cc = 1)\n", "cfg = \"data\", c"},
+		{"removed statement", "load(\":a.bzl\", \"a\")\nload(\":b.bzl\", \"b\")\n\nb()\n", "load(\":a.bzl\", \"a\")\n"},
+	} {
+		for _, bom := range []string{"", "\ufeff"} {
+			src := bom + tc.src
+			findings, err := allRulesDriver(t).RunContent("a.bzl", []byte(src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, f := range findings {
+				if r := f.Replacement; r != nil {
+					got = append(got, src[r.ScopeStart:r.ScopeEnd])
+				}
+			}
+			if !slices.Equal(got, []string{tc.want}) {
+				t.Errorf("%s, byte order mark %q: scopes %q, want %q", tc.name, bom, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestSameProgram(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"x  =  1\n", "x = 1\n", true},
+		{"x = 1\n", "x = 2\n", false},
+		{"x = 1\ny = 2\n", "x = 1  # y = 2\n", false},
+		{"x = 1\n", "x = (\n", false},
+		{"x = (\n", "x = 1\n", true}, // cannot compare
+	} {
+		if got := sameProgram("a.bzl", []byte(tc.a), []byte(tc.b)); got != tc.want {
+			t.Errorf("sameProgram(%q, %q) = %t", tc.a, tc.b, got)
+		}
+	}
+}

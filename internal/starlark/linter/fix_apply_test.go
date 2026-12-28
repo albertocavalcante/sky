@@ -300,3 +300,50 @@ func TestFixContentSkipsBreakingFixes(t *testing.T) {
 		})
 	}
 }
+
+func TestKeepsProgram(t *testing.T) {
+	for _, tc := range []struct {
+		before, after string
+		want          bool
+	}{
+		{"x = 1\n", "x = 2\n", true},
+		{"load(\":a\", \"a\")\n", "", true},
+		{"x = 1\ny = 2\n", "x = 1  # y = 2\n", false},
+		{"x = 1  # why\n", "x = 1\n", false},
+		{"f(1)\n", "f(\n    1,\n,\n)\n", false}, // buildtools parses it
+		{"x: list[int] = 1\ny = 2\n", "x: list[int] = 1\n", false},
+	} {
+		if got := KeepsProgram("a.bzl", []byte(tc.before), []byte(tc.after)); got != tc.want {
+			t.Errorf("KeepsProgram(%q, %q) = %t", tc.before, tc.after, got)
+		}
+	}
+}
+
+// Fixes that break the file only together: one of them is applied, also if
+// the first two could be combined.
+func TestApplySafelyFallsBackToOneFix(t *testing.T) {
+	const src = "x = 1 \ny = 2\n"
+	got, applied, skipped := applySafely("a.bzl", []byte(src), []*Replacement{
+		{Start: 6, End: 8, Content: "; y"},
+		{Start: 4, End: 5, Content: "3 #"},
+		{Content: "load(\":b\", \"b\")\n"},
+		{Content: "load(\":a\", \"a\")\n"},
+	})
+	if string(got) != "load(\":a\", \"a\")\n"+src || applied != 1 || skipped != 3 {
+		t.Errorf("%q, %d applied, %d skipped", got, applied, skipped)
+	}
+}
+
+// The text of a fix can look like a load, or hide one.
+func TestApplySafelyCountsLoads(t *testing.T) {
+	const src = "x = \"\"\"\nload(\n\"\"\"\nload(\":a\", \"a\")\ny = 1\n"
+	at := func(old, text string) *Replacement {
+		i := strings.Index(src, old)
+		return &Replacement{Start: i, End: i + len(old), Content: text}
+	}
+	fixes := []*Replacement{at("load(\n", "text\n"), at("1", "2")}
+	got, applied, _ := applySafely("a.bzl", []byte(src), fixes)
+	if want := "x = \"\"\"\ntext\n\"\"\"\nload(\":a\", \"a\")\ny = 2\n"; string(got) != want || applied != 2 {
+		t.Errorf("%q, %d applied", got, applied)
+	}
+}

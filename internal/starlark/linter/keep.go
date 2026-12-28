@@ -2,6 +2,8 @@ package linter
 
 import (
 	"bytes"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -127,7 +129,7 @@ func applySafely(path string, content []byte, fixes []*Replacement) (result []by
 	if result, ok := applyChecked(path, content, accepted, old); ok {
 		return result, applied, total - applied
 	}
-	return applyFix(content, accepted[0]), 1, total - 1
+	return applyFix(content, slices.MinFunc(safe, compareFixes)), 1, total - 1
 }
 
 // applyChecked applies accepted fixes, and reports whether the result keeps the
@@ -141,7 +143,20 @@ func applyChecked(path string, content []byte, accepted []*Replacement, old outl
 		_, ok := fixAlone(path, content, accepted[0], old)
 		return result, ok
 	}
+	fixed, ok := outlineOf(path, result, &old)
+	if !ok || !fixed.keeps(old) {
+		return nil, false
+	}
 	loads := old.loads
+	for _, fix := range accepted {
+		loads += loadLines(fix.Content) - loadLines(string(content[fix.Start:fix.End]))
+	}
+	if fixed.loads == loads {
+		return result, true
+	}
+	// The text can mislead, so parse the result of each fix that may change the
+	// number of loads. This is slow for many fixes.
+	loads = old.loads
 	for _, fix := range accepted {
 		if bytes.Contains(content[fix.Start:fix.End], []byte("load")) || strings.Contains(fix.Content, "load") {
 			alone, ok := fixAlone(path, content, fix, old)
@@ -151,8 +166,14 @@ func applyChecked(path string, content []byte, accepted []*Replacement, old outl
 			loads += alone.loads - old.loads
 		}
 	}
-	fixed, ok := outlineOf(path, result, &old)
-	return result, ok && fixed.keeps(old) && fixed.loads >= loads
+	return result, fixed.loads >= loads
+}
+
+var loadLine = regexp.MustCompile(`(?m)^load[ \t]*\(`)
+
+// loadLines counts the lines of text that start a load statement.
+func loadLines(text string) int {
+	return len(loadLine.FindAllStringIndex(text, -1))
 }
 
 // fixAlone returns the outline after one fix, and whether the fix keeps the
