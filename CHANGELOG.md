@@ -92,6 +92,10 @@ Sky is a pre-release: commands, flags and output can still change.
 - **Markdown** in skydoc output, editor hovers and the documentation now
   labels Starlark examples as Starlark so readers get the right highlighting.
 
+- **sky plugin** saves its plugin and marketplace lists, and plugins installed from a URL,
+  to disk before putting them in place. If a list is empty or damaged, the error names the
+  file and says how to recover. `sky plugin inspect` no longer rewrites an unchanged list.
+
 - **sky test --watch** preserves scrollback and sends status to stderr. Run JSON,
   JUnit and Markdown reports without watch mode.
 

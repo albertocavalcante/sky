@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/gofrs/flock"
 )
 
@@ -448,59 +450,47 @@ func (s *Store) RemoveMarketplace(name string) (*Marketplace, error) {
 	return removed, err
 }
 
+// readJSON decodes a catalog into target; a missing file leaves it unchanged.
+// A file that is empty or does not parse is an error: starting over would drop
+// installed plugins and configured marketplaces without notice.
 func readJSON(path string, target any) error {
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
 	}
-	defer func() { _ = f.Close() }()
-	return json.NewDecoder(f).Decode(target)
+	const recovery = "restore it from a backup, or move it aside to start with an empty list"
+	if len(bytes.TrimSpace(data)) == 0 {
+		return fmt.Errorf("%s is empty; %s", path, recovery)
+	}
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(target); err != nil {
+		return fmt.Errorf("%s is not valid (%w); %s", path, err, recovery)
+	}
+	return nil
 }
 
+// writeJSON atomically replaces a catalog, flushing it before the rename.
+// The result is always a regular file with mode 0600.
 func writeJSON(path string, value any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*.json")
-	if err != nil {
-		return err
-	}
-
-	cleaned := false
-	defer func() {
-		if cleaned {
-			return
-		}
-		_ = os.Remove(tmp.Name())
-	}()
-
-	encoder := json.NewEncoder(tmp)
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(value); err != nil {
-		_ = tmp.Close()
 		return err
 	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return err
-	}
-	cleaned = true
-	return nil
+	return atomicfile.WriteExact(path, data.Bytes(), 0o600)
 }
 
 // UpdatePluginMetadata sets the version and description of an installed plugin,
 // but only if the entry is still the installation identified by installedAt.
 // It reports false (without error) when the plugin was removed or reinstalled
 // in the meantime, so a stale inspection never resurrects an old entry.
+// Nothing is written when the entry already holds these values.
 func (s *Store) UpdatePluginMetadata(name string, installedAt time.Time, version, description string) (bool, error) {
 	updated := false
 	err := s.withWriteLock(func() error {
@@ -520,6 +510,10 @@ func (s *Store) UpdatePluginMetadata(name string, installedAt time.Time, version
 			}
 			if description != "" {
 				plugins[i].Description = description
+			}
+			if plugins[i].Version == cached[i].Version && plugins[i].Description == cached[i].Description {
+				updated = true
+				return nil
 			}
 			if err := s.savePlugins(plugins); err != nil {
 				return err
