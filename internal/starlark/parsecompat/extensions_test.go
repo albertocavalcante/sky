@@ -45,10 +45,8 @@ func TestExtensionCatalogMetadata(t *testing.T) {
 	}
 }
 
-// TestParserExtensionsAreRegistered fails if either the CST parser or
-// parsecompat.Parse accepts a non-spec Starlark syntax construct that is not
-// listed in SyntaxExtensions, or if SyntaxExtensions contains an entry with no
-// parser probe here.
+// TestParserExtensionsAreRegistered checks the listed CST extension probes.
+// It cannot detect a new construct that is absent from this finite corpus.
 func TestParserExtensionsAreRegistered(t *testing.T) {
 	registered := map[cstsyntax.Extension]cstsyntax.ExtensionInfo{}
 	for _, info := range SyntaxExtensions() {
@@ -106,14 +104,6 @@ func TestParserExtensionsAreRegistered(t *testing.T) {
 				t.Errorf("CST parser accepted %q without reporting extension %v (got %+v)", p.name, p.want, uses)
 			}
 			covered[p.want] = true
-
-			// If buildtools/parsecompat also accepts this non-spec construct, it
-			// must already be registered in SyntaxExtensions (verified above).
-			if _, err := Parse(build.TypeDefault, "test.star", []byte(p.src)); err == nil {
-				if _, ok := registered[p.want]; !ok {
-					t.Errorf("parsecompat.Parse accepted unlisted extension %q", p.name)
-				}
-			}
 		})
 	}
 
@@ -121,5 +111,54 @@ func TestParserExtensionsAreRegistered(t *testing.T) {
 		if !covered[ext] {
 			t.Errorf("SyntaxExtensions entry %q (%v) is not exercised by TestParserExtensionsAreRegistered", info.Name, ext)
 		}
+	}
+}
+
+// TestKnownNonSpecSyntax uses examples independent of the CST detector. A
+// parser accepting a listed non-spec construct requires matching metadata.
+// This finite corpus does not discover new grammar on its own.
+func TestKnownNonSpecSyntax(t *testing.T) {
+	registered := map[string]bool{}
+	for _, info := range SyntaxExtensions() {
+		registered[info.Name] = true
+	}
+	for _, info := range SupplementalSyntaxExtensions() {
+		if info.Name == "" || registered[info.Name] || info.Status == "" || info.Implementations == "" || !strings.HasPrefix(info.Link, "https://") {
+			t.Errorf("invalid supplemental metadata: %+v", info)
+		}
+		registered[info.Name] = true
+	}
+	probes := []struct {
+		name      string
+		src       string
+		extension string
+	}{
+		{"line joining", "x = 1 + \\\n    2\n", "line-joining"},
+		{"type annotation", "def f(x: int):\n    pass\n", "types"},
+		{"f-string", "x = f\"{a}\"\n", "f-strings"},
+		{"positional-only parameter", "def f(a, /):\n    pass\n", "positional-only-parameters"},
+		{"tab indentation", "def f():\n\tpass\n", "tab-indentation"},
+		{"unsupported class statement", "class A:\n    pass\n", ""},
+		{"unsupported import statement", "import os\n", ""},
+	}
+	for _, p := range probes {
+		t.Run(p.name, func(t *testing.T) {
+			parsed := cstparser.ParseFile([]byte(p.src))
+			cstAccepted := true
+			for _, d := range parsed.Diagnostics() {
+				if d.Severity == cstsyntax.SeverityError {
+					cstAccepted = false
+				}
+			}
+			_, err := Parse(build.TypeDefault, "test.star", []byte(p.src))
+			for parser, accepted := range map[string]bool{"CST": cstAccepted, "parsecompat": err == nil} {
+				if p.name == "line joining" && !accepted {
+					t.Errorf("%s unexpectedly rejected line joining", parser)
+				}
+				if accepted && (p.extension == "" || !registered[p.extension]) {
+					t.Errorf("%s accepted unregistered non-spec syntax %q (extension %q)", parser, p.name, p.extension)
+				}
+			}
+		})
 	}
 }

@@ -44,7 +44,7 @@ var semanticExtensions = []SemanticExtension{
 }
 
 // SyntaxExtensions returns the canonical list of Starlark syntax extensions
-// accepted by Sky's CST parser, with status, implementations, and source links.
+// recognized by Sky's CST parser, with status, implementations, and source links.
 // The single source of truth lives in starlark-cst-go/syntax.Extensions.
 func SyntaxExtensions() []cstsyntax.ExtensionInfo {
 	return cstsyntax.Extensions()
@@ -63,4 +63,23 @@ func SemanticExtensions() []SemanticExtension {
 func FindSyntaxExtensions(src []byte) []cstsyntax.ExtensionUse {
 	parsed := cstparser.ParseFile(src)
 	return cstsyntax.FindExtensions(parsed.Root())
+}
+
+// SupplementalSyntaxExtension describes syntax not yet recognized by the CST detector.
+type SupplementalSyntaxExtension struct {
+	Name            string
+	Status          cstsyntax.ExtensionStatus
+	Implementations string
+	Link            string
+}
+
+// SupplementalSyntaxExtensions lists known non-spec syntax accepted by Sky
+// that the CST extension detector does not yet identify.
+func SupplementalSyntaxExtensions() []SupplementalSyntaxExtension {
+	return []SupplementalSyntaxExtension{{
+		Name:            "line-joining",
+		Status:          cstsyntax.ExtensionImplementationOnly,
+		Implementations: "buildtools, starlark-cst-go",
+		Link:            "https://github.com/bazelbuild/starlark/blob/c0af0ea0/spec.md#lexical-elements",
+	}}
 }
