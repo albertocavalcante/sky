@@ -7,6 +7,8 @@ go_library(
         "json_loader.go",
         "proto_loader.go",
     ],
+    # Include optional catalog files beyond the current go:embed directives.
+    # keep
     embedsrcs = glob(
         [
             "data/proto/**/*.pb",
