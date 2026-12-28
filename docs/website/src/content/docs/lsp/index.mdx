@@ -496,7 +496,8 @@ skyls indexes the Starlark files of every folder that the client lists in
 directories, and directories that it cannot read. `skyls -v` logs the latter.
 
 - `workspace/symbol` searches all folders. A file that two nested folders
-  contain is listed once. A folder opened under two spellings, such as two
+  contain is listed once. The first search reads the files, so it takes longer
+  than later ones. A folder opened under two spellings, such as two
   letter cases or a symbolic link and its target, counts as two folders.
 - A local load is resolved in the folder that holds the importing file. When folders
   are nested, the nearest one comes first, and an outer one is used for files

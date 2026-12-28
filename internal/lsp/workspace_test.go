@@ -1,8 +1,10 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,6 +16,10 @@ import (
 
 func (w *WorkspaceIndex) build(scan *workspaceScan) {
 	w.buildContext(context.Background(), scan)
+}
+
+func (w *WorkspaceIndex) Search(query string) []SymbolDef {
+	return w.search(context.Background(), query)
 }
 
 // publishFile publishes symbols that do not come from a file on disk.
@@ -1197,6 +1203,57 @@ func TestWorkspaceScanCancellation(t *testing.T) {
 	index.buildContext(ctx, index.startScan())
 	if len(index.files) != 0 {
 		t.Fatalf("cancelled scan published %d files", len(index.files))
+	}
+}
+
+// Opening a workspace must not cost the reading and parsing of all its files. A
+// file that changes after the scan shows whether the scan has read it.
+func TestWorkspaceScanReadsNoFile(t *testing.T) {
+	root := t.TempDir()
+	createTestFile(t, root, "one.bzl", "scanned = 1\n")
+	s := openFolders(t, pathToURI(root))
+	createTestFile(t, root, "one.bzl", "queried = 1\n")
+	if got := len(s.workspace.Search("scanned")); got != 0 {
+		t.Errorf("the scan read the file: %d symbols of its old text", got)
+	}
+	if got := len(s.workspace.Search("queried")); got != 1 {
+		t.Errorf("%d symbols of the text at the first search, want 1", got)
+	}
+}
+
+func TestWorkspaceSearchCancellation(t *testing.T) {
+	root := t.TempDir()
+	createTestFile(t, root, "one.bzl", "example = 1\n")
+	w := NewWorkspaceIndex(root)
+	w.build(w.startScan())
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := w.search(ctx, "example"); len(got) != 0 {
+		t.Errorf("a cancelled search read %d symbols", len(got))
+	}
+	if got := w.Search("example"); len(got) != 1 {
+		t.Errorf("the next search has %d symbols, want 1", len(got))
+	}
+}
+
+// The log names a file that exists and cannot be read, once.
+func TestWorkspaceSearchLogsUnreadableFile(t *testing.T) {
+	root := t.TempDir()
+	createTestFile(t, root, "one.bzl", "example = 1\n")
+	path := filepath.Join(root, "one.bzl")
+	must(t, os.Chmod(path, 0))
+	if _, err := os.ReadFile(path); err == nil {
+		t.Skip("this user can read every file")
+	}
+	var logs bytes.Buffer
+	w := NewWorkspaceIndex(root)
+	w.logger = log.New(&logs, "", 0)
+	w.build(w.startScan())
+	for range 2 {
+		w.Search("example")
+	}
+	if got := strings.Count(logs.String(), "workspace index error: "+path); got != 1 {
+		t.Errorf("%d log lines, want 1:\n%s", got, logs.String())
 	}
 }
 

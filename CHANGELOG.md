@@ -47,6 +47,8 @@ Sky is a pre-release: commands, flags and output can still change.
   take about 10 seconds to be noticed.
 - In the editor, lint keeps the parsed loaded files from one edit to the next and
   parses them again only after they change.
+- **skyls** no longer reads and parses the whole workspace at startup. In a large
+  workspace, the first symbol search now does that work and takes longer.
 
 ### Fixed
 

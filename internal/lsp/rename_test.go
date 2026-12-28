@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,6 +71,23 @@ func TestRenameNamesIndexedDiskImporter(t *testing.T) {
 	params, _ := json.Marshal(protocol.RenameParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}, Position: protocol.Position{Line: 0, Character: 5}, NewName: "other"})
 	if _, err := s.handleRename(context.Background(), params); err == nil || !strings.Contains(err.Error(), "use.bzl") {
 		t.Fatalf("expected refusal naming indexed importer: %v", err)
+	}
+}
+
+// The index also lists links to files outside the workspace. Rename must not
+// read those.
+func TestRenameIgnoresImporterLinkedFromOutside(t *testing.T) {
+	outside, root := t.TempDir(), t.TempDir()
+	const load = "load(\"//:defs.bzl\", local = \"macro\")\n"
+	createTestFile(t, outside, "outside.bzl", load)
+	createTestFile(t, root, "use.bzl", load)
+	if err := os.Symlink(filepath.Join(outside, "outside.bzl"), filepath.Join(root, "link.bzl")); err != nil {
+		t.Skip(err)
+	}
+	s := openFolders(t, pathToURI(root))
+	importers := s.knownRenameImporters(t.Context(), filepath.Join(root, "defs.bzl"), "macro")
+	if want := []string{filepath.Join(root, "use.bzl")}; !slices.Equal(importers, want) {
+		t.Errorf("importers = %v, want %v", importers, want)
 	}
 }
 
