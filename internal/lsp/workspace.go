@@ -580,12 +580,12 @@ func (w *WorkspaceIndex) search(ctx context.Context, query string) []SymbolDef {
 	var results []SymbolDef
 	// The files are read in groups, because an empty query seldom needs them all.
 	for group := range slices.Chunk(slices.Sorted(maps.Keys(files)), 256) {
-		readTogether(ctx, files, group)
+		contents := w.readTogether(ctx, files, group)
 		if ctx.Err() != nil {
 			return results
 		}
-		for _, path := range group {
-			for _, def := range files[path].content().symbols {
+		for _, content := range contents {
+			for _, def := range content.symbols {
 				if !strings.Contains(strings.ToLower(def.Name), query) {
 					continue
 				}
@@ -599,9 +599,20 @@ func (w *WorkspaceIndex) search(ctx context.Context, query string) []SymbolDef {
 	return results
 }
 
-// readTogether reads the files that no query has read yet, up to four at a time.
-// It returns early when the context is cancelled.
-func readTogether(ctx context.Context, files map[string]indexedFile, paths []string) {
+// readTogether returns the contents of the files, in the order of the paths. It
+// reads those that no query has read yet, up to four at a time, and returns
+// early when the context is cancelled.
+func (w *WorkspaceIndex) readTogether(ctx context.Context, files map[string]indexedFile, paths []string) []indexedContent {
+	contents := make([]indexedContent, len(paths))
+	read := func(i int) {
+		// No request handler can recover a panic of another goroutine.
+		defer func() {
+			if value := recover(); value != nil {
+				w.logger.Printf("workspace index error: %s: panic: %v", paths[i], value)
+			}
+		}()
+		contents[i] = files[paths[i]].content()
+	}
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for range min(4, runtime.GOMAXPROCS(0), len(paths)) {
@@ -611,11 +622,12 @@ func readTogether(ctx context.Context, files map[string]indexedFile, paths []str
 				if i >= len(paths) {
 					return
 				}
-				files[paths[i]].content()
+				read(i)
 			}
 		})
 	}
 	wg.Wait()
+	return contents
 }
 
 // FindDefinitionInFile reads just the requested file outside the index lock.

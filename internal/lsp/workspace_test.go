@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 )
 
 func (w *WorkspaceIndex) build(scan *workspaceScan) {
@@ -1233,6 +1234,29 @@ func TestWorkspaceSearchCancellation(t *testing.T) {
 	}
 	if got := w.Search("example"); len(got) != 1 {
 		t.Errorf("the next search has %d symbols, want 1", len(got))
+	}
+}
+
+// One file that breaks the parser must not end the server or the search.
+func TestWorkspaceSearchSurvivesPanic(t *testing.T) {
+	root := t.TempDir()
+	createTestFile(t, root, "bad.bzl", "example = 1\n")
+	createTestFile(t, root, "good.bzl", "example = 1\n")
+	var logs bytes.Buffer
+	w := NewWorkspaceIndex(root)
+	w.logger = log.New(&logs, "", 0)
+	w.classifier = classifier.ClassifierFunc(func(path string) (classifier.Classification, error) {
+		if filepath.Base(path) == "bad.bzl" {
+			panic("boom")
+		}
+		return classify(nil, path), nil
+	})
+	w.build(w.startScan())
+	if got := w.Search("example"); len(got) != 1 || filepath.Base(uriToPath(got[0].Location.Uri)) != "good.bzl" {
+		t.Errorf("symbols = %v, want the one of good.bzl", got)
+	}
+	if want := filepath.Join(root, "bad.bzl") + ": panic: boom"; !strings.Contains(logs.String(), want) {
+		t.Errorf("log %q does not have %q", logs.String(), want)
 	}
 }
 
