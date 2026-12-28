@@ -44,7 +44,7 @@ func cellBlock(s string) string {
 			breakLine("<br><br>")
 			continue
 		}
-		item := listItem.MatchString(text)
+		item := listItem().MatchString(text)
 		lead := "" // the indentation to show
 		switch {
 		case indent > 1 && (item || !inList): // one space is a slip

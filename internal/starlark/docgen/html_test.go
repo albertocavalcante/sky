@@ -2,6 +2,7 @@ package docgen
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -108,7 +109,7 @@ func liveLine(out string) string {
 		if spaces < column && !strings.HasPrefix(text, "- ") {
 			column = 0
 		}
-		if listItem.MatchString(text) && spaces-column < 4 {
+		if listItem().MatchString(text) && spaces-column < 4 {
 			column = spaces + 2
 			spaces, text = column, strings.TrimLeft(text[2:], " ")
 		}
@@ -179,5 +180,15 @@ func TestNoLiveHTMLAfterList(t *testing.T) {
 		if h != "" {
 			t.Errorf("%q: live %q in:\n%s", docstring, h, out.String())
 		}
+	}
+}
+
+// The patterns are compiled at their first use, so a broken one would not fail at start.
+func TestPatternsCompile(t *testing.T) {
+	for _, pattern := range []func() *regexp.Regexp{
+		listItem, blockStart, oneLineBlock, autolink, characterRef,
+		markup, bareLinkDef, scriptLink, sectionRegex, typedArgRegex,
+	} {
+		pattern()
 	}
 }
