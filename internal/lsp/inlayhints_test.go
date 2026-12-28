@@ -265,6 +265,9 @@ else:
 		if got.Position.Line != want.line {
 			t.Errorf("hint[%d] line = %d, want %d", i, got.Position.Line, want.line)
 		}
+		if got.Label.Value.(string) != want.label {
+			t.Errorf("hint[%d] label = %q, want %q", i, got.Label.Value, want.label)
+		}
 	}
 }
 
