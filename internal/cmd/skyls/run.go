@@ -37,9 +37,8 @@ var reserveHeap = sync.OnceFunc(func() {
 	}
 })
 
-// allocateAfterCollection allocates a block after the next garbage collection. The block
-// starts a collection itself, and the server usually answers "initialize" before the
-// first one.
+// allocateAfterCollection allocates a block after the next garbage collection. Allocating
+// it starts another one, so it waits: the server usually answers "initialize" first.
 func allocateAfterCollection(block *[]byte, size int) {
 	type cycle struct{ _ [16]byte }
 	runtime.SetFinalizer(&cycle{}, func(*cycle) { *block = make([]byte, size) })
