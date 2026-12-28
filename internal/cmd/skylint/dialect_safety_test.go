@@ -308,3 +308,14 @@ func TestNamesOfBuck2Types(t *testing.T) {
 		}
 	}
 }
+
+func TestUnusedVariableComprehensionSource(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.bzl")
+	if err := os.WriteFile(path, []byte("def f(items):\n    return [items for items in items]\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--disable=all", "--enable=unused-variable", path}, nil, &out, &stderr); code != exitOK {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), stderr.String())
+	}
+}
