@@ -9,11 +9,6 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
-### Changed
-
-- In the editor, lint keeps the parsed loaded files from one edit to the next and
-  parses them again only after they change.
-
 ### Added
 
 - **`sky.toml` and `config.sky`** set the severity of one lint rule with
@@ -39,11 +34,23 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **skyls** uses about 10% less CPU while you type, for about 10 MB more memory,
   unless you set `GOGC` or `GOMEMLIMIT`.
+- **skyls** does less work after each edit when several Bazel files are open. It
+  checks the other files only for what the edit can change.
+- **skytest** compiles a library once per run, not once for each test file that
+  loads it.
+- **`skytest --coverage`** gets faster with more workers (`-j`), not slower.
+- **`skytest --watch`** starts tests sooner after an edit of a helper that many
+  tests load. In a large project, a new test in a directory that had no tests can
+  take about 10 seconds to be noticed.
+- In the editor, lint keeps the parsed loaded files from one edit to the next and
+  parses them again only after they change.
 
 ### Fixed
 
 - **skyls** completes the variables and nested functions of the function you are
   in, and the variables of comprehensions.
+- **skyrepl:** a `load()` that failed works once you fix the file, without a
+  restart. Ctrl-C at the prompt no longer cancels the next command.
 
 ## v0.1.0-rc.3 (2026-12-28)
 
