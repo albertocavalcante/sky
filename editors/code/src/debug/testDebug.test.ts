@@ -117,7 +117,7 @@ describe("debugTest", () => {
   it("releases cancelled launches even if VS Code never settles startDebugging", async () => {
     vi.useFakeTimers();
     try {
-      mock.start.mockReturnValueOnce(new Promise<boolean>(() => {}));
+      mock.start.mockReturnValueOnce(new Promise<boolean>(() => undefined));
       const controller = new AbortController();
       const result = debugTest(uri, "test_a", controller.signal, run);
       controller.abort();
