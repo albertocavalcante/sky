@@ -288,7 +288,7 @@ Hover over `sizes` to see `dict[string, int]`, and over `size` to see `int`.
 - **Not followed yet**: loaded names, the results of your own functions without an
   annotation, and the functions that Bazel or Buck2 add, such as `depset`.
 - **A list or dict** has the type of the values that it starts with. Sky does not
-  look at what later calls add, such as `cups.append("tea")`.
+  look at what later statements add to it, such as `cups.append("tea")`.
 - **After several assignments**, a use of a local variable shows all of their types,
   and each assignment shows its own. A global shows none.
 - **A parameter** with an annotation shows its type where the function uses it.
