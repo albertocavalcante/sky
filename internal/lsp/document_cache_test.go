@@ -38,7 +38,7 @@ func TestDocumentHandlersReuseCachedTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	second, err := doc.parse(uriToPath(uri), filekind.KindStarlark)
-	if err != nil || first != second || len(doc.parsed) != 1 {
+	if err != nil || first != second || len(doc.parsed.values) != 1 {
 		t.Fatalf("handlers did not reuse parse: %v", err)
 	}
 }
@@ -138,7 +138,7 @@ func TestDocumentCacheRetainsParseErrorsPerKind(t *testing.T) {
 	doc := &Document{Content: "def broken(\n"}
 	a, err1 := doc.parse("/x.star", filekind.KindStarlark)
 	b, err2 := doc.parse("/x.star", filekind.KindStarlark)
-	if a != b || err1 == nil || err2 == nil || err1.Error() != err2.Error() || len(doc.parsed) != 1 {
+	if a != b || err1 == nil || err2 == nil || err1.Error() != err2.Error() || len(doc.parsed.values) != 1 {
 		t.Fatalf("parse errors not reused: %v %v", err1, err2)
 	}
 }

@@ -96,11 +96,11 @@ func doRename(t *testing.T, code string, line, char uint32, newName string) (*pr
 	}
 	pos := protocol.Position{Line: line, Character: char}
 	word, _ := getWordAndRangeAtPosition(code, int(line), int(char))
-	lines := newLineIndex(code)
-	target, ok := targetAt(file, lines, word, pos)
+	names, lines := indexNames(file), newLineIndex(code)
+	target, ok := targetAt(names, lines, word, pos)
 	if !ok {
 		message := "cursor is not on a binding"
-		if isKeywordLabelAt(file, lines, word, pos) {
+		if isKeywordLabelAt(names, lines, word, pos) {
 			message = "keyword argument"
 		}
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: message}
@@ -108,7 +108,7 @@ func doRename(t *testing.T, code string, line, char uint32, newName string) (*pr
 	if target.scope == nil {
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: "not defined in this file"}
 	}
-	edits, err := renameEdits(lines, file, target, newName)
+	edits, err := renameEdits(lines, names, target, newName)
 	if err != nil {
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: err.Error()}
 	}

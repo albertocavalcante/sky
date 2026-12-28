@@ -19,12 +19,13 @@ import (
 // importer or escape of this macro. It cannot cover later edits or consumers
 // outside the workspace. Any incomplete or ambiguous observation fails closed.
 // That includes a load that reaches the macro only under another repository root.
-func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, file *build.File, target symbolTarget, doc *Document) bool {
+func (s *Server) macroWorkspaceSafe(ctx context.Context, path string, names *fileNames, target symbolTarget, doc *Document) bool {
+	file := names.file
 	def, ok := target.scope.(*build.DefStmt)
 	if !ok || !namedParam(def, target.name) || strings.HasPrefix(def.Name, "_") || filepath.Ext(path) != ".bzl" {
 		return false
 	}
-	scan := scanLexical(file, func(n string) bool { return n == def.Name })
+	scan := names.scan(def.Name)
 	if scan.counts[file][def.Name] != 1 || scan.binds[file][def.Name] != def {
 		return false
 	}

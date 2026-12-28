@@ -1,0 +1,175 @@
+package lsp
+
+import (
+	"slices"
+	"sync"
+
+	"github.com/albertocavalcante/starlark-cst-go/ast"
+	"github.com/albertocavalcante/starlark-cst-go/parser"
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
+	hir "github.com/albertocavalcante/starlark-hir-go"
+	"github.com/bazel-contrib/buildtools/v10/build"
+
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/docgen"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+)
+
+// Document is one version of a text document. Its text never changes: an edit
+// makes a new Document. So the parts below are made once, when a request first
+// needs them, and every later request for this version shares them.
+//
+// Nothing that a method returns may be changed. The methods are safe for
+// concurrent use.
+type Document struct {
+	URI     string
+	Version int32
+	Content string
+
+	parsed memo[documentParseKey, *parsedFile]
+	docs   memo[documentDocsKey, documentDocs]
+	lines  lazy[*lineIndex]
+	syntax lazy[documentSyntax]
+
+	modelMu sync.Mutex
+	model   *hir.Model
+	host    hir.Host // of model
+}
+
+type documentParseKey struct {
+	path string
+	kind filekind.Kind
+}
+
+// parsedFile is the buildtools tree of a document and what its names refer to.
+type parsedFile struct {
+	file  *build.File
+	err   error
+	names lazy[*fileNames]
+}
+
+type documentDocsKey struct {
+	path  string
+	types builtins.TypeSyntax
+}
+
+type documentDocs struct {
+	module *docgen.ModuleDoc
+	err    error
+}
+
+// documentSyntax is the tree that also covers text with syntax errors. Its
+// offsets do not count a byte order mark, whose size is bom.
+type documentSyntax struct {
+	text string
+	tree parser.Tree
+	file ast.File
+	ok   bool // file is valid
+	bom  int
+}
+
+// lazy holds a value that is made by the first caller. A build that panics
+// leaves it empty, so the next caller tries again.
+type lazy[T any] struct {
+	mu    sync.Mutex
+	done  bool
+	value T
+}
+
+func (l *lazy[T]) get(build func() T) T {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.done {
+		l.value = build()
+		l.done = true
+	}
+	return l.value
+}
+
+// memo holds one value for each key, made by the first caller that asks for it.
+type memo[K comparable, V any] struct {
+	mu     sync.Mutex
+	values map[K]V
+}
+
+func (m *memo[K, V]) get(key K, build func() V) V {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if value, ok := m.values[key]; ok {
+		return value
+	}
+	value := build()
+	if m.values == nil {
+		m.values = map[K]V{}
+	}
+	m.values[key] = value
+	return value
+}
+
+func (d *Document) parsedFile(path string, kind filekind.Kind) *parsedFile {
+	return d.parsed.get(documentParseKey{path, kind}, func() *parsedFile {
+		file, err := parseStarlarkFile([]byte(d.Content), path, kind)
+		return &parsedFile{file: file, err: err}
+	})
+}
+
+// parse returns the buildtools tree. Walk it with treewalk, because build.Walk
+// writes to load statements. Path is part of the key because positions carry it.
+func (d *Document) parse(path string, kind filekind.Kind) (*build.File, error) {
+	p := d.parsedFile(path, kind)
+	return p.file, p.err
+}
+
+// names returns what the names in the tree of parse refer to.
+func (d *Document) names(path string, kind filekind.Kind) (*fileNames, error) {
+	p := d.parsedFile(path, kind)
+	if p.err != nil {
+		return nil, p.err
+	}
+	return p.names.get(func() *fileNames { return indexNames(p.file) }), nil
+}
+
+func (d *Document) lineIndex() *lineIndex {
+	return d.lines.get(func() *lineIndex { return newLineIndex(d.Content) })
+}
+
+// moduleDocs returns the documentation of every function and global.
+func (d *Document) moduleDocs(path string, types builtins.TypeSyntax) (*docgen.ModuleDoc, error) {
+	docs := d.docs.get(documentDocsKey{path, types}, func() documentDocs {
+		module, err := docgen.ExtractFile(path, []byte(d.Content), docgen.Options{IncludePrivate: true, Types: types})
+		return documentDocs{module, err}
+	})
+	return docs.module, docs.err
+}
+
+func (d *Document) syntaxTree() documentSyntax {
+	return d.syntax.get(func() documentSyntax {
+		text := withoutBOM(d.Content)
+		tree := parser.ParseFile([]byte(text))
+		file, ok := ast.AsFile(tree.Root())
+		return documentSyntax{text: text, tree: tree, file: file, ok: ok, bom: len(d.Content) - len(text)}
+	})
+}
+
+// semanticModel returns what each name means in host. A document has one host,
+// except after a change of the project's settings, so only the last is kept.
+// Offsets are those of syntaxTree.
+func (d *Document) semanticModel(host hir.Host) *hir.Model {
+	parsed := d.syntaxTree()
+	d.modelMu.Lock()
+	defer d.modelMu.Unlock()
+	if d.model == nil || !sameHost(d.host, host) {
+		model := hir.New(parsed.file, "", host)
+		// Names are resolved on first use. Do it here, so that a panic does not
+		// leave a model that knows no names.
+		model.SymbolAt(syntax.Span{})
+		d.model, d.host = model, host
+	}
+	return d.model
+}
+
+func sameHost(a, b hir.Host) bool {
+	return a.Openness == b.Openness && a.GlobalReassign == b.GlobalReassign &&
+		a.RebindGlobals == b.RebindGlobals && a.LoadBindsGlobally == b.LoadBindsGlobally &&
+		slices.Equal(a.Names, b.Names)
+}

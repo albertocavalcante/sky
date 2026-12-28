@@ -75,50 +75,6 @@ type Server struct {
 	onExit func()
 }
 
-// Document represents an open text document.
-type Document struct {
-	URI     string
-	Version int32
-	Content string
-
-	cacheMu  sync.Mutex
-	parsed   map[documentParseKey]documentParseResult
-	lineOnce sync.Once
-	lines    *lineIndex
-}
-
-type documentParseKey struct {
-	path string
-	kind filekind.Kind
-}
-type documentParseResult struct {
-	file *build.File
-	err  error
-}
-
-// parse returns an immutable tree owned by this document snapshot. Callers
-// must never edit it: walk it with treewalk, because build.Walk writes to load
-// statements. Path is part of the key because positions carry it.
-func (d *Document) parse(path string, kind filekind.Kind) (*build.File, error) {
-	d.cacheMu.Lock()
-	defer d.cacheMu.Unlock()
-	key := documentParseKey{path, kind}
-	if cached, ok := d.parsed[key]; ok {
-		return cached.file, cached.err
-	}
-	file, err := parseStarlarkFile([]byte(d.Content), path, kind)
-	if d.parsed == nil {
-		d.parsed = make(map[documentParseKey]documentParseResult)
-	}
-	d.parsed[key] = documentParseResult{file, err}
-	return file, err
-}
-
-func (d *Document) lineIndex() *lineIndex {
-	d.lineOnce.Do(func() { d.lines = newLineIndex(d.Content) })
-	return d.lines
-}
-
 // NewServerWithDialectAndLogger sets a logger for this server. A nil logger
 // uses the process default.
 func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, provider builtins.Provider, logger *log.Logger) *Server {
