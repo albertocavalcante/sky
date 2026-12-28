@@ -29,6 +29,8 @@ require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin list'
 require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin search formatter'
 require_example docs/website/src/content/docs/plugins/publishing.mdx 'sky plugin marketplace add my-org https://plugins.example.com/index.json'
 require_example README.md 'skycheck image.bzl'
+require_example README.md 'sky check image.bzl'
+require_example README.md "skyquery --output=location 'calls(image_tag, //...)'"
 require_example README.md 'skytest -v -coverage -coverprofile cov.json .'
 require_example README.md 'skycov cov.json'
 grep -Fxq '$ skycheck app/defs.bzl' "$repo/README.md"
@@ -189,6 +191,8 @@ mkdir readme
   expect_exit 2 skycheck image.bzl
   finding=$(grep -F 'image.bzl:' "$task_tmp/stdout" "$task_tmp/stderr" -h)
   grep -Fxq -- "$finding" "$repo/README.md"
+  expect_exit 2 sky check image.bzl
+  grep -Fxq -- "$finding" "$task_tmp/stdout" "$task_tmp/stderr"
   sed 's/tga/tag/' image.bzl >fixed.bzl
   mv fixed.bzl image.bzl
   expect_exit 0 skycheck image.bzl
@@ -238,9 +242,10 @@ BASH
   grep -Fq '100.0% (9/9 lines)' "$task_tmp/stdout"
   grep -Fq '100.0% (9/9 lines)' "$repo/README.md"
 
-  # After the rename, check the documented caller in a two-package workspace.
+  # Find the working caller, then rename only the definition.
   mkdir -p rename/lib rename/app
-  cp image.bzl rename/lib/image.bzl
+  extract_block '# lib/image.bzl' >rename/lib/image.bzl
+  [[ -s rename/lib/image.bzl ]]
   : >rename/MODULE.bazel
   : >rename/lib/BUILD
   : >rename/app/BUILD
@@ -251,6 +256,15 @@ BASH
   fi
   (
     cd rename
+    expect_exit 0 skycheck .
+    grep -Fxq 'Checked 5 file(s), no issues found' "$task_tmp/stdout"
+    expect_exit 0 skyquery 'loadedby("//lib:image.bzl")'
+    grep -Fxq 'app/defs.bzl' "$task_tmp/stdout"
+    expect_exit 0 skyquery --output=location 'calls(image_tag, //...)'
+    grep -Fxq 'app/defs.bzl:2: image_tag' "$task_tmp/stdout"
+    grep -Fxq 'app/defs.bzl:2: image_tag' "$repo/README.md"
+    sed 's/image_tag/image_ref/g' lib/image.bzl >lib/renamed.bzl
+    mv lib/renamed.bzl lib/image.bzl
     expect_exit 1 skycheck app/defs.bzl
     [[ $(grep -Fc 'app/defs.bzl:' "$task_tmp/stdout") -eq 1 ]]
     finding=$(grep -F '[load-missing-symbol]' "$task_tmp/stdout")

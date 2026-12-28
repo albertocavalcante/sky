@@ -11,13 +11,13 @@ exit codes with the documented results.
 
 ## README checks
 
-- Find the typo in `image.bzl`, fix it and run the first test.
+- Find the typo with both `skycheck` and `sky check`, fix it and run the first test.
 - Check that the uncovered line is the error path. Counting the test file
   brings overall coverage to 85.7%, enough for an 80% threshold.
 - Check that the 90% threshold fails despite a passing test. Append the second
   test and verify that both tests pass with all nine lines covered.
-- Reproduce the missing export in a two-package Bazel workspace. Fix the
-  caller and check the workspace again.
+- Locate a caller in a two-package Bazel workspace. Rename the function,
+  check the missing export, fix the caller and check the workspace again.
 
 ## Other examples
 
