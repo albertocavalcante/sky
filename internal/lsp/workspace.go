@@ -36,42 +36,47 @@ type WorkspaceIndex struct {
 	scanStarted                 bool
 	generation, clearGeneration uint64
 	files                       map[string]indexedFile
-	deletions                   *deletion
+	deletions, unindexed        *pathEvent
 }
 
-// A snapshot points at the empty tail at dispatch. Deletes fill that node
+// A snapshot points at the empty tail at dispatch. Events fill that node
 // and append a new empty tail. Only earlier snapshots can reach old paths,
 // so cancellation and completion need no explicit cleanup. Protected by mu.
-type deletion struct {
+type pathEvent struct {
 	path string
-	next *deletion
+	next *pathEvent
 }
 
 type indexSnapshot struct {
-	generation uint64
-	deletions  *deletion
+	generation           uint64
+	deletions, unindexed *pathEvent
 }
 
 func (w *WorkspaceIndex) snapshot() indexSnapshot {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	return indexSnapshot{generation: w.generation, deletions: w.deletions}
+	return indexSnapshot{generation: w.generation, deletions: w.deletions, unindexed: w.unindexed}
 }
 
 func (w *WorkspaceIndex) changedSince(path string, snap indexSnapshot) bool {
 	w.mu.RLock()
 	changed := w.clearGeneration > snap.generation || w.files[path].generation > snap.generation
-	end := w.deletions
+	end, writes := w.deletions, w.unindexed
 	w.mu.RUnlock()
 	if changed {
 		return true
 	}
-	// Only the tail can change. Stop before reading it so a large batch
-	// of unrelated deletions cannot stall writers during this walk.
+	// Only the tails can change. Stop before reading them so a batch
+	// of unrelated events cannot stall writers during this walk.
+	for e := snap.unindexed; e != writes; e = e.next {
+		if e.path == path {
+			return true
+		}
+	}
 	return deletedBetween(snap.deletions, end, path)
 }
 
-func deletedBetween(start, end *deletion, path string) bool {
+func deletedBetween(start, end *pathEvent, path string) bool {
 	for d := start; d != end; d = d.next {
 		if atOrBelow(d.path, path) {
 			return true
@@ -94,7 +99,7 @@ func (w *WorkspaceIndex) remove(paths ...string) {
 			dirs[path] = true
 		}
 		w.deletions.path = path
-		w.deletions.next = &deletion{}
+		w.deletions.next = &pathEvent{}
 		w.deletions = w.deletions.next
 	}
 	if len(dirs) > 0 {
@@ -150,7 +155,10 @@ type SymbolDef struct {
 
 // NewWorkspaceIndex creates a new index of the files below the roots.
 func NewWorkspaceIndex(roots ...string) *WorkspaceIndex {
-	return &WorkspaceIndex{roots: roots, logger: log.Default(), deletions: &deletion{}, files: make(map[string]indexedFile)}
+	return &WorkspaceIndex{
+		roots: roots, logger: log.Default(), files: make(map[string]indexedFile),
+		deletions: &pathEvent{}, unindexed: &pathEvent{},
+	}
 }
 
 // containing returns the roots that hold path, nearest first.
@@ -225,7 +233,8 @@ func (w *WorkspaceIndex) Clear() {
 
 	w.generation++
 	w.clearGeneration = w.generation
-	w.deletions = &deletion{}
+	w.deletions = &pathEvent{}
+	w.unindexed = &pathEvent{}
 	clear(w.files)
 }
 
@@ -315,21 +324,27 @@ func (w *WorkspaceIndex) storeRefreshed(path string, content indexedContent, sna
 	w.files[path] = indexedFile{generation: generation, content: func() indexedContent { return content }}
 }
 
-// workspacePath applies the same file policy to editor saves and disk events.
-// It returns an empty path for a file that is not indexed.
-func (w *WorkspaceIndex) workspacePath(uri string) string {
+// changedPath returns the path to publish for a save or disk write.
+// A pending load may also depend on an unindexed file. Remember its
+// change only for earlier requests, without reading config on the
+// notification thread or adding the file to workspace search.
+func (w *WorkspaceIndex) changedPath(uri string) string {
 	if !strings.HasPrefix(uri, "file://") {
 		return ""
 	}
 	path := filepath.Clean(uriToPath(uri))
-	if !w.indexable(path) {
+	if !w.visible(path) {
 		return ""
 	}
-	return path
-}
-
-func (w *WorkspaceIndex) indexable(path string) bool {
-	return index.IsStarlarkFile(filepath.Base(path)) && w.visible(path)
+	if index.IsStarlarkFile(filepath.Base(path)) {
+		return path
+	}
+	w.mu.Lock()
+	w.unindexed.path = path
+	w.unindexed.next = &pathEvent{}
+	w.unindexed = w.unindexed.next
+	w.mu.Unlock()
+	return ""
 }
 
 // An explicit load can name a project-defined source outside the scan's
@@ -371,7 +386,7 @@ func (s *Server) indexSavedDocument(uri, content string) {
 	if w == nil {
 		return
 	}
-	if path := w.workspacePath(uri); path != "" {
+	if path := w.changedPath(uri); path != "" {
 		w.publish(path, sync.OnceValue(func() indexedContent {
 			return indexedContent{symbols: w.fileSymbols(path, content)}
 		}), nil)
@@ -474,7 +489,7 @@ func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
 	for _, change := range slices.Compact(p.Changes) {
 		switch change.Type {
 		case changed:
-			if path := w.workspacePath(change.URI); path != "" {
+			if path := w.changedPath(change.URI); path != "" {
 				w.remove(removed...)
 				removed = nil
 				w.publish(path, w.diskSymbols(path), nil)

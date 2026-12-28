@@ -575,3 +575,51 @@ func TestDefinedDialectClosedLibrary(t *testing.T) {
 	want(1, 1, lib, 0)
 	checkLoadedCall(t, s, main, src, "run(restored)", 0)
 }
+
+func TestDefinedDialectPendingLibrary(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	root := t.TempDir()
+	createTestFile(t, root, "sky.toml", "[dialect]\ndefinitions = [\"lib.pyi\"]\n")
+	createTestFile(t, root, "lib.pyi", `dialect(name = "library", files = ["*.lib"])`)
+	createTestFile(t, root, "tools.lib", "def run(name): pass\n")
+	s, _ := projectServer(t)
+	s.rootURI = pathToURI(root)
+	s.ensureWorkspace()
+	uri := pathToURI(filepath.Join(root, "main.star"))
+	lib := pathToURI(filepath.Join(root, "tools.lib"))
+	openDoc(s, uri, "load(\"tools.lib\", \"run\")\nrun()\n")
+
+	for method, column := range map[string]int{"textDocument/definition": 1, "textDocument/signatureHelp": 4} {
+		for _, event := range []string{"change", "save", "unrelated"} {
+			params, err := json.Marshal(map[string]any{
+				"textDocument": map[string]any{"uri": uri},
+				"position":     map[string]any{"line": 1, "character": column},
+			})
+			must(t, err)
+			req := &Request{Method: method, ID: rawID(1), Params: params}
+			s.PrepareRequest(req)
+			if event == "save" {
+				openDoc(s, lib, "def run(new): pass\n")
+				doc := map[string]any{"textDocument": map[string]any{"uri": lib}}
+				callLSP(t, s, "textDocument/didSave", doc)
+				callLSP(t, s, "textDocument/didClose", doc)
+			} else {
+				target := lib
+				if event == "unrelated" {
+					target = pathToURI(filepath.Join(root, "other.lib"))
+				}
+				callLSP(t, s, "workspace/didChangeWatchedFiles", map[string]any{
+					"changes": []map[string]any{{"uri": target, "type": 2}},
+				})
+			}
+			got, err := s.Handle(t.Context(), req)
+			if event == "unrelated" {
+				if err != nil || got == nil {
+					t.Errorf("%s after unrelated edit = %v, %v", method, got, err)
+				}
+			} else if e, ok := err.(*ResponseError); !ok || e.Code != CodeContentModified || got != nil {
+				t.Errorf("%s after %s = %v, %v, want ContentModified", method, event, got, err)
+			}
+		}
+	}
+}
