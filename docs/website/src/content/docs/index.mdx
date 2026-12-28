@@ -17,10 +17,11 @@ import ToolIndex from '../../components/ToolIndex.astro';
 
 ## A first run
 
-[Download Sky](/sky/getting-started/installation/) for macOS, Linux or Windows.
-Then [save the two quick start files](/sky/getting-started/quick-start/) in
-the same folder. One command tests how a greeting works with a name and
-without one. In PowerShell, use `.\sky.exe` in place of `./sky`.
+Test a greeting with a name and with an empty string.
+
+1. [Download Sky](/sky/getting-started/installation/) for macOS, Linux or Windows.
+2. [Save the two example files](/sky/getting-started/quick-start/) beside the executable.
+3. Run both tests from that folder.
 
 ```bash
 ./sky test --prelude=hello.star hello_test.star
@@ -33,15 +34,18 @@ PASS  test_greet
 PASS  test_greet_empty
 ```
 
-Sky is [pre-release software](/sky/reference/releases/). Commands, output,
-settings and Go APIs can change without notice.
+Sky is [pre-release software](/sky/reference/releases/). Breaking changes can come without notice.
 
 ## The tools
 
-The download includes several tools in one executable. For example,
-`./sky fmt` runs the formatter. The links below use the
-[separate tools’ names](/sky/getting-started/installation/#separate-tools), such as `skyfmt`.
+The same formatter has two command names.
+
+- Single download — `./sky fmt`
+- [Separate tools](/sky/getting-started/installation/#separate-tools) — `skyfmt`
+
+The guides below use the separate tool names.
 
 <ToolIndex />
 
 [How Sky works with your application](/sky/getting-started/introduction/#what-does-the-application-add)
+· [Sky on GitHub](https://github.com/albertocavalcante/sky)

@@ -8,7 +8,7 @@ function that falls back to “World”, then test both cases.
 
 Use the [single executable](/sky/getting-started/installation/). Stay in the
 folder where you saw `[0, 1, 4, 9, 16]`. Save both files below beside `sky`.
-In PowerShell, replace `./sky` with `.\sky.exe` in each command.
+Use the same commands in Bash, Zsh or PowerShell.
 
 ## Run the greeting
 
@@ -44,9 +44,11 @@ Neither command changes the file.
 ./sky lint hello.star
 ```
 
-If both commands return to the prompt without printing anything, the file
-passed both checks. If formatting differs, run `./sky fmt -d hello.star`
-to preview the changes and `./sky fmt -w hello.star` to apply them.
+If both commands are silent, the file passed both checks.
+
+If the formatter prints `hello.star`, run `./sky fmt -d hello.star` to preview
+the changes. Lines can look identical when only the line endings differ.
+Run `./sky fmt -w hello.star` to apply the changes, then repeat both checks.
 
 ## Test both inputs
 
