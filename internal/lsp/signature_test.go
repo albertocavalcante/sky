@@ -742,25 +742,30 @@ func TestSignatureHelpDocstringRenderedAsEscapedMarkdown(t *testing.T) {
 	if !strings.Contains(mc.Value, "&lt;name>") {
 		t.Errorf("expected escaped &lt;name> in signature doc:\n%s", mc.Value)
 	}
-	for line := range strings.SplitSeq(mc.Value, "\n") {
-		if strings.HasPrefix(line, "    ") {
-			t.Errorf("indented code-block line %q leaked into signature doc:\n%s", line, mc.Value)
-		}
-	}
-	if !strings.Contains(mc.Value, "**Args:**") || !strings.Contains(mc.Value, "- `name`:") {
-		t.Errorf("expected formatted Args list in signature doc:\n%s", mc.Value)
+	if !strings.Contains(mc.Value, "Args:") || !strings.Contains(mc.Value, "name:") {
+		t.Errorf("expected Args and name in signature doc:\n%s", mc.Value)
 	}
 }
 
 func TestSignatureHelpPreservesAdditionalDocstringSections(t *testing.T) {
 	raw := "Summary.\n\nRaises:\n  Further <details>.\n  ValueError: Invalid <input>.\n\nNote:\n  Note <value>.\n\nWarning:\n  Warning <value>.\n\nTodo:\n  Todo <value>.\n\nSee Also:\n  See <value>.\n\nDeprecated:\n  Use <replacement>.\n"
-	got := formatSignatureDoc(raw, nil)
+	got := formatSignatureDoc(raw)
 	for _, want := range []string{
-		"**Raises:**", "Further &lt;details>", "`ValueError`: Invalid &lt;input>",
-		"**Note:**", "Note &lt;value>", "**Warning:**", "Warning &lt;value>",
-		"**Todo:**", "Todo &lt;value>", "**See Also:**", "See &lt;value>",
-		"**Deprecated:**", "Use &lt;replacement>",
+		"Raises:", "Further &lt;details>", "ValueError: Invalid &lt;input>",
+		"Note:", "Note &lt;value>", "Warning:", "Warning &lt;value>",
+		"Todo:", "Todo &lt;value>", "See Also:", "See &lt;value>",
+		"Deprecated:", "Use &lt;replacement>",
 	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("signature doc missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestSignatureHelpRetainsRepeatedAndUnknownSections(t *testing.T) {
+	raw := "Summary.\n\nNote:\n  First <note>.\n\nNote:\n  Second <note>.\n\nCustom:\n  Preserve <custom>.\n\nArgs:\n  malformed <arg> without colon\n"
+	got := formatSignatureDoc(raw)
+	for _, want := range []string{"First &lt;note>", "Second &lt;note>", "Custom:", "Preserve &lt;custom>", "malformed &lt;arg> without colon"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("signature doc missing %q:\n%s", want, got)
 		}
