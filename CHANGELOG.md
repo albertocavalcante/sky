@@ -46,6 +46,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **Completion** suggests the fields shared by both structs when an
   `if` and `else` assign them to the same local variable.
 
+- **sky check --format=rich** underlines source ranges and shows both locations
+  of a repeated dictionary key.
+
 - **sky check --json** includes known end positions, related keys and spelling
   suggestions for review.
 

@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/albertocavalcante/sky/internal/cli"
+	"github.com/albertocavalcante/sky/internal/cli/diagnostic"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -64,7 +65,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs := flag.NewFlagSet("skycheck", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.BoolVar(&jsonFlag, "json", false, "output diagnostics as JSON")
-	fs.StringVar(&formatFlag, "format", "", "output format: text, json, sarif")
+	fs.StringVar(&formatFlag, "format", "", "output format: text, rich, json, sarif")
+	var richOptions diagnostic.Options
+	richOptions.Bind(fs)
 	fs.StringVar(&sarifRoot, "sarif-root", ".", "checkout root for SARIF source paths")
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 	fs.BoolVar(&quietFlag, "quiet", false, "only output errors, suppress warnings")
@@ -94,6 +97,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(w)
 		cli.Writeln(w, "Examples:")
 		cli.Writeln(w, "  skycheck file.star              # Check a file")
+		cli.Writeln(w, "  skycheck --format=rich file.star # Show source ranges")
 		cli.Writeln(w, "  skycheck src/                   # Check a directory")
 		cli.Writeln(w, "  skycheck --json file.star       # JSON diagnostics")
 		cli.Writeln(w, "  skycheck --format=sarif src/    # SARIF diagnostics")
@@ -137,7 +141,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writef(stdout, "skycheck %s\n", version.String())
 		return exitOK
 	}
-	if formatFlag != "" && formatFlag != "text" && formatFlag != "json" && formatFlag != "sarif" {
+	if formatFlag == "rich" {
+		stderr = diagnostic.Messages{Out: stderr}
+	}
+	if err := richOptions.Validate(); err != nil {
+		cli.Writef(stderr, "skycheck: %v\n", err)
+		return exitError
+	}
+	if formatFlag != "" && formatFlag != "rich" && formatFlag != "text" && formatFlag != "json" && formatFlag != "sarif" {
 		cli.Writef(stderr, "skycheck: unknown format: %s\n", formatFlag)
 		return exitError
 	}
@@ -179,6 +190,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 	}
 	sources := map[string][]byte{}
+	excerpts := map[string]diagnostic.Source{}
 	result := checker.Result{}
 	var failures []inputFailure
 	failed := func(err error) int {
@@ -329,6 +341,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				}
 			}
 		}
+		if formatFlag == "rich" && len(diags) > 0 {
+			excerpts[path] = captureLines(src, diags)
+		}
 		result.Diagnostics = append(result.Diagnostics, diags...)
 	}
 
@@ -382,6 +397,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	var code int
 	if jsonFlag {
 		code = outputJSON(stdout, result, fileDialects, failures)
+	} else if formatFlag == "rich" && result.FileCount > 0 {
+		if err := outputRich(stdout, richOptions.View(stdout), result, excerpts, len(failures)); err != nil {
+			return failed(err)
+		}
+		code = checkExit(result.ErrorCount(), result.WarningCount())
 	} else if result.FileCount > 0 {
 		// Without a checked file, "no issues found" would hide the read errors.
 		code = outputText(stdout, result, len(failures))
@@ -451,7 +471,10 @@ func outputText(w io.Writer, result checker.Result, failures int) int {
 		cli.Writef(w, "Incomplete check: %d %s checked, %d %s\n", result.FileCount, files, failures, inputs)
 	}
 
-	// Return code
+	return checkExit(errors, warnings)
+}
+
+func checkExit(errors, warnings int) int {
 	if errors > 0 {
 		return exitError
 	}
@@ -538,13 +561,7 @@ func outputJSON(w io.Writer, result checker.Result, dialects []classifier.FileDi
 		return exitError
 	}
 
-	if out.Errors > 0 {
-		return exitError
-	}
-	if out.Warnings > 0 {
-		return exitWarning
-	}
-	return exitOK
+	return checkExit(out.Errors, out.Warnings)
 }
 
 // newFileChecker returns a function that checks a file with the environment

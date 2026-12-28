@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "diagnostic",
+    srcs = [
+        "cells.go",
+        "options.go",
+        "view.go",
+    ],
+    importpath = "github.com/albertocavalcante/sky/internal/cli/diagnostic",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "@com_github_rivo_uniseg//:uniseg",
+        "@org_golang_x_term//:term",
+    ],
+)
+
+go_test(
+    name = "diagnostic_test",
+    srcs = ["view_test.go"],
+    embed = [":diagnostic"],
+    deps = ["@com_github_rivo_uniseg//:uniseg"],
+)

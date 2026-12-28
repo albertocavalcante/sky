@@ -22,6 +22,7 @@ require (
 	github.com/google/go-dap v0.12.0
 	github.com/kisielk/errcheck v1.9.0
 	github.com/pmezard/go-difflib v1.0.0
+	github.com/rivo/uniseg v0.4.7
 	github.com/rogpeppe/go-internal v1.14.1
 	github.com/tetratelabs/wazero v1.11.0
 	github.com/timakin/bodyclose v0.0.0-20241222091800-1db5c5ca4d67

@@ -53,12 +53,29 @@ rejected_syntax = "error"
 
 The same settings are accepted in `config.sky` and `sky.star` as nested dictionaries.
 
+## Source excerpts
+
+Run `sky check --format=rich file.star` to see the source of a finding. A
+caret marks the primary range. For repeated dictionary keys, dashes mark
+the first key. When Sky cannot place a range, it keeps the message and
+location. Use JSON for exact coordinates and full paths.
+
+Color follows the output terminal by default. A nonempty `NO_COLOR`,
+`TERM=dumb` or a pipe disables automatic color. Use `--color=never` for
+plain excerpts or `--color=always` to preserve colors through a pager.
+`FORCE_COLOR=1` also requests color unless `NO_COLOR` is nonempty.
+`--no-color` overrides all color settings.
+`--hyperlinks` opts into local file links on supported terminals.
+These options leave text, JSON and SARIF unchanged.
+
 ## Flags
 
 | Flag | Description |
 |------|-------------|
 | `--json` | Output diagnostics as JSON |
-| `--format` | Output format: `text`, `json`, or `sarif`; conflicts with `--json` unless set to `json` |
+| `--format` | Output format: `text`, `rich`, `json`, or `sarif`; conflicts with `--json` unless set to `json` |
+| `--color` | Rich output colors (`auto`, `always`, `never`) |
+| `--hyperlinks` | Link local paths in rich terminal output |
 | `--sarif-root` | Checkout root for SARIF source URIs; defaults to the current directory |
 | `--dialect` | `bazel`, `buck2`, `starlark`, or a [dialect file](/sky/reference/dialect-files/), for files whose name does not settle it. See [Choosing the dialect](#choosing-the-dialect) |
 | `--quiet` | Only output errors, suppress warnings |

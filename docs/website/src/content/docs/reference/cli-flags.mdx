@@ -47,6 +47,7 @@ Static analysis for Starlark files and directories.
 
 Examples:
   skycheck file.star              # Check a file
+  skycheck --format=rich file.star # Show source ranges
   skycheck src/                   # Check a directory
   skycheck --json file.star       # JSON diagnostics
   skycheck --format=sarif src/    # SARIF diagnostics
@@ -56,6 +57,8 @@ Checks undefined names, unused locals, parse errors and syntax
 rejected by the file's Bazel or Buck2 dialect.
 
 Flags:
+  --color string
+      color in rich output: auto, always, never (default: auto)
   --dialect dialect
       dialect of files whose name does not settle it, such as .bzl: bazel,
       buck2, starlark, the path of a dialect file, or a name that the [dialect]
@@ -65,9 +68,13 @@ Flags:
   --exclude string
       comma-separated directory names to skip during recursive discovery
   --format string
-      output format: text, json, sarif
+      output format: text, rich, json, sarif
+  --hyperlinks
+      link local files in rich terminal output
   --json
       output diagnostics as JSON
+  --no-color
+      disable rich output color even when forced
   --predeclared value
       comma-separated names to treat as predeclared in every file (repeatable)
   --quiet
