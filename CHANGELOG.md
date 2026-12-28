@@ -129,6 +129,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skydap` test mode** can load ordered `preludes` before a test. You can
   also set breakpoints in the helpers they define.
 
+- **Debug Test in VS Code** loads the same configured stubs and preludes as
+  **Run Test** in trusted local workspaces.
+
 - **`skydap` test mode** accepts an ordered list of `stubs` files. You can
   stop inside a loaded helper that needs the same host names as `skytest -stubs`.
 

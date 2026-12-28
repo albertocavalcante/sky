@@ -140,6 +140,25 @@
                 "type": "string",
                 "description": "Specific test_* function to debug when mode is test."
               },
+              "stubs": {
+                "type": "array",
+                "description": "Ordered test-mode host stub files, relative to cwd. Explicit files run after configured stubs.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "preludes": {
+                "type": "array",
+                "description": "Ordered test-mode prelude files, relative to cwd. Explicit files run after configured preludes.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "useTestConfig": {
+                "type": "boolean",
+                "description": "In test mode, discover Sky test stubs and preludes from cwd. Use only with trusted projects because Starlark config files execute.",
+                "default": false
+              },
               "stopOnEntry": {
                 "type": "boolean",
                 "description": "Pause on the first executable statement.",

@@ -141,6 +141,16 @@ search for **Sky - Starlark** to work with the active file instead.
 | **Debug Current File**      | Runs the active Starlark file as a script. It won’t call test functions automatically. |
 | **Restart Language Server** | Restarts `skyls` after a configuration change or startup failure.                      |
 
+In a trusted local workspace, **Debug Test** looks for test stubs and
+preludes from the workspace folder, like **Run Test**. Check `SKY_CONFIG`
+and parent directories up to the Git root (or filesystem root outside Git).
+Starlark config files execute. Use a matching version of `skydap`, since
+older adapters may ignore these settings.
+
+Remote sessions and saved files outside the workspace skip automatic discovery.
+In a `launch.json` test configuration, list files in order under `stubs` and
+`preludes`. Set `useTestConfig` to `true` to load configured files first.
+
 Sky runs scripts and tests in its own interpreter. To debug a live Buck2
 build, use the **Attach to Buck2 Starlark** configuration. See the
 [debugger guide](https://albertocavalcante.github.io/sky/tools/skydap/) for

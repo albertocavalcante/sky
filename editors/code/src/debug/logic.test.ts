@@ -47,6 +47,23 @@ describe("extractEvaluatableRange", () => {
 });
 
 describe("resolveLaunchConfiguration", () => {
+  it("forwards explicit test launch fields without changing their order", () => {
+    const config = {
+      type: DEBUG_TYPE,
+      name: "Test",
+      request: "launch",
+      mode: "test" as const,
+      program: "/repo/a_test.star",
+      stubs: ["a.star", "b.star"],
+      preludes: ["one.star", "two.star"],
+      useTestConfig: true,
+    };
+    expect(resolveLaunchConfiguration(config, undefined, "/repo")).toEqual({
+      ...config,
+      cwd: "/repo",
+    });
+  });
+
   it("fills defaults from active Starlark file and workspace folder", () => {
     const cfg = resolveLaunchConfiguration(
       { type: "", name: "", request: "" },
