@@ -627,9 +627,9 @@ STAR
   }
   trap cleanup_watch EXIT
   wait_for_watch() {
-    local expected=$1
+    local expected=$1 stream=$2
     for _ in {1..150}; do
-      if grep -Fq "$expected" "$task_tmp/watch.out"; then return 0; fi
+      if grep -Fq "$expected" "$task_tmp/watch.$stream"; then return 0; fi
       if ! watch_running; then break; fi
       sleep 0.1
     done
@@ -637,13 +637,17 @@ STAR
     cat "$task_tmp/watch.out" "$task_tmp/watch.err" >&2
     return 1
   }
-  wait_for_watch 'Watch mode active'
-  wait_for_watch 'PASS  test_watch'
+  wait_for_watch 'Watch mode active' err
+  wait_for_watch 'PASS  test_watch' out
   cat >tests/watch_test.star <<'STAR'
 def test_watch():
     assert.eq(1, 2)
 STAR
-  wait_for_watch 'FAIL  test_watch'
+  wait_for_watch 'FAIL  test_watch' out
+  if grep -Eq 'Watch mode active|File changed:' "$task_tmp/watch.out"; then
+    echo 'watch status leaked into the test report' >&2
+    exit 1
+  fi
   kill -INT %%
   for _ in {1..150}; do
     watch_running || break

@@ -220,6 +220,18 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitOK
 	}
 
+	if watchFlag {
+		for _, format := range []struct {
+			name    string
+			enabled bool
+		}{{"json", jsonFlag}, {"junit", junitFlag}, {"markdown", markdownFlag}} {
+			if format.enabled {
+				cli.Writef(stderr, "skytest: run --%s without --watch to produce a single report\n", format.name)
+				return exitError
+			}
+		}
+	}
+
 	if err := ctx.Err(); err != nil && !watchFlag {
 		writeRunError(stderr, err)
 		return exitError
@@ -711,8 +723,7 @@ func runWatchMode(
 		watcher.SetDiscovery(sel.Paths, nil, sel.Recursive)
 	}
 
-	cli.Writef(stdout, "\n🔍 Watch mode active. Watching %d test file(s).\n", len(files))
-	cli.Writef(stdout, "   Press Ctrl+C to stop.\n\n")
+	cli.Writeln(stderr, "Watch mode active. Press Ctrl+C to stop.")
 
 	// Run initial tests
 	runTests(watchCtx, files, opts, sel, reporter, stdout, stderr)
@@ -724,10 +735,7 @@ func runWatchMode(
 			return exitOK
 
 		case event := <-watcher.Events:
-			// Clear screen for fresh output
-			cli.Writef(stdout, "\033[2J\033[H") // ANSI escape to clear screen and move cursor home
-
-			cli.Writef(stdout, "📝 File changed: %s\n\n", filepath.Base(event.File))
+			cli.Writef(stderr, "File changed: %q\n", filepath.Base(event.File))
 
 			if len(sel.Paths) > 0 {
 				if latest, err := tester.ExpandPathsFunc(sel.Paths, nil, sel.Recursive, nil); err == nil && len(latest) > 0 {
@@ -745,7 +753,7 @@ func runWatchMode(
 			}
 
 			if len(filesToRun) == 0 {
-				cli.Writef(stdout, "No affected tests to run.\n")
+				cli.Writef(stderr, "No affected tests to run.\n")
 				continue
 			}
 
@@ -759,7 +767,7 @@ func runWatchMode(
 				return exitOK
 			}
 
-			cli.Writef(stdout, "\n🔍 Watching for changes...\n")
+			cli.Writeln(stderr, "Watching for changes...")
 
 		case err := <-watcher.Errors:
 			cli.Writef(stderr, "skytest: watcher error: %v\n", err)

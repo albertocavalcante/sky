@@ -32,6 +32,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **Markdown** in skydoc output, editor hovers and the documentation now
   labels Starlark examples as Starlark so readers get the right highlighting.
 
+- **sky test --watch** preserves scrollback and sends status to stderr. Run JSON,
+  JUnit and Markdown reports without watch mode.
+
 - **Run Test** in the VS Code extension runs the selected Starlark test with
   `skytest` again.
 
