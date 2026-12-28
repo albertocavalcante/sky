@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "skycheck",
     srcs = [
+        "rich.go",
         "run.go",
         "sarif.go",
     ],
@@ -10,6 +11,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/cli",
+        "//internal/cli/diagnostic",
         "//internal/sarifexport",
         "//internal/skyconfig/loader",
         "//internal/starlark/annotation",
@@ -38,6 +40,7 @@ go_test(
         "fifo_unix_test.go",
         "package_test.go",
         "predeclared_test.go",
+        "rich_test.go",
         "run_test.go",
         "sarif_test.go",
         "shebang_test.go",

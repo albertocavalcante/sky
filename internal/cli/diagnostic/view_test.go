@@ -2,6 +2,7 @@ package diagnostic
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -58,5 +59,33 @@ func TestFallbackAndColor(t *testing.T) {
 	}
 	if got := New(&out, "never", false).Render(d, nil); got != plain {
 		t.Fatalf("plain: %q", got)
+	}
+}
+
+func TestLongWordsAndPaths(t *testing.T) {
+	d := Finding{Path: strings.Repeat("a/", 45) + "界.star", Primary: Span{8, 7, 8, 9}, Severity: "error", Code: "undefined", Message: strings.Repeat("👩‍💻", 85), Help: strings.Repeat("p", 200)}
+	got := (View{Width: 48}).Render(d, nil)
+	if !strings.Contains(got, "界.star:8:7") || strings.Count(got, "👩‍💻") != 85 || strings.Count(got, "p") < 200 {
+		t.Fatal(got)
+	}
+	for _, line := range strings.Split(got, "\n") {
+		if uniseg.StringWidth(line) > 48 {
+			t.Errorf("overlong: %q", line)
+		}
+	}
+}
+
+func TestSafeLinks(t *testing.T) {
+	v := View{Links: true, Width: 80}
+	if filepath.Separator == '/' {
+		got := v.location(Finding{Path: "file #1.star"})
+		if !strings.Contains(got, "\x1b]8;;file:///") || !strings.HasSuffix(got, "/file%20%231.star\x1b\\file #1.star\x1b]8;;\x1b\\") {
+			t.Errorf("expected visible path and encoded link: %q", got)
+		}
+	}
+	for _, path := range []string{"../file.star", "file\nname", "a\x1b[2J", "./no.star", "/tmp/a.star"} {
+		if got := v.location(Finding{Path: path}); strings.ContainsAny(got, "\x1b\n") {
+			t.Errorf("unsafe link: %q", got)
+		}
 	}
 }

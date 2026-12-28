@@ -43,9 +43,11 @@ func Capture(data []byte, findings []Finding, universal bool) Source {
 	}
 	lines := make(Source)
 	for n := 1; len(lines) < len(want); n++ {
-		end := bytes.IndexByte(data, '\n')
+		var end int
 		if universal {
 			end = bytes.IndexAny(data, "\r\n")
+		} else {
+			end = bytes.IndexByte(data, '\n')
 		}
 		if end < 0 {
 			if want[n] {
@@ -103,19 +105,31 @@ func Plain(s string) string {
 
 func (v View) location(f Finding) string {
 	path := Plain(f.Path)
+	suffix := ""
+	if f.Primary.Line > 0 {
+		suffix += ":" + strconv.Itoa(f.Primary.Line)
+	}
+	if f.Primary.Column > 0 {
+		suffix += ":" + strconv.Itoa(f.Primary.Column)
+	}
+	if limit := v.Width - 6 - len(suffix); limit > 0 && uniseg.StringWidth(path) > limit {
+		g := uniseg.NewGraphemes(path)
+		remaining := uniseg.StringWidth(path)
+		full := path
+		for remaining > limit-1 && g.Next() {
+			remaining -= g.Width()
+			_, end := g.Positions()
+			path = full[end:]
+		}
+		path = "…" + path
+	}
 	if v.Links && path == f.Path && filepath.IsLocal(path) && filepath.Clean(path) == path {
 		if abs, err := filepath.Abs(path); err == nil && strings.HasPrefix(abs, "/") {
 			u := url.URL{Scheme: "file", Path: abs}
 			path = "\x1b]8;;" + u.String() + "\x1b\\" + path + "\x1b]8;;\x1b\\"
 		}
 	}
-	if f.Primary.Line > 0 {
-		path += ":" + strconv.Itoa(f.Primary.Line)
-	}
-	if f.Primary.Column > 0 {
-		path += ":" + strconv.Itoa(f.Primary.Column)
-	}
-	return path
+	return path + suffix
 }
 
 func (v View) Render(f Finding, src Source) string {
@@ -132,7 +146,9 @@ func (v View) Render(f Finding, src Source) string {
 		heading += "[" + Plain(f.Code) + "]"
 	}
 	v.paragraph(&b, heading, color, f.Message)
-	fmt.Fprintf(&b, "  --> %s\n", v.location(f))
+	if location := v.location(f); location != "" {
+		fmt.Fprintf(&b, "  --> %s\n", location)
+	}
 
 	digits := len(strconv.Itoa(max(f.Primary.Line, f.Related.Line)))
 	if v.Width >= digits+16 {
@@ -174,8 +190,20 @@ func (v View) paragraph(b *strings.Builder, label, color, message string) {
 			b.WriteString(space)
 			used += len(space)
 		}
-		b.WriteString(word)
-		used += size
+		if size+used <= v.Width {
+			b.WriteString(word)
+			used += size
+		} else {
+			g := uniseg.NewGraphemes(word)
+			for g.Next() {
+				if used > 2 && used+g.Width() > v.Width {
+					b.WriteString("\n  ")
+					used = 2
+				}
+				b.WriteString(g.Str())
+				used += g.Width()
+			}
+		}
 		space = " "
 	}
 	b.WriteByte('\n')
