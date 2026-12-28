@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -257,6 +258,51 @@ func TestDefaultOptions_EveryUniversalNameResolves(t *testing.T) {
 	for name := range starlark.Universe {
 		if diags := checkSrc(t, "_x = "+name+"\n"); len(diags) != 0 {
 			t.Errorf("%s: %v", name, diags)
+		}
+	}
+}
+
+// BenchmarkCheckerManyUnknownNames measures both repeated and distinct misses
+// against a growing set of file globals.
+func BenchmarkCheckerManyUnknownNames(b *testing.B) {
+	for _, distinct := range []bool{false, true} {
+		for _, count := range []int{750, 1500, 3000} {
+			name := "repeated"
+			if distinct {
+				name = "distinct"
+			}
+			b.Run(fmt.Sprintf("%s/%d", name, count), func(b *testing.B) {
+				var src strings.Builder
+				for i := range count {
+					unknown := "unknown"
+					if distinct {
+						unknown = fmt.Sprintf("unknown%d", i)
+					}
+					fmt.Fprintf(&src, "def f%d(x):\n    return %s(x)\n\n", i, unknown)
+				}
+				input := []byte(src.String())
+				checker := New(DefaultOptions())
+				b.ReportAllocs()
+				b.SetBytes(int64(len(input)))
+				var diagnostics []Diagnostic
+				var err error
+				for b.Loop() {
+					diagnostics, err = checker.CheckFile("big.bzl", input)
+					if err != nil {
+						b.Fatal(err)
+					}
+				}
+				// Reject a fast path that stopped reporting unresolved calls.
+				misses := 0
+				for _, d := range diagnostics {
+					if d.Code == "undefined" {
+						misses++
+					}
+				}
+				if misses != count {
+					b.Fatalf("got %d undefined names, want %d", misses, count)
+				}
+			})
 		}
 	}
 }
