@@ -41,7 +41,7 @@ A **label** uniquely identifies a target:
 | `target_name` | The target in that package |
 
 Examples:
-```python
+```starlark
 # Same package
 ":my_lib"
 
@@ -72,7 +72,7 @@ During loading, Bazel:
 3. Expands macros into rule instantiations
 4. Builds the target graph
 
-```python
+```starlark
 # BUILD file - evaluated during loading
 load("//build_defs:macros.bzl", "my_macro")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
@@ -93,7 +93,7 @@ During analysis, Bazel:
 2. Creates **actions** (commands to run later)
 3. Returns **providers** (information for dependents)
 
-```python
+```starlark
 def _my_rule_impl(ctx):
     # Create an action
     output = ctx.actions.declare_file(ctx.label.name + ".out")
@@ -128,7 +128,7 @@ During execution, Bazel:
 
 A **macro** is a Starlark function that instantiates rules. Macros are expanded during the loading phase.
 
-```python
+```starlark
 # macros.bzl
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
@@ -145,7 +145,7 @@ def cc_test_suite(name, srcs, deps = []):
 
 <Tabs>
 <TabItem label="Symbolic Macros (Bazel 8+)">
-```python
+```starlark
 # Recommended for Bazel 8+
 def _my_macro_impl(name, visibility, srcs):
     native.genrule(
@@ -165,7 +165,7 @@ my_macro = macro(
 ```
 </TabItem>
 <TabItem label="Legacy Macros">
-```python
+```starlark
 # Works in all Bazel versions
 def my_macro(name, srcs):
     native.genrule(
@@ -184,7 +184,7 @@ The function of a symbolic macro [must take `name` and `visibility`](https://git
 
 A **rule** has full control over the analysis phase. Rules can create actions, define providers, and access Bazel internals.
 
-```python
+```starlark
 # rules.bzl
 def _example_rule_impl(ctx):
     output = ctx.actions.declare_file(ctx.label.name + ".txt")
@@ -207,7 +207,7 @@ A rule can also change the configuration of its dependencies, for example to com
 
 Providers pass information between rules. They're the primary way rules communicate.
 
-```python
+```starlark
 # Define a provider
 MyInfo = provider(
     doc = "Information from my rule",
@@ -238,7 +238,7 @@ def _my_rule_impl(ctx):
 
 A **depset** is an efficient collection for accumulating transitive dependencies:
 
-```python
+```starlark
 def _my_rule_impl(ctx):
     # Collect transitive files efficiently
     transitive_srcs = depset(
@@ -256,7 +256,7 @@ A depset adds to others [without copying them](https://github.com/bazelbuild/baz
 
 Actions are the commands Bazel executes:
 
-```python
+```starlark
 # Run a command
 ctx.actions.run(
     outputs = [output],
@@ -286,7 +286,7 @@ ctx.actions.write(
 
 Aspects traverse the dependency graph, augmenting targets with additional actions:
 
-```python
+```starlark
 def _my_aspect_impl(target, ctx):
     # Run on every target in the graph
     if hasattr(ctx.rule.attr, "srcs"):

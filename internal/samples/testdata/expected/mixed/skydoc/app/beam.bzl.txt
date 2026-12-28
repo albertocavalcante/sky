@@ -19,7 +19,7 @@ Shared by Bazel and Buck2, so it uses only what both have.
 
 ### `beam_sources`
 
-```python
+```starlark
 def beam_sources(extra=[])
 ```
 
@@ -37,7 +37,7 @@ Returns the sources of the beam.
 
 ### `BEAM_COPTS`
 
-```python
+```starlark
 BEAM_COPTS = BEAM_COPTS + ["-g"]
 ```
 

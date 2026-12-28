@@ -68,7 +68,14 @@ path. Keep installation instructions in the canonical
 
 ## Authoring
 
-`bun run check` enforces the first three rules.
+Use `starlark` for Starlark fences, including BUILD files, Tiltfiles and Sky
+configuration. Use `python` for Python and its `.pyi` stubs. When a Python
+example could be either language, give it a filename, for example
+`` ```python title="example.py" ``. The check recognizes common Python syntax
+such as imports and classes, and assumes Starlark for shared syntax.
+
+`bun run check` checks these labels across tracked Markdown and MDX files.
+It also enforces these rules on website pages.
 
 - **One title.** Starlight renders the frontmatter `title` as the page's H1.
   Start the body at `##`. For a shorter name in the navigation, use the

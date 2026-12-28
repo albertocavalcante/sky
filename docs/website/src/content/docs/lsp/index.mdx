@@ -228,7 +228,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 Hover over `brew` on the last line to see its parameters and documentation
 while the call is still open.
 
-```python
+```starlark
 def brew(flavor, size = 1):
     """Prepare a drink."""
     return flavor
@@ -246,7 +246,7 @@ names, including names that might shadow a builtin.
 Assign a literal to a variable, then request completion after the dot.
 For example, type `flavors.ap` after this assignment and choose `append`.
 
-```python
+```starlark
 flavors = ["mint"]
 ```
 
@@ -270,7 +270,7 @@ plain Starlark, but not in Sky’s Bazel catalog.
 After assigning a dictionary literal, place the cursor after `mi` inside
 the quotes and request completion (Ctrl+Space in VS Code).
 
-```python
+```starlark
 prices = {"mint": 2, "vanilla": 3}
 cost = prices["mi"]
 ```
@@ -289,7 +289,7 @@ as written. A later mutation can change which keys exist at runtime.
 In a Bazel or Buck2 `.bzl` file, request completion after the dot on the
 last line.
 
-```python
+```starlark
 tea = struct(flavor = "mint", strength = 2)
 cup = tea.
 ```
@@ -311,7 +311,7 @@ unpacked arguments. Plain Starlark has no built-in `struct`.
 You can also complete a field on an element of a directly assigned list.
 In this example, request completion after the last dot.
 
-```python
+```starlark
 cups = [struct(taste = "mint"), struct(color = "green")]
 sample = cups[0].
 ```
@@ -331,11 +331,11 @@ Request completion inside a quoted symbol name in a `load()` statement.
 If `defs.bzl` defines `blend`, choosing it after `bl` in either example
 replaces just the text inside the quotes.
 
-```python
+```starlark
 load(":defs.bzl", "bl")
 ```
 
-```python
+```starlark
 load(":defs.bzl", mix = 'bl')
 ```
 
@@ -349,7 +349,7 @@ re-exports. The first string names the module and gets no symbol suggestions.
 For a local function or a function imported directly with `load()`, request
 completion at the start of an argument or partway through its name.
 
-```python
+```starlark
 def blend(flavor, strength = 1):
     return (flavor, strength)
 
@@ -370,7 +370,7 @@ If `defs.bzl` defines `blend(flavor, strength = 1)`, this call shows
 `mix(flavor, strength=1)` with the second parameter highlighted when the
 cursor is inside `strength = 2`.
 
-```python
+```starlark
 load(":defs.bzl", mix = "blend")
 
 mix("tea", strength = 2)

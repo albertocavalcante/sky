@@ -17,6 +17,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **Dialect detection** respects a change to `sky.toml` even when an
   earlier project search finishes after the editor reports the change.
 
+- **Markdown** in skydoc output, editor hovers and the documentation now
+  labels Starlark examples as Starlark so readers get the right highlighting.
+
 ### Changed
 
 - **Completion** suggests fields of the selected struct after a literal

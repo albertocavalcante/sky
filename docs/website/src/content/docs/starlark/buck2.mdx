@@ -39,7 +39,7 @@ cell//package/path:target_name
 | `target_name` | The target in that package |
 
 Examples:
-```python
+```starlark
 # Same package
 ":my_lib"
 
@@ -102,7 +102,7 @@ You can customize or replace prelude rules entirely. Fork the prelude, modify ru
 
 This is a simplified example of a rule in that style, not the source of the prelude:
 
-```python
+```starlark
 
 def rust_binary_impl(ctx: AnalysisContext) -> list[Provider]:
     # All rule logic is here in Starlark
@@ -141,7 +141,7 @@ rust_binary = rule(
 
 ### Rule Definition
 
-```python
+```starlark
 def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
     output = ctx.actions.declare_output(ctx.attrs.out)
 
@@ -171,7 +171,7 @@ my_rule = rule(
 
 Buck2 checks type annotations in `.bzl` and `.bxl` files. In `BUCK` and `PACKAGE` files they are [switched off](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L27-L62). Annotations are an extension, only [proposed](https://github.com/bazelbuild/starlark/pull/362) for the Starlark spec:
 
-```python
+```starlark
 def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
     srcs: list[Artifact] = ctx.attrs.srcs
     output: Artifact = ctx.actions.declare_output("out.txt")
@@ -188,7 +188,7 @@ Every rule has the attribute `name`. Buck2 defines it, and [rejects a rule that 
 
 starlark-rust has two more types that are not in the spec:
 
-```python
+```starlark
 # Define a record (like a struct)
 MyRecord = record(
     name = str,
@@ -216,7 +216,7 @@ if current == Status("complete"):
 
 Providers in Buck2 work similarly to Bazel:
 
-```python
+```starlark
 # Define a provider
 MyInfo = provider(fields = {
     "output": provider_field(Artifact),
@@ -242,7 +242,7 @@ def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
 
 **Transitive sets** are Buck2's equivalent to Bazel's depsets:
 
-```python
+```starlark
 # Define a transitive set type
 MyTSet = transitive_set()
 FilesInfo = provider(fields = {"files": provider_field(MyTSet)})
@@ -260,7 +260,7 @@ def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
 
 Transitive sets support **projections** for efficient transformations:
 
-```python
+```starlark
 # Define with projections
 MyTSet = transitive_set(args_projections = {
     "as_args": lambda srcs: cmd_args(srcs),
@@ -280,7 +280,7 @@ ctx.actions.run(
 
 ### Actions
 
-```python
+```starlark
 # Run a command
 ctx.actions.run(
     cmd_args(
@@ -309,7 +309,7 @@ ctx.actions.symlinked_dir(output, {
 
 BXL scripts query the graph, analyze targets and run actions. This one prints the default outputs of a target and its dependencies:
 
-```python
+```starlark
 # my/my_query.bxl
 def _impl(ctx: bxl.Context) -> None:
     # Configure the target and all that it depends on
@@ -347,7 +347,7 @@ The calls are those of the [BXL tutorial](https://github.com/meta/buck2/blob/930
 
 A rule can [read an artifact and then declare more actions](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/docs/rule_authors/dynamic_dependencies.md?plain=1#L17):
 
-```python
+```starlark
 def _my_rule_impl(ctx: AnalysisContext) -> list[Provider]:
     src = ctx.attrs.src
     out = ctx.actions.declare_output("out.txt")

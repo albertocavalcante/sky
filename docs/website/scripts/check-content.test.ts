@@ -30,7 +30,7 @@ describe('second H1', () => {
 		['lower headings', '## Section\n\n### Part'],
 		['a comment in a fence', '```bash\n# install\n```'],
 		['a comment in a fence inside a list', '- step\n\n  ```bash\n  # install\n  ```'],
-		['a comment in a tilde fence', '~~~python\n# note\n~~~'],
+		['a comment in a tilde fence', '~~~starlark\n# note\n~~~'],
 		['a comment in a fence inside a quote', '> ```bash\n> # install\n> ```'],
 		['a comment in a fence that starts a list item', '- ```bash\n  # install\n  ```'],
 		['a quoted fence shown in a fence', '```md\n> ```\n# Page\n```'],
@@ -87,4 +87,38 @@ describe('glyphs', () => {
 describe('d2', () => {
 	test('reports a d2 fence', () => expect(lines('```d2\na -> b\n```')).toEqual([5]));
 	test('allows other fences', () => expect(lines('```d\nvoid main() {}\n```')).toEqual([]));
+});
+
+describe('Starlark and Python', () => {
+	test.each([
+		'```python\nload(":defs.bzl", "build")\n```',
+		'   ~~~python title="config.sky"\n   def configure(): ...\n   ~~~',
+		'> ```python\n> x = 1\n> ```',
+		'```starlark\nfrom typing import Any\n```',
+		'```starlark\nclass Env:\n    region: str\n```',
+		'```starlark title="script.py"\nprint(1)\n```',
+		'```py\nimport sys\n```',
+		'```bzl\nrule()\n```',
+	])('reports the opening line for %j', (body) => expect(lines(body)).toEqual([5]));
+
+	test.each([
+		'```starlark\nmessage = """\nclass Example:\n    pass\n"""\n```',
+		'```python title="example.py"\nload("model.pkl", "rb")\n```',
+		'```python\n# example.py\nprint(1)\n```',
+		'```python\nfrom typing import Any\n```',
+		'```python\ndialect(name = "ports")\nclass Port:\n    number: int\n```',
+		'```python title="example.py"\nprint(1)\n```',
+		'```starlark\n# import is unavailable\nload(":defs.bzl", "f")\n```',
+		'```starlark\ndef f(x: int) -> int:\n    return x\n```',
+		'````text\n```python\nx = 1\n```\n````',
+	])('allows %j', (body) => expect(lines(body)).toEqual([]));
+
+	test('checks README fences without imposing website style rules', () => {
+		const problems = checkContent('# Title\n\n```python\nfoo()\n```', 'repository');
+		expect(problems.map((p) => p.line)).toEqual([3]);
+		expect(problems[0].message).toContain('starlark');
+	});
+
+	test('checks generated Markdown examples', () =>
+		expect(lines('````markdown\n# Output\n```python\ndef f()\n```\n````')).toEqual([7]));
 });

@@ -26,7 +26,7 @@ Whether a changed file updates the running container, rebuilds the image or does
 
 A `Tiltfile` defines your development environment:
 
-```python
+```starlark
 # Tiltfile
 
 # Build a Docker image
@@ -55,7 +55,7 @@ k8s_resource('backend', port_forwards=8080)
 
 Build Docker images with automatic rebuild on file changes:
 
-```python
+```starlark
 docker_build(
     'myregistry/myapp',      # Image reference
     './app',                  # Build context
@@ -76,7 +76,7 @@ The paths in `sync` are relative to the Tiltfile, not to the build context. A pa
 
 For non-Docker builds (Bazel, ko, buildpacks, etc.):
 
-```python
+```starlark
 custom_build(
     'myapp/server',
     'bazel build //cmd/server:image && bazel run //cmd/server:image',
@@ -91,7 +91,7 @@ custom_build(
 
 Load Kubernetes manifests:
 
-```python
+```starlark
 # From files
 k8s_yaml('deployment.yaml')
 k8s_yaml(['service.yaml', 'ingress.yaml'])
@@ -117,7 +117,7 @@ data:
 
 Configure how Tilt manages Kubernetes resources:
 
-```python
+```starlark
 k8s_resource(
     'backend',
     port_forwards=[
@@ -134,7 +134,7 @@ k8s_resource(
 
 Tilt also works with Docker Compose:
 
-```python
+```starlark
 docker_compose('docker-compose.yml')
 
 # With overrides
@@ -156,7 +156,7 @@ Live Update copies changed files into the running container instead of building 
 3. The file matches no `sync` but is in the build context: build and deploy again.
 4. The file is outside the build context: nothing happens to the image.
 
-```python
+```starlark
 docker_build(
     'myapp/frontend',
     '.',
@@ -189,7 +189,7 @@ If your process has to restart after a sync, use `docker_build_with_restart` fro
 
 Run local commands as part of your dev environment:
 
-```python
+```starlark
 # Run a local script
 local_resource(
     'codegen',
@@ -211,7 +211,7 @@ local_resource(
 
 Tilt has an extension system for reusable Tiltfile code:
 
-```python
+```starlark
 # Load from tilt-extensions repository
 load('ext://restart_process', 'docker_build_with_restart')
 load('ext://helm_resource', 'helm_resource')
@@ -237,7 +237,7 @@ Popular extensions:
 
 [`os`](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/os/os.go#L62), [`config`](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/config/config.go#L72) and [`shlex`](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/shlex/shlex.go#L18) are always there. They need no `load()`:
 
-```python
+```starlark
 print(os.name)                  # 'posix' or 'nt'
 home = os.environ.get('HOME')
 
@@ -254,7 +254,7 @@ quoted = shlex.quote("foo's bar")
 
 Execute local commands:
 
-```python
+```starlark
 # Run a command, get output as Blob
 version = local('git describe --tags')
 
@@ -267,7 +267,7 @@ if 'dirty' in str(version):
 
 Read configuration files:
 
-```python
+```starlark
 # Read raw file
 content = read_file('config.txt')
 
@@ -284,7 +284,7 @@ print(package['version'])
 
 Generate configuration:
 
-```python
+```starlark
 # Create ConfigMap from dict
 config_data = {'LOG_LEVEL': 'debug', 'PORT': '8080'}
 k8s_yaml(encode_yaml({
@@ -299,7 +299,7 @@ k8s_yaml(encode_yaml({
 
 ## Example: Full Stack App
 
-```python
+```starlark
 # Tiltfile for a typical web application
 
 # === Backend (Go) ===
@@ -344,7 +344,7 @@ local_resource(
 
 Functions work as in the Starlark spec. `if` and `for` outside a function do not: the spec makes them an error, and Tilt [switches them on](https://github.com/tilt-dev/tilt/blob/092543a936d99799363f3cf974f75815eef2307c/internal/tiltfile/starkit/environment.go#L19-L25). It also switches on `while`, recursion and assigning a global twice. All of these are extensions. The spec [promises that execution is finite](https://github.com/bazelbuild/starlark/blob/a83fe3cff2932d3e52b9c6896a3d3f83434b2ad5/spec.md?plain=1#L42), because it has no recursion and no unbounded loops. A Tiltfile gives that up and can run forever.
 
-```python
+```starlark
 # Functions
 def my_service(name, port):
     docker_build('myapp/' + name, './' + name)

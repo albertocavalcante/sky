@@ -6,6 +6,7 @@ import (
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 
+	"github.com/albertocavalcante/sky/internal/mdfence"
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectfile"
@@ -116,7 +117,7 @@ func (d definedDialect) hover(name string) string {
 		sig.Name = name
 		text = signatureText(sig)
 	}
-	return hoverCodeBlock(text) + "\n" + docgen.EscapeMarkdown(dialectnames.Doc(n))
+	return mdfence.Starlark(text) + "\n" + docgen.EscapeMarkdown(dialectnames.Doc(n))
 }
 
 // selectorAt matches the member name only. The receiver has its own binding.

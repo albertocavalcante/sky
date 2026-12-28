@@ -13,7 +13,7 @@ $ skydoc menu/menu.bzl
 
 ### `menu`
 
-```python
+```starlark
 def menu(name, dishes, prices={})
 ```
 

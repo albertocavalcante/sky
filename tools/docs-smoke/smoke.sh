@@ -177,7 +177,7 @@ mkdir readme
   for name in image.bzl image_test.star; do
     awk -v first="# $name" '
       $0 == "```" { copy = 0 }
-      previous == "```python" && $0 == first { copy = 1 }
+      previous == "```starlark" && $0 == first { copy = 1 }
       copy { print }
       { previous = $0 }
     ' "$repo/README.md" >"$name"

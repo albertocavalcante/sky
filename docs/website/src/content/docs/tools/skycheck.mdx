@@ -289,7 +289,7 @@ Buck2 and newer Bazel files can say what type a value has. This is an extension:
 in the Starlark spec, only [proposed](https://github.com/bazelbuild/starlark/pull/362).
 skycheck accepts it where the build tool does:
 
-```python
+```starlark
 load(":info.bzl", "ToolInfo")
 
 def tool(ctx: AnalysisContext, deps: list[ToolInfo] = []) -> ToolInfo | None:

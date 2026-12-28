@@ -21,7 +21,7 @@ Rules for recipes and the cards that are printed from them.
 
 ### `scaled`
 
-```python
+```starlark
 def scaled(amounts, unit="g")
 ```
 
@@ -40,19 +40,19 @@ Returns the amounts in grams.
 
 ### `RecipeInfo`
 
-```python
+```starlark
 RecipeInfo = provider(doc="Recipes and all that they build o...
 ```
 
 ### `recipe_library`
 
-```python
+```starlark
 recipe_library = rule(implementation=_recipe_library_impl, attrs...
 ```
 
 ### `recipe_card`
 
-```python
+```starlark
 recipe_card = rule(implementation=_recipe_card_impl, attrs={"...
 ```
 

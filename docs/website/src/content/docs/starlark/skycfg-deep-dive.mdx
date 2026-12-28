@@ -49,7 +49,7 @@ func main() {
 
 ### Skycfg Configuration File
 
-```python
+```starlark
 # hello.sky
 pb = proto.package("google.protobuf")
 
@@ -70,7 +70,7 @@ value:"Hello, world!"
 
 The `proto` module is Skycfg's primary interface to Protocol Buffers:
 
-```python
+```starlark
 # Get a package reference
 pb = proto.package("google.protobuf")
 k8s = proto.package("k8s.io.api.core.v1")
@@ -89,7 +89,7 @@ The module also copies, merges and clears messages, and converts them to and fro
 
 Skycfg checks the type of each field when it runs the file:
 
-```python
+```starlark
 pb = proto.package("google.protobuf")
 
 def main(ctx):
@@ -106,7 +106,7 @@ panic: TypeError: value 123 (type "int") can't be assigned to type "string".
 
 ## A Kubernetes Deployment
 
-```python
+```starlark
 # kubernetes.sky
 appsv1 = proto.package("k8s.io.api.apps.v1")
 corev1 = proto.package("k8s.io.api.core.v1")
@@ -154,7 +154,7 @@ The project also has an [Envoy example](https://github.com/stripe/skycfg/blob/fe
 
 Other files can load the functions above. A path that starts with `//` needs a [custom file reader](#custom-file-readers):
 
-```python
+```starlark
 # config/services/api/main.sky
 load("//config/common/kubernetes.sky", "deployment")
 
@@ -170,7 +170,7 @@ def main(ctx):
 
 The [global names](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/skycfg.go#L225-L243) are `fail`, `hash`, `json`, `proto`, `struct`, `yaml` and `url`. Only `fail` is in the Starlark spec. The [module reference](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/docs/modules.asciidoc) lists the functions of `hash`, `proto`, `url` and `yaml`.
 
-```python
+```starlark
 # A name that follows from the contents
 config_data = yaml.encode({"key": "value"})
 config_name = "myconfig-" + hash.sha256(config_data)[:8]
@@ -178,7 +178,7 @@ config_name = "myconfig-" + hash.sha256(config_data)[:8]
 
 The Go program can also [make `parallel` available](https://github.com/stripe/skycfg/blob/fe0082a96b736ec4bd4aa618afe5de5fc321028f/docs/modules.asciidoc#parallel), which runs a function on each element of a list in parallel:
 
-```python
+```starlark
 def process(item):
     return item + 42
 
@@ -208,7 +208,7 @@ messages, err := config.Main(ctx, skycfg.WithVars(starlark.StringDict{
 
 ### Starlark Side
 
-```python
+```starlark
 def main(ctx):
     print("Environment:", ctx.vars["environment"])
     print("Version:", ctx.vars["version"])
@@ -226,7 +226,7 @@ def main(ctx):
 
 Functions whose names start with `test_` are tests. The Go program finds them with `config.Tests()`:
 
-```python
+```starlark
 # test_kubernetes.sky
 load("kubernetes.sky", "container", "deployment")
 

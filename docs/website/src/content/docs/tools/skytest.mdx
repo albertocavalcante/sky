@@ -225,7 +225,7 @@ has a module named `stub`:
 | `stub.module(name, **members)` | The same, with members |
 | `stub.record(type, fields = None, init = None)` | A constructor of structs, like a Bazel provider. Two records are equal only if one constructor made both. With `init`, the result is a pair of that constructor and one that skips `init` |
 
-```python
+```starlark
 def rule(*args, **kwargs):
     return stub.value("rule(...)", type = "rule")
 

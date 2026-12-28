@@ -22,7 +22,7 @@ Prices of a ferry, in plain Starlark for a host that is written in Go.
 
 ### `discount`
 
-```python
+```starlark
 def discount(age, member=False)
 ```
 
@@ -30,7 +30,7 @@ def discount(age, member=False)
 
 ### `price`
 
-```python
+```starlark
 def price(kind, age, member=False, *extras, **options)
 ```
 
@@ -38,7 +38,7 @@ def price(kind, age, member=False, *extras, **options)
 
 ### `table`
 
-```python
+```starlark
 def table(ages)
 ```
 
@@ -48,13 +48,13 @@ def table(ages)
 
 ### `BASE`
 
-```python
+```starlark
 BASE = {"car": 1200, "bike": 300, "foot": 150}
 ```
 
 ### `tickets`
 
-```python
+```starlark
 tickets = table([4, 12, 40])
 ```
 

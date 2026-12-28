@@ -21,7 +21,7 @@
   "hover": {
     "contents": {
       "kind": "markdown",
-      "value": "```python\ndef beam_sources(extra=[])\n```\n\nReturns the sources of the beam.\n"
+      "value": "```starlark\ndef beam_sources(extra=[])\n```\n\nReturns the sources of the beam.\n"
     },
     "range": {
       "start": {

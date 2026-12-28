@@ -18,7 +18,7 @@ func TestFunctionHoverMarkdownRegression(t *testing.T) {
 			t.Fatal("nondeterministic output")
 		}
 	}
-	for _, want := range []string{"&lt;name>", "List&lt;T>", "&lt;script>", "`code`", "````python", "- `z`", "- `a`", "- `extra`"} {
+	for _, want := range []string{"&lt;name>", "List&lt;T>", "&lt;script>", "`code`", "````starlark", "- `z`", "- `a`", "- `extra`"} {
 		if !strings.Contains(first, want) {
 			t.Errorf("missing %q in %s", want, first)
 		}
