@@ -36,6 +36,7 @@ type Server struct {
 	exited            bool
 	exitCode          int
 	documents         map[string]*Document
+	loaded            documentCache
 	rootURI           string   // the first workspace folder
 	moreFolderURIs    []string // the other ones; fixed after initialize, like rootURI
 

@@ -57,7 +57,7 @@ func (s *Server) withLoadedDocument(snap *definitionSnapshot, module string, vis
 	if !unique {
 		return nil
 	}
-	if doc := loadedDocument(snap.workspace, source, open); doc != nil {
+	if doc := s.loadedDocument(snap.workspace, source, open); doc != nil {
 		visit(doc, source)
 	}
 	if s.targetChanged(source, snap, open, true) {
@@ -67,7 +67,7 @@ func (s *Server) withLoadedDocument(snap *definitionSnapshot, module string, vis
 }
 
 // An open buffer wins even when it no longer parses or exports the name.
-func loadedDocument(workspace *WorkspaceIndex, source string, doc *Document) *Document {
+func (s *Server) loadedDocument(workspace *WorkspaceIndex, source string, doc *Document) *Document {
 	roots := workspace.containing(source)
 	if len(roots) == 0 {
 		return nil
@@ -84,7 +84,7 @@ func loadedDocument(workspace *WorkspaceIndex, source string, doc *Document) *Do
 		if err != nil {
 			return nil
 		}
-		doc = &Document{URI: pathToURI(source), Content: withoutBOM(string(data))}
+		doc = s.loaded.document(pathToURI(source), withoutBOM(string(data)))
 	}
 	return doc
 }

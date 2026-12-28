@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -293,6 +294,59 @@ def g(a: int, b = lambda a: a, *c):
 			}
 		}
 	}
+}
+
+func TestDocumentCache(t *testing.T) {
+	var cache documentCache
+	first := cache.document("file:///a", "x = 1")
+	if cache.document("file:///a", "x = 1") != first {
+		t.Error("the same text made another document")
+	}
+	if changed := cache.document("file:///a", "x = 2"); changed == first || changed.Content != "x = 2" {
+		t.Errorf("a new text gave %q", changed.Content)
+	}
+	if len(cache.docs) != 1 {
+		t.Errorf("%d documents of one file", len(cache.docs))
+	}
+
+	kept := cache.document("file:///kept", "")
+	for i := range 3 * maxCachedDocuments {
+		cache.document(fmt.Sprint("file:///", i), "")
+		if cache.document("file:///kept", "") != kept {
+			t.Fatal("a document in use was dropped")
+		}
+	}
+	if len(cache.docs) != maxCachedDocuments {
+		t.Errorf("%d documents, want %d", len(cache.docs), maxCachedDocuments)
+	}
+	half := strings.Repeat("#", maxCachedText/2)
+	cache.document("file:///b", half)
+	cache.document("file:///c", half)
+	cache.document("file:///e", "#")
+	if len(cache.docs) != 2 {
+		t.Errorf("%d documents, want the two that fit", len(cache.docs))
+	}
+	if doc := cache.document("file:///d", half+half+"#"); doc.Content == "" || len(cache.docs) != 2 {
+		t.Errorf("%d documents after one that does not fit, want the other two", len(cache.docs))
+	}
+}
+
+func TestLoadedFileIsParsedOnce(t *testing.T) {
+	s, root := diskWorkspace(t, "def foo(value): pass\n")
+	path := filepath.Join(root, "main.bzl")
+	const call = "load(\":lib.bzl\", \"foo\")\nfoo(|)"
+	checkLoadedCall(t, s, path, call, "foo(value)", 0)
+	if len(s.loaded.docs) != 1 {
+		t.Fatalf("%d cached documents, want 1", len(s.loaded.docs))
+	}
+	doc := s.loaded.docs[0]
+	checkLoadedCall(t, s, path, call+"\n", "foo(value)", 0)
+	if len(s.loaded.docs) != 1 || s.loaded.docs[0] != doc || len(doc.parsed.values) != 1 {
+		t.Error("a second request parsed the file again")
+	}
+	// No event tells the server about this change.
+	createTestFile(t, root, "lib.bzl", "def foo(other): pass\n")
+	checkLoadedCall(t, s, path, call, "foo(other)", 0)
 }
 
 // A later request must not read the whole file again. The number of allocations
