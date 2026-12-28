@@ -15,6 +15,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/dedupe"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
@@ -87,9 +88,27 @@ func (s *Server) cancelAllDiagnosticsLocked() {
 // documents. It is immutable.
 type fileResult struct {
 	doc         *Document
+	config      checkConfig
 	findings    []linter.Finding
 	checks      []checker.Diagnostic
 	indentation []protocol.Diagnostic
+}
+
+// checkConfig identifies the configuration that applies to a file.
+type checkConfig struct {
+	linter   *linter.Driver
+	dialects *choice.Classifier // or nil
+}
+
+// checkConfigFor looks the configuration up on disk, because not every editor
+// reports a change of it.
+func (s *Server) checkConfigFor(path string) checkConfig {
+	dir := filepath.Dir(path)
+	config := checkConfig{linter: s.lintDrivers.lookup(dir).value}
+	if s.dialects != nil {
+		config.dialects = s.dialects.lookup(dir).value.Classifier
+	}
+	return config
 }
 
 // scheduleDiagnosticsLocked replaces pending work for this URI. The caller
@@ -146,7 +165,7 @@ func (s *Server) recheckLocked(parent context.Context, doc *Document) {
 		if analyze != nil {
 			diagnostics = analyze(ctx, doc.URI, doc.Content)
 		} else {
-			if result == nil {
+			if result == nil || result.config != s.checkConfigFor(uriToPath(doc.URI)) {
 				result = s.checkFile(ctx, doc)
 			}
 			diagnostics = s.withWorkspaceDiagnostics(ctx, result)
@@ -198,9 +217,9 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 
 // checkFile checks a document by itself. The result is incomplete if ctx ended.
 func (s *Server) checkFile(ctx context.Context, doc *Document) *fileResult {
-	result := &fileResult{doc: doc}
 	uri, content := doc.URI, doc.Content
 	path := uriToPath(uri)
+	result := &fileResult{doc: doc, config: s.checkConfigFor(path)}
 
 	// Run linter on the in-memory buffer (see lintBufferContext)
 	findings, err := s.lintBufferContext(ctx, path, content)
@@ -423,8 +442,8 @@ func (s *Server) otherOpenDocumentsLocked(changedURI string) []*Document {
 }
 
 // rescheduleBazelDiagnostics calls schedule for the open Bazel documents among
-// docs, with s.mu held. It finds them outside s.mu during dialect classification so filesystem I/O never
-// runs under s.mu.
+// docs, with s.mu held. It classifies them before it takes s.mu, because that can
+// read files.
 func (s *Server) rescheduleBazelDiagnostics(ctx context.Context, docs []*Document, schedule func(context.Context, *Document)) {
 	if len(docs) == 0 {
 		return

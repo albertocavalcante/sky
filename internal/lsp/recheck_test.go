@@ -18,6 +18,7 @@ type recheckFixture struct {
 	out    *syncBuffer
 	base   string
 	reads  []string // files read by workspace checks since the last reset
+	onRead func()   // called at each read, or nil
 }
 
 func newRecheckFixture(t *testing.T, files map[string]string) *recheckFixture {
@@ -32,6 +33,9 @@ func newRecheckFixture(t *testing.T, files map[string]string) *recheckFixture {
 	f.server.wsChecker = workspacecheck.New(workspacecheck.Options{
 		ReadFile: func(path string) ([]byte, error) {
 			f.reads = append(f.reads, filepath.Base(path))
+			if f.onRead != nil {
+				f.onRead()
+			}
 			return f.server.workspaceCheckReadFile(path)
 		},
 		FileExists: f.server.hasOpenDocument,
@@ -108,6 +112,7 @@ var recheckFiles = map[string]string{
 	"dep.bzl":      "D = 1\n",
 	"other.bzl":    "O = 1\n",
 	"sub/BUILD":    "",
+	"pkg/x.bzl":    "X = 1\n", // no BUILD file
 }
 
 // An edit checks the other open files only for what the edit can change.
@@ -170,6 +175,14 @@ func TestRecheckForgetsResults(t *testing.T) {
 			f.write("sky.toml", "[lint]\ndisable = [\"print\"]\n")
 			f.send("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": f.uri("sky.toml"), "type": 1}}})
 		}},
+		{"configuration without an event", func(f *recheckFixture) {
+			f.write("sky.toml", "[lint]\ndisable = [\"print\"]\n")
+			f.change("other.bzl", "O = 2\n")
+		}},
+		{"dialects without an event", func(f *recheckFixture) {
+			f.write("sky.toml", "[[dialect.rules]]\npaths = [\"sub\"]\nuse = \"buck2\"\n")
+			f.change("other.bzl", "O = 2\n")
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRecheckFixture(t, recheckFiles)
@@ -205,6 +218,31 @@ func TestRecheckReplacesPendingCheck(t *testing.T) {
 	}
 }
 
+// A check that ends after its document was closed leaves nothing behind.
+func TestRecheckDropsResultOfOldCheck(t *testing.T) {
+	f := newRecheckFixture(t, recheckFiles)
+	reading, release := make(chan struct{}), make(chan struct{})
+	f.onRead = func() {
+		f.onRead = nil
+		close(reading)
+		<-release
+	}
+	uri := f.uri("lib.bzl")
+	if _, err := lspCall(t, f.server, "textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": uri, "version": 1, "languageId": "starlark", "text": recheckFiles["lib.bzl"]}}); err != nil {
+		t.Fatal(err)
+	}
+	waitDiagnosticTest(t, reading)
+	f.server.mu.RLock()
+	job := f.server.diagnosticJobs[uri]
+	f.server.mu.RUnlock()
+	f.onDocument("textDocument/didClose", "lib.bzl")
+	close(release)
+	waitDiagnosticTest(t, job.done)
+	if f.result("lib.bzl") != nil {
+		t.Error("the result of a closed document was kept")
+	}
+}
+
 // What the editor shows after each event is what a new check finds.
 func TestRecheckMatchesFullCheck(t *testing.T) {
 	f := newRecheckFixture(t, recheckFiles)
@@ -223,6 +261,12 @@ func TestRecheckMatchesFullCheck(t *testing.T) {
 		{"open", "new.bzl", "N = 1\n"},
 		{"change", "BUILD.bazel", "load(\":new.bzl\", \"N\")\nprint(N)\n"},
 		{"close", "new.bzl", ""}, // never saved
+		{"change", "lib.bzl", "load(\"//pkg:x.bzl\", \"X\")\nload(\"@tool//:t.bzl\", \"T\")\nY = [X, T]\n"},
+		{"open", "pkg/BUILD", ""}, // makes pkg a package before it is saved
+		{"open", "MODULE.bazel", recheckFiles["MODULE.bazel"]},
+		{"change", "MODULE.bazel", recheckFiles["MODULE.bazel"] + "bazel_dep(name = \"tool\", version = \"1\", dev_dependency = True)\n"},
+		{"close", "pkg/BUILD", ""},
+		{"close", "MODULE.bazel", ""},
 	} {
 		switch step.do {
 		case "open":
@@ -236,7 +280,10 @@ func TestRecheckMatchesFullCheck(t *testing.T) {
 			delete(open, step.name)
 		}
 		for name, text := range open {
+			cached := f.server.wsChecker
+			f.server.wsChecker = workspacecheck.New(workspacecheck.Options{ReadFile: f.server.workspaceCheckReadFile, FileExists: f.server.hasOpenDocument})
 			want := f.server.computeDiagnostics(t.Context(), f.uri(name), text)
+			f.server.wsChecker = cached
 			got, _ := latestPublishedDiagnostics(t, f.out, f.uri(name))
 			if mustJSON(t, got) != mustJSON(t, want) && (len(got) > 0 || len(want) > 0) {
 				t.Errorf("after step %d (%s %s), %s shows %s, want %s", i, step.do, step.name, name, mustJSON(t, got), mustJSON(t, want))
