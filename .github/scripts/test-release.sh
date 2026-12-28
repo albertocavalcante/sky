@@ -191,15 +191,27 @@ server.serve_forever()
       if [[ $archive == sky-tools-* ]]; then
         sed 's/"sky-windows-amd64"/"sky-tools-windows-amd64"/' "$work/commands" >"$work/install.ps1"
       fi
-      path_example powershell >>"$work/install.ps1"
-      cat >>"$work/install.ps1" <<'PS'
+      # PowerShell 5.1 can strip embedded quotes from native arguments.
+      {
+        cat <<'PS'
+@'
+def image_ref(repo, tag):
+    return "%s:%s" % (repo, tag)
+'@ | Set-Content -Encoding ASCII image.star
+.\sky.exe repl -preload image.star -e "image_ref('team/api', 'v2')"
+if ($LASTEXITCODE -ne 0) { throw "Preloading image.star failed" }
+PS
+        path_example powershell
+        cat <<'PS'
 if ((Get-Command sky.exe).Source -ne (Resolve-Path .\sky.exe).Path) { throw "Wrong sky on PATH" }
 PS
+      } >>"$work/install.ps1"
       for shell in powershell pwsh; do
         rm -rf "$work/download"
         mkdir "$work/download"
         (cd "$work/download" && expect 0 '[0, 1, 4, 9, 16]' "$shell" -NoProfile -NonInteractive -ExecutionPolicy Bypass \
           -Command "\$ErrorActionPreference = 'Stop'; . ../install.ps1")
+        grep -Fq '"team/api:v2"' "$work/output" || fail "wrong image reference in $shell"
         installed "$archive" "$work/download/sky-trial/$archive"
         echo "ok: $shell"
       done

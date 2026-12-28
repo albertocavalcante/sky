@@ -33,8 +33,7 @@ def image_ref(repo, tag = "latest"):
 [`skycheck`](https://albertocavalcante.github.io/sky/tools/skycheck/) catches
 the undefined name `tga` without running the function.
 
-```console
-$ ./sky check image.star
+```text
 image.star:5:43: error: undefined: tga [undefined]
 
 Found 1 error(s) and 0 warning(s) in 1 file(s)
@@ -42,20 +41,34 @@ Found 1 error(s) and 0 warning(s) in 1 file(s)
 
 ## Install
 
-[Try the single executable on macOS, Linux or Windows](https://albertocavalcante.github.io/sky/getting-started/installation/).
-The commands download and verify the bundle, then run a Starlark expression
-in a new folder. In PowerShell, use `.\sky.exe` wherever you see `./sky`.
+Follow the link for your terminal to download and verify Sky in a new folder.
+The guide runs the expression below without changing your `PATH`.
 
-```console
-$ ./sky repl -e '[x * x for x in range(5)]'
-[0, 1, 4, 9, 16]
+| Installation guide                                                                                                            | Run it again in the extracted folder            |
+| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| [Windows x64](https://albertocavalcante.github.io/sky/getting-started/installation/#windows-powershell) · PowerShell 5.1 or 7 | `.\sky.exe repl -e '[x * x for x in range(5)]'` |
+| [macOS or Linux](https://albertocavalcante.github.io/sky/getting-started/installation/#macos-and-linux) · Bash or Zsh         | `./sky repl -e '[x * x for x in range(5)]'`     |
+
+You should see `[0, 1, 4, 9, 16]`. Stay in the extracted folder and save the
+[helper above](#catch-a-typo-in-an-error-message) as `image.star`.
+
+**Windows (PowerShell)**
+
+```powershell
+.\sky.exe check image.star
 ```
 
-1. In the extracted folder, save the [helper above](#catch-a-typo-in-an-error-message) as `image.star`.
-2. Run `./sky check image.star`. Expect the error above and exit code 1.
-3. Change `tga` to `tag` and run the check again. You should see `Checked 1 file(s), no issues found`.
+**macOS and Linux (Bash or Zsh)**
 
-Stay in that folder to [test the helper](#test-an-image-tag-helper).
+```bash
+./sky check image.star
+```
+
+The first check reports `undefined: tga` and exits with code 1. Change `tga`
+to `tag` on line 5 and run the check again. You should see
+`Checked 1 file(s), no issues found`.
+
+Next, [test the helper](#test-an-image-tag-helper).
 If you already have the [separate tools](https://albertocavalcante.github.io/sky/getting-started/installation/#separate-tools),
 `skycheck image.star` runs the same check. VS Code needs those tools.
 
@@ -74,12 +87,22 @@ has a `replace` directive.
 Use the [helper above](#catch-a-typo-in-an-error-message) with `tag` on line 5.
 To try one input, preload the file in
 [`skyrepl`](https://albertocavalcante.github.io/sky/tools/skyrepl/).
-Omit `-e` for an interactive prompt.
+For an interactive prompt, omit `-e` and the expression that follows it.
 
-```console
-$ ./sky repl -preload image.star -e 'image_ref("team/api", "v2")'
-"team/api:v2"
+**Windows (PowerShell)**
+
+```powershell
+.\sky.exe repl -preload image.star -e "image_ref('team/api', 'v2')"
 ```
+
+**macOS and Linux (Bash or Zsh)**
+
+```bash
+./sky repl -preload image.star -e "image_ref('team/api', 'v2')"
+```
+
+Both print `"team/api:v2"`. Keep the single quotes around the two strings
+so Windows PowerShell 5.1 passes them through to Starlark.
 
 To catch a change to the default, save a test beside the helper.
 [`skytest`](https://albertocavalcante.github.io/sky/tools/skytest/) discovers
@@ -93,22 +116,36 @@ def test_default_tag():
     assert.eq(image_ref("team/api"), "team/api:latest")
 ```
 
-```console
-$ ./sky test -v -coverage -coverprofile cov.json .
+Run the test and print its coverage report.
+
+**Windows (PowerShell)**
+
+```powershell
+.\sky.exe test -v -coverage -coverprofile cov.json .
+.\sky.exe cov cov.json
+```
+
+**macOS and Linux (Bash or Zsh)**
+
+```bash
+./sky test -v -coverage -coverprofile cov.json .
+./sky cov cov.json
+```
+
+```text
 FILE  image_test.star
 PASS  test_default_tag
 skytest: coverage written to cov.json
 
 Results: 1 passed, 0 failed, 1 total in 1 file(s)
 
-$ ./sky cov cov.json
 Coverage Report
 ===============
 
 Total: 85.7% (6/7 lines)
 ```
 
-Run `./sky cov -v cov.json` to see what the passing test missed. It skipped
+Add `-v` after `cov` to see what the passing test missed. It skipped
 line 5, the `fail` call in `image.star`.
 
 | File              | Lines covered |  Coverage |
@@ -130,13 +167,15 @@ Both tests pass. [`skycov`](https://albertocavalcante.github.io/sky/tools/skycov
 now reports `100.0% (9/9 lines)`, including the test file. That measures lines
 executed. Neither test checks an explicit tag like `v2`.
 
-For a larger suite, use `./sky test --watch .` while editing. Use [fixtures](https://albertocavalcante.github.io/sky/tools/skytest/#fixtures) to
+To rerun tests while editing, use `.\sky.exe test --watch .` in PowerShell
+or `./sky test --watch .` in Bash or Zsh. Use [fixtures](https://albertocavalcante.github.io/sky/tools/skytest/#fixtures) to
 share setup, parameterized tests for a matrix of versions, and snapshots for
 large expected outputs. Mocks can record calls to a dependency.
 
 The remaining examples use the [standalone commands](#which-tool-do-i-need).
-With the bundle, use `./sky check` for `skycheck`, `./sky query` for `skyquery`
-and the other equivalents in the table.
+For the bundle, use the corresponding subcommand from the table. For
+example, `skyquery` becomes `.\sky.exe query` in PowerShell or `./sky query`
+in Bash or Zsh.
 
 ## What your application adds
 

@@ -31,6 +31,14 @@ require_example docs/website/src/content/docs/plugins/publishing.mdx 'sky plugin
 require_example README.md 'skycheck image.star'
 require_example README.md './sky check image.star'
 require_example README.md "./sky repl -e '[x * x for x in range(5)]'"
+require_example README.md '.\sky.exe check image.star'
+require_example README.md ".\\sky.exe repl -e '[x * x for x in range(5)]'"
+require_example README.md '.\sky.exe test -v -coverage -coverprofile cov.json .'
+require_example README.md '.\sky.exe cov cov.json'
+preload="repl -preload image.star -e \"image_ref('team/api', 'v2')\""
+require_example README.md "./sky $preload"
+require_example README.md ".\\sky.exe $preload"
+require_example .github/scripts/test-release.sh ".\\sky.exe $preload"
 require_example README.md 'skycheck app.star'
 require_example README.md 'skycheck --dialect=./deploy.pyi app.star'
 require_example README.md "skyquery --output=location 'calls(image_tag, //...)'"
@@ -204,6 +212,8 @@ mkdir readme
   mv fixed.star image.star
   expect_exit 0 skycheck image.star
   PATH=/usr/bin:/bin expect_exit 0 ./sky check image.star
+  PATH=/usr/bin:/bin expect_exit 0 ./sky repl -preload image.star -e "image_ref('team/api', 'v2')"
+  grep -Fxq '"team/api:v2"' "$task_tmp/stdout"
   PATH=/usr/bin:/bin expect_exit 0 ./sky test -v -coverage -coverprofile cov.json .
   grep -Fq '1 passed, 0 failed' "$task_tmp/stdout"
   PATH=/usr/bin:/bin expect_exit 0 ./sky cov cov.json
