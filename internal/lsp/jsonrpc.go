@@ -508,55 +508,64 @@ func (c *Conn) readMessage() (*Request, error) {
 		return nil, fmt.Errorf("reading body: %w", err)
 	}
 
-	var idProbe struct {
-		ID json.RawMessage `json:"id"`
+	return decodeRequest(body)
+}
+
+// decodeRequest decodes one message. It returns (nil, nil) for a client response.
+// The body can hold a whole document, so it is decoded once, into raw members.
+// These also tell an explicit null from an absent member.
+func decodeRequest(body []byte) (*Request, error) {
+	var raw struct {
+		JSONRPC json.RawMessage `json:"jsonrpc"`
+		ID      json.RawMessage `json:"id"`
+		Method  json.RawMessage `json:"method"`
+		Params  json.RawMessage `json:"params"`
+		Result  json.RawMessage `json:"result"`
+		Error   json.RawMessage `json:"error"`
 	}
 	var validID *json.RawMessage
-	if json.Valid(body) && json.Unmarshal(body, &idProbe) == nil && len(idProbe.ID) > 0 {
-		ch := idProbe.ID[0]
-		if ch == '"' || ch == '-' || (ch >= '0' && ch <= '9') {
-			validID = &idProbe.ID
-		}
-	}
-	var req Request
-	if err := json.Unmarshal(body, &req); err != nil {
-		code := CodeParseError
-		var typeErr *json.UnmarshalTypeError
-		if errors.As(err, &typeErr) {
-			code = CodeInvalidRequest
-		}
+	bad := func(code int, err error) (*Request, error) {
 		return nil, &errBadBody{err: err, code: code, id: validID}
 	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) {
+			return bad(CodeInvalidRequest, fmt.Errorf("invalid request: want an object, got %s", typeErr.Value))
+		}
+		return bad(CodeParseError, err)
+	}
+	if len(raw.ID) > 0 {
+		if ch := raw.ID[0]; ch == '"' || ch == '-' || (ch >= '0' && ch <= '9') {
+			validID = &raw.ID
+		}
+	}
 
-	// Validate required members. Raw members are used so that an explicit
-	// null (which decodes to the zero value) is distinguishable from absence.
-	var probe struct {
-		ID     json.RawMessage `json:"id"`
-		Method json.RawMessage `json:"method"`
-		Result json.RawMessage `json:"result"`
-		Error  json.RawMessage `json:"error"`
+	req := Request{ID: validID, Params: raw.Params}
+	for _, member := range []struct {
+		name string
+		raw  json.RawMessage
+		dst  *string
+	}{{"jsonrpc", raw.JSONRPC, &req.JSONRPC}, {"method", raw.Method, &req.Method}} {
+		if len(member.raw) == 0 {
+			continue
+		}
+		if err := json.Unmarshal(member.raw, member.dst); err != nil {
+			return bad(CodeInvalidRequest, fmt.Errorf("invalid request: %s: %w", member.name, err))
+		}
 	}
-	_ = json.Unmarshal(body, &probe)
-	invalid := func(format string, args ...any) (*Request, error) {
-		return nil, &errBadBody{err: fmt.Errorf(format, args...), code: CodeInvalidRequest, id: validID}
-	}
-	if len(probe.Method) == 0 && (len(probe.Result) > 0 || len(probe.Error) > 0) {
+
+	if len(raw.Method) == 0 && (len(raw.Result) > 0 || len(raw.Error) > 0) {
 		return nil, nil // a response, not a request
 	}
 	if req.JSONRPC != "2.0" {
-		return invalid("invalid request: jsonrpc must be \"2.0\"")
+		return bad(CodeInvalidRequest, errors.New("invalid request: jsonrpc must be \"2.0\""))
 	}
-	if len(probe.Method) == 0 || probe.Method[0] != '"' || req.Method == "" {
-		return invalid("invalid request: method must be a non-empty string")
+	if req.Method == "" {
+		return bad(CodeInvalidRequest, errors.New("invalid request: method must be a non-empty string"))
 	}
-	if len(probe.ID) > 0 {
-		if ch := probe.ID[0]; ch != '"' && ch != '-' && (ch < '0' || ch > '9') {
-			return invalid("invalid request: id must be a string or number")
-		}
-		id := probe.ID
-		req.ID = &id
+	if len(raw.ID) > 0 && validID == nil {
+		return bad(CodeInvalidRequest, errors.New("invalid request: id must be a string or number"))
 	}
-
 	return &req, nil
 }
 
