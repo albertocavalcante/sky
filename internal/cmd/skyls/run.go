@@ -7,6 +7,8 @@ import (
 	"io"
 	"log"
 	"os"
+	"runtime"
+	"sync"
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/cli"
@@ -20,6 +22,27 @@ const (
 	exitOK    = 0
 	exitError = 1
 )
+
+// reserve is never read or written. It normally takes address space and no memory.
+var reserve []byte
+
+// reserveHeap makes the garbage collector run less often. A cycle starts when the heap
+// has doubled since the last one. For the few megabytes that a small workspace needs,
+// that is several times per edit. The reserve counts as part of the heap, so each cycle
+// waits for 8 MB more garbage. Someone who sets GOGC or GOMEMLIMIT gets what they asked
+// for, without the reserve.
+var reserveHeap = sync.OnceFunc(func() {
+	if os.Getenv("GOGC") == "" && os.Getenv("GOMEMLIMIT") == "" {
+		allocateAfterCollection(&reserve, 8<<20)
+	}
+})
+
+// allocateAfterCollection allocates a block after the next garbage collection. Allocating
+// it starts another one, so it waits: the server usually answers "initialize" first.
+func allocateAfterCollection(block *[]byte, size int) {
+	type cycle struct{ _ [16]byte }
+	runtime.SetFinalizer(&cycle{}, func(*cycle) { *block = make([]byte, size) })
+}
 
 // Run executes skyls with the given arguments.
 func Run(args []string) int {
@@ -74,6 +97,8 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		cli.Writef(stdout, "skyls %s\n", version.String())
 		return exitOK
 	}
+
+	reserveHeap()
 
 	// Logging is scoped to this invocation, including server and transport.
 	logWriter := io.Writer(io.Discard)
