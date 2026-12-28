@@ -1,0 +1,221 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as vscode from "vscode";
+import type { ExtensionContext } from "../context";
+import { registerTests } from "./testing";
+
+const mocks = vi.hoisted(() => ({
+  execute:
+    vi.fn<
+      (
+        cmd: string,
+        args: string[],
+        opts: { signal: AbortSignal },
+        done: (err: unknown, stdout: string, stderr: string) => void
+      ) => void
+    >(),
+  items: new Map<string, vscode.TestItem>(),
+  run: {
+    started: vi.fn(),
+    passed: vi.fn(),
+    failed: vi.fn(),
+    errored: vi.fn(),
+    skipped: vi.fn(),
+    appendOutput: vi.fn(),
+    end: vi.fn(),
+    token: {
+      isCancellationRequested: false,
+      onCancellationRequested: vi.fn((_callback: (event: unknown) => void) => ({
+        dispose: vi.fn(),
+      })),
+    },
+  },
+  profile: vi.fn(),
+  change: vi.fn(),
+  close: vi.fn(),
+  document: {
+    uri: {
+      scheme: "file",
+      fsPath: "/a b/image_test.star",
+      toString: (): string => "file:///a%20b/image_test.star",
+    },
+    languageId: "starlark",
+    version: 1,
+    isDirty: false,
+    isClosed: false,
+    lineAt: (): { text: string } => ({ text: "def test_tag():" }),
+    getText: (): string => "def test_tag():\n    pass\n\ndef test_tag_more():\n    pass",
+    save: vi.fn(),
+  },
+}));
+
+vi.mock("node:child_process", () => ({ execFile: mocks.execute }));
+vi.mock("vscode", () => ({
+  ["Disposable"]: class {
+    dispose = vi.fn();
+  },
+  ["TestRunRequest"]: class {
+    constructor(
+      public include?: vscode.TestItem[],
+      public exclude?: vscode.TestItem[]
+    ) {}
+  },
+  ["TestRunProfileKind"]: { ["Run"]: 1 },
+  ["TestMessage"]: class {
+    constructor(public message: string) {}
+  },
+  ["Range"]: class {
+    constructor(public line: number) {}
+  },
+  workspace: {
+    textDocuments: [mocks.document],
+    onDidOpenTextDocument: vi.fn(),
+    onDidChangeTextDocument: mocks.change,
+    onDidCloseTextDocument: mocks.close,
+    asRelativePath: (): string => "image_test.star",
+    getWorkspaceFolder: (): object => ({ uri: { fsPath: "/a b" } }),
+    getConfiguration: (): object => ({ get: (): string => "/bin/skytest" }),
+  },
+  tests: {
+    createTestController: (): object => ({
+      items: {
+        add: (item: vscode.TestItem): object => mocks.items.set(item.id, item),
+        delete: (id: string): boolean => mocks.items.delete(id),
+      },
+      createTestItem: (id: string, label: string, uri: vscode.Uri): object => ({ id, label, uri }),
+      createRunProfile: mocks.profile,
+      createTestRun: (): object => mocks.run,
+      invalidateTestResults: vi.fn(),
+    }),
+  },
+}));
+
+const { document, items, run, execute } = mocks;
+const ok = JSON.stringify({ results: [{ tests: [{ name: "test_tag", passed: true }] }] });
+
+async function start(include?: vscode.TestItem[], exclude?: vscode.TestItem[]): Promise<void> {
+  const handler = mocks.profile.mock.calls[0]?.[2] as vscode.TestRunProfile["runHandler"];
+  await handler(new vscode.TestRunRequest(include, exclude), run.token);
+}
+
+describe("VS Code Testing", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    items.clear();
+    document.isDirty = false;
+    run.token.isCancellationRequested = false;
+    registerTests({ registerDisposable: vi.fn() } as unknown as ExtensionContext);
+  });
+
+  it("places actions on the definitions and removes renamed and closed tests", () => {
+    expect([...items.values()]).toMatchObject([
+      { label: "test_tag", range: { line: 0 } },
+      { label: "test_tag_more", range: { line: 3 } },
+    ]);
+    const original = document.getText;
+    document.getText = (): string => "\ndef test_other():\n    pass";
+    mocks.change.mock.calls[0]?.[0]({ document, contentChanges: [{}] });
+    document.getText = original;
+    expect([...items.values()]).toMatchObject([{ label: "test_other", range: { line: 1 } }]);
+    mocks.close.mock.calls[0]?.[0](document);
+    expect(items.size).toBe(0);
+  });
+
+  it("runs just the selected function, even with spaces and a near match", async () => {
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(null, ok, "");
+    });
+    await start([...items.values()].slice(0, 1));
+    expect(execute).toHaveBeenCalledExactlyOnceWith(
+      "/bin/skytest",
+      ["-json", "/a b/image_test.star::test_tag"],
+      expect.objectContaining({ cwd: "/a b" }),
+      expect.any(Function)
+    );
+    expect(run.passed).toHaveBeenCalledOnce();
+    expect(run.appendOutput).toHaveBeenCalledWith(
+      "PASS  test_tag\r\n",
+      undefined,
+      expect.anything()
+    );
+    expect(run.end).toHaveBeenCalledOnce();
+  });
+
+  it("honors exclusions and reports failures from skytest", async () => {
+    const failure = JSON.stringify({
+      results: [{ tests: [{ name: "test_tag", passed: false, error: "wrong tag" }] }],
+    });
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done({ code: 1 }, failure, "");
+    });
+    await start(undefined, [...items.values()].slice(1));
+    expect(execute).toHaveBeenCalledOnce();
+    expect(run.failed).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ message: expect.stringContaining("wrong tag") })
+    );
+    expect(run.passed).not.toHaveBeenCalled();
+  });
+
+  it("never passes an empty selection or a missing tool", async () => {
+    execute
+      .mockImplementationOnce((_cmd, _args, _opts, done) => {
+        done(null, '{"results":[]}', "");
+      })
+      .mockImplementationOnce((_cmd, _args, _opts, done) => {
+        done(new Error("ENOENT"), "", "");
+      });
+    await start();
+    expect(run.errored).toHaveBeenCalledTimes(2);
+    expect(run.passed).not.toHaveBeenCalled();
+  });
+
+  it("does not execute after an unsuccessful save", async () => {
+    document.isDirty = true;
+    document.save.mockResolvedValue(false);
+    await start();
+    expect(execute).not.toHaveBeenCalled();
+    expect(run.errored).toHaveBeenCalled();
+  });
+
+  it("ignores results for an edited document", async () => {
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      document.version++;
+      done(null, ok, "");
+    });
+    await start([...items.values()].slice(0, 1));
+    expect(run.passed).not.toHaveBeenCalled();
+    expect(run.skipped).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [{ name: "test_tag[0]", passed: true }, "passed"],
+    [{ name: "test_tag", passed: false, skipped: true }, "skipped"],
+    [{ name: "test_tag_other", passed: true }, "errored"],
+  ] as const)("checks the exact case result for %o", async (test, outcome) => {
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(null, JSON.stringify({ results: [{ tests: [test] }] }), "");
+    });
+    await start([...items.values()].slice(0, 1));
+    expect(run[outcome]).toHaveBeenCalledOnce();
+  });
+
+  it("aborts the active process on cancellation and drops its result", async () => {
+    execute.mockImplementationOnce((_cmd, _args, opts, done) => {
+      const cancel = mocks.run.token.onCancellationRequested.mock.calls.at(-1)?.[0];
+      cancel?.(undefined);
+      expect(opts.signal.aborted).toBe(true);
+      done(null, ok, "");
+    });
+    await start();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(run.skipped).toHaveBeenCalledOnce();
+    expect(run.passed).not.toHaveBeenCalled();
+  });
+
+  it("stops the queue when cancelled", async () => {
+    run.token.isCancellationRequested = true;
+    await start();
+    expect(execute).not.toHaveBeenCalled();
+    expect(run.end).toHaveBeenCalledOnce();
+  });
+});
