@@ -43,48 +43,44 @@ Flags:
 
 ```text
 Usage: skycheck [flags] <files...>
-
-Static analysis for Starlark files.
-
-Checks for:
-  - Undefined names (each file kind gets its dialect's builtins,
-    e.g. Bazel rules in BUILD files and module() in MODULE.bazel,
-    skytest files get assert, json and struct,
-    and config.sky and sky.star get getenv, struct and the like)
-  - Unused local variables
-  - Parse errors
-  - Syntax that Bazel or Buck2 rejects in the file's kind, such as def in BUILD
-
-Flags:
-  -dialect dialect
-        dialect of files whose name does not settle it, such as .bzl: bazel, buck2, starlark, the path of a dialect file, or a name that the [dialect] config defines. A dialect file applies to each file you name, and in a directory to those that its patterns match (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
-  -exclude string
-        comma-separated directory names to skip during recursive discovery
-  -format string
-        output format: text, json, sarif
-  -json
-        output diagnostics as JSON
-  -predeclared value
-        comma-separated names to treat as predeclared in every file (repeatable)
-  -quiet
-        only output errors, suppress warnings
-  -sarif-root string
-        checkout root for SARIF source paths (default ".")
-  -severity value
-        report unknown-name, unused or rejected-syntax as error or warning (code=level; repeatable)
-  -version
-        print version and exit
-  -warnings-as-errors
-        treat warnings as errors
+Static analysis for Starlark files and directories.
 
 Examples:
-  skycheck file.star              # Check a single file
-  skycheck *.star                 # Check multiple files
-  skycheck --json file.star       # Output as JSON
-  skycheck --format=sarif src/    # Output as SARIF 2.1.0
-  skycheck --predeclared=x,y .    # Also accept the names x and y
-  skycheck --dialect=buck2 .      # Check .bzl files as Buck2's
-  skycheck --dialect=my.pyi .     # Check files of the host that my.pyi describes
+  skycheck file.star              # Check a file
+  skycheck src/                   # Check a directory
+  skycheck --json file.star       # JSON diagnostics
+  skycheck --format=sarif src/    # SARIF diagnostics
+  skycheck --dialect=buck2 .      # Check .bzl files as Buck2
+
+Checks undefined names, unused locals, parse errors and syntax
+rejected by the file's Bazel or Buck2 dialect.
+
+Flags:
+  --dialect dialect
+      dialect of files whose name does not settle it, such as .bzl: bazel,
+      buck2, starlark, the path of a dialect file, or a name that the [dialect]
+      config defines. A dialect file applies to each file you name, and in a
+      directory to those that its patterns match (default: the [dialect] config,
+      then the nearest .buckconfig or MODULE.bazel, then the file name)
+  --exclude string
+      comma-separated directory names to skip during recursive discovery
+  --format string
+      output format: text, json, sarif
+  --json
+      output diagnostics as JSON
+  --predeclared value
+      comma-separated names to treat as predeclared in every file (repeatable)
+  --quiet
+      only output errors, suppress warnings
+  --sarif-root string
+      checkout root for SARIF source paths (default: .)
+  --severity value
+      report unknown-name, unused or rejected-syntax as error or warning
+      (code=level; repeatable)
+  --version
+      print version and exit
+  --warnings-as-errors
+      treat warnings as errors
 ```
 
 ## skycov

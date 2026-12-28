@@ -15,6 +15,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **VS Code debugging** no longer logs an adapter read error after a normal session ends.
 
+- **sky help check** and **sky check --help** show the same examples and flags
+  on stdout. A mistyped check flag gets a short hint on stderr.
+
 - **Workspace diagnostics** no longer reuse outdated module dependencies or
   library symbols when a file changes during a background check.
 

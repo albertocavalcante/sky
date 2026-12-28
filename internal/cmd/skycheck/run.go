@@ -88,37 +88,48 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return err
 	})
 
-	fs.Usage = func() {
-		cli.Writeln(stderr, "Usage: skycheck [flags] <files...>")
-		cli.Writeln(stderr)
-		cli.Writeln(stderr, "Static analysis for Starlark files.")
-		cli.Writeln(stderr)
-		cli.Writeln(stderr, "Checks for:")
-		cli.Writeln(stderr, "  - Undefined names (each file kind gets its dialect's builtins,")
-		cli.Writeln(stderr, "    e.g. Bazel rules in BUILD files and module() in MODULE.bazel,")
-		cli.Writeln(stderr, "    skytest files get assert, json and struct,")
-		cli.Writeln(stderr, "    and config.sky and sky.star get getenv, struct and the like)")
-		cli.Writeln(stderr, "  - Unused local variables")
-		cli.Writeln(stderr, "  - Parse errors")
-		cli.Writeln(stderr, "  - Syntax that Bazel or Buck2 rejects in the file's kind, such as def in BUILD")
-		cli.Writeln(stderr)
-		cli.Writeln(stderr, "Flags:")
-		fs.PrintDefaults()
-		cli.Writeln(stderr)
-		cli.Writeln(stderr, "Examples:")
-		cli.Writeln(stderr, "  skycheck file.star              # Check a single file")
-		cli.Writeln(stderr, "  skycheck *.star                 # Check multiple files")
-		cli.Writeln(stderr, "  skycheck --json file.star       # Output as JSON")
-		cli.Writeln(stderr, "  skycheck --format=sarif src/    # Output as SARIF 2.1.0")
-		cli.Writeln(stderr, "  skycheck --predeclared=x,y .    # Also accept the names x and y")
-		cli.Writeln(stderr, "  skycheck --dialect=buck2 .      # Check .bzl files as Buck2's")
-		cli.Writeln(stderr, "  skycheck --dialect=my.pyi .     # Check files of the host that my.pyi describes")
+	usage := func(w io.Writer) {
+		cli.Writeln(w, "Usage: skycheck [flags] <files...>")
+		cli.Writeln(w, "Static analysis for Starlark files and directories.")
+		cli.Writeln(w)
+		cli.Writeln(w, "Examples:")
+		cli.Writeln(w, "  skycheck file.star              # Check a file")
+		cli.Writeln(w, "  skycheck src/                   # Check a directory")
+		cli.Writeln(w, "  skycheck --json file.star       # JSON diagnostics")
+		cli.Writeln(w, "  skycheck --format=sarif src/    # SARIF diagnostics")
+		cli.Writeln(w, "  skycheck --dialect=buck2 .      # Check .bzl files as Buck2")
+		cli.Writeln(w)
+		cli.Writeln(w, "Checks undefined names, unused locals, parse errors and syntax")
+		cli.Writeln(w, "rejected by the file's Bazel or Buck2 dialect.")
+		cli.Writeln(w)
+		cli.Writeln(w, "Flags:")
+		fs.VisitAll(func(f *flag.Flag) {
+			name, description := flag.UnquoteUsage(f)
+			label := "  --" + f.Name
+			if name != "" {
+				label += " " + name
+			}
+			cli.Writeln(w, label)
+			if f.DefValue != "" && f.DefValue != "false" && f.DefValue != "0" {
+				description += " (default: " + f.DefValue + ")"
+			}
+			writeWrappedHelp(w, description)
+		})
 	}
-
+	// flag calls Usage itself on help and unknown flags. Keep control of the
+	// stream and avoid dumping the full guide for a typo.
+	fs.Usage = func() {}
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
+			usage(stdout)
 			return exitOK
 		}
+		if name, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: -"); ok {
+			if suggestion := suggestFlag(name, fs); suggestion != "" {
+				cli.Writef(stderr, "Did you mean --%s?\n", suggestion)
+			}
+		}
+		cli.Writeln(stderr, "Run with --help for available flags.")
 		return exitError
 	}
 
@@ -178,7 +189,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	paths := fs.Args()
 	if len(paths) == 0 {
 		cli.Writeln(stderr, "skycheck: no files specified")
-		fs.Usage()
+		usage(stderr)
 		return exitError
 	}
 
@@ -579,4 +590,65 @@ func isIdentifier(name string) bool {
 
 func expandPathWithPolicy(ctx context.Context, cl classifier.Classifier, path string, strict bool, excludes ...string) ([]string, error) {
 	return filekind.ExpandPath(ctx, path, func(p string) bool { return classifier.IsSource(cl, p) }, strict, excludes...)
+}
+
+// writeWrappedHelp keeps descriptions readable in an 80-column terminal.
+func writeWrappedHelp(w io.Writer, description string) {
+	line := "      "
+	for _, word := range strings.Fields(description) {
+		if len(line)+len(word)+1 > 80 && len(line) > 6 {
+			cli.Writeln(w, line)
+			line = "      "
+		}
+		if len(line) > 6 {
+			line += " "
+		}
+		line += word
+	}
+	if len(line) > 6 {
+		cli.Writeln(w, line)
+	}
+}
+
+// suggestFlag offers only a unique single-edit match, including a swap.
+func suggestFlag(name string, fs *flag.FlagSet) string {
+	match := ""
+	ambiguous := false
+	fs.VisitAll(func(f *flag.Flag) {
+		if oneFlagEdit(name, f.Name) {
+			if match != "" {
+				ambiguous = true
+			}
+			match = f.Name
+		}
+	})
+	if ambiguous {
+		return ""
+	}
+	return match
+}
+
+func oneFlagEdit(a, b string) bool {
+	if a == b {
+		return false
+	}
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(b)-len(a) > 1 {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		if a[i] == b[i] {
+			continue
+		}
+		if len(a) < len(b) {
+			return a[i:] == b[i+1:]
+		}
+		if a[i+1:] == b[i+1:] {
+			return true
+		}
+		return i+1 < len(a) && a[i] == b[i+1] && a[i+1] == b[i] && a[i+2:] == b[i+2:]
+	}
+	return len(b) == len(a)+1
 }
