@@ -210,6 +210,7 @@ type callArgOrder struct {
 func callArgumentOrders(root *cstsyntax.GreenNode, seed maphash.Seed) []callArgOrder {
 	var calls []callArgOrder
 	marked := keepSortedLists(root)
+	hasher := programHasher{seed: seed, argumentOrder: true, argumentMemo: map[argumentMemoKey]uint64{}, marked: marked, comments: map[string]int{}, stack: new([]uint64)}
 	var walk func(n *cstsyntax.GreenNode)
 	walk = func(n *cstsyntax.GreenNode) {
 		if n.Kind() == cstsyntax.KindCallExpr {
@@ -224,7 +225,6 @@ func callArgumentOrders(root *cstsyntax.GreenNode, seed maphash.Seed) []callArgO
 				case "kw":
 					order.kw = append(order.kw, key)
 				case "pos":
-					hasher := programHasher{seed: seed, argumentOrder: true, marked: marked, comments: map[string]int{}, stack: new([]uint64)}
 					order.pos = append(order.pos, hasher.node(node, elsewhere))
 				}
 			}
@@ -232,10 +232,20 @@ func callArgumentOrders(root *cstsyntax.GreenNode, seed maphash.Seed) []callArgO
 				calls = append(calls, order)
 			}
 		}
+		var keywords []*cstsyntax.GreenNode
 		for child := range n.Children() {
 			if node, ok := child.Node(); ok {
+				if n.Kind() == cstsyntax.KindCallExpr && node.Kind() == cstsyntax.KindCallArg {
+					if kind, _ := callArgKindKey(node); kind == "kw" {
+						keywords = append(keywords, node)
+						continue
+					}
+				}
 				walk(node)
 			}
+		}
+		for _, node := range keywords {
+			walk(node)
 		}
 	}
 	walk(root)

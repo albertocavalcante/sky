@@ -87,6 +87,13 @@ func TestCheckedOutputRejectsReorderedArgs(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "nested calls follow moved star argument",
+			src:     "f(k = g(1, 2), *h(3, 4))\n",
+			out:     "f(*h(3, 4), k = g(1, 2))\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
 			name:    "nested star argument normalization accepted",
 			src:     "f(g(a = 1, *xs), 2)\n",
 			out:     "f(g(*xs, a = 1), 2)\n",

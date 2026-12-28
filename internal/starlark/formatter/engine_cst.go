@@ -355,6 +355,7 @@ func verifyFStrings(src, out []byte, path string, kind filekind.Kind) error {
 type programHasher struct {
 	seed          maphash.Seed
 	argumentOrder bool // normalize the permitted movement of starred arguments
+	argumentMemo  map[argumentMemoKey]uint64
 	sorted        bool
 	marked        map[*syntax.GreenNode]bool // specific KindListExpr nodes marked with "# keep sorted"
 	comments      map[string]int
@@ -429,10 +430,28 @@ func identifier(n *syntax.GreenNode) string {
 	return token.Text()
 }
 
+type argumentMemoKey struct {
+	node *syntax.GreenNode
+	at   place
+}
+
 // node returns the hash of n. If n is a list of strings, at says whether they may be
 // permuted, and whether repeated ones may be missing. Then parentheses around a string
 // do not count.
 func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
+	if h.argumentMemo == nil {
+		return h.nodeUncached(n, at)
+	}
+	key := argumentMemoKey{node: n, at: at}
+	if hash, ok := h.argumentMemo[key]; ok {
+		return hash
+	}
+	hash := h.nodeUncached(n, at)
+	h.argumentMemo[key] = hash
+	return hash
+}
+
+func (h programHasher) nodeUncached(n *syntax.GreenNode, at place) uint64 {
 	if h.argumentOrder && n.Kind() == syntax.KindCallExpr {
 		return h.callForArgumentOrder(n, at)
 	}
