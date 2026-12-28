@@ -1,117 +1,147 @@
 ---
-title: Getting Started with Coverage
-description: Collect line coverage from Starlark test runs
+title: Read your first coverage report
+description: Measure which lines of the greeting example ran, open the report in a browser and see why a test can fail at 100% coverage.
 ---
 
-import { Aside, Steps, Card, CardGrid } from '@astrojs/starlight/components';
 import CoveragePipeline from '../../../components/diagrams/CoveragePipeline.astro';
 
-Find which lines of your Starlark code your tests run, and fail the run when
-coverage is below a minimum.
+Your greeting passed two tests. Which lines did they run?
+Use the same files to find out, then see what happens when the greeting
+returns the wrong name.
 
-<Aside type="note">
-Coverage collection uses statement instrumentation in the starlark-go-x fork. These examples describe current `main`; check your installed version's help before using them.
-</Aside>
+## Quick start
 
-## Quick Start
+Finish the [greeting example](/sky/getting-started/quick-start/) first.
+Keep `hello.star`, `hello_test.star` and the `sky` executable together.
+Check that the fallback in `hello.star` is `"World"`.
 
-<Steps>
+From that folder, run both tests with coverage enabled.
+The first command saves the line counts in `coverage.json`.
+The second displays them by file.
 
-1. **Enable coverage in your config**
+```bash wrap
+./sky test --prelude=hello.star -coverage -coverprofile coverage.json hello_test.star
+./sky cov -v coverage.json
+```
 
-   Create or update `sky.toml`:
+Look for two passing tests and this total.
 
-   ```toml
-   [test.coverage]
-   enabled = true
-   output = "coverage.json"
-   ```
+```text wrap
+Total: 100.0% (7/7 lines)
+```
 
-2. **Run your tests**
+**Why seven lines?** Sky counts three lines in `hello.star` and four in
+`hello_test.star`. Both files contribute to the total. Blank lines and
+docstrings don’t count.
 
-   ```bash
-   skytest -r tests/
-   ```
+Coverage is experimental. This example uses the
+[LATEST_RELEASE bundle](https://github.com/albertocavalcante/sky/releases/tag/LATEST_RELEASE).
 
-   Skytest writes the raw coverage profile to `coverage.json`. To see a human-readable summary:
+## Open the report in a browser
 
-   ```bash
-   skycov coverage.json
-   ```
+Turn the saved counts into an HTML file.
 
-3. **View the report**
+```bash wrap
+./sky cov -format=html -o coverage.html coverage.json
+```
 
-   Convert the raw profile to LCOV for your editor, or to HTML for a browser:
+Open `coverage.html` from the same folder in your browser.
+Select **hello.star** to expand its line counts.
 
-   ```bash
-   skycov -format=lcov -o coverage.lcov coverage.json
-   skycov -format=html -o coverage.html coverage.json
-   ```
+![Coverage report with hello.star expanded. Lines 3 and 7 ran once each, and line 5 ran three times.](../../../assets/greeting-coverage.png)
 
-</Steps>
+**Why does line 5 show `3x`?** The `return` statement runs once for each call
+to `greet`. The `print` at the bottom of `hello.star` calls it once when
+the file loads. Each test calls it once more.
 
-## How Coverage Works
+## Can a test fail at 100% coverage?
 
-`skytest -coverage` compiles your files with a marker at the start of each
-statement. The `OnExec` hook in [starlark-go-x](/sky/starlark-go-x/hooks/) counts
-each marker that runs. After the tests, the counts go to a file that the other
-tools read:
+In `hello.star`, change the fallback from `"World"` to `"friend"`.
+Leave the tests alone.
+
+Run both tests again. This time, save the counts in `changed.json` so you
+can compare them with the first run.
+
+```bash wrap
+./sky test --prelude=hello.star -coverage -coverprofile changed.json hello_test.star
+```
+
+Expect `FAIL  test_greet_empty`. Sky still saves the counts when an
+assertion fails. Read the new report.
+
+```bash wrap
+./sky cov -v changed.json
+```
+
+| Fallback | Tests passed | Lines covered |
+| --- | --- | --- |
+| `"World"` | 2 of 2 | 7 of 7 |
+| `"friend"` | 1 of 2 | 7 of 7 |
+
+Both runs reached the same `return` statement. Only the assertion about
+the empty name caught the wrong greeting.
+
+Without `test_greet_empty`, the remaining test would pass even with the
+wrong fallback. Removing that test also removes two measured lines.
+The report would still show 100% (5 of 5 lines).
+
+Change `"friend"` back to `"World"` in `hello.star`. Run the tests once more
+and check that both pass.
+
+```bash wrap
+./sky test --prelude=hello.star hello_test.star
+```
+
+The reports are saved snapshots. To update the browser view after an edit,
+collect coverage again, regenerate `coverage.html` and refresh the page.
+
+## How coverage works
+
+The diagram uses the [separate tool names](/sky/getting-started/installation/#separate-tools).
+With the bundle, `./sky test` runs `skytest` and `./sky cov` runs `skycov`.
 
 <CoveragePipeline />
 
-## Example Workflow
+With `-coverage`, Sky marks the start of each statement. The
+[`OnExec` hook](/sky/starlark-go-x/hooks/) counts how often execution
+reaches each marker. Collecting these counts adds work to the test run.
 
-Create a file with an unused function and a test:
+## Coverage metrics
 
-```starlark title="math_test.star"
-def unused():
-    a = len("a")
-    b = len("b")
-    return a + b
+Sky measures **line coverage**. A line counts if a statement starts there.
+It’s covered if execution reached at least one statement on that line.
 
-def test_length():
-    assert.eq(len("a"), 1)
-```
+- A loop counts once each time you enter it. Its body counts once per iteration.
+- A multiline expression counts on the line where its statement starts.
+- In `if x: y = 1`, the line counts as covered even when `x` is false.
+  Sky doesn’t measure branches or functions separately.
+- Statements inside an unused function can show up as missed lines.
+  Comments, docstrings, `else:` and unreachable code after a `return` don’t count.
 
-Run the test with coverage and show missing measured lines:
+### Which files count?
 
-```bash
-skytest -coverage -coverprofile coverage.json math_test.star &&
-  skycov -v coverage.json
-```
+Sky includes test files, `conftest.star`, preludes and files loaded during the run.
+It adds the counts when several tests load the same file.
+Stub files and files that no test loads are excluded. To include files from a
+mapped repository, use [`-coverage-repo`](/sky/tools/skytest/#loading-files).
 
-The report has the statements of the unused function, with zero hits.
-
-## Coverage Metrics
-
-| Metric | Status | Description |
-|--------|--------|-------------|
-| Line coverage | Supported | Lines on which a statement starts, and how often it was entered |
-| Function coverage | Not collected | Raw profiles contain per-line hit counts |
-| Branch coverage | Not collected | Conditional branches are not tracked separately |
-
-A line counts if a statement starts on it. It is covered if at least one of those
-statements ran. The hit count says how often they were entered, so a loop counts
-once and its body once per round.
-
-- Functions that nothing calls and branches that are not taken count as missing.
-- An expression over several lines, for example a comprehension, counts once, on
-  its first line. So does `if x: y = 1`: the line is covered even if `x` is false.
-- Docstrings, comments, `else:` and code after a `return` do not count.
-- A failing test keeps its counts. Lines after the failure that nothing else ran count as missing.
-- If a test file or a file it loads stops with an error while it loads, skytest exits with code 2 and writes no report.
-
-These files count: test files, `conftest.star`, preludes and loaded files. Stub
-files do not. Files of a mapped repository count only with
-[`-coverage-repo`](/sky/tools/skytest/#loading-files). A file that no test loads is
-not in the report. If several test files load one file, their counts are added.
-
-Without `-coverage` the code is compiled and run without markers. With it, tests
-run slower.
+If a test fails, the report keeps the counts up to the failure and any
+counts from other tests. If a file fails to load, `skytest` exits with
+code 2 without writing a report. Check that the run wrote a new profile
+before you read an existing file.
 
 ## Configuration
 
-### TOML Configuration
+### CLI flags
+
+By default, `-coverage` writes `coverage.json` in the current folder.
+Use `-coverprofile` to choose a different path. It takes precedence over
+the configured output path.
+
+### TOML configuration
+
+To collect coverage on every run, add this section to your project’s
+`sky.toml`. If the section already exists, update its keys.
 
 ```toml title="sky.toml"
 [test.coverage]
@@ -120,76 +150,43 @@ output = "coverage.json"
 fail_under = 80.0
 ```
 
-### Starlark Configuration
+This example also sets an 80% minimum. Omit `fail_under` or set it to
+`0` to collect counts without enforcing a minimum.
 
-For dynamic configuration based on environment:
+### Starlark configuration
 
-```starlark title="config.sky"
-def configure():
-    ci = getenv("CI", "") != ""
+To collect coverage only in CI, see
+[how to check the environment in `config.sky`](/sky/reference/configuration/#cicd-conditional-logic).
 
-    return {
-        "test": {
-            "coverage": {
-                "enabled": ci,
-                "output": "coverage.json",
-                "fail_under": 80 if ci else 0,
-            },
-        },
-    }
+## Output format selection
+
+Sky saves the counts as JSON even if you change the filename extension.
+To share results with an editor, convert the saved profile to LCOV.
+
+```bash wrap
+./sky cov -format=lcov -o coverage.lcov coverage.json
 ```
 
-### CLI Flags
+Import `coverage.lcov` with your [editor’s coverage viewer](/sky/coverage/ide-integration/).
 
-Enable coverage and choose the raw profile path from the command line:
+## Enforcing coverage thresholds
 
-```bash
-skytest -coverage -r tests/
-skytest -coverage -r -coverprofile coverage.json tests/
+To check the saved report without running the tests again, run this
+command in the greeting example folder.
+
+```bash wrap
+./sky cov -min=80 coverage.json
 ```
 
-The `-coverprofile` flag overrides the configured output path. The default path is `coverage.json`. Both are relative to the current directory. Set the collection threshold in config, or check a saved profile with `skycov -min`.
+The example passes because all seven measured lines ran. A minimum checks
+the percentage of lines covered. Always check the test result too.
 
-## Output Format Selection
+When you set `fail_under` in `sky.toml`, Sky checks coverage during the test
+run. With otherwise passing tests, a result below the minimum gives exit
+code 1. If Sky can’t measure coverage, it gives exit code 2.
+Enable coverage to enforce the minimum. Turn off watch mode when using it.
 
-Skytest always writes JSON, whatever the output file extension. Use
-`skycov -format` to choose a report format: `text` (the default), `json`,
-`cobertura`, `lcov` or `html`. [Output Formats](/sky/coverage/output-formats/)
-describes each one. The raw skytest profile is the input to skycov.
+## Next steps
 
-## Enforcing Coverage Thresholds
-
-To enforce a minimum percentage during a test run, enable collection and set the threshold:
-
-```toml title="sky.toml"
-[test.coverage]
-enabled = true
-output = "coverage.json"
-fail_under = 80.0
-```
-
-Run `skytest -r tests/`. A threshold of zero disables the gate. With otherwise successful tests, skytest returns exit code 1 when measured coverage is below the threshold, or exit code 2 when coverage cannot be measured. The threshold is not enforced when collection is disabled, and watch mode cannot be used with an enabled coverage gate.
-
-You can also check a saved raw profile independently:
-
-```bash
-skycov -min=80 coverage.json
-```
-
-<Aside type="tip">
-Start with your current coverage percentage as the threshold, then gradually increase it as you add tests.
-</Aside>
-
-## Next Steps
-
-<CardGrid>
-  <Card title="Output Formats" icon="document">
-    Learn about each format: [Text, JSON, Cobertura, LCOV, HTML](/sky/coverage/output-formats/)
-  </Card>
-  <Card title="CI Integration" icon="rocket">
-    Set up coverage in [GitHub Actions, GitLab, Jenkins](/sky/coverage/ci-integration/)
-  </Card>
-  <Card title="IDE Setup" icon="laptop">
-    View coverage in [VS Code, Neovim or a browser](/sky/coverage/ide-integration/)
-  </Card>
-</CardGrid>
+- [Choose a report format](/sky/coverage/output-formats/) to convert the raw JSON profile to text, JSON, HTML, LCOV or Cobertura.
+- [Check coverage in CI](/sky/coverage/ci-integration/) on each change.

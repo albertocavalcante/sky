@@ -3,20 +3,22 @@ title: skycov
 description: Coverage reporter for Starlark code
 ---
 
-import { Aside } from '@astrojs/starlight/components';
-
-Turn a coverage profile from skytest into a text, JSON, HTML, Cobertura or LCOV
-report, and fail a build that is below a minimum.
-
-<Aside type="note">
-Current Sky source uses the starlark-go-x fork to collect experimental line coverage with skytest. Skycov reads the resulting raw JSON profile or renders built-in demo data. See [Getting Started with Coverage](/sky/coverage/getting-started/) for measurement limitations.
-</Aside>
+Use `skycov` to read the line counts that `skytest` saves during a test run.
+You can print a summary, generate a report or check a minimum percentage.
 
 ## Installation
 
-See [Installation](/sky/getting-started/installation/).
+[Download the separate tools](/sky/getting-started/installation/#separate-tools)
+to run `skycov` directly. With the single executable, use `./sky cov` in
+place of `skycov` in the examples below.
 
 ## Usage
+
+If you don’t have a `coverage.json` file yet,
+[create one with the greeting example](/sky/coverage/getting-started/).
+Coverage collection is experimental.
+
+Run the command you need from the folder where you collected coverage.
 
 ```bash
 # Display text coverage report
