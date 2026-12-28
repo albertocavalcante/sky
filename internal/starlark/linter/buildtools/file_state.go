@@ -40,6 +40,7 @@ var stats struct {
 	parses   atomic.Int64 // parses of a file for a check
 	loads    atomic.Int64 // parses of a loaded file
 	reads    atomic.Int64 // reads of a loaded file
+	looks    atomic.Int64 // looks at a loaded file, with or without reading it
 	compares atomic.Int64 // comparisons of a check's tree with the shared tree
 	fixes    atomic.Int64 // fix computations (findings that share an edit list share one)
 }

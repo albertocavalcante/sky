@@ -65,17 +65,17 @@ func TestWorkspaceLocatorAndReaderBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = handle.Close() }()
-	read := workspaceReader(func() *os.Root { return handle })
-	if _, err := read("pkg/sub/input.bzl"); err != nil {
+	read := (&workspaceFiles{open: func() *os.Root { return handle }}).read
+	if _, _, err := read("pkg/sub/input.bzl"); err != nil {
 		t.Errorf("inside read: %v", err)
 	}
-	if _, err := read("../outside.bzl"); err == nil {
+	if _, _, err := read("../outside.bzl"); err == nil {
 		t.Error("allowed traversal")
 	}
-	if _, err := read(filepath.Join(root, "pkg/sub/input.bzl")); err == nil {
+	if _, _, err := read(filepath.Join(root, "pkg/sub/input.bzl")); err == nil {
 		t.Error("allowed absolute path")
 	}
-	if _, err := read("pkg"); err == nil {
+	if _, _, err := read("pkg"); err == nil {
 		t.Error("allowed directory")
 	}
 	big, err := os.Create(filepath.Join(root, "large.bzl"))
@@ -89,7 +89,7 @@ func TestWorkspaceLocatorAndReaderBoundaries(t *testing.T) {
 	if err := big.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := read("large.bzl"); err == nil {
+	if _, _, err := read("large.bzl"); err == nil {
 		t.Error("allowed oversized dependency")
 	}
 }
@@ -306,7 +306,7 @@ func TestWorkspaceReaderDropsTheByteOrderMark(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	if got, err := workspaceReader(func() *os.Root { return root })("MODULE.bazel"); err != nil || string(got) != "x = 1\n" {
+	if got, _, err := (&workspaceFiles{open: func() *os.Root { return root }}).read("MODULE.bazel"); err != nil || string(got) != "x = 1\n" {
 		t.Errorf("read %q, %v", got, err)
 	}
 }

@@ -50,7 +50,9 @@ Sky is a pre-release: commands, flags and output can still change.
   tests load. In a large project, a new test in a directory that had no tests can
   take about 10 seconds to be noticed.
 - In the editor, lint keeps the parsed loaded files from one edit to the next and
-  parses them again only after they change.
+  parses them again only after they change. On the usual local disks of macOS and
+  Linux it usually reads them again only then too, which makes an edit in a large
+  workspace much cheaper.
 - **skyls** no longer reads and parses the whole workspace at startup. In a large
   workspace, the first symbol search now does that work and takes longer.
 - Files named `*_BUILD.bazel` are Bazel build files for all tools. **skycheck** no

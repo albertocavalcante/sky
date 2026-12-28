@@ -105,6 +105,15 @@ type Pass struct {
 	// The function is valid only while the rule is running.
 	ReadFile func(string) ([]byte, error)
 
+	// ReadState is ReadFile that also returns the state of the file that it read,
+	// or, with an error, whether there is none. It may be nil.
+	ReadState func(string) ([]byte, FileState, error)
+
+	// FileState looks at a file without reading it, which is much cheaper. While it
+	// returns a known state that ReadState returned, ReadFile returns the same. It is
+	// nil on systems where a file can change without a trace.
+	FileState func(string) FileState
+
 	// ReadRoot is the directory that ReadFile reads below, or "" if it reads
 	// nothing. ReadFile gives the same files for each Pass of a run with this root.
 	ReadRoot string
