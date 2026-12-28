@@ -227,3 +227,9 @@ func TestBazelLabelNestedFolders(t *testing.T) {
 	checkLabel(t, s, filepath.Join(root, "inner/x/a.bzl"), "//pkg:mylib",
 		filepath.Join(root, "pkg/BUILD.bazel"), 0, uint32(len(labelCall)-1))
 }
+
+func TestBazelLabelUnsavedPackage(t *testing.T) {
+	s, root := labelProject(t, map[string]string{"MODULE.bazel": ""})
+	file := filepath.Join(root, "unsaved", "BUILD.bazel")
+	checkLabel(t, s, file, ":mylib", file, 0, uint32(len(labelCall)-1))
+}

@@ -142,9 +142,13 @@ func isRegular(file string) bool {
 }
 
 // exactCase reports whether the directory entries from root down to file are
-// spelled as in file. Bazel names are case-sensitive.
+// spelled as in file. Bazel names are case-sensitive. What is not on disk, such
+// as the folder of an unsaved file, has no other spelling.
 func exactCase(root, file string) bool {
 	for current := file; current != root && atOrInside(root, current); current = filepath.Dir(current) {
+		if _, err := os.Lstat(current); os.IsNotExist(err) {
+			continue
+		}
 		entries, err := os.ReadDir(filepath.Dir(current))
 		if err != nil || !slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
 			return entry.Name() == filepath.Base(current)
