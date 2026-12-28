@@ -195,6 +195,11 @@ func (s *Server) PrepareRequest(req *Request) {
 		return
 	}
 	switch req.Method {
+	case "textDocument/documentSymbol":
+		s.mu.RLock()
+		req.snapshot = outlineSnapshot{uri: p.TextDocument.URI, doc: s.documents[p.TextDocument.URI], config: s.configRevision}
+		s.mu.RUnlock()
+		return
 	case "textDocument/definition", "textDocument/documentLink", "textDocument/signatureHelp", "textDocument/completion":
 		req.snapshot = s.captureDefinition(p.TextDocument.URI)
 		return
@@ -224,6 +229,14 @@ func (s *Server) captureDefinition(uri string) *definitionSnapshot {
 // describe a stale or mixed state, so ContentModified is returned instead.
 func (s *Server) Handle(ctx context.Context, req *Request) (any, error) {
 	res, err := s.route(ctx, req)
+	if outline, ok := req.snapshot.(outlineSnapshot); ok {
+		s.mu.RLock()
+		changed := outline.doc != s.documents[outline.uri] || outline.config != s.configRevision
+		s.mu.RUnlock()
+		if changed {
+			return nil, &ResponseError{Code: CodeContentModified, Message: "document or configuration changed during outline request"}
+		}
+	}
 	snap, ok := req.snapshot.(*Document)
 	if definition, isDefinition := req.snapshot.(*definitionSnapshot); isDefinition {
 		snap, ok = definition.caller, definition.caller != nil

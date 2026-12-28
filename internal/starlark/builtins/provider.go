@@ -436,6 +436,14 @@ type NativeProvider interface {
 	UsesNativeCatalog(dialect string, kind filekind.Kind) bool
 }
 
+// TargetRuleProvider identifies predeclared calls that can declare a target
+// in this file. The returned environment lists only these rules and describes
+// how the host binds them. The editor excludes shadowed names. A provider can
+// decline by returning no rules. Workspace is empty outside an editor root.
+type TargetRuleProvider interface {
+	TargetRules(dialect string, kind filekind.Kind, workspace, path string) (rules Environment, keyword string)
+}
+
 // TargetProvider optionally maps a literal to an ordered list of absolute
 // package files and a named source call. An empty list declines navigation.
 // The editor selects the first available file, including open documents.

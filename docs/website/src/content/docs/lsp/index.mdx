@@ -30,7 +30,7 @@ Server Protocol (LSP).
     Jump to function definitions, variable assignments, and load statement sources.
   </Card>
   <Card title="Document Symbols" icon="list-format">
-    Outline view showing all functions and top-level variables in a file.
+    Outline view showing functions, top-level variables and named build targets.
   </Card>
 </CardGrid>
 
@@ -211,7 +211,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | `textDocument/hover` | Functions, globals and local bindings in the current file, builtins and dialect names. See [hover while editing](#hover-while-editing). |
 | `textDocument/completion` | Keywords, builtins, modules, document symbols, parameters, loaded names, [literal methods](#literal-methods), [dictionary keys](#dictionary-keys), [struct fields](#struct-fields), [symbols inside load strings](#load-symbols) and [keyword arguments](#keyword-arguments). A name is offered once, as the innermost binding |
 | `textDocument/definition` | Same-file bindings, [struct fields](#struct-fields), loaded symbols and [local load paths](#workspace-folders) within the workspace |
-| `textDocument/documentSymbol` | Functions and top-level assignments |
+| `textDocument/documentSymbol` | Functions, top-level assignments and named build targets |
 | `textDocument/formatting` | Full document formatting |
 | `textDocument/foldingRange` | Full |
 | `textDocument/documentLink` | Links on `load()` strings that resolve |
@@ -222,6 +222,33 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | `textDocument/signatureHelp` | Parameter hints for builtins, local functions and [directly loaded functions](#loaded-functions). Default values are shown as in hover, cut at 80 Unicode characters. The active parameter follows keyword arguments, `*args`, `**kwargs`, a bare `*` and the `/` of a dialect file; when none applies it is sent as `null` to clients that announce `noActiveParameterSupport`, and otherwise as an index past the last parameter. A name that the file binds in another way (parameter, local, loop target, assignment), or binds twice in one scope, shows nothing. A method call shows a signature only for the rules of `native` or a bundled module method that has parameter data. Bazel-internal attributes (`$`, `:`) are not listed |
 | `textDocument/codeAction` | Quick fixes for lint findings with available replacements |
 | `workspace/symbol` | Search declarations in indexed workspace files (see [Workspace folders](#workspace-folders)). An empty query lists the first 1000 |
+
+### Build targets in the outline
+
+In a Bazel `BUILD.bazel` or a Buck2 `BUCK` file, try this declaration.
+
+```starlark
+filegroup(name = "my_assets")
+```
+
+Open **Go to Symbol in Editor** and type `my_assets`. The outline shows
+`my_assets` with `filegroup` as the detail. Select it to jump to the name.
+
+Sky recognizes top-level calls to known Bazel native rules and standard
+Buck2 prelude rules in build files. It uses the open buffer, so renaming a
+target updates the outline before you save. Sky skips computed names, loaded
+macros and local helpers.
+
+For Buck2, open the workspace folder so Sky can check the file against
+the owning cell’s saved `.buckconfig`. Sky follows `[buildfile] name` and
+`extra_for_test` in a local cell map. It skips targets when it cannot
+resolve the cell or when the configuration depends on includes or local
+overrides. Recognized extension files such as `.bzl` and `.star` keep
+their usual role even if listed as build files. A custom prelude can
+define different rules.
+
+In Buck2 files with f-strings, targets with literal names can still appear
+even when Sky cannot list the file’s functions and variables.
 
 ### Hover while editing
 
