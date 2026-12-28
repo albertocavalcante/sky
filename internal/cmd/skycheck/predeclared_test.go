@@ -359,7 +359,7 @@ http_archive(name = "b", urls = ["u"])
 		{"WORKSPACE reassignment", "WORKSPACE", reassign, exitOK, nil},
 		{"BUILD loaded name is global", "BUILD", "load(\"//:a.bzl\", \"f\")\nf(name = \"x\")\nf(name = \"y\")\n", exitOK, nil},
 		{"BUILD duplicate name in one load", "BUILD", "load(\"//:a.bzl\", \"f\", \"f\")\nf()\n", exitError, []string{"BUILD:1:resolve-error"}},
-		{"WORKSPACE duplicate name in one load", "WORKSPACE", "load(\"//:a.bzl\", \"f\", f = \"g\")\nf()\n", exitError, []string{"WORKSPACE:1:resolve-error"}},
+		{"WORKSPACE duplicate name in one load", "WORKSPACE", "load(\"@ext//:a.bzl\", \"f\", f = \"g\")\nf()\n", exitError, []string{"WORKSPACE:1:resolve-error"}},
 
 		// Other kinds keep the defaults.
 		{".bzl reassignment", "defs.bzl", reassign, exitError, []string{"defs.bzl:2:resolve-error"}},

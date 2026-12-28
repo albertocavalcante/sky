@@ -49,7 +49,7 @@ func TestRun_BazelFileSyntax(t *testing.T) {
 		{"WORKSPACE", ifStmt, []string{"1" + rejected}},
 		{"WORKSPACE", def, []string{"1" + rejected}},
 		{"WORKSPACE", starStar, []string{"1" + rejected}},
-		{"WORKSPACE", lateLoad, nil},
+		{"WORKSPACE", "x = 1\nload(\"@ext//a:b.bzl\", _x = \"x\")\n", nil},
 		{"WORKSPACE", bytesLit, []string{"1" + rejected}},
 
 		{"MODULE.bazel", "if True:\n    " + load + "else:\n    load(\"//a:c.bzl\", _y = \"y\")\n", []string{"1" + rejected}},

@@ -10,6 +10,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/sarifexport"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/workspacecheck"
 	"github.com/albertocavalcante/sky/internal/version"
 )
 
@@ -64,6 +65,34 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 		{
 			ID:          "unused",
 			Description: "Unused local binding",
+		},
+		{
+			ID:          workspacecheck.CodeLoadPrivateSymbol,
+			Description: "Load statement imports a private symbol starting with an underscore",
+		},
+		{
+			ID:          workspacecheck.CodeLoadUnresolvedTarget,
+			Description: "Load statement references an intra-repo target that does not exist, lacks a BUILD file, or crosses a subpackage boundary",
+		},
+		{
+			ID:          workspacecheck.CodeLoadMissingSymbol,
+			Description: "Load statement imports a symbol that is not exported by the target file",
+		},
+		{
+			ID:          workspacecheck.CodeBzlLoadVisibilityViolation,
+			Description: "Load statement violates the target Starlark file's visibility() declaration",
+		},
+		{
+			ID:          workspacecheck.CodeLoadCycle,
+			Description: "Load statement participates in a cycle of Starlark loads",
+		},
+		{
+			ID:          workspacecheck.CodeBzlmodRepoNameMismatch,
+			Description: "Load statement uses a Bzlmod module's name instead of its aliased repo_name",
+		},
+		{
+			ID:          workspacecheck.CodeBzlmodDevDepLeak,
+			Description: "Non-dev file loads from a repository declared only with dev_dependency = True",
 		},
 	}
 	if slices.ContainsFunc(result.Diagnostics, func(d checker.Diagnostic) bool { return d.Code == "invalid-type" }) {
