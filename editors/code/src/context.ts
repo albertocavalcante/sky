@@ -7,6 +7,7 @@ type ServerStatus = "starting" | "ready" | "error" | "stopped";
  */
 export class ExtensionContext {
   readonly fileWatcher: vscode.FileSystemWatcher;
+  readonly directoryDeleteWatcher: vscode.FileSystemWatcher;
 
   private readonly disposables: { dispose: () => unknown }[] = [];
   private readonly statusBarItem: vscode.StatusBarItem;
@@ -18,9 +19,22 @@ export class ExtensionContext {
     // Keep in sync with internal/starlark/query/index/discovery.go. The last
     // two names, *.sky and *.star include the lint configuration files.
     this.fileWatcher = vscode.workspace.createFileSystemWatcher(
-      "**/{*.bzl,*.scl,*.bxl,*.star,*.starlark,*.sky,*.skyi,*.axl,*.ipd,*.plz,*.pconf,*.pinc,*.mpconf,*.BUILD,*.BUILD.bazel,BUILD,BUILD.bazel,BUILD.oss,BUILD.*.bazel,BUILD.*.oss,WORKSPACE,WORKSPACE.bazel,WORKSPACE.oss,WORKSPACE.bzlmod,WORKSPACE.*.bazel,WORKSPACE.*.oss,*MODULE.bazel,REPO.bazel,VENDOR.bazel,BUCK,.buckconfig,.buckroot,.buckconfig.local,.buckconfig.d,Tiltfile,.skylint.json,sky.toml}"
+      "**/{*.bzl,*.scl,*.bxl,*.star,*.starlark,*.sky,*.skyi,*.axl,*.ipd,*.plz,*.pconf,*.pinc,*.mpconf,*.BUILD,*.BUILD.bazel,BUILD,BUILD.bazel,BUILD.oss,BUILD.*.bazel,BUILD.*.oss,WORKSPACE,WORKSPACE.bazel,WORKSPACE.oss,WORKSPACE.bzlmod,WORKSPACE.*.bazel,WORKSPACE.*.oss,*MODULE.bazel,REPO.bazel,VENDOR.bazel,BUCK,.buckconfig,.buckroot,.buckconfig.local,.buckconfig.d,Tiltfile,.skylint.json,sky.toml}",
+      false,
+      false,
+      true
     );
-    this.disposables.push(this.fileWatcher, this.outputChannel);
+    // The broad watcher handles all deletes exactly once.
+    // VS Code reports a deleted directory by its own URI rather than each
+    // Starlark file inside it. Ignore create/change events so unrelated files
+    // do not wake the language server.
+    this.directoryDeleteWatcher = vscode.workspace.createFileSystemWatcher(
+      "**/*",
+      true,
+      true,
+      false
+    );
+    this.disposables.push(this.fileWatcher, this.directoryDeleteWatcher, this.outputChannel);
     this.statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     this.statusBarItem.name = "Sky - Starlark";
     this.disposables.push(this.statusBarItem);

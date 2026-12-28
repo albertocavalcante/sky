@@ -9,6 +9,7 @@ import { createServer } from "./client";
 
 const mocks = vi.hoisted(() => ({
   watcher: { dispose: vi.fn() },
+  directoryDeleteWatcher: { dispose: vi.fn() },
   status: { text: "", tooltip: "", show: vi.fn(), dispose: vi.fn() },
   config: { path: "" },
   output: { info: vi.fn(), warn: vi.fn(), dispose: vi.fn() },
@@ -20,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("vscode", () => ({
   workspace: {
-    createFileSystemWatcher: mocks.createWatcher.mockReturnValue(mocks.watcher),
+    createFileSystemWatcher: mocks.createWatcher,
     registerTextDocumentContentProvider: mocks.registerProvider,
     getConfiguration: (): { get: () => string } => ({ get: (): string => mocks.config.path }),
   },
@@ -68,6 +69,10 @@ describe("createServer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.config.path = "";
+    mocks.createWatcher
+      .mockReset()
+      .mockReturnValueOnce(mocks.watcher)
+      .mockReturnValueOnce(mocks.directoryDeleteWatcher);
   });
 
   it("runs the configured path outside the workspace, with fresh settings each time", () => {
@@ -135,17 +140,27 @@ describe("createServer", () => {
     expect(registration.dispose).toHaveBeenCalledOnce();
   });
 
-  it("shares one file watcher between all servers and disposes it", () => {
+  it("shares file and directory-delete watchers between all servers and disposes them", () => {
     const { ctx, options } = setUp();
     const session = {} as Parameters<LanguageServerOptions["client"]>[0];
     for (let i = 0; i < 2; i++) {
-      expect(options.client(session).synchronize?.fileEvents).toBe(mocks.watcher);
+      expect(options.client(session).synchronize?.fileEvents).toEqual([
+        mocks.watcher,
+        mocks.directoryDeleteWatcher,
+      ]);
     }
-    expect(mocks.createWatcher).toHaveBeenCalledExactlyOnceWith(
-      "**/{*.bzl,*.scl,*.bxl,*.star,*.starlark,*.sky,*.skyi,*.axl,*.ipd,*.plz,*.pconf,*.pinc,*.mpconf,*.BUILD,*.BUILD.bazel,BUILD,BUILD.bazel,BUILD.oss,BUILD.*.bazel,BUILD.*.oss,WORKSPACE,WORKSPACE.bazel,WORKSPACE.oss,WORKSPACE.bzlmod,WORKSPACE.*.bazel,WORKSPACE.*.oss,*MODULE.bazel,REPO.bazel,VENDOR.bazel,BUCK,.buckconfig,.buckroot,.buckconfig.local,.buckconfig.d,Tiltfile,.skylint.json,sky.toml}"
+    expect(mocks.createWatcher).toHaveBeenCalledTimes(2);
+    expect(mocks.createWatcher).toHaveBeenNthCalledWith(
+      1,
+      "**/{*.bzl,*.scl,*.bxl,*.star,*.starlark,*.sky,*.skyi,*.axl,*.ipd,*.plz,*.pconf,*.pinc,*.mpconf,*.BUILD,*.BUILD.bazel,BUILD,BUILD.bazel,BUILD.oss,BUILD.*.bazel,BUILD.*.oss,WORKSPACE,WORKSPACE.bazel,WORKSPACE.oss,WORKSPACE.bzlmod,WORKSPACE.*.bazel,WORKSPACE.*.oss,*MODULE.bazel,REPO.bazel,VENDOR.bazel,BUCK,.buckconfig,.buckroot,.buckconfig.local,.buckconfig.d,Tiltfile,.skylint.json,sky.toml}",
+      false,
+      false,
+      true
     );
+    expect(mocks.createWatcher).toHaveBeenNthCalledWith(2, "**/*", true, true, false);
     ctx.dispose();
     expect(mocks.watcher.dispose).toHaveBeenCalledOnce();
+    expect(mocks.directoryDeleteWatcher.dispose).toHaveBeenCalledOnce();
     expect(mocks.status.dispose).toHaveBeenCalledOnce();
     expect(mocks.output.dispose).toHaveBeenCalledOnce();
   });
