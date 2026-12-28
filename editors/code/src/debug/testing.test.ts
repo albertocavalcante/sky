@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
       toString: (): string => "file:///a%20b/image_test.star",
     },
     languageId: "starlark",
+    lineCount: 5,
     version: 1,
     isDirty: false,
     isClosed: false,
@@ -70,6 +71,15 @@ vi.mock("vscode", () => ({
   ["TestRunProfileKind"]: { ["Run"]: 1, ["Debug"]: 2 },
   ["TestMessage"]: class {
     constructor(public message: string) {}
+    static diff(message: string, expectedOutput: string, actualOutput: string): object {
+      return { message, expectedOutput, actualOutput };
+    }
+  },
+  ["Location"]: class {
+    constructor(
+      public uri: vscode.Uri,
+      public range: vscode.Range
+    ) {}
   },
   ["Range"]: class {
     start: { line: number };
@@ -249,6 +259,60 @@ describe("VS Code Testing", () => {
       expect.anything()
     );
     expect(run.end).toHaveBeenCalledOnce();
+  });
+
+  it("links the failing line and shows expected before actual without parsing assertion text", async () => {
+    const first = [...items.values()].slice(0, 1);
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(
+        { code: 1 },
+        JSON.stringify({
+          results: [
+            {
+              tests: [
+                {
+                  name: "test_tag",
+                  passed: false,
+                  error: "Traceback",
+                  line: 2,
+                  expected: '"c"',
+                  actual: '"a == b"',
+                },
+              ],
+            },
+          ],
+        }),
+        ""
+      );
+    });
+    await start(first);
+    expect(run.failed.mock.calls[0]?.[1]).toMatchObject({
+      message: "Traceback",
+      expectedOutput: '"c"',
+      actualOutput: '"a == b"',
+      location: { uri: document.uri, range: { line: 1, end: { character: 0 } } },
+    });
+  });
+
+  it("keeps individual failures but ignores malformed locations and partial comparisons", async () => {
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(
+        { code: 1 },
+        JSON.stringify({
+          results: [
+            {
+              tests: [
+                { name: "test_tag[a]", passed: false, error: "first", line: 200, actual: "1" },
+                { name: "test_tag[b]", passed: false, error: "second", line: -1, expected: "2" },
+              ],
+            },
+          ],
+        }),
+        ""
+      );
+    });
+    await start([...items.values()].slice(0, 1));
+    expect(run.failed.mock.calls[0]?.[1]).toEqual([{ message: "first" }, { message: "second" }]);
   });
 
   it("shares one file run and reports mixed fixture results per function", async () => {

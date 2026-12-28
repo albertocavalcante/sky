@@ -296,9 +296,11 @@ async function runFile(
       }
       run.appendOutput(lines(result.output.join("\n")), undefined, item);
       if (result.failures.length) {
-        const failures =
-          report.fileError !== undefined ? [...result.failures, report.fileError] : result.failures;
-        run.failed(item, new vscode.TestMessage(failures.join("\n")));
+        const messages = result.failures.map((failure) => failureMessage(document, failure));
+        if (report.fileError !== undefined) {
+          messages.push(new vscode.TestMessage(report.fileError));
+        }
+        run.failed(item, messages.length === 1 && messages[0] ? messages[0] : messages);
       } else if (report.fileError !== undefined) {
         run.errored(item, new vscode.TestMessage(report.fileError));
       } else if (result.skipped) {
@@ -323,9 +325,34 @@ function lines(text: string): string {
   return text.replace(/\r?\n/gu, "\r\n") + "\r\n";
 }
 
+interface Failure {
+  message: string;
+  line: unknown;
+  actual: unknown;
+  expected: unknown;
+}
+
+function failureMessage(document: vscode.TextDocument, failure: Failure): vscode.TestMessage {
+  const { message, line, expected, actual } = failure;
+  const detail =
+    typeof expected === "string" && typeof actual === "string"
+      ? vscode.TestMessage.diff(message, expected, actual)
+      : new vscode.TestMessage(message);
+  // Line numbers belong to this test file. Never open a path from runner output.
+  if (
+    typeof line === "number" &&
+    Number.isInteger(line) &&
+    line > 0 &&
+    line <= document.lineCount
+  ) {
+    detail.location = new vscode.Location(document.uri, new vscode.Range(line - 1, 0, line - 1, 0));
+  }
+  return detail;
+}
+
 interface Result {
   output: string[];
-  failures: string[];
+  failures: Failure[];
   skipped: boolean;
 }
 interface Report {
@@ -431,9 +458,13 @@ function readReport(stdout: string, names: string[], failed: boolean, stderr: st
     }
     if (status === "FAIL") {
       hasFailure = true;
-      result.failures.push(
-        typeof test["error"] === "string" && test["error"] ? test["error"] : fullName + " failed"
-      );
+      result.failures.push({
+        message:
+          typeof test["error"] === "string" && test["error"] ? test["error"] : fullName + " failed",
+        line: test["line"],
+        expected: test["expected"],
+        actual: test["actual"],
+      });
     }
   }
   // A missing selector can produce a partial JSON report and nonzero status.

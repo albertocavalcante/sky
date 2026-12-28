@@ -453,3 +453,49 @@ func TestGitHubV2AnnotationPreservesLegacyMarkerInValue(t *testing.T) {
 		t.Fatal("missing error annotation")
 	}
 }
+
+func TestJSONFailureDetails(t *testing.T) {
+	result, err := New(DefaultOptions()).RunFile("values_test.star", []byte(`def test_values():
+    assert.eq("a == b", "c")
+
+def test_private():
+    assert.eq("private", "secret", "custom message")
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf strings.Builder
+	(&JSONReporter{}).ReportSummary(&buf, &RunResult{Files: []FileResult{*result}})
+	var report struct {
+		Results []struct {
+			Tests []struct {
+				Name     string
+				Error    string
+				Line     int
+				Expected string
+				Actual   string
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(buf.String()), &report); err != nil {
+		t.Fatal(err)
+	}
+	tests := report.Results[0].Tests
+	if len(tests) != 2 {
+		t.Fatalf("want two results: %s", buf.String())
+	}
+	for _, test := range tests {
+		switch test.Name {
+		case "test_values":
+			if test.Line != 2 || test.Actual != `"a == b"` || test.Expected != `"c"` || !strings.Contains(test.Error, "Traceback") {
+				t.Errorf("missing comparison or source line: %+v", test)
+			}
+		case "test_private":
+			if test.Line != 5 || test.Actual != "" || test.Expected != "" || !strings.Contains(test.Error, "custom message") {
+				t.Errorf("custom assertion should omit comparison: %+v", test)
+			}
+		default:
+			t.Fatalf("unexpected test: %s", test.Name)
+		}
+	}
+}
