@@ -22,12 +22,12 @@ highlighting. Install the tools for the features you need separately.
 ### Choose the tools
 
 For the [example below](#debug-a-test), install `skyls`, `skytest` and `skydap`
-from a recent [snapshot of main](https://github.com/albertocavalcante/sky#try-features-on-main).
-Download the artifact for your platform, extract it and verify its checksums.
-Choose one way for the extension to find the tools.
+from the `sky-tools-<os>-<arch>` archive of the latest [release](https://github.com/albertocavalcante/sky/releases).
+The [installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/#separate-tools)
+shows how to verify and extract it. Choose one way for the extension to find the tools.
 
-- **Keep the downloaded filenames** and set their [absolute paths](#configuration). This works without changing `PATH`.
-- **Use `PATH`** and remove the platform suffix from each name. For example, rename `skyls-windows-amd64.exe` to `skyls.exe` on Windows or `skyls-linux-amd64` to `skyls` on Linux.
+- **Set their [absolute paths](#configuration).** This works without changing `PATH`.
+- **Use `PATH`.** Put the folder with the tools on it.
 
 | To do this                                                           | Install                    | Path setting                 |
 | -------------------------------------------------------------------- | -------------------------- | ---------------------------- |
@@ -36,8 +36,8 @@ Choose one way for the extension to find the tools.
 | Debug a file or test                                                 | `skydap`                   | `sky-starlark.debugger.path` |
 | Attach to a live Buck2 daemon                                        | `buck2` alongside `skydap` | `sky-starlark.buck2.path`    |
 
-If you use a [release](https://github.com/albertocavalcante/sky/releases),
-choose `sky-tools-<os>-<arch>` and get any missing tools from a snapshot.
+For changes that are not in a release yet, use a [snapshot of main](https://github.com/albertocavalcante/sky#try-features-on-main).
+Its files have a platform suffix, so rename `skyls-linux-amd64` to `skyls` if you use `PATH`.
 The extension expects individual executables. It can’t use the single `sky`
 bundle or a command like `sky ls` in a path setting.
 
@@ -74,15 +74,15 @@ on `PATH`. To choose a specific binary, set its absolute path in **User** or
 **Remote** settings. VS Code ignores these four paths in workspace settings,
 including `.vscode/settings.json`.
 
-For example, if you extracted the Windows x64 snapshot to `C:\Tools\Sky`,
-use these entries in your **User** `settings.json`. JSON requires two
-backslashes for each path separator.
+For example, if the tools from the Windows x64 release archive are in
+`C:\Tools\Sky`, use these entries in your **User** `settings.json`. JSON
+requires two backslashes for each path separator.
 
 ```json
 {
-  "sky-starlark.server.path": "C:\\Tools\\Sky\\skyls-windows-amd64.exe",
-  "sky-starlark.test.path": "C:\\Tools\\Sky\\skytest-windows-amd64.exe",
-  "sky-starlark.debugger.path": "C:\\Tools\\Sky\\skydap-windows-amd64.exe"
+  "sky-starlark.server.path": "C:\\Tools\\Sky\\skyls.exe",
+  "sky-starlark.test.path": "C:\\Tools\\Sky\\skytest.exe",
+  "sky-starlark.debugger.path": "C:\\Tools\\Sky\\skydap.exe"
 }
 ```
 

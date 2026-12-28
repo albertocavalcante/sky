@@ -73,9 +73,7 @@ If you already have the [separate tools](https://albertocavalcante.github.io/sky
 `skycheck image.star` runs the same check. VS Code needs those tools.
 
 > [!NOTE]
-> Sky is **pre-release**. The first check and helper tests work with the
-> release. Use a [snapshot](#try-features-on-main) for local Bazel import
-> checks and debugging.
+> Sky is **pre-release**. Commands, flags and output can still change.
 
 Building from source? `skycheck` and the full bundle require private modules.
 You can [build the test tools separately](https://albertocavalcante.github.io/sky/getting-started/installation/#build-from-source)
@@ -156,7 +154,7 @@ line 5, the `fail` call in `image.star`.
 
 To see the missed line in your browser, follow the
 [HTML report example](https://albertocavalcante.github.io/sky/coverage/getting-started/#open-the-report-in-a-browser).
-Recent snapshots can include the code with `-coverage-source`.
+Add `-coverage-source` to the test command to see the code in the report.
 
 An [80% CI threshold](#report-test-results-in-ci) passes because the test
 file counts too. To check the error message, append this test to
@@ -230,7 +228,7 @@ and put the separate tools on `PATH`, or set their paths in your user settings.
 Open the folder with [the two tests](#test-an-image-tag-helper) in a trusted workspace.
 
 1. In `image_test.star`, click the play button in the gutter beside `test_default_tag` to run just that test with `skytest`.
-2. In `image.star`, set a breakpoint on [the `return` statement at line 6](docs/images/sky-debug.png). Back in `image_test.star`, right-click the gutter icon and choose **Debug Test**, which uses [`skydap`](https://albertocavalcante.github.io/sky/tools/skydap/) from a [snapshot](#try-features-on-main).
+2. In `image.star`, set a breakpoint on [the `return` statement at line 6](docs/images/sky-debug.png). Back in `image_test.star`, right-click the gutter icon and choose **Debug Test**, which uses [`skydap`](https://albertocavalcante.github.io/sky/tools/skydap/).
 3. Look under **Locals**. The caller passed only `"team/api"`, so `tag` has its default value, `"latest"`.
 
 <picture>
@@ -299,8 +297,8 @@ For the other direction, `skyquery 'allloads(//app/...)'` lists what
 ### Check for broken imports after the rename
 
 > [!IMPORTANT]
-> Use a [snapshot of `skycheck`](#try-features-on-main) for this step.
-> Older releases can report a clean file even with this broken import.
+> Use the latest [release](https://github.com/albertocavalcante/sky/releases).
+> Older ones can report a clean file even with this broken import.
 > Only local Bazel files get this check. Buck2 files skip it.
 
 Run `skycheck .` and confirm all five files pass. Rename `image_tag` to
@@ -323,27 +321,27 @@ not fetch external repositories to verify their exports.
 
 ## Which tool do I need?
 
-The **Build** column shows when to use a [snapshot from `main`](#try-features-on-main)
-instead of the [release](https://github.com/albertocavalcante/sky/releases).
+The [release](https://github.com/albertocavalcante/sky/releases) has all of these tools.
 If you installed the single `sky` binary, use the **Bundle** commands.
 
-| Task                                   | Tool                                                     | Bundle      | Build    |
-| -------------------------------------- | -------------------------------------------------------- | ----------- | -------- |
-| Catch undefined names                  | [`skycheck`](#catch-a-typo-in-an-error-message)          | `sky check` | Release  |
-| Test a helper                          | [`skytest`](#test-an-image-tag-helper)                   | `sky test`  | Release  |
-| Find untested lines                    | [`skycov`](#test-an-image-tag-helper)                    | `sky cov`   | Release  |
-| Try an expression                      | [`skyrepl`](#test-an-image-tag-helper)                   | `sky repl`  | Release  |
-| Follow definitions and get completions | [`skyls`](#work-in-your-editor)                          | `sky ls`    | Release  |
-| Step through a script or test          | [`skydap`](#work-in-your-editor)                         | `sky dap`   | Snapshot |
-| Preview lint fixes                     | [`skylint`](#review-a-patch)                             | `sky lint`  | Release  |
-| Check formatting                       | [`skyfmt`](#review-a-patch)                              | `sky fmt`   | Release  |
-| Generate library docs                  | [`skydoc`](#document-a-library)                          | `sky doc`   | Release  |
-| Report failures and enforce coverage   | [`sky-ci`](#report-test-results-in-ci)                   | `sky ci`    | Release  |
-| Find callers and importers             | [`skyquery`](#find-callers-before-a-rename)              | `sky query` | Release  |
-| Check local Bazel imports              | [`skycheck`](#check-for-broken-imports-after-the-rename) | `sky check` | Snapshot |
+| Task                                   | Tool                                                     | Bundle      |
+| -------------------------------------- | -------------------------------------------------------- | ----------- |
+| Catch undefined names                  | [`skycheck`](#catch-a-typo-in-an-error-message)          | `sky check` |
+| Test a helper                          | [`skytest`](#test-an-image-tag-helper)                   | `sky test`  |
+| Find untested lines                    | [`skycov`](#test-an-image-tag-helper)                    | `sky cov`   |
+| Try an expression                      | [`skyrepl`](#test-an-image-tag-helper)                   | `sky repl`  |
+| Follow definitions and get completions | [`skyls`](#work-in-your-editor)                          | `sky ls`    |
+| Step through a script or test          | [`skydap`](#work-in-your-editor)                         | `sky dap`   |
+| Preview lint fixes                     | [`skylint`](#review-a-patch)                             | `sky lint`  |
+| Check formatting                       | [`skyfmt`](#review-a-patch)                              | `sky fmt`   |
+| Generate library docs                  | [`skydoc`](#document-a-library)                          | `sky doc`   |
+| Report failures and enforce coverage   | [`sky-ci`](#report-test-results-in-ci)                   | `sky ci`    |
+| Find callers and importers             | [`skyquery`](#find-callers-before-a-rename)              | `sky query` |
+| Check local Bazel imports              | [`skycheck`](#check-for-broken-imports-after-the-rename) | `sky check` |
 
 ### Try features on main
 
+A snapshot has changes that are not in a release yet.
 [Sign in to GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts),
 open a successful [Snapshot run](https://github.com/albertocavalcante/sky/actions/workflows/release.yml)
 on `main` and download the artifact for your platform.
