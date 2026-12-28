@@ -4,6 +4,8 @@ description: Find a line that a passing test missed, add an empty-name test and 
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
+import desktopReport from '../../../assets/greeting-coverage.png';
+import mobileReport from '../../../assets/greeting-coverage-mobile.png';
 import CoveragePipeline from '../../../components/diagrams/CoveragePipeline.astro';
 
 A test for `greet("Sky")` passes. What happens if someone leaves the name
@@ -86,7 +88,11 @@ Open `coverage.html` from the same folder. Expand **hello.star** if it’s
 closed. In the release, compare the line numbers with the code above.
 The snapshot below shows the source alongside the counts.
 
-![Sky’s HTML report shows 0× beside the return on line 6. The condition on line 5 ran twice.](../../../assets/greeting-coverage.png)
+<picture>
+  <source media="(max-width: 34rem)" srcset={mobileReport.src} width={mobileReport.width} height={mobileReport.height} />
+  <img src={desktopReport.src} width={desktopReport.width} height={desktopReport.height}
+    alt="Sky’s HTML report shows 0× beside the return on line 6. The condition on line 5 ran twice." />
+</picture>
 
 **Why did line 5 run twice and line 6 never run?** The `print` call
 and the test both pass `"Sky"`. Each call checks `if not name` and skips
