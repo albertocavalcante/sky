@@ -92,7 +92,6 @@ describe('d2', () => {
 describe('Starlark and Python', () => {
 	test.each([
 		'```python\nload(":defs.bzl", "build")\n```',
-		'```python title="bad.py"\nload(":defs.bzl", "f")\n```',
 		'   ~~~python title="config.sky"\n   def configure(): ...\n   ~~~',
 		'> ```python\n> x = 1\n> ```',
 		'```starlark\nfrom typing import Any\n```',
@@ -103,6 +102,8 @@ describe('Starlark and Python', () => {
 	])('reports the opening line for %j', (body) => expect(lines(body)).toEqual([5]));
 
 	test.each([
+		'```starlark\nmessage = """\nclass Example:\n    pass\n"""\n```',
+		'```python title="example.py"\nload("model.pkl", "rb")\n```',
 		'```python\n# example.py\nprint(1)\n```',
 		'```python\nfrom typing import Any\n```',
 		'```python\ndialect(name = "ports")\nclass Port:\n    number: int\n```',

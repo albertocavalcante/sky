@@ -76,14 +76,13 @@ function prose(text: string, end: string | undefined): { text: string; end?: str
 function languageProblem(info: string, body: string): string | undefined {
 	const language = info.split(/\s+/, 1)[0];
 	if (!/^(?:py|python3?|starlark|bzl|bazel|build|star)$/i.test(language)) return;
-	// A Starlark load statement is stronger evidence than a filename hint.
-	if (/^[ \t]*load\s*\(\s*["'][^"']+["']\s*,/m.test(body)) {
-		return language === 'starlark' ? undefined : 'use starlark for Starlark load statements';
-	}
+	// Ignore comments and string contents, including multiline docstrings.
+	// Calls such as load(...) and type annotations are legal in both languages.
+	const code = body.replace(/#[^\n]*|("""|'''|"|')(?:\\[\s\S]|(?!\1)[^\\])*(?:\1|$)/g, '');
 	const python =
 		/\btitle=["'][^"']+\.pyi?["']/.test(info) ||
-		/^[ \t]*#\s*\S+\.pyi?\s*$/m.test(body) ||
-		/^[ \t]*(?:import\s+\w|from\s+[.\w]+\s+import\b|class\s+\w|async\s+def\b|try\s*:|raise\s+\w)/m.test(body);
+		/^\s*#[ \t]*\S+\.pyi?[ \t]*(?:\n|$)/.test(body) ||
+		/^[ \t]*(?:import\s+\w|from\s+[.\w]+\s+import\b|class\s+\w|async\s+def\b|try\s*:|raise\s+\w)/m.test(code);
 	if (python && language !== 'python') return 'use python for Python code and stubs';
 	if (!python && language !== 'starlark') {
 		return 'use starlark for Starlark code. For ambiguous Python, use python title="example.py"';
