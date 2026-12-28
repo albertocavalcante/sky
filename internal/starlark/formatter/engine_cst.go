@@ -12,6 +12,7 @@ import (
 	bazel "github.com/albertocavalcante/bazel-cst-go"
 	bzlbuildifier "github.com/albertocavalcante/bazel-cst-go/format/buildifier"
 	buck2buildifier "github.com/albertocavalcante/buck2-cst-go/format/buildifier"
+	"github.com/albertocavalcante/starlark-cst-go/lexer"
 	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	neutral "github.com/albertocavalcante/starlark-format-go"
@@ -256,7 +257,44 @@ func formatCST(parsed parser.Tree, src []byte, kind filekind.Kind, light bool) (
 	if err != nil {
 		return nil, nil, fmt.Errorf("cst/%s: %w", mode, err)
 	}
+	if mode != "neutral" {
+		out = normalizeTripleQuotes(out)
+	}
 	return out, tree, nil
+}
+
+// normalizeTripleQuotes changes only the delimiters of a string. As in
+// buildifier, keep single quotes when the decoded value contains a double
+// quote, even if the source spells it as an escape.
+func normalizeTripleQuotes(src []byte) []byte {
+	if !bytes.Contains(src, []byte("'''")) {
+		return src
+	}
+	var out []byte
+	tokens, _ := lexer.Lex(src)
+	for _, token := range tokens {
+		if token.Kind != syntax.KindString {
+			continue
+		}
+		text := strings.TrimPrefix(token.Text, "r")
+		if len(text) < 6 || !strings.HasPrefix(text, "'''") || !strings.HasSuffix(text, "'''") {
+			continue
+		}
+		value, triple, err := build.Unquote(token.Text)
+		if err != nil || !triple || strings.ContainsRune(value, '"') {
+			continue
+		}
+		if out == nil {
+			out = bytes.Clone(src)
+		}
+		start := token.Span.End - len(text)
+		copy(out[start:], `"""`)
+		copy(out[token.Span.End-3:], `"""`)
+	}
+	if out == nil {
+		return src
+	}
+	return out
 }
 
 // sortsArguments reports whether named arguments and lists of strings in them are

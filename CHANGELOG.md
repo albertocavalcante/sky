@@ -184,6 +184,8 @@ Sky is a pre-release: commands, flags and output can still change.
   `srcs` in `BUILD`, `WORKSPACE` and `MODULE.bazel` files. It also sorts six more
   attributes, such as `data` and `configs`, and puts `implementation_deps` next to
   `deps`, as the default engine does.
+- **`skyfmt -engine=cst`** uses triple double quotes for strings and docstrings in
+  Bazel and Buck2 files unless the value contains a double quote.
 - **`skyfmt -engine=cst`:** no longer mixes line endings in a file with `\r\n` and a
   string over more than one line.
 - **`skyfmt -engine=cst`:** puts a blank line above a comment between two statements also

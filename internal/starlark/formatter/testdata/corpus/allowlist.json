@@ -14,21 +14,5 @@
     "reason": "Lists inside select() are not sorted",
     "issue": "#152",
     "output_sha256": "175fd5093f01956034a1822a6d601ecc69ca623afaff7f7d39cd33bec6bb7e0c"
-  },
-  {
-    "file": "bazel/build/string_styles.BUILD.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "The quotes of a string in ''' are kept",
-    "issue": "#151",
-    "output_sha256": "debc6b5b1a27a244a98e0ea951f0ac30ec12784a864e79ed5495aa1a446973a9"
-  },
-  {
-    "file": "bazel/bzl/docstring_messy.bzl.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "The quotes of a docstring in ''' are kept",
-    "issue": "#151",
-    "output_sha256": "2513a43acb08d8de40c248052a197b44e833bad90151ea9a6e60d9763386c02b"
   }
 ]
