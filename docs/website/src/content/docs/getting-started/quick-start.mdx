@@ -15,15 +15,17 @@ Linux. Your choice applies to every step.
 
 ## Run the greeting
 
-Save this as **`hello.star`**. The expression `name or "World"` uses
-`"World"` when `name` is empty.
+Save this as **`hello.star`**. If the name is empty, `greet` returns
+`"Hello, World!"`. Otherwise it greets the person by name.
 
 ```starlark title="hello.star"
 """Greeting helpers."""
 
 def greet(name):
     """Greet someone by name."""
-    return "Hello, " + (name or "World") + "!"
+    if not name:
+        return "Hello, World!"
+    return "Hello, " + name + "!"
 
 print(greet("Sky"))
 ```
@@ -165,11 +167,11 @@ Results: 2 passed, 0 failed, 2 total in 1 file(s)
 
 ## See what the second test catches
 
-In **`hello.star`**, change only the fallback word.
+In **`hello.star`**, change `World` to `friend` on line 6.
 
 ```diff wrap
--    return "Hello, " + (name or "World") + "!"
-+    return "Hello, " + (name or "friend") + "!"
+-        return "Hello, World!"
++        return "Hello, friend!"
 ```
 
 Run the tests again. Only the test for the empty name should fail.
@@ -196,10 +198,12 @@ PASS  test_greet
 FAIL  test_greet_empty
 ```
 
-Change `"friend"` back to `"World"` in `hello.star` and rerun the command.
+Change `friend` back to `World` in `hello.star` and rerun the command.
 Both tests should pass again.
 
-Keep both files to [see which lines your tests ran](/sky/coverage/getting-started/).
+Keep both files and stay in this folder. Next, [see which lines each test
+reaches](/sky/coverage/getting-started/) by running one test, then both.
+
 You can also [explore more ways to test Starlark](/sky/tools/skytest/) or
 [troubleshoot your installation](/sky/getting-started/troubleshooting/).
 
