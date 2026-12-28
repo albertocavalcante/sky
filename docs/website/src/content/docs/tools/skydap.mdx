@@ -27,7 +27,7 @@ skydap --listen 127.0.0.1:4711
 | `--buck2-cwd <dir>` | Working directory for `buck2 starlark debug-attach` | current directory |
 | `--version` | Print the version and exit | `false` |
 
-Without `--persist`, `skydap --listen` exits with status 1 if the client closes the
+Without `--persist` or `--attach-buck2`, `skydap --listen` exits with status 1 if the client closes the
 connection before the session starts, sends a malformed first message, or sends nothing for 30 seconds.
 
 Extra arguments after `--` with `--attach-buck2` are forwarded directly to `buck2 starlark debug-attach`:

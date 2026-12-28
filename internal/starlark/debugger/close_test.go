@@ -1,7 +1,10 @@
 package debugger
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -9,6 +12,7 @@ import (
 
 	"github.com/albertocavalcante/dap-go/daptest"
 	"github.com/albertocavalcante/dap-go/server"
+	"github.com/google/go-dap"
 )
 
 // A persistent server outlives its clients, so a dropped connection must not
@@ -62,5 +66,52 @@ func TestDroppedClientStopsExecution(t *testing.T) {
 				t.Fatal("the script is still active after its client dropped")
 			}
 		})
+	}
+}
+
+// failingWriter breaks the connection as configurationDone is answered.
+type failingWriter struct{}
+
+func (failingWriter) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(`"command":"configurationDone"`)) {
+		return 0, io.ErrClosedPipe
+	}
+	return len(p), nil
+}
+
+// The server discards deferred work when it cannot write the response, so the
+// script never starts. Close must not wait for it.
+func TestCloseWhenScriptNeverStarts(t *testing.T) {
+	prog := filepath.Join(t.TempDir(), "main.star")
+	if err := os.WriteFile(prog, []byte("x = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args, err := json.Marshal(map[string]any{"program": prog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(seq int, command string) dap.Request {
+		return dap.Request{ProtocolMessage: dap.ProtocolMessage{Seq: seq, Type: "request"}, Command: command}
+	}
+	var in bytes.Buffer
+	for _, msg := range []dap.Message{
+		&dap.InitializeRequest{Request: request(1, "initialize"), Arguments: dap.InitializeRequestArguments{AdapterID: "starlark"}},
+		&dap.LaunchRequest{Request: request(2, "launch"), Arguments: args},
+		&dap.ConfigurationDoneRequest{Request: request(3, "configurationDone")},
+	} {
+		if err := dap.WriteProtocolMessage(&in, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	adapter := NewAdapter()
+	_ = server.ServeStreams(t.Context(), &in, failingWriter{}, adapter)
+	if !adapter.running {
+		t.Fatal("configurationDone was not handled")
+	}
+	if adapter.execDone != nil {
+		t.Fatal("Close would wait for a script that never started")
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

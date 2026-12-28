@@ -658,10 +658,14 @@ func (a *Adapter) ConfigurationDone(_ context.Context, sess *server.Session, _ *
 	}
 	a.sess = sess
 	a.running = true
-	a.execDone = make(chan struct{})
 	a.mu.Unlock()
 
+	// The server drops deferred work if the client is already gone, so only
+	// a run that really starts may be waited for.
 	sess.Defer(func() {
+		a.mu.Lock()
+		a.execDone = make(chan struct{})
+		a.mu.Unlock()
 		go a.runProgram()
 	})
 	return &dap.ConfigurationDoneResponse{}, nil
