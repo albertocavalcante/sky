@@ -79,11 +79,8 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
     }
     const folder = vscode.workspace.getWorkspaceFolder(targetUri);
     const command = configuredTestPath() || TEST_BINARY_NAME;
-    const args: string[] = [];
-    if (testName !== undefined) {
-      args.push("-run", `^${escapeRegExp(testName)}$`);
-    }
-    args.push(targetUri.fsPath);
+    const selector = testName === undefined ? targetUri.fsPath : `${targetUri.fsPath}::${testName}`;
+    const args = [selector];
 
     const options: vscode.ProcessExecutionOptions =
       folder !== undefined ? { cwd: folder.uri.fsPath } : {};
@@ -123,8 +120,4 @@ async function resolveSavedFileUri(
 
 function configuredTestPath(): string {
   return vscode.workspace.getConfiguration("sky-starlark").get<string>("test.path") ?? "";
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
