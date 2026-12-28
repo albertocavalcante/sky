@@ -263,7 +263,7 @@ type Runner struct {
 	snapshot *SnapshotManager
 	mock     *MockManager
 	paths    *loadPaths // of the current run
-	stubs    stubLog
+	stubs    StubLog
 	load     func(*starlark.Thread, string) (starlark.StringDict, error)
 
 	names     *reportpath.Names
@@ -354,7 +354,28 @@ func (r *Runner) execFile(thread *starlark.Thread, filename string, src []byte, 
 		defer timer.Stop()
 	}
 	globals, err := r.execModule(thread, filename, source.WithoutBOM(src), predeclared)
-	return globals, r.stubs.take(err)
+	return globals, r.stubs.Take(err)
+}
+
+func (r *Runner) setStubNames() {
+	r.stubNames = nil
+	for _, path := range r.opts.Stubs {
+		r.stubNames = append(r.stubNames, r.names.Name(path))
+	}
+}
+
+// LoadStubs adds frozen host definitions to a caller-owned environment. Discard
+// the environment on error. Check the returned log after each module and test.
+// As with Runner, all access belongs to one execution goroutine.
+func LoadStubs(ctx context.Context, paths []string, predeclared starlark.StringDict) (*StubLog, error) {
+	r := New(Options{Stubs: paths})
+	r.ctx = ctx
+	r.names = reportpath.New()
+	r.setStubNames()
+	if err := r.loadStubs(predeclared); err != nil {
+		return nil, err
+	}
+	return &r.stubs, nil
 }
 
 // RunFile runs all tests in a single file.
@@ -379,15 +400,12 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	}()
 	start := time.Now()
 	r.output.Reset()
-	r.stubs = stubLog{}
+	r.stubs = StubLog{}
 	r.covered = make(map[string]string)
 	if r.names = r.opts.Names; r.names == nil {
 		r.names = reportpath.New()
 	}
-	r.stubNames = nil
-	for _, path := range r.opts.Stubs {
-		r.stubNames = append(r.stubNames, r.names.Name(path))
-	}
+	r.setStubNames()
 	shown := r.names.Name(filename)
 	result = &FileResult{File: shown, Path: filename}
 

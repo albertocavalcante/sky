@@ -15,6 +15,7 @@ import (
 	"github.com/albertocavalcante/dap-go/console"
 	"github.com/albertocavalcante/dap-go/handles"
 	"github.com/albertocavalcante/dap-go/server"
+	"github.com/albertocavalcante/sky/internal/starlark/tester"
 	"github.com/google/go-dap"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
@@ -122,7 +123,30 @@ func (a *Adapter) runProgram() {
 		}
 	}
 	a.thread = thread
+	ctx, cancel := context.WithCancel(context.Background())
+	a.setupCancel = cancel
 	a.mu.Unlock()
+	defer cancel()
+
+	if len(launch.Stubs) > 0 {
+		pre := a.predeclared()
+		log, err := tester.LoadStubs(ctx, launch.Stubs, pre)
+		if err != nil || a.isTerminated() {
+			if err != nil && !a.isTerminated() {
+				_ = sess.SendOutput("stderr", err.Error()+"\n")
+			}
+			a.emitExitOnce(sess, 1)
+			return
+		}
+		a.stubLog = log
+		a.bpMu.Lock()
+		a.mu.Lock()
+		a.testEnv = pre
+		a.mu.Unlock()
+		// Publish before a replacement can retire the IDs in these events.
+		sendBreakpointChanges(sess, a.refreshBreakpoints())
+		a.bpMu.Unlock()
+	}
 
 	exitCode := 0
 	globals, err := a.execInstrumented(thread, launch.Program, launch.NoDebug)
@@ -245,17 +269,24 @@ func requiredParamCount(fn *starlark.Function) int {
 }
 
 func (a *Adapter) invokeTestWithLifecycle(thread *starlark.Thread, setupFn, testFn, teardownFn *starlark.Function) []phaseFailure {
+	call := func(fn *starlark.Function) error {
+		_, err := starlark.Call(thread, fn, nil, nil)
+		if a.stubLog != nil {
+			return a.stubLog.Take(err)
+		}
+		return err
+	}
 	if setupFn != nil {
-		if _, err := starlark.Call(thread, setupFn, nil, nil); err != nil {
+		if err := call(setupFn); err != nil {
 			return []phaseFailure{{phase: "setup", err: err}}
 		}
 	}
 	var failures []phaseFailure
-	if _, err := starlark.Call(thread, testFn, nil, nil); err != nil {
+	if err := call(testFn); err != nil {
 		failures = append(failures, phaseFailure{phase: "test", err: err})
 	}
 	if teardownFn != nil && !a.isTerminated() {
-		if _, err := starlark.Call(thread, teardownFn, nil, nil); err != nil {
+		if err := call(teardownFn); err != nil {
 			failures = append(failures, phaseFailure{phase: "teardown", err: err})
 		}
 	}
@@ -331,7 +362,11 @@ func (a *Adapter) execInstrumented(thread *starlark.Thread, serverPath string, n
 	}
 	a.mu.Unlock()
 
-	return prog.Init(thread, pre)
+	globals, err := prog.Init(thread, pre)
+	if a.stubLog != nil {
+		err = a.stubLog.Take(err)
+	}
+	return globals, err
 }
 
 func containsString(items []string, target string) bool {
@@ -444,6 +479,9 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 		return
 	}
 
+	if a.stubLog != nil {
+		defer a.stubLog.Inspect()()
+	}
 	// Always process source breakpoints/logpoints first so stepping onto a line
 	// still emits logpoint output and accurately increments hit counters.
 	bpHit := false
@@ -543,9 +581,21 @@ func matchesFunctionBreakpoint(bp *functionBreakpoint, fn *starlark.Function) bo
 	return filepath.Base(fn.Position().Filename()) == bp.fileFilter
 }
 
+func (a *Adapter) evalCondition(thread *starlark.Thread, expr string) (bool, error) {
+	val, err := a.evalInFrame(thread, 0, expr)
+	if err != nil {
+		return false, err
+	}
+	if a.stubLog != nil {
+		defer a.stubLog.Inspect()()
+		return bool(val.Truth()), a.stubLog.Take(nil)
+	}
+	return bool(val.Truth()), nil
+}
+
 func (a *Adapter) shouldTriggerFunctionBreakpoint(thread *starlark.Thread, bp *functionBreakpoint) bool {
 	if bp.condition != "" {
-		val, err := a.evalInFrame(thread, 0, bp.condition)
+		match, err := a.evalCondition(thread, bp.condition)
 		if err != nil {
 			a.mu.Lock()
 			sess := a.sess
@@ -555,7 +605,7 @@ func (a *Adapter) shouldTriggerFunctionBreakpoint(thread *starlark.Thread, bp *f
 			}
 			return true
 		}
-		if !bool(val.Truth()) {
+		if !match {
 			return false
 		}
 	}
@@ -571,7 +621,7 @@ func (a *Adapter) shouldTriggerFunctionBreakpoint(thread *starlark.Thread, bp *f
 
 func (a *Adapter) shouldTriggerBreakpoint(thread *starlark.Thread, bp *lineBreakpoint) bool {
 	if bp.condition != "" {
-		val, err := a.evalInFrame(thread, 0, bp.condition)
+		match, err := a.evalCondition(thread, bp.condition)
 		if err != nil {
 			a.mu.Lock()
 			sess := a.sess
@@ -581,7 +631,7 @@ func (a *Adapter) shouldTriggerBreakpoint(thread *starlark.Thread, bp *lineBreak
 			}
 			return true
 		}
-		if !bool(val.Truth()) {
+		if !match {
 			return false
 		}
 	}
@@ -688,6 +738,9 @@ func (a *Adapter) pauseLoop(thread *starlark.Thread, pos syntax.Position, reason
 }
 
 func (a *Adapter) pauseLoopDetail(thread *starlark.Thread, pos syntax.Position, reason, description, text string, frameSkip int, exc *exceptionState) {
+	if a.stubLog != nil {
+		defer a.stubLog.Inspect()()
+	}
 	ps := &pauseState{
 		cmdCh: make(chan evalCmd),
 		done:  make(chan struct{}),
@@ -829,7 +882,13 @@ func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, expr string
 		a.mu.Unlock()
 	}()
 
+	if a.stubLog != nil {
+		defer a.stubLog.Inspect()()
+	}
 	val, err := starlark.EvalOptions(a.fileOptions(), scratch, "<debug>", expr, env)
+	if a.stubLog != nil {
+		err = a.stubLog.Take(err)
+	}
 	if err != nil && len(capturedLocals) > 0 {
 		for name := range capturedLocals {
 			if strings.Contains(err.Error(), "undefined: "+name) {

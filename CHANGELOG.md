@@ -106,6 +106,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Better
 
+- **`skydap` test mode** accepts an ordered list of `stubs` files. You can
+  stop inside a loaded helper that needs the same host names as `skytest -stubs`.
+
 - **Go to Definition** and document links follow Buck2 loads across
   [local cells](https://albertocavalcante.github.io/sky/lsp/#buck2-cell-loads),
   including aliases defined by the importing cell.

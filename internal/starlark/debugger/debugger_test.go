@@ -1,6 +1,7 @@
 package debugger_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -984,5 +985,116 @@ def test_normal_stop():
 		Arguments: dap.ExceptionInfoArguments{ThreadId: 1},
 	})
 	c.ExpectErrorFor(t, staleSeq, "exceptionInfo", false)
+	c.Disconnect(t, false)
+}
+
+func TestDebugTestStubs(t *testing.T) {
+	dir := t.TempDir()
+	writeStarFile(t, dir, "first.star", "def provider(name):\n    return stub.record(name, fields = ['text'])\n")
+	writeStarFile(t, dir, "second.star", "Greeting = provider('Greeting')\nunused = stub.value('unused', type = 'host')\n")
+	helper := writeStarFile(t, dir, "helper.bzl", "def greet(name):\n    return Greeting(text = 'Hi ' + name)\n")
+	prog := writeStarFile(t, dir, "greet_test.star", `load(":helper.bzl", "greet")
+
+def test_greeting():
+    assert.eq(greet("Al").text, "Hi Al")
+    assert.eq(type(provider), "builtin_function_or_method")
+
+def test_other():
+    fail("not selected")
+`)
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{
+		"program": prog, "cwd": dir, "mode": "test", "testName": "test_greeting",
+		"stubs": []string{"first.star", "second.star"},
+	})
+	// Replace a pending breakpoint before the environment is available.
+	retired := c.SetBreakpoints(t, helper, dap.SourceBreakpoint{Line: 1}).Body.Breakpoints[0]
+	pending := c.SetBreakpoints(t, helper, dap.SourceBreakpoint{Line: 2}).Body.Breakpoints[0]
+	if retired.Id == pending.Id {
+		t.Fatalf("replacement reused breakpoint %d", retired.Id)
+	}
+	if pending.Verified || !strings.Contains(pending.Message, "waiting") {
+		t.Fatalf("expected pending breakpoint, got %+v", pending)
+	}
+	c.ConfigurationDone(t)
+	changed, ok := c.ReadMessage(t).(*dap.BreakpointEvent)
+	if !ok || !changed.Body.Breakpoint.Verified || changed.Body.Breakpoint.Id != pending.Id {
+		t.Fatalf("breakpoint not re-verified: %+v", changed)
+	}
+	stopped, _ := c.DrainUntilStopped(t)
+	frame := c.StackTrace(t, stopped.Body.ThreadId).Body.StackFrames[0]
+	if frame.Line != 2 || frame.Name != "greet" {
+		t.Fatalf("stopped at %+v", frame)
+	}
+	if got := c.Evaluate(t, "name", frame.Id, "repl").Body.Result; got != `"Al"` {
+		t.Fatalf("name = %s", got)
+	}
+	// Rendering a placeholder must not count as using it in the test.
+	c.Evaluate(t, "unused", frame.Id, "repl")
+	c.EvaluateError(t, "bool(unused)", frame.Id, "watch", false)
+	c.Continue(t, stopped.Body.ThreadId)
+	code, outputs := c.DrainUntilTerminated(t)
+	if code != 0 {
+		t.Fatalf("test with stubs exited %d: %+v", code, outputs)
+	}
+	c.Disconnect(t, false)
+}
+
+func TestDebugStubMisuseSurvivesInspection(t *testing.T) {
+	dir := t.TempDir()
+	stubs := writeStarFile(t, dir, "host.star", "unavailable = stub.value('rule', type = 'host')\n")
+	prog := writeStarFile(t, dir, "host_test.star", `def test_branch():
+    if unavailable:
+        pass
+    breakpoint()
+
+def test_next():
+    assert.eq(type(unavailable), "host")
+`)
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "mode": "test", "stubs": []string{stubs}})
+	c.ConfigurationDone(t)
+	stopped, _ := c.DrainUntilStopped(t)
+	frame := c.StackTrace(t, stopped.Body.ThreadId).Body.StackFrames[0]
+	c.Evaluate(t, "unavailable", frame.Id, "repl")
+	c.Continue(t, stopped.Body.ThreadId)
+	code, outputs := c.DrainUntilTerminated(t)
+	var log strings.Builder
+	for _, output := range outputs {
+		log.WriteString(output.Output)
+	}
+	if code != 1 || !strings.Contains(log.String(), "FAIL test_branch: host stub rule") || !strings.Contains(log.String(), "PASS test_next") {
+		t.Fatalf("exit %d: %s", code, log.String())
+	}
+	c.Disconnect(t, false)
+}
+
+func TestDebugStubInputs(t *testing.T) {
+	dir := t.TempDir()
+	prog := writeStarFile(t, dir, "main.star", "def test_run():\n    pass\n")
+	stubs := writeStarFile(t, dir, "bad.star", "fail('broken stub')\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	for _, tc := range []struct{ mode, path string }{
+		{"run", stubs}, {"test", dir}, {"test", stubs + ".missing"},
+	} {
+		args, err := json.Marshal(debugger.LaunchArgs{Program: prog, Mode: tc.mode, Stubs: []string{tc.path}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		seq := c.Send(t, &dap.LaunchRequest{Request: dap.Request{Command: "launch"}, Arguments: args})
+		c.ExpectErrorFor(t, seq, "launch", true)
+	}
+	c.Launch(t, map[string]any{"program": prog, "testName": "test_run", "stubs": []string{stubs}})
+	c.ConfigurationDone(t)
+	code, outputs := c.DrainUntilTerminated(t)
+	if code != 1 || len(outputs) == 0 || !strings.Contains(outputs[0].Output, "broken stub") {
+		t.Fatalf("bad stub exit %d: %+v", code, outputs)
+	}
 	c.Disconnect(t, false)
 }
