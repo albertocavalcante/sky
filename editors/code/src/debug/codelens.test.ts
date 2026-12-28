@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   fire: vi.fn(),
   configure: vi.fn(),
-  enabled: true,
+  enabled: undefined as boolean | undefined,
 }));
 
 vi.mock("vscode", () => ({
@@ -22,6 +22,20 @@ vi.mock("vscode", () => ({
   },
   ["EventEmitter"]: class {
     fire = mocks.fire;
+  },
+  ["Range"]: class {
+    constructor(
+      public startLine: number,
+      public startCharacter: number,
+      public endLine: number,
+      public endCharacter: number
+    ) {}
+  },
+  ["CodeLens"]: class {
+    constructor(
+      public range: unknown,
+      public command: unknown
+    ) {}
   },
   ["Uri"]: class Uri {
     scheme = "file";
@@ -40,7 +54,8 @@ vi.mock("vscode", () => ({
     getWorkspaceFolder: mocks.getWorkspaceFolder,
     onDidChangeConfiguration: mocks.configure,
     getConfiguration: (): object => ({
-      get: (key: string): string | boolean => (key === "test.codeLens" ? mocks.enabled : ""),
+      get: (key: string, fallback?: boolean): string | boolean | undefined =>
+        key === "test.codeLens" ? (mocks.enabled ?? fallback) : "",
     }),
     textDocuments: [],
   },
@@ -179,14 +194,14 @@ describe("Debug Test command", () => {
   );
 });
 
-it("can hide Sky CodeLens without reading a document or disabling other providers", () => {
+it.each([undefined, false])("skips reading test files when Sky CodeLens is %s", (enabled) => {
   registerTestCodeLens({
     registerCommand: vi.fn(),
     registerDisposable: vi.fn(),
   } as unknown as ExtensionContext);
   const provider = mocks.register.mock.calls.at(-1)?.[1] as vscode.CodeLensProvider;
-  const getText = vi.fn();
-  mocks.enabled = false;
+  const getText = vi.fn(() => "");
+  mocks.enabled = enabled;
   try {
     mocks.configure.mock.calls.at(-1)?.[0]({
       affectsConfiguration: (key: string): boolean => key === "sky-starlark.test.codeLens",
@@ -194,12 +209,43 @@ it("can hide Sky CodeLens without reading a document or disabling other provider
     expect(mocks.fire).toHaveBeenCalledOnce();
     expect(
       provider.provideCodeLenses(
-        { uri: vscode.Uri.file("/a_test.star"), getText } as unknown as vscode.TextDocument,
+        {
+          uri: vscode.Uri.file("/a_test.star"),
+          version: 1,
+          getText,
+        } as unknown as vscode.TextDocument,
         {} as vscode.CancellationToken
       )
     ).toEqual([]);
     expect(getText).not.toHaveBeenCalled();
   } finally {
-    mocks.enabled = true;
+    mocks.enabled = undefined;
+  }
+});
+
+it("shows inline actions when Sky CodeLens is on", () => {
+  registerTestCodeLens({
+    registerCommand: vi.fn(),
+    registerDisposable: vi.fn(),
+  } as unknown as ExtensionContext);
+  const provider = mocks.register.mock.calls.at(-1)?.[1] as vscode.CodeLensProvider;
+  mocks.enabled = true;
+  try {
+    const lenses = provider.provideCodeLenses(
+      {
+        uri: vscode.Uri.file("/a_test.star"),
+        version: 1,
+        getText: () => "def test_plain():\n    pass\n\ndef test_fixture(tmp):\n    pass\n",
+      } as unknown as vscode.TextDocument,
+      {} as vscode.CancellationToken
+    ) as vscode.CodeLens[];
+    const uri = vscode.Uri.file("/a_test.star");
+    expect(lenses.map((lens) => lens.command)).toMatchObject([
+      { command: "sky-starlark.runTest", arguments: [uri, "test_plain"] },
+      { command: "sky-starlark.debugTest", arguments: [uri, "test_plain"] },
+      { command: "sky-starlark.runTest", arguments: [uri, "test_fixture"] },
+    ]);
+  } finally {
+    mocks.enabled = undefined;
   }
 });

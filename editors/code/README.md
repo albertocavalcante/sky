@@ -8,6 +8,9 @@ file and inspect its arguments without starting a build.
   <img src="https://raw.githubusercontent.com/albertocavalcante/sky/main/docs/images/sky-test.png" alt="Run Test and Debug Test above test_default_tag in image_test.star">
 </picture>
 
+Sky shows test actions in the gutter. The picture has the optional
+[inline actions](#choose-how-to-run-tests) turned on.
+
 **Preview.** [Sky](https://github.com/albertocavalcante/sky) may change the
 extension’s commands, settings and language server without a deprecation period.
 
@@ -138,10 +141,11 @@ open it in the editor. Sky reads closed files only when you expand or run them.
 
 ### Choose how to run tests
 
-Prefer just the gutter icons? Set `sky-starlark.test.codeLens` to `false`.
-The default is `true`, which keeps **Run Test** and **Debug Test** above
-the function when CodeLens is enabled. Older builds may only offer those
-inline actions. Inline **Run Test** shows its result in the terminal.
+Sky shows test actions in the gutter by default. To also see **Run Test**
+and **Debug Test** above each eligible function, set
+`sky-starlark.test.codeLens` to `true` with `editor.codeLens` enabled.
+Inline **Run Test** shows its result in the terminal. Older builds may
+only offer inline actions.
 
 To try a failure, change the expected tag on line 5 from `latest` to
 `wrong` and run the test again. Select the failure in **Test Results** to
@@ -195,7 +199,7 @@ for standalone features and Buck2 limits.
 
 ## Troubleshooting
 
-- **No test actions?** Check that the workspace is trusted and the language mode is **Sky - Starlark**. Open and save the file as `*_test.star` or `test_*.star` and define `test_*` functions at the top level. The play triangle requires a current source build and `testing.gutterEnabled`. Enable `editor.codeLens` for the inline actions.
+- **No test actions?** Check that the workspace is trusted and the language mode is **Sky - Starlark**. Open and save the file as `*_test.star` or `test_*.star` and define `test_*` functions at the top level. The play triangle requires a current source build and `testing.gutterEnabled`. If you hide the gutter, use **Test: Run Test at Cursor** or [enable inline actions](#choose-how-to-run-tests).
 - **Only Run Test appears?** **Debug Test** beside a test requires a function with no parameters. Use **Run Test** for tests that need fixtures. File debugging in test mode reports required parameters as failures.
 - **A tool won’t start?** Check the [path settings](#configuration) and open **Output → Sky - Starlark**. If `skyls` doesn’t respond within 30 seconds, the extension stops it. After fixing the path, choose **Sky - Starlark: Restart Language Server**.
 
