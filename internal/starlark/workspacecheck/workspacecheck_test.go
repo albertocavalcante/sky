@@ -816,3 +816,31 @@ func TestLoadedCallArgumentsSkipsUnknownTargets(t *testing.T) {
 		t.Fatalf("unexpected diagnostics: %+v", got)
 	}
 }
+
+// Bazel accepts "\303" in a string, although go.starlark.net does not.
+func TestOctalEscapes(t *testing.T) {
+	const missing = "load(\"//:lib.bzl\", \"missing\")\n"
+	for name, tc := range map[string]struct {
+		lib, user string
+		want      []string
+	}{
+		"in the file":        {"A = 1\n", missing + "O = \"\\303\\251\"\n", []string{CodeLoadMissingSymbol}},
+		"in the loaded file": {"O = \"\\303\\251\"\n", missing, []string{CodeLoadMissingSymbol}},
+		"in a label":         {"", "load(\"//:\\303\\251.bzl\", \"E\")\n", nil},
+		"syntax error":       {"", missing + "O = \"\\303\" +\n", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{
+				"MODULE.bazel": "module(name = \"demo\")\n",
+				"BUILD.bazel":  "",
+				"lib.bzl":      tc.lib,
+				"é.bzl":        "E = 1\n",
+				"user.bzl":     tc.user,
+			})
+			if got := codesOf(checkOne(t, New(Options{}), root, "user.bzl")); !slices.Equal(got, tc.want) {
+				t.Errorf("codes = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
