@@ -43,6 +43,14 @@ func OptionsFor(p builtins.EnvironmentProvider, dialectName string, kind filekin
 	return opts.WithEnvironment(env)
 }
 
+// ForGuessedHost returns a copy of the options for a file whose host is only a
+// guess, such as a .bzl file in a project with the markers of Bazel and of
+// Buck2: what only one of them rejects is not reported.
+func (o Options) ForGuessedHost() Options {
+	o.GuessedHost = true
+	return o
+}
+
 // WithEnvironment returns a copy of the options whose predeclared names
 // include the environment's names. The copy is as open as the more open of
 // the options and the environment. Core names the host does not bind are

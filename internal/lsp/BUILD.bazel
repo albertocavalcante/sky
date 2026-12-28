@@ -114,6 +114,7 @@ go_test(
         "lintbuffer_test.go",
         "literal_methods_test.go",
         "load_completion_test.go",
+        "load_diagnostics_test.go",
         "loaded_signature_test.go",
         "longline_test.go",
         "mapped_load_test.go",

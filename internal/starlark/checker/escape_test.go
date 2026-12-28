@@ -90,7 +90,7 @@ func TestRestOfFileWithEscapes(t *testing.T) {
 		}
 	}
 	// A name in a load statement does not become valid.
-	if got := check(t, opts, "load(\"a\", \"\\d\")\n"); len(got) != 1 {
+	if got := check(t, opts, "load(\"a.bzl\", \"\\d\")\n"); len(got) != 1 {
 		t.Errorf("load: got %q, want one error", got)
 	}
 }
@@ -141,7 +141,7 @@ func TestBazelOctalEscapes(t *testing.T) {
 		{"X = \"\\200\" + \"\\d\"\n", []string{`1:14 error parse-error: invalid escape sequence \d`}},
 		{"X = \"\\200\" + \"\\x80\"\n", []string{`1:14 error parse-error: non-ASCII hex escape \x80 (use \u0080 for the UTF-8 encoding of U+0080)`}},
 		{"X = \"\\200\"\nY = = 1\n", []string{"2:5 error parse-error: got '=', want primary expression"}},
-		{"load(\"a\", \"b\\200\")\n", []string{`1:12 warning unused: loaded symbol "b\200" is never used`}},
+		{"load(\"a.bzl\", \"b\\200\")\n", []string{`1:16 warning unused: loaded symbol "b\200" is never used`}},
 	} {
 		if got := check(t, opts, tc.src); !slices.Equal(got, tc.want) {
 			t.Errorf("%q:\ngot  %q\nwant %q", tc.src, got, tc.want)

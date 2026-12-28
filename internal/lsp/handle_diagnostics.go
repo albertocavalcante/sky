@@ -29,6 +29,7 @@ type checkerKey struct {
 	test    bool   // the file gets the names skytest binds
 	config  bool   // the file gets the names of sky's config files
 	shebang string // host inferred from a leading #! line, if any
+	guessed bool   // the dialect is only a guess
 }
 
 // checkerFor caches immutable checkers by classified environment.
@@ -47,17 +48,21 @@ func (s *Server) checkerForSource(path string, src []byte) *checker.Checker {
 	testEnv, isTest := predeclared.Skytest(path)
 	configEnv, isConfig := predeclared.SkyConfig(path)
 	shebangEnv, shebangHost, _ := predeclared.ShebangFor(path, class, src)
-	key := checkerKey{dialect: class.Dialect, kind: class.FileKind, test: isTest, config: isConfig, shebang: shebangHost}
+	key := checkerKey{dialect: class.Dialect, kind: class.FileKind, test: isTest, config: isConfig, shebang: shebangHost, guessed: class.Unsure}
 	s.checkerMu.Lock()
 	defer s.checkerMu.Unlock()
 	if existing := s.checkers[key]; existing != nil {
 		return existing
 	}
 	env, _ := s.builtins.(builtins.EnvironmentProvider)
-	result := checker.New(checker.OptionsFor(env, class.Dialect, class.FileKind).
+	opts := checker.OptionsFor(env, class.Dialect, class.FileKind).
 		WithEnvironment(testEnv).
 		WithEnvironment(configEnv).
-		WithEnvironment(shebangEnv))
+		WithEnvironment(shebangEnv)
+	if class.Unsure {
+		opts = opts.ForGuessedHost()
+	}
+	result := checker.New(opts)
 	if s.checkers == nil {
 		s.checkers = make(map[checkerKey]*checker.Checker)
 	}

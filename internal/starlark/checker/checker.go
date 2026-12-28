@@ -191,6 +191,9 @@ type Options struct {
 	// from the checked filename.
 	Dialect string
 
+	// GuessedHost says that Dialect is not certain. See ForGuessedHost.
+	GuessedHost bool
+
 	// ReportUnused enables reporting of unused bindings.
 	ReportUnused bool
 }
@@ -510,6 +513,9 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 		diagnostics = append(diagnostics, duplicateLoadNames(f)...)
 	}
 
+	if c.isBazelDialect(f) && !c.opts.GuessedHost {
+		diagnostics = append(diagnostics, loadsOfOtherFiles(f, rejectedLoads)...)
+	}
 	diagnostics = append(diagnostics, c.duplicateDictKeys(f)...)
 	diagnostics = append(diagnostics, c.unknownMembers(f)...)
 	diagnostics = append(diagnostics, c.checkBazelContracts(f)...)

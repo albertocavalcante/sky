@@ -18,6 +18,14 @@ building from source.
 
 Recursive discovery skips hidden directories and `node_modules`. Use `--exclude=vendor,third_party` to skip additional directory names. Explicit file and directory paths are processed even if their names are excluded. The default includes `vendor` and `third_party` because they can contain project-owned code.
 
+## Files that are checked
+
+A directory is searched for Starlark files. To check other files in it too, name
+their extensions: `skycheck --ext=inc src/`. A file named on the command line is
+checked whatever its name is, except one that is surely not Starlark, such as
+`notes.txt` or `README.md`. skycheck warns that it ignored it, and the warning
+does not change the exit code.
+
 ## Usage
 
 ```bash
@@ -87,6 +95,7 @@ These options leave text, JSON and SARIF unchanged.
 | `--warnings-as-errors` | Treat warnings as errors. See [Warning severity](#warning-severity) |
 | `--severity` | `code=error` or `code=warning` for `unknown-name`, `unused` or `rejected-syntax`; repeatable |
 | `--exclude` | Directory names to skip during recursive discovery, comma-separated |
+| `--ext` | File extensions to check as well in directories, comma-separated; repeatable. See [Files that are checked](#files-that-are-checked) |
 | `--predeclared` | Comma-separated names to treat as predeclared in every file; repeatable. See [Predeclared names](#predeclared-names) |
 | `--version` | Print version and exit |
 
@@ -559,6 +568,7 @@ If there is no file to check, the report has 0 files and empty lists.
 | `parse-error` | Error | Syntax error in the file |
 | `format-method-mismatch` | Error in Bazel, warning otherwise | A literal `.format()` call uses fields the dialect rejects or arguments that don't match. See [how formatting can hide a validation error](/sky/starlark/implementations/#check-why-a-rule-fails). |
 | `invalid-type` | Error | A type annotation that Bazel or Buck2 does not accept. See [Type annotations](#type-annotations) |
+| `load-not-bzl` | Error | In a Bazel file, `load()` of a file whose name does not end in `.bzl` or `.scl` |
 | `rejected-syntax` | Error | Syntax that Bazel or Buck2 rejects in this kind of file. See [Syntax Bazel rejects](#syntax-bazel-rejects) |
 
 The pre-release at `dbc0613` predates `format-method-mismatch`.

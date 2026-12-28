@@ -38,6 +38,7 @@ go_test(
         "dialectfile_test.go",
         "discovery_test.go",
         "fifo_unix_test.go",
+        "inputs_test.go",
         "package_test.go",
         "predeclared_test.go",
         "rich_test.go",
