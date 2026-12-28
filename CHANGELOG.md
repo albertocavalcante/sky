@@ -26,6 +26,8 @@ Sky is a pre-release: commands, flags and output can still change.
   comes from `load()` when you hover over it.
 - **skyls** shows the type of a variable on hover, such as `cups: list[int]`, if
   the file itself says enough about it.
+- **skyls** completes the methods of strings, lists and dictionaries after more
+  values, such as `"a,b".split(",").`, an element, a loop variable or an alias.
 - **`skycheck` and `skyls`** report `load()` of a file that Bazel cannot load,
   one whose name does not end in `.bzl` or `.scl`.
 - **skyls:** Go to Definition follows Bazel labels in strings, such as `:name`,

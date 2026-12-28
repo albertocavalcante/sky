@@ -42,13 +42,23 @@ func TestLiteralMethodIdentity(t *testing.T) {
 	fieldChoices(t, s, path, "s = r'mint'\nprint(s.sta|", "startswith")
 	for _, src := range []string{
 		defs + "def f(s):\n    return s.|", defs + "def f():\n    x = s.|\n    s = 1",
-		defs + "[s.| for s in xs]", defs + "other = s\nother.|", defs + "s = []\ns.|",
+		defs + "[s.| for s in xs]", defs + "s = []\ns.|",
 		defs + "s.|\ns = []", defs + "# s.|", defs + "print('lst.|')", defs + "obj.s.|",
 		"x = factory()\nx.|", "x = 3.14\nx.|", "x = b'mint'\nx.|",
-		"x = [1,,2]\nx.|", "x = {'a'}\nx.|", "x = [] if ok else {}\nx.|",
-		"if ok:\n    x = []\nx.|", "x = [] + []\nx.|", "x.|\nx = []",
+		"x = {'a'}\nx.|", "x = [] if ok else {}\nx.|",
 	} {
 		fieldChoices(t, s, path, src)
+	}
+}
+
+// Assignments that are not one literal need the type of the value.
+func TestMethodsOfOtherAssignments(t *testing.T) {
+	s, _ := projectServer(t)
+	path := filepath.Join(t.TempDir(), "main.star")
+	for _, src := range []string{
+		"y = []\nx = y\nx.ap|", "x = [1,,2]\nx.ap|", "if ok:\n    x = []\nx.ap|", "x = [] + []\nx.ap|", "x.ap|\nx = []",
+	} {
+		fieldChoices(t, s, path, src, "append")
 	}
 }
 
