@@ -46,8 +46,11 @@ func TestRichCheck(t *testing.T) {
 	if s := run(exitError, "--format=rich", "good.star", "missing.star"); !strings.Contains(s, "Incomplete check") || strings.Contains(s, "no issues found") {
 		t.Error(s)
 	}
-	if s := run(exitError, "--format=rich", "--color=always", "hello.star"); !strings.Contains(s, "\x1b[31m") {
-		t.Error(s)
+	colored := run(exitError, "--format=rich", "--color=always", "hello.star")
+	for _, token := range []string{"\x1b[35mdef\x1b[0m", "\x1b[36mgreet\x1b[0m", "\x1b[35mreturn\x1b[0m", "\x1b[32m\"Hi \"\x1b[0m", "\x1b[31m^^^\x1b[0m"} {
+		if !strings.Contains(colored, token) {
+			t.Errorf("missing %q in %q", token, colored)
+		}
 	}
 	for _, format := range []string{"json", "sarif"} {
 		s := run(exitError, "--format="+format, "--color=always", "--hyperlinks", "hello.star")

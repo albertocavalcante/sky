@@ -60,7 +60,12 @@ caret marks the primary range. For repeated dictionary keys, dashes mark
 the first key. When Sky cannot place a range, it keeps the message and
 location. Use JSON for exact coordinates and full paths.
 
-Color follows the output terminal by default. A nonempty `NO_COLOR`,
+Color follows the output terminal by default. Keywords, function definitions,
+strings and constants use the terminal palette. Comments use italics. For
+files larger than 256 KiB, Sky skips syntax highlighting to limit memory
+use and still shows the marked ranges.
+
+A nonempty `NO_COLOR`,
 `TERM=dumb` or a pipe disables automatic color. Use `--color=never` for
 plain excerpts or `--color=always` to preserve colors through a pager.
 `FORCE_COLOR=1` also requests color unless `NO_COLOR` is nonempty.

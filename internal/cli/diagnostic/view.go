@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -27,11 +28,11 @@ type Finding struct {
 }
 
 // Source holds only the lines needed to render this file's findings.
-type Source map[int]string
+type Source map[int]sourceLine
 
 // Capture copies from the analyzed bytes. Check accepts bare CR as a newline,
 // while lint counts LF only.
-func Capture(data []byte, findings []Finding, universal bool) Source {
+func (v View) Capture(data []byte, findings []Finding, universal bool) Source {
 	want := make(map[int]bool)
 	for _, f := range findings {
 		want[f.Primary.Line] = true
@@ -42,6 +43,18 @@ func Capture(data []byte, findings []Finding, universal bool) Source {
 		}
 	}
 	lines := make(Source)
+	var styles []style
+	if v.Color && len(want) > 0 {
+		styles = syntaxStyles(data)
+	}
+	save := func(n int, raw []byte) {
+		line := sourceLine{text: string(raw)}
+		if styles != nil {
+			offset := len(styles) - len(data)
+			line.styles = slices.Clone(styles[offset : offset+len(raw)])
+		}
+		lines[n] = line
+	}
 	for n := 1; len(lines) < len(want); n++ {
 		var end int
 		if universal {
@@ -51,12 +64,12 @@ func Capture(data []byte, findings []Finding, universal bool) Source {
 		}
 		if end < 0 {
 			if want[n] {
-				lines[n] = string(data)
+				save(n, data)
 			}
 			break
 		}
 		if want[n] {
-			lines[n] = string(bytes.TrimSuffix(data[:end], []byte{'\r'}))
+			save(n, bytes.TrimSuffix(data[:end], []byte{'\r'}))
 		}
 		if universal && data[end] == '\r' && end+1 < len(data) && data[end+1] == '\n' {
 			end++
@@ -163,9 +176,12 @@ func (v View) Render(f Finding, src Source) string {
 					}
 				}
 			} else if n := f.Primary.Line - 1; n > 0 {
-				if prior := src[n]; strings.TrimSpace(prior) != "" && utf8.ValidString(prior) {
-					text := expand(prior)
-					if uniseg.StringWidth(text) <= v.Width-digits-3 {
+				if prior := src[n]; strings.TrimSpace(prior.text) != "" && utf8.ValidString(prior.text) {
+					if !v.Color {
+						prior.styles = nil
+					}
+					text, cells := expand(prior)
+					if cells <= v.Width-digits-3 {
 						fmt.Fprintf(&b, "%*d | %s\n", digits, n, text)
 					}
 				}
@@ -213,8 +229,11 @@ func (v View) paragraph(b *strings.Builder, label, color, message string) {
 
 func (v View) row(src Source, s Span, digits int, color, mark, label string) (string, bool) {
 	line, ok := src[s.Line]
-	if !ok || s.Column <= 0 || s.EndLine != s.Line || s.EndColumn <= s.Column || !utf8.ValidString(line) || s.EndColumn-1 > utf8.RuneCountInString(line) {
+	if !ok || s.Column <= 0 || s.EndLine != s.Line || s.EndColumn <= s.Column || !utf8.ValidString(line.text) || s.EndColumn-1 > utf8.RuneCountInString(line.text) {
 		return "", false
+	}
+	if !v.Color {
+		line.styles = nil
 	}
 	text, left, width := excerpt(line, s.Column-1, s.EndColumn-1, v.Width-digits-3)
 	if width == 0 {

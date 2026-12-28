@@ -140,7 +140,8 @@ finding. For a fixable finding, preview the patch with
 `sky lint --fix --diff file.bzl`. The patch contains no report styling.
 
 Use `--color=auto|always|never` to control color and `--hyperlinks` to link
-local paths. Automatic color respects `NO_COLOR` and `FORCE_COLOR`.
+local paths. Rich excerpts highlight Starlark syntax in files up to 256 KiB.
+Automatic color respects `NO_COLOR` and `FORCE_COLOR`.
 `--no-color` overrides all color settings. These options affect rich output only.
 
 `--sarif-root` selects the checkout root for SARIF paths and defaults to the
