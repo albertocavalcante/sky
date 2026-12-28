@@ -7,8 +7,9 @@ import (
 	"go.starlark.net/syntax"
 )
 
-// BenchmarkStatementHook runs 300,000 statements with no breakpoint set.
-func BenchmarkStatementHook(b *testing.B) {
+// BenchmarkExecHook runs a loop of 100,000 iterations with no breakpoint set. The
+// interpreter calls the hook at every instruction.
+func BenchmarkExecHook(b *testing.B) {
 	const src = "def f():\n    n = 0\n    for i in range(100000):\n        n += i\n        n -= 1\n    return n\nf()\n"
 	adapter := NewAdapter()
 	b.Cleanup(func() { _ = adapter.Close() })

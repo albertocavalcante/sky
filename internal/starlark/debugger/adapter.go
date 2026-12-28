@@ -146,7 +146,7 @@ type Adapter struct {
 	suppressExitEvents bool
 	exitSent           bool
 
-	terminated       atomic.Bool // set once, with mu held; read at every statement
+	terminated       atomic.Bool // set once, with mu held; read at every instruction
 	pauseReq         atomic.Bool
 	hasBPs           atomic.Bool
 	hasFnBPs         atomic.Bool
