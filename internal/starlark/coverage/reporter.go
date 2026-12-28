@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"io"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -149,6 +150,7 @@ type JSONReport struct {
 
 // JSONFileCov is per-file coverage in JSON.
 type JSONFileCov struct {
+	Source       string      `json:"source,omitempty"`
 	Path         string      `json:"path"`
 	TotalLines   int         `json:"total_lines"`
 	CoveredLines int         `json:"covered_lines"`
@@ -173,6 +175,7 @@ func NewJSONReport(report *Report) JSONReport {
 	for _, path := range report.FilePaths() {
 		fc := report.Files[path]
 		jfc := JSONFileCov{
+			Source:       fc.Source,
 			Path:         path,
 			Hits:         fc.Lines.Hits,
 			TotalLines:   fc.Lines.TotalLines,
@@ -233,13 +236,14 @@ func DecodeJSON(data []byte) (*Report, error) {
 		return nil, fmt.Errorf("coverage schema version 2 requires a files array")
 	}
 	type fileData struct {
-		Lines map[string]int `json:"lines"`
+		Source string         `json:"source"`
+		Lines  map[string]int `json:"lines"`
 	}
 	files := make(map[string]fileData)
 	if len(envelope.Files) > 0 && envelope.Files[0] == '[' {
 		var list []struct {
-			Path  string         `json:"path"`
-			Lines map[string]int `json:"lines"`
+			Path string `json:"path"`
+			fileData
 		}
 		if err := json.Unmarshal(envelope.Files, &list); err != nil {
 			return nil, err
@@ -254,7 +258,7 @@ func DecodeJSON(data []byte) (*Report, error) {
 			if _, exists := files[file.Path]; exists {
 				return nil, fmt.Errorf("duplicate coverage path %q", file.Path)
 			}
-			files[file.Path] = fileData{Lines: file.Lines}
+			files[file.Path] = file.fileData
 		}
 	} else if len(envelope.Files) > 0 {
 		if err := json.Unmarshal(envelope.Files, &files); err != nil {
@@ -264,6 +268,7 @@ func DecodeJSON(data []byte) (*Report, error) {
 	report := NewReport()
 	for path, file := range files {
 		fc := report.AddFile(path)
+		fc.Source = file.Source
 		for lineText, hits := range file.Lines {
 			line, err := strconv.Atoi(lineText)
 			if err != nil || line < 1 {
@@ -460,95 +465,119 @@ func (r *CoberturaReporter) relativePath(path string) string {
 // HTML Reporter
 // -----------------------------------------------------------------------------
 
-// HTMLReporter outputs coverage as an HTML report.
-// Generates a single-file HTML report with embedded CSS.
+// HTMLReporter outputs a single, offline HTML file.
 type HTMLReporter struct {
-	// Title is the report title (default: "Coverage Report").
 	Title string
 }
 
-// htmlTemplateData is the data passed to the HTML template.
-type htmlTemplateData struct {
-	Title        string
-	Percentage   float64
-	CoveredLines int
-	TotalLines   int
-	FileCount    int
-	Files        []htmlFileData
-	Timestamp    string
+type htmlFile struct {
+	Path             string
+	Covered, Missing int
+	Percentage       float64
+	Open, HasSource  bool
+	Lines            []htmlLine
 }
 
-// htmlFileData is per-file data for the HTML template.
-type htmlFileData struct {
-	Path         string
-	Percentage   float64
-	CoveredLines int
-	TotalLines   int
-	BadgeClass   string
-	Lines        []htmlLineData
+type htmlLine struct {
+	Number, Hits int
+	Measured     bool
+	Code         []fragment
 }
 
-// htmlLineData is per-line data for the HTML template.
-type htmlLineData struct {
-	Number int
-	Hits   int
-	Class  string
+type fragment struct {
+	Kind, Text string
+}
+
+// Highlight just strings, comments and control words. Keep all source as
+// untrusted plain text for html/template, including the unmatched gaps.
+var lexeme = regexp.MustCompile(`(?s)"""(?:\\.|[^\\"]|"[^"]|""[^"])*?"""|'''(?:\\.|[^\\']|'[^']|''[^'])*?'''|"([^\\"\n]|\\.)*"|'([^\\'\n]|\\.)*'|#[^\n]*|\b(?:and|break|continue|def|elif|else|for|if|in|lambda|load|not|or|pass|return|True|False|None)\b`)
+
+func highlight(source string) [][]fragment {
+	lines := [][]fragment{nil}
+	appendText := func(kind, text string) {
+		for {
+			part, rest, more := strings.Cut(text, "\n")
+			if part != "" {
+				i := len(lines) - 1
+				lines[i] = append(lines[i], fragment{kind, part})
+			}
+			if !more {
+				return
+			}
+			lines = append(lines, nil)
+			text = rest
+		}
+	}
+	start := 0
+	for _, m := range lexeme.FindAllStringIndex(source, -1) {
+		appendText("", source[start:m[0]])
+		token := source[m[0]:m[1]]
+		kind := "keyword"
+		switch token[0] {
+		case '#':
+			kind = "comment"
+		case '\'', '"':
+			kind = "string"
+		}
+		appendText(kind, token)
+		start = m[1]
+	}
+	appendText("", source[start:])
+	return lines
+}
+
+func htmlLines(fc *FileCoverage) ([]htmlLine, bool) {
+	numbers := fc.Lines.Lines()
+	// Never look up a path from a profile. If a snapshot is incomplete,
+	// keep all measured lines, even sparse numbers beyond the end of the file.
+	source := strings.ReplaceAll(fc.Source, "\r\n", "\n")
+	source = strings.TrimSuffix(source, "\n")
+	if source != "" && len(numbers) > 0 && numbers[len(numbers)-1] <= 1+strings.Count(source, "\n") {
+		code := highlight(source)
+		lines := make([]htmlLine, len(code))
+		for i, parts := range code {
+			hits, measured := fc.Lines.Hits[i+1]
+			lines[i] = htmlLine{Number: i + 1, Hits: hits, Measured: measured, Code: parts}
+		}
+		return lines, true
+	}
+	lines := make([]htmlLine, len(numbers))
+	for i, n := range numbers {
+		lines[i] = htmlLine{Number: n, Hits: fc.Lines.Hits[n], Measured: true}
+	}
+	return lines, false
 }
 
 // Report implements Reporter.
 func (r *HTMLReporter) Report(w io.Writer, report *Report) error {
 	report = report.snapshot()
-
-	title := r.Title
-	if title == "" {
-		title = "Coverage Report"
+	data := struct {
+		Title                   string
+		Percentage              float64
+		Covered, Total, Missing int
+		Files                   []htmlFile
+	}{
+		Title:      r.Title,
+		Percentage: report.Percentage(),
+		Covered:    report.CoveredLines,
+		Total:      report.TotalLines,
+		Missing:    report.TotalLines - report.CoveredLines,
 	}
-
-	// Build template data
-	data := htmlTemplateData{
-		Title:        title,
-		Percentage:   report.Percentage(),
-		CoveredLines: report.CoveredLines,
-		TotalLines:   report.TotalLines,
-		FileCount:    len(report.Files),
-		Timestamp:    time.Now().Format(time.RFC1123),
+	if data.Title == "" {
+		data.Title = "Line coverage"
 	}
-
+	opened := false
 	for _, path := range report.FilePaths() {
 		fc := report.Files[path]
-		filePct := fc.Lines.Percentage()
-
-		badgeClass := "badge-good"
-		if filePct < 50 {
-			badgeClass = "badge-bad"
-		} else if filePct < 80 {
-			badgeClass = "badge-warn"
-		}
-
-		fileData := htmlFileData{
-			Path:         path,
-			Percentage:   filePct,
-			CoveredLines: fc.Lines.CoveredLines,
-			TotalLines:   fc.Lines.TotalLines,
-			BadgeClass:   badgeClass,
-		}
-
-		for _, lineNum := range fc.Lines.Lines() {
-			hits := fc.Lines.Hits[lineNum]
-			lineClass := "line-covered"
-			if hits == 0 {
-				lineClass = "line-uncovered"
-			}
-			fileData.Lines = append(fileData.Lines, htmlLineData{
-				Number: lineNum,
-				Hits:   hits,
-				Class:  lineClass,
-			})
-		}
-
-		data.Files = append(data.Files, fileData)
+		lines, hasSource := htmlLines(fc)
+		missing := fc.Lines.TotalLines - fc.Lines.CoveredLines
+		open := !opened && (missing > 0 || data.Missing == 0 && len(lines) > 0)
+		opened = opened || open
+		data.Files = append(data.Files, htmlFile{
+			Path: path, Covered: fc.Lines.CoveredLines, Missing: missing,
+			Percentage: fc.Lines.Percentage(), Open: open, HasSource: hasSource, Lines: lines,
+		})
 	}
-
 	ew := &errWriter{w: w}
 	if err := htmlTemplate.Execute(ew, data); err != nil {
 		return err
@@ -559,155 +588,107 @@ func (r *HTMLReporter) Report(w io.Writer, report *Report) error {
 var htmlTemplate = template.Must(template.New("coverage").Parse(`<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
 <style>
 :root {
-  --bg: #1a1a2e;
-  --bg-card: #16213e;
-  --text: #eee;
-  --text-muted: #888;
-  --covered: #4ade80;
-  --uncovered: #f87171;
-  --partial: #fbbf24;
-  --border: #333;
+  color-scheme: light dark;
+  --paper: #fff; --ink: #1c2632; --sub: #536172; --rule: #d8dfe5; --wash: #f5f7f9;
+  --hit: #12644d; --bar: #168161; --miss: #ab321d; --tint: #fff0ea;
+  --accent: #145abe; --string: #12644d; --keyword: #7433a3;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  line-height: 1.6;
-  padding: 2rem;
+@media (prefers-color-scheme:dark) {
+  :root {
+    --paper: #15191e; --ink: #eef2f6; --sub: #adb9c7; --rule: #39434e; --wash: #20262e;
+    --hit: #81d9bd; --bar: #59c3a1; --miss: #ffab92; --tint: #392422;
+    --accent: #89bcff; --string: #90d5c0; --keyword: #d1aeff;
+  }
 }
-.container { max-width: 1200px; margin: 0 auto; }
-h1 { margin-bottom: 0.5rem; }
-.summary {
-  background: var(--bg-card);
-  border-radius: 8px;
-  padding: 1.5rem;
-  margin-bottom: 2rem;
-  display: flex;
-  gap: 2rem;
-  flex-wrap: wrap;
+* { box-sizing: border-box }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums }
+main { max-width: 62rem; margin: auto; padding: clamp(1rem, 5vw, 3.5rem) clamp(.75rem, 4vw, 2rem); overflow-wrap: anywhere }
+header, .total { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: baseline; justify-content: space-between }
+h1, p { margin: 0 }
+h1 { font-size: 1.4rem; font-weight: 650; letter-spacing: -.025em }
+h1 span { color: var(--sub); font-weight: 450 }
+.total { font-size: .9375rem; color: var(--sub) }
+.total strong { color: var(--ink); font-size: 1.4rem }
+.meter { display: flex; height: .3125rem; background: var(--miss); margin: .75rem 0 1.75rem }
+.meter span { background: var(--bar) }
+.columns, summary { display: grid; grid-template-columns: minmax(0,1fr) repeat(3, 7rem); align-items: baseline; text-align: right; padding: .75rem 1rem; gap: .5rem }
+.columns, .note { color: var(--sub); font-size: .875rem }
+.columns { padding-block: .5rem; border-bottom: 1px solid var(--rule) }
+.columns :first-child, .path { text-align: left }
+details { border-bottom: 1px solid var(--rule) }
+summary { list-style: none; cursor: pointer; font-weight: 500 }
+summary::-webkit-details-marker { display: none }
+summary:hover, details[open] summary { background: var(--wash) }
+summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+.path { display: flex; align-items: baseline; gap: .875rem; font: 600 .9375rem/1.5 var(--mono) }
+.path::before { content: ""; flex: none; width: .43rem; height: .43rem; border-right: 2px solid; border-bottom: 2px solid; transform: translateY(-.1rem) rotate(-45deg); color: var(--sub) }
+details[open] .path::before { transform: translateY(-.18rem) rotate(45deg) }
+.miss { color: var(--miss); font-weight: 600 }
+.lines { padding-block: .625rem; font: .9375rem/1.75 var(--mono) }
+.line { display: grid; grid-template-columns: 4ch 6ch minmax(0,1fr); padding-inline: 1rem; border-left: 3px solid transparent }
+.num, .hits { text-align: right; color: var(--sub); user-select: none }
+.hits { padding-right: 1ch }
+.line code, .state { padding-left: 1.5ch; border-left: 1px solid var(--rule); white-space: pre-wrap; font: inherit; tab-size: 4 }
+.line-covered .hits { color: var(--hit) }
+.line-uncovered { background: var(--tint); border-left-color: var(--miss) }
+.line-uncovered .hits, .line-uncovered .state { color: var(--miss); font-weight: 700 }
+.comment { color: var(--sub) }
+.keyword { color: var(--keyword); font-weight: 600 }
+.string { color: var(--string) }
+.note { margin: .875rem 1rem }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+@media (max-width: 40rem) {
+  .columns { display: none }
+  .meter { margin-bottom: 1rem }
+  summary { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding-inline: .625rem; font-size: .875rem }
+  .path { flex-basis: 100% }
+  summary .sr { position: static; clip-path: none; width: auto; height: auto; color: inherit }
+  .line { padding-inline: .25rem; grid-template-columns: 3ch 5ch minmax(0,1fr) }
+  .lines { font-size: .875rem }
+  .line code, .state { padding-left: 1ch }
 }
-.stat { text-align: center; }
-.stat-value { font-size: 2rem; font-weight: bold; }
-.stat-label { color: var(--text-muted); font-size: 0.875rem; }
-.progress-bar {
-  width: 200px;
-  height: 8px;
-  background: var(--border);
-  border-radius: 4px;
-  overflow: hidden;
-  margin-top: 0.5rem;
-}
-.progress-fill {
-  height: 100%;
-  background: var(--covered);
-  transition: width 0.3s;
-}
-.files { margin-top: 1rem; }
-.file {
-  background: var(--bg-card);
-  border-radius: 8px;
-  margin-bottom: 1rem;
-  overflow: hidden;
-}
-.file-header {
-  padding: 1rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  cursor: pointer;
-  border-bottom: 1px solid var(--border);
-}
-.file-header:hover { background: rgba(255,255,255,0.05); }
-.file-name { font-family: monospace; font-weight: 500; }
-.file-stats { display: flex; gap: 1rem; align-items: center; }
-.badge {
-  padding: 0.25rem 0.75rem;
-  border-radius: 9999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-.badge-good { background: rgba(74, 222, 128, 0.2); color: var(--covered); }
-.badge-warn { background: rgba(251, 191, 36, 0.2); color: var(--partial); }
-.badge-bad { background: rgba(248, 113, 113, 0.2); color: var(--uncovered); }
-.file-lines {
-  display: none;
-  font-family: monospace;
-  font-size: 0.875rem;
-  max-height: 400px;
-  overflow-y: auto;
-}
-.file.open .file-lines { display: block; }
-.line {
-  display: flex;
-  padding: 0 1rem;
-  border-left: 3px solid transparent;
-}
-.line-num {
-  width: 50px;
-  text-align: right;
-  padding-right: 1rem;
-  color: var(--text-muted);
-  user-select: none;
-}
-.line-hits {
-  width: 40px;
-  text-align: right;
-  padding-right: 1rem;
-  color: var(--text-muted);
-}
-.line-covered { background: rgba(74, 222, 128, 0.1); border-left-color: var(--covered); }
-.line-uncovered { background: rgba(248, 113, 113, 0.1); border-left-color: var(--uncovered); }
-.timestamp { color: var(--text-muted); font-size: 0.75rem; margin-top: 2rem; }
 </style>
 </head>
 <body>
-<div class="container">
-<h1>{{.Title}}</h1>
-<div class="summary">
-  <div class="stat">
-    <div class="stat-value">{{printf "%.1f" .Percentage}}%</div>
-    <div class="stat-label">Line Coverage</div>
-    <div class="progress-bar"><div class="progress-fill" style="width: {{printf "%.1f" .Percentage}}%"></div></div>
-  </div>
-  <div class="stat">
-    <div class="stat-value">{{.CoveredLines}}</div>
-    <div class="stat-label">Lines Covered</div>
-  </div>
-  <div class="stat">
-    <div class="stat-value">{{.TotalLines}}</div>
-    <div class="stat-label">Total Lines</div>
-  </div>
-  <div class="stat">
-    <div class="stat-value">{{.FileCount}}</div>
-    <div class="stat-label">Files</div>
-  </div>
-</div>
-<div class="files">
+<main>
+<header>
+<h1><span>Sky / </span>{{.Title}}</h1>
+{{if .Total}}<p class="total"><span>{{.Covered}} of {{.Total}} lines covered</span><strong>{{printf "%.1f" .Percentage}}%</strong></p>{{end}}
+</header>
+{{if .Total}}
+<div class="meter" aria-hidden="true"><span style="width: {{.Percentage}}%"></span></div>
+<div class="columns" aria-hidden="true"><span>File</span><span>Covered</span><span>Missing</span><span>Coverage</span></div>
 {{range .Files}}
-  <div class="file">
-    <div class="file-header" onclick="this.parentElement.classList.toggle('open')">
-      <span class="file-name">{{.Path}}</span>
-      <div class="file-stats">
-        <span>{{.CoveredLines}}/{{.TotalLines}} lines</span>
-        <span class="badge {{.BadgeClass}}">{{printf "%.1f" .Percentage}}%</span>
-      </div>
-    </div>
-    <div class="file-lines">
+<details{{if .Open}} open{{end}}>
+<summary>
+<span class="path">{{.Path}}</span>
+<span>{{.Covered}}<span class="sr"> covered</span></span>
+<span{{if .Missing}} class="miss"{{end}}>{{.Missing}}<span class="sr"> missing</span></span>
+<span>{{if .Lines}}{{printf "%.1f" .Percentage}}%{{else}}—{{end}}<span class="sr"> coverage</span></span>
+</summary>
+{{if .Lines}}
+{{if not .HasSource}}<p class="note">No source saved for this file. Run the tests with <code>-coverage -coverage-source</code> to include it.</p>{{end}}
+<div class="lines">
 {{range .Lines}}
-      <div class="line {{.Class}}"><span class="line-num">{{.Number}}</span><span class="line-hits">{{.Hits}}x</span></div>
-{{end}}
-    </div>
-  </div>
+<div class="line{{if .Measured}}{{if .Hits}} line-covered{{else}} line-uncovered{{end}}{{end}}">
+<span class="num"><span class="sr">Line </span>{{.Number}}</span>
+<span class="hits">{{if .Measured}}{{.Hits}}×{{end}}</span>
+{{if .Code}}<code>{{range .Code}}{{if .Kind}}<span class="{{.Kind}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}</code>{{else if .Measured}}<span class="state">{{if .Hits}}Covered{{else}}Missed{{end}}</span>{{else}}<code></code>{{end}}
+</div>
 {{end}}
 </div>
-<div class="timestamp">Generated: {{.Timestamp}}</div>
-</div>
+{{else}}<p class="note">No lines measured.</p>{{end}}
+</details>
+{{end}}
+<p class="note">Counts show how often each line ran. <strong class="miss">0×</strong> means the line never ran. A blank count means Sky didn’t measure it.</p>
+{{else}}<p class="note">No lines measured. Run a test that executes a Starlark statement with coverage enabled.</p>{{end}}
+</main>
 </body>
 </html>
 `))

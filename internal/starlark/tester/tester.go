@@ -193,6 +193,9 @@ type Options struct {
 	// Coverage counts the statements that run, by line.
 	Coverage bool
 
+	// CoverageSource includes compiled source text in coverage profiles.
+	CoverageSource bool
+
 	// CoverageCollector is the collector to use for coverage.
 	// If nil and Coverage is true, a default collector is created.
 	CoverageCollector *coverage.DefaultCollector

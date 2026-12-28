@@ -670,3 +670,61 @@ func TestCoberturaSourceDoesNotRelativizeSymlinkEscape(t *testing.T) {
 		t.Fatalf("symlink escape was relativized: %s", out.String())
 	}
 }
+
+func TestHTMLFileDisclosure(t *testing.T) {
+	report := NewReport()
+	report.AddFile("a.star").Lines.RecordHit(2)
+	report.AddFile("b.star").Lines.Register(4)
+	var buf bytes.Buffer
+	if err := (&HTMLReporter{}).Report(&buf, report); err != nil {
+		t.Fatal(err)
+	}
+	page := buf.String()
+	if strings.Count(page, "<summary>") != 2 || strings.Contains(page, "onclick") {
+		t.Error("each file should have a native keyboard disclosure")
+	}
+	open := strings.Index(page, "<details open>")
+	if strings.Count(page, "<details open>") != 1 || open > strings.Index(page, "b.star") || open < strings.Index(page, "a.star") {
+		t.Error("open the first file with misses")
+	}
+	if !strings.Contains(page, "0×") || !strings.Contains(page, "Missed") {
+		t.Error("identify missed lines in text")
+	}
+}
+
+func TestHTMLSource(t *testing.T) {
+	report := NewReport()
+	fc := report.AddFile("hello.star")
+	fc.Source = "# <script>\r\n\r\nif ok:\r\n    print(\"</code>\")\r\n"
+	fc.Lines.RecordHit(3)
+	fc.Lines.Register(4)
+	var buf bytes.Buffer
+	if err := (&HTMLReporter{}).Report(&buf, report); err != nil {
+		t.Fatal(err)
+	}
+	page := buf.String()
+	for _, want := range []string{`class="keyword">if`, `class="comment"># &lt;script&gt;`, "    print(", "&lt;/code&gt;", "0×", "1×"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(page, "<script>") || strings.Contains(page, "\r") ||
+		strings.Count(page, `class="num"`) != 4 || strings.Count(page, "0×</span>") != 1 {
+		t.Error("expected four escaped source lines and exactly one miss")
+	}
+	fc.Lines.Register(999999999)
+	lines, hasSource := htmlLines(fc)
+	if hasSource || len(lines) != 3 || lines[2].Number != 999999999 {
+		t.Error("incomplete source must fall back to the sparse counts")
+	}
+}
+
+func TestHTMLEmpty(t *testing.T) {
+	var buf bytes.Buffer
+	if err := (&HTMLReporter{}).Report(&buf, NewReport()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "100.0%") || !strings.Contains(buf.String(), "No lines measured") {
+		t.Fatal("empty report should not claim full coverage")
+	}
+}

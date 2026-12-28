@@ -154,6 +154,10 @@ line 5, the `fail` call in `image.star`.
 | `image_test.star` |           3/3 |      100% |
 | **Total**         |       **6/7** | **85.7%** |
 
+To see the missed line in your browser, follow the
+[HTML report example](https://albertocavalcante.github.io/sky/coverage/getting-started/#open-the-report-in-a-browser).
+Recent snapshots can include the code with `-coverage-source`.
+
 An [80% CI threshold](#report-test-results-in-ci) passes because the test
 file counts too. To check the error message, append this test to
 `image_test.star` and rerun the two coverage commands above.

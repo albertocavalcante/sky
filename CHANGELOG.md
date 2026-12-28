@@ -18,6 +18,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skylint and skyls** can warn when a list comprehension visits more than
   one million pairs. Enable `cartesian-expansion` by name to see the count.
 
+- **sky cov** opens the first file with missed lines in HTML reports. Use
+  `sky test -coverage -coverage-source` to see the code beside each count.
+
 ### Fixed
 
 - **VS Code** runs tests selected from the same file together, so file-scoped

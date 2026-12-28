@@ -1,99 +1,167 @@
 ---
 title: Read your first coverage report
-description: Measure which lines of the greeting example ran, open the report in a browser and see why a test can fail at 100% coverage.
+description: Find a line that a passing test missed, add an empty-name test and see which lines ran.
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import desktopReport from '../../../assets/greeting-coverage.png';
+import mobileReport from '../../../assets/greeting-coverage-mobile.png';
 import CoveragePipeline from '../../../components/diagrams/CoveragePipeline.astro';
 
-Your greeting passed two tests. Which lines did they run?
-Use the same files to find out, then see what happens when the greeting
-returns the wrong name.
+A test for `greet("Sky")` passes. What happens if someone leaves the name
+blank? Use the report to find the line that handles an empty name, then
+write a test that reaches it.
 
-## Quick start
+## Set up the greeting
 
-Finish the [greeting example](/sky/getting-started/quick-start/) first.
-Keep `hello.star`, `hello_test.star` and the `sky` executable together.
-Check that the fallback in `hello.star` is `"World"`.
+[Install the Sky bundle](/sky/getting-started/installation/) and open a
+terminal in the folder that contains `sky`. On Windows, use `.\sky.exe`
+in place of `./sky`.
 
-From that folder, run both tests with coverage enabled.
-The first command saves the line counts in `coverage.json`.
-The second displays them by file.
+If you finished the [Quick Start](/sky/getting-started/quick-start/),
+keep a copy of your two files. This version puts the fallback on its own
+line so you can see whether it ran. Start with just the first test.
+
+Save these two files beside `sky`.
+
+```starlark title="hello.star" showLineNumbers
+"""Greeting helpers."""
+
+def greet(name):
+    """Greet someone by name."""
+    if not name:
+        return "Hello, World!"
+    return "Hello, " + name + "!"
+
+print(greet("Sky"))
+```
+
+```starlark title="hello_test.star"
+def test_greet():
+    assert.eq(greet("Sky"), "Hello, Sky!")
+```
+
+## Find the missed line
+
+Run the test and save the line counts in `before.json`.
+`--prelude=hello.star` makes `greet` available to the test.
+
+<Tabs syncKey="sky-coverage-build">
+<TabItem label="Release">
 
 ```bash wrap
-./sky test --prelude=hello.star -coverage -coverprofile coverage.json hello_test.star
-./sky cov -v coverage.json
+./sky test --prelude=hello.star -coverage -coverprofile before.json hello_test.star
 ```
 
-Look for two passing tests and this total.
+</TabItem>
+<TabItem label="Snapshot with source">
 
-```text wrap
-Total: 100.0% (7/7 lines)
+Use a [snapshot](/sky/getting-started/installation/#snapshot-artifacts)
+that lists `-coverage-source` in `./sky test -help`. This option copies
+the measured files into the JSON and HTML reports. Check their contents
+before sharing either file.
+
+```bash wrap
+./sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star
 ```
 
-**Why seven lines?** Sky counts three lines in `hello.star` and four in
-`hello_test.star`. Both files contribute to the total. Blank lines and
-docstrings don’t count.
+</TabItem>
+</Tabs>
 
-Coverage is experimental. This example uses the
-[LATEST_RELEASE bundle](https://github.com/albertocavalcante/sky/releases/tag/LATEST_RELEASE).
+Look for `PASS  test_greet`. Now ask Sky which lines the test missed.
+
+```bash
+./sky cov -v before.json
+```
+
+Under `hello.star`, look for **`Missing: 6`**. The total is **6 of 7 lines**
+(85.7%). Four of the five measured lines in `hello.star` ran. Both lines
+in the test ran too.
 
 ## Open the report in a browser
 
-Turn the saved counts into an HTML file.
-
 ```bash wrap
-./sky cov -format=html -o coverage.html coverage.json
+./sky cov -format=html -o coverage.html before.json
 ```
 
-Open `coverage.html` from the same folder in your browser.
-Select **hello.star** to expand its line counts.
+Open `coverage.html` from the same folder. Expand **hello.star** if it’s
+closed. In the release, compare the line numbers with the code above.
+The snapshot below shows the source alongside the counts.
 
-![Coverage report with hello.star expanded. Lines 3 and 7 ran once each, and line 5 ran three times.](../../../assets/greeting-coverage.png)
+<picture>
+  <source media="(max-width: 34rem)" srcset={mobileReport.src} width={mobileReport.width} height={mobileReport.height} />
+  <img src={desktopReport.src} width={desktopReport.width} height={desktopReport.height}
+    alt="Sky’s HTML report shows 0× beside the return on line 6. The condition on line 5 ran twice." />
+</picture>
 
-**Why does line 5 show `3x`?** The `return` statement runs once for each call
-to `greet`. The `print` at the bottom of `hello.star` calls it once when
-the file loads. Each test calls it once more.
+**Why did line 5 run twice and line 6 never run?** The `print` call
+and the test both pass `"Sky"`. Each call checks `if not name` and skips
+the fallback. A blank count beside the docstring means Sky didn’t
+measure that line.
+
+## Cover the empty name
+
+Append this test to `hello_test.star`. Keep the first test.
+
+```starlark
+def test_greet_empty():
+    assert.eq(greet(""), "Hello, World!")
+```
+
+Run both tests. Save the new counts in `after.json` so you can compare
+the two runs.
+
+<Tabs syncKey="sky-coverage-build">
+<TabItem label="Release">
+
+```bash wrap
+./sky test --prelude=hello.star -coverage -coverprofile after.json hello_test.star
+```
+
+</TabItem>
+<TabItem label="Snapshot with source">
+
+```bash wrap
+./sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star
+```
+
+</TabItem>
+</Tabs>
+
+Check that both tests pass. Rebuild the report and refresh the browser.
+
+```bash wrap
+./sky cov -format=html -o coverage.html after.json
+```
+
+| What to check | Before | After |
+| --- | ---: | ---: |
+| Calls that reached line 6 | 0 | 1 |
+| Lines covered in `hello.star` | 4 of 5 | 5 of 5 |
+| Lines covered in `hello_test.star` | 2 of 2 | 4 of 4 |
+| Total | 6 of 7 | 9 of 9 |
+
+The new test adds two measured lines of its own. That’s why the total
+grew from seven to nine.
 
 ## Can a test fail at 100% coverage?
 
-In `hello.star`, change the fallback from `"World"` to `"friend"`.
-Leave the tests alone.
-
-Run both tests again. This time, save the counts in `changed.json` so you
-can compare them with the first run.
+Try changing `"Hello, World!"` to `"Hello, friend!"` on line 6 of
+`hello.star`. Leave the tests alone.
 
 ```bash wrap
-./sky test --prelude=hello.star -coverage -coverprofile changed.json hello_test.star
+./sky test --prelude=hello.star -coverage -coverprofile wrong.json hello_test.star
 ```
 
-Expect `FAIL  test_greet_empty`. Sky still saves the counts when an
-assertion fails. Read the new report.
+Expect `FAIL  test_greet_empty`. Sky still writes the counts after a
+failed assertion. Read them with `./sky cov -v wrong.json`. All nine
+lines ran. The assertion caught the wrong greeting.
 
-```bash wrap
-./sky cov -v changed.json
-```
-
-| Fallback | Tests passed | Lines covered |
-| --- | --- | --- |
-| `"World"` | 2 of 2 | 7 of 7 |
-| `"friend"` | 1 of 2 | 7 of 7 |
-
-Both runs reached the same `return` statement. Only the assertion about
-the empty name caught the wrong greeting.
-
-Without `test_greet_empty`, the remaining test would pass even with the
-wrong fallback. Removing that test also removes two measured lines.
-The report would still show 100% (5 of 5 lines).
-
-Change `"friend"` back to `"World"` in `hello.star`. Run the tests once more
-and check that both pass.
+Restore `"Hello, World!"` and run the tests again. Both should pass.
 
 ```bash wrap
 ./sky test --prelude=hello.star hello_test.star
 ```
-
-The reports are saved snapshots. To update the browser view after an edit,
-collect coverage again, regenerate `coverage.html` and refresh the page.
 
 ## How coverage works
 
@@ -164,7 +232,7 @@ Sky saves the counts as JSON even if you change the filename extension.
 To share results with an editor, convert the saved profile to LCOV.
 
 ```bash wrap
-./sky cov -format=lcov -o coverage.lcov coverage.json
+./sky cov -format=lcov -o coverage.lcov after.json
 ```
 
 Import `coverage.lcov` with your [editor’s coverage viewer](/sky/coverage/ide-integration/).
@@ -175,10 +243,10 @@ To check the saved report without running the tests again, run this
 command in the greeting example folder.
 
 ```bash wrap
-./sky cov -min=80 coverage.json
+./sky cov -min=80 after.json
 ```
 
-The example passes because all seven measured lines ran. A minimum checks
+The example passes because all nine measured lines ran. A minimum checks
 the percentage of lines covered. Always check the test result too.
 
 When you set `fail_under` in `sky.toml`, Sky checks coverage during the test
