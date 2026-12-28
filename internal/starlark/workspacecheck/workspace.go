@@ -38,9 +38,10 @@ type Checker struct {
 	readFile   func(path string) ([]byte, error)
 	fileExists func(path string) bool
 
-	mu        sync.Mutex
-	repoCache map[string]*repoState
-	bzlCache  map[string]*bzlFileInfo
+	mu         sync.Mutex
+	generation uint64 // changes whenever an in-flight cache fill might be stale
+	repoCache  map[string]*repoState
+	bzlCache   map[string]*bzlFileInfo
 }
 
 type repoState struct {
@@ -77,16 +78,21 @@ func defaultFileExists(path string) bool {
 func (c *Checker) Reset() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.generation++
 	clear(c.repoCache)
 	clear(c.bzlCache)
 }
 
 // Invalidate drops cached metadata for the given file paths. If any path is a
 // MODULE.bazel, *.MODULE.bazel, or .bazelignore file, the repository cache is
-// also cleared.
+// also cleared along with load edges derived from repository metadata.
 func (c *Checker) Invalidate(paths ...string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if len(paths) == 0 {
+		return
+	}
+	c.generation++
 	clearRepos := false
 	for _, p := range paths {
 		abs, err := filepath.Abs(p)
@@ -102,6 +108,8 @@ func (c *Checker) Invalidate(paths ...string) {
 	}
 	if clearRepos {
 		clear(c.repoCache)
+		// Resolved load edges depend on package boundaries, ignores and aliases.
+		clear(c.bzlCache)
 	}
 }
 
@@ -254,6 +262,7 @@ func (c *Checker) getRepoState(repoRoot string) *repoState {
 		c.mu.Unlock()
 		return st
 	}
+	generation := c.generation
 	c.mu.Unlock()
 
 	ignores := c.loadBazelIgnore(repoRoot)
@@ -271,7 +280,11 @@ func (c *Checker) getRepoState(repoRoot string) *repoState {
 		c.mu.Unlock()
 		return existing
 	}
-	c.repoCache[repoRoot] = st
+	// Overlay callbacks must run outside mu. A superseded read may finish
+	// for its original caller, but must never seed a later check.
+	if generation == c.generation {
+		c.repoCache[repoRoot] = st
+	}
 	c.mu.Unlock()
 	return st
 }
