@@ -8,8 +8,8 @@
   "binaries": {
     "sky": 9805984,
     "sky-ci": 4030624,
-    "sky_full": 21684384,
-    "skycheck": 5542048,
+    "sky_full": 22237344,
+    "skycheck": 5976224,
     "skycov": 4886688,
     "skydap": 5910688,
     "skydoc": 4309152,
@@ -49,6 +49,7 @@
       "github.com/golang/protobuf",
       "github.com/google/go-dap",
       "github.com/pmezard/go-difflib",
+      "github.com/rivo/uniseg",
       "github.com/tetratelabs/wazero",
       "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
       "golang.org/x/sys",
@@ -61,8 +62,10 @@
       "github.com/albertocavalcante/sarif-go",
       "github.com/albertocavalcante/starlark-cst-go",
       "github.com/bazel-contrib/buildtools/v10",
+      "github.com/rivo/uniseg",
       "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
-      "golang.org/x/sys"
+      "golang.org/x/sys",
+      "golang.org/x/term"
     ],
     "skycov": [
       "github.com/BurntSushi/toml"
