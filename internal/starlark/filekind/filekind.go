@@ -161,7 +161,8 @@ func IsStarlarkFile(name string) bool {
 // BUILD.*.oss, WORKSPACE.*.bazel, WORKSPACE.*.oss and any name ending in
 // MODULE.bazel (such as deps.MODULE.bazel). On top of that, files that
 // buildifier only handles when named explicitly are also recognized, so that
-// walks reach them: *.BUILD (zlib.BUILD), *.BUILD.bazel and WORKSPACE.bzlmod.
+// walks reach them: *.BUILD (zlib.BUILD), *.BUILD.bazel, *_BUILD.bazel and
+// WORKSPACE.bzlmod.
 // REPO.bazel, VENDOR.bazel and BUCK are discovered too. Bare BUILD.<word>
 // names such as BUILD.zlib are not recognized.
 func FromFilename(name string) Kind {
@@ -199,8 +200,8 @@ func fromBaseName(name string) Kind {
 			return KindBUILD
 		case strings.HasPrefix(name, "WORKSPACE."):
 			return KindWORKSPACE
-		case ext == ".bazel" && len(stem) > len(".BUILD") && strings.HasSuffix(stem, ".BUILD"):
-			return KindBUILD
+		case ext == ".bazel" && len(stem) > len(".BUILD") && (strings.HasSuffix(stem, ".BUILD") || strings.HasSuffix(stem, "_BUILD")):
+			return KindBUILD // e.g. zlib_BUILD.bazel for build_file of a repository rule
 		}
 	case ".BUILD": // Bazel third-party build files, e.g. zlib.BUILD
 		if stem != "" {

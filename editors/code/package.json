@@ -65,6 +65,7 @@
         "filenamePatterns": [
           "*.BUILD",
           "*.BUILD.bazel",
+          "*_BUILD.bazel",
           "BUILD.*.bazel",
           "BUILD.*.oss",
           "WORKSPACE.*.bazel",
