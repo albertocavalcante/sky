@@ -1,6 +1,7 @@
 package formatter
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -80,4 +81,75 @@ func statementNames(f *build.File) []string {
 		statements = append(statements, strings.Join(names, " "))
 	}
 	return statements
+}
+
+// mergeWorkspaceLoads combines adjacent one-line loads of the same module
+// after layout. Never move a binding past a statement in a WORKSPACE file:
+// that statement may create the repository the next load refers to.
+// Return nil if there is nothing to join or the result cannot be verified.
+func mergeWorkspaceLoads(src []byte, path string) []byte {
+	if bytes.Count(src, []byte("load(")) < 2 || bytes.Contains(src, []byte("disable=same-origin-load")) {
+		return nil
+	}
+	stmts, err := programTree(src, path)
+	if err != nil {
+		return nil
+	}
+	var out bytes.Buffer
+	var previous *syntax.LoadStmt
+	var names map[string]bool
+	var line int32
+	var next int
+	want := make([]syntax.Stmt, 0, len(stmts))
+	for text := range bytes.Lines(src) {
+		line++
+		var load *syntax.LoadStmt
+		for next < len(stmts) {
+			stmt := stmts[next]
+			start, _ := stmt.Span()
+			if start.Line > line {
+				break
+			}
+			next++
+			want = append(want, stmt)
+			load, _ = stmt.(*syntax.LoadStmt)
+		}
+		if load != nil && load.Load.Col == 1 && load.Rparen.Line == line &&
+			bytes.HasSuffix(text, []byte(")\n")) && !bytes.ContainsRune(text, '#') {
+			join := previous != nil && previous.Module.Raw == load.Module.Raw
+			if !join {
+				names = make(map[string]bool)
+			}
+			for _, local := range load.To {
+				// Sorting aliases after plain bindings could reverse a rebinding.
+				if names[local.Name] {
+					return nil
+				}
+				names[local.Name] = true
+			}
+			if join {
+				rest, ok := bytes.CutPrefix(text, []byte("load("+load.Module.Raw))
+				if ok && bytes.HasPrefix(rest, []byte(", ")) {
+					out.Truncate(out.Len() - len(")\n"))
+					out.Write(rest)
+					previous.From = append(previous.From, load.From...)
+					previous.To = append(previous.To, load.To...)
+					want = want[:len(want)-1]
+					continue
+				}
+			}
+			previous = load
+		} else {
+			previous = nil
+		}
+		out.Write(text)
+	}
+	if len(want) == len(stmts) {
+		return nil
+	}
+	got, err := programTree(out.Bytes(), path)
+	if err != nil || !sametree.Equal(want, got, sametree.Options{}) {
+		return nil
+	}
+	return out.Bytes()
 }

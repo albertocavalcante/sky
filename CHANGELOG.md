@@ -201,6 +201,8 @@ Sky is a pre-release: commands, flags and output can still change.
   layout. A comment after `+` no longer changes the indentation of the lists around it.
 - **`skyfmt -engine=cst`** keeps single quotes around a string containing an escaped
   double quote in Bazel and Buck2 files.
+- **`skyfmt -engine=cst`** combines adjacent single-line loads from the same module in
+  `WORKSPACE` when their bindings are distinct and the lines have no comments.
 - **`skyfmt -engine=cst`:** puts names without an alias first in a `load`, and sorts the
   others by their alias, as the default engine does.
 - **`skyfmt -engine=cst`:** sorts `load` statements like the default engine also if they
