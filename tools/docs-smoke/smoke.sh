@@ -749,16 +749,16 @@ grep -Fq 'PASS  test_greet_empty' "$task_tmp/stdout"
 
 # Reuse both Quick Start files to run one test, then both, with the bundle.
 lesson=docs/website/src/content/docs/coverage/getting-started.mdx
-grep -Fxq './sky test --prelude=hello.star -coverage -coverprofile before.json hello_test.star::test_greet' "$repo/$lesson"
-grep -Fxq './sky test --prelude=hello.star -coverage -coverprofile after.json hello_test.star' "$repo/$lesson"
+grep -Fxq './sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet' "$repo/$lesson"
+grep -Fxq './sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star' "$repo/$lesson"
 mv "$task_tmp/sky-full" ./sky
-PATH=/usr/bin:/bin expect_exit 0 ./sky test --prelude=hello.star -coverage -coverprofile before.json hello_test.star::test_greet
+PATH=/usr/bin:/bin expect_exit 0 ./sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet
 grep -Fq '1 passed, 0 failed' "$task_tmp/stdout"
 PATH=/usr/bin:/bin expect_exit 0 ./sky cov -v before.json
 grep -Fxq '  Missing: 6' "$task_tmp/stdout"
 grep -Fxq '  Missing: 5' "$task_tmp/stdout"
 grep -Fq '77.8% (7/9 lines)' "$task_tmp/stdout"
-PATH=/usr/bin:/bin expect_exit 0 ./sky test --prelude=hello.star -coverage -coverprofile after.json hello_test.star
+PATH=/usr/bin:/bin expect_exit 0 ./sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star
 grep -Fq '2 passed, 0 failed' "$task_tmp/stdout"
 PATH=/usr/bin:/bin expect_exit 0 ./sky cov -v after.json
 grep -Fq '100.0% (9/9 lines)' "$task_tmp/stdout"
