@@ -44,15 +44,17 @@ fi
 
 normalize_semver() {
   local raw="${1#v}"
-  if [[ ! "$raw" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+  if [[ ! "$raw" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
     echo "error: unsupported semver tag: $1" >&2
     return 2
   fi
   printf '%d %d %d\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
 }
 
-read -r p_maj p_min p_pat <<<"$(normalize_semver "$pinned_version")"
-read -r l_maj l_min l_pat <<<"$(normalize_semver "$latest_tag")"
+pinned_parts="$(normalize_semver "$pinned_version")"
+latest_parts="$(normalize_semver "$latest_tag")"
+read -r p_maj p_min p_pat <<<"$pinned_parts"
+read -r l_maj l_min l_pat <<<"$latest_parts"
 
 newer=0
 if ((l_maj > p_maj)) ||

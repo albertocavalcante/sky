@@ -50,4 +50,14 @@ if [[ "$code" -ne 2 ]]; then
   exit 1
 fi
 
+# 5. Invalid release tags must not produce a successful comparison.
+for tag in unexpected v10.3.0junk v10.3 v10.3.01; do
+  code=0
+  out="$(bash "$checker" --go-mod "$tmp_dir/go.mod" --latest-tag "$tag" 2>&1)" || code=$?
+  if [[ "$code" -ne 2 || "$out" == *"up to date"* ]]; then
+    echo "FAIL: invalid tag $tag returned $code ($out)" >&2
+    exit 1
+  fi
+done
+
 echo "PASS: check-buildtools-release.sh self-tests"
