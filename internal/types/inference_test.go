@@ -160,7 +160,7 @@ func TestInferExprType_Builtins(t *testing.T) {
 		{"int(x)", "int"},
 		{"bool(x)", "bool"},
 		{"float(x)", "float"},
-		{"range(10)", "list[int]"},
+		{"range(10)", "range"},
 		{"sorted(x)", "list[Unknown]"},
 		{"reversed(x)", "list[Unknown]"},
 		{"all(x)", "bool"},
@@ -361,7 +361,7 @@ func TestBuiltinReturnType(t *testing.T) {
 		{"float", "float"},
 		{"list", "list[Unknown]"},
 		{"dict", "dict[Unknown, Unknown]"},
-		{"range", "list[int]"},
+		{"range", "range"},
 		{"sorted", "list[Unknown]"},
 		{"all", "bool"},
 		{"any", "bool"},
@@ -500,6 +500,39 @@ func TestInferExprType_EmptyContainerUnions(t *testing.T) {
 		{`{} if True else {"a": 1}`, "dict[str, int]"},
 		{`[] if True else {"a": 1}`, "list | dict[str, int]"},
 		{"[foo()] if cond else [1]", "list[Unknown] | list[int]"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			got := InferExprType(parseExpr(t, tt.code))
+			if got.String() != tt.want {
+				t.Errorf("InferExprType(%q) = %q, want %q", tt.code, got.String(), tt.want)
+			}
+		})
+	}
+}
+
+// The Starlark spec makes range its own immutable sequence type: it has a
+// length, indexes, slices and iterates, but has no methods, "+" or "*".
+func TestInferExprType_Range(t *testing.T) {
+	tests := []struct {
+		code string
+		want string
+	}{
+		{"range(1, 10, 2)", "range"},
+		{"len(range(3))", "int"},
+		{"range(3)[0]", "int"},
+		{"range(3)[-1]", "int"},
+		{"range(3)[1:]", "range"},
+		{"1 in range(3)", "bool"},
+		{"list(range(3))", "list[int]"},
+		{"set(range(3))", "set[int]"},
+		{"depset(range(3))", "depset[int]"},
+		{"range(3) + range(3)", "Unknown"},
+		{"range(3) + [1]", "Unknown"},
+		{"range(3) * 2", "Unknown"},
+		{"range(3).append(1)", "Unknown"},
+		{"range(3).index(1)", "Unknown"},
 	}
 
 	for _, tt := range tests {

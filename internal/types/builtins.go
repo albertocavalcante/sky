@@ -18,7 +18,7 @@ var builtinReturns = map[string]TypeRef{
 
 	// Sequence operations
 	"len":       Int(),
-	"range":     List(Int()),
+	"range":     Range(),
 	"sorted":    List(Unknown()),
 	"reversed":  List(Unknown()),
 	"zip":       List(Tuple()),
