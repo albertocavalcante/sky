@@ -471,6 +471,8 @@ type TargetRuleProvider interface {
 // TargetProvider optionally maps a literal to an ordered list of absolute
 // package files and a named source call. An empty list declines navigation.
 // The editor selects the first available file, including open documents.
+// With an empty keyword and value, that file is the destination itself, as for
+// the label of a source file.
 type TargetProvider interface {
 	TargetFiles(dialect, workspace, from, literal string) (paths []string, keyword, value string)
 }
