@@ -222,3 +222,22 @@ func TestSharedFieldIntersection(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderFieldOrigins(t *testing.T) {
+	const src = "P = schema(keys = {'color': '🍵', 'fl\\x61vor': 'Line 1\\nLine 2'})\nitem = P(flavor = 'tea')\nitem.flavor\n"
+	env := builtins.Environment{Names: []string{"schema"}, ProviderFactory: builtins.ProviderFactory{Name: "schema", Fields: "keys"}}
+	at := strings.LastIndex(src, "item.")
+	receiver := syntax.Span{Start: at, End: at + len("item")}
+	got := At([]byte(src), receiver, env)
+	if len(got.ProviderFields) != 1 || len(got.Fields) != 0 {
+		t.Fatalf("unexpected members %+v", got)
+	}
+	f := got.ProviderFields[0]
+	if f.Name != "flavor" || f.Doc != "Line 1\nLine 2" || src[f.Span.Start:f.Span.End] != "'fl\\x61vor'" {
+		t.Errorf("unexpected field %+v", f)
+	}
+	env.ProviderFactory = builtins.ProviderFactory{}
+	if set := At([]byte(src), receiver, env); len(set.ProviderFields) != 0 {
+		t.Errorf("unexpected fields without capability %+v", set)
+	}
+}
