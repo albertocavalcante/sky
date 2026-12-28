@@ -4,6 +4,7 @@ go_library(
     name = "parsecompat",
     srcs = [
         "extensions.go",
+        "hex.go",
         "parse.go",
         "parsecompat.go",
     ],
@@ -25,6 +26,7 @@ go_test(
     srcs = [
         "extensions_test.go",
         "fstring_test.go",
+        "hex_test.go",
         "parse_test.go",
         "parsecompat_test.go",
     ],
