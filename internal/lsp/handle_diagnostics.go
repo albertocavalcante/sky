@@ -271,7 +271,7 @@ func (s *Server) withWorkspaceDiagnostics(ctx context.Context, result *fileResul
 	// Run cross-file and Bzlmod workspace checks for Bazel files only.
 	if s.wsChecker != nil && strings.HasPrefix(uri, "file://") && s.isBazelDialect(path) {
 		if wsDiags := s.wsChecker.CheckFile(path, []byte(content)); len(wsDiags) > 0 {
-			checkerDiags = mergeWorkspaceDiagnostics(checkerDiags, wsDiags)
+			checkerDiags = workspacecheck.Merge(checkerDiags, wsDiags)
 		}
 	}
 
@@ -483,33 +483,6 @@ func (s *Server) refreshOpenBazelDiagnostics(ctx context.Context) {
 	}
 	s.mu.RUnlock()
 	s.rescheduleBazelDiagnostics(ctx, docs, s.scheduleDiagnosticsLocked)
-}
-
-// mergeWorkspaceDiagnostics appends workspacecheck diagnostics to single-file
-// checker diagnostics while suppressing duplicate private-load resolve errors
-// that workspacecheck reports with the dedicated load-private-symbol code.
-func mergeWorkspaceDiagnostics(single, ws []checker.Diagnostic) []checker.Diagnostic {
-	if len(ws) == 0 {
-		return single
-	}
-	type pos struct{ line, col int32 }
-	privateLoads := make(map[pos]bool)
-	for _, d := range ws {
-		if d.Code == workspacecheck.CodeLoadPrivateSymbol {
-			privateLoads[pos{d.Pos.Line, d.Pos.Col}] = true
-		}
-	}
-	merged := make([]checker.Diagnostic, 0, len(single)+len(ws))
-	for _, d := range single {
-		if d.Code == "resolve-error" &&
-			strings.HasPrefix(d.Message, "load: names with leading underscores are not exported:") &&
-			privateLoads[pos{d.Pos.Line, d.Pos.Col}] {
-			continue
-		}
-		merged = append(merged, d)
-	}
-	merged = append(merged, ws...)
-	return merged
 }
 
 func sortDiagnostics(diagnostics []protocol.Diagnostic) {

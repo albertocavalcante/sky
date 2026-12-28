@@ -368,6 +368,8 @@ http_archive(name = "b", urls = ["u"])
 		{".scl reassignment", "defs.scl", "x = 1\nx = 2\n", exitError, []string{"defs.scl:2:resolve-error"}},
 		{"MODULE.bazel reassignment", "MODULE.bazel", "x = 1\nx = 2\n", exitError, []string{"MODULE.bazel:2:resolve-error"}},
 
+		{"private load", "defs.bzl", "load(\"//:a.bzl\", \"_f\")\n_f()\n", exitError, []string{"defs.bzl:1:load-private-symbol"}},
+
 		// Buck2 always allows it, also in one load.
 		{"BUCK reassignment", "BUCK", "x = 1\nx = 2\n", exitOK, nil},
 		{"BUCK duplicate name in one load", "BUCK", "load(\"//:a.bzl\", \"f\", \"f\")\nf()\n", exitWarning, []string{"BUCK:1:unused"}}, // the first f

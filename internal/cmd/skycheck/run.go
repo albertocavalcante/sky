@@ -341,7 +341,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 		if classErr == nil && class.Dialect == "bazel" {
 			if wsDiags := wsChecker.CheckFile(path, src); len(wsDiags) > 0 {
-				diags = append(diags, wsDiags...)
+				diags = workspacecheck.Merge(diags, wsDiags)
 				slices.SortStableFunc(diags, func(a, b checker.Diagnostic) int {
 					if a.Pos.Line != b.Pos.Line {
 						return int(a.Pos.Line) - int(b.Pos.Line)
