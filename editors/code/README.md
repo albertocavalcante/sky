@@ -1,25 +1,45 @@
-# Sky - Starlark
+# Sky - Starlark for VS Code
 
-Starlark language support with formatting, linting, and analysis
+Run a Starlark test from your editor, step into a helper loaded from another
+file and inspect its arguments without starting a build.
 
-> **This extension is a preview and not stable yet.** Like the rest of Sky, it is
-> pre-release software. Expect breaking changes to its settings and commands, and
-> to the `skyls` language server, without a deprecation period.
+![Run Test and Debug Test above each of two functions in image_test.star](https://raw.githubusercontent.com/albertocavalcante/sky/main/docs/images/sky-test.png)
 
-## Features
-
-- Syntax highlighting for Starlark files
-- Language server integration via `skyls`
-- Completion, diagnostics, hover, go to definition and formatting through `skyls`
-- Starlark debugging via `skydap` (line, conditional, hit-count, logpoint, function, and test assertion exception breakpoints; stepping across `load()`; watch/hover/REPL evaluation)
-- Inline **Run Test** (`skytest`) and **Debug Test** (`skydap`) CodeLens actions for zero-argument `test_*` functions
-- Buck2 Starlark attach debugging via `skydap --attach-buck2`
+**Preview.** [Sky](https://github.com/albertocavalcante/sky) may change the
+extension’s commands, settings and language server without a deprecation period.
 
 ## Installation
 
-### Build and install a VSIX
+Use VS Code 1.107.0 or later. The extension package (VSIX) includes syntax
+highlighting. Install the tools for the features you need separately.
 
-From a clone of this repository, use Node.js 22.18 or later and pnpm to build the extension:
+### Choose the tools
+
+For the [example below](#debug-a-test), install `skyls`, `skytest` and `skydap`
+from a recent [snapshot of main](https://github.com/albertocavalcante/sky#try-features-on-main).
+Download the artifact for your platform, extract it and verify its checksums.
+Remove the platform suffix when installing each tool. For example, install
+`skyls-linux-amd64` as `skyls`. Keep `.exe` on Windows.
+
+| To do this                                                           | Install                    | Path setting                 |
+| -------------------------------------------------------------------- | -------------------------- | ---------------------------- |
+| Get completions, diagnostics, hover, go to definition and formatting | `skyls`                    | `sky-starlark.server.path`   |
+| Run tests                                                            | `skytest`                  | `sky-starlark.test.path`     |
+| Debug a file or test                                                 | `skydap`                   | `sky-starlark.debugger.path` |
+| Attach to a live Buck2 daemon                                        | `buck2` alongside `skydap` | `sky-starlark.buck2.path`    |
+
+If you use a [release](https://github.com/albertocavalcante/sky/releases),
+choose `sky-tools-<os>-<arch>` and get any missing tools from a snapshot.
+The extension expects individual executables. It can’t use the single `sky`
+bundle or a command like `sky ls` in a path setting.
+
+### Install the extension
+
+If you have a VSIX, choose **Extensions: Install from VSIX...** in the Command
+Palette and select the file.
+
+To build a VSIX, start at the root of a [Sky checkout](https://github.com/albertocavalcante/sky)
+with Node.js 22.18 or later and pnpm.
 
 ```bash
 cd editors/code
@@ -28,71 +48,104 @@ pnpm run package
 code --install-extension sky-starlark-*.vsix
 ```
 
-The last command requires the VS Code `code` command on your PATH. You can also
-run **Extensions: Install from VSIX...** from the Command Palette and select
-the generated file.
+If `code` isn’t on your `PATH`, install the generated VSIX from the palette.
 
-## Configuration
+### Configuration
 
-| Setting                      | Description                                                                   | Default          |
-| ---------------------------- | ----------------------------------------------------------------------------- | ---------------- |
-| `sky-starlark.server.path`   | Absolute path to the `skyls` binary. User or remote settings only             | `""` (uses PATH) |
-| `sky-starlark.debugger.path` | Absolute path to the `skydap` binary. User or remote settings only            | `""` (uses PATH) |
-| `sky-starlark.test.path`     | Absolute path to the `skytest` binary for Run Test CodeLens. User/remote only | `""` (uses PATH) |
-| `sky-starlark.buck2.path`    | Absolute path to the `buck2` binary for Buck2 attach. User/remote only        | `""` (uses PATH) |
-| `sky-starlark.trace.server`  | Trace LSP communication                                                       | `"off"`          |
+By default each path setting is empty (`""`), so VS Code looks for the tool
+on `PATH`. To choose a specific binary, set its absolute path in **User** or
+**Remote** settings. VS Code ignores these four paths in workspace settings,
+including `.vscode/settings.json`.
 
-To trace, also set the log level of the **Sky - Starlark** output to **Trace**, with
-**Developer: Set Log Level...**. At any other level nothing is traced, and at that
-level `off` counts as `messages`.
+Open a saved `.bzl` file. When the language server is ready, a check mark
+appears beside **Sky - Starlark** in the status bar.
 
-VS Code ignores `sky-starlark.server.path`, `sky-starlark.debugger.path`,
-`sky-starlark.test.path`, and `sky-starlark.buck2.path` in workspace settings,
-so a repository cannot choose which program the extension runs. If you set any
-of them in `.vscode/settings.json`, move them to your user settings.
+## Debug a test
 
-If `skyls` does not answer within 30 seconds of starting, the extension stops it
-and shows an error. Use **Sky - Starlark: Restart Language Server** to try again.
+Create an empty folder, open it in VS Code and trust that folder. Save
+these two files side by side.
 
-## Requirements
+**`image.bzl`**
 
-- VS Code 1.107.0 or later, or an editor based on it
-- `skyls` language server in PATH (or configure `sky-starlark.server.path`)
-- `skydap` debugger in PATH for debugging (or configure `sky-starlark.debugger.path`)
-- `skytest` in PATH for **Run Test** CodeLens (or configure `sky-starlark.test.path`)
+```starlark
+"""Build image references."""
+def image_ref(repo, tag = "latest"):
+    """Returns the full name of an image."""
+    if not repo:
+        fail("no repository for tag %s" % tag)
+    return "%s:%s" % (repo, tag)
+```
+
+**`image_test.star`**
+
+```starlark
+"""Test image tags and missing repository names."""
+load(":image.bzl", "image_ref")
+
+def test_default_tag():
+    assert.eq(image_ref("team/api"), "team/api:latest")
+
+def test_empty_repo():
+    assert.fails(lambda: image_ref(""), "no repository for tag latest")
+```
+
+1. In `image_test.star`, choose **Run Test** above `test_default_tag`. Check the terminal for one passing test.
+2. In `image.bzl`, click the gutter beside `return` on line 6 to set a breakpoint.
+3. Back in `image_test.star`, choose **Debug Test** above `test_default_tag`. [VS Code pauses on line 6](https://github.com/albertocavalcante/sky#work-in-your-editor).
+4. Expand **Variables → Locals**. The test supplied only `repo = "team/api"`, so `tag` took its default value, `"latest"`. Choose **Continue** to finish.
+
+Try **Debug Test** above `test_empty_repo` with the same breakpoint. The
+test passes without reaching `return` because `assert.fails` catches the
+error on line 5. Move the breakpoint to that line to see the empty `repo`.
 
 ## Commands
 
-| Command                                   | Description                                         |
-| ----------------------------------------- | --------------------------------------------------- |
-| `Sky - Starlark: Restart Language Server` | Restart the language server                         |
-| `Sky - Starlark: Debug Current File`      | Launch `skydap` on the active Starlark editor       |
-| `Sky - Starlark: Run Test`                | Run a `test_*` function with `skytest`              |
-| `Sky - Starlark: Debug Test`              | Debug a `test_*` function with `skydap` `mode:test` |
+The inline actions (CodeLens) select one function. In the Command Palette,
+search for **Sky - Starlark** to work with the active file instead.
+
+| Command                     | What it does                                                                           |
+| --------------------------- | -------------------------------------------------------------------------------------- |
+| **Run Test**                | Runs the test file with `skytest`.                                                     |
+| **Debug Test**              | Runs the file’s `test_*` functions in `skydap` test mode.                              |
+| **Debug Current File**      | Runs the active Starlark file as a script. It won’t call test functions automatically. |
+| **Restart Language Server** | Restarts `skyls` after a configuration change or startup failure.                      |
+
+Sky runs scripts and tests in its own interpreter. To debug a live Buck2
+build, use the **Attach to Buck2 Starlark** configuration. See the
+[debugger guide](https://albertocavalcante.github.io/sky/tools/skydap/) for
+attach settings, conditional and function breakpoints, hit counts, logpoints,
+test assertion failures and expression evaluation.
+
+## Troubleshooting
+
+- **No test actions?** Check that the workspace is trusted, the language mode is **Sky - Starlark** and `editor.codeLens` is enabled. Save the file as `*_test.star` or `test_*.star` and define `test_*` functions at the top level.
+- **Only Run Test appears?** Inline **Debug Test** requires a function with no parameters. Use **Run Test** for tests that need fixtures. File debugging in test mode reports required parameters as failures.
+- **A tool won’t start?** Check the [path settings](#configuration) and open **Output → Sky - Starlark**. If `skyls` doesn’t respond within 30 seconds, the extension stops it. After fixing the path, choose **Sky - Starlark: Restart Language Server**.
+
+For language server traces, use **Developer: Set Log Level...** to set
+**Sky - Starlark** to **Trace**. At this level, `sky-starlark.trace.server`
+treats the default `"off"` as `"messages"`. Choose `"verbose"` for more detail.
+Lower the log level to stop tracing.
+
+[Report a problem](https://github.com/albertocavalcante/sky/issues) with the
+smallest example you can share, what you expected and what happened. Remove
+private code, paths and values from logs before sharing them.
 
 ## Development
 
+Open `editors/code` in VS Code and run `pnpm install --frozen-lockfile`. Press **F5**
+to build and launch the Extension Development Host. Use `pnpm run build` for
+a single build or `pnpm run watch` to rebuild on changes. Run these checks
+before opening a pull request.
+
 ```bash
-# Install dependencies
-pnpm install --frozen-lockfile
-
-# Build
-pnpm run build
-
-# Watch mode
-pnpm run watch
-
-# Checks to run before a pull request
-pnpm run typecheck && pnpm run lint && pnpm run format:check
-
-# Launch Extension Development Host
-# Press F5 in VS Code
+pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm test
 ```
 
-List files copied from other projects in `scripts/notices.mts`, so that the package keeps their
-licence texts.
+List files copied from other projects in `scripts/notices.mts` so the package
+includes their license texts.
 
 ## License
 
-Apache-2.0. The packaged extension includes other people's software; `ThirdPartyNotices.txt` in
-it lists that software with its licences.
+[Apache-2.0](https://github.com/albertocavalcante/sky/blob/main/LICENSE).
+The VSIX includes `ThirdPartyNotices.txt` with third-party software and licenses.
