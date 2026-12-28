@@ -124,18 +124,11 @@ func IsTemplateFile(name string) bool {
 	case "BUILD.tmpl", "BUILD.template", "BUILD.tpl":
 		return true
 	}
-	for _, suffix := range []string{
-		".tmpl.bzl",
-		".template.bzl",
-		".bzl.tpl",
-		".tmpl.star",
-		".template.star",
-	} {
-		if strings.HasSuffix(base, suffix) {
-			return true
-		}
-	}
-	return false
+	return strings.HasSuffix(base, ".tmpl.bzl") ||
+		strings.HasSuffix(base, ".template.bzl") ||
+		strings.HasSuffix(base, ".bzl.tpl") ||
+		strings.HasSuffix(base, ".tmpl.star") ||
+		strings.HasSuffix(base, ".template.star")
 }
 
 // IsStarlarkFile returns true if the filename is a recognized Starlark file
@@ -145,7 +138,17 @@ func IsTemplateFile(name string) bool {
 // It excludes template files ([IsTemplateFile]) and is otherwise defined in
 // terms of [FromFilename], so every discovered file has a known kind.
 func IsStarlarkFile(name string) bool {
-	return !IsTemplateFile(name) && FromFilename(name) != KindUnknown
+	base := filepath.Base(name)
+	switch fromBaseName(base) {
+	case KindUnknown:
+		return false
+	case KindBzl:
+		return !strings.HasSuffix(base, ".tmpl.bzl") && !strings.HasSuffix(base, ".template.bzl")
+	case KindStarlark:
+		return !strings.HasSuffix(base, ".tmpl.star") && !strings.HasSuffix(base, ".template.star")
+	default:
+		return true
+	}
 }
 
 // FromFilename classifies a file by its base name. It returns [KindUnknown]
@@ -162,7 +165,10 @@ func IsStarlarkFile(name string) bool {
 // REPO.bazel, VENDOR.bazel and BUCK are discovered too. Bare BUILD.<word>
 // names such as BUILD.zlib are not recognized.
 func FromFilename(name string) Kind {
-	name = filepath.Base(name)
+	return fromBaseName(filepath.Base(name))
+}
+
+func fromBaseName(name string) Kind {
 	switch name {
 	case "BUILD", "BUILD.bazel":
 		return KindBUILD
