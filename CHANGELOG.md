@@ -45,6 +45,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **VS Code** shows a play button beside tests in open Starlark test files.
+  Run a single test and see the result beside its line number.
+
 - **Bazel field completion** shows documented fields set on a directly
   constructed provider instance in the same `.bzl` file.
 
