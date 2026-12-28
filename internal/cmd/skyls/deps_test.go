@@ -23,7 +23,7 @@ func TestDoesNotLinkStarlarkInterpreter(t *testing.T) {
 	if !slices.Contains(deps, module+"internal/lsp") {
 		t.Fatalf("unexpected dependency list: %s", out)
 	}
-	for _, banned := range []string{"go.starlark.net/starlark", module + "internal/skyconfig/loader"} {
+	for _, banned := range []string{"go.starlark.net/starlark", module + "internal/skyconfig/loader", module + "internal/starlark/linter/starcheck"} {
 		if slices.Contains(deps, banned) {
 			t.Errorf("skyls depends on %s", banned)
 		}
