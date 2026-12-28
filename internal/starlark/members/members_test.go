@@ -157,3 +157,68 @@ func TestIndexedFields(t *testing.T) {
 		})
 	}
 }
+
+func TestSharedFields(t *testing.T) {
+	env := builtins.Environment{Names: []string{"struct"}, StructConstructor: "struct"}
+	src := "def f(flag):\n    if flag:\n        cup = struct(taste = 1, leaves = 2)\n    else:\n        cup = struct(taste = 3, sugar = 4)\n    return cup.member\n"
+	start := strings.LastIndex(src, "cup.member")
+	got := At([]byte(src), syntax.Span{Start: start, End: start + 3}, env)
+	a, b := strings.Index(src, "taste = 1"), strings.Index(src, "taste = 3")
+	want := SharedField{Name: "taste", Origins: [2]syntax.Span{{Start: a, End: a + 5}, {Start: b, End: b + 5}}}
+	if len(got.Fields) != 0 || len(got.SharedFields) != 1 || got.SharedFields[0] != want {
+		t.Fatalf("got %+v, want shared %+v", got, want)
+	}
+}
+
+func TestSharedFieldsRejectUncertainFlow(t *testing.T) {
+	env := builtins.Environment{Names: []string{"struct"}, StructConstructor: "struct"}
+	cases := map[string]string{
+		"elif skips assignments":   "def f(c):\n    if c:\n        x = struct(a=1)\n    elif other:\n        pass\n    else:\n        x = struct(a=2)\n    x.member",
+		"elif as first definition": "def f(c):\n    if c:\n        pass\n    elif other:\n        x = struct(a=1)\n    else:\n        x = struct(a=2)\n    x.member",
+		"no else":                  "def f(c):\n    if c:\n        x = struct(a=1)\n    x.member",
+		"inside arm":               "def f(c):\n    if c:\n        x = struct(a=1)\n        x.member\n    else:\n        x = struct(a=2)",
+		"elif":                     "def f(c):\n    if c:\n        x = struct(a=1)\n    elif c:\n        x = struct(a=2)\n    else:\n        x = struct(a=3)\n    x.member",
+		"nested":                   "def f(c):\n    if c:\n        if c:\n            x = struct(a=1)\n    else:\n        x = struct(a=2)\n    x.member",
+		"extra statement":          "def f(c):\n    if c:\n        x = struct(a=1)\n        return x\n    else:\n        x = struct(a=2)\n    x.member",
+		"reassigned":               "def f(c):\n    if c:\n        x = struct(a=1)\n    else:\n        x = struct(a=2)\n    x = struct(a=3)\n    x.member",
+		"unknown arm":              "def f(c, y):\n    if c:\n        x = struct(a=1)\n    else:\n        x = y\n    x.member",
+		"shadowed constructor":     "def f(c, struct):\n    if c:\n        x = struct(a=1)\n    else:\n        x = struct(a=2)\n    x.member",
+		"malformed":                "def f(c):\n    if c:\n        x = struct(a=)\n    else:\n        x = struct(a=2)\n    x.member",
+		"global":                   "if c:\n    x = struct(a=1)\nelse:\n    x = struct(a=2)\nx.member",
+		"comprehension":            "def f(c):\n    if c:\n        x = struct(a=1)\n    else:\n        x = struct(a=2)\n    [x.member for y in ys]",
+		"bad header":               "def f(c):\n    if c\n        x = struct(a=1)\n    else:\n        x = struct(a=2)\n    x.member",
+		"semicolon":                "def f(c):\n    if c: x = struct(a=1); pass\n    else: x = struct(a=2)\n    x.member",
+		"capture":                  "def f(c):\n    if c:\n        x = struct(a=1)\n    else:\n        x = struct(a=2)\n    def g():\n        x.member",
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			start := strings.Index(src, "x.member")
+			got := At([]byte(src), syntax.Span{Start: start, End: start + 1}, env)
+			if len(got.SharedFields) != 0 {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}
+
+func TestSharedFieldIntersection(t *testing.T) {
+	env := builtins.Environment{Names: []string{"record"}, StructConstructor: "record"}
+	for _, tc := range []struct {
+		second string
+		want   []string
+	}{
+		{"taste=2, leaves=4", []string{"taste", "leaves"}},
+		{"aroma=2, sugar=4", nil},
+	} {
+		src := "def f(c):\n    if c:\n        x = record(taste=1, leaves=3)\n    else:\n        x = record(" + tc.second + ")\n    x.member"
+		start := strings.LastIndex(src, "x.member")
+		got := At([]byte(src), syntax.Span{Start: start, End: start + 1}, env)
+		var names []string
+		for _, f := range got.SharedFields {
+			names = append(names, f.Name)
+		}
+		if len(got.Fields) != 0 || !slices.Equal(names, tc.want) {
+			t.Errorf("%s: got %+v, want %v", tc.second, got, tc.want)
+		}
+	}
+}

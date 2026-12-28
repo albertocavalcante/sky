@@ -19,13 +19,21 @@ type Field struct {
 	Span syntax.Span
 }
 
-// Set contains either declared fields with source spans or host methods.
-type Set struct {
-	Fields  []Field
-	Methods []string
+// SharedField records both declarations of a field guaranteed by two branches.
+type SharedField struct {
+	Name    string
+	Origins [2]syntax.Span
 }
 
-// At resolves the bare receiver of a selector to one preceding assignment.
+// Set contains either declared fields with source spans or host methods.
+type Set struct {
+	SharedFields []SharedField
+	Fields       []Field
+	Methods      []string
+}
+
+// At resolves the bare receiver of a selector to declared fields or methods.
+// SharedFields are guaranteed by both arms of a direct conditional.
 // Offsets and returned spans are bytes in src, without a byte order mark.
 func At(src []byte, receiver syntax.Span, env builtins.Environment) Set {
 	tree := parser.ParseFile(src)
@@ -45,7 +53,10 @@ func At(src []byte, receiver syntax.Span, env builtins.Environment) Set {
 	model := hir.New(file, "", hirhost.Of(env))
 	value, ok := uniqueAssignedValue(file, model, tree.Diagnostics(), receiver)
 	if !ok {
-		return Set{}
+		if env.StructConstructor == "" {
+			return Set{}
+		}
+		return Set{SharedFields: sharedFields(file, model, tree.Diagnostics(), node, env)}
 	}
 	call, ok := value.AsCall()
 	if !ok {
@@ -118,11 +129,11 @@ func firstListUse(model *hir.Model, value, receiver syntax.RedNode) bool {
 	if !ok {
 		return false
 	}
-	scope, end, ok := listUseScope(receiver)
+	scope, end, ok := useScope(receiver)
 	if !ok {
 		return false
 	}
-	origin, _, ok := listUseScope(value)
+	origin, _, ok := useScope(value)
 	if !ok || scope != origin {
 		return false
 	}
@@ -136,7 +147,7 @@ func firstListUse(model *hir.Model, value, receiver syntax.RedNode) bool {
 
 // Return the enclosing function (zero span at file scope) and statement
 // boundary. Skip deferred and repeated expressions where order is uncertain.
-func listUseScope(node syntax.RedNode) (scope syntax.Span, end int, ok bool) {
+func useScope(node syntax.RedNode) (scope syntax.Span, end int, ok bool) {
 	for parent := range node.Ancestors() {
 		switch parent.Kind() {
 		case syntax.KindStatement:
@@ -305,16 +316,8 @@ func literalMethods(node syntax.RedNode, methods builtins.LiteralMethods) []stri
 // Only a plain assignment directly in a file or function is unconditional.
 // An assignment in a branch or loop needs flow analysis.
 func assignedValue(file ast.File, decl syntax.Span) (ast.Expression, bool) {
-	left, ok := file.Node().NodeAt(decl.Start)
-	if !ok || left.Kind() != syntax.KindIdentifierExpr || left.Span() != decl {
-		return ast.Expression{}, false
-	}
-	node, ok := left.Parent()
-	if !ok || node.Kind() != syntax.KindAssignmentExpr {
-		return ast.Expression{}, false
-	}
-	stmt, ok := node.Parent()
-	if !ok || stmt.Kind() != syntax.KindStatement {
+	stmt, value, ok := plainAssignment(file, decl)
+	if !ok {
 		return ast.Expression{}, false
 	}
 	for ancestor := range stmt.Ancestors() {
@@ -325,13 +328,30 @@ func assignedValue(file ast.File, decl syntax.Span) (ast.Expression, bool) {
 			}
 		}
 	}
+	return value, true
+}
+
+func plainAssignment(file ast.File, decl syntax.Span) (syntax.RedNode, ast.Expression, bool) {
+	left, ok := file.Node().NodeAt(decl.Start)
+	if !ok || left.Kind() != syntax.KindIdentifierExpr || left.Span() != decl {
+		return syntax.RedNode{}, ast.Expression{}, false
+	}
+	node, ok := left.Parent()
+	if !ok || node.Kind() != syntax.KindAssignmentExpr {
+		return syntax.RedNode{}, ast.Expression{}, false
+	}
+	stmt, ok := node.Parent()
+	if !ok || stmt.Kind() != syntax.KindStatement {
+		return syntax.RedNode{}, ast.Expression{}, false
+	}
 	expr, _ := ast.AsExpression(node)
 	assign, _ := expr.AsAssignment()
 	op, ok := assign.Operator()
 	if !ok || op.Kind() != syntax.KindAssign {
-		return ast.Expression{}, false
+		return syntax.RedNode{}, ast.Expression{}, false
 	}
-	return assign.Right()
+	value, ok := assign.Right()
+	return stmt, value, ok
 }
 
 func namedFields(call ast.CallExpression) []Field {
@@ -348,4 +368,130 @@ func namedFields(call ast.CallExpression) []Field {
 		fields = append(fields, Field{Name: name.Text(), Span: syntax.Span{Start: start, End: start + len(name.Text())}})
 	}
 	return fields
+}
+
+// branchAssignment requires one direct plain assignment in the branch suite.
+func branchAssignment(file ast.File, decl syntax.Span) (syntax.RedNode, ast.CallExpression, bool) {
+	stmt, value, ok := plainAssignment(file, decl)
+	if !ok {
+		return syntax.RedNode{}, ast.CallExpression{}, false
+	}
+	call, ok := value.AsCall()
+	if !ok {
+		return syntax.RedNode{}, ast.CallExpression{}, false
+	}
+	suite, ok := stmt.Parent()
+	if !ok || suite.Kind() != syntax.KindSuite {
+		return syntax.RedNode{}, ast.CallExpression{}, false
+	}
+	count := 0
+	for child := range suite.ChildNodes() {
+		if child.Kind() == syntax.KindStatement {
+			count++
+		}
+	}
+	outer, ok := suite.Parent()
+	if !ok || count != 1 || outer.Kind() != syntax.KindStatement {
+		return syntax.RedNode{}, ast.CallExpression{}, false
+	}
+	return outer, call, true
+}
+
+// The parser represents if, elif and else as sibling statements. An elif
+// and an if share KindIfClause, so check the keyword on the clause itself.
+func branchKind(stmt syntax.RedNode) syntax.Kind {
+	header, ok := stmt.FirstChildOfKind(syntax.KindIfStmt)
+	if !ok {
+		return syntax.KindUnknown
+	}
+	if header.HasChildOfKind(syntax.KindElseClause) {
+		return syntax.KindElse
+	}
+	if clause, ok := header.FirstChildOfKind(syntax.KindIfClause); ok {
+		if tok, ok := clause.FirstToken(); ok {
+			return tok.Kind()
+		}
+	}
+	return syntax.KindUnknown
+}
+
+// joinedUse requires the selector to follow this exact if/else pair in
+// the same function body. An intervening elif could skip both assignments.
+func joinedUse(first, second, receiver syntax.RedNode) bool {
+	if branchKind(first) != syntax.KindIf || branchKind(second) != syntax.KindElse || receiver.Span().Start < second.Span().End {
+		return false
+	}
+	suite, ok := first.Parent()
+	if !ok || suite.Kind() != syntax.KindSuite {
+		return false
+	}
+	owner, ok := suite.Parent()
+	if !ok || !owner.HasChildOfKind(syntax.KindDefStmt) {
+		return false
+	}
+	scope, _, ok := useScope(receiver)
+	if !ok || scope != owner.Span() {
+		return false
+	}
+	for ancestor := range receiver.Ancestors() {
+		if ancestor.Kind() == syntax.KindSuite {
+			if ancestor.Span() != suite.Span() {
+				return false
+			}
+			break
+		}
+		if ancestor.Kind() == syntax.KindStatement && ancestor.HasChildOfKind(syntax.KindIfStmt) {
+			return false
+		}
+	}
+	seenFirst := false
+	for child := range suite.ChildNodes() {
+		if child.Kind() != syntax.KindStatement {
+			continue
+		}
+		if seenFirst {
+			return child.Span() == second.Span()
+		}
+		seenFirst = child.Span() == first.Span()
+	}
+	return false
+}
+
+// sharedFields only accepts adjacent branches in the use's function suite.
+func sharedFields(file ast.File, model *hir.Model, diagnostics []syntax.Diagnostic, receiver syntax.RedNode, env builtins.Environment) []SharedField {
+	sym, ok := model.SymbolAt(receiver.Span())
+	if !ok || sym.Kind != hir.SymbolLocal {
+		return nil
+	}
+	defs := model.Definitions(sym)
+	if len(defs) != 2 {
+		return nil
+	}
+	var stmts [2]syntax.RedNode
+	var calls [2]ast.CallExpression
+	for i, def := range defs {
+		stmts[i], calls[i], ok = branchAssignment(file, def.Span)
+		if !ok {
+			return nil
+		}
+	}
+	if !joinedUse(stmts[0], stmts[1], receiver) {
+		return nil
+	}
+	for _, d := range diagnostics {
+		if d.Span.Start >= stmts[0].Span().Start && d.Span.Start <= stmts[1].Span().End {
+			return nil
+		}
+	}
+	fields := map[string]syntax.Span{}
+	for _, f := range constructorFields(calls[1], model, env) {
+		fields[f.Name] = f.Span
+	}
+	var result []SharedField
+	for _, f := range constructorFields(calls[0], model, env) {
+		if span, ok := fields[f.Name]; ok {
+			result = append(result, SharedField{Name: f.Name, Origins: [2]syntax.Span{f.Span, span}})
+		}
+	}
+	return result
 }

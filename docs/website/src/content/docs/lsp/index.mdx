@@ -301,10 +301,32 @@ With the cursor on `flavor` in `tea.flavor`, run **Go to Definition**.
 Sky takes you to the `flavor` keyword in `struct(flavor = "mint", strength = 2)`.
 On `tea`, the same command takes you to the variable instead.
 
-Both features use the current buffer. They need a single direct
+For this example, both features use the current buffer and need a direct
 assignment to a variable and a host that supplies the constructor. They
 skip shadowed constructors, repeated bindings, aliases and calls with
 unpacked arguments. Plain Starlark has no built-in `struct`.
+
+#### Fields shared by both branches
+
+When both branches assign a struct to the same local variable, completion
+offers the fields you can use whichever branch ran. Request completion
+after the last dot.
+
+```starlark
+def describe(mint):
+    if mint:
+        cup = struct(taste = "cool", leaves = 3)
+    else:
+        cup = struct(taste = "sweet", sugar = 1)
+    return cup.
+```
+
+Sky suggests `taste` once. It leaves out `leaves` and `sugar` because each
+exists in only one branch.
+
+Use a simple `if` and `else` with one direct assignment in each branch
+and no other assignments to that variable. This works for completion
+only. Go to Definition cannot choose a unique field declaration.
 
 #### Fields after a list index
 
