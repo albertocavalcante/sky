@@ -9,10 +9,13 @@ import (
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 	"github.com/bazel-contrib/buildtools/v10/warn"
+	"go.starlark.net/syntax"
 
+	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 	"github.com/albertocavalcante/sky/internal/starlark/printer"
+	"github.com/albertocavalcante/sky/internal/starlark/sametree"
 )
 
 // A buildtools fix is a list of syntax tree edits, not text: each
@@ -40,7 +43,15 @@ import (
 //   - no edited line suppresses the rule;
 //   - no removed load binding is a name that a native.* rewrite would start
 //     using (the two fixes are computed independently and could be applied
-//     in one pass).
+//     in one pass);
+//   - formatting the statements does not change the program, and the edited
+//     ones parse with go.starlark.net if the source does.
+//
+// A fix is trimmed to the bytes that it changes, but holds the layout changes of
+// its statements. Two such fixes for one statement must not be combined, even
+// if their edits do not overlap: both remove the same blank line, but one may
+// remove the line break above it and the other the one below. So the scope of
+// a fix for statements that are not formatted is all of their source.
 //
 // The changed statements are found in one of two ways. The local way knows
 // which top-level statement owns each edited slot, so it formats and parses
@@ -67,6 +78,14 @@ type fixSynthesizer struct {
 	pristine   map[int]string              // formatted shared-tree statements
 	memo       map[*build.Expr][]memoEntry // keyed by repls[0].Old for O(1) lookup
 	lineStarts []int                       // 0-based byte offsets of each line start
+	layouts    map[[2]int]layout           // by the range of orig
+}
+
+// layout says how the formatter writes a run of statements.
+type layout struct {
+	start, end int  // the source of the statements
+	formatted  bool // the formatter does not change it
+	safe       bool // the formatter does not change the program
 }
 
 type memoEntry struct {
@@ -82,12 +101,14 @@ func newFixSynthesizer(tree *build.File, facts *fileFacts, orig, mutated []build
 		orig:     orig,
 		mutated:  mutated,
 		pristine: make(map[int]string),
+		layouts:  make(map[[2]int]layout),
 	}
 }
 
 // textEdit replaces content[start:end] with text. It covers whole
 // statements orig[p:q]; removed lists the load bindings it removes.
 type textEdit struct {
+	p, q       int
 	start, end int
 	text       string
 	removed    []string
@@ -150,6 +171,15 @@ func (s *fixSynthesizer) compute(repls []warn.LinterReplacement) *linter.Replace
 	if status != editReady || !s.safe(e) {
 		return nil
 	}
+	// No known rule or layout fails the next two checks. They are here in case the
+	// formatter or a rule has a bug.
+	layout := s.layoutOf(e.p, e.q)
+	if e.text != "" && !layout.safe {
+		return nil
+	}
+	if old := s.content[e.start:e.end]; !linter.KeepsProgram(s.tree.Path, old, []byte(e.text)) {
+		return nil
+	}
 	start, end, text := trimCommon(s.content, e.start, e.end, e.text)
 	if start == end && text == "" {
 		return nil // the edits do not change the source
@@ -162,7 +192,90 @@ func (s *fixSynthesizer) compute(repls []warn.LinterReplacement) *linter.Replace
 	if s.facts.suppressedIn(s.lineOf(start), s.lineOf(last)) {
 		return nil
 	}
-	return &linter.Replacement{Content: text, Start: start, End: end}
+	r := &linter.Replacement{Content: text, Start: start, End: end}
+	switch {
+	case !layout.formatted || e.text == "":
+		r.ScopeStart, r.ScopeEnd = layout.start, layout.end
+	case e.p < e.q:
+		r.ScopeStart, r.ScopeEnd = firstPlace(s.content, start, end, text), end
+	}
+	return r
+}
+
+// firstPlace returns the first offset where an edit that only inserts or only
+// deletes text gives the same result. "f(a, a)" becomes "f(a)" without either
+// argument, for example, and the diff does not say which one the fix removes.
+// trimCommon returns the last such place. Any other edit has one place.
+func firstPlace(content []byte, start, end int, text string) int {
+	run := text
+	if end > start {
+		if text != "" {
+			return start
+		}
+		run = string(content[start:end])
+	}
+	first := start
+	for n := len(run); first > 0 && content[first-1] == run[n-1-(start-first)%n]; {
+		first--
+	}
+	return first
+}
+
+// layoutOf compares the source of orig[p:q] with what the formatter writes.
+func (s *fixSynthesizer) layoutOf(p, q int) layout {
+	key := [2]int{p, q}
+	l, ok := s.layouts[key]
+	if !ok {
+		l = s.computeLayout(p, q)
+		s.layouts[key] = l
+	}
+	return l
+}
+
+func (s *fixSynthesizer) computeLayout(p, q int) layout {
+	start, end, ok := sourceRange(s.content, s.orig, p, q)
+	if !ok {
+		return layout{end: len(s.content)}
+	}
+	if p == q {
+		return layout{start: start, end: end, formatted: true, safe: true}
+	}
+	var before, after build.Expr
+	if p > 0 {
+		before = s.orig[p-1]
+	}
+	if q < len(s.orig) {
+		after = s.orig[q]
+	}
+	l := layout{start: start, end: end}
+	win, ok := s.window(before, s.orig[p:q], after)
+	if !ok {
+		return l
+	}
+	src, formatted := s.content[start:end], matchLineEndings(win.run(), s.content)
+	l.formatted = string(src) == formatted
+	l.safe = l.formatted || sameProgram(s.tree.Path, src, []byte(formatted))
+	return l
+}
+
+// sameProgram reports whether two layouts of some statements have the same
+// syntax tree. It is true if go.starlark.net cannot parse the first: buildtools
+// parses extensions that it does not know.
+func sameProgram(path string, a, b []byte) bool {
+	parse := func(src []byte) ([]syntax.Stmt, bool) {
+		f, err := annotation.Parse(&syntax.FileOptions{}, path, src, 0, annotation.Buck2)
+		if err != nil {
+			return nil, false
+		}
+		return f.Stmts, true
+	}
+	before, ok := parse(a)
+	if !ok {
+		return true
+	}
+	after, ok := parse(b)
+	// The formatter indents docstrings again.
+	return ok && sametree.Equal(before, after, sametree.Options{IgnoreStringStatementSpace: true})
 }
 
 // sortedLoadInsertion moves a single inserted load only when the formatter
@@ -490,13 +603,13 @@ func (s *fixSynthesizer) sourceEdit(p, q int, win window, old []build.Expr, boun
 	removed := subtract(loadBindings(old), bound)
 	if win.run() == "" && q > p {
 		start, end, text, ok := deletion(s.content, s.orig, p, q)
-		return textEdit{start: start, end: end, text: matchLineEndings(text, s.content), removed: removed}, ok
+		return textEdit{p: p, q: q, start: start, end: end, text: matchLineEndings(text, s.content), removed: removed}, ok
 	}
 	start, end, ok := sourceRange(s.content, s.orig, p, q)
 	if !ok {
 		return textEdit{}, false
 	}
-	return textEdit{start: start, end: end, text: matchLineEndings(win.run(), s.content), removed: removed}, true
+	return textEdit{p: p, q: q, start: start, end: end, text: matchLineEndings(win.run(), s.content), removed: removed}, true
 }
 
 // verifyLocal checks an edit that replaces whole top-level statements. Such

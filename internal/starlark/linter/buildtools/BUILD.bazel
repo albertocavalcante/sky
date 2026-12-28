@@ -18,14 +18,17 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/starlark/linter/buildtools",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/starlark/annotation",
         "//internal/starlark/linter",
         "//internal/starlark/parsecompat",
         "//internal/starlark/printer",
+        "//internal/starlark/sametree",
         "@com_github_bazel_contrib_buildtools_v10//build",
         "@com_github_bazel_contrib_buildtools_v10//edit/bzlmod",
         "@com_github_bazel_contrib_buildtools_v10//labels",
         "@com_github_bazel_contrib_buildtools_v10//tables",
         "@com_github_bazel_contrib_buildtools_v10//warn",
+        "@net_starlark_go//syntax",
     ],
 )
 
@@ -35,6 +38,7 @@ go_test(
         "adapter_test.go",
         "annotations_test.go",
         "attr_cfg_perf_test.go",
+        "fix_compose_test.go",
         "loads_test.go",
         "property_test.go",
         "safety_test.go",
@@ -50,6 +54,7 @@ go_test(
         "//internal/starlark/filekind",
         "//internal/starlark/formatter",
         "//internal/starlark/linter",
+        "//internal/starlark/sametree",
         "@com_github_bazel_contrib_buildtools_v10//build",
         "@com_github_bazel_contrib_buildtools_v10//tables",
         "@com_github_bazel_contrib_buildtools_v10//warn",

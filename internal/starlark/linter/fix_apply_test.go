@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"math/rand/v2"
@@ -213,5 +214,136 @@ func TestFixContentCancellationStopsBetweenRules(t *testing.T) {
 	_, _, err := NewDriver(registry).FixContent(ctx, "x.bzl", []byte("x = 1\n"), 10)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v, want context.Canceled", err)
+	}
+}
+
+// Two edits that touch, or whose scopes do, were not computed for each other.
+func TestApplyFixesKeepsScopesApart(t *testing.T) {
+	const src = "aaa\nbbb\nccc\n"
+	for _, tc := range []struct {
+		name          string
+		first, second Replacement
+		want          string
+	}{
+		{"touching edits", Replacement{Start: 1, End: 4}, Replacement{Start: 4, End: 5}, "abbb\nccc\n"},
+		{"insertion at the end of an edit", Replacement{Start: 1, End: 2}, Replacement{Start: 2, End: 2, Content: "x"}, "aa\nbbb\nccc\n"},
+		{"apart", Replacement{Start: 1, End: 2}, Replacement{Start: 3, End: 3, Content: "x"}, "aax\nbbb\nccc\n"},
+		{
+			"same scope",
+			Replacement{Start: 0, End: 1, ScopeStart: 0, ScopeEnd: 8},
+			Replacement{Start: 6, End: 7, ScopeStart: 0, ScopeEnd: 8},
+			"aa\nbbb\nccc\n",
+		},
+		{
+			"edit in the scope of another",
+			Replacement{Start: 0, End: 1, ScopeStart: 0, ScopeEnd: 8},
+			Replacement{Start: 5, End: 6},
+			"aa\nbbb\nccc\n",
+		},
+		{
+			"scopes that touch in a line",
+			Replacement{Start: 0, End: 1, ScopeStart: 0, ScopeEnd: 2},
+			Replacement{Start: 6, End: 7, ScopeStart: 2, ScopeEnd: 8},
+			"aa\nbbb\nccc\n",
+		},
+		{
+			"scopes that touch at the start of a line",
+			Replacement{Start: 0, End: 4, ScopeStart: 0, ScopeEnd: 4},
+			Replacement{Start: 4, End: 8, ScopeStart: 4, ScopeEnd: 8},
+			"ccc\n",
+		},
+	} {
+		for _, fixes := range [][]*Replacement{{&tc.first, &tc.second}, {&tc.second, &tc.first}} {
+			if got, _, _ := ApplyFixes([]byte(src), fixes); string(got) != tc.want {
+				t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+			}
+		}
+	}
+}
+
+// A fix that breaks the file is skipped, and the others are still applied.
+func TestFixContentSkipsBreakingFixes(t *testing.T) {
+	type edit struct{ old, text string }
+	for _, tc := range []struct {
+		name, src string
+		edits     []edit
+		want      string
+		skipped   int
+	}{
+		{"statement into a comment", "x = 1 \ny = 2\n", []edit{{"\ny", "#; y"}}, "x = 1 \ny = 2\n", 1},
+		{"comment", "x = 1  # why\n", []edit{{"  # why", ""}}, "x = 1  # why\n", 1},
+		{"line with a comma", "f(1)\n", []edit{{"1", "\n    1,\n,\n"}}, "f(1)\n", 1},
+		{"syntax error, and a good fix", "x = 1\ny = 2\n", []edit{{"1", "("}, {"2", "3"}}, "x = 1\ny = 3\n", 1},
+		{"a type, which go.starlark.net refuses", "x: list[int] = 1 \ny = 2\n", []edit{{"\ny", "#; y"}, {"1", "3"}}, "x: list[int] = 3 \ny = 2\n", 1},
+		{"good alone", "x = 1 \ny = 2\n", []edit{{"1", "3 #"}, {"\ny", "; y"}}, "x = 3 # \ny = 2\n", 1},
+		{"good alone, with a load", "x = 1 \nload(\":a\", \"a\")\n", []edit{{"1", "3 #"}, {"\nload", "; load"}}, "x = 3 # \nload(\":a\", \"a\")\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			registry := NewRegistry()
+			if err := registry.Register(&Rule{Name: "edit", Severity: SeverityWarning, Run: func(pass *Pass) (any, error) {
+				for _, e := range tc.edits {
+					if i := bytes.Index(pass.Content, []byte(e.old)); i >= 0 {
+						pass.Report(Finding{Line: 1, Column: 1, Replacement: &Replacement{Start: i, End: i + len(e.old), Content: e.text}})
+					}
+				}
+				return nil, nil
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			got, _, err := NewDriver(registry).FixContent(context.Background(), "x.bzl", []byte(tc.src), 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got.FixedContent) != tc.want || got.SkippedFixes != tc.skipped {
+				t.Errorf("fixed %q, %d skipped; want %q, %d", got.FixedContent, got.SkippedFixes, tc.want, tc.skipped)
+			}
+		})
+	}
+}
+
+func TestKeepsProgram(t *testing.T) {
+	for _, tc := range []struct {
+		before, after string
+		want          bool
+	}{
+		{"x = 1\n", "x = 2\n", true},
+		{"load(\":a\", \"a\")\n", "", true},
+		{"x = 1\ny = 2\n", "x = 1  # y = 2\n", false},
+		{"x = 1  # why\n", "x = 1\n", false},
+		{"f(1)\n", "f(\n    1,\n,\n)\n", false}, // buildtools parses it
+		{"x: list[int] = 1\ny = 2\n", "x: list[int] = 1\n", false},
+	} {
+		if got := KeepsProgram("a.bzl", []byte(tc.before), []byte(tc.after)); got != tc.want {
+			t.Errorf("KeepsProgram(%q, %q) = %t", tc.before, tc.after, got)
+		}
+	}
+}
+
+// Fixes that break the file only together: one of them is applied, also if
+// the first two could be combined.
+func TestApplySafelyFallsBackToOneFix(t *testing.T) {
+	const src = "x = 1 \ny = 2\n"
+	got, applied, skipped := applySafely("a.bzl", []byte(src), []*Replacement{
+		{Start: 6, End: 8, Content: "; y"},
+		{Start: 4, End: 5, Content: "3 #"},
+		{Content: "load(\":b\", \"b\")\n"},
+		{Content: "load(\":a\", \"a\")\n"},
+	})
+	if string(got) != "load(\":a\", \"a\")\n"+src || applied != 1 || skipped != 3 {
+		t.Errorf("%q, %d applied, %d skipped", got, applied, skipped)
+	}
+}
+
+// The text of a fix can look like a load, or hide one.
+func TestApplySafelyCountsLoads(t *testing.T) {
+	const src = "x = \"\"\"\nload(\n\"\"\"\nload(\":a\", \"a\")\ny = 1\n"
+	at := func(old, text string) *Replacement {
+		i := strings.Index(src, old)
+		return &Replacement{Start: i, End: i + len(old), Content: text}
+	}
+	fixes := []*Replacement{at("load(\n", "text\n"), at("1", "2")}
+	got, applied, _ := applySafely("a.bzl", []byte(src), fixes)
+	if want := "x = \"\"\"\ntext\n\"\"\"\nload(\":a\", \"a\")\ny = 2\n"; string(got) != want || applied != 2 {
+		t.Errorf("%q, %d applied", got, applied)
 	}
 }
