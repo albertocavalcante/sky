@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/albertocavalcante/sky/internal/mdfence"
 )
@@ -32,7 +33,7 @@ func escapeInline(s string, cell bool, code func(span, content string) string) s
 			}
 			span, content := s[i:i+n+end+n], s[i+n:i+n+end]
 			i += len(span)
-			if markup.MatchString(content) {
+			if markup().MatchString(content) {
 				span = code(span, content)
 			}
 			if cell {
@@ -54,7 +55,7 @@ func escapeInline(s string, cell bool, code func(span, content string) string) s
 			}
 		case '<':
 			// GitHub and editors make a link of an address without the brackets too.
-			if link := autolink.FindString(s[i:]); link != "" {
+			if link := autolink().FindString(s[i:]); link != "" {
 				b.WriteString(escapeInline(link[1:len(link)-1], cell, code))
 				i += len(link)
 			} else {
@@ -62,7 +63,7 @@ func escapeInline(s string, cell bool, code func(span, content string) string) s
 				i++
 			}
 		case '&':
-			if characterRef.MatchString(s[i:]) {
+			if characterRef().MatchString(s[i:]) {
 				b.WriteString("&amp;")
 			} else {
 				b.WriteByte('&')
@@ -174,7 +175,7 @@ func escapeLines(s string, code func(span, content string) string) (text string,
 		}
 		blanks := codeLines[end:]
 		codeLines = codeLines[:end]
-		if markup.MatchString(strings.Join(codeLines, "\n")) {
+		if markup().MatchString(strings.Join(codeLines, "\n")) {
 			for i, line := range codeLines {
 				codeLines[i] = strings.TrimPrefix(spaceIndent(line), "    ")
 			}
@@ -191,7 +192,7 @@ func escapeLines(s string, code func(span, content string) string) (text string,
 		indented := strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")
 		opens := fenceOpen(line)
 		if fence == "" {
-			if listItem.MatchString(line) {
+			if listItem().MatchString(line) {
 				flush()
 				inList = true
 			} else if inList && (prevBlank || opens != "") && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") && !blank {
@@ -208,7 +209,7 @@ func escapeLines(s string, code func(span, content string) string) (text string,
 			}
 		case opens != "" && !inList: // where indentation would change the end of the fence
 			flush()
-			if len(out) > 0 && bareLinkDef.MatchString(out[len(out)-1]) {
+			if len(out) > 0 && bareLinkDef().MatchString(out[len(out)-1]) {
 				// Prevent renderers such as marked from absorbing an opening
 				// fence as the destination of a preceding link definition (e.g. `[^1]:`).
 				last := out[len(out)-1]
@@ -225,11 +226,11 @@ func escapeLines(s string, code func(span, content string) string) (text string,
 		case indented && len(para) == 0 && !inList && (prevBlank || len(codeLines) > 0):
 			codeLines = append(codeLines, line)
 		default:
-			if len(codeLines) > 0 || opens != "" || blockStart.MatchString(line) {
+			if len(codeLines) > 0 || opens != "" || blockStart().MatchString(line) {
 				flush() // a code span does not reach into another block
 			}
 			para = append(para, line)
-			if oneLineBlock.MatchString(line) {
+			if oneLineBlock().MatchString(line) {
 				flush()
 			}
 		}
@@ -246,17 +247,23 @@ func escapeLines(s string, code func(span, content string) string) (text string,
 // isBlank reports whether Markdown takes a line for blank.
 func isBlank(line string) bool { return strings.Trim(line, " \t") == "" }
 
+// pattern compiles a regular expression at its first use. Every program that links
+// this package, such as skyls, would otherwise compile all of them when it starts.
+func pattern(expr string) func() *regexp.Regexp {
+	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(expr) })
+}
+
 const reference = `&(#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`
 
 var (
-	listItem     = regexp.MustCompile(`^\s*([-*+]|[0-9]{1,9}[.)])(\s|$)`)
-	blockStart   = regexp.MustCompile(`^\s*([-#>|=*_+]|[0-9]{1,9}[.)])`)
-	oneLineBlock = regexp.MustCompile(`^\s*([#|]|[-=*_][-=*_ \t]*$)`)
-	autolink     = regexp.MustCompile(`^<((?i:https?|mailto):[^\s<>]*|[A-Za-z0-9][A-Za-z0-9.!#$%&'*+/=?^_{|}~-]*@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)>`)
-	characterRef = regexp.MustCompile(`^` + reference)
-	markup       = regexp.MustCompile(`<|` + reference) // what HTML reads as more than text
-	bareLinkDef  = regexp.MustCompile(`^[ \t]*\[(?:\\.|[^]\\[])+\]:[ \t]*$`)
-	scriptLink   = regexp.MustCompile(`\][(:]([\pZ\pC>]*(?i:javascript|vbscript|data)\\?:)`)
+	listItem     = pattern(`^\s*([-*+]|[0-9]{1,9}[.)])(\s|$)`)
+	blockStart   = pattern(`^\s*([-#>|=*_+]|[0-9]{1,9}[.)])`)
+	oneLineBlock = pattern(`^\s*([#|]|[-=*_][-=*_ \t]*$)`)
+	autolink     = pattern(`^<((?i:https?|mailto):[^\s<>]*|[A-Za-z0-9][A-Za-z0-9.!#$%&'*+/=?^_{|}~-]*@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)>`)
+	characterRef = pattern(`^` + reference)
+	markup       = pattern(`<|` + reference) // what HTML reads as more than text
+	bareLinkDef  = pattern(`^[ \t]*\[(?:\\.|[^]\\[])+\]:[ \t]*$`)
+	scriptLink   = pattern(`\][(:]([\pZ\pC>]*(?i:javascript|vbscript|data)\\?:)`)
 )
 
 // defuseLinks turns the links and link definitions of Markdown that run a script
@@ -264,7 +271,7 @@ var (
 // on what is a link: a reference never begins its target. The scheme cannot hide
 // behind a reference, because the finished text has none from the docstring.
 func defuseLinks(s string) string {
-	return scriptLink.ReplaceAllStringFunc(s, func(link string) string { return "]&#" + strconv.Itoa(int(link[1])) + ";" + link[2:] })
+	return scriptLink().ReplaceAllStringFunc(s, func(link string) string { return "]&#" + strconv.Itoa(int(link[1])) + ";" + link[2:] })
 }
 
 // backtickRun returns the length of the run of backticks at the start of s.

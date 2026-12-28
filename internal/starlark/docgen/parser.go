@@ -3,7 +3,6 @@ package docgen
 import (
 	"cmp"
 	"maps"
-	"regexp"
 	"strings"
 )
 
@@ -55,7 +54,7 @@ type ParsedDocstring struct {
 	Deprecated string
 }
 
-var sectionRegex = regexp.MustCompile(`^(Args|Arguments|Parameters|Keyword Args|Keyword Arguments|Other Parameters|Optional Args|Returns?|Yields?|Raises|Throws|Examples?|Notes?|See Also|Deprecated|Warning|Todo):`)
+var sectionRegex = pattern(`^(Args|Arguments|Parameters|Keyword Args|Keyword Arguments|Other Parameters|Optional Args|Returns?|Yields?|Raises|Throws|Examples?|Notes?|See Also|Deprecated|Warning|Todo):`)
 
 // ParseDocstring parses a docstring into structured sections.
 func ParseDocstring(docstring string) *ParsedDocstring {
@@ -195,7 +194,7 @@ func splitSections(docstring string) []docSection {
 			}
 			continue
 		}
-		if match := sectionRegex.FindString(text); match != "" {
+		if match := sectionRegex().FindString(text); match != "" {
 			bounds = append(bounds, boundary{start, start + len(match), match})
 			inSection, style, codeFence = true, unknown, ""
 			continue
@@ -396,11 +395,11 @@ func entryText(inline string, more []string) string {
 }
 
 // typedArgRegex matches the Google-style "name (type)" form.
-var typedArgRegex = regexp.MustCompile(`^(\*{0,2}[A-Za-z_][A-Za-z0-9_]*)\s*\(.*\)$`)
+var typedArgRegex = pattern(`^(\*{0,2}[A-Za-z_][A-Za-z0-9_]*)\s*\(.*\)$`)
 
 // argNameFromKey strips an optional "(type)" suffix from an argument key.
 func argNameFromKey(key string) string {
-	if m := typedArgRegex.FindStringSubmatch(key); m != nil {
+	if m := typedArgRegex().FindStringSubmatch(key); m != nil {
 		return m[1]
 	}
 	return key

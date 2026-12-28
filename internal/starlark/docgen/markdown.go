@@ -245,7 +245,7 @@ func itemBlock(s string) string {
 	s = strings.Join(lines, "\n")
 	first := lines[0]
 	block := escapeBlock(s)
-	if listItem.MatchString(first) || fenceOpen(first) != "" {
+	if listItem().MatchString(first) || fenceOpen(first) != "" {
 		block = "\n" + block // it does not start in the middle of a line
 	}
 	lines = strings.Split(block, "\n")
@@ -277,7 +277,7 @@ func spaceIndent(line string) string {
 // codeSpan writes a name or a value as code. A "<" in it is never written as it is,
 // because the text before it decides whether Markdown sees a code span.
 func codeSpan(s string) string {
-	if markup.MatchString(s) {
+	if markup().MatchString(s) {
 		return htmlCode("", s)
 	}
 	return mdfence.Code(s)

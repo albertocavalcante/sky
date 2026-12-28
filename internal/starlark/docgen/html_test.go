@@ -108,7 +108,7 @@ func liveLine(out string) string {
 		if spaces < column && !strings.HasPrefix(text, "- ") {
 			column = 0
 		}
-		if listItem.MatchString(text) && spaces-column < 4 {
+		if listItem().MatchString(text) && spaces-column < 4 {
 			column = spaces + 2
 			spaces, text = column, strings.TrimLeft(text[2:], " ")
 		}
