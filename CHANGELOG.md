@@ -9,11 +9,6 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
-### Changed
-
-- In the editor, lint keeps the parsed loaded files from one edit to the next and
-  parses them again only after they change.
-
 ### Added
 
 - **`sky.toml` and `config.sky`** set the severity of one lint rule with
@@ -47,6 +42,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skytest --watch`** starts tests sooner after an edit of a helper that many
   tests load. In a large project, a new test in a directory that had no tests can
   take about 10 seconds to be noticed.
+- In the editor, lint keeps the parsed loaded files from one edit to the next and
+  parses them again only after they change.
 
 ### Fixed
 
