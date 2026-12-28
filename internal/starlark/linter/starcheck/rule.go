@@ -16,14 +16,14 @@ import (
 // maxFindings bounds what one check reports for one file.
 const maxFindings = 1000
 
-func rule(root string, check Check, function *starlark.Function, options Options) *linter.Rule {
+func rule(root string, check linter.Check, function *starlark.Function, options Options) *linter.Rule {
 	severity := linter.SeverityWarning
 	if check.HasSeverity {
 		severity = check.Severity
 	}
 	rule := &linter.Rule{
 		Name:     check.ID,
-		Category: Category,
+		Category: linter.CheckCategory,
 		Severity: severity,
 		Doc:      oneLine(check.Doc),
 	}

@@ -83,3 +83,26 @@ func TestPolicyNames(t *testing.T) {
 		}
 	}
 }
+
+func TestLintCheckMistakes(t *testing.T) {
+	const good = "[[lint.check]]\nid = \"acme/x\"\nfile = \"lint/x.star\"\nfunction = \"f\"\n"
+	config, err := loadTOMLText(t, good)
+	if err != nil || len(config.Lint.Checks) != 1 {
+		t.Fatalf("checks = %v, error %v", config, err)
+	}
+	for _, test := range []struct{ text, want string }{
+		{strings.Replace(good, "acme/x", "x", 1), "namespace/name"},
+		{good + good, "another"},
+		{good + "[[lint.ban]]\nid = \"acme/x\"\ncall = \"a\"\nmessage = \"m\"\n", "another"},
+		{strings.Replace(good, "lint/x.star", "../x.star", 1), "file must be"},
+		{strings.Replace(good, "lint/x.star", "/x.star", 1), "file must be"},
+		{strings.Replace(good, "lint/x.star", "", 1), "file must be"},
+		{strings.Replace(good, "\"f\"", "\"\"", 1), "function"},
+		{good + "severity = \"fatal\"\n", "severity"},
+		{good + "funtion = \"f\"\n", "funtion"},
+	} {
+		if _, err := loadTOMLText(t, test.text); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%q: error = %v, want one naming %q", test.text, err, test.want)
+		}
+	}
+}

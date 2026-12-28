@@ -160,6 +160,9 @@ type LintConfig struct {
 
 	// Requirements name the arguments that calls must pass.
 	Requirements []LintRequirement `json:"require" toml:"require"`
+
+	// Checks are rules in Starlark, which only skylint --plugins runs.
+	Checks []LintCheck `json:"check" toml:"check"`
 }
 
 // ValidateCoverageThreshold reports an error unless v is a finite percentage
@@ -430,6 +433,7 @@ func (c *Config) Merge(other *Config) {
 	}
 	c.Lint.Bans = append(c.Lint.Bans, other.Lint.Bans...)
 	c.Lint.Requirements = append(c.Lint.Requirements, other.Lint.Requirements...)
+	c.Lint.Checks = append(c.Lint.Checks, other.Lint.Checks...)
 
 	// Merge dialect config. The first matching rule wins, so those of other
 	// go before.

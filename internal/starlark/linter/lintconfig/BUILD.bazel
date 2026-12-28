@@ -14,7 +14,10 @@ go_library(
 
 go_test(
     name = "lintconfig_test",
-    srcs = ["lintconfig_test.go"],
+    srcs = [
+        "lintconfig_test.go",
+        "mentions_test.go",
+    ],
     embed = [":lintconfig"],
     deps = ["//internal/skyconfig/loader"],
 )

@@ -22,6 +22,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintrules"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/sarifreport"
+	"github.com/albertocavalcante/sky/internal/starlark/linter/starcheck"
 	"github.com/albertocavalcante/sky/internal/version"
 )
 
@@ -55,6 +56,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		diffFlag           bool
 		excludeFlag        string
 		dialectFlag        string
+		pluginsFlag        bool
 		loadCache          int64 = linter.DefaultLoadCacheBytes
 	)
 
@@ -79,6 +81,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		dialectFlag = value
 		return choice.CheckFlag(value)
 	})
+	fs.BoolVar(&pluginsFlag, "plugins", false, "run the checks of the project's configuration, which are Starlark code of the project")
 	fs.Func("load-cache", loadCacheHelp, func(value string) error {
 		var err error
 		loadCache, err = parseSize(value)
@@ -214,11 +217,19 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// --config is a deliberate choice, but not an obvious way to lose the bans.
 	if configFlag != "" {
 		if shadowed := lintconfig.Shadowed(cwd); shadowed != "" {
-			cli.Writef(stderr, "skylint: warning: --config turns off the lint bans and requirements of %s\n", shadowed)
+			cli.Writef(stderr, "skylint: warning: --config turns off the lint bans, requirements and checks of %s\n", shadowed)
 		}
 	}
 	if err := registry.Register(lintrules.Policies(config.Policies, predeclared.Provider{})...); err != nil {
 		cli.Writef(stderr, "skylint: failed to register the rules of the project: %v\n", err)
+		return exitError
+	}
+
+	// The checks are registered without their code, so that settings can name
+	// them. Only those that stay on are loaded, after the settings.
+	unrun := lintrules.Unrun(config.Checks)
+	if err := registry.Register(unrun...); err != nil {
+		cli.Writef(stderr, "skylint: failed to register the checks of the project: %v\n", err)
 		return exitError
 	}
 
@@ -255,6 +266,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	})
 	if !warningsFlagSet {
 		warningsAsErrors = config.WarningsAsErrors
+	}
+
+	if err := loadChecks(ctx, registry, config, unrun, pluginsFlag, stderr); err != nil {
+		cli.Writef(stderr, "skylint: %v\n", err)
+		return exitError
 	}
 
 	// Validate registry
@@ -564,7 +580,49 @@ func registerStaticPolicies(registry *linter.Registry) error {
 	if err != nil {
 		return err
 	}
-	return registry.Register(lintrules.Policies(config.Policies, predeclared.Provider{})...)
+	if err := registry.Register(lintrules.Policies(config.Policies, predeclared.Provider{})...); err != nil {
+		return err
+	}
+	return registry.Register(lintrules.Unrun(config.Checks)...)
+}
+
+// loadChecks gives each check that is on the code of the project, if plugins
+// allows it, and otherwise says how many did not run.
+func loadChecks(ctx context.Context, registry *linter.Registry, config *linter.Config, unrun []*linter.Rule, plugins bool, stderr io.Writer) error {
+	if len(config.Checks) == 0 {
+		if plugins {
+			cli.Writeln(stderr, "skylint: note: --plugins: the configuration has no checks")
+		}
+		return nil
+	}
+	enabled, err := registry.EnabledRules()
+	if err != nil {
+		return err
+	}
+	var checks []linter.Check
+	var placeholders []*linter.Rule
+	for i, check := range config.Checks {
+		if slices.Contains(enabled, unrun[i]) {
+			checks, placeholders = append(checks, check), append(placeholders, unrun[i])
+		}
+	}
+	if len(checks) == 0 {
+		return nil
+	}
+	if !plugins {
+		cli.Writef(stderr, "skylint: note: %d check(s) of the project did not run; pass --plugins to run its Starlark code\n", len(checks))
+		return nil
+	}
+	rules, err := starcheck.Rules(ctx, config.ChecksDir, checks, starcheck.Options{
+		Print: func(message string) { cli.Writeln(stderr, message) },
+	})
+	if err != nil {
+		return err
+	}
+	for i, rule := range rules {
+		placeholders[i].Doc, placeholders[i].Run = rule.Doc, rule.Run
+	}
+	return nil
 }
 
 // conflictNote says once that marker files of two hosts leave open whose files are
