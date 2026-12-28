@@ -411,10 +411,12 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 	}
 
 	type jsonFile struct {
-		Output   string     `json:"output,omitempty"`
-		File     string     `json:"file"`
-		Duration float64    `json:"duration_ms"`
-		Tests    []jsonTest `json:"tests"`
+		Output        string     `json:"output,omitempty"`
+		File          string     `json:"file"`
+		Duration      float64    `json:"duration_ms"`
+		SetupError    string     `json:"setup_error,omitempty"`
+		TeardownError string     `json:"teardown_error,omitempty"`
+		Tests         []jsonTest `json:"tests"`
 	}
 
 	type jsonOutput struct {
@@ -441,6 +443,12 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 			Output:   fr.Output,
 			Duration: float64(fr.Duration.Milliseconds()),
 			Tests:    []jsonTest{},
+		}
+		if fr.SetupError != nil {
+			jf.SetupError = errorText(fr.SetupError)
+		}
+		if fr.TeardownError != nil {
+			jf.TeardownError = errorText(fr.TeardownError)
 		}
 		for _, t := range fr.Tests {
 			jt := jsonTest{
