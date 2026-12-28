@@ -448,24 +448,21 @@ func (s *Server) otherOpenDocumentsLocked(changedURI string) []*Document {
 
 // rescheduleBazelDiagnostics calls schedule for the open Bazel documents among
 // docs, with s.mu held. It classifies them before it takes s.mu, because that can
-// read files.
+// read files. A document that was a Bazel file at its last check counts too: another
+// check may already have noticed a new marker file such as .buckconfig.
 func (s *Server) rescheduleBazelDiagnostics(ctx context.Context, docs []*Document, schedule func(context.Context, *Document)) {
 	if len(docs) == 0 {
 		return
 	}
-	var bazelDocs []*Document
-	for _, doc := range docs {
-		if strings.HasPrefix(doc.URI, "file://") && s.isBazelDialect(uriToPath(doc.URI)) {
-			bazelDocs = append(bazelDocs, doc)
-		}
-	}
-	if len(bazelDocs) == 0 {
-		return
+	bazel := make([]bool, len(docs))
+	for i, doc := range docs {
+		bazel[i] = strings.HasPrefix(doc.URI, "file://") && s.isBazelDialect(uriToPath(doc.URI))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, doc := range bazelDocs {
-		if s.documents[doc.URI] == doc {
+	for i, doc := range docs {
+		result := s.fileResults[doc.URI]
+		if s.documents[doc.URI] == doc && (bazel[i] || result != nil && result.config.dialect == "bazel") {
 			schedule(ctx, doc)
 		}
 	}

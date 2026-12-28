@@ -193,6 +193,11 @@ func TestRecheckForgetsResults(t *testing.T) {
 			f.write(".buckconfig", "")
 			f.change("other.bzl", "O = 2\n")
 		}},
+		{"marker that another check noticed", func(f *recheckFixture) {
+			f.write(".buckconfig", "")
+			f.server.checkConfigFor(f.Context(), filepath.Join(f.base, "other.bzl"))
+			f.change("other.bzl", "O = 2\n")
+		}},
 		{"conflicting marker without an event", func(f *recheckFixture) {
 			f.write(".buckconfig", "")
 			f.change("other.bzl", "O = 2\n")
