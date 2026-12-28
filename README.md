@@ -80,7 +80,7 @@ Download a [release](https://github.com/albertocavalcante/sky/releases) for
 Linux, macOS or Windows. Follow the [verification and installation guide](https://albertocavalcante.github.io/sky/getting-started/installation/).
 
 - **Separate tools** (`sky-tools-<os>-<arch>`) match the examples and the VS Code extension’s default executable names.
-- **One executable** (`sky-<os>-<arch>`) bundles the tools available in that release. Run `sky help` to list them.
+- **One executable** (`sky-<os>-<arch>`) bundles the tools available in that release. Run `sky help` for the [command list](https://albertocavalcante.github.io/sky/tools/sky/).
 
 ### Try features on main
 
@@ -287,7 +287,7 @@ A dialect file helps Sky check names. You still need Copybara to run a migration
 
 **[`skydoc`](https://albertocavalcante.github.io/sky/tools/skydoc/)** reads one
 file at a time. Run `skydoc image.bzl` for Markdown with the function signature,
-default tag and docstring, or add `-format json` for a custom site.
+default tag and docstring, or use `skydoc -format json image.bzl` for a custom site.
 
 ## Report test results in CI
 
@@ -306,7 +306,7 @@ The gate counts **test files too**. With just the first test, Sky executes
 The combined 6/7 (85.7%) passes an 80% gate but fails the 90% gate above.
 With both tests, all nine lines run and the gate passes.
 
-`pipefail` keeps a failure in either command visible. For annotations alone,
+`pipefail` keeps a failure in either command visible. For GitHub annotations without `sky-ci`,
 use `skytest -github .`. For JUnit XML, use `skytest -junit .`. See the
 [Sky test action](sky-action/README.md).
 
