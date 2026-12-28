@@ -180,6 +180,7 @@ go_test(
         "//internal/starlark/hirhost",
         "//internal/starlark/linter",
         "//internal/starlark/linter/lintconfig",
+        "//internal/starlark/members",
         "//internal/starlark/treewalk",
         "//internal/starlark/workspacecheck",
         "//internal/types",
