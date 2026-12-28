@@ -1,9 +1,11 @@
 package starcheck
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"go.starlark.net/starlark"
 
@@ -28,6 +30,13 @@ func rule(root string, check Check, function *starlark.Function, options Options
 		rule.Doc = fmt.Sprintf("Project check %s in %s.", check.Function, check.File)
 	}
 	rule.Run = func(p *linter.Pass) (any, error) {
+		ctx := p.Context
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		reported := 0
 		report := func(at *node, message string) error {
 			if reported == maxFindings {
@@ -46,14 +55,19 @@ func rule(root string, check Check, function *starlark.Function, options Options
 			p.Report(finding)
 			return nil
 		}
-		thread, stop := newThread(p.Context, check.ID, options)
+		thread, stop := newThread(ctx, check.ID, options)
 		defer stop()
 		args := starlark.Tuple{contextValue(report), fileValue(p, relative(root, p.FilePath))}
-		if _, err := starlark.Call(thread, function, args, nil); err != nil {
-			if p.Context.Err() != nil {
-				return nil, p.Context.Err()
-			}
+		result, err := starlark.Call(thread, function, args, nil)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
 			return nil, withBacktrace(err)
+		}
+		// Findings that a check returns instead of reporting would be lost.
+		if result != starlark.None {
+			return nil, fmt.Errorf("%s returned a %s; report findings with ctx.report", check.Function, result.Type())
 		}
 		return nil, nil
 	}
@@ -85,6 +99,8 @@ func contextValue(report func(*node, string) error) starlark.Value {
 			if !ok || target.typ == "ctx" {
 				return nil, fmt.Errorf("report: cannot report at a %s", at.Type())
 			}
+			// A finding is one line in most formats.
+			message = strings.Join(strings.Fields(message), " ")
 			if message == "" {
 				return nil, errors.New("report: the message is empty")
 			}

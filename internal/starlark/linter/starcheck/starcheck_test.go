@@ -2,6 +2,7 @@ package starcheck
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -73,7 +74,7 @@ def f(ctx, file):
 	const source = `load("//d:e.bzl", b = "a")
 go_test(name = "a")
 go_test(**kw)
-go_test(tags = ["x", -1, 0x10, True, None, y])
+go_test(tags = ["x", -1, 0x10, True, None, y, -y])
 go_test(tags = TAGS)
 go_library(name = "z")
 `
@@ -85,7 +86,7 @@ go_library(name = "z")
 1:24 //d:e.bzl a as b
 2:1 go_test: no tags, lacks=True
 3:1 go_test: no tags, lacks=False
-4:16 x None 16 True None None
+4:16 x -1 16 True None None None
 5:16 unknown name TAGS None`
 	if messages(got) != want {
 		t.Errorf("findings:\n%s\nwant:\n%s", messages(got), want)
@@ -163,5 +164,77 @@ func TestCanceled(t *testing.T) {
 	}
 	if _, err := linter.NewDriver(registry).RunContentContext(ctx, "a.bzl", nil); err == nil {
 		t.Error("a canceled run succeeded")
+	}
+}
+
+func TestCallsAndUnpacking(t *testing.T) {
+	const checks = `
+def f(ctx, file):
+    for call in file.calls():
+        ctx.report(call, "%r %d %s %s %s" % (call.name, len(call.args), call.has_star_args, call.has_star_kwargs, file.dialect_unsure))
+    ctx.report(file, "named: %d" % len(file.calls("*")))
+`
+	got, err := lint(t, checks, "a(x, *y)\nb(**z)()\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `1:1 "a" 1 True False False
+2:1 "" 0 False False False
+2:1 "b" 0 False True False
+1:1 named: 2`
+	if messages(got) != want {
+		t.Errorf("findings:\n%s\nwant:\n%s", messages(got), want)
+	}
+}
+
+func TestReturnValueAndMessage(t *testing.T) {
+	for _, result := range []string{"[\"bad\"]", "[]", "False"} {
+		if _, err := lint(t, "def f(ctx, file):\n    return "+result+"\n", ""); err == nil || !strings.Contains(err.Error(), "ctx.report") {
+			t.Errorf("return %s: error = %v", result, err)
+		}
+	}
+	got, err := lint(t, "def f(ctx, file):\n    ctx.report(file, \"two\\n  lines\")\n    return None\n", "")
+	if err != nil || messages(got) != "1:1 two lines" {
+		t.Errorf("findings %q, error %v", messages(got), err)
+	}
+}
+
+func TestSignatures(t *testing.T) {
+	for _, params := range []string{"file", "ctx, file, more", "ctx, file, more=1", "ctx, **kw", "ctx, *, file", "*args", "*args, extra"} {
+		if _, err := lint(t, "def f("+params+"):\n    pass\n", ""); err == nil || !strings.Contains(err.Error(), "exactly") {
+			t.Errorf("def f(%s): error = %v", params, err)
+		}
+	}
+}
+
+// The rule itself, without the driver, which has its own checks of the context.
+func TestPathsAndContext(t *testing.T) {
+	root := project(t, map[string]string{"c.star": "def f(ctx, file):\n    ctx.report(file, file.path)\n", "pkg/BUILD": ""})
+	t.Chdir(root)
+	absolute, err := filepath.Abs("pkg/BUILD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []string{".", root} {
+		rules, err := Rules(t.Context(), at, []Check{{ID: "acme/f", File: "./c.star", Function: "f"}}, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"pkg/BUILD", "./pkg/BUILD", absolute} {
+			var got string
+			// A pass of a test may have no context.
+			pass := &linter.Pass{FilePath: path, Report: func(f linter.Finding) { got = f.Message }}
+			if _, err := rules[0].Run(pass); err != nil || got != "pkg/BUILD" {
+				t.Errorf("root %s, file %s: %q, %v", at, path, got, err)
+			}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := rules[0].Run(&linter.Pass{Context: ctx}); !errors.Is(err, context.Canceled) {
+			t.Errorf("error = %v", err)
+		}
+		if _, err := Rules(ctx, at, []Check{{ID: "acme/f", File: "c.star", Function: "f"}}, Options{}); !errors.Is(err, context.Canceled) {
+			t.Errorf("loading: error = %v", err)
+		}
 	}
 }

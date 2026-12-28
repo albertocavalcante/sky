@@ -35,11 +35,12 @@ func (n *node) Attr(name string) (starlark.Value, error) {
 	return n.attrs[name], nil // nil is "no such attribute"
 }
 
-// syntaxNodes are the calls and loads of a file, read once for all checks.
+// syntaxNodes are the calls and loads of a file, built once for all checks:
+// building them again for each use would cost more than the steps it takes.
 type syntaxNodes struct {
-	calls []*build.CallExpr
-	names []string // the written name of each call
-	loads []*build.LoadStmt
+	calls []*node
+	names []string // the written name of each call, or ""
+	loads []starlark.Value
 }
 
 func readSyntax(file *build.File) *syntaxNodes {
@@ -47,12 +48,11 @@ func readSyntax(file *build.File) *syntaxNodes {
 	treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
 		switch expr := expr.(type) {
 		case *build.LoadStmt:
-			found.loads = append(found.loads, expr)
+			found.loads = append(found.loads, loadValue(expr))
 		case *build.CallExpr:
-			if name, _, ok := lintrules.CallName(expr); ok {
-				found.calls = append(found.calls, expr)
-				found.names = append(found.names, name)
-			}
+			name, _, _ := lintrules.CallName(expr)
+			found.calls = append(found.calls, callValue(expr, name))
+			found.names = append(found.names, name)
 		}
 	})
 	return found
@@ -66,6 +66,8 @@ func fileValue(p *linter.Pass, relativePath string) *node {
 		"path":    starlark.String(relativePath),
 		"kind":    starlark.String(p.FileKind),
 		"dialect": starlark.String(p.Dialect),
+		// True when the dialect is a guess.
+		"dialect_unsure": starlark.Bool(p.DialectUnsure),
 		"calls": starlark.NewBuiltin("calls", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 			pattern := ""
 			if err := starlark.UnpackArgs(b.Name(), args, kwargs, "pattern?", &pattern); err != nil {
@@ -77,8 +79,9 @@ func fileValue(p *linter.Pass, relativePath string) *node {
 			found := syntax()
 			var out []starlark.Value
 			for i, call := range found.calls {
-				if matched, _ := path.Match(pattern, found.names[i]); matched || pattern == "" {
-					out = append(out, callValue(call, found.names[i]))
+				// Only calls(), without a pattern, has the calls of no name.
+				if matched, _ := path.Match(pattern, found.names[i]); pattern == "" || matched && found.names[i] != "" {
+					out = append(out, call)
 				}
 			}
 			return starlark.NewList(out), nil
@@ -87,11 +90,7 @@ func fileValue(p *linter.Pass, relativePath string) *node {
 			if err := starlark.UnpackArgs(b.Name(), args, kwargs); err != nil {
 				return nil, err
 			}
-			var out []starlark.Value
-			for _, load := range syntax().loads {
-				out = append(out, loadValue(load))
-			}
-			return starlark.NewList(out), nil
+			return starlark.NewList(slices.Clone(syntax().loads)), nil
 		}),
 	}}
 }
@@ -99,6 +98,7 @@ func fileValue(p *linter.Pass, relativePath string) *node {
 func callValue(call *build.CallExpr, name string) *node {
 	line, _ := call.Span()
 	var positional starlark.Tuple
+	var starArgs, starKwargs bool
 	keywords := map[string]build.Expr{}
 	for _, arg := range call.List {
 		switch arg := arg.(type) {
@@ -107,7 +107,12 @@ func callValue(call *build.CallExpr, name string) *node {
 				keywords[key.Name] = arg.RHS
 			}
 		case *build.UnaryExpr:
-			if arg.Op != "*" && arg.Op != "**" {
+			switch arg.Op {
+			case "*":
+				starArgs = true
+			case "**":
+				starKwargs = true
+			default:
 				positional = append(positional, exprValue(arg))
 			}
 		default:
@@ -123,6 +128,9 @@ func callValue(call *build.CallExpr, name string) *node {
 		"name": starlark.String(name),
 		"line": starlark.MakeInt(line.Line),
 		"args": positional,
+		// Whether the call passes *args or **kwargs, which args and arg do not show.
+		"has_star_args":   starlark.Bool(starArgs),
+		"has_star_kwargs": starlark.Bool(starKwargs),
 		"arg": starlark.NewBuiltin("arg", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 			key, err := nameArgument(b, args, kwargs)
 			if expr, ok := keywords[key]; ok && err == nil {
@@ -137,8 +145,10 @@ func callValue(call *build.CallExpr, name string) *node {
 	}}
 }
 
-// exprValue describes an expression. "value" is None unless it is a literal,
-// and "items" is None unless it is a list or a tuple.
+// exprValue describes an expression as written; nothing is evaluated. "kind" is
+// string, int, bool, none, list, tuple, dict, name, call or other. "value" is
+// None unless the expression is a literal, and "items" is None unless it is a
+// list or a tuple.
 func exprValue(expr build.Expr) *node {
 	for {
 		paren, ok := expr.(*build.ParenExpr)
@@ -157,6 +167,16 @@ func exprValue(expr build.Expr) *node {
 		return out
 	}
 	switch expr := expr.(type) {
+	case *build.UnaryExpr:
+		literal, ok := expr.X.(*build.LiteralExpr)
+		if ok && (expr.Op == "-" || expr.Op == "+") {
+			if number, ok := new(big.Int).SetString(literal.Token, 0); ok {
+				if expr.Op == "-" {
+					number.Neg(number)
+				}
+				kind, value = "int", starlark.MakeBigInt(number)
+			}
+		}
 	case *build.StringExpr:
 		kind, value = "string", starlark.String(expr.Value)
 	case *build.LiteralExpr:

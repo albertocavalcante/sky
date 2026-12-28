@@ -10,6 +10,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/starlark/linter/starcheck",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/starlark/filekind",
         "//internal/starlark/linter",
         "//internal/starlark/linter/lintrules",
         "//internal/starlark/treewalk",

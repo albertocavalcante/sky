@@ -12,13 +12,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
@@ -57,6 +60,11 @@ type Options struct {
 // each check, in the same order. ctx cancels the loading; a rule is cancelled
 // by the context of its pass.
 func Rules(ctx context.Context, root string, checks []Check, options Options) ([]*linter.Rule, error) {
+	// A finding and file.path are relative to the root, however it is written.
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, fmt.Errorf("the directory of the checks: %w", err)
+	}
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, fmt.Errorf("opening the directory of the checks: %w", err)
@@ -66,7 +74,11 @@ func Rules(ctx context.Context, root string, checks []Check, options Options) ([
 
 	rules := make([]*linter.Rule, len(checks))
 	for i, check := range checks {
-		globals, err := l.load(ctx, check.File)
+		name := path.Clean(check.File)
+		if !fs.ValidPath(name) || strings.Contains(name, `\`) {
+			return nil, fmt.Errorf("check %s: file %q must be a path below the directory of the checks, with slashes", check.ID, check.File)
+		}
+		globals, err := l.load(ctx, name)
 		if err != nil {
 			return nil, fmt.Errorf("check %s: %w", check.ID, err)
 		}
@@ -74,8 +86,9 @@ func Rules(ctx context.Context, root string, checks []Check, options Options) ([
 		if !ok {
 			return nil, fmt.Errorf("check %s: %s has no function %q", check.ID, check.File, check.Function)
 		}
-		if function.NumParams() < 2 && !function.HasVarargs() {
-			return nil, fmt.Errorf("check %s: %s must take ctx and file", check.ID, check.Function)
+		// Any other signature would fail only on a file that the check reads.
+		if function.NumParams() != 2 || function.NumKwonlyParams() != 0 || function.HasVarargs() || function.HasKwargs() {
+			return nil, fmt.Errorf("check %s: %s must take exactly ctx and file", check.ID, check.Function)
 		}
 		rules[i] = rule(root, check, function, options)
 	}
@@ -124,6 +137,10 @@ func (l *loader) exec(ctx context.Context, name string) (starlark.StringDict, er
 		return l.load(ctx, path.Join(path.Dir(name), loaded))
 	}
 	globals, err := starlark.ExecFileOptions(&syntax.FileOptions{Set: true}, thread, name, source, nil)
+	// The thread is cancelled from another goroutine, which may be late.
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		return nil, withBacktrace(err)
 	}
@@ -133,17 +150,9 @@ func (l *loader) exec(ctx context.Context, name string) (starlark.StringDict, er
 
 // read returns a module. The root refuses a path or a link that leaves it.
 func (l *loader) read(name string) ([]byte, error) {
-	// Opening a pipe would block, so look before opening.
-	info, err := l.dir.Stat(name)
+	file, err := filekind.OpenRegularFileIn(l.dir, name)
 	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", name)
-	}
-	file, err := l.dir.Open(name)
-	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("reading %s: %w", name, err)
 	}
 	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, maxModuleBytes+1))
