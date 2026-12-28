@@ -31,6 +31,10 @@ require_example docs/website/src/content/docs/plugins/publishing.mdx 'sky plugin
 require_example README.md 'skycheck image.bzl'
 require_example README.md 'skytest -v -coverage -coverprofile cov.json .'
 require_example README.md 'skycov cov.json'
+require_example README.md 'set -o pipefail'
+require_example README.md 'skytest -json -coverage -coverprofile cov.json . |'
+require_example README.md '  sky-ci -coverage-file cov.json -coverage-threshold 90'
+require_example README.md 'skycheck app/defs.bzl'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -w .'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt --check .'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -d lib.bzl'
@@ -169,18 +173,20 @@ grep -Fq 'skydap' "$task_tmp/stdout"
 expect_exit 0 skydap --version
 grep -Fq 'skydap' "$task_tmp/stdout"
 
-# The README's example: skycheck finds the typo; once fixed, the test passes and
-# coverage names the line that never ran.
+# Extract only Starlark fixtures. Keep the shell commands in this script.
 mkdir readme
 (
   cd readme
-  for name in image.bzl image_test.star; do
-    awk -v first="# $name" '
+  extract_block() {
+    awk -v first="$1" '
       $0 == "```" { copy = 0 }
       previous == "```starlark" && $0 == first { copy = 1 }
       copy { print }
       { previous = $0 }
-    ' "$repo/README.md" >"$name"
+    ' "$repo/README.md"
+  }
+  for name in image.bzl image_test.star; do
+    extract_block "# $name" >"$name"
     [[ -s $name ]]
   done
   expect_exit 2 skycheck image.bzl
@@ -198,6 +204,59 @@ mkdir readme
   expect_exit 0 skycov -v cov.json
   missing=$(sed -n 's/^  Missing: //p' "$task_tmp/stdout")
   grep -Fq -- "line $missing, the \`fail\`" "$repo/README.md"
+  grep -Eq '^image\.bzl[[:space:]]+75\.0% \(3/4 lines\)$' "$task_tmp/stdout"
+  grep -Eq '^image_test\.star[[:space:]]+100\.0% \(3/3 lines\)$' "$task_tmp/stdout"
+
+  # skytest must succeed even when sky-ci rejects the coverage percentage.
+  check_readme_gate() {
+    local threshold=$1 expected=$2
+    local -a statuses=(0 0)
+    rm cov.json
+    skytest -json -coverage -coverprofile cov.json . |
+      sky-ci -coverage-file cov.json -coverage-threshold "$threshold" >"$task_tmp/readme-ci.out" 2>"$task_tmp/readme-ci.err" ||
+      statuses=("${PIPESTATUS[@]}")
+    if [[ ${statuses[0]} -ne 0 || ${statuses[1]} -ne $expected ]]; then
+      printf 'README threshold %s: skytest exited %s, sky-ci exited %s (expected %s)\n' "$threshold" "${statuses[0]}" "${statuses[1]}" "$expected" >&2
+      cat "$task_tmp/readme-ci.out" "$task_tmp/readme-ci.err" >&2
+      exit 1
+    fi
+  }
+  check_readme_gate 80 0
+  check_readme_gate 90 1
+  grep -Fq 'coverage 85.7% is below threshold 90.0%' "$task_tmp/readme-ci.err"
+  grep -Eq '^Passed:[[:space:]]+1$' "$task_tmp/readme-ci.out"
+  extract_block 'def test_empty_repo():' >>image_test.star
+  grep -Fq 'def test_empty_repo():' image_test.star
+  check_readme_gate 90 0
+  grep -Eq '^Passed:[[:space:]]+2$' "$task_tmp/readme-ci.out"
+  expect_exit 0 skycov cov.json
+  grep -Fq '100.0% (9/9 lines)' "$task_tmp/stdout"
+  grep -Fq '100.0% (9/9 lines)' "$repo/README.md"
+
+  # After the rename, check the documented caller in a two-package workspace.
+  mkdir -p rename/lib rename/app
+  cp image.bzl rename/lib/image.bzl
+  : >rename/MODULE.bazel
+  : >rename/lib/BUILD
+  : >rename/app/BUILD
+  extract_block 'load("//lib:image.bzl", "image_tag")' >rename/app/defs.bzl
+  if [[ ! -s rename/app/defs.bzl ]]; then
+    echo 'README is missing the image_tag caller example' >&2
+    exit 1
+  fi
+  (
+    cd rename
+    expect_exit 1 skycheck app/defs.bzl
+    [[ $(grep -Fc 'app/defs.bzl:' "$task_tmp/stdout") -eq 1 ]]
+    finding=$(grep -F '[load-missing-symbol]' "$task_tmp/stdout")
+    grep -Fxq -- "$finding" "$repo/README.md"
+    for output in "$task_tmp/stdout" "$repo/README.md"; do
+      grep -Fxq 'Found 1 error(s) and 0 warning(s) in 1 file(s)' "$output"
+    done
+    sed 's/image_tag/image_ref/g' app/defs.bzl >app/fixed.bzl
+    mv app/fixed.bzl app/defs.bzl
+    expect_exit 0 skycheck .
+  )
 )
 rm -r readme
 
