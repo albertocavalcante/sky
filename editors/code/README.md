@@ -21,8 +21,10 @@ highlighting. Install the tools for the features you need separately.
 For the [example below](#debug-a-test), install `skyls`, `skytest` and `skydap`
 from a recent [snapshot of main](https://github.com/albertocavalcante/sky#try-features-on-main).
 Download the artifact for your platform, extract it and verify its checksums.
-Remove the platform suffix when installing each tool. For example, install
-`skyls-linux-amd64` as `skyls`. Keep `.exe` on Windows.
+Choose one way for the extension to find the tools.
+
+- **Keep the downloaded filenames** and set their [absolute paths](#configuration). This works without changing `PATH`.
+- **Use `PATH`** and remove the platform suffix from each name. For example, rename `skyls-windows-amd64.exe` to `skyls.exe` on Windows or `skyls-linux-amd64` to `skyls` on Linux.
 
 | To do this                                                           | Install                    | Path setting                 |
 | -------------------------------------------------------------------- | -------------------------- | ---------------------------- |
@@ -42,16 +44,25 @@ If you have a VSIX, choose **Extensions: Install from VSIX...** in the Command
 Palette and select the file.
 
 To build a VSIX, start at the root of a [Sky checkout](https://github.com/albertocavalcante/sky)
-with Node.js 22.18 or later and pnpm.
+with Node.js 22.18 or later and pnpm. In PowerShell, Bash or Zsh, run
+each command after the previous one succeeds.
 
-```bash
+```sh
 cd editors/code
 pnpm install --frozen-lockfile
-pnpm run package
-code --install-extension sky-starlark-*.vsix
+pnpm run package --out sky-starlark.vsix
 ```
 
-If `code` isn’t on your `PATH`, install the generated VSIX from the palette.
+In VS Code, choose **Extensions: Install from VSIX...** and select
+`sky-starlark.vsix` from `editors/code`.
+
+Prefer the terminal? Check which editor owns `code` with `Get-Command code`
+in PowerShell or `command -v code` in Bash or Zsh. If it points to VS Code,
+run this from `editors/code`.
+
+```sh
+code --install-extension sky-starlark.vsix
+```
 
 ### Configuration
 
@@ -59,6 +70,18 @@ By default each path setting is empty (`""`), so VS Code looks for the tool
 on `PATH`. To choose a specific binary, set its absolute path in **User** or
 **Remote** settings. VS Code ignores these four paths in workspace settings,
 including `.vscode/settings.json`.
+
+For example, if you extracted the Windows x64 snapshot to `C:\Tools\Sky`,
+use these entries in your **User** `settings.json`. JSON requires two
+backslashes for each path separator.
+
+```json
+{
+  "sky-starlark.server.path": "C:\\Tools\\Sky\\skyls-windows-amd64.exe",
+  "sky-starlark.test.path": "C:\\Tools\\Sky\\skytest-windows-amd64.exe",
+  "sky-starlark.debugger.path": "C:\\Tools\\Sky\\skydap-windows-amd64.exe"
+}
+```
 
 Open a saved `.bzl` file. When the language server is ready, a check mark
 appears beside **Sky - Starlark** in the status bar.
@@ -141,8 +164,11 @@ to build and launch the Extension Development Host. Use `pnpm run build` for
 a single build or `pnpm run watch` to rebuild on changes. Run these checks
 before opening a pull request.
 
-```bash
-pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm test
+```sh
+pnpm run typecheck
+pnpm run lint
+pnpm run format:check
+pnpm test
 ```
 
 List files copied from other projects in `scripts/notices.mts` so the package
