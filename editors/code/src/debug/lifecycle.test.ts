@@ -122,4 +122,32 @@ describe("adapter lifecycle", () => {
       vi.useRealTimers();
     }
   });
+
+  it.each(["disconnect", "terminated"])(
+    "ignores clean read error for server-backed sessions after %s without exit",
+    (marker) => {
+      vi.useFakeTimers();
+      try {
+        const report = vi.fn();
+        const tracker = new AdapterLifecycle(report, { expectExit: false });
+        if (marker === "disconnect") {
+          tracker.received({ type: "request", command: "disconnect" });
+        } else {
+          tracker.sent({ type: "event", event: "terminated" });
+        }
+        tracker.error(new Error("read error"));
+        vi.runAllTimers();
+        expect(report).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it("reports an unexpected read error immediately for server-backed sessions", () => {
+    const report = vi.fn();
+    const tracker = new AdapterLifecycle(report, { expectExit: false });
+    tracker.error(new Error("read error"));
+    expect(report).toHaveBeenCalledExactlyOnceWith("read error");
+  });
 });
