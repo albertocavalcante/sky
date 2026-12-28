@@ -2,8 +2,12 @@ package buildtools
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 	"github.com/bazel-contrib/buildtools/v10/labels"
@@ -27,6 +31,7 @@ type loads struct {
 	readFile func(string) ([]byte, error)
 	root     string
 	cache    *loadCache
+	call     *loadRun
 	limit    int64
 }
 
@@ -38,7 +43,8 @@ func loadsOf(pass *linter.Pass) *loads {
 	return &loads{
 		readFile: pass.ReadFile,
 		root:     pass.ReadRoot,
-		cache:    linter.RunShared(pass, newLoadCache),
+		cache:    linter.Kept(pass, newLoadCache),
+		call:     linter.RunShared(pass, newLoadRun),
 		limit:    pass.LoadCacheBytes,
 	}
 }
@@ -48,25 +54,54 @@ type multiFileCheck func(*build.File, *warn.FileReader) []*warn.LinterFinding
 // run runs check on f with the files of the set. The result is the same as with a
 // new reader.
 func (l *loads) run(f *build.File, set fileSet, check multiFileCheck) []*warn.LinterFinding {
+	// Another call is using the cache. Waiting would add its reads to the time of
+	// this one, which may also have been canceled, so check without the cache.
+	if !l.cache.mu.TryLock() {
+		return l.uncached(f, set, check)
+	}
 	key := readerKey{l.root, set}
-	reader := l.cache.reader(key, l.readFile, l.limit)
+	done := false
+	defer func() {
+		// Nothing has verified the reader of a check that panics.
+		if !done {
+			l.cache.drop(key)
+		}
+		l.cache.release(l.limit)
+	}()
+	reader := l.cache.reader(key, f, l.call, l.readFile, l.limit)
 	agreed := reader.agree(f, f.Pkg)
 	findings := check(f, reader.FileReader)
-	if agreed && reader.agreeOnNew() {
+	added := reader.agreeOnNew()
+	// The new files can lead to ones that the reader already had.
+	done = agreed && added.agreed && (set != allFiles || l.cache.fresh(key, reader, added.trees...))
+	if done {
 		return findings
 	}
-	// The check may have used a tree that has the package of another label. Run it
-	// again with a reader of its own, and start again for the next file.
-	delete(l.cache.readers, key)
+	// The check may have used a tree of an older content, or one that has the
+	// package of another label. Run it again, and start again for the next file.
+	l.cache.drop(key)
+	return l.uncached(f, set, check)
+}
+
+// uncached runs check on f with a reader of its own.
+func (l *loads) uncached(f *build.File, set fileSet, check multiFileCheck) []*warn.LinterFinding {
 	return check(f, warn.NewFileReader(func(name string) ([]byte, error) {
 		return set.read(name, l.readFile)
 	}))
 }
 
-// loadCache keeps the parsed loaded files of a run. Many files load the same
+// loadCache keeps the parsed loaded files of a driver, from one call to the next:
+// an editor makes a call for each change of a buffer. Many files load the same
 // ones. No check changes a loaded file; TestLoadedTreesStayUnchanged watches that.
+//
+// A tree from an earlier call is used again only if its file still has the content
+// that was parsed. So a call reads again, once, each kept file that the linted
+// file can reach, through its own reader. That sees changes on disk, and whatever
+// else the reader returns instead of the disk.
 type loadCache struct {
+	mu       sync.Mutex // held by the check that uses the cache
 	readers  map[readerKey]*sharedReader
+	run      *loadRun                     // of the check that runs now
 	readFile func(string) ([]byte, error) // of the file that is linted now
 	size     int64                        // about the memory of the readers
 }
@@ -78,6 +113,33 @@ type readerKey struct {
 
 func newLoadCache() *loadCache {
 	return &loadCache{readers: make(map[readerKey]*sharedReader)}
+}
+
+// loadRun is what one call of the driver has seen of the files.
+type loadRun struct {
+	id   uint64
+	seen map[loadedName]stamp
+}
+
+var loadRuns atomic.Uint64
+
+func newLoadRun() *loadRun {
+	return &loadRun{id: loadRuns.Add(1), seen: make(map[loadedName]stamp)}
+}
+
+type loadedName struct{ root, name string }
+
+// stamp tells whether a file reads as it did before.
+type stamp struct {
+	sum    [sha256.Size]byte
+	failed bool // it cannot be read, for example because it does not exist
+}
+
+func stampOf(data []byte, err error) stamp {
+	if err != nil {
+		return stamp{failed: true}
+	}
+	return stamp{sum: sha256.Sum256(data)}
 }
 
 const (
@@ -98,28 +160,53 @@ type sharedReader struct {
 	cache    *loadCache
 	packages map[string]string // by path, for each label seen
 	added    []string          // the files parsed since the last agreeOnNew
+	sources  map[string]stamp  // of each file that the reader asked for
+	only     uint64            // the run that read all the sources, or 0 if several did
+	parsed   int               // counts the reads of the sources
+	walker   uint64            // the run that walked last, and what it saw
+	walkedAt int
+	walked   map[string]bool
+	size     int64 // its part of the size of the cache
 }
 
-// reader returns the reader for key. A warn.FileReader cannot forget a single
-// file, so a cache over the limit starts again. Files are linted directory by
-// directory, so the files that the next ones load are soon back. One check can
-// exceed the limit by the files that it loads itself.
-func (c *loadCache) reader(key readerKey, readFile func(string) ([]byte, error), limit int64) *sharedReader {
-	c.readFile = readFile
+func (r *sharedReader) grow(n int64) {
+	r.size += n
+	r.cache.size += n
+}
+
+// reader returns the reader for the check of f. A warn.FileReader cannot forget a
+// single file, so it starts again if a file that f can reach changed, and a cache
+// over the limit starts again as a whole. Files are linted directory by directory,
+// so the files that the next ones load are soon back. One check can exceed the
+// limit by the files that it loads itself.
+func (c *loadCache) reader(key readerKey, f *build.File, run *loadRun, readFile func(string) ([]byte, error), limit int64) *sharedReader {
+	c.run, c.readFile = run, readFile
 	if c.size >= limit {
-		clear(c.readers)
-		c.size = 0
+		c.reset()
 	}
 	if r := c.readers[key]; r != nil {
-		return r
+		if c.fresh(key, r, f) {
+			return r
+		}
+		c.drop(key)
 	}
-	r := &sharedReader{cache: c, packages: make(map[string]string)}
+	r := &sharedReader{cache: c, packages: make(map[string]string), sources: make(map[string]stamp), only: run.id}
 	r.FileReader = warn.NewFileReader(func(name string) ([]byte, error) {
-		data, err := key.set.read(name, c.readFile)
-		c.size += entryBytes
+		data, err := key.set.read(name, func(name string) ([]byte, error) {
+			stats.reads.Add(1)
+			data, err := c.readFile(name)
+			r.sources[name] = stampOf(data, err)
+			r.parsed++
+			if r.only != c.run.id {
+				r.only = 0
+			}
+			c.run.seen[loadedName{key.root, name}] = r.sources[name]
+			return data, err
+		})
+		r.grow(entryBytes)
 		if err == nil {
 			stats.loads.Add(1)
-			c.size += int64(len(data)) * treeBytesPerSourceByte
+			r.grow(int64(len(data)) * treeBytesPerSourceByte)
 			r.added = append(r.added, name)
 		}
 		return data, err
@@ -128,46 +215,134 @@ func (c *loadCache) reader(key readerKey, readFile func(string) ([]byte, error),
 	return r
 }
 
+// fresh reports whether each tree that r holds and that the loads of from lead to
+// is the file as this run reads it. The checks follow only load statements, and
+// only the checks that see all files follow those of a loaded file.
+//
+// It reads no file that r does not hold: the checks open files as they need them.
+func (c *loadCache) fresh(key readerKey, r *sharedReader, from ...*build.File) bool {
+	if r.only == c.run.id {
+		return true
+	}
+	// Many linted files of a run lead to the same files.
+	if r.walker != c.run.id || r.walkedAt != r.parsed {
+		r.walker, r.walkedAt, r.walked = c.run.id, r.parsed, make(map[string]bool)
+	}
+	trees := slices.Clone(from)
+	for i := 0; i < len(trees); i++ {
+		for _, label := range loadedLabels(trees[i], trees[i].Pkg) {
+			path := labelPath(label)
+			was, held := r.sources[path]
+			if !held || r.walked[path] {
+				continue
+			}
+			if !c.unchanged(key.root, path, was) {
+				return false
+			}
+			r.walked[path] = true
+			if tree := r.GetFile(label.Package, label.Target); tree != nil && key.set == allFiles {
+				trees = append(trees, tree)
+			}
+		}
+	}
+	return true
+}
+
+// unchanged reports whether the file at path still reads as was. A run reads a
+// file once, however many rules and linted files ask.
+func (c *loadCache) unchanged(root, path string, was stamp) bool {
+	key := loadedName{root, path}
+	now, ok := c.run.seen[key]
+	if !ok {
+		stats.reads.Add(1)
+		now = stampOf(c.readFile(path))
+		c.run.seen[key] = now
+	}
+	return now == was
+}
+
+func (c *loadCache) drop(key readerKey) {
+	if r := c.readers[key]; r != nil {
+		c.size -= r.size
+		delete(c.readers, key)
+	}
+}
+
+func (c *loadCache) reset() {
+	clear(c.readers)
+	c.size = 0
+}
+
+// release ends a check. The reader of the file belongs to one call of the driver,
+// so the cache must not hold on to it.
+func (c *loadCache) release(limit int64) {
+	if limit <= 0 {
+		c.reset()
+	}
+	c.run, c.readFile = nil, nil
+	c.mu.Unlock()
+}
+
 // agree reports whether the labels that f loads, as a file of pkg, give each path
 // the package that the labels before them gave it.
 func (r *sharedReader) agree(f *build.File, pkg string) bool {
-	for _, stmt := range f.Stmt {
-		load, ok := stmt.(*build.LoadStmt)
-		if !ok || load.Module == nil {
-			continue
-		}
-		// The checks read the same labels: see labels.ParseRelative in warn.
-		label := labels.ParseRelative(load.Module.Value, pkg)
-		if label.Repository != "" || label.Target == "" {
-			continue
-		}
-		path := label.Target
-		if label.Package != "" {
-			path = label.Package + "/" + label.Target
-		}
+	for _, label := range loadedLabels(f, pkg) {
+		path := labelPath(label)
 		before, known := r.packages[path]
 		if known && before != label.Package {
 			return false
 		}
 		if !known {
 			r.packages[path] = label.Package
-			r.cache.size += entryBytes
+			r.grow(entryBytes)
 		}
 	}
 	return true
 }
 
-// agreeOnNew is agree for the files that were parsed since the last call.
-func (r *sharedReader) agreeOnNew() bool {
-	added := r.added
-	r.added = nil
-	for _, path := range added {
-		// Without a package, the label is the path. The reader has the file.
-		if tree := r.GetFile("", path); tree != nil && !r.agree(tree, tree.Pkg) {
-			return false
+// loadedLabels returns the labels of the files that the checks read for the loads
+// of f, as a file of pkg: see labels.ParseRelative in warn.
+func loadedLabels(f *build.File, pkg string) []labels.Label {
+	var found []labels.Label
+	for _, stmt := range f.Stmt {
+		load, ok := stmt.(*build.LoadStmt)
+		if !ok || load.Module == nil {
+			continue
+		}
+		label := labels.ParseRelative(load.Module.Value, pkg)
+		if label.Repository == "" && label.Target != "" {
+			found = append(found, label)
 		}
 	}
-	return true
+	return found
+}
+
+// labelPath is the path that a warn.FileReader reads for label.
+func labelPath(label labels.Label) string {
+	if label.Package == "" {
+		return label.Target
+	}
+	return label.Package + "/" + label.Target
+}
+
+// newFiles are the files that a check added to a reader.
+type newFiles struct {
+	trees  []*build.File
+	agreed bool // see sharedReader.agree
+}
+
+// agreeOnNew is agree for the files that were parsed since the last call.
+func (r *sharedReader) agreeOnNew() newFiles {
+	found := newFiles{agreed: true}
+	for _, path := range r.added {
+		// Without a package, the label is the path. The reader has the file.
+		if tree := r.GetFile("", path); tree != nil {
+			found.trees = append(found.trees, tree)
+			found.agreed = found.agreed && r.agree(tree, tree.Pkg)
+		}
+	}
+	r.added = nil
+	return found
 }
 
 // read reads the file, or returns an error if it is not in the set.

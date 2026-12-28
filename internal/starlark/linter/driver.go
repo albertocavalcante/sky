@@ -26,12 +26,14 @@ type Driver struct {
 	CaptureSources bool
 	// ExcludeDirectories names additional directories skipped during recursive discovery.
 	ExcludeDirectories []string
-	// LoadCacheBytes is about how much memory a run may use to keep parsed loaded
-	// files, so that the next file that loads them does not parse them again.
+	// LoadCacheBytes is about how much memory the driver may use to keep parsed
+	// loaded files, so that the next file or call that loads them does not parse
+	// them again.
 	// 0 turns this off. The findings are the same.
 	LoadCacheBytes int64
 	registry       *Registry
 	classifier     classifier.Classifier
+	kept           keptValues // see Kept
 }
 
 // DefaultLoadCacheBytes is the LoadCacheBytes of a new driver. On four large
@@ -168,7 +170,7 @@ func (d *Driver) newOperation() *operation {
 		rulesErr:       err,
 		locator:        newWorkspaceLocator(),
 		loadCacheBytes: d.LoadCacheBytes,
-		shared:         make(map[reflect.Type]any),
+		shared:         map[reflect.Type]any{reflect.TypeFor[*keptValues](): &d.kept},
 	}
 }
 

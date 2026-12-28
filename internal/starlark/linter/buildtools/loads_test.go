@@ -23,7 +23,7 @@ const (
 
 // readingWith gives a check its own reader of loaded files.
 func readingWith(readFile func(string) ([]byte, error)) *loads {
-	return &loads{readFile: readFile, cache: newLoadCache()}
+	return &loads{readFile: readFile, cache: newLoadCache(), call: newLoadRun()}
 }
 
 // writeWorkspace writes files into a new Bazel workspace.
@@ -167,7 +167,7 @@ func TestLoadCacheKeepsPackagesApart(t *testing.T) {
 }
 
 // An editor keeps its driver and lints a buffer again after another file changed.
-func TestLoadCacheDoesNotOutliveACall(t *testing.T) {
+func TestLoadCacheSeesChangesBetweenCalls(t *testing.T) {
 	root := writeWorkspace(t, sharedHelper(1, currentHelper))
 	path := filepath.Join(root, "p0", "BUILD")
 	content, err := os.ReadFile(path)
@@ -209,7 +209,7 @@ func TestLoadedTreesStayUnchanged(t *testing.T) {
 	}
 	const main = "load(\"//tools/internal:helper.bzl\", \"helper\", \"my_rule\", \"outer\")\n\ndef macro():\n    outer(\"x\")\n    cc_library(name = \"y\")\n\nhelper(\"x\")\nmy_rule(\"z\")\n"
 
-	shared := &loads{readFile: readFile, root: "r", cache: newLoadCache(), limit: linter.DefaultLoadCacheBytes}
+	shared := &loads{readFile: readFile, root: "r", cache: newLoadCache(), call: newLoadRun(), limit: linter.DefaultLoadCacheBytes}
 	for _, name := range slices.Sorted(maps.Keys(warn.MultiFileWarningMap)) {
 		for _, path := range []string{"p/BUILD", "p/defs.bzl"} {
 			f, err := build.Parse(path, []byte(main))
@@ -222,6 +222,8 @@ func TestLoadedTreesStayUnchanged(t *testing.T) {
 	}
 
 	seen := 0
+	// A tree that no check read is parsed now, outside a check.
+	shared.cache.readFile, shared.cache.run = readFile, shared.call
 	for key, reader := range shared.cache.readers {
 		for name, content := range files {
 			before := stats.loads.Load()
@@ -250,7 +252,7 @@ func TestLoadCacheStaysNearItsLimit(t *testing.T) {
 	readFile := func(string) ([]byte, error) { return make([]byte, fileBytes), nil }
 	c := newLoadCache()
 	for i := range 1000 {
-		r := c.reader(readerKey{"r", allFiles}, readFile, limit)
+		r := c.reader(readerKey{"r", allFiles}, &build.File{}, newLoadRun(), readFile, limit)
 		r.GetFile("p", fmt.Sprint(i, ".bzl"))
 		if most := int64(limit + fileBytes*treeBytesPerSourceByte + entryBytes); c.size > most {
 			t.Fatalf("after %d files the cache has about %d bytes, want at most %d", i+1, c.size, most)
