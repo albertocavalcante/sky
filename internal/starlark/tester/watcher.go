@@ -69,7 +69,8 @@ type Watcher struct {
 	gone map[string]bool
 
 	// parsed remembers the load() modules of each file as it was when read, so
-	// that tests which share a library do not each parse it.
+	// that tests which share a library do not each parse it. The paths are spelled
+	// as in dependencies, which is how changes are reported.
 	parsed map[string]parsedLoads
 
 	// polled holds the last observed state of each dependency. Paths are
@@ -325,7 +326,7 @@ func (w *Watcher) trackModules(modules []string, file, real, testFile string, pa
 			src, _, err := readModule(realTarget, within)
 			return src, err
 		}
-		if deps, err := w.loadsOf(realTarget, read); err == nil {
+		if deps, err := w.loadsOf(target, read); err == nil {
 			w.trackModules(deps, target, realTarget, testFile, paths, visited)
 		}
 	}
@@ -583,17 +584,14 @@ func (w *Watcher) run() {
 	defer w.workers.Done()
 	ticker := time.NewTicker(w.pollInterval)
 	defer ticker.Stop()
-	var nextScan time.Time
+	var scan scanner
 	for {
 		select {
 		case <-w.done:
 			return
 		case <-ticker.C:
 			w.poll()
-			if start := time.Now(); !start.Before(nextScan) {
-				w.discoverNewTests()
-				nextScan = time.Now().Add(scanPause(time.Since(start)))
-			}
+			scan.tick(time.Now, w.discoverNewTests)
 			w.rearmTests(false)
 		case <-w.wake:
 			pending, overflow := w.takePending()
@@ -616,9 +614,26 @@ func (w *Watcher) run() {
 	}
 }
 
+// scanner spaces out the scans for new tests of an idle watcher.
+type scanner struct {
+	next time.Time
+}
+
+// tick calls scan unless it is too early for another one.
+func (s *scanner) tick(now func() time.Time, scan func()) {
+	start := now()
+	if start.Before(s.next) {
+		return
+	}
+	scan()
+	end := now()
+	s.next = end.Add(scanPause(end.Sub(start)))
+}
+
 // scanPause returns how long to wait after a scan for new tests that took the
-// given time. It keeps an idle watcher below about 2% of one core in a large
-// tree. New tests beside existing ones are found by events, without this delay.
+// given time. Scans then take about 2% of the time, or more if one takes longer
+// than 200 ms. New tests beside existing ones are found by events, without this
+// delay.
 func scanPause(took time.Duration) time.Duration {
 	return min(50*took, 10*time.Second)
 }

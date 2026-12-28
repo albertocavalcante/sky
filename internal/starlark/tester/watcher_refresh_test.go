@@ -44,6 +44,19 @@ func TestWatcher_LoadsOfReadsAFileOncePerVersion(t *testing.T) {
 		}
 	}
 
+	// A change during the read must not be hidden by it.
+	write("load('c.star', 'C')\n")
+	if got, err := w.loadsOf(path, func() ([]byte, error) {
+		src, err := os.ReadFile(path)
+		write("load('changed.star', 'C')\n")
+		return src, err
+	}); err != nil || !slices.Equal(got, []string{"c.star"}) {
+		t.Fatalf("loads %v, error %v", got, err)
+	}
+	if got, err := loads(); err != nil || !slices.Equal(got, []string{"changed.star"}) {
+		t.Errorf("after a change during the read: loads %v, error %v", got, err)
+	}
+
 	// Neither a syntax error nor a missing file may leave old loads behind.
 	write("load(\n")
 	if got, err := loads(); err == nil {
@@ -60,7 +73,17 @@ func TestWatcher_LoadsOfReadsAFileOncePerVersion(t *testing.T) {
 // A file that is reported as changed is read again, even if its size and its
 // times look the same as before, as they can on a file system with coarse times.
 func TestWatcher_RefreshReadsChangedFile(t *testing.T) {
-	dir := t.TempDir()
+	t.Run("plain", func(t *testing.T) { testRefreshReadsChangedFile(t, t.TempDir()) })
+	t.Run("below a symlink", func(t *testing.T) {
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(t.TempDir(), link); err != nil {
+			t.Skip("no symlinks:", err)
+		}
+		testRefreshReadsChangedFile(t, link)
+	})
+}
+
+func testRefreshReadsChangedFile(t *testing.T, dir string) {
 	write := func(name, text string) string {
 		t.Helper()
 		path := filepath.Join(dir, name)
@@ -93,6 +116,28 @@ func TestWatcher_RefreshReadsChangedFile(t *testing.T) {
 	}
 	if got := w.collectAffected(a); len(got) != 0 {
 		t.Errorf("tests affected by the old load = %v, want none", got)
+	}
+}
+
+func TestScannerWaitsBetweenScans(t *testing.T) {
+	now := time.Unix(0, 0)
+	scans := 0
+	var s scanner
+	tick := func() {
+		s.tick(func() time.Time { return now }, func() {
+			scans++
+			now = now.Add(100 * time.Millisecond) // so the next one waits 5 seconds
+		})
+	}
+	tick()
+	for _, step := range []struct {
+		after time.Duration
+		want  int
+	}{{0, 1}, {4 * time.Second, 1}, {time.Second, 2}, {time.Second, 2}, {4 * time.Second, 3}} {
+		now = now.Add(step.after)
+		if tick(); scans != step.want {
+			t.Errorf("at %v: %d scans, want %d", now.Sub(time.Unix(0, 0)), scans, step.want)
+		}
 	}
 }
 
