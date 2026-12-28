@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -397,7 +396,7 @@ func (s *Server) knownRenameImporters(ctx context.Context, path, name string) []
 		}
 		content, ok := docs[p]
 		if !ok {
-			data, err := os.ReadFile(p)
+			data, err := filekind.ReadRegularFile(p) // a pipe would block
 			if err != nil {
 				continue
 			}

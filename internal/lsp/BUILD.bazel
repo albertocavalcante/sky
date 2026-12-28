@@ -137,6 +137,7 @@ go_test(
         "rename_safety_test.go",
         "rename_scope_test.go",
         "rename_test.go",
+        "rename_unix_test.go",
         "rename_workspace_proof_test.go",
         "request_bench_test.go",
         "review2_test.go",
