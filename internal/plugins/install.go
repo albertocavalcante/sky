@@ -172,10 +172,7 @@ func openRegularFile(path string) (*os.File, error) {
 // the lock is held, so the binary and the catalog are always replaced together.
 func (s *Store) commitInstall(ctx context.Context, tmpName string, plugin Plugin) error {
 	dest := plugin.Path
-	return s.withWriteLock(func() error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	return s.withWriteLockContext(ctx, func() error {
 		plugins, err := s.loadPluginsNL()
 		if err != nil {
 			return err
@@ -220,15 +217,17 @@ func (s *Store) commitInstall(ctx context.Context, tmpName string, plugin Plugin
 }
 
 // abandonedAfter is how long a staged file must be unchanged before another
-// install may delete it. A running download fails long before that, because it
-// gives up after downloadIdleTimeout without data.
+// install may delete it. A download gives up after downloadIdleTimeout without
+// data, so only an install that was suspended can lose its file. That install
+// then fails before it changes anything.
 const abandonedAfter = time.Hour
 
 // stagedNameRe matches the names that installs give their staged files.
 var stagedNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*-tmp-[0-9]+$`)
 
 // removeAbandoned deletes staged files that a killed install left behind. A
-// plugin may have such a name itself, so installed binaries are kept. It is
+// plugin may have such a name itself, so installed binaries are kept: those in
+// the catalog, and executable files in case the catalog was lost. It is
 // best effort: a leftover must not fail this install. The caller holds the
 // write lock.
 func (s *Store) removeAbandoned(installed []Plugin, staged string) {
@@ -244,7 +243,11 @@ func (s *Store) removeAbandoned(installed []Plugin, staged string) {
 		if keep[entry.Name()] || !entry.Type().IsRegular() || !stagedNameRe.MatchString(entry.Name()) {
 			continue
 		}
-		if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > abandonedAfter {
+		info, err := entry.Info()
+		if err != nil || info.Mode().Perm()&0o111 != 0 {
+			continue
+		}
+		if time.Since(info.ModTime()) > abandonedAfter {
 			_ = os.Remove(filepath.Join(s.PluginsDir(), entry.Name()))
 		}
 	}

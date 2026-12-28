@@ -41,7 +41,8 @@ var coreCommands = map[string]string{
 	"ci":    "sky-ci",
 }
 
-// exitInterrupted is what shells report for a command that Ctrl-C ended.
+// exitInterrupted is the status after Ctrl-C or a request to terminate. Shells
+// report the same for a command that Ctrl-C ended.
 const exitInterrupted = 130
 
 func main() {

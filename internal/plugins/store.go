@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,6 +101,28 @@ func (s *Store) withWriteLock(fn func() error) error {
 
 	return fn()
 }
+
+// withWriteLockContext is withWriteLock for a caller that can be cancelled while
+// it waits for the lock. fn does not run if ctx is cancelled first.
+func (s *Store) withWriteLockContext(ctx context.Context, fn func() error) error {
+	if err := s.Ensure(); err != nil {
+		return err
+	}
+
+	fileLock := flock.New(s.LockFile())
+	if _, err := fileLock.TryLockContext(ctx, lockRetryDelay); err != nil {
+		return fmt.Errorf("acquire write lock: %w", err)
+	}
+	defer func() { _ = fileLock.Unlock() }()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return fn()
+}
+
+// lockRetryDelay is how often withWriteLockContext tries to take the lock.
+const lockRetryDelay = 25 * time.Millisecond
 
 // withReadLock executes the provided function while holding a shared read lock
 // on the store. It ensures the store's root directory exists before acquiring the lock.

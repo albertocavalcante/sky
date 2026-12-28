@@ -1026,11 +1026,13 @@ func TestInstall_RemovesAbandonedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	put := func(name string, age time.Duration) string {
+	put := func(name string, mode os.FileMode, age time.Duration) string {
 		t.Helper()
 		path := filepath.Join(s.PluginsDir(), name)
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			writeTestFile(t, path, "x")
+			if err := os.WriteFile(path, []byte("x"), mode); err != nil {
+				t.Fatal(err)
+			}
 		}
 		then := time.Now().Add(-age)
 		if err := os.Chtimes(path, then, then); err != nil {
@@ -1039,12 +1041,16 @@ func TestInstall_RemovesAbandonedFiles(t *testing.T) {
 		return path
 	}
 	old := 2 * abandonedAfter
-	abandoned := []string{put("foo-tmp-123", old), put("a-b-tmp-9", old)}
+	abandoned := []string{put("foo-tmp-123", 0o600, old), put("a-b-tmp-9", 0o600, old)}
 	kept := []string{
-		put(filepath.Base(installed.Path), old),
-		put("foo-tmp-456", abandonedAfter/2), // may still be downloading
-		put("foo-bak-123", old),              // may be the only copy of a plugin
-		put("notes-tmp-x", old),
+		put(filepath.Base(installed.Path), 0o755, old),
+		put("foo-tmp-456", 0o600, abandonedAfter/2), // may still be downloading
+		put("foo-bak-123", 0o600, old),              // may be the only copy of a plugin
+		put("notes-tmp-x", 0o600, old),
+	}
+	if runtime.GOOS != "windows" {
+		// Windows has no executable bit; there, installed programs end in .exe.
+		kept = append(kept, put("lost-tmp-1", 0o755, old)) // installed, but missing from the catalog
 	}
 
 	if _, err := s.InstallFromPath(t.Context(), "bar", bin, "1", TypeExecutable); err != nil {
@@ -1059,5 +1065,25 @@ func TestInstall_RemovesAbandonedFiles(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Errorf("%s was removed: %v", filepath.Base(path), err)
 		}
+	}
+}
+
+func TestCommitInstall_CancelledWhileWaitingForLock(t *testing.T) {
+	s := NewStore(filepath.Join(t.TempDir(), "root"))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	err := s.withWriteLock(func() error {
+		go func() {
+			done <- s.commitInstall(ctx, "unused", Plugin{Name: "foo", Path: s.PluginPath("foo", TypeExecutable)})
+		}()
+		cancel()
+		// commitInstall must return although the lock is still held.
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("error = %v, want context.Canceled", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

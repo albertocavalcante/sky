@@ -97,7 +97,7 @@ Sky is a pre-release: commands, flags and output can still change.
   labels Starlark examples as Starlark so readers get the right highlighting.
 
 - **sky plugin install** deletes its partial file when you press Ctrl-C. It also deletes
-  files left behind more than an hour ago by an install that was killed.
+  partial files left more than an hour ago by an install that was killed.
 
 - **sky plugin** saves its plugin and marketplace lists, and plugins installed from a URL,
   to disk before putting them in place. If a list is empty or damaged, the error names the
