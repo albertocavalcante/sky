@@ -119,9 +119,10 @@ func (c *Checker) checkParsedFile(absFile string, kind filekind.Kind, file *synt
 			continue
 
 		case loadExternal:
-			// Rules C3 and C1 apply only to apparent single-@ repo names when
-			// MODULE.bazel is present at the repository root.
-			if repo.mod != nil && repo.mod.present && !res.label.Canonical && !res.label.Main && res.label.Repo != "" {
+			// Rules C3 and C1 apply only to apparent single-@ repo names in
+			// Bzlmod-evaluated files (not WORKSPACE/WORKSPACE.bazel, which
+			// define their own repository names independently of MODULE.bazel).
+			if kind != filekind.KindWORKSPACE && repo.mod != nil && repo.mod.present && !res.label.Canonical && !res.label.Main && res.label.Repo != "" {
 				if alias, mismatched := repo.mod.renamedTarget(res.label.Repo); mismatched {
 					diags = append(diags, checker.Diagnostic{
 						Pos:      modStart,

@@ -555,3 +555,36 @@ func TestOverlayAndConcurrencyAndBOM(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestBzlmodRepoNameMismatch_SkipsWorkspace(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel": `module(name = "rules_go", version = "0.66.0")
+bazel_dep(name = "bazel_features", version = "1.0.0", repo_name = "io_bazel_rules_go_bazel_features")
+`,
+		"WORKSPACE": `load("@bazel_features//:deps.bzl", "bazel_features_deps")
+`,
+		"BUILD.bazel": `load("@bazel_features//:deps.bzl", "bazel_features_deps")
+`,
+	})
+
+	c := New(Options{})
+	wsPath := filepath.Join(root, "WORKSPACE")
+	wsSrc, err := os.ReadFile(wsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diags := c.CheckFile(wsPath, wsSrc); len(diags) != 0 {
+		t.Fatalf("WORKSPACE should not trigger %s, got %+v", CodeBzlmodRepoNameMismatch, diags)
+	}
+
+	buildPath := filepath.Join(root, "BUILD.bazel")
+	buildSrc, err := os.ReadFile(buildPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diags := c.CheckFile(buildPath, buildSrc)
+	if len(diags) != 1 || diags[0].Code != CodeBzlmodRepoNameMismatch {
+		t.Fatalf("BUILD.bazel expected single %s, got %+v", CodeBzlmodRepoNameMismatch, diags)
+	}
+}
