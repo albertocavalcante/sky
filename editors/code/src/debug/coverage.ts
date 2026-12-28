@@ -66,6 +66,13 @@ function inside(root: string, candidate: string): boolean {
 }
 
 export class CoverageRun {
+  private readonly changes = new Set<string>();
+  private readonly paths = new Set<string>();
+
+  changed(uri: vscode.Uri): void {
+    this.changes.add(uri.fsPath);
+  }
+
   private readonly sources: (() => boolean)[] = [];
   private readonly files = new Map<string, Map<number, number>>();
 
@@ -143,6 +150,8 @@ export class CoverageRun {
         if (!inside(root, actual)) {
           continue;
         }
+        this.paths.add(candidate);
+        this.paths.add(actual);
         const lines = pending.get(actual) ?? new Map<number, number>();
         for (const [line, hits] of Object.entries(file.lines)) {
           const number = Number(line);
@@ -168,8 +177,16 @@ export class CoverageRun {
 
   publish(run: vscode.TestRun): void {
     // Files can share hits. Discard the aggregate if one of its inputs changed.
-    if (!this.sources.every((current) => current())) {
-      run.appendOutput("Coverage unavailable because a test file changed. Run again.\r\n");
+    for (const document of vscode.workspace.textDocuments) {
+      if (document.isDirty) {
+        this.changed(document.uri);
+      }
+    }
+    if (
+      [...this.changes].some((file) => this.paths.has(file)) ||
+      !this.sources.every((current) => current())
+    ) {
+      run.appendOutput("Coverage unavailable because a source file changed. Run again.\r\n");
       return;
     }
     for (const [file, lines] of this.files) {

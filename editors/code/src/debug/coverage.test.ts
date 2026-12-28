@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 
 vi.mock("vscode", () => ({
   ["Uri"]: { file: (fsPath: string): object => ({ fsPath }) },
-  workspace: { getWorkspaceFolder: (): undefined => undefined },
+  workspace: { textDocuments: [], getWorkspaceFolder: (): undefined => undefined },
   ["TestCoverageCount"]: class {
     constructor(
       public covered: number,
@@ -123,6 +123,24 @@ describe("coverage", () => {
     const addCoverage = vi.fn();
     coverage.publish({ addCoverage } as unknown as vscode.TestRun);
     expect(addCoverage).not.toHaveBeenCalled();
+  });
+
+  it("drops hits for a loaded module edited during a run", async () => {
+    const { root, uri } = await fixture();
+    const library = path.join(root, "library.bzl");
+    await fs.writeFile(library, "x = 1");
+    const coverage = new CoverageRun();
+    await coverage.collect(
+      uri,
+      root,
+      writer(profile([{ path: "library.bzl", lines: { ["1"]: 2 } }]), []),
+      () => true
+    );
+    coverage.changed(vscode.Uri.file(library));
+    const run = { addCoverage: vi.fn(), appendOutput: vi.fn() };
+    coverage.publish(run as unknown as vscode.TestRun);
+    expect(run.addCoverage).not.toHaveBeenCalled();
+    expect(run.appendOutput).toHaveBeenCalledOnce();
   });
 
   it("does not publish aggregate hits after an earlier selection changes", async () => {

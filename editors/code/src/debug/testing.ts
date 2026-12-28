@@ -169,6 +169,15 @@ export function registerTests(ctx: ExtensionContext): void {
         token.onCancellationRequested(cancel),
         run.token.onCancellationRequested(cancel),
       ];
+      if (coverage) {
+        subscriptions.push(
+          vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
+            if (contentChanges.length > 0) {
+              coverage.changed(document.uri);
+            }
+          })
+        );
+      }
       try {
         const groups = new Map<vscode.TextDocument, vscode.TestItem[]>();
         const excluded = new Set(request.exclude);

@@ -148,6 +148,7 @@ describe("VS Code Testing", () => {
     vi.clearAllMocks();
     document.version++;
     execute.mockReset();
+    mocks.change.mockImplementation(() => ({ dispose: vi.fn() }));
     mocks.profile.mockImplementation(() => ({}));
     items.clear();
     document.isDirty = false;
