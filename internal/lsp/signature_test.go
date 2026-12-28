@@ -777,3 +777,11 @@ func TestSignatureHelpRetainsRepeatedAndUnknownSections(t *testing.T) {
 		}
 	}
 }
+
+func TestSignatureHelpPreservesNestedArgExample(t *testing.T) {
+	raw := "Summary.\n\nArgs:\n    x: Example:\n\n        if ok:\n            use(x)\n"
+	got := formatSignatureDoc(raw)
+	if !strings.Contains(got, "if ok:\n          use(x)") {
+		t.Errorf("nested example indentation lost:\n%s", got)
+	}
+}

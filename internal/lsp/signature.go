@@ -736,21 +736,43 @@ func defSignature(def *build.DefStmt) *builtins.Signature {
 // normalizing shared indentation and escaping Markdown.
 func formatSignatureDoc(raw string) string {
 	lines := strings.Split(docgen.CleanDocstring(raw), "\n")
-	inArgs := false
-	for i, line := range lines {
-		trimmed := strings.TrimLeft(line, " \t")
-		if trimmed != "" && trimmed == line {
-			switch trimmed {
-			case "Args:", "Arguments:", "Parameters:", "Keyword Args:", "Keyword Arguments:", "Other Parameters:", "Optional Args:":
-				inArgs = true
-			default:
-				inArgs = false
-			}
-		} else if inArgs && trimmed != "" {
-			// Four leading spaces after a blank line form a Markdown code
-			// block. Keep entries as prose while retaining their text.
-			lines[i] = "  " + trimmed
+	for i := 0; i < len(lines); i++ {
+		switch lines[i] {
+		case "Args:", "Arguments:", "Parameters:", "Keyword Args:", "Keyword Arguments:", "Other Parameters:", "Optional Args:":
+		default:
+			continue
 		}
+		end, indent := i+1, -1
+		for end < len(lines) {
+			line := lines[end]
+			trimmed := strings.TrimLeft(line, " \t")
+			if trimmed != "" {
+				if trimmed == line {
+					break
+				}
+				if n := len(line) - len(trimmed); indent < 0 || n < indent {
+					indent = n
+				}
+			}
+			end++
+		}
+		if indent > 0 {
+			for j := i + 1; j < end; j++ {
+				line := lines[j]
+				if strings.TrimSpace(line) == "" {
+					continue
+				}
+				content := line[indent:]
+				if strings.HasPrefix(content, " ") || strings.HasPrefix(content, "\t") {
+					lines[j] = "  " + content
+				} else if strings.Contains(content, ":") {
+					lines[j] = "- " + content
+				} else {
+					lines[j] = content
+				}
+			}
+		}
+		i = end - 1
 	}
 	return docgen.EscapeMarkdown(strings.Join(lines, "\n"))
 }
