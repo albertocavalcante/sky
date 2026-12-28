@@ -37,6 +37,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **skyls** inlay hints show `range` for a `range()` result instead of
   `list[int]`.
+- **sky fmt** no longer refuses `.bzl` and BUCK files whose calls pass several
+  arguments with numbers or operators that it respells, such as `.5` or `--2`.
 
 - **VS Code** runs tests selected from the same file together, so file-scoped
   fixtures are shared just as they are on the command line.

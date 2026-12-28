@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"hash/maphash"
 	"maps"
+	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -570,6 +572,9 @@ type argumentMemoKey struct {
 // permuted, and whether repeated ones may be missing. Then parentheses around a string
 // do not count.
 func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
+	if h.argumentOrder {
+		n = withoutParens(n)
+	}
 	if h.argumentMemo == nil {
 		return h.nodeUncached(n, at)
 	}
@@ -713,6 +718,41 @@ func (h programHasher) callForArgumentOrder(n *syntax.GreenNode, at place) uint6
 	return hash.Sum64()
 }
 
+// withoutParens returns the expression in the parentheses n, or else n. The tree
+// already says how operators group, and the printer adds parentheses, as in
+// -(-2). A tuple is another kind of node.
+func withoutParens(n *syntax.GreenNode) *syntax.GreenNode {
+	for n.Kind() == syntax.KindParenExpr {
+		var inner *syntax.GreenNode
+		count := 0
+		for child := range n.Children() {
+			if node, ok := child.Node(); ok {
+				inner = node
+				count++
+			}
+		}
+		if count != 1 {
+			break
+		}
+		n = inner
+	}
+	return n
+}
+
+// numberValue returns one spelling for the value of a number, or text if it has
+// no value that can be read.
+func numberValue(kind syntax.Kind, text string) string {
+	if kind == syntax.KindInteger {
+		// Base 0 reads 0x, 0o, 0b and the old octal form 0755.
+		if value, ok := new(big.Int).SetString(text, 0); ok {
+			return value.String()
+		}
+	} else if value, err := strconv.ParseFloat(text, 64); err == nil {
+		return strconv.FormatFloat(value, 'g', -1, 64)
+	}
+	return text
+}
+
 // countCommentsAround counts the comments of the parentheses n around literal.
 func (h programHasher) countCommentsAround(literal, n *syntax.GreenNode) {
 	for n != literal {
@@ -744,6 +784,12 @@ func (h programHasher) token(t *syntax.Token, isDocstring bool) (uint64, bool) {
 	}
 	text := t.Text()
 	switch t.Kind() {
+	case syntax.KindInteger, syntax.KindFloat:
+		// The argument-order guard compares values: the printer writes .5 as
+		// 0.5 and 0755 as 0o755.
+		if h.argumentOrder {
+			text = numberValue(t.Kind(), text)
+		}
 	case syntax.KindNewline, syntax.KindIndent, syntax.KindDedent, syntax.KindEOF, syntax.KindSemi, syntax.KindComma:
 		return 0, false
 	case syntax.KindString, syntax.KindBytes:
