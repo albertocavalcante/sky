@@ -16,7 +16,7 @@ go_library(
         "//internal/skyconfig",
         "//internal/skyconfig/loader",
         "//internal/starlark/coverage",
-        "//internal/starlark/dialects/repository",
+        "//internal/starlark/testconfig",
         "//internal/starlark/tester",
         "//internal/version",
     ],

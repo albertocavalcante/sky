@@ -26,6 +26,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/coverage"
+	"github.com/albertocavalcante/sky/internal/starlark/testconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
 	"github.com/albertocavalcante/sky/internal/version"
 )
@@ -315,7 +316,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 	effectivePreludes := skyconfig.MergeTestFiles(configPath, cfg.Test.Prelude, preludeFlags)
 	effectiveStubs := skyconfig.MergeTestFiles(configPath, cfg.Test.Stubs, stubsFlags)
-	loads, err := loadOptions(cfg.Test.Repos, configDir, repoFlags)
+	loads, err := testconfig.ResolveLoadOptions(cfg.Test.Repos, configDir, repoFlags)
 	if err != nil {
 		cli.Writef(stderr, "skytest: %v\n", err)
 		return exitError

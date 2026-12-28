@@ -1159,6 +1159,10 @@ func (a *Adapter) ensureStatementLines(serverPath string) ([]int, error) {
 		a.mu.Unlock()
 		return lines, nil
 	}
+	if a.launch.UseTestConfig {
+		a.mu.Unlock()
+		return nil, errors.New("waiting for configured test source")
+	}
 	if a.launch.awaitPreludeCompilation(serverPath) {
 		a.mu.Unlock()
 		return nil, errors.New("waiting for test preludes")

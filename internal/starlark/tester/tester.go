@@ -415,7 +415,10 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	// Build predeclared with assert module
 	basePredeclared := r.buildPredeclared()
 	r.paths = newLoadPaths(r.opts.Loads, filename)
-	r.load = r.newModuleLoader(r.paths, basePredeclared)
+	r.load = newModuleLoader(r.paths, func(*starlark.Thread) string { return r.importer }, func(thread *starlark.Thread, path string, src []byte) (starlark.StringDict, error) {
+		globals, err := r.execModule(thread, path, src, basePredeclared)
+		return globals, r.stubs.Take(err)
+	})
 	if err := r.loadStubs(basePredeclared); err != nil {
 		return nil, err
 	}
