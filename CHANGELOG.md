@@ -32,6 +32,19 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **skyls** uses about 10% less CPU while you type, for about 10 MB more memory,
   unless you set `GOGC` or `GOMEMLIMIT`.
+- **skyls** does less work after each edit when several Bazel files are open. It
+  checks the other files only for what the edit can change.
+- **skytest** compiles a library once per run, not once for each test file that
+  loads it.
+- **`skytest --coverage`** gets faster with more workers (`-j`), not slower.
+- **`skytest --watch`** starts tests sooner after an edit of a helper that many
+  tests load. In a large project, a test in a new directory can take about 10
+  seconds to be noticed.
+
+### Fixed
+
+- **skyrepl:** a `load()` that failed works once you fix the file, without a
+  restart. Ctrl-C at the prompt no longer cancels the next command.
 
 ## v0.1.0-rc.3 (2026-12-28)
 
