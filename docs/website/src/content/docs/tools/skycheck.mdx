@@ -200,8 +200,8 @@ functions, and assignments to a variable with a type annotation. The types come 
 the file itself, as in the [hover of `skyls`](/sky/lsp/#types-on-hover). There is no
 warning if Sky cannot tell a type, for example that of a parameter or a loaded name.
 
-- **Conditions are not followed yet.** So Sky does not report anything about None, as
-  in `x.name if x else ""`. A warning about code that a check of a constant turns off,
+- **Conditions are not followed yet.** So Sky does not report operations on
+  None, as in `x.name if x else ""`. A warning about code that a check of a constant turns off,
   such as `if len(VERSION) == 3:`, can be wrong.
 - **A list or dict** has the type of the values that it starts with. If the file adds
   values of another type later, a warning about an element can be wrong. An annotation
