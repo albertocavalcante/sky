@@ -79,7 +79,7 @@ func TestVerifyCSTOutputKeepsOrder(t *testing.T) {
 }
 
 // A repeated string may be missing only from a list that is sorted by the name of its
-// argument, in a top-level call of a build file.
+// argument of a call in a build file, including list operands and select values.
 func TestVerifyCSTOutputRepeatedStrings(t *testing.T) {
 	for _, tc := range []struct {
 		name, before, after string
@@ -110,14 +110,24 @@ func TestVerifyCSTOutputRepeatedStrings(t *testing.T) {
 		{"tuple", "f(deps = (\"a\", \"a\"))\n", "f(deps = (\"a\",))\n", false},
 		{"list in a list", "f(deps = [[\"a\", \"a\"]])\n", "f(deps = [[\"a\"]])\n", false},
 		{"list in a dict", "f(deps = {\"k\": [\"a\", \"a\"]})\n", "f(deps = {\"k\": [\"a\"]})\n", false},
-		{"sum of lists", "f(deps = [\"a\", \"a\"] + v)\n", "f(deps = [\"a\"] + v)\n", false},
+		{"select value", `f(deps = select({"k": ["a", "a"]}))`, `f(deps = select({"k": ["a"]}))`, true},
+		{"select nested sum", `f(deps = v + select({"k": v + ["a", "a"]}))`, `f(deps = v + select({"k": v + ["a"]}))`, true},
+		{"select key", `f(deps = select({["a", "a"]: v}))`, `f(deps = select({["a"]: v}))`, false},
+		{"select second arg", `f(deps = select(v, {"k": ["a", "a"]}))`, `f(deps = select(v, {"k": ["a"]}))`, false},
+		{"other function", `f(deps = g({"k": ["a", "a"]}))`, `f(deps = g({"k": ["a"]}))`, false},
+		{"other operator", `f(deps = ["a", "a"] * 2)`, `f(deps = ["a"] * 2)`, false},
+		{"select flags", `f(copts = select({"k": ["a", "a"]}))`, `f(copts = select({"k": ["a"]}))`, false},
+		{"select comprehension", `f(deps = select({k: ["a", "a"] for k in keys}))`, `f(deps = select({k: ["a"] for k in keys}))`, false},
+		{"select lost item", `f(deps = select({"k": ["a", "b"]}))`, `f(deps = select({"k": ["a"]}))`, false},
+		{"changed label", `f(deps = ["//pkg/y:y"])`, `f(deps = ["//pkg/x"])`, false},
+		{"sum of lists", "f(deps = [\"a\", \"a\"] + v)\n", "f(deps = [\"a\"] + v)\n", true},
 		{"positional argument", "f([\"a\", \"a\"])\n", "f([\"a\"])\n", false},
 		{"variable", "deps = [\"a\", \"a\"]\n", "deps = [\"a\"]\n", false},
-		{"call in an argument", "f(deps = g(deps = [\"a\", \"a\"]))\n", "f(deps = g(deps = [\"a\"]))\n", false},
-		{"call in a list", "[f(deps = [\"a\", \"a\"]) for x in y]\n", "[f(deps = [\"a\"]) for x in y]\n", false},
-		{"assigned call", "x = f(deps = [\"a\", \"a\"])\n", "x = f(deps = [\"a\"])\n", false},
-		{"called result", "f(deps = [\"a\", \"a\"])()\n", "f(deps = [\"a\"])()\n", false},
-		{"call in a block", "if x:\n    f(deps = [\"a\", \"a\"])\n", "if x:\n    f(deps = [\"a\"])\n", false},
+		{"call in an argument", "f(deps = g(deps = [\"a\", \"a\"]))\n", "f(deps = g(deps = [\"a\"]))\n", true},
+		{"call in a list", "[f(deps = [\"a\", \"a\"]) for x in y]\n", "[f(deps = [\"a\"]) for x in y]\n", true},
+		{"assigned call", "x = f(deps = [\"a\", \"a\"])\n", "x = f(deps = [\"a\"])\n", true},
+		{"called result", "f(deps = [\"a\", \"a\"])()\n", "f(deps = [\"a\"])()\n", true},
+		{"call in a block", "if x:\n    f(deps = [\"a\", \"a\"])\n", "if x:\n    f(deps = [\"a\"])\n", true},
 	} {
 		for kind, sorts := range map[filekind.Kind]bool{
 			filekind.KindBUILD: true, filekind.KindMODULE: true, filekind.KindWORKSPACE: true,

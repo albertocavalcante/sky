@@ -89,10 +89,13 @@ func TestDialect(t *testing.T) {
 			if code != exitOK || stdout != want || !strings.HasPrefix(stderr, tc.note) || (tc.note == "") != (stderr == "") {
 				t.Errorf("code %d, stderr %q, got\n%swant\n%s", code, stderr, stdout, want)
 			}
-			// Only the default engine sorts this source, and only for Bazel.
-			_, stdout, _ = skyfmt("", append([]string{"--engine=compare"}, strings.Fields(tc.args)...)...)
-			if (stdout == "") != tc.buck2 || strings.Contains(stdout, "-    deps = [\"//a/b\"],") == tc.buck2 {
-				t.Errorf("compare: %s", stdout)
+			code, stdout, stderr = skyfmt("", append([]string{"--engine=cst"}, strings.Fields(tc.args)...)...)
+			if code != exitOK || stdout != want || !strings.HasPrefix(stderr, tc.note) {
+				t.Errorf("cst: code %d, stderr %q, got %q, want %q", code, stderr, stdout, want)
+			}
+			code, stdout, stderr = skyfmt("", append([]string{"--engine=compare"}, strings.Fields(tc.args)...)...)
+			if code != exitOK || stdout != "" {
+				t.Errorf("compare: code %d, stdout %q, stderr %q", code, stdout, stderr)
 			}
 		})
 	}
@@ -203,13 +206,14 @@ func TestDialectOfStdin(t *testing.T) {
 		if code, stdout, stderr := skyfmt(buildSource, strings.Fields(args)...); code != exitOK || stdout != want || stderr != "" {
 			t.Errorf("%q: code %d, stderr %q, got\n%s", args, code, stderr, stdout)
 		}
-		// Only the default engine sorts this source, and only as a build file of Bazel.
 		if !strings.Contains(args, "build") {
 			continue
 		}
-		_, stdout, _ := skyfmt(buildSource, append(strings.Fields(args), "--engine=compare")...)
-		if (stdout == "") != (want == buildSource) || strings.Contains(stdout, "-    deps = [\"//a/b\"],") != (want == buildBazel) {
-			t.Errorf("%q: compare: %s", args, stdout)
+		if code, stdout, stderr := skyfmt(buildSource, append(strings.Fields(args), "--engine=cst")...); code != exitOK || stdout != want || stderr != "" {
+			t.Errorf("%q: cst: code %d, stderr %q, got %q, want %q", args, code, stderr, stdout, want)
+		}
+		if code, stdout, stderr := skyfmt(buildSource, append(strings.Fields(args), "--engine=compare")...); code != exitOK || stdout != "" || stderr != "" {
+			t.Errorf("%q: compare: code %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
 	}
 	// So a broken table does not matter.

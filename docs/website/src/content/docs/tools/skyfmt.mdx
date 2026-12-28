@@ -233,6 +233,12 @@ $ skyfmt -d BUILD.bazel
 +load("@rules_go//go:def.bzl", "go_library")
 ```
 
+### Labels and lists in build files
+
+In `BUILD`, `WORKSPACE` and `MODULE.bazel` files, `-engine=cst` shortens an ordinary label literal such as `"//pkg/lib:lib"` to `"//pkg/lib"` in label arguments. It leaves strings in `cmd` and the keys of `select()` alone.
+
+For a sortable attribute such as `srcs`, each list in a sum or a `select()` branch is sorted separately. The same rule applies to nested calls. The formatter keeps the order of compiler flags in `copts`.
+
 ### Triple-quoted strings
 
 In Bazel and Buck2 files, `skyfmt -engine=cst` changes `'''Doc.'''` to `"""Doc."""`. A string whose value contains a double quote keeps its single quotes, even if the quote is written as `\x22`. Plain Starlark files keep their original delimiters.
