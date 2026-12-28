@@ -58,6 +58,11 @@ lint:
 format:
     gofmt -w $(find . -name '*.go' -not -path './vendor/*' -not -path './bazel-*')
 
+# Fail if a Go file is not formatted, without changing it
+format-check:
+    @files=$(gofmt -l $(find . -name '*.go' -not -path './vendor/*' -not -path './bazel-*')) || exit 1; \
+        if [ -n "$files" ]; then printf 'Not formatted, run just format:\n%s\n' "$files" >&2; exit 1; fi
+
 # Format all shell scripts
 format-sh:
     shfmt -w -i 2 -ci $(find . -name '*.sh' -not -path './vendor/*' -not -path './bazel-*')
@@ -101,8 +106,8 @@ tidy:
     cd tools/testsum && go mod tidy
     @if command -v gomodfmt >/dev/null; then gomodfmt -w go.mod tools/testsum/go.mod; fi
 
-# Run format + lint + test (CI check)
-check: format format-sh lint lint-sh test
+# Check formatting, lint and run the tests, without reformatting anything
+check: format-check lint-sh lint test
 
 # ============================================================================
 # Format engine compare (migration safety net for CST adoption)
