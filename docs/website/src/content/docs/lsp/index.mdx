@@ -575,6 +575,8 @@ If no call has the literal name, Sky opens the start of the package file,
 because a macro may create the target. This jump does not confirm that the
 target exists. Sky does not run Bazel. It does not follow other repositories,
 symlinks, or a label that enters a subpackage or a nested repository.
+A rule takes precedence over a source file of the same name. A package needs
+a saved build file, unless it is the file you are editing.
 
 ### Navigate a Buck2 target
 

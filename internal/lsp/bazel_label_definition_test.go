@@ -177,3 +177,53 @@ func TestBazelWorkspaceName(t *testing.T) {
 	p.Position = protocol.Position{Line: 0, Character: uint32(strings.Index(src, "lib"))}
 	checkTarget(t, s, p, at("lib.bzl"), protocol.Position{}, protocol.Position{})
 }
+
+// A rule shadows a source file of its name, such as a binary left by a build.
+func TestBazelLabelRuleShadowsFile(t *testing.T) {
+	s, root := labelProject(t, map[string]string{
+		"MODULE.bazel":   "",
+		"BUILD.bazel":    "",
+		"cmd/tool/BUILD": `go_binary(name = "tool")` + "\n",
+		"cmd/tool/tool":  "binary",
+	})
+	for _, label := range []string{"//cmd/tool", "//cmd/tool:tool"} {
+		checkLabel(t, s, filepath.Join(root, "BUILD.bazel"), label, filepath.Join(root, "cmd/tool/BUILD"), 0, 24)
+	}
+}
+
+// Bazel names are case-sensitive, also where the file system is not.
+func TestBazelLabelCase(t *testing.T) {
+	s, root := labelProject(t, map[string]string{
+		"MODULE.bazel":    "",
+		"BUILD.bazel":     "",
+		"pkg/BUILD.bazel": labelCall,
+		"pkg/sub/f.txt":   "",
+	})
+	for _, label := range []string{"//PKG:mylib", "//pkg:SUB/f.txt", "//pkg:sub/F.txt"} {
+		t.Run(label, func(t *testing.T) {
+			p := targetRequest(t, s, filepath.Join(root, "BUILD.bazel"), `x = "`+label+`"`+"\n")
+			p.Position.Character = 5
+			result, err := lspCall(t, s, "textDocument/definition", p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A wrong name in the package declines; a wrong file name is read
+			// as a target that may not exist.
+			if loc, ok := result.([]protocol.Location); ok && strings.HasSuffix(loc[0].Uri, ".txt") || label == "//PKG:mylib" && result != nil {
+				t.Errorf("unexpected destination %+v", result)
+			}
+		})
+	}
+}
+
+// An opened subfolder does not hide the rest of its repository.
+func TestBazelLabelNestedFolders(t *testing.T) {
+	s, root := labelProject(t, map[string]string{
+		"MODULE.bazel":    "",
+		"pkg/BUILD.bazel": labelCall,
+		"inner/x/a.bzl":   "",
+	})
+	s.workspace = NewWorkspaceIndex(root, filepath.Join(root, "inner"))
+	checkLabel(t, s, filepath.Join(root, "inner/x/a.bzl"), "//pkg:mylib",
+		filepath.Join(root, "pkg/BUILD.bazel"), 0, uint32(len(labelCall)-1))
+}

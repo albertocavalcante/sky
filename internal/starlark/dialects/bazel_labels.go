@@ -70,15 +70,17 @@ func bazelTargetFiles(workspace, from, literal string) ([]string, string, string
 	default:
 		dir = resolver.PackageDir(root, from, buildFiles, nil)
 	}
-	if !isPackage(dir, from) || crossesBoundary(root, dir, target) {
+	if !isPackage(dir, from) || !exactCase(root, dir) || crossesBoundary(root, dir, target) {
 		return nil, "", ""
 	}
 
 	file := filepath.Join(dir, filepath.FromSlash(target))
-	if isRegular(file) {
+	isSource := isRegular(file) && exactCase(root, file)
+	// A rule shadows a source file of its name.
+	if isSource && !declaresRule(dir, target) {
 		return []string{file}, "", ""
 	}
-	if bare {
+	if bare && !isSource {
 		return nil, "", ""
 	}
 	paths := make([]string, len(buildFiles))
@@ -137,6 +139,74 @@ func isRegular(file string) bool {
 	return err == nil && slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
 		return entry.Name() == filepath.Base(file)
 	})
+}
+
+// exactCase reports whether the directory entries from root down to file are
+// spelled as in file. Bazel names are case-sensitive.
+func exactCase(root, file string) bool {
+	for current := file; current != root && atOrInside(root, current); current = filepath.Dir(current) {
+		entries, err := os.ReadDir(filepath.Dir(current))
+		if err != nil || !slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+			return entry.Name() == filepath.Base(current)
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// declaresRule reports whether the saved build file of the package in dir has a
+// top-level call with this literal name. The file is parsed, never run.
+func declaresRule(dir, name string) bool {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = root.Close() }()
+	for _, buildFile := range repository.PackageFiles("bazel") {
+		info, err := root.Stat(buildFile)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if info.Size() > 4<<20 {
+			return false
+		}
+		src, err := root.ReadFile(buildFile)
+		if err != nil {
+			return false
+		}
+		file, err := syntax.Parse(buildFile, source.WithoutBOM(src), 0)
+		if err != nil {
+			return false
+		}
+		return slices.ContainsFunc(file.Stmts, func(stmt syntax.Stmt) bool {
+			expr, ok := stmt.(*syntax.ExprStmt)
+			if !ok {
+				return false
+			}
+			call, ok := expr.X.(*syntax.CallExpr)
+			return ok && keywordString(call, "name") == name
+		})
+	}
+	return false
+}
+
+// keywordString returns the literal string of a keyword argument, or "".
+func keywordString(call *syntax.CallExpr, keyword string) string {
+	for _, arg := range call.Args {
+		binary, ok := arg.(*syntax.BinaryExpr)
+		if !ok || binary.Op != syntax.EQ {
+			continue
+		}
+		if key, ok := binary.X.(*syntax.Ident); !ok || key.Name != keyword {
+			continue
+		}
+		if literal, ok := binary.Y.(*syntax.Literal); ok {
+			value, _ := literal.Value.(string)
+			return value
+		}
+	}
+	return ""
 }
 
 // isPackage reports whether dir holds a build file. The importing file counts
@@ -217,20 +287,7 @@ func workspaceName(src []byte) string {
 		if fn, ok := call.Fn.(*syntax.Ident); !ok || fn.Name != "workspace" {
 			continue
 		}
-		for _, arg := range call.Args {
-			binary, ok := arg.(*syntax.BinaryExpr)
-			if !ok || binary.Op != syntax.EQ {
-				continue
-			}
-			if key, ok := binary.X.(*syntax.Ident); !ok || key.Name != "name" {
-				continue
-			}
-			if literal, ok := binary.Y.(*syntax.Literal); ok {
-				name, _ := literal.Value.(string)
-				return name
-			}
-		}
-		return ""
+		return keywordString(call, "name")
 	}
 	return ""
 }

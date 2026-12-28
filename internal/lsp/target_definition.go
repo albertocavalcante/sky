@@ -43,8 +43,18 @@ func (s *Server) targetDefinition(provider builtins.TargetProvider, from, litera
 	if len(roots) == 0 {
 		return nil, nil
 	}
-	root := roots[0]
-	paths, keyword, name := provider.TargetFiles(classify(s.classifier, from).Dialect, root, from, literal)
+	// A label can lead out of the nearest folder to an outer one, as a load can.
+	var root, keyword, name string
+	var paths []string
+	for _, root = range roots {
+		paths, keyword, name = provider.TargetFiles(classify(s.classifier, from).Dialect, root, from, literal)
+		if len(paths) == 0 {
+			break
+		}
+		if _, ok := mappedRelative(root, paths[0]); ok {
+			break
+		}
+	}
 	if len(paths) == 0 {
 		return nil, nil
 	}
