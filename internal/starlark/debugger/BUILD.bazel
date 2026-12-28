@@ -11,6 +11,7 @@ go_library(
     deps = [
         "//internal/skyconfig",
         "//internal/skyconfig/loader",
+        "//internal/starlark/testconfig",
         "//internal/starlark/tester",
         "@com_github_albertocavalcante_dap_go//console",
         "@com_github_albertocavalcante_dap_go//handles",

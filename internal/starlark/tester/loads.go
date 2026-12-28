@@ -394,16 +394,23 @@ func sameFile(m *loadedModule, path string, info os.FileInfo) bool {
 	return !listed(baseA) || !listed(baseB)
 }
 
-// newModuleLoader resolves loads by the rules of loadPaths. A fresh cache per
-// RunFile prevents state leaking between independent runs.
-func (r *Runner) newModuleLoader(paths *loadPaths, predeclared starlark.StringDict) func(*starlark.Thread, string) (starlark.StringDict, error) {
+// NewModuleLoader builds a per-run, confined module loader. execute must use
+// the provided checked bytes; the importing path comes from the active frame.
+// Calls belong to a single execution goroutine.
+func NewModuleLoader(opts LoadOptions, testFile string, execute func(*starlark.Thread, string, []byte) (starlark.StringDict, error)) func(*starlark.Thread, string) (starlark.StringDict, error) {
+	return newModuleLoader(newLoadPaths(opts, testFile), func(thread *starlark.Thread) string {
+		return thread.CallFrame(0).Pos.Filename()
+	}, execute)
+}
+
+func newModuleLoader(paths *loadPaths, importerOf func(*starlark.Thread) string, execute func(*starlark.Thread, string, []byte) (starlark.StringDict, error)) func(*starlark.Thread, string) (starlark.StringDict, error) {
 	cache := newModuleCache()
 	var running []string // files being loaded, outermost first
 	return func(parent *starlark.Thread, module string) (starlark.StringDict, error) {
 		if parent.CallStackDepth() == 0 {
 			return nil, fmt.Errorf("load %q has no importing file", module)
 		}
-		importer, err := filepath.Abs(r.importer)
+		importer, err := filepath.Abs(importerOf(parent))
 		if err != nil {
 			return nil, err
 		}
@@ -426,8 +433,7 @@ func (r *Runner) newModuleLoader(paths *loadPaths, predeclared starlark.StringDi
 				running = append(running, real)
 				// Reuse the importing thread so its timeout and output also apply to
 				// nested module initialization. Execution remains synchronous.
-				m.globals, m.err = r.execModule(parent, real, src, predeclared)
-				m.err = r.stubs.Take(m.err)
+				m.globals, m.err = execute(parent, real, src)
 				running = running[:len(running)-1]
 				m.done = true
 			}

@@ -1498,3 +1498,165 @@ func TestDebugTestConfigCustomPrefix(t *testing.T) {
 	}
 	c3.Disconnect(t, false)
 }
+
+func TestDebugConfiguredRepos(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "dependency", "pkg")
+	if err := os.MkdirAll(pkg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeStarFile(t, dir, "sky.toml", "[test]\nprefix = 'check_'\nprelude = ['prelude.star']\n[test.repos]\ntools = 'dependency'\n")
+	writeStarFile(t, dir, "prelude.star", "load('@tools//pkg:helper.bzl', 'value')\nfrom_prelude = value\n")
+	writeStarFile(t, pkg, "BUILD", "")
+	writeStarFile(t, pkg, "inner.bzl", "def inner():\n    return 42\n")
+	writeStarFile(t, pkg, "helper.bzl", "load(':inner.bzl', 'inner')\ndef value():\n    return inner()\n")
+	prog := writeStarFile(t, dir, "main_test.star", "load('@tools//pkg:helper.bzl', 'value')\ndef check_run():\n    assert.eq(value(), 42)\n    assert.eq(from_prelude, value)\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "useTestConfig": true, "testName": "check_run", "noDebug": true})
+	c.ConfigurationDone(t)
+	code, outputs := c.DrainUntilTerminated(t)
+	if code != 0 {
+		t.Fatalf("mapped repository exit %d: %+v", code, outputs)
+	}
+	c.Disconnect(t, false)
+}
+
+func TestDebugConfiguredRepoFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name, module, setup, want string
+	}{
+		{"unmapped", "@missing//:a.bzl", "", "has no local directory"},
+		{"escape", "@tools//:escape.bzl", "escape", "outside"},
+		{"cycle", "@tools//:a.bzl", "cycle", "load cycle"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SKY_CONFIG", "")
+			dir := t.TempDir()
+			repo := filepath.Join(dir, "repo")
+			if err := os.Mkdir(repo, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeStarFile(t, dir, "MODULE.bazel", "")
+			writeStarFile(t, dir, "sky.toml", "[test.repos]\ntools = 'repo'\n")
+			switch tc.setup {
+			case "escape":
+				outsideDir := t.TempDir()
+				outside := writeStarFile(t, outsideDir, "outside.bzl", "x = 1\n")
+				if err := os.Symlink(outside, filepath.Join(repo, "escape.bzl")); err != nil {
+					t.Fatal(err)
+				}
+			case "cycle":
+				writeStarFile(t, repo, "a.bzl", "load(':b.bzl', 'x')\n")
+				writeStarFile(t, repo, "b.bzl", "load(':a.bzl', 'x')\n")
+			}
+			prog := writeStarFile(t, dir, "main_test.star", "load('"+tc.module+"', 'x')\ndef test_run():\n    pass\n")
+			c := daptest.StartPipe(t, debugger.NewAdapter())
+			c.Initialize(t)
+			c.ExpectInitialized(t)
+			c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "useTestConfig": true, "noDebug": true})
+			c.ConfigurationDone(t)
+			code, outputs := c.DrainUntilTerminated(t)
+			var output strings.Builder
+			for _, o := range outputs {
+				output.WriteString(o.Output)
+			}
+			if code != 1 || !strings.Contains(output.String(), tc.want) {
+				t.Fatalf("exit %d output %q; want %q", code, output.String(), tc.want)
+			}
+			c.Disconnect(t, false)
+		})
+	}
+}
+
+func TestDebugConfiguredRepoBreakpointAndTerminate(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "repo")
+	if err := os.Mkdir(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeStarFile(t, dir, "sky.toml", "[test.repos]\ntools = 'repo'\n")
+	helper := writeStarFile(t, repo, "helper.bzl", "def value():\n    return 42\n")
+	realHelper, err := filepath.EvalSymlinks(helper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog := writeStarFile(t, dir, "main_test.star", "load('@tools//:helper.bzl', 'value')\ndef test_run():\n    assert.eq(value(), 42)\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "useTestConfig": true})
+	pending := c.SetBreakpoints(t, helper, dap.SourceBreakpoint{Line: 2}).Body.Breakpoints[0]
+	if pending.Verified {
+		t.Fatalf("expected pending breakpoint: %+v", pending)
+	}
+	c.ConfigurationDone(t)
+	verified := false
+	for {
+		msg := c.ReadMessage(t)
+		switch event := msg.(type) {
+		case *dap.BreakpointEvent:
+			if event.Body.Breakpoint.Id == pending.Id && event.Body.Breakpoint.Verified {
+				verified = true
+			}
+		case *dap.StoppedEvent:
+			frame := c.StackTrace(t, event.Body.ThreadId).Body.StackFrames[0]
+			if !verified || frame.Source == nil || frame.Source.Path != realHelper || frame.Line != 2 {
+				t.Fatalf("verified=%v frame=%+v", verified, frame)
+			}
+			seq := c.Send(t, &dap.LoadedSourcesRequest{Request: dap.Request{Command: "loadedSources"}})
+			response, ok := c.ReadMessage(t).(*dap.LoadedSourcesResponse)
+			if !ok || response.RequestSeq != seq {
+				t.Fatalf("unexpected loaded sources response: %+v", response)
+			}
+			found := false
+			for _, source := range response.Body.Sources {
+				found = found || source.Path == realHelper
+			}
+			if !found {
+				t.Fatalf("mapped source not listed: %+v", response.Body.Sources)
+			}
+			c.Send(t, &dap.TerminateRequest{Request: dap.Request{Command: "terminate"}})
+			daptest.ExpectType[*dap.TerminateResponse](t, c)
+			code, outputs := c.DrainUntilTerminated(t)
+			if code != 1 {
+				t.Fatalf("termination exit %d: %+v", code, outputs)
+			}
+			c.Disconnect(t, false)
+			return
+		default:
+			t.Fatalf("unexpected message before stop: %T", msg)
+		}
+	}
+}
+
+func TestDebugConfiguredRepoValidation(t *testing.T) {
+	for _, tc := range []struct{ name, mapping, want string }{
+		{"invalid name", "'@bad' = '.'", "invalid repository name"},
+		{"missing directory", "tools = 'missing'", "repository \"tools\""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SKY_CONFIG", "")
+			dir := t.TempDir()
+			writeStarFile(t, dir, "sky.toml", "[test.repos]\n"+tc.mapping+"\n")
+			prog := writeStarFile(t, dir, "main_test.star", "def test_run():\n    pass\n")
+			c := daptest.StartPipe(t, debugger.NewAdapter())
+			c.Initialize(t)
+			c.ExpectInitialized(t)
+			c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "useTestConfig": true, "noDebug": true})
+			c.ConfigurationDone(t)
+			code, outputs := c.DrainUntilTerminated(t)
+			var output strings.Builder
+			for _, item := range outputs {
+				output.WriteString(item.Output)
+			}
+			if code != 1 || !strings.Contains(output.String(), tc.want) {
+				t.Fatalf("exit %d output %q; want %q", code, output.String(), tc.want)
+			}
+			c.Disconnect(t, false)
+		})
+	}
+}

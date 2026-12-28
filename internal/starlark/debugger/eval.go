@@ -18,6 +18,7 @@ import (
 	"github.com/albertocavalcante/dap-go/server"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
+	"github.com/albertocavalcante/sky/internal/starlark/testconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
 	"github.com/google/go-dap"
 	"go.starlark.net/starlark"
@@ -134,7 +135,8 @@ func (a *Adapter) runProgram() {
 	testPrefix := "test_"
 	if launch.UseTestConfig {
 		var err error
-		launch, testPrefix, err = loadTestConfig(ctx, launch)
+		var loadOptions tester.LoadOptions
+		launch, testPrefix, loadOptions, err = loadTestConfig(ctx, launch)
 		if err != nil || a.isTerminated() {
 			if err != nil && !a.isTerminated() {
 				_ = sess.SendOutput("stderr", fmt.Sprintf("test config: %v\n", err))
@@ -142,6 +144,14 @@ func (a *Adapter) runProgram() {
 			a.emitExitOnce(sess, 1)
 			return
 		}
+		thread.Load = tester.NewModuleLoader(loadOptions, launch.Program,
+			func(thread *starlark.Thread, path string, src []byte) (starlark.StringDict, error) {
+				globals, err := a.execInstrumentedSource(thread, path, src, launch.NoDebug, a.predeclared())
+				if err == nil {
+					globals.Freeze()
+				}
+				return globals, err
+			})
 		a.bpMu.Lock()
 		a.mu.Lock()
 		if a.terminated {
@@ -219,18 +229,18 @@ func (a *Adapter) runProgram() {
 }
 
 // loadTestConfig runs after configurationDone, before any test files execute.
-func loadTestConfig(ctx context.Context, launch LaunchArgs) (LaunchArgs, string, error) {
+func loadTestConfig(ctx context.Context, launch LaunchArgs) (LaunchArgs, string, tester.LoadOptions, error) {
 	cwd := launch.Cwd
 	if cwd == "" {
 		var err error
 		cwd, err = os.Getwd()
 		if err != nil {
-			return launch, "", err
+			return launch, "", tester.LoadOptions{}, err
 		}
 	}
 	cfg, path, err := loader.DiscoverConfigContext(ctx, canonicalPath(cwd))
 	if err != nil {
-		return launch, "", err
+		return launch, "", tester.LoadOptions{}, err
 	}
 	launch.Stubs = skyconfig.MergeTestFiles(path, cfg.Test.Stubs, launch.Stubs)
 	launch.Preludes = skyconfig.MergeTestFiles(path, cfg.Test.Prelude, launch.Preludes)
@@ -242,16 +252,24 @@ func loadTestConfig(ctx context.Context, launch LaunchArgs) (LaunchArgs, string,
 			file := canonicalPath(name)
 			info, err := os.Stat(file)
 			if err != nil || !info.Mode().IsRegular() {
-				return launch, "", fmt.Errorf("%s[%d] must name an accessible regular file: %q", files.kind, i, file)
+				return launch, "", tester.LoadOptions{}, fmt.Errorf("%s[%d] must name an accessible regular file: %q", files.kind, i, file)
 			}
 			files.paths[i] = file
 		}
+	}
+	configDir := ""
+	if path != "" {
+		configDir = filepath.Dir(path)
+	}
+	loads, err := testconfig.ResolveLoadOptions(cfg.Test.Repos, configDir, nil)
+	if err != nil {
+		return launch, "", tester.LoadOptions{}, err
 	}
 	prefix := cfg.Test.Prefix
 	if prefix == "" {
 		prefix = "test_"
 	}
-	return launch, prefix, nil
+	return launch, prefix, loads, nil
 }
 
 type phaseFailure struct {
@@ -430,6 +448,11 @@ func (a *Adapter) execInstrumentedWithEnv(thread *starlark.Thread, serverPath st
 	if err != nil {
 		return nil, err
 	}
+	return a.execInstrumentedSource(thread, serverPath, src, noDebug, pre)
+}
+
+// execInstrumentedSource uses bytes supplied by the confined test loader.
+func (a *Adapter) execInstrumentedSource(thread *starlark.Thread, serverPath string, src []byte, noDebug bool, pre starlark.StringDict) (starlark.StringDict, error) {
 	markers := starlark.CompileOptions{StatementCoverage: !noDebug}
 	_, prog, err := starlark.SourceProgramWithCompileOptions(a.fileOptions(), markers, serverPath, src, pre.Has)
 	if err != nil {
@@ -438,7 +461,7 @@ func (a *Adapter) execInstrumentedWithEnv(thread *starlark.Thread, serverPath st
 
 	a.mu.Lock()
 	first := !containsString(a.loadedPaths, serverPath)
-	refresh := first && !noDebug && a.launch.awaitPreludeCompilation(serverPath)
+	refresh := first && !noDebug && (a.launch.UseTestConfig || a.launch.awaitPreludeCompilation(serverPath))
 	sess := a.sess
 	if first {
 		a.loadedPaths = append(a.loadedPaths, serverPath)
