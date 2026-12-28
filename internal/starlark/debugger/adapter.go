@@ -44,6 +44,7 @@ type LaunchArgs struct {
 	Cwd            string         `json:"cwd,omitempty"`
 	Mode           string         `json:"mode,omitempty"` // "", "run", or "test"
 	TestName       string         `json:"testName,omitempty"`
+	Stubs          []string       `json:"stubs,omitempty"`
 	StopOnEntry    bool           `json:"stopOnEntry,omitempty"`
 	NoDebug        bool           `json:"noDebug,omitempty"`
 	Recursion      bool           `json:"recursion,omitempty"`
@@ -128,7 +129,13 @@ type varHandle struct {
 type Adapter struct {
 	server.UnimplementedHandler
 
+	// Serialize replacement and re-verification of source breakpoints when
+	// launch arguments or the test environment become available.
+	bpMu               sync.Mutex
 	mu                 sync.Mutex
+	setupCancel        context.CancelFunc
+	testEnv            starlark.StringDict
+	stubLog            *tester.StubLog // execution goroutine only
 	sess               *server.Session
 	launch             LaunchArgs
 	launched           bool
@@ -267,6 +274,23 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("program %q not accessible: %v", program, err))
 	}
 
+	if len(args.Stubs) > 0 && args.Mode != "test" {
+		return nil, server.UserError(server.ErrInvalidArgs, "stubs require test mode")
+	}
+	for i, path := range args.Stubs {
+		mapped := candidateMapper.ToServer(path)
+		if !filepath.IsAbs(mapped) && args.Cwd != "" {
+			mapped = filepath.Join(args.Cwd, mapped)
+		}
+		path = canonicalPath(mapped)
+		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+			return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("stubs[%d] must name an accessible regular file: %q", i, path))
+		}
+		args.Stubs[i] = path
+	}
+
+	a.bpMu.Lock()
+	defer a.bpMu.Unlock()
 	a.mu.Lock()
 	if a.terminated {
 		a.mu.Unlock()
@@ -288,17 +312,29 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		a.stopReason = "entry"
 		a.stepping.Store(true)
 	}
+	clear(a.stmtLines)
+	a.mu.Unlock()
+	_, _ = a.ensureStatementLines(program)
+	if changed := a.refreshBreakpoints(); len(changed) > 0 {
+		sess.Defer(func() { sendBreakpointChanges(sess, changed) })
+	}
+	return &dap.LaunchResponse{}, nil
+}
+
+// refreshBreakpoints requires bpMu. Keep the original IDs so clients can
+// update pending breakpoints in place.
+func (a *Adapter) refreshBreakpoints() []dap.Breakpoint {
+	a.mu.Lock()
 	earlyBPs := make([]rawFileBPs, 0, len(a.rawBPs))
 	for _, entry := range a.rawBPs {
 		earlyBPs = append(earlyBPs, entry)
 	}
 	// Clear any pre-launch breakpoints stored under unmapped paths before
-	// re-resolving them with the newly configured path substitution rules.
+	// re-resolving them with the configured paths and environment.
 	clear(a.breakpoints)
 	a.hasBPs.Store(false)
 	a.mu.Unlock()
 
-	_, _ = a.ensureStatementLines(program)
 	var changed []dap.Breakpoint
 	for _, entry := range earlyBPs {
 		updated := a.applyFileBreakpoints(entry.clientPath, entry.bps, entry.ids)
@@ -314,26 +350,23 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 			}
 		}
 	}
-	if len(changed) > 0 {
-		sess.Defer(func() {
-			for _, bp := range changed {
-				_ = sess.SendEvent(&dap.BreakpointEvent{
-					Event: dap.Event{Event: "breakpoint"},
-					Body: dap.BreakpointEventBody{
-						Reason:     "changed",
-						Breakpoint: bp,
-					},
-				})
-			}
+	return changed
+}
+
+func sendBreakpointChanges(sess *server.Session, changed []dap.Breakpoint) {
+	for _, bp := range changed {
+		_ = sess.SendEvent(&dap.BreakpointEvent{
+			Event: dap.Event{Event: "breakpoint"},
+			Body:  dap.BreakpointEventBody{Reason: "changed", Breakpoint: bp},
 		})
 	}
-
-	return &dap.LaunchResponse{}, nil
 }
 
 // SetBreakpoints registers and verifies breakpoints for a source file by
 // snapping requested lines to compiler-emitted executable statement lines.
 func (a *Adapter) SetBreakpoints(_ context.Context, _ *server.Session, req *dap.SetBreakpointsRequest) (*dap.SetBreakpointsResponse, error) {
+	a.bpMu.Lock()
+	defer a.bpMu.Unlock()
 	clientPath := req.Arguments.Source.Path
 	requested := slices.Clone(req.Arguments.Breakpoints)
 
@@ -924,12 +957,16 @@ func (a *Adapter) stopExecution(suppressEvents bool) {
 	if suppressEvents {
 		a.suppressExitEvents = true
 	}
+	cancel := a.setupCancel
 	th := a.thread
 	evalTh := a.evalThread
 	ps := a.activePause
 	done := a.execDone
 	a.mu.Unlock()
 
+	if cancel != nil {
+		cancel()
+	}
 	if evalTh != nil {
 		evalTh.Cancel("debugger terminated")
 	}
@@ -1048,13 +1085,12 @@ func (a *Adapter) sourceForFilename(filename string) *dap.Source {
 	}
 }
 
-func (a *Adapter) isTestMode() bool {
+func (a *Adapter) predeclared() starlark.StringDict {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.launch.Mode == "test"
-}
-
-func (a *Adapter) predeclared() starlark.StringDict {
+	if a.testEnv != nil {
+		return a.testEnv
+	}
 	pre := starlark.StringDict{
 		"json":       starjson.Module,
 		"math":       math.Module,
@@ -1062,7 +1098,7 @@ func (a *Adapter) predeclared() starlark.StringDict {
 		"struct":     starlark.NewBuiltin("struct", starlarkstruct.Make),
 		"breakpoint": a.makeBreakpointBuiltin(),
 	}
-	if a.isTestMode() {
+	if a.launch.Mode == "test" {
 		pre["assert"] = a.wrapAssertModule(tester.NewAssertModule())
 	}
 	return pre
@@ -1084,6 +1120,10 @@ func (a *Adapter) fileOptions() *syntax.FileOptions {
 
 func (a *Adapter) ensureStatementLines(serverPath string) ([]int, error) {
 	a.mu.Lock()
+	if len(a.launch.Stubs) > 0 && a.testEnv == nil {
+		a.mu.Unlock()
+		return nil, errors.New("waiting for test stubs")
+	}
 	if lines, ok := a.stmtLines[serverPath]; ok {
 		a.mu.Unlock()
 		return lines, nil

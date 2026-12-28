@@ -36,10 +36,10 @@ func (e *stubMisuse) Error() string {
 	return fmt.Sprintf("host stub %s has no implementation: it cannot be %s in a test", e.name, e.use)
 }
 
-// stubLog keeps the first misuse since the last take.
-type stubLog struct{ first *stubMisuse }
+// StubLog keeps the first misuse since the last take.
+type StubLog struct{ first *stubMisuse }
 
-func (l *stubLog) record(name, use string) error {
+func (l *StubLog) record(name, use string) error {
 	misuse := &stubMisuse{name: name, use: use}
 	if l.first == nil {
 		l.first = misuse
@@ -47,9 +47,17 @@ func (l *stubLog) record(name, use string) error {
 	return misuse
 }
 
-// take empties the log and combines what it held with err, the error of the
+// Inspect isolates debugger operations such as formatting a placeholder or
+// evaluating a watch. Defer the returned function to restore any real misuse.
+func (l *StubLog) Inspect() func() {
+	saved := l.first
+	l.first = nil
+	return func() { l.first = saved }
+}
+
+// Take empties the log and combines what it held with err, the error of the
 // code that ran since the last call.
-func (l *stubLog) take(err error) error {
+func (l *StubLog) Take(err error) error {
 	misuse := l.first
 	l.first = nil
 	if misuse == nil {
@@ -67,7 +75,7 @@ type hostValue struct {
 	name    string
 	typ     string
 	members starlark.StringDict
-	log     *stubLog
+	log     *StubLog
 }
 
 var (
@@ -155,7 +163,7 @@ type recordType struct {
 	fields []string // sorted; nil allows any name
 	init   starlark.Callable
 	tag    *recordTag
-	log    *stubLog
+	log    *StubLog
 }
 
 func (t *recordType) Type() string          { return t.typ }
@@ -266,7 +274,7 @@ func checkPlaceholderType(typ string) error {
 }
 
 // newStubModule returns the module "stub", predeclared only in stub files.
-func newStubModule(log *stubLog) starlark.Value {
+func newStubModule(log *StubLog) starlark.Value {
 	return &starlarkstruct.Module{Name: "stub", Members: starlark.StringDict{
 		"value": starlark.NewBuiltin("stub.value", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 			v := &hostValue{log: log}
@@ -377,7 +385,7 @@ func (r *Runner) applyStubMisuse(result *TestResult, fixtures *FixtureRegistry) 
 		return
 	}
 	clear(fixtures.cache)
-	result.Error = r.stubs.take(result.Error)
+	result.Error = r.stubs.Take(result.Error)
 	result.Passed = false
 	result.bodyFailed = false
 }

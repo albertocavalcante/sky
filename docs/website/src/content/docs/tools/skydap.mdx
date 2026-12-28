@@ -73,6 +73,32 @@ To debug a single test function:
 }
 ```
 
+### Tests with host stubs
+
+If a test passes with `skytest -stubs bazel_stubs.star .` but the debugger
+reports an undefined `provider`, pass the same file in the DAP launch request.
+For the [Bazel helper example](https://github.com/albertocavalcante/sky/tree/main/examples/skytest-bazel),
+start the adapter in the example directory and use these arguments.
+
+```json
+{
+  "program": "greeting_test.star",
+  "mode": "test",
+  "testName": "test_names_are_sorted",
+  "stubs": ["bazel_stubs.star"]
+}
+```
+
+Set a breakpoint at `names = sorted(names)` in `greeting.bzl`. The input
+should still be `["Bo", "Al"]`. Continue to check the sorted result.
+
+Paths are relative to `cwd` or the adapter's working directory. Only list
+trusted files. After configuration, the adapter runs them in order and makes
+their public names available to the test and its loads. Breakpoints stay
+pending until the stubs load. A placeholder can be inspected, but branching
+on one fails the test. Stubs do not run Bazel or provide live build state.
+
+
 ## Editor Setup
 
 ### VS Code
