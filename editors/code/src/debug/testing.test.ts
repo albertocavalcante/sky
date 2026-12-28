@@ -435,4 +435,68 @@ describe("VS Code Testing", () => {
     expect(execute).not.toHaveBeenCalled();
     expect(run.end).toHaveBeenCalledOnce();
   });
+
+  it("removes test items when a document leaves the starlark language mode", () => {
+    expect(items.size).toBe(2);
+    const originalLang = document.languageId;
+    document.languageId = "plaintext";
+    mocks.open.mock.calls[0]?.[0](document);
+    document.languageId = originalLang;
+    expect(items.size).toBe(0);
+  });
+
+  it("surfaces setup_error when no tests ran", async () => {
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(
+        { code: 1 },
+        JSON.stringify({ results: [{ ["setup_error"]: "fixture boom", tests: [] }] }),
+        ""
+      );
+    });
+    await start([...items.values()].slice(0, 1));
+    expect(run.errored).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ message: "setup failed: fixture boom" })
+    );
+    expect(run.passed).not.toHaveBeenCalled();
+  });
+
+  it("surfaces teardown_error after a passing test", async () => {
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(
+        { code: 1 },
+        JSON.stringify({
+          results: [
+            { ["teardown_error"]: "cleanup failed", tests: [{ name: "test_tag", passed: true }] },
+          ],
+        }),
+        ""
+      );
+    });
+    await start([...items.values()].slice(0, 1));
+    expect(run.errored).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ message: "teardown failed: cleanup failed" })
+    );
+    expect(run.passed).not.toHaveBeenCalled();
+  });
+
+  it("surfaces synthetic load file errors without blaming the skytest version", async () => {
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(
+        { code: 2 },
+        JSON.stringify({
+          results: [
+            { tests: [{ name: "load file", passed: false, error: "undefined: provider" }] },
+          ],
+        }),
+        ""
+      );
+    });
+    await start([...items.values()].slice(0, 1));
+    expect(run.errored).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ message: "undefined: provider" })
+    );
+  });
 });

@@ -156,16 +156,21 @@ func TestErrorLocationWrappedAndWindows(t *testing.T) {
 }
 
 func TestReportersIncludeOutcomeCounts(t *testing.T) {
-	result := &RunResult{Files: []FileResult{{File: "x.star", SetupError: fmt.Errorf("setup"), Tests: []TestResult{{Name: "skip", Skipped: true, SkipReason: "why"}, {Name: "xfail", XFail: true, Passed: true, XFailReason: "known"}, {Name: "xpass", XPass: true}}}}}
+	result := &RunResult{Files: []FileResult{{File: "x.star", SetupError: fmt.Errorf("setup"), TeardownError: fmt.Errorf("teardown"), Tests: []TestResult{{Name: "skip", Skipped: true, SkipReason: "why"}, {Name: "xfail", XFail: true, Passed: true, XFailReason: "known"}, {Name: "xpass", XPass: true}}}}}
 	var out strings.Builder
 	(&JSONReporter{}).ReportSummary(&out, result)
 	var raw struct {
 		Results []struct {
-			Tests []struct{ Skipped, XFail, XPass bool }
+			SetupError    string `json:"setup_error"`
+			TeardownError string `json:"teardown_error"`
+			Tests         []struct{ Skipped, XFail, XPass bool }
 		}
 	}
 	if err := json.Unmarshal([]byte(out.String()), &raw); err != nil {
 		t.Fatal(err)
+	}
+	if raw.Results[0].SetupError != "setup" || raw.Results[0].TeardownError != "teardown" {
+		t.Errorf("JSON setup/teardown errors: %s", out.String())
 	}
 	tests := raw.Results[0].Tests
 	if !tests[0].Skipped || !tests[1].XFail || !tests[2].XPass {
@@ -185,7 +190,7 @@ func TestReportersIncludeOutcomeCounts(t *testing.T) {
 	if err := xml.Unmarshal([]byte(out.String()), &suites); err != nil {
 		t.Fatal(err)
 	}
-	if suites.Tests != 4 || suites.Failures != 1 || suites.Skipped != 1 || suites.Suite.Tests != 4 || suites.Suite.Skipped != 1 {
+	if suites.Tests != 5 || suites.Failures != 1 || suites.Skipped != 1 || suites.Suite.Tests != 5 || suites.Suite.Skipped != 1 {
 		t.Errorf("XML: %s", out.String())
 	}
 }

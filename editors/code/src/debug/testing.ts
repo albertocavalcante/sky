@@ -28,6 +28,15 @@ export function registerTests(ctx: ExtensionContext): void {
     })
   );
 
+  function removeDocument(document: vscode.TextDocument): void {
+    cancelUpdate(document);
+    files.get(document)?.forEach((item) => {
+      owners.delete(item);
+      controller.items.delete(item.id);
+    });
+    files.delete(document);
+  }
+
   function update(document: vscode.TextDocument): void {
     cancelUpdate(document);
     const { uri } = document;
@@ -36,6 +45,7 @@ export function registerTests(ctx: ExtensionContext): void {
       document.languageId !== "starlark" ||
       !isStarlarkTestFile(uri.fsPath)
     ) {
+      removeDocument(document);
       return;
     }
     const previous = files.get(document);
@@ -112,12 +122,7 @@ export function registerTests(ctx: ExtensionContext): void {
   );
   ctx.registerDisposable(
     vscode.workspace.onDidCloseTextDocument((document) => {
-      cancelUpdate(document);
-      files.get(document)?.forEach((item) => {
-        owners.delete(item);
-        controller.items.delete(item.id);
-      });
-      files.delete(document);
+      removeDocument(document);
     })
   );
 
@@ -283,13 +288,19 @@ async function runFile(
       if (!result) {
         run.errored(
           item,
-          new vscode.TestMessage("No result for " + item.label + ". Check the skytest output.")
+          new vscode.TestMessage(
+            report.fileError ?? "No result for " + item.label + ". Check the skytest output."
+          )
         );
         continue;
       }
       run.appendOutput(lines(result.output.join("\n")), undefined, item);
       if (result.failures.length) {
-        run.failed(item, new vscode.TestMessage(result.failures.join("\n")));
+        const failures =
+          report.fileError !== undefined ? [...result.failures, report.fileError] : result.failures;
+        run.failed(item, new vscode.TestMessage(failures.join("\n")));
+      } else if (report.fileError !== undefined) {
+        run.errored(item, new vscode.TestMessage(report.fileError));
       } else if (result.skipped) {
         run.skipped(item);
       } else {
@@ -319,6 +330,7 @@ interface Result {
 }
 interface Report {
   output: string;
+  fileError?: string;
   results: Map<string, Result>;
 }
 
@@ -365,7 +377,21 @@ function readReport(stdout: string, names: string[], failed: boolean, stderr: st
     throw invalid;
   }
   const file: unknown = report["results"][0];
-  if (!isRecord(file) || !Array.isArray(file["tests"]) || file["tests"].length === 0) {
+  if (!isRecord(file) || !Array.isArray(file["tests"])) {
+    throw invalid;
+  }
+  const fileErrors: string[] = [];
+  if (typeof file["setup_error"] === "string" && file["setup_error"]) {
+    fileErrors.push("setup failed: " + file["setup_error"]);
+  }
+  if (typeof file["teardown_error"] === "string" && file["teardown_error"]) {
+    fileErrors.push("teardown failed: " + file["teardown_error"]);
+  }
+  const fileError = fileErrors.join("\n");
+  if (file["tests"].length === 0) {
+    if (fileError) {
+      throw new Error(fileError);
+    }
     throw invalid;
   }
   const selected = new Set(names);
@@ -383,6 +409,14 @@ function readReport(stdout: string, names: string[], failed: boolean, stderr: st
     const fullName = test["name"];
     const name = fullName.replace(/\[.*\]$/su, "");
     if (!selected.has(name)) {
+      if (
+        fullName === "load file" &&
+        !test["passed"] &&
+        typeof test["error"] === "string" &&
+        test["error"]
+      ) {
+        throw new Error(test["error"]);
+      }
       throw invalid;
     }
     const result: Result = results.get(name) ?? { output: [], failures: [], skipped: true };
@@ -403,9 +437,13 @@ function readReport(stdout: string, names: string[], failed: boolean, stderr: st
     }
   }
   // A missing selector can produce a partial JSON report and nonzero status.
-  if (failed && !hasFailure && results.size === selected.size) {
+  if (failed && !hasFailure && !fileError && results.size === selected.size) {
     throw invalid;
   }
   const output = typeof file["output"] === "string" ? file["output"] : "";
-  return { results, output: [stderr, output].filter(Boolean).join("\n") };
+  return {
+    results,
+    ...(fileError ? { fileError } : {}),
+    output: [stderr, output].filter(Boolean).join("\n"),
+  };
 }
