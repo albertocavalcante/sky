@@ -742,6 +742,12 @@ func TestSignatureHelpDocstringRenderedAsEscapedMarkdown(t *testing.T) {
 	if !strings.Contains(mc.Value, "&lt;name>") {
 		t.Errorf("expected escaped &lt;name> in signature doc:\n%s", mc.Value)
 	}
+	for line := range strings.SplitSeq(mc.Value, "\n") {
+		if strings.HasPrefix(line, "    ") {
+			t.Errorf("indented code-block line %q leaked into signature doc:\n%s", line, mc.Value)
+		}
+	}
+	t.Logf("signature Markdown:\n%s", mc.Value)
 	if !strings.Contains(mc.Value, "Args:") || !strings.Contains(mc.Value, "name:") {
 		t.Errorf("expected Args and name in signature doc:\n%s", mc.Value)
 	}

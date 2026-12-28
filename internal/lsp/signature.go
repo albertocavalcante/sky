@@ -735,7 +735,24 @@ func defSignature(def *build.DefStmt) *builtins.Signature {
 // formatSignatureDoc keeps all docstring sections in source order while
 // normalizing shared indentation and escaping Markdown.
 func formatSignatureDoc(raw string) string {
-	return docgen.EscapeMarkdown(docgen.CleanDocstring(raw))
+	lines := strings.Split(docgen.CleanDocstring(raw), "\n")
+	inArgs := false
+	for i, line := range lines {
+		trimmed := strings.TrimLeft(line, " \t")
+		if trimmed != "" && trimmed == line {
+			switch trimmed {
+			case "Args:", "Arguments:", "Parameters:", "Keyword Args:", "Keyword Arguments:", "Other Parameters:", "Optional Args:":
+				inArgs = true
+			default:
+				inArgs = false
+			}
+		} else if inArgs && trimmed != "" {
+			// Four leading spaces after a blank line form a Markdown code
+			// block. Keep entries as prose while retaining their text.
+			lines[i] = "  " + trimmed
+		}
+	}
+	return docgen.EscapeMarkdown(strings.Join(lines, "\n"))
 }
 
 // defParam converts one parameter of a def: "a", "a: T", "a=v", "a: T = v",
