@@ -14,6 +14,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/members"
 )
 
 // Document is one version of a text document. Its text never changes: an edit
@@ -271,6 +272,15 @@ func (d *Document) semanticModel(host hir.Host) *hir.Model {
 		d.model, d.host = model, host
 	}
 	return d.model
+}
+
+// memberSource returns the tree and model of the text for package members.
+func (d *Document) memberSource(host hir.Host) members.Source {
+	parsed := d.syntaxTree()
+	return members.Source{
+		Text: parsed.text, File: parsed.file, Diagnostics: parsed.tree.Diagnostics(),
+		Model: func() *hir.Model { return d.semanticModel(host) },
+	}
 }
 
 func sameHost(a, b hir.Host) bool {

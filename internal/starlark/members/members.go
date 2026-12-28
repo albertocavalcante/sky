@@ -10,7 +10,6 @@ import (
 	hir "github.com/albertocavalcante/starlark-hir-go"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
-	"github.com/albertocavalcante/sky/internal/starlark/hirhost"
 )
 
 // Field points to the keyword that declares a field in this source snapshot.
@@ -33,15 +32,27 @@ type Set struct {
 	Methods        []string
 }
 
+// Source is a file to look in. Callers that keep the tree and the model of a file
+// make one from them.
+type Source struct {
+	Text        string // without a byte order mark
+	File        ast.File
+	Diagnostics []syntax.Diagnostic // of the parser
+	Model       func() *hir.Model   // called at most once by each function
+}
+
+// Read parses text, which has no byte order mark.
+func Read(text string, host hir.Host) Source {
+	tree := parser.ParseFile([]byte(text))
+	file, _ := ast.AsFile(tree.Root())
+	return Source{text, file, tree.Diagnostics(), func() *hir.Model { return hir.New(file, "", host) }}
+}
+
 // At resolves the bare receiver of a selector to declared fields or methods.
 // SharedFields are guaranteed by both arms of a direct conditional.
 // Offsets and returned spans are bytes in src, without a byte order mark.
-func At(src []byte, receiver syntax.Span, env builtins.Environment) Set {
-	tree := parser.ParseFile(src)
-	file, ok := ast.AsFile(tree.Root())
-	if !ok {
-		return Set{}
-	}
+func At(src Source, receiver syntax.Span, env builtins.Environment) Set {
+	file := src.File
 	node, ok := file.Node().NodeAt(receiver.Start)
 	if !ok || node.Kind() != syntax.KindIdentifierExpr || node.Span() != receiver {
 		return Set{}
@@ -51,13 +62,13 @@ func At(src []byte, receiver syntax.Span, env builtins.Environment) Set {
 		return Set{}
 	}
 
-	model := hir.New(file, "", hirhost.Of(env))
-	value, ok := uniqueAssignedValue(file, model, tree.Diagnostics(), receiver)
+	model := src.Model()
+	value, ok := uniqueAssignedValue(file, model, src.Diagnostics, receiver)
 	if !ok {
 		if env.StructConstructor == "" {
 			return Set{}
 		}
-		return Set{SharedFields: sharedFields(file, model, tree.Diagnostics(), node, env)}
+		return Set{SharedFields: sharedFields(file, model, src.Diagnostics, node, env)}
 	}
 	call, ok := value.AsCall()
 	if !ok {
@@ -66,20 +77,16 @@ func At(src []byte, receiver syntax.Span, env builtins.Environment) Set {
 	if fields := constructorFields(call, model, env); len(fields) > 0 {
 		return Set{Fields: fields}
 	}
-	return Set{ProviderFields: providerFields(file, model, tree.Diagnostics(), call, env.ProviderFactory)}
+	return Set{ProviderFields: providerFields(file, model, src.Diagnostics, call, env.ProviderFactory)}
 }
 
 // IndexedFields returns fields for a selector such as cups[0].taste.
 // dot is the byte offset of the selector dot in src without a BOM.
-func IndexedFields(src []byte, dot int, env builtins.Environment) []Field {
-	if env.StructConstructor == "" || dot < 0 || dot >= len(src)-1 || src[dot] != '.' {
+func IndexedFields(src Source, dot int, env builtins.Environment) []Field {
+	if env.StructConstructor == "" || dot < 0 || dot >= len(src.Text)-1 || src.Text[dot] != '.' {
 		return nil
 	}
-	tree := parser.ParseFile(src)
-	file, ok := ast.AsFile(tree.Root())
-	if !ok {
-		return nil
-	}
+	file := src.File
 	name, ok := file.Node().NodeAt(dot + 1)
 	if !ok || name.Kind() != syntax.KindIdentifierExpr {
 		return nil
@@ -94,7 +101,7 @@ func IndexedFields(src []byte, dot int, env builtins.Environment) []Field {
 	if !ok || indexed.Node().Span().End > dot {
 		return nil
 	}
-	receiver, key, ok := literalIndex(indexed.Node(), tree.Diagnostics())
+	receiver, key, ok := literalIndex(indexed.Node(), src.Diagnostics)
 	if !ok || key.Kind() != syntax.KindInteger {
 		return nil
 	}
@@ -105,8 +112,8 @@ func IndexedFields(src []byte, dot int, env builtins.Environment) []Field {
 	if err != nil || n < 0 || strconv.Itoa(n) != text {
 		return nil
 	}
-	model := hir.New(file, "", hirhost.Of(env))
-	value, ok := uniqueAssignedValue(file, model, tree.Diagnostics(), receiver.Span())
+	model := src.Model()
+	value, ok := uniqueAssignedValue(file, model, src.Diagnostics, receiver.Span())
 	if !ok {
 		return nil
 	}
@@ -228,15 +235,11 @@ func constructorFields(call ast.CallExpression, model *hir.Model, env builtins.E
 
 // DictionaryKeys resolves a direct dictionary assignment for a bare receiver.
 // Offsets are bytes in src without a byte order mark.
-func DictionaryKeys(src []byte, start int, host hir.Host) []string {
-	if start < 0 || start >= len(src) {
+func DictionaryKeys(src Source, start int) []string {
+	if start < 0 || start >= len(src.Text) {
 		return nil
 	}
-	tree := parser.ParseFile(src)
-	file, ok := ast.AsFile(tree.Root())
-	if !ok {
-		return nil
-	}
+	file := src.File
 	node, ok := file.Node().NodeAt(start)
 	if !ok || node.Kind() != syntax.KindLiteralExpr || node.Span().Start != start {
 		return nil
@@ -245,15 +248,15 @@ func DictionaryKeys(src []byte, start int, host hir.Host) []string {
 	if !ok {
 		return nil
 	}
-	receiver, key, ok := literalIndex(parent, tree.Diagnostics())
+	receiver, key, ok := literalIndex(parent, src.Diagnostics)
 	if !ok || key.Kind() != syntax.KindString || key.Span().Start != start {
 		return nil
 	}
 	if _, ok := syntax.Unquote(key.Text()); !ok {
 		return nil
 	}
-	model := hir.New(file, "", host)
-	value, ok := uniqueAssignedValue(file, model, tree.Diagnostics(), receiver.Span())
+	model := src.Model()
+	value, ok := uniqueAssignedValue(file, model, src.Diagnostics, receiver.Span())
 	if !ok {
 		return nil
 	}

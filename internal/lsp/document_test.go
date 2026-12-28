@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -11,11 +12,13 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/members"
 	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 )
 
@@ -377,6 +380,92 @@ func TestCallLookupLikeAScanOfTheWholeText(t *testing.T) {
 	if start := doc.scanStart(len(doc.Content)); start < len(doc.Content)-100 {
 		t.Errorf("a scan starts %d bytes before the end", len(doc.Content)-start)
 	}
+}
+
+// Completion uses the tree of a document that parses. A placeholder in the place
+// of the word at the cursor has to give the same names.
+func TestCompletionScopeLikeAPlaceholder(t *testing.T) {
+	const more = `
+def g(a, b = lambda a: a, *c):
+    d = [a for a in a if a for b in a.x.y]
+    d += {a: b for a, b in d}
+    e: int = a.b(c = a)
+    return lambda a = a, b = [a for a in a]: (a, b, g(a = a))
+`
+	const values = `
+cups = [struct(size = 1, tea = "x")]
+size = cups[0].size
+text = "a"
+other = text.upper()
+cup = struct(tea = 2)
+tea = cup.tea
+`
+	names := func(scope *completionScope) (levels [][]string) {
+		for _, at := range scope.chain {
+			levels = append(levels, slices.DeleteFunc(slices.Sorted(maps.Keys(scope.binds[at])), func(name string) bool { return name == "_" }))
+		}
+		return levels
+	}
+	s := newBundledServer()
+	env, ok := s.memberEnvironment("file:///x.bzl")
+	if !ok {
+		t.Fatal("no member environment")
+	}
+	direct, fields, indexed := 0, 0, 0
+	for _, source := range []string{snapshotSource, joinedSource, more, values} {
+		doc := &Document{URI: "file:///x.bzl", Content: source}
+		index, err := doc.names("/x.bzl", filekind.KindBzl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for start := range source {
+			rest := strings.TrimLeftFunc(source[start:], isIdentRune)
+			if scope := scopeOfUse(index, source[start:], start); scope != nil {
+				direct++
+				want := s.placeholderScope("/x.bzl", source[:start], rest)
+				if want == nil || !reflect.DeepEqual(names(scope), names(want)) {
+					t.Errorf("at %d of %q: %v, want %v", start, source, names(scope), want)
+				}
+			}
+			if start == 0 || source[start-1] != '.' || !isValidIdentifier(source[start:len(source)-len(rest)]) {
+				continue
+			}
+			host, dot := s.hostFor(doc.URI), start-1
+			head := strings.TrimRightFunc(source[:dot], isIdentRune)
+			receiver := syntax.Span{Start: len(head), End: dot}
+			read := members.Read(source[:start]+"_"+rest, host)
+			if got, want := members.At(doc.memberSource(host), receiver, env), members.At(read, receiver, env); fieldNames(got) != fieldNames(want) {
+				t.Errorf("members at %d of %q: %+v, want %+v", start, source, got, want)
+			} else if fieldNames(got) != "" {
+				fields++
+			}
+			got := fieldNames(members.Set{Fields: members.IndexedFields(doc.memberSource(host), dot, env)})
+			want := fieldNames(members.Set{Fields: members.IndexedFields(read, dot, env)})
+			if got != want {
+				t.Errorf("indexed fields at %d of %q: %s, want %s", start, source, got, want)
+			} else if got != "" {
+				indexed++
+			}
+		}
+	}
+	if direct == 0 || fields < 2 || indexed == 0 {
+		t.Errorf("compared %d names, %d members and %d indexed fields", direct, fields, indexed)
+	}
+}
+
+// fieldNames leaves out positions, which a placeholder moves.
+func fieldNames(set members.Set) string {
+	var names []string
+	for _, f := range set.Fields {
+		names = append(names, "field "+f.Name)
+	}
+	for _, f := range set.ProviderFields {
+		names = append(names, "provider "+f.Name)
+	}
+	for _, f := range set.SharedFields {
+		names = append(names, "shared "+f.Name)
+	}
+	return strings.Join(append(names, set.Methods...), ", ")
 }
 
 // A later request must not read the whole file again. The number of allocations
