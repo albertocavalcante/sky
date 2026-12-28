@@ -32,6 +32,26 @@ func TestCSTBackslashLines(t *testing.T) {
 	}
 }
 
+// A file containing only line-continuation backslashes and blank lines formats
+// to the same empty output as a whitespace-only file so formatting is idempotent.
+func TestCSTOnlyBackslashLines(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"single LF", "\\\n"},
+		{"single CRLF", "\\\r\n"},
+		{"repeated", "\\\n\\\n"},
+		{"surrounded by blank lines", "\n\\\n\n"},
+	} {
+		for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBUCK, filekind.KindBzl, filekind.KindStarlark} {
+			t.Run(tc.name+"/"+string(kind), func(t *testing.T) {
+				out, err := checkIdempotent(t, formatter.CST, []byte(tc.src), kind)
+				if err != nil || len(out) != 0 {
+					t.Fatalf("got %q (%v), want empty output", out, err)
+				}
+			})
+		}
+	}
+}
+
 // A backslash that does not end its line is an error in Starlark.
 func TestCSTRefusesStrayBackslash(t *testing.T) {
 	for _, src := range []string{"x = \\ 1\n", "x = 1 \\ \n+ 2\n", "x = 1 \\ # c\n", "x = 1\n\\"} {
