@@ -143,10 +143,10 @@ type Adapter struct {
 	launch             LaunchArgs
 	launched           bool
 	running            bool
-	terminated         bool
 	suppressExitEvents bool
 	exitSent           bool
 
+	terminated       atomic.Bool // set once, with mu held; read at every statement
 	pauseReq         atomic.Bool
 	hasBPs           atomic.Bool
 	hasFnBPs         atomic.Bool
@@ -308,7 +308,7 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 	a.bpMu.Lock()
 	defer a.bpMu.Unlock()
 	a.mu.Lock()
-	if a.terminated {
+	if a.terminated.Load() {
 		a.mu.Unlock()
 		return nil, server.UserError(server.ErrInvalidState, "debug session is terminated")
 	}
@@ -644,7 +644,7 @@ func (a *Adapter) applyFileBreakpoints(clientPath string, requested []dap.Source
 // ConfigurationDone starts executing the launched Starlark program.
 func (a *Adapter) ConfigurationDone(_ context.Context, sess *server.Session, _ *dap.ConfigurationDoneRequest) (*dap.ConfigurationDoneResponse, error) {
 	a.mu.Lock()
-	if a.terminated {
+	if a.terminated.Load() {
 		a.mu.Unlock()
 		return nil, server.UserError(server.ErrInvalidState, "debug session is terminated")
 	}
@@ -985,7 +985,7 @@ func (a *Adapter) Close() error {
 
 func (a *Adapter) stopExecution(suppressEvents bool) {
 	a.mu.Lock()
-	a.terminated = true
+	a.terminated.Store(true)
 	if suppressEvents {
 		a.suppressExitEvents = true
 	}
@@ -1019,9 +1019,7 @@ func (a *Adapter) stopExecution(suppressEvents bool) {
 }
 
 func (a *Adapter) isTerminated() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.terminated
+	return a.terminated.Load()
 }
 
 func (a *Adapter) activeThread() *starlark.Thread {
