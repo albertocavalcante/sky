@@ -259,6 +259,62 @@ go build -tags=sky_full -o bin/ ./cmd/sky
 Plain `go build` and `go test` do not need Bazel. The `just build`,
 `just test` and `just lint` recipes run Bazel.
 
+## Build a Sky tool from another Bazel module
+
+If Bazel reports `No sum for go.starlark.net`, check the root project's
+`go.mod`. Sky replaces that module with `starlark-go-x`. Gazelle reads the
+replacement from the root module, so declaring `bazel_dep(name = "sky", ...)`
+alone leaves out the fork.
+
+Start in the directory **containing** the `sky` checkout. With Bash and
+Bazelisk, this example creates a new directory next to it, copies the Go
+versions and checksums from that checkout, and runs `skytest` from the new
+Bazel module.
+
+```bash
+mkdir consumer && (
+  set -eu
+  cd consumer || exit 1
+  cp ../sky/.bazelversion .
+  touch BUILD.bazel
+  echo 'common --experimental_isolated_extension_usages' >.bazelrc
+  echo 'module example.com/consumer' >go.mod
+  awk '$1 == "go" || $1 == "toolchain" { print }
+       $1 == "go.starlark.net" { print "require", $1, $2 }
+       $1 == "replace" && $2 == "go.starlark.net" { print }' ../sky/go.mod >>go.mod
+  awk '$1 == "github.com/albertocavalcante/starlark-go-x"' ../sky/go.sum >go.sum
+  cat >MODULE.bazel <<'EOF'
+module(name = "consumer")
+
+bazel_dep(name = "sky", version = "0.0.0")
+local_path_override(
+    module_name = "sky",
+    path = "../sky",
+)
+
+bazel_dep(name = "gazelle", version = "0.47.0")
+
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.from_file(go_mod = "//:go.mod")
+use_repo(go_deps, "net_starlark_go")
+EOF
+  bazel run @sky//cmd/skytest:skytest -- -version
+)
+```
+
+The last line of output shows the version of `skytest`. The
+[local override](https://bazel.build/external/module#overrides) points at
+your checkout, so the tool follows the revision you have checked out.
+
+Bazel 9 needs `--experimental_isolated_extension_usages` to read Sky’s
+`MODULE.bazel`. Set this in the consumer’s `.bazelrc`, since Bazel only reads
+the project configuration of the root workspace.
+
+For an existing project, keep your own module names and dependencies. Merge
+the `go.starlark.net` requirement, replacement and fork checksums into your
+root Go files. Reuse your existing `go_deps.from_file` declaration if you
+have one. When updating Sky, compare the fork version and checksums again.
+
 ## Verify the installation
 
 ```bash
