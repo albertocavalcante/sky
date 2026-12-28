@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "bazeldebug",
     srcs = [
+        "client.go",
         "event.go",
         "framing.go",
         "proto.go",
@@ -15,9 +16,10 @@ go_library(
 
 go_test(
     name = "bazeldebug_test",
-    srcs = ["proto_test.go"],
-    deps = [
-        ":bazeldebug",
-        "@org_golang_google_protobuf//encoding/protowire",
+    srcs = [
+        "client_test.go",
+        "proto_test.go",
     ],
+    embed = [":bazeldebug"],
+    deps = ["@org_golang_google_protobuf//encoding/protowire"],
 )
