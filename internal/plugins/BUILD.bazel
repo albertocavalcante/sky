@@ -27,6 +27,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/plugins",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/atomicfile",
         "@com_github_gofrs_flock//:flock",
         "@com_github_tetratelabs_wazero//:wazero",
         "@com_github_tetratelabs_wazero//imports/wasi_snapshot_preview1",

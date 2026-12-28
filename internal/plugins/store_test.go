@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -460,5 +461,107 @@ func TestRemovePluginRetainsCatalogOnDeletionFailure(t *testing.T) {
 	}
 	if got, err := NewStore(store.Root).FindPlugin("demo"); err != nil || got != nil {
 		t.Fatalf("plugin still registered: %+v, %v", got, err)
+	}
+}
+
+func TestUpdatePluginMetadataUnchangedWritesNothing(t *testing.T) {
+	store := NewStore(t.TempDir())
+	installedAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := store.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	// Compact JSON differs from what a save would write.
+	catalog := `[{"name":"demo","version":"1.0.0","description":"Demo","installed_at":"2026-01-02T03:04:05Z"}]`
+	writeTestFile(t, store.PluginsFile(), catalog)
+	writeTestFile(t, store.LockFile(), "")
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(store.Root, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(store.Root, 0o700) })
+	}
+
+	for _, values := range [][2]string{{"1.0.0", "Demo"}, {"", ""}} {
+		updated, err := store.UpdatePluginMetadata("demo", installedAt, values[0], values[1])
+		if err != nil || !updated {
+			t.Fatalf("update %q = %v, %v; want true, nil", values, updated, err)
+		}
+	}
+	if got, err := os.ReadFile(store.PluginsFile()); err != nil || string(got) != catalog {
+		t.Fatalf("catalog = %q, %v; want it untouched", got, err)
+	}
+}
+
+func TestDamagedCatalogNamesFileAndIsKept(t *testing.T) {
+	for _, tc := range []struct{ name, content, want string }{
+		{"empty", "", "is empty"},
+		{"cut short", `[{"name":`, "is not valid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := NewStore(t.TempDir())
+			if err := store.Ensure(); err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, store.PluginsFile(), tc.content)
+			writeTestFile(t, store.MarketplacesFile(), tc.content)
+
+			check := func(path string, err error) {
+				t.Helper()
+				for _, want := range []string{path + " " + tc.want, "restore it from a backup", "move it aside"} {
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Fatalf("error = %v; want it to contain %q", err, want)
+					}
+				}
+				if got, readErr := os.ReadFile(path); readErr != nil || string(got) != tc.content {
+					t.Fatalf("%s = %q, %v; want it kept", path, got, readErr)
+				}
+			}
+			_, err := store.LoadPlugins()
+			check(store.PluginsFile(), err)
+			_, err = store.RemovePlugin("demo")
+			check(store.PluginsFile(), err)
+			check(store.PluginsFile(), store.UpsertPlugin(Plugin{Name: "demo"}))
+			_, err = store.LoadMarketplaces()
+			check(store.MarketplacesFile(), err)
+		})
+	}
+}
+
+func TestCatalogSaveMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission bits and symlinks")
+	}
+	store := NewStore(t.TempDir())
+	if err := store.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	// A wider mode is narrowed, and a symlink is replaced, not followed.
+	target := filepath.Join(t.TempDir(), "elsewhere.json")
+	writeTestFile(t, target, "[]")
+	if err := os.Symlink(target, store.PluginsFile()); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, store.MarketplacesFile(), "[]")
+	if err := os.Chmod(store.MarketplacesFile(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.UpsertPlugin(Plugin{Name: "demo"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertMarketplace(Marketplace{Name: "main", URL: "https://example.com/index.json"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{store.PluginsFile(), store.MarketplacesFile()} {
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode() != 0o600 {
+			t.Errorf("%s mode = %v, want -rw-------", path, info.Mode())
+		}
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "[]" {
+		t.Errorf("symlink target = %q, %v; want it untouched", got, err)
 	}
 }

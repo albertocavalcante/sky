@@ -471,6 +471,9 @@ func (s *Store) installFromURL(ctx context.Context, name, url, expectedSHA, vers
 		}
 	}
 
+	if err := tmp.Sync(); err != nil {
+		return Plugin{}, fmt.Errorf("finalize plugin: %w", err)
+	}
 	closed = true
 	if err := tmp.Close(); err != nil {
 		return Plugin{}, fmt.Errorf("finalize plugin: %w", err)
