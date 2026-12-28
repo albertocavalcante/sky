@@ -13,7 +13,7 @@ $ skydoc lib/BUCK
 
 ### `helper`
 
-```python
+```starlark
 def helper(name)
 ```
 

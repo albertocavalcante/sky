@@ -13,7 +13,7 @@ $ skydoc menu/BUILD.bazel
 
 ### `price`
 
-```python
+```starlark
 def price(dish)
 ```
 

@@ -19,7 +19,7 @@ Buck2 only: the types here are an extension that Bazel reads in another way.
 
 ### `lamp_library`
 
-```python
+```starlark
 def lamp_library(name: str, srcs: list[str], copts: list[str] = [], color: str | None = None, **kwargs) -> None
 ```
 
@@ -29,7 +29,7 @@ def lamp_library(name: str, srcs: list[str], copts: list[str] = [], color: str |
 
 ### `COLORS`
 
-```python
+```starlark
 COLORS = COLORS + ["green"]
 ```
 

@@ -21,7 +21,7 @@ Tabs and bytes, as some Go hosts use them.
 
 ### `header`
 
-```python
+```starlark
 def header(version)
 ```
 
@@ -29,7 +29,7 @@ def header(version)
 
 ### `pack`
 
-```python
+```starlark
 def pack(rows)
 ```
 
@@ -39,13 +39,13 @@ def pack(rows)
 
 ### `MAGIC`
 
-```python
+```starlark
 MAGIC = b"FERRY\x00\x01"
 ```
 
 ### `manifest`
 
-```python
+```starlark
 manifest = pack([("car", 40, 1400), ("foot", 4, 0)])
 ```
 

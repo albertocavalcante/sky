@@ -21,7 +21,7 @@ directly.
 
 This helper has a typo in its error message:
 
-```python
+```starlark
 # image.bzl
 def image_ref(repo, tag = "latest"):
     """Returns the full name of an image."""
@@ -44,7 +44,7 @@ does not report undefined names.
 
 Once it is fixed, a test is one function in one file. It needs no `BUILD` target:
 
-```python
+```starlark
 # image_test.star
 load(":image.bzl", "image_ref")
 

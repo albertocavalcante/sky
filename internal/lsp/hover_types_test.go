@@ -14,8 +14,8 @@ func TestHoverInTypedFiles(t *testing.T) {
 		"LIMIT: int = 3\ngreet(\"Ada\", n=LIMIT)\n"
 	const (
 		call  = 9
-		greet = "```python\ndef greet(name: str, *, n: int = 1) -> list[str]\n```\n\nReturn a greeting.\n\n**Args:**\n- `name`: who\n"
-		limit = "```python\nLIMIT: int = 3\n```\n"
+		greet = "```starlark\ndef greet(name: str, *, n: int = 1) -> list[str]\n```\n\nReturn a greeting.\n\n**Args:**\n- `name`: who\n"
+		limit = "```starlark\nLIMIT: int = 3\n```\n"
 	)
 	for _, tt := range []struct {
 		name, marker, file string
@@ -47,7 +47,7 @@ func TestHoverInTypedFiles(t *testing.T) {
 			}
 			// Without types, hover works as before in all of them.
 			const plain = "def greet(name, n=1):\n    \"\"\"Return a greeting.\"\"\"\n\ngreet(\"Ada\")\n"
-			want := "```python\ndef greet(name, n=1)\n```\n\nReturn a greeting.\n"
+			want := "```starlark\ndef greet(name, n=1)\n```\n\nReturn a greeting.\n"
 			if got := hoverAt(t, s, uri, plain, 3, 1); got != want {
 				t.Errorf("without types: %q, want %q", got, want)
 			}

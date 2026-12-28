@@ -1,4 +1,5 @@
-// Checks the page sources for mistakes that the Astro build accepts:
+// Check language labels in Markdown and MDX throughout the repository.
+// On website pages, also catch mistakes that the Astro build accepts:
 //
 // - a top-level heading in the body. Starlight already renders the frontmatter
 //   title as the page's H1, so the page would show two titles.
@@ -8,7 +9,7 @@
 //
 // Run with `bun run check`.
 
-import { Glob } from 'bun';
+import { $, Glob } from 'bun';
 import { fileURLToPath } from 'node:url';
 
 export interface Problem {
@@ -70,12 +71,50 @@ function prose(text: string, end: string | undefined): { text: string; end?: str
 	}
 }
 
-export function checkContent(source: string): Problem[] {
+// Shared syntax (even a whole function) is common. In Sky's docs it defaults
+// to Starlark. A .py or .pyi title identifies an otherwise ambiguous Python sample.
+function languageProblem(info: string, body: string): string | undefined {
+	const language = info.split(/\s+/, 1)[0];
+	if (!/^(?:py|python3?|starlark|bzl|bazel|build|star)$/i.test(language)) return;
+	// A Starlark load statement is stronger evidence than a filename hint.
+	if (/^[ \t]*load\s*\(\s*["'][^"']+["']\s*,/m.test(body)) {
+		return language === 'starlark' ? undefined : 'use starlark for Starlark load statements';
+	}
+	const python =
+		/\btitle=["'][^"']+\.pyi?["']/.test(info) ||
+		/^[ \t]*#\s*\S+\.pyi?\s*$/m.test(body) ||
+		/^[ \t]*(?:import\s+\w|from\s+[.\w]+\s+import\b|class\s+\w|async\s+def\b|try\s*:|raise\s+\w)/m.test(body);
+	if (python && language !== 'python') return 'use python for Python code and stubs';
+	if (!python && language !== 'starlark') {
+		return 'use starlark for Starlark code. For ambiguous Python, use python title="example.py"';
+	}
+}
+
+type Scope = 'page' | 'repository' | 'example';
+
+export function checkContent(source: string, scope: Scope = 'page'): Problem[] {
 	const problems: Problem[] = [];
 	const lines = source.split(/\r?\n/);
-	let fence: { mark: string; quoted: boolean; verbatim: boolean } | undefined;
+	let fence: { start: number; info: string; mark: string; quoted: boolean; verbatim: boolean } | undefined;
 	let comment: string | undefined;
 	let inFrontmatter = lines[0] === '---';
+
+	function checkFence(end: number) {
+		if (!fence) return;
+		const { start, info, quoted } = fence;
+		const body = lines.slice(start + 1, end)
+			.map((line) => quoted ? line.replace(/^[\s>]+/, '') : line)
+			.join('\n');
+		const message = languageProblem(info, body);
+		if (message) problems.push({ line: start + 1, message });
+		// skydoc shows generated Markdown inside a longer fence. Inspect one
+		// level, without applying page heading or glyph rules to example output.
+		if (scope !== 'example' && /^(?:md|markdown|mdx)(?:\s|$)/i.test(info)) {
+			for (const problem of checkContent(body, 'example')) {
+				problems.push({ line: start + 1 + problem.line, message: problem.message });
+			}
+		}
+	}
 
 	lines.forEach((text, index) => {
 		const report = (message: string) => problems.push({ line: index + 1, message });
@@ -88,6 +127,7 @@ export function checkContent(source: string): Problem[] {
 			// A closing fence has the same character, is at least as long, and has no info.
 			const closer = (fence.quoted ? /^[\s>]*(`{3,}|~{3,})\s*$/ : /^\s*(`{3,}|~{3,})\s*$/).exec(text);
 			if (closer?.[1].startsWith(fence.mark)) {
+				checkFence(index);
 				fence = undefined;
 				return;
 			}
@@ -96,16 +136,19 @@ export function checkContent(source: string): Problem[] {
 			if (opener) {
 				const info = opener[3].split(/\s+/);
 				fence = {
+					start: index,
+					info: opener[3],
 					mark: opener[2],
 					quoted: opener[1].includes('>'),
 					verbatim: info.includes(VERBATIM),
 				};
-				if (info[0].toLowerCase() === 'd2') {
+				if (scope === 'page' && info[0].toLowerCase() === 'd2') {
 					report('d2 fence: draw the diagram as a component in src/components/diagrams/');
 				}
 			} else {
 				const outside = prose(text, comment);
 				comment = outside.end;
+				if (scope !== 'page') return;
 				// Comments and inline code can hold a glyph too, but there an entity is only text.
 				visible = text + decodeEntities(outside.text);
 				if (HASH_H1.test(outside.text) || /<h1(?=[\s>/]|$)/i.test(outside.text)) {
@@ -116,7 +159,7 @@ export function checkContent(source: string): Problem[] {
 			}
 		}
 
-		if (fence?.verbatim) return;
+		if (scope !== 'page' || fence?.verbatim) return;
 		const glyphs = new Set((visible.match(GLYPH) ?? []).filter((glyph) => !TEXT_SIGNS.has(glyph)));
 		if (glyphs.size > 0) {
 			report(
@@ -126,27 +169,35 @@ export function checkContent(source: string): Problem[] {
 		}
 	});
 
+	checkFence(lines.length);
 	return problems;
 }
 
 if (import.meta.main) {
-	const root = fileURLToPath(new URL('../src/content/docs/', import.meta.url));
-	const files = [...new Glob('**/*.{md,mdx}').scanSync(root)].sort();
-	if (files.length === 0) {
-		console.error(`check-content: no pages in ${root}`);
+	const root = fileURLToPath(new URL('../../../', import.meta.url));
+	const pages = 'docs/website/src/content/docs/';
+	const files = new Set([...new Glob('**/*.{md,mdx}').scanSync(root + pages)].map((file) => pages + file));
+	if (files.size === 0) {
+		console.error(`check-content: no pages in ${root}${pages}`);
 		process.exit(1);
 	}
 
+	const listed = await $`git ls-files -z -- '*.md' '*.mdx'`.cwd(root).text();
+	for (const file of listed.split('\0')) {
+		if (file && !file.startsWith(pages)) files.add(file);
+	}
+
 	let count = 0;
-	for (const file of files) {
-		for (const { line, message } of checkContent(await Bun.file(root + file).text())) {
-			console.error(`src/content/docs/${file}:${line}: ${message}`);
+	for (const file of [...files].sort()) {
+		const scope = file.startsWith(pages) ? 'page' : 'repository';
+		for (const { line, message } of checkContent(await Bun.file(root + file).text(), scope)) {
+			console.error(`${file}:${line}: ${message}`);
 			count++;
 		}
 	}
 	if (count > 0) {
-		console.error(`\ncheck-content: ${count} problem(s) in ${files.length} pages`);
+		console.error(`\ncheck-content: ${count} problem(s) in ${files.size} files`);
 		process.exit(1);
 	}
-	console.log(`check-content: ${files.length} pages are fine`);
+	console.log(`check-content: ${files.size} files are fine`);
 }

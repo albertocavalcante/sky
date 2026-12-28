@@ -21,7 +21,7 @@
   "hover": {
     "contents": {
       "kind": "markdown",
-      "value": "```python\ndef _total(dishes)\n```\n\n"
+      "value": "```starlark\ndef _total(dishes)\n```\n\n"
     },
     "range": {
       "start": {

@@ -24,7 +24,7 @@ Rules that compute tide tables.
 
 ### `add_team`
 
-```python
+```starlark
 def add_team(teams_by_port, port, team)
 ```
 
@@ -42,7 +42,7 @@ Adds a team to the list of a port.
 
 ### `high_tide`
 
-```python
+```starlark
 def high_tide(day: int, pick: typing.Callable[[int], str] = phase) -> (str, bool)
 ```
 
@@ -50,7 +50,7 @@ def high_tide(day: int, pick: typing.Callable[[int], str] = phase) -> (str, bool
 
 ### `tide_tables`
 
-```python
+```starlark
 def tide_tables(names: list[str], offset: int | None = None, **kwargs) -> None
 ```
 
@@ -58,7 +58,7 @@ def tide_tables(names: list[str], offset: int | None = None, **kwargs) -> None
 
 ### `visibility`
 
-```python
+```starlark
 def visibility(teams)
 ```
 
@@ -76,19 +76,19 @@ Returns the teams, the owner first.
 
 ### `TideInfo`
 
-```python
+```starlark
 TideInfo = provider(fields={"table": provider_field(Artifa...
 ```
 
 ### `tide_table`
 
-```python
+```starlark
 tide_table = rule(impl=_tide_table_impl, attrs={"srcs": attr...
 ```
 
 ### `TEAMS`
 
-```python
+```starlark
 TEAMS = visibility(["harbor", "coast", "harbor"])
 ```
 

@@ -47,7 +47,7 @@ prelude = ["test/helpers.star"]
 <TabItem label="Starlark">
 Create a `config.sky` for dynamic configuration:
 
-```python
+```starlark
 def configure():
     ci = getenv("CI", "") != ""
     return {
@@ -291,7 +291,7 @@ if they are outside it.
 
 In `config.sky`:
 
-```python
+```starlark
 def configure():
     return {
         "dialect": {
@@ -464,7 +464,7 @@ Starlark config files must define a `configure()` function that returns a dictio
 
 ### Basic Structure
 
-```python
+```starlark
 def configure():
     return {
         "test": {
@@ -492,7 +492,7 @@ Starlark config files have access to these predeclared values and functions:
 
 Returns the value of an environment variable, or the default if not set.
 
-```python
+```starlark
 def configure():
     ci = getenv("CI", "") != ""
     github_actions = getenv("GITHUB_ACTIONS", "") == "true"
@@ -514,7 +514,7 @@ A string containing the current operating system. Values match Go's `runtime.GOO
 - `"linux"` - Linux
 - `"windows"` - Windows
 
-```python
+```starlark
 def configure():
     # Use more parallelism on Linux servers
     parallel = "auto"
@@ -535,7 +535,7 @@ A string containing the current CPU architecture. Values match Go's `runtime.GOA
 - `"amd64"` - x86-64
 - `"arm64"` - ARM64/Apple Silicon
 
-```python
+```starlark
 def configure():
     # Longer timeouts on emulated architectures
     timeout = "30s"
@@ -553,7 +553,7 @@ def configure():
 
 Validates that a string is a valid Go duration and returns it. Useful for catching typos early.
 
-```python
+```starlark
 def configure():
     # This will fail at config load time if the format is invalid
     timeout = duration("60s")
@@ -569,7 +569,7 @@ def configure():
 
 Creates a dictionary from keyword arguments. Useful for readable nested configuration.
 
-```python
+```starlark
 def configure():
     return {
         "test": struct(
@@ -609,7 +609,7 @@ verbose = true
 
 ### CI/CD Conditional Logic
 
-```python
+```starlark
 # config.sky - Different settings for CI vs local development
 
 def configure():
@@ -646,7 +646,7 @@ def configure():
 
 ### OS-Specific Settings
 
-```python
+```starlark
 # config.sky - Platform-specific configuration
 
 def configure():
@@ -673,7 +673,7 @@ def configure():
 
 ### Shared Prelude with Environment-Specific Overrides
 
-```python
+```starlark
 # config.sky - Common prelude with environment tweaks
 
 def configure():
@@ -697,7 +697,7 @@ def configure():
 
 ### Monorepo with Team-Specific Settings
 
-```python
+```starlark
 # config.sky - Different settings based on team conventions
 
 def configure():
@@ -752,7 +752,7 @@ ls config.sky sky.star sky.toml 2>/dev/null
 2. Increase the timeout: `--config-timeout=10s`
 3. Simplify complex computations
 
-```python
+```starlark
 # BAD - infinite loop
 def configure():
     while True:
@@ -819,7 +819,7 @@ timeout = "1m30s"     # 1 minute 30 seconds
 
 **Solution:** Check your Starlark syntax. Common issues:
 
-```python
+```starlark
 # BAD - Python-style True/False must be capitalized
 "verbose": true   # Starlark uses True
 
@@ -851,7 +851,7 @@ return {
 
 **Solution:** Ensure you return a dictionary:
 
-```python
+```starlark
 # BAD
 def configure():
     return "timeout=60s"  # Returns string
@@ -889,7 +889,7 @@ def configure():
 If you need conditional logic:
 
 1. Create `config.sky` with equivalent settings:
-   ```python
+   ```starlark
    def configure():
        return {
            "test": {
@@ -927,7 +927,7 @@ No changes to the file contents are needed - the format is identical.
    ```
 
 4. **Use CI detection:** The `CI` environment variable is set by most CI systems (GitHub Actions, GitLab CI, CircleCI, etc.):
-   ```python
+   ```starlark
    ci = getenv("CI", "") != ""
    ```
 

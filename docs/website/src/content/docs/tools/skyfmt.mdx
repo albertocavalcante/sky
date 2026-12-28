@@ -294,7 +294,7 @@ The Buck2 oracle currently covers `BUCK` files. Buck2 `.bzl` files are not cover
 
 Buck2 has its own formatter, [`starlark_fmt`](https://github.com/facebook/buck2/tree/5dfdf1e344924cf034eeb3ef0352ad3ae6659022/tools/starlark_fmt), written in Rust. **In `BUCK` and `TARGETS` files, skyfmt does not give the same result.** The most important difference is sorting: `starlark_fmt` sorts named arguments and lists such as `deps`. skyfmt keeps the order that you wrote. The one exception is a list with `# keep sorted`, which both engines sort. The layout differs too.
 
-```python
+```starlark
 # Source, and the order that skyfmt keeps
 cxx_library(srcs = ["b.cpp", "a.cpp"], name = "x")
 

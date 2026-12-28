@@ -15,7 +15,7 @@ Helpers shared by the Tilt sample workspace.
 
 ### `service_name`
 
-```python
+```starlark
 def service_name(env)
 ```
 

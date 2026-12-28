@@ -23,7 +23,7 @@ The phases of the moon.
 
 ### `phase`
 
-```python
+```starlark
 def phase(day: int) -> str
 ```
 
@@ -41,31 +41,31 @@ Returns the phase on a day.
 
 ### `MoonInfo`
 
-```python
+```starlark
 MoonInfo = provider(fields=["phases"])
 ```
 
 ### `PHASES`
 
-```python
+```starlark
 PHASES = PHASES + ["waning"]
 ```
 
 ### `DAYS`
 
-```python
+```starlark
 DAYS = 29 if len(PHASES) < 4 else (30)
 ```
 
 ### `Tide`
 
-```python
+```starlark
 Tide = record(station=str, height=field(float, default...
 ```
 
 ### `Level`
 
-```python
+```starlark
 Level = enum("low", "high")
 ```
 

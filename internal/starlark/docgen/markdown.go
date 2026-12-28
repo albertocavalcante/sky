@@ -335,11 +335,8 @@ func sortedKeys(m map[string]string) []string {
 	return keys
 }
 
-// writeCode writes content as a fenced Python code block whose fence is longer
-// than any backtick run in the content.
 func writeCode(w io.Writer, content string) {
-	fence := mdfence.Fence(content)
-	writef(w, "%spython\n%s\n%s\n\n", fence, content, fence)
+	writeln(w, mdfence.Starlark(content))
 }
 
 // uniqueAnchor returns the heading anchor for name; as on GitHub, the nth

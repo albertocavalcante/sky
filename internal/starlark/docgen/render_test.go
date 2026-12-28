@@ -73,7 +73,7 @@ func TestBareStarParam(t *testing.T) {
 func TestSignatureFenceSurvivesHostileDefault(t *testing.T) {
 	doc := extract(t, "def f(c=\"q\\\"r\\n```\\ns\"):\n    pass\n")
 	out := render(t, doc)
-	if !strings.Contains(out, "````python\n") {
+	if !strings.Contains(out, "````starlark\n") {
 		t.Errorf("fence not lengthened:\n%s", out)
 	}
 	// The default must stay on the signature line.
@@ -104,7 +104,7 @@ func TestTruncateValueRuneBoundary(t *testing.T) {
 func TestGlobalValueFence(t *testing.T) {
 	doc := extract(t, "X = \"```\"\n")
 	out := render(t, doc)
-	if !strings.Contains(out, "````python\nX = \"```\"\n````") {
+	if !strings.Contains(out, "````starlark\nX = \"```\"\n````") {
 		t.Errorf("global fence:\n%s", out)
 	}
 }
@@ -204,7 +204,7 @@ func TestProseEscapesHTMLButKeepsCode(t *testing.T) {
 func TestExampleFence(t *testing.T) {
 	src := "def f():\n    \"\"\"S.\n\n    Example:\n        x = \"```\"\n    \"\"\"\n"
 	out := render(t, extract(t, src))
-	if !strings.Contains(out, "````python\nx = \"```\"\n````") {
+	if !strings.Contains(out, "````starlark\nx = \"```\"\n````") {
 		t.Errorf("example fence:\n%s", out)
 	}
 }
@@ -318,7 +318,7 @@ func TestSectionBodiesDedented(t *testing.T) {
 		t.Errorf("Example = %q, want %q", doc.Functions[0].Parsed.Example, want)
 	}
 	out := render(t, doc)
-	if !strings.Contains(out, "```python\nfoo(\n    x = 1,\n)\nbar()\n```") {
+	if !strings.Contains(out, "```starlark\nfoo(\n    x = 1,\n)\nbar()\n```") {
 		t.Errorf("example block:\n%s", out)
 	}
 }

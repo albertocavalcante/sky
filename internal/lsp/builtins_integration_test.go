@@ -791,3 +791,15 @@ func TestHoverProviderFallback(t *testing.T) {
 		t.Errorf("hover leaked into signature help: %v", got)
 	}
 }
+
+func TestBuiltinHoverFences(t *testing.T) {
+	for _, hover := range []string{
+		formatBuiltinFunctionHover(builtins.Signature{Name: "len"}),
+		formatBuiltinTypeHover(builtins.TypeDef{Name: "list"}),
+		formatBuiltinGlobalHover(builtins.Field{Name: "DEBUG", Type: "bool"}),
+	} {
+		if !strings.HasPrefix(hover, "```starlark\n") {
+			t.Errorf("unexpected hover language in %q", hover)
+		}
+	}
+}

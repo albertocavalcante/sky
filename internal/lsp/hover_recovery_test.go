@@ -16,7 +16,7 @@ func TestHoverRecovery(t *testing.T) {
 	uri := pathToURI(filepath.Join(root, "defs.bzl"))
 	const def = "def brew(flavor, size = 1):\n    \"\"\"Prepare a drink.\"\"\"\n    return flavor\n\n"
 	const call = "cup = brew(\"tea\")\n"
-	const want = "```python\ndef brew(flavor, size=1)\n```\n\nPrepare a drink.\n"
+	const want = "```starlark\ndef brew(flavor, size=1)\n```\n\nPrepare a drink.\n"
 	for _, tc := range []struct {
 		name, src   string
 		line, start uint32

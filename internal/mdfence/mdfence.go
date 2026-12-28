@@ -25,6 +25,12 @@ func Fence(content string) string {
 	return strings.Repeat("`", max(3, longestRun(content)+1))
 }
 
+// Starlark returns a complete fenced Starlark block with a trailing newline.
+func Starlark(content string) string {
+	fence := Fence(content)
+	return fence + "starlark\n" + content + "\n" + fence + "\n"
+}
+
 // Code returns s as a Markdown inline code span. Line breaks become spaces
 // (a span cannot hold them) and the delimiter is longer than any backtick run
 // in s, padded with spaces when s starts or ends with a backtick.

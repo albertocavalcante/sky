@@ -21,7 +21,7 @@
   "hover": {
     "contents": {
       "kind": "markdown",
-      "value": "```python\ndef discount(age, member=False)\n```\n\n"
+      "value": "```starlark\ndef discount(age, member=False)\n```\n\n"
     },
     "range": {
       "start": {

@@ -11,7 +11,8 @@ on:
   pull_request:
     paths:
       - "docs/website/**"
-      - "**/*.md" # `bun run check` finds outdated versions in every page
+      - "**/*.md"
+      - "**/*.mdx"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 

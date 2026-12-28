@@ -286,11 +286,6 @@ func hoverDefault(s string) string {
 	return s
 }
 
-func hoverCodeBlock(content string) string {
-	fence := mdfence.Fence(content)
-	return fence + "python\n" + content + "\n" + fence + "\n"
-}
-
 // formatFunctionHover formats a FunctionDoc as Markdown for hover display.
 func formatFunctionHover(fn docgen.FunctionDoc) string {
 	fn.Params = slices.Clone(fn.Params)
@@ -298,7 +293,7 @@ func formatFunctionHover(fn docgen.FunctionDoc) string {
 		fn.Params[i].Default = hoverDefault(fn.Params[i].Default)
 	}
 	var b strings.Builder
-	b.WriteString(hoverCodeBlock(docgen.Signature(fn)) + "\n")
+	b.WriteString(mdfence.Starlark(docgen.Signature(fn)) + "\n")
 	if fn.Parsed != nil && fn.Parsed.Summary != "" {
 		b.WriteString(docgen.EscapeMarkdown(fn.Parsed.Summary) + "\n")
 		if fn.Parsed.Description != "" {
@@ -336,7 +331,7 @@ func formatFunctionHover(fn docgen.FunctionDoc) string {
 			b.WriteString("\n**Yields:** " + docgen.EscapeInlineMarkdown(fn.Parsed.Yields) + "\n")
 		}
 		if fn.Parsed.Example != "" {
-			b.WriteString("\n**Example:**\n" + hoverCodeBlock(fn.Parsed.Example))
+			b.WriteString("\n**Example:**\n" + mdfence.Starlark(fn.Parsed.Example))
 		}
 	} else if fn.Docstring != "" {
 		b.WriteString(docgen.EscapeMarkdown(fn.Docstring) + "\n")
@@ -349,7 +344,7 @@ func formatGlobalHover(g docgen.GlobalDoc) string {
 	if g.Type != "" && g.Target == "" {
 		target += ": " + g.Type
 	}
-	return hoverCodeBlock(target + " = " + hoverDefault(g.Value))
+	return mdfence.Starlark(target + " = " + hoverDefault(g.Value))
 }
 
 // getBuiltinHover returns hover markdown for a builtin symbol from the provider.
@@ -409,9 +404,7 @@ func formatBuiltinFunctionHover(fn builtins.Signature) string {
 	var b strings.Builder
 
 	// Signature
-	b.WriteString("```python\n")
-	b.WriteString(signatureText(fn))
-	b.WriteString("\n```\n\n")
+	b.WriteString(mdfence.Starlark(signatureText(fn)) + "\n")
 
 	// Documentation
 	if fn.Doc != "" {
@@ -460,10 +453,7 @@ func formatBuiltinTypeHover(typ builtins.TypeDef) string {
 	var b strings.Builder
 
 	// Type header
-	b.WriteString("```python\n")
-	b.WriteString("type ")
-	b.WriteString(typ.Name)
-	b.WriteString("\n```\n\n")
+	b.WriteString(mdfence.Starlark("type "+typ.Name) + "\n")
 
 	// Documentation
 	if typ.Doc != "" {
@@ -513,13 +503,11 @@ func formatBuiltinGlobalHover(g builtins.Field) string {
 	var b strings.Builder
 
 	// Global
-	b.WriteString("```python\n")
-	b.WriteString(g.Name)
+	target := g.Name
 	if g.Type != "" {
-		b.WriteString(": ")
-		b.WriteString(g.Type)
+		target += ": " + g.Type
 	}
-	b.WriteString("\n```\n\n")
+	b.WriteString(mdfence.Starlark(target) + "\n")
 
 	// Documentation
 	if g.Doc != "" {

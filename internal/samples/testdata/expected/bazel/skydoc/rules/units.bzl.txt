@@ -19,7 +19,7 @@ Weights and volumes.
 
 ### `to_grams`
 
-```python
+```starlark
 def to_grams(amount, unit)
 ```
 
@@ -42,7 +42,7 @@ whole grams
 
 ### `UNITS`
 
-```python
+```starlark
 UNITS = {"g": 1, "kg": 1000, "cup": 0x7d, "oz": 28}
 ```
 

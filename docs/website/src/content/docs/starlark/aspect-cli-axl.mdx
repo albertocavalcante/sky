@@ -21,7 +21,7 @@ brew install aspect-build/aspect/aspect
 
 The [README](https://github.com/aspect-build/aspect-cli/blob/92787dc56ec7f891939cd3b5e58a41a694c6937d/README.md?plain=1#L18-L27) also has an install script. `aspect` starts the `bazel` on your `PATH`. To pin the version of the CLI for a repository, write it into `.aspect/version.axl`:
 
-```python
+```starlark
 version("2026.50.66")
 ```
 
@@ -31,7 +31,7 @@ The CLI is a [rewrite in Rust](https://github.com/aspect-build/aspect-cli/blob/9
 
 A `.axl` file in `.aspect/` adds a command. This example is from the [README](https://github.com/aspect-build/aspect-cli/blob/92787dc56ec7f891939cd3b5e58a41a694c6937d/README.md#configure-and-extend-in-axl):
 
-```python
+```starlark
 # .aspect/codegen.axl
 def _impl(ctx: TaskContext) -> int:
     return ctx.bazel.build(*ctx.args.targets).wait().code

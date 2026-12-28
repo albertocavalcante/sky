@@ -32,7 +32,7 @@ People use it to publish internal code, to import outside contributions, to keep
 
 A [`core.workflow`](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#coreworkflow) says where the code comes from (`origin`), where it goes (`destination`), which files take part (`origin_files`, `destination_files`), who the author of the commit is (`authoring`), what changes on the way (`transformations`) and the `mode`. This file has two: one publishes what is under `src/`, the other imports pull requests back into it.
 
-```python
+```starlark
 # copy.bara.sky - Export internal code to GitHub
 
 internal_url = "https://internal.git.corp/project"
@@ -154,13 +154,13 @@ In `SQUASH` mode the commit gets [the default author](https://github.com/google/
 
 To leave files out, exclude them in `origin_files`:
 
-```python
+```starlark
 origin_files = glob(["**"], exclude = ["**/*.internal", "**/BUILD.internal"])
 ```
 
 [`core.remove`](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#coreremove) is meant for one thing: to reverse a copy inside `core.transform`.
 
-```python
+```starlark
 core.transform(
     [core.copy("foo", "foo/public")],
     reversal = [core.remove(glob(["foo/public/**"]))],
@@ -171,7 +171,7 @@ core.transform(
 
 `before` of `core.replace` is literal text. A regular expression works only [inside a group](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/java/com/google/copybara/CoreModule.java#L1218):
 
-```python
+```starlark
 core.replace(
     before = "version = ${version}",
     after = "version = ${version}-public",
@@ -183,7 +183,7 @@ core.replace(
 
 [`core.filter_replace`](https://github.com/google/copybara/blob/3245bfbcfd3437def163635883a85f4fb865f971/docs/reference.md#corefilter_replace) looks up the text of `group` in `mapping`. The expression has to match the keys. Here `user1` has a digit, so `[a-z]+` alone would never match:
 
-```python
+```starlark
 core.filter_replace(
     regex = "TODO\\(([a-z0-9]+)\\)",
     group = 1,  # look up the name only, not the whole match

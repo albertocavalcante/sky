@@ -16,7 +16,7 @@ Macros for the bakery.
 
 ### `holiday_card`
 
-```python
+```starlark
 def holiday_card(name, **kwargs)
 ```
 
@@ -33,7 +33,7 @@ Makes a card for one holiday.
 
 ### `seasonal_cards`
 
-```python
+```starlark
 def seasonal_cards(name, months, recipes, title=None, **kwargs)
 ```
 
