@@ -26,6 +26,14 @@ func TestCheck(t *testing.T) {
 		{"unpacking", `a, b = (1, 2, 3)`, `(1, 2, 3)`, `tuple size mismatch, 2 on left-hand side and 3 on right-hand side`},
 		{"annotation", `x: int = None`, `None`, `expression of type "None" cannot be assigned to variable of type "int"`},
 
+		{"string None", `x = "None" + 1`, `"None" + 1`, `operator "+" not supported for types "Literal["None"]" and "Literal[1]"`},
+
+		{name: "default of get", src: "tools = {'os': 'linux'}\ndeps = tools.get('deps', []) + ['a']"},
+		{name: "default of pop", src: "x = {'a': 1}.pop('b', 'x').upper()"},
+		{name: "default of setdefault", src: "x = {'a': 1}.setdefault('b', 'x').upper()"},
+		{name: "characters", src: "x = 'a'.elems().index('a')"},
+		{name: "type of a Buck2 type", src: "x = str.type"},
+		{name: "annotation of a host", src: "x: dict[str, typing.Any] = {'a': 'b'}\nx['c'] = []\nx['c'].append(1)"},
 		{name: "right operator", src: `x = "a" + "b" * 2`},
 		{name: "value of a caller", src: "def f(tea):\n  return tea.pour() + 1"},
 		{name: "loaded", src: "load('a', 'tea')\nx = tea[1].pour"},
