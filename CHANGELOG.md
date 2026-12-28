@@ -32,6 +32,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **skyls** keeps what it learns about each version of an open file. In large files,
+  hover, Go to Definition, Find References, signature help and completion answer
+  much faster after the first request for a version.
 - **skyls** uses about 10% less CPU while you type, for about 10 MB more memory,
   unless you set `GOGC` or `GOMEMLIMIT`.
 - **skyls** does less work after each edit when several Bazel files are open. It
