@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   fire: vi.fn(),
   configure: vi.fn(),
-  enabled: true,
+  enabled: undefined as boolean | undefined,
 }));
 
 vi.mock("vscode", () => ({
@@ -40,7 +40,8 @@ vi.mock("vscode", () => ({
     getWorkspaceFolder: mocks.getWorkspaceFolder,
     onDidChangeConfiguration: mocks.configure,
     getConfiguration: (): object => ({
-      get: (key: string): string | boolean => (key === "test.codeLens" ? mocks.enabled : ""),
+      get: (key: string, fallback?: boolean): string | boolean | undefined =>
+        key === "test.codeLens" ? (mocks.enabled ?? fallback) : "",
     }),
     textDocuments: [],
   },
@@ -179,14 +180,14 @@ describe("Debug Test command", () => {
   );
 });
 
-it("can hide Sky CodeLens without reading a document or disabling other providers", () => {
+it.each([undefined, false])("skips reading test files when Sky CodeLens is %s", (enabled) => {
   registerTestCodeLens({
     registerCommand: vi.fn(),
     registerDisposable: vi.fn(),
   } as unknown as ExtensionContext);
   const provider = mocks.register.mock.calls.at(-1)?.[1] as vscode.CodeLensProvider;
-  const getText = vi.fn();
-  mocks.enabled = false;
+  const getText = vi.fn(() => "");
+  mocks.enabled = enabled;
   try {
     mocks.configure.mock.calls.at(-1)?.[0]({
       affectsConfiguration: (key: string): boolean => key === "sky-starlark.test.codeLens",
@@ -194,12 +195,16 @@ it("can hide Sky CodeLens without reading a document or disabling other provider
     expect(mocks.fire).toHaveBeenCalledOnce();
     expect(
       provider.provideCodeLenses(
-        { uri: vscode.Uri.file("/a_test.star"), getText } as unknown as vscode.TextDocument,
+        {
+          uri: vscode.Uri.file("/a_test.star"),
+          version: 1,
+          getText,
+        } as unknown as vscode.TextDocument,
         {} as vscode.CancellationToken
       )
     ).toEqual([]);
     expect(getText).not.toHaveBeenCalled();
   } finally {
-    mocks.enabled = true;
+    mocks.enabled = undefined;
   }
 });

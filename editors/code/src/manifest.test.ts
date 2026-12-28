@@ -26,6 +26,15 @@ describe("package.json settings", () => {
     selectsExecutable
   );
 
+  it("keeps inline test actions opt-in and configurable per folder", () => {
+    expect(
+      manifest.contributes.configuration.properties["sky-starlark.test.codeLens"]
+    ).toMatchObject({
+      default: false,
+      scope: "resource",
+    });
+  });
+
   it("finds the server path setting", () => {
     expect(settings.map(([key]) => key)).toContain("sky-starlark.server.path");
   });

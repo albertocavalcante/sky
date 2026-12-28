@@ -21,8 +21,8 @@ Sky is a pre-release: commands, flags and output can still change.
   in JSON when available. VS Code links the failure and shows the difference.
 
 - **VS Code** lets you right-click the gutter icon to debug a test without
-  parameters. Set `sky-starlark.test.codeLens` to `false` to hide the inline
-  actions without affecting other extensions.
+  parameters. Sky now shows only the gutter icons by default. Set
+  `sky-starlark.test.codeLens` to `true` to restore the inline actions.
 
 - **sky check and sky lint** highlight Starlark syntax in colored `--format=rich`
   excerpts. Use `--no-color` to keep the same source and markers in plain text.

@@ -275,8 +275,8 @@
         "sky-starlark.test.codeLens": {
           "type": "boolean",
           "scope": "resource",
-          "default": true,
-          "description": "Show Run Test and Debug Test above Starlark test functions. Turn this off to keep just the native gutter actions."
+          "default": false,
+          "description": "Show Run Test and Debug Test above Starlark test functions in addition to the gutter icons. Requires editor.codeLens."
         },
         "sky-starlark.test.path": {
           "type": "string",

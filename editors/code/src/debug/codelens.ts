@@ -31,7 +31,7 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
       if (
         !vscode.workspace
           .getConfiguration("sky-starlark", document.uri)
-          .get<boolean>("test.codeLens", true)
+          .get<boolean>("test.codeLens", false)
       ) {
         return [];
       }
