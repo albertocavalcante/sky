@@ -562,3 +562,23 @@ func TestCompactReporterColorOption(t *testing.T) {
 		t.Errorf("color missing: %q", out.String())
 	}
 }
+
+func TestCompactReporterSingleLineFields(t *testing.T) {
+	result := &Result{
+		Findings: []Finding{
+			{FilePath: "a\r\nb.bzl", Line: 1, Column: 2, Severity: SeverityWarning, Message: "first\r\nsecond\x1b[31m\u0085third\u2028fourth\u2029fifth", Rule: "rule\x00name"},
+			{FilePath: "z.bzl", Line: 2, Column: 3, Severity: SeverityError, Message: "plain message", Rule: "other"},
+		},
+		Errors: []FileError{{Path: "bad\npath", Err: errors.New("failed\r\nagain\u009f")}},
+	}
+	var out bytes.Buffer
+	if err := NewCompactReporter().Report(&out, result); err != nil {
+		t.Fatal(err)
+	}
+	want := "a b.bzl:1:2: warning: first second [31m third fourth fifth (rule name)\n" +
+		"z.bzl:2:3: error: plain message (other)\n" +
+		"bad path: error: failed again \n"
+	if got := out.String(); got != want {
+		t.Errorf("compact output = %q, want %q", got, want)
+	}
+}

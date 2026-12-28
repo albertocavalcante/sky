@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Reporter formats and outputs lint results.
@@ -205,13 +206,13 @@ func (r *CompactReporter) Report(w io.Writer, result *Result) error {
 	// Output each finding on a single line
 	for _, finding := range sortedFindings {
 		// Format: file:line:column: severity: message (rule)
-		location := fmt.Sprintf("%s:%d:%d:", finding.FilePath, finding.Line, finding.Column)
+		location := fmt.Sprintf("%s:%d:%d:", compactField(finding.FilePath), finding.Line, finding.Column)
 		severity := r.formatSeverity(finding.Severity)
 		var line string
 		if finding.Rule != "" {
-			line = fmt.Sprintf("%s %s %s (%s)\n", location, severity, finding.Message, finding.Rule)
+			line = fmt.Sprintf("%s %s %s (%s)\n", location, severity, compactField(finding.Message), compactField(finding.Rule))
 		} else {
-			line = fmt.Sprintf("%s %s %s\n", location, severity, finding.Message)
+			line = fmt.Sprintf("%s %s %s\n", location, severity, compactField(finding.Message))
 		}
 		if _, err := w.Write([]byte(line)); err != nil {
 			return err
@@ -220,12 +221,29 @@ func (r *CompactReporter) Report(w io.Writer, result *Result) error {
 
 	// Report errors
 	for _, fileErr := range result.Errors {
-		if _, err := fmt.Fprintf(w, "%s: error: %v\n", fileErr.Path, fileErr.Err); err != nil {
+		if _, err := fmt.Fprintf(w, "%s: error: %s\n", compactField(fileErr.Path), compactField(fmt.Sprint(fileErr.Err))); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// compactField replaces controls and line separators in compact output fields.
+// Consecutive control characters and Unicode line separators become one space.
+func compactField(s string) string {
+	inControl := false
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			if inControl {
+				return -1
+			}
+			inControl = true
+			return ' '
+		}
+		inControl = false
+		return r
+	}, s)
 }
 
 // formatSeverity formats the severity for display.
