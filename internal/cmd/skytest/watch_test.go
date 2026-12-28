@@ -21,6 +21,8 @@ type watchProbe struct {
 	runs      [][]string
 	refreshed [][]string
 	stderr    bytes.Buffer
+	// deleted is a test file that no longer exists.
+	deleted string
 	// during runs inside the first test run.
 	during func()
 }
@@ -35,6 +37,7 @@ func (p *watchProbe) start(t *testing.T, affectedOnly bool) (stop func()) {
 		errors:       p.errors,
 		affectedOnly: affectedOnly,
 		files:        func() []string { return []string{"a_test.star", "b_test.star", "c_test.star"} },
+		exists:       func(file string) bool { return file != p.deleted },
 		refresh: func(files ...string) error {
 			p.refreshed = append(p.refreshed, slices.Clone(files))
 			return nil
@@ -105,6 +108,21 @@ func TestWatchRunsAgainForAChangeDuringARun(t *testing.T) {
 		synctest.Wait()
 		stop()
 		if want := [][]string{{"a_test.star"}, {"b_test.star"}}; !slices.EqualFunc(p.runs, want, slices.Equal) {
+			t.Errorf("runs = %v, want %v", p.runs, want)
+		}
+	})
+}
+
+func TestWatchSkipsATestDeletedInTheBatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &watchProbe{deleted: "b_test.star"}
+		stop := p.start(t, true)
+		p.events <- changed("a_test.star", "a_test.star")
+		p.events <- changed("b_test.star", "b_test.star")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		stop()
+		if want := [][]string{{"a_test.star"}}; !slices.EqualFunc(p.runs, want, slices.Equal) {
 			t.Errorf("runs = %v, want %v", p.runs, want)
 		}
 	})

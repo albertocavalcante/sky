@@ -343,3 +343,41 @@ def test_value():
 		t.Errorf("expected 1 affected test for helper2.star after refresh, got %d", len(affected))
 	}
 }
+
+func TestWatcher_RefreshDependenciesOfSeveralFiles(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	old, added := write("old.star", "V = 1\n"), write("added.star", "V = 1\n")
+	broken := write("a_test.star", "load(\"old.star\", \"V\")\n")
+	good := write("b_test.star", "load(\"old.star\", \"V\")\n")
+
+	watcher, err := NewWatcher(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = watcher.Close() }()
+	for _, file := range []string{broken, good} {
+		if err := watcher.Add(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write("a_test.star", "load(\n")
+	write("b_test.star", "load(\"added.star\", \"V\")\n")
+	if err := watcher.RefreshDependencies(broken, good); err == nil {
+		t.Error("no error for the file that does not parse")
+	}
+	if got := watcher.AffectedTestFiles(added); len(got) != 1 || got[0] != good {
+		t.Errorf("tests affected by added.star = %v, want %s", got, good)
+	}
+	if got := watcher.AffectedTestFiles(old); len(got) != 0 {
+		t.Errorf("tests affected by old.star = %v, want none", got)
+	}
+}

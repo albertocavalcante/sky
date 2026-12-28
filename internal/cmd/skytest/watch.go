@@ -31,6 +31,8 @@ type watchLoop struct {
 	affectedOnly bool
 	// files returns the current test files.
 	files func() []string
+	// exists reports whether a test file is still there.
+	exists func(file string) bool
 	// refresh reads the load() statements of changed files again.
 	refresh func(files ...string) error
 	run     func(files []string)
@@ -66,7 +68,8 @@ func (w *watchLoop) rerun(ctx context.Context, events []tester.WatchEvent) {
 
 	files := w.files()
 	if w.affectedOnly {
-		files = affected
+		// A test may be edited and then deleted before the batch ends.
+		files = slices.DeleteFunc(affected, func(file string) bool { return !w.exists(file) })
 	}
 	if len(files) == 0 {
 		cli.Writef(w.stderr, "No affected tests to run.\n")

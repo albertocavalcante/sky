@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"os/signal"
@@ -741,6 +743,10 @@ func runWatchMode(
 				}
 			}
 			return files
+		},
+		exists: func(file string) bool {
+			_, err := os.Stat(file)
+			return !errors.Is(err, fs.ErrNotExist)
 		},
 		refresh: watcher.RefreshDependencies,
 		run: func(files []string) {
