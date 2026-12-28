@@ -87,6 +87,9 @@ const expectedFindings = `
 skycheck duplicate-dict-key starlark_dict_2 5:5=one
 skycheck format-percent-mismatch starlark_float_0 393:30=%v
 skycheck format-percent-mismatch syntax_scan_0 297:22
+skycheck type-error resolve_resolve_19 4:10=Literal[
+skycheck type-error resolve_resolve_20 3:10=Literal[
+skycheck type-error resolve_resolve_9 3:17=Literal[
 skycheck unhashable-element starlark_dict_1 5:5
 skycheck unused load_rebind 1:17=x
 skycheck unused load_unused 1:17=b
