@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -45,7 +46,7 @@ func TestInstallAndRemovePlugin(t *testing.T) {
 		t.Fatalf("write source: %v", err)
 	}
 
-	plugin, err := store.InstallFromPath("demo", src, "1.2.3", TypeExecutable)
+	plugin, err := store.InstallFromPath(context.Background(), "demo", src, "1.2.3", TypeExecutable)
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
@@ -127,7 +128,7 @@ func TestStoreConcurrency(t *testing.T) {
 			for i := 0; i < tc.workers; i++ {
 				go func(id int) {
 					name := fmt.Sprintf("p%d", id)
-					_, err := subStore.InstallFromPath(name, bin, "1.0.0", TypeExecutable)
+					_, err := subStore.InstallFromPath(context.Background(), name, bin, "1.0.0", TypeExecutable)
 					errc <- err
 				}(i)
 			}
@@ -318,7 +319,7 @@ func TestStoreMovedManagedPlugin(t *testing.T) {
 				t.Fatal(err)
 			}
 			old := NewStore(filepath.Join(dir, "old"))
-			plugin, err := old.InstallFromPath("demo", src, "", TypeExecutable)
+			plugin, err := old.InstallFromPath(context.Background(), "demo", src, "", TypeExecutable)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -359,7 +360,7 @@ func TestReinstallMovedLegacyPluginFromManagedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := NewStore(filepath.Join(dir, "old"))
-	plugin, err := old.InstallFromPath("demo", source, "1.2.3", TypeExecutable)
+	plugin, err := old.InstallFromPath(context.Background(), "demo", source, "1.2.3", TypeExecutable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +376,7 @@ func TestReinstallMovedLegacyPluginFromManagedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	managed := moved.PluginPath("demo", TypeExecutable)
-	if _, err := moved.InstallFromPath("demo", managed, "1.2.3", TypeExecutable); err != nil {
+	if _, err := moved.InstallFromPath(context.Background(), "demo", managed, "1.2.3", TypeExecutable); err != nil {
 		t.Fatal(err)
 	}
 	got, err := NewStore(moved.Root).FindPlugin("demo")
@@ -425,7 +426,7 @@ func TestRemovePluginRetainsCatalogOnDeletionFailure(t *testing.T) {
 	if err := os.WriteFile(src, []byte("binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	plugin, err := store.InstallFromPath("demo", src, "", TypeExecutable)
+	plugin, err := store.InstallFromPath(context.Background(), "demo", src, "", TypeExecutable)
 	if err != nil {
 		t.Fatal(err)
 	}

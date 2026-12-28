@@ -12,17 +12,18 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
 )
 
 // InstallFromPath installs a plugin binary from a local path.
-func (s *Store) InstallFromPath(name, path, version string, pluginType PluginType) (Plugin, error) {
-	return s.installFromPath(name, path, version, pluginType, maxDownloadBytes)
+func (s *Store) InstallFromPath(ctx context.Context, name, path, version string, pluginType PluginType) (Plugin, error) {
+	return s.installFromPath(ctx, name, path, version, pluginType, maxDownloadBytes)
 }
 
-func (s *Store) installFromPath(name, path, version string, pluginType PluginType, limit int64) (Plugin, error) {
+func (s *Store) installFromPath(ctx context.Context, name, path, version string, pluginType PluginType, limit int64) (Plugin, error) {
 	if err := ValidateName(name); err != nil {
 		return Plugin{}, err
 	}
@@ -67,7 +68,7 @@ func (s *Store) installFromPath(name, path, version string, pluginType PluginTyp
 		_ = os.Remove(tmpName)
 	}()
 
-	if err := copyLimited(tmp, src, limit); err != nil {
+	if err := copyLimited(tmp, contextReader{ctx, src}, limit); err != nil {
 		return Plugin{}, fmt.Errorf("install plugin: %w", err)
 	}
 	// The source may be the installed binary. Close it before replacing that
@@ -92,7 +93,7 @@ func (s *Store) installFromPath(name, path, version string, pluginType PluginTyp
 		Type:        pluginType,
 	}
 	cleaned = true // commitInstall owns the staged file from here on
-	if err := s.commitInstall(tmpName, plugin); err != nil {
+	if err := s.commitInstall(ctx, tmpName, plugin); err != nil {
 		_ = os.Remove(tmpName)
 		return Plugin{}, err
 	}
@@ -167,14 +168,19 @@ func openRegularFile(path string) (*os.File, error) {
 // commitInstall moves the staged binary into place, records the plugin and
 // removes the previous binary, all under the store write lock. The previous
 // binary is only removed if it lives inside this store's plugins directory and
-// is not the freshly installed destination.
-func (s *Store) commitInstall(tmpName string, plugin Plugin) error {
+// is not the freshly installed destination. Cancelling ctx has no effect once
+// the lock is held, so the binary and the catalog are always replaced together.
+func (s *Store) commitInstall(ctx context.Context, tmpName string, plugin Plugin) error {
 	dest := plugin.Path
 	return s.withWriteLock(func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		plugins, err := s.loadPluginsNL()
 		if err != nil {
 			return err
 		}
+		s.removeAbandoned(plugins, tmpName)
 		oldPath := ""
 		for _, p := range plugins {
 			if p.Name == plugin.Name {
@@ -211,6 +217,37 @@ func (s *Store) commitInstall(tmpName string, plugin Plugin) error {
 		}
 		return nil
 	})
+}
+
+// abandonedAfter is how long a staged file must be unchanged before another
+// install may delete it. A running download fails long before that, because it
+// gives up after downloadIdleTimeout without data.
+const abandonedAfter = time.Hour
+
+// stagedNameRe matches the names that installs give their staged files.
+var stagedNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*-tmp-[0-9]+$`)
+
+// removeAbandoned deletes staged files that a killed install left behind. A
+// plugin may have such a name itself, so installed binaries are kept. It is
+// best effort: a leftover must not fail this install. The caller holds the
+// write lock.
+func (s *Store) removeAbandoned(installed []Plugin, staged string) {
+	entries, err := os.ReadDir(s.PluginsDir())
+	if err != nil {
+		return
+	}
+	keep := map[string]bool{filepath.Base(staged): true}
+	for _, p := range installed {
+		keep[filepath.Base(s.storedPluginPath(p))] = true
+	}
+	for _, entry := range entries {
+		if keep[entry.Name()] || !entry.Type().IsRegular() || !stagedNameRe.MatchString(entry.Name()) {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > abandonedAfter {
+			_ = os.Remove(filepath.Join(s.PluginsDir(), entry.Name()))
+		}
+	}
 }
 
 // parkBinary backs up an existing regular file at dest under a unique name in
@@ -359,6 +396,19 @@ func (i *idleReader) Read(p []byte) (int, error) {
 
 func (i *idleReader) stop() { i.timer.Stop() }
 
+// contextReader stops a copy when ctx is cancelled.
+type contextReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c contextReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
 // copyLimited copies src to dst, failing if more than limit bytes are read.
 func copyLimited(dst io.Writer, src io.Reader, limit int64) error {
 	n, err := io.Copy(dst, io.LimitReader(src, limit+1))
@@ -466,7 +516,7 @@ func (s *Store) installFromURL(ctx context.Context, name, url, expectedSHA, vers
 			return Plugin{}, fmt.Errorf("open plugin: %w", err)
 		}
 		defer func() { _ = src.Close() }()
-		if err := copyLimited(writer, src, limit); err != nil {
+		if err := copyLimited(writer, contextReader{ctx, src}, limit); err != nil {
 			return Plugin{}, fmt.Errorf("copy plugin: %w", err)
 		}
 	}
@@ -501,7 +551,7 @@ func (s *Store) installFromURL(ctx context.Context, name, url, expectedSHA, vers
 	}
 
 	cleaned = true // commitInstall owns the staged file from here on
-	if err := s.commitInstall(tmp.Name(), plugin); err != nil {
+	if err := s.commitInstall(ctx, tmp.Name(), plugin); err != nil {
 		_ = os.Remove(tmp.Name())
 		return Plugin{}, err
 	}

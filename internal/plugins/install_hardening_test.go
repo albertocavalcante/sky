@@ -242,10 +242,10 @@ func TestInstallFromPath_RemovesPreviousBinaryOfOtherType(t *testing.T) {
 	bin := filepath.Join(dir, "bin")
 	writeTestFile(t, bin, "x")
 	s := NewStore(filepath.Join(dir, "root"))
-	if _, err := s.InstallFromPath("foo", bin, "", TypeExecutable); err != nil {
+	if _, err := s.InstallFromPath(context.Background(), "foo", bin, "", TypeExecutable); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.InstallFromPath("foo", bin, "", TypeWasm); err != nil {
+	if _, err := s.InstallFromPath(context.Background(), "foo", bin, "", TypeWasm); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(s.PluginPath("foo", TypeExecutable)); !os.IsNotExist(err) {
@@ -322,13 +322,13 @@ func TestUpdatePluginMetadata_SkipsReinstalledPlugin(t *testing.T) {
 	bin := filepath.Join(dir, "bin")
 	writeTestFile(t, bin, "x")
 	s := NewStore(filepath.Join(dir, "root"))
-	old, err := s.InstallFromPath("foo", bin, "1", TypeExecutable)
+	old, err := s.InstallFromPath(context.Background(), "foo", bin, "1", TypeExecutable)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A concurrent reinstall replaces the entry after it was inspected.
 	time.Sleep(2 * time.Millisecond)
-	if _, err := s.InstallFromPath("foo", bin, "2", TypeWasm); err != nil {
+	if _, err := s.InstallFromPath(context.Background(), "foo", bin, "2", TypeWasm); err != nil {
 		t.Fatal(err)
 	}
 	ok, err := s.UpdatePluginMetadata("foo", old.InstalledAt, "9", "stale")
@@ -380,7 +380,7 @@ func TestUpdatePluginMetadata_DoesNotMutateEarlierResult(t *testing.T) {
 	writeTestFile(t, bin, "x")
 	root := filepath.Join(dir, "root")
 	s := NewStore(root)
-	p, err := s.InstallFromPath("foo", bin, "1", TypeExecutable)
+	p, err := s.InstallFromPath(context.Background(), "foo", bin, "1", TypeExecutable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestStore_RelativeRootPersistsAbsolutePath(t *testing.T) {
 	if !filepath.IsAbs(s.Root) {
 		t.Fatalf("store root not absolute: %q", s.Root)
 	}
-	p, err := s.InstallFromPath("foo", bin, "1", TypeExecutable)
+	p, err := s.InstallFromPath(context.Background(), "foo", bin, "1", TypeExecutable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +515,7 @@ func TestInstall_FailedReinstallKeepsPreviousBinary(t *testing.T) {
 	writeTestFile(t, v2, "two")
 	root := filepath.Join(dir, "root")
 	s := NewStore(root)
-	p, err := s.InstallFromPath("foo", v1, "1", TypeExecutable)
+	p, err := s.InstallFromPath(context.Background(), "foo", v1, "1", TypeExecutable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -530,7 +530,7 @@ func TestInstall_FailedReinstallKeepsPreviousBinary(t *testing.T) {
 		t.Skip("read-only directory is still writable (running as root?)")
 	}
 
-	if _, err := s.InstallFromPath("foo", v2, "2", TypeExecutable); err == nil {
+	if _, err := s.InstallFromPath(context.Background(), "foo", v2, "2", TypeExecutable); err == nil {
 		t.Fatal("reinstall should fail when the catalog cannot be written")
 	}
 	got, err := os.ReadFile(p.Path)
@@ -556,7 +556,7 @@ func TestInstall_ReinstallNeverLeavesDestMissing(t *testing.T) {
 	writeTestFile(t, v1, "one")
 	writeTestFile(t, v2, "two")
 	s := NewStore(filepath.Join(dir, "root"))
-	p, err := s.InstallFromPath("foo", v1, "1", TypeExecutable)
+	p, err := s.InstallFromPath(context.Background(), "foo", v1, "1", TypeExecutable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -586,7 +586,7 @@ func TestInstall_ReinstallNeverLeavesDestMissing(t *testing.T) {
 		if i%2 == 0 {
 			src = v2
 		}
-		if _, err := s.InstallFromPath("foo", src, "x", TypeExecutable); err != nil {
+		if _, err := s.InstallFromPath(context.Background(), "foo", src, "x", TypeExecutable); err != nil {
 			close(stop)
 			wg.Wait()
 			t.Fatal(err)
@@ -624,7 +624,7 @@ func reinstallOverSymlink(t *testing.T, target string) (*Store, string, error) {
 	type result struct{ err error }
 	done := make(chan result, 1)
 	go func() {
-		_, err := s.InstallFromPath("foo", v1, "1", TypeExecutable)
+		_, err := s.InstallFromPath(context.Background(), "foo", v1, "1", TypeExecutable)
 		done <- result{err}
 	}()
 	select {
@@ -732,7 +732,7 @@ func TestInstall_ReinstallOverSymlinkNeverLeavesDestMissing(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		for i := 0; i < 300; i++ {
-			if _, err := s.InstallFromPath("foo", v1, "x", TypeExecutable); err != nil {
+			if _, err := s.InstallFromPath(context.Background(), "foo", v1, "x", TypeExecutable); err != nil {
 				done <- err
 				return
 			}
@@ -791,7 +791,7 @@ func TestInstall_DirectoryAtPluginPath(t *testing.T) {
 
 			done := make(chan error, 1)
 			go func() {
-				_, err := s.InstallFromPath("foo", v1, "1", TypeExecutable)
+				_, err := s.InstallFromPath(context.Background(), "foo", v1, "1", TypeExecutable)
 				done <- err
 			}()
 			select {
@@ -907,7 +907,7 @@ func TestInstallFromPath_InvalidTypeRejected(t *testing.T) {
 	bin := filepath.Join(dir, "bin")
 	writeTestFile(t, bin, "x")
 	s := NewStore(filepath.Join(dir, "root"))
-	if _, err := s.InstallFromPath("foo", bin, "1.0", "bogus"); err == nil {
+	if _, err := s.InstallFromPath(context.Background(), "foo", bin, "1.0", "bogus"); err == nil {
 		t.Fatal("expected invalid plugin type error from InstallFromPath")
 	}
 }
@@ -917,7 +917,7 @@ func TestInstallFromPath_TooLarge(t *testing.T) {
 	bin := filepath.Join(dir, "bin")
 	writeTestFile(t, bin, "123456")
 	s := NewStore(filepath.Join(dir, "root"))
-	if _, err := s.installFromPath("foo", bin, "1.0", TypeExecutable, 5); err == nil {
+	if _, err := s.installFromPath(context.Background(), "foo", bin, "1.0", TypeExecutable, 5); err == nil {
 		t.Fatal("expected size error from installFromPath")
 	}
 	entries, _ := os.ReadDir(s.PluginsDir())
@@ -931,7 +931,7 @@ func TestInstall_RejectsNonRegularDevice(t *testing.T) {
 		t.Skip("/dev/null is not an available non-regular device")
 	}
 	s := NewStore(filepath.Join(t.TempDir(), "root"))
-	if _, err := s.InstallFromPath("foo", "/dev/null", "1.0", TypeExecutable); err == nil {
+	if _, err := s.InstallFromPath(context.Background(), "foo", "/dev/null", "1.0", TypeExecutable); err == nil {
 		t.Fatal("InstallFromPath must reject non-regular file /dev/null")
 	}
 	if _, err := s.InstallFromURL(context.Background(), "foo", "file:///dev/null", "", "1.0", "", TypeExecutable); err == nil {
@@ -980,5 +980,84 @@ func TestLocalPathRejectsAmbiguousFileURLs(t *testing.T) {
 	}
 	if got, err := localPath("native%20name"); err != nil || got != "native%20name" {
 		t.Fatalf("native path=%q err=%v", got, err)
+	}
+}
+
+func TestInstallFromPath_Cancelled(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	writeTestFile(t, bin, "x")
+	s := NewStore(filepath.Join(dir, "root"))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.InstallFromPath(ctx, "foo", bin, "1", TypeExecutable); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want context.Canceled", err)
+	}
+	if entries, err := os.ReadDir(s.PluginsDir()); err != nil || len(entries) != 0 {
+		t.Errorf("plugins directory = %v, %v, want it empty", entries, err)
+	}
+}
+
+func TestCommitInstall_Cancelled(t *testing.T) {
+	s := NewStore(filepath.Join(t.TempDir(), "root"))
+	if err := s.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	staged := filepath.Join(s.PluginsDir(), "foo-tmp-1")
+	writeTestFile(t, staged, "x")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	dest := s.PluginPath("foo", TypeExecutable)
+	if err := s.commitInstall(ctx, staged, Plugin{Name: "foo", Path: dest}); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want context.Canceled", err)
+	}
+	if _, err := os.Stat(dest); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a cancelled install put the binary in place: %v", err)
+	}
+}
+
+func TestInstall_RemovesAbandonedFiles(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	writeTestFile(t, bin, "x")
+	s := NewStore(filepath.Join(dir, "root"))
+	// A plugin may be named like a staged file.
+	installed, err := s.InstallFromPath(t.Context(), "own-tmp-1", bin, "1", TypeExecutable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(name string, age time.Duration) string {
+		t.Helper()
+		path := filepath.Join(s.PluginsDir(), name)
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			writeTestFile(t, path, "x")
+		}
+		then := time.Now().Add(-age)
+		if err := os.Chtimes(path, then, then); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	old := 2 * abandonedAfter
+	abandoned := []string{put("foo-tmp-123", old), put("a-b-tmp-9", old)}
+	kept := []string{
+		put(filepath.Base(installed.Path), old),
+		put("foo-tmp-456", abandonedAfter/2), // may still be downloading
+		put("foo-bak-123", old),              // may be the only copy of a plugin
+		put("notes-tmp-x", old),
+	}
+
+	if _, err := s.InstallFromPath(t.Context(), "bar", bin, "1", TypeExecutable); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range abandoned {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s was not removed: %v", filepath.Base(path), err)
+		}
+	}
+	for _, path := range kept {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s was removed: %v", filepath.Base(path), err)
+		}
 	}
 }
