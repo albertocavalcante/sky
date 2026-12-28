@@ -3,7 +3,6 @@ package skyconfig
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -34,12 +33,55 @@ type LintRequirement struct {
 	Severity string   `json:"severity" toml:"severity"`
 }
 
-var (
-	identifier  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	callPattern = regexp.MustCompile(`^[A-Za-z_*?][A-Za-z0-9_*?]*(\.[A-Za-z_*?][A-Za-z0-9_*?]*)*$`)
-)
+// These checks are written out: regexp would add a quarter of a megabyte to
+// every command that reads a configuration.
 
-var policyID = regexp.MustCompile(`^[a-z]([a-z0-9_-]*[a-z0-9])?/[a-z]([a-z0-9_-]*[a-z0-9])?$`)
+// isPolicyID reports whether id is namespace/name, each in lowercase letters,
+// digits, "-" and "_", from a letter to a letter or digit.
+func isPolicyID(id string) bool {
+	namespace, name, found := strings.Cut(id, "/")
+	return found && isIDPart(namespace) && isIDPart(name)
+}
+
+func isIDPart(part string) bool {
+	if part == "" || !isLower(part[0]) || strings.HasSuffix(part, "-") || strings.HasSuffix(part, "_") {
+		return false
+	}
+	return consistsOf(part, func(c byte) bool { return isLower(c) || isDigit(c) || c == '-' || c == '_' })
+}
+
+// isCallPattern reports whether call is a name or a dotted name, in which "*"
+// and "?" stand for other characters.
+func isCallPattern(call string) bool {
+	for part := range strings.SplitSeq(call, ".") {
+		if part == "" || isDigit(part[0]) {
+			return false
+		}
+		if !consistsOf(part, func(c byte) bool { return isNameByte(c) || c == '*' || c == '?' }) {
+			return false
+		}
+	}
+	return true
+}
+
+func notIdentifier(name string) bool {
+	return name == "" || isDigit(name[0]) || !consistsOf(name, isNameByte)
+}
+
+func consistsOf(s string, allowed func(byte) bool) bool {
+	for i := range len(s) {
+		if !allowed(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isLower(c byte) bool { return 'a' <= c && c <= 'z' }
+
+func isDigit(c byte) bool { return '0' <= c && c <= '9' }
+
+func isNameByte(c byte) bool { return isLower(c) || 'A' <= c && c <= 'Z' || isDigit(c) || c == '_' }
 
 // ValidatePolicies reports every ban and requirement that could not be applied
 // as written.
@@ -55,7 +97,7 @@ func (c LintConfig) ValidatePolicies() error {
 			problems = append(problems, fmt.Errorf("%s: "+format, append([]any{where}, args...)...))
 		}
 		switch {
-		case !policyID.MatchString(id):
+		case !isPolicyID(id):
 			problem(`id must be namespace/name in lowercase, such as "acme/no-genrule"`)
 		case seen[id]:
 			problem("another ban or requirement has this id")
@@ -64,7 +106,7 @@ func (c LintConfig) ValidatePolicies() error {
 		switch {
 		case call == "load":
 			problem(`a load is not a call; use load = "<module>"`)
-		case call != "" && !callPattern.MatchString(call):
+		case call != "" && !isCallPattern(call):
 			problem(`call must be a name or a dotted name, with * as a wildcard`)
 		}
 		if severity != "" && !slices.Contains([]string{"error", "warning", "info", "hint"}, severity) {
@@ -101,5 +143,3 @@ func (c LintConfig) ValidatePolicies() error {
 	}
 	return errors.Join(problems...)
 }
-
-func notIdentifier(name string) bool { return !identifier.MatchString(name) }

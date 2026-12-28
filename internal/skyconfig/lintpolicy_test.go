@@ -61,3 +61,25 @@ severity = "error"
 		t.Errorf("duplicate id: got %v", err)
 	}
 }
+
+func TestPolicyNames(t *testing.T) {
+	for _, tc := range []struct {
+		check     func(string) bool
+		good, bad []string
+	}{
+		{isPolicyID, []string{"a/b", "acme-x/test_size2"}, []string{"a", "a/", "/b", "a/b/c", "A/b", "1a/b", "a-/b", "a/b_", "a b/c"}},
+		{isCallPattern, []string{"a", "*", "*_test", "native.*", "ctx.actions.run", "A9?"}, []string{"", "a.", ".a", "a..b", "9a", "a()", " a", "a/b", "[ab]"}},
+		{func(s string) bool { return !notIdentifier(s) }, []string{"a", "_a", "A1"}, []string{"", "1a", "a b", "a.b", "a*"}},
+	} {
+		for _, name := range tc.good {
+			if !tc.check(name) {
+				t.Errorf("%q is refused", name)
+			}
+		}
+		for _, name := range tc.bad {
+			if tc.check(name) {
+				t.Errorf("%q is accepted", name)
+			}
+		}
+	}
+}
