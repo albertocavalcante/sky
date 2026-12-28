@@ -2,8 +2,6 @@ module tools
 
 go 1.25
 
-tool gotest.tools/gotestsum
-
 require (
 	github.com/bitfield/gotestdox v0.2.2 // indirect
 	github.com/dnephin/pflag v1.0.7 // indirect
@@ -20,3 +18,5 @@ require (
 	golang.org/x/tools v0.36.0 // indirect
 	gotest.tools/gotestsum v1.13.0 // indirect
 )
+
+tool gotest.tools/gotestsum
