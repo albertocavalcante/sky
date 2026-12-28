@@ -4,6 +4,13 @@ import * as vscode from "vscode";
 import { DEBUG_TYPE } from "./logic";
 
 const SESSION_WAIT_MS = 10_000;
+const activeLaunches = new Set<string>();
+
+/** Reject a delayed adapter request even after the run's listeners are gone. */
+export function isExpiredTestLaunch(config: vscode.DebugConfiguration): boolean {
+  const token: unknown = config["skyTestRunToken"];
+  return typeof token === "string" && !activeLaunches.has(token);
+}
 
 /** Start a native test debug session and return its DAP exit code. */
 export async function debugTest(
@@ -29,6 +36,7 @@ export async function debugTest(
     const matches = (candidate: vscode.DebugSession): boolean =>
       candidate.type === DEBUG_TYPE && candidate.configuration["skyTestRunToken"] === token;
     const cleanup = (): void => {
+      activeLaunches.delete(token);
       clearTimeout(awaitingSession);
       signal.removeEventListener("abort", abort);
       for (const disposable of disposables.splice(0)) {
@@ -57,6 +65,7 @@ export async function debugTest(
       }
       settled = true;
       cancelled = true;
+      activeLaunches.delete(token);
       signal.removeEventListener("abort", abort);
       stop();
       reject(new Error("Test debugging cancelled"));
@@ -157,6 +166,7 @@ export async function debugTest(
       cleanup();
       return;
     }
+    activeLaunches.add(token);
     try {
       void Promise.resolve(
         vscode.debug.startDebugging(

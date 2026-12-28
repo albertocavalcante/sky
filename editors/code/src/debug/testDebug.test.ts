@@ -38,7 +38,7 @@ vi.mock("vscode", () => {
     },
   };
 });
-import { debugTest } from "./testDebug";
+import { debugTest, isExpiredTestLaunch } from "./testDebug";
 const uri = { fsPath: "/workspace/test.star" } as unknown as vscode.Uri;
 const run = {} as vscode.TestRun;
 function session(config: vscode.DebugConfiguration): vscode.DebugSession {
@@ -72,6 +72,7 @@ describe("debugTest", () => {
       unknown,
     ];
     expect(config).toMatchObject({ mode: "test", program: uri.fsPath, testName: "test_a" });
+    expect(isExpiredTestLaunch(config)).toBe(false);
     expect(options).toEqual({ testRun: run });
     mock.ends[0]?.(session({ ...config, skyTestRunToken: "other" }));
     const t = tracker(session(config));
@@ -122,8 +123,14 @@ describe("debugTest", () => {
       const result = debugTest(uri, "test_a", controller.signal, run);
       controller.abort();
       await expect(result).rejects.toThrow("cancelled");
+      const config = mock.start.mock.calls[0]?.[1] as vscode.DebugConfiguration;
+      expect(isExpiredTestLaunch(config)).toBe(true);
       await vi.advanceTimersByTimeAsync(10001);
       assertClean();
+      expect(isExpiredTestLaunch(config)).toBe(true);
+      expect(isExpiredTestLaunch({ type: "sky-starlark", name: "Manual", request: "launch" })).toBe(
+        false
+      );
     } finally {
       vi.useRealTimers();
     }
