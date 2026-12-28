@@ -58,6 +58,8 @@ Sky is a pre-release: commands, flags and output can still change.
 ### Fixed
 
 - **skycheck** reports a load of a private name such as `_f` once, not twice.
+- **`skycheck` and `skyls`** no longer warn that an extension file loads a dev
+  dependency if `MODULE.bazel` uses the extension only as a dev dependency.
 - **skyls** completes the variables and nested functions of the function you are
   in, and the variables of comprehensions.
 - **skyrepl:** a `load()` that failed works once you fix the file, without a

@@ -1,6 +1,7 @@
 package workspacecheck
 
 import (
+	"path"
 	"path/filepath"
 
 	"github.com/albertocavalcante/sky/internal/starlark/resolver"
@@ -29,6 +30,11 @@ type moduleInfo struct {
 	// renamedDeps maps bazel_dep(name = "foo", repo_name = "bar") -> "bar"
 	// (when repo_name != "" and repo_name != name).
 	renamedDeps map[string]string
+
+	// extensionFiles maps the files of this repository that use_extension() names,
+	// by slash-separated path below the root, to whether it does so in dev and/or
+	// non-dev contexts.
+	extensionFiles map[string]repoBinding
 }
 
 // isSelfRepo reports whether apparentRepo refers to the main module itself.
@@ -80,16 +86,45 @@ func (m *moduleInfo) renamedTarget(origName string) (string, bool) {
 }
 
 func (m *moduleInfo) addApparent(name string, isDev bool) {
-	if name == "" {
-		return
+	if name != "" {
+		bind(m.apparent, name, isDev)
 	}
-	b := m.apparent[name]
+}
+
+func bind(bindings map[string]repoBinding, key string, isDev bool) {
+	b := bindings[key]
 	if isDev {
 		b.dev = true
 	} else {
 		b.nonDev = true
 	}
-	m.apparent[name] = b
+	bindings[key] = b
+}
+
+// addExtension records the file of a use_extension() call if it is in this
+// repository. Labels in included files are relative to the root package, too.
+func (m *moduleInfo) addExtension(call *syntax.CallExpr, isDev bool) {
+	label, ok := kwString(call, "extension_bzl_file")
+	if !ok && len(call.Args) > 0 {
+		if lit, isLiteral := call.Args[0].(*syntax.Literal); isLiteral {
+			label, ok = lit.Value.(string)
+		}
+	}
+	if !ok || !resolver.IsLabel(label) {
+		return
+	}
+	l, err := resolver.ParseLabel(label)
+	if err != nil || l.Repo != "" && !l.Main && l.Repo != m.name && l.Repo != m.repoName {
+		return
+	}
+	bind(m.extensionFiles, path.Join(l.Package, l.File), isDev)
+}
+
+// isDevOnlyExtension reports whether MODULE.bazel uses the extensions of the file at
+// rel only with dev_dependency = True. Bazel does not evaluate it for consumers then.
+func (m *moduleInfo) isDevOnlyExtension(rel string) bool {
+	b := m.extensionFiles[rel]
+	return b.dev && !b.nonDev
 }
 
 // loadModuleInfo parses <repoRoot>/MODULE.bazel (and any include()d segments)
@@ -100,8 +135,9 @@ func (c *check) loadModuleInfo(repoRoot string) *moduleInfo {
 		return nil
 	}
 	info := &moduleInfo{
-		apparent:    make(map[string]repoBinding),
-		renamedDeps: make(map[string]string),
+		apparent:       make(map[string]repoBinding),
+		renamedDeps:    make(map[string]string),
+		extensionFiles: make(map[string]repoBinding),
 	}
 	visited := make(map[string]bool)
 	if !c.parseModuleFile(repoRoot, modPath, info, visited) {
@@ -152,6 +188,7 @@ func (c *check) parseModuleFile(repoRoot, modPath string, info *moduleInfo, visi
 			switch fn.Name {
 			case "use_extension":
 				extDev[lhs.Name] = kwBoolTrue(call, "dev_dependency")
+				info.addExtension(call, extDev[lhs.Name])
 			case "use_repo_rule":
 				repoRules[lhs.Name] = true
 			}

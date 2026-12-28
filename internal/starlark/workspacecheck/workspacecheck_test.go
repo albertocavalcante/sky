@@ -844,3 +844,35 @@ func TestOctalEscapes(t *testing.T) {
 		})
 	}
 }
+
+// Bazel evaluates an extension that is only a dev dependency in the root module only.
+func TestC1_DevOnlyExtension(t *testing.T) {
+	const dev = ", dev_dependency = True"
+	for name, tc := range map[string]struct {
+		module string
+		leak   bool
+	}{
+		"dev only":        {`x = use_extension("//ext:e.bzl", "x"` + dev + ")", false},
+		"root label":      {`x = use_extension("@m//ext:e.bzl", "x"` + dev + ")", false},
+		"keyword":         {`x = use_extension(extension_bzl_file = "//ext:e.bzl", extension_name = "x"` + dev + ")", false},
+		"two extensions":  {`x = use_extension("//ext:e.bzl", "x"` + dev + ")\ny = " + `use_extension("//ext:e.bzl", "y"` + dev + ")", false},
+		"also for others": {`x = use_extension("//ext:e.bzl", "x"` + dev + ")\ny = " + `use_extension("//ext:e.bzl", "y")`, true},
+		"not dev":         {`x = use_extension("//ext:e.bzl", "x")`, true},
+		"another file":    {`x = use_extension("//ext:f.bzl", "x"` + dev + ")", true},
+		"another module":  {`x = use_extension("@tool//ext:e.bzl", "x"` + dev + ")", true},
+		"no extension":    {"", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{
+				"MODULE.bazel": "module(name = \"m\")\nbazel_dep(name = \"tool\"" + dev + ")\n" + tc.module + "\n",
+				"ext/BUILD":    "",
+				"ext/e.bzl":    "load(\"@tool//:defs.bzl\", \"setup\")\n",
+			})
+			got := codesOf(checkOne(t, New(Options{}), root, "ext/e.bzl"))
+			if leak := slices.Equal(got, []string{CodeBzlmodDevDepLeak}); leak != tc.leak || !leak && len(got) > 0 {
+				t.Errorf("codes = %v, want a leak: %v", got, tc.leak)
+			}
+		})
+	}
+}

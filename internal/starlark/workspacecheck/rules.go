@@ -117,7 +117,7 @@ func (c *check) checkParsedFile(absFile string, kind filekind.Kind, file *syntax
 		repo.mod.present &&
 		repo.mod.name != "" &&
 		!repo.inDevExcludedDir &&
-		!isExcludedFromDevDepLeak(repo.root, absFile, kind)
+		!isExcludedFromDevDepLeak(repo, absFile, kind)
 	canHaveCycle := isStarlarkModuleFile(absFile)
 	reportedCycleTargets := make(map[string]bool)
 	acyclic := make(map[string]bool) // for findCycle
@@ -436,7 +436,7 @@ func (c *check) findCycle(repo *repoState, startFile, firstTarget string, acycli
 // explicitly depends on a target in that package, so loading dev tools (such as
 // buildifier, gazelle, or stardoc) from BUILD files is idiomatic. C1 is
 // therefore scoped strictly to .bzl and .scl files.
-func isExcludedFromDevDepLeak(repoRoot, absFile string, kind filekind.Kind) bool {
+func isExcludedFromDevDepLeak(repo *repoState, absFile string, kind filekind.Kind) bool {
 	if kind != filekind.KindBzl && kind != filekind.KindScl {
 		return true
 	}
@@ -444,8 +444,8 @@ func isExcludedFromDevDepLeak(repoRoot, absFile string, kind filekind.Kind) bool
 	if isExcludedDevDepBasename(base) {
 		return true
 	}
-	rel, ok := relSlash(repoRoot, absFile)
-	if !ok {
+	rel, ok := relSlash(repo.root, absFile)
+	if !ok || repo.mod.isDevOnlyExtension(rel) {
 		return true
 	}
 	parts := strings.Split(rel, "/")
