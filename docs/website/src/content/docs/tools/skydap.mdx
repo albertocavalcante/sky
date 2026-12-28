@@ -33,7 +33,7 @@ skydap --attach-buck2 -- --isolation-dir dev
 
 ## Supported DAP Capabilities
 
-Native `skydap` sessions execute Starlark using `starlark-go-x` with statement-level instrumentation:
+For scripts and tests, `skydap` runs Starlark using `starlark-go-x` with statement-level instrumentation. When you [attach to Buck2](#buck2-attach), the daemon decides which features are available.
 
 - **Breakpoints:** Line breakpoints with automatic statement snapping, conditional expressions, hit-count conditions (`==`, `>=`, `<=`, `>`, `<`, `%`), and interpolated logpoints (`{expr}` with `{{`/`}}` escapes).
 - **Function breakpoints:** Break once on entry to any function by exact name (`compute`) or basename-qualified form (`lib.bzl:compute`), including lazily `load()`ed modules, with optional `condition` and `hitCondition`.
@@ -175,7 +175,14 @@ Attach to a live Buck2 daemon through `skydap --attach-buck2`:
 }
 ```
 
-`skydap` forwards Buck2's DAP stream losslessly and surfaces Buck2 `stderr` diagnostics in the editor Debug Console. Note that Buck2 caches Starlark evaluation in DICE, so you may need to touch a `.bzl` file or restart the daemon to re-trigger a breakpoint.
+Set a **line breakpoint** in a `BUCK` or `.bzl` file, then run a Buck2 command that evaluates it in the same project and isolation directory. Attach alone does not start a build. Buck2 caches evaluations, so repeating a command can skip the line. Try changing the relevant Starlark input and running the command again.
+
+`skydap` forwards requests to Buck2 and shows its `stderr` diagnostics in the Debug Console. Check the capabilities of your daemon before using advanced breakpoints. Direct DAP tests with Buck2 2026-01-24 showed two limits.
+
+- **Logpoints can pause the command.** Buck2 did not advertise logpoints. When a client sent `logMessage` anyway, Buck2 marked the breakpoint verified and stopped there without logging the message. Remove the breakpoint and continue to let the command finish.
+- **Exception filters can fail.** Buck2 rejected `setExceptionBreakpoints` even with an empty filter list. An ordinary line breakpoint still worked in the same session.
+
+Use expressions only with trusted code. Buck2 evaluates them in the live daemon.
 
 ### Neovim (`nvim-dap`) and Other DAP Clients
 
