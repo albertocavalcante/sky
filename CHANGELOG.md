@@ -47,6 +47,8 @@ Sky is a pre-release: commands, flags and output can still change.
   take about 10 seconds to be noticed.
 - In the editor, lint keeps the parsed loaded files from one edit to the next and
   parses them again only after they change.
+- **`sky plugin install --path`** warns if the plugin takes over 2 seconds to report
+  its version. It left the version out silently.
 
 ### Fixed
 

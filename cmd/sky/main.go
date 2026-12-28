@@ -375,6 +375,10 @@ func runPluginList(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// installMetadataTimeout is how long an install waits for the version and description
+// of a local plugin. Tests change it.
+var installMetadataTimeout = 2 * time.Second
+
 func runPluginInstall(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -451,8 +455,12 @@ func runPluginInstall(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *path != "" {
-		metaCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		metaCtx, cancel := context.WithTimeout(ctx, installMetadataTimeout)
 		metadata, metaErr := (plugins.Runner{}).Metadata(metaCtx, plugin)
+		if metaErr != nil && errors.Is(metaCtx.Err(), context.DeadlineExceeded) {
+			writef(stderr, "sky: warning: %s did not report its version and description within %v; run \"sky plugin inspect %s\" to see them\n",
+				terminalCell(name), installMetadataTimeout, terminalCell(name))
+		}
 		cancel()
 		if metaErr == nil {
 			version := plugin.Version
