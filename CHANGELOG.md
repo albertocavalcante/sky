@@ -52,6 +52,7 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **skycheck** reports a load of a private name such as `_f` once, not twice.
 - **skyls** completes the variables and nested functions of the function you are
   in, and the variables of comprehensions.
 - **skyrepl:** a `load()` that failed works once you fix the file, without a

@@ -166,6 +166,32 @@ func (c *Checker) CheckFile(filename string, src []byte) []checker.Diagnostic {
 	return diags
 }
 
+// Merge appends the diagnostics of this package to those that package checker found
+// in the same file. Both report a private load, so it leaves out the checker's
+// resolve error for one.
+func Merge(single, ws []checker.Diagnostic) []checker.Diagnostic {
+	if len(ws) == 0 {
+		return single
+	}
+	type pos struct{ line, col int32 }
+	privateLoads := make(map[pos]bool)
+	for _, d := range ws {
+		if d.Code == CodeLoadPrivateSymbol {
+			privateLoads[pos{d.Pos.Line, d.Pos.Col}] = true
+		}
+	}
+	merged := make([]checker.Diagnostic, 0, len(single)+len(ws))
+	for _, d := range single {
+		if d.Code == "resolve-error" &&
+			strings.HasPrefix(d.Message, "load: names with leading underscores are not exported:") &&
+			privateLoads[pos{d.Pos.Line, d.Pos.Col}] {
+			continue
+		}
+		merged = append(merged, d)
+	}
+	return append(merged, ws...)
+}
+
 // supportsBazelLoads reports whether a file kind is a Bazel file that supports
 // load() statements. MODULE.bazel, REPO.bazel, and VENDOR.bazel disallow load()
 // in Bazel and are skipped here.
