@@ -29,10 +29,14 @@ go_library(
 
 go_test(
     name = "debugger_test",
-    srcs = ["debugger_test.go"],
+    srcs = [
+        "close_test.go",
+        "debugger_test.go",
+    ],
+    embed = [":debugger"],
     deps = [
-        ":debugger",
         "@com_github_albertocavalcante_dap_go//daptest",
+        "@com_github_albertocavalcante_dap_go//server",
         "@com_github_google_go_dap//:go-dap",
     ],
 )

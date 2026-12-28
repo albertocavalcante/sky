@@ -1,13 +1,16 @@
 package skydap_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/albertocavalcante/dap-go/daptest"
 	"github.com/albertocavalcante/sky/internal/cmd/skydap"
@@ -146,5 +149,170 @@ func TestRunWithIO_TCPListen(t *testing.T) {
 
 	if code := <-done; code != 0 {
 		t.Fatalf("skydap --listen exited %d, stderr=%s", code, stderr.String())
+	}
+}
+
+func readListenAddr(t *testing.T, r io.Reader) string {
+	t.Helper()
+	buf := make([]byte, 256)
+	n, err := r.Read(buf)
+	if err != nil {
+		t.Fatalf("read listening banner: %v", err)
+	}
+	banner := strings.TrimSpace(string(buf[:n]))
+	const prefix = "DAP server listening at: "
+	if !strings.HasPrefix(banner, prefix) {
+		t.Fatalf("unexpected banner %q", banner)
+	}
+	return strings.TrimPrefix(banner, prefix)
+}
+
+func TestRunWithIO_TCPListenOneShotMalformedFrameReturnsError(t *testing.T) {
+	outR, outW := io.Pipe()
+	var stderr bytes.Buffer
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	done := make(chan int, 1)
+	go func() {
+		done <- skydap.RunWithIO(ctx, []string{"--listen=127.0.0.1:0"}, nil, outW, &stderr)
+		_ = outW.Close()
+	}()
+
+	addr := readListenAddr(t, outR)
+	var d net.Dialer
+	d.Timeout = time.Second
+	conn, err := d.DialContext(t.Context(), "tcp", addr)
+	if err != nil {
+		t.Fatalf("dial %s: %v", addr, err)
+	}
+	_, _ = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+	_ = conn.Close()
+	_ = outR.Close()
+
+	code := <-done
+	if code == 0 {
+		t.Fatalf("expected nonzero exit for malformed frame on one-shot --listen, got 0 (stderr=%q)", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "skydap:") {
+		t.Fatalf("expected diagnostic on stderr, got %q", stderr.String())
+	}
+}
+
+func TestRunWithIO_TCPListenPersistContinuesAfterMalformedFrame(t *testing.T) {
+	dir := t.TempDir()
+	prog := filepath.Join(dir, "persist.star")
+	if err := os.WriteFile(prog, []byte("val = 6 * 7\nprint(val)\n"), 0o600); err != nil {
+		t.Fatalf("write script: %v", err)
+	}
+
+	outR, outW := io.Pipe()
+	var stderr bytes.Buffer
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	done := make(chan int, 1)
+	go func() {
+		done <- skydap.RunWithIO(ctx, []string{"--listen=127.0.0.1:0", "--persist"}, nil, outW, &stderr)
+		_ = outW.Close()
+	}()
+
+	addr := readListenAddr(t, outR)
+
+	// Send a malformed first client and wait for the server to close it.
+	var d net.Dialer
+	d.Timeout = time.Second
+	badConn, err := d.DialContext(t.Context(), "tcp", addr)
+	if err != nil {
+		t.Fatalf("dial bad client: %v", err)
+	}
+	_, _ = io.WriteString(badConn, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+	_ = badConn.SetReadDeadline(time.Now().Add(time.Second))
+	_, _ = badConn.Read(make([]byte, 16))
+	_ = badConn.Close()
+
+	// Serve two sequential DAP sessions after the rejected client.
+	for attempt := range 2 {
+		c := dialAndInitialize(t, addr)
+		c.ExpectInitialized(t)
+		c.Launch(t, map[string]any{"program": prog})
+		c.ConfigurationDone(t)
+		exitCode, _ := c.DrainUntilTerminated(t)
+		if exitCode != 0 {
+			t.Fatalf("session %d exitCode = %d, want 0", attempt, exitCode)
+		}
+		c.Disconnect(t, false)
+	}
+
+	cancel()
+	_ = outR.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("skydap --listen --persist exited %d, stderr=%s", code, stderr.String())
+	}
+}
+
+type bufferedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (c *bufferedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
+
+func dialAndInitialize(t *testing.T, addr string) *daptest.Client {
+	t.Helper()
+	var d net.Dialer
+	d.Timeout = time.Second
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		conn, err := d.DialContext(t.Context(), "tcp", addr)
+		if err == nil {
+			_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+			initReq := &dap.InitializeRequest{
+				Request:   dap.Request{ProtocolMessage: dap.ProtocolMessage{Seq: 1, Type: "request"}, Command: "initialize"},
+				Arguments: dap.InitializeRequestArguments{AdapterID: "starlark", LinesStartAt1: true, ColumnsStartAt1: true},
+			}
+			if werr := dap.WriteProtocolMessage(conn, initReq); werr == nil {
+				br := bufio.NewReader(conn)
+				if msg, rerr := dap.ReadProtocolMessage(br); rerr == nil {
+					if resp, ok := msg.(*dap.InitializeResponse); ok && resp.Success {
+						_ = conn.SetDeadline(time.Time{})
+						t.Cleanup(func() { _ = conn.Close() })
+						return daptest.NewClient(&bufferedConn{Conn: conn, r: br})
+					}
+				}
+			}
+			_ = conn.Close()
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("failed to initialize persistent DAP session at %s before deadline", addr)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+
+func TestRunWithIO_TCPListenFlagValidation(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"persist_without_listen", []string{"--persist"}, "--persist requires --listen"},
+		{"allow_remote_without_listen", []string{"--allow-remote-unsafe"}, "--allow-remote-unsafe requires --listen"},
+		{"non_loopback_rejected", []string{"--listen=0.0.0.0:0"}, "non-loopback"},
+		{"buck2_non_loopback_rejected", []string{"--attach-buck2", "--listen=0.0.0.0:0"}, "non-loopback"},
+		{"buck2_persist_rejected", []string{"--attach-buck2", "--listen=127.0.0.1:0", "--persist"}, "not supported with --attach-buck2"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := skydap.RunWithIO(t.Context(), tc.args, nil, &stdout, &stderr)
+			if code == 0 {
+				t.Fatalf("expected nonzero exit for %v, got 0", tc.args)
+			}
+			if !strings.Contains(stderr.String(), tc.want) {
+				t.Fatalf("stderr = %q, want substring %q", stderr.String(), tc.want)
+			}
+		})
 	}
 }
