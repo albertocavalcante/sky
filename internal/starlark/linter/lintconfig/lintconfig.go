@@ -118,7 +118,7 @@ func Shadowed(dir string) string {
 }
 
 // policyWords finds a ban or requirement in the text of either format.
-var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require)\b|["'](ban|require)["']`)
+var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require)\b|["'](ban|require)["']|(?m:^\s*(ban|require)\s*=)`)
 
 // MentionsPolicies reports whether the text of a configuration names bans or
 // requirements, for a file that cannot be read without running it or at all.

@@ -413,9 +413,10 @@ func TestLintConfigShadowedPolicies(t *testing.T) {
 func TestLintConfigShadowedBrokenPolicies(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	for text, want := range map[string]bool{
-		"[[lint.ban]]\ncal = \"genrule\"\n": true,
-		"[[lint.ban]\n":                     true,
-		"zz = 1\n":                          false,
+		"[[lint.ban]]\ncal = \"genrule\"\n":       true,
+		"[[lint.ban]\n":                           true,
+		"[lint]\nban = [{ cal = \"genrule\" }]\n": true,
+		"zz = 1\n": false,
 	} {
 		base := t.TempDir()
 		createTestFile(t, base, "proj/sky.toml", text)
