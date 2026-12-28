@@ -5,12 +5,21 @@ description: What Sky does and which tool to use for each task
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-**Sky** is a set of tools for [Starlark](https://github.com/bazelbuild/starlark). Use
-it to lint, format, check, test, measure coverage of and document your files.
+**Sky** helps you write, check and test [Starlark](https://starlark-lang.org/).
+Start with [one file](/sky/getting-started/quick-start/) and use the same
+tools as your code grows into a library or becomes part of an application.
 
-## What is Starlark?
+## What does the application add?
 
-Starlark is a configuration language originally designed for [Bazel](https://bazel.build/). It's a dialect of Python, making it familiar to most developers while being deterministic and hermetic.
+The [Starlark specification](https://github.com/bazelbuild/starlark/blob/master/spec.md)
+defines the language. An application that embeds it, called a *host*, can
+provide extra functions and decide how to load modules. Bazel and Buck2
+use Starlark to describe builds. Your own application might provide a
+`deploy` function to configure a service.
+
+You can test a helper that computes a service name on its own. To check
+scripts that call `deploy`, [describe your host’s functions](/sky/reference/dialect-files/)
+so Sky can recognize them. Running the deployment still takes your application.
 
 ## Why Sky?
 

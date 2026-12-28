@@ -28,8 +28,10 @@ require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin install 
 require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin list'
 require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin search formatter'
 require_example docs/website/src/content/docs/plugins/publishing.mdx 'sky plugin marketplace add my-org https://plugins.example.com/index.json'
-require_example README.md 'skycheck image.bzl'
-require_example README.md 'sky check image.bzl'
+require_example README.md 'skycheck image.star'
+require_example README.md 'sky check image.star'
+require_example README.md 'skycheck app.star'
+require_example README.md 'skycheck --dialect=./deploy.pyi app.star'
 require_example README.md "skyquery --output=location 'calls(image_tag, //...)'"
 require_example README.md 'skytest -v -coverage -coverprofile cov.json .'
 require_example README.md 'skycov cov.json'
@@ -184,18 +186,18 @@ mkdir readme
       { previous = $0 }
     ' "$repo/README.md"
   }
-  for name in image.bzl image_test.star; do
+  for name in image.star image_test.star; do
     extract_block "# $name" >"$name"
     [[ -s $name ]]
   done
-  expect_exit 2 skycheck image.bzl
-  finding=$(grep -F 'image.bzl:' "$task_tmp/stdout" "$task_tmp/stderr" -h)
+  expect_exit 1 skycheck image.star
+  finding=$(grep -F 'image.star:' "$task_tmp/stdout" "$task_tmp/stderr" -h)
   grep -Fxq -- "$finding" "$repo/README.md"
-  expect_exit 2 sky check image.bzl
+  expect_exit 1 sky check image.star
   grep -Fxq -- "$finding" "$task_tmp/stdout" "$task_tmp/stderr"
-  sed 's/tga/tag/' image.bzl >fixed.bzl
-  mv fixed.bzl image.bzl
-  expect_exit 0 skycheck image.bzl
+  sed 's/tga/tag/' image.star >fixed.star
+  mv fixed.star image.star
+  expect_exit 0 skycheck image.star
   expect_exit 0 skytest -v -coverage -coverprofile cov.json .
   pass=$(grep -F 'PASS  ' "$task_tmp/stdout")
   grep -Fxq -- "$pass" "$repo/README.md"
@@ -205,7 +207,7 @@ mkdir readme
   expect_exit 0 skycov -v cov.json
   missing=$(sed -n 's/^  Missing: //p' "$task_tmp/stdout")
   grep -Fq -- "line $missing, the \`fail\`" "$repo/README.md"
-  grep -Eq '^image\.bzl[[:space:]]+75\.0% \(3/4 lines\)$' "$task_tmp/stdout"
+  grep -Eq '^image\.star[[:space:]]+75\.0% \(3/4 lines\)$' "$task_tmp/stdout"
   grep -Eq '^image_test\.star[[:space:]]+100\.0% \(3/3 lines\)$' "$task_tmp/stdout"
 
   # Compare the entire pipeline as text. Never execute shell from the README.
@@ -241,6 +243,17 @@ BASH
   expect_exit 0 skycov cov.json
   grep -Fq '100.0% (9/9 lines)' "$task_tmp/stdout"
   grep -Fq '100.0% (9/9 lines)' "$repo/README.md"
+
+  # The host supplies deploy. Check the same script with and without its API.
+  extract_block '# app.star' >app.star
+  extract_block '# deploy.pyi' python >deploy.pyi
+  expect_exit 1 skycheck app.star
+  finding=$(grep -F 'app.star:' "$task_tmp/stdout" "$task_tmp/stderr" -h)
+  grep -Fxq -- "$finding" "$repo/README.md"
+  expect_exit 0 skycheck --dialect=./deploy.pyi app.star
+  sed 's/deploy(/deply(/' app.star >typo.star
+  expect_exit 1 skycheck --dialect=./deploy.pyi typo.star
+  grep -Fq 'did you mean deploy?' "$task_tmp/stdout" "$task_tmp/stderr"
 
   # Find the working caller, then rename only the definition.
   mkdir -p rename/lib rename/app
