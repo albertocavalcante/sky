@@ -432,6 +432,8 @@ func TestDialectConfigAnnotatedFiles(t *testing.T) {
 			base := t.TempDir()
 			t.Chdir(base)
 			createTestFile(t, base, tc.name, tc.content)
+			createTestFile(t, base, "BUILD.bazel", "")
+			createTestFile(t, base, "t.bzl", "T = 1\n")
 			createTestFile(t, base, "a.bzl", source)
 			s, _ := projectServer(t)
 			var editor []string

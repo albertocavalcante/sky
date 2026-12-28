@@ -1,0 +1,29 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "workspacecheck",
+    srcs = [
+        "bzl.go",
+        "doc.go",
+        "module.go",
+        "rules.go",
+        "workspace.go",
+    ],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/workspacecheck",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/starlark/annotation",
+        "//internal/starlark/checker",
+        "//internal/starlark/filekind",
+        "//internal/starlark/resolver",
+        "//internal/starlark/source",
+        "@net_starlark_go//syntax",
+    ],
+)
+
+go_test(
+    name = "workspacecheck_test",
+    srcs = ["workspacecheck_test.go"],
+    embed = [":workspacecheck"],
+    deps = ["//internal/starlark/checker"],
+)

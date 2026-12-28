@@ -1,0 +1,557 @@
+package workspacecheck
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/checker"
+)
+
+func writeFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for rel, content := range files {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", p, err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", p, err)
+		}
+	}
+}
+
+func checkOne(t *testing.T, c *Checker, root, rel string) []checker.Diagnostic {
+	t.Helper()
+	p := filepath.Join(root, filepath.FromSlash(rel))
+	src, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("read %s: %v", p, err)
+	}
+	return c.CheckFile(p, src)
+}
+
+func codesOf(diags []checker.Diagnostic) []string {
+	out := make([]string, len(diags))
+	for i, d := range diags {
+		out[i] = d.Code
+	}
+	return out
+}
+
+func TestC6a_LoadPrivateSymbol(t *testing.T) {
+	t.Run("direct and aliased private symbols flagged", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{
+			"MODULE.bazel":    `module(name = "demo")`,
+			"BUILD.bazel":     "",
+			"lib.bzl":         "_secret = 1\nPUBLIC = 2\n",
+			"pkg/BUILD.bazel": "load(\"//:lib.bzl\", \"_secret\", pub = \"_other\", ok = \"PUBLIC\")\n",
+		})
+		c := New(Options{})
+		diags := checkOne(t, c, root, "pkg/BUILD.bazel")
+		if got := codesOf(diags); !slices.Equal(got, []string{CodeLoadPrivateSymbol, CodeLoadPrivateSymbol}) {
+			t.Fatalf("codes = %v, want two %s (diags: %+v)", got, CodeLoadPrivateSymbol, diags)
+		}
+		if !strings.Contains(diags[0].Message, "_secret") || !strings.Contains(diags[1].Message, "_other") {
+			t.Errorf("unexpected messages: %+v", diags)
+		}
+	})
+
+	t.Run("private local alias of public symbol is allowed", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{
+			"MODULE.bazel": `module(name = "demo")`,
+			"BUILD.bazel":  "",
+			"lib.bzl":      "PUBLIC = 1\n",
+			"user.bzl":     "load(\":lib.bzl\", _pub = \"PUBLIC\")\nX = _pub\n",
+		})
+		c := New(Options{})
+		if diags := checkOne(t, c, root, "user.bzl"); len(diags) != 0 {
+			t.Fatalf("expected no diagnostics, got %+v", diags)
+		}
+	})
+
+	t.Run("flagged even without repo root or for external repo", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{
+			"standalone.bzl": "load(\"@ext//:defs.bzl\", \"_internal\")\n",
+		})
+		c := New(Options{})
+		diags := checkOne(t, c, root, "standalone.bzl")
+		if got := codesOf(diags); !slices.Equal(got, []string{CodeLoadPrivateSymbol}) {
+			t.Fatalf("codes = %v, want [%s]", got, CodeLoadPrivateSymbol)
+		}
+	})
+
+	t.Run("skipped in MODULE.bazel and non-Bazel files", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{
+			"MODULE.bazel": "load(\":a.bzl\", \"_priv\")\n",
+			"lib.star":     "load(\":a.bzl\", \"_priv\")\n",
+			"BUCK":         "load(\":a.bzl\", \"_priv\")\n",
+		})
+		c := New(Options{})
+		for _, f := range []string{"MODULE.bazel", "lib.star", "BUCK"} {
+			if diags := checkOne(t, c, root, f); len(diags) != 0 {
+				t.Errorf("%s: expected no diagnostics, got %+v", f, diags)
+			}
+		}
+	})
+}
+
+func TestC5_LoadUnresolvedTarget(t *testing.T) {
+	t.Run("missing target file", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{
+			"MODULE.bazel":    `module(name = "demo")`,
+			"BUILD.bazel":     "",
+			"pkg/BUILD.bazel": "load(\"//:nope.bzl\", \"X\")\nload(\":missing.bzl\", \"Y\")\nload(\"@//pkg:missing2.bzl\", \"Z\")\n",
+		})
+		c := New(Options{})
+		diags := checkOne(t, c, root, "pkg/BUILD.bazel")
+		want := []string{CodeLoadUnresolvedTarget, CodeLoadUnresolvedTarget, CodeLoadUnresolvedTarget}
+		if got := codesOf(diags); !slices.Equal(got, want) {
+			t.Fatalf("codes = %v, want %v (diags: %+v)", got, want, diags)
+		}
+	})
+
+	t.Run("self repo name resolves intra-repo", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{
+			"MODULE.bazel":    `module(name = "demo", repo_name = "my_demo")`,
+			"BUILD.bazel":     "",
+			"ok.bzl":          "X = 1\n",
+			"pkg/BUILD.bazel": "load(\"@my_demo//:ok.bzl\", \"X\")\nload(\"@my_demo//:missing.bzl\", \"Y\")\nload(\"@demo//:missing2.bzl\", \"Z\")\n",
+		})
+		c := New(Options{})
+		diags := checkOne(t, c, root, "pkg/BUILD.bazel")
+		want := []string{CodeLoadUnresolvedTarget, CodeLoadUnresolvedTarget}
+		if got := codesOf(diags); !slices.Equal(got, want) {
+			t.Fatalf("codes = %v, want %v (diags: %+v)", got, want, diags)
+		}
+	})
+
+	t.Run("target package lacks BUILD file", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{
+			"MODULE.bazel":    `module(name = "demo")`,
+			"nopkg/lib.bzl":   "X = 1\n",
+			"pkg/BUILD.bazel": "load(\"//nopkg:lib.bzl\", \"X\")\n",
+		})
+		c := New(Options{})
+		diags := checkOne(t, c, root, "pkg/BUILD.bazel")
+		if got := codesOf(diags); !slices.Equal(got, []string{CodeLoadUnresolvedTarget}) {
+			t.Fatalf("codes = %v, want [%s] (diags: %+v)", got, CodeLoadUnresolvedTarget, diags)
+		}
+		if !strings.Contains(diags[0].Message, "BUILD") {
+			t.Errorf("expected missing BUILD message, got %q", diags[0].Message)
+		}
+	})
+
+	t.Run("crosses nested subpackage boundary", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{
+			"MODULE.bazel":    `module(name = "demo")`,
+			"a/BUILD.bazel":   "",
+			"a/b/BUILD.bazel": "",
+			"a/b/c.bzl":       "X = 1\n",
+			"pkg/BUILD.bazel": "load(\"//a:b/c.bzl\", \"X\")\n",
+		})
+		c := New(Options{})
+		diags := checkOne(t, c, root, "pkg/BUILD.bazel")
+		if got := codesOf(diags); !slices.Equal(got, []string{CodeLoadUnresolvedTarget}) {
+			t.Fatalf("codes = %v, want [%s] (diags: %+v)", got, CodeLoadUnresolvedTarget, diags)
+		}
+		if !strings.Contains(diags[0].Message, "//a/b:c.bzl") {
+			t.Errorf("expected suggested label //a/b:c.bzl, got %q", diags[0].Message)
+		}
+	})
+
+	t.Run("subdirectory without BUILD is allowed inside parent package", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{
+			"MODULE.bazel":    `module(name = "demo")`,
+			"a/BUILD.bazel":   "",
+			"a/sub/c.bzl":     "X = 1\n",
+			"pkg/BUILD.bazel": "load(\"//a:sub/c.bzl\", \"X\")\n",
+		})
+		c := New(Options{})
+		if diags := checkOne(t, c, root, "pkg/BUILD.bazel"); len(diags) != 0 {
+			t.Fatalf("expected no diagnostics, got %+v", diags)
+		}
+	})
+
+	t.Run("FP guardrails: external repos, no repo root, .bazelignore, overlay BUILD, nested workspace", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{
+			"MODULE.bazel":              `module(name = "outer")`,
+			".bazelignore":              "# comment\nignored_dir\n",
+			"BUILD.bazel":               "load(\"@rules_go//go:def.bzl\", \"go_library\")\nload(\"//ignored_dir:missing.bzl\", \"X\")\n",
+			"ignored_dir/BUILD.bazel":   "load(\"//:does_not_exist.bzl\", \"X\")\n",
+			"third_party/zlib.BUILD":    "load(\"//:external_only.bzl\", \"X\")\n",
+			"subws/MODULE.bazel":        `module(name = "inner")`,
+			"subws/BUILD.bazel":         "",
+			"subws/defs.bzl":            "OK = 1\n",
+			"subws/app/BUILD.bazel":     "load(\"//:defs.bzl\", \"OK\")\n",
+			"subws/app/bad/BUILD.bazel": "load(\"//:nope.bzl\", \"NO\")\n",
+		})
+		c := New(Options{})
+		for _, clean := range []string{"BUILD.bazel", "ignored_dir/BUILD.bazel", "third_party/zlib.BUILD", "subws/app/BUILD.bazel"} {
+			if diags := checkOne(t, c, root, clean); len(diags) != 0 {
+				t.Errorf("%s: expected 0 diagnostics, got %+v", clean, diags)
+			}
+		}
+		// Nested workspace still catches unresolved loads relative to its own root.
+		if diags := checkOne(t, c, root, "subws/app/bad/BUILD.bazel"); !slices.Equal(codesOf(diags), []string{CodeLoadUnresolvedTarget}) {
+			t.Errorf("subws/app/bad/BUILD.bazel: got %+v, want [%s]", diags, CodeLoadUnresolvedTarget)
+		}
+
+		// No repo root -> skip C5.
+		noRoot := t.TempDir()
+		writeFiles(t, noRoot, map[string]string{
+			"BUILD.bazel": "load(\"//:missing.bzl\", \"X\")\n",
+		})
+		if diags := checkOne(t, c, noRoot, "BUILD.bazel"); len(diags) != 0 {
+			t.Errorf("no repo root: expected 0 diagnostics, got %+v", diags)
+		}
+	})
+}
+
+func TestC6_LoadMissingSymbolAndReexportSemantics(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel": `module(name = "demo")`,
+		"BUILD.bazel":  "",
+		"a.bzl": `def helper(x: int) -> int:
+    return x
+
+VALUE = 1
+A, B = 2, 3
+[C, D] = [4, 5]
+_PRIVATE = 9
+`,
+		// Plain load and aliased load do NOT re-export in Bazel 9.4.0.
+		"b_plain.bzl":    "load(\":a.bzl\", \"VALUE\")\n",
+		"b_alias.bzl":    "load(\":a.bzl\", VALUE = \"VALUE\", RENAMED = \"VALUE\")\n",
+		"b_reassign.bzl": "load(\":a.bzl\", _VALUE = \"VALUE\")\nVALUE = _VALUE\n",
+		"broken.bzl":     "def broken(\n",
+		"user_ok.bzl": `load(":a.bzl", "helper", "VALUE", "A", "B", "C", "D")
+load(":b_reassign.bzl", "VALUE")
+load(":broken.bzl", "anything")
+`,
+		"user_bad.bzl": `load(":a.bzl", "helpr")
+load(":b_plain.bzl", "VALUE")
+load(":b_alias.bzl", "VALUE", "RENAMED")
+`,
+	})
+
+	c := New(Options{})
+	if diags := checkOne(t, c, root, "user_ok.bzl"); len(diags) != 0 {
+		t.Fatalf("user_ok.bzl: expected 0 diagnostics, got %+v", diags)
+	}
+
+	diags := checkOne(t, c, root, "user_bad.bzl")
+	want := []string{
+		CodeLoadMissingSymbol,
+		CodeLoadMissingSymbol,
+		CodeLoadMissingSymbol,
+		CodeLoadMissingSymbol,
+	}
+	if got := codesOf(diags); !slices.Equal(got, want) {
+		t.Fatalf("user_bad.bzl: codes = %v, want %v\ndiags = %+v", got, want, diags)
+	}
+	if !strings.Contains(diags[0].Message, `did you mean "helper"?`) {
+		t.Errorf("expected suggestion for helpr, got %q", diags[0].Message)
+	}
+}
+
+func TestC6b_BzlLoadVisibilityViolation(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel":          `module(name = "demo")`,
+		"BUILD.bazel":           "load(\"//pkg:root_only.bzl\", \"X\")\nload(\"//pkg:other_only.bzl\", \"X\")\n",
+		"pkg/BUILD.bazel":       "load(\":priv.bzl\", \"X\")\nload(\":other_only.bzl\", \"X\")\nload(\":empty_vis.bzl\", \"X\")\n",
+		"pkg/priv.bzl":          "visibility(\"private\")\nX = 1\n",
+		"pkg/pub.bzl":           "visibility(\"public\")\nX = 1\n",
+		"pkg/root_only.bzl":     "visibility([\"//\"])\nX = 1\n",
+		"pkg/other_only.bzl":    "visibility([\"//other\"])\nX = 1\n",
+		"pkg/other_tree.bzl":    "visibility([\"//other/...\"])\nX = 1\n",
+		"pkg/empty_vis.bzl":     "visibility([])\nX = 1\n",
+		"pkg/dynamic_vis.bzl":   "VIS = [\"//other\"]\nvisibility(VIS)\nX = 1\n",
+		"pkg/self_repo_vis.bzl": "visibility([\"@demo//other\"])\nX = 1\n",
+		// Subpackage of pkg is NOT allowed by visibility("private") (verified in Bazel 9.4.0).
+		"pkg/sub/BUILD.bazel": "load(\"//pkg:priv.bzl\", \"X\")\nload(\"//pkg:pub.bzl\", \"X\")\nload(\"//pkg:dynamic_vis.bzl\", \"X\")\n",
+		// Exact //other matches other, NOT other/sub.
+		"other/BUILD.bazel":     "load(\"//pkg:other_only.bzl\", \"X\")\nload(\"//pkg:other_tree.bzl\", \"X\")\nload(\"//pkg:self_repo_vis.bzl\", \"X\")\n",
+		"other/sub/BUILD.bazel": "load(\"//pkg:other_only.bzl\", \"X\")\nload(\"//pkg:other_tree.bzl\", \"X\")\nload(\"//pkg:empty_vis.bzl\", \"X\")\n",
+	})
+
+	c := New(Options{})
+
+	// Same package always allowed, even for private/empty/other_only.
+	if diags := checkOne(t, c, root, "pkg/BUILD.bazel"); len(diags) != 0 {
+		t.Errorf("pkg/BUILD.bazel: expected 0 diagnostics, got %+v", diags)
+	}
+	// Exact //other, //other/..., and @demo//other allowed from //other.
+	if diags := checkOne(t, c, root, "other/BUILD.bazel"); len(diags) != 0 {
+		t.Errorf("other/BUILD.bazel: expected 0 diagnostics, got %+v", diags)
+	}
+
+	// Root BUILD: // allowed for root_only, NOT allowed for other_only.
+	if diags := checkOne(t, c, root, "BUILD.bazel"); !slices.Equal(codesOf(diags), []string{CodeBzlLoadVisibilityViolation}) {
+		t.Errorf("BUILD.bazel: got %+v, want single %s", diags, CodeBzlLoadVisibilityViolation)
+	}
+
+	// pkg/sub: priv.bzl denied, pub.bzl allowed, dynamic_vis.bzl skipped.
+	if diags := checkOne(t, c, root, "pkg/sub/BUILD.bazel"); !slices.Equal(codesOf(diags), []string{CodeBzlLoadVisibilityViolation}) {
+		t.Errorf("pkg/sub/BUILD.bazel: got %+v, want single %s", diags, CodeBzlLoadVisibilityViolation)
+	}
+
+	// other/sub: other_only denied, other_tree allowed, empty_vis denied.
+	want := []string{CodeBzlLoadVisibilityViolation, CodeBzlLoadVisibilityViolation}
+	if diags := checkOne(t, c, root, "other/sub/BUILD.bazel"); !slices.Equal(codesOf(diags), want) {
+		t.Errorf("other/sub/BUILD.bazel: got %+v, want %v", diags, want)
+	}
+}
+
+func TestC7_LoadCycle(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel": `module(name = "demo")`,
+		"BUILD.bazel":  "load(\":a.bzl\", \"A\")\n",
+		"self.bzl":     "load(\":self.bzl\", \"S\")\nS = 1\n",
+		"a.bzl":        "load(\":b.bzl\", \"B\")\nA = B\n",
+		"b.bzl":        "load(\":c.bzl\", \"C\")\nB = C\n",
+		"c.bzl":        "load(\":a.bzl\", \"A\")\nC = A\n",
+		// Leaf file loads into a cycle, but is not itself part of the cycle.
+		"entry.bzl": "load(\":a.bzl\", \"A\")\nE = A\n",
+		// Acyclic DAG (diamond) must NOT report a cycle.
+		"d_top.bzl":   "load(\":d_left.bzl\", \"L\")\nload(\":d_right.bzl\", \"R\")\nT = L + R\n",
+		"d_left.bzl":  "load(\":d_base.bzl\", \"X\")\nL = X\n",
+		"d_right.bzl": "load(\":d_base.bzl\", \"X\")\nR = X\n",
+		"d_base.bzl":  "X = 1\n",
+	})
+
+	c := New(Options{})
+
+	for _, cyclic := range []string{"self.bzl", "a.bzl", "b.bzl", "c.bzl"} {
+		diags := checkOne(t, c, root, cyclic)
+		if got := codesOf(diags); !slices.Equal(got, []string{CodeLoadCycle}) {
+			t.Errorf("%s: codes = %v, want [%s] (diags: %+v)", cyclic, got, CodeLoadCycle, diags)
+		}
+	}
+
+	// BUILD, non-cyclic entry, and diamond DAG must not report load-cycle.
+	for _, clean := range []string{"BUILD.bazel", "entry.bzl", "d_top.bzl", "d_left.bzl", "d_right.bzl", "d_base.bzl"} {
+		if diags := checkOne(t, c, root, clean); len(diags) != 0 {
+			t.Errorf("%s: expected 0 diagnostics, got %+v", clean, diags)
+		}
+	}
+}
+
+func TestC3_BzlmodRepoNameMismatch(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel": `module(name = "demo")
+
+bazel_dep(name = "rules_foo", version = "1.0.0", repo_name = "my_foo")
+bazel_dep(name = "rules_bar", version = "1.0.0", repo_name = "my_bar")
+
+# rules_bar is also explicitly bound via use_repo, so @rules_bar is valid!
+ext = use_extension("@my_foo//:ext.bzl", "ext")
+use_repo(ext, "rules_bar")
+
+include("//:extra.MODULE.bazel")
+`,
+		"extra.MODULE.bazel": `bazel_dep(name = "rules_inc", version = "1.0.0", repo_name = "my_inc")
+`,
+		"BUILD.bazel": `load("@rules_foo//:defs.bzl", "a")
+load("@my_foo//:defs.bzl", "b")
+load("@rules_bar//:defs.bzl", "c")
+load("@@rules_foo//:defs.bzl", "d")
+load("@rules_inc//:defs.bzl", "e")
+`,
+	})
+
+	c := New(Options{})
+	diags := checkOne(t, c, root, "BUILD.bazel")
+	want := []string{CodeBzlmodRepoNameMismatch, CodeBzlmodRepoNameMismatch}
+	if got := codesOf(diags); !slices.Equal(got, want) {
+		t.Fatalf("codes = %v, want %v (diags: %+v)", got, want, diags)
+	}
+	if !strings.Contains(diags[0].Message, "@my_foo//...") {
+		t.Errorf("expected @my_foo suggestion, got %q", diags[0].Message)
+	}
+	if !strings.Contains(diags[1].Message, "@my_inc//...") {
+		t.Errorf("expected @my_inc suggestion, got %q", diags[1].Message)
+	}
+}
+
+func TestC1_BzlmodDevDepLeak(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel": `module(name = "demo")
+
+bazel_dep(name = "dev_only_dep", version = "1.0.0", dev_dependency = True)
+bazel_dep(name = "dual_dep", version = "1.0.0", dev_dependency = True)
+bazel_dep(name = "dual_dep", version = "1.0.0")
+
+dev_ext = use_extension("@dual_dep//:ext.bzl", "ext", dev_dependency = True)
+use_repo(dev_ext, "dev_ext_repo", dev_alias = "orig_ext_repo")
+
+prod_ext = use_extension("@dual_dep//:ext.bzl", "ext")
+use_repo(prod_ext, "prod_and_dev_repo")
+
+dev_ext2 = use_extension("@dual_dep//:ext.bzl", "ext2", dev_dependency = True)
+use_repo(dev_ext2, "prod_and_dev_repo")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+http_archive(name = "dev_http", dev_dependency = True, urls = ["https://example.com/a.tar.gz"])
+`,
+		// Non-dev files: MUST flag dev-only repos, must NOT flag dual/prod repos.
+		"pkg/BUILD.bazel": `load("@dev_only_dep//:defs.bzl", "a")
+load("@dev_ext_repo//:defs.bzl", "b")
+load("@dev_alias//:defs.bzl", "c")
+load("@dev_http//:defs.bzl", "d")
+load("@dual_dep//:defs.bzl", "e")
+load("@prod_and_dev_repo//:defs.bzl", "f")
+`,
+		"pkg/lib.bzl": "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/cfg.scl": "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+
+		// Excluded paths and filenames (strict FP guardrails): MUST NOT flag!
+		"tests/BUILD.bazel":           "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"test/BUILD.bazel":            "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"testing/BUILD.bazel":         "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"examples/demo/BUILD.bazel":   "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"example/BUILD.bazel":         "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"e2e/smoke/BUILD.bazel":       "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"benchmarks/BUILD.bazel":      "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"docs/BUILD.bazel":            "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"tools/lint/BUILD.bazel":      "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"hack/BUILD.bazel":            "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"scripts/BUILD.bazel":         "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/testdata/BUILD.bazel":    "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"third_party/foo/BUILD.bazel": "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/foo_test.bzl":            "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/foo_test.scl":            "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/foo_tests.bzl":           "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"WORKSPACE.bazel":             "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+	})
+
+	c := New(Options{})
+
+	diags := checkOne(t, c, root, "pkg/BUILD.bazel")
+	want := []string{CodeBzlmodDevDepLeak, CodeBzlmodDevDepLeak, CodeBzlmodDevDepLeak, CodeBzlmodDevDepLeak}
+	if got := codesOf(diags); !slices.Equal(got, want) {
+		t.Fatalf("pkg/BUILD.bazel: codes = %v, want %v (diags: %+v)", got, want, diags)
+	}
+	for _, d := range diags {
+		if d.Severity != checker.SeverityWarning {
+			t.Errorf("expected warning severity for C1, got %v", d.Severity)
+		}
+	}
+
+	for _, flagged := range []string{"pkg/lib.bzl", "pkg/cfg.scl"} {
+		if got := codesOf(checkOne(t, c, root, flagged)); !slices.Equal(got, []string{CodeBzlmodDevDepLeak}) {
+			t.Errorf("%s: codes = %v, want [%s]", flagged, got, CodeBzlmodDevDepLeak)
+		}
+	}
+
+	excluded := []string{
+		"tests/BUILD.bazel",
+		"test/BUILD.bazel",
+		"testing/BUILD.bazel",
+		"examples/demo/BUILD.bazel",
+		"example/BUILD.bazel",
+		"e2e/smoke/BUILD.bazel",
+		"benchmarks/BUILD.bazel",
+		"docs/BUILD.bazel",
+		"tools/lint/BUILD.bazel",
+		"hack/BUILD.bazel",
+		"scripts/BUILD.bazel",
+		"pkg/testdata/BUILD.bazel",
+		"third_party/foo/BUILD.bazel",
+		"pkg/foo_test.bzl",
+		"pkg/foo_test.scl",
+		"pkg/foo_tests.bzl",
+		"WORKSPACE.bazel",
+	}
+	for _, rel := range excluded {
+		if diags := checkOne(t, c, root, rel); len(diags) != 0 {
+			t.Errorf("%s (excluded from C1): expected 0 diagnostics, got %+v", rel, diags)
+		}
+	}
+}
+
+func TestOverlayAndConcurrencyAndBOM(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel": `module(name = "demo")`,
+		"BUILD.bazel":  "",
+		"lib.bzl":      "OLD = 1\n",
+	})
+
+	libPath := filepath.Join(root, "lib.bzl")
+	overlay := map[string][]byte{
+		libPath: []byte("NEW = 1\n"),
+	}
+	var mu sync.RWMutex
+	c := New(Options{
+		ReadFile: func(path string) ([]byte, error) {
+			mu.RLock()
+			if data, ok := overlay[filepath.Clean(path)]; ok {
+				mu.RUnlock()
+				return data, nil
+			}
+			mu.RUnlock()
+			return os.ReadFile(path)
+		},
+		FileExists: func(path string) bool {
+			mu.RLock()
+			_, ok := overlay[filepath.Clean(path)]
+			mu.RUnlock()
+			if ok {
+				return true
+			}
+			info, err := os.Stat(path)
+			return err == nil && info.Mode().IsRegular()
+		},
+	})
+
+	// Relative filename with BOM is preserved and column is adjusted.
+	t.Chdir(root)
+	bomSrc := []byte("\ufeffload(\":lib.bzl\", \"OLD\")\n")
+	diags := c.CheckFile("BUILD.bazel", bomSrc)
+	if len(diags) != 1 || diags[0].Code != CodeLoadMissingSymbol {
+		t.Fatalf("got %+v, want single %s", diags, CodeLoadMissingSymbol)
+	}
+	if diags[0].Pos.Filename() != "BUILD.bazel" {
+		t.Errorf("filename = %q, want BUILD.bazel", diags[0].Pos.Filename())
+	}
+	if diags[0].Pos.Col != 20 { // "OLD" starts at col 19; BOM shifts col 19 -> 20
+		t.Errorf("col = %d, want 20", diags[0].Pos.Col)
+	}
+
+	// After updating overlay and invalidating, NEW is missing and OLD is present.
+	mu.Lock()
+	overlay[libPath] = []byte("OLD = 1\n")
+	mu.Unlock()
+	c.Invalidate(libPath)
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if got := c.CheckFile("BUILD.bazel", bomSrc); len(got) != 0 {
+				t.Errorf("concurrent check expected 0 diagnostics, got %+v", got)
+			}
+		}()
+	}
+	wg.Wait()
+}

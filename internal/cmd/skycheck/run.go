@@ -25,6 +25,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
+	"github.com/albertocavalcante/sky/internal/starlark/workspacecheck"
 	"github.com/albertocavalcante/sky/internal/version"
 )
 
@@ -261,6 +262,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Each file gets the predeclared names of its dialect and kind.
 	checkFile := newFileChecker(dialects, dialectnames.Provider{Set: dialects.Defined()}, extraNames)
+	wsChecker := workspacecheck.New(workspacecheck.Options{})
 
 	// Check all files
 	var reasons []classifier.Reason
@@ -283,7 +285,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if formatFlag == "sarif" {
 			sources[path] = src
 		}
-		if class, err := dialects.Classify(path); err == nil {
+		class, classErr := dialects.Classify(path)
+		if classErr == nil {
 			reasons = append(reasons, class.Reason)
 			if jsonFlag {
 				fileDialects = append(fileDialects, classifier.NewFileDialect(path, class))
@@ -297,6 +300,17 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				continue
 			}
 			return failed(err)
+		}
+		if classErr == nil && class.Dialect == "bazel" {
+			if wsDiags := wsChecker.CheckFile(path, src); len(wsDiags) > 0 {
+				diags = append(diags, wsDiags...)
+				slices.SortStableFunc(diags, func(a, b checker.Diagnostic) int {
+					if a.Pos.Line != b.Pos.Line {
+						return int(a.Pos.Line) - int(b.Pos.Line)
+					}
+					return int(a.Pos.Col) - int(b.Pos.Col)
+				})
+			}
 		}
 		if formatFlag == "sarif" {
 			for _, d := range diags {
