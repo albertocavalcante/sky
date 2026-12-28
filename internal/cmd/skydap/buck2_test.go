@@ -1,0 +1,280 @@
+package skydap_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/albertocavalcante/dap-go/daptest"
+	"github.com/albertocavalcante/dap-go/server"
+	"github.com/albertocavalcante/sky/internal/cmd/skydap"
+	"github.com/google/go-dap"
+)
+
+const (
+	buck2HelperEnv      = "SKYDAP_BUCK2_HELPER"
+	buck2HelperModeEnv  = "SKYDAP_BUCK2_HELPER_MODE"
+	buck2OversizedBytes = 512 * 1024
+)
+
+func TestMain(m *testing.M) {
+	if os.Getenv(buck2HelperEnv) == "1" {
+		os.Exit(runFakeBuck2Helper(os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+type fakeBuck2Adapter struct {
+	server.UnimplementedHandler
+	args []string
+}
+
+func (f *fakeBuck2Adapter) Initialize(_ context.Context, sess *server.Session, _ *dap.InitializeRequest) (*dap.InitializeResponse, error) {
+	sess.Defer(func() {
+		_ = sess.SendInitialized()
+		_, _ = fmt.Fprintf(os.Stderr, "buck2 post-init args=%s\n", strings.Join(f.args, ","))
+	})
+	return &dap.InitializeResponse{
+		Body: dap.Capabilities{
+			SupportsConfigurationDoneRequest: true,
+		},
+	}, nil
+}
+
+func (f *fakeBuck2Adapter) Attach(_ context.Context, _ *server.Session, _ *dap.AttachRequest) (*dap.AttachResponse, error) {
+	return &dap.AttachResponse{}, nil
+}
+
+func (f *fakeBuck2Adapter) Disconnect(_ context.Context, _ *server.Session, _ *dap.DisconnectRequest) (*dap.DisconnectResponse, error) {
+	return &dap.DisconnectResponse{}, nil
+}
+
+func runFakeBuck2Helper(args []string) int {
+	if len(args) < 2 || args[0] != "starlark" || args[1] != "debug-attach" {
+		_, _ = fmt.Fprintf(os.Stderr, "unexpected argv: %q\n", args)
+		return 2
+	}
+	switch os.Getenv(buck2HelperModeEnv) {
+	case "fail-startup":
+		_, _ = fmt.Fprintln(os.Stderr, "buck2 fatal: not inside a buck2 project root")
+		return 2
+	case "oversized-stderr":
+		_, _ = os.Stderr.Write(bytes.Repeat([]byte("X"), buck2OversizedBytes))
+		_, _ = fmt.Fprintln(os.Stderr, "\nafter-oversized-line")
+	default:
+		// Emit stderr before initialize to verify dap-go/proxy buffers it until after InitializeResponse.
+		_, _ = fmt.Fprintln(os.Stderr, "buck2 pre-init daemon connected")
+	}
+	if err := server.ServeStreams(context.Background(), os.Stdin, os.Stdout, &fakeBuck2Adapter{args: args}); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "helper error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func TestRunWithIO_AttachBuck2Stdio(t *testing.T) {
+	t.Setenv(buck2HelperEnv, "1")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	srvIn, cliOut := io.Pipe()
+	cliIn, srvOut := io.Pipe()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- skydap.RunWithIO(
+			ctx,
+			[]string{"--attach-buck2", "--buck2=" + exe, "--buck2-cwd=" + t.TempDir(), "--", "--isolation-dir=test"},
+			srvIn,
+			srvOut,
+			&stderr,
+		)
+		_ = srvOut.Close()
+	}()
+
+	c := daptest.NewClient(&pipeRWC{r: cliIn, w: cliOut})
+	initResp := c.Initialize(t)
+	if !initResp.Body.SupportsConfigurationDoneRequest {
+		t.Fatalf("unexpected initialize capabilities: %+v", initResp.Body)
+	}
+
+	// Collect events until we see InitializedEvent and both pre-init + post-init stderr OutputEvents.
+	var (
+		sawInitialized bool
+		stderrOut      strings.Builder
+	)
+	for !(sawInitialized &&
+		strings.Contains(stderrOut.String(), "buck2 pre-init daemon connected") &&
+		strings.Contains(stderrOut.String(), "buck2 post-init args=starlark,debug-attach,--isolation-dir=test")) {
+		msg := c.ReadMessage(t)
+		switch m := msg.(type) {
+		case *dap.InitializedEvent:
+			sawInitialized = true
+		case *dap.OutputEvent:
+			if m.Body.Category == "stderr" {
+				stderrOut.WriteString(m.Body.Output)
+			}
+		default:
+			t.Fatalf("unexpected message during attach handshake: %T %+v", msg, msg)
+		}
+	}
+
+	attachSeq := c.Send(t, &dap.AttachRequest{
+		Request:   dap.Request{Command: "attach"},
+		Arguments: []byte(`{}`),
+	})
+	attachResp := daptest.ExpectType[*dap.AttachResponse](t, c)
+	if attachResp.RequestSeq != attachSeq || !attachResp.Success {
+		t.Fatalf("unexpected AttachResponse: %+v", attachResp)
+	}
+
+	c.Disconnect(t, false)
+	_ = cliOut.Close()
+	_ = cliIn.Close()
+
+	if code := <-done; code != 0 {
+		t.Fatalf("skydap --attach-buck2 exited %d, stderr=%s", code, stderr.String())
+	}
+}
+
+func TestRunWithIO_AttachBuck2TCP(t *testing.T) {
+	t.Setenv(buck2HelperEnv, "1")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	outR, outW := io.Pipe()
+	var stderr bytes.Buffer
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	done := make(chan int, 1)
+	go func() {
+		done <- skydap.RunWithIO(
+			ctx,
+			[]string{"--attach-buck2", "--buck2=" + exe, "--listen=127.0.0.1:0"},
+			nil,
+			outW,
+			&stderr,
+		)
+		_ = outW.Close()
+	}()
+
+	buf := make([]byte, 256)
+	n, err := outR.Read(buf)
+	if err != nil {
+		t.Fatalf("read listening banner: %v", err)
+	}
+	banner := strings.TrimSpace(string(buf[:n]))
+	const prefix = "DAP server listening at: "
+	if !strings.HasPrefix(banner, prefix) {
+		t.Fatalf("unexpected banner %q", banner)
+	}
+	addr := strings.TrimPrefix(banner, prefix)
+
+	c := daptest.Dial(t, addr)
+	c.Initialize(t)
+	var (
+		sawInit     bool
+		sawPostInit bool
+	)
+	for !(sawInit && sawPostInit) {
+		msg := c.ReadMessage(t)
+		switch m := msg.(type) {
+		case *dap.InitializedEvent:
+			sawInit = true
+		case *dap.OutputEvent:
+			if strings.Contains(m.Body.Output, "buck2 post-init") {
+				sawPostInit = true
+			}
+		default:
+			t.Fatalf("unexpected message before Disconnect: %T %+v", msg, msg)
+		}
+	}
+	c.Disconnect(t, false)
+	_ = outR.Close()
+
+	if code := <-done; code != 0 {
+		t.Fatalf("skydap --attach-buck2 --listen exited %d, stderr=%s", code, stderr.String())
+	}
+}
+
+func TestRunWithIO_AttachBuck2OversizedStderrDoesNotStall(t *testing.T) {
+	t.Setenv(buck2HelperEnv, "1")
+	t.Setenv(buck2HelperModeEnv, "oversized-stderr")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	srvIn, cliOut := io.Pipe()
+	cliIn, srvOut := io.Pipe()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- skydap.RunWithIO(ctx, []string{"--attach-buck2", "--buck2=" + exe}, srvIn, srvOut, &stderr)
+		_ = srvOut.Close()
+	}()
+
+	c := daptest.NewClient(&pipeRWC{r: cliIn, w: cliOut})
+	c.Initialize(t)
+
+	var (
+		sawInit     bool
+		sawPostInit bool
+	)
+	for !(sawInit && sawPostInit) {
+		msg := c.ReadMessage(t)
+		switch m := msg.(type) {
+		case *dap.InitializedEvent:
+			sawInit = true
+		case *dap.OutputEvent:
+			if strings.Contains(m.Body.Output, "buck2 post-init") {
+				sawPostInit = true
+			}
+		default:
+			t.Fatalf("unexpected message: %T %+v", msg, msg)
+		}
+	}
+
+	c.Disconnect(t, false)
+	_ = cliOut.Close()
+	_ = cliIn.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("skydap exited %d, stderr=%s", code, stderr.String())
+	}
+}
+
+func TestRunWithIO_AttachBuck2StartupFailureSurfacesStderrTail(t *testing.T) {
+	t.Setenv(buck2HelperEnv, "1")
+	t.Setenv(buck2HelperModeEnv, "fail-startup")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	srvIn, cliOut := io.Pipe()
+	defer func() { _ = cliOut.Close() }()
+	var stdout, stderr bytes.Buffer
+
+	code := skydap.RunWithIO(t.Context(), []string{"--attach-buck2", "--buck2=" + exe}, srvIn, &stdout, &stderr)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit when buck2 fails at startup")
+	}
+	if !strings.Contains(stderr.String(), "buck2 fatal: not inside a buck2 project root") {
+		t.Fatalf("stderr = %q, want startup diagnostic tail", stderr.String())
+	}
+}

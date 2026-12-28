@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DEBUG_TYPE, extractEvaluatableRange, resolveLaunchConfiguration } from "./logic";
+import {
+  buildAdapterArgs,
+  DEBUG_TYPE,
+  extractEvaluatableRange,
+  findTestFunctions,
+  isStarlarkTestFile,
+  resolveLaunchConfiguration,
+} from "./logic";
 
 describe("extractEvaluatableRange", () => {
   it("extracts dotted member paths", () => {
@@ -59,5 +66,87 @@ describe("resolveLaunchConfiguration", () => {
     expect(
       resolveLaunchConfiguration({ type: DEBUG_TYPE, name: "", request: "launch" })
     ).toBeUndefined();
+  });
+
+  it("resolves Buck2 attach configurations without requiring a program path", () => {
+    const cfg = resolveLaunchConfiguration(
+      { type: DEBUG_TYPE, name: "", request: "attach" },
+      undefined,
+      "/repo"
+    );
+    expect(cfg).toEqual({
+      type: DEBUG_TYPE,
+      name: "Attach to Starlark",
+      request: "attach",
+      backend: "buck2",
+      cwd: "/repo",
+    });
+  });
+});
+
+describe("isStarlarkTestFile and findTestFunctions", () => {
+  it("recognizes skytest file naming conventions", () => {
+    expect(isStarlarkTestFile("/repo/math_test.star")).toBe(true);
+    expect(isStarlarkTestFile("/repo/test_math.star")).toBe(true);
+    expect(isStarlarkTestFile("C:\\repo\\sub\\rules_test.star")).toBe(true);
+    expect(isStarlarkTestFile("/repo/math.star")).toBe(false);
+    expect(isStarlarkTestFile("/repo/BUILD.bazel")).toBe(false);
+  });
+
+  it("finds top-level def test_* functions while skipping comments, nested defs, and docstrings", () => {
+    const src = [
+      '"""',
+      "def test_inside_docstring():",
+      '"""',
+      "# def test_commented():",
+      "def helper():",
+      "    def test_nested():",
+      "        pass",
+      "def test_alpha():",
+      "    assert.eq(1, 1)",
+      "def test_beta(ctx):",
+      "    pass",
+    ].join("\n");
+    expect(findTestFunctions(src)).toEqual([
+      { name: "test_alpha", line: 7, hasParams: false },
+      { name: "test_beta", line: 9, hasParams: true },
+    ]);
+  });
+});
+
+describe("buildAdapterArgs", () => {
+  it("builds --attach-buck2 args with machine buck2 path, cwd, and preserved empty string flags", () => {
+    expect(
+      buildAdapterArgs(
+        {
+          type: DEBUG_TYPE,
+          name: "Attach",
+          request: "attach",
+          backend: "buck2",
+          cwd: "/repo",
+          buck2Args: ["--isolation-dir=dev", "-c", "foo.bar=", "", "--"],
+        },
+        "/opt/bin/buck2"
+      )
+    ).toEqual([
+      "--attach-buck2",
+      "--buck2=/opt/bin/buck2",
+      "--buck2-cwd=/repo",
+      "--",
+      "--isolation-dir=dev",
+      "-c",
+      "foo.bar=",
+      "",
+      "--",
+    ]);
+  });
+
+  it("returns empty args for normal launch configurations", () => {
+    expect(
+      buildAdapterArgs(
+        { type: DEBUG_TYPE, name: "Launch", request: "launch", program: "/repo/a.star" },
+        "/opt/bin/buck2"
+      )
+    ).toEqual([]);
   });
 });

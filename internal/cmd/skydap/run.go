@@ -7,6 +7,8 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/albertocavalcante/dap-go/server"
 	"github.com/albertocavalcante/sky/internal/cli"
@@ -19,9 +21,12 @@ const (
 	exitError = 1
 )
 
-// Run executes skydap with os.Stdin/os.Stdout/os.Stderr.
+// Run executes skydap with os.Stdin/os.Stdout/os.Stderr and cancels cleanly on
+// interrupt or termination signals.
 func Run(args []string) int {
-	return RunWithIO(context.Background(), args, os.Stdin, os.Stdout, os.Stderr)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return RunWithIO(ctx, args, os.Stdin, os.Stdout, os.Stderr)
 }
 
 // RunWithIO executes skydap with explicit streams for testing.
@@ -29,20 +34,27 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	var (
 		versionFlag bool
 		listenAddr  string
+		attachBuck2 bool
+		buck2Bin    string
+		buck2Cwd    string
 	)
 
 	fs := flag.NewFlagSet("skydap", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 	fs.StringVar(&listenAddr, "listen", "", "listen on TCP address (e.g. 127.0.0.1:0) instead of stdio")
+	fs.BoolVar(&attachBuck2, "attach-buck2", false, "bridge DAP to `buck2 starlark debug-attach` via dap-go/proxy")
+	fs.StringVar(&buck2Bin, "buck2", "buck2", "path or name of the buck2 executable for --attach-buck2")
+	fs.StringVar(&buck2Cwd, "buck2-cwd", "", "working directory for `buck2 starlark debug-attach`")
 
 	fs.Usage = func() {
-		cli.Writeln(stderr, "Usage: skydap [flags]")
+		cli.Writeln(stderr, "Usage: skydap [flags] [-- buck2-args...]")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Starlark Debug Adapter Protocol (DAP) server.")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "By default, communicates over stdio using DAP JSON-RPC framing.")
 		cli.Writeln(stderr, "Pass --listen=127.0.0.1:0 to serve a single DAP client over TCP.")
+		cli.Writeln(stderr, "Pass --attach-buck2 to bridge DAP to `buck2 starlark debug-attach`.")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
@@ -57,6 +69,14 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 
 	if versionFlag {
 		cli.Writef(stdout, "skydap %s\n", version.String())
+		return exitOK
+	}
+
+	if attachBuck2 {
+		if err := runBuck2Attach(ctx, buck2Bin, buck2Cwd, fs.Args(), listenAddr, stdin, stdout, stderr); err != nil && ctx.Err() == nil {
+			cli.Writef(stderr, "skydap: %v\n", err)
+			return exitError
+		}
 		return exitOK
 	}
 

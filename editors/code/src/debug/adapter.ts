@@ -1,6 +1,8 @@
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
+import { registerTestCodeLens } from "./codelens";
 import {
+  buildAdapterArgs,
   DEBUG_TYPE,
   extractEvaluatableRange,
   resolveLaunchConfiguration,
@@ -34,8 +36,11 @@ export function registerDebugger(ctx: ExtensionContext): void {
         return new vscode.DebugAdapterServer(cfg.port, host);
       }
       const command = configuredDebuggerPath() || DEBUGGER_BINARY_NAME;
-      ctx.outputChannel.info(`Launching Starlark DAP adapter: ${command}`);
-      return new vscode.DebugAdapterExecutable(command, []);
+      const args = buildAdapterArgs(cfg, configuredBuck2Path());
+      const modeLabel =
+        cfg.request === "attach" ? `attach (${cfg.backend ?? "buck2"})` : (cfg.mode ?? "run");
+      ctx.outputChannel.info(`Launching Starlark DAP adapter: ${command} [${modeLabel}]`);
+      return new vscode.DebugAdapterExecutable(command, args);
     },
   };
 
@@ -109,8 +114,14 @@ export function registerDebugger(ctx: ExtensionContext): void {
       await vscode.commands.executeCommand("workbench.view.debug");
     }
   });
+
+  registerTestCodeLens(ctx);
 }
 
 function configuredDebuggerPath(): string {
   return vscode.workspace.getConfiguration("sky-starlark").get<string>("debugger.path") ?? "";
+}
+
+function configuredBuck2Path(): string {
+  return vscode.workspace.getConfiguration("sky-starlark").get<string>("buck2.path") ?? "";
 }

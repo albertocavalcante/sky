@@ -14,6 +14,7 @@ import (
 
 	"github.com/albertocavalcante/dap-go/console"
 	"github.com/albertocavalcante/dap-go/handles"
+	"github.com/albertocavalcante/dap-go/server"
 	"github.com/google/go-dap"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
@@ -118,7 +119,8 @@ func (a *Adapter) runProgram() {
 	a.mu.Unlock()
 
 	exitCode := 0
-	if _, err := a.execInstrumented(thread, launch.Program, launch.NoDebug); err != nil {
+	globals, err := a.execInstrumented(thread, launch.Program, launch.NoDebug)
+	if err != nil {
 		exitCode = 1
 		if !a.isTerminated() {
 			var evalErr *starlark.EvalError
@@ -128,9 +130,130 @@ func (a *Adapter) runProgram() {
 				_ = sess.SendOutput("stderr", err.Error()+"\n")
 			}
 		}
+	} else if launch.Mode == "test" {
+		exitCode = a.runTestFunctions(thread, sess, globals, launch.TestName)
 	}
 
 	a.emitExitOnce(sess, exitCode)
+}
+
+type phaseFailure struct {
+	phase string // "setup", "test", or "teardown"
+	err   error
+}
+
+func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session, globals starlark.StringDict, testName string) int {
+	var names []string
+	if testName != "" {
+		if !strings.HasPrefix(testName, "test_") {
+			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: testName must begin with \"test_\"\n", testName))
+			return 1
+		}
+		val, ok := globals[testName]
+		if !ok {
+			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: test function not found\n", testName))
+			return 1
+		}
+		if _, ok := val.(*starlark.Function); !ok {
+			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: not a Starlark function (%s)\n", testName, val.Type()))
+			return 1
+		}
+		names = []string{testName}
+	} else {
+		for name, val := range globals {
+			if strings.HasPrefix(name, "test_") {
+				if _, ok := val.(*starlark.Function); ok {
+					names = append(names, name)
+				}
+			}
+		}
+		sort.Strings(names)
+		if len(names) == 0 {
+			_ = sess.SendOutput("stdout", "0 passed, 0 failed (no test_* functions found)\n")
+			return 0
+		}
+	}
+
+	setupFn, _ := globals["setup"].(*starlark.Function)
+	teardownFn, _ := globals["teardown"].(*starlark.Function)
+
+	passed := 0
+	failed := 0
+	for _, name := range names {
+		if a.isTerminated() {
+			return 1
+		}
+		fn := globals[name].(*starlark.Function)
+		if reqParams := requiredParamCount(fn); reqParams > 0 {
+			failed++
+			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: parameterized/fixture tests (%d required parameters) are not yet supported in skydap test mode; use skytest\n", name, reqParams))
+			continue
+		}
+		failures := a.invokeTestWithLifecycle(thread, setupFn, fn, teardownFn)
+		if a.isTerminated() {
+			return 1
+		}
+		if len(failures) > 0 {
+			failed++
+			for _, f := range failures {
+				prefix := fmt.Sprintf("FAIL %s", name)
+				if f.phase != "test" {
+					prefix = fmt.Sprintf("FAIL %s (%s)", name, f.phase)
+				}
+				var evalErr *starlark.EvalError
+				if errors.As(f.err, &evalErr) {
+					_ = sess.SendOutput("stderr", fmt.Sprintf("%s:\n%s\n", prefix, evalErr.Backtrace()))
+				} else {
+					_ = sess.SendOutput("stderr", fmt.Sprintf("%s: %v\n", prefix, f.err))
+				}
+			}
+		} else {
+			passed++
+			_ = sess.SendOutput("stdout", fmt.Sprintf("PASS %s\n", name))
+		}
+	}
+	if len(names) > 1 {
+		_ = sess.SendOutput("stdout", fmt.Sprintf("%d passed, %d failed\n", passed, failed))
+	}
+	if failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+func requiredParamCount(fn *starlark.Function) int {
+	n := fn.NumParams()
+	if fn.HasVarargs() {
+		n--
+	}
+	if fn.HasKwargs() {
+		n--
+	}
+	req := 0
+	for i := range n {
+		if fn.ParamDefault(i) == nil {
+			req++
+		}
+	}
+	return req
+}
+
+func (a *Adapter) invokeTestWithLifecycle(thread *starlark.Thread, setupFn, testFn, teardownFn *starlark.Function) []phaseFailure {
+	if setupFn != nil {
+		if _, err := starlark.Call(thread, setupFn, nil, nil); err != nil {
+			return []phaseFailure{{phase: "setup", err: err}}
+		}
+	}
+	var failures []phaseFailure
+	if _, err := starlark.Call(thread, testFn, nil, nil); err != nil {
+		failures = append(failures, phaseFailure{phase: "test", err: err})
+	}
+	if teardownFn != nil && !a.isTerminated() {
+		if _, err := starlark.Call(thread, teardownFn, nil, nil); err != nil {
+			failures = append(failures, phaseFailure{phase: "teardown", err: err})
+		}
+	}
+	return failures
 }
 
 func (a *Adapter) makeLoader(baseDir string, noDebug bool) func(*starlark.Thread, string) (starlark.StringDict, error) {
