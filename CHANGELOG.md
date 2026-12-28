@@ -51,6 +51,10 @@ Sky is a pre-release: commands, flags and output can still change.
   with one argument, and refuses to format a file if one of them would change.
   Order and repeats do not count in lists that it may sort.
 
+- **sky fmt** no longer writes `_000` over part of a name such as `€cast`, or
+  drops part of a type. Both needed unusual text, such as a carriage return
+  without a line feed. It now refuses those files if it cannot read them safely.
+
 - **skyls** inlay hints show `range` for a `range()` result instead of
   `list[int]`.
 - **sky fmt** no longer refuses `.bzl` and BUCK files whose calls pass several
