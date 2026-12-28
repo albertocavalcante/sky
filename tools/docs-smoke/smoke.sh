@@ -29,12 +29,13 @@ require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin list'
 require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin search formatter'
 require_example docs/website/src/content/docs/plugins/publishing.mdx 'sky plugin marketplace add my-org https://plugins.example.com/index.json'
 require_example README.md 'skycheck image.star'
-require_example README.md 'sky check image.star'
+require_example README.md './sky check image.star'
+require_example README.md "./sky repl -e '[x * x for x in range(5)]'"
 require_example README.md 'skycheck app.star'
 require_example README.md 'skycheck --dialect=./deploy.pyi app.star'
 require_example README.md "skyquery --output=location 'calls(image_tag, //...)'"
-require_example README.md 'skytest -v -coverage -coverprofile cov.json .'
-require_example README.md 'skycov cov.json'
+require_example README.md './sky test -v -coverage -coverprofile cov.json .'
+require_example README.md './sky cov cov.json'
 grep -Fxq '$ skycheck app/defs.bzl' "$repo/README.md"
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -w .'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt --check .'
@@ -107,8 +108,7 @@ require_example docs/website/src/content/docs/tools/skytest.mdx "skytest -markdo
 require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov -v coverage.json'
 require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov -demo'
 
-# Install all exercised commands in a single Go invocation; no network access
-# is needed after this step when dependencies are already available.
+# Keep the launcher and standalone programs on PATH for integration examples.
 (cd "$repo" && GOBIN="$task_tmp/bin" go install -p=1 ./cmd/sky ./cmd/skyfmt ./cmd/skylint ./cmd/skycheck ./cmd/skydoc ./cmd/skyquery ./cmd/skytest ./cmd/skycov ./cmd/sky-ci ./cmd/skyrepl ./cmd/skyls ./cmd/skydap)
 export PATH="$task_tmp/bin:$PATH"
 cd "$task_tmp/work"
@@ -175,7 +175,10 @@ expect_exit 0 skydap --version
 grep -Fq 'skydap' "$task_tmp/stdout"
 
 # Extract only Starlark fixtures. Keep the shell commands in this script.
+# Run the first examples with the self-contained release build. No companion
+# executable should be needed, even when Sky is missing from PATH.
 mkdir readme
+(cd "$repo" && go build -p=1 -tags=sky_full -o "$task_tmp/work/readme/sky" ./cmd/sky)
 (
   cd readme
   extract_block() {
@@ -190,14 +193,21 @@ mkdir readme
     extract_block "# $name" >"$name"
     [[ -s $name ]]
   done
+  PATH=/usr/bin:/bin expect_exit 0 ./sky repl -e '[x * x for x in range(5)]'
+  grep -Fxq '[0, 1, 4, 9, 16]' "$task_tmp/stdout"
   expect_exit 1 skycheck image.star
   finding=$(grep -F 'image.star:' "$task_tmp/stdout" "$task_tmp/stderr" -h)
   grep -Fxq -- "$finding" "$repo/README.md"
-  expect_exit 1 sky check image.star
+  PATH=/usr/bin:/bin expect_exit 1 ./sky check image.star
   grep -Fxq -- "$finding" "$task_tmp/stdout" "$task_tmp/stderr"
   sed 's/tga/tag/' image.star >fixed.star
   mv fixed.star image.star
   expect_exit 0 skycheck image.star
+  PATH=/usr/bin:/bin expect_exit 0 ./sky check image.star
+  PATH=/usr/bin:/bin expect_exit 0 ./sky test -v -coverage -coverprofile cov.json .
+  grep -Fq '1 passed, 0 failed' "$task_tmp/stdout"
+  PATH=/usr/bin:/bin expect_exit 0 ./sky cov cov.json
+  grep -Fq '85.7% (6/7 lines)' "$task_tmp/stdout"
   expect_exit 0 skytest -v -coverage -coverprofile cov.json .
   pass=$(grep -F 'PASS  ' "$task_tmp/stdout")
   grep -Fxq -- "$pass" "$repo/README.md"

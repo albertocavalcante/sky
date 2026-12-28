@@ -1,107 +1,155 @@
 ---
 title: Installation
-description: How to install Sky tools
+description: Try Sky in a terminal, keep it on your PATH or install the separate tools for VS Code.
 ---
 
-Start with the **separate tools** to follow the README or use the VS Code
-extension. If you prefer one executable, the bundle runs the same check
-with `sky check image.star` in place of `skycheck image.star`.
+**Try Sky in a terminal** with one executable. Pick [macOS or Linux](#macos-and-linux)
+or [Windows](#windows-powershell). The commands verify the download and run
+Starlark in a new folder. You don't need Go, a GitHub account or a change to
+your shell settings.
 
-> **`go install` by module path does not work.** Running `go install` on the
-> `cmd/...` packages with a version suffix such as `@latest` or `@main` fails,
-> because `go.mod` has a `replace` directive and Go refuses to install a module
-> that has one.
+For [VS Code](https://github.com/albertocavalcante/sky/blob/main/editors/code/README.md#installation),
+use the [separate tools](#separate-tools). For a build pipeline, see
+[Use in CI](#use-in-ci).
 
 ## Release binaries
 
-The latest release is
-[`LATEST_RELEASE`](https://github.com/albertocavalcante/sky/releases/tag/LATEST_RELEASE).
-It is a pre-release: commands, flags and output can still change.
+These commands use the [`LATEST_RELEASE` pre-release](https://github.com/albertocavalcante/sky/releases/tag/LATEST_RELEASE).
+Commands, flags and output can still change. For the debugger or local Bazel
+import checks, use a [snapshot](#snapshot-artifacts).
 
-For local Bazel import checks or the debug adapter, use a
-[snapshot](#snapshot-artifacts). Each release platform has two archives.
-Both include the licences for Sky and its dependencies.
-
-| Archive | Content |
+| Computer | Bundle |
 |---|---|
-| `sky-tools-<os>-<arch>` | One program for each tool: `skyfmt`, `skylint`, `skycheck`, `skytest`, `skyls` and others |
-| `sky-<os>-<arch>` | One program, `sky`, with the tools in that release, including `sky fmt`, `sky lint`, `sky check` and `sky test` |
-
-Pick the platform from the output of `uname -sm`. On Windows it is
-`windows-amd64`, and the archives are `.zip` files:
-
-| `uname -sm` prints | Platform |
-|---|---|
-| `Darwin arm64` | `darwin-arm64` |
-| `Darwin x86_64` | `darwin-amd64` |
-| `Linux x86_64` | `linux-amd64` |
-| `Linux aarch64` | `linux-arm64` |
-
-The checksums detect a corrupted or incomplete download. They are on the same
-release page as the files, so they do not prove who built them; see
-[Check who built a file](#check-who-built-a-file). Release notes are in
-[Releases and change history](/sky/reference/releases/).
+| macOS on Apple silicon | `sky-darwin-arm64` |
+| macOS on Intel | `sky-darwin-amd64` |
+| Linux x64 | `sky-linux-amd64` |
+| Linux ARM64 | `sky-linux-arm64` |
+| Windows x64 | `sky-windows-amd64` |
 
 ### macOS and Linux
 
-This example installs the separate tools on Apple silicon. Change `ARCHIVE`
-for another platform, or to `sky-darwin-arm64` for the bundle. The `&&` chain
-installs only if the checksum check prints `OK`. Stop if the check fails.
+Paste this into Bash or Zsh in a directory where you can create `sky-trial`.
+It selects the archive for your system and stops if the folder already exists.
 
 ```bash
-ARCHIVE=sky-tools-darwin-arm64
+case "$(uname -sm)" in
+  "Darwin arm64") platform=darwin-arm64 ;;
+  "Darwin x86_64") platform=darwin-amd64 ;;
+  "Linux x86_64") platform=linux-amd64 ;;
+  "Linux aarch64") platform=linux-arm64 ;;
+  *) platform="" ;;
+esac
+ARCHIVE=sky-$platform
 BASE=https://github.com/albertocavalcante/sky/releases/download/LATEST_RELEASE
-curl -fsSLO "$BASE/$ARCHIVE.tar.gz" &&
-  curl -fsSLO "$BASE/checksums.txt" &&
-  grep " $ARCHIVE.tar.gz\$" checksums.txt | shasum -a 256 -c - &&
-  tar -xzf "$ARCHIVE.tar.gz" &&
-  mkdir -p ~/.local/bin &&
-  install -m 0755 "$ARCHIVE"/sky* ~/.local/bin/
-```
-
-On Linux, use `sha256sum -c -` instead of `shasum -a 256 -c -`. A passing check
-prints:
-
-```text
-sky-tools-darwin-arm64.tar.gz: OK
-```
-
-A mismatch prints `FAILED`, exits non-zero, and nothing is installed.
-
-If your shell cannot find `skycheck` or `sky`, add `~/.local/bin` to your
-`PATH`. Add this line to your shell profile to keep it.
-
-```bash
-export PATH="$HOME/.local/bin:$PATH"
+if [ -z "$platform" ]; then
+  echo "No Sky archive for $(uname -sm)"
+else
+  mkdir sky-trial && cd sky-trial &&
+    curl -fsSLO "$BASE/$ARCHIVE.tar.gz" &&
+    curl -fsSLO "$BASE/checksums.txt" &&
+    grep " $ARCHIVE.tar.gz\$" checksums.txt |
+      (if [ "$(uname -s)" = Darwin ]; then
+         shasum -a 256 -c -
+       else
+         sha256sum -c -
+       fi) &&
+    tar -xzf "$ARCHIVE.tar.gz" && cd "$ARCHIVE" &&
+    ./sky repl -e '[x * x for x in range(5)]'
+fi
 ```
 
 ### Windows (PowerShell)
 
-This example installs the separate tools. Set `$Archive` to `"sky-windows-amd64"`
-for the bundle. The script stops with an error if the hash does not
-match the one in `checksums.txt`.
+Run this in Windows PowerShell 5.1 or PowerShell 7 on Windows x64.
 
 ```powershell
-# Without this, Windows PowerShell 5.1 is very slow.
-$ProgressPreference = "SilentlyContinue"
-$Archive = "sky-tools-windows-amd64"
-$Base = "https://github.com/albertocavalcante/sky/releases/download/LATEST_RELEASE"
-Invoke-WebRequest "$Base/$Archive.zip" -OutFile "$Archive.zip"
-Invoke-WebRequest "$Base/checksums.txt" -OutFile checksums.txt
-
-$Expected = ((Select-String -Path checksums.txt -Pattern " $Archive\.zip$").Line -split "\s+")[0]
-$Actual = (Get-FileHash ".\$Archive.zip" -Algorithm SHA256).Hash
-if ($Actual -ne $Expected) { throw "Checksum mismatch for $Archive.zip" }
-
-Expand-Archive -Force ".\$Archive.zip" .
-New-Item -ItemType Directory -Force "$HOME\bin" | Out-Null
-Move-Item -Force ".\$Archive\*.exe" "$HOME\bin"
-# Add the folder to your user PATH (open a new terminal afterwards):
-$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-if (($UserPath -split ";") -notcontains "$HOME\bin") {
-    [Environment]::SetEnvironmentVariable("Path", "$HOME\bin;$UserPath", "User")
+& {
+  $ErrorActionPreference = "Stop"
+  $ProgressPreference = "SilentlyContinue"
+  $Archive = "sky-windows-amd64"
+  $Base = "https://github.com/albertocavalcante/sky/releases/download/LATEST_RELEASE"
+  New-Item -ItemType Directory sky-trial | Out-Null
+  Set-Location sky-trial
+  Invoke-WebRequest "$Base/$Archive.zip" -OutFile "$Archive.zip" -UseBasicParsing
+  Invoke-WebRequest "$Base/checksums.txt" -OutFile checksums.txt -UseBasicParsing
+  $Line = Select-String -Path checksums.txt -Pattern " $Archive\.zip$"
+  $Actual = (Get-FileHash ".\$Archive.zip" -Algorithm SHA256).Hash
+  if ($Actual -ne ($Line.Line -split "\s+")[0]) { throw "Checksum mismatch" }
+  Expand-Archive ".\$Archive.zip" .
+  Set-Location $Archive
+  .\sky.exe repl -e '[x * x for x in range(5)]'
 }
 ```
+
+### Check the result
+
+Both commands should print the squares of zero through four.
+
+```text
+[0, 1, 4, 9, 16]
+```
+
+A checksum mismatch stops extraction. Discard the incomplete download and
+start again in a fresh directory. The checksum detects corruption. For build
+provenance, see [Check who built a file](#check-who-built-a-file).
+
+Stay in the extracted folder to [check your first file](https://github.com/albertocavalcante/sky#catch-a-typo-in-an-error-message)
+with `./sky check image.star` (PowerShell uses `.\sky.exe check image.star`).
+To remove the trial, save any files you want to keep elsewhere, leave the folder
+and delete `sky-trial`.
+
+## Separate tools
+
+The **bundle** runs `sky check`, `sky test` and other commands inside one
+executable. The **separate tools** include `skycheck`, `skytest`, `skyls`
+and a small `sky` launcher that looks for tools beside it, then on `PATH`.
+Both archives include licences. Keep their directories separate. Replacing
+the launcher with the bundle changes which tools run.
+
+For the separate tools, start in a fresh directory. **Replace the archive
+assignment inside the download example** before running it.
+
+- macOS or Linux — `ARCHIVE=sky-tools-$platform`
+- Windows — `$Archive = "sky-tools-windows-amd64"`
+
+Point VS Code’s User or Remote settings at the individual executables or
+add them to `PATH`.
+
+## Keep Sky on PATH
+
+This step is optional. Keep the extracted folder in a permanent location
+outside your project. From **inside that folder**, add it to the current
+terminal's search path.
+
+**Bash or Zsh**
+
+```bash
+export PATH="$PWD:$PATH"
+```
+
+**PowerShell**
+
+```powershell
+$env:Path = "$($PWD.Path);$env:Path"
+```
+
+Run `sky version` and check which executable runs with `command -v sky`
+or `Get-Command sky`. Close the terminal to undo the change.
+
+For future terminals, add the folder's **absolute path** to your shell
+profile or Windows user PATH.
+
+### Upgrade or roll back
+
+Keep the old folder. Record the archive name, executable path, version
+and binary checksum before switching. From the extracted folder use
+`shasum -a 256 sky` on macOS, `sha256sum sky` on Linux or
+`Get-FileHash .\sky.exe` in PowerShell. Both kinds of `sky` can report the
+same version.
+
+Try the new release in a fresh folder first. To switch back, put the old
+folder first on PATH, verify those four details and run
+`sky repl -e '6 * 7'`. Expect `42`.
 
 ## Check who built a file
 
@@ -160,7 +208,8 @@ Linux runner:
 
 ## Build from source
 
-Building from source is meant for contributors. It needs:
+Build from a checkout. Go refuses `go install …@latest` because Sky's
+`go.mod` has a `replace` directive. Contributors need these prerequisites.
 
 - **Go 1.27 or later.** `go.mod` declares `go 1.27.0` and
   `toolchain go1.27.5`. With the default `GOTOOLCHAIN=auto`, a Go older than

@@ -34,7 +34,7 @@ def image_ref(repo, tag = "latest"):
 the undefined name `tga` without running the function.
 
 ```console
-$ skycheck image.star
+$ ./sky check image.star
 image.star:5:43: error: undefined: tga [undefined]
 
 Found 1 error(s) and 0 warning(s) in 1 file(s)
@@ -42,17 +42,22 @@ Found 1 error(s) and 0 warning(s) in 1 file(s)
 
 ## Install
 
-[Install the separate tools](https://albertocavalcante.github.io/sky/getting-started/installation/)
-for macOS, Linux or Windows. Choose `sky-tools-<os>-<arch>` on the
-[releases page](https://github.com/albertocavalcante/sky/releases) to match
-the examples and VS Code’s default commands.
+[Try the single executable on macOS, Linux or Windows](https://albertocavalcante.github.io/sky/getting-started/installation/).
+The commands download and verify the bundle, then run a Starlark expression
+in a new folder. In PowerShell, use `.\sky.exe` wherever you see `./sky`.
 
-1. Save the [helper above](#catch-a-typo-in-an-error-message) as `image.star` in an empty directory.
-2. Run `skycheck image.star`. If you installed the single `sky` binary instead, run `sky check image.star`.
-3. Expect the error above and exit code 1. Change `tga` to `tag` and run the same command again.
+```console
+$ ./sky repl -e '[x * x for x in range(5)]'
+[0, 1, 4, 9, 16]
+```
 
-You should see `Checked 1 file(s), no issues found`. Now [test the error path](#test-an-image-tag-helper)
-or [describe a function your application provides](#what-your-application-adds).
+1. In the extracted folder, save the [helper above](#catch-a-typo-in-an-error-message) as `image.star`.
+2. Run `./sky check image.star`. Expect the error above and exit code 1.
+3. Change `tga` to `tag` and run the check again. You should see `Checked 1 file(s), no issues found`.
+
+Stay in that folder to [test the helper](#test-an-image-tag-helper).
+If you already have the [separate tools](https://albertocavalcante.github.io/sky/getting-started/installation/#separate-tools),
+`skycheck image.star` runs the same check. VS Code needs those tools.
 
 > [!NOTE]
 > Sky is **pre-release**. The first check and helper tests work with the
@@ -72,7 +77,7 @@ To try one input, preload the file in
 Omit `-e` for an interactive prompt.
 
 ```console
-$ skyrepl -preload image.star -e 'image_ref("team/api", "v2")'
+$ ./sky repl -preload image.star -e 'image_ref("team/api", "v2")'
 "team/api:v2"
 ```
 
@@ -89,21 +94,21 @@ def test_default_tag():
 ```
 
 ```console
-$ skytest -v -coverage -coverprofile cov.json .
+$ ./sky test -v -coverage -coverprofile cov.json .
 FILE  image_test.star
 PASS  test_default_tag
 skytest: coverage written to cov.json
 
 Results: 1 passed, 0 failed, 1 total in 1 file(s)
 
-$ skycov cov.json
+$ ./sky cov cov.json
 Coverage Report
 ===============
 
 Total: 85.7% (6/7 lines)
 ```
 
-Run `skycov -v cov.json` to see what the passing test missed. It skipped
+Run `./sky cov -v cov.json` to see what the passing test missed. It skipped
 line 5, the `fail` call in `image.star`.
 
 | File              | Lines covered |  Coverage |
@@ -114,7 +119,7 @@ line 5, the `fail` call in `image.star`.
 
 An [80% CI threshold](#report-test-results-in-ci) passes because the test
 file counts too. To check the error message, append this test to
-`image_test.star` and rerun `skytest` with coverage and `skycov` as above.
+`image_test.star` and rerun the two coverage commands above.
 
 ```starlark
 def test_empty_repo():
@@ -125,9 +130,13 @@ Both tests pass. [`skycov`](https://albertocavalcante.github.io/sky/tools/skycov
 now reports `100.0% (9/9 lines)`, including the test file. That measures lines
 executed. Neither test checks an explicit tag like `v2`.
 
-For a larger suite, use `skytest --watch .` while editing. Use [fixtures](https://albertocavalcante.github.io/sky/tools/skytest/#fixtures) to
+For a larger suite, use `./sky test --watch .` while editing. Use [fixtures](https://albertocavalcante.github.io/sky/tools/skytest/#fixtures) to
 share setup, parameterized tests for a matrix of versions, and snapshots for
 large expected outputs. Mocks can record calls to a dependency.
+
+The remaining examples use the [standalone commands](#which-tool-do-i-need).
+With the bundle, use `./sky check` for `skycheck`, `./sky query` for `skyquery`
+and the other equivalents in the table.
 
 ## What your application adds
 
