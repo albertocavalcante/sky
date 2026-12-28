@@ -46,7 +46,7 @@ require (
 
 // The fork adds the statement markers and the OnExec hook that skytest needs
 // for coverage. Remove this once upstream has an equivalent.
-replace go.starlark.net => github.com/albertocavalcante/starlark-go-x v0.0.0-20261227134510-78dc37e22abf
+replace go.starlark.net => github.com/albertocavalcante/starlark-go-x v0.0.0-20261228092018-efacc2fe1f17
 
 // CST library stack — versioned via Go pseudo-versions (v0.0.0-{ts}-{hash}).
 // Libraries are intentionally pre-1.0 and untagged; we pin commits via the

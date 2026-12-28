@@ -70,13 +70,13 @@ var known = []failure{
 	{"rebinding of globals cannot be switched on", `cannot reassign`, 456, map[string]string{
 		"skycheck": "aug_top load_dup_mod_diff load_rebind load_twice_same rebind redefined " +
 			"resolve_resolve_11 resolve_resolve_3 resolve_resolve_35 resolve_resolve_36 " +
-			"resolve_resolve_39 resolve_resolve_4 resolve_resolve_40 resolve_resolve_41 " +
-			"resolve_resolve_42 starlark_assign_35 starlark_assign_37 starlark_assign_38 " +
+			"resolve_resolve_4 resolve_resolve_41 resolve_resolve_42 resolve_resolve_43 " +
+			"resolve_resolve_44 starlark_assign_35 starlark_assign_37 starlark_assign_38 " +
 			"syntax_errors_2 syntax_errors_35 top_if",
 		"skytest": "aug_top load_dup_mod_diff load_rebind load_twice_same rebind redefined " +
 			"resolve_resolve_11 resolve_resolve_3 resolve_resolve_35 resolve_resolve_36 " +
-			"resolve_resolve_39 resolve_resolve_4 resolve_resolve_40 resolve_resolve_41 " +
-			"resolve_resolve_42 starlark_assign_35 starlark_assign_37 starlark_assign_38 " +
+			"resolve_resolve_4 resolve_resolve_41 resolve_resolve_42 resolve_resolve_43 " +
+			"resolve_resolve_44 starlark_assign_35 starlark_assign_37 starlark_assign_38 " +
 			"syntax_errors_2 syntax_errors_35",
 	}},
 	{"skyrepl refuses set", `does not support sets`, 481, map[string]string{
