@@ -4,8 +4,8 @@ github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225171102-95ba8d61bb19 h1:
 github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225171102-95ba8d61bb19/go.mod h1:Pakx5tb38IKPKxzbxt0WyKJhtJhsQ8aXY40wXYBmpG8=
 github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225164804-16a4d0a6f12b h1:0bcCkQUPJK1RO/AAbgURU2WPkFEgG2xViQxkatZXf8Y=
 github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225164804-16a4d0a6f12b/go.mod h1:bEFROL3cYohcQXtVbOh+ownrUbx/9dQUFjNoJqtOhzQ=
-github.com/albertocavalcante/buildtools/v10 v10.0.0-20261228175821-cfc377af84da h1:T0CVgSr5cbfdyFMZuS1LyjU7vRbLmOpi7fI1texKHbQ=
-github.com/albertocavalcante/buildtools/v10 v10.0.0-20261228175821-cfc377af84da/go.mod h1:ki7BUbFJMYbXhf0GDESEkLNAiF6x3ZNyJxVxHvmFz8k=
+github.com/albertocavalcante/buildtools/v10 v10.0.0-20261228194940-7924193d2f81 h1:+A+DYUybYZ++O6UGWlobpp4NK6DLqvKSUz2UFZoN04Q=
+github.com/albertocavalcante/buildtools/v10 v10.0.0-20261228194940-7924193d2f81/go.mod h1:ki7BUbFJMYbXhf0GDESEkLNAiF6x3ZNyJxVxHvmFz8k=
 github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d h1:KjL8PqY+Q1+X7+3Yrhp+StQXc7BO1cIVXUH9j7jYePc=
 github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d/go.mod h1:HExK7FQSt887O72MHy3xV7staVnIQqF932Fng6zE0kw=
 github.com/albertocavalcante/dap-go v0.5.0 h1:tymf8Ci51CFo2rhZELPpglNRuqHQyhaNtdT1H4R4S8M=

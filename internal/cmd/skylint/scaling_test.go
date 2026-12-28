@@ -14,8 +14,8 @@ import (
 
 // Linting one long file must not take much longer than linting eight files of an
 // eighth of its length: the work is the same, unless it grows faster than the
-// length. Both are timed as a whole, so a busy machine slows both alike, and the
-// test does not depend on how fast the machine is.
+// length. The two are timed as a whole and by turns, so that load on the machine
+// reaches both, and the test does not depend on how fast the machine is.
 func TestLintTimeOfLongChains(t *testing.T) {
 	const parts, small = 8, 2000
 	// Between the 1 of linear time and the 8 of quadratic time.
@@ -41,37 +41,47 @@ func TestLintTimeOfLongChains(t *testing.T) {
 	}{
 		{"binary", binary},
 		{"binary with comments", commented(binary)},
+		// The comment above the chain keeps the parser looking for where nodes end.
+		{"method chain with comments", commented(func(n int) string { return "w = 1  # w\nx = a" + strings.Repeat(".f(1)", n) + "\n" })},
+		{"index chain with comments", commented(func(n int) string { return "w = 1  # w\nx = a" + strings.Repeat("[0]", n) + "\n" })},
 		{"elif", elif},
 		{"elif with comments", commented(elif)},
 		{"conditional", func(n int) string { return "x = " + strings.Repeat("1 if True else ", n) + "1\n" }},
 	} {
 		t.Run(shape.name, func(t *testing.T) {
 			dir := t.TempDir()
-			// lintTime is the time to lint a file of n links, times times.
-			lintTime := func(n, times int) time.Duration {
-				path := filepath.Join(dir, "chain.bzl")
+			write := func(name string, n int) string {
+				path := filepath.Join(dir, name)
 				if err := os.WriteFile(path, []byte(shape.src(n)), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				// The fastest of three has the least noise.
-				var best time.Duration
-				for i := range 3 {
-					runtime.GC()
-					start := time.Now()
-					for range times {
-						var stdout, stderr bytes.Buffer
-						code := RunWithIO(context.Background(), []string{path}, nil, &stdout, &stderr)
-						if !strings.Contains(stdout.String(), "module-docstring") {
-							t.Fatalf("exit %d, no finding\nstderr: %s", code, stderr.String())
-						}
-					}
-					if d := time.Since(start); i == 0 || d < best {
-						best = d
+				return path
+			}
+			// lintTime is the time to lint the file, times times.
+			lintTime := func(path string, times int) time.Duration {
+				runtime.GC()
+				start := time.Now()
+				for range times {
+					var stdout, stderr bytes.Buffer
+					code := RunWithIO(context.Background(), []string{path}, nil, &stdout, &stderr)
+					if !strings.Contains(stdout.String(), "module-docstring") {
+						t.Fatalf("exit %d, no finding\nstderr: %s", code, stderr.String())
 					}
 				}
-				return best
+				return time.Since(start)
 			}
-			short, long := lintTime(small, parts), lintTime(parts*small, 1)
+			shortFile, longFile := write("short.bzl", small), write("long.bzl", parts*small)
+			// The fastest of each has the least noise.
+			var short, long time.Duration
+			for i := range 5 {
+				s, l := lintTime(shortFile, parts), lintTime(longFile, 1)
+				if i == 0 || s < short {
+					short = s
+				}
+				if i == 0 || l < long {
+					long = l
+				}
+			}
 			ratio := float64(long) / float64(short)
 			t.Logf("ratio %.1f: %d files of %d links %v, one of %d links %v", ratio, parts, small, short, parts*small, long)
 			if ratio > limit {

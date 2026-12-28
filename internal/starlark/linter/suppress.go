@@ -224,6 +224,10 @@ func lastChild(expr build.Expr) build.Expr {
 		return expr.RHS
 	case *build.ConditionalExpr:
 		return expr.Else
+	case *build.LambdaExpr:
+		if len(expr.Body) > 0 {
+			return expr.Body[len(expr.Body)-1]
+		}
 	case *build.IfStmt:
 		// elif is an if statement that is the only one in the else branch.
 		body := expr.False
@@ -250,6 +254,8 @@ func startLine(expr build.Expr) int {
 			expr = e.Then
 		case *build.IfStmt:
 			return e.If.Line
+		case *build.LambdaExpr:
+			return e.StartPos.Line
 		case *build.UnaryExpr:
 			return e.OpStart.Line
 		default:
