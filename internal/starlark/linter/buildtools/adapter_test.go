@@ -1,6 +1,8 @@
 package buildtools
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1023,6 +1025,27 @@ func TestUnnamedMacroMutualRecursionIsStable(t *testing.T) {
 			if got := unnamedMacros(t, tc.src); got != tc.want {
 				t.Fatalf("%s\ngot\n%s\nwant\n%s", tc.src, got, tc.want)
 			}
+		}
+	}
+}
+
+// Cancel at a known point inside the rule, before any fixes can be published.
+func TestAttrCfgCancellationDuringCheck(t *testing.T) {
+	for _, src := range []string{"x = 1\n", "x = attr.label(cfg = \"host\")\n"} {
+		f, err := build.ParseBzl("defs.bzl", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		check := checkFor(t, "attr-cfg")
+		got, err := runWarningContext(ctx, newFileState(f, []byte(src)), "attr-cfg", func(tree *build.File) []*warn.LinterFinding {
+			findings := check(tree)
+			cancel()
+			return findings
+		})
+		cancel()
+		if !errors.Is(err, context.Canceled) || len(got) != 0 {
+			t.Errorf("canceled check for %q returned %v, %v", src, got, err)
 		}
 	}
 }

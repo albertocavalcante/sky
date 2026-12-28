@@ -2,6 +2,7 @@
 package linter
 
 import (
+	"context"
 	"reflect"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -71,6 +72,10 @@ type Rule struct {
 
 // Pass provides context to a running rule.
 type Pass struct {
+	// Context carries cancellation for long-running rules. May be nil in
+	// direct unit tests, in which case rules treat it as uncanceled.
+	Context context.Context
+
 	// File is the parsed AST of the file being linted.
 	File *build.File
 

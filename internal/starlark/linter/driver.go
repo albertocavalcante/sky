@@ -264,6 +264,7 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 
 		// Create pass context
 		pass := &Pass{
+			Context:  ctx,
 			File:     file,
 			FilePath: path,
 			FileKind: classification.FileKind,
@@ -296,6 +297,9 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 		// Execute the rule
 		result, err := rule.Run(pass)
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			return nil, fmt.Errorf("rule %s: %w", rule.Name, err)
 		}
 

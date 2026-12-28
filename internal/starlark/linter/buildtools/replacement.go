@@ -3,6 +3,7 @@ package buildtools
 import (
 	"bytes"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -58,13 +59,14 @@ type fixSynthesizer struct {
 
 	// Computed on first use.
 	indexed    bool
-	localOK    bool                // mutated is orig with nil placeholders inserted
-	mutSlot    map[*build.Expr]int // &mutated[i] -> i
-	owner      map[*build.Expr]int // slot inside mutated[i] -> i
-	origBefore []int               // number of orig statements in mutated[:i]
-	origText   []string            // formatted orig statements (full way only)
-	pristine   map[int]string      // formatted shared-tree statements
-	memo       []memoEntry
+	localOK    bool                        // mutated is orig with nil placeholders inserted
+	mutSlot    map[*build.Expr]int         // &mutated[i] -> i
+	owner      map[*build.Expr]int         // slot inside mutated[i] -> i
+	origBefore []int                       // number of orig statements in mutated[:i]
+	origText   []string                    // formatted orig statements (full way only)
+	pristine   map[int]string              // formatted shared-tree statements
+	memo       map[*build.Expr][]memoEntry // keyed by repls[0].Old for O(1) lookup
+	lineStarts []int                       // 0-based byte offsets of each line start
 }
 
 type memoEntry struct {
@@ -111,13 +113,19 @@ func (s *fixSynthesizer) replacement(repls []warn.LinterReplacement) *linter.Rep
 			return nil
 		}
 	}
-	for _, m := range s.memo {
-		if slices.Equal(m.repls, repls) {
-			return cloneReplacement(m.r)
+	if s.memo != nil {
+		for _, m := range s.memo[repls[0].Old] {
+			if slices.Equal(m.repls, repls) {
+				return cloneReplacement(m.r)
+			}
 		}
 	}
 	r := s.compute(repls)
-	s.memo = append(s.memo, memoEntry{repls: repls, r: r})
+	if s.memo == nil {
+		s.memo = make(map[*build.Expr][]memoEntry)
+	}
+	key := repls[0].Old
+	s.memo[key] = append(s.memo[key], memoEntry{repls: repls, r: r})
 	return cloneReplacement(r)
 }
 
@@ -151,7 +159,7 @@ func (s *fixSynthesizer) compute(repls []warn.LinterReplacement) *linter.Replace
 	if end > start {
 		last = end - 1
 	}
-	if s.facts.suppressedIn(lineOf(s.content, start), lineOf(s.content, last)) {
+	if s.facts.suppressedIn(s.lineOf(start), s.lineOf(last)) {
 		return nil
 	}
 	return &linter.Replacement{Content: text, Start: start, End: end}
@@ -547,9 +555,24 @@ func atLineStart(content []byte, offset int) bool {
 	return offset == 0 || offset == len(content) || content[offset-1] == '\n'
 }
 
-// lineOf returns the 1-based line of a byte offset.
-func lineOf(content []byte, offset int) int {
-	return bytes.Count(content[:max(0, min(offset, len(content)))], []byte("\n")) + 1
+// lineOf returns the 1-based line of a byte offset using a precomputed line
+// index so synthesizing thousands of fixes stays O(log L) instead of O(L).
+func (s *fixSynthesizer) lineOf(offset int) int {
+	if s.lineStarts == nil {
+		s.lineStarts = computeLineStarts(s.content)
+	}
+	offset = max(0, min(offset, len(s.content)))
+	return sort.SearchInts(s.lineStarts, offset+1)
+}
+
+func computeLineStarts(content []byte) []int {
+	starts := []int{0}
+	for i, b := range content {
+		if b == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	return starts
 }
 
 // changedRange compares formatted statement lists and returns the bounds of
