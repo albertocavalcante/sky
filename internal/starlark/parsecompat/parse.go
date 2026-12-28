@@ -16,14 +16,15 @@ import (
 )
 
 // Parse parses src as a file of type t. It is like the parsers of buildtools, and
-// reads two things more that they refuse since version 10:
+// also reads a backslash in front of "\r\n", which they refuse, and two things more
+// that they refuse since version 10:
 //
 //   - cast and isinstance as names. Bazel reserves them, but the Starlark spec does
 //     not. See https://github.com/bazelbuild/starlark/blob/master/spec.md#lexical-elements.
 //   - A type that is another expression, as in x: [str, None] or x: "a.B", which
 //     Buck2 code has. Bazel accepts any expression here with its default flags.
 func Parse(t build.FileType, path string, src []byte) (*build.File, error) {
-	f, err := build.ParseDefault(path, src)
+	f, err := build.ParseDefault(path, joinContinuations(src))
 	if err != nil {
 		f, err = parseMasked(path, src, err)
 	}
@@ -37,6 +38,43 @@ func Parse(t build.FileType, path string, src []byte) (*build.File, error) {
 // Parser returns Parse for files of type t.
 func Parser(t build.FileType) func(string, []byte) (*build.File, error) {
 	return func(path string, src []byte) (*build.File, error) { return Parse(t, path, src) }
+}
+
+// joinContinuations returns src, or a copy that buildtools can read in which each
+// line continuation "\\\r\n" is "\r\\\n": it takes "\r" for a space. Lines and byte
+// offsets stay as they are, and so do strings and comments.
+//
+// The lexer here ends a line, and so a string or comment, at a "\r" alone, which
+// buildtools does not. In a source that has one, nothing is rewritten.
+func joinContinuations(src []byte) []byte {
+	continuation := []byte("\\\r\n")
+	if !bytes.Contains(src, continuation) || hasLoneCR(src) {
+		return src
+	}
+	out := bytes.Clone(src)
+	tokens, _ := lexer.Lex(src)
+	replace := func(at int, trivia []cstsyntax.Trivia) {
+		for _, t := range trivia {
+			if t.Kind() == cstsyntax.TriviaContinuation && bytes.HasPrefix(src[at:], continuation) {
+				copy(out[at:], "\r\\\n")
+			}
+			at += len(t.Text())
+		}
+	}
+	for _, token := range tokens {
+		leading := 0
+		for _, t := range token.Leading {
+			leading += len(t.Text())
+		}
+		replace(token.Span.Start-leading, token.Leading)
+		replace(token.Span.End, token.Trailing)
+	}
+	return out
+}
+
+// hasLoneCR reports whether src has a "\r" without "\n" after it.
+func hasLoneCR(src []byte) bool {
+	return bytes.Count(src, []byte("\r")) != bytes.Count(src, []byte("\r\n"))
 }
 
 // parseMasked parses src with other text of the same length for what buildtools
@@ -53,7 +91,7 @@ func parseMasked(path string, src []byte, err error) (*build.File, error) {
 		if len(names)+len(types) == 0 {
 			continue
 		}
-		f, maskedErr := build.ParseDefault(path, code)
+		f, maskedErr := build.ParseDefault(path, joinContinuations(code))
 		if maskedErr != nil {
 			err = later(err, maskedErr, code, src)
 			continue
@@ -164,7 +202,7 @@ func maskTypes(path string, src []byte) ([]byte, map[int]build.Expr) {
 	code := src
 	for _, span := range annotation.Spans(src) {
 		text := src[span.Start:span.End]
-		if _, err := build.ParseDefault(path, []byte("_: "+string(text)+"\n")); err == nil {
+		if _, err := build.ParseDefault(path, joinContinuations([]byte("_: "+string(text)+"\n"))); err == nil {
 			continue
 		}
 		typ := parseType(path, src, span)
@@ -188,7 +226,7 @@ func maskTypes(path string, src []byte) ([]byte, map[int]build.Expr) {
 // parseType parses a type as an expression, or returns nil if it is none.
 func parseType(path string, src []byte, span annotation.Span) build.Expr {
 	// The parentheses allow a type with line breaks.
-	f, err := build.ParseDefault(path, []byte("("+string(src[span.Start:span.End])+"\n)"))
+	f, err := build.ParseDefault(path, joinContinuations([]byte("("+string(src[span.Start:span.End])+"\n)")))
 	if err != nil || len(f.Stmt) != 1 {
 		return nil
 	}

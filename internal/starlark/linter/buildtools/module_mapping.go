@@ -11,6 +11,8 @@ import (
 	"github.com/bazel-contrib/buildtools/v10/labels"
 	"github.com/bazel-contrib/buildtools/v10/tables"
 	"github.com/bazel-contrib/buildtools/v10/warn"
+
+	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 )
 
 // mappedExternalFindings avoids buildtools' process-global module mapping. Each
@@ -29,7 +31,7 @@ func mappedExternalFindings(f *build.File, readFile func(string) ([]byte, error)
 			}
 			return nil
 		}
-		file, err := build.ParseModule(path, data)
+		file, err := parsecompat.Parse(build.TypeModule, path, data)
 		if err != nil {
 			invalid = true
 			return nil

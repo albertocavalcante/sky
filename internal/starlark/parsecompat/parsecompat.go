@@ -126,7 +126,7 @@ func Diagnose(path string, src []byte, err error) error {
 	if first == nil {
 		return err
 	}
-	if _, parseErr := build.ParseDefault(path, shadow); parseErr != nil {
+	if _, parseErr := build.ParseDefault(path, joinContinuations(shadow)); parseErr != nil {
 		return err
 	}
 	start := first.Span.Start
