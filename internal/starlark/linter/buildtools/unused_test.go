@@ -82,3 +82,45 @@ func TestRebindsNamesWithTypes(t *testing.T) {
 		}
 	}
 }
+
+// Only the iterable of the first for is evaluated outside the comprehension.
+func TestUnusedVariableComprehensionSource(t *testing.T) {
+	d := allRulesDriver(t)
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"list", "return [x for x in x]", nil},
+		{"dict", "return {x: 1 for x in x}", nil},
+		{"attribute", "return [x for x in x.files]", nil},
+		{"local", "xs = [x]\nreturn [xs for xs in xs]", nil},
+		{"shadowed parameter", "return [x for x in [1]]", []string{"x"}},
+		{"later iterable", "return [y for x in [[1]] for y in x]", []string{"x"}},
+		{"nested", "return [x for x in [x for x in x]]", nil},
+		{"lambda parameter", "return lambda x: [x for x in x]", []string{"x"}},
+		{"keyword", "return [x for x in g(x = [1])]", []string{"x"}},
+	} {
+		src := "def f(x):\n    " + strings.ReplaceAll(tc.body, "\n", "\n    ") + "\n"
+		if got := quoted(t, d, src, "unused-variable"); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, want %q in\n%s", tc.name, got, tc.want, src)
+		}
+	}
+}
+
+func TestUnusedVariableRestoresComprehensions(t *testing.T) {
+	const src = "def f(xs):\n    return [x for x in [xs for xs in xs]]\n"
+	f, err := build.ParseBzl("a.bzl", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := string(build.FormatWithoutRewriting(f))
+	check := buildtoolsCheck("unused-variable", nil)
+	for range 2 {
+		if got := check(f); len(got) != 0 {
+			t.Fatalf("unexpected findings: %v", got)
+		}
+		if after := string(build.FormatWithoutRewriting(f)); after != before {
+			t.Fatalf("check changed the tree: got %q, want %q", after, before)
+		}
+	}
+}

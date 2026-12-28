@@ -159,6 +159,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skycheck` and the editor:** know all the names that Buck2 gives to its files,
   such as `regex`, `exec_group` and `bxl`, and `proto_common_do_not_use` and
   `py_internal` in Bazel files. They were reported as undefined.
+- **`skylint` and `skyls`** no longer report `items` as unused in
+  `[items for items in items]`. The first iterable reads the outer variable.
 - **`skyfmt -engine=cst`:** sorts a list with `# keep sorted` in every Bazel and Buck2
   file, and removes repeated strings from it, as the default engine does.
 - **`skyfmt -engine=cst`:** removes repeated strings from lists such as `deps` and

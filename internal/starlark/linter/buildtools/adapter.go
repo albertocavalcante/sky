@@ -44,7 +44,7 @@ func buildtoolsCheck(name string, loads *loads) func(*build.File) []*warn.Linter
 		case "uninitialized":
 			fn = lambdasRunLater(fn)
 		case "unused-variable":
-			fn = changesAreUses(fn)
+			fn = changesAreUses(firstIterableOutside(fn))
 		}
 		return fn
 	}

@@ -61,3 +61,44 @@ func changesAreUses(check func(*build.File) []*warn.LinterFinding) func(*build.F
 		return found
 	}
 }
+
+// firstIterableOutside shows the unused-variable check the scope of the
+// first iterable. Buildtools 10.3.0 puts the whole comprehension in the
+// scope of its loop variables. For this check alone, present
+//
+//	[x for x in xs if p(x)] as [xs, [x for x in [] if p(x)]]
+//
+// so its own scope handling still applies to lambdas, nested comprehensions
+// and all later clauses. Restore the private tree before any other check.
+func firstIterableOutside(check func(*build.File) []*warn.LinterFinding) func(*build.File) []*warn.LinterFinding {
+	return func(f *build.File) []*warn.LinterFinding {
+		var slots []*build.Expr
+		build.WalkPointers(f, func(slot *build.Expr, _ []build.Expr) {
+			if _, ok := (*slot).(*build.Comprehension); ok {
+				slots = append(slots, slot)
+			}
+		})
+		// Wrap inner expressions first: an iterable can itself be a comprehension.
+		var undo []func()
+		defer func() {
+			for _, restore := range slices.Backward(undo) {
+				restore()
+			}
+		}()
+		for _, slot := range slices.Backward(slots) {
+			comp, ok := (*slot).(*build.Comprehension)
+			if !ok || len(comp.Clauses) == 0 {
+				continue
+			}
+			first, ok := comp.Clauses[0].(*build.ForClause)
+			if !ok {
+				continue
+			}
+			source := first.X
+			undo = append(undo, func() { *slot, first.X = comp, source })
+			*slot = &build.ListExpr{List: []build.Expr{source, comp}}
+			first.X = &build.ListExpr{}
+		}
+		return check(f)
+	}
+}

@@ -208,3 +208,26 @@ func TestUnusedLoadReportedOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestUnusedVariableComprehensionSource(t *testing.T) {
+	s, out := publishRecorder(t)
+	s.publishDiagnostics(context.Background(), "file:///tmp/comp.bzl", "def f(items, other):\n    return [items for items in items]\n")
+	var unused []uint32
+	for _, m := range decodeResponses(t, out.String()) {
+		if string(m["method"]) != `"textDocument/publishDiagnostics"` {
+			continue
+		}
+		var params protocol.PublishDiagnosticsParams
+		if err := json.Unmarshal(m["params"], &params); err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range params.Diagnostics {
+			if d.Code.Value == "unused-variable" || d.Code.Value == "unused" {
+				unused = append(unused, d.Range.Start.Character)
+			}
+		}
+	}
+	if !slices.Equal(unused, []uint32{13}) {
+		t.Fatalf("unused columns = %v, want only parameter other at 13", unused)
+	}
+}
