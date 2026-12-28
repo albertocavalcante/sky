@@ -115,6 +115,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Better
 
+- **`skydap` test mode** can load ordered `preludes` before a test. You can
+  also set breakpoints in the helpers they define.
+
 - **`skydap` test mode** accepts an ordered list of `stubs` files. You can
   stop inside a loaded helper that needs the same host names as `skytest -stubs`.
 

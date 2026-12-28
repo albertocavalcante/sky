@@ -98,6 +98,23 @@ their public names available to the test and its loads. Breakpoints stay
 pending until the stubs load. A placeholder can be inspected, but branching
 on one fails the test. Stubs do not run Bazel or provide live build state.
 
+### Test preludes
+
+Pass `preludes` in a test launch request to run files in order before the test.
+
+```json
+{
+  "program": "math_test.star",
+  "mode": "test",
+  "preludes": ["test_helpers.star", "more_helpers.star"]
+}
+```
+
+Paths resolve relative to `cwd` or the adapter's working directory. Later
+preludes can use and shadow earlier names. Their frozen globals are available
+to the test. Loaded modules see the base environment, including stubs, but not
+prelude names. Loads from a prelude and the test share the module cache. Only
+list trusted files. `preludes` requires test mode.
 
 ## Editor Setup
 

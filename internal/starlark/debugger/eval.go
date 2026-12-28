@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -144,12 +145,31 @@ func (a *Adapter) runProgram() {
 		a.testEnv = pre
 		a.mu.Unlock()
 		// Publish before a replacement can retire the IDs in these events.
-		sendBreakpointChanges(sess, a.refreshBreakpoints())
+		sendBreakpointChanges(sess, a.refreshBreakpoints(""))
 		a.bpMu.Unlock()
 	}
 
+	pre := a.predeclared()
+	if len(launch.Preludes) > 0 {
+		for _, path := range launch.Preludes {
+			globals, err := a.execInstrumentedWithEnv(thread, path, launch.NoDebug, pre)
+			if err != nil || a.isTerminated() {
+				if err != nil && !a.isTerminated() {
+					_ = sess.SendOutput("stderr", fmt.Sprintf("executing prelude %s: %v\n", path, err))
+				}
+				a.emitExitOnce(sess, 1)
+				return
+			}
+			globals.Freeze()
+			// Functions retain their module's predeclared map. A later
+			// prelude must not change an earlier frame's bindings.
+			pre = maps.Clone(pre)
+			maps.Copy(pre, globals)
+		}
+	}
+
 	exitCode := 0
-	globals, err := a.execInstrumented(thread, launch.Program, launch.NoDebug)
+	globals, err := a.execInstrumentedWithEnv(thread, launch.Program, launch.NoDebug, pre)
 	if err != nil {
 		exitCode = 1
 		if !a.isTerminated() {
@@ -332,11 +352,14 @@ func (a *Adapter) makeLoader(baseDir string, noDebug bool) func(*starlark.Thread
 }
 
 func (a *Adapter) execInstrumented(thread *starlark.Thread, serverPath string, noDebug bool) (starlark.StringDict, error) {
+	return a.execInstrumentedWithEnv(thread, serverPath, noDebug, a.predeclared())
+}
+
+func (a *Adapter) execInstrumentedWithEnv(thread *starlark.Thread, serverPath string, noDebug bool, pre starlark.StringDict) (starlark.StringDict, error) {
 	src, err := os.ReadFile(serverPath)
 	if err != nil {
 		return nil, err
 	}
-	pre := a.predeclared()
 	markers := starlark.CompileOptions{StatementCoverage: !noDebug}
 	_, prog, err := starlark.SourceProgramWithCompileOptions(a.fileOptions(), markers, serverPath, src, pre.Has)
 	if err != nil {
@@ -344,7 +367,10 @@ func (a *Adapter) execInstrumented(thread *starlark.Thread, serverPath string, n
 	}
 
 	a.mu.Lock()
-	if !containsString(a.loadedPaths, serverPath) {
+	first := !containsString(a.loadedPaths, serverPath)
+	refresh := first && !noDebug && a.launch.awaitPreludeCompilation(serverPath)
+	sess := a.sess
+	if first {
 		a.loadedPaths = append(a.loadedPaths, serverPath)
 		sort.Strings(a.loadedPaths)
 	}
@@ -362,6 +388,13 @@ func (a *Adapter) execInstrumented(thread *starlark.Thread, serverPath string, n
 	}
 	a.mu.Unlock()
 
+	// Use the actual executable lines before the first instruction. Later
+	// executions of this file must keep the same IDs and hit counts.
+	if refresh {
+		a.bpMu.Lock()
+		sendBreakpointChanges(sess, a.refreshBreakpoints(serverPath))
+		a.bpMu.Unlock()
+	}
 	globals, err := prog.Init(thread, pre)
 	if a.stubLog != nil {
 		err = a.stubLog.Take(err)
