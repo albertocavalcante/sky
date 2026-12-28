@@ -3,7 +3,9 @@ title: Installation
 description: How to install Sky tools
 ---
 
-Get Sky from a release binary, a recent snapshot artifact, or a source build.
+Start with the **separate tools** to follow the README or use the VS Code
+extension. If you prefer one executable, the bundle runs the same check
+with `sky check image.bzl` in place of `skycheck image.bzl`.
 
 > **`go install` by module path does not work.** Running `go install` on the
 > `cmd/...` packages with a version suffix such as `@latest` or `@main` fails,
@@ -16,13 +18,14 @@ The latest release is
 [`LATEST_RELEASE`](https://github.com/albertocavalcante/sky/releases/tag/LATEST_RELEASE).
 It is a pre-release: commands, flags and output can still change.
 
-Each platform has two archives. Both have the licences of Sky and of the code
-inside it:
+For local Bazel import checks or the debug adapter, use a
+[snapshot](#snapshot-artifacts). Each release platform has two archives.
+Both include the licences for Sky and its dependencies.
 
 | Archive | Content |
 |---|---|
-| `sky-<os>-<arch>` | One program, `sky`, with every tool: `sky fmt`, `sky lint`, `sky check`, `sky test` and others |
 | `sky-tools-<os>-<arch>` | One program for each tool: `skyfmt`, `skylint`, `skycheck`, `skytest`, `skyls` and others |
+| `sky-<os>-<arch>` | One program, `sky`, with the tools in that release, including `sky fmt`, `sky lint`, `sky check` and `sky test` |
 
 Pick the platform from the output of `uname -sm`. On Windows it is
 `windows-amd64`, and the archives are `.zip` files:
@@ -41,12 +44,12 @@ release page as the files, so they do not prove who built them; see
 
 ### macOS and Linux
 
-This example installs `sky` on Apple silicon. Change `ARCHIVE` for another
-platform, or to `sky-tools-darwin-arm64` for the separate tools. The `&&` chain installs only if the checksum
-check prints `OK`; do not continue if it does not.
+This example installs the separate tools on Apple silicon. Change `ARCHIVE`
+for another platform, or to `sky-darwin-arm64` for the bundle. The `&&` chain
+installs only if the checksum check prints `OK`. Stop if the check fails.
 
 ```bash
-ARCHIVE=sky-darwin-arm64
+ARCHIVE=sky-tools-darwin-arm64
 BASE=https://github.com/albertocavalcante/sky/releases/download/LATEST_RELEASE
 curl -fsSLO "$BASE/$ARCHIVE.tar.gz" &&
   curl -fsSLO "$BASE/checksums.txt" &&
@@ -60,13 +63,13 @@ On Linux, use `sha256sum -c -` instead of `shasum -a 256 -c -`. A passing check
 prints:
 
 ```text
-sky-darwin-arm64.tar.gz: OK
+sky-tools-darwin-arm64.tar.gz: OK
 ```
 
 A mismatch prints `FAILED`, exits non-zero, and nothing is installed.
 
-`~/.local/bin` may not be on your `PATH`. If `sky` is not found, add it for
-the current shell, and to your shell profile to keep it:
+If your shell cannot find `skycheck` or `sky`, add `~/.local/bin` to your
+`PATH`. Add this line to your shell profile to keep it.
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
@@ -74,13 +77,14 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ### Windows (PowerShell)
 
-This example installs `sky`. The script stops with an error if the hash does not
+This example installs the separate tools. Set `$Archive` to `"sky-windows-amd64"`
+for the bundle. The script stops with an error if the hash does not
 match the one in `checksums.txt`.
 
 ```powershell
 # Without this, Windows PowerShell 5.1 is very slow.
 $ProgressPreference = "SilentlyContinue"
-$Archive = "sky-windows-amd64"
+$Archive = "sky-tools-windows-amd64"
 $Base = "https://github.com/albertocavalcante/sky/releases/download/LATEST_RELEASE"
 Invoke-WebRequest "$Base/$Archive.zip" -OutFile "$Archive.zip"
 Invoke-WebRequest "$Base/checksums.txt" -OutFile checksums.txt
@@ -106,7 +110,7 @@ that Sky's release workflow built it. With the [GitHub CLI](https://cli.github.c
 signed in, check a file that you downloaded:
 
 ```bash
-gh attestation verify sky-darwin-arm64.tar.gz \
+gh attestation verify sky-tools-darwin-arm64.tar.gz \
   --repo albertocavalcante/sky \
   --signer-workflow albertocavalcante/sky/.github/workflows/release.yml \
   --source-ref refs/heads/main \
@@ -168,19 +172,21 @@ Building from source is meant for contributors. It needs:
   `starlark-refactor-go`, `starlark-hir-go` or `cst-go`, which are private repositories. To build them you need read access to those, Git
   credentials that work for HTTPS clones of `github.com/albertocavalcante/*`, and
   `GOPRIVATE=github.com/albertocavalcante/*` in your environment so Go does not
-  use the public module proxy for them. `sky`, `sky-ci`, `skytest`, `skycov`
-  and `skyrepl` do not import them. If you do not have access, build only
+  use the public module proxy for them. `sky`, `sky-ci`, `skytest`, `skycov`,
+  `skyrepl` and `skydap` do not import them. If you do not have access, build only
   those, or use the release binaries above.
 - Git.
 
 ```bash
 git clone https://github.com/albertocavalcante/sky.git
 cd sky
-go build -o bin/ ./cmd/...
+go build -o bin/ ./cmd/sky ./cmd/skytest ./cmd/skycov ./cmd/sky-ci ./cmd/skyrepl ./cmd/skydap
 ```
 
-This writes every tool to `bin/`, so it needs the private modules. To build one
-tool, name it, for example `go build -o bin/ ./cmd/skytest`. To install every tool into `$(go env GOBIN)`
+This builds the public subset. The `sky` launcher finds tools next to it or on
+`PATH`. With access to the private modules, run `go build -o bin/ ./cmd/...`
+to build all tools. To build one tool, name it, for example
+`go build -o bin/ ./cmd/skytest`. To install every tool into `$(go env GOBIN)`
 (default `$(go env GOPATH)/bin`) from the clone instead, run
 `go install ./cmd/...`.
 
