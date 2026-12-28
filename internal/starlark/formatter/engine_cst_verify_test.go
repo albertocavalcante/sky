@@ -71,3 +71,26 @@ func TestCSTKeepsCommentAfterPlus(t *testing.T) {
 		}
 	}
 }
+
+func TestCSTWorkspaceLoads(t *testing.T) {
+	const first = "load(\"@a//:b.bzl\", \"x\")\n"
+	const second = "load(\"@a//:b.bzl\", \"y\")\n"
+	for _, tc := range []struct{ name, src, want string }{
+		{"adjacent", first + second, "load(\"@a//:b.bzl\", \"x\", \"y\")\n"},
+		{"reverse", second + first, "load(\"@a//:b.bzl\", \"x\", \"y\")\n"},
+		{"overlap", "load(\"@a//:b.bzl\", x = \"z\")\n" + first, "load(\"@a//:b.bzl\", x = \"z\")\n" + first},
+		{"disabled", "# buildifier: disable=same-origin-load\n" + first + second, "# buildifier: disable=same-origin-load\n" + first + second},
+		{"aliases", second + "load(\"@a//:b.bzl\", a = \"z\")\n" + first,
+			"load(\"@a//:b.bzl\", \"x\", \"y\", a = \"z\")\n"},
+		{"execution boundary", first + "\nf()\n\n" + second, first + "\nf()\n\n" + second},
+		{"comment", first + "load(\"@a//:b.bzl\", \"y\")  # why\n", first + "load(\"@a//:b.bzl\", \"y\")  # why\n"},
+		{"different modules", first + "load(\"@b//:b.bzl\", \"y\")\n", first + "load(\"@b//:b.bzl\", \"y\")\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := checkIdempotent(t, formatter.CST, []byte(tc.src), filekind.KindWORKSPACE)
+			if err != nil || string(out) != tc.want {
+				t.Fatalf("got %q (%v), want %q", out, err, tc.want)
+			}
+		})
+	}
+}

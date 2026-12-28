@@ -75,9 +75,19 @@ type cstEngine struct {
 func (cstEngine) Name() string { return "cst" }
 
 func (e cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
-	return e.formatVerified(src, path, kind, func(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, *syntax.Tree, error) {
+	pipeline := func(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, *syntax.Tree, error) {
 		return formatCST(parsed, src, kind, e.light)
-	})
+	}
+	out, err := e.formatVerified(src, path, kind, pipeline)
+	if err != nil || kind != filekind.KindWORKSPACE {
+		return out, err
+	}
+	// The first pass groups loads by module. Sort the combined bindings
+	// with the same verified pipeline, without relaxing its program check.
+	if merged := mergeWorkspaceLoads(out, path); merged != nil {
+		return e.formatVerified(merged, path, kind, pipeline)
+	}
+	return out, nil
 }
 
 // cstPipeline formats the tree of src. It also returns the tree of the result, or nil if it
