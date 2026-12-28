@@ -2,6 +2,7 @@ package workspacecheck
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -119,6 +120,7 @@ func (c *check) checkParsedFile(absFile string, kind filekind.Kind, file *syntax
 		!isExcludedFromDevDepLeak(repo.root, absFile, kind)
 	canHaveCycle := isStarlarkModuleFile(absFile)
 	reportedCycleTargets := make(map[string]bool)
+	acyclic := make(map[string]bool) // for findCycle
 	imports := make(map[*syntax.Ident]builtins.Signature)
 
 	for _, ls := range loads {
@@ -201,7 +203,7 @@ func (c *check) checkParsedFile(absFile string, kind filekind.Kind, file *syntax
 		if canHaveCycle {
 			cleanTarget := filepath.Clean(res.targetFile)
 			if !reportedCycleTargets[cleanTarget] {
-				if chain := c.findCycle(repo, filepath.Clean(absFile), cleanTarget); len(chain) > 0 {
+				if chain := c.findCycle(repo, filepath.Clean(absFile), cleanTarget, acyclic); len(chain) > 0 {
 					reportedCycleTargets[cleanTarget] = true
 					labels := make([]string, len(chain))
 					for i, p := range chain {
@@ -376,9 +378,18 @@ const maxCycleSearchNodes = 4096
 // findCycle searches for a shortest directed path from firstTarget back to
 // startFile in the intra-repo load graph. If found, returns the full cycle
 // [startFile, firstTarget, ..., startFile]; otherwise nil.
-func (c *check) findCycle(repo *repoState, startFile, firstTarget string) []string {
+//
+// acyclic holds files that cannot reach startFile. A search skips them, and adds
+// all the files it saw if it ends without a cycle, so that the loads of one file
+// do not each walk the libraries they share. A search that stops at the limit or
+// at a cycle has not looked at everything behind those files and adds none.
+// Skipped files do not count towards the limit, so a later search looks further.
+func (c *check) findCycle(repo *repoState, startFile, firstTarget string, acyclic map[string]bool) []string {
 	if firstTarget == startFile {
 		return []string{startFile, startFile}
+	}
+	if acyclic[firstTarget] {
+		return nil
 	}
 
 	queue := []string{firstTarget}
@@ -405,12 +416,15 @@ func (c *check) findCycle(repo *repoState, startFile, firstTarget string) []stri
 				slices.Reverse(rev)
 				return rev
 			}
-			if !visited[next] {
+			if !visited[next] && !acyclic[next] {
 				visited[next] = true
 				parent[next] = cur
 				queue = append(queue, next)
 			}
 		}
+	}
+	if len(queue) == 0 {
+		maps.Copy(acyclic, visited)
 	}
 	return nil
 }
