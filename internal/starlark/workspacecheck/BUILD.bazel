@@ -13,6 +13,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/starlark/annotation",
+        "//internal/starlark/builtins",
         "//internal/starlark/checker",
         "//internal/starlark/filekind",
         "//internal/starlark/resolver",

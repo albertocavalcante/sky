@@ -143,6 +143,9 @@ type Options struct {
 	// These are typically builtins provided by the host application.
 	Predeclared map[string]bool
 
+	// Signatures describes predeclared functions with known arguments.
+	Signatures map[string]builtins.Signature
+
 	// Namespaces describes the members of predeclared names. Any other member of a
 	// namespace that is not open is reported.
 	Namespaces map[string]*builtins.Namespace
@@ -218,6 +221,11 @@ type Checker struct {
 // New creates a new Checker with the given options.
 func New(opts Options) *Checker {
 	opts.Predeclared = maps.Clone(opts.Predeclared)
+	opts.Signatures = maps.Clone(opts.Signatures)
+	for name, sig := range opts.Signatures {
+		sig.Params = slices.Clone(sig.Params)
+		opts.Signatures[name] = sig
+	}
 	opts.Universal = maps.Clone(opts.Universal)
 	fileOpts := syntax.FileOptions{Set: true}
 	if opts.FileOptions != nil {
@@ -501,6 +509,7 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 	diagnostics = append(diagnostics, c.duplicateDictKeys(f)...)
 	diagnostics = append(diagnostics, c.unknownMembers(f)...)
 	diagnostics = append(diagnostics, c.checkBazelContracts(f)...)
+	diagnostics = append(diagnostics, c.checkLocalCalls(f)...)
 	diagnostics = append(diagnostics, c.checkFormatStrings(f)...)
 	diagnostics = append(diagnostics, c.checkStaticBugs(f)...)
 

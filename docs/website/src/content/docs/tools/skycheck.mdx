@@ -5,8 +5,8 @@ description: Static analysis for Starlark files
 
 import { Aside } from '@astrojs/starlight/components';
 
-Find undefined names, unused variables, parse errors and syntax that Bazel rejects
-in Starlark files, without running them.
+Find undefined names, invalid function calls, unused variables, parse errors and
+syntax that Bazel rejects in Starlark files, without running them.
 
 Run `sky help check` or `sky check --help` for the command guide. If you use
 the standalone binary, run `skycheck --help`.
@@ -141,6 +141,28 @@ def example():
 Names the host predeclares for the file's kind, such as `glob` and
 `cc_library` in a Bazel `BUILD` file, are not undefined. See
 [Predeclared names](#predeclared-names).
+
+### Function arguments
+
+When a function signature is known, `skycheck` reports a `call-arguments` error
+for an unknown keyword, a missing required argument or too many positional
+arguments. It checks calls in function bodies even if you never run them.
+
+```starlark
+def greet(name):
+    return "Hello " + name
+
+def example():
+    return greet()  # Missing required argument "name"
+```
+
+This covers functions defined in the file, functions loaded directly from a
+module in the same Bazel repository and Bazel's [`depset`](https://bazel.build/rules/lib/globals/bzl#depset).
+For example, replace `depset(items = files)` with `depset(direct = files)`.
+
+The check skips reassigned functions and follows the binding in the current
+scope. If `*args` or `**kwargs` could supply a missing argument, it leaves that
+argument unchecked.
 
 ### Unused Local Variables
 

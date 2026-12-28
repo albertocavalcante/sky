@@ -749,3 +749,70 @@ func TestLibraryEdgesFollowRepositoryChanges(t *testing.T) {
 		t.Fatalf("ignored package still present in load edges: %v", got)
 	}
 }
+
+func TestLoadedCallArguments(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel": `module(name = "demo")`,
+		"BUILD.bazel":  "",
+		"defs.bzl":     "def rule(name):\n    pass\n",
+		"defs.scl":     "def action(name):\n    pass\n",
+		"caller.bzl":   "load(\":defs.bzl\", alias = \"rule\")\nload(\":defs.scl\", \"action\")\nalias()\naction()\nalias(name = \"ok\")\ndef shadow(alias):\n    alias()\n",
+	})
+	c := New(Options{})
+	diags := checkOne(t, c, root, "caller.bzl")
+	if got := codesOf(diags); !slices.Equal(got, []string{"call-arguments", "call-arguments"}) {
+		t.Fatalf("codes = %v, want two call-arguments diagnostics: %+v", got, diags)
+	}
+	for _, d := range diags {
+		if d.Severity != checker.SeverityError {
+			t.Errorf("severity = %v, want error", d.Severity)
+		}
+	}
+}
+
+func TestLoadedCallArgumentsInvalidation(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel": `module(name = "demo")`,
+		"BUILD.bazel":  "",
+		"defs.bzl":     "def rule(name = None):\n    pass\n",
+	})
+	target := filepath.Join(root, "defs.bzl")
+	interrupted := false
+	var c *Checker
+	c = New(Options{ReadFile: func(p string) ([]byte, error) {
+		if p == target && !interrupted {
+			interrupted = true
+			c.Invalidate(target)
+			return []byte("def rule(name):\n    pass\n"), nil
+		}
+		return os.ReadFile(p)
+	}})
+	check := func() []checker.Diagnostic {
+		return c.CheckFile(filepath.Join(root, "BUILD.bazel"), []byte("load(\":defs.bzl\", \"rule\")\nrule()\n"))
+	}
+	if got := codesOf(check()); !slices.Equal(got, []string{"call-arguments"}) {
+		t.Fatalf("original check = %v, want call-arguments", got)
+	}
+	if !interrupted {
+		t.Fatal("target was not read")
+	}
+	if got := check(); len(got) != 0 {
+		t.Fatalf("later check reused stale signature: %+v", got)
+	}
+}
+
+func TestLoadedCallArgumentsSkipsUnknownTargets(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel": `module(name = "demo")`,
+		"BUILD.bazel":  "",
+		"defs.bzl":     "def rule(name):\n    pass\n",
+		"bad.bzl":      "def broken(\n",
+		"caller.bzl":   "load(\"@external//:defs.bzl\", ext = \"rule\")\nload(\":bad.bzl\", \"broken\")\nload(\":defs.bzl\", \"rule\")\next()\nbroken()\ndef f(rule):\n    rule()\n",
+	})
+	if got := checkOne(t, New(Options{}), root, "caller.bzl"); len(got) != 0 {
+		t.Fatalf("unexpected diagnostics: %+v", got)
+	}
+}

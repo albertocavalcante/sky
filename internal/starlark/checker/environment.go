@@ -63,6 +63,16 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 		predeclared[name] = true
 	}
 	o.Predeclared = predeclared
+	if len(env.Signatures) != 0 || len(o.Signatures) != 0 && len(env.Names) != 0 {
+		signatures := make(map[string]builtins.Signature, len(o.Signatures)+len(env.Signatures))
+		maps.Copy(signatures, o.Signatures)
+		// An overlay may replace a known host function with a different one.
+		for _, name := range env.Names {
+			delete(signatures, name)
+		}
+		maps.Copy(signatures, env.Signatures)
+		o.Signatures = signatures
+	}
 	o.Openness = max(o.Openness, env.Openness)
 	o.Escapes = max(o.Escapes, env.Escapes)
 	o.RebindGlobals = o.RebindGlobals || env.RebindGlobals
