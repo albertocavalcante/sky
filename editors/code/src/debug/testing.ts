@@ -292,17 +292,31 @@ async function runFile(
     }
     const { uri } = document;
     const cwd = vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath ?? dirname(uri.fsPath);
-    const invoke = async (options: string[]): Promise<Report> =>
-      execute(
-        uri,
-        items.map((item) => item.label),
-        signal,
-        cwd,
-        options
-      );
-    const report = coverage
-      ? await coverage.collect(uri, cwd, invoke, () => !stale())
-      : await invoke([]);
+    const names = items.map((item) => item.label);
+    let report: Report | undefined;
+    if (coverage) {
+      try {
+        await coverage.collect(
+          uri,
+          cwd,
+          async (options): Promise<void> => {
+            report = await execute(uri, names, signal, cwd, options);
+          },
+          () => !stale()
+        );
+      } catch (error) {
+        if (!report) {
+          throw error;
+        }
+        if (!stale()) {
+          run.appendOutput(
+            "Coverage unavailable. Check that skytest supports coverage JSON version 2.\r\n"
+          );
+        }
+      }
+    } else {
+      report = await execute(uri, names, signal, cwd, []);
+    }
     if (!report || stale()) {
       skip();
       return;

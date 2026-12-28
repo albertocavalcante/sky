@@ -298,6 +298,33 @@ describe("VS Code Testing", () => {
     expect(run.end).toHaveBeenCalledOnce();
   });
 
+  it("keeps a real failure when skytest did not write a coverage profile", async () => {
+    mocks.collect.mockImplementationOnce(async (_uri, _cwd, invoke) => {
+      await invoke(["-coverage"]);
+      throw new Error("missing profile");
+    });
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(
+        { code: 1 },
+        JSON.stringify({
+          results: [{ tests: [{ name: "test_tag", passed: false, error: "expected 3" }] }],
+        }),
+        ""
+      );
+    });
+    const profile = mocks.profile.mock.calls.find(
+      (args) => args[1] === vscode.TestRunProfileKind.Coverage
+    );
+    const handler = profile?.[2] as vscode.TestRunProfile["runHandler"];
+    await handler(new vscode.TestRunRequest([...items.values()].slice(0, 1)), run.token);
+    expect(run.failed).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ message: "expected 3" })
+    );
+    expect(run.errored).not.toHaveBeenCalled();
+    expect(run.appendOutput).toHaveBeenCalledWith(expect.stringContaining("Coverage unavailable"));
+  });
+
   it("links the failing line and shows expected before actual without parsing assertion text", async () => {
     const first = [...items.values()].slice(0, 1);
     execute.mockImplementationOnce((_cmd, _args, _opts, done) => {

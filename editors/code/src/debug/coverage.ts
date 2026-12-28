@@ -66,14 +66,15 @@ function inside(root: string, candidate: string): boolean {
 }
 
 export class CoverageRun {
+  private readonly sources: (() => boolean)[] = [];
   private readonly files = new Map<string, Map<number, number>>();
 
-  async collect<T>(
+  async collect(
     uri: vscode.Uri,
     cwd: string,
-    invoke: (args: string[]) => Promise<T>,
+    invoke: (args: string[]) => Promise<void>,
     current: () => boolean
-  ): Promise<T | undefined> {
+  ): Promise<void> {
     if (!current()) {
       return;
     }
@@ -83,7 +84,7 @@ export class CoverageRun {
       if (!current()) {
         return;
       }
-      const report = await invoke(["-coverage", `-coverprofile=${profile}`]);
+      await invoke(["-coverage", `-coverprofile=${profile}`]);
       if (!current()) {
         return;
       }
@@ -152,6 +153,7 @@ export class CoverageRun {
       if (!current()) {
         return;
       }
+      this.sources.push(current);
       for (const [file, additions] of pending) {
         const lines = this.files.get(file) ?? new Map<number, number>();
         for (const [line, hits] of additions) {
@@ -159,13 +161,17 @@ export class CoverageRun {
         }
         this.files.set(file, lines);
       }
-      return report;
     } finally {
       await fs.rm(directory, { recursive: true, force: true });
     }
   }
 
   publish(run: vscode.TestRun): void {
+    // Files can share hits. Discard the aggregate if one of its inputs changed.
+    if (!this.sources.every((current) => current())) {
+      run.appendOutput("Coverage unavailable because a test file changed. Run again.\r\n");
+      return;
+    }
     for (const [file, lines] of this.files) {
       const covered = [...lines.values()].filter((hits) => hits > 0).length;
       const coverage = new vscode.FileCoverage(

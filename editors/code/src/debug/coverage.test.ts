@@ -125,6 +125,20 @@ describe("coverage", () => {
     expect(addCoverage).not.toHaveBeenCalled();
   });
 
+  it("does not publish aggregate hits after an earlier selection changes", async () => {
+    const { root, uri } = await fixture();
+    const coverage = new CoverageRun();
+    const write = writer(profile([{ path: "example.star", lines: { ["1"]: 1 } }]), []);
+    let valid = true;
+    await coverage.collect(uri, root, write, () => valid);
+    await coverage.collect(uri, root, write, () => true);
+    valid = false;
+    const run = { addCoverage: vi.fn(), appendOutput: vi.fn() };
+    coverage.publish(run as unknown as vscode.TestRun);
+    expect(run.addCoverage).not.toHaveBeenCalled();
+    expect(run.appendOutput).toHaveBeenCalledOnce();
+  });
+
   it("rejects malformed profiles and cleans output after cancellation or failure", async () => {
     const { root, uri } = await fixture();
     const coverage = new CoverageRun();
