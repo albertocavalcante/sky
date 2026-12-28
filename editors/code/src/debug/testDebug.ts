@@ -3,6 +3,8 @@ import { basename, dirname } from "node:path";
 import * as vscode from "vscode";
 import { DEBUG_TYPE } from "./logic";
 
+const SESSION_WAIT_MS = 10_000;
+
 /** Start a native test debug session and return its DAP exit code. */
 export async function debugTest(
   uri: vscode.Uri,
@@ -58,10 +60,13 @@ export async function debugTest(
       signal.removeEventListener("abort", abort);
       stop();
       reject(new Error("Test debugging cancelled"));
-      // A pending launch can create its session after cancellation. Keep the
-      // correlation listeners until it does, or the launch reports failure.
+      // Allow a delayed launch to be stopped, even if startDebugging has
+      // not resolved. A stalled launch must not retain listeners forever.
       if (session !== undefined) {
         cleanup();
+      } else {
+        clearTimeout(awaitingSession);
+        awaitingSession = setTimeout(cleanup, SESSION_WAIT_MS);
       }
     };
     const attach = (candidate: vscode.DebugSession): void => {
@@ -176,16 +181,12 @@ export async function debugTest(
             } else {
               fail(new Error("Could not start the test debug session"));
             }
-          } else if (session === undefined && (!settled || cancelled)) {
+          } else if (session === undefined && !settled) {
             // Only bound the gap between a successful launch and its events.
             // A session paused at a breakpoint can remain open indefinitely.
             awaitingSession = setTimeout(() => {
-              if (cancelled) {
-                cleanup();
-              } else {
-                fail(new Error("VS Code did not report a matching test debug session."));
-              }
-            }, 10_000);
+              fail(new Error("VS Code did not report a matching test debug session."));
+            }, SESSION_WAIT_MS);
           }
         },
         (error: unknown) => {

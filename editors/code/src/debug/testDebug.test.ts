@@ -114,6 +114,20 @@ describe("debugTest", () => {
     started(true);
     assertClean();
   });
+  it("releases cancelled launches even if VS Code never settles startDebugging", async () => {
+    vi.useFakeTimers();
+    try {
+      mock.start.mockReturnValueOnce(new Promise<boolean>(() => {}));
+      const controller = new AbortController();
+      const result = debugTest(uri, "test_a", controller.signal, run);
+      controller.abort();
+      await expect(result).rejects.toThrow("cancelled");
+      await vi.advanceTimersByTimeAsync(10001);
+      assertClean();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("bounds the wait for an unreported session after a successful launch", async () => {
     vi.useFakeTimers();
     try {
