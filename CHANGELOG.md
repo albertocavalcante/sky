@@ -33,6 +33,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **sky cov** opens the first file with missed lines in HTML reports. Use
   `sky test -coverage -coverage-source` to see the code beside each count.
 
+- **skydap --listen --persist** keeps serving clients, one at a time. A client
+  that drops its connection no longer ends the server.
+
 - **skycheck** reports missing arguments, unexpected keywords and extra positional
   arguments in calls to known functions, even in code that never runs.
 
@@ -84,6 +87,12 @@ Sky is a pre-release: commands, flags and output can still change.
   `skytest` again.
 
 ### Changed
+
+- **skydap --listen** accepts only loopback addresses such as `127.0.0.1:4711`.
+  `:4711`, `0.0.0.0` and LAN addresses now fail unless you pass
+  `--allow-remote-unsafe`. It also exits with status 1 when the client sends a
+  malformed first message, closes before the session starts or stays silent for
+  30 seconds.
 
 - **VS Code** shares test discovery between CodeLens and the gutter, and
   refreshes test positions after a burst of edits.

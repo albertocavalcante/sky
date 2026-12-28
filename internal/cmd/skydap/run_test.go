@@ -299,6 +299,7 @@ func TestRunWithIO_TCPListenFlagValidation(t *testing.T) {
 		{"persist_without_listen", []string{"--persist"}, "--persist requires --listen"},
 		{"allow_remote_without_listen", []string{"--allow-remote-unsafe"}, "--allow-remote-unsafe requires --listen"},
 		{"non_loopback_rejected", []string{"--listen=0.0.0.0:0"}, "non-loopback"},
+		{"buck2_non_loopback_rejected", []string{"--attach-buck2", "--listen=0.0.0.0:0"}, "non-loopback"},
 		{"buck2_persist_rejected", []string{"--attach-buck2", "--listen=127.0.0.1:0", "--persist"}, "not supported with --attach-buck2"},
 	}
 

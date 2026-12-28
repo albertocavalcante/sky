@@ -972,6 +972,13 @@ func (a *Adapter) emitExitOnce(sess *server.Session, exitCode int) {
 	}
 }
 
+// Close stops any execution the session left behind. The server calls it when
+// the client goes away, including without a disconnect request.
+func (a *Adapter) Close() error {
+	a.stopExecution(true)
+	return nil
+}
+
 func (a *Adapter) stopExecution(suppressEvents bool) {
 	a.mu.Lock()
 	a.terminated = true

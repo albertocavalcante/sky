@@ -3,7 +3,7 @@ title: skydap
 description: Starlark Debug Adapter Protocol (DAP) server
 ---
 
-`skydap` provides interactive Starlark debugging over the Debug Adapter Protocol (DAP). It runs standalone over standard input and output, listens on TCP for remote or multi-editor sessions, and bridges `buck2 starlark debug-attach` for live Buck2 daemon debugging.
+`skydap` provides interactive Starlark debugging over the Debug Adapter Protocol (DAP). It runs standalone over standard input and output, listens on TCP for editors that connect to a running server, and bridges `buck2 starlark debug-attach` for live Buck2 daemon debugging.
 
 ## Quick Start
 
@@ -19,11 +19,16 @@ skydap --listen 127.0.0.1:4711
 
 | Flag | Description | Default |
 | --- | --- | --- |
-| `--listen <addr>` | Listen on a TCP address instead of stdio (accepts one DAP session per run) | `""` (stdio) |
+| `--listen <addr>` | Listen on a loopback TCP address, such as `127.0.0.1:4711`, instead of stdio. Serves one DAP session, then exits | `""` (stdio) |
+| `--persist` | With `--listen`, keep serving clients, one at a time, until stopped. Not available with `--attach-buck2` | `false` |
+| `--allow-remote-unsafe` | Let `--listen` bind an address that other machines can reach. Connections have no authentication, and a client can run scripts on this machine | `false` |
 | `--attach-buck2` | Bridge DAP traffic to `buck2 starlark debug-attach` | `false` |
 | `--buck2 <path>` | Override the `buck2` executable used with `--attach-buck2` | `buck2` on `PATH` |
 | `--buck2-cwd <dir>` | Working directory for `buck2 starlark debug-attach` | current directory |
 | `--version` | Print the version and exit | `false` |
+
+Without `--persist`, `skydap --listen` exits with status 1 if the client closes the
+connection before the session starts, sends a malformed first message, or sends nothing for 30 seconds.
 
 Extra arguments after `--` with `--attach-buck2` are forwarded directly to `buck2 starlark debug-attach`:
 
