@@ -54,6 +54,14 @@ type multiFileCheck func(*build.File, *warn.FileReader) []*warn.LinterFinding
 // run runs check on f with the files of the set. The result is the same as with a
 // new reader.
 func (l *loads) run(f *build.File, set fileSet, check multiFileCheck) []*warn.LinterFinding {
+	return l.runShared(f, set, check, func(f *build.File, r *sharedReader) []*warn.LinterFinding {
+		return check(f, r.FileReader)
+	})
+}
+
+// runShared is run with a check that can use what the shared reader knows. Its
+// result must be that of check, which runs without one.
+func (l *loads) runShared(f *build.File, set fileSet, check multiFileCheck, shared func(*build.File, *sharedReader) []*warn.LinterFinding) []*warn.LinterFinding {
 	// Another call is using the cache. Waiting would add its reads to the time of
 	// this one, which may also have been canceled, so check without the cache.
 	if !l.cache.mu.TryLock() {
@@ -70,7 +78,7 @@ func (l *loads) run(f *build.File, set fileSet, check multiFileCheck) []*warn.Li
 	}()
 	reader := l.cache.reader(key, f, l.call, l.readFile, l.limit)
 	agreed := reader.agree(f, f.Pkg)
-	findings := check(f, reader.FileReader)
+	findings := shared(f, reader)
 	added := reader.agreeOnNew()
 	// The new files can lead to ones that the reader already had.
 	done = agreed && added.agreed && (set != allFiles || l.cache.fresh(key, reader, added.trees...))
@@ -166,7 +174,8 @@ type sharedReader struct {
 	walker   uint64            // the run that walked last, and what it saw
 	walkedAt int
 	walked   map[string]bool
-	size     int64 // its part of the size of the cache
+	macros   map[loadedSymbol]bool // whether each is a rule or macro, see knownMacros
+	size     int64                 // its part of the size of the cache
 }
 
 func (r *sharedReader) grow(n int64) {
@@ -305,16 +314,21 @@ func (r *sharedReader) agree(f *build.File, pkg string) bool {
 func loadedLabels(f *build.File, pkg string) []labels.Label {
 	var found []labels.Label
 	for _, stmt := range f.Stmt {
-		load, ok := stmt.(*build.LoadStmt)
-		if !ok || load.Module == nil {
-			continue
-		}
-		label := labels.ParseRelative(load.Module.Value, pkg)
-		if label.Repository == "" && label.Target != "" {
-			found = append(found, label)
+		if load, ok := stmt.(*build.LoadStmt); ok {
+			if label, ok := loadedLabel(load, pkg); ok {
+				found = append(found, label)
+			}
 		}
 	}
 	return found
+}
+
+func loadedLabel(load *build.LoadStmt, pkg string) (labels.Label, bool) {
+	if load.Module == nil {
+		return labels.Label{}, false
+	}
+	label := labels.ParseRelative(load.Module.Value, pkg)
+	return label, label.Repository == "" && label.Target != ""
 }
 
 // labelPath is the path that a warn.FileReader reads for label.
