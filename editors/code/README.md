@@ -3,7 +3,10 @@
 Run a Starlark test from your editor, step into a helper loaded from another
 file and inspect its arguments without starting a build.
 
-![Run Test and Debug Test above each of two functions in image_test.star](https://raw.githubusercontent.com/albertocavalcante/sky/main/docs/images/sky-test.png)
+<picture>
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/albertocavalcante/sky/main/docs/images/sky-test-actions.png">
+  <img src="https://raw.githubusercontent.com/albertocavalcante/sky/main/docs/images/sky-test.png" alt="Run Test and Debug Test above test_default_tag in image_test.star">
+</picture>
 
 **Preview.** [Sky](https://github.com/albertocavalcante/sky) may change the
 extension’s commands, settings and language server without a deprecation period.

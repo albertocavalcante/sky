@@ -208,10 +208,13 @@ and put the separate tools on `PATH`, or set their paths in your user settings.
 Open the folder with [the two tests](#test-an-image-tag-helper) in a trusted workspace.
 
 1. In `image_test.star`, choose [**Run Test** above `test_default_tag`](docs/images/sky-test.png) to run just that test with `skytest`.
-2. Set a breakpoint on the `return` in `image.bzl`. Choose **Debug Test** above the same test using [`skydap`](https://albertocavalcante.github.io/sky/tools/skydap/) from a [snapshot](#try-features-on-main).
+2. In `image.bzl`, set a breakpoint on [the `return` statement at line 6](docs/images/sky-debug.png). Choose **Debug Test** above the same test using [`skydap`](https://albertocavalcante.github.io/sky/tools/skydap/) from a [snapshot](#try-features-on-main).
 3. Look under **Locals**. The caller passed only `"team/api"`, so `tag` has its default value, `"latest"`.
 
-![VS Code paused in image_ref on line 6, with test_default_tag in the call stack and tag set to latest](docs/images/sky-debug.png)
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/images/sky-locals.png">
+  <img src="docs/images/sky-debug.png" alt="VS Code paused in image_ref on line 6, with test_default_tag in the call stack and tag set to latest">
+</picture>
 
 The screenshots use module docstrings in place of the filename comments.
 
