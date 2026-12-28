@@ -275,9 +275,19 @@ Thank you to the maintainers and contributors of these projects.
 - [Bazel for VS Code](https://github.com/bazel-contrib/vscode-bazel) supplied
   the [Starlark grammar and starting point for Sky’s language configuration](editors/code/syntaxes/VENDOR.md).
   The grammar traces back to [MagicPython](https://github.com/MagicStack/MagicPython).
-- [starpls](https://github.com/withered-magic/starpls) and
-  [Stack Build’s Bazel extension](https://github.com/stackb/bazel-stack-vscode)
-  show how type inference, label navigation and debugging can help Starlark
-  authors work inside their editors.
+- Sky adapts descriptions of built-in functions and rules from
+  [Bazel](https://github.com/bazelbuild/bazel) and
+  [starpls](https://github.com/withered-magic/starpls). Sky generates its
+  Language Server Protocol types from Microsoft’s
+  [vscode-languageserver-node](https://github.com/microsoft/vscode-languageserver-node).
+
+Thanks also to the teams building Starlark support in other editors and tools.
+
+- [Tilt’s starlark-lsp](https://github.com/tilt-dev/starlark-lsp) powers the
+  Tiltfile extension for VS Code and lets hosts supply their own built-ins.
+- [JetBrains’ Hirschgarten](https://github.com/JetBrains/hirschgarten) brings
+  Starlark highlighting, navigation and debugging to IntelliJ IDEA through its Bazel plugin.
+- [Stack Build’s Bazel extension](https://github.com/stackb/bazel-stack-vscode)
+  lets VS Code users follow Bazel labels and debug Starlark during a build.
 
 Licensed under [Apache 2.0](LICENSE).
