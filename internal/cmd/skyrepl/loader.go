@@ -68,7 +68,8 @@ func (l *loader) load(parent *starlark.Thread, name string) (starlark.StringDict
 
 // refresh lets files run again that failed or changed on disk, and the files that
 // load them, because the user may have edited them since. Values from before stay
-// as they are until the user loads them again.
+// as they are until the user loads them again. A pipe that loaded is never read
+// again, because that could block.
 func (l *loader) refresh() {
 	for name, file := range l.cache {
 		if file.err != nil || file.changed(name) {
@@ -78,7 +79,7 @@ func (l *loader) refresh() {
 	for again := true; again; {
 		again = false
 		for name, file := range l.cache {
-			if slices.ContainsFunc(file.loads, func(dep string) bool { return l.cache[dep] == nil }) {
+			if file.source != nil && slices.ContainsFunc(file.loads, func(dep string) bool { return l.cache[dep] == nil }) {
 				delete(l.cache, name)
 				again = true
 			}

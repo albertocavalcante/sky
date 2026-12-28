@@ -28,6 +28,7 @@ go_test(
     srcs = [
         "interrupt_test.go",
         "loader_test.go",
+        "loader_unix_test.go",
         "run_test.go",
     ],
     embed = [":skyrepl"],
