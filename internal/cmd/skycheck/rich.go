@@ -31,12 +31,12 @@ func richFinding(d checker.Diagnostic) diagnostic.Finding {
 	return f
 }
 
-func captureLines(src []byte, diags []checker.Diagnostic) diagnostic.Source {
+func captureLines(view diagnostic.View, src []byte, diags []checker.Diagnostic) diagnostic.Source {
 	fields := make([]diagnostic.Finding, len(diags))
 	for i, d := range diags {
 		fields[i] = richFinding(d)
 	}
-	return diagnostic.Capture(src, fields, true)
+	return view.Capture(src, fields, true)
 }
 
 func outputRich(w io.Writer, view diagnostic.View, result checker.Result, sources map[string]diagnostic.Source, failures int) error {

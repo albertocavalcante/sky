@@ -460,7 +460,7 @@ func (r *richReporter) Report(w io.Writer, result *linter.Result) error {
 			}
 			group = append(group, d)
 		}
-		src := diagnostic.Capture(result.Sources[findings[i].FilePath], group, false)
+		src := view.Capture(result.Sources[findings[i].FilePath], group, false)
 		for _, f := range group {
 			if err := write(view.Render(f, src)); err != nil {
 				return err

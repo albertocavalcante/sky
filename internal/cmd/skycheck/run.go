@@ -190,6 +190,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 	}
 	sources := map[string][]byte{}
+	var richView diagnostic.View
+	if formatFlag == "rich" {
+		richView = richOptions.View(stdout)
+	}
 	excerpts := map[string]diagnostic.Source{}
 	result := checker.Result{}
 	var failures []inputFailure
@@ -342,7 +346,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			}
 		}
 		if formatFlag == "rich" && len(diags) > 0 {
-			excerpts[path] = captureLines(src, diags)
+			excerpts[path] = captureLines(richView, src, diags)
 		}
 		result.Diagnostics = append(result.Diagnostics, diags...)
 	}
@@ -398,7 +402,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if jsonFlag {
 		code = outputJSON(stdout, result, fileDialects, failures)
 	} else if formatFlag == "rich" && result.FileCount > 0 {
-		if err := outputRich(stdout, richOptions.View(stdout), result, excerpts, len(failures)); err != nil {
+		if err := outputRich(stdout, richView, result, excerpts, len(failures)); err != nil {
 			return failed(err)
 		}
 		code = checkExit(result.ErrorCount(), result.WarningCount())

@@ -662,6 +662,18 @@ func TestRichLintUsesCapturedSource(t *testing.T) {
 	}
 }
 
+func TestRichLintHighlightsSource(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("demo.bzl", []byte("def greet(name):\n    print(\"Hi\", name)\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(t.Context(), []string{"--format=rich", "--color=always", "demo.bzl"}, nil, &out, &stderr)
+	if code != exitWarning || !strings.Contains(out.String(), "\x1b[35mdef\x1b[0m") || !strings.Contains(out.String(), "\x1b[32m\"Hi\"\x1b[0m") {
+		t.Fatalf("exit %d, report %q, stderr %q", code, out.String(), stderr.String())
+	}
+}
+
 func TestRichReporterFailuresAndHints(t *testing.T) {
 	r := richReporter{options: diagnostic.Options{Color: "never"}}
 	var out bytes.Buffer

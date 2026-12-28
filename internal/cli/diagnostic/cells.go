@@ -21,23 +21,25 @@ func display(cluster string, col int) (string, int) {
 	return safe, uniseg.StringWidth(safe)
 }
 
-func expand(line string) string {
-	var b strings.Builder
+func expand(line sourceLine) (string, int) {
+	var b sourceWriter
 	col := 0
-	g := uniseg.NewGraphemes(line)
+	g := uniseg.NewGraphemes(line.text)
 	for g.Next() {
 		text, w := display(g.Str(), col)
-		b.WriteString(text)
+		offset, _ := g.Positions()
+		b.cluster(line, offset, text)
 		col += w
 	}
-	return b.String()
+	b.set(0)
+	return b.String(), col
 }
 
 // excerpt maps a zero-based rune range to display cells, including a whole
 // grapheme if a boundary falls inside it. Never slice a cluster at a margin.
-func excerpt(line string, start, end, limit int) (string, int, int) {
+func excerpt(line sourceLine, start, end, limit int) (string, int, int) {
 	column, offset, left, right := 0, 0, -1, 0
-	g := uniseg.NewGraphemes(line)
+	g := uniseg.NewGraphemes(line.text)
 	for g.Next() {
 		_, w := display(g.Str(), column)
 		next := offset + utf8.RuneCountInString(g.Str())
@@ -54,7 +56,8 @@ func excerpt(line string, start, end, limit int) (string, int, int) {
 		return "", 0, 0
 	}
 	if column <= limit {
-		return expand(line), left, right - left
+		text, _ := expand(line)
+		return text, left, right - left
 	}
 
 	// Reserve one cell at each clipped edge and leave context before the span.
@@ -66,7 +69,7 @@ func excerpt(line string, start, end, limit int) (string, int, int) {
 	if until < column {
 		until--
 	}
-	var b strings.Builder
+	var b sourceWriter
 	if from > 0 {
 		b.WriteString("…")
 	}
@@ -81,11 +84,13 @@ func excerpt(line string, start, end, limit int) (string, int, int) {
 			if first < 0 {
 				first = col
 			}
-			b.WriteString(text)
+			offset, _ := g.Positions()
+			b.cluster(line, offset, text)
 			last = col + w
 		}
 		col += w
 	}
+	b.set(0)
 	if last < column {
 		b.WriteString("…")
 	}
