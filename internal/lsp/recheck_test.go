@@ -2,10 +2,12 @@ package lsp
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/starlark/workspacecheck"
@@ -180,12 +182,17 @@ func TestRecheckForgetsResults(t *testing.T) {
 			f.change("other.bzl", "O = 2\n")
 		}},
 		{"dialects without an event", func(f *recheckFixture) {
-			f.write("sky.toml", "[[dialect.rules]]\npaths = [\"sub\"]\nuse = \"buck2\"\n")
+			f.write("deploy.pyi", "dialect(name = \"deploy\", files = [\"*.deploy\"])\nlater: int\n")
 			f.change("other.bzl", "O = 2\n")
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newRecheckFixture(t, recheckFiles)
+			files := maps.Clone(recheckFiles)
+			if strings.HasPrefix(tc.name, "dialects") {
+				files["sky.toml"] = deployTable
+				files["deploy.pyi"] = "dialect(name = \"deploy\", files = [\"*.deploy\"])\n"
+			}
+			f := newRecheckFixture(t, files)
 			f.open("lib.bzl", recheckFiles["lib.bzl"])
 			f.open("other.bzl", recheckFiles["other.bzl"])
 			before := f.result("lib.bzl")
