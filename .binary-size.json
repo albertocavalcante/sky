@@ -42,7 +42,7 @@
       "github.com/albertocavalcante/starlark-format-go",
       "github.com/albertocavalcante/starlark-hir-go",
       "github.com/albertocavalcante/starlark-refactor-go",
-      "github.com/bazel-contrib/buildtools/v10",
+      "github.com/bazel-contrib/buildtools/v10 => github.com/albertocavalcante/buildtools/v10",
       "github.com/chzyer/readline",
       "github.com/fsnotify/fsnotify",
       "github.com/gofrs/flock",
@@ -61,7 +61,7 @@
       "github.com/albertocavalcante/cst-go",
       "github.com/albertocavalcante/sarif-go",
       "github.com/albertocavalcante/starlark-cst-go",
-      "github.com/bazel-contrib/buildtools/v10",
+      "github.com/bazel-contrib/buildtools/v10 => github.com/albertocavalcante/buildtools/v10",
       "github.com/rivo/uniseg",
       "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
       "golang.org/x/sys",
@@ -93,7 +93,7 @@
       "github.com/albertocavalcante/starlark-cst-go",
       "github.com/albertocavalcante/starlark-format-go",
       "github.com/albertocavalcante/starlark-refactor-go",
-      "github.com/bazel-contrib/buildtools/v10",
+      "github.com/bazel-contrib/buildtools/v10 => github.com/albertocavalcante/buildtools/v10",
       "github.com/pmezard/go-difflib",
       "go.starlark.net => github.com/albertocavalcante/starlark-go-x"
     ],
@@ -103,7 +103,7 @@
       "github.com/albertocavalcante/sarif-go",
       "github.com/albertocavalcante/starlark-cst-go",
       "github.com/albertocavalcante/starlark-hir-go",
-      "github.com/bazel-contrib/buildtools/v10",
+      "github.com/bazel-contrib/buildtools/v10 => github.com/albertocavalcante/buildtools/v10",
       "github.com/golang/protobuf",
       "github.com/pmezard/go-difflib",
       "github.com/rivo/uniseg",
@@ -121,7 +121,7 @@
       "github.com/albertocavalcante/starlark-format-go",
       "github.com/albertocavalcante/starlark-hir-go",
       "github.com/albertocavalcante/starlark-refactor-go",
-      "github.com/bazel-contrib/buildtools/v10",
+      "github.com/bazel-contrib/buildtools/v10 => github.com/albertocavalcante/buildtools/v10",
       "github.com/golang/protobuf",
       "github.com/pmezard/go-difflib",
       "go.starlark.net => github.com/albertocavalcante/starlark-go-x",
@@ -130,7 +130,7 @@
     "skyquery": [
       "github.com/albertocavalcante/cst-go",
       "github.com/albertocavalcante/starlark-cst-go",
-      "github.com/bazel-contrib/buildtools/v10",
+      "github.com/bazel-contrib/buildtools/v10 => github.com/albertocavalcante/buildtools/v10",
       "go.starlark.net => github.com/albertocavalcante/starlark-go-x"
     ],
     "skyrepl": [
