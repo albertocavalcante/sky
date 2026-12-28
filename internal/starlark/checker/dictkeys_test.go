@@ -444,3 +444,14 @@ func TestDuplicateDictKeys_DialectSeverity(t *testing.T) {
 		})
 	}
 }
+
+func TestDuplicateDictKeysRelatedOriginalSpan(t *testing.T) {
+	diags := dupKeyDiags(t, "\ufeffx = {\"é\": 1, \"é\": 2}\n", DefaultOptions())
+	if len(diags) != 1 || diags[0].Related == nil {
+		t.Fatalf("diagnostics = %+v", diags)
+	}
+	r := diags[0].Related
+	if r.Label != "first key" || r.Pos.Line != 1 || r.Pos.Col != 7 || r.End.Line != 1 || r.End.Col != 10 {
+		t.Fatalf("related = %+v", r)
+	}
+}

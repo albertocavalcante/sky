@@ -446,6 +446,56 @@ func TestInvalidConfiguredSeverityOrder(t *testing.T) {
 	}
 }
 
+func TestJSONDiagnosticStructuredRanges(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.star")
+	if err := os.WriteFile(path, []byte("def greet(name):\n    return \"é\" + nam\ny = {\"a\": 1, \"a\": 2}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--format=json", path}, nil, &out, &stderr); code != exitError {
+		t.Fatalf("exit %d stderr %q", code, stderr.String())
+	}
+	var report struct {
+		Diagnostics []struct {
+			Code      string `json:"code"`
+			EndLine   int    `json:"end_line"`
+			EndColumn int    `json:"end_column"`
+			Related   []struct {
+				Line      int    `json:"line"`
+				Column    int    `json:"column"`
+				EndColumn int    `json:"end_column"`
+				Label     string `json:"label"`
+			} `json:"related"`
+			Suggestions []struct {
+				Expected      string `json:"expected"`
+				Replacement   string `json:"replacement"`
+				Applicability string `json:"applicability"`
+			} `json:"suggestions"`
+		} `json:"diagnostics"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	var typo, duplicate bool
+	for _, d := range report.Diagnostics {
+		switch d.Code {
+		case "undefined":
+			typo = true
+			if d.EndLine != 2 || d.EndColumn != 21 || len(d.Suggestions) != 1 || d.Suggestions[0].Expected != "nam" || d.Suggestions[0].Replacement != "name" || d.Suggestions[0].Applicability != "review" {
+				t.Errorf("undefined = %+v", d)
+			}
+		case "duplicate-dict-key":
+			duplicate = true
+			if d.EndLine != 3 || len(d.Related) != 1 || d.Related[0].Line != 3 || d.Related[0].Label != "first key" {
+				t.Errorf("duplicate = %+v", d)
+			}
+		}
+	}
+	if !typo || !duplicate {
+		t.Fatalf("missing diagnostics: %s", out.String())
+	}
+}
+
 // Without a file to check, the JSON output is still a report, also if nothing was found
 // because of an error.
 func TestJSONWithoutFilesIsAReport(t *testing.T) {
