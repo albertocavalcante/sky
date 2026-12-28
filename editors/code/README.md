@@ -51,11 +51,18 @@ each command after the previous one succeeds.
 cd editors/code
 pnpm install --frozen-lockfile
 pnpm run package --out sky-starlark.vsix
-code --install-extension sky-starlark.vsix
 ```
 
-If `code` isn’t on your `PATH`, select `sky-starlark.vsix` in the Command Palette
-using **Extensions: Install from VSIX...**.
+In VS Code, choose **Extensions: Install from VSIX...** and select
+`sky-starlark.vsix` from `editors/code`.
+
+Prefer the terminal? Check which editor owns `code` with `Get-Command code`
+in PowerShell or `command -v code` in Bash or Zsh. If it points to VS Code,
+run this from `editors/code`.
+
+```sh
+code --install-extension sky-starlark.vsix
+```
 
 ### Configuration
 
