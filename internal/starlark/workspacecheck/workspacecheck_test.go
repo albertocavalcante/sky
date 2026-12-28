@@ -857,6 +857,8 @@ func TestC1_DevOnlyExtension(t *testing.T) {
 		"keyword":         {`x = use_extension(extension_bzl_file = "//ext:e.bzl", extension_name = "x"` + dev + ")", false},
 		"two extensions":  {`x = use_extension("//ext:e.bzl", "x"` + dev + ")\ny = " + `use_extension("//ext:e.bzl", "y"` + dev + ")", false},
 		"also for others": {`x = use_extension("//ext:e.bzl", "x"` + dev + ")\ny = " + `use_extension("//ext:e.bzl", "y")`, true},
+		"repository rule": {`x = use_extension("//ext:e.bzl", "x"` + dev + ")\nr = " + `use_repo_rule("//ext:e.bzl", "r")`, true},
+		"chained":         {`x = use_extension("//ext:e.bzl", "x"` + dev + ")\n" + `use_extension("//ext:e.bzl", "y").tag()`, true},
 		"not dev":         {`x = use_extension("//ext:e.bzl", "x")`, true},
 		"another file":    {`x = use_extension("//ext:f.bzl", "x"` + dev + ")", true},
 		"another module":  {`x = use_extension("@tool//ext:e.bzl", "x"` + dev + ")", true},

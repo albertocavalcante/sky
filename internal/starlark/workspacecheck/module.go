@@ -31,9 +31,9 @@ type moduleInfo struct {
 	// (when repo_name != "" and repo_name != name).
 	renamedDeps map[string]string
 
-	// extensionFiles maps the files of this repository that use_extension() names,
-	// by slash-separated path below the root, to whether it does so in dev and/or
-	// non-dev contexts.
+	// extensionFiles maps the files of this repository that use_extension() or
+	// use_repo_rule() names, by slash-separated path below the root, to whether they
+	// do so in dev and/or non-dev contexts.
 	extensionFiles map[string]repoBinding
 }
 
@@ -101,23 +101,43 @@ func bind(bindings map[string]repoBinding, key string, isDev bool) {
 	bindings[key] = b
 }
 
-// addExtension records the file of a use_extension() call if it is in this
-// repository. Labels in included files are relative to the root package, too.
-func (m *moduleInfo) addExtension(call *syntax.CallExpr, isDev bool) {
-	label, ok := kwString(call, "extension_bzl_file")
-	if !ok && len(call.Args) > 0 {
-		if lit, isLiteral := call.Args[0].(*syntax.Literal); isLiteral {
-			label, ok = lit.Value.(string)
+// addExtensionFiles records the files of this repository from which a module file uses
+// extensions and repository rules. A repository rule counts as not dev. Labels in
+// included files are relative to the root package, too.
+func (m *moduleInfo) addExtensionFiles(file *syntax.File) {
+	syntax.Walk(file, func(n syntax.Node) bool {
+		call, ok := n.(*syntax.CallExpr)
+		if !ok {
+			return true
 		}
-	}
-	if !ok || !resolver.IsLabel(label) {
-		return
-	}
-	l, err := resolver.ParseLabel(label)
-	if err != nil || l.Repo != "" && !l.Main && l.Repo != m.name && l.Repo != m.repoName {
-		return
-	}
-	bind(m.extensionFiles, path.Join(l.Package, l.File), isDev)
+		fn, ok := call.Fn.(*syntax.Ident)
+		if !ok {
+			return true
+		}
+		keyword, isDev := "", false
+		switch fn.Name {
+		case "use_extension":
+			keyword, isDev = "extension_bzl_file", kwBoolTrue(call, "dev_dependency")
+		case "use_repo_rule":
+			keyword = "repo_rule_bzl_file"
+		default:
+			return true
+		}
+		label, ok := kwString(call, keyword)
+		if !ok && len(call.Args) > 0 {
+			if lit, isLiteral := call.Args[0].(*syntax.Literal); isLiteral {
+				label, ok = lit.Value.(string)
+			}
+		}
+		if !ok || !resolver.IsLabel(label) {
+			return true
+		}
+		l, err := resolver.ParseLabel(label)
+		if err == nil && (l.Repo == "" || l.Main || l.Repo == m.name || l.Repo == m.repoName) {
+			bind(m.extensionFiles, path.Join(l.Package, l.File), isDev)
+		}
+		return true
+	})
 }
 
 // isDevOnlyExtension reports whether MODULE.bazel uses the extensions of the file at
@@ -188,7 +208,6 @@ func (c *check) parseModuleFile(repoRoot, modPath string, info *moduleInfo, visi
 			switch fn.Name {
 			case "use_extension":
 				extDev[lhs.Name] = kwBoolTrue(call, "dev_dependency")
-				info.addExtension(call, extDev[lhs.Name])
 			case "use_repo_rule":
 				repoRules[lhs.Name] = true
 			}
@@ -298,6 +317,7 @@ func (c *check) parseModuleFile(repoRoot, modPath string, info *moduleInfo, visi
 			}
 		}
 	}
+	info.addExtensionFiles(file)
 	return true
 }
 
