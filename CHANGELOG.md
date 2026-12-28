@@ -47,6 +47,8 @@ Sky is a pre-release: commands, flags and output can still change.
   unless you set `GOGC` or `GOMEMLIMIT`.
 - **skyls** does less work after each edit when several Bazel files are open. It
   checks the other files only for what the edit can change.
+- **skyls** remembers which loaded functions are macros while the loaded files stay
+  the same, so an edit of a `.bzl` file with many loads costs less.
 - **`sky plugin install --path`** warns if the plugin takes over 2 seconds to report
   its version. It left the version out silently.
 - **skytest** compiles a library once per run, not once for each test file that

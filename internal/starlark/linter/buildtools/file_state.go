@@ -43,6 +43,7 @@ var stats struct {
 	looks    atomic.Int64 // looks at a loaded file, with or without reading it
 	compares atomic.Int64 // comparisons of a check's tree with the shared tree
 	fixes    atomic.Int64 // fix computations (findings that share an edit list share one)
+	macros   atomic.Int64 // searches for macros in the loaded files
 }
 
 // takeTree returns a private parse of the file for one check. A check that

@@ -68,9 +68,7 @@ func buildtoolsCheck(name string, loads *loads) func(*build.File) []*warn.Linter
 				return loads.run(f, deprecatedFiles, fn)
 			}
 			if name == "unnamed-macro" {
-				return loads.run(f, allFiles, func(f *build.File, reader *warn.FileReader) []*warn.LinterFinding {
-					return unnamedMacroFindings(f, reader, fn)
-				})
+				return loads.unnamedMacros(f, fn)
 			}
 			return loads.run(f, allFiles, fn)
 		}

@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "adapter.go",
         "file_state.go",
+        "loaded_macros.go",
         "loads.go",
         "module_mapping.go",
         "replacement.go",
@@ -39,6 +40,7 @@ go_test(
         "annotations_test.go",
         "attr_cfg_perf_test.go",
         "fix_compose_test.go",
+        "loaded_macros_test.go",
         "loads_test.go",
         "persist_test.go",
         "property_test.go",
