@@ -102,8 +102,8 @@ func TestCheckedOutputRejectsReorderedArgs(t *testing.T) {
 		},
 		{
 			name:    "marked positional list sorting accepted",
-			src:     "# keep sorted\nf([\"b\", \"a\"], 1)\n",
-			out:     "# keep sorted\nf([\"a\", \"b\"], 1)\n",
+			src:     "f([  # keep sorted\n    \"b\", \"a\"], 1)\n",
+			out:     "f([  # keep sorted\n    \"a\", \"b\"], 1)\n",
 			kind:    filekind.KindBzl,
 			wantErr: false,
 		},

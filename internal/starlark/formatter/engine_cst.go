@@ -353,11 +353,12 @@ func verifyFStrings(src, out []byte, path string, kind filekind.Kind) error {
 // order, and a string may be missing if the same one is further up in the list. That is
 // for the statements in marked.
 type programHasher struct {
-	seed     maphash.Seed
-	sorted   bool
-	marked   map[*syntax.GreenNode]bool // specific KindListExpr nodes marked with "# keep sorted"
-	comments map[string]int
-	stack    *[]uint64 // the hashes of children, first those of the outer nodes
+	seed          maphash.Seed
+	argumentOrder bool // normalize the permitted movement of starred arguments
+	sorted        bool
+	marked        map[*syntax.GreenNode]bool // specific KindListExpr nodes marked with "# keep sorted"
+	comments      map[string]int
+	stack         *[]uint64 // the hashes of children, first those of the outer nodes
 }
 
 // place says what a node is in the tree.
@@ -432,6 +433,9 @@ func identifier(n *syntax.GreenNode) string {
 // permuted, and whether repeated ones may be missing. Then parentheses around a string
 // do not count.
 func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
+	if h.argumentOrder && n.Kind() == syntax.KindCallExpr {
+		return h.callForArgumentOrder(n, at)
+	}
 	keptList := n.Kind() == syntax.KindListExpr && h.marked[n]
 	stringList := h.sorted && at >= argument && n.Kind() == syntax.KindListExpr && isStringList(n, at == sortedArgument)
 	dropsRepeated := keptList || stringList && at == sortedArgument
@@ -506,6 +510,44 @@ func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 		maphash.WriteComparable(&hash, child)
 	}
 	*h.stack = (*h.stack)[:start]
+	return hash.Sum64()
+}
+
+// callForArgumentOrder compares keyword and other arguments in separate
+// sequences, because buildifier can move a starred argument past a keyword.
+// Their order within each sequence remains significant.
+func (h programHasher) callForArgumentOrder(n *syntax.GreenNode, at place) uint64 {
+	var other, keywords []uint64
+	var hash maphash.Hash
+	hash.SetSeed(h.seed)
+	maphash.WriteComparable(&hash, n.Kind())
+	for child := range n.Children() {
+		if tok, ok := child.Token(); ok {
+			if value, ok := h.token(tok, false); ok {
+				maphash.WriteComparable(&hash, value)
+			}
+			continue
+		}
+		node, _ := child.Node()
+		value := h.node(node, placeOf(node, n, at))
+		if node.Kind() != syntax.KindCallArg {
+			maphash.WriteComparable(&hash, value)
+			continue
+		}
+		if kind, _ := callArgKindKey(node); kind == "kw" {
+			keywords = append(keywords, value)
+		} else {
+			other = append(other, value)
+		}
+	}
+	maphash.WriteComparable(&hash, len(other))
+	for _, value := range other {
+		maphash.WriteComparable(&hash, value)
+	}
+	maphash.WriteComparable(&hash, len(keywords))
+	for _, value := range keywords {
+		maphash.WriteComparable(&hash, value)
+	}
 	return hash.Sum64()
 }
 

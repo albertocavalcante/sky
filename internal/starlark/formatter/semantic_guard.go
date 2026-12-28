@@ -209,10 +209,9 @@ type callArgOrder struct {
 
 func callArgumentOrders(root *cstsyntax.GreenNode, seed maphash.Seed) []callArgOrder {
 	var calls []callArgOrder
-	marked := keepSortedStatements(root)
-	statement := 0
-	var walk func(n *cstsyntax.GreenNode, kept bool)
-	walk = func(n *cstsyntax.GreenNode, kept bool) {
+	marked := keepSortedLists(root)
+	var walk func(n *cstsyntax.GreenNode)
+	walk = func(n *cstsyntax.GreenNode) {
 		if n.Kind() == cstsyntax.KindCallExpr {
 			var order callArgOrder
 			for child := range n.Children() {
@@ -225,7 +224,7 @@ func callArgumentOrders(root *cstsyntax.GreenNode, seed maphash.Seed) []callArgO
 				case "kw":
 					order.kw = append(order.kw, key)
 				case "pos":
-					hasher := programHasher{seed: seed, kept: kept, comments: map[string]int{}, stack: new([]uint64)}
+					hasher := programHasher{seed: seed, argumentOrder: true, marked: marked, comments: map[string]int{}, stack: new([]uint64)}
 					order.pos = append(order.pos, hasher.node(node, elsewhere))
 				}
 			}
@@ -235,16 +234,11 @@ func callArgumentOrders(root *cstsyntax.GreenNode, seed maphash.Seed) []callArgO
 		}
 		for child := range n.Children() {
 			if node, ok := child.Node(); ok {
-				childKept := kept
-				if n.Kind() == cstsyntax.KindFile && node.Kind() == cstsyntax.KindStatement && firstChildKind(node) != cstsyntax.KindLoadStmt {
-					childKept = statement < len(marked) && marked[statement]
-					statement++
-				}
-				walk(node, childKept)
+				walk(node)
 			}
 		}
 	}
-	walk(root, false)
+	walk(root)
 	return calls
 }
 
