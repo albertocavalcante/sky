@@ -3,7 +3,9 @@ package skyconfig
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 )
@@ -32,6 +34,18 @@ type LintRequirement struct {
 	Args     []string `json:"args" toml:"args"`
 	Message  string   `json:"message" toml:"message"`
 	Severity string   `json:"severity" toml:"severity"`
+}
+
+// LintCheck declares a rule that a function of a Starlark file implements.
+// Unlike a ban, applying it runs code of the project.
+type LintCheck struct {
+	ID string `json:"id" toml:"id"`
+	// File is relative to the directory of the configuration, with slashes.
+	File     string `json:"file" toml:"file"`
+	Function string `json:"function" toml:"function"`
+	// Doc describes the rule.
+	Doc      string `json:"doc" toml:"doc"`
+	Severity string `json:"severity" toml:"severity"`
 }
 
 // These checks are written out: regexp would add a quarter of a megabyte to
@@ -103,7 +117,7 @@ func (c LintConfig) ValidateRules() error {
 	return nil
 }
 
-// ValidatePolicies reports every ban and requirement that could not be applied
+// ValidatePolicies reports every ban, requirement and check that could not be applied
 // as written.
 func (c LintConfig) ValidatePolicies() error {
 	var problems []error
@@ -120,7 +134,7 @@ func (c LintConfig) ValidatePolicies() error {
 		case !isPolicyID(id):
 			problem(`id must be namespace/name in lowercase, such as "acme/no-genrule"`)
 		case seen[id]:
-			problem("another ban or requirement has this id")
+			problem("another ban, requirement or check has this id")
 		}
 		seen[id] = true
 		switch {
@@ -159,6 +173,15 @@ func (c LintConfig) ValidatePolicies() error {
 		}
 		if len(requirement.Args) == 0 || slices.ContainsFunc(requirement.Args, notIdentifier) {
 			problem("args needs the names of the required arguments")
+		}
+	}
+	for i, custom := range c.Checks {
+		problem := check("check", i, custom.ID, "", custom.Severity)
+		if !fs.ValidPath(path.Clean(custom.File)) || custom.File == "" || strings.Contains(custom.File, `\`) {
+			problem("file must be a path below the directory of the configuration, with slashes")
+		}
+		if notIdentifier(custom.Function) {
+			problem("function needs the name of a function of the file")
 		}
 	}
 	return errors.Join(problems...)

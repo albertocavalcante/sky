@@ -533,6 +533,20 @@ func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 	}); err != nil {
 		return err
 	}
+	if err := parseTables(d, "check", func(table *starlark.Dict) error {
+		var check skyconfig.LintCheck
+		err := errors.Join(
+			parseString(table, "id", &check.ID),
+			parseString(table, "file", &check.File),
+			parseString(table, "function", &check.Function),
+			parseString(table, "doc", &check.Doc),
+			parseString(table, "severity", &check.Severity),
+		)
+		cfg.Checks = append(cfg.Checks, check)
+		return err
+	}); err != nil {
+		return err
+	}
 	return cfg.ValidatePolicies()
 }
 

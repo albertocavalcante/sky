@@ -59,6 +59,7 @@ skylint --format=sarif --sarif-root=. src/ > findings.sarif
 | `--config` | JSON configuration file to use |
 | `--warnings-as-errors` | Treat warnings as errors |
 | `--dialect` | Dialect of the files whose names do not say |
+| `--plugins` | Run the [checks written in Starlark](#checks-written-in-starlark) of the project |
 | `--exclude` | Directory names to skip during recursive discovery, comma-separated |
 | `--load-cache` | [Memory for loaded files](#speed-and-memory), such as `32MB`; `0` for none (default: `16MB`) |
 | `--list-rules` | List every rule |
@@ -381,6 +382,67 @@ requirements, skylint and skyls report that instead of dropping them, and
 `--config` warns. `config.sky` accepts the same `ban` and `require` lists under
 `lint`, but skyls does not run it, and a `.skylint.json` beside it drops them
 with only the usual notice.
+
+## Checks written in Starlark
+
+For a rule that a ban or a required argument cannot state, write a function:
+
+```starlark
+# tools/lint/acme.star
+def test_tags(ctx, file):
+    for call in file.calls("*_test"):
+        if call.surely_lacks("tags"):
+            ctx.report(call, "add tags, so that CI can select this test")
+```
+
+and declare it in `sky.toml`:
+
+```toml
+[[lint.check]]
+id = "acme/test-tags"
+file = "tools/lint/acme.star"
+function = "test_tags"
+severity = "error"
+```
+
+```bash
+skylint --plugins .
+```
+
+**A check is code of the project.** Without `--plugins`, skylint runs no check
+and says how many did not run, and still exits with 0 if nothing else is wrong.
+So pass the flag in CI. skyls never runs checks. A check cannot read files or
+reach the network, and each call has a budget of steps, but its memory is not
+limited and one built-in call such as `all(range(1 << 62))` cannot be
+interrupted. Use `--plugins` only on projects you trust.
+
+A check is a rule like any other: `enable`, `disable`, `--disable=acme/*`,
+`[lint.rules."acme/test-tags"]` and `# skylint: disable=acme/test-tags` work.
+`file` is relative to the directory of `sky.toml`. `load()` takes a path relative
+to the loading file, and cannot leave that directory. `config.sky` takes the
+same `check` list under `lint`.
+
+The function takes `ctx` and `file`, reports with `ctx.report(node, message)`
+and returns nothing. A node is the file, a call, a value, a load or a symbol.
+
+| Value | Members |
+|---|---|
+| `file` | `path` (relative to `sky.toml`), `kind`, `dialect`, `dialect_unsure`, `calls(pattern)`, `loads()` |
+| call | `name`, `line`, `args` (positional), `arg(name)`, `surely_lacks(name)`, `has_star_args`, `has_star_kwargs` |
+| value | `kind`, `value`, `items`, `name` |
+| load | `module`, `symbols` |
+| symbol | `name` (in the module), `local` (in this file) |
+
+- `file.calls()` returns every call. With a pattern such as `"*_test"` or
+  `"ctx.actions.*"` it returns the calls written with a matching name. A check
+  also sees a function that the file defines under such a name.
+- Nothing is evaluated. `kind` is `string`, `int`, `bool`, `none`, `list`,
+  `tuple`, `dict`, `name`, `call` or `other`. `value` is `None` unless the
+  expression is a literal, and `items` is `None` unless it is a list or a tuple.
+- `call.arg(name)` returns `None` if the call does not write that argument. Use
+  `surely_lacks` to report a missing one: it is false when the call passes
+  positional or unpacked arguments, which may include it.
+- `load` is a reserved word, so name the variable of `file.loads()` differently.
 
 ## Auto-fix
 

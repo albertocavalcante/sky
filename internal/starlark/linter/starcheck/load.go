@@ -27,30 +27,12 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
-// Category is the category of every rule made from a check.
-const Category = "custom"
-
 const (
 	// maxSteps is the budget of one module and of one call of a check.
 	maxSteps       = 10_000_000
 	maxModules     = 100
 	maxModuleBytes = 256 << 10
 )
-
-// Check declares one rule that a function of a Starlark file implements.
-type Check struct {
-	// ID is the rule name, as namespace/name.
-	ID string
-	// File is the module of the function, relative to the root, with slashes.
-	File string
-	// Function is the name of the function, which takes ctx and file.
-	Function string
-	// Doc describes the rule.
-	Doc string
-	// Severity replaces the default, a warning, if HasSeverity is set.
-	Severity    linter.Severity
-	HasSeverity bool
-}
 
 // Options configures Rules.
 type Options struct {
@@ -61,7 +43,7 @@ type Options struct {
 // Rules loads the modules of the checks from below root and returns a rule for
 // each check, in the same order. ctx cancels the loading; a rule is cancelled
 // by the context of its pass.
-func Rules(ctx context.Context, root string, checks []Check, options Options) ([]*linter.Rule, error) {
+func Rules(ctx context.Context, root string, checks []linter.Check, options Options) ([]*linter.Rule, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}

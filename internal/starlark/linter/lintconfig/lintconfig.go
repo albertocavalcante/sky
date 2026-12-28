@@ -35,7 +35,7 @@ func Find(dir string) (Source, error) {
 	}
 	if path != "" {
 		if shadowed := Shadowed(dir); shadowed != "" {
-			return Source{}, fmt.Errorf("%s has lint bans or requirements, which %s turns off; move its settings into %s and delete it", shadowed, path, shadowed)
+			return Source{}, fmt.Errorf("%s has lint bans, requirements or checks, which %s turns off; move its settings into %s and delete it", shadowed, path, shadowed)
 		}
 		return Source{Path: path, JSON: true}, nil
 	}
@@ -61,6 +61,8 @@ func (s Source) Load(load func(path string) (*skyconfig.Config, error)) (*linter
 		return nil, err
 	}
 	return &linter.Config{
+		Checks:           checks(project.Lint),
+		ChecksDir:        filepath.Dir(s.Path),
 		Enable:           project.Lint.Enable,
 		Disable:          project.Lint.Disable,
 		WarningsAsErrors: project.Lint.WarningsAsErrors,
@@ -103,8 +105,19 @@ func policies(config skyconfig.LintConfig) []linter.Policy {
 	return out
 }
 
-// Shadowed returns the unified configuration for dir if it has bans or
-// requirements, which a .skylint.json that selects the rules would silently turn
+// checks turns the declared checks of a validated configuration into what the
+// linter registers.
+func checks(config skyconfig.LintConfig) []linter.Check {
+	var out []linter.Check
+	for _, check := range config.Checks {
+		severity, has := severities[check.Severity]
+		out = append(out, linter.Check{ID: check.ID, File: check.File, Function: check.Function, Doc: check.Doc, Severity: severity, HasSeverity: has})
+	}
+	return out
+}
+
+// Shadowed returns the unified configuration for dir if it has bans,
+// requirements or checks, which a .skylint.json that selects the rules would silently turn
 // off. A Starlark configuration is not run to find out. A file that cannot be read
 // counts if it mentions them; other errors are left to whoever reads it for its
 // own purpose.
@@ -121,14 +134,14 @@ func Shadowed(dir string) string {
 		if !MentionsPolicies(path) {
 			return ""
 		}
-	case len(project.Lint.Bans) == 0 && len(project.Lint.Requirements) == 0:
+	case len(project.Lint.Bans) == 0 && len(project.Lint.Requirements) == 0 && len(project.Lint.Checks) == 0:
 		return ""
 	}
 	return path
 }
 
 // policyWords finds a ban or requirement in the text of either format.
-var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require)\b|["'](ban|require)["']|(?m:^\s*(ban|require)\s*=)`)
+var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require|check)\b|["'](ban|require)["']|(?m:^\s*(ban|require)\s*=)`)
 
 // MentionsPolicies reports whether the text of a configuration names bans or
 // requirements, for a file that cannot be read without running it or at all.

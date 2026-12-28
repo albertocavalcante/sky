@@ -427,3 +427,22 @@ func TestLintConfigShadowedBrokenPolicies(t *testing.T) {
 		}
 	}
 }
+
+// The editor never runs a check. It knows its name and says once that it does
+// not run.
+func TestLintConfigChecksDoNotRun(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "sky.toml", "[lint]\ndisable = [\"load\"]\n[lint.rules.\"acme/x\"]\nseverity = \"error\"\n[[lint.check]]\nid = \"acme/x\"\nfile = \"x.star\"\nfunction = \"f\"\n")
+	createTestFile(t, base, "x.star", "def f(ctx, file):\n    ctx.report(file, \"ran\")\n")
+	s, out := publishRecorder(t)
+	for _, name := range []string{"a.bzl", "b/c.bzl", "a.bzl"} {
+		if got := editorRules(t, s, filepath.Join(base, name)); len(got) != 2 {
+			t.Errorf("%s reports %v", name, got)
+		}
+	}
+	got := messages(t, out)
+	if len(got) != 1 || !strings.Contains(got[0], "do not run here") || !strings.Contains(got[0], "--plugins") {
+		t.Errorf("messages = %q, want one", got)
+	}
+}

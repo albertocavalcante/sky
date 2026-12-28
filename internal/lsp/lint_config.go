@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -26,6 +27,9 @@ type lintDrivers struct {
 	classifier classifier.Classifier
 	host       builtins.EnvironmentProvider
 	read       func(lintconfig.Source) (*linter.Config, error)
+	// unrun has the message of each linter whose config has checks, until it
+	// is shown.
+	unrun sync.Map // *linter.Driver to string
 }
 
 func newLintDrivers(cls classifier.Classifier, host builtins.EnvironmentProvider) *lintDrivers {
@@ -38,7 +42,11 @@ func newLintDrivers(cls classifier.Classifier, host builtins.EnvironmentProvider
 		if err != nil {
 			return nil, err
 		}
-		return d.build(config)
+		driver, err := d.build(config)
+		if err == nil && len(config.Checks) > 0 {
+			d.unrun.Store(driver, fmt.Sprintf("Sky does not run code of a project in the editor, so the %d check(s) of %s do not run here. Run skylint --plugins.", len(config.Checks), source.Path))
+		}
+		return driver, err
 	}, lintConfigProblem)
 	return d
 }
@@ -64,6 +72,9 @@ func (d *lintDrivers) build(config *linter.Config) (*linter.Driver, error) {
 	if err := registry.Register(lintrules.Policies(config.Policies, d.host)...); err != nil {
 		return nil, err
 	}
+	if err := registry.Register(lintrules.Unrun(config.Checks)...); err != nil {
+		return nil, err
+	}
 	if err := config.ApplyToRegistry(registry); err != nil {
 		return nil, err
 	}
@@ -83,6 +94,9 @@ func (s *Server) lintDriverFor(ctx context.Context, path string) *linter.Driver 
 		// One message, because one file is often the cause of both problems.
 		_, more := s.dialects.forDir(dir)
 		problem = strings.TrimSpace(problem + "\n" + more)
+	}
+	if notice, ok := s.lintDrivers.unrun.LoadAndDelete(driver); ok {
+		problem = strings.TrimSpace(notice.(string) + "\n" + problem)
 	}
 	s.showConfigProblem(ctx, problem)
 	return driver

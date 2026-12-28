@@ -33,6 +33,11 @@ type Config struct {
 	// Policies are the project's own bans and required arguments. Only the
 	// unified configuration has them.
 	Policies []Policy `json:"-"`
+
+	// Checks are the project's own rules in Starlark, whose files are below
+	// ChecksDir. Only the unified configuration has them.
+	Checks    []Check `json:"-"`
+	ChecksDir string  `json:"-"`
 }
 
 // RuleConfigOverride allows overriding rule-specific settings.

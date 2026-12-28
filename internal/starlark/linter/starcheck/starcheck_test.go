@@ -31,7 +31,7 @@ func project(t *testing.T, files map[string]string) string {
 func lint(t *testing.T, checks, source string) ([]linter.Finding, error) {
 	t.Helper()
 	root := project(t, map[string]string{"checks.star": checks})
-	rules, err := Rules(t.Context(), root, []Check{{ID: "acme/f", File: "checks.star", Function: "f"}}, Options{})
+	rules, err := Rules(t.Context(), root, []linter.Check{{ID: "acme/f", File: "checks.star", Function: "f"}}, Options{})
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ go_library(name = "z")
 	if messages(got) != want {
 		t.Errorf("findings:\n%s\nwant:\n%s", messages(got), want)
 	}
-	if got[0].Rule != "acme/f" || got[0].Severity != linter.SeverityWarning || got[0].Category != Category {
+	if got[0].Rule != "acme/f" || got[0].Severity != linter.SeverityWarning || got[0].Category != linter.CheckCategory {
 		t.Errorf("finding = %+v", got[0])
 	}
 }
@@ -133,7 +133,7 @@ func TestModules(t *testing.T) {
 		"tools/lint.star":      "load(\"lib/words.star\", \"WORD\")\ndef f(ctx, file):\n    ctx.report(file, WORD)\n",
 		"tools/lib/words.star": "WORD = \"shared\"\n",
 	})
-	checks := []Check{{ID: "acme/f", File: "tools/lint.star", Function: "f", Severity: linter.SeverityError, HasSeverity: true}}
+	checks := []linter.Check{{ID: "acme/f", File: "tools/lint.star", Function: "f", Severity: linter.SeverityError, HasSeverity: true}}
 	rules, err := Rules(t.Context(), root, checks, Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +156,7 @@ func TestModules(t *testing.T) {
 func TestCanceled(t *testing.T) {
 	root := project(t, map[string]string{"c.star": "def f(ctx, file):\n    pass\n"})
 	ctx, cancel := context.WithCancel(t.Context())
-	rules, err := Rules(ctx, root, []Check{{ID: "acme/f", File: "c.star", Function: "f"}}, Options{})
+	rules, err := Rules(ctx, root, []linter.Check{{ID: "acme/f", File: "c.star", Function: "f"}}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestPathsAndContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, at := range []string{".", root} {
-		rules, err := Rules(t.Context(), at, []Check{{ID: "acme/f", File: "./c.star", Function: "f"}}, Options{})
+		rules, err := Rules(t.Context(), at, []linter.Check{{ID: "acme/f", File: "./c.star", Function: "f"}}, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -236,7 +236,7 @@ func TestPathsAndContext(t *testing.T) {
 		if _, err := rules[0].Run(&linter.Pass{Context: ctx}); !errors.Is(err, context.Canceled) {
 			t.Errorf("error = %v", err)
 		}
-		if _, err := Rules(ctx, at, []Check{{ID: "acme/f", File: "c.star", Function: "f"}}, Options{}); !errors.Is(err, context.Canceled) {
+		if _, err := Rules(ctx, at, []linter.Check{{ID: "acme/f", File: "c.star", Function: "f"}}, Options{}); !errors.Is(err, context.Canceled) {
 			t.Errorf("loading: error = %v", err)
 		}
 	}
@@ -261,7 +261,7 @@ func TestPathThroughALink(t *testing.T) {
 	if err := os.Symlink(root, link); err != nil {
 		t.Skip("no symbolic links:", err)
 	}
-	rules, err := Rules(t.Context(), link, []Check{{ID: "acme/f", File: "c.star", Function: "f", Doc: "two\nlines"}}, Options{})
+	rules, err := Rules(t.Context(), link, []linter.Check{{ID: "acme/f", File: "c.star", Function: "f", Doc: "two\nlines"}}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
