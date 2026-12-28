@@ -866,27 +866,32 @@ func (w *Watcher) WatchedFiles() []string {
 	return files
 }
 
-// RefreshDependencies re-parses a file and updates the dependency graph.
-// The file may be a watched test file or a helper loaded by one; in the
-// latter case every test depending on it is re-tracked.
-func (w *Watcher) RefreshDependencies(file string) error {
+// RefreshDependencies re-parses files and updates the dependency graph.
+// A file may be a watched test file or a helper loaded by one; in the
+// latter case every test depending on it is re-tracked, once however many of
+// the files it depends on.
+func (w *Watcher) RefreshDependencies(files ...string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	absPath, err := filepath.Abs(file)
-	if err != nil {
-		return err
-	}
-
-	tests := map[string]bool{}
-	if w.testFiles[absPath] {
-		tests[absPath] = true
-	}
-	for t := range w.dependencies[absPath] {
-		tests[t] = true
-	}
-
 	var firstErr error
+	tests := map[string]bool{}
+	for _, file := range files {
+		absPath, err := filepath.Abs(file)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if w.testFiles[absPath] {
+			tests[absPath] = true
+		}
+		for t := range w.dependencies[absPath] {
+			tests[t] = true
+		}
+	}
+
 	for t := range tests {
 		if err := w.retrack(t); err != nil && firstErr == nil {
 			firstErr = err

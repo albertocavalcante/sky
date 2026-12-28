@@ -323,6 +323,9 @@ skytest -r -j 4 tests/
 skytest -r -watch -affected-only tests/
 ```
 
+Files that change within a moment of each other, such as in a branch switch,
+share a rerun. A change during a run causes another.
+
 Watch status goes to stderr, while reports go to stdout. Each rerun remains in
 the terminal scrollback. JSON, JUnit and Markdown produce single reports, so
 run those formats without `-watch`. Omit the format flag to watch with text
