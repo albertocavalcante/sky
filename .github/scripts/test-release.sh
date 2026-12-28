@@ -274,7 +274,7 @@ for archive in "sky-$platform" "sky-tools-$platform"; do
   expect 0 "sky $version " "$bin/sky$exe" version
   if [[ $archive == sky-tools-* ]]; then
     # This sky has no tools inside: it starts the programs beside it.
-    expect 0 'Usage: skyfmt' "$bin/sky$exe" fmt --help
+    expect 0 'Formats Starlark files' "$bin/sky$exe" fmt --help
     mkdir "$work/alone"
     cp "$bin/sky$exe" "$work/alone/"
     if PATH=/usr/bin:/bin "$work/alone/sky$exe" fmt --help >"$work/output" 2>&1; then
