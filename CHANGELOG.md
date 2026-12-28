@@ -9,6 +9,11 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
+### Changed
+
+- In the editor, lint keeps the parsed loaded files from one edit to the next and
+  parses them again only after they change.
+
 ### Added
 
 - **`sky.toml` and `config.sky`** set the severity of one lint rule with
