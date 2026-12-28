@@ -293,3 +293,22 @@ func TestCoverageMergedReports(t *testing.T) {
 		}
 	}
 }
+
+func TestCoverageSourceOptIn(t *testing.T) {
+	const src = "def test_a():\n    x = 1\n"
+	for _, enabled := range []bool{false, true} {
+		opts := DefaultOptions()
+		opts.CoverageSource = enabled
+		fc := covRun(t, "", "source_test.star", src, opts).CoverageReport().GetFile("source_test.star")
+		if fc == nil {
+			t.Fatal("missing coverage")
+		}
+		want := ""
+		if enabled {
+			want = src
+		}
+		if fc.Source != want {
+			t.Errorf("enabled=%v source=%q, want %q", enabled, fc.Source, want)
+		}
+	}
+}

@@ -7,6 +7,7 @@ package coverage
 import (
 	"sort"
 	"sync"
+	"unicode/utf8"
 )
 
 // LineCoverage tracks execution counts for lines in a file.
@@ -74,6 +75,10 @@ func (lc *LineCoverage) Lines() []int {
 type FileCoverage struct {
 	// Path is the file path (absolute or relative).
 	Path string
+
+	// Source is the captured source text, if explicitly requested and unambiguous.
+	Source         string
+	sourceConflict bool
 
 	// Lines contains line-level coverage data.
 	Lines *LineCoverage
@@ -197,6 +202,8 @@ func (r *Report) snapshot() *Report {
 	copyReport := NewReport()
 	for path, source := range r.Files {
 		copyFC := NewFileCoverage(path)
+		copyFC.Source = source.Source
+		copyFC.sourceConflict = source.sourceConflict
 		for line, hits := range source.Lines.Hits {
 			copyFC.Lines.Hits[line] = hits
 		}
@@ -225,6 +232,11 @@ func (r *Report) Merge(other *Report) {
 		if !ok {
 			fc = NewFileCoverage(path)
 			r.Files[path] = fc
+			fc.Source = otherFC.Source
+			fc.sourceConflict = otherFC.sourceConflict
+		} else if fc.sourceConflict || otherFC.sourceConflict || fc.Source != otherFC.Source {
+			fc.Source = ""
+			fc.sourceConflict = true
 		}
 
 		// Merge line hits
@@ -254,14 +266,16 @@ func (r *Report) Merge(other *Report) {
 // -----------------------------------------------------------------------------
 // DefaultCollector records the hits of one test run.
 type DefaultCollector struct {
-	mu     sync.Mutex
-	report *Report
+	mu      sync.Mutex
+	report  *Report
+	sources map[string]bool
 }
 
 // NewCollector creates a new coverage collector.
 func NewCollector() *DefaultCollector {
 	return &DefaultCollector{
-		report: NewReport(),
+		report:  NewReport(),
+		sources: make(map[string]bool),
 	}
 }
 
@@ -286,6 +300,21 @@ func (c *DefaultCollector) RegisterLine(filename string, line int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.report.AddFile(filename).Lines.Register(line)
+}
+
+// RecordSource records compiled source, omitting conflicting or non-UTF-8 content.
+func (c *DefaultCollector) RecordSource(filename string, src []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fc := c.report.AddFile(filename)
+	text := string(src)
+	if !utf8.Valid(src) || (c.sources[filename] && fc.Source != text) {
+		fc.Source = ""
+		fc.sourceConflict = true
+	} else if !fc.sourceConflict {
+		fc.Source = text
+	}
+	c.sources[filename] = true
 }
 
 // EnterFunction records one call of a function.

@@ -68,6 +68,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		prefixFlag          string
 		durationFlag        bool
 		coverageFlag        bool
+		coverageSourceFlag  bool
 		coverageOut         string
 		coverageRepoFlags   stringSliceFlag
 		coverageJSONVersion int
@@ -109,6 +110,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.BoolVar(&bailFlag, "x", false, "stop on first test failure (short for --bail)")
 	// Coverage collection needs the statement markers of the starlark-go-x fork.
 	fs.BoolVar(&coverageFlag, "coverage", false, "collect coverage data (EXPERIMENTAL)")
+	fs.BoolVar(&coverageSourceFlag, "coverage-source", false, "include compiled source in coverage JSON (requires coverage)")
 	fs.StringVar(&coverageOut, "coverprofile", "", "coverage output file (default: from config or coverage.json)")
 	fs.Var(&coverageRepoFlags, "coverage-repo", "include the files of the mapped repository `NAME` in coverage (can be specified multiple times)")
 	fs.IntVar(&coverageJSONVersion, "coverage-json-version", 2, "coverage JSON schema: 1 (legacy map) or 2 (shared report)")
@@ -345,6 +347,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		effectiveCoverage = coverageFlag
 	}
 
+	if coverageSourceFlag && !effectiveCoverage {
+		cli.Writeln(stderr, "skytest: -coverage-source requires coverage to be enabled")
+		return exitError
+	}
+
 	// Coverage threshold: only from config (there is no flag).
 	failUnder := cfg.Test.Coverage.FailUnder
 	if err := skyconfig.ValidateCoverageThreshold(failUnder); err != nil {
@@ -399,6 +406,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	opts.TestPrefix = effectivePrefix
 	opts.Verbose = effectiveVerbose
 	opts.Coverage = effectiveCoverage
+	opts.CoverageSource = coverageSourceFlag
 	opts.Filter = filterFlag
 	opts.MarkerFilter = markerFilter
 	opts.Preludes = effectivePreludes
@@ -648,7 +656,8 @@ type coverageJSONOutput struct {
 
 // coverageFileJSON represents per-file coverage data in JSON output.
 type coverageFileJSON struct {
-	Lines map[int]int `json:"lines"`
+	Lines  map[int]int `json:"lines"`
+	Source string      `json:"source,omitempty"`
 }
 
 // coverageJSON converts a coverage.Report to a JSON-serializable structure.
@@ -656,7 +665,8 @@ func coverageJSON(r *coverage.Report) coverageJSONOutput {
 	files := make(map[string]coverageFileJSON)
 	for path, fc := range r.Files {
 		files[path] = coverageFileJSON{
-			Lines: fc.Lines.Hits,
+			Lines:  fc.Lines.Hits,
+			Source: fc.Source,
 		}
 	}
 	return coverageJSONOutput{

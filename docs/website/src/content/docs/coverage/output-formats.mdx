@@ -317,61 +317,35 @@ dnf install lcov
 
 ## HTML Format
 
-Self-contained HTML report with embedded CSS. No external dependencies.
+Convert a saved profile to a single file you can open offline.
 
 ```bash
 skycov -format=html -o coverage.html coverage.json
 ```
 
-### Features
+Open `coverage.html` in a browser. Select a filename to see its line
+numbers and counts. A count of zero means the line never ran.
 
-- **Dark theme**
-- **Collapsible files** - Click to expand/collapse per-file details
-- **Color-coded badges**:
-  - Green: ≥80% coverage
-  - Yellow: 50-79% coverage
-  - Red: &lt;50% coverage
-- **Per-line hit counts** - See each measured line number and its statement-entry count
-- **No external dependencies** - Single file, works offline
+### Include the source code
 
-### Output Preview
+With a [snapshot](/sky/getting-started/installation/#snapshot-artifacts)
+that supports `-coverage-source`, save the code when you run the tests.
 
-The HTML report includes:
-
-1. **Summary section** - Overall percentage, covered/total lines, file count
-2. **Progress bar** - Visual coverage indicator
-3. **File list** - Each file with coverage badge
-4. **Line details** - Expand any file to see line-by-line coverage
-
-```text
-Coverage Report
-
-75.0% Line Coverage   3 Lines Covered   4 Total Lines   2 Files
-
-src/lexer.star          2/2 lines  100.0%
-src/parser.star         1/2 lines   50.0%
-  (expanded)
-  10   5x
-  23   0x
+```bash wrap
+skytest -coverage -coverage-source -coverprofile coverage.json -r tests/
+skycov -format=html -o coverage.html coverage.json
 ```
 
-The line details show numbers and hit counts. Source code text is absent from the report.
+The report opens the first file with missed lines. Use **Tab** to move
+between filenames and **Enter** or **Space** to expand or collapse a file.
+A blank count marks a line Sky didn’t measure.
 
-### Usage
+The JSON profile and HTML report now contain the source of measured
+files, including tests. Review both before sharing. Sky uses the copy in
+the profile even if the file has changed on disk. If the same path had
+different contents during the run, Sky shows only the counts for that file.
 
-```bash
-# Generate HTML report
-skytest -coverage -coverprofile coverage.json -r tests/ &&
-  skycov -format=html -o coverage.html coverage.json &&
-  open coverage.html
-```
-
-### When to Use
-
-- Sharing coverage with team
-- Local development review
-- Offline viewing
-- No external tool dependencies needed
+[See a missed line and the test that covers it](/sky/coverage/getting-started/).
 
 ---
 

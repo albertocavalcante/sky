@@ -69,3 +69,72 @@ func TestCoverageOfParallelFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestCoverageSourceProfiles(t *testing.T) {
+	const src = "def test_a():\n    x = 1\n"
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a_test.star")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"1", "2"} {
+		for _, enabled := range []bool{false, true} {
+			profile := filepath.Join(t.TempDir(), "coverage.json")
+			args := []string{"-coverage", "-coverprofile", profile, "-coverage-json-version", version}
+			if enabled {
+				args = append(args, "-coverage-source")
+			}
+			args = append(args, file)
+			var out, stderr bytes.Buffer
+			if code := RunWithIO(context.Background(), args, nil, &out, &stderr); code != exitOK {
+				t.Fatalf("exit %d: %s", code, stderr.String())
+			}
+			data, err := os.ReadFile(profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			report, err := coverage.DecodeJSON(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.Files) != 1 {
+				t.Fatalf("files = %v", report.FilePaths())
+			}
+			for _, fc := range report.Files {
+				want := ""
+				if enabled {
+					want = src
+				}
+				if fc.Source != want {
+					t.Errorf("version=%s enabled=%v source=%q want %q", version, enabled, fc.Source, want)
+				}
+			}
+		}
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"-coverage-source", file}, nil, &out, &stderr); code != exitError {
+		t.Errorf("without coverage: exit %d", code)
+	}
+}
+
+func TestCoverageSourceConflicts(t *testing.T) {
+	c := coverage.NewCollector()
+	c.RecordSource("file.star", []byte("x = 1\n"))
+	c.RecordSource("file.star", []byte("x = 2\n"))
+	c.RecordSource("file.star", []byte("x = 1\n"))
+	if got := c.Report().GetFile("file.star").Source; got != "" {
+		t.Errorf("conflicting source = %q", got)
+	}
+	c.RecordSource("bad.star", []byte{0xff})
+	if got := c.Report().GetFile("bad.star").Source; got != "" {
+		t.Errorf("invalid UTF-8 source = %q", got)
+	}
+	a, b := coverage.NewReport(), coverage.NewReport()
+	a.AddFile("file.star").Source = "x = 1\n"
+	b.AddFile("file.star").Source = "x = 2\n"
+	a.Merge(b)
+	a.Merge(b)
+	if got := a.GetFile("file.star").Source; got != "" {
+		t.Errorf("merged conflicting source = %q", got)
+	}
+}

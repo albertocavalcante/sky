@@ -29,7 +29,11 @@ func (r *Runner) execModule(thread *starlark.Thread, filename string, src []byte
 	if err != nil {
 		return nil, err
 	}
-	for _, pos := range program.StatementPositions() {
+	positions := program.StatementPositions()
+	if r.opts.CoverageSource && len(positions) > 0 {
+		r.coverage.RecordSource(path, src)
+	}
+	for _, pos := range positions {
 		r.coverage.RegisterLine(path, int(pos.Line))
 	}
 	r.covered[name] = path
