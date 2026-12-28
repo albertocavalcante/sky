@@ -19,6 +19,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/escape"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/fstring"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 
@@ -158,6 +159,11 @@ type Options struct {
 	// The zero value disables them for non-Bazel dialects.
 	BazelContracts BazelContracts
 
+	// Dialect names the Starlark dialect being checked (e.g., "bazel",
+	// "buck2", "starlark"). Empty falls back to inferring Bazel file kinds
+	// from the checked filename.
+	Dialect string
+
 	// ReportUnused enables reporting of unused bindings.
 	ReportUnused bool
 }
@@ -199,6 +205,31 @@ func New(opts Options) *Checker {
 
 // Types says which type annotations the files of c may have.
 func (c *Checker) Types() builtins.TypeSyntax { return c.opts.Types }
+
+// isBazelDialect reports whether f is being checked under a Bazel dialect.
+// An explicit Options.Dialect takes precedence; otherwise Bazel file kinds
+// (.bzl, BUILD, WORKSPACE, MODULE.bazel, .scl, etc.) are inferred from f.Path.
+func (c *Checker) isBazelDialect(f *syntax.File) bool {
+	if d := strings.ToLower(strings.TrimSpace(c.opts.Dialect)); d != "" {
+		switch d {
+		case "bazel", "bzl", "build", "workspace", "bzlmod", "scl":
+			return true
+		default:
+			return false
+		}
+	}
+	return f != nil && filekind.FromFilename(f.Path).IsBazel()
+}
+
+// staticBugSeverity returns SeverityError on Bazel dialects and SeverityWarning
+// on non-Bazel dialects (such as plain starlark-go .star files where runtime
+// errors are accepted statically by the parser and resolver).
+func (c *Checker) staticBugSeverity(f *syntax.File) Severity {
+	if c.isBazelDialect(f) {
+		return SeverityError
+	}
+	return SeverityWarning
+}
 
 // CheckFile checks a single file and returns diagnostics.
 func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnostic, checkErr error) {
@@ -400,7 +431,7 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 
 	diagnostics = append(diagnostics, c.unknownMembers(f)...)
 	diagnostics = append(diagnostics, c.checkBazelContracts(f)...)
-	diagnostics = append(diagnostics, checkFormatStrings(f)...)
+	diagnostics = append(diagnostics, c.checkFormatStrings(f)...)
 	diagnostics = append(diagnostics, c.checkStaticBugs(f)...)
 
 	// Check for unused bindings

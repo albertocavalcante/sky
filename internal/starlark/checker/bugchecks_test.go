@@ -828,6 +828,45 @@ def foo():
 G.append("a")
 `,
 		},
+		{
+			name:     "top-level function passed to assert.fails",
+			opts:     DefaultOptions(),
+			filename: "test.bzl",
+			src: `G = [0]
+
+def mutate():
+    G[0] = 1
+
+assert.fails(mutate, "err")
+`,
+		},
+		{
+			name:     "top-level function referenced as callback argument",
+			opts:     DefaultOptions(),
+			filename: "test.bzl",
+			src: `G = []
+
+def run(fn):
+    fn()
+
+def mutate():
+    G.append(1)
+
+run(mutate)
+`,
+		},
+		{
+			name:     "top-level function stored in list before freeze",
+			opts:     DefaultOptions(),
+			filename: "test.bzl",
+			src: `G = []
+
+def mutate():
+    G.append(1)
+
+hooks = [mutate]
+`,
+		},
 	}
 
 	for _, tc := range cases {
@@ -837,4 +876,260 @@ G.append("a")
 			}
 		})
 	}
+}
+
+func checkWithCodeAndSeverity(t *testing.T, opts Options, filename, src, code string, wantSev Severity) []Diagnostic {
+	t.Helper()
+	diags, err := New(opts).CheckFile(filename, []byte(src))
+	if err != nil {
+		t.Fatalf("CheckFile(%q) failed: %v", filename, err)
+	}
+	var matched []Diagnostic
+	for _, d := range diags {
+		if d.Code == code {
+			if d.Severity != wantSev {
+				t.Errorf("%s: got severity %v, want %v (%s)", code, d.Severity, wantSev, d.Message)
+			}
+			if !d.Pos.IsValid() || !d.End.IsValid() {
+				t.Errorf("%s: invalid span Pos=%v End=%v", code, d.Pos, d.End)
+			}
+			matched = append(matched, d)
+		}
+	}
+	return matched
+}
+
+// --- Dialect-aware format grammar: Bazel vs plain starlark-go (.star) ---
+
+func TestFormatDialectGrammar(t *testing.T) {
+	bazelOpts := OptionsFor(predeclared.Provider{}, "bazel", filekind.KindBzl)
+	starOpts := OptionsFor(predeclared.Provider{}, "starlark", filekind.KindStarlark)
+
+	t.Run("percent verbs and mapping keys allowed in .star and rejected in .bzl", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			src     string
+			wantBzl string
+		}{
+			{
+				name:    "percent %i",
+				src:     `x = "%i" % 42` + "\n",
+				wantBzl: `unsupported format specifier "%i"`,
+			},
+			{
+				name:    "percent %c",
+				src:     `x = "%c" % 65` + "\n",
+				wantBzl: `unsupported format specifier "%c"`,
+			},
+			{
+				name:    "mapping placeholder %(name)s with dict",
+				src:     `x = "A %(foo)d %(bar)s Z" % {"foo": 123, "bar": "hi"}` + "\n",
+				wantBzl: "mapping key",
+			},
+			{
+				name:    "mapping placeholder with unknown variable",
+				src:     "def f(d):\n    return \"%(name)s\" % d\n",
+				wantBzl: "mapping key",
+			},
+			{
+				name:    "unused dict RHS with zero placeholders",
+				src:     `x = "A" % {"unused": 123}` + "\n",
+				wantBzl: "expects 0 arguments, got 1",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				bzlDiags := checkWithCodeAndSeverity(t, bazelOpts, "test.bzl", tc.src, "format-percent-mismatch", SeverityError)
+				if len(bzlDiags) != 1 || !strings.Contains(bzlDiags[0].Message, tc.wantBzl) {
+					t.Errorf(".bzl: got %v, want 1 error containing %q", bzlDiags, tc.wantBzl)
+				}
+				starDiags := checkWithCodeAndSeverity(t, starOpts, "test.star", tc.src, "format-percent-mismatch", SeverityWarning)
+				if len(starDiags) != 0 {
+					t.Errorf(".star: expected no diagnostics, got %v", starDiags)
+				}
+			})
+		}
+	})
+
+	t.Run("percent invalid mapping or verb still warned in .star", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			src     string
+			wantSub string
+		}{
+			{
+				name:    "mapping placeholder with non-dict literal",
+				src:     `x = "%(name)s" % (1, 2)` + "\n",
+				wantSub: "requires a dict argument",
+			},
+			{
+				name:    "unterminated mapping key",
+				src:     `x = "%(name" % {"name": 1}` + "\n",
+				wantSub: "incomplete mapping key",
+			},
+			{
+				name:    "unsupported verb %v in .star",
+				src:     `x = "%v" % 1` + "\n",
+				wantSub: `unsupported format specifier "%v"`,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				diags := checkWithCodeAndSeverity(t, starOpts, "test.star", tc.src, "format-percent-mismatch", SeverityWarning)
+				if len(diags) != 1 || !strings.Contains(diags[0].Message, tc.wantSub) {
+					t.Errorf(".star: got %v, want 1 warning containing %q", diags, tc.wantSub)
+				}
+			})
+		}
+	})
+
+	t.Run("str.format conversion suffixes !s and !r allowed in .star and rejected in .bzl", func(t *testing.T) {
+		cases := []struct {
+			name string
+			src  string
+		}{
+			{name: "auto !s", src: `x = "{!s}".format("b")` + "\n"},
+			{name: "auto !r", src: `x = "{!r}".format("b")` + "\n"},
+			{name: "named !r", src: `x = "{x!r}".format(x = "b")` + "\n"},
+			{name: "numbered !s", src: `x = "{0!s}".format("b")` + "\n"},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				bzlDiags := checkWithCodeAndSeverity(t, bazelOpts, "test.bzl", tc.src, "format-method-mismatch", SeverityError)
+				if len(bzlDiags) != 1 || !strings.Contains(bzlDiags[0].Message, "conversion suffixes are not supported") {
+					t.Errorf(".bzl: got %v, want 1 error about conversion suffixes", bzlDiags)
+				}
+				starDiags := checkWithCodeAndSeverity(t, starOpts, "test.star", tc.src, "format-method-mismatch", SeverityWarning)
+				if len(starDiags) != 0 {
+					t.Errorf(".star: expected no diagnostics, got %v", starDiags)
+				}
+			})
+		}
+	})
+
+	t.Run("str.format invalid conversions and missing args still warned in .star", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			src     string
+			wantSub string
+		}{
+			{
+				name:    "unknown conversion !a",
+				src:     `x = "{x!a}".format(x = 1)` + "\n",
+				wantSub: `unsupported conversion "!a"`,
+			},
+			{
+				name:    "empty conversion !",
+				src:     `x = "{x!}".format(x = 1)` + "\n",
+				wantSub: `unsupported conversion "!"`,
+			},
+			{
+				name:    "missing positional for {!s}",
+				src:     `x = "{!s}".format()` + "\n",
+				wantSub: "requires 1 positional argument, got 0",
+			},
+			{
+				name:    "missing kwarg for {x!r}",
+				src:     `x = "{x!r}".format(y = 1)` + "\n",
+				wantSub: `placeholder "x" has no matching keyword argument`,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				diags := checkWithCodeAndSeverity(t, starOpts, "test.star", tc.src, "format-method-mismatch", SeverityWarning)
+				if len(diags) != 1 || !strings.Contains(diags[0].Message, tc.wantSub) {
+					t.Errorf(".star: got %v, want 1 warning containing %q", diags, tc.wantSub)
+				}
+			})
+		}
+	})
+}
+
+// --- assert.fails(...) suppression ---
+
+func TestCategoryA_AssertFailsSuppressed(t *testing.T) {
+	opts := DefaultOptions()
+	opts.Predeclared["assert"] = true
+
+	src := `G = []
+
+assert.fails(lambda: "%d %d" % 1, "not enough")
+assert.fails(lambda: "%v" % 1, "unknown conversion")
+assert.fails(lambda: "{}".format(), "out of range")
+assert.fails(lambda: "{a.b}".format(1), "not supported")
+assert.fails(lambda: {[1, 2]: "a"}, "unhashable")
+assert.fails(lambda: set([{}]), "unhashable")
+
+def test_frozen():
+    assert.fails(lambda: G.append(1), "frozen")
+`
+
+	for _, filename := range []string{"test.bzl", "test.star"} {
+		t.Run(filename, func(t *testing.T) {
+			diags, err := New(opts).CheckFile(filename, []byte(src))
+			if err != nil {
+				t.Fatalf("CheckFile(%q) failed: %v", filename, err)
+			}
+			for _, d := range diags {
+				switch d.Code {
+				case "format-percent-mismatch", "format-method-mismatch", "unhashable-element", "frozen-global-mutation", "type-compare-nonstring":
+					t.Errorf("unexpected Category A diagnostic inside assert.fails: %+v", d)
+				}
+			}
+		})
+	}
+}
+
+// --- Dialect-aware severity: Bazel (SeverityError) vs non-Bazel (SeverityWarning) ---
+
+func TestCategoryA_DialectSeverity(t *testing.T) {
+	bazelOpts := OptionsFor(predeclared.Provider{}, "bazel", filekind.KindBzl)
+	starOpts := OptionsFor(predeclared.Provider{}, "starlark", filekind.KindStarlark)
+
+	rules := []struct {
+		code string
+		src  string
+	}{
+		{code: "format-percent-mismatch", src: `x = "%s %d" % ("a",)` + "\n"},
+		{code: "format-method-mismatch", src: `x = "{}".format()` + "\n"},
+		{code: "type-compare-nonstring", src: "def f(x):\n    return type(x) == list\n"},
+		{code: "unhashable-element", src: `x = {[1, 2]: "a"}` + "\n"},
+		{code: "frozen-global-mutation", src: "G = []\n\ndef add(x):\n    G.append(x)\n"},
+	}
+
+	for _, tc := range rules {
+		t.Run(tc.code, func(t *testing.T) {
+			bzlDiags := checkWithCodeAndSeverity(t, bazelOpts, "test.bzl", tc.src, tc.code, SeverityError)
+			if len(bzlDiags) != 1 {
+				t.Fatalf("bazel: got %d diagnostics (%v), want 1", len(bzlDiags), bzlDiags)
+			}
+			starDiags := checkWithCodeAndSeverity(t, starOpts, "test.star", tc.src, tc.code, SeverityWarning)
+			if len(starDiags) != 1 {
+				t.Fatalf("starlark: got %d diagnostics (%v), want 1", len(starDiags), starDiags)
+			}
+		})
+	}
+
+	t.Run("explicit Bazel dialect aliases emit SeverityError", func(t *testing.T) {
+		for _, d := range []string{"bazel", "bzl", "build", "workspace", "bzlmod", "scl"} {
+			opts := DefaultOptions()
+			opts.Dialect = d
+			diags := checkWithCodeAndSeverity(t, opts, "test.star", `x = "%s %d" % ("a",)`+"\n", "format-percent-mismatch", SeverityError)
+			if len(diags) != 1 {
+				t.Errorf("dialect %q: got %d diagnostics, want 1", d, len(diags))
+			}
+		}
+	})
+
+	t.Run("explicit non-Bazel dialect emits SeverityWarning even on .bzl", func(t *testing.T) {
+		opts := OptionsFor(predeclared.Provider{}, "buck2", filekind.KindBzl)
+		diags := checkWithCodeAndSeverity(t, opts, "test.bzl", `x = "%s %d" % ("a",)`+"\n", "format-percent-mismatch", SeverityWarning)
+		if len(diags) != 1 {
+			t.Errorf("buck2: got %d diagnostics, want 1", len(diags))
+		}
+	})
 }

@@ -16,6 +16,11 @@ import (
 // still reported as errors.
 func OptionsFor(p builtins.EnvironmentProvider, dialectName string, kind filekind.Kind) Options {
 	opts := DefaultOptions()
+	if dialectName != "" {
+		opts.Dialect = dialectName
+	} else if kind.IsBazel() {
+		opts.Dialect = "bazel"
+	}
 	switch dialectName {
 	case "starlark":
 		opts = opts.WithDialect(dialect.Standard())
@@ -96,6 +101,9 @@ func (o Options) WithEnvironment(env builtins.Environment) Options {
 // supports. F-strings and type annotations are a part of the file's
 // environment.
 func (o Options) WithDialect(d dialect.Dialect) Options {
+	if d.Name != "" {
+		o.Dialect = d.Name
+	}
 	opts := syntax.FileOptions{Set: true}
 	if o.FileOptions != nil {
 		opts = *o.FileOptions

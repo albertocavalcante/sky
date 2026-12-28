@@ -12,18 +12,23 @@ import (
 // checkFormatStrings runs static format-string checks on a resolved file:
 //   - format-percent-mismatch (A1): "<fmt>" % args
 //   - format-method-mismatch  (A2): "<fmt>".format(...)
-func checkFormatStrings(f *syntax.File) []Diagnostic {
+func (c *Checker) checkFormatStrings(f *syntax.File) []Diagnostic {
+	bazelDialect := c.isBazelDialect(f)
+	sev := c.staticBugSeverity(f)
 	var diagnostics []Diagnostic
 	syntax.Walk(f, func(n syntax.Node) bool {
+		if isAssertFailsCall(n) {
+			return false
+		}
 		switch n := n.(type) {
 		case *syntax.BinaryExpr:
 			if n.Op == syntax.PERCENT {
-				if d, ok := checkPercentFormat(n); ok {
+				if d, ok := checkPercentFormat(n, bazelDialect, sev); ok {
 					diagnostics = append(diagnostics, d)
 				}
 			}
 		case *syntax.CallExpr:
-			diagnostics = append(diagnostics, checkMethodFormat(n)...)
+			diagnostics = append(diagnostics, checkMethodFormat(n, bazelDialect, sev)...)
 		}
 		return true
 	})
@@ -31,7 +36,7 @@ func checkFormatStrings(f *syntax.File) []Diagnostic {
 }
 
 // checkPercentFormat validates "<string_literal>" % rhs (A1).
-func checkPercentFormat(bin *syntax.BinaryExpr) (Diagnostic, bool) {
+func checkPercentFormat(bin *syntax.BinaryExpr, bazelDialect bool, sev Severity) (Diagnostic, bool) {
 	lit, ok := unparen(bin.X).(*syntax.Literal)
 	if !ok || lit.Token != syntax.STRING {
 		return Diagnostic{}, false
@@ -42,40 +47,71 @@ func checkPercentFormat(bin *syntax.BinaryExpr) (Diagnostic, bool) {
 	}
 
 	start, end := bin.Span()
-	placeholders, errMsg := parsePercentFormat(fmtStr)
+	parsed, errMsg := parsePercentFormat(fmtStr, bazelDialect)
 	if errMsg != "" {
 		return Diagnostic{
 			Pos:      start,
 			End:      end,
-			Severity: SeverityError,
+			Severity: sev,
 			Code:     "format-percent-mismatch",
 			Message:  errMsg,
 		}, true
 	}
 
-	gotArgs, known := percentOperandCount(bin.Y)
-	if !known || placeholders == gotArgs {
+	rhs := unparen(bin.Y)
+	if parsed.hasMapping {
+		// Mapping placeholders %(name)s require a dict/mapping RHS.
+		if isStaticallyNonMapping(rhs) {
+			return Diagnostic{
+				Pos:      start,
+				End:      end,
+				Severity: sev,
+				Code:     "format-percent-mismatch",
+				Message:  "format string with mapping key requires a dict argument",
+			}, true
+		}
+		return Diagnostic{}, false
+	}
+
+	// In starlark-go (non-Bazel), a dict RHS is treated as a mapping and does
+	// not raise "too many arguments" when the format string has 0 placeholders
+	// (e.g., "A" % {"unused": 123}).
+	if !bazelDialect && parsed.positional == 0 && isStaticMapping(rhs) {
+		return Diagnostic{}, false
+	}
+
+	gotArgs, known := percentOperandCount(rhs)
+	if !known || parsed.positional == gotArgs {
 		return Diagnostic{}, false
 	}
 	return Diagnostic{
 		Pos:      start,
 		End:      end,
-		Severity: SeverityError,
+		Severity: sev,
 		Code:     "format-percent-mismatch",
 		Message: fmt.Sprintf(
 			"format string expects %d %s, got %d",
-			placeholders, pluralize(placeholders, "argument", "arguments"), gotArgs,
+			parsed.positional, pluralize(parsed.positional, "argument", "arguments"), gotArgs,
 		),
 	}, true
 }
 
+type parsedPercentFormat struct {
+	positional int
+	hasMapping bool
+}
+
 // parsePercentFormat parses a Starlark '%' format string and returns the
-// positional placeholder count or an error message for invalid syntax.
+// placeholder summary or an error message for invalid syntax.
 //
-// Valid Bazel/Starlark '%' conversions: %s, %r, %d, %o, %x, %X, %e, %E, %f,
-// %F, %g, %G, and %% (literal percent). Mapping keys %(name)s, flags/width/
-// precision modifiers, and Python-only verbs like %i or %c are rejected.
-func parsePercentFormat(s string) (placeholders int, errMsg string) {
+// On Bazel dialects, valid '%' conversions are %s, %r, %d, %o, %x, %X, %e, %E,
+// %f, %F, %g, %G, and %% (literal percent); mapping keys %(name)s, flags/width/
+// precision modifiers, and verbs like %i or %c are rejected.
+//
+// On non-Bazel dialects (plain starlark-go), %i, %c, and %(name)<verb> mapping
+// placeholders are additionally accepted.
+func parsePercentFormat(s string, bazelDialect bool) (parsedPercentFormat, string) {
+	var res parsedPercentFormat
 	for i := 0; i < len(s); {
 		pct := strings.IndexByte(s[i:], '%')
 		if pct < 0 {
@@ -83,23 +119,85 @@ func parsePercentFormat(s string) (placeholders int, errMsg string) {
 		}
 		i += pct + 1
 		if i >= len(s) {
-			return 0, "incomplete '%' format specifier at end of format string"
+			return res, "incomplete '%' format specifier at end of format string"
 		}
 		c := s[i]
+		if c == '%' {
+			i++
+			continue
+		}
+		isMapping := false
+		if c == '(' {
+			if bazelDialect {
+				return res, "unsupported mapping key in '%' format string; Starlark '%' formatting does not support %(name)s"
+			}
+			closeIdx := strings.IndexByte(s[i+1:], ')')
+			if closeIdx < 0 {
+				return res, "incomplete mapping key in '%' format string"
+			}
+			i += closeIdx + 2
+			if i >= len(s) {
+				return res, "incomplete '%' format specifier at end of format string"
+			}
+			isMapping = true
+			c = s[i]
+		}
+
+		valid := false
 		switch c {
-		case '%':
-			i++
 		case 's', 'r', 'd', 'o', 'x', 'X', 'e', 'E', 'f', 'F', 'g', 'G':
-			placeholders++
-			i++
-		case '(':
-			return 0, "unsupported mapping key in '%' format string; Starlark '%' formatting does not support %(name)s"
-		default:
+			valid = true
+		case 'i', 'c':
+			valid = !bazelDialect
+		}
+		if !valid {
 			r, _ := utf8.DecodeRuneInString(s[i:])
-			return 0, fmt.Sprintf("unsupported format specifier \"%%%c\" in Starlark '%%' formatting", r)
+			return res, fmt.Sprintf("unsupported format specifier \"%%%c\" in Starlark '%%' formatting", r)
+		}
+		if isMapping {
+			res.hasMapping = true
+		} else {
+			res.positional++
+		}
+		i++
+	}
+	return res, ""
+}
+
+func isStaticMapping(expr syntax.Expr) bool {
+	switch e := unparen(expr).(type) {
+	case *syntax.DictExpr:
+		return true
+	case *syntax.Comprehension:
+		return e.Curly
+	}
+	return false
+}
+
+func isStaticallyNonMapping(expr syntax.Expr) bool {
+	switch e := unparen(expr).(type) {
+	case *syntax.TupleExpr, *syntax.ListExpr, *syntax.Literal:
+		return true
+	case *syntax.Comprehension:
+		return !e.Curly
+	case *syntax.UnaryExpr:
+		switch e.Op {
+		case syntax.NOT:
+			return true
+		case syntax.PLUS, syntax.MINUS, syntax.TILDE:
+			if lit, ok := unparen(e.X).(*syntax.Literal); ok && (lit.Token == syntax.INT || lit.Token == syntax.FLOAT) {
+				return true
+			}
+		}
+	case *syntax.Ident:
+		if isBuiltinBinding(e) {
+			switch e.Name {
+			case "True", "False", "None":
+				return true
+			}
 		}
 	}
-	return placeholders, ""
+	return false
 }
 
 // percentOperandCount returns the static operand count of the RHS of a '%'
@@ -132,7 +230,7 @@ func percentOperandCount(expr syntax.Expr) (int, bool) {
 }
 
 // checkMethodFormat validates "<string_literal>".format(...) calls (A2).
-func checkMethodFormat(call *syntax.CallExpr) []Diagnostic {
+func checkMethodFormat(call *syntax.CallExpr, bazelDialect bool, sev Severity) []Diagnostic {
 	dot, ok := unparen(call.Fn).(*syntax.DotExpr)
 	if !ok || dot.Name.Name != "format" {
 		return nil
@@ -147,12 +245,12 @@ func checkMethodFormat(call *syntax.CallExpr) []Diagnostic {
 	}
 
 	start, end := call.Span()
-	parsed, errMsg := parseMethodFormat(fmtStr)
+	parsed, errMsg := parseMethodFormat(fmtStr, bazelDialect)
 	if errMsg != "" {
 		return []Diagnostic{{
 			Pos:      start,
 			End:      end,
-			Severity: SeverityError,
+			Severity: sev,
 			Code:     "format-method-mismatch",
 			Message:  errMsg,
 		}}
@@ -193,7 +291,7 @@ func checkMethodFormat(call *syntax.CallExpr) []Diagnostic {
 				diagnostics = append(diagnostics, Diagnostic{
 					Pos:      start,
 					End:      end,
-					Severity: SeverityError,
+					Severity: sev,
 					Code:     "format-method-mismatch",
 					Message: fmt.Sprintf(
 						"format string requires %d positional %s, got %d",
@@ -205,7 +303,7 @@ func checkMethodFormat(call *syntax.CallExpr) []Diagnostic {
 			diagnostics = append(diagnostics, Diagnostic{
 				Pos:      start,
 				End:      end,
-				Severity: SeverityError,
+				Severity: sev,
 				Code:     "format-method-mismatch",
 				Message: fmt.Sprintf(
 					"format placeholder {%d} out of range for %d positional %s",
@@ -226,7 +324,7 @@ func checkMethodFormat(call *syntax.CallExpr) []Diagnostic {
 			diagnostics = append(diagnostics, Diagnostic{
 				Pos:      start,
 				End:      end,
-				Severity: SeverityError,
+				Severity: sev,
 				Code:     "format-method-mismatch",
 				Message:  fmt.Sprintf("format placeholder %s has no matching keyword argument", missing[0]),
 			})
@@ -234,7 +332,7 @@ func checkMethodFormat(call *syntax.CallExpr) []Diagnostic {
 			diagnostics = append(diagnostics, Diagnostic{
 				Pos:      start,
 				End:      end,
-				Severity: SeverityError,
+				Severity: sev,
 				Code:     "format-method-mismatch",
 				Message:  fmt.Sprintf("format placeholders %s have no matching keyword arguments", strings.Join(missing, ", ")),
 			})
@@ -255,10 +353,12 @@ type parsedMethodFormat struct {
 // parseMethodFormat parses a Starlark str.format template string.
 //
 // Supported replacement fields: {}, {0}, {name}, and escaped braces {{ / }}.
+// On non-Bazel dialects (plain starlark-go), !s and !r conversion suffixes
+// (e.g. {!s}, {!r}, {x!r}, {0!s}) are also accepted.
 // Rejects unmatched braces, nested braces, format specs ({:...}), attribute
 // access ({x.y}), index access ({x[0]}), negative indices ({-1}), and mixing
 // automatic {} with manual numbered {0} fields.
-func parseMethodFormat(s string) (parsedMethodFormat, string) {
+func parseMethodFormat(s string, bazelDialect bool) (parsedMethodFormat, string) {
 	var res parsedMethodFormat
 	var usedManual bool
 	seenNamed := make(map[string]bool)
@@ -282,6 +382,15 @@ func parseMethodFormat(s string) (parsedMethodFormat, string) {
 			}
 			if strings.ContainsRune(field, ':') {
 				return res, fmt.Sprintf("format specifiers are not supported in Starlark str.format: %q", "{"+field+"}")
+			}
+			if before, conv, hasBang := strings.Cut(field, "!"); hasBang {
+				if bazelDialect {
+					return res, fmt.Sprintf("conversion suffixes are not supported in Bazel str.format: %q", "{"+field+"}")
+				}
+				if conv != "s" && conv != "r" {
+					return res, fmt.Sprintf("unsupported conversion %q in Starlark str.format: %q", "!"+conv, "{"+field+"}")
+				}
+				field = before
 			}
 			if strings.ContainsRune(field, '.') {
 				return res, fmt.Sprintf("attribute access is not supported in Starlark str.format: %q", "{"+field+"}")

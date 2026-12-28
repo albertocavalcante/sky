@@ -12,25 +12,44 @@ import (
 //   - unhashable-element     (A7): literal list/dict as dict key or set/depset element
 //   - frozen-global-mutation (A3): mutating a module-level container in a post-freeze def
 func (c *Checker) checkStaticBugs(f *syntax.File) []Diagnostic {
+	sev := c.staticBugSeverity(f)
 	var diagnostics []Diagnostic
 	syntax.Walk(f, func(n syntax.Node) bool {
+		if isAssertFailsCall(n) {
+			return false
+		}
 		switch n := n.(type) {
 		case *syntax.BinaryExpr:
-			if d, ok := checkTypeCompareNonString(n); ok {
+			if d, ok := checkTypeCompareNonString(n, sev); ok {
 				diagnostics = append(diagnostics, d)
 			}
 		case *syntax.DictExpr:
-			diagnostics = append(diagnostics, checkUnhashableDictKeys(n)...)
+			diagnostics = append(diagnostics, checkUnhashableDictKeys(n, sev)...)
 		case *syntax.CallExpr:
-			diagnostics = append(diagnostics, checkUnhashableSetElements(n)...)
+			diagnostics = append(diagnostics, checkUnhashableSetElements(n, sev)...)
 		}
 		return true
 	})
 
 	if !c.opts.Syntax.NoDef && !c.opts.Syntax.NoFunctions {
-		diagnostics = append(diagnostics, checkFrozenGlobalMutation(f)...)
+		diagnostics = append(diagnostics, checkFrozenGlobalMutation(f, sev)...)
 	}
 	return diagnostics
+}
+
+// isAssertFailsCall reports whether n is a call to assert.fails(...), which
+// intentionally evaluates expressions expected to fail at runtime in tests.
+func isAssertFailsCall(n syntax.Node) bool {
+	call, ok := n.(*syntax.CallExpr)
+	if !ok {
+		return false
+	}
+	dot, ok := unparen(call.Fn).(*syntax.DotExpr)
+	if !ok || dot.Name.Name != "fails" {
+		return false
+	}
+	recv, ok := unparen(dot.X).(*syntax.Ident)
+	return ok && recv.Name == "assert"
 }
 
 // isBuiltinBinding reports whether id resolves to a universal or predeclared
@@ -58,7 +77,7 @@ var nonStringTypeNames = map[string]string{
 // checkTypeCompareNonString detects type(x) == rhs / type(x) != rhs (and
 // reversed) where type resolves to the builtin and rhs resolves to a
 // non-string builtin or None (A5).
-func checkTypeCompareNonString(bin *syntax.BinaryExpr) (Diagnostic, bool) {
+func checkTypeCompareNonString(bin *syntax.BinaryExpr, sev Severity) (Diagnostic, bool) {
 	if bin.Op != syntax.EQL && bin.Op != syntax.NEQ {
 		return Diagnostic{}, false
 	}
@@ -96,7 +115,7 @@ func checkTypeCompareNonString(bin *syntax.BinaryExpr) (Diagnostic, bool) {
 	return Diagnostic{
 		Pos:      start,
 		End:      end,
-		Severity: SeverityError,
+		Severity: sev,
 		Code:     "type-compare-nonstring",
 		Message:  fmt.Sprintf("type() returns a string; comparing with %s is always %s (%s)", rhsName, always, suggestion),
 	}, true
@@ -147,7 +166,7 @@ func unhashableLiteralKind(e syntax.Expr) (string, bool) {
 }
 
 // checkUnhashableDictKeys reports literal list or dict keys in a DictExpr (A7).
-func checkUnhashableDictKeys(dict *syntax.DictExpr) []Diagnostic {
+func checkUnhashableDictKeys(dict *syntax.DictExpr, sev Severity) []Diagnostic {
 	var diagnostics []Diagnostic
 	for _, entry := range dict.List {
 		de, ok := entry.(*syntax.DictEntry)
@@ -159,7 +178,7 @@ func checkUnhashableDictKeys(dict *syntax.DictExpr) []Diagnostic {
 			diagnostics = append(diagnostics, Diagnostic{
 				Pos:      start,
 				End:      end,
-				Severity: SeverityError,
+				Severity: sev,
 				Code:     "unhashable-element",
 				Message:  fmt.Sprintf("unhashable %s literal cannot be used as a dict key", kind),
 			})
@@ -170,7 +189,7 @@ func checkUnhashableDictKeys(dict *syntax.DictExpr) []Diagnostic {
 
 // checkUnhashableSetElements reports literal list or dict elements passed directly
 // inside a list literal to unshadowed set([...]) or depset([...]) (A7).
-func checkUnhashableSetElements(call *syntax.CallExpr) []Diagnostic {
+func checkUnhashableSetElements(call *syntax.CallExpr, sev Severity) []Diagnostic {
 	fn, ok := unparen(call.Fn).(*syntax.Ident)
 	if !ok || (fn.Name != "set" && fn.Name != "depset") || !isBuiltinBinding(fn) {
 		return nil
@@ -223,7 +242,7 @@ func checkUnhashableSetElements(call *syntax.CallExpr) []Diagnostic {
 			diagnostics = append(diagnostics, Diagnostic{
 				Pos:      start,
 				End:      end,
-				Severity: SeverityError,
+				Severity: sev,
 				Code:     "unhashable-element",
 				Message:  fmt.Sprintf("unhashable %s literal cannot be an element of %s", kind, fn.Name),
 			})
@@ -251,7 +270,7 @@ var mutatingContainerMethods = map[string]bool{
 // checkFrozenGlobalMutation conservatively flags mutations of module-level
 // mutable containers inside defs that are NOT reachable from top-level
 // module initialization statements (A3).
-func checkFrozenGlobalMutation(f *syntax.File) []Diagnostic {
+func checkFrozenGlobalMutation(f *syntax.File, sev Severity) []Diagnostic {
 	topDefs, defByBinding := collectTopLevelDefs(f)
 	if len(topDefs) == 0 {
 		return nil
@@ -273,7 +292,7 @@ func checkFrozenGlobalMutation(f *syntax.File) []Diagnostic {
 		if initReachable[b.First] {
 			continue
 		}
-		diagnostics = append(diagnostics, checkDefFrozenMutations(def, mutableGlobals)...)
+		diagnostics = append(diagnostics, checkDefFrozenMutations(def, mutableGlobals, sev)...)
 	}
 	return diagnostics
 }
@@ -419,39 +438,123 @@ func mutableContainerKind(e syntax.Expr) (string, bool) {
 	return "", false
 }
 
-// findInitReachableDefs builds an intra-file call graph over top-level defs
-// and returns the set of def bindings reachable from top-level statements
-// (including default parameter expressions).
+// deferredCallbackBuiltins are Bazel predeclared constructors that register
+// Starlark callbacks to run after module load (when globals are frozen) rather
+// than invoking them during top-level module evaluation.
+var deferredCallbackBuiltins = map[string]bool{
+	"rule":             true,
+	"aspect":           true,
+	"repository_rule":  true,
+	"module_extension": true,
+	"macro":            true,
+	"transition":       true,
+	"analysis_test":    true,
+}
+
+func isDeferredCallbackCall(n syntax.Node) bool {
+	call, ok := n.(*syntax.CallExpr)
+	if !ok {
+		return false
+	}
+	fn, ok := unparen(call.Fn).(*syntax.Ident)
+	return ok && deferredCallbackBuiltins[fn.Name] && isBuiltinBinding(fn)
+}
+
+// findInitReachableDefs builds an intra-file call/reference graph over
+// top-level defs and returns the set of def bindings reachable from top-level
+// statements (including default parameter expressions). Bare function
+// references passed to deferred Bazel callback constructors such as
+// rule(implementation = _impl) do not mark the callback as init-reachable.
 func findInitReachableDefs(f *syntax.File, defByBinding map[*syntax.Ident][]*syntax.DefStmt) map[*syntax.Ident]bool {
-	// Build adjacency edges: caller binding -> called top-level def bindings.
+	// Build adjacency edges: caller binding -> called/referenced top-level def bindings.
 	edges := make(map[*syntax.Ident][]*syntax.Ident, len(defByBinding))
 	for callerFirst, defs := range defByBinding {
 		seen := make(map[*syntax.Ident]bool)
+		addEdge := func(target *syntax.Ident) {
+			if target != nil && !seen[target] {
+				seen[target] = true
+				edges[callerFirst] = append(edges[callerFirst], target)
+			}
+		}
+		var walkBody func(n syntax.Node, inDeferred bool) bool
+		walkBody = func(n syntax.Node, inDeferred bool) bool {
+			switch n := n.(type) {
+			case *syntax.CallExpr:
+				addEdge(calledTopLevelDef(n, defByBinding))
+				if !inDeferred && isDeferredCallbackCall(n) {
+					for _, arg := range n.Args {
+						syntax.Walk(arg, func(child syntax.Node) bool {
+							return walkBody(child, true)
+						})
+					}
+					return false
+				}
+			case *syntax.Ident:
+				if !inDeferred {
+					addEdge(referencedTopLevelDef(n, defByBinding))
+				}
+			}
+			return true
+		}
 		for _, def := range defs {
 			for _, stmt := range def.Body {
 				syntax.Walk(stmt, func(n syntax.Node) bool {
-					if target := calledTopLevelDef(n, defByBinding); target != nil && !seen[target] {
-						seen[target] = true
-						edges[callerFirst] = append(edges[callerFirst], target)
-					}
-					return true
+					return walkBody(n, false)
 				})
 			}
 		}
 	}
 
-	// Collect roots called directly from top-level statements/default expressions.
+	// Collect roots called or referenced at top level (and in default expressions).
 	reachable := make(map[*syntax.Ident]bool)
 	var queue []*syntax.Ident
-	walkTopLevel(f, func(n syntax.Node) bool {
-		if target := calledTopLevelDef(n, defByBinding); target != nil && !reachable[target] {
+	addRoot := func(target *syntax.Ident) {
+		if target != nil && !reachable[target] {
 			reachable[target] = true
 			queue = append(queue, target)
 		}
+	}
+	var walkRoots func(n syntax.Node, inDeferred bool) bool
+	walkRoots = func(n syntax.Node, inDeferred bool) bool {
+		switch n := n.(type) {
+		case *syntax.DefStmt:
+			for _, p := range n.Params {
+				syntax.Walk(p, func(child syntax.Node) bool {
+					return walkRoots(child, false)
+				})
+			}
+			return false
+		case *syntax.LambdaExpr:
+			for _, p := range n.Params {
+				syntax.Walk(p, func(child syntax.Node) bool {
+					return walkRoots(child, false)
+				})
+			}
+			return false
+		case *syntax.CallExpr:
+			addRoot(calledTopLevelDef(n, defByBinding))
+			if !inDeferred && isDeferredCallbackCall(n) {
+				for _, arg := range n.Args {
+					syntax.Walk(arg, func(child syntax.Node) bool {
+						return walkRoots(child, true)
+					})
+				}
+				return false
+			}
+		case *syntax.Ident:
+			if !inDeferred {
+				addRoot(referencedTopLevelDef(n, defByBinding))
+			}
+		}
 		return true
-	})
+	}
+	for _, stmt := range f.Stmts {
+		syntax.Walk(stmt, func(n syntax.Node) bool {
+			return walkRoots(n, false)
+		})
+	}
 
-	// BFS over intra-file call graph.
+	// BFS over intra-file call/reference graph.
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
@@ -474,7 +577,11 @@ func calledTopLevelDef(n syntax.Node, defByBinding map[*syntax.Ident][]*syntax.D
 	if !ok {
 		return nil
 	}
-	b, ok := fn.Binding.(*resolve.Binding)
+	return referencedTopLevelDef(fn, defByBinding)
+}
+
+func referencedTopLevelDef(id *syntax.Ident, defByBinding map[*syntax.Ident][]*syntax.DefStmt) *syntax.Ident {
+	b, ok := id.Binding.(*resolve.Binding)
 	if !ok || b.Scope != resolve.Global || b.First == nil {
 		return nil
 	}
@@ -487,17 +594,20 @@ func calledTopLevelDef(n syntax.Node, defByBinding map[*syntax.Ident][]*syntax.D
 // checkDefFrozenMutations walks a non-init-reachable def body and reports
 // mutating method calls or subscript assignments targeting any binding in
 // mutableGlobals.
-func checkDefFrozenMutations(def *syntax.DefStmt, mutableGlobals map[*syntax.Ident]string) []Diagnostic {
+func checkDefFrozenMutations(def *syntax.DefStmt, mutableGlobals map[*syntax.Ident]string, sev Severity) []Diagnostic {
 	var diagnostics []Diagnostic
 	for _, stmt := range def.Body {
 		syntax.Walk(stmt, func(n syntax.Node) bool {
+			if isAssertFailsCall(n) {
+				return false
+			}
 			switch n := n.(type) {
 			case *syntax.CallExpr:
-				if d, ok := checkFrozenMethodCall(n, mutableGlobals); ok {
+				if d, ok := checkFrozenMethodCall(n, mutableGlobals, sev); ok {
 					diagnostics = append(diagnostics, d)
 				}
 			case *syntax.AssignStmt:
-				diagnostics = append(diagnostics, checkFrozenSubscriptAssign(n, mutableGlobals)...)
+				diagnostics = append(diagnostics, checkFrozenSubscriptAssign(n, mutableGlobals, sev)...)
 			}
 			return true
 		})
@@ -505,7 +615,7 @@ func checkDefFrozenMutations(def *syntax.DefStmt, mutableGlobals map[*syntax.Ide
 	return diagnostics
 }
 
-func checkFrozenMethodCall(call *syntax.CallExpr, mutableGlobals map[*syntax.Ident]string) (Diagnostic, bool) {
+func checkFrozenMethodCall(call *syntax.CallExpr, mutableGlobals map[*syntax.Ident]string, sev Severity) (Diagnostic, bool) {
 	dot, ok := unparen(call.Fn).(*syntax.DotExpr)
 	if !ok || !mutatingContainerMethods[dot.Name.Name] {
 		return Diagnostic{}, false
@@ -526,13 +636,13 @@ func checkFrozenMethodCall(call *syntax.CallExpr, mutableGlobals map[*syntax.Ide
 	return Diagnostic{
 		Pos:      start,
 		End:      end,
-		Severity: SeverityError,
+		Severity: sev,
 		Code:     "frozen-global-mutation",
 		Message:  fmt.Sprintf("cannot mutate frozen module-level %s %q via .%s() after module load", kind, recv.Name, dot.Name.Name),
 	}, true
 }
 
-func checkFrozenSubscriptAssign(assign *syntax.AssignStmt, mutableGlobals map[*syntax.Ident]string) []Diagnostic {
+func checkFrozenSubscriptAssign(assign *syntax.AssignStmt, mutableGlobals map[*syntax.Ident]string, sev Severity) []Diagnostic {
 	var diagnostics []Diagnostic
 	var checkLHS func(e syntax.Expr)
 	checkLHS = func(e syntax.Expr) {
@@ -562,7 +672,7 @@ func checkFrozenSubscriptAssign(assign *syntax.AssignStmt, mutableGlobals map[*s
 			diagnostics = append(diagnostics, Diagnostic{
 				Pos:      start,
 				End:      end,
-				Severity: SeverityError,
+				Severity: sev,
 				Code:     "frozen-global-mutation",
 				Message:  fmt.Sprintf("cannot mutate frozen module-level %s %q via subscript assignment after module load", kind, recv.Name),
 			})
