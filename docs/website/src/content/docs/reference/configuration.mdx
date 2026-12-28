@@ -431,7 +431,8 @@ These keys configure skylint when no `.skylint.json` is selected.
 
 `[lint.rules.NAME]` sets how one rule reports. Its only key is `severity`:
 `"error"`, `"warning"`, `"info"` or `"hint"`. It does not turn a rule on.
-Quote the name of a ban or requirement.
+Quote the name of a ban or requirement. A severity set here wins over the
+`severity` of that ban or requirement.
 
 ```toml
 [lint.rules.print]
