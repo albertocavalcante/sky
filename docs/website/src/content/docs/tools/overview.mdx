@@ -30,6 +30,8 @@ Download release binaries or build from a clone. See
     **skycov** - Coverage reporting
   </Card>
   <Card title="Development" icon="laptop">
+    **skydap** - Starlark DAP debugger
+
     **skyrepl** - Interactive REPL
 
     **skydoc** - Documentation generator
@@ -144,6 +146,18 @@ skyquery 'calls(rule, //...)'    # Find calls to rule
 
 ## Interactive
 
+### skydap
+
+Debug Adapter Protocol (DAP) server for step-debugging Starlark scripts, `skytest` suites, and Buck2 Starlark evaluation.
+
+```bash
+skydap                           # Start DAP server on stdio
+skydap --listen 127.0.0.1:4711   # Start DAP server on TCP
+skydap --attach-buck2            # Bridge buck2 starlark debug-attach
+```
+
+[Full documentation](/sky/tools/skydap/)
+
 ### skyrepl
 
 Interactive REPL for experimenting with Starlark code.
@@ -172,6 +186,7 @@ skyrepl
 | skydoc | Documentation | Markdown, JSON |
 | skyquery | Codebase queries | Name, location, JSON, count |
 | skyrepl | Interactive evaluation | Text |
+| [skydap](/sky/tools/skydap/) | Starlark debugger for editors | DAP |
 | [skyls](/sky/lsp/) | Language server for editors | LSP |
 
 ## CI Integration

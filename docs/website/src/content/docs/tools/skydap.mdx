@@ -1,0 +1,125 @@
+---
+title: skydap
+description: Starlark Debug Adapter Protocol (DAP) server
+---
+
+`skydap` provides interactive Starlark debugging over the Debug Adapter Protocol (DAP). It runs standalone over standard input and output, listens on TCP for remote or multi-editor sessions, and bridges `buck2 starlark debug-attach` for live Buck2 daemon debugging.
+
+## Quick Start
+
+Editors normally launch `skydap` directly over stdio (or via `sky dap`):
+
+```bash
+skydap --version
+sky dap --version
+skydap --listen 127.0.0.1:4711
+```
+
+## CLI Flags
+
+| Flag | Description | Default |
+| --- | --- | --- |
+| `--listen <addr>` | Listen on a TCP address instead of stdio (accepts one DAP session per run) | `""` (stdio) |
+| `--attach-buck2` | Bridge DAP traffic to `buck2 starlark debug-attach` | `false` |
+| `--buck2 <path>` | Override the `buck2` executable used with `--attach-buck2` | `buck2` on `PATH` |
+| `--buck2-cwd <dir>` | Working directory for `buck2 starlark debug-attach` | current directory |
+| `--version` | Print the version and exit | `false` |
+
+Extra arguments after `--` with `--attach-buck2` are forwarded directly to `buck2 starlark debug-attach`:
+
+```bash
+skydap --attach-buck2 -- --isolation-dir dev
+```
+
+## Supported DAP Capabilities
+
+Native `skydap` sessions execute Starlark using `starlark-go-x` with statement-level instrumentation:
+
+- **Breakpoints:** Line breakpoints with automatic statement snapping, conditional expressions, hit-count conditions (`==`, `>=`, `<=`, `>`, `<`, `%`), and interpolated logpoints (`{expr}` with `{{`/`}}` escapes).
+- **Function breakpoints:** Break once on entry to any function by exact name (`compute`) or basename-qualified form (`lib.bzl:compute`), including lazily `load()`ed modules, with optional `condition` and `hitCondition`.
+- **Assertion exception breakpoints (`mode: "test"`):** Enable the `assertion` exception filter to pause live on the failing Starlark frame before unwinding whenever an `assert.*` check fails (expected failures inside `assert.fails(...)` are suppressed).
+- **Stepping and inspection:** `continue`, `next` (step over), `stepIn`, `stepOut`, `pause`, `stackTrace` across `load()` boundaries (including package-relative `:file.bzl` loads), lazy paged `variables`, hover/watch/REPL `evaluate` (including closure-captured locals), `exceptionInfo`, and `loadedSources`.
+- **Debug Console meta-commands:** Prefix commands with `:sky` in the Debug Console (`:sky sources`, `:sky steps`, `:sky substitutePath [<from> <to> | -clear]`).
+- **Path mapping:** Bi-directional `substitutePath` rules for container or remote path translation.
+
+## Launch Configuration
+
+Use `mode: "run"` (default) to debug a Starlark script, or `mode: "test"` to run `skytest` functions (`setup`, `test_*`, `teardown`) with the `assert` module predeclared:
+
+```json
+{
+  "type": "sky-starlark",
+  "request": "launch",
+  "name": "Debug Current Starlark File",
+  "program": "${file}",
+  "cwd": "${workspaceFolder}",
+  "mode": "run",
+  "stopOnEntry": false,
+  "recursion": false
+}
+```
+
+To debug a single test function:
+
+```json
+{
+  "type": "sky-starlark",
+  "request": "launch",
+  "name": "Debug One Starlark Test",
+  "program": "${file}",
+  "cwd": "${workspaceFolder}",
+  "mode": "test",
+  "testName": "test_add"
+}
+```
+
+## Editor Setup
+
+### VS Code
+
+The [Sky - Starlark VS Code extension](https://github.com/albertocavalcante/sky/tree/main/editors/code) wires `skydap` automatically:
+
+- **Debug Current File:** Run **Sky - Starlark: Debug Current File** from the Command Palette.
+- **Test CodeLens:** Zero-argument `test_*` functions in `*_test.star` and `test_*.star` files display inline **Run Test** (`skytest`) and **Debug Test** (`skydap` `mode: "test"`) actions.
+- **Settings:** Configure machine-scoped binary paths with `sky-starlark.debugger.path`, `sky-starlark.test.path`, and `sky-starlark.buck2.path` in user settings.
+
+### Buck2 Attach
+
+Attach to a live Buck2 daemon through `skydap --attach-buck2`:
+
+```json
+{
+  "type": "sky-starlark",
+  "request": "attach",
+  "name": "Attach to Buck2 Starlark",
+  "backend": "buck2",
+  "cwd": "${workspaceFolder}"
+}
+```
+
+`skydap` forwards Buck2's DAP stream losslessly and surfaces Buck2 `stderr` diagnostics in the editor Debug Console. Note that Buck2 caches Starlark evaluation in DICE, so you may need to touch a `.bzl` file or restart the daemon to re-trigger a breakpoint.
+
+### Neovim (`nvim-dap`) and Other DAP Clients
+
+Because `skydap` speaks standard DAP over stdio and TCP, any DAP client can launch it directly:
+
+```lua
+local dap = require("dap")
+dap.adapters["sky-starlark"] = {
+  type = "executable",
+  command = "skydap",
+}
+dap.configurations.starlark = {
+  {
+    type = "sky-starlark",
+    request = "launch",
+    name = "Launch Starlark file",
+    program = "${file}",
+    cwd = "${workspaceFolder}",
+  },
+}
+```
+
+## Runtime Scope
+
+Native `skydap` executes Starlark in `starlark-go-x` with `skytest`'s `assert` module and standard `json`, `math`, `time`, and `struct` builtins. It is ideal for fast local script and unit-test debugging, including pure helper modules shared with Bazel, Tiltfile, or Copybara. For live build-graph host objects (`ctx`, `native.*`, `bxl`), attach to the host runtime (such as Buck2 via `--attach-buck2`).

@@ -15,6 +15,8 @@ require_example() {
   fi
 }
 require_example docs/website/src/content/docs/tools/sky.mdx 'sky ls'
+require_example docs/website/src/content/docs/tools/sky.mdx 'sky dap --version'
+require_example docs/website/src/content/docs/tools/skydap.mdx 'skydap --version'
 require_example docs/website/src/content/docs/lsp/index.mdx 'skyls --version'
 require_example docs/website/src/content/docs/tools/skytest.mdx 'skytest -r -watch -affected-only tests/'
 require_example docs/website/src/content/docs/tools/sky.mdx 'sky fmt file.star'
@@ -158,7 +160,12 @@ grep -Fq 'skyls' "$task_tmp/stdout"
 } >"$task_tmp/dap.in"
 expect_exit 0 sky dap <"$task_tmp/dap.in"
 grep -Fq '"supportsConditionalBreakpoints":true' "$task_tmp/stdout"
+grep -Fq '"supportsFunctionBreakpoints":true' "$task_tmp/stdout"
+grep -Fq '"supportsExceptionInfoRequest":true' "$task_tmp/stdout"
+grep -Fq '"supportsLoadedSourcesRequest":true' "$task_tmp/stdout"
 grep -Fq '"request_seq":2,"success":true,"command":"disconnect"' "$task_tmp/stdout"
+expect_exit 0 sky dap --version
+grep -Fq 'skydap' "$task_tmp/stdout"
 expect_exit 0 skydap --version
 grep -Fq 'skydap' "$task_tmp/stdout"
 
