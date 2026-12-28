@@ -897,6 +897,14 @@ func firstChildKind(n *syntax.GreenNode) syntax.Kind {
 	return syntax.KindUnknown
 }
 
+func opensBracket(token *syntax.Token) bool {
+	switch token.Text() {
+	case "(", "[", "{":
+		return true
+	}
+	return false
+}
+
 // mayKeepSorted reports whether src can have a list with "# keep sorted", which the
 // engines sort in all files of Bazel and Buck2.
 func mayKeepSorted[T string | []byte](src T) bool {
@@ -935,14 +943,19 @@ func keepSortedLists(file *syntax.GreenNode) map[*syntax.GreenNode]bool {
 	index(file)
 
 	// beforeHas reports whether leading trivia of node n (excluding any
-	// same-line suffix comment belonging to the preceding token) contains
-	// "# keep sorted".
+	// same-line suffix comment belonging to the preceding token, unless that
+	// is an opening bracket) contains "# keep sorted".
 	beforeHas := func(n *syntax.GreenNode) bool {
 		idx, ok := firstTok[n]
 		if !ok {
 			return false
 		}
 		leading := tokens[idx].LeadingTriviaSlice()
+		if idx > 0 && opensBracket(tokens[idx-1]) {
+			// Formatting moves a comment behind the bracket to its own line before n.
+			return slices.ContainsFunc(tokens[idx-1].TrailingTriviaSlice(), saysKeepSorted) ||
+				slices.ContainsFunc(leading, saysKeepSorted)
+		}
 		if idx > 0 {
 			if nl := slices.IndexFunc(leading, isNewline); nl >= 0 {
 				leading = leading[nl+1:]

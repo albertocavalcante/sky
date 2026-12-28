@@ -61,6 +61,27 @@ func TestKeepSortedAfterArgument(t *testing.T) {
 	}
 }
 
+// Formatting moves a comment behind an opening bracket to a line of its own. There it
+// also marks the first list inside, which both engines sort.
+func TestKeepSortedAfterBracket(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"f(a = [  # keep sorted\n    [\"b\", \"a\"], [\"d\", \"c\"],\n])\n", "f(a = [\n    # keep sorted\n    [\"a\", \"b\"],\n    [\"d\", \"c\"],\n])\n"},
+		{"f(  # keep sorted\n    a = [\"b\", \"a\"], b = [\"d\", \"c\"])\n", "f(\n    # keep sorted\n    a = [\"a\", \"b\"],\n    b = [\"d\", \"c\"],\n)\n"},
+		{"x = {  # keep sorted\n    \"k\": [\"b\", \"a\"], \"j\": [\"d\", \"c\"],\n}\n", "x = {\n    # keep sorted\n    \"k\": [\"a\", \"b\"],\n    \"j\": [\"d\", \"c\"],\n}\n"},
+		{"x = (  # keep sorted\n    [\"b\", \"a\"])\n", "x = (\n    # keep sorted\n    [\"a\", \"b\"]\n)\n"},
+	} {
+		for _, engine := range []formatter.Engine{formatter.Buildtools, formatter.CST} {
+			for range 30 { // the check of the output uses a random hash
+				out, err := checkIdempotent(t, engine, []byte(tc.src), filekind.KindBzl)
+				if err != nil || string(out) != tc.want {
+					t.Errorf("%s: got\n%s(%v)\nwant\n%s", engine.Name(), out, err, tc.want)
+					break
+				}
+			}
+		}
+	}
+}
+
 // The comment behind "c" moves in front of the parentheses. In build files, the default
 // engine removes them.
 func TestKeepSortedInFrontOfParentheses(t *testing.T) {

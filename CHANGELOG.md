@@ -52,6 +52,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **skyls** completes the variables and nested functions of the function you are
   in, and the variables of comprehensions.
+- **`skyfmt -engine=cst`** no longer refuses some files at random that have
+  `# keep sorted` right after an opening bracket.
 - **skyrepl:** a `load()` that failed works once you fix the file, without a
   restart. Ctrl-C at the prompt no longer cancels the next command.
 
