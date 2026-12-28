@@ -377,7 +377,9 @@ mix("tea", strength = 2)
 ```
 
 Signature help follows the same workspace load paths as Go to Definition,
-including mapped Buck2 cells. Edits to an open definition take precedence
+including mapped Buck2 cells. Both features can read a closed library
+whose name matches the `files` patterns of a dialect definition in its
+project. Edits to an open definition take precedence
 over its saved contents. Close without saving to use the disk version again.
 
 Sky looks for one top-level `def` in the loaded file. It skips unresolved

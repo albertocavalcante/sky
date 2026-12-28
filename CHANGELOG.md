@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **Go to Definition and signature help** find loaded symbols in closed
+  libraries whose filenames match a project dialect definition.
+
 - **Dialect detection** respects a change to `sky.toml` even when an
   earlier project search finishes after the editor reports the change.
 

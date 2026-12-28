@@ -73,7 +73,7 @@ func loadedDocument(workspace *WorkspaceIndex, source string, doc *Document) *Do
 		return nil
 	}
 	if doc == nil {
-		if !workspace.indexable(source) {
+		if !workspace.loadable(source) {
 			return nil
 		}
 		rel, err := filepath.Rel(roots[0], source)

@@ -69,6 +69,12 @@ func (p projectDialects) Classify(path string) (classifier.Classification, error
 	return p.stored(filepath.Dir(path)).Classify(path)
 }
 
+// IsSource applies the source patterns of the target file's project to
+// explicit loads, even when its dialect differs from the caller's.
+func (p projectDialects) IsSource(path string) bool {
+	return p.lookup(filepath.Dir(path)).value.IsSource(path)
+}
+
 // formatRule returns the engine and the kind that skyfmt uses for a document. Like
 // skyfmt, it returns an error if there is a table that was never valid.
 func (s *Server) formatRule(uri string) (formatter.Engine, filekind.Kind, error) {
