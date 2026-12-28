@@ -474,7 +474,12 @@ func TestJSONWithoutFilesIsAReport(t *testing.T) {
 				if err := json.Compact(&got, out.Bytes()); err != nil {
 					t.Fatalf("stdout %q: %v", out.String(), err)
 				}
-				if got.String() != want {
+				if tc.code == exitError {
+					var report jsonOutput
+					if err := json.Unmarshal(got.Bytes(), &report); err != nil || !report.Incomplete || len(report.InputErrors) != 1 || report.InputErrors[0].Path != missing || report.Files != 0 || report.Diagnostics == nil || report.Dialects == nil {
+						t.Errorf("missing input: %s (%v)", got.String(), err)
+					}
+				} else if got.String() != want {
 					t.Errorf("stdout %s, want %s", got.String(), want)
 				}
 			})
@@ -487,5 +492,53 @@ func TestJSONWithoutFilesIsAReport(t *testing.T) {
 				t.Errorf("exit %d, stdout %q, want exit %d and nothing", code, out.String(), tc.code)
 			}
 		})
+	}
+}
+
+func TestPartialCheckReportsInputFailures(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("SKY_CONFIG", "")
+	for _, tc := range []struct {
+		src              string
+		errors, warnings int
+	}{
+		{"x = 1\n", 0, 0},
+		{"def f():\n    unused = 1\n", 0, 1},
+		{"x = missing_name\n", 1, 0},
+	} {
+		if err := os.WriteFile("ok.star", []byte(tc.src), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, format := range []string{"text", "json", "sarif"} {
+			var out, stderr bytes.Buffer
+			args := []string{"--format=" + format, "a.star", "ok.star", "b.star"}
+			code := RunWithIO(t.Context(), args, nil, &out, &stderr)
+			if code != exitError || !strings.Contains(stderr.String(), "a.star") || !strings.Contains(stderr.String(), "b.star") {
+				t.Fatalf("%v: exit %d, stderr %q", args, code, stderr.String())
+			}
+			switch format {
+			case "text":
+				if !strings.Contains(out.String(), "Incomplete check: 1 file checked, 2 input failures") || strings.Contains(out.String(), "no issues found") {
+					t.Errorf("partial text: %q", out.String())
+				}
+			case "json":
+				var report struct {
+					Files, Errors, Warnings int
+					Incomplete              bool
+					Failures                []struct{ Path, Message string } `json:"input_errors"`
+				}
+				if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+					t.Fatal(err)
+				}
+				if !report.Incomplete || report.Files != 1 || report.Errors != tc.errors || report.Warnings != tc.warnings ||
+					len(report.Failures) != 2 || report.Failures[0].Path != "a.star" || report.Failures[1].Path != "b.star" || report.Failures[0].Message == "" {
+					t.Errorf("partial JSON: %s", out.String())
+				}
+			case "sarif":
+				if out.Len() != 0 {
+					t.Errorf("partial SARIF: %s", out.String())
+				}
+			}
+		}
 	}
 }
