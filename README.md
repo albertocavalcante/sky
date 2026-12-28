@@ -38,9 +38,8 @@ and put the programs on your `PATH`.
 - **One executable** (`sky-<os>-<arch>`) runs the same tools as subcommands.
   Use `sky check` for `skycheck`, `sky test` for `skytest` and `sky ci` for `sky-ci`.
   Run `sky help` for the [command list](https://albertocavalcante.github.io/sky/tools/sky/).
-- **Snapshots** include changes since
-  [v0.1.0-rc.2](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.2).
-  For the debugger and workspace checks, pick a recent successful [Snapshot run](https://github.com/albertocavalcante/sky/actions/workflows/release.yml)
+- **Snapshots** let you try features on `main`. If your release lacks the debugger
+  or workspace checks, pick a recent successful [Snapshot run](https://github.com/albertocavalcante/sky/actions/workflows/release.yml)
   and download the artifact for your platform. Verify its checksums before
   renaming the tools. For example, rename `skycheck-linux-amd64` to `skycheck`.
   To use the bundle, rename `sky_full-<os>-<arch>` to `sky` instead of installing
