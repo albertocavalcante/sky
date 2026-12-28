@@ -615,6 +615,15 @@ func (h programHasher) token(t *syntax.Token, isDocstring bool) (uint64, bool) {
 		if strings.ContainsAny(text[:quote], "rR") {
 			raw = "r"
 		}
+		// The argument-order guard compares values after formatting. The CST
+		// unquoter also normalizes CRLF and escaped line continuations, which
+		// buildtools may rewrite while formatting a non-raw string.
+		if h.argumentOrder && raw == "" {
+			if value, ok := syntax.Unquote(text); ok {
+				text = value
+				break
+			}
+		}
 		if value, _, err := build.Unquote(raw + text[quote:]); err == nil {
 			text = value
 		}

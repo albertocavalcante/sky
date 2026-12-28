@@ -180,8 +180,8 @@ func bindsTighterThanNot(op syntax.Token) bool {
 }
 
 // verifyCallArgumentOrder checks that formatting a non-build file did not
-// reorder positional arguments among themselves or keyword arguments among
-// themselves. Starlark evaluates arguments left to right, so reordering
+// reorder positional and starred arguments among themselves or keyword
+// arguments among themselves. Starlark evaluates arguments left to right, so reordering
 // arguments can change runtime behavior when arguments invoke functions.
 // Moving *args relative to keyword arguments (buildifier's reorderarguments
 // rewrite) is permitted.
@@ -224,7 +224,7 @@ func callArgumentOrders(root *cstsyntax.GreenNode, seed maphash.Seed) []callArgO
 				switch kind {
 				case "kw":
 					order.kw = append(order.kw, key)
-				case "pos":
+				case "pos", "star":
 					order.pos = append(order.pos, hasher.node(node, elsewhere))
 				}
 			}

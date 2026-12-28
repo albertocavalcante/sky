@@ -87,6 +87,27 @@ func TestCheckedOutputRejectsReorderedArgs(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "positional and star reorder rejected",
+			src:     "f(1, *xs)\n",
+			out:     "f(*xs, 1)\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "star arguments reorder rejected",
+			src:     "f(*xs, *ys)\n",
+			out:     "f(*ys, *xs)\n",
+			kind:    filekind.KindBzl,
+			wantErr: true,
+		},
+		{
+			name:    "keyword and star movement accepted",
+			src:     "f(k = 1, *xs)\n",
+			out:     "f(*xs, k = 1)\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
 			name:    "nested calls follow moved star argument",
 			src:     "f(k = g(1, 2), *h(3, 4))\n",
 			out:     "f(*h(3, 4), k = g(1, 2))\n",
@@ -111,6 +132,13 @@ func TestCheckedOutputRejectsReorderedArgs(t *testing.T) {
 			name:    "marked positional list sorting accepted",
 			src:     "f([  # keep sorted\n    \"b\", \"a\"], 1)\n",
 			out:     "f([  # keep sorted\n    \"a\", \"b\"], 1)\n",
+			kind:    filekind.KindBzl,
+			wantErr: false,
+		},
+		{
+			name:    "starred nested string normalization accepted",
+			src:     "f(*g(x = '''x\r\n  y\\\r\n\tz'''), **xs)\n",
+			out:     "f(*g(x = \"\"\"x\r\n  y\\\n\\tz\"\"\"), **xs)\n",
 			kind:    filekind.KindBzl,
 			wantErr: false,
 		},
@@ -167,5 +195,16 @@ func TestCheckedOutputRejectsReorderedArgs(t *testing.T) {
 				t.Fatalf("checkedOutput unexpected err: %v", err)
 			}
 		})
+	}
+}
+
+func TestStarArgumentParserAcceptance(t *testing.T) {
+	for _, src := range []string{
+		"f(1, *xs)\n", "f(*xs, 1)\n", "f(*xs, *ys)\n", "f(*ys, *xs)\n",
+	} {
+		_, err := parse([]byte(src), "a.bzl", filekind.KindBzl)
+		if err != nil {
+			t.Errorf("buildtools parser rejected %q: %v", src, err)
+		}
 	}
 }
