@@ -27,9 +27,10 @@ func (Provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 	var ok bool
 	switch dialect {
 	case "starlark":
-		return builtins.Environment{}, true
+		return builtins.Environment{StandardRange: kind == filekind.KindStarlark}, true
 	case "bazel":
 		env, ok = bazelEnvironments[kind]
+		env.StandardRange = kind == filekind.KindBzl || kind == filekind.KindBUILD
 		env.Names = slices.Concat(env.Names, bazelNativeRules[kind])
 		if kind == filekind.KindWORKSPACE {
 			// WORKSPACE files could call every native rule.

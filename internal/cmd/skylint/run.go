@@ -17,9 +17,10 @@ import (
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
-	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
+	"github.com/albertocavalcante/sky/internal/starlark/linter/lintrules"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/sarifreport"
 	"github.com/albertocavalcante/sky/internal/version"
 )
@@ -59,7 +60,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	fs := flag.NewFlagSet("skylint", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&enableFlag, "enable", "", "enable rules (comma-separated, supports 'all' and categories)")
+	fs.StringVar(&enableFlag, "enable", "", "enable comma-separated rules or categories ('all' skips cartesian-expansion)")
 	fs.StringVar(&disableFlag, "disable", "", "disable rules (comma-separated, supports patterns like 'native-*')")
 	fs.StringVar(&formatFlag, "format", "text", "output format: text, rich, compact, json, github, sarif")
 	var richOptions diagnostic.Options
@@ -95,7 +96,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(stderr, "Examples:")
 		cli.Writeln(stderr, "  skylint BUILD.bazel              # Lint a single file")
 		cli.Writeln(stderr, "  skylint ./...                    # Lint all files recursively")
-		cli.Writeln(stderr, "  skylint --enable=all .           # Enable all rules")
+		cli.Writeln(stderr, "  skylint --enable=all .           # Include opt-in Buildtools rules")
 		cli.Writeln(stderr, "  skylint --disable=native-* .     # Disable native-* rules")
 		cli.Writeln(stderr, "  skylint --fix .                  # Fix issues automatically")
 		cli.Writeln(stderr, "  skylint --fix --diff .           # Preview fixes as diff")
@@ -127,7 +128,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Create registry and register all buildtools rules
 	registry := linter.NewRegistry()
-	if err := registry.Register(buildtools.AllRules()...); err != nil {
+	if err := registry.Register(lintrules.All(predeclared.Provider{})...); err != nil {
 		cli.Writef(stderr, "skylint: failed to register rules: %v\n", err)
 		return exitError
 	}

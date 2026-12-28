@@ -62,7 +62,7 @@ func (r *Registry) Register(rules ...*Rule) error {
 		r.rules[rule.Name] = rule
 
 		// The zero value preserves the default-enabled behavior for custom rules.
-		r.enabled[rule.Name] = !rule.DisabledByDefault
+		r.enabled[rule.Name] = !rule.DisabledByDefault && !rule.ExactEnable
 
 		// Add to category index
 		if rule.Category != "" {
@@ -110,6 +110,9 @@ func (r *Registry) setEnabled(enabled bool, names []string) error {
 			continue
 		}
 		for _, ruleName := range matched {
+			if enabled && r.rules[ruleName].ExactEnable && (name != ruleName || name == "all") {
+				continue
+			}
 			r.enabled[ruleName] = enabled
 		}
 	}

@@ -9,6 +9,11 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
+### Added
+
+- **skylint and skyls** can warn when a list comprehension visits more than
+  one million pairs. Enable `cartesian-expansion` by name to see the count.
+
 ### Fixed
 
 - **sky check** marks partial checks as incomplete and lists input failures in JSON.

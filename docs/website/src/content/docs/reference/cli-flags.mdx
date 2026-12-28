@@ -238,7 +238,7 @@ Flags:
   -disable string
         disable rules (comma-separated, supports patterns like 'native-*')
   -enable string
-        enable rules (comma-separated, supports 'all' and categories)
+        enable comma-separated rules or categories ('all' skips cartesian-expansion)
   -exclude string
         comma-separated directory names to skip during recursive discovery
   -explain string
@@ -267,7 +267,7 @@ Flags:
 Examples:
   skylint BUILD.bazel              # Lint a single file
   skylint ./...                    # Lint all files recursively
-  skylint --enable=all .           # Enable all rules
+  skylint --enable=all .           # Include opt-in Buildtools rules
   skylint --disable=native-* .     # Disable native-* rules
   skylint --fix .                  # Fix issues automatically
   skylint --fix --diff .           # Preview fixes as diff

@@ -27,7 +27,7 @@ skylint BUILD.bazel
 # Lint all files recursively (also `dir/...`; the path must be a directory)
 skylint ./...
 
-# Enable all rules
+# Enable all rules except those that require an exact name
 skylint --enable=all .
 
 # Auto-fix issues
@@ -50,7 +50,7 @@ skylint --format=sarif --sarif-root=. src/ > findings.sarif
 
 | Flag | Description |
 |------|-------------|
-| `--enable` | Rules or categories to enable, comma-separated; `all` enables every rule |
+| `--enable` | Rules or categories to enable, comma-separated; `all` skips rules that require an exact name |
 | `--disable` | Rules to disable, comma-separated; patterns such as `native-*` work |
 | `--fix` | Fix findings that have a safe automatic fix |
 | `--diff` | With `--fix`, show the changes without writing them |
@@ -187,9 +187,32 @@ target. Avoid `..` after a symlink in input paths.
 
 The rules are the
 [buildtools warnings](https://github.com/bazel-contrib/buildtools/blob/main/WARNINGS.md)
-and `integer-division`. The [lint rule reference](/sky/reference/lint-rules/) lists
+plus `integer-division` and `cartesian-expansion`. The [lint rule reference](/sky/reference/lint-rules/) lists
 every rule. `skylint --list-rules` prints the same list, and
 `skylint --explain=<rule>` describes one.
+
+### Count pairs in a list comprehension
+
+In a trusted project, run `skylint --enable=cartesian-expansion pairs.star`.
+To enable the same warning in your editor, add `cartesian-expansion` to
+`[lint].enable` in `sky.toml`. It requires the exact rule name. Enabling
+`all`, a category or a wildcard leaves this rule unchanged.
+
+```starlark
+pairs = [(x, y) for x in range(1001) for y in range(1000) if x == y]
+```
+
+The result has 1,000 pairs, but the filter checks 1,001,000 candidates.
+Sky warns above one million candidates per complete evaluation. It counts
+pairs from the source without running the comprehension. The count gives
+no guarantee about elapsed time or memory.
+
+The rule covers plain `.star` files and Bazel BUILD and `.bzl` files. It
+requires two consecutive loops with simple targets, each calling the core
+`range` with one decimal integer literal of up to nine digits. It skips
+files with a shebang, shadowed functions, uncertain dialects and filters
+between the loops.
+One final filter is allowed.
 
 ### Categories
 
@@ -204,6 +227,7 @@ every rule. `skylint --list-rules` prints the same list, and
 | `bazel-api` | Deprecated and costly uses of Bazel APIs |
 | `native-rules` | Native rules that need a `load` |
 | `compatibility` | Differences between Python and Starlark |
+| `performance` | Candidate pairs in a list comprehension (enable the rule by name) |
 | `control-flow` | Return value problems |
 
 ### Correctness Rules

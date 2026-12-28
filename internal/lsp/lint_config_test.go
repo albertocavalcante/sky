@@ -313,7 +313,7 @@ func TestLintConfigLoadBlocksOnlyItsFile(t *testing.T) {
 	base := t.TempDir()
 	createTestFile(t, base, "slow/.skylint.json", `{"disable": ["load"]}`)
 	createTestFile(t, base, "fast/.skylint.json", `{"disable": ["load"]}`)
-	d := newLintDrivers(nil)
+	d := newLintDrivers(nil, nil)
 	started, release := make(chan struct{}), make(chan struct{})
 	read := d.read
 	d.read = func(source lintconfig.Source) (*linter.Config, error) {
@@ -345,4 +345,52 @@ func TestLintConfigLoadBlocksOnlyItsFile(t *testing.T) {
 	close(release)
 	slow.Wait()
 	<-done
+}
+
+// A leading BOM and a non-BMP character put the start of the expression
+// at different byte, rune and UTF-16 offsets.
+func TestCartesianExpansionInEditorAndCommand(t *testing.T) {
+	const src = "\ufeffpairs = (\"🚀\", [(x,y) for x in range(1001) for y in range(1000)])\n"
+	const rule = "cartesian-expansion"
+	for _, tc := range []struct{ name, config string }{
+		{"sky.toml", "[lint]\ndisable = [\"all\"]\nenable = [\"cartesian-expansion\"]\n"},
+		{".skylint.json", `{"disable":["all"],"enable":["cartesian-expansion"]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("SKY_CONFIG", "")
+			t.Chdir(dir)
+			createTestFile(t, dir, tc.name, tc.config)
+			createTestFile(t, dir, "demo.star", src)
+			var stdout, stderr bytes.Buffer
+			code := skylint.RunWithIO(t.Context(), []string{"--format=json", "demo.star"}, nil, &stdout, &stderr)
+			var report struct {
+				Files []struct {
+					Findings []struct {
+						Rule, Message, Severity string
+						Line, Column            int
+						EndColumn               int `json:"end_column"`
+					}
+				}
+			}
+			if err := json.Unmarshal(stdout.Bytes(), &report); err != nil || code != 2 || len(report.Files) != 1 || len(report.Files[0].Findings) != 1 {
+				t.Fatalf("exit %d, %v: %s%s", code, err, stdout.String(), stderr.String())
+			}
+			f := report.Files[0].Findings[0]
+			if f.Rule != rule || f.Severity != "warning" || f.Line != 1 || f.Column != 16 || f.EndColumn != 65 || !strings.Contains(f.Message, "1001 × 1000 = 1001000") {
+				t.Fatalf("unexpected finding: %+v", f)
+			}
+			s, _ := projectServer(t)
+			uri := pathToURI(filepath.Join(dir, "demo.star"))
+			var got []protocol.Diagnostic
+			for _, d := range s.computeDiagnostics(t.Context(), uri, src) {
+				if d.Source == "skylint" {
+					got = append(got, d)
+				}
+			}
+			if len(got) != 1 || got[0].Code.Value != rule || got[0].Message != f.Message || got[0].Range.Start.Character != 16 || got[0].Range.End.Character != 65 {
+				t.Fatalf("editor diagnostics: %+v", got)
+			}
+		})
+	}
 }

@@ -125,8 +125,12 @@ func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, pro
 	if logger == nil {
 		logger = log.Default()
 	}
+	lintHost, _ := provider.(builtins.EnvironmentProvider)
 	lintClassifier := classifier.ClassifierFunc(func(path string) (classifier.Classification, error) {
-		return classify(cls, path), nil
+		if cls != nil {
+			return cls.Classify(path)
+		}
+		return classify(nil, path), nil
 	})
 
 	s := &Server{
@@ -134,7 +138,7 @@ func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, pro
 		diagnosticJobs:  make(map[string]*diagnosticJob),
 		diagnosticSlots: make(chan struct{}, 2),
 		diagnosticDelay: 100 * time.Millisecond,
-		lintDrivers:     newLintDrivers(lintClassifier),
+		lintDrivers:     newLintDrivers(lintClassifier, lintHost),
 		builtins:        provider,
 		classifier:      cls,
 		onExit:          onExit,

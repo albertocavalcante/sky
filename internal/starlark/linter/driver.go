@@ -141,7 +141,7 @@ func (d *Driver) RunContentInWorkspaceContext(ctx context.Context, path string, 
 func (d *Driver) classify(path string) classifier.Classification {
 	class, err := d.classifier.Classify(path)
 	if err != nil {
-		return classifier.Classification{FileKind: filekind.KindStarlark, Dialect: "starlark"}
+		return classifier.Classification{FileKind: filekind.KindStarlark, Dialect: "starlark", Unsure: true}
 	}
 	return class
 }

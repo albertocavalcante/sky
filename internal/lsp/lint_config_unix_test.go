@@ -60,7 +60,7 @@ func TestLintConfigRefusesFIFO(t *testing.T) {
 		if err := syscall.Mkfifo(path, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		d := newLintDrivers(nil)
+		d := newLintDrivers(nil, nil)
 		problem := make(chan string, 1)
 		go func() {
 			_, p := d.forDir(base)
