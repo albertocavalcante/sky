@@ -454,3 +454,23 @@ r = rule(
 		}
 	}
 }
+
+func TestSARIFDuplicateDictKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dup.bzl")
+	if err := os.WriteFile(path, []byte("d = {\"a\": 1, \"a\": 2}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--format=sarif", "--sarif-root=" + filepath.Dir(path), path}, nil, &out, &stderr); code != exitError {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	for _, want := range []string{`"ruleId": "duplicate-dict-key"`, `"id": "duplicate-dict-key"`} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("SARIF report lacks %s:\n%s", want, out.String())
+		}
+	}
+	got := parseSARIF(t, out.Bytes())
+	if !slices.Contains(got.results, "dup.bzl:1:14 duplicate-dict-key") {
+		t.Errorf("results = %v, want dup.bzl:1:14 duplicate-dict-key", got.results)
+	}
+}

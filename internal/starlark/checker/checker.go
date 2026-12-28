@@ -429,6 +429,7 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 		diagnostics = append(diagnostics, duplicateLoadNames(f)...)
 	}
 
+	diagnostics = append(diagnostics, c.duplicateDictKeys(f)...)
 	diagnostics = append(diagnostics, c.unknownMembers(f)...)
 	diagnostics = append(diagnostics, c.checkBazelContracts(f)...)
 	diagnostics = append(diagnostics, c.checkFormatStrings(f)...)

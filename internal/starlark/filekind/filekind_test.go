@@ -169,8 +169,12 @@ func TestIsStarlarkFile(t *testing.T) {
 
 		// Extension-based matches
 		{"rules.bzl", true},
+		{"tmpl.bzl", true},
+		{"template.bzl", true},
+		{"expand_template.bzl", true},
 		{"defs.bxl", true},
 		{"main.star", true},
+		{"template.star", true},
 		{"config.starlark", true},
 		{"config.sky", true},
 		{"types.skyi", true},
@@ -180,6 +184,16 @@ func TestIsStarlarkFile(t *testing.T) {
 		{"config.pconf", true},
 		{"include.pinc", true},
 		{"mutable.mpconf", true},
+
+		// Bazel/Starlark template files excluded from automatic discovery
+		{"value.tmpl.bzl", false},
+		{"empty.template.bzl", false},
+		{"defs.bzl.tpl", false},
+		{"config.tmpl.star", false},
+		{"config.template.star", false},
+		{"BUILD.tmpl", false},
+		{"BUILD.template", false},
+		{"BUILD.tpl", false},
 
 		// Non-Starlark files
 		{"main.go", false},
@@ -236,6 +250,9 @@ func TestFromFilename(t *testing.T) {
 		{"MODULE.bazel", KindMODULE},
 		{"deps.MODULE.bazel", KindMODULE},
 		{"rules.bzl", KindBzl},
+		{"value.tmpl.bzl", KindBzl},
+		{"empty.template.bzl", KindBzl},
+		{"config.tmpl.star", KindStarlark},
 		{"defs.scl", KindScl},
 		{"REPO.bazel", KindREPO},
 		{"VENDOR.bazel", KindVENDOR},
@@ -255,8 +272,41 @@ func TestFromFilename(t *testing.T) {
 			if got := FromFilename(tt.name); got != tt.want {
 				t.Errorf("FromFilename(%q) = %q, want %q", tt.name, got, tt.want)
 			}
-			if got, want := IsStarlarkFile(tt.name), tt.want != KindUnknown; got != want {
-				t.Errorf("IsStarlarkFile(%q) = %v, want %v (must agree with FromFilename)", tt.name, got, want)
+			if got, want := IsStarlarkFile(tt.name), tt.want != KindUnknown && !IsTemplateFile(tt.name); got != want {
+				t.Errorf("IsStarlarkFile(%q) = %v, want %v (must agree with FromFilename excluding templates)", tt.name, got, want)
+			}
+		})
+	}
+}
+
+func TestIsTemplateFile(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"value.tmpl.bzl", true},
+		{"pkg/sub/value.tmpl.bzl", true},
+		{"empty.template.bzl", true},
+		{"defs.bzl.tpl", true},
+		{"config.tmpl.star", true},
+		{"config.template.star", true},
+		{"BUILD.tmpl", true},
+		{"pkg/BUILD.template", true},
+		{"BUILD.tpl", true},
+
+		{"defs.bzl", false},
+		{"tmpl.bzl", false},
+		{"template.bzl", false},
+		{"expand_template.bzl", false},
+		{"config.star", false},
+		{"template.star", false},
+		{"BUILD", false},
+		{"BUILD.bazel", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsTemplateFile(tt.name); got != tt.want {
+				t.Errorf("IsTemplateFile(%q) = %v, want %v", tt.name, got, tt.want)
 			}
 		})
 	}

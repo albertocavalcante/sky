@@ -122,7 +122,11 @@ type Discoverer interface {
 }
 
 // IsSource asks cls, if it is a Discoverer, and otherwise package filekind.
+// Template files are always excluded from automatic directory discovery.
 func IsSource(cls Classifier, path string) bool {
+	if filekind.IsTemplateFile(path) {
+		return false
+	}
 	if d, ok := cls.(Discoverer); ok {
 		return d.IsSource(path)
 	}
