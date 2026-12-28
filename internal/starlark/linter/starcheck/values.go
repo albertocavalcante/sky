@@ -72,19 +72,20 @@ func fileValue(p *linter.Pass, relativePath string) *node {
 		// True when the dialect is a guess.
 		"dialect_unsure": starlark.Bool(p.DialectUnsure),
 		"calls": starlark.NewBuiltin("calls", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-			var given starlark.Value
-			if err := starlark.UnpackArgs(b.Name(), args, kwargs, "pattern?", &given); err != nil {
+			var pattern string
+			if err := starlark.UnpackArgs(b.Name(), args, kwargs, "pattern?", &pattern); err != nil {
 				return nil, err
 			}
-			pattern, _ := starlark.AsString(given)
-			if _, err := path.Match(pattern, ""); err != nil || given != nil && pattern == "" {
-				return nil, fmt.Errorf("calls: bad pattern %s", given)
+			// An empty pattern is not the same as none.
+			all := len(args)+len(kwargs) == 0
+			if _, err := path.Match(pattern, ""); err != nil || !all && pattern == "" {
+				return nil, fmt.Errorf("calls: bad pattern %q", pattern)
 			}
 			found := syntax()
 			var out []starlark.Value
 			for i, call := range found.calls {
 				// Only calls(), without a pattern, has the calls of no name.
-				if matched, _ := path.Match(pattern, found.names[i]); given == nil || matched && found.names[i] != "" {
+				if matched, _ := path.Match(pattern, found.names[i]); all || matched && found.names[i] != "" {
 					out = append(out, call)
 				}
 			}

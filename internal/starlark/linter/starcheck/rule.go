@@ -78,13 +78,15 @@ func rule(root string, check Check, function *starlark.Function, options Options
 // oneLine is text without line breaks or other control characters, which a
 // terminal would obey.
 func oneLine(text string) string {
-	text = strings.Join(strings.Fields(text), " ")
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+	// First the controls that are not space, so that none is left between
+	// spaces, or in a text that is otherwise empty.
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && !unicode.IsSpace(r) {
 			return -1
 		}
 		return r
 	}, text)
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // relative is the path below root with slashes, or the path itself for a file

@@ -105,6 +105,8 @@ func TestCheckFailures(t *testing.T) {
 		"target":        {"def f(ctx, file):\n    ctx.report(ctx, \"x\")\n", "cannot report"},
 		"flood":         {"def f(ctx, file):\n    for i in range(2000):\n        ctx.report(file, \"x\")\n", "more than"},
 		"pattern":       {"def f(ctx, file):\n    file.calls(\"[\")\n", "bad pattern"},
+		"pattern type":  {"def f(ctx, file):\n    file.calls(1)\n", "want string"},
+		"blank message": {"def f(ctx, file):\n    ctx.report(file, \"\\x1b \\x00\\n\")\n", "empty"},
 		"empty pattern": {"def f(ctx, file):\n    file.calls(\"\")\n", "bad pattern"},
 		"no function":   {"def g(ctx, file):\n    pass\n", "no function"},
 		"parameters":    {"def f(file):\n    pass\n", "must take"},
