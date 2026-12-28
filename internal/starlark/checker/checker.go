@@ -271,8 +271,12 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 		cursor := sourceCursor{rest: src, line: 1, col: 1}
 		for i := range diagnostics {
 			d := &diagnostics[i]
-			if d.Suggestion != nil && !cursor.matches(d.Pos, d.End, d.Suggestion.Expected) {
-				d.Suggestion = nil
+			if s := d.Suggestion; s != nil {
+				if cursor.matches(d.Pos, d.End, s.Expected) {
+					d.Message += " (did you mean " + s.Replacement + "?)"
+				} else {
+					d.Suggestion = nil
+				}
 			}
 		}
 	}()
@@ -452,7 +456,6 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 			ignored := c.ignoredNames(annotated.Types)
 			var hints hints
 			var candidates []string // computed once, on the first unbound name
-			var binders map[string]string
 			for _, e := range errList {
 				if rejectedLoads[e.Pos] {
 					continue // the enclosing statement is already reported
@@ -475,14 +478,15 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 					d.Code = "undefined"
 					d.End = u.end
 					if candidates == nil {
-						candidates, binders = c.knownNames(f)
+						candidates = c.knownNames(f)
 					}
 					d.Message = "undefined: " + u.name
-					if hint := hints.nearest(u.name, candidates, resolverHint(e.Msg, u.name)); hint != "" {
-						d.Message += " (did you mean " + hint + "?)"
-						if replacement, ok := binders[hint]; ok {
-							d.Suggestion = &Suggestion{Expected: u.name, Replacement: replacement, Applicability: "review"}
-						}
+					local := resolverHint(e.Msg, u.name)
+					if local != "" && !u.scope.contains(local) {
+						local = ""
+					}
+					if hint := hints.nearest(u.name, candidates, local); hint != "" {
+						d.Suggestion = &Suggestion{Expected: u.name, Replacement: hint, Applicability: "review"}
 					}
 					if c.mayBeHostName(u) {
 						d.Severity = SeverityWarning
@@ -622,26 +626,91 @@ func duplicateLoadNames(f *syntax.File) []Diagnostic {
 
 // unboundUse is a use of a name the resolver could not bind.
 type unboundUse struct {
+	scope  *nameScope
 	name   string
 	end    syntax.Position
 	called bool // the use is a callee evaluated outside a function body
 }
 
-// unboundNames maps the position of each identifier the resolver could not
-// bind to that use. Other resolver errors can share such a position, for
-// example "positional argument may not follow named" at f(a = 1, unknown).
+// Resolver hints can include cached failed lookups. Check the suggested
+// local against declarations in the use's lexical scopes, never a sibling's.
+type nameScope struct {
+	parent *nameScope
+	names  map[string]bool
+}
+
+func (s *nameScope) contains(name string) bool {
+	for ; s != nil; s = s.parent {
+		if s.names[name] {
+			return true
+		}
+	}
+	return false
+}
+
+// unboundNames indexes unresolved uses and their scopes in one walk.
+// Retaining the scope also sees declarations later in the same block.
 func unboundNames(f *syntax.File) map[syntax.Position]unboundUse {
 	callees := topLevelCallees(f)
 	uses := make(map[syntax.Position]unboundUse)
-	syntax.Walk(f, func(n syntax.Node) bool {
-		if id, ok := n.(*syntax.Ident); ok {
-			if b, ok := id.Binding.(*resolve.Binding); ok && b.Scope == resolve.Undefined {
-				_, end := id.Span()
-				uses[id.NamePos] = unboundUse{name: id.Name, end: end, called: callees[id]}
+	var walk func(*nameScope, syntax.Node)
+	function := func(outer *nameScope, params []syntax.Expr) *nameScope {
+		body := &nameScope{parent: outer}
+		for _, param := range params {
+			if p, ok := param.(*syntax.BinaryExpr); ok {
+				walk(outer, p.Y) // defaults run before entering the function
+				param = p.X
 			}
+			walk(body, param)
 		}
-		return true
-	})
+		return body
+	}
+	walk = func(scope *nameScope, node syntax.Node) {
+		syntax.Walk(node, func(n syntax.Node) bool {
+			switch n := n.(type) {
+			case *syntax.DefStmt:
+				walk(scope, n.Name)
+				body := function(scope, n.Params)
+				if n.ReturnType != nil {
+					walk(scope, n.ReturnType)
+				}
+				for _, stmt := range n.Body {
+					walk(body, stmt)
+				}
+				return false
+			case *syntax.LambdaExpr:
+				walk(function(scope, n.Params), n.Body)
+				return false
+			case *syntax.Comprehension:
+				// Only the first iterable belongs to the enclosing scope.
+				first := n.Clauses[0].(*syntax.ForClause)
+				walk(scope, first.X)
+				inner := &nameScope{parent: scope}
+				walk(inner, first.Vars)
+				for _, clause := range n.Clauses[1:] {
+					walk(inner, clause)
+				}
+				walk(inner, n.Body)
+				return false
+			case *syntax.Ident:
+				b, ok := n.Binding.(*resolve.Binding)
+				if !ok {
+					break
+				}
+				if b.Scope == resolve.Undefined {
+					_, end := n.Span()
+					uses[n.NamePos] = unboundUse{scope: scope, name: n.Name, end: end, called: callees[n]}
+				} else if b.First == n && (b.Scope == resolve.Local || b.Scope == resolve.Cell) {
+					if scope.names == nil {
+						scope.names = make(map[string]bool)
+					}
+					scope.names[n.Name] = true
+				}
+			}
+			return true
+		})
+	}
+	walk(&nameScope{}, f)
 	return uses
 }
 
@@ -700,33 +769,22 @@ func (c *Checker) mayBeHostName(u unboundUse) bool {
 
 // knownNames returns the sorted names a misspelt name may have meant: the
 // predeclared and universal names and the file's globals.
-func (c *Checker) knownNames(f *syntax.File) ([]string, map[string]string) {
+func (c *Checker) knownNames(f *syntax.File) []string {
 	seen := make(map[string]bool, len(c.opts.Predeclared)+len(c.opts.Universal))
-	binders := make(map[string]string)
-	for name := range c.opts.Predeclared {
-		seen[name] = true
-		binders[name] = name
-	}
-	for name := range c.opts.Universal {
-		seen[name] = true
-		binders[name] = name
-	}
-	syntax.Walk(f, func(n syntax.Node) bool {
-		if id, ok := n.(*syntax.Ident); ok {
-			if b, ok := id.Binding.(*resolve.Binding); ok && b.Scope != resolve.Undefined {
-				binders[id.Name] = id.Name
-				if b.Scope == resolve.Global {
-					seen[id.Name] = true
-				}
+	for _, names := range []map[string]bool{c.opts.Predeclared, c.opts.Universal} {
+		for name, enabled := range names {
+			if enabled {
+				seen[name] = true
 			}
 		}
-		return true
-	})
-	return slices.Sorted(maps.Keys(seen)), binders
+	}
+	for _, b := range f.Module.(*resolve.Module).Globals {
+		seen[b.First.Name] = true
+	}
+	return slices.Sorted(maps.Keys(seen))
 }
 
-// resolverHint returns the resolver's own suggestion, which knows the local names in
-// scope, or "".
+// resolverHint extracts an unverified candidate from an undefined-name error.
 func resolverHint(msg, name string) string {
 	rest, _ := strings.CutPrefix(msg, "undefined: "+name)
 	hint, ok := strings.CutPrefix(rest, " (did you mean ")

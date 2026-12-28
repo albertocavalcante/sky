@@ -56,6 +56,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skycheck and skyls** spend less time suggesting corrections in large files
   with many undefined names.
 
+- **sky check** no longer suggests an undefined name as a spelling
+  correction, even if a different function defines it.
+
 - **sky check** marks partial checks as incomplete and lists input failures in JSON.
 
 - **VS Code debugging** no longer logs an adapter read error after a normal session ends.
