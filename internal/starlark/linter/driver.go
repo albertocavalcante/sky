@@ -230,12 +230,21 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 		}
 		return rootHandle
 	})
+	files := &workspaceFiles{open: openRoot}
+	var fileState func(string) FileState
+	if hasChangeTime {
+		fileState = files.state
+	}
 	defer func() {
+		files.close()
 		if rootHandle != nil {
 			_ = rootHandle.Close()
 		}
 	}()
-	readFile := workspaceReader(openRoot)
+	readFile := func(name string) ([]byte, error) {
+		data, _, err := files.read(name)
+		return data, err
+	}
 
 	// Parse suppression comments
 	suppressionParser := NewSuppressionParserForFile(content, file)
@@ -274,10 +283,12 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 
 			DialectUnsure: classification.Unsure,
 
-			Content:  content,
-			ReadFile: readFile,
-			ReadRoot: readRoot,
-			Config:   config,
+			Content:   content,
+			ReadFile:  readFile,
+			ReadState: files.read,
+			FileState: fileState,
+			ReadRoot:  readRoot,
+			Config:    config,
 
 			LoadCacheBytes: op.loadCacheBytes,
 			Report: func(f Finding) {

@@ -1,13 +1,8 @@
 package linter
 
 import (
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"syscall"
-
-	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
 // workspaceLocator caches exact directory lookups for one lint operation. Files
@@ -188,44 +183,4 @@ func (l *workspaceLocator) rootAbove(dir string) string {
 	}
 	l.roots[dir] = root
 	return root
-}
-
-// workspaceReader opens only regular files below root, limits source size and
-// prevents symlinks from escaping the root. A nil root disables disk reads. The
-// root is opened for the first read, because most files need none.
-func workspaceReader(open func() *os.Root) func(string) ([]byte, error) {
-	return func(name string) ([]byte, error) {
-		name = filepath.FromSlash(name)
-		if !filepath.IsLocal(name) || name == "." {
-			return nil, os.ErrPermission
-		}
-		root := open()
-		if root == nil {
-			return nil, os.ErrPermission
-		}
-		f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = f.Close() }()
-		st, err := f.Stat()
-		if err != nil {
-			return nil, err
-		}
-		if !st.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s is not a regular file", name)
-		}
-		const maxDependencyBytes = 8 << 20
-		if st.Size() > maxDependencyBytes {
-			return nil, fmt.Errorf("%s exceeds dependency size limit", name)
-		}
-		data, err := io.ReadAll(io.LimitReader(f, maxDependencyBytes+1))
-		if err != nil {
-			return nil, err
-		}
-		if len(data) > maxDependencyBytes {
-			return nil, fmt.Errorf("%s exceeds dependency size limit", name)
-		}
-		return source.WithoutBOM(data), nil
-	}
 }

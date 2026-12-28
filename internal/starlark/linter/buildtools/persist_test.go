@@ -1,8 +1,10 @@
 package buildtools
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -48,7 +50,7 @@ func TestSecondEditParsesNoLoadedFile(t *testing.T) {
 	d := allRulesDriver(t)
 	lintIn(t, d, path, content, root)
 
-	parses, reads := stats.loads.Load(), stats.reads.Load()
+	parses, looks := stats.loads.Load(), stats.looks.Load()
 	findings := lintIn(t, d, path, append(content, "helper(\"y\")\n"...), root)
 	if got := countRule(findings, "positional-args"); got != 2 {
 		t.Errorf("%d positional-args findings, want 2", got)
@@ -56,9 +58,9 @@ func TestSecondEditParsesNoLoadedFile(t *testing.T) {
 	if got := stats.loads.Load() - parses; got != 0 {
 		t.Errorf("%d parses of loaded files, want none", got)
 	}
-	// mid.bzl and leaf.bzl, once each: all sets of rules share the reads.
-	if got := stats.reads.Load() - reads; got != 2 {
-		t.Errorf("%d reads of loaded files, want 2", got)
+	// mid.bzl and leaf.bzl, once each: all sets of rules share the looks.
+	if got := stats.looks.Load() - looks; got != 2 {
+		t.Errorf("%d looks at loaded files, want 2", got)
 	}
 }
 
@@ -84,6 +86,101 @@ func TestLaterEditSeesChangedLoadedFiles(t *testing.T) {
 		}
 		if got := countRule(lintIn(t, d, path, content, root), "positional-args"); got != step.want {
 			t.Errorf("step %d: %d positional-args findings, want %d", i, got, step.want)
+		}
+	}
+}
+
+// Once nothing changed for a while, a look at a file replaces reading it. The
+// change keeps the size and the time of the file.
+func TestLaterEditSkipsReadingUnchangedFiles(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("files have no state here")
+	}
+	root, path, content := chainedWorkspace(t)
+	leaf := filepath.Join(root, "tools", "leaf.bzl")
+	info, err := os.Stat(leaf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := allRulesDriver(t)
+	lint := func(step string, want int, wantRead bool) {
+		t.Helper()
+		before := stats.reads.Load()
+		if got := countRule(lintIn(t, d, path, content, root), "positional-args"); got != want {
+			t.Errorf("%s: %d positional-args findings, want %d", step, got, want)
+		}
+		if got := stats.reads.Load() - before; (got > 0) != wantRead {
+			t.Errorf("%s: %d reads", step, got)
+		}
+	}
+	settle := func() { time.Sleep(2100 * time.Millisecond) }
+
+	settle()
+	lint("first", 1, true)
+	if pass := lintedState(t, root); !pass.Known() {
+		t.Skip("the file system of the temporary directory does not keep the time of a change")
+	}
+	lint("unchanged", 1, false)
+	lint("still unchanged", 1, false)
+	if err := os.WriteFile(leaf, []byte(leafPlain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(leaf, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	lint("changed a while ago", 0, true)
+	lint("unchanged since", 0, false)
+	if err := os.Remove(leaf); err != nil {
+		t.Fatal(err)
+	}
+	lint("removed", 0, true)
+	lint("still missing", 0, false)
+	if err := os.WriteFile(leaf, []byte(leafMacro), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lint("back", 1, true)
+}
+
+// lintedState returns the state that a rule sees for the leaf of a workspace.
+func lintedState(t *testing.T, root string) linter.FileState {
+	t.Helper()
+	var state linter.FileState
+	registry := linter.NewRegistry()
+	if err := registry.Register(&linter.Rule{Name: "look", Run: func(pass *linter.Pass) (any, error) {
+		state = pass.FileState("tools/leaf.bzl")
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	lintIn(t, linter.NewDriver(registry), filepath.Join(root, "p", "BUILD"), nil, root)
+	return state
+}
+
+// A read that fails can succeed later although the file did not change.
+func TestFailedReadIsTriedAgain(t *testing.T) {
+	const main = "load(\"//:leaf.bzl\", \"leaf\")\n\nleaf(\"x\")\n"
+	var failure error
+	cache := newLoadCache()
+	for i, step := range []struct {
+		failure error
+		want    int
+	}{{errors.New("too many open files"), 0}, {nil, 1}} {
+		failure = step.failure
+		read := func(string) ([]byte, linter.FileState, error) {
+			if failure != nil {
+				return nil, linter.FileState{}, failure
+			}
+			return []byte(leafMacro), linter.FileState{}, nil
+		}
+		l := &loads{cache: cache, call: newLoadRun(), root: "r", limit: linter.DefaultLoadCacheBytes,
+			readState: read, state: func(string) linter.FileState { return linter.FileState{} }}
+		f, err := build.Parse("BUILD", []byte(main))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(buildtoolsCheck("positional-args", l)(f)); got != step.want {
+			t.Errorf("step %d: %d findings, want %d", i, got, step.want)
 		}
 	}
 }
@@ -120,15 +217,15 @@ func TestLaterEditReadsOnlyReachableFiles(t *testing.T) {
 
 	for _, step := range []struct {
 		content string
-		reads   int64
+		looks   int64
 	}{
 		{"x = 1\n", 0},
 		{"load(\"//tools:leaf.bzl\", \"leaf\")\n\nleaf(\"x\")\n", 1},
 	} {
-		before := stats.reads.Load()
+		before := stats.looks.Load()
 		lintIn(t, d, other, []byte(step.content), root)
-		if got := stats.reads.Load() - before; got != step.reads {
-			t.Errorf("%q: %d reads of loaded files, want %d", step.content, got, step.reads)
+		if got := stats.looks.Load() - before; got != step.looks {
+			t.Errorf("%q: %d looks at loaded files, want %d", step.content, got, step.looks)
 		}
 	}
 }
@@ -167,13 +264,13 @@ func TestLaterEditOpensNoUnusedFile(t *testing.T) {
 	d := allRulesDriver(t)
 	lintIn(t, d, path, content, root)
 
-	parses, reads := stats.loads.Load(), stats.reads.Load()
+	parses, looks := stats.loads.Load(), stats.looks.Load()
 	lintIn(t, d, path, content, root)
 	if got := stats.loads.Load() - parses; got != 0 {
 		t.Errorf("%d parses of loaded files, want none", got)
 	}
-	if got := stats.reads.Load() - reads; got != 1 {
-		t.Errorf("%d reads of loaded files, want only mid.bzl", got)
+	if got := stats.looks.Load() - looks; got != 1 {
+		t.Errorf("%d looks at loaded files, want only mid.bzl", got)
 	}
 }
 

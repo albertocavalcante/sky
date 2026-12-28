@@ -28,11 +28,13 @@ const (
 
 // loads gives the checks of one file the files that it loads.
 type loads struct {
-	readFile func(string) ([]byte, error)
-	root     string
-	cache    *loadCache
-	call     *loadRun
-	limit    int64
+	readFile  func(string) ([]byte, error)
+	readState func(string) ([]byte, linter.FileState, error) // or nil
+	state     func(string) linter.FileState                  // or nil
+	root      string
+	cache     *loadCache
+	call      *loadRun
+	limit     int64
 }
 
 // loadsOf returns nil if the rules may not read files.
@@ -41,11 +43,13 @@ func loadsOf(pass *linter.Pass) *loads {
 		return nil
 	}
 	return &loads{
-		readFile: pass.ReadFile,
-		root:     pass.ReadRoot,
-		cache:    linter.Kept(pass, newLoadCache),
-		call:     linter.RunShared(pass, newLoadRun),
-		limit:    pass.LoadCacheBytes,
+		readFile:  pass.ReadFile,
+		readState: pass.ReadState,
+		state:     pass.FileState,
+		root:      pass.ReadRoot,
+		cache:     linter.Kept(pass, newLoadCache),
+		call:      linter.RunShared(pass, newLoadRun),
+		limit:     pass.LoadCacheBytes,
 	}
 }
 
@@ -59,6 +63,7 @@ func (l *loads) run(f *build.File, set fileSet, check multiFileCheck) []*warn.Li
 	if !l.cache.mu.TryLock() {
 		return l.uncached(f, set, check)
 	}
+	l.cache.readState, l.cache.state = l.readState, l.state
 	key := readerKey{l.root, set}
 	done := false
 	defer func() {
@@ -95,15 +100,17 @@ func (l *loads) uncached(f *build.File, set fileSet, check multiFileCheck) []*wa
 // ones. No check changes a loaded file; TestLoadedTreesStayUnchanged watches that.
 //
 // A tree from an earlier call is used again only if its file still has the content
-// that was parsed. So a call reads again, once, each kept file that the linted
-// file can reach, through its own reader. That sees changes on disk, and whatever
-// else the reader returns instead of the disk.
+// that was parsed. So a call looks once at each kept file that the linted file can
+// reach. It reads the file again, through its own reader, unless the state of the
+// file shows that it did not change since the last read.
 type loadCache struct {
-	mu       sync.Mutex // held by the check that uses the cache
-	readers  map[readerKey]*sharedReader
-	run      *loadRun                     // of the check that runs now
-	readFile func(string) ([]byte, error) // of the file that is linted now
-	size     int64                        // about the memory of the readers
+	mu        sync.Mutex // held by the check that uses the cache
+	readers   map[readerKey]*sharedReader
+	run       *loadRun                                       // of the check that runs now
+	readFile  func(string) ([]byte, error)                   // of the file that is linted now
+	readState func(string) ([]byte, linter.FileState, error) // instead of readFile, or nil
+	state     func(string) linter.FileState                  // like readFile, or nil
+	size      int64                                          // about the memory of the readers
 }
 
 type readerKey struct {
@@ -132,7 +139,13 @@ type loadedName struct{ root, name string }
 // stamp tells whether a file reads as it did before.
 type stamp struct {
 	sum    [sha256.Size]byte
-	failed bool // it cannot be read, for example because it does not exist
+	failed bool             // it cannot be read, for example because it does not exist
+	state  linter.FileState // of the file that was read, or unknown
+}
+
+// same reports whether the file reads the same, whatever its state is.
+func (s stamp) same(other stamp) bool {
+	return s.sum == other.sum && s.failed == other.failed
 }
 
 func stampOf(data []byte, err error) stamp {
@@ -140,6 +153,19 @@ func stampOf(data []byte, err error) stamp {
 		return stamp{failed: true}
 	}
 	return stamp{sum: sha256.Sum256(data)}
+}
+
+// read reads the file at path for the linted file.
+func (c *loadCache) read(path string) ([]byte, stamp, error) {
+	stats.reads.Add(1)
+	if c.readState == nil {
+		data, err := c.readFile(path)
+		return data, stampOf(data, err), err
+	}
+	data, state, err := c.readState(path)
+	now := stampOf(data, err)
+	now.state = state
+	return data, now, err
 }
 
 const (
@@ -193,14 +219,14 @@ func (c *loadCache) reader(key readerKey, f *build.File, run *loadRun, readFile 
 	r := &sharedReader{cache: c, packages: make(map[string]string), sources: make(map[string]stamp), only: run.id}
 	r.FileReader = warn.NewFileReader(func(name string) ([]byte, error) {
 		data, err := key.set.read(name, func(name string) ([]byte, error) {
-			stats.reads.Add(1)
-			data, err := c.readFile(name)
-			r.sources[name] = stampOf(data, err)
+			stats.looks.Add(1)
+			data, now, err := c.read(name)
+			r.sources[name] = now
 			r.parsed++
 			if r.only != c.run.id {
 				r.only = 0
 			}
-			c.run.seen[loadedName{key.root, name}] = r.sources[name]
+			c.run.seen[loadedName{key.root, name}] = now
 			return data, err
 		})
 		r.grow(entryBytes)
@@ -236,9 +262,11 @@ func (c *loadCache) fresh(key readerKey, r *sharedReader, from ...*build.File) b
 			if !held || r.walked[path] {
 				continue
 			}
-			if !c.unchanged(key.root, path, was) {
+			now := c.look(key.root, path, was)
+			if !now.same(was) {
 				return false
 			}
+			r.sources[path] = now
 			r.walked[path] = true
 			if tree := r.GetFile(label.Package, label.Target); tree != nil && key.set == allFiles {
 				trees = append(trees, tree)
@@ -248,17 +276,20 @@ func (c *loadCache) fresh(key readerKey, r *sharedReader, from ...*build.File) b
 	return true
 }
 
-// unchanged reports whether the file at path still reads as was. A run reads a
-// file once, however many rules and linted files ask.
-func (c *loadCache) unchanged(root, path string, was stamp) bool {
+// look returns the stamp that the file at path has now. A run looks at a file
+// once, however many rules and linted files ask.
+func (c *loadCache) look(root, path string, was stamp) stamp {
 	key := loadedName{root, path}
-	now, ok := c.run.seen[key]
-	if !ok {
-		stats.reads.Add(1)
-		now = stampOf(c.readFile(path))
-		c.run.seen[key] = now
+	if now, ok := c.run.seen[key]; ok {
+		return now
 	}
-	return now == was
+	stats.looks.Add(1)
+	now := was
+	if c.state == nil || !was.state.Known() || c.state(path) != was.state {
+		_, now, _ = c.read(path)
+	}
+	c.run.seen[key] = now
+	return now
 }
 
 func (c *loadCache) drop(key readerKey) {
@@ -279,7 +310,7 @@ func (c *loadCache) release(limit int64) {
 	if limit <= 0 {
 		c.reset()
 	}
-	c.run, c.readFile = nil, nil
+	c.run, c.readFile, c.readState, c.state = nil, nil, nil, nil
 	c.mu.Unlock()
 }
 
