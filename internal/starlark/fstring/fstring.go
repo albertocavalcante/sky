@@ -398,7 +398,7 @@ func (s *scanner) literal(start int) {
 		case bytes.HasPrefix(s.src[s.pos:], []byte(quotes)):
 			text = append(append(text, s.src[part:s.pos]...), quotes...)
 			if !raw {
-				masked, _ := escape.Mask(text)
+				masked, _ := escape.Mask(text, escape.Buck2)
 				if _, err := (&syntax.FileOptions{}).ParseExpr(s.filename, masked, 0); err != nil {
 					msg := err.Error()
 					if e, ok := err.(syntax.Error); ok {

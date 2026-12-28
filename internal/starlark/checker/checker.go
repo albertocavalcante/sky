@@ -132,8 +132,9 @@ type Options struct {
 	// unbound name when Open, only a called one when OpenCallees.
 	Openness builtins.Openness
 
-	// Buck2Escapes accepts the escapes in string literals that only Buck2 does.
-	Buck2Escapes bool
+	// Escapes says which host-specific escapes string literals may have beyond
+	// what go.starlark.net accepts.
+	Escapes builtins.EscapeSyntax
 
 	// RebindGlobals accepts more than one binding of a top-level name.
 	RebindGlobals bool
@@ -285,15 +286,26 @@ func (c *Checker) parseFStrings(filename string, src []byte) (f *annotation.File
 	return f, mark, file.Restore(f.File)
 }
 
-// parseEscapes parses a file that can have the escapes of Buck2. If it had to change
-// some for the parser, the messages need escape.Unmask with the mark, else that is 0.
+// parseEscapes parses a file that can have host-specific string escapes. If it
+// had to change some for the parser, the messages need escape.Unmask with the
+// mark, else that is 0.
 func (c *Checker) parseEscapes(filename string, src []byte) (f *annotation.File, mark byte, err error) {
 	f, err = c.parse(filename, src)
-	if err != nil && c.opts.Buck2Escapes {
-		if masked, mark := escape.Mask(src); !bytes.Equal(masked, src) {
-			f, err = c.parse(filename, masked)
-			return f, mark, err
-		}
+	if err == nil {
+		return f, 0, nil
+	}
+	var rules escape.Rules
+	switch c.opts.Escapes {
+	case builtins.BazelEscapes:
+		rules = escape.Bazel
+	case builtins.Buck2Escapes:
+		rules = escape.Buck2
+	default:
+		return f, 0, err
+	}
+	if masked, mark := escape.Mask(src, rules); !bytes.Equal(masked, src) {
+		f, err = c.parse(filename, masked)
+		return f, mark, err
 	}
 	return f, 0, err
 }

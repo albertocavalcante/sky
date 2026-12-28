@@ -123,10 +123,10 @@ var buck2OtherNames = []string{
 var buck2Globals = slices.Concat(buck2Names, buck2OtherNames)
 
 var buck2Environments = map[filekind.Kind]builtins.Environment{
-	filekind.KindBUCK: {Openness: builtins.OpenCallees, Names: buck2Globals, Buck2Escapes: true, FStrings: true, RebindGlobals: true, Syntax: builtins.SyntaxRules{Files: "build files", NoDef: true, NoKeywordOnly: true, NoTabs: true}},
+	filekind.KindBUCK: {Openness: builtins.OpenCallees, Names: buck2Globals, Escapes: builtins.Buck2Escapes, FStrings: true, RebindGlobals: true, Syntax: builtins.SyntaxRules{Files: "build files", NoDef: true, NoKeywordOnly: true, NoTabs: true}},
 	// A .bzl file that the user says is Buck2's. No file name leads here.
-	filekind.KindBzl:     {Openness: builtins.Open, Names: buck2Globals, Buck2Escapes: true, FStrings: true, RebindGlobals: true, Syntax: builtins.SyntaxRules{NoTabs: true}, TopLevelControl: true, Types: builtins.ResolvedTypes},
-	filekind.KindBzlBuck: {Openness: builtins.Open, Names: buck2Globals, Buck2Escapes: true, FStrings: true, RebindGlobals: true, Syntax: builtins.SyntaxRules{NoTabs: true}, TopLevelControl: true, Types: builtins.ResolvedTypes},
+	filekind.KindBzl:     {Openness: builtins.Open, Names: buck2Globals, Escapes: builtins.Buck2Escapes, FStrings: true, RebindGlobals: true, Syntax: builtins.SyntaxRules{NoTabs: true}, TopLevelControl: true, Types: builtins.ResolvedTypes},
+	filekind.KindBzlBuck: {Openness: builtins.Open, Names: buck2Globals, Escapes: builtins.Buck2Escapes, FStrings: true, RebindGlobals: true, Syntax: builtins.SyntaxRules{NoTabs: true}, TopLevelControl: true, Types: builtins.ResolvedTypes},
 }
 
 // buck2PreludeNames is a sorted snapshot of the open-source standard prelude
