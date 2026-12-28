@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -93,7 +94,7 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, s
 			providerItems,
 			getModuleCompletions(modules, prefix, bound),
 			s.getDocumentSymbolCompletions(doc, scope(), prefix),
-			getParameterCompletions(scope(), prefix),
+			getLocalCompletions(scope(), prefix),
 			getLoadedCompletions(scope(), prefix),
 			keywords,
 		)
@@ -505,15 +506,24 @@ func missingClosers(content string) string {
 	return string(closers)
 }
 
-// getParameterCompletions returns the parameters of the functions and lambdas
-// enclosing the completion, innermost first.
-func getParameterCompletions(scope *completionScope, prefix string) []protocol.CompletionItem {
+// getLocalCompletions returns the parameters and variables of the functions,
+// lambdas and comprehensions enclosing the completion, innermost first.
+func getLocalCompletions(scope *completionScope, prefix string) []protocol.CompletionItem {
 	if scope == nil {
 		return nil
 	}
 	var items []protocol.CompletionItem
 	seen := map[string]bool{}
+	add := func(name string, kind protocol.CompletionItemKind, detail string) {
+		if !seen[name] && name != prefix && strings.HasPrefix(name, prefix) {
+			items = append(items, completionItem(name, kind, detail, kind == protocol.CompletionItemKindFunction))
+		}
+		seen[name] = true
+	}
 	for _, enclosing := range scope.chain {
+		if enclosing == scope.file {
+			break // the names of the file are offered apart
+		}
 		var params []build.Expr
 		switch fn := enclosing.(type) {
 		case *build.DefStmt:
@@ -533,12 +543,20 @@ func getParameterCompletions(scope *completionScope, prefix string) []protocol.C
 			return nil
 		}
 		for _, param := range params {
-			id := parameterIdent(param)
-			if id == nil || seen[id.Name] || id.Name == prefix || !strings.HasPrefix(id.Name, prefix) {
-				continue
+			if id := parameterIdent(param); id != nil {
+				add(id.Name, protocol.CompletionItemKindVariable, "parameter")
 			}
-			seen[id.Name] = true
-			items = append(items, completionItem(id.Name, protocol.CompletionItemKindVariable, "parameter", false))
+		}
+		binds := scope.binds[enclosing]
+		for _, name := range slices.Sorted(maps.Keys(binds)) {
+			if at, _ := binds[name].Span(); at.Byte == scope.start {
+				continue // the placeholder
+			}
+			if _, ok := binds[name].(*build.DefStmt); ok {
+				add(name, protocol.CompletionItemKindFunction, "function")
+			} else {
+				add(name, protocol.CompletionItemKindVariable, "variable")
+			}
 		}
 	}
 	return items

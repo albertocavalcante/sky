@@ -33,6 +33,11 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skyls** uses about 10% less CPU while you type, for about 10 MB more memory,
   unless you set `GOGC` or `GOMEMLIMIT`.
 
+### Fixed
+
+- **skyls** completes the variables and nested functions of the function you are
+  in, and the variables of comprehensions.
+
 ## v0.1.0-rc.3 (2026-12-28)
 
 [Download](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.3) ·
