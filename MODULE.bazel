@@ -63,6 +63,7 @@ use_repo(
     "com_github_google_go_dap",
     "com_github_kisielk_errcheck",
     "com_github_pmezard_go_difflib",
+    "com_github_rivo_uniseg",
     "com_github_rogpeppe_go_internal",
     "com_github_tetratelabs_wazero",
     "com_github_timakin_bodyclose",

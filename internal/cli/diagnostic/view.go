@@ -1,0 +1,198 @@
+// Package diagnostic renders optional source views for command-line reports.
+package diagnostic
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/rivo/uniseg"
+	"golang.org/x/term"
+)
+
+// Span uses one-based code-point columns and an exclusive end.
+type Span struct{ Line, Column, EndLine, EndColumn int }
+
+type Finding struct {
+	Path, Severity, Code, Message, Help string
+	Primary, Related                    Span
+	Label                               string
+}
+
+// Source holds only the lines needed to render this file's findings.
+type Source map[int]string
+
+// Capture copies from the analyzed bytes. Check accepts bare CR as a newline,
+// while lint counts LF only.
+func Capture(data []byte, findings []Finding, universal bool) Source {
+	want := make(map[int]bool)
+	for _, f := range findings {
+		want[f.Primary.Line] = true
+		if f.Related.Line > 0 {
+			want[f.Related.Line] = true
+		} else if f.Primary.Line > 1 {
+			want[f.Primary.Line-1] = true
+		}
+	}
+	lines := make(Source)
+	for n := 1; len(lines) < len(want); n++ {
+		end := bytes.IndexByte(data, '\n')
+		if universal {
+			end = bytes.IndexAny(data, "\r\n")
+		}
+		if end < 0 {
+			if want[n] {
+				lines[n] = string(data)
+			}
+			break
+		}
+		if want[n] {
+			lines[n] = string(bytes.TrimSuffix(data[:end], []byte{'\r'}))
+		}
+		if universal && data[end] == '\r' && end+1 < len(data) && data[end+1] == '\n' {
+			end++
+		}
+		data = data[end+1:]
+	}
+	return lines
+}
+
+type View struct {
+	Width        int
+	Color, Links bool
+}
+
+// New inspects only the stream receiving the report.
+func New(w io.Writer, color string, links bool) View {
+	v := View{Width: 80, Color: color == "always"}
+	if f, ok := w.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		if cols, _, err := term.GetSize(int(f.Fd())); err == nil && cols > 0 {
+			v.Width = cols
+		}
+		if os.Getenv("TERM") != "dumb" {
+			v.Links = links
+			v.Color = v.Color || color == "auto" && os.Getenv("NO_COLOR") == ""
+		}
+	}
+	return v
+}
+
+func (v View) paint(sgr, text string) string {
+	if v.Color {
+		return "\x1b[" + sgr + "m" + text + "\x1b[0m"
+	}
+	return text
+}
+
+// Plain keeps untrusted fields from injecting terminal or bidi controls.
+func Plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029' {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+func (v View) location(f Finding) string {
+	path := Plain(f.Path)
+	if v.Links && path == f.Path && filepath.IsLocal(path) && filepath.Clean(path) == path {
+		if abs, err := filepath.Abs(path); err == nil && strings.HasPrefix(abs, "/") {
+			u := url.URL{Scheme: "file", Path: abs}
+			path = "\x1b]8;;" + u.String() + "\x1b\\" + path + "\x1b]8;;\x1b\\"
+		}
+	}
+	if f.Primary.Line > 0 {
+		path += ":" + strconv.Itoa(f.Primary.Line)
+	}
+	if f.Primary.Column > 0 {
+		path += ":" + strconv.Itoa(f.Primary.Column)
+	}
+	return path
+}
+
+func (v View) Render(f Finding, src Source) string {
+	var b strings.Builder
+	color := "36"
+	switch f.Severity {
+	case "error":
+		color = "31"
+	case "warning":
+		color = "33"
+	}
+	heading := Plain(f.Severity)
+	if f.Code != "" {
+		heading += "[" + Plain(f.Code) + "]"
+	}
+	v.paragraph(&b, heading, color, f.Message)
+	fmt.Fprintf(&b, "  --> %s\n", v.location(f))
+
+	digits := len(strconv.Itoa(max(f.Primary.Line, f.Related.Line)))
+	if v.Width >= digits+16 {
+		if row, ok := v.row(src, f.Primary, digits, color, "^", ""); ok {
+			if f.Related.Line > 0 {
+				if earlier, ok := v.row(src, f.Related, digits, "36", "-", f.Label); ok {
+					b.WriteString(earlier)
+					if f.Related.Line+1 < f.Primary.Line {
+						b.WriteString("  ...\n")
+					}
+				}
+			} else if n := f.Primary.Line - 1; n > 0 {
+				if prior := src[n]; strings.TrimSpace(prior) != "" && utf8.ValidString(prior) {
+					text := expand(prior)
+					if uniseg.StringWidth(text) <= v.Width-digits-3 {
+						fmt.Fprintf(&b, "%*d | %s\n", digits, n, text)
+					}
+				}
+			}
+			b.WriteString(row)
+		}
+	}
+	if f.Help != "" {
+		v.paragraph(&b, "help", "36", f.Help)
+	}
+	return b.String()
+}
+
+func (v View) paragraph(b *strings.Builder, label, color, message string) {
+	b.WriteString(v.paint(color, label))
+	used := uniseg.StringWidth(label)
+	space := "  "
+	for _, word := range strings.Fields(Plain(message)) {
+		size := uniseg.StringWidth(word)
+		if used+len(space)+size > v.Width {
+			b.WriteString("\n  ")
+			used = 2
+		} else {
+			b.WriteString(space)
+			used += len(space)
+		}
+		b.WriteString(word)
+		used += size
+		space = " "
+	}
+	b.WriteByte('\n')
+}
+
+func (v View) row(src Source, s Span, digits int, color, mark, label string) (string, bool) {
+	line, ok := src[s.Line]
+	if !ok || s.Column <= 0 || s.EndLine != s.Line || s.EndColumn <= s.Column || !utf8.ValidString(line) || s.EndColumn-1 > utf8.RuneCountInString(line) {
+		return "", false
+	}
+	text, left, width := excerpt(line, s.Column-1, s.EndColumn-1, v.Width-digits-3)
+	if width == 0 {
+		return "", false
+	}
+	marker := strings.Repeat(mark, width)
+	if label != "" && digits+3+left+width+1+uniseg.StringWidth(label) <= v.Width {
+		marker += " " + Plain(label)
+	}
+	return fmt.Sprintf("%*d | %s\n%*s | %s%s\n", digits, s.Line, text, digits, "", strings.Repeat(" ", left), v.paint(color, marker)), true
+}
