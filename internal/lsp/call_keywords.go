@@ -4,12 +4,16 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
+
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/members"
 )
 
 // callKeywords completes a name at the start of an argument, never an
 // expression in its value. Replace the whole word, even after the cursor.
-func (s *Server) callKeywords(snap *definitionSnapshot, line, offset int, prefix string) ([]protocol.CompletionItem, error) {
+func (s *Server) callKeywords(snap *definitionSnapshot, line, offset int, prefix string, modules []builtins.TypeDef) ([]protocol.CompletionItem, error) {
 	doc := snap.caller
 	text := doc.Content
 	call := callContextAt(text, offset)
@@ -39,11 +43,20 @@ func (s *Server) callKeywords(snap *definitionSnapshot, line, offset int, prefix
 		return nil, nil
 	}
 	sig, _, err := s.sourceCallee(snap, call, line)
-	if err != nil || sig == nil {
+	if err != nil {
 		return nil, err
 	}
-
-	params := parametersOf(sig)
+	name := call.FunctionName
+	var params callParameters
+	if sig != nil {
+		name = sig.Name
+		params = parametersOf(sig)
+	} else {
+		if call.Positional != 0 {
+			return nil, nil
+		}
+		params.params = s.ruleKeywords(doc, call, modules)
+	}
 	lines := doc.lineIndex()
 	word := protocol.Range{Start: lines.position(start), End: lines.position(end)}
 	var items []protocol.CompletionItem
@@ -61,11 +74,40 @@ func (s *Server) callKeywords(snap *definitionSnapshot, line, offset int, prefix
 		items = append(items, protocol.CompletionItem{
 			Label:    label,
 			Kind:     protocol.CompletionItemKindField,
-			Detail:   "Keyword argument of " + sig.Name,
+			Detail:   "Keyword argument of " + name,
 			TextEdit: protocol.Or_InsertReplaceEdit_TextEdit{Value: protocol.TextEdit{Range: word, NewText: insert}},
 		})
 	}
 	return items, nil
+}
+
+// A rule has no function signature. Supply keyword-only candidates to the
+// same argument and edit checks without changing signature help.
+func (s *Server) ruleKeywords(doc *Document, call *callContext, modules []builtins.TypeDef) []builtins.Param {
+	p, ok := s.providerFor(doc.URI).(builtins.EnvironmentProvider)
+	if !ok {
+		return nil
+	}
+	dialect, kind := s.getDialectAndKind(doc.URI)
+	env, ok := p.Environment(dialect, kind)
+	if !ok || env.RuleFactory.Name == "" || !strings.Contains(doc.Content, env.RuleFactory.Name) {
+		return nil
+	}
+	src := withoutBOM(doc.Content)
+	start := call.NameOffset - (len(doc.Content) - len(src))
+	if start < 0 {
+		return nil
+	}
+	span := syntax.Span{Start: start, End: start + len(call.FunctionName)}
+	fields := members.RuleAttributes([]byte(src), span, env, modules)
+	var params []builtins.Param
+	for _, field := range fields {
+		if !isValidIdentifier(field.Name) || (field.Name == "assert" && env.Syntax.ReservesAssert) {
+			return nil
+		}
+		params = append(params, builtins.Param{Name: field.Name})
+	}
+	return params
 }
 
 // laterKeywords stops at this call's closing paren. Inserting a keyword

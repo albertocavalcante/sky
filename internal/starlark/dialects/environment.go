@@ -10,13 +10,16 @@ import (
 )
 
 // Environment reports the names a dialect predeclares in a kind of file.
-func (provider) Environment(dialect string, kind filekind.Kind) (builtins.Environment, bool) {
+func (p provider) Environment(dialect string, kind filekind.Kind) (builtins.Environment, bool) {
 	env, ok := predeclared.Provider{}.Environment(dialect, kind)
 	if !ok {
 		return builtins.Environment{}, false
 	}
 	if slices.Contains(env.Names, "struct") {
 		env.StructConstructor = "struct"
+	}
+	if p.BazelRuleFactory(dialect, kind) {
+		env.RuleFactory = bazelRuleFactory
 	}
 	switch dialect {
 	case "bazel":
@@ -32,6 +35,14 @@ func (provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 		}
 	}
 	return env, true
+}
+
+// Options that leave explicit public attributes available to the caller.
+// In particular, exclude initializer and parent.
+// https://bazel.build/versions/8.6.0/rules/lib/globals/bzl#rule
+var bazelRuleFactory = builtins.RuleFactory{
+	Name: "rule", Implementation: "implementation", Attributes: "attrs", Module: "attr", PrivatePrefix: "_",
+	Options: []string{"test", "outputs", "executable", "output_to_genfiles", "fragments", "host_fragments", "toolchains", "doc", "provides", "exec_compatible_with", "analysis_test", "build_setting", "cfg", "exec_groups"},
 }
 
 func (provider) BazelRuleFactory(dialect string, kind filekind.Kind) bool {

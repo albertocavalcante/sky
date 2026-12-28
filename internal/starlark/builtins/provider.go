@@ -213,6 +213,15 @@ type ProviderFactory struct {
 	Name, Fields, Doc string
 }
 
+// RuleFactory describes a builtin that returns a callable rule. Attributes
+// maps public keyword names to calls on Module. An empty Name disables it.
+type RuleFactory struct {
+	Name, Implementation, Attributes string
+	Module, PrivatePrefix            string
+	// Options names additional declaration arguments that preserve explicit attributes.
+	Options []string
+}
+
 // LiteralMethods lists the methods available on each literal type.
 // Callers treat the slices as read-only. Empty means no known methods.
 type LiteralMethods struct {
@@ -232,6 +241,7 @@ type Environment struct {
 	// become fields. Empty when the host has no such constructor.
 	StructConstructor string
 	ProviderFactory   ProviderFactory
+	RuleFactory       RuleFactory
 	LiteralMethods    LiteralMethods
 
 	// GlobalReassign permits rebinding a top-level name, including a name
