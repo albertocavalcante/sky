@@ -46,6 +46,10 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 
 	s.logger.Printf("hover: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
+	if hover := keywordHover(doc, word, p.Position); hover != nil {
+		return hover, nil
+	}
+
 	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		// An incomplete buffer can hide a binding that shadows a builtin.
