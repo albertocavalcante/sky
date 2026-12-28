@@ -124,7 +124,13 @@ func (e cstEngine) formatVerified(src []byte, path string, kind filekind.Kind, f
 	}
 	// Match buildifier's EOF convention. Make a copy when adjusting the
 	// suffix because the formatter may return a slice of the original source.
+	// If formatting stripped everything down to ASCII whitespace (for example a
+	// file containing only a line-continuation backslash), canonicalize to empty
+	// output so a second pass matches the whitespace-only fast path above.
 	trimmed := bytes.TrimRight(out, " \t\r\n")
+	if len(trimmed) == 0 {
+		return out[:0], nil
+	}
 	if len(out) == len(trimmed)+1 && out[len(out)-1] == '\n' {
 		return out, nil
 	}
