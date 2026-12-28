@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -376,5 +377,40 @@ func TestPluginInstallPathRecordsMetadata(t *testing.T) {
 	p, err = store.FindPlugin("broken")
 	if err != nil || p == nil || p.Version != "" || p.Description != "" {
 		t.Fatalf("stored broken plugin = %+v, want empty version and description", p)
+	}
+}
+
+func TestPluginInitWasmLimitsMatchRunner(t *testing.T) {
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWd) })
+
+	var out, stderr bytes.Buffer
+	if code := run([]string{"plugin", "init", "--wasm", "demo"}, &out, &stderr); code != 0 {
+		t.Fatalf("init: code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
+	}
+
+	wantLimit := fmt.Sprintf("%d MiB", plugins.MaxWasmMemoryMiB)
+	for _, rel := range []string{"main.go", "README.md"} {
+		data, err := os.ReadFile(filepath.Join(dir, "demo", rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		if !strings.Contains(text, wantLimit) {
+			t.Errorf("%s does not mention runner memory cap %q", rel, wantLimit)
+		}
+		if strings.Contains(text, "16MB") || strings.Contains(text, "16 MB") {
+			t.Errorf("%s still mentions stale 16MB memory limit", rel)
+		}
+		if !strings.Contains(text, "--wasi-workspace") || !strings.Contains(text, "--wasi-config") {
+			t.Errorf("%s does not document opt-in read-only mounts (--wasi-workspace / --wasi-config)", rel)
+		}
 	}
 }

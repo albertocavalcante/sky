@@ -13,9 +13,12 @@ import (
 	"github.com/tetratelabs/wazero/sys"
 )
 
-// maxWasmMemoryPages caps linear memory per WASI plugin to 256 MiB
+// MaxWasmMemoryPages caps linear memory per WASI plugin to 256 MiB
 // (4096 pages * 64 KiB/page) instead of wazero's 4 GiB default.
-const maxWasmMemoryPages uint32 = 4096
+const (
+	MaxWasmMemoryPages uint32 = 4096
+	MaxWasmMemoryMiB   int    = int(MaxWasmMemoryPages) * 64 / 1024
+)
 
 func runWasmWithCapabilities(ctx context.Context, caps WASICapabilities, plugin Plugin, mode string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	wasmBytes, err := os.ReadFile(plugin.Path)
@@ -42,7 +45,7 @@ func runWasmWithCapabilities(ctx context.Context, caps WASICapabilities, plugin 
 
 	runtimeConfig := wazero.NewRuntimeConfig().
 		WithCloseOnContextDone(true).
-		WithMemoryLimitPages(maxWasmMemoryPages)
+		WithMemoryLimitPages(MaxWasmMemoryPages)
 	runtime := wazero.NewRuntimeWithConfig(ctx, runtimeConfig)
 	defer func() { _ = runtime.Close(context.Background()) }()
 

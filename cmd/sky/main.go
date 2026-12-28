@@ -904,9 +904,10 @@ func writePluginTemplate(name string, wasm bool) error {
 // Package main implements a WASM Sky plugin.
 //
 // WASM plugins run in a sandboxed environment with limited capabilities:
-//   - No direct filesystem access
+//   - No filesystem access by default (opt-in read-only mounts via
+//     sky plugin run --wasi-workspace and --wasi-config)
 //   - No network access
-//   - Limited memory (~16MB default)
+//   - Limited memory (%d MiB cap)
 //
 // Build with:
 //
@@ -977,7 +978,8 @@ func run() {
 		fmt.Println("Workspace:", root)
 	}
 
-	// Note: WASM plugins cannot access the filesystem directly
+	// Note: WASM plugins have no filesystem access unless mounted read-only
+	// with sky plugin run --wasi-workspace or --wasi-config.
 	fmt.Println("(Running in WASM sandbox)")
 }
 
@@ -994,7 +996,7 @@ func printHelp() {
 	fmt.Println("  SKY_CONFIG_DIR      Sky configuration directory")
 	fmt.Println("  SKY_OUTPUT_FORMAT   Preferred output format (text/json)")
 }
-`, name)
+`, plugins.MaxWasmMemoryMiB, name)
 	} else {
 		// Native template
 		mainGo = fmt.Sprintf(`package main
@@ -1109,11 +1111,11 @@ A Sky WASM plugin.
 
 WASM plugins run in a sandboxed environment:
 
-- **No filesystem access** - Use environment variables for paths
+- **Opt-in read-only filesystem access** - No filesystem access by default; pass `+"`--wasi-workspace`"+` or `+"`--wasi-config`"+` to `+"`sky plugin run`"+` to mount directories read-only
 - **No network access** - All I/O through stdin/stdout
-- **Limited memory** - Default ~16MB
+- **Limited memory** - %d MiB cap
 
-For filesystem-heavy operations, consider a native plugin.
+For write access or filesystem-heavy operations, consider a native plugin.
 
 ## Environment Variables
 
@@ -1127,7 +1129,7 @@ These are set by Sky when running your plugin:
 | `+"`SKY_WORKSPACE_ROOT`"+` | Workspace root directory |
 | `+"`SKY_CONFIG_DIR`"+` | Sky configuration directory |
 | `+"`SKY_OUTPUT_FORMAT`"+` | "text" or "json" |
-`, name, name, name)
+`, name, name, name, plugins.MaxWasmMemoryMiB)
 	} else {
 		readme = fmt.Sprintf(`# %s
 
