@@ -79,6 +79,9 @@ func (e cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, 
 	pipeline := func(parsed parser.Tree, src []byte, kind filekind.Kind) ([]byte, *syntax.Tree, error) {
 		return formatCST(parsed, src, kind, e.light)
 	}
+	if sortsArguments(kind) && mayShortenLabel(src) {
+		src = shortenLabels(src, path)
+	}
 	out, err := e.formatVerified(src, path, kind, pipeline)
 	if err != nil || kind != filekind.KindWORKSPACE {
 		return out, err
@@ -89,6 +92,75 @@ func (e cstEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, 
 		return e.formatVerified(merged, path, kind, pipeline)
 	}
 	return out, nil
+}
+
+// mayShortenLabel avoids a second parser on files without a /name:name candidate.
+func mayShortenLabel(src []byte) bool {
+	for {
+		left, right, ok := bytes.Cut(src, []byte(":"))
+		if !ok {
+			return false
+		}
+		if i := bytes.LastIndexByte(left, '/'); i >= 0 && i+1 < len(left) && bytes.HasPrefix(right, left[i+1:]) {
+			return true
+		}
+		src = right
+	}
+}
+
+// shortenLabels uses buildifier's label pass to identify eligible literals,
+// including its rule exceptions and leave-alone comments. Copy only exact
+// /name:name reductions into the source. In particular, never apply the
+// pass's string concatenations. Sorting and verification then see the same
+// labels, including any duplicates created by shortening.
+func shortenLabels(src []byte, path string) []byte {
+	f, err := build.ParseBuild(path, src)
+	if err != nil {
+		return src
+	}
+	// Capture the original context first. The label pass may otherwise
+	// turn a concatenation into its first literal, even for x + "".
+	var literals []*build.StringExpr
+	build.Walk(f, func(expr build.Expr, stack []build.Expr) {
+		s, ok := expr.(*build.StringExpr)
+		if !ok || !strings.Contains(s.Value, "//") || !strings.Contains(s.Value, ":") {
+			return
+		}
+		if len(stack) > 0 {
+			if _, binary := stack[len(stack)-1].(*build.BinaryExpr); binary {
+				return
+			}
+		}
+		literals = append(literals, s)
+	})
+	r := build.Rewriter{
+		RewriteSet:    []string{"label"},
+		IsLabelArg:    tables.IsLabelArg,
+		LabelDenyList: tables.LabelDenylist,
+	}
+	r.Rewrite(f)
+	var out bytes.Buffer
+	last := 0
+	for _, s := range literals {
+		if len(s.Value) >= len(s.Token)-2 {
+			continue
+		}
+		name := s.Value[strings.LastIndexByte(s.Value, '/')+1:]
+		if name == "" || s.Token[1:len(s.Token)-1] != s.Value+":"+name {
+			continue
+		}
+		start, end := s.Start.Byte, s.End.Byte
+		if start < last || end <= start || end > len(src) || string(src[start:end]) != s.Token {
+			return src
+		}
+		out.Write(src[last : start+1+len(s.Value)])
+		last = end - 1
+	}
+	if last == 0 {
+		return src
+	}
+	out.Write(src[last:])
+	return out.Bytes()
 }
 
 // cstPipeline formats the tree of src. It also returns the tree of the result, or nil if it
@@ -415,22 +487,17 @@ type place int
 
 const (
 	elsewhere      place = iota
-	topLevel             // a statement of the file, or its expression
+	selectDict           // first positional dictionary of select in a sorted argument
 	functionBody         // the body of a def
 	docstring            // the first statement of a body, or its expression
 	argument             // a named argument, or its value
-	sortedArgument       // an argument of a top-level call that is sorted by its name
+	sortedArgument       // a sortable named argument, including its + operands and select values
 )
 
 // placeOf returns the place of node, a child of n at place at.
 func placeOf(node, n *syntax.GreenNode, at place) place {
 	switch n.Kind() {
-	case syntax.KindFile:
-		return topLevel
 	case syntax.KindStatement:
-		if at == topLevel && node.Kind() == syntax.KindCallExpr {
-			return topLevel
-		}
 		if node.Kind() == syntax.KindSuite && firstChildKind(n) == syntax.KindDefStmt {
 			return functionBody
 		}
@@ -445,11 +512,27 @@ func placeOf(node, n *syntax.GreenNode, at place) place {
 		if node.Kind() != syntax.KindCallArg || firstChildKind(node) != syntax.KindAssignmentExpr {
 			return elsewhere
 		}
-		if at == topLevel && isSortedArgument(n, node) {
+		if isSortedArgument(n, node) {
 			return sortedArgument
 		}
 		return argument
+	case syntax.KindBinaryExpr:
+		if at == sortedArgument {
+			for child := range n.Children() {
+				if tok, ok := child.Token(); ok && tok.Kind() == syntax.KindPlus {
+					return sortedArgument
+				}
+			}
+		}
 	case syntax.KindCallArg, syntax.KindAssignmentExpr:
+		if at == selectDict && node.Kind() == syntax.KindDictExpr {
+			for child := range node.Children() {
+				if item, ok := child.Node(); ok && item.Kind() == syntax.KindComprehensionClause {
+					return elsewhere
+				}
+			}
+			return selectDict
+		}
 		if at >= argument {
 			return at
 		}
@@ -529,9 +612,11 @@ func (h programHasher) nodeUncached(n *syntax.GreenNode, at place) uint64 {
 	}
 
 	useRepo := n.Kind() == syntax.KindCallExpr && identifier(n) == "use_repo"
+	var afterColon bool
 	arguments := 0
 	for child := range n.Children() {
 		if token, ok := child.Token(); ok {
+			afterColon = token.Kind() == syntax.KindColon
 			if hash, ok := h.token(token, at == docstring && n.Kind() == syntax.KindLiteralExpr); ok {
 				endRun()
 				add(hash)
@@ -563,7 +648,17 @@ func (h programHasher) nodeUncached(n *syntax.GreenNode, at place) uint64 {
 		if !movable {
 			endRun()
 		}
-		add(h.node(node, placeOf(node, n, at)))
+		// Only values of the first positional dictionary of select can be
+		// sorted. Keys, additional arguments and ordinary dictionaries cannot.
+		next := placeOf(node, n, at)
+		if at == sortedArgument && n.Kind() == syntax.KindCallExpr && arguments == 1 &&
+			node.Kind() == syntax.KindCallArg && firstChildKind(node) == syntax.KindDictExpr && identifier(n) == "select" {
+			next = selectDict
+		} else if at == selectDict && n.Kind() == syntax.KindDictExpr && afterColon {
+			next = sortedArgument
+		}
+		afterColon = false
+		add(h.node(node, next))
 		if !movable {
 			run = len(*h.stack)
 		}

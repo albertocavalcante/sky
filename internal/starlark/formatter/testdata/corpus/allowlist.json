@@ -1,18 +1,1 @@
-[
-  {
-    "file": "bazel/build/label_sort_messy.BUILD.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "//pkg/zeta:zeta is not shortened to //pkg/zeta",
-    "issue": "#152",
-    "output_sha256": "7305a4f36e0c9448f01adf4eac07f2561aec48f2774845b48752bc3ffc7d504e"
-  },
-  {
-    "file": "bazel/build/select_messy.BUILD.txt",
-    "engine": "cst",
-    "oracle": "buildifier",
-    "reason": "Lists inside select() are not sorted",
-    "issue": "#152",
-    "output_sha256": "175fd5093f01956034a1822a6d601ecc69ca623afaff7f7d39cd33bec6bb7e0c"
-  }
-]
+[]
