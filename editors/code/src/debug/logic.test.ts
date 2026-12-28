@@ -106,10 +106,21 @@ describe("isStarlarkTestFile and findTestFunctions", () => {
       "    assert.eq(1, 1)",
       "def test_beta(ctx):",
       "    pass",
+      "def test_multiline_param(",
+      "    # comment before param",
+      "    ctx,",
+      "):",
+      "    pass",
+      "def test_multiline_empty(",
+      "    # comment only",
+      "):",
+      "    pass",
     ].join("\n");
     expect(findTestFunctions(src)).toEqual([
       { name: "test_alpha", line: 7, hasParams: false },
       { name: "test_beta", line: 9, hasParams: true },
+      { name: "test_multiline_param", line: 11, hasParams: true },
+      { name: "test_multiline_empty", line: 16, hasParams: false },
     ]);
   });
 });

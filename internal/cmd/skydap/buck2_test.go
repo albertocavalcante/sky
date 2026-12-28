@@ -63,7 +63,9 @@ func runFakeBuck2Helper(args []string) int {
 		_, _ = fmt.Fprintln(os.Stderr, "buck2 fatal: not inside a buck2 project root")
 		return 2
 	case "oversized-stderr":
-		_, _ = os.Stderr.Write(bytes.Repeat([]byte("X"), buck2OversizedBytes))
+		_, _ = os.Stderr.Write(bytes.Repeat([]byte("X"), 4095))
+		_, _ = os.Stderr.Write([]byte("🚀é"))
+		_, _ = os.Stderr.Write(bytes.Repeat([]byte("Y"), buck2OversizedBytes))
 		_, _ = fmt.Fprintln(os.Stderr, "\nafter-oversized-line")
 	default:
 		// Emit stderr before initialize to verify dap-go/proxy buffers it until after InitializeResponse.
@@ -235,6 +237,7 @@ func TestRunWithIO_AttachBuck2OversizedStderrDoesNotStall(t *testing.T) {
 	var (
 		sawInit     bool
 		sawPostInit bool
+		stderrOut   strings.Builder
 	)
 	for !(sawInit && sawPostInit) {
 		msg := c.ReadMessage(t)
@@ -242,12 +245,16 @@ func TestRunWithIO_AttachBuck2OversizedStderrDoesNotStall(t *testing.T) {
 		case *dap.InitializedEvent:
 			sawInit = true
 		case *dap.OutputEvent:
+			stderrOut.WriteString(m.Body.Output)
 			if strings.Contains(m.Body.Output, "buck2 post-init") {
 				sawPostInit = true
 			}
 		default:
 			t.Fatalf("unexpected message: %T %+v", msg, msg)
 		}
+	}
+	if !strings.Contains(stderrOut.String(), "🚀é") || strings.ContainsRune(stderrOut.String(), '\uFFFD') {
+		t.Fatalf("UTF-8 straddling 4 KiB stderr boundary corrupted")
 	}
 
 	c.Disconnect(t, false)

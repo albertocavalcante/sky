@@ -659,25 +659,15 @@ func TestDebugTestModeValidationAndDualFailures(t *testing.T) {
 	c1.ExpectErrorFor(t, badSeq, "launch", true)
 	c1.Disconnect(t, false)
 
-	// 2. Named test selection rejects non-test_* names such as "setup".
+	// 2. Named test selection rejects non-test_* names such as "setup" at Launch before running module code.
 	c2 := daptest.StartPipe(t, debugger.NewAdapter())
 	c2.Initialize(t)
 	c2.ExpectInitialized(t)
-	c2.Launch(t, map[string]any{"program": prog, "mode": "test", "testName": "setup"})
-	c2.ConfigurationDone(t)
-	exit2, out2 := c2.DrainUntilTerminated(t)
-	if exit2 != 1 {
-		t.Fatalf("setup as testName exitCode = %d, want 1", exit2)
-	}
-	var err2 strings.Builder
-	for _, o := range out2 {
-		if o.Category == "stderr" {
-			err2.WriteString(o.Output)
-		}
-	}
-	if !strings.Contains(err2.String(), `must begin with "test_"`) {
-		t.Fatalf("stderr = %q, want test_ prefix diagnostic", err2.String())
-	}
+	badNameSeq := c2.Send(t, &dap.LaunchRequest{
+		Request:   dap.Request{Command: "launch"},
+		Arguments: []byte(`{"program":"` + prog + `","mode":"test","testName":"setup"}`),
+	})
+	c2.ExpectErrorFor(t, badNameSeq, "launch", true)
 	c2.Disconnect(t, false)
 
 	// 3. Running all tests reports BOTH test body AND teardown failures plus parameterized-test diagnostic.

@@ -212,6 +212,9 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 	if args.Mode == "run" && args.TestName != "" {
 		return nil, server.UserError(server.ErrInvalidArgs, "cannot specify \"testName\" when mode is \"run\"")
 	}
+	if args.TestName != "" && !strings.HasPrefix(args.TestName, "test_") {
+		return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("invalid testName %q: testName must begin with \"test_\"", args.TestName))
+	}
 	if args.Mode == "" {
 		if args.TestName != "" {
 			args.Mode = "test"

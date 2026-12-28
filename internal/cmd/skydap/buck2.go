@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/albertocavalcante/dap-go/proxy"
 	"github.com/albertocavalcante/sky/internal/cli"
@@ -104,93 +106,193 @@ func bridgeBuck2Session(
 	cmdArgs = append(cmdArgs, "starlark", "debug-attach")
 	cmdArgs = append(cmdArgs, extraArgs...)
 
+	// Own stdout and stderr OS pipes explicitly so cmd.Wait never closes our
+	// read ends before buffered diagnostic bytes are drained, and so we can
+	// monitor direct-child exit concurrently with bridge.Run.
+	stdoutR, stdoutW, err := os.Pipe()
+	if err != nil {
+		return fmt.Errorf("buck2 stdout pipe: %w", err)
+	}
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
+		return fmt.Errorf("buck2 stderr pipe: %w", err)
+	}
+
 	cmd := exec.CommandContext(bridgeCtx, buck2Bin, cmdArgs...)
-	// Ensure cmd.Wait does not hang indefinitely if a descendant inherits pipes.
 	cmd.WaitDelay = buck2GracefulTimeout
+	cmd.Stdout = stdoutW
+	cmd.Stderr = stderrW
 	if buck2Cwd != "" {
 		cmd.Dir = buck2Cwd
 	}
 
 	backendIn, err := cmd.StdinPipe()
 	if err != nil {
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
+		_ = stderrR.Close()
+		_ = stderrW.Close()
 		return fmt.Errorf("buck2 stdin pipe: %w", err)
-	}
-	backendOut, err := cmd.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("buck2 stdout pipe: %w", err)
-	}
-	backendErr, err := cmd.StderrPipe()
-	if err != nil {
-		return fmt.Errorf("buck2 stderr pipe: %w", err)
 	}
 
 	if err := cmd.Start(); err != nil {
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
+		_ = stderrR.Close()
+		_ = stderrW.Close()
 		return fmt.Errorf("start %s starlark debug-attach: %w", buck2Bin, err)
 	}
+	// Close parent copies of write ends immediately so EOF is observed once the child closes them.
+	_ = stdoutW.Close()
+	_ = stderrW.Close()
+	defer func() {
+		_ = stdoutR.Close()
+		_ = stderrR.Close()
+	}()
 
 	bridge := proxy.New(clientW, backendIn)
 	stderrTail := &tailBuffer{max: buck2StderrTailBytes}
 
-	// Drain stderr in bounded chunks so arbitrarily long lines without newlines
-	// never stall the pipe or terminate draining.
 	stderrDone := make(chan struct{})
 	go func() {
 		defer close(stderrDone)
-		buf := make([]byte, buck2StderrChunkBytes)
-		for {
-			n, rerr := backendErr.Read(buf)
-			if n > 0 {
-				chunk := string(buf[:n])
-				stderrTail.Write(buf[:n])
-				if sendErr := bridge.SendClientOutput("stderr", chunk); sendErr != nil {
-					_, _ = io.WriteString(stderr, chunk)
-				}
-			}
-			if rerr != nil {
-				return
-			}
-		}
+		forwardStderrUTF8Safe(stderrR, bridge, stderrTail, stderr)
 	}()
 
-	runErr := bridge.Run(bridgeCtx, clientR, backendOut)
-	_ = backendIn.Close()
-
-	// Reap the direct child promptly without waiting on stderrDone first (a
-	// descendant may still hold the stderr fd open).
+	// Reap the direct child concurrently; if it exits while a descendant still
+	// holds stdout open, give buffered frames a brief drain window then cancel.
 	waitCh := make(chan error, 1)
 	go func() {
 		waitCh <- cmd.Wait()
 	}()
 
-	var waitErr error
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- bridge.Run(bridgeCtx, clientR, stdoutR)
+	}()
+
+	var (
+		runErr     error
+		waitErr    error
+		childDone  bool
+		bridgeDone bool
+	)
+
 	select {
+	case runErr = <-runDone:
+		bridgeDone = true
 	case waitErr = <-waitCh:
-	case <-time.After(buck2GracefulTimeout):
-		cancel()
-		_ = backendErr.Close()
+		childDone = true
 		select {
-		case waitErr = <-waitCh:
-		case <-time.After(buck2GracefulTimeout):
+		case runErr = <-runDone:
+			bridgeDone = true
+		case <-time.After(buck2StderrDrainWait):
+			cancel()
+			_ = stdoutR.Close()
+			runErr = <-runDone
+			bridgeDone = true
 		}
 	}
 
-	// Give stderr forwarder a bounded moment to flush remaining buffered bytes,
-	// then close the pipe so it cannot outlive the session.
+	_ = backendIn.Close()
+	if !bridgeDone {
+		runErr = <-runDone
+	}
+
+	if !childDone {
+		select {
+		case waitErr = <-waitCh:
+		case <-time.After(buck2GracefulTimeout):
+			cancel()
+			select {
+			case waitErr = <-waitCh:
+			case <-time.After(buck2GracefulTimeout):
+			}
+		}
+	}
+
+	// Give stderr forwarder a bounded moment to drain remaining bytes, then
+	// close stderrR so a descendant holding the fd cannot stall shutdown.
 	select {
 	case <-stderrDone:
 	case <-time.After(buck2StderrDrainWait):
-		_ = backendErr.Close()
+		_ = stderrR.Close()
 		select {
 		case <-stderrDone:
 		case <-time.After(buck2StderrDrainWait):
 		}
 	}
 
+	return formatBuck2BridgeError(ctx, bridgeCtx, buck2Bin, runErr, waitErr, stderrTail.String())
+}
+
+// forwardStderrUTF8Safe reads stderr in bounded chunks while carrying up to 3
+// trailing incomplete UTF-8 bytes into the next read so multi-byte characters
+// straddling chunk boundaries are never replaced with U+FFFD in JSON output.
+func forwardStderrUTF8Safe(r io.Reader, bridge *proxy.Bridge, tail *tailBuffer, fallback io.Writer) {
+	buf := make([]byte, buck2StderrChunkBytes+utf8.UTFMax)
+	carry := 0
+	emit := func(p []byte) {
+		if len(p) == 0 {
+			return
+		}
+		tail.Write(p)
+		if err := bridge.SendClientOutput("stderr", string(p)); err != nil {
+			_, _ = fallback.Write(p)
+		}
+	}
+	for {
+		n, rerr := r.Read(buf[carry : carry+buck2StderrChunkBytes])
+		total := carry + n
+		if total > 0 {
+			validEnd := total
+			if rerr == nil {
+				validEnd = trimTrailingIncompleteUTF8(buf[:total])
+			}
+			emit(buf[:validEnd])
+			carry = copy(buf, buf[validEnd:total])
+		}
+		if rerr != nil {
+			if carry > 0 {
+				emit(buf[:carry])
+			}
+			return
+		}
+	}
+}
+
+func trimTrailingIncompleteUTF8(p []byte) int {
+	// Walk back at most utf8.UTFMax-1 bytes to find a trailing incomplete UTF-8 lead byte.
+	limit := min(len(p), utf8.UTFMax-1)
+	for back := 1; back <= limit; back++ {
+		idx := len(p) - back
+		if utf8.RuneStart(p[idx]) {
+			if !utf8.FullRune(p[idx:]) {
+				return idx
+			}
+			return len(p)
+		}
+	}
+	return len(p)
+}
+
+func formatBuck2BridgeError(ctx, bridgeCtx context.Context, buck2Bin string, runErr, waitErr error, tail string) error {
+	if ctx.Err() != nil {
+		return nil
+	}
 	if runErr != nil && !errors.Is(runErr, context.Canceled) {
+		if waitErr != nil && tail != "" {
+			return fmt.Errorf("%s starlark debug-attach: %w (%v)\n%s", buck2Bin, waitErr, runErr, tail)
+		}
+		if tail != "" {
+			return fmt.Errorf("%w\n%s", runErr, tail)
+		}
 		return runErr
 	}
-	if waitErr != nil && ctx.Err() == nil && bridgeCtx.Err() == nil {
-		if tail := stderrTail.String(); tail != "" {
+	if waitErr != nil && bridgeCtx.Err() == nil {
+		if tail != "" {
 			return fmt.Errorf("%s starlark debug-attach: %w\n%s", buck2Bin, waitErr, tail)
 		}
 		return fmt.Errorf("%s starlark debug-attach: %w", buck2Bin, waitErr)

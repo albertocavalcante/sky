@@ -263,15 +263,63 @@ export function findTestFunctions(text: string): TestFunctionSpan[] {
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
     const line = lines[lineIdx] ?? "";
     if (tripleQuote === undefined) {
-      const match = /^def\s+(test_[A-Za-z0-9_]*)\s*\(([^)]*)\)?/u.exec(line);
+      const match = /^def\s+(test_[A-Za-z0-9_]*)\s*\(/u.exec(line);
       if (match?.[1] !== undefined) {
-        const params = (match[2] ?? "").trim();
-        results.push({ name: match[1], line: lineIdx, hasParams: params.length > 0 });
+        results.push({
+          name: match[1],
+          line: lineIdx,
+          hasParams: signatureHasParams(lines, lineIdx, match[0].length),
+        });
       }
     }
     tripleQuote = advanceTripleQuoteState(line, tripleQuote);
   }
   return results;
+}
+
+/**
+ * Scans a `def test_...(` signature across one or more lines (skipping comments)
+ * to determine whether any parameter tokens appear before the matching `)`.
+ * Unclosed signatures conservatively return true so Debug Test is omitted.
+ */
+function signatureHasParams(
+  lines: readonly string[],
+  startLine: number,
+  openParenEndCol: number
+): boolean {
+  let depth = 1;
+  let sawParamContent = false;
+  for (let ln = startLine; ln < lines.length; ln++) {
+    const line = lines[ln] ?? "";
+    let i = ln === startLine ? openParenEndCol : 0;
+    while (i < line.length) {
+      const ch = line[i] ?? "";
+      if (ch === "#") {
+        break;
+      }
+      if (ch === " " || ch === "\t") {
+        i++;
+        continue;
+      }
+      if (ch === "(") {
+        depth++;
+        sawParamContent = true;
+        i++;
+        continue;
+      }
+      if (ch === ")") {
+        depth--;
+        if (depth === 0) {
+          return sawParamContent;
+        }
+        i++;
+        continue;
+      }
+      sawParamContent = true;
+      i++;
+    }
+  }
+  return true;
 }
 
 function advanceTripleQuoteState(
