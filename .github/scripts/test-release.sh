@@ -9,8 +9,7 @@
 #   - every tool on a small project, and a start and shutdown of the server
 #   - the install commands of the installation guide, from a local web server
 #
-# On Windows it runs in Git Bash. There the commands of the guide install into
-# ~/bin and change the PATH of the user, so use a machine that you can throw away.
+# On Windows, run both PowerShell editions from Git Bash in a scratch directory.
 set -euo pipefail
 
 [[ $# == 3 ]] || {
@@ -144,6 +143,16 @@ commands() {
   cat "$work/commands"
 }
 
+# Exercise the optional PATH step only after the trial worked by explicit path.
+path_example() {
+  awk -v fence="\`\`\`$1" '
+    /^## / { section = ($0 == "## Keep Sky on PATH") }
+    section && $0 == fence { copy = 1; next }
+    copy && $0 == "```" { exit }
+    copy { print }
+  ' "$guide"
+}
+
 # installed ARCHIVE DIR checks what the commands of the guide put into DIR.
 installed() {
   expect 0 "sky $version " "$2/sky$exe" version
@@ -178,25 +187,37 @@ server.serve_forever()
 
   for archive in "sky-$platform" "sky-tools-$platform"; do
     if [[ $platform == windows-* ]]; then
-      commands powershell | sed "s|^\\\$Archive = .*|\$Archive = \"$archive\"|" >"$work/install.ps1"
-      # Windows has PowerShell 5.1 (powershell); 7 and later is pwsh.
+      commands powershell >"$work/install.ps1"
+      if [[ $archive == sky-tools-* ]]; then
+        sed 's/"sky-windows-amd64"/"sky-tools-windows-amd64"/' "$work/commands" >"$work/install.ps1"
+      fi
+      path_example powershell >>"$work/install.ps1"
+      cat >>"$work/install.ps1" <<'PS'
+if ((Get-Command sky.exe).Source -ne (Resolve-Path .\sky.exe).Path) { throw "Wrong sky on PATH" }
+PS
       for shell in powershell pwsh; do
-        rm -rf "$work/download" "$HOME"/bin/sky*.exe
+        rm -rf "$work/download"
         mkdir "$work/download"
-        (cd "$work/download" && "$shell" -NoProfile -NonInteractive -ExecutionPolicy Bypass \
-          -Command "\$ErrorActionPreference = 'Stop'; . ../install.ps1") || fail "install $archive with $shell"
-        installed "$archive" "$HOME/bin"
+        (cd "$work/download" && expect 0 '[0, 1, 4, 9, 16]' "$shell" -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+          -Command "\$ErrorActionPreference = 'Stop'; . ../install.ps1")
+        installed "$archive" "$work/download/sky-trial/$archive"
         echo "ok: $shell"
       done
     else
-      # The guide says to change ARCHIVE, and on Linux the checksum program.
-      commands bash | sed "s|^ARCHIVE=.*|ARCHIVE=$archive|; s|shasum -a 256|$sha256|" >"$work/install.sh"
+      commands bash >"$work/install.sh"
+      if [[ $archive == sky-tools-* ]]; then
+        sed 's/^ARCHIVE=sky-/ARCHIVE=sky-tools-/' "$work/commands" >"$work/install.sh"
+      fi
+      path_example bash >>"$work/install.sh"
+      cat >>"$work/install.sh" <<'BASH'
+test "$(command -v sky)" = "$PWD/sky"
+BASH
       rm -rf "$work/download" "$home"
       mkdir "$work/download" "$home"
-      (cd "$work/download" && HOME=$home bash -e ../install.sh) || fail "install $archive"
-      installed "$archive" "$home/.local/bin"
+      (cd "$work/download" && HOME=$home expect 0 '[0, 1, 4, 9, 16]' bash -e ../install.sh)
+      installed "$archive" "$work/download/sky-trial/$archive"
     fi
-    echo "ok: installed $archive with the commands of the guide"
+    echo "ok: tried $archive with the commands of the guide"
   done
 
   if [[ $platform == linux-amd64 ]]; then
