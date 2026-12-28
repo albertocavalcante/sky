@@ -14,9 +14,45 @@ write a test that reaches it.
 
 ## Set up the greeting
 
+Choose **Release** for line counts or **Snapshot** to see the code
+beside them. Your choice also updates the test commands below.
+
+<Tabs syncKey="sky-coverage-build">
+<TabItem label="Release">
+
 [Install the Sky bundle](/sky/getting-started/installation/) and open a
-terminal in the folder that contains `sky`. On Windows, use `.\sky.exe`
-in place of `./sky`.
+terminal in the folder that contains `sky`.
+
+</TabItem>
+<TabItem label="Snapshot">
+
+1. [Download a snapshot](/sky/getting-started/installation/#snapshot-artifacts)
+   for your platform. Extract it into a new folder and open a terminal there.
+2. Check the download before renaming anything.
+
+   - On macOS, run `shasum -a 256 -c checksums-*.txt`.
+   - On Linux, run `sha256sum -c checksums-*.txt`.
+   - In Windows PowerShell, run these commands and compare the two hashes.
+     Uppercase and lowercase letters mean the same thing.
+
+     ```powershell wrap
+     Select-String 'sky_full-' .\checksums-windows-amd64.txt
+     (Get-FileHash .\sky_full-windows-amd64.exe -Algorithm SHA256).Hash
+     ```
+
+   On macOS and Linux, every file should show `OK`. If a check fails or
+   the hashes differ, stop and download the snapshot again.
+3. Copy the file that starts with `sky_full-` into an empty folder.
+   Rename the copy to `sky` on macOS or Linux, or `sky.exe` on Windows.
+   The full build includes both the test runner and the report viewer.
+4. Open a terminal in that folder. On macOS or Linux, run `chmod +x sky`.
+   Run `./sky test -help` or, on Windows, `.\sky.exe test -help`.
+   Check for `-coverage-source`. If it’s missing, use a newer snapshot.
+
+</TabItem>
+</Tabs>
+
+On Windows, use `.\sky.exe` in place of `./sky` throughout this guide.
 
 If you finished the [Quick Start](/sky/getting-started/quick-start/),
 keep a copy of your two files. This version puts the fallback on its own
@@ -54,12 +90,10 @@ Run the test and save the line counts in `before.json`.
 ```
 
 </TabItem>
-<TabItem label="Snapshot with source">
+<TabItem label="Snapshot">
 
-Use a [snapshot](/sky/getting-started/installation/#snapshot-artifacts)
-that lists `-coverage-source` in `./sky test -help`. This option copies
-the measured files into the JSON and HTML reports. Check their contents
-before sharing either file.
+`-coverage-source` copies the measured files into the JSON and HTML reports.
+Check their contents before sharing either file.
 
 ```bash wrap
 ./sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star
@@ -119,7 +153,7 @@ the two runs.
 ```
 
 </TabItem>
-<TabItem label="Snapshot with source">
+<TabItem label="Snapshot">
 
 ```bash wrap
 ./sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star
