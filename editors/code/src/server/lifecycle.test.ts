@@ -79,6 +79,13 @@ function createVscode(ui: Ui): object {
   return anything({
     version: "1.107.0",
     ["Disposable"]: Disposable,
+    ["CancellationTokenSource"]: class {
+      readonly token = { isCancellationRequested: false };
+      cancel(): void {
+        this.token.isCancellationRequested = true;
+      }
+      dispose = vi.fn();
+    },
     ["EventEmitter"]: EventEmitter,
     window: anything({
       createOutputChannel: () => createOutputChannel(ui),

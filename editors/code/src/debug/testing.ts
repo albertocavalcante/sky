@@ -4,126 +4,22 @@ import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
 import { CoverageRun, loadDetailedCoverage } from "./coverage";
 import { debugTest } from "./testDebug";
-import { documentTests } from "./discovery";
+import { workspacePath } from "./workspaceTests";
+import { createTestTree, type TestFile } from "./testTree";
 import { configuredTestPath } from "./codelens";
-import { isStarlarkTestFile } from "./logic";
 
-/** Discover open files only. VS Code owns the gutter, keyboard actions and result history. */
+/** VS Code owns the gutter, keyboard actions and result history. */
 export function registerTests(ctx: ExtensionContext): void {
   const controller = vscode.tests.createTestController("sky-starlark", "Sky - Starlark");
   const debuggable = new vscode.TestTag("sky-debuggable");
-  const files = new Map<vscode.TextDocument, Map<string, vscode.TestItem>>();
-  const owners = new WeakMap<vscode.TestItem, vscode.TextDocument>();
-  const pending = new Map<vscode.TextDocument, ReturnType<typeof setTimeout>>();
+  const { files, resolve, flush } = createTestTree(ctx, controller, debuggable);
   const active = new Set<AbortController>();
   ctx.registerDisposable(
     new vscode.Disposable(() => {
       for (const abort of active) {
         abort.abort();
       }
-      pending.forEach((timer) => {
-        clearTimeout(timer);
-      });
-      pending.clear();
       controller.dispose();
-    })
-  );
-
-  function removeDocument(document: vscode.TextDocument): void {
-    cancelUpdate(document);
-    files.get(document)?.forEach((item) => {
-      owners.delete(item);
-      controller.items.delete(item.id);
-    });
-    files.delete(document);
-  }
-
-  function update(document: vscode.TextDocument): void {
-    cancelUpdate(document);
-    const { uri } = document;
-    if (
-      uri.scheme !== "file" ||
-      document.languageId !== "starlark" ||
-      !isStarlarkTestFile(uri.fsPath)
-    ) {
-      removeDocument(document);
-      return;
-    }
-    const previous = files.get(document);
-    const tests = new Map<string, vscode.TestItem>();
-    const description = vscode.workspace.asRelativePath(uri);
-    const prefix = uri.toString() + "::";
-    for (const { name, line, hasParams } of documentTests(document)) {
-      const id = prefix + name;
-      const item = previous?.get(id) ?? controller.createTestItem(id, name, uri);
-      if (hasParams && item.tags.length !== 0) {
-        item.tags = [];
-      } else if (!hasParams && item.tags.length === 0) {
-        item.tags = [debuggable];
-      }
-      const end = document.lineAt(line).text.length;
-      if (item.range?.start.line !== line || item.range.end.character !== end) {
-        item.range = new vscode.Range(line, 0, line, end);
-      }
-      if (item.description !== description) {
-        item.description = description;
-      }
-      tests.set(id, item);
-    }
-    previous?.forEach((item, id) => {
-      if (!tests.has(id)) {
-        owners.delete(item);
-        controller.items.delete(id);
-      }
-    });
-    tests.forEach((item, id) => {
-      if (previous?.has(id) !== true) {
-        owners.set(item, document);
-        controller.items.add(item);
-      }
-    });
-    files.set(document, tests);
-  }
-
-  function cancelUpdate(document: vscode.TextDocument): void {
-    const timer = pending.get(document);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      pending.delete(document);
-    }
-  }
-
-  function flush(document: vscode.TextDocument): void {
-    if (pending.has(document)) {
-      update(document);
-    }
-  }
-
-  vscode.workspace.textDocuments.forEach(update);
-  ctx.registerDisposable(vscode.workspace.onDidOpenTextDocument(update));
-  ctx.registerDisposable(
-    vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
-      const tests = files.get(document);
-      if (contentChanges.length === 0 || !tests) {
-        return;
-      }
-      // A changed helper can affect every result. Retire them immediately,
-      // then publish the new ranges together after a burst of typing.
-      if (!pending.has(document) && tests.size > 0) {
-        controller.invalidateTestResults([...tests.values()]);
-      }
-      cancelUpdate(document);
-      pending.set(
-        document,
-        setTimeout(() => {
-          update(document);
-        }, 50)
-      );
-    })
-  );
-  ctx.registerDisposable(
-    vscode.workspace.onDidCloseTextDocument((document) => {
-      removeDocument(document);
     })
   );
 
@@ -179,43 +75,50 @@ export function registerTests(ctx: ExtensionContext): void {
         );
       }
       try {
-        const groups = new Map<vscode.TextDocument, vscode.TestItem[]>();
+        const groups = new Map<TestFile, Set<vscode.TestItem>>();
         const excluded = new Set(request.exclude);
-        const select = (item: vscode.TestItem): void => {
-          const doc = owners.get(item);
-          if (!doc || excluded.has(item) || files.get(doc)?.get(item.id) !== item) {
-            return;
+        for (const item of request.include ?? []) {
+          const file = item.uri && files.get(item.uri.toString());
+          if (!file || excluded.has(item)) {
+            continue;
           }
-          if (debug && item.tags.length === 0) {
-            return;
-          }
-          const group = groups.get(doc);
-          if (group) {
-            group.push(item);
-          } else {
-            groups.set(doc, [item]);
-          }
-        };
-        if (request.include === undefined) {
-          pending.forEach((_timer, document) => {
-            flush(document);
-          });
-          files.forEach((tests) => {
-            tests.forEach(select);
-          });
-        } else {
-          new Set(request.include).forEach((item) => {
-            const doc = owners.get(item);
-            if (doc) {
-              flush(doc);
-            }
-            select(item);
-          });
+          const group = groups.get(file) ?? new Set<vscode.TestItem>();
+          group.add(item);
+          groups.set(file, group);
         }
-        for (const [document, items] of groups) {
+        const candidates = request.include === undefined ? [...files.values()] : groups.keys();
+        for (const file of candidates) {
           if (cancelled()) {
             break;
           }
+          if (excluded.has(file.node) || files.get(file.node.id) !== file) {
+            continue;
+          }
+          const group = groups.get(file);
+          const all = !group || group.has(file.node);
+          if (all && !file.loaded) {
+            await resolve(file, token);
+          }
+          if (cancelled()) {
+            break;
+          }
+          flush(file);
+          if (!file.loaded) {
+            if (file.node.error !== undefined && all) {
+              run.errored(file.node, new vscode.TestMessage(file.node.error));
+            }
+            continue;
+          }
+          const items = [...(all ? file.tests.values() : group)].filter(
+            (item) =>
+              !excluded.has(item) &&
+              file.tests.get(item.id) === item &&
+              (!debug || item.tags.length > 0)
+          );
+          if (items.length === 0) {
+            continue;
+          }
+          const document = file.document;
           // A debugger launch accepts one testName. Never start multiple
           // sessions at once or debug a test that gained parameters on save.
           for (const selected of debug ? items.map((item) => [item]) : [items]) {
@@ -223,14 +126,16 @@ export function registerTests(ctx: ExtensionContext): void {
               break;
             }
             const current = (): boolean => {
-              flush(document);
+              flush(file);
               return selected.every(
                 (item) =>
-                  files.get(document)?.get(item.id) === item && (!debug || item.tags.length > 0)
+                  file.document === document &&
+                  file.tests.get(item.id) === item &&
+                  (!debug || item.tags.length > 0)
               );
             };
             if (current()) {
-              await runFile(run, document, selected, abort.signal, current, debug, coverage);
+              await runFile(run, file, selected, abort.signal, current, debug, coverage);
             }
           }
         }
@@ -250,7 +155,7 @@ export function registerTests(ctx: ExtensionContext): void {
 
 async function runFile(
   run: vscode.TestRun,
-  document: vscode.TextDocument,
+  file: TestFile,
   items: vscode.TestItem[],
   signal: AbortSignal,
   current: () => boolean,
@@ -260,21 +165,26 @@ async function runFile(
   for (const item of items) {
     run.started(item);
   }
-  let version = document.version;
+  const document = file.document;
+  let version = document?.version;
   const stale = (): boolean =>
-    signal.aborted || !current() || document.isClosed || document.version !== version;
+    signal.aborted || !current() || document?.isClosed === true || document?.version !== version;
   const skip = (): void => {
     for (const item of items) {
       run.skipped(item);
     }
   };
   try {
-    if (document.isDirty && !(await document.save())) {
+    if (!document) {
+      // A previously expanded file can have been replaced since discovery.
+      await workspacePath(file.uri);
+    }
+    if (document?.isDirty === true && !(await document.save())) {
       throw new Error("Save the test file and try again.");
     }
     // Saving may format the file. Only run the same selection on a clean buffer.
-    version = document.version;
-    if (stale() || document.isDirty) {
+    version = document?.version;
+    if (stale() || document?.isDirty === true) {
       skip();
       return;
     }
@@ -283,7 +193,7 @@ async function runFile(
       if (!item) {
         return;
       }
-      const code = await debugTest(document.uri, item.label, signal, run);
+      const code = await debugTest(file.uri, item.label, signal, run);
       if (stale()) {
         skip();
         return;
@@ -299,7 +209,7 @@ async function runFile(
       }
       return;
     }
-    const { uri } = document;
+    const { uri } = file;
     const cwd = vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath ?? dirname(uri.fsPath);
     const names = items.map((item) => item.label);
     let report: Report | undefined;
@@ -346,7 +256,7 @@ async function runFile(
       }
       run.appendOutput(lines(result.output.join("\n")), undefined, item);
       if (result.failures.length) {
-        const messages = result.failures.map((failure) => failureMessage(document, failure));
+        const messages = result.failures.map((failure) => failureMessage(file, failure));
         if (report.fileError !== undefined) {
           messages.push(new vscode.TestMessage(report.fileError));
         }
@@ -382,7 +292,7 @@ interface Failure {
   expected: unknown;
 }
 
-function failureMessage(document: vscode.TextDocument, failure: Failure): vscode.TestMessage {
+function failureMessage(document: TestFile, failure: Failure): vscode.TestMessage {
   const { message, line, expected, actual } = failure;
   const detail =
     typeof expected === "string" && typeof actual === "string"

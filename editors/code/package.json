@@ -83,6 +83,10 @@
     ],
     "commands": [
       {
+        "command": "sky-starlark.discoverTests",
+        "title": "Sky - Starlark: Discover Workspace Tests"
+      },
+      {
         "command": "sky-starlark.restartServer",
         "title": "Sky - Starlark: Restart Language Server"
       },

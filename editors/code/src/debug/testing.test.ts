@@ -15,6 +15,13 @@ const mocks = vi.hoisted(() => ({
       ) => void
     >(),
   items: new Map<string, vscode.TestItem>(),
+  roots: new Map<string, vscode.TestItem>(),
+  controller: {} as vscode.TestController,
+  path: vi.fn(),
+  find: vi.fn(),
+  read: vi.fn(),
+  changeFile: vi.fn(),
+  deleteFile: vi.fn(),
   run: {
     started: vi.fn(),
     passed: vi.fn(),
@@ -58,6 +65,11 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("./workspaceTests", () => ({
+  workspacePath: mocks.path,
+  findTestFiles: mocks.find,
+  readTestFile: mocks.read,
+}));
 vi.mock("./coverage", () => ({
   ["CoverageRun"]: class {
     collect = mocks.collect;
@@ -69,6 +81,11 @@ vi.mock("./testDebug", () => ({ debugTest: mocks.debug }));
 vi.mock("node:child_process", () => ({ execFile: mocks.execute }));
 vi.mock("vscode", () => ({
   ["Disposable"]: class {
+    dispose = vi.fn();
+  },
+  ["CancellationTokenSource"]: class {
+    token = mocks.run.token;
+    cancel = vi.fn();
     dispose = vi.fn();
   },
   ["TestRunRequest"]: class {
@@ -108,6 +125,8 @@ vi.mock("vscode", () => ({
   },
   workspace: {
     textDocuments: [mocks.document],
+    onDidChangeWorkspaceFolders: vi.fn(),
+    isTrusted: true,
     onDidOpenTextDocument: mocks.open,
     onDidChangeTextDocument: mocks.change,
     onDidCloseTextDocument: mocks.close,
@@ -116,21 +135,26 @@ vi.mock("vscode", () => ({
     getConfiguration: (): object => ({ get: (): string => "/bin/skytest" }),
   },
   tests: {
-    createTestController: (): object => ({
-      items: {
-        add: (item: vscode.TestItem): object => mocks.items.set(item.id, item),
-        delete: (id: string): boolean => mocks.items.delete(id),
-      },
-      createTestItem: (id: string, label: string, uri: vscode.Uri): object => ({
-        id,
-        label,
-        uri,
-        tags: [],
+    createTestController: (): object =>
+      Object.assign(mocks.controller, {
+        items: {
+          add: (item: vscode.TestItem): object => mocks.roots.set(item.id, item),
+          delete: (id: string): boolean => mocks.roots.delete(id),
+        },
+        createTestItem: (id: string, label: string, uri: vscode.Uri): object => ({
+          id,
+          label,
+          uri,
+          tags: [],
+          children: {
+            add: (child: vscode.TestItem): object => mocks.items.set(child.id, child),
+            delete: (key: string): boolean => mocks.items.delete(key),
+          },
+        }),
+        createRunProfile: mocks.profile,
+        createTestRun: (): object => mocks.run,
+        invalidateTestResults: mocks.invalidate,
       }),
-      createRunProfile: mocks.profile,
-      createTestRun: (): object => mocks.run,
-      invalidateTestResults: mocks.invalidate,
-    }),
   },
 }));
 
@@ -151,9 +175,16 @@ describe("VS Code Testing", () => {
     mocks.change.mockImplementation(() => ({ dispose: vi.fn() }));
     mocks.profile.mockImplementation(() => ({}));
     items.clear();
+    mocks.roots.clear();
+    mocks.find.mockResolvedValue([]);
     document.isDirty = false;
     run.token.isCancellationRequested = false;
-    registerTests({ registerDisposable: vi.fn() } as unknown as ExtensionContext);
+    registerTests({
+      registerCommand: vi.fn(),
+      registerDisposable: vi.fn(),
+      fileWatcher: { onDidChange: mocks.changeFile, onDidCreate: vi.fn() },
+      directoryDeleteWatcher: { onDidDelete: mocks.deleteFile },
+    } as unknown as ExtensionContext);
   });
 
   afterEach(() => {
@@ -165,6 +196,138 @@ describe("VS Code Testing", () => {
     document.version++;
     mocks.change.mock.calls[0]?.[0]({ document, contentChanges: [{}] });
   }
+
+  const other = {
+    scheme: "file",
+    fsPath: "/a b/test_closed.star",
+    toString: (): "file:///suite/closed_test.star" => "file:///suite/closed_test.star",
+  };
+  const closed = { spans: [{ name: "test_tag", line: 0, hasParams: false }], lineLengths: [15, 8] };
+  it("does no search on open, refreshes only names, and runs just the expanded closed file", async () => {
+    expect(mocks.find).not.toHaveBeenCalled();
+    mocks.find.mockResolvedValue([document.uri, other]);
+    await mocks.controller.refreshHandler?.(run.token);
+    expect(mocks.read).not.toHaveBeenCalled();
+    expect(mocks.roots.size).toBe(2);
+    const root = mocks.roots.get(other.toString());
+    expect(root?.canResolveChildren).toBe(true);
+    mocks.read.mockResolvedValue(closed);
+    await mocks.controller.resolveHandler?.(root);
+    expect(mocks.read).toHaveBeenCalledOnce();
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(null, ok, "");
+    });
+    if (!root) {
+      throw new Error("missing suite");
+    }
+    await start([root]);
+    expect(mocks.path).toHaveBeenCalledWith(other);
+    expect(execute.mock.calls[0]?.[1]).toEqual(["-json", "/a b/test_closed.star::test_tag"]);
+    expect(run.passed).toHaveBeenCalledOnce();
+  });
+
+  it("does not read unrelated files for a single selection among 1,000 discovered files", async () => {
+    const paths = Array.from({ length: 1000 }, (_, index) => ({
+      ...other,
+      fsPath: "/a b/" + String(index) + "_test.star",
+      toString: (): string => "file:///suite/" + String(index) + "_test.star",
+    }));
+    mocks.find.mockResolvedValue(paths);
+    await mocks.controller.refreshHandler?.(run.token);
+    expect(mocks.roots.size).toBe(1001);
+    expect(mocks.read).not.toHaveBeenCalled();
+    const target = mocks.roots.get("file:///suite/543_test.star");
+    if (!target) {
+      throw new Error("missing file");
+    }
+    mocks.read.mockResolvedValue(closed);
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(null, ok, "");
+    });
+    await start([target]);
+    expect(mocks.read).toHaveBeenCalledOnce();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.[1]).toEqual(["-json", "/a b/543_test.star::test_tag"]);
+  });
+
+  it("never runs a closed file if its path changed since it was expanded", async () => {
+    mocks.find.mockResolvedValue([other]);
+    await mocks.controller.refreshHandler?.(run.token);
+    const root = mocks.roots.get(other.toString());
+    if (!root) {
+      throw new Error("missing file");
+    }
+    mocks.read.mockResolvedValue(closed);
+    await mocks.controller.resolveHandler?.(root);
+    mocks.path.mockRejectedValueOnce(new Error("Linked parent"));
+    await start([root]);
+    expect(execute).not.toHaveBeenCalled();
+    expect(run.errored).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the open buffer when an older disk read finishes", async () => {
+    mocks.find.mockResolvedValue([other]);
+    await mocks.controller.refreshHandler?.(run.token);
+    let resume!: (value: typeof closed) => void;
+    mocks.read.mockReturnValueOnce(
+      new Promise<typeof closed>((resolve) => {
+        resume = resolve;
+      })
+    );
+    const loading = mocks.controller.resolveHandler?.(mocks.roots.get(other.toString()));
+    mocks.open.mock.calls[0]?.[0]({
+      ...document,
+      uri: other,
+      getText: () => "def test_live():\n    pass",
+    });
+    resume(closed);
+    await loading;
+    expect(
+      [...items.values()].filter((item) => item.uri === other).map((item) => item.label)
+    ).toEqual(["test_live"]);
+  });
+
+  it("ignores unrelated deletes while searching and removes deleted directories", async () => {
+    mocks.find.mockResolvedValue([other]);
+    const refreshing = mocks.controller.refreshHandler?.(run.token);
+    mocks.deleteFile.mock.calls.at(-1)?.[0]({ toString: () => "file:///unrelated" });
+    await refreshing;
+    expect(mocks.roots.has(other.toString())).toBe(true);
+    mocks.deleteFile.mock.calls.at(-1)?.[0]({ toString: () => "file:///suite" });
+    expect(mocks.roots.has(other.toString())).toBe(false);
+  });
+
+  it("ignores an older refresh completing after a newer refresh", async () => {
+    let resume!: (value: (typeof other)[]) => void;
+    mocks.find.mockReturnValueOnce(
+      new Promise<(typeof other)[]>((resolve) => {
+        resume = resolve;
+      })
+    );
+    const loading = mocks.controller.refreshHandler?.(run.token);
+    await mocks.controller.refreshHandler?.(run.token);
+    resume([other]);
+    await loading;
+    expect(mocks.roots.size).toBe(1);
+  });
+
+  it("does not put back a deleted file when an earlier read completes", async () => {
+    mocks.find.mockResolvedValue([other]);
+    await mocks.controller.refreshHandler?.(run.token);
+    const root = mocks.roots.get(other.toString());
+    let resume!: (value: typeof closed) => void;
+    mocks.read.mockReturnValueOnce(
+      new Promise<typeof closed>((resolve) => {
+        resume = resolve;
+      })
+    );
+    const loading = mocks.controller.resolveHandler?.(root);
+    mocks.deleteFile.mock.calls.at(-1)?.[0](other);
+    resume(closed);
+    await loading;
+    expect(mocks.roots.has(other.toString())).toBe(false);
+    expect(items.size).toBe(2);
+  });
 
   it.each([0, 1])(
     "debug profile uses the actual exit code %i and only supports zero-argument tests",
