@@ -143,10 +143,10 @@ skylint load load_rebind 1:17=x
 skylint load load_twice_same 2:17=b
 skylint load load_unused 1:17=b
 skylint load load_unused_part 1:22=c
-skylint load resolve_resolve_39 1:17=x 3:17=x
-skylint load resolve_resolve_40 2:17=x 4:17=x
-skylint load resolve_resolve_41 2:17=x 4:17=x
+skylint load resolve_resolve_41 1:17=x 3:17=x
 skylint load resolve_resolve_42 2:17=x 4:17=x
+skylint load resolve_resolve_43 2:17=x 4:17=x
+skylint load resolve_resolve_44 2:17=x 4:17=x
 skylint load starlark_assign_37 2:22=assert 4:22=assert
 skylint load starlark_assign_38 2:22=assert 4:22=assert
 skylint load starlark_dict_4 3:32=freeze
@@ -186,7 +186,8 @@ skylint unused-variable list_append 4:5=y
 skylint unused-variable reserved_names 1:12=nonlocal_
 skylint unused-variable resolve_resolve_10 5:4=inner
 skylint unused-variable resolve_resolve_11 8:4=x
-skylint unused-variable resolve_resolve_38 8:7=abc
+skylint unused-variable resolve_resolve_38 4:7=car 6:7=can 8:7=capital 10:7=caz
+skylint unused-variable resolve_resolve_40 8:7=abc
 skylint unused-variable star_args_kwonly 1:8=args
 skylint unused-variable star_kwonly 1:7=a 1:16=c
 skylint unused-variable starlark_assign_18 6:5=a 6:8=b
