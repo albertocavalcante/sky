@@ -68,6 +68,11 @@ type Watcher struct {
 	// (remove or rename, then create) re-adds the file instead of losing it.
 	gone map[string]bool
 
+	// parsed remembers the load() modules of each file as it was when read, so
+	// that tests which share a library do not each parse it. The paths are spelled
+	// as in dependencies, which is how changes are reported.
+	parsed map[string]parsedLoads
+
 	// polled holds the last observed state of each dependency. Paths are
 	// dropped once nothing depends on them.
 	polled map[string]fileState
@@ -115,6 +120,12 @@ type WatchEvent struct {
 	// If the changed file is a test file itself, it will be in this list.
 	// If the changed file is a dependency, all test files that load it will be listed.
 	AffectedTests []string
+}
+
+// parsedLoads are the modules that a file loaded in the given state.
+type parsedLoads struct {
+	state   fileState
+	modules []string
 }
 
 // fileState is what polling compares to notice a change. It follows
@@ -174,6 +185,7 @@ func newWatcher(rootDir string, pollInterval time.Duration) (*Watcher, error) {
 		loads:        make(map[string][]string),
 		gone:         make(map[string]bool),
 		polled:       make(map[string]fileState),
+		parsed:       make(map[string]parsedLoads),
 		pollInterval: pollInterval,
 		rootDir:      rootDir,
 		Events:       make(chan WatchEvent, 100),
@@ -258,20 +270,12 @@ func (w *Watcher) trackTest(testFile string) error {
 	// edits (or creation) must rerun the test even without a load().
 	for _, c := range append(w.conftestCandidates(testFile), w.preludes...) {
 		w.recordDep(c, testFile)
-		src, err := os.ReadFile(c)
-		if err != nil {
-			continue
-		}
-		if deps, err := extractLoads(c, src); err == nil {
+		if deps, err := w.loadsOf(c, func() ([]byte, error) { return os.ReadFile(c) }); err == nil {
 			w.trackModules(deps, c, c, testFile, paths, map[string]bool{testFile: true})
 		}
 	}
 
-	src, err := os.ReadFile(testFile)
-	if err != nil {
-		return err
-	}
-	deps, err := extractLoads(testFile, src)
+	deps, err := w.loadsOf(testFile, func() ([]byte, error) { return os.ReadFile(testFile) })
 	if err != nil {
 		return err
 	}
@@ -318,11 +322,11 @@ func (w *Watcher) trackModules(modules []string, file, real, testFile string, pa
 			continue
 		}
 		visited[target] = true
-		src, _, err := readModule(realTarget, within)
-		if err != nil {
-			continue
+		read := func() ([]byte, error) {
+			src, _, err := readModule(realTarget, within)
+			return src, err
 		}
-		if deps, err := extractLoads(realTarget, src); err == nil {
+		if deps, err := w.loadsOf(target, read); err == nil {
 			w.trackModules(deps, target, realTarget, testFile, paths, visited)
 		}
 	}
@@ -336,6 +340,26 @@ func sameResolved(a, b string) bool {
 	dirA, errA := filepath.EvalSymlinks(filepath.Dir(a))
 	dirB, errB := filepath.EvalSymlinks(filepath.Dir(b))
 	return errA == nil && errB == nil && dirA == dirB && filepath.Base(a) == filepath.Base(b)
+}
+
+// loadsOf returns the modules that path loads. It reads and parses the file only
+// if that changed since the last time. Caller must hold w.mu.
+func (w *Watcher) loadsOf(path string, read func() ([]byte, error)) ([]string, error) {
+	state := statState(path) // before the read, so that a change during it is noticed
+	if parsed, ok := w.parsed[path]; ok && state.exists && parsed.state == state {
+		return parsed.modules, nil
+	}
+	delete(w.parsed, path)
+	src, err := read()
+	if err != nil {
+		return nil, err
+	}
+	modules, err := extractLoads(path, src)
+	if err != nil {
+		return nil, err
+	}
+	w.parsed[path] = parsedLoads{state, modules}
+	return modules, nil
 }
 
 // extractLoads parses a Starlark file and returns its load() modules.
@@ -478,6 +502,7 @@ func (w *Watcher) Remove(testFile string) error {
 		delete(w.dependencies[dep], absPath)
 	}
 	delete(w.loads, absPath)
+	delete(w.parsed, absPath)
 	w.mu.Unlock()
 	return w.fsWatcher.Remove(absPath)
 }
@@ -559,13 +584,14 @@ func (w *Watcher) run() {
 	defer w.workers.Done()
 	ticker := time.NewTicker(w.pollInterval)
 	defer ticker.Stop()
+	var scan scanner
 	for {
 		select {
 		case <-w.done:
 			return
 		case <-ticker.C:
 			w.poll()
-			w.discoverNewTests()
+			scan.tick(time.Now, w.discoverNewTests)
 			w.rearmTests(false)
 		case <-w.wake:
 			pending, overflow := w.takePending()
@@ -586,6 +612,30 @@ func (w *Watcher) run() {
 			}
 		}
 	}
+}
+
+// scanner spaces out the scans for new tests of an idle watcher.
+type scanner struct {
+	next time.Time
+}
+
+// tick calls scan unless it is too early for another one.
+func (s *scanner) tick(now func() time.Time, scan func()) {
+	start := now()
+	if start.Before(s.next) {
+		return
+	}
+	scan()
+	end := now()
+	s.next = end.Add(scanPause(end.Sub(start)))
+}
+
+// scanPause returns how long to wait after a scan for new tests that took the
+// given time. Scans then take about 2% of the time, or more if one takes longer
+// than 200 ms. New tests beside existing ones are found by events, without this
+// delay.
+func scanPause(took time.Duration) time.Duration {
+	return min(50*took, 10*time.Second)
 }
 
 // rearmTests recovers missed events and watches directories recreated after
@@ -679,6 +729,7 @@ func (w *Watcher) pollChanges() []fsnotify.Event {
 	for p, st := range w.polled {
 		if len(w.dependencies[p]) == 0 {
 			delete(w.polled, p)
+			delete(w.parsed, p)
 			continue
 		}
 		snapshot[p] = st
@@ -790,6 +841,7 @@ func (w *Watcher) forgetTest(abs string) {
 	delete(w.testStates, abs)
 	delete(w.watchIDs, abs)
 	delete(w.loads, abs)
+	delete(w.parsed, abs)
 	for _, set := range w.dependencies {
 		delete(set, abs)
 	}
@@ -884,6 +936,7 @@ func (w *Watcher) RefreshDependencies(files ...string) error {
 			}
 			continue
 		}
+		delete(w.parsed, absPath) // timestamps can be too coarse to show the change
 		if w.testFiles[absPath] {
 			tests[absPath] = true
 		}
