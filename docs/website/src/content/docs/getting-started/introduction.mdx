@@ -1,72 +1,42 @@
 ---
 title: Introduction
-description: What Sky does and which tool to use for each task
+description: Choose how to run your first Starlark test and learn which parts of your application Sky can check on its own.
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+You can test a Starlark function with Sky before you run the application
+that uses it. Start in a terminal or run a test from your editor.
 
-**Sky** helps you write, check and test [Starlark](https://starlark-lang.org/).
-Start with [one file](/sky/getting-started/quick-start/) and use the same
-tools as your code grows into a library or becomes part of an application.
+## Try Sky in a terminal
+
+[Download the single executable](/sky/getting-started/installation/) and keep
+the terminal open in the folder it creates. The [quick start](/sky/getting-started/quick-start/)
+uses that same download to run a greeting function and test it with two inputs.
+
+Already working on a project? [Find a tool by task](/sky/#the-tools).
+
+## Run a test in VS Code
+
+The Sky extension needs the **separate tools**. For example, it runs
+`skytest` directly. The single `sky` executable won't work in its place.
+
+[Set up the extension and its tools](https://github.com/albertocavalcante/sky/blob/main/editors/code/README.md#installation),
+then [open the example test](https://github.com/albertocavalcante/sky/blob/main/editors/code/README.md#debug-a-test).
+Look just above the function name. Choose **Run Test** to see the result
+or **Debug Test** to step through the function with the debugger installed.
+
+![Run Test and Debug Test above test_default_tag in VS Code](../../../../../images/sky-test-actions.png)
+
+For other editors, see [Set up the language server](/sky/lsp/#editor-setup).
 
 ## What does the application add?
 
-The [Starlark specification](https://github.com/bazelbuild/starlark/blob/master/spec.md)
-defines the language. An application that embeds it, called a *host*, can
-provide extra functions and decide how to load modules. Bazel and Buck2
-use Starlark to describe builds. Your own application might provide a
-`deploy` function to configure a service.
+An application that runs Starlark is called a *host*. It can add functions
+and decide how to load files. For example, a deployment tool might provide
+a `deploy` function.
 
-You can test a helper that computes a service name on its own. To check
-scripts that call `deploy`, [describe your host’s functions](/sky/reference/dialect-files/)
-so Sky can recognize them. Running the deployment still takes your application.
+Sky can test the code that builds a service name on its own. To check a call
+like `deploy(name)`, [tell Sky which functions your host provides](/sky/reference/dialect-files/).
+You still need the host to deploy the service.
 
-## Why Sky?
-
-<CardGrid>
-  <Card title="Linting" icon="warning">
-    Catch bugs and enforce best practices with `skylint`
-  </Card>
-  <Card title="Formatting" icon="document">
-    Consistent code style with `skyfmt`
-  </Card>
-  <Card title="Testing" icon="rocket">
-    Test runner with assertions via `skytest`
-  </Card>
-  <Card title="Coverage" icon="approve-check">
-    Code coverage collection with `skycov`
-  </Card>
-</CardGrid>
-
-## Tools Overview
-
-| Tool | Description |
-|------|-------------|
-| `skylint` | Starlark linter with configurable rules |
-| `skyfmt` | Code formatter for consistent style |
-| `skytest` | Test runner with built-in assertions |
-| `skycov` | Coverage reporter (text, JSON, Cobertura, LCOV) |
-| `skydoc` | Documentation generator |
-| `skycheck` | Static analyzer |
-| `skyquery` | Query tool for Starlark codebases |
-| `skyrepl` | Interactive REPL |
-| `skyls` | [Language server](/sky/lsp/) for editors |
-| `sky` | [One command](/sky/tools/sky/) that runs the other tools and plugins |
-| `sky-ci` | [CI reporter](/sky/tools/sky-ci/) for `skytest` results |
-
-## Getting Started
-
-Download release binaries and verify their checksums, or build from a clone.
-See [Installation](/sky/getting-started/installation/) for both.
-
-## starlark-go-x
-
-Sky builds against [starlark-go-x](https://github.com/albertocavalcante/starlark-go-x),
-a fork of [starlark-go](https://github.com/google/starlark-go), the Go
-implementation of Starlark in Google's GitHub organization. The fork has two
-things that Sky uses:
-
-- an **`OnExec` hook**, which `skytest` uses to collect coverage
-- **parsing of type annotations**, an extension of the Starlark spec
-
-See [starlark-go-x](/sky/starlark-go-x/overview/) for what the fork adds.
+Learn about the [Starlark language](/sky/starlark/overview/) or
+[the interpreter Sky uses](/sky/starlark-go-x/overview/).

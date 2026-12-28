@@ -18,6 +18,9 @@ These commands use the [`LATEST_RELEASE` pre-release](https://github.com/alberto
 Commands, flags and output can still change. For the debugger or local Bazel
 import checks, use a [snapshot](#snapshot-artifacts).
 
+<details>
+<summary>Which archive does the command download?</summary>
+
 | Computer | Bundle |
 |---|---|
 | macOS on Apple silicon | `sky-darwin-arm64` |
@@ -26,10 +29,13 @@ import checks, use a [snapshot](#snapshot-artifacts).
 | Linux ARM64 | `sky-linux-arm64` |
 | Windows x64 | `sky-windows-amd64` |
 
+</details>
+
 ### macOS and Linux
 
 Paste this into Bash or Zsh in a directory where you can create `sky-trial`.
 It selects the archive for your system and stops if the folder already exists.
+Keep this terminal open when the command finishes.
 
 ```bash
 case "$(uname -sm)" in
@@ -58,9 +64,13 @@ else
 fi
 ```
 
+If you see `[0, 1, 4, 9, 16]`, [test a Starlark function](/sky/getting-started/quick-start/)
+from this folder. For a checksum error, [check the result](#check-the-result).
+
 ### Windows (PowerShell)
 
 Run this in Windows PowerShell 5.1 or PowerShell 7 on Windows x64.
+Start in a folder where you can create a new `sky-trial` directory.
 
 ```powershell
 & {
@@ -83,20 +93,21 @@ Run this in Windows PowerShell 5.1 or PowerShell 7 on Windows x64.
 
 ### Check the result
 
-Both commands should print the squares of zero through four.
+The command for your system prints the squares of zero through four.
 
 ```text
 [0, 1, 4, 9, 16]
 ```
 
-A checksum mismatch stops extraction. Discard the incomplete download and
-start again in a fresh directory. The checksum detects corruption. For build
-provenance, see [Check who built a file](#check-who-built-a-file).
+**See the list?** Stay in this folder and [test a Starlark function](/sky/getting-started/quick-start/).
+You can run `./sky` here (`.\sky.exe` in PowerShell) without changing your `PATH`.
 
-Stay in the extracted folder to [check your first file](https://github.com/albertocavalcante/sky#catch-a-typo-in-an-error-message)
-with `./sky check image.star` (PowerShell uses `.\sky.exe check image.star`).
-To remove the trial, save any files you want to keep elsewhere, leave the folder
-and delete `sky-trial`.
+**Checksum mismatch?** The download failed verification. Discard the incomplete
+download and start again in a fresh directory. The checksum detects corruption.
+To verify the build's origin, [check who built the file](#check-who-built-a-file).
+
+When you're done, [keep Sky on your PATH](#keep-sky-on-path) or save any files
+you want to keep elsewhere, leave the folder and delete `sky-trial`.
 
 ## Separate tools
 
