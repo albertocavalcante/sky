@@ -8,11 +8,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/buildtools"
+	"github.com/albertocavalcante/sky/internal/starlark/typeinfo"
 )
 
 // The cases run both tools, because the match depends on where each one puts
@@ -45,7 +47,13 @@ func TestMerge(t *testing.T) {
 		{"name loaded twice", "a.bzl", twice, "load", []string{"2:20 resolve-error"}, []string{"2:20 load"}, []string{"2:20 resolve-error"}, nil},
 		{"name loaded twice and unused", "a.bzl", strings.TrimSuffix(twice, "f()\n"), "load", []string{"2:20 resolve-error"}, []string{"1:20 load", "2:20 load"}, []string{"2:20 resolve-error"}, []string{"1:20 load"}},
 
+		// An operation that fails and that skylint gives advice about: the advice stays.
+		{"loop over a string", "a.bzl", "def f():\n    for _ in \"é\":\n        pass\n", "string-iteration", []string{"2:14 type-error"}, []string{"2:14 string-iteration"}, nil, []string{"2:14 string-iteration"}},
+		{"loop over a string, rule is off", "a.bzl", "def f():\n    for _ in \"a\":\n        pass\n", "load", []string{"2:14 type-error"}, nil, []string{"2:14 type-error"}, nil},
+		{"sum of dictionaries", "a.bzl", "A = {1: 2} + {}\n", "dict-concatenation", []string{"1:5 type-error"}, []string{"1:5 dict-concatenation"}, nil, []string{"1:5 dict-concatenation"}},
+
 		// Two problems at one place: both stay.
+		{"sum of a string and a number in a loop", "a.bzl", "def f():\n    for _ in \"a\" + 1:\n        pass\n", "string-iteration", []string{"2:14 type-error"}, []string{"2:14 string-iteration"}, []string{"2:14 type-error"}, []string{"2:14 string-iteration"}},
 		{"other advice about a global set twice", "a.bzl", "A = [1]\nA += [2]\n", "list-append", []string{"2:1 resolve-error"}, []string{"2:1 list-append"}, []string{"2:1 resolve-error"}, []string{"2:1 list-append"}},
 		{"private name that is also unused", "a.bzl", "load(\"//a:b.bzl\", \"_f\")\n", "load", []string{"1:20 resolve-error"}, []string{"1:20 load"}, []string{"1:20 resolve-error"}, []string{"1:20 load"}},
 	} {
@@ -71,6 +79,10 @@ func TestMerge(t *testing.T) {
 			}
 			opts := checker.OptionsFor(predeclared.Provider{}, "bazel", kind)
 			diagnostics, err := checker.New(opts).CheckFile(tc.file, []byte(tc.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			diagnostics, err = typeinfo.Parse([]byte(tc.src), builtins.Environment{}).AddCheck(t.Context(), tc.file, []byte(tc.src), diagnostics)
 			if err != nil {
 				t.Fatal(err)
 			}

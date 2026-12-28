@@ -25,6 +25,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
+	"github.com/albertocavalcante/sky/internal/starlark/typeinfo"
 	"github.com/albertocavalcante/sky/internal/starlark/workspacecheck"
 	"github.com/albertocavalcante/sky/internal/version"
 )
@@ -299,7 +300,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	// Each file gets the predeclared names of its dialect and kind.
-	checkFile := newFileChecker(dialects, dialectnames.Provider{Set: dialects.Defined()}, extraNames)
+	checkFile := newFileChecker(ctx, dialects, dialectnames.Provider{Set: dialects.Defined()}, extraNames)
 	wsChecker := workspacecheck.New(workspacecheck.Options{AssumeUnchanged: true})
 
 	// Check all files
@@ -585,7 +586,7 @@ func outputJSON(w io.Writer, result checker.Result, dialects []classifier.FileDi
 // binds if it is a test file, the names sky binds if it is one of its config
 // files, any shebang-identified host environment, and the extra names. Files
 // with the same environment share a checker.
-func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, extra []string) func(path string, src []byte) ([]checker.Diagnostic, error) {
+func newFileChecker(ctx context.Context, cl classifier.Classifier, p builtins.EnvironmentProvider, extra []string) func(path string, src []byte) ([]checker.Diagnostic, error) {
 	type key struct {
 		dialect string
 		kind    filekind.Kind
@@ -594,7 +595,11 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 		shebang string
 		guessed bool
 	}
-	cache := make(map[key]*checker.Checker)
+	type host struct {
+		checker *checker.Checker
+		env     builtins.Environment // for types
+	}
+	cache := make(map[key]host)
 	return func(path string, src []byte) ([]checker.Diagnostic, error) {
 		class, err := cl.Classify(path)
 		if err != nil {
@@ -604,7 +609,7 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 		configEnv, isConfig := predeclared.SkyConfig(path)
 		shebangEnv, shebangHost, _ := predeclared.ShebangFor(path, class, src)
 		k := key{class.Dialect, class.FileKind, isTest, isConfig, shebangHost, class.Unsure}
-		c, ok := cache[k]
+		h, ok := cache[k]
 		if !ok {
 			opts := checker.OptionsFor(p, k.dialect, k.kind).
 				WithEnvironment(testEnv).
@@ -613,16 +618,21 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 			if class.Unsure {
 				opts = opts.ForGuessedHost()
 			}
-			c = checker.New(opts.WithEnvironment(builtins.Environment{Names: extra}))
-			cache[k] = c
+			h.checker = checker.New(opts.WithEnvironment(builtins.Environment{Names: extra}))
+			h.env, _ = p.Environment(k.dialect, k.kind)
+			h.env.Names = slices.Concat(h.env.Names, testEnv.Names, configEnv.Names, shebangEnv.Names, extra)
+			cache[k] = h
 		}
-		diags, err := c.CheckFile(path, src)
+		diags, err := h.checker.CheckFile(path, src)
 		for i := range diags {
 			if strings.HasPrefix(diags[i].Message, annotation.NotAllowed) {
 				diags[i].Message += predeclared.TypesHint(p, path)
 			}
 		}
-		return diags, err
+		if err != nil {
+			return diags, err
+		}
+		return typeinfo.Parse(src, h.env).AddCheck(ctx, path, src, diags)
 	}
 }
 

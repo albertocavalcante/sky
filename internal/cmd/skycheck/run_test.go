@@ -228,22 +228,36 @@ result = helper()
 func TestRun_TypeErrors(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "types.star")
-	content := `def add(a, b):
-    return a + b
-
-# Type error: adding string and int
-result = add("hello", 42)
-`
-	if err := os.WriteFile(file, []byte(content), 0644); err != nil {
+	if err := os.WriteFile(file, []byte("result = \"hello\" + 42\n"), 0644); err != nil {
 		t.Fatalf("failed to write test file: %v", err)
 	}
+	for _, tt := range []struct {
+		args []string
+		code int
+		want string // in the output
+	}{
+		{nil, exitWarning, "types.star:1:10: warning: operator \"+\" not supported"},
+		{[]string{"--format=sarif", "--sarif-root=" + dir}, exitWarning, `"id": "type-error"`},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(t.Context(), append(tt.args, file), nil, &stdout, &stderr)
+		if code != tt.code || !strings.Contains(stdout.String(), tt.want) {
+			t.Errorf("%v: exit %d, output %q, %q, want %d, %q", tt.args, code, stdout.String(), stderr.String(), tt.code, tt.want)
+		}
+	}
 
-	var stdout, stderr bytes.Buffer
-	code := RunWithIO(context.Background(), []string{file}, nil, &stdout, &stderr)
-
-	// Depending on how strict the checker is, this might or might not fail
-	// The test documents expected behavior
-	_ = code // Result depends on checker strictness
+	if err := os.WriteFile(file, []byte("result = str(1).pour\n"), 0644); err != nil {
+		t.Fatalf("failed to write test file: %v", err)
+	}
+	for _, tt := range []struct {
+		args []string
+		code int
+	}{{nil, exitWarning}, {[]string{"--predeclared=str"}, exitOK}} { // a host can have its own str
+		var stdout, stderr bytes.Buffer
+		if code := RunWithIO(t.Context(), append(tt.args, file), nil, &stdout, &stderr); code != tt.code {
+			t.Errorf("%v: exit %d, output %q, %q, want %d", tt.args, code, stdout.String(), stderr.String(), tt.code)
+		}
+	}
 }
 
 func TestExpandPath_HiddenRootAndDot(t *testing.T) {
