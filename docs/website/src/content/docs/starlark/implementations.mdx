@@ -6,9 +6,55 @@ description: Compare Starlark implementations across Go, Rust, and Java
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 import StarlarkImplementations from '../../../components/diagrams/StarlarkImplementations.astro';
 
-Starlark has three major implementations, in Go, Rust and Java. This page compares their features, the syntax and behaviour that differ between them, and what each host allows.
+Which tool loads your `.bzl` file? Bazel uses the Java implementation of
+Starlark. Buck2 uses the Rust implementation and enables extensions. The
+Go implementation has its own defaults. The filename alone can't tell
+you which syntax will work.
 
 <StarlarkImplementations />
+
+## Check the same file for two hosts
+
+Suppose a coding agent changes `"{}.o".format(name)` to `f"{name}.o"`.
+For `name = "app"`, both produce `app.o` in open-source Buck2, which
+[enables f-strings](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_interpreter/src/file_type.rs#L27-L64).
+Bazel and upstream starlark-go reject the edit before they run the code.
+
+Save **`defs.bzl`** beside the [Sky executable](/sky/getting-started/installation/).
+
+```starlark title="defs.bzl"
+name = "app"
+output = f"{name}.o"
+```
+
+Run both checks in that folder. Only the dialect changes.
+
+```bash
+./sky check --dialect=buck2 defs.bzl
+./sky check --dialect=bazel defs.bzl
+```
+
+With Sky at [`dbc0613`](https://github.com/albertocavalcante/sky/commit/dbc0613ff2859a918f7ecbf960ba2ecd0fa2cbb2),
+the Buck2 check passes. The Bazel check reports a `parse-error` at the
+`f` on line 2 and exits with code 1. Change line 2 back and run both again.
+
+```diff
+-output = f"{name}.o"
++output = "{}.o".format(name)
+```
+
+Both checks now pass. For shared code, pin the Sky version in CI and
+[check each dialect](/sky/tools/skycheck/#choosing-the-dialect) on every
+edit. Sky checks syntax and names without running the rule. Test a target
+that loads the file in each build system to catch differences at run time.
+
+In `r"\n"`, the `r` preserves two characters, a backslash and the letter
+`n`. All three implementations accept that
+[raw string](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L473-L489).
+In `f"{name}"`, the `f` asks the host to evaluate an expression. Changing
+it to `r"{name}"` would give you the literal text `{name}`.
+Even an ordinary string can differ across hosts, as two
+[Bazel rulesets illustrate](/sky/tools/skycheck/#octal-escapes-in-bazel-files).
 
 ## Feature Comparison
 
@@ -37,6 +83,7 @@ What Starlark is, only the [specification](https://github.com/bazelbuild/starlar
 | `while` | No, a [reserved word](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L288) | Option, off by default | Never | Never |
 | Tabs for indentation | No, [spaces only](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L532) | Yes | Error | Error |
 | Tabs inside brackets | Yes, as [white space](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L242) | Yes | Yes | Error |
+| Raw strings, `r"\n"` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L473-L489) | [Yes](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/syntax/scan.go#L685-L690) | [Yes](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/Lexer.java#L856-L863) | [Yes](https://github.com/meta/starlark-rust/blob/103793e9ece43113aa7d927508a1cd6cdb53313a/starlark_syntax/src/lexer.rs#L1240-L1245) |
 | Bytes literals, `b"abc"` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L496) | Yes | Error | Since 0.14 |
 | `set()` | [Yes](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L3595) | Option, off by default. The deprecated `ExecFile` [allows it](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/resolve/resolve.go#L119) since [October 2025](https://github.com/google/starlark-go/commit/a29b5b85e0) | Since Bazel 8.1 | Library extension, off unless the host adds it |
 | Type annotations | No, [proposed](https://github.com/bazelbuild/starlark/pull/362) | Error | `.bzl` files since Bazel 8.8, by default; error in 7 | Option, off by default |

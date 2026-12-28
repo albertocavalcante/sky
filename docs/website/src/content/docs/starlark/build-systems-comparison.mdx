@@ -27,6 +27,9 @@ The [Starlark spec](https://github.com/bazelbuild/starlark/blob/a83fe3cff2932d3e
 
 Neither has `while`.
 
+[Check the same file for two hosts](/sky/starlark/implementations/#check-the-same-file-for-two-hosts)
+to see why replacing `"{}.o".format(name)` with `f"{name}.o"` breaks a shared `.bzl` file.
+
 ## The Build
 
 | Subject | Bazel | Buck2 |
