@@ -1,7 +1,9 @@
 package skyfmt
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -363,7 +365,7 @@ func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []strin
 			}
 		case writeFlag:
 			if changed {
-				if err := atomicfile.Replace(path, result.Formatted, 0o644); err != nil {
+				if err := replaceUnchanged(result); err != nil {
 					cli.Writef(stderr, "skyfmt: %s: %v\n", path, err)
 					hasError = true
 				}
@@ -386,6 +388,20 @@ func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []strin
 		return exitNeedsFormat
 	}
 	return exitOK
+}
+
+// replaceUnchanged writes the formatted content unless the file changed after it
+// was read. A save between this check and the rename can still be lost: a
+// portable rename cannot compare the content it replaces.
+func replaceUnchanged(result *formatter.Result) error {
+	current, err := filekind.ReadRegularFile(result.Path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(current, result.Original) {
+		return errors.New("the file changed while it was being formatted, so it was not written; run skyfmt again")
+	}
+	return atomicfile.Replace(result.Path, result.Formatted, 0o644)
 }
 
 // writeNote says that a file was not fully formatted, so that a passing check
