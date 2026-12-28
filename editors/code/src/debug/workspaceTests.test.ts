@@ -1,9 +1,11 @@
+import * as fs from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
 
 const mocks = vi.hoisted(() => ({
   findFiles: vi.fn(),
-  stat: vi.fn(),
   readFile: vi.fn(),
   getWorkspaceFolder: vi.fn(),
   workspace: { isTrusted: true, workspaceFolders: [] as { uri: { scheme: string } }[] },
@@ -15,7 +17,6 @@ vi.mock("vscode", () => ({
       public pattern: string
     ) {}
   },
-  ["FileType"]: { ["File"]: 1 },
   workspace: {
     get isTrusted(): boolean {
       return mocks.workspace.isTrusted;
@@ -25,13 +26,14 @@ vi.mock("vscode", () => ({
     },
     findFiles: mocks.findFiles,
     getWorkspaceFolder: mocks.getWorkspaceFolder,
-    fs: { stat: mocks.stat, readFile: mocks.readFile },
+    fs: { readFile: mocks.readFile },
   },
 }));
-import { findTestFiles, readTestFile } from "./workspaceTests";
+import { findTestFiles, readTestFile, readTestText } from "./workspaceTests";
 const uri = (path: string, scheme = "file"): vscode.Uri =>
   ({
     path,
+    fsPath: path,
     scheme,
     toString: () => `${scheme}://${path}`,
   }) as unknown as vscode.Uri;
@@ -43,7 +45,6 @@ describe("workspace test discovery", () => {
     mocks.workspace.isTrusted = true;
     mocks.workspace.workspaceFolders = [{ uri: { scheme: "file" } }, { uri: { scheme: "file" } }];
     mocks.getWorkspaceFolder.mockReturnValue({});
-    mocks.stat.mockResolvedValue({ type: 1, size: 20 });
     mocks.readFile.mockResolvedValue(new TextEncoder().encode("def test_one():\r\n    pass\n"));
   });
   it("enumerates local roots lazily, excludes build trees, and deduplicates", async () => {
@@ -66,39 +67,55 @@ describe("workspace test discovery", () => {
     ).toEqual([]);
     expect(mocks.findFiles).not.toHaveBeenCalled();
   });
-  it("scans one selected file", async () => {
-    expect(await readTestFile(uri("/project/test_one.star"), token)).toEqual({
-      spans: [{ name: "test_one", line: 0, hasParams: false }],
-      lineLengths: [15, 8, 0],
-    });
-    expect(mocks.readFile).toHaveBeenCalledTimes(1);
-  });
-  it("rejects files outside the workspace, non-regular and oversized files", async () => {
-    mocks.getWorkspaceFolder.mockReturnValueOnce(undefined);
-    await expect(readTestFile(uri("/other/test_one.star"), token)).rejects.toThrow();
-    mocks.stat.mockResolvedValueOnce({ type: 65, size: 20 });
-    await expect(readTestFile(uri("/project/test_one.star"), token)).rejects.toThrow();
-    mocks.stat.mockResolvedValueOnce({ type: 1, size: 2 * 1024 * 1024 + 1 });
-    await expect(readTestFile(uri("/project/test_one.star"), token)).rejects.toThrow();
-    expect(mocks.readFile).not.toHaveBeenCalled();
-  });
   it("rejects overflow instead of silently returning an incomplete index", async () => {
     mocks.findFiles.mockResolvedValue(
       Array.from({ length: 10_001 }, () => uri("/project/test_one.star"))
     );
     await expect(findTestFiles(token)).rejects.toThrow("Too many test files");
   });
-  it("checks the bytes again after reading", async () => {
-    mocks.readFile.mockResolvedValue(new Uint8Array(2 * 1024 * 1024 + 1));
-    await expect(readTestFile(uri("/project/test_one.star"), token)).rejects.toThrow("too large");
+  it("reads a single regular file, honors cancellation and rejects oversize or changing input", async () => {
+    const root = await fs.mkdtemp(join(tmpdir(), "sky-read-"));
+    try {
+      const file = join(root, "test_one.star");
+      await fs.writeFile(file, "def test_one():\r\n    pass\n");
+      mocks.getWorkspaceFolder.mockReturnValue({ uri: uri(root) });
+      expect(await readTestFile(uri(file), token)).toEqual({
+        spans: [{ name: "test_one", line: 0, hasParams: false }],
+        lineLengths: [15, 8, 0],
+      });
+      const aborted = { isCancellationRequested: false };
+      const loading = readTestFile(uri(file), aborted as vscode.CancellationToken);
+      aborted.isCancellationRequested = true;
+      expect(await loading).toBeUndefined();
+      await fs.truncate(file, 2 * 1024 * 1024 + 1);
+      await expect(readTestFile(uri(file), token)).rejects.toThrow("2 MiB");
+      const handle = await fs.open(file, "r");
+      try {
+        const read = vi.spyOn(handle, "read");
+        await expect(readTestText(handle, 5)).rejects.toThrow("changed");
+        expect(read).toHaveBeenCalledWith(expect.any(Buffer), 0, 6, 0);
+      } finally {
+        await handle.close();
+      }
+      mocks.getWorkspaceFolder.mockReturnValueOnce(undefined);
+      await expect(readTestFile(uri(file), token)).rejects.toThrow("workspace");
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
-  it("stops after cancellation during stat", async () => {
-    const cancel = { isCancellationRequested: false } as vscode.CancellationToken;
-    mocks.stat.mockImplementation(async () => {
-      (cancel as { isCancellationRequested: boolean }).isCancellationRequested = true;
-      return await Promise.resolve({ type: 1, size: 20 });
-    });
-    expect(await readTestFile(uri("/project/test_one.star"), cancel)).toBeUndefined();
-    expect(mocks.readFile).not.toHaveBeenCalled();
+  it("rejects a test reached through an external parent symlink", async () => {
+    const dir = await fs.mkdtemp(join(tmpdir(), "sky-path-"));
+    try {
+      const root = join(dir, "root");
+      await fs.mkdir(root);
+      await fs.writeFile(join(dir, "test_one.star"), "def test_external(): pass");
+      await fs.symlink(dir, join(root, "external"), "dir");
+      mocks.getWorkspaceFolder.mockReturnValueOnce({ uri: uri(root) });
+      await expect(readTestFile(uri(join(root, "external/test_one.star")), token)).rejects.toThrow(
+        "workspace"
+      );
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });

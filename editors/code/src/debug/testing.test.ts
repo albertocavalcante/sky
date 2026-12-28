@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   items: new Map<string, vscode.TestItem>(),
   roots: new Map<string, vscode.TestItem>(),
   controller: {} as vscode.TestController,
+  path: vi.fn(),
   find: vi.fn(),
   read: vi.fn(),
   changeFile: vi.fn(),
@@ -64,7 +65,11 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("./workspaceTests", () => ({ findTestFiles: mocks.find, readTestFile: mocks.read }));
+vi.mock("./workspaceTests", () => ({
+  workspacePath: mocks.path,
+  findTestFiles: mocks.find,
+  readTestFile: mocks.read,
+}));
 vi.mock("./coverage", () => ({
   ["CoverageRun"]: class {
     collect = mocks.collect;
@@ -216,8 +221,48 @@ describe("VS Code Testing", () => {
       throw new Error("missing suite");
     }
     await start([root]);
+    expect(mocks.path).toHaveBeenCalledWith(other);
     expect(execute.mock.calls[0]?.[1]).toEqual(["-json", "/a b/test_closed.star::test_tag"]);
     expect(run.passed).toHaveBeenCalledOnce();
+  });
+
+  it("does not read unrelated files for a single selection among 1,000 discovered files", async () => {
+    const paths = Array.from({ length: 1000 }, (_, index) => ({
+      ...other,
+      fsPath: "/a b/" + String(index) + "_test.star",
+      toString: (): string => "file:///suite/" + String(index) + "_test.star",
+    }));
+    mocks.find.mockResolvedValue(paths);
+    await mocks.controller.refreshHandler?.(run.token);
+    expect(mocks.roots.size).toBe(1001);
+    expect(mocks.read).not.toHaveBeenCalled();
+    const target = mocks.roots.get("file:///suite/543_test.star");
+    if (!target) {
+      throw new Error("missing file");
+    }
+    mocks.read.mockResolvedValue(closed);
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(null, ok, "");
+    });
+    await start([target]);
+    expect(mocks.read).toHaveBeenCalledOnce();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.[1]).toEqual(["-json", "/a b/543_test.star::test_tag"]);
+  });
+
+  it("never runs a closed file if its path changed since it was expanded", async () => {
+    mocks.find.mockResolvedValue([other]);
+    await mocks.controller.refreshHandler?.(run.token);
+    const root = mocks.roots.get(other.toString());
+    if (!root) {
+      throw new Error("missing file");
+    }
+    mocks.read.mockResolvedValue(closed);
+    await mocks.controller.resolveHandler?.(root);
+    mocks.path.mockRejectedValueOnce(new Error("Linked parent"));
+    await start([root]);
+    expect(execute).not.toHaveBeenCalled();
+    expect(run.errored).toHaveBeenCalledOnce();
   });
 
   it("keeps the open buffer when an older disk read finishes", async () => {

@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
 import { CoverageRun, loadDetailedCoverage } from "./coverage";
 import { debugTest } from "./testDebug";
+import { workspacePath } from "./workspaceTests";
 import { createTestTree, type TestFile } from "./testTree";
 import { configuredTestPath } from "./codelens";
 
@@ -174,6 +175,10 @@ async function runFile(
     }
   };
   try {
+    if (!document) {
+      // A previously expanded file can have been replaced since discovery.
+      await workspacePath(file.uri);
+    }
     if (document?.isDirty === true && !(await document.save())) {
       throw new Error("Save the test file and try again.");
     }
