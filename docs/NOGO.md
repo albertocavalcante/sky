@@ -25,4 +25,4 @@ executes automatically during Bazel builds.
 ## Usage
 
 - `bazel build //...` runs nogo automatically.
-- `make lint` wraps the Bazel build to surface nogo findings.
+- `just lint` wraps the Bazel build to surface nogo findings.
