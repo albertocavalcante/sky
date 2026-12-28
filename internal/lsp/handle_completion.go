@@ -328,14 +328,11 @@ func getModuleCompletions(modules []builtins.TypeDef, prefix string, bound func(
 }
 
 // hasUnknownType reports whether the value in front of a dot surely has no type, such
-// as ctx or ctx.attr. That is the most frequent case, and to infer types costs much
+// as ctx. That is the most frequent case, and to infer types costs much
 // more than to find out.
 func hasUnknownType(src members.Source, receiver string, dot int) bool {
 	if receiver == "" {
 		return false
-	}
-	if strings.Contains(receiver, ".") {
-		return true // a method, or a member of a value that is not known
 	}
 	variable, _, ok := src.Model().VariableAt(dot - len(receiver))
 	if !ok {
@@ -349,14 +346,17 @@ func hasUnknownType(src members.Source, receiver string, dot int) bool {
 	for at = range variable.Definitions() {
 		definitions++
 	}
-	isAnnotated := strings.HasPrefix(strings.TrimLeft(src.Text[at.End:], " \t"), ":")
-	isRest := strings.HasSuffix(strings.TrimRight(src.Text[:at.Start], " \t"), "*")
+	isAnnotated := strings.HasPrefix(strings.TrimLeft(src.Text[at.End:], " \t\r\n"), ":")
+	isRest := strings.HasSuffix(strings.TrimRight(src.Text[:at.Start], " \t\r\n"), "*")
 	return definitions == 1 && !isAnnotated && !isRest
 }
 
 // valueMemberCompletions replaces only the member, including the suffix
 // after the cursor. Keep the rest of the buffer for shadowing checks.
 func (s *Server) valueMemberCompletions(ctx context.Context, doc *Document, offset int, receiver, prefix string, snippets bool) []protocol.CompletionItem {
+	if strings.Contains(receiver, ".") {
+		return nil // a method, or a member of a value that is not known
+	}
 	start := offset - len(prefix)
 	env, ok := s.memberEnvironment(doc.URI)
 	if !ok {
@@ -378,10 +378,9 @@ func (s *Server) valueMemberCompletions(ctx context.Context, doc *Document, offs
 	// The identifier prefix stops at a bracket or a quote. Leave what is in front of
 	// the dot to the syntax tree then, including when the field is empty.
 	var set members.Set
-	switch {
-	case receiver == "":
+	if receiver == "" {
 		set.Fields = members.IndexedFields(src, dot, env)
-	case !strings.Contains(receiver, "."):
+	} else {
 		set = members.At(src, syntax.Span{Start: dot - len(receiver), End: dot}, env)
 	}
 	methods := env.LiteralMethods
