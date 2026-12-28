@@ -2226,3 +2226,18 @@ func TestConfigPreludeRelativeToConfigFile(t *testing.T) {
 		})
 	}
 }
+
+func TestWatchRejectsSingleDocumentReporters(t *testing.T) {
+	for _, format := range []string{"json", "junit", "markdown"} {
+		t.Run(format, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := RunWithIO(context.Background(), []string{"--watch", "--" + format, "nonexistent_test.star"}, nil, &stdout, &stderr)
+			if code != exitError || stdout.Len() != 0 {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+			}
+			if !strings.Contains(stderr.String(), "--watch") || !strings.Contains(stderr.String(), "--"+format) || !strings.Contains(stderr.String(), "without --watch") {
+				t.Fatalf("expected actionable incompatible flags error, got %q", stderr.String())
+			}
+		})
+	}
+}

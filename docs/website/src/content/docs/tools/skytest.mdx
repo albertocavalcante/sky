@@ -322,6 +322,11 @@ skytest -r -j 4 tests/
 skytest -r -watch -affected-only tests/
 ```
 
+Watch status goes to stderr, while reports go to stdout. Each rerun remains in
+the terminal scrollback. JSON, JUnit and Markdown produce single reports, so
+run those formats without `-watch`. Omit the format flag to watch with text
+output. GitHub annotations may be used with watch mode.
+
 See [Configuration](/sky/reference/configuration/) for runner defaults and
 configuration discovery.
 

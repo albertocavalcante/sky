@@ -2,6 +2,7 @@ package skytest
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -227,4 +228,57 @@ func watchUntilFailure(t *testing.T, file, src string, args ...string) {
 	cancel()
 	go func() { _, _ = io.Copy(io.Discard, reader) }()
 	<-done
+}
+
+// A pipe exercises redirected stdout through an initial run, a change and cancellation.
+func TestWatchSeparatesStatusAndPreservesOutput(t *testing.T) {
+	dir := writeTree(t, map[string]string{"a_test.star": "def test_a():\n    pass\n"})
+	file := filepath.Join(dir, "a_test.star")
+	reader, writer := io.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- RunWithIO(ctx, []string{"--watch", file}, nil, writer, &stderr)
+		_ = writer.Close()
+	}()
+	timeout := time.AfterFunc(30*time.Second, func() { _ = reader.CloseWithError(errors.New("watch rerun timed out")) })
+	defer timeout.Stop()
+	var output strings.Builder
+	runs := 0
+	scanner := bufio.NewScanner(reader)
+	for scanner.Scan() {
+		line := scanner.Text()
+		output.WriteString(line + "\n")
+		if strings.Contains(line, "1 passed") {
+			runs++
+			if runs == 1 {
+				if err := os.WriteFile(file, []byte("def test_a():\n    pass\n# changed\n"), 0o644); err != nil {
+					t.Error(err)
+					break
+				}
+			} else {
+				break
+			}
+		}
+	}
+	cancel()
+	go func() { _, _ = io.Copy(io.Discard, reader) }()
+	code := <-done
+	_ = reader.Close()
+	if runs < 2 || code != exitOK {
+		t.Fatalf("runs=%d exit=%d scanner=%v stderr=%q", runs, code, scanner.Err(), stderr.String())
+	}
+	for _, unwanted := range []string{"\x1b[2J", "\x1b[H", "Watch mode active", "File changed:", "Watching for changes"} {
+		if strings.Contains(output.String(), unwanted) {
+			t.Errorf("stdout contains %q: %q", unwanted, output.String())
+		}
+	}
+	if !strings.Contains(stderr.String(), "Watch mode active") || !strings.Contains(stderr.String(), "File changed:") {
+		t.Errorf("missing watch status on stderr: %q", stderr.String())
+	}
+	if strings.Contains(stderr.String(), "\x1b[2J") || strings.Contains(stderr.String(), "\x1b[H") {
+		t.Errorf("stderr clears terminal: %q", stderr.String())
+	}
 }
