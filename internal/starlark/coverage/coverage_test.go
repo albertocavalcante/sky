@@ -751,6 +751,10 @@ func TestCollectorMergeMatchesOneCollector(t *testing.T) {
 	merged.Merge(a)
 	merged.Merge(b)
 	merged.Merge(nil)
+	for _, c := range []*DefaultCollector{one, merged} {
+		c.RecordSource("later.star", []byte("x"))
+		c.RecordSource("same.star", []byte("other text"))
+	}
 	merged.Merge(merged)
 	if got, want := merged.Report(), one.Report(); !reflect.DeepEqual(got.Files, want.Files) || got.TotalLines != want.TotalLines || got.CoveredLines != want.CoveredLines {
 		t.Errorf("merged = %+v, want %+v", got, want)
