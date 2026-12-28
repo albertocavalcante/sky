@@ -36,8 +36,9 @@ type Server struct {
 	exited            bool
 	exitCode          int
 	documents         map[string]*Document
-	rootURI           string   // the first workspace folder
-	moreFolderURIs    []string // the other ones; fixed after initialize, like rootURI
+	openURIs          map[string][]string // of the documents, by clean path
+	rootURI           string              // the first workspace folder
+	moreFolderURIs    []string            // the other ones; fixed after initialize, like rootURI
 
 	// overlappingTokens is true when the client advertised
 	// textDocument.semanticTokens.overlappingTokenSupport.
@@ -51,7 +52,8 @@ type Server struct {
 	// Diagnostics
 	lintDrivers        *lintDrivers
 	diagnosticJobs     map[string]*diagnosticJob
-	formatNotes        map[string]bool // files whose user has seen the note of the formatter
+	fileResults        map[string]*fileResult // by URI, for recheckLocked
+	formatNotes        map[string]bool        // files whose user has seen the note of the formatter
 	diagnosticSlots    chan struct{}
 	diagnosticDelay    time.Duration
 	diagnosticAnalyzer func(context.Context, string, string) []protocol.Diagnostic
@@ -134,7 +136,7 @@ func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, pro
 	})
 
 	s := &Server{
-		logger: logger, documents: make(map[string]*Document),
+		logger: logger, documents: make(map[string]*Document), openURIs: make(map[string][]string), fileResults: make(map[string]*fileResult),
 		diagnosticJobs:  make(map[string]*diagnosticJob),
 		diagnosticSlots: make(chan struct{}, 2),
 		diagnosticDelay: 100 * time.Millisecond,

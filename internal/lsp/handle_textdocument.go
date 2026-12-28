@@ -18,11 +18,12 @@ func (s *Server) handleDidOpen(ctx context.Context, params json.RawMessage) (any
 	s.mu.Lock()
 	doc := &Document{URI: p.TextDocument.Uri, Version: p.TextDocument.Version, Content: p.TextDocument.Text}
 	s.documents[p.TextDocument.Uri] = doc
+	s.addOpenURILocked(p.TextDocument.Uri)
 	s.invalidateWorkspaceCheck(p.TextDocument.Uri)
 	s.scheduleDiagnosticsLocked(ctx, doc)
 	others := s.otherOpenDocumentsLocked(p.TextDocument.Uri)
 	s.mu.Unlock()
-	s.rescheduleBazelDiagnostics(ctx, others)
+	s.rescheduleBazelDiagnostics(ctx, others, s.recheckLocked)
 
 	s.logger.Printf("didOpen: %s", p.TextDocument.Uri)
 
@@ -81,12 +82,14 @@ func (s *Server) handleDidChange(ctx context.Context, params json.RawMessage) (a
 		// pointer outside the lock, so publish a fresh value.
 		updated := &Document{URI: doc.URI, Version: p.TextDocument.Version, Content: content}
 		s.documents[uri] = updated
-		s.invalidateWorkspaceCheck(uri)
 		s.scheduleDiagnosticsLocked(ctx, updated)
-		others = s.otherOpenDocumentsLocked(uri)
+		if !onlyExistenceMatters(uriToPath(uri)) {
+			s.invalidateWorkspaceCheck(uri)
+			others = s.otherOpenDocumentsLocked(uri)
+		}
 	}
 	s.mu.Unlock()
-	s.rescheduleBazelDiagnostics(ctx, others)
+	s.rescheduleBazelDiagnostics(ctx, others, s.recheckLocked)
 
 	s.logger.Printf("didChange: %s v%d", uri, p.TextDocument.Version)
 
@@ -101,6 +104,8 @@ func (s *Server) handleDidClose(ctx context.Context, params json.RawMessage) (an
 
 	s.mu.Lock()
 	delete(s.documents, p.TextDocument.Uri)
+	delete(s.fileResults, p.TextDocument.Uri)
+	s.removeOpenURILocked(p.TextDocument.Uri)
 	s.invalidateWorkspaceCheck(p.TextDocument.Uri)
 	if job := s.diagnosticJobs[p.TextDocument.Uri]; job != nil {
 		job.cancel()
@@ -115,7 +120,7 @@ func (s *Server) handleDidClose(ctx context.Context, params json.RawMessage) (an
 	}
 	others := s.otherOpenDocumentsLocked(p.TextDocument.Uri)
 	s.mu.Unlock()
-	s.rescheduleBazelDiagnostics(ctx, others)
+	s.rescheduleBazelDiagnostics(ctx, others, s.recheckLocked)
 	s.logger.Printf("didClose: %s", p.TextDocument.Uri)
 
 	return nil, nil
@@ -161,7 +166,7 @@ func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any
 	if known {
 		s.indexSavedDocument(p.TextDocument.Uri, content)
 	}
-	s.rescheduleBazelDiagnostics(ctx, others)
+	s.rescheduleBazelDiagnostics(ctx, others, s.scheduleDiagnosticsLocked) // lint rules read files on disk
 
 	return nil, nil
 }

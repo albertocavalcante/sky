@@ -83,9 +83,26 @@ func (s *Server) cancelAllDiagnosticsLocked() {
 	}
 }
 
+// fileResult holds the diagnostics of a document that do not depend on other open
+// documents. It is immutable.
+type fileResult struct {
+	doc         *Document
+	findings    []linter.Finding
+	checks      []checker.Diagnostic
+	indentation []protocol.Diagnostic
+}
+
 // scheduleDiagnosticsLocked replaces pending work for this URI. The caller
 // holds s.mu; publication uses the same lock to preserve notification order.
 func (s *Server) scheduleDiagnosticsLocked(parent context.Context, doc *Document) {
+	// Forget the result now: a recheck that replaces this job must not use it.
+	delete(s.fileResults, doc.URI)
+	s.recheckLocked(parent, doc)
+}
+
+// recheckLocked is scheduleDiagnosticsLocked for when only another open document
+// changed. It keeps what is known about doc itself.
+func (s *Server) recheckLocked(parent context.Context, doc *Document) {
 	if previous := s.diagnosticJobs[doc.URI]; previous != nil {
 		previous.cancel()
 		delete(s.diagnosticJobs, doc.URI)
@@ -98,6 +115,7 @@ func (s *Server) scheduleDiagnosticsLocked(parent context.Context, doc *Document
 	s.diagnosticJobs[doc.URI] = job
 	delay := s.diagnosticDelay
 	analyze := s.diagnosticAnalyzer
+	result := s.fileResults[doc.URI] // of doc: a new version is always scheduled
 	go func() {
 		defer func() {
 			if value := recover(); value != nil {
@@ -128,7 +146,10 @@ func (s *Server) scheduleDiagnosticsLocked(parent context.Context, doc *Document
 		if analyze != nil {
 			diagnostics = analyze(ctx, doc.URI, doc.Content)
 		} else {
-			diagnostics = s.computeDiagnostics(ctx, doc.URI, doc.Content)
+			if result == nil {
+				result = s.checkFile(ctx, doc)
+			}
+			diagnostics = s.withWorkspaceDiagnostics(ctx, result)
 		}
 		if ctx.Err() != nil {
 			return
@@ -163,14 +184,23 @@ func (s *Server) scheduleDiagnosticsLocked(parent context.Context, doc *Document
 		if stale {
 			return
 		}
+		if result != nil {
+			s.fileResults[doc.URI] = result
+		}
 		conn.enqueue(body)
 	}()
 }
 
 // computeDiagnostics performs CPU-heavy work without holding the server lock.
 func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []protocol.Diagnostic {
+	return s.withWorkspaceDiagnostics(ctx, s.checkFile(ctx, &Document{URI: uri, Content: content}))
+}
+
+// checkFile checks a document by itself. The result is incomplete if ctx ended.
+func (s *Server) checkFile(ctx context.Context, doc *Document) *fileResult {
+	result := &fileResult{doc: doc}
+	uri, content := doc.URI, doc.Content
 	path := uriToPath(uri)
-	var diagnostics []protocol.Diagnostic
 
 	// Run linter on the in-memory buffer (see lintBufferContext)
 	findings, err := s.lintBufferContext(ctx, path, content)
@@ -186,8 +216,10 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 		}
 	}
 
+	result.findings = findings
+
 	if ctx.Err() != nil {
-		return nil
+		return result
 	}
 
 	// Run semantic checker (uses content from memory)
@@ -197,14 +229,24 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 		s.logger.Printf("checker error: %v", err)
 		checkerDiags = nil
 	}
+	result.checks = checkerDiags
+	result.indentation = s.indentationDiagnostics(uri, content)
+	return result
+}
 
+// withWorkspaceDiagnostics returns all diagnostics of a document that was checked
+// by itself. They depend on the open documents and files that it loads.
+func (s *Server) withWorkspaceDiagnostics(ctx context.Context, result *fileResult) []protocol.Diagnostic {
 	if ctx.Err() != nil {
 		return nil
 	}
+	uri, content := result.doc.URI, result.doc.Content
+	path := uriToPath(uri)
+	findings, checkerDiags := result.findings, result.checks
 
 	// Run cross-file and Bzlmod workspace checks for Bazel files only.
 	if s.wsChecker != nil && strings.HasPrefix(uri, "file://") && s.isBazelDialect(path) {
-		if wsDiags := s.wsChecker.CheckFile(path, src); len(wsDiags) > 0 {
+		if wsDiags := s.wsChecker.CheckFile(path, []byte(content)); len(wsDiags) > 0 {
 			checkerDiags = mergeWorkspaceDiagnostics(checkerDiags, wsDiags)
 		}
 	}
@@ -215,13 +257,14 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 
 	checkerDiags, findings = dedupe.Merge(checkerDiags, findings)
 	lines := newLineIndex(content)
+	var diagnostics []protocol.Diagnostic
 	for _, f := range findings {
 		diagnostics = append(diagnostics, lintFindingToDiagnosticIn(lines, f))
 	}
 	for _, d := range checkerDiags {
 		diagnostics = append(diagnostics, checkerDiagnosticToLSPIn(lines, d))
 	}
-	diagnostics = append(diagnostics, s.indentationDiagnostics(uri, content)...)
+	diagnostics = append(diagnostics, result.indentation...)
 	sortDiagnostics(diagnostics)
 
 	return diagnostics
@@ -246,22 +289,45 @@ func (s *Server) workspaceCheckReadFile(path string) ([]byte, error) {
 }
 
 func (s *Server) openDocumentBytes(path string) ([]byte, bool) {
-	clean := filepath.Clean(path)
-	s.mu.RLock()
-	doc, unique := loadTarget(s.documents, clean)
-	s.mu.RUnlock()
-	if !unique || doc == nil {
+	doc := s.openDocument(path)
+	if doc == nil {
 		return nil, false
 	}
 	return []byte(doc.Content), true
 }
 
 func (s *Server) hasOpenDocument(path string) bool {
-	clean := filepath.Clean(path)
+	return s.openDocument(path) != nil
+}
+
+// openDocument returns the open document of a path, or nil if there is none or
+// more than one. Unlike loadTarget it does not look at every document, because a
+// workspace check asks for many paths.
+func (s *Server) openDocument(path string) *Document {
 	s.mu.RLock()
-	doc, unique := loadTarget(s.documents, clean)
-	s.mu.RUnlock()
-	return unique && doc != nil
+	defer s.mu.RUnlock()
+	uris := s.openURIs[filepath.Clean(path)]
+	if len(uris) != 1 {
+		return nil
+	}
+	return s.documents[uris[0]]
+}
+
+func (s *Server) addOpenURILocked(uri string) {
+	path := filepath.Clean(uriToPath(uri))
+	if !slices.Contains(s.openURIs[path], uri) {
+		s.openURIs[path] = append(s.openURIs[path], uri)
+	}
+}
+
+func (s *Server) removeOpenURILocked(uri string) {
+	path := filepath.Clean(uriToPath(uri))
+	uris := slices.DeleteFunc(s.openURIs[path], func(open string) bool { return open == uri })
+	if len(uris) == 0 {
+		delete(s.openURIs, path)
+		return
+	}
+	s.openURIs[path] = uris
 }
 
 // isBazelWorkspaceFile reports whether changes to path can affect cross-file
@@ -276,6 +342,16 @@ func isBazelWorkspaceFile(path string) bool {
 		base == "WORKSPACE" ||
 		base == "WORKSPACE.bazel" ||
 		base == ".bazelignore"
+}
+
+// onlyExistenceMatters reports whether other files depend on the file at path only
+// by whether it exists. It marks a package or a repository.
+func onlyExistenceMatters(path string) bool {
+	switch filepath.Base(path) {
+	case "BUILD", "BUILD.bazel", "WORKSPACE", "WORKSPACE.bazel":
+		return true
+	}
+	return false
 }
 
 func (s *Server) invalidateWorkspaceCheck(uri string) {
@@ -346,10 +422,10 @@ func (s *Server) otherOpenDocumentsLocked(changedURI string) []*Document {
 	return others
 }
 
-// rescheduleBazelDiagnostics schedules fresh diagnostics for open Bazel
-// documents outside s.mu during dialect classification so filesystem I/O never
+// rescheduleBazelDiagnostics calls schedule for the open Bazel documents among
+// docs, with s.mu held. It finds them outside s.mu during dialect classification so filesystem I/O never
 // runs under s.mu.
-func (s *Server) rescheduleBazelDiagnostics(ctx context.Context, docs []*Document) {
+func (s *Server) rescheduleBazelDiagnostics(ctx context.Context, docs []*Document, schedule func(context.Context, *Document)) {
 	if len(docs) == 0 {
 		return
 	}
@@ -366,7 +442,7 @@ func (s *Server) rescheduleBazelDiagnostics(ctx context.Context, docs []*Documen
 	defer s.mu.Unlock()
 	for _, doc := range bazelDocs {
 		if s.documents[doc.URI] == doc {
-			s.scheduleDiagnosticsLocked(ctx, doc)
+			schedule(ctx, doc)
 		}
 	}
 }
@@ -382,7 +458,7 @@ func (s *Server) refreshOpenBazelDiagnostics(ctx context.Context) {
 		docs = append(docs, doc)
 	}
 	s.mu.RUnlock()
-	s.rescheduleBazelDiagnostics(ctx, docs)
+	s.rescheduleBazelDiagnostics(ctx, docs, s.scheduleDiagnosticsLocked)
 }
 
 // mergeWorkspaceDiagnostics appends workspacecheck diagnostics to single-file
