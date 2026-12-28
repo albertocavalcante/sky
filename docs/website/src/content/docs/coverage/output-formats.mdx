@@ -3,7 +3,7 @@ title: Coverage Output Formats
 description: Detailed guide to all coverage output formats - Text, JSON, Cobertura, LCOV, and HTML
 ---
 
-import { Tabs, TabItem, Aside, Card, CardGrid } from '@astrojs/starlight/components';
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
 Turn a coverage profile into a text, JSON, Cobertura, LCOV or HTML report with
 `skycov -format`. Skytest writes the profile as JSON, whatever the output filename. By default, Skytest writes the shared version 2 report format. Consumers expecting the older path-keyed profile can use `--coverage-json-version=1` during migration. Skycov and sky-ci accept both formats.
@@ -149,20 +149,11 @@ skycov -format=cobertura -source . -o coverage.xml coverage.json
 
 ### Supported Platforms
 
-<CardGrid>
-  <Card title="Jenkins" icon="setting">
-    Cobertura plugin provides coverage reports and trends
-  </Card>
-  <Card title="GitLab CI" icon="rocket">
-    Built-in coverage visualization in merge requests
-  </Card>
-  <Card title="Azure DevOps" icon="document">
-    PublishCodeCoverageResults task
-  </Card>
-  <Card title="Codecov" icon="external">
-    Full Cobertura format support
-  </Card>
-</CardGrid>
+Use `coverage.xml` as the Cobertura report in your CI job.
+Choose the setup for [Jenkins](/sky/coverage/ci-integration/#jenkins),
+[GitLab CI](/sky/coverage/ci-integration/#gitlab-ci) or
+[Azure DevOps](/sky/coverage/ci-integration/#azure-devops).
+For Codecov, see [coverage services](/sky/coverage/ci-integration/#coverage-services-and-badges).
 
 ### Output Example
 
@@ -229,17 +220,9 @@ skycov -format=lcov -o coverage.lcov coverage.json
 
 ### Supported Tools
 
-<CardGrid>
-  <Card title="VS Code" icon="laptop">
-    Coverage Gutters extension shows inline coverage
-  </Card>
-  <Card title="Neovim" icon="laptop">
-    nvim-coverage shows signs in the gutter
-  </Card>
-  <Card title="genhtml" icon="document">
-    Generate HTML reports from LCOV
-  </Card>
-</CardGrid>
+Open `coverage.lcov` with Coverage Gutters in [VS Code](/sky/coverage/ide-integration/#vs-code-recommended)
+or nvim-coverage in [Neovim](/sky/coverage/ide-integration/#neovim).
+For a browser report, [run genhtml](#generate-html-with-genhtml).
 
 ### Output Example
 
