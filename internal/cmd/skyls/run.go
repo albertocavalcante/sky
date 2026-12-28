@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/cli"
@@ -21,8 +22,28 @@ const (
 	exitError = 1
 )
 
+// heapReserve is the size of the block that reserveHeap allocates.
+const heapReserve = 8 << 20
+
+// reserve is never read or written, so it takes address space and no memory.
+var reserve []byte
+
+// reserveHeap makes the garbage collector run less often. A cycle starts when the heap
+// has doubled since the last one. For the few megabytes that a small workspace needs,
+// that is several times per edit and 10 to 20% of the CPU time. The reserve counts
+// as part of the heap, so each cycle waits for that much more. GOGC and GOMEMLIMIT
+// still work.
+//
+// The reserve starts a cycle itself. It is allocated after the first one, because the
+// server usually answers "initialize" before that.
+func reserveHeap() {
+	type cycle struct{ _ [16]byte }
+	runtime.SetFinalizer(&cycle{}, func(*cycle) { reserve = make([]byte, heapReserve) })
+}
+
 // Run executes skyls with the given arguments.
 func Run(args []string) int {
+	reserveHeap()
 	return RunWithIO(context.Background(), args, os.Stdin, os.Stdout, os.Stderr)
 }
 

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -171,4 +172,18 @@ func TestDialectOfTheProject(t *testing.T) {
 			t.Errorf("config %q: code %d, want a fix that loads Bazel's rules: %v\n%s", config, code, want, out)
 		}
 	}
+}
+
+// The next collection waits until the heap has grown by the reserve too.
+func TestReserveHeapDelaysCollection(t *testing.T) {
+	reserveHeap()
+	var stats runtime.MemStats
+	for range 500 {
+		runtime.GC()
+		if runtime.ReadMemStats(&stats); stats.NextGC >= 2*heapReserve {
+			return
+		}
+		time.Sleep(10 * time.Millisecond) // the finalizer runs in the background
+	}
+	t.Errorf("next collection at %d bytes with a reserve of %d", stats.NextGC, heapReserve)
 }
