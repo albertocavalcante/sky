@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"os/signal"
@@ -729,51 +731,31 @@ func runWatchMode(
 	// Run initial tests
 	runTests(watchCtx, files, opts, sel, reporter, stdout, stderr)
 
-	// Watch for changes
-	for {
-		select {
-		case <-watchCtx.Done():
-			return exitOK
-
-		case event := <-watcher.Events:
-			cli.Writef(stderr, "File changed: %q\n", filepath.Base(event.File))
-
+	loop := &watchLoop{
+		events:       watcher.Events,
+		errors:       watcher.Errors,
+		affectedOnly: affectedOnly,
+		files: func() []string {
 			if len(sel.Paths) > 0 {
 				if latest, err := tester.ExpandPathsFunc(sel.Paths, nil, sel.Recursive, nil); err == nil && len(latest) > 0 {
 					files = latest
 					sel.Files = latest
 				}
 			}
-
-			// Determine which files to run
-			var filesToRun []string
-			if affectedOnly {
-				filesToRun = event.AffectedTests
-			} else {
-				filesToRun = files
-			}
-
-			if len(filesToRun) == 0 {
-				cli.Writef(stderr, "No affected tests to run.\n")
-				continue
-			}
-
-			// Refresh dependencies for changed file (in case loads changed)
-			if err := watcher.RefreshDependencies(event.File); err != nil {
-				cli.Writef(stderr, "skytest: refreshing dependencies: %v\n", err)
-			}
-
-			runTests(watchCtx, filesToRun, opts, sel, reporter, stdout, stderr)
-			if watchCtx.Err() != nil {
-				return exitOK
-			}
-
-			cli.Writeln(stderr, "Watching for changes...")
-
-		case err := <-watcher.Errors:
-			cli.Writef(stderr, "skytest: watcher error: %v\n", err)
-		}
+			return files
+		},
+		exists: func(file string) bool {
+			_, err := os.Stat(file)
+			return !errors.Is(err, fs.ErrNotExist)
+		},
+		refresh: watcher.RefreshDependencies,
+		run: func(files []string) {
+			runTests(watchCtx, files, opts, sel, reporter, stdout, stderr)
+		},
+		stderr: stderr,
 	}
+	loop.loop(watchCtx)
+	return exitOK
 }
 
 // shareRun adds what the per-file runners of one run share: a registry, so that

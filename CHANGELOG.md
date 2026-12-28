@@ -63,6 +63,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **VS Code** runs tests selected from the same file together, so file-scoped
   fixtures are shared just as they are on the command line.
 
+- **sky test --watch** groups files that change together, such as in a branch
+  switch or a format, instead of running the tests once for each file.
+
 - **sky test** no longer pauses at the end of a run with a `path::test_name`
   selector that covers many files.
 

@@ -6,6 +6,7 @@ go_library(
         "loads.go",
         "run.go",
         "selection.go",
+        "watch.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skytest",
     visibility = ["//:__subpackages__"],
@@ -38,6 +39,7 @@ go_test(
         "stubs_test.go",
         "syntax_error_test.go",
         "unreadable_unix_test.go",
+        "watch_test.go",
     ],
     data = [
         "//examples/skytest-bazel:bazel_stubs.star",
