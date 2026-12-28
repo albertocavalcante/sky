@@ -139,6 +139,24 @@ bun install --frozen-lockfile
 bun run check && bun run build
 ```
 
+### Write a guide someone can follow
+
+Start with the result. Name the download, working folder and files the reader
+needs. Carry them through the example. If the next step needs a different
+tool or folder, explain the switch before the command.
+
+- **Save** names a file and its location. **Run** introduces a command.
+  **Choose** names a control exactly as it appears in the editor.
+- **Check** points to something the reader can observe. Show the result next
+  to the action. If success is silent, say so. For a deliberate failure,
+  show how to get back to a passing result.
+- Keep commands and output separate so readers can copy just the command.
+  Use a diff for a small edit and a cropped screenshot to locate a control.
+  Include the control name and location in text.
+
+Before submitting, follow the guide from a clean folder with the documented
+download. Check that each step works with only what the previous steps provided.
+
 ## Generated files
 
 Do not edit them by hand. Do not commit binaries or build output.

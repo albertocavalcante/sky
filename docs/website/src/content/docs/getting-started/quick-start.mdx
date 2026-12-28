@@ -1,71 +1,79 @@
 ---
-title: Quick Start
-description: Format, lint and test a first Starlark file
+title: Test a Starlark function
+description: Run a greeting function, check the file and write two tests with the Sky command you downloaded.
 ---
 
-Write a Starlark file, then format, lint and test it with Sky.
+What should a greeting say when someone leaves their name blank? Write a
+function that falls back to “World”, then test both cases.
 
-## 1. Install
+Use the [single executable](/sky/getting-started/installation/). Stay in the
+folder where you saw `[0, 1, 4, 9, 16]`. Save both files below beside `sky`.
+Use the same commands in Bash, Zsh or PowerShell.
 
-Install the `sky-tools` archive of the
-[release](/sky/getting-started/installation/). This page uses `skyfmt`,
-`skylint` and `skytest` from it. With the `sky` archive, write `sky fmt`,
-`sky lint` and `sky test` instead.
+## Run the greeting
 
-## 2. Create a Starlark File
+Save this as **`hello.star`**. The expression `name or "World"` uses
+`"World"` when `name` is empty.
 
 ```starlark title="hello.star"
 """Greeting helpers."""
 
 def greet(name):
     """Greet someone by name."""
-    return "Hello, " + name + "!"
+    return "Hello, " + (name or "World") + "!"
 
-message = greet("World")
-print(message)
+print(greet("Sky"))
 ```
 
-## 3. Format It
+Run the file in the same terminal.
 
-```bash
-skyfmt -check hello.star
+```bash wrap
+./sky repl hello.star
 ```
 
-`skyfmt` prints nothing and exits with status 0 when the file is already
-formatted. Use `skyfmt -d hello.star` to see a diff, or `skyfmt -w hello.star`
-to rewrite the file in place.
+You should see `Hello, Sky!`. That tells you the function works for one
+name. You still haven't tried an empty name.
 
-## 4. Lint It
+## Check the file
 
-```bash
-skylint hello.star
+Run the formatter in check mode, then look for lint problems.
+Neither command changes the file.
+
+```bash wrap
+./sky fmt -check hello.star
+./sky lint hello.star
 ```
 
-`skylint` prints nothing and exits with status 0 when it finds no problems.
+If both commands are silent, the file passed both checks.
 
-## 5. Create a Test
+If the formatter prints `hello.star`, run `./sky fmt -d hello.star` to preview
+the changes. Lines can look identical when only the line endings differ.
+Run `./sky fmt -w hello.star` to apply the changes, then repeat both checks.
 
-`skytest` can run a prelude file first and make its top-level names
-available to tests. Use `hello.star` as the prelude. Local `load()` calls are
-also supported.
+## Test both inputs
+
+Save **`hello_test.star`** beside `hello.star`. Sky runs functions whose names
+start with `test_`. Each assertion compares the greeting with the text you expect.
 
 ```starlark title="hello_test.star"
 def test_greet():
-    assert.eq(greet("World"), "Hello, World!")
     assert.eq(greet("Sky"), "Hello, Sky!")
 
 def test_greet_empty():
-    assert.eq(greet(""), "Hello, !")
+    assert.eq(greet(""), "Hello, World!")
 ```
 
-## 6. Run Tests
+Run the tests. The `--prelude` option runs `hello.star` first so the tests
+can call `greet`.
 
-```bash
-skytest --prelude=hello.star hello_test.star
+```bash wrap
+./sky test --prelude=hello.star hello_test.star
 ```
 
-Output:
-```
+Look for a `PASS` line for each input. Sky captures the greeting printed by
+`hello.star` during the test run.
+
+```text wrap
 FILE  hello_test.star
 PASS  test_greet
 PASS  test_greet_empty
@@ -73,12 +81,40 @@ PASS  test_greet_empty
 Results: 2 passed, 0 failed, 2 total in 1 file(s)
 ```
 
-The `print(message)` call in the prelude is captured; use verbose output to
-show captured output.
+## See what the second test catches
 
-## Next Steps
+In **`hello.star`**, change only the fallback word.
 
-- [Tools Overview](/sky/tools/overview/) - Learn about all Sky tools
-- [Language Basics](/sky/starlark/basics/) - Learn Starlark syntax in detail
-- [Plugins](/sky/plugins/) - Extend Sky with custom commands
-- [starlark-go-x](/sky/starlark-go-x/overview/) - The starlark-go fork that Sky builds against
+```diff wrap
+-    return "Hello, " + (name or "World") + "!"
++    return "Hello, " + (name or "friend") + "!"
+```
+
+Run `./sky test --prelude=hello.star hello_test.star` again.
+Only the test for the empty name should fail.
+
+```text
+PASS  test_greet
+FAIL  test_greet_empty
+```
+
+Change `"friend"` back to `"World"` in `hello.star` and rerun the command.
+Both tests should pass again.
+
+[Explore more ways to test Starlark](/sky/tools/skytest/) or
+[troubleshoot your installation](/sky/getting-started/troubleshooting/).
+
+<details>
+<summary>Already using the separate tools?</summary>
+
+If the individual executables are on your `PATH`, use these commands with
+the same two files.
+
+```bash wrap
+skyrepl hello.star
+skyfmt -check hello.star
+skylint hello.star
+skytest --prelude=hello.star hello_test.star
+```
+
+</details>

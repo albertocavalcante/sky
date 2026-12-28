@@ -1,48 +1,51 @@
 ---
 title: Sky
-description: A comprehensive toolkit for Starlark development
+description: Run, check and test Starlark files in your terminal or editor. Try Sky with one download and no build system.
 template: splash
 hero:
-  tagline: Tools to lint, format, test and analyze Starlark code, on the command line and in your editor.
+  tagline: Run, check and test Starlark files without starting a build.
   actions:
-    - text: Get Started
-      link: /sky/getting-started/introduction/
+    - text: Try Sky in a terminal
+      link: /sky/getting-started/installation/
       icon: right-arrow
-    - text: View on GitHub
-      link: https://github.com/albertocavalcante/sky
-      icon: external
+    - text: Use VS Code
+      link: /sky/getting-started/introduction/#run-a-test-in-vs-code
       variant: minimal
 ---
 
-import { Aside } from '@astrojs/starlight/components';
 import ToolIndex from '../../components/ToolIndex.astro';
-
-<Aside type="caution" title="Sky is pre-release software">
-  Nothing is stable yet. Expect breaking changes to its commands, flags, output, settings, configuration files and Go packages, without a deprecation period.
-</Aside>
-
-## The tools
-
-<ToolIndex />
 
 ## A first run
 
-[Install](/sky/getting-started/installation/) the `sky-tools` archive, then run them on your files:
+Test a greeting with a name and with an empty string.
 
-```bash
-skyfmt -d src/
-skylint src/
-skytest --coverage tests/
-skycov coverage.json
+1. [Download Sky](/sky/getting-started/installation/) for macOS, Linux or Windows.
+2. [Save the two example files](/sky/getting-started/quick-start/) beside the executable.
+3. Run both tests from that folder.
+
+```bash wrap
+./sky test --prelude=hello.star hello_test.star
 ```
 
-The [quick start](/sky/getting-started/quick-start/) goes through formatting, linting and testing with one file and its test. The last two commands measure [coverage](/sky/coverage/getting-started/).
+Look for two passing tests.
 
-## Powered by starlark-go-x
+```text
+PASS  test_greet
+PASS  test_greet_empty
+```
 
-Sky builds on [starlark-go-x](https://github.com/albertocavalcante/starlark-go-x), a fork of [starlark-go](https://github.com/google/starlark-go). Sky uses two things that the fork adds:
+Sky is [pre-release software](/sky/reference/releases/). Breaking changes can come without notice.
 
-- Statement markers and an execution hook, which `skytest --coverage` uses to count lines
-- Parsing of type annotations, an extension of the Starlark spec, which the language server uses to check indentation. Annotated programs do not run
+## The tools
 
-[More about starlark-go-x](/sky/starlark-go-x/overview/)
+The same formatter has two command names.
+
+- Single download — `./sky fmt`
+- [Separate tools](/sky/getting-started/installation/#separate-tools) — `skyfmt`
+
+The guides below use the separate tool names.
+
+<ToolIndex />
+
+[How Sky works with your application](/sky/getting-started/introduction/#what-does-the-application-add)
+· [Sky on GitHub](https://github.com/albertocavalcante/sky)
