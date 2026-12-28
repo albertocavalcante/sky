@@ -36,7 +36,6 @@ type Server struct {
 	exited            bool
 	exitCode          int
 	documents         map[string]*Document
-	loaded            documentCache
 	rootURI           string   // the first workspace folder
 	moreFolderURIs    []string // the other ones; fixed after initialize, like rootURI
 
@@ -48,6 +47,8 @@ type Server struct {
 	// noActiveParameterSupport is true when the client accepts a null
 	// signatureHelp.activeParameter (LSP 3.18).
 	noActiveParameterSupport bool
+
+	loaded documentCache // of the files that others load
 
 	// Diagnostics
 	lintDrivers        *lintDrivers
