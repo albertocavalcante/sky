@@ -11,7 +11,6 @@ import (
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/repository"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/resolver"
 	"github.com/bazel-contrib/buildtools/v10/build"
 )
@@ -33,7 +32,7 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage,
 	}
 
 	path := uriToPath(p.TextDocument.Uri)
-	file, err := doc.parse(path, filekind.KindStarlark)
+	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		return []protocol.DocumentLink{}, nil
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -41,7 +42,7 @@ func parseDefault(path string, content []byte) (*build.File, error) {
 // range.
 func tokenizeContentWith(content string, overlapping bool, rules builtins.SemanticRules) []SemanticToken {
 	file, err := parseDefault("", []byte(content))
-	return tokenizeParsed(content, overlapping, rules, hirhost.For(nil, "", ""), file, err, newLineIndex(content), log.Default())
+	return tokenizeParsed(content, overlapping, rules, func() *hir.Model { return (&Document{Content: content}).semanticModel(hirhost.For(nil, "", "")) }, file, err, newLineIndex(content), log.Default())
 }
 
 func TestEncodeTokens_Empty(t *testing.T) {

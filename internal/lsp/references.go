@@ -48,18 +48,18 @@ func (s *Server) handleReferences(ctx context.Context, params json.RawMessage) (
 
 	classification := classify(s.classifier, path)
 
-	file, err := doc.parse(path, classification.FileKind)
+	names, err := doc.names(path, classification.FileKind)
 	if err != nil {
 		s.logger.Printf("references: parse error: %v", err)
 		return nil, nil
 	}
 
 	// Find the references to the binding under the cursor.
-	target, ok := targetAt(file, doc.lineIndex(), word, p.Position)
+	target, ok := targetAt(names, doc.lineIndex(), word, p.Position)
 	if !ok {
 		return nil, nil
 	}
-	refs := findReferencesWithLines(file, target, p.TextDocument.Uri, p.Context.IncludeDeclaration, doc.lineIndex())
+	refs := findReferencesWithLines(names, target, p.TextDocument.Uri, p.Context.IncludeDeclaration, doc.lineIndex())
 
 	s.logger.Printf("references: found %d references to %q", len(refs), word)
 
@@ -87,9 +87,9 @@ type identRef struct {
 // findReferencesIn returns the occurrences of target in file, with columns
 // converted to UTF-16 using content. If includeDeclaration is true, the
 // declarations of the binding are included as well.
-func findReferencesWithLines(file *build.File, target symbolTarget, uri string, includeDeclaration bool, lines *lineIndex) []protocol.Location {
+func findReferencesWithLines(names *fileNames, target symbolTarget, uri string, includeDeclaration bool, lines *lineIndex) []protocol.Location {
 	var refs []protocol.Location
-	for _, r := range collectBindingRefsWithLines(file, target, lines) {
+	for _, r := range collectBindingRefsWithLines(names, target, lines) {
 		if r.IsDecl && !includeDeclaration {
 			continue
 		}
@@ -190,18 +190,18 @@ type symbolTarget struct {
 // certainty to a def or lambda of this file declaring that parameter. ok is
 // false for anything else: strings, comments, attribute names, the exported
 // name of an aliased load and keyword labels of other calls.
-func targetAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (target symbolTarget, ok bool) {
-	scan := scanLexical(file, func(name string) bool { return name == word })
+func targetAt(names *fileNames, lines *lineIndex, word string, pos protocol.Position) (target symbolTarget, ok bool) {
+	scan := names.scan(word)
 	for _, o := range scan.occs {
 		if rangeContains(definitionRange(lines, o.node), pos) {
 			return symbolTarget{name: word, scope: scan.resolve(o)}, true
 		}
 	}
-	call := keywordLabelCall(file, lines, word, pos)
+	call := keywordLabelCall(names, lines, word, pos)
 	if call == nil {
 		return symbolTarget{}, false
 	}
-	fn, kind := newCallResolver(file, []*build.CallExpr{call}).callee(call)
+	fn, kind := newCallResolver(names, call).callee(call)
 	if kind != calleeFunc || !namedParam(fn, word) {
 		return symbolTarget{}, false
 	}
@@ -210,26 +210,20 @@ func targetAt(file *build.File, lines *lineIndex, word string, pos protocol.Posi
 
 // keywordLabelCall returns the call whose keyword label word= is under the
 // cursor, or nil.
-func keywordLabelCall(file *build.File, lines *lineIndex, word string, pos protocol.Position) *build.CallExpr {
-	var found *build.CallExpr
-	treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
-		call, ok := expr.(*build.CallExpr)
-		if !ok || found != nil {
-			return
-		}
+func keywordLabelCall(names *fileNames, lines *lineIndex, word string, pos protocol.Position) *build.CallExpr {
+	for _, call := range names.calls {
 		for _, id := range keywordLabels(call, word) {
 			if rangeContains(definitionRange(lines, id), pos) {
-				found = call
-				return
+				return call
 			}
 		}
-	})
-	return found
+	}
+	return nil
 }
 
 // isKeywordLabelAt reports whether the cursor is on a keyword label word=.
-func isKeywordLabelAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) bool {
-	return keywordLabelCall(file, lines, word, pos) != nil
+func isKeywordLabelAt(names *fileNames, lines *lineIndex, word string, pos protocol.Position) bool {
+	return keywordLabelCall(names, lines, word, pos) != nil
 }
 
 // keywordLabels returns the labels of the keyword arguments name= of call.
@@ -268,15 +262,14 @@ func bindingOccurrences(scan *lexicalScan, target symbolTarget) []lexicalOccurre
 // labels of calls that resolve to its function are included, exactly as
 // rename edits them. Other keyword labels, attribute names and same-named
 // variables of other scopes are not references and are excluded.
-func collectBindingRefsWithLines(file *build.File, target symbolTarget, lines *lineIndex) []identRef {
-	decl, _ := classifyIdents(file)
+func collectBindingRefsWithLines(names *fileNames, target symbolTarget, lines *lineIndex) []identRef {
 	// A call rename would refuse to edit is simply not a known reference.
-	scan, labels, _ := keywordSites(file, target, "")
+	scan, labels, _ := keywordSites(names, target, "")
 	var refs []identRef
 	for _, o := range bindingOccurrences(scan, target) {
 		_, isDef := o.node.(*build.DefStmt)
 		id, _ := o.node.(*build.Ident)
-		refs = append(refs, identRef{Range: definitionRange(lines, o.node), IsDecl: isDef || decl[id]})
+		refs = append(refs, identRef{Range: definitionRange(lines, o.node), IsDecl: isDef || names.declarations[id]})
 	}
 	for _, id := range labels {
 		refs = append(refs, identRef{Range: definitionRange(lines, id)})
@@ -391,15 +384,13 @@ type callResolver struct {
 	foreignBindings map[build.Expr]bool
 }
 
-// newCallResolver prepares the resolution of the callees of calls.
-func newCallResolver(file *build.File, calls []*build.CallExpr) *callResolver {
-	names := map[string]bool{}
-	for _, call := range calls {
-		if id, ok := unwrapParens(call.X).(*build.Ident); ok {
-			names[id.Name] = true
-		}
+// newCallResolver prepares the resolution of the callee of call.
+func newCallResolver(names *fileNames, call *build.CallExpr) *callResolver {
+	var callee []string
+	if id, ok := unwrapParens(call.X).(*build.Ident); ok {
+		callee = append(callee, id.Name)
 	}
-	return newCallResolverScan(scanLexical(file, func(name string) bool { return names[name] }))
+	return newCallResolverScan(names.scan(callee...))
 }
 
 // newCallResolverScan uses a scan that holds the occurrences of the callees.
@@ -507,11 +498,11 @@ func namedParam(fn build.Expr, name string) bool {
 // with certainty. The labels are complete even when err is set: err reports
 // a call the rename cannot handle safely (see renameEdits), which references
 // simply leave out. An empty newName checks no collisions.
-func keywordSites(file *build.File, target symbolTarget, newName string) (*lexicalScan, []*build.Ident, error) {
-	return keywordSitesWithForeign(file, target, newName, nil)
+func keywordSites(names *fileNames, target symbolTarget, newName string) (*lexicalScan, []*build.Ident, error) {
+	return keywordSitesWithForeign(names, target, newName, nil)
 }
 
-func keywordSitesWithForeign(file *build.File, target symbolTarget, newName string, foreign map[build.Expr]bool) (*lexicalScan, []*build.Ident, error) {
+func keywordSitesWithForeign(names *fileNames, target symbolTarget, newName string, foreign map[build.Expr]bool) (*lexicalScan, []*build.Ident, error) {
 	fn, _ := target.scope.(build.Expr) // the def or lambda owning a parameter
 	if !namedParam(fn, target.name) {
 		fn = nil
@@ -519,47 +510,39 @@ func keywordSitesWithForeign(file *build.File, target symbolTarget, newName stri
 	isLabel := func(name string) bool { return name == target.name || (newName != "" && name == newName) }
 	// Calls that pass name=, newName= or **kwargs can matter to a parameter.
 	var calls []*build.CallExpr
-	callees := map[build.Expr]bool{} // callee identifiers and lambdas of every call
-	names := map[string]bool{}       // names to resolve: callees and receiver roots
-	escapes := false                 // fn is used as a value, not only called
+	wanted := []string{target.name, newName} // names to resolve: also callees and receiver roots
+	escapes := false                         // fn is used as a value, not only called
 	if fn != nil {
 		def, _ := fn.(*build.DefStmt)
 		if def != nil {
-			names[def.Name] = true
+			wanted = append(wanted, def.Name)
 		}
-		treewalk.Walk(file, func(expr build.Expr, stack []build.Expr) {
-			if lambda, ok := expr.(*build.LambdaExpr); ok && expr == fn && !isCallee(lambda, stack) {
-				escapes = true
-			}
-			call, ok := expr.(*build.CallExpr)
-			if !ok {
-				return
-			}
-			callee := unwrapParens(call.X)
-			callees[callee] = true
+		if lambda, ok := fn.(*build.LambdaExpr); ok {
+			escapes = names.lambdaValues[lambda]
+		}
+		for _, call := range names.calls {
 			for _, arg := range call.List {
 				a, kw := arg.(*build.AssignExpr)
 				u, unpack := arg.(*build.UnaryExpr)
 				if kw && isLabel(labelName(a)) || unpack && u.Op == "**" {
 					calls = append(calls, call)
+					callee := unwrapParens(call.X)
 					if root := attributeRoot(callee); root != nil {
-						names[root.Name] = true
+						wanted = append(wanted, root.Name)
 					} else if id, ok := callee.(*build.Ident); ok {
-						names[id.Name] = true
+						wanted = append(wanted, id.Name)
 					}
-					return
+					break
 				}
 			}
-		})
+		}
 	}
-	scan := scanLexical(file, func(name string) bool {
-		return name == target.name || name == newName || names[name]
-	})
+	scan := names.scan(wanted...)
 	if def, ok := fn.(*build.DefStmt); ok {
 		// The def's name used other than as a callee lets the function be
 		// stored (struct field, list, dict, assignment) or passed on.
 		for _, o := range scan.occs {
-			if o.name == def.Name && !callees[o.node] && o.node != fn && scan.binds[scan.resolve(o)][def.Name] == fn {
+			if o.name == def.Name && !names.callees[o.node] && o.node != fn && scan.binds[scan.resolve(o)][def.Name] == fn {
 				escapes = true
 			}
 		}
@@ -733,12 +716,12 @@ func attributeRoot(e build.Expr) *build.Ident {
 // the renamed parameter would then be bound twice. An unresolved callee
 // receiving a newName= label is treated the same way. Calls in other files
 // cannot be seen and are not renamed.
-func renameEdits(lines *lineIndex, file *build.File, target symbolTarget, newName string) ([]protocol.TextEdit, error) {
-	return renameEditsWithForeign(lines, file, target, newName, nil)
+func renameEdits(lines *lineIndex, names *fileNames, target symbolTarget, newName string) ([]protocol.TextEdit, error) {
+	return renameEditsWithForeign(lines, names, target, newName, nil)
 }
 
-func renameEditsWithForeign(lines *lineIndex, file *build.File, target symbolTarget, newName string, foreign map[build.Expr]bool) ([]protocol.TextEdit, error) {
-	scan, labels, err := keywordSitesWithForeign(file, target, newName, foreign)
+func renameEditsWithForeign(lines *lineIndex, names *fileNames, target symbolTarget, newName string, foreign map[build.Expr]bool) ([]protocol.TextEdit, error) {
+	scan, labels, err := keywordSitesWithForeign(names, target, newName, foreign)
 	if err != nil {
 		return nil, err
 	}
@@ -748,11 +731,11 @@ func renameEditsWithForeign(lines *lineIndex, file *build.File, target symbolTar
 		}
 	}
 
-	if annotationMentions(file, target.name, newName) {
+	if annotationMentions(names.file, target.name, newName) {
 		return nil, fmt.Errorf("cannot rename %q to %q: a type annotation mentions one of these names, and annotations are not analysed", target.name, newName)
 	}
 
-	unaliased := unaliasedLoads(file)
+	unaliased := unaliasedLoads(names.file)
 	var edits []protocol.TextEdit
 	for _, o := range bindingOccurrences(scan, target) {
 		if id, ok := o.node.(*build.Ident); ok && unaliased[id] {

@@ -91,8 +91,9 @@ func (s *Server) tokenizeSnapshot(doc *Document, overlapping bool) []SemanticTok
 		dialect, kind := s.getDialectAndKind(doc.URI)
 		rules = provider.SemanticRules(dialect, kind)
 	}
-	file, err := doc.parse("", filekind.KindStarlark)
-	return tokenizeParsed(doc.Content, overlapping, rules, s.hostFor(doc.URI), file, err, doc.lineIndex(), s.logger)
+	path := uriToPath(doc.URI)
+	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
+	return tokenizeParsed(doc.Content, overlapping, rules, func() *hir.Model { return doc.semanticModel(s.hostFor(doc.URI)) }, file, err, doc.lineIndex(), s.logger)
 }
 
 // hostFor describes how the program that runs a document binds names.
@@ -140,7 +141,7 @@ func dropCoveredKeywords(tokens []SemanticToken) []SemanticToken {
 	return out
 }
 
-func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRules, host hir.Host, file *build.File, err error, lines *lineIndex, logger *log.Logger) []SemanticToken {
+func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRules, model func() *hir.Model, file *build.File, err error, lines *lineIndex, logger *log.Logger) []SemanticToken {
 	hasBOM := strings.HasPrefix(content, "\ufeff")
 	parseContent := content
 	if hasBOM {
@@ -163,7 +164,7 @@ func tokenizeParsed(content string, overlapping bool, rules builtins.SemanticRul
 	if hasBOM {
 		parseLines = newLineIndex(parseContent)
 	}
-	names := newDocumentNames(parseContent, host, rules, parseLines)
+	names := &documentNames{lines: parseLines, rules: rules, model: model()}
 
 	// Keywords and comments come from the text. The tree has no position for some
 	// keywords, and a walk of it does not reach the comments inside types.

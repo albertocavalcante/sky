@@ -662,17 +662,19 @@ func (s *Server) callScope(doc *Document, call *callContext, cursorLine int) cal
 
 	// For signature help, we need to handle incomplete code gracefully. Try
 	// the document, then closings of the call, then the earlier statements.
-	file, err := doc.parse(path, kind)
-	if err != nil {
-		candidates := []string{content + ")", content + "None)"}
-		if call.Offset >= 0 && call.Offset <= len(content) {
-			head := content[:call.Offset]
-			candidates = append(candidates, head+call.Closers, head+"_"+call.Closers)
-		}
-		for _, candidate := range candidates {
-			if file, err = parseStarlarkFile([]byte(candidate), path, kind); err == nil {
-				break
-			}
+	names, err := doc.names(path, kind)
+	if err == nil {
+		return callScope{file: names.file, scan: names.scan(call.FunctionName, call.Receiver)}
+	}
+	candidates := []string{content + ")", content + "None)"}
+	if call.Offset >= 0 && call.Offset <= len(content) {
+		head := content[:call.Offset]
+		candidates = append(candidates, head+call.Closers, head+"_"+call.Closers)
+	}
+	var file *build.File
+	for _, candidate := range candidates {
+		if file, err = parseStarlarkFile([]byte(candidate), path, kind); err == nil {
+			break
 		}
 	}
 	if err != nil {

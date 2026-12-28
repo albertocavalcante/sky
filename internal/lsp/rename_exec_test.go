@@ -50,7 +50,7 @@ func renameCaptureFixture(t testing.TB, n int) *build.File {
 // globalCapture runs the capture check for renaming the global oldName, as
 // renameEdits does.
 func globalCapture(file *build.File, oldName, newName string) string {
-	scan := scanLexical(file, func(name string) bool { return name == oldName || name == newName })
+	scan := indexNames(file).scan(oldName, newName)
 	return renameCapture(scan, symbolTarget{name: oldName, scope: file}, newName)
 }
 
@@ -85,7 +85,7 @@ func TestKeywordSitesManyDefaultParametersAndCalls(t *testing.T) {
 	if !ok {
 		t.Fatalf("first statement = %T", file.Stmt[0])
 	}
-	_, labels, err := keywordSites(file, symbolTarget{name: "p0", scope: def}, "renamed")
+	_, labels, err := keywordSites(indexNames(file), symbolTarget{name: "p0", scope: def}, "renamed")
 	if err != nil || len(labels) != n {
 		t.Fatalf("labels=%d err=%v", len(labels), err)
 	}

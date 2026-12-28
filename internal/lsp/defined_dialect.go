@@ -13,7 +13,6 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectnames"
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
-	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 )
 
 // dialectDefiner is a classifier that knows the dialect files of a project.
@@ -121,27 +120,21 @@ func (d definedDialect) hover(name string) string {
 }
 
 // selectorAt matches the member name only. The receiver has its own binding.
-func selectorAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (*build.DotExpr, *protocol.Range) {
-	var selector *build.DotExpr
-	var found *protocol.Range
-	treewalk.Walk(file, func(node build.Expr, _ []build.Expr) {
-		dot, ok := node.(*build.DotExpr)
-		if !ok || dot.Name != word || found != nil {
-			return
-		}
+func selectorAt(names *fileNames, lines *lineIndex, word string, pos protocol.Position) (*build.DotExpr, *protocol.Range) {
+	for _, dot := range names.selectors[word] {
 		r := definitionRange(lines, &build.Ident{Name: dot.Name, NamePos: dot.NamePos})
 		if r.Start.Line != pos.Line || pos.Character < r.Start.Character || pos.Character > r.End.Character {
-			return
+			continue
 		}
-		selector, found = dot, &r
-	})
-	return selector, found
+		return dot, &r
+	}
+	return nil, nil
 }
 
 // memberAt returns the full name of the member at a position, such as "env.region",
 // and its range, if it starts with a name that the file does not bind.
-func memberAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (string, *protocol.Range) {
-	dot, at := selectorAt(file, lines, word, pos)
+func memberAt(names *fileNames, lines *lineIndex, word string, pos protocol.Position) (string, *protocol.Range) {
+	dot, at := selectorAt(names, lines, word, pos)
 	if dot == nil {
 		return "", nil
 	}
@@ -153,7 +146,7 @@ func memberAt(file *build.File, lines *lineIndex, word string, pos protocol.Posi
 			continue
 		case *build.Ident:
 			start := definitionRange(lines, e).Start
-			if target, _, use := bindingAt(file, lines, e.Name, start); target == nil && use != nil {
+			if target, _, use := bindingAt(names, lines, e.Name, start); target == nil && use != nil {
 				parts = append(parts, e.Name)
 				slices.Reverse(parts)
 				return strings.Join(parts, "."), at

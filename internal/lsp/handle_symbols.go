@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/starlark-cst-go/ast"
-	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	hir "github.com/albertocavalcante/starlark-hir-go"
 
@@ -166,20 +165,18 @@ func (s *Server) outlineTargets(doc *Document, path string, class classifier.Cla
 	host := hirhost.Of(env)
 	// Only the provider's rules should resolve as builtins in this query.
 	host.Names = env.Names
-	return targetDeclarations(doc.Content, host, key)
+	return targetDeclarations(doc.syntaxTree(), host, key)
 }
 
 // Resolve each call at its own position. A later assignment hides an earlier
 // builtin in some hosts, while others bind top-level names in source order.
-func targetDeclarations(src string, host hir.Host, key string) []targetDeclaration {
-	tree := parser.ParseFile([]byte(src))
-	file, ok := ast.AsFile(tree.Root())
-	if !ok || len(tree.Diagnostics()) != 0 {
+func targetDeclarations(parsed documentSyntax, host hir.Host, key string) []targetDeclaration {
+	if !parsed.ok || len(parsed.tree.Diagnostics()) != 0 {
 		return nil
 	}
 	var model *hir.Model
 	var targets []targetDeclaration
-	for _, stmt := range file.Statements() {
+	for _, stmt := range parsed.file.Statements() {
 		expr, ok := stmt.Expression()
 		if !ok {
 			continue
@@ -197,7 +194,7 @@ func targetDeclarations(src string, host hir.Host, key string) []targetDeclarati
 			continue
 		}
 		if model == nil {
-			model = hir.New(file, "", host)
+			model = hir.New(parsed.file, "", host)
 		}
 		sym, ok := model.SymbolAt(callee.Node().Span())
 		if ok && sym.Kind == hir.SymbolBuiltin {

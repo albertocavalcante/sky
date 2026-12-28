@@ -617,7 +617,8 @@ func (s *Server) getDocumentSymbolCompletions(doc *Document, scope *completionSc
 	var items []protocol.CompletionItem
 
 	// Parse the document to find defined symbols
-	f, err := doc.parse(uriToPath(doc.URI), filekind.KindStarlark)
+	path := uriToPath(doc.URI)
+	f, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		if scope == nil {
 			return items

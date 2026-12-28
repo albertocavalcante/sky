@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/types"
@@ -54,7 +53,8 @@ func (s *Server) handleInlayHint(ctx context.Context, params json.RawMessage) (a
 		p.Range.End.Line, p.Range.End.Character)
 
 	// Parse the file
-	file, err := doc.parse("", filekind.KindStarlark)
+	path := uriToPath(doc.URI)
+	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		s.logger.Printf("inlayHint parse error: %v", err)
 		return []protocol.InlayHint{}, nil

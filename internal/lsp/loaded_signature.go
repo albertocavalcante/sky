@@ -13,8 +13,8 @@ import (
 // callOrigin checks the binding at this occurrence. Only a single load
 // can supply a signature. An ambiguous import still shadows a builtin.
 func (s *Server) callOrigin(doc *Document, call *callContext) (hir.Origin, bool) {
-	model, bom := documentModel(doc.Content, s.hostFor(doc.URI))
-	at := call.NameOffset - bom
+	model := doc.semanticModel(s.hostFor(doc.URI))
+	at := call.NameOffset - doc.syntaxTree().bom
 	sym, ok := model.SymbolAt(syntax.Span{Start: at, End: at})
 	if !ok || sym.Kind != hir.SymbolLoaded || sym.Name != call.FunctionName {
 		return hir.Origin{}, false

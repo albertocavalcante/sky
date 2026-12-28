@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/albertocavalcante/starlark-cst-go/ast"
-	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -19,7 +17,6 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/docgen"
-	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 )
 
 func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, error) {
@@ -50,7 +47,7 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 		return hover, nil
 	}
 
-	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
+	names, err := doc.names(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		// An incomplete buffer can hide a binding that shadows a builtin.
 		// Only offer help for a function we can still resolve in this buffer.
@@ -61,7 +58,7 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 	}
 
 	defined, isDefined := s.definedDialect(path)
-	if name, at := memberAt(file, doc.lineIndex(), word, p.Position); at != nil {
+	if name, at := memberAt(names, doc.lineIndex(), word, p.Position); at != nil {
 		if isDefined {
 			if text := defined.hover(name); text != "" {
 				return markdownHover(text, *at), nil
@@ -72,14 +69,14 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 		}
 	}
 
-	target, local, occurrence := bindingAt(file, doc.lineIndex(), word, p.Position)
+	target, local, occurrence := bindingAt(names, doc.lineIndex(), word, p.Position)
 	if occurrence == nil {
 		return nil, nil
 	}
 
 	var markdown string
 	if local {
-		markdown = localBindingHover(file, target, word)
+		markdown = localBindingHover(names, target, word)
 	}
 	// Even undocumented bindings (for example, imports) shadow builtins.
 	if target == nil && isDefined {
@@ -92,8 +89,7 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 	// Look up module documentation for functions and globals.
 	if markdown == "" {
 		// Extract documentation
-		moduleDoc, err := docgen.ExtractFile(path, []byte(doc.Content), docgen.Options{
-			IncludePrivate: true, Types: s.checkerFor(path).Types()})
+		moduleDoc, err := doc.moduleDocs(path, s.checkerFor(path).Types())
 		if err != nil {
 			s.logger.Printf("hover: docgen error: %v", err)
 			return nil, nil
@@ -128,8 +124,8 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage) (any, 
 // recoveredFunctionHover uses the error-tolerant tree for binding identity,
 // then asks the normal documentation parser to validate just that declaration.
 func (s *Server) recoveredFunctionHover(doc *Document, path, word string, pos protocol.Position) *protocol.Hover {
-	src := withoutBOM(doc.Content)
-	bom := len(doc.Content) - len(src)
+	parsed := doc.syntaxTree()
+	src, bom := parsed.text, parsed.bom
 	offset := positionToOffset(doc.Content, int(pos.Line), int(pos.Character))
 	start := len(strings.TrimRightFunc(doc.Content[:offset], isIdentRune))
 	if start < bom {
@@ -141,13 +137,10 @@ func (s *Server) recoveredFunctionHover(doc *Document, path, word string, pos pr
 		return nil
 	}
 
-	source := []byte(src)
-	tree := parser.ParseFile(source)
-	file, ok := ast.AsFile(tree.Root())
-	if !ok {
+	if !parsed.ok {
 		return nil
 	}
-	model := hir.New(file, "", s.hostFor(doc.URI))
+	model := doc.semanticModel(s.hostFor(doc.URI))
 	sym, ok := model.SymbolAt(syntax.Span{Start: start - bom, End: start - bom + len(word)})
 	if !ok || sym.Kind != hir.SymbolFunction || sym.Name != word {
 		return nil
@@ -156,7 +149,7 @@ func (s *Server) recoveredFunctionHover(doc *Document, path, word string, pos pr
 	if len(defs) != 1 {
 		return nil
 	}
-	for _, stmt := range file.Statements() {
+	for _, stmt := range parsed.file.Statements() {
 		def, ok := stmt.Def()
 		if !ok || def.NameSpan() != defs[0].Span {
 			continue
@@ -164,7 +157,7 @@ func (s *Server) recoveredFunctionHover(doc *Document, path, word string, pos pr
 		// The def node covers the header. Its enclosing statement also
 		// contains the suite, including the docstring.
 		span := stmt.Node().Span()
-		mod, err := docgen.ExtractFile(path, source[span.Start:span.End], docgen.Options{
+		mod, err := docgen.ExtractFile(path, []byte(src[span.Start:span.End]), docgen.Options{
 			IncludePrivate: true, Types: s.checkerFor(path).Types(),
 		})
 		if err != nil || len(mod.Functions) != 1 || mod.Functions[0].Name != word {
@@ -265,17 +258,11 @@ func markdownHover(markdown string, at protocol.Range) *protocol.Hover {
 }
 
 // A declaration describes the binding, not its value after reassignment.
-func localBindingHover(file *build.File, target build.Expr, word string) string {
+func localBindingHover(names *fileNames, target build.Expr, word string) string {
 	text := "Local binding `" + word + "`"
-	treewalk.Walk(file, func(node build.Expr, _ []build.Expr) {
-		assign, ok := node.(*build.AssignExpr)
-		if !ok || assign.LHS != target || assign.Op != "=" {
-			return
-		}
-		if _, ok := assign.RHS.(*build.StringExpr); ok {
-			text += " declared with a string literal"
-		}
-	})
+	if names.textBindings[target] {
+		text += " declared with a string literal"
+	}
 	return text
 }
 

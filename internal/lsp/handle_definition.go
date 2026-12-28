@@ -6,10 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 
-	"github.com/albertocavalcante/starlark-cst-go/ast"
-	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -49,13 +48,13 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 
 	path := uriToPath(p.TextDocument.Uri)
 
-	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
+	names, err := doc.names(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		s.logger.Printf("definition: parse error: %v", err)
 		return s.recoveredDefinition(doc, path, p.Position, snap)
 	}
 
-	lines := doc.lineIndex()
+	file, lines := names.file, doc.lineIndex()
 	// A load path is a string, so it can include punctuation and whitespace.
 	for _, stmt := range file.Stmt {
 		load, ok := stmt.(*build.LoadStmt)
@@ -69,7 +68,7 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 	}
 
 	if provider, ok := s.builtins.(builtins.TargetProvider); ok && snap.workspace != nil {
-		if literal := literalAt(file, lines, p.Position); literal != nil {
+		if literal := literalAt(statementsAt(file, p.Position), lines, p.Position); literal != nil {
 			return s.targetDefinition(provider, path, literal.Value, snap)
 		}
 	}
@@ -82,10 +81,10 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 
 	s.logger.Printf("definition: %s @ %d:%d -> %q", path, p.Position.Line, p.Position.Character, word)
 
-	target, _, occurrence := bindingAt(file, lines, word, p.Position)
+	target, _, occurrence := bindingAt(names, lines, word, p.Position)
 	if target == nil {
 		if occurrence == nil {
-			if loc := s.structFieldDefinition(doc, file, word, p.Position); loc != nil {
+			if loc := s.structFieldDefinition(doc, names, word, p.Position); loc != nil {
 				return []protocol.Location{*loc}, nil
 			}
 			return nil, nil
@@ -110,9 +109,9 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 
 // Field names are outside lexical lookup. Resolve the receiver in the same
 // snapshot as the selector, even when a local variable has the field's name.
-func (s *Server) structFieldDefinition(doc *Document, file *build.File, word string, pos protocol.Position) *protocol.Location {
+func (s *Server) structFieldDefinition(doc *Document, names *fileNames, word string, pos protocol.Position) *protocol.Location {
 	lines := doc.lineIndex()
-	dot, _ := selectorAt(file, lines, word, pos)
+	dot, _ := selectorAt(names, lines, word, pos)
 	if dot == nil {
 		return nil
 	}
@@ -175,9 +174,9 @@ func (s *Server) implicitDefinition(path, word string, snap *definitionSnapshot)
 
 // bindingAt returns the range of the identifier at pos even if it has no
 // binding. A nil occurrence means the cursor is outside lexical lookup.
-func bindingAt(file *build.File, lines *lineIndex, word string, pos protocol.Position) (target build.Expr, local bool, occurrence *protocol.Range) {
-	binds, uses := lexicalBindings(file, word, "")
-	for _, use := range uses {
+func bindingAt(names *fileNames, lines *lineIndex, word string, pos protocol.Position) (target build.Expr, local bool, occurrence *protocol.Range) {
+	scan := names.scan(word, "")
+	for _, use := range scan.occs {
 		start, end := use.node.Span()
 		// A continued def can put the name on a later line than the keyword.
 		if line := int(pos.Line) + 1; line < start.Line || line > end.Line {
@@ -188,15 +187,31 @@ func bindingAt(file *build.File, lines *lineIndex, word string, pos protocol.Pos
 			continue
 		}
 		for _, scope := range use.scope {
-			target := binds[scope][word]
+			target := scan.binds[scope][word]
 			if target == nil {
 				continue
 			}
-			return target, scope != file, &r
+			return target, scope != names.file, &r
 		}
 		return nil, false, &r
 	}
 	return nil, false, nil
+}
+
+// statementsAt returns a file with the top-level statements of file that can
+// contain pos. Only the last of the statements that start on an earlier line can
+// reach this one, so the others are left out.
+func statementsAt(file *build.File, pos protocol.Position) *build.File {
+	line := func(i int) int {
+		start, _ := file.Stmt[i].Span()
+		return start.Line
+	}
+	end := sort.Search(len(file.Stmt), func(i int) bool { return line(i) > int(pos.Line)+1 })
+	start := max(end-1, 0)
+	for start > 0 && line(start) == line(end-1) {
+		start--
+	}
+	return &build.File{Stmt: file.Stmt[start:end]}
 }
 
 func definitionRange(lines *lineIndex, node build.Expr) protocol.Range {
@@ -346,17 +361,14 @@ func parseDefinitionFile(cls classifier.Classifier, path, content string) (*buil
 // recoveredDefinition uses the error-tolerant CST and HIR model to answer
 // go-to-definition requests while another line in the buffer is incomplete.
 func (s *Server) recoveredDefinition(doc *Document, path string, pos protocol.Position, snap *definitionSnapshot) (any, error) {
-	src := withoutBOM(doc.Content)
-	bom := len(doc.Content) - len(src)
-	lines := doc.lineIndex()
-	tree := parser.ParseFile([]byte(src))
-	file, ok := ast.AsFile(tree.Root())
-	if !ok {
+	parsed := doc.syntaxTree()
+	if !parsed.ok {
 		return nil, nil
 	}
+	bom, lines := parsed.bom, doc.lineIndex()
 
 	// Module string in a load() statement.
-	for _, stmt := range file.Statements() {
+	for _, stmt := range parsed.file.Statements() {
 		load, ok := stmt.Load()
 		if !ok {
 			continue
@@ -389,7 +401,7 @@ func (s *Server) recoveredDefinition(doc *Document, path string, pos protocol.Po
 		return nil, nil
 	}
 
-	model := hir.New(file, "", s.hostFor(doc.URI))
+	model := doc.semanticModel(s.hostFor(doc.URI))
 	sym, ok := model.SymbolAt(syntax.Span{Start: start - bom, End: start - bom + len(word)})
 	if !ok || sym.Name != word || sym.Kind == hir.SymbolBuiltin {
 		return nil, nil

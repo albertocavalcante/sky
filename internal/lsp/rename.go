@@ -55,13 +55,13 @@ func (s *Server) handlePrepareRename(ctx context.Context, params json.RawMessage
 	}
 
 	path := uriToPath(p.TextDocument.Uri)
-	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
+	names, err := doc.names(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		return nil, nil
 	}
 	// Only a binding defined in this file can be renamed: not a builtin or
 	// other free name, and not a string, comment or attribute name.
-	if target, ok := targetAt(file, doc.lineIndex(), word, p.Position); !ok || target.scope == nil {
+	if target, ok := targetAt(names, doc.lineIndex(), word, p.Position); !ok || target.scope == nil {
 		s.logger.Printf("prepareRename: %q is not a binding of this file, cannot rename", word)
 		return nil, nil
 	}
@@ -110,7 +110,7 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 	// strings and comments, keyword-argument names, attribute names and
 	// same-named variables of other scopes are never touched.
 	path := uriToPath(p.TextDocument.Uri)
-	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
+	names, err := doc.names(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		msg := "cannot rename: file has syntax errors"
 		if ind := analyzeIndentation([]byte(doc.Content)); ind.Unsupported {
@@ -118,10 +118,10 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 		}
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: msg}
 	}
-	lines := doc.lineIndex()
-	target, ok := targetAt(file, lines, word, p.Position)
+	file, lines := names.file, doc.lineIndex()
+	target, ok := targetAt(names, lines, word, p.Position)
 	if !ok {
-		if isKeywordLabelAt(file, lines, word, p.Position) {
+		if isKeywordLabelAt(names, lines, word, p.Position) {
 			return nil, &ResponseError{Code: CodeRequestFailed, Message: fmt.Sprintf("cannot rename %q here: it is a keyword argument of a call that does not resolve to a function of this file declaring that parameter", word)}
 		}
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: fmt.Sprintf("cannot rename %q: the cursor is not on a variable, function or parameter of this file", word)}
@@ -129,17 +129,17 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 	if target.scope == nil {
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: fmt.Sprintf("cannot rename %q: it is not defined in this file (a builtin, predeclared or undefined name)", word)}
 	}
-	foreign, factories, scan := s.bazelRuleBindings(file, path)
+	foreign, factories, scan := s.bazelRuleBindings(names, path)
 	privateImpl := false
 	if def, ok := target.scope.(*build.DefStmt); ok {
 		privateImpl = privateRuleImplementation(file, def, scan, factories)
 	}
 	exported := externallyRelevantBinding(file, target)
-	escapesNested, escapedExport := escapingNestedOrLambda(file, target)
+	escapesNested, escapedExport := escapingNestedOrLambda(names, target)
 	if exported == "" {
 		exported = escapedExport
 	}
-	if (exported != "" && !privateImpl && !s.macroWorkspaceSafe(ctx, path, file, target, doc)) || escapesNested {
+	if (exported != "" && !privateImpl && !s.macroWorkspaceSafe(ctx, path, names, target, doc)) || escapesNested {
 		var importers []string
 		if exported != "" {
 			importers = s.knownRenameImporters(ctx, path, exported)
@@ -155,7 +155,7 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 		}
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: message}
 	}
-	edits, err := renameEditsWithForeign(lines, file, target, p.NewName, foreign)
+	edits, err := renameEditsWithForeign(lines, names, target, p.NewName, foreign)
 	if err != nil {
 		return nil, &ResponseError{Code: CodeRequestFailed, Message: err.Error()}
 	}
@@ -173,7 +173,7 @@ func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any,
 // bazelRuleBindings recognizes only unshadowed Bazel rule declarations with
 // explicit keyword arguments. Unknown factories and initializer callbacks
 // may return or invoke file-local functions and remain unresolved.
-func (s *Server) bazelRuleBindings(file *build.File, path string) (map[build.Expr]bool, map[*build.CallExpr]bool, *lexicalScan) {
+func (s *Server) bazelRuleBindings(names *fileNames, path string) (map[build.Expr]bool, map[*build.CallExpr]bool, *lexicalScan) {
 	c := classify(s.classifier, path)
 	p, ok := s.builtins.(builtins.EnvironmentProvider)
 	if !ok || c.Dialect != "bazel" || c.FileKind != filekind.KindBzl {
@@ -187,7 +187,7 @@ func (s *Server) bazelRuleBindings(file *build.File, path string) (map[build.Exp
 	if !ok || !slices.Contains(env.Names, "rule") {
 		return nil, nil, nil
 	}
-	scan := scanLexical(file, func(string) bool { return true })
+	file, scan := names.file, names.all
 	occ := make(map[build.Expr]lexicalOccurrence, len(scan.occs))
 	for _, o := range scan.occs {
 		occ[o.node] = o
@@ -312,7 +312,8 @@ func isTopLevelDef(file *build.File, def *build.DefStmt) bool {
 // parameter is renamed. A nested def that is only called directly, or an
 // immediately called lambda, does not escape. When a lambda is assigned to a
 // top-level public name, exportedName is that name for importer hints.
-func escapingNestedOrLambda(file *build.File, target symbolTarget) (escapes bool, exportedName string) {
+func escapingNestedOrLambda(names *fileNames, target symbolTarget) (escapes bool, exportedName string) {
+	file := names.file
 	fn, ok := target.scope.(build.Expr)
 	if !ok || !namedParam(fn, target.name) {
 		return false, ""
@@ -355,15 +356,9 @@ func escapingNestedOrLambda(file *build.File, target symbolTarget) (escapes bool
 		if isTopLevelDef(file, fn) {
 			return false, ""
 		}
-		callees := map[build.Expr]bool{}
-		treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
-			if call, ok := expr.(*build.CallExpr); ok {
-				callees[unwrapParens(call.X)] = true
-			}
-		})
-		scan := scanLexical(file, func(name string) bool { return name == fn.Name })
+		scan := names.scan(fn.Name)
 		for _, o := range scan.occs {
-			if o.name == fn.Name && !callees[o.node] && o.node != fn && scan.binds[scan.resolve(o)][fn.Name] == fn {
+			if o.name == fn.Name && !names.callees[o.node] && o.node != fn && scan.binds[scan.resolve(o)][fn.Name] == fn {
 				return true, ""
 			}
 		}
@@ -579,6 +574,11 @@ func lexicalBindings(file *build.File, names ...string) (map[any]map[string]buil
 // names accepted by want.
 func scanLexical(file *build.File, want func(string) bool) *lexicalScan {
 	_, skip := classifyIdents(file)
+	return scanIdents(file, skip, want)
+}
+
+// scanIdents is scanLexical for a caller that has the identifiers to skip.
+func scanIdents(file *build.File, skip map[*build.Ident]bool, want func(string) bool) *lexicalScan {
 	withDefault := parameterDefaults(file)
 
 	isScope := func(e build.Expr) bool {
@@ -601,16 +601,23 @@ func scanLexical(file *build.File, want func(string) bool) *lexicalScan {
 	// useChain returns scopes innermost first. The path contains ancestors followed
 	// by the node itself. A parameter default and the first iterable of a
 	// comprehension are evaluated in the scope enclosing the def, lambda or
-	// comprehension, so that scope is left out of their chain.
+	// comprehension, so that scope is left out of their chain. The scopes around a
+	// scope never change, so all names in one scope share its chain.
+	chains := map[any][]any{}
 	useChain := func(path []build.Expr) []any {
-		out := []any{}
+		var out []any
 		for i := len(path) - 2; i >= 0; i-- {
 			if !isScope(path[i]) || evaluatedOutside(path, i, withDefault) {
 				continue
 			}
+			if chain := chains[path[i]]; chain != nil && len(out) == 0 {
+				return chain
+			}
 			out = append(out, path[i])
 		}
-		return append(out, file)
+		out = append(out, file)
+		chains[out[0]] = out
+		return out
 	}
 
 	scan := &lexicalScan{binds: map[any]map[string]build.Expr{}, counts: map[any]map[string]int{}}
@@ -649,9 +656,11 @@ func scanLexical(file *build.File, want func(string) bool) *lexicalScan {
 		}
 	}
 
-	note := func(name string, stack []build.Expr, node build.Expr) {
+	var path []build.Expr // reused, because useChain does not keep it
+	note := func(name string, stack []build.Expr, node ...build.Expr) {
 		if want(name) {
-			scan.occs = append(scan.occs, lexicalOccurrence{name, node, useChain(append(stack[:len(stack):len(stack)], node))})
+			path = append(append(path[:0], stack...), node...)
+			scan.occs = append(scan.occs, lexicalOccurrence{name, node[len(node)-1], useChain(path)})
 		}
 	}
 
@@ -669,7 +678,7 @@ func scanLexical(file *build.File, want func(string) bool) *lexicalScan {
 		case *build.TypedIdent:
 			// Walk does not descend into an annotated name.
 			id := e.GetIdent()
-			note(id.Name, append(stack[:len(stack):len(stack)], e), id)
+			note(id.Name, stack, e, id)
 			if isDeclaration(e, parent) {
 				bindPattern(outer, id)
 			}

@@ -16,7 +16,7 @@ import (
 // rename edits them. Other keyword labels, attribute names and same-named
 // variables of other scopes are not references and are excluded.
 func collectBindingRefs(content string, file *build.File, target symbolTarget) []identRef {
-	return collectBindingRefsWithLines(file, target, newLineIndex(content))
+	return collectBindingRefsWithLines(indexNames(file), target, newLineIndex(content))
 }
 
 // checkLinear fails when work on one large input costs much more than the same

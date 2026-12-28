@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/starlark-cst-go/ast"
-	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -44,19 +43,20 @@ func (s *Server) loadSymbolSlotAt(doc *Document, start, cursor int) *loadSymbolS
 		}
 		text = text[:end] + quote + text[end:]
 	}
-	src := withoutBOM(text)
-	bom := len(text) - len(src)
-	tree := parser.ParseFile([]byte(src))
-	file, ok := ast.AsFile(tree.Root())
-	if !ok {
+	if text != doc.Content {
+		doc = &Document{URI: doc.URI, Content: text}
+	}
+	parsed := doc.syntaxTree()
+	if !parsed.ok {
 		return nil
 	}
-	for _, load := range file.LoadStatements() {
+	bom := parsed.bom
+	for _, load := range parsed.file.LoadStatements() {
 		span := load.Node().Span()
 		if start-bom < span.Start || start-bom >= span.End {
 			continue
 		}
-		for _, d := range tree.Diagnostics() {
+		for _, d := range parsed.tree.Diagnostics() {
 			if d.Span.Start >= span.Start && d.Span.Start < span.End && d.Code != syntax.CodeLoadMissingCloseParen {
 				return nil
 			}
@@ -78,7 +78,7 @@ func (s *Server) loadSymbolSlotAt(doc *Document, start, cursor int) *loadSymbolS
 			module: path,
 			prefix: text[from:cursor],
 			word:   protocol.Range{Start: lines.position(from), End: lines.position(end)},
-			taken:  otherBindings(hir.New(file, "", s.hostFor(doc.URI)), span, binding),
+			taken:  otherBindings(doc.semanticModel(s.hostFor(doc.URI)), span, binding),
 		}
 		if binding.Token.Kind() == syntax.KindIdentifier {
 			slot.alias = binding.Name

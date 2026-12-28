@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
-	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 	"github.com/bazel-contrib/buildtools/v10/build"
 )
@@ -25,7 +24,7 @@ func (s *Server) handleFoldingRange(ctx context.Context, params json.RawMessage)
 	}
 
 	path := uriToPath(p.TextDocument.Uri)
-	file, err := doc.parse(path, filekind.KindStarlark)
+	file, err := doc.parse(path, classify(s.classifier, path).FileKind)
 	if err != nil {
 		return []protocol.FoldingRange{}, nil
 	}
