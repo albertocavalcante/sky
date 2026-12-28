@@ -158,7 +158,8 @@ Launch from that directory with these arguments.
 The [Sky - Starlark VS Code extension](https://github.com/albertocavalcante/sky/tree/main/editors/code) wires `skydap` automatically:
 
 - **Debug Current File:** Run **Sky - Starlark: Debug Current File** from the Command Palette.
-- **Test CodeLens:** Zero-argument `test_*` functions in `*_test.star` and `test_*.star` files display inline **Run Test** (`skytest`) and **Debug Test** (`skydap` `mode: "test"`) actions.
+- To debug a single test, right-click its gutter icon and choose **Debug Test**. From the keyboard, use **Test: Debug Test at Cursor**. Both actions launch `skydap` in test mode for a `test_*` function without parameters in an open `*_test.star` or `test_*.star` file.
+- To hide the inline actions above tests, set `sky-starlark.test.codeLens` to `false`. The default is `true`. The gutter actions stay available.
 - **Settings:** Configure machine-scoped binary paths with `sky-starlark.debugger.path`, `sky-starlark.test.path`, and `sky-starlark.buck2.path` in user settings.
 
 ### Buck2 Attach

@@ -117,19 +117,23 @@ def test_empty_repo():
 
 1. In `image_test.star`, click the green play button beside line 4. Look for a check mark and `PASS  test_default_tag` in **Test Results**.
 2. In `image.bzl`, click the gutter beside `return` on line 6 to set a breakpoint.
-3. Back in `image_test.star`, choose **Debug Test** above `test_default_tag`. [VS Code pauses on line 6](https://github.com/albertocavalcante/sky#work-in-your-editor).
+3. Back in `image_test.star`, right-click the gutter icon beside line 4 and choose **Debug Test**. [VS Code pauses on line 6](https://github.com/albertocavalcante/sky#work-in-your-editor).
 4. Expand **Variables → Locals**. The test supplied only `repo = "team/api"`, so `tag` took its default value, `"latest"`. Choose **Continue** to finish.
 
 To run the test from the keyboard, put the cursor on line 4 and choose
-**Test: Run Test at Cursor** in the Command Palette. Sky finds tests in
-open test files. Older builds that lack the play button can still run the
-test from **Run Test** above the function. Check the terminal for that result.
+**Test: Run Test at Cursor** or **Test: Debug Test at Cursor** in the
+Command Palette. Sky finds tests in open test files.
+
+Prefer just the gutter icons? Set `sky-starlark.test.codeLens` to `false`.
+The default is `true`, which keeps **Run Test** and **Debug Test** above
+the function when CodeLens is enabled. Older builds may only offer those
+inline actions. Inline **Run Test** shows its result in the terminal.
 
 When you select several tests in the Testing view, Sky starts `skytest`
 once per file. Tests in that file share file-scoped fixtures. Running a
 single test from the gutter still selects just that function.
 
-Try **Debug Test** above `test_empty_repo` with the same breakpoint. The
+Try **Debug Test** on `test_empty_repo` with the same breakpoint. The
 test passes without reaching `return` because `assert.fails` catches the
 error on line 5. Move the breakpoint to that line to see the empty `repo`.
 
@@ -165,7 +169,7 @@ for standalone features and Buck2 limits.
 ## Troubleshooting
 
 - **No test actions?** Check that the workspace is trusted and the language mode is **Sky - Starlark**. Open and save the file as `*_test.star` or `test_*.star` and define `test_*` functions at the top level. The play triangle requires a current source build and `testing.gutterEnabled`. Enable `editor.codeLens` for the inline actions.
-- **Only Run Test appears?** Inline **Debug Test** requires a function with no parameters. Use **Run Test** for tests that need fixtures. File debugging in test mode reports required parameters as failures.
+- **Only Run Test appears?** **Debug Test** beside a test requires a function with no parameters. Use **Run Test** for tests that need fixtures. File debugging in test mode reports required parameters as failures.
 - **A tool won’t start?** Check the [path settings](#configuration) and open **Output → Sky - Starlark**. If `skyls` doesn’t respond within 30 seconds, the extension stops it. After fixing the path, choose **Sky - Starlark: Restart Language Server**.
 
 For language server traces, use **Developer: Set Log Level...** to set

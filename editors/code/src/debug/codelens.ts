@@ -8,9 +8,30 @@ const TEST_BINARY_NAME = "skytest";
 
 /** Registers Run Test / Debug Test CodeLenses and commands for Starlark test files. */
 export function registerTestCodeLens(ctx: ExtensionContext): void {
+  const changed = new vscode.EventEmitter<void>();
+  ctx.registerDisposable(
+    new vscode.Disposable(() => {
+      changed.dispose();
+    })
+  );
+  ctx.registerDisposable(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("sky-starlark.test.codeLens")) {
+        changed.fire();
+      }
+    })
+  );
   const provider: vscode.CodeLensProvider = {
+    onDidChangeCodeLenses: changed.event,
     provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
       if (document.uri.scheme !== "file" || !isStarlarkTestFile(document.uri.fsPath)) {
+        return [];
+      }
+      if (
+        !vscode.workspace
+          .getConfiguration("sky-starlark", document.uri)
+          .get<boolean>("test.codeLens", true)
+      ) {
         return [];
       }
       const tests = documentTests(document);
