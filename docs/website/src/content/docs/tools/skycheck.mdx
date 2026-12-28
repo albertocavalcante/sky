@@ -295,12 +295,36 @@ path: see [Dialect configuration](/sky/reference/configuration/#dialect-configur
 For Tilt, Copybara or a tool of your own, a file can list the names that skycheck
 should know: see [Describe your own dialect](/sky/reference/dialect-files/).
 
+Try [the same file with both dialects](/sky/starlark/implementations/#check-the-same-file-for-two-hosts)
+to see which check catches an f-string.
+
 ### Escapes in Buck2 strings
 
-In all Buck2 files, skycheck accepts the escapes that Buck2 does. An unknown one such as
-`"\d"` keeps its backslash, and `"\x80"` to `"\xff"` and `"\200"` to `"\377"` are the
-characters with these numbers. In Bazel and plain Starlark files they are a
-`parse-error`, and so is `"\400"` everywhere.
+In Buck2 files, skycheck accepts `"\d"` (the backslash stays), `"\x80"`
+through `"\xff"` and `"\200"` through `"\377"`. It reports `"\400"` as a
+`parse-error` in every dialect.
+
+### Octal escapes in Bazel files
+
+Bazel accepts `"\200"` through `"\377"` in `.bzl` files. For example,
+[rules_python](https://github.com/bazel-contrib/rules_python/blob/cc646ab89ef8b8fa3c4fb7a747620d9f4d80ed9f/python/private/pypi/sdist_requirement.bzl#L6-L36)
+uses `"\200"` as part of a table for URL encoding.
+[aspect_bazel_lib](https://github.com/aspect-build/bazel-lib/blob/2befef614904d0ebe5161beb271ac31c83e82fd2/lib/private/strings.bzl#L129-L136)
+maps it to 128.
+
+The [Starlark spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md?plain=1#L401-L405)
+and [starlark-go](https://github.com/google/starlark-go/blob/43101ead1d420771b388e18392e3fede3a16df0f/syntax/quote.go#L148-L162)
+limit octal escapes in ordinary strings to 127.
+[Bazel 9.4 allows up to 255](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/net/starlark/java/syntax/Lexer.java#L373-L395)
+and [applies the ASCII limit to `.scl` files](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/skyframe/BzlCompileFunction.java#L206-L213).
+
+If the Bazel check reports a non-ASCII octal escape in either file,
+check your version before rewriting the table. Run `./sky check --version`
+with the bundle or `skycheck --version` with the standalone tool.
+The pre-release built from `dbc0613` flagged both files with `--dialect=bazel`.
+The [subsequent fix in `47620cb`](https://github.com/albertocavalcante/sky/blob/47620cbcb79baf0a28575ac5f852cbcd0644b2ea/internal/cmd/skycheck/bazelsyntax_test.go#L85-L104)
+allows that range in Bazel `.bzl` files and keeps the limit of 127 in
+`.scl` and plain Starlark files. The Bazel check still rejects `"\d"` and `"\x80"`.
 
 ### Type annotations
 
