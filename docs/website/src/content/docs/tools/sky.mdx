@@ -17,6 +17,7 @@ Run any Sky tool or installed plugin through one command.
 | `sky test` | [skytest](/sky/tools/skytest/) |
 | `sky doc` | [skydoc](/sky/tools/skydoc/) |
 | `sky ls` | [skyls](/sky/lsp/), the language server |
+| `sky dap` | [skydap](/sky/tools/skydap/), the Starlark DAP debugger |
 | `sky cov` | [skycov](/sky/tools/skycov/) |
 | `sky ci` | [sky-ci](/sky/tools/sky-ci/) |
 | `sky plugin` | [Plugin management](/sky/plugins/) |
@@ -39,6 +40,7 @@ sky query 'defs(//...)'
 sky repl
 sky cov -format=text coverage.json
 sky ls
+sky dap --version
 
 sky plugin search formatter
 sky plugin install my-plugin
