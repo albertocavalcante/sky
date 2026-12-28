@@ -73,14 +73,16 @@ type View struct {
 
 // New inspects only the stream receiving the report.
 func New(w io.Writer, color string, links bool) View {
-	v := View{Width: 80, Color: color == "always"}
+	auto := color == "auto" && os.Getenv("NO_COLOR") == ""
+	force := os.Getenv("FORCE_COLOR")
+	v := View{Width: 80, Color: color == "always" || auto && force != "" && force != "0"}
 	if f, ok := w.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 		if cols, _, err := term.GetSize(int(f.Fd())); err == nil && cols > 0 {
 			v.Width = cols
 		}
 		if os.Getenv("TERM") != "dumb" {
 			v.Links = links
-			v.Color = v.Color || color == "auto" && os.Getenv("NO_COLOR") == ""
+			v.Color = v.Color || auto
 		}
 	}
 	return v
@@ -223,4 +225,20 @@ func (v View) row(src Source, s Span, digits int, color, mark, label string) (st
 		marker += " " + Plain(label)
 	}
 	return fmt.Sprintf("%*d | %s\n%*s | %s%s\n", digits, s.Line, text, digits, "", strings.Repeat(" ", left), v.paint(color, marker)), true
+}
+
+// Messages strips control sequences from rich-mode status and error messages,
+// including paths and dialect warnings. Preserve the final newline of a record.
+type Messages struct{ Out io.Writer }
+
+func (m Messages) Write(p []byte) (int, error) {
+	text, newline := strings.CutSuffix(string(p), "\n")
+	text = Plain(text)
+	if newline {
+		text += "\n"
+	}
+	if _, err := io.WriteString(m.Out, text); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }

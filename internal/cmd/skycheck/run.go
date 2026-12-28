@@ -97,6 +97,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(w)
 		cli.Writeln(w, "Examples:")
 		cli.Writeln(w, "  skycheck file.star              # Check a file")
+		cli.Writeln(w, "  skycheck --format=rich file.star # Show source ranges")
 		cli.Writeln(w, "  skycheck src/                   # Check a directory")
 		cli.Writeln(w, "  skycheck --json file.star       # JSON diagnostics")
 		cli.Writeln(w, "  skycheck --format=sarif src/    # SARIF diagnostics")
@@ -139,6 +140,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if versionFlag {
 		cli.Writef(stdout, "skycheck %s\n", version.String())
 		return exitOK
+	}
+	if formatFlag == "rich" {
+		stderr = diagnostic.Messages{Out: stderr}
 	}
 	if err := richOptions.Validate(); err != nil {
 		cli.Writef(stderr, "skycheck: %v\n", err)
@@ -189,14 +193,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	excerpts := map[string]diagnostic.Source{}
 	result := checker.Result{}
 	var failures []inputFailure
-	inputMessage := func(err error) string {
-		if formatFlag == "rich" {
-			return diagnostic.Plain(err.Error())
-		}
-		return err.Error()
-	}
 	failed := func(err error) int {
-		cli.Writef(stderr, "skycheck: %s\n", inputMessage(err))
+		cli.Writef(stderr, "skycheck: %v\n", err)
 		return exitError
 	}
 
@@ -245,7 +243,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			if err != nil {
 				failures = appendInputFailures(failures, match, err)
 				if formatFlag != "sarif" {
-					cli.Writef(stderr, "skycheck: %s\n", inputMessage(err))
+					cli.Writef(stderr, "skycheck: %v\n", err)
 				}
 			}
 			for _, file := range expanded {
@@ -301,7 +299,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			err = fmt.Errorf("%s: %w", path, err)
 			failures = append(failures, inputFailure{path, err.Error()})
 			if formatFlag != "sarif" {
-				cli.Writef(stderr, "skycheck: %s\n", inputMessage(err))
+				cli.Writef(stderr, "skycheck: %v\n", err)
 			}
 			continue
 		}

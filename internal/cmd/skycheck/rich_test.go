@@ -59,3 +59,21 @@ func TestRichCheck(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+func TestRichDialectWarning(t *testing.T) {
+	if os.PathSeparator != '/' {
+		t.Skip("requires control characters in filenames")
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv("SKY_CONFIG", "")
+	for path, contents := range map[string]string{"d\x1b[31m.pyi": "dialect(name = \"d\", files = [\"MODULE.bazel\"])\nclass Env: ...", "a.star": "x = 1\n"} {
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, stderr bytes.Buffer
+	RunWithIO(t.Context(), []string{"--format=rich", "--dialect=./d\x1b[31m.pyi", "a.star"}, nil, &out, &stderr)
+	if !strings.Contains(stderr.String(), "warning:") || strings.ContainsAny(stderr.String(), "\x1b\r") {
+		t.Fatalf("unsafe or missing dialect warning: %q", stderr.String())
+	}
+}

@@ -89,3 +89,25 @@ func TestSafeLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestColorPrecedence(t *testing.T) {
+	var out bytes.Buffer
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("FORCE_COLOR", "1")
+	opts := Options{Color: "auto"}
+	if !opts.View(&out).Color {
+		t.Fatal("FORCE_COLOR ignored")
+	}
+	t.Setenv("NO_COLOR", "1")
+	if opts.View(&out).Color {
+		t.Fatal("NO_COLOR ignored")
+	}
+	opts.Color = "always"
+	if !opts.View(&out).Color {
+		t.Fatal("explicit color ignored")
+	}
+	opts.NoColor = true
+	if opts.View(&out).Color {
+		t.Fatal("--no-color ignored")
+	}
+}

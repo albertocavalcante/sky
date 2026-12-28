@@ -63,6 +63,8 @@ location. Use JSON for exact coordinates and full paths.
 Color follows the output terminal by default. A nonempty `NO_COLOR`,
 `TERM=dumb` or a pipe disables automatic color. Use `--color=never` for
 plain excerpts or `--color=always` to preserve colors through a pager.
+`FORCE_COLOR=1` also requests color unless `NO_COLOR` is nonempty.
+`--no-color` overrides all color settings.
 `--hyperlinks` opts into local file links on supported terminals.
 These options leave text, JSON and SARIF unchanged.
 
