@@ -23,6 +23,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **Markdown** in skydoc output, editor hovers and the documentation now
   labels Starlark examples as Starlark so readers get the right highlighting.
 
+- **Run Test** in the VS Code extension runs the selected Starlark test with
+  `skytest` again.
+
 ### Changed
 
 - **Completion** suggests fields of the selected struct after a literal
