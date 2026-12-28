@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -35,6 +36,12 @@ type Diagnostic struct {
 	// End is the end position (if known), otherwise equals Pos.
 	End syntax.Position
 
+	// Related identifies the original location of a repeated key, if known.
+	Related *RelatedLocation
+
+	// Suggestion is a review-only replacement, if known.
+	Suggestion *Suggestion
+
 	// Severity indicates the severity of the issue.
 	Severity Severity
 
@@ -43,6 +50,24 @@ type Diagnostic struct {
 
 	// Message is a human-readable description of the issue.
 	Message string
+}
+
+// RelatedLocation is an exclusive source range with a human-readable label.
+type RelatedLocation struct {
+	Pos, End syntax.Position
+	Label    string
+}
+
+// Suggestion describes a possible replacement that requires review.
+type Suggestion struct {
+	Expected, Replacement, Applicability string
+}
+
+// ValidRange reports whether the coordinates form a nonempty range in one file.
+// Coordinates are 1-based Unicode code points; the end is exclusive.
+func ValidRange(pos, end syntax.Position) bool {
+	return pos.Filename() == end.Filename() && pos.Line > 0 && pos.Col > 0 &&
+		end.Line > 0 && end.Col > 0 && (end.Line > pos.Line || end.Line == pos.Line && end.Col > pos.Col)
 }
 
 // Severity indicates the severity of a diagnostic.
@@ -232,6 +257,17 @@ func (c *Checker) staticBugSeverity(f *syntax.File) Severity {
 
 // CheckFile checks a single file and returns diagnostics.
 func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnostic, checkErr error) {
+	// Diagnostics are in source order. Advance one cursor over the exact input
+	// after BOM adjustment, even when a file contains many suggestions.
+	defer func() {
+		cursor := sourceCursor{rest: src, line: 1, col: 1}
+		for i := range diagnostics {
+			d := &diagnostics[i]
+			if d.Suggestion != nil && !cursor.matches(d.Pos, d.End, d.Suggestion.Expected) {
+				d.Suggestion = nil
+			}
+		}
+	}()
 	parsed := source.WithoutBOM(src)
 	if len(parsed) != len(src) {
 		// Positions are rune columns. The stripped BOM occupies one rune in
@@ -243,6 +279,14 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 				}
 				if diagnostics[i].End.Line == 1 && diagnostics[i].End.Col > 0 {
 					diagnostics[i].End.Col++
+				}
+				if r := diagnostics[i].Related; r != nil {
+					if r.Pos.Line == 1 && r.Pos.Col > 0 {
+						r.Pos.Col++
+					}
+					if r.End.Line == 1 && r.End.Col > 0 {
+						r.End.Col++
+					}
 				}
 			}
 		}()
@@ -275,6 +319,31 @@ func (c *Checker) CheckFile(filename string, src []byte) (diagnostics []Diagnost
 
 	diagnostics, err = c.checkParsedFile(f)
 	return dropSilenced(diagnostics, filename, parsed), err
+}
+
+type sourceCursor struct {
+	rest      []byte
+	line, col int32
+}
+
+func (c *sourceCursor) matches(pos, end syntax.Position, expected string) bool {
+	if !ValidRange(pos, end) || pos.Line != end.Line || int(end.Col-pos.Col) != utf8.RuneCountInString(expected) {
+		return false
+	}
+	for len(c.rest) > 0 && (c.line < pos.Line || c.line == pos.Line && c.col < pos.Col) {
+		r, n := utf8.DecodeRune(c.rest)
+		c.rest = c.rest[n:]
+		if r == '\r' || r == '\n' {
+			if r == '\r' && len(c.rest) > 0 && c.rest[0] == '\n' {
+				c.rest = c.rest[1:]
+			}
+			c.line++
+			c.col = 1
+		} else {
+			c.col++
+		}
+	}
+	return c.line == pos.Line && c.col == pos.Col && len(c.rest) >= len(expected) && string(c.rest[:len(expected)]) == expected
 }
 
 // withTab adds the finding for the first tab, at an offset in src.
@@ -375,6 +444,7 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 			ignored := c.ignoredNames(annotated.Types)
 			var hints hints
 			var candidates []string // computed once, on the first unbound name
+			var binders map[string]string
 			for _, e := range errList {
 				if rejectedLoads[e.Pos] {
 					continue // the enclosing statement is already reported
@@ -397,11 +467,14 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 					d.Code = "undefined"
 					d.End = u.end
 					if candidates == nil {
-						candidates = c.knownNames(f)
+						candidates, binders = c.knownNames(f)
 					}
 					d.Message = "undefined: " + u.name
 					if hint := hints.nearest(u.name, candidates, resolverHint(e.Msg, u.name)); hint != "" {
 						d.Message += " (did you mean " + hint + "?)"
+						if replacement, ok := binders[hint]; ok {
+							d.Suggestion = &Suggestion{Expected: u.name, Replacement: replacement, Applicability: "review"}
+						}
 					}
 					if c.mayBeHostName(u) {
 						d.Severity = SeverityWarning
@@ -618,23 +691,29 @@ func (c *Checker) mayBeHostName(u unboundUse) bool {
 
 // knownNames returns the sorted names a misspelt name may have meant: the
 // predeclared and universal names and the file's globals.
-func (c *Checker) knownNames(f *syntax.File) []string {
+func (c *Checker) knownNames(f *syntax.File) ([]string, map[string]string) {
 	seen := make(map[string]bool, len(c.opts.Predeclared)+len(c.opts.Universal))
+	binders := make(map[string]string)
 	for name := range c.opts.Predeclared {
 		seen[name] = true
+		binders[name] = name
 	}
 	for name := range c.opts.Universal {
 		seen[name] = true
+		binders[name] = name
 	}
 	syntax.Walk(f, func(n syntax.Node) bool {
 		if id, ok := n.(*syntax.Ident); ok {
-			if b, ok := id.Binding.(*resolve.Binding); ok && b.Scope == resolve.Global {
-				seen[id.Name] = true
+			if b, ok := id.Binding.(*resolve.Binding); ok && b.Scope != resolve.Undefined {
+				binders[id.Name] = id.Name
+				if b.Scope == resolve.Global {
+					seen[id.Name] = true
+				}
 			}
 		}
 		return true
 	})
-	return slices.Sorted(maps.Keys(seen))
+	return slices.Sorted(maps.Keys(seen)), binders
 }
 
 // resolverHint returns the resolver's own suggestion, which knows the local names in

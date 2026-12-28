@@ -473,12 +473,31 @@ type jsonOutput struct {
 }
 
 type jsonDiagnostic struct {
-	File     string `json:"file"`
-	Line     int    `json:"line"`
-	Column   int    `json:"column"`
-	Severity string `json:"severity"`
-	Code     string `json:"code"`
-	Message  string `json:"message"`
+	File        string           `json:"file"`
+	Line        int              `json:"line"`
+	Column      int              `json:"column"`
+	Severity    string           `json:"severity"`
+	Code        string           `json:"code"`
+	Message     string           `json:"message"`
+	EndLine     int              `json:"end_line,omitempty"`
+	EndColumn   int              `json:"end_column,omitempty"`
+	Related     []jsonRelated    `json:"related,omitempty"`
+	Suggestions []jsonSuggestion `json:"suggestions,omitempty"`
+}
+
+type jsonRelated struct {
+	File      string `json:"file"`
+	Line      int    `json:"line"`
+	Column    int    `json:"column"`
+	EndLine   int    `json:"end_line"`
+	EndColumn int    `json:"end_column"`
+	Label     string `json:"label"`
+}
+
+type jsonSuggestion struct {
+	Expected      string `json:"expected"`
+	Replacement   string `json:"replacement"`
+	Applicability string `json:"applicability"`
 }
 
 func outputJSON(w io.Writer, result checker.Result, dialects []classifier.FileDialect, failures []inputFailure) int {
@@ -493,14 +512,24 @@ func outputJSON(w io.Writer, result checker.Result, dialects []classifier.FileDi
 	}
 
 	for _, d := range result.Diagnostics {
-		out.Diagnostics = append(out.Diagnostics, jsonDiagnostic{
+		item := jsonDiagnostic{
 			File:     d.Pos.Filename(),
 			Line:     int(d.Pos.Line),
 			Column:   int(d.Pos.Col),
 			Severity: strings.ToLower(d.Severity.String()),
 			Code:     d.Code,
 			Message:  d.Message,
-		})
+		}
+		if checker.ValidRange(d.Pos, d.End) {
+			item.EndLine, item.EndColumn = int(d.End.Line), int(d.End.Col)
+			if d.Suggestion != nil && d.Suggestion.Expected != "" && d.Suggestion.Replacement != "" && d.Suggestion.Applicability == "review" {
+				item.Suggestions = []jsonSuggestion{{Expected: d.Suggestion.Expected, Replacement: d.Suggestion.Replacement, Applicability: d.Suggestion.Applicability}}
+			}
+		}
+		if r := d.Related; r != nil && checker.ValidRange(r.Pos, r.End) {
+			item.Related = []jsonRelated{{File: r.Pos.Filename(), Line: int(r.Pos.Line), Column: int(r.Pos.Col), EndLine: int(r.End.Line), EndColumn: int(r.End.Col), Label: r.Label}}
+		}
+		out.Diagnostics = append(out.Diagnostics, item)
 	}
 
 	enc := json.NewEncoder(w)

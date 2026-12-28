@@ -36,7 +36,7 @@ func (c *Checker) duplicateDictKeys(f *syntax.File) []Diagnostic {
 		if !ok || len(dict.List) < 2 {
 			return true
 		}
-		seen := make(map[string]syntax.Position, len(dict.List))
+		seen := make(map[string]RelatedLocation, len(dict.List))
 		for _, item := range dict.List {
 			entry, ok := item.(*syntax.DictEntry)
 			if !ok {
@@ -51,13 +51,14 @@ func (c *Checker) duplicateDictKeys(f *syntax.File) []Diagnostic {
 				diagnostics = append(diagnostics, Diagnostic{
 					Pos:      start,
 					End:      end,
+					Related:  &first,
 					Severity: severity,
 					Code:     "duplicate-dict-key",
-					Message:  fmt.Sprintf("duplicate dict key %s (first seen at %d:%d)", display, first.Line, first.Col),
+					Message:  fmt.Sprintf("duplicate dict key %s (first seen at %d:%d)", display, first.Pos.Line, first.Pos.Col),
 				})
 				continue
 			}
-			seen[canon] = start
+			seen[canon] = RelatedLocation{Pos: start, End: end, Label: "first key"}
 		}
 		return true
 	})

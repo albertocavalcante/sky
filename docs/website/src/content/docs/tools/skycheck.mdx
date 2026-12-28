@@ -423,6 +423,15 @@ The text format shows:
 
 ### JSON Output
 
+For a known range, `end_line` and `end_column` point just past the finding.
+Lines start at 1. Columns count Unicode code points starting at 1.
+
+A duplicate dictionary key can include a `related` array with the first key's
+labeled range. Spelling suggestions include `expected`, `replacement` and
+`"applicability": "review"` in the `suggestions` array. Check the current text
+against `expected` and review the replacement before editing. Unknown ranges
+and absent suggestions are omitted.
+
 ```bash
 $ skycheck --json lib.star
 ```

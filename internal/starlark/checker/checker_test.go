@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
 )
 
 func TestChecker_UndefinedName(t *testing.T) {
@@ -303,6 +304,56 @@ func BenchmarkCheckerManyUnknownNames(b *testing.B) {
 					b.Fatalf("got %d undefined names, want %d", misses, count)
 				}
 			})
+		}
+	}
+}
+
+func TestStructuredSuggestionUsesOriginalRuneRange(t *testing.T) {
+	src := "\ufeffdef greet(name):\n    return \"é\" + nam\n"
+	diags, err := New(DefaultOptions()).CheckFile("test.star", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range diags {
+		if d.Code != "undefined" {
+			continue
+		}
+		if d.Pos.Line != 2 || d.Pos.Col != 18 || d.End.Col != 21 {
+			t.Fatalf("range = %v-%v", d.Pos, d.End)
+		}
+		if d.Suggestion == nil || d.Suggestion.Expected != "nam" || d.Suggestion.Replacement != "name" || d.Suggestion.Applicability != "review" {
+			t.Fatalf("suggestion = %+v", d.Suggestion)
+		}
+		return
+	}
+	t.Fatalf("missing undefined diagnostic: %+v", diags)
+}
+
+func TestSourceRangeRejectsMissingOrStalePositions(t *testing.T) {
+	sourceMatches := func(src []byte, start, end syntax.Position, expected string) bool {
+		c := sourceCursor{rest: src, line: 1, col: 1}
+		return c.matches(start, end, expected)
+	}
+	file := "test.star"
+	other := "other.star"
+	src := []byte("é nam")
+	start := syntax.MakePosition(&file, 1, 3)
+	for _, end := range []syntax.Position{
+		start,
+		syntax.MakePosition(&file, 1, 99),
+		syntax.MakePosition(&file, 2, 1),
+		syntax.MakePosition(&other, 1, 4),
+	} {
+		if sourceMatches(src, start, end, "nam") {
+			t.Errorf("invalid range %v-%v matched", start, end)
+		}
+	}
+	if !sourceMatches(src, start, syntax.MakePosition(&file, 1, 6), "nam") {
+		t.Error("valid rune range did not match")
+	}
+	for _, newline := range []string{"\r", "\r\n", "\n"} {
+		if !sourceMatches([]byte("first"+newline+"é nam"), syntax.MakePosition(&file, 2, 3), syntax.MakePosition(&file, 2, 6), "nam") {
+			t.Errorf("line ending %q did not match", newline)
 		}
 	}
 }
