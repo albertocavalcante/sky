@@ -44,9 +44,10 @@ type Checker struct {
 }
 
 type repoState struct {
-	root    string
-	ignores []string
-	mod     *moduleInfo
+	root             string
+	ignores          []string
+	mod              *moduleInfo
+	inDevExcludedDir bool
 }
 
 // New creates a new workspace Checker.
@@ -190,6 +191,17 @@ func parseBazelStarlark(filename string, src []byte) (*syntax.File, error) {
 	return af.File, nil
 }
 
+// hasRepoRootMarker reports whether dir contains a Bazel repository root
+// marker file (MODULE.bazel, WORKSPACE.bazel, or WORKSPACE).
+func (c *Checker) hasRepoRootMarker(dir string) bool {
+	for _, marker := range repoRootMarkers {
+		if c.fileExists(filepath.Join(dir, marker)) {
+			return true
+		}
+	}
+	return false
+}
+
 // findRepoRoot locates the nearest directory at or above absFile that contains
 // MODULE.bazel, WORKSPACE.bazel, or WORKSPACE. Returns "" if none is found.
 func (c *Checker) findRepoRoot(absFile string) string {
@@ -197,14 +209,40 @@ func (c *Checker) findRepoRoot(absFile string) string {
 		return ""
 	}
 	for dir := filepath.Dir(absFile); ; dir = filepath.Dir(dir) {
-		for _, marker := range repoRootMarkers {
-			if c.fileExists(filepath.Join(dir, marker)) {
-				return dir
-			}
+		if c.hasRepoRootMarker(dir) {
+			return dir
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
 			return ""
+		}
+	}
+}
+
+// isNestedInDevExcludedDir reports whether repoRoot is a nested sub-workspace
+// inside an enclosing Bazel workspace under a dev-excluded directory (such as
+// e2e/ or examples/).
+func (c *Checker) isNestedInDevExcludedDir(repoRoot string) bool {
+	cleanRoot := filepath.Clean(repoRoot)
+	if !filepath.IsAbs(cleanRoot) {
+		return false
+	}
+	for dir := filepath.Dir(cleanRoot); ; dir = filepath.Dir(dir) {
+		if dir == cleanRoot {
+			return false
+		}
+		if c.hasRepoRootMarker(dir) {
+			if rel, ok := relSlash(dir, cleanRoot); ok && rel != "" {
+				for part := range strings.SplitSeq(rel, "/") {
+					if devExcludedDirs[part] {
+						return true
+					}
+				}
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
 		}
 	}
 }
@@ -220,10 +258,12 @@ func (c *Checker) getRepoState(repoRoot string) *repoState {
 
 	ignores := c.loadBazelIgnore(repoRoot)
 	mod := c.loadModuleInfo(repoRoot)
+	inDevExcluded := c.isNestedInDevExcludedDir(repoRoot)
 	st := &repoState{
-		root:    repoRoot,
-		ignores: ignores,
-		mod:     mod,
+		root:             repoRoot,
+		ignores:          ignores,
+		mod:              mod,
+		inDevExcludedDir: inDevExcluded,
 	}
 
 	c.mu.Lock()

@@ -394,7 +394,7 @@ load("@rules_inc//:defs.bzl", "e")
 func TestC1_BzlmodDevDepLeak(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
-		"MODULE.bazel": `module(name = "demo")
+		"MODULE.bazel": `module(name = "my_rules")
 
 bazel_dep(name = "dev_only_dep", version = "1.0.0", dev_dependency = True)
 bazel_dep(name = "dual_dep", version = "1.0.0", dev_dependency = True)
@@ -412,43 +412,68 @@ use_repo(dev_ext2, "prod_and_dev_repo")
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 http_archive(name = "dev_http", dev_dependency = True, urls = ["https://example.com/a.tar.gz"])
 `,
-		// Non-dev files: MUST flag dev-only repos, must NOT flag dual/prod repos.
-		"pkg/BUILD.bazel": `load("@dev_only_dep//:defs.bzl", "a")
+		// Non-dev .bzl/.scl files in a named module: MUST flag dev-only repos,
+		// must NOT flag dual/prod repos.
+		"pkg/defs.bzl": `load("@dev_only_dep//:defs.bzl", "a")
 load("@dev_ext_repo//:defs.bzl", "b")
 load("@dev_alias//:defs.bzl", "c")
 load("@dev_http//:defs.bzl", "d")
 load("@dual_dep//:defs.bzl", "e")
 load("@prod_and_dev_repo//:defs.bzl", "f")
 `,
-		"pkg/lib.bzl": "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
 		"pkg/cfg.scl": "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
 
+		// BUILD / BUILD.bazel files routinely load dev tools in Bzlmod: MUST NOT flag.
+		"BUILD.bazel":     "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/BUILD.bazel": "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/BUILD":       "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+
 		// Excluded paths and filenames (strict FP guardrails): MUST NOT flag!
-		"tests/BUILD.bazel":           "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"test/BUILD.bazel":            "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"testing/BUILD.bazel":         "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"examples/demo/BUILD.bazel":   "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"example/BUILD.bazel":         "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"e2e/smoke/BUILD.bazel":       "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"benchmarks/BUILD.bazel":      "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"docs/BUILD.bazel":            "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"tools/lint/BUILD.bazel":      "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"hack/BUILD.bazel":            "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"scripts/BUILD.bazel":         "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"pkg/testdata/BUILD.bazel":    "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
-		"third_party/foo/BUILD.bazel": "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"tests/lib.bzl":               "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"test/lib.bzl":                "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"testing/lib.bzl":             "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"integration_test/lib.bzl":    "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"integration_tests/lib.bzl":   "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"javatests/lib.bzl":           "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"examples/demo/lib.bzl":       "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"example/lib.bzl":             "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"e2e/smoke/lib.bzl":           "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"benchmarks/lib.bzl":          "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"benchmarking/lib.bzl":        "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"docs/lib.bzl":                "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"doc/lib.bzl":                 "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"docgen/lib.bzl":              "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"tools/lint/lib.bzl":          "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"hack/lib.bzl":                "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"scripts/lib.bzl":             "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"dev/lib.bzl":                 "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"hooks/lib.bzl":               "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"ci/lib.bzl":                  "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/testdata/lib.bzl":        "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"third_party/foo/lib.bzl":     "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
 		"pkg/foo_test.bzl":            "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
 		"pkg/foo_test.scl":            "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
 		"pkg/foo_tests.bzl":           "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/foo_test_suite.bzl":      "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/foo_dev.bzl":             "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/foo_dev_deps.bzl":        "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/foo_dev_setup.bzl":       "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/internal_dev_deps.bzl":   "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/non_module_dev_deps.bzl": "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/deps.bzl":                "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/repositories.bzl":        "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/repositories_extra.bzl":  "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/stardoc_helpers.bzl":     "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
+		"pkg/docgen_rules.bzl":        "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
 		"WORKSPACE.bazel":             "load(\"@dev_only_dep//:defs.bzl\", \"a\")\n",
 	})
 
 	c := New(Options{})
 
-	diags := checkOne(t, c, root, "pkg/BUILD.bazel")
+	diags := checkOne(t, c, root, "pkg/defs.bzl")
 	want := []string{CodeBzlmodDevDepLeak, CodeBzlmodDevDepLeak, CodeBzlmodDevDepLeak, CodeBzlmodDevDepLeak}
 	if got := codesOf(diags); !slices.Equal(got, want) {
-		t.Fatalf("pkg/BUILD.bazel: codes = %v, want %v (diags: %+v)", got, want, diags)
+		t.Fatalf("pkg/defs.bzl: codes = %v, want %v (diags: %+v)", got, want, diags)
 	}
 	for _, d := range diags {
 		if d.Severity != checker.SeverityWarning {
@@ -456,29 +481,50 @@ load("@prod_and_dev_repo//:defs.bzl", "f")
 		}
 	}
 
-	for _, flagged := range []string{"pkg/lib.bzl", "pkg/cfg.scl"} {
-		if got := codesOf(checkOne(t, c, root, flagged)); !slices.Equal(got, []string{CodeBzlmodDevDepLeak}) {
-			t.Errorf("%s: codes = %v, want [%s]", flagged, got, CodeBzlmodDevDepLeak)
-		}
+	if got := codesOf(checkOne(t, c, root, "pkg/cfg.scl")); !slices.Equal(got, []string{CodeBzlmodDevDepLeak}) {
+		t.Errorf("pkg/cfg.scl: codes = %v, want [%s]", got, CodeBzlmodDevDepLeak)
 	}
 
 	excluded := []string{
-		"tests/BUILD.bazel",
-		"test/BUILD.bazel",
-		"testing/BUILD.bazel",
-		"examples/demo/BUILD.bazel",
-		"example/BUILD.bazel",
-		"e2e/smoke/BUILD.bazel",
-		"benchmarks/BUILD.bazel",
-		"docs/BUILD.bazel",
-		"tools/lint/BUILD.bazel",
-		"hack/BUILD.bazel",
-		"scripts/BUILD.bazel",
-		"pkg/testdata/BUILD.bazel",
-		"third_party/foo/BUILD.bazel",
+		"BUILD.bazel",
+		"pkg/BUILD.bazel",
+		"pkg/BUILD",
+		"tests/lib.bzl",
+		"test/lib.bzl",
+		"testing/lib.bzl",
+		"integration_test/lib.bzl",
+		"integration_tests/lib.bzl",
+		"javatests/lib.bzl",
+		"examples/demo/lib.bzl",
+		"example/lib.bzl",
+		"e2e/smoke/lib.bzl",
+		"benchmarks/lib.bzl",
+		"benchmarking/lib.bzl",
+		"docs/lib.bzl",
+		"doc/lib.bzl",
+		"docgen/lib.bzl",
+		"tools/lint/lib.bzl",
+		"hack/lib.bzl",
+		"scripts/lib.bzl",
+		"dev/lib.bzl",
+		"hooks/lib.bzl",
+		"ci/lib.bzl",
+		"pkg/testdata/lib.bzl",
+		"third_party/foo/lib.bzl",
 		"pkg/foo_test.bzl",
 		"pkg/foo_test.scl",
 		"pkg/foo_tests.bzl",
+		"pkg/foo_test_suite.bzl",
+		"pkg/foo_dev.bzl",
+		"pkg/foo_dev_deps.bzl",
+		"pkg/foo_dev_setup.bzl",
+		"pkg/internal_dev_deps.bzl",
+		"pkg/non_module_dev_deps.bzl",
+		"pkg/deps.bzl",
+		"pkg/repositories.bzl",
+		"pkg/repositories_extra.bzl",
+		"pkg/stardoc_helpers.bzl",
+		"pkg/docgen_rules.bzl",
 		"WORKSPACE.bazel",
 	}
 	for _, rel := range excluded {
@@ -486,6 +532,48 @@ load("@prod_and_dev_repo//:defs.bzl", "f")
 			t.Errorf("%s (excluded from C1): expected 0 diagnostics, got %+v", rel, diags)
 		}
 	}
+
+	t.Run("nested sub-workspace inside e2e or examples is excluded", func(t *testing.T) {
+		outer := t.TempDir()
+		writeFiles(t, outer, map[string]string{
+			"MODULE.bazel": `module(name = "outer_rules")`,
+			"e2e/smoke/MODULE.bazel": `module(name = "smoke_e2e")
+bazel_dep(name = "dev_only_dep", version = "1.0.0", dev_dependency = True)
+`,
+			"e2e/smoke/defs.bzl": `load("@dev_only_dep//:defs.bzl", "a")`,
+			"examples/app/MODULE.bazel": `module(name = "example_app")
+bazel_dep(name = "dev_only_dep", version = "1.0.0", dev_dependency = True)
+`,
+			"examples/app/defs.bzl": `load("@dev_only_dep//:defs.bzl", "a")`,
+			"submod/MODULE.bazel": `module(name = "published_submod")
+bazel_dep(name = "dev_only_dep", version = "1.0.0", dev_dependency = True)
+`,
+			"submod/defs.bzl": `load("@dev_only_dep//:defs.bzl", "a")`,
+		})
+
+		checker := New(Options{})
+		for _, skipped := range []string{"e2e/smoke/defs.bzl", "examples/app/defs.bzl"} {
+			if diags := checkOne(t, checker, outer, skipped); len(diags) != 0 {
+				t.Errorf("%s: expected 0 diagnostics in excluded nested sub-workspace, got %+v", skipped, diags)
+			}
+		}
+		if got := codesOf(checkOne(t, checker, outer, "submod/defs.bzl")); !slices.Equal(got, []string{CodeBzlmodDevDepLeak}) {
+			t.Errorf("submod/defs.bzl: codes = %v, want [%s]", got, CodeBzlmodDevDepLeak)
+		}
+	})
+
+	t.Run("unnamed module without module(name = ...) is excluded", func(t *testing.T) {
+		unnamed := t.TempDir()
+		writeFiles(t, unnamed, map[string]string{
+			"MODULE.bazel": `bazel_dep(name = "dev_only_dep", version = "1.0.0", dev_dependency = True)
+`,
+			"defs.bzl": `load("@dev_only_dep//:defs.bzl", "a")`,
+		})
+		checker := New(Options{})
+		if diags := checkOne(t, checker, unnamed, "defs.bzl"); len(diags) != 0 {
+			t.Errorf("unnamed module defs.bzl: expected 0 diagnostics, got %+v", diags)
+		}
+	})
 }
 
 func TestOverlayAndConcurrencyAndBOM(t *testing.T) {

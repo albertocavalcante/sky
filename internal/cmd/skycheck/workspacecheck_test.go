@@ -28,8 +28,10 @@ bazel_dep(name = "dev_tool", version = "1.0.0", dev_dependency = True)
 load("//:missing.bzl", "M")
 load("//:priv.bzl", "SECRET")
 load("@rules_foo//:foo.bzl", "F")
-load("@dev_tool//:tool.bzl", "T")
-print(_PRIV, GOOOD, M, SECRET, F, T)
+print(_PRIV, GOOOD, M, SECRET, F)
+`,
+		"pkg/rules.bzl": `load("@dev_tool//:tool.bzl", "T")
+VAL = T
 `,
 	}
 
@@ -161,27 +163,27 @@ func TestRun_WorkspaceCheckDevDepLeakSeverityFlags(t *testing.T) {
 	t.Chdir(dir)
 	t.Setenv("SKY_CONFIG", "")
 	writeTree(t, dir, map[string]string{
-		"MODULE.bazel":    "module(name = \"demo\")\nbazel_dep(name = \"dev_dep\", version = \"1.0.0\", dev_dependency = True)\n",
-		"pkg/BUILD.bazel": "load(\"@dev_dep//:defs.bzl\", \"rule_x\")\nrule_x(name = \"a\")\n",
+		"MODULE.bazel":  "module(name = \"demo\")\nbazel_dep(name = \"dev_dep\", version = \"1.0.0\", dev_dependency = True)\n",
+		"pkg/rules.bzl": "load(\"@dev_dep//:defs.bzl\", \"rule_x\")\nMY_RULE = rule_x\n",
 	})
 
 	// Default: warning -> exitWarning (2).
 	var out, errBuf bytes.Buffer
-	if code := RunWithIO(context.Background(), []string{"--json", "pkg/BUILD.bazel"}, nil, &out, &errBuf); code != exitWarning {
+	if code := RunWithIO(context.Background(), []string{"--json", "pkg/rules.bzl"}, nil, &out, &errBuf); code != exitWarning {
 		t.Fatalf("default exit = %d, want %d\nout: %s\nerr: %s", code, exitWarning, out.String(), errBuf.String())
 	}
 
 	// --quiet suppresses warnings -> exitOK (0).
 	out.Reset()
 	errBuf.Reset()
-	if code := RunWithIO(context.Background(), []string{"--quiet", "--json", "pkg/BUILD.bazel"}, nil, &out, &errBuf); code != exitOK {
+	if code := RunWithIO(context.Background(), []string{"--quiet", "--json", "pkg/rules.bzl"}, nil, &out, &errBuf); code != exitOK {
 		t.Fatalf("quiet exit = %d, want %d\nout: %s\nerr: %s", code, exitOK, out.String(), errBuf.String())
 	}
 
 	// --warnings-as-errors promotes to error -> exitError (1).
 	out.Reset()
 	errBuf.Reset()
-	if code := RunWithIO(context.Background(), []string{"--warnings-as-errors", "--json", "pkg/BUILD.bazel"}, nil, &out, &errBuf); code != exitError {
+	if code := RunWithIO(context.Background(), []string{"--warnings-as-errors", "--json", "pkg/rules.bzl"}, nil, &out, &errBuf); code != exitError {
 		t.Fatalf("werror exit = %d, want %d\nout: %s\nerr: %s", code, exitError, out.String(), errBuf.String())
 	}
 	var report jsonOutput

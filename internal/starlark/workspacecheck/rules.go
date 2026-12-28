@@ -35,19 +35,28 @@ type intraLoadResult struct {
 // devExcludedDirs are directory names excluded from bzlmod-dev-dep-leak (C1)
 // to prevent false positives on test, example, tooling, and documentation code.
 var devExcludedDirs = map[string]bool{
-	"tests":       true,
-	"test":        true,
-	"testing":     true,
-	"examples":    true,
-	"example":     true,
-	"e2e":         true,
-	"benchmarks":  true,
-	"docs":        true,
-	"tools":       true,
-	"hack":        true,
-	"scripts":     true,
-	"testdata":    true,
-	"third_party": true,
+	"tests":             true,
+	"test":              true,
+	"testing":           true,
+	"integration_test":  true,
+	"integration_tests": true,
+	"javatests":         true,
+	"examples":          true,
+	"example":           true,
+	"e2e":               true,
+	"benchmarks":        true,
+	"benchmarking":      true,
+	"docs":              true,
+	"doc":               true,
+	"docgen":            true,
+	"tools":             true,
+	"hack":              true,
+	"scripts":           true,
+	"dev":               true,
+	"hooks":             true,
+	"ci":                true,
+	"testdata":          true,
+	"third_party":       true,
 }
 
 func (c *Checker) checkParsedFile(absFile string, kind filekind.Kind, file *syntax.File) []checker.Diagnostic {
@@ -102,7 +111,11 @@ func (c *Checker) checkParsedFile(absFile string, kind filekind.Kind, file *synt
 
 	callerPkgDir := c.findEnclosingPackageDir(repo.root, absFile)
 	callerPkg, _ := relSlash(repo.root, callerPkgDir)
-	allowDevLeak := !isExcludedFromDevDepLeak(repo.root, absFile, kind)
+	allowDevLeak := repo.mod != nil &&
+		repo.mod.present &&
+		repo.mod.name != "" &&
+		!repo.inDevExcludedDir &&
+		!isExcludedFromDevDepLeak(repo.root, absFile, kind)
 	canHaveCycle := isStarlarkModuleFile(absFile)
 	reportedCycleTargets := make(map[string]bool)
 
@@ -391,18 +404,17 @@ func (c *Checker) findCycle(repo *repoState, startFile, firstTarget string) []st
 
 // isExcludedFromDevDepLeak implements the strict FP guardrails for C1
 // (bzlmod-dev-dep-leak).
+//
+// In Bazel Bzlmod, BUILD/BUILD.bazel files are only evaluated if a consumer
+// explicitly depends on a target in that package, so loading dev tools (such as
+// buildifier, gazelle, or stardoc) from BUILD files is idiomatic. C1 is
+// therefore scoped strictly to .bzl and .scl files.
 func isExcludedFromDevDepLeak(repoRoot, absFile string, kind filekind.Kind) bool {
-	if kind != filekind.KindBUILD && kind != filekind.KindBzl && kind != filekind.KindScl {
+	if kind != filekind.KindBzl && kind != filekind.KindScl {
 		return true
 	}
 	base := filepath.Base(absFile)
-	if strings.HasPrefix(base, "WORKSPACE") || base == "MODULE.bazel" || strings.HasSuffix(base, "MODULE.bazel") {
-		return true
-	}
-	if strings.HasSuffix(base, "_test.bzl") ||
-		strings.HasSuffix(base, "_test.scl") ||
-		strings.HasSuffix(base, "_tests.bzl") ||
-		strings.HasSuffix(base, "_tests.scl") {
+	if isExcludedDevDepBasename(base) {
 		return true
 	}
 	rel, ok := relSlash(repoRoot, absFile)
@@ -414,6 +426,37 @@ func isExcludedFromDevDepLeak(repoRoot, absFile string, kind filekind.Kind) bool
 	// dev/test/tooling exclusion list.
 	for _, dir := range parts[:len(parts)-1] {
 		if devExcludedDirs[dir] {
+			return true
+		}
+	}
+	return false
+}
+
+func isExcludedDevDepBasename(base string) bool {
+	stem := strings.TrimSuffix(strings.TrimSuffix(base, ".bzl"), ".scl")
+	if stem == "deps" {
+		return true
+	}
+	for _, suffix := range []string{
+		"_test",
+		"_tests",
+		"_test_suite",
+		"_dev",
+		"_dev_deps",
+		"_dev_setup",
+	} {
+		if strings.HasSuffix(stem, suffix) {
+			return true
+		}
+	}
+	for _, prefix := range []string{
+		"internal_dev_",
+		"non_module_dev_",
+		"repositories",
+		"stardoc",
+		"docgen",
+	} {
+		if strings.HasPrefix(stem, prefix) {
 			return true
 		}
 	}
