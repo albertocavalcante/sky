@@ -26,6 +26,7 @@ go_library(
 go_test(
     name = "workspacecheck_test",
     srcs = [
+        "cycle_test.go",
         "disk_test.go",
         "workspacecheck_test.go",
     ],
