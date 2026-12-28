@@ -318,16 +318,21 @@ use `skytest -github .`. For JUnit XML, use `skytest -junit .`. See the
 
 ## Acknowledgements
 
-Thank you to the maintainers and contributors of these projects.
+Thank you to [Laurent Le Brun](https://github.com/laurentlb) for helping
+design Starlark and making it easier to learn. His work includes
+[starlark-lang.org](https://github.com/laurentlb/starlark-lang.org),
+[Try Starlark](https://github.com/laurentlb/try-starlark) for running code
+in a browser and [awesome-starlark](https://github.com/laurentlb/awesome-starlark)
+for discovering what people build with the language.
 
-- [Bazel Buildtools](https://github.com/bazel-contrib/buildtools) maintains
-  [Buildifier](https://github.com/bazel-contrib/buildtools/tree/main/buildifier)
-  and [Buildozer](https://github.com/bazel-contrib/buildtools/tree/main/buildozer)
-  for formatting, linting and editing BUILD files. Sky uses the same formatting
-  and warning libraries as Buildifier. Try Buildozer for scripted edits across many targets.
-- [Starlark in Go](https://github.com/google/starlark-go) is the foundation
-  of the [interpreter fork](https://github.com/albertocavalcante/starlark-go-x)
-  Sky uses for testing, coverage and debugging.
+### What Sky uses
+
+- Sky uses the formatting and warning libraries from
+  [Bazel Buildtools](https://github.com/bazel-contrib/buildtools) that power
+  [Buildifier](https://github.com/bazel-contrib/buildtools/tree/main/buildifier).
+- Testing, coverage and debugging run on an
+  [interpreter fork](https://github.com/albertocavalcante/starlark-go-x)
+  based on [Starlark in Go](https://github.com/google/starlark-go).
 - [Bazel for VS Code](https://github.com/bazel-contrib/vscode-bazel) supplied
   the [Starlark grammar and starting point for Sky’s language configuration](editors/code/syntaxes/VENDOR.md).
   The grammar traces back to [MagicPython](https://github.com/MagicStack/MagicPython).
@@ -337,13 +342,30 @@ Thank you to the maintainers and contributors of these projects.
   Language Server Protocol types from Microsoft’s
   [vscode-languageserver-node](https://github.com/microsoft/vscode-languageserver-node).
 
-Thanks also to the teams building Starlark support in other editors and tools.
+### Starlark in the community
 
-- [Tilt’s starlark-lsp](https://github.com/tilt-dev/starlark-lsp) powers the
-  Tiltfile extension for VS Code and lets hosts supply their own built-ins.
-- [JetBrains’ Hirschgarten](https://github.com/JetBrains/hirschgarten) brings
-  Starlark highlighting, navigation and debugging to IntelliJ IDEA through its Bazel plugin.
-- [Stack Build’s Bazel extension](https://github.com/stackb/bazel-stack-vscode)
+Thanks to the teams showing what else you can do with Starlark.
+Inclusion here doesn’t imply that Sky uses or integrates with a project.
+
+<details>
+<summary>Explore Starlark interpreters, command-line tools, editors and debuggers</summary>
+
+- **Embed Starlark in Rust.** Meta’s [starlark-rust](https://github.com/meta/starlark-rust)
+  powers Buck2 and lets Rust applications expose their own types and functions to Starlark.
+- **Add a project command.** [Aspect CLI](https://github.com/aspect-build/aspect-cli)
+  lets you define commands in AXL, its Starlark dialect. See how to
+  [turn code generation into `aspect codegen`](https://albertocavalcante.github.io/sky/starlark/aspect-cli-axl/#add-a-command).
+- **Edit BUILD files in bulk.** [Buildozer](https://github.com/bazel-contrib/buildtools/tree/main/buildozer)
+  can add a dependency to many Bazel targets in one command.
+- **Teach an editor about a host.** [Tilt’s starlark-lsp](https://github.com/tilt-dev/starlark-lsp)
+  powers the Tiltfile extension for VS Code and lets hosts supply their own built-ins.
+- **Follow a build in an IDE.** [JetBrains’ Hirschgarten](https://github.com/JetBrains/hirschgarten)
+  brings Starlark highlighting, navigation and debugging to IntelliJ IDEA through its Bazel plugin.
+  [Stack Build’s Bazel extension](https://github.com/stackb/bazel-stack-vscode)
   lets VS Code users follow Bazel labels and debug Starlark during a build.
+- **Debug in a browser.** Laurent Le Brun’s [stardbg](https://github.com/laurentlb/stardbg)
+  is an experimental web debugger for Starlark running in Bazel.
+
+</details>
 
 Licensed under [Apache 2.0](LICENSE).
