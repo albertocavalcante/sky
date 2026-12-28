@@ -222,6 +222,62 @@ func TestVerifyCSTOutputKeepSortedElsewhere(t *testing.T) {
 	}
 }
 
+// "# keep sorted" applies only to the specific list it marks, not sibling lists
+// in the same call, dict, or function body (#687).
+func TestVerifyCSTOutputKeepSortedScopedToMarkedList(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, after string
+		want                bool
+	}{
+		{
+			name:   "sibling call argument not marked",
+			before: "f(\n    # keep sorted\n    srcs = [\"b\", \"a\"],\n    copts = [\"a\", \"a\"],\n)\n",
+			after:  "f(\n    # keep sorted\n    srcs = [\"a\", \"b\"],\n    copts = [\"a\"],\n)\n",
+			want:   false,
+		},
+		{
+			name:   "marked call argument sorted while sibling unchanged",
+			before: "f(\n    # keep sorted\n    other = [\"b\", \"a\", \"b\"],\n    copts = [\"a\", \"a\"],\n)\n",
+			after:  "f(\n    # keep sorted\n    other = [\"a\", \"b\"],\n    copts = [\"a\", \"a\"],\n)\n",
+			want:   true,
+		},
+		{
+			name:   "other list in same def not marked",
+			before: "def g():\n    # keep sorted\n    a = [\"b\", \"a\"]\n    b = [\"a\", \"a\"]\n    return a, b\n",
+			after:  "def g():\n    # keep sorted\n    a = [\"a\", \"b\"]\n    b = [\"a\"]\n    return a, b\n",
+			want:   false,
+		},
+		{
+			name:   "keep sorted above def does not mark lists inside body",
+			before: "# keep sorted\ndef g():\n    b = [\"a\", \"a\"]\n    return b\n",
+			after:  "# keep sorted\ndef g():\n    b = [\"a\"]\n    return b\n",
+			want:   false,
+		},
+		{
+			name:   "sibling dict entry not marked",
+			before: "x = {\n    # keep sorted\n    \"k\": [\"b\", \"a\"],\n    \"m\": [\"a\", \"a\"],\n}\n",
+			after:  "x = {\n    # keep sorted\n    \"k\": [\"a\", \"b\"],\n    \"m\": [\"a\"],\n}\n",
+			want:   false,
+		},
+		{
+			name:   "inner list inside marked list not dropped",
+			before: "x = [\n    # keep sorted\n    \"b\",\n    \"a\",\n    [\"c\", \"c\"],\n]\n",
+			after:  "x = [\n    # keep sorted\n    \"a\",\n    \"b\",\n    [\"c\"],\n]\n",
+			want:   false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, kind := range []filekind.Kind{filekind.KindBUILD, filekind.KindBzl, filekind.KindBUCK, filekind.KindScl} {
+				before := parser.ParseFile([]byte(tc.before))
+				err := verifyCSTOutput(before.Root().Green(), []byte(tc.before), []byte(tc.after), "test", kind)
+				if (err == nil) != tc.want {
+					t.Errorf("%s (%s): got err=%v, want accepted=%v", tc.name, kind, err, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // The engine must refuse the output of a faulty pipeline instead of returning
 // a damaged file. Both outputs join code to a line comment.
 func TestCSTRefusesDamagedOutput(t *testing.T) {

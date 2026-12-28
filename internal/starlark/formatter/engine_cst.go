@@ -282,17 +282,23 @@ func verifyCSTOutput(before *syntax.GreenNode, src, out []byte, path string, kin
 // verifySameProgram checks that after is the program in before, the tree of src, with the
 // same comments.
 func verifySameProgram(before, after *syntax.GreenNode, src []byte, path string, kind filekind.Kind) error {
+	seed := maphash.MakeSeed()
 	a := programHasher{
-		seed:     maphash.MakeSeed(),
+		seed:     seed,
+		sorted:   sortsArguments(kind),
+		comments: map[string]int{},
+		stack:    new([]uint64),
+	}
+	b := programHasher{
+		seed:     seed,
 		sorted:   sortsArguments(kind),
 		comments: map[string]int{},
 		stack:    new([]uint64),
 	}
 	if loadsFirst(kind) && mayKeepSorted(src) {
-		a.marked = keepSortedStatements(before)
+		a.marked = keepSortedLists(before)
+		b.marked = keepSortedLists(after)
 	}
-	b := a
-	b.comments = map[string]int{}
 	sameProgram := a.node(before, elsewhere) == b.node(after, elsewhere)
 	if !maps.Equal(a.comments, b.comments) {
 		return fmt.Errorf("%w: %s: formatting changes the comments", ErrInvalidFormattedOutput, path)
@@ -349,8 +355,7 @@ func verifyFStrings(src, out []byte, path string, kind filekind.Kind) error {
 type programHasher struct {
 	seed     maphash.Seed
 	sorted   bool
-	marked   []bool // the statements of the file with "# keep sorted", see keepSortedStatements
-	kept     bool   // in a marked statement
+	marked   map[*syntax.GreenNode]bool // specific KindListExpr nodes marked with "# keep sorted"
 	comments map[string]int
 	stack    *[]uint64 // the hashes of children, first those of the outer nodes
 }
@@ -427,7 +432,7 @@ func identifier(n *syntax.GreenNode) string {
 // permuted, and whether repeated ones may be missing. Then parentheses around a string
 // do not count.
 func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
-	keptList := h.kept && n.Kind() == syntax.KindListExpr
+	keptList := n.Kind() == syntax.KindListExpr && h.marked[n]
 	stringList := h.sorted && at >= argument && n.Kind() == syntax.KindListExpr && isStringList(n, at == sortedArgument)
 	dropsRepeated := keptList || stringList && at == sortedArgument
 
@@ -454,7 +459,6 @@ func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 
 	useRepo := n.Kind() == syntax.KindCallExpr && identifier(n) == "use_repo"
 	arguments := 0
-	statements := 0 // of the file, without loads
 	for child := range n.Children() {
 		if token, ok := child.Token(); ok {
 			if hash, ok := h.token(token, at == docstring && n.Kind() == syntax.KindLiteralExpr); ok {
@@ -470,10 +474,6 @@ func (h programHasher) node(n *syntax.GreenNode, at place) uint64 {
 		case syntax.KindStatement:
 			if n.Kind() == syntax.KindFile {
 				movable = firstChildKind(node) == syntax.KindLoadStmt
-				h.kept = !movable && statements < len(h.marked) && h.marked[statements]
-				if !movable {
-					statements++
-				}
 			}
 		case syntax.KindLoadBinding:
 			movable = true
@@ -638,60 +638,289 @@ func mayKeepSorted[T string | []byte](src T) bool {
 	return bytes.Contains(bytes.ToLower([]byte(src)), []byte("keep sorted"))
 }
 
-// keepSortedStatements reports which statements of file have a comment "keep sorted".
-// It leaves out the loads, which have no lists and can change places. Which list the
-// comment is for does not matter here: the tests compare that with buildtools.
+// keepSortedLists returns the specific KindListExpr nodes of file that carry a
+// "# keep sorted" comment, matching how buildtools/CST attaches comments:
 //
-// A comment on a line between two statements can belong to either, so it counts for both.
-func keepSortedStatements(file *syntax.GreenNode) []bool {
-	var marked []bool
-	above, current := -1, -1 // -1 is a load, or no statement
-	mark := func(statement int, trivia []syntax.Trivia) {
-		if statement >= 0 && slices.ContainsFunc(trivia, saysKeepSorted) {
-			marked[statement] = true
+//   - on an assignment statement (x = [...]), a named call argument (k = [...]),
+//     or a dict entry ("k": [...]), marking lists in its RHS/value;
+//   - on or directly inside the list expression itself (before '[', after '[',
+//     on an element, or directly after ']').
+//
+// Other lists in the same call, dict, or def body are left unmarked.
+func keepSortedLists(file *syntax.GreenNode) map[*syntax.GreenNode]bool {
+	var tokens []*syntax.Token
+	firstTok := map[*syntax.GreenNode]int{}
+	lastTok := map[*syntax.GreenNode]int{}
+
+	var index func(n *syntax.GreenNode)
+	index = func(n *syntax.GreenNode) {
+		start := len(tokens)
+		for child := range n.Children() {
+			if tok, ok := child.Token(); ok {
+				tokens = append(tokens, tok)
+			} else if node, ok := child.Node(); ok {
+				index(node)
+			}
+		}
+		if len(tokens) > start {
+			firstTok[n] = start
+			lastTok[n] = len(tokens) - 1
 		}
 	}
-	isFirst := false // the next token is the first one of current, and not of the file
-	visit := func(t *syntax.Token) {
-		leading := t.LeadingTriviaSlice()
-		if isFirst {
-			mark(above, leading)
-			// What comes before the line break is behind the statement above.
-			leading = leading[max(0, slices.IndexFunc(leading, isNewline)):]
-		}
-		isFirst = false
-		mark(current, leading)
-	}
-	for i, child := range slices.Collect(file.Children()) {
-		node, ok := child.Node()
+	index(file)
+
+	// beforeHas reports whether leading trivia of node n (excluding any
+	// same-line suffix comment belonging to the preceding token) contains
+	// "# keep sorted".
+	beforeHas := func(n *syntax.GreenNode) bool {
+		idx, ok := firstTok[n]
 		if !ok {
-			token, _ := child.Token()
-			visit(token)
-			continue
+			return false
 		}
-		above, current, isFirst = current, -1, i > 0
-		if firstChildKind(node) != syntax.KindLoadStmt {
-			current = len(marked)
-			marked = append(marked, false)
+		leading := tokens[idx].LeadingTriviaSlice()
+		if idx > 0 {
+			if nl := slices.IndexFunc(leading, isNewline); nl >= 0 {
+				leading = leading[nl+1:]
+			} else {
+				return false
+			}
 		}
-		visitTokens(node, visit)
+		return slices.ContainsFunc(leading, saysKeepSorted)
 	}
+
+	// afterHas reports whether a same-line suffix comment or directly-below
+	// comment (before a blank line, or when adjacent to the end of the node)
+	// after node n contains "# keep sorted".
+	afterHas := func(n *syntax.GreenNode, allowNextLine bool) bool {
+		idx, ok := lastTok[n]
+		if !ok {
+			return false
+		}
+		if slices.ContainsFunc(tokens[idx].TrailingTriviaSlice(), saysKeepSorted) {
+			return true
+		}
+		// A KindStatement ends with its terminating KindNewline token, whose
+		// leading trivia holds any same-line suffix comment (e.g. `x = {...}  # keep sorted`).
+		if tokens[idx].Kind() == syntax.KindNewline &&
+			slices.ContainsFunc(tokens[idx].LeadingTriviaSlice(), saysKeepSorted) {
+			return true
+		}
+		next := idx + 1
+		// A trailing comma on the same line sits before any same-line suffix
+		// comment (for example `],  # keep sorted` or `a = [...],  # keep sorted`).
+		if next < len(tokens) && tokens[next].Kind() == syntax.KindComma &&
+			!slices.ContainsFunc(tokens[next].LeadingTriviaSlice(), isNewline) {
+			if slices.ContainsFunc(tokens[next].LeadingTriviaSlice(), saysKeepSorted) ||
+				slices.ContainsFunc(tokens[next].TrailingTriviaSlice(), saysKeepSorted) {
+				return true
+			}
+			next++
+		}
+		if next >= len(tokens) {
+			return false
+		}
+		var rest []syntax.Trivia
+		if tokens[next].Kind() == syntax.KindNewline {
+			// Same-line suffix comments sit in the leading trivia of the
+			// statement-terminating KindNewline token.
+			if slices.ContainsFunc(tokens[next].LeadingTriviaSlice(), saysKeepSorted) ||
+				slices.ContainsFunc(tokens[next].TrailingTriviaSlice(), saysKeepSorted) {
+				return true
+			}
+			if !allowNextLine {
+				return false
+			}
+			next++
+			if next >= len(tokens) {
+				return false
+			}
+			rest = tokens[next].LeadingTriviaSlice()
+		} else {
+			leading := tokens[next].LeadingTriviaSlice()
+			// Same-line suffix comments appear before the first newline.
+			nl := slices.IndexFunc(leading, isNewline)
+			if nl < 0 {
+				if slices.ContainsFunc(leading, saysKeepSorted) {
+					return true
+				}
+				if !allowNextLine || tokens[idx].Kind() != syntax.KindNewline {
+					return false
+				}
+				rest = leading
+			} else {
+				if slices.ContainsFunc(leading[:nl], saysKeepSorted) {
+					return true
+				}
+				if !allowNextLine {
+					return false
+				}
+				rest = leading[nl+1:]
+			}
+		}
+		// Directly-below comments appear on lines immediately after n before a
+		// blank line (or before EOF / block end). Skip zero-width KindDedent
+		// tokens because comments at the end of a suite can attach to the
+		// token following the dedent.
+		for next < len(tokens) && tokens[next].Kind() == syntax.KindDedent {
+			if slices.ContainsFunc(rest, saysKeepSorted) {
+				return true
+			}
+			next++
+			if next >= len(tokens) {
+				return false
+			}
+			rest = tokens[next].LeadingTriviaSlice()
+		}
+		blank := -1
+		for i := 0; i < len(rest)-1; i++ {
+			if rest[i].Kind() == syntax.TriviaNewline && rest[i+1].Kind() == syntax.TriviaNewline {
+				blank = i
+				break
+			}
+		}
+		if blank >= 0 {
+			return slices.ContainsFunc(rest[:blank], saysKeepSorted)
+		}
+		// At EOF, any trailing comment belongs to n.
+		if tokens[next].Kind() == syntax.KindEOF {
+			return slices.ContainsFunc(rest, saysKeepSorted)
+		}
+		return false
+	}
+
+	marked := map[*syntax.GreenNode]bool{}
+	var markListsIn func(n *syntax.GreenNode)
+	markListsIn = func(n *syntax.GreenNode) {
+		if n.Kind() == syntax.KindListExpr {
+			marked[n] = true
+		}
+		// Match buildtools' markLists(e): a "# keep sorted" on an assignment,
+		// keyword argument, or dict entry applies to every list expression
+		// inside its RHS/value (for example inside select({...})), without
+		// spilling into sibling statements, sibling call arguments, or sibling
+		// dict entries.
+		for child := range n.Children() {
+			if node, ok := child.Node(); ok {
+				markListsIn(node)
+			}
+		}
+	}
+
+	// listHasOwnMark reports whether any token directly inside list (not inside
+	// a nested list, call, or dict) carries "# keep sorted".
+	listHasOwnMark := func(list *syntax.GreenNode) bool {
+		if beforeHas(list) || afterHas(list, false) {
+			return true
+		}
+		var scan func(n *syntax.GreenNode, root bool) bool
+		scan = func(n *syntax.GreenNode, root bool) bool {
+			for i, child := range slices.Collect(n.Children()) {
+				if tok, ok := child.Token(); ok {
+					// Skip the opening '[' token's leading trivia (already checked by beforeHas).
+					if !(root && i == 0) {
+						if slices.ContainsFunc(tok.LeadingTriviaSlice(), saysKeepSorted) ||
+							slices.ContainsFunc(tok.TrailingTriviaSlice(), saysKeepSorted) {
+							return true
+						}
+					}
+					continue
+				}
+				node, _ := child.Node()
+				switch node.Kind() {
+				case syntax.KindListExpr, syntax.KindCallExpr, syntax.KindDictExpr:
+					// Check leading trivia of a nested element itself (e.g.
+					// "# keep sorted" right before the first element), but do
+					// not descend into comments inside the nested structure.
+					if idx, ok := firstTok[node]; ok {
+						if slices.ContainsFunc(tokens[idx].LeadingTriviaSlice(), saysKeepSorted) {
+							return true
+						}
+					}
+				default:
+					if scan(node, false) {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		return scan(list, true)
+	}
+
+	var walk func(n *syntax.GreenNode)
+	walk = func(n *syntax.GreenNode) {
+		switch n.Kind() {
+		case syntax.KindStatement:
+			if firstChildKind(n) == syntax.KindAssignmentExpr {
+				if beforeHas(n) || afterHas(n, true) {
+					if assign := firstNode(n); assign != nil {
+						var rhs *syntax.GreenNode
+						for child := range assign.Children() {
+							if node, ok := child.Node(); ok {
+								rhs = node
+							}
+						}
+						if rhs != nil {
+							markListsIn(rhs)
+						}
+					}
+				}
+			}
+		case syntax.KindCallArg:
+			if firstChildKind(n) == syntax.KindAssignmentExpr && (beforeHas(n) || afterHas(n, false)) {
+				if assign := firstNode(n); assign != nil {
+					var rhs *syntax.GreenNode
+					for child := range assign.Children() {
+						if node, ok := child.Node(); ok {
+							rhs = node
+						}
+					}
+					if rhs != nil {
+						markListsIn(rhs)
+					}
+				}
+			}
+		case syntax.KindDictExpr:
+			var key *syntax.GreenNode
+			seenColon := false
+			for child := range n.Children() {
+				if tok, ok := child.Token(); ok {
+					switch tok.Kind() {
+					case syntax.KindColon:
+						seenColon = true
+					case syntax.KindComma:
+						key, seenColon = nil, false
+					}
+					continue
+				}
+				node, _ := child.Node()
+				if !seenColon {
+					key = node
+				} else {
+					if (key != nil && beforeHas(key)) || beforeHas(node) || afterHas(node, false) {
+						markListsIn(node)
+					}
+					key, seenColon = nil, false
+				}
+			}
+		case syntax.KindListExpr:
+			if listHasOwnMark(n) {
+				marked[n] = true
+			}
+		}
+		for child := range n.Children() {
+			if node, ok := child.Node(); ok {
+				walk(node)
+			}
+		}
+	}
+	walk(file)
 	return marked
 }
 
 func saysKeepSorted(t syntax.Trivia) bool { return mayKeepSorted(t.Text()) }
 
 func isNewline(t syntax.Trivia) bool { return t.Kind() == syntax.TriviaNewline }
-
-func visitTokens(n *syntax.GreenNode, visit func(*syntax.Token)) {
-	for child := range n.Children() {
-		if token, ok := child.Token(); ok {
-			visit(token)
-		} else if node, ok := child.Node(); ok {
-			visitTokens(node, visit)
-		}
-	}
-}
 
 // stringInParens returns the string literal that n is, or that is in the parentheses
 // n. Of a build file, the default engine removes these.
