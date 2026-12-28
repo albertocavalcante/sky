@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -174,16 +176,28 @@ func TestDialectOfTheProject(t *testing.T) {
 	}
 }
 
-// The next collection waits until the heap has grown by the reserve too.
-func TestReserveHeapDelaysCollection(t *testing.T) {
-	reserveHeap()
-	var stats runtime.MemStats
-	for range 500 {
+// The next collection waits until the heap has grown by the block too.
+func TestAllocateAfterCollection(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(100))
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(math.MaxInt64))
+	const size = 64 << 20
+	next := func() uint64 {
 		runtime.GC()
-		if runtime.ReadMemStats(&stats); stats.NextGC >= 2*heapReserve {
+		var stats runtime.MemStats
+		runtime.ReadMemStats(&stats)
+		return stats.NextGC
+	}
+	if before := next(); before >= 2*size {
+		t.Fatalf("next collection at %d bytes without the block", before)
+	}
+	var block []byte
+	allocateAfterCollection(&block, size)
+	defer runtime.KeepAlive(&block)
+	for range 500 {
+		if next() >= 2*size {
 			return
 		}
 		time.Sleep(10 * time.Millisecond) // the finalizer runs in the background
 	}
-	t.Errorf("next collection at %d bytes with a reserve of %d", stats.NextGC, heapReserve)
+	t.Errorf("next collection at %d bytes with a block of %d", next(), size)
 }

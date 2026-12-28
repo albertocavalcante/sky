@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/cli"
@@ -22,28 +23,30 @@ const (
 	exitError = 1
 )
 
-// heapReserve is the size of the block that reserveHeap allocates.
-const heapReserve = 8 << 20
-
-// reserve is never read or written, so it takes address space and no memory.
+// reserve is never read or written. It normally takes address space and no memory.
 var reserve []byte
 
 // reserveHeap makes the garbage collector run less often. A cycle starts when the heap
 // has doubled since the last one. For the few megabytes that a small workspace needs,
-// that is several times per edit and 10 to 20% of the CPU time. The reserve counts
-// as part of the heap, so each cycle waits for that much more. GOGC and GOMEMLIMIT
-// still work.
-//
-// The reserve starts a cycle itself. It is allocated after the first one, because the
-// server usually answers "initialize" before that.
-func reserveHeap() {
+// that is several times per edit. The reserve counts as part of the heap, so each cycle
+// waits for 8 MB more garbage. Someone who sets GOGC or GOMEMLIMIT gets what they asked
+// for, without the reserve.
+var reserveHeap = sync.OnceFunc(func() {
+	if os.Getenv("GOGC") == "" && os.Getenv("GOMEMLIMIT") == "" {
+		allocateAfterCollection(&reserve, 8<<20)
+	}
+})
+
+// allocateAfterCollection allocates a block after the next garbage collection. The block
+// starts a collection itself, and the server usually answers "initialize" before the
+// first one.
+func allocateAfterCollection(block *[]byte, size int) {
 	type cycle struct{ _ [16]byte }
-	runtime.SetFinalizer(&cycle{}, func(*cycle) { reserve = make([]byte, heapReserve) })
+	runtime.SetFinalizer(&cycle{}, func(*cycle) { *block = make([]byte, size) })
 }
 
 // Run executes skyls with the given arguments.
 func Run(args []string) int {
-	reserveHeap()
 	return RunWithIO(context.Background(), args, os.Stdin, os.Stdout, os.Stderr)
 }
 
@@ -95,6 +98,8 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		cli.Writef(stdout, "skyls %s\n", version.String())
 		return exitOK
 	}
+
+	reserveHeap()
 
 	// Logging is scoped to this invocation, including server and transport.
 	logWriter := io.Writer(io.Discard)

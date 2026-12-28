@@ -25,7 +25,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
-- **skyls** uses about 10% less CPU while you type, for up to 10 MB more memory.
+- **skyls** uses about 10% less CPU while you type, for about 10 MB more memory.
+  It does not if you set `GOGC` or `GOMEMLIMIT`.
 
 ## v0.1.0-rc.3 (2026-12-28)
 
