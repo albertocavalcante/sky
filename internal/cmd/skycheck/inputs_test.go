@@ -72,3 +72,32 @@ func TestExplicitNonStarlarkFileIsIgnored(t *testing.T) {
 		}
 	}
 }
+
+// A name or the user can say that a file with such an extension is Starlark.
+func TestNamedFileThatADialectHasIsChecked(t *testing.T) {
+	for _, name := range []string{"BUILD.yaml", "BUILD.sh"} {
+		if code, out := runIn(t, map[string]string{name: "nope()\n"}, name); strings.Contains(out, "ignored") || code == exitOK {
+			t.Errorf("%s: exit %d:\n%s", name, code, out)
+		}
+	}
+	files := map[string]string{"a.txt": "x = (\n"}
+	if code, out := runIn(t, files, "--dialect=bazel", "a.txt"); code != exitError {
+		t.Errorf("--dialect: exit %d:\n%s", code, out)
+	}
+	files["sky.toml"] = "[dialect]\nrules = [{ paths = [\"*.txt\"], use = \"bazel\" }]\n"
+	if code, out := runIn(t, files, "a.txt"); code != exitError || strings.Contains(out, "ignored") {
+		t.Errorf("dialect rule: exit %d:\n%s", code, out)
+	}
+}
+
+// A project with the markers of Bazel and of Buck2 does not say which host a
+// .bzl file is for, and Buck2 loads other files than .bzl ones.
+func TestNoBazelLoadRuleForAGuessedHost(t *testing.T) {
+	files := map[string]string{"MODULE.bazel": "", ".buckconfig": "", "BUILD": "", "x.star": "y = 1\n", "a.bzl": "load(':x.star', 'y')\nprint(y)\n"}
+	if code, out := runIn(t, files, "a.bzl"); code != exitOK {
+		t.Errorf("both markers: exit %d:\n%s", code, out)
+	}
+	if code, out := runIn(t, files, "--dialect=bazel", "a.bzl"); code != exitError {
+		t.Errorf("--dialect=bazel: exit %d:\n%s", code, out)
+	}
+}

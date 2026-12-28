@@ -592,6 +592,7 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 		test    bool
 		config  bool
 		shebang string
+		guessed bool
 	}
 	cache := make(map[key]*checker.Checker)
 	return func(path string, src []byte) ([]checker.Diagnostic, error) {
@@ -602,13 +603,16 @@ func newFileChecker(cl classifier.Classifier, p builtins.EnvironmentProvider, ex
 		testEnv, isTest := predeclared.Skytest(path)
 		configEnv, isConfig := predeclared.SkyConfig(path)
 		shebangEnv, shebangHost, _ := predeclared.ShebangFor(path, class, src)
-		k := key{class.Dialect, class.FileKind, isTest, isConfig, shebangHost}
+		k := key{class.Dialect, class.FileKind, isTest, isConfig, shebangHost, class.Unsure}
 		c, ok := cache[k]
 		if !ok {
 			opts := checker.OptionsFor(p, k.dialect, k.kind).
 				WithEnvironment(testEnv).
 				WithEnvironment(configEnv).
 				WithEnvironment(shebangEnv)
+			if class.Unsure {
+				opts = opts.ForGuessedHost()
+			}
 			c = checker.New(opts.WithEnvironment(builtins.Environment{Names: extra}))
 			cache[k] = c
 		}
@@ -666,10 +670,16 @@ var otherExtensions = []string{
 }
 
 // ignoredFile reports whether path is a file that is not to be checked although
-// it was named. A dialect or --ext can say that it is Starlark after all.
+// it was named. Its name, as in BUILD.yaml, a dialect, --dialect or --ext can
+// say that it is Starlark after all.
 func ignoredFile(cl classifier.Classifier, path string, extensions []string) bool {
 	if !slices.Contains(otherExtensions, strings.ToLower(filepath.Ext(path))) ||
 		hasExtension(path, extensions) || classifier.IsSource(cl, path) {
+		return false
+	}
+	class, err := cl.Classify(path)
+	if err != nil || class.FileKind != filekind.KindUnknown && class.FileKind != filekind.KindStarlark ||
+		class.Reason.By == "flag" || class.Reason.By == "rule" {
 		return false
 	}
 	info, err := os.Stat(path)
