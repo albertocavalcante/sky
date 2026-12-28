@@ -124,28 +124,26 @@ func coveredFiles(s selector, files []string) []string {
 }
 
 func allRan(result *tester.RunResult, files []string) bool {
-	for _, f := range files {
-		ran := false
-		for _, fr := range result.Files {
-			if sameFile(fr.Path, f) && fileErrorOf(fr) == nil {
-				ran = true
-				break
-			}
+	ran := make(map[string]bool, len(result.Files))
+	for _, fr := range result.Files {
+		if fileErrorOf(fr) == nil {
+			ran[absolute(fr.Path)] = true
 		}
-		if !ran {
+	}
+	for _, f := range files {
+		if !ran[absolute(f)] {
 			return false
 		}
 	}
 	return true
 }
 
-func sameFile(a, b string) bool {
-	aa, err1 := filepath.Abs(a)
-	bb, err2 := filepath.Abs(b)
-	if err1 != nil || err2 != nil {
-		return a == b
+// absolute returns path unchanged when the working directory is unknown.
+func absolute(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
 	}
-	return aa == bb
+	return path
 }
 
 func selectorMatched(result *tester.RunResult, s selector) bool {
