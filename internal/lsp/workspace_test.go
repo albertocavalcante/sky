@@ -1350,3 +1350,43 @@ func TestLoadModuleDefinitionChanged(t *testing.T) {
 		t.Fatalf("stale module destination: got %v, %v", got, err)
 	}
 }
+
+// A delete-only watcher also reports build artifacts outside the index.
+func BenchmarkUnrelatedWorkspaceDelete(b *testing.B) {
+	w := NewWorkspaceIndex("/workspace")
+	for i := range 10000 {
+		w.publishFile(filepath.Join("/workspace", strconv.Itoa(i), "BUILD"), nil, nil)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		w.remove("/workspace/out/generated.o")
+	}
+}
+
+func TestWorkspaceDirectoryCounts(t *testing.T) {
+	root := t.TempDir()
+	w := NewWorkspaceIndex(root)
+	dir := filepath.Join(root, "pkg")
+	file := filepath.Join(dir, "lib.bzl")
+	other := filepath.Join(root, "other.bzl")
+	w.publishFile(file, nil, w.startScan())
+	w.publishFile(file, nil, nil)
+	w.storeRefreshed(other, indexedContent{}, w.snapshot())
+	w.remove(filepath.Join(root, "unrelated.o"))
+	if w.descendants[root] != 2 || w.descendants[dir] != 1 {
+		t.Fatalf("incorrect counts after updates: %v", w.descendants)
+	}
+	w.remove(dir, dir)
+	if len(w.files) != 1 || w.descendants[root] != 1 || w.descendants[dir] != 0 {
+		t.Fatalf("incorrect counts after folder delete: %v", w.descendants)
+	}
+	w.remove(other)
+	if len(w.descendants) != 0 {
+		t.Fatalf("stale counts after last delete: %v", w.descendants)
+	}
+	w.publishFile(file, nil, nil)
+	w.Clear()
+	if len(w.descendants) != 0 {
+		t.Fatalf("stale counts after clear: %v", w.descendants)
+	}
+}

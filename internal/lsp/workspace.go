@@ -36,6 +36,7 @@ type WorkspaceIndex struct {
 	scanStarted                 bool
 	generation, clearGeneration uint64
 	files                       map[string]indexedFile
+	descendants                 map[string]int // indexed files below each directory, protected by mu
 	deletions                   *deletion
 }
 
@@ -80,9 +81,28 @@ func deletedBetween(start, end *deletion, path string) bool {
 	return false
 }
 
-// remove drops files and, for a path that is not an indexed file, whatever is
-// indexed below it. The event for a deleted directory may be the only one, and
-// its path does not say that it was a directory.
+// A delete-only watcher also reports unrelated files. Track directory
+// membership so those events never require a walk of the whole index.
+// Both helpers require the write lock.
+func (w *WorkspaceIndex) countAncestors(path string, delta int) {
+	for dir := filepath.Dir(path); dir != path; dir = filepath.Dir(dir) {
+		w.descendants[dir] += delta
+		if w.descendants[dir] == 0 {
+			delete(w.descendants, dir)
+		}
+		path = dir
+	}
+}
+
+func (w *WorkspaceIndex) setFile(path string, file indexedFile) {
+	if _, ok := w.files[path]; !ok {
+		w.countAncestors(path, 1)
+	}
+	w.files[path] = file
+}
+
+// remove drops matching files and any indexed descendants. A directory may
+// produce a single delete event with no indication of its kind.
 func (w *WorkspaceIndex) remove(paths ...string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -90,7 +110,9 @@ func (w *WorkspaceIndex) remove(paths ...string) {
 	for _, path := range paths {
 		if _, isFile := w.files[path]; isFile {
 			delete(w.files, path)
-		} else {
+			w.countAncestors(path, -1)
+		}
+		if w.descendants[path] > 0 {
 			dirs[path] = true
 		}
 		w.deletions.path = path
@@ -98,7 +120,13 @@ func (w *WorkspaceIndex) remove(paths ...string) {
 		w.deletions = w.deletions.next
 	}
 	if len(dirs) > 0 {
-		maps.DeleteFunc(w.files, func(path string, _ indexedFile) bool { return hasAncestor(dirs, path) })
+		maps.DeleteFunc(w.files, func(path string, _ indexedFile) bool {
+			if !hasAncestor(dirs, path) {
+				return false
+			}
+			w.countAncestors(path, -1)
+			return true
+		})
 	}
 }
 
@@ -150,7 +178,7 @@ type SymbolDef struct {
 
 // NewWorkspaceIndex creates a new index of the files below the roots.
 func NewWorkspaceIndex(roots ...string) *WorkspaceIndex {
-	return &WorkspaceIndex{roots: roots, logger: log.Default(), deletions: &deletion{}, files: make(map[string]indexedFile)}
+	return &WorkspaceIndex{roots: roots, logger: log.Default(), deletions: &deletion{}, files: make(map[string]indexedFile), descendants: make(map[string]int)}
 }
 
 // containing returns the roots that hold path, nearest first.
@@ -227,6 +255,7 @@ func (w *WorkspaceIndex) Clear() {
 	w.clearGeneration = w.generation
 	w.deletions = &deletion{}
 	clear(w.files)
+	clear(w.descendants)
 }
 
 // fileSymbols retains only compact selections from a parsed source. A failed
@@ -294,12 +323,12 @@ func (w *WorkspaceIndex) publish(path string, content func() indexedContent, sca
 		// request dispatched after the scan began. Later scans can discover
 		// a recreated file and must still advance its generation.
 		if scan.initial {
-			w.files[path] = indexedFile{generation: scan.generation, content: content}
+			w.setFile(path, indexedFile{generation: scan.generation, content: content})
 			return
 		}
 	}
 	w.generation++
-	w.files[path] = indexedFile{generation: w.generation, content: content}
+	w.setFile(path, indexedFile{generation: w.generation, content: content})
 }
 
 // storeRefreshed keeps content that was read from disk after the snapshot,
@@ -312,7 +341,7 @@ func (w *WorkspaceIndex) storeRefreshed(path string, content indexedContent, sna
 	if w.clearGeneration > snap.generation || generation > snap.generation || deletedBetween(snap.deletions, w.deletions, path) {
 		return
 	}
-	w.files[path] = indexedFile{generation: generation, content: func() indexedContent { return content }}
+	w.setFile(path, indexedFile{generation: generation, content: func() indexedContent { return content }})
 }
 
 // workspacePath applies the same file policy to editor saves and disk events.
