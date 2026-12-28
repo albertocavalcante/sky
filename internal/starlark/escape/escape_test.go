@@ -160,7 +160,7 @@ func bazelPlusStarlark(content string, isBytes bool) bool {
 		next++
 		var ok bool
 		switch c := runes[next-1]; {
-		case strings.IndexRune("abfnrtv\\'\"\n", c) >= 0:
+		case strings.ContainsRune("abfnrtv\\'\"\n", c):
 			ok = true
 		case c == 'x':
 			var n uint64
