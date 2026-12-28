@@ -14,9 +14,13 @@ import (
 )
 
 const (
-	// DefaultCloseBudget bounds best-effort ContinueExecution(0) + socket close
+	// DefaultCloseBudget bounds breakpoint removal, worker release and socket close
 	// during transport teardown so Bazel's command lock is never held indefinitely.
 	DefaultCloseBudget = 500 * time.Millisecond
+
+	// Bazel has no all-workers-quiescent event. Briefly drain delayed worker
+	// notifications after the last observed resume, within the close budget.
+	detachQuietPeriod = 25 * time.Millisecond
 
 	// WireChannelCapacity bounds the single wire-ordered event channel between
 	// readLoop and actorLoop. Overflow fails the session cleanly rather than
@@ -102,7 +106,9 @@ type Client struct {
 	pending  map[int64]*pendingCall
 
 	transportBroken atomic.Bool
+	clearSeq        atomic.Int64
 	detachSeq       atomic.Int64
+	resumeAgain     chan struct{}
 
 	wireCh      chan wireEvent
 	queuedBytes atomic.Int64
@@ -120,15 +126,16 @@ type Client struct {
 // starts the dedicated readLoop -> wireCh -> actorLoop pipeline.
 func NewClient(conn net.Conn, callbacks ClientCallbacks) *Client {
 	c := &Client{
-		conn:      conn,
-		reader:    bufio.NewReader(conn),
-		writeSem:  make(chan struct{}, 1),
-		pending:   make(map[int64]*pendingCall),
-		wireCh:    make(chan wireEvent, WireChannelCapacity),
-		closedCh:  make(chan struct{}),
-		actorDone: make(chan struct{}),
-		readDone:  make(chan struct{}),
-		callbacks: callbacks,
+		conn:        conn,
+		reader:      bufio.NewReader(conn),
+		writeSem:    make(chan struct{}, 1),
+		pending:     make(map[int64]*pendingCall),
+		wireCh:      make(chan wireEvent, WireChannelCapacity),
+		closedCh:    make(chan struct{}),
+		actorDone:   make(chan struct{}),
+		readDone:    make(chan struct{}),
+		resumeAgain: make(chan struct{}, 1),
+		callbacks:   callbacks,
 	}
 	c.writeSem <- struct{}{}
 
@@ -270,7 +277,7 @@ func (c *Client) writeRequest(ctx context.Context, payload []byte) error {
 }
 
 // Close releases paused workers and closes the connection. One absolute
-// deadline covers acquiring the writer, sending Continue(0) and draining.
+// deadline covers acquiring the writer, clearing breakpoints, resuming and draining.
 func (c *Client) Close(budget time.Duration) error {
 	if budget <= 0 {
 		budget = DefaultCloseBudget
@@ -296,19 +303,39 @@ func (c *Client) detach(deadline time.Time) {
 	if c.transportBroken.Load() || c.conn.SetWriteDeadline(deadline) != nil {
 		return
 	}
-	c.stateMu.Lock()
-	c.nextSeq++
-	seq := c.nextSeq
-	c.stateMu.Unlock()
-	c.detachSeq.Store(seq)
-	raw, err := MarshalDebugRequest(&DebugRequest{SequenceNumber: seq, ContinueExecution: &ContinueExecutionRequest{}})
-	if err != nil || WriteDelimitedFrame(c.conn, raw) != nil {
+	// Bazel processes commands in order. Pipeline the release so a delayed
+	// clear response cannot consume the time left for resuming workers.
+	if !c.writeDetach(&DebugRequest{SetBreakpoints: &SetBreakpointsRequest{}}) {
 		return
 	}
-	select {
-	case <-c.readDone:
-	case <-timer.C:
+	for time.Now().Before(deadline) {
+		if !c.writeDetach(&DebugRequest{ContinueExecution: &ContinueExecutionRequest{}}) {
+			return
+		}
+		select {
+		case <-c.readDone:
+			return
+		case <-timer.C:
+			return
+		case <-c.resumeAgain:
+			// A worker was already entering a breakpoint when we cleared it.
+		}
 	}
+}
+
+// The caller owns writeSem. Never append to a failed or partial write.
+func (c *Client) writeDetach(req *DebugRequest) bool {
+	c.stateMu.Lock()
+	c.nextSeq++
+	req.SequenceNumber = c.nextSeq
+	c.stateMu.Unlock()
+	if req.ContinueExecution != nil {
+		c.detachSeq.Store(req.SequenceNumber)
+	} else {
+		c.clearSeq.Store(req.SequenceNumber)
+	}
+	raw, err := MarshalDebugRequest(req)
+	return err == nil && WriteDelimitedFrame(c.conn, raw) == nil
 }
 
 func (c *Client) failTransport(err error) {
@@ -385,7 +412,8 @@ func (c *Client) readLoop() {
 	// continued notification from the worker it just released. Either
 	// can arrive first. Closing on the reply alone can break worker writes.
 	paused := make(map[int64]struct{})
-	acknowledged := false
+	var acknowledged int64
+	cleared := false
 
 	for {
 		raw, err := ReadDelimitedFrame(c.reader)
@@ -413,15 +441,35 @@ func (c *Client) readLoop() {
 				delete(paused, v.ThreadID)
 			}
 		}
+		if seq := c.clearSeq.Load(); seq != 0 && ev.SequenceNumber == seq {
+			cleared = true
+			continue
+		}
 		if seq := c.detachSeq.Load(); seq != 0 {
 			if ev.SequenceNumber == seq {
 				if ev.ContinueExecution == nil {
 					return
 				}
-				acknowledged = true
+				acknowledged = seq
 			}
-			if acknowledged && len(paused) == 0 {
-				return
+			if (cleared || acknowledged == seq) && ev.ThreadPaused != nil {
+				// A late pause may race the first resume and need another
+				// release. Coalesce concurrent workers without blocking reads.
+				select {
+				case c.resumeAgain <- struct{}{}:
+				default:
+				}
+			}
+			if acknowledged == seq && len(paused) == 0 {
+				// The absolute timer in detach still bounds a noisy peer.
+				if err := c.conn.SetReadDeadline(time.Now().Add(detachQuietPeriod)); err != nil {
+					return
+				}
+			} else if ev.ThreadPaused != nil {
+				// Wait for the next resume acknowledgement and worker events.
+				if err := c.conn.SetReadDeadline(time.Time{}); err != nil {
+					return
+				}
 			}
 			continue
 		}
