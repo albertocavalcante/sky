@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
 import { registerTestCodeLens } from "./codelens";
+import { AdapterLifecycle, ReportGuard } from "./lifecycle";
 import {
   buildAdapterArgs,
   DEBUG_TYPE,
@@ -44,22 +45,37 @@ export function registerDebugger(ctx: ExtensionContext): void {
     },
   };
 
+  const reportGuard = new ReportGuard((message) => {
+    ctx.outputChannel.error(`DAP adapter error: ${message}`);
+  });
+  ctx.registerDisposable(
+    new vscode.Disposable(() => {
+      reportGuard.dispose();
+    })
+  );
+
   const trackerFactory: vscode.DebugAdapterTrackerFactory = {
     createDebugAdapterTracker(session: vscode.DebugSession): vscode.DebugAdapterTracker {
+      const lifecycle = new AdapterLifecycle((message) => {
+        reportGuard.report(message);
+      });
       return {
         onWillStartSession: (): void => {
           ctx.outputChannel.debug(`DAP session starting: ${session.id}`);
         },
         onWillReceiveMessage: (message: unknown): void => {
+          lifecycle.received(message);
           ctx.outputChannel.trace(`dap -> ${JSON.stringify(message)}`);
         },
         onDidSendMessage: (message: unknown): void => {
+          lifecycle.sent(message);
           ctx.outputChannel.trace(`dap <- ${JSON.stringify(message)}`);
         },
         onError: (error: Error): void => {
-          ctx.outputChannel.error(`DAP adapter error: ${error.message}`);
+          lifecycle.error(error);
         },
         onExit: (code: number | undefined, signal: string | undefined): void => {
+          lifecycle.exit(code, signal);
           ctx.outputChannel.debug(
             `DAP adapter exited (code=${String(code ?? "none")}, signal=${signal ?? "none"})`
           );
