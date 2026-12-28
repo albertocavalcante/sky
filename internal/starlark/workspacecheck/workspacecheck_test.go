@@ -737,15 +737,15 @@ func TestLibraryEdgesFollowRepositoryChanges(t *testing.T) {
 	})
 	c := New(Options{})
 	lib := filepath.Join(root, "lib.bzl")
-	old := c.getRepoState(root)
-	if len(c.getBzlInfo(old, lib).intraLoads) != 1 {
+	old := c.newCheck().getRepoState(root)
+	if len(c.newCheck().getBzlInfo(old, lib).intraLoads) != 1 {
 		t.Fatal("missing original load edge")
 	}
 	writeFiles(t, root, map[string]string{".bazelignore": "sub\n"})
 	c.Invalidate(filepath.Join(root, ".bazelignore"))
 	// A check using the previous repository snapshot finishes late.
-	_ = c.getBzlInfo(old, lib)
-	if got := c.getBzlInfo(c.getRepoState(root), lib).intraLoads; len(got) != 0 {
+	_ = c.newCheck().getBzlInfo(old, lib)
+	if got := c.newCheck().getBzlInfo(c.newCheck().getRepoState(root), lib).intraLoads; len(got) != 0 {
 		t.Fatalf("ignored package still present in load edges: %v", got)
 	}
 }

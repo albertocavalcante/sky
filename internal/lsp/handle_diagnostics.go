@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -239,16 +238,6 @@ func (s *Server) workspaceCheckReadFile(path string) ([]byte, error) {
 		return data, nil
 	}
 	return filekind.ReadRegularFile(path)
-}
-
-// workspaceCheckFileExists reports whether path is open in the editor or exists
-// as a regular file on disk. It never holds s.mu during filesystem I/O.
-func (s *Server) workspaceCheckFileExists(path string) bool {
-	if s.hasOpenDocument(path) {
-		return true
-	}
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
 }
 
 func (s *Server) openDocumentBytes(path string) ([]byte, bool) {

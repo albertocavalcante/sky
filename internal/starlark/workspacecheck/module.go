@@ -94,7 +94,7 @@ func (m *moduleInfo) addApparent(name string, isDev bool) {
 
 // loadModuleInfo parses <repoRoot>/MODULE.bazel (and any include()d segments)
 // if present. Returns nil if MODULE.bazel does not exist or fails to parse.
-func (c *Checker) loadModuleInfo(repoRoot string) *moduleInfo {
+func (c *check) loadModuleInfo(repoRoot string) *moduleInfo {
 	modPath := filepath.Join(repoRoot, "MODULE.bazel")
 	if !c.fileExists(modPath) {
 		return nil
@@ -111,7 +111,7 @@ func (c *Checker) loadModuleInfo(repoRoot string) *moduleInfo {
 	return info
 }
 
-func (c *Checker) parseModuleFile(repoRoot, modPath string, info *moduleInfo, visited map[string]bool) bool {
+func (c *check) parseModuleFile(repoRoot, modPath string, info *moduleInfo, visited map[string]bool) bool {
 	clean := filepath.Clean(modPath)
 	if visited[clean] {
 		return true

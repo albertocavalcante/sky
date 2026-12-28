@@ -288,7 +288,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Each file gets the predeclared names of its dialect and kind.
 	checkFile := newFileChecker(dialects, dialectnames.Provider{Set: dialects.Defined()}, extraNames)
-	wsChecker := workspacecheck.New(workspacecheck.Options{})
+	wsChecker := workspacecheck.New(workspacecheck.Options{AssumeUnchanged: true})
 
 	// Check all files
 	var reasons []classifier.Reason
