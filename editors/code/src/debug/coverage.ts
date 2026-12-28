@@ -91,6 +91,13 @@ export class CoverageRun {
       if (!current()) {
         return;
       }
+      // Formatting during save precedes this measurement. Keep changes
+      // only if they invalidate a previous contribution to the same run.
+      for (const file of this.changes) {
+        if (!this.paths.has(file)) {
+          this.changes.delete(file);
+        }
+      }
       await invoke(["-coverage", `-coverprofile=${profile}`]);
       if (!current()) {
         return;

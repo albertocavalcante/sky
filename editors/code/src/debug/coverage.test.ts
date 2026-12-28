@@ -125,6 +125,21 @@ describe("coverage", () => {
     expect(addCoverage).not.toHaveBeenCalled();
   });
 
+  it("keeps a clean test that was formatted on save before measurement", async () => {
+    const { root, uri } = await fixture();
+    const coverage = new CoverageRun();
+    coverage.changed(uri);
+    await coverage.collect(
+      uri,
+      root,
+      writer(profile([{ path: "example.star", lines: { ["1"]: 1 } }]), []),
+      () => true
+    );
+    const run = { addCoverage: vi.fn(), appendOutput: vi.fn() };
+    coverage.publish(run as unknown as vscode.TestRun);
+    expect(run.addCoverage).toHaveBeenCalledOnce();
+  });
+
   it("drops hits for a loaded module edited during a run", async () => {
     const { root, uri } = await fixture();
     const library = path.join(root, "library.bzl");
