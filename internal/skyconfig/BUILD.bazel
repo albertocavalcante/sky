@@ -26,6 +26,7 @@ go_test(
         "dialect_test.go",
         "free_table_test.go",
         "lintpolicy_test.go",
+        "lintrules_test.go",
         "nesting_test.go",
         "strict_test.go",
     ],

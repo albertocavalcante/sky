@@ -497,6 +497,9 @@ func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 		cfg.WarningsAsErrors = bool(b)
 	}
 
+	if err := parseLintRules(d, cfg); err != nil {
+		return err
+	}
 	if err := parseTables(d, "ban", func(table *starlark.Dict) error {
 		var ban skyconfig.LintBan
 		err := errors.Join(
@@ -531,6 +534,40 @@ func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 		return err
 	}
 	return cfg.ValidatePolicies()
+}
+
+// parseLintRules parses lint.rules, a dict of rule name to settings.
+func parseLintRules(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
+	value, found, _ := d.Get(starlark.String("rules"))
+	if !found {
+		return nil
+	}
+	rules, ok := value.(*starlark.Dict)
+	if !ok {
+		return fmt.Errorf("rules must be a dict, got %s", value.Type())
+	}
+	cfg.Rules = make(map[string]skyconfig.LintRule, rules.Len())
+	for _, item := range rules.Items() {
+		name, ok := starlark.AsString(item[0])
+		if !ok {
+			return fmt.Errorf("rules: %s is not a rule name", item[0].String())
+		}
+		table, ok := item[1].(*starlark.Dict)
+		if !ok {
+			return fmt.Errorf("rules.%q must be a dict, got %s", name, item[1].Type())
+		}
+		for _, key := range table.Keys() {
+			if s, _ := starlark.AsString(key); s != "severity" {
+				return fmt.Errorf("rules.%q: unknown key %s: a rule has only severity", name, key.String())
+			}
+		}
+		var rule skyconfig.LintRule
+		if err := parseString(table, "severity", &rule.Severity); err != nil {
+			return fmt.Errorf("rules.%q: %w", name, err)
+		}
+		cfg.Rules[name] = rule
+	}
+	return cfg.ValidateRules()
 }
 
 // parseTables calls parse for each dict of the list at key, if there is one.

@@ -152,6 +152,9 @@ type LintConfig struct {
 	// WarningsAsErrors treats warnings as errors.
 	WarningsAsErrors bool `json:"warnings_as_errors" toml:"warnings_as_errors"`
 
+	// Rules changes how single rules report, by rule name.
+	Rules map[string]LintRule `json:"rules" toml:"rules"`
+
 	// Bans forbid calls and loads.
 	Bans []LintBan `json:"ban" toml:"ban"`
 
@@ -418,6 +421,12 @@ func (c *Config) Merge(other *Config) {
 	}
 	if other.Lint.WarningsAsErrors {
 		c.Lint.WarningsAsErrors = true
+	}
+	for name, rule := range other.Lint.Rules {
+		if c.Lint.Rules == nil {
+			c.Lint.Rules = make(map[string]LintRule)
+		}
+		c.Lint.Rules[name] = rule
 	}
 	c.Lint.Bans = append(c.Lint.Bans, other.Lint.Bans...)
 	c.Lint.Requirements = append(c.Lint.Requirements, other.Lint.Requirements...)

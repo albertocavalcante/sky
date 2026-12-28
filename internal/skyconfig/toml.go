@@ -47,6 +47,17 @@ func LoadTOMLConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("config %s: test.coverage.fail_under: %w", path, err)
 	}
 
+	// The names below lint.rules are free, so the check above did not look at
+	// what follows them.
+	for _, k := range md.Keys() {
+		if len(k) > 3 && k[0] == "lint" && k[1] == "rules" && (len(k) > 4 || k[3] != "severity") {
+			return nil, fmt.Errorf("config %s: unknown key %s: a rule has only severity", path, k)
+		}
+	}
+	if err := cfg.Lint.ValidateRules(); err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
+	}
+
 	if err := cfg.Lint.ValidatePolicies(); err != nil {
 		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
