@@ -92,3 +92,30 @@ func TestCSTKeepsEscapedDoubleQuotes(t *testing.T) {
 		}
 	}
 }
+
+func TestCSTTripleQuotes(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		kind      filekind.Kind
+		src, want string
+	}{
+		{"docstring", filekind.KindBzl, "def f():\n    '''Doc.'''\n    pass\n", "def f():\n    \"\"\"Doc.\"\"\"\n    pass\n"},
+		{"multiline", filekind.KindBUILD, "x = '''a\nb'''\n", "x = \"\"\"a\nb\"\"\"\n"},
+		{"two after UTF-8", filekind.KindBzl, "x = \"é\" + '''a''' + '''b'''\n", "x = \"é\" + \"\"\"a\"\"\" + \"\"\"b\"\"\"\n"},
+		{"raw", filekind.KindBUCK, "x = r'''a\\b'''\n", "x = r\"\"\"a\\b\"\"\"\n"},
+		{"double quote", filekind.KindBzl, "x = '''a\"b'''\n", "x = '''a\"b'''\n"},
+		{"escaped quote", filekind.KindBzl, "x = '''a\\x22b'''\n", "x = '''a\\x22b'''\n"},
+		{"comment", filekind.KindBUILD, "# '''x'''\n", "# '''x'''\n"},
+		{"plain", filekind.KindStarlark, "x = '''a'''\n", "x = '''a'''\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := checkIdempotent(t, formatter.CST, []byte(tc.src), tc.kind)
+			if err != nil || string(out) != tc.want {
+				t.Fatalf("got %q (%v), want %q", out, err, tc.want)
+			}
+			if tc.src[0] == 'x' && evalX(t, out) != evalX(t, []byte(tc.src)) {
+				t.Fatal("string value changed")
+			}
+		})
+	}
+}
