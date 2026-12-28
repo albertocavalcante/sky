@@ -65,6 +65,33 @@ func TestStructFields(t *testing.T) {
 	}
 }
 
+const branchCups = `def describe(mint):
+    if mint:
+        cup = struct(taste = "cool", leaves = 3)
+    else:
+        cup = struct(taste = "sweet", sugar = 1)
+`
+
+func TestSharedStructFields(t *testing.T) {
+	s, _ := projectServer(t)
+	root := t.TempDir()
+	createTestFile(t, root, "MODULE.bazel", "")
+	path := filepath.Join(root, "branch_union.bzl")
+	const src = branchCups + "    return cup.|"
+	fieldChoices(t, s, path, src, "taste")
+	fieldChoices(t, s, path, strings.Replace(src, "sugar", "leaves", 1), "leaves", "taste")
+	fieldChoices(t, s, path, strings.Replace(src, "taste", "aroma", 1))
+	fieldChoices(t, s, path, strings.Replace(src, "describe(mint)", "describe(mint, struct)", 1))
+	firstArm, _, _ := strings.Cut(branchCups, "    else:")
+	fieldChoices(t, s, path, firstArm+"    return cup.|")
+	fieldChoices(t, s, path, firstArm+"        print(cup.|)\n    else:\n        cup = struct(taste = 1)")
+	fieldChoices(t, s, path, src, "taste")
+
+	// Each branch has a definition. Neither alone represents this use.
+	p := fieldUse(t, s, path, branchCups+"    return cup.ta|ste")
+	checkTarget(t, s, p, "", protocol.Position{}, protocol.Position{})
+}
+
 func TestIndexedStructFields(t *testing.T) {
 	s, _ := projectServer(t)
 	root := t.TempDir()
@@ -89,7 +116,7 @@ func TestIndexedStructFields(t *testing.T) {
 	fieldChoices(t, s, path, "struct = custom\n"+def+"cups[0].|")
 }
 
-func TestIndexedFieldsAfterDialectChange(t *testing.T) {
+func TestStructFieldsAfterDialectChange(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	s, _ := projectServer(t)
 	root := t.TempDir()
@@ -97,6 +124,8 @@ func TestIndexedFieldsAfterDialectChange(t *testing.T) {
 	createTestFile(t, root, ".buckconfig", "")
 	path := filepath.Join(root, "defs.bzl")
 	const src = "cups = [struct(taste='mint')]\ncups[0].|"
+	const shared = branchCups + "    return cup.|"
+	fieldChoices(t, s, path, shared, "taste")
 	fieldChoices(t, s, path, src, "taste")
 	for _, tc := range []struct {
 		dialect string
@@ -110,6 +139,7 @@ func TestIndexedFieldsAfterDialectChange(t *testing.T) {
 		})
 		must(t, err)
 		fieldChoices(t, s, path, src, tc.want...)
+		fieldChoices(t, s, path, shared, tc.want...)
 	}
 }
 
@@ -120,7 +150,9 @@ func TestStructFieldEdit(t *testing.T) {
 	createTestFile(t, root, ".buckconfig", "")
 	path := filepath.Join(root, "defs.bzl")
 	const def = "\ufefftea = struct(flavor = \"mint\", strength = 2)\r\ncups = [struct(flavor=1)]\r\n"
+	shared := strings.ReplaceAll(branchCups, "taste", "flavor")
 	for _, tc := range []struct{ src, want string }{
+		{shared + "    return ['🍵', cup.fl|xyz]", shared + "    return ['🍵', cup.flavor]"},
 		{"cup = tea.f|", "cup = tea.flavor"},
 		{"x = [\"🍵\", tea.fl|vor] # keep", "x = [\"🍵\", tea.flavor] # keep"},
 		{"tea.f|xyz()", "tea.flavor()"},
@@ -165,6 +197,7 @@ func TestStructFieldHosts(t *testing.T) {
 			want = []string{"flavor"}
 		}
 		fieldChoices(t, s, filepath.Join(root, tc.name), src, want...)
+		fieldChoices(t, s, filepath.Join(root, tc.name), strings.ReplaceAll(branchCups, "taste", "flavor")+"    return cup.|", want...)
 		fieldChoices(t, s, filepath.Join(root, tc.name), "s = [struct(flavor=1)]\ns[0].|", want...)
 	}
 }
@@ -174,9 +207,13 @@ func TestStructFieldRequests(t *testing.T) {
 	root := t.TempDir()
 	createTestFile(t, root, "MODULE.bazel", "")
 	path := filepath.Join(root, "defs.bzl")
-	for _, src := range []string{"s = struct(f=1)\ns.|", "s = [struct(f=1)]\ns[0].|"} {
+	for _, src := range []string{
+		"s = struct(f=1)\ns.|",
+		"s = [struct(f=1)]\ns[0].|",
+		strings.ReplaceAll(branchCups, "taste = ", "f=") + "    return cup.|",
+	} {
 		req := keywordRequest(t, s, path, src)
-		fieldChoices(t, s, path, strings.Replace(src, "f=1", "g=1", 1), "g")
+		fieldChoices(t, s, path, strings.ReplaceAll(src, "f=", "g="), "g")
 		result, err := s.Handle(t.Context(), req)
 		if e, ok := err.(*ResponseError); !ok || e.Code != CodeContentModified || result != nil {
 			t.Errorf("stale request got %v, %v", result, err)
@@ -201,6 +238,9 @@ func TestStructFieldProvider(t *testing.T) {
 	s := NewServerWithProvider(nil, fieldProvider{&mockProvider{dialects: []string{"starlark"}}})
 	s.initialized = true
 	path := filepath.Join(t.TempDir(), "example.star")
+	const shared = branchCups + "    return cup.|"
+	fieldChoices(t, s, path, strings.ReplaceAll(shared, "struct(", "record("), "taste")
+	fieldChoices(t, s, path, shared)
 	fieldChoices(t, s, path, "s = [record(custom = 1)]\ns[0].|", "custom")
 	fieldChoices(t, s, path, "s = [struct(ignored = 1)]\ns[0].|")
 	fieldChoices(t, s, path, "s = record(custom = 1)\ns.|", "custom")

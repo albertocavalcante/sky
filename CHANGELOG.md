@@ -22,6 +22,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Changed
 
+- **Completion** suggests the fields shared by both structs when an
+  `if` and `else` assign them to the same local variable.
+
 - **Completion** suggests fields of the selected struct after a literal
   list index such as `cups[0].` in Bazel and Buck2 files.
 

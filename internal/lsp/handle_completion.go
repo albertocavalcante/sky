@@ -355,20 +355,26 @@ func (s *Server) valueMemberCompletions(doc *Document, offset int, receiver, pre
 	} else {
 		set = members.At(src, syntax.Span{Start: dot - len(receiver), End: dot}, env)
 	}
-	if len(set.Fields) == 0 && len(set.Methods) == 0 {
+	if len(set.Fields) == 0 && len(set.SharedFields) == 0 && len(set.Methods) == 0 {
 		return nil
 	}
 	lines := doc.lineIndex()
 	editRange := protocol.Range{Start: lines.position(start), End: lines.position(end)}
 	var items []protocol.CompletionItem
-	for _, field := range set.Fields {
-		if !strings.HasPrefix(field.Name, prefix) {
-			continue
+	addField := func(name string) {
+		if !strings.HasPrefix(name, prefix) {
+			return
 		}
 		items = append(items, protocol.CompletionItem{
-			Label: field.Name, Kind: protocol.CompletionItemKindField,
-			TextEdit: protocol.Or_InsertReplaceEdit_TextEdit{Value: protocol.TextEdit{Range: editRange, NewText: field.Name}},
+			Label: name, Kind: protocol.CompletionItemKindField,
+			TextEdit: protocol.Or_InsertReplaceEdit_TextEdit{Value: protocol.TextEdit{Range: editRange, NewText: name}},
 		})
+	}
+	for _, field := range set.Fields {
+		addField(field.Name)
+	}
+	for _, field := range set.SharedFields {
+		addField(field.Name)
 	}
 	for _, name := range set.Methods {
 		if !strings.HasPrefix(name, prefix) {
