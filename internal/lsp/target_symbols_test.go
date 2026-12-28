@@ -157,8 +157,8 @@ func TestTargetOutlineSnapshot(t *testing.T) {
 			t.Fatalf("stale result %v, %v", result, err)
 		}
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(errClientCancelled)
 	if got, err := s.Handle(ctx, pending()); got != nil || err == nil {
 		t.Errorf("cancelled request got %v, %v", got, err)
 	} else if e, ok := err.(*ResponseError); !ok || e.Code != CodeRequestCancelled {

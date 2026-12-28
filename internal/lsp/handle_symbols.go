@@ -54,8 +54,10 @@ func (s *Server) handleDocumentSymbol(ctx context.Context, params json.RawMessag
 	if bom {
 		doc = &Document{URI: doc.URI, Content: src}
 	}
-	if ctx.Err() != nil {
-		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "outline request cancelled"}
+	// EOF cancels the connection context while accepted requests drain.
+	// Only an explicit client cancellation should discard this outline.
+	if context.Cause(ctx) == errClientCancelled {
+		return nil, &ResponseError{Code: CodeRequestCancelled, Message: errClientCancelled.Error()}
 	}
 	file, err := doc.parse(path, classification.FileKind)
 	symbols := []protocol.DocumentSymbol{}
@@ -72,8 +74,8 @@ func (s *Server) handleDocumentSymbol(ctx context.Context, params json.RawMessag
 			SelectionRange: protocol.Range{Start: lines.position(target.selection.Start), End: lines.position(target.selection.End)},
 		})
 	}
-	if ctx.Err() != nil {
-		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "outline request cancelled"}
+	if context.Cause(ctx) == errClientCancelled {
+		return nil, &ResponseError{Code: CodeRequestCancelled, Message: errClientCancelled.Error()}
 	}
 	slices.SortStableFunc(symbols, func(a, b protocol.DocumentSymbol) int {
 		x, y := a.Range.Start, b.Range.Start
