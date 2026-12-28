@@ -3,6 +3,7 @@ package skyrepl
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -51,6 +52,47 @@ func TestFixedFileLoadsAtNextCommand(t *testing.T) {
 	}
 	if got := globals["X"]; got != starlark.MakeInt(1) {
 		t.Errorf("X = %v, want 1", got)
+	}
+}
+
+func TestEditedFileLoadsAtNextCommand(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func(name, symbol string) string {
+		return fmt.Sprintf("load(%q, %q)\n", filepath.ToSlash(filepath.Join(dir, name)), symbol)
+	}
+	run, globals, _ := prompt(t, t.Context())
+
+	write("lib.star", "A = 1\n")
+	write("user.star", load("lib.star", "A")+"B = A\n")
+	write("other.star", "C = []\n")
+	for _, line := range []string{load("user.star", "B"), load("other.star", "C"), "OLD = C\n"} {
+		if err := run(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := run(load("lib.star", "Z")); err == nil {
+		t.Fatal("a missing name loaded")
+	}
+
+	write("lib.star", "A = 2\nZ = 1\n")
+	for _, line := range []string{"KEPT = B\n", load("lib.star", "Z"), load("user.star", "B"), load("other.star", "C")} {
+		if err := run(line); err != nil {
+			t.Fatalf("%s after the edit: %v", line, err)
+		}
+	}
+	for name, want := range map[string]int{"Z": 1, "KEPT": 1, "B": 2} {
+		if globals[name] != starlark.MakeInt(want) {
+			t.Errorf("%s = %v, want %d", name, globals[name], want)
+		}
+	}
+	if globals["C"] != globals["OLD"] {
+		t.Error("an unchanged file ran again")
 	}
 }
 

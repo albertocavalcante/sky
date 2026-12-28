@@ -82,6 +82,24 @@ Type expressions to evaluate. Use Ctrl-D or exit() to exit.
 10
 ```
 
+### Loading Files You Edit
+
+`load()` runs a file once. After you save a change, load it again to get the new
+version, without a restart:
+
+```
+>>> load("lib.star", "greet")
+>>> greet("Ana")
+"Hi, Ana"
+>>> # edit and save lib.star
+>>> load("lib.star", "greet")
+>>> greet("Ana")
+"Hello, Ana"
+```
+
+Files that load the changed file run again too. Values you already have stay as
+they are until you load them again.
+
 ## Built-in Modules
 
 skyrepl includes three built-in modules from the starlark-go standard library:
