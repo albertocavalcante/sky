@@ -760,12 +760,13 @@ func runWatchMode(
 
 // shareRun adds what the per-file runners of one run share: a registry, so that
 // snapshot names that share a file are detected across files too, and the names
-// of files in reports.
+// of files in reports. Libraries are compiled once for all of them.
 func shareRun(opts tester.Options) tester.Options {
 	if opts.SnapshotOwners == nil {
 		opts.SnapshotOwners = tester.NewSnapshotOwners()
 	}
 	opts.Names = reportpath.New()
+	opts.Programs = tester.NewPrograms()
 	return opts
 }
 
