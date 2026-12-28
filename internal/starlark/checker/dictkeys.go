@@ -18,11 +18,20 @@ const maxDictKeyDepth = 64
 // expressions (including inside select({...})).
 //
 // Neither go.starlark.net/resolve nor buildtools/v10/warn checks for duplicate
-// dictionary keys statically; starlark-go only rejects them at evaluation time
-// (SETDICTUNIQ), and Bazel rejects them as a hard error during loading.
-func duplicateDictKeys(f *syntax.File) []Diagnostic {
+// dictionary keys statically; Bazel rejects them as a hard error during
+// loading, while starlark-go parses and resolves them cleanly and only rejects
+// them at evaluation time (SETDICTUNIQ). Consequently, Bazel dialects report
+// SeverityError while non-Bazel dialects report SeverityWarning.
+//
+// Arguments to assert.fails(...) are skipped so intentional negative tests
+// (such as assert.fails(lambda: {"a": 1, "a": 2}, ...)) are not flagged.
+func (c *Checker) duplicateDictKeys(f *syntax.File) []Diagnostic {
+	severity := c.staticBugSeverity(f)
 	var diagnostics []Diagnostic
 	syntax.Walk(f, func(n syntax.Node) bool {
+		if isAssertFailsCall(n) {
+			return false
+		}
 		dict, ok := n.(*syntax.DictExpr)
 		if !ok || len(dict.List) < 2 {
 			return true
@@ -42,7 +51,7 @@ func duplicateDictKeys(f *syntax.File) []Diagnostic {
 				diagnostics = append(diagnostics, Diagnostic{
 					Pos:      start,
 					End:      end,
-					Severity: SeverityError,
+					Severity: severity,
 					Code:     "duplicate-dict-key",
 					Message:  fmt.Sprintf("duplicate dict key %s (first seen at %d:%d)", display, first.Line, first.Col),
 				})

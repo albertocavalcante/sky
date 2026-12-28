@@ -84,6 +84,7 @@ var findingsByProgram = sync.OnceValue(func() map[string][]string {
 // program uses to discard a value, and for the parameters of a function that has
 // to accept them.
 const expectedFindings = `
+skycheck duplicate-dict-key starlark_dict_2 5:5=one
 skycheck format-percent-mismatch starlark_float_0 393:30=%v
 skycheck format-percent-mismatch syntax_scan_0 297:22
 skycheck unhashable-element starlark_dict_1 5:5
