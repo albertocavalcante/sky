@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "starcheck",
+    srcs = [
+        "load.go",
+        "rule.go",
+        "values.go",
+    ],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/linter/starcheck",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/starlark/linter",
+        "//internal/starlark/linter/lintrules",
+        "//internal/starlark/treewalk",
+        "@com_github_bazel_contrib_buildtools_v10//build",
+        "@net_starlark_go//starlark",
+        "@net_starlark_go//syntax",
+    ],
+)
+
+go_test(
+    name = "starcheck_test",
+    srcs = ["starcheck_test.go"],
+    embed = [":starcheck"],
+    deps = ["//internal/starlark/linter"],
+)

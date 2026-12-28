@@ -1,0 +1,205 @@
+package starcheck
+
+import (
+	"fmt"
+	"maps"
+	"math/big"
+	"path"
+	"slices"
+
+	"github.com/bazel-contrib/buildtools/v10/build"
+	"go.starlark.net/starlark"
+
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
+	"github.com/albertocavalcante/sky/internal/starlark/linter/lintrules"
+	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
+)
+
+// node is a read-only value of a check: a part of the linted file, or the
+// context. at is nil for the file and the context.
+type node struct {
+	typ   string
+	at    build.Expr
+	attrs starlark.StringDict
+}
+
+var _ starlark.HasAttrs = (*node)(nil)
+
+func (n *node) String() string        { return "<" + n.typ + ">" }
+func (n *node) Type() string          { return n.typ }
+func (n *node) Freeze()               {}
+func (n *node) Truth() starlark.Bool  { return true }
+func (n *node) Hash() (uint32, error) { return 0, fmt.Errorf("unhashable type: %s", n.typ) }
+func (n *node) AttrNames() []string   { return slices.Sorted(maps.Keys(n.attrs)) }
+func (n *node) Attr(name string) (starlark.Value, error) {
+	return n.attrs[name], nil // nil is "no such attribute"
+}
+
+// syntaxNodes are the calls and loads of a file, read once for all checks.
+type syntaxNodes struct {
+	calls []*build.CallExpr
+	names []string // the written name of each call
+	loads []*build.LoadStmt
+}
+
+func readSyntax(file *build.File) *syntaxNodes {
+	found := &syntaxNodes{}
+	treewalk.Walk(file, func(expr build.Expr, _ []build.Expr) {
+		switch expr := expr.(type) {
+		case *build.LoadStmt:
+			found.loads = append(found.loads, expr)
+		case *build.CallExpr:
+			if name, _, ok := lintrules.CallName(expr); ok {
+				found.calls = append(found.calls, expr)
+				found.names = append(found.names, name)
+			}
+		}
+	})
+	return found
+}
+
+func fileValue(p *linter.Pass, relativePath string) *node {
+	syntax := func() *syntaxNodes {
+		return linter.Shared(p, func() *syntaxNodes { return readSyntax(p.File) })
+	}
+	return &node{typ: "file", attrs: starlark.StringDict{
+		"path":    starlark.String(relativePath),
+		"kind":    starlark.String(p.FileKind),
+		"dialect": starlark.String(p.Dialect),
+		"calls": starlark.NewBuiltin("calls", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			pattern := ""
+			if err := starlark.UnpackArgs(b.Name(), args, kwargs, "pattern?", &pattern); err != nil {
+				return nil, err
+			}
+			if _, err := path.Match(pattern, ""); err != nil {
+				return nil, fmt.Errorf("calls: bad pattern %q", pattern)
+			}
+			found := syntax()
+			var out []starlark.Value
+			for i, call := range found.calls {
+				if matched, _ := path.Match(pattern, found.names[i]); matched || pattern == "" {
+					out = append(out, callValue(call, found.names[i]))
+				}
+			}
+			return starlark.NewList(out), nil
+		}),
+		"loads": starlark.NewBuiltin("loads", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			if err := starlark.UnpackArgs(b.Name(), args, kwargs); err != nil {
+				return nil, err
+			}
+			var out []starlark.Value
+			for _, load := range syntax().loads {
+				out = append(out, loadValue(load))
+			}
+			return starlark.NewList(out), nil
+		}),
+	}}
+}
+
+func callValue(call *build.CallExpr, name string) *node {
+	line, _ := call.Span()
+	var positional starlark.Tuple
+	keywords := map[string]build.Expr{}
+	for _, arg := range call.List {
+		switch arg := arg.(type) {
+		case *build.AssignExpr:
+			if key, ok := arg.LHS.(*build.Ident); ok {
+				keywords[key.Name] = arg.RHS
+			}
+		case *build.UnaryExpr:
+			if arg.Op != "*" && arg.Op != "**" {
+				positional = append(positional, exprValue(arg))
+			}
+		default:
+			positional = append(positional, exprValue(arg))
+		}
+	}
+	nameArgument := func(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (string, error) {
+		var key string
+		err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &key)
+		return key, err
+	}
+	return &node{typ: "call", at: call, attrs: starlark.StringDict{
+		"name": starlark.String(name),
+		"line": starlark.MakeInt(line.Line),
+		"args": positional,
+		"arg": starlark.NewBuiltin("arg", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			key, err := nameArgument(b, args, kwargs)
+			if expr, ok := keywords[key]; ok && err == nil {
+				return exprValue(expr), nil
+			}
+			return starlark.None, err
+		}),
+		"surely_lacks": starlark.NewBuiltin("surely_lacks", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			key, err := nameArgument(b, args, kwargs)
+			return starlark.Bool(err == nil && len(lintrules.MissingArgs(call, []string{key})) > 0), err
+		}),
+	}}
+}
+
+// exprValue describes an expression. "value" is None unless it is a literal,
+// and "items" is None unless it is a list or a tuple.
+func exprValue(expr build.Expr) *node {
+	for {
+		paren, ok := expr.(*build.ParenExpr)
+		if !ok {
+			break
+		}
+		expr = paren.X
+	}
+	kind, name := "other", ""
+	var value, items starlark.Value = starlark.None, starlark.None
+	list := func(elements []build.Expr) starlark.Value {
+		out := make(starlark.Tuple, len(elements))
+		for i, element := range elements {
+			out[i] = exprValue(element)
+		}
+		return out
+	}
+	switch expr := expr.(type) {
+	case *build.StringExpr:
+		kind, value = "string", starlark.String(expr.Value)
+	case *build.LiteralExpr:
+		if number, ok := new(big.Int).SetString(expr.Token, 0); ok {
+			kind, value = "int", starlark.MakeBigInt(number)
+		}
+	case *build.Ident:
+		switch expr.Name {
+		case "True", "False":
+			kind, value = "bool", starlark.Bool(expr.Name == "True")
+		case "None":
+			kind = "none"
+		default:
+			kind, name = "name", expr.Name
+		}
+	case *build.ListExpr:
+		kind, items = "list", list(expr.List)
+	case *build.TupleExpr:
+		kind, items = "tuple", list(expr.List)
+	case *build.DictExpr:
+		kind = "dict"
+	case *build.CallExpr:
+		kind = "call"
+		name, _, _ = lintrules.CallName(expr)
+	}
+	return &node{typ: "value", at: expr, attrs: starlark.StringDict{
+		"kind":  starlark.String(kind),
+		"name":  starlark.String(name),
+		"value": value,
+		"items": items,
+	}}
+}
+
+func loadValue(load *build.LoadStmt) *node {
+	symbols := make(starlark.Tuple, len(load.From))
+	for i, from := range load.From {
+		symbols[i] = &node{typ: "symbol", at: from, attrs: starlark.StringDict{
+			"name":  starlark.String(from.Name),
+			"local": starlark.String(load.To[i].Name),
+		}}
+	}
+	return &node{typ: "load", at: load, attrs: starlark.StringDict{
+		"module":  starlark.String(load.Module.Value),
+		"symbols": symbols,
+	}}
+}

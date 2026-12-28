@@ -86,7 +86,7 @@ func policyRule(policy linter.Policy, host builtins.EnvironmentProvider) *linter
 				report(call.expr.X, policy.Message)
 				continue
 			}
-			if missing := missingArgs(call.expr, policy.Args); len(missing) > 0 {
+			if missing := MissingArgs(call.expr, policy.Args); len(missing) > 0 {
 				message := fmt.Sprintf("%s is missing %s.", call.name, strings.Join(missing, ", "))
 				if policy.Message != "" {
 					message += " " + policy.Message
@@ -150,25 +150,34 @@ func namedCalls(file *build.File) *calls {
 		if !ok {
 			return
 		}
-		var parts []string
-		x := unparen(call.X)
-		for {
-			dot, ok := x.(*build.DotExpr)
-			if !ok {
-				break
-			}
-			parts = append(parts, dot.Name)
-			x = unparen(dot.X)
+		if name, root, ok := CallName(call); ok {
+			found.all = append(found.all, namedCall{name: name, root: root, expr: call})
 		}
-		root, ok := x.(*build.Ident)
-		if !ok {
-			return
-		}
-		parts = append(parts, root.Name)
-		slices.Reverse(parts)
-		found.all = append(found.all, namedCall{name: strings.Join(parts, "."), root: root, expr: call})
 	})
 	return found
+}
+
+// CallName returns the written name of the function of a call, such as
+// "genrule" or "native.cc_library", and its first identifier. A call of
+// anything else, such as the result of a call, has none.
+func CallName(call *build.CallExpr) (string, *build.Ident, bool) {
+	var parts []string
+	x := unparen(call.X)
+	for {
+		dot, ok := x.(*build.DotExpr)
+		if !ok {
+			break
+		}
+		parts = append(parts, dot.Name)
+		x = unparen(dot.X)
+	}
+	root, ok := x.(*build.Ident)
+	if !ok {
+		return "", nil, false
+	}
+	parts = append(parts, root.Name)
+	slices.Reverse(parts)
+	return strings.Join(parts, "."), root, true
 }
 
 // isFilesOwn reports whether the call is of something that the file itself
@@ -226,9 +235,9 @@ func unparen(x build.Expr) build.Expr {
 	}
 }
 
-// missingArgs returns the required arguments that the call certainly does not
+// MissingArgs returns the required arguments that the call certainly does not
 // pass. A positional or unpacked argument may be any of them.
-func missingArgs(call *build.CallExpr, required []string) []string {
+func MissingArgs(call *build.CallExpr, required []string) []string {
 	passed := map[string]bool{}
 	for _, arg := range call.List {
 		assign, ok := arg.(*build.AssignExpr)
