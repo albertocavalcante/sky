@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { dirname } from "node:path";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
+import { CoverageRun, loadDetailedCoverage } from "./coverage";
 import { debugTest } from "./testDebug";
 import { documentTests } from "./discovery";
 import { configuredTestPath } from "./codelens";
@@ -129,20 +130,34 @@ export function registerTests(ctx: ExtensionContext): void {
   controller.createRunProfile(
     "Run with skytest",
     vscode.TestRunProfileKind.Run,
-    handler(false),
+    handler("run"),
     true
   );
   controller.createRunProfile(
     "Debug with skydap",
     vscode.TestRunProfileKind.Debug,
-    handler(true),
+    handler("debug"),
     true,
     debuggable
   );
 
-  function handler(debug: boolean): vscode.TestRunProfile["runHandler"] {
+  const coverageProfile = controller.createRunProfile(
+    "Run with skytest coverage",
+    vscode.TestRunProfileKind.Coverage,
+    handler("coverage"),
+    true
+  );
+  coverageProfile.loadDetailedCoverage = async (
+    run,
+    file,
+    token
+  ): Promise<vscode.StatementCoverage[]> => Promise.resolve(loadDetailedCoverage(run, file, token));
+
+  function handler(mode: "run" | "debug" | "coverage"): vscode.TestRunProfile["runHandler"] {
     return async (request, token) => {
       const run = controller.createTestRun(request);
+      const debug = mode === "debug";
+      const coverage = mode === "coverage" ? new CoverageRun() : undefined;
       const abort = new AbortController();
       active.add(abort);
       const cancel = (): void => {
@@ -206,9 +221,12 @@ export function registerTests(ctx: ExtensionContext): void {
               );
             };
             if (current()) {
-              await runFile(run, document, selected, abort.signal, current, debug);
+              await runFile(run, document, selected, abort.signal, current, debug, coverage);
             }
           }
+        }
+        if (!cancelled()) {
+          coverage?.publish(run);
         }
       } finally {
         active.delete(abort);
@@ -227,7 +245,8 @@ async function runFile(
   items: vscode.TestItem[],
   signal: AbortSignal,
   current: () => boolean,
-  debug: boolean
+  debug: boolean,
+  coverage: CoverageRun | undefined
 ): Promise<void> {
   for (const item of items) {
     run.started(item);
@@ -271,12 +290,20 @@ async function runFile(
       }
       return;
     }
-    const report = await execute(
-      document.uri,
-      items.map((item) => item.label),
-      signal
-    );
-    if (stale()) {
+    const { uri } = document;
+    const cwd = vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath ?? dirname(uri.fsPath);
+    const invoke = async (options: string[]): Promise<Report> =>
+      execute(
+        uri,
+        items.map((item) => item.label),
+        signal,
+        cwd,
+        options
+      );
+    const report = coverage
+      ? await coverage.collect(uri, cwd, invoke, () => !stale())
+      : await invoke([]);
+    if (!report || stale()) {
       skip();
       return;
     }
@@ -362,12 +389,17 @@ interface Report {
 }
 
 // Keep a file's selectors together so file-scoped fixtures have CLI semantics.
-async function execute(uri: vscode.Uri, names: string[], signal: AbortSignal): Promise<Report> {
+async function execute(
+  uri: vscode.Uri,
+  names: string[],
+  signal: AbortSignal,
+  cwd: string,
+  options: string[]
+): Promise<Report> {
   if (uri.fsPath.includes("::")) {
     throw new Error("Rename the file or folder containing '::' before running a test.");
   }
-  const cwd = vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath ?? dirname(uri.fsPath);
-  const args = ["-json", ...names.map((name) => uri.fsPath + "::" + name)];
+  const args = ["-json", ...options, ...names.map((name) => uri.fsPath + "::" + name)];
   return new Promise((resolve, reject) => {
     execFile(
       configuredTestPath(),
@@ -379,7 +411,21 @@ async function execute(uri: vscode.Uri, names: string[], signal: AbortSignal): P
           return;
         }
         try {
-          resolve(readReport(stdout, names, error !== null, stderr));
+          const profile = options.find((option) => option.startsWith("-coverprofile="));
+          // The CLI advertises an output file that we remove after collecting it.
+          const diagnostics =
+            profile !== undefined
+              ? stderr
+                  .split(/\r?\n/u)
+                  .filter(
+                    (line) =>
+                      line !==
+                      "skytest: coverage written to " + profile.slice("-coverprofile=".length)
+                  )
+                  .join("\n")
+                  .trimEnd()
+              : stderr;
+          resolve(readReport(stdout, names, error !== null, diagnostics));
         } catch (cause) {
           reject(cause instanceof Error ? cause : new Error(String(cause)));
         }
