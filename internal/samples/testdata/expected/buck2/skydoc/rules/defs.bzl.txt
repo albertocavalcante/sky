@@ -1,0 +1,95 @@
+$ skydoc rules/defs.bzl
+# defs.bzl
+
+Rules that compute tide tables.
+
+## Contents
+
+### Functions
+
+- [`add_team`](#add_team)
+- [`high_tide`](#high_tide)
+- [`tide_tables`](#tide_tables)
+- [`visibility`](#visibility)
+
+### Variables
+
+- `TideInfo`
+- `tide_table`
+- `TEAMS`
+
+---
+
+## Functions
+
+### `add_team`
+
+```python
+def add_team(teams_by_port, port, team)
+```
+
+Adds a team to the list of a port.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `teams_by_port` | *No description* |
+| `port` | *No description* |
+| `team` | *No description* |
+
+---
+
+### `high_tide`
+
+```python
+def high_tide(day: int, pick: typing.Callable[[int], str] = phase) -> (str, bool)
+```
+
+---
+
+### `tide_tables`
+
+```python
+def tide_tables(names: list[str], offset: int | None = None, **kwargs) -> None
+```
+
+---
+
+### `visibility`
+
+```python
+def visibility(teams)
+```
+
+Returns the teams, the owner first.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `teams` | *No description* |
+
+---
+
+## Variables
+
+### `TideInfo`
+
+```python
+TideInfo = provider(fields={"table": provider_field(Artifa...
+```
+
+### `tide_table`
+
+```python
+tide_table = rule(impl=_tide_table_impl, attrs={"srcs": attr...
+```
+
+### `TEAMS`
+
+```python
+TEAMS = visibility(["harbor", "coast", "harbor"])
+```
+
+[exit code 0]

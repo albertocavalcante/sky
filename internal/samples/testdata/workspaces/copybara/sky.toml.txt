@@ -1,0 +1,2 @@
+[dialect]
+definitions = ["sky/copybara.pyi"]

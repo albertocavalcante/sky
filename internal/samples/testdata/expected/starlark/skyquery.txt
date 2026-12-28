@@ -1,0 +1,9 @@
+$ skyquery --keep_going defs(.)
+skyquery: warning: manifest.star: parsing file: manifest.star:5:25: syntax error near "FERRY\x00\x01"
+skyquery: warning: newer.star: parsing file: newer.star:3:27: syntax error near "hello {name}"
+[exit code 0]
+
+$ skyquery --keep_going loads(.)
+skyquery: warning: manifest.star: parsing file: manifest.star:5:25: syntax error near "FERRY\x00\x01"
+skyquery: warning: newer.star: parsing file: newer.star:3:27: syntax error near "hello {name}"
+[exit code 0]

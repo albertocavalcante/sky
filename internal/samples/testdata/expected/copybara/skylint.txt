@@ -1,0 +1,6 @@
+$ skylint .
+copy.bara.sky:1:1: warning: The file has no module docstring.
+A module docstring is a string literal (not a comment) which should be the first statement of a file (it may follow comment lines). (module-docstring)
+
+Found 1 warning in 2 file(s)
+[exit code 2]

@@ -1,0 +1,21 @@
+dialect(
+    format = 1,
+    name = "copybara",
+    extends = "starlark",
+    files = ["copy.bara.sky", "*.bara.sky"],
+    implementation = "java",
+    load_suffix = ".bara.sky",
+    syntax = ["global_reassign", "load_binds_globally"],
+)
+
+def glob(include: list[str], exclude: list[str] = []):
+    """Select files matching the given glob patterns."""
+
+def new_author(author_string: str):
+    """Create a committer identity from Name <email>."""
+
+class core:
+    def workflow(name: str, origin = None, destination = None, author = None, origin_files = None):
+        """Declare a Copybara migration workflow."""
+
+core: core

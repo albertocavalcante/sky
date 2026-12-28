@@ -1,0 +1,95 @@
+{
+  "completion": null,
+  "definition": [
+    {
+      "uri": "file:///workspace/Tiltfile",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 20
+        },
+        "end": {
+          "line": 0,
+          "character": 32
+        }
+      }
+    }
+  ],
+  "file": "Tiltfile",
+  "hover": null,
+  "links": [
+    {
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 5
+        },
+        "end": {
+          "line": 0,
+          "character": 17
+        }
+      },
+      "target": "file:///workspace/lib.tilt"
+    }
+  ],
+  "rename": {
+    "changes": {
+      "file:///workspace/Tiltfile": [
+        {
+          "range": {
+            "start": {
+              "line": 2,
+              "character": 0
+            },
+            "end": {
+              "line": 2,
+              "character": 6
+            }
+          },
+          "newText": "_image_renamed"
+        },
+        {
+          "range": {
+            "start": {
+              "line": 3,
+              "character": 13
+            },
+            "end": {
+              "line": 3,
+              "character": 19
+            }
+          },
+          "newText": "_image_renamed"
+        }
+      ]
+    }
+  },
+  "rename_sym": "_image",
+  "symbol": "service_name",
+  "symbols": [
+    {
+      "name": "_image",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 0
+        },
+        "end": {
+          "line": 2,
+          "character": 28
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 2,
+          "character": 0
+        },
+        "end": {
+          "line": 2,
+          "character": 6
+        }
+      }
+    }
+  ]
+}

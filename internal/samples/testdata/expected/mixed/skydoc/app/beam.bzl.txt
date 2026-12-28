@@ -1,0 +1,44 @@
+$ skydoc app/beam.bzl
+# beam.bzl
+
+Shared by Bazel and Buck2, so it uses only what both have.
+
+## Contents
+
+### Functions
+
+- [`beam_sources`](#beam_sources)
+
+### Variables
+
+- `BEAM_COPTS`
+
+---
+
+## Functions
+
+### `beam_sources`
+
+```python
+def beam_sources(extra=[])
+```
+
+Returns the sources of the beam.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `extra` | *No description* (default: `[]`) |
+
+---
+
+## Variables
+
+### `BEAM_COPTS`
+
+```python
+BEAM_COPTS = BEAM_COPTS + ["-g"]
+```
+
+[exit code 0]

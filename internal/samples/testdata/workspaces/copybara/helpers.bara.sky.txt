@@ -1,0 +1,9 @@
+"""Shared helpers for the Copybara sample workspace."""
+
+def default_author():
+    """Return the default workflow author identity.
+
+    Returns:
+        Author value created via new_author.
+    """
+    return new_author("Bot <bot@example.com>")

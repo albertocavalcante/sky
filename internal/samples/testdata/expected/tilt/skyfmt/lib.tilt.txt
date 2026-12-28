@@ -1,0 +1,12 @@
+"""Helpers shared by the Tilt sample workspace."""
+
+def service_name(env):
+    """Build the service image name for an environment.
+
+    Args:
+        env: Target environment label.
+
+    Returns:
+        Formatted image reference string.
+    """
+    return "example/web-" + env

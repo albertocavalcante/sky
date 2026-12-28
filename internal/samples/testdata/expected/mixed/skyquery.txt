@@ -1,0 +1,5 @@
+$ skyquery --keep_going defs(.)
+[exit code 0]
+
+$ skyquery --keep_going loads(.)
+[exit code 0]

@@ -1,0 +1,9 @@
+load("helpers", "default_author")
+
+_author = default_author()
+
+core.workflow(
+    name = 'export',
+    author = _author,
+    origin_files = glob(['src/**'], exclude = ['src/private/**']),
+)

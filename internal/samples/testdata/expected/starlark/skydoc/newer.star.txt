@@ -1,0 +1,3 @@
+$ skydoc newer.star
+skydoc: newer.star:2:15: type annotations are not allowed in the starlark dialect (bazel and buck2 allow them: use --dialect or the [dialect] config)
+[exit code 1]

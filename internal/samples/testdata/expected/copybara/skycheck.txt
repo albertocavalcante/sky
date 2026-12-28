@@ -1,0 +1,3 @@
+$ skycheck .
+Checked 2 file(s), no issues found
+[exit code 0]
