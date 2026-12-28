@@ -9,9 +9,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -25,8 +27,10 @@ import (
 // WorkspaceIndex holds indexed symbols across the workspace for fast lookup.
 // One index covers every open folder. Files are keyed by path, so a file that
 // two folders contain is held once.
-// During startup, searches see complete files as they arrive. Saved files
-// are immediately visible even while discovery is still in progress.
+// The startup scan only lists the files. Each is read and parsed by the first
+// query that needs its symbols, so opening one file costs little in a large
+// workspace. During startup, searches see files as they arrive. Saved files are
+// immediately visible even while discovery is still in progress.
 type WorkspaceIndex struct {
 	classifier classifier.Classifier
 	logger     *log.Logger
@@ -158,8 +162,9 @@ func hasAncestor(set map[string]bool, path string) bool {
 	return true
 }
 
-// Each publication replaces an entire file. Disk events defer reads to the
-// first query, keeping filesystem I/O and parsing off the protocol read loop.
+// Each publication replaces an entire file. The scan and disk events defer
+// reads to the first query, keeping filesystem I/O and parsing off the protocol
+// read loop.
 type indexedFile struct {
 	generation uint64
 	content    func() indexedContent
@@ -453,14 +458,21 @@ func (w *WorkspaceIndex) readSymbols(root *os.Root, path, rel string, known inde
 
 // A query may arrive midway through a replacement. Retry transient read
 // errors, but cache a successful read even when the file declares no names.
+// The log has one line for a file that exists and cannot be read.
 func (w *WorkspaceIndex) diskSymbols(path string) func() indexedContent {
 	var mu sync.Mutex
 	var content indexedContent
+	var logged bool
 	return func() indexedContent {
 		mu.Lock()
 		defer mu.Unlock()
 		if content.info == nil {
-			content, _ = w.readDisk(path, indexedContent{})
+			var err error
+			content, err = w.readDisk(path, indexedContent{})
+			if err != nil && !logged && !errors.Is(err, os.ErrNotExist) {
+				logged = true
+				w.logger.Printf("workspace index error: %s: %v", path, err)
+			}
 		}
 		return content
 	}
@@ -554,10 +566,11 @@ func eachDeclaration(tree *build.File, add func(string, protocol.SymbolKind, bui
 // when the symbol picker opens.
 const maxUnfilteredSymbols = 1000
 
-// Search returns the symbols whose name contains the query, ignoring case, by
+// search returns the symbols whose name contains the query, ignoring case, by
 // path and then in file order. An empty query returns the first
-// maxUnfilteredSymbols symbols.
-func (w *WorkspaceIndex) Search(query string) []SymbolDef {
+// maxUnfilteredSymbols symbols. A cancelled search stops early, and the next one
+// does not read again what it read.
+func (w *WorkspaceIndex) search(ctx context.Context, query string) []SymbolDef {
 	w.mu.RLock()
 	files := maps.Clone(w.files)
 	w.mu.RUnlock()
@@ -565,18 +578,56 @@ func (w *WorkspaceIndex) Search(query string) []SymbolDef {
 	unfiltered := query == ""
 	query = strings.ToLower(query)
 	var results []SymbolDef
-	for _, path := range slices.Sorted(maps.Keys(files)) {
-		for _, def := range files[path].content().symbols {
-			if !strings.Contains(strings.ToLower(def.Name), query) {
-				continue
-			}
-			results = append(results, def)
-			if unfiltered && len(results) == maxUnfilteredSymbols {
-				return results
+	// The files are read in groups, because an empty query seldom needs them all.
+	for group := range slices.Chunk(slices.Sorted(maps.Keys(files)), 256) {
+		contents := w.readTogether(ctx, files, group)
+		if ctx.Err() != nil {
+			return results
+		}
+		for _, content := range contents {
+			for _, def := range content.symbols {
+				if !strings.Contains(strings.ToLower(def.Name), query) {
+					continue
+				}
+				results = append(results, def)
+				if unfiltered && len(results) == maxUnfilteredSymbols {
+					return results
+				}
 			}
 		}
 	}
 	return results
+}
+
+// readTogether returns the contents of the files, in the order of the paths. It
+// reads those that no query has read yet, up to four at a time, and returns
+// early when the context is cancelled.
+func (w *WorkspaceIndex) readTogether(ctx context.Context, files map[string]indexedFile, paths []string) []indexedContent {
+	contents := make([]indexedContent, len(paths))
+	read := func(i int) {
+		// No request handler can recover a panic of another goroutine.
+		defer func() {
+			if value := recover(); value != nil {
+				w.logger.Printf("workspace index error: %s: panic: %v", paths[i], value)
+			}
+		}()
+		contents[i] = files[paths[i]].content()
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(4, runtime.GOMAXPROCS(0), len(paths)) {
+		wg.Go(func() {
+			for ctx.Err() == nil {
+				i := int(next.Add(1)) - 1
+				if i >= len(paths) {
+					return
+				}
+				read(i)
+			}
+		})
+	}
+	wg.Wait()
+	return contents
 }
 
 // FindDefinitionInFile reads just the requested file outside the index lock.
@@ -638,7 +689,7 @@ func (s *Server) handleWorkspaceSymbol(ctx context.Context, params json.RawMessa
 	}
 
 	// Search for symbols matching the query
-	matches := wsIndex.Search(p.Query)
+	matches := wsIndex.search(ctx, p.Query)
 
 	// Convert to SymbolInformation
 	var symbols []protocol.SymbolInformation
@@ -683,23 +734,14 @@ func (s *Server) folderURIsLocked() []string {
 }
 
 func (w *WorkspaceIndex) buildContext(ctx context.Context, scan *workspaceScan) {
-	seen := make(map[string]bool)
 	for _, root := range w.roots {
-		w.buildRoot(ctx, root, scan, seen)
+		w.buildRoot(ctx, root, scan)
 	}
 }
 
-// buildRoot skips files that the scan already read through another root.
-func (w *WorkspaceIndex) buildRoot(ctx context.Context, rootPath string, scan *workspaceScan, seen map[string]bool) {
-	if ctx.Err() != nil {
-		return
-	}
-	root, err := os.OpenRoot(rootPath)
-	if err != nil {
-		w.logger.Printf("opening workspace: %v", err)
-		return
-	}
-	defer func() { _ = root.Close() }()
+// buildRoot lists the files below a root without reading them. A file that
+// another root also holds is published once.
+func (w *WorkspaceIndex) buildRoot(ctx context.Context, rootPath string, scan *workspaceScan) {
 	paths, err := index.DiscoverContext(ctx, "//...", rootPath)
 	if ctx.Err() != nil {
 		return
@@ -712,20 +754,7 @@ func (w *WorkspaceIndex) buildRoot(ctx context.Context, rootPath string, scan *w
 		if ctx.Err() != nil {
 			return
 		}
-		rel, err := filepath.Rel(rootPath, path)
-		if err != nil || seen[path] {
-			continue
-		}
-		content, err := w.readSymbols(root, path, rel, indexedContent{})
-		if err != nil {
-			w.logger.Printf("workspace index error: %s: %v", path, err)
-			continue
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		seen[path] = true
-		w.publish(path, func() indexedContent { return content }, scan)
+		w.publish(path, w.diskSymbols(path), scan)
 	}
 	w.logger.Printf("workspace scan complete: %s: %d files", rootPath, len(paths))
 }

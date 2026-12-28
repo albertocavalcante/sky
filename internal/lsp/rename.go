@@ -397,6 +397,9 @@ func (s *Server) knownRenameImporters(ctx context.Context, path, name string) []
 		}
 		content, ok := docs[p]
 		if !ok {
+			if !slices.ContainsFunc(workspace.containing(p), func(root string) bool { return withinWorkspace(root, p) }) {
+				continue // a link to a file outside the workspace
+			}
 			data, err := os.ReadFile(p)
 			if err != nil {
 				continue
