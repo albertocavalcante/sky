@@ -435,6 +435,7 @@ func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
+	s.invalidateWatchedWorkspaceCheck(params)
 	w := s.ensureWorkspace()
 	if w == nil {
 		return nil, nil

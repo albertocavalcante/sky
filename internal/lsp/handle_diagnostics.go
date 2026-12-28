@@ -3,9 +3,13 @@ package lsp
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -17,6 +21,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
+	"github.com/albertocavalcante/sky/internal/starlark/workspacecheck"
 )
 
 type checkerKey struct {
@@ -193,6 +198,17 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 		return nil
 	}
 
+	// Run cross-file and Bzlmod workspace checks for Bazel files only.
+	if s.wsChecker != nil && strings.HasPrefix(uri, "file://") && s.isBazelDialect(path) {
+		if wsDiags := s.wsChecker.CheckFile(path, src); len(wsDiags) > 0 {
+			checkerDiags = mergeWorkspaceDiagnostics(checkerDiags, wsDiags)
+		}
+	}
+
+	if ctx.Err() != nil {
+		return nil
+	}
+
 	checkerDiags, findings = dedupe.Merge(checkerDiags, findings)
 	lines := newLineIndex(content)
 	for _, f := range findings {
@@ -205,6 +221,201 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 	sortDiagnostics(diagnostics)
 
 	return diagnostics
+}
+
+// isBazelDialect reports whether path resolves to the built-in Bazel dialect
+// (excluding user-defined custom dialects, Buck2, and plain Starlark).
+func (s *Server) isBazelDialect(path string) bool {
+	if _, ok := s.definedDialect(path); ok {
+		return false
+	}
+	return classify(s.classifier, path).Dialect == "bazel"
+}
+
+// workspaceCheckReadFile reads path from open editor buffers first, falling
+// back to regular files on disk. It never holds s.mu during filesystem I/O.
+func (s *Server) workspaceCheckReadFile(path string) ([]byte, error) {
+	if data, ok := s.openDocumentBytes(path); ok {
+		return data, nil
+	}
+	return filekind.ReadRegularFile(path)
+}
+
+// workspaceCheckFileExists reports whether path is open in the editor or exists
+// as a regular file on disk. It never holds s.mu during filesystem I/O.
+func (s *Server) workspaceCheckFileExists(path string) bool {
+	if s.hasOpenDocument(path) {
+		return true
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func (s *Server) openDocumentBytes(path string) ([]byte, bool) {
+	clean := filepath.Clean(path)
+	s.mu.RLock()
+	doc, unique := loadTarget(s.documents, clean)
+	s.mu.RUnlock()
+	if !unique || doc == nil {
+		return nil, false
+	}
+	return []byte(doc.Content), true
+}
+
+func (s *Server) hasOpenDocument(path string) bool {
+	clean := filepath.Clean(path)
+	s.mu.RLock()
+	doc, unique := loadTarget(s.documents, clean)
+	s.mu.RUnlock()
+	return unique && doc != nil
+}
+
+// isBazelWorkspaceFile reports whether changes to path can affect cross-file
+// or Bzlmod workspacecheck results for other Bazel files.
+func isBazelWorkspaceFile(path string) bool {
+	base := filepath.Base(path)
+	return strings.HasSuffix(base, ".bzl") ||
+		strings.HasSuffix(base, ".scl") ||
+		base == "BUILD" ||
+		base == "BUILD.bazel" ||
+		strings.HasSuffix(base, "MODULE.bazel") ||
+		base == "WORKSPACE" ||
+		base == "WORKSPACE.bazel" ||
+		base == ".bazelignore"
+}
+
+func (s *Server) invalidateWorkspaceCheck(uri string) {
+	if s.wsChecker == nil || !strings.HasPrefix(uri, "file://") {
+		return
+	}
+	s.wsChecker.Invalidate(filepath.Clean(uriToPath(uri)))
+}
+
+func (s *Server) invalidateWatchedWorkspaceCheck(params json.RawMessage) bool {
+	if s.wsChecker == nil {
+		return false
+	}
+	const deleted = 3 // LSP FileChangeType.Deleted
+	var p struct {
+		Changes []struct {
+			URI  string `json:"uri"`
+			Type int    `json:"type"`
+		} `json:"changes"`
+	}
+	if json.Unmarshal(params, &p) != nil || len(p.Changes) == 0 {
+		return false
+	}
+	var paths []string
+	resetAll := false
+	relevant := false
+	for _, change := range p.Changes {
+		if !strings.HasPrefix(change.URI, "file://") {
+			continue
+		}
+		path := filepath.Clean(uriToPath(change.URI))
+		paths = append(paths, path)
+		if isBazelWorkspaceFile(path) {
+			relevant = true
+		} else if change.Type == deleted && filepath.Ext(filepath.Base(path)) == "" {
+			// A deleted directory may contain BUILD/MODULE/.bzl files without
+			// per-file watch events.
+			resetAll = true
+			relevant = true
+		}
+	}
+	if resetAll {
+		s.wsChecker.Reset()
+	} else if len(paths) > 0 {
+		s.wsChecker.Invalidate(paths...)
+	}
+	return relevant
+}
+
+// otherOpenDocumentsLocked returns open documents other than changedURI when a
+// Bazel workspace file changed and diagnostic notifications are active.
+func (s *Server) otherOpenDocumentsLocked(changedURI string) []*Document {
+	if s.wsChecker == nil || s.shutdown || s.exited || s.getConn() == nil {
+		return nil
+	}
+	if !strings.HasPrefix(changedURI, "file://") || !isBazelWorkspaceFile(uriToPath(changedURI)) {
+		return nil
+	}
+	if len(s.documents) == 0 {
+		return nil
+	}
+	var others []*Document
+	for uri, doc := range s.documents {
+		if uri != changedURI {
+			others = append(others, doc)
+		}
+	}
+	return others
+}
+
+// rescheduleBazelDiagnostics schedules fresh diagnostics for open Bazel
+// documents outside s.mu during dialect classification so filesystem I/O never
+// runs under s.mu.
+func (s *Server) rescheduleBazelDiagnostics(ctx context.Context, docs []*Document) {
+	if len(docs) == 0 {
+		return
+	}
+	var bazelDocs []*Document
+	for _, doc := range docs {
+		if strings.HasPrefix(doc.URI, "file://") && s.isBazelDialect(uriToPath(doc.URI)) {
+			bazelDocs = append(bazelDocs, doc)
+		}
+	}
+	if len(bazelDocs) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, doc := range bazelDocs {
+		if s.documents[doc.URI] == doc {
+			s.scheduleDiagnosticsLocked(ctx, doc)
+		}
+	}
+}
+
+func (s *Server) refreshOpenBazelDiagnostics(ctx context.Context) {
+	s.mu.RLock()
+	if s.shutdown || s.exited || s.getConn() == nil || len(s.documents) == 0 {
+		s.mu.RUnlock()
+		return
+	}
+	docs := make([]*Document, 0, len(s.documents))
+	for _, doc := range s.documents {
+		docs = append(docs, doc)
+	}
+	s.mu.RUnlock()
+	s.rescheduleBazelDiagnostics(ctx, docs)
+}
+
+// mergeWorkspaceDiagnostics appends workspacecheck diagnostics to single-file
+// checker diagnostics while suppressing duplicate private-load resolve errors
+// that workspacecheck reports with the dedicated load-private-symbol code.
+func mergeWorkspaceDiagnostics(single, ws []checker.Diagnostic) []checker.Diagnostic {
+	if len(ws) == 0 {
+		return single
+	}
+	type pos struct{ line, col int32 }
+	privateLoads := make(map[pos]bool)
+	for _, d := range ws {
+		if d.Code == workspacecheck.CodeLoadPrivateSymbol {
+			privateLoads[pos{d.Pos.Line, d.Pos.Col}] = true
+		}
+	}
+	merged := make([]checker.Diagnostic, 0, len(single)+len(ws))
+	for _, d := range single {
+		if d.Code == "resolve-error" &&
+			strings.HasPrefix(d.Message, "load: names with leading underscores are not exported:") &&
+			privateLoads[pos{d.Pos.Line, d.Pos.Col}] {
+			continue
+		}
+		merged = append(merged, d)
+	}
+	merged = append(merged, ws...)
+	return merged
 }
 
 func sortDiagnostics(diagnostics []protocol.Diagnostic) {

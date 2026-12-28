@@ -67,6 +67,7 @@ go_library(
         "//internal/starlark/resolver",
         "//internal/starlark/source",
         "//internal/starlark/treewalk",
+        "//internal/starlark/workspacecheck",
         "//internal/types",
         "@com_github_albertocavalcante_starlark_cst_go//ast",
         "@com_github_albertocavalcante_starlark_cst_go//parser",
@@ -146,6 +147,7 @@ go_test(
         "workspace_fifo_test.go",
         "workspace_folders_test.go",
         "workspace_test.go",
+        "workspacecheck_test.go",
     ],
     embed = [":lsp"],
     deps = [
@@ -164,6 +166,7 @@ go_test(
         "//internal/starlark/hirhost",
         "//internal/starlark/linter",
         "//internal/starlark/linter/lintconfig",
+        "//internal/starlark/workspacecheck",
         "//internal/types",
         "@com_github_albertocavalcante_starlark_cst_go//syntax",
         "@com_github_bazel_contrib_buildtools_v10//build",
