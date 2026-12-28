@@ -60,6 +60,15 @@ func valuesEqual(x, y starlark.Value) (bool, error) {
 	return starlark.Compare(syntax.EQL, x, y)
 }
 
+// Capture the rendered values at failure time, before a fixture can mutate them.
+type equalityFailure struct {
+	actual, expected string
+}
+
+func (e *equalityFailure) Error() string {
+	return "assertion failed: expected " + e.actual + " == " + e.expected
+}
+
 // assertEq asserts that two values are equal.
 func assertEq(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var a, expected starlark.Value
@@ -73,7 +82,11 @@ func assertEq(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple,
 		return nil, err
 	}
 	if !eq {
-		return nil, assertionError(msg, "expected %s == %s", a, expected)
+		// A custom message can intentionally hide the compared values.
+		if s, ok := msg.(starlark.String); ok && s != "" {
+			return nil, fmt.Errorf("assertion failed: %s", string(s))
+		}
+		return nil, &equalityFailure{actual: a.String(), expected: expected.String()}
 	}
 	return starlark.None, nil
 }

@@ -129,6 +129,13 @@ The default is `true`, which keeps **Run Test** and **Debug Test** above
 the function when CodeLens is enabled. Older builds may only offer those
 inline actions. Inline **Run Test** shows its result in the terminal.
 
+To try a failure, change the expected tag on line 5 from `latest` to
+`wrong` and run the test again. Select the failure in **Test Results** to
+compare the values and jump to the assertion. Undo the change to pass again.
+This requires a version of `skytest` that reports the line and comparison
+in JSON. Older versions still show the error text. A custom `assert.eq`
+message replaces the comparison.
+
 When you select several tests in the Testing view, Sky starts `skytest`
 once per file. Tests in that file share file-scoped fixtures. Running a
 single test from the gutter still selects just that function.

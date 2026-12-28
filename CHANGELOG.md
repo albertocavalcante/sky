@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **skytest** includes the failing test line and default `assert.eq` values
+  in JSON when available. VS Code links the failure and shows the difference.
+
 - **VS Code** lets you right-click the gutter icon to debug a test without
   parameters. Set `sky-starlark.test.codeLens` to `false` to hide the inline
   actions without affecting other extensions.

@@ -408,6 +408,9 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 		Passed      bool    `json:"passed"`
 		Duration    float64 `json:"duration_ms"`
 		Error       string  `json:"error,omitempty"`
+		Line        int     `json:"line,omitempty"`
+		Expected    string  `json:"expected,omitempty"`
+		Actual      string  `json:"actual,omitempty"`
 	}
 
 	type jsonFile struct {
@@ -460,6 +463,16 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 			}
 			if t.Error != nil {
 				jt.Error = errorText(t.Error)
+				// Only link a frame in the reported test file. Loaded modules
+				// can use unrelated paths or virtual filenames.
+				if file, line := parseErrorLocation(fr.File, t.Error); file == fr.File {
+					jt.Line = line
+				}
+				var comparison *equalityFailure
+				if errors.As(t.Error, &comparison) {
+					jt.Expected = comparison.expected
+					jt.Actual = comparison.actual
+				}
 			}
 			jf.Tests = append(jf.Tests, jt)
 		}
