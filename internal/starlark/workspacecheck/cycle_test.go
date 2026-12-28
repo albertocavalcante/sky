@@ -19,7 +19,7 @@ func graphCheck(graph map[string][]string) *check {
 	return c
 }
 
-// Sharing what earlier loads of a file learned must not change any result.
+// Below the limit, sharing what earlier loads learned must not change any result.
 func TestFindCycleSharedSearchMatchesSeparateSearches(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	cycles, clean := 0, 0
@@ -70,6 +70,35 @@ func TestFindCycleLimitRulesOutNothing(t *testing.T) {
 	}
 	if want := []string{start, "near.bzl", start}; !slices.Equal(c.findCycle(nil, start, "near.bzl", acyclic), want) {
 		t.Errorf("a search that hit the limit hid the cycle %v", want)
+	}
+}
+
+// The files that one load ruled out leave the next one room to search further.
+func TestFindCycleSkipsFilesRuledOutBefore(t *testing.T) {
+	const start = "start.bzl"
+	graph := map[string][]string{"near.bzl": {"wide.bzl", "far.bzl"}, "far.bzl": nil, "last.bzl": {start}}
+	leaves := func(from string, n int) {
+		for i := range n {
+			leaf := fmt.Sprintf("%s-leaf%d.bzl", from, i)
+			graph[from] = append(graph[from], leaf)
+			graph[leaf] = nil
+		}
+	}
+	leaves("wide.bzl", maxCycleSearchNodes-10)
+	leaves("far.bzl", 100)
+	graph["far.bzl"] = append(graph["far.bzl"], "last.bzl")
+	c := graphCheck(graph)
+
+	if got := c.findCycle(nil, start, "near.bzl", make(map[string]bool)); got != nil {
+		t.Fatalf("the graph is too small to reach the limit: %v", got)
+	}
+	acyclic := make(map[string]bool)
+	if got := c.findCycle(nil, start, "wide.bzl", acyclic); got != nil {
+		t.Fatalf("wide.bzl is in no cycle, got %v", got)
+	}
+	want := []string{start, "near.bzl", "far.bzl", "last.bzl", start}
+	if got := c.findCycle(nil, start, "near.bzl", acyclic); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 

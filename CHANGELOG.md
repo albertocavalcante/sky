@@ -52,7 +52,8 @@ Sky is a pre-release: commands, flags and output can still change.
   Order and repeats do not count in lists that it may sort.
 
 - **sky check** and **skyls** spend less time looking for load cycles in
-  repositories where many `.bzl` files load each other.
+  repositories where many `.bzl` files load each other. In very large ones they
+  can also find cycles that they missed before.
 
 - **skyls** inlay hints show `range` for a `range()` result instead of
   `list[int]`.

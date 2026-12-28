@@ -383,6 +383,7 @@ const maxCycleSearchNodes = 4096
 // all the files it saw if it ends without a cycle, so that the loads of one file
 // do not each walk the libraries they share. A search that stops at the limit or
 // at a cycle has not looked at everything behind those files and adds none.
+// Skipped files do not count towards the limit, so a later search looks further.
 func (c *check) findCycle(repo *repoState, startFile, firstTarget string, acyclic map[string]bool) []string {
 	if firstTarget == startFile {
 		return []string{startFile, startFile}
