@@ -83,6 +83,7 @@ var (
 	_ TypeRef = (*NoneType)(nil)
 	_ TypeRef = (*AnyType)(nil)
 	_ TypeRef = (*UnknownType)(nil)
+	_ TypeRef = (*EmptyType)(nil)
 )
 
 // NamedType represents a simple or generic type like "int" or "list[str]".
@@ -99,6 +100,9 @@ func (t *NamedType) String() string { return typeText(t) }
 func (t *NamedType) write(w *textWriter) {
 	w.text(t.Name)
 	if len(t.Args) == 0 {
+		return
+	}
+	if _, empty := isEmptyContainer(t); empty {
 		return
 	}
 
@@ -330,6 +334,21 @@ func (*UnknownType) Equal(other TypeRef) bool {
 	return ok
 }
 
+// EmptyType marks the unconstrained element type of an empty collection
+// literal (such as [] or {}). Unlike UnknownType, it represents the absence of
+// elements rather than an uninferrable element: a union drops an empty
+// container when paired with a non-empty container of the same kind, and
+// formatting prints the bare container name ("list", "dict", "set").
+type EmptyType struct{}
+
+func (*EmptyType) typeRef()        {}
+func (*EmptyType) String() string  { return "Unknown" }
+func (*EmptyType) IsUnknown() bool { return true }
+func (*EmptyType) Equal(other TypeRef) bool {
+	_, ok := other.(*EmptyType)
+	return ok
+}
+
 // ----------------------------------------------------------------------------
 // Constructors - convenience functions for creating common types
 // ----------------------------------------------------------------------------
@@ -343,6 +362,31 @@ func Bytes() TypeRef   { return &NamedType{Name: "bytes"} }
 func None() TypeRef    { return &NoneType{} }
 func Any() TypeRef     { return &AnyType{} }
 func Unknown() TypeRef { return &UnknownType{} }
+func Empty() TypeRef   { return &EmptyType{} }
+
+// IsEmpty reports whether t is the empty-collection element sentinel.
+func IsEmpty(t TypeRef) bool {
+	_, ok := t.(*EmptyType)
+	return ok
+}
+
+func isEmptyContainer(t TypeRef) (string, bool) {
+	n, ok := t.(*NamedType)
+	if !ok || n == nil || len(n.Args) == 0 {
+		return "", false
+	}
+	switch n.Name {
+	case "list", "dict", "set":
+	default:
+		return "", false
+	}
+	for _, arg := range n.Args {
+		if !IsEmpty(arg) {
+			return "", false
+		}
+	}
+	return n.Name, true
+}
 
 // UnknownWithReason creates an Unknown type with an explanation.
 func UnknownWithReason(reason string) TypeRef {
@@ -397,6 +441,35 @@ func Union(types ...TypeRef) TypeRef {
 		if !dup {
 			deduped = append(deduped, t)
 		}
+	}
+
+	if len(deduped) > 1 {
+		// Drop bare EmptyType when paired with any concrete or unknown type,
+		// and drop an empty container (e.g. list[Empty]) when the union also
+		// has a non-empty container of the same kind (e.g. list[int]).
+		hasNonEmpty := false
+		nonEmptyContainers := map[string]bool{}
+		for _, t := range deduped {
+			if !IsEmpty(t) {
+				hasNonEmpty = true
+			}
+			if n, ok := t.(*NamedType); ok && n != nil {
+				if _, empty := isEmptyContainer(n); !empty {
+					nonEmptyContainers[n.Name] = true
+				}
+			}
+		}
+		filtered := deduped[:0]
+		for _, t := range deduped {
+			if hasNonEmpty && IsEmpty(t) {
+				continue
+			}
+			if name, empty := isEmptyContainer(t); empty && nonEmptyContainers[name] {
+				continue
+			}
+			filtered = append(filtered, t)
+		}
+		deduped = filtered
 	}
 
 	if len(deduped) == 1 {
@@ -537,6 +610,9 @@ func ContainsUnknown(t TypeRef) bool {
 	switch typ := t.(type) {
 	case *NamedType:
 		if typ == nil {
+			return false
+		}
+		if _, empty := isEmptyContainer(typ); empty {
 			return false
 		}
 		return slices.ContainsFunc(typ.Args, ContainsUnknown)

@@ -638,3 +638,38 @@ func TestInlayHints_TypeSourcesRegressions(t *testing.T) {
 		})
 	}
 }
+
+func TestInlayHints_EmptyAndUnknownContainers(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    []string
+	}{
+		{"empty list", "aa = []\n", []string{": list"}},
+		{"empty dict", "bb = {}\n", []string{": dict"}},
+		{"dict with empty list value", "gg = {\"a\": []}\n", []string{": dict[str, list]"}},
+		{"conditional empty then typed", "ee = [] if True else [1]\n", []string{": list[int]"}},
+		{"conditional typed then empty", "jj = [1] if True else []\n", []string{": list[int]"}},
+		{"list of empty and typed lists", "ff = [[], [1]]\n", []string{": list[list[int]]"}},
+		{"concat empty and typed", "ii = [] + [1]\n", []string{": list[int]"}},
+		{"conditional unknown element not dropped", "hh = [foo()] if cond else [1]\n", nil},
+		{"list of unknown elements hidden", "kk = [foo()]\n", nil},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			hints := getInlayHints(t, tc.content)
+			var got []string
+			for _, hint := range hints {
+				label := hint.Label.Value.(string)
+				if strings.Contains(label, "Unknown") {
+					t.Errorf("hint %q contains Unknown", label)
+				}
+				got = append(got, label)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("hints = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
