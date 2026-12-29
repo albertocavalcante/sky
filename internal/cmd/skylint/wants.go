@@ -107,7 +107,7 @@ func (t *ruleTest) read(p *linter.Pass) (any, error) {
 // parse reads `rule ["pattern"]` once or more. A further comment may follow.
 func (t *ruleTest) parse(line int, rest string) ([]want, error) {
 	const form = `write # want namespace/rule "pattern"`
-	if rest == "" {
+	if rest == "" || strings.HasPrefix(rest, "#") {
 		return nil, fmt.Errorf("a want comment names no rule; %s", form)
 	}
 	var wants []want

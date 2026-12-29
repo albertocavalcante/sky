@@ -90,6 +90,7 @@ message = "Use acme_genrule."
 	// Mistakes must not pass.
 	for comment, message := range map[string]string{
 		`# want`:                      "names no rule",
+		`# want # acme/tags`:          "names no rule",
 		`# want "add tags"`:           "is not a rule",
 		`# want: acme/tags`:           "is not a rule",
 		`# want acme/tgs`:             "is not a rule",
