@@ -349,3 +349,91 @@ func TestChecksOfTwoRootsSeeTheirOwnPaths(t *testing.T) {
 		t.Errorf("findings %v, error %v", got, err)
 	}
 }
+
+func TestCheckSeesFunctions(t *testing.T) {
+	const checks = `
+def f(ctx, file):
+    for d in file.defs():
+        params = ["%s%s=%s%s" % (p.name, "!" if p.required else "", p.default.value if p.default else "-", " kw" if p.keyword_only else "") for p in d.params]
+        ctx.report(d, "%s line %d doc=%r params=%s args=%s kwargs=%s" % (d.name, d.line, d.docstring, params, d.varargs.name if d.varargs else "-", d.kwargs.name if d.kwargs else "-"))
+        ctx.report(d, "calls " + " ".join([c.name for c in d.calls()]))
+        ctx.report(d, "native " + " ".join([c.name for c in d.calls("native.*")]))
+        if d.param("name"):
+            ctx.report(d.param("name"), "has name")
+`
+	const source = `load("x.bzl", "y")
+
+def _impl(ctx):
+    pass
+
+def macro(
+        name,
+        srcs = ["a"],
+        n = 1,
+        *args,
+        visibility,
+        x = y(),
+        **kwargs):
+    # A comment before the docstring.
+    """Makes it."""
+
+    def inner():
+        native.cc_library(name = name)
+
+    [z(s) for s in srcs]
+    other()
+
+def bare(a, *, **name):
+    "doc"
+
+if True:
+    pass
+`
+	got, err := lint(t, checks, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`3:1 _impl line 3 doc=None params=["ctx!=-"] args=- kwargs=-`,
+		`3:1 calls`,
+		`3:1 native`,
+		`6:1 macro line 6 doc="Makes it." params=["name!=-", "srcs=None", "n=1", "visibility!=- kw", "x=None kw"] args=args kwargs=kwargs`,
+		`6:1 calls native.cc_library z other`,
+		`6:1 native native.cc_library`,
+		`7:9 has name`,
+		`23:1 bare line 23 doc="doc" params=["a!=-"] args=- kwargs=name`,
+		`23:1 calls`,
+		`23:1 native`,
+	}
+	if messages(got) != strings.Join(want, "\n") {
+		t.Errorf("got:\n%s\nwant:\n%s", messages(got), strings.Join(want, "\n"))
+	}
+	// A finding about a function marks its "def name", not the whole body.
+	if first := got[0]; first.EndLine != 3 || first.EndColumn != 10 {
+		t.Errorf("end %d:%d", first.EndLine, first.EndColumn)
+	}
+	// What a function calls is what the file calls.
+	const same = `
+def f(ctx, file):
+    for d in file.defs():
+        for c in d.calls("g"):
+            ctx.report(c, str(c in file.calls("g")))
+`
+	got, err = lint(t, same, "def a():\n    g()\n")
+	if err != nil || messages(got) != "2:5 True" {
+		t.Errorf("findings %q, error %v", messages(got), err)
+	}
+}
+
+func TestOddFunctions(t *testing.T) {
+	const checks = `
+def f(ctx, file):
+    for d in file.defs():
+        ctx.report(d, "%r %s" % (d.docstring, [(p.name, p.keyword_only, p.required) for p in d.params]))
+`
+	got, err := lint(t, checks, "def   spaced(*, x: int, y: str = \"a\", **kw: dict):\n    (\"Doc.\")\n")
+	want := `1:1 "Doc." [("x", True, True), ("y", True, False)]`
+	if err != nil || messages(got) != want || got[0].EndLine != 1 || got[0].EndColumn != 13 {
+		t.Errorf("findings %q, end %v, error %v", messages(got), got, err)
+	}
+}
