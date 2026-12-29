@@ -75,6 +75,9 @@ func (b *baseline) parse(data []byte) error {
 		Version  int             `json:"version"`
 		Findings []baselineEntry `json:"findings"`
 	}
+	if err := oneOfEachKey(data); err != nil {
+		return err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&file); err != nil {
@@ -102,6 +105,53 @@ func (b *baseline) parse(data []byte) error {
 		b.seen[key] = entry.Seen
 	}
 	return nil
+}
+
+// oneOfEachKey rejects an object that has a key twice, in any letter case:
+// encoding/json takes the last one, so a bad merge could replace a list of
+// findings by a longer one without a word.
+func oneOfEachKey(data []byte) error {
+	type open struct {
+		keys  map[string]bool // nil for an array
+		isKey bool            // whether the next string is a key
+	}
+	var stack []*open
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var in *open
+		if len(stack) > 0 {
+			in = stack[len(stack)-1]
+		}
+		if key, ok := token.(string); ok && in != nil && in.isKey {
+			if in.keys[strings.ToLower(key)] {
+				return fmt.Errorf("an object has %q twice", key)
+			}
+			in.keys[strings.ToLower(key)] = true
+			in.isKey = false
+			continue
+		}
+		switch token {
+		case json.Delim('{'):
+			stack = append(stack, &open{keys: map[string]bool{}, isKey: true})
+			continue
+		case json.Delim('['):
+			stack = append(stack, &open{})
+			continue
+		case json.Delim('}'), json.Delim(']'):
+			stack = stack[:len(stack)-1]
+		}
+		// A value ended, so an object has a key next.
+		if len(stack) > 0 && stack[len(stack)-1].keys != nil {
+			stack[len(stack)-1].isKey = true
+		}
+	}
 }
 
 // name is how the baseline names the file at path: relative to its directory.

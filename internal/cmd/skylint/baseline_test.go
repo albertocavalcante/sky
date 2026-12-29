@@ -149,6 +149,8 @@ func TestBaseline(t *testing.T) {
 		"no hashes":  `{"version":1,"findings":[{"file":"a/BUILD","rule":"acme/cc","seen":[]}]}`,
 		"null hash":  `{"version":1,"findings":[{"file":"a/BUILD","rule":"acme/cc","seen":[null]}]}`,
 		"outside":    `{"version":1,"findings":[{"file":"../x","rule":"acme/cc","seen":["` + hash + `"]}]}`,
+		"seen twice": `{"version":1,"findings":[{"file":"a/BUILD","rule":"acme/cc","seen":["` + hash + `"],"Seen":["` + hash + `","` + hash + `"]}]}`,
+		"list twice": `{"version":1,"findings":[` + entry + `],"findings":[]}`,
 		"merge mark": "<<<<<<< HEAD\n",
 	} {
 		write("bad.json", text)
