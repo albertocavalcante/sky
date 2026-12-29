@@ -230,6 +230,8 @@ Usage: skylint [flags] path ...
 Lints Starlark files.
 
 Flags:
+  -baseline string
+        report only where there are more findings of a rule in a file than the baseline file has
   -color string
         color in rich output: auto, always, never (default "auto")
   -config string
@@ -270,6 +272,8 @@ Flags:
         print version and exit
   -warnings-as-errors
         treat warnings as errors
+  -write-baseline string
+        record the findings of this run in a baseline file
 
 Examples:
   skylint BUILD.bazel              # Lint a single file

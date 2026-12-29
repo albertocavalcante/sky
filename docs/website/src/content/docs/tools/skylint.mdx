@@ -480,6 +480,34 @@ when they do not, and 1 when a file, a check or a comment is wrong.
 The examples are Starlark files like any other, so leave their directory out of
 a normal run with `--exclude`.
 
+## Turn a rule on gradually
+
+A new rule often reports much existing code. Record what is there, and fail
+only on more:
+
+```bash
+skylint --write-baseline lint.baseline.json .    # once, and commit the file
+skylint --baseline lint.baseline.json .          # in CI
+```
+
+The baseline has one line for each file and rule. A run with it passes a rule in
+a file while the file has no more findings of that rule than the baseline has.
+When it has more, the run shows those whose source lines the baseline does not
+know, and says how many there were and are. When the new finding is on lines
+equal to an old one, the one shown may be the old one. It works for built-in rules, bans,
+requirements and checks alike; pass `--plugins` to both commands for checks.
+
+- Write the baseline again after you fix findings; the run says when you can.
+  A rewrite changes only what the run looked at: entries of files you did not
+  name and of rules that did not run stay, and those of deleted files go. A run
+  that fails, such as on a file that does not parse, writes nothing.
+- The limit is a count. If you fix one finding and add another of the same rule
+  in the same file, the run passes.
+- A renamed or moved file counts as new.
+- File names in the baseline are relative to its directory, so keep it at or
+  above the files.
+- `--baseline` does not combine with `--fix`, `--test` or `--format=sarif`.
+
 ## Auto-fix
 
 Many rules support automatic fixing:

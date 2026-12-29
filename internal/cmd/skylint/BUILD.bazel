@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "skylint",
     srcs = [
+        "baseline.go",
         "run.go",
         "size.go",
         "wants.go",
@@ -10,6 +11,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skylint",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/atomicfile",
         "//internal/cli",
         "//internal/cli/diagnostic",
         "//internal/skyconfig",
@@ -17,6 +19,7 @@ go_library(
         "//internal/starlark/classifier",
         "//internal/starlark/dialects/choice",
         "//internal/starlark/dialects/predeclared",
+        "//internal/starlark/filekind",
         "//internal/starlark/linter",
         "//internal/starlark/linter/lintconfig",
         "//internal/starlark/linter/lintrules",
@@ -29,6 +32,7 @@ go_library(
 go_test(
     name = "skylint_test",
     srcs = [
+        "baseline_test.go",
         "bom_test.go",
         "check_test.go",
         "crlf_test.go",
