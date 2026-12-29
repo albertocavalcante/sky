@@ -41,15 +41,19 @@ def test_tags(ctx, file):
 	if code == 0 || !strings.Contains(out, "add tags") || !strings.Contains(out, "acme/test-tags") || !strings.Contains(errs, "ran on BUILD") {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errs)
 	}
-	// Without the flag nothing of the project runs, and the user is told.
-	code, out, errs = lint("BUILD")
-	if strings.Contains(out, "add tags") || strings.Contains(errs, "ran on") || !strings.Contains(errs, "pass --plugins") {
+	// Checks run without a flag.
+	if _, out, _ := lint("BUILD"); !strings.Contains(out, "add tags") {
+		t.Fatalf("no flag: stdout %q", out)
+	}
+	// With --plugins=false nothing of the project runs, and the user is told.
+	code, out, errs = lint("--plugins=false", "BUILD")
+	if strings.Contains(out, "add tags") || strings.Contains(errs, "ran on") || !strings.Contains(errs, "did not run") {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errs)
 	}
 	if _, out, _ := lint("--plugins", "--disable=acme/*", "BUILD"); strings.Contains(out, "add tags") {
 		t.Fatalf("disabled: %q", out)
 	}
-	if _, out, errs := lint("--explain=acme/test-tags"); !strings.Contains(out, "--plugins") || strings.Contains(errs, "ran on") {
+	if _, out, errs := lint("--explain=acme/test-tags"); !strings.Contains(out, "add tags") && !strings.Contains(out, "test_tags") || strings.Contains(errs, "ran on") {
 		t.Fatalf("explain: stdout %q, stderr %q", out, errs)
 	}
 	write("BUILD", "go_test(name = \"a\")  # skylint: disable=acme/test-tags\n")
@@ -80,5 +84,11 @@ def test_tags(ctx, file):
 	write(".skylint.json", "{}")
 	if code, _, errs := lint("BUILD"); code != exitError || !strings.Contains(errs, "checks") {
 		t.Fatalf("shadowed: code %d, stderr %q", code, errs)
+	}
+}
+
+func TestPrintableDropsControlCharacters(t *testing.T) {
+	if got := printable("a\x1b[2J\rb\n\tc\u009b"); got != "a[2Jb\n\tc" {
+		t.Errorf("printable gave %q", got)
 	}
 }

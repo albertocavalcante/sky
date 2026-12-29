@@ -132,8 +132,8 @@ message = "Use acme_genrule."
 		}
 	}
 	var stdout, stderr bytes.Buffer
-	if code := RunWithIO(t.Context(), []string{"--test", "examples"}, nil, &stdout, &stderr); code != exitError || !strings.Contains(stderr.String(), "--plugins") {
-		t.Errorf("without --plugins: %d %s", code, stderr.String())
+	if code := RunWithIO(t.Context(), []string{"--plugins=false", "--test", "examples"}, nil, &stdout, &stderr); code != exitError || !strings.Contains(stderr.String(), "--plugins") {
+		t.Errorf("with --plugins=false: %d %s", code, stderr.String())
 	}
 	write("sky.toml", strings.Replace(config, `"tags"`, `"broken"`, 1))
 	write("examples/BUILD", "x = 1  # want \"x\"\n")

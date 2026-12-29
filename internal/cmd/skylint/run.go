@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/cli/diagnostic"
@@ -86,9 +87,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		dialectFlag = value
 		return choice.CheckFlag(value)
 	})
-	fs.BoolVar(&pluginsFlag, "plugins", false, "run the checks of the project's configuration, which are Starlark code of the project")
-	fs.BoolVar(&fixChecksFlag, "fix-checks", false, "with --fix and --plugins, also apply the fixes that the project's checks suggest")
-	fs.BoolVar(&testFlag, "test", false, "test the project's own rules: compare their findings in the files with '# want namespace/rule' comments (needs --plugins for checks)")
+	fs.BoolVar(&pluginsFlag, "plugins", true, "run the checks of the project's configuration, which are Starlark code of the project; --plugins=false skips them")
+	fs.BoolVar(&fixChecksFlag, "fix-checks", false, "with --fix, also apply the fixes that the project's checks suggest")
+	fs.BoolVar(&testFlag, "test", false, "test the project's own rules: compare their findings in the files with '# want namespace/rule' comments")
 	fs.StringVar(&baselineFlag, "baseline", "", "report only where there are more findings of a rule in a file than the baseline file has")
 	fs.StringVar(&writeBaselineFlag, "write-baseline", "", "record the findings of this run in a baseline file")
 	fs.Func("load-cache", loadCacheHelp, func(value string) error {
@@ -301,7 +302,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if fixFlag || diffFlag || formatFlag != "text" {
 			err = errors.New("--test cannot be combined with --fix, --diff or --format")
 		} else if test, err = newRuleTest(registry, config); err == nil && test.runsChecks(config) && !pluginsFlag {
-			err = errors.New("--test needs --plugins, which runs the project's Starlark code")
+			err = errors.New("--test cannot test checks with --plugins=false")
 		}
 		if err != nil {
 			cli.Writef(stderr, "skylint: %v\n", err)
@@ -310,7 +311,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	if fixChecksFlag && (!fixFlag || !pluginsFlag) {
-		cli.Writeln(stderr, "skylint: --fix-checks requires --fix and --plugins")
+		cli.Writeln(stderr, "skylint: --fix-checks requires --fix, without --plugins=false")
 		return exitError
 	}
 
@@ -663,13 +664,21 @@ func registerStaticPolicies(registry *linter.Registry) error {
 	return registry.Register(lintrules.Unrun(config.Checks)...)
 }
 
-// loadChecks gives each check that is on the code of the project, if plugins
-// allows it, and otherwise says how many did not run.
+// printable is what a check prints without the control characters that a
+// terminal would obey, as it may be the code of a stranger.
+func printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+// loadChecks gives each check that is on the code of the project, unless plugins
+// is false, and then says how many did not run.
 func loadChecks(ctx context.Context, registry *linter.Registry, config *linter.Config, unrun []*linter.Rule, plugins, fixes bool, stderr io.Writer) error {
 	if len(config.Checks) == 0 {
-		if plugins {
-			cli.Writeln(stderr, "skylint: note: --plugins: the configuration has no checks")
-		}
 		return nil
 	}
 	enabled, err := registry.EnabledRules()
@@ -687,11 +696,11 @@ func loadChecks(ctx context.Context, registry *linter.Registry, config *linter.C
 		return nil
 	}
 	if !plugins {
-		cli.Writef(stderr, "skylint: note: %d check(s) of the project did not run; pass --plugins to run its Starlark code\n", len(checks))
+		cli.Writef(stderr, "skylint: note: %d check(s) of the project did not run (--plugins=false)\n", len(checks))
 		return nil
 	}
 	rules, err := starcheck.Rules(ctx, config.ChecksDir, checks, starcheck.Options{
-		Print: func(message string) { cli.Writeln(stderr, message) },
+		Print: func(message string) { cli.Writeln(stderr, printable(message)) },
 		Fixes: fixes,
 	})
 	if err != nil {

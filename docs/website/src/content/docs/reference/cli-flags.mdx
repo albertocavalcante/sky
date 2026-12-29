@@ -251,7 +251,7 @@ Flags:
   -fix
         automatically fix issues where possible (atomic write: needs a writable directory)
   -fix-checks
-        with --fix and --plugins, also apply the fixes that the project's checks suggest
+        with --fix, also apply the fixes that the project's checks suggest
   -format string
         output format: text, rich, compact, json, github, sarif (default "text")
   -hyperlinks
@@ -265,11 +265,11 @@ Flags:
   -no-color
         disable rich output color even when forced
   -plugins
-        run the checks of the project's configuration, which are Starlark code of the project
+        run the checks of the project's configuration, which are Starlark code of the project; --plugins=false skips them (default true)
   -sarif-root string
         checkout root for SARIF source paths (default ".")
   -test
-        test the project's own rules: compare their findings in the files with '# want namespace/rule' comments (needs --plugins for checks)
+        test the project's own rules: compare their findings in the files with '# want namespace/rule' comments
   -version
         print version and exit
   -warnings-as-errors
