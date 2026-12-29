@@ -212,8 +212,15 @@ func (t *ruleTest) report(stdout, stderr io.Writer, config *linter.Config, resul
 		}
 		failures += len(extra) + len(missing)
 		met += len(wants) - len(missing)
+		// Two expectations may be equal, so count them by rule.
+		open := map[string]int{}
+		for _, w := range missing {
+			open[w.rule]++
+		}
 		for _, w := range wants {
-			if !slices.ContainsFunc(missing, func(m want) bool { return m == w }) {
+			if open[w.rule] > 0 {
+				open[w.rule]--
+			} else {
 				expected[w.rule] = true
 			}
 		}

@@ -79,6 +79,11 @@ message = "Use acme_genrule."
 	check("go_test(name = \"a\")\n"+ban, exitWarning, "examples/BUILD:1: unexpected finding: add tags to a (acme/tags)")
 	check("x = 1  # want acme/tags\n"+ban, exitWarning, "examples/BUILD:1: no finding for acme/tags")
 	check("go_test(name = \"a\")  # want acme/tags \"other\"\n"+ban, exitWarning, "unexpected finding", `no finding for acme/tags "other"`)
+	// The same expectation twice needs two findings, and one of them is met.
+	write("examples/BUILD", "go_test(name = \"a\")  # want acme/tags acme/tags\n"+ban)
+	if code, out, _ := test("examples"); code != exitWarning || strings.Contains(out, "no example has") {
+		t.Errorf("twice: %d %s", code, out)
+	}
 	// Another rule on the line, or a pattern that is only in the rule's name,
 	// does not count.
 	check("go_test(name = \"a\")  # want acme/no-genrule\n"+ban, exitWarning, "unexpected finding")
