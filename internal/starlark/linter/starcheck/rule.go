@@ -56,13 +56,16 @@ func rule(root string, check linter.Check, function *starlark.Function, options 
 			p.Report(finding)
 			return nil
 		}
-		path := linter.Shared(p, func() checkPath {
+		paths := linter.Shared(p, func() checkPaths { return checkPaths{} })
+		path, known := paths[root]
+		if !known {
 			resolved := linter.RunShared(p, func() resolvedDirs { return resolvedDirs{} })
-			return checkPath(relative(root, p.FilePath, resolved))
-		})
+			path = relative(root, p.FilePath, resolved)
+			paths[root] = path
+		}
 		thread, stop := newThread(ctx, check.ID, options)
 		defer stop()
-		args := starlark.Tuple{contextValue(report), fileValue(p, string(path))}
+		args := starlark.Tuple{contextValue(report), fileValue(p, path)}
 		result, err := starlark.Call(thread, function, args, nil)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -93,8 +96,8 @@ func oneLine(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// checkPath is the file.path of the file of a Pass.
-type checkPath string
+// checkPaths has the file.path of the file of a Pass, for each root.
+type checkPaths map[string]string
 
 // resolvedDirs has what each directory is without symbolic links, or "" if that
 // cannot be told. The checks of a run share it.

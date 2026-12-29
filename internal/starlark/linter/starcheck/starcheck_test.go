@@ -313,16 +313,39 @@ func TestLinksAreResolvedOncePerDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Findings) != 9 {
-		t.Fatalf("findings: %v", result.Findings)
-	}
+	got := map[string]int{}
 	for _, finding := range result.Findings {
-		if finding.Message != "pkg/a" && finding.Message != "pkg/b" && finding.Message != "other/c" {
-			t.Errorf("path %q", finding.Message)
+		if !strings.HasSuffix(filepath.ToSlash(finding.FilePath), "/"+finding.Message) {
+			t.Errorf("%s: path %q", finding.FilePath, finding.Message)
 		}
+		got[finding.Message]++
+	}
+	if each := map[string]int{"pkg/a": 3, "pkg/b": 3, "other/c": 3}; !maps.Equal(got, each) || len(result.Errors) != 0 {
+		t.Errorf("findings %v, errors %v", got, result.Errors)
 	}
 	want := map[string]int{link: 1, filepath.Join(root, "pkg"): 1, filepath.Join(root, "other"): 1}
 	if !maps.Equal(resolved, want) {
 		t.Errorf("resolved %v, want %v", resolved, want)
+	}
+}
+
+func TestChecksOfTwoRootsSeeTheirOwnPaths(t *testing.T) {
+	const check = "def f(ctx, file):\n    ctx.report(file, file.path)\n"
+	root := project(t, map[string]string{"c.star": check, "pkg/c.star": check, "pkg/BUILD": ""})
+	var rules []*linter.Rule
+	for id, at := range map[string]string{"acme/outer": root, "acme/inner": filepath.Join(root, "pkg")} {
+		loaded, err := Rules(t.Context(), at, []linter.Check{{ID: id, File: "c.star", Function: "f"}}, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rules = append(rules, loaded...)
+	}
+	findings, err := run(t, rules, filepath.Join(root, "pkg", "BUILD"), "")
+	got := map[string]string{}
+	for _, finding := range findings {
+		got[finding.Rule] = finding.Message
+	}
+	if want := map[string]string{"acme/outer": "pkg/BUILD", "acme/inner": "BUILD"}; err != nil || !maps.Equal(got, want) {
+		t.Errorf("findings %v, error %v", got, err)
 	}
 }
