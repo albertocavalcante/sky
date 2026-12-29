@@ -517,6 +517,7 @@ def f(ctx, file):
 		`ctx.edit.set_arg(c, "if", "1")`,
 		`ctx.edit.replace(c, "a() # no")`,
 		`ctx.edit.replace(c, "x")`,
+		`ctx.edit.replace(c.arg("size"), "(a)")`,
 		`ctx.edit.replace(c.arg("size"), "a # no")`,
 		`ctx.edit.replace(c, "a()\nb()")`,
 		`ctx.edit.set_arg(c.arg("size"), "a", "1")`,
@@ -553,6 +554,7 @@ def f(ctx, file):
 	}
 	for _, test := range []struct{ body, before, after string }{
 		{`ctx.edit.replace(c.arg("v"), "a + b")`, `t(v = x) * 2`, `t(v = a + b) * 2`},
+		{`ctx.edit.replace(c.arg("v"), "(a, b)")`, `t(v = x)`, `t(v = (a, b))`},
 	} {
 		checks := "def f(ctx, file):\n    for c in file.calls(\"t\"):\n        ctx.report(c, \"m\", fix = " + test.body + ")\n"
 		if got := fixed(t, checks, test.before); got != test.after {

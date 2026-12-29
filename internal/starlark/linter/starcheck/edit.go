@@ -47,6 +47,11 @@ func editValue(content []byte) *node {
 			if !expression(text) {
 				return nil, fmt.Errorf("replace: %q is not one expression without comments", text)
 			}
+			// The value may have parentheses in the file, which stay: each pass
+			// would add a pair.
+			if inParentheses(text) {
+				return nil, fmt.Errorf("replace: write %q without the parentheses around it", text)
+			}
 			start, end := target.at.Span()
 			return suggest(content, linter.Replacement{Content: text, Start: start.Byte, End: end.Byte}, target.at), nil
 		}),
@@ -116,6 +121,18 @@ func expression(source string) bool {
 	}
 	start, end := assign.RHS.Span()
 	return start.Byte == len(prefix) && end.Byte == len(prefix)+len(source)
+}
+
+// inParentheses reports whether all of an expression is in parentheses that it
+// does not need. Those of a tuple make it one value, so they are needed.
+func inParentheses(source string) bool {
+	expr, err := (&syntax.FileOptions{}).ParseExpr("value", source, 0)
+	paren, ok := expr.(*syntax.ParenExpr)
+	if err != nil || !ok {
+		return false
+	}
+	_, tuple := paren.X.(*syntax.TupleExpr)
+	return !tuple
 }
 
 // suggest is the fix of the edit for a change of the node, or None if the edit
