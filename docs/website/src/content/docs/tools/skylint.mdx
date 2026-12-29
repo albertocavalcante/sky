@@ -502,8 +502,8 @@ def test_size(ctx, file):
   Starlark source, so write a string as `repr("small")`. It returns `None`, and
   there is no fix, if the call has positional arguments, `*args` or `**kwargs`
   and no keyword of that name, because one of them may give the value.
-- `ctx.edit.replace(node, text)` writes one expression in place of a node that
-  is not a load or a function, in parentheses if it is an operation.
+- `ctx.edit.replace(value, text)` writes one expression in place of a value: an
+  argument, an item of a list or a tuple, or a default.
 
 A value or text with a comment is an error. There is no fix for a file that has
 a carriage return without a line feed, or if the fix would write over a comment.

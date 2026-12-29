@@ -37,25 +37,17 @@ func editValue(content []byte) *node {
 			if err := starlark.UnpackArgs(b.Name(), args, kwargs, "node", &at, "text", &text); err != nil {
 				return nil, err
 			}
+			// Only a value: it stands between punctuation, so the text cannot
+			// run into a word of the file and an operator in it cannot bind to
+			// what is around.
 			target, ok := at.(*node)
-			if !ok || target.at == nil || target.typ == "load" || target.typ == "def" {
-				return nil, fmt.Errorf("replace: cannot replace a %s", at.Type())
+			if !ok || target.typ != "value" {
+				return nil, fmt.Errorf("replace: cannot replace a %s, only a value", at.Type())
 			}
-			expr, ok := expression(text)
-			if !ok {
+			if !expression(text) {
 				return nil, fmt.Errorf("replace: %q is not one expression without comments", text)
 			}
-			// An operator could bind to what is around the node.
-			switch expr.(type) {
-			case *syntax.BinaryExpr, *syntax.UnaryExpr, *syntax.CondExpr, *syntax.LambdaExpr:
-				text = "(" + text + ")"
-			}
 			start, end := target.at.Span()
-			// The name of a loaded symbol that is written with escapes has a
-			// span that is not its source.
-			if ident, ok := target.at.(*build.Ident); ok && (end.Byte > len(content) || string(content[start.Byte:end.Byte]) != ident.Name) {
-				return starlark.None, nil
-			}
 			return suggest(content, linter.Replacement{Content: text, Start: start.Byte, End: end.Byte}, target.at), nil
 		}),
 		"set_arg": starlark.NewBuiltin("set_arg", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
@@ -72,10 +64,10 @@ func editValue(content []byte) *node {
 			if !ok || target.typ != "call" {
 				return nil, fmt.Errorf("set_arg: cannot set an argument of a %s", at.Type())
 			}
-			if _, ok := expression("f(" + name + " = 0)"); !ok || !identifier.MatchString(name) {
+			if !expression("f("+name+" = 0)") || !identifier.MatchString(name) {
 				return nil, fmt.Errorf("set_arg: bad argument name %q", name)
 			}
-			if _, ok := expression(value); !ok {
+			if !expression(value) {
 				return nil, fmt.Errorf("set_arg: %q is not one expression without comments; write a string as repr(s)", value)
 			}
 			edit, ok := setArg(content, call, name, value)
@@ -90,13 +82,13 @@ func editValue(content []byte) *node {
 // expression parses source that is one expression and nothing else, so that it
 // can stand where an expression does. The parser is the strict one of
 // go.starlark.net: buildtools takes text such as "[1,,2]".
-func expression(source string) (syntax.Expr, bool) {
+func expression(source string) bool {
 	if strings.ContainsRune(source, '\r') || strings.TrimSpace(source) != source {
-		return nil, false
+		return false
 	}
 	expr, err := (&syntax.FileOptions{}).ParseExpr("value", source, syntax.RetainComments)
 	if err != nil {
-		return nil, false
+		return false
 	}
 	commented := false
 	syntax.Walk(expr, func(n syntax.Node) bool {
@@ -106,24 +98,24 @@ func expression(source string) (syntax.Expr, bool) {
 		return true
 	})
 	if commented {
-		return nil, false
+		return false
 	}
 	// The strict parser ignores what follows the expression on a later line or
 	// in a comment; the span of buildtools shows that there is nothing.
 	const prefix = "x = "
 	file, err := build.ParseDefault("value", []byte(prefix+source))
 	if err != nil || len(file.Stmt) != 1 {
-		return nil, false
+		return false
 	}
 	assign, ok := file.Stmt[0].(*build.AssignExpr)
 	if !ok || assign.Op != "=" {
-		return nil, false
+		return false
 	}
 	if tuple, ok := assign.RHS.(*build.TupleExpr); ok && tuple.NoBrackets {
-		return nil, false
+		return false
 	}
 	start, end := assign.RHS.Span()
-	return expr, start.Byte == len(prefix) && end.Byte == len(prefix)+len(source)
+	return start.Byte == len(prefix) && end.Byte == len(prefix)+len(source)
 }
 
 // suggest is the fix of the edit for a change of the node, or None if the edit

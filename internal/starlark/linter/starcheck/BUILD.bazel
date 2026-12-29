@@ -19,7 +19,6 @@ go_library(
         "@com_github_bazel_contrib_buildtools_v10//build",
         "@net_starlark_go//starlark",
         "@net_starlark_go//syntax",
-        "@net_starlark_go//syntax",
     ],
 )
 
