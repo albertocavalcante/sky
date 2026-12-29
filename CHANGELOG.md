@@ -11,6 +11,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **`skylint --test`** tests the rules that a project defines, against
+  `# want namespace/rule` comments in example files.
 - **`skylint --plugins`** runs lint rules that a project writes in Starlark and
   declares with `[[lint.check]]`.
 - **`sky.toml` and `config.sky`** set the severity of one lint rule with

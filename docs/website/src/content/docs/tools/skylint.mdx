@@ -448,6 +448,37 @@ and returns nothing. A node is the file, a call, a value, a load or a symbol.
   positional or unpacked arguments, which may include it.
 - `load` is a reserved word, so name the variable of `file.loads()` differently.
 
+### Test a check
+
+Write example files, and say on each line which rule must report there:
+
+```starlark
+# tools/lint/examples/BUILD
+go_test(name = "a")  # want acme/test-tags "add tags"
+
+go_test(name = "b", tags = ["unit"])
+```
+
+```bash
+skylint --plugins --test tools/lint/examples
+```
+
+A comment names a rule and, optionally, a quoted regular expression that the
+message must match. For more findings on a line, repeat the pair:
+`# want acme/a "first" acme/b`. Write a pattern that has a backslash in
+backquotes.
+
+`--test` runs only the rules that the configuration defines: its checks, bans
+and requirements. It fails on a finding with no comment on its line, on a
+comment with no finding, and on a rule that no example expects anything of. A
+line without a comment therefore says that nothing is reported there. Comments
+that suppress a finding work as in any run. To test one rule, add
+`--disable=all --enable=acme/test-tags`. The exit code is 0 when all match, 2
+when they do not, and 1 when a file, a check or a comment is wrong.
+
+The examples are Starlark files like any other, so leave their directory out of
+a normal run with `--exclude`.
+
 ## Auto-fix
 
 Many rules support automatic fixing:
