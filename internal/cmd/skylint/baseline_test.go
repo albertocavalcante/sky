@@ -111,9 +111,9 @@ func TestBaseline(t *testing.T) {
 		t.Errorf("partial rewrite changed:\n%s", read())
 	}
 	// So does one that does not run the checks, or that has a rule off.
-	expect("no plugins", exitOK, []string{"--write-baseline=lint.baseline.json", "a", "b"})
+	expect("no plugins", exitOK, []string{"--plugins=false", "--write-baseline=lint.baseline.json", "a", "b"})
 	if read() != first {
-		t.Errorf("rewrite without --plugins changed:\n%s", read())
+		t.Errorf("rewrite with --plugins=false changed:\n%s", read())
 	}
 	expect("rule off", exitOK, with(writeBaseline, "--disable=acme/no-genrule", "a", "b"))
 	if read() != first {

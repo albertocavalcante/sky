@@ -20,7 +20,7 @@ func Unrun(checks []linter.Check) []*linter.Rule {
 			Name:     check.ID,
 			Category: linter.CheckCategory,
 			Severity: severity,
-			Doc:      doc + " Runs only with skylint --plugins.",
+			Doc:      doc + " skylint runs it, the editor does not.",
 			Run:      func(*linter.Pass) (any, error) { return nil, nil },
 		}
 	}

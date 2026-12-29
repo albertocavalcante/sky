@@ -88,7 +88,8 @@ func editValue(content []byte) *node {
 // can stand where an expression does. The parser is the strict one of
 // go.starlark.net: buildtools takes text such as "[1,,2]".
 func expression(source string) bool {
-	if strings.ContainsRune(source, '\r') || strings.TrimSpace(source) != source {
+	// A hidden character in a change could not be seen in a preview.
+	if strings.ContainsFunc(source, func(r rune) bool { return r != '\n' && r != '\t' && hidden(r) }) || strings.TrimSpace(source) != source {
 		return false
 	}
 	expr, err := (&syntax.FileOptions{}).ParseExpr("value", source, syntax.RetainComments)

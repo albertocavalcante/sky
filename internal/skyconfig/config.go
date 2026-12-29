@@ -161,7 +161,7 @@ type LintConfig struct {
 	// Requirements name the arguments that calls must pass.
 	Requirements []LintRequirement `json:"require" toml:"require"`
 
-	// Checks are rules in Starlark, which only skylint --plugins runs.
+	// Checks are rules in Starlark, which only skylint runs.
 	Checks []LintCheck `json:"check" toml:"check"`
 }
 

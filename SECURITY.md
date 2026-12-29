@@ -37,7 +37,8 @@ only in a container or virtual machine without secrets.
 | Command                                                             | Runs from the repository                                              |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | `skytest`                                                           | Config, test files, `conftest.star`, preludes and the files they load |
-| `skycheck`, `skylint`, `sky-ci`                                     | Config, if it is `config.sky` or `sky.star`                           |
+| `skycheck`, `sky-ci`                                                | Config, if it is `config.sky` or `sky.star`                           |
+| `skylint`                                                           | Such a config, and the checks of any config unless `--plugins=false`  |
 | `skyrepl`                                                           | The files you give it and the files they load                         |
 | `skyls` (language server), `skyfmt`, `skydoc`, `skyquery`, `skycov` | No code. Of the config formats they read only static ones             |
 

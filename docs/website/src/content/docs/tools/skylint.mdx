@@ -54,13 +54,13 @@ skylint --format=sarif --sarif-root=. src/ > findings.sarif
 | `--disable` | Rules to disable, comma-separated; patterns such as `native-*` work |
 | `--fix` | Fix findings that have a safe automatic fix |
 | `--diff` | With `--fix`, show the changes without writing them |
-| `--fix-checks` | With `--fix` and `--plugins`, also apply the [fixes of checks](#suggest-a-fix) |
+| `--fix-checks` | With `--fix`, also apply the [fixes of checks](#suggest-a-fix) |
 | `--format` | `text` (default), `rich`, `compact`, `json`, `github` or `sarif` |
 | `--sarif-root` | Checkout root for SARIF paths (default: `.`) |
 | `--config` | JSON configuration file to use |
 | `--warnings-as-errors` | Treat warnings as errors |
 | `--dialect` | Dialect of the files whose names do not say |
-| `--plugins` | Run the [checks written in Starlark](#checks-written-in-starlark) of the project |
+| `--plugins=false` | Skip the [checks written in Starlark](#checks-written-in-starlark) of the project |
 | `--exclude` | Directory names to skip during recursive discovery, comma-separated |
 | `--load-cache` | [Memory for loaded files](#speed-and-memory), such as `32MB`; `0` for none (default: `16MB`) |
 | `--list-rules` | List every rule |
@@ -407,17 +407,16 @@ severity = "error"
 ```
 
 ```bash
-skylint --plugins .
+skylint .
 ```
 
-**A check is code of the project.** Without `--plugins`, skylint runs no check
-and says how many did not run, and still exits with 0 if nothing else is wrong.
-So pass the flag in CI. skyls never runs checks. The flag is about checks only:
-a `config.sky` or `sky.star` configuration is itself a program, which skylint
-runs with or without it. A check cannot read files or
-reach the network, and each call has a budget of steps, but its memory is not
-limited and one built-in call such as `all(range(1 << 62))` cannot be
-interrupted. Use `--plugins` only on projects you trust.
+**A check is code of the project**, and skylint runs it. A check cannot read
+files or reach the network, and each call has a budget of steps, but its memory
+is not limited and one built-in call such as `all(range(1 << 62))` cannot be
+interrupted. In a checkout that you do not trust, pass `--plugins=false`; the
+run says how many checks did not run. A `config.sky` or `sky.star`
+configuration is itself a program, which skylint runs either way. skyls never
+runs checks.
 
 A check is a rule like any other: `enable`, `disable`, `--disable=acme/*`,
 `[lint.rules."acme/test-tags"]` and `# skylint: disable=acme/test-tags` work.
@@ -514,8 +513,8 @@ skylint does not apply these with `--fix` alone. Add `--fix-checks`, after you
 have read what the checks would change:
 
 ```bash
-skylint --plugins --fix --fix-checks --diff .   # show the changes
-skylint --plugins --fix --fix-checks .          # make them
+skylint --fix --fix-checks --diff .   # show the changes
+skylint --fix --fix-checks .          # make them
 ```
 
 skylint leaves out a change if the file would no longer parse, or would lose a
@@ -533,7 +532,7 @@ go_test(name = "b", tags = ["unit"])
 ```
 
 ```bash
-skylint --plugins --test tools/lint/examples
+skylint --test tools/lint/examples
 ```
 
 In these files every comment that starts with `# want` is an expectation. It
@@ -568,7 +567,7 @@ a file while the file has no more findings of that rule than the baseline has.
 When it has more, the run shows those whose source lines the baseline does not
 know, and says how many there were and are. When the new finding is on lines
 equal to an old one, the one shown may be the old one. It works for built-in rules, bans,
-requirements and checks alike; pass `--plugins` to both commands for checks.
+requirements and checks alike.
 
 - Write the baseline again after you fix findings; the run says when you can.
   A rewrite changes only what the run looked at: entries of files you did not
