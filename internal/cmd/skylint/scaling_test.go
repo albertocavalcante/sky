@@ -71,9 +71,12 @@ func TestLintTimeOfLongChains(t *testing.T) {
 				return time.Since(start)
 			}
 			shortFile, longFile := write("short.bzl", small), write("long.bzl", parts*small)
-			// The fastest of each has the least noise.
+			// The fastest of each has the least noise. Other work on the machine
+			// only adds time, so a ratio over the limit is measured again: more
+			// rounds bring both times closer to what the linter costs, and a
+			// linter that is slow on long files stays over.
 			var short, long time.Duration
-			for i := range 5 {
+			for i := 0; i < 5 || i < 25 && float64(long) > limit*float64(short); i++ {
 				s, l := lintTime(shortFile, parts), lintTime(longFile, 1)
 				if i == 0 || s < short {
 					short = s
