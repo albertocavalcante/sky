@@ -38,6 +38,8 @@ const (
 type Options struct {
 	// Print receives what the checks print. Nil discards it.
 	Print func(string)
+	// Fixes keeps the fixes that checks suggest, so that they can be applied.
+	Fixes bool
 }
 
 // Rules loads the modules of the checks from below root and returns a rule for

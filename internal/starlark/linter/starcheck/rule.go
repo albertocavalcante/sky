@@ -39,7 +39,7 @@ func rule(root string, check linter.Check, function *starlark.Function, options 
 			return nil, ctx.Err()
 		}
 		reported := 0
-		report := func(at *node, message string) error {
+		report := func(at *node, message string, fix *fixValue) error {
 			if reported == maxFindings {
 				return fmt.Errorf("more than %d findings in one file", maxFindings)
 			}
@@ -53,6 +53,9 @@ func rule(root string, check linter.Check, function *starlark.Function, options 
 				finding.Line, finding.Column = start.Line, start.LineRune
 				finding.EndLine, finding.EndColumn = end.Line, end.LineRune
 			}
+			if fix != nil && options.Fixes {
+				finding.Replacement = &fix.edit
+			}
 			p.Report(finding)
 			return nil
 		}
@@ -65,7 +68,7 @@ func rule(root string, check linter.Check, function *starlark.Function, options 
 		}
 		thread, stop := newThread(ctx, check.ID, options)
 		defer stop()
-		args := starlark.Tuple{contextValue(report), fileValue(p, path)}
+		args := starlark.Tuple{contextValue(p.Content, report), fileValue(p, path)}
 		result, err := starlark.Call(thread, function, args, nil)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -144,16 +147,18 @@ func below(root, path string) (string, bool) {
 	return filepath.ToSlash(from), true
 }
 
-func contextValue(report func(*node, string) error) starlark.Value {
+func contextValue(content []byte, report func(*node, string, *fixValue) error) starlark.Value {
 	return &node{typ: "ctx", attrs: starlark.StringDict{
+		"edit": editValue(content),
 		"report": starlark.NewBuiltin("report", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 			var at starlark.Value
 			var message string
-			if err := starlark.UnpackArgs(b.Name(), args, kwargs, "node", &at, "message", &message); err != nil {
+			var suggested starlark.Value = starlark.None
+			if err := starlark.UnpackArgs(b.Name(), args, kwargs, "node", &at, "message", &message, "fix?", &suggested); err != nil {
 				return nil, err
 			}
 			target, ok := at.(*node)
-			if !ok || target.typ == "ctx" {
+			if !ok || target.typ == "ctx" || target.typ == "edit" {
 				return nil, fmt.Errorf("report: cannot report at a %s", at.Type())
 			}
 			// A finding is one line in most formats.
@@ -161,7 +166,11 @@ func contextValue(report func(*node, string) error) starlark.Value {
 			if message == "" {
 				return nil, errors.New("report: the message is empty")
 			}
-			return starlark.None, report(target, message)
+			fix, ok := suggested.(*fixValue)
+			if !ok && suggested != starlark.None {
+				return nil, fmt.Errorf("report: fix is a %s, not a fix from ctx.edit", suggested.Type())
+			}
+			return starlark.None, report(target, message, fix)
 		}),
 	}}
 }

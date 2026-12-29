@@ -54,6 +54,7 @@ skylint --format=sarif --sarif-root=. src/ > findings.sarif
 | `--disable` | Rules to disable, comma-separated; patterns such as `native-*` work |
 | `--fix` | Fix findings that have a safe automatic fix |
 | `--diff` | With `--fix`, show the changes without writing them |
+| `--fix-checks` | With `--fix` and `--plugins`, also apply the [fixes of checks](#suggest-a-fix) |
 | `--format` | `text` (default), `rich`, `compact`, `json`, `github` or `sarif` |
 | `--sarif-root` | Checkout root for SARIF paths (default: `.`) |
 | `--config` | JSON configuration file to use |
@@ -481,6 +482,44 @@ def public_macros(ctx, file):
         if not d.name.startswith("_") and _creates_targets(d) and d.docstring == None:
             ctx.report(d, "document the macro %s" % d.name)
 ```
+
+### Suggest a fix
+
+A check can suggest one change of the file with a finding:
+
+```starlark
+def test_size(ctx, file):
+    for call in file.calls("*_test"):
+        if call.surely_lacks("size"):
+            ctx.report(
+                call,
+                "set size, so that CI can schedule this test",
+                fix = ctx.edit.set_arg(call, "size", repr("small")),
+            )
+```
+
+- `ctx.edit.set_arg(call, name, value)` sets a keyword argument. `value` is
+  Starlark source, so write a string as `repr("small")`. It returns `None`, and
+  there is no fix, if the call has positional arguments, `*args` or `**kwargs`
+  and no keyword of that name, because one of them may give the value.
+- `ctx.edit.replace(value, text)` writes one expression in place of a value: an
+  argument, an item of a list or a tuple, or a default.
+
+A value or text with a comment is an error. There is no fix for a file that has
+a carriage return without a line feed, or if the fix would write over a comment.
+Two fixes of one call are made one after the other, and if two checks want
+different values, skylint reports that the fixes do not end and writes nothing.
+
+skylint does not apply these with `--fix` alone. Add `--fix-checks`, after you
+have read what the checks would change:
+
+```bash
+skylint --plugins --fix --fix-checks --diff .   # show the changes
+skylint --plugins --fix --fix-checks .          # make them
+```
+
+skylint leaves out a change if the file would no longer parse, or would lose a
+statement or a comment. It cannot tell if the change is right.
 
 ### Test a check
 
