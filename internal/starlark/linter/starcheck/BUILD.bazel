@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "defs.go",
         "edit.go",
+        "inert.go",
         "load.go",
         "rule.go",
         "values.go",

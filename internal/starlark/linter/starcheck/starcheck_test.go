@@ -562,3 +562,28 @@ def f(ctx, file):
 		}
 	}
 }
+
+func TestOutputOfAStrangerIsInert(t *testing.T) {
+	const hostile = `"a\x1b]0;x\x07\r\n::error::forged\u202e"`
+	var printedText string
+	for _, checks := range []string{
+		"def f(ctx, file):\n    fail(" + hostile + ")\n",
+		"fail(" + hostile + ")\ndef f(ctx, file):\n    pass\n",
+		"def f(ctx, file):\n    print(" + hostile + ")\n",
+	} {
+		root := project(t, map[string]string{"checks.star": checks})
+		rules, err := Rules(t.Context(), root, []linter.Check{{ID: "acme/f", File: "checks.star", Function: "f"}},
+			Options{Print: func(message string) { printedText = message }})
+		if err == nil {
+			_, err = run(t, rules, filepath.Join(root, "BUILD"), "x()\n")
+		}
+		said := printedText
+		if err != nil {
+			said = err.Error()
+		}
+		if !strings.Contains(said, "forged") || strings.ContainsAny(said, "\x1b\x07\r\u202e") || strings.Contains("\n"+said, "\n::") {
+			t.Errorf("%q said %q", checks, said)
+		}
+		printedText = ""
+	}
+}

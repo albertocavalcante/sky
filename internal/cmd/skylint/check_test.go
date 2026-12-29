@@ -86,9 +86,3 @@ def test_tags(ctx, file):
 		t.Fatalf("shadowed: code %d, stderr %q", code, errs)
 	}
 }
-
-func TestPrintableDropsControlCharacters(t *testing.T) {
-	if got := printable("a\x1b[2J\rb\n\tc\u009b"); got != "a[2Jb\n\tc" {
-		t.Errorf("printable gave %q", got)
-	}
-}

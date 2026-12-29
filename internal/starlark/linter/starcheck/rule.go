@@ -91,7 +91,7 @@ func oneLine(text string) string {
 	// First the controls that are not space, so that none is left between
 	// spaces, or in a text that is otherwise empty.
 	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && !unicode.IsSpace(r) {
+		if unicode.IsControl(r) && !unicode.IsSpace(r) || unicode.Is(unicode.Bidi_Control, r) {
 			return -1
 		}
 		return r

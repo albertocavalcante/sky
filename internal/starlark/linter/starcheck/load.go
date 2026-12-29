@@ -1,12 +1,12 @@
 // Package starcheck runs lint checks that a project writes in Starlark. It runs
-// code of the project, so only a command that the user told to do so may import
-// it, never the language server.
+// code of the project, so only a command line tool may import it, never the
+// language server.
 //
 // A check reads one file and can only report findings. Its modules are read
 // from the directory of the project. Each module and each call has a budget of
 // execution steps, but neither the budget nor cancellation interrupts a single
 // built-in, such as all(range(1 << 62)), and memory is not bounded. Only
-// stopping the process does, so this is for projects that the user trusts.
+// stopping the process does, so a user can turn the checks off.
 package starcheck
 
 import (
@@ -162,7 +162,7 @@ func newThread(ctx context.Context, name string, options Options) (*starlark.Thr
 		Name: name,
 		Print: func(_ *starlark.Thread, message string) {
 			if options.Print != nil {
-				options.Print(message)
+				options.Print(printed(name, message))
 			}
 		},
 	}
@@ -173,9 +173,13 @@ func newThread(ctx context.Context, name string, options Options) (*starlark.Thr
 
 // withBacktrace says where in the Starlark code an error happened.
 func withBacktrace(err error) error {
+	text := err.Error()
 	var eval *starlark.EvalError
 	if errors.As(err, &eval) {
-		return errors.New(eval.Backtrace())
+		text = eval.Backtrace()
+	}
+	if safe := failure(text); safe != err.Error() {
+		return errors.New(safe)
 	}
 	return err
 }

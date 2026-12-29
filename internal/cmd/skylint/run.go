@@ -11,7 +11,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/cli/diagnostic"
@@ -315,17 +314,6 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
-	if err := loadChecks(ctx, registry, config, unrun, pluginsFlag, fixChecksFlag, stderr); err != nil {
-		cli.Writef(stderr, "skylint: %v\n", err)
-		return exitError
-	}
-
-	// Validate registry
-	if err := registry.Validate(); err != nil {
-		cli.Writef(stderr, "skylint: configuration error: %v\n", err)
-		return exitError
-	}
-
 	// Create reporter based on format (validated up front, also in fix mode)
 	var reporter linter.Reporter
 	switch formatFlag {
@@ -360,6 +348,18 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if len(paths) == 0 {
 		cli.Writeln(stderr, "skylint: no files specified")
 		fs.Usage()
+		return exitError
+	}
+
+	// The code of the project runs only for a command line that is in order.
+	if err := loadChecks(ctx, registry, config, unrun, pluginsFlag, fixChecksFlag, stderr); err != nil {
+		cli.Writef(stderr, "skylint: %v\n", err)
+		return exitError
+	}
+
+	// Validate registry
+	if err := registry.Validate(); err != nil {
+		cli.Writef(stderr, "skylint: configuration error: %v\n", err)
 		return exitError
 	}
 
@@ -664,17 +664,6 @@ func registerStaticPolicies(registry *linter.Registry) error {
 	return registry.Register(lintrules.Unrun(config.Checks)...)
 }
 
-// printable is what a check prints without the control characters that a
-// terminal would obey, as it may be the code of a stranger.
-func printable(text string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
-			return -1
-		}
-		return r
-	}, text)
-}
-
 // loadChecks gives each check that is on the code of the project, unless plugins
 // is false, and then says how many did not run.
 func loadChecks(ctx context.Context, registry *linter.Registry, config *linter.Config, unrun []*linter.Rule, plugins, fixes bool, stderr io.Writer) error {
@@ -700,7 +689,7 @@ func loadChecks(ctx context.Context, registry *linter.Registry, config *linter.C
 		return nil
 	}
 	rules, err := starcheck.Rules(ctx, config.ChecksDir, checks, starcheck.Options{
-		Print: func(message string) { cli.Writeln(stderr, printable(message)) },
+		Print: func(message string) { cli.Writeln(stderr, message) },
 		Fixes: fixes,
 	})
 	if err != nil {
