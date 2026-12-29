@@ -456,7 +456,8 @@ function or a parameter.
   named parameter has the name. `required` means that a caller must pass the
   parameter. `default` is `None` without a default, and otherwise a value, so
   `x = None` has one of `kind` `"none"`. A function's `calls()` are all those
-  written in its body, also inside functions and lambdas that it defines.
+  written in its body, also inside functions and lambdas that it defines, but not
+  in type annotations.
 - A finding about a function marks `def name`, so a comment to suppress it goes
   on that line or above it.
 
