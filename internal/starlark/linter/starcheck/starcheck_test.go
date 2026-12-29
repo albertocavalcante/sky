@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -271,5 +272,57 @@ func TestPathThroughALink(t *testing.T) {
 	got, err := run(t, rules, filepath.Join(root, "pkg", "BUILD"), "")
 	if err != nil || messages(got) != "1:1 pkg/BUILD" {
 		t.Errorf("findings %q, error %v", messages(got), err)
+	}
+}
+
+// Resolving links costs more than running a check, so one run does it once for
+// each directory, however many files and checks there are.
+func TestLinksAreResolvedOncePerDirectory(t *testing.T) {
+	root := project(t, map[string]string{
+		"c.star":  "def f(ctx, file):\n    ctx.report(file, file.path)\n",
+		"pkg/a":   "",
+		"pkg/b":   "",
+		"other/c": "",
+	})
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skip("no symbolic links:", err)
+	}
+	var checks []linter.Check
+	for _, id := range []string{"acme/a", "acme/b", "acme/c"} {
+		checks = append(checks, linter.Check{ID: id, File: "c.star", Function: "f"})
+	}
+	rules, err := Rules(t.Context(), link, checks, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := map[string]int{}
+	real := evalSymlinks
+	t.Cleanup(func() { evalSymlinks = real })
+	evalSymlinks = func(path string) (string, error) {
+		resolved[path]++
+		return real(path)
+	}
+	registry := linter.NewRegistry()
+	if err := registry.Register(rules...); err != nil {
+		t.Fatal(err)
+	}
+	result, err := linter.NewDriver(registry).Run(t.Context(), []string{
+		filepath.Join(root, "pkg", "a"), filepath.Join(root, "pkg", "b"), filepath.Join(root, "other", "c"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Findings) != 9 {
+		t.Fatalf("findings: %v", result.Findings)
+	}
+	for _, finding := range result.Findings {
+		if finding.Message != "pkg/a" && finding.Message != "pkg/b" && finding.Message != "other/c" {
+			t.Errorf("path %q", finding.Message)
+		}
+	}
+	want := map[string]int{link: 1, filepath.Join(root, "pkg"): 1, filepath.Join(root, "other"): 1}
+	if !maps.Equal(resolved, want) {
+		t.Errorf("resolved %v, want %v", resolved, want)
 	}
 }
