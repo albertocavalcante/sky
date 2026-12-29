@@ -1,6 +1,7 @@
 package skylint
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -59,6 +60,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		pluginsFlag        bool
 		loadCache          int64 = linter.DefaultLoadCacheBytes
 		testFlag           bool
+		baselineFlag       string
+		writeBaselineFlag  string
 	)
 
 	fs := flag.NewFlagSet("skylint", flag.ContinueOnError)
@@ -84,6 +87,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	})
 	fs.BoolVar(&pluginsFlag, "plugins", false, "run the checks of the project's configuration, which are Starlark code of the project")
 	fs.BoolVar(&testFlag, "test", false, "test the project's own rules: compare their findings in the files with '# want namespace/rule' comments (needs --plugins for checks)")
+	fs.StringVar(&baselineFlag, "baseline", "", "report only where there are more findings of a rule in a file than the baseline file has")
+	fs.StringVar(&writeBaselineFlag, "write-baseline", "", "record the findings of this run in a baseline file")
 	fs.Func("load-cache", loadCacheHelp, func(value string) error {
 		var err error
 		loadCache, err = parseSize(value)
@@ -270,6 +275,25 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		warningsAsErrors = config.WarningsAsErrors
 	}
 
+	var known *baseline
+	if baselineFlag != "" || writeBaselineFlag != "" {
+		switch {
+		case baselineFlag != "" && writeBaselineFlag != "":
+			err = errors.New("--baseline cannot be combined with --write-baseline")
+		case fixFlag || diffFlag || testFlag:
+			err = errors.New("--baseline and --write-baseline cannot be combined with --fix, --diff or --test")
+		case formatFlag == "sarif":
+			// Code scanning would take a finding that is left out as fixed.
+			err = errors.New("--baseline and --write-baseline cannot be combined with --format=sarif")
+		default:
+			known, err = openBaseline(cmp.Or(baselineFlag, writeBaselineFlag), writeBaselineFlag != "")
+		}
+		if err != nil {
+			cli.Writef(stderr, "skylint: %v\n", err)
+			return exitError
+		}
+	}
+
 	var test *ruleTest
 	if testFlag {
 		if fixFlag || diffFlag || formatFlag != "text" {
@@ -348,7 +372,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// Create driver and run linter
 	driver := newDriver(registry, dialects, loadCache)
 	driver.ExcludeDirectories = parseCommaSeparated(excludeFlag)
-	driver.CaptureSources = formatFlag == "sarif" || formatFlag == "rich"
+	driver.CaptureSources = formatFlag == "sarif" || formatFlag == "rich" || known != nil
 	result, err := driver.Run(ctx, paths)
 	if formatFlag == "sarif" && result != nil && result.Files == 0 {
 		if err != nil {
@@ -370,6 +394,33 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	if testFlag {
 		return test.report(stdout, stderr, config, result)
+	}
+
+	if known != nil {
+		rules, err := ranRules(registry, config, pluginsFlag)
+		if err != nil {
+			return fail(result, "", err)
+		}
+		if writeBaselineFlag != "" {
+			// What a failed run did not find must not be taken as fixed, nor
+			// what it did find as accepted.
+			if len(result.Errors) > 0 {
+				for _, failure := range result.Errors {
+					if failure.Path != "" {
+						cli.Writef(stderr, "skylint: %s: %v\n", failure.Path, failure.Err)
+					}
+				}
+				cli.Writef(stderr, "skylint: %s is not written, since the run failed\n", writeBaselineFlag)
+				return exitError
+			}
+			if err := known.write(writeBaselineFlag, stderr, result, rules); err != nil {
+				return fail(result, "failed to write the baseline: ", err)
+			}
+			return exitOK
+		}
+		if err := known.apply(stderr, result, rules); err != nil {
+			return fail(result, "", err)
+		}
 	}
 
 	if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, result) {

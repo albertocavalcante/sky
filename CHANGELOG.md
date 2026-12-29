@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **`skylint --baseline`** fails only where a file has more findings of a rule
+  than `--write-baseline` recorded, so that a rule can be turned on before the
+  existing findings are fixed.
 - **`skylint --test`** tests the rules that a project defines, against
   `# want namespace/rule` comments in example files.
 - **`skylint --plugins`** runs lint rules that a project writes in Starlark and

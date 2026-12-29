@@ -256,7 +256,7 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 	// Filter rules by file kind
 	var applicableRules []*Rule
 	for _, rule := range op.rules {
-		if isApplicable(rule, classification) {
+		if Applies(rule, classification) {
 			applicableRules = append(applicableRules, rule)
 		}
 	}
@@ -386,8 +386,8 @@ func shiftParseError(err error) error {
 	return err
 }
 
-// isApplicable checks if a rule applies to a given file kind.
-func isApplicable(rule *Rule, class classifier.Classification) bool {
+// Applies reports whether the driver runs rule on a file of this class.
+func Applies(rule *Rule, class classifier.Classification) bool {
 	if len(rule.Dialects) > 0 && !slices.Contains(rule.Dialects, class.Dialect) ||
 		slices.Contains(rule.ExceptDialects, class.Dialect) {
 		return false
