@@ -25,7 +25,8 @@ func TestChecksAgainstWantComments(t *testing.T) {
 def tags(ctx, file):
     for call in file.calls("*_test"):
         if call.surely_lacks("tags"):
-            ctx.report(call, "add tags to %s" % call.arg("name").value)
+            name = call.arg("name")
+            ctx.report(call, "add tags to %s" % (name.value if name else "?"))
 
 def broken(ctx, file):
     fail("broken")
@@ -69,8 +70,11 @@ message = "Use acme_genrule."
 	// the first would take the only pattern that fits the second.
 	check("go_test(  # want acme/tags\n    name = \"a\",\n)\ngo_test(name = \"bc\"); go_test(name = \"b\")  # want acme/tags \"to b\" acme/tags \"to bc\"  # why\n"+ban,
 		exitOK, "4 expectation(s) met")
-	// A byte order mark, and comments that only talk about wanting.
-	check("\ufeff# want to add more\ns = '# want acme/tags'\ngo_test(name = \"a\")  # want acme/tags\n"+ban, exitOK, "2 expectation(s) met")
+	// A comment before a closing parenthesis, which a walk of the tree misses.
+	check("go_test(  # want acme/tags\n)\n"+ban, exitOK, "2 expectation(s) met")
+	check("go_test(  # want acme/tags\n    tags = [],\n)\n"+ban, exitWarning, "no finding for acme/tags")
+	// A byte order mark, a comment that only talks about wanting, and a string.
+	check("\ufeff# wanted: more\ns = '# want acme/tags'\ngo_test(name = \"a\")  # want acme/tags\n"+ban, exitOK, "2 expectation(s) met")
 
 	check("go_test(name = \"a\")\n"+ban, exitWarning, "examples/BUILD:1: unexpected finding: add tags to a (acme/tags)")
 	check("x = 1  # want acme/tags\n"+ban, exitWarning, "examples/BUILD:1: no finding for acme/tags")
@@ -94,6 +98,8 @@ message = "Use acme_genrule."
 		`# want acme/tags "("`:        "missing closing",
 		`# want acme/tags "tags\("`:   "use `backquotes`",
 		`# want acme/tags "add" tags`: "is not a rule",
+		`# want acme.tags "add tags"`: "is not a rule",
+		`# want to add more`:          "is not a rule",
 	} {
 		check("go_test(name = \"a\")  "+comment+"\n"+ban, exitError, "examples/BUILD:1:", message)
 	}

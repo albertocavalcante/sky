@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bazel-contrib/buildtools/v10/build"
-
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
@@ -85,35 +83,20 @@ func (t *ruleTest) runsChecks(config *linter.Config) bool {
 	return slices.ContainsFunc(config.Checks, func(c linter.Check) bool { return slices.Contains(t.rules, c.ID) })
 }
 
+// Every comment that starts with "# want" is an expectation: taking a mistyped
+// one for prose would let it pass.
 var wantWord = regexp.MustCompile(`^#\s*want\b(.*)$`)
 
-// isExpectation tells "# want ns/rule" and its likely mistakes from a comment
-// that only says what somebody wants.
-func isExpectation(rest string) bool {
-	if rest == "" || strings.ContainsRune("\"'`:=(", rune(rest[0])) {
-		return true
-	}
-	return strings.Contains(strings.Fields(rest)[0], "/")
-}
-
 func (t *ruleTest) read(p *linter.Pass) (any, error) {
-	comments := map[int]build.Comment{} // by offset: one may be seen twice
-	build.Walk(p.File, func(expr build.Expr, _ []build.Expr) {
-		c := expr.Comment()
-		for _, comment := range slices.Concat(c.Before, c.Suffix, c.After) {
-			comments[comment.Start.Byte] = comment
-		}
-	})
 	var wants []want
-	for _, offset := range slices.Sorted(maps.Keys(comments)) {
-		comment := comments[offset]
-		found := wantWord.FindStringSubmatch(strings.TrimSpace(comment.Token))
-		if found == nil || !isExpectation(strings.TrimSpace(found[1])) {
+	for i, comment := range linter.Comments(p.Content) {
+		found := wantWord.FindStringSubmatch(strings.TrimSpace(comment))
+		if found == nil {
 			continue
 		}
-		parsed, err := t.parse(comment.Start.Line, strings.TrimSpace(found[1]))
+		parsed, err := t.parse(i+1, strings.TrimSpace(found[1]))
 		if err != nil {
-			t.bad = append(t.bad, fmt.Errorf("%s:%d: %w", p.FilePath, comment.Start.Line, err))
+			t.bad = append(t.bad, fmt.Errorf("%s:%d: %w", p.FilePath, i+1, err))
 		}
 		wants = append(wants, parsed...)
 	}

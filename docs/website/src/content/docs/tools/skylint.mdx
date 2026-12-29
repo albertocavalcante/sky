@@ -463,7 +463,8 @@ go_test(name = "b", tags = ["unit"])
 skylint --plugins --test tools/lint/examples
 ```
 
-A comment names a rule and, optionally, a quoted regular expression that the
+In these files every comment that starts with `# want` is an expectation. It
+names a rule and, optionally, a quoted regular expression that the
 message must match. For more findings on a line, repeat the pair:
 `# want acme/a "first" acme/b`. Write a pattern that has a backslash in
 backquotes.

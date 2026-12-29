@@ -83,7 +83,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return choice.CheckFlag(value)
 	})
 	fs.BoolVar(&pluginsFlag, "plugins", false, "run the checks of the project's configuration, which are Starlark code of the project")
-	fs.BoolVar(&testFlag, "test", false, "test the project's own rules: compare their findings in the files with '# want \"pattern\"' comments (needs --plugins for checks)")
+	fs.BoolVar(&testFlag, "test", false, "test the project's own rules: compare their findings in the files with '# want namespace/rule' comments (needs --plugins for checks)")
 	fs.Func("load-cache", loadCacheHelp, func(value string) error {
 		var err error
 		loadCache, err = parseSize(value)
