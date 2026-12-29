@@ -481,6 +481,12 @@ def f(ctx, file):
 		{"\ufefft(name = \"a\")", "\ufefft(name = \"a\", size = \"small\")"},
 		// A value that the check cannot see may give the size.
 		{`t("a")`, `t("a")`},
+		{`t("a", size = "big")`, `t("a", size = "small")`},
+		{`t(*a, size = "big", **kw)`, `t(*a, size = "small", **kw)`},
+		// A lone carriage return ends a line for Starlark only.
+		{"t(size = 1 # keep\r+ 2\n)", "t(size = 1 # keep\r+ 2\n)"},
+		// The old value has a comment.
+		{"t(size = (\n    1  # why\n))", "t(size = (\n    1  # why\n))"},
 		{`t(*a)`, `t(*a)`},
 		{`t(name = "a", **kw)`, `t(name = "a", **kw)`},
 	} {
@@ -505,6 +511,12 @@ def f(ctx, file):
 		`ctx.edit.set_arg(c, "a", "1, b = 2")`,
 		`ctx.edit.set_arg(c, "a", "1\nevil()")`,
 		`ctx.edit.set_arg(c, "a", "")`,
+		`ctx.edit.set_arg(c, "a", "(1 #\r), b = (2\n)")`,
+		`ctx.edit.set_arg(c, "a", "(1  # c\n)")`,
+		`ctx.edit.set_arg(c, "a", "[1,,2]")`,
+		`ctx.edit.set_arg(c, "if", "1")`,
+		`ctx.edit.replace(c, "a() # no")`,
+		`ctx.edit.replace(c, "a()\nb()")`,
 		`ctx.edit.set_arg(c.arg("size"), "a", "1")`,
 		`ctx.edit.replace(file, "1")`,
 		`ctx.report(c, "m", fix = "x")`,
@@ -523,5 +535,28 @@ def f(ctx, file):
 `, `t()`)
 	if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
 		t.Errorf("findings %v, error %v", findings, err)
+	}
+}
+
+func TestFixConflicts(t *testing.T) {
+	const two = `
+def f(ctx, file):
+    for c in file.calls("t"):
+        ctx.report(c, "a", fix = ctx.edit.set_arg(c, "size", "1"))
+        ctx.report(c, "b", fix = ctx.edit.set_arg(c, "size", "2"))
+`
+	// Only one of two fixes of a call is made in a pass.
+	if got := fixed(t, two, "t(\n    name = \"a\",\n)\n"); strings.Count(got, "size") != 1 {
+		t.Errorf("fixes gave %q", got)
+	}
+	for _, test := range []struct{ body, before, after string }{
+		{`ctx.edit.replace(c.arg("v"), "a + b")`, `t(v = x) * 2`, `t(v = (a + b)) * 2`},
+		// The span of a symbol that is written with escapes is not its source.
+		{`ctx.edit.replace(file.loads()[0].symbols[0], "bar")`, `load(":m.bzl", a = "\x66oo")` + "\nt()", `load(":m.bzl", a = "\x66oo")` + "\nt()"},
+	} {
+		checks := "def f(ctx, file):\n    for c in file.calls(\"t\"):\n        ctx.report(c, \"m\", fix = " + test.body + ")\n"
+		if got := fixed(t, checks, test.before); got != test.after {
+			t.Errorf("%s gave %q, want %q", test.body, got, test.after)
+		}
 	}
 }

@@ -502,7 +502,13 @@ def test_size(ctx, file):
   Starlark source, so write a string as `repr("small")`. It returns `None`, and
   there is no fix, if the call has positional arguments, `*args` or `**kwargs`
   and no keyword of that name, because one of them may give the value.
-- `ctx.edit.replace(node, text)` writes `text` in place of a node.
+- `ctx.edit.replace(node, text)` writes one expression in place of a node that
+  is not a load or a function, in parentheses if it is an operation.
+
+A value or text with a comment is an error. There is no fix for a file that has
+a carriage return without a line feed, or if the fix would write over a comment.
+Two fixes of one call are made one after the other, and if two checks want
+different values, skylint reports that the fixes do not end and writes nothing.
 
 skylint does not apply these with `--fix` alone. Add `--fix-checks`, after you
 have read what the checks would change:
