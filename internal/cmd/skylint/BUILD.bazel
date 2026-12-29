@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "run.go",
         "size.go",
+        "wants.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skylint",
     visibility = ["//:__subpackages__"],
@@ -44,6 +45,7 @@ go_test(
         "scaling_test.go",
         "size_test.go",
         "unreadable_unix_test.go",
+        "wants_test.go",
     ],
     embed = [":skylint"],
     deps = [

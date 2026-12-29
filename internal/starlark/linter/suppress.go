@@ -90,6 +90,21 @@ func NewSuppressionParserForFile(content []byte, file *build.File) *SuppressionP
 	return parser
 }
 
+// Comments returns the comment of each line of a Starlark file, from its "#",
+// or "" where the line has none. A syntax tree does not keep every comment
+// where a walk finds it.
+func Comments(content []byte) []string {
+	lines := strings.Split(string(content), "\n")
+	for i, start := range findCommentStarts(lines) {
+		if start < 0 {
+			lines[i] = ""
+		} else {
+			lines[i] = strings.TrimRight(lines[i][start:], "\r")
+		}
+	}
+	return lines
+}
+
 // findCommentStarts returns, per line index, the byte offset of the "#" that
 // starts a comment, or -1 when the line has none. A "#" inside a single-,
 // double- or triple-quoted string literal (including one continued from an

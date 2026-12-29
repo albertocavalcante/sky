@@ -58,6 +58,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		dialectFlag        string
 		pluginsFlag        bool
 		loadCache          int64 = linter.DefaultLoadCacheBytes
+		testFlag           bool
 	)
 
 	fs := flag.NewFlagSet("skylint", flag.ContinueOnError)
@@ -82,6 +83,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return choice.CheckFlag(value)
 	})
 	fs.BoolVar(&pluginsFlag, "plugins", false, "run the checks of the project's configuration, which are Starlark code of the project")
+	fs.BoolVar(&testFlag, "test", false, "test the project's own rules: compare their findings in the files with '# want namespace/rule' comments (needs --plugins for checks)")
 	fs.Func("load-cache", loadCacheHelp, func(value string) error {
 		var err error
 		loadCache, err = parseSize(value)
@@ -268,6 +270,19 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		warningsAsErrors = config.WarningsAsErrors
 	}
 
+	var test *ruleTest
+	if testFlag {
+		if fixFlag || diffFlag || formatFlag != "text" {
+			err = errors.New("--test cannot be combined with --fix, --diff or --format")
+		} else if test, err = newRuleTest(registry, config); err == nil && test.runsChecks(config) && !pluginsFlag {
+			err = errors.New("--test needs --plugins, which runs the project's Starlark code")
+		}
+		if err != nil {
+			cli.Writef(stderr, "skylint: %v\n", err)
+			return exitError
+		}
+	}
+
 	if err := loadChecks(ctx, registry, config, unrun, pluginsFlag, stderr); err != nil {
 		cli.Writef(stderr, "skylint: %v\n", err)
 		return exitError
@@ -351,6 +366,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		if formatFlag != "sarif" && (formatFlag != "rich" || diffFlag) {
 			cli.Writef(stderr, "skylint: %v\n", err)
 		}
+	}
+
+	if testFlag {
+		return test.report(stdout, stderr, config, result)
 	}
 
 	if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, result) {
