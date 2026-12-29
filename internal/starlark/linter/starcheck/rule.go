@@ -56,9 +56,16 @@ func rule(root string, check linter.Check, function *starlark.Function, options 
 			p.Report(finding)
 			return nil
 		}
+		paths := linter.Shared(p, func() checkPaths { return checkPaths{} })
+		path, known := paths[root]
+		if !known {
+			resolved := linter.RunShared(p, func() resolvedDirs { return resolvedDirs{} })
+			path = relative(root, p.FilePath, resolved)
+			paths[root] = path
+		}
 		thread, stop := newThread(ctx, check.ID, options)
 		defer stop()
-		args := starlark.Tuple{contextValue(report), fileValue(p, relative(root, p.FilePath))}
+		args := starlark.Tuple{contextValue(report), fileValue(p, path)}
 		result, err := starlark.Call(thread, function, args, nil)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -89,9 +96,29 @@ func oneLine(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
+// checkPaths has the file.path of the file of a Pass, for each root.
+type checkPaths map[string]string
+
+// resolvedDirs has what each directory is without symbolic links, or "" if that
+// cannot be told. The checks of a run share it.
+type resolvedDirs map[string]string
+
+// evalSymlinks is replaced by tests.
+var evalSymlinks = filepath.EvalSymlinks
+
+func (d resolvedDirs) resolve(dir string) string {
+	real, known := d[dir]
+	if !known {
+		// An error leaves "".
+		real, _ = evalSymlinks(dir)
+		d[dir] = real
+	}
+	return real
+}
+
 // relative is the path below root with slashes, or the path itself for a file
 // outside it.
-func relative(root, path string) string {
+func relative(root, path string, resolved resolvedDirs) string {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return filepath.ToSlash(path)
@@ -100,9 +127,8 @@ func relative(root, path string) string {
 		return from
 	}
 	// The two may reach the same directory through different links.
-	realRoot, rootErr := filepath.EvalSymlinks(root)
-	realDir, dirErr := filepath.EvalSymlinks(filepath.Dir(absolute))
-	if rootErr == nil && dirErr == nil {
+	realRoot, realDir := resolved.resolve(root), resolved.resolve(filepath.Dir(absolute))
+	if realRoot != "" && realDir != "" {
 		if from, ok := below(realRoot, filepath.Join(realDir, filepath.Base(absolute))); ok {
 			return from
 		}
