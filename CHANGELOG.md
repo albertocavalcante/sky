@@ -11,6 +11,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **Starlark checks see functions**: `file.defs()` gives names, parameters,
+  docstrings and calls, so that a check can state a policy for macros.
 - **`skylint --baseline`** fails only where a file has more findings of a rule
   than `--write-baseline` recorded, so that a rule can be turned on before the
   existing findings are fixed.

@@ -426,15 +426,18 @@ takes the same `check` list under `lint`. `doc` describes a check in
 `--explain`, and all checks have the category `check`.
 
 The function takes `ctx` and `file`, reports with `ctx.report(node, message)`
-and returns nothing. A node is the file, a call, a value, a load or a symbol.
+and returns nothing. A node is the file, a call, a value, a load, a symbol, a
+function or a parameter.
 
 | Value | Members |
 |---|---|
-| `file` | `path` (relative to `sky.toml`, or as given for a file outside), `kind`, `dialect`, `dialect_unsure`, `calls(pattern)`, `loads()` |
+| `file` | `path` (relative to `sky.toml`, or as given for a file outside), `kind`, `dialect`, `dialect_unsure`, `calls(pattern)`, `loads()`, `defs()` |
 | call | `name`, `line`, `args` (positional), `arg(name)`, `surely_lacks(name)`, `has_star_args`, `has_star_kwargs` |
 | value | `kind`, `value`, `items`, `name` |
 | load | `module`, `symbols` |
 | symbol | `name` (in the module), `local` (in this file) |
+| function | `name`, `line`, `docstring`, `params`, `param(name)`, `varargs`, `kwargs`, `calls(pattern)` |
+| parameter | `name`, `line`, `required`, `default`, `keyword_only` |
 
 - `file.calls()` returns every call. With a pattern such as `"*_test"` or
   `"ctx.actions.*"` it returns the calls written with a matching name. A check
@@ -447,6 +450,36 @@ and returns nothing. A node is the file, a call, a value, a load or a symbol.
   `surely_lacks` to report a missing one: it is false when the call passes
   positional or unpacked arguments, which may include it.
 - `load` is a reserved word, so name the variable of `file.loads()` differently.
+- `file.defs()` returns the functions at the top of the file. `docstring` is
+  `None` without one. `params` are the named parameters; `*args` and `**kwargs`
+  are `varargs` and `kwargs`, or `None`, and `param(name)` returns `None` if no
+  named parameter has the name. `required` means that a caller must pass the
+  parameter. `default` is `None` without a default, and otherwise a value, so
+  `x = None` has one of `kind` `"none"`. A function's `calls()` are all those
+  written in its body, also inside functions and lambdas that it defines.
+- A finding about a function marks `def name`, so a comment to suppress it goes
+  on that line or above it.
+
+A check cannot tell what a called name is, so a policy for macros says which
+calls create targets:
+
+```starlark
+RULES = ["native.*", "cc_*", "go_*", "py_*"]
+
+def _creates_targets(d):
+    for pattern in RULES:
+        for call in d.calls(pattern):
+            if call.arg("name") != None or call.has_star_kwargs:
+                return True
+    return False
+
+def public_macros(ctx, file):
+    if file.kind != "bzl":
+        return
+    for d in file.defs():
+        if not d.name.startswith("_") and _creates_targets(d) and d.docstring == None:
+            ctx.report(d, "document the macro %s" % d.name)
+```
 
 ### Test a check
 
