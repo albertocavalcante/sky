@@ -107,9 +107,10 @@ func (b *baseline) parse(data []byte) error {
 	return nil
 }
 
-// oneOfEachKey rejects an object that has a key twice, in any letter case:
-// encoding/json takes the last one, so a bad merge could replace a list of
-// findings by a longer one without a word.
+// oneOfEachKey rejects a key that a baseline does not have, and an object with
+// a key twice. encoding/json takes the last of two, also when they differ in
+// letter case, so a bad merge could replace a list of findings by a longer one
+// without a word.
 func oneOfEachKey(data []byte) error {
 	type open struct {
 		keys  map[string]bool // nil for an array
@@ -130,10 +131,15 @@ func oneOfEachKey(data []byte) error {
 			in = stack[len(stack)-1]
 		}
 		if key, ok := token.(string); ok && in != nil && in.isKey {
-			if in.keys[strings.ToLower(key)] {
+			switch key {
+			case "version", "findings", "file", "rule", "seen":
+			default:
+				return fmt.Errorf("unknown key %q", key)
+			}
+			if in.keys[key] {
 				return fmt.Errorf("an object has %q twice", key)
 			}
-			in.keys[strings.ToLower(key)] = true
+			in.keys[key] = true
 			in.isKey = false
 			continue
 		}
