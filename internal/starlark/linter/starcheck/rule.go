@@ -30,7 +30,7 @@ func rule(root string, check linter.Check, function *starlark.Function, options 
 	if rule.Doc == "" {
 		rule.Doc = oneLine(fmt.Sprintf("Project check %s in %s.", check.Function, check.File))
 	}
-	rule.Run = func(p *linter.Pass) (any, error) {
+	run := func(p *linter.Pass) (any, error) {
 		ctx := p.Context
 		if ctx == nil {
 			ctx = context.Background()
@@ -82,6 +82,10 @@ func rule(root string, check linter.Check, function *starlark.Function, options 
 		}
 		return nil, nil
 	}
+	rule.Run = func(p *linter.Pass) (any, error) {
+		result, err := run(p)
+		return result, inert(err)
+	}
 	return rule
 }
 
@@ -91,12 +95,12 @@ func oneLine(text string) string {
 	// First the controls that are not space, so that none is left between
 	// spaces, or in a text that is otherwise empty.
 	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && !unicode.IsSpace(r) || unicode.Is(unicode.Bidi_Control, r) {
+		if hidden(r) && !unicode.IsSpace(r) {
 			return -1
 		}
 		return r
 	}, text)
-	return strings.Join(strings.Fields(text), " ")
+	return commands.Replace(strings.Join(strings.Fields(text), " "))
 }
 
 // checkPaths has the file.path of the file of a Pass, for each root.

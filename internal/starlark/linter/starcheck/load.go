@@ -46,6 +46,12 @@ type Options struct {
 // each check, in the same order. ctx cancels the loading; a rule is cancelled
 // by the context of its pass.
 func Rules(ctx context.Context, root string, checks []linter.Check, options Options) ([]*linter.Rule, error) {
+	rules, err := loadRules(ctx, root, checks, options)
+	// Errors name files and values of the project.
+	return rules, inert(err)
+}
+
+func loadRules(ctx context.Context, root string, checks []linter.Check, options Options) ([]*linter.Rule, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -173,13 +179,9 @@ func newThread(ctx context.Context, name string, options Options) (*starlark.Thr
 
 // withBacktrace says where in the Starlark code an error happened.
 func withBacktrace(err error) error {
-	text := err.Error()
 	var eval *starlark.EvalError
 	if errors.As(err, &eval) {
-		text = eval.Backtrace()
-	}
-	if safe := failure(text); safe != err.Error() {
-		return errors.New(safe)
+		return errors.New(eval.Backtrace())
 	}
 	return err
 }

@@ -515,6 +515,7 @@ def f(ctx, file):
 		`ctx.edit.set_arg(c, "a", "(1  # c\n)")`,
 		`ctx.edit.set_arg(c, "a", "[1,,2]")`,
 		`ctx.edit.set_arg(c, "if", "1")`,
+		`ctx.edit.set_arg(c, "a", "'\u202e'")`,
 		`ctx.edit.replace(c, "a() # no")`,
 		`ctx.edit.replace(c, "x")`,
 		`ctx.edit.replace(c.arg("size"), "(a)")`,
@@ -564,7 +565,7 @@ def f(ctx, file):
 }
 
 func TestOutputOfAStrangerIsInert(t *testing.T) {
-	const hostile = `"a\x1b]0;x\x07\r\n::error::forged\u202e"`
+	const hostile = `"a\x1b]0;x\x07\r\n\u00a0::error::forged\u202e ##[add-mask]x ##vso[task]"`
 	var printedText string
 	for _, checks := range []string{
 		"def f(ctx, file):\n    fail(" + hostile + ")\n",
@@ -581,9 +582,22 @@ func TestOutputOfAStrangerIsInert(t *testing.T) {
 		if err != nil {
 			said = err.Error()
 		}
-		if !strings.Contains(said, "forged") || strings.ContainsAny(said, "\x1b\x07\r\u202e") || strings.Contains("\n"+said, "\n::") {
+		if !strings.Contains(said, "forged") || strings.ContainsAny(said, "\x1b\x07\r\u202e") || strings.Contains("\n"+said, "\n::") ||
+			strings.Contains("\n"+said, "\n\u00a0::") || strings.Contains(said, "##[") || strings.Contains(said, "##vso[") {
 			t.Errorf("%q said %q", checks, said)
 		}
 		printedText = ""
+	}
+}
+
+func TestOutputNamesAreInert(t *testing.T) {
+	root := project(t, map[string]string{"checks.star": "def f(ctx, file):\n    pass\n"})
+	_, err := Rules(t.Context(), root, []linter.Check{{ID: "acme/f", File: "c\x1b[2J\n::error::x.star", Function: "f"}}, Options{})
+	if err == nil || strings.Contains(err.Error(), "\x1b") || strings.Contains(err.Error(), "\n::") {
+		t.Errorf("error %q", err)
+	}
+	findings, err := lint(t, "def f(ctx, file):\n    ctx.report(file, \"##[error]x\")\n", "x()\n")
+	if err != nil || len(findings) != 1 || strings.Contains(findings[0].Message, "##[") {
+		t.Errorf("findings %v, error %v", findings, err)
 	}
 }
