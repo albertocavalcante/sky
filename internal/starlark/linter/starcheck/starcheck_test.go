@@ -437,3 +437,91 @@ def f(ctx, file):
 		t.Errorf("findings %q, end %v, error %v", messages(got), got, err)
 	}
 }
+
+// fixed is source after one pass of the fixes of the check.
+func fixed(t *testing.T, checks, source string) string {
+	t.Helper()
+	root := project(t, map[string]string{"checks.star": checks})
+	rules, err := Rules(t.Context(), root, []linter.Check{{ID: "acme/f", File: "checks.star", Function: "f"}}, Options{Fixes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings, err := run(t, rules, filepath.Join(root, "pkg", "BUILD"), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixes []*linter.Replacement
+	for _, finding := range findings {
+		fixes = append(fixes, finding.Replacement)
+	}
+	after, _, _ := linter.ApplyFixes([]byte(source), fixes)
+	if !linter.KeepsProgram("BUILD", []byte(source), after) {
+		t.Errorf("the fix breaks the file: %q", after)
+	}
+	return string(after)
+}
+
+func TestSetArg(t *testing.T) {
+	const checks = `
+def f(ctx, file):
+    for c in file.calls("t"):
+        ctx.report(c, "size", fix = ctx.edit.set_arg(c, "size", repr("small")))
+`
+	for _, test := range []struct{ before, after string }{
+		{`t()`, `t(size = "small")`},
+		{`t(name = "a")`, `t(name = "a", size = "small")`},
+		{`t(name = "a",)`, `t(name = "a", size = "small")`},
+		{`t(size = "big", name = "a")`, `t(size = "small", name = "a")`},
+		{"t(\n    name = \"é\",\n)\n", "t(\n    name = \"é\",\n    size = \"small\",\n)\n"},
+		{"t(\n    name = \"a\"  # why, not\n)\n", "t(\n    name = \"a\",  # why, not\n    size = \"small\",\n)\n"},
+		{"t(\n    name = \"a\",  # why\n    # more\n)\n", "t(\n    name = \"a\",  # why\n    # more\n    size = \"small\",\n)\n"},
+		{"t(\r\n    name = \"a\",\r\n)\r\n", "t(\r\n    name = \"a\",\r\n    size = \"small\",\r\n)\r\n"},
+		{"t(name = \"a\",\n  deps = [\n  ])", "t(name = \"a\",\n  deps = [\n  ], size = \"small\")"},
+		{"def m(x: int):\n    t(name = \"a\")\n", "def m(x: int):\n    t(name = \"a\", size = \"small\")\n"},
+		{"\ufefft(name = \"a\")", "\ufefft(name = \"a\", size = \"small\")"},
+		// A value that the check cannot see may give the size.
+		{`t("a")`, `t("a")`},
+		{`t(*a)`, `t(*a)`},
+		{`t(name = "a", **kw)`, `t(name = "a", **kw)`},
+	} {
+		if got := fixed(t, checks, test.before); got != test.after {
+			t.Errorf("fix of %q:\n got %q\nwant %q", test.before, got, test.after)
+		}
+	}
+}
+
+func TestReplaceAndBadFixes(t *testing.T) {
+	got := fixed(t, `
+def f(ctx, file):
+    for c in file.calls("t"):
+        ctx.report(c.arg("size"), "size", fix = ctx.edit.replace(c.arg("size"), '"small"'))
+`, `t(size = "big")`)
+	if got != `t(size = "small")` {
+		t.Errorf("replace gave %q", got)
+	}
+	for _, body := range []string{
+		`ctx.edit.set_arg(c, "a b", "1")`,
+		`ctx.edit.set_arg(c, "a", "1 # no")`,
+		`ctx.edit.set_arg(c, "a", "1, b = 2")`,
+		`ctx.edit.set_arg(c, "a", "1\nevil()")`,
+		`ctx.edit.set_arg(c, "a", "")`,
+		`ctx.edit.set_arg(c.arg("size"), "a", "1")`,
+		`ctx.edit.replace(file, "1")`,
+		`ctx.report(c, "m", fix = "x")`,
+		`ctx.report(ctx.edit, "m")`,
+	} {
+		checks := "def f(ctx, file):\n    for c in file.calls(\"t\"):\n        " + body + "\n"
+		if _, err := lint(t, checks, `t(size = "big")`); err == nil {
+			t.Errorf("%s: no error", body)
+		}
+	}
+	// Without Fixes, a finding has no fix.
+	findings, err := lint(t, `
+def f(ctx, file):
+    for c in file.calls("t"):
+        ctx.report(c, "size", fix = ctx.edit.set_arg(c, "size", "1"))
+`, `t()`)
+	if err != nil || len(findings) != 1 || findings[0].Replacement != nil {
+		t.Errorf("findings %v, error %v", findings, err)
+	}
+}
