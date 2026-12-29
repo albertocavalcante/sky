@@ -487,7 +487,7 @@ def public_macros(ctx, file):
 
 A check can suggest one change of the file with a finding:
 
-```python
+```starlark
 def test_size(ctx, file):
     for call in file.calls("*_test"):
         if call.surely_lacks("size"):
