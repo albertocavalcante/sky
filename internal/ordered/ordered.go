@@ -16,6 +16,9 @@ import (
 // collector.
 const maxWorkers = 4
 
+// Workers is how many calls of work Map makes at the same time for n items.
+func Workers(n int) int { return min(runtime.GOMAXPROCS(0), maxWorkers, n) }
+
 // Map calls work for each item on several goroutines, at most GOMAXPROCS and
 // four, and yields the results in the order of the items on the goroutine of the
 // caller. work must be safe to call concurrently. At most two results per
@@ -29,7 +32,7 @@ const maxWorkers = 4
 // sequence ends, no call of work is still running.
 func Map[In, Out any](ctx context.Context, items []In, work func(In) Out) iter.Seq2[Out, error] {
 	return func(yield func(Out, error) bool) {
-		workers := min(runtime.GOMAXPROCS(0), maxWorkers, len(items))
+		workers := Workers(len(items))
 		if workers == 0 {
 			return
 		}

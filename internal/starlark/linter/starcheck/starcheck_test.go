@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -278,6 +279,9 @@ func TestPathThroughALink(t *testing.T) {
 // Resolving links costs more than running a check, so one run does it once for
 // each directory, however many files and checks there are.
 func TestLinksAreResolvedOncePerDirectory(t *testing.T) {
+	// Each worker of the driver resolves for itself.
+	procs := runtime.GOMAXPROCS(1)
+	t.Cleanup(func() { runtime.GOMAXPROCS(procs) })
 	root := project(t, map[string]string{
 		"c.star":  "def f(ctx, file):\n    ctx.report(file, file.path)\n",
 		"pkg/a":   "",

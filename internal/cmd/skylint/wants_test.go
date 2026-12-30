@@ -2,7 +2,9 @@ package skylint
 
 import (
 	"bytes"
+	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -119,6 +121,30 @@ message = "Use acme_genrule."
 	if code, out, errs := test("examples"); code != exitOK || !strings.Contains(errs, "2 expectation(s) met in 2") {
 		t.Errorf("two files: %d %s %s", code, out, errs)
 	}
+	// Mistakes in several files, and what the checks print, come out in the order
+	// of the files.
+	write("print.star", "def tags(ctx, file):\n    print(file.path)\n")
+	write("sky.toml", strings.Replace(config, "c.star", "print.star", 1))
+	if err := os.Mkdir("many", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 30 {
+		write(fmt.Sprintf("many/f%02d.bzl", i), "x = 1  # want no/rule\n")
+	}
+	procs := runtime.GOMAXPROCS(4)
+	_, _, errs := test("many")
+	runtime.GOMAXPROCS(procs)
+	for _, form := range []string{": many/f%02d.bzl\n", "many/f%02d.bzl:1: "} {
+		last := -1
+		for i := range 30 {
+			at := strings.Index(errs, fmt.Sprintf(form, i))
+			if at <= last {
+				t.Fatalf("file %d is missing or out of order:\n%s", i, errs)
+			}
+			last = at
+		}
+	}
+	write("sky.toml", config)
 	// One rule alone: the expectations of the others are left out.
 	if code, out, errs := test("--disable=all", "--enable=acme/tags", "examples"); code != exitOK || !strings.Contains(errs, "acme/no-genrule is off") {
 		t.Errorf("one rule: %d %s %s", code, out, errs)
