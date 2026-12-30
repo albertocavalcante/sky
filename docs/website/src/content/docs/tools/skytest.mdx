@@ -532,8 +532,9 @@ the last one wins.
 
 A [file-scoped fixture](#fixtures) can configure a mock for all tests that use it. The
 fixture runs once, but each of these tests starts with the mocks as the fixture left
-them. Test-scoped fixtures that it uses run again for each test if they use `mock`. What a
-test sets on a mock, and the calls it makes, end with the test.
+them. A test-scoped fixture that it uses runs again for each test if it, or a fixture
+that it uses, does something with a mock. What a test sets on a mock, and the calls it
+makes, end with the test.
 
 ## Output Formats
 
