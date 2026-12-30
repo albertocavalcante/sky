@@ -81,9 +81,6 @@ Sky is a pre-release: commands, flags and output can still change.
 ### Fixed
 
 - **skycheck** reports a load of a private name such as `_f` once, not twice.
-- **`skycheck` and `skyls`** no longer report a false `provider-unknown-field` error if
-  a function returns a dict with providers as keys, or if the dict is a global or
-  comes from `load()`.
 - **`skycheck` and `skyls`** no longer warn that an extension file loads a dev
   dependency if `MODULE.bazel` uses the extension only as a dev dependency.
 - **skyls** completes the variables and nested functions of the function you are
@@ -95,6 +92,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skylint** lints a very long expression or `elif` chain, as generated files
   can have, in time that grows with its length and no longer with the square of
   it.
+- **`skycheck` and `skyls`** no longer report a false `provider-unknown-field` error if
+  a function returns a dict with providers as keys, or if the dict is a global or
+  comes from `load()`.
 
 ## v0.1.0-rc.3 (2026-12-28)
 
