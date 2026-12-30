@@ -530,9 +530,9 @@ def test_fetch(mock):
 The order of keyword arguments does not matter. If several definitions match,
 the last one wins.
 
-A [file-scoped fixture](#fixtures) can configure a mock for all tests that use it. Each
-of these tests starts with the return values that the fixture set. What a test changes,
-and the calls it makes, end with the test.
+A [file-scoped fixture](#fixtures) can configure a mock for all tests that use it. The
+fixture runs once, but each of these tests starts with the mocks as the fixture left
+them. What a test sets on a mock, and the calls it makes, end with the test.
 
 ## Output Formats
 

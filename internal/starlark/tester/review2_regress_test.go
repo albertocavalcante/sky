@@ -1,6 +1,9 @@
 package tester
 
 import (
+	"fmt"
+	"maps"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +96,90 @@ def test_5(fake, other, mock):
 	for _, tr := range res.Tests {
 		if !tr.Passed {
 			t.Errorf("%s failed: %v", tr.Name, tr.Error)
+		}
+	}
+}
+
+// Fixtures can use mocks in any way: a test must do the same alone as after other tests.
+func TestMockFixturesDoNotDependOnTestOrder(t *testing.T) {
+	const fixtures = `
+def fetch(url):
+    return "real"
+
+__fixture_config__ = {n: "file" for n in ["fake", "other", "clears", "conf", "calls", "fails"]}
+
+def fixture_fake(mock):
+    f = mock.wrap(fetch)
+    mock.when(f).then_return("stub")
+    return f
+
+def fixture_other(fake, mock):
+    mock.when(fake).then_return("other")
+    return fake
+
+def fixture_clears(mock):
+    mock.reset()
+
+def fixture_clean(mock):
+    mock.reset()
+
+def fixture_spy(mock):
+    return mock.wrap(fetch)
+
+def fixture_conf(spy, mock):
+    mock.when(spy).then_return("conf")
+
+def fixture_calls(fake):
+    return fake("setup")
+
+def fixture_fails(fake, mock):
+    mock.when(fake).then_return("partial")
+    fail("no")
+`
+	params := []string{
+		"fake", "other", "clears", "fake, clears", "clears, fake", "clean, fake", "fake, clean",
+		"spy, fake", "fake, spy", "spy, conf", "conf", "conf, spy", "fake, other", "other, fake",
+		"calls, fake", "fake, calls", "other, calls", "fails", "conf, clean, other", "",
+	}
+	var tests []string
+	for i, p := range params {
+		if p != "" {
+			p += ", "
+		}
+		tests = append(tests, fmt.Sprintf(`
+def test_%02d(%smock):
+    f = mock.wrap(fetch)
+    fail(f("x"), mock.call_count(f), [c["args"] for c in mock.calls(f)])
+`, i, p))
+	}
+	run := func(order []string) map[string]string {
+		got := map[string]string{}
+		for _, tr := range runSrc(t, "m.star", fixtures+strings.Join(order, ""), DefaultOptions()).Tests {
+			got[tr.Name] = fmt.Sprint(tr.Error)
+		}
+		return got
+	}
+	alone := map[string]string{}
+	for _, test := range tests {
+		maps.Copy(alone, run([]string{test}))
+	}
+	if len(alone) != len(params) {
+		t.Fatalf("ran %d tests, want %d", len(alone), len(params))
+	}
+	random := rand.New(rand.NewPCG(1, 2))
+	for range 30 {
+		// Tests run in the order of their names or of the file, so change both.
+		order := random.Perm(len(tests))
+		var src []string
+		want := map[string]string{}
+		for i, j := range order {
+			src = append(src, strings.Replace(tests[j], fmt.Sprintf("test_%02d", j), fmt.Sprintf("test_%02d", i), 1))
+			want[fmt.Sprintf("test_%02d", i)] = alone[fmt.Sprintf("test_%02d", j)]
+		}
+		for name, got := range run(src) {
+			if got != want[name] {
+				t.Errorf("order %v, %s:\n%s\nalone:\n%s", order, name, got, want[name])
+			}
 		}
 	}
 }

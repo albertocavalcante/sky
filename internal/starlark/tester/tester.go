@@ -469,6 +469,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	// Register built-in fixtures
 	fixtureRegistry.RegisterBuiltin("mock", NewMockFixture(r.mock))
 	fixtureRegistry.mock = r.mock
+	r.mock.startFile()
 
 	// Extract __test_params__ for parametrized tests
 	testParams, err := r.extractTestParams(globals)

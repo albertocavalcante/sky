@@ -2,7 +2,6 @@ package tester
 
 import (
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -21,18 +20,34 @@ type MockManager struct {
 	gen     uint64
 	nextID  int
 	wrapped map[starlark.Value]*MockWrapper
-	// fileScopes has the mocks of each file-scoped fixture that runs now, innermost
-	// last. Later tests use the value of such a fixture again, so what it configures is
-	// kept for them.
-	fileScopes []mockSet
-	// keptGen counts the mock.reset calls of file-scoped fixtures.
-	keptGen uint64
-	// emptyGen is the generation that a mock.reset call began: nothing is kept in it.
-	emptyGen uint64
+
+	// A file-scoped fixture runs once, but each test that uses it must find its mocks as
+	// if it had just run. So what fixtures do with mocks is recorded, and done again at
+	// the first use in each later test.
+
+	// running has the fixtures that run now, innermost last.
+	running []*fixtureRun
+	// done has the last complete run of each fixture.
+	done map[string]*fixtureRun
+	// used has the fixtures whose steps were done in the current test.
+	used map[string]bool
+	// shared has the mocks in the runs of file-scoped fixtures. They stay the mocks of
+	// their functions in all tests.
+	shared map[starlark.Value]*MockWrapper
 }
 
-// mockSet has mocks by the value that they wrap.
-type mockSet map[starlark.Value]*MockWrapper
+// fixtureRun is what a fixture did with mocks.
+type fixtureRun struct {
+	fileScoped bool // or part of the run of a file-scoped fixture
+	steps      []mockStep
+}
+
+// mockStep is the use of another fixture, or something done with a mock. The caller of
+// do must hold the manager's mu.
+type mockStep struct {
+	fixture string
+	do      func()
+}
 
 // mockConfig holds configuration for a mock wrapper.
 type mockConfig struct {
@@ -96,45 +111,91 @@ func sortedKwargs(kwargs []starlark.Tuple) []starlark.Tuple {
 func NewMockManager() *MockManager {
 	return &MockManager{
 		wrapped: make(map[starlark.Value]*MockWrapper),
+		done:    make(map[string]*fixtureRun),
+		used:    make(map[string]bool),
+		shared:  make(map[starlark.Value]*MockWrapper),
 	}
 }
 
-// enterFileScope starts to keep what is configured, for later tests. The function that it
-// returns ends that and gives the mocks that were used, for restore.
-func (mm *MockManager) enterFileScope() (leave func() mockSet) {
+// startFile forgets the fixtures of the file before.
+func (mm *MockManager) startFile() {
+	mm.Reset()
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	mm.fileScopes = append(mm.fileScopes, mockSet{})
-	return func() mockSet {
+	clear(mm.done)
+	clear(mm.shared)
+}
+
+// startFixture records what the fixture does until finish is called.
+func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(ok bool)) {
+	mm.mu.Lock()
+	defer mm.mu.Unlock()
+	if last := len(mm.running) - 1; last >= 0 {
+		outer := mm.running[last]
+		outer.steps = append(outer.steps, mockStep{fixture: name})
+		fileScoped = fileScoped || outer.fileScoped
+	}
+	run := &fixtureRun{fileScoped: fileScoped}
+	mm.running = append(mm.running, run)
+	mm.used[name] = true
+	return func(ok bool) {
 		mm.mu.Lock()
 		defer mm.mu.Unlock()
-		last := len(mm.fileScopes) - 1
-		mocks := mm.fileScopes[last]
-		mm.fileScopes = mm.fileScopes[:last]
-		if last > 0 {
-			maps.Copy(mm.fileScopes[last-1], mocks)
+		mm.running = mm.running[:len(mm.running)-1]
+		if ok {
+			mm.done[name] = run
+		} else {
+			delete(mm.done, name)
 		}
-		return mocks
 	}
 }
 
-// restore makes mock.wrap return the mocks of a file-scoped fixture again, in a later test
-// that uses the fixture.
-func (mm *MockManager) restore(mocks mockSet) {
+// useFixture is called when a fixture is used that has run before. It does the steps of
+// the fixture again, unless that happened in the current test.
+func (mm *MockManager) useFixture(name string) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	for fn, wrapper := range mocks {
-		if _, ok := mm.wrapped[fn]; !ok {
-			mm.wrapped[fn] = wrapper
-		}
+	if last := len(mm.running) - 1; last >= 0 {
+		outer := mm.running[last]
+		outer.steps = append(outer.steps, mockStep{fixture: name})
 	}
-	if last := len(mm.fileScopes) - 1; last >= 0 {
-		maps.Copy(mm.fileScopes[last], mocks)
+	mm.repeat(name)
+}
+
+func (mm *MockManager) repeat(name string) {
+	if mm.used[name] {
+		return
+	}
+	mm.used[name] = true
+	run := mm.done[name]
+	if run == nil {
+		return
+	}
+	for _, step := range run.steps {
+		if step.do != nil {
+			step.do()
+		} else {
+			mm.repeat(step.fixture)
+		}
 	}
 }
 
-// Reset ends a test. It clears the call history and all configurations except those of
-// file-scoped fixtures, in O(1) by bumping a
+// step does something with wrapper, or with all mocks if it is nil, and records that for
+// the fixture that runs now. The caller must hold mm.mu.
+func (mm *MockManager) step(wrapper *MockWrapper, do func()) {
+	do()
+	last := len(mm.running) - 1
+	if last < 0 {
+		return
+	}
+	run := mm.running[last]
+	run.steps = append(run.steps, mockStep{do: do})
+	if wrapper != nil && run.fileScoped {
+		mm.shared[wrapper.wrapped] = wrapper
+	}
+}
+
+// Reset clears all mock configurations and call history in O(1) by bumping a
 // generation; each wrapper lazily drops its state on next use. Wrappers keep
 // working (with fresh state) because file-scoped fixtures may keep returning
 // them to later tests, but the manager stops referencing them so discarded
@@ -144,19 +205,14 @@ func (mm *MockManager) Reset() {
 	defer mm.mu.Unlock()
 	mm.gen++
 	mm.wrapped = make(map[starlark.Value]*MockWrapper)
+	clear(mm.used)
 }
 
-// clear is mock.reset: it clears everything until the end of the test. In a file-scoped
-// fixture, it clears what such fixtures configured before for good.
+// clear is mock.reset: it clears all configurations and call history in a test.
 func (mm *MockManager) clear() {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	mm.gen++
-	mm.emptyGen = mm.gen
-	mm.wrapped = make(map[starlark.Value]*MockWrapper)
-	if len(mm.fileScopes) > 0 {
-		mm.keptGen++
-	}
+	mm.step(nil, func() { mm.gen++ })
 }
 
 // config returns the wrapper's state for the current generation.
@@ -164,25 +220,9 @@ func (mm *MockManager) clear() {
 func (mm *MockManager) config(w *MockWrapper) *mockConfig {
 	if w.cfg == nil || w.gen != mm.gen {
 		w.cfg = &mockConfig{}
-		if w.keptGen == mm.keptGen && mm.gen != mm.emptyGen {
-			w.cfg.returnValue = w.kept.returnValue
-			w.cfg.returns = slices.Clone(w.kept.returns)
-		}
 		w.gen = mm.gen
 	}
 	return w.cfg
-}
-
-// keep returns the state of w that later tests start with, or nil if no file-scoped
-// fixture runs. The caller must hold mm.mu.
-func (mm *MockManager) keep(w *MockWrapper) *mockConfig {
-	if len(mm.fileScopes) == 0 {
-		return nil
-	}
-	if w.keptGen != mm.keptGen {
-		w.kept, w.keptGen = mockConfig{}, mm.keptGen
-	}
-	return &w.kept
 }
 
 // Wrap wraps a callable to track calls and allow configuration.
@@ -199,30 +239,21 @@ func (mm *MockManager) Wrap(fn starlark.Value) (*MockWrapper, error) {
 	if !reflect.ValueOf(fn).Comparable() {
 		return nil, fmt.Errorf("mock.wrap: callable %s cannot be used as a map key", fn.Type())
 	}
-	if wrapper, ok := mm.wrapped[fn]; ok {
-		mm.use(fn, wrapper)
-		return wrapper, nil
+	wrapper := mm.wrapped[fn]
+	if wrapper == nil {
+		wrapper = mm.shared[fn]
 	}
-
-	mm.nextID++
-	wrapper := &MockWrapper{
-		id:      mm.nextID,
-		wrapped: fn,
-		manager: mm,
-		keptGen: mm.keptGen,
+	if wrapper == nil {
+		mm.nextID++
+		wrapper = &MockWrapper{
+			id:      mm.nextID,
+			wrapped: fn,
+			manager: mm,
+		}
 	}
-	mm.wrapped[fn] = wrapper
-	mm.use(fn, wrapper)
+	mm.step(wrapper, func() { mm.wrapped[fn] = wrapper })
 
 	return wrapper, nil
-}
-
-// use notes that the running file-scoped fixture, if any, uses wrapper. The caller must
-// hold mm.mu.
-func (mm *MockManager) use(fn starlark.Value, wrapper *MockWrapper) {
-	if last := len(mm.fileScopes) - 1; last >= 0 {
-		mm.fileScopes[last][fn] = wrapper
-	}
 }
 
 // recordCall records a call to a mock. It keeps a copy of args: starlark-go's min
@@ -230,36 +261,28 @@ func (mm *MockManager) use(fn starlark.Value, wrapper *MockWrapper) {
 func (mm *MockManager) recordCall(wrapper *MockWrapper, args starlark.Tuple, kwargs []starlark.Tuple) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	cfg := mm.config(wrapper)
-	if cfg != nil {
-		cfg.calls = append(cfg.calls, mockCall{args: slices.Clone(args), kwargs: kwargs})
-	}
+	call := mockCall{args: slices.Clone(args), kwargs: kwargs}
+	mm.step(wrapper, func() {
+		cfg := mm.config(wrapper)
+		cfg.calls = append(cfg.calls, call)
+	})
 }
 
 // setReturn sets the default return value for a mock.
 func (mm *MockManager) setReturn(wrapper *MockWrapper, value starlark.Value) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	cfg := mm.config(wrapper)
-	if cfg != nil {
-		cfg.returnValue = value
-	}
-	if kept := mm.keep(wrapper); kept != nil {
-		kept.returnValue = value
-	}
+	mm.step(wrapper, func() { mm.config(wrapper).returnValue = value })
 }
 
 // setReturnForArgs sets the return value for specific arguments.
 func (mm *MockManager) setReturnForArgs(wrapper *MockWrapper, call mockCall, value starlark.Value) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	cfg := mm.config(wrapper)
-	if cfg != nil {
+	mm.step(wrapper, func() {
+		cfg := mm.config(wrapper)
 		cfg.returns = append(cfg.returns, mockReturn{call: call, value: value})
-	}
-	if kept := mm.keep(wrapper); kept != nil {
-		kept.returns = append(kept.returns, mockReturn{call: call, value: value})
-	}
+	})
 }
 
 // getReturn returns the configured return value for given arguments. The last
@@ -323,12 +346,9 @@ type MockWrapper struct {
 	id      int
 	wrapped starlark.Value
 	manager *MockManager
-	// The fields below are guarded by manager.mu.
+	// cfg and gen are guarded by manager.mu.
 	cfg *mockConfig
 	gen uint64
-	// kept has the return values that file-scoped fixtures set.
-	kept    mockConfig
-	keptGen uint64
 }
 
 // String implements starlark.Value.
