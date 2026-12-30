@@ -12,17 +12,14 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
 
-func (s *Server) handleFormatting(ctx context.Context, params json.RawMessage) (any, error) {
+func (s *Server) handleFormatting(ctx context.Context, params json.RawMessage, snap *Document) (any, error) {
 	var p protocol.DocumentFormattingParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	s.mu.RUnlock()
-
-	if !ok {
+	doc := s.documentFor(p.TextDocument.Uri, snap)
+	if doc == nil {
 		return nil, nil
 	}
 
@@ -57,13 +54,13 @@ func (s *Server) handleFormatting(ctx context.Context, params json.RawMessage) (
 	}
 
 	// Return a single edit that replaces the entire document
-	endLine, endChar := offsetToPosition(doc.Content, len(doc.Content))
+	endPos := doc.lineIndex().position(len(doc.Content))
 
 	return []protocol.TextEdit{
 		{
 			Range: protocol.Range{
 				Start: protocol.Position{Line: 0, Character: 0},
-				End:   protocol.Position{Line: endLine, Character: endChar},
+				End:   endPos,
 			},
 			NewText: formattedStr,
 		},

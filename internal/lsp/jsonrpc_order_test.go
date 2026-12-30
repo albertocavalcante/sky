@@ -464,3 +464,52 @@ func TestExitCancelsRequestAfterShutdownDrainTimeout(t *testing.T) {
 		t.Fatal("exit did not cancel pending request")
 	}
 }
+
+func TestPreparedHandlersUseSnapshotDocument(t *testing.T) {
+	const uri = "file:///snap.star"
+	const v1 = "def alpha():\n    x = 1\n    return x\n"
+	const v2 = "def beta():\n    y = 2\n    return y\n"
+
+	methods := []struct {
+		method string
+		params string
+	}{
+		{"textDocument/formatting", `{"textDocument":{"uri":"` + uri + `"}}`},
+		{"textDocument/documentSymbol", `{"textDocument":{"uri":"` + uri + `"}}`},
+		{"textDocument/foldingRange", `{"textDocument":{"uri":"` + uri + `"}}`},
+		{"textDocument/codeAction", `{"textDocument":{"uri":"` + uri + `"},"range":{"start":{"line":0,"character":0},"end":{"line":3,"character":0}},"context":{"diagnostics":[]}}`},
+		{"textDocument/references", `{"textDocument":{"uri":"` + uri + `"},"position":{"line":1,"character":4},"context":{"includeDeclaration":true}}`},
+		{"textDocument/prepareRename", `{"textDocument":{"uri":"` + uri + `"},"position":{"line":1,"character":4}}`},
+		{"textDocument/semanticTokens/full", `{"textDocument":{"uri":"` + uri + `"}}`},
+		{"textDocument/inlayHint", `{"textDocument":{"uri":"` + uri + `"},"range":{"start":{"line":0,"character":0},"end":{"line":3,"character":0}}}`},
+	}
+
+	for _, tc := range methods {
+		t.Run(tc.method, func(t *testing.T) {
+			s := NewServer(nil)
+			openDoc(s, uri, v1)
+			req := &Request{Method: tc.method, ID: rawID(1), Params: json.RawMessage(tc.params)}
+			s.PrepareRequest(req)
+			if req.snapshot == nil {
+				t.Fatalf("%s: PrepareRequest did not capture snapshot", tc.method)
+			}
+
+			// Mutate s.documents to v2 after PrepareRequest: route must still see v1,
+			// and Handle must report CodeContentModified.
+			openDoc(s, uri, v2)
+			res, err := s.route(context.Background(), req)
+			if err != nil {
+				t.Fatalf("%s: route failed: %v", tc.method, err)
+			}
+			raw, _ := json.Marshal(res)
+			if tc.method == "textDocument/documentSymbol" && !strings.Contains(string(raw), `"alpha"`) {
+				t.Errorf("documentSymbol routed against new doc instead of snapshot: %s", raw)
+			}
+			if _, err := s.Handle(context.Background(), req); err == nil {
+				t.Fatalf("%s: expected CodeContentModified after doc swap", tc.method)
+			} else if re, ok := err.(*ResponseError); !ok || re.Code != CodeContentModified {
+				t.Fatalf("%s: err = %v, want CodeContentModified", tc.method, err)
+			}
+		})
+	}
+}

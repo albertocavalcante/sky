@@ -28,24 +28,17 @@ var DefaultInlayHintConfig = InlayHintConfig{
 }
 
 // handleInlayHint handles textDocument/inlayHint requests.
-func (s *Server) handleInlayHint(ctx context.Context, params json.RawMessage) (any, error) {
+func (s *Server) handleInlayHint(ctx context.Context, params json.RawMessage, snap *Document) (any, error) {
 	var p protocol.InlayHintParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
-	// Copy document content while holding lock
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	var content string
-	if ok {
-		content = doc.Content
-	}
-	s.mu.RUnlock()
-
-	if !ok {
+	doc := s.documentFor(p.TextDocument.Uri, snap)
+	if doc == nil {
 		return []protocol.InlayHint{}, nil
 	}
+	content := doc.Content
 
 	s.logger.Printf("inlayHint: %s [%d:%d - %d:%d]",
 		p.TextDocument.Uri,

@@ -104,13 +104,14 @@ type Conn struct {
 	// Outbound messages are queued and written by a single drain goroutine
 	// so handlers (which run on the read loop for ordered messages) never
 	// block on a client that is not reading its end of the transport.
-	outMu    sync.Mutex
-	outCond  *sync.Cond
-	outQueue [][]byte
-	outBytes int   // total size of outQueue
-	writing  bool  // a drain goroutine is running
-	outFail  error // first fatal output error; later output is discarded
-	cancelFn context.CancelFunc
+	outMu      sync.Mutex
+	outCond    *sync.Cond
+	outQueue   [][]byte
+	outBytes   int   // total size of outQueue
+	writing    bool  // a drain goroutine is running
+	outShifted bool  // outQueue was resliced past the start of its backing array
+	outFail    error // first fatal output error; later output is discarded
+	cancelFn   context.CancelFunc
 
 	closeOnce sync.Once
 	closeErr  error
@@ -678,6 +679,7 @@ func (c *Conn) failLocked(err error) {
 	c.outFail = err
 	c.outQueue = nil
 	c.outBytes = 0
+	c.outShifted = false
 	cancel := c.cancelFn
 	c.logger.Printf("terminating connection: %v", err)
 	go func() {
@@ -707,7 +709,17 @@ func (c *Conn) drain() {
 		}
 		body := c.outQueue[0]
 		c.outQueue[0] = nil
-		c.outQueue = c.outQueue[1:]
+		if len(c.outQueue) == 1 {
+			if c.outShifted {
+				c.outQueue = nil
+				c.outShifted = false
+			} else {
+				c.outQueue = c.outQueue[:0]
+			}
+		} else {
+			c.outQueue = c.outQueue[1:]
+			c.outShifted = true
+		}
 		c.outBytes -= len(body)
 		c.outMu.Unlock()
 

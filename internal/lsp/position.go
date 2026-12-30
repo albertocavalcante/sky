@@ -99,12 +99,6 @@ func lineText(content string, line int) (string, bool) {
 	return content[start : start+end], true
 }
 
-// lineOf returns the text of the given 0-based line, or "" if it does not exist.
-func lineOf(content string, line int) string {
-	t, _ := lineText(content, line)
-	return strings.TrimSuffix(t, "\r")
-}
-
 // positionToOffset converts an LSP position to a byte offset in content.
 // Out-of-range lines clamp to len(content); characters clamp to the line end.
 func positionToOffset(content string, line, char int) int {

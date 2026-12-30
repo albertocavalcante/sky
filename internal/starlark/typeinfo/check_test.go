@@ -2,12 +2,14 @@ package typeinfo
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"go.starlark.net/syntax"
 
+	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 )
@@ -103,5 +105,72 @@ func TestCheckCancelled(t *testing.T) {
 	cancel()
 	if _, err := open(t, "x = 1 + 'a'", builtins.Environment{}).Check(ctx, "a.star", nil); err == nil {
 		t.Error("no error after the context ended")
+	}
+}
+
+func TestSourceLocatorMatchesAnnotationPositionAt(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+	}{
+		{"empty", ""},
+		{"single line ascii", "x = 1 + 'a'"},
+		{"lf", "a = 1\nb = 2\nc = 3\n"},
+		{"crlf", "a = 1\r\nb = 2\r\nc = 3\r\n"},
+		{"standalone cr", "a = 1\rb = 2\rc = 3\r"},
+		{"mixed line endings", "a\nb\r\nc\rd\r\n\n\r"},
+		{"bom and utf8 emoji", "\ufeffx = ['é😀', 1 + 'a']\r\ny = '日本語'\rz = 2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := []byte(tc.src)
+			loc := newSourceLocator("a.star", src)
+			// Check both forward and reverse offsets to verify random-access lookup.
+			for off := 0; off <= len(src); off++ {
+				want := annotation.PositionAt("a.star", src, off)
+				got := loc.at(off)
+				if got.Line != want.Line || got.Col != want.Col || got.Filename() != want.Filename() {
+					t.Fatalf("forward off=%d: got %v, want %v", off, got, want)
+				}
+			}
+			for off := len(src); off >= 0; off-- {
+				want := annotation.PositionAt("a.star", src, off)
+				got := loc.at(off)
+				if got.Line != want.Line || got.Col != want.Col || got.Filename() != want.Filename() {
+					t.Fatalf("reverse off=%d: got %v, want %v", off, got, want)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkCheckManyDiagnostics(b *testing.B) {
+	const count = 600
+	var sb strings.Builder
+	// Pad lines before and between errors so byte offsets span a realistic file.
+	for i := range count {
+		fmt.Fprintf(&sb, "# filler comment line %04d for realistic file size and line offsets\n", i)
+		fmt.Fprintf(&sb, "x_%d = 1 + \"a\"\n", i)
+	}
+	src := []byte(sb.String())
+	f := Parse(src, builtins.Environment{})
+	if f == nil {
+		b.Fatal("Parse returned nil")
+	}
+	ctx := b.Context()
+	got, err := f.Check(ctx, "many.star", src)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if len(got) < 500 {
+		b.Fatalf("got %d diagnostics, want >= 500", len(got))
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		diags, err := f.Check(ctx, "many.star", src)
+		if err != nil || len(diags) != len(got) {
+			b.Fatalf("Check = %d, %v", len(diags), err)
+		}
 	}
 }

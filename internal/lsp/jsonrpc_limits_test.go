@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func runFrames(t *testing.T, in string) []map[string]json.RawMessage {
@@ -169,4 +170,64 @@ func TestInvalidParamsErrorIsBounded(t *testing.T) {
 	if len(response.Message) > 200 {
 		t.Fatalf("error message is %d bytes", len(response.Message))
 	}
+}
+
+func TestOutQueueReusesBackingAndReleasesAfterBurst(t *testing.T) {
+	t.Run("steady state reuses backing slice without retention", func(t *testing.T) {
+		var out syncBuffer
+		conn := NewConn(&mockConn{Reader: strings.NewReader(""), Writer: &out},
+			HandlerFunc(func(context.Context, *Request) (any, error) { return nil, nil }))
+
+		var firstBacking *[]byte
+		for i := range 20 {
+			if err := conn.Notify(context.Background(), "m", i); err != nil {
+				t.Fatal(err)
+			}
+			if !conn.flush(time.Second) {
+				t.Fatalf("iter %d: flush failed", i)
+			}
+			conn.outMu.Lock()
+			qLen, qCap := len(conn.outQueue), cap(conn.outQueue)
+			var ptr *[]byte
+			var slot0 []byte
+			if qCap > 0 {
+				resliced := conn.outQueue[:1]
+				ptr = unsafe.SliceData(resliced)
+				slot0 = resliced[0]
+			}
+			conn.outMu.Unlock()
+			if qLen != 0 || qCap == 0 {
+				t.Fatalf("iter %d: len=%d cap=%d, want len=0 cap>0", i, qLen, qCap)
+			}
+			if slot0 != nil {
+				t.Fatalf("iter %d: popped slot was not nilled", i)
+			}
+			if i == 0 {
+				firstBacking = ptr
+			} else if ptr != firstBacking {
+				t.Fatalf("iter %d: backing pointer changed (%p != %p), slice churned", i, ptr, firstBacking)
+			}
+		}
+	})
+
+	t.Run("burst drain releases shifted backing array", func(t *testing.T) {
+		w := &stallWriter{Reader: strings.NewReader(""), release: make(chan struct{})}
+		conn := NewConn(w, HandlerFunc(func(context.Context, *Request) (any, error) { return nil, nil }))
+
+		for i := range 64 {
+			if err := conn.Notify(context.Background(), "burst", i); err != nil {
+				t.Fatal(err)
+			}
+		}
+		close(w.release)
+		if !conn.flush(3 * time.Second) {
+			t.Fatal("burst flush failed")
+		}
+		conn.outMu.Lock()
+		qLen, qCap, shifted := len(conn.outQueue), cap(conn.outQueue), conn.outShifted
+		conn.outMu.Unlock()
+		if qLen != 0 || qCap != 0 || shifted {
+			t.Fatalf("after burst drain: len=%d cap=%d shifted=%v, want 0, 0, false", qLen, qCap, shifted)
+		}
+	})
 }

@@ -146,29 +146,35 @@ type definitionSnapshot struct {
 // the document before the handler reads it. Capturing the document here, on
 // the read loop, pins the version the client was looking at when it asked.
 func (s *Server) PrepareRequest(req *Request) {
-	s.mu.RLock()
-	shutdown := s.shutdown
-	s.mu.RUnlock()
-	req.shutdownAtDispatch = &shutdown
 	var p struct {
 		TextDocument struct {
 			URI string `json:"uri"`
 		} `json:"textDocument"`
 	}
-	if len(req.Params) == 0 || json.Unmarshal(req.Params, &p) != nil || p.TextDocument.URI == "" {
+	hasURI := len(req.Params) > 0 && json.Unmarshal(req.Params, &p) == nil && p.TextDocument.URI != ""
+
+	s.mu.RLock()
+	shutdown := s.shutdown
+	req.shutdownAtDispatch = &shutdown
+	if !hasURI {
+		s.mu.RUnlock()
 		return
 	}
 	switch req.Method {
 	case "textDocument/documentSymbol":
-		s.mu.RLock()
-		req.snapshot = outlineSnapshot{uri: p.TextDocument.URI, doc: s.documents[p.TextDocument.URI], config: s.configRevision}
+		req.snapshot = outlineSnapshot{
+			uri:       p.TextDocument.URI,
+			doc:       s.documents[p.TextDocument.URI],
+			workspace: s.workspace,
+			config:    s.configRevision,
+		}
 		s.mu.RUnlock()
 		return
 	case "textDocument/hover", "textDocument/definition", "textDocument/documentLink", "textDocument/signatureHelp", "textDocument/completion":
-		req.snapshot = s.captureDefinition(p.TextDocument.URI)
+		req.snapshot = s.captureDefinitionLocked(p.TextDocument.URI)
+		s.mu.RUnlock()
 		return
 	}
-	s.mu.RLock()
 	doc := s.documents[p.TextDocument.URI]
 	s.mu.RUnlock()
 	if doc != nil {
@@ -179,12 +185,26 @@ func (s *Server) PrepareRequest(req *Request) {
 func (s *Server) captureDefinition(uri string) *definitionSnapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.captureDefinitionLocked(uri)
+}
+
+func (s *Server) captureDefinitionLocked(uri string) *definitionSnapshot {
 	snap := &definitionSnapshot{caller: s.documents[uri], workspace: s.workspace, configRevision: s.configRevision}
 	if snap.caller != nil && snap.workspace != nil {
 		snap.documents = maps.Clone(s.documents)
 		snap.index = snap.workspace.snapshot()
 	}
 	return snap
+}
+
+func (s *Server) documentFor(uri string, snap *Document) *Document {
+	if snap != nil {
+		return snap
+	}
+	s.mu.RLock()
+	doc := s.documents[uri]
+	s.mu.RUnlock()
+	return doc
 }
 
 // Handle implements Handler interface - routes requests to methods. When the
@@ -204,14 +224,26 @@ func (s *Server) Handle(ctx context.Context, req *Request) (any, error) {
 	snap, ok := req.snapshot.(*Document)
 	if definition, isDefinition := req.snapshot.(*definitionSnapshot); isDefinition {
 		snap, ok = definition.caller, definition.caller != nil
-		if definition.mapped || req.Method == "textDocument/hover" || req.Method == "textDocument/signatureHelp" || req.Method == "textDocument/completion" {
+		checkConfig := definition.mapped || req.Method == "textDocument/hover" || req.Method == "textDocument/signatureHelp" || req.Method == "textDocument/completion"
+		if checkConfig || ok {
 			s.mu.RLock()
-			changed := definition.configRevision != s.configRevision
+			configChanged := checkConfig && definition.configRevision != s.configRevision
+			var cur *Document
+			if ok {
+				cur = s.documents[snap.URI]
+			}
 			s.mu.RUnlock()
-			if changed {
+			if configChanged {
 				return nil, &ResponseError{Code: CodeContentModified, Message: "load configuration changed during request"}
 			}
+			if ok && cur != snap {
+				return nil, &ResponseError{
+					Code:    CodeContentModified,
+					Message: "document changed while the request was pending",
+				}
+			}
 		}
+		return res, err
 	}
 	if ok {
 		s.mu.RLock()
@@ -292,11 +324,16 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 		snap, _ := req.snapshot.(*definitionSnapshot)
 		return s.handleCompletion(ctx, req.Params, snap)
 	case "textDocument/formatting":
-		return s.handleFormatting(ctx, req.Params)
+		snap, _ := req.snapshot.(*Document)
+		return s.handleFormatting(ctx, req.Params, snap)
 	case "textDocument/documentSymbol":
-		return s.handleDocumentSymbol(ctx, req.Params)
+		if outline, ok := req.snapshot.(outlineSnapshot); ok {
+			return s.documentSymbol(ctx, req.Params, &outline)
+		}
+		return s.documentSymbol(ctx, req.Params, nil)
 	case "textDocument/foldingRange":
-		return s.handleFoldingRange(ctx, req.Params)
+		snap, _ := req.snapshot.(*Document)
+		return s.foldingRange(ctx, req.Params, snap)
 	case "textDocument/documentLink":
 		snap, _ := req.snapshot.(*definitionSnapshot)
 		return s.handleDocumentLink(ctx, req.Params, snap)
@@ -304,35 +341,36 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 		snap, _ := req.snapshot.(*definitionSnapshot)
 		return s.handleSignatureHelp(ctx, req.Params, snap)
 	case "textDocument/codeAction":
-		return s.handleCodeAction(ctx, req.Params)
+		snap, _ := req.snapshot.(*Document)
+		return s.codeAction(ctx, req.Params, snap)
 	case "textDocument/references":
-		return s.handleReferences(ctx, req.Params)
+		snap, _ := req.snapshot.(*Document)
+		return s.handleReferences(ctx, req.Params, snap)
 	case "textDocument/rename":
-		return s.handleRename(ctx, req.Params)
+		snap, _ := req.snapshot.(*Document)
+		return s.rename(ctx, req.Params, snap)
 	case "textDocument/prepareRename":
-		return s.handlePrepareRename(ctx, req.Params)
+		snap, _ := req.snapshot.(*Document)
+		return s.prepareRename(ctx, req.Params, snap)
 
 	// Workspace features
 	case "workspace/didChangeWatchedFiles":
-		wsChanged := s.invalidateWatchedWorkspaceCheck(req.Params)
-		refreshed := s.refreshLintConfig(ctx, req.Params)
-		res, err := s.handleWatchedFiles(req.Params)
-		if err == nil && wsChanged && !refreshed {
-			s.refreshOpenBazelDiagnostics(ctx)
-		}
-		return res, err
+		return s.handleDidChangeWatchedFiles(ctx, req.Params)
 	case "workspace/symbol":
 		return s.handleWorkspaceSymbol(ctx, req.Params)
 
 	// Semantic tokens
 	case "textDocument/semanticTokens/full":
-		return s.handleSemanticTokensFull(ctx, req.Params)
+		snap, _ := req.snapshot.(*Document)
+		return s.handleSemanticTokensFull(ctx, req.Params, snap)
 	case "textDocument/semanticTokens/range":
-		return s.handleSemanticTokensRange(ctx, req.Params)
+		snap, _ := req.snapshot.(*Document)
+		return s.handleSemanticTokensRange(ctx, req.Params, snap)
 
 	// Inlay hints
 	case "textDocument/inlayHint":
-		return s.handleInlayHint(ctx, req.Params)
+		snap, _ := req.snapshot.(*Document)
+		return s.handleInlayHint(ctx, req.Params, snap)
 
 	default:
 		s.logger.Printf("unhandled method: %s", req.Method)
@@ -539,7 +577,10 @@ func getWordAtPosition(content string, line, char int) string {
 	if !ok {
 		return ""
 	}
-	lineContent = strings.TrimSuffix(lineContent, "\r")
+	return wordAtLine(strings.TrimSuffix(lineContent, "\r"), char)
+}
+
+func wordAtLine(lineContent string, char int) string {
 	if char < 0 {
 		return ""
 	}

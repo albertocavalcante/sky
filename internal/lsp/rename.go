@@ -27,15 +27,17 @@ var starlarkConstants = map[string]bool{
 // handlePrepareRename validates that a symbol at the given position can be renamed.
 // Returns a Range if the symbol can be renamed, or nil if not.
 func (s *Server) handlePrepareRename(ctx context.Context, params json.RawMessage) (any, error) {
+	return s.prepareRename(ctx, params, nil)
+}
+
+func (s *Server) prepareRename(ctx context.Context, params json.RawMessage, snap *Document) (any, error) {
 	var p protocol.PrepareRenameParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	s.mu.RUnlock()
-	if !ok {
+	doc := s.documentFor(p.TextDocument.Uri, snap)
+	if doc == nil {
 		return nil, nil
 	}
 
@@ -72,15 +74,17 @@ func (s *Server) handlePrepareRename(ctx context.Context, params json.RawMessage
 // WorkspaceEdit. Only occurrences that resolve to that binding are edited;
 // same-named variables in other scopes are left alone.
 func (s *Server) handleRename(ctx context.Context, params json.RawMessage) (any, error) {
+	return s.rename(ctx, params, nil)
+}
+
+func (s *Server) rename(ctx context.Context, params json.RawMessage, snap *Document) (any, error) {
 	var p protocol.RenameParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	s.mu.RUnlock()
-	if !ok {
+	doc := s.documentFor(p.TextDocument.Uri, snap)
+	if doc == nil {
 		return nil, nil
 	}
 

@@ -105,6 +105,7 @@ func (s *Server) handleDidClose(ctx context.Context, params json.RawMessage) (an
 	s.mu.Lock()
 	delete(s.documents, p.TextDocument.Uri)
 	delete(s.fileResults, p.TextDocument.Uri)
+	delete(s.formatNotes, p.TextDocument.Uri)
 	s.removeOpenURILocked(p.TextDocument.Uri)
 	s.invalidateWorkspaceCheck(p.TextDocument.Uri)
 	if job := s.diagnosticJobs[p.TextDocument.Uri]; job != nil {

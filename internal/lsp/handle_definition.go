@@ -74,7 +74,7 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 	}
 
 	// Find the word at the cursor position
-	word := getWordAtPosition(doc.Content, int(p.Position.Line), int(p.Position.Character))
+	word := lines.wordAt(int(p.Position.Line), int(p.Position.Character))
 	if word == "" {
 		return nil, nil
 	}

@@ -44,7 +44,7 @@ func (s *Server) handleSignatureHelp(ctx context.Context, params json.RawMessage
 	}
 
 	// Find the call context at the cursor position
-	callCtx := doc.callContextAt(lineCharToOffset(doc.Content, int(p.Position.Line), int(p.Position.Character)))
+	callCtx := doc.callContextAt(doc.lineIndex().lineOffset(int(p.Position.Line), int(p.Position.Character)))
 	if callCtx == nil {
 		return nil, nil // Not inside a function call
 	}

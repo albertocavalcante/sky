@@ -3,7 +3,6 @@ package lsp
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -170,8 +169,10 @@ func (s *Server) recheckLocked(parent context.Context, doc *Document) {
 		if analyze != nil {
 			diagnostics = analyze(ctx, doc.URI, doc.Content)
 		} else {
-			if result == nil || result.config != s.checkConfigFor(ctx, uriToPath(doc.URI)) {
+			if result == nil {
 				result = s.checkFile(ctx, doc)
+			} else if config := s.checkConfigFor(ctx, uriToPath(doc.URI)); result.config != config {
+				result = s.checkFileWithConfig(ctx, doc, config)
 			}
 			diagnostics = s.withWorkspaceDiagnostics(ctx, result)
 		}
@@ -222,12 +223,16 @@ func (s *Server) computeDiagnostics(ctx context.Context, uri, content string) []
 
 // checkFile checks a document by itself. The result is incomplete if ctx ended.
 func (s *Server) checkFile(ctx context.Context, doc *Document) *fileResult {
+	return s.checkFileWithConfig(ctx, doc, s.checkConfigFor(ctx, uriToPath(doc.URI)))
+}
+
+func (s *Server) checkFileWithConfig(ctx context.Context, doc *Document, config checkConfig) *fileResult {
 	uri, content := doc.URI, doc.Content
 	path := uriToPath(uri)
-	result := &fileResult{doc: doc, config: s.checkConfigFor(ctx, path)}
+	result := &fileResult{doc: doc, config: config}
 
-	// Run linter on the in-memory buffer (see lintBufferContext)
-	findings, err := s.lintBufferContext(ctx, path, content)
+	// Run linter on the in-memory buffer using the driver already resolved in config.
+	findings, err := s.lintBufferWithDriver(ctx, config.linter, path, content)
 	if err != nil && ctx.Err() == nil {
 		var unsupported *parsecompat.UnsupportedError
 		if errors.As(err, &unsupported) {
@@ -285,7 +290,7 @@ func (s *Server) withWorkspaceDiagnostics(ctx context.Context, result *fileResul
 	}
 
 	checkerDiags, findings = dedupe.Merge(checkerDiags, findings)
-	lines := newLineIndex(content)
+	lines := result.doc.lineIndex()
 	var diagnostics []protocol.Diagnostic
 	for _, f := range findings {
 		diagnostics = append(diagnostics, lintFindingToDiagnosticIn(lines, f))
@@ -390,24 +395,15 @@ func (s *Server) invalidateWorkspaceCheck(uri string) {
 	s.wsChecker.Invalidate(filepath.Clean(uriToPath(uri)))
 }
 
-func (s *Server) invalidateWatchedWorkspaceCheck(params json.RawMessage) bool {
-	if s.wsChecker == nil {
+func (s *Server) invalidateWatchedWorkspaceCheckChanges(changes []watchedFileChange) bool {
+	if s.wsChecker == nil || len(changes) == 0 {
 		return false
 	}
 	const deleted = 3 // LSP FileChangeType.Deleted
-	var p struct {
-		Changes []struct {
-			URI  string `json:"uri"`
-			Type int    `json:"type"`
-		} `json:"changes"`
-	}
-	if json.Unmarshal(params, &p) != nil || len(p.Changes) == 0 {
-		return false
-	}
 	var paths []string
 	resetAll := false
 	relevant := false
-	for _, change := range p.Changes {
+	for _, change := range changes {
 		if !strings.HasPrefix(change.URI, "file://") {
 			continue
 		}
@@ -531,10 +527,13 @@ func diagnosticCodeString(code protocol.Or_int32_string) string {
 // primary file describe exactly the given bytes, never the on-disk file; rules
 // that inspect other files (multifile rules) may still read those from disk.
 func (s *Server) lintBufferContext(ctx context.Context, path, content string) ([]linter.Finding, error) {
+	return s.lintBufferWithDriver(ctx, s.lintDriverFor(ctx, path), path, content)
+}
+
+func (s *Server) lintBufferWithDriver(ctx context.Context, driver *linter.Driver, path, content string) ([]linter.Finding, error) {
 	// The linter parses with buildtools; give it the same-length shadow of a
 	// tab-indented buffer (see tabindent.go), so findings keep their offsets.
 	root := s.ensureWorkspace().lintRoot(path)
-	driver := s.lintDriverFor(ctx, path)
 	return driver.RunContentInWorkspaceContext(ctx, path, parseableSource([]byte(content)), root)
 }
 

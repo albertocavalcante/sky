@@ -23,23 +23,34 @@ import (
 // An outline depends on the open buffer and host selection, but never
 // needs a copy of the entire workspace index.
 type outlineSnapshot struct {
-	uri    string
-	doc    *Document
-	config uint64
+	uri       string
+	doc       *Document
+	workspace *WorkspaceIndex
+	config    uint64
 }
 
 func (s *Server) handleDocumentSymbol(ctx context.Context, params json.RawMessage) (any, error) {
+	return s.documentSymbol(ctx, params, nil)
+}
+
+func (s *Server) documentSymbol(ctx context.Context, params json.RawMessage, snap *outlineSnapshot) (any, error) {
 	var p protocol.DocumentSymbolParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	workspace := s.workspace
-	s.mu.RUnlock()
+	var doc *Document
+	var workspace *WorkspaceIndex
+	if snap != nil {
+		doc, workspace = snap.doc, snap.workspace
+	} else {
+		s.mu.RLock()
+		doc = s.documents[p.TextDocument.Uri]
+		workspace = s.workspace
+		s.mu.RUnlock()
+	}
 
-	if !ok {
+	if doc == nil {
 		return []protocol.DocumentSymbol{}, nil
 	}
 

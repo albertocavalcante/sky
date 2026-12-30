@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/cmd/skycheck"
@@ -1085,5 +1086,57 @@ func TestProjectPinFallback(t *testing.T) {
 	createTestFile(t, outside, "pin", "8.0.0")
 	if err := os.Symlink(filepath.Join(outside, "pin"), pin); err == nil {
 		check()
+	}
+}
+
+func TestCheckFileLooksUpConfigOnceAndDetectsLiveMarker(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	path := filepath.Join(base, "sub", "a.bzl")
+	createTestFile(t, base, "sub/a.bzl", dialectSource)
+	s, _ := projectServer(t)
+
+	var lintFinds, dialectFinds atomic.Int32
+	origLintFind := s.lintDrivers.find
+	s.lintDrivers.find = func(dir string) (lintconfig.Source, error) {
+		lintFinds.Add(1)
+		return origLintFind(dir)
+	}
+	origDialectFind := s.dialects.find
+	s.dialects.find = func(dir string) (lintconfig.Source, error) {
+		dialectFinds.Add(1)
+		return origDialectFind(dir)
+	}
+
+	doc := &Document{URI: pathToURI(path), Content: dialectSource}
+	res1 := s.checkFile(t.Context(), doc)
+	if res1.config.dialect != "bazel" {
+		t.Fatalf("before marker: dialect = %q, want bazel", res1.config.dialect)
+	}
+	if got := lintFinds.Load(); got != 1 {
+		t.Errorf("checkFile called lintDrivers.find %d times, want 1", got)
+	}
+	if got := dialectFinds.Load(); got != 1 {
+		t.Errorf("checkFile called dialects.find %d times, want 1", got)
+	}
+
+	// Creating .buckconfig without a watched-file notification must still be
+	// detected on the next check, with only one config lookup.
+	createTestFile(t, base, ".buckconfig", "")
+	lintFinds.Store(0)
+	dialectFinds.Store(0)
+	cfg := s.checkConfigFor(t.Context(), path)
+	if cfg == res1.config {
+		t.Fatal("checkConfigFor did not detect newly created .buckconfig marker")
+	}
+	res2 := s.checkFileWithConfig(t.Context(), doc, cfg)
+	if res2.config.dialect != "buck2" {
+		t.Fatalf("after marker: dialect = %q, want buck2", res2.config.dialect)
+	}
+	if got := lintFinds.Load(); got != 1 {
+		t.Errorf("recheck with live marker called lintDrivers.find %d times, want 1", got)
+	}
+	if got := dialectFinds.Load(); got != 1 {
+		t.Errorf("recheck with live marker called dialects.find %d times, want 1", got)
 	}
 }

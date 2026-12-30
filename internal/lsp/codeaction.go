@@ -11,6 +11,10 @@ import (
 
 // handleCodeAction returns code actions (quick fixes) for diagnostics in the given range.
 func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (any, error) {
+	return s.codeAction(ctx, params, nil)
+}
+
+func (s *Server) codeAction(ctx context.Context, params json.RawMessage, snap *Document) (any, error) {
 	var p protocol.CodeActionParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
@@ -22,31 +26,45 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 		return []protocol.CodeAction{}, nil
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	s.mu.RUnlock()
-
-	if !ok {
+	doc := s.documentFor(p.TextDocument.Uri, snap)
+	if doc == nil {
 		return []protocol.CodeAction{}, nil
 	}
 
 	path := uriToPath(p.TextDocument.Uri)
 	s.logger.Printf("codeAction: %s range=%v", path, p.Range)
 
-	// Run linter to get findings with replacements
-	// (the primary buffer is linted from memory, so replacement offsets match
-	// the document; dependency rules may still read other files from disk)
+	// Reuse the last diagnostic findings for this exact document snapshot and
+	// live configuration when available; otherwise run the linter directly on
+	// the in-memory buffer so replacement offsets match the document.
 	cancelled := &ResponseError{
 		Code:    CodeRequestCancelled,
 		Message: "code action request cancelled",
 	}
-	findings, err := s.lintBufferContext(ctx, path, doc.Content)
 	if ctx.Err() != nil {
 		return nil, cancelled
 	}
-	if err != nil {
-		s.logger.Printf("codeAction: linter error: %v", err)
-		return []protocol.CodeAction{}, nil
+	config := s.checkConfigFor(ctx, path)
+	if ctx.Err() != nil {
+		return nil, cancelled
+	}
+	s.mu.RLock()
+	result := s.fileResults[p.TextDocument.Uri]
+	s.mu.RUnlock()
+
+	var findings []linter.Finding
+	if result != nil && result.doc == doc && result.config == config {
+		findings = result.findings
+	} else {
+		var err error
+		findings, err = s.lintBufferWithDriver(ctx, config.linter, path, doc.Content)
+		if ctx.Err() != nil {
+			return nil, cancelled
+		}
+		if err != nil {
+			s.logger.Printf("codeAction: linter error: %v", err)
+			return []protocol.CodeAction{}, nil
+		}
 	}
 
 	// Convert findings to code actions

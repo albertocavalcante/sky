@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -619,4 +620,17 @@ func mustJSON(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestDidChangeWatchedFilesInvalidParams(t *testing.T) {
+	s, _ := projectServer(t)
+	t.Cleanup(s.StopBackground)
+	_, err := s.Handle(t.Context(), &Request{
+		Method: "workspace/didChangeWatchedFiles",
+		Params: json.RawMessage(`"not-an-object"`),
+	})
+	var re *ResponseError
+	if !errors.As(err, &re) || re.Code != CodeInvalidParams {
+		t.Fatalf("err = %v, want CodeInvalidParams", err)
+	}
 }

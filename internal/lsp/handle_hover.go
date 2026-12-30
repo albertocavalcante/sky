@@ -35,9 +35,10 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage, snap *
 	}
 
 	path := uriToPath(p.TextDocument.Uri)
+	lines := doc.lineIndex()
 
 	// Find the word at the cursor position
-	word := getWordAtPosition(doc.Content, int(p.Position.Line), int(p.Position.Character))
+	word := lines.wordAt(int(p.Position.Line), int(p.Position.Character))
 	if word == "" {
 		return nil, nil
 	}
@@ -59,7 +60,7 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage, snap *
 	}
 
 	defined, isDefined := s.definedDialect(path)
-	if name, at := memberAt(names, doc.lineIndex(), word, p.Position); at != nil {
+	if name, at := memberAt(names, lines, word, p.Position); at != nil {
 		if isDefined {
 			if text := defined.hover(name); text != "" {
 				return markdownHover(text, *at), nil
@@ -70,7 +71,7 @@ func (s *Server) handleHover(ctx context.Context, params json.RawMessage, snap *
 		}
 	}
 
-	target, local, occurrence := bindingAt(names, doc.lineIndex(), word, p.Position)
+	target, local, occurrence := bindingAt(names, lines, word, p.Position)
 	if occurrence == nil {
 		return nil, nil
 	}

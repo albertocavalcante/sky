@@ -273,3 +273,28 @@ func TestResolveLoadPathContainment(t *testing.T) {
 		}
 	}
 }
+
+func TestLineIndexMatchesPositionHelpers(t *testing.T) {
+	samples := []string{
+		"",
+		"foo = 1",
+		"alpha = 'é😀'\nbar_baz(1)\n",
+		"first\r\nsecond_é😀 = 2\r\nthird",
+	}
+	for _, src := range samples {
+		li := newLineIndex(src)
+		for line := -1; line <= 4; line++ {
+			for col := -1; col <= 16; col++ {
+				if got, want := li.offset(line, col), positionToOffset(src, line, col); got != want {
+					t.Errorf("src=%q (%d,%d): offset=%d, want %d", src, line, col, got, want)
+				}
+				if got, want := li.lineOffset(line, col), lineCharToOffset(src, line, col); got != want {
+					t.Errorf("src=%q (%d,%d): lineOffset=%d, want %d", src, line, col, got, want)
+				}
+				if got, want := li.wordAt(line, col), getWordAtPosition(src, line, col); got != want {
+					t.Errorf("src=%q (%d,%d): wordAt=%q, want %q", src, line, col, got, want)
+				}
+			}
+		}
+	}
+}

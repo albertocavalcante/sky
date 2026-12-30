@@ -12,8 +12,8 @@ import (
 	"github.com/albertocavalcante/starlark-cst-go/parser"
 	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/albertocavalcante/starlark-hir-go/infer"
+	"go.starlark.net/syntax"
 
-	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/hirhost"
@@ -61,6 +61,7 @@ func (f *File) AddCheck(ctx context.Context, filename string, src []byte, found 
 // None: files write `x.name if x else None` for an x that is None.
 func (f *File) Check(ctx context.Context, filename string, src []byte) ([]checker.Diagnostic, error) {
 	bom := len(src) - len(bytes.TrimPrefix(src, []byte("\ufeff")))
+	var loc *sourceLocator
 	var problems []checker.Diagnostic
 	for unit := range f.code.Units() {
 		messages, err := f.infer.Check(ctx, unit)
@@ -73,10 +74,13 @@ func (f *File) Check(ctx context.Context, filename string, src []byte) ([]checke
 			if m.Kind != infer.WrongType && strings.Contains(text, `"None"`) {
 				continue
 			}
+			if loc == nil {
+				loc = newSourceLocator(filename, src)
+			}
 			at := unit.Span(m.At)
 			problems = append(problems, checker.Diagnostic{
-				Pos:      annotation.PositionAt(filename, src, bom+at.Start),
-				End:      annotation.PositionAt(filename, src, bom+at.End),
+				Pos:      loc.at(bom + at.Start),
+				End:      loc.at(bom + at.End),
 				Severity: checker.SeverityWarning,
 				Code:     CodeTypeError,
 				Message:  lowerFirst(m.Text),
@@ -84,6 +88,66 @@ func (f *File) Check(ctx context.Context, filename string, src []byte) ([]checke
 		}
 	}
 	return problems, nil
+}
+
+// sourceLocator converts arbitrary byte offsets in src to 1-based line and rune
+// column positions, matching go.starlark.net/syntax and annotation.PositionAt
+// without rescanning from byte 0 on every diagnostic.
+type sourceLocator struct {
+	filename string
+	src      []byte
+	starts   []int // byte offset of the start of each 0-based line
+}
+
+func newSourceLocator(filename string, src []byte) *sourceLocator {
+	starts := make([]int, 1, 1+bytes.Count(src, []byte{'\n'}))
+	starts[0] = 0
+	for i := 0; i < len(src); i++ {
+		switch src[i] {
+		case '\n':
+			starts = append(starts, i+1)
+		case '\r':
+			if i+1 < len(src) && src[i+1] == '\n' {
+				i++
+			}
+			starts = append(starts, i+1)
+		}
+	}
+	return &sourceLocator{filename: filename, src: src, starts: starts}
+}
+
+func (l *sourceLocator) at(offset int) syntax.Position {
+	if offset <= 0 {
+		return syntax.MakePosition(&l.filename, 1, 1)
+	}
+	if offset > len(l.src) {
+		offset = len(l.src)
+	}
+	next, _ := slices.BinarySearch(l.starts, offset+1)
+	lineIdx := next - 1
+	lineStart := l.starts[lineIdx]
+	line := l.src[lineStart:offset]
+	col := int32(1)
+	ascii := true
+	for i := 0; i < len(line); i++ {
+		if line[i] >= utf8.RuneSelf || line[i] == '\r' {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		col += int32(len(line))
+	} else {
+		for pos := lineStart; pos < offset; {
+			r, size := utf8.DecodeRune(l.src[pos:])
+			pos += size
+			if r == '\r' && pos < len(l.src) && l.src[pos] == '\n' {
+				continue
+			}
+			col++
+		}
+	}
+	return syntax.MakePosition(&l.filename, int32(lineIdx+1), col)
 }
 
 func lowerFirst(s string) string {

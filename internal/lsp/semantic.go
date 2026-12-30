@@ -20,7 +20,7 @@ import (
 )
 
 // handleSemanticTokensFull handles textDocument/semanticTokens/full requests.
-func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMessage) (any, error) {
+func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMessage, snap *Document) (any, error) {
 	var p protocol.SemanticTokensParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
@@ -28,11 +28,14 @@ func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMe
 
 	// Capture the immutable document snapshot.
 	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
+	doc := snap
+	if doc == nil {
+		doc = s.documents[p.TextDocument.Uri]
+	}
 	overlapping := s.overlappingTokens
 	s.mu.RUnlock()
 
-	if !ok {
+	if doc == nil {
 		return &protocol.SemanticTokens{Data: []uint32{}}, nil
 	}
 
@@ -50,7 +53,7 @@ func (s *Server) handleSemanticTokensFull(ctx context.Context, params json.RawMe
 }
 
 // handleSemanticTokensRange handles textDocument/semanticTokens/range requests.
-func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawMessage) (any, error) {
+func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawMessage, snap *Document) (any, error) {
 	var p protocol.SemanticTokensRangeParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
@@ -58,11 +61,14 @@ func (s *Server) handleSemanticTokensRange(ctx context.Context, params json.RawM
 
 	// Capture the immutable document snapshot.
 	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
+	doc := snap
+	if doc == nil {
+		doc = s.documents[p.TextDocument.Uri]
+	}
 	overlapping := s.overlappingTokens
 	s.mu.RUnlock()
 
-	if !ok {
+	if doc == nil {
 		return &protocol.SemanticTokens{Data: []uint32{}}, nil
 	}
 

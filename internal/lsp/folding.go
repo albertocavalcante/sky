@@ -11,15 +11,17 @@ import (
 
 // handleFoldingRange returns folding ranges for the document.
 func (s *Server) handleFoldingRange(ctx context.Context, params json.RawMessage) (any, error) {
+	return s.foldingRange(ctx, params, nil)
+}
+
+func (s *Server) foldingRange(ctx context.Context, params json.RawMessage, snap *Document) (any, error) {
 	var p protocol.FoldingRangeParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	s.mu.RUnlock()
-	if !ok {
+	doc := s.documentFor(p.TextDocument.Uri, snap)
+	if doc == nil {
 		return []protocol.FoldingRange{}, nil
 	}
 

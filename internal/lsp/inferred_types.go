@@ -47,8 +47,9 @@ func (s *Server) typeOfName(ctx context.Context, doc *Document, at protocol.Rang
 		return nil, false, nil
 	}
 	bom := doc.syntaxTree().bom
+	lines := doc.lineIndex()
 	offset := func(p protocol.Position) int {
-		return positionToOffset(doc.Content, int(p.Line), int(p.Character)) - bom
+		return lines.offset(int(p.Line), int(p.Character)) - bom
 	}
 	return typed.Variable(ctx, syntax.Span{Start: offset(at.Start), End: offset(at.End)})
 }

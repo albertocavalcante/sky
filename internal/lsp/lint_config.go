@@ -2,7 +2,6 @@ package lsp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -143,19 +142,11 @@ func (s *Server) showConfigProblem(ctx context.Context, problem string) {
 	}
 }
 
-// refreshLintConfig checks the open documents again when a watched file that
-// changed can configure the linter or the dialects. It reports whether it
+// refreshLintConfigChanges checks the open documents again when a watched file
+// that changed can configure the linter or the dialects. It reports whether it
 // rescheduled diagnostics for all open documents.
-func (s *Server) refreshLintConfig(ctx context.Context, params json.RawMessage) bool {
-	var p struct {
-		Changes []struct {
-			URI string `json:"uri"`
-		} `json:"changes"`
-	}
-	if json.Unmarshal(params, &p) != nil {
-		return false // handleWatchedFiles reports it
-	}
-	for _, change := range p.Changes {
+func (s *Server) refreshLintConfigChanges(ctx context.Context, changes []watchedFileChange) bool {
+	for _, change := range changes {
 		if isLintConfigURI(change.URI) {
 			s.mu.Lock()
 			s.configChangedLocked(ctx)

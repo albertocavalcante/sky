@@ -39,6 +39,7 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage,
 
 	rules := s.loadRules(path)
 	workspace := snap.workspace
+	lines := doc.lineIndex()
 	var links []protocol.DocumentLink
 	for _, stmt := range file.Stmt {
 		load, ok := stmt.(*build.LoadStmt)
@@ -66,11 +67,11 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage,
 			Range: protocol.Range{
 				Start: protocol.Position{
 					Line:      uint32(start.Line - 1),
-					Character: uint32(runeColToUTF16(lineOf(doc.Content, start.Line-1), start.LineRune-1)),
+					Character: uint32(lines.utf16Col(start.Line-1, start.LineRune-1)),
 				},
 				End: protocol.Position{
 					Line:      uint32(end.Line - 1),
-					Character: uint32(runeColToUTF16(lineOf(doc.Content, end.Line-1), end.LineRune-1)),
+					Character: uint32(lines.utf16Col(end.Line-1, end.LineRune-1)),
 				},
 			},
 			Target: targetURI,

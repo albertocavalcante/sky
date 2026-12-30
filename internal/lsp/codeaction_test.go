@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -571,5 +572,68 @@ func TestCodeActionStopsWhenCancelled(t *testing.T) {
 	}
 	if five < one+4 {
 		t.Errorf("%d checks for 5 fixes and %d for one, want one more for each fix", five, one)
+	}
+}
+
+func TestCodeActionReusesCachedFileResultAndInvalidatesOnChange(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	path := filepath.Join(base, "defs.bzl")
+	uri := pathToURI(path)
+	src := "X = attr.label(cfg = \"host\")\n"
+	s := newBazelLintServer()
+	openDoc(s, uri, src)
+
+	s.mu.RLock()
+	doc := s.documents[uri]
+	s.mu.RUnlock()
+
+	// Seed fileResults with a cached finding for this exact doc & config so we
+	// prove handleCodeAction reuses it without re-running the linter.
+	cfg := s.checkConfigFor(t.Context(), path)
+	s.mu.Lock()
+	s.fileResults[uri] = &fileResult{
+		doc:    doc,
+		config: cfg,
+		findings: []linter.Finding{{
+			FilePath:  path,
+			Line:      1,
+			Column:    1,
+			EndLine:   1,
+			EndColumn: 2,
+			Rule:      "cached-sentinel",
+			Message:   "from cache",
+			Severity:  linter.SeverityWarning,
+			Replacement: &linter.Replacement{
+				Content: "Y",
+				Start:   0,
+				End:     1,
+			},
+		}},
+	}
+	s.mu.Unlock()
+
+	rng := protocol.Range{End: protocol.Position{Line: 1}}
+	got := requestCodeActions(t, s, uri, rng)
+	if len(got) != 1 || got[0].Title != "Fix: cached-sentinel" {
+		t.Fatalf("cached hit = %+v, want Fix: cached-sentinel", got)
+	}
+
+	// Changing config on disk without a watch event must bypass the stale cache.
+	createTestFile(t, base, ".skylint.json", `{}`)
+	got = requestCodeActions(t, s, uri, rng)
+	if len(got) == 0 || got[0].Title == "Fix: cached-sentinel" {
+		t.Fatalf("after config change = %+v, want fresh linter fix", got)
+	}
+
+	// Editing the document must also bypass any cached result for the prior doc.
+	newCfg := s.checkConfigFor(t.Context(), path)
+	s.mu.Lock()
+	s.fileResults[uri] = &fileResult{doc: doc, config: newCfg}
+	s.mu.Unlock()
+	openDoc(s, uri, src) // replaces *Document pointer
+	got = requestCodeActions(t, s, uri, rng)
+	if len(got) == 0 {
+		t.Fatalf("after document replacement = %+v, want fresh linter fix", got)
 	}
 }

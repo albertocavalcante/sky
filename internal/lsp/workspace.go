@@ -504,33 +504,56 @@ func (w *WorkspaceIndex) readBelow(rootPath, path string, known indexedContent) 
 	return w.readSymbols(root, path, rel, known)
 }
 
-func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
-	const created, changed, deleted = 1, 2, 3 // LSP FileChangeType
-	var p struct {
-		Changes []struct {
-			URI  string `json:"uri"`
-			Type int    `json:"type"`
-		} `json:"changes"`
-	}
+type watchedFileChange struct {
+	URI  string `json:"uri"`
+	Type int    `json:"type"`
+}
+
+type watchedFilesParams struct {
+	Changes []watchedFileChange `json:"changes"`
+}
+
+func (s *Server) handleDidChangeWatchedFiles(ctx context.Context, params json.RawMessage) (any, error) {
+	var p watchedFilesParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
-	s.invalidateWatchedWorkspaceCheck(params)
+	wsChanged := s.invalidateWatchedWorkspaceCheckChanges(p.Changes)
+	refreshed := s.refreshLintConfigChanges(ctx, p.Changes)
+	s.applyWatchedFileChanges(p.Changes)
+	if wsChanged && !refreshed {
+		s.refreshOpenBazelDiagnostics(ctx)
+	}
+	return nil, nil
+}
+
+func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
+	var p watchedFilesParams
+	if err := unmarshalParams(params, &p); err != nil {
+		return nil, err
+	}
+	s.invalidateWatchedWorkspaceCheckChanges(p.Changes)
+	s.applyWatchedFileChanges(p.Changes)
+	return nil, nil
+}
+
+func (s *Server) applyWatchedFileChanges(changes []watchedFileChange) {
+	const created, changed, deleted = 1, 2, 3 // LSP FileChangeType
 	w := s.ensureWorkspace()
 	if w == nil {
-		return nil, nil
+		return
 	}
 	// A single editor write can report both creation and modification.
 	// Both invalidate the disk view. Collapse adjacent equivalents only,
 	// keeping deletes and recreations in their original order.
-	for i := range p.Changes {
-		if p.Changes[i].Type == created {
-			p.Changes[i].Type = changed
+	for i := range changes {
+		if changes[i].Type == created {
+			changes[i].Type = changed
 		}
 	}
 	// Remove a run of deletes together: a directory costs a walk of the index.
 	var removed []string
-	for _, change := range slices.Compact(p.Changes) {
+	for _, change := range slices.Compact(changes) {
 		switch change.Type {
 		case changed:
 			if path := w.changedPath(change.URI); path != "" {
@@ -545,7 +568,6 @@ func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
 		}
 	}
 	w.remove(removed...)
-	return nil, nil
 }
 
 // eachDeclaration keeps indexing and open-buffer navigation in agreement.

@@ -44,7 +44,7 @@ func (s *Server) handleCompletion(ctx context.Context, params json.RawMessage, s
 	snippetSupport := s.snippetSupport
 	s.mu.RUnlock()
 	content, docURI := doc.Content, doc.URI
-	offset := lineCharToOffset(content, int(p.Position.Line), int(p.Position.Character))
+	offset := doc.lineIndex().lineOffset(int(p.Position.Line), int(p.Position.Character))
 	if start, inside := doc.triviaAt(offset); inside {
 		items, err := s.loadSymbolCompletions(snap, start, offset)
 		if err == nil && items == nil {

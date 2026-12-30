@@ -17,24 +17,22 @@ import (
 )
 
 // handleReferences returns all references to the symbol at the given position.
-func (s *Server) handleReferences(ctx context.Context, params json.RawMessage) (any, error) {
+func (s *Server) handleReferences(ctx context.Context, params json.RawMessage, snap *Document) (any, error) {
 	var p protocol.ReferenceParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	s.mu.RUnlock()
-
-	if !ok {
+	doc := s.documentFor(p.TextDocument.Uri, snap)
+	if doc == nil {
 		return nil, nil
 	}
 
 	path := uriToPath(p.TextDocument.Uri)
+	lines := doc.lineIndex()
 
 	// Find the word at the cursor position
-	word := getWordAtPosition(doc.Content, int(p.Position.Line), int(p.Position.Character))
+	word := lines.wordAt(int(p.Position.Line), int(p.Position.Character))
 	if word == "" {
 		return nil, nil
 	}
@@ -55,11 +53,11 @@ func (s *Server) handleReferences(ctx context.Context, params json.RawMessage) (
 	}
 
 	// Find the references to the binding under the cursor.
-	target, ok := targetAt(names, doc.lineIndex(), word, p.Position)
+	target, ok := targetAt(names, lines, word, p.Position)
 	if !ok {
 		return nil, nil
 	}
-	refs := findReferencesWithLines(names, target, p.TextDocument.Uri, p.Context.IncludeDeclaration, doc.lineIndex())
+	refs := findReferencesWithLines(names, target, p.TextDocument.Uri, p.Context.IncludeDeclaration, lines)
 
 	s.logger.Printf("references: found %d references to %q", len(refs), word)
 
@@ -327,6 +325,37 @@ func (li *lineIndex) line(n int) string {
 		return ""
 	}
 	return strings.TrimSuffix(li.lines[n], "\r")
+}
+
+// offset converts an LSP position (0-based line, UTF-16 column) to a byte
+// offset, matching positionToOffset without scanning from byte 0.
+func (li *lineIndex) offset(line, char int) int {
+	if line < 0 {
+		return 0
+	}
+	if line >= len(li.lines) {
+		last := len(li.lines) - 1
+		return li.starts[last] + len(li.lines[last])
+	}
+	return li.starts[line] + utf16ColToByte(strings.TrimSuffix(li.lines[line], "\r"), char)
+}
+
+// lineOffset converts an LSP position (0-based line, UTF-16 column) to a byte
+// offset, or -1 if line is out of range, matching lineCharToOffset.
+func (li *lineIndex) lineOffset(line, char int) int {
+	if line < 0 || line >= len(li.lines) {
+		return -1
+	}
+	return li.starts[line] + utf16ColToByte(strings.TrimSuffix(li.lines[line], "\r"), char)
+}
+
+// wordAt extracts the identifier at the given 0-based line and UTF-16 column,
+// matching getWordAtPosition without scanning from byte 0.
+func (li *lineIndex) wordAt(line, char int) string {
+	if line < 0 || line >= len(li.lines) {
+		return ""
+	}
+	return wordAtLine(strings.TrimSuffix(li.lines[line], "\r"), char)
 }
 
 // utf16Col converts a 0-based rune column on the 0-based line n to a UTF-16

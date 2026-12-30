@@ -573,3 +573,38 @@ func TestRejectedOnlyForIndentationErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestFormattingNoteClearedOnDidClose(t *testing.T) {
+	const (
+		uri = "file:///tmp/does-not-exist-sky/close-tabs.star"
+		src = "def f(a):\n\treturn  a  \n"
+	)
+	s, out := publishRecorder(t)
+	openDoc(s, uri, src)
+	if _, err := lspCall(t, s, "textDocument/formatting", protocol.DocumentFormattingParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.RLock()
+	hasBefore := s.formatNotes[uri]
+	s.mu.RUnlock()
+	if !hasBefore {
+		t.Fatal("expected formatNotes entry after formatting tab-indented file")
+	}
+
+	if _, err := lspCall(t, s, "textDocument/didClose", protocol.DidCloseTextDocumentParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.RLock()
+	_, hasAfter := s.formatNotes[uri]
+	s.mu.RUnlock()
+	if hasAfter {
+		t.Fatal("formatNotes leaked entry after didClose")
+	}
+	if got := strings.Count(out.String(), "close-tabs.star: only spaces at line ends"); got != 1 {
+		t.Fatalf("got %d notes before reopen, want 1", got)
+	}
+}
