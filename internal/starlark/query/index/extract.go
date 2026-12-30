@@ -1,8 +1,6 @@
 package index
 
 import (
-	"strings"
-
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -120,7 +118,7 @@ func extractCalls(f *build.File, path string) []Call {
 			return
 		}
 		start, _ := call.Span()
-		calls = append(calls, Call{Function: name, Args: extractArgs(call.List), File: path, Line: start.Line, Offset: call.ListStart.Byte})
+		calls = append(calls, Call{Function: name, File: path, Line: start.Line, Offset: call.ListStart.Byte})
 	})
 	return calls
 }
@@ -139,82 +137,6 @@ func extractFunctionName(expr build.Expr) string {
 		return e.Name
 	}
 	return ""
-}
-
-// extractArgs extracts arguments from a call expression.
-func extractArgs(list []build.Expr) []Arg {
-	var args []Arg
-
-	for _, expr := range list {
-		switch e := expr.(type) {
-		case *build.AssignExpr:
-			// Keyword argument: name = value
-			if ident, ok := e.LHS.(*build.Ident); ok {
-				args = append(args, Arg{
-					Name:  ident.Name,
-					Value: exprToString(e.RHS),
-				})
-			}
-		default:
-			// Positional argument
-			args = append(args, Arg{
-				Name:  "",
-				Value: exprToString(expr),
-			})
-		}
-	}
-
-	return args
-}
-
-// exprToString converts an expression to its string representation.
-func exprToString(expr build.Expr) string {
-	switch e := expr.(type) {
-	case *build.StringExpr:
-		return e.Value
-	case *build.Ident:
-		return e.Name
-	case *build.LiteralExpr:
-		return e.Token
-	case *build.ListExpr:
-		var items []string
-		for _, item := range e.List {
-			items = append(items, exprToString(item))
-		}
-		return "[" + strings.Join(items, ", ") + "]"
-	case *build.DictExpr:
-		var items []string
-		for _, kv := range e.List {
-			items = append(items, exprToString(kv.Key)+": "+exprToString(kv.Value))
-		}
-		return "{" + strings.Join(items, ", ") + "}"
-	case *build.CallExpr:
-		funcName := extractFunctionName(e.X)
-		return funcName + "(...)"
-	case *build.BinaryExpr:
-		return exprToString(e.X) + " " + e.Op + " " + exprToString(e.Y)
-	case *build.UnaryExpr:
-		return e.Op + exprToString(e.X)
-	case *build.DotExpr:
-		return exprToString(e.X) + "." + e.Name
-	case *build.IndexExpr:
-		return exprToString(e.X) + "[" + exprToString(e.Y) + "]"
-	case *build.SliceExpr:
-		return exprToString(e.X) + "[...]"
-	case *build.TupleExpr:
-		var items []string
-		for _, item := range e.List {
-			items = append(items, exprToString(item))
-		}
-		return "(" + strings.Join(items, ", ") + ")"
-	case *build.Comprehension:
-		return "[...]"
-	case *build.ConditionalExpr:
-		return exprToString(e.Then) + " if ... else " + exprToString(e.Else)
-	case *build.LambdaExpr:
-		return "lambda(...)"
-	}
-	return "<expr>"
 }
 
 // extractAssigns extracts top-level assignments from a file.

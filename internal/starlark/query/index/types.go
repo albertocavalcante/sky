@@ -72,9 +72,6 @@ type Call struct {
 	// Function is the name of the function being called.
 	Function string
 
-	// Args contains the arguments passed to the function.
-	Args []Arg
-
 	// File is the path to the file containing this call.
 	File string
 
@@ -84,15 +81,6 @@ type Call struct {
 	// Offset is the byte offset of the opening parenthesis; calls chained
 	// on one expression start at the same place.
 	Offset int
-}
-
-// Arg represents a function argument.
-type Arg struct {
-	// Name is the argument name for keyword arguments, empty for positional arguments.
-	Name string
-
-	// Value is the string representation of the argument value.
-	Value string
 }
 
 // Assign represents a top-level assignment.

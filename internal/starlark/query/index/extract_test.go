@@ -247,14 +247,12 @@ func TestExtractCalls(t *testing.T) {
 		content      string
 		wantCalls    int
 		wantFunction string
-		wantArgs     []Arg
 	}{
 		{
 			name:         "simple call",
 			content:      `print("hello")`,
 			wantCalls:    1,
 			wantFunction: "print",
-			wantArgs:     []Arg{{Name: "", Value: "hello"}},
 		},
 		{
 			name: "rule call with keyword args",
@@ -264,17 +262,12 @@ func TestExtractCalls(t *testing.T) {
 )`,
 			wantCalls:    1,
 			wantFunction: "cc_library",
-			wantArgs: []Arg{
-				{Name: "name", Value: "mylib"},
-				{Name: "srcs", Value: "[main.cc]"},
-			},
 		},
 		{
 			name:         "method call",
 			content:      `native.cc_library(name = "lib")`,
 			wantCalls:    1,
 			wantFunction: "native.cc_library",
-			wantArgs:     []Arg{{Name: "name", Value: "lib"}},
 		},
 		{
 			name: "multiple calls",
@@ -283,7 +276,6 @@ bar()
 baz()`,
 			wantCalls:    3,
 			wantFunction: "foo",
-			wantArgs:     nil,
 		},
 	}
 
@@ -304,18 +296,6 @@ baz()`,
 			if len(calls) > 0 {
 				if calls[0].Function != tt.wantFunction {
 					t.Errorf("calls[0].Function = %q, want %q", calls[0].Function, tt.wantFunction)
-				}
-				if len(calls[0].Args) != len(tt.wantArgs) {
-					t.Errorf("len(calls[0].Args) = %d, want %d", len(calls[0].Args), len(tt.wantArgs))
-				} else {
-					for i, arg := range calls[0].Args {
-						if arg.Name != tt.wantArgs[i].Name {
-							t.Errorf("calls[0].Args[%d].Name = %q, want %q", i, arg.Name, tt.wantArgs[i].Name)
-						}
-						if arg.Value != tt.wantArgs[i].Value {
-							t.Errorf("calls[0].Args[%d].Value = %q, want %q", i, arg.Value, tt.wantArgs[i].Value)
-						}
-					}
 				}
 			}
 		})
@@ -393,63 +373,6 @@ C = 3`,
 				if assigns[i].Name != name {
 					t.Errorf("assigns[%d].Name = %q, want %q", i, assigns[i].Name, name)
 				}
-			}
-		})
-	}
-}
-
-func TestExprToString(t *testing.T) {
-	tests := []struct {
-		name    string
-		content string
-		want    string
-	}{
-		{
-			name:    "string literal",
-			content: `X = "hello"`,
-			want:    "hello",
-		},
-		{
-			name:    "number literal",
-			content: `X = 42`,
-			want:    "42",
-		},
-		{
-			name:    "identifier",
-			content: `X = Y`,
-			want:    "Y",
-		},
-		{
-			name:    "list",
-			content: `X = ["a", "b"]`,
-			want:    "[a, b]",
-		},
-		{
-			name:    "binary expression",
-			content: `X = A + B`,
-			want:    "A + B",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f, err := build.ParseBzl("test.bzl", []byte(tt.content))
-			if err != nil {
-				t.Fatalf("Failed to parse: %v", err)
-			}
-
-			// Get the RHS of the assignment
-			if len(f.Stmt) == 0 {
-				t.Fatal("No statements found")
-			}
-			assign, ok := f.Stmt[0].(*build.AssignExpr)
-			if !ok {
-				t.Fatal("First statement is not an assignment")
-			}
-
-			got := exprToString(assign.RHS)
-			if got != tt.want {
-				t.Errorf("exprToString() = %q, want %q", got, tt.want)
 			}
 		})
 	}
