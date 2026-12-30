@@ -226,6 +226,34 @@ def test_2(PARAMS):
 	}
 }
 
+// A fixture that does nothing with mocks runs only for tests that use it, and for the
+// first use of a file-scoped fixture that uses it.
+func TestFixtureWithoutMocksIsNotRepeated(t *testing.T) {
+	res := runSrc(t, "m.star", `
+__fixture_config__ = {"db": "file", "seed": "file"}
+
+def fixture_db():
+    return []
+
+def fixture_row(db):
+    db.append("row")
+
+def fixture_seed(row, db):
+    return db
+
+def test_1(seed):
+    assert.eq(seed, ["row"])
+
+def test_2(seed):
+    assert.eq(seed, ["row"])
+`, DefaultOptions())
+	for _, tr := range res.Tests {
+		if !tr.Passed {
+			t.Errorf("%s failed: %v", tr.Name, tr.Error)
+		}
+	}
+}
+
 // A mock.reset in a file-scoped fixture also clears what is kept for later tests.
 func TestMockResetInFileScopedFixture(t *testing.T) {
 	res := runSrc(t, "m.star", `

@@ -87,8 +87,10 @@ Sky is a pre-release: commands, flags and output can still change.
   in, and the variables of comprehensions.
 - **skyrepl:** `load()` runs a file again after you change it, without a restart.
   Ctrl-C at the prompt no longer cancels the next command.
-- **skytest:** return values that a file-scoped fixture sets on a mock now last for all
-  tests. They were lost after the first test that used the fixture.
+- **skytest:** what a file-scoped fixture sets on a mock now lasts for all tests. It was
+  lost after the first test that used the fixture. Calls that the fixture makes to the
+  mock count in each of these tests, and `mock.wrap` gives the same mock after
+  `mock.reset()`.
 - **`skycheck` and `skyls`** check the loads of files with a string such as
   `"\303\251"`, and of files that load them. They skipped these files silently.
 - **skylint** lints a very long expression or `elif` chain, as generated files

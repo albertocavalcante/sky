@@ -23,7 +23,8 @@ type MockManager struct {
 
 	// A file-scoped fixture runs once, but each test that uses it must find its mocks as
 	// if it had just run. So what fixtures do with mocks is recorded, and done again at
-	// the first use in each later test. A test-scoped fixture that it uses runs again.
+	// the first use in each later test. A test-scoped fixture that it uses runs again, if
+	// it does something with mocks.
 
 	// running has the fixtures that run now, innermost last.
 	running []*fixtureRun
@@ -36,7 +37,8 @@ type MockManager struct {
 	shared map[starlark.Value]*MockWrapper
 }
 
-// fixtureRun is what a fixture did with mocks.
+// fixtureRun is what a fixture did with mocks. It has no steps if neither the fixture nor
+// one that it uses did anything with them.
 type fixtureRun struct {
 	steps []mockStep
 	// mocks has the mocks in steps.
@@ -134,7 +136,9 @@ func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(o
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
 	run := &fixtureRun{fileScoped: fileScoped}
-	mm.addToOuter(name, run)
+	if last := len(mm.running) - 1; last >= 0 && mm.running[last].fileScoped {
+		run.fileScoped = true
+	}
 	mm.running = append(mm.running, run)
 	mm.used[name] = true
 	return func(ok bool) {
@@ -143,6 +147,7 @@ func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(o
 		mm.running = mm.running[:len(mm.running)-1]
 		if ok {
 			mm.done[name] = run
+			mm.addToOuter(name, run)
 		} else {
 			delete(mm.done, name)
 		}
@@ -173,10 +178,11 @@ func (mm *MockManager) repeat(step mockStep) {
 	step.do()
 }
 
-// addToOuter notes that the fixture that runs now uses another one.
+// addToOuter notes that the fixture that runs now uses another one, if that did something
+// with mocks.
 func (mm *MockManager) addToOuter(name string, run *fixtureRun) {
 	last := len(mm.running) - 1
-	if last < 0 {
+	if last < 0 || len(run.steps) == 0 {
 		return
 	}
 	outer := mm.running[last]
