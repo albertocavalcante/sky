@@ -37,6 +37,7 @@ const (
 // Run executes skylint with the given arguments.
 // Returns exit code.
 func Run(args []string) int {
+	cli.CollectLessOften()
 	return RunWithIO(context.Background(), args, os.Stdin, os.Stdout, os.Stderr)
 }
 

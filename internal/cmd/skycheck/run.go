@@ -46,6 +46,7 @@ var severityCodes = []string{"unknown-name", "unused", "rejected-syntax"}
 // Run executes skycheck with the given arguments.
 // Returns exit code.
 func Run(args []string) int {
+	cli.CollectLessOften()
 	return RunWithIO(context.Background(), args, os.Stdin, os.Stdout, os.Stderr)
 }
 
