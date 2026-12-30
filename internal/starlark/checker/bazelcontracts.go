@@ -1499,6 +1499,7 @@ func checkProviderUnknownFields(f *syntax.File) []Diagnostic {
 		return nil
 	}
 
+	notTargets := collectNonTargets(f)
 	var diagnostics []Diagnostic
 
 	// 1. Check constructor calls: MyInfo(unknown_kw = ...).
@@ -1541,43 +1542,53 @@ func checkProviderUnknownFields(f *syntax.File) []Diagnostic {
 		if !ok {
 			return true
 		}
-		diagnostics = append(diagnostics, checkProviderFieldAccessInDef(def, stores, providers)...)
+		diagnostics = append(diagnostics, checkProviderFieldAccessInDef(def, stores, providers, notTargets)...)
 		return true
 	})
 
 	return diagnostics
 }
 
-func checkProviderFieldAccessInDef(def *syntax.DefStmt, stores map[*syntax.Ident]int, providers map[*syntax.Ident]*providerSchema) []Diagnostic {
-	// Track local variables assigned to dict literals so we don't mistake
-	// dict_var[MyInfo] for target[MyInfo].
-	dictVars := make(map[*syntax.Ident]bool)
-	for _, stmt := range def.Body {
-		syntax.Walk(stmt, func(n syntax.Node) bool {
-			if _, isDef := n.(*syntax.DefStmt); isDef {
-				return false
+// collectNonTargets returns the variables whose x[MyInfo] is not known to read a provider
+// of a target, because x can be a dict with providers as keys: globals, loaded names and
+// variables that get a dict or the result of a call.
+func collectNonTargets(f *syntax.File) map[*syntax.Ident]bool {
+	vars := make(map[*syntax.Ident]bool)
+	syntax.Walk(f, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.LoadStmt:
+			for _, id := range n.To {
+				if b := identBinding(id); b != nil && b.First != nil {
+					vars[b.First] = true
+				}
 			}
-			assign, ok := n.(*syntax.AssignStmt)
-			if !ok || assign.Op != syntax.EQ {
-				return true
+		case *syntax.AssignStmt:
+			b := identBinding(n.LHS)
+			if b != nil && b.First != nil && (b.Scope == resolve.Global || canBeDict(n.RHS)) {
+				vars[b.First] = true
 			}
-			id, ok := unparen(assign.LHS).(*syntax.Ident)
-			if !ok {
-				return true
-			}
-			b, ok := id.Binding.(*resolve.Binding)
-			if !ok || b.First == nil {
-				return true
-			}
-			if _, isDict := unparen(assign.RHS).(*syntax.DictExpr); isDict {
-				dictVars[b.First] = true
-			} else if call, ok := unparen(assign.RHS).(*syntax.CallExpr); ok && isUniversalOrPredeclaredIdent(call.Fn, "dict") {
-				dictVars[b.First] = true
-			}
-			return true
-		})
-	}
+		}
+		return true
+	})
+	return vars
+}
 
+// canBeDict reports whether e is a dict or a call, which can return one.
+func canBeDict(e syntax.Expr) bool {
+	switch e := unparen(e).(type) {
+	case *syntax.DictExpr, *syntax.CallExpr:
+		return true
+	case *syntax.Comprehension:
+		return e.Curly
+	case *syntax.BinaryExpr: // a | b
+		return canBeDict(e.X) || canBeDict(e.Y)
+	case *syntax.CondExpr:
+		return canBeDict(e.True) || canBeDict(e.False)
+	}
+	return false
+}
+
+func checkProviderFieldAccessInDef(def *syntax.DefStmt, stores map[*syntax.Ident]int, providers map[*syntax.Ident]*providerSchema, notTargets map[*syntax.Ident]bool) []Diagnostic {
 	// Collect uniquely assigned variables bound to a tracked provider instance,
 	// plus hasattr(v, "field") guards in this function.
 	varProviders := make(map[*syntax.Ident]*providerSchema)
@@ -1605,7 +1616,7 @@ func checkProviderFieldAccessInDef(def *syntax.DefStmt, stores map[*syntax.Ident
 				if !ok || b.First == nil || stores[b.First] != 1 {
 					return true
 				}
-				if p := exprProviderSchema(node.RHS, providers, dictVars); p != nil {
+				if p := exprProviderSchema(node.RHS, providers, notTargets); p != nil {
 					varProviders[b.First] = p
 				}
 			case *syntax.CallExpr:
@@ -1664,18 +1675,18 @@ func checkProviderFieldAccessInDef(def *syntax.DefStmt, stores map[*syntax.Ident
 	return diagnostics
 }
 
-func exprProviderSchema(e syntax.Expr, providers map[*syntax.Ident]*providerSchema, dictVars map[*syntax.Ident]bool) *providerSchema {
+func exprProviderSchema(e syntax.Expr, providers map[*syntax.Ident]*providerSchema, notTargets map[*syntax.Ident]bool) *providerSchema {
 	switch expr := unparen(e).(type) {
 	case *syntax.CallExpr:
 		if b := identBinding(expr.Fn); b != nil && b.First != nil {
 			return providers[b.First]
 		}
 	case *syntax.IndexExpr:
-		// Skip obvious dict lookups like {MyInfo: ...}[MyInfo] or dict_var[MyInfo].
-		if _, isDict := unparen(expr.X).(*syntax.DictExpr); isDict {
+		// A dict can have providers as keys, as in {MyInfo: ...}[MyInfo].
+		if canBeDict(expr.X) {
 			return nil
 		}
-		if xb := identBinding(expr.X); xb != nil && xb.First != nil && dictVars[xb.First] {
+		if xb := identBinding(expr.X); xb != nil && notTargets[xb.First] {
 			return nil
 		}
 		if b := identBinding(expr.Y); b != nil && b.First != nil {

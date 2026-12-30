@@ -1031,6 +1031,61 @@ def use():
 `,
 			want: nil,
 		},
+		{
+			name: "negative: the result of a call can be a dict",
+			src: `
+MyInfo = provider(fields = ["a"])
+
+def _by_provider(targets):
+    return {MyInfo: [t for t in targets if MyInfo in t]}
+
+def use(targets):
+    direct = _by_provider(targets)[MyInfo]
+    direct.append(1)
+    groups = _by_provider(targets)
+    stored = groups[MyInfo]
+    stored.append(1)
+`,
+			want: nil,
+		},
+		{
+			name: "negative: other dicts",
+			src: `
+load(":kinds.bzl", "LOADED")
+
+MyInfo = provider(fields = ["a"])
+
+KINDS = {MyInfo: struct(extra = 1)}
+
+def use(targets, flag):
+    v1 = KINDS[MyInfo]
+    v2 = LOADED[MyInfo]
+    comprehension = {p: struct(extra = 1) for p in [MyInfo]}
+    v3 = comprehension[MyInfo]
+    either = {MyInfo: struct(extra = 1)} if flag else None
+    v4 = either[MyInfo]
+    joined = {} | {MyInfo: struct(extra = 1)}
+    v5 = joined[MyInfo]
+    return (v1.extra, v2.extra, v3.extra, v4.extra, v5.extra)
+`,
+			want: nil,
+		},
+		{
+			name: "positive: targets from attributes, loops and other variables",
+			src: `
+MyInfo = provider(fields = ["a"])
+
+def _impl(ctx):
+    dep = ctx.attr.dep
+    v1 = dep[MyInfo]
+    v2 = ctx.attr.deps[0][MyInfo]
+    for target in ctx.attr.deps:
+        v3 = target[MyInfo]
+        print(v3.missing)
+    return (v1.missing, v2.missing)
+`,
+			want: []string{"provider-unknown-field", "provider-unknown-field", "provider-unknown-field"},
+		},
 	}
 
 	for _, tc := range tests {
