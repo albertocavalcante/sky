@@ -2,6 +2,9 @@ package query
 
 import (
 	"fmt"
+	"slices"
+
+	"github.com/albertocavalcante/sky/internal/starlark/query/index"
 )
 
 // evalFiles evaluates files(pattern) - returns files matching pattern.
@@ -177,6 +180,37 @@ func (e *Engine) evalFilter(args []Expr) (*Result, error) {
 	var items []Item
 	for _, item := range result.Items {
 		if re.MatchString(item.Name) {
+			items = append(items, item)
+		}
+	}
+	return &Result{Items: items}, nil
+}
+
+// evalHasArg evaluates hasarg(name, expr) - returns the calls that pass a keyword
+// argument. The names in **kwargs are not known.
+func (e *Engine) evalHasArg(args []Expr) (*Result, error) {
+	if len(args) != 2 {
+		return nil, fmt.Errorf("hasarg() requires exactly 2 arguments, got %d", len(args))
+	}
+	name, err := e.getPattern(args[0])
+	if err != nil {
+		return nil, fmt.Errorf("hasarg(): %w", err)
+	}
+	if name == "" {
+		return nil, fmt.Errorf("hasarg() needs the name of an argument")
+	}
+	result, err := e.eval(args[1])
+	if err != nil {
+		return nil, fmt.Errorf("hasarg(): %w", err)
+	}
+
+	var items []Item
+	for _, item := range result.Items {
+		call, ok := item.Data.(index.Call)
+		if !ok {
+			return nil, fmt.Errorf("hasarg() searches calls, but its query found results of type %s; use calls(...), such as hasarg(%s, calls(\"*\", //...))", item.Type, name)
+		}
+		if slices.ContainsFunc(call.Args, func(arg index.Arg) bool { return arg.Name == name }) {
 			items = append(items, item)
 		}
 	}

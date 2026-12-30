@@ -186,6 +186,16 @@ func TestEngine_FunctionArgValidation(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "hasarg one arg",
+			query:   "hasarg(deps)",
+			wantErr: true,
+		},
+		{
+			name:    "hasarg empty name",
+			query:   `hasarg("", calls("*", //...))`,
+			wantErr: true,
+		},
+		{
 			name:    "assigns no args",
 			query:   "assigns()",
 			wantErr: true,
@@ -205,6 +215,10 @@ func TestEngine_FunctionArgValidation(t *testing.T) {
 		{
 			name:  "valid calls",
 			query: "calls(foo, //...)",
+		},
+		{
+			name:  "valid hasarg",
+			query: `hasarg(deps, calls("*", //...))`,
 		},
 		{
 			name:  "valid assigns",

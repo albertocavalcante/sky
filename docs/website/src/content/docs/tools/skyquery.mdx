@@ -78,6 +78,7 @@ A query that is only a pattern returns the matched files.
 | `defs(query)` | Top-level function definitions |
 | `loads(query)` | `load` statements, named by module |
 | `calls(name, query)` | Calls of a function, at any depth; `*` means every call |
+| `hasarg(name, query)` | The calls that pass a keyword argument |
 | `assigns(query)` | Names that top-level assignments bind |
 | `filter("regex", query)` | The results whose name matches a regular expression |
 | `loadedby(module)` | The files that load a module |
@@ -106,6 +107,20 @@ skyquery 'defs(loadedby("//lib:utils.star"))'
 
 `load()` is a statement, not a function call, so `calls(load, //...)` returns
 nothing and prints a warning. Use `loads(//...)`.
+
+`hasarg` narrows a query for calls to those that pass an argument by name. With `-`
+it finds the calls that leave it out:
+
+```bash
+# Calls that set testonly, to True or to False
+skyquery --output=location 'hasarg(testonly, calls("*", //...))'
+
+# cc_library calls that do not set visibility
+skyquery --output=location 'calls(cc_library, //...) - hasarg(visibility, calls(cc_library, //...))'
+```
+
+It looks at the name of the argument, not at its value. It reads the source, so it
+does not see arguments in `**kwargs` or those that a macro adds.
 
 The first argument of `filter` is a quoted Go regular expression. It matches any
 part of the name unless you anchor it. The name of a result is the function,
@@ -355,8 +370,8 @@ skyquery --workspace=/path/to/project 'defs(//...)'
 query    = term { ("+" | "-" | "^") term }
 term     = pattern | string | call | "(" query ")"
 call     = function "(" [ query { "," query } ] ")"
-function = "files" | "defs" | "loads" | "calls" | "assigns"
-         | "filter" | "loadedby" | "allloads"
+function = "files" | "defs" | "loads" | "calls" | "hasarg"
+         | "assigns" | "filter" | "loadedby" | "allloads"
 ```
 
 A string is in double quotes. It understands the escapes `\n`, `\t`, `\r`, `\\` and
