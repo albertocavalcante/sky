@@ -5,7 +5,7 @@ For what `skyquery` does today, see
 [the skyquery page](https://albertocavalcante.github.io/sky/tools/skyquery/).
 
 Not built: `strings()`, `refs()`, `kind()`, `dialect()`, the `--dialect` flag with everything
-under [Dialect Extensions](#dialect-extensions), and a command for load cycles. The
+under [Dialect Extensions](#dialect-extensions) except `attr()`, which needs no flag, and a command for load cycles. The
 checkboxes under [Implementation Phases](#implementation-phases) were never
 updated.
 

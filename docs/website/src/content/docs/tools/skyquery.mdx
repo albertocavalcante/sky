@@ -79,6 +79,7 @@ A query that is only a pattern returns the matched files.
 | `loads(query)` | `load` statements, named by module |
 | `calls(name, query)` | Calls of a function, at any depth; `*` means every call |
 | `hasarg(name, query)` | The calls that pass a keyword argument |
+| `attr(name, "regex", query)` | The calls that pass a keyword argument with a matching value |
 | `assigns(query)` | Names that top-level assignments bind |
 | `filter("regex", query)` | The results whose name matches a regular expression |
 | `loadedby(module)` | The files that load a module |
@@ -121,6 +122,22 @@ skyquery --output=location 'calls(cc_library, //...) - hasarg(visibility, calls(
 
 It looks at the name of the argument, not at its value. It reads the source, so it
 does not see arguments in `**kwargs` or those that a macro adds.
+
+`attr` also looks at the value. It compares the regular expression with each string,
+number and name in the value, one at a time, also inside lists and `select()`. Quotes
+and comments are not part of them. Anchor the expression to match a whole one:
+
+```bash
+# Calls that pass testonly as True or 1
+skyquery --output=location 'attr(testonly, "^(True|1)$", calls("*", //...))'
+
+# Calls that name one dependency
+skyquery --output=location 'attr(deps, "^//third_party:guava$", calls("*", //...))'
+```
+
+A name is not replaced by its value: `deps = COMMON` matches `COMMON`, not the labels
+in it. The string `"True"` and the name `True` match alike, and an empty list matches
+nothing.
 
 The first argument of `filter` is a quoted Go regular expression. It matches any
 part of the name unless you anchor it. The name of a result is the function,
@@ -370,7 +387,7 @@ skyquery --workspace=/path/to/project 'defs(//...)'
 query    = term { ("+" | "-" | "^") term }
 term     = pattern | string | call | "(" query ")"
 call     = function "(" [ query { "," query } ] ")"
-function = "files" | "defs" | "loads" | "calls" | "hasarg"
+function = "files" | "defs" | "loads" | "calls" | "hasarg" | "attr"
          | "assigns" | "filter" | "loadedby" | "allloads"
 ```
 

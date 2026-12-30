@@ -192,25 +192,50 @@ func (e *Engine) evalHasArg(args []Expr) (*Result, error) {
 	if len(args) != 2 {
 		return nil, fmt.Errorf("hasarg() requires exactly 2 arguments, got %d", len(args))
 	}
-	name, err := e.getPattern(args[0])
+	return e.callsWithArg("hasarg", args[0], args[1], func(index.Arg) bool { return true })
+}
+
+// evalAttr evaluates attr(name, pattern, expr) - returns the calls that pass a
+// keyword argument with a string, number or name that matches the pattern.
+func (e *Engine) evalAttr(args []Expr) (*Result, error) {
+	if len(args) != 3 {
+		return nil, fmt.Errorf("attr() requires exactly 3 arguments, got %d", len(args))
+	}
+	pattern, err := e.getPattern(args[1])
 	if err != nil {
-		return nil, fmt.Errorf("hasarg(): %w", err)
+		return nil, fmt.Errorf("attr(): %w", err)
+	}
+	re, err := e.cachedRegexp(pattern)
+	if err != nil {
+		return nil, fmt.Errorf("attr(): invalid regex pattern: %w", err)
+	}
+	return e.callsWithArg("attr", args[0], args[2], func(arg index.Arg) bool {
+		return slices.ContainsFunc(arg.Values, re.MatchString)
+	})
+}
+
+// callsWithArg returns the calls in expr that pass a keyword argument of the given
+// name that match accepts. fn is the query function, for errors.
+func (e *Engine) callsWithArg(fn string, nameExpr, expr Expr, match func(index.Arg) bool) (*Result, error) {
+	name, err := e.getPattern(nameExpr)
+	if err != nil {
+		return nil, fmt.Errorf("%s(): %w", fn, err)
 	}
 	if name == "" {
-		return nil, fmt.Errorf("hasarg() needs the name of an argument")
+		return nil, fmt.Errorf("%s() needs the name of an argument", fn)
 	}
-	result, err := e.eval(args[1])
+	result, err := e.eval(expr)
 	if err != nil {
-		return nil, fmt.Errorf("hasarg(): %w", err)
+		return nil, fmt.Errorf("%s(): %w", fn, err)
 	}
 
 	var items []Item
 	for _, item := range result.Items {
 		call, ok := item.Data.(index.Call)
 		if !ok {
-			return nil, fmt.Errorf("hasarg() searches calls, but its query found results of type %s; use calls(...), such as hasarg(%s, calls(\"*\", //...))", item.Type, name)
+			return nil, fmt.Errorf("%s() searches calls, but its query found results of type %s; use calls(...), such as calls(\"*\", //...)", fn, item.Type)
 		}
-		if slices.ContainsFunc(call.Args, func(arg index.Arg) bool { return arg.Name == name }) {
+		if slices.ContainsFunc(call.Args, func(arg index.Arg) bool { return arg.Name == name && match(arg) }) {
 			items = append(items, item)
 		}
 	}

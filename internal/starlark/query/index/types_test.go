@@ -1,6 +1,7 @@
 package index
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -32,7 +33,7 @@ func TestFileTypes(t *testing.T) {
 			{
 				Function: "register_toolchains",
 				Args: []Arg{
-					{Name: "", Value: "//toolchains:all"},
+					{Name: "", Values: []string{"//toolchains:all"}},
 				},
 				File: "lib/utils.bzl",
 				Line: 5,
@@ -129,9 +130,9 @@ func TestCallType(t *testing.T) {
 	call := Call{
 		Function: "go_library",
 		Args: []Arg{
-			{Name: "name", Value: "mylib"},
-			{Name: "srcs", Value: "[main.go]"},
-			{Name: "", Value: "positional_arg"},
+			{Name: "name", Values: []string{"mylib"}},
+			{Name: "srcs", Values: []string{"main.go"}},
+			{Name: "", Values: []string{"positional_arg"}},
 		},
 		File: "BUILD.bazel",
 		Line: 5,
@@ -148,8 +149,8 @@ func TestCallType(t *testing.T) {
 	if call.Args[0].Name != "name" {
 		t.Errorf("Call.Args[0].Name = %q, want %q", call.Args[0].Name, "name")
 	}
-	if call.Args[0].Value != "mylib" {
-		t.Errorf("Call.Args[0].Value = %q, want %q", call.Args[0].Value, "mylib")
+	if !slices.Equal(call.Args[0].Values, []string{"mylib"}) {
+		t.Errorf("Call.Args[0].Values = %q, want %q", call.Args[0].Values, "mylib")
 	}
 
 	// Check positional argument
@@ -181,38 +182,5 @@ func TestAssignType(t *testing.T) {
 	}
 	if assign.Line != 7 {
 		t.Errorf("Assign.Line = %d, want %d", assign.Line, 7)
-	}
-}
-
-func TestArgType(t *testing.T) {
-	tests := []struct {
-		name      string
-		arg       Arg
-		wantName  string
-		wantValue string
-	}{
-		{
-			name:      "keyword argument",
-			arg:       Arg{Name: "deps", Value: "[:common]"},
-			wantName:  "deps",
-			wantValue: "[:common]",
-		},
-		{
-			name:      "positional argument",
-			arg:       Arg{Name: "", Value: "hello"},
-			wantName:  "",
-			wantValue: "hello",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if tt.arg.Name != tt.wantName {
-				t.Errorf("Arg.Name = %q, want %q", tt.arg.Name, tt.wantName)
-			}
-			if tt.arg.Value != tt.wantValue {
-				t.Errorf("Arg.Value = %q, want %q", tt.arg.Value, tt.wantValue)
-			}
-		})
 	}
 }

@@ -91,8 +91,10 @@ type Arg struct {
 	// Name is the argument name for keyword arguments, empty for positional arguments.
 	Name string
 
-	// Value is the string representation of the argument value.
-	Value string
+	// Values are the strings, numbers and names in the value, in source order,
+	// also those in lists, select() and other nested expressions. Strings have no
+	// quotes. Comments and the names of nested arguments are left out.
+	Values []string
 }
 
 // Assign represents a top-level assignment.
