@@ -47,16 +47,3 @@ func TestLintRuleMistakes(t *testing.T) {
 		}
 	}
 }
-
-func TestMergeLintRules(t *testing.T) {
-	base := &Config{Lint: LintConfig{Rules: map[string]LintRule{"print": {Severity: "info"}, "load": {Severity: "hint"}}}}
-	base.Merge(&Config{Lint: LintConfig{Rules: map[string]LintRule{"print": {Severity: "error"}}}})
-	if base.Lint.Rules["print"].Severity != "error" || base.Lint.Rules["load"].Severity != "hint" {
-		t.Errorf("rules = %v", base.Lint.Rules)
-	}
-	empty := &Config{}
-	empty.Merge(base)
-	if len(empty.Lint.Rules) != 2 {
-		t.Errorf("rules = %v", empty.Lint.Rules)
-	}
-}

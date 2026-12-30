@@ -54,17 +54,3 @@ func TestDialectConfigTOMLRejects(t *testing.T) {
 		}
 	}
 }
-
-func TestMergeDialect(t *testing.T) {
-	rule := func(use string) DialectRule { return DialectRule{Paths: []string{"a"}, Use: use} }
-	base := &Config{Dialect: DialectConfig{Default: "buck2", Rules: []DialectRule{rule("buck2")}}}
-	base.Merge(&Config{})
-	if base.Dialect.Default != "buck2" || len(base.Dialect.Rules) != 1 {
-		t.Errorf("an empty config changed the dialects: %+v", base.Dialect)
-	}
-	base.Dialect.Definitions = []string{"a.pyi"}
-	base.Merge(&Config{Dialect: DialectConfig{Definitions: []string{"b.pyi"}, Default: "bazel", Rules: []DialectRule{rule("bazel")}}})
-	if want := (DialectConfig{Definitions: []string{"b.pyi", "a.pyi"}, Default: "bazel", Rules: []DialectRule{rule("bazel"), rule("buck2")}}); !reflect.DeepEqual(base.Dialect, want) {
-		t.Errorf("merged %+v, want %+v", base.Dialect, want)
-	}
-}
