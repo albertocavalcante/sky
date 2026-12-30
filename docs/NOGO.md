@@ -18,8 +18,8 @@ executes automatically during Bazel builds.
   - `unusedwrite`
   - `bodyclose`
   - `errcheck`
-- Analyzer dependencies live in `tools/nogo/go.mod` (isolated via `go_deps` in
-  `MODULE.bazel`) so they do not pollute the root `go.mod`.
+- Analyzer dependencies are declared via `go_deps.module` in `MODULE.bazel`
+  so they stay out of the root `go.mod`.
 - Nogo runs for all Go targets in this repository by default.
   The curated list is documented in `docs/NOGO_ANALYZERS.md`.
 

@@ -1,7 +1,4 @@
-# gazelle:ignore
 load("@rules_go//go:def.bzl", "nogo")
-
-exports_files(["go.mod"])
 
 nogo(
     name = "sky_nogo",

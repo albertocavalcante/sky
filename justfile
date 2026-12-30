@@ -103,9 +103,8 @@ gazelle:
 # Tidy go modules, and format their go.mod files if gomodfmt is installed
 tidy:
     go mod tidy
-    cd tools/nogo && go mod tidy
     cd tools/testsum && go mod tidy
-    @if command -v gomodfmt >/dev/null; then gomodfmt -w go.mod tools/nogo/go.mod tools/testsum/go.mod; fi
+    @if command -v gomodfmt >/dev/null; then gomodfmt -w go.mod tools/testsum/go.mod; fi
 
 # Check formatting, lint and run the tests, without reformatting anything
 check: format-check lint-sh lint test

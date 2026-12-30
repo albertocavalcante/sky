@@ -43,6 +43,49 @@ go_sdk.nogo(nogo = "//tools/nogo:sky_nogo")
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.from_file(go_mod = "//:go.mod")
 
+# Bazel-only nogo analyzer deps kept out of root go.mod. Declared on the main
+# go_deps extension (not isolated) so rules_go's nogo shares one canonical
+# @org_golang_x_tools repo with vet analyzers.
+go_deps.module(
+    path = "github.com/kisielk/errcheck",
+    sum = "h1:9xt1zI9EBfcYBvdU1nVrzMzzUPUtPKs9bVSIM3TAb3M=",
+    version = "v1.9.0",
+)
+go_deps.module(
+    path = "github.com/timakin/bodyclose",
+    sum = "h1:9LPGD+jzxMlnk5r6+hJnar67cgpDIz/iyD+rfl5r2Vk=",
+    version = "v0.0.0-20241222091800-1db5c5ca4d67",
+)
+go_deps.module(
+    path = "golang.org/x/tools",
+    sum = "h1:c2ifzfcuY7L90lZ2aKd8S4K2NpASF08SZx9ZuJkHmSU=",
+    version = "v0.50.0",
+)
+go_deps.module(
+    indirect = True,
+    path = "github.com/gostaticanalysis/analysisutil",
+    sum = "h1:ZMCjoue3DtDWQ5WyU16YbjbQEQ3VuzwxALrpYd+HeKk=",
+    version = "v0.7.1",
+)
+go_deps.module(
+    indirect = True,
+    path = "github.com/gostaticanalysis/comment",
+    sum = "h1:hlnx5+S2fY9Zo9ePo4AhgYsYHbM2+eAv8m/s1JiCd6Q=",
+    version = "v1.4.2",
+)
+go_deps.module(
+    indirect = True,
+    path = "golang.org/x/mod",
+    sum = "h1:qJmnOUb4YB+FsEuM3HcWucdZASCPGhsX6uljO6pog0c=",
+    version = "v0.41.0",
+)
+go_deps.module(
+    indirect = True,
+    path = "golang.org/x/sync",
+    sum = "h1:KameEIfc1IkluZyXWLn39Wd4tURc6GbCiISGiZm2bQk=",
+    version = "v0.23.0",
+)
+
 # keep sorted
 use_repo(
     go_deps,
@@ -61,15 +104,18 @@ use_repo(
     "com_github_gofrs_flock",
     "com_github_google_go_cmp",
     "com_github_google_go_dap",
+    "com_github_kisielk_errcheck",
     "com_github_pmezard_go_difflib",
     "com_github_rivo_uniseg",
     "com_github_rogpeppe_go_internal",
     "com_github_tetratelabs_wazero",
+    "com_github_timakin_bodyclose",
     "com_github_yuin_goldmark",
     "net_starlark_go",
     "org_golang_google_protobuf",
     "org_golang_x_sys",
     "org_golang_x_term",
+    "org_golang_x_tools",
 )
 
 # Test files of starlark-go for //internal/gocompat. Not for modules that use sky.
@@ -79,12 +125,3 @@ use_repo(gocompat_testdata, "starlark_go_testdata")
 keep_sorted_deps = use_extension("@gazelle//:extensions.bzl", "go_deps", isolate = True)
 keep_sorted_deps.from_file(go_mod = "@aspect_rules_lint//lint/keep-sorted:go.mod")
 use_repo(keep_sorted_deps, "com_github_google_keep_sorted")
-
-nogo_deps = use_extension("@gazelle//:extensions.bzl", "go_deps", isolate = True)
-nogo_deps.from_file(go_mod = "//tools/nogo:go.mod")
-use_repo(
-    nogo_deps,
-    "com_github_kisielk_errcheck",
-    "com_github_timakin_bodyclose",
-    "org_golang_x_tools",
-)
