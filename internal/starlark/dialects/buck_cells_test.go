@@ -195,3 +195,64 @@ func TestBuckContinuedHeader(t *testing.T) {
 		t.Fatal("continued header exposed external cell")
 	}
 }
+
+func BenchmarkBazelTargetFiles(b *testing.B) {
+	root := b.TempDir()
+	pkg := filepath.Join(root, "a", "b", "c")
+	if err := os.MkdirAll(pkg, 0o755); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "MODULE.bazel"), []byte(`module(name = "demo")`), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "BUILD.bazel"), []byte(`cc_library(name = "lib", srcs = ["lib.cc"])`), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "lib.cc"), []byte("// src"), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	from := filepath.Join(pkg, "BUILD.bazel")
+	b.Run("source_file", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			paths, _, _ := bazelTargetFiles(root, from, "//a/b/c:lib.cc")
+			if len(paths) == 0 {
+				b.Fatal("expected source path")
+			}
+		}
+	})
+	b.Run("rule_target", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			paths, _, _ := bazelTargetFiles(root, from, "//a/b/c:lib")
+			if len(paths) == 0 {
+				b.Fatal("expected build file path")
+			}
+		}
+	})
+}
+
+func BenchmarkBuckTargetFiles(b *testing.B) {
+	root := b.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "app", "pkg"), 0o755); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".buckconfig"), []byte("[cells]\nroot = .\napp = app\n"), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "app", ".buckconfig"), []byte("[buildfile]\nname = BUCK\n"), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	from := filepath.Join(root, "app", "pkg", "BUCK")
+	p := NewProvider().(provider)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		paths, _, _ := p.TargetFiles("buck2", root, from, "app//pkg:lib")
+		if len(paths) == 0 {
+			b.Fatal("expected build file path")
+		}
+	}
+}

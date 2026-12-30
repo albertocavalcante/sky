@@ -2,7 +2,10 @@ package loader
 
 import (
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/protobuf/proto"
@@ -1293,4 +1296,78 @@ func findGlobal(globals []builtins.Field, name string) *builtins.Field {
 		}
 	}
 	return nil
+}
+
+type countingFS struct {
+	inner fsReader
+	reads atomic.Int32
+	delay time.Duration
+}
+
+func (c *countingFS) ReadFile(name string) ([]byte, error) {
+	c.reads.Add(1)
+	if c.delay > 0 {
+		time.Sleep(c.delay)
+	}
+	return c.inner.ReadFile(name)
+}
+
+func TestProtoProvider_ConcurrentColdFillSingleParse(t *testing.T) {
+	provider := NewProtoProvider()
+	counting := &countingFS{inner: provider.dataFS, delay: 2 * time.Millisecond}
+	provider.dataFS = counting
+
+	const workers = 16
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			got, err := provider.Builtins("bazel", filekind.KindBUILD)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if len(got.Functions) == 0 {
+				errs <- errors.New("empty functions")
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent Builtins failed: %v", err)
+	}
+	if got := counting.reads.Load(); got != 1 {
+		t.Fatalf("cold fill read embedded data %d times, want 1", got)
+	}
+}
+
+func BenchmarkProtoLoader_EmbeddedCachedLoad(b *testing.B) {
+	for _, tc := range []struct {
+		name string
+		kind filekind.Kind
+	}{
+		{"BUILD", filekind.KindBUILD},
+		{"bzl", filekind.KindBzl},
+		{"MODULE", filekind.KindMODULE},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			provider := NewProtoProvider()
+			if _, err := provider.Builtins("bazel", tc.kind); err != nil {
+				b.Fatalf("warm load failed: %v", err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				if _, err := provider.Builtins("bazel", tc.kind); err != nil {
+					b.Fatalf("Builtins failed: %v", err)
+				}
+			}
+		})
+	}
 }

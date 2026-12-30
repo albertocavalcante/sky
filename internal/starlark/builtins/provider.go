@@ -119,6 +119,7 @@ func (b Builtins) Clone() Builtins {
 type Provider interface {
 	// Builtins returns builtin definitions for a dialect and file kind.
 	// Returns an error if the dialect or file kind is not supported.
+	// Callers treat the returned Builtins and its slices as read-only.
 	Builtins(dialect string, kind filekind.Kind) (Builtins, error)
 
 	// SupportedDialects returns the dialects this provider knows about.
@@ -164,19 +165,40 @@ func NewChainProvider(providers ...Provider) *ChainProvider {
 // Builtins merges builtins from all providers.
 func (c *ChainProvider) Builtins(dialect string, kind filekind.Kind) (Builtins, error) {
 	var result Builtins
-	var failures []error
-	succeeded := false
+	var firstErr error
+	var extraErrs []error
+	matches := 0
 	for _, p := range c.providers {
 		b, err := p.Builtins(dialect, kind)
 		if err != nil {
-			failures = append(failures, err)
+			if firstErr == nil {
+				firstErr = err
+			} else {
+				extraErrs = append(extraErrs, err)
+			}
 			continue
 		}
-		succeeded = true
-		result.Merge(b)
+		switch matches {
+		case 0:
+			result = b
+		case 1:
+			// Clip before merging so appending never mutates the first provider's slices.
+			result = Builtins{
+				Functions: slices.Clip(result.Functions),
+				Types:     slices.Clip(result.Types),
+				Globals:   slices.Clip(result.Globals),
+			}
+			result.Merge(b)
+		default:
+			result.Merge(b)
+		}
+		matches++
 	}
-	if !succeeded && len(failures) > 0 {
-		return Builtins{}, errors.Join(failures...)
+	if matches == 0 && firstErr != nil {
+		if len(extraErrs) == 0 {
+			return Builtins{}, firstErr
+		}
+		return Builtins{}, errors.Join(append([]error{firstErr}, extraErrs...)...)
 	}
 	return result, nil
 }

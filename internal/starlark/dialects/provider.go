@@ -3,8 +3,14 @@ package dialects
 
 import (
 	"errors"
+	"io/fs"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins/loader"
@@ -14,61 +20,147 @@ import (
 
 // NewProvider combines dialect metadata and core documentation.
 func NewProvider() builtins.Provider {
-	return provider{ChainProvider: builtins.NewChainProvider(loader.NewProtoProvider(), loader.NewJSONProvider())}
+	return provider{
+		ChainProvider: builtins.NewChainProvider(loader.NewProtoProvider(), loader.NewJSONProvider()),
+		cache:         newProviderCache(),
+	}
+}
+
+type builtinsKey struct {
+	dialect string
+	kind    filekind.Kind
+	pin     string
+}
+
+type pinCacheEntry struct {
+	pin   bazelPin
+	mtime time.Time
+	size  int64
+	mode  fs.FileMode
+	safe  bool
+}
+
+type providerCache struct {
+	builtinsFast atomic.Pointer[map[builtinsKey]builtins.Builtins]
+	modulesFast  atomic.Pointer[map[string][]builtins.TypeDef]
+
+	mu       sync.Mutex
+	builtins map[builtinsKey]builtins.Builtins
+	modules  map[string][]builtins.TypeDef
+
+	hoverOnce  sync.Once
+	hoverTable map[string]builtins.Builtins
+
+	pinMu sync.RWMutex
+	pins  map[string]pinCacheEntry
+}
+
+func newProviderCache() *providerCache {
+	return &providerCache{
+		builtins: make(map[builtinsKey]builtins.Builtins),
+		modules:  make(map[string][]builtins.TypeDef),
+		pins:     make(map[string]pinCacheEntry),
+	}
 }
 
 type provider struct {
 	*builtins.ChainProvider
-	root string
+	cache   *providerCache
+	root    string
+	pinPath string
 }
 
-// ForProject returns a copy. Only the embedded data cache is shared.
+// ForProject returns a copy. Only the embedded data and derived caches are shared.
 func (p provider) ForProject(root string) builtins.Provider {
 	p.root = root
+	if root != "" {
+		p.pinPath = filepath.Join(root, ".bazelversion")
+	} else {
+		p.pinPath = ""
+	}
 	return p
 }
 
 // Builtins returns the names a file of the given kind can use.
+// Callers treat the returned Builtins and its slices as read-only.
 func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtins, error) {
-	if strings.EqualFold(dialect, "bazel") && kind == filekind.KindScl {
+	d := strings.ToLower(dialect)
+	var pin bazelPin
+	if d == "bazel" && kind == filekind.KindMODULE {
+		pin = p.bazelPin()
+	}
+	if p.cache == nil {
+		return p.computeBuiltins(d, kind, pin)
+	}
+	key := builtinsKey{dialect: d, kind: kind, pin: pin.version}
+	if m := p.cache.builtinsFast.Load(); m != nil {
+		if cached, ok := (*m)[key]; ok {
+			return cached, nil
+		}
+	}
+	p.cache.mu.Lock()
+	defer p.cache.mu.Unlock()
+	if cached, ok := p.cache.builtins[key]; ok {
+		return cached, nil
+	}
+	result, err := p.computeBuiltins(d, kind, pin)
+	if err != nil {
+		return builtins.Builtins{}, err
+	}
+	result = clipBuiltins(result)
+	p.cache.builtins[key] = result
+	next := make(map[builtinsKey]builtins.Builtins, len(p.cache.builtins))
+	maps.Copy(next, p.cache.builtins)
+	p.cache.builtinsFast.Store(&next)
+	return result, nil
+}
+
+func (p provider) computeBuiltins(dialect string, kind filekind.Kind, pin bazelPin) (builtins.Builtins, error) {
+	if dialect == "bazel" && kind == filekind.KindScl {
 		// Reuse Bazel's documented signatures, but do not expose .bzl-only
 		// globals to editor features in an .scl file.
 		source, _ := p.ChainProvider.Builtins("bazel", filekind.KindBzl)
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
 		result, _ := p.bazelCore()
+		functions := make([]builtins.Signature, len(result.Functions), len(result.Functions)+len(env.Names))
+		copy(functions, result.Functions)
 		for _, name := range env.Names {
 			found := false
 			for _, fn := range source.Functions {
 				if fn.Name == name {
-					result.Functions = append(result.Functions, fn)
+					functions = append(functions, fn)
 					found = true
 					break
 				}
 			}
 			if !found {
-				result.Functions = append(result.Functions, builtins.Signature{Name: name})
+				functions = append(functions, builtins.Signature{Name: name})
 			}
 		}
+		result.Functions = functions
 		return result, nil
 	}
-	if strings.EqualFold(dialect, "bazel") && (kind == filekind.KindREPO || kind == filekind.KindVENDOR) {
+	if dialect == "bazel" && (kind == filekind.KindREPO || kind == filekind.KindVENDOR) {
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
 		result, err := p.bazelCore()
 		// The core types repeat dict and list, and string is not a global.
 		result.Types = nil
+		functions := make([]builtins.Signature, len(result.Functions), len(result.Functions)+len(env.Names))
+		copy(functions, result.Functions)
 		for _, name := range env.Names {
-			result.Functions = append(result.Functions, builtins.Signature{Name: name})
+			functions = append(functions, builtins.Signature{Name: name})
 		}
+		result.Functions = functions
 		return result, err
 	}
-	if strings.EqualFold(dialect, "bazel") && bazelCoreKinds[kind] {
-		return p.withCore(kind)
+	if dialect == "bazel" && bazelCoreKinds[kind] {
+		return p.withCore(kind, pin)
 	}
 	if p.UsesNativeCatalog(dialect, kind) {
 		return p.buck2Core()
 	}
 	// The classifier gives Please's .plz files the generic dialect.
-	if strings.EqualFold(dialect, "starlark") && kind == filekind.KindBUILD {
+	if dialect == "starlark" && kind == filekind.KindBUILD {
 		return p.pleaseCore()
 	}
 	return p.ChainProvider.Builtins(dialect, kind)
@@ -80,14 +172,17 @@ func (p provider) bazelCore() (builtins.Builtins, error) {
 	if err != nil {
 		return builtins.Builtins{}, err
 	}
-	var functions []builtins.Signature
+	functions := make([]builtins.Signature, 0, len(bazelGlobalFunctions))
 	for _, fn := range core.Functions {
 		if bazelGlobalFunctions[fn.Name] {
 			functions = append(functions, adaptBazelCore(fn))
 		}
 	}
-	core.Functions = functions
-	return core, nil
+	return builtins.Builtins{
+		Functions: functions,
+		Types:     core.Types,
+		Globals:   core.Globals,
+	}, nil
 }
 
 // bazelCoreKinds are the Bazel files whose core builtins are layered under
@@ -104,8 +199,8 @@ var bazelCoreKinds = map[filekind.Kind]bool{
 // builtins. Earlier sources win, so documented host signatures are kept.
 // Missing generated host data is tolerated because the other layers still
 // describe the file; any other load failure is reported.
-func (p provider) withCore(kind filekind.Kind) (builtins.Builtins, error) {
-	result, err := p.ChainProvider.Builtins("bazel", kind)
+func (p provider) withCore(kind filekind.Kind, pin bazelPin) (builtins.Builtins, error) {
+	base, err := p.ChainProvider.Builtins("bazel", kind)
 	if err != nil && !errors.Is(err, loader.ErrEmptyData) {
 		return builtins.Builtins{}, err
 	}
@@ -113,58 +208,76 @@ func (p provider) withCore(kind filekind.Kind) (builtins.Builtins, error) {
 	if err != nil {
 		return builtins.Builtins{}, err
 	}
-	known := map[string]bool{}
-	note := func(b builtins.Builtins) {
-		for _, f := range b.Functions {
-			known[f.Name] = true
-		}
-		for _, t := range b.Types {
-			known[t.Name] = true
-		}
-		for _, g := range b.Globals {
-			known[g.Name] = true
-		}
+	known := make(map[string]bool, len(base.Functions)+len(base.Types)+len(base.Globals)+len(bundledModules)+2)
+	for _, f := range base.Functions {
+		known[f.Name] = true
 	}
-	note(result)
+	for _, t := range base.Types {
+		known[t.Name] = true
+	}
+	for _, g := range base.Globals {
+		known[g.Name] = true
+	}
+
+	// Copy top-level slices so we never mutate the underlying provider's cache.
+	functions := make([]builtins.Signature, len(base.Functions), len(base.Functions)+len(core.Functions))
+	copy(functions, base.Functions)
+
+	types := base.Types
 	// The proto stores attr's methods on a type. Offer it once, as a
 	// module, so completion never inserts a constructor call for attr.
 	if kind == filekind.KindBzl {
-		result.Types = slices.DeleteFunc(result.Types, func(t builtins.TypeDef) bool { return t.Name == "attr" })
+		filtered := make([]builtins.TypeDef, 0, len(base.Types))
+		for _, t := range base.Types {
+			if t.Name != "attr" {
+				filtered = append(filtered, t)
+			}
+		}
+		types = filtered
 	}
+
 	// Modules are offered separately, see Modules.
 	for _, m := range bundledModules {
 		known[m.Name] = true
 	}
 	// These exist, but new code should not use them: do not offer them.
 	known["proto_common_do_not_use"], known["py_internal"] = true, true
+
 	env, _ := (predeclared.Provider{}).Environment("bazel", kind)
+	globals := make([]builtins.Field, len(base.Globals), len(base.Globals)+len(env.Names)+len(core.Globals))
+	copy(globals, base.Globals)
 	for _, name := range env.Names {
 		if !known[name] {
 			known[name] = true
-			result.Globals = append(result.Globals, builtins.Field{Name: name})
+			globals = append(globals, builtins.Field{Name: name})
 		}
 	}
 	for _, fn := range core.Functions {
 		if !known[fn.Name] {
-			result.Functions = append(result.Functions, fn)
+			functions = append(functions, fn)
 		}
 	}
 	for _, g := range core.Globals {
 		if !known[g.Name] {
-			result.Globals = append(result.Globals, g)
+			globals = append(globals, g)
 		}
+	}
+	result := builtins.Builtins{
+		Functions: functions,
+		Types:     types,
+		Globals:   globals,
 	}
 	// Apply release differences last so the predeclared names above cannot
 	// restore a function that the project pin excludes.
 	if kind == filekind.KindMODULE {
-		p.bazelPin().adjustModule(&result)
+		pin.adjustModule(&result)
 	}
 	return result, nil
 }
 
 func (p provider) HoverFallback(dialect string, _ filekind.Kind, name string) builtins.Builtins {
 	if strings.EqualFold(dialect, "bazel") {
-		return bazelCoreHover(p, name)
+		return p.bazelCoreHover(name)
 	}
 	return builtins.Builtins{}
 }
@@ -177,7 +290,7 @@ func (provider) UsesNativeCatalog(dialect string, kind filekind.Kind) bool {
 func (provider) DynamicExporter() string { return "load_symbols" }
 
 func (p provider) NativeCatalog() (string, []builtins.Signature) {
-	core, err := p.buck2Core()
+	core, err := p.Builtins("buck2", filekind.KindBUCK)
 	if err != nil {
 		return "", nil
 	}
@@ -192,7 +305,7 @@ func (p provider) buck2Core() (builtins.Builtins, error) {
 	if err != nil {
 		return builtins.Builtins{}, err
 	}
-	result := builtins.Builtins{Globals: core.Globals}
+	functions := make([]builtins.Signature, 0, len(core.Functions))
 	for _, fn := range core.Functions {
 		switch fn.Name {
 		case "fail":
@@ -202,9 +315,9 @@ func (p provider) buck2Core() (builtins.Builtins, error) {
 		case "sorted":
 			fn = adaptBazelCore(fn) // reverse is keyword-only here too
 		}
-		result.Functions = append(result.Functions, fn)
+		functions = append(functions, fn)
 	}
-	return result, nil
+	return builtins.Builtins{Functions: functions, Globals: core.Globals}, nil
 }
 
 // pleaseBuiltins are the core functions Please predeclares, with the
@@ -245,21 +358,23 @@ func (p provider) pleaseCore() (builtins.Builtins, error) {
 	if err != nil {
 		return builtins.Builtins{}, err
 	}
-	result := builtins.Builtins{Globals: core.Globals}
+	functions := make([]builtins.Signature, 0, len(pleaseBuiltins))
 	for _, fn := range core.Functions {
 		if params, ok := pleaseBuiltins[fn.Name]; ok {
 			fn.Params = slices.Clone(params)
 			if doc, ok := pleaseDocs[fn.Name]; ok {
 				fn.Doc = doc
 			}
-			result.Functions = append(result.Functions, fn)
+			functions = append(functions, fn)
 		}
 	}
 	// Calling either fails; they exist to be named, as in isinstance(x, list).
+	globals := make([]builtins.Field, len(core.Globals), len(core.Globals)+2)
+	copy(globals, core.Globals)
 	for _, name := range []string{"dict", "list"} {
-		result.Globals = append(result.Globals, builtins.Field{Name: name, Doc: "Type name for isinstance(). Please cannot call it."})
+		globals = append(globals, builtins.Field{Name: name, Doc: "Type name for isinstance(). Please cannot call it."})
 	}
-	return result, nil
+	return builtins.Builtins{Functions: functions, Globals: globals}, nil
 }
 
 func (provider) SemanticRules(dialect string, kind filekind.Kind) builtins.SemanticRules {
@@ -274,21 +389,67 @@ func (provider) SemanticRules(dialect string, kind filekind.Kind) builtins.Seman
 }
 
 // Modules adds Bazel's attr namespace only in .bzl files.
+// Callers treat the returned slice and its contents as read-only.
 func (p provider) Modules(dialect string, kind filekind.Kind) []builtins.TypeDef {
 	if strings.EqualFold(dialect, "bazel") && kind == filekind.KindScl {
 		return nil
 	}
-	modules := (builtins.Builtins{Types: bundledModules}).Clone().Types
-	if strings.EqualFold(dialect, "bazel") && kind == filekind.KindBzl {
-		source, _ := p.ChainProvider.Builtins("bazel", kind)
-		for _, t := range source.Types {
-			if t.Name == "attr" {
-				p.bazelPin().adjustAttr(&t)
-				modules = append(modules, t)
-			}
+	if !strings.EqualFold(dialect, "bazel") || kind != filekind.KindBzl {
+		return bundledModules
+	}
+	pin := p.bazelPin()
+	if p.cache == nil {
+		return p.computeBazelBzlModules(pin)
+	}
+	if m := p.cache.modulesFast.Load(); m != nil {
+		if cached, ok := (*m)[pin.version]; ok {
+			return cached
 		}
 	}
+	p.cache.mu.Lock()
+	defer p.cache.mu.Unlock()
+	if cached, ok := p.cache.modules[pin.version]; ok {
+		return cached
+	}
+	modules := p.computeBazelBzlModules(pin)
+	p.cache.modules[pin.version] = modules
+	next := make(map[string][]builtins.TypeDef, len(p.cache.modules))
+	maps.Copy(next, p.cache.modules)
+	p.cache.modulesFast.Store(&next)
 	return modules
+}
+
+func (p provider) computeBazelBzlModules(pin bazelPin) []builtins.TypeDef {
+	modules := make([]builtins.TypeDef, len(bundledModules), len(bundledModules)+1)
+	copy(modules, bundledModules)
+	source, _ := p.ChainProvider.Builtins("bazel", filekind.KindBzl)
+	for _, t := range source.Types {
+		if t.Name == "attr" {
+			t.Methods = slices.Clone(t.Methods)
+			pin.adjustAttr(&t)
+			t.Methods = slices.Clip(t.Methods)
+			t.Fields = slices.Clip(t.Fields)
+			modules = append(modules, t)
+		}
+	}
+	return slices.Clip(modules)
+}
+
+func clipBuiltins(b builtins.Builtins) builtins.Builtins {
+	b.Functions = slices.Clip(b.Functions)
+	for i := range b.Functions {
+		b.Functions[i].Params = slices.Clip(b.Functions[i].Params)
+	}
+	b.Types = slices.Clip(b.Types)
+	for i := range b.Types {
+		b.Types[i].Fields = slices.Clip(b.Types[i].Fields)
+		b.Types[i].Methods = slices.Clip(b.Types[i].Methods)
+		for j := range b.Types[i].Methods {
+			b.Types[i].Methods[j].Params = slices.Clip(b.Types[i].Methods[j].Params)
+		}
+	}
+	b.Globals = slices.Clip(b.Globals)
+	return b
 }
 
 var bundledModules = []builtins.TypeDef{

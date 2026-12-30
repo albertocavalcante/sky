@@ -479,21 +479,26 @@ func TestIssue215CacheIsolationAndNormalization(t *testing.T) {
 			if len(first.Functions) == 0 {
 				t.Fatal("missing functions")
 			}
+			if cap(first.Functions) != len(first.Functions) {
+				t.Errorf("cached Functions slice not clipped: len=%d cap=%d", len(first.Functions), cap(first.Functions))
+			}
+			// Callers needing mutation use Clone(); cached slices stay isolated.
 			original := first.Functions[0].Name
-			first.Functions[0].Name = "changed"
+			cloned := first.Clone()
+			cloned.Functions[0].Name = "changed"
 			second, err := provider.Builtins(dialect, kind)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if second.Functions[0].Name != original {
-				t.Error("cached result shared with caller")
+				t.Error("clone mutation leaked into cached result")
 			}
 			third, err := provider.Builtins(strings.ToUpper(dialect), kind)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if third.Functions[0].Name != original {
-				t.Error("cached result shared with caller")
+				t.Error("case-normalized lookup did not match cached result")
 			}
 		})
 	}

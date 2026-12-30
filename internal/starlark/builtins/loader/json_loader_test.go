@@ -2,7 +2,10 @@ package loader
 
 import (
 	"encoding/json"
+	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"go.starlark.net/starlark"
@@ -887,5 +890,54 @@ func TestCoreMetadataCoversUniverse(t *testing.T) {
 	}
 	for name := range names {
 		t.Errorf("metadata for %s is not in the core universe", name)
+	}
+}
+
+func TestJSONProvider_ConcurrentColdFillSingleParse(t *testing.T) {
+	provider := NewJSONProvider()
+	counting := &countingFS{inner: provider.dataFS, delay: 2 * time.Millisecond}
+	provider.dataFS = counting
+
+	const workers = 16
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			got, err := provider.Builtins("starlark", filekind.KindStarlark)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if len(got.Functions) == 0 {
+				errs <- errors.New("empty functions")
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent Builtins failed: %v", err)
+	}
+	if got := counting.reads.Load(); got != 1 {
+		t.Fatalf("cold fill read embedded data %d times, want 1", got)
+	}
+}
+
+func BenchmarkJSONLoader_EmbeddedCachedLoad(b *testing.B) {
+	provider := NewJSONProvider()
+	if _, err := provider.Builtins("starlark", filekind.KindStarlark); err != nil {
+		b.Fatalf("warm load failed: %v", err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if _, err := provider.Builtins("starlark", filekind.KindStarlark); err != nil {
+			b.Fatalf("Builtins failed: %v", err)
+		}
 	}
 }

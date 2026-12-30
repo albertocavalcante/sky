@@ -1,9 +1,13 @@
 package dialects
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -280,4 +284,254 @@ func TestBazelSignaturesMatchDocumentation(t *testing.T) {
 			t.Error("hash adaptation leaked into plain Starlark")
 		}
 	}
+}
+
+func TestDialects_BazelPinLiveEditsAndIsolation(t *testing.T) {
+	root := t.TempDir()
+	pinFile := filepath.Join(root, ".bazelversion")
+	if err := os.WriteFile(pinFile, []byte("8.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-10 * time.Second)
+	if err := os.Chtimes(pinFile, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	base := NewProvider()
+	pinned := base.(builtins.ProjectProvider).ForProject(root).(provider)
+
+	// Steady-state file populates a safe stat-validated cache entry.
+	if got := pinned.bazelPin(); got.version != "8.0.0" {
+		t.Fatalf("steady pin = %q, want 8.0.0", got.version)
+	}
+	pinned.cache.pinMu.RLock()
+	entry, ok := pinned.cache.pins[pinFile]
+	pinned.cache.pinMu.RUnlock()
+	if !ok || !entry.safe || entry.pin.version != "8.0.0" {
+		t.Fatalf("expected safe cache entry for steady pin, got %+v, ok=%v", entry, ok)
+	}
+
+	// Pinned 8.0.0 rejects repo_name=None, but unpinned and 9.0.0 must stay isolated.
+	mod80, err := pinned.Builtins("bazel", filekind.KindMODULE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modUnpinned, err := base.Builtins("bazel", filekind.KindMODULE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoNameType := func(b builtins.Builtins) string {
+		for _, fn := range b.Functions {
+			if fn.Name == "bazel_dep" {
+				for _, p := range fn.Params {
+					if p.Name == "repo_name" {
+						return p.Type
+					}
+				}
+			}
+		}
+		return ""
+	}
+	if got := repoNameType(mod80); got != "string" {
+		t.Errorf("8.0.0 bazel_dep.repo_name = %q, want string", got)
+	}
+	if got := repoNameType(modUnpinned); got != "string | None" {
+		t.Errorf("unpinned bazel_dep.repo_name = %q, want string | None", got)
+	}
+
+	// Rapid same-size live edits must be observed immediately.
+	for _, want := range []string{"8.2.0", "8.0.0", "9.0.0", "8.6.0"} {
+		if err := os.WriteFile(pinFile, []byte(want+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := pinned.bazelPin().version; got != want {
+			t.Fatalf("after live edit to %s, bazelPin() = %q", want, got)
+		}
+	}
+
+	// Removing the file must immediately revert to unpinned.
+	if err := os.Remove(pinFile); err != nil {
+		t.Fatal(err)
+	}
+	if got := pinned.bazelPin().version; got != "" {
+		t.Fatalf("after remove, bazelPin() = %q, want empty", got)
+	}
+}
+
+func TestDialects_ConcurrentAccess(t *testing.T) {
+	root := t.TempDir()
+	pinFile := filepath.Join(root, ".bazelversion")
+	if err := os.WriteFile(pinFile, []byte("8.6.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-10 * time.Second)
+	if err := os.Chtimes(pinFile, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	base := NewProvider()
+	pinned := base.(builtins.ProjectProvider).ForProject(root)
+	hover := base.(builtins.HoverFallback)
+
+	const workers = 12
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			<-start
+			for range 20 {
+				if _, err := base.Builtins("bazel", bazelKinds[id%len(bazelKinds)]); err != nil {
+					t.Errorf("base.Builtins failed: %v", err)
+					return
+				}
+				if _, err := pinned.Builtins("bazel", filekind.KindMODULE); err != nil {
+					t.Errorf("pinned.Builtins failed: %v", err)
+					return
+				}
+				_ = pinned.(builtins.ModuleProvider).Modules("bazel", filekind.KindBzl)
+				_ = base.(builtins.ModuleProvider).Modules("buck2", filekind.KindBUCK)
+				_ = hover.HoverFallback("bazel", filekind.KindBzl, "len")
+				_ = hover.HoverFallback("bazel", filekind.KindBzl, "missing")
+			}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+}
+
+func BenchmarkDialects_Builtins(b *testing.B) {
+	root := b.TempDir()
+	pinFile := filepath.Join(root, ".bazelversion")
+	if err := os.WriteFile(pinFile, []byte("8.0.0\n"), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	old := time.Now().Add(-10 * time.Second)
+	if err := os.Chtimes(pinFile, old, old); err != nil {
+		b.Fatal(err)
+	}
+
+	base := NewProvider()
+	pinned := base.(builtins.ProjectProvider).ForProject(root)
+
+	cases := []struct {
+		name    string
+		p       builtins.Provider
+		dialect string
+		kind    filekind.Kind
+	}{
+		{"bazel/BUILD", base, "bazel", filekind.KindBUILD},
+		{"bazel/bzl", base, "bazel", filekind.KindBzl},
+		{"bazel/MODULE", base, "bazel", filekind.KindMODULE},
+		{"bazel/MODULE_pinned", pinned, "bazel", filekind.KindMODULE},
+		{"bazel/scl", base, "bazel", filekind.KindScl},
+		{"buck2/BUCK", base, "buck2", filekind.KindBUCK},
+		{"starlark/BUILD", base, "starlark", filekind.KindBUILD},
+		{"starlark/starlark", base, "starlark", filekind.KindStarlark},
+	}
+	for _, tc := range cases {
+		b.Run(tc.name, func(b *testing.B) {
+			if _, err := tc.p.Builtins(tc.dialect, tc.kind); err != nil {
+				b.Fatalf("warm load failed: %v", err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				if _, err := tc.p.Builtins(tc.dialect, tc.kind); err != nil {
+					b.Fatalf("Builtins failed: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkDialects_Modules(b *testing.B) {
+	root := b.TempDir()
+	pinFile := filepath.Join(root, ".bazelversion")
+	if err := os.WriteFile(pinFile, []byte("8.6.0\n"), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	old := time.Now().Add(-10 * time.Second)
+	if err := os.Chtimes(pinFile, old, old); err != nil {
+		b.Fatal(err)
+	}
+
+	base := NewProvider()
+	pinned := base.(builtins.ProjectProvider).ForProject(root)
+
+	cases := []struct {
+		name    string
+		p       builtins.ModuleProvider
+		dialect string
+		kind    filekind.Kind
+	}{
+		{"bazel/bzl", base.(builtins.ModuleProvider), "bazel", filekind.KindBzl},
+		{"bazel/bzl_pinned", pinned.(builtins.ModuleProvider), "bazel", filekind.KindBzl},
+		{"buck2/BUCK", base.(builtins.ModuleProvider), "buck2", filekind.KindBUCK},
+	}
+	for _, tc := range cases {
+		b.Run(tc.name, func(b *testing.B) {
+			_ = tc.p.Modules(tc.dialect, tc.kind)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				_ = tc.p.Modules(tc.dialect, tc.kind)
+			}
+		})
+	}
+}
+
+func BenchmarkDialects_HoverFallback(b *testing.B) {
+	p := NewProvider().(builtins.HoverFallback)
+	_ = p.HoverFallback("bazel", filekind.KindBzl, "len")
+
+	for _, tc := range []struct {
+		name string
+		word string
+	}{
+		{"hit", "len"},
+		{"global", "True"},
+		{"miss", "my_local_var"},
+		{"excluded", "bytes"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				_ = p.HoverFallback("bazel", filekind.KindBzl, tc.word)
+			}
+		})
+	}
+}
+
+func BenchmarkDialects_BazelPin(b *testing.B) {
+	b.Run("present_steady", func(b *testing.B) {
+		root := b.TempDir()
+		pinFile := filepath.Join(root, ".bazelversion")
+		if err := os.WriteFile(pinFile, []byte("9.0.0\n"), 0o644); err != nil {
+			b.Fatal(err)
+		}
+		old := time.Now().Add(-10 * time.Second)
+		if err := os.Chtimes(pinFile, old, old); err != nil {
+			b.Fatal(err)
+		}
+		p := NewProvider().(builtins.ProjectProvider).ForProject(root).(provider)
+		_ = p.bazelPin()
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			_ = p.bazelPin()
+		}
+	})
+	b.Run("missing", func(b *testing.B) {
+		root := b.TempDir()
+		p := NewProvider().(builtins.ProjectProvider).ForProject(root).(provider)
+		_ = p.bazelPin()
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			_ = p.bazelPin()
+		}
+	})
 }

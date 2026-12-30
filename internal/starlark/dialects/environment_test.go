@@ -60,8 +60,13 @@ func TestBuck2CoreAndModuleIsolation(t *testing.T) {
 	}
 	modules := p.(builtins.ModuleProvider)
 	first := modules.Modules("buck2", filekind.KindBUCK)
-	first[0].Name = "mutated"
-	first[0].Methods[0].Name = "mutated"
+	if len(first) == 0 || first[0].Name != "json" || len(first[0].Methods) == 0 || first[0].Methods[0].Name != "decode" {
+		t.Fatalf("unexpected buck2 modules: %+v", first)
+	}
+	// ModuleProvider documents read-only slices; Clone isolates mutations.
+	cloned := (builtins.Builtins{Types: first}).Clone().Types
+	cloned[0].Name = "mutated"
+	cloned[0].Methods[0].Name = "mutated"
 	second := modules.Modules("buck2", filekind.KindBUCK)
 	if second[0].Name != "json" || second[0].Methods[0].Name != "decode" {
 		t.Fatalf("module mutation leaked: %+v", second[0])

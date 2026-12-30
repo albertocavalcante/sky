@@ -1,7 +1,7 @@
 package dialects
 
 import (
-	"bufio"
+	"bytes"
 	"io"
 	"os"
 	"path"
@@ -56,11 +56,19 @@ func (provider) ImplicitSource(dialect, workspace, from, name string) (string, b
 	if strings.HasPrefix(name, "_") {
 		return "", false
 	}
-	cells := buckCells(dialect, workspace, from, preludeAliases)
+	if !strings.EqualFold(dialect, "buck2") || !filepath.IsAbs(workspace) {
+		return "", false
+	}
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return "", false
+	}
+	defer func() { _ = root.Close() }()
+	cells := buckCellsIn(root, dialect, workspace, from, preludeAliases)
 	if cells == nil {
 		return "", false
 	}
-	cell, known := cells.lookup("prelude", ".")
+	cell, known := cells.lookupIn(root, "prelude", ".")
 	if cell == "" {
 		return "", known
 	}
@@ -76,6 +84,8 @@ const (
 
 type buckCellMap struct {
 	lookup         func(name, dir string) (string, bool)
+	lookupIn       func(folder *os.Root, name, dir string) (string, bool)
+	importer       string
 	importerConfig buckConfig
 }
 
@@ -85,15 +95,22 @@ func buckCells(dialect, workspace, from string, scope buckAliasScope) *buckCellM
 	if !strings.EqualFold(dialect, "buck2") || !filepath.IsAbs(workspace) {
 		return nil
 	}
-	rel, err := filepath.Rel(workspace, from)
-	if err != nil || !filepath.IsLocal(rel) {
-		return nil
-	}
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = root.Close() }()
+	return buckCellsIn(root, dialect, workspace, from, scope)
+}
+
+func buckCellsIn(root *os.Root, dialect, workspace, from string, scope buckAliasScope) *buckCellMap {
+	if !strings.EqualFold(dialect, "buck2") || !filepath.IsAbs(workspace) {
+		return nil
+	}
+	rel, err := filepath.Rel(workspace, from)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil
+	}
 	dir := filepath.Dir(rel)
 	project := buckProject(root, dir)
 	if project == "" {
@@ -107,7 +124,7 @@ func buckCells(dialect, workspace, from string, scope buckAliasScope) *buckCellM
 	dirs := make(map[string]bool, len(cfg.cells))
 	// On volumes that normalize Unicode or fold case, two different
 	// paths can reach the same directory. Remember actual cell identities.
-	existing := make(map[string]os.FileInfo)
+	existing := make(map[string]os.FileInfo, len(cfg.cells))
 	for name, cell := range cfg.cells {
 		if !buckName(name) || cell != "." && !safeBuckPath(cell) {
 			return nil
@@ -181,7 +198,10 @@ func buckCells(dialect, workspace, from string, scope buckAliasScope) *buckCellM
 		if !ok {
 			return nil
 		}
-		if scope == importerAliases {
+		if scope == importerAliases && len(local.aliases) > 0 {
+			if cfg.aliases == nil {
+				cfg.aliases = make(map[string]string, len(local.aliases))
+			}
 			for k, v := range local.aliases {
 				cfg.aliases[k] = v
 			}
@@ -192,7 +212,7 @@ func buckCells(dialect, workspace, from string, scope buckAliasScope) *buckCellM
 			return nil
 		}
 	}
-	lookup := func(name, dir string) (string, bool) {
+	lookupIn := func(folder *os.Root, name, dir string) (string, bool) {
 		if alias, ok := cfg.aliases[name]; ok {
 			name = alias
 		}
@@ -207,17 +227,20 @@ func buckCells(dialect, workspace, from string, scope buckAliasScope) *buckCellM
 			return "", false
 		}
 		candidate := filepath.Join(cell, dir)
-		folder, err := os.OpenRoot(workspace)
-		if err != nil {
-			return "", false
-		}
-		defer func() { _ = folder.Close() }()
 		if owner(folder, candidate) != cell {
 			return "", false
 		}
 		return cell, true
 	}
-	return &buckCellMap{lookup: lookup, importerConfig: local}
+	lookup := func(name, dir string) (string, bool) {
+		folder, err := os.OpenRoot(workspace)
+		if err != nil {
+			return "", false
+		}
+		defer func() { _ = folder.Close() }()
+		return lookupIn(folder, name, dir)
+	}
+	return &buckCellMap{lookup: lookup, lookupIn: lookupIn, importer: importer, importerConfig: local}
 }
 
 // buckProject selects the outermost .buckconfig at or below the last
@@ -225,28 +248,41 @@ func buckCells(dialect, workspace, from string, scope buckAliasScope) *buckCellM
 // not proof that the directory containing it defines any cells.
 // https://buck2.build/docs/concepts/key_concepts/#projects
 func buckProject(root *os.Root, dir string) string {
-	project, current := "", "."
-	for part := range strings.SplitSeq("."+string(filepath.Separator)+dir, string(filepath.Separator)) {
-		current = filepath.Join(current, part)
+	project := ""
+	check := func(current string) bool {
 		info, err := root.Lstat(current)
 		if err != nil || !info.IsDir() {
-			return ""
+			return false
 		}
 		marker, err := root.Lstat(filepath.Join(current, ".buckroot"))
 		if err == nil {
 			if !marker.Mode().IsRegular() {
-				return ""
+				return false
 			}
 			project = ""
 		} else if !os.IsNotExist(err) {
-			return ""
+			return false
 		}
 		if project == "" {
 			if _, err := root.Lstat(filepath.Join(current, ".buckconfig")); err == nil {
 				project = current
 			} else if !os.IsNotExist(err) {
-				return ""
+				return false
 			}
+		}
+		return true
+	}
+	if !check(".") {
+		return ""
+	}
+	if dir == "." {
+		return project
+	}
+	current := "."
+	for part := range strings.SplitSeq(dir, string(filepath.Separator)) {
+		current = filepath.Join(current, part)
+		if !check(current) {
+			return ""
 		}
 		if current == dir {
 			break
@@ -279,6 +315,9 @@ func (provider) TargetFiles(dialect, workspace, from, literal string) ([]string,
 	if strings.EqualFold(dialect, "bazel") {
 		return bazelTargetFiles(workspace, from, literal)
 	}
+	if !strings.EqualFold(dialect, "buck2") || !filepath.IsAbs(workspace) {
+		return nil, "", ""
+	}
 	name, pkg, target, ok := buckLabel(literal)
 	if !ok || !buckName(target) {
 		return nil, "", ""
@@ -288,22 +327,27 @@ func (provider) TargetFiles(dialect, workspace, from, literal string) ([]string,
 			return nil, "", ""
 		}
 	}
-	cells := buckCells(dialect, workspace, from, importerAliases)
-	if cells == nil {
-		return nil, "", ""
-	}
-	cell, _ := cells.lookup(name, pkg)
-	if cell == "" {
-		return nil, "", ""
-	}
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return nil, "", ""
 	}
 	defer func() { _ = root.Close() }()
-	cfg, ok := readBuckConfig(root, cell, true)
-	if !ok {
+	cells := buckCellsIn(root, dialect, workspace, from, importerAliases)
+	if cells == nil {
 		return nil, "", ""
+	}
+	cell, _ := cells.lookupIn(root, name, pkg)
+	if cell == "" {
+		return nil, "", ""
+	}
+	var cfg buckConfig
+	if cell == cells.importer {
+		cfg = cells.importerConfig
+	} else {
+		cfg, ok = readBuckConfig(root, cell, true)
+		if !ok {
+			return nil, "", ""
+		}
 	}
 	files := cfg.buildFiles()
 	if len(files) == 0 {
@@ -358,85 +402,157 @@ func readBuckConfig(root *os.Root, dir string, optional bool) (buckConfig, bool)
 		return cfg, false
 	}
 	defer func() { _ = f.Close() }()
-	input := &io.LimitedReader{R: f, N: maxSize + 1}
-	cfg, ok := parseBuckConfig(input)
-	return cfg, ok && input.N > 0
+	const stackLimit = 4096
+	var stackBuf [stackLimit + 1]byte
+	var data []byte
+	if info.Size() <= stackLimit {
+		n := 0
+		for n < len(stackBuf) {
+			nr, rerr := f.Read(stackBuf[n:])
+			n += nr
+			if rerr == io.EOF {
+				data = stackBuf[:n]
+				break
+			}
+			if rerr != nil {
+				return cfg, false
+			}
+		}
+		if data == nil {
+			rest, rerr := io.ReadAll(io.LimitReader(f, int64(maxSize-len(stackBuf)+2)))
+			if rerr != nil {
+				return cfg, false
+			}
+			data = make([]byte, 0, len(stackBuf)+len(rest))
+			data = append(data, stackBuf[:]...)
+			data = append(data, rest...)
+		}
+	} else {
+		data, err = io.ReadAll(io.LimitReader(f, maxSize+1))
+		if err != nil {
+			return cfg, false
+		}
+	}
+	if len(data) > maxSize {
+		return cfg, false
+	}
+	return parseBuckConfigBytes(data)
 }
 
-// parseBuckConfig accepts literal assignments. Decline includes, computed mappings,
-// competing spellings of the same section and repeated mapping keys.
-func parseBuckConfig(input io.Reader) (buckConfig, bool) {
-	cfg := buckConfig{cells: map[string]string{}, aliases: map[string]string{}, external: map[string]string{}, buildfile: map[string]string{}}
+func nextConfigLine(data []byte) (line, rest []byte, ok bool) {
+	if len(data) == 0 {
+		return nil, nil, false
+	}
+	if i := bytes.IndexByte(data, '\n'); i >= 0 {
+		line, rest = data[:i], data[i+1:]
+	} else {
+		line, rest = data, nil
+	}
+	if len(line) > 0 && line[len(line)-1] == '\r' {
+		line = line[:len(line)-1]
+	}
+	return line, rest, true
+}
+
+// parseBuckConfigBytes accepts literal assignments. Decline includes, computed
+// mappings, competing spellings of the same section and repeated mapping keys.
+func parseBuckConfigBytes(data []byte) (buckConfig, bool) {
+	var cfg buckConfig
 	var entries map[string]string
 	var cells, aliases, section string
-	scanner := bufio.NewScanner(input)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+	rest := data
+	for {
+		rawLine, next, ok := nextConfigLine(rest)
+		if !ok {
+			return cfg, true
+		}
+		rest = next
+		line := bytes.TrimSpace(rawLine)
+		if len(line) == 0 || line[0] == '#' || line[0] == ';' {
 			continue
 		}
 		// Buck2 joins continued lines before reading section headers and
 		// their inline comments. A whole-line comment contributes no text.
-		if strings.HasSuffix(line, "\\") {
-			joined := []byte(line)
+		if line[len(line)-1] == '\\' {
+			joined := append([]byte(nil), line...)
 			for len(joined) > 0 && joined[len(joined)-1] == '\\' {
-				if !scanner.Scan() {
+				rawNext, after, hasNext := nextConfigLine(rest)
+				if !hasNext {
 					return cfg, false
 				}
+				rest = after
 				joined = joined[:len(joined)-1]
-				next := strings.TrimSpace(scanner.Text())
-				if !strings.HasPrefix(next, "#") && !strings.HasPrefix(next, ";") {
-					joined = append(joined, next...)
+				trimmedNext := bytes.TrimSpace(rawNext)
+				if len(trimmedNext) > 0 && trimmedNext[0] != '#' && trimmedNext[0] != ';' {
+					joined = append(joined, trimmedNext...)
 				}
 			}
-			line = string(joined)
+			line = joined
 		}
-		if strings.HasPrefix(line, "<") {
+		if len(line) == 0 {
+			continue
+		}
+		if line[0] == '<' {
 			return cfg, false
 		}
-		if strings.HasPrefix(line, "[") {
-			header, _, _ := strings.Cut(line[1:], " #")
-			var ok bool
-			section, ok = strings.CutSuffix(header, "]")
-			if !ok || section == "" || strings.ContainsAny(section, "[]") {
+		if line[0] == '[' {
+			header, _, _ := bytes.Cut(line[1:], []byte(" #"))
+			secBytes, ok := bytes.CutSuffix(header, []byte("]"))
+			if !ok || len(secBytes) == 0 || bytes.ContainsAny(secBytes, "[]") {
 				return cfg, false
 			}
+			section = string(secBytes)
 			switch section {
 			case "cells", "repositories":
 				if cells != "" && cells != section {
 					return cfg, false
+				}
+				if cfg.cells == nil {
+					cfg.cells = make(map[string]string)
 				}
 				cells, entries = section, cfg.cells
 			case "cell_aliases", "repository_aliases":
 				if aliases != "" && aliases != section {
 					return cfg, false
 				}
+				if cfg.aliases == nil {
+					cfg.aliases = make(map[string]string)
+				}
 				aliases, entries = section, cfg.aliases
 			case "external_cells":
+				if cfg.external == nil {
+					cfg.external = make(map[string]string)
+				}
 				entries = cfg.external
 			default:
 				entries = nil
 			}
 			continue
 		}
-		key, value, ok := strings.Cut(line, "=")
-		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
-		if !ok || section == "" || key == "" || strings.ContainsAny(key, "[]") {
+		keyBytes, valBytes, ok := bytes.Cut(line, []byte("="))
+		keyBytes, valBytes = bytes.TrimSpace(keyBytes), bytes.TrimSpace(valBytes)
+		if !ok || section == "" || len(keyBytes) == 0 || bytes.ContainsAny(keyBytes, "[]") {
 			return cfg, false
 		}
 		// Invalid build-file settings should only disable target navigation.
-		if section == "buildfile" && (key == "name" || key == "extra_for_test") {
-			if _, seen := cfg.buildfile[key]; seen {
-				value = ""
+		if section == "buildfile" && (string(keyBytes) == "name" || string(keyBytes) == "extra_for_test") {
+			if cfg.buildfile == nil {
+				cfg.buildfile = make(map[string]string, 2)
 			}
-			cfg.buildfile[key] = value
+			key := string(keyBytes)
+			val := string(valBytes)
+			if _, seen := cfg.buildfile[key]; seen {
+				val = ""
+			}
+			cfg.buildfile[key] = val
 		}
 		if entries != nil {
-			if entries[key] != "" || value == "" {
+			key := string(keyBytes)
+			val := string(valBytes)
+			if entries[key] != "" || val == "" {
 				return cfg, false
 			}
-			entries[key] = value
+			entries[key] = val
 		}
 	}
-	return cfg, scanner.Err() == nil
 }

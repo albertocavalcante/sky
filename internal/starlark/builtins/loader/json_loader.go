@@ -5,9 +5,11 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -37,11 +39,14 @@ func (e *embeddedJSONFS) ReadFile(name string) ([]byte, error) {
 
 // JSONProvider loads builtin definitions from JSON files.
 type JSONProvider struct {
-	// mu protects the cache
+	// mu serializes cold fills and protects cache
 	mu sync.RWMutex
 
 	// cache stores parsed builtins by dialect and file kind
 	cache map[string]map[filekind.Kind]builtins.Builtins
+
+	// fast holds an immutable copy-on-write snapshot for lock-free warm reads
+	fast atomic.Pointer[map[cacheKey]builtins.Builtins]
 
 	// dataFS holds the JSON data files (filesystem or mock in tests)
 	dataFS fsReader
@@ -72,23 +77,29 @@ func (p *JSONProvider) injectTestData(filename string, data []byte) {
 }
 
 // Builtins implements the Provider interface.
-// Returns builtin definitions for the specified dialect and file kind.
+// Returns read-only builtin definitions for the specified dialect and file kind.
 func (p *JSONProvider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtins, error) {
 	dialect = strings.ToLower(dialect)
-	// Check cache first
-	p.mu.RLock()
-	if dialectCache, ok := p.cache[dialect]; ok {
-		if cached, ok := dialectCache[kind]; ok {
-			p.mu.RUnlock()
-			return cached.Clone(), nil
+	key := cacheKey{dialect: dialect, kind: kind}
+	if m := p.fast.Load(); m != nil {
+		if cached, ok := (*m)[key]; ok {
+			return cached, nil
 		}
 	}
-	p.mu.RUnlock()
 
-	// Determine the JSON filename
+	// Determine the JSON filename before taking the write lock.
 	filename := p.jsonFilename(dialect, kind)
 	if filename == "" {
 		return builtins.Builtins{}, fmt.Errorf("unsupported dialect %q or file kind %q", dialect, kind)
+	}
+
+	// Double-checked write lock guarantees a single cold read/parse per key.
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if dialectCache, ok := p.cache[dialect]; ok {
+		if cached, ok := dialectCache[kind]; ok {
+			return cached, nil
+		}
 	}
 
 	// Load the JSON file
@@ -102,16 +113,27 @@ func (p *JSONProvider) Builtins(dialect string, kind filekind.Kind) (builtins.Bu
 	if err := json.Unmarshal(data, &result); err != nil {
 		return builtins.Builtins{}, fmt.Errorf("failed to parse JSON file %s: %w", filename, err)
 	}
+	result = clipBuiltins(result)
 
-	// Cache the result
-	p.mu.Lock()
+	if p.cache == nil {
+		p.cache = make(map[string]map[filekind.Kind]builtins.Builtins)
+	}
 	if p.cache[dialect] == nil {
 		p.cache[dialect] = make(map[filekind.Kind]builtins.Builtins)
 	}
 	p.cache[dialect][kind] = result
-	p.mu.Unlock()
 
-	return result.Clone(), nil
+	var next map[cacheKey]builtins.Builtins
+	if prev := p.fast.Load(); prev != nil {
+		next = make(map[cacheKey]builtins.Builtins, len(*prev)+1)
+		maps.Copy(next, *prev)
+	} else {
+		next = make(map[cacheKey]builtins.Builtins, 1)
+	}
+	next[key] = result
+	p.fast.Store(&next)
+
+	return result, nil
 }
 
 // SupportedDialects implements the Provider interface.

@@ -3,8 +3,10 @@ package dialects
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/repository"
@@ -23,29 +25,41 @@ var bazelGlobalFunctions = map[string]bool{
 }
 
 // bazelCoreHover adapts standard declarations for documentation only.
-func bazelCoreHover(provider builtins.Provider, word string) builtins.Builtins {
-	core, err := provider.Builtins("starlark", filekind.KindStarlark)
-	if err != nil {
-		return builtins.Builtins{}
+func (p provider) bazelCoreHover(word string) builtins.Builtins {
+	if p.cache != nil {
+		p.cache.hoverOnce.Do(func() {
+			p.cache.hoverTable = p.buildBazelCoreHoverTable()
+		})
+		return p.cache.hoverTable[word]
 	}
+	return p.buildBazelCoreHoverTable()[word]
+}
+
+func (p provider) buildBazelCoreHoverTable() map[string]builtins.Builtins {
+	if p.ChainProvider == nil {
+		return nil
+	}
+	core, err := p.ChainProvider.Builtins("starlark", filekind.KindStarlark)
+	if err != nil {
+		return nil
+	}
+	table := make(map[string]builtins.Builtins, len(bazelGlobalFunctions)+3)
 	// Only expose global names documented for all Bazel files.
 	// https://bazel.build/rules/lib/globals/all
 	for _, fn := range core.Functions {
-		if fn.Name != word {
+		if !bazelGlobalFunctions[fn.Name] {
 			continue
 		}
-		if !bazelGlobalFunctions[word] {
-			return builtins.Builtins{}
-		}
 		fn = adaptBazelCore(fn)
-		return builtins.Builtins{Functions: []builtins.Signature{fn}}
+		fn.Params = slices.Clip(fn.Params)
+		table[fn.Name] = builtins.Builtins{Functions: []builtins.Signature{fn}}
 	}
 	for _, g := range core.Globals {
-		if g.Name == word && (word == "True" || word == "False" || word == "None") {
-			return builtins.Builtins{Globals: []builtins.Field{g}}
+		if g.Name == "True" || g.Name == "False" || g.Name == "None" {
+			table[g.Name] = builtins.Builtins{Globals: []builtins.Field{g}}
 		}
 	}
-	return builtins.Builtins{}
+	return table
 }
 
 // adaptBazelCore describes a core function as Bazel documents it. It changes
@@ -131,33 +145,102 @@ type bazelPin struct {
 	bazelRelease
 }
 
+const (
+	bazelPinMaxBytes   = 128
+	bazelPinCacheGuard = 2 * time.Second
+	bazelPinCacheLimit = 256
+)
+
 // Read only the selected project's saved pin. No launcher or environment
-// lookup. Re-read it on demand so changing the pin needs no editor restart.
+// lookup. Stat-validates on every call with a racy-mtime guard so changing
+// the pin needs no editor restart, even under same-size rapid edits.
 func (p provider) bazelPin() bazelPin {
 	if p.root == "" {
 		return bazelPin{}
 	}
-	root, err := os.OpenRoot(p.root)
+	pinPath := p.pinPath
+	if pinPath == "" {
+		pinPath = filepath.Join(p.root, ".bazelversion")
+	}
+	info, err := os.Lstat(pinPath)
 	if err != nil {
 		return bazelPin{}
+	}
+	mode := info.Mode()
+	if mode&os.ModeSymlink != 0 {
+		// Preserve root-containment validation for symlinks without caching them.
+		pin, _, _ := readBazelPinInRoot(p.root)
+		return pin
+	}
+	if !mode.IsRegular() || info.Size() > bazelPinMaxBytes {
+		return bazelPin{}
+	}
+	mtime := info.ModTime()
+	size := info.Size()
+	if p.cache != nil {
+		p.cache.pinMu.RLock()
+		entry, ok := p.cache.pins[pinPath]
+		p.cache.pinMu.RUnlock()
+		if ok && entry.safe && entry.size == size && entry.mode == mode && entry.mtime.Equal(mtime) {
+			return entry.pin
+		}
+	}
+	pin, stat, ok := readBazelPinInRoot(p.root)
+	if ok && p.cache != nil {
+		readAt := time.Now()
+		entry := pinCacheEntry{
+			pin:   pin,
+			mtime: stat.ModTime(),
+			size:  stat.Size(),
+			mode:  stat.Mode(),
+			safe:  readAt.Sub(stat.ModTime()) >= bazelPinCacheGuard,
+		}
+		p.cache.pinMu.Lock()
+		if len(p.cache.pins) >= bazelPinCacheLimit {
+			clear(p.cache.pins)
+		}
+		p.cache.pins[pinPath] = entry
+		p.cache.pinMu.Unlock()
+	}
+	return pin
+}
+
+func readBazelPinInRoot(rootDir string) (bazelPin, os.FileInfo, bool) {
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return bazelPin{}, nil, false
 	}
 	defer func() { _ = root.Close() }()
 	f, err := filekind.OpenRegularFileIn(root, ".bazelversion")
 	if err != nil {
-		return bazelPin{}
+		return bazelPin{}, nil, false
 	}
 	defer func() { _ = f.Close() }()
-	const limit = 128
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil || len(data) > limit {
-		return bazelPin{}
+	stat, err := f.Stat()
+	if err != nil || !stat.Mode().IsRegular() || stat.Size() > bazelPinMaxBytes {
+		return bazelPin{}, nil, false
 	}
-	version := strings.TrimSpace(string(data))
+	var buf [bazelPinMaxBytes + 1]byte
+	n := 0
+	for n < len(buf) {
+		nr, rerr := f.Read(buf[n:])
+		n += nr
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return bazelPin{}, nil, false
+		}
+	}
+	if n > bazelPinMaxBytes {
+		return bazelPin{}, nil, false
+	}
+	version := strings.TrimSpace(string(buf[:n]))
 	release, ok := bazelReleases[version]
 	if !ok {
-		return bazelPin{}
+		return bazelPin{}, stat, true
 	}
-	return bazelPin{version, release}
+	return bazelPin{version, release}, stat, true
 }
 
 func (p bazelPin) note(fact availability) string {
@@ -184,6 +267,7 @@ func (p bazelPin) adjustModule(b *builtins.Builtins) {
 		case "bazel_dep":
 			fn.Doc += p.note(p.repoNameNone)
 			if p.repoNameNone == rejected {
+				fn.Params = slices.Clone(fn.Params)
 				for j, param := range fn.Params {
 					if param.Name == "repo_name" {
 						fn.Params[j].Type = "string"

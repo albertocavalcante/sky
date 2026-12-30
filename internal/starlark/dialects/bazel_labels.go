@@ -1,6 +1,7 @@
 package dialects
 
 import (
+	"bytes"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +16,13 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
 
+// Read-only copies of Bazel's static marker and build-file lists to avoid
+// per-call defensive clones inside label resolution helpers.
+var (
+	bazelBuildFiles  = repository.PackageFiles("bazel")
+	bazelRepoMarkers = repository.Markers("bazel")
+)
+
 // Labels are read from the files on disk. Nothing runs Bazel or evaluates a
 // package, so only the main repository is known.
 // https://bazel.build/concepts/labels
@@ -24,8 +32,7 @@ import (
 // and the name of the target. A string without "//" or ":" is only read as a
 // file, and only in a build file, because most such strings are not labels.
 func bazelTargetFiles(workspace, from, literal string) ([]string, string, string) {
-	buildFiles := repository.PackageFiles("bazel")
-	inBuildFile := slices.Contains(buildFiles, filepath.Base(from))
+	inBuildFile := slices.Contains(bazelBuildFiles, filepath.Base(from))
 	bare := !strings.HasPrefix(literal, "@") && !strings.HasPrefix(literal, "//") && !strings.HasPrefix(literal, ":")
 	if bare {
 		if !inBuildFile {
@@ -37,7 +44,8 @@ func bazelTargetFiles(workspace, from, literal string) ([]string, string, string
 	if !ok {
 		return nil, "", ""
 	}
-	root := resolver.RepositoryRoot(from, repository.Markers("bazel"), nil)
+	repoRoot := resolver.RepositoryRoot(from, bazelRepoMarkers, nil)
+	root := repoRoot
 	if root == "" {
 		root = workspace
 	}
@@ -68,14 +76,19 @@ func bazelTargetFiles(workspace, from, literal string) ([]string, string, string
 	case inBuildFile:
 		dir = filepath.Dir(from)
 	default:
-		dir = resolver.PackageDir(root, from, buildFiles, nil)
+		dir = resolver.PackageDir(root, from, bazelBuildFiles, nil)
 	}
-	if !isPackage(dir, from) || !exactCase(root, dir) || crossesBoundary(root, dir, target) {
+	// If root came from RepositoryRoot(from, ...) and dir is from's own directory,
+	// RepositoryRoot already proved no ancestor strictly below root holds a repo marker.
+	skipAncestors := repoRoot != "" && root == repoRoot && dir == filepath.Dir(from)
+	if !isPackage(dir, from) || !exactCase(root, dir) || crossesBoundary(root, dir, target, skipAncestors) {
 		return nil, "", ""
 	}
 
 	file := filepath.Join(dir, filepath.FromSlash(target))
-	isSource := isRegular(file) && exactCase(root, file)
+	// exactCase(root, dir) already checked root..dir, and isRegular(file) checks
+	// file's own basename, so only intermediate subdirs inside target remain.
+	isSource := isRegular(file) && (!strings.Contains(target, "/") || exactCase(dir, filepath.Dir(file)))
 	// A rule shadows a source file of its name.
 	if isSource && !declaresRule(dir, target) {
 		return []string{file}, "", ""
@@ -83,8 +96,8 @@ func bazelTargetFiles(workspace, from, literal string) ([]string, string, string
 	if bare && !isSource {
 		return nil, "", ""
 	}
-	paths := make([]string, len(buildFiles))
-	for i, name := range buildFiles {
+	paths := make([]string, len(bazelBuildFiles))
+	for i, name := range bazelBuildFiles {
 		paths[i] = filepath.Join(dir, name)
 	}
 	return paths, "name", target
@@ -93,7 +106,7 @@ func bazelTargetFiles(workspace, from, literal string) ([]string, string, string
 // bazelMappedLoads resolves loads that name the main repository by its own
 // name, such as "@me//pkg:defs.bzl". Other forms are not mapped.
 func bazelMappedLoads(workspace, from string) func(string) string {
-	root := resolver.RepositoryRoot(from, repository.Markers("bazel"), nil)
+	root := resolver.RepositoryRoot(from, bazelRepoMarkers, nil)
 	if root == "" {
 		root = workspace
 	}
@@ -109,7 +122,7 @@ func bazelMappedLoads(workspace, from string) func(string) string {
 			return ""
 		}
 		dir := filepath.Join(root, filepath.FromSlash(label.Package))
-		if crossesBoundary(root, dir, label.Target) {
+		if crossesBoundary(root, dir, label.Target, false) {
 			return ""
 		}
 		return filepath.Join(dir, filepath.FromSlash(label.Target))
@@ -128,6 +141,25 @@ func atOrInside(dir, file string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
+// dirHasEntry reports whether dir contains an entry with exact name without
+// sorting or allocating os.DirEntry wrappers.
+func dirHasEntry(dir, name string) bool {
+	f, err := os.Open(dir)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	for {
+		names, err := f.Readdirnames(64)
+		if slices.Contains(names, name) {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+	}
+}
+
 // isRegular reports whether file is a regular file with exactly this base
 // name. Some file systems ignore case, so that "build" would find BUILD.
 func isRegular(file string) bool {
@@ -135,10 +167,7 @@ func isRegular(file string) bool {
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	entries, err := os.ReadDir(filepath.Dir(file))
-	return err == nil && slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
-		return entry.Name() == filepath.Base(file)
-	})
+	return dirHasEntry(filepath.Dir(file), filepath.Base(file))
 }
 
 // exactCase reports whether the directory entries from root down to file are
@@ -149,10 +178,7 @@ func exactCase(root, file string) bool {
 		if _, err := os.Lstat(current); os.IsNotExist(err) {
 			continue
 		}
-		entries, err := os.ReadDir(filepath.Dir(current))
-		if err != nil || !slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
-			return entry.Name() == filepath.Base(current)
-		}) {
+		if !dirHasEntry(filepath.Dir(current), filepath.Base(current)) {
 			return false
 		}
 	}
@@ -167,7 +193,7 @@ func declaresRule(dir, name string) bool {
 		return false
 	}
 	defer func() { _ = root.Close() }()
-	for _, buildFile := range repository.PackageFiles("bazel") {
+	for _, buildFile := range bazelBuildFiles {
 		info, err := root.Stat(buildFile)
 		if err != nil || !info.Mode().IsRegular() {
 			continue
@@ -177,6 +203,11 @@ func declaresRule(dir, name string) bool {
 		}
 		src, err := root.ReadFile(buildFile)
 		if err != nil {
+			return false
+		}
+		// Without escapes, a Starlark string literal equal to name must appear
+		// verbatim in the source bytes.
+		if !bytes.Contains(src, []byte(name)) && bytes.IndexByte(src, '\\') < 0 {
 			return false
 		}
 		file, err := syntax.Parse(buildFile, source.WithoutBOM(src), 0)
@@ -216,7 +247,7 @@ func keywordString(call *syntax.CallExpr, keyword string) string {
 // isPackage reports whether dir holds a build file. The importing file counts
 // even before it is saved.
 func isPackage(dir, from string) bool {
-	return slices.ContainsFunc(repository.PackageFiles("bazel"), func(name string) bool {
+	return slices.ContainsFunc(bazelBuildFiles, func(name string) bool {
 		file := filepath.Join(dir, name)
 		return file == from || isRegular(file)
 	})
@@ -225,25 +256,33 @@ func isPackage(dir, from string) bool {
 // crossesBoundary reports whether the label of target in the package dir leaves
 // its repository or package: a directory down to dir that is another
 // repository, or one below dir that is a repository or a package of its own.
-func crossesBoundary(root, dir, target string) bool {
-	markers := repository.Markers("bazel")
+func crossesBoundary(root, dir, target string, skipAncestors bool) bool {
 	isRepository := func(dir string) bool {
-		return slices.ContainsFunc(markers, func(name string) bool { return isRegular(filepath.Join(dir, name)) })
+		return slices.ContainsFunc(bazelRepoMarkers, func(name string) bool { return isRegular(filepath.Join(dir, name)) })
 	}
-	for current := dir; current != root && atOrInside(root, current); current = filepath.Dir(current) {
-		if isRepository(current) {
-			return true
+	if !skipAncestors {
+		for current := dir; current != root && atOrInside(root, current); current = filepath.Dir(current) {
+			if isRepository(current) {
+				return true
+			}
 		}
 	}
+	if !strings.Contains(target, "/") {
+		return false
+	}
 	current := dir
-	parts := strings.Split(target, "/")
-	for _, part := range parts[:len(parts)-1] {
+	rest := target
+	for {
+		part, after, ok := strings.Cut(rest, "/")
+		if !ok {
+			return false
+		}
 		current = filepath.Join(current, part)
 		if isRepository(current) || isPackage(current, "") {
 			return true
 		}
+		rest = after
 	}
-	return false
 }
 
 // ownRepositoryName returns the name by which the repository at root refers to
