@@ -61,6 +61,37 @@ func TestKeepSortedAfterArgument(t *testing.T) {
 	}
 }
 
+// Formatting can move the comment to a place where it marks other lists than before. The
+// check of the output must not depend on that, or on the seed of its hash.
+func TestKeepSortedInMovedComment(t *testing.T) {
+	for _, tc := range []struct {
+		src, want string // want is empty if the engines differ
+	}{
+		{"f(a = [  # keep sorted\n    [\"b\", \"a\"], [\"d\", \"c\"],\n])\n", "f(a = [\n    # keep sorted\n    [\"a\", \"b\"],\n    [\"d\", \"c\"],\n])\n"},
+		{"f(  # keep sorted\n    a = [\"b\", \"a\"], b = [\"d\", \"c\"])\n", "f(\n    # keep sorted\n    a = [\"a\", \"b\"],\n    b = [\"d\", \"c\"],\n)\n"},
+		{"x = {  # keep sorted\n    \"k\": [\"b\", \"a\"], \"j\": [\"d\", \"c\"],\n}\n", "x = {\n    # keep sorted\n    \"k\": [\"a\", \"b\"],\n    \"j\": [\"d\", \"c\"],\n}\n"},
+		{"x = (  # keep sorted\n    [\"b\", \"a\"])\n", "x = (\n    # keep sorted\n    [\"a\", \"b\"]\n)\n"},
+		{"x = y[  # keep sorted\n    [\"b\", \"a\"]]\n", ""},
+		{"x = y[  # keep sorted\n    f([\"b\", \"a\"])]\n", ""},
+		{"x = y[  # keep sorted\n    f(a = [\"z\", \"y\"], b = [\"d\", \"c\"])]\n", ""},
+		{"x = g(y[  # keep sorted\n    [\"b\", \"a\"]],  # other\n    1)\n", ""},
+	} {
+		if tc.want != "" {
+			out, err := formatter.Buildtools.Format([]byte(tc.src), "test.bzl", filekind.KindBzl)
+			if err != nil || string(out) != tc.want {
+				t.Errorf("default engine: got\n%s(%v)\nwant\n%s", out, err, tc.want)
+			}
+		}
+		for range 30 {
+			out, err := formatter.CST.Format([]byte(tc.src), "test.bzl", filekind.KindBzl)
+			if err != nil || tc.want != "" && string(out) != tc.want {
+				t.Errorf("%s: got\n%s(%v)\nwant\n%s", tc.src, out, err, tc.want)
+				break
+			}
+		}
+	}
+}
+
 // The comment behind "c" moves in front of the parentheses. In build files, the default
 // engine removes them.
 func TestKeepSortedInFrontOfParentheses(t *testing.T) {

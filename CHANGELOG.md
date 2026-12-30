@@ -63,6 +63,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skytest** compiles a library once per run, not once for each test file that
   loads it.
 - **`skytest --coverage`** gets faster with more workers (`-j`), not slower.
+- **`skyfmt -engine=cst`** no longer refuses some files with `# keep sorted` at
+  random.
 - **`skytest --watch`** starts tests sooner after an edit of a helper that many
   tests load. In a large project, a new test in a directory that had no tests can
   take about 10 seconds to be noticed.

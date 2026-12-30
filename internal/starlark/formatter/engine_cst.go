@@ -420,6 +420,7 @@ func verifySameProgram(before, after *syntax.GreenNode, src []byte, path string,
 	if loadsFirst(kind) && mayKeepSorted(src) {
 		a.marked = keepSortedLists(before)
 		b.marked = keepSortedLists(after)
+		shareMarks(a, b, before, after)
 	}
 	sameProgram := a.node(before, elsewhere) == b.node(after, elsewhere)
 	if !maps.Equal(a.comments, b.comments) {
@@ -429,6 +430,43 @@ func verifySameProgram(before, after *syntax.GreenNode, src []byte, path string,
 		return fmt.Errorf("%w: %s: formatting changes the program", ErrInvalidFormattedOutput, path)
 	}
 	return nil
+}
+
+// shareMarks marks a list in both trees if either has a mark on it. Formatting can move
+// a "# keep sorted" to a place where it marks other lists. Lists are the same here if
+// they have the same elements in any order.
+func shareMarks(a, b programHasher, before, after *syntax.GreenNode) {
+	if len(a.marked) == 0 && len(b.marked) == 0 {
+		return
+	}
+	hasher := programHasher{
+		seed:        a.seed,
+		sorted:      a.sorted,
+		sortedLists: true,
+		comments:    map[string]int{}, // not used
+		stack:       new([]uint64),
+		// Lists in lists are hashed for each list around them.
+		argumentMemo: map[argumentMemoKey]uint64{},
+	}
+	shared := map[uint64]bool{}
+	for _, marked := range []map[*syntax.GreenNode]bool{a.marked, b.marked} {
+		for list := range marked {
+			shared[hasher.node(list, elsewhere)] = true
+		}
+	}
+	var mark func(n *syntax.GreenNode, marked map[*syntax.GreenNode]bool)
+	mark = func(n *syntax.GreenNode, marked map[*syntax.GreenNode]bool) {
+		if n.Kind() == syntax.KindListExpr && !marked[n] && shared[hasher.node(n, elsewhere)] {
+			marked[n] = true
+		}
+		for child := range n.Children() {
+			if node, ok := child.Node(); ok {
+				mark(node, marked)
+			}
+		}
+	}
+	mark(before, a.marked)
+	mark(after, b.marked)
 }
 
 // verifyFStrings checks that out has the f-strings of src, byte for byte, and the same
