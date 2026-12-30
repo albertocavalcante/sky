@@ -1,6 +1,9 @@
 package tester
 
 import (
+	"fmt"
+	"maps"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +28,252 @@ def test_a(wrapped, mock):
 def test_b(wrapped, mock):
     wrapped([1])
     assert.eq(mock.call_count(wrapped), 1)
+`, DefaultOptions())
+	for _, tr := range res.Tests {
+		if !tr.Passed {
+			t.Errorf("%s failed: %v", tr.Name, tr.Error)
+		}
+	}
+}
+
+// Each test starts with the return values that a file-scoped fixture set, in any order of
+// the tests, and without what another test changed.
+func TestMockFileScopedFixtureKeepsReturns(t *testing.T) {
+	const src = `
+def fetch(url):
+    return "real"
+
+def parse(url):
+    return "real"
+
+__fixture_config__ = {"fake": "file", "other": "file"}
+
+def fixture_fake(mock):
+    f = mock.wrap(fetch)
+    mock.when(f).then_return("stub")
+    mock.when(f).called_with("/a").then_return("a")
+    return f
+
+def fixture_other(fake, mock):
+    mock.when(fake).called_with("/b").then_return("b")
+    return mock.wrap(parse)
+
+def check(fake, other, mock):
+    assert.eq([fake("/x"), fake("/a"), fake("/b")], ["stub", "a", "b"])
+    assert.eq(other("/x"), "real")
+    assert.eq(mock.call_count(fake), 3)
+    assert.eq(mock.wrap(fetch)("/x"), "stub")
+
+def test_1(fake, other, mock):
+    check(fake, other, mock)
+    mock.when(fake).then_return("changed")
+    mock.when(fake).called_with("/a").then_return("changed")
+    mock.when(other).then_return("changed")
+    assert.eq([fake("/x"), fake("/a"), other("/x")], ["changed"] * 3)
+
+def test_2(fake, other, mock):
+    check(fake, other, mock)
+    mock.reset()
+    assert.eq([fake("/x"), fake("/a")], ["real", "real"])
+    mock.when(fake).then_return("changed")
+
+def test_3(fake, other, mock):
+    check(fake, other, mock)
+
+def test_4(mock):
+    # Without the fixtures, a mock is new, as it is when this test runs alone.
+    assert.eq(mock.wrap(fetch)("/x"), "real")
+    local = mock.wrap(parse)
+    mock.when(local).then_return("changed")
+
+def test_5(fake, other, mock):
+    check(fake, other, mock)
+`
+	res := runSrc(t, "m.star", src, DefaultOptions())
+	if len(res.Tests) != 5 {
+		t.Errorf("ran %d tests, want 5", len(res.Tests))
+	}
+	for _, tr := range res.Tests {
+		if !tr.Passed {
+			t.Errorf("%s failed: %v", tr.Name, tr.Error)
+		}
+	}
+}
+
+// Fixtures can use mocks in any way: a test must do the same alone as after other tests.
+func TestMockFixturesDoNotDependOnTestOrder(t *testing.T) {
+	const fixtures = `
+def fetch(url):
+    return "real"
+
+__fixture_config__ = {n: "file" for n in ["fake", "other", "clears", "conf", "calls", "fails", "hold", "conf_set"]}
+
+def fixture_fake(mock):
+    f = mock.wrap(fetch)
+    mock.when(f).then_return("stub")
+    return f
+
+def fixture_other(fake, mock):
+    mock.when(fake).then_return("other")
+    return fake
+
+def fixture_clears(mock):
+    mock.reset()
+
+def fixture_clean(mock):
+    mock.reset()
+
+def fixture_spy(mock):
+    return mock.wrap(fetch)
+
+def fixture_conf(spy, mock):
+    mock.when(spy).then_return("conf")
+
+def fixture_set(mock):
+    f = mock.wrap(fetch)
+    mock.when(f).then_return("set")
+    f("setup")
+    return f
+
+def fixture_conf_set(set, mock):
+    mock.when(set).then_return("conf_set")
+    return set
+
+def fixture_hold(spy):
+    return spy
+
+def fixture_calls(fake):
+    return fake("setup")
+
+def fixture_fails(fake, mock):
+    mock.when(fake).then_return("partial")
+    fail("no")
+`
+	params := []string{
+		"fake", "other", "clears", "fake, clears", "clears, fake", "clean, fake", "fake, clean",
+		"spy, fake", "fake, spy", "spy, conf", "conf", "conf, spy", "fake, other", "other, fake",
+		"hold", "spy, hold", "hold, spy", "set", "conf_set", "set, conf_set", "conf_set, set",
+		"hold, set", "conf_set, spy, hold", "calls, fake", "fake, calls", "other, calls", "fails", "conf, clean, other", "",
+	}
+	var tests []string
+	for i, p := range params {
+		values := "[" + p + "]"
+		if p != "" {
+			p += ", "
+		}
+		tests = append(tests, fmt.Sprintf(`
+def test_%02d(%smock):
+    values = [v("value") for v in %s if type(v) == "mock"]
+    f = mock.wrap(fetch)
+    fail(values, f("x"), mock.call_count(f), [c["args"] for c in mock.calls(f)])
+`, i, p, values))
+	}
+	run := func(order []string) map[string]string {
+		got := map[string]string{}
+		for _, tr := range runSrc(t, "m.star", fixtures+strings.Join(order, ""), DefaultOptions()).Tests {
+			got[tr.Name] = fmt.Sprint(tr.Error)
+		}
+		return got
+	}
+	alone := map[string]string{}
+	for _, test := range tests {
+		maps.Copy(alone, run([]string{test}))
+	}
+	if len(alone) != len(params) {
+		t.Fatalf("ran %d tests, want %d", len(alone), len(params))
+	}
+	random := rand.New(rand.NewPCG(1, 2))
+	for range 30 {
+		// Tests run in the order of their names or of the file, so change both.
+		order := random.Perm(len(tests))
+		var src []string
+		want := map[string]string{}
+		for i, j := range order {
+			src = append(src, strings.Replace(tests[j], fmt.Sprintf("test_%02d", j), fmt.Sprintf("test_%02d", i), 1))
+			want[fmt.Sprintf("test_%02d", i)] = alone[fmt.Sprintf("test_%02d", j)]
+		}
+		for name, got := range run(src) {
+			if got != want[name] {
+				t.Errorf("order %v, %s:\n%s\nalone:\n%s", order, name, got, want[name])
+			}
+		}
+	}
+}
+
+// A test-scoped fixture gives each test a new value, also if a file-scoped one uses it.
+func TestTestScopedFixtureInFileScopedOne(t *testing.T) {
+	for _, params := range []string{"hold, items", "items, hold"} {
+		res := runSrc(t, "m.star", strings.ReplaceAll(`
+__fixture_config__ = {"hold": "file"}
+
+def fixture_items():
+    return []
+
+def fixture_hold(items):
+    return len(items)
+
+def test_1(PARAMS):
+    items.append(1)
+
+def test_2(PARAMS):
+    assert.eq([items, hold], [[], 0])
+`, "PARAMS", params), DefaultOptions())
+		for _, tr := range res.Tests {
+			if !tr.Passed {
+				t.Errorf("(%s) %s failed: %v", params, tr.Name, tr.Error)
+			}
+		}
+	}
+}
+
+// A fixture that does nothing with mocks runs only for tests that use it, and for the
+// first use of a file-scoped fixture that uses it.
+func TestFixtureWithoutMocksIsNotRepeated(t *testing.T) {
+	res := runSrc(t, "m.star", `
+__fixture_config__ = {"db": "file", "seed": "file"}
+
+def fixture_db():
+    return []
+
+def fixture_row(db):
+    db.append("row")
+
+def fixture_seed(row, db):
+    return db
+
+def test_1(seed):
+    assert.eq(seed, ["row"])
+
+def test_2(seed):
+    assert.eq(seed, ["row"])
+`, DefaultOptions())
+	for _, tr := range res.Tests {
+		if !tr.Passed {
+			t.Errorf("%s failed: %v", tr.Name, tr.Error)
+		}
+	}
+}
+
+// A mock.reset in a file-scoped fixture also clears what is kept for later tests.
+func TestMockResetInFileScopedFixture(t *testing.T) {
+	res := runSrc(t, "m.star", `
+def fetch(url):
+    return "real"
+
+__fixture_config__ = {"fake": "file"}
+
+def fixture_fake(mock):
+    f = mock.wrap(fetch)
+    mock.when(f).then_return("old")
+    mock.reset()
+    mock.when(f).called_with("/a").then_return("a")
+    return f
+
+def test_1(fake):
+    assert.eq([fake("/x"), fake("/a")], ["real", "a"])
+
+def test_2(fake):
+    assert.eq([fake("/x"), fake("/a")], ["real", "a"])
 `, DefaultOptions())
 	for _, tr := range res.Tests {
 		if !tr.Passed {

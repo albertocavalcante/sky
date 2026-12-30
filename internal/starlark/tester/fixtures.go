@@ -39,6 +39,8 @@ type FixtureRegistry struct {
 	resolving map[string]bool
 	// builtins holds pre-computed builtin fixture values (e.g., mock)
 	builtins map[string]starlark.Value
+	// mock is the manager behind the mock fixture, or nil
+	mock *MockManager
 }
 
 // NewFixtureRegistry creates a new fixture registry.
@@ -93,6 +95,15 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 	// ClearTestCache between tests) so a fixture shared by a test and its
 	// dependencies resolves to a single instance per test.
 	if val, ok := r.cache[name]; ok {
+		if r.mock != nil {
+			for _, step := range r.mock.useFixture(name) {
+				if step.do != nil {
+					r.mock.repeat(step)
+				} else if _, err := r.GetOrCompute(thread, step.fixture, registry); err != nil {
+					return nil, fmt.Errorf("resolving fixture %q dependencies: %w", name, err)
+				}
+			}
+		}
 		return val, nil
 	}
 
@@ -105,6 +116,12 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 	}
 	r.resolving[name] = true
 	defer delete(r.resolving, name)
+
+	complete := false
+	if r.mock != nil {
+		finish := r.mock.startFixture(name, fixture.Scope == ScopeFile)
+		defer func() { finish(complete) }()
+	}
 
 	// Compute the fixture value
 	// First resolve any dependencies the fixture might have
@@ -119,6 +136,7 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 	}
 
 	r.cache[name] = val
+	complete = true
 
 	return val, nil
 }
