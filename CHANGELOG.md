@@ -88,7 +88,7 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
-- **`skycheck`** prints warnings at the same position in the same order in each run.
+- **`skycheck`** prints errors and warnings at the same position in the same order in each run.
 - **skycheck** reports a load of a private name such as `_f` once, not twice.
 - **`skycheck` and `skyls`** accept repeated labels in `exports_files`. For a loaded
   name, which can be a macro that accepts them, they report a warning, not an error.
