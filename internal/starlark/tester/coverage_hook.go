@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
 )
 
 // execModule runs a source file. Positions, and so tracebacks and the errors in
@@ -34,11 +35,34 @@ func (r *Runner) execModule(thread *starlark.Thread, filename string, src []byte
 		for _, pos := range program.positions {
 			r.coverage.RegisterLine(path, int(pos.Line))
 		}
+		r.addCounts(path, program.positions)
 		r.covered[name] = path
 	}
 	globals, err := program.code.Init(thread, predeclared)
 	globals.Freeze()
 	return globals, err
+}
+
+// addCounts makes room to count the lines of a file. It never replaces the
+// counts of a file, because they are not in the report yet. A file without
+// statements gets none, so that it stays out of the report.
+func (r *Runner) addCounts(path string, positions []syntax.Position) {
+	if _, ok := r.counts[path]; ok || len(positions) == 0 {
+		return
+	}
+	last := 0
+	for _, pos := range positions {
+		last = max(last, int(pos.Line))
+	}
+	r.counts[path] = make([]int, last+1)
+}
+
+// flushCounts adds the statements counted in this run to its coverage. No
+// thread of the run may still be executing.
+func (r *Runner) flushCounts() {
+	for path, counts := range r.counts {
+		r.coverage.AddHits(path, counts)
+	}
 }
 
 // coveredPath returns the path that a file is reported under, or "" if it does
@@ -55,22 +79,29 @@ func (r *Runner) coveredPath(filename string) string {
 	return r.names.Name(path)
 }
 
-// setupCoverageHook counts each statement that thread enters.
+// setupCoverageHook counts each statement that thread enters. The threads of a
+// run take turns on one goroutine, so counting needs no lock.
 func (r *Runner) setupCoverageHook(thread *starlark.Thread) {
 	if r.coverage == nil {
 		return
 	}
 	var lastFn *starlark.Function
 	var path string
+	var counts []int
 	thread.OnExec = func(fn *starlark.Function, pc uint32) {
 		if fn != lastFn {
 			lastFn, path = fn, r.covered[fn.Position().Filename()]
+			counts = r.counts[path]
 		}
 		if path == "" {
 			return
 		}
 		if pos, ok := fn.StatementAt(pc); ok {
-			r.coverage.BeforeExec(path, int(pos.Line))
+			if line := int(pos.Line); line < len(counts) {
+				counts[line]++
+			} else {
+				r.coverage.BeforeExec(path, line)
+			}
 		}
 	}
 }

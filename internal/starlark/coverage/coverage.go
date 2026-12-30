@@ -296,6 +296,18 @@ func (c *DefaultCollector) BeforeExec(filename string, line int) {
 	fc.Lines.RecordHit(line)
 }
 
+// AddHits adds counts[line] runs of each line, for a caller that counts by itself.
+func (c *DefaultCollector) AddHits(filename string, counts []int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	lines := c.report.AddFile(filename).Lines
+	for line, n := range counts {
+		if line > 0 && n > 0 {
+			lines.Hits[line] += n
+		}
+	}
+}
+
 // RegisterLine registers a line as executable with zero hits, so unexecuted
 // lines are reported as missing.
 func (c *DefaultCollector) RegisterLine(filename string, line int) {

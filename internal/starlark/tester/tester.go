@@ -279,6 +279,7 @@ type Runner struct {
 	testFile  string            // path of the current run
 	importer  string            // path of the file whose top level runs; only that can load
 	covered   map[string]string // name in the coverage report by name in positions, of files that count
+	counts    map[string][]int  // runs of each line, by name in the coverage report
 }
 
 // New creates a new test runner.
@@ -411,9 +412,13 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	r.output.Reset()
 	r.stubs = StubLog{}
 	r.covered = make(map[string]string)
+	r.counts = make(map[string][]int)
 	if r.collected != nil {
 		r.coverage = coverage.NewCollector()
-		defer func() { r.collected.Merge(r.coverage) }()
+		defer func() {
+			r.flushCounts()
+			r.collected.Merge(r.coverage)
+		}()
 	}
 	if r.names = r.opts.Names; r.names == nil {
 		r.names = reportpath.New()
