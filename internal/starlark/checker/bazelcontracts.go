@@ -358,6 +358,7 @@ var nonRuleBuildBuiltins = map[string]bool{
 	"environment_group": true,
 	"existing_rule":     true,
 	"existing_rules":    true,
+	"exports_files":     true,
 	"fail":              true,
 	"glob":              true,
 	"licenses":          true,
@@ -366,6 +367,39 @@ var nonRuleBuildBuiltins = map[string]bool{
 	"print":             true,
 	"select":            true,
 	"subpackages":       true,
+}
+
+// loadedBindings returns the bindings that load statements make.
+func loadedBindings(f *syntax.File) map[*syntax.Ident]bool {
+	loaded := make(map[*syntax.Ident]bool)
+	for _, stmt := range f.Stmts {
+		if load, ok := stmt.(*syntax.LoadStmt); ok {
+			for _, id := range load.To {
+				if b := identBinding(id); b != nil && b.First != nil {
+					loaded[b.First] = true
+				}
+			}
+		}
+	}
+	return loaded
+}
+
+// loadedCallee returns the name that call calls if it is loaded, or a field of a loaded
+// value such as rules.library.
+func loadedCallee(call *syntax.CallExpr, loaded map[*syntax.Ident]bool) (string, bool) {
+	fn, suffix := unparen(call.Fn), ""
+	for {
+		dot, ok := fn.(*syntax.DotExpr)
+		if !ok {
+			break
+		}
+		fn, suffix = unparen(dot.X), "."+dot.Name.Name+suffix
+	}
+	b := identBinding(fn)
+	if b == nil || !loaded[b.First] {
+		return "", false
+	}
+	return fn.(*syntax.Ident).Name + suffix, true
 }
 
 // normalizePackageLocalLabel normalizes ":foo" to "foo" for package-local
@@ -379,9 +413,11 @@ func normalizePackageLocalLabel(label string) string {
 
 // checkDuplicateLabelsInBUILD checks top-level rule calls in BUILD files for
 // exact duplicate labels within unconditional literal string lists passed to
-// known label_list attributes.
+// known label_list attributes. Bazel refuses them for a rule. A loaded name can also be
+// a macro, which may accept them, so it only gets a warning.
 func checkDuplicateLabelsInBUILD(f *syntax.File) []Diagnostic {
 	var diagnostics []Diagnostic
+	loaded := loadedBindings(f)
 	for _, stmt := range f.Stmts {
 		exprStmt, ok := stmt.(*syntax.ExprStmt)
 		if !ok {
@@ -393,6 +429,10 @@ func checkDuplicateLabelsInBUILD(f *syntax.File) []Diagnostic {
 		}
 		if id, ok := unparen(call.Fn).(*syntax.Ident); ok && nonRuleBuildBuiltins[id.Name] {
 			continue
+		}
+		severity, note := SeverityError, ""
+		if name, ok := loadedCallee(call, loaded); ok {
+			severity, note = SeverityWarning, fmt.Sprintf(", an error in Bazel if %s is a rule", name)
 		}
 		pc := parseCallArgs(call)
 		for _, kw := range pc.kwOrder {
@@ -430,9 +470,9 @@ func checkDuplicateLabelsInBUILD(f *syntax.File) []Diagnostic {
 					diagnostics = append(diagnostics, Diagnostic{
 						Pos:      start,
 						End:      end,
-						Severity: SeverityError,
+						Severity: severity,
 						Code:     "duplicate-label-in-list",
-						Message:  msg,
+						Message:  msg + note,
 					})
 				} else {
 					seen[norm] = raw
