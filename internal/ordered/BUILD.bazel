@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "ordered",
+    srcs = ["ordered.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/ordered",
+    visibility = ["//:__subpackages__"],
+)
+
+go_test(
+    name = "ordered_test",
+    srcs = ["ordered_test.go"],
+    embed = [":ordered"],
+)

@@ -10,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/atomicfile"
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/diffutil"
+	"github.com/albertocavalcante/sky/internal/ordered"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
@@ -334,15 +336,27 @@ func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []strin
 
 	needsFormat := false
 
-	for _, path := range files {
-		if canceled(ctx, stderr) {
-			return exitError
-		}
+	// Files are read and formatted concurrently. All output and all writes happen
+	// in this loop, one file after another in the order of files, so that the
+	// output does not change and nothing is written after a cancellation.
+	format := func(path string) *formatter.Result {
 		r := ruleOf(path)
-		result := formatter.FormatFileWith(r.engine(engine), path, r.kind)
-		if canceled(ctx, stderr) {
+		return formatter.FormatFileWith(r.engine(engine), path, r.kind)
+	}
+	results := ordered.Map(ctx, files, format)
+	if writeFlag && sharesFile(files) {
+		// The second name of a file must be read after the first one was written.
+		results = ordered.Lazy(ctx, files, format)
+	}
+
+	next := 0
+	for result, err := range results {
+		// err is that of ctx. The first check also stops results that are ready.
+		if canceled(ctx, stderr) || err != nil {
 			return exitError
 		}
+		path := files[next]
+		next++
 
 		if result.Err != nil {
 			cli.Writef(stderr, "skyfmt: %s: %v\n", path, result.Err)
@@ -388,6 +402,26 @@ func formatPathsWith(ctx context.Context, engine formatter.Engine, paths []strin
 		return exitNeedsFormat
 	}
 	return exitOK
+}
+
+// sharesFile reports whether two of the paths are one file, such as a symlink
+// and its target.
+func sharesFile(paths []string) bool {
+	// Only files with the same size and time are compared.
+	type key struct{ size, modified int64 }
+	seen := make(map[key][]os.FileInfo, len(paths))
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		k := key{info.Size(), info.ModTime().UnixNano()}
+		if slices.ContainsFunc(seen[k], func(other os.FileInfo) bool { return os.SameFile(info, other) }) {
+			return true
+		}
+		seen[k] = append(seen[k], info)
+	}
+	return false
 }
 
 // replaceUnchanged writes the formatted content unless the file changed after it

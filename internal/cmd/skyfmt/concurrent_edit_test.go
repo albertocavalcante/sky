@@ -15,11 +15,11 @@ import (
 // it writes the result.
 type interferingEngine struct {
 	formatter.Engine
-	interfere func() error
+	interfere func(formatting string) error
 }
 
 func (e interferingEngine) Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
-	if err := e.interfere(); err != nil {
+	if err := e.interfere(path); err != nil {
 		return nil, err
 	}
 	return e.Engine.Format(src, path, kind)
@@ -34,7 +34,11 @@ func TestWriteKeepsConcurrentEdit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	engine := interferingEngine{formatter.Buildtools, func() error {
+	// Only while a.star is formatted: files are formatted concurrently.
+	engine := interferingEngine{formatter.Buildtools, func(formatting string) error {
+		if formatting != path {
+			return nil
+		}
 		return os.WriteFile(path, []byte(edited), 0o644)
 	}}
 	code, stderr := writeWith(t, engine, path, other)
@@ -50,7 +54,7 @@ func TestWriteDoesNotRestoreDeletedFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("x=1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	engine := interferingEngine{formatter.Buildtools, func() error { return os.Remove(path) }}
+	engine := interferingEngine{formatter.Buildtools, func(string) error { return os.Remove(path) }}
 	if code, stderr := writeWith(t, engine, path); code != exitError {
 		t.Errorf("exit %d, stderr %q; want %d", code, stderr, exitError)
 	}
