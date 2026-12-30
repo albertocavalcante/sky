@@ -12,6 +12,7 @@ go_library(
     deps = [
         "//internal/cli",
         "//internal/cli/diagnostic",
+        "//internal/ordered",
         "//internal/sarifexport",
         "//internal/skyconfig/loader",
         "//internal/starlark/annotation",
@@ -42,6 +43,7 @@ go_test(
         "guessed_host_test.go",
         "inputs_test.go",
         "package_test.go",
+        "parallel_test.go",
         "predeclared_test.go",
         "rich_test.go",
         "run_test.go",

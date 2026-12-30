@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/cli/diagnostic"
+	"github.com/albertocavalcante/sky/internal/ordered"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -303,15 +305,52 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	checkFile := newFileChecker(ctx, dialects, dialectnames.Provider{Set: dialects.Defined()}, extraNames)
 	wsChecker := workspacecheck.New(workspacecheck.Options{AssumeUnchanged: true})
 
+	// Files are read and checked concurrently. This loop takes the results one
+	// after another in the order of files, and it alone writes and decides.
+	type fileResult struct {
+		src      []byte
+		readErr  error
+		class    classifier.Classification
+		classErr error
+		diags    []checker.Diagnostic
+		err      error // of the check
+	}
+	check := func(path string) (r fileResult) {
+		if r.src, r.readErr = filekind.ReadRegularFile(path); r.readErr != nil {
+			return r
+		}
+		r.class, r.classErr = dialects.Classify(path)
+		if r.diags, r.err = checkFile(path, r.src); r.err != nil {
+			return r
+		}
+		if r.classErr == nil && r.class.Dialect == "bazel" {
+			if wsDiags := wsChecker.CheckFile(path, r.src); len(wsDiags) > 0 {
+				r.diags = workspacecheck.Merge(r.diags, wsDiags)
+				slices.SortStableFunc(r.diags, func(a, b checker.Diagnostic) int {
+					if a.Pos.Line != b.Pos.Line {
+						return int(a.Pos.Line) - int(b.Pos.Line)
+					}
+					return int(a.Pos.Col) - int(b.Pos.Col)
+				})
+			}
+		}
+		return r
+	}
+
 	// Check all files
 	var reasons []classifier.Reason
 	fileDialects := make([]classifier.FileDialect, 0, len(files))
-	for _, path := range files {
-		if err := ctx.Err(); err != nil {
+	next := 0
+	for r, err := range ordered.Map(ctx, files, check) {
+		if err == nil {
+			err = ctx.Err() // also stops results that are ready
+		}
+		if err != nil {
 			return failed(err)
 		}
-		src, err := filekind.ReadRegularFile(path)
-		if err != nil {
+		path := files[next]
+		next++
+		if err := r.readErr; err != nil {
 			// The findings of the other files are still worth reporting.
 			err = fmt.Errorf("%s: %w", path, err)
 			failures = append(failures, inputFailure{path, err.Error()})
@@ -322,46 +361,33 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 		result.FileCount++
 		if formatFlag == "sarif" {
-			sources[path] = src
+			sources[path] = r.src
 		}
-		class, classErr := dialects.Classify(path)
-		if classErr == nil {
-			reasons = append(reasons, class.Reason)
+		if r.classErr == nil {
+			reasons = append(reasons, r.class.Reason)
 			if jsonFlag {
-				fileDialects = append(fileDialects, classifier.NewFileDialect(path, class))
+				fileDialects = append(fileDialects, classifier.NewFileDialect(path, r.class))
 			}
 		}
 
-		diags, err := checkFile(path, src)
-		if err != nil {
+		if err := r.err; err != nil {
 			if formatFlag == "sarif" {
 				failures = append(failures, inputFailure{path, err.Error()})
 				continue
 			}
 			return failed(err)
 		}
-		if classErr == nil && class.Dialect == "bazel" {
-			if wsDiags := wsChecker.CheckFile(path, src); len(wsDiags) > 0 {
-				diags = workspacecheck.Merge(diags, wsDiags)
-				slices.SortStableFunc(diags, func(a, b checker.Diagnostic) int {
-					if a.Pos.Line != b.Pos.Line {
-						return int(a.Pos.Line) - int(b.Pos.Line)
-					}
-					return int(a.Pos.Col) - int(b.Pos.Col)
-				})
-			}
-		}
 		if formatFlag == "sarif" {
-			for _, d := range diags {
+			for _, d := range r.diags {
 				if d.Code == "parse-error" {
 					failures = append(failures, inputFailure{path, fmt.Sprintf("%s: %s", path, d.Message)})
 				}
 			}
 		}
-		if formatFlag == "rich" && len(diags) > 0 {
-			excerpts[path] = captureLines(richView, src, diags)
+		if formatFlag == "rich" && len(r.diags) > 0 {
+			excerpts[path] = captureLines(richView, r.src, r.diags)
 		}
-		result.Diagnostics = append(result.Diagnostics, diags...)
+		result.Diagnostics = append(result.Diagnostics, r.diags...)
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -585,7 +611,8 @@ func outputJSON(w io.Writer, result checker.Result, dialects []classifier.FileDi
 // the provider reports for the file's dialect and kind, plus the names skytest
 // binds if it is a test file, the names sky binds if it is one of its config
 // files, any shebang-identified host environment, and the extra names. Files
-// with the same environment share a checker.
+// with the same environment share a checker. The function is safe to call
+// concurrently if cl and p are.
 func newFileChecker(ctx context.Context, cl classifier.Classifier, p builtins.EnvironmentProvider, extra []string) func(path string, src []byte) ([]checker.Diagnostic, error) {
 	type key struct {
 		dialect string
@@ -599,6 +626,7 @@ func newFileChecker(ctx context.Context, cl classifier.Classifier, p builtins.En
 		checker *checker.Checker
 		env     builtins.Environment // for types
 	}
+	var mu sync.Mutex // guards cache
 	cache := make(map[key]host)
 	return func(path string, src []byte) ([]checker.Diagnostic, error) {
 		class, err := cl.Classify(path)
@@ -609,6 +637,7 @@ func newFileChecker(ctx context.Context, cl classifier.Classifier, p builtins.En
 		configEnv, isConfig := predeclared.SkyConfig(path)
 		shebangEnv, shebangHost, _ := predeclared.ShebangFor(path, class, src)
 		k := key{class.Dialect, class.FileKind, isTest, isConfig, shebangHost, class.Unsure}
+		mu.Lock()
 		h, ok := cache[k]
 		if !ok {
 			opts := checker.OptionsFor(p, k.dialect, k.kind).
@@ -623,6 +652,7 @@ func newFileChecker(ctx context.Context, cl classifier.Classifier, p builtins.En
 			h.env.Names = slices.Concat(h.env.Names, testEnv.Names, configEnv.Names, shebangEnv.Names, extra)
 			cache[k] = h
 		}
+		mu.Unlock()
 		diags, err := h.checker.CheckFile(path, src)
 		for i := range diags {
 			if strings.HasPrefix(diags[i].Message, annotation.NotAllowed) {
