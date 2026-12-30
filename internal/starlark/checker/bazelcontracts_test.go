@@ -333,6 +333,34 @@ cc_library(name = "lib", deps = [COMMON, ":a", ":a"])
 	}
 }
 
+// A macro can accept repeated labels, and a loaded name can be a macro.
+func TestDuplicateLabelsOfLoadedName(t *testing.T) {
+	const srcs = `(name = "m", srcs = ["a.txt", ":a.txt"])` + "\n"
+	for _, tc := range []struct {
+		src  string
+		want Severity // 0 is no finding
+		note string
+	}{
+		{"load(\":defs.bzl\", \"mac\")\nmac" + srcs, SeverityWarning, "if mac is a rule"},
+		{"load(\":defs.bzl\", m = \"mac\")\nm" + srcs, SeverityWarning, "if m is a rule"},
+		{"load(\":defs.bzl\", \"lib\")\nlib.a.mac" + srcs, SeverityWarning, "if lib.a.mac is a rule"},
+		{"load(\":defs.bzl\", \"mac\")\nfilegroup" + srcs, SeverityError, ""},
+		{"exports_files(srcs = [\"b.txt\", \"b.txt\"])\n", 0, ""},
+	} {
+		var got []Diagnostic
+		for _, d := range contractDiags(t, bazelBuildOptions(), "BUILD.bazel", tc.src) {
+			if d.Code == "duplicate-label-in-list" {
+				got = append(got, d)
+			}
+		}
+		switch {
+		case tc.want == 0 && len(got) == 0:
+		case len(got) != 1 || got[0].Severity != tc.want || !strings.HasSuffix(got[0].Message, tc.note):
+			t.Errorf("%s: got %v, want severity %v with %q", tc.src, got, tc.want, tc.note)
+		}
+	}
+}
+
 // --- Rule 3 (B1, B2, B6, B14): rule-attr-contract ---
 
 func TestBazelContracts_B2_RuleAttrAccessorMismatch(t *testing.T) {
