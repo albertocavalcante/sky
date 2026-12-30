@@ -559,6 +559,79 @@ func TestExponentialDAGPreviewAndCapturedLocalSafety(t *testing.T) {
 	c.Disconnect(t, false)
 }
 
+// A local that a nested function uses is shown by its value, both in the frame
+// that owns it and in the nested frame, and is hidden until it is assigned.
+func TestCapturedLocalValues(t *testing.T) {
+	prog := writeStarFile(t, t.TempDir(), "captured.star", strings.Join([]string{
+		"x = 'outer_global'",
+		"def outer(p):",
+		"    def g(ready):",
+		"        y = 'inner'",
+		"        def h():",
+		"            return y",
+		"        breakpoint()",
+		"        if ready:",
+		"            return x, p, h()",
+		"    breakpoint()",
+		"    g(False)",
+		"    x = 42",
+		"    breakpoint()",
+		"    g(True)",
+		"outer('arg')",
+		"",
+	}, "\n"))
+
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog})
+	c.ConfigurationDone(t)
+
+	// want maps a name to its displayed value; "" means not assigned yet.
+	for _, stop := range []struct {
+		where string
+		want  map[string]map[string]string // scope -> name -> value
+	}{
+		{"outer, unassigned", map[string]map[string]string{"Locals": {"p": `"arg"`, "x": ""}}},
+		{"nested, unassigned", map[string]map[string]string{"Locals": {"y": `"inner"`}, "Free Vars": {"p": `"arg"`, "x": ""}}},
+		{"outer, assigned", map[string]map[string]string{"Locals": {"p": `"arg"`, "x": "42"}}},
+		{"nested, assigned", map[string]map[string]string{"Locals": {"y": `"inner"`}, "Free Vars": {"p": `"arg"`, "x": "42"}}},
+	} {
+		stopped, _ := c.DrainUntilStopped(t)
+		frameID := c.StackTrace(t, stopped.Body.ThreadId).Body.StackFrames[0].Id
+		got := map[string]map[string]string{}
+		for _, scope := range c.Scopes(t, frameID).Body.Scopes {
+			values := map[string]string{}
+			if scope.Name == "Locals" || scope.Name == "Free Vars" {
+				for _, v := range c.Variables(t, scope.VariablesReference, 0, 0).Body.Variables {
+					values[v.Name] = v.Value
+				}
+			}
+			got[scope.Name] = values
+		}
+		for scope, names := range stop.want {
+			for name, want := range names {
+				value, shown := got[scope][name]
+				if value != want || shown != (want != "") {
+					t.Errorf("%s: %s[%s] = %q (shown %v), want %q", stop.where, scope, name, value, shown, want)
+				}
+				for _, evalContext := range []string{"repl", "hover"} {
+					if want == "" {
+						c.EvaluateError(t, name, frameID, evalContext, evalContext == "repl")
+					} else if res := c.Evaluate(t, name, frameID, evalContext).Body.Result; res != want {
+						t.Errorf("%s: %s(%s) = %q, want %q", stop.where, evalContext, name, res, want)
+					}
+				}
+			}
+		}
+		c.Continue(t, stopped.Body.ThreadId)
+	}
+	if exitCode, _ := c.DrainUntilTerminated(t); exitCode != 0 {
+		t.Fatalf("exitCode = %d, want 0", exitCode)
+	}
+	c.Disconnect(t, false)
+}
+
 func TestDebugTestModeSingleAndFailingTests(t *testing.T) {
 	dir := t.TempDir()
 	prog := writeStarFile(t, dir, "math_test.star", strings.Join([]string{
