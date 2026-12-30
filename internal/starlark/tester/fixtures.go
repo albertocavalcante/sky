@@ -111,10 +111,10 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 	r.resolving[name] = true
 	defer delete(r.resolving, name)
 
-	complete := false
+	var cache func() // set if the fixture succeeds
 	if r.mock != nil {
 		finish := r.mock.startFixture(name, fixture.Scope == ScopeFile)
-		defer func() { finish(complete) }()
+		defer func() { finish(cache) }()
 	}
 
 	// Compute the fixture value
@@ -129,8 +129,8 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 		return nil, fmt.Errorf("calling fixture %q: %w", name, err)
 	}
 
-	r.cache[name] = val
-	complete = true
+	cache = func() { r.cache[name] = val }
+	cache()
 
 	return val, nil
 }

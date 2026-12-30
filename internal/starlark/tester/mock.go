@@ -38,14 +38,20 @@ type MockManager struct {
 
 // fixtureRun is what a fixture did with mocks.
 type fixtureRun struct {
-	fileScoped bool // or part of the run of a file-scoped fixture
-	steps      []mockStep
+	name  string
+	steps []mockStep
+	// fileScoped is also set in runs that a file-scoped fixture uses.
+	fileScoped bool
+	// mocks has the mocks in steps.
+	mocks []*MockWrapper
+	// cache makes the value of the run the value of the fixture in the current test.
+	cache func()
 }
 
 // mockStep is the use of another fixture, or something done with a mock. The caller of
 // do must hold the manager's mu.
 type mockStep struct {
-	fixture string
+	fixture *fixtureRun
 	do      func()
 }
 
@@ -126,27 +132,25 @@ func (mm *MockManager) startFile() {
 	clear(mm.shared)
 }
 
-// startFixture records what the fixture does until finish is called.
-func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(ok bool)) {
+// startFixture records what the fixture does until finish is called. A complete run has a
+// cache function.
+func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(cache func())) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	if last := len(mm.running) - 1; last >= 0 {
-		outer := mm.running[last]
-		outer.steps = append(outer.steps, mockStep{fixture: name})
-		fileScoped = fileScoped || outer.fileScoped
-	}
-	run := &fixtureRun{fileScoped: fileScoped}
+	run := &fixtureRun{name: name, fileScoped: fileScoped}
+	mm.addToOuter(run)
 	mm.running = append(mm.running, run)
 	mm.used[name] = true
-	return func(ok bool) {
+	return func(cache func()) {
 		mm.mu.Lock()
 		defer mm.mu.Unlock()
 		mm.running = mm.running[:len(mm.running)-1]
-		if ok {
-			mm.done[name] = run
-		} else {
+		if cache == nil {
 			delete(mm.done, name)
+			return
 		}
+		run.cache = cache
+		mm.done[name] = run
 	}
 }
 
@@ -155,22 +159,45 @@ func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(o
 func (mm *MockManager) useFixture(name string) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	if last := len(mm.running) - 1; last >= 0 {
-		outer := mm.running[last]
-		outer.steps = append(outer.steps, mockStep{fixture: name})
+	if run := mm.done[name]; run != nil {
+		mm.addToOuter(run)
+		mm.repeat(run)
 	}
-	mm.repeat(name)
 }
 
-func (mm *MockManager) repeat(name string) {
-	if mm.used[name] {
+// addToOuter notes that the fixture that runs now uses run.
+func (mm *MockManager) addToOuter(run *fixtureRun) {
+	last := len(mm.running) - 1
+	if last < 0 {
 		return
 	}
-	mm.used[name] = true
-	run := mm.done[name]
-	if run == nil {
+	outer := mm.running[last]
+	outer.steps = append(outer.steps, mockStep{fixture: run})
+	if outer.fileScoped {
+		mm.share(run)
+	}
+}
+
+// share keeps the mocks of run for later tests, because a file-scoped fixture uses it.
+func (mm *MockManager) share(run *fixtureRun) {
+	run.fileScoped = true
+	for _, wrapper := range run.mocks {
+		mm.shared[wrapper.wrapped] = wrapper
+	}
+	for _, step := range run.steps {
+		if step.fixture != nil {
+			mm.share(step.fixture)
+		}
+	}
+}
+
+func (mm *MockManager) repeat(run *fixtureRun) {
+	if mm.used[run.name] {
 		return
 	}
+	mm.used[run.name] = true
+	run.cache()
+	mm.done[run.name] = run
 	for _, step := range run.steps {
 		if step.do != nil {
 			step.do()
@@ -190,8 +217,11 @@ func (mm *MockManager) step(wrapper *MockWrapper, do func()) {
 	}
 	run := mm.running[last]
 	run.steps = append(run.steps, mockStep{do: do})
-	if wrapper != nil && run.fileScoped {
-		mm.shared[wrapper.wrapped] = wrapper
+	if wrapper != nil {
+		run.mocks = append(run.mocks, wrapper)
+		if run.fileScoped {
+			mm.shared[wrapper.wrapped] = wrapper
+		}
 	}
 }
 

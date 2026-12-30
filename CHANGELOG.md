@@ -81,14 +81,14 @@ Sky is a pre-release: commands, flags and output can still change.
 ### Fixed
 
 - **skycheck** reports a load of a private name such as `_f` once, not twice.
-- **skytest:** return values that a file-scoped fixture sets on a mock now last for all
-  tests. They were lost after the first test that used the fixture.
 - **`skycheck` and `skyls`** no longer warn that an extension file loads a dev
   dependency if `MODULE.bazel` uses the extension only as a dev dependency.
 - **skyls** completes the variables and nested functions of the function you are
   in, and the variables of comprehensions.
 - **skyrepl:** `load()` runs a file again after you change it, without a restart.
   Ctrl-C at the prompt no longer cancels the next command.
+- **skytest:** return values that a file-scoped fixture sets on a mock now last for all
+  tests. They were lost after the first test that used the fixture.
 - **`skycheck` and `skyls`** check the loads of files with a string such as
   `"\303\251"`, and of files that load them. They skipped these files silently.
 - **skylint** lints a very long expression or `elif` chain, as generated files

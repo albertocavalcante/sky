@@ -106,7 +106,7 @@ func TestMockFixturesDoNotDependOnTestOrder(t *testing.T) {
 def fetch(url):
     return "real"
 
-__fixture_config__ = {n: "file" for n in ["fake", "other", "clears", "conf", "calls", "fails"]}
+__fixture_config__ = {n: "file" for n in ["fake", "other", "clears", "conf", "calls", "fails", "hold", "conf_set"]}
 
 def fixture_fake(mock):
     f = mock.wrap(fetch)
@@ -129,6 +129,19 @@ def fixture_spy(mock):
 def fixture_conf(spy, mock):
     mock.when(spy).then_return("conf")
 
+def fixture_set(mock):
+    f = mock.wrap(fetch)
+    mock.when(f).then_return("set")
+    f("setup")
+    return f
+
+def fixture_conf_set(set, mock):
+    mock.when(set).then_return("conf_set")
+    return set
+
+def fixture_hold(spy):
+    return spy
+
 def fixture_calls(fake):
     return fake("setup")
 
@@ -139,18 +152,21 @@ def fixture_fails(fake, mock):
 	params := []string{
 		"fake", "other", "clears", "fake, clears", "clears, fake", "clean, fake", "fake, clean",
 		"spy, fake", "fake, spy", "spy, conf", "conf", "conf, spy", "fake, other", "other, fake",
-		"calls, fake", "fake, calls", "other, calls", "fails", "conf, clean, other", "",
+		"hold", "spy, hold", "hold, spy", "set", "conf_set", "set, conf_set", "conf_set, set",
+		"hold, set", "conf_set, spy, hold", "calls, fake", "fake, calls", "other, calls", "fails", "conf, clean, other", "",
 	}
 	var tests []string
 	for i, p := range params {
+		values := "[" + p + "]"
 		if p != "" {
 			p += ", "
 		}
 		tests = append(tests, fmt.Sprintf(`
 def test_%02d(%smock):
+    values = [v("value") for v in %s if type(v) == "mock"]
     f = mock.wrap(fetch)
-    fail(f("x"), mock.call_count(f), [c["args"] for c in mock.calls(f)])
-`, i, p))
+    fail(values, f("x"), mock.call_count(f), [c["args"] for c in mock.calls(f)])
+`, i, p, values))
 	}
 	run := func(order []string) map[string]string {
 		got := map[string]string{}
