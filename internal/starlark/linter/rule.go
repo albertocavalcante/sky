@@ -132,11 +132,27 @@ type Pass struct {
 	// Only valid for rules listed in the current rule's Requires.
 	ResultOf func(*Rule) any
 
+	// inOrder is nil if the files are linted one after another; see InOrder.
+	inOrder func(func())
+
 	// shared has one value of each type; see Shared.
 	shared map[reflect.Type]any
 
 	// runShared has one value of each type; see RunShared.
 	runShared map[reflect.Type]any
+}
+
+// InOrder calls f, which has an effect outside the Pass, such as printing. Driver.Run
+// lints several files at the same time, but calls these functions one at a time, in the
+// order of the files. It calls f at once if all files before this one are done, so a rule
+// that hangs still shows what it printed. Otherwise f waits, and is left out if the run
+// ends before. f must not call InOrder.
+func (p *Pass) InOrder(f func()) {
+	if p.inOrder == nil {
+		f()
+		return
+	}
+	p.inOrder(f)
 }
 
 // Shared returns the value of type T that the rules of one lint of one file
@@ -155,9 +171,10 @@ func Shared[T any](p *Pass, create func() T) T {
 	return value
 }
 
-// RunShared is Shared for all files of one call of the driver. The driver lints
-// them one after another, so the value needs no lock. An editor makes one call for
-// each lint, so nothing in the value outlives an edit.
+// RunShared is Shared for many files of one call of the driver. Driver.Run lints
+// several files at the same time and has a value for each of its workers. The files
+// that share a value are linted one after another, so it needs no lock. An editor
+// makes one call for each lint, so nothing in the value outlives an edit.
 func RunShared[T any](p *Pass, create func() T) T {
 	key := reflect.TypeFor[T]()
 	if value, ok := p.runShared[key]; ok {

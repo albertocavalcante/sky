@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -78,9 +79,13 @@ func countRule(findings []linter.Finding, rule string) int {
 	return n
 }
 
-func TestLoadedFileIsParsedOncePerRun(t *testing.T) {
+func TestLoadedFileIsParsedOncePerWorker(t *testing.T) {
 	const packages = 6
 	root := writeWorkspace(t, sharedHelper(packages, deprecatedHelper))
+	procs := runtime.GOMAXPROCS(4)
+	t.Cleanup(func() { runtime.GOMAXPROCS(procs) })
+	many, manyLoads := runWith(t, linter.DefaultLoadCacheBytes, root)
+	runtime.GOMAXPROCS(1)
 
 	off, offLoads := runWith(t, 0, root)
 	on, onLoads := runWith(t, linter.DefaultLoadCacheBytes, root)
@@ -94,9 +99,12 @@ func TestLoadedFileIsParsedOncePerRun(t *testing.T) {
 	if !reflect.DeepEqual(on, off) || !reflect.DeepEqual(tiny, off) {
 		t.Errorf("findings depend on the cache:\noff  %+v\non   %+v\ntiny %+v", off, on, tiny)
 	}
+	if !reflect.DeepEqual(many, on) {
+		t.Errorf("findings depend on the number of workers:\n4 %+v\n1 %+v", many, on)
+	}
 	// One parse for each set of files that the rules ask for.
-	if onLoads > 2 {
-		t.Errorf("%d parses of one loaded file, want at most 2", onLoads)
+	if onLoads > 2 || manyLoads > 4*2 {
+		t.Errorf("parses of one loaded file: %d with 1 worker, %d with 4; want at most 2 for each worker", onLoads, manyLoads)
 	}
 	if offLoads < 2*packages || tinyLoads != offLoads {
 		t.Errorf("parses: off=%d tiny=%d, want the same number, at least %d", offLoads, tinyLoads, 2*packages)

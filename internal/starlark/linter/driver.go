@@ -14,6 +14,7 @@ import (
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 
+	"github.com/albertocavalcante/sky/internal/ordered"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
@@ -74,40 +75,55 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 		Errors:   []FileError{},
 	}
 
-	op := d.newOperation()
-	// Process each file
-	for _, path := range files {
-		// Check for context cancellation
-		select {
-		case <-ctx.Done():
-			return result, ctx.Err()
-		default:
+	type item struct {
+		index int
+		path  string
+		class classifier.Classification
+	}
+	items := make([]item, len(files))
+	for i, path := range files {
+		items[i] = item{i, path, d.classify(path)}
+	}
+	type linted struct {
+		item
+		content  []byte
+		findings []Finding
+		err      error
+	}
+	// What the files of an operation share has no lock, so files that are linted at
+	// the same time have different operations.
+	idle := d.newOperations(ordered.Workers(len(items)))
+	turns := &turns{waiting: make(map[int][]func())}
+	lint := func(it item) linted {
+		op := <-idle
+		defer func() { idle <- op }()
+		file := linted{item: it}
+		op.inOrder = func(f func()) { turns.do(it.index, f) }
+		file.content, file.err = filekind.ReadRegularFile(it.path)
+		if file.err != nil {
+			file.err = fmt.Errorf("reading file: %w", file.err)
+			return file
 		}
-
-		class := d.classify(path)
-		result.Dialects[path] = class
-		var findings []Finding
-		content, err := filekind.ReadRegularFile(path)
+		file.findings, file.err = op.runContent(ctx, it.path, file.content, it.class, "", false)
+		return file
+	}
+	for file, err := range ordered.Map(ctx, items, lint) {
 		if err != nil {
-			err = fmt.Errorf("reading file: %w", err)
-		} else {
-			findings, err = op.runContent(ctx, path, content, class, "", false)
+			return result, err
+		}
+		turns.next()
+		result.Dialects[file.path] = file.class
+		if file.err != nil {
 			if ctx.Err() != nil {
 				return result, ctx.Err()
 			}
-			if d.CaptureSources && len(findings) > 0 {
-				result.Sources[path] = content
-			}
-		}
-		if err != nil {
-			result.Errors = append(result.Errors, FileError{
-				Path: path,
-				Err:  err,
-			})
+			result.Errors = append(result.Errors, FileError{Path: file.path, Err: file.err})
 			continue
 		}
-
-		result.Findings = append(result.Findings, findings...)
+		if d.CaptureSources && len(file.findings) > 0 {
+			result.Sources[file.path] = file.content
+		}
+		result.Findings = append(result.Findings, file.findings...)
 	}
 
 	return result, discoveryErr
@@ -148,7 +164,8 @@ func (d *Driver) classify(path string) classifier.Classification {
 	return class
 }
 
-// operation is what the files of one call of the driver share.
+// operation is what files that are linted one after another share: all files of one
+// call of the driver, or those of one of its workers.
 type operation struct {
 	registry *Registry
 	// The enabled rules in dependency order.
@@ -159,6 +176,7 @@ type operation struct {
 	locator *workspaceLocator
 
 	loadCacheBytes int64
+	inOrder        func(func())         // see Pass.InOrder
 	shared         map[reflect.Type]any // see RunShared
 }
 
@@ -172,6 +190,52 @@ func (d *Driver) newOperation() *operation {
 		loadCacheBytes: d.LoadCacheBytes,
 		shared:         map[reflect.Type]any{reflect.TypeFor[*keptValues](): &d.kept},
 	}
+}
+
+// turns calls functions one at a time, in the order of the files that they are for.
+type turns struct {
+	mu      sync.Mutex // held while a function runs
+	now     int        // the first file that is not done
+	waiting map[int][]func()
+}
+
+// do calls f if it is the turn of the file, or else keeps it.
+func (t *turns) do(file int, f func()) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if file != t.now {
+		t.waiting[file] = append(t.waiting[file], f)
+		return
+	}
+	f()
+}
+
+// next ends the turn of a file, and calls what waits for that of the next one.
+func (t *turns) next() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.now++
+	for _, f := range t.waiting[t.now] {
+		f()
+	}
+	delete(t.waiting, t.now)
+}
+
+// newOperations returns n operations that can run at the same time. Each keeps loaded
+// files of its own, because a check that finds the kept files in use parses the files
+// again. LoadCacheBytes is for all of them together.
+func (d *Driver) newOperations(n int) chan *operation {
+	ops := make(chan *operation, n)
+	for i := range n {
+		op := d.newOperation()
+		// Rounded up, because 0 would turn the cache off.
+		op.loadCacheBytes = (op.loadCacheBytes + int64(n) - 1) / int64(n)
+		if i > 0 {
+			op.shared[reflect.TypeFor[*keptValues]()] = new(keptValues)
+		}
+		ops <- op
+	}
+	return ops
 }
 
 func (op *operation) runContent(ctx context.Context, path string, content []byte, classification classifier.Classification, limit string, bounded bool) ([]Finding, error) {
@@ -303,6 +367,7 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 			ResultOf: func(r *Rule) any {
 				return results[r]
 			},
+			inOrder:   op.inOrder,
 			shared:    shared,
 			runShared: op.shared,
 		}

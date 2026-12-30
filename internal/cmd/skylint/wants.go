@@ -89,6 +89,7 @@ var wantWord = regexp.MustCompile(`^#\s*want\b(.*)$`)
 
 func (t *ruleTest) read(p *linter.Pass) (any, error) {
 	var wants []want
+	var bad []error
 	for i, comment := range linter.Comments(p.Content) {
 		found := wantWord.FindStringSubmatch(strings.TrimSpace(comment))
 		if found == nil {
@@ -96,11 +97,14 @@ func (t *ruleTest) read(p *linter.Pass) (any, error) {
 		}
 		parsed, err := t.parse(i+1, strings.TrimSpace(found[1]))
 		if err != nil {
-			t.bad = append(t.bad, fmt.Errorf("%s:%d: %w", p.FilePath, i+1, err))
+			bad = append(bad, fmt.Errorf("%s:%d: %w", p.FilePath, i+1, err))
 		}
 		wants = append(wants, parsed...)
 	}
-	t.wants[p.FilePath] = wants
+	p.InOrder(func() {
+		t.bad = append(t.bad, bad...)
+		t.wants[p.FilePath] = wants
+	})
 	return nil, nil
 }
 

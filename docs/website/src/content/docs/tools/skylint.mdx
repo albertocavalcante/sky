@@ -75,7 +75,8 @@ source.
 
 Some rules also read the files that a file loads. Many files often load the same ones,
 so skylint keeps them in memory, in about 16 MB. The limit is an estimate and covers
-only this cache, not the whole program.
+only this cache, not the whole program. skylint checks up to four files at once, and
+divides the limit between them.
 
 ```bash
 skylint --load-cache=0 .      # Least memory: read loaded files again each time

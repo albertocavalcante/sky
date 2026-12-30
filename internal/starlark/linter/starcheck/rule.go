@@ -66,7 +66,11 @@ func rule(root string, check linter.Check, function *starlark.Function, options 
 			path = relative(root, p.FilePath, resolved)
 			paths[root] = path
 		}
-		thread, stop := newThread(ctx, check.ID, options)
+		inOrder := options
+		if options.Print != nil {
+			inOrder.Print = func(message string) { p.InOrder(func() { options.Print(message) }) }
+		}
+		thread, stop := newThread(ctx, check.ID, inOrder)
 		defer stop()
 		args := starlark.Tuple{contextValue(p.Content, report), fileValue(p, path)}
 		result, err := starlark.Call(thread, function, args, nil)
