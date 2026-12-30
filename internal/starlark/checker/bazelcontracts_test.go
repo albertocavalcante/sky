@@ -1082,9 +1082,10 @@ def _impl(ctx):
     for target in ctx.attr.deps:
         v3 = target[MyInfo]
         print(v3.missing)
-    return (v1.missing, v2.missing)
+    v4 = getattr(ctx.attr, "dep")[MyInfo]
+    return (v1.missing, v2.missing, v4.missing)
 `,
-			want: []string{"provider-unknown-field", "provider-unknown-field", "provider-unknown-field"},
+			want: []string{"provider-unknown-field", "provider-unknown-field", "provider-unknown-field", "provider-unknown-field"},
 		},
 	}
 

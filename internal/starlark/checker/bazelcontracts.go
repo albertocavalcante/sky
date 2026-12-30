@@ -1573,11 +1573,14 @@ func collectNonTargets(f *syntax.File) map[*syntax.Ident]bool {
 	return vars
 }
 
-// canBeDict reports whether e is a dict or a call, which can return one.
+// canBeDict reports whether e is a dict or a call, which can return one. A getattr usually
+// reads a target, as in getattr(ctx.attr, "dep").
 func canBeDict(e syntax.Expr) bool {
 	switch e := unparen(e).(type) {
-	case *syntax.DictExpr, *syntax.CallExpr:
+	case *syntax.DictExpr:
 		return true
+	case *syntax.CallExpr:
+		return !isUniversalOrPredeclaredIdent(e.Fn, "getattr")
 	case *syntax.Comprehension:
 		return e.Curly
 	case *syntax.BinaryExpr: // a | b
