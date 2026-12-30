@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -963,20 +962,8 @@ func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, expr string
 			delete(env, binding.Name)
 		}
 	}
-	var capturedLocals map[string]struct{}
 	for i := range fr.NumLocals() {
 		binding, val := fr.Local(i)
-		if isInternalStarlarkCell(val) {
-			// starlark-go-x's DebugFrame.Local currently returns raw *cell values
-			// for closure-captured locals whose Truth/Hash panic("unreachable").
-			// Shadow any outer binding without inserting the internal cell.
-			delete(env, binding.Name)
-			if capturedLocals == nil {
-				capturedLocals = make(map[string]struct{})
-			}
-			capturedLocals[binding.Name] = struct{}{}
-			continue
-		}
 		if val != nil {
 			env[binding.Name] = val
 		} else {
@@ -1015,26 +1002,7 @@ func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, expr string
 	if a.stubLog != nil {
 		err = a.stubLog.Take(err)
 	}
-	if err != nil && len(capturedLocals) > 0 {
-		for name := range capturedLocals {
-			if strings.Contains(err.Error(), "undefined: "+name) {
-				return nil, fmt.Errorf("local %q is captured by a closure and cannot be evaluated in this starlark-go-x version: %w", name, err)
-			}
-		}
-	}
 	return val, err
-}
-
-// isInternalStarlarkCell detects unexported *starlark.cell values returned by
-// DebugFrame.Local for locals captured by nested closures.
-func isInternalStarlarkCell(v starlark.Value) bool {
-	if v == nil || v.Type() != "cell" {
-		return false
-	}
-	t := reflect.TypeOf(v)
-	return t != nil && t.Kind() == reflect.Pointer &&
-		t.Elem().PkgPath() == "go.starlark.net/starlark" &&
-		t.Elem().Name() == "cell"
 }
 
 // isSafeHoverExpr verifies via Starlark's parser that a hover expression is
@@ -1198,9 +1166,6 @@ func formatValuePreview(val starlark.Value) string {
 	if val == nil {
 		return "<uninitialized>"
 	}
-	if isInternalStarlarkCell(val) {
-		return "<captured local>"
-	}
 	switch v := val.(type) {
 	case *starlark.List:
 		if v.Len() == 0 {
@@ -1234,9 +1199,6 @@ func formatValuePreview(val starlark.Value) string {
 func (a *Adapter) formatVariable(name string, val starlark.Value, frameIdx int) dap.Variable {
 	if val == nil {
 		return dap.Variable{Name: name, Value: "<uninitialized>", Type: "NoneType"}
-	}
-	if isInternalStarlarkCell(val) {
-		return dap.Variable{Name: name, Value: "<captured local>", Type: "cell"}
 	}
 
 	var (
