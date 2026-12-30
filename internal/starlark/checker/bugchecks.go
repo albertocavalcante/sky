@@ -11,25 +11,39 @@ import (
 //   - type-compare-nonstring (A5): type(x) == list / dict / str / ... / None
 //   - unhashable-element     (A7): literal list/dict as dict key or set/depset element
 //   - frozen-global-mutation (A3): mutating a module-level container in a post-freeze def
-func (c *Checker) checkStaticBugs(f *syntax.File) []Diagnostic {
+func (c *Checker) checkStaticBugs(f *syntax.File, idx *fileIndex) []Diagnostic {
 	sev := c.staticBugSeverity(f)
 	var diagnostics []Diagnostic
-	syntax.Walk(f, func(n syntax.Node) bool {
-		if isAssertFailsCall(n) {
-			return false
-		}
-		switch n := n.(type) {
-		case *syntax.BinaryExpr:
-			if d, ok := checkTypeCompareNonString(n, sev); ok {
+	if !idx.hasAssertFails {
+		for _, bin := range idx.eqExprs {
+			if d, ok := checkTypeCompareNonString(bin, sev); ok {
 				diagnostics = append(diagnostics, d)
 			}
-		case *syntax.DictExpr:
-			diagnostics = append(diagnostics, checkUnhashableDictKeys(n, sev)...)
-		case *syntax.CallExpr:
-			diagnostics = append(diagnostics, checkUnhashableSetElements(n, sev)...)
 		}
-		return true
-	})
+		for _, dict := range idx.dicts {
+			diagnostics = append(diagnostics, checkUnhashableDictKeys(dict, sev)...)
+		}
+		for _, call := range idx.calls {
+			diagnostics = append(diagnostics, checkUnhashableSetElements(call, sev)...)
+		}
+	} else {
+		syntax.Walk(f, func(n syntax.Node) bool {
+			if isAssertFailsCall(n) {
+				return false
+			}
+			switch n := n.(type) {
+			case *syntax.BinaryExpr:
+				if d, ok := checkTypeCompareNonString(n, sev); ok {
+					diagnostics = append(diagnostics, d)
+				}
+			case *syntax.DictExpr:
+				diagnostics = append(diagnostics, checkUnhashableDictKeys(n, sev)...)
+			case *syntax.CallExpr:
+				diagnostics = append(diagnostics, checkUnhashableSetElements(n, sev)...)
+			}
+			return true
+		})
+	}
 
 	if !c.opts.Syntax.NoDef && !c.opts.Syntax.NoFunctions {
 		diagnostics = append(diagnostics, checkFrozenGlobalMutation(f, sev)...)

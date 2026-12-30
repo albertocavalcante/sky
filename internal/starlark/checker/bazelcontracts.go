@@ -24,16 +24,16 @@ const (
 
 // checkBazelContracts runs the Bazel-specific static contract checks enabled by
 // c.opts.BazelContracts.
-func (c *Checker) checkBazelContracts(f *syntax.File) []Diagnostic {
+func (c *Checker) checkBazelContracts(f *syntax.File, idx *fileIndex) []Diagnostic {
 	switch c.opts.BazelContracts {
 	case BazelContractsBUILD:
 		return checkDuplicateLabelsInBUILD(f)
 	case BazelContractsBzl:
 		var diagnostics []Diagnostic
-		diagnostics = append(diagnostics, checkAttrExecutableMissingCfg(f)...)
-		diagnostics = append(diagnostics, checkRuleAttrContracts(f)...)
-		diagnostics = append(diagnostics, checkProviderUnknownFields(f)...)
-		diagnostics = append(diagnostics, checkCallbackSignatures(f)...)
+		diagnostics = append(diagnostics, checkAttrExecutableMissingCfg(idx)...)
+		diagnostics = append(diagnostics, checkRuleAttrContracts(idx)...)
+		diagnostics = append(diagnostics, checkProviderUnknownFields(f, idx)...)
+		diagnostics = append(diagnostics, checkCallbackSignatures(idx)...)
 		return diagnostics
 	default:
 		return nil
@@ -216,113 +216,29 @@ func countBindingStores(root syntax.Node) map[*syntax.Ident]int {
 	return counts
 }
 
-// collectMutatedBindings returns bindings whose value is mutated in place via
-// subscript assignment (x[k] = v) or mutating container methods (x.update, etc.), or
-// can be, because it gets a second name or is an argument of a function of the project.
-func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
-	mutated := make(map[*syntax.Ident]bool)
-	loaded := loadedBindings(f)
-	markMutated := func(e syntax.Expr) {
-		if b := identBinding(e); b != nil && b.First != nil {
-			mutated[b.First] = true
+var contractMutatingMethods = map[string]bool{
+	"append":     true,
+	"clear":      true,
+	"extend":     true,
+	"insert":     true,
+	"pop":        true,
+	"popitem":    true,
+	"remove":     true,
+	"setdefault": true,
+	"update":     true,
+}
+
+func hasTopLevelProvider(f *syntax.File) bool {
+	for _, stmt := range f.Stmts {
+		assign, ok := stmt.(*syntax.AssignStmt)
+		if !ok || assign.Op != syntax.EQ {
+			continue
+		}
+		if call, ok := unparen(assign.RHS).(*syntax.CallExpr); ok && isPredeclaredIdent(call.Fn, "provider") {
+			return true
 		}
 	}
-	// share marks what a new name for the value of e can change.
-	var share func(e syntax.Expr)
-	share = func(e syntax.Expr) {
-		switch e := unparen(e).(type) {
-		case *syntax.Ident:
-			markMutated(e)
-		case *syntax.CondExpr:
-			share(e.True)
-			share(e.False)
-		case *syntax.BinaryExpr:
-			if e.Op == syntax.AND || e.Op == syntax.OR {
-				share(e.X)
-				share(e.Y)
-			}
-		case *syntax.ListExpr:
-			for _, x := range e.List {
-				share(x)
-			}
-		case *syntax.TupleExpr:
-			for _, x := range e.List {
-				share(x)
-			}
-		case *syntax.DictExpr:
-			for _, x := range e.List {
-				share(x.(*syntax.DictEntry).Value)
-			}
-		}
-	}
-	// shareElements marks what a loop over e or a *e argument can change. That gives the
-	// elements, not e itself.
-	shareElements := func(e syntax.Expr) {
-		switch unparen(e).(type) {
-		case *syntax.ListExpr, *syntax.TupleExpr:
-			share(e)
-		}
-	}
-	mutatingMethods := map[string]bool{
-		"append":     true,
-		"clear":      true,
-		"extend":     true,
-		"insert":     true,
-		"pop":        true,
-		"popitem":    true,
-		"remove":     true,
-		"setdefault": true,
-		"update":     true,
-	}
-	syntax.Walk(f, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.AssignStmt:
-			if idx, ok := unparen(n.LHS).(*syntax.IndexExpr); ok {
-				markMutated(idx.X)
-			}
-			if n.Op == syntax.EQ {
-				share(n.RHS)
-			}
-		case *syntax.DefStmt:
-			for _, param := range n.Params {
-				if p, ok := param.(*syntax.BinaryExpr); ok {
-					share(p.Y) // a default value
-				}
-			}
-		case *syntax.ReturnStmt:
-			if n.Result != nil {
-				share(n.Result)
-			}
-		case *syntax.ForStmt:
-			shareElements(n.X)
-		case *syntax.ForClause:
-			shareElements(n.X)
-		case *syntax.CallExpr:
-			if dot, ok := unparen(n.Fn).(*syntax.DotExpr); ok && mutatingMethods[dot.Name.Name] {
-				markMutated(dot.X)
-			}
-			if onlyReadsArguments(n, loaded) {
-				break
-			}
-			for _, arg := range n.Args {
-				switch a := arg.(type) {
-				case *syntax.BinaryExpr:
-					if a.Op == syntax.EQ {
-						share(a.Y)
-						continue
-					}
-				case *syntax.UnaryExpr:
-					if a.Op == syntax.STAR && a.X != nil {
-						shareElements(a.X)
-					}
-					continue // **x is a copy
-				}
-				share(arg)
-			}
-		}
-		return true
-	})
-	return mutated
+	return false
 }
 
 // onlyReadsArguments reports whether call calls a function of the language or of Bazel,
@@ -395,53 +311,32 @@ func collectTopLevelImmutableConsts(f *syntax.File, stores map[*syntax.Ident]int
 	return consts
 }
 
-// collectSingleDefs returns every DefStmt in f whose binding is never
-// reassigned, keyed by its defining identifier (b.First).
-func collectSingleDefs(f *syntax.File, stores map[*syntax.Ident]int) map[*syntax.Ident]*syntax.DefStmt {
-	defs := make(map[*syntax.Ident]*syntax.DefStmt)
-	syntax.Walk(f, func(n syntax.Node) bool {
-		def, ok := n.(*syntax.DefStmt)
-		if !ok {
-			return true
-		}
-		if b, ok := def.Name.Binding.(*resolve.Binding); ok && b.First != nil && stores[b.First] == 1 {
-			defs[b.First] = def
-		}
-		return true
-	})
-	return defs
-}
-
 // --- Rule 1 (B3): attr-executable-missing-cfg ---
 
 // checkAttrExecutableMissingCfg flags predeclared attr.label(..., executable = True)
 // calls that omit the mandatory cfg parameter (or pass cfg = None) without **kwargs.
-func checkAttrExecutableMissingCfg(f *syntax.File) []Diagnostic {
+func checkAttrExecutableMissingCfg(idx *fileIndex) []Diagnostic {
 	var diagnostics []Diagnostic
-	syntax.Walk(f, func(n syntax.Node) bool {
-		call, ok := n.(*syntax.CallExpr)
-		if !ok {
-			return true
-		}
+	for _, call := range idx.calls {
 		dot, ok := unparen(call.Fn).(*syntax.DotExpr)
 		if !ok || dot.Name.Name != "label" || !isPredeclaredIdent(dot.X, "attr") {
-			return true
+			continue
 		}
 		pc := parseCallArgs(call)
 		if pc.hasKwarg || pc.hasStar {
-			return true
+			continue
 		}
 		execArg, hasExec := pc.kw["executable"]
 		if !hasExec {
-			return true
+			continue
 		}
 		execVal, ok := isBuiltinBool(execArg.val)
 		if !ok || !execVal {
-			return true
+			continue
 		}
 		cfgArg, hasCfg := pc.kw["cfg"]
 		if hasCfg && !isBuiltinNone(cfgArg.val) {
-			return true
+			continue
 		}
 		start, end := call.Span()
 		diagnostics = append(diagnostics, Diagnostic{
@@ -451,8 +346,7 @@ func checkAttrExecutableMissingCfg(f *syntax.File) []Diagnostic {
 			Code:     "attr-executable-missing-cfg",
 			Message:  `attr.label(executable = True) requires an explicit cfg parameter (e.g. cfg = "exec" or cfg = "target")`,
 		})
-		return true
-	})
+	}
 	return diagnostics
 }
 
@@ -1096,27 +990,24 @@ func firstPositionalParamIdent(def *syntax.DefStmt) *syntax.Ident {
 	return nil
 }
 
-func checkRuleAttrContracts(f *syntax.File) []Diagnostic {
-	stores := countBindingStores(f)
-	mutated := collectMutatedBindings(f)
-	consts := collectTopLevelImmutableConsts(f, stores, mutated)
-	defs := collectSingleDefs(f, stores)
+func checkRuleAttrContracts(idx *fileIndex) []Diagnostic {
+	stores := idx.stores
+	consts := idx.consts
+	defs := idx.singleDefs
 
 	// Collect all rule(...) and repository_rule(...) calls bound to private local defs,
-	// and mark which ident nodes serve as their implementation argument.
+	// and count how many times each _impl appears as their implementation argument.
 	type implBinding struct {
-		def     *syntax.DefStmt
-		schema  *ruleSchema
-		invalid bool
+		def              *syntax.DefStmt
+		first            *syntax.Ident
+		schema           *ruleSchema
+		ruleImplArgCount int
+		invalid          bool
 	}
 	impls := make(map[*syntax.Ident]*implBinding)
-	ruleImplArgNodes := make(map[*syntax.Ident]bool)
+	var implOrder []*implBinding
 
-	syntax.Walk(f, func(n syntax.Node) bool {
-		call, ok := n.(*syntax.CallExpr)
-		if !ok {
-			return true
-		}
+	for _, call := range idx.calls {
 		var kind ruleKind
 		switch {
 		case isPredeclaredIdent(call.Fn, "rule"):
@@ -1124,33 +1015,34 @@ func checkRuleAttrContracts(f *syntax.File) []Diagnostic {
 		case isPredeclaredIdent(call.Fn, "repository_rule"):
 			kind = ruleKindRepository
 		default:
-			return true
+			continue
 		}
 		implID := implementationArgIdent(call)
 		if implID == nil {
-			return true
+			continue
 		}
 		b, ok := implID.Binding.(*resolve.Binding)
 		if !ok || b.First == nil {
-			return true
+			continue
 		}
 		def, ok := defs[b.First]
 		if !ok || !strings.HasPrefix(def.Name.Name, "_") {
-			return true
+			continue
 		}
-		ruleImplArgNodes[implID] = true
 		entry := impls[b.First]
 		if entry == nil {
-			entry = &implBinding{def: def}
+			entry = &implBinding{def: def, first: b.First}
 			impls[b.First] = entry
+			implOrder = append(implOrder, entry)
 		}
+		entry.ruleImplArgCount++
 		if entry.invalid {
-			return true
+			continue
 		}
 		schema, closed := extractRuleCallSchema(call, kind, consts)
 		if !closed {
 			entry.invalid = true
-			return true
+			continue
 		}
 		if entry.schema == nil {
 			entry.schema = schema
@@ -1162,39 +1054,23 @@ func checkRuleAttrContracts(f *syntax.File) []Diagnostic {
 				entry.schema = merged
 			}
 		}
-		return true
-	})
+	}
 
-	if len(impls) == 0 {
+	if len(implOrder) == 0 {
 		return nil
 	}
 
-	// If a private _impl escapes anywhere other than as implementation=_impl of
-	// a predeclared rule/repository_rule (e.g. aspect, helper wrapper, direct call,
-	// exported struct), skip it to guarantee zero false positives.
-	syntax.Walk(f, func(n syntax.Node) bool {
-		id, ok := n.(*syntax.Ident)
-		if !ok {
-			return true
-		}
-		b, ok := id.Binding.(*resolve.Binding)
-		if !ok || b.First == nil {
-			return true
-		}
-		entry := impls[b.First]
-		if entry == nil || entry.invalid {
-			return true
-		}
-		if id == b.First || ruleImplArgNodes[id] {
-			return true
-		}
-		entry.invalid = true
-		return true
-	})
-
 	var diagnostics []Diagnostic
-	for _, entry := range impls {
+	var accesses []ctxDotAccess
+	for _, entry := range implOrder {
 		if entry.invalid || entry.schema == nil {
+			continue
+		}
+		// If a private _impl escapes anywhere other than its def and as
+		// implementation=_impl of a predeclared rule/repository_rule (e.g.
+		// aspect, helper wrapper, direct call, exported struct), skip it to
+		// guarantee zero false positives.
+		if idx.identRefs[entry.first] != 1+entry.ruleImplArgCount {
 			continue
 		}
 		ctxParam := firstPositionalParamIdent(entry.def)
@@ -1205,83 +1081,89 @@ func checkRuleAttrContracts(f *syntax.File) []Diagnostic {
 		if !ok || ctxBinding.First == nil || stores[ctxBinding.First] != 1 {
 			continue
 		}
-		diagnostics = append(diagnostics, checkRuleImplBody(entry.def, ctxBinding.First, entry.schema)...)
+		accesses = accesses[:0]
+		diagnostics = append(diagnostics, checkRuleImplBody(entry.def, ctxBinding.First, entry.schema, &accesses)...)
 	}
 	return diagnostics
 }
 
-func checkRuleImplBody(def *syntax.DefStmt, ctxFirst *syntax.Ident, schema *ruleSchema) []Diagnostic {
+type ctxDotAccess struct {
+	dot      *syntax.DotExpr
+	accessor string // "" for direct ctx.<member>
+}
+
+func checkRuleImplBody(def *syntax.DefStmt, ctxFirst *syntax.Ident, schema *ruleSchema, accesses *[]ctxDotAccess) []Diagnostic {
 	isCtx := func(e syntax.Expr) bool {
 		b := identBinding(e)
 		return b != nil && b.First == ctxFirst
 	}
 
-	// Collect hasattr guards in _impl so guarded accesses are never flagged.
+	// Collect hasattr guards, ctx accesses, and ctx.actions.run calls in a
+	// single walk over def.Body, then check ctx accesses against guards.
 	type ctxGuard struct {
 		accessor string // "" for hasattr(ctx, name), else "attr"/"file"/"files"/"executable"/"outputs"
 		name     string
 	}
-	guarded := make(map[ctxGuard]bool)
-	for _, stmt := range def.Body {
-		syntax.Walk(stmt, func(n syntax.Node) bool {
-			call, ok := n.(*syntax.CallExpr)
-			if !ok || len(call.Args) != 2 || !isUniversalOrPredeclaredIdent(call.Fn, "hasattr") {
-				return true
-			}
-			attrName, ok := stringLiteralValue(call.Args[1])
-			if !ok {
-				return true
-			}
-			if isCtx(call.Args[0]) {
-				guarded[ctxGuard{accessor: "", name: attrName}] = true
-				return true
-			}
-			if dot, ok := unparen(call.Args[0]).(*syntax.DotExpr); ok && isCtx(dot.X) {
-				guarded[ctxGuard{accessor: dot.Name.Name, name: attrName}] = true
-			}
-			return true
-		})
-	}
-
+	var guarded map[ctxGuard]bool
 	var diagnostics []Diagnostic
+
 	for _, stmt := range def.Body {
 		syntax.Walk(stmt, func(n syntax.Node) bool {
 			switch node := n.(type) {
 			case *syntax.DotExpr:
 				// B14: ctx / repository_ctx confusion on direct ctx.<member>.
 				if isCtx(node.X) {
-					member := node.Name.Name
-					if !guarded[ctxGuard{accessor: "", name: member}] {
-						if diag, bad := checkCtxRepoConfusion(node, schema.kind); bad {
-							diagnostics = append(diagnostics, diag)
-						}
-					}
+					*accesses = append(*accesses, ctxDotAccess{dot: node})
 					return true
 				}
 				// B1 & B2: ctx.<accessor>.<field>.
-				inner, ok := unparen(node.X).(*syntax.DotExpr)
-				if !ok || !isCtx(inner.X) {
-					return true
-				}
-				accessor := inner.Name.Name
-				field := node.Name.Name
-				if guarded[ctxGuard{accessor: accessor, name: field}] {
-					return true
-				}
-				if diag, bad := checkCtxAttrAccess(node, accessor, field, schema); bad {
-					diagnostics = append(diagnostics, diag)
+				if inner, ok := unparen(node.X).(*syntax.DotExpr); ok && isCtx(inner.X) {
+					*accesses = append(*accesses, ctxDotAccess{dot: node, accessor: inner.Name.Name})
 				}
 			case *syntax.CallExpr:
-				// B6: ctx.actions.run(..., executable = ctx.attr.<x>).
-				if schema.kind != ruleKindBuild {
-					return true
+				if len(node.Args) == 2 && isUniversalOrPredeclaredIdent(node.Fn, "hasattr") {
+					if attrName, ok := stringLiteralValue(node.Args[1]); ok {
+						if isCtx(node.Args[0]) {
+							if guarded == nil {
+								guarded = make(map[ctxGuard]bool)
+							}
+							guarded[ctxGuard{accessor: "", name: attrName}] = true
+							return true
+						}
+						if dot, ok := unparen(node.Args[0]).(*syntax.DotExpr); ok && isCtx(dot.X) {
+							if guarded == nil {
+								guarded = make(map[ctxGuard]bool)
+							}
+							guarded[ctxGuard{accessor: dot.Name.Name, name: attrName}] = true
+							return true
+						}
+					}
 				}
-				if diag, bad := checkRunExecutableIsTarget(node, isCtx, schema); bad {
-					diagnostics = append(diagnostics, diag)
+				// B6: ctx.actions.run(..., executable = ctx.attr.<x>).
+				if schema.kind == ruleKindBuild {
+					if diag, bad := checkRunExecutableIsTarget(node, isCtx, schema); bad {
+						diagnostics = append(diagnostics, diag)
+					}
 				}
 			}
 			return true
 		})
+	}
+
+	for _, acc := range *accesses {
+		field := acc.dot.Name.Name
+		if guarded[ctxGuard{accessor: acc.accessor, name: field}] {
+			continue
+		}
+		if acc.accessor == "" {
+			if diag, bad := checkCtxRepoConfusion(acc.dot, schema.kind); bad {
+				diagnostics = append(diagnostics, diag)
+			}
+			continue
+		}
+		if diag, bad := checkCtxAttrAccess(acc.dot, acc.accessor, field, schema); bad {
+			diagnostics = append(diagnostics, diag)
+		}
 	}
 	return diagnostics
 }
@@ -1650,35 +1532,27 @@ func collectClosedProviders(f *syntax.File, stores map[*syntax.Ident]int, consts
 	return providers
 }
 
-func checkProviderUnknownFields(f *syntax.File) []Diagnostic {
-	stores := countBindingStores(f)
-	mutated := collectMutatedBindings(f)
-	consts := collectTopLevelImmutableConsts(f, stores, mutated)
-	providers := collectClosedProviders(f, stores, consts)
+func checkProviderUnknownFields(f *syntax.File, idx *fileIndex) []Diagnostic {
+	providers := collectClosedProviders(f, idx.stores, idx.consts)
 	if len(providers) == 0 {
 		return nil
 	}
 
-	notTargets := collectNonTargets(f)
 	var diagnostics []Diagnostic
 
 	// 1. Check constructor calls: MyInfo(unknown_kw = ...).
-	syntax.Walk(f, func(n syntax.Node) bool {
-		call, ok := n.(*syntax.CallExpr)
-		if !ok {
-			return true
-		}
+	for _, call := range idx.calls {
 		b := identBinding(call.Fn)
 		if b == nil || b.First == nil {
-			return true
+			continue
 		}
 		p := providers[b.First]
 		if p == nil {
-			return true
+			continue
 		}
 		pc := parseCallArgs(call)
 		if pc.hasKwarg {
-			return true
+			continue
 		}
 		for _, kw := range pc.kwOrder {
 			if !p.fields[kw.key.Name] {
@@ -1692,45 +1566,22 @@ func checkProviderUnknownFields(f *syntax.File) []Diagnostic {
 				})
 			}
 		}
-		return true
-	})
+	}
 
 	// 2. Check v.unknown_field inside each function where v is uniquely assigned
 	// from MyInfo(...) or target[MyInfo] and not guarded by hasattr(v, "field").
-	syntax.Walk(f, func(n syntax.Node) bool {
-		def, ok := n.(*syntax.DefStmt)
-		if !ok {
-			return true
-		}
-		diagnostics = append(diagnostics, checkProviderFieldAccessInDef(def, stores, providers, notTargets)...)
-		return true
-	})
+	var dots []candidateProviderDot
+	for _, def := range idx.allDefs {
+		dots = dots[:0]
+		diagnostics = append(diagnostics, checkProviderFieldAccessInDef(def, idx.stores, providers, idx.nonTargets, &dots)...)
+	}
 
 	return diagnostics
 }
 
-// collectNonTargets returns the variables whose x[MyInfo] is not known to read a provider
-// of a target, because x can be a dict with providers as keys: globals, loaded names and
-// variables that get a dict or the result of a call.
-func collectNonTargets(f *syntax.File) map[*syntax.Ident]bool {
-	vars := make(map[*syntax.Ident]bool)
-	syntax.Walk(f, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.LoadStmt:
-			for _, id := range n.To {
-				if b := identBinding(id); b != nil && b.First != nil {
-					vars[b.First] = true
-				}
-			}
-		case *syntax.AssignStmt:
-			b := identBinding(n.LHS)
-			if b != nil && b.First != nil && (b.Scope == resolve.Global || canBeDict(n.RHS)) {
-				vars[b.First] = true
-			}
-		}
-		return true
-	})
-	return vars
+type candidateProviderDot struct {
+	dot     *syntax.DotExpr
+	binding *syntax.Ident
 }
 
 // canBeDict reports whether e is a dict or a call, which can return one. A getattr usually
@@ -1751,15 +1602,15 @@ func canBeDict(e syntax.Expr) bool {
 	return false
 }
 
-func checkProviderFieldAccessInDef(def *syntax.DefStmt, stores map[*syntax.Ident]int, providers map[*syntax.Ident]*providerSchema, notTargets map[*syntax.Ident]bool) []Diagnostic {
+func checkProviderFieldAccessInDef(def *syntax.DefStmt, stores map[*syntax.Ident]int, providers map[*syntax.Ident]*providerSchema, notTargets map[*syntax.Ident]bool, dots *[]candidateProviderDot) []Diagnostic {
 	// Collect uniquely assigned variables bound to a tracked provider instance,
-	// plus hasattr(v, "field") guards in this function.
-	varProviders := make(map[*syntax.Ident]*providerSchema)
+	// hasattr(v, "field") guards, and candidate dot accesses in a single walk.
+	var varProviders map[*syntax.Ident]*providerSchema
 	type varGuard struct {
 		binding *syntax.Ident
 		field   string
 	}
-	guarded := make(map[varGuard]bool)
+	var guarded map[varGuard]bool
 
 	for _, stmt := range def.Body {
 		syntax.Walk(stmt, func(n syntax.Node) bool {
@@ -1780,6 +1631,9 @@ func checkProviderFieldAccessInDef(def *syntax.DefStmt, stores map[*syntax.Ident
 					return true
 				}
 				if p := exprProviderSchema(node.RHS, providers, notTargets); p != nil {
+					if varProviders == nil {
+						varProviders = make(map[*syntax.Ident]*providerSchema)
+					}
 					varProviders[b.First] = p
 				}
 			case *syntax.CallExpr:
@@ -1791,7 +1645,14 @@ func checkProviderFieldAccessInDef(def *syntax.DefStmt, stores map[*syntax.Ident
 					return true
 				}
 				if field, ok := stringLiteralValue(node.Args[1]); ok {
+					if guarded == nil {
+						guarded = make(map[varGuard]bool)
+					}
 					guarded[varGuard{binding: vb.First, field: field}] = true
+				}
+			case *syntax.DotExpr:
+				if vb := identBinding(node.X); vb != nil && vb.First != nil && stores[vb.First] == 1 {
+					*dots = append(*dots, candidateProviderDot{dot: node, binding: vb.First})
 				}
 			}
 			return true
@@ -1803,36 +1664,22 @@ func checkProviderFieldAccessInDef(def *syntax.DefStmt, stores map[*syntax.Ident
 	}
 
 	var diagnostics []Diagnostic
-	for _, stmt := range def.Body {
-		syntax.Walk(stmt, func(n syntax.Node) bool {
-			if _, isDef := n.(*syntax.DefStmt); isDef {
-				return false
-			}
-			dot, ok := n.(*syntax.DotExpr)
-			if !ok {
-				return true
-			}
-			vb := identBinding(dot.X)
-			if vb == nil || vb.First == nil {
-				return true
-			}
-			p := varProviders[vb.First]
-			if p == nil {
-				return true
-			}
-			field := dot.Name.Name
-			if p.fields[field] || guarded[varGuard{binding: vb.First, field: field}] {
-				return true
-			}
-			start, end := dot.Name.Span()
-			diagnostics = append(diagnostics, Diagnostic{
-				Pos:      start,
-				End:      end,
-				Severity: SeverityError,
-				Code:     "provider-unknown-field",
-				Message:  fmt.Sprintf("unknown field %q on provider %s", field, p.name),
-			})
-			return true
+	for _, cd := range *dots {
+		p := varProviders[cd.binding]
+		if p == nil {
+			continue
+		}
+		field := cd.dot.Name.Name
+		if p.fields[field] || guarded[varGuard{binding: cd.binding, field: field}] {
+			continue
+		}
+		start, end := cd.dot.Name.Span()
+		diagnostics = append(diagnostics, Diagnostic{
+			Pos:      start,
+			End:      end,
+			Severity: SeverityError,
+			Code:     "provider-unknown-field",
+			Message:  fmt.Sprintf("unknown field %q on provider %s", field, p.name),
 		})
 	}
 	return diagnostics
@@ -1868,38 +1715,33 @@ var bazelCallbackArity = map[string]int{
 	"aspect":           2,
 }
 
-func checkCallbackSignatures(f *syntax.File) []Diagnostic {
-	stores := countBindingStores(f)
-	defs := collectSingleDefs(f, stores)
+func checkCallbackSignatures(idx *fileIndex) []Diagnostic {
+	defs := idx.singleDefs
 	if len(defs) == 0 {
 		return nil
 	}
 
 	var diagnostics []Diagnostic
-	syntax.Walk(f, func(n syntax.Node) bool {
-		call, ok := n.(*syntax.CallExpr)
-		if !ok {
-			return true
-		}
+	for _, call := range idx.calls {
 		fnID, ok := unparen(call.Fn).(*syntax.Ident)
 		if !ok {
-			return true
+			continue
 		}
 		wantArgs, tracked := bazelCallbackArity[fnID.Name]
 		if !tracked || !isPredeclaredIdent(fnID, fnID.Name) {
-			return true
+			continue
 		}
 		implID := implementationArgIdent(call)
 		if implID == nil {
-			return true
+			continue
 		}
 		b, ok := implID.Binding.(*resolve.Binding)
 		if !ok || b.First == nil {
-			return true
+			continue
 		}
 		def := defs[b.First]
 		if def == nil {
-			return true
+			continue
 		}
 		if msg := checkPositionalArity(def, fnID.Name, wantArgs); msg != "" {
 			start, end := implID.Span()
@@ -1911,8 +1753,7 @@ func checkCallbackSignatures(f *syntax.File) []Diagnostic {
 				Message:  msg,
 			})
 		}
-		return true
-	})
+	}
 	return diagnostics
 }
 

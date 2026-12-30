@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -1515,5 +1516,186 @@ r = rule(
 	}
 	if !slices.Equal(gotCodes, wantCodes) {
 		t.Errorf("codes = %v, want %v (diags: %+v)", gotCodes, wantCodes, diags)
+	}
+}
+
+func generateRealisticBazelBzl(sections int) []byte {
+	var b strings.Builder
+	b.WriteString(`"""Realistic large Bazel .bzl module for checker benchmarking."""
+
+load("@rules_cc//cc:defs.bzl", "CcInfo", "cc_common")
+load("//tools:helpers.bzl", "format_flags", "normalize_path")
+
+_BASE_ATTRS = {
+    "srcs": attr.label_list(allow_files = True),
+    "deps": attr.label_list(),
+    "data": attr.label_list(allow_files = True),
+    "defines": attr.string_list(),
+    "copts": attr.string_list(),
+    "tool": attr.label(executable = True, cfg = "exec"),
+    "config": attr.label(allow_single_file = True),
+}
+
+_MUTABLE_CACHE = {}
+_MUTABLE_CACHE["init"] = True
+_MUTABLE_LIST = []
+_MUTABLE_LIST.append("seed")
+
+_COMMON_FIELDS = ["files", "flags", "transitive_deps", "label"]
+`)
+	for i := range sections {
+		fmt.Fprintf(&b, `
+_SECTION_%d_ATTRS = _BASE_ATTRS | {
+    "extra_%d": attr.string(default = "v%d"),
+    "out_%d": attr.output(),
+}
+
+Section%dInfo = provider(
+    doc = "Provider for section %d",
+    fields = _COMMON_FIELDS,
+)
+
+def _helper_%d(ctx, inputs, extra = "", flags = None):
+    seen = {}
+    items = [normalize_path(f.path) for f in inputs if f.extension != "tmp"]
+    pairs = {k: v for k, v in [("a", extra), ("b", ctx.label.name)] if v}
+    if flags:
+        for flag in flags:
+            seen[flag] = True
+    formatted = format_flags(items, seen.keys(), pairs)
+    return formatted
+
+def _rule_impl_%d(ctx):
+    out = ctx.outputs.out_%d
+    cfg_file = ctx.file.config
+    tool = ctx.executable.tool
+    flags = _helper_%d(ctx, ctx.files.srcs, extra = ctx.attr.extra_%d, flags = ctx.attr.copts)
+    dep_infos = [dep[Section%dInfo] for dep in ctx.attr.deps if Section%dInfo in dep]
+    first_flags = []
+    for info in dep_infos:
+        first_flags.extend(info.flags)
+    if hasattr(ctx.attr, "optional_flag"):
+        first_flags.append(ctx.attr.optional_flag)
+    ctx.actions.run(
+        outputs = [out],
+        inputs = depset(ctx.files.srcs + ([cfg_file] if cfg_file else [])),
+        executable = tool,
+        arguments = flags + first_flags + [cc_common.merge_cc_infos.__name__ if hasattr(cc_common, "merge_cc_infos") else ""],
+        mnemonic = "Section%dBuild",
+    )
+    info = Section%dInfo(
+        files = depset([out]),
+        flags = flags,
+        transitive_deps = depset(ctx.files.data),
+        label = ctx.label,
+    )
+    _ = (info.files, info.flags, info.transitive_deps, info.label, CcInfo, _MUTABLE_CACHE, _MUTABLE_LIST)
+    return [DefaultInfo(files = info.files), info]
+
+section_%d_rule = rule(
+    implementation = _rule_impl_%d,
+    attrs = _SECTION_%d_ATTRS,
+)
+
+def _aspect_impl_%d(target, ctx):
+    _ = (target, ctx)
+    return []
+
+section_%d_aspect = aspect(
+    implementation = _aspect_impl_%d,
+    attr_aspects = ["deps"],
+)
+`, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i)
+	}
+	return []byte(b.String())
+}
+
+func BenchmarkCheckerBazelBzl(b *testing.B) {
+	opts := OptionsFor(predeclared.Provider{}, "bazel", filekind.KindBzl)
+	c := New(opts)
+	for _, sections := range []int{10, 40} {
+		input := generateRealisticBazelBzl(sections)
+		b.Run(fmt.Sprintf("sections_%d", sections), func(b *testing.B) {
+			// Verify valid input before measuring.
+			diags, err := c.CheckFile("rules.bzl", input)
+			if err != nil {
+				b.Fatal(err)
+			}
+			for _, d := range diags {
+				if d.Severity == SeverityError {
+					b.Fatalf("unexpected error diagnostic in benchmark fixture: %+v", d)
+				}
+			}
+			b.ReportAllocs()
+			b.SetBytes(int64(len(input)))
+			b.ResetTimer()
+			for b.Loop() {
+				diags, err = c.CheckFile("rules.bzl", input)
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+			for _, d := range diags {
+				if d.Severity == SeverityError {
+					b.Fatalf("unexpected error diagnostic: %+v", d)
+				}
+			}
+		})
+	}
+}
+
+func TestFileIndexConsistency_AssertFailsAndCombinedChecks(t *testing.T) {
+	src := `load("//tools:helpers.bzl", "used_fn", "unused_fn")
+
+_ATTRS = {
+    "tool": attr.label(executable = True, cfg = "exec"),
+    "srcs": attr.label_list(),
+}
+
+MyInfo = provider(fields = ["ok"])
+
+def _helper(a):
+    return a
+
+def _impl(ctx):
+    dead_local = 1
+    info = MyInfo(ok = used_fn(ctx.executable.tool))
+    _ = info.missing_field
+    _ = ctx.attr.no_such_attr
+    _ = _helper(1, 2)
+    _ = "%s %s" % (1,)
+    _ = {"k": 1, "k": 2}
+    assert.fails(lambda: _helper(1, 2), "too many")
+    assert.fails(lambda: {"dup": 1, "dup": 2}, "duplicate")
+    assert.fails(lambda: "%s %s" % (1,), "format")
+    return [info]
+
+my_rule = rule(
+    implementation = _impl,
+    attrs = _ATTRS,
+)
+`
+	opts := OptionsFor(predeclared.Provider{}, "bazel", filekind.KindBzl)
+	opts.Predeclared["assert"] = true
+	opts.Syntax.ReservesAssert = false
+	diags, err := New(opts).CheckFile("combined.bzl", []byte(src))
+	if err != nil {
+		t.Fatalf("CheckFile: %v", err)
+	}
+	wantCodes := []string{
+		"unused",                 // unused_fn
+		"unused",                 // dead_local
+		"provider-unknown-field", // info.missing_field
+		"rule-unknown-attr",      // ctx.attr.no_such_attr
+		"call-arguments",         // _helper(1, 2) outside assert.fails only
+		"format-percent-mismatch",
+		"duplicate-dict-key",
+	}
+	var gotCodes []string
+	for _, d := range diags {
+		gotCodes = append(gotCodes, d.Code)
+	}
+	if !slices.Equal(gotCodes, wantCodes) {
+		t.Errorf("codes = %v, want %v\ndiags: %+v", gotCodes, wantCodes, diags)
 	}
 }

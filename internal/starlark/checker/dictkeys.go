@@ -25,17 +25,10 @@ const maxDictKeyDepth = 64
 //
 // Arguments to assert.fails(...) are skipped so intentional negative tests
 // (such as assert.fails(lambda: {"a": 1, "a": 2}, ...)) are not flagged.
-func (c *Checker) duplicateDictKeys(f *syntax.File) []Diagnostic {
+func (c *Checker) duplicateDictKeys(f *syntax.File, idx *fileIndex) []Diagnostic {
 	severity := c.staticBugSeverity(f)
 	var diagnostics []Diagnostic
-	syntax.Walk(f, func(n syntax.Node) bool {
-		if isAssertFailsCall(n) {
-			return false
-		}
-		dict, ok := n.(*syntax.DictExpr)
-		if !ok || len(dict.List) < 2 {
-			return true
-		}
+	checkDict := func(dict *syntax.DictExpr) {
 		seen := make(map[string]RelatedLocation, len(dict.List))
 		for _, item := range dict.List {
 			entry, ok := item.(*syntax.DictEntry)
@@ -59,6 +52,22 @@ func (c *Checker) duplicateDictKeys(f *syntax.File) []Diagnostic {
 				continue
 			}
 			seen[canon] = RelatedLocation{Pos: start, End: end, Label: "first key"}
+		}
+	}
+	if !idx.hasAssertFails {
+		for _, dict := range idx.dicts {
+			if len(dict.List) >= 2 {
+				checkDict(dict)
+			}
+		}
+		return diagnostics
+	}
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if isAssertFailsCall(n) {
+			return false
+		}
+		if dict, ok := n.(*syntax.DictExpr); ok && len(dict.List) >= 2 {
+			checkDict(dict)
 		}
 		return true
 	})

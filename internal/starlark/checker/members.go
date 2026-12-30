@@ -23,25 +23,21 @@ type member struct {
 // unknownMembers reports each use of a member, such as os.getcwdd, that a predeclared
 // namespace does not have. A file that asks hasattr(os, "getcwdd") knows that the
 // member may be missing, so it can use it.
-func (c *Checker) unknownMembers(f *syntax.File) []Diagnostic {
-	if len(c.opts.Namespaces) == 0 {
+func (c *Checker) unknownMembers(idx *fileIndex) []Diagnostic {
+	if len(c.opts.Namespaces) == 0 || len(idx.dots) == 0 {
 		return nil
 	}
-	asked := c.askedMembers(f)
+	asked := c.askedMembers(idx.calls)
 	var diagnostics []Diagnostic
 	var hints hints
 	names := map[*builtins.Namespace][]string{} // the sorted members, for hints
-	syntax.Walk(f, func(n syntax.Node) bool {
-		dot, ok := n.(*syntax.DotExpr)
-		if !ok {
-			return true
-		}
+	for _, dot := range idx.dots {
 		namespace, full := c.namespace(dot.X, maxNamespaceDepth)
 		if namespace == nil || namespace.Open {
-			return true
+			continue
 		}
 		if _, known := namespace.Members[dot.Name.Name]; known || asked[member{namespace, dot.Name.Name}] {
-			return true
+			continue
 		}
 		if names[namespace] == nil {
 			names[namespace] = slices.Sorted(maps.Keys(namespace.Members))
@@ -54,25 +50,23 @@ func (c *Checker) unknownMembers(f *syntax.File) []Diagnostic {
 		diagnostics = append(diagnostics, Diagnostic{
 			Pos: dot.Name.NamePos, End: end, Severity: SeverityError, Code: "undefined", Message: message,
 		})
-		return true
-	})
+	}
 	return diagnostics
 }
 
 // askedMembers returns the members that the file looks for with hasattr.
-func (c *Checker) askedMembers(f *syntax.File) map[member]bool {
+func (c *Checker) askedMembers(calls []*syntax.CallExpr) map[member]bool {
 	asked := map[member]bool{}
-	syntax.Walk(f, func(n syntax.Node) bool {
-		call, ok := n.(*syntax.CallExpr)
-		if !ok || len(call.Args) != 2 {
-			return true
+	for _, call := range calls {
+		if len(call.Args) != 2 {
+			continue
 		}
 		fn, ok := call.Fn.(*syntax.Ident)
 		if !ok || fn.Name != "hasattr" {
-			return true
+			continue
 		}
 		if b, ok := fn.Binding.(*resolve.Binding); !ok || b.Scope != resolve.Universal && b.Scope != resolve.Predeclared {
-			return true
+			continue
 		}
 		if text, ok := call.Args[1].(*syntax.Literal); ok {
 			if name, ok := text.Value.(string); ok {
@@ -81,8 +75,7 @@ func (c *Checker) askedMembers(f *syntax.File) map[member]bool {
 				}
 			}
 		}
-		return true
-	})
+	}
 	return asked
 }
 

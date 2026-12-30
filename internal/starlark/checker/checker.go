@@ -507,25 +507,27 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 		diagnostics = append(diagnostics, localTypes(f, annotated.Types)...)
 	}
 
+	idx := c.buildFileIndex(f)
+
 	// With GlobalReassign the resolver accepts a name bound twice, but Bazel
 	// still rejects a single load statement that binds one name twice.
 	if c.opts.FileOptions.GlobalReassign {
-		diagnostics = append(diagnostics, duplicateLoadNames(f)...)
+		diagnostics = append(diagnostics, duplicateLoadNames(idx.loadStmts)...)
 	}
 
 	if c.isBazelDialect(f) && !c.opts.GuessedHost {
-		diagnostics = append(diagnostics, loadsOfOtherFiles(f, rejectedLoads)...)
+		diagnostics = append(diagnostics, loadsOfOtherFiles(idx.loadStmts, rejectedLoads)...)
 	}
-	diagnostics = append(diagnostics, c.duplicateDictKeys(f)...)
-	diagnostics = append(diagnostics, c.unknownMembers(f)...)
-	diagnostics = append(diagnostics, c.checkBazelContracts(f)...)
-	diagnostics = append(diagnostics, c.checkLocalCalls(f)...)
-	diagnostics = append(diagnostics, c.checkFormatStrings(f)...)
-	diagnostics = append(diagnostics, c.checkStaticBugs(f)...)
+	diagnostics = append(diagnostics, c.duplicateDictKeys(f, idx)...)
+	diagnostics = append(diagnostics, c.unknownMembers(idx)...)
+	diagnostics = append(diagnostics, c.checkBazelContracts(f, idx)...)
+	diagnostics = append(diagnostics, c.checkLocalCalls(f, idx)...)
+	diagnostics = append(diagnostics, c.checkFormatStrings(f, idx)...)
+	diagnostics = append(diagnostics, c.checkStaticBugs(f, idx)...)
 
 	// Check for unused bindings
 	if c.opts.ReportUnused {
-		unused := c.findUnusedBindings(f)
+		unused := c.findUnusedBindings(f, idx)
 		diagnostics = append(diagnostics, unused...)
 	}
 
@@ -533,6 +535,393 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 	slices.SortFunc(diagnostics, compareDiagnosticPos)
 
 	return diagnostics, nil
+}
+
+// fileIndex caches binding, call, definition, and mutation facts collected in
+// a single post-resolve walk of a file so multiple passes do not re-walk the
+// AST.
+type fileIndex struct {
+	stores         map[*syntax.Ident]int
+	allDefs        []*syntax.DefStmt
+	singleDefs     map[*syntax.Ident]*syntax.DefStmt
+	calls          []*syntax.CallExpr
+	loadStmts      []*syntax.LoadStmt
+	dicts          []*syntax.DictExpr
+	percentExprs   []*syntax.BinaryExpr
+	eqExprs        []*syntax.BinaryExpr
+	dots           []*syntax.DotExpr
+	hasAssertFails bool
+
+	// Populated when BazelContracts == BazelContractsBzl.
+	identRefs  map[*syntax.Ident]int
+	loaded     map[*syntax.Ident]bool
+	mutated    map[*syntax.Ident]bool
+	consts     map[*syntax.Ident]syntax.Expr
+	nonTargets map[*syntax.Ident]bool
+
+	// Populated when ReportUnused is true.
+	unusedSkip   map[*syntax.Ident]bool
+	unusedStores map[*syntax.Ident]bool
+	unusedLoads  map[*syntax.Ident]bool
+	unusedDefs   []*syntax.Ident
+	unusedUsed   map[*syntax.Ident]bool
+}
+
+func (c *Checker) buildFileIndex(f *syntax.File) *fileIndex {
+	needBazelBzl := c.opts.BazelContracts == BazelContractsBzl
+	needUnused := c.opts.ReportUnused
+	needDots := len(c.opts.Namespaces) > 0
+	rebindGlobals := c.opts.RebindGlobals
+
+	stmtHint := len(f.Stmts)
+	idx := &fileIndex{
+		stores: make(map[*syntax.Ident]int, stmtHint),
+	}
+	if needBazelBzl {
+		idx.identRefs = make(map[*syntax.Ident]int, stmtHint)
+		idx.loaded = loadedBindings(f)
+		idx.mutated = make(map[*syntax.Ident]bool, stmtHint)
+		if hasTopLevelProvider(f) {
+			idx.nonTargets = make(map[*syntax.Ident]bool, stmtHint)
+		}
+	}
+	if needUnused {
+		idx.unusedSkip = make(map[*syntax.Ident]bool, stmtHint)
+		idx.unusedStores = make(map[*syntax.Ident]bool, stmtHint)
+		idx.unusedLoads = make(map[*syntax.Ident]bool)
+		idx.unusedUsed = make(map[*syntax.Ident]bool, stmtHint)
+	}
+
+	syntax.Walk(f, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.DefStmt:
+			idx.addStoreIdent(n.Name)
+			idx.addStoreParams(n.Params)
+			idx.allDefs = append(idx.allDefs, n)
+			if needBazelBzl {
+				for _, param := range n.Params {
+					if p, ok := param.(*syntax.BinaryExpr); ok {
+						idx.shareMutated(p.Y) // a default value
+					}
+				}
+			}
+			if needUnused {
+				idx.unusedStores[n.Name] = true
+				idx.markUnusedSkipParams(n.Params)
+			}
+		case *syntax.LambdaExpr:
+			idx.addStoreParams(n.Params)
+			if needUnused {
+				idx.markUnusedSkipParams(n.Params)
+			}
+		case *syntax.AssignStmt:
+			idx.addStoreTarget(n.LHS)
+			if needBazelBzl {
+				if indexExpr, ok := unparen(n.LHS).(*syntax.IndexExpr); ok {
+					idx.markMutated(indexExpr.X)
+				}
+				if n.Op == syntax.EQ {
+					idx.shareMutated(n.RHS)
+				}
+				if idx.nonTargets != nil {
+					if b := identBinding(n.LHS); b != nil && b.First != nil && (b.Scope == resolve.Global || canBeDict(n.RHS)) {
+						idx.nonTargets[b.First] = true
+					}
+				}
+			}
+			if needUnused && n.Op == syntax.EQ {
+				idx.markUnusedPlainStores(n.LHS)
+			}
+		case *syntax.ForStmt:
+			idx.addStoreTarget(n.Vars)
+			if needBazelBzl {
+				idx.shareMutatedElements(n.X)
+			}
+			if needUnused {
+				idx.markUnusedSkipIdents(n.Vars)
+				idx.markUnusedPlainStores(n.Vars)
+			}
+		case *syntax.ForClause:
+			idx.addStoreTarget(n.Vars)
+			if needBazelBzl {
+				idx.shareMutatedElements(n.X)
+			}
+			if needUnused {
+				idx.markUnusedSkipIdents(n.Vars)
+				idx.markUnusedPlainStores(n.Vars)
+			}
+		case *syntax.LoadStmt:
+			idx.loadStmts = append(idx.loadStmts, n)
+			for _, id := range n.To {
+				idx.addStoreIdent(id)
+				if needBazelBzl && idx.nonTargets != nil {
+					if b := identBinding(id); b != nil && b.First != nil {
+						idx.nonTargets[b.First] = true
+					}
+				}
+				if needUnused {
+					idx.unusedLoads[id] = true
+				}
+				// Visit To idents here and skip descending into LoadStmt: for
+				// unaliased loads, go.starlark.net/syntax shares the same
+				// *syntax.Ident pointer in To[i] and From[i], which would
+				// otherwise visit the binding twice.
+				idx.indexIdent(id, needBazelBzl, needUnused, rebindGlobals)
+			}
+			return false
+		case *syntax.ReturnStmt:
+			if needBazelBzl && n.Result != nil {
+				idx.shareMutated(n.Result)
+			}
+		case *syntax.CallExpr:
+			idx.indexCall(n, needBazelBzl)
+		case *syntax.DictExpr:
+			if len(n.List) > 0 {
+				idx.dicts = append(idx.dicts, n)
+			}
+		case *syntax.BinaryExpr:
+			switch n.Op {
+			case syntax.PERCENT:
+				idx.percentExprs = append(idx.percentExprs, n)
+			case syntax.EQL, syntax.NEQ:
+				idx.eqExprs = append(idx.eqExprs, n)
+			}
+		case *syntax.DotExpr:
+			if needDots {
+				idx.dots = append(idx.dots, n)
+			}
+		case *syntax.Ident:
+			idx.indexIdent(n, needBazelBzl, needUnused, rebindGlobals)
+		}
+		return true
+	})
+
+	if len(idx.allDefs) > 0 {
+		idx.singleDefs = make(map[*syntax.Ident]*syntax.DefStmt, len(idx.allDefs))
+		for _, def := range idx.allDefs {
+			if b, ok := def.Name.Binding.(*resolve.Binding); ok && b.First != nil && idx.stores[b.First] == 1 {
+				idx.singleDefs[b.First] = def
+			}
+		}
+	}
+	if needBazelBzl {
+		idx.consts = collectTopLevelImmutableConsts(f, idx.stores, idx.mutated)
+	}
+	return idx
+}
+
+func (idx *fileIndex) addStoreIdent(id *syntax.Ident) {
+	if id == nil {
+		return
+	}
+	if b, ok := id.Binding.(*resolve.Binding); ok && b.First != nil {
+		idx.stores[b.First]++
+	}
+}
+
+func (idx *fileIndex) addStoreTarget(e syntax.Expr) {
+	switch e := unparen(e).(type) {
+	case *syntax.Ident:
+		idx.addStoreIdent(e)
+	case *syntax.TupleExpr:
+		for _, x := range e.List {
+			idx.addStoreTarget(x)
+		}
+	case *syntax.ListExpr:
+		for _, x := range e.List {
+			idx.addStoreTarget(x)
+		}
+	}
+}
+
+func (idx *fileIndex) addStoreParams(params []syntax.Expr) {
+	for _, p := range params {
+		switch p := p.(type) {
+		case *syntax.Ident:
+			idx.addStoreIdent(p)
+		case *syntax.BinaryExpr:
+			if id, ok := p.X.(*syntax.Ident); ok {
+				idx.addStoreIdent(id)
+			}
+		case *syntax.UnaryExpr:
+			if id, ok := p.X.(*syntax.Ident); ok {
+				idx.addStoreIdent(id)
+			}
+		}
+	}
+}
+
+func (idx *fileIndex) markMutated(e syntax.Expr) {
+	if b := identBinding(e); b != nil && b.First != nil {
+		idx.mutated[b.First] = true
+	}
+}
+
+// shareMutated marks what a new name for the value of e can change.
+func (idx *fileIndex) shareMutated(e syntax.Expr) {
+	switch e := unparen(e).(type) {
+	case *syntax.Ident:
+		idx.markMutated(e)
+	case *syntax.CondExpr:
+		idx.shareMutated(e.True)
+		idx.shareMutated(e.False)
+	case *syntax.BinaryExpr:
+		if e.Op == syntax.AND || e.Op == syntax.OR {
+			idx.shareMutated(e.X)
+			idx.shareMutated(e.Y)
+		}
+	case *syntax.ListExpr:
+		for _, x := range e.List {
+			idx.shareMutated(x)
+		}
+	case *syntax.TupleExpr:
+		for _, x := range e.List {
+			idx.shareMutated(x)
+		}
+	case *syntax.DictExpr:
+		for _, x := range e.List {
+			idx.shareMutated(x.(*syntax.DictEntry).Value)
+		}
+	}
+}
+
+// shareMutatedElements marks what a loop over e or a *e argument can change.
+// That gives the elements, not e itself.
+func (idx *fileIndex) shareMutatedElements(e syntax.Expr) {
+	switch unparen(e).(type) {
+	case *syntax.ListExpr, *syntax.TupleExpr:
+		idx.shareMutated(e)
+	}
+}
+
+func (idx *fileIndex) indexCall(n *syntax.CallExpr, needBazelBzl bool) {
+	idx.calls = append(idx.calls, n)
+	if !idx.hasAssertFails && isAssertFailsCall(n) {
+		idx.hasAssertFails = true
+	}
+	if !needBazelBzl {
+		return
+	}
+	if dot, ok := unparen(n.Fn).(*syntax.DotExpr); ok && contractMutatingMethods[dot.Name.Name] {
+		idx.markMutated(dot.X)
+	}
+	if onlyReadsArguments(n, idx.loaded) {
+		return
+	}
+	for _, arg := range n.Args {
+		switch a := arg.(type) {
+		case *syntax.BinaryExpr:
+			if a.Op == syntax.EQ {
+				idx.shareMutated(a.Y)
+				continue
+			}
+		case *syntax.UnaryExpr:
+			if a.Op == syntax.STAR && a.X != nil {
+				idx.shareMutatedElements(a.X)
+			}
+			continue // **x is a copy
+		}
+		idx.shareMutated(arg)
+	}
+}
+
+func (idx *fileIndex) indexIdent(n *syntax.Ident, needBazelBzl, needUnused, rebindGlobals bool) {
+	b, ok := n.Binding.(*resolve.Binding)
+	if !ok {
+		return
+	}
+	if needBazelBzl && b.First != nil && len(b.First.Name) > 0 && b.First.Name[0] == '_' {
+		idx.identRefs[b.First]++
+	}
+	if !needUnused {
+		return
+	}
+	switch b.Scope {
+	case resolve.Local, resolve.Cell:
+		if b.First == n {
+			if !idx.unusedSkip[n] {
+				idx.unusedDefs = append(idx.unusedDefs, n)
+			}
+		} else if b.First != nil && !idx.unusedUsed[b.First] && !idx.unusedStores[n] && !(rebindGlobals && idx.unusedLoads[n]) {
+			idx.unusedUsed[b.First] = true
+		}
+	case resolve.Free:
+		// A use of a variable captured from an enclosing function;
+		// b.First is the defining identifier in the outer scope.
+		if b.First != nil && !idx.unusedUsed[b.First] {
+			idx.unusedUsed[b.First] = true
+		}
+	case resolve.Global:
+		// Track uses but don't warn on unused globals, except a loaded symbol:
+		// with LoadBindsGlobally a load binds a global name, and an unused
+		// load is still dead code.
+		switch {
+		case b.First == n:
+			if idx.unusedLoads[n] && !idx.unusedSkip[n] {
+				idx.unusedDefs = append(idx.unusedDefs, n)
+			}
+		case b.First != nil && !idx.unusedUsed[b.First] && !idx.unusedStores[n] && !idx.unusedLoads[n]:
+			// A rebinding is not a use of the earlier value.
+			idx.unusedUsed[b.First] = true
+		}
+	}
+}
+
+func (idx *fileIndex) markUnusedSkipIdents(root syntax.Node) {
+	switch e := root.(type) {
+	case nil:
+	case *syntax.Ident:
+		idx.unusedSkip[e] = true
+	case *syntax.ParenExpr:
+		idx.markUnusedSkipIdents(e.X)
+	case *syntax.TupleExpr:
+		for _, x := range e.List {
+			idx.markUnusedSkipIdents(x)
+		}
+	case *syntax.ListExpr:
+		for _, x := range e.List {
+			idx.markUnusedSkipIdents(x)
+		}
+	default:
+		syntax.Walk(e, func(n syntax.Node) bool {
+			if id, ok := n.(*syntax.Ident); ok {
+				idx.unusedSkip[id] = true
+			}
+			return true
+		})
+	}
+}
+
+func (idx *fileIndex) markUnusedSkipParams(params []syntax.Expr) {
+	for _, p := range params {
+		switch p := p.(type) {
+		case *syntax.Ident:
+			idx.unusedSkip[p] = true
+		case *syntax.UnaryExpr: // *args, **kwargs
+			idx.markUnusedSkipIdents(p.X)
+		case *syntax.BinaryExpr: // name=default
+			if id, ok := p.X.(*syntax.Ident); ok {
+				idx.unusedSkip[id] = true
+			}
+		}
+	}
+}
+
+func (idx *fileIndex) markUnusedPlainStores(e syntax.Expr) {
+	switch e := e.(type) {
+	case *syntax.Ident:
+		idx.unusedStores[e] = true
+	case *syntax.ParenExpr:
+		idx.markUnusedPlainStores(e.X)
+	case *syntax.TupleExpr:
+		for _, x := range e.List {
+			idx.markUnusedPlainStores(x)
+		}
+	case *syntax.ListExpr:
+		for _, x := range e.List {
+			idx.markUnusedPlainStores(x)
+		}
+	}
 }
 
 func compareDiagnosticPos(a, b Diagnostic) int {
@@ -601,13 +990,9 @@ func localTypes(f *syntax.File, types []syntax.Expr) []Diagnostic {
 
 // duplicateLoadNames reports each name that one load statement binds more
 // than once, at the position of the later binding.
-func duplicateLoadNames(f *syntax.File) []Diagnostic {
+func duplicateLoadNames(loads []*syntax.LoadStmt) []Diagnostic {
 	var diagnostics []Diagnostic
-	syntax.Walk(f, func(n syntax.Node) bool {
-		load, ok := n.(*syntax.LoadStmt)
-		if !ok {
-			return true
-		}
+	for _, load := range loads {
 		seen := make(map[string]bool, len(load.To))
 		for i, id := range load.To {
 			if load.From[i].Name == "" {
@@ -625,8 +1010,7 @@ func duplicateLoadNames(f *syntax.File) []Diagnostic {
 			}
 			seen[id.Name] = true
 		}
-		return true
-	})
+	}
 	return diagnostics
 }
 
@@ -868,170 +1252,45 @@ func isUndefinedNameError(msg, name string) bool {
 	return ok && (rest == "" || strings.HasPrefix(rest, " ("))
 }
 
-// findUnusedBindings walks the AST to find unused variable bindings.
-func (c *Checker) findUnusedBindings(f *syntax.File) []Diagnostic {
+// findUnusedBindings reports unused local and loaded bindings using facts
+// collected during buildFileIndex.
+func (c *Checker) findUnusedBindings(f *syntax.File, idx *fileIndex) []Diagnostic {
 	var diagnostics []Diagnostic
-
-	// Track all bindings and their usage
-	bindings := make(map[*syntax.Ident]bool) // ident -> used
-	uses := make(map[string][]*syntax.Ident) // name -> all uses
-
-	// Function parameters and loop variables are intentionally not reported:
-	// parameters are part of a function's signature and loop variables are
-	// often only needed for iteration.
-	skip := make(map[*syntax.Ident]bool)
-	markIdents := func(root syntax.Node) {
-		if root == nil {
+	appendUnused := func(ident *syntax.Ident) {
+		if isUnderscore(ident.Name) {
 			return
 		}
-		syntax.Walk(root, func(n syntax.Node) bool {
-			if id, ok := n.(*syntax.Ident); ok {
-				skip[id] = true
-			}
-			return true
-		})
-	}
-	markParams := func(params []syntax.Expr) {
-		for _, p := range params {
-			switch p := p.(type) {
-			case *syntax.Ident:
-				skip[p] = true
-			case *syntax.UnaryExpr: // *args, **kwargs
-				markIdents(p.X)
-			case *syntax.BinaryExpr: // name=default
-				if id, ok := p.X.(*syntax.Ident); ok {
-					skip[id] = true
-				}
-			}
+		_, end := ident.Span()
+		message := fmt.Sprintf("local variable %q is assigned but never used", ident.Name)
+		if idx.unusedLoads[ident] {
+			message = fmt.Sprintf("loaded symbol %q is never used", ident.Name)
 		}
-	}
-	// Identifiers that only write a variable (plain "=" targets and loop
-	// variables). Rebinding is not a read of the earlier value.
-	stores := make(map[*syntax.Ident]bool)
-	loads := make(map[*syntax.Ident]bool)
-	var markStores func(e syntax.Expr)
-	markStores = func(e syntax.Expr) {
-		switch e := e.(type) {
-		case *syntax.Ident:
-			stores[e] = true
-		case *syntax.ParenExpr:
-			markStores(e.X)
-		case *syntax.TupleExpr:
-			for _, x := range e.List {
-				markStores(x)
-			}
-		case *syntax.ListExpr:
-			for _, x := range e.List {
-				markStores(x)
-			}
-		}
-	}
-	syntax.Walk(f, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.AssignStmt:
-			// Augmented assignment ("x += 1") reads x first, so only "=".
-			if n.Op == syntax.EQ {
-				markStores(n.LHS)
-			}
-		case *syntax.DefStmt:
-			stores[n.Name] = true
-			markParams(n.Params)
-		case *syntax.LoadStmt:
-			for _, id := range n.To {
-				loads[id] = true
-			}
-		case *syntax.LambdaExpr:
-			markParams(n.Params)
-		case *syntax.ForStmt:
-			markIdents(n.Vars)
-			markStores(n.Vars)
-		case *syntax.ForClause:
-			markIdents(n.Vars)
-			markStores(n.Vars)
-		}
-		return true
-	})
-
-	// First pass: collect all binding sites and uses
-	syntax.Walk(f, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.Ident:
-			if n.Binding == nil {
-				return true
-			}
-			b, ok := n.Binding.(*resolve.Binding)
-			if !ok {
-				return true
-			}
-			// Only track local variables for unused detection
-			// Global/module-level bindings may be exported, so don't warn
-			switch b.Scope {
-			case resolve.Local, resolve.Cell:
-				if b.First == n {
-					// This is a binding site
-					if !skip[n] {
-						bindings[n] = false
-					}
-				} else if !stores[n] && !(c.opts.RebindGlobals && loads[n]) {
-					// This is a use (a plain store or a valid second load is not)
-					uses[n.Name] = append(uses[n.Name], n)
-				}
-			case resolve.Free:
-				// A use of a variable captured from an enclosing function;
-				// b.First is the defining identifier in the outer scope.
-				uses[n.Name] = append(uses[n.Name], n)
-			case resolve.Global:
-				// Track uses but don't warn on unused globals, except a
-				// loaded symbol: with LoadBindsGlobally a load binds a global
-				// name, and an unused load is still dead code.
-				switch {
-				case b.First == n:
-					if loads[n] && !skip[n] {
-						bindings[n] = false
-					}
-				case !stores[n] && !loads[n]:
-					// A rebinding is not a use of the earlier value.
-					uses[n.Name] = append(uses[n.Name], n)
-				}
-			}
-		}
-		return true
-	})
-
-	// Mark bindings that are used
-	for _, useList := range uses {
-		for _, use := range useList {
-			if use.Binding == nil {
-				continue
-			}
-			b, ok := use.Binding.(*resolve.Binding)
-			if !ok || b.First == nil {
-				continue
-			}
-			bindings[b.First] = true
-		}
+		diagnostics = append(diagnostics, Diagnostic{Pos: ident.NamePos, End: end, Severity: SeverityWarning, Code: "unused", Message: message})
 	}
 
-	if c.opts.RebindGlobals {
-		for load := range loads {
-			if !skip[load] && replacedUnread(f, load, stores, loads) {
-				bindings[load] = false
+	if !c.opts.RebindGlobals {
+		for _, ident := range idx.unusedDefs {
+			if !idx.unusedUsed[ident] {
+				appendUnused(ident)
 			}
 		}
+		return diagnostics
 	}
 
-	// Report unused bindings
+	bindings := make(map[*syntax.Ident]bool, len(idx.unusedDefs))
+	for _, ident := range idx.unusedDefs {
+		bindings[ident] = idx.unusedUsed[ident]
+	}
+	for load := range idx.unusedLoads {
+		if !idx.unusedSkip[load] && replacedUnread(f, load, idx.unusedStores, idx.unusedLoads) {
+			bindings[load] = false
+		}
+	}
 	for ident, used := range bindings {
-		if !used && !isUnderscore(ident.Name) {
-			_, end := ident.Span()
-			message := fmt.Sprintf("local variable %q is assigned but never used", ident.Name)
-			if loads[ident] {
-				message = fmt.Sprintf("loaded symbol %q is never used", ident.Name)
-			}
-			diagnostics = append(diagnostics, Diagnostic{Pos: ident.NamePos, End: end, Severity: SeverityWarning, Code: "unused", Message: message})
+		if !used {
+			appendUnused(ident)
 		}
 	}
-
 	return diagnostics
 }
 

@@ -40,19 +40,45 @@ func FunctionSignatures(f *syntax.File) map[string]builtins.Signature {
 // CheckLoadedCalls resolves a freshly parsed caller and checks only calls
 // bound to a known import. Keys are the local (To) identifiers of its loads.
 func CheckLoadedCalls(f *syntax.File, imports map[*syntax.Ident]builtins.Signature) []Diagnostic {
+	if len(imports) == 0 {
+		return nil
+	}
 	resolveForCalls(f)
-	return checkCalls(f, imports, nil, nil)
+	var stores map[*syntax.Ident]int
+	lookup := func(first *syntax.Ident) (builtins.Signature, bool) {
+		sig, known := imports[first]
+		if !known {
+			return builtins.Signature{}, false
+		}
+		if stores == nil {
+			stores = countBindingStores(f)
+		}
+		return sig, stores[first] == 1
+	}
+	return checkCalls(f, nil, lookup, nil, nil)
 }
 
-func (c *Checker) checkLocalCalls(f *syntax.File) []Diagnostic {
-	definitions := make(map[*syntax.Ident]builtins.Signature)
-	syntax.Walk(f, func(n syntax.Node) bool {
-		if def, ok := n.(*syntax.DefStmt); ok {
-			definitions[def.Name] = definitionSignature(def)
+func (c *Checker) checkLocalCalls(f *syntax.File, idx *fileIndex) []Diagnostic {
+	var sigCache map[*syntax.Ident]builtins.Signature
+	var lookup func(*syntax.Ident) (builtins.Signature, bool)
+	if len(idx.singleDefs) > 0 {
+		lookup = func(first *syntax.Ident) (builtins.Signature, bool) {
+			if sig, ok := sigCache[first]; ok {
+				return sig, true
+			}
+			def, ok := idx.singleDefs[first]
+			if !ok || def.Name != first {
+				return builtins.Signature{}, false
+			}
+			if sigCache == nil {
+				sigCache = make(map[*syntax.Ident]builtins.Signature)
+			}
+			sig := definitionSignature(def)
+			sigCache[first] = sig
+			return sig, true
 		}
-		return true
-	})
-	return checkCalls(f, definitions, c.opts.Signatures, c.coreSignature)
+	}
+	return checkCalls(f, idx, lookup, c.opts.Signatures, c.coreSignature)
 }
 
 // coreSignature returns the signature of a core function that the file can
@@ -69,50 +95,63 @@ func (c *Checker) coreSignature(name string) (builtins.Signature, bool) {
 	return builtins.CoreSignature(dialect, name)
 }
 
-func checkCalls(f *syntax.File, definitions map[*syntax.Ident]builtins.Signature, host map[string]builtins.Signature, core func(string) (builtins.Signature, bool)) []Diagnostic {
-	if len(definitions) == 0 && len(host) == 0 && core == nil {
+func checkCalls(
+	f *syntax.File,
+	idx *fileIndex,
+	lookupDef func(*syntax.Ident) (builtins.Signature, bool),
+	host map[string]builtins.Signature,
+	core func(string) (builtins.Signature, bool),
+) []Diagnostic {
+	if lookupDef == nil && len(host) == 0 && core == nil {
 		return nil
 	}
-	var stores map[*syntax.Ident]int
 	var diags []Diagnostic
+	checkCall := func(call *syntax.CallExpr) {
+		if dot, ok := unparen(call.Fn).(*syntax.DotExpr); ok {
+			if len(host) > 0 {
+				if b := identBinding(dot.X); b != nil && b.Scope == resolve.Predeclared {
+					name := unparen(dot.X).(*syntax.Ident).Name + "." + dot.Name.Name
+					if sig, known := host[name]; known {
+						diags = append(diags, checkArguments(call, name, sig)...)
+					}
+				}
+			}
+			return
+		}
+		id, ok := unparen(call.Fn).(*syntax.Ident)
+		if !ok {
+			return
+		}
+		binding, ok := id.Binding.(*resolve.Binding)
+		if !ok {
+			return
+		}
+		var sig builtins.Signature
+		var known bool
+		switch {
+		case binding.Scope == resolve.Predeclared:
+			sig, known = host[id.Name]
+		case binding.Scope == resolve.Universal && core != nil:
+			sig, known = core(id.Name)
+		case lookupDef != nil:
+			sig, known = lookupDef(binding.First)
+		}
+		if known {
+			diags = append(diags, checkArguments(call, id.Name, sig)...)
+		}
+	}
+	if idx != nil && !idx.hasAssertFails {
+		for _, call := range idx.calls {
+			checkCall(call)
+		}
+		return diags
+	}
 	syntax.Walk(f, func(n syntax.Node) bool {
 		if isAssertFailsCall(n) {
 			return false
 		}
-		call, ok := n.(*syntax.CallExpr)
-		if !ok {
-			return true
-		}
-		if dot, ok := unparen(call.Fn).(*syntax.DotExpr); ok {
-			if b := identBinding(dot.X); b != nil && b.Scope == resolve.Predeclared {
-				name := unparen(dot.X).(*syntax.Ident).Name + "." + dot.Name.Name
-				if sig, known := host[name]; known {
-					diags = append(diags, checkArguments(call, name, sig)...)
-				}
-			}
-			return true
-		}
-		id, ok := unparen(call.Fn).(*syntax.Ident)
-		if !ok {
-			return true
-		}
-		binding, ok := id.Binding.(*resolve.Binding)
-		if !ok {
-			return true
-		}
-		sig, known := definitions[binding.First]
-		if binding.Scope == resolve.Predeclared {
-			sig, known = host[id.Name]
-		} else if binding.Scope == resolve.Universal && core != nil {
-			sig, known = core(id.Name)
-		} else if known {
-			if stores == nil {
-				stores = countBindingStores(f)
-			}
-			known = stores[binding.First] == 1
-		}
-		if known {
-			diags = append(diags, checkArguments(call, id.Name, sig)...)
+		if call, ok := n.(*syntax.CallExpr); ok {
+			checkCall(call)
 		}
 		return true
 	})

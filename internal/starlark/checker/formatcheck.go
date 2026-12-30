@@ -12,10 +12,21 @@ import (
 // checkFormatStrings runs static format-string checks on a resolved file:
 //   - format-percent-mismatch (A1): "<fmt>" % args
 //   - format-method-mismatch  (A2): "<fmt>".format(...)
-func (c *Checker) checkFormatStrings(f *syntax.File) []Diagnostic {
+func (c *Checker) checkFormatStrings(f *syntax.File, idx *fileIndex) []Diagnostic {
 	bazelDialect := c.isBazelDialect(f)
 	sev := c.staticBugSeverity(f)
 	var diagnostics []Diagnostic
+	if !idx.hasAssertFails {
+		for _, bin := range idx.percentExprs {
+			if d, ok := checkPercentFormat(bin, bazelDialect, sev); ok {
+				diagnostics = append(diagnostics, d)
+			}
+		}
+		for _, call := range idx.calls {
+			diagnostics = append(diagnostics, checkMethodFormat(call, bazelDialect, sev)...)
+		}
+		return diagnostics
+	}
 	syntax.Walk(f, func(n syntax.Node) bool {
 		if isAssertFailsCall(n) {
 			return false
