@@ -78,6 +78,11 @@ To debug a single test function:
 }
 ```
 
+Test mode follows the language rules of `skytest`. Globals are frozen before `setup` and
+the tests run. A file cannot use `while`, have `for` or `if` at the top level, or assign a
+global twice. Loaded functions are not tests of the file. `recursion: true` still allows
+recursion, and `math`, `time` and `breakpoint` exist only in the debugger.
+
 ### Tests with host stubs
 
 If a test passes with `skytest -stubs bazel_stubs.star .` but the debugger
