@@ -55,7 +55,8 @@ Sky is a pre-release: commands, flags and output can still change.
 ### Changed
 
 - **`skyfmt`**, **`skycheck`** and **`skylint`** work on several files at once, so
-  large trees take less time. The output is the same as before.
+  large trees take less time. The output is the same as before. They also use less
+  CPU, for some more memory, unless you set `GOGC` or `GOMEMLIMIT`.
 - **skyls** keeps what it learns about each version of an open file. In large files,
   hover, Go to Definition, Find References, signature help and completion answer
   much faster after the first request for a version.

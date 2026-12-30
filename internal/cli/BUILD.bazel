@@ -4,6 +4,7 @@ go_library(
     name = "cli",
     srcs = [
         "exitcodes.go",
+        "gc.go",
         "output.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/cli",
@@ -12,6 +13,9 @@ go_library(
 
 go_test(
     name = "cli_test",
-    srcs = ["cli_test.go"],
+    srcs = [
+        "cli_test.go",
+        "gc_test.go",
+    ],
     embed = [":cli"],
 )
