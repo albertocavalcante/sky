@@ -200,6 +200,32 @@ def test_%02d(%smock):
 	}
 }
 
+// A test-scoped fixture gives each test a new value, also if a file-scoped one uses it.
+func TestTestScopedFixtureInFileScopedOne(t *testing.T) {
+	for _, params := range []string{"hold, items", "items, hold"} {
+		res := runSrc(t, "m.star", strings.ReplaceAll(`
+__fixture_config__ = {"hold": "file"}
+
+def fixture_items():
+    return []
+
+def fixture_hold(items):
+    return len(items)
+
+def test_1(PARAMS):
+    items.append(1)
+
+def test_2(PARAMS):
+    assert.eq([items, hold], [[], 0])
+`, "PARAMS", params), DefaultOptions())
+		for _, tr := range res.Tests {
+			if !tr.Passed {
+				t.Errorf("(%s) %s failed: %v", params, tr.Name, tr.Error)
+			}
+		}
+	}
+}
+
 // A mock.reset in a file-scoped fixture also clears what is kept for later tests.
 func TestMockResetInFileScopedFixture(t *testing.T) {
 	res := runSrc(t, "m.star", `

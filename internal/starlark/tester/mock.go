@@ -23,7 +23,7 @@ type MockManager struct {
 
 	// A file-scoped fixture runs once, but each test that uses it must find its mocks as
 	// if it had just run. So what fixtures do with mocks is recorded, and done again at
-	// the first use in each later test.
+	// the first use in each later test. A test-scoped fixture that it uses runs again.
 
 	// running has the fixtures that run now, innermost last.
 	running []*fixtureRun
@@ -38,20 +38,17 @@ type MockManager struct {
 
 // fixtureRun is what a fixture did with mocks.
 type fixtureRun struct {
-	name  string
 	steps []mockStep
-	// fileScoped is also set in runs that a file-scoped fixture uses.
-	fileScoped bool
 	// mocks has the mocks in steps.
 	mocks []*MockWrapper
-	// cache makes the value of the run the value of the fixture in the current test.
-	cache func()
+	// fileScoped is also set in runs that a file-scoped fixture uses.
+	fileScoped bool
 }
 
 // mockStep is the use of another fixture, or something done with a mock. The caller of
 // do must hold the manager's mu.
 type mockStep struct {
-	fixture *fixtureRun
+	fixture string
 	do      func()
 }
 
@@ -132,47 +129,58 @@ func (mm *MockManager) startFile() {
 	clear(mm.shared)
 }
 
-// startFixture records what the fixture does until finish is called. A complete run has a
-// cache function.
-func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(cache func())) {
+// startFixture records what the fixture does until finish is called.
+func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(ok bool)) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	run := &fixtureRun{name: name, fileScoped: fileScoped}
-	mm.addToOuter(run)
+	run := &fixtureRun{fileScoped: fileScoped}
+	mm.addToOuter(name, run)
 	mm.running = append(mm.running, run)
 	mm.used[name] = true
-	return func(cache func()) {
+	return func(ok bool) {
 		mm.mu.Lock()
 		defer mm.mu.Unlock()
 		mm.running = mm.running[:len(mm.running)-1]
-		if cache == nil {
+		if ok {
+			mm.done[name] = run
+		} else {
 			delete(mm.done, name)
-			return
 		}
-		run.cache = cache
-		mm.done[name] = run
 	}
 }
 
-// useFixture is called when a fixture is used that has run before. It does the steps of
-// the fixture again, unless that happened in the current test.
-func (mm *MockManager) useFixture(name string) {
+// useFixture is called when a fixture is used that has run before. It returns the steps
+// to do again, which are none if the current test has used the fixture already.
+func (mm *MockManager) useFixture(name string) []mockStep {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	if run := mm.done[name]; run != nil {
-		mm.addToOuter(run)
-		mm.repeat(run)
+	run := mm.done[name]
+	if run == nil {
+		return nil
 	}
+	mm.addToOuter(name, run)
+	if mm.used[name] {
+		return nil
+	}
+	mm.used[name] = true
+	return run.steps
 }
 
-// addToOuter notes that the fixture that runs now uses run.
-func (mm *MockManager) addToOuter(run *fixtureRun) {
+// repeat does a step again that is not the use of a fixture.
+func (mm *MockManager) repeat(step mockStep) {
+	mm.mu.Lock()
+	defer mm.mu.Unlock()
+	step.do()
+}
+
+// addToOuter notes that the fixture that runs now uses another one.
+func (mm *MockManager) addToOuter(name string, run *fixtureRun) {
 	last := len(mm.running) - 1
 	if last < 0 {
 		return
 	}
 	outer := mm.running[last]
-	outer.steps = append(outer.steps, mockStep{fixture: run})
+	outer.steps = append(outer.steps, mockStep{fixture: name})
 	if outer.fileScoped {
 		mm.share(run)
 	}
@@ -185,24 +193,8 @@ func (mm *MockManager) share(run *fixtureRun) {
 		mm.shared[wrapper.wrapped] = wrapper
 	}
 	for _, step := range run.steps {
-		if step.fixture != nil {
-			mm.share(step.fixture)
-		}
-	}
-}
-
-func (mm *MockManager) repeat(run *fixtureRun) {
-	if mm.used[run.name] {
-		return
-	}
-	mm.used[run.name] = true
-	run.cache()
-	mm.done[run.name] = run
-	for _, step := range run.steps {
-		if step.do != nil {
-			step.do()
-		} else {
-			mm.repeat(step.fixture)
+		if used := mm.done[step.fixture]; used != nil && !used.fileScoped {
+			mm.share(used)
 		}
 	}
 }

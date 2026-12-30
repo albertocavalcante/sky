@@ -96,7 +96,13 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 	// dependencies resolves to a single instance per test.
 	if val, ok := r.cache[name]; ok {
 		if r.mock != nil {
-			r.mock.useFixture(name)
+			for _, step := range r.mock.useFixture(name) {
+				if step.do != nil {
+					r.mock.repeat(step)
+				} else if _, err := r.GetOrCompute(thread, step.fixture, registry); err != nil {
+					return nil, fmt.Errorf("resolving fixture %q dependencies: %w", name, err)
+				}
+			}
 		}
 		return val, nil
 	}
@@ -111,10 +117,10 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 	r.resolving[name] = true
 	defer delete(r.resolving, name)
 
-	var cache func() // set if the fixture succeeds
+	complete := false
 	if r.mock != nil {
 		finish := r.mock.startFixture(name, fixture.Scope == ScopeFile)
-		defer func() { finish(cache) }()
+		defer func() { finish(complete) }()
 	}
 
 	// Compute the fixture value
@@ -129,8 +135,8 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 		return nil, fmt.Errorf("calling fixture %q: %w", name, err)
 	}
 
-	cache = func() { r.cache[name] = val }
-	cache()
+	r.cache[name] = val
+	complete = true
 
 	return val, nil
 }
