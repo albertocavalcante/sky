@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
@@ -455,5 +456,59 @@ func TestEvalCalls_SpecificFunction(t *testing.T) {
 
 	if len(result.Items) > 0 && result.Items[0].Name != "cc_library" {
 		t.Errorf("call name = %q, want 'cc_library'", result.Items[0].Name)
+	}
+}
+
+func TestEvalHasArg(t *testing.T) {
+	dir := t.TempDir()
+	const build = `cc_library(name = "a", visibility = ["//visibility:public"])
+cc_library(name = "b")
+cc_library(**{"visibility": []})
+other("visibility")
+outer(x = inner(visibility = None))
+`
+	path := filepath.Join(dir, "BUILD.bazel")
+	if err := os.WriteFile(path, []byte(build), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	idx := index.New(dir)
+	if err := idx.Add(path); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		query string
+		lines []int
+	}{
+		{`hasarg(visibility, calls("*", //...))`, []int{1, 5}},
+		{`hasarg("visibility", calls(cc_library, //...))`, []int{1}},
+		// The names in ** are not known, so line 3 counts as a call without it.
+		{`calls(cc_library, //...) - hasarg(visibility, calls(cc_library, //...))`, []int{2, 3}},
+		{`hasarg(name, hasarg(visibility, calls("*", //...)))`, []int{1}},
+		{`hasarg(visib, calls("*", //...))`, nil},
+	} {
+		result, err := NewEngine(idx).EvalString(tt.query)
+		if err != nil {
+			t.Errorf("%s: %v", tt.query, err)
+			continue
+		}
+		var lines []int
+		for _, item := range result.Items {
+			lines = append(lines, item.Line)
+		}
+		if !slices.Equal(lines, tt.lines) {
+			t.Errorf("%s: lines %v, want %v", tt.query, lines, tt.lines)
+		}
+	}
+
+	// Ignoring other results would look like an answer.
+	for _, query := range []string{
+		`hasarg(visibility, //...)`,
+		`hasarg(visibility, calls("*", //...) + //...)`,
+	} {
+		_, err := NewEngine(idx).EvalString(query)
+		if err == nil || !strings.Contains(err.Error(), "results of type file") {
+			t.Errorf("%s: error %v, want one about files", query, err)
+		}
 	}
 }
