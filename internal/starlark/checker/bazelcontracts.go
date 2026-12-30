@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.starlark.net/resolve"
@@ -216,12 +217,50 @@ func countBindingStores(root syntax.Node) map[*syntax.Ident]int {
 }
 
 // collectMutatedBindings returns bindings whose value is mutated in place via
-// subscript assignment (x[k] = v) or mutating container methods (x.update, etc.).
+// subscript assignment (x[k] = v) or mutating container methods (x.update, etc.), or
+// can be, because it gets a second name or is an argument of a function of the project.
 func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 	mutated := make(map[*syntax.Ident]bool)
+	loaded := loadedBindings(f)
 	markMutated := func(e syntax.Expr) {
 		if b := identBinding(e); b != nil && b.First != nil {
 			mutated[b.First] = true
+		}
+	}
+	// share marks what a new name for the value of e can change.
+	var share func(e syntax.Expr)
+	share = func(e syntax.Expr) {
+		switch e := unparen(e).(type) {
+		case *syntax.Ident:
+			markMutated(e)
+		case *syntax.CondExpr:
+			share(e.True)
+			share(e.False)
+		case *syntax.BinaryExpr:
+			if e.Op == syntax.AND || e.Op == syntax.OR {
+				share(e.X)
+				share(e.Y)
+			}
+		case *syntax.ListExpr:
+			for _, x := range e.List {
+				share(x)
+			}
+		case *syntax.TupleExpr:
+			for _, x := range e.List {
+				share(x)
+			}
+		case *syntax.DictExpr:
+			for _, x := range e.List {
+				share(x.(*syntax.DictEntry).Value)
+			}
+		}
+	}
+	// shareElements marks what a loop over e or a *e argument can change. That gives the
+	// elements, not e itself.
+	shareElements := func(e syntax.Expr) {
+		switch unparen(e).(type) {
+		case *syntax.ListExpr, *syntax.TupleExpr:
+			share(e)
 		}
 	}
 	mutatingMethods := map[string]bool{
@@ -241,9 +280,44 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 			if idx, ok := unparen(n.LHS).(*syntax.IndexExpr); ok {
 				markMutated(idx.X)
 			}
+			if n.Op == syntax.EQ {
+				share(n.RHS)
+			}
+		case *syntax.DefStmt:
+			for _, param := range n.Params {
+				if p, ok := param.(*syntax.BinaryExpr); ok {
+					share(p.Y) // a default value
+				}
+			}
+		case *syntax.ReturnStmt:
+			if n.Result != nil {
+				share(n.Result)
+			}
+		case *syntax.ForStmt:
+			shareElements(n.X)
+		case *syntax.ForClause:
+			shareElements(n.X)
 		case *syntax.CallExpr:
 			if dot, ok := unparen(n.Fn).(*syntax.DotExpr); ok && mutatingMethods[dot.Name.Name] {
 				markMutated(dot.X)
+			}
+			if onlyReadsArguments(n, loaded) {
+				break
+			}
+			for _, arg := range n.Args {
+				switch a := arg.(type) {
+				case *syntax.BinaryExpr:
+					if a.Op == syntax.EQ {
+						share(a.Y)
+						continue
+					}
+				case *syntax.UnaryExpr:
+					if a.Op == syntax.STAR && a.X != nil {
+						shareElements(a.X)
+					}
+					continue // **x is a copy
+				}
+				share(arg)
 			}
 		}
 		return true
@@ -251,10 +325,52 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 	return mutated
 }
 
+// onlyReadsArguments reports whether call calls a function of the language or of Bazel,
+// such as rule or attr.label, or a method that reads or copies its arguments, such as
+// x.update. A loaded struct can have any function under such a name.
+func onlyReadsArguments(call *syntax.CallExpr, loaded map[*syntax.Ident]bool) bool {
+	fn := unparen(call.Fn)
+	dot, isMethod := fn.(*syntax.DotExpr)
+	for d := dot; d != nil; d, _ = fn.(*syntax.DotExpr) {
+		fn = unparen(d.X)
+	}
+	b := identBinding(fn)
+	if b != nil && (b.Scope == resolve.Universal || b.Scope == resolve.Predeclared) {
+		return true
+	}
+	if !isMethod || b != nil && loaded[b.First] {
+		return false
+	}
+	switch dot.Name.Name {
+	case "update", "extend", "join", "format":
+		return true
+	}
+	return false
+}
+
+// isImmutable reports whether e surely has a value that nothing can change: a literal,
+// an attribute such as attr.label(), a tuple of them or a name in immutable.
+func isImmutable(e syntax.Expr, immutable map[*syntax.Ident]bool) bool {
+	switch e := unparen(e).(type) {
+	case *syntax.Ident:
+		b := identBinding(e)
+		return b != nil && immutable[b.First]
+	case *syntax.Literal:
+		return true
+	case *syntax.TupleExpr:
+		return !slices.ContainsFunc(e.List, func(x syntax.Expr) bool { return !isImmutable(x, immutable) })
+	case *syntax.CallExpr:
+		dot, ok := unparen(e.Fn).(*syntax.DotExpr)
+		return ok && isPredeclaredIdent(dot.X, "attr")
+	}
+	return false
+}
+
 // collectTopLevelImmutableConsts returns top-level global bindings that are
 // assigned exactly once and never mutated in place.
 func collectTopLevelImmutableConsts(f *syntax.File, stores map[*syntax.Ident]int, mutated map[*syntax.Ident]bool) map[*syntax.Ident]syntax.Expr {
 	consts := make(map[*syntax.Ident]syntax.Expr)
+	immutable := make(map[*syntax.Ident]bool)
 	for _, stmt := range f.Stmts {
 		assign, ok := stmt.(*syntax.AssignStmt)
 		if !ok || assign.Op != syntax.EQ {
@@ -268,7 +384,11 @@ func collectTopLevelImmutableConsts(f *syntax.File, stores map[*syntax.Ident]int
 		if !ok || b.First == nil || b.Scope != resolve.Global {
 			continue
 		}
-		if stores[b.First] == 1 && !mutated[b.First] {
+		if stores[b.First] != 1 {
+			continue
+		}
+		immutable[b.First] = isImmutable(assign.RHS, immutable)
+		if immutable[b.First] || !mutated[b.First] {
 			consts[b.First] = assign.RHS
 		}
 	}
