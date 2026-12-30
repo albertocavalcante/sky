@@ -1,7 +1,7 @@
 package index
 
 import (
-	"strings"
+	"sort"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 
@@ -109,8 +109,11 @@ func extractLoads(f *build.File, path string) []Load {
 
 // extractCalls collects named calls at every expression depth in source order.
 func extractCalls(f *build.File, path string) []Call {
+	var nodes []*build.CallExpr
 	var calls []Call
-	treewalk.Walk(f, func(expr build.Expr, _ []build.Expr) {
+	var values fileValues
+	treewalk.Walk(f, func(expr build.Expr, stack []build.Expr) {
+		values.add(expr, stack)
 		call, ok := expr.(*build.CallExpr)
 		if !ok {
 			return
@@ -120,9 +123,89 @@ func extractCalls(f *build.File, path string) []Call {
 			return
 		}
 		start, _ := call.Span()
-		calls = append(calls, Call{Function: name, Args: extractArgs(call.List), File: path, Line: start.Line, Offset: call.ListStart.Byte})
+		nodes = append(nodes, call)
+		calls = append(calls, Call{Function: name, File: path, Line: start.Line, Offset: call.ListStart.Byte})
 	})
+	values.sort()
+	for i, call := range nodes {
+		calls[i].Args = values.args(call.List)
+	}
 	return calls
+}
+
+// fileValues holds the strings, numbers and names of a file by position. The
+// arguments of nested calls share it, so that deep nesting costs no copies.
+type fileValues struct {
+	offsets []int
+	texts   []string
+}
+
+// add records expr if it is a string, a number or a name. stack holds the
+// expressions around it.
+func (v *fileValues) add(expr build.Expr, stack []build.Expr) {
+	var parent build.Expr
+	if len(stack) > 0 {
+		parent = stack[len(stack)-1]
+	}
+	switch e := expr.(type) {
+	case *build.StringExpr:
+		v.put(e.Start, e.Value)
+	case *build.LiteralExpr:
+		if sign, ok := parent.(*build.UnaryExpr); ok && sign.Op == "-" {
+			v.put(e.Start, "-"+e.Token)
+			return
+		}
+		v.put(e.Start, e.Token)
+	case *build.Ident:
+		if _, ok := parent.(*build.DotExpr); ok {
+			return // part of a longer name
+		}
+		if assign, ok := parent.(*build.AssignExpr); ok && assign.LHS == expr {
+			return // the name of an argument
+		}
+		v.put(e.NamePos, e.Name)
+	case *build.DotExpr:
+		if _, ok := parent.(*build.DotExpr); ok {
+			return
+		}
+		v.put(e.NamePos, extractFunctionName(e))
+	}
+}
+
+func (v *fileValues) put(pos build.Position, text string) {
+	v.offsets = append(v.offsets, pos.Byte)
+	v.texts = append(v.texts, text)
+}
+
+func (v *fileValues) sort() { sort.Stable(byOffset{v}) }
+
+type byOffset struct{ *fileValues }
+
+func (v byOffset) Len() int           { return len(v.offsets) }
+func (v byOffset) Less(i, j int) bool { return v.offsets[i] < v.offsets[j] }
+func (v byOffset) Swap(i, j int) {
+	v.offsets[i], v.offsets[j] = v.offsets[j], v.offsets[i]
+	v.texts[i], v.texts[j] = v.texts[j], v.texts[i]
+}
+
+// args returns the arguments of a call. v must be sorted.
+func (v *fileValues) args(list []build.Expr) []Arg {
+	args := make([]Arg, 0, len(list))
+	for _, expr := range list {
+		var arg Arg
+		if assign, ok := expr.(*build.AssignExpr); ok {
+			name, ok := assign.LHS.(*build.Ident)
+			if !ok {
+				continue
+			}
+			arg.Name, expr = name.Name, assign.RHS
+		}
+		start, end := expr.Span()
+		from, to := sort.SearchInts(v.offsets, start.Byte), sort.SearchInts(v.offsets, end.Byte)
+		arg.Values = v.texts[from:to:to]
+		args = append(args, arg)
+	}
+	return args
 }
 
 // extractFunctionName extracts the function name from a call expression.
@@ -139,82 +222,6 @@ func extractFunctionName(expr build.Expr) string {
 		return e.Name
 	}
 	return ""
-}
-
-// extractArgs extracts arguments from a call expression.
-func extractArgs(list []build.Expr) []Arg {
-	var args []Arg
-
-	for _, expr := range list {
-		switch e := expr.(type) {
-		case *build.AssignExpr:
-			// Keyword argument: name = value
-			if ident, ok := e.LHS.(*build.Ident); ok {
-				args = append(args, Arg{
-					Name:  ident.Name,
-					Value: exprToString(e.RHS),
-				})
-			}
-		default:
-			// Positional argument
-			args = append(args, Arg{
-				Name:  "",
-				Value: exprToString(expr),
-			})
-		}
-	}
-
-	return args
-}
-
-// exprToString converts an expression to its string representation.
-func exprToString(expr build.Expr) string {
-	switch e := expr.(type) {
-	case *build.StringExpr:
-		return e.Value
-	case *build.Ident:
-		return e.Name
-	case *build.LiteralExpr:
-		return e.Token
-	case *build.ListExpr:
-		var items []string
-		for _, item := range e.List {
-			items = append(items, exprToString(item))
-		}
-		return "[" + strings.Join(items, ", ") + "]"
-	case *build.DictExpr:
-		var items []string
-		for _, kv := range e.List {
-			items = append(items, exprToString(kv.Key)+": "+exprToString(kv.Value))
-		}
-		return "{" + strings.Join(items, ", ") + "}"
-	case *build.CallExpr:
-		funcName := extractFunctionName(e.X)
-		return funcName + "(...)"
-	case *build.BinaryExpr:
-		return exprToString(e.X) + " " + e.Op + " " + exprToString(e.Y)
-	case *build.UnaryExpr:
-		return e.Op + exprToString(e.X)
-	case *build.DotExpr:
-		return exprToString(e.X) + "." + e.Name
-	case *build.IndexExpr:
-		return exprToString(e.X) + "[" + exprToString(e.Y) + "]"
-	case *build.SliceExpr:
-		return exprToString(e.X) + "[...]"
-	case *build.TupleExpr:
-		var items []string
-		for _, item := range e.List {
-			items = append(items, exprToString(item))
-		}
-		return "(" + strings.Join(items, ", ") + ")"
-	case *build.Comprehension:
-		return "[...]"
-	case *build.ConditionalExpr:
-		return exprToString(e.Then) + " if ... else " + exprToString(e.Else)
-	case *build.LambdaExpr:
-		return "lambda(...)"
-	}
-	return "<expr>"
 }
 
 // extractAssigns extracts top-level assignments from a file.

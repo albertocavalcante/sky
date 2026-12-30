@@ -512,3 +512,46 @@ outer(x = inner(visibility = None))
 		}
 	}
 }
+
+func TestEvalAttr(t *testing.T) {
+	dir := t.TempDir()
+	const build = `lib(name = "a", testonly = True, deps = ["//x:x", ":b"])
+lib(name = "b", testonly = False, deps = select({"//c:c": ["//x:xy"]}))
+lib(name = "x", data = ["//x:x"], deps = [])
+lib(name = "d", deps = wrap(deps = ["//x:x"]))
+lib("//x:x")
+`
+	path := filepath.Join(dir, "BUILD.bazel")
+	if err := os.WriteFile(path, []byte(build), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	idx := index.New(dir)
+	if err := idx.Add(path); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		query string
+		lines []int
+	}{
+		{`attr(testonly, True, calls(lib, //...))`, []int{1}},
+		{`attr(deps, "//x:x", calls(lib, //...))`, []int{1, 2, 4}},
+		{`attr(deps, "^//x:x$", calls(lib, //...))`, []int{1, 4}},
+		{`attr(deps, "^//c:c$", calls(lib, //...))`, []int{2}},
+		{`attr(deps, "", calls(lib, //...))`, []int{1, 2, 4}},
+		{`attr(name, "^a$", attr(testonly, "True", calls(lib, //...)))`, []int{1}},
+	} {
+		result, err := NewEngine(idx).EvalString(tt.query)
+		if err != nil {
+			t.Errorf("%s: %v", tt.query, err)
+			continue
+		}
+		var lines []int
+		for _, item := range result.Items {
+			lines = append(lines, item.Line)
+		}
+		if !slices.Equal(lines, tt.lines) {
+			t.Errorf("%s: lines %v, want %v", tt.query, lines, tt.lines)
+		}
+	}
+}

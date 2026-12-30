@@ -196,6 +196,16 @@ func TestEngine_FunctionArgValidation(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "attr two args",
+			query:   `attr(deps, calls("*", //...))`,
+			wantErr: true,
+		},
+		{
+			name:    "attr bad pattern",
+			query:   `attr(deps, "(", calls("*", //...))`,
+			wantErr: true,
+		},
+		{
 			name:    "assigns no args",
 			query:   "assigns()",
 			wantErr: true,

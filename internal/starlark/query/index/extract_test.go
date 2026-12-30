@@ -1,6 +1,7 @@
 package index
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -254,7 +255,7 @@ func TestExtractCalls(t *testing.T) {
 			content:      `print("hello")`,
 			wantCalls:    1,
 			wantFunction: "print",
-			wantArgs:     []Arg{{Name: "", Value: "hello"}},
+			wantArgs:     []Arg{{Name: "", Values: []string{"hello"}}},
 		},
 		{
 			name: "rule call with keyword args",
@@ -265,8 +266,8 @@ func TestExtractCalls(t *testing.T) {
 			wantCalls:    1,
 			wantFunction: "cc_library",
 			wantArgs: []Arg{
-				{Name: "name", Value: "mylib"},
-				{Name: "srcs", Value: "[main.cc]"},
+				{Name: "name", Values: []string{"mylib"}},
+				{Name: "srcs", Values: []string{"main.cc"}},
 			},
 		},
 		{
@@ -274,7 +275,7 @@ func TestExtractCalls(t *testing.T) {
 			content:      `native.cc_library(name = "lib")`,
 			wantCalls:    1,
 			wantFunction: "native.cc_library",
-			wantArgs:     []Arg{{Name: "name", Value: "lib"}},
+			wantArgs:     []Arg{{Name: "name", Values: []string{"lib"}}},
 		},
 		{
 			name: "multiple calls",
@@ -312,8 +313,8 @@ baz()`,
 						if arg.Name != tt.wantArgs[i].Name {
 							t.Errorf("calls[0].Args[%d].Name = %q, want %q", i, arg.Name, tt.wantArgs[i].Name)
 						}
-						if arg.Value != tt.wantArgs[i].Value {
-							t.Errorf("calls[0].Args[%d].Value = %q, want %q", i, arg.Value, tt.wantArgs[i].Value)
+						if !slices.Equal(arg.Values, tt.wantArgs[i].Values) {
+							t.Errorf("calls[0].Args[%d].Values = %q, want %q", i, arg.Values, tt.wantArgs[i].Values)
 						}
 					}
 				}
@@ -398,60 +399,31 @@ C = 3`,
 	}
 }
 
-func TestExprToString(t *testing.T) {
-	tests := []struct {
-		name    string
-		content string
-		want    string
+func TestArgValues(t *testing.T) {
+	for _, tt := range []struct {
+		value string
+		want  []string
 	}{
-		{
-			name:    "string literal",
-			content: `X = "hello"`,
-			want:    "hello",
-		},
-		{
-			name:    "number literal",
-			content: `X = 42`,
-			want:    "42",
-		},
-		{
-			name:    "identifier",
-			content: `X = Y`,
-			want:    "Y",
-		},
-		{
-			name:    "list",
-			content: `X = ["a", "b"]`,
-			want:    "[a, b]",
-		},
-		{
-			name:    "binary expression",
-			content: `X = A + B`,
-			want:    "A + B",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f, err := build.ParseBzl("test.bzl", []byte(tt.content))
-			if err != nil {
-				t.Fatalf("Failed to parse: %v", err)
-			}
-
-			// Get the RHS of the assignment
-			if len(f.Stmt) == 0 {
-				t.Fatal("No statements found")
-			}
-			assign, ok := f.Stmt[0].(*build.AssignExpr)
-			if !ok {
-				t.Fatal("First statement is not an assignment")
-			}
-
-			got := exprToString(assign.RHS)
-			if got != tt.want {
-				t.Errorf("exprToString() = %q, want %q", got, tt.want)
-			}
-		})
+		{`"//a:b"`, []string{"//a:b"}},
+		{`True`, []string{"True"}},
+		{`-1`, []string{"-1"}},
+		{`[]`, nil},
+		{`["a", "b"] + EXTRA`, []string{"a", "b", "EXTRA"}},
+		{`select({"//c:x": ["d"], "//conditions:default": []})`, []string{"select", "//c:x", "d", "//conditions:default"}},
+		{`glob(["*.cc"], exclude = ["x.cc"])`, []string{"glob", "*.cc", "x.cc"}},
+		{`a.b.c`, []string{"a.b.c"}},
+		{`"%s" % f(x).y`, []string{"%s", "f", "x", "y"}},
+		{`b if c else d`, []string{"b", "c", "d"}},
+		{`[p + ".cc" for p in PARTS]`, []string{"p", ".cc", "p", "PARTS"}},
+		{"[\n    \"a\",  # not \"b\"\n]", []string{"a"}},
+	} {
+		f, err := build.ParseBuild("BUILD", []byte("r(before = \"no\", x = "+tt.value+", after = \"no\")"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := extractCalls(f, "BUILD")[0].Args[1]; got.Name != "x" || !slices.Equal(got.Values, tt.want) {
+			t.Errorf("%s: %q, want %q", tt.value, got, tt.want)
+		}
 	}
 }
 

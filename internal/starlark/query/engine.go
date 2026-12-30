@@ -171,6 +171,8 @@ func (e *Engine) evalCall(expr *CallExpr) (*Result, error) {
 		return e.evalFilter(expr.Args)
 	case "hasarg":
 		return e.evalHasArg(expr.Args)
+	case "attr":
+		return e.evalAttr(expr.Args)
 	case "loadedby":
 		return e.evalLoadedBy(expr.Args)
 	case "allloads":
