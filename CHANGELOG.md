@@ -81,6 +81,8 @@ Sky is a pre-release: commands, flags and output can still change.
 ### Fixed
 
 - **skycheck** reports a load of a private name such as `_f` once, not twice.
+- **skytest:** return values that a file-scoped fixture sets on a mock now last for all
+  tests. They were lost after the first test that used the fixture.
 - **`skycheck` and `skyls`** no longer warn that an extension file loads a dev
   dependency if `MODULE.bazel` uses the extension only as a dev dependency.
 - **skyls** completes the variables and nested functions of the function you are
