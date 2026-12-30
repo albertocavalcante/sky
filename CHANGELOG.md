@@ -94,6 +94,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skylint** lints a very long expression or `elif` chain, as generated files
   can have, in time that grows with its length and no longer with the square of
   it.
+- **`skycheck` and `skyls`** no longer report a false `provider-unknown-field` error if
+  a function returns a dict with providers as keys, or if the dict is a global or
+  comes from `load()`.
 
 ## v0.1.0-rc.3 (2026-12-28)
 
