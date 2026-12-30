@@ -755,6 +755,202 @@ r = rule(implementation = _impl, attrs = ATTRS)
 			want: nil,
 		},
 		{
+			name: "negative: attrs dict changed by a loaded helper",
+			src: `
+load(":helpers.bzl", "helpers")
+
+ATTRS = {"a": attr.string()}
+helpers.add(ATTRS)
+
+def _impl(ctx):
+    return [ctx.attr.b]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: nil,
+		},
+		{
+			name: "negative: attrs dict changed by a helper",
+			src: `
+ATTRS = {"a": attr.string()}
+
+def _add(attrs):
+    attrs["b"] = attr.int()
+
+_add(ATTRS)
+
+def _impl(ctx):
+    return [ctx.attr.b]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: nil,
+		},
+		{
+			name: "negative: attrs dict changed by a helper with a keyword",
+			src: `
+ATTRS = {"a": attr.string()}
+
+def _add(attrs):
+    attrs["b"] = attr.int()
+
+_add(attrs = ATTRS)
+
+def _impl(ctx):
+    return [ctx.attr.b]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: nil,
+		},
+		{
+			name: "negative: attrs dict changed through a second name",
+			src: `
+ATTRS = {"a": attr.string()}
+OTHER = ATTRS
+OTHER["b"] = attr.int()
+
+def _impl(ctx):
+    return [ctx.attr.b]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: nil,
+		},
+		{
+			name: "negative: attrs dict changed in a loop",
+			src: `
+ATTRS = {"a": attr.string()}
+
+def _add():
+    for attrs in [ATTRS]:
+        attrs["b"] = attr.int()
+
+_add()
+
+def _impl(ctx):
+    return [ctx.attr.b]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: nil,
+		},
+		{
+			name: "negative: attrs dict changed as a default value",
+			src: `
+ATTRS = {"a": attr.string()}
+
+def _add(attrs = ATTRS):
+    attrs["b"] = attr.int()
+
+_add()
+
+def _impl(ctx):
+    return [ctx.attr.b]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: nil,
+		},
+		{
+			name: "negative: attrs dict changed after a return",
+			src: `
+ATTRS = {"a": attr.string()}
+
+def _get():
+    return ATTRS
+
+_get()["b"] = attr.int()
+
+def _impl(ctx):
+    return [ctx.attr.b]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: nil,
+		},
+		{
+			name: "negative: attrs dict changed as a starred argument",
+			src: `
+ATTRS = {"a": attr.string()}
+
+def _add(attrs):
+    attrs["b"] = attr.int()
+
+_add(*[ATTRS])
+
+def _impl(ctx):
+    return [ctx.attr.b]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: nil,
+		},
+		{
+			name: "negative: attrs dict changed by a loaded function named update",
+			src: `
+load(":helpers.bzl", "helpers")
+
+ATTRS = {"a": attr.string()}
+helpers.update(ATTRS)
+
+def _impl(ctx):
+    return [ctx.attr.b]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: nil,
+		},
+		{
+			name: "positive: loops and strings only read the attrs dict",
+			src: `
+ATTRS = {"a": attr.string()}
+NAMES = [n for n in ATTRS]
+TEXT = ", ".join(ATTRS) + "{}".format(ATTRS)
+
+def _names():
+    for name in ATTRS:
+        print(name)
+
+def _impl(ctx):
+    return [ctx.attr.b]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: []string{"rule-unknown-attr"},
+		},
+		{
+			name: "positive: a named attribute in a named dict keeps its type",
+			src: `
+SRC = attr.label()
+OTHER = SRC
+ATTRS = {"src": SRC, "other": OTHER}
+
+def _impl(ctx):
+    return [ctx.file.src, ctx.file.other]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: []string{"rule-attr-accessor-mismatch", "rule-attr-accessor-mismatch"},
+		},
+		{
+			name: "positive: calls that only read or copy the attrs dict",
+			src: `
+ATTRS = {"a": attr.string()}
+COPY = dict(ATTRS)
+MORE = {}
+MORE.update(ATTRS)
+print(ATTRS)
+r2 = rule(implementation = lambda ctx: [], attrs = ATTRS)
+
+def _impl(ctx):
+    return [ctx.attr.b]
+
+r = rule(implementation = _impl, attrs = ATTRS)
+`,
+			want: []string{"rule-unknown-attr"},
+		},
+		{
 			name: "negative: _impl also passed to aspect escapes and is skipped",
 			src: `
 def _impl(ctx):
@@ -1010,6 +1206,31 @@ def use(target):
     v = OpenInfo(anything = 1)
     v2 = target[OpenInfo]
     return (v.whatever, v2.elsewhere)
+`,
+			want: nil,
+		},
+		{
+			name: "positive: a tuple with a second name cannot change",
+			src: `
+FIELDS = ("a",)
+SAME = FIELDS
+MyInfo = provider(fields = SAME)
+
+def make():
+    return MyInfo(b = 1)
+`,
+			want: []string{"provider-unknown-field"},
+		},
+		{
+			name: "negative: fields list that grows through a second name",
+			src: `
+FIELDS = ["a"]
+MORE = FIELDS
+MORE.append("b")
+MyInfo = provider(fields = FIELDS)
+
+def make():
+    return MyInfo(b = 1)
 `,
 			want: nil,
 		},

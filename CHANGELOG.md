@@ -87,6 +87,8 @@ Sky is a pre-release: commands, flags and output can still change.
   dependency if `MODULE.bazel` uses the extension only as a dev dependency.
 - **skyls** completes the variables and nested functions of the function you are
   in, and the variables of comprehensions.
+- **`skycheck` and `skyls`** no longer report rule attributes and provider fields as
+  unknown if a helper or a second name adds them to the dict or list.
 - **skyrepl:** `load()` runs a file again after you change it, without a restart.
   Ctrl-C at the prompt no longer cancels the next command.
 - **`skycheck` and `skyls`** check the loads of files with a string such as
