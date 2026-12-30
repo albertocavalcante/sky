@@ -349,16 +349,16 @@ func onlyReadsArguments(call *syntax.CallExpr, loaded map[*syntax.Ident]bool) bo
 }
 
 // isImmutable reports whether e surely has a value that nothing can change: a literal,
-// an attribute such as attr.label(), a tuple of them or the name of one in consts.
-func isImmutable(e syntax.Expr, consts map[*syntax.Ident]syntax.Expr) bool {
+// an attribute such as attr.label(), a tuple of them or a name in immutable.
+func isImmutable(e syntax.Expr, immutable map[*syntax.Ident]bool) bool {
 	switch e := unparen(e).(type) {
 	case *syntax.Ident:
 		b := identBinding(e)
-		return b != nil && consts[b.First] != nil && isImmutable(consts[b.First], consts)
+		return b != nil && immutable[b.First]
 	case *syntax.Literal:
 		return true
 	case *syntax.TupleExpr:
-		return !slices.ContainsFunc(e.List, func(x syntax.Expr) bool { return !isImmutable(x, consts) })
+		return !slices.ContainsFunc(e.List, func(x syntax.Expr) bool { return !isImmutable(x, immutable) })
 	case *syntax.CallExpr:
 		dot, ok := unparen(e.Fn).(*syntax.DotExpr)
 		return ok && isPredeclaredIdent(dot.X, "attr")
@@ -370,6 +370,7 @@ func isImmutable(e syntax.Expr, consts map[*syntax.Ident]syntax.Expr) bool {
 // assigned exactly once and never mutated in place.
 func collectTopLevelImmutableConsts(f *syntax.File, stores map[*syntax.Ident]int, mutated map[*syntax.Ident]bool) map[*syntax.Ident]syntax.Expr {
 	consts := make(map[*syntax.Ident]syntax.Expr)
+	immutable := make(map[*syntax.Ident]bool)
 	for _, stmt := range f.Stmts {
 		assign, ok := stmt.(*syntax.AssignStmt)
 		if !ok || assign.Op != syntax.EQ {
@@ -383,7 +384,11 @@ func collectTopLevelImmutableConsts(f *syntax.File, stores map[*syntax.Ident]int
 		if !ok || b.First == nil || b.Scope != resolve.Global {
 			continue
 		}
-		if stores[b.First] == 1 && (!mutated[b.First] || isImmutable(assign.RHS, consts)) {
+		if stores[b.First] != 1 {
+			continue
+		}
+		immutable[b.First] = isImmutable(assign.RHS, immutable)
+		if immutable[b.First] || !mutated[b.First] {
 			consts[b.First] = assign.RHS
 		}
 	}
