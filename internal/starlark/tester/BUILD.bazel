@@ -41,7 +41,9 @@ go_test(
     name = "tester_test",
     srcs = [
         "context_test.go",
+        "coverage_bench_test.go",
         "coverage_exact_test.go",
+        "coverage_exits_test.go",
         "coverage_regress_test.go",
         "discovery_unreadable_unix_test.go",
         "loads_test.go",
