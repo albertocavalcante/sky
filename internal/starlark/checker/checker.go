@@ -368,7 +368,7 @@ func (c *Checker) withTab(diagnostics []Diagnostic, filename string, src []byte,
 		Pos: pos, End: pos, Severity: SeverityError, Code: "rejected-syntax",
 		Message: "tabs are not allowed in " + cmp.Or(c.opts.Files, "this file") + ", not even in strings and comments",
 	}}, diagnostics...)
-	slices.SortFunc(diagnostics, compareDiagnosticPos)
+	slices.SortStableFunc(diagnostics, compareDiagnosticPos)
 	return diagnostics
 }
 
@@ -529,8 +529,9 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 		diagnostics = append(diagnostics, unused...)
 	}
 
-	// Sort diagnostics by position
-	slices.SortFunc(diagnostics, compareDiagnosticPos)
+	// Each check reports a position from a map at most once. A stable sort then makes the
+	// order the same in each run, also if two checks report the same position.
+	slices.SortStableFunc(diagnostics, compareDiagnosticPos)
 
 	return diagnostics, nil
 }
