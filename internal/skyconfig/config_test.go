@@ -184,6 +184,12 @@ func TestDurationExplicitZeroRoundTrips(t *testing.T) {
 	}
 }
 
+func TestDefaultTestTimeout(t *testing.T) {
+	if got := DefaultConfig().Test.Timeout.Duration; got != 30*time.Second {
+		t.Errorf("default test timeout = %v, want 30s", got)
+	}
+}
+
 func TestTOMLDefaultsMatchStarlarkDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sky.toml")
 	if err := os.WriteFile(path, []byte("[lint]\n"), 0644); err != nil {
