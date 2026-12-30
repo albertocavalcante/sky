@@ -1,5 +1,8 @@
-// Package tooldeps keeps Bazel-only analyzer deps in go.mod.
-package tooldeps
+//go:build tools
+
+// Package nogo pins Bazel nogo analyzer dependencies in tools/nogo/go.mod so
+// they stay out of the root go.mod.
+package nogo
 
 import (
 	_ "github.com/kisielk/errcheck/errcheck"

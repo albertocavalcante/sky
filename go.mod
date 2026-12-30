@@ -20,28 +20,21 @@ require (
 	github.com/gofrs/flock v0.13.0
 	github.com/google/go-cmp v0.7.0
 	github.com/google/go-dap v0.12.0
-	github.com/kisielk/errcheck v1.9.0
 	github.com/pmezard/go-difflib v1.0.0
 	github.com/rivo/uniseg v0.4.7
 	github.com/rogpeppe/go-internal v1.14.1
 	github.com/tetratelabs/wazero v1.11.0
-	github.com/timakin/bodyclose v0.0.0-20241222091800-1db5c5ca4d67
 	github.com/yuin/goldmark v1.8.2
 	go.starlark.net v0.0.0-20260102030733-3fee463870c9
 	golang.org/x/sys v0.48.0
 	golang.org/x/term v0.41.0
-	golang.org/x/tools v0.50.0
 	google.golang.org/protobuf v1.36.11
 )
 
 require (
 	github.com/albertocavalcante/cst-go v0.5.1-0.20261222114816-3d46c8f1224d // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
-	github.com/gostaticanalysis/analysisutil v0.7.1 // indirect
-	github.com/gostaticanalysis/comment v1.4.2 // indirect
-	golang.org/x/mod v0.41.0 // indirect
-	golang.org/x/sync v0.23.0 // indirect
-	golang.org/x/tools/go/packages/packagestest v0.1.1-deprecated // indirect
+	golang.org/x/tools v0.50.0 // indirect
 )
 
 // The fork adds the statement markers and the OnExec hook that skytest needs
