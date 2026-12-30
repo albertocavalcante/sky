@@ -338,14 +338,14 @@ func TestDuplicateLabelsOfLoadedName(t *testing.T) {
 	const srcs = `(name = "m", srcs = ["a.txt", ":a.txt"])` + "\n"
 	for _, tc := range []struct {
 		src  string
-		want Severity // 0 is no finding
+		want string // the severity, or empty for no finding
 		note string
 	}{
-		{"load(\":defs.bzl\", \"mac\")\nmac" + srcs, SeverityWarning, "if mac is a rule"},
-		{"load(\":defs.bzl\", m = \"mac\")\nm" + srcs, SeverityWarning, "if m is a rule"},
-		{"load(\":defs.bzl\", \"lib\")\nlib.a.mac" + srcs, SeverityWarning, "if lib.a.mac is a rule"},
-		{"load(\":defs.bzl\", \"mac\")\nfilegroup" + srcs, SeverityError, ""},
-		{"exports_files(srcs = [\"b.txt\", \"b.txt\"])\n", 0, ""},
+		{"load(\":defs.bzl\", \"mac\")\nmac" + srcs, "warning", "if mac is a rule"},
+		{"load(\":defs.bzl\", m = \"mac\")\nm" + srcs, "warning", "if m is a rule"},
+		{"load(\":defs.bzl\", \"lib\")\nlib.a.mac" + srcs, "warning", "if lib.a.mac is a rule"},
+		{"load(\":defs.bzl\", \"mac\")\nfilegroup" + srcs, "error", ""},
+		{"exports_files(srcs = [\"b.txt\", \"b.txt\"])\n", "", ""},
 	} {
 		var got []Diagnostic
 		for _, d := range contractDiags(t, bazelBuildOptions(), "BUILD.bazel", tc.src) {
@@ -353,10 +353,12 @@ func TestDuplicateLabelsOfLoadedName(t *testing.T) {
 				got = append(got, d)
 			}
 		}
-		switch {
-		case tc.want == 0 && len(got) == 0:
-		case len(got) != 1 || got[0].Severity != tc.want || !strings.HasSuffix(got[0].Message, tc.note):
-			t.Errorf("%s: got %v, want severity %v with %q", tc.src, got, tc.want, tc.note)
+		if tc.want == "" {
+			if len(got) != 0 {
+				t.Errorf("%s: got %v, want nothing", tc.src, got)
+			}
+		} else if len(got) != 1 || got[0].Severity.String() != tc.want || !strings.HasSuffix(got[0].Message, tc.note) {
+			t.Errorf("%s: got %v, want one %s with %q", tc.src, got, tc.want, tc.note)
 		}
 	}
 }
