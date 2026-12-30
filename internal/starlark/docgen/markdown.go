@@ -354,7 +354,7 @@ func uniqueAnchor(name string, seen map[string]int) string {
 // toAnchor converts a name to a markdown anchor. GitHub keeps underscores.
 func toAnchor(name string) string {
 	var out strings.Builder
-	name = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(name)
+	name = flattenNewlines.Replace(name)
 	for _, r := range strings.ToLower(name) {
 		switch {
 		case unicode.IsLetter(r), unicode.IsNumber(r), unicode.IsMark(r), r == '_', r == '-':
@@ -392,8 +392,10 @@ func (w *errorWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+var titleEscaper = strings.NewReplacer(`\`, `\\`, "`", "\\`", "*", "\\*", "_", "\\_", "[", "\\[", "]", "\\]", "#", "\\#")
+
 // escapeTitle treats titles as plain text while retaining readable headings.
 func escapeTitle(title string) string {
 	s := mdfence.HTMLText(title)
-	return strings.NewReplacer(`\`, `\\`, "`", "\\`", "*", "\\*", "_", "\\_", "[", "\\[", "]", "\\]", "#", "\\#").Replace(s)
+	return titleEscaper.Replace(s)
 }

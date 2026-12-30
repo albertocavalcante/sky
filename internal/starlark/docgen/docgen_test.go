@@ -272,3 +272,190 @@ func TestHasDocumentation(t *testing.T) {
 		})
 	}
 }
+
+func TestEscapeInline_UnclosedBackticks(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "single unclosed",
+			in:   "before `after",
+			want: "before &#96;after",
+		},
+		{
+			name: "distinct unclosed runs",
+			in:   "` a `` b ``` c ````",
+			want: "&#96; a &#96;&#96; b &#96;&#96;&#96; c &#96;&#96;&#96;&#96;",
+		},
+		{
+			name: "unclosed then closed then unclosed",
+			in:   "` a ``code`` b ``` c ````",
+			want: "&#96; a ``code`` b &#96;&#96;&#96; c &#96;&#96;&#96;&#96;",
+		},
+		{
+			name: "escaped backtick before remaining run",
+			in:   "` a \\```b`` c",
+			want: "&#96; a &#96;``b`` c",
+		},
+		{
+			name: "escaped backtick before unclosed run",
+			in:   "` a \\```b c",
+			want: "&#96; a &#96;&#96;&#96;b c",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := escapeInline(tc.in, false, htmlCode)
+			if got != tc.want {
+				t.Errorf("escapeInline(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEscapeInline_TableCellBackslashPipe(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "plain pipe",
+			in:   "a|b",
+			want: `a\|b`,
+		},
+		{
+			name: "single backslash pipe",
+			in:   `a\|b`,
+			want: `a\\\|b`,
+		},
+		{
+			name: "double backslash pipe",
+			in:   `a\\|b`,
+			want: `a\\\\\|b`,
+		},
+		{
+			name: "triple backslash pipe",
+			in:   `a\\\|b`,
+			want: `a\\\\\\\|b`,
+		},
+		{
+			name: "autolink ending with backslash before pipe",
+			in:   `<https://example.com/\>|x`,
+			want: `https://example.com/\\\|x`,
+		},
+		{
+			name: "multiple pipes with varying backslashes",
+			in:   `a|b\|c\\|d\\\|e`,
+			want: `a\|b\\\|c\\\\\|d\\\\\\\|e`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := escapeInline(tc.in, true, htmlCode)
+			if got != tc.want {
+				t.Errorf("escapeInline(%q, true) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func BenchmarkRenderMarkdown(b *testing.B) {
+	var src strings.Builder
+	src.WriteString(`"""Module documentation for benchmark.
+
+Contains helper rules and macros for building targets with ` + "`List<str>`" + ` and ` + "`dict<str, int>`" + `.
+"""
+
+`)
+	for i := range 20 {
+		src.WriteString(`def build_target_`)
+		src.WriteByte(byte('a' + i%26))
+		src.WriteString(`(name, srcs = [], deps = [], copts = [], env = {}):
+    r"""Build a target with custom flags.
+
+    Supports ` + "`List<str>`" + ` values and pipes like ` + "`a | b`" + ` in expressions.
+
+    Args:
+        name: Target name (must match ` + "`foo|bar`" + ` or ` + "`baz\\|qux`" + `).
+        srcs: Source files.
+            Accepts ` + "`List<File>`" + ` or paths separated by | or \|.
+        deps: Target dependencies for linking.
+        copts: Extra compiler options such as ` + "`-DFOO=1`" + `.
+        env: Environment variables as a mapping.
+
+    Returns:
+        A struct describing the built target.
+
+    Raises:
+        ValueError: If ` + "`name`" + ` is empty or invalid.
+
+    Note:
+        Uses standard Bazel conventions.
+    """
+    pass
+
+`)
+	}
+	doc, err := ExtractFile("bench_rules.bzl", []byte(src.String()), DefaultOptions())
+	if err != nil {
+		b.Fatalf("ExtractFile: %v", err)
+	}
+	opts := DefaultMarkdownOptions()
+	var buf bytes.Buffer
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		buf.Reset()
+		if err := RenderMarkdown(&buf, doc, opts); err != nil {
+			b.Fatalf("RenderMarkdown: %v", err)
+		}
+	}
+}
+
+func BenchmarkEscapeInlineTableCell(b *testing.B) {
+	cell := strings.Repeat(`foo | bar \| baz \\| qux \\\| `+"`code|span` ", 64)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		_ = escapeInline(cell, true, htmlCode)
+	}
+}
+
+func BenchmarkEscapeInlineUnclosedBackticks(b *testing.B) {
+	var sb strings.Builder
+	// 150 distinct unclosed backtick runs (11,325 backticks total) followed by prose.
+	for n := 1; n <= 150; n++ {
+		sb.WriteString(strings.Repeat("`", n))
+		sb.WriteByte(' ')
+	}
+	sb.WriteString(strings.Repeat("ordinary docstring prose ", 400))
+	in := sb.String()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		_ = escapeInline(in, false, htmlCode)
+	}
+}
+
+func BenchmarkEscapeInlineMarkdown(b *testing.B) {
+	in := "First line with `List<T>` and `foo`\r\nSecond line with <tag> &amp; more text\nThird line."
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		_ = EscapeInlineMarkdown(in)
+	}
+}
+
+func BenchmarkCleanDocstring(b *testing.B) {
+	in := "Summary line.\r\n\r\n\tIndented paragraph line 1.\r\n\tIndented paragraph line 2.\r\n\r\n\tArgs:\r\n\t    name: The target name.\r\n\t    srcs: Source files.\r\n"
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		_ = CleanDocstring(in)
+	}
+}

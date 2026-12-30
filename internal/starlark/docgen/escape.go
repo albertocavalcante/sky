@@ -21,13 +21,33 @@ import (
 // goes through code, which writes it as text.
 func escapeInline(s string, cell bool, code func(span, content string) string) string {
 	var b strings.Builder
+	b.Grow(len(s))
+	var seenUnclosed bool
+	var lastBacktickRun map[int]int
+	trailingBackslashes := 0
 	for i := 0; i < len(s); {
 		switch c := s[i]; c {
 		case '`':
 			n := backtickRun(s[i:])
-			end := closingRun(s[i+n:], n)
+			end := -1
+			if seenUnclosed {
+				if lastBacktickRun == nil {
+					lastBacktickRun = indexLastBacktickRuns(s, i+n)
+				}
+				if last, ok := lastBacktickRun[n]; ok && last >= i+n {
+					end = closingRun(s[i+n:], n)
+				}
+			} else {
+				end = closingRun(s[i+n:], n)
+				if end < 0 {
+					seenUnclosed = true
+				}
+			}
 			if end < 0 {
-				b.WriteString(strings.Repeat("&#96;", n))
+				for range n {
+					b.WriteString("&#96;")
+				}
+				trailingBackslashes = 0
 				i += n
 				continue
 			}
@@ -40,26 +60,33 @@ func escapeInline(s string, cell bool, code func(span, content string) string) s
 				span = cellText(span)
 			}
 			b.WriteString(span)
+			trailingBackslashes = updateTrailingBackslashes(trailingBackslashes, span)
 		case '\\':
 			// What a backslash escapes is literal text in CommonMark, but behind a
 			// URL the backslash is a part of that, so it is written as a reference.
 			if i+1 < len(s) && strings.IndexByte("<`&", s[i+1]) >= 0 {
 				b.WriteString(codeText(s[i+1 : i+2]))
+				trailingBackslashes = 0
 				i += 2
 			} else if i+1 < len(s) && s[i+1] == '\\' {
 				b.WriteString(`\\`)
+				trailingBackslashes += 2
 				i += 2
 			} else {
 				b.WriteByte(c)
+				trailingBackslashes++
 				i++
 			}
 		case '<':
 			// GitHub and editors make a link of an address without the brackets too.
 			if link := autolink().FindString(s[i:]); link != "" {
-				b.WriteString(escapeInline(link[1:len(link)-1], cell, code))
+				escaped := escapeInline(link[1:len(link)-1], cell, code)
+				b.WriteString(escaped)
+				trailingBackslashes = updateTrailingBackslashes(trailingBackslashes, escaped)
 				i += len(link)
 			} else {
 				b.WriteString("&lt;")
+				trailingBackslashes = 0
 				i++
 			}
 		case '&':
@@ -68,39 +95,65 @@ func escapeInline(s string, cell bool, code func(span, content string) string) s
 			} else {
 				b.WriteByte('&')
 			}
+			trailingBackslashes = 0
 			i++
 		case '|', '\n', '\r':
 			switch {
 			case c == '|' && cell:
 				// A backslash before the pipe would pair with the escape
 				// we add, so double the backslashes that precede it.
-				cur := b.String()
-				b.WriteString(strings.Repeat(`\`, len(cur)-len(strings.TrimRight(cur, `\`))))
+				for range trailingBackslashes {
+					b.WriteByte('\\')
+				}
 				b.WriteString(`\|`)
 			case cell:
 				b.WriteByte(' ')
 			default:
 				b.WriteByte(c)
 			}
+			trailingBackslashes = 0
 			i++
 			if c == '\r' && i < len(s) && s[i] == '\n' {
 				i++
 			}
 		default:
 			b.WriteByte(c)
+			trailingBackslashes = 0
 			i++
 		}
 	}
 	return defuseLinks(b.String())
 }
 
+// updateTrailingBackslashes returns the number of consecutive trailing backslashes
+// after appending written to a buffer that previously ended with prev backslashes.
+func updateTrailingBackslashes(prev int, written string) int {
+	if len(written) == 0 {
+		return prev
+	}
+	if written[len(written)-1] != '\\' {
+		return 0
+	}
+	n := 0
+	for n < len(written) && written[len(written)-1-n] == '\\' {
+		n++
+	}
+	if n == len(written) {
+		return prev + n
+	}
+	return n
+}
+
 // spanText keeps what a link definition or a table around a code span is made of. Without
 // a "]" or "|" in the span, other text could become one.
 var spanText = strings.NewReplacer("&#91;", "[", "&#93;", "]", "&#124;", "|", "(", "&#40;")
 
+// flattenNewlines collapses line breaks into single spaces for inline and table-cell text.
+var flattenNewlines = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
+
 // htmlCode writes a code span for the page.
 func htmlCode(_, content string) string {
-	content = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(content)
+	content = flattenNewlines.Replace(content)
 	if strings.HasPrefix(content, " ") && strings.HasSuffix(content, " ") {
 		content = content[1 : len(content)-1]
 	}
@@ -113,7 +166,7 @@ func plainCode(span, _ string) string { return spanText.Replace(codeText(span)) 
 
 // cellText escapes pipes and flattens line breaks for a table cell.
 func cellText(s string) string {
-	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s)
+	s = flattenNewlines.Replace(s)
 	return strings.ReplaceAll(s, "|", `\|`)
 }
 
@@ -287,10 +340,11 @@ func backtickRun(s string) int {
 // backticks, or -1.
 func closingRun(s string, n int) int {
 	for i := 0; i < len(s); {
-		if s[i] != '`' {
-			i++
-			continue
+		off := strings.IndexByte(s[i:], '`')
+		if off < 0 {
+			return -1
 		}
+		i += off
 		run := backtickRun(s[i:])
 		if run == n {
 			return i
@@ -298,6 +352,24 @@ func closingRun(s string, n int) int {
 		i += run
 	}
 	return -1
+}
+
+// indexLastBacktickRuns returns the last start offset in s (at or after start)
+// of each maximal backtick run length. Callers pass start immediately after a
+// maximal backtick run, so s[start:] never splits a run.
+func indexLastBacktickRuns(s string, start int) map[int]int {
+	last := make(map[int]int)
+	for i := start; i < len(s); {
+		off := strings.IndexByte(s[i:], '`')
+		if off < 0 {
+			break
+		}
+		i += off
+		run := backtickRun(s[i:])
+		last[run] = i
+		i += run
+	}
+	return last
 }
 
 // fenceOpen recognizes CommonMark opening fences (at most three spaces,
@@ -344,5 +416,5 @@ func EscapeMarkdown(s string) string {
 
 // EscapeInlineMarkdown is EscapeMarkdown for text within a line; it flattens line breaks.
 func EscapeInlineMarkdown(s string) string {
-	return escapeInline(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s), false, plainCode)
+	return escapeInline(flattenNewlines.Replace(s), false, plainCode)
 }

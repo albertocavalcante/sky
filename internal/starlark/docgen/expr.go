@@ -197,13 +197,15 @@ func CleanDocstring(s string) string {
 	return dedentDocstring(s)
 }
 
+var normalizeNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
 // dedentDocstring normalizes a docstring the way PEP 257 describes (and
 // inspect.cleandoc implements), which Starlark docstring conventions share:
 // leading tabs expand to 8 columns, the first line is stripped, the common
 // indentation of the remaining non-blank lines is removed, blank lines are
 // emptied, and leading and trailing blank lines are dropped.
 func dedentDocstring(s string) string {
-	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(s)
+	s = normalizeNewlines.Replace(s)
 	lines := strings.Split(s, "\n")
 	for i := 1; i < len(lines); i++ {
 		lines[i] = expandLeadingTabs(lines[i])
