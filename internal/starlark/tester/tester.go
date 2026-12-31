@@ -483,7 +483,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	}
 
 	// Extract __test_meta__ for markers, skip, xfail
-	testMeta, err := r.extractTestMeta(globals)
+	testMeta, err := ExtractTestMeta(globals)
 	if err != nil {
 		return nil, err
 	}
@@ -800,10 +800,10 @@ type TestMeta struct {
 	Markers []string
 }
 
-// extractTestMeta extracts __test_meta__ from globals.
+// ExtractTestMeta extracts __test_meta__ from globals.
 // Returns a map from test name to metadata. A malformed entry is an error, but
 // an unsupported option is ignored.
-func (r *Runner) extractTestMeta(globals starlark.StringDict) (map[string]TestMeta, error) {
+func ExtractTestMeta(globals starlark.StringDict) (map[string]TestMeta, error) {
 	result := make(map[string]TestMeta)
 	metaVal, ok := globals["__test_meta__"]
 	if !ok {
