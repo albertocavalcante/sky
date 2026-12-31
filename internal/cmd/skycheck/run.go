@@ -230,7 +230,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Expand paths (handle globs and directories)
 	var files []string
-	excludes := strings.Split(excludeFlag, ",")
+	excludes, err := filekind.ParseExcludes(excludeFlag)
+	if err != nil {
+		cli.Writef(stderr, "skycheck: %v\n", err)
+		return exitError
+	}
 	seen := make(map[string]bool)
 	for _, pattern := range paths {
 		if err := ctx.Err(); err != nil {

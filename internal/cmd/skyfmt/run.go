@@ -135,7 +135,11 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return exitError
 	}
 	paths := fs.Args()
-	excludes := strings.Split(excludeFlag, ",")
+	excludes, err := filekind.ParseExcludes(excludeFlag)
+	if err != nil {
+		cli.Writef(stderr, "skyfmt: %v\n", err)
+		return exitError
+	}
 	if writeFlag && len(paths) == 0 {
 		cli.Writeln(stderr, "skyfmt: -w requires a file path")
 		return exitError

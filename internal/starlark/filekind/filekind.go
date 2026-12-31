@@ -2,6 +2,7 @@
 package filekind
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 )
@@ -228,6 +229,25 @@ func fromBaseName(name string) Kind {
 		return KindStarlark
 	}
 	return KindUnknown
+}
+
+// ParseExcludes returns the names in value, the comma-separated value of an --exclude
+// flag. SkipDirectory compares names only, so a path would exclude nothing.
+func ParseExcludes(value string) ([]string, error) {
+	var names []string
+	for part := range strings.SplitSeq(value, ",") {
+		name := strings.TrimSpace(part)
+		if name == "" {
+			continue
+		}
+		// Shells complete a directory with a separator.
+		name = strings.TrimSuffix(strings.TrimSuffix(name, "/"), string(filepath.Separator))
+		if name == "" || strings.ContainsAny(name, "/"+string(filepath.Separator)) {
+			return nil, fmt.Errorf("--exclude takes directory names, not paths: %q", strings.TrimSpace(part))
+		}
+		names = append(names, name)
+	}
+	return names, nil
 }
 
 // SkipDirectory reports whether a directory encountered during recursive
