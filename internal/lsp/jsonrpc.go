@@ -601,6 +601,10 @@ func (c *Conn) respond(req *Request, result any, err error) {
 
 	if writeErr := c.writeResponse(&resp); writeErr != nil {
 		c.logger.Printf("failed to write response: %v", writeErr)
+		// The client waits until it gets an answer to its request.
+		_ = c.writeResponse(&Response{JSONRPC: "2.0", ID: req.ID, Error: &ResponseError{
+			Code: CodeInternalError, Message: writeErr.Error(),
+		}})
 	}
 }
 

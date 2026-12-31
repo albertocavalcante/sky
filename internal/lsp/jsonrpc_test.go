@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -56,6 +59,23 @@ func TestWriteResponse(t *testing.T) {
 	}
 	if !bytes.Contains([]byte(output), []byte(`"result"`)) {
 		t.Error("output should contain result field")
+	}
+}
+
+// A result that cannot be encoded must not leave the client without an answer.
+func TestRunAnswersIfResultCannotBeEncoded(t *testing.T) {
+	const body = `{"jsonrpc":"2.0","id":7,"method":"test"}`
+	var buf syncBuffer
+	conn := NewConnWithLogger(&mockConn{
+		Reader: strings.NewReader(fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body)),
+		Writer: &buf,
+	}, HandlerFunc(func(context.Context, *Request) (any, error) { return func() {}, nil }), log.New(io.Discard, "", 0))
+	buf.conn = conn
+	if err := conn.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := buf.String(); !strings.Contains(got, `"id":7,"error":{"code":-32603,`) {
+		t.Errorf("answer = %q, want an internal error for request 7", got)
 	}
 }
 
