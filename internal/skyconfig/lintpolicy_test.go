@@ -35,22 +35,29 @@ severity = "error"
 		t.Fatalf("got %+v", config.Lint)
 	}
 
+	write("[[lint.require]]\nid = \"a/b\"\ncall = \"a\"\nargs = [\"b\"]\nallow_loaded = true\n")
+	if _, err := LoadTOMLConfig(path); err == nil || !strings.Contains(err.Error(), `unknown key "lint.require.allow_loaded"`) {
+		t.Errorf("allow_loaded of a requirement: got %v", err)
+	}
+
 	for text, want := range map[string]string{
-		`call = "a"` + "\n" + `message = "m"`:                                                     "id must be namespace/name",
-		`id = "genrule"` + "\n" + `call = "a"` + "\n" + `message = "m"`:                           "id must be namespace/name",
-		`id = "a/b"` + "\n" + `message = "m"`:                                                     "exactly one of call and load",
-		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `load = "b"` + "\n" + `message = "m"`:         "exactly one of call and load",
-		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `symbols = ["x"]` + "\n" + `message = "m"`:    "symbols needs load",
-		`id = "a/b"` + "\n" + `call = "a"`:                                                        "message is required",
-		`id = "a/b"` + "\n" + `call = "["` + "\n" + `message = "m"`:                               "with * as a wildcard",
-		`id = "a/b"` + "\n" + `call = "load"` + "\n" + `message = "m"`:                            "a load is not a call",
-		`id = "a/b"` + "\n" + `call = "genrule()"` + "\n" + `message = "m"`:                       "with * as a wildcard",
-		`id = "a/b"` + "\n" + `load = "x"` + "\n" + `symbols = []` + "\n" + `message = "m"`:       "symbols is empty",
-		`id = "a/b"` + "\n" + `load = "//bazel:*"` + "\n" + `message = "m"`:                       "load has no wildcards",
-		`id = "a/b"` + "\n" + `load = "x"` + "\n" + `symbols = ["a b"]` + "\n" + `message = "m"`:  "symbols must be names",
-		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `message = " "`:                               "message is required",
-		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `message = "m"` + "\n" + `severity = "fatal"`: "severity must be",
-		`id = "a/b"` + "\n" + `cal = "a"` + "\n" + `message = "m"`:                                `unknown key "lint.ban.cal"`,
+		`call = "a"` + "\n" + `message = "m"`:                                                       "id must be namespace/name",
+		`id = "genrule"` + "\n" + `call = "a"` + "\n" + `message = "m"`:                             "id must be namespace/name",
+		`id = "a/b"` + "\n" + `message = "m"`:                                                       "exactly one of call and load",
+		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `load = "b"` + "\n" + `message = "m"`:           "exactly one of call and load",
+		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `symbols = ["x"]` + "\n" + `message = "m"`:      "symbols needs load",
+		`id = "a/b"` + "\n" + `load = "a"` + "\n" + `allow_loaded = true` + "\n" + `message = "m"`:  "allow_loaded needs call",
+		`id = "a/b"` + "\n" + `load = "a"` + "\n" + `allow_loaded = false` + "\n" + `message = "m"`: "allow_loaded needs call",
+		`id = "a/b"` + "\n" + `call = "a"`:                                                          "message is required",
+		`id = "a/b"` + "\n" + `call = "["` + "\n" + `message = "m"`:                                 "with * as a wildcard",
+		`id = "a/b"` + "\n" + `call = "load"` + "\n" + `message = "m"`:                              "a load is not a call",
+		`id = "a/b"` + "\n" + `call = "genrule()"` + "\n" + `message = "m"`:                         "with * as a wildcard",
+		`id = "a/b"` + "\n" + `load = "x"` + "\n" + `symbols = []` + "\n" + `message = "m"`:         "symbols is empty",
+		`id = "a/b"` + "\n" + `load = "//bazel:*"` + "\n" + `message = "m"`:                         "load has no wildcards",
+		`id = "a/b"` + "\n" + `load = "x"` + "\n" + `symbols = ["a b"]` + "\n" + `message = "m"`:    "symbols must be names",
+		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `message = " "`:                                 "message is required",
+		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `message = "m"` + "\n" + `severity = "fatal"`:   "severity must be",
+		`id = "a/b"` + "\n" + `cal = "a"` + "\n" + `message = "m"`:                                  `unknown key "lint.ban.cal"`,
 	} {
 		write("[[lint.ban]]\n" + text + "\n")
 		if _, err := LoadTOMLConfig(path); err == nil || !strings.Contains(err.Error(), want) {

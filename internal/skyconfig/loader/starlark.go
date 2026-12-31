@@ -434,6 +434,20 @@ func parseString(d *starlark.Dict, key string, dst *string) error {
 	return nil
 }
 
+// parseBool points dst to the bool at key, if there is one.
+func parseBool(d *starlark.Dict, key string, dst **bool) error {
+	v, found, _ := d.Get(starlark.String(key))
+	if !found {
+		return nil
+	}
+	b, ok := v.(starlark.Bool)
+	if !ok {
+		return fmt.Errorf("%s must be a bool, got %s", key, v.Type())
+	}
+	*dst = new(bool(b))
+	return nil
+}
+
 // parseStringList sets dst to the list of strings at key, if there is one.
 func parseStringList(d *starlark.Dict, key string, dst *[]string) error {
 	v, found, _ := d.Get(starlark.String(key))
@@ -506,6 +520,7 @@ func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 		err := errors.Join(
 			parseString(table, "id", &ban.ID),
 			parseString(table, "call", &ban.Call),
+			parseBool(table, "allow_loaded", &ban.AllowLoaded),
 			parseString(table, "load", &ban.Load),
 			parseStringList(table, "symbols", &ban.Symbols),
 			parseString(table, "message", &ban.Message),

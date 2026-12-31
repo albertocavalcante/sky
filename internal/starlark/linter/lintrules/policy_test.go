@@ -42,7 +42,14 @@ func TestBannedCall(t *testing.T) {
 		want            []string
 	}{
 		{"builtin", "BUILD", "genrule(name = \"a\")\n", []string{"1 acme/no-genrule"}},
-		{"own wrapper loaded under the name", "BUILD", "load(\"//tools:defs.bzl\", \"genrule\")\ngenrule(name = \"a\")\n", []string{}},
+		{"loaded", "BUILD", "load(\"//tools:defs.bzl\", \"genrule\")\ngenrule(name = \"a\")\n", []string{"2 acme/no-genrule"}},
+		{"loaded in a .bzl file", "a.bzl", "load(\"//tools:defs.bzl\", \"genrule\")\n\ndef f():\n    genrule(name = \"a\")\n", []string{"4 acme/no-genrule"}},
+		{"loaded under the name", "BUILD", "load(\"//tools:defs.bzl\", genrule = \"acme_genrule\")\ngenrule(name = \"a\")\n", []string{"2 acme/no-genrule"}},
+		// The pattern matches the written name.
+		{"loaded under another name", "BUILD", "load(\"//tools:defs.bzl\", other = \"genrule\")\nother(name = \"a\")\n", []string{}},
+		{"loaded struct that hides native", "a.bzl", "load(\"//:d.bzl\", \"native\")\nnative.genrule(name = \"a\")\n", []string{"2 acme/no-native"}},
+		{"own global", "a.bzl", "genrule = rule(implementation = print)\ngenrule(name = \"a\")\n", []string{}},
+		{"loaded, hidden by a parameter", "a.bzl", "load(\"//tools:defs.bzl\", \"genrule\")\n\ndef f(genrule):\n    genrule(name = \"a\")\n", []string{}},
 		{"own def", "a.bzl", "def genrule(name):\n    pass\n\ndef f():\n    genrule(name = \"a\")\n", []string{}},
 		{"parameter", "a.bzl", "def f(genrule):\n    genrule(name = \"a\")\n", []string{}},
 		{"dotted", "a.bzl", "def f():\n    native.genrule(name = \"a\")\n", []string{"2 acme/no-native"}},
@@ -50,12 +57,36 @@ func TestBannedCall(t *testing.T) {
 		{"parenthesized", "BUILD", "(genrule)(name = \"a\")\n", []string{"1 acme/no-genrule"}},
 		{"member of a parameter", "a.bzl", "def f(ctx):\n    ctx.actions.run_shell(command = \"x\")\n", []string{"2 acme/no-shell"}},
 		{"member of a global", "MODULE.bazel", "maven = use_extension(\"@r//:e.bzl\", \"maven\")\nmaven.install()\n", []string{"2 acme/no-maven"}},
-		{"member of a loaded struct, pattern without a dot", "a.bzl", "load(\"//:d.bzl\", \"defs\")\ndefs.genrule(name = \"a\")\n", []string{}},
+		{"member of a loaded struct, pattern without a dot", "a.bzl", "load(\"//:d.bzl\", \"defs\")\ndefs.genrule(name = \"a\")\n", []string{"2 acme/star"}},
 		{"other name", "BUILD", "my_genrule(name = \"a\")\n", []string{}},
 		{"suppressed", "BUILD", "genrule(name = \"a\")  # skylint: disable=acme/no-genrule\n", []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := lintPolicies(t, tc.path, tc.src, nil, ban, native, shell, maven, linter.Policy{ID: "acme/no-any", Call: "*.genrule2", Message: "m"}, linter.Policy{ID: "acme/star", Call: "defs*", Message: "m"}); !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBannedCallAllowsLoaded(t *testing.T) {
+	policies := []linter.Policy{
+		{ID: "acme/no-genrule", Call: "genrule", AllowLoaded: true, Message: "m"},
+		{ID: "acme/no-defs", Call: "defs.*", AllowLoaded: true, Message: "m"},
+		{ID: "acme/no-envoy", Call: "envoy_*", AllowLoaded: true, Message: "m"},
+	}
+	for _, tc := range []struct {
+		name, src string
+		want      []string
+	}{
+		{"built-in", "genrule(name = \"a\")\n", []string{"1 acme/no-genrule"}},
+		{"loaded", "load(\"//tools:defs.bzl\", \"genrule\")\ngenrule(name = \"a\")\n", []string{}},
+		{"loaded, wildcard", "load(\"//tools:defs.bzl\", \"envoy_cc\")\nenvoy_cc(name = \"a\")\n", []string{}},
+		{"loaded struct", "load(\"//tools:defs.bzl\", \"defs\")\ndefs.x(name = \"a\")\n", []string{}},
+		{"unknown name", "envoy_cc(name = \"a\")\n", []string{"1 acme/no-envoy"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := lintPolicies(t, "BUILD", tc.src, nil, policies...); !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})

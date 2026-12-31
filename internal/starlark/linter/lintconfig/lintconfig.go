@@ -98,7 +98,10 @@ func policies(config skyconfig.LintConfig) []linter.Policy {
 		out = append(out, policy)
 	}
 	for _, ban := range config.Bans {
-		add(linter.Policy{ID: ban.ID, Message: ban.Message, Call: ban.Call, Load: ban.Load, Symbols: ban.Symbols}, ban.Severity)
+		add(linter.Policy{
+			ID: ban.ID, Message: ban.Message, Call: ban.Call, Load: ban.Load, Symbols: ban.Symbols,
+			AllowLoaded: ban.AllowLoaded != nil && *ban.AllowLoaded,
+		}, ban.Severity)
 	}
 	for _, requirement := range config.Requirements {
 		add(linter.Policy{ID: requirement.ID, Message: requirement.Message, Call: requirement.Call, Args: requirement.Args}, requirement.Severity)

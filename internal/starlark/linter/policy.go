@@ -11,6 +11,8 @@ type Policy struct {
 	// Call matches the written name of a called function, such as "genrule",
 	// "native.*" or "*_test".
 	Call string
+	// AllowLoaded exempts the calls of a name that a load binds from a ban.
+	AllowLoaded bool
 	// Load is the module string of a banned load, as written.
 	Load string
 	// Symbols limits a banned load to these names of the module.

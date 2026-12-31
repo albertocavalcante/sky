@@ -39,13 +39,27 @@ func TestProjectPolicies(t *testing.T) {
 		t.Fatalf("explain: stdout %q, stderr %q", out, errs)
 	}
 
+	// A ban also means a loaded name, unless the project allows it.
+	write("loaded.bzl", "load(\"//tools:defs.bzl\", \"genrule\")\n\ngenrule(name = \"a\")\n")
+	if _, out, errs := lint("--format=compact", "loaded.bzl"); !strings.Contains(out, "loaded.bzl:3:1: warning: Use acme_genrule.") {
+		t.Fatalf("loaded: stdout %q, stderr %q", out, errs)
+	}
+	write("sky.toml", ban+"allow_loaded = true\n")
+	if _, out, errs := lint("--format=compact", "loaded.bzl", "BUILD"); strings.Contains(out, "loaded.bzl:3") || !strings.Contains(out, "BUILD:1:1") {
+		t.Fatalf("allow_loaded: stdout %q, stderr %q", out, errs)
+	}
+
 	// config.sky states the same data.
 	if err := os.Remove("sky.toml"); err != nil {
 		t.Fatal(err)
 	}
-	write("config.sky", "def configure():\n    return {\"lint\": {\"ban\": [{\"id\": \"acme/no-genrule\", \"call\": \"genrule\", \"message\": \"Use acme_genrule.\"}]}}\n")
-	if code, out, errs := lint("BUILD"); !strings.Contains(out, "Use acme_genrule.") {
+	write("config.sky", "def configure():\n    return {\"lint\": {\"ban\": [{\"id\": \"acme/no-genrule\", \"call\": \"genrule\", \"message\": \"Use acme_genrule.\", \"allow_loaded\": True}]}}\n")
+	if code, out, errs := lint("--format=compact", "loaded.bzl", "BUILD"); strings.Contains(out, "loaded.bzl:3") || !strings.Contains(out, "BUILD:1:1: warning: Use acme_genrule.") {
 		t.Fatalf("config.sky: code %d, stdout %q, stderr %q", code, out, errs)
+	}
+	write("config.sky", "def configure():\n    return {\"lint\": {\"ban\": [{\"id\": \"acme/no-genrule\", \"call\": \"genrule\", \"message\": \"m\", \"allow_loaded\": \"yes\"}]}}\n")
+	if code, _, errs := lint("BUILD"); code == 0 || !strings.Contains(errs, "allow_loaded must be a bool, got string") {
+		t.Fatalf("config.sky with a string: code %d, stderr %q", code, errs)
 	}
 	if err := os.Remove("config.sky"); err != nil {
 		t.Fatal(err)

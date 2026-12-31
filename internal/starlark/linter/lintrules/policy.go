@@ -207,13 +207,17 @@ func (c *calls) isFilesOwn(p *linter.Pass, host builtins.EnvironmentProvider, ca
 	if !bound || symbol.Kind == hir.SymbolBuiltin {
 		return false
 	}
+	// A loaded name is what a ban is about, such as a wrapper of a built-in,
+	// unless the project says that such wrappers are fine.
+	if len(policy.Args) == 0 && symbol.Kind == hir.SymbolLoaded {
+		return policy.AllowLoaded
+	}
 	// A dotted pattern names a member, such as ctx.actions.run of a parameter.
 	// Only a name that hides one of the host, such as native, is something else.
 	if strings.Contains(policy.Call, ".") {
 		return c.host[call.root.Name]
 	}
-	// A ban skips every name that the file binds, such as a wrapper loaded under
-	// the name of a built-in.
+	// A ban skips every other name that the file binds, such as its own function.
 	if len(policy.Args) == 0 {
 		return true
 	}

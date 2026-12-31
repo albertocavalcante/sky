@@ -15,8 +15,11 @@ type LintBan struct {
 	// ID is the rule name, as namespace/name.
 	ID string `json:"id" toml:"id"`
 	// Call matches the written name of a called function, such as "genrule" or
-	// "native.*", unless the file binds that name itself.
+	// "native.*", unless the file defines that name itself.
 	Call string `json:"call" toml:"call"`
+	// AllowLoaded leaves alone the calls of a name that a load binds. It is a
+	// pointer so that writing it without Call is a mistake with any value.
+	AllowLoaded *bool `json:"allow_loaded" toml:"allow_loaded"`
 	// Load is the module string of a load, as written.
 	Load string `json:"load" toml:"load"`
 	// Symbols limits a banned load to these names of the module.
@@ -158,6 +161,9 @@ func (c LintConfig) ValidatePolicies() error {
 		}
 		if len(ban.Symbols) > 0 && ban.Load == "" {
 			problem("symbols needs load")
+		}
+		if ban.AllowLoaded != nil && ban.Call == "" {
+			problem("allow_loaded needs call")
 		}
 		if ban.Symbols != nil && len(ban.Symbols) == 0 {
 			problem("symbols is empty; leave it out to ban the whole module")
