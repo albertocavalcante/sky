@@ -296,3 +296,26 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+// Buck2 has "..." as a value. Bazel has it only in types.
+func TestValueDots(t *testing.T) {
+	const src = "x = 0.0\nT: type = tuple[str, ...]  # ...\ny = [\"...\", ...]\n"
+	f, err := annotation.Parse(&syntax.FileOptions{}, "a.bzl", []byte(src), 0, annotation.Buck2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	syntax.Walk(f.File, func(n syntax.Node) bool {
+		if lit, ok := n.(*syntax.Literal); ok {
+			got = append(got, fmt.Sprintf("%d:%d %s %v", lit.TokenPos.Line, lit.TokenPos.Col, lit.Raw, lit.Value))
+		}
+		return true
+	})
+	want := []string{"1:5 0.0 0", "2:22 ... <nil>", `3:6 "..." ...`, "3:13 ... <nil>"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if _, err := annotation.Parse(&syntax.FileOptions{}, "a.bzl", []byte("T = tuple[str, ...]\n"), 0, annotation.Bazel); err == nil {
+		t.Error("Bazel accepts dots as a value")
+	}
+}

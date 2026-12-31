@@ -70,13 +70,17 @@ func parse(opts *syntax.FileOptions, filename string, src []byte, mode syntax.Mo
 	}
 	annotations := find(src, rules)
 	code := erase(src, annotations)
+	var dots map[place]bool
 	if rules == Bazel {
 		code = castDots(code)
+	} else {
+		code, dots = valueDots(filename, code)
 	}
 	if bytes.Equal(code, src) {
 		return nil, err
 	}
 	tree, treeErr := opts.Parse(filename, code, mode)
+	restoreDots(tree, dots)
 	f := &File{File: tree}
 	owners := make(map[place][]owned)
 	loc := &locator{filename: filename, src: src, line: 1, col: 1}
@@ -155,6 +159,40 @@ func castDots(src []byte) []byte {
 		}
 	}
 	return src
+}
+
+// valueDots replaces each "..." in src, and returns where they are. In a .bzl file of
+// Buck2 it is an expression, which a type outside of an annotation needs, as in
+// "T = tuple[str, ...]". Bazel allows it only in types.
+func valueDots(filename string, src []byte) ([]byte, map[place]bool) {
+	if !bytes.Contains(src, []byte("...")) {
+		return src, nil
+	}
+	out := bytes.Clone(src)
+	tokens, _ := lexer.Lex(src)
+	replaceDots(out, 0, tokens)
+	dots := make(map[place]bool)
+	loc := &locator{filename: filename, src: src, line: 1, col: 1}
+	for _, token := range tokens {
+		if token.Kind == cst.KindEllipsis {
+			pos := loc.at(token.Span.Start)
+			dots[place{pos.Line, pos.Col}] = true
+		}
+	}
+	return out, dots
+}
+
+// restoreDots gives the literals at dots the text "..." again. They have no value.
+func restoreDots(tree *syntax.File, dots map[place]bool) {
+	if tree == nil || len(dots) == 0 {
+		return
+	}
+	syntax.Walk(tree, func(n syntax.Node) bool {
+		if lit, ok := n.(*syntax.Literal); ok && dots[place{lit.TokenPos.Line, lit.TokenPos.Col}] {
+			lit.Raw, lit.Value = "...", nil
+		}
+		return true
+	})
 }
 
 // before reports whether err is a syntax error in front of pos.
