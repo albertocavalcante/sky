@@ -358,6 +358,7 @@ BUILD:12:1: error: go_test is missing size. CI schedules tests by size. (acme/te
 |-----|-------|---------|
 | `id` | both | The rule name, as `namespace/name`. Works with `--disable`, `--explain` and suppression comments |
 | `call` | both | The written name of the called function, with `*` wildcards, such as `native.*`. `genrule` does not match `native.genrule`: ban both |
+| `allow_loaded` | `ban` with `call` | `true` leaves alone the calls of a name that the file loads. Default `false` |
 | `load` | `ban` | The module string of a `load`, compared as written. A `*` is an error |
 | `symbols` | `ban` with `load` | Only these names of the module, also when the load renames them |
 | `args` | `require` | Keyword arguments that each matching call must pass |
@@ -366,11 +367,14 @@ BUILD:12:1: error: go_test is missing size. CI schedules tests by size. (acme/te
 
 What a rule leaves alone:
 
-- A banned `call` without a dot skips a name that the file binds itself. A
-  wrapper loaded as `genrule` is not the built-in. To ban a loaded function,
-  ban its `load`.
+- A banned `call` without a dot skips a name that the file defines itself, such
+  as its own function. It reports a loaded name. If your wrapper is also called
+  `genrule`, set `allow_loaded = true`, so that only the built-in is banned.
+- A `call` matches the name as the file writes it. After
+  `load("//tools:defs.bzl", gen = "genrule")`, a call of `gen` is not a call of
+  `genrule`. To catch it, ban the `load` with `symbols = ["genrule"]`.
 - A dotted `call`, such as `ctx.actions.run_shell`, matches the written name,
-  unless the file binds a name of the host, such as `native`.
+  unless the file defines a name of the host, such as `native`.
 - `require` skips a call with a positional, `*args` or `**kwargs` argument,
   because it may pass the required one, and a function that the file defines.
 - Labels are not resolved: `":cc.bzl"` and `"//tools:cc.bzl"` are two modules.
