@@ -36,6 +36,7 @@ go_test(
     ],
     embed = [":debugger"],
     deps = [
+        "//internal/starlark/tester",
         "@com_github_albertocavalcante_dap_go//daptest",
         "@com_github_albertocavalcante_dap_go//server",
         "@com_github_google_go_dap//:go-dap",
