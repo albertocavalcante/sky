@@ -17,6 +17,7 @@ import (
 	"github.com/albertocavalcante/dap-go/server"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/skyconfig/loader"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 	"github.com/albertocavalcante/sky/internal/starlark/testconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
 	"github.com/google/go-dap"
@@ -485,10 +486,15 @@ func (a *Adapter) execInstrumentedWithEnv(thread *starlark.Thread, serverPath st
 	return a.execInstrumentedSource(thread, serverPath, src, noDebug, pre)
 }
 
+// compile compiles a file, with a marker at each statement if marked.
+func (a *Adapter) compile(serverPath string, src []byte, marked bool, pre starlark.StringDict) (*syntax.File, *starlark.Program, error) {
+	options := starlark.CompileOptions{StatementCoverage: marked}
+	return starlark.SourceProgramWithCompileOptions(a.fileOptions(), options, serverPath, source.WithoutBOM(src), pre.Has)
+}
+
 // execInstrumentedSource uses bytes supplied by the confined test loader.
 func (a *Adapter) execInstrumentedSource(thread *starlark.Thread, serverPath string, src []byte, noDebug bool, pre starlark.StringDict) (starlark.StringDict, error) {
-	markers := starlark.CompileOptions{StatementCoverage: !noDebug}
-	file, prog, err := starlark.SourceProgramWithCompileOptions(a.fileOptions(), markers, serverPath, src, pre.Has)
+	file, prog, err := a.compile(serverPath, src, !noDebug, pre)
 	if err != nil {
 		return nil, err
 	}

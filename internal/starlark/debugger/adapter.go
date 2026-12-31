@@ -1202,8 +1202,7 @@ func (a *Adapter) ensureStatementLines(serverPath string) ([]int, error) {
 		return nil, err
 	}
 	pre := a.predeclared()
-	markers := starlark.CompileOptions{StatementCoverage: true}
-	_, prog, err := starlark.SourceProgramWithCompileOptions(a.fileOptions(), markers, serverPath, src, pre.Has)
+	_, prog, err := a.compile(serverPath, src, true, pre)
 	if err != nil {
 		return nil, err
 	}
