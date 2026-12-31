@@ -4,7 +4,6 @@ go_library(
     name = "printer",
     srcs = [
         "comments.go",
-        "nested_not.go",
         "printer.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/printer",
