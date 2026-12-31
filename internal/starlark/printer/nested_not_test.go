@@ -4,8 +4,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/bazel-contrib/buildtools/v10/build"
-
 	"github.com/albertocavalcante/sky/internal/starlark/printer"
 )
 
@@ -18,7 +16,7 @@ func TestFormatWithoutRewritingNestedNot(t *testing.T) {
 		{
 			"comments",
 			"x = (\n    # one\n    not  # two\n    # three\n    not  # four\n    # five\n    a in b  # six\n)\n",
-			"x = (\n    # one\n    # two\n    # four\n    not not\n    # three\n    # five\n    a in b  # six\n)\n",
+			"x = (\n    # one\n    # two\n    # four\n    not\n    # three\n    not\n    # five\n    a in b  # six\n)\n",
 		},
 	}
 	for _, tt := range tests {
@@ -33,20 +31,5 @@ func TestFormatWithoutRewritingNestedNot(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// Rewriting before the nots are joined would drop the parentheses.
-func TestFormatNestedNotKeepsCommentedOperand(t *testing.T) {
-	const src = "x = f(\n    k = not\n    # why\n    not (a) + b,\n)\n"
-	const want = "x = f(\n    k = not not\n    # why\n    (a) + b,\n)\n"
-	if got := string(printer.Format(parse(t, src))); got != want {
-		t.Errorf("Format: got %q\nwant %q", got, want)
-	}
-	f := parse(t, src)
-	f.Type = build.TypeDefault
-	printer.Rewrite(f)
-	if got := string(printer.FormatWithoutRewriting(f)); got != want {
-		t.Errorf("Rewrite: got %q\nwant %q", got, want)
 	}
 }

@@ -288,7 +288,8 @@ func (h commentHolder) empty() bool { return h.node == nil && h.elif == nil }
 // that is another statement. Such a comment goes above the list element,
 // argument or statement that it is in.
 //
-// As for joinNestedNots, *undo gets functions that restore the tree.
+// Each change adds a function to *undo before it is made. Running them in reverse
+// order restores the tree, also after a panic.
 func keepStartComments(f *build.File, undo *[]func()) {
 	type candidate struct {
 		comments *[]build.Comment // where upstream put it
@@ -392,7 +393,7 @@ func insertComment(comments []build.Comment, c build.Comment) []build.Comment {
 // it gives the comment to the node after the brackets, and it does not print the
 // comments of an else.
 //
-// As for joinNestedNots, *undo gets functions that restore the tree.
+// As for keepStartComments, *undo gets functions that restore the tree.
 func keepIndexComments(f *build.File, undo *[]func()) {
 	type index struct {
 		start, end int
@@ -454,7 +455,7 @@ func keepIndexComments(f *build.File, undo *[]func()) {
 // one that meets a comment line is joined to it. Such a comment goes above the
 // list element, argument or statement that it is in.
 //
-// As for joinNestedNots, *undo gets functions that restore the tree.
+// As for keepStartComments, *undo gets functions that restore the tree.
 func separateComments(f *build.File, undo *[]func()) {
 	// Moving a comment can change the layout, so check the result again. Each
 	// time there are fewer comments after nodes, so this ends.
