@@ -46,6 +46,7 @@ severity = "error"
 		`id = "a/b"` + "\n" + `call = "load"` + "\n" + `message = "m"`:                            "a load is not a call",
 		`id = "a/b"` + "\n" + `call = "genrule()"` + "\n" + `message = "m"`:                       "with * as a wildcard",
 		`id = "a/b"` + "\n" + `load = "x"` + "\n" + `symbols = []` + "\n" + `message = "m"`:       "symbols is empty",
+		`id = "a/b"` + "\n" + `load = "//bazel:*"` + "\n" + `message = "m"`:                       "load has no wildcards",
 		`id = "a/b"` + "\n" + `load = "x"` + "\n" + `symbols = ["a b"]` + "\n" + `message = "m"`:  "symbols must be names",
 		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `message = " "`:                               "message is required",
 		`id = "a/b"` + "\n" + `call = "a"` + "\n" + `message = "m"` + "\n" + `severity = "fatal"`: "severity must be",

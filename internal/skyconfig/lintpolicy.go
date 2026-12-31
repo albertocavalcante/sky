@@ -153,6 +153,9 @@ func (c LintConfig) ValidatePolicies() error {
 		if (ban.Call == "") == (ban.Load == "") {
 			problem("set exactly one of call and load")
 		}
+		if strings.Contains(ban.Load, "*") {
+			problem("load has no wildcards: name one module, as written in the load")
+		}
 		if len(ban.Symbols) > 0 && ban.Load == "" {
 			problem("symbols needs load")
 		}
