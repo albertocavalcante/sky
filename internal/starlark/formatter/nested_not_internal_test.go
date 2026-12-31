@@ -53,6 +53,8 @@ func TestVerifyNotBindingsExtensions(t *testing.T) {
 		"def f(a, /, b = f'x', *c):\n    pass\n",
 		"def f(\n    a,  # comment\n    /,\n    b):\n    pass\n",
 		"y = lambda a, /: a\n",
+		"T = tuple[str, ...]\n",
+		"y = [...for y in ...]\n",
 	} {
 		src := []byte(extension + "x = (not a) == b\n")
 		if err := verifyNotBindings(src, []byte(extension+"x = ((not a) == b)\n"), "BUCK"); err != nil {

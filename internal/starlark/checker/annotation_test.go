@@ -158,10 +158,37 @@ func TestBazelAnnotations(t *testing.T) {
 		t.Errorf("buck2: got %q for an empty tuple", got)
 	}
 	// Buck2 has none of the rest.
-	for _, src := range []string{"x: int\n", "type A = int\n", "def f[T](x: T): pass\n", "y = cast(list[...], 1)\n", "x: 1 = 1\n"} {
+	for _, src := range []string{"x: int\n", "type A = int\n", "def f[T](x: T): pass\n", "x: 1 = 1\n"} {
 		if got := check(t, buck2, src); len(got) == 0 || !strings.Contains(got[0], " error ") {
 			t.Errorf("buck2: %q: got %q, want an error", src, got)
 		}
+	}
+}
+
+// Buck2 2026-01-24 evaluates the accepted sources, and refuses the others.
+func TestBuck2Ellipsis(t *testing.T) {
+	const refused = "error parse-error: got '.', want primary expression"
+	for _, tc := range []struct {
+		kind filekind.Kind
+		src  string
+		want []string
+	}{
+		{filekind.KindBzlBuck, "T = tuple[str, ...]\n", nil},
+		{filekind.KindBzlBuck, "T = ...\nU = [..., 1]\nV = str(...)\n", nil},
+		{filekind.KindBzlBuck, "T = tuple[str, ...]\ndef f(x: tuple[str, ...] = (...,)) -> T:\n    return x\n", nil},
+		// Buck2 has no cast, so the dots are a value here too.
+		{filekind.KindBzlBuck, "y = cast(list[...], 1)\n", []string{"1:5 warning unknown-name: undefined: cast"}},
+		{filekind.KindBzlBuck, "T = tuple[Unknown, ...]\n", []string{"1:11 warning unknown-name: undefined: Unknown"}},
+		{filekind.KindBzlBuck, "T = tuple[str, ...\n", []string{"2:1 error parse-error: got end of file, want ']'"}},
+		{filekind.KindBUCK, "T = tuple[str, ...]\n", []string{"1:16 " + refused}},
+	} {
+		if got := check(t, OptionsFor(predeclared.Provider{}, "buck2", tc.kind), tc.src); !slices.Equal(got, tc.want) {
+			t.Errorf("%s %q:\ngot  %q\nwant %q", tc.kind, tc.src, got, tc.want)
+		}
+	}
+	plain := OptionsFor(predeclared.Provider{}, "starlark", filekind.KindStarlark)
+	if got := check(t, plain, "T = tuple[str, ...]\n"); !slices.Equal(got, []string{"1:16 " + refused}) {
+		t.Errorf("plain Starlark: got %q", got)
 	}
 }
 

@@ -439,6 +439,8 @@ statement in a function.
 **Buck2** looks the names up, so a misspelt type is reported. It looks in the
 module, not in the function, so a parameter or local variable there is an `invalid-type` error. So is
 anything that Buck2 does not take for a type, such as the string `"str"` or a call.
+In a `.bzl` or `.bxl` file of Buck2, `...` is also a value, so a type can have a name, as in
+`Names = tuple[str, ...]`. Bazel allows `...` only in annotations and in the type of a `cast`.
 
 ### F-strings
 

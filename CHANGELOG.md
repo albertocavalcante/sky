@@ -102,6 +102,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skylint`, `skycheck` and `skyfmt`** report an error if `--exclude` gets a path such
   as `tools/vendor`, which they ignored silently. `vendor/` now works like `vendor`.
 - **skycheck** reports a load of a private name such as `_f` once, not twice.
+- **`skycheck`, `skyls` and `skydoc`** accept `...` as a value in `.bzl` and `.bxl` files
+  of Buck2, as in `Names = tuple[str, ...]`. It was a parse error.
+- **`skyfmt`** formats files that have both such a `...` and a `not`. Some were refused.
 - **`skycheck` and `skyls`** accept repeated labels in `exports_files`. For a loaded
   name, which can be a macro that accepts them, they report a warning, not an error.
 - **`skycheck` and `skyls`** no longer report a false `frozen-global-mutation` for a
