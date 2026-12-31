@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,6 +34,35 @@ def foo():
 	}
 	if !found {
 		t.Errorf("expected diagnostic about undefined 'bar', got: %v", diags)
+	}
+}
+
+// Two checks report the second b of each call, and unused variables come from a map.
+func TestChecker_SameOrderInEachRun(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("def g(a):\n    return a\n")
+	for i := range 40 {
+		fmt.Fprintf(&src, "\ndef f%d(x):\n    u%d = 1\n    g(x, b = 1, b = 2)\n", i, i)
+	}
+	run := func() []string {
+		diags, err := New(DefaultOptions()).CheckFile("a.bzl", []byte(src.String()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		for _, d := range diags {
+			lines = append(lines, fmt.Sprintf("%d:%d %s: %s", d.Pos.Line, d.Pos.Col, d.Code, d.Message))
+		}
+		return lines
+	}
+	first := run()
+	if len(first) != 40*4 {
+		t.Fatalf("%d diagnostics, want 4 for each function:\n%s", len(first), strings.Join(first[:min(8, len(first))], "\n"))
+	}
+	for range 10 {
+		if again := run(); !slices.Equal(first, again) {
+			t.Fatal("the order changed between two runs")
+		}
 	}
 }
 
