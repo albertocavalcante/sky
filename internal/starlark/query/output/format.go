@@ -11,7 +11,8 @@ import (
 
 func sortItems(items []Item) []Item {
 	sorted := slices.Clone(items)
-	slices.SortFunc(sorted, func(a, b Item) int {
+	// Stable: calls on one line can differ only in their arguments.
+	slices.SortStableFunc(sorted, func(a, b Item) int {
 		return cmp.Or(
 			cmp.Compare(a.File(), b.File()),
 			cmp.Compare(a.Line(), b.Line()),
@@ -96,6 +97,18 @@ type CallItem interface {
 	Item
 	// Function returns the called function name.
 	Function() string
+	// Args returns the arguments in source order.
+	Args() []Arg
+}
+
+// Arg is an argument of a call.
+type Arg struct {
+	// Name is empty for a positional argument.
+	Name string `json:"name,omitempty"`
+	// Unpack is "*" or "**" for *args and **kwargs.
+	Unpack string `json:"unpack,omitempty"`
+	// Values are the strings, numbers and names in the value, in source order.
+	Values []string `json:"values"`
 }
 
 // Formatter formats query results for output.
@@ -186,6 +199,7 @@ type jsonResult struct {
 	Module    string            `json:"module,omitempty"`
 	Symbols   map[string]string `json:"symbols,omitempty"`
 	Function  string            `json:"function,omitempty"`
+	Args      []Arg             `json:"args,omitempty"`
 }
 
 // formatJSON outputs results as JSON.
@@ -226,6 +240,7 @@ func (f *Formatter) formatJSON(w io.Writer, result Result) error {
 		}
 		if call, ok := item.(CallItem); ok {
 			jr.Function = call.Function()
+			jr.Args = call.Args()
 		}
 
 		output.Results = append(output.Results, jr)
@@ -308,7 +323,11 @@ func (l *SimpleLoad) Symbols() map[string]string { return l.ImportedSymbols }
 type SimpleCall struct {
 	SimpleItem
 	FunctionName string
+	CallArgs     []Arg
 }
 
 // Function returns the function name.
 func (c *SimpleCall) Function() string { return c.FunctionName }
+
+// Args returns the arguments.
+func (c *SimpleCall) Args() []Arg { return c.CallArgs }

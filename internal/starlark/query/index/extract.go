@@ -199,6 +199,8 @@ func (v *fileValues) args(list []build.Expr) []Arg {
 				continue
 			}
 			arg.Name, expr = name.Name, assign.RHS
+		} else if unary, ok := expr.(*build.UnaryExpr); ok && (unary.Op == "*" || unary.Op == "**") {
+			arg.Unpack = unary.Op
 		}
 		start, end := expr.Span()
 		from, to := sort.SearchInts(v.offsets, start.Byte), sort.SearchInts(v.offsets, end.Byte)

@@ -288,3 +288,19 @@ func (a *queryItemAdapter) Function() string {
 	}
 	return ""
 }
+
+func (a *queryItemAdapter) Args() []output.Arg {
+	var call index.Call
+	switch data := a.item.Data.(type) {
+	case *index.Call:
+		call = *data
+	case index.Call:
+		call = data
+	}
+	args := make([]output.Arg, len(call.Args))
+	for i, arg := range call.Args {
+		// Not nil, so that JSON has [] for an empty value.
+		args[i] = output.Arg{Name: arg.Name, Unpack: arg.Unpack, Values: append([]string{}, arg.Values...)}
+	}
+	return args
+}
