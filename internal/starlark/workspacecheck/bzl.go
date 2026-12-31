@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	bazelworkspace "github.com/albertocavalcante/bazel-workspace-go"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
@@ -272,7 +273,7 @@ func isRecognizedVisibilityPattern(pat string) bool {
 //   - "//" matches root package "" only.
 //   - "//..." matches all packages in the repository.
 //   - "@//..." and "@<self>//..." match packages in the current repository.
-func (v visibilitySpec) allows(callerPkg, targetPkg string, mod *moduleInfo) bool {
+func (v visibilitySpec) allows(callerPkg, targetPkg string, mod *bazelworkspace.Module) bool {
 	if v.kind == visPublic {
 		return true
 	}
@@ -297,7 +298,7 @@ func (v visibilitySpec) allows(callerPkg, targetPkg string, mod *moduleInfo) boo
 	return false
 }
 
-func normalizeIntraRepoVisPattern(pat string, mod *moduleInfo) (string, bool) {
+func normalizeIntraRepoVisPattern(pat string, mod *bazelworkspace.Module) (string, bool) {
 	if rest, ok := strings.CutPrefix(pat, "//"); ok {
 		return rest, true
 	}
@@ -307,7 +308,7 @@ func normalizeIntraRepoVisPattern(pat string, mod *moduleInfo) (string, bool) {
 		if !ok {
 			return "", false
 		}
-		if repo == "" || mod.isSelfRepo(repo) {
+		if repo == "" || mod.IsSelfRepo(repo) {
 			return rest, true
 		}
 		return "", false
@@ -335,8 +336,8 @@ func isStarlarkModuleFile(path string) bool {
 // formatBazelLabel formats an absolute file path inside repoRoot as a readable
 // Bazel label (e.g. "//pkg:file.bzl" or "//:file.bzl").
 func (c *check) formatBazelLabel(repoRoot, absFile string) string {
-	pkgDir := c.findEnclosingPackageDir(repoRoot, absFile)
-	pkgRel, ok := relSlash(repoRoot, pkgDir)
+	pkgDir := bazelworkspace.FindPackageDir(c, repoRoot, absFile)
+	pkgRel, ok := bazelworkspace.RelSlash(repoRoot, pkgDir)
 	if !ok {
 		return absFile
 	}

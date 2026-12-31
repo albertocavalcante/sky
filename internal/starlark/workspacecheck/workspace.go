@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	bazelworkspace "github.com/albertocavalcante/bazel-workspace-go"
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/escape"
@@ -15,12 +16,6 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 	"go.starlark.net/syntax"
 )
-
-// Bazel repository root marker files, checked in priority order.
-var repoRootMarkers = []string{"MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE"}
-
-// Bazel package marker files.
-var packageFiles = []string{"BUILD.bazel", "BUILD"}
 
 // Options configures a workspace Checker.
 type Options struct {
@@ -55,8 +50,8 @@ type Checker struct {
 
 type repoState struct {
 	root             string
-	ignores          []string
-	mod              *moduleInfo
+	ignores          *bazelworkspace.Ignore
+	mod              *bazelworkspace.Module
 	inDevExcludedDir bool
 	inputs           fileStates
 }
@@ -263,34 +258,6 @@ func restoreEscapes(file *syntax.File, mark byte) {
 	})
 }
 
-// hasRepoRootMarker reports whether dir contains a Bazel repository root
-// marker file (MODULE.bazel, WORKSPACE.bazel, or WORKSPACE).
-func (c *check) hasRepoRootMarker(dir string) bool {
-	for _, marker := range repoRootMarkers {
-		if c.fileExists(filepath.Join(dir, marker)) {
-			return true
-		}
-	}
-	return false
-}
-
-// findRepoRoot locates the nearest directory at or above absFile that contains
-// MODULE.bazel, WORKSPACE.bazel, or WORKSPACE. Returns "" if none is found.
-func (c *check) findRepoRoot(absFile string) string {
-	if !filepath.IsAbs(absFile) {
-		return ""
-	}
-	for dir := filepath.Dir(absFile); ; dir = filepath.Dir(dir) {
-		if c.hasRepoRootMarker(dir) {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return ""
-		}
-	}
-}
-
 // isNestedInDevExcludedDir reports whether repoRoot is a nested sub-workspace
 // inside an enclosing Bazel workspace under a dev-excluded directory (such as
 // e2e/ or examples/).
@@ -303,8 +270,8 @@ func (c *check) isNestedInDevExcludedDir(repoRoot string) bool {
 		if dir == cleanRoot {
 			return false
 		}
-		if c.hasRepoRootMarker(dir) {
-			if rel, ok := relSlash(dir, cleanRoot); ok && rel != "" {
+		if bazelworkspace.HasMarker(c, dir, bazelworkspace.WorkspaceRootMarkers) {
+			if rel, ok := bazelworkspace.RelSlash(dir, cleanRoot); ok && rel != "" {
 				for part := range strings.SplitSeq(rel, "/") {
 					if devExcludedDirs[part] {
 						return true
@@ -331,8 +298,8 @@ func (c *check) getRepoState(repoRoot string) *repoState {
 
 	st := &repoState{root: repoRoot}
 	st.inputs = c.record(func() {
-		st.ignores = c.loadBazelIgnore(repoRoot)
-		st.mod = c.loadModuleInfo(repoRoot)
+		st.ignores = bazelworkspace.LoadIgnore(c, repoRoot)
+		st.mod, _ = bazelworkspace.LoadModule(c, repoRoot)
 		st.inDevExcludedDir = c.isNestedInDevExcludedDir(repoRoot)
 	})
 	settled := c.settled(st.inputs)
@@ -351,91 +318,4 @@ func (c *check) getRepoState(repoRoot string) *repoState {
 	}
 	c.repoCache[repoRoot] = st
 	return st
-}
-
-// loadBazelIgnore reads and parses <repoRoot>/.bazelignore if present.
-func (c *check) loadBazelIgnore(repoRoot string) []string {
-	ignorePath := filepath.Join(repoRoot, ".bazelignore")
-	if !c.fileExists(ignorePath) {
-		return nil
-	}
-	data, err := c.readFile(ignorePath)
-	if err != nil {
-		return nil
-	}
-	var prefixes []string
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimRight(line, "\r")
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		// Normalize to clean slash-separated relative prefix without leading/trailing "/".
-		p := filepath.ToSlash(filepath.Clean(strings.Trim(trimmed, "/")))
-		if p == "" || p == "." || strings.HasPrefix(p, "..") {
-			continue
-		}
-		prefixes = append(prefixes, p)
-	}
-	return prefixes
-}
-
-// isIgnored reports whether a repo-relative slash-separated path falls inside
-// any .bazelignore directory prefix.
-func (r *repoState) isIgnored(relSlash string) bool {
-	if len(r.ignores) == 0 || relSlash == "" || relSlash == "." {
-		return false
-	}
-	relSlash = strings.Trim(relSlash, "/")
-	for _, prefix := range r.ignores {
-		if relSlash == prefix || strings.HasPrefix(relSlash, prefix+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-// hasPackageFile reports whether dir contains a BUILD or BUILD.bazel regular file.
-func (c *check) hasPackageFile(dir string) bool {
-	for _, name := range packageFiles {
-		if c.fileExists(filepath.Join(dir, name)) {
-			return true
-		}
-	}
-	return false
-}
-
-// findEnclosingPackageDir returns the nearest directory at or above absFile,
-// bounded by repoRoot, that holds BUILD or BUILD.bazel. If none is found, it
-// returns filepath.Dir(absFile).
-func (c *check) findEnclosingPackageDir(repoRoot, absFile string) string {
-	dir := filepath.Dir(absFile)
-	rel, err := filepath.Rel(repoRoot, dir)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return dir
-	}
-	for current := rel; ; current = filepath.Dir(current) {
-		d := filepath.Join(repoRoot, current)
-		if c.hasPackageFile(d) {
-			return d
-		}
-		if current == "." {
-			break
-		}
-	}
-	return dir
-}
-
-// relSlash returns the clean slash-separated path of absPath relative to root,
-// or ("", false) if absPath is not at or below root.
-func relSlash(root, absPath string) (string, bool) {
-	rel, err := filepath.Rel(root, absPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", false
-	}
-	s := filepath.ToSlash(rel)
-	if s == "." {
-		return "", true
-	}
-	return s, true
 }

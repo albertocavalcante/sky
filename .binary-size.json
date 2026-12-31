@@ -34,6 +34,7 @@
     "sky_full": [
       "github.com/BurntSushi/toml",
       "github.com/albertocavalcante/bazel-cst-go",
+      "github.com/albertocavalcante/bazel-workspace-go",
       "github.com/albertocavalcante/buck2-cst-go",
       "github.com/albertocavalcante/cst-go",
       "github.com/albertocavalcante/dap-go",
@@ -58,6 +59,7 @@
     ],
     "skycheck": [
       "github.com/BurntSushi/toml",
+      "github.com/albertocavalcante/bazel-workspace-go",
       "github.com/albertocavalcante/cst-go",
       "github.com/albertocavalcante/sarif-go",
       "github.com/albertocavalcante/starlark-cst-go",
@@ -73,6 +75,7 @@
     ],
     "skydap": [
       "github.com/BurntSushi/toml",
+      "github.com/albertocavalcante/bazel-workspace-go",
       "github.com/albertocavalcante/dap-go",
       "github.com/fsnotify/fsnotify",
       "github.com/google/go-dap",
@@ -100,6 +103,7 @@
     ],
     "skylint": [
       "github.com/BurntSushi/toml",
+      "github.com/albertocavalcante/bazel-workspace-go",
       "github.com/albertocavalcante/cst-go",
       "github.com/albertocavalcante/sarif-go",
       "github.com/albertocavalcante/starlark-cst-go",
@@ -116,6 +120,7 @@
     "skyls": [
       "github.com/BurntSushi/toml",
       "github.com/albertocavalcante/bazel-cst-go",
+      "github.com/albertocavalcante/bazel-workspace-go",
       "github.com/albertocavalcante/buck2-cst-go",
       "github.com/albertocavalcante/cst-go",
       "github.com/albertocavalcante/starlark-cst-go",
@@ -129,6 +134,7 @@
       "google.golang.org/protobuf"
     ],
     "skyquery": [
+      "github.com/albertocavalcante/bazel-workspace-go",
       "github.com/albertocavalcante/cst-go",
       "github.com/albertocavalcante/starlark-cst-go",
       "github.com/bazel-contrib/buildtools/v10 => github.com/albertocavalcante/buildtools/v10",
@@ -142,6 +148,7 @@
     ],
     "skytest": [
       "github.com/BurntSushi/toml",
+      "github.com/albertocavalcante/bazel-workspace-go",
       "github.com/fsnotify/fsnotify",
       "github.com/pmezard/go-difflib",
       "go.starlark.net => github.com/albertocavalcante/starlark-go-x",

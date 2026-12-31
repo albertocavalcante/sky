@@ -6,7 +6,6 @@ go_library(
         "bzl.go",
         "check.go",
         "doc.go",
-        "module.go",
         "rules.go",
         "workspace.go",
     ],
@@ -18,8 +17,8 @@ go_library(
         "//internal/starlark/checker",
         "//internal/starlark/escape",
         "//internal/starlark/filekind",
-        "//internal/starlark/resolver",
         "//internal/starlark/source",
+        "@com_github_albertocavalcante_bazel_workspace_go//:bazel-workspace-go",
         "@net_starlark_go//syntax",
     ],
 )

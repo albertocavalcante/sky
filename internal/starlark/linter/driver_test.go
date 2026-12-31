@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	bazelworkspace "github.com/albertocavalcante/bazel-workspace-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -52,13 +53,13 @@ func TestWorkspaceLocatorAndReaderBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	loc := newWorkspaceLocator()
-	found, pkg, label := loc.locate(filepath.Join(root, "pkg/sub/input.bzl"), root)
-	if found != root || pkg != "pkg" || label != "sub/input.bzl" {
-		t.Errorf("got root=%q pkg=%q label=%q", found, pkg, label)
+	loc := bazelworkspace.NewLocator()
+	found, ok := loc.Locate(filepath.Join(root, "pkg/sub/input.bzl"), root)
+	if !ok || found.Root != root || found.Package != "pkg" || found.Label != "sub/input.bzl" {
+		t.Errorf("got ok=%v root=%q pkg=%q label=%q", ok, found.Root, found.Package, found.Label)
 	}
-	if found, _, _ := loc.locate(filepath.Join(filepath.Dir(root), "outside.bzl"), root); found != "" {
-		t.Errorf("outside file got root %q", found)
+	if outside, ok := loc.Locate(filepath.Join(filepath.Dir(root), "outside.bzl"), root); ok {
+		t.Errorf("outside file got root %q", outside.Root)
 	}
 	handle, err := os.OpenRoot(root)
 	if err != nil {
@@ -117,7 +118,7 @@ func TestWorkspaceLocatorRemembersDirectories(t *testing.T) {
 		{"o/x.bzl", "", "", ""},
 	}
 	check := func(limit string) {
-		loc := newWorkspaceLocator()
+		loc := bazelworkspace.NewLocator()
 		// Also in the other order, so that each directory comes from the cache once.
 		backward := slices.Clone(want)
 		slices.Reverse(backward)
@@ -125,21 +126,21 @@ func TestWorkspaceLocatorRemembersDirectories(t *testing.T) {
 			if w.root != "" {
 				w.root = filepath.Join(top, w.root)
 			}
-			root, pkg, label := loc.locate(filepath.Join(top, w.file), limit)
-			if root != w.root || pkg != w.pkg || label != w.label {
-				t.Errorf("limit %q, %s: root=%q pkg=%q label=%q", limit, w.file, root, pkg, label)
+			got, _ := loc.Locate(filepath.Join(top, w.file), limit)
+			if got.Root != w.root || got.Package != w.pkg || got.Label != w.label {
+				t.Errorf("limit %q, %s: root=%q pkg=%q label=%q", limit, w.file, got.Root, got.Package, got.Label)
 			}
 		}
 	}
 	check("")
 	check(top)
 
-	loc, file := newWorkspaceLocator(), filepath.Join(top, "a/b/x.bzl")
-	if root, _, _ := loc.locate(file, ""); root != filepath.Join(top, "a") {
-		t.Errorf("without a limit: root=%q", root)
+	loc, file := bazelworkspace.NewLocator(), filepath.Join(top, "a/b/x.bzl")
+	if got, _ := loc.Locate(file, ""); got.Root != filepath.Join(top, "a") {
+		t.Errorf("without a limit: root=%q", got.Root)
 	}
-	if root, _, _ := loc.locate(file, filepath.Join(top, "a/b")); root != "" {
-		t.Errorf("the cache leads above the limit: root=%q", root)
+	if got, _ := loc.Locate(file, filepath.Join(top, "a/b")); got.Root != "" {
+		t.Errorf("the cache leads above the limit: root=%q", got.Root)
 	}
 }
 
@@ -202,8 +203,8 @@ func TestWorkspaceLocatorDoesNotCrossExplicitBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(root, "main.bzl")
-	if found, _, _ := newWorkspaceLocator().locate(file, root); found != "" {
-		t.Errorf("discovered workspace outside selected root: %q", found)
+	if got, ok := bazelworkspace.NewLocator().Locate(file, root); ok {
+		t.Errorf("discovered workspace outside selected root: %q", got.Root)
 	}
 }
 
