@@ -11,15 +11,23 @@ import (
 
 func sortItems(items []Item) []Item {
 	sorted := slices.Clone(items)
-	// Stable: calls on one line can differ only in their arguments.
+	// Stable: items without an offset keep their order.
 	slices.SortStableFunc(sorted, func(a, b Item) int {
 		return cmp.Or(
 			cmp.Compare(a.File(), b.File()),
 			cmp.Compare(a.Line(), b.Line()),
 			cmp.Compare(a.Name(), b.Name()),
+			cmp.Compare(offset(a), offset(b)),
 		)
 	})
 	return sorted
+}
+
+func offset(item Item) int {
+	if positioned, ok := item.(OffsetItem); ok {
+		return positioned.Offset()
+	}
+	return 0
 }
 
 // Format defines the output format for query results.
@@ -73,6 +81,9 @@ type Item interface {
 
 // RootedItem exposes the queried root of a transitive result.
 type RootedItem interface{ Root() string }
+
+// OffsetItem exposes a byte offset that orders calls on one line.
+type OffsetItem interface{ Offset() int }
 
 // DefItem represents a function definition result.
 type DefItem interface {
@@ -199,7 +210,7 @@ type jsonResult struct {
 	Module    string            `json:"module,omitempty"`
 	Symbols   map[string]string `json:"symbols,omitempty"`
 	Function  string            `json:"function,omitempty"`
-	Args      []Arg             `json:"args,omitempty"`
+	Args      []Arg             `json:"args,omitzero"`
 }
 
 // formatJSON outputs results as JSON.

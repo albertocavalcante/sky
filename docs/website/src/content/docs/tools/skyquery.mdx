@@ -263,8 +263,7 @@ Every result has `type`, `name`, `file` and `line`. A definition can also have
 `function` and `args`. `module` is the text in the file, also where `allloads` shows a label as the
 `name`.
 
-`args` lists the arguments of a call in source order. A call without arguments does
-not have it. For `cc_library(name = "app", srcs = ["a.cc", "b.cc"], **kwargs)`:
+`args` lists the arguments of a call in source order. For `cc_library(name = "app", srcs = ["a.cc", "b.cc"], **kwargs)`:
 
 ```json
 "args": [
@@ -275,8 +274,9 @@ not have it. For `cc_library(name = "app", srcs = ["a.cc", "b.cc"], **kwargs)`:
 ```
 
 A positional argument has no `name`. `values` has what `attr` searches: the strings,
-numbers and names in the value, also those inside lists and `select()`. So the string
-`"x"` and the name `x` look the same, and an empty list gives `[]`.
+numbers and names in the value, also those inside lists, `select()` and nested calls. It
+is not the value itself: the string `"x"`, the name `x` and the list `["x"]` all give
+`["x"]`, `not x` does too, and an empty list gives `[]`.
 
 For `allloads(...)`, `file` and `line` identify the load statement that first
 introduced each module during depth-first traversal. JSON also includes `root`,
@@ -309,9 +309,9 @@ skyquery --output=json 'loads(//...)' | jq '.results[] | select(.module | starts
 ### Print an Argument of Each Call
 
 ```bash
-# The name of each cc_library
+# The strings and names in the name of each cc_library
 skyquery --output=json 'calls(cc_library, //...)' |
-  jq -r '.results[].args[]? | select(.name == "name") | .values[]'
+  jq -r '.results[].args[] | select(.name == "name") | .values[]'
 ```
 
 ### Count Functions per Directory
