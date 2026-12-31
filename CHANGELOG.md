@@ -11,6 +11,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **`skyquery --output=json`:** a call has `args`, with the name and the values of
+  each argument.
 - **`skyquery`:** `attr(name, "regex", query)` finds calls by the value of an
   argument, also inside lists and `select()`.
 - **`skyquery`:** `hasarg(name, query)` finds the calls that pass an argument, such

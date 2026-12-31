@@ -237,6 +237,7 @@ func (a *queryItemAdapter) Name() string { return a.item.Name }
 func (a *queryItemAdapter) File() string { return a.item.File }
 func (a *queryItemAdapter) Line() int    { return a.item.Line }
 func (a *queryItemAdapter) Root() string { return a.item.Root }
+func (a *queryItemAdapter) Offset() int  { return a.item.Offset }
 
 // Implement optional interfaces for type-specific data
 func (a *queryItemAdapter) Params() []string {
@@ -287,4 +288,24 @@ func (a *queryItemAdapter) Function() string {
 		return call.Function
 	}
 	return ""
+}
+
+func (a *queryItemAdapter) Args() []output.Arg {
+	var call index.Call
+	switch data := a.item.Data.(type) {
+	case *index.Call:
+		call = *data
+	case index.Call:
+		call = data
+	default:
+		return nil
+	}
+	args := make([]output.Arg, len(call.Args))
+	for i, arg := range call.Args {
+		args[i] = output.Arg{Name: arg.Name, Unpack: arg.Unpack, Values: arg.Values}
+		if arg.Values == nil {
+			args[i].Values = []string{} // [] in JSON, not null
+		}
+	}
+	return args
 }

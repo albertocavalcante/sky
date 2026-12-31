@@ -91,6 +91,9 @@ type Arg struct {
 	// Name is the argument name for keyword arguments, empty for positional arguments.
 	Name string
 
+	// Unpack is "*" or "**" for *args and **kwargs, empty for other arguments.
+	Unpack string
+
 	// Values are the strings, numbers and names in the value, in source order,
 	// also those in lists, select() and other nested expressions. Strings have no
 	// quotes. Comments and the names of nested arguments are left out.
