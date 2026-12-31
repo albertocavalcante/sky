@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/dap-go/daptest"
 	"github.com/albertocavalcante/sky/internal/starlark/debugger"
+	"github.com/albertocavalcante/sky/internal/starlark/tester"
 	"github.com/google/go-dap"
 )
 
@@ -637,9 +639,9 @@ func TestDebugTestModeSingleAndFailingTests(t *testing.T) {
 	prog := writeStarFile(t, dir, "math_test.star", strings.Join([]string{
 		"log = []",
 		"def setup():",
-		"    log.append('setup')",
+		"    print('setup', len(log))",
 		"def teardown():",
-		"    log.append('teardown')",
+		"    print('teardown')",
 		"def test_add():",
 		"    res = 2 + 2",
 		"    assert.eq(res, 4)",
@@ -660,7 +662,7 @@ func TestDebugTestModeSingleAndFailingTests(t *testing.T) {
 	c.SetBreakpoints(t, prog, dap.SourceBreakpoint{Line: 8})
 	c.ConfigurationDone(t)
 
-	stopped, _ := c.DrainUntilStopped(t)
+	stopped, before := c.DrainUntilStopped(t)
 	st := c.StackTrace(t, stopped.Body.ThreadId)
 	if len(st.Body.StackFrames) == 0 || st.Body.StackFrames[0].Name != "test_add" || st.Body.StackFrames[0].Line != 8 {
 		t.Fatalf("expected stop inside test_add:8, got %+v", st.Body.StackFrames)
@@ -668,8 +670,8 @@ func TestDebugTestModeSingleAndFailingTests(t *testing.T) {
 	if evRes := c.Evaluate(t, "res", st.Body.StackFrames[0].Id, "repl"); evRes.Body.Result != "4" {
 		t.Fatalf("eval(res) = %q, want 4", evRes.Body.Result)
 	}
-	if evLog := c.Evaluate(t, "len(log)", st.Body.StackFrames[0].Id, "repl"); evLog.Body.Result != "1" {
-		t.Fatalf("expected setup() to have run before test_add; len(log) = %s", evLog.Body.Result)
+	if !slices.ContainsFunc(before, func(o dap.OutputEventBody) bool { return strings.Contains(o.Output, "setup 0") }) {
+		t.Fatalf("expected setup() to have run before test_add; output = %+v", before)
 	}
 
 	c.Continue(t, stopped.Body.ThreadId)
@@ -715,6 +717,77 @@ func TestDebugTestModeSingleAndFailingTests(t *testing.T) {
 		t.Fatalf("unexpected stderr: %q", allErr.String())
 	}
 	c2.Disconnect(t, false)
+}
+
+// Test mode must not pass a file that skytest refuses or fails, and must run the same
+// functions.
+func TestDebugTestModeMatchesSkytest(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+		exit int
+		want string // in the output
+		not  string // not in the output
+	}{
+		{"globals are frozen", "calls = []\ndef setup():\n    calls.clear()\ndef test_a():\n    calls.append(1)\n", 1, "cannot clear frozen list", "PASS"},
+		{"top-level loop", "for x in [1]:\n    pass\ndef test_a():\n    pass\n", 1, "for loop not within a function", "PASS"},
+		{"global assigned twice", "x = 1\nx = 2\ndef test_a():\n    pass\n", 1, "cannot reassign global x", "PASS"},
+		{"while loop", "def test_a():\n    while False:\n        pass\n", 1, "does not support while loops", "PASS"},
+		{"loaded setup and test", "load('lib.star', 'setup', 'test_shared')\ndef test_a():\n    setup\n", 0, "PASS test_a", "shared"},
+		{"loaded name is not exported", "load('middle.star', 'helper')\ndef test_a():\n    pass\n", 1, "helper", "PASS"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeStarFile(t, dir, "lib.star", "def setup():\n    print('shared setup')\ndef test_shared():\n    print('shared test')\ndef helper():\n    pass\n")
+			writeStarFile(t, dir, "middle.star", "load('lib.star', 'helper')\n")
+			prog := writeStarFile(t, dir, "a_test.star", tc.src)
+			result, err := tester.New(tester.DefaultOptions()).RunFile(prog, []byte(tc.src))
+			if failed := err != nil || result.HasFailures(); failed != (tc.exit != 0) {
+				t.Errorf("skytest failed = %v (%v), want exit %d", failed, err, tc.exit)
+			}
+
+			c := daptest.StartPipe(t, debugger.NewAdapter())
+			c.Initialize(t)
+			c.ExpectInitialized(t)
+			c.Launch(t, map[string]any{"program": prog, "mode": "test"})
+			c.ConfigurationDone(t)
+			exit, events := c.DrainUntilTerminated(t)
+			var output strings.Builder
+			for _, o := range events {
+				output.WriteString(o.Output)
+			}
+			if exit != tc.exit || !strings.Contains(output.String(), tc.want) || strings.Contains(output.String(), tc.not) {
+				t.Errorf("exit %d, output %q; want exit %d with %q and without %q", exit, output.String(), tc.exit, tc.want, tc.not)
+			}
+			c.Disconnect(t, false)
+		})
+	}
+}
+
+// Loaded names stay visible in the debugger, and a test can still use recursion if the
+// launch request allows it.
+func TestDebugTestModeInspectsLoadedNames(t *testing.T) {
+	dir := t.TempDir()
+	writeStarFile(t, dir, "lib.star", "limit = 7\n")
+	prog := writeStarFile(t, dir, "a_test.star", "load('lib.star', 'limit')\ndef down(n):\n    return n and down(n - 1)\ndef test_a():\n    x = down(3)\n    pass\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "mode": "test", "recursion": true})
+	c.SetBreakpoints(t, prog, dap.SourceBreakpoint{Line: 6})
+	c.ConfigurationDone(t)
+	stopped, _ := c.DrainUntilStopped(t)
+	frame := c.StackTrace(t, stopped.Body.ThreadId).Body.StackFrames[0].Id
+	for expr, want := range map[string]string{"limit": "7", "x": "0", "len(set([1, 1]))": "1"} {
+		if got := c.Evaluate(t, expr, frame, "repl").Body.Result; got != want {
+			t.Errorf("%s = %q, want %q", expr, got, want)
+		}
+	}
+	c.Continue(t, stopped.Body.ThreadId)
+	if exit, _ := c.DrainUntilTerminated(t); exit != 0 {
+		t.Errorf("exit %d, want 0", exit)
+	}
+	c.Disconnect(t, false)
 }
 
 func TestDebugTestModeValidationAndDualFailures(t *testing.T) {

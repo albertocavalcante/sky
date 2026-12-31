@@ -96,6 +96,8 @@ Sky is a pre-release: commands, flags and output can still change.
   function that a helper runs inside `rule()` or a similar call.
 - **`skycheck` and `skyls`** no longer warn that an extension file loads a dev
   dependency if `MODULE.bazel` uses the extension only as a dev dependency.
+- **skydap:** "Debug Test" follows the language rules of `skytest`, so a test that changes
+  a global list fails in both, and no longer runs loaded functions as tests.
 - **skyls** completes the variables and nested functions of the function you are
   in, and the variables of comprehensions.
 - **`skycheck` and `skyls`** no longer report rule attributes and provider fields as

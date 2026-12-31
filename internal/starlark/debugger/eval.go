@@ -221,6 +221,7 @@ func (a *Adapter) runProgram() {
 			}
 		}
 	} else if launch.Mode == "test" {
+		globals.Freeze() // as skytest does, before setup and the tests
 		exitCode = a.runTestFunctions(thread, sess, globals, launch.TestName, testPrefix)
 	}
 
@@ -453,7 +454,7 @@ func (a *Adapter) execInstrumentedWithEnv(thread *starlark.Thread, serverPath st
 // execInstrumentedSource uses bytes supplied by the confined test loader.
 func (a *Adapter) execInstrumentedSource(thread *starlark.Thread, serverPath string, src []byte, noDebug bool, pre starlark.StringDict) (starlark.StringDict, error) {
 	markers := starlark.CompileOptions{StatementCoverage: !noDebug}
-	_, prog, err := starlark.SourceProgramWithCompileOptions(a.fileOptions(), markers, serverPath, src, pre.Has)
+	file, prog, err := starlark.SourceProgramWithCompileOptions(a.fileOptions(), markers, serverPath, src, pre.Has)
 	if err != nil {
 		return nil, err
 	}
@@ -491,7 +492,25 @@ func (a *Adapter) execInstrumentedSource(thread *starlark.Thread, serverPath str
 	if a.stubLog != nil {
 		err = a.stubLog.Take(err)
 	}
+	a.mu.Lock()
+	test := a.launch.Mode == "test"
+	a.mu.Unlock()
+	if test {
+		removeLoaded(file, globals)
+	}
 	return globals, err
+}
+
+// removeLoaded removes the names that file loads from its globals. As in skytest, a loaded
+// function is not a test or a setup, and other files cannot load it from this one.
+func removeLoaded(file *syntax.File, globals starlark.StringDict) {
+	for _, stmt := range file.Stmts {
+		if load, ok := stmt.(*syntax.LoadStmt); ok {
+			for _, name := range load.To {
+				delete(globals, name.Name)
+			}
+		}
+	}
 }
 
 func containsString(items []string, target string) bool {
