@@ -90,6 +90,7 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **`skydap`** debugs files that start with a byte order mark. Before, they did not start.
 - **`skydap`** no longer mixes up a comprehension variable with a parameter or another
   variable of the same name. After the comprehension it showed the wrong value, and
   before it, no value. This also affected conditions and logpoints. The variables of a

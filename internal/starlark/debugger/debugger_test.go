@@ -1873,3 +1873,32 @@ func TestDebugConfiguredRepoValidation(t *testing.T) {
 		})
 	}
 }
+
+// Some editors on Windows save files with a byte order mark.
+func TestDebugFilesWithAByteOrderMark(t *testing.T) {
+	const bom = "\ufeff"
+	dir := t.TempDir()
+	lib := writeStarFile(t, dir, "lib.star", bom+"def double(n):\n    return n * 2\n")
+	prog := writeStarFile(t, dir, "main.star", bom+"load(\"lib.star\", \"double\")\nx = double(21)\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog})
+	for file, line := range map[string]int{lib: 2, prog: 1} {
+		bps := c.SetBreakpoints(t, file, dap.SourceBreakpoint{Line: line})
+		if got := bps.Body.Breakpoints[0]; !got.Verified || got.Line != line {
+			t.Errorf("breakpoint in %s = %+v, want verified at line %d", filepath.Base(file), got, line)
+		}
+	}
+	c.ConfigurationDone(t)
+	for _, want := range []int{1, 2} {
+		stopped, _ := c.DrainUntilStopped(t)
+		if got := c.StackTrace(t, stopped.Body.ThreadId).Body.StackFrames[0].Line; got != want {
+			t.Errorf("stopped at line %d, want %d", got, want)
+		}
+		c.Continue(t, stopped.Body.ThreadId)
+	}
+	if code, output := c.DrainUntilTerminated(t); code != 0 {
+		t.Errorf("exit code %d, output %v", code, output)
+	}
+}
