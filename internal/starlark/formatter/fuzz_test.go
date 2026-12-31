@@ -139,7 +139,12 @@ func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
 			if idemErr != nil {
 				t.Fatalf("%s/%s: formatted output failed idempotence (%v)\ninput: %q\noutput: %q", e.Name(), kind, idemErr, data, out)
 			}
-			if outErr := compatReads(path, kind, formatted); outErr != nil {
+			outErr := compatReads(path, kind, formatted)
+			if _, starErr := annotation.Parse(&syntax.FileOptions{}, path, data, 0, annotation.Bazel); starErr == nil {
+				// Starlark must stay Starlark.
+				_, outErr = annotation.Parse(&syntax.FileOptions{}, path, formatted, 0, annotation.Bazel)
+			}
+			if outErr != nil {
 				t.Fatalf("%s/%s: output does not parse: %v\ninput: %q\noutput: %q", e.Name(), kind, outErr, data, formatted)
 			}
 		}

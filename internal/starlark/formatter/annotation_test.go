@@ -124,6 +124,8 @@ func TestFormatRefusesTypesThatAreNotStarlark(t *testing.T) {
 func TestFormatTypesWithStrings(t *testing.T) {
 	for _, tc := range []struct{ src, want string }{
 		// Bazel accepts this escape, and Buck2 the next ones.
+		{`x: [..., None] = 1`, `x: [..., None] = 1`},
+		{`x: ["\"", None] = 1`, `x: ["\"", None] = 1`},
 		{`x: "\303\251" = 1`, `x: "\303\251" = 1`},
 		{`x: "\x80" = 1`, `x: "\x80" = 1`},
 		{`x: "a\d" = 1`, `x: "a\\d" = 1`},

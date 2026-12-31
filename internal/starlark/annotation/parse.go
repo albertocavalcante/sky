@@ -283,18 +283,19 @@ func joinsNumber(c byte) bool {
 }
 
 // CheckType returns an error if the type in text is not an expression that may
-// be a type with the rules of Bazel. text is the source of a [Span]. What is in
-// strings does not matter, as hosts differ in the escapes they accept.
+// be a type with the rules of Bazel. text is the source of a [Span]. Escapes
+// in strings do not matter, as hosts differ in those they accept.
 func CheckType(text []byte) error {
 	tokens, _ := lexer.Lex(text)
 	plain := bytes.Clone(text)
 	for _, token := range tokens {
 		if token.Kind == cst.KindString || token.Kind == cst.KindBytes {
-			blank := plain[token.Span.Start:token.Span.End]
-			for i := range blank {
-				blank[i] = ' '
+			str := plain[token.Span.Start:token.Span.End]
+			for i := 0; i+1 < len(str); i++ {
+				if str[i] == '\\' {
+					str[i], str[i+1] = ' ', ' '
+				}
 			}
-			blank[0], blank[len(blank)-1] = '"', '"'
 		}
 	}
 	name := ""

@@ -20,7 +20,10 @@ go_library(
 
 go_test(
     name = "annotation_test",
-    srcs = ["annotation_test.go"],
+    srcs = [
+        "annotation_test.go",
+        "checktype_test.go",
+    ],
     deps = [
         ":annotation",
         "//internal/starlark/annotation/annotationtest",
