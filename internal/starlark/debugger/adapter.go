@@ -1134,10 +1134,20 @@ func (a *Adapter) predeclared() starlark.StringDict {
 	return pre
 }
 
+// fileOptions returns the language options for files. In test mode they are those of
+// skytest, so that a test does not pass here and fail there.
 func (a *Adapter) fileOptions() *syntax.FileOptions {
 	a.mu.Lock()
-	recursion := a.launch.Recursion
+	recursion, test := a.launch.Recursion, a.launch.Mode == "test"
 	a.mu.Unlock()
+	if test {
+		options := *syntax.LegacyFileOptions()
+		options.Recursion = options.Recursion || recursion
+		// Loaded names can be inspected in all frames. removeLoaded removes them from
+		// what the file defines.
+		options.LoadBindsGlobally = true
+		return &options
+	}
 	return &syntax.FileOptions{
 		Set:               true,
 		While:             true,
