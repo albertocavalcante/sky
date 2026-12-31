@@ -94,6 +94,56 @@ func TestFormatRefusesUnknownTypeSyntax(t *testing.T) {
 	}
 }
 
+// Bazel accepts any expression as a type, but it must be one of Starlark. The
+// buildtools parser also reads numbers such as 01, which the printer would turn
+// into 0o1, so that a file that no Starlark can read would become a valid one.
+func TestFormatRefusesTypesThatAreNotStarlark(t *testing.T) {
+	for _, src := range []string{
+		"def A(A0:01):00",
+		"def f() -> 01:\n    pass\n",
+		"x: 01 = 1\n",
+		"x: (01) = 1\n",
+		"x: list[01] = []\n",
+		"x: [str, 01] = 1\n",
+		"x: {01} = 1\n",
+		"x: 08 = 1\n",
+		"x: 0x = 1\n",
+		"x: 1__0 = 1\n",
+		"x: 1a\n",
+	} {
+		for _, kind := range []filekind.Kind{filekind.KindBzl, filekind.KindBzlBuck, filekind.KindStarlark} {
+			out, err := formatter.Buildtools.Format([]byte(src), "f.bzl", kind)
+			if err == nil || out != nil {
+				t.Errorf("%v: Format(%q) = %q, %v; want a syntax error", kind, src, out, err)
+			}
+		}
+	}
+}
+
+// Strings can have escapes that go.starlark.net does not know.
+func TestFormatTypesWithStrings(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		// Bazel accepts this escape, and Buck2 the next ones.
+		{`x: [..., None] = 1`, `x: [..., None] = 1`},
+		{`x: ["\"", None] = 1`, `x: ["\"", None] = 1`},
+		{`x: "\303\251" = 1`, `x: "\303\251" = 1`},
+		{`x: "\x80" = 1`, `x: "\x80" = 1`},
+		{`x: "a\d" = 1`, `x: "a\\d" = 1`},
+		{`x: 'a\d' = 1`, `x: "a\\d" = 1`},
+		{`x: r"a\d" = 1`, `x: r"a\d" = 1`},
+		{"x: \"\"\"a\\d\nb\"\"\" = 1", "x: \"\"\"a\\\\d\nb\"\"\" = 1"},
+		{"x: [\n    \"a\\d\",\n    None,\n] = 1", "x: [\n    \"a\\\\d\",\n    None,\n] = 1"},
+		{`x: ["\d", None] = 1`, `x: ["\\d", None] = 1`},
+	} {
+		for _, kind := range []filekind.Kind{filekind.KindBzl, filekind.KindBzlBuck, filekind.KindStarlark} {
+			out, err := formatter.Buildtools.Format([]byte(tc.src+"\n"), "f.bzl", kind)
+			if err != nil || string(out) != tc.want+"\n" {
+				t.Errorf("%v: Format(%q) = %q, %v; want %q", kind, tc.src, out, err, tc.want+"\n")
+			}
+		}
+	}
+}
+
 // Bazel accepts any expression as a type.
 func TestFormatExpressionsAsTypes(t *testing.T) {
 	const src = "def f(x:\"a:b\",y:g( 1 )=2)->[a  for a in b]:\n    z:not  a=cast( list[int],x )\n    return z\n"

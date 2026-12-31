@@ -248,6 +248,10 @@ func maskTypes(path string, src []byte) ([]byte, map[int]build.Expr) {
 
 // parseType parses a type as an expression, or returns nil if it is none.
 func parseType(path string, src []byte, span annotation.Span) build.Expr {
+	// buildtools alone also reads numbers such as 01, which are not Starlark.
+	if annotation.CheckType(src[span.Start:span.End]) != nil {
+		return nil
+	}
 	// The parentheses allow a type with line breaks.
 	f, err := parseDefault(path, []byte("("+string(src[span.Start:span.End])+"\n)"))
 	if err != nil || len(f.Stmt) != 1 {
