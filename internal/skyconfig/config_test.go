@@ -129,48 +129,6 @@ timeout = "not-a-duration"
 	}
 }
 
-func TestConfigMerge(t *testing.T) {
-	base := DefaultConfig()
-	base.Test.Timeout = Duration{Duration: 30 * time.Second}
-	base.Test.Parallel = "auto"
-	base.Test.Repos = map[string]string{"a": "old", "b": "kept"}
-
-	other := &Config{
-		Test: TestConfig{
-			Repos:    map[string]string{"a": "new"},
-			Timeout:  Duration{Duration: 60 * time.Second},
-			Prelude:  []string{"helpers.star"},
-			Coverage: CoverageConfig{Repos: []string{"dep"}},
-			Stubs:    []string{"host.star"},
-			FailFast: true,
-		},
-	}
-
-	base.Merge(other)
-
-	if r := base.Test.Repos; len(r) != 2 || r["a"] != "new" || r["b"] != "kept" {
-		t.Errorf("repos = %v", r)
-	}
-	if base.Test.Timeout.Duration != 60*time.Second {
-		t.Errorf("timeout = %v, want 60s", base.Test.Timeout.Duration)
-	}
-	if base.Test.Parallel != "auto" {
-		t.Errorf("parallel = %q, want %q (should keep original)", base.Test.Parallel, "auto")
-	}
-	if len(base.Test.Coverage.Repos) != 1 || base.Test.Coverage.Repos[0] != "dep" {
-		t.Errorf("coverage repos = %v, want [dep]", base.Test.Coverage.Repos)
-	}
-	if len(base.Test.Stubs) != 1 || base.Test.Stubs[0] != "host.star" {
-		t.Errorf("stubs = %v, want [host.star]", base.Test.Stubs)
-	}
-	if len(base.Test.Prelude) != 1 || base.Test.Prelude[0] != "helpers.star" {
-		t.Errorf("prelude = %v, want [helpers.star]", base.Test.Prelude)
-	}
-	if !base.Test.FailFast {
-		t.Error("fail_fast = false, want true")
-	}
-}
-
 func TestDuration(t *testing.T) {
 	tests := []struct {
 		input   string
@@ -195,23 +153,6 @@ func TestDuration(t *testing.T) {
 				t.Errorf("UnmarshalText(%q) = %v, want %v", tt.input, d.Duration, tt.want)
 			}
 		})
-	}
-}
-
-func TestMerge_ExplicitZeroTimeout(t *testing.T) {
-	base := DefaultConfig()
-	other := &Config{}
-	if err := other.Test.Timeout.UnmarshalText([]byte("0s")); err != nil {
-		t.Fatal(err)
-	}
-	base.Merge(other)
-	if base.Test.Timeout.Duration != 0 || !base.Test.Timeout.Set {
-		t.Errorf("explicit 0s timeout lost in merge: %+v", base.Test.Timeout)
-	}
-	base = DefaultConfig()
-	base.Merge(&Config{})
-	if base.Test.Timeout.Duration != 30*time.Second {
-		t.Errorf("unset timeout should keep default, got %v", base.Test.Timeout)
 	}
 }
 
@@ -240,6 +181,12 @@ func TestDurationExplicitZeroRoundTrips(t *testing.T) {
 	}
 	if unset.Set {
 		t.Errorf("unset duration became set (text %q)", text)
+	}
+}
+
+func TestDefaultTestTimeout(t *testing.T) {
+	if got := DefaultConfig().Test.Timeout.Duration; got != 30*time.Second {
+		t.Errorf("default test timeout = %v, want 30s", got)
 	}
 }
 

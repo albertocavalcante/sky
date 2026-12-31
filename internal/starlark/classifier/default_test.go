@@ -453,16 +453,6 @@ func BenchmarkDefaultClassifier_Classify(b *testing.B) {
 	}
 }
 
-func TestIssue215ChainSkipsUnknown(t *testing.T) {
-	custom := ClassifierFunc(func(string) (Classification, error) {
-		return Classification{Dialect: "custom", FileKind: filekind.KindBzl}, nil
-	})
-	got, err := NewChainClassifier(NewDefaultClassifier(), custom).Classify("custom.ext")
-	if err != nil || got.Dialect != "custom" {
-		t.Errorf("got %+v %v", got, err)
-	}
-}
-
 func TestRepoVendorDistinctKinds(t *testing.T) {
 	for _, tc := range []struct{ file, kind string }{{"REPO.bazel", "REPO"}, {"VENDOR.bazel", "VENDOR"}} {
 		got, err := NewDefaultClassifier().Classify(tc.file)

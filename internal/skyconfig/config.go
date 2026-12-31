@@ -21,7 +21,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 )
@@ -363,83 +362,4 @@ func MergeTestFiles(configPath string, configured, explicit []string) []string {
 		result = append(result, path)
 	}
 	return append(result, explicit...)
-}
-
-// Merge merges the other config into this one.
-// Non-zero values from other override values in c.
-func (c *Config) Merge(other *Config) {
-	if other == nil {
-		return
-	}
-
-	// Merge test config
-	if other.Test.Timeout.Duration != 0 || other.Test.Timeout.Set {
-		c.Test.Timeout = other.Test.Timeout
-	}
-	if other.Test.Parallel != "" {
-		c.Test.Parallel = other.Test.Parallel
-	}
-	if len(other.Test.Prelude) > 0 {
-		c.Test.Prelude = append(c.Test.Prelude, other.Test.Prelude...)
-	}
-	if len(other.Test.Stubs) > 0 {
-		c.Test.Stubs = append(c.Test.Stubs, other.Test.Stubs...)
-	}
-	for name, dir := range other.Test.Repos {
-		if c.Test.Repos == nil {
-			c.Test.Repos = make(map[string]string)
-		}
-		c.Test.Repos[name] = dir
-	}
-	if other.Test.Prefix != "" {
-		c.Test.Prefix = other.Test.Prefix
-	}
-	if other.Test.FailFast {
-		c.Test.FailFast = true
-	}
-	if other.Test.Verbose {
-		c.Test.Verbose = true
-	}
-
-	// Merge coverage config
-	if other.Test.Coverage.Enabled {
-		c.Test.Coverage.Enabled = true
-	}
-	if other.Test.Coverage.FailUnder != 0 {
-		c.Test.Coverage.FailUnder = other.Test.Coverage.FailUnder
-	}
-	if other.Test.Coverage.Output != "" {
-		c.Test.Coverage.Output = other.Test.Coverage.Output
-	}
-	if len(other.Test.Coverage.Repos) > 0 {
-		c.Test.Coverage.Repos = append(c.Test.Coverage.Repos, other.Test.Coverage.Repos...)
-	}
-
-	// Merge lint config
-	if len(other.Lint.Enable) > 0 {
-		c.Lint.Enable = append(c.Lint.Enable, other.Lint.Enable...)
-	}
-	if len(other.Lint.Disable) > 0 {
-		c.Lint.Disable = append(c.Lint.Disable, other.Lint.Disable...)
-	}
-	if other.Lint.WarningsAsErrors {
-		c.Lint.WarningsAsErrors = true
-	}
-	for name, rule := range other.Lint.Rules {
-		if c.Lint.Rules == nil {
-			c.Lint.Rules = make(map[string]LintRule)
-		}
-		c.Lint.Rules[name] = rule
-	}
-	c.Lint.Bans = append(c.Lint.Bans, other.Lint.Bans...)
-	c.Lint.Requirements = append(c.Lint.Requirements, other.Lint.Requirements...)
-	c.Lint.Checks = append(c.Lint.Checks, other.Lint.Checks...)
-
-	// Merge dialect config. The first matching rule wins, so those of other
-	// go before.
-	if other.Dialect.Default != "" {
-		c.Dialect.Default = other.Dialect.Default
-	}
-	c.Dialect.Definitions = slices.Concat(other.Dialect.Definitions, c.Dialect.Definitions)
-	c.Dialect.Rules = slices.Concat(other.Dialect.Rules, c.Dialect.Rules)
 }

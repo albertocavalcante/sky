@@ -44,8 +44,9 @@ require (
 	golang.org/x/tools/go/packages/packagestest v0.1.1-deprecated // indirect
 )
 
-// The fork adds the statement markers and the OnExec hook that skytest needs
-// for coverage. Remove this once upstream has an equivalent.
+// The fork adds statement markers and execution/function hooks for skytest
+// coverage and skydap debugging, DebugFrame.Local cell unwrapping, and
+// TypesParseOnly syntax support used by skyls. Remove once upstream covers them.
 replace go.starlark.net => github.com/albertocavalcante/starlark-go-x v0.0.0-20261228092018-efacc2fe1f17
 
 // The fork takes linear time on long expression and elif chains. Remove this
