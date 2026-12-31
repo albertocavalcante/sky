@@ -460,11 +460,26 @@ func isDeferredCallbackCall(n syntax.Node) bool {
 	return ok && deferredCallbackBuiltins[fn.Name] && isBuiltinBinding(fn)
 }
 
+// mayRunArguments reports whether call may run a function that it gets as an
+// argument right away. Built-in functions don't, except those with a key.
+func mayRunArguments(call *syntax.CallExpr) bool {
+	fn := unparen(call.Fn)
+	for dot, ok := fn.(*syntax.DotExpr); ok; dot, ok = fn.(*syntax.DotExpr) {
+		fn = unparen(dot.X)
+	}
+	id, ok := fn.(*syntax.Ident)
+	if !ok || !isBuiltinBinding(id) {
+		return true
+	}
+	return id.Name == "sorted" || id.Name == "min" || id.Name == "max"
+}
+
 // findInitReachableDefs builds an intra-file call/reference graph over
 // top-level defs and returns the set of def bindings reachable from top-level
 // statements (including default parameter expressions). Bare function
 // references passed to deferred Bazel callback constructors such as
-// rule(implementation = _impl) do not mark the callback as init-reachable.
+// rule(implementation = _impl) do not mark the callback as init-reachable,
+// unless they are passed to another call inside it that may run them.
 func findInitReachableDefs(f *syntax.File, defByBinding map[*syntax.Ident][]*syntax.DefStmt) map[*syntax.Ident]bool {
 	// Build adjacency edges: caller binding -> called/referenced top-level def bindings.
 	edges := make(map[*syntax.Ident][]*syntax.Ident, len(defByBinding))
@@ -485,6 +500,17 @@ func findInitReachableDefs(f *syntax.File, defByBinding map[*syntax.Ident][]*syn
 					for _, arg := range n.Args {
 						syntax.Walk(arg, func(child syntax.Node) bool {
 							return walkBody(child, true)
+						})
+					}
+					return false
+				}
+				if inDeferred && mayRunArguments(n) {
+					syntax.Walk(n.Fn, func(child syntax.Node) bool {
+						return walkBody(child, true)
+					})
+					for _, arg := range n.Args {
+						syntax.Walk(arg, func(child syntax.Node) bool {
+							return walkBody(child, false)
 						})
 					}
 					return false
@@ -537,6 +563,17 @@ func findInitReachableDefs(f *syntax.File, defByBinding map[*syntax.Ident][]*syn
 				for _, arg := range n.Args {
 					syntax.Walk(arg, func(child syntax.Node) bool {
 						return walkRoots(child, true)
+					})
+				}
+				return false
+			}
+			if inDeferred && mayRunArguments(n) {
+				syntax.Walk(n.Fn, func(child syntax.Node) bool {
+					return walkRoots(child, true)
+				})
+				for _, arg := range n.Args {
+					syntax.Walk(arg, func(child syntax.Node) bool {
+						return walkRoots(child, false)
 					})
 				}
 				return false

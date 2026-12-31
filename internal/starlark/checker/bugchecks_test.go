@@ -651,6 +651,27 @@ my_rule = rule(implementation = _impl)
 			wantSub: `cannot mutate frozen module-level list "_SEEN" via .append()`,
 		},
 		{
+			name: "callbacks next to a helper call are post-freeze",
+			opts: bazelOpts,
+			src: `_SEEN = []
+
+def _attrs(extra):
+    return dict(extra)
+
+def _default(name):
+    _SEEN.append(name)
+
+def _impl(ctx):
+    pass
+
+my_rule = rule(
+    implementation = _impl,
+    attrs = {"a": attr.label(default = _default)} | _attrs({}),
+)
+`,
+			wantSub: `cannot mutate frozen module-level list "_SEEN" via .append()`,
+		},
+		{
 			name: "helper called only by another post-freeze def",
 			opts: DefaultOptions(),
 			src: `_ITEMS = []
@@ -679,6 +700,7 @@ def public_api(x):
 }
 
 func TestFrozenGlobalMutation_Negative(t *testing.T) {
+	bazelOpts := OptionsFor(predeclared.Provider{}, "bazel", filekind.KindBzl)
 	bazelBuildOpts := OptionsFor(predeclared.Provider{}, "bazel", filekind.KindBUILD)
 	buck2Opts := OptionsFor(predeclared.Provider{}, "buck2", filekind.KindBzlBuck)
 
@@ -853,6 +875,82 @@ def mutate():
     G.append(1)
 
 run(mutate)
+`,
+		},
+		{
+			name:     "function passed to a helper inside rule()",
+			opts:     bazelOpts,
+			filename: "test.bzl",
+			src: `G = []
+
+def _note(name):
+    G.append(name)
+    return name
+
+def _build(on_attr, names):
+    return {on_attr(n): attr.string() for n in names}
+
+r = rule(implementation = lambda ctx: [], attrs = _build(_note, ["a"]))
+`,
+		},
+		{
+			name:     "function passed to a loaded helper inside rule()",
+			opts:     bazelOpts,
+			filename: "test.bzl",
+			src: `load("//:build.bzl", "build")
+
+G = []
+
+def _note(name):
+    G.append(name)
+    return name
+
+r = rule(implementation = lambda ctx: [], attrs = build(_note, ["a"]))
+`,
+		},
+		{
+			name:     "key function inside rule()",
+			opts:     bazelOpts,
+			filename: "test.bzl",
+			src: `G = []
+
+def _note(name):
+    G.append(name)
+    return name
+
+r = rule(implementation = lambda ctx: [], attrs = {n: attr.string() for n in sorted(["b", "a"], key = _note)})
+`,
+		},
+		{
+			name:     "function passed to a helper inside rule() in a function",
+			opts:     bazelOpts,
+			filename: "test.bzl",
+			src: `G = []
+
+def _note(name):
+    G.append(name)
+    return name
+
+def _build(on_attr):
+    return {on_attr("a"): attr.string()}
+
+def _make():
+    return rule(implementation = lambda ctx: [], attrs = _build(_note))
+
+r = _make()
+`,
+		},
+		{
+			name:     "function called to get the helper inside rule()",
+			opts:     bazelOpts,
+			filename: "test.bzl",
+			src: `G = []
+
+def _pick():
+    G.append("pick")
+    return dict
+
+r = rule(implementation = lambda ctx: [], attrs = _pick()(a = attr.string()))
 `,
 		},
 		{

@@ -92,6 +92,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skycheck** reports a load of a private name such as `_f` once, not twice.
 - **`skycheck` and `skyls`** accept repeated labels in `exports_files`. For a loaded
   name, which can be a macro that accepts them, they report a warning, not an error.
+- **`skycheck` and `skyls`** no longer report a false `frozen-global-mutation` for a
+  function that a helper runs inside `rule()` or a similar call.
 - **`skycheck` and `skyls`** no longer warn that an extension file loads a dev
   dependency if `MODULE.bazel` uses the extension only as a dev dependency.
 - **skyls** completes the variables and nested functions of the function you are
