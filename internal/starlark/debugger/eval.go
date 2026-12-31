@@ -281,6 +281,11 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 	if testPrefix == "" {
 		testPrefix = "test_"
 	}
+	testMeta, err := tester.ExtractTestMeta(globals)
+	if err != nil {
+		_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL: %v\n", err))
+		return 1
+	}
 	var names []string
 	if testName != "" {
 		if !strings.HasPrefix(testName, testPrefix) {
@@ -317,9 +322,20 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 
 	passed := 0
 	failed := 0
+	skipped := 0
 	for _, name := range names {
 		if a.isTerminated() {
 			return 1
+		}
+		meta := testMeta[name]
+		if meta.Skip {
+			if testName == "" {
+				skipped++
+				_ = sess.SendOutput("stdout", fmt.Sprintf("SKIP %s\n", withReason(name, meta.SkipReason)))
+				continue
+			}
+			// The user asked for this test, so run it.
+			_ = sess.SendOutput("stdout", fmt.Sprintf("skytest skips %s\n", withReason(name, meta.SkipReason)))
 		}
 		fn := globals[name].(*starlark.Function)
 		if reqParams := requiredParamCount(fn); reqParams > 0 {
@@ -331,7 +347,13 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 		if a.isTerminated() {
 			return 1
 		}
-		if len(failures) > 0 {
+		if meta.XFail && len(failures) == 0 {
+			failed++
+			_ = sess.SendOutput("stderr", fmt.Sprintf("XPASS %s\n", withReason(name, meta.XFailReason)))
+		} else if meta.XFail && len(failures) == 1 && failures[0].phase == "test" && !tester.IsStubMisuse(failures[0].err) {
+			passed++
+			_ = sess.SendOutput("stdout", fmt.Sprintf("XFAIL %s\n", withReason(name, meta.XFailReason)))
+		} else if len(failures) > 0 {
 			failed++
 			for _, f := range failures {
 				prefix := fmt.Sprintf("FAIL %s", name)
@@ -351,12 +373,24 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 		}
 	}
 	if len(names) > 1 {
-		_ = sess.SendOutput("stdout", fmt.Sprintf("%d passed, %d failed\n", passed, failed))
+		summary := fmt.Sprintf("%d passed, %d failed", passed, failed)
+		if skipped > 0 {
+			summary += fmt.Sprintf(", %d skipped", skipped)
+		}
+		_ = sess.SendOutput("stdout", summary+"\n")
 	}
 	if failed > 0 {
 		return 1
 	}
 	return 0
+}
+
+// withReason adds the reason of a skip or xfail mark, if it has one.
+func withReason(name, reason string) string {
+	if reason == "" {
+		return name
+	}
+	return name + ": " + reason
 }
 
 func requiredParamCount(fn *starlark.Function) int {

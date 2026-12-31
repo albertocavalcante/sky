@@ -69,6 +69,13 @@ func (l *StubLog) Take(err error) error {
 	return errors.Join(misuse, err)
 }
 
+// IsStubMisuse reports whether err includes the use of a placeholder, which is never the
+// failure that an xfail mark expects.
+func IsStubMisuse(err error) bool {
+	misuse := (*stubMisuse)(nil)
+	return errors.As(err, &misuse)
+}
+
 // hostValue stands for a host value of which only the type is known. A module
 // also has members.
 type hostValue struct {

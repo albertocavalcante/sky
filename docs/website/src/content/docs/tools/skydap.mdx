@@ -83,6 +83,10 @@ the tests run. A file cannot use `while`, have `for` or `if` at the top level, o
 global twice. Loaded functions are not tests of the file. `recursion: true` still allows
 recursion, and `math`, `time` and `breakpoint` exist only in the debugger.
 
+For tests without required parameters, the `skip` and `xfail` marks in
+[`__test_meta__`](/sky/tools/skytest/#test-metadata) work as in `skytest`. A skipped test
+still runs if `testName` names it.
+
 ### Tests with host stubs
 
 If a test passes with `skytest -stubs bazel_stubs.star .` but the debugger

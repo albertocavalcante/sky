@@ -764,6 +764,73 @@ func TestDebugTestModeMatchesSkytest(t *testing.T) {
 	}
 }
 
+// The skip and xfail marks must give the same result as in skytest.
+func TestDebugTestModeHonoursTestMeta(t *testing.T) {
+	const skip = "__test_meta__ = {'test_a': {'skip': 'later'}}\ndef test_a():\n    fail('ran')\n"
+	const xfail = "__test_meta__ = {'test_a': {'xfail': 'bug 1'}}\n"
+	for _, tc := range []struct {
+		name string
+		src  string
+		only string // testName
+		exit int
+		want string // all output, or how it starts if the exit code is 1
+	}{
+		{"skip", skip + "def test_b():\n    pass\n", "", 0, "SKIP test_a: later\nPASS test_b\n1 passed, 0 failed, 1 skipped\n"},
+		{"skip with a fixture", "__test_meta__ = {'test_a': {'skip': True}}\ndef test_a(x):\n    pass\n", "", 0, "SKIP test_a\n"},
+		{"skipped test by name", skip, "test_a", 1, "skytest skips test_a: later\nFAIL test_a:"},
+		{"xfail", xfail + "def test_a():\n    fail('known')\n", "", 0, "XFAIL test_a: bug 1\n"},
+		{"xfail by name", xfail + "def test_a():\n    fail('known')\n", "test_a", 0, "XFAIL test_a: bug 1\n"},
+		{"xfail that passes", xfail + "def test_a():\n    pass\n", "", 1, "XPASS test_a: bug 1\n"},
+		{"xfail with a failing setup", xfail + "def setup():\n    fail('s')\ndef test_a():\n    fail('known')\n", "", 1, "FAIL test_a (setup):"},
+		{"xfail with a failing teardown", xfail + "def teardown():\n    fail('t')\ndef test_a():\n    fail('known')\n", "", 1, "FAIL test_a:"},
+		{"unknown test", "__test_meta__ = {'test_x': {'skip': True}}\ndef test_a():\n    pass\n", "", 1, "FAIL: __test_meta__: unknown test"},
+		{"markers only", "__test_meta__ = {'test_a': {'markers': ['slow']}}\ndef test_a():\n    pass\n", "", 0, "PASS test_a\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prog := writeStarFile(t, t.TempDir(), "a_test.star", tc.src)
+			if tc.only == "" {
+				result, err := tester.New(tester.DefaultOptions()).RunFile(prog, []byte(tc.src))
+				if failed := err != nil || result.HasFailures(); failed != (tc.exit != 0) {
+					t.Errorf("skytest failed = %v (%v), want exit %d", failed, err, tc.exit)
+				}
+			}
+
+			c := daptest.StartPipe(t, debugger.NewAdapter())
+			c.Initialize(t)
+			c.ExpectInitialized(t)
+			c.Launch(t, map[string]any{"program": prog, "mode": "test", "testName": tc.only})
+			c.ConfigurationDone(t)
+			exit, events := c.DrainUntilTerminated(t)
+			var output strings.Builder
+			for _, o := range events {
+				output.WriteString(o.Output)
+			}
+			got := output.String()
+			if exit != tc.exit || !strings.HasPrefix(got, tc.want) || (exit == 0 && got != tc.want) {
+				t.Errorf("exit %d, output %q; want exit %d, %q", exit, got, tc.exit, tc.want)
+			}
+			c.Disconnect(t, false)
+		})
+	}
+}
+
+// Using a placeholder is an error of the test setup, so an xfail mark does not expect it.
+func TestDebugTestModeXFailDoesNotCoverStubs(t *testing.T) {
+	dir := t.TempDir()
+	stubs := writeStarFile(t, dir, "host.star", "unavailable = stub.value('rule', type = 'host')\n")
+	prog := writeStarFile(t, dir, "a_test.star", "__test_meta__ = {'test_a': {'xfail': True}}\ndef test_a():\n    unavailable()\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "mode": "test", "stubs": []string{stubs}})
+	c.ConfigurationDone(t)
+	exit, events := c.DrainUntilTerminated(t)
+	if exit != 1 || len(events) == 0 || !strings.HasPrefix(events[0].Output, "FAIL test_a:") {
+		t.Errorf("exit %d, output %+v; want exit 1 with FAIL test_a", exit, events)
+	}
+	c.Disconnect(t, false)
+}
+
 // Loaded names stay visible in the debugger, and a test can still use recursion if the
 // launch request allows it.
 func TestDebugTestModeInspectsLoadedNames(t *testing.T) {
