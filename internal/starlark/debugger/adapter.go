@@ -762,7 +762,7 @@ func (a *Adapter) Scopes(_ context.Context, _ *server.Session, req *dap.ScopesRe
 			})
 		}
 
-		addScope("Locals", fr.NumLocals(), false)
+		addScope("Locals", len(a.localsInScope(fr, p.position(actualIdx))), false)
 		if starFn.NumFreeVars() > 0 {
 			addScope("Free Vars", starFn.NumFreeVars(), false)
 		}

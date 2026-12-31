@@ -171,7 +171,7 @@ func (a *Adapter) runProgram() {
 
 	if len(launch.Stubs) > 0 {
 		pre := a.predeclared()
-		log, err := tester.LoadStubs(ctx, launch.Stubs, pre)
+		log, err := tester.LoadStubs(ctx, launch.Stubs, pre, a.recordStubScopes)
 		if err != nil || a.isTerminated() {
 			if err != nil && !a.isTerminated() {
 				_ = sess.SendOutput("stderr", err.Error()+"\n")

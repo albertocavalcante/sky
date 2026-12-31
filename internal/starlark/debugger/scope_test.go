@@ -84,6 +84,11 @@ def f(x):
     return g()
 f("param")
 `, "g", `"param"`},
+		{"breakpoint() in the body", `
+def f(x):
+    return [breakpoint() for x in [1]] # stop
+f("param")
+`, "f", "1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,7 +98,9 @@ f("param")
 			c.Initialize(t)
 			c.ExpectInitialized(t)
 			c.Launch(t, map[string]any{"program": prog})
-			c.SetBreakpoints(t, prog, dap.SourceBreakpoint{Line: line})
+			if !strings.Contains(tt.src, "breakpoint()") {
+				c.SetBreakpoints(t, prog, dap.SourceBreakpoint{Line: line})
+			}
 			c.ConfigurationDone(t)
 			stopped, _ := c.DrainUntilStopped(t)
 
@@ -109,7 +116,11 @@ f("param")
 					if scope.Name != "Locals" {
 						continue
 					}
-					for _, v := range c.Variables(t, scope.VariablesReference, 0, 0).Body.Variables {
+					vars := c.Variables(t, scope.VariablesReference, 0, 0).Body.Variables
+					if scope.NamedVariables < len(vars) {
+						t.Errorf("the Locals scope announces %d variables and has %d", scope.NamedVariables, len(vars))
+					}
+					for _, v := range vars {
 						if v.Name == "x" {
 							listed = append(listed, v.Value)
 						}
@@ -151,4 +162,36 @@ f("param")
 	if text := fmt.Sprint(output); !strings.Contains(text, "x is param") {
 		t.Errorf("output = %s, want x is param", text)
 	}
+}
+
+// Package tester compiles stub files, not the debugger.
+func TestEvaluateInAStubUsesTheVariableInScope(t *testing.T) {
+	dir := t.TempDir()
+	// The debugger must not trip over a byte order mark either.
+	stubs := writeStarFile(t, dir, "host.star", "\ufeffdef apply(f, x):\n    return [f(x) for x in [1]]\n")
+	prog := writeStarFile(t, dir, "a_test.star", `
+def stop(v):
+    return v
+def test_a():
+    apply(stop, "param")
+`)
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "mode": "test", "stubs": []string{stubs}})
+	c.SetBreakpoints(t, prog, dap.SourceBreakpoint{Line: 3})
+	c.ConfigurationDone(t)
+	var stopped *dap.StoppedEvent
+	for stopped == nil { // skip the event for the breakpoint, which is verified late
+		stopped, _ = c.ReadMessage(t).(*dap.StoppedEvent)
+	}
+	for _, frame := range c.StackTrace(t, stopped.Body.ThreadId).Body.StackFrames {
+		if frame.Name == "apply" {
+			if got := c.Evaluate(t, "x", frame.Id, "repl").Body.Result; got != "1" {
+				t.Errorf("x = %s, want 1", got)
+			}
+			return
+		}
+	}
+	t.Fatal("no frame apply")
 }

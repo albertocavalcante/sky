@@ -275,11 +275,12 @@ type Runner struct {
 	load      func(*starlark.Thread, string) (starlark.StringDict, error)
 
 	names     *reportpath.Names
-	stubNames []string          // names of the stub files
-	testFile  string            // path of the current run
-	importer  string            // path of the file whose top level runs; only that can load
-	covered   map[string]string // name in the coverage report by name in positions, of files that count
-	counts    map[string][]int  // runs of each line, by name in the coverage report
+	stubNames []string                      // names of the stub files
+	onSource  func(name string, src []byte) // if set, gets each file before it runs
+	testFile  string                        // path of the current run
+	importer  string                        // path of the file whose top level runs; only that can load
+	covered   map[string]string             // name in the coverage report by name in positions, of files that count
+	counts    map[string][]int              // runs of each line, by name in the coverage report
 }
 
 // New creates a new test runner.
@@ -376,10 +377,12 @@ func (r *Runner) setStubNames() {
 
 // LoadStubs adds frozen host definitions to a caller-owned environment. Discard
 // the environment on error. Check the returned log after each module and test.
-// As with Runner, all access belongs to one execution goroutine.
-func LoadStubs(ctx context.Context, paths []string, predeclared starlark.StringDict) (*StubLog, error) {
+// As with Runner, all access belongs to one execution goroutine. onSource gets the
+// source of each file and its name in positions, before the file runs.
+func LoadStubs(ctx context.Context, paths []string, predeclared starlark.StringDict, onSource func(name string, src []byte)) (*StubLog, error) {
 	r := New(Options{Stubs: paths})
 	r.ctx = ctx
+	r.onSource = onSource
 	r.names = reportpath.New()
 	r.setStubNames()
 	if err := r.loadStubs(predeclared); err != nil {

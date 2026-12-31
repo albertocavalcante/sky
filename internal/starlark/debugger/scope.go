@@ -57,6 +57,18 @@ func compScopes(file *syntax.File) map[lineCol]compScope {
 	return scopes
 }
 
+// recordStubScopes keeps the scopes of a stub file, which package tester compiles.
+func (a *Adapter) recordStubScopes(name string, src []byte) {
+	file, err := syntax.LegacyFileOptions().Parse(name, src, 0)
+	if err != nil {
+		return // the tester reports it
+	}
+	scopes := compScopes(file)
+	a.mu.Lock()
+	a.compScopes[name] = scopes
+	a.mu.Unlock()
+}
+
 type localVar struct {
 	name  string
 	value starlark.Value // nil if not assigned yet
