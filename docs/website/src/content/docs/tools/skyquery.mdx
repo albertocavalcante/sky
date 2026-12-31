@@ -263,7 +263,8 @@ Every result has `type`, `name`, `file` and `line`. A definition can also have
 `function` and `args`. `module` is the text in the file, also where `allloads` shows a label as the
 `name`.
 
-`args` lists the arguments of a call in source order. For `cc_library(name = "app", srcs = ["a.cc", "b.cc"], **kwargs)`:
+`args` lists the arguments of a call in source order, and is `[]` for `f()`. For
+`cc_library(name = "app", srcs = ["a.cc", "b.cc"], **kwargs)`:
 
 ```json
 "args": [
