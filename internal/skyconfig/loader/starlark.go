@@ -13,6 +13,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 	"go.starlark.net/starlark"
 )
 
@@ -63,7 +64,7 @@ func loadStarlarkConfigContext(parent context.Context, path string, timeout time
 	defer close(done)
 
 	// Execute the file with sandboxed predeclared
-	globals, err := starlark.ExecFile(thread, path, data, configPredeclared())
+	globals, err := starlark.ExecFile(thread, path, source.WithoutBOM(data), configPredeclared())
 	if err != nil {
 		return nil, fmt.Errorf("executing config %s: %w", path, err)
 	}

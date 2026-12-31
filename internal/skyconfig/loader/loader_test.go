@@ -687,3 +687,22 @@ func TestStarlarkConfigParentCancellation(t *testing.T) {
 		t.Fatalf("got %v, want cancellation from parent", err)
 	}
 }
+
+// Some editors on Windows save files with a byte order mark.
+func TestLoadConfigWithAByteOrderMark(t *testing.T) {
+	for name, src := range map[string]string{
+		"config.sky": "def configure():\n    return {\"test\": {\"prefix\": \"check_\"}}\n",
+		"sky.toml":   "[test]\nprefix = \"check_\"\n",
+	} {
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, []byte("\ufeff"+src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfig(path)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if cfg.Test.Prefix != "check_" {
+			t.Errorf("%s: prefix = %q, want check_", name, cfg.Test.Prefix)
+		}
+	}
+}
