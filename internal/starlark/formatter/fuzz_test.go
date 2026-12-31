@@ -3,10 +3,13 @@ package formatter_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/albertocavalcante/starlark-cst-go/lexer"
 	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
@@ -37,6 +40,35 @@ import (
 // corpus file name carries the issue number (for example
 // index-tuple-comment-issue-160). Keep the corpus file after the fix as a
 // regression seed (for example lone-single-quote-issue-157).
+
+// compatReads returns nil if buildtools may format src although buildtools alone
+// refuses it. Either src is Starlark, or buildtools reads it once the types and
+// the reserved names are hidden, and each type is an expression. Elsewhere,
+// buildtools is as lenient as it is for any file: it reads 01, for example.
+func compatReads(path string, kind filekind.Kind, src []byte) error {
+	_, starErr := annotation.Parse(&syntax.FileOptions{}, path, src, 0, annotation.Bazel)
+	if starErr == nil {
+		return nil
+	}
+	code := bytes.Clone(src)
+	tokens, _ := lexer.Lex(src)
+	for _, token := range tokens {
+		if token.Text == "cast" || token.Text == "isinstance" {
+			code[token.Span.Start] = '_'
+		}
+	}
+	spans := annotation.Spans(src)
+	for _, span := range slices.Backward(spans) {
+		if err := annotation.CheckType(src[span.Start:span.End]); err != nil {
+			return fmt.Errorf("type %q: %w", src[span.Start:span.End], err)
+		}
+		code = slices.Concat(code[:span.Start], []byte(" _ "), code[span.End:])
+	}
+	if _, err := oracleParse(code, path, kind); err != nil {
+		return fmt.Errorf("%w; starlark: %w", err, starErr)
+	}
+	return nil
+}
 
 // fuzzKind maps a fuzz-provided byte onto one of propertyKinds.
 func fuzzKind(i uint8) filekind.Kind {
@@ -98,17 +130,16 @@ func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
 			// Buildtools uses parsecompat to accept valid Starlark/Bazel syntax
 			// that raw buildtools v10 rejects (such as cast/isinstance as names
 			// and arbitrary expressions in type annotations, e.g. "A:(0)"). Only
-			// treat acceptance as a failure when the independent Starlark parser
-			// with Bazel annotations rejects the input too; otherwise still check
-			// idempotence and that the formatted output parses.
-			if _, starErr := annotation.Parse(&syntax.FileOptions{}, path, data, 0, annotation.Bazel); starErr != nil {
-				t.Fatalf("%s/%s: accepted input the parser rejects (%v; starlark: %v)\ninput: %q\noutput: %q", e.Name(), kind, perr, starErr, data, out)
+			// treat acceptance as a failure when compatReads refuses the input;
+			// otherwise still check idempotence and that the output passes too.
+			if readErr := compatReads(path, kind, data); readErr != nil {
+				t.Fatalf("%s/%s: accepted input the parser rejects (%v; %v)\ninput: %q\noutput: %q", e.Name(), kind, perr, readErr, data, out)
 			}
 			formatted, idemErr := checkIdempotent(t, e, data, kind)
 			if idemErr != nil {
 				t.Fatalf("%s/%s: formatted output failed idempotence (%v)\ninput: %q\noutput: %q", e.Name(), kind, idemErr, data, out)
 			}
-			if _, outErr := annotation.Parse(&syntax.FileOptions{}, path, formatted, 0, annotation.Bazel); outErr != nil {
+			if outErr := compatReads(path, kind, formatted); outErr != nil {
 				t.Fatalf("%s/%s: output does not parse: %v\ninput: %q\noutput: %q", e.Name(), kind, outErr, data, formatted)
 			}
 		}

@@ -123,6 +123,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skycheck` and `skyls`** no longer report a false `provider-unknown-field` error if
   a function returns a dict with providers as keys, or if the dict is a global or
   comes from `load()`.
+- **`skyfmt` and the other tools that read files as `buildifier` does** report a
+  syntax error for a type annotation that is not Starlark, such as `x: 01`. Before,
+  `skyfmt` accepted it and wrote `x: 0o1`.
 
 ## v0.1.0-rc.3 (2026-12-28)
 

@@ -282,6 +282,26 @@ func joinsNumber(c byte) bool {
 		'0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
 }
 
+// CheckType returns an error if the type in text is not an expression that may
+// be a type with the rules of Bazel. text is the source of a [Span]. What is in
+// strings does not matter, as hosts differ in the escapes they accept.
+func CheckType(text []byte) error {
+	tokens, _ := lexer.Lex(text)
+	plain := bytes.Clone(text)
+	for _, token := range tokens {
+		if token.Kind == cst.KindString || token.Kind == cst.KindBytes {
+			blank := plain[token.Span.Start:token.Span.End]
+			for i := range blank {
+				blank[i] = ' '
+			}
+			blank[0], blank[len(blank)-1] = '"', '"'
+		}
+	}
+	name := ""
+	_, err := parseType(&syntax.FileOptions{}, name, plain, annotation{end: len(text), tokens: tokens}, syntax.MakePosition(&name, 1, 1))
+	return err
+}
+
 // parseType parses the type of a, which starts at pos.
 func parseType(opts *syntax.FileOptions, filename string, src []byte, a annotation, pos syntax.Position) (syntax.Expr, error) {
 	// The parentheses allow a type with line breaks.
