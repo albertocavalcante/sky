@@ -19,6 +19,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintrules"
@@ -380,7 +381,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Create driver and run linter
 	driver := newDriver(registry, dialects, loadCache)
-	driver.ExcludeDirectories = parseCommaSeparated(excludeFlag)
+	if driver.ExcludeDirectories, err = filekind.ParseExcludes(excludeFlag); err != nil {
+		cli.Writef(stderr, "skylint: %v\n", err)
+		return exitError
+	}
 	driver.CaptureSources = formatFlag == "sarif" || formatFlag == "rich" || known != nil
 	result, err := driver.Run(ctx, paths)
 	if formatFlag == "sarif" && result != nil && result.Files == 0 {

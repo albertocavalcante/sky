@@ -306,6 +306,14 @@ func TestRun_DirectoryExclusion(t *testing.T) {
 	run(true, "--exclude=vendor", root)
 	run(false, "--exclude=vendor", vendorFile)
 	run(false, "--exclude=vendor", filepath.Join(root, "vendor"))
+	run(true, "--exclude= other, vendor/ ", root)
+	var stdout, stderr bytes.Buffer
+	if code := RunWithIO(context.Background(), []string{"--exclude=third_party/vendor", root}, nil, &stdout, &stderr); code != exitError {
+		t.Errorf("exit %d for a path, want %d", code, exitError)
+	}
+	if want := `--exclude takes directory names, not paths: "third_party/vendor"`; !strings.Contains(stderr.String(), want) {
+		t.Errorf("stderr %q, want %q", stderr.String(), want)
+	}
 }
 
 func TestRun_CompareDirectoryExclusion(t *testing.T) {
