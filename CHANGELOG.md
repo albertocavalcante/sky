@@ -90,6 +90,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **`skydap`** no longer shows the last value of a comprehension variable for a
+  parameter or another variable of the same name. This also affected conditions and
+  logpoints.
 - **`skycheck`** prints errors and warnings at the same position in the same order in each run.
 - **`skylint`, `skycheck` and `skyfmt`** report an error if `--exclude` gets a path such
   as `tools/vendor`, which they ignored silently. `vendor/` now works like `vendor`.

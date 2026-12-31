@@ -113,6 +113,15 @@ type pausedContext struct {
 	frameSkip int
 }
 
+// position returns where frame i is. The frame that stopped can report the end of the
+// statement before, so its position comes from the stop.
+func (p *pausedContext) position(i int) syntax.Position {
+	if i == p.frameSkip && p.pos.IsValid() {
+		return p.pos
+	}
+	return p.thread.DebugFrame(i).Position()
+}
+
 // pauseState isolates one stop's command channel and lifetime signal so
 // overlapping requests from a stale stop fail promptly when execution resumes.
 type pauseState struct {
@@ -160,9 +169,10 @@ type Adapter struct {
 	nextBPID         int
 	breakpoints      map[string]map[int][]*lineBreakpoint // canonical server path -> line -> bps
 	fnBreakpoints    []*functionBreakpoint
-	rawBPs           map[string]rawFileBPs // clientPath -> raw requested BPs for re-resolution after launch
-	stmtLines        map[string][]int      // canonical server path -> sorted executable lines
-	canonCache       sync.Map              // raw path -> canonical path (avoids per-statement EvalSymlinks)
+	rawBPs           map[string]rawFileBPs            // clientPath -> raw requested BPs for re-resolution after launch
+	stmtLines        map[string][]int                 // canonical server path -> sorted executable lines
+	compScopes       map[string]map[lineCol]compScope // canonical server path -> scopes of comprehension variables
+	canonCache       sync.Map                         // raw path -> canonical path (avoids per-statement EvalSymlinks)
 	loadedPaths      []string
 	modules          map[string]*loadedModule
 	lastException    *exceptionState
@@ -190,6 +200,7 @@ func NewAdapter() *Adapter {
 		breakpoints:      make(map[string]map[int][]*lineBreakpoint),
 		rawBPs:           make(map[string]rawFileBPs),
 		stmtLines:        make(map[string][]int),
+		compScopes:       make(map[string]map[lineCol]compScope),
 		modules:          make(map[string]*loadedModule),
 		pendingFnEntries: make(map[int]*starlark.Function),
 		pathMapper:       pathmap.New(),
@@ -330,6 +341,7 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		a.stepping.Store(true)
 	}
 	clear(a.stmtLines)
+	clear(a.compScopes)
 	a.mu.Unlock()
 	_, _ = a.ensureStatementLines(program)
 	if changed := a.refreshBreakpoints(""); len(changed) > 0 {
@@ -698,10 +710,7 @@ func (a *Adapter) StackTrace(_ context.Context, _ *server.Session, req *dap.Stac
 		all := make([]dap.StackFrame, 0, usable)
 		for i := p.frameSkip; i < depth; i++ {
 			fr := p.thread.DebugFrame(i)
-			pos := fr.Position()
-			if i == p.frameSkip && p.pos.IsValid() {
-				pos = p.pos
-			}
+			pos := p.position(i)
 			frameID := i - p.frameSkip
 			all = append(all, dap.StackFrame{
 				Id:     frameID,
@@ -830,7 +839,7 @@ func (a *Adapter) Evaluate(ctx context.Context, _ *server.Session, req *dap.Eval
 			evalErr = fmt.Errorf("invalid frameId %d", req.Arguments.FrameId)
 			return
 		}
-		val, err := a.evalInFrame(p.thread, actualIdx, expr)
+		val, err := a.evalInFrame(p.thread, actualIdx, p.position(actualIdx), expr)
 		if err != nil {
 			evalErr = err
 			return

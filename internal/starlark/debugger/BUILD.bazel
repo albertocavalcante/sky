@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "adapter.go",
         "eval.go",
+        "scope.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/debugger",
     visibility = ["//:__subpackages__"],
@@ -33,6 +34,7 @@ go_test(
         "close_test.go",
         "debugger_test.go",
         "hook_test.go",
+        "scope_test.go",
     ],
     embed = [":debugger"],
     deps = [

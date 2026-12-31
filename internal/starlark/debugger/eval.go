@@ -512,6 +512,7 @@ func (a *Adapter) execInstrumentedSource(thread *starlark.Thread, serverPath str
 		}
 		sort.Ints(lines)
 		a.stmtLines[serverPath] = lines
+		a.compScopes[serverPath] = compScopes(file)
 	}
 	a.mu.Unlock()
 
@@ -676,9 +677,9 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 		a.mu.Unlock()
 
 		for _, bp := range bps {
-			if a.shouldTriggerBreakpoint(thread, bp) {
+			if a.shouldTriggerBreakpoint(thread, pos, bp) {
 				if bp.logMessage != "" {
-					rendered := a.renderLogpoint(thread, bp.logMessage)
+					rendered := a.renderLogpoint(thread, pos, bp.logMessage)
 					if sess != nil {
 						_ = sess.SendOutput("console", rendered+"\n")
 					}
@@ -700,7 +701,7 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 			a.mu.Unlock()
 
 			for _, fbp := range fnBPs {
-				if matchesFunctionBreakpoint(fbp, fn) && a.shouldTriggerFunctionBreakpoint(thread, fbp) {
+				if matchesFunctionBreakpoint(fbp, fn) && a.shouldTriggerFunctionBreakpoint(thread, pos, fbp) {
 					fnBPHit = true
 				}
 			}
@@ -759,8 +760,8 @@ func matchesFunctionBreakpoint(bp *functionBreakpoint, fn *starlark.Function) bo
 	return filepath.Base(fn.Position().Filename()) == bp.fileFilter
 }
 
-func (a *Adapter) evalCondition(thread *starlark.Thread, expr string) (bool, error) {
-	val, err := a.evalInFrame(thread, 0, expr)
+func (a *Adapter) evalCondition(thread *starlark.Thread, pos syntax.Position, expr string) (bool, error) {
+	val, err := a.evalInFrame(thread, 0, pos, expr)
 	if err != nil {
 		return false, err
 	}
@@ -771,9 +772,9 @@ func (a *Adapter) evalCondition(thread *starlark.Thread, expr string) (bool, err
 	return bool(val.Truth()), nil
 }
 
-func (a *Adapter) shouldTriggerFunctionBreakpoint(thread *starlark.Thread, bp *functionBreakpoint) bool {
+func (a *Adapter) shouldTriggerFunctionBreakpoint(thread *starlark.Thread, pos syntax.Position, bp *functionBreakpoint) bool {
 	if bp.condition != "" {
-		match, err := a.evalCondition(thread, bp.condition)
+		match, err := a.evalCondition(thread, pos, bp.condition)
 		if err != nil {
 			a.mu.Lock()
 			sess := a.sess
@@ -797,9 +798,9 @@ func (a *Adapter) shouldTriggerFunctionBreakpoint(thread *starlark.Thread, bp *f
 	return hc.matches(hits)
 }
 
-func (a *Adapter) shouldTriggerBreakpoint(thread *starlark.Thread, bp *lineBreakpoint) bool {
+func (a *Adapter) shouldTriggerBreakpoint(thread *starlark.Thread, pos syntax.Position, bp *lineBreakpoint) bool {
 	if bp.condition != "" {
-		match, err := a.evalCondition(thread, bp.condition)
+		match, err := a.evalCondition(thread, pos, bp.condition)
 		if err != nil {
 			a.mu.Lock()
 			sess := a.sess
@@ -846,7 +847,7 @@ func (h hitCondOp) matches(hits int) bool {
 
 // renderLogpoint interpolates `{expr}` placeholders with quote- and brace-aware
 // scanning (supporting nested dict literals, quoted braces, and `{{`/`}}` escapes).
-func (a *Adapter) renderLogpoint(thread *starlark.Thread, template string) string {
+func (a *Adapter) renderLogpoint(thread *starlark.Thread, pos syntax.Position, template string) string {
 	var out strings.Builder
 	for i := 0; i < len(template); {
 		if template[i] == '{' {
@@ -861,7 +862,7 @@ func (a *Adapter) renderLogpoint(thread *starlark.Thread, template string) strin
 				break
 			}
 			expr := strings.TrimSpace(template[i+1 : end])
-			val, err := a.evalInFrame(thread, 0, expr)
+			val, err := a.evalInFrame(thread, 0, pos, expr)
 			if err != nil {
 				fmt.Fprintf(&out, "<error: %v>", err)
 			} else if s, ok := val.(starlark.String); ok {
@@ -986,7 +987,7 @@ func (a *Adapter) pauseLoopDetail(thread *starlark.Thread, pos syntax.Position, 
 // evalInFrame evaluates expr in the lexical scope of the paused frame at
 // frameIdx using a bounded, cancellable scratch child Thread with OnExec == nil
 // so debugger evaluations never re-trigger breakpoints or consume Thread.Steps.
-func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, expr string) (starlark.Value, error) {
+func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, pos syntax.Position, expr string) (starlark.Value, error) {
 	if frameIdx < 0 || frameIdx >= thread.CallStackDepth() {
 		return nil, fmt.Errorf("frame index %d out of range", frameIdx)
 	}
@@ -1015,13 +1016,12 @@ func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, expr string
 			delete(env, binding.Name)
 		}
 	}
-	for i := range fr.NumLocals() {
-		binding, val := fr.Local(i)
-		if val != nil {
-			env[binding.Name] = val
+	for _, local := range a.localsInScope(fr, pos) {
+		if local.value != nil {
+			env[local.name] = local.value
 		} else {
 			// Uninitialized local must shadow outer globals/predeclared rather than leaking them.
-			delete(env, binding.Name)
+			delete(env, local.name)
 		}
 	}
 
@@ -1117,10 +1117,9 @@ func (a *Adapter) expandScope(p *pausedContext, frameIdx int, scopeName string, 
 
 	switch scopeName {
 	case "Locals":
-		for i := range fr.NumLocals() {
-			b, v := fr.Local(i)
-			if v != nil {
-				entries = append(entries, namedVal{b.Name, v})
+		for _, local := range a.localsInScope(fr, p.position(frameIdx)) {
+			if local.value != nil {
+				entries = append(entries, namedVal{local.name, local.value})
 			}
 		}
 	case "Free Vars":
