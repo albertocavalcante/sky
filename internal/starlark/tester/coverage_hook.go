@@ -19,6 +19,9 @@ func (r *Runner) execModule(thread *starlark.Thread, filename string, src []byte
 	defer func(outer string) { r.importer = outer }(r.importer)
 	r.importer = filename
 	name := r.names.Name(filename)
+	if r.onSource != nil {
+		r.onSource(name, src)
+	}
 	path := r.coveredPath(filename)
 	programs := r.opts.Programs
 	if filename == r.testFile {
