@@ -90,6 +90,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- A **`config.sky`** or `sky.star` that starts with a byte order mark loads. Before, it
+  was an error.
 - **`skydap`** debugs files that start with a byte order mark. Before, they did not start.
 - **`skydap`** no longer mixes up a comprehension variable with a parameter or another
   variable of the same name. After the comprehension it showed the wrong value, and
