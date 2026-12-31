@@ -58,9 +58,9 @@ func verifyNotBindings(src, out []byte, path string) error {
 
 // plainSource replaces what does not matter for operators and what the runtime
 // parser can reject: the values of strings and numbers, such as "\d" in Buck2 and
-// 0644, and the names async and await. It also replaces f-strings and the "/" in
-// parameters, which are extensions of Buck2 and not in the Starlark spec. The
-// other checks compare their text.
+// 0644, and the names async and await. It also replaces f-strings, "..." and the
+// "/" in parameters, which are extensions of Buck2 and not in the Starlark spec.
+// The other checks compare their text.
 //
 // Every token keeps its place, so that an error names the right line.
 func plainSource(src []byte) []byte {
@@ -71,7 +71,7 @@ func plainSource(src []byte) []byte {
 		switch token.Kind {
 		case cstsyntax.KindString, cstsyntax.KindBytes, cstsyntax.KindFString:
 			blankString(text)
-		case cstsyntax.KindInteger, cstsyntax.KindFloat:
+		case cstsyntax.KindInteger, cstsyntax.KindFloat, cstsyntax.KindEllipsis:
 			fill(text, "0")
 		case cstsyntax.KindSlash:
 			// An operator cannot follow a comma.
