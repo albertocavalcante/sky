@@ -358,7 +358,7 @@ BUILD:12:1: error: go_test is missing size. CI schedules tests by size. (acme/te
 |-----|-------|---------|
 | `id` | both | The rule name, as `namespace/name`. Works with `--disable`, `--explain` and suppression comments |
 | `call` | both | The written name of the called function, with `*` wildcards, such as `native.*`. `genrule` does not match `native.genrule`: ban both |
-| `load` | `ban` | The module string of a `load`, compared as written |
+| `load` | `ban` | The module string of a `load`, compared as written. A `*` is an error |
 | `symbols` | `ban` with `load` | Only these names of the module, also when the load renames them |
 | `args` | `require` | Keyword arguments that each matching call must pass |
 | `message` | both | What to do instead. Required for a ban |

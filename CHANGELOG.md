@@ -115,6 +115,8 @@ Sky is a pre-release: commands, flags and output can still change.
   `mock.reset()`.
 - **`skycheck` and `skyls`** check the loads of files with a string such as
   `"\303\251"`, and of files that load them. They skipped these files silently.
+- **`sky.toml` and `config.sky`** with a `*` in the `load` of a `[[lint.ban]]` are an
+  error for every command that reads them. Such a ban matched nothing.
 - **skylint** lints a very long expression or `elif` chain, as generated files
   can have, in time that grows with its length and no longer with the square of
   it.
