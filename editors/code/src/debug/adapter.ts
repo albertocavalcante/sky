@@ -8,6 +8,7 @@ import {
   DEBUG_TYPE,
   extractEvaluatableRange,
   resolveLaunchConfiguration,
+  validateGuardConfiguration,
   type StarlarkDebugConfig,
 } from "./logic";
 
@@ -35,6 +36,7 @@ export function registerDebugger(ctx: ExtensionContext): void {
         throw new vscode.CancellationError();
       }
       const cfg = session.configuration as StarlarkDebugConfig;
+      validateGuardConfiguration(cfg);
       if (typeof cfg.port === "number" && cfg.port > 0) {
         const host = cfg.host ?? "127.0.0.1";
         ctx.outputChannel.info(`Connecting to Starlark DAP server at ${host}:${String(cfg.port)}`);

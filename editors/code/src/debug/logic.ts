@@ -13,6 +13,7 @@ export interface StarlarkDebugConfig {
   useTestConfig?: boolean;
   backend?: "skydap" | "buck2";
   buck2Args?: string[];
+  guardLogpoints?: boolean;
   host?: string;
   port?: number;
   stopOnEntry?: boolean;
@@ -381,10 +382,29 @@ function advanceTripleQuoteState(
   return state;
 }
 
+/** Rejects a guard that cannot be applied by the spawned Buck2 adapter. */
+export function validateGuardConfiguration(cfg: StarlarkDebugConfig): void {
+  if (cfg.guardLogpoints !== undefined && typeof cfg.guardLogpoints !== "boolean") {
+    throw new Error("guardLogpoints must be true or false.");
+  }
+  if (
+    cfg.guardLogpoints === true &&
+    (cfg.request !== "attach" || (cfg.backend ?? "buck2") !== "buck2" || cfg.port !== undefined)
+  ) {
+    throw new Error(
+      "guardLogpoints requires a Buck2 attach using a locally spawned adapter. Remove port or disable guardLogpoints."
+    );
+  }
+}
+
 /** Builds CLI arguments passed to skydap based on the launch/attach configuration. */
 export function buildAdapterArgs(cfg: StarlarkDebugConfig, buck2Path: string): string[] {
-  if (cfg.request === "attach" && cfg.backend === "buck2") {
+  validateGuardConfiguration(cfg);
+  if (cfg.request === "attach" && (cfg.backend ?? "buck2") === "buck2") {
     const args = ["--attach-buck2"];
+    if (cfg.guardLogpoints === true) {
+      args.push("--guard-buck2-logpoints");
+    }
     if (buck2Path.trim() !== "") {
       args.push(`--buck2=${buck2Path.trim()}`);
     }
