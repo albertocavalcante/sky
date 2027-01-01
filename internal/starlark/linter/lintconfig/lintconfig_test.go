@@ -77,3 +77,40 @@ func TestLoad(t *testing.T) {
 		t.Error("the SKY_CONFIG file is not a config name")
 	}
 }
+
+func TestExcludeOnlyPolicy(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "project")
+	config := filepath.Join(dir, "sky.toml")
+	write(t, config, `[[lint.ban]]
+id = "team/old"
+call = "old"
+message = "Use new"
+exclude_paths = ["vendor", "**/generated"]
+
+[[lint.ban]]
+id = "team/all"
+call = "old"
+message = "Use new"
+`)
+	cfg, err := (Source{Path: config}).Load(loader.LoadConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{
+		"project/lib.star":               true,
+		"project/Vendor/lib.star":        true,
+		"project/vendor/lib.star":        false,
+		"project/generated/lib.star":     false,
+		"project/app/generated/lib.star": false,
+		"project-old/lib.star":           false,
+	} {
+		file := filepath.Join(root, name)
+		if got := cfg.Policies[0].AppliesTo(file); got != want {
+			t.Errorf("%s: got %t, want %t", name, got, want)
+		}
+		if !cfg.Policies[1].AppliesTo(file) {
+			t.Errorf("unscoped rule skipped %s", name)
+		}
+	}
+}

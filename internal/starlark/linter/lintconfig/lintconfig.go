@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/skyconfig/pathpattern"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
@@ -61,6 +62,10 @@ func (s Source) Load(load func(path string) (*skyconfig.Config, error)) (*linter
 		}
 		return nil, err
 	}
+	rules, err := policies(project.Lint, filepath.Dir(s.Path))
+	if err != nil {
+		return nil, fmt.Errorf("config %s: %w", s.Path, err)
+	}
 	return &linter.Config{
 		Checks:           checks(project.Lint),
 		ChecksDir:        filepath.Dir(s.Path),
@@ -68,7 +73,7 @@ func (s Source) Load(load func(path string) (*skyconfig.Config, error)) (*linter
 		Disable:          project.Lint.Disable,
 		WarningsAsErrors: project.Lint.WarningsAsErrors,
 		Rules:            ruleOverrides(project.Lint),
-		Policies:         policies(project.Lint),
+		Policies:         rules,
 	}, nil
 }
 
@@ -91,22 +96,41 @@ var severities = map[string]linter.Severity{
 
 // policies turns the bans and requirements of a validated configuration into
 // what the linter applies.
-func policies(config skyconfig.LintConfig) []linter.Policy {
+func policies(config skyconfig.LintConfig, dir string) ([]linter.Policy, error) {
 	var out []linter.Policy
-	add := func(policy linter.Policy, severity string) {
+	add := func(policy linter.Policy, severity string, paths, exclude []string) error {
 		policy.Severity, policy.HasSeverity = severities[severity]
+		if paths != nil || exclude != nil {
+			var err error
+			if policy.Root, err = filepath.Abs(dir); err != nil {
+				return err
+			}
+			if policy.Paths, err = pathpattern.ParseList(paths); err != nil {
+				return fmt.Errorf("%s paths: %w", policy.ID, err)
+			}
+			if policy.ExcludePaths, err = pathpattern.ParseList(exclude); err != nil {
+				return fmt.Errorf("%s exclude_paths: %w", policy.ID, err)
+			}
+		}
 		out = append(out, policy)
+		return nil
 	}
 	for _, ban := range config.Bans {
-		add(linter.Policy{
+		if err := add(linter.Policy{
 			ID: ban.ID, Message: ban.Message, Call: ban.Call, Load: ban.Load, Symbols: ban.Symbols,
 			AllowLoaded: ban.AllowLoaded != nil && *ban.AllowLoaded,
-		}, ban.Severity)
+		}, ban.Severity, ban.Paths, ban.ExcludePaths); err != nil {
+			return nil, err
+		}
 	}
-	for _, requirement := range config.Requirements {
-		add(linter.Policy{ID: requirement.ID, Message: requirement.Message, Call: requirement.Call, Args: requirement.Args}, requirement.Severity)
+	for _, req := range config.Requirements {
+		if err := add(linter.Policy{
+			ID: req.ID, Message: req.Message, Call: req.Call, Args: req.Args,
+		}, req.Severity, req.Paths, req.ExcludePaths); err != nil {
+			return nil, err
+		}
 	}
-	return out
+	return out, nil
 }
 
 // checks turns the declared checks of a validated configuration into what the

@@ -364,8 +364,37 @@ BUILD:12:1: error: go_test is missing size. CI schedules tests by size. (acme/te
 | `load` | `ban` | The module string of a `load`, compared as written. A `*` is an error |
 | `symbols` | `ban` with `load` | Only these names of the module, also when the load renames them |
 | `args` | `require` | Keyword arguments that each matching call must pass |
+| `paths` | both | Apply this rule to files matching any of these patterns |
+| `exclude_paths` | both | Skip this rule on matching files, even if `paths` includes them |
 | `message` | both | What to do instead. Required for a ban |
 | `severity` | both | `error`, `warning` (default), `info` or `hint` |
+
+For example, require a port for hand-written services. Other rules still run
+on generated files.
+
+```toml
+[[lint.require]]
+id = "team/port"
+call = "service"
+args = ["port"]
+paths = ["services/**"]
+exclude_paths = ["services/generated"]
+```
+
+Here `service(name = "web")` gets a warning in `services/app/main.star`.
+The same call in `services/generated/main.star` or `services-old/main.star`
+passes this rule. Run `skylint --explain=team/port` to see the patterns.
+
+Paths start at the directory containing the selected configuration, even
+when you run skylint from a subdirectory. With either list present, the rule
+only applies under that directory. Omit `paths` to include all files there.
+Omit both lists to keep the rule active on every file skylint checks.
+
+Use nonempty lists of case-sensitive patterns with `/` on all platforms.
+A directory matches its descendants. Use `*` within one name and `**` as a
+whole path component to match across directories. For example,
+`**/generated` skips the need to name each parent directory. Absolute paths
+and `..` are invalid.
 
 What a rule leaves alone:
 

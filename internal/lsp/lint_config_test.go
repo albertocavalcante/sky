@@ -464,3 +464,66 @@ func TestLintConfigChecksThatAreOff(t *testing.T) {
 		t.Errorf("messages = %q, want none", got)
 	}
 }
+
+func TestScopedPoliciesInEditor(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	const config = `[lint]
+disable = ["all"]
+enable = ["acme/ban", "acme/require", "acme/global", "acme/exclude"]
+[[lint.ban]]
+id = "acme/ban"
+call = "genrule"
+message = "Avoid genrule."
+paths = ["services/**"]
+exclude_paths = ["services/generated/**"]
+[[lint.require]]
+id = "acme/require"
+call = "genrule"
+args = ["tags"]
+paths = ["services/**"]
+exclude_paths = ["services/generated/**"]
+[[lint.ban]]
+id = "acme/global"
+call = "genrule"
+message = "Global ban."
+[[lint.ban]]
+id = "acme/exclude"
+call = "genrule"
+message = "Excluded ban."
+exclude_paths = ["services/generated/**"]
+`
+	createTestFile(t, base, "sky.toml", config)
+	for _, name := range []string{"services/app/BUILD", "services/generated/BUILD", "other/BUILD"} {
+		createTestFile(t, base, name, "# saved file has no call\n")
+	}
+	s := newBazelLintServer()
+	s.rootURI = pathToURI(base)
+	check := func(name string, want []string) {
+		t.Helper()
+		var got []string
+		// The buffer differs from the saved file, as it does while editing.
+		for _, d := range s.computeDiagnostics(t.Context(), pathToURI(filepath.Join(base, name)), "genrule(name = \"x\")\n") {
+			if code, ok := d.Code.Value.(string); ok && d.Source == "skylint" && strings.HasPrefix(code, "acme/") {
+				got = append(got, code)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: rules %v, want %v", name, got, want)
+		}
+	}
+	check("services/app/BUILD", []string{"acme/ban", "acme/exclude", "acme/global", "acme/require"})
+	check("services/generated/BUILD", []string{"acme/global"})
+	check("other/BUILD", []string{"acme/exclude", "acme/global"})
+	check("services/app/BUILD", []string{"acme/ban", "acme/exclude", "acme/global", "acme/require"})
+
+	// A changed config must replace the scope for all documents using it.
+	createTestFile(t, base, "sky.toml", strings.ReplaceAll(config, `paths = ["services/**"]`, `paths = ["other/**"]`))
+	check("services/app/BUILD", []string{"acme/exclude", "acme/global"})
+	check("other/BUILD", []string{"acme/ban", "acme/exclude", "acme/global", "acme/require"})
+
+	// A nearer config defines paths relative to its own directory.
+	createTestFile(t, base, "services/sky.toml", strings.ReplaceAll(config, `paths = ["services/**"]`, `paths = ["app/**"]`))
+	check("services/app/BUILD", []string{"acme/ban", "acme/exclude", "acme/global", "acme/require"})
+}

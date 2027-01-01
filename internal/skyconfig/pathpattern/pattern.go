@@ -63,3 +63,26 @@ func (p Pattern) Match(parts []string) bool {
 	}
 	return slices.Contains(reached, true)
 }
+
+// ParseList validates an optional list of project path patterns. An omitted
+// list is distinct from an empty one, which would silently disable a rule.
+func ParseList(texts []string) ([]Pattern, error) {
+	if texts == nil {
+		return nil, nil
+	}
+	if len(texts) == 0 {
+		return nil, errors.New("expected at least one path pattern")
+	}
+	out := make([]Pattern, len(texts))
+	for i, text := range texts {
+		if len(text) >= 2 && text[1] == ':' && (text[0] >= 'A' && text[0] <= 'Z' || text[0] >= 'a' && text[0] <= 'z') {
+			return nil, fmt.Errorf("pattern %q: expected a relative path without a drive letter", text)
+		}
+		p, err := Parse(text)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = p
+	}
+	return out, nil
+}

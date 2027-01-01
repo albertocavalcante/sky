@@ -1,8 +1,11 @@
 package linter
 
 import (
+	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/albertocavalcante/sky/internal/skyconfig/pathpattern"
 )
 
 // Policy is a rule that a project states as data, so that no code of the project
@@ -24,9 +27,27 @@ type Policy struct {
 	Symbols []string
 	// Args are the keyword arguments that each matching call must have.
 	Args []string
+	// Path patterns are relative to the configuration directory. Unscoped
+	// rules also apply to files outside the project.
+	Root                string
+	Paths, ExcludePaths []pathpattern.Pattern
 	// Severity replaces the default, a warning, if HasSeverity is set.
 	Severity    Severity
 	HasSeverity bool
+}
+
+// AppliesTo selects files before a policy inspects any calls or loads.
+func (p Policy) AppliesTo(path string) bool {
+	if len(p.Paths) == 0 && len(p.ExcludePaths) == 0 {
+		return true
+	}
+	parts := pathpattern.Relative(p.Root, path)
+	if len(parts) == 0 {
+		return false
+	}
+	match := func(pattern pathpattern.Pattern) bool { return pattern.Match(parts) }
+	return !slices.ContainsFunc(p.ExcludePaths, match) &&
+		(len(p.Paths) == 0 || slices.ContainsFunc(p.Paths, match))
 }
 
 // CheckCategory is the category of every rule made from a check.
