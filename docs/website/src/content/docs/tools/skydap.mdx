@@ -3,7 +3,132 @@ title: skydap
 description: Starlark Debug Adapter Protocol (DAP) server
 ---
 
-`skydap` provides interactive Starlark debugging over the Debug Adapter Protocol (DAP). It runs standalone over standard input and output, listens on TCP for editors that connect to a running server, and bridges `buck2 starlark debug-attach` for live Buck2 daemon debugging.
+`skydap` lets an editor or other Debug Adapter Protocol (DAP) client debug Starlark scripts and tests, or attach to a live Buck2 daemon.
+
+## Why did the build produce this value?
+
+Choose the runtime that can answer your question.
+
+- **Does a helper sort its inputs correctly?** [Debug a test](#a-passing-helper-test-and-a-different-bazel-result) in Sky's own interpreter.
+- **Which value did Bazel select, and what action did it plan?** [Query the configured action](#a-passing-helper-test-and-a-different-bazel-result). For live debugging, use [Bazel for VS Code](https://github.com/bazel-contrib/vscode-bazel/blob/fad2bc5da6543035f7d5aef30a95db4c6b58cc5c/README.md#using-the-starlark-debugger).
+- **What is a live Buck2 evaluation doing?** [Attach to Buck2](#when-a-buck2-breakpoint-does-not-fire) and trigger an evaluation.
+
+### A passing helper test and a different Bazel result
+
+In a Sky checkout, open `examples/skytest-bazel` as the VS Code workspace.
+With the Sky extension and `skydap` installed, create a launch configuration
+in `.vscode/launch.json`. Put this entry in its `configurations` array.
+
+```json
+{
+  "type": "sky-starlark",
+  "request": "launch",
+  "name": "Debug greeting test",
+  "program": "${workspaceFolder}/greeting_test.star",
+  "cwd": "${workspaceFolder}",
+  "mode": "test",
+  "testName": "test_names_are_sorted",
+  "stubs": ["bazel_stubs.star"]
+}
+```
+
+Set a breakpoint on `names = sorted(names)` in `greeting.bzl`, then start
+**Debug greeting test**. In Variables, inspect `names`, choose **Step Over**,
+and inspect it again. With Sky 0.1.0 release candidate 3 over DAP, `["Bo", "Al"]`
+became `["Al", "Bo"]` and the test passed. Another DAP client can launch
+`sky dap` over stdio and send the same launch arguments. See
+[Tests with host stubs](#tests-with-host-stubs) for path and trust details.
+
+The test calls `make_greeting` directly. It does not call `_greeting_impl` or
+show the values a build supplies in `ctx.attr`. To examine a configured
+Bazel action, make a separate directory containing a copy of
+[`greeting.bzl`](https://github.com/albertocavalcante/sky/blob/ecace0129d988cfb1fc12d63c8b32a435fd431f9/examples/skytest-bazel/greeting.bzl)
+and save the following as `MODULE.bazel`.
+
+```starlark
+module(name = "greetings")
+```
+
+Save the following as `BUILD.bazel`.
+
+```starlark
+load(":greeting.bzl", "greeting")
+
+config_setting(name = "formal", define_values = {"style": "formal"})
+greeting(
+    name = "hello",
+    names = ["Bo", "Al"],
+    polite = select({":formal": True, "//conditions:default": False}),
+)
+```
+
+Run both queries in that directory.
+
+```sh
+bazel aquery //:hello --include_file_write_contents --define=style=casual
+bazel aquery //:hello --include_file_write_contents --define=style=formal
+```
+
+With Bazel 9.4.0, the respective `FileWriteContents` values were
+`SGksIEFsIGFuZCBCbyE=` (`Hi, Al and Bo!`) and
+`R29vZCBkYXksIEFsIGFuZCBCbyE=` (`Good day, Al and Bo!`). These are base64
+encodings. Both results can be correct because the selected `polite` attribute
+changes the rule's input. [`aquery`](https://bazel.build/query/aquery) describes planned actions. It does not execute
+them or prove the contents of an output on disk. Use
+[cquery](https://bazel.build/query/cquery) to inspect configured dependencies.
+
+### When a Buck2 breakpoint does not fire
+
+In a new trusted project, save this as `.buckconfig`.
+
+```ini
+[cells]
+  root = .
+```
+
+Save this as `BUCK`.
+
+```starlark
+names = ["Bo", "Al"]
+ordered = sorted(names)
+print(ordered)
+```
+
+Open the project in VS Code, add this attach configuration, and start it.
+
+```json
+{
+  "type": "sky-starlark",
+  "request": "attach",
+  "name": "Attach to Buck2 Starlark",
+  "backend": "buck2",
+  "cwd": "${workspaceFolder}",
+  "buck2Args": ["--isolation-dir", "sky-demo"]
+}
+```
+
+Set a line breakpoint on `ordered = sorted(names)`. In a terminal at the
+project root, run the command.
+
+```sh
+buck2 --isolation-dir sky-demo targets //:
+```
+
+Inspect `names` in the stopped frame and continue each time it stops. Run
+the same command again unchanged. Then change `Bo` to `Zo`, save, and run
+it once more. A DAP client can instead start
+`sky dap --attach-buck2 -- --isolation-dir sky-demo` from the project root,
+attach, set the breakpoint and complete configuration before running the
+same commands. The isolation directory must match.
+
+With Sky 0.1.0 release candidate 3 and Buck2 2026-01-24 over DAP, both the
+[direct Buck2 adapter](https://buck2.build/docs/users/commands/starlark/) and
+Sky bridge stopped twice on the first run, did not stop on the unchanged run,
+and stopped twice after the edit. Continue each stop. A warm evaluation may be
+cached, so a missing stop alone does not establish a bad breakpoint. If the
+edited run also misses, check that the attach workspace and command use the same
+project and isolation directory, and that the target label evaluates the file
+containing the breakpoint. See [Buck2 attach](#buck2-attach) for limitations.
 
 ## Quick Start
 
@@ -89,22 +214,10 @@ still runs if `testName` names it.
 
 ### Tests with host stubs
 
-If a test passes with `skytest -stubs bazel_stubs.star .` but the debugger
-reports an undefined `provider`, pass the same file in the DAP launch request.
-For the [Bazel helper example](https://github.com/albertocavalcante/sky/tree/main/examples/skytest-bazel),
-start the adapter in the example directory and use these arguments.
-
-```json
-{
-  "program": "greeting_test.star",
-  "mode": "test",
-  "testName": "test_names_are_sorted",
-  "stubs": ["bazel_stubs.star"]
-}
-```
-
-Set a breakpoint at `names = sorted(names)` in `greeting.bzl`. The input
-should still be `["Bo", "Al"]`. Continue to check the sorted result.
+If `skytest -stubs bazel_stubs.star .` succeeds but a debug session cannot
+find `provider`, pass the same stubs file in the DAP launch request.
+The [greeting test exercise](#a-passing-helper-test-and-a-different-bazel-result)
+shows a complete launch configuration.
 
 Paths are relative to `cwd` or the adapter's working directory. Only list
 trusted files. After configuration, the adapter runs them in order and makes
