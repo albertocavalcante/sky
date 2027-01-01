@@ -118,7 +118,7 @@ var bazelReleases = map[string]bazelRelease{
 	"8.4.2":     {rejected, accepted, untested},
 	"8.5.0":     {accepted, accepted, untested},
 	"8.6.0":     {accepted, accepted, rejected},
-	"8.9.0":     {untested, untested, rejected},
+	"8.9.0":     {accepted, accepted, rejected},
 	"9.0.0":     {accepted, accepted, accepted},
 	"9.0.1":     {accepted, accepted, accepted},
 	"9.3.3":     {accepted, accepted, accepted},

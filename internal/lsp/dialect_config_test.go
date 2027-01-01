@@ -1045,16 +1045,29 @@ func TestProjectBazelPin(t *testing.T) {
 	}{
 		{"7.0.0", false, false, false},
 		{"8.6.0", true, true, false},
+		{"8.9.0", true, true, false},
 		{"9.0.1", true, true, true},
 		{"9.3.3", true, true, true},
 		{"9.4.0", true, true, true},
 	} {
 		createTestFile(t, base, "old/.bazelversion", tc.pin+"\n")
 		check(path, "fl", "flag_alias", tc.flag)
+		if tc.flag {
+			if got := hoverAt(t, s, uri(path), "flag_alias()", 0, 1); !strings.Contains(got, "Project pin "+tc.pin+".") {
+				t.Errorf("flag_alias hover for %s = %q", tc.pin, got)
+			}
+		}
 		check("old/defs.bzl", "attr.", "label_list_dict", tc.attr)
 		got := hoverAt(t, s, uri(path), "bazel_dep()", 0, 2)
 		if !strings.Contains(got, "Project pin "+tc.pin+".") || strings.Contains(got, "string | None") != tc.none {
 			t.Errorf("hover for %s = %q", tc.pin, got)
+		}
+	}
+	// A tested attribute on a different branch does not prove module calls.
+	createTestFile(t, base, "old/.bazelversion", "7.7.3\n")
+	for _, call := range []string{"flag_alias()", "bazel_dep()"} {
+		if got := hoverAt(t, s, uri(path), call, 0, 1); !strings.Contains(got, "Unverified for the project pin 7.7.3.") {
+			t.Errorf("%s should retain the unverified snapshot, got %q", call, got)
 		}
 	}
 }

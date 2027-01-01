@@ -45,6 +45,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skycheck --ext`** checks files with other extensions found in directories.
   A named file that is surely not Starlark, such as `notes.txt`, is now ignored
   with a warning instead of failing to parse.
+- **skyls** now marks `flag_alias` and `bazel_dep(repo_name = None)` as
+  verified for projects pinned to Bazel 8.9.0.
 - **skyls** shows the signature and documentation of a function or global that
   comes from `load()` when you hover over it.
 - **skyls** shows the type of a variable on hover, such as `cups: list[int]`, if
