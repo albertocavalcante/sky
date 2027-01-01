@@ -15,6 +15,7 @@ import (
 
 	"github.com/albertocavalcante/dap-go/proxy"
 	"github.com/albertocavalcante/sky/internal/cli"
+	"github.com/albertocavalcante/sky/internal/cmd/skydap/breakpointfilter"
 )
 
 const (
@@ -59,11 +60,12 @@ func runBuck2Attach(
 	buck2Bin, buck2Cwd string,
 	extraArgs []string,
 	listenAddr string,
+	guardLogpoints bool,
 	stdin io.Reader,
 	stdout, stderr io.Writer,
 ) error {
 	if listenAddr == "" {
-		return bridgeBuck2Session(ctx, buck2Bin, buck2Cwd, extraArgs, stdin, stdout, stderr)
+		return bridgeBuck2Session(ctx, buck2Bin, buck2Cwd, extraArgs, guardLogpoints, stdin, stdout, stderr)
 	}
 
 	var lc net.ListenConfig
@@ -88,13 +90,14 @@ func runBuck2Attach(
 	}
 	defer func() { _ = conn.Close() }()
 
-	return bridgeBuck2Session(ctx, buck2Bin, buck2Cwd, extraArgs, conn, conn, stderr)
+	return bridgeBuck2Session(ctx, buck2Bin, buck2Cwd, extraArgs, guardLogpoints, conn, conn, stderr)
 }
 
 func bridgeBuck2Session(
 	ctx context.Context,
 	buck2Bin, buck2Cwd string,
 	extraArgs []string,
+	guardLogpoints bool,
 	clientR io.Reader,
 	clientW io.Writer,
 	stderr io.Writer,
@@ -152,7 +155,14 @@ func bridgeBuck2Session(
 		_ = stderrR.Close()
 	}()
 
-	bridge := proxy.New(clientW, backendIn)
+	var bridge *proxy.Bridge
+	if guardLogpoints {
+		const maxPendingReplacements = 128
+		filter := breakpointfilter.New(maxPendingReplacements)
+		bridge = proxy.NewWithTransforms(clientW, backendIn, filter.Client, filter.Backend)
+	} else {
+		bridge = proxy.New(clientW, backendIn)
+	}
 	stderrTail := &tailBuffer{max: buck2StderrTailBytes}
 
 	stderrDone := make(chan struct{})

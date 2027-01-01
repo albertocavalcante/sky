@@ -10,6 +10,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/cli",
+        "//internal/cmd/skydap/breakpointfilter",
         "//internal/starlark/debugger",
         "//internal/version",
         "@com_github_albertocavalcante_dap_go//proxy",

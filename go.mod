@@ -8,7 +8,7 @@ require (
 	github.com/BurntSushi/toml v1.3.2
 	github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225171102-95ba8d61bb19
 	github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225164804-16a4d0a6f12b
-	github.com/albertocavalcante/dap-go v0.5.0
+	github.com/albertocavalcante/dap-go v0.5.1-0.20270101193214-39de1815c3c1
 	github.com/albertocavalcante/sarif-go v0.1.1-0.20261222232224-d6f265ea827a
 	github.com/albertocavalcante/starlark-cst-go v0.0.0-20261226050948-94fae81e28c5
 	github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d88

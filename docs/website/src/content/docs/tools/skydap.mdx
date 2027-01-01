@@ -187,6 +187,7 @@ skydap --listen 127.0.0.1:4711
 | `--persist` | With `--listen`, keep serving clients, one at a time, until stopped. Not available with `--attach-buck2` | `false` |
 | `--allow-remote-unsafe` | Let `--listen` bind an address that other machines can reach. Connections have no authentication, and a client can run scripts on this machine | `false` |
 | `--attach-buck2` | Bridge DAP traffic to `buck2 starlark debug-attach` | `false` |
+| `--guard-buck2-logpoints` | With `--attach-buck2`, keep unsupported logpoints from pausing a build | `false` |
 | `--buck2 <path>` | Override the `buck2` executable used with `--attach-buck2` | `buck2` on `PATH` |
 | `--buck2-cwd <dir>` | Working directory for `buck2 starlark debug-attach` | current directory |
 | `--version` | Print the version and exit | `false` |
@@ -358,6 +359,19 @@ Set a **line breakpoint** in a `BUCK` or `.bzl` file, then run a Buck2 command t
 
 - **Logpoints can pause the command.** Buck2 did not advertise logpoints. When a client sent `logMessage` anyway, Buck2 marked the breakpoint verified and stopped there without logging the message. Remove the breakpoint and continue to let the command finish.
 - **Exception filters can fail.** Buck2 rejected `setExceptionBreakpoints` even with an empty filter list. An ordinary line breakpoint still worked in the same session.
+
+To avoid an unexpected stop, have your DAP client start the following
+adapter in the project root. This option requires a build of `skydap`
+that lists `--guard-buck2-logpoints` in `--help`.
+
+```sh
+skydap --attach-buck2 --guard-buck2-logpoints
+```
+
+If the daemon does not advertise logpoints, Sky marks them unverified
+and sends only the other breakpoints. Replacing a line breakpoint with a
+logpoint removes the old stop. Without the flag, Sky forwards requests
+unchanged. If the daemon advertises logpoints, it handles them in either mode.
 
 Use expressions only with trusted code. Buck2 evaluates them in the live daemon.
 

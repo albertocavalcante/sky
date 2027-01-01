@@ -300,6 +300,7 @@ func TestRunWithIO_TCPListenFlagValidation(t *testing.T) {
 		{"allow_remote_without_listen", []string{"--allow-remote-unsafe"}, "--allow-remote-unsafe requires --listen"},
 		{"non_loopback_rejected", []string{"--listen=0.0.0.0:0"}, "non-loopback"},
 		{"buck2_non_loopback_rejected", []string{"--attach-buck2", "--listen=0.0.0.0:0"}, "non-loopback"},
+		{"guard_without_attach", []string{"--guard-buck2-logpoints"}, "--guard-buck2-logpoints requires --attach-buck2"},
 		{"buck2_persist_rejected", []string{"--attach-buck2", "--listen=127.0.0.1:0", "--persist"}, "not supported with --attach-buck2"},
 	}
 
