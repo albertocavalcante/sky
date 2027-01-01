@@ -117,8 +117,12 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 			if ctx.Err() != nil {
 				return result, ctx.Err()
 			}
-			result.Errors = append(result.Errors, FileError{Path: file.path, Err: file.err})
-			continue
+			checks, ok := file.err.(*checkFailures)
+			if !ok {
+				result.Errors = append(result.Errors, FileError{Path: file.path, Err: file.err})
+				continue
+			}
+			result.Errors = append(result.Errors, checks.forFile(file.path)...)
 		}
 		if d.CaptureSources && len(file.findings) > 0 {
 			result.Sources[file.path] = file.content
@@ -139,7 +143,8 @@ func (d *Driver) RunContent(path string, content []byte) ([]Finding, error) {
 	return d.RunContentContext(context.Background(), path, content)
 }
 
-// RunContentContext stops before parsing and between rules when canceled.
+// RunContentContext stops before parsing and between rules when canceled. A
+// project-check failure can accompany findings from independent successful rules.
 func (d *Driver) RunContentContext(ctx context.Context, path string, content []byte) ([]Finding, error) {
 	return d.newOperation().runContent(ctx, path, content, d.classify(path), "", false)
 }
@@ -162,6 +167,37 @@ func (d *Driver) classify(path string) classifier.Classification {
 		return classifier.Classification{FileKind: filekind.KindStarlark, Dialect: "starlark", Unsure: true}
 	}
 	return class
+}
+
+// checkFailures identifies errors from project checks, whose completed peers'
+// findings are still usable. Other rule errors remain fatal to the file.
+type checkFailures struct{ rules []error }
+
+func (e *checkFailures) Error() string   { return errors.Join(e.rules...).Error() }
+func (e *checkFailures) Unwrap() []error { return e.rules }
+
+// A fatal error invalidates the whole scan, including any proposed edits.
+// Preserve earlier check diagnostics without classifying the result as usable.
+func fatalWithChecks(fatal error, checks []error) error {
+	if len(checks) == 0 {
+		return fatal
+	}
+	return errors.Join(append(checks, fatal)...)
+}
+
+// Keep each rule separate so a later pass can repeat a subset of the failures.
+func (e *checkFailures) forFile(path string) []FileError {
+	failures := make([]FileError, 0, len(e.rules))
+	for _, rule := range e.rules {
+		failures = append(failures, FileError{Path: path, Err: &checkFailures{rules: []error{rule}}})
+	}
+	return failures
+}
+
+// IsCheckFailure reports an incomplete file scan caused only by project checks.
+func IsCheckFailure(err error) bool {
+	_, ok := err.(*checkFailures)
+	return ok
 }
 
 // operation is what files that are linted one after another share: all files of one
@@ -328,11 +364,24 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 	// Execute rules and collect findings
 	var findings []Finding
 	results := make(map[*Rule]any) // Store results for dependent rules
+	failed := make(map[*Rule]bool)
+	var checkErrors []error
 	shared := make(map[reflect.Type]any)
 
 	for _, rule := range applicableRules {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		blocked := false
+		for _, required := range rule.Requires {
+			if failed[required] {
+				blocked = true
+				break
+			}
+		}
+		if blocked {
+			failed[rule] = true
+			continue
 		}
 		// Get config for this rule
 		config := op.registry.GetConfig(rule.Name)
@@ -372,13 +421,22 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 			runShared: op.shared,
 		}
 
-		// Execute the rule
+		// A failed check may have reported findings before failing. None of its
+		// partial results or edits can be trusted.
+		before := len(findings)
 		result, err := rule.Run(pass)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, fmt.Errorf("rule %s: %w", rule.Name, err)
+			if rule.Category != CheckCategory {
+				return nil, fatalWithChecks(fmt.Errorf("rule %s: %w", rule.Name, err), checkErrors)
+			}
+			clear(findings[before:])
+			findings = findings[:before]
+			failed[rule] = true
+			checkErrors = append(checkErrors, fmt.Errorf("rule %s: %w", rule.Name, err))
+			continue
 		}
 
 		// Store result for dependent rules
@@ -405,6 +463,9 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 			}
 			findings[i].source = snapshot
 		}
+	}
+	if len(checkErrors) > 0 {
+		return findings, &checkFailures{rules: checkErrors}
 	}
 	return findings, nil
 }

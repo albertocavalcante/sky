@@ -436,7 +436,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 	}
 
-	if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, result) {
+	// An incomplete scan cannot produce SARIF. If only project checks
+	// failed, independent fixes can still run before we withhold the report.
+	if formatFlag == "sarif" && (!fixFlag || slices.ContainsFunc(result.Errors, func(f linter.FileError) bool {
+		return !linter.IsCheckFailure(f.Err)
+	})) && refuseIncompleteSARIF(stderr, result) {
 		return exitError
 	}
 
@@ -471,7 +475,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			totalApplied := 0
 			totalSkipped := 0
 			filesChanged := 0
+			var checkErrors []linter.FileError
 			for _, fr := range fixResults {
+				checkErrors = append(checkErrors, fr.CheckErrors...)
 				totalApplied += fr.AppliedFixes
 				totalSkipped += fr.SkippedFixes
 				if fr.HasChanges() {
@@ -479,6 +485,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				}
 			}
 
+			retainCheckFailures(result, checkErrors)
 			if err := ctx.Err(); err != nil {
 				return fail(result, "", err)
 			}
@@ -519,6 +526,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 						return exitError
 					}
 					retainDiscoveryFailures(relinted, discoveryErr, err)
+					retainCheckFailures(relinted, result.Errors)
 					if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, relinted) {
 						return exitError
 					}
@@ -532,6 +540,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 		if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, result) {
 			return exitError
+		}
+		// Diff output has no findings reporter, so report file errors here.
+		if diffFlag {
+			for _, failure := range result.Errors {
+				if failure.Path != "" {
+					cli.Writef(stderr, "skylint: %s: %v\n", failure.Path, failure.Err)
+				}
+			}
 		}
 		// In diff mode nothing was applied, so stdout carries only the diff.
 		if !diffFlag {
@@ -884,6 +900,24 @@ func retainDiscoveryFailures(result *linter.Result, first, second error) {
 	}
 	if second != nil && (first == nil || second.Error() != first.Error()) {
 		result.Errors = append(result.Errors, linter.FileError{Err: second})
+	}
+}
+
+// A clean second scan must not erase an earlier failed check. Avoid
+// duplicating identical failures when the same check fails on both scans.
+func retainCheckFailures(result *linter.Result, initial []linter.FileError) {
+	if len(initial) == 0 {
+		return
+	}
+	type key struct{ path, message string }
+	seen := make(map[key]bool, len(result.Errors))
+	for _, failure := range result.Errors {
+		seen[key{failure.Path, failure.Err.Error()}] = true
+	}
+	for _, failure := range initial {
+		if linter.IsCheckFailure(failure.Err) && !seen[key{failure.Path, failure.Err.Error()}] {
+			result.Errors = append(result.Errors, failure)
+		}
 	}
 }
 
