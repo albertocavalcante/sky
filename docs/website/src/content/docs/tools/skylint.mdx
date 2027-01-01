@@ -297,7 +297,9 @@ as `warnings_as_error`.
 A rule, category or pattern in `enable`, `disable`, `rules`, `--enable` or
 `--disable` that matches nothing is an error that lists the offending names
 and exits 1, so a stale name in CI fails the build. `skylint --list-rules`
-and `skylint --list-categories` show the valid names.
+and `skylint --list-categories` show the valid names. When you pass
+`--config=rules.json`, these commands and `--explain` omit project rules from
+`sky.toml`, `config.sky` and `sky.star`, just as a lint run does.
 
 A `severity` of `error`, `warning`, `info` or `hint` in `rules` overrides the
 rule's default; any other value is an error.

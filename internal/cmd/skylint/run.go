@@ -147,9 +147,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
-	// The two listings also show the rules of the project. They run no code, and
-	// still work when its configuration is broken.
-	if listRulesFlag || listCategoriesFlag || explainFlag != "" {
+	// An explicit JSON config cannot declare project rules. Only discover them
+	// for listings and explanations when the project supplies the configuration.
+	if configFlag == "" && (listRulesFlag || listCategoriesFlag || explainFlag != "") {
 		if err := registerStaticPolicies(registry); err != nil {
 			cli.Writef(stderr, "skylint: warning: the rules of the project are not listed: %v\n", err)
 		}

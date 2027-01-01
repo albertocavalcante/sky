@@ -152,3 +152,43 @@ doc = "  ::warning::keep inner::text"
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out.String(), errs.String())
 	}
 }
+
+func TestExplicitJSONSelectsRulesForListings(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir(".git", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"clean.json": "{}",
+		"BUILD":      "genrule(name = \"demo\", outs = [\"out\"], cmd = \"true\")\n",
+		"sky.toml": `[[lint.ban]]
+id = "acme/no-genrule"
+call = "genrule"
+message = "Use acme_genrule."
+
+[[lint.check]]
+id = "acme/check"
+file = "missing.star"
+function = "check"
+`,
+	} {
+		if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, arg := range []string{"--list-rules", "--list-categories", "--explain=load", "BUILD"} {
+		var out, errs bytes.Buffer
+		code := RunWithIO(t.Context(), []string{"--config=clean.json", arg}, nil, &out, &errs)
+		if code != exitOK || strings.Contains(out.String(), "acme/") || strings.Contains(errs.String(), "missing.star") {
+			t.Errorf("%s: code %d, project rules visible %t, stderr %q", arg, code, strings.Contains(out.String(), "acme/"), errs.String())
+		}
+		if arg == "--list-categories" && (strings.Contains(out.String(), "  policy ") || strings.Contains(out.String(), "  check ")) {
+			t.Errorf("unexpected project categories: %s", out.String())
+		}
+	}
+	var out, errs bytes.Buffer
+	if code := RunWithIO(t.Context(), []string{"--config=clean.json", "--explain=acme/no-genrule"}, nil, &out, &errs); code != exitError {
+		t.Errorf("unselected rule: code %d, stdout %q, stderr %q", code, out.String(), errs.String())
+	}
+}
