@@ -72,7 +72,7 @@ func fenced(text string) string {
 
 func generate(cmds []command, lint runFunc, ruleNames []string) (map[string][]byte, error) {
 	var flags strings.Builder
-	flags.WriteString("---\ntitle: CLI flag reference\n---\n\nThis page is generated from each command's `--help` output. Run `go run ./tools/generate-reference` after changing flags.\n\n")
+	flags.WriteString("---\ntitle: CLI flag reference\n---\n\nThis page is generated from each command's `--help` output. Run `go run -tags=sky_no_lint_checks ./tools/generate-reference` after changing flags.\n\n")
 	for _, cmd := range cmds {
 		out, err := capture(cmd.run, "--help")
 		if err != nil {
@@ -85,7 +85,7 @@ func generate(cmds []command, lint runFunc, ruleNames []string) (map[string][]by
 		return nil, fmt.Errorf("skylint rules: %w", err)
 	}
 	var lintPage strings.Builder
-	lintPage.WriteString("---\ntitle: Skylint rule reference\n---\n\nThis page is generated from `skylint --list-rules` and `--explain`. Run `go run ./tools/generate-reference` after changing rules.\n\n")
+	lintPage.WriteString("---\ntitle: Skylint rule reference\n---\n\nThis page is generated from `skylint --list-rules` and `--explain`. Run `go run -tags=sky_no_lint_checks ./tools/generate-reference` after changing rules.\n\n")
 	lintPage.WriteString(fenced(rules))
 	for _, name := range ruleNames {
 		explanation, err := capture(lint, "--explain", name)
@@ -103,7 +103,7 @@ func writePages(dir string, pages map[string][]byte, check bool) error {
 		if check {
 			current, err := os.ReadFile(path)
 			if err != nil || !bytes.Equal(current, pages[name]) {
-				return fmt.Errorf("%s is missing or stale; run go run ./tools/generate-reference", path)
+				return fmt.Errorf("%s is missing or stale; run go run -tags=sky_no_lint_checks ./tools/generate-reference", path)
 			}
 		} else if err := os.WriteFile(path, pages[name], 0644); err != nil {
 			return err

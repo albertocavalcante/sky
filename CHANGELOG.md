@@ -22,20 +22,11 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skyquery`:** `hasarg(name, query)` finds the calls that pass an argument, such
   as `hasarg(testonly, calls("*", //...))`. With `-`, it finds those that do not
   name it.
-- **skylint** can be built with `-tags=sky_no_lint_checks` to exclude executable
-  project checks. It still supports declarative bans and requirements and reports
-  an error when the configuration includes `[[lint.check]]`.
-- **Starlark checks can suggest fixes** with `ctx.edit.set_arg` and
-  `ctx.edit.replace`. `skylint --fix` applies them only with `--fix-checks`.
-- **Starlark checks see functions**: `file.defs()` gives names, parameters,
-  docstrings and calls, so that a check can state a policy for macros.
 - **`skylint --baseline`** fails only where a file has more findings of a rule
   than `--write-baseline` recorded, so that a rule can be turned on before the
   existing findings are fixed.
 - **`skylint --test`** tests the rules that a project defines, against
   `# want namespace/rule` comments in example files.
-- **skylint** runs lint rules that a project writes in Starlark and declares
-  with `[[lint.check]]`. `--plugins=false` skips them.
 - **`sky.toml` and `config.sky`** set the severity of one lint rule with
   `[lint.rules.NAME]`.
 - **skylint** and **skyls** apply a project's own rules from `sky.toml`:
@@ -105,8 +96,6 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **skydoc** refuses to overwrite its input with generated documentation, even
   when `-o` names a link to the same file.
-- **skylint:** a failing project check no longer hides independent rules’
-  findings or safe fixes. The check error still makes the run fail.
 - A **`config.sky`** or `sky.star` that starts with a byte order mark loads. Before, it
   was an error.
 - **skytest** preserves mocks of nested functions held by file-scoped fixtures
