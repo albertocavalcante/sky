@@ -301,3 +301,80 @@ func TestReposMustMapNamesToStrings(t *testing.T) {
 		}
 	}
 }
+
+func TestPolicyPathLists(t *testing.T) {
+	for _, format := range []string{"toml", "starlark"} {
+		for _, kind := range []string{"ban", "require"} {
+			for _, tc := range []struct{ name, key, value, want string }{
+				{"omitted", "", "", ""},
+				{"paths", "paths", `["src/**"]`, ""},
+				{"exclude", "exclude_paths", `["vendor/**"]`, ""},
+				{"empty paths", "paths", `[]`, "paths"},
+				{"empty exclude", "exclude_paths", `[]`, "exclude_paths"},
+				{"invalid pattern", "paths", `["../x"]`, "paths"},
+				{"absolute", "paths", `["/x"]`, "paths"},
+				{"drive", "paths", `["C:/x"]`, "paths"},
+				{"invalid exclude", "exclude_paths", `["a["]`, "exclude_paths"},
+				{"wrong type", "paths", `"src"`, "paths"},
+				{"wrong item", "exclude_paths", `[1]`, "exclude_paths"},
+				{"unknown", "pathz", `["src"]`, "pathz"},
+			} {
+				t.Run(format+"/"+kind+"/"+tc.name, func(t *testing.T) {
+					dir := t.TempDir()
+					name := "sky.toml"
+					base := "id = \"acme/rule\"\ncall = \"x\"\n"
+					if kind == "ban" {
+						base += "message = \"avoid\"\n"
+					} else {
+						base += "args = [\"tags\"]\n"
+					}
+					content := "[[lint." + kind + "]]\n" + base
+					if tc.key != "" {
+						content += tc.key + " = " + tc.value + "\n"
+					}
+					if format == "starlark" {
+						name = "config.sky"
+						fields := `"id": "acme/rule", "call": "x"`
+						if kind == "ban" {
+							fields += `, "message": "avoid"`
+						} else {
+							fields += `, "args": ["tags"]`
+						}
+						if tc.key != "" {
+							fields += `, "` + tc.key + `": ` + tc.value
+						}
+						content = "def configure():\n    return {\"lint\": {\"" + kind + "\": [{" + fields + "}]}}\n"
+					}
+					path := filepath.Join(dir, name)
+					if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					cfg, err := LoadConfig(path)
+					if tc.want != "" {
+						if err == nil || !strings.Contains(err.Error(), tc.want) {
+							t.Fatalf("got %v, want %q", err, tc.want)
+						}
+						if tc.value == "[]" && !strings.Contains(err.Error(), "lint."+kind+"[0] (acme/rule)") {
+							t.Fatalf("missing rule context: %v", err)
+						}
+						return
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					var paths, exclude []string
+					if kind == "ban" {
+						paths, exclude = cfg.Lint.Bans[0].Paths, cfg.Lint.Bans[0].ExcludePaths
+					} else {
+						paths, exclude = cfg.Lint.Requirements[0].Paths, cfg.Lint.Requirements[0].ExcludePaths
+					}
+					if tc.key == "paths" && !slices.Equal(paths, []string{"src/**"}) ||
+						tc.key == "exclude_paths" && !slices.Equal(exclude, []string{"vendor/**"}) ||
+						tc.key != "paths" && paths != nil || tc.key != "exclude_paths" && exclude != nil {
+						t.Fatalf("paths = %#v, exclude_paths = %#v", paths, exclude)
+					}
+				})
+			}
+		}
+	}
+}

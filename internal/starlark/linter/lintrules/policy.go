@@ -54,10 +54,11 @@ func policyRule(policy linter.Policy, host builtins.EnvironmentProvider) *linter
 	// A finding is one line in most formats.
 	policy.Message = linter.InertLine(policy.Message)
 	rule := &linter.Rule{
-		Name:     policy.ID,
-		Category: PolicyCategory,
-		Severity: severity,
-		Doc:      linter.InertLine(policyDoc(policy) + " " + policy.Message),
+		Name:        policy.ID,
+		Category:    PolicyCategory,
+		MatchesPath: policy.AppliesTo,
+		Severity:    severity,
+		Doc:         linter.InertLine(policyDoc(policy) + policyPaths(policy) + " " + policy.Message),
 	}
 	rule.Run = func(p *linter.Pass) (any, error) {
 		report := func(at build.Expr, message string) {
@@ -97,6 +98,23 @@ func policyRule(policy linter.Policy, host builtins.EnvironmentProvider) *linter
 		return nil, nil
 	}
 	return rule
+}
+
+func policyPaths(policy linter.Policy) string {
+	var doc strings.Builder
+	if len(policy.Paths) > 0 {
+		doc.WriteString(" Paths:")
+		for _, p := range policy.Paths {
+			fmt.Fprintf(&doc, " %q", strings.Join(p, "/"))
+		}
+	}
+	if len(policy.ExcludePaths) > 0 {
+		doc.WriteString(" Excluded paths:")
+		for _, p := range policy.ExcludePaths {
+			fmt.Fprintf(&doc, " %q", strings.Join(p, "/"))
+		}
+	}
+	return doc.String()
 }
 
 func policyDoc(policy linter.Policy) string {

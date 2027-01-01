@@ -35,6 +35,8 @@ Sky is a pre-release: commands, flags and output can still change.
   `[[lint.ban]]` forbids a call or a load, and `[[lint.require]]` asks calls
   for keyword arguments. No project code runs. A banned call also means a name
   that the file loads, unless the ban sets `allow_loaded = true`.
+  Use `paths` and `exclude_paths` to limit a ban or requirement to part of
+  the project, for example to skip generated files for just one rule.
 - **`skycheck` and `skyls`** warn about operations that fail for the types of their
   values, such as `"cups: " + [1]` or `"tea".pour()`, with the code `type-error`.
 - **`skycheck` and `skyls`** check keywords and required arguments of core

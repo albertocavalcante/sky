@@ -29,6 +29,7 @@ go_library(
         "//internal/ci/annotation",
         "//internal/diffutil",
         "//internal/ordered",
+        "//internal/skyconfig/pathpattern",
         "//internal/starlark/annotation",
         "//internal/starlark/classifier",
         "//internal/starlark/filekind",

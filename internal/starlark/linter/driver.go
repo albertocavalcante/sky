@@ -353,10 +353,10 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 		return nil, fmt.Errorf("getting enabled rules: %w", op.rulesErr)
 	}
 
-	// Filter rules by file kind
+	// Filter rules by dialect, file kind and path
 	var applicableRules []*Rule
 	for _, rule := range op.rules {
-		if Applies(rule, classification) {
+		if Applies(rule, classification, path) {
 			applicableRules = append(applicableRules, rule)
 		}
 	}
@@ -512,13 +512,14 @@ func shiftParseError(err error) error {
 	return err
 }
 
-// Applies reports whether the driver runs rule on a file of this class.
-func Applies(rule *Rule, class classifier.Classification) bool {
+// Applies reports whether the driver runs rule on this file.
+func Applies(rule *Rule, class classifier.Classification, path string) bool {
 	if len(rule.Dialects) > 0 && !slices.Contains(rule.Dialects, class.Dialect) ||
 		slices.Contains(rule.ExceptDialects, class.Dialect) {
 		return false
 	}
-	return len(rule.FileKinds) == 0 || slices.Contains(rule.FileKinds, class.FileKind)
+	return (len(rule.FileKinds) == 0 || slices.Contains(rule.FileKinds, class.FileKind)) &&
+		(rule.MatchesPath == nil || rule.MatchesPath(path))
 }
 
 // expandPaths expands a list of paths into individual files.

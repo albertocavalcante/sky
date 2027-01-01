@@ -202,3 +202,82 @@ function = "check"
 		t.Errorf("unselected rule: code %d, stdout %q, stderr %q", code, out.String(), errs.String())
 	}
 }
+
+func TestScopedProjectPolicies(t *testing.T) {
+	const src = "load(\"old.star\", \"lib\")\nservice(name = \"demo\")\n"
+	enterTree(t, map[string]string{
+		"sky.toml": `[[lint.require]]
+id = "team/port"
+call = "service"
+args = ["port"]
+paths = ["services/**"]
+exclude_paths = ["services/generated"]
+
+[[lint.ban]]
+id = "team/legacy"
+load = "old.star"
+message = "Use new.star"
+paths = ["services/**"]
+exclude_paths = ["services/generated"]
+`,
+		"services/app/main.star":       "load(\"old.star\", \"lib\")  # want team/legacy\nservice(name = \"demo\")  # want team/port\n",
+		"services/generated/main.star": src,
+		"services-old/main.star":       src,
+	})
+	t.Chdir("services")
+	run := func(want int, args ...string) string {
+		t.Helper()
+		code, out, errs := lint(args...)
+		if code != want {
+			t.Fatalf("%v: code %d, want %d, stdout %q stderr %q", args, code, want, out, errs)
+		}
+		return out + errs
+	}
+	const enable = "--enable=team/*"
+	out := run(exitWarning, "--disable=all", enable, "--format=compact", ".", "../services-old")
+	if strings.Count(out, "team/port") != 1 || strings.Count(out, "team/legacy") != 1 || strings.Contains(out, "generated") || strings.Contains(out, "services-old") {
+		t.Fatalf("scope from nested directory: %s", out)
+	}
+	if got := run(exitOK, "--explain=team/port"); !strings.Contains(got, "services/**") || !strings.Contains(got, "services/generated") {
+		t.Fatalf("missing scope in explanation: %s", got)
+	}
+	run(exitOK, "--test", ".", "../services-old")
+	run(exitOK, "--disable=all", enable, "--write-baseline=../baseline.json", ".")
+	run(exitOK, "--disable=all", enable, "--baseline=../baseline.json", ".")
+	writeTree(t, ".", map[string]string{"app/main.star": "service(name = \"demo\")  # skylint: disable=team/port\n"})
+	run(exitOK, "--disable=all", enable, ".")
+}
+
+func TestScopedPoliciesAcrossDialects(t *testing.T) {
+	const call = "service(name = \"demo\")\n"
+	enterTree(t, map[string]string{
+		"d.pyi": `dialect(name = "deploy", files = ["*.deploy"])`,
+		"sky.toml": `[dialect]
+definitions = ["d.pyi"]
+[[lint.require]]
+id = "team/port"
+call = "service"
+args = ["port"]
+paths = ["services/**"]
+exclude_paths = ["services/generated"]`,
+		"services/main.star":            call,
+		"services/app.deploy":           call,
+		"services/bazel/BUILD":          call,
+		"services/buck/.buckconfig":     "",
+		"services/buck/BUCK":            call,
+		"services/generated/app.deploy": call,
+		"other/BUILD":                   call,
+	})
+	code, out, errs := lint("--disable=all", "--enable=team/port", "--format=compact", ".")
+	if code != exitWarning || strings.Count(out, "team/port") != 4 {
+		t.Fatalf("code %d, stdout %q stderr %q", code, out, errs)
+	}
+	for _, name := range []string{"main.star", "app.deploy", "BUILD", "BUCK"} {
+		if !strings.Contains(out, name) {
+			t.Errorf("missing %s in %q", name, out)
+		}
+	}
+	if strings.Contains(out, "generated") || strings.Contains(out, "other") {
+		t.Errorf("out of scope: %s", out)
+	}
+}

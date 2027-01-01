@@ -188,40 +188,58 @@ func (b *baseline) name(path string) (string, error) {
 
 // run is what a run found, and what it can speak about.
 type run struct {
-	found map[baselineKey][]string // hashes, in the order of the findings
-	// files are the files linted without an error: the name in the baseline to
-	// the path as linted.
-	files map[string]string
-	rules map[string]*linter.Rule // those that ran
-	class map[string]classifier.Classification
+	found      map[baselineKey][]string // hashes, in the order of the findings
+	paths      map[string][]string      // baseline name to spellings in sorted order
+	incomplete map[string]bool          // any spelling failed, so do not tighten
+	failed     map[string]bool          // by spelling
+	rules      map[string]*linter.Rule
+	class      map[string]classifier.Classification
 }
 
-// looked reports whether the run ran the rule of key on its file.
-func (r run) looked(key baselineKey) bool {
-	path, linted := r.files[key.file]
+// pathFor picks an applicable spelling for each rule. A directory alias can
+// match a different path pattern or even select a different dialect.
+func (r run) pathFor(key baselineKey) string {
 	rule := r.rules[key.rule]
-	return linted && rule != nil && linter.Applies(rule, r.class[path])
+	if rule == nil {
+		return ""
+	}
+	var fallback string
+	for _, path := range r.paths[key.file] {
+		if !linter.Applies(rule, r.class[path], path) {
+			continue
+		}
+		if !r.failed[path] {
+			return path
+		}
+		if fallback == "" {
+			fallback = path
+		}
+	}
+	return fallback
 }
 
-// read collects the run. A file that was named by two paths, such as through a
-// link to its directory, counts once: the findings of the other path are taken
-// out of the result.
+func (r run) looked(key baselineKey) bool {
+	return !r.incomplete[key.file] && r.pathFor(key) != ""
+}
+
+// read collects the run, counting each file once per rule even when the
+// command included a link to its directory as well as the directory itself.
 func (b *baseline) read(result *linter.Result, rules []*linter.Rule) (run, error) {
-	r := run{found: map[baselineKey][]string{}, files: map[string]string{}, rules: map[string]*linter.Rule{}, class: result.Dialects}
+	r := run{
+		found: map[baselineKey][]string{}, paths: map[string][]string{},
+		incomplete: map[string]bool{}, failed: map[string]bool{},
+		rules: map[string]*linter.Rule{}, class: result.Dialects,
+	}
 	for _, rule := range rules {
 		r.rules[rule.Name] = rule
 	}
-	failed := map[string]bool{}
 	fatal := map[string]bool{}
 	for _, failure := range result.Errors {
-		failed[failure.Path] = true
+		r.failed[failure.Path] = true
 		if !linter.IsCheckFailure(failure.Err) {
 			fatal[failure.Path] = true
 		}
 	}
-	// Select one spelling for counting, independent of successful coverage.
-	paths := map[string]string{}
-	failedNames := map[string]bool{}
 	for _, path := range slices.Sorted(maps.Keys(result.Dialects)) {
 		if fatal[path] {
 			continue
@@ -230,18 +248,12 @@ func (b *baseline) read(result *linter.Result, rules []*linter.Rule) (run, error
 		if err != nil {
 			return r, err
 		}
-		if previous, ok := paths[name]; !ok || failed[previous] && !failed[path] {
-			paths[name] = path
-		}
-		if failed[path] {
-			failedNames[name] = true
-		} else if _, ok := r.files[name]; !ok {
-			r.files[name] = path
+		r.paths[name] = append(r.paths[name], path)
+		if r.failed[path] {
+			r.incomplete[name] = true
 		}
 	}
-	for name := range failedNames {
-		delete(r.files, name)
-	}
+	selected := map[baselineKey]string{}
 	lines := map[string][]string{} // of each file, split once
 	kept := result.Findings[:0]
 	for _, f := range result.Findings {
@@ -249,13 +261,20 @@ func (b *baseline) read(result *linter.Result, rules []*linter.Rule) (run, error
 		if err != nil {
 			return r, err
 		}
-		if path, ok := paths[name]; ok && path != f.FilePath {
-			continue
+		key := baselineKey{name, f.Rule}
+		if len(r.paths[name]) > 1 {
+			path, ok := selected[key]
+			if !ok {
+				path = r.pathFor(key)
+				selected[key] = path
+			}
+			if path != "" && path != f.FilePath {
+				continue
+			}
 		}
 		if _, ok := lines[f.FilePath]; !ok {
 			lines[f.FilePath] = strings.Split(string(result.Sources[f.FilePath]), "\n")
 		}
-		key := baselineKey{name, f.Rule}
 		r.found[key] = append(r.found[key], fingerprint(lines[f.FilePath], f))
 		kept = append(kept, f)
 	}

@@ -62,6 +62,9 @@ type Rule struct {
 	// An empty slice means the rule applies to all file kinds.
 	FileKinds []filekind.Kind
 
+	// MatchesPath optionally restricts this rule to selected file paths.
+	MatchesPath func(string) bool
+
 	// Requires lists rules that must run before this rule.
 	// Used for horizontal dependencies (same file, different rules).
 	// Requirements that are not in the set of enabled rules are skipped when

@@ -469,6 +469,17 @@ func parseStringList(d *starlark.Dict, key string, dst *[]string) error {
 	return nil
 }
 
+// parsePolicyList preserves an explicitly empty list for validation.
+func parsePolicyList(d *starlark.Dict, key string, dst *[]string) error {
+	err := parseStringList(d, key, dst)
+	if err == nil {
+		if _, found, _ := d.Get(starlark.String(key)); found && *dst == nil {
+			*dst = []string{}
+		}
+	}
+	return err
+}
+
 // parseLintConfig parses the lint section from a Starlark dict.
 func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 	// enable
@@ -522,14 +533,12 @@ func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 			parseString(table, "call", &ban.Call),
 			parseBool(table, "allow_loaded", &ban.AllowLoaded),
 			parseString(table, "load", &ban.Load),
-			parseStringList(table, "symbols", &ban.Symbols),
+			parsePolicyList(table, "symbols", &ban.Symbols),
+			parsePolicyList(table, "paths", &ban.Paths),
+			parsePolicyList(table, "exclude_paths", &ban.ExcludePaths),
 			parseString(table, "message", &ban.Message),
 			parseString(table, "severity", &ban.Severity),
 		)
-		// An empty list is a mistake that must not ban the whole module.
-		if _, found, _ := table.Get(starlark.String("symbols")); found && ban.Symbols == nil {
-			ban.Symbols = []string{}
-		}
 		cfg.Bans = append(cfg.Bans, ban)
 		return err
 	}); err != nil {
@@ -541,6 +550,8 @@ func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
 			parseString(table, "id", &requirement.ID),
 			parseString(table, "call", &requirement.Call),
 			parseStringList(table, "args", &requirement.Args),
+			parsePolicyList(table, "paths", &requirement.Paths),
+			parsePolicyList(table, "exclude_paths", &requirement.ExcludePaths),
 			parseString(table, "message", &requirement.Message),
 			parseString(table, "severity", &requirement.Severity),
 		)

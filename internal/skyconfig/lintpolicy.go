@@ -8,6 +8,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/skyconfig/pathpattern"
 )
 
 // LintBan forbids a call or a load. It is data: applying it runs no code.
@@ -24,6 +26,9 @@ type LintBan struct {
 	Load string `json:"load" toml:"load"`
 	// Symbols limits a banned load to these names of the module.
 	Symbols []string `json:"symbols" toml:"symbols"`
+	// Paths and ExcludePaths restrict the project-relative files the rule applies to.
+	Paths        []string `json:"paths" toml:"paths"`
+	ExcludePaths []string `json:"exclude_paths" toml:"exclude_paths"`
 	// Message tells the reader what to do instead.
 	Message string `json:"message" toml:"message"`
 	// Severity is error, warning (the default), info or hint.
@@ -32,11 +37,13 @@ type LintBan struct {
 
 // LintRequirement says that each matching call passes some keyword arguments.
 type LintRequirement struct {
-	ID       string   `json:"id" toml:"id"`
-	Call     string   `json:"call" toml:"call"`
-	Args     []string `json:"args" toml:"args"`
-	Message  string   `json:"message" toml:"message"`
-	Severity string   `json:"severity" toml:"severity"`
+	ID           string   `json:"id" toml:"id"`
+	Call         string   `json:"call" toml:"call"`
+	Args         []string `json:"args" toml:"args"`
+	Paths        []string `json:"paths" toml:"paths"`
+	ExcludePaths []string `json:"exclude_paths" toml:"exclude_paths"`
+	Message      string   `json:"message" toml:"message"`
+	Severity     string   `json:"severity" toml:"severity"`
 }
 
 // LintCheck declares a rule that a function of a Starlark file implements.
@@ -151,8 +158,19 @@ func (c LintConfig) ValidatePolicies() error {
 		}
 		return problem
 	}
+	validatePaths := func(problem func(string, ...any), paths, exclude []string) {
+		for _, entry := range []struct {
+			key      string
+			patterns []string
+		}{{"paths", paths}, {"exclude_paths", exclude}} {
+			if _, err := pathpattern.ParseList(entry.patterns); err != nil {
+				problem("%s: %v", entry.key, err)
+			}
+		}
+	}
 	for i, ban := range c.Bans {
 		problem := check("ban", i, ban.ID, ban.Call, ban.Severity)
+		validatePaths(problem, ban.Paths, ban.ExcludePaths)
 		if (ban.Call == "") == (ban.Load == "") {
 			problem("set exactly one of call and load")
 		}
@@ -177,6 +195,7 @@ func (c LintConfig) ValidatePolicies() error {
 	}
 	for i, requirement := range c.Requirements {
 		problem := check("require", i, requirement.ID, requirement.Call, requirement.Severity)
+		validatePaths(problem, requirement.Paths, requirement.ExcludePaths)
 		if requirement.Call == "" {
 			problem("call is required")
 		}
