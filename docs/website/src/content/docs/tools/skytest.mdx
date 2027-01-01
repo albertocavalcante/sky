@@ -536,6 +536,12 @@ them. A test-scoped fixture that it uses runs again for each test if it, or a fi
 that it uses, does something with a mock. What a test sets on a mock, and the calls it
 makes, end with the test.
 
+When a test-scoped fixture creates a new function and wraps it, a file-scoped
+fixture can retain that mock. In the first test that uses both fixtures they
+share the same mock. In later tests the test-scoped fixture runs again and
+creates a new mock, while the file-scoped fixture keeps the original. Changing
+one of these mocks does not change the other.
+
 ## Output Formats
 
 `skytest` captures `print()` output instead of writing it to stderr. Verbose text

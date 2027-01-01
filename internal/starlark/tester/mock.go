@@ -32,6 +32,10 @@ type MockManager struct {
 	done map[string]*fixtureRun
 	// used has the fixtures whose steps were done in the current test.
 	used map[string]bool
+	// restored has earlier runs whose retained mocks were restored in this test.
+	restored map[*fixtureRun]bool
+	// retained records the dependency runs captured by file-scoped fixtures.
+	retained map[string][]*fixtureRun
 	// shared has the mocks in the runs of file-scoped fixtures. They stay the mocks of
 	// their functions in all tests.
 	shared map[starlark.Value]*MockWrapper
@@ -43,14 +47,14 @@ type fixtureRun struct {
 	steps []mockStep
 	// mocks has the mocks in steps.
 	mocks []*MockWrapper
-	// fileScoped is also set in runs that a file-scoped fixture uses.
-	fileScoped bool
 }
 
 // mockStep is the use of another fixture, or something done with a mock. The caller of
 // do must hold the manager's mu.
 type mockStep struct {
 	fixture string
+	run     *fixtureRun
+	wrapper *MockWrapper
 	do      func()
 }
 
@@ -115,10 +119,12 @@ func sortedKwargs(kwargs []starlark.Tuple) []starlark.Tuple {
 // NewMockManager creates a new mock manager.
 func NewMockManager() *MockManager {
 	return &MockManager{
-		wrapped: make(map[starlark.Value]*MockWrapper),
-		done:    make(map[string]*fixtureRun),
-		used:    make(map[string]bool),
-		shared:  make(map[starlark.Value]*MockWrapper),
+		wrapped:  make(map[starlark.Value]*MockWrapper),
+		done:     make(map[string]*fixtureRun),
+		used:     make(map[string]bool),
+		restored: make(map[*fixtureRun]bool),
+		retained: make(map[string][]*fixtureRun),
+		shared:   make(map[starlark.Value]*MockWrapper),
 	}
 }
 
@@ -129,16 +135,14 @@ func (mm *MockManager) startFile() {
 	defer mm.mu.Unlock()
 	clear(mm.done)
 	clear(mm.shared)
+	clear(mm.retained)
 }
 
 // startFixture records what the fixture does until finish is called.
 func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(ok bool)) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	run := &fixtureRun{fileScoped: fileScoped}
-	if last := len(mm.running) - 1; last >= 0 && mm.running[last].fileScoped {
-		run.fileScoped = true
-	}
+	run := &fixtureRun{}
 	mm.running = append(mm.running, run)
 	mm.used[name] = true
 	return func(ok bool) {
@@ -147,6 +151,12 @@ func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(o
 		mm.running = mm.running[:len(mm.running)-1]
 		if ok {
 			mm.done[name] = run
+			for _, old := range mm.retained[name] {
+				mm.repeatMissing(old, run)
+			}
+			if fileScoped {
+				mm.share(run)
+			}
 			mm.addToOuter(name, run)
 		} else {
 			delete(mm.done, name)
@@ -186,22 +196,21 @@ func (mm *MockManager) addToOuter(name string, run *fixtureRun) {
 		return
 	}
 	outer := mm.running[last]
-	outer.steps = append(outer.steps, mockStep{fixture: name})
-	if outer.fileScoped {
-		mm.share(run)
-	}
+	outer.steps = append(outer.steps, mockStep{fixture: name, run: run})
 }
 
-// share keeps the mocks of run for later tests, because a file-scoped fixture uses it.
+// share publishes mocks only after a file-scoped fixture succeeds. Keep the
+// actual dependency runs it captured, even after newer runs replace mm.done.
 func (mm *MockManager) share(run *fixtureRun) {
-	run.fileScoped = true
 	for _, wrapper := range run.mocks {
 		mm.shared[wrapper.wrapped] = wrapper
 	}
 	for _, step := range run.steps {
-		if used := mm.done[step.fixture]; used != nil && !used.fileScoped {
-			mm.share(used)
+		if step.run == nil || slices.Contains(mm.retained[step.fixture], step.run) {
+			continue
 		}
+		mm.retained[step.fixture] = append(mm.retained[step.fixture], step.run)
+		mm.share(step.run)
 	}
 }
 
@@ -214,11 +223,40 @@ func (mm *MockManager) step(wrapper *MockWrapper, do func()) {
 		return
 	}
 	run := mm.running[last]
-	run.steps = append(run.steps, mockStep{do: do})
+	run.steps = append(run.steps, mockStep{wrapper: wrapper, do: do})
 	if wrapper != nil {
 		run.mocks = append(run.mocks, wrapper)
-		if run.fileScoped {
-			mm.shared[wrapper.wrapped] = wrapper
+	}
+}
+
+// repeatMissing restores retained mocks while their dependency runs again.
+// The caller must hold mm.mu.
+func (mm *MockManager) repeatMissing(old, current *fixtureRun) {
+	if old == nil || current == nil || old == current || mm.restored[old] {
+		return
+	}
+	mm.restored[old] = true
+	touched := make(map[*MockWrapper]bool)
+	for _, wrapper := range current.mocks {
+		touched[wrapper] = true
+	}
+	missing := make(map[*MockWrapper]bool)
+	for _, wrapper := range old.mocks {
+		if !touched[wrapper] {
+			missing[wrapper] = true
+		}
+	}
+	for _, step := range old.steps {
+		if step.run != nil {
+			continue // Each dependency restores its own direct steps when it runs.
+		}
+		if step.wrapper == nil {
+			// Replay reset only for retained mocks, preserving the current run.
+			for wrapper := range missing {
+				wrapper.cfg = nil
+			}
+		} else if missing[step.wrapper] {
+			step.do()
 		}
 	}
 }
@@ -234,6 +272,7 @@ func (mm *MockManager) Reset() {
 	mm.gen++
 	mm.wrapped = make(map[starlark.Value]*MockWrapper)
 	clear(mm.used)
+	clear(mm.restored)
 }
 
 // clear is mock.reset: it clears all configurations and call history in a test.
