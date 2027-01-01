@@ -59,9 +59,9 @@ to the plugin use `/workspace`, not the host directory path. Without a workspace
 grant, a `/workspace` read may report a bad file descriptor. A missing file in a
 granted workspace is still reported as missing; check the path and permissions.
 
-The plugin exits 0 when clean, 1 for findings, and 2 for input or other
-operational errors. If both findings and errors occur, it exits 2 and reports
-both. JSON output lists them separately in `findings` and `errors`.
+For a lint run, clean input exits 0, findings exit 1, and input errors exit 2.
+If a run has both findings and input errors, it exits 2 and reports both.
+JSON output lists them separately in `findings` and `errors`.
 
 ## Output (Text)
 
