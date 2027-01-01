@@ -8,6 +8,7 @@ import {
   DEBUG_TYPE,
   extractEvaluatableRange,
   resolveLaunchConfiguration,
+  validateGuardConfiguration,
   type StarlarkDebugConfig,
 } from "./logic";
 
@@ -25,6 +26,20 @@ export function registerDebugger(ctx: ExtensionContext): void {
         editor?.document.languageId === "starlark" ? editor.document.uri.fsPath : undefined;
       return resolveLaunchConfiguration(config, activeFile, folder?.uri.fsPath);
     },
+    // VS Code can handle debugServer without calling our descriptor factory.
+    resolveDebugConfigurationWithSubstitutedVariables(_folder, config) {
+      try {
+        validateGuardConfiguration(config);
+        return config;
+      } catch (error) {
+        // Return null so VS Code opens the offending launch configuration.
+        // A thrown error would open a fixed-width modal at high zoom.
+        void vscode.window.showErrorMessage(
+          error instanceof Error ? error.message : "Check guardLogpoints in launch.json."
+        );
+        return null;
+      }
+    },
   };
 
   const descriptorFactory: vscode.DebugAdapterDescriptorFactory = {
@@ -35,6 +50,7 @@ export function registerDebugger(ctx: ExtensionContext): void {
         throw new vscode.CancellationError();
       }
       const cfg = session.configuration as StarlarkDebugConfig;
+      validateGuardConfiguration(cfg);
       if (typeof cfg.port === "number" && cfg.port > 0) {
         const host = cfg.host ?? "127.0.0.1";
         ctx.outputChannel.info(`Connecting to Starlark DAP server at ${host}:${String(cfg.port)}`);

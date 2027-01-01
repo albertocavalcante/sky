@@ -236,6 +236,11 @@
                 "type": "string",
                 "description": "Host for TCP skydap connection when port is set.",
                 "default": "127.0.0.1"
+              },
+              "guardLogpoints": {
+                "type": "boolean",
+                "description": "Reject logpoints when Buck2 does not advertise support. Requires a local adapter. Omit port and debugServer.",
+                "default": false
               }
             }
           }

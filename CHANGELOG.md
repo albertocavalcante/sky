@@ -13,6 +13,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **`skydap --attach-buck2 --guard-buck2-logpoints`** keeps unsupported
   logpoints from unexpectedly pausing a Buck2 command.
+- **VS Code** can request the Buck2 logpoint guard with `"guardLogpoints": true`
+  when launching a local attach adapter.
+
 - **`skyquery --output=json`:** a call has `args`, with the name and the values of
   each argument.
 - **`skyquery`:** `attr(name, "regex", query)` finds calls by the value of an

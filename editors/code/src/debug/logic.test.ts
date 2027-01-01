@@ -6,6 +6,7 @@ import {
   findTestFunctions,
   isStarlarkTestFile,
   resolveLaunchConfiguration,
+  validateGuardConfiguration,
 } from "./logic";
 
 describe("extractEvaluatableRange", () => {
@@ -176,5 +177,69 @@ describe("buildAdapterArgs", () => {
         "/opt/bin/buck2"
       )
     ).toEqual([]);
+  });
+});
+
+describe("guardLogpoints", () => {
+  it("passes the guard to skydap before Buck2 arguments", () => {
+    expect(
+      buildAdapterArgs(
+        {
+          type: DEBUG_TYPE,
+          name: "Attach",
+          request: "attach",
+          backend: "buck2",
+          guardLogpoints: true,
+          buck2Args: ["--isolation-dir=test"],
+        },
+        ""
+      )
+    ).toEqual(["--attach-buck2", "--guard-buck2-logpoints", "--", "--isolation-dir=test"]);
+  });
+
+  it("rejects configurations where the guard cannot run", () => {
+    for (const cfg of [
+      {
+        type: DEBUG_TYPE,
+        name: "TCP",
+        request: "attach",
+        backend: "buck2" as const,
+        port: 4711,
+        guardLogpoints: true,
+      },
+      {
+        type: DEBUG_TYPE,
+        name: "Other",
+        request: "attach",
+        backend: "skydap" as const,
+        guardLogpoints: true,
+      },
+      { type: DEBUG_TYPE, name: "Launch", request: "launch", guardLogpoints: true },
+    ]) {
+      expect(() => {
+        validateGuardConfiguration(cfg);
+      }).toThrow(/guardLogpoints/);
+    }
+  });
+
+  it("keeps the guard opt-in and accepts the default Buck2 backend", () => {
+    expect(
+      buildAdapterArgs(
+        { type: DEBUG_TYPE, name: "Attach", request: "attach", guardLogpoints: true },
+        ""
+      )
+    ).toEqual(["--attach-buck2", "--guard-buck2-logpoints"]);
+    expect(
+      buildAdapterArgs(
+        {
+          type: DEBUG_TYPE,
+          name: "Attach",
+          request: "attach",
+          backend: "buck2",
+          guardLogpoints: false,
+        },
+        ""
+      )
+    ).toEqual(["--attach-buck2"]);
   });
 });

@@ -193,7 +193,26 @@ In a `launch.json` test configuration, list files in order under `stubs` and
 Sky runs scripts and tests in its own interpreter. To debug a live Buck2
 build, use the **Attach to Buck2 Starlark** configuration. Start with a
 line breakpoint. Buck2 controls the available features. On some versions
-a logpoint can pause the build. See the
+a logpoint can pause the build. To reject logpoints when Buck2 does not
+advertise support, add `"guardLogpoints": true` to a Buck2 attach entry in
+`launch.json`.
+
+```json
+{
+  "type": "sky-starlark",
+  "request": "attach",
+  "name": "Attach to Buck2 with logpoint guard",
+  "backend": "buck2",
+  "cwd": "${workspaceFolder}",
+  "guardLogpoints": true
+}
+```
+
+The guard requires a locally spawned adapter, so omit both `port` and
+`debugServer`. It is off by default. Run `skydap --help` using the executable configured in
+`sky-starlark.debugger.path` (or the `skydap` on PATH) and check for
+`--guard-buck2-logpoints`. Older adapters without that flag cannot use the
+guard. See the
 [debugger guide](https://albertocavalcante.github.io/sky/tools/skydap/#why-did-the-build-produce-this-value)
 for a helper test, a configured Bazel action and a Buck2 attach exercise,
 as well as standalone features and Buck2 limits.
