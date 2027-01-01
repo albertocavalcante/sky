@@ -4,7 +4,8 @@ description: Query language for Starlark source analysis
 ---
 
 Search Starlark sources for function definitions, `load` statements, calls and
-top-level assignments. skyquery reads the files and does not run them.
+top-level assignments. Source queries read files without executing them.
+The separate [compare command](#compare-two-configurations) runs a build tool.
 
 ## Installation
 
@@ -422,3 +423,110 @@ A string is in double quotes. It understands the escapes `\n`, `\t`, `\r`, `\\` 
 
 skyquery answers questions about source files: definitions, calls, assignments and
 loads. It does not know targets or the build graph. Use `bazel query` for those.
+
+## Compare two configurations
+
+A helper test passes, yet one build writes a different greeting. To see
+where the difference appears, compare the provider a rule returns and
+the text its write action plans to put in a file. Use a build of Sky that
+lists `skyquery compare --help`.
+
+**Run this only in a trusted workspace.** The command runs the selected
+build tool, which can evaluate project code and fetch dependencies. The
+JSON includes settings, provider values and file contents. Check for
+sensitive data before sharing it.
+
+### Bazel
+
+From the [greeting module](/sky/tools/skydap/#a-passing-helper-test-and-a-different-bazel-result),
+select the provider by its defining file and exported name.
+
+```sh
+skyquery compare --host=bazel --provider=//:greeting.bzl%GreetingInfo \
+  --left=style=casual --right=style=formal //:hello
+```
+
+With Bazel 9.4, the names remain sorted on both sides. The provider's
+`text` field changes from `Hi, Al and Bo!` to `Good day, Al and Bo!`.
+The planned write to `hello.txt` changes with it. That puts the difference
+in rule analysis, before any action runs.
+
+Each setting becomes a `--define` argument. The provider must be available
+to [cquery](https://bazel.build/query/cquery) and encodable as JSON.
+The configured target checksum comes from
+[aquery](https://bazel.build/query/aquery). The comparison uses the declared
+output path and requires an explicit `fileContents` field for every
+`FileWrite`. Omitted contents cannot establish an empty file.
+
+### Buck2
+
+Create an empty directory with these three files. The configuration rule
+selects a style, and the greeting rule exposes it as a provider.
+
+Save this as `.buckconfig`.
+
+```ini
+[cells]
+  root = .
+[build]
+  num_tokio_workers = 2
+```
+
+Save this as `defs.bzl`.
+
+```starlark
+DemoInfo = provider(fields = ["style"])
+
+def _formal_impl(ctx):
+    return [DefaultInfo(), ConfigurationInfo(constraints = {}, values = {"demo.style": "formal"})]
+
+formal_setting = rule(impl = _formal_impl, attrs = {}, is_configuration_rule = True)
+
+def _greeting_impl(ctx):
+    out = ctx.actions.write("greeting.txt", "Good day!\n" if ctx.attrs.style == "formal" else "Hi!\n")
+    return [DefaultInfo(default_output = out), DemoInfo(style = ctx.attrs.style)]
+
+greeting = rule(impl = _greeting_impl, attrs = {"style": attrs.string()})
+```
+
+Save this as `BUCK`.
+
+```starlark
+load(":defs.bzl", "formal_setting", "greeting")
+
+formal_setting(name = "formal")
+greeting(name = "hello", style = select({":formal": "formal", "DEFAULT": "casual"}))
+```
+
+Run from the project root.
+
+```sh
+skyquery compare --host=buck2 --isolation-dir=sky-demo \
+  --left=demo.style=casual --right=demo.style=formal //:hello
+```
+
+With Buck2 2026-01-24, both sides can print `root//:hello (<unspecified>)`.
+Look at `configurationArguments`, `providers.DemoInfo.style` and
+`plannedWrites`. The requested settings differ, the style changes and the
+planned greeting changes from `Hi!` to `Good day!`.
+
+Each setting becomes a `-c` argument. The command reads
+[cquery provider output](https://buck2.build/docs/users/commands/cquery/)
+and [experimental aquery output](https://buck2.build/docs/users/commands/aquery/).
+A write identifier names the action. It does not establish an output path.
+Some provider fields contain rendered descriptions of artifacts.
+
+### Read the result
+
+- `changedProviders` and `changedPlannedWrites` list names with different
+  values or a missing side. Empty lists mean the selected fields matched.
+  Other inputs and actions may still differ.
+- Use one literal `//package:target`. Repeat `--left` or `--right` to supply
+  multiple settings in order. Use `--workspace` for the project directory
+  and `--binary` for an absolute executable path.
+- The two configurations are queried sequentially. Avoid editing files or
+  changing settings during the comparison. The queries do not prove that a
+  build ran or that an output on disk has the planned contents.
+- Missing data, multiple configurations, unsupported actions and query
+  errors stop the comparison. For other action kinds, inspect the host's
+  action graph directly.
