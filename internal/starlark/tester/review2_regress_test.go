@@ -36,6 +36,129 @@ def test_b(wrapped, mock):
 	}
 }
 
+func TestMockFileScopedFixtureKeepsNestedFunction(t *testing.T) {
+	const fixtures = `
+def fixture_store(mock):
+    def fetch(url): return "net"
+    m = mock.wrap(fetch)
+    mock.when(m).then_return("fake")
+    return struct(fetch = m)
+
+def fixture_api(store):
+    return struct(get = lambda u: store.fetch(u), fetch = store.fetch)
+
+__fixture_config__ = {"api": "file"}
+`
+	const first = `
+def test_first(api, mock):
+    assert.eq(api.get("a"), "fake")
+    mock.when(api.fetch).then_return("changed")
+`
+	const second = `
+def test_second(api, mock):
+    assert.eq(api.get("b"), "fake")
+`
+	const both = `
+def test_second(api, store):
+    assert.eq(api.get("b"), "fake")
+    assert.eq(store.fetch("b"), "fake")
+`
+	const bothReverse = `
+def test_second(store, api):
+    assert.eq(store.fetch("b"), "fake")
+    assert.eq(api.get("b"), "fake")
+    mock_value = store.fetch("b")
+    assert.eq(mock_value, "fake")
+`
+	for _, tc := range []struct {
+		name, source, filter string
+		count                int
+	}{
+		{"first then second", fixtures + first + second, "", 2},
+		{"second then first", fixtures + strings.ReplaceAll(second, "test_second", "test_a") + strings.ReplaceAll(first, "test_first", "test_b"), "", 2},
+		{"second alone", fixtures + first + second, "test_second", 1},
+		{"both fixtures", fixtures + first + both, "", 2},
+		{"dependency before retained fixture", fixtures + first + bothReverse, "", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := DefaultOptions()
+			opts.Filter = tc.filter
+			res := runSrc(t, "m.star", tc.source, opts)
+			if len(res.Tests) != tc.count {
+				t.Fatalf("ran %d tests, want %d", len(res.Tests), tc.count)
+			}
+			for _, tr := range res.Tests {
+				if !tr.Passed {
+					t.Errorf("%s failed: %v", tr.Name, tr.Error)
+				}
+			}
+		})
+	}
+}
+
+func TestMockNestedFixtureResetIsReplayed(t *testing.T) {
+	res := runSrc(t, "m.star", `
+def fixture_store(mock):
+    def fetch(url): return "net"
+    m = mock.wrap(fetch)
+    mock.when(m).then_return("old")
+    mock.reset()
+    mock.when(m).called_with("b").then_return("fake")
+    return m
+
+def fixture_api(store):
+    return store
+
+__fixture_config__ = {"api": "file"}
+
+def test_first(api):
+    assert.eq([api("a"), api("b")], ["net", "fake"])
+
+def test_second(api):
+    assert.eq([api("a"), api("b")], ["net", "fake"])
+`, DefaultOptions())
+	if len(res.Tests) != 2 {
+		t.Fatalf("ran %d tests, want 2", len(res.Tests))
+	}
+	for _, tr := range res.Tests {
+		if !tr.Passed {
+			t.Errorf("%s failed: %v", tr.Name, tr.Error)
+		}
+	}
+}
+
+func TestMockNestedFixtureSharedByFileFixtures(t *testing.T) {
+	res := runSrc(t, "m.star", `
+def fixture_store(mock):
+    def fetch(url): return "net"
+    m = mock.wrap(fetch)
+    mock.when(m).then_return("fake")
+    m("setup")
+    return m
+
+def fixture_one(store): return store
+def fixture_two(store): return store
+
+__fixture_config__ = {"one": "file", "two": "file"}
+
+def test_first(one, two, mock):
+    assert.eq(mock.call_count(one), 1)
+    assert.eq(mock.call_count(two), 1)
+
+def test_second(one, two, mock):
+    assert.eq(mock.call_count(one), 1)
+    assert.eq(mock.call_count(two), 1)
+`, DefaultOptions())
+	if len(res.Tests) != 2 {
+		t.Fatalf("ran %d tests, want 2", len(res.Tests))
+	}
+	for _, tr := range res.Tests {
+		if !tr.Passed {
+			t.Errorf("%s failed: %v", tr.Name, tr.Error)
+		}
+	}
+}
+
 // Each test starts with the return values that a file-scoped fixture set, in any order of
 // the tests, and without what another test changed.
 func TestMockFileScopedFixtureKeepsReturns(t *testing.T) {

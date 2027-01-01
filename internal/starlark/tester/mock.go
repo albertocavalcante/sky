@@ -32,6 +32,8 @@ type MockManager struct {
 	done map[string]*fixtureRun
 	// used has the fixtures whose steps were done in the current test.
 	used map[string]bool
+	// restored has earlier runs whose retained mocks were restored in this test.
+	restored map[*fixtureRun]bool
 	// shared has the mocks in the runs of file-scoped fixtures. They stay the mocks of
 	// their functions in all tests.
 	shared map[starlark.Value]*MockWrapper
@@ -51,6 +53,8 @@ type fixtureRun struct {
 // do must hold the manager's mu.
 type mockStep struct {
 	fixture string
+	run     *fixtureRun
+	wrapper *MockWrapper
 	do      func()
 }
 
@@ -115,10 +119,11 @@ func sortedKwargs(kwargs []starlark.Tuple) []starlark.Tuple {
 // NewMockManager creates a new mock manager.
 func NewMockManager() *MockManager {
 	return &MockManager{
-		wrapped: make(map[starlark.Value]*MockWrapper),
-		done:    make(map[string]*fixtureRun),
-		used:    make(map[string]bool),
-		shared:  make(map[starlark.Value]*MockWrapper),
+		wrapped:  make(map[starlark.Value]*MockWrapper),
+		done:     make(map[string]*fixtureRun),
+		used:     make(map[string]bool),
+		restored: make(map[*fixtureRun]bool),
+		shared:   make(map[starlark.Value]*MockWrapper),
 	}
 }
 
@@ -186,7 +191,7 @@ func (mm *MockManager) addToOuter(name string, run *fixtureRun) {
 		return
 	}
 	outer := mm.running[last]
-	outer.steps = append(outer.steps, mockStep{fixture: name})
+	outer.steps = append(outer.steps, mockStep{fixture: name, run: run})
 	if outer.fileScoped {
 		mm.share(run)
 	}
@@ -214,13 +219,73 @@ func (mm *MockManager) step(wrapper *MockWrapper, do func()) {
 		return
 	}
 	run := mm.running[last]
-	run.steps = append(run.steps, mockStep{do: do})
+	run.steps = append(run.steps, mockStep{wrapper: wrapper, do: do})
 	if wrapper != nil {
 		run.mocks = append(run.mocks, wrapper)
 		if run.fileScoped {
 			mm.shared[wrapper.wrapped] = wrapper
 		}
 	}
+}
+
+// repeatMissing restores the original run's mocks that a re-executed fixture
+// did not touch. A file-scoped value may still hold those old wrappers.
+func (mm *MockManager) repeatMissing(old *fixtureRun, name string) {
+	mm.mu.Lock()
+	defer mm.mu.Unlock()
+	current := mm.done[name]
+	if old == nil || current == nil || old == current {
+		return
+	}
+	walk := func(root *fixtureRun, visit func(*MockWrapper)) {
+		seen := make(map[*fixtureRun]bool)
+		pending := []*fixtureRun{root}
+		for len(pending) > 0 {
+			run := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			if seen[run] {
+				continue
+			}
+			seen[run] = true
+			for _, step := range run.steps {
+				if step.wrapper != nil {
+					visit(step.wrapper)
+				}
+				if step.run != nil {
+					pending = append(pending, step.run)
+				}
+			}
+		}
+	}
+	touched := make(map[*MockWrapper]bool)
+	walk(current, func(wrapper *MockWrapper) { touched[wrapper] = true })
+	missing := make(map[*MockWrapper]bool)
+	walk(old, func(wrapper *MockWrapper) {
+		if !touched[wrapper] {
+			missing[wrapper] = true
+		}
+	})
+	var restore func(*fixtureRun)
+	restore = func(run *fixtureRun) {
+		if mm.restored[run] {
+			return
+		}
+		mm.restored[run] = true
+		for _, step := range run.steps {
+			if step.run != nil {
+				restore(step.run)
+			} else if step.wrapper == nil {
+				// mock.reset affects every wrapper, but replaying the global reset
+				// would also erase the new run's configuration.
+				for wrapper := range missing {
+					wrapper.cfg = nil
+				}
+			} else if missing[step.wrapper] {
+				step.do()
+			}
+		}
+	}
+	restore(old)
 }
 
 // Reset clears all mock configurations and call history in O(1) by bumping a
@@ -234,6 +299,7 @@ func (mm *MockManager) Reset() {
 	mm.gen++
 	mm.wrapped = make(map[starlark.Value]*MockWrapper)
 	clear(mm.used)
+	clear(mm.restored)
 }
 
 // clear is mock.reset: it clears all configurations and call history in a test.

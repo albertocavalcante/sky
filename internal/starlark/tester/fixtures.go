@@ -99,8 +99,11 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 			for _, step := range r.mock.useFixture(name) {
 				if step.do != nil {
 					r.mock.repeat(step)
-				} else if _, err := r.GetOrCompute(thread, step.fixture, registry); err != nil {
-					return nil, fmt.Errorf("resolving fixture %q dependencies: %w", name, err)
+				} else {
+					if _, err := r.GetOrCompute(thread, step.fixture, registry); err != nil {
+						return nil, fmt.Errorf("resolving fixture %q dependencies: %w", name, err)
+					}
+					r.mock.repeatMissing(step.run, step.fixture)
 				}
 			}
 		}
