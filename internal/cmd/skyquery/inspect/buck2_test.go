@@ -12,8 +12,8 @@ func TestParseBuck2Observation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Target != "root//:hello (<unspecified>)" {
-		t.Fatalf("target = %q", got.Target)
+	if got.ProviderTarget != "root//:hello (<unspecified>)" {
+		t.Fatalf("target = %q", got.ProviderTarget)
 	}
 	if got.Writes["greeting.txt"] != "Good day!\n" {
 		t.Fatalf("writes = %#v", got.Writes)

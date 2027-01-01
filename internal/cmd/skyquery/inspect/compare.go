@@ -87,7 +87,14 @@ func compare(ctx context.Context, o options, run invoke) (report, error) {
 	if err != nil {
 		return r, fmt.Errorf("host version: %w", err)
 	}
-	r = report{Host: o.host, Executable: o.binary, Workspace: o.workspace, Label: o.label, Isolation: o.isolation, Version: strings.TrimSpace(string(version)), Scope: "Sequential queries. Only returned providers and planned writes are compared. Source state may change. Execution is unknown."}
+	r = report{
+		Host: o.host, Executable: o.binary, Workspace: o.workspace, Label: o.label,
+		Isolation: o.isolation, Version: strings.TrimSpace(string(version)),
+		Scope: "Sequential queries compare returned providers and planned writes. Source state may change. Execution is unknown.",
+	}
+	if o.host == "bazel" {
+		r.Scope += " The checksum identifies only the action configuration. The provider configuration is unverified. Command-specific rc options can differ."
+	}
 	if r.Version == "" {
 		return report{}, errors.New("host did not report its version")
 	}

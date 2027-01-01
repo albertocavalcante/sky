@@ -25,8 +25,8 @@ func TestParseBazelGreeting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Target != "//:hello (80b6e69db0e1081e0b97c2d2902ff4bfc4962464a84e60ea7221d85a1ab6d18f)" {
-		t.Fatalf("target: %q", got.Target)
+	if got.ProviderTarget != "@@//:hello" || got.ActionTarget != "//:hello" || got.ActionChecksum != "80b6e69db0e1081e0b97c2d2902ff4bfc4962464a84e60ea7221d85a1ab6d18f" {
+		t.Fatalf("unexpected target provenance: %+v", got)
 	}
 	provider, ok := got.Providers[providerName].(map[string]any)
 	if !ok || provider["text"] != "Hi, Al and Bo!" {
@@ -71,5 +71,17 @@ func TestBazelProviderExprQuotesInput(t *testing.T) {
 	encoded, _ := json.Marshal(name)
 	if !strings.Contains(expr, string(encoded)) {
 		t.Fatalf("provider not safely quoted: %s", expr)
+	}
+}
+
+func TestSharedBazelPathsAreBounded(t *testing.T) {
+	// Two outputs each expand the same prefix. The JSON itself fits the input limit.
+	data := strings.Replace(bazelActions, `"actions":[`, `"actions":[{"configurationId":1,"fileContents":"x","mnemonic":"FileWrite","outputIds":[2],"primaryOutputId":2,"targetId":1},`, 1)
+	data = strings.Replace(data, `"artifacts":[`, `"artifacts":[{"id":2,"pathFragmentId":5},`, 1)
+	data = strings.Replace(data, `"pathFragments":[`, `"pathFragments":[{"id":5,"label":"other.txt","parentId":2},`, 1)
+	data = strings.Replace(data, "darwin_arm64-fastbuild", "x", 1)
+	data = strings.Replace(data, "bazel-out", strings.Repeat("x", outputLimit/2), 1)
+	if _, err := parseBazel("//:hello", providerName, []byte(bazelProviders), []byte(data)); err == nil || !strings.Contains(err.Error(), "expanded Bazel paths") {
+		t.Fatalf("unexpected result: %v", err)
 	}
 }

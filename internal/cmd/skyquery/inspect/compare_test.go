@@ -47,7 +47,7 @@ func TestCompareConfigurations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(calls) != 5 || result.Left.Target != owner || result.Right.Target != owner || result.Version != "test version" {
+			if len(calls) != 5 || result.Left.ProviderTarget != owner || result.Right.ProviderTarget != owner || result.Version != "test version" {
 				t.Fatalf("observations: %+v", result)
 			}
 			for _, args := range calls[1:3] {

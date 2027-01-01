@@ -453,8 +453,10 @@ in rule analysis, before any action runs.
 
 Each setting becomes a `--define` argument. The provider must be available
 to [cquery](https://bazel.build/query/cquery) and encodable as JSON.
-The configured target checksum comes from
-[aquery](https://bazel.build/query/aquery). The comparison uses the declared
+The `actionConfigurationChecksum` comes from
+[aquery](https://bazel.build/query/aquery) alone. The provider configuration
+is unverified. A `.bazelrc` can give `cquery` and `aquery` different options
+even in an unchanged workspace. The comparison uses the declared
 output path and requires an explicit `fileContents` field for every
 `FileWrite`. Omitted contents cannot establish an empty file.
 

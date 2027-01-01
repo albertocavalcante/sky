@@ -102,6 +102,9 @@ func parseBazel(label, provider string, providers, actions []byte) (observation,
 		}
 		artifacts[a.ID] = a.FragmentID
 	}
+	// A small graph can share a long prefix among many different outputs.
+	// Charge each visit and expanded byte before allocating the joined path.
+	visits, budget := 1<<18, outputLimit
 	writes := make(map[string]string)
 	for _, a := range graph.Actions {
 		if a.TargetID != graph.Targets[0].ID || a.Configuration != graph.Configurations[0].ID || a.Mnemonic != "FileWrite" || a.FileContents == nil || len(a.OutputIDs) != 1 || a.OutputIDs[0] != a.PrimaryOutput {
@@ -122,6 +125,11 @@ func parseBazel(label, provider string, providers, actions []byte) (observation,
 			if !ok {
 				return observation{}, fmt.Errorf("the Bazel artifact references missing path fragment")
 			}
+			visits--
+			budget -= len(f.label) + 1
+			if visits < 0 || budget < 0 {
+				return observation{}, fmt.Errorf("expanded Bazel paths exceed the comparison limit")
+			}
 			parts = append(parts, f.label)
 			id = f.parent
 		}
@@ -135,9 +143,11 @@ func parseBazel(label, provider string, providers, actions []byte) (observation,
 		writes[path] = *a.FileContents
 	}
 	return observation{
-		Target:    label + " (" + graph.Configurations[0].Checksum + ")",
-		Providers: map[string]any{provider: value},
-		Writes:    writes,
+		ProviderTarget: row.Label,
+		ActionTarget:   graph.Targets[0].Label,
+		ActionChecksum: graph.Configurations[0].Checksum,
+		Providers:      map[string]any{provider: value},
+		Writes:         writes,
 	}, nil
 }
 

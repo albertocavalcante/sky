@@ -10,9 +10,11 @@ import (
 )
 
 type observation struct {
-	Target    string            `json:"configuredTarget"`
-	Providers map[string]any    `json:"providers"`
-	Writes    map[string]string `json:"plannedWrites"`
+	ProviderTarget string            `json:"providerTarget"`
+	ActionTarget   string            `json:"actionTarget"`
+	ActionChecksum string            `json:"actionConfigurationChecksum,omitempty"`
+	Providers      map[string]any    `json:"providers"`
+	Writes         map[string]string `json:"plannedWrites"`
 }
 
 // Query results use object keys as identities. encoding/json normally

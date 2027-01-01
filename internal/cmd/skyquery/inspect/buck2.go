@@ -33,7 +33,8 @@ func parseBuck2(label string, providers, actions []byte) (observation, error) {
 		if !ok || len(values) == 0 {
 			return result, fmt.Errorf("Buck2 providers: missing providers for %q", key)
 		}
-		result.Target = key
+		result.ProviderTarget = key
+		result.ActionTarget = key
 		result.Providers = values
 	}
 	var actionRows map[string]any
@@ -51,7 +52,7 @@ func parseBuck2(label string, providers, actions []byte) (observation, error) {
 			return observation{}, fmt.Errorf("Buck2 actions: missing kind for %q", key)
 		}
 		if kind == "analysis" {
-			if key != result.Target {
+			if key != result.ProviderTarget {
 				return observation{}, fmt.Errorf("Buck2 actions: unexpected analysis target %q", key)
 			}
 			continue
@@ -60,7 +61,7 @@ func parseBuck2(label string, providers, actions []byte) (observation, error) {
 			return observation{}, fmt.Errorf("Buck2 actions: unsupported kind %q", kind)
 		}
 		owner, ok := buck2ActionOwner(key)
-		if !ok || owner != result.Target {
+		if !ok || owner != result.ProviderTarget {
 			return observation{}, fmt.Errorf("Buck2 actions: unexpected action owner %q", key)
 		}
 		id, ok := row["identifier"].(string)
@@ -77,7 +78,7 @@ func parseBuck2(label string, providers, actions []byte) (observation, error) {
 		result.Writes[id] = contents
 	}
 	if len(result.Writes) == 0 {
-		return observation{}, fmt.Errorf("Buck2 actions: no supported write actions for %q", result.Target)
+		return observation{}, fmt.Errorf("Buck2 actions: no supported write actions for %q", result.ProviderTarget)
 	}
 	return result, nil
 }
