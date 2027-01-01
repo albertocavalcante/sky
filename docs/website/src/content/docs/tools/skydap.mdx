@@ -9,11 +9,9 @@ description: Starlark Debug Adapter Protocol (DAP) server
 
 Choose the runtime that can answer your question.
 
-| Question | Where to look |
-| --- | --- |
-| Does a helper sort its inputs correctly? | Debug a test in Sky's own interpreter. |
-| Which value did a Bazel configuration select, and what action did it plan? | Use Bazel's [action query](https://bazel.build/query/aquery). For live debugging use [Bazel for VS Code](https://github.com/bazel-contrib/vscode-bazel/blob/fad2bc5da6543035f7d5aef30a95db4c6b58cc5c/README.md#using-the-starlark-debugger). |
-| What is a live Buck2 evaluation doing? | [Attach to Buck2](#when-a-buck2-breakpoint-does-not-fire) and trigger an evaluation. |
+- **Does a helper sort its inputs correctly?** [Debug a test](#a-passing-helper-test-and-a-different-bazel-result) in Sky's own interpreter.
+- **Which value did Bazel select, and what action did it plan?** [Query the configured action](#a-passing-helper-test-and-a-different-bazel-result). For live debugging, use [Bazel for VS Code](https://github.com/bazel-contrib/vscode-bazel/blob/fad2bc5da6543035f7d5aef30a95db4c6b58cc5c/README.md#using-the-starlark-debugger).
+- **What is a live Buck2 evaluation doing?** [Attach to Buck2](#when-a-buck2-breakpoint-does-not-fire) and trigger an evaluation.
 
 ### A passing helper test and a different Bazel result
 
@@ -75,7 +73,7 @@ With Bazel 9.4.0, the respective `FileWriteContents` values were
 `SGksIEFsIGFuZCBCbyE=` (`Hi, Al and Bo!`) and
 `R29vZCBkYXksIEFsIGFuZCBCbyE=` (`Good day, Al and Bo!`). These are base64
 encodings. Both results can be correct because the selected `polite` attribute
-changes the rule's input. `aquery` describes planned actions. It does not execute
+changes the rule's input. [`aquery`](https://bazel.build/query/aquery) describes planned actions. It does not execute
 them or prove the contents of an output on disk. Use
 [cquery](https://bazel.build/query/cquery) to inspect configured dependencies.
 
@@ -216,8 +214,8 @@ still runs if `testName` names it.
 
 ### Tests with host stubs
 
-If a test passes with `skytest -stubs bazel_stubs.star .` but the debugger
-reports an undefined `provider`, pass the same file in the DAP launch request.
+If `skytest -stubs bazel_stubs.star .` succeeds but a debug session cannot
+find `provider`, pass the same stubs file in the DAP launch request.
 The [greeting test exercise](#a-passing-helper-test-and-a-different-bazel-result)
 shows a complete launch configuration.
 
