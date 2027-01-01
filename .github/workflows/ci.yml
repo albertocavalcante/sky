@@ -64,6 +64,15 @@ jobs:
       - name: Test
         run: go tool -modfile=tools/testsum/go.mod gotestsum --format pkgname-and-test-fails --jsonfile test-output.json -- -race -timeout 10m ./...
 
+      - name: Test without executable lint checks
+        run: |
+          go test -tags=sky_full,sky_no_lint_checks ./internal/cmd/skylint ./cmd/sky ./cmd/skylint
+          deps=$(go list -deps -tags=sky_full,sky_no_lint_checks ./cmd/sky ./cmd/skylint)
+          if grep -Fxq 'github.com/albertocavalcante/sky/internal/starlark/linter/starcheck' <<<"$deps"; then
+            echo 'Unexpected executable lint check runner in tagged build' >&2
+            exit 1
+          fi
+
   # ===========================================================================
   # Binary size: build every CLI and compare with .binary-size.json
   # ===========================================================================

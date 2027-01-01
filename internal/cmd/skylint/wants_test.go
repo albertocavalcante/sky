@@ -1,3 +1,5 @@
+//go:build !sky_no_lint_checks
+
 package skylint
 
 import (

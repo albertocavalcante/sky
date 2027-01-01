@@ -4,6 +4,7 @@ go_library(
     name = "skylint",
     srcs = [
         "baseline.go",
+        "check_enabled.go",
         "run.go",
         "size.go",
         "wants.go",

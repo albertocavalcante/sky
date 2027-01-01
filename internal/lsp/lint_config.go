@@ -60,7 +60,7 @@ func (d *lintDrivers) noteUnrun(path string, driver *linter.Driver, checks int) 
 		d.told.Delete(path)
 		return
 	}
-	message := fmt.Sprintf("Sky does not run code of a project in the editor, so the %d check(s) of %s do not run here. Run skylint.", checks, path)
+	message := fmt.Sprintf("Sky does not run code of a project in the editor, so the %d check(s) of %s do not run here. Use a build of skylint with Starlark checks enabled.", checks, path)
 	if before, _ := d.told.Swap(path, message); before != message {
 		d.unrun.Store(driver, message)
 	}

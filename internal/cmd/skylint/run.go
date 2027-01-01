@@ -24,9 +24,10 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintconfig"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintrules"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/sarifreport"
-	"github.com/albertocavalcante/sky/internal/starlark/linter/starcheck"
 	"github.com/albertocavalcante/sky/internal/version"
 )
+
+var errChecksUnavailable = errors.New("lint.check is not supported in this build (sky_no_lint_checks)")
 
 // Exit codes
 const (
@@ -88,8 +89,13 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		dialectFlag = value
 		return choice.CheckFlag(value)
 	})
-	fs.BoolVar(&pluginsFlag, "plugins", true, "run the checks of the project's configuration, which are Starlark code of the project; --plugins=false skips them")
-	fs.BoolVar(&fixChecksFlag, "fix-checks", false, "with --fix, also apply the fixes that the project's checks suggest")
+	if checksAvailable {
+		fs.BoolVar(&pluginsFlag, "plugins", true, "run the checks of the project's configuration, which are Starlark code of the project; --plugins=false skips them")
+		fs.BoolVar(&fixChecksFlag, "fix-checks", false, "with --fix, also apply the fixes that the project's checks suggest")
+	} else {
+		fs.BoolVar(&pluginsFlag, "plugins", false, "executable project checks are unavailable in this build")
+		fs.BoolVar(&fixChecksFlag, "fix-checks", false, "executable project checks are unavailable in this build")
+	}
 	fs.BoolVar(&testFlag, "test", false, "test the project's own rules: compare their findings in the files with '# want namespace/rule' comments")
 	fs.StringVar(&baselineFlag, "baseline", "", "report only where there are more findings of a rule in a file than the baseline file has")
 	fs.StringVar(&writeBaselineFlag, "write-baseline", "", "record the findings of this run in a baseline file")
@@ -140,6 +146,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitOK
 	}
 
+	if !checksAvailable && (pluginsFlag || fixChecksFlag) {
+		cli.Writef(stderr, "skylint: %v\n", errChecksUnavailable)
+		return exitError
+	}
+
 	// Create registry and register all buildtools rules
 	registry := linter.NewRegistry()
 	if err := registry.Register(lintrules.All(predeclared.Provider{})...); err != nil {
@@ -151,6 +162,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	// for listings and explanations when the project supplies the configuration.
 	if configFlag == "" && (listRulesFlag || listCategoriesFlag || explainFlag != "") {
 		if err := registerStaticPolicies(registry); err != nil {
+			if errors.Is(err, errChecksUnavailable) {
+				cli.Writef(stderr, "skylint: %v\n", err)
+				return exitError
+			}
 			cli.Writef(stderr, "skylint: warning: the rules of the project are not listed: %v\n", err)
 		}
 	}
@@ -179,6 +194,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	config, source, project, err := loadLintConfig(configFlag, cwd)
 	if err != nil {
 		cli.Writef(stderr, "skylint: failed to load config: %v\n", err)
+		return exitError
+	}
+	if !checksAvailable && len(config.Checks) > 0 {
+		cli.Writef(stderr, "skylint: %v\n", errChecksUnavailable)
 		return exitError
 	}
 	configSource := source.Path
@@ -679,47 +698,13 @@ func registerStaticPolicies(registry *linter.Registry) error {
 	if err != nil {
 		return err
 	}
+	if !checksAvailable && len(config.Checks) > 0 {
+		return errChecksUnavailable
+	}
 	if err := registry.Register(lintrules.Policies(config.Policies, predeclared.Provider{})...); err != nil {
 		return err
 	}
 	return registry.Register(lintrules.Unrun(config.Checks)...)
-}
-
-// loadChecks gives each check that is on the code of the project, unless plugins
-// is false, and then says how many did not run.
-func loadChecks(ctx context.Context, registry *linter.Registry, config *linter.Config, unrun []*linter.Rule, plugins, fixes bool, stderr io.Writer) error {
-	if len(config.Checks) == 0 {
-		return nil
-	}
-	enabled, err := registry.EnabledRules()
-	if err != nil {
-		return err
-	}
-	var checks []linter.Check
-	var placeholders []*linter.Rule
-	for i, check := range config.Checks {
-		if slices.Contains(enabled, unrun[i]) {
-			checks, placeholders = append(checks, check), append(placeholders, unrun[i])
-		}
-	}
-	if len(checks) == 0 {
-		return nil
-	}
-	if !plugins {
-		cli.Writef(stderr, "skylint: note: %d check(s) of the project did not run (--plugins=false)\n", len(checks))
-		return nil
-	}
-	rules, err := starcheck.Rules(ctx, config.ChecksDir, checks, starcheck.Options{
-		Print: func(message string) { cli.Writeln(stderr, message) },
-		Fixes: fixes,
-	})
-	if err != nil {
-		return err
-	}
-	for i, rule := range rules {
-		placeholders[i].Doc, placeholders[i].Run = rule.Doc, rule.Run
-	}
-	return nil
 }
 
 // conflictNote says once that marker files of two hosts leave open whose files are

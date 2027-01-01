@@ -13,6 +13,9 @@ import (
 )
 
 func TestBaseline(t *testing.T) {
+	if !checksAvailable {
+		t.Skip("requires executable lint checks")
+	}
 	t.Setenv("SKY_CONFIG", "")
 	t.Chdir(t.TempDir())
 	write := func(name, text string) {

@@ -86,13 +86,13 @@ func TestProjectPolicyTextIsInert(t *testing.T) {
 		}
 	}
 	write("BUILD", "genrule(name = \"a\")\ngo_test(name = \"b\")\n")
-	write("sky.toml", `[[lint.check]]
+	check := `[[lint.check]]
 id = "acme/check"
 file = "check.star"
 function = "check"
 doc = "ordinary \u001b[31mred \u202Etext ##[error] ##vso[task.logissue]"
-
-[[lint.ban]]
+`
+	config := `[[lint.ban]]
 id = "acme/ban"
 call = "genrule"
 message = "ordinary \u001b[31mred \u202Etext ##[error] ##vso[task.logissue]"
@@ -107,7 +107,11 @@ id = "acme/require"
 call = "go_test"
 args = ["tags"]
 message = "ordinary \u001b[31mred \u202Etext ##[error] ##vso[task.logissue]"
-`)
+`
+	if checksAvailable {
+		config = check + config
+	}
+	write("sky.toml", config)
 	for _, args := range [][]string{
 		{"--explain=acme/check"},
 		{"--explain=acme/ban"},
@@ -116,6 +120,9 @@ message = "ordinary \u001b[31mred \u202Etext ##[error] ##vso[task.logissue]"
 		{"--list-rules"},
 		{"--format=compact", "--plugins=false", "BUILD"},
 	} {
+		if !checksAvailable && args[0] == "--explain=acme/check" {
+			continue
+		}
 		var out, errs bytes.Buffer
 		RunWithIO(t.Context(), args, nil, &out, &errs)
 		got := out.String()
@@ -132,6 +139,9 @@ message = "ordinary \u001b[31mred \u202Etext ##[error] ##vso[task.logissue]"
 }
 
 func TestProjectCheckDocLeadingCommandIsInert(t *testing.T) {
+	if !checksAvailable {
+		t.Skip("requires executable lint checks")
+	}
 	t.Setenv("SKY_CONFIG", "")
 	t.Chdir(t.TempDir())
 	if err := os.Mkdir(".git", 0o755); err != nil {

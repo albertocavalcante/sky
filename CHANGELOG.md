@@ -22,6 +22,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skyquery`:** `hasarg(name, query)` finds the calls that pass an argument, such
   as `hasarg(testonly, calls("*", //...))`. With `-`, it finds those that do not
   name it.
+- **skylint** can be built with `-tags=sky_no_lint_checks` to exclude executable
+  project checks. It still supports declarative bans and requirements and reports
+  an error when the configuration includes `[[lint.check]]`.
 - **Starlark checks can suggest fixes** with `ctx.edit.set_arg` and
   `ctx.edit.replace`. `skylint --fix` applies them only with `--fix-checks`.
 - **Starlark checks see functions**: `file.defs()` gives names, parameters,
