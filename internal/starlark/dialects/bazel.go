@@ -160,15 +160,32 @@ func (p provider) bazelPin() bazelPin {
 	return bazelPin{version, release}
 }
 
+const bazelSnapshotNote = " Based on the Bazel 9.0.0 snapshot."
+
 func (p bazelPin) note(fact availability) string {
-	const snapshot = " Based on the Bazel 9.0.0 snapshot."
 	if p.version == "" {
-		return snapshot
+		return bazelSnapshotNote
 	}
 	if fact == untested {
-		return snapshot + " Unverified for the project pin " + p.version + "."
+		return bazelSnapshotNote + " Unverified for the project pin " + p.version + "."
 	}
-	return snapshot + " Project pin " + p.version + "."
+	return bazelSnapshotNote + " Project pin " + p.version + "."
+}
+
+// repoNameNoneNote describes only the probed call form under default semantics.
+func (p bazelPin) repoNameNoneNote() string {
+	if p.version == "" {
+		return bazelSnapshotNote
+	}
+	note := bazelSnapshotNote + " Project pin " + p.version + "."
+	switch p.repoNameNone {
+	case accepted:
+		return note + " This release accepts repo_name = None by default."
+	case rejected:
+		return note + " This release rejects repo_name = None by default."
+	default:
+		return note + " Support for repo_name = None is unverified."
+	}
 }
 
 func (p bazelPin) adjustModule(b *builtins.Builtins) {
@@ -182,7 +199,7 @@ func (p bazelPin) adjustModule(b *builtins.Builtins) {
 		case "flag_alias":
 			fn.Doc += p.note(p.flagAlias)
 		case "bazel_dep":
-			fn.Doc += p.note(p.repoNameNone)
+			fn.Doc += p.repoNameNoneNote()
 			if p.repoNameNone == rejected {
 				for j, param := range fn.Params {
 					if param.Name == "repo_name" {

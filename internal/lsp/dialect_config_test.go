@@ -1029,7 +1029,7 @@ func TestProjectBazelPin(t *testing.T) {
 	// Change only the pin on disk. Keep the same open buffer and document version.
 	const path = "old/MODULE.bazel"
 	got := hoverAt(t, s, uri(path), "bazel_dep()", 0, 2)
-	if !strings.Contains(got, "8.0.0") || strings.Contains(got, "string | None") {
+	if !strings.Contains(got, "Project pin 8.0.0. This release rejects repo_name = None by default.") || strings.Contains(got, "string | None") {
 		t.Errorf("hover for 8.0.0 = %q", got)
 	}
 	for _, pin := range []string{"8.0.0", "8.2.0", "8.0.0", "latest"} {
@@ -1059,16 +1059,26 @@ func TestProjectBazelPin(t *testing.T) {
 		}
 		check("old/defs.bzl", "attr.", "label_list_dict", tc.attr)
 		got := hoverAt(t, s, uri(path), "bazel_dep()", 0, 2)
-		if !strings.Contains(got, "Project pin "+tc.pin+".") || strings.Contains(got, "string | None") != tc.none {
+		verdict := "rejects"
+		if tc.none {
+			verdict = "accepts"
+		}
+		want := "Project pin " + tc.pin + ". This release " + verdict + " repo_name = None by default."
+		if !strings.Contains(got, want) || strings.Contains(got, "string | None") != tc.none {
 			t.Errorf("hover for %s = %q", tc.pin, got)
 		}
 	}
 	// A tested attribute on a different branch does not prove module calls.
 	createTestFile(t, base, "old/.bazelversion", "7.7.3\n")
-	for _, call := range []string{"flag_alias()", "bazel_dep()"} {
-		if got := hoverAt(t, s, uri(path), call, 0, 1); !strings.Contains(got, "Unverified for the project pin 7.7.3.") {
-			t.Errorf("%s should retain the unverified snapshot, got %q", call, got)
-		}
+	if got := hoverAt(t, s, uri(path), "flag_alias()", 0, 1); !strings.Contains(got, "Unverified for the project pin 7.7.3.") {
+		t.Errorf("flag_alias should retain the unverified snapshot, got %q", got)
+	}
+	if got := hoverAt(t, s, uri(path), "bazel_dep()", 0, 2); !strings.Contains(got, "Project pin 7.7.3. Support for repo_name = None is unverified.") || !strings.Contains(got, "string | None") {
+		t.Errorf("bazel_dep should retain the unverified snapshot, got %q", got)
+	}
+	// Another root keeps its own release when the first root changes.
+	if got := hoverAt(t, s, uri("old/nested/MODULE.bazel"), "bazel_dep()", 0, 2); !strings.Contains(got, "Project pin 8.9.0. This release accepts repo_name = None by default.") {
+		t.Errorf("nested project hover = %q", got)
 	}
 }
 
@@ -1080,9 +1090,11 @@ func TestProjectPinFallback(t *testing.T) {
 	uri := pathToURI(filepath.Join(base, "MODULE.bazel"))
 	check := func() {
 		t.Helper()
-		got := hoverAt(t, s, uri, "flag_alias()", 0, 1)
-		if !strings.Contains(got, "Bazel 9.0.0 snapshot") || strings.Contains(got, "Project pin") || strings.Contains(got, "untrusted") {
-			t.Errorf("fallback hover = %q", got)
+		for _, call := range []string{"flag_alias()", "bazel_dep()"} {
+			got := hoverAt(t, s, uri, call, 0, 1)
+			if !strings.Contains(got, "Bazel 9.0.0 snapshot") || strings.Contains(got, "Project pin") || strings.Contains(got, "untrusted") || strings.Contains(got, "repo_name = None") {
+				t.Errorf("fallback hover for %s = %q", call, got)
+			}
 		}
 	}
 	check()

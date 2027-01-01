@@ -892,6 +892,11 @@ With a saved `.bazelversion` containing `8.9.0` beside `MODULE.bazel`,
 and request completion again. Hover and signature help follow the same choice
 without a server restart.
 
+Hover over `bazel_dep` in `MODULE.bazel` to see whether the pinned release
+accepts `repo_name = None` by default. Bazel 8.0.0 rejects it and 8.9.0
+accepts it. For 7.7.3, the hover marks support as unverified even though
+the bundled signature includes `None`.
+
 Sky starts with the bundled Bazel 9.0.0 snapshot and adjusts three hints
 using calls tested with the exact releases below. The [original probes](https://github.com/albertocavalcante/sky/issues/772#issuecomment-8108444077)
 show why a single minimum version can give the wrong answer.
