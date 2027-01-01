@@ -503,10 +503,12 @@ greeting(name = "hello", style = select({":formal": "formal", "DEFAULT": "casual
 From the project root, check what `select()` passed to the rule.
 
 ```sh
-buck2 --isolation-dir=sky-demo cquery //:hello -c demo.style=casual \
-  --output-format=json --output-attribute '^style$'
-buck2 --isolation-dir=sky-demo cquery //:hello -c demo.style=formal \
-  --output-format=json --output-attribute '^style$'
+buck2 --isolation-dir=sky-demo cquery //:hello \
+  -c demo.style=casual --output-format=json \
+  --output-attribute '^style$'
+buck2 --isolation-dir=sky-demo cquery //:hello \
+  -c demo.style=formal --output-format=json \
+  --output-attribute '^style$'
 ```
 
 With Buck2 2026-01-24, both results use the key `root//:hello (<unspecified>)`.
