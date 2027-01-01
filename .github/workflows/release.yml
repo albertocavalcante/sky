@@ -75,6 +75,7 @@ jobs:
       version: ${{ steps.select.outputs.version }}
       date: ${{ steps.select.outputs.date }}
       archives: ${{ steps.select.outputs.archives }}
+      test_lint: ${{ steps.select.outputs.test_lint }}
     steps:
       # This fence runs before checking out or executing repository code.
       - name: Require the protected main workflow
@@ -125,11 +126,19 @@ jobs:
             printf 'version=%s\n' "$version"
           } >>"$GITHUB_OUTPUT"
 
+          # The last main commit before skylint could load project checks (#993).
+          # Older snapshots cannot report the new unsupported-check diagnostic.
+          test_lint=true
+          if read_git merge-base --is-ancestor "$commit" 238afc01047d7146434936646616e7e4b5bd6136; then
+            test_lint=false
+          fi
+          echo "test_lint=$test_lint" >>"$GITHUB_OUTPUT"
+
           archives=true
           if [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" =~ ^[0-9a-f]{40}$ ]] &&
             read_git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
             read_git diff --quiet "$BEFORE" "$GITHUB_SHA" -- cmd/sky \
-              .github/workflows/{release,test-release}.yml .github/scripts/{package-release,test-release}.sh \
+              .github/workflows/{release,test-release}.yml .github/scripts/{package-release,test-release,check-snapshot-lint}.sh \
               docs/website/src/content/docs/getting-started/installation.mdx; then
             archives=false
           fi
@@ -354,6 +363,7 @@ jobs:
       version: ${{ needs.resolve.outputs.version }}
       artifact: release-archives
       checksums: ${{ needs.package.outputs.checksums }}
+      test_lint: ${{ needs.resolve.outputs.test_lint == 'true' }}
 
   # Signs a statement that this workflow made these files from this commit, and
   # puts it in a public log. The only job that can add attestations to the

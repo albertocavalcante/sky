@@ -24,6 +24,10 @@ on:
         description: "SHA-256 of checksums.txt"
         required: true
         type: string
+      test_lint:
+        description: Check the current project lint policy contract
+        required: true
+        type: boolean
   workflow_dispatch:
     inputs:
       version:
@@ -107,5 +111,5 @@ jobs:
       - name: Test the archives
         env:
           PLATFORM: ${{ matrix.platform }}
-          SKY_TEST_RELEASE_LINT: ${{ inputs.artifact != '' }}
+          SKY_TEST_RELEASE_LINT: ${{ inputs.test_lint }}
         run: .github/scripts/test-release.sh release "$PLATFORM" "$VERSION"
