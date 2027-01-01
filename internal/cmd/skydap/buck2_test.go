@@ -52,6 +52,15 @@ func (f *fakeBuck2Adapter) Attach(_ context.Context, _ *server.Session, _ *dap.A
 	return &dap.AttachResponse{}, nil
 }
 
+// Reproduce a daemon that treats every logpoint as an ordinary stop.
+func (f *fakeBuck2Adapter) SetBreakpoints(_ context.Context, _ *server.Session, req *dap.SetBreakpointsRequest) (*dap.SetBreakpointsResponse, error) {
+	bps := make([]dap.Breakpoint, len(req.Arguments.Breakpoints))
+	for i, bp := range req.Arguments.Breakpoints {
+		bps[i] = dap.Breakpoint{Verified: true, Line: bp.Line}
+	}
+	return &dap.SetBreakpointsResponse{Body: dap.SetBreakpointsResponseBody{Breakpoints: bps}}, nil
+}
+
 func (f *fakeBuck2Adapter) Disconnect(_ context.Context, _ *server.Session, _ *dap.DisconnectRequest) (*dap.DisconnectResponse, error) {
 	return &dap.DisconnectResponse{}, nil
 }
@@ -82,6 +91,11 @@ func runFakeBuck2Helper(args []string) int {
 }
 
 func TestRunWithIO_AttachBuck2Stdio(t *testing.T) {
+	t.Run("native", func(t *testing.T) { testBuck2Stdio(t, false) })
+	t.Run("guarded", func(t *testing.T) { testBuck2Stdio(t, true) })
+}
+
+func testBuck2Stdio(t *testing.T, guarded bool) {
 	t.Setenv(buck2HelperEnv, "1")
 	exe, err := os.Executable()
 	if err != nil {
@@ -95,14 +109,20 @@ func TestRunWithIO_AttachBuck2Stdio(t *testing.T) {
 
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
+	args := []string{"--attach-buck2", "--buck2=" + exe, "--buck2-cwd=" + t.TempDir()}
+	if guarded {
+		args = append(args, "--guard-buck2-logpoints")
+	}
+	args = append(args, "--", "--isolation-dir=test")
 	go func() {
 		done <- skydap.RunWithIO(
 			ctx,
-			[]string{"--attach-buck2", "--buck2=" + exe, "--buck2-cwd=" + t.TempDir(), "--", "--isolation-dir=test"},
+			args,
 			srvIn,
 			srvOut,
 			&stderr,
 		)
+		_ = srvIn.Close()
 		_ = srvOut.Close()
 	}()
 
@@ -142,6 +162,19 @@ func TestRunWithIO_AttachBuck2Stdio(t *testing.T) {
 		t.Fatalf("unexpected AttachResponse: %+v", attachResp)
 	}
 
+	logpoint := dap.SourceBreakpoint{Line: 2, LogMessage: "x = {x}"}
+	line := dap.SourceBreakpoint{Line: 3}
+	reply := c.SetBreakpoints(t, "BUCK", logpoint, line).Body.Breakpoints
+	if len(reply) != 2 || reply[0].Verified == guarded || reply[0].Line != 2 || !reply[1].Verified || reply[1].Line != 3 {
+		t.Fatalf("unexpected mixed replacement: %+v", reply)
+	}
+	if guarded && !strings.Contains(reply[0].Message, "logpoint") {
+		t.Fatalf("missing rejection explanation: %+v", reply[0])
+	}
+	reply = c.SetBreakpoints(t, "BUCK", logpoint).Body.Breakpoints
+	if len(reply) != 1 || reply[0].Verified == guarded {
+		t.Fatalf("unexpected logpoint-only replacement: %+v", reply)
+	}
 	c.Disconnect(t, false)
 	_ = cliOut.Close()
 	_ = cliIn.Close()
