@@ -28,8 +28,17 @@ export function registerDebugger(ctx: ExtensionContext): void {
     },
     // VS Code can handle debugServer without calling our descriptor factory.
     resolveDebugConfigurationWithSubstitutedVariables(_folder, config) {
-      validateGuardConfiguration(config);
-      return config;
+      try {
+        validateGuardConfiguration(config);
+        return config;
+      } catch (error) {
+        // Return null so VS Code opens the offending launch configuration.
+        // A thrown error would open a fixed-width modal at high zoom.
+        void vscode.window.showErrorMessage(
+          error instanceof Error ? error.message : "Check guardLogpoints in launch.json."
+        );
+        return null;
+      }
     },
   };
 

@@ -396,7 +396,7 @@ export function validateGuardConfiguration(cfg: StarlarkDebugConfig): void {
       cfg.debugServer !== undefined)
   ) {
     throw new Error(
-      "guardLogpoints requires a Buck2 attach using a locally spawned adapter. Remove port and debugServer or disable guardLogpoints."
+      "For guardLogpoints, attach to Buck2 without port or debugServer."
     );
   }
 }
