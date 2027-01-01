@@ -39,7 +39,7 @@ skydoc -toc=false lib.star
 
 | Flag | Description |
 |------|-------------|
-| `-o` | Output file (default: stdout) |
+| `-o` | Write to a different file (default: stdout). If it points to the input, skydoc exits with code 2 and leaves the file unchanged. |
 | `-format` | Output format: `markdown`, `json` (default: `markdown`) |
 | `-private` | Include private symbols (starting with `_`) |
 | `-title` | Document title (default: filename) |

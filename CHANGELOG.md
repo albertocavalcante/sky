@@ -91,6 +91,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **skydoc** refuses to overwrite its input with generated documentation, even
+  when `-o` names a link to the same file.
 - A **`config.sky`** or `sky.star` that starts with a byte order mark loads. Before, it
   was an error.
 - **`skydap`** debugs files that start with a byte order mark. Before, they did not start.
