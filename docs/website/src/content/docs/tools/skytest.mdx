@@ -537,9 +537,10 @@ that it uses, does something with a mock. What a test sets on a mock, and the ca
 makes, end with the test.
 
 When a test-scoped fixture creates a new function and wraps it, a file-scoped
-fixture can retain its original mock. A test that also takes the test-scoped
-fixture receives a new mock from its new run. Both start with their fixture's
-configuration, but changing one does not change the other.
+fixture can retain that mock. In the first test that uses both fixtures they
+share the same mock. In later tests the test-scoped fixture runs again and
+creates a new mock, while the file-scoped fixture keeps the original. Changing
+one of these mocks does not change the other.
 
 ## Output Formats
 

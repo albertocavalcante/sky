@@ -159,6 +159,81 @@ def test_second(one, two, mock):
 	}
 }
 
+func TestMockRetainedFixtureRespectsLaterReset(t *testing.T) {
+	const src = `
+def fixture_store(mock):
+    def fetch(url): return "net"
+    m = mock.wrap(fetch)
+    mock.when(m).then_return("fake")
+    m("setup")
+    return m
+
+def fixture_api(store): return store
+def fixture_clear(mock): mock.reset()
+__fixture_config__ = {"api": "file"}
+
+def test_a(api, mock):
+    assert.eq(mock.call_count(api), 1)
+    assert.eq(api("a"), "fake")
+
+def test_b(store, clear, api, mock):
+    assert.eq(mock.call_count(store), 0)
+    assert.eq(mock.call_count(api), 0)
+    assert.eq(store("b"), "net")
+    assert.eq(api("b"), "net")
+`
+	for _, filter := range []string{"", "test_b"} {
+		opts := DefaultOptions()
+		opts.Filter = filter
+		res := runSrc(t, "m.star", src, opts)
+		want := 2
+		if filter != "" {
+			want = 1
+		}
+		if len(res.Tests) != want {
+			t.Fatalf("filter %q: ran %d tests, want %d", filter, len(res.Tests), want)
+		}
+		for _, tr := range res.Tests {
+			if !tr.Passed {
+				t.Errorf("filter %q: %s failed: %v", filter, tr.Name, tr.Error)
+			}
+		}
+	}
+}
+
+func TestMockRetainedAndTestScopedFixturesShareOnlyFirstRun(t *testing.T) {
+	res := runSrc(t, "m.star", `
+def fixture_store(mock):
+    def fetch(url): return "net"
+    m = mock.wrap(fetch)
+    mock.when(m).then_return("fake")
+    return m
+
+def fixture_api(store): return store
+__fixture_config__ = {"api": "file"}
+
+def test_a(api, store, mock):
+    mock.when(store).then_return("shared")
+    assert.eq(api("a"), "shared")
+
+def test_b(api, store, mock):
+    assert.eq(api("b"), "fake")
+    assert.eq(store("b"), "fake")
+    mock.when(store).then_return("fresh")
+    assert.eq(api("b"), "fake")
+    mock.when(api).then_return("retained")
+    assert.eq(store("b"), "fresh")
+`, DefaultOptions())
+	if len(res.Tests) != 2 {
+		t.Fatalf("ran %d tests, want 2", len(res.Tests))
+	}
+	for _, tr := range res.Tests {
+		if !tr.Passed {
+			t.Errorf("%s failed: %v", tr.Name, tr.Error)
+		}
+	}
+}
+
 // Each test starts with the return values that a file-scoped fixture set, in any order of
 // the tests, and without what another test changed.
 func TestMockFileScopedFixtureKeepsReturns(t *testing.T) {

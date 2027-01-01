@@ -34,6 +34,8 @@ type MockManager struct {
 	used map[string]bool
 	// restored has earlier runs whose retained mocks were restored in this test.
 	restored map[*fixtureRun]bool
+	// retained records the dependency runs captured by file-scoped fixtures.
+	retained map[string][]*fixtureRun
 	// shared has the mocks in the runs of file-scoped fixtures. They stay the mocks of
 	// their functions in all tests.
 	shared map[starlark.Value]*MockWrapper
@@ -123,6 +125,7 @@ func NewMockManager() *MockManager {
 		done:     make(map[string]*fixtureRun),
 		used:     make(map[string]bool),
 		restored: make(map[*fixtureRun]bool),
+		retained: make(map[string][]*fixtureRun),
 		shared:   make(map[starlark.Value]*MockWrapper),
 	}
 }
@@ -134,6 +137,7 @@ func (mm *MockManager) startFile() {
 	defer mm.mu.Unlock()
 	clear(mm.done)
 	clear(mm.shared)
+	clear(mm.retained)
 }
 
 // startFixture records what the fixture does until finish is called.
@@ -152,6 +156,9 @@ func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(o
 		mm.running = mm.running[:len(mm.running)-1]
 		if ok {
 			mm.done[name] = run
+			for _, old := range mm.retained[name] {
+				mm.repeatMissing(old, run)
+			}
 			mm.addToOuter(name, run)
 		} else {
 			delete(mm.done, name)
@@ -194,6 +201,21 @@ func (mm *MockManager) addToOuter(name string, run *fixtureRun) {
 	outer.steps = append(outer.steps, mockStep{fixture: name, run: run})
 	if outer.fileScoped {
 		mm.share(run)
+		mm.retain(name, run)
+	}
+}
+
+// retain records the fixture runs a file-scoped value may have kept. The
+// snapshots stay in creation order so that their effects are replayed in order.
+func (mm *MockManager) retain(name string, run *fixtureRun) {
+	if slices.Contains(mm.retained[name], run) {
+		return
+	}
+	mm.retained[name] = append(mm.retained[name], run)
+	for _, step := range run.steps {
+		if step.run != nil {
+			mm.retain(step.fixture, step.run)
+		}
 	}
 }
 
@@ -228,12 +250,9 @@ func (mm *MockManager) step(wrapper *MockWrapper, do func()) {
 	}
 }
 
-// repeatMissing restores the original run's mocks that a re-executed fixture
-// did not touch. A file-scoped value may still hold those old wrappers.
-func (mm *MockManager) repeatMissing(old *fixtureRun, name string) {
-	mm.mu.Lock()
-	defer mm.mu.Unlock()
-	current := mm.done[name]
+// repeatMissing restores retained mocks while their dependency runs again.
+// The caller must hold mm.mu.
+func (mm *MockManager) repeatMissing(old, current *fixtureRun) {
 	if old == nil || current == nil || old == current {
 		return
 	}
