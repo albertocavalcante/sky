@@ -442,7 +442,7 @@ func TestLintConfigChecksDoNotRun(t *testing.T) {
 		}
 	}
 	got := messages(t, out)
-	if len(got) != 1 || !strings.Contains(got[0], "do not run here") || !strings.Contains(got[0], "Run skylint.") {
+	if len(got) != 1 || !strings.Contains(got[0], "do not run here") || !strings.Contains(got[0], "Use a build of skylint with Starlark checks enabled.") {
 		t.Errorf("messages = %q, want one", got)
 	}
 	// Reading the config again does not say it again.

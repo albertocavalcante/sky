@@ -393,6 +393,15 @@ with only the usual notice.
 
 ## Checks written in Starlark
 
+Source builds include executable checks by default. To build skylint without
+the check runner, use `go build -tags=sky_no_lint_checks ./cmd/skylint`. For
+the bundled command, use `go build -tags=sky_full,sky_no_lint_checks ./cmd/sky`.
+
+Both builds still apply `[[lint.ban]]` and `[[lint.require]]`. If the selected
+configuration declares `[[lint.check]]`, a build without the runner exits with
+an error even when you pass `--plugins=false`. This build option only removes
+the lint check runner. A Starlark configuration file still runs.
+
 For a rule that a ban or a required argument cannot state, write a function:
 
 ```starlark
