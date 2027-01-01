@@ -140,6 +140,10 @@ func (t *managedTrigger) run(ctx context.Context, bridge *proxy.Bridge, bin, dir
 	if err != nil {
 		_ = bridge.SendClientOutput("stderr", fmt.Sprintf("Buck2 command failed: %v\n", err))
 	} else {
-		_ = bridge.SendClientOutput("console", "Buck2 command completed. The debugger is still attached.\n")
+		message := "Buck2 command completed. The debugger is still attached.\n"
+		if !t.ready.SawStop() {
+			message += "No stop observed since configuration. Check the breakpoint response and physical source path. Buck2 may reuse unchanged work.\n"
+		}
+		_ = bridge.SendClientOutput("console", message)
 	}
 }

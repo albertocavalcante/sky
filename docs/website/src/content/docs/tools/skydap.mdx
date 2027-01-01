@@ -169,6 +169,36 @@ with `pwd -P` in the project root. On macOS, a breakpoint under `/var`
 was rejected when Buck2 used `/private/var`. Reopening the project at its
 physical path lets the editor send the same path Buck2 uses.
 
+### Run a command once the debugger is ready
+
+Running a command too early can finish the work before Buck2 receives your
+breakpoints. If your adapter lists `--buck2-trigger` in `--help`, give your
+DAP client this adapter command for the [BXL example](#debug-a-bxl-function).
+
+```sh
+skydap --attach-buck2 --guard-buck2-logpoints \
+  --buck2-trigger=bxl --buck2-label=//demo.bxl:main -- --isolation-dir sky-demo
+```
+
+Only use this in a trusted workspace. The adapter can run project code.
+It starts one `buck2 bxl --local-only //demo.bxl:main` after successful
+initialization, attach, pending breakpoint replies and `configurationDone`.
+This requires a client and daemon that use `configurationDone`. A successful
+breakpoint reply can still contain rejected lines.
+
+For an existing target such as `//app:hello`, use `--buck2-trigger=targets`
+to load its package or `--buck2-trigger=build` to build it. Set
+`--buck2-label=//app:hello` in either case. Use one explicit label. Both
+processes use the same workspace, executable and isolation name. Managed
+sessions use stdio and accept only the isolation option after `--`.
+
+The debug console shows the command and working directory, then up to the
+last 64 KiB of combined command output. The adapter stays attached so you
+can retry in a terminal. A missing stop does not prove a cache hit, and a
+shared daemon may also stop for another command. Disconnect cancels the
+local command process. It does not shut down the daemon or guarantee that
+work on the daemon has stopped.
+
 ## Quick Start
 
 Editors normally launch `skydap` directly over stdio (or via `sky dap`):
@@ -188,6 +218,8 @@ skydap --listen 127.0.0.1:4711
 | `--allow-remote-unsafe` | Let `--listen` bind an address that other machines can reach. Connections have no authentication, and a client can run scripts on this machine | `false` |
 | `--attach-buck2` | Bridge DAP traffic to `buck2 starlark debug-attach` | `false` |
 | `--guard-buck2-logpoints` | With `--attach-buck2`, keep unsupported logpoints from pausing a build | `false` |
+| `--buck2-trigger <kind>` | Run `targets`, `build` or `bxl` once after Buck2 configuration over stdio | disabled |
+| `--buck2-label <label>` | One explicit target or BXL entry point for the managed command | none |
 | `--buck2 <path>` | Override the `buck2` executable used with `--attach-buck2` | `buck2` on `PATH` |
 | `--buck2-cwd <dir>` | Working directory for `buck2 starlark debug-attach` | current directory |
 | `--version` | Print the version and exit | `false` |
@@ -195,7 +227,7 @@ skydap --listen 127.0.0.1:4711
 Without `--persist` or `--attach-buck2`, `skydap --listen` exits with status 1 if the client closes the
 connection before the session starts, sends a malformed first message, or sends nothing for 30 seconds.
 
-Extra arguments after `--` with `--attach-buck2` are forwarded directly to `buck2 starlark debug-attach`:
+Without a trigger, extra arguments after `--` with `--attach-buck2` are forwarded directly to `buck2 starlark debug-attach`:
 
 ```bash
 skydap --attach-buck2 -- --isolation-dir dev

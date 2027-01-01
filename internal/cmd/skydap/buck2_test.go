@@ -433,6 +433,9 @@ func TestManagedTrigger(t *testing.T) {
 						output.WriteString(event.Body.Output)
 					}
 				}
+				if (mode == "success") != strings.Contains(output.String(), "No stop observed") {
+					t.Fatal(output.String())
+				}
 				if (mode == "success") != strings.Contains(output.String(), "target found") {
 					t.Fatal(output.String())
 				}

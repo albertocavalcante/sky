@@ -27,6 +27,7 @@ type Readiness struct {
 	issued   map[string]bool
 	accepted map[string]bool
 	started  bool
+	sawStop  bool
 	failure  error
 }
 
@@ -111,6 +112,9 @@ func (r *Readiness) Backend(raw json.RawMessage) (start bool, err error) {
 		}
 		return false, r.fail(fmt.Errorf("invalid backend DAP message: %w", err))
 	}
+	if r.started && msg.Type == "event" && msg.Event == "stopped" {
+		r.sawStop = true
+	}
 	if msg.Type == "event" && (msg.Event == "terminated" || msg.Event == "exited") {
 		return false, r.fail(fmt.Errorf("%w: backend sent %s", ErrDisconnected, msg.Event))
 	}
@@ -154,4 +158,12 @@ func (r *Readiness) Backend(raw json.RawMessage) (start bool, err error) {
 func (r *Readiness) fail(err error) error {
 	r.failure = err
 	return err
+}
+
+// SawStop reports any stopped event seen since readiness. The daemon can
+// serve other commands, so a stop cannot be attributed to our target.
+func (r *Readiness) SawStop() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sawStop
 }

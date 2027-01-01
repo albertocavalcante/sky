@@ -254,3 +254,21 @@ func TestRequestLimitFailsClosed(t *testing.T) {
 		t.Fatalf("limit was not terminal: %v %v", start, err)
 	}
 }
+
+func TestObserveStopOnlyAfterConfiguration(t *testing.T) {
+	var r Readiness
+	event := json.RawMessage(`{"type":"event","event":"stopped"}`)
+	_, _ = r.Backend(event)
+	client(t, &r, 1, "initialize")
+	response(t, &r, 1, "initialize", true, `{"supportsConfigurationDoneRequest":true}`)
+	client(t, &r, 2, "attach")
+	response(t, &r, 2, "attach", true, `{}`)
+	client(t, &r, 3, "configurationDone")
+	if !response(t, &r, 3, "configurationDone", true, `{}`) || r.SawStop() {
+		t.Fatal("credited a stop before readiness")
+	}
+	_, _ = r.Backend(event)
+	if !r.SawStop() {
+		t.Fatal("missed a stop")
+	}
+}
