@@ -130,6 +130,45 @@ edited run also misses, check that the attach workspace and command use the same
 project and isolation directory, and that the target label evaluates the file
 containing the breakpoint. See [Buck2 attach](#buck2-attach) for limitations.
 
+### Debug a BXL function
+
+A BXL command can print the result of an earlier run without calling your
+function again. To see the inputs to this invocation, put the breakpoint
+inside the function and change one input between runs.
+
+Use the [Buck2 project and attach configuration](#when-a-buck2-breakpoint-does-not-fire)
+above. Save this as `demo.bxl` beside `.buckconfig`.
+
+```starlark
+def _main(ctx):
+    names = ["Bo", "Al"]
+    ordered = sorted(names)
+    ctx.output.print(", ".join(ordered))
+
+main = bxl_main(impl = _main, cli_args = {})
+```
+
+Set a line breakpoint on `ordered = sorted(names)` in `demo.bxl`. Start the
+attach session if it is not already running. From the project root, run
+the [BXL entry point](https://buck2.build/docs/bxl/tutorial/).
+
+```sh
+buck2 --isolation-dir sky-demo bxl --local-only //demo.bxl:main
+```
+
+Expand `names` in the `_main` frame and continue. Run the command again,
+then change `Bo` to `Zo` in `demo.bxl`, save and repeat.
+
+With Sky 0.1.0 release candidate 3 and Buck2 2026-01-24 over DAP, the first
+run stopped with `["Bo", "Al"]` and printed `Al, Bo`. The unchanged run
+printed `Al, Bo` without stopping. After the edit, the debugger showed
+`["Zo", "Al"]` and the command printed `Al, Zo`.
+
+If Buck2 rejects a path as outside the project, compare the editor path
+with `pwd -P` in the project root. On macOS, a breakpoint under `/var`
+was rejected when Buck2 used `/private/var`. Reopening the project at its
+physical path lets the editor send the same path Buck2 uses.
+
 ## Quick Start
 
 Editors normally launch `skydap` directly over stdio (or via `sky dap`):
