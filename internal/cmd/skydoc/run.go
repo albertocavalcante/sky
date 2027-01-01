@@ -45,7 +45,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	fs := flag.NewFlagSet("skydoc", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&outputFlag, "o", "", "output file (default: stdout)")
+	fs.StringVar(&outputFlag, "o", "", "output file, different from the input (default: stdout)")
 	fs.StringVar(&formatFlag, "format", "markdown", "output format: markdown, json")
 	fs.BoolVar(&privateFlag, "private", false, "include private symbols (starting with _)")
 	fs.StringVar(&titleFlag, "title", "", "document title (default: filename)")
@@ -225,6 +225,26 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if err := ctx.Err(); err != nil {
 		cli.Writef(stderr, "skydoc: %v\n", err)
 		return 1
+	}
+
+	input, err := os.Stat(filename)
+	if err != nil {
+		cli.Writef(stderr, "skydoc: %v\n", err)
+		return 1
+	}
+	output, err := os.Stat(outputFlag)
+	if errors.Is(err, os.ErrNotExist) {
+		// For a new file the atomic writer uses the cleaned directory.
+		// Even "missing/../lib.star" can replace an existing lib.star.
+		output, err = os.Stat(filepath.Clean(outputFlag))
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		cli.Writef(stderr, "skydoc: %v\n", err)
+		return 1
+	}
+	if err == nil && os.SameFile(input, output) {
+		cli.Writeln(stderr, "skydoc: -o points to the input file. Choose a different output file.")
+		return 2
 	}
 
 	if err := writeFileAtomic(outputFlag, buf.Bytes()); err != nil {

@@ -307,3 +307,58 @@ func TestJSONFreeTextAndEmptyGlobals(t *testing.T) {
 		t.Errorf("null in %s", got)
 	}
 }
+
+func TestOutputProtectsInput(t *testing.T) {
+	const src = "def f():\n    \"\"\"Doc.\"\"\"\n    pass\n"
+	for _, kind := range []string{"same", "relative", "missing parent", "symlink", "hardlink", "existing docs"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			input := filepath.Join(dir, "lib.star")
+			output := filepath.Join(dir, "out.md")
+			if err := os.WriteFile(input, []byte(src), 0600); err != nil {
+				t.Fatal(err)
+			}
+			switch kind {
+			case "same":
+				output = input
+			case "relative":
+				t.Chdir(dir)
+				input, output = "lib.star", "./lib.star"
+			case "missing parent":
+				t.Chdir(dir)
+				input, output = "lib.star", filepath.FromSlash("missing/../lib.star")
+			case "symlink":
+				if err := os.Symlink(input, output); err != nil {
+					t.Skipf("symlink unavailable: %v", err)
+				}
+			case "hardlink":
+				if err := os.Link(input, output); err != nil {
+					t.Skipf("hard link unavailable: %v", err)
+				}
+			case "existing docs":
+				if err := os.WriteFile(output, []byte("old"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var stdout, stderr bytes.Buffer
+			code := RunWithIO(t.Context(), []string{"-o", output, input}, nil, &stdout, &stderr)
+			if got, err := os.ReadFile(input); err != nil || string(got) != src {
+				t.Errorf("input changed: %q, %v", got, err)
+			}
+			if kind == "existing docs" {
+				got, err := os.ReadFile(output)
+				if code != 0 || err != nil || !strings.Contains(string(got), "Doc.") {
+					t.Fatalf("exit %d, docs %q, error %v, stderr %q", code, got, err, stderr.String())
+				}
+				return
+			}
+			if code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "different output file") {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+			}
+			if got, err := os.ReadFile(filepath.Clean(output)); err != nil || string(got) != src {
+				t.Errorf("output alias changed: %q, %v", got, err)
+			}
+		})
+	}
+}
