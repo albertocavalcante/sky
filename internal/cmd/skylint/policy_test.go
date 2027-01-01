@@ -97,18 +97,33 @@ id = "acme/ban"
 call = "genrule"
 message = "ordinary \u001b[31mred \u202Etext ##[error] ##vso[task.logissue]"
 
+[[lint.ban]]
+id = "acme/load"
+load = "//:lib##[marker].bzl"
+message = "ordinary \u001b[31mred \u202Etext ##[error] ##vso[task.logissue]"
+
 [[lint.require]]
 id = "acme/require"
 call = "go_test"
 args = ["tags"]
 message = "ordinary \u001b[31mred \u202Etext ##[error] ##vso[task.logissue]"
 `)
-	for _, args := range [][]string{{"--explain=acme/check"}, {"--explain=acme/ban"}, {"--explain=acme/require"}, {"--format=compact", "--plugins=false", "BUILD"}} {
+	for _, args := range [][]string{
+		{"--explain=acme/check"},
+		{"--explain=acme/ban"},
+		{"--explain=acme/require"},
+		{"--explain=acme/load"},
+		{"--list-rules"},
+		{"--format=compact", "--plugins=false", "BUILD"},
+	} {
 		var out, errs bytes.Buffer
 		RunWithIO(t.Context(), args, nil, &out, &errs)
 		got := out.String()
 		if !strings.Contains(got, "ordinary [31mred text ## [error] ## vso[task.logissue]") || strings.ContainsAny(got, "\x1b\u202e") || strings.Contains(got, "##[") || strings.Contains(got, "##vso[") {
 			t.Errorf("%v: unsafe or missing text: stdout %q stderr %q", args, got, errs.String())
+		}
+		if (args[0] == "--explain=acme/load" || args[0] == "--list-rules") && !strings.Contains(got, "lib## [marker].bzl") {
+			t.Errorf("%v: expected literal load description", args)
 		}
 		if args[0] == "--format=compact" && strings.Count(got, "ordinary [31mred text") != 2 {
 			t.Errorf("both policy findings: %q", got)

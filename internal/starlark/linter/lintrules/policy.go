@@ -57,7 +57,7 @@ func policyRule(policy linter.Policy, host builtins.EnvironmentProvider) *linter
 		Name:     policy.ID,
 		Category: PolicyCategory,
 		Severity: severity,
-		Doc:      strings.TrimSpace(policyDoc(policy) + " " + policy.Message),
+		Doc:      linter.InertLine(policyDoc(policy) + " " + policy.Message),
 	}
 	rule.Run = func(p *linter.Pass) (any, error) {
 		report := func(at build.Expr, message string) {
