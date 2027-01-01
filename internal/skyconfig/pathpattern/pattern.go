@@ -1,4 +1,5 @@
-package choice
+// Package pathpattern matches project-relative path patterns.
+package pathpattern
 
 import (
 	"errors"
@@ -8,13 +9,12 @@ import (
 	"strings"
 )
 
-// pattern is a path pattern, split at "/". A part matches one part of a path as in
+// Pattern is a path pattern, split at "/". A part matches one part of a path as in
 // path.Match. "**" matches any number of parts, and at least one at the end.
-type pattern []string
+type Pattern []string
 
-// parsePattern reads a pattern from a config file. It refuses one that could never
-// match, because a rule that is silently off gives a file the wrong dialect.
-func parsePattern(text string) (pattern, error) {
+// Parse validates a slash-separated pattern relative to a configuration file.
+func Parse(text string) (Pattern, error) {
 	if strings.Contains(text, `\`) {
 		return nil, fmt.Errorf(`pattern %q: use "/" between directories on every system`, text)
 	}
@@ -38,9 +38,9 @@ func parsePattern(text string) (pattern, error) {
 	return parts, nil
 }
 
-// match reports whether the pattern matches the path with these parts, or a
+// Match reports whether the pattern matches the path with these parts, or a
 // directory above it. Its time is the product of the two lengths.
-func (p pattern) match(parts []string) bool {
+func (p Pattern) Match(parts []string) bool {
 	// reached[i] says that the pattern so far matches the first i parts.
 	reached := make([]bool, len(parts)+1)
 	reached[0] = true

@@ -1,4 +1,4 @@
-package choice
+package pathpattern
 
 import (
 	"math/rand/v2"
@@ -26,22 +26,22 @@ func TestPattern(t *testing.T) {
 		{"lib?/[ab].bzl", []string{"lib1/a.bzl"}, []string{"lib/a.bzl", "lib1/c.bzl", "lib//a.bzl"}},
 		{"with space/ü.bzl", []string{"with space/ü.bzl"}, nil},
 	} {
-		p, err := parsePattern(tc.pattern)
+		p, err := Parse(tc.pattern)
 		if err != nil {
 			t.Errorf("%s: %v", tc.pattern, err)
 			continue
 		}
 		for _, path := range tc.yes {
-			if !p.match(strings.Split(path, "/")) {
+			if !p.Match(strings.Split(path, "/")) {
 				t.Errorf("%s does not match %s", tc.pattern, path)
 			}
 		}
 		for _, path := range tc.no {
-			if p.match(strings.Split(path, "/")) {
+			if p.Match(strings.Split(path, "/")) {
 				t.Errorf("%s matches %s", tc.pattern, path)
 			}
 		}
-		if p.match(nil) {
+		if p.Match(nil) {
 			t.Errorf("%s matches a file outside the directory", tc.pattern)
 		}
 	}
@@ -64,14 +64,14 @@ func TestParsePatternRejects(t *testing.T) {
 		"a/[]b":                  "syntax error",
 		"third_party/bazel/***/": "must stand alone",
 	} {
-		if p, err := parsePattern(text); err == nil || !strings.Contains(err.Error(), want) {
+		if p, err := Parse(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: pattern %q, error %v, want %q", text, p, err, want)
 		}
 	}
 }
 
 // asRegexp says the same as a pattern of a, b, *, ? and ** in another way.
-func asRegexp(p pattern) *regexp.Regexp {
+func asRegexp(p Pattern) *regexp.Regexp {
 	var b strings.Builder
 	b.WriteString("^")
 	for i, part := range p {
@@ -105,13 +105,13 @@ func TestPatternAgreesWithRegexp(t *testing.T) {
 	const runs = 50_000
 	for range runs {
 		text := strings.Join(random([]string{"a", "b", "ab", "*", "a*", "?", "**", "**"}, 5), "/")
-		p, err := parsePattern(text)
+		p, err := Parse(text)
 		if err != nil {
 			t.Fatal(err)
 		}
 		path := random([]string{"a", "b", "ab", "ba"}, 6)
 		want := asRegexp(p).MatchString(strings.Join(path, "/"))
-		if got := p.match(path); got != want {
+		if got := p.Match(path); got != want {
 			t.Fatalf("%s on %v: %v, want %v", text, path, got, want)
 		}
 		if want {
@@ -125,12 +125,12 @@ func TestPatternAgreesWithRegexp(t *testing.T) {
 
 // Many "**" must not take exponential time.
 func TestPatternTime(t *testing.T) {
-	p, err := parsePattern(strings.Repeat("**/a/", 200) + "b")
+	p, err := Parse(strings.Repeat("**/a/", 200) + "b")
 	if err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	if p.match(strings.Split(strings.Repeat("a/", 400)+"c", "/")) {
+	if p.Match(strings.Split(strings.Repeat("a/", 400)+"c", "/")) {
 		t.Error("matches")
 	}
 	if took := time.Since(start); took > 5*time.Second {

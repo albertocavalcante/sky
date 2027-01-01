@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
+	"github.com/albertocavalcante/sky/internal/skyconfig/pathpattern"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectfile"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/project"
@@ -61,7 +62,7 @@ type Classifier struct {
 var _ classifier.Classifier = (*Classifier)(nil)
 
 type rule struct {
-	patterns []pattern
+	patterns []pathpattern.Pattern
 	dialect  string
 }
 
@@ -121,7 +122,7 @@ func (c *Classifier) parseTable(table skyconfig.DialectConfig) ([]rule, error) {
 		}
 		parsed := rule{dialect: r.Use}
 		for _, text := range r.Paths {
-			p, err := parsePattern(text)
+			p, err := pathpattern.Parse(text)
 			if err == nil {
 				err = c.checkTarget(text, r.Use)
 			}
@@ -307,7 +308,7 @@ func (c *Classifier) byMarker(class classifier.Classification, path string) clas
 // matches an empty path.
 func firstMatch(rules []rule, path []string) int {
 	return slices.IndexFunc(rules, func(r rule) bool {
-		return slices.ContainsFunc(r.patterns, func(p pattern) bool { return p.match(path) })
+		return slices.ContainsFunc(r.patterns, func(p pathpattern.Pattern) bool { return p.Match(path) })
 	})
 }
 
@@ -318,28 +319,7 @@ func (c *Classifier) relative(path string) []string {
 	if len(c.rules) == 0 {
 		return nil
 	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return nil
-	}
-	if parts := below(c.root, abs); parts != nil {
-		return parts
-	}
-	root, rootErr := filepath.EvalSymlinks(c.root)
-	dir, dirErr := filepath.EvalSymlinks(filepath.Dir(abs))
-	if rootErr != nil || dirErr != nil {
-		return nil
-	}
-	return below(root, filepath.Join(dir, filepath.Base(abs)))
-}
-
-// below returns the parts of path relative to dir, or nil if it is not below it.
-func below(dir, path string) []string {
-	rel, err := filepath.Rel(dir, path)
-	if err != nil || rel == "." || !filepath.IsLocal(rel) {
-		return nil
-	}
-	return strings.Split(filepath.ToSlash(rel), "/")
+	return pathpattern.Relative(c.root, path)
 }
 
 // oneHost reports whether only one host uses files of this name, so that no

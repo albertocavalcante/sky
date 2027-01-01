@@ -5,13 +5,13 @@ go_library(
     srcs = [
         "choice.go",
         "defined.go",
-        "pattern.go",
         "project.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects/choice",
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/skyconfig",
+        "//internal/skyconfig/pathpattern",
         "//internal/starlark/classifier",
         "//internal/starlark/dialects/dialectfile",
         "//internal/starlark/dialects/project",
@@ -25,7 +25,6 @@ go_test(
         "choice_test.go",
         "defined_test.go",
         "markers_test.go",
-        "pattern_test.go",
     ],
     embed = [":choice"],
     deps = [
