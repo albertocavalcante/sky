@@ -12,7 +12,7 @@ fail() {
 }
 [[ $# == 1 ]] || fail 'repository required'
 [[ ${GITHUB_REPOSITORY:-} == albertocavalcante/sky ]] || fail 'wrong repository'
-[[ ${GITHUB_EVENT_NAME:-} == push || ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]] || fail 'wrong event'
+[[ ${GITHUB_EVENT_NAME:-} == push || ${GITHUB_EVENT_NAME:-} == schedule || ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]] || fail 'wrong event'
 [[ ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_REF_PROTECTED:-} == true ]] || fail 'protected main required'
 [[ ${GITHUB_WORKFLOW_REF:-} == albertocavalcante/sky/.github/workflows/release.yml@refs/heads/main ]] || fail 'trusted workflow required'
 [[ ${GITHUB_SHA:-} =~ ^[0-9a-f]{40}$ ]] || fail 'invalid captured main SHA'

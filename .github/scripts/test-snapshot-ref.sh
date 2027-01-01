@@ -89,6 +89,9 @@ accept "$trusted"
 accept "$trusted" INPUT_REF=
 accept "$ancestor" INPUT_REF="$ancestor"
 accept "$trusted" GITHUB_EVENT_NAME=push
+accept "$trusted" GITHUB_EVENT_NAME=schedule INPUT_REF=
+reject 'protected main required' GITHUB_EVENT_NAME=schedule GITHUB_REF_PROTECTED=false
+reject 'protected main required' GITHUB_EVENT_NAME=schedule GITHUB_REF=refs/heads/topic
 reject 'wrong repository' GITHUB_REPOSITORY=someone/else
 reject 'wrong event' GITHUB_EVENT_NAME=pull_request
 reject 'protected main required' GITHUB_REF=refs/heads/untrusted

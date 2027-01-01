@@ -22,6 +22,8 @@ on:
   push:
     branches:
       - main
+  schedule:
+    - cron: '23 9 * * 1'
 
 permissions:
   contents: read
@@ -50,7 +52,7 @@ jobs:
             exit 1
           }
           [[ "$GITHUB_REPOSITORY" == albertocavalcante/sky ]] || fail 'wrong repository'
-          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || fail 'wrong event'
+          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || fail 'wrong event'
           [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]] || fail 'protected main required'
           [[ "$GITHUB_WORKFLOW_REF" == albertocavalcante/sky/.github/workflows/release.yml@refs/heads/main ]] || fail 'trusted workflow required'
       # The fixtures build their own repositories; no history is needed.
@@ -72,6 +74,7 @@ jobs:
       commit: ${{ steps.select.outputs.commit }}
       version: ${{ steps.select.outputs.version }}
       date: ${{ steps.select.outputs.date }}
+      archives: ${{ steps.select.outputs.archives }}
     steps:
       # This fence runs before checking out or executing repository code.
       - name: Require the protected main workflow
@@ -82,7 +85,7 @@ jobs:
             exit 1
           }
           [[ "$GITHUB_REPOSITORY" == albertocavalcante/sky ]] || fail 'wrong repository'
-          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || fail 'wrong event'
+          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || fail 'wrong event'
           [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]] || fail 'protected main required'
           [[ "$GITHUB_WORKFLOW_REF" == albertocavalcante/sky/.github/workflows/release.yml@refs/heads/main ]] || fail 'trusted workflow required'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,6 +98,7 @@ jobs:
         env:
           INPUT_REF: ${{ inputs.ref }}
           INPUT_RELEASE: ${{ inputs.release }}
+          BEFORE: ${{ github.event.before }}
         shell: bash
         run: |
           if [[ -n "$INPUT_RELEASE" && ! "$INPUT_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
@@ -120,6 +124,16 @@ jobs:
             printf 'date=%s\n' "$commit_date"
             printf 'version=%s\n' "$version"
           } >>"$GITHUB_OUTPUT"
+
+          archives=true
+          if [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" =~ ^[0-9a-f]{40}$ ]] &&
+            read_git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+            read_git diff --quiet "$BEFORE" "$GITHUB_SHA" -- cmd/sky \
+              .github/workflows/{release,test-release}.yml .github/scripts/{package-release,test-release}.sh \
+              docs/website/src/content/docs/getting-started/installation.mdx; then
+            archives=false
+          fi
+          echo "archives=$archives" >>"$GITHUB_OUTPUT"
 
   build:
     name: Build Snapshot
@@ -294,7 +308,7 @@ jobs:
   # tests a snapshot in the same way, and stops before the draft.
   package:
     name: Package
-    if: github.event_name == 'workflow_dispatch'
+    if: needs.resolve.outputs.archives == 'true'
     needs: [resolve, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -341,7 +355,7 @@ jobs:
   # repository. It runs none of the files.
   attest:
     name: Attest
-    if: inputs.release != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.release != ''
     needs: [resolve, package, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -383,7 +397,7 @@ jobs:
   # selected commit; the binaries are data. A person publishes the draft.
   draft:
     name: Draft Release
-    if: inputs.release != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.release != ''
     needs: [resolve, package, test, attest]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
