@@ -403,15 +403,15 @@ func TestManagedTrigger(t *testing.T) {
 			args := []string{"--attach-buck2", "--buck2=" + exe, "--buck2-cwd=" + dir, "--buck2-trigger=targets", "--buck2-label=//:hello", "--guard-buck2-logpoints", "--", "--isolation-dir=managed"}
 			srvIn, cliOut := io.Pipe()
 			cliIn, srvOut := io.Pipe()
-			defer cliOut.Close()
-			defer cliIn.Close()
+			defer func() { _ = cliOut.Close() }()
+			defer func() { _ = cliIn.Close() }()
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			done := make(chan int, 1)
 			var stderr bytes.Buffer
 			go func() {
-				defer srvIn.Close()
-				defer srvOut.Close()
+				defer func() { _ = srvIn.Close() }()
+				defer func() { _ = srvOut.Close() }()
 				done <- skydap.RunWithIO(ctx, args, srvIn, srvOut, &stderr)
 			}()
 			c := daptest.NewClient(&pipeRWC{r: cliIn, w: cliOut})
