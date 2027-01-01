@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/albertocavalcante/sky/internal/cli"
+	"github.com/albertocavalcante/sky/internal/cmd/skyquery/inspect"
 	"github.com/albertocavalcante/sky/internal/starlark/query"
 	"github.com/albertocavalcante/sky/internal/starlark/query/index"
 	"github.com/albertocavalcante/sky/internal/starlark/query/output"
@@ -71,6 +72,13 @@ func Run(args []string) int {
 // discovery and indexing between files; an in-progress read, parse or query
 // evaluation completes before cancellation can be observed.
 func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "compare" {
+		if err := inspect.Run(ctx, args[1:], stdout, stderr); err != nil {
+			cli.Writef(stderr, "skyquery compare: %q\n", err.Error())
+			return exitError
+		}
+		return exitOK
+	}
 	var (
 		outputFormat string
 		workspace    string
@@ -88,7 +96,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.Usage = func() {
 		cli.Writeln(stderr, "Usage: skyquery [flags] <query>")
 		cli.Writeln(stderr)
-		cli.Writeln(stderr, "Queries Starlark sources.")
+		cli.Writeln(stderr, "Queries Starlark sources. For host queries in a trusted workspace, see skyquery compare --help.")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()

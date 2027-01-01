@@ -1,0 +1,24 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "inspect",
+    srcs = [
+        "bazel.go",
+        "buck2.go",
+        "compare.go",
+        "observation.go",
+        "run.go",
+    ],
+    importpath = "github.com/albertocavalcante/sky/internal/cmd/skyquery/inspect",
+    visibility = ["//internal/cmd/skyquery:__subpackages__"],
+)
+
+go_test(
+    name = "inspect_test",
+    srcs = [
+        "bazel_test.go",
+        "buck2_test.go",
+        "compare_test.go",
+    ],
+    embed = [":inspect"],
+)
