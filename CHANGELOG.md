@@ -112,6 +112,8 @@ Sky is a pre-release: commands, flags and output can still change.
   before it, no value. This also affected conditions and logpoints. The variables of a
   comprehension are now in the list of locals only while it runs.
 - **`skycheck`** prints errors and warnings at the same position in the same order in each run.
+- **skylint** honors an explicit JSON `--config` when listing or explaining rules.
+  The listings no longer include project rules that a lint run would skip.
 - **`skylint`, `skycheck` and `skyfmt`** report an error if `--exclude` gets a path such
   as `tools/vendor`, which they ignored silently. `vendor/` now works like `vendor`.
 - **skycheck** reports a load of a private name such as `_f` once, not twice.
