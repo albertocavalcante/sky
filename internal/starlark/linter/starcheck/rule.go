@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
-	"unicode"
 
 	"go.starlark.net/starlark"
 
@@ -25,10 +23,7 @@ func rule(root string, check linter.Check, function *starlark.Function, options 
 		Name:     check.ID,
 		Category: linter.CheckCategory,
 		Severity: severity,
-		Doc:      oneLine(check.Doc),
-	}
-	if rule.Doc == "" {
-		rule.Doc = oneLine(fmt.Sprintf("Project check %s in %s.", check.Function, check.File))
+		Doc:      check.Description(),
 	}
 	run := func(p *linter.Pass) (any, error) {
 		ctx := p.Context
@@ -91,20 +86,6 @@ func rule(root string, check linter.Check, function *starlark.Function, options 
 		return result, inert(err)
 	}
 	return rule
-}
-
-// oneLine is text without line breaks or other control characters, which a
-// terminal would obey.
-func oneLine(text string) string {
-	// First the controls that are not space, so that none is left between
-	// spaces, or in a text that is otherwise empty.
-	text = strings.Map(func(r rune) rune {
-		if hidden(r) && !unicode.IsSpace(r) {
-			return -1
-		}
-		return r
-	}, text)
-	return commands.Replace(strings.Join(strings.Fields(text), " "))
 }
 
 // checkPaths has the file.path of the file of a Pass, for each root.
@@ -170,7 +151,7 @@ func contextValue(content []byte, report func(*node, string, *fixValue) error) s
 				return nil, fmt.Errorf("report: cannot report at a %s", at.Type())
 			}
 			// A finding is one line in most formats.
-			message = oneLine(message)
+			message = linter.InertLine(message)
 			if message == "" {
 				return nil, errors.New("report: the message is empty")
 			}

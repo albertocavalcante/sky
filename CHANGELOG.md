@@ -91,6 +91,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **skylint:** project policy messages and check descriptions no longer emit
+  terminal controls or CI command markers.
+
 - **skydoc** refuses to overwrite its input with generated documentation, even
   when `-o` names a link to the same file.
 - A **`config.sky`** or `sky.star` that starts with a byte order mark loads. Before, it

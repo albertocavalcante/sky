@@ -1,5 +1,10 @@
 package linter
 
+import (
+	"strings"
+	"unicode"
+)
+
 // Policy is a rule that a project states as data, so that no code of the project
 // runs. It bans a call or a load, or requires arguments of a call.
 type Policy struct {
@@ -42,4 +47,50 @@ type Check struct {
 	// Severity replaces the default, a warning, if HasSeverity is set.
 	Severity    Severity
 	HasSeverity bool
+}
+
+// Description supplies the same text whether a project check runs or is
+// listed without executing the project.
+func (c Check) Description() string {
+	if doc := InertLine(c.Doc); doc != "" {
+		return doc
+	}
+	return InertLine("Project check " + c.Function + " in " + c.File + ".")
+}
+
+// GitHub Actions and Azure Pipelines recognize these anywhere on a line.
+var commands = strings.NewReplacer("##[", "## [", "##vso[", "## vso[")
+
+// InertLine prepares a description or finding for display on a single line.
+func InertLine(text string) string {
+	return protectLine(strings.Join(strings.Fields(visible(text, true)), " "))
+}
+
+// InertText preserves check output across multiple lines. Protect each line
+// because a CI runner can trim indentation before reading a command.
+func InertText(text string) string {
+	lines := strings.Split(visible(text, false), "\n")
+	for i, line := range lines {
+		lines[i] = protectLine(line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func visible(text string, singleLine bool) string {
+	return commands.Replace(strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || (singleLine && unicode.IsSpace(r)) {
+			return r
+		}
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, text))
+}
+
+func protectLine(line string) string {
+	if strings.HasPrefix(strings.TrimLeftFunc(line, unicode.IsSpace), "::") {
+		return "| " + line
+	}
+	return line
 }
