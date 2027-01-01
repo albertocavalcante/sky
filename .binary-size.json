@@ -8,10 +8,10 @@
   "binaries": {
     "sky": 9805984,
     "sky-ci": 4030624,
-    "sky_full": 23412896,
+    "sky_full": 23748768,
     "skycheck": 6926496,
     "skycov": 4886688,
-    "skydap": 6238368,
+    "skydap": 6570144,
     "skydoc": 4309152,
     "skyfmt": 4870304,
     "skylint": 10444960,
@@ -35,6 +35,7 @@
       "github.com/BurntSushi/toml",
       "github.com/albertocavalcante/bazel-cst-go",
       "github.com/albertocavalcante/buck2-cst-go",
+      "github.com/albertocavalcante/buck2-debug-go",
       "github.com/albertocavalcante/cst-go",
       "github.com/albertocavalcante/dap-go",
       "github.com/albertocavalcante/sarif-go",
@@ -73,6 +74,7 @@
     ],
     "skydap": [
       "github.com/BurntSushi/toml",
+      "github.com/albertocavalcante/buck2-debug-go",
       "github.com/albertocavalcante/dap-go",
       "github.com/fsnotify/fsnotify",
       "github.com/google/go-dap",
