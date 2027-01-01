@@ -218,6 +218,11 @@ it, if one is possible.
 
 ## Testing the archives
 
+The Snapshot workflow tests the archives from protected `main` every Monday
+and on pushes that change the dispatcher, packaging, archive tests or install
+guide. Other pushes still build the binaries. A manual run also tests the
+archives. Only a manual run with a release version can create a draft.
+
 `.github/workflows/test-release.yml` runs both archives of each platform on a
 machine of that platform: Linux and macOS on amd64 and arm64, and Windows. For
 each one, `.github/scripts/test-release.sh` checks:
