@@ -117,10 +117,12 @@ func (d *Driver) Run(ctx context.Context, paths []string) (*Result, error) {
 			if ctx.Err() != nil {
 				return result, ctx.Err()
 			}
-			result.Errors = append(result.Errors, FileError{Path: file.path, Err: file.err})
-			if !IsCheckFailure(file.err) {
+			checks, ok := file.err.(*checkFailures)
+			if !ok {
+				result.Errors = append(result.Errors, FileError{Path: file.path, Err: file.err})
 				continue
 			}
+			result.Errors = append(result.Errors, checks.forFile(file.path)...)
 		}
 		if d.CaptureSources && len(file.findings) > 0 {
 			result.Sources[file.path] = file.content
@@ -169,10 +171,19 @@ func (d *Driver) classify(path string) classifier.Classification {
 
 // checkFailures identifies errors from project checks, whose completed peers'
 // findings are still usable. Other rule errors remain fatal to the file.
-type checkFailures struct{ err error }
+type checkFailures struct{ rules []error }
 
-func (e *checkFailures) Error() string { return e.err.Error() }
-func (e *checkFailures) Unwrap() error { return e.err }
+func (e *checkFailures) Error() string   { return errors.Join(e.rules...).Error() }
+func (e *checkFailures) Unwrap() []error { return e.rules }
+
+// Keep each rule separate so a later pass can repeat a subset of the failures.
+func (e *checkFailures) forFile(path string) []FileError {
+	failures := make([]FileError, 0, len(e.rules))
+	for _, rule := range e.rules {
+		failures = append(failures, FileError{Path: path, Err: &checkFailures{rules: []error{rule}}})
+	}
+	return failures
+}
 
 // IsCheckFailure reports an incomplete file scan caused only by project checks.
 func IsCheckFailure(err error) bool {
@@ -445,7 +456,7 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 		}
 	}
 	if len(checkErrors) > 0 {
-		return findings, &checkFailures{err: errors.Join(checkErrors...)}
+		return findings, &checkFailures{rules: checkErrors}
 	}
 	return findings, nil
 }

@@ -35,6 +35,9 @@ type FixResult struct {
 
 	// SkippedFixes is the number of fixes skipped due to conflicts.
 	SkippedFixes int
+
+	// CheckErrors identifies project checks that failed during a converged fix.
+	CheckErrors []FileError
 }
 
 // HasChanges returns true if fixes were applied.
@@ -177,12 +180,15 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 		}
 		findings, err := d.RunContentContext(ctx, path, current)
 		if err != nil {
-			if !IsCheckFailure(err) {
+			checks, ok := err.(*checkFailures)
+			if !ok {
 				return result, nil, err
 			}
-			if !seenErrors[err.Error()] {
-				seenErrors[err.Error()] = true
-				checkErrors = append(checkErrors, err)
+			for _, failure := range checks.rules {
+				if !seenErrors[failure.Error()] {
+					seenErrors[failure.Error()] = true
+					checkErrors = append(checkErrors, failure)
+				}
 			}
 		}
 		var fixes []*Replacement
@@ -196,7 +202,7 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 			result.SkippedFixes = skipped
 			result.FixedContent = current
 			if len(checkErrors) > 0 {
-				return result, findings, &checkFailures{err: errors.Join(checkErrors...)}
+				return result, findings, &checkFailures{rules: checkErrors}
 			}
 			return result, findings, nil
 		}
@@ -221,7 +227,7 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 // FixFilesUntilStable computes edits in memory before any file is written.
 // It returns converged results and any per-file errors; canceled runs return
 // no edits. Files that fail to converge are never included. A file with only
-// project-check errors can have a converged result and an accompanying error.
+// project-check errors retains them on its converged result in CheckErrors.
 func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, maxPasses int) ([]FixResult, error) {
 	byFile := make(map[string][]Finding)
 	for _, finding := range findings {
@@ -246,10 +252,12 @@ func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, ma
 		}
 		result, _, err := d.FixContent(ctx, path, content, maxPasses)
 		if err != nil {
-			failures = append(failures, fmt.Errorf("fixing %s: %w", path, err))
-			if !IsCheckFailure(err) {
+			checks, ok := err.(*checkFailures)
+			if !ok {
+				failures = append(failures, fmt.Errorf("fixing %s: %w", path, err))
 				continue
 			}
+			result.CheckErrors = checks.forFile(path)
 		}
 		results = append(results, result)
 	}

@@ -212,20 +212,35 @@ func (b *baseline) read(result *linter.Result, rules []*linter.Rule) (run, error
 		r.rules[rule.Name] = rule
 	}
 	failed := map[string]bool{}
+	fatal := map[string]bool{}
 	for _, failure := range result.Errors {
 		failed[failure.Path] = true
+		if !linter.IsCheckFailure(failure.Err) {
+			fatal[failure.Path] = true
+		}
 	}
+	// Select one spelling for counting, independent of successful coverage.
+	paths := map[string]string{}
+	failedNames := map[string]bool{}
 	for _, path := range slices.Sorted(maps.Keys(result.Dialects)) {
-		if failed[path] {
+		if fatal[path] {
 			continue
 		}
 		name, err := b.name(path)
 		if err != nil {
 			return r, err
 		}
-		if _, ok := r.files[name]; !ok {
+		if previous, ok := paths[name]; !ok || failed[previous] && !failed[path] {
+			paths[name] = path
+		}
+		if failed[path] {
+			failedNames[name] = true
+		} else if _, ok := r.files[name]; !ok {
 			r.files[name] = path
 		}
+	}
+	for name := range failedNames {
+		delete(r.files, name)
 	}
 	lines := map[string][]string{} // of each file, split once
 	kept := result.Findings[:0]
@@ -234,7 +249,7 @@ func (b *baseline) read(result *linter.Result, rules []*linter.Rule) (run, error
 		if err != nil {
 			return r, err
 		}
-		if path, ok := r.files[name]; ok && path != f.FilePath {
+		if path, ok := paths[name]; ok && path != f.FilePath {
 			continue
 		}
 		if _, ok := lines[f.FilePath]; !ok {

@@ -143,7 +143,7 @@ func TestFixDiffKeepsSuccessfulFixWhenProjectCheckFails(t *testing.T) {
 	write("sky.toml", "[[lint.check]]\nid = \"acme/c\"\nfile = \"lint/c.star\"\nfunction = \"f\"\n")
 	var out, stderr bytes.Buffer
 	code := RunWithIO(t.Context(), []string{"--disable=all", "--enable=acme/*,package-name", "--fix", "--diff", "defs.bzl"}, nil, &out, &stderr)
-	if code != exitError || !strings.Contains(out.String(), "+X = native.package_name()") || !strings.Contains(stderr.String(), "rule acme/c") || !strings.Contains(stderr.String(), "broken check") {
+	if code != exitError || !strings.Contains(out.String(), "+X = native.package_name()") || strings.Count(stderr.String(), "rule acme/c") != 1 || !strings.Contains(stderr.String(), "broken check") {
 		t.Errorf("code %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 	}
 	if got, err := os.ReadFile("defs.bzl"); err != nil || string(got) != src {
@@ -157,13 +157,20 @@ func TestFixDiffKeepsSuccessfulFixWhenProjectCheckFails(t *testing.T) {
 		t.Errorf("incomplete SARIF: code %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 	}
 
-	out.Reset()
-	stderr.Reset()
-	code = RunWithIO(t.Context(), []string{"--disable=all", "--enable=acme/*,package-name", "--fix", "defs.bzl"}, nil, &out, &stderr)
-	if code != exitError || !strings.Contains(out.String()+stderr.String(), "rule acme/c") {
-		t.Errorf("write: code %d, stdout %q, stderr %q", code, out.String(), stderr.String())
-	}
-	if got, err := os.ReadFile("defs.bzl"); err != nil || string(got) != "X = native.package_name()\ngo_test(name = \"a\")\n" {
-		t.Errorf("safe fix: %q, %v", got, err)
+	for _, format := range []string{"compact", "json", "sarif"} {
+		t.Run(format, func(t *testing.T) {
+			write("defs.bzl", src)
+			var out, stderr bytes.Buffer
+			code := RunWithIO(t.Context(), []string{"--disable=all", "--enable=acme/*,package-name", "--fix", "--format=" + format, "defs.bzl"}, nil, &out, &stderr)
+			if code != exitError || strings.Count(out.String()+stderr.String(), "rule acme/c") != 1 {
+				t.Errorf("write: code %d, stdout %q, stderr %q", code, out.String(), stderr.String())
+			}
+			if format == "sarif" && out.Len() > 0 {
+				t.Errorf("incomplete SARIF: %q", out.String())
+			}
+			if got, err := os.ReadFile("defs.bzl"); err != nil || string(got) != "X = native.package_name()\ngo_test(name = \"a\")\n" {
+				t.Errorf("safe fix: %q, %v", got, err)
+			}
+		})
 	}
 }

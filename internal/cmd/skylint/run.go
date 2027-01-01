@@ -436,7 +436,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 	}
 
-	if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, result) {
+	// An incomplete scan cannot produce SARIF. If only project checks
+	// failed, independent fixes can still run before we withhold the report.
+	if formatFlag == "sarif" && (!fixFlag || slices.ContainsFunc(result.Errors, func(f linter.FileError) bool {
+		return !linter.IsCheckFailure(f.Err)
+	})) && refuseIncompleteSARIF(stderr, result) {
 		return exitError
 	}
 
@@ -455,14 +459,6 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Handle --fix mode
 	if fixFlag {
-		// Diff output has no findings reporter, so report file errors here.
-		if diffFlag {
-			for _, failure := range result.Errors {
-				if failure.Path != "" {
-					cli.Writef(stderr, "skylint: %s: %v\n", failure.Path, failure.Err)
-				}
-			}
-		}
 		fixableCount := linter.FixableCount(result.Findings)
 		if fixableCount == 0 {
 			cli.Writeln(stderr, "skylint: no fixable issues found")
@@ -479,7 +475,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			totalApplied := 0
 			totalSkipped := 0
 			filesChanged := 0
+			var checkErrors []linter.FileError
 			for _, fr := range fixResults {
+				checkErrors = append(checkErrors, fr.CheckErrors...)
 				totalApplied += fr.AppliedFixes
 				totalSkipped += fr.SkippedFixes
 				if fr.HasChanges() {
@@ -487,6 +485,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				}
 			}
 
+			retainCheckFailures(result, checkErrors)
 			if err := ctx.Err(); err != nil {
 				return fail(result, "", err)
 			}
@@ -541,6 +540,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 		if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, result) {
 			return exitError
+		}
+		// Diff output has no findings reporter, so report file errors here.
+		if diffFlag {
+			for _, failure := range result.Errors {
+				if failure.Path != "" {
+					cli.Writef(stderr, "skylint: %s: %v\n", failure.Path, failure.Err)
+				}
+			}
 		}
 		// In diff mode nothing was applied, so stdout carries only the diff.
 		if !diffFlag {

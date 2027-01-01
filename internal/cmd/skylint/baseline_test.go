@@ -2,10 +2,14 @@ package skylint
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
 func TestBaseline(t *testing.T) {
@@ -136,6 +140,12 @@ func TestBaseline(t *testing.T) {
 			t.Errorf("rewrite with an alias changed:\n%s", read())
 		}
 		expect("alias check", exitOK, with(check, "a", "alias", "b"))
+		write("c.star", "def f(ctx, file):\n    fail(\"broken\")\n")
+		out, errs := expect("failed alias check", exitError, with(check, "a", "alias", "b"), "rule acme/cc")
+		if strings.Contains(out, "Use acme_genrule.") || strings.Contains(errs, "can be tightened") {
+			t.Errorf("failed aliases counted twice or treated as resolved: stdout %q stderr %q", out, errs)
+		}
+		write("c.star", "def f(ctx, file):\n    for call in file.calls(\"cc_test\"):\n        ctx.report(call, \"old style\")\n")
 		if err := os.Remove("alias"); err != nil {
 			t.Fatal(err)
 		}
@@ -187,4 +197,17 @@ func TestBaseline(t *testing.T) {
 	expect("outside", exitError, []string{"--baseline=other/x.json", "a"}, "outside")
 	write("x.json", "{\"version\": 2, \"findings\": []}\n")
 	expect("version", exitError, []string{"--baseline=x.json", "a"}, "version")
+}
+
+func TestBaselineReadSkipsFailedMissingDirectory(t *testing.T) {
+	dir := t.TempDir()
+	b, err := openBaseline(filepath.Join(dir, "baseline.json"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "missing", "BUILD")
+	result := &linter.Result{Dialects: map[string]classifier.Classification{path: {}}, Errors: []linter.FileError{{Path: path, Err: errors.New("read failed")}}}
+	if _, err := b.read(result, nil); err != nil {
+		t.Fatal(err)
+	}
 }
