@@ -182,7 +182,10 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 		if err != nil {
 			checks, ok := err.(*checkFailures)
 			if !ok {
-				return result, nil, err
+				if ctx.Err() != nil {
+					return result, nil, ctx.Err()
+				}
+				return result, nil, fatalWithChecks(err, checkErrors)
 			}
 			for _, failure := range checks.rules {
 				if !seenErrors[failure.Error()] {
@@ -211,11 +214,11 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 			stagnantPasses = 0
 		}
 		if stagnantPasses >= maxPasses {
-			return result, nil, fmt.Errorf("fix pass limit %d reached without reducing outstanding fixes for %s", maxPasses, path)
+			return result, nil, fatalWithChecks(fmt.Errorf("fix pass limit %d reached without reducing outstanding fixes for %s", maxPasses, path), checkErrors)
 		}
 		digest := sha256.Sum256(next)
 		if seen[digest] {
-			return result, nil, fmt.Errorf("fix cycle detected for %s", path)
+			return result, nil, fatalWithChecks(fmt.Errorf("fix cycle detected for %s", path), checkErrors)
 		}
 		seen[digest] = true
 		result.AppliedFixes += applied

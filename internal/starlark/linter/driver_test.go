@@ -371,3 +371,16 @@ func TestRunStillStopsOnNonCheckRuleFailure(t *testing.T) {
 		t.Fatalf("findings %v, error %v, after ran %t", findings, err, afterRan)
 	}
 }
+
+func TestRunPreservesCheckErrorOnFatalFailure(t *testing.T) {
+	registry := NewRegistry()
+	check := &Rule{Name: "a-check", Category: CheckCategory, Run: func(*Pass) (any, error) { return nil, errors.New("broken check") }}
+	fatal := &Rule{Name: "b-fatal", Run: func(*Pass) (any, error) { return nil, errors.New("fatal rule") }}
+	if err := registry.Register(check, fatal); err != nil {
+		t.Fatal(err)
+	}
+	findings, err := NewDriver(registry).RunContent("x.bzl", []byte("x = 1\n"))
+	if err == nil || !strings.Contains(err.Error(), "broken check") || !strings.Contains(err.Error(), "fatal rule") || len(findings) != 0 {
+		t.Fatalf("findings %v, error %v", findings, err)
+	}
+}

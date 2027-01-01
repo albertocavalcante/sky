@@ -176,6 +176,15 @@ type checkFailures struct{ rules []error }
 func (e *checkFailures) Error() string   { return errors.Join(e.rules...).Error() }
 func (e *checkFailures) Unwrap() []error { return e.rules }
 
+// A fatal error invalidates the whole scan, including any proposed edits.
+// Preserve earlier check diagnostics without classifying the result as usable.
+func fatalWithChecks(fatal error, checks []error) error {
+	if len(checks) == 0 {
+		return fatal
+	}
+	return errors.Join(append(checks, fatal)...)
+}
+
 // Keep each rule separate so a later pass can repeat a subset of the failures.
 func (e *checkFailures) forFile(path string) []FileError {
 	failures := make([]FileError, 0, len(e.rules))
@@ -421,7 +430,7 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 				return nil, ctx.Err()
 			}
 			if rule.Category != CheckCategory {
-				return nil, fmt.Errorf("rule %s: %w", rule.Name, err)
+				return nil, fatalWithChecks(fmt.Errorf("rule %s: %w", rule.Name, err), checkErrors)
 			}
 			clear(findings[before:])
 			findings = findings[:before]

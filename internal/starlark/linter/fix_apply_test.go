@@ -368,3 +368,30 @@ func TestFixContentDiscardsPartialFailedCheckEdits(t *testing.T) {
 		t.Fatalf("result %+v, findings %+v, error %v", got, findings, err)
 	}
 }
+
+func TestFixContentPreservesCheckErrorOnNonconvergence(t *testing.T) {
+	registry := NewRegistry()
+	toggle := &Rule{Name: "a-toggle", Run: func(p *Pass) (any, error) {
+		next := "2"
+		if string(p.Content) == "x = 2\n" {
+			next = "1"
+		}
+		p.Report(Finding{Rule: "a-toggle", Replacement: &Replacement{Start: 4, End: 5, Content: next}})
+		return nil, nil
+	}}
+	bad := &Rule{Name: "b-check", Category: CheckCategory, Run: func(p *Pass) (any, error) {
+		if string(p.Content) == "x = 2\n" {
+			return nil, errors.New("broken check")
+		}
+		return nil, nil
+	}}
+	if err := registry.Register(toggle, bad); err != nil {
+		t.Fatal(err)
+	}
+	for limit, want := range map[int]string{1: "fix pass limit", 10: "fix cycle"} {
+		got, findings, err := NewDriver(registry).FixContent(t.Context(), "x.bzl", []byte("x = 1\n"), limit)
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "broken check") || got.FixedContent != nil || len(findings) > 0 {
+			t.Errorf("limit %d: result %+v, findings %+v, error %v", limit, got, findings, err)
+		}
+	}
+}
