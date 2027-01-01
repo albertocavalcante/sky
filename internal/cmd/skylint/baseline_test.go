@@ -214,3 +214,46 @@ func TestBaselineReadSkipsFailedMissingDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestScopedPolicyBaseline(t *testing.T) {
+	const config = `[[lint.ban]]
+id = "team/old"
+call = "old"
+message = "Use new."
+paths = ["services/**"]
+`
+	enterTree(t, map[string]string{
+		"sky.toml":       config,
+		"services/BUILD": "old()\n",
+	})
+	run := func(t *testing.T, want int, args ...string) string {
+		t.Helper()
+		code, out, errs := lint(append([]string{"--format=compact", "--disable=all", "--enable=team/*"}, args...)...)
+		if code != want {
+			t.Errorf("%v: code %d, want %d, stdout %q stderr %q", args, code, want, out, errs)
+		}
+		return out + errs
+	}
+	const write, check = "--write-baseline=lint.json", "--baseline=lint.json"
+	run(t, exitOK, write, "services")
+	writeTree(t, ".", map[string]string{"sky.toml": config + `exclude_paths = ["services"]`})
+	if got := run(t, exitOK, check, "services"); strings.Contains(got, "can be tightened") {
+		t.Errorf("excluded rule counted as resolved: %s", got)
+	}
+	run(t, exitOK, write, "services")
+	writeTree(t, ".", map[string]string{"sky.toml": config})
+	run(t, exitOK, check, "services")
+
+	t.Run("directory alias", func(t *testing.T) {
+		if err := os.Symlink("services", "alias"); err != nil {
+			t.Skip(err)
+		}
+		writeTree(t, ".", map[string]string{"lint.json": `{"version":1,"findings":[]}`})
+		// The first spelling alphabetically is outside this rule's scope.
+		if got := run(t, exitWarning, check, "alias/BUILD", "services/BUILD"); strings.Count(got, "team/old") != 1 {
+			t.Errorf("lost scoped finding: %s", got)
+		}
+		run(t, exitOK, write, "alias/BUILD", "services/BUILD")
+		run(t, exitOK, check, "services")
+	})
+}

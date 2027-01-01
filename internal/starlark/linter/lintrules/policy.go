@@ -54,15 +54,13 @@ func policyRule(policy linter.Policy, host builtins.EnvironmentProvider) *linter
 	// A finding is one line in most formats.
 	policy.Message = linter.InertLine(policy.Message)
 	rule := &linter.Rule{
-		Name:     policy.ID,
-		Category: PolicyCategory,
-		Severity: severity,
-		Doc:      linter.InertLine(policyDoc(policy) + policyPaths(policy) + " " + policy.Message),
+		Name:        policy.ID,
+		Category:    PolicyCategory,
+		MatchesPath: policy.AppliesTo,
+		Severity:    severity,
+		Doc:         linter.InertLine(policyDoc(policy) + policyPaths(policy) + " " + policy.Message),
 	}
 	rule.Run = func(p *linter.Pass) (any, error) {
-		if !policy.AppliesTo(p.FilePath) {
-			return nil, nil
-		}
 		report := func(at build.Expr, message string) {
 			start, end := at.Span()
 			p.Report(linter.Finding{
