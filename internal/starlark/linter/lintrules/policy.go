@@ -52,7 +52,7 @@ func policyRule(policy linter.Policy, host builtins.EnvironmentProvider) *linter
 		severity = policy.Severity
 	}
 	// A finding is one line in most formats.
-	policy.Message = strings.Join(strings.Fields(policy.Message), " ")
+	policy.Message = linter.InertLine(policy.Message)
 	rule := &linter.Rule{
 		Name:     policy.ID,
 		Category: PolicyCategory,

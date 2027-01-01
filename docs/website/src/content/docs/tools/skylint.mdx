@@ -305,7 +305,9 @@ rule's default; any other value is an error.
 ## Project bans and required arguments
 
 State your project's own rules in `sky.toml`. skylint and skyls apply them
-without running any code of the project.
+without running any code of the project. Policy messages and check descriptions
+are shown on one line, with terminal controls removed and CI command markers
+made inert.
 
 ```toml
 [[lint.ban]]

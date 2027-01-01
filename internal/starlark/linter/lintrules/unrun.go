@@ -12,15 +12,11 @@ func Unrun(checks []linter.Check) []*linter.Rule {
 		if check.HasSeverity {
 			severity = check.Severity
 		}
-		doc := check.Doc
-		if doc == "" {
-			doc = "Project check " + check.Function + " in " + check.File + "."
-		}
 		rules[i] = &linter.Rule{
 			Name:     check.ID,
 			Category: linter.CheckCategory,
 			Severity: severity,
-			Doc:      doc + " skylint runs it, the editor does not.",
+			Doc:      check.Description() + " skylint runs it, the editor does not.",
 			Run:      func(*linter.Pass) (any, error) { return nil, nil },
 		}
 	}
