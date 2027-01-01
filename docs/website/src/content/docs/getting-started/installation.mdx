@@ -3,6 +3,12 @@ title: Installation
 description: Try Sky in a terminal, keep it on your PATH or install the separate tools for VS Code.
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Pre-release">
+  Sky is **pre-release**. Commands, flags and output can still change.
+</Aside>
+
 On macOS or Linux with [Homebrew](https://brew.sh/), install Sky and try a Starlark expression.
 
 ```bash
@@ -21,7 +27,7 @@ You don't need Go or a GitHub account. For a build pipeline, see [Use in CI](#us
 ## Release binaries
 
 The [LATEST_RELEASE pre-release](https://github.com/albertocavalcante/sky/releases/tag/LATEST_RELEASE)
-includes one executable for all the commands. Flags and output can still change.
+includes one executable for all the commands.
 
 export const downloads = "https://github.com/albertocavalcante/sky/releases/download/LATEST_RELEASE"
 

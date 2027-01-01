@@ -1,5 +1,8 @@
 # Sky
 
+> [!WARNING]
+> Sky is **pre-release**. Commands, flags and output can still change.
+
 [![CI](https://github.com/albertocavalcante/sky/actions/workflows/ci.yml/badge.svg)](https://github.com/albertocavalcante/sky/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
@@ -32,7 +35,6 @@ language server and debugger.
 and [add it to your PATH](https://albertocavalcante.github.io/sky/getting-started/installation/#keep-sky-on-path)
 to use the commands below. Neither method requires Go.
 
-Sky is **pre-release**. Commands, flags and output can still change.
 [Building from source](https://albertocavalcante.github.io/sky/getting-started/installation/#build-from-source)
 requires access to private modules for some tools.
 

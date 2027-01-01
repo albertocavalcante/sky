@@ -15,6 +15,12 @@ hero:
 
 import ToolIndex from '../../components/ToolIndex.astro';
 
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Pre-release">
+  Sky is **pre-release**. Commands, flags and output can still change.
+</Aside>
+
 ## A first run
 
 Test a greeting with a name and with an empty string.
@@ -34,7 +40,7 @@ PASS  test_greet
 PASS  test_greet_empty
 ```
 
-Sky is [pre-release software](/sky/reference/releases/). Breaking changes can come without notice.
+[Release notes and compatibility](/sky/reference/releases/)
 
 ## The tools
 

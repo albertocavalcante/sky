@@ -28,6 +28,12 @@ require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin install 
 require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin list'
 require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin search formatter'
 require_example docs/website/src/content/docs/plugins/publishing.mdx 'sky plugin marketplace add my-org https://plugins.example.com/index.json'
+# The pre-release warning must be visible before the install instructions.
+warning='> Sky is **pre-release**. Commands, flags and output can still change.'
+if [[ $(sed -n '3,4p' "$repo/README.md") != $'> [!WARNING]\n'"$warning" ]]; then
+  echo "Keep the pre-release warning directly below the README title." >&2
+  exit 1
+fi
 require_example README.md 'skycheck image.star'
 grep -Fxq 'brew install albertocavalcante/tap/sky' "$repo/README.md"
 grep -Fxq 'brew install albertocavalcante/tap/sky' "$repo/docs/website/src/content/docs/getting-started/installation.mdx"
