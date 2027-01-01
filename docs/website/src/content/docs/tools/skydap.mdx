@@ -62,20 +62,33 @@ greeting(
 )
 ```
 
-Run both queries in that directory.
+Run [`cquery`](https://bazel.build/query/cquery) in that directory to see
+which value `select()` passed to the rule.
+
+```sh
+bazel cquery //:hello --define=style=casual --output=build
+bazel cquery //:hello --define=style=formal --output=build
+```
+
+With Bazel 9.4.0, both results show `names = ["Bo", "Al"]`. The first
+shows `polite = False` and the second shows `polite = True`. If the value
+stays the same, check the `--define` argument and `config_setting` first.
+
+Now check what the rule plans to write for each input.
 
 ```sh
 bazel aquery //:hello --include_file_write_contents --define=style=casual
 bazel aquery //:hello --include_file_write_contents --define=style=formal
 ```
 
-With Bazel 9.4.0, the respective `FileWriteContents` values were
+The respective `FileWriteContents` values were
 `SGksIEFsIGFuZCBCbyE=` (`Hi, Al and Bo!`) and
 `R29vZCBkYXksIEFsIGFuZCBCbyE=` (`Good day, Al and Bo!`). These are base64
-encodings. Both results can be correct because the selected `polite` attribute
-changes the rule's input. [`aquery`](https://bazel.build/query/aquery) describes planned actions. It does not execute
-them or prove the contents of an output on disk. Use
-[cquery](https://bazel.build/query/cquery) to inspect configured dependencies.
+encodings. The helper sorted the names in both cases. The rule changed
+the greeting because `polite` changed. [`aquery`](https://bazel.build/query/aquery)
+describes planned actions. It does not execute them or prove the contents
+of an output on disk. To see what other rules can read, [compare the
+provider and the planned write](/sky/tools/skyquery/#compare-two-configurations).
 
 ### When a Buck2 breakpoint does not fire
 
