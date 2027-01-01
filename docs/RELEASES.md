@@ -26,6 +26,14 @@ go build -trimpath -ldflags="-s -w ${ldflags}" -o dist/sky ./cmd/sky
 ./dist/sky version
 ```
 
+## Lint rules in archives
+
+Snapshot and release archives include project bans and required arguments.
+Both the standalone linter and the bundled command omit the experimental
+[Starlark check runner](skylint-checks.md). They report an error if the selected
+configuration declares an executable check. Starlark configuration files can
+still run. The archive test checks both the supported policies and the error.
+
 ## GitHub Artifacts
 
 The Snapshot workflow builds binaries for Linux, macOS, and Windows. It attaches

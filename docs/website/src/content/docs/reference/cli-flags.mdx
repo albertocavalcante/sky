@@ -2,7 +2,7 @@
 title: CLI flag reference
 ---
 
-This page is generated from each command's `--help` output. Run `go run ./tools/generate-reference` after changing flags.
+This page is generated from each command's `--help` output. Run `go run -tags=sky_no_lint_checks ./tools/generate-reference` after changing flags.
 
 ## sky-ci
 
@@ -251,7 +251,7 @@ Flags:
   -fix
         automatically fix issues where possible (atomic write: needs a writable directory)
   -fix-checks
-        with --fix, also apply the fixes that the project's checks suggest
+        executable project checks are unavailable in this build
   -format string
         output format: text, rich, compact, json, github, sarif (default "text")
   -hyperlinks
@@ -265,7 +265,7 @@ Flags:
   -no-color
         disable rich output color even when forced
   -plugins
-        run the checks of the project's configuration, which are Starlark code of the project; --plugins=false skips them (default true)
+        executable project checks are unavailable in this build
   -sarif-root string
         checkout root for SARIF source paths (default ".")
   -test

@@ -107,4 +107,5 @@ jobs:
       - name: Test the archives
         env:
           PLATFORM: ${{ matrix.platform }}
+          SKY_TEST_RELEASE_LINT: ${{ inputs.artifact != '' }}
         run: .github/scripts/test-release.sh release "$PLATFORM" "$VERSION"

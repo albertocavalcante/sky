@@ -127,6 +127,34 @@ test_tools() {
     grep -Fq '"request_seq":2,"success":true,"command":"disconnect"' "$work/output" || fail 'skydap did not answer disconnect'
   fi
 
+  # Older published archives predate project rules. Exercise the policy
+  # boundary on the candidate artifacts before they can become a draft.
+  if [[ ${SKY_TEST_RELEASE_LINT:-} == true ]]; then
+    printf 'genrule(name = "a")\ngo_test(name = "b")\n' >BUILD
+    cat >sky.toml <<'EOF'
+[[lint.ban]]
+id = "team/no-genrule"
+call = "genrule"
+message = "Use a team rule."
+
+[[lint.require]]
+id = "team/test-size"
+call = "go_test"
+args = ["size"]
+EOF
+    expect 2 'team/no-genrule' tool lint --format=compact BUILD
+    grep -Fq 'team/test-size' "$work/output" || fail 'missing required argument finding'
+
+    cat >>sky.toml <<'EOF'
+
+[[lint.check]]
+id = "team/check"
+file = "missing.star"
+function = "check"
+EOF
+    expect 1 'lint.check is not supported in this build' tool lint BUILD
+  fi
+
   cd "$work"
   rm -r "$work/project"
 }

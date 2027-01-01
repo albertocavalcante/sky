@@ -250,7 +250,7 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: 0
         run: |
-          go build -trimpath -tags=sky_full -ldflags="-s -w \
+          go build -trimpath -tags=sky_full,sky_no_lint_checks -ldflags="-s -w \
             -X github.com/albertocavalcante/sky/internal/version.version=$SNAPSHOT_VERSION \
             -X github.com/albertocavalcante/sky/internal/version.commit=$SNAPSHOT_COMMIT \
             -X github.com/albertocavalcante/sky/internal/version.date=$SNAPSHOT_DATE" \
@@ -265,7 +265,7 @@ jobs:
           CGO_ENABLED: 0
         run: |
           for tool in skyfmt skylint skycheck skyquery skydoc skytest skyrepl skyls skycov skydap sky-ci; do
-            go build -trimpath -ldflags="-s -w \
+            go build -trimpath -tags=sky_no_lint_checks -ldflags="-s -w \
               -X github.com/albertocavalcante/sky/internal/version.version=$SNAPSHOT_VERSION \
               -X github.com/albertocavalcante/sky/internal/version.commit=$SNAPSHOT_COMMIT \
               -X github.com/albertocavalcante/sky/internal/version.date=$SNAPSHOT_DATE" \
