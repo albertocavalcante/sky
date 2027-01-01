@@ -28,22 +28,25 @@ require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin install 
 require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin list'
 require_example docs/website/src/content/docs/tools/sky.mdx 'sky plugin search formatter'
 require_example docs/website/src/content/docs/plugins/publishing.mdx 'sky plugin marketplace add my-org https://plugins.example.com/index.json'
+# The pre-release warning must be visible before the install instructions.
+warning='> Sky is **pre-release**. Commands, flags and output can still change.'
+if [[ $(sed -n '3,4p' "$repo/README.md") != $'> [!WARNING]\n'"$warning" ]]; then
+  echo "Keep the pre-release warning directly below the README title." >&2
+  exit 1
+fi
 require_example README.md 'skycheck image.star'
-require_example README.md './sky check image.star'
-require_example README.md "./sky repl -e '[x * x for x in range(5)]'"
-require_example README.md '.\sky.exe check image.star'
-require_example README.md ".\\sky.exe repl -e '[x * x for x in range(5)]'"
-require_example README.md '.\sky.exe test -v -coverage -coverprofile cov.json .'
-require_example README.md '.\sky.exe cov cov.json'
+grep -Fxq 'brew install albertocavalcante/tap/sky' "$repo/README.md"
+grep -Fxq 'brew install albertocavalcante/tap/sky' "$repo/docs/website/src/content/docs/getting-started/installation.mdx"
+grep -Fxq 'sky check image.star' "$repo/README.md"
+grep -Fxq "sky repl -e '[x * x for x in range(5)]'" "$repo/README.md"
 preload="repl -preload image.star -e \"image_ref('team/api', 'v2')\""
-require_example README.md "./sky $preload"
-require_example README.md ".\\sky.exe $preload"
+grep -Fxq "sky $preload" "$repo/README.md"
 require_example .github/scripts/test-release.sh ".\\sky.exe $preload"
 require_example README.md 'skycheck app.star'
 require_example README.md 'skycheck --dialect=./deploy.pyi app.star'
 require_example README.md "skyquery --output=location 'calls(image_tag, //...)'"
-require_example README.md './sky test -v -coverage -coverprofile cov.json .'
-require_example README.md './sky cov cov.json'
+grep -Fxq 'sky test -v -coverage -coverprofile cov.json .' "$repo/README.md"
+grep -Fxq 'sky cov cov.json' "$repo/README.md"
 grep -Fxq '$ skycheck app/defs.bzl' "$repo/README.md"
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -w .'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt --check .'
@@ -741,6 +744,15 @@ for name in hello.star hello_test.star; do
   test -s "$name"
   greeting_file coverage/getting-started "$name" | diff -u "$name" -
 done
+for command in 'repl hello.star' 'fmt -check hello.star' 'lint hello.star' 'test --prelude=hello.star hello_test.star'; do
+  grep -Fxq "sky $command" "$guides/getting-started/quick-start.mdx"
+done
+expect_exit 0 sky repl hello.star
+grep -Fxq 'Hello, Sky!' "$task_tmp/stdout"
+expect_exit 0 sky fmt -check hello.star
+expect_exit 0 sky lint hello.star
+expect_exit 0 sky test --prelude=hello.star hello_test.star
+grep -Fq '2 passed, 0 failed' "$task_tmp/stdout"
 expect_exit 0 skyfmt -check hello.star
 expect_exit 0 skylint hello.star
 expect_exit 0 skytest --prelude=hello.star hello_test.star
@@ -749,8 +761,8 @@ grep -Fq 'PASS  test_greet_empty' "$task_tmp/stdout"
 
 # Reuse both Quick Start files to run one test, then both, with the bundle.
 lesson=docs/website/src/content/docs/coverage/getting-started.mdx
-grep -Fxq './sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet' "$repo/$lesson"
-grep -Fxq './sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star' "$repo/$lesson"
+grep -Fxq 'sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet' "$repo/$lesson"
+grep -Fxq 'sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star' "$repo/$lesson"
 mv "$task_tmp/sky-full" ./sky
 PATH=/usr/bin:/bin expect_exit 0 ./sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet
 grep -Fq '1 passed, 0 failed' "$task_tmp/stdout"

@@ -15,16 +15,22 @@ hero:
 
 import ToolIndex from '../../components/ToolIndex.astro';
 
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Pre-release">
+  Sky is **pre-release**. Commands, flags and output can still change.
+</Aside>
+
 ## A first run
 
 Test a greeting with a name and with an empty string.
 
-1. [Download Sky](/sky/getting-started/installation/) for macOS, Linux or Windows.
-2. [Save the two example files](/sky/getting-started/quick-start/) beside the executable.
+1. [Install Sky](/sky/getting-started/installation/) for macOS, Linux or Windows.
+2. [Save the two example files](/sky/getting-started/quick-start/) in a new folder.
 3. Run both tests from that folder.
 
 ```bash wrap
-./sky test --prelude=hello.star hello_test.star
+sky test --prelude=hello.star hello_test.star
 ```
 
 Look for two passing tests.
@@ -34,13 +40,13 @@ PASS  test_greet
 PASS  test_greet_empty
 ```
 
-Sky is [pre-release software](/sky/reference/releases/). Breaking changes can come without notice.
+[Release notes and compatibility](/sky/reference/releases/)
 
 ## The tools
 
 The same formatter has two command names.
 
-- Single download — `./sky fmt`
+- Homebrew or single download — `sky fmt`
 - [Separate tools](/sky/getting-started/installation/#separate-tools) — `skyfmt`
 
 The guides below use the separate tool names.

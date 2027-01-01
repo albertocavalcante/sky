@@ -19,13 +19,11 @@ Use `hello.star` and `hello_test.star` from the
 If you finished the Quick Start, stay in the same folder. Check that
 both tests pass after you restore `World`.
 
-Starting here? [Download Sky](/sky/getting-started/installation/) and
-open a terminal in the folder that contains `sky`.
-
-On Windows, use `.\sky.exe` in place of `./sky` throughout this guide.
+Starting here? [Install Sky](/sky/getting-started/installation/) and make sure
+`sky` is on your `PATH`. Open a terminal in a working folder.
 
 If you don’t have the files or your greeting uses `name or "World"`,
-save the examples below beside `sky`. Keep a copy of any earlier work.
+save the examples below in that folder. Keep a copy of any earlier work.
 This version puts the empty-name greeting on its own line.
 
 <details>
@@ -63,13 +61,13 @@ The `--prelude` option loads `hello.star` so the test can call `greet`.
 Check their contents before sharing either file.
 
 ```bash wrap
-./sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet
+sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet
 ```
 
 Check that only `test_greet` passed. Then list the lines it missed.
 
 ```bash
-./sky cov -v before.json
+sky cov -v before.json
 ```
 
 Sky reports **7 of 9 lines** (77.8%). It counts both files.
@@ -84,7 +82,7 @@ Sky reports **7 of 9 lines** (77.8%). It counts both files.
 Turn the saved counts into an HTML file.
 
 ```bash wrap
-./sky cov -format=html -o coverage.html before.json
+sky cov -format=html -o coverage.html before.json
 ```
 
 Open `coverage.html` from the same folder and find line 6 under
@@ -107,14 +105,14 @@ Remove `::test_greet` to run both tests in `hello_test.star`. Save the
 counts in `after.json` so you can compare the runs.
 
 ```bash wrap
-./sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star
+sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star
 ```
 
 Check that both tests pass. Rebuild the report, then refresh
 `coverage.html` in your browser.
 
 ```bash wrap
-./sky cov -format=html -o coverage.html after.json
+sky cov -format=html -o coverage.html after.json
 ```
 
 | What to check | Before | After |
@@ -133,23 +131,23 @@ Try changing `"Hello, World!"` to `"Hello, friend!"` on line 6 of
 `hello.star`. Leave the tests alone.
 
 ```bash wrap
-./sky test --prelude=hello.star -coverage -coverprofile wrong.json hello_test.star
+sky test --prelude=hello.star -coverage -coverprofile wrong.json hello_test.star
 ```
 
 Expect `FAIL  test_greet_empty`. Sky still writes the counts after a
-failed assertion. Read them with `./sky cov -v wrong.json`. All nine
+failed assertion. Read them with `sky cov -v wrong.json`. All nine
 lines ran. The assertion caught the wrong greeting.
 
 Restore `"Hello, World!"` and run the tests again. Both should pass.
 
 ```bash wrap
-./sky test --prelude=hello.star hello_test.star
+sky test --prelude=hello.star hello_test.star
 ```
 
 ## How coverage works
 
 The diagram uses the [separate tool names](/sky/getting-started/installation/#separate-tools).
-With the bundle, `./sky test` runs `skytest` and `./sky cov` runs `skycov`.
+The `sky test` and `sky cov` commands provide the same functions.
 
 <CoveragePipeline />
 
@@ -215,7 +213,7 @@ Sky saves the counts as JSON even if you change the filename extension.
 To share results with an editor, convert the saved profile to LCOV.
 
 ```bash wrap
-./sky cov -format=lcov -o coverage.lcov after.json
+sky cov -format=lcov -o coverage.lcov after.json
 ```
 
 Import `coverage.lcov` with your [editor’s coverage viewer](/sky/coverage/ide-integration/).
@@ -226,7 +224,7 @@ To check the saved report without running the tests again, run this
 command in the greeting example folder.
 
 ```bash wrap
-./sky cov -min=80 after.json
+sky cov -min=80 after.json
 ```
 
 The example passes because all nine measured lines ran. A minimum checks
