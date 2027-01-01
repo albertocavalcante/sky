@@ -47,8 +47,6 @@ type fixtureRun struct {
 	steps []mockStep
 	// mocks has the mocks in steps.
 	mocks []*MockWrapper
-	// fileScoped is also set in runs that a file-scoped fixture uses.
-	fileScoped bool
 }
 
 // mockStep is the use of another fixture, or something done with a mock. The caller of
@@ -144,10 +142,7 @@ func (mm *MockManager) startFile() {
 func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(ok bool)) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
-	run := &fixtureRun{fileScoped: fileScoped}
-	if last := len(mm.running) - 1; last >= 0 && mm.running[last].fileScoped {
-		run.fileScoped = true
-	}
+	run := &fixtureRun{}
 	mm.running = append(mm.running, run)
 	mm.used[name] = true
 	return func(ok bool) {
@@ -158,6 +153,9 @@ func (mm *MockManager) startFixture(name string, fileScoped bool) (finish func(o
 			mm.done[name] = run
 			for _, old := range mm.retained[name] {
 				mm.repeatMissing(old, run)
+			}
+			if fileScoped {
+				mm.share(run)
 			}
 			mm.addToOuter(name, run)
 		} else {
@@ -199,36 +197,20 @@ func (mm *MockManager) addToOuter(name string, run *fixtureRun) {
 	}
 	outer := mm.running[last]
 	outer.steps = append(outer.steps, mockStep{fixture: name, run: run})
-	if outer.fileScoped {
-		mm.share(run)
-		mm.retain(name, run)
-	}
 }
 
-// retain records the fixture runs a file-scoped value may have kept. The
-// snapshots stay in creation order so that their effects are replayed in order.
-func (mm *MockManager) retain(name string, run *fixtureRun) {
-	if slices.Contains(mm.retained[name], run) {
-		return
-	}
-	mm.retained[name] = append(mm.retained[name], run)
-	for _, step := range run.steps {
-		if step.run != nil {
-			mm.retain(step.fixture, step.run)
-		}
-	}
-}
-
-// share keeps the mocks of run for later tests, because a file-scoped fixture uses it.
+// share publishes mocks only after a file-scoped fixture succeeds. Keep the
+// actual dependency runs it captured, even after newer runs replace mm.done.
 func (mm *MockManager) share(run *fixtureRun) {
-	run.fileScoped = true
 	for _, wrapper := range run.mocks {
 		mm.shared[wrapper.wrapped] = wrapper
 	}
 	for _, step := range run.steps {
-		if used := mm.done[step.fixture]; used != nil && !used.fileScoped {
-			mm.share(used)
+		if step.run == nil || slices.Contains(mm.retained[step.fixture], step.run) {
+			continue
 		}
+		mm.retained[step.fixture] = append(mm.retained[step.fixture], step.run)
+		mm.share(step.run)
 	}
 }
 
@@ -244,67 +226,39 @@ func (mm *MockManager) step(wrapper *MockWrapper, do func()) {
 	run.steps = append(run.steps, mockStep{wrapper: wrapper, do: do})
 	if wrapper != nil {
 		run.mocks = append(run.mocks, wrapper)
-		if run.fileScoped {
-			mm.shared[wrapper.wrapped] = wrapper
-		}
 	}
 }
 
 // repeatMissing restores retained mocks while their dependency runs again.
 // The caller must hold mm.mu.
 func (mm *MockManager) repeatMissing(old, current *fixtureRun) {
-	if old == nil || current == nil || old == current {
+	if old == nil || current == nil || old == current || mm.restored[old] {
 		return
 	}
-	walk := func(root *fixtureRun, visit func(*MockWrapper)) {
-		seen := make(map[*fixtureRun]bool)
-		pending := []*fixtureRun{root}
-		for len(pending) > 0 {
-			run := pending[len(pending)-1]
-			pending = pending[:len(pending)-1]
-			if seen[run] {
-				continue
-			}
-			seen[run] = true
-			for _, step := range run.steps {
-				if step.wrapper != nil {
-					visit(step.wrapper)
-				}
-				if step.run != nil {
-					pending = append(pending, step.run)
-				}
-			}
-		}
-	}
+	mm.restored[old] = true
 	touched := make(map[*MockWrapper]bool)
-	walk(current, func(wrapper *MockWrapper) { touched[wrapper] = true })
+	for _, wrapper := range current.mocks {
+		touched[wrapper] = true
+	}
 	missing := make(map[*MockWrapper]bool)
-	walk(old, func(wrapper *MockWrapper) {
+	for _, wrapper := range old.mocks {
 		if !touched[wrapper] {
 			missing[wrapper] = true
 		}
-	})
-	var restore func(*fixtureRun)
-	restore = func(run *fixtureRun) {
-		if mm.restored[run] {
-			return
+	}
+	for _, step := range old.steps {
+		if step.run != nil {
+			continue // Each dependency restores its own direct steps when it runs.
 		}
-		mm.restored[run] = true
-		for _, step := range run.steps {
-			if step.run != nil {
-				restore(step.run)
-			} else if step.wrapper == nil {
-				// mock.reset affects every wrapper, but replaying the global reset
-				// would also erase the new run's configuration.
-				for wrapper := range missing {
-					wrapper.cfg = nil
-				}
-			} else if missing[step.wrapper] {
-				step.do()
+		if step.wrapper == nil {
+			// Replay reset only for retained mocks, preserving the current run.
+			for wrapper := range missing {
+				wrapper.cfg = nil
 			}
+		} else if missing[step.wrapper] {
+			step.do()
 		}
 	}
-	restore(old)
 }
 
 // Reset clears all mock configurations and call history in O(1) by bumping a

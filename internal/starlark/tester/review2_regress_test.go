@@ -36,6 +36,21 @@ def test_b(wrapped, mock):
 	}
 }
 
+func checkMockTests(t *testing.T, filter string, want int, src string) {
+	t.Helper()
+	opts := DefaultOptions()
+	opts.Filter = filter
+	res := runSrc(t, "m.star", src, opts)
+	if len(res.Tests) != want {
+		t.Fatalf("filter %q: ran %d tests, want %d", filter, len(res.Tests), want)
+	}
+	for _, tr := range res.Tests {
+		if !tr.Passed {
+			t.Errorf("filter %q: %s failed: %v", filter, tr.Name, tr.Error)
+		}
+	}
+}
+
 func TestMockFileScopedFixtureKeepsNestedFunction(t *testing.T) {
 	const fixtures = `
 def fixture_store(mock):
@@ -67,8 +82,6 @@ def test_second(api, store):
 def test_second(store, api):
     assert.eq(store.fetch("b"), "fake")
     assert.eq(api.get("b"), "fake")
-    mock_value = store.fetch("b")
-    assert.eq(mock_value, "fake")
 `
 	for _, tc := range []struct {
 		name, source, filter string
@@ -81,23 +94,13 @@ def test_second(store, api):
 		{"dependency before retained fixture", fixtures + first + bothReverse, "", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			opts := DefaultOptions()
-			opts.Filter = tc.filter
-			res := runSrc(t, "m.star", tc.source, opts)
-			if len(res.Tests) != tc.count {
-				t.Fatalf("ran %d tests, want %d", len(res.Tests), tc.count)
-			}
-			for _, tr := range res.Tests {
-				if !tr.Passed {
-					t.Errorf("%s failed: %v", tr.Name, tr.Error)
-				}
-			}
+			checkMockTests(t, tc.filter, tc.count, tc.source)
 		})
 	}
 }
 
 func TestMockNestedFixtureResetIsReplayed(t *testing.T) {
-	res := runSrc(t, "m.star", `
+	checkMockTests(t, "", 2, `
 def fixture_store(mock):
     def fetch(url): return "net"
     m = mock.wrap(fetch)
@@ -116,19 +119,11 @@ def test_first(api):
 
 def test_second(api):
     assert.eq([api("a"), api("b")], ["net", "fake"])
-`, DefaultOptions())
-	if len(res.Tests) != 2 {
-		t.Fatalf("ran %d tests, want 2", len(res.Tests))
-	}
-	for _, tr := range res.Tests {
-		if !tr.Passed {
-			t.Errorf("%s failed: %v", tr.Name, tr.Error)
-		}
-	}
+`)
 }
 
 func TestMockNestedFixtureSharedByFileFixtures(t *testing.T) {
-	res := runSrc(t, "m.star", `
+	checkMockTests(t, "", 2, `
 def fixture_store(mock):
     def fetch(url): return "net"
     m = mock.wrap(fetch)
@@ -148,15 +143,7 @@ def test_first(one, two, mock):
 def test_second(one, two, mock):
     assert.eq(mock.call_count(one), 1)
     assert.eq(mock.call_count(two), 1)
-`, DefaultOptions())
-	if len(res.Tests) != 2 {
-		t.Fatalf("ran %d tests, want 2", len(res.Tests))
-	}
-	for _, tr := range res.Tests {
-		if !tr.Passed {
-			t.Errorf("%s failed: %v", tr.Name, tr.Error)
-		}
-	}
+`)
 }
 
 func TestMockRetainedFixtureRespectsLaterReset(t *testing.T) {
@@ -182,27 +169,59 @@ def test_b(store, clear, api, mock):
     assert.eq(store("b"), "net")
     assert.eq(api("b"), "net")
 `
-	for _, filter := range []string{"", "test_b"} {
-		opts := DefaultOptions()
-		opts.Filter = filter
-		res := runSrc(t, "m.star", src, opts)
-		want := 2
-		if filter != "" {
-			want = 1
+	checkMockTests(t, "", 2, src)
+	checkMockTests(t, "test_b", 1, src)
+}
+
+func TestMockRetainedNestedDependencyDoesNotReplayReset(t *testing.T) {
+	const src = `
+def fixture_store(mock):
+    def fetch(): return "net"
+    m = mock.wrap(fetch)
+    mock.when(m).then_return("fake")
+    return m
+
+def fixture_clear(mock): mock.reset()
+def fixture_mid(store, clear): return store
+def fixture_api(mid): return mid
+__fixture_config__ = {"api": "file", "clear": "file"}
+
+def test_a(api):
+    assert.eq(api(), "net")
+
+def test_b(clear, api, store):
+    assert.eq(api(), "fake")
+    assert.eq(store(), "fake")
+`
+	checkMockTests(t, "", 2, src)
+	checkMockTests(t, "test_b", 1, src)
+}
+
+func TestMockFailedFileFixtureDoesNotRetainDependencies(t *testing.T) {
+	manager := NewMockManager()
+	for range 10 {
+		finishOuter := manager.startFixture("bad", true)
+		finishInner := manager.startFixture("store", false)
+		fn := starlark.NewBuiltin("fetch", func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+			return starlark.None, nil
+		})
+		if _, err := manager.Wrap(fn); err != nil {
+			t.Fatal(err)
 		}
-		if len(res.Tests) != want {
-			t.Fatalf("filter %q: ran %d tests, want %d", filter, len(res.Tests), want)
-		}
-		for _, tr := range res.Tests {
-			if !tr.Passed {
-				t.Errorf("filter %q: %s failed: %v", filter, tr.Name, tr.Error)
-			}
-		}
+		finishInner(true)
+		finishOuter(false)
+		manager.Reset()
+	}
+	if got := len(manager.retained["store"]); got != 0 {
+		t.Errorf("retained %d runs from failed fixtures, want none", got)
+	}
+	if got := len(manager.shared); got != 0 {
+		t.Errorf("retained %d mocks from failed fixtures, want none", got)
 	}
 }
 
 func TestMockRetainedAndTestScopedFixturesShareOnlyFirstRun(t *testing.T) {
-	res := runSrc(t, "m.star", `
+	checkMockTests(t, "", 2, `
 def fixture_store(mock):
     def fetch(url): return "net"
     m = mock.wrap(fetch)
@@ -223,15 +242,7 @@ def test_b(api, store, mock):
     assert.eq(api("b"), "fake")
     mock.when(api).then_return("retained")
     assert.eq(store("b"), "fresh")
-`, DefaultOptions())
-	if len(res.Tests) != 2 {
-		t.Fatalf("ran %d tests, want 2", len(res.Tests))
-	}
-	for _, tr := range res.Tests {
-		if !tr.Passed {
-			t.Errorf("%s failed: %v", tr.Name, tr.Error)
-		}
-	}
+`)
 }
 
 // Each test starts with the return values that a file-scoped fixture set, in any order of
