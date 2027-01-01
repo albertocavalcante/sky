@@ -124,6 +124,8 @@ Sky is a pre-release: commands, flags and output can still change.
   function that a helper runs inside `rule()` or a similar call.
 - **`skycheck` and `skyls`** no longer warn that an extension file loads a dev
   dependency if `MODULE.bazel` uses the extension only as a dev dependency.
+- **skydap** compares `assert.snapshot` values with the same baselines as
+  `skytest` and creates missing baselines when debugging a test.
 - **skydap:** "Debug Test" honours the `skip` and `xfail` marks in `__test_meta__`.
 - **skydap:** "Debug Test" follows the language rules of `skytest`, so a test that changes
   a global list fails in both, and no longer runs loaded functions as tests.
