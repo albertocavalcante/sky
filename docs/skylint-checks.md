@@ -1,7 +1,8 @@
 # Experimental executable lint checks
 
 Release archives omit the experimental check runner. To try it from a trusted
-source checkout, run `go build ./cmd/skylint` and use the resulting executable.
+source checkout, run `go build ./cmd/skylint`. The examples below assume you
+are in that checkout and use `./skylint` to run the binary you just built.
 
 ## Checks written in Starlark
 
@@ -35,7 +36,7 @@ severity = "error"
 ```
 
 ```bash
-skylint .
+./skylint .
 ```
 
 **A check is code of the project**, and skylint runs it. A check cannot read
@@ -145,8 +146,8 @@ skylint does not apply these with `--fix` alone. Add `--fix-checks`, after you
 have read what the checks would change:
 
 ```bash
-skylint --fix --fix-checks --diff .   # show the changes
-skylint --fix --fix-checks .          # make them
+./skylint --fix --fix-checks --diff .   # show the changes
+./skylint --fix --fix-checks .          # make them
 ```
 
 skylint leaves out a change if the file would no longer parse, or would lose a
@@ -164,7 +165,7 @@ go_test(name = "b", tags = ["unit"])
 ```
 
 ```bash
-skylint --test tools/lint/examples
+./skylint --test tools/lint/examples
 ```
 
 In these files every comment that starts with `# want` is an expectation. It

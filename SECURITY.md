@@ -38,11 +38,16 @@ only in a container or virtual machine without secrets.
 | ------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | `skytest`                                                           | Config, test files, `conftest.star`, preludes and the files they load |
 | `skycheck`, `sky-ci`                                                | Config, if it is `config.sky` or `sky.star`                           |
-| `skylint`                                                           | Such a config, and the checks of any config unless `--plugins=false`  |
+| `skylint`                                                           | Config, plus project checks in builds that include the runner          |
 | `skyrepl`                                                           | The files you give it and the files they load                         |
 | `skyls` (language server), `skyfmt`, `skydoc`, `skyquery`, `skycov` | No code. Of the config formats they read only static ones             |
 
 The `sky` command runs the same tools under its subcommands.
+
+New release archives exclude the executable lint check runner. Default source
+builds include it and run enabled project checks unless you pass
+`--plugins=false`. Check `skylint --help` for your build. In either case,
+`config.sky` and `sky.star` can still run.
 
 ### Config files
 

@@ -28,7 +28,10 @@ go build -trimpath -ldflags="-s -w ${ldflags}" -o dist/sky ./cmd/sky
 
 ## Lint rules in archives
 
-Snapshot and release archives include project bans and required arguments.
+Archives built by the current workflow include project bans and required
+arguments. Before uploading a snapshot, the workflow checks the dependencies
+of both linter builds. It refuses a selected revision that still links the
+executable lint check runner, even if that revision ignores the Go build tag.
 Both the standalone linter and the bundled command omit the experimental
 [Starlark check runner](skylint-checks.md). They report an error if the selected
 configuration declares an executable check. Starlark configuration files can
