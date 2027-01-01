@@ -3,32 +3,43 @@ title: Installation
 description: Try Sky in a terminal, keep it on your PATH or install the separate tools for VS Code.
 ---
 
-**Try Sky in a terminal** with one executable. Pick [macOS or Linux](#macos-and-linux)
-or [Windows](#windows-powershell). The commands verify the download and run
-Starlark in a new folder. You don't need Go, a GitHub account or a change to
-your shell settings.
+On macOS or Linux with [Homebrew](https://brew.sh/), install Sky and try a Starlark expression.
 
-For [VS Code](https://github.com/albertocavalcante/sky/blob/main/editors/code/README.md#installation),
-use the [separate tools](#separate-tools). For a build pipeline, see
-[Use in CI](#use-in-ci).
+```bash
+brew install albertocavalcante/tap/sky
+sky repl -e '[x * x for x in range(5)]'
+```
+
+The expression prints `[0, 1, 4, 9, 16]`. The package includes `sky`,
+`skycheck`, `skyls` and the other separate tools for your terminal and editor.
+Continue with the [quick start](/sky/getting-started/quick-start/).
+To update later, run `brew upgrade albertocavalcante/tap/sky`.
+
+**Windows or no Homebrew?** [Choose a download](#release-binaries).
+You don't need Go or a GitHub account. For a build pipeline, see [Use in CI](#use-in-ci).
 
 ## Release binaries
 
-These commands use the [`LATEST_RELEASE` pre-release](https://github.com/albertocavalcante/sky/releases/tag/LATEST_RELEASE).
-Commands, flags and output can still change.
+The [LATEST_RELEASE pre-release](https://github.com/albertocavalcante/sky/releases/tag/LATEST_RELEASE)
+includes one executable for all the commands. Flags and output can still change.
 
-<details>
-<summary>Which archive does the command download?</summary>
+export const downloads = "https://github.com/albertocavalcante/sky/releases/download/LATEST_RELEASE"
 
-| Computer | Bundle |
+| Computer | Download |
 |---|---|
-| macOS on Apple silicon | `sky-darwin-arm64` |
-| macOS on Intel | `sky-darwin-amd64` |
-| Linux x64 | `sky-linux-amd64` |
-| Linux ARM64 | `sky-linux-arm64` |
-| Windows x64 | `sky-windows-amd64` |
+| Windows x64 | <a href={downloads + "/sky-windows-amd64.zip"}>Windows ZIP</a> |
+| macOS on Apple silicon | <a href={downloads + "/sky-darwin-arm64.tar.gz"}>Mac ARM64</a> |
+| macOS on Intel | <a href={downloads + "/sky-darwin-amd64.tar.gz"}>Mac x64</a> |
+| Linux x64 | <a href={downloads + "/sky-linux-amd64.tar.gz"}>Linux x64</a> |
+| Linux ARM64 | <a href={downloads + "/sky-linux-arm64.tar.gz"}>Linux ARM64</a> |
 
-</details>
+Compare the archive's SHA-256 with <a href={downloads + "/checksums.txt"}>checksums.txt</a>,
+extract it and [add the folder containing `sky` or `sky.exe` to PATH](#keep-sky-on-path).
+Run `sky repl -e '6 * 7'` and expect `42`. For [VS Code](https://github.com/albertocavalcante/sky/blob/main/editors/code/README.md#installation),
+use Homebrew or the [separate tools](#separate-tools).
+
+To download and verify in one step instead, use [PowerShell](#windows-powershell)
+or [Bash or Zsh](#macos-and-linux).
 
 ### macOS and Linux
 
@@ -63,8 +74,7 @@ else
 fi
 ```
 
-If you see `[0, 1, 4, 9, 16]`, [test a Starlark function](/sky/getting-started/quick-start/)
-from this folder. For a checksum error, [check the result](#check-the-result).
+When the command finishes, [check the result](#check-the-result).
 
 ### Windows (PowerShell)
 
@@ -98,8 +108,9 @@ The command for your system prints the squares of zero through four.
 [0, 1, 4, 9, 16]
 ```
 
-**See the list?** Stay in this folder and [test a Starlark function](/sky/getting-started/quick-start/).
-You can run `./sky` here (`.\sky.exe` in PowerShell) without changing your `PATH`.
+**See the list?** [Add the extracted folder to your current PATH](#keep-sky-on-path),
+then [test a Starlark function](/sky/getting-started/quick-start/). You can
+also run `./sky` here (`.\sky.exe` in PowerShell) without changing your `PATH`.
 
 **Checksum mismatch?** The download failed verification. Discard the incomplete
 download and start again in a fresh directory. The checksum detects corruption.
@@ -127,9 +138,9 @@ add them to `PATH`.
 
 ## Keep Sky on PATH
 
-This step is optional. Keep the extracted folder in a permanent location
-outside your project. From **inside that folder**, add it to the current
-terminal's search path.
+Homebrew already puts Sky on your PATH. For a direct download, open a
+terminal **in the folder that contains `sky` or `sky.exe`**. Add it to the
+current terminal's search path.
 
 **Bash or Zsh**
 
@@ -146,8 +157,8 @@ $env:Path = "$($PWD.Path);$env:Path"
 Run `sky version` and check which executable runs with `command -v sky`
 or `Get-Command sky`. Close the terminal to undo the change.
 
-For future terminals, add the folder's **absolute path** to your shell
-profile or Windows user PATH.
+For future terminals, keep the folder outside your project and add its
+**absolute path** to your shell profile or Windows user PATH.
 
 ### Upgrade or roll back
 
@@ -317,8 +328,8 @@ have one. When updating Sky, compare the fork version and checksums again.
 ## Verify the installation
 
 ```bash
-sky version      # from the sky archive
-skyfmt -version  # from the sky-tools archive
+sky version      # Homebrew or either archive
+skyfmt -version  # Homebrew or the sky-tools archive
 ```
 
 Each prints its version, commit and build date. See the

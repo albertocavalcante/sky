@@ -3,15 +3,12 @@ title: Test a Starlark function
 description: Run a greeting function, check the file and write two tests with the Sky command you downloaded.
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
-
 What should a greeting say when someone leaves their name blank? Write a
 function that falls back to “World”, then test both cases.
 
-Use the [single executable](/sky/getting-started/installation/). Stay in the
-folder where you saw `[0, 1, 4, 9, 16]`. Save both files below beside the
-executable. Choose **PowerShell** for Windows or **Bash / Zsh** for macOS and
-Linux. Your choice applies to every step.
+[Install Sky](/sky/getting-started/installation/) and make sure `sky` is on
+your `PATH`. Create a working folder and save both files below in it. The
+commands work in Bash, Zsh and PowerShell.
 
 ## Run the greeting
 
@@ -32,22 +29,9 @@ print(greet("Sky"))
 
 Run the file in the same terminal.
 
-<Tabs syncKey="quickstart-shell">
-<TabItem label="Bash / Zsh">
-
 ```bash wrap
-./sky repl hello.star
+sky repl hello.star
 ```
-
-</TabItem>
-<TabItem label="PowerShell">
-
-```powershell wrap
-.\sky.exe repl hello.star
-```
-
-</TabItem>
-</Tabs>
 
 You should see `Hello, Sky!`. That tells you the function works for one
 name. You still haven't tried an empty name.
@@ -57,24 +41,10 @@ name. You still haven't tried an empty name.
 Run the formatter in check mode, then look for lint problems.
 Neither command changes the file.
 
-<Tabs syncKey="quickstart-shell">
-<TabItem label="Bash / Zsh">
-
 ```bash wrap
-./sky fmt -check hello.star
-./sky lint hello.star
+sky fmt -check hello.star
+sky lint hello.star
 ```
-
-</TabItem>
-<TabItem label="PowerShell">
-
-```powershell wrap
-.\sky.exe fmt -check hello.star
-.\sky.exe lint hello.star
-```
-
-</TabItem>
-</Tabs>
 
 If both commands are silent, the file passed both checks.
 
@@ -83,41 +53,15 @@ If both commands are silent, the file passed both checks.
 
 Preview the changes. Lines can look identical when only the line endings differ.
 
-<Tabs syncKey="quickstart-shell">
-<TabItem label="Bash / Zsh">
-
 ```bash wrap
-./sky fmt -d hello.star
+sky fmt -d hello.star
 ```
-
-</TabItem>
-<TabItem label="PowerShell">
-
-```powershell wrap
-.\sky.exe fmt -d hello.star
-```
-
-</TabItem>
-</Tabs>
 
 Apply the changes, then repeat both checks.
 
-<Tabs syncKey="quickstart-shell">
-<TabItem label="Bash / Zsh">
-
 ```bash wrap
-./sky fmt -w hello.star
+sky fmt -w hello.star
 ```
-
-</TabItem>
-<TabItem label="PowerShell">
-
-```powershell wrap
-.\sky.exe fmt -w hello.star
-```
-
-</TabItem>
-</Tabs>
 
 </details>
 
@@ -137,22 +81,9 @@ def test_greet_empty():
 Run the tests. The `--prelude` option runs `hello.star` first so the tests
 can call `greet`.
 
-<Tabs syncKey="quickstart-shell">
-<TabItem label="Bash / Zsh">
-
 ```bash wrap
-./sky test --prelude=hello.star hello_test.star
+sky test --prelude=hello.star hello_test.star
 ```
-
-</TabItem>
-<TabItem label="PowerShell">
-
-```powershell wrap
-.\sky.exe test --prelude=hello.star hello_test.star
-```
-
-</TabItem>
-</Tabs>
 
 Look for a `PASS` line for each input. Sky captures the greeting printed by
 `hello.star` during the test run.
@@ -176,22 +107,9 @@ In **`hello.star`**, change `World` to `friend` on line 6.
 
 Run the tests again. Only the test for the empty name should fail.
 
-<Tabs syncKey="quickstart-shell">
-<TabItem label="Bash / Zsh">
-
 ```bash wrap
-./sky test --prelude=hello.star hello_test.star
+sky test --prelude=hello.star hello_test.star
 ```
-
-</TabItem>
-<TabItem label="PowerShell">
-
-```powershell wrap
-.\sky.exe test --prelude=hello.star hello_test.star
-```
-
-</TabItem>
-</Tabs>
 
 ```text
 PASS  test_greet

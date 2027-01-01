@@ -16,6 +16,26 @@ how to find modules. If you embed Starlark in your own application, you can
 
 [Install](#install) · [Test a helper](#test-an-image-tag-helper) · [Work in your editor](#work-in-your-editor) · [Find callers in Bazel](#find-callers-before-a-rename) · [All tools](#which-tool-do-i-need)
 
+## Install
+
+On macOS or Linux with [Homebrew](https://brew.sh/), install Sky and try a Starlark expression.
+
+```bash
+brew install albertocavalcante/tap/sky
+sky repl -e '[x * x for x in range(5)]'
+```
+
+Expect `[0, 1, 4, 9, 16]`. Homebrew includes the command-line tools,
+language server and debugger.
+
+**Windows or no Homebrew?** [Download Sky for your computer](https://albertocavalcante.github.io/sky/getting-started/installation/#release-binaries)
+and [add it to your PATH](https://albertocavalcante.github.io/sky/getting-started/installation/#keep-sky-on-path)
+to use the commands below. Neither method requires Go.
+
+Sky is **pre-release**. Commands, flags and output can still change.
+[Building from source](https://albertocavalcante.github.io/sky/getting-started/installation/#build-from-source)
+requires access to private modules for some tools.
+
 ## Catch a typo in an error message
 
 This helper builds a container image name. If the repository name is
@@ -39,29 +59,10 @@ image.star:5:43: error: undefined: tga [undefined]
 Found 1 error(s) and 0 warning(s) in 1 file(s)
 ```
 
-## Install
-
-Follow the link for your terminal to download and verify Sky in a new folder.
-The guide runs the expression below without changing your `PATH`.
-
-| Installation guide                                                                                                            | Run it again in the extracted folder            |
-| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| [Windows x64](https://albertocavalcante.github.io/sky/getting-started/installation/#windows-powershell) · PowerShell 5.1 or 7 | `.\sky.exe repl -e '[x * x for x in range(5)]'` |
-| [macOS or Linux](https://albertocavalcante.github.io/sky/getting-started/installation/#macos-and-linux) · Bash or Zsh         | `./sky repl -e '[x * x for x in range(5)]'`     |
-
-You should see `[0, 1, 4, 9, 16]`. Stay in the extracted folder and save the
-[helper above](#catch-a-typo-in-an-error-message) as `image.star`.
-
-**Windows (PowerShell)**
-
-```powershell
-.\sky.exe check image.star
-```
-
-**macOS and Linux (Bash or Zsh)**
+Save the helper as `image.star` and check it in the same folder.
 
 ```bash
-./sky check image.star
+sky check image.star
 ```
 
 The first check reports `undefined: tga` and exits with code 1. Change `tga`
@@ -69,16 +70,8 @@ to `tag` on line 5 and run the check again. You should see
 `Checked 1 file(s), no issues found`.
 
 Next, [test the helper](#test-an-image-tag-helper).
-If you already have the [separate tools](https://albertocavalcante.github.io/sky/getting-started/installation/#separate-tools),
-`skycheck image.star` runs the same check. VS Code needs those tools.
-
-> [!NOTE]
-> Sky is **pre-release**. Commands, flags and output can still change.
-
-Building from source? `skycheck` and the full bundle require private modules.
-You can [build the test tools separately](https://albertocavalcante.github.io/sky/getting-started/installation/#build-from-source)
-with Go 1.27 or later. `go install …@latest` fails because [`go.mod`](go.mod)
-has a `replace` directive.
+The separate command `skycheck image.star` runs the same check. VS Code needs
+the separate tools included in the Homebrew package or the `sky-tools` archive.
 
 ## Test an image tag helper
 
@@ -87,19 +80,11 @@ To try one input, preload the file in
 [`skyrepl`](https://albertocavalcante.github.io/sky/tools/skyrepl/).
 For an interactive prompt, omit `-e` and the expression that follows it.
 
-**Windows (PowerShell)**
-
-```powershell
-.\sky.exe repl -preload image.star -e "image_ref('team/api', 'v2')"
-```
-
-**macOS and Linux (Bash or Zsh)**
-
 ```bash
-./sky repl -preload image.star -e "image_ref('team/api', 'v2')"
+sky repl -preload image.star -e "image_ref('team/api', 'v2')"
 ```
 
-Both print `"team/api:v2"`. Keep the single quotes around the two strings
+This prints `"team/api:v2"`. Keep the single quotes around the two strings
 so Windows PowerShell 5.1 passes them through to Starlark.
 
 To catch a change to the default, save a test beside the helper.
@@ -116,18 +101,9 @@ def test_default_tag():
 
 Run the test and print its coverage report.
 
-**Windows (PowerShell)**
-
-```powershell
-.\sky.exe test -v -coverage -coverprofile cov.json .
-.\sky.exe cov cov.json
-```
-
-**macOS and Linux (Bash or Zsh)**
-
 ```bash
-./sky test -v -coverage -coverprofile cov.json .
-./sky cov cov.json
+sky test -v -coverage -coverprofile cov.json .
+sky cov cov.json
 ```
 
 ```text
@@ -169,15 +145,13 @@ Both tests pass. [`skycov`](https://albertocavalcante.github.io/sky/tools/skycov
 now reports `100.0% (9/9 lines)`, including the test file. That measures lines
 executed. Neither test checks an explicit tag like `v2`.
 
-To rerun tests while editing, use `.\sky.exe test --watch .` in PowerShell
-or `./sky test --watch .` in Bash or Zsh. Use [fixtures](https://albertocavalcante.github.io/sky/tools/skytest/#fixtures) to
+To rerun tests while editing, use `sky test --watch .`. Use [fixtures](https://albertocavalcante.github.io/sky/tools/skytest/#fixtures) to
 share setup, parameterized tests for a matrix of versions, and snapshots for
 large expected outputs. Mocks can record calls to a dependency.
 
 The remaining examples use the [standalone commands](#which-tool-do-i-need).
-For the bundle, use the corresponding subcommand from the table. For
-example, `skyquery` becomes `.\sky.exe query` in PowerShell or `./sky query`
-in Bash or Zsh.
+Use the corresponding `sky` subcommand from the table as an alternative. For
+example, `skyquery` becomes `sky query`.
 
 ## What your application adds
 
@@ -322,7 +296,7 @@ not fetch external repositories to verify their exports.
 ## Which tool do I need?
 
 The [release](https://github.com/albertocavalcante/sky/releases) has all of these tools.
-If you installed the single `sky` binary, use the **Bundle** commands.
+Use the `sky` commands with either the single executable or the separate tools.
 
 | Task                                   | Tool                                                     | Bundle      |
 | -------------------------------------- | -------------------------------------------------------- | ----------- |
