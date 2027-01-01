@@ -8,6 +8,7 @@ go_library(
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/resolver",
     visibility = ["//:__subpackages__"],
+    deps = ["@com_github_albertocavalcante_bazel_workspace_go//:bazel-workspace-go"],
 )
 
 go_test(

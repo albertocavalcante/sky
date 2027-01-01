@@ -7,6 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/BurntSushi/toml v1.3.2
 	github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225171102-95ba8d61bb19
+	github.com/albertocavalcante/bazel-workspace-go v0.1.0
 	github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225164804-16a4d0a6f12b
 	github.com/albertocavalcante/dap-go v0.5.0
 	github.com/albertocavalcante/sarif-go v0.1.1-0.20261222232224-d6f265ea827a

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	bazelworkspace "github.com/albertocavalcante/bazel-workspace-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/ordered"
@@ -173,7 +174,7 @@ type operation struct {
 	rulesErr error
 	// Workspace discovery is cached only here, so later editor changes to
 	// workspace markers are observed by the next operation.
-	locator *workspaceLocator
+	locator *bazelworkspace.Locator
 
 	loadCacheBytes int64
 	inOrder        func(func())         // see Pass.InOrder
@@ -186,7 +187,7 @@ func (d *Driver) newOperation() *operation {
 		registry:       d.registry,
 		rules:          rules,
 		rulesErr:       err,
-		locator:        newWorkspaceLocator(),
+		locator:        bazelworkspace.NewLocator(),
 		loadCacheBytes: d.LoadCacheBytes,
 		shared:         map[reflect.Type]any{reflect.TypeFor[*keptValues](): &d.kept},
 	}
@@ -261,7 +262,9 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 	// primary file again: content remains authoritative for editor buffers.
 	readRoot := ""
 	if !bounded || limit != "" {
-		file.WorkspaceRoot, file.Pkg, file.Label = op.locator.locate(path, limit)
+		if loc, ok := op.locator.Locate(path, limit); ok {
+			file.WorkspaceRoot, file.Pkg, file.Label = loc.Root, loc.Package, loc.Label
+		}
 		readRoot = file.WorkspaceRoot
 		if readRoot == "" {
 			if bounded {
@@ -271,7 +274,8 @@ func (op *operation) runContent(ctx context.Context, path string, content []byte
 			}
 			abs, err := filepath.Abs(path)
 			rootAbs, rootErr := filepath.Abs(readRoot)
-			if err != nil || rootErr != nil || !withinRoot(rootAbs, abs) {
+			_, within := bazelworkspace.RelSlash(rootAbs, abs)
+			if err != nil || rootErr != nil || !within {
 				readRoot = ""
 			}
 		}

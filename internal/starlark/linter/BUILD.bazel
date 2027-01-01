@@ -19,7 +19,6 @@ go_library(
         "reporter_json.go",
         "rule.go",
         "suppress.go",
-        "workspace.go",
         "workspace_files.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/linter",
@@ -35,6 +34,7 @@ go_library(
         "//internal/starlark/parsecompat",
         "//internal/starlark/source",
         "//internal/starlark/validator",
+        "@com_github_albertocavalcante_bazel_workspace_go//:bazel-workspace-go",
         "@com_github_bazel_contrib_buildtools_v10//build",
         "@net_starlark_go//syntax",
     ],
@@ -64,6 +64,7 @@ go_test(
     deps = [
         "//internal/starlark/filekind",
         "//internal/starlark/parsecompat",
+        "@com_github_albertocavalcante_bazel_workspace_go//:bazel-workspace-go",
         "@com_github_bazel_contrib_buildtools_v10//build",
         "@com_github_google_go_cmp//cmp",
     ],

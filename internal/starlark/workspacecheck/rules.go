@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
+	bazelworkspace "github.com/albertocavalcante/bazel-workspace-go"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
-	"github.com/albertocavalcante/sky/internal/starlark/resolver"
 	"go.starlark.net/syntax"
 )
 
@@ -27,7 +27,7 @@ const (
 
 type intraLoadResult struct {
 	kind           intraLoadStatus
-	label          resolver.Label
+	label          bazelworkspace.Label
 	targetFile     string
 	targetPkgRel   string
 	crossSubpkgRel string
@@ -65,11 +65,11 @@ func (c *check) checkParsedFile(absFile string, kind filekind.Kind, file *syntax
 	var diags []checker.Diagnostic
 
 	// Find repo root (if any).
-	repoRoot := c.findRepoRoot(absFile)
+	repoRoot := bazelworkspace.FindRepoRoot(c, absFile)
 	var repo *repoState
 	if repoRoot != "" {
 		repo = c.getRepoState(repoRoot)
-		if rel, ok := relSlash(repoRoot, absFile); ok && repo.isIgnored(rel) {
+		if rel, ok := bazelworkspace.RelSlash(repoRoot, absFile); ok && repo.ignores.Match(rel) {
 			// File is inside .bazelignore — skip all workspace checks.
 			return nil
 		}
@@ -111,11 +111,11 @@ func (c *check) checkParsedFile(absFile string, kind filekind.Kind, file *syntax
 		return diags
 	}
 
-	callerPkgDir := c.findEnclosingPackageDir(repo.root, absFile)
-	callerPkg, _ := relSlash(repo.root, callerPkgDir)
+	callerPkgDir := bazelworkspace.FindPackageDir(c, repo.root, absFile)
+	callerPkg, _ := bazelworkspace.RelSlash(repo.root, callerPkgDir)
 	allowDevLeak := repo.mod != nil &&
-		repo.mod.present &&
-		repo.mod.name != "" &&
+		repo.mod.Present &&
+		repo.mod.Name != "" &&
 		!repo.inDevExcludedDir &&
 		!isExcludedFromDevDepLeak(repo, absFile, kind)
 	canHaveCycle := isStarlarkModuleFile(absFile)
@@ -139,8 +139,8 @@ func (c *check) checkParsedFile(absFile string, kind filekind.Kind, file *syntax
 			// Rules C3 and C1 apply only to apparent single-@ repo names in
 			// Bzlmod-evaluated files (not WORKSPACE/WORKSPACE.bazel, which
 			// define their own repository names independently of MODULE.bazel).
-			if kind != filekind.KindWORKSPACE && repo.mod != nil && repo.mod.present && !res.label.Canonical && !res.label.Main && res.label.Repo != "" {
-				if alias, mismatched := repo.mod.renamedTarget(res.label.Repo); mismatched {
+			if kind != filekind.KindWORKSPACE && repo.mod != nil && repo.mod.Present && !res.label.Canonical && !res.label.Main && res.label.Repo != "" {
+				if alias, mismatched := repo.mod.RenamedTarget(res.label.Repo); mismatched {
 					diags = append(diags, checker.Diagnostic{
 						Pos:      modStart,
 						End:      modEnd,
@@ -148,7 +148,7 @@ func (c *check) checkParsedFile(absFile string, kind filekind.Kind, file *syntax
 						Code:     CodeBzlmodRepoNameMismatch,
 						Message:  fmt.Sprintf("repository %q is aliased to %q via repo_name in MODULE.bazel (use \"@%s//...\")", res.label.Repo, alias, alias),
 					})
-				} else if allowDevLeak && repo.mod.isDevOnlyRepo(res.label.Repo) {
+				} else if allowDevLeak && repo.mod.IsDevOnlyRepo(res.label.Repo) {
 					diags = append(diags, checker.Diagnostic{
 						Pos:      modStart,
 						End:      modEnd,
@@ -279,16 +279,16 @@ func (c *check) checkParsedFile(absFile string, kind filekind.Kind, file *syntax
 // resolveIntraRepoLoad classifies and resolves a load() module string from
 // absFrom within repo.
 func (c *check) resolveIntraRepoLoad(repo *repoState, absFrom, modStr string) intraLoadResult {
-	if !resolver.IsLabel(modStr) {
+	if !bazelworkspace.IsLabel(modStr) {
 		return intraLoadResult{kind: loadSkip}
 	}
-	lbl, err := resolver.ParseLabel(modStr)
+	lbl, err := bazelworkspace.ParseLabel(modStr)
 	if err != nil {
 		return intraLoadResult{kind: loadSkip}
 	}
 
 	if lbl.Repo != "" && !lbl.Main {
-		if !repo.mod.isSelfRepo(lbl.Repo) {
+		if !repo.mod.IsSelfRepo(lbl.Repo) {
 			return intraLoadResult{kind: loadExternal, label: lbl}
 		}
 	}
@@ -296,8 +296,8 @@ func (c *check) resolveIntraRepoLoad(repo *repoState, absFrom, modStr string) in
 	var targetPkgDir string
 	var targetPkgRel string
 	if lbl.Relative {
-		targetPkgDir = c.findEnclosingPackageDir(repo.root, absFrom)
-		rel, ok := relSlash(repo.root, targetPkgDir)
+		targetPkgDir = bazelworkspace.FindPackageDir(c, repo.root, absFrom)
+		rel, ok := bazelworkspace.RelSlash(repo.root, targetPkgDir)
 		if !ok {
 			return intraLoadResult{kind: loadSkip}
 		}
@@ -310,10 +310,10 @@ func (c *check) resolveIntraRepoLoad(repo *repoState, absFrom, modStr string) in
 	targetFile := filepath.Join(targetPkgDir, filepath.FromSlash(lbl.File))
 
 	// Skip targets that fall inside .bazelignore.
-	if targetRel, ok := relSlash(repo.root, targetFile); ok && repo.isIgnored(targetRel) {
+	if targetRel, ok := bazelworkspace.RelSlash(repo.root, targetFile); ok && repo.ignores.Match(targetRel) {
 		return intraLoadResult{kind: loadSkip}
 	}
-	if targetPkgRel != "" && repo.isIgnored(targetPkgRel) {
+	if targetPkgRel != "" && repo.ignores.Match(targetPkgRel) {
 		return intraLoadResult{kind: loadSkip}
 	}
 
@@ -328,7 +328,7 @@ func (c *check) resolveIntraRepoLoad(repo *repoState, absFrom, modStr string) in
 	}
 
 	// Check 2: target package directory must have a BUILD or BUILD.bazel file.
-	if !c.hasPackageFile(targetPkgDir) {
+	if !bazelworkspace.HasMarker(c, targetPkgDir, bazelworkspace.PackageFiles) {
 		return intraLoadResult{
 			kind:         loadMissingBuild,
 			label:        lbl,
@@ -342,8 +342,8 @@ func (c *check) resolveIntraRepoLoad(repo *repoState, absFrom, modStr string) in
 	// deepest owning subpackage is discovered first.
 	cleanPkgDir := filepath.Clean(targetPkgDir)
 	for dir := filepath.Clean(filepath.Dir(targetFile)); dir != cleanPkgDir; dir = filepath.Dir(dir) {
-		if c.hasPackageFile(dir) {
-			subPkgRel, _ := relSlash(repo.root, dir)
+		if bazelworkspace.HasMarker(c, dir, bazelworkspace.PackageFiles) {
+			subPkgRel, _ := bazelworkspace.RelSlash(repo.root, dir)
 			fileInSub, err := filepath.Rel(dir, targetFile)
 			suggested := "//" + subPkgRel + ":" + filepath.ToSlash(fileInSub)
 			if err != nil {
@@ -444,8 +444,8 @@ func isExcludedFromDevDepLeak(repo *repoState, absFile string, kind filekind.Kin
 	if isExcludedDevDepBasename(base) {
 		return true
 	}
-	rel, ok := relSlash(repo.root, absFile)
-	if !ok || repo.mod.isDevOnlyExtension(rel) {
+	rel, ok := bazelworkspace.RelSlash(repo.root, absFile)
+	if !ok || repo.mod.IsDevOnlyExtension(rel) {
 		return true
 	}
 	parts := strings.Split(rel, "/")

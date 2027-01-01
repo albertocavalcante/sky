@@ -71,6 +71,14 @@ func (c *check) readFile(path string) ([]byte, error) {
 	return c.read(path)
 }
 
+// FileExists implements bazelworkspace.FS while recording file states for
+// cache invalidation.
+func (c *check) FileExists(path string) bool { return c.fileExists(path) }
+
+// ReadFile implements bazelworkspace.FS while recording file states for
+// cache invalidation.
+func (c *check) ReadFile(path string) ([]byte, error) { return c.readFile(path) }
+
 // record calls build and returns the files it used, or nil if they do not matter.
 func (c *check) record(build func()) fileStates {
 	if !c.assumeUnchanged {
