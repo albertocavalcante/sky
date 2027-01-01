@@ -208,8 +208,8 @@ advertise support, add `"guardLogpoints": true` to a Buck2 attach entry in
 }
 ```
 
-The guard requires a locally spawned adapter, so omit `port`. It is off by
-default. Run `skydap --help` using the executable configured in
+The guard requires a locally spawned adapter, so omit both `port` and
+`debugServer`. It is off by default. Run `skydap --help` using the executable configured in
 `sky-starlark.debugger.path` (or the `skydap` on PATH) and check for
 `--guard-buck2-logpoints`. Older adapters without that flag cannot use the
 guard. See the

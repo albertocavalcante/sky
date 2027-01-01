@@ -16,6 +16,7 @@ export interface StarlarkDebugConfig {
   guardLogpoints?: boolean;
   host?: string;
   port?: number;
+  debugServer?: number;
   stopOnEntry?: boolean;
   recursion?: boolean;
   [key: string]: unknown;
@@ -389,10 +390,13 @@ export function validateGuardConfiguration(cfg: StarlarkDebugConfig): void {
   }
   if (
     cfg.guardLogpoints === true &&
-    (cfg.request !== "attach" || (cfg.backend ?? "buck2") !== "buck2" || cfg.port !== undefined)
+    (cfg.request !== "attach" ||
+      (cfg.backend ?? "buck2") !== "buck2" ||
+      cfg.port !== undefined ||
+      cfg.debugServer !== undefined)
   ) {
     throw new Error(
-      "guardLogpoints requires a Buck2 attach using a locally spawned adapter. Remove port or disable guardLogpoints."
+      "guardLogpoints requires a Buck2 attach using a locally spawned adapter. Remove port and debugServer or disable guardLogpoints."
     );
   }
 }

@@ -26,6 +26,11 @@ export function registerDebugger(ctx: ExtensionContext): void {
         editor?.document.languageId === "starlark" ? editor.document.uri.fsPath : undefined;
       return resolveLaunchConfiguration(config, activeFile, folder?.uri.fsPath);
     },
+    // VS Code can handle debugServer without calling our descriptor factory.
+    resolveDebugConfigurationWithSubstitutedVariables(_folder, config) {
+      validateGuardConfiguration(config);
+      return config;
+    },
   };
 
   const descriptorFactory: vscode.DebugAdapterDescriptorFactory = {

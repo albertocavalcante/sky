@@ -239,7 +239,7 @@
               },
               "guardLogpoints": {
                 "type": "boolean",
-                "description": "Reject logpoints when the Buck2 adapter does not advertise support. Requires a locally spawned Buck2 attach adapter; do not set port.",
+                "description": "Reject logpoints when Buck2 does not advertise support. Requires a local adapter. Omit port and debugServer.",
                 "default": false
               }
             }
