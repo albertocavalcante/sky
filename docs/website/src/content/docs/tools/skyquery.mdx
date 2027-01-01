@@ -500,17 +500,30 @@ formal_setting(name = "formal")
 greeting(name = "hello", style = select({":formal": "formal", "DEFAULT": "casual"}))
 ```
 
-Run from the project root.
+From the project root, check what `select()` passed to the rule.
+
+```sh
+buck2 --isolation-dir=sky-demo cquery //:hello -c demo.style=casual \
+  --output-format=json --output-attribute '^style$'
+buck2 --isolation-dir=sky-demo cquery //:hello -c demo.style=formal \
+  --output-format=json --output-attribute '^style$'
+```
+
+With Buck2 2026-01-24, both results use the key `root//:hello (<unspecified>)`.
+Read the `style` field under that key. It changes from `casual` to `formal`.
+If it stays the same, check the setting and the `select()` branches first.
+
+Now follow that input through the provider and the planned write.
 
 ```sh
 skyquery compare --host=buck2 --isolation-dir=sky-demo \
   --left=demo.style=casual --right=demo.style=formal //:hello
 ```
 
-With Buck2 2026-01-24, both sides can print `root//:hello (<unspecified>)`.
-Look at `configurationArguments`, `providers.DemoInfo.style` and
-`plannedWrites`. The requested settings differ, the style changes and the
-planned greeting changes from `Hi!` to `Good day!`.
+Compare the requested settings in `configurationArguments` with the
+`style` values you just observed. In this example, `providers.DemoInfo.style`
+matches each input and the greeting in `plannedWrites` changes from
+`Hi!` to `Good day!`.
 
 Each setting becomes a `-c` argument. The command reads
 [cquery provider output](https://buck2.build/docs/users/commands/cquery/)
