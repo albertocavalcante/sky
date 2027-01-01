@@ -43,6 +43,26 @@ sky custom-lint -json path/to/file.bzl
 sky custom-lint -list
 ```
 
+## WASI workspace access
+
+A WASI plugin has no filesystem access by default. Build and install the WASI
+binary, then explicitly grant a trusted directory read-only at `/workspace`:
+
+```bash
+GOOS=wasip1 GOARCH=wasm go build -o plugin.wasm
+sky plugin install --path ./plugin.wasm custom-lint
+sky plugin run --wasi-workspace /path/to/trusted/project custom-lint /workspace/file.bzl
+```
+
+Choose the smallest trusted directory containing the files to lint. Paths passed
+to the plugin use `/workspace`, not the host directory path. Without a workspace
+grant, a `/workspace` read may report a bad file descriptor. A missing file in a
+granted workspace is still reported as missing; check the path and permissions.
+
+For a lint run, clean input exits 0, findings exit 1, and input errors exit 2.
+If a run has both findings and input errors, it exits 2 and reports both.
+JSON output lists them separately in `findings` and `errors`.
+
 ## Output (Text)
 
 ```

@@ -6,11 +6,16 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
 
 	"github.com/albertocavalcante/sky/examples/plugins/custom-lint/rules"
 )
@@ -95,7 +100,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	for _, path := range paths {
 		info, err := os.Stat(path)
 		if err != nil {
-			errors = append(errors, fmt.Sprintf("%s: %v", path, err))
+			errors = append(errors, inputError(runtime.GOOS, path, err))
 			continue
 		}
 
@@ -108,7 +113,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				// Non-recursive: just lint files in this dir
 				entries, err := os.ReadDir(path)
 				if err != nil {
-					errors = append(errors, fmt.Sprintf("%s: %v", path, err))
+					errors = append(errors, inputError(runtime.GOOS, path, err))
 					continue
 				}
 				for _, entry := range entries {
@@ -119,7 +124,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 						filePath := filepath.Join(path, entry.Name())
 						findings, err := rules.LintFile(filePath)
 						if err != nil {
-							errors = append(errors, fmt.Sprintf("%s: %v", filePath, err))
+							errors = append(errors, inputError(runtime.GOOS, filePath, err))
 						} else {
 							allFindings = append(allFindings, findings...)
 						}
@@ -129,7 +134,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		} else {
 			findings, err := rules.LintFile(path)
 			if err != nil {
-				errors = append(errors, fmt.Sprintf("%s: %v", path, err))
+				errors = append(errors, inputError(runtime.GOOS, path, err))
 			} else {
 				allFindings = append(allFindings, findings...)
 			}
@@ -151,13 +156,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(result); err != nil {
 			_, _ = fmt.Fprintf(stderr, "error encoding JSON: %v\n", err)
-			return 1
+			return 2
 		}
 	} else {
 		printTextOutput(stdout, allFindings, errors)
 	}
 
-	if len(allFindings) > 0 || len(errors) > 0 {
+	if len(errors) > 0 {
+		return 2
+	}
+	if len(allFindings) > 0 {
 		return 1
 	}
 	return 0
@@ -169,7 +177,7 @@ func lintDirectory(root string) ([]rules.Finding, []string) {
 
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
-			errors = append(errors, fmt.Sprintf("%s: %v", path, err))
+			errors = append(errors, inputError(runtime.GOOS, path, err))
 			return nil
 		}
 		if info.IsDir() {
@@ -178,7 +186,7 @@ func lintDirectory(root string) ([]rules.Finding, []string) {
 		if isStarlarkFile(info.Name()) {
 			f, err := rules.LintFile(path)
 			if err != nil {
-				errors = append(errors, fmt.Sprintf("%s: %v", path, err))
+				errors = append(errors, inputError(runtime.GOOS, path, err))
 			} else {
 				findings = append(findings, f...)
 			}
@@ -186,7 +194,7 @@ func lintDirectory(root string) ([]rules.Finding, []string) {
 		return nil
 	})
 	if err != nil {
-		errors = append(errors, fmt.Sprintf("%s: %v", root, err))
+		errors = append(errors, inputError(runtime.GOOS, root, err))
 	}
 
 	return findings, errors
@@ -245,5 +253,19 @@ func printTextOutput(stdout io.Writer, findings []rules.Finding, errors []string
 
 	// Print summary
 	_, _ = fmt.Fprintln(stdout)
-	_, _ = fmt.Fprintf(stdout, "Found %d issue(s) in %d file(s)\n", len(findings), countUniqueFiles(findings))
+	_, _ = fmt.Fprintf(stdout, "Found %d issue(s) in %d file(s)", len(findings), countUniqueFiles(findings))
+	if len(errors) > 0 {
+		_, _ = fmt.Fprintf(stdout, "; %d error(s)", len(errors))
+	}
+	_, _ = fmt.Fprintln(stdout)
+}
+
+func inputError(goos, filename string, err error) string {
+	message := fmt.Sprintf("%s: %v", filename, err)
+	// WASI guest paths use slashes on every host.
+	guest := path.Clean(filename)
+	if goos == "wasip1" && (guest == "/workspace" || strings.HasPrefix(guest, "/workspace/")) && errors.Is(err, syscall.EBADF) {
+		message += ". The workspace may be unavailable. Pass --wasi-workspace <trusted-directory> to sky plugin run"
+	}
+	return message
 }
