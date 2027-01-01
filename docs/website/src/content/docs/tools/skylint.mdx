@@ -421,6 +421,11 @@ run says how many checks did not run. A `config.sky` or `sky.star`
 configuration is itself a program, which skylint runs either way. skyls never
 runs checks.
 
+If a check fails on a file, skylint reports the check and continues independent
+rules. Sky discards the failed check’s findings and fixes. Other rules can
+still report findings and suggest fixes. The run exits with an error and
+withholds incomplete SARIF reports.
+
 A check is a rule like any other: `enable`, `disable`, `--disable=acme/*`,
 `[lint.rules."acme/test-tags"]` and `# skylint: disable=acme/test-tags` work.
 `file` is relative to the directory of `sky.toml`. `load()` takes a path relative

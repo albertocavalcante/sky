@@ -158,8 +158,9 @@ func applyFix(content []byte, fix *Replacement) []byte {
 // version keeps the program (see KeepsProgram); a fix that would break it is
 // skipped. FixContent never writes the file and reports a cycle or exhausted
 // progress budget as an error, so callers can avoid publishing a partial
-// result. A lower outstanding fix count renews the budget; repeated growth
-// cannot renew it.
+// result. A project-check error can accompany a converged result: the check's
+// partial edits are discarded, and the error remains visible to the caller.
+// A lower outstanding fix count renews the budget; repeated growth cannot renew it.
 func (d *Driver) FixContent(ctx context.Context, path string, content []byte, maxPasses int) (FixResult, []Finding, error) {
 	result := FixResult{Path: path, OriginalContent: bytes.Clone(content)}
 	if maxPasses < 1 {
@@ -168,13 +169,21 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 	current := bytes.Clone(content)
 	seen := map[[sha256.Size]byte]bool{sha256.Sum256(current): true}
 	lowestRemaining, stagnantPasses := -1, 0
+	var checkErrors []error
+	seenErrors := map[string]bool{}
 	for {
 		if err := ctx.Err(); err != nil {
 			return result, nil, err
 		}
 		findings, err := d.RunContentContext(ctx, path, current)
 		if err != nil {
-			return result, nil, err
+			if !IsCheckFailure(err) {
+				return result, nil, err
+			}
+			if !seenErrors[err.Error()] {
+				seenErrors[err.Error()] = true
+				checkErrors = append(checkErrors, err)
+			}
 		}
 		var fixes []*Replacement
 		for _, finding := range findings {
@@ -186,6 +195,9 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 		if applied == 0 || bytes.Equal(current, next) {
 			result.SkippedFixes = skipped
 			result.FixedContent = current
+			if len(checkErrors) > 0 {
+				return result, findings, &checkFailures{err: errors.Join(checkErrors...)}
+			}
 			return result, findings, nil
 		}
 		if lowestRemaining < 0 || len(fixes) < lowestRemaining {
@@ -208,7 +220,8 @@ func (d *Driver) FixContent(ctx context.Context, path string, content []byte, ma
 
 // FixFilesUntilStable computes edits in memory before any file is written.
 // It returns converged results and any per-file errors; canceled runs return
-// no edits. Files that fail to converge are never included.
+// no edits. Files that fail to converge are never included. A file with only
+// project-check errors can have a converged result and an accompanying error.
 func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, maxPasses int) ([]FixResult, error) {
 	byFile := make(map[string][]Finding)
 	for _, finding := range findings {
@@ -234,7 +247,9 @@ func (d *Driver) FixFilesUntilStable(ctx context.Context, findings []Finding, ma
 		result, _, err := d.FixContent(ctx, path, content, maxPasses)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("fixing %s: %w", path, err))
-			continue
+			if !IsCheckFailure(err) {
+				continue
+			}
 		}
 		results = append(results, result)
 	}

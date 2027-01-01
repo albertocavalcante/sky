@@ -455,6 +455,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Handle --fix mode
 	if fixFlag {
+		// Diff output has no findings reporter, so report file errors here.
+		if diffFlag {
+			for _, failure := range result.Errors {
+				if failure.Path != "" {
+					cli.Writef(stderr, "skylint: %s: %v\n", failure.Path, failure.Err)
+				}
+			}
+		}
 		fixableCount := linter.FixableCount(result.Findings)
 		if fixableCount == 0 {
 			cli.Writeln(stderr, "skylint: no fixable issues found")
@@ -519,6 +527,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 						return exitError
 					}
 					retainDiscoveryFailures(relinted, discoveryErr, err)
+					retainCheckFailures(relinted, result.Errors)
 					if formatFlag == "sarif" && refuseIncompleteSARIF(stderr, relinted) {
 						return exitError
 					}
@@ -884,6 +893,24 @@ func retainDiscoveryFailures(result *linter.Result, first, second error) {
 	}
 	if second != nil && (first == nil || second.Error() != first.Error()) {
 		result.Errors = append(result.Errors, linter.FileError{Err: second})
+	}
+}
+
+// A clean second scan must not erase an earlier failed check. Avoid
+// duplicating identical failures when the same check fails on both scans.
+func retainCheckFailures(result *linter.Result, initial []linter.FileError) {
+	if len(initial) == 0 {
+		return
+	}
+	type key struct{ path, message string }
+	seen := make(map[key]bool, len(result.Errors))
+	for _, failure := range result.Errors {
+		seen[key{failure.Path, failure.Err.Error()}] = true
+	}
+	for _, failure := range initial {
+		if linter.IsCheckFailure(failure.Err) && !seen[key{failure.Path, failure.Err.Error()}] {
+			result.Errors = append(result.Errors, failure)
+		}
 	}
 }
 

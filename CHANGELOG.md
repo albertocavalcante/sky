@@ -93,6 +93,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **skydoc** refuses to overwrite its input with generated documentation, even
   when `-o` names a link to the same file.
+- **skylint:** a failing project check no longer hides independent rules’
+  findings or safe fixes. The check error still makes the run fail.
 - A **`config.sky`** or `sky.star` that starts with a byte order mark loads. Before, it
   was an error.
 - **skytest** preserves mocks of nested functions held by file-scoped fixtures

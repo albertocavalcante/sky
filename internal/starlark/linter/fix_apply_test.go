@@ -347,3 +347,24 @@ func TestApplySafelyCountsLoads(t *testing.T) {
 		t.Errorf("%q, %d applied", got, applied)
 	}
 }
+
+func TestFixContentDiscardsPartialFailedCheckEdits(t *testing.T) {
+	registry := NewRegistry()
+	good := &Rule{Name: "a-good", Run: func(p *Pass) (any, error) {
+		if string(p.Content) == "x = 1\n" {
+			p.Report(Finding{Rule: "a-good", Replacement: &Replacement{Start: 4, End: 5, Content: "2"}})
+		}
+		return nil, nil
+	}}
+	bad := &Rule{Name: "b-check", Category: CheckCategory, Run: func(p *Pass) (any, error) {
+		p.Report(Finding{Rule: "b-check", Replacement: &Replacement{Start: 4, End: 5, Content: "9"}})
+		return nil, errors.New("broken check")
+	}}
+	if err := registry.Register(good, bad); err != nil {
+		t.Fatal(err)
+	}
+	got, findings, err := NewDriver(registry).FixContent(t.Context(), "x.bzl", []byte("x = 1\n"), 10)
+	if err == nil || !strings.Contains(err.Error(), "rule b-check: broken check") || string(got.FixedContent) != "x = 2\n" || got.AppliedFixes != 1 || len(findings) != 0 {
+		t.Fatalf("result %+v, findings %+v, error %v", got, findings, err)
+	}
+}

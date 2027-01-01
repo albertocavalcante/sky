@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -308,5 +309,65 @@ func TestWorkspaceReaderDropsTheByteOrderMark(t *testing.T) {
 	defer func() { _ = root.Close() }()
 	if got, _, err := (&workspaceFiles{open: func() *os.Root { return root }}).read("MODULE.bazel"); err != nil || string(got) != "x = 1\n" {
 		t.Errorf("read %q, %v", got, err)
+	}
+}
+
+func TestRunKeepsSuccessfulRulesAfterRuleFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "input.bzl")
+	content := []byte("x = 1\n")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bad := &Rule{Name: "b-failure", Category: CheckCategory, Run: func(p *Pass) (any, error) {
+		p.Report(Finding{Rule: "b-failure", Message: "partial", Replacement: &Replacement{Start: 4, End: 5, Content: "9"}})
+		return nil, errors.New("broken")
+	}}
+	dependentRan := false
+	dependent := &Rule{Name: "c-dependent", Requires: []*Rule{bad}, Run: func(*Pass) (any, error) { dependentRan = true; return nil, nil }}
+	good := func(name string) *Rule {
+		return &Rule{Name: name, Run: func(p *Pass) (any, error) {
+			p.Report(Finding{Rule: name, Message: name, Line: 1, Column: 1, Replacement: &Replacement{Start: 4, End: 5, Content: "2"}})
+			return nil, nil
+		}}
+	}
+	registry := NewRegistry()
+	if err := registry.Register(good("a-before"), bad, dependent, good("d-after")); err != nil {
+		t.Fatal(err)
+	}
+	driver := NewDriver(registry)
+	driver.CaptureSources = true
+	result, err := driver.Run(t.Context(), []string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Errors) != 1 || !strings.Contains(result.Errors[0].Err.Error(), "rule b-failure: broken") {
+		t.Errorf("errors = %v", result.Errors)
+	}
+	if dependentRan {
+		t.Error("dependent of failed rule ran")
+	}
+	if len(result.Findings) != 2 {
+		t.Fatalf("findings = %+v", result.Findings)
+	}
+	if result.Findings[0].Rule != "a-before" || result.Findings[1].Rule != "d-after" {
+		t.Errorf("findings = %+v", result.Findings)
+	}
+	if result.Findings[0].Replacement == nil || result.Findings[0].source == nil || !bytes.Equal(result.Sources[path], content) {
+		t.Error("successful fix or source snapshot lost")
+	}
+}
+
+func TestRunStillStopsOnNonCheckRuleFailure(t *testing.T) {
+	registry := NewRegistry()
+	afterRan := false
+	before := &Rule{Name: "a-before", Run: func(p *Pass) (any, error) { p.Report(Finding{Rule: "a-before"}); return nil, nil }}
+	bad := &Rule{Name: "b-failure", Run: func(*Pass) (any, error) { return nil, errors.New("broken") }}
+	after := &Rule{Name: "c-after", Run: func(*Pass) (any, error) { afterRan = true; return nil, nil }}
+	if err := registry.Register(before, bad, after); err != nil {
+		t.Fatal(err)
+	}
+	findings, err := NewDriver(registry).RunContent("x.bzl", []byte("x = 1\n"))
+	if err == nil || !strings.Contains(err.Error(), "rule b-failure: broken") || len(findings) != 0 || afterRan {
+		t.Fatalf("findings %v, error %v, after ran %t", findings, err, afterRan)
 	}
 }
