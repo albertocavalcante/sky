@@ -284,6 +284,11 @@ For tests without required parameters, the `skip` and `xfail` marks in
 [`__test_meta__`](/sky/tools/skytest/#test-metadata) work as in `skytest`. A skipped test
 still runs if `testName` names it.
 
+`assert.snapshot` uses the same [baselines as skytest](/sky/tools/skytest/#fixtures-parameters-and-snapshots).
+Debugging creates a missing baseline next to the test file. If a value
+changes, the test fails with a diff and leaves the baseline intact.
+Review the change before running `skytest -u` to accept it.
+
 ### Tests with host stubs
 
 If `skytest -stubs bazel_stubs.star .` succeeds but a debug session cannot

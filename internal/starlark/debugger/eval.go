@@ -223,7 +223,7 @@ func (a *Adapter) runProgram() {
 		}
 	} else if launch.Mode == "test" {
 		globals.Freeze() // as skytest does, before setup and the tests
-		exitCode = a.runTestFunctions(thread, sess, globals, launch.TestName, testPrefix)
+		exitCode = a.runTestFunctions(thread, sess, globals, launch.Program, launch.TestName, testPrefix)
 	}
 
 	a.emitExitOnce(sess, exitCode)
@@ -278,7 +278,7 @@ type phaseFailure struct {
 	err   error
 }
 
-func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session, globals starlark.StringDict, testName, testPrefix string) int {
+func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session, globals starlark.StringDict, program, testName, testPrefix string) int {
 	if testPrefix == "" {
 		testPrefix = "test_"
 	}
@@ -321,6 +321,10 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 	setupFn, _ := globals["setup"].(*starlark.Function)
 	teardownFn, _ := globals["teardown"].(*starlark.Function)
 
+	// Share snapshot ownership across tests in this launch, as skytest does.
+	snapshots := tester.NewSnapshotManager(false)
+	thread.SetLocal(tester.SnapshotManagerKey, snapshots)
+
 	passed := 0
 	failed := 0
 	skipped := 0
@@ -344,6 +348,7 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: parameterized/fixture tests (%d required parameters) are not yet supported in skydap test mode; use skytest\n", name, reqParams))
 			continue
 		}
+		snapshots.SetContext(program, name)
 		failures := a.invokeTestWithLifecycle(thread, setupFn, fn, teardownFn)
 		if a.isTerminated() {
 			return 1

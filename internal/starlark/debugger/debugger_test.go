@@ -764,6 +764,64 @@ func TestDebugTestModeMatchesSkytest(t *testing.T) {
 	}
 }
 
+// Snapshots created in either runner belong to the same file and test function.
+func TestDebugTestModeSnapshotsMatchSkytest(t *testing.T) {
+	dir := t.TempDir()
+	const first = "def test_a():\n    assert.snapshot(\"original\", \"shared\")\n"
+	const second = "def test_b():\n    assert.snapshot(\"other\", \"shared\")\n"
+	prog := writeStarFile(t, dir, "a_test.star", first)
+	runSkytest := func(src string, fail bool) {
+		t.Helper()
+		result, err := tester.New(tester.DefaultOptions()).RunFile(prog, []byte(src))
+		if err != nil || result.HasFailures() != fail {
+			t.Fatalf("skytest: error %v, failures %v, want %v", err, err == nil && result.HasFailures(), fail)
+		}
+	}
+	debug := func(name string, exitWant int, message string) {
+		t.Helper()
+		c := daptest.StartPipe(t, debugger.NewAdapter())
+		c.Initialize(t)
+		c.ExpectInitialized(t)
+		c.Launch(t, map[string]any{"program": prog, "mode": "test", "testName": name})
+		c.ConfigurationDone(t)
+		exit, events := c.DrainUntilTerminated(t)
+		var output strings.Builder
+		for _, event := range events {
+			output.WriteString(event.Output)
+		}
+		if exit != exitWant || !strings.Contains(output.String(), message) {
+			t.Errorf("debug %s: exit %d, output %q; want %d and %q", name, exit, output.String(), exitWant, message)
+		}
+		c.Disconnect(t, false)
+	}
+	runSkytest(first, false)
+	baseline := filepath.Join(dir, "__snapshots__", "a_test", "test_a__shared.snap")
+	before, err := os.ReadFile(baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	debug("test_a", 0, "PASS test_a")
+	changed := strings.Replace(first, "original", "changed", 1)
+	writeStarFile(t, dir, "a_test.star", changed)
+	debug("test_a", 1, `snapshot "shared" does not match`)
+	after, err := os.ReadFile(baseline)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("baseline changed: %q -> %q, error %v", before, after, err)
+	}
+
+	// A second test uses the same snapshot name but a separate baseline.
+	writeStarFile(t, dir, "a_test.star", first+second)
+	debug("test_b", 0, "PASS test_b")
+	if _, err := os.Stat(filepath.Join(dir, "__snapshots__", "a_test", "test_b__shared.snap")); err != nil {
+		t.Fatal(err)
+	}
+	debug("", 0, "2 passed, 0 failed")
+	runSkytest(first+second, false)
+	changedSecond := first + strings.Replace(second, "other", "different", 1)
+	writeStarFile(t, dir, "a_test.star", changedSecond)
+	runSkytest(changedSecond, true)
+}
+
 // The skip and xfail marks must give the same result as in skytest.
 func TestDebugTestModeHonoursTestMeta(t *testing.T) {
 	const skip = "__test_meta__ = {'test_a': {'skip': 'later'}}\ndef test_a():\n    fail('ran')\n"
