@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "buck2trigger",
+    srcs = ["readiness.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/cmd/skydap/buck2trigger",
+    visibility = ["//internal/cmd/skydap:__subpackages__"],
+)
+
+go_test(
+    name = "buck2trigger_test",
+    srcs = ["readiness_test.go"],
+    embed = [":buck2trigger"],
+)

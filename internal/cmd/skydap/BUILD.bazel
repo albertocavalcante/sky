@@ -5,14 +5,17 @@ go_library(
     srcs = [
         "buck2.go",
         "run.go",
+        "trigger.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skydap",
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/cli",
         "//internal/cmd/skydap/breakpointfilter",
+        "//internal/cmd/skydap/buck2trigger",
         "//internal/starlark/debugger",
         "//internal/version",
+        "@com_github_albertocavalcante_buck2_debug_go//:buck2-debug-go",
         "@com_github_albertocavalcante_dap_go//proxy",
         "@com_github_albertocavalcante_dap_go//server",
     ],
@@ -23,9 +26,10 @@ go_test(
     srcs = [
         "buck2_test.go",
         "run_test.go",
+        "trigger_test.go",
     ],
+    embed = [":skydap"],
     deps = [
-        ":skydap",
         "@com_github_albertocavalcante_dap_go//daptest",
         "@com_github_albertocavalcante_dap_go//server",
         "@com_github_google_go_dap//:go-dap",

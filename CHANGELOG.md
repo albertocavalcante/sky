@@ -15,6 +15,8 @@ Sky is a pre-release: commands, flags and output can still change.
   logpoints from unexpectedly pausing a Buck2 command.
 - **`skyquery --output=json`:** a call has `args`, with the name and the values of
   each argument.
+- **`skydap --buck2-trigger`** can run one target or BXL command after the
+  Buck2 debugger is configured.
 - **`skyquery`:** `attr(name, "regex", query)` finds calls by the value of an
   argument, also inside lists and `select()`.
 - **`skyquery`:** `hasarg(name, query)` finds the calls that pass an argument, such

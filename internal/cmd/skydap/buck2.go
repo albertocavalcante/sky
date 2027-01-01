@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -31,15 +32,15 @@ type tailBuffer struct {
 	buf []byte
 }
 
-func (tb *tailBuffer) Write(p []byte) {
+func (tb *tailBuffer) Write(p []byte) (int, error) {
 	if tb.max <= 0 || len(p) == 0 {
-		return
+		return len(p), nil
 	}
 	tb.mu.Lock()
 	defer tb.mu.Unlock()
 	if len(p) >= tb.max {
 		tb.buf = append(tb.buf[:0], p[len(p)-tb.max:]...)
-		return
+		return len(p), nil
 	}
 	overflow := len(tb.buf) + len(p) - tb.max
 	if overflow > 0 {
@@ -47,6 +48,7 @@ func (tb *tailBuffer) Write(p []byte) {
 		tb.buf = tb.buf[:len(tb.buf)-overflow]
 	}
 	tb.buf = append(tb.buf, p...)
+	return len(p), nil
 }
 
 func (tb *tailBuffer) String() string {
@@ -58,14 +60,21 @@ func (tb *tailBuffer) String() string {
 func runBuck2Attach(
 	ctx context.Context,
 	buck2Bin, buck2Cwd string,
-	extraArgs []string,
+	plan buck2Plan,
 	listenAddr string,
 	guardLogpoints bool,
 	stdin io.Reader,
 	stdout, stderr io.Writer,
 ) error {
+	if plan.trigger != nil {
+		dir, err := filepath.Abs(buck2Cwd)
+		if err != nil {
+			return fmt.Errorf("resolve Buck2 working directory: %w", err)
+		}
+		buck2Cwd = dir
+	}
 	if listenAddr == "" {
-		return bridgeBuck2Session(ctx, buck2Bin, buck2Cwd, extraArgs, guardLogpoints, stdin, stdout, stderr)
+		return bridgeBuck2Session(ctx, buck2Bin, buck2Cwd, plan, guardLogpoints, stdin, stdout, stderr)
 	}
 
 	var lc net.ListenConfig
@@ -90,13 +99,13 @@ func runBuck2Attach(
 	}
 	defer func() { _ = conn.Close() }()
 
-	return bridgeBuck2Session(ctx, buck2Bin, buck2Cwd, extraArgs, guardLogpoints, conn, conn, stderr)
+	return bridgeBuck2Session(ctx, buck2Bin, buck2Cwd, plan, guardLogpoints, conn, conn, stderr)
 }
 
 func bridgeBuck2Session(
 	ctx context.Context,
 	buck2Bin, buck2Cwd string,
-	extraArgs []string,
+	plan buck2Plan,
 	guardLogpoints bool,
 	clientR io.Reader,
 	clientW io.Writer,
@@ -104,10 +113,6 @@ func bridgeBuck2Session(
 ) error {
 	bridgeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-
-	cmdArgs := make([]string, 0, 2+len(extraArgs))
-	cmdArgs = append(cmdArgs, "starlark", "debug-attach")
-	cmdArgs = append(cmdArgs, extraArgs...)
 
 	// Own stdout and stderr OS pipes explicitly so cmd.Wait never closes our
 	// read ends before buffered diagnostic bytes are drained, and so we can
@@ -123,7 +128,7 @@ func bridgeBuck2Session(
 		return fmt.Errorf("buck2 stderr pipe: %w", err)
 	}
 
-	cmd := exec.CommandContext(bridgeCtx, buck2Bin, cmdArgs...)
+	cmd := exec.CommandContext(bridgeCtx, buck2Bin, plan.attach...)
 	cmd.WaitDelay = buck2GracefulTimeout
 	cmd.Stdout = stdoutW
 	cmd.Stderr = stderrW
@@ -155,13 +160,31 @@ func bridgeBuck2Session(
 		_ = stderrR.Close()
 	}()
 
-	var bridge *proxy.Bridge
+	var clientTransform, backendTransform proxy.Transform
 	if guardLogpoints {
 		const maxPendingReplacements = 128
 		filter := breakpointfilter.New(maxPendingReplacements)
-		bridge = proxy.NewWithTransforms(clientW, backendIn, filter.Client, filter.Backend)
-	} else {
-		bridge = proxy.New(clientW, backendIn)
+		clientTransform, backendTransform = filter.Client, filter.Backend
+	}
+	var trigger *managedTrigger
+	var triggerCtx context.Context
+	if plan.trigger != nil {
+		var stop context.CancelFunc
+		triggerCtx, stop = context.WithCancel(bridgeCtx)
+		trigger = &managedTrigger{cancel: stop, start: make(chan error, 1)}
+		clientTransform, backendTransform = trigger.observe(clientTransform, backendTransform)
+	}
+	bridge := proxy.NewWithTransforms(clientW, backendIn, clientTransform, backendTransform)
+	if trigger != nil {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			trigger.run(triggerCtx, bridge, buck2Bin, buck2Cwd, plan.trigger)
+		}()
+		defer func() {
+			trigger.cancel()
+			<-done
+		}()
 	}
 	stderrTail := &tailBuffer{max: buck2StderrTailBytes}
 
@@ -216,6 +239,9 @@ func bridgeBuck2Session(
 		}
 	}
 
+	if trigger != nil {
+		trigger.cancel()
+	}
 	_ = backendIn.Close()
 	if !bridgeDone {
 		runErr = <-runDone
@@ -259,7 +285,7 @@ func forwardStderrUTF8Safe(r io.Reader, bridge *proxy.Bridge, tail *tailBuffer, 
 		if len(p) == 0 {
 			return
 		}
-		tail.Write(p)
+		_, _ = tail.Write(p)
 		if err := bridge.SendClientOutput("stderr", string(p)); err != nil {
 			_, _ = fallback.Write(p)
 		}

@@ -32,14 +32,15 @@ func Run(args []string) int {
 // RunWithIO executes skydap with explicit streams for testing.
 func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var (
-		versionFlag         bool
-		listenAddr          string
-		persist             bool
-		allowRemoteUnsafe   bool
-		attachBuck2         bool
-		guardBuck2Logpoints bool
-		buck2Bin            string
-		buck2Cwd            string
+		versionFlag              bool
+		listenAddr               string
+		persist                  bool
+		allowRemoteUnsafe        bool
+		attachBuck2              bool
+		guardBuck2Logpoints      bool
+		buck2Trigger, buck2Label string
+		buck2Bin                 string
+		buck2Cwd                 string
 	)
 
 	fs := flag.NewFlagSet("skydap", flag.ContinueOnError)
@@ -50,6 +51,8 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	fs.BoolVar(&allowRemoteUnsafe, "allow-remote-unsafe", false, "allow --listen to bind non-loopback addresses (unsafe)")
 	fs.BoolVar(&attachBuck2, "attach-buck2", false, "bridge DAP to `buck2 starlark debug-attach` via dap-go/proxy")
 	fs.BoolVar(&guardBuck2Logpoints, "guard-buck2-logpoints", false, "reject logpoints when the attached Buck2 daemon does not advertise support")
+	fs.StringVar(&buck2Trigger, "buck2-trigger", "", "run targets, build or bxl once after Buck2 debugger configuration (stdio only)")
+	fs.StringVar(&buck2Label, "buck2-label", "", "one explicit label for --buck2-trigger (requires -- --isolation-dir NAME)")
 	fs.StringVar(&buck2Bin, "buck2", "buck2", "path or name of the buck2 executable for --attach-buck2")
 	fs.StringVar(&buck2Cwd, "buck2-cwd", "", "working directory for `buck2 starlark debug-attach`")
 
@@ -87,6 +90,10 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return exitError
 	}
 
+	if (buck2Trigger != "" || buck2Label != "") && (!attachBuck2 || listenAddr != "") {
+		cli.Writeln(stderr, "skydap: --buck2-trigger and --buck2-label require --attach-buck2 over stdio")
+		return exitError
+	}
 	if guardBuck2Logpoints && !attachBuck2 {
 		cli.Writeln(stderr, "skydap: --guard-buck2-logpoints requires --attach-buck2")
 		return exitError
@@ -102,7 +109,12 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 				return exitError
 			}
 		}
-		if err := runBuck2Attach(ctx, buck2Bin, buck2Cwd, fs.Args(), listenAddr, guardBuck2Logpoints, stdin, stdout, stderr); err != nil && ctx.Err() == nil {
+		plan, err := planBuck2(buck2Trigger, buck2Label, fs.Args())
+		if err != nil {
+			cli.Writef(stderr, "skydap: %v\n", err)
+			return exitError
+		}
+		if err := runBuck2Attach(ctx, buck2Bin, buck2Cwd, plan, listenAddr, guardBuck2Logpoints, stdin, stdout, stderr); err != nil && ctx.Err() == nil {
 			cli.Writef(stderr, "skydap: %v\n", err)
 			return exitError
 		}

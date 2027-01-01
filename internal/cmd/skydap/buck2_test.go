@@ -65,7 +65,24 @@ func (f *fakeBuck2Adapter) Disconnect(_ context.Context, _ *server.Session, _ *d
 	return &dap.DisconnectResponse{}, nil
 }
 
+func (f *fakeBuck2Adapter) ConfigurationDone(_ context.Context, _ *server.Session, _ *dap.ConfigurationDoneRequest) (*dap.ConfigurationDoneResponse, error) {
+	if os.Getenv(buck2HelperModeEnv) == "reject-config" {
+		return nil, fmt.Errorf("configuration rejected")
+	}
+	return &dap.ConfigurationDoneResponse{}, nil
+}
+
 func runFakeBuck2Helper(args []string) int {
+	if len(args) > 1 && args[0] == "--isolation-dir=managed" {
+		if strings.Join(args[1:], " ") == "targets //:hello" {
+			if err := os.WriteFile("triggered", []byte("ok"), 0600); err != nil {
+				return 2
+			}
+			_, _ = fmt.Fprintln(os.Stdout, "target found")
+			return 0
+		}
+		args = args[1:]
+	}
 	if len(args) < 2 || args[0] != "starlark" || args[1] != "debug-attach" {
 		_, _ = fmt.Fprintf(os.Stderr, "unexpected argv: %q\n", args)
 		return 2
@@ -361,6 +378,80 @@ func TestRunWithIO_AttachBuck2ExitWithOpenStdin(t *testing.T) {
 			_ = editor.Close()
 			if code == 0 || !strings.Contains(stderr.String(), "exit status 3") || !strings.Contains(stderr.String(), "no daemon") {
 				t.Errorf("exit %d, stderr %q; want a failure with buck2's status and message", code, stderr.String())
+			}
+		})
+	}
+}
+
+func TestManagedTrigger(t *testing.T) {
+	for _, mode := range []string{"success", "reject-config", "disconnect"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv(buck2HelperEnv, "1")
+			t.Setenv(buck2HelperModeEnv, mode)
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			ran := func() bool {
+				_, err := os.Stat(filepath.Join(dir, "triggered"))
+				if err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+				return err == nil
+			}
+			args := []string{"--attach-buck2", "--buck2=" + exe, "--buck2-cwd=" + dir, "--buck2-trigger=targets", "--buck2-label=//:hello", "--guard-buck2-logpoints", "--", "--isolation-dir=managed"}
+			srvIn, cliOut := io.Pipe()
+			cliIn, srvOut := io.Pipe()
+			defer func() { _ = cliOut.Close() }()
+			defer func() { _ = cliIn.Close() }()
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			done := make(chan int, 1)
+			var stderr bytes.Buffer
+			go func() {
+				defer func() { _ = srvIn.Close() }()
+				defer func() { _ = srvOut.Close() }()
+				done <- skydap.RunWithIO(ctx, args, srvIn, srvOut, &stderr)
+			}()
+			c := daptest.NewClient(&pipeRWC{r: cliIn, w: cliOut})
+			c.Initialize(t)
+			c.Send(t, &dap.AttachRequest{Request: dap.Request{Command: "attach"}, Arguments: []byte(`{}`)})
+			for {
+				if resp, ok := c.ReadMessage(t).(*dap.AttachResponse); ok && resp.Success {
+					break
+				}
+			}
+			if ran() {
+				t.Fatal("command ran before configuration")
+			}
+			if mode != "disconnect" {
+				c.Send(t, &dap.ConfigurationDoneRequest{Request: dap.Request{Command: "configurationDone"}})
+				var output strings.Builder
+				for !strings.Contains(output.String(), "command completed") && !strings.Contains(output.String(), "command skipped") {
+					if event, ok := c.ReadMessage(t).(*dap.OutputEvent); ok {
+						output.WriteString(event.Body.Output)
+					}
+				}
+				if (mode == "success") != strings.Contains(output.String(), "No stop observed") {
+					t.Fatal(output.String())
+				}
+				if (mode == "success") != strings.Contains(output.String(), "target found") {
+					t.Fatal(output.String())
+				}
+			}
+			c.Send(t, &dap.DisconnectRequest{Request: dap.Request{Command: "disconnect"}})
+			for {
+				if _, ok := c.ReadMessage(t).(*dap.DisconnectResponse); ok {
+					break
+				}
+			}
+			_ = cliOut.Close()
+			if code := <-done; code != 0 {
+				t.Fatalf("exit %d: %s", code, stderr.String())
+			}
+			if ran() != (mode == "success") {
+				t.Fatal("unexpected trigger state")
 			}
 		})
 	}
