@@ -395,9 +395,7 @@ export function validateGuardConfiguration(cfg: StarlarkDebugConfig): void {
       cfg.port !== undefined ||
       cfg.debugServer !== undefined)
   ) {
-    throw new Error(
-      "For guardLogpoints, attach to Buck2 without port or debugServer."
-    );
+    throw new Error("For guardLogpoints, attach to Buck2 without port or debugServer.");
   }
 }
 
