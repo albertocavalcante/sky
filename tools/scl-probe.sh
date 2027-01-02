@@ -2,12 +2,17 @@
 # Optional live oracle: run with the repository's verified Bazel 9.0.0 binary.
 set -euo pipefail
 bazel=$(command -v "${BAZEL:-bazel}")
+[[ $bazel == /* ]] || bazel=$PWD/$bazel
 if [[ $("$bazel" --version) != 'bazel 9.0.0' ]]; then
   echo 'scl probe requires Bazel 9.0.0' >&2
   exit 1
 fi
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+cleanup() {
+  chmod -R u+w "$tmp"
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
 mkdir -p "$tmp/work" "$tmp/output"
 cd "$tmp/work"
 printf 'module(name = "scl_probe")\n' >MODULE.bazel

@@ -21,6 +21,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/cmd/skyquery"
 	"github.com/albertocavalcante/sky/internal/cmd/skyrepl"
 	"github.com/albertocavalcante/sky/internal/cmd/skytest"
+	"github.com/albertocavalcante/sky/internal/mdfence"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/linter/lintrules"
 )
@@ -54,20 +55,9 @@ func capture(run runFunc, args ...string) (string, error) {
 }
 
 func fenced(text string) string {
-	// Help text may contain backticks. A longer fence prevents accidental closure.
-	longest, run := 0, 0
-	for _, c := range text {
-		if c == '`' {
-			run++
-			if run > longest {
-				longest = run
-			}
-		} else {
-			run = 0
-		}
-	}
-	fence := strings.Repeat("`", max(3, longest+1))
-	return fence + "text\n" + strings.TrimRight(text, "\n") + "\n" + fence + "\n"
+	trimmed := strings.TrimRight(text, "\n")
+	fence := mdfence.Fence(trimmed)
+	return fence + "text\n" + trimmed + "\n" + fence + "\n"
 }
 
 func generate(cmds []command, lint runFunc, ruleNames []string) (map[string][]byte, error) {

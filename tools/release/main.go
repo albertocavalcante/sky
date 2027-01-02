@@ -48,17 +48,22 @@ type buildInfo struct {
 }
 
 func currentBuild() (buildInfo, error) {
-	commit, err := git("rev-parse", "HEAD")
+	out, err := git("show", "-s", "--format=%H%n%cI", "HEAD")
 	if err != nil {
 		return buildInfo{}, err
 	}
-	shortCommit, err := git("rev-parse", "--short=12", "HEAD")
-	if err != nil {
-		return buildInfo{}, err
+	return parseBuildInfo(out)
+}
+
+func parseBuildInfo(raw string) (buildInfo, error) {
+	commit, date, ok := strings.Cut(strings.TrimSpace(raw), "\n")
+	commit = strings.TrimSpace(commit)
+	date = strings.TrimSpace(date)
+	if !ok || commit == "" || date == "" {
+		return buildInfo{}, fmt.Errorf("unexpected git show output %q", raw)
 	}
-	date, err := git("show", "-s", "--format=%cI", "HEAD")
-	if err != nil {
-		return buildInfo{}, err
+	if len(commit) < 12 {
+		return buildInfo{}, fmt.Errorf("commit hash %q is shorter than 12 characters", commit)
 	}
 	parsed, err := time.Parse(time.RFC3339, date)
 	if err != nil {
@@ -67,7 +72,7 @@ func currentBuild() (buildInfo, error) {
 
 	timestamp := parsed.UTC().Format("20060102150405")
 	return buildInfo{
-		Version: "v0.0.0-" + timestamp + "-" + shortCommit,
+		Version: "v0.0.0-" + timestamp + "-" + commit[:12],
 		Commit:  commit,
 		Date:    date,
 	}, nil

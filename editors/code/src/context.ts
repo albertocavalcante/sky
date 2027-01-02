@@ -16,7 +16,7 @@ export class ExtensionContext {
     readonly extensionContext: vscode.ExtensionContext,
     readonly outputChannel: vscode.LogOutputChannel
   ) {
-    // Keep in sync with internal/starlark/query/index/discovery.go. The last
+    // Keep in sync with internal/starlark/filekind/filekind.go. The last
     // two names, *.sky and *.star include the lint configuration files.
     // .bazelignore is not Starlark, but it decides which loads are checked. Bazel
     // adds the names in prelude_bazel to BUILD files.
@@ -75,8 +75,13 @@ export class ExtensionContext {
   }
 
   dispose(): void {
-    for (const d of this.disposables) {
-      d.dispose();
+    const disposables = this.disposables.splice(0);
+    for (const d of disposables) {
+      try {
+        d.dispose();
+      } catch {
+        // Continue cleaning up remaining resources if one disposable fails.
+      }
     }
   }
 }
