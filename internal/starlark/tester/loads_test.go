@@ -258,6 +258,24 @@ func TestOneFileIsOneModule(t *testing.T) {
 	}
 }
 
+// "@toml.bzl" is short for "@toml.bzl//:toml.bzl".
+func TestRepositoryShorthand(t *testing.T) {
+	root := loadTree(t, map[string]string{
+		"MODULE.bazel":     "module(name = 'own.bzl')\n",
+		"own.bzl":          "x = 'own'\n",
+		"dep/MODULE.bazel": "module(name = 'toml.bzl')\n",
+		"dep/toml.bzl":     "x = 'dep'\n",
+	})
+	repos := map[string]string{"toml.bzl": filepath.Join(root, "dep")}
+	for module, want := range map[string]string{"@toml.bzl": "dep", "@@toml.bzl": "dep", "@own.bzl": "own"} {
+		if err := loadIn(root, "t.star", module, want, repos); err != nil {
+			t.Errorf("%s: %v", module, err)
+		}
+	}
+	wantLoadError(t, loadIn(root, "t.star", "@none.bzl", "", repos), "-repo none.bzl=DIR")
+	wantLoadError(t, loadIn(root, "t.star", "@other.bzl", "", map[string]string{"other.bzl": filepath.Join(root, "dep")}), "other.bzl")
+}
+
 // Hard links share content but not their place, so ":y.bzl" differs.
 func TestHardLinksAreDifferentModules(t *testing.T) {
 	root := loadTree(t, map[string]string{

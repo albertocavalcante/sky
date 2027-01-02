@@ -146,6 +146,7 @@ A test can load any Starlark file by path or by label:
 | `//pkg:lib.bzl` | Relative to the repository root of the file that contains the `load` |
 | `@//pkg:lib.bzl` | Relative to the repository root of the test file |
 | `@repo//pkg:lib.bzl` | In the directory mapped to `repo` |
+| `@toml.bzl` | Short for `@toml.bzl//:toml.bzl` |
 
 `//pkg/lib.bzl` is an error, as in Bazel; the message shows the form to use.
 
