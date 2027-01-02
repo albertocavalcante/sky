@@ -325,6 +325,35 @@ func TestWatchRefreshesSelection(t *testing.T) {
 	check("1 passed")
 }
 
+// A file that cannot be loaded or read must fail in watch mode too.
+func TestRunTests_WatchReportsFileErrors(t *testing.T) {
+	dir, good := writeSelectionFile(t)
+	bad := filepath.Join(dir, "bad_test.star")
+	if err := os.WriteFile(bad, []byte("def test_b(:\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ file, name string }{
+		{bad, "load file"},
+		{filepath.Join(dir, "missing_test.star"), "read file"},
+	} {
+		sel := selectionInput{Selectors: []selector{{path: tc.file}, {path: good, name: "test_one"}}}
+		files, err := sel.discover(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out, errb bytes.Buffer
+		runTests(t.Context(), files, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &errb)
+		for _, want := range []string{tc.name, "1 passed, 1 failed, 2 total in 2 file(s)"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s: no %q in output:\n%s", tc.name, want, &out)
+			}
+		}
+		if !strings.Contains(errb.String(), filepath.Base(tc.file)) {
+			t.Errorf("%s: stderr does not name the file: %q", tc.name, errb.String())
+		}
+	}
+}
+
 func TestRunTests_WatchReportsBadSelection(t *testing.T) {
 	_, file := writeSelectionFile(t)
 	var out, errb bytes.Buffer
