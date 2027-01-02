@@ -3,9 +3,13 @@ package docgen
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func extract(t *testing.T, src string) *ModuleDoc {
@@ -450,5 +454,185 @@ func TestURLsAndLinksOnThePage(t *testing.T) {
 	const want = "see http://x.io/<code>&lt;kbd&gt;x&lt;/kbd&gt;</code> or [click]&#40;javascript:alert(1)) or [this](https://x.io)"
 	if got := strings.Count(out, want); got != strings.Count(out, "see ") || got < 2 {
 		t.Errorf("%d times %q:\n%s", got, want, out)
+	}
+}
+
+func TestToAnchor_KeepsUnderscores(t *testing.T) {
+	if got := toAnchor("My_Func"); got != "my_func" {
+		t.Errorf("toAnchor(%q) = %q, want %q", "My_Func", got, "my_func")
+	}
+}
+
+func TestToAnchor_NormalizesLineBreaks(t *testing.T) {
+	if got := toAnchor("foo\nbar"); got != "foo-bar" {
+		t.Errorf("toAnchor = %q, want %q", got, "foo-bar")
+	}
+}
+
+func TestRenderMarkdown_UndeclaredArgsDeterministic(t *testing.T) {
+	src := `def f():
+    """Sum.
+
+    Args:
+        d: d
+        c: c
+        b: b
+        a: a
+    """
+    pass
+`
+	doc := extract(t, src)
+
+	var first string
+	for i := range 20 {
+		got := render(t, doc)
+		if i == 0 {
+			first = got
+			if strings.Index(first, "`a`") > strings.Index(first, "`b`") {
+				t.Errorf("args not sorted:\n%s", first)
+			}
+			continue
+		}
+		if diff := cmp.Diff(first, got); diff != "" {
+			t.Fatalf("run %d: nondeterministic output (-first +run):\n%s", i, diff)
+		}
+	}
+}
+
+func TestEscapeBlock_EscapesHTMLOutsideValidFencesAndSpans(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+	}{
+		{
+			name: "escaped backtick before script tag",
+			in:   "\\`<script>alert(1)</script>`",
+		},
+		{
+			name: "indented four-space fence",
+			in:   "    ```\n<script>alert(1)</script>\n",
+		},
+		{
+			name: "inline triple-backtick code span before script tag",
+			in:   "```code```\n<script>alert(1)</script>\n",
+		},
+		{
+			name: "nested list fence before unindented script tag",
+			in:   "- item\n  ```\n<script>alert(1)</script>\n",
+		},
+		{
+			name: "paragraph then list nested fence",
+			in:   "paragraph\n- item\n  ```\n<script>alert(1)</script>\n",
+		},
+		{
+			name: "list item inline span interrupted by HTML block",
+			in:   "- `text\n<script>alert(1)</script>\n`\n",
+		},
+		{
+			name: "top-level inline span interrupted by HTML block",
+			in:   "`text\n<script>alert(1)</script>\n`\n",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := escapeBlock(tc.in); strings.Contains(got, "<script>") {
+				t.Errorf("escapeBlock(%q) left raw <script>: %q", tc.in, got)
+			}
+		})
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) (int, error) { return len(p) / 2, nil }
+
+func TestRenderMarkdown_PropagatesWriteErrors(t *testing.T) {
+	doc := &ModuleDoc{
+		File:      "x.bzl",
+		Functions: []FunctionDoc{{Name: "__init__"}},
+	}
+
+	if err := RenderMarkdown(failWriter{}, doc, DefaultMarkdownOptions()); !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("failWriter error = %v, want %v", err, io.ErrClosedPipe)
+	}
+	if err := RenderMarkdown(shortWriter{}, &ModuleDoc{File: "x"}, DefaultMarkdownOptions()); !errors.Is(err, io.ErrShortWrite) {
+		t.Errorf("shortWriter error = %v, want %v", err, io.ErrShortWrite)
+	}
+}
+
+func TestRenderMarkdown_DeduplicatesTitleAndFunctionAnchors(t *testing.T) {
+	doc := &ModuleDoc{
+		File:      "x.bzl",
+		Functions: []FunctionDoc{{Name: "__init__"}},
+	}
+	opts := DefaultMarkdownOptions()
+	opts.Title = "__init__"
+
+	var buf bytes.Buffer
+	if err := RenderMarkdown(&buf, doc, opts); err != nil {
+		t.Fatal(err)
+	}
+
+	got := buf.String()
+	if !strings.Contains(got, "[`__init__`](#__init__-1)") {
+		t.Errorf("missing deduplicated anchor link in:\n%s", got)
+	}
+	if !strings.Contains(got, "### `__init__`") {
+		t.Errorf("missing function heading in:\n%s", got)
+	}
+}
+
+func TestTitleSlugMatchesPlainHeading(t *testing.T) {
+	doc := &ModuleDoc{
+		File:      "ignored",
+		Functions: []FunctionDoc{{Name: "foo"}},
+	}
+	opts := DefaultMarkdownOptions()
+	opts.Title = "foo!"
+
+	var buf bytes.Buffer
+	if err := RenderMarkdown(&buf, doc, opts); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "[`foo`](#foo-1)") {
+		t.Errorf("output = %s", buf.String())
+	}
+	if got := escapeTitle("__init__"); got != `\_\_init\_\_` {
+		t.Errorf("escapeTitle(__init__) = %q, want %q", got, `\_\_init\_\_`)
+	}
+}
+
+func TestFenceClose_CommonMarkWhitespace(t *testing.T) {
+	if fenceClose("```\u00a0", "```") {
+		t.Fatal("non-ASCII whitespace must not close fence")
+	}
+	if !fenceClose(" ```\t ", "```") {
+		t.Fatal("ASCII whitespace must close fence")
+	}
+}
+
+func TestRenderMarkdown_GlobalTarget(t *testing.T) {
+	src := `x, _x = f()
+y = 1
+`
+	doc := extract(t, src)
+	out := render(t, doc)
+	for _, want := range []string{"### `x`", "\n(x, _x) = f()\n", "\ny = 1\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+
+	data, err := json.Marshal(doc.Globals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(data), `"Target":`); got != 1 {
+		t.Errorf("target fields = %d in %s", got, data)
 	}
 }

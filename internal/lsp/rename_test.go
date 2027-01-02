@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects"
@@ -722,5 +724,106 @@ g(name=3)
 	}
 	if lines[5] {
 		t.Error("g(name=3) must not be edited")
+	}
+}
+
+func doRename(t *testing.T, code string, line, char uint32, newName string) (*protocol.WorkspaceEdit, error) {
+	t.Helper()
+
+	// Exercise the binding-scoped edit engine independently of the handler's
+	// workspace safety policy; dedicated handler tests cover that policy.
+	if !isValidIdentifier(newName) || isKeyword(newName) {
+		return nil, &ResponseError{Code: CodeInvalidParams, Message: "invalid identifier"}
+	}
+
+	kind := classify(NewServer(nil).classifier, "rename.star").FileKind
+	file, err := parseStarlarkFile([]byte(code), "rename.star", kind)
+	if err != nil {
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: err.Error()}
+	}
+
+	pos := protocol.Position{Line: line, Character: char}
+	word, _ := getWordAndRangeAtPosition(code, int(line), int(char))
+	names := indexNames(file)
+	lines := newLineIndex(code)
+
+	target, ok := targetAt(names, lines, word, pos)
+	if !ok {
+		message := "cursor is not on a binding"
+		if isKeywordLabelAt(names, lines, word, pos) {
+			message = "keyword argument"
+		}
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: message}
+	}
+	if target.scope == nil {
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: "not defined in this file"}
+	}
+
+	edits, err := renameEdits(lines, names, target, newName)
+	if err != nil {
+		return nil, &ResponseError{Code: CodeRequestFailed, Message: err.Error()}
+	}
+
+	return &protocol.WorkspaceEdit{
+		Changes: map[string][]protocol.TextEdit{"file:///rename.star": edits},
+	}, nil
+}
+
+func TestRename_SkipsStringsCommentsKwargsAttributes(t *testing.T) {
+	code := `name = 1
+s = "name"
+# name in a comment
+f(name = name)
+y = obj.name
+z = name
+`
+	edit, err := doRename(t, code, 0, 1, "label")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edit == nil {
+		t.Fatal("no edit")
+	}
+
+	var lines []uint32
+	for _, e := range edit.Changes["file:///rename.star"] {
+		lines = append(lines, e.Range.Start.Line)
+		if e.Range.Start.Line == 3 && e.Range.Start.Character != 9 {
+			t.Errorf("kwarg name edited: %+v", e.Range)
+		}
+	}
+
+	want := []uint32{0, 3, 5}
+	if diff := cmp.Diff(want, lines); diff != "" {
+		t.Fatalf("edited lines mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRename_ValidatesNewName(t *testing.T) {
+	for _, bad := range []string{"", "1abc", "a-b", "a b", "def", "None", "x.y"} {
+		_, err := doRename(t, "x = 1\n", 0, 0, bad)
+		var re *ResponseError
+		if !errors.As(err, &re) || re.Code != CodeInvalidParams {
+			t.Errorf("NewName %q: err = %v, want InvalidParams", bad, err)
+		}
+	}
+
+	if edit, err := doRename(t, "x = 1\n", 0, 0, "_ok9"); err != nil || edit == nil {
+		t.Errorf("valid name rejected: %v", err)
+	}
+}
+
+func TestRename_UTF16Positions(t *testing.T) {
+	code := `s = '😀'; foo = 1
+print(foo)
+`
+	edit, err := doRename(t, code, 0, 11, "bar") // 'foo' starts at UTF-16 col 10
+	if err != nil || edit == nil {
+		t.Fatalf("edit=%v err=%v", edit, err)
+	}
+
+	es := edit.Changes["file:///rename.star"]
+	if len(es) != 2 || es[0].Range.Start.Character != 10 || es[0].Range.End.Character != 13 {
+		t.Errorf("edits = %+v", es)
 	}
 }

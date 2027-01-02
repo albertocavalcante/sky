@@ -29,7 +29,7 @@ go_test(
         "freetext_test.go",
         "html_test.go",
         "inert_test.go",
-        "regress_test.go",
+        "parser_test.go",
         "render_test.go",
     ],
     embed = [":docgen"],

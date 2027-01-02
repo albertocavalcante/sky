@@ -462,3 +462,97 @@ func TestCollectBindingRefs_Linear(t *testing.T) {
 		return bindingRefsWork(t, strings.Repeat("x = x + 1\n", n), 2*n)
 	})
 }
+
+func doRefs(t *testing.T, code string, line, char uint32, includeDecl bool) []protocol.Location {
+	t.Helper()
+
+	s := NewServer(nil)
+	uri := "file:///refs.star"
+	openDoc(s, uri, code)
+
+	params, err := json.Marshal(protocol.ReferenceParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+			Position:     protocol.Position{Line: line, Character: char},
+		},
+		Context: protocol.ReferenceContext{IncludeDeclaration: includeDecl},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := &Request{
+		Method: "textDocument/references",
+		Params: params,
+	}
+	res, err := s.Handle(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	locs, _ := res.([]protocol.Location)
+	return locs
+}
+
+func TestReferences_ExcludeDeclarationKeepsSameLineUses(t *testing.T) {
+	// The declaration shares a line with a use on the right-hand side.
+	code := `x = 1
+x = x + 1
+print(x)
+`
+	locs := doRefs(t, code, 0, 0, false)
+
+	// Declarations (line 0, line 1 LHS) are dropped; the RHS use on line 1
+	// and print(x) remain.
+	if len(locs) != 2 {
+		t.Fatalf("got %d refs: %+v", len(locs), locs)
+	}
+	if locs[0].Range.Start.Line != 1 || locs[0].Range.Start.Character != 4 {
+		t.Errorf("first ref = %+v, want 1:4", locs[0].Range)
+	}
+}
+
+func TestReferences_NestedBodiesAndKwargs(t *testing.T) {
+	code := `def f(items):
+    for i in items:
+        if i:
+            total = i
+            g(total = total)
+    return [total for total in items]
+`
+	// total: assignment (decl) and kwarg value use. The comprehension
+	// variable of the same name is a separate binding.
+	incl := doRefs(t, code, 3, 14, true)
+	excl := doRefs(t, code, 3, 14, false)
+
+	if len(incl) != 2 {
+		t.Errorf("include decl: got %d, want 2: %+v", len(incl), incl)
+	}
+	for _, l := range excl {
+		if l.Range.Start.Line == 4 && l.Range.Start.Character == 14 {
+			t.Errorf("keyword-argument name reported as reference: %+v", l)
+		}
+	}
+	if len(excl) != 1 {
+		t.Errorf("exclude decl: got %d, want 1: %+v", len(excl), excl)
+	}
+}
+
+func TestReferences_FunctionDeclaration(t *testing.T) {
+	code := `s = '😀'; x = 1
+def foo():
+    return foo
+`
+	locs := doRefs(t, code, 1, 5, true)
+	if len(locs) != 2 {
+		t.Fatalf("got %+v", locs)
+	}
+	if locs[0].Range.Start.Character != 4 || locs[0].Range.End.Character != 7 {
+		t.Errorf("def name range = %+v", locs[0].Range)
+	}
+
+	locs = doRefs(t, code, 1, 5, false)
+	if len(locs) != 1 {
+		t.Errorf("exclude decl got %+v", locs)
+	}
+}

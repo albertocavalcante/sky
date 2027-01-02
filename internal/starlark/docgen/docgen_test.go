@@ -2,8 +2,12 @@ package docgen
 
 import (
 	"bytes"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestExtractFile(t *testing.T) {
@@ -300,5 +304,140 @@ func TestArgTypes(t *testing.T) {
 	got := ParseDocstring("Keyword Args:\n    a (x): one\n    b (y): two\n\nArgs:\n    a (z): three\n").ArgTypes
 	if len(got) != 2 || got["a"] != "z" || got["b"] != "y" {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestExtractFile_ReassignedGlobalsNotDuplicated(t *testing.T) {
+	src := `X = 1
+X += 2
+X = 3
+Y = []
+Y += [1]
+`
+	doc, err := ExtractFile("a.bzl", []byte(src), DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Globals) != 2 {
+		t.Fatalf("got %d globals, want 2: %+v", len(doc.Globals), doc.Globals)
+	}
+}
+
+func TestExtractFile_DestructuredGlobals(t *testing.T) {
+	src := `A, B = 1, 2
+[D] = [3]
+(E, [F, _G]) = (4, [5, 6])
+H, I = pair()
+s.x, d[0], J = 1, 2, 3
+B = 7
+(K) = 8
+`
+	for _, private := range []bool{false, true} {
+		doc, err := ExtractFile("a.bzl", []byte(src), Options{IncludePrivate: private})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got []string
+		for _, g := range doc.Globals {
+			got = append(got, fmt.Sprintf("%s=%s:%d", g.Name, g.Value, g.Line))
+		}
+
+		want := []string{
+			"A=1:1",
+			"B=7:1",
+			"D=3:2",
+			"E=4:3",
+			"F=5:3",
+			"H=pair():4",
+			"I=pair():4",
+			"J=3:5",
+			"K=8:7",
+		}
+		if private {
+			want = slices.Insert(want, 5, "_G=6:3")
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("private=%v globals mismatch (-want +got):\n%s", private, diff)
+		}
+	}
+}
+
+func TestExtractFile_UnmatchedUnpackingKeepsTarget(t *testing.T) {
+	tests := []struct {
+		src  string
+		want []string // name|target|value
+	}{
+		{
+			src:  "x, _x = f()",
+			want: []string{"x|(x, _x)|f()", "_x|(x, _x)|f()"},
+		},
+		{
+			src:  "a, b = d",
+			want: []string{"a|(a, b)|d", "b|(a, b)|d"},
+		},
+		{
+			src:  "A, B = 1, 2, 3",
+			want: []string{"A|(A, B)|(1, 2, 3)", "B|(A, B)|(1, 2, 3)"},
+		},
+		{
+			src:  "[a] = d",
+			want: []string{"a|[a]|d"},
+		},
+		{
+			src:  "s.x, b = f()",
+			want: []string{"b|(s.x, b)|f()"},
+		},
+		{
+			// The whole left side is kept, not the inner one that might match.
+			src: "(a, b), c, d = (1, 2)",
+			want: []string{
+				"a|((a, b), c, d)|(1, 2)",
+				"b|((a, b), c, d)|(1, 2)",
+				"c|((a, b), c, d)|(1, 2)",
+				"d|((a, b), c, d)|(1, 2)",
+			},
+		},
+		{
+			// Matched at the outer level, not at the inner one.
+			src:  "a, (b, c) = (1, f())",
+			want: []string{"a||1", "b|(b, c)|f()", "c|(b, c)|f()"},
+		},
+		{
+			src:  "a, b = 1, 2",
+			want: []string{"a||1", "b||2"},
+		},
+		{
+			// Reassignment replaces the target, also with none.
+			src: `a = 1
+a, b = f()`,
+			want: []string{"a|(a, b)|f()", "b|(a, b)|f()"},
+		},
+		{
+			src: `a, b = f()
+a = 1`,
+			want: []string{"a||1", "b|(a, b)|f()"},
+		},
+		{
+			// An augmented assignment does not redefine a global.
+			src: `X = 1
+X += 2`,
+			want: []string{"X||1"},
+		},
+	}
+
+	for _, tc := range tests {
+		doc, err := ExtractFile("a.bzl", []byte(tc.src), Options{IncludePrivate: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got []string
+		for _, g := range doc.Globals {
+			got = append(got, g.Name+"|"+g.Target+"|"+g.Value)
+		}
+		if diff := cmp.Diff(tc.want, got); diff != "" {
+			t.Errorf("%q globals mismatch (-want +got):\n%s", tc.src, diff)
+		}
 	}
 }
