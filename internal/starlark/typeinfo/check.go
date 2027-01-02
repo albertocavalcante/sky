@@ -57,8 +57,9 @@ func (f *File) AddCheck(ctx context.Context, filename string, src []byte, found 
 // Check returns the operations that fail for the types of their values. src is the
 // source of the file, without syntax errors. The only error is that of ctx.
 //
-// Types do not depend on the conditions around a value yet. So there is nothing about
-// None: files write `x.name if x else None` for an x that is None.
+// Types do not depend on the conditions around a value yet. So no operation on None is
+// reported: files write `x.name if x else None` for an x that is None. A None that does
+// not fit an annotation is.
 func (f *File) Check(ctx context.Context, filename string, src []byte) ([]checker.Diagnostic, error) {
 	bom := len(src) - len(bytes.TrimPrefix(src, []byte("\ufeff")))
 	var problems []checker.Diagnostic
