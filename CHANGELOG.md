@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **`sky new hello`** creates a greeting and two tests in a new folder.
+  Run `cd hello` and `sky test` to try them. If you have a plugin named
+  `new`, run it with `sky plugin run new`.
 - **`skydap --attach-buck2 --guard-buck2-logpoints`** keeps unsupported
   logpoints from unexpectedly pausing a Buck2 command.
 - **`skyquery --output=json`:** a call has `args`, with the name and the values of

@@ -728,6 +728,20 @@ expect_exit 0 sky plugin remove my-plugin
 expect_exit 0 sky plugin list
 if grep -Fq 'my-plugin' "$task_tmp/stdout"; then exit 1; fi
 
+# Both distributions should create the same project without running the tests.
+expect_exit 0 sky new starter
+PATH=/usr/bin:/bin expect_exit 0 "$task_tmp/sky-full" new bundled
+(
+  cd starter
+  expect_exit 0 sky test
+  grep -Fq '2 passed, 0 failed' "$task_tmp/stdout"
+)
+(
+  cd bundled
+  PATH=/usr/bin:/bin expect_exit 0 "$task_tmp/sky-full" test
+  grep -Fq '2 passed, 0 failed' "$task_tmp/stdout"
+)
+
 # The quick-start fixtures are extracted from the page itself, not copies.
 mkdir quick-start
 cd quick-start
@@ -742,6 +756,8 @@ greeting_file() {
 for name in hello.star hello_test.star; do
   greeting_file getting-started/quick-start "$name" >"./$name"
   test -s "$name"
+  diff -u "$name" "../starter/$name"
+  diff -u "$name" "../bundled/$name"
   greeting_file coverage/getting-started "$name" | diff -u "$name" -
 done
 for command in 'repl hello.star' 'fmt -check hello.star' 'lint hello.star' 'test'; do
