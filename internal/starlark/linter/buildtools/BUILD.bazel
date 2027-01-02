@@ -62,6 +62,7 @@ go_test(
         "@com_github_bazel_contrib_buildtools_v10//build",
         "@com_github_bazel_contrib_buildtools_v10//tables",
         "@com_github_bazel_contrib_buildtools_v10//warn",
+        "@com_github_google_go_cmp//cmp",
         "@net_starlark_go//syntax",
     ],
 )
