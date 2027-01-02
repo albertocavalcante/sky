@@ -1,18 +1,28 @@
 ---
 title: Test a Starlark function
-description: Run a greeting function, check the file and write two tests with the Sky command you downloaded.
+description: Create a Starlark project with sky new, run its two tests and see what happens when you change the greeting.
 ---
 
-What should a greeting say when someone leaves their name blank? Write a
-function that falls back to “World”, then test both cases.
+[Install Sky](/sky/getting-started/installation/), then open Bash, Zsh or
+PowerShell. If you already have a folder called `hello`, choose a different
+name in both of the first two commands.
 
-[Install Sky](/sky/getting-started/installation/) and make sure `sky` is on
-your `PATH`. Create a working folder and save both files below in it. The
-commands work in Bash, Zsh and PowerShell.
+```bash wrap
+sky new hello
+cd hello
+sky test
+```
+
+Both tests should pass. Open the new `hello` folder in your editor.
+It contains a greeting function and two tests. What should the greeting
+say when someone leaves their name blank?
+
+If your version of Sky lacks `new`, save the two files below in an empty
+folder and run the commands from there.
 
 ## Run the greeting
 
-Save this as **`hello.star`**. If the name is empty, `greet` returns
+Open **`hello.star`**. If the name is empty, `greet` returns
 `"Hello, World!"`. Otherwise it greets the person by name.
 
 ```starlark title="hello.star"
@@ -33,8 +43,8 @@ Run the file in the same terminal.
 sky repl hello.star
 ```
 
-You should see `Hello, Sky!`. That tells you the function works for one
-name. You still haven't tried an empty name.
+You should see `Hello, Sky!`. The script calls `greet("Sky")` once.
+The tests also call it with an empty name.
 
 ## Check the file
 
@@ -67,7 +77,7 @@ sky fmt -w hello.star
 
 ## Test both inputs
 
-Save **`hello_test.star`** beside `hello.star`. Sky runs functions whose names
+Open **`hello_test.star`** beside `hello.star`. Sky runs functions whose names
 start with `test_`. Each assertion compares the greeting with the text you expect.
 
 ```starlark title="hello_test.star"
