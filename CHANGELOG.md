@@ -9,6 +9,12 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
+### Added
+
+- **`sky edit remove deps`** in the full bundle previews removal of one
+  local dependency from a Java library. Use `sky plugin run edit` to run
+  an installed plugin named `edit`.
+
 ### Fixed
 
 - **`skycheck` and `skyls`** no longer report unknown Bazel rule attributes
@@ -22,9 +28,6 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
-- **`sky edit remove deps`** in the full bundle previews removal of one
-  local dependency from a Java library. Use `sky plugin run edit` to run
-  an installed plugin named `edit`.
 - **`sky new hello`** creates a greeting and two tests in a new folder.
   Run `cd hello` and `sky test` to try them. If you have a plugin named
   `new`, run it with `sky plugin run new`.
