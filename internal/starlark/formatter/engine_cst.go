@@ -1152,36 +1152,30 @@ func keepSortedLists(file *syntax.GreenNode) map[*syntax.GreenNode]bool {
 
 	var walk func(n *syntax.GreenNode)
 	walk = func(n *syntax.GreenNode) {
+		markAssignRHS := func(n *syntax.GreenNode) {
+			assign := firstNode(n)
+			if assign == nil {
+				return
+			}
+			var rhs *syntax.GreenNode
+			for child := range assign.Children() {
+				if node, ok := child.Node(); ok {
+					rhs = node
+				}
+			}
+			if rhs != nil {
+				markListsIn(rhs)
+			}
+		}
+
 		switch n.Kind() {
 		case syntax.KindStatement:
-			if firstChildKind(n) == syntax.KindAssignmentExpr {
-				if beforeHas(n) || afterHas(n, true) {
-					if assign := firstNode(n); assign != nil {
-						var rhs *syntax.GreenNode
-						for child := range assign.Children() {
-							if node, ok := child.Node(); ok {
-								rhs = node
-							}
-						}
-						if rhs != nil {
-							markListsIn(rhs)
-						}
-					}
-				}
+			if firstChildKind(n) == syntax.KindAssignmentExpr && (beforeHas(n) || afterHas(n, true)) {
+				markAssignRHS(n)
 			}
 		case syntax.KindCallArg:
 			if firstChildKind(n) == syntax.KindAssignmentExpr && (beforeHas(n) || afterHas(n, false)) {
-				if assign := firstNode(n); assign != nil {
-					var rhs *syntax.GreenNode
-					for child := range assign.Children() {
-						if node, ok := child.Node(); ok {
-							rhs = node
-						}
-					}
-					if rhs != nil {
-						markListsIn(rhs)
-					}
-				}
+				markAssignRHS(n)
 			}
 		case syntax.KindDictExpr:
 			var key *syntax.GreenNode
@@ -1221,7 +1215,9 @@ func keepSortedLists(file *syntax.GreenNode) map[*syntax.GreenNode]bool {
 	return marked
 }
 
-func saysKeepSorted(t syntax.Trivia) bool { return mayKeepSorted(t.Text()) }
+func saysKeepSorted(t syntax.Trivia) bool {
+	return t.Kind() == syntax.TriviaComment && mayKeepSorted(t.Text())
+}
 
 func isNewline(t syntax.Trivia) bool { return t.Kind() == syntax.TriviaNewline }
 
