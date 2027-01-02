@@ -20,7 +20,7 @@ list-mode = "lax"
 files = [
   "!$test",
   "!**/tools/**",
-  # The user writes the pattern.
+  # Runs patterns that the user writes.
   "!**/internal/cmd/skylint/wants.go",
   "!**/internal/starlark/query/engine.go",
   # Escapes Markdown, and too much rather than too little.
