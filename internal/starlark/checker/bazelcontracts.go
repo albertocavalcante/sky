@@ -222,6 +222,17 @@ func countBindingStores(root syntax.Node) map[*syntax.Ident]int {
 func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 	mutated := make(map[*syntax.Ident]bool)
 	loaded := loadedBindings(f)
+	// An unreferenced helper cannot change a declaration. Count even
+	// indirect uses, such as passing the helper to another function.
+	referenced := make(map[*syntax.Ident]bool)
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if id, ok := n.(*syntax.Ident); ok {
+			if b := identBinding(id); b != nil && b.Scope == resolve.Global && b.First != nil && b.First != id {
+				referenced[b.First] = true
+			}
+		}
+		return true
+	})
 	markMutated := func(e syntax.Expr) {
 		if b := identBinding(e); b != nil && b.First != nil {
 			mutated[b.First] = true
@@ -307,7 +318,8 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 		"setdefault": true,
 		"update":     true,
 	}
-	syntax.Walk(f, func(n syntax.Node) bool {
+	var visit func(syntax.Node) bool
+	visit = func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.AssignStmt:
 			if idx, ok := unparen(n.LHS).(*syntax.IndexExpr); ok {
@@ -321,6 +333,13 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 				if p, ok := param.(*syntax.BinaryExpr); ok {
 					share(p.Y) // a default value
 				}
+			}
+			if b := identBinding(n.Name); b != nil && b.Scope == resolve.Global && b.First == n.Name && !referenced[n.Name] {
+				// Only the defaults execute when this function is defined.
+				for _, param := range n.Params {
+					syntax.Walk(param, visit)
+				}
+				return false
 			}
 		case *syntax.ReturnStmt:
 			if n.Result != nil {
@@ -356,7 +375,8 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 			}
 		}
 		return true
-	})
+	}
+	syntax.Walk(f, visit)
 	return mutated
 }
 

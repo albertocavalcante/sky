@@ -1562,7 +1562,27 @@ p = P(extra = 1)
 	if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", provider); slices.Contains(got, "provider-unknown-field") {
 		t.Errorf("unexpected provider field: %v", got)
 	}
+	// A function's defaults run at definition time even if the body never runs.
+	defaults := `A = {"x": attr.string()}
+def _unused(value = A.update({"extra": attr.string()})):
+    pass
+def _impl(ctx):
+    print(ctx.attr.extra)
+    return []
+r = rule(implementation = _impl, attrs = A)
+`
+	if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", defaults); slices.Contains(got, "rule-unknown-attr") {
+		t.Errorf("ignored mutation in a default argument: %v", got)
+	}
 	for _, src := range []string{
+		`A = {"x": attr.string()}
+def _add():
+    for _, d in {"a": A}.items():
+        d["extra"] = attr.string()
+def _impl(ctx):
+    return ctx.attr.typo
+r = rule(implementation = _impl, attrs = A)
+`,
 		`A = {"x": attr.string()}
 first_key = min(A)
 def _impl(ctx):
