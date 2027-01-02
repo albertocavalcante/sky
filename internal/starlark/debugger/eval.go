@@ -223,7 +223,7 @@ func (a *Adapter) runProgram() {
 		}
 	} else if launch.Mode == "test" {
 		globals.Freeze() // as skytest does, before setup and the tests
-		exitCode = a.runTestFunctions(thread, sess, globals, launch.Program, launch.TestName, testPrefix, launch.Cwd)
+		exitCode = a.runTestFunctions(thread, sess, globals, launch, testPrefix)
 	}
 
 	a.emitExitOnce(sess, exitCode)
@@ -278,7 +278,8 @@ type phaseFailure struct {
 	err   error
 }
 
-func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session, globals starlark.StringDict, program, testName, testPrefix, cwd string) int {
+func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session, globals starlark.StringDict, launch LaunchArgs, testPrefix string) int {
+	testName := launch.TestName
 	if testPrefix == "" {
 		testPrefix = "test_"
 	}
@@ -325,7 +326,7 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 	snapshots := tester.NewSnapshotManager(false)
 	thread.SetLocal(tester.SnapshotManagerKey, snapshots)
 
-	guard := defaultFixtureGuard{globals: globals, program: program, cwd: cwd}
+	guard := defaultFixtureGuard{globals: globals, program: launch.fixtureProgram, cwd: launch.Cwd}
 	passed := 0
 	failed := 0
 	skipped := 0
@@ -354,7 +355,7 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: %s; use skytest\n", name, reason))
 			continue
 		}
-		snapshots.SetContext(program, name)
+		snapshots.SetContext(launch.Program, name)
 		failures := a.invokeTestWithLifecycle(thread, setupFn, fn, teardownFn)
 		if a.isTerminated() {
 			return 1

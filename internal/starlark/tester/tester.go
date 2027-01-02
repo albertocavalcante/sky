@@ -651,12 +651,15 @@ func (r *Runner) findConftestFiles(filename string) []string {
 // executing it. Cwd sets the fallback boundary; empty uses the process cwd.
 // An inaccessible candidate is an error rather than proof of absence.
 func HasConftest(filename, cwd string) (bool, error) {
-	if cwd == "" {
-		var err error
-		cwd, err = os.Getwd()
-		if err != nil {
-			return false, err
-		}
+	// Keep the caller's path spelling on both sides of the boundary check.
+	// Resolving symlinks could hide a conftest beside a linked test file.
+	cwd, err := filepath.Abs(cwd)
+	if err != nil {
+		return false, err
+	}
+	filename, err = filepath.Abs(filename)
+	if err != nil {
+		return false, err
 	}
 	for _, path := range conftestCandidates(filename, cwd) {
 		info, err := os.Stat(path)

@@ -897,11 +897,12 @@ func TestDebugTestModeConftestLaunchCwd(t *testing.T) {
 	if err := os.Mkdir(project, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	prog := writeStarFile(t, project, "a_test.star", "def test_a(port = 80):\n    pass\n")
+	writeStarFile(t, project, "a_test.star", "def test_a(port = 80):\n    pass\n")
+	t.Chdir(project)
 	c := daptest.StartPipe(t, debugger.NewAdapter())
 	c.Initialize(t)
 	c.ExpectInitialized(t)
-	c.Launch(t, map[string]any{"program": prog, "mode": "test", "cwd": project})
+	c.Launch(t, map[string]any{"program": "a_test.star", "mode": "test", "cwd": "."})
 	c.ConfigurationDone(t)
 	exit, events := c.DrainUntilTerminated(t)
 	var output strings.Builder
@@ -909,6 +910,35 @@ func TestDebugTestModeConftestLaunchCwd(t *testing.T) {
 		output.WriteString(event.Output)
 	}
 	if exit != 0 || !strings.Contains(output.String(), "PASS test_a") {
+		t.Errorf("exit %d, output %q", exit, output.String())
+	}
+	c.Disconnect(t, false)
+}
+
+func TestDebugTestModeConftestBesideLink(t *testing.T) {
+	base := t.TempDir()
+	writeStarFile(t, base, "sky.toml", "")
+	target := writeStarFile(t, base, "a_test.star", "def test_a(port = 80):\n    assert.eq(port, 80)\n")
+	dir := filepath.Join(base, "suite")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "a_test.star")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	writeStarFile(t, dir, "conftest.star", "def fixture_port():\n    return 9090\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": "a_test.star", "mode": "test", "cwd": dir})
+	c.ConfigurationDone(t)
+	exit, events := c.DrainUntilTerminated(t)
+	var output strings.Builder
+	for _, event := range events {
+		output.WriteString(event.Output)
+	}
+	if exit != 1 || !strings.Contains(output.String(), "conftest.star may override test defaults") {
 		t.Errorf("exit %d, output %q", exit, output.String())
 	}
 	c.Disconnect(t, false)
