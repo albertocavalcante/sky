@@ -112,11 +112,11 @@ func (s *Server) uniqueBuildOverlay(root, path string, doc *Document) bool {
 		if other == path {
 			continue
 		}
-		dir, name := filepath.Dir(other), filepath.Base(other)
-		if dir == filepath.Dir(path) && (name == "BUILD" || name == "BUILD.bazel") {
+		dir, name := filepath.Dir(other), rewriteInputName(other)
+		if strings.EqualFold(dir, filepath.Dir(path)) && (name == "BUILD" || name == "BUILD.bazel") {
 			return false
 		}
-		if dir == root {
+		if strings.EqualFold(dir, root) {
 			// An open root marker only confirms the same boundary. REPO.bazel
 			// and .bazelignore can also change package exclusions.
 			switch name {
@@ -127,19 +127,38 @@ func (s *Server) uniqueBuildOverlay(root, path string, doc *Document) bool {
 			}
 		}
 		if isConfigOrMarker(name) {
-			rel, err := filepath.Rel(root, dir)
-			below, pathErr := filepath.Rel(dir, path)
-			if err == nil && pathErr == nil && filepath.IsLocal(rel) && filepath.IsLocal(below) {
-				return false
+			for parent := filepath.Dir(path); ; parent = filepath.Dir(parent) {
+				if strings.EqualFold(parent, dir) {
+					return false
+				}
+				if strings.EqualFold(parent, root) || filepath.Dir(parent) == parent {
+					break
+				}
 			}
 		}
 	}
 	return true
 }
 
+// Treat alternate casing as a possible conflict, even for an unsaved
+// buffer with no disk identity yet. This can suppress an action on a
+// case-sensitive volume, but never selects a new target.
+func rewriteInputName(path string) string {
+	name := filepath.Base(path)
+	for _, input := range [...]string{"BUILD", "BUILD.bazel", "MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel", ".bazelignore", "REPO.bazel"} {
+		if strings.EqualFold(name, input) {
+			return input
+		}
+	}
+	if lower := strings.ToLower(name); isConfigOrMarker(lower) {
+		return lower
+	}
+	return name
+}
+
 // An editor can change these inputs without changing the target buffer.
 func affectsRewrite(path string) bool {
-	name := filepath.Base(path)
+	name := rewriteInputName(path)
 	return name == "BUILD" || name == "BUILD.bazel" || name == ".bazelignore" || isConfigOrMarker(name)
 }
 

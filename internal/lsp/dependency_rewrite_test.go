@@ -164,6 +164,10 @@ func TestDependencyRewriteRefusals(t *testing.T) {
 		{"ambiguous", "BUILD", rewriteText, "BUILD.bazel", ""},
 		{"unsaved competing BUILD", "BUILD", rewriteText, "", "BUILD.bazel"},
 		{"unsaved exclusions", "BUILD", rewriteText, "", ".bazelignore"},
+		{"case alias", "BUILD.bazel", rewriteText, "", "build.bazel"},
+		{"case alias of directory", "lib/BUILD", rewriteText, "", "LIB/BUILD"},
+		{"case alias of policy", "BUILD", rewriteText, "", ".BAZELIGNORE"},
+		{"case alias of nested root", "lib/BUILD", rewriteText, "", "Lib/module.bazel"},
 		{"protected", "BUILD", "java_library(name='app', deps=[\n    ':x',  # keep\n])\n", "", ""},
 		{"computed", "BUILD", "java_library(name='app', deps=[':x'] + MORE)\n", "", ""},
 		{"malformed", "BUILD", rewriteText + "bad(", "", ""},
@@ -273,7 +277,7 @@ func TestDependencyRewriteSnapshot(t *testing.T) {
 		t.Fatal("lost changed text")
 	}
 
-	for _, name := range []string{"MODULE.bazel", ".bazelignore", "BUILD.bazel"} {
+	for _, name := range []string{"MODULE.bazel", ".bazelignore", "BUILD.bazel", "build", "repo.bazel", ".BAZELIGNORE"} {
 		req = pending()
 		if _, err := lspCall(t, s, "workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{
 			"uri": pathToURI(filepath.Join(root, name)), "type": 2,
