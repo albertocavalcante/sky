@@ -1,4 +1,5 @@
-# Arguments: priority names first, then the rest by name.
+# Arguments: some names go first, such as name, and some last, such as deps.
+# The others go between them, sorted by name.
 cxx_library(
     visibility = ["PUBLIC"],
     deps = ["//a:a"],
