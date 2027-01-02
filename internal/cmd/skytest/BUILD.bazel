@@ -37,6 +37,7 @@ go_test(
         "fixtures_test.go",
         "flags_test.go",
         "helpers_test.go",
+        "host_test.go",
         "loads_test.go",
         "mocks_test.go",
         "output_error_test.go",

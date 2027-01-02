@@ -374,12 +374,9 @@ func (r *Runner) loadStubs(predeclared starlark.StringDict) error {
 		env := make(starlark.StringDict, len(predeclared)+1)
 		maps.Copy(env, predeclared)
 		env["stub"] = newStubModule(&r.stubs)
-		thread := &starlark.Thread{
-			Name:  path,
-			Print: r.capturePrint,
-			Load: func(*starlark.Thread, string) (starlark.StringDict, error) {
-				return nil, errors.New("a stub file cannot load other files; pass each one to skytest")
-			},
+		thread := r.newThread(path, r.capturePrint)
+		thread.Load = func(*starlark.Thread, string) (starlark.StringDict, error) {
+			return nil, errors.New("a stub file cannot load other files; pass each one to skytest")
 		}
 		globals, err := r.execFile(thread, path, src, env)
 		if err != nil {

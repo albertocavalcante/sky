@@ -330,3 +330,30 @@ func TestDebugTestConfigCustomPrefix(t *testing.T) {
 		t.Fatalf("wrong prefix: exit %d, output %q", code, got)
 	}
 }
+
+// The debugger shows what skytest gives: a list in Bazel and an opaque value elsewhere.
+func TestDebugStringElemsFollowTheHost(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	for marker, want := range map[string]string{"MODULE.bazel": "list", ".buckconfig": "string.elems"} {
+		for _, option := range []string{"useTestConfig", "useTestFixtures"} {
+			t.Run(marker+" "+option, func(t *testing.T) {
+				dir := t.TempDir()
+				writeStarFile(t, dir, marker, "")
+				stubs := writeStarFile(t, dir, "stubs.star", "stubbed = type('ab'.elems())\n")
+				writeStarFile(t, dir, "lib.bzl", "loaded = type('ab'.elems())\n")
+				prog := writeStarFile(t, dir, "main_test.star", dedent(`
+					load('lib.bzl', 'loaded')
+					def test_run():
+					    assert.eq([stubbed, loaded, type('ab'.elems())], ['`+want+`'] * 3)
+				`))
+				code, outputs := runSession(t, map[string]any{
+					"program": prog, "cwd": dir, "mode": "test", "noDebug": true,
+					"stubs": []string{stubs}, option: true,
+				})
+				if code != 0 {
+					t.Errorf("exit %d: %+v", code, outputs)
+				}
+			})
+		}
+	}
+}
