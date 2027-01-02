@@ -364,7 +364,9 @@ func (r *Runner) capturePrint(thread *starlark.Thread, msg string) { r.output.pr
 func (r *Runner) execFile(thread *starlark.Thread, filename string, src []byte, predeclared starlark.StringDict) (starlark.StringDict, error) {
 	defer r.cancelThreadOnContext(thread)()
 	if r.opts.Timeout > 0 {
-		timer := time.AfterFunc(r.opts.Timeout, func() { thread.Cancel(fmt.Sprintf("test timeout after %s", r.opts.Timeout)) })
+		timer := time.AfterFunc(r.opts.Timeout, func() {
+			thread.Cancel(fmt.Sprintf("test timeout after %s", r.opts.Timeout))
+		})
 		defer timer.Stop()
 	}
 	globals, err := r.execModule(thread, filename, source.WithoutBOM(src), predeclared)
@@ -458,7 +460,11 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	}
 
 	// Parse and execute the file
-	thread := &starlark.Thread{Name: filename, Print: r.capturePrint, Load: r.load}
+	thread := &starlark.Thread{
+		Name:  filename,
+		Print: r.capturePrint,
+		Load:  r.load,
+	}
 
 	r.setupCoverageHook(thread)
 
@@ -607,7 +613,11 @@ func (r *Runner) loadConftestFixtures(filename string, predeclared starlark.Stri
 			return nil, fmt.Errorf("reading conftest %s: %w", conftestPath, err)
 		}
 
-		thread := &starlark.Thread{Name: conftestPath, Print: r.capturePrint, Load: r.load}
+		thread := &starlark.Thread{
+			Name:  conftestPath,
+			Print: r.capturePrint,
+			Load:  r.load,
+		}
 		r.setupCoverageHook(thread)
 		globals, err := r.execFile(thread, conftestPath, src, predeclared)
 		if err != nil {
@@ -799,7 +809,11 @@ func (r *Runner) loadPreludes(basePredeclared starlark.StringDict) (starlark.Str
 			return nil, fmt.Errorf("reading prelude %s: %w", preludePath, err)
 		}
 
-		thread := &starlark.Thread{Name: preludePath, Print: r.capturePrint, Load: r.load}
+		thread := &starlark.Thread{
+			Name:  preludePath,
+			Print: r.capturePrint,
+			Load:  r.load,
+		}
 		r.setupCoverageHook(thread)
 		globals, err := r.execFile(thread, preludePath, src, combined)
 		if err != nil {
@@ -891,7 +905,12 @@ func ExtractTestMeta(globals starlark.StringDict) (map[string]TestMeta, error) {
 			for idx := 0; idx < markers.Len(); idx++ {
 				marker, ok := starlark.AsString(markers.Index(idx))
 				if !ok {
-					return nil, fmt.Errorf("__test_meta__[%q] marker %d must be a string, got %s", testName, idx, markers.Index(idx).Type())
+					return nil, fmt.Errorf(
+						"__test_meta__[%q] marker %d must be a string, got %s",
+						testName,
+						idx,
+						markers.Index(idx).Type(),
+					)
 				}
 				meta.Markers = append(meta.Markers, marker)
 			}
@@ -1007,7 +1026,11 @@ func (r *Runner) runTest(
 
 	// Create a fresh thread for this test
 	var output captureBuffer
-	testThread := &starlark.Thread{Name: name, Print: output.print, Load: r.load}
+	testThread := &starlark.Thread{
+		Name:  name,
+		Print: output.print,
+		Load:  r.load,
+	}
 	defer r.cancelThreadOnContext(testThread)()
 	defer func() { result.Output = output.String() }()
 
@@ -1060,7 +1083,12 @@ func (r *Runner) runTest(
 		bodyRan = positional > 0 || testFn.HasVarargs()
 
 		if fixtureRegistry != nil {
-			fixtureArgs, fixtureKwargs, err := resolveFunctionArgs(testThread, testFn, fixtureRegistry, min(positional, 1))
+			fixtureArgs, fixtureKwargs, err := resolveFunctionArgs(
+				testThread,
+				testFn,
+				fixtureRegistry,
+				min(positional, 1),
+			)
 			if err != nil {
 				result.Error = err
 				result.Duration = time.Since(start)
@@ -1097,7 +1125,11 @@ func (r *Runner) runTeardown(result *TestResult, fn *starlark.Function, filename
 	if fn == nil {
 		return
 	}
-	thread := &starlark.Thread{Name: name + " teardown", Print: output.print, Load: r.load}
+	thread := &starlark.Thread{
+		Name:  name + " teardown",
+		Print: output.print,
+		Load:  r.load,
+	}
 	r.setupCoverageHook(thread)
 	if r.snapshot != nil {
 		r.snapshot.SetContext(filename, name)
@@ -1173,7 +1205,12 @@ func extractTestParams(globals starlark.StringDict) (map[string][]paramCase, err
 			caseVal := casesList.Index(idx)
 			caseDict, ok := caseVal.(*starlark.Dict)
 			if !ok {
-				return nil, fmt.Errorf("__test_params__[%q] case %d must be a dict, got %s", testName, idx, caseVal.Type())
+				return nil, fmt.Errorf(
+					"__test_params__[%q] case %d must be a dict, got %s",
+					testName,
+					idx,
+					caseVal.Type(),
+				)
 			}
 			caseName := fmt.Sprintf("%d", idx)
 			if nameVal, found, _ := caseDict.Get(starlark.String("name")); found {
@@ -1187,7 +1224,10 @@ func extractTestParams(globals starlark.StringDict) (map[string][]paramCase, err
 				return nil, fmt.Errorf("__test_params__[%q] has duplicate case name %q", testName, caseName)
 			}
 			seen[caseName] = true
-			result[testName] = append(result[testName], paramCase{name: caseName, caseDict: caseDict})
+			result[testName] = append(result[testName], paramCase{
+				name:     caseName,
+				caseDict: caseDict,
+			})
 		}
 	}
 	return result, nil

@@ -291,7 +291,11 @@ func (a *queryItemAdapter) Args() []output.Arg {
 	}
 	args := make([]output.Arg, len(call.Args))
 	for i, arg := range call.Args {
-		args[i] = output.Arg{Name: arg.Name, Unpack: arg.Unpack, Values: arg.Values}
+		args[i] = output.Arg{
+			Name:   arg.Name,
+			Unpack: arg.Unpack,
+			Values: arg.Values,
+		}
 		if arg.Values == nil {
 			args[i].Values = []string{} // [] in JSON, not null
 		}

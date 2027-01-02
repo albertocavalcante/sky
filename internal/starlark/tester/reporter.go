@@ -247,7 +247,11 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 				if t.XFailReason != "" {
 					msg += ": " + t.XFailReason
 				}
-				tc.Failure = &junitFailure{Message: msg, Type: "XPass", Content: msg}
+				tc.Failure = &junitFailure{
+					Message: msg,
+					Type:    "XPass",
+					Content: msg,
+				}
 			}
 
 			suite.TestCases = append(suite.TestCases, tc)
@@ -289,11 +293,19 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 	}
 
 	if count := len(result.SelectionErrors); count > 0 {
-		suite := junitTestSuite{Name: "Test selection", Tests: count, Errors: count}
+		suite := junitTestSuite{
+			Name:   "Test selection",
+			Tests:  count,
+			Errors: count,
+		}
 		for i, problem := range result.SelectionErrors {
 			suite.TestCases = append(suite.TestCases, junitTestCase{
-				Name:  fmt.Sprintf("selection %d", i+1),
-				Error: &junitError{Message: problem, Type: "SelectionError", Content: problem},
+				Name: fmt.Sprintf("selection %d", i+1),
+				Error: &junitError{
+					Message: problem,
+					Type:    "SelectionError",
+					Content: problem,
+				},
 			})
 		}
 		suites.Suites = append(suites.Suites, suite)
@@ -398,7 +410,12 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 				}
 
 				if t.SkipReason != "" {
-					_, _ = fmt.Fprintf(w, "- %s - %s\n", mdfence.Code(fr.File+"::"+t.Name), mdfence.HTMLText(t.SkipReason))
+					_, _ = fmt.Fprintf(
+						w,
+						"- %s - %s\n",
+						mdfence.Code(fr.File+"::"+t.Name),
+						mdfence.HTMLText(t.SkipReason),
+					)
 				} else {
 					_, _ = fmt.Fprintf(w, "- %s\n", mdfence.Code(fr.File+"::"+t.Name))
 				}
@@ -484,11 +501,15 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 		}
 		for _, t := range fr.Tests {
 			jt := jsonTest{
-				Name:    t.Name,
-				Output:  t.Output,
-				Skipped: t.Skipped, SkipReason: t.SkipReason, XFail: t.XFail, XFailReason: t.XFailReason, XPass: t.XPass,
-				Passed:   t.Passed,
-				Duration: float64(t.Duration.Milliseconds()),
+				Name:        t.Name,
+				Output:      t.Output,
+				Skipped:     t.Skipped,
+				SkipReason:  t.SkipReason,
+				XFail:       t.XFail,
+				XFailReason: t.XFailReason,
+				XPass:       t.XPass,
+				Passed:      t.Passed,
+				Duration:    float64(t.Duration.Milliseconds()),
 			}
 			if t.Error != nil {
 				jt.Error = errorText(t.Error)

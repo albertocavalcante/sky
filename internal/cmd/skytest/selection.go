@@ -122,15 +122,24 @@ func checkSelection(result *tester.RunResult, in selectionInput) (problems, note
 		}
 		problems = append(problems, msg)
 	}
-	if (in.Filter != "" || in.Marker != "") && !hasNamed && countTests(result) == 0 {
+	emptyFilteredSelection := (in.Filter != "" || in.Marker != "") &&
+		!hasNamed &&
+		countTests(result) == 0
+	if emptyFilteredSelection {
 		if in.AllowEmpty {
 			notes = append(notes, "no tests matched the -k/-m filter (allowed by -allow-empty)")
 		} else {
 			problems = append(problems, "no tests matched the -k/-m filter (use -allow-empty if an empty selection is expected, for example in a CI shard)")
 		}
 	}
-	if in.Prefix != "" && in.Prefix != "test_" && !hasNamed && in.Filter == "" && in.Marker == "" &&
-		len(result.Files) > 0 && countTests(result) == 0 {
+	customPrefixMatchedNone := in.Prefix != "" &&
+		in.Prefix != "test_" &&
+		!hasNamed &&
+		in.Filter == "" &&
+		in.Marker == "" &&
+		len(result.Files) > 0 &&
+		countTests(result) == 0
+	if customPrefixMatchedNone {
 		source := "-prefix"
 		if in.PrefixConfig != "" {
 			source = fmt.Sprintf("%q", in.PrefixConfig)

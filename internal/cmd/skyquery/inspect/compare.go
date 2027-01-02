@@ -81,7 +81,9 @@ func (o options) validate() error {
 	for _, settings := range [][]string{o.left, o.right} {
 		for _, s := range settings {
 			name, value, _ := strings.Cut(s, "=")
-			valid := has(name, lower+upper+digits+"_.-") && !strings.ContainsAny(name[:1], digits+".-") && has(value, lower+upper+digits+"_.+/-")
+			valid := has(name, lower+upper+digits+"_.-") &&
+				!strings.ContainsAny(name[:1], digits+".-") &&
+				has(value, lower+upper+digits+"_.+/-")
 			if !valid || (o.host == "buck2" && !strings.Contains(name, ".")) {
 				return errors.New("expected a simple name=value setting (section.name=value for Buck2)")
 			}
@@ -102,9 +104,13 @@ func compare(ctx context.Context, o options, run invoke) (report, error) {
 		return r, fmt.Errorf("host version: %w", err)
 	}
 	r = report{
-		Host: o.host, Executable: o.binary, Workspace: o.workspace, Label: o.label,
-		Isolation: o.isolation, Version: strings.TrimSpace(string(version)),
-		Scope: "Sequential queries compare returned providers and planned writes. Source state may change. Execution is unknown.",
+		Host:       o.host,
+		Executable: o.binary,
+		Workspace:  o.workspace,
+		Label:      o.label,
+		Isolation:  o.isolation,
+		Version:    strings.TrimSpace(string(version)),
+		Scope:      "Sequential queries compare returned providers and planned writes. Source state may change. Execution is unknown.",
 	}
 	if o.host == "bazel" {
 		r.Scope += " The checksum identifies only the action configuration. The provider configuration is unverified. Command-specific rc options can differ."

@@ -50,7 +50,11 @@ func LoadTOMLConfig(path string) (*Config, error) {
 	// The names below lint.rules are free, so the check above did not look at
 	// what follows them.
 	for _, k := range md.Keys() {
-		if len(k) > 3 && k[0] == "lint" && k[1] == "rules" && (len(k) > 4 || k[3] != "severity") {
+		unknownRuleKey := len(k) > 3 &&
+			k[0] == "lint" &&
+			k[1] == "rules" &&
+			(len(k) > 4 || k[3] != "severity")
+		if unknownRuleKey {
 			return nil, fmt.Errorf("config %s: unknown key %s: a rule has only severity", path, k)
 		}
 	}

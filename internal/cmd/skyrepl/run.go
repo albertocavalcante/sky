@@ -97,11 +97,22 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return 1
 	}
 	opts := &syntax.FileOptions{Recursion: recursion, While: recursion}
-	modules := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
-	globals := starlark.StringDict{"json": json.Module, "time": time.Module, "math": math.Module}
+	modules := starlark.StringDict{
+		"json": json.Module,
+		"time": time.Module,
+		"math": math.Module,
+	}
+	globals := starlark.StringDict{
+		"json": json.Module,
+		"time": time.Module,
+		"math": math.Module,
+	}
 	running := &interrupts{}
 	files := newLoader(ctx, opts, modules, running)
-	thread := &starlark.Thread{Load: files.load, Print: func(_ *starlark.Thread, msg string) { cli.Writeln(stdout, msg) }}
+	thread := &starlark.Thread{
+		Load:  files.load,
+		Print: func(_ *starlark.Thread, msg string) { cli.Writeln(stdout, msg) },
+	}
 	thread.SetLocal("context", ctx)
 	running.add(thread)
 	done := make(chan struct{})
@@ -190,6 +201,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if f, ok := stdin.(*os.File); ok {
 		terminal = f == os.Stdin && term.IsTerminal(int(f.Fd()))
 	}
+
 	exitFn := starlark.NewBuiltin("exit", func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 		if err := starlark.UnpackArgs("exit", args, kwargs); err != nil {
 			return nil, err
@@ -200,6 +212,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	replOpts := *opts
 	replOpts.LoadBindsGlobally = true
 	thread.Name = "REPL"
+
 	if !terminal {
 		err := runBatch(ctx, &replOpts, thread, globals, stdin, stdout)
 		if err != nil {
@@ -211,15 +224,22 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		return 0
 	}
+
 	cli.Writef(stdout, "skyrepl %s (Starlark REPL)\n", version.String())
 	cli.Writeln(stdout, "Type expressions to evaluate. Use Ctrl-D or exit() to exit.")
 	cancelInput := readline.NewCancelableStdin(stdin)
-	rl, err := readline.NewEx(&readline.Config{Prompt: ">>> ", Stdin: cancelInput, Stdout: stdout, Stderr: stderr})
+	rl, err := readline.NewEx(&readline.Config{
+		Prompt: ">>> ",
+		Stdin:  cancelInput,
+		Stdout: stdout,
+		Stderr: stderr,
+	})
 	if err != nil {
 		_ = cancelInput.Close()
 		printError(stderr, err)
 		return 1
 	}
+
 	var closeOnce sync.Once
 	closeTerminal := func() {
 		closeOnce.Do(func() {
@@ -343,11 +363,14 @@ func runBatch(ctx context.Context, opts *syntax.FileOptions, thread *starlark.Th
 		if expr, ok := stmt.(*syntax.ExprStmt); ok {
 			start, end := expr.Span()
 			file.Stmts[i] = &syntax.AssignStmt{
-				OpPos: start, Op: syntax.EQ,
-				LHS: &syntax.Ident{NamePos: start, Name: "_"},
+				OpPos: start,
+				Op:    syntax.EQ,
+				LHS:   &syntax.Ident{NamePos: start, Name: "_"},
 				RHS: &syntax.CallExpr{
 					Fn:     &syntax.Ident{NamePos: start, Name: emit},
-					Lparen: start, Args: []syntax.Expr{expr.X}, Rparen: end,
+					Lparen: start,
+					Args:   []syntax.Expr{expr.X},
+					Rparen: end,
 				},
 			}
 		}
@@ -404,8 +427,14 @@ func printError(w io.Writer, err error) {
 func printEnv(w io.Writer, globals starlark.StringDict) {
 	for _, name := range globals.Keys() {
 		value := globals[name]
-		builtinModule := (name == "json" && value == json.Module) || (name == "time" && value == time.Module) || (name == "math" && value == math.Module)
-		if !strings.HasPrefix(name, "_") && !builtinModule && name != "exit" && name != "quit" {
+		builtinModule := (name == "json" && value == json.Module) ||
+			(name == "time" && value == time.Module) ||
+			(name == "math" && value == math.Module)
+		showBinding := !strings.HasPrefix(name, "_") &&
+			!builtinModule &&
+			name != "exit" &&
+			name != "quit"
+		if showBinding {
 			cli.Writef(w, "%s = %s\n", name, globals[name])
 		}
 	}

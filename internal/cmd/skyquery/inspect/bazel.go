@@ -50,6 +50,7 @@ func parseBazel(label, provider string, providers, actions []byte) (observation,
 		return observation{}, fmt.Errorf("specify a Bazel target and provider")
 	}
 	label = bazelMainLabel(label)
+
 	var row struct {
 		Label    string          `json:"label"`
 		Provider json.RawMessage `json:"provider"`
@@ -60,10 +61,12 @@ func parseBazel(label, provider string, providers, actions []byte) (observation,
 	if bazelMainLabel(row.Label) != label || len(row.Provider) == 0 || string(row.Provider) == "null" {
 		return observation{}, fmt.Errorf("the Bazel provider result does not identify target %q and provider %q", label, provider)
 	}
+
 	var value any
 	if err := decode(row.Provider, &value); err != nil {
 		return observation{}, fmt.Errorf("decode Bazel provider value: %w", err)
 	}
+
 	var graph bazelGraph
 	if err := decode(actions, &graph); err != nil {
 		return observation{}, fmt.Errorf("decode Bazel actions: %w", err)
@@ -71,18 +74,30 @@ func parseBazel(label, provider string, providers, actions []byte) (observation,
 	if len(graph.Targets) != 1 || graph.Targets[0].ID <= 0 || bazelMainLabel(graph.Targets[0].Label) != label {
 		return observation{}, fmt.Errorf("the Bazel action graph must contain only target %q", label)
 	}
-	if len(graph.Configurations) != 1 || graph.Configurations[0].ID <= 0 || graph.Configurations[0].Checksum == "" || strings.ContainsAny(graph.Configurations[0].Checksum, " \t\r\n()") {
+	badConfig := len(graph.Configurations) != 1 ||
+		graph.Configurations[0].ID <= 0 ||
+		graph.Configurations[0].Checksum == "" ||
+		strings.ContainsAny(graph.Configurations[0].Checksum, " \t\r\n()")
+	if badConfig {
 		return observation{}, fmt.Errorf("the Bazel action graph must contain one identified configuration")
 	}
 	if len(graph.Actions) == 0 {
 		return observation{}, fmt.Errorf("the Bazel action graph has no FileWrite actions")
 	}
+
 	fragments := make(map[int64]struct {
 		parent int64
 		label  string
 	}, len(graph.Fragments))
 	for _, f := range graph.Fragments {
-		if f.ID <= 0 || f.ParentID < 0 || f.Label == "" || f.Label == "." || f.Label == ".." || strings.ContainsAny(f.Label, "/\\") || strings.IndexFunc(f.Label, unicode.IsControl) >= 0 {
+		badFragment := f.ID <= 0 ||
+			f.ParentID < 0 ||
+			f.Label == "" ||
+			f.Label == "." ||
+			f.Label == ".." ||
+			strings.ContainsAny(f.Label, "/\\") ||
+			strings.IndexFunc(f.Label, unicode.IsControl) >= 0
+		if badFragment {
 			return observation{}, fmt.Errorf("invalid Bazel path fragment")
 		}
 		if _, exists := fragments[f.ID]; exists {
@@ -93,6 +108,7 @@ func parseBazel(label, provider string, providers, actions []byte) (observation,
 			label  string
 		}{f.ParentID, f.Label}
 	}
+
 	artifacts := make(map[int64]int64, len(graph.Artifacts))
 	for _, a := range graph.Artifacts {
 		if a.ID <= 0 || a.FragmentID <= 0 || a.Tree {
@@ -103,12 +119,19 @@ func parseBazel(label, provider string, providers, actions []byte) (observation,
 		}
 		artifacts[a.ID] = a.FragmentID
 	}
+
 	// A small graph can share a long prefix among many different outputs.
 	// Charge each visit and expanded byte before allocating the joined path.
 	visits, budget := 1<<18, outputLimit
 	writes := make(map[string]string)
 	for _, a := range graph.Actions {
-		if a.TargetID != graph.Targets[0].ID || a.Configuration != graph.Configurations[0].ID || a.Mnemonic != "FileWrite" || a.FileContents == nil || len(a.OutputIDs) != 1 || a.OutputIDs[0] != a.PrimaryOutput {
+		unsupportedAction := a.TargetID != graph.Targets[0].ID ||
+			a.Configuration != graph.Configurations[0].ID ||
+			a.Mnemonic != "FileWrite" ||
+			a.FileContents == nil ||
+			len(a.OutputIDs) != 1 ||
+			a.OutputIDs[0] != a.PrimaryOutput
+		if unsupportedAction {
 			return observation{}, fmt.Errorf("the Bazel graph has an unsupported or ambiguous action")
 		}
 		id, ok := artifacts[a.OutputIDs[0]]

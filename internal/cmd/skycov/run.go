@@ -202,9 +202,24 @@ func demoReport() *coverage.Report {
 	for i := 1; i <= 20; i++ {
 		fc1.Lines.RecordHit(i)
 	}
-	fc1.Functions["add"] = &coverage.FunctionCoverage{Name: "add", StartLine: 1, EndLine: 5, Hits: 10}
-	fc1.Functions["subtract"] = &coverage.FunctionCoverage{Name: "subtract", StartLine: 7, EndLine: 11, Hits: 5}
-	fc1.Functions["multiply"] = &coverage.FunctionCoverage{Name: "multiply", StartLine: 13, EndLine: 17, Hits: 8}
+	fc1.Functions["add"] = &coverage.FunctionCoverage{
+		Name:      "add",
+		StartLine: 1,
+		EndLine:   5,
+		Hits:      10,
+	}
+	fc1.Functions["subtract"] = &coverage.FunctionCoverage{
+		Name:      "subtract",
+		StartLine: 7,
+		EndLine:   11,
+		Hits:      5,
+	}
+	fc1.Functions["multiply"] = &coverage.FunctionCoverage{
+		Name:      "multiply",
+		StartLine: 13,
+		EndLine:   17,
+		Hits:      8,
+	}
 
 	// File 2: Partially covered
 	fc2 := report.AddFile("src/utils.star")
@@ -215,8 +230,18 @@ func demoReport() *coverage.Report {
 			fc2.Lines.Hits[i] = 0 // Not covered
 		}
 	}
-	fc2.Functions["helper"] = &coverage.FunctionCoverage{Name: "helper", StartLine: 1, EndLine: 5, Hits: 3}
-	fc2.Functions["unused"] = &coverage.FunctionCoverage{Name: "unused", StartLine: 7, EndLine: 10, Hits: 0}
+	fc2.Functions["helper"] = &coverage.FunctionCoverage{
+		Name:      "helper",
+		StartLine: 1,
+		EndLine:   5,
+		Hits:      3,
+	}
+	fc2.Functions["unused"] = &coverage.FunctionCoverage{
+		Name:      "unused",
+		StartLine: 7,
+		EndLine:   10,
+		Hits:      0,
+	}
 
 	// File 3: Poorly covered
 	fc3 := report.AddFile("src/legacy.star")

@@ -47,11 +47,19 @@ func planBuck2(kind, label string, flags []string) (buck2Plan, error) {
 	var attach buck2debug.AttachConfig
 	switch kind {
 	case "bxl":
-		cfg := buck2debug.BXLConfig{Label: label, Common: common, ExtraArgs: []string{"--local-only"}}
+		cfg := buck2debug.BXLConfig{
+			Label:     label,
+			Common:    common,
+			ExtraArgs: []string{"--local-only"},
+		}
 		plan.trigger, err = cfg.Args()
 		attach = cfg.AttachConfig()
 	case "targets", "build":
-		cfg := buck2debug.CommandConfig{Kind: buck2debug.CommandKind(kind), Targets: []string{label}, Common: common}
+		cfg := buck2debug.CommandConfig{
+			Kind:    buck2debug.CommandKind(kind),
+			Targets: []string{label},
+			Common:  common,
+		}
 		plan.trigger, err = cfg.Args()
 		attach = cfg.AttachConfig()
 	default:

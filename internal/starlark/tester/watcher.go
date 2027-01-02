@@ -160,7 +160,13 @@ func statState(p string) fileState {
 		return fileState{}
 	}
 	ino, ctime := sysStat(fi)
-	return fileState{exists: true, size: fi.Size(), modTime: fi.ModTime().UnixNano(), ino: ino, ctime: ctime}
+	return fileState{
+		exists:  true,
+		size:    fi.Size(),
+		modTime: fi.ModTime().UnixNano(),
+		ino:     ino,
+		ctime:   ctime,
+	}
 }
 
 // NewWatcher creates a new file watcher.
@@ -683,7 +689,12 @@ func (w *Watcher) rearmTests(overflow bool) {
 			w.mu.Unlock()
 			identity := statWatchIdentity(p)
 			previous := identities[p]
-			if overflow || !sameWatchIdentity(identity.file, previous.file) || !sameWatchIdentity(identity.dir, previous.dir) || !isWatching(p) || !isWatching(filepath.Dir(p)) {
+			needsRewatch := overflow ||
+				!sameWatchIdentity(identity.file, previous.file) ||
+				!sameWatchIdentity(identity.dir, previous.dir) ||
+				!isWatching(p) ||
+				!isWatching(filepath.Dir(p))
+			if needsRewatch {
 				w.watchMu.Lock()
 				if !w.isTestFile(p) {
 					w.watchMu.Unlock()

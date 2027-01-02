@@ -13,11 +13,24 @@ import (
 
 func richFinding(d checker.Diagnostic) diagnostic.Finding {
 	f := diagnostic.Finding{
-		Path: d.Pos.Filename(), Code: d.Code, Severity: strings.ToLower(d.Severity.String()), Message: d.Message,
-		Primary: diagnostic.Span{Line: int(d.Pos.Line), Column: int(d.Pos.Col), EndLine: int(d.End.Line), EndColumn: int(d.End.Col)},
+		Path:     d.Pos.Filename(),
+		Code:     d.Code,
+		Severity: strings.ToLower(d.Severity.String()),
+		Message:  d.Message,
+		Primary: diagnostic.Span{
+			Line:      int(d.Pos.Line),
+			Column:    int(d.Pos.Col),
+			EndLine:   int(d.End.Line),
+			EndColumn: int(d.End.Col),
+		},
 	}
 	if r := d.Related; r != nil && r.Pos.Filename() == f.Path {
-		f.Related = diagnostic.Span{Line: int(r.Pos.Line), Column: int(r.Pos.Col), EndLine: int(r.End.Line), EndColumn: int(r.End.Col)}
+		f.Related = diagnostic.Span{
+			Line:      int(r.Pos.Line),
+			Column:    int(r.Pos.Col),
+			EndLine:   int(r.End.Line),
+			EndColumn: int(r.End.Col),
+		}
 		f.Label = r.Label
 		if d.Code == "duplicate-dict-key" {
 			f.Message = "Duplicate dictionary key"
@@ -63,7 +76,11 @@ func outputRich(w io.Writer, view diagnostic.View, result checker.Result, source
 	}
 	summary := diagnostic.Summary(result.FileCount, result.ErrorCount(), result.WarningCount())
 	if failures != 0 {
-		summary = fmt.Sprintf("Incomplete check: %s checked, %s", diagnostic.Count(result.FileCount, "file"), diagnostic.Count(failures, "input failure"))
+		summary = fmt.Sprintf(
+			"Incomplete check: %s checked, %s",
+			diagnostic.Count(result.FileCount, "file"),
+			diagnostic.Count(failures, "input failure"),
+		)
 	}
 	if count > 0 {
 		summary = "\n" + summary

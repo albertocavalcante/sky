@@ -116,7 +116,10 @@ var snapshotNameReplacer = strings.NewReplacer(
 // update mode.
 func (sm *SnapshotManager) snapshotPath(name string) string {
 	safeName := snapshotNameReplacer.Replace(name)
-	current := filepath.Join(sm.snapshotDir(), boundSnapshotFileName(encodeFileComponent(sm.testName)+"__"+safeName+".snap"))
+	current := filepath.Join(
+		sm.snapshotDir(),
+		boundSnapshotFileName(encodeFileComponent(sm.testName)+"__"+safeName+".snap"),
+	)
 	if legacy := sm.legacySnapshotPath(safeName); legacy != "" && legacy != current {
 		if info, err := os.Stat(legacy); err == nil && info.Mode().IsRegular() {
 			return legacy

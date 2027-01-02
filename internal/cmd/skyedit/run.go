@@ -49,6 +49,7 @@ func parse(args []string) (options, error) {
 	if len(args) < 2 || args[0] != "remove" || args[1] != "deps" {
 		return o, errors.New("expected remove deps")
 	}
+
 	values := make(map[string]string)
 	for i := 2; i < len(args); i++ {
 		key, v, set := strings.Cut(args[i], "=")
@@ -77,7 +78,13 @@ func parse(args []string) (options, error) {
 		}
 		values[key] = v
 	}
-	o.request = depedit.Request{Target: values["--target"], Label: values["--label"], Branch: values["--branch"], Direct: values["--direct"] != ""}
+
+	o.request = depedit.Request{
+		Target: values["--target"],
+		Label:  values["--label"],
+		Branch: values["--branch"],
+		Direct: values["--direct"] != "",
+	}
 	pkg, _, ok := depedit.ParseTarget(o.request.Target)
 	if !ok || !depedit.ValidLabel(o.request.Label) {
 		return o, errors.New("provide --target //pkg:name and --label :dep or //pkg:dep")
@@ -85,6 +92,7 @@ func parse(args []string) (options, error) {
 	if o.request.Direct == (o.request.Branch != "") || !o.request.Direct && !depedit.ValidLabel(o.request.Branch) {
 		return o, errors.New("choose exactly one of --direct or --branch LABEL")
 	}
+
 	o.pkg = pkg
 	o.root = values["--workspace"]
 	if o.root == "" {
@@ -108,7 +116,12 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 1 && args[0] == "--version" {
 		return printTo(stdout, "sky edit "+version.String()+"\n", 0)
 	}
-	if len(args) > 0 && (args[len(args)-1] == "--help" || args[len(args)-1] == "-h") && (len(args) == 1 || len(args) == 2 && args[0] == "remove" || len(args) == 3 && args[0] == "remove" && args[1] == "deps") {
+	helpRequested := len(args) > 0 &&
+		(args[len(args)-1] == "--help" || args[len(args)-1] == "-h") &&
+		(len(args) == 1 ||
+			len(args) == 2 && args[0] == "remove" ||
+			len(args) == 3 && args[0] == "remove" && args[1] == "deps")
+	if helpRequested {
 		return printTo(stdout, usage, 0)
 	}
 	o, err := parse(args)
@@ -127,7 +140,11 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	diff := diffutil.Unified("a/"+*r.Path, "b/"+*r.Path, src, after)
 	for _, c := range diff {
-		if c != '\n' && c != '\r' && c != '\t' && (unicode.IsControl(c) || unicode.Is(unicode.Cf, c)) {
+		unsafeDisplayChar := c != '\n' &&
+			c != '\r' &&
+			c != '\t' &&
+			(unicode.IsControl(c) || unicode.Is(unicode.Cf, c))
+		if unsafeDisplayChar {
 			return printTo(stderr, "sky edit: unsafe display characters in diff, use --output=json\n", 1)
 		}
 	}
@@ -176,7 +193,13 @@ func digest(src []byte) *string {
 }
 
 func preview(o options, stdin io.Reader) (result, []byte, []byte) {
-	r := result{Schema: "sky.edit.result.v1", Operation: "remove", Scope: "bazel", Edits: []edit{}, Locations: []location{}}
+	r := result{
+		Schema:    "sky.edit.result.v1",
+		Operation: "remove",
+		Scope:     "bazel",
+		Edits:     []edit{},
+		Locations: []location{},
+	}
 	var name string
 	var src []byte
 	var err error
@@ -211,7 +234,10 @@ func preview(o options, stdin io.Reader) (result, []byte, []byte) {
 	r.Before = digest(src)
 	p := depedit.Plan(src, o.request)
 	if at := p.Location.Start; p.Location.End > at && at >= 0 && p.Location.End <= len(src) {
-		loc := location{Line: 1 + bytes.Count(src[:at], []byte("\n")), Column: at - bytes.LastIndexByte(src[:at], '\n')}
+		loc := location{
+			Line:   1 + bytes.Count(src[:at], []byte("\n")),
+			Column: at - bytes.LastIndexByte(src[:at], '\n'),
+		}
 		if !o.request.Direct {
 			loc.Branch = &o.request.Branch
 		}

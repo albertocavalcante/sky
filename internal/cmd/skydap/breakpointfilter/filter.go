@@ -57,6 +57,7 @@ func boolean(raw json.RawMessage) bool {
 func (f *Filter) Client(raw json.RawMessage) (json.RawMessage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	m, err := fields(raw)
 	if err != nil {
 		return nil, err
@@ -64,6 +65,7 @@ func (f *Filter) Client(raw json.RawMessage) (json.RawMessage, error) {
 	if str(m["type"]) != "request" || str(m["command"]) != "setBreakpoints" {
 		return raw, nil
 	}
+
 	var seq int
 	if err := json.Unmarshal(m["seq"], &seq); err != nil || seq <= 0 {
 		return nil, errors.New("setBreakpoints requires a positive seq")
@@ -74,6 +76,7 @@ func (f *Filter) Client(raw json.RawMessage) (json.RawMessage, error) {
 	if f.supportsLogPoints {
 		return raw, nil
 	}
+
 	args, err := fields(m["arguments"])
 	if err != nil {
 		return nil, fmt.Errorf("setBreakpoints arguments: %w", err)
@@ -86,6 +89,7 @@ func (f *Filter) Client(raw json.RawMessage) (json.RawMessage, error) {
 	if err := json.Unmarshal(bpRaw, &breakpoints); err != nil {
 		return nil, fmt.Errorf("setBreakpoints breakpoints: %w", err)
 	}
+
 	kept := make([]json.RawMessage, 0, len(breakpoints))
 	rejected := make(map[int]json.RawMessage)
 	size := 0
@@ -117,12 +121,14 @@ func (f *Filter) Client(raw json.RawMessage) (json.RawMessage, error) {
 			return nil, errors.New("pending logpoint responses exceed session limit")
 		}
 	}
+
 	if len(rejected) == 0 {
 		return raw, nil
 	}
 	if len(f.pending) >= f.limit {
 		return nil, errors.New("too many pending breakpoint replacements")
 	}
+
 	args["breakpoints"], err = json.Marshal(kept)
 	if err != nil {
 		return nil, err
@@ -136,8 +142,14 @@ func (f *Filter) Client(raw json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	f.pendingBytes += size
-	f.pending[seq] = pending{size: size, rejected: rejected, total: len(breakpoints), forwarded: len(kept)}
+	f.pending[seq] = pending{
+		size:      size,
+		rejected:  rejected,
+		total:     len(breakpoints),
+		forwarded: len(kept),
+	}
 	return out, nil
 }
 
@@ -145,10 +157,12 @@ func (f *Filter) Client(raw json.RawMessage) (json.RawMessage, error) {
 func (f *Filter) Backend(raw json.RawMessage) (json.RawMessage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	m, err := fields(raw)
 	if err != nil {
 		return nil, err
 	}
+
 	typ, command := str(m["type"]), str(m["command"])
 	if typ == "response" && command == "initialize" && boolean(m["success"]) {
 		if body, e := fields(m["body"]); e == nil {
@@ -167,6 +181,7 @@ func (f *Filter) Backend(raw json.RawMessage) (json.RawMessage, error) {
 	if typ != "response" || command != "setBreakpoints" {
 		return raw, nil
 	}
+
 	var seq int
 	if err := json.Unmarshal(m["request_seq"], &seq); err != nil {
 		return raw, nil
@@ -180,6 +195,7 @@ func (f *Filter) Backend(raw json.RawMessage) (json.RawMessage, error) {
 	if !boolean(m["success"]) {
 		return raw, nil
 	}
+
 	body, err := fields(m["body"])
 	if err != nil {
 		return nil, fmt.Errorf("setBreakpoints response body: %w", err)
@@ -191,6 +207,7 @@ func (f *Filter) Backend(raw json.RawMessage) (json.RawMessage, error) {
 	if len(bps) != p.forwarded {
 		return nil, fmt.Errorf("setBreakpoints returned %d breakpoints, expected %d", len(bps), p.forwarded)
 	}
+
 	combined := make([]json.RawMessage, p.total)
 	j := 0
 	for i := range combined {
@@ -201,6 +218,7 @@ func (f *Filter) Backend(raw json.RawMessage) (json.RawMessage, error) {
 			j++
 		}
 	}
+
 	body["breakpoints"], err = json.Marshal(combined)
 	if err != nil {
 		return nil, err

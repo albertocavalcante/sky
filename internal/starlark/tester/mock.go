@@ -529,7 +529,10 @@ func (w *MockWhen) thenReturn(thread *starlark.Thread, b *starlark.Builtin, args
 
 	if w.hasArgs {
 		// Set return for specific args
-		w.wrapper.manager.setReturnForArgs(w.wrapper, mockCall{args: w.args, kwargs: w.kwargs}, value)
+		w.wrapper.manager.setReturnForArgs(w.wrapper, mockCall{
+			args:   w.args,
+			kwargs: w.kwargs,
+		}, value)
 	} else {
 		// Set default return
 		w.wrapper.manager.setReturn(w.wrapper, value)

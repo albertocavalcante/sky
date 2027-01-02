@@ -75,7 +75,10 @@ func ParseList(texts []string) ([]Pattern, error) {
 	}
 	out := make([]Pattern, len(texts))
 	for i, text := range texts {
-		if len(text) >= 2 && text[1] == ':' && (text[0] >= 'A' && text[0] <= 'Z' || text[0] >= 'a' && text[0] <= 'z') {
+		hasDriveLetter := len(text) >= 2 &&
+			text[1] == ':' &&
+			(text[0] >= 'A' && text[0] <= 'Z' || text[0] >= 'a' && text[0] <= 'z')
+		if hasDriveLetter {
 			return nil, fmt.Errorf("pattern %q: expected a relative path without a drive letter", text)
 		}
 		p, err := Parse(text)

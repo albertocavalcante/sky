@@ -369,7 +369,11 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 	snapshots := tester.NewSnapshotManager(false)
 	thread.SetLocal(tester.SnapshotManagerKey, snapshots)
 
-	guard := defaultFixtureGuard{globals: globals, program: launch.fixtureProgram, cwd: launch.fixtureCwd}
+	guard := defaultFixtureGuard{
+		globals: globals,
+		program: launch.fixtureProgram,
+		cwd:     launch.fixtureCwd,
+	}
 	if fixtures != nil {
 		fixtures.StartFile(globals, tester.NewMockManager())
 	}
@@ -603,7 +607,13 @@ func (a *Adapter) execInstrumentedWithEnv(thread *starlark.Thread, serverPath st
 // compile compiles a file, with a marker at each statement if marked.
 func (a *Adapter) compile(serverPath string, src []byte, marked bool, pre starlark.StringDict) (*syntax.File, *starlark.Program, error) {
 	options := starlark.CompileOptions{StatementCoverage: marked}
-	return starlark.SourceProgramWithCompileOptions(a.fileOptions(), options, serverPath, source.WithoutBOM(src), pre.Has)
+	return starlark.SourceProgramWithCompileOptions(
+		a.fileOptions(),
+		options,
+		serverPath,
+		source.WithoutBOM(src),
+		pre.Has,
+	)
 }
 
 // execInstrumentedSource uses bytes supplied by the confined test loader.
@@ -617,7 +627,9 @@ func (a *Adapter) execInstrumentedSource(thread *starlark.Thread, serverPath str
 	serverPath = a.cachedCanonicalPath(filename)
 	a.mu.Lock()
 	first := !slices.Contains(a.loadedPaths, serverPath)
-	refresh := first && !noDebug && (a.launch.UseTestConfig || a.launch.UseTestFixtures || a.launch.awaitPreludeCompilation(serverPath))
+	refresh := first &&
+		!noDebug &&
+		(a.launch.UseTestConfig || a.launch.UseTestFixtures || a.launch.awaitPreludeCompilation(serverPath))
 	sess := a.sess
 	if first {
 		a.loadedPaths = append(a.loadedPaths, serverPath)
@@ -719,7 +731,11 @@ func (a *Adapter) wrapAssertModule(mod *starlarkstruct.Module) *starlarkstruct.M
 			} else {
 				res, err = inner.CallInternal(thread, args, kwargs)
 			}
-			if err != nil && thread == a.activeThread() && a.inAssertFails.Load() == 0 && a.breakOnAssertion.Load() {
+			breakOnFailure := err != nil &&
+				thread == a.activeThread() &&
+				a.inAssertFails.Load() == 0 &&
+				a.breakOnAssertion.Load()
+			if breakOnFailure {
 				a.mu.Lock()
 				skip := a.launch.NoDebug || a.terminated.Load()
 				a.mu.Unlock()
@@ -744,7 +760,11 @@ func (a *Adapter) wrapAssertModule(mod *starlarkstruct.Module) *starlarkstruct.M
 }
 
 func (a *Adapter) onFunctionEnter(thread *starlark.Thread, fn *starlark.Function) {
-	if a.isTerminated() || fn == nil || fn.Name() == "<toplevel>" || !a.hasFnBPs.Load() {
+	skipEntry := a.isTerminated() ||
+		fn == nil ||
+		fn.Name() == "<toplevel>" ||
+		!a.hasFnBPs.Load()
+	if skipEntry {
 		return
 	}
 	a.pendingFnEntries[thread.CallStackDepth()] = fn
@@ -762,7 +782,12 @@ func (a *Adapter) onExec(thread *starlark.Thread, fn *starlark.Function, pc uint
 	// function-entry markers exist (pending markers must still be consumed at
 	// the first statement even if function breakpoints were just cleared).
 	hasPendingEntry := len(a.pendingFnEntries) > 0
-	if !hasPendingEntry && !a.pauseReq.Load() && !a.stepping.Load() && !a.hasBPs.Load() && !a.hasFnBPs.Load() {
+	canSkipExec := !hasPendingEntry &&
+		!a.pauseReq.Load() &&
+		!a.stepping.Load() &&
+		!a.hasBPs.Load() &&
+		!a.hasFnBPs.Load()
+	if canSkipExec {
 		return
 	}
 
@@ -1334,7 +1359,11 @@ func formatValuePreview(val starlark.Value) string {
 
 func (a *Adapter) formatVariable(name string, val starlark.Value, frameIdx int) dap.Variable {
 	if val == nil {
-		return dap.Variable{Name: name, Value: "<uninitialized>", Type: "NoneType"}
+		return dap.Variable{
+			Name:  name,
+			Value: "<uninitialized>",
+			Type:  "NoneType",
+		}
 	}
 
 	var (

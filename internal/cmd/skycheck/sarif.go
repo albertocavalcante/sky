@@ -25,23 +25,32 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 		return exitError
 	}
 	report.RequireCompleteFindings()
+
 	for file, content := range contents {
 		report.AddSource(file, content)
 	}
+
 	for _, d := range result.Diagnostics {
 		level := d.Severity.String()
 		if level == "info" {
 			level = "note"
 		}
 		report.Add(sarifexport.Finding{
-			File: d.Pos.Filename(), RuleID: d.Code, Message: d.Message, Level: level,
-			Line: int(d.Pos.Line), Column: int(d.Pos.Col), EndLine: int(d.End.Line), EndColumn: int(d.End.Col),
+			File:      d.Pos.Filename(),
+			RuleID:    d.Code,
+			Message:   d.Message,
+			Level:     level,
+			Line:      int(d.Pos.Line),
+			Column:    int(d.Pos.Col),
+			EndLine:   int(d.End.Line),
+			EndColumn: int(d.End.Col),
 		})
 	}
 	for _, failure := range failures {
 		report.Fail(failure)
 	}
 	report.Note(classifier.ConflictNote(reasons, report.Name))
+
 	rules := []sarif.Rule{
 		{
 			ID:          "parse-error",
@@ -178,6 +187,7 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 			Description: "Mutation of a frozen module-level container after module load",
 		},
 	}
+
 	for _, rule := range optionalRules {
 		if slices.ContainsFunc(result.Diagnostics, func(d checker.Diagnostic) bool { return d.Code == rule.ID }) {
 			rules = append(rules, rule)
@@ -186,11 +196,18 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 	for i := range rules {
 		rules[i].HelpURI = "https://albertocavalcante.github.io/sky/tools/skycheck/"
 	}
-	tool := sarif.Tool{Name: "skycheck", Version: version.String(), InformationURI: "https://github.com/albertocavalcante/sky", Rules: rules}
+
+	tool := sarif.Tool{
+		Name:           "skycheck",
+		Version:        version.String(),
+		InformationURI: "https://github.com/albertocavalcante/sky",
+		Rules:          rules,
+	}
 	if err := report.Write(w, tool); err != nil {
 		cli.Writef(stderr, "skycheck: SARIF: %v\n", err)
 		return exitError
 	}
+
 	if len(failures) > 0 || result.HasErrors() {
 		return exitError
 	}
