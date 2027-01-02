@@ -16,18 +16,18 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/treewalk"
 )
 
-// handleReferences returns all references to the symbol at the given position.
+// handleReferences returns all references to the symbol at the given position,
+// also those in other workspace files when they can load it.
 func (s *Server) handleReferences(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.ReferenceParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
-	s.mu.RLock()
-	doc, ok := s.documents[p.TextDocument.Uri]
-	s.mu.RUnlock()
-
-	if !ok {
+	s.ensureWorkspace()
+	snap := s.captureDefinition(p.TextDocument.Uri)
+	doc := snap.caller
+	if doc == nil {
 		return nil, nil
 	}
 
@@ -58,6 +58,18 @@ func (s *Server) handleReferences(ctx context.Context, params json.RawMessage) (
 	target, ok := targetAt(names, doc.lineIndex(), word, p.Position)
 	if !ok {
 		return nil, nil
+	}
+	symbol, shared, err := s.sharedSymbolAt(names, target, path, snap)
+	if err != nil {
+		return nil, err
+	}
+	if shared {
+		refs, err := s.workspaceReferences(ctx, symbol, p.Context.IncludeDeclaration, snap)
+		if err != nil {
+			return nil, err
+		}
+		s.logger.Printf("references: found %d references to %q of %s", len(refs), symbol.name, symbol.path)
+		return refs, nil
 	}
 	refs := findReferencesWithLines(names, target, p.TextDocument.Uri, p.Context.IncludeDeclaration, doc.lineIndex())
 
